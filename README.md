@@ -1,0 +1,89 @@
+# Cala
+
+A calm workspace for agents. Give it a topic; come back when your judgment matters.
+
+```text
+Project → Topic → Task → Session
+                    └── Codex CLI
+
+Desktop / mobile / messaging channels → one shared host
+```
+
+**Early backend prototype.** Rust + Tokio + Axum + SQLite. Native apps and visual design come later. The host runs on your computer or cloud machine; closing a client does not stop a task.
+
+## Run
+
+Requires Rust stable, a current Codex CLI with `exec --json`, `--output-schema`, `--ignore-user-config`, and explicit-session `exec resume` support, plus an existing Codex login. Execution is currently supported on macOS/Linux. Windows process-tree handling is not implemented yet; Windows/iOS/Android clients remain planned.
+
+```sh
+cargo run -p cala-host
+```
+
+Defaults: `127.0.0.1:4318`, data in `.cala/`. A random API token is generated in `.cala/token` with owner-only permissions on Unix. All routes require `Authorization: Bearer <token>`. Keep the token private: it grants access to the host's projects and execution API.
+
+```sh
+export CALA_TOKEN="$(cat .cala/token)"
+curl -H "Authorization: Bearer $CALA_TOKEN" http://127.0.0.1:4318/v1/snapshot
+```
+
+Environment:
+
+| Variable | Default | Purpose |
+| --- | --- | --- |
+| `CALA_DATA_DIR` | `.cala` | Database, token, temporary structured results |
+| `CALA_LISTEN` | `127.0.0.1:4318` | Bind address |
+| `CALA_TOKEN` | Generated/persisted token | Optional override, at least 32 characters |
+| `CALA_CODEX_BIN` | `codex` | Executable path; no shell command interpolation |
+| `CALA_RUN_TIMEOUT_SECS` | `1800` | Maximum duration of one turn |
+
+The API is designed for shared clients but does not provide public HTTPS or device pairing yet. For remote use, keep the host on a private network and put HTTPS in front of it. Never send the bearer token over public plain HTTP.
+
+## First execution
+
+Use the built-in `inspiration` project, or create a project with an existing absolute working directory:
+
+```sh
+curl -H "Authorization: Bearer $CALA_TOKEN" -H 'Content-Type: application/json' \
+  -d '{"project_id":"inspiration","title":"Explore a calmer agent workspace"}' \
+  http://127.0.0.1:4318/v1/topics
+```
+
+Use the returned topic ID:
+
+```sh
+curl -H "Authorization: Bearer $CALA_TOKEN" -H 'Content-Type: application/json' \
+  -d '{"topic_id":"<topic-id>","title":"Propose a prototype","prompt":"Explore the idea and propose a small demo. Ask a specific question if human judgment is needed.","autonomy":"read-only"}' \
+  http://127.0.0.1:4318/v1/tasks
+
+curl -X POST -H "Authorization: Bearer $CALA_TOKEN" \
+  http://127.0.0.1:4318/v1/tasks/<task-id>/run
+```
+
+Read results from `GET /v1/tasks/<task-id>` and `GET /v1/events?after=0`. Continue with `POST /v1/tasks/<task-id>/reply`, body `{"prompt":"Proceed with the first option"}`. Cala preserves both its own Session ID and the Codex thread ID.
+
+`read-only` is the default sandbox; `workspace-write` enables edits in the working directory. There is no unrestricted sandbox option. Codex user configuration is ignored to avoid importing unrelated provider/MCP/hook settings; Codex authentication is still used. This first version has no per-command approval UI. `needs_input` is the agent's structured request for human judgment, not a CLI permission-approval protocol.
+
+See [API contract](docs/api.md), [product model](docs/product.md), and [architecture](docs/architecture.md).
+
+## Checks
+
+```sh
+cargo fmt --all -- --check
+cargo clippy --workspace --all-targets --locked -- -D warnings
+cargo test --workspace --locked
+cargo build --locked
+python3 scripts/smoke.py
+```
+
+The smoke test uses a deterministic fake Codex executable. It verifies HTTP authentication, independent clients, initial execution, human-input outcome, explicit same-session continuation, event replay, parallel directory isolation, errors, timeouts, and restart recovery. **It does not validate live model behavior or your Codex login.**
+
+If macOS reports `tapi ... unknown architecture arm64e.x1` while linking, your selected compiler and SDK disagree. Set `SDKROOT` to a matching installed Xcode SDK; do not modify system SDK files. CI uses standard Ubuntu and macOS toolchains.
+
+## Current boundaries
+
+- One Session per Task; a reply adds a turn to that Session. Retry `/run` only when no provider session was created and status is `failed` or `interrupted`.
+- One active task per overlapping canonical working directory. Use distinct directories for parallel tasks. Automatic Git worktrees are not implemented.
+- Events are persisted, paginated polling (500 per page), not SSE yet. On reconnect load the snapshot and replay from your last event cursor; deduplicate by event ID.
+- Graceful termination kills the CLI process group on Unix and marks unfinished tasks `interrupted`. A forced host kill or machine crash also recovers state as `interrupted` on startup, but an OS-orphaned CLI process may survive a forced host kill. Check/stop it before continuing; automatic process reconciliation is pending.
+- No native UI, additional CLI adapters, messaging connectors, proactive monitoring, model selection, task cancellation endpoint, or automatic scheduling yet.
+- Local single-user prototype; no user/role separation. SQLite queries are synchronous and intentionally small; pagination for project/task lists and storage retention are future work.
