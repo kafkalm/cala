@@ -1,4 +1,5 @@
 mod db;
+mod rpc;
 mod runner;
 
 use anyhow::{Context, Result};
@@ -11,6 +12,7 @@ use axum::{
     Json, Router,
 };
 use db::Db;
+use runner::{Action, Control};
 use serde::Deserialize;
 use serde_json::{json, Value};
 use std::{
@@ -18,7 +20,7 @@ use std::{
     path::PathBuf,
     sync::Arc,
 };
-use tokio::sync::watch;
+use tokio::sync::{mpsc, oneshot, watch};
 
 pub struct App {
     db: Db,
@@ -27,6 +29,7 @@ pub struct App {
     token: String,
     timeout: u64,
     shutdown: watch::Sender<bool>,
+    sessions: runner::Sessions,
 }
 type ApiResult = std::result::Result<Json<Value>, ApiError>;
 struct ApiError(StatusCode, String);
@@ -88,7 +91,6 @@ async fn main() -> Result<()> {
         "CALA_TOKEN must contain at least 32 characters"
     );
     fs::create_dir_all(data.join("inspiration"))?;
-    fs::write(data.join("outcome.schema.json"),json!({"type":"object","properties":{"outcome":{"type":"string","enum":["completed","needs_input"]},"summary":{"type":"string"}},"required":["outcome","summary"],"additionalProperties":false}).to_string())?;
     let db = Db::open(&data.join("cala.sqlite"), &data.join("inspiration"))?;
     let (shutdown, _) = watch::channel(false);
     let app = Arc::new(App {
@@ -100,6 +102,7 @@ async fn main() -> Result<()> {
             .unwrap_or_else(|_| "1800".into())
             .parse()?,
         shutdown,
+        sessions: Default::default(),
     });
     let router = Router::new()
         .route("/health", get(|| async { Json(json!({"status":"ok"})) }))
@@ -110,6 +113,10 @@ async fn main() -> Result<()> {
         .route("/v1/tasks/{id}", get(get_task))
         .route("/v1/tasks/{id}/run", post(start))
         .route("/v1/tasks/{id}/reply", post(reply))
+        .route("/v1/tasks/{id}/steer", post(steer))
+        .route("/v1/tasks/{id}/stop", post(stop))
+        .route("/v1/tasks/{id}/requests", get(requests))
+        .route("/v1/tasks/{id}/requests/{request}/respond", post(respond))
         .route("/v1/events", get(events))
         .layer(DefaultBodyLimit::max(128 * 1024))
         .layer(middleware::from_fn_with_state(app.clone(), auth))
@@ -234,24 +241,79 @@ async fn events(State(app): State<Arc<App>>, Query(cursor): Query<Cursor>) -> Ap
     ))
 }
 fn launch(app: Arc<App>, id: String, prompt: Option<String>) -> ApiResult {
-    let mut shutdown = app.shutdown.subscribe();
+    let shutdown = app.shutdown.subscribe();
     if *shutdown.borrow() {
         return Err(ApiError(
             StatusCode::SERVICE_UNAVAILABLE,
             "Host is shutting down".into(),
         ));
     }
-    let work = app
-        .db
-        .claim(&id, prompt.as_deref())
-        .map_err(|e| ApiError(StatusCode::CONFLICT, e.to_string()))?;
-    let response = app.db.get_task(&id)?;
-    tokio::spawn(async move {
-        tokio::select! {
-            _ = runner::run(app.clone(),id.clone(),work) => {},
-            _ = shutdown.wait_for(|stopping| *stopping) => { let _ = app.db.finish(&id,"interrupted",json!({"reason":"Host shutting down"})); }
-        }
-    });
+    let mut sessions = app.sessions.lock().unwrap();
+    // Keep claim + enqueue atomic with runtime cleanup and competing starts.
+    let existing = sessions.get(&id).cloned();
+    if existing.as_ref().is_some_and(|tx| tx.capacity() == 0) {
+        return Err(ApiError(
+            StatusCode::CONFLICT,
+            "Session command queue is full".into(),
+        ));
+    }
+    let work = app.db.claim(&id, prompt.as_deref()).map_err(conflict)?;
+    let message = work.1.clone();
+    let sender = if let Some(sender) = existing {
+        sender
+    } else {
+        let (tx, rx) = mpsc::channel(32);
+        sessions.insert(id.clone(), tx.clone());
+        tokio::spawn(runner::run(app.clone(), id.clone(), work, rx, shutdown));
+        tx
+    };
+    if sender
+        .try_send(Control {
+            action: Action::Start(message),
+            reply: None,
+        })
+        .is_err()
+    {
+        app.db.finish(
+            &id,
+            "failed",
+            json!({"error":"Session closed before submission"}),
+        )?;
+        return Err(ApiError(
+            StatusCode::CONFLICT,
+            "Session closed; refresh before retrying".into(),
+        ));
+    }
+    Ok(Json(app.db.get_task(&id)?))
+}
+fn conflict(error: impl std::fmt::Display) -> ApiError {
+    ApiError(StatusCode::CONFLICT, error.to_string())
+}
+async fn command(app: &App, id: &str, action: Action) -> ApiResult {
+    let sender = app
+        .sessions
+        .lock()
+        .unwrap()
+        .get(id)
+        .cloned()
+        .ok_or_else(|| conflict("No live session"))?;
+    let (tx, rx) = oneshot::channel();
+    sender
+        .try_send(Control {
+            action,
+            reply: Some(tx),
+        })
+        .map_err(|_| conflict("Session closed or busy"))?;
+    let response = tokio::time::timeout(std::time::Duration::from_secs(45), rx)
+        .await
+        .map_err(|_| {
+            ApiError(
+                StatusCode::GATEWAY_TIMEOUT,
+                "Delivery unknown; refresh state, do not automatically retry".into(),
+            )
+        })?
+        .map_err(|_| conflict("Session closed; refresh state"))?
+        .map_err(conflict)?;
     Ok(Json(response))
 }
 async fn start(State(app): State<Arc<App>>, Path(id): Path<String>) -> ApiResult {
@@ -267,5 +329,68 @@ async fn reply(
     Json(body): Json<Reply>,
 ) -> ApiResult {
     required(&body.prompt)?;
-    launch(app, id, Some(body.prompt))
+    let task = app.db.get_task(&id)?;
+    if matches!(
+        task["status"].as_str(),
+        Some("running" | "waiting_for_approval" | "needs_input")
+    ) {
+        command(
+            &app,
+            &id,
+            Action::Steer {
+                prompt: body.prompt,
+                expected: None,
+            },
+        )
+        .await
+    } else {
+        launch(app, id, Some(body.prompt))
+    }
+}
+#[derive(Deserialize)]
+struct Steer {
+    prompt: String,
+    expected_turn_id: String,
+}
+async fn steer(
+    State(app): State<Arc<App>>,
+    Path(id): Path<String>,
+    Json(body): Json<Steer>,
+) -> ApiResult {
+    required(&body.prompt)?;
+    required(&body.expected_turn_id)?;
+    command(
+        &app,
+        &id,
+        Action::Steer {
+            prompt: body.prompt,
+            expected: Some(body.expected_turn_id),
+        },
+    )
+    .await
+}
+async fn stop(State(app): State<Arc<App>>, Path(id): Path<String>) -> ApiResult {
+    command(&app, &id, Action::Interrupt).await
+}
+async fn requests(State(app): State<Arc<App>>, Path(id): Path<String>) -> ApiResult {
+    Ok(Json(json!({"requests":app.db.requests(&id)?})))
+}
+#[derive(Deserialize)]
+struct Respond {
+    response: Value,
+}
+async fn respond(
+    State(app): State<Arc<App>>,
+    Path((id, request)): Path<(String, String)>,
+    Json(body): Json<Respond>,
+) -> ApiResult {
+    command(
+        &app,
+        &id,
+        Action::Respond {
+            request,
+            response: body.response,
+        },
+    )
+    .await
 }

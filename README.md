@@ -4,7 +4,7 @@ A calm workspace for agents. Give it a topic; come back when your judgment matte
 
 ```text
 Project → Topic → Task → Session
-                    └── Codex CLI
+                              └── Codex app-server
 
 Desktop / mobile / messaging channels → one shared host
 ```
@@ -13,7 +13,7 @@ Desktop / mobile / messaging channels → one shared host
 
 ## Run
 
-Requires Rust stable, a current Codex CLI with `exec --json`, `--output-schema`, `--ignore-user-config`, and explicit-session `exec resume` support, plus an existing Codex login. Execution is currently supported on macOS/Linux. Windows process-tree handling is not implemented yet; Windows/iOS/Android clients remain planned.
+Requires Rust stable, a current Codex CLI with `app-server`, `thread/start`, `thread/resume`, `turn/start`, and `turn/steer` support (protocol checked against 0.167.0), plus an existing Codex login. Execution is currently supported on macOS/Linux. Windows process-tree handling is not implemented yet; Windows/iOS/Android clients remain planned.
 
 ```sh
 cargo run -p cala-host
@@ -30,11 +30,11 @@ Environment:
 
 | Variable | Default | Purpose |
 | --- | --- | --- |
-| `CALA_DATA_DIR` | `.cala` | Database, token, temporary structured results |
+| `CALA_DATA_DIR` | `.cala` | Database and API token |
 | `CALA_LISTEN` | `127.0.0.1:4318` | Bind address |
 | `CALA_TOKEN` | Generated/persisted token | Optional override, at least 32 characters |
 | `CALA_CODEX_BIN` | `codex` | Executable path; no shell command interpolation |
-| `CALA_RUN_TIMEOUT_SECS` | `1800` | Maximum duration of one turn |
+| `CALA_RUN_TIMEOUT_SECS` | `1800` | Active execution budget; human waits pause it |
 
 The API is designed for shared clients but does not provide public HTTPS or device pairing yet. For remote use, keep the host on a private network and put HTTPS in front of it. Never send the bearer token over public plain HTTP.
 
@@ -61,8 +61,9 @@ curl -X POST -H "Authorization: Bearer $CALA_TOKEN" \
 
 Read results from `GET /v1/tasks/<task-id>` and `GET /v1/events?after=0`. Continue with `POST /v1/tasks/<task-id>/reply`, body `{"prompt":"Proceed with the first option"}`. Cala preserves both its own Session ID and the Codex thread ID.
 
-`read-only` is the default sandbox; `workspace-write` enables edits in the working directory. There is no unrestricted sandbox option. Codex user configuration is ignored to avoid importing unrelated provider/MCP/hook settings; Codex authentication is still used. This first version has no per-command approval UI. `needs_input` is the agent's structured request for human judgment, not a CLI permission-approval protocol.
+`read-only` is the default sandbox; `workspace-write` enables workspace edits. Both use Codex's `on-request` approval policy with human review. Existing Codex configuration and authentication are loaded. Pending command/file/permission approvals and user questions appear in the shared API; respond from any authenticated client.
 
+The same app-server process serves successive turns. While a task is running, `/reply` appends a message via `turn/steer`; `/steer` additionally checks an expected turn ID. `/stop` interrupts the active turn. See the API contract for request/response examples.
 See [API contract](docs/api.md), [product model](docs/product.md), and [architecture](docs/architecture.md).
 
 ## Checks
@@ -75,15 +76,14 @@ cargo build --locked
 python3 scripts/smoke.py
 ```
 
-The smoke test uses a deterministic fake Codex executable. It verifies HTTP authentication, independent clients, initial execution, human-input outcome, explicit same-session continuation, event replay, parallel directory isolation, errors, timeouts, and restart recovery. **It does not validate live model behavior or your Codex login.**
-
+The smoke test uses a deterministic app-server peer and exercises both directions: multiple turns on one process, mid-turn steering, approvals, questions, interruption, errors, shared clients, and recovery. A separate real Codex handshake was verified without model invocation. **Live model execution and live approval behavior are not yet end-to-end acceptance-tested.**
 If macOS reports `tapi ... unknown architecture arm64e.x1` while linking, your selected compiler and SDK disagree. Set `SDKROOT` to a matching installed Xcode SDK; do not modify system SDK files. CI uses standard Ubuntu and macOS toolchains.
 
 ## Current boundaries
 
-- One Session per Task; a reply adds a turn to that Session. Retry `/run` only when no provider session was created and status is `failed` or `interrupted`.
+- One Session per Task; a reply starts a turn when idle or steers the active turn. Retry `/run` only when no provider session was created and status is `failed` or `interrupted`.
 - One active task per overlapping canonical working directory. Use distinct directories for parallel tasks. Automatic Git worktrees are not implemented.
 - Events are persisted, paginated polling (500 per page), not SSE yet. On reconnect load the snapshot and replay from your last event cursor; deduplicate by event ID.
 - Graceful termination kills the CLI process group on Unix and marks unfinished tasks `interrupted`. A forced host kill or machine crash also recovers state as `interrupted` on startup, but an OS-orphaned CLI process may survive a forced host kill. Check/stop it before continuing; automatic process reconciliation is pending.
-- No native UI, additional CLI adapters, messaging connectors, proactive monitoring, model selection, task cancellation endpoint, or automatic scheduling yet.
+- No native UI, additional CLI adapters, messaging connectors, proactive monitoring, model selection, or automatic scheduling yet. Idle Session processes currently remain alive until host shutdown/runtime failure.
 - Local single-user prototype; no user/role separation. SQLite queries are synchronous and intentionally small; pagination for project/task lists and storage retention are future work.

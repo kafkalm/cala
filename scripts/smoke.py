@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """HTTP integration tests: two clients, CLI protocol, recovery, exclusion, errors."""
 import json
+from concurrent.futures import ThreadPoolExecutor
 import os
 from pathlib import Path
 import socket
@@ -41,7 +42,7 @@ with tempfile.TemporaryDirectory(prefix='cala-test-') as tmp:
             response = error
         with response:
             payload = response.read()
-            assert response.status == status, (path, response.status, payload)
+            assert response.status in (status if isinstance(status,tuple) else (status,)), (path, response.status, payload)
             return json.loads(payload)
 
     def start():
@@ -68,11 +69,30 @@ with tempfile.TemporaryDirectory(prefix='cala-test-') as tmp:
     def wait(task_id, expected='completed'):
         for _ in range(150):
             value = request('/v1/tasks/'+task_id)
-            if value['status'] != 'running':
-                assert value['status'] == expected, value
+            if value['status'] == expected:
                 return value
+            assert value['status'] in ('running','waiting_for_approval','needs_input'), value
             time.sleep(.03)
         raise AssertionError('Task stuck running')
+
+    def active(task_id):
+        for _ in range(100):
+            value=request('/v1/tasks/'+task_id)
+            if value['session']['active_turn_id']:
+                return value['session']['active_turn_id']
+            time.sleep(.02)
+        raise AssertionError('No active turn')
+
+    def start_task(prompt='hello', topic=None):
+        value=task(prompt,topic)
+        request('/v1/tasks/'+value['id']+'/run', {})
+        return value['id']
+
+    def pending(task_id):
+        return request('/v1/tasks/'+task_id+'/requests')['requests']
+
+    def answer(task_id, req_id, response, status=200):
+        return request('/v1/tasks/'+task_id+'/requests/'+req_id+'/respond', {'response':response}, status=status)
 
     try:
         start()
@@ -83,62 +103,132 @@ with tempfile.TemporaryDirectory(prefix='cala-test-') as tmp:
         request('/v1/projects', {'name': 'bad', 'workdir': 'relative'}, status=400)
         topic_id = request('/v1/topics', {'project_id': project['id'], 'title': 'First topic'})['id']
         request('/v1/tasks', {'topic_id':'missing','title':'bad','prompt':'bad'}, status=400)
-        t = task('question')
-        request('/v1/tasks/'+t['id']+'/reply', {'prompt':'premature'}, status=409)
-        request('/v1/tasks/'+t['id']+'/run', {})
-        first = wait(t['id'], 'needs_input')
-        assert first['session']['id'] == t['session']['id']
-        assert first['session']['provider_id'] == 'fixture-thread'
-        request('/v1/tasks/'+t['id']+'/run', {}, status=409)
-        # Every request opens a fresh HTTP client. Continuation is host-owned.
-        request('/v1/tasks/'+t['id']+'/reply', {'prompt':'Proceed'})
-        assert wait(t['id'])['session'] == first['session']
-        initial_events = request('/v1/events?after=0')
-        assert initial_events['events'][-1]['payload']['summary'] == 'Continued original session'
-        cursor = initial_events['next_cursor']
-        assert request(f'/v1/events?after={cursor}')['events'] == []
+        t = start_task()
+        first=wait(t)
+        identity=first['session']
+        request('/v1/tasks/'+t+'/run', {}, status=409)
+        request('/v1/tasks/'+t+'/reply', {'prompt':'hold'})
+        turn_id=active(t)
+        request('/v1/tasks/'+t+'/steer', {'prompt':'wrong','expected_turn_id':'old'}, status=409)
+        request('/v1/tasks/'+t+'/steer', {'prompt':'new direction','expected_turn_id':turn_id})
+        assert wait(t)['session']==identity
+        all_events=request('/v1/events?after=0')
+        runtime=[e for e in all_events['events'] if e['task_id']==t and e['payload'].get('method')=='fixture/runtime']
+        assert len(runtime)==1, 'Followup spawned a second app-server'
+        assert any(e['kind']=='message.steered' for e in all_events['events'])
+        cursor=all_events['next_cursor']
+        assert request(f'/v1/events?after={cursor}')['events']==[]
 
-        holding = task('hold')
-        blocked = task('hello')
-        request('/v1/tasks/'+holding['id']+'/run', {})
-        request('/v1/tasks/'+holding['id']+'/run', {}, status=409)
-        request('/v1/tasks/'+blocked['id']+'/run', {}, status=409)
-        project2 = request('/v1/projects', {'name':'Isolated', 'workdir':str(other)})
-        topic2 = request('/v1/topics', {'project_id':project2['id'],'title':'Parallel'})['id']
-        parallel = task(topic=topic2)
-        request('/v1/tasks/'+parallel['id']+'/run', {})
-        wait(parallel['id'])
-        wait(holding['id'])
-        early_failure = task('spawn_failure')
-        request('/v1/tasks/'+early_failure['id']+'/run', {})
-        wait(early_failure['id'], 'failed')
-        request('/v1/tasks/'+early_failure['id']+'/run', {})
-        wait(early_failure['id'], 'failed')
-        for prompt in ['fail', 'malformed', 'slow']:
-            failing = task(prompt)
-            request('/v1/tasks/'+failing['id']+'/run', {})
-            wait(failing['id'], 'failed')
-        request('/v1/tasks/'+blocked['id']+'/run', {})
-        wait(blocked['id'])
-        assert request(f'/v1/events?after={cursor}')['events'][0]['id'] > cursor
+        approval=start_task('approve')
+        wait(approval,'waiting_for_approval')
+        req=pending(approval)[0]
+        assert any(r['id']==req['id'] for r in request('/v1/snapshot')['requests'])
+        blocked=task()['id']
+        request('/v1/tasks/'+blocked+'/run', {}, status=409)
+        answer(t, req['id'], {'decision':'accept'}, status=409)
+        answer(approval, req['id'], {'decision':'acceptForSession'}, status=409)
+        # A human may spend longer than the execution budget reviewing a request.
+        time.sleep(2.2)
+        assert request('/v1/tasks/'+approval)['status']=='waiting_for_approval'
+        answer(approval,req['id'],{'decision':'accept'})
+        wait(approval)
+        answer(approval,req['id'],{'decision':'accept'},status=409)
+        assert not pending(approval)
+        racing=start_task('approve')
+        wait(racing,'waiting_for_approval')
+        race_id=pending(racing)[0]['id']
+        with ThreadPoolExecutor(max_workers=2) as clients:
+            results=list(clients.map(lambda _: answer(racing,race_id,{'decision':'accept'},status=(200,409)),range(2)))
+        assert sum(result.get('status')=='answered' for result in results)==1
+        wait(racing)
+        for prompt,decision,expected in [('file','decline','completed'),('approve','cancel','interrupted')]:
+            tid=start_task(prompt)
+            wait(tid,'waiting_for_approval')
+            answer(tid,pending(tid)[0]['id'],{'decision':decision})
+            wait(tid,expected)
 
-        interrupted = task('slow')
-        request('/v1/tasks/'+interrupted['id']+'/run', {})
+        multi=start_task('multi')
+        wait(multi,'waiting_for_approval')
+        for _ in range(50):
+            reqs=pending(multi)
+            if len(reqs)==2: break
+            time.sleep(.02)
+        assert len(reqs)==2
+        answer(multi,reqs[0]['id'],{'decision':'accept'})
+        assert request('/v1/tasks/'+multi)['status']=='waiting_for_approval'
+        answer(multi,reqs[1]['id'],{'decision':'decline'})
+        wait(multi)
+
+        question=start_task('question')
+        wait(question,'needs_input')
+        req=pending(question)[0]
+        answer(question,req['id'],{'answers':{}},status=409)
+        answer(question,req['id'],{'answers':{'choice':{'answers':['A']}}})
+        wait(question)
+
+        permissions=start_task('permissions')
+        wait(permissions,'waiting_for_approval')
+        req=pending(permissions)[0]
+        answer(permissions,req['id'],{'permissions':req['params']['permissions'],'scope':'session'},status=409)
+        answer(permissions,req['id'],{'permissions':req['params']['permissions'],'scope':'turn'})
+        wait(permissions)
+        resolved=start_task('resolved')
+        active(resolved)
+        time.sleep(.1)
+        assert not pending(resolved)
+        assert request('/v1/tasks/'+resolved)['status']=='running'
+        request('/v1/tasks/'+resolved+'/stop',{})
+        wait(resolved,'interrupted')
+
+        holding=start_task('hold')
+        turn_id=active(holding)
+        request('/v1/tasks/'+holding+'/run',{},status=409)
+        request('/v1/tasks/'+blocked+'/run',{},status=409)
+        project2=request('/v1/projects',{'name':'Isolated','workdir':str(other)})
+        topic2=request('/v1/topics',{'project_id':project2['id'],'title':'Parallel'})['id']
+        parallel=start_task(topic=topic2)
+        wait(parallel)
+        request('/v1/tasks/'+holding+'/reply',{'prompt':'steer via reply'})
+        wait(holding)
+        rejected=start_task('reject-steer')
+        active(rejected)
+        request('/v1/tasks/'+rejected+'/reply',{'prompt':'rejected'},status=409)
+        assert request('/v1/tasks/'+rejected)['status']=='running'
+        request('/v1/tasks/'+rejected+'/stop',{})
+        wait(rejected,'interrupted')
+        child=start_task('wrong-thread')
+        active(child)
+        time.sleep(.1)
+        assert request('/v1/tasks/'+child)['status']=='running'
+        request('/v1/tasks/'+child+'/stop',{})
+        wait(child,'interrupted')
+        for prompt in ['crash','malformed','slow','failed']:
+            failing=start_task(prompt)
+            wait(failing,'failed')
+        unknown=start_task('unsupported')
+        wait(unknown)
+        assert request(f'/v1/events?after={cursor}')['events'][0]['id']>cursor
+
+        interrupted=start_task('approve')
+        wait(interrupted,'waiting_for_approval')
+        stale=pending(interrupted)[0]['id']
+        original=request('/v1/tasks/'+interrupted)['session']['provider_id']
         stop()
         start()
-        assert request('/v1/tasks/'+interrupted['id'])['status'] == 'interrupted'
-        assert request('/v1/tasks/'+t['id'])['session'] == first['session']
-        # A second host may not use the same data directory.
-        second = subprocess.run([str(ROOT/'target/debug/cala-host')], env=env, capture_output=True, timeout=5)
-        assert second.returncode != 0 and b'Another Cala host' in second.stderr
+        assert request('/v1/tasks/'+interrupted)['status']=='interrupted'
+        assert not pending(interrupted)
+        answer(interrupted,stale,{'decision':'accept'},status=409)
+        assert request('/v1/tasks/'+t)['session']==identity
+        request('/v1/tasks/'+interrupted+'/reply',{'prompt':'hello'})
+        assert wait(interrupted)['session']['provider_id']==original
+        second=subprocess.run([str(ROOT/'target/debug/cala-host')],env=env,capture_output=True,timeout=5)
+        assert second.returncode!=0 and b'Another Cala host' in second.stderr
         stop()
-        # Simulate state left by a crash; startup marks it interrupted, never reruns it.
         with sqlite3.connect(data/'cala.sqlite') as db:
-            db.execute("UPDATE tasks SET status='running' WHERE id=?", (interrupted['id'],))
+            db.execute("UPDATE tasks SET status='waiting_for_approval' WHERE id=?",(interrupted,))
         start()
-        assert request('/v1/tasks/'+interrupted['id'])['status'] == 'interrupted'
-        assert request('/v1/events?after=0')['events'][-1]['kind'] == 'interrupted'
-        print('PASS: authentication, hierarchy, needs_input, same-session resume, independent clients, event replay, workdir exclusion, parallel isolation, provider failure, malformed output, timeout, shutdown, restart, single-host lock')
+        assert request('/v1/tasks/'+interrupted)['status']=='interrupted'
+        print('PASS: auth, hierarchy, resident session, steering, stale turn rejection, approvals accept/decline/cancel, multi-request routing, user questions, replay, workdir exclusion, isolated parallelism, interrupt, provider errors, timeout, restart and stale approval invalidation')
     finally:
         if process and process.poll() is None:
             process.terminate()

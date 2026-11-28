@@ -1,29 +1,52 @@
 # Backend architecture
 
-One Rust host owns persistent state and Agent CLI processes. UI and Channel adapters are clients. Closing an app must not stop agent work.
+One Rust host owns state and Agent processes. Apps and messaging channels are clients. Closing a client does not stop agent work.
 
 ```text
 Official apps / messaging channels (planned)
-                │
-      Authenticated HTTP API + event polling
-                │
-     Project → Topic → Task → Session
-                │
-         Codex CLI adapter
+                   ↕ HTTP + persisted event polling
+                Cala Host
+                   ↕
+      Project → Topic → Task → Session
+                                  ↕
+                       persistent app-server connection
+                                  ↕ JSON-RPC over stdio
+                         codex app-server
 ```
 
-The Cargo workspace currently contains one `cala-host` binary:
+## Modules
 
-- `main.rs`: startup, configuration, authentication, HTTP handlers, graceful shutdown.
-- `db.rs`: SQLite schema, snapshots, event log, task state transitions and workdir exclusion.
-- `runner.rs`: Codex JSONL protocol, structured outcome, explicit thread continuation, timeout and Unix process cleanup.
+- `main.rs`: configuration, authentication, HTTP handlers and live Session registry.
+- `db.rs`: SQLite persistence, state/event transactions, pending requests, workdir exclusion and additive schema migration.
+- `rpc.rs`: bidirectional JSON-lines transport. Request IDs correlate replies independently of incoming events/server requests. Bounded frames and queue prevent unbounded buffering; overload fails explicitly.
+- `runner.rs`: one actor per live Session, serialized control messages, thread/turn lifecycle, human requests, timeouts and shutdown.
 
-SQLite foreign keys enforce Project/Topic/Task ownership and one Session per Task. State transitions and their lifecycle events commit together. A transaction claims each execution and rejects simultaneous work in overlapping canonical directories. An exclusive data-directory lock prevents two hosts operating on one database. Startup changes leftover `running` tasks to `interrupted`; nothing is automatically rerun.
+The Task's logical Session ID, provider thread ID, active turn ID and approval request IDs are separate. The Session actor retains one app-server process between turns. Different Tasks in isolated directories can run concurrently. No shared cross-task process is required in this first implementation.
 
-Task identity, host Session identity, and provider continuation identity are distinct. The adapter persists `thread.started.thread_id` before storing subsequent CLI events. A provider cannot replace a Task's recorded thread. CLI output is bounded per event/result, and all CLI invocations use direct argument arrays and piped stdin, never a shell.
+## Protocol
 
-The first adapter uses Codex `exec`, followed by `exec resume <stored-thread-id>`. Human judgment is represented by a structured `needs_input` outcome; the reply endpoint supplies the next prompt in that same provider thread. This is not a general provider tool-approval implementation.
+1. Spawn `codex app-server --listen stdio://` with piped stdin/stdout/stderr.
+2. `initialize` → `initialized`.
+3. `thread/start`, or `thread/resume` using the saved provider ID after runtime loss.
+4. `turn/start` for a new prompt; `turn/steer` with the expected turn ID while working.
+5. Receive incremental events and provider-initiated requests on the same connection.
+6. Correlate human responses using the original RPC request ID; `turn/interrupt` stops a turn.
+7. `turn/completed` settles only the matching parent thread and active turn. Child-thread completion cannot settle the parent Task.
 
-The API has one shared user/token, binds to loopback by default, and has no dependency on a frontend framework. Use authenticated HTTPS/private networking for remote transport. Native clients, device pairing, channels and monitoring are subsequent slices.
+Codex configuration/authentication are loaded normally. Each thread explicitly supplies cwd, sandbox, `approvalPolicy: on-request` and `approvalsReviewer: user`. `autonomy` currently selects only read-only/workspace-write sandbox; approval policy is not a user-configurable field yet. No blanket permission bypass is added.
 
-Before production: schema migrations, crash-time process reconciliation, event retention and list pagination, cancellation, isolated worktrees, provider compatibility tests, and live-agent acceptance tests. Current automated coverage uses a deterministic CLI fixture; real agent execution is not yet acceptance-tested in this repository.
+Command, file-change and permission approvals plus structured user questions are supported. Persistent/session-wide grants are excluded; permission grants must match the requested profile and last only for the turn. Unknown provider requests receive an explicit unsupported-method error. Experimental capabilities are enabled for user-input callbacks; unsupported protocol versions fail visibly rather than falling back to `exec`.
+
+## Durability and failures
+
+SQLite enforces the hierarchy and one Session per Task. Claims and workdir exclusion are transactional. `running`, `waiting_for_approval` and `needs_input` all reserve the working directory; idle resident processes do not. Human waits pause the execution budget. RPC calls have independent deadlines.
+
+Requests are persisted before exposure to clients. Responses transition pending → answering → answered. The actor serializes two clients' answers. A provider response write has no application-level acknowledgement; ambiguous failures are not replayed. Completed/interrupted/failed turns expire remaining requests. Startup expires old pending requests and interrupts unfinished tasks without rerunning them.
+
+An exclusive data-directory lock prevents two hosts using the same database. Graceful shutdown drops the transports and kills Unix process groups, then saves interruption state. Forced host death can leave an OS-orphaned provider process; automatic crash reconciliation remains future work. Windows process-tree ownership also remains future work.
+
+## Verification and boundaries
+
+Protocol fields were checked against locally generated schemas from codex-cli 0.167.0 and the [official app-server documentation](https://developers.openai.com/codex/app-server). The real CLI initialize/initialized handshake was checked with an isolated CODEX_HOME without invoking a model. The HTTP test peer exercises resident-session turns, steering, approvals, questions, interruption, foreign-thread notifications, failed RPCs, crashes, and restart recovery. These deterministic tests are not a live model/approval end-to-end acceptance test.
+
+The original `exec --json` adapter and forced output-schema result file are removed. Client transport still uses HTTP + event polling; frontend packaging is independent. Missing capabilities include idle-process eviction, task creation idempotency, message receipt reconciliation after a crash, full MCP elicitation handling, automatic worktrees, event retention and pagination for snapshots. Do not infer support for all of Codex's app-server methods.
