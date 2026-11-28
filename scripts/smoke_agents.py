@@ -45,7 +45,7 @@ with tempfile.TemporaryDirectory(prefix='cala-test-') as tmp:
 
     def start():
         global process
-        process = subprocess.Popen([str(ROOT/'target/debug/cala-host')], env=env, stdout=log, stderr=log)
+        process = subprocess.Popen([str(ROOT/'target/debug/cala-server')], env=env, stdout=log, stderr=log)
         for _ in range(100):
             if process.poll() is not None:
                 log.seek(0)

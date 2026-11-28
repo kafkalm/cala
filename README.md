@@ -16,7 +16,7 @@ Desktop / mobile / messaging channels → one shared host
 Requires Rust stable and an installed, authenticated provider CLI. For Codex, use a current CLI with `app-server`, `thread/start`, `thread/resume`, `turn/start`, and `turn/steer` support (protocol checked against 0.167.0), plus an existing Codex login. Other provider protocols and limits are listed in [providers](docs/providers.md). Execution is currently supported on macOS/Linux. Windows process-tree handling is not implemented yet; Windows/iOS/Android clients remain planned.
 
 ```sh
-cargo run -p cala-host
+cargo run -p cala-server
 ```
 
 Defaults: `127.0.0.1:4318`, data in `.cala/`. A random API token is generated in `.cala/token` with owner-only permissions on Unix. All routes require `Authorization: Bearer <token>`. Keep the token private: it grants access to the host's projects and execution API.

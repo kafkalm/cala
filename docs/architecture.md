@@ -1,5 +1,7 @@
 # Backend architecture
 
+See the [backend module and directory plan](backend-plan.md) for the proposed structure and migration order.
+
 One Rust host owns state and Agent processes. Apps and messaging channels are clients. Closing a client does not stop agent work.
 
 ```text
@@ -16,11 +18,10 @@ Official apps / messaging channels (planned)
 
 ## Modules
 
-- `main.rs`: configuration, authentication, HTTP handlers and live Session registry.
-- `db.rs`: SQLite persistence, state/event transactions, pending requests, workdir exclusion and additive schema migration.
-- `agents.rs`: provider launch, capability negotiation, protocol translation and approval validation. Codex app-server, Claude stream-json control, and ACP share the same lifecycle actor.
-- `rpc.rs`: bidirectional JSON-lines transport. Request IDs correlate replies independently of incoming events/server requests. Bounded frames and queue prevent unbounded buffering; overload fails explicitly.
-- `runner.rs`: one actor per live Session, serialized control messages, thread/turn lifecycle, human requests, timeouts and shutdown.
+- `project/`, `topic/`, and `task/` own their records and repositories. Task owns session identity, requests, workdir claims and restart recovery.
+- `sqlite.rs` opens the database and applies schema upgrades. `queries/` reads snapshots and paginated events.
+- `api/` handles HTTP. `commands.rs` submits work to resident sessions. `main.rs` and `config.rs` assemble the server.
+- `runtime/session.rs` drives a session actor and its execution deadline. `providers/` translates CLI protocols, validates approvals and manages stdio transport.
 
 The Task's logical Session ID, provider thread ID, active turn ID and approval request IDs are separate. The Session actor retains one CLI process between turns. Different Tasks in isolated directories can run concurrently. No shared cross-task process is required in this first implementation.
 

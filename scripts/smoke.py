@@ -47,7 +47,7 @@ with tempfile.TemporaryDirectory(prefix='cala-test-') as tmp:
 
     def start():
         global process
-        process = subprocess.Popen([str(ROOT/'target/debug/cala-host')], env=env, stdout=log, stderr=log)
+        process = subprocess.Popen([str(ROOT/'target/debug/cala-server')], env=env, stdout=log, stderr=log)
         for _ in range(100):
             if process.poll() is not None:
                 log.seek(0)
@@ -221,7 +221,7 @@ with tempfile.TemporaryDirectory(prefix='cala-test-') as tmp:
         assert request('/v1/tasks/'+t)['session']==identity
         request('/v1/tasks/'+interrupted+'/reply',{'prompt':'hello'})
         assert wait(interrupted)['session']['provider_id']==original
-        second=subprocess.run([str(ROOT/'target/debug/cala-host')],env=env,capture_output=True,timeout=5)
+        second=subprocess.run([str(ROOT/'target/debug/cala-server')],env=env,capture_output=True,timeout=5)
         assert second.returncode!=0 and b'Another Cala host' in second.stderr
         stop()
         with sqlite3.connect(data/'cala.sqlite') as db:

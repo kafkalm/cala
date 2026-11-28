@@ -1,0 +1,8 @@
+pub(crate) mod repository;
+pub type ProjectId = String;
+#[derive(serde::Serialize)]
+pub struct Project {
+    pub id: ProjectId,
+    pub name: String,
+    pub workdir: std::path::PathBuf,
+}
