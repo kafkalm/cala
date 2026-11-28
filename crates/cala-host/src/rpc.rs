@@ -21,14 +21,28 @@ pub struct Rpc {
     pub events: mpsc::Receiver<Result<Value>>,
     waiters: Waiters,
     next_id: u64,
+    protocol: Protocol,
     reader: JoinHandle<()>,
     stderr: JoinHandle<()>,
 }
+#[derive(Clone, Copy, PartialEq)]
+pub enum Protocol {
+    Codex,
+    Acp,
+    Claude,
+}
 impl Rpc {
-    pub fn spawn(binary: &str, workdir: &str) -> Result<Self> {
+    pub fn spawn(
+        binary: &str,
+        workdir: &str,
+        args: &[String],
+        env: &[(String, String)],
+        protocol: Protocol,
+    ) -> Result<Self> {
         let mut command = Command::new(binary);
         command
-            .args(["app-server", "--listen", "stdio://"])
+            .args(args)
+            .envs(env.iter().cloned())
             .current_dir(workdir)
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
@@ -36,9 +50,7 @@ impl Rpc {
             .kill_on_drop(true);
         #[cfg(unix)]
         command.process_group(0);
-        let mut child = command
-            .spawn()
-            .context("Could not start Codex app-server")?;
+        let mut child = command.spawn().context("Could not start Agent process")?;
         let input = child.stdin.take().context("Missing stdin")?;
         let output = child.stdout.take().context("Missing stdout")?;
         let errors = child.stderr.take().context("Missing stderr")?;
@@ -59,13 +71,25 @@ impl Rpc {
                         .read_until(b'\n', &mut line)
                         .await?;
                     if n == 0 {
-                        bail!("Codex app-server closed stdout");
+                        bail!("Agent process closed stdout");
                     }
                     if n >= 4 * 1024 * 1024 {
-                        bail!("App-server frame exceeds 4 MiB");
+                        bail!("Agent frame exceeds 4 MiB");
                     }
-                    let value: Value =
-                        serde_json::from_slice(&line).context("Invalid app-server JSON")?;
+                    let mut value: Value =
+                        serde_json::from_slice(&line).context("Invalid Agent JSON")?;
+                    if protocol == Protocol::Claude && value["type"] == "control_response" {
+                        let response = &value["response"];
+                        let id = response["request_id"]
+                            .as_str()
+                            .and_then(|s| s.parse::<u64>().ok())
+                            .context("Unknown Claude control response ID")?;
+                        value = if response["subtype"] == "error" {
+                            json!({"id":id,"error":response["error"]})
+                        } else {
+                            json!({"id":id,"result":response["response"]})
+                        };
+                    }
                     if value.get("method").is_none() && value.get("id").is_some() {
                         if let Some(id) = value["id"].as_u64() {
                             if let Some(reply) = pending.lock().unwrap().remove(&id) {
@@ -73,9 +97,8 @@ impl Rpc {
                             }
                         }
                     } else {
-                        tx.try_send(Ok(value)).map_err(|_| {
-                            anyhow!("App-server event consumer overflowed or closed")
-                        })?;
+                        tx.try_send(Ok(value))
+                            .map_err(|_| anyhow!("Agent event consumer overflowed or closed"))?;
                     }
                 }
             }
@@ -91,11 +114,15 @@ impl Rpc {
             events,
             waiters,
             next_id: 1,
+            protocol,
             reader,
             stderr,
         })
     }
-    pub async fn send(&mut self, value: Value) -> Result<()> {
+    pub async fn send(&mut self, mut value: Value) -> Result<()> {
+        if self.protocol == Protocol::Acp {
+            value["jsonrpc"] = json!("2.0");
+        }
         let mut bytes = serde_json::to_vec(&value)?;
         bytes.push(b'\n');
         tokio::time::timeout(Duration::from_secs(10), async {
@@ -103,40 +130,50 @@ impl Rpc {
             self.input.flush().await
         })
         .await
-        .context("App-server write timed out; delivery is uncertain")??;
+        .context("Agent write timed out; delivery is uncertain")??;
         Ok(())
     }
-    pub async fn request(&mut self, method: &str, params: Value) -> Result<Value> {
+    pub async fn begin(&mut self, method: &str, params: Value) -> Result<oneshot::Receiver<Value>> {
         let id = self.next_id;
         self.next_id += 1;
         let (tx, rx) = oneshot::channel();
         self.waiters.lock().unwrap().insert(id, tx);
-        if let Err(error) = self
-            .send(json!({"id":id,"method":method,"params":params}))
-            .await
-        {
+        let frame = if self.protocol == Protocol::Claude {
+            let mut request = params;
+            request["subtype"] = json!(method);
+            json!({"type":"control_request","request_id":id.to_string(),"request":request})
+        } else {
+            json!({"id":id,"method":method,"params":params})
+        };
+        if let Err(error) = self.send(frame).await {
             self.waiters.lock().unwrap().remove(&id);
             return Err(error);
         }
-        let response = tokio::time::timeout(Duration::from_secs(30), rx).await;
-        self.waiters.lock().unwrap().remove(&id);
-        let response = response
-            .context("App-server RPC timed out; delivery is uncertain")?
-            .context("App-server connection lost")?;
+        Ok(rx)
+    }
+    pub async fn request(&mut self, method: &str, params: Value) -> Result<Value> {
+        let rx = self.begin(method, params).await?;
+        let response = tokio::time::timeout(Duration::from_secs(30), rx)
+            .await
+            .context("Agent RPC timed out; delivery is uncertain")?
+            .context("Agent connection lost")?;
+        Self::result(response)
+    }
+    pub fn result(response: Value) -> Result<Value> {
         if let Some(error) = response.get("error") {
             return Err(RpcRejected(error.clone()).into());
         }
         response
             .get("result")
             .cloned()
-            .context("App-server response missing result")
+            .context("Agent response missing result")
     }
 }
 #[derive(Debug)]
 pub struct RpcRejected(pub Value);
 impl std::fmt::Display for RpcRejected {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(f, "App-server rejected request: {}", self.0)
+        write!(f, "Agent rejected request: {}", self.0)
     }
 }
 impl std::error::Error for RpcRejected {}

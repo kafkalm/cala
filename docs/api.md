@@ -1,14 +1,15 @@
 # HTTP API v1
 
-All routes require `Authorization: Bearer <token>`. Request bodies are limited to 128 KiB. Successful calls return 200. Creation/run returns immediately; execution progresses through persisted events. Agent communication is bidirectional JSON-RPC over stdio; client transport remains authenticated HTTP plus cursor polling.
+All routes require `Authorization: Bearer <token>`. Request bodies are limited to 128 KiB. Successful calls return 200. Creation/run returns immediately; execution progresses through persisted events. Agent communication uses provider-specific bidirectional JSON-lines over stdio; client transport remains authenticated HTTP plus cursor polling.
 
 | Method | Route | Body / response |
 | --- | --- | --- |
 | GET | `/health` | Host liveness |
+| GET | `/v1/providers` | Adapter IDs, default autonomy and capabilities; not installed/authenticated status |
 | GET | `/v1/snapshot` | `projects`, `topics`, `tasks`, pending `requests` |
 | POST | `/v1/projects` | `{name, workdir}`; existing absolute directory |
 | POST | `/v1/topics` | `{project_id, title}` |
-| POST | `/v1/tasks` | `{topic_id, title, prompt, autonomy?}`; `read-only` (default) or `workspace-write` |
+| POST | `/v1/tasks` | `{topic_id, title, prompt, provider?, autonomy?}`; provider defaults to `codex`; Codex: `read-only` or `workspace-write`; others: `supervised` |
 | GET | `/v1/tasks/{id}` | Task and Session; `session.active_turn_id` is null when idle/starting |
 | POST | `/v1/tasks/{id}/run` | Start queued task; retry failed/interrupted task only if no provider ID exists |
 | POST | `/v1/tasks/{id}/reply` | `{prompt}`; start next turn when idle, steer current turn when active |
@@ -20,7 +21,7 @@ All routes require `Authorization: Bearer <token>`. Request bodies are limited t
 
 ## Session and turn lifecycle
 
-A Task has exactly one logical Session and one provider thread ID. Its app-server process remains alive between turns. `/reply` uses `turn/start` for an idle thread, `turn/steer` for an active one. If a client needs a strict precondition, use `/steer` with `session.active_turn_id`. Until startup supplies that ID, steering can return 409. A stale/rejected steer stays rejected; Cala does not silently turn it into a new turn.
+A Task has exactly one logical Session and one provider thread ID. Its CLI process remains alive between turns. The following wire method names describe Codex; see [provider protocols](providers.md) for other adapters. In-turn steering is Codex-only; active `/reply` and `/steer` return 409 on other providers, without queuing or restarting. `/reply` uses `turn/start` for an idle thread, `turn/steer` for an active one. If a client needs a strict precondition, use `/steer` with `session.active_turn_id`. Until startup supplies that ID, steering can return 409. A stale/rejected steer stays rejected; Cala does not silently turn it into a new turn.
 
 Task states:
 
@@ -64,7 +65,11 @@ User questions (`item/tool/requestUserInput`): include every requested question 
 {"response":{"answers":{"question-id":{"answers":["My answer"]}}}}
 ```
 
-An approval HTTP success means the response was written to app-server, **not** that the command has executed. JSON-RPC responses have no acknowledgement; subsequent provider events show progress. Cala records `answering` before writing and `answered` after successful write. On ambiguous failure it expires the request rather than retrying approval. Provider `serverRequest/resolved` notifications also expire outstanding prompts. Unsupported server request methods receive an explicit JSON-RPC error; they are never automatically approved.
+An approval HTTP success means the response was written to the provider, **not** that the command has executed. JSON-RPC responses have no acknowledgement; subsequent provider events show progress. Cala records `answering` before writing and `answered` after successful write. On ambiguous failure it expires the request rather than retrying approval. Provider `serverRequest/resolved` notifications also expire outstanding prompts. Unsupported server request methods receive an explicit JSON-RPC error; they are never automatically approved.
+
+Claude approvals use method `claude/requestApproval` and the same `{decision: "accept" | "decline" | "cancel"}` response. Claude questions use `claude/question` with `{answers: {"exact question text": "answer"}}`.
+
+ACP approvals use `acp/requestApproval`: respond with `{option_id: "offered optionId"}` (only `allow_once` / `reject_once`), or `{cancelled: true}`. Cancellation declines the permission request; it does not universally stop the turn. Use `/stop` to request turn interruption.
 
 ## Events and frontend integration
 
@@ -72,6 +77,7 @@ Events contain `id`, `task_id`, `kind`, `payload`, `created_at`. Useful kinds:
 
 - `started`, `session.ready`, `turn.started`: startup and active turn identity.
 - `provider`: original app-server notifications, including `item/agentMessage/delta`, tool progress and turn lifecycle. Use provider thread/turn/item IDs to render streaming content.
+- Other providers: `provider` payloads use `claude/event` or `acp/event` with native frames in `params.event`. Common lifecycle and request events remain shared. `session.ready` includes provider capabilities; ACP resume support is negotiated. Claude/ACP active turn IDs are Cala-generated correlation IDs.
 - `message.steered`: provider acknowledged the additional prompt.
 - `request.pending`, `request.answered`, `request.expired`: render/settle review cards; any terminal task event also invalidates remaining requests for that task.
 - `turn.interrupt_requested`: interruption was acknowledged; wait for `interrupted`.

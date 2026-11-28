@@ -1,5 +1,6 @@
 use crate::{
-    rpc::{Rpc, RpcRejected},
+    agents::{Agent, Provider},
+    rpc::RpcRejected,
     App,
 };
 use anyhow::{anyhow, bail, Context, Result};
@@ -36,7 +37,7 @@ struct Pending {
 struct Session {
     app: Arc<App>,
     task: String,
-    rpc: Rpc,
+    rpc: Agent,
     thread: String,
     turn: Option<String>,
     pending: HashMap<String, Pending>,
@@ -79,7 +80,13 @@ async fn serve(
     (cwd, _, sandbox, provider): (String, String, String, Option<String>),
     mut rx: mpsc::Receiver<Control>,
 ) -> Result<()> {
-    let mut rpc = Rpc::spawn(&app.codex, &cwd)?;
+    let task_data = app.db.get_task(&task)?;
+    let kind = Provider::parse(
+        task_data["session"]["provider"]
+            .as_str()
+            .context("Missing provider")?,
+    )?;
+    let mut rpc = Agent::spawn(kind, &app.codex, &cwd, provider.as_deref())?;
     rpc.request("initialize",json!({"clientInfo":{"name":"cala","version":env!("CARGO_PKG_VERSION")},"capabilities":{"experimentalApi":true}})).await?;
     rpc.send(json!({"method":"initialized"})).await?;
     let mut params = json!({"cwd":cwd,"sandbox":sandbox,"approvalPolicy":"on-request","approvalsReviewer":"user"});
@@ -98,8 +105,11 @@ async fn serve(
         anyhow::ensure!(thread == id, "Provider resumed a different thread");
     }
     app.db.provider(&task, &thread)?;
-    app.db
-        .event(&task, "session.ready", json!({"thread_id":thread}))?;
+    app.db.event(
+        &task,
+        "session.ready",
+        json!({"thread_id":thread,"provider":kind.name(),"capabilities":rpc.capabilities()}),
+    )?;
     let mut session = Session {
         app,
         task,
@@ -113,8 +123,8 @@ async fn serve(
     let mut tick = tokio::time::interval(Duration::from_millis(200));
     loop {
         tokio::select! {
-            frame=session.rpc.events.recv()=> {
-                let frame=frame.context("App-server disconnected")??;
+            frame=session.rpc.next()=> {
+                let frame=frame?;
                 session.frame(frame).await?;
             },
             control=rx.recv()=> {
@@ -209,12 +219,15 @@ impl Session {
                     .ok_or_else(|| client("Request already answered or expired"))?;
                 validate_response(&pending.method, &pending.params, &response)
                     .map_err(|e| client(&e.to_string()))?;
+                let wire_response =
+                    crate::agents::response(&pending.method, &pending.params, &response)
+                        .map_err(|e| client(&e.to_string()))?;
                 let rpc_id = pending.rpc_id.clone();
                 self.app.db.answering(&self.task, &request, &response)?;
                 // A JSON-RPC response has no acknowledgement. Persist 'answered' only after write succeeds;
                 // never replay it into a new process after an ambiguous transport failure.
                 self.rpc
-                    .send(json!({"id":rpc_id,"result":response}))
+                    .send(json!({"id":rpc_id,"result":wire_response}))
                     .await?;
                 self.app.db.answered(&self.task, &request, &response)?;
                 self.pending.remove(&request);
@@ -244,6 +257,9 @@ impl Session {
                     | "item/fileChange/requestApproval"
                     | "item/permissions/requestApproval"
                     | "item/tool/requestUserInput"
+                    | "claude/requestApproval"
+                    | "claude/question"
+                    | "acp/requestApproval"
             ) {
                 self.rpc.send(json!({"id":id,"error":{"code":-32601,"message":"Cala does not support this server request"}})).await?;
                 self.app
@@ -332,6 +348,10 @@ fn client(message: &str) -> anyhow::Error {
 }
 
 pub fn validate_response(method: &str, params: &Value, response: &Value) -> Result<()> {
+    if method.starts_with("claude/") || method.starts_with("acp/") {
+        crate::agents::response(method, params, response)?;
+        return Ok(());
+    }
     let object = response.as_object().context("Response must be an object")?;
     if method == "item/permissions/requestApproval" {
         anyhow::ensure!(
