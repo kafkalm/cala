@@ -9,21 +9,24 @@ Official apps / messaging channels (planned)
                    ↕
       Project → Topic → Task → Session
                                   ↕
-                       persistent app-server connection
-                                  ↕ JSON-RPC over stdio
-                         codex app-server
+                       persistent provider connection
+                                  ↕ JSON-lines over stdio
+                         Codex / Claude / OpenCode / Gemini
 ```
 
 ## Modules
 
 - `main.rs`: configuration, authentication, HTTP handlers and live Session registry.
 - `db.rs`: SQLite persistence, state/event transactions, pending requests, workdir exclusion and additive schema migration.
+- `agents.rs`: provider launch, capability negotiation, protocol translation and approval validation. Codex app-server, Claude stream-json control, and ACP share the same lifecycle actor.
 - `rpc.rs`: bidirectional JSON-lines transport. Request IDs correlate replies independently of incoming events/server requests. Bounded frames and queue prevent unbounded buffering; overload fails explicitly.
 - `runner.rs`: one actor per live Session, serialized control messages, thread/turn lifecycle, human requests, timeouts and shutdown.
 
-The Task's logical Session ID, provider thread ID, active turn ID and approval request IDs are separate. The Session actor retains one app-server process between turns. Different Tasks in isolated directories can run concurrently. No shared cross-task process is required in this first implementation.
+The Task's logical Session ID, provider thread ID, active turn ID and approval request IDs are separate. The Session actor retains one CLI process between turns. Different Tasks in isolated directories can run concurrently. No shared cross-task process is required in this first implementation.
 
 ## Protocol
+
+The sequence below is Codex-specific. [Provider adapters](providers.md) documents the other protocols. ACP prompt responses arrive at completion, so the actor keeps handling notifications and approvals while the prompt RPC remains outstanding. Claude results and ACP completion responses become common lifecycle frames.
 
 1. Spawn `codex app-server --listen stdio://` with piped stdin/stdout/stderr.
 2. `initialize` → `initialized`.

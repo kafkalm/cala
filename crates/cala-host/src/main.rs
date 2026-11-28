@@ -1,3 +1,4 @@
+mod agents;
 mod db;
 mod rpc;
 mod runner;
@@ -107,6 +108,7 @@ async fn main() -> Result<()> {
     let router = Router::new()
         .route("/health", get(|| async { Json(json!({"status":"ok"})) }))
         .route("/v1/snapshot", get(snapshot))
+        .route("/v1/providers", get(providers))
         .route("/v1/projects", post(project))
         .route("/v1/topics", post(topic))
         .route("/v1/tasks", post(task))
@@ -201,28 +203,40 @@ struct NewTask {
     topic_id: String,
     title: String,
     prompt: String,
-    #[serde(default = "readonly")]
-    autonomy: String,
+    #[serde(default)]
+    autonomy: Option<String>,
+    #[serde(default = "codex_provider")]
+    provider: String,
 }
-fn readonly() -> String {
-    "read-only".into()
+fn codex_provider() -> String {
+    "codex".into()
 }
 async fn task(State(app): State<Arc<App>>, Json(body): Json<NewTask>) -> ApiResult {
     required(&body.title)?;
     required(&body.prompt)?;
-    if !matches!(body.autonomy.as_str(), "read-only" | "workspace-write") {
-        return Err(ApiError(
-            StatusCode::BAD_REQUEST,
-            "autonomy must be read-only or workspace-write".into(),
-        ));
+    let provider = agents::Provider::parse(&body.provider)?;
+    let mode = body.autonomy.as_deref().unwrap_or(provider.default_mode());
+    let valid = if provider == agents::Provider::Codex {
+        matches!(mode, "read-only" | "workspace-write")
+    } else {
+        mode == "supervised"
+    };
+    if !valid {
+        return Err(ApiError(StatusCode::BAD_REQUEST,"Unsupported autonomy mode for this provider; non-Codex providers support supervised (native permissions, not an OS sandbox)".into()));
     }
-    Ok(Json(app.db.task(
+    Ok(Json(app.db.task_for_provider(
         &body.topic_id,
         &body.title,
         &body.prompt,
-        &body.autonomy,
+        mode,
+        provider.name(),
     )?))
 }
+async fn providers() -> Json<Value> {
+    let providers=[agents::Provider::Codex,agents::Provider::Claude,agents::Provider::OpenCode,agents::Provider::Gemini].map(|p|json!({"id":p.name(),"default_autonomy":p.default_mode(),"capabilities":p.capabilities()}));
+    Json(json!({"providers":providers}))
+}
+
 async fn get_task(State(app): State<Arc<App>>, Path(id): Path<String>) -> ApiResult {
     app.db
         .get_task(&id)

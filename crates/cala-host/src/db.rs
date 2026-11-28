@@ -19,6 +19,16 @@ impl Db {
         if !has_turn {
             conn.execute_batch("ALTER TABLE sessions ADD COLUMN active_turn_id TEXT;")?;
         }
+        let has_provider: bool = conn.query_row(
+            "SELECT EXISTS(SELECT 1 FROM pragma_table_info('sessions') WHERE name='provider_name')",
+            [],
+            |r| r.get(0),
+        )?;
+        if !has_provider {
+            conn.execute_batch(
+                "ALTER TABLE sessions ADD COLUMN provider_name TEXT NOT NULL DEFAULT 'codex';",
+            )?;
+        }
         conn.execute(
             "INSERT OR IGNORE INTO projects VALUES ('inspiration','Inspiration',?1)",
             [inspiration.to_string_lossy().as_ref()],
@@ -57,7 +67,18 @@ impl Db {
         )?;
         Ok(json!({"id":id,"project_id":project,"title":title}))
     }
+    #[cfg(test)]
     pub fn task(&self, topic: &str, title: &str, prompt: &str, autonomy: &str) -> Result<Value> {
+        self.task_for_provider(topic, title, prompt, autonomy, "codex")
+    }
+    pub fn task_for_provider(
+        &self,
+        topic: &str,
+        title: &str,
+        prompt: &str,
+        autonomy: &str,
+        provider: &str,
+    ) -> Result<Value> {
         let id = Uuid::new_v4().to_string();
         let session = Uuid::new_v4().to_string();
         let mut c = self.0.lock().unwrap();
@@ -67,8 +88,8 @@ impl Db {
             params![id, topic, title, prompt, autonomy],
         )?;
         tx.execute(
-            "INSERT INTO sessions(id,task_id,provider_id) VALUES (?1,?2,NULL)",
-            params![session, id],
+            "INSERT INTO sessions(id,task_id,provider_id,provider_name) VALUES (?1,?2,NULL,?3)",
+            params![session, id, provider],
         )?;
         tx.commit()?;
         drop(c);
@@ -78,8 +99,8 @@ impl Db {
         Self::task_on(&self.0.lock().unwrap(), id)
     }
     fn task_on(c: &Connection, id: &str) -> Result<Value> {
-        c.query_row("SELECT t.id,topic_id,title,prompt,status,autonomy,s.id,provider_id,s.active_turn_id FROM tasks t JOIN sessions s ON s.task_id=t.id WHERE t.id=?1", [id], |r| {
-            Ok(json!({"id":r.get::<_,String>(0)?,"topic_id":r.get::<_,String>(1)?,"title":r.get::<_,String>(2)?,"prompt":r.get::<_,String>(3)?,"status":r.get::<_,String>(4)?,"autonomy":r.get::<_,String>(5)?,"session":{"id":r.get::<_,String>(6)?,"provider":"codex","provider_id":r.get::<_,Option<String>>(7)?,"active_turn_id":r.get::<_,Option<String>>(8)?}}))
+        c.query_row("SELECT t.id,topic_id,title,prompt,status,autonomy,s.id,provider_id,s.active_turn_id,s.provider_name FROM tasks t JOIN sessions s ON s.task_id=t.id WHERE t.id=?1", [id], |r| {
+            Ok(json!({"id":r.get::<_,String>(0)?,"topic_id":r.get::<_,String>(1)?,"title":r.get::<_,String>(2)?,"prompt":r.get::<_,String>(3)?,"status":r.get::<_,String>(4)?,"autonomy":r.get::<_,String>(5)?,"session":{"id":r.get::<_,String>(6)?,"provider":r.get::<_,String>(9)?,"provider_id":r.get::<_,Option<String>>(7)?,"active_turn_id":r.get::<_,Option<String>>(8)?}}))
         }).context("Task not found")
     }
     pub fn snapshot(&self) -> Result<Value> {
