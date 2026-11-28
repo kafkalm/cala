@@ -1,0 +1,55 @@
+use super::*;
+pub fn load() -> Result<(Arc<App>, std::fs::File)> {
+    let data = PathBuf::from(std::env::var("CALA_DATA_DIR").unwrap_or_else(|_| ".cala".into()));
+    fs::create_dir_all(&data)?;
+    let data = data.canonicalize()?;
+    let lock = OpenOptions::new()
+        .create(true)
+        .truncate(false)
+        .read(true)
+        .write(true)
+        .open(data.join("host.lock"))?;
+    fs2::FileExt::try_lock_exclusive(&lock)
+        .context("Another Cala host is using this data directory")?;
+    let token_path = data.join("token");
+    let token = match std::env::var("CALA_TOKEN") {
+        Ok(token) => token,
+        Err(_) if token_path.exists() => fs::read_to_string(&token_path)?.trim().into(),
+        Err(_) => {
+            let token = format!(
+                "{}{}",
+                uuid::Uuid::new_v4().simple(),
+                uuid::Uuid::new_v4().simple()
+            );
+            let mut opts = OpenOptions::new();
+            opts.create_new(true).write(true);
+            #[cfg(unix)]
+            {
+                use std::os::unix::fs::OpenOptionsExt;
+                opts.mode(0o600);
+            }
+            use std::io::Write;
+            opts.open(&token_path)?.write_all(token.as_bytes())?;
+            token
+        }
+    };
+    anyhow::ensure!(
+        token.len() >= 32,
+        "CALA_TOKEN must contain at least 32 characters"
+    );
+    fs::create_dir_all(data.join("inspiration"))?;
+    let db = Db::open(&data.join("cala.sqlite"), &data.join("inspiration"))?;
+    let (shutdown, _) = watch::channel(false);
+    let app = Arc::new(App {
+        db,
+        data,
+        token,
+        codex: std::env::var("CALA_CODEX_BIN").unwrap_or_else(|_| "codex".into()),
+        timeout: std::env::var("CALA_RUN_TIMEOUT_SECS")
+            .unwrap_or_else(|_| "1800".into())
+            .parse()?,
+        shutdown,
+        sessions: Default::default(),
+    });
+    Ok((app, lock))
+}

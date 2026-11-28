@@ -1,5 +1,5 @@
 [workspace]
-members = ["crates/cala-host"]
+members = ["crates/cala-server"]
 resolver = "2"
 
 [workspace.package]

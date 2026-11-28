@@ -1,0 +1,84 @@
+use crate::runtime::Action;
+use crate::App;
+use anyhow::Result;
+use axum::{
+    extract::{DefaultBodyLimit, Path, Query, State},
+    http::{Request, StatusCode},
+    middleware::{self, Next},
+    response::{IntoResponse, Response},
+    routing::{get, post},
+    Json, Router,
+};
+use serde::Deserialize;
+use serde_json::{json, Value};
+use std::{path::PathBuf, sync::Arc};
+mod events;
+mod tasks;
+mod workspace;
+use crate::commands::{command, launch};
+use events::*;
+use tasks::*;
+use workspace::*;
+pub(crate) type ApiResult = std::result::Result<Json<Value>, ApiError>;
+pub(crate) struct ApiError(pub(crate) StatusCode, pub(crate) String);
+impl IntoResponse for ApiError {
+    fn into_response(self) -> Response {
+        (self.0, Json(json!({"error":self.1}))).into_response()
+    }
+}
+impl From<anyhow::Error> for ApiError {
+    fn from(e: anyhow::Error) -> Self {
+        Self(StatusCode::BAD_REQUEST, e.to_string())
+    }
+}
+fn required(s: &str) -> Result<()> {
+    anyhow::ensure!(
+        !s.trim().is_empty() && s.len() <= 100_000,
+        "Expected non-empty text up to 100000 bytes"
+    );
+    Ok(())
+}
+
+pub fn router(app: Arc<App>) -> Router {
+    Router::new()
+        .route("/health", get(|| async { Json(json!({"status":"ok"})) }))
+        .route("/v1/snapshot", get(snapshot))
+        .route("/v1/providers", get(providers))
+        .route("/v1/projects", post(project))
+        .route("/v1/topics", post(topic))
+        .route("/v1/tasks", post(task))
+        .route("/v1/tasks/{id}", get(get_task))
+        .route("/v1/tasks/{id}/run", post(start))
+        .route("/v1/tasks/{id}/reply", post(reply))
+        .route("/v1/tasks/{id}/steer", post(steer))
+        .route("/v1/tasks/{id}/stop", post(stop))
+        .route("/v1/tasks/{id}/requests", get(requests))
+        .route("/v1/tasks/{id}/requests/{request}/respond", post(respond))
+        .route("/v1/events", get(events))
+        .layer(DefaultBodyLimit::max(128 * 1024))
+        .layer(middleware::from_fn_with_state(app.clone(), auth))
+        .with_state(app)
+}
+async fn auth(State(app): State<Arc<App>>, req: Request<axum::body::Body>, next: Next) -> Response {
+    if req
+        .headers()
+        .get("authorization")
+        .and_then(|v| v.to_str().ok())
+        != Some(format!("Bearer {}", app.token).as_str())
+    {
+        return ApiError(StatusCode::UNAUTHORIZED, "Bearer token required".into()).into_response();
+    }
+    next.run(req).await
+}
+
+impl From<crate::commands::CommandError> for ApiError {
+    fn from(error: crate::commands::CommandError) -> Self {
+        use crate::commands::CommandError::*;
+        match error {
+            Unavailable(m) => Self(StatusCode::SERVICE_UNAVAILABLE, m),
+            Conflict(m) => Self(StatusCode::CONFLICT, m),
+            Timeout(m) => Self(StatusCode::GATEWAY_TIMEOUT, m),
+            Invalid(e) => e.into(),
+        }
+    }
+}
