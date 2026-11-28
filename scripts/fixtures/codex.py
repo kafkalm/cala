@@ -1,35 +1,128 @@
 #!/usr/bin/env python3
-"""Deterministic Codex protocol fixture. Never calls a model."""
+"""Deterministic app-server peer; exercises both directions without calling a model."""
 import json
-import pathlib
+import os
 import sys
+import threading
 import time
+import uuid
 
-args = sys.argv[1:]
-prompt = sys.stdin.read()
-assert args[0] == 'exec'
-assert '--ignore-user-config' in args
-assert args[args.index('--sandbox') + 1] in ('read-only', 'workspace-write')
-assert '--json' in args and args[-1] == '-'
-assert '--last' not in args
-resumed = 'resume' in args
-thread = args[args.index('resume') + 1] if resumed else 'fixture-thread'
-assert thread == 'fixture-thread'
-if prompt.startswith('spawn_failure'):
-    sys.exit(23)
-print(json.dumps({'type': 'thread.started', 'thread_id': thread}), flush=True)
-if prompt.startswith('fail'):
-    print('fixture failure', file=sys.stderr)
-    sys.exit(7)
-if prompt.startswith('slow'):
-    time.sleep(30)
-if prompt.startswith('hold'):
-    time.sleep(0.8)
-if prompt.startswith('malformed'):
-    print('not json', flush=True)
-    sys.exit(0)
-result = {'outcome': 'needs_input' if prompt.startswith('question') else 'completed',
-          'summary': 'Continued original session' if resumed else 'Fixture completed'}
-pathlib.Path(args[args.index('--output-last-message') + 1]).write_text(json.dumps(result))
-print(json.dumps({'type': 'item.completed', 'item': {'type': 'agent_message', 'text': json.dumps(result)}}), flush=True)
-print(json.dumps({'type': 'turn.completed', 'usage': {'input_tokens': 1, 'output_tokens': 1}}), flush=True)
+assert sys.argv[1:] == ['app-server', '--listen', 'stdio://'], sys.argv
+lock = threading.Lock()
+thread = None
+turn = None
+prompt = ''
+waiting = {}
+turn_counter = 0
+
+def send(value):
+    with lock:
+        print(json.dumps(value), flush=True)
+
+def respond(req, result):
+    send({'id': req['id'], 'result': result})
+
+def event(method, params):
+    send({'method': method, 'params': params})
+
+def complete(turn_id, status='completed', text='Fixture completed'):
+    global turn
+    if turn != turn_id:
+        return
+    event('item/completed', {'threadId': thread, 'turnId': turn_id,
+          'item': {'id': 'msg', 'type': 'agentMessage', 'text': text}})
+    event('turn/completed', {'threadId': thread, 'turn': {'id':turn_id, 'status':status, 'items':[], 'error': None}})
+    turn = None
+
+def delayed(turn_id):
+    time.sleep(.35)
+    complete(turn_id)
+
+for line in sys.stdin:
+    req = json.loads(line)
+    method = req.get('method')
+    params = req.get('params', {})
+    if method == 'initialize':
+        assert params['clientInfo']['name'] == 'cala'
+        respond(req, {'userAgent':'fixture-app-server'})
+    elif method == 'initialized':
+        pass
+    elif method in ('thread/start', 'thread/resume'):
+        assert params['sandbox'] in ('read-only','workspace-write')
+        assert params['approvalPolicy'] == 'on-request'
+        assert params['approvalsReviewer'] == 'user'
+        thread = params.get('threadId', str(uuid.uuid4()))
+        respond(req, {'thread': {'id': thread, 'turns':[]}})
+        event('fixture/runtime', {'pid':os.getpid(), 'resumed':method=='thread/resume'})
+    elif method == 'turn/start':
+        assert params['threadId'] == thread
+        prompt = params['input'][0]['text']
+        turn_counter += 1
+        turn = f'turn-{turn_counter}'
+        respond(req, {'turn': {'id':turn, 'status':'inProgress', 'items':[]}})
+        event('turn/started', {'threadId':thread, 'turn':{'id':turn,'status':'inProgress','items':[]}})
+        if prompt == 'crash':
+            sys.exit(7)
+        if prompt == 'malformed':
+            print('not json', flush=True)
+            continue
+        if prompt in ('approve', 'file', 'question', 'multi', 'permissions', 'resolved'):
+            kinds = ['command','file'] if prompt == 'multi' else [prompt]
+            for index,kind in enumerate(kinds):
+                request_method = {'approve':'item/commandExecution/requestApproval','command':'item/commandExecution/requestApproval','file':'item/fileChange/requestApproval','question':'item/tool/requestUserInput','permissions':'item/permissions/requestApproval','resolved':'item/commandExecution/requestApproval'}[kind]
+                rid = 901 if kind in ('approve','command') else 'request-'+kind
+                details = {'threadId':thread,'turnId':turn,'itemId':'item-'+kind, 'startedAtMs':0}
+                if kind == 'question':
+                    details['questions'] = [{'id':'choice','header':'Choose','question':'Which option?','options':None,'isOther':True,'isSecret':False}]
+                elif kind == 'permissions':
+                    details.update(permissions={'network':{'enabled':True}},cwd=os.getcwd())
+                elif kind == 'file':
+                    details['reason']='Apply fixture patch'
+                else:
+                    details.update(command='echo fixture', cwd=os.getcwd(), reason='Fixture approval')
+                waiting[rid] = (turn, kind)
+                send({'id':rid,'method':request_method,'params':details})
+                if kind=='resolved':
+                    waiting.pop(rid)
+                    event('serverRequest/resolved',{'threadId':thread,'requestId':rid})
+        elif prompt == 'unsupported':
+            waiting['unsupported'] = (turn,'unsupported')
+            send({'id':'unsupported','method':'item/unsupported/request','params':{'threadId':thread,'turnId':turn}})
+        elif prompt == 'wrong-thread':
+            event('turn/completed', {'threadId':'child-thread','turn':{'id':turn,'status':'completed','items':[]}})
+        elif prompt == 'failed':
+            complete(turn,'failed')
+        elif prompt not in ('hold','slow','reject-steer'):
+            threading.Thread(target=delayed,args=(turn,),daemon=True).start()
+    elif method == 'turn/steer':
+        if not turn or params['expectedTurnId'] != turn or prompt == 'reject-steer':
+            send({'id':req['id'],'error':{'code':-32602,'message':'Turn no longer accepts steering'}})
+            continue
+        assert params['threadId'] == thread
+        respond(req, {'turnId':turn})
+        complete(turn,text='Steered: '+params['input'][0]['text'])
+    elif method == 'turn/interrupt':
+        assert params['turnId'] == turn
+        respond(req,{})
+        waiting.clear()
+        complete(turn,'interrupted')
+    elif method is None and req.get('id') in waiting:
+        turn_id, kind = waiting.pop(req['id'])
+        if kind == 'unsupported':
+            assert req['error']['code'] == -32601
+        elif kind == 'permissions':
+            assert req['result']['scope']=='turn'
+            assert req['result']['permissions'] in ({},{'network':{'enabled':True}})
+        elif kind == 'question':
+            assert req['result']['answers']['choice']['answers']
+        else:
+            assert req['result']['decision'] in ('accept','decline','cancel')
+            if req['result']['decision'] == 'cancel':
+                waiting.clear()
+                complete(turn_id,'interrupted')
+                continue
+        event('fixture/response', {'threadId':thread,'turnId':turn_id,'response':req})
+        if not waiting:
+            complete(turn_id,text='Answered '+kind)
+    else:
+        raise AssertionError(req)
