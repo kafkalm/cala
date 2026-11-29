@@ -83,6 +83,7 @@ pub(super) async fn rename(
 
 #[derive(Deserialize)]
 pub(super) struct SpaceInput {
+    icon: Option<String>,
     name: Option<String>,
     default_provider: Option<String>,
     feishu_account: Option<String>,
@@ -96,7 +97,9 @@ pub(super) async fn create_space(
 ) -> ApiResult {
     let name = body.name.as_deref().unwrap_or("").trim();
     required(name)?;
-    Ok(Json(json!(app.db.create_space(name)?)))
+    Ok(Json(json!(app
+        .db
+        .create_space(name, body.icon.as_deref().unwrap_or(""))?)))
 }
 pub(super) async fn update_space(
     State(app): State<Arc<App>>,
@@ -115,6 +118,7 @@ pub(super) async fn update_space(
         name,
         body.default_provider.as_deref(),
         body.feishu_account.as_deref(),
+        body.icon.as_deref(),
     )?;
     Ok(Json(json!({"id":id})))
 }
@@ -123,4 +127,27 @@ pub(super) async fn space_snapshot(
     Path(id): Path<String>,
 ) -> ApiResult {
     Ok(Json(app.db.space_snapshot(Some(&id))?))
+}
+
+pub(super) async fn project_orchestrator(
+    State(app): State<Arc<App>>,
+    Path(project): Path<String>,
+) -> ApiResult {
+    Ok(Json(json!(app.db.projects().orchestrator(&project)?)))
+}
+pub(super) async fn set_project_orchestrator(
+    State(app): State<Arc<App>>,
+    Path(project): Path<String>,
+    Json(config): Json<Option<crate::project::Orchestrator>>,
+) -> ApiResult {
+    if let Some(config) = &config {
+        crate::providers::Provider::parse(&config.provider)?;
+        if let Some(model) = &config.model {
+            required(model)?;
+        }
+    }
+    app.db
+        .projects()
+        .set_orchestrator(&project, config.as_ref())?;
+    Ok(Json(json!(config)))
 }

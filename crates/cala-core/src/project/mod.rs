@@ -6,3 +6,9 @@ pub struct Project {
     pub name: String,
     pub workdir: std::path::PathBuf,
 }
+
+#[derive(serde::Serialize, serde::Deserialize)]
+pub(crate) struct Orchestrator {
+    pub provider: String,
+    pub model: Option<String>,
+}

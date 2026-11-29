@@ -31,7 +31,7 @@ export function SpaceWorkspace(){
   useEffect(()=>{void load()},[]);
   function select(id:string){localStorage.setItem('cala.activeSpace',id);setActive(id);}
   const space=spaces.find(s=>s.id===active)||spaces[0];
-  if(!space)return <main className="p-8">{error?<><p role="alert">无法连接 Cala Server · {error}</p><button onClick={load}>重试</button></>:'正在加载 Space…'}</main>;
+  if(!space)return <main className="p-8">{error?<><p role="alert">无法连接 Cala Core · {error}</p><button onClick={load}>重试</button></>:'正在加载 Space…'}</main>;
   return <Board key={space.id} {...{space,spaces,select}} reload={load}/>;
 }
 

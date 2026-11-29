@@ -3,6 +3,7 @@ use crate::App;
 use serde_json::json;
 use std::sync::Arc;
 use tokio::sync::{mpsc, oneshot};
+#[derive(Debug)]
 pub enum CommandError {
     Unavailable(String),
     Conflict(String),
@@ -16,6 +17,14 @@ impl From<anyhow::Error> for CommandError {
 }
 type CommandResult = Result<serde_json::Value, CommandError>;
 pub(crate) fn launch(app: Arc<App>, id: String, prompt: Option<String>) -> CommandResult {
+    launch_turn(app, id, prompt, false)
+}
+pub(crate) fn launch_turn(
+    app: Arc<App>,
+    id: String,
+    prompt: Option<String>,
+    dispatch: bool,
+) -> CommandResult {
     let shutdown = app.shutdown.subscribe();
     if *shutdown.borrow() {
         return Err(CommandError::Unavailable("Host is shutting down".into()));
@@ -31,7 +40,7 @@ pub(crate) fn launch(app: Arc<App>, id: String, prompt: Option<String>) -> Comma
     let work = app
         .db
         .tasks()
-        .claim(&id, prompt.as_deref())
+        .claim(&id, prompt.as_deref(), dispatch)
         .map_err(conflict)?;
     let message = work.1.clone();
     let sender = if let Some(sender) = existing {

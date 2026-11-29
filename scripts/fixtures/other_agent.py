@@ -7,9 +7,18 @@ import threading
 import uuid
 import time
 
+sys.dont_write_bytecode = True
+from delegation import exercise
+server=None
 args=sys.argv[1:]
+model=None
+if '--model' in args:
+    i=args.index('--model')
+    model=args[i+1]
+    del args[i:i+2]
 claude='--input-format' in args
 if claude:
+    if "--mcp-config" in args:server=json.loads(args[args.index("--mcp-config")+1])["mcpServers"]["cala"]
     assert '--permission-prompt-tool' in args and 'stdio' in args
     session=next(a.split('=',1)[1] for a in args if a.startswith(('--session-id=','--resume=')))
 else:
@@ -55,13 +64,23 @@ for line in sys.stdin:
             assert req['params']['protocolVersion']==1
             reply(req,{'protocolVersion':1,'agentCapabilities':{'loadSession':os.environ.get('CALA_TEST_NO_LOAD')!='1'},'authMethods':[]})
     elif method in ('session/new','session/load'):
+        server=next(iter(req['params']['mcpServers']),None)
         session=req['params'].get('sessionId',str(uuid.uuid4()))
         reply(req,{} if method=='session/load' else {'sessionId':session})
+    elif method=='session/set_model':
+        assert req['params']['sessionId']==session
+        model=req['params']['modelId']
+        reply(req,{})
     elif (claude and req.get('type')=='user') or method=='session/prompt':
         prompt=req['message']['content'] if claude else req['params']['prompt'][0]['text']
         active=str(uuid.uuid4()) if claude else req['id']
         if claude:assert req['session_id']==session
         else:assert req['params']['sessionId']==session
+        if 'fixture-delegation' in prompt and prompt.startswith('Act as commander'):
+            assert model=='fixture-lead'
+            exercise(server)
+            finish(text='Verified by commander')
+            continue
         if prompt=='crash':sys.exit(7)
         if prompt=='failed':finish(failed=True)
         elif prompt in ('approve','question'):

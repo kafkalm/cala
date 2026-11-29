@@ -36,7 +36,7 @@ function installFeishuMenu() {
         return entries;
       })}));
       Menu.buildFromTemplate(items).popup({window:win});
-    }catch(e){dialog.showErrorBox('无法连接 Cala Server',e.message)}
+    }catch(e){dialog.showErrorBox('无法连接 Cala Core',e.message)}
   }
   const {MenuItem,ipcMain,BrowserWindow}=require('electron');
   const {connect}=require('./feishu-connect.cjs');

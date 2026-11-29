@@ -11,11 +11,11 @@ import {Base} from './base.js';
 import {openState} from './state.js';
 import {clients} from './client.js';
 
-test('real Cala server: bind, create topic, run, approve from Feishu, reject stale card, detach',async()=>{
+test('real Cala Core: bind, create topic, run, approve from Feishu, reject stale card, detach',async()=>{
   const root=fileURLToPath(new URL('../../',import.meta.url));
   const dir=await mkdtemp(join(tmpdir(),'cala-feishu-'));
   const env={...process.env,CALA_DATA_DIR:dir,CALA_TOKEN:'test-fixture-cala-feishu-token-000000',CALA_LISTEN:'127.0.0.1:0',CALA_CODEX_BIN:join(root,'scripts/fixtures/codex.py')};
-  const host=spawn(join(root,'target/debug/cala-server'),[],{env,stdio:['ignore','ignore','pipe']});
+  const host=spawn(join(root,'target/debug/cala-core'),[],{env,stdio:['ignore','ignore','pipe']});
   const exited=once(host,'exit');
   try{
     const [chunk]=await once(host.stderr,'data');

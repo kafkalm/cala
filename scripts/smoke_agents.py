@@ -29,11 +29,11 @@ with tempfile.TemporaryDirectory(prefix='cala-test-') as tmp:
     process = None
     log = tempfile.TemporaryFile()
 
-    def request(path, body=None, status=200, token=TOKEN):
+    def request(path, body=None, status=200, token=TOKEN, method=None):
         headers = {'Content-Type': 'application/json'}
         if token:
             headers['Authorization'] = f'Bearer {token}'
-        req = urllib.request.Request(base+path, data=None if body is None else json.dumps(body).encode(), headers=headers)
+        req = urllib.request.Request(base+path, data=None if body is None and method!="PUT" else json.dumps(body).encode(), headers=headers, method=method)
         try:
             response = urllib.request.urlopen(req, timeout=5)
         except urllib.error.HTTPError as error:
@@ -41,11 +41,13 @@ with tempfile.TemporaryDirectory(prefix='cala-test-') as tmp:
         with response:
             payload = response.read()
             assert response.status in (status if isinstance(status,tuple) else (status,)), (path, response.status, payload)
+            if response.status == 422:
+                return payload.decode()
             return json.loads(payload)
 
     def start():
         global process
-        process = subprocess.Popen([str(ROOT/'target/debug/cala-server')], env=env, stdout=log, stderr=log)
+        process = subprocess.Popen([str(ROOT/'target/debug/cala-core')], env=env, stdout=log, stderr=log)
         for _ in range(100):
             if process.poll() is not None:
                 log.seek(0)
@@ -103,6 +105,125 @@ with tempfile.TemporaryDirectory(prefix='cala-test-') as tmp:
         return value['id']
     try:
         start()
+        # Two different models, then two different providers, sharing one checkout per run.
+        repo=work/'repo'
+        sub=repo/'src'
+        sub.mkdir(parents=True)
+        (sub/'seed').write_text('committed')
+        def git(*args):
+            return subprocess.check_output(['git','-C',str(repo),*args],text=True).strip()
+        git('init','-q')
+        git('add','src/seed')
+        git('-c','user.name=Cala','-c','user.email=test@example.invalid','commit','-qm','seed')
+        (sub/'seed').write_text('dirty')
+        project=request('/v1/projects',{'name':'Repository','workdir':str(sub)})
+        goal=request('/v1/topics',{'project_id':project['id'],'title':'Delegation'})
+        trees=[]
+        for provider in ['codex','gemini','claude','opencode']:
+            if provider=='gemini':
+                settings='/v1/projects/'+project['id']+'/orchestrator'
+                body={'topic_id':goal['id'],'title':'Delegate','prompt':'fixture-delegation','worktree':True,
+                      'provider':'codex','model':'fixture-worker','autonomy':'workspace-write'}
+                assert request(settings) is None
+                request('/v1/tasks',{**body,'orchestrate':True},status=409)
+                config={'provider':provider,'model':'fixture-lead'}
+                request(settings,config,method='PUT')
+                assert request(settings)==config
+                plain=request('/v1/tasks',body)
+                assert not plain['orchestrate'] and plain['orchestration_id'] is None
+                selected=request('/v1/tasks',{**body,'orchestrate':True})
+                assert selected['orchestrate'] and selected['status']=='queued'
+                flow=request('/v1/orchestrations/'+selected['orchestration_id'])
+                assert flow['phase']=='queued' and flow['id']==selected['id'] and flow['child_task_ids']==[]
+                stop(); start()
+                assert request(settings)==config
+                request(settings,None,method='PUT')
+                assert request(settings) is None
+                request('/v1/tasks/'+selected['id']+'/run',{})
+            else:
+                flow=request('/v1/orchestrations',{'topic_id':goal['id'],'title':'Delegate','prompt':'fixture-delegation',
+                    'worktree':True,'commander':{'provider':provider,'model':'fixture-lead'},
+                    'worker':{'provider':'codex','model':'fixture-worker','autonomy':'workspace-write'}})
+            for _ in range(180):
+                state=request('/v1/orchestrations/'+flow['id'])
+                if state['phase'] in ('completed','failed','interrupted'):break
+                time.sleep(.05)
+            assert state['phase']=='completed' and state['result']=='Verified by commander',state
+            assert len(state['child_task_ids'])==2
+            worker='/v1/tasks/'+state['child_task_ids'][0]
+            worker_task=request(worker)
+            assert worker_task['parent_task_id']==flow['id']
+            api='/v1/tasks/'+flow['id']+'/delegations'
+            first=request(api+'/write')
+            revised=request(api+'/revise')
+            assert first['session_id']==revised['session_id']==worker_task['session']['id']
+            children_api='/v1/tasks/'+flow['id']+'/children'
+            assert request(children_api,{'request_id':'write','instructions':'Write fixture marker'})==first
+            request(children_api,{'request_id':'write','instructions':'Changed'},status=409)
+            revision=dict(request_id='revise', instructions='Revise fixture marker', task_id=first['task_id'])
+            assert request(children_api+'/rework', revision)==revised
+            request(children_api+'/rework',dict(revision, request_id='write',instructions='Write fixture marker'),status=409)
+            assert 'task_id' in request(children_api+'/rework',{'request_id':'missing','instructions':'Revise'},status=422)
+            assert 'task_id' in request(children_api, revision,status=422)
+            lead=request('/v1/tasks/'+state['commander_task_id'])
+            tree=Path(worker_task['worktree'])
+            assert tree == Path(lead['worktree']) and tree not in trees
+            assert worker_task['session']['id']!=lead['session']['id']
+            assert lead['session']['model']=='fixture-lead' and worker_task['session']['model']=='fixture-worker'
+            assert (tree/'src'/'worker-marker').read_text()=='done'
+            assert (tree/'src'/'seed').read_text()=='committed'
+            assert (sub/'seed').read_text()=='dirty' and not (sub/'worker-marker').exists()
+            trees.append(tree)
+        assert len(request('/v1/orchestrations?topic_id='+goal['id']))==4
+        stop(); start()
+        assert request('/v1/orchestrations/'+flow['id'])['phase']=='completed'
+        request(worker+'/reply',{'prompt':'continue'})
+        assert Path(wait(worker_task['id'])['worktree'])==trees[-1]
+        # An approval remains attached to the worker, and interrupting it ends the flow.
+        managed=request('/v1/orchestrations',{'topic_id':goal['id'],'title':'Human review',
+            'prompt':'fixture-managed-approval','commander':{'provider':'codex'},'worker':{'provider':'codex'}})
+        waiting_id=None
+        for _ in range(120):
+            children=request('/v1/orchestrations/'+managed['id'])['child_task_ids']
+            if children:waiting_id=children[0]
+            if waiting_id and request('/v1/tasks/'+waiting_id)['status']=='waiting_for_approval':break
+            time.sleep(.05)
+        assert pending(waiting_id)
+        route='/v1/orchestrations/'+managed['id']
+        current=request(route)
+        assert current['phase']=='running' and current['child_task_ids']==[waiting_id]
+        for target in [worker_task['id'],waiting_id,'unknown',managed['id']]:
+            request('/v1/tasks/'+managed['id']+'/children/rework',dict(request_id='wrong',instructions='Revise',task_id=target),status=409)
+        assert request(route)['child_task_ids']==[waiting_id]
+        children_api='/v1/tasks/'+managed['id']+'/children'
+        created=request(children_api,dict(request_id='http-create',instructions='hello'))
+        child_id=created['task_id']
+        def wait_receipt(key):
+            for _ in range(100):
+                receipt=request('/v1/tasks/'+managed['id']+'/delegations/'+key)
+                if receipt['status']=='completed':return receipt
+                time.sleep(.03)
+            raise AssertionError(receipt)
+        wait_receipt('http-create')
+        session=request('/v1/tasks/'+child_id)['session']
+        assert session['provider_id']
+        revision=request(children_api+'/rework',dict(request_id='http-revise',instructions='continue',task_id=child_id))
+        assert revision['task_id']==child_id and revision['session_id']==session['id']
+        wait_receipt('http-revise')
+        assert request('/v1/tasks/'+child_id)['session']==session
+        assert request(route)['child_task_ids']==[waiting_id,child_id]
+        time.sleep(2.3)
+        assert request(route)['phase']=='running' and pending(waiting_id)
+        stop(); start()
+        assert request(route)['phase']=='interrupted' and not pending(waiting_id)
+
+        # Opting in outside a repository reports the Git error, without invoking an agent.
+        bad_topic=request('/v1/topics',{'project_id':'inspiration','title':'Non-repository'})
+        bad=request('/v1/tasks',{'topic_id':bad_topic['id'],'title':'No Git','prompt':'hello','worktree':True})
+        request('/v1/tasks/'+bad['id']+'/run',{})
+        wait(bad['id'],'failed')
+        assert not Path(bad['worktree']).exists()
+        print('PASS: model selection, commander delegation and review, isolated Git worktrees, resume')
         caps=request('/v1/providers')['providers']
         assert {p['id'] for p in caps}=={'codex','claude','opencode','gemini'}
         assert all(not p['capabilities']['steer'] for p in caps if p['id']!='codex')

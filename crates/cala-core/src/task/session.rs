@@ -24,6 +24,7 @@ impl Repository<'_> {
 pub(crate) struct Session {
     pub id: String,
     pub provider: String,
+    pub model: Option<String>,
     pub provider_id: Option<String>,
     pub active_turn_id: Option<String>,
 }

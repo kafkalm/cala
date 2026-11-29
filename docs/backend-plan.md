@@ -1,4 +1,4 @@
-# Cala Server 后端规划
+# Cala Core 后端规划
 
 一个 Rust crate，一个常驻服务，一份 SQLite 数据库。以下为模块结构，channels 和 sources 随后续功能接入。当前实现见 [architecture.md](architecture.md)。
 
@@ -21,7 +21,7 @@ task → topic::TopicId → project::ProjectId
 ## 文件目录
 
 ```text
-crates/cala-server/
+crates/cala-core/
   Cargo.toml
   migrations/               # 有序 SQL 迁移，保留已有 Session 和游标
   src/
@@ -65,10 +65,10 @@ crates/cala-server/
 ## 写入与读取
 
 - **一次审批。** App 或飞书提交 TaskId 和请求 ID。运行时把操作交给同一 Task 串行处理。Task 校验请求归属及有效状态，先记录应答中，再向 CLI 写入；写入成功后，用一次事务结算请求、Task 状态与事件。进程中断导致送达结果不明时，让旧请求失效。
-- **跨 Task 的工作目录互斥。** 启动用例解析 Project 的工作目录，在同一次 SQLite 写事务中检查重叠占用并认领 Task，事务提交后再启动 CLI。两个项目指向重叠路径时也适用。
+- **同一 Task 的启动互斥。** 服务端在同一 SQLite 事务中检查状态并认领 Task，随后启动 CLI。不同 Task 可以在相同或嵌套的目录并行执行。
 - **看板与事件。** queries 可跨聚合读取 SQLite，直接生成客户端视图。看板统计、流式输出和历史事件按需查询，处理一次 Task 命令只加载相关状态。
 - **依赖约束。** 聚合状态转换只处理业务值。接口层调用用例或查询，运行时把 CLI 回调映射成 Task 操作。协议帧和数据库行在各自边界转换。Provider 和 repository 均无需回调 HTTP 或引用 commands。
 
 ## 验证
 
-运行 Cargo 单元测试检查旧库升级、工作目录互斥、审批与 Session 恢复。构建 cala-server 后运行 scripts/smoke.py 和 scripts/smoke_agents.py，通过 v1 HTTP 接口验证四种 CLI 的协议模拟场景。
+运行 Cargo 单元测试检查旧库升级、同目录并行、重复启动保护、审批与 Session 恢复。构建 cala-core 后运行 scripts/smoke.py 和 scripts/smoke_agents.py，通过 v1 HTTP 接口验证四种 CLI 的协议模拟场景。

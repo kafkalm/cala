@@ -4,34 +4,98 @@ pub(super) struct NewTask {
     topic_id: String,
     title: String,
     prompt: String,
+    #[serde(flatten)]
+    agent: AgentChoice,
     #[serde(default)]
-    autonomy: Option<String>,
+    worktree: bool,
+    #[serde(default)]
+    orchestrate: bool,
+}
+
+#[derive(Deserialize)]
+pub(super) struct AgentChoice {
     provider: Option<String>,
+    model: Option<String>,
+    autonomy: Option<String>,
+}
+impl AgentChoice {
+    pub(super) fn spec<'a>(
+        &'a self,
+        default: &str,
+        topic: &'a str,
+        title: &'a str,
+        prompt: &'a str,
+        worktree: Option<&'a std::path::Path>,
+    ) -> Result<crate::task::repository::NewTask<'a>> {
+        let provider =
+            crate::providers::Provider::parse(self.provider.as_deref().unwrap_or(default))?;
+        let autonomy = self.autonomy.as_deref().unwrap_or(provider.default_mode());
+        if let Some(model) = &self.model {
+            required(model)?;
+        }
+        let valid = if provider == crate::providers::Provider::Codex {
+            matches!(autonomy, "read-only" | "workspace-write")
+        } else {
+            autonomy == "supervised"
+        };
+        anyhow::ensure!(valid, "Unsupported autonomy mode for this provider");
+        Ok(crate::task::repository::NewTask {
+            topic,
+            title,
+            prompt,
+            worktree,
+            provider: provider.name(),
+            model: self.model.as_deref(),
+            autonomy,
+        })
+    }
 }
 pub(super) async fn task(State(app): State<Arc<App>>, Json(body): Json<NewTask>) -> ApiResult {
     required(&body.title)?;
     required(&body.prompt)?;
-    let name = match body.provider {
-        Some(name) => name,
-        None => app.db.topic_provider(&body.topic_id)?,
-    };
-    let provider = crate::providers::Provider::parse(&name)?;
-    let mode = body.autonomy.as_deref().unwrap_or(provider.default_mode());
-    let valid = if provider == crate::providers::Provider::Codex {
-        matches!(mode, "read-only" | "workspace-write")
-    } else {
-        mode == "supervised"
-    };
-    if !valid {
-        return Err(ApiError(StatusCode::BAD_REQUEST,"Unsupported autonomy mode for this provider; non-Codex providers support supervised (native permissions, not an OS sandbox)".into()));
+    if body.orchestrate {
+        let config = app
+            .db
+            .projects()
+            .topic_orchestrator(&body.topic_id)?
+            .ok_or_else(|| {
+                ApiError(
+                    StatusCode::CONFLICT,
+                    "Configure an orchestrator for this Project first".into(),
+                )
+            })?;
+        let flow = super::orchestrations::Create {
+            topic_id: body.topic_id,
+            title: body.title,
+            prompt: body.prompt,
+            worktree: body.worktree,
+            commander: AgentChoice {
+                provider: Some(config.provider),
+                model: config.model,
+                autonomy: None,
+            },
+            worker: body.agent,
+        }
+        .persist(&app)?;
+        return Ok(Json(json!(app
+            .db
+            .tasks()
+            .get_task(flow["id"].as_str().unwrap())?)));
     }
-    Ok(Json(json!(app.db.tasks().task_for_provider(
+    let default = app.db.topic_provider(&body.topic_id)?;
+    let tree = body.worktree.then(|| {
+        app.data
+            .join("worktrees")
+            .join(uuid::Uuid::new_v4().to_string())
+    });
+    let spec = body.agent.spec(
+        &default,
         &body.topic_id,
         &body.title,
         &body.prompt,
-        mode,
-        provider.name(),
-    )?)))
+        tree.as_deref(),
+    )?;
+    Ok(Json(json!(app.db.tasks().create(&spec)?)))
 }
 pub(super) async fn providers() -> Json<Value> {
     let providers=[crate::providers::Provider::Codex,crate::providers::Provider::Claude,crate::providers::Provider::OpenCode,crate::providers::Provider::Gemini].map(|p|json!({"id":p.name(),"default_autonomy":p.default_mode(),"capabilities":p.capabilities()}));
@@ -46,6 +110,9 @@ pub(super) async fn get_task(State(app): State<Arc<App>>, Path(id): Path<String>
         .map_err(|e| ApiError(StatusCode::NOT_FOUND, e.to_string()))
 }
 pub(super) async fn start(State(app): State<Arc<App>>, Path(id): Path<String>) -> ApiResult {
+    if app.db.start_queued_orchestration(&id)? {
+        return Ok(Json(json!(app.db.tasks().get_task(&id)?)));
+    }
     Ok(Json(launch(app, id, None)?))
 }
 #[derive(Deserialize)]
