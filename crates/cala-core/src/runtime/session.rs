@@ -83,10 +83,30 @@ async fn serve(
 ) -> Result<()> {
     let task_data = app.db.tasks().get_task(&task)?;
     let kind = Provider::parse(&task_data.session.provider)?;
-    let mut rpc = Agent::spawn(kind, &app.codex, &cwd, provider.as_deref())?;
+    let cwd = match &task_data.worktree {
+        Some(tree) => crate::worktree::prepare(&cwd, tree).await?,
+        None => cwd,
+    };
+    let model = task_data.session.model.as_deref();
+    let bridge = if task_data.orchestrate && app.db.root_flow(&task)?.is_some() {
+        Some(crate::worker_tool::Bridge::start(app.clone(), task.clone()).await?)
+    } else {
+        None
+    };
+    let mut rpc = Agent::spawn(
+        kind,
+        &app.codex,
+        &cwd,
+        provider.as_deref(),
+        model,
+        bridge.as_ref().map(|b| b.config.clone()),
+    )?;
     rpc.request("initialize",json!({"clientInfo":{"name":"cala","version":env!("CARGO_PKG_VERSION")},"capabilities":{"experimentalApi":true}})).await?;
     rpc.send(json!({"method":"initialized"})).await?;
     let mut params = json!({"cwd":cwd,"sandbox":sandbox,"approvalPolicy":"on-request","approvalsReviewer":"user"});
+    if let Some(model) = model {
+        params["model"] = json!(model);
+    }
     let method = if let Some(id) = provider.as_ref() {
         params["threadId"] = json!(id);
         "thread/resume"
@@ -105,7 +125,7 @@ async fn serve(
     app.db.tasks().event(
         &task,
         "session.ready",
-        json!({"thread_id":thread,"provider":kind.name(),"capabilities":rpc.capabilities()}),
+        json!({"thread_id":thread,"provider":kind.name(),"model":model,"cwd":cwd,"capabilities":rpc.capabilities()}),
     )?;
     let mut session = Session {
         app,
@@ -127,7 +147,11 @@ async fn serve(
             control=rx.recv()=> {
                 let control=control.context("Session command channel closed")?;
                 let is_start=matches!(control.action,Action::Start(_));
-                let result=session.control(control.action).await;
+                let action=match control.action{
+                    Action::Start(prompt) if bridge.is_some()=>Action::Start(format!("Act as commander. Use create_task for independent assignments. To revise a worker result, use rework_task with the task_id from that result and the new instructions. Review worker results before reporting completion.\n\n{prompt}")),
+                    other=>other,
+                };
+                let result=session.control(action).await;
                 // A provider rejection is definitive; transport errors are ambiguous and end the runtime.
                 let fatal=result.as_ref().err().filter(|e|e.downcast_ref::<ClientError>().is_none() && e.downcast_ref::<RpcRejected>().is_none()).map(ToString::to_string);
                 if is_start {
@@ -138,6 +162,7 @@ async fn serve(
             },
             _=tick.tick()=> {
                 // Human review time is not execution time. Reset the budget after the last answer.
+                if bridge.is_some() && session.started.is_some() && session.app.db.awaiting_worker(&session.task)? {session.started=Some(Instant::now());}
                 if session.pending.is_empty() && session.started.is_some_and(|at|at.elapsed().as_secs()>=session.app.timeout) { bail!("Execution timed out"); }
             }
         }

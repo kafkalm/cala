@@ -14,6 +14,7 @@ use serde_json::{json, Value};
 use std::{path::PathBuf, sync::Arc};
 mod events;
 mod feishu;
+mod orchestrations;
 mod tasks;
 mod workspace;
 use crate::commands::{command, launch};
@@ -63,7 +64,28 @@ pub fn router(app: Arc<App>) -> Router {
             "/v1/connectors/feishu/bindings/{project}/{kind}",
             axum::routing::delete(feishu::remove),
         )
+        .route(
+            "/v1/orchestrations",
+            post(orchestrations::create).get(orchestrations::list),
+        )
+        .route("/v1/orchestrations/{id}", get(orchestrations::get))
+        .route(
+            "/v1/tasks/{id}/children",
+            post(orchestrations::create_child),
+        )
+        .route(
+            "/v1/tasks/{id}/children/rework",
+            post(orchestrations::rework_child),
+        )
+        .route(
+            "/v1/tasks/{id}/delegations/{key}",
+            get(orchestrations::assignment),
+        )
         .route("/v1/providers", get(providers))
+        .route(
+            "/v1/projects/{id}/orchestrator",
+            get(project_orchestrator).put(set_project_orchestrator),
+        )
         .route("/v1/projects", post(project))
         .route("/v1/topics", post(topic))
         .route("/v1/topics/{id}", axum::routing::patch(rename))

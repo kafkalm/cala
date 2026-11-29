@@ -6,9 +6,12 @@ import sys
 import threading
 import time
 import uuid
+sys.dont_write_bytecode = True
+from delegation import exercise
 
 assert sys.argv[1:] == ['app-server', '--listen', 'stdio://'], sys.argv
 lock = threading.Lock()
+model = None
 thread = None
 turn = None
 prompt = ''
@@ -51,6 +54,8 @@ for line in sys.stdin:
         assert params['sandbox'] in ('read-only','workspace-write')
         assert params['approvalPolicy'] == 'on-request'
         assert params['approvalsReviewer'] == 'user'
+        server=params.get('config',{}).get('mcp_servers',{}).get('cala')
+        model = params.get('model')
         thread = params.get('threadId', str(uuid.uuid4()))
         respond(req, {'thread': {'id': thread, 'turns':[]}})
         event('fixture/runtime', {'pid':os.getpid(), 'resumed':method=='thread/resume'})
@@ -61,6 +66,24 @@ for line in sys.stdin:
         turn = f'turn-{turn_counter}'
         respond(req, {'turn': {'id':turn, 'status':'inProgress', 'items':[]}})
         event('turn/started', {'threadId':thread, 'turn':{'id':turn,'status':'inProgress','items':[]}})
+        if server and ('fixture-delegation' in prompt or 'fixture-managed-approval' in prompt):
+            exercise(server, 'fixture-managed-approval' in prompt)
+            complete(turn,text='Verified by commander')
+            continue
+        if prompt=='Write fixture marker':
+            assert model=='fixture-worker' and not server
+            with open('worker-marker','w') as f:f.write('initial')
+            complete(turn,text='Worker wrote marker')
+            continue
+        if prompt=='Revise fixture marker':
+            assert turn_counter==2 and open('worker-marker').read()=='initial'
+            with open('worker-marker','w') as f:f.write('done')
+            complete(turn,text='Marker revised')
+            continue
+        if prompt=='Inspect fixture marker':
+            assert turn_counter==1 and open('worker-marker').read()=='done'
+            complete(turn,text='Verified marker')
+            continue
         if prompt == 'crash':
             sys.exit(7)
         if prompt == 'malformed':

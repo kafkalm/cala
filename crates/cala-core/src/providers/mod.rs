@@ -60,6 +60,7 @@ pub struct Agent {
     turn: Option<String>,
     cwd: String,
     load_session: bool,
+    worker_tool: Option<Value>,
     prompt: Option<oneshot::Receiver<Value>>,
     queue: VecDeque<Value>,
     summary: String,
@@ -71,6 +72,8 @@ impl Agent {
         codex_binary: &str,
         cwd: &str,
         saved: Option<&str>,
+        model: Option<&str>,
+        worker_tool: Option<Value>,
     ) -> Result<Self> {
         let binary = if kind == Provider::Codex {
             codex_binary.into()
@@ -82,7 +85,7 @@ impl Agent {
             .map(str::to_owned)
             .unwrap_or_else(|| Uuid::new_v4().to_string());
         let mut env = vec![];
-        let args: Vec<String> = match kind {
+        let mut args: Vec<String> = match kind {
             Provider::Codex => vec!["app-server".into(), "--listen".into(), "stdio://".into()],
             Provider::Claude => {
                 let mut args = vec![
@@ -125,6 +128,19 @@ impl Agent {
                 "default".into(),
             ],
         };
+        if matches!(kind, Provider::Claude | Provider::Gemini) {
+            if let Some(model) = model {
+                args.extend(["--model".into(), model.into()]);
+            }
+        }
+        if kind == Provider::Claude {
+            if let Some(tool) = &worker_tool {
+                args.extend([
+                    "--mcp-config".into(),
+                    json!({"mcpServers":{"cala":tool}}).to_string(),
+                ]);
+            }
+        }
         let rpc = Rpc::spawn(&binary, cwd, &args, &env, kind.protocol())?;
         Ok(Self {
             kind,
@@ -133,6 +149,7 @@ impl Agent {
             turn: None,
             cwd: cwd.into(),
             load_session: false,
+            worker_tool,
             prompt: None,
             queue: VecDeque::new(),
             summary: String::new(),
@@ -150,8 +167,15 @@ impl Agent {
         }
         value
     }
-    pub async fn request(&mut self, method: &str, params: Value) -> Result<Value> {
+    pub async fn request(&mut self, method: &str, mut params: Value) -> Result<Value> {
         if self.kind == Provider::Codex {
+            if matches!(method, "thread/start" | "thread/resume") {
+                if let Some(tool) = &self.worker_tool {
+                    let mut config = tool.clone();
+                    config["tool_timeout_sec"] = json!(86400);
+                    params["config"] = json!({"mcp_servers":{"cala":config}});
+                }
+            }
             return self.rpc.request(method, params).await;
         }
         let acp = self.kind.protocol() == Protocol::Acp;
@@ -166,9 +190,18 @@ impl Agent {
                     let resume=method=="thread/resume";
                     if resume && !self.load_session {bail!("Agent did not advertise session/load; refusing to replace conversation history");}
                     let mut payload=json!({"cwd":self.cwd,"mcpServers":[]});
+                    if let Some(tool)=&self.worker_tool{let mut server=tool.clone();server["name"]=json!("cala");server["env"]=json!([]);payload["mcpServers"]=json!([server]);}
                     if resume {payload["sessionId"]=params["threadId"].clone();}
                     let result=self.rpc.request(if resume {"session/load"}else{"session/new"},payload).await?;
                     self.thread=if resume {params["threadId"].as_str().context("Missing saved session")?.into()}else{result["sessionId"].as_str().context("Missing ACP session ID")?.into()};
+                    if let Some(model)=params["model"].as_str().filter(|_|self.kind==Provider::OpenCode) {
+                        let option=result["configOptions"].as_array().and_then(|options|options.iter().find(|o|o["category"]=="model")).and_then(|o|o["id"].as_str());
+                        if let Some(key)=option {
+                            self.rpc.request("session/set_config_option",json!({"sessionId":self.thread,"configId":key,"value":model})).await?;
+                        }else{
+                            self.rpc.request("session/set_model",json!({"sessionId":self.thread,"modelId":model})).await?;
+                        }
+                    }
                 }
                 Ok(json!({"thread":{"id":self.thread}}))
             },

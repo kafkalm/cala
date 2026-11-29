@@ -31,7 +31,7 @@ Topics 首版字段为标题、阶段、待处理数、完成数/总数、群讨
 
 ## 一次完整操作
 
-在项目群发「@Cala 调查登录超时」。机器人建 Topic 并回讨论入口，同时 Topics 表新增一张卡。用户在讨论里选「新任务」，给出「复现问题」和「分析日志」两个 Task。两张卡各自指向确定的 Task 和 Session；实际并行仍遵守 Host 的工作目录互斥。群里普通聊天不触发执行。有多个 Task 时，自由文本带 @ 但未指定任务，机器人展示任务选择器。任务运行中只有支持 steering 的 Agent 显示「追加」；其他 Agent 在本轮结束后可继续。
+在项目群发「@Cala 调查登录超时」。机器人建 Topic 并回讨论入口，同时 Topics 表新增一张卡。用户在讨论里选「新任务」，给出「复现问题」和「分析日志」两个 Task。两张卡各自指向确定的 Task 和 Session，可在同一工作目录并行运行。群里普通聊天不触发执行。有多个 Task 时，自由文本带 @ 但未指定任务，机器人展示任务选择器。任务运行中只有支持 steering 的 Agent 显示「追加」；其他 Agent 在本轮结束后可继续。
 
 当某个 Task 需要决定时，只推该请求的操作卡。按钮由实际请求选项生成，复杂问题使用表单。用户从飞书或 App 应答后，更新原卡并刷新表格。完成时发送摘要与产物入口。流式 token 留在 Session 详情。同一个讨论有多个 Task，消息路由始终以任务卡绑定为准。[飞书交互卡片](https://open.feishu.cn/document/common-capabilities/message-card/introduction-of-message-cards?lang=zh-CN)
 
@@ -39,7 +39,7 @@ Topics 首版字段为标题、阶段、待处理数、完成数/总数、群讨
 
 Connector 负责双向翻译。入站把飞书操作翻译为 Cala 用例，出站把 Cala 查询结果翻译为表格记录和卡片。Project、Topic、Task 无需知道 chat_id、record_id 或群卡协议。首版直接实现飞书模块，等第二个 Connector 出现再提取确实重复的接口。
 
-    cala-server/src/
+    cala-core/src/
       commands.rs                  App 与 Connector 共用的创建、改名、执行、应答用例
       queries/board.rs             项目看板与 Topic 阶段
       connectors/feishu/

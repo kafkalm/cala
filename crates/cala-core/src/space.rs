@@ -9,6 +9,7 @@ use uuid::Uuid;
 pub(crate) struct Space {
     id: String,
     name: String,
+    icon: String,
     inspiration_id: String,
     default_provider: String,
     feishu_account: String,
@@ -18,11 +19,12 @@ impl Db {
     pub(crate) fn spaces(&self) -> Result<Vec<Space>> {
         let conn = self.0.lock().unwrap();
         let mut stmt = conn
-            .prepare("SELECT id,name,inspiration_id,default_provider,feishu_account FROM spaces ORDER BY rowid")?;
+            .prepare("SELECT id,name,inspiration_id,default_provider,feishu_account,icon FROM spaces ORDER BY rowid")?;
         let rows = stmt.query_map([], |r| {
             Ok(Space {
                 id: r.get(0)?,
                 name: r.get(1)?,
+                icon: r.get(5)?,
                 inspiration_id: r.get(2)?,
                 default_provider: r.get(3)?,
                 feishu_account: r.get(4)?,
@@ -30,7 +32,7 @@ impl Db {
         })?;
         Ok(rows.collect::<rusqlite::Result<_>>()?)
     }
-    pub(crate) fn create_space(&self, name: &str) -> Result<Space> {
+    pub(crate) fn create_space(&self, name: &str, icon: &str) -> Result<Space> {
         let mut conn = self.0.lock().unwrap();
         let tx = conn.transaction()?;
         let id = Uuid::new_v4().to_string();
@@ -50,8 +52,8 @@ impl Db {
             params![inspiration_id, dir.to_string_lossy()],
         )?;
         tx.execute(
-            "INSERT INTO spaces(id,name,inspiration_id) VALUES (?1,?2,?3)",
-            params![id, name, inspiration_id],
+            "INSERT INTO spaces(id,name,inspiration_id,icon) VALUES (?1,?2,?3,?4)",
+            params![id, name, inspiration_id, icon],
         )?;
         tx.execute(
             "INSERT INTO space_projects VALUES (?1,?2)",
@@ -61,6 +63,7 @@ impl Db {
         Ok(Space {
             id,
             name: name.into(),
+            icon: icon.into(),
             inspiration_id,
             default_provider: "codex".into(),
             feishu_account: "default".into(),
@@ -72,8 +75,9 @@ impl Db {
         name: Option<&str>,
         provider: Option<&str>,
         account: Option<&str>,
+        icon: Option<&str>,
     ) -> Result<()> {
-        let changed=self.0.lock().unwrap().execute("UPDATE spaces SET name=COALESCE(?2,name),default_provider=COALESCE(?3,default_provider),feishu_account=COALESCE(?4,feishu_account) WHERE id=?1 AND (?4 IS NULL OR EXISTS(SELECT 1 FROM feishu_accounts WHERE id=?4))",params![id,name,provider,account])?;
+        let changed=self.0.lock().unwrap().execute("UPDATE spaces SET name=COALESCE(?2,name),default_provider=COALESCE(?3,default_provider),feishu_account=COALESCE(?4,feishu_account),icon=COALESCE(?5,icon) WHERE id=?1 AND (?4 IS NULL OR EXISTS(SELECT 1 FROM feishu_accounts WHERE id=?4))",params![id,name,provider,account,icon])?;
         ensure!(changed == 1, "Space not found");
         Ok(())
     }

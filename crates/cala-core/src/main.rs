@@ -2,6 +2,8 @@ mod api;
 mod commands;
 mod config;
 mod connectors;
+mod delegation;
+mod orchestration;
 mod project;
 mod providers;
 mod queries;
@@ -10,6 +12,8 @@ mod space;
 mod sqlite;
 mod task;
 mod topic;
+mod worker_tool;
+mod worktree;
 use crate::sqlite::Db;
 use anyhow::{Context, Result};
 use std::{
@@ -30,6 +34,9 @@ pub struct App {
 }
 #[tokio::main]
 async fn main() -> Result<()> {
+    if std::env::args().nth(1).as_deref() == Some("worker-mcp") {
+        return worker_tool::relay().await;
+    }
     let (app, lock) = config::load()?;
     let router = api::router(app.clone());
     let addr = std::env::var("CALA_LISTEN").unwrap_or_else(|_| "127.0.0.1:4318".into());
@@ -66,6 +73,7 @@ async fn main() -> Result<()> {
         listener.local_addr()?,
         app.data.display()
     );
+    tokio::spawn(orchestration::run(app.clone()));
     axum::serve(listener, router)
         .with_graceful_shutdown(async move {
             #[cfg(unix)]

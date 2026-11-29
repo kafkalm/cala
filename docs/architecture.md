@@ -43,7 +43,7 @@ Command, file-change and permission approvals plus structured user questions are
 
 ## Durability and failures
 
-SQLite enforces the hierarchy and one Session per Task. Claims and workdir exclusion are transactional. `running`, `waiting_for_approval` and `needs_input` all reserve the working directory; idle resident processes do not. Human waits pause the execution budget. RPC calls have independent deadlines.
+SQLite enforces the hierarchy and one Session per Task. A transaction checks and claims the individual Task. Distinct Tasks may run concurrently in the same working directory. Human waits pause the execution budget. RPC calls have independent deadlines.
 
 Requests are persisted before exposure to clients. Responses transition pending → answering → answered. The actor serializes two clients' answers. A provider response write has no application-level acknowledgement; ambiguous failures are not replayed. Completed/interrupted/failed turns expire remaining requests. Startup expires old pending requests and interrupts unfinished tasks without rerunning them.
 
@@ -53,4 +53,4 @@ An exclusive data-directory lock prevents two hosts using the same database. Gra
 
 Protocol fields were checked against locally generated schemas from codex-cli 0.167.0 and the [official app-server documentation](https://developers.openai.com/codex/app-server). The real CLI initialize/initialized handshake was checked with an isolated CODEX_HOME without invoking a model. The HTTP test peer exercises resident-session turns, steering, approvals, questions, interruption, foreign-thread notifications, failed RPCs, crashes, and restart recovery. These deterministic tests are not a live model/approval end-to-end acceptance test.
 
-The original `exec --json` adapter and forced output-schema result file are removed. Client transport still uses HTTP + event polling; frontend packaging is independent. Missing capabilities include idle-process eviction, task creation idempotency, message receipt reconciliation after a crash, full MCP elicitation handling, automatic worktrees, event retention and pagination for snapshots. Do not infer support for all of Codex's app-server methods.
+The original `exec --json` adapter and forced output-schema result file are removed. Client transport still uses HTTP + event polling; frontend packaging is independent. Missing capabilities include idle-process eviction, task creation idempotency, message receipt reconciliation after a crash, full MCP elicitation handling, event retention and pagination for snapshots. Do not infer support for all of Codex's app-server methods.

@@ -47,7 +47,7 @@ with tempfile.TemporaryDirectory(prefix='cala-test-') as tmp:
 
     def start():
         global process
-        process = subprocess.Popen([str(ROOT/'target/debug/cala-server')], env=env, stdout=log, stderr=log)
+        process = subprocess.Popen([str(ROOT/'target/debug/cala-core')], env=env, stdout=log, stderr=log)
         for _ in range(100):
             if process.poll() is not None:
                 log.seek(0)
@@ -123,8 +123,8 @@ with tempfile.TemporaryDirectory(prefix='cala-test-') as tmp:
         wait(approval,'waiting_for_approval')
         req=pending(approval)[0]
         assert any(r['id']==req['id'] for r in request('/v1/snapshot')['requests'])
-        blocked=task()['id']
-        request('/v1/tasks/'+blocked+'/run', {}, status=409)
+        request('/v1/tasks/'+approval+'/run', {}, status=409)
+        wait(start_task())
         answer(t, req['id'], {'decision':'accept'}, status=409)
         answer(approval, req['id'], {'decision':'acceptForSession'}, status=409)
         # A human may spend longer than the execution budget reviewing a request.
@@ -183,7 +183,7 @@ with tempfile.TemporaryDirectory(prefix='cala-test-') as tmp:
         holding=start_task('hold')
         turn_id=active(holding)
         request('/v1/tasks/'+holding+'/run',{},status=409)
-        request('/v1/tasks/'+blocked+'/run',{},status=409)
+        wait(start_task())
         project2=request('/v1/projects',{'name':'Isolated','workdir':str(other)})
         topic2=request('/v1/topics',{'project_id':project2['id'],'title':'Parallel'})['id']
         parallel=start_task(topic=topic2)
@@ -221,7 +221,7 @@ with tempfile.TemporaryDirectory(prefix='cala-test-') as tmp:
         assert request('/v1/tasks/'+t)['session']==identity
         request('/v1/tasks/'+interrupted+'/reply',{'prompt':'hello'})
         assert wait(interrupted)['session']['provider_id']==original
-        second=subprocess.run([str(ROOT/'target/debug/cala-server')],env=env,capture_output=True,timeout=5)
+        second=subprocess.run([str(ROOT/'target/debug/cala-core')],env=env,capture_output=True,timeout=5)
         assert second.returncode!=0 and b'Another Cala host' in second.stderr
         stop()
         with sqlite3.connect(data/'cala.sqlite') as db:
@@ -254,7 +254,7 @@ with tempfile.TemporaryDirectory(prefix='cala-test-') as tmp:
         assert all(k['id']!=created['id'] for k in request('/v1/spaces/personal/snapshot')['tasks'])
         assert request('/v1/tasks/'+t)['session']==identity
         print('PASS: named Spaces, scoped boards, account reuse, Space Base, Project chat, restart')
-        print('PASS: auth, hierarchy, resident session, steering, stale turn rejection, approvals accept/decline/cancel, multi-request routing, user questions, replay, workdir exclusion, isolated parallelism, interrupt, provider errors, timeout, restart and stale approval invalidation')
+        print('PASS: auth, hierarchy, resident session, steering, stale turn rejection, approvals accept/decline/cancel, multi-request routing, user questions, replay, per-task start exclusion, shared-workdir parallelism, interrupt, provider errors, timeout, restart and stale approval invalidation')
     finally:
         if process and process.poll() is None:
             process.terminate()

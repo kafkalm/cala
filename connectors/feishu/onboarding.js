@@ -1,4 +1,4 @@
-// The device grant and its credentials stay on the machine running cala-server.
+// The device grant and its credentials stay on the machine running cala-core.
 import {atomic,read,progress} from './setup-state.js';
 import {join} from 'node:path';
 import {pathToFileURL} from 'node:url';

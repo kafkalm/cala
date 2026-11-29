@@ -16,7 +16,7 @@ Desktop / mobile / messaging channels → one shared host
 Requires Rust stable and an installed, authenticated provider CLI. For Codex, use a current CLI with `app-server`, `thread/start`, `thread/resume`, `turn/start`, and `turn/steer` support (protocol checked against 0.167.0), plus an existing Codex login. Other provider protocols and limits are listed in [providers](docs/providers.md). Execution is currently supported on macOS/Linux. Windows process-tree handling is not implemented yet; Windows/iOS/Android clients remain planned.
 
 ```sh
-cargo run -p cala-server
+cargo run -p cala-core
 ```
 
 Defaults: `127.0.0.1:4318`, data in `.cala/`. A random API token is generated in `.cala/token` with owner-only permissions on Unix. All routes require `Authorization: Bearer <token>`. Keep the token private: it grants access to the host's projects and execution API.
@@ -64,12 +64,14 @@ curl -X POST -H "Authorization: Bearer $CALA_TOKEN" \
 
 Read results from `GET /v1/tasks/<task-id>` and `GET /v1/events?after=0`. Continue with `POST /v1/tasks/<task-id>/reply`, body `{"prompt":"Proceed with the first option"}`. Cala preserves both its own Session ID and the Codex thread ID.
 
-Tasks default to `provider: "codex"`. Choose `claude`, `opencode`, or `gemini` to use another CLI; omit `autonomy` to use its default. `GET /v1/providers` lists adapter capabilities (not installation/login status).
+Tasks inherit their Space’s default provider (initially `codex`). Choose `claude`, `opencode`, or `gemini` to use another CLI; omit `autonomy` to use its default. `GET /v1/providers` lists adapter capabilities (not installation/login status).
 
 For Codex, `read-only` is the default sandbox; `workspace-write` enables workspace edits. Both use Codex's `on-request` approval policy with human review. Existing Codex configuration and authentication are loaded. Pending command/file/permission approvals and user questions appear in the shared API; respond from any authenticated client.
 
 The same app-server process serves successive turns. For Codex, while a task is running, `/reply` appends a message via `turn/steer`; `/steer` additionally checks an expected turn ID. `/stop` interrupts the active turn. See the API contract for request/response examples.
 See [API contract](docs/api.md), [product model](docs/product.md), and [architecture](docs/architecture.md).
+
+A Task can opt into a Git worktree and select a provider model. An orchestrated Task lets a commander delegate work through a tool. Each assignment creates a visible child Task, and rework continues the same worker Session. See the [orchestration API](docs/api.md#commander-and-worker).
 
 ## Checks
 
@@ -88,7 +90,7 @@ If macOS reports `tapi ... unknown architecture arm64e.x1` while linking, your s
 ## Current boundaries
 
 - One Session per Task; a reply starts a turn when idle or steers the active turn. Retry `/run` only when no provider session was created and status is `failed` or `interrupted`.
-- One active task per overlapping canonical working directory. Use distinct directories for parallel tasks. Automatic Git worktrees are not implemented.
+- Multiple tasks can run concurrently in the same working directory. Each task runs one turn at a time.
 - Events are persisted, paginated polling (500 per page), not SSE yet. On reconnect load the snapshot and replay from your last event cursor; deduplicate by event ID.
 - Graceful termination kills the CLI process group on Unix and marks unfinished tasks `interrupted`. A forced host kill or machine crash also recovers state as `interrupted` on startup, but an OS-orphaned CLI process may survive a forced host kill. Check/stop it before continuing; automatic process reconciliation is pending.
 - No native UI, messaging connectors, proactive monitoring, model selection, or automatic scheduling yet. Idle Session processes currently remain alive until host shutdown/runtime failure.
@@ -96,4 +98,4 @@ If macOS reports `tapi ... unknown architecture arm64e.x1` while linking, your s
 
 ## Feishu
 
-[Connect a Feishu project chat and optional Base](docs/connectors/feishu-setup.md). Choose **Connect Feishu** in the desktop app and scan with Feishu. Cala Server keeps the application credentials and starts the official SDK worker.
+[Connect a Feishu project chat and optional Base](docs/connectors/feishu-setup.md). Choose **Connect Feishu** in the desktop app and scan with Feishu. Cala Core keeps the application credentials and starts the official SDK worker.

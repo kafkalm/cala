@@ -1,7 +1,7 @@
 use anyhow::Result;
 use rusqlite::Connection;
 use std::{path::Path, sync::Mutex};
-pub struct Db(pub Mutex<Connection>);
+pub struct Db(pub Mutex<Connection>, pub(crate) tokio::sync::Notify);
 impl Db {
     pub fn open(path: &Path, inspiration: &Path) -> Result<Self> {
         let conn = Connection::open(path)?;
@@ -27,7 +27,17 @@ impl Db {
             [inspiration.to_string_lossy().as_ref()],
         )?;
         conn.execute_batch(include_str!("../migrations/003_spaces.sql"))?;
-        let db = Self(Mutex::new(conn));
+        conn.execute_batch(include_str!("../migrations/004_execution.sql"))?;
+        conn.execute_batch(include_str!("../migrations/005_delegations.sql"))?;
+        let has_icon: bool = conn.query_row(
+            "SELECT EXISTS(SELECT 1 FROM pragma_table_info('spaces') WHERE name='icon')",
+            [],
+            |r| r.get(0),
+        )?;
+        if !has_icon {
+            conn.execute_batch("ALTER TABLE spaces ADD COLUMN icon TEXT NOT NULL DEFAULT '';")?;
+        }
+        let db = Self(Mutex::new(conn), tokio::sync::Notify::new());
         db.tasks().recover()?;
         Ok(db)
     }
@@ -55,7 +65,7 @@ mod tests {
             .is_err());
         let id = task(&db, "inspiration");
         let session = db.tasks().get_task(&id).unwrap().session.id.clone();
-        db.tasks().claim(&id, None).unwrap();
+        db.tasks().claim(&id, None, false).unwrap();
         db.tasks().provider(&id, "original").unwrap();
         assert!(db.tasks().provider(&id, "different").is_err());
         drop(db);
@@ -65,7 +75,7 @@ mod tests {
         assert_eq!(recovered.session.id, session);
         assert_eq!(
             db.tasks()
-                .claim(&id, Some("continue"))
+                .claim(&id, Some("continue"), false)
                 .unwrap()
                 .3
                 .as_deref(),
@@ -79,7 +89,7 @@ mod tests {
         let path = temp.path().join("db");
         let db = Db::open(&path, temp.path()).unwrap();
         let id = task(&db, "inspiration");
-        db.tasks().claim(&id, None).unwrap();
+        db.tasks().claim(&id, None, false).unwrap();
         db.tasks().provider(&id, "thread").unwrap();
         db.tasks().active_turn(&id, "turn").unwrap();
         let request = db
@@ -130,18 +140,18 @@ mod tests {
         assert_eq!(row, ("provider-thread".into(), None));
     }
     #[test]
-    fn concurrent_claims_and_overlapping_paths_are_exclusive() {
+    fn only_duplicate_claims_for_the_same_task_are_exclusive() {
         let temp = tempfile::tempdir().unwrap();
         let db = std::sync::Arc::new(Db::open(&temp.path().join("db"), temp.path()).unwrap());
         let a = task(&db, "inspiration");
         let b = task(&db, "inspiration");
         let barrier = std::sync::Arc::new(std::sync::Barrier::new(2));
-        let results = [a.clone(), b.clone()].map(|id| {
+        let results = [a.clone(), a].map(|id| {
             let db = db.clone();
             let barrier = barrier.clone();
             std::thread::spawn(move || {
                 barrier.wait();
-                db.tasks().claim(&id, None).is_ok()
+                db.tasks().claim(&id, None, false).is_ok()
             })
         });
         assert_eq!(
@@ -151,12 +161,12 @@ mod tests {
                 .sum::<u8>(),
             1
         );
+        db.tasks().claim(&b, None, false).unwrap();
         let nested = db
             .projects()
             .project("nested", &temp.path().join("child"))
             .unwrap();
         let child = task(&db, &nested.id);
-        assert!(db.tasks().claim(&child, None).is_err());
-        assert_eq!(db.tasks().get_task(&child).unwrap().status, "queued");
+        db.tasks().claim(&child, None, false).unwrap();
     }
 }
