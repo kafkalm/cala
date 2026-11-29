@@ -13,6 +13,7 @@ use serde::Deserialize;
 use serde_json::{json, Value};
 use std::{path::PathBuf, sync::Arc};
 mod events;
+mod feishu;
 mod tasks;
 mod workspace;
 use crate::commands::{command, launch};
@@ -41,11 +42,31 @@ fn required(s: &str) -> Result<()> {
 
 pub fn router(app: Arc<App>) -> Router {
     Router::new()
+        .route(
+            "/v1/connectors/feishu/setup",
+            get(feishu::status).post(feishu::connect),
+        )
         .route("/health", get(|| async { Json(json!({"status":"ok"})) }))
+        .route(
+            "/v1/connectors/feishu/accounts",
+            get(feishu::accounts).post(feishu::add_account),
+        )
+        .route("/v1/spaces", get(spaces).post(create_space))
+        .route("/v1/spaces/{id}", axum::routing::patch(update_space))
+        .route("/v1/spaces/{id}/snapshot", get(space_snapshot))
         .route("/v1/snapshot", get(snapshot))
+        .route(
+            "/v1/connectors/feishu/bindings",
+            get(feishu::list).post(feishu::bind),
+        )
+        .route(
+            "/v1/connectors/feishu/bindings/{project}/{kind}",
+            axum::routing::delete(feishu::remove),
+        )
         .route("/v1/providers", get(providers))
         .route("/v1/projects", post(project))
         .route("/v1/topics", post(topic))
+        .route("/v1/topics/{id}", axum::routing::patch(rename))
         .route("/v1/tasks", post(task))
         .route("/v1/tasks/{id}", get(get_task))
         .route("/v1/tasks/{id}/run", post(start))

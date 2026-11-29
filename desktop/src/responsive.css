@@ -1,0 +1,84 @@
+.workspace-app {height:100vh;height:100dvh;width:100%}
+.workspace-body, .workspace-body > main {min-height:0;min-width:0}
+.stage-picker {display:none}
+.board-viewport {flex:1;container:board / inline-size;overflow:auto}
+.stage-grid {display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:.75rem;height:100%}
+.stage-column {min-height:0}
+.stage-column h3,.stage-column code {overflow-wrap:anywhere}
+@container board (width < 71rem) {
+  .stage-grid {height:auto;grid-template-columns:repeat(3,minmax(0,1fr));align-items:start}
+  .stage-cards {overflow:visible}
+}
+@container board (width < 48rem) {
+  .stage-grid {grid-template-columns:repeat(2,minmax(0,1fr))}
+}
+@container board (width < 34rem) {
+  .stage-picker {display:flex;align-items:center;justify-content:space-between;margin-bottom:.65rem;padding:.4rem .65rem;font-size:.85rem}
+  .stage-picker select {color:CanvasText;background:Canvas;border:1px solid GrayText;border-radius:.5rem;padding:.4rem}
+  .stage-grid {display:block}
+  .stage-column[data-current=false] {display:none}
+}
+.workspace-layout {
+  position:relative; display:grid; flex:1; min-height:0;
+  grid-template: "nav toolbar" auto "nav body" minmax(0,1fr) / auto minmax(0,1fr);
+}
+@media (max-width:62rem) {
+.workspace-layout[data-expanded=false] {
+  grid-template: "toolbar" auto "body" minmax(0,1fr) / minmax(0,1fr);
+}
+}
+#project-nav {grid-area:nav;position:relative;min-height:0}
+#project-nav[data-expanded=false] {display:none}
+.workspace-toolbar {grid-area:toolbar;container:toolbar / inline-size}
+.workspace-body {grid-area:body;padding:.75rem}
+.project-toggle {display:inline-grid;place-items:center;flex:none;width:2rem;height:2rem;border-radius:.5rem}
+.project-toggle:hover {background:color-mix(in srgb,currentColor 9%,transparent)}
+.command-trigger {min-width:0}
+@container toolbar (width < 76rem) {
+}
+@container toolbar (width < 59rem) {
+  .scope-indicator {display:none}
+}
+@media (max-width:78rem) {
+  #project-nav {width:12rem}
+}
+@media (max-width:62rem) {
+  .workspace-layout[data-expanded=true] {
+    grid-template: "nav" minmax(0,1fr) / minmax(0,1fr);
+  }
+  .workspace-layout[data-expanded=true] > :is(.workspace-toolbar,.workspace-body) {display:none}
+  #project-nav {width:100%}
+  .scope-indicator {display:none}
+}
+@media (max-width:44rem) {
+  .workspace-header {height:auto;min-height:3rem;display:grid;grid-template-columns:minmax(0,1fr) auto;gap:.4rem;padding:.4rem .65rem}
+  .project-toggle {justify-self:start;min-height:2.4rem;max-width:100%}
+  .workspace-header .command-trigger {grid-column:2;grid-row:1;min-height:2.4rem;justify-content:center}
+  .command-trigger > span:first-child > .truncate,.command-trigger > span:last-child {display:none}
+  .workspace-header select,.workspace-header button[title] {min-height:2.25rem}
+  .workspace-body > main:not(.board-viewport) {padding:.8rem}
+  main input,form input,form label {min-width:0}
+  main .grid > *, main .flex > input {min-width:0}
+  .workspace-app form > .flex {flex-wrap:wrap;gap:.5rem}
+  .workspace-app [class*="pt-24"] {padding-top:min(2rem,5dvh);overflow:auto}
+  .workspace-body main button,.stage-picker select {min-height:2.25rem}
+}
+@media (max-height:32rem) {
+  .workspace-app [class*="pt-24"] {padding-top:.5rem;overflow:auto}
+}
+
+#project-nav.project-rail {
+  width:3.5rem; padding:.875rem .375rem .75rem;
+  display:flex; flex-direction:column; align-items:center; gap:.375rem;
+}
+.project-rail button {
+  display:grid; place-items:center; flex:none; width:2.5rem; height:2.5rem;
+  border-radius:.75rem; font-size:.75rem;
+}
+.project-rail button:hover {background:var(--selected)}
+.rail-scopes {
+  flex:1; min-height:0; overflow-y:auto; width:100%;
+  display:flex; flex-direction:column; align-items:center; gap:.375rem;
+}
+
+@media(min-width:62.01rem){.space-mobile-menu{display:none}}

@@ -10,6 +10,18 @@ impl Db {
     }
 }
 impl Repository<'_> {
+    pub(crate) fn rename(
+        &self,
+        project: &str,
+        id: &str,
+        previous: &str,
+        title: &str,
+    ) -> Result<bool> {
+        Ok(self.0.lock().unwrap().execute(
+            "UPDATE topics SET title=?4 WHERE project_id=?1 AND id=?2 AND title=?3",
+            params![project, id, previous, title],
+        )? == 1)
+    }
     pub fn topic(&self, project: &str, title: &str) -> Result<Topic> {
         let id = Uuid::new_v4().to_string();
         self.0.lock().unwrap().execute(

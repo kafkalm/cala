@@ -50,6 +50,7 @@ pub fn load() -> Result<(Arc<App>, std::fs::File)> {
             .parse()?,
         shutdown,
         sessions: Default::default(),
+        feishu: Default::default(),
     });
     Ok((app, lock))
 }

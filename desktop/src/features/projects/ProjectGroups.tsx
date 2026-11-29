@@ -1,0 +1,61 @@
+import React, { useEffect, useRef, useState } from 'react';
+import type { Appearance } from '../../useAppearance';
+
+import {EmojiPicker} from './EmojiPicker';
+
+export interface Group { id: string; name: string; icon: string }
+interface ProjectStyle { group: string; icon: string }
+interface Organization { groups: Group[]; styles: Record<string, ProjectStyle> }
+const baseKey = 'cala.project-organization.v1';
+const empty: Organization = { groups: [], styles: {} };
+
+
+export function useProjectOrganization(spaceId?:string) {
+  const key = spaceId && spaceId!=='personal' ? baseKey+'.'+spaceId : baseKey;
+  const [organization, setOrganization] = useState<Organization>(() => {
+    try {
+      const stored = JSON.parse(localStorage.getItem(key) ?? 'null');
+      if (Array.isArray(stored?.groups) && stored.styles && typeof stored.styles === 'object') return stored;
+    } catch { /* Storage may be restricted in a file preview. */ }
+    return empty;
+  });
+  function save(next: Organization) {
+    setOrganization(next);
+    try { localStorage.setItem(key, JSON.stringify(next)); } catch { /* Use session state. */ }
+  }
+  return {organization, save};
+}
+
+export function CreateNavigationDialog({kind = 'group', appearance, onCreate, close}: {
+  kind?: 'group' | 'project'; appearance: Appearance; onCreate: (group: Group) => void; close: () => void;
+}) {
+  const {t, locale} = appearance;
+  const title = t(kind === 'project' ? 'newProject' : 'newProjectGroup');
+  const nameLabel = t(kind === 'project' ? 'projectName' : 'groupName');
+  const ref = useRef<HTMLDialogElement>(null);
+  const [name, setName] = useState('');
+  const [icon, setIcon] = useState('📁');
+  useEffect(() => {
+    ref.current?.showModal();
+    ref.current?.querySelector<HTMLInputElement>('input[name="group-name"]')?.focus();
+  }, []);
+  return <dialog ref={ref} className="project-editor" aria-labelledby="group-editor-title" onClose={close}
+    onClick={e => e.stopPropagation()} onKeyDown={e => e.stopPropagation()}>
+    <form onSubmit={e => {
+      e.preventDefault();
+      if (!name.trim()) return;
+      onCreate({id:crypto.randomUUID(), name:name.trim(), icon});
+      ref.current?.close();
+    }}>
+      <h1 id="group-editor-title">{title}</h1>
+      <div className="editor-row">
+        <EmojiPicker value={icon} label={t('chooseIcon', {name:name || title})}
+          onChange={setIcon} locale={locale} t={t} />
+        <input name="group-name" required maxLength={48} aria-label={nameLabel} placeholder={nameLabel}
+          value={name} onChange={e => setName(e.target.value)} />
+      </div>
+      <footer><button type="button" onClick={() => ref.current?.close()}>{t('cancelEdit')}</button>
+        <button type="submit" disabled={!name.trim()}>{t(kind === 'project' ? 'createProject' : 'createGroup')}</button></footer>
+    </form>
+  </dialog>;
+}
