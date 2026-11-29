@@ -6,16 +6,16 @@ pub(super) struct NewTask {
     prompt: String,
     #[serde(default)]
     autonomy: Option<String>,
-    #[serde(default = "codex_provider")]
-    provider: String,
-}
-fn codex_provider() -> String {
-    "codex".into()
+    provider: Option<String>,
 }
 pub(super) async fn task(State(app): State<Arc<App>>, Json(body): Json<NewTask>) -> ApiResult {
     required(&body.title)?;
     required(&body.prompt)?;
-    let provider = crate::providers::Provider::parse(&body.provider)?;
+    let name = match body.provider {
+        Some(name) => name,
+        None => app.db.topic_provider(&body.topic_id)?,
+    };
+    let provider = crate::providers::Provider::parse(&name)?;
     let mode = body.autonomy.as_deref().unwrap_or(provider.default_mode());
     let valid = if provider == crate::providers::Provider::Codex {
         matches!(mode, "read-only" | "workspace-write")

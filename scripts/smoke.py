@@ -31,11 +31,11 @@ with tempfile.TemporaryDirectory(prefix='cala-test-') as tmp:
     process = None
     log = tempfile.TemporaryFile()
 
-    def request(path, body=None, status=200, token=TOKEN):
+    def request(path, body=None, status=200, token=TOKEN, method=None):
         headers = {'Content-Type': 'application/json'}
         if token:
             headers['Authorization'] = f'Bearer {token}'
-        req = urllib.request.Request(base+path, data=None if body is None else json.dumps(body).encode(), headers=headers)
+        req = urllib.request.Request(base+path, data=None if body is None else json.dumps(body).encode(), headers=headers, method=method)
         try:
             response = urllib.request.urlopen(req, timeout=5)
         except urllib.error.HTTPError as error:
@@ -228,6 +228,32 @@ with tempfile.TemporaryDirectory(prefix='cala-test-') as tmp:
             db.execute("UPDATE tasks SET status='waiting_for_approval' WHERE id=?",(interrupted,))
         start()
         assert request('/v1/tasks/'+interrupted)['status']=='interrupted'
+        space = request('/v1/spaces', {'name':'Studio'})
+        sid = space['id']
+        project = request('/v1/projects', {'name':'Tools','space_id':sid})
+        topic = request('/v1/topics', {'project_id':project['id'],'title':'Build'})
+        assert Path(project['workdir']).is_dir()
+        binding = '/v1/connectors/feishu/bindings'
+        request(binding, {'kind':'base','space_id':sid,'target':'testBase'})
+        request(binding, {'kind':'chat','project_id':project['id'],'target':'oc_space'})
+        account = request('/v1/connectors/feishu/accounts', {'name':'Studio Bot'})
+        request('/v1/spaces/'+sid, {'name':'工作','default_provider':'claude','feishu_account':account['id']}, method='PATCH')
+        assert not request(binding+'?account=default')['bindings']
+        assert not request(binding+'?account='+account['id'])['bindings']
+        request('/v1/spaces/'+sid, {'feishu_account':'default'}, method='PATCH')
+        assert len(request(binding+'?account=default')['bindings'])==2
+        created = task(topic=topic['id'])
+        assert created['session']['provider']=='claude'
+        stop()
+        start()
+        saved = next(s for s in request('/v1/spaces') if s['id']==sid)
+        assert saved['name']=='工作' and saved['inspiration_id']==space['inspiration_id']
+        scoped = request('/v1/spaces/'+sid+'/snapshot')
+        assert {p['id'] for p in scoped['projects']}=={project['id'],space['inspiration_id']}
+        assert [k['id'] for k in scoped['tasks']]==[created['id']]
+        assert all(k['id']!=created['id'] for k in request('/v1/spaces/personal/snapshot')['tasks'])
+        assert request('/v1/tasks/'+t)['session']==identity
+        print('PASS: named Spaces, scoped boards, account reuse, Space Base, Project chat, restart')
         print('PASS: auth, hierarchy, resident session, steering, stale turn rejection, approvals accept/decline/cancel, multi-request routing, user questions, replay, workdir exclusion, isolated parallelism, interrupt, provider errors, timeout, restart and stale approval invalidation')
     finally:
         if process and process.poll() is None:

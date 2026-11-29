@@ -1,0 +1,30 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1254 1254" role="img" aria-label="Cala">
+  <defs>
+    <linearGradient id="island" gradientUnits="userSpaceOnUse" x1="0" y1="735" x2="0" y2="485">
+      <stop stop-color="#59bdd9"/><stop offset="1" stop-color="#38d2bf"/>
+    </linearGradient>
+    <clipPath id="coast">
+      <path d="M132.712 777.574
+        C120.666 742.590 128 723 158 702
+        C249 638 358 562 459 544
+        C505 535.8 544 537 581 553
+        C693 601.4 783 668 895 676
+        C979 682 1043 682 1090 692
+        C1123 699 1145.185 728.908 1132.207 768.852
+        A527 527 0 0 1 132.712 777.574 Z"/>
+    </clipPath>
+  </defs>
+  <style>#transparent:target { display: none; }</style>
+  <rect id="transparent" width="1254" height="1254" fill="white"/>
+  <path fill="url(#island)" d="M456 555 Q477 405 598 284 Q472 251 353 321 C390 208 542 141 628 240 C673 127 823 69 901 185 Q762 165 636 273 C756 263 906 322 870 436 Q759 329 635 295 Q546 410 541 555Z"/>
+  <g clip-path="url(#coast)">
+    <rect x="100" y="500" width="1060" height="635" fill="url(#island)"/>
+    <!-- Shoreline midpoint at x=631 divides visible height in the golden ratio. -->
+    <g transform="translate(0 -10.2276)">
+      <path fill="#aff2d2" d="M60 803 Q385 692 576 736 Q813 770 1200 687 V1200 H60Z"/>
+      <path fill="#5ad9e6" d="M60 833 Q391 720 576 766 Q813 798 1200 710 V1200 H60Z"/>
+      <path fill="#87dff3" d="M60 913 Q385 804 576 850 Q811 892 1200 764 V1200 H60Z"/>
+      <path fill="#abe7fb" d="M60 1011 Q382 895 576 942 Q810 998 1200 827 V1200 H60Z"/>
+    </g>
+  </g>
+</svg>

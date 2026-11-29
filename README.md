@@ -93,3 +93,7 @@ If macOS reports `tapi ... unknown architecture arm64e.x1` while linking, your s
 - Graceful termination kills the CLI process group on Unix and marks unfinished tasks `interrupted`. A forced host kill or machine crash also recovers state as `interrupted` on startup, but an OS-orphaned CLI process may survive a forced host kill. Check/stop it before continuing; automatic process reconciliation is pending.
 - No native UI, messaging connectors, proactive monitoring, model selection, or automatic scheduling yet. Idle Session processes currently remain alive until host shutdown/runtime failure.
 - Local single-user prototype; no user/role separation. SQLite queries are synchronous and intentionally small; pagination for project/task lists and storage retention are future work.
+
+## Feishu
+
+[Connect a Feishu project chat and optional Base](docs/connectors/feishu-setup.md). Choose **Connect Feishu** in the desktop app and scan with Feishu. Cala Server keeps the application credentials and starts the official SDK worker.

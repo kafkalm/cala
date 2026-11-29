@@ -1,10 +1,12 @@
 mod api;
 mod commands;
 mod config;
+mod connectors;
 mod project;
 mod providers;
 mod queries;
 mod runtime;
+mod space;
 mod sqlite;
 mod task;
 mod topic;
@@ -18,6 +20,7 @@ use std::{
 use tokio::sync::watch;
 pub struct App {
     db: Db,
+    feishu: connectors::feishu::Worker,
     data: PathBuf,
     codex: String,
     token: String,
@@ -31,6 +34,33 @@ async fn main() -> Result<()> {
     let router = api::router(app.clone());
     let addr = std::env::var("CALA_LISTEN").unwrap_or_else(|_| "127.0.0.1:4318".into());
     let listener = tokio::net::TcpListener::bind(&addr).await?;
+    let mut local_addr = listener.local_addr()?;
+    if local_addr.ip().is_unspecified() {
+        local_addr.set_ip(if local_addr.is_ipv4() {
+            std::net::Ipv4Addr::LOCALHOST.into()
+        } else {
+            std::net::Ipv6Addr::LOCALHOST.into()
+        });
+    }
+    app.feishu
+        .url
+        .set(format!("http://{local_addr}"))
+        .expect("first listener");
+    let accounts = {
+        let conn = app.db.0.lock().unwrap();
+        let mut stmt = conn.prepare("SELECT id FROM feishu_accounts")?;
+        let rows = stmt.query_map([], |r| r.get::<_, String>(0))?;
+        rows.collect::<rusqlite::Result<Vec<_>>>()?
+    };
+    for account in accounts {
+        if connectors::feishu::Worker::directory(&app.data, &account)
+            .join("feishu-account.json")
+            .exists()
+            || (account == "default" && std::env::var_os("CALA_FEISHU_WORKER").is_some())
+        {
+            app.feishu.start(&app.data, &app.token, &account)?;
+        }
+    }
     eprintln!(
         "Cala host listening on {} · data {}",
         listener.local_addr()?,

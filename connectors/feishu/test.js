@@ -1,0 +1,131 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {spawn} from 'node:child_process';
+import {mkdtemp,rm} from 'node:fs/promises';
+import {tmpdir} from 'node:os';
+import {join} from 'node:path';
+import {fileURLToPath} from 'node:url';
+import {once} from 'node:events';
+import {Chat} from './chat.js';
+import {Base} from './base.js';
+import {openState} from './state.js';
+import {clients} from './client.js';
+
+test('real Cala server: bind, create topic, run, approve from Feishu, reject stale card, detach',async()=>{
+  const root=fileURLToPath(new URL('../../',import.meta.url));
+  const dir=await mkdtemp(join(tmpdir(),'cala-feishu-'));
+  const env={...process.env,CALA_DATA_DIR:dir,CALA_TOKEN:'test-fixture-cala-feishu-token-000000',CALA_LISTEN:'127.0.0.1:0',CALA_CODEX_BIN:join(root,'scripts/fixtures/codex.py')};
+  const host=spawn(join(root,'target/debug/cala-server'),[],{env,stdio:['ignore','ignore','pipe']});
+  const exited=once(host,'exit');
+  try{
+    const [chunk]=await once(host.stderr,'data');
+    env.CALA_URL='http://'+chunk.toString().match(/127\.0\.0\.1:\d+/)[0];
+    const {cala}=clients(env,dir), state=openState(':memory:');
+    let seq=0;
+    const chat=new Chat(cala,async()=>({message_id:'msg'+ ++seq}),state);
+    const group='oc_test', project='inspiration', route='/v1/connectors/feishu/bindings';
+    await chat.input(group,'',null,'choose',{op:'bind',project});
+    const [binding]=(await cala(route)).bindings;
+    const snapshot=()=>cala('/v1/snapshot');
+    await chat.input(group,'approve',null,'topic');
+    const snap=await snapshot();
+    await chat.sync(binding,snap);
+    const msg=state.get('card:'+group+':topic:'+snap.topics[0].id).id;
+    await chat.input(group,'',msg,'run',{op:'run'});
+    for(let i=0;i<100 && !(await snapshot()).requests.length;i++)await new Promise(r=>setTimeout(r,30));
+    const waiting=await snapshot();assert.equal(waiting.requests.length,1);
+    await chat.sync(binding,waiting);
+    const request=waiting.requests[0];
+    const approval=state.get('card:'+group+':request:'+request.id).id;
+    const action={op:'answer',response:{decision:'accept'}};
+    await chat.input(group,'',approval,'answer',action);
+    await assert.rejects(chat.input(group,'',approval,'again',action));
+    await cala(route+'/'+project+'/chat',undefined,'DELETE');
+    assert.deepEqual((await cala(route)).bindings,[]);
+  }finally{host.kill();await exited;await rm(dir,{recursive:true,force:true})}
+});
+test('Base backfill, stable references, owned row import and optimistic rename',async()=>{
+  const state=openState(':memory:');
+  state.set('schema:base',{topics:'topics',tasks:'tasks'});
+  let seq=0;const calls=[],commands=[];
+  const feishu=async(path,body,method)=>{
+    calls.push([path,body,method]);
+    if(!body)return {record:{fields:{'标题':'新标题'}}};
+    return {record:{record_id:'rec'+ ++seq}};
+  };
+  const base=new Base(feishu,async(...args)=>{commands.push(args);return {id:'newtopic'}},state);
+  const binding={target:'base',project_id:'p'},snap={topics:[{project_id:'p',id:'t',title:'Title'}],tasks:[{id:'a',topic_id:'t',title:'Run',status:'running'}]};
+  await base.sync(binding,snap);await base.sync(binding,snap);
+  assert.equal(calls.length,2);assert.deepEqual(calls[1][1].fields.Topic,['rec1']);
+  const edit=record_id=>base.edited(binding,{table_id:'topics',action_list:[{action:'record_edited',record_id}]});
+  await edit('rec1');assert.deepEqual(commands[0],['/v1/topics/t',{project_id:'p',previous:'Title',title:'新标题'},'PATCH']);
+  await edit('external');await edit('external');
+  assert.equal(commands.filter(c=>c[0]==='/v1/topics').length,1);
+});
+
+test('Space Base includes its projects, preserves edited project and imports into Inspiration',async()=>{
+  const state=openState(':memory:');
+  state.set('schema:base',{topics:'topics',tasks:'tasks'});
+  state.set('project-field:base',true);
+  const writes=[],commands=[];
+  const base=new Base(async(path,body)=>{
+    if(!body)return {record:{fields:{'标题':'Renamed'}}};
+    writes.push(body.fields);return {record:{record_id:'row'+writes.length}};
+  },async(...args)=>{commands.push(args);return {id:'imported'}},state);
+  const binding={target:'base',space_id:'studio',project_id:'inbox'};
+  const projects=[{id:'inbox',name:'Inspiration',space_id:'studio'},{id:'tools',name:'Tools',space_id:'studio'},{id:'other',space_id:'personal'}];
+  await base.sync(binding,{projects,topics:projects.map(p=>({id:'t-'+p.id,project_id:p.id,title:p.id})),tasks:[]});
+  assert.deepEqual(writes.map(r=>r.Project),['Inspiration','Tools']);
+  await base.edited(binding,{table_id:'topics',action_list:['row2','fresh'].map(record_id=>({action:'record_edited',record_id}))});
+  assert.deepEqual(commands.map(c=>c[1].project_id),['tools','inbox']);
+});
+
+test('official SDK routes owner-only events and repeated deliveries enter the inbox once',async()=>{
+  const {events}=await import('./events.js');
+  const state=openState(':memory:');
+  const dispatcher=events({FEISHU_TENANT_KEY:'tenant',FEISHU_APP_ID:'app'},'owner','bot',state);
+  const event={sender:{sender_id:{open_id:'other'}},message:{message_id:'m',message_type:'text',chat_type:'group',mentions:[{id:{open_id:'bot'}}]}};
+  const wire={schema:'2.0',header:{event_id:'evt',event_type:'im.message.receive_v1',tenant_key:'tenant',app_id:'app'},event};
+  const deliver=()=>dispatcher.invoke(wire,{needCheck:false});
+  await deliver();assert.equal(state.next(),undefined);
+  event.sender.sender_id.open_id='owner';
+  await deliver();await deliver();assert.equal(state.next().id,'message:evt');
+  state.mark('message:evt','done');assert.equal(state.next(),undefined);
+});
+
+test('QR setup provisions the manifest, keeps credentials on Host, resumes same application',async()=>{
+  const {configure}=await import('./onboarding.js');
+  const {readFile,stat}=await import('node:fs/promises');
+  const dir=await mkdtemp(join(tmpdir(),'cala-device-'));
+  let calls=0,manifest,patched=false,fail=true;
+  try{
+    const register=async opts=>{
+      calls++;
+      assert.equal(opts.createOnly,true);
+      manifest=opts.addons;
+      opts.onQRCodeReady({url:'https://accounts.feishu.cn/mock',expireIn:300});
+      const status=JSON.parse(await readFile(join(dir,'feishu-status.json')));
+      assert.equal(status.phase,'scan');
+      assert.equal(status.qr.length,status.size**2);
+      return {client_id:'cli_test',client_secret:'test-secret',user_info:{open_id:'ou_owner'}};
+    };
+    const apiFor=()=>async(path,body)=>{
+      if(path==='/application/v6/scopes'){
+        if(fail)throw Error('temporarily unavailable');
+        return {scopes:Object.entries(manifest.scopes).flatMap(([type,items])=>items.map(scope_name=>({scope_name,scope_type:type,grant_status:1})))};
+      }
+      if(body?.callback){assert.equal(body.callback.callback_type,'websocket');assert.deepEqual(body.callback.subscribed_callbacks,['card.action.trigger']);patched=true;return {}}
+      if(path.includes('/applications/'))return {app:patched?{online_version_id:'v1',event:{subscription_type:'websocket',subscribed_events:manifest.events.items.tenant},callback:{callback_type:'websocket',subscribed_callbacks:manifest.callbacks.items}}:{}};
+      if(path.includes('/tenant/query'))return {tenant:{tenant_key:'ten'}};
+      assert.fail(path);
+    };
+    await assert.rejects(configure(dir,{},register,apiFor),/temporarily unavailable/);
+    fail=false;
+    const account=await configure(dir,{},register,apiFor);
+    assert.equal(account.FEISHU_OWNER_OPEN_ID,'ou_owner');
+    assert.equal(account.FEISHU_TENANT_KEY,'ten');
+    if(process.platform!=='win32')assert.equal((await stat(join(dir,'feishu-account.json'))).mode&0o777,0o600);
+    assert.ok(!(await readFile(join(dir,'feishu-status.json'),'utf8')).includes('test-secret'));
+    await configure(dir,{},register,apiFor);assert.equal(calls,1);
+  }finally{await rm(dir,{recursive:true,force:true})}
+});

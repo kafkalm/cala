@@ -7,6 +7,7 @@ impl Db {
         let conn = Connection::open(path)?;
         conn.execute_batch("PRAGMA foreign_keys=ON; PRAGMA journal_mode=WAL;")?;
         conn.execute_batch(include_str!("../migrations/001_initial.sql"))?;
+        conn.execute_batch(include_str!("../migrations/002_feishu.sql"))?;
         let has_turn: bool = conn.query_row("SELECT EXISTS(SELECT 1 FROM pragma_table_info('sessions') WHERE name='active_turn_id')", [], |r| r.get(0))?;
         if !has_turn {
             conn.execute_batch("ALTER TABLE sessions ADD COLUMN active_turn_id TEXT;")?;
@@ -25,6 +26,7 @@ impl Db {
             "INSERT OR IGNORE INTO projects VALUES ('inspiration','Inspiration',?1)",
             [inspiration.to_string_lossy().as_ref()],
         )?;
+        conn.execute_batch(include_str!("../migrations/003_spaces.sql"))?;
         let db = Self(Mutex::new(conn));
         db.tasks().recover()?;
         Ok(db)
