@@ -10,6 +10,17 @@ use std::collections::VecDeque;
 use tokio::sync::oneshot;
 use uuid::Uuid;
 
+/// Project stored provider frames on read so sessions from older Cala versions
+/// and live sessions share the same portable history.
+pub(crate) fn history_item(frame: &Value) -> Option<(&'static str, String)> {
+    let p = &frame["params"];
+    match frame["method"].as_str()? {
+        "acp/event" => acp::history_item(&p["event"]["params"]["update"]),
+        "claude/event" => claude::history_item(&p["event"]),
+        method => codex::history_item(method, p),
+    }
+}
+
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum Provider {
     Codex,

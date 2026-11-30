@@ -1,0 +1,341 @@
+//! One supervisor per paired host. Only this task can publish a new path.
+use super::{network::Network, Profile};
+use reqwest::{Client, StatusCode, Url};
+use serde_json::Value;
+use std::{future::Future, sync::Arc, time::Duration};
+use tokio::{
+    sync::watch,
+    time::{sleep, Instant},
+};
+
+pub(super) const PROBE: Duration = Duration::from_secs(2);
+const LAN_HEAD_START: Duration = Duration::from_millis(300);
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug, serde::Serialize)]
+#[serde(rename_all = "snake_case")]
+pub(super) enum Path {
+    Lan,
+    Tunnel,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(super) struct Lease {
+    pub path: Path,
+    pub sequence: u64,
+    pub network: u64,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(super) enum State {
+    Probing,
+    Online(Lease),
+    Offline,
+    Unauthorized,
+}
+
+struct ProbeError {
+    revoked: bool,
+}
+
+pub(super) async fn identity(client: &Client, url: &Url, host_id: &str) -> bool {
+    let Ok(response) = client
+        .get(url.join("/v1/pairing/host").expect("fixed path"))
+        .timeout(PROBE)
+        .send()
+        .await
+    else {
+        return false;
+    };
+    response.status() == StatusCode::OK
+        && response
+            .headers()
+            .get("cala-peer-protocol")
+            .is_some_and(|v| v == "1")
+        && response
+            .json::<Value>()
+            .await
+            .ok()
+            .is_some_and(|v| v["host_id"] == host_id)
+}
+
+async fn probe(client: &Client, peer: &Profile, path: Path) -> Result<Path, ProbeError> {
+    let Some(base) = peer.url(path) else {
+        return Err(ProbeError { revoked: false });
+    };
+    if !identity(client, base, &peer.host_id).await {
+        return Err(ProbeError { revoked: false });
+    }
+    let response = client
+        .get(base.join("/health").expect("fixed path"))
+        .timeout(PROBE)
+        .bearer_auth(&peer.token)
+        .send()
+        .await
+        .map_err(|_| ProbeError { revoked: false })?;
+    if !response.status().is_success() {
+        return Err(ProbeError {
+            revoked: response.status() == StatusCode::UNAUTHORIZED,
+        });
+    }
+    if !response
+        .json::<Value>()
+        .await
+        .ok()
+        .is_some_and(|body| body["status"] == "ok")
+    {
+        return Err(ProbeError { revoked: false });
+    }
+    Ok(path)
+}
+
+// The deadline runs from race start, not from completion of the fallback.
+async fn prefer<A, B>(first: A, other: B) -> Result<Path, ProbeError>
+where
+    A: Future<Output = Result<Path, ProbeError>>,
+    B: Future<Output = Result<Path, ProbeError>>,
+{
+    let deadline = Instant::now() + LAN_HEAD_START;
+    tokio::pin!(first, other);
+    let merge_errors = |a: ProbeError, b: ProbeError| ProbeError {
+        revoked: a.revoked || b.revoked,
+    };
+    tokio::select! {
+        biased;
+        result = &mut first => match result {
+            Ok(path) => Ok(path),
+            Err(error) => other.await.map_err(|other| merge_errors(error, other)),
+        },
+        result = &mut other => match result {
+            Ok(path) => tokio::select! {
+                biased;
+                preferred = first => Ok(preferred.unwrap_or(path)),
+                _ = tokio::time::sleep_until(deadline) => Ok(path),
+            },
+            Err(error) => first.await.map_err(|first| merge_errors(error, first)),
+        },
+    }
+}
+
+pub(super) async fn supervise(
+    client: Client,
+    peer: Arc<Profile>,
+    mut net: watch::Receiver<Network>,
+    state: watch::Sender<State>,
+    mut failures: watch::Receiver<u64>,
+) {
+    let mut sequence = 0;
+    let mut backoff = 1;
+    let mut avoid = None;
+    loop {
+        let network = net.borrow_and_update().clone();
+        let old = *state.borrow();
+        let lan = peer.trusts(&network);
+        // Keep a usable tunnel available while probing the newly trusted LAN.
+        let keep = matches!(old,State::Online(l) if l.path==Path::Tunnel && avoid.is_none());
+        if !keep {
+            state.send_replace(State::Probing);
+        }
+        let select = async {
+            match (lan, peer.remote_url.is_some(), avoid) {
+                (true, true, Some(Path::Lan)) => {
+                    prefer(
+                        probe(&client, &peer, Path::Tunnel),
+                        probe(&client, &peer, Path::Lan),
+                    )
+                    .await
+                }
+                (true, true, _) => {
+                    prefer(
+                        probe(&client, &peer, Path::Lan),
+                        probe(&client, &peer, Path::Tunnel),
+                    )
+                    .await
+                }
+                (true, false, _) => probe(&client, &peer, Path::Lan).await,
+                (false, true, _) => probe(&client, &peer, Path::Tunnel).await,
+                _ => Err(ProbeError { revoked: false }),
+            }
+        };
+        let result = tokio::select! {
+            biased;
+            _ = state.closed() => return,
+            changed = net.changed() => {
+                if changed.is_err() { return; }
+                backoff = 1;
+                avoid = None;
+                continue;
+            }
+            result = select => result,
+
+        };
+        avoid = None;
+        sequence += 1;
+        let next = match result {
+            Ok(path) => State::Online(Lease {
+                path,
+                network: network.generation,
+                sequence,
+            }),
+            Err(e) if e.revoked => State::Unauthorized,
+            Err(_) => State::Offline,
+        };
+        state.send_replace(next);
+        let delay = Duration::from_secs(backoff);
+        if next == State::Offline {
+            backoff = (backoff * 2).min(30)
+        } else {
+            backoff = 1
+        }
+        loop {
+            tokio::select! {
+                biased;
+                _ = state.closed() => return,
+                changed = net.changed() => {
+                    if changed.is_err() { return; }
+                    backoff = 1;
+                    break;
+                }
+                changed = failures.changed() => {
+                    if changed.is_err() { return; }
+                    let failed = *failures.borrow_and_update();
+                    if let State::Online(lease) = next {
+                        if lease.sequence == failed {
+                            avoid = Some(lease.path);
+                            break;
+                        }
+                    }
+                }
+                _ = sleep(delay), if next == State::Offline => break,
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[tokio::test(start_paused = true)]
+    async fn bounds_priority_window_and_uses_only_survivor() {
+        let ready = |ms, path| async move {
+            sleep(Duration::from_millis(ms)).await;
+            Ok(path)
+        };
+        let start = Instant::now();
+        assert_eq!(
+            prefer(ready(900, Path::Lan), ready(80, Path::Tunnel))
+                .await
+                .ok(),
+            Some(Path::Tunnel)
+        );
+        assert_eq!(start.elapsed(), LAN_HEAD_START);
+        assert_eq!(
+            prefer(ready(180, Path::Lan), ready(30, Path::Tunnel))
+                .await
+                .ok(),
+            Some(Path::Lan)
+        );
+        assert_eq!(
+            prefer(ready(900, Path::Lan), async {
+                Err(ProbeError { revoked: false })
+            })
+            .await
+            .ok(),
+            Some(Path::Lan)
+        );
+    }
+
+    #[tokio::test]
+    async fn network_changes_cancel_old_probes_and_ignore_old_failures() {
+        use axum::{routing::get, Json, Router};
+        use serde_json::json;
+        use tokio::sync::Notify;
+
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let entered = Arc::new(Notify::new());
+        let release = Arc::new(Notify::new());
+        let hold = Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let identity = {
+            let (entered, release, hold) = (entered.clone(), release.clone(), hold.clone());
+            move |headers: axum::http::HeaderMap| {
+                let (entered, release, hold) = (entered.clone(), release.clone(), hold.clone());
+                async move {
+                    if headers["host"].to_str().unwrap().starts_with("localhost:")
+                        && hold.load(std::sync::atomic::Ordering::SeqCst)
+                    {
+                        entered.notify_one();
+                        release.notified().await;
+                    }
+                    (
+                        [("cala-peer-protocol", "1")],
+                        Json(json!({"host_id":"mini"})),
+                    )
+                }
+            }
+        };
+        let app = Router::new()
+            .route("/v1/pairing/host", get(identity))
+            .route("/health", get(|| async { Json(json!({"status":"ok"})) }));
+        let server = tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+        let profile = Profile {
+            host_id: "mini".into(),
+            name: "mini".into(),
+            device_id: "book".into(),
+            token: "fixture".into(),
+            trusted_network: Some("home".into()),
+            local_url: format!("http://localhost:{port}").parse().unwrap(),
+            remote_url: Some(format!("http://127.0.0.1:{port}").parse().unwrap()),
+        };
+        let network = |id: &str, generation| Network {
+            fingerprint: Some(id.into()),
+            generation,
+        };
+        let (net, nr) = watch::channel(network("home", 0));
+        let (tx, mut rx) = watch::channel(State::Probing);
+        let (fail, fr) = watch::channel(0);
+        let supervisor = tokio::spawn(supervise(
+            Client::builder().no_proxy().build().unwrap(),
+            Arc::new(profile),
+            nr,
+            tx,
+            fr,
+        ));
+        async fn online(rx: &mut watch::Receiver<State>, path: Path, generation: u64) -> Lease {
+            let matched = tokio::time::timeout(
+                Duration::from_secs(4),
+                rx.wait_for(
+                    |s| matches!(s,State::Online(l) if l.path==path && l.network==generation),
+                ),
+            )
+            .await
+            .unwrap()
+            .unwrap();
+            let State::Online(lease) = *matched else {
+                unreachable!()
+            };
+            lease
+        }
+        let first = online(&mut rx, Path::Lan, 0).await;
+        fail.send_replace(first.sequence);
+        online(&mut rx, Path::Tunnel, 0).await;
+        net.send_replace(network("away", 1));
+        online(&mut rx, Path::Tunnel, 1).await;
+        hold.store(true, std::sync::atomic::Ordering::SeqCst);
+        net.send_replace(network("home", 2));
+        tokio::time::timeout(PROBE, entered.notified())
+            .await
+            .unwrap();
+        net.send_replace(network("away", 3));
+        let current = online(&mut rx, Path::Tunnel, 3).await;
+        release.notify_one();
+        fail.send_replace(first.sequence);
+        tokio::task::yield_now().await;
+        assert_eq!(*rx.borrow(), State::Online(current));
+        hold.store(false, std::sync::atomic::Ordering::SeqCst);
+        net.send_replace(network("home", 4));
+        online(&mut rx, Path::Lan, 4).await;
+        drop(rx);
+        supervisor.await.unwrap();
+        server.abort();
+    }
+}

@@ -1,3 +1,4 @@
+pub(crate) mod handoff;
 pub(crate) mod repository;
 mod request;
 mod session;

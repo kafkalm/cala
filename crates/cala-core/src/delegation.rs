@@ -36,7 +36,12 @@ pub(crate) fn flow(c: &Connection, id: &str) -> Result<Value> {
 }
 
 impl Db {
-    pub fn create_root(&self, root: NewTask<'_>, worker: NewTask<'_>) -> Result<Value> {
+    pub fn create_root(
+        &self,
+        root: NewTask<'_>,
+        worker: NewTask<'_>,
+        key: Option<&str>,
+    ) -> Result<Value> {
         let mut conn = self.0.lock().unwrap();
         let tx = conn.transaction()?;
         let id = root.insert(&tx)?;
@@ -45,6 +50,9 @@ impl Db {
             params![id, worker.provider, worker.model, worker.autonomy],
         )?;
         let view = flow(&tx, &id)?;
+        if let Some(key) = key {
+            Repository::record_creation(&tx, key, &Repository::task_on(&tx, &id)?)?;
+        }
         tx.commit()?;
         Ok(view)
     }
@@ -185,7 +193,7 @@ mod tests {
             model: None,
             worktree: None,
         };
-        let parent = db.create_root(spec(), spec()).unwrap()["id"]
+        let parent = db.create_root(spec(), spec(), None).unwrap()["id"]
             .as_str()
             .unwrap()
             .to_owned();

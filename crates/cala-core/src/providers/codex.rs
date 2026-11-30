@@ -1,7 +1,22 @@
 use anyhow::{Context, Result};
-#[cfg(test)]
-use serde_json::json;
-use serde_json::Value;
+use serde_json::{json, Value};
+pub(super) fn history_item(method: &str, p: &Value) -> Option<(&'static str, String)> {
+    if method == "item/agentMessage/delta" {
+        return Some(("assistant_delta", p["delta"].as_str()?.into()));
+    }
+    if method != "item/completed" {
+        return None;
+    }
+    let item = &p["item"];
+    match item["type"].as_str()? {
+        "agentMessage"=>Some(("assistant",item["text"].as_str()?.into())),
+        "commandExecution"=>Some(("tool",json!({"command":item["command"],"exit_code":item["exitCode"],"output":item["aggregatedOutput"]}).to_string())),
+        "fileChange"=>Some(("tool",json!({"status":item["status"],"paths":item["changes"].as_array()?.iter().map(|c|&c["path"]).collect::<Vec<_>>()}).to_string())),
+        "mcpToolCall"=>Some(("tool",json!({"tool":item["tool"],"status":item["status"],"text":item["result"]["content"].as_array().into_iter().flatten().filter_map(|c|c["text"].as_str()).collect::<Vec<_>>()}).to_string())),
+        _=>None
+    }
+}
+
 pub fn validate_response(method: &str, params: &Value, response: &Value) -> Result<()> {
     let object = response.as_object().context("Response must be an object")?;
     if method == "item/permissions/requestApproval" {

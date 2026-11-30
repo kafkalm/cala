@@ -1,5 +1,13 @@
 use anyhow::{Context, Result};
 use serde_json::{json, Value};
+pub(super) fn history_item(update: &Value) -> Option<(&'static str, String)> {
+    match update["sessionUpdate"].as_str()?{
+        "agent_message_chunk"=>Some(("assistant_delta",update["content"]["text"].as_str()?.into())),
+        "tool_call"|"tool_call_update"=>Some(("tool",json!({"tool_call_id":update["toolCallId"],"title":update["title"],"status":update["status"]}).to_string())),
+        _=>None
+    }
+}
+
 pub fn response(method: &str, params: &Value, response: &Value) -> Result<Value> {
     if method == "acp/requestApproval" {
         anyhow::ensure!(

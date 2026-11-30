@@ -31,15 +31,29 @@ impl Repository<'_> {
             model: None,
             worktree: None,
         };
-        self.create(&spec)
+        self.create(&spec, None)
     }
-    pub fn create(&self, spec: &NewTask<'_>) -> Result<super::Task> {
+    pub fn create(&self, spec: &NewTask<'_>, key: Option<&str>) -> Result<super::Task> {
         let mut c = self.0.lock().unwrap();
         let tx = c.transaction()?;
         let id = spec.insert(&tx)?;
         let task = Self::task_on(&tx, &id)?;
+        if let Some(key) = key {
+            Self::record_creation(&tx, key, &task)?;
+        }
         tx.commit()?;
         Ok(task)
+    }
+    pub(crate) fn record_creation(
+        tx: &rusqlite::Transaction<'_>,
+        key: &str,
+        task: &super::Task,
+    ) -> Result<()> {
+        tx.execute(
+            "UPDATE peer_operations SET status=200,result=? WHERE id=?",
+            params![serde_json::to_vec(task)?, key],
+        )?;
+        Ok(())
     }
     pub fn get_task(&self, id: &str) -> Result<super::Task> {
         Self::task_on(&self.0.lock().unwrap(), id)

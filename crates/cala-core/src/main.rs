@@ -4,6 +4,7 @@ mod config;
 mod connectors;
 mod delegation;
 mod orchestration;
+mod peers;
 mod project;
 mod providers;
 mod queries;
@@ -24,6 +25,7 @@ use std::{
 use tokio::sync::watch;
 pub struct App {
     db: Db,
+    peers: peers::Peers,
     feishu: connectors::feishu::Worker,
     data: PathBuf,
     codex: String,

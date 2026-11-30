@@ -15,6 +15,9 @@ use std::{path::PathBuf, sync::Arc};
 mod events;
 mod feishu;
 mod orchestrations;
+mod pairing;
+mod peers;
+mod receipts;
 mod tasks;
 mod workspace;
 use crate::commands::{command, launch};
@@ -91,6 +94,7 @@ pub fn router(app: Arc<App>) -> Router {
         .route("/v1/topics/{id}", axum::routing::patch(rename))
         .route("/v1/tasks", post(task))
         .route("/v1/tasks/{id}", get(get_task))
+        .route("/v1/tasks/{id}/session/history", get(tasks::history))
         .route("/v1/tasks/{id}/run", post(start))
         .route("/v1/tasks/{id}/reply", post(reply))
         .route("/v1/tasks/{id}/steer", post(steer))
@@ -98,18 +102,41 @@ pub fn router(app: Arc<App>) -> Router {
         .route("/v1/tasks/{id}/requests", get(requests))
         .route("/v1/tasks/{id}/requests/{request}/respond", post(respond))
         .route("/v1/events", get(events))
+        .route("/v1/operations/{id}", get(receipts::get_receipt))
+        .route_layer(middleware::from_fn_with_state(
+            app.clone(),
+            receipts::record,
+        ))
+        .route_layer(middleware::from_fn_with_state(app.clone(), auth))
+        .merge(peers::routes(app.clone()))
+        .merge(pairing::routes(app.clone()))
         .layer(DefaultBodyLimit::max(128 * 1024))
-        .layer(middleware::from_fn_with_state(app.clone(), auth))
         .with_state(app)
 }
+fn bearer(req: &Request<axum::body::Body>) -> Option<&str> {
+    req.headers()
+        .get("authorization")?
+        .to_str()
+        .ok()?
+        .strip_prefix("Bearer ")
+}
+fn unauthorized() -> Response {
+    ApiError(
+        StatusCode::UNAUTHORIZED,
+        "Valid bearer token required".into(),
+    )
+    .into_response()
+}
 async fn auth(State(app): State<Arc<App>>, req: Request<axum::body::Body>, next: Next) -> Response {
-    if req
-        .headers()
-        .get("authorization")
-        .and_then(|v| v.to_str().ok())
-        != Some(format!("Bearer {}", app.token).as_str())
-    {
-        return ApiError(StatusCode::UNAUTHORIZED, "Bearer token required".into()).into_response();
+    let Some(token) = bearer(&req) else {
+        return unauthorized();
+    };
+    if token != app.token {
+        match pairing::authorized_device(&app.db, token) {
+            Ok(true) => (),
+            Ok(false) => return unauthorized(),
+            Err(err) => return err.into_response(),
+        }
     }
     next.run(req).await
 }
