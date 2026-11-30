@@ -48,6 +48,10 @@ for line in sys.stdin:
     if method == 'initialize':
         assert params['clientInfo']['name'] == 'cala'
         respond(req, {'userAgent':'fixture-app-server'})
+    elif method == 'model/list':
+        more = not params.get('cursor')
+        model = 'fixture-lead' if more else 'fixture-worker'
+        respond(req, {'data':[{'model':model,'displayName':model}], 'nextCursor':'second' if more else None})
     elif method == 'initialized':
         pass
     elif method in ('thread/start', 'thread/resume'):

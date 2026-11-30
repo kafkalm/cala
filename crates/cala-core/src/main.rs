@@ -32,6 +32,7 @@ pub struct App {
     token: String,
     timeout: u64,
     shutdown: watch::Sender<bool>,
+    topic_start: std::sync::Mutex<()>,
     sessions: crate::runtime::Sessions,
 }
 #[tokio::main]

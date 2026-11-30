@@ -25,13 +25,15 @@ pub(crate) struct ReworkTask {
 
 pub(crate) fn flow(c: &Connection, id: &str) -> Result<Value> {
     let root = Repository::task_on(c, id)?;
-    let mut q = c.prepare("SELECT task_id FROM task_children WHERE parent_id=? ORDER BY rowid")?;
-    let children = q
+    let mut q = c.prepare(
+        "SELECT task_id FROM delegations WHERE commander_id=? AND rework=0 ORDER BY rowid",
+    )?;
+    let dispatched = q
         .query_map([id], |r| r.get::<_, String>(0))?
         .collect::<rusqlite::Result<Vec<_>>>()?;
     let result:Option<String>=c.query_row("SELECT json_extract(payload,'$.summary') FROM events WHERE task_id=? AND kind='completed' ORDER BY rowid DESC LIMIT 1",[id],|r|r.get(0)).optional()?.flatten();
     Ok(
-        json!({"id":id,"topic_id":root.topic_id,"phase":root.status,"commander_task_id":id,"child_task_ids":children,"result":if root.status=="completed"{result}else{None}}),
+        json!({"id":id,"topic_id":root.topic_id,"phase":root.status,"commander_task_id":id,"dispatched_task_ids":dispatched,"result":if root.status=="completed"{result}else{None}}),
     )
 }
 
@@ -65,16 +67,16 @@ impl Db {
         )?;
         exists.then(|| flow(&c, id)).transpose()
     }
-    pub fn create_child(&self, parent: &str, input: &CreateTask) -> Result<Value> {
-        self.assign(parent, &input.request_id, &input.instructions, None)
+    pub fn dispatch_task(&self, commander_id: &str, input: &CreateTask) -> Result<Value> {
+        self.assign(commander_id, &input.request_id, &input.instructions, None)
     }
-    pub fn rework_child(&self, parent: &str, input: &ReworkTask) -> Result<Value> {
+    pub fn rework_task(&self, commander_id: &str, input: &ReworkTask) -> Result<Value> {
         ensure!(
             !input.task_id.trim().is_empty(),
-            "A child task_id is required for rework"
+            "A dispatched task_id is required for rework"
         );
         self.assign(
-            parent,
+            commander_id,
             &input.request_id,
             &input.instructions,
             Some(&input.task_id),
@@ -82,7 +84,7 @@ impl Db {
     }
     fn assign(
         &self,
-        parent: &str,
+        commander_id: &str,
         request_id: &str,
         instructions: &str,
         task_id: Option<&str>,
@@ -97,32 +99,32 @@ impl Db {
         );
         let mut c = self.0.lock().unwrap();
         let tx = c.transaction()?;
-        if let Some((child,text,rework))=tx.query_row("SELECT child_id,instructions,rework FROM delegations WHERE parent_id=? AND request_id=?",params![parent,request_id],|r|Ok((r.get::<_,String>(0)?,r.get::<_,String>(1)?,r.get::<_,bool>(2)?))).optional()? {
-            ensure!(text==instructions && task_id==rework.then_some(child.as_str()),"request_id already used for a different assignment");
-            return receipt(&tx,parent,request_id);
+        if let Some((worker,text,rework))=tx.query_row("SELECT task_id,instructions,rework FROM delegations WHERE commander_id=? AND request_id=?",params![commander_id,request_id],|r|Ok((r.get::<_,String>(0)?,r.get::<_,String>(1)?,r.get::<_,bool>(2)?))).optional()? {
+            ensure!(text==instructions && task_id==rework.then_some(worker.as_str()),"request_id already used for a different assignment");
+            return receipt(&tx,commander_id,request_id);
         }
-        let root = Repository::task_on(&tx, parent)?;
+        let root = Repository::task_on(&tx, commander_id)?;
         ensure!(
             root.status == "running",
             "Orchestrator must be running to delegate"
         );
         let (provider, model, autonomy): (String, Option<String>, String) = tx.query_row(
             "SELECT provider,model,autonomy FROM orchestration_roots WHERE task_id=?",
-            [parent],
+            [commander_id],
             |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
         )?;
-        let child = if let Some(id) = task_id {
-            let child = Repository::task_on(&tx, id)?;
+        let worker = if let Some(id) = task_id {
+            let worker = Repository::task_on(&tx, id)?;
             ensure!(
-                child.parent_task_id.as_deref() == Some(parent),
-                "Task belongs to a different parent"
+                worker.topic_id == root.topic_id && tx.query_row("SELECT EXISTS(SELECT 1 FROM delegations WHERE commander_id=? AND task_id=? AND rework=0)", params![commander_id,id], |r|r.get::<_,bool>(0))?,
+                "Task belongs to a different dispatch"
             );
             ensure!(
                 !matches!(
-                    child.status.as_str(),
+                    worker.status.as_str(),
                     "running" | "waiting_for_approval" | "needs_input"
                 ),
-                "Child is busy"
+                "Task is busy"
             );
             id.to_owned()
         } else {
@@ -134,7 +136,7 @@ impl Db {
                 .chars()
                 .take(96)
                 .collect::<String>();
-            let id = NewTask {
+            NewTask {
                 topic: &root.topic_id,
                 title: &title,
                 prompt: instructions,
@@ -143,35 +145,33 @@ impl Db {
                 autonomy: &autonomy,
                 worktree: root.worktree.as_deref(),
             }
-            .insert(&tx)?;
-            tx.execute("INSERT INTO task_children VALUES(?,?)", params![id, parent])?;
-            id
+            .insert(&tx)?
         };
-        tx.execute("INSERT INTO delegations(parent_id,request_id,child_id,instructions,rework,state) VALUES(?,?,?,?,?,'pending')",params![parent,request_id,child,instructions,task_id.is_some()])?;
+        tx.execute("INSERT INTO delegations(commander_id,request_id,task_id,instructions,rework,state) VALUES(?,?,?,?,?,'pending')",params![commander_id,request_id,worker,instructions,task_id.is_some()])?;
         tx.execute(
             "INSERT INTO events(task_id,kind,payload) VALUES(?,'task.delegated',?)",
             params![
-                parent,
-                json!({"task_id":child,"request_id":request_id,"rework":task_id.is_some()})
+                commander_id,
+                json!({"task_id":worker,"request_id":request_id,"rework":task_id.is_some()})
                     .to_string()
             ],
         )?;
-        let value = receipt(&tx, parent, request_id)?;
+        let value = receipt(&tx, commander_id, request_id)?;
         tx.commit()?;
         self.1.notify_one();
         Ok(value)
     }
-    pub fn assignment(&self, parent: &str, key: &str) -> Result<Value> {
-        receipt(&self.0.lock().unwrap(), parent, key)
+    pub fn assignment(&self, commander_id: &str, key: &str) -> Result<Value> {
+        receipt(&self.0.lock().unwrap(), commander_id, key)
     }
-    pub fn awaiting_worker(&self, parent: &str) -> Result<bool> {
-        Ok(self.0.lock().unwrap().query_row("SELECT EXISTS(SELECT 1 FROM delegations WHERE parent_id=? AND state IN ('pending','running'))",[parent],|r|r.get(0))?)
+    pub fn awaiting_worker(&self, commander_id: &str) -> Result<bool> {
+        Ok(self.0.lock().unwrap().query_row("SELECT EXISTS(SELECT 1 FROM delegations WHERE commander_id=? AND state IN ('pending','running'))",[commander_id],|r|r.get(0))?)
     }
 }
-fn receipt(c: &Connection, parent: &str, key: &str) -> Result<Value> {
-    Ok(c.query_row("SELECT child_id,s.id,state,result FROM delegations d JOIN sessions s ON s.task_id=d.child_id WHERE parent_id=? AND request_id=?",params![parent,key],|r|{
+fn receipt(c: &Connection, commander_id: &str, key: &str) -> Result<Value> {
+    Ok(c.query_row("SELECT d.task_id,s.id,state,result FROM delegations d JOIN sessions s ON s.task_id=d.task_id WHERE commander_id=? AND request_id=?",params![commander_id,key],|r|{
         let payload:Option<String>=r.get(3)?;
-        Ok(json!({"request_id":key,"parent_task_id":parent,"task_id":r.get::<_,String>(0)?,"session_id":r.get::<_,String>(1)?,"status":r.get::<_,String>(2)?,"result":payload.and_then(|s|serde_json::from_str::<Value>(&s).ok())}))
+        Ok(json!({"request_id":key,"commander_task_id":commander_id,"task_id":r.get::<_,String>(0)?,"session_id":r.get::<_,String>(1)?,"status":r.get::<_,String>(2)?,"result":payload.and_then(|s|serde_json::from_str::<Value>(&s).ok())}))
     })?)
 }
 
@@ -179,7 +179,63 @@ fn receipt(c: &Connection, parent: &str, key: &str) -> Result<Value> {
 mod tests {
     use super::*;
     #[test]
-    fn concurrent_delivery_and_recovery_preserve_child_identity() {
+    fn migrates_existing_assignments_into_peer_tasks() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("db");
+        let db = Db::open(&path, dir.path()).unwrap();
+        let topic = db.topics().topic("inspiration", "goal").unwrap();
+        let spec = || NewTask {
+            topic: &topic.id,
+            title: "test",
+            prompt: "do it",
+            provider: "codex",
+            autonomy: "read-only",
+            model: None,
+            worktree: None,
+        };
+        let flow = db.create_root(spec(), spec(), None).unwrap();
+        let commander = flow["id"].as_str().unwrap();
+        let task = db.tasks().create(&spec(), None).unwrap();
+        {
+            let c = db.0.lock().unwrap();
+            c.execute_batch("DROP TABLE delegations;").unwrap();
+            c.execute_batch(include_str!("../migrations/005_delegations.sql"))
+                .unwrap();
+            c.execute(
+                "INSERT INTO task_children VALUES(?,?)",
+                params![task.id, commander],
+            )
+            .unwrap();
+            c.execute(
+                "INSERT INTO delegations VALUES(?,'key',?,'test',0,'completed','{}')",
+                params![commander, task.id],
+            )
+            .unwrap();
+        }
+        drop(db);
+        let db = Db::open(&path, dir.path()).unwrap();
+        assert_eq!(
+            db.assignment(commander, "key").unwrap()["session_id"],
+            task.session.id
+        );
+        assert_eq!(
+            db.root_flow(commander).unwrap().unwrap()["dispatched_task_ids"],
+            json!([task.id])
+        );
+        assert_eq!(db.tasks().get_task(&task.id).unwrap().topic_id, topic.id);
+        assert_eq!(
+            db.0.lock()
+                .unwrap()
+                .query_row("SELECT count(*) FROM pragma_foreign_key_check", [], |r| r
+                    .get::<_, u32>(
+                    0
+                ))
+                .unwrap(),
+            0
+        );
+    }
+    #[test]
+    fn concurrent_delivery_and_recovery_preserve_worker_identity() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("db");
         let db = Db::open(&path, dir.path()).unwrap();
@@ -193,59 +249,59 @@ mod tests {
             model: None,
             worktree: None,
         };
-        let parent = db.create_root(spec(), spec(), None).unwrap()["id"]
+        let commander_id = db.create_root(spec(), spec(), None).unwrap()["id"]
             .as_str()
             .unwrap()
             .to_owned();
-        db.tasks().claim(&parent, None, false).unwrap();
+        db.tasks().claim(&commander_id, None, false).unwrap();
         let first = CreateTask {
             request_id: "first".into(),
             instructions: "Write tests".into(),
         };
         let receipt = std::thread::scope(|scope| {
-            let left = scope.spawn(|| db.create_child(&parent, &first).unwrap());
-            let right = db.create_child(&parent, &first).unwrap();
+            let left = scope.spawn(|| db.dispatch_task(&commander_id, &first).unwrap());
+            let right = db.dispatch_task(&commander_id, &first).unwrap();
             assert_eq!(left.join().unwrap(), right);
             right
         });
-        let child = receipt["task_id"].as_str().unwrap();
+        let worker = receipt["task_id"].as_str().unwrap();
         assert_eq!(
-            db.root_flow(&parent).unwrap().unwrap()["child_task_ids"],
-            json!([child])
+            db.root_flow(&commander_id).unwrap().unwrap()["dispatched_task_ids"],
+            json!([worker])
         );
         drop(db);
         let db = Db::open(&path, dir.path()).unwrap();
         assert_eq!(
-            db.create_child(&parent, &first).unwrap()["status"],
+            db.dispatch_task(&commander_id, &first).unwrap()["status"],
             "interrupted"
         );
-        assert_eq!(db.tasks().get_task(child).unwrap().status, "interrupted");
-        db.tasks().claim(&parent, None, false).unwrap();
+        assert_eq!(db.tasks().get_task(worker).unwrap().status, "interrupted");
+        db.tasks().claim(&commander_id, None, false).unwrap();
         let rework = ReworkTask {
             request_id: "retry".into(),
-            task_id: child.into(),
+            task_id: worker.into(),
             instructions: "Try again".into(),
         };
         assert_eq!(
-            db.rework_child(&parent, &rework).unwrap()["session_id"],
+            db.rework_task(&commander_id, &rework).unwrap()["session_id"],
             receipt["session_id"]
         );
-        assert!(db.tasks().claim(child, None, false).is_err());
+        assert!(db.tasks().claim(worker, None, false).is_err());
         let (_, prompt, _, thread) = db
             .tasks()
-            .claim(child, Some(&rework.instructions), true)
+            .claim(worker, Some(&rework.instructions), true)
             .unwrap();
         assert_eq!(prompt, rework.instructions);
         assert!(thread.is_none());
         db.tasks()
-            .finish(child, "failed", json!({"error":"CLI failed"}))
+            .finish(worker, "failed", json!({"error":"CLI failed"}))
             .unwrap();
         assert_eq!(
-            db.assignment(&parent, "retry").unwrap()["result"]["error"],
+            db.assignment(&commander_id, "retry").unwrap()["result"]["error"],
             "CLI failed"
         );
         assert_eq!(
-            db.assignment(&parent, "first").unwrap()["status"],
+            db.assignment(&commander_id, "first").unwrap()["status"],
             "interrupted"
         );
     }

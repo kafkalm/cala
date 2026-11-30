@@ -59,8 +59,8 @@ impl Repository<'_> {
         Self::task_on(&self.0.lock().unwrap(), id)
     }
     pub(crate) fn task_on(c: &Connection, id: &str) -> Result<super::Task> {
-        c.query_row("SELECT t.id,t.topic_id,t.title,t.prompt,t.status,t.autonomy,s.id,provider_id,s.active_turn_id,s.provider_name,e.model,e.worktree,COALESCE(root.task_id,child.parent_id,o.id),root.task_id IS NOT NULL OR COALESCE(o.worker=t.id,0),child.parent_id FROM tasks t JOIN sessions s ON s.task_id=t.id LEFT JOIN task_execution e ON e.task_id=t.id LEFT JOIN orchestrations o ON t.id=o.worker OR t.id=o.commander LEFT JOIN orchestration_roots root ON root.task_id=t.id LEFT JOIN task_children child ON child.task_id=t.id WHERE t.id=?1", [id], |r| {
-            Ok(super::Task { id:r.get(0)?, topic_id:r.get(1)?, title:r.get(2)?, prompt:r.get(3)?, status:r.get(4)?, autonomy:r.get(5)?, parent_task_id:r.get(14)?,orchestration_id:r.get(12)?,orchestrate:r.get(13)?,worktree:r.get::<_,Option<String>>(11)?.map(Into::into),session:super::session::Session {model:r.get(10)?, id:r.get(6)?,provider:r.get(9)?,provider_id:r.get(7)?,active_turn_id:r.get(8)? } })
+        c.query_row("SELECT t.id,t.topic_id,t.title,t.prompt,t.status,t.autonomy,s.id,provider_id,s.active_turn_id,s.provider_name,e.model,e.worktree,COALESCE(root.task_id,(SELECT commander_id FROM delegations WHERE task_id=t.id AND rework=0 LIMIT 1),o.id),root.task_id IS NOT NULL OR COALESCE(o.worker=t.id,0) FROM tasks t JOIN sessions s ON s.task_id=t.id LEFT JOIN task_execution e ON e.task_id=t.id LEFT JOIN orchestrations o ON t.id=o.worker OR t.id=o.commander LEFT JOIN orchestration_roots root ON root.task_id=t.id WHERE t.id=?1", [id], |r| {
+            Ok(super::Task { id:r.get(0)?, topic_id:r.get(1)?, title:r.get(2)?, prompt:r.get(3)?, status:r.get(4)?, autonomy:r.get(5)?, orchestration_id:r.get(12)?,orchestrate:r.get(13)?,worktree:r.get::<_,Option<String>>(11)?.map(Into::into),session:super::session::Session {model:r.get(10)?, id:r.get(6)?,provider:r.get(9)?,provider_id:r.get(7)?,active_turn_id:r.get(8)? } })
         }).context("Task not found")
     }
     pub fn event(&self, id: &str, kind: &str, payload: Value) -> Result<()> {
@@ -78,7 +78,7 @@ impl Repository<'_> {
     ) -> Result<(String, String, String, Option<String>)> {
         let mut c = self.0.lock().unwrap();
         let tx = c.transaction()?;
-        let (workdir,prompt,autonomy,status,provider): (String,String,String,String,Option<String>) = tx.query_row("SELECT p.workdir,t.prompt,t.autonomy,t.status,s.provider_id FROM tasks t JOIN topics o ON o.id=t.topic_id JOIN projects p ON p.id=o.project_id JOIN sessions s ON s.task_id=t.id LEFT JOIN orchestration_roots root ON root.task_id=t.id LEFT JOIN task_children child ON child.task_id=t.id WHERE t.id=?1", [id], |r| Ok((r.get(0)?,r.get(1)?,r.get(2)?,r.get(3)?,r.get(4)?)))?;
+        let (workdir,prompt,autonomy,status,provider): (String,String,String,String,Option<String>) = tx.query_row("SELECT p.workdir,t.prompt,t.autonomy,t.status,s.provider_id FROM tasks t JOIN topics o ON o.id=t.topic_id JOIN projects p ON p.id=o.project_id JOIN sessions s ON s.task_id=t.id LEFT JOIN orchestration_roots root ON root.task_id=t.id WHERE t.id=?1", [id], |r| Ok((r.get(0)?,r.get(1)?,r.get(2)?,r.get(3)?,r.get(4)?)))?;
         crate::orchestration::claim(&tx, id, dispatch)?;
         // A failed first launch may not have acquired a provider thread yet.
         let resume = reply.is_some() && (!dispatch || provider.is_some());
@@ -119,7 +119,7 @@ impl Repository<'_> {
         )?;
         tx.execute("UPDATE requests SET status='expired' WHERE task_id=?1 AND status IN ('pending','answering')", [id])?;
         tx.execute(
-            "UPDATE delegations SET state=?2,result=?3 WHERE child_id=?1 AND state='running'",
+            "UPDATE delegations SET state=?2,result=?3 WHERE task_id=?1 AND state='running'",
             params![id, status, payload.to_string()],
         )?;
         let dispatch = crate::orchestration::advance(&tx, id, status, &payload)?;
@@ -142,8 +142,8 @@ impl Repository<'_> {
             "UPDATE requests SET status='expired' WHERE status IN ('pending','answering')",
             [],
         )?;
-        tx.execute("INSERT INTO events(task_id,kind,payload) SELECT child_id,'interrupted','{}' FROM delegations WHERE state='pending'",[])?;
-        tx.execute("UPDATE tasks SET status='interrupted' WHERE id IN (SELECT child_id FROM delegations WHERE state='pending')",[])?;
+        tx.execute("INSERT INTO events(task_id,kind,payload) SELECT task_id,'interrupted','{}' FROM delegations WHERE state='pending'",[])?;
+        tx.execute("UPDATE tasks SET status='interrupted' WHERE id IN (SELECT task_id FROM delegations WHERE state='pending')",[])?;
         tx.execute("UPDATE delegations SET state='interrupted',result='{}' WHERE state IN ('pending','running')", [])?;
         tx.execute("UPDATE sessions SET active_turn_id=NULL", [])?;
         tx.commit()?;

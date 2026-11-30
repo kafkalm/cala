@@ -121,11 +121,11 @@ async fn delegate(app: &App, parent: &str, params: &Value) -> Result<Value> {
     let (mut result, request_id) = match params["name"].as_str() {
         Some("create_task") => {
             let input = serde_json::from_value(args)?;
-            (app.db.create_child(parent, &input)?, input.request_id)
+            (app.db.dispatch_task(parent, &input)?, input.request_id)
         }
         Some("rework_task") => {
             let input = serde_json::from_value(args)?;
-            (app.db.rework_child(parent, &input)?, input.request_id)
+            (app.db.rework_task(parent, &input)?, input.request_id)
         }
         _ => anyhow::bail!("Unknown worker tool"),
     };

@@ -7,49 +7,12 @@ pub(super) struct NewTask {
     #[serde(flatten)]
     agent: AgentChoice,
     #[serde(default)]
-    worktree: bool,
+    worktree: Option<bool>,
     #[serde(default)]
     orchestrate: bool,
 }
 
-#[derive(Deserialize)]
-pub(super) struct AgentChoice {
-    provider: Option<String>,
-    model: Option<String>,
-    autonomy: Option<String>,
-}
-impl AgentChoice {
-    pub(super) fn spec<'a>(
-        &'a self,
-        default: &str,
-        topic: &'a str,
-        title: &'a str,
-        prompt: &'a str,
-        worktree: Option<&'a std::path::Path>,
-    ) -> Result<crate::task::repository::NewTask<'a>> {
-        let provider =
-            crate::providers::Provider::parse(self.provider.as_deref().unwrap_or(default))?;
-        let autonomy = self.autonomy.as_deref().unwrap_or(provider.default_mode());
-        if let Some(model) = &self.model {
-            required(model)?;
-        }
-        let valid = if provider == crate::providers::Provider::Codex {
-            matches!(autonomy, "read-only" | "workspace-write")
-        } else {
-            autonomy == "supervised"
-        };
-        anyhow::ensure!(valid, "Unsupported autonomy mode for this provider");
-        Ok(crate::task::repository::NewTask {
-            topic,
-            title,
-            prompt,
-            worktree,
-            provider: provider.name(),
-            model: self.model.as_deref(),
-            autonomy,
-        })
-    }
-}
+pub(crate) use crate::task::agent_choice::AgentChoice;
 pub(super) async fn task(
     State(app): State<Arc<App>>,
     operation: Option<axum::Extension<super::receipts::OperationId>>,
@@ -88,11 +51,10 @@ pub(super) async fn task(
             .get_task(flow["id"].as_str().unwrap())?)));
     }
     let default = app.db.topic_provider(&body.topic_id)?;
-    let tree = body.worktree.then(|| {
-        app.data
-            .join("worktrees")
-            .join(uuid::Uuid::new_v4().to_string())
-    });
+    let tree = app
+        .db
+        .topics()
+        .worktree(&body.topic_id, body.worktree, &app.data)?;
     let spec = body.agent.spec(
         &default,
         &body.topic_id,
@@ -217,4 +179,27 @@ pub(super) async fn history(
         page.after.unwrap_or(0),
         page.limit.unwrap_or(30),
     )?))
+}
+
+pub(super) async fn models(State(app): State<Arc<App>>, Path(name): Path<String>) -> ApiResult {
+    let provider = crate::providers::Provider::parse(&name)?;
+    let catalog = tokio::time::timeout(
+        std::time::Duration::from_secs(10),
+        crate::providers::models::list(provider, &app.codex, &app.data),
+    )
+    .await;
+    let catalog = catalog
+        .map_err(|_| {
+            ApiError(
+                StatusCode::GATEWAY_TIMEOUT,
+                "Model discovery timed out".into(),
+            )
+        })?
+        .map_err(|e| {
+            ApiError(
+                StatusCode::SERVICE_UNAVAILABLE,
+                format!("Model discovery unavailable: {e}"),
+            )
+        })?;
+    Ok(Json(catalog))
 }

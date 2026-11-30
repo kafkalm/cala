@@ -7,12 +7,17 @@ pub(super) struct NewProject {
     name: String,
     workdir: Option<PathBuf>,
     space_id: Option<String>,
+    default_provider: Option<String>,
+    #[serde(default)]
+    default_worktree: bool,
 }
 pub(super) async fn project(
     State(app): State<Arc<App>>,
     Json(body): Json<NewProject>,
 ) -> ApiResult {
     required(&body.name)?;
+    let provider = body.default_provider.as_deref().unwrap_or("codex");
+    crate::providers::Provider::parse(provider)?;
     let space = body.space_id.as_deref().unwrap_or("personal");
     let workdir = match body.workdir {
         Some(path) => path,
@@ -38,22 +43,35 @@ pub(super) async fn project(
             "workdir must be a directory".into(),
         ));
     }
-    Ok(Json(json!(app
-        .db
-        .projects()
-        .in_space(space, &body.name, &dir)?)))
+    Ok(Json(json!(app.db.projects().in_space(
+        space,
+        &body.name,
+        &dir,
+        provider,
+        body.default_worktree
+    )?)))
 }
 #[derive(Deserialize)]
 pub(super) struct NewTopic {
+    prompt: Option<String>,
+    worktree: Option<bool>,
+    #[serde(default)]
+    orchestrate: bool,
     project_id: String,
     title: String,
 }
 pub(super) async fn topic(State(app): State<Arc<App>>, Json(body): Json<NewTopic>) -> ApiResult {
     required(&body.title)?;
-    Ok(Json(json!(app
-        .db
-        .topics()
-        .topic(&body.project_id, &body.title)?)))
+    if let Some(prompt) = &body.prompt {
+        required(prompt)?;
+    }
+    Ok(Json(json!(app.db.topics().create(
+        &body.project_id,
+        &body.title,
+        body.prompt.as_deref(),
+        body.worktree,
+        body.orchestrate
+    )?)))
 }
 
 #[derive(Deserialize)]
@@ -95,6 +113,12 @@ pub(super) async fn create_space(
     State(app): State<Arc<App>>,
     Json(body): Json<SpaceInput>,
 ) -> ApiResult {
+    if body.default_provider.is_some() {
+        return Err(ApiError(
+            StatusCode::BAD_REQUEST,
+            "Set default_provider on the Project".into(),
+        ));
+    }
     let name = body.name.as_deref().unwrap_or("").trim();
     required(name)?;
     Ok(Json(json!(app
@@ -111,12 +135,14 @@ pub(super) async fn update_space(
         required(name)?;
     }
     if let Some(p) = &body.default_provider {
-        crate::providers::Provider::parse(p)?;
+        return Err(ApiError(
+            StatusCode::BAD_REQUEST,
+            format!("Set default_provider ({p}) on the Project"),
+        ));
     }
     app.db.update_space(
         &id,
         name,
-        body.default_provider.as_deref(),
         body.feishu_account.as_deref(),
         body.icon.as_deref(),
     )?;
@@ -150,4 +176,40 @@ pub(super) async fn set_project_orchestrator(
         .projects()
         .set_orchestrator(&project, config.as_ref())?;
     Ok(Json(json!(config)))
+}
+
+#[derive(Deserialize)]
+pub(super) struct ProjectSettings {
+    default_provider: Option<String>,
+    default_worktree: Option<bool>,
+}
+pub(super) async fn settings(
+    State(app): State<Arc<App>>,
+    Path(id): Path<String>,
+    Json(input): Json<ProjectSettings>,
+) -> ApiResult {
+    if let Some(provider) = &input.default_provider {
+        crate::providers::Provider::parse(provider)?;
+    }
+    let conn = app.db.0.lock().unwrap();
+    let changed=conn.execute("UPDATE projects SET default_provider=COALESCE(?2,default_provider),default_worktree=COALESCE(?3,default_worktree) WHERE id=?1",rusqlite::params![id,input.default_provider,input.default_worktree]).map_err(anyhow::Error::from)?;
+    if changed == 0 {
+        return Err(ApiError(StatusCode::NOT_FOUND, "Unknown project".into()));
+    }
+    let settings=conn.query_row("SELECT default_provider,default_worktree FROM projects WHERE id=?",[&id],|r|Ok(json!({"id":id,"default_provider":r.get::<_,String>(0)?,"default_worktree":r.get::<_,bool>(1)?}))).map_err(anyhow::Error::from)?;
+    Ok(Json(settings))
+}
+
+pub(super) async fn run_topic(
+    State(app): State<Arc<App>>,
+    Path(id): Path<String>,
+    input: Option<Json<AgentChoice>>,
+) -> ApiResult {
+    let worker = input.map(|Json(choice)| choice).unwrap_or_default();
+    let _guard = app.topic_start.lock().unwrap();
+    let task = app.db.topics().entry(&id, &worker, &app.data)?;
+    if task.status == "queued" {
+        return Ok(Json(launch(app.clone(), task.id, None)?));
+    }
+    Ok(Json(json!(task)))
 }
