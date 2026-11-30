@@ -11,12 +11,12 @@ pub(super) struct Create {
     pub(super) worktree: bool,
 }
 pub(super) async fn create(State(app): State<Arc<App>>, Json(body): Json<Create>) -> ApiResult {
-    let flow = body.persist(&app)?;
+    let flow = body.persist(&app, None)?;
     launch(app.clone(), flow["id"].as_str().unwrap().into(), None)?;
     Ok(Json(app.db.orchestration(flow["id"].as_str().unwrap())?))
 }
 impl Create {
-    pub(super) fn persist(&self, app: &App) -> Result<Value> {
+    pub(super) fn persist(&self, app: &App, key: Option<&str>) -> Result<Value> {
         required(&self.title)?;
         required(&self.prompt)?;
         let default = app.db.topic_provider(&self.topic_id)?;
@@ -36,7 +36,7 @@ impl Create {
             &self.prompt,
             tree.as_deref(),
         )?;
-        app.db.create_root(commander, worker)
+        app.db.create_root(commander, worker, key)
     }
 }
 pub(super) async fn get(State(app): State<Arc<App>>, Path(id): Path<String>) -> ApiResult {

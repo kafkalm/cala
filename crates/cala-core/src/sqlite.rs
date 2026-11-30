@@ -29,6 +29,17 @@ impl Db {
         conn.execute_batch(include_str!("../migrations/003_spaces.sql"))?;
         conn.execute_batch(include_str!("../migrations/004_execution.sql"))?;
         conn.execute_batch(include_str!("../migrations/005_delegations.sql"))?;
+        conn.execute_batch(include_str!("../migrations/008_device_pairing.sql"))?;
+        conn.execute_batch(include_str!("../migrations/009_pairing_host.sql"))?;
+        conn.execute_batch(include_str!("../migrations/010_peer_operations.sql"))?;
+        conn.execute(
+            "DELETE FROM peer_operations WHERE creates_task=1 AND status IS NULL",
+            [],
+        )?;
+        conn.execute(
+            "UPDATE peer_operations SET status=0 WHERE status IS NULL",
+            [],
+        )?;
         let has_icon: bool = conn.query_row(
             "SELECT EXISTS(SELECT 1 FROM pragma_table_info('spaces') WHERE name='icon')",
             [],

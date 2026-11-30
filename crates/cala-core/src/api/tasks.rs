@@ -50,7 +50,12 @@ impl AgentChoice {
         })
     }
 }
-pub(super) async fn task(State(app): State<Arc<App>>, Json(body): Json<NewTask>) -> ApiResult {
+pub(super) async fn task(
+    State(app): State<Arc<App>>,
+    operation: Option<axum::Extension<super::receipts::OperationId>>,
+    Json(body): Json<NewTask>,
+) -> ApiResult {
+    let key = operation.as_ref().map(|op| op.0 .0.as_str());
     required(&body.title)?;
     required(&body.prompt)?;
     if body.orchestrate {
@@ -76,7 +81,7 @@ pub(super) async fn task(State(app): State<Arc<App>>, Json(body): Json<NewTask>)
             },
             worker: body.agent,
         }
-        .persist(&app)?;
+        .persist(&app, key)?;
         return Ok(Json(json!(app
             .db
             .tasks()
@@ -95,7 +100,7 @@ pub(super) async fn task(State(app): State<Arc<App>>, Json(body): Json<NewTask>)
         &body.prompt,
         tree.as_deref(),
     )?;
-    Ok(Json(json!(app.db.tasks().create(&spec)?)))
+    Ok(Json(json!(app.db.tasks().create(&spec, key)?)))
 }
 pub(super) async fn providers() -> Json<Value> {
     let providers=[crate::providers::Provider::Codex,crate::providers::Provider::Claude,crate::providers::Provider::OpenCode,crate::providers::Provider::Gemini].map(|p|json!({"id":p.name(),"default_autonomy":p.default_mode(),"capabilities":p.capabilities()}));
@@ -195,4 +200,21 @@ pub(super) async fn respond(
         )
         .await?,
     ))
+}
+
+#[derive(Deserialize, Default)]
+pub(crate) struct HistoryPage {
+    pub after: Option<i64>,
+    pub limit: Option<usize>,
+}
+pub(super) async fn history(
+    State(app): State<Arc<App>>,
+    Path(id): Path<String>,
+    Query(page): Query<HistoryPage>,
+) -> ApiResult {
+    Ok(Json(app.db.tasks().history(
+        &id,
+        page.after.unwrap_or(0),
+        page.limit.unwrap_or(30),
+    )?))
 }

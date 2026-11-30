@@ -41,6 +41,7 @@ pub fn load() -> Result<(Arc<App>, std::fs::File)> {
     let db = Db::open(&data.join("cala.sqlite"), &data.join("inspiration"))?;
     let (shutdown, _) = watch::channel(false);
     let app = Arc::new(App {
+        peers: peers::Peers::open(&data)?,
         db,
         data,
         token,

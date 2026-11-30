@@ -1,0 +1,143 @@
+"""Two independent Cores, with a proxy that can lose a committed write's response."""
+import http.client
+import json
+import os
+import socket
+import subprocess
+import tempfile
+import threading
+import time
+import uuid
+from contextlib import ExitStack, closing
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+
+
+class Core:
+    def __init__(self, tmp, name):
+        self.token = str(uuid.uuid4())
+        with closing(socket.socket()) as sock:
+            sock.bind(('127.0.0.1', 0))
+            self.port = sock.getsockname()[1]
+        self.env = dict(os.environ, CALA_TOKEN=self.token, CALA_DATA_DIR=str(tmp/name),
+                        CALA_LISTEN=f'127.0.0.1:{self.port}',
+                        CALA_CODEX_BIN=str(ROOT/'scripts/fixtures/codex.py'))
+        self.process = None
+
+    def request(self, path, data=None, key=None, expected=200):
+        headers = {'Authorization': 'Bearer '+self.token, 'Content-Type': 'application/json'}
+        if key:
+            headers['Idempotency-Key'] = key
+        with closing(http.client.HTTPConnection('127.0.0.1', self.port, timeout=12)) as conn:
+            conn.request('GET' if data is None else 'POST', path,
+                         None if data is None else json.dumps(data), headers)
+            response = conn.getresponse()
+            body = response.read()
+            assert response.status == expected, (path, response.status, body)
+            return json.loads(body)
+
+    def start(self):
+        self.process = subprocess.Popen([ROOT/'target/debug/cala-core'], env=self.env)
+        for _ in range(150):
+            assert self.process.poll() is None
+            try:
+                self.request('/health')
+                return
+            except ConnectionRefusedError:
+                time.sleep(.04)
+        raise AssertionError('startup timed out')
+
+    def stop(self):
+        if self.process and self.process.poll() is None:
+            self.process.terminate()
+            self.process.wait(timeout=6)
+
+
+def exercise(tmp, stack):
+    book, mini = Core(tmp, 'book'), Core(tmp, 'mini')
+    for core in (book, mini):
+        stack.callback(core.stop)
+        core.start()
+
+    drop_next = threading.Event()
+
+    class Relay(BaseHTTPRequestHandler):
+        def relay(self):
+            payload = self.rfile.read(int(self.headers.get('Content-Length', 0)))
+            try:
+                with closing(http.client.HTTPConnection('127.0.0.1', mini.port, timeout=10)) as conn:
+                    conn.request(self.command, self.path, payload, dict(self.headers))
+                    response = conn.getresponse()
+                    body = response.read()
+                    status = response.status
+            except ConnectionRefusedError:
+                status, body = 523, b'{}'
+            if self.command == 'POST' and drop_next.is_set():
+                drop_next.clear()
+                self.close_connection = True
+                return
+            self.send_response(status)
+            self.send_header('Content-Type', 'application/json')
+            self.send_header('Content-Length', str(len(body)))
+            if self.path == '/v1/pairing/host' and status == 200:
+                self.send_header('Cala-Peer-Protocol', response.getheader('Cala-Peer-Protocol'))
+            self.end_headers()
+            self.wfile.write(body)
+
+        do_POST = do_GET = relay
+
+        def log_message(self, *args):
+            pass
+
+    relay = ThreadingHTTPServer(('127.0.0.1', 0), Relay)
+    threading.Thread(target=relay.serve_forever, daemon=True).start()
+    stack.callback(relay.server_close)
+    stack.callback(relay.shutdown)
+    invite = mini.request('/v1/pairing/invites', {'local_url': f'http://127.0.0.1:{relay.server_port}'})
+    peer = book.request('/v1/peers', {'qr_payload': invite['qr_payload'], 'device_name': 'Book', 'name': 'Mini'})
+    prefix = '/v1/hosts/'+peer['host_id']
+    assert book.request(prefix+'/snapshot') == mini.request('/v1/snapshot')
+    project = mini.request('/v1/projects', {'name':'Work', 'workdir':str(tmp)})
+    topic = mini.request('/v1/topics', {'title':'Deploy', 'project_id':project['id']})
+    data = {'title':'Run', 'prompt':'approve', 'topic_id':topic['id']}
+    key = str(uuid.uuid4())
+    drop_next.set()
+    unknown = book.request(prefix+'/tasks', data, key, 502)
+    assert unknown == {'state':'delivery_unknown', 'operation_id':key}
+    receipt = book.request(prefix+'/operations/'+key)
+    assert receipt['state'] == 'finished'
+    task = receipt['result']
+    assert book.request(prefix+'/tasks', dict(reversed(list(data.items()))), key) == task
+    book.request(prefix+'/tasks', dict(data, title='Other'), key, 409)
+    assert len(mini.request('/v1/snapshot')['tasks']) == 1
+    path = prefix+'/tasks/'+task['id']
+    book.request(path+'/run', {}, str(uuid.uuid4()))
+    for _ in range(150):
+        requests = book.request(path+'/requests')['requests']
+        if requests:
+            break
+        time.sleep(.04)
+    approval, = requests
+    decision = path+'/requests/'+approval['id']+'/respond'
+    book.request(decision, {'response':{'decision':'accept'}}, str(uuid.uuid4()))
+    for _ in range(150):
+        if book.request(path)['status'] == 'completed':
+            break
+        time.sleep(.04)
+    assert mini.request('/v1/tasks/'+task['id'])['status'] == 'completed'
+    book.stop()
+    book.start()
+    hosts = book.request('/v1/workspace/snapshot')['hosts']
+    assert len(hosts) == 2 and hosts[1]['snapshot']['tasks'][0]['id'] == task['id']
+    mini.stop()
+    cached = book.request('/v1/workspace/snapshot')['hosts'][1]
+    assert cached['stale'] and cached['snapshot'] == hosts[1]['snapshot']
+    mini.start()
+    assert mini.request('/v1/operations/'+key)['result'] == task
+
+
+with tempfile.TemporaryDirectory() as tmp, ExitStack() as stack:
+    exercise(Path(tmp), stack)
+print('PASS: peer pairing, lost response, idempotency, remote approval, restart, offline cache')

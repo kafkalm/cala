@@ -1,5 +1,52 @@
 use anyhow::{bail, Context, Result};
 use serde_json::{json, Value};
+pub(super) fn history_item(event: &Value) -> Option<(&'static str, String)> {
+    let blocks = event["message"]["content"].as_array();
+    match event["type"].as_str()? {
+        "assistant" => {
+            let text = blocks?
+                .iter()
+                .filter_map(|b| match b["type"].as_str()? {
+                    "text" => Some(b["text"].as_str()?.to_owned()),
+                    "tool_use" => Some(format!(
+                        "Called {} ({})",
+                        b["name"].as_str()?,
+                        b["id"].as_str()?
+                    )),
+                    _ => None,
+                })
+                .collect::<Vec<_>>()
+                .join("\n");
+            Some(("assistant", text))
+        }
+        "user" => {
+            let results = blocks?
+                .iter()
+                .filter(|b| b["type"] == "tool_result")
+                .map(|b| {
+                    let value = &b["content"];
+                    let text = value.as_str().map(str::to_owned).unwrap_or_else(|| {
+                        value
+                            .as_array()
+                            .into_iter()
+                            .flatten()
+                            .filter_map(|v| v["text"].as_str())
+                            .collect::<Vec<_>>()
+                            .join("\n")
+                    });
+                    json!({"id":b["tool_use_id"],"is_error":b["is_error"],"text":text}).to_string()
+                })
+                .collect::<Vec<_>>();
+            (!results.is_empty()).then(|| ("tool", results.join("\n")))
+        }
+        "stream_event" if event["event"]["delta"]["type"] == "text_delta" => Some((
+            "assistant_delta",
+            event["event"]["delta"]["text"].as_str()?.into(),
+        )),
+        _ => None,
+    }
+}
+
 pub fn response(method: &str, params: &Value, response: &Value) -> Result<Value> {
     if method == "claude/requestApproval" {
         anyhow::ensure!(
