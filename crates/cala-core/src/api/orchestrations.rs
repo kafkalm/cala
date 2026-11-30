@@ -8,11 +8,10 @@ pub(super) struct Create {
     pub(super) commander: AgentChoice,
     pub(super) worker: AgentChoice,
     #[serde(default)]
-    pub(super) worktree: bool,
+    pub(super) worktree: Option<bool>,
 }
 pub(super) async fn create(State(app): State<Arc<App>>, Json(body): Json<Create>) -> ApiResult {
     let flow = body.persist(&app, None)?;
-    launch(app.clone(), flow["id"].as_str().unwrap().into(), None)?;
     Ok(Json(app.db.orchestration(flow["id"].as_str().unwrap())?))
 }
 impl Create {
@@ -20,8 +19,10 @@ impl Create {
         required(&self.title)?;
         required(&self.prompt)?;
         let default = app.db.topic_provider(&self.topic_id)?;
-        let id = uuid::Uuid::new_v4().to_string();
-        let tree = self.worktree.then(|| app.data.join("worktrees").join(&id));
+        let tree = app
+            .db
+            .topics()
+            .worktree(&self.topic_id, self.worktree, &app.data)?;
         let commander = self.commander.spec(
             &default,
             &self.topic_id,
@@ -53,23 +54,23 @@ pub(super) async fn list(State(app): State<Arc<App>>, Query(query): Query<ByTopi
     Ok(Json(json!(app.db.orchestrations(&query.topic_id)?)))
 }
 
-pub(super) async fn create_child(
+pub(super) async fn dispatch_task(
     State(app): State<Arc<App>>,
     Path(id): Path<String>,
     Json(input): Json<crate::delegation::CreateTask>,
 ) -> ApiResult {
     app.db
-        .create_child(&id, &input)
+        .dispatch_task(&id, &input)
         .map(Json)
         .map_err(|e| ApiError(StatusCode::CONFLICT, e.to_string()))
 }
-pub(super) async fn rework_child(
+pub(super) async fn rework_task(
     State(app): State<Arc<App>>,
     Path(id): Path<String>,
     Json(input): Json<crate::delegation::ReworkTask>,
 ) -> ApiResult {
     app.db
-        .rework_child(&id, &input)
+        .rework_task(&id, &input)
         .map(Json)
         .map_err(|e| ApiError(StatusCode::CONFLICT, e.to_string()))
 }

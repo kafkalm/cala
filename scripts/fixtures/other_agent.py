@@ -17,6 +17,11 @@ if '--model' in args:
     model=args[i+1]
     del args[i:i+2]
 claude='--input-format' in args
+if claude and args == ['--print','--input-format','stream-json','--output-format','stream-json','--verbose']:
+    req=json.loads(input())
+    assert req['request']['subtype']=='initialize'
+    print(json.dumps({'type':'control_response','response':{'subtype':'success','request_id':req['request_id'],'response':{'models':[{'value':'fixture-claude','displayName':'Fixture Claude'}]}}}),flush=True)
+    sys.exit()
 if claude:
     if "--mcp-config" in args:server=json.loads(args[args.index("--mcp-config")+1])["mcpServers"]["cala"]
     assert '--permission-prompt-tool' in args and 'stdio' in args

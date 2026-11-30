@@ -1,6 +1,7 @@
 mod acp;
 mod claude;
 mod codex;
+pub(crate) mod models;
 pub mod stdio;
 // Provider-specific wire protocols. The session runner consumes common lifecycle frames.
 use self::stdio::{Protocol, Rpc, RpcRejected};

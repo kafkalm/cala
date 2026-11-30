@@ -13,15 +13,22 @@ impl Db {
 impl Repository<'_> {
     #[cfg(test)]
     pub fn project(&self, name: &str, workdir: &Path) -> Result<Project> {
-        self.in_space("personal", name, workdir)
+        self.in_space("personal", name, workdir, "codex", false)
     }
-    pub fn in_space(&self, space: &str, name: &str, workdir: &Path) -> Result<Project> {
+    pub fn in_space(
+        &self,
+        space: &str,
+        name: &str,
+        workdir: &Path,
+        provider: &str,
+        worktree: bool,
+    ) -> Result<Project> {
         let mut conn = self.0.lock().unwrap();
         let tx = conn.transaction()?;
         let id = Uuid::new_v4().to_string();
         tx.execute(
-            "INSERT INTO projects VALUES (?1,?2,?3)",
-            params![id, name, workdir.to_string_lossy()],
+            "INSERT INTO projects(id,name,workdir,default_provider,default_worktree) VALUES (?1,?2,?3,?4,?5)",
+            params![id, name, workdir.to_string_lossy(), provider, worktree],
         )?;
         tx.execute(
             "INSERT INTO space_projects VALUES (?1,?2)",
@@ -32,6 +39,8 @@ impl Repository<'_> {
             id,
             name: name.into(),
             workdir: workdir.into(),
+            default_provider: provider.into(),
+            default_worktree: worktree,
         })
     }
 }

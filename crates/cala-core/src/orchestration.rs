@@ -51,7 +51,7 @@ impl Db {
     }
     fn pending_dispatches(&self) -> Result<Vec<(String, Option<String>)>> {
         let c = self.0.lock().unwrap();
-        let mut stmt=c.prepare("SELECT CASE WHEN phase='executing' THEN worker ELSE commander END,review_prompt FROM orchestrations WHERE dispatch=1 UNION ALL SELECT child_id,CASE WHEN rework THEN instructions END FROM delegations WHERE state='pending'")?;
+        let mut stmt=c.prepare("SELECT CASE WHEN phase='executing' THEN worker ELSE commander END,review_prompt FROM orchestrations WHERE dispatch=1 UNION ALL SELECT task_id,CASE WHEN rework THEN instructions END FROM delegations WHERE state='pending'")?;
         let rows = stmt.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?;
         Ok(rows.collect::<rusqlite::Result<_>>()?)
     }
@@ -60,15 +60,15 @@ impl Db {
 pub(crate) fn claim(tx: &Transaction<'_>, task: &str, dispatch: bool) -> Result<()> {
     if dispatch
         && tx.execute(
-            "UPDATE delegations SET state='running' WHERE child_id=? AND state='pending'",
+            "UPDATE delegations SET state='running' WHERE task_id=? AND state='pending'",
             [task],
         )? == 1
     {
         return Ok(());
     }
     if !dispatch {
-        let pending:bool=tx.query_row("SELECT EXISTS(SELECT 1 FROM delegations WHERE child_id=? AND state IN ('pending','running'))",[task],|r|r.get(0))?;
-        ensure!(!pending, "Child turn already scheduled");
+        let pending:bool=tx.query_row("SELECT EXISTS(SELECT 1 FROM delegations WHERE task_id=? AND state IN ('pending','running'))",[task],|r|r.get(0))?;
+        ensure!(!pending, "Task turn already scheduled");
     }
     if dispatch {
         ensure!(tx.execute("UPDATE orchestrations SET dispatch=0 WHERE dispatch=1 AND (CASE WHEN phase='executing' THEN worker ELSE commander END)=?",[task])?==1,"Dispatch already claimed");

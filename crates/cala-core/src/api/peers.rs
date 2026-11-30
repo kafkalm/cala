@@ -127,6 +127,7 @@ pub(super) fn supported(method: &Method, path: &str) -> bool {
             parts.as_slice(),
             ["snapshot" | "events" | "providers" | "spaces"]
                 | ["spaces", _, "snapshot"]
+                | ["providers", _, "models"]
                 | ["tasks", _]
                 | ["tasks", _, "requests"]
                 | ["tasks", _, "session", "history"]
@@ -134,7 +135,9 @@ pub(super) fn supported(method: &Method, path: &str) -> bool {
         ),
         Method::POST => matches!(
             parts.as_slice(),
-            ["tasks"]
+            ["topics"]
+                | ["topics", _, "run"]
+                | ["tasks"]
                 | ["tasks", _, "run" | "reply" | "steer" | "stop"]
                 | ["tasks", _, "requests", _, "respond"]
         ),

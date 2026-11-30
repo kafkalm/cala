@@ -23,12 +23,16 @@ impl Db {
             )?;
         }
         conn.execute(
-            "INSERT OR IGNORE INTO projects VALUES ('inspiration','Inspiration',?1)",
+            "INSERT OR IGNORE INTO projects(id,name,workdir) VALUES ('inspiration','Inspiration',?1)",
             [inspiration.to_string_lossy().as_ref()],
         )?;
         conn.execute_batch(include_str!("../migrations/003_spaces.sql"))?;
         conn.execute_batch(include_str!("../migrations/004_execution.sql"))?;
-        conn.execute_batch(include_str!("../migrations/005_delegations.sql"))?;
+        let flat: bool = conn.query_row("SELECT EXISTS(SELECT 1 FROM pragma_table_info('delegations') WHERE name='commander_id')", [], |r| r.get(0))?;
+        if !flat {
+            conn.execute_batch(include_str!("../migrations/005_delegations.sql"))?;
+            conn.execute_batch(include_str!("../migrations/006_topic_dispatch.sql"))?;
+        }
         conn.execute_batch(include_str!("../migrations/008_device_pairing.sql"))?;
         conn.execute_batch(include_str!("../migrations/009_pairing_host.sql"))?;
         conn.execute_batch(include_str!("../migrations/010_peer_operations.sql"))?;
@@ -40,6 +44,16 @@ impl Db {
             "UPDATE peer_operations SET status=0 WHERE status IS NULL",
             [],
         )?;
+        let migrated: bool = conn.query_row(
+            "SELECT EXISTS(SELECT 1 FROM pragma_table_info('topics') WHERE name='entry_task_id')",
+            [],
+            |row| row.get(0),
+        )?;
+        if !migrated {
+            let tx = conn.unchecked_transaction()?;
+            tx.execute_batch(include_str!("../migrations/011_topic_execution.sql"))?;
+            tx.commit()?;
+        }
         let has_icon: bool = conn.query_row(
             "SELECT EXISTS(SELECT 1 FROM pragma_table_info('spaces') WHERE name='icon')",
             [],
@@ -65,6 +79,43 @@ mod tests {
             .unwrap()
             .id
     }
+    #[test]
+    fn project_defaults_migrate_once_and_topics_capture_worktree_policy() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("db");
+        {
+            let conn = Connection::open(&path).unwrap();
+            conn.execute_batch(include_str!("../migrations/001_initial.sql"))
+                .unwrap();
+            conn.execute(
+                "INSERT INTO projects VALUES ('inspiration','Inspiration',?)",
+                [dir.path().to_str().unwrap()],
+            )
+            .unwrap();
+            conn.execute_batch(include_str!("../migrations/003_spaces.sql"))
+                .unwrap();
+            conn.execute(
+                "UPDATE spaces SET default_provider='claude' WHERE id='personal'",
+                [],
+            )
+            .unwrap();
+        }
+        let db = Db::open(&path, dir.path()).unwrap();
+        let first = db.topics().topic("inspiration", "one").unwrap();
+        assert_eq!(db.topic_provider(&first.id).unwrap(), "claude");
+        db.0.lock().unwrap().execute("UPDATE projects SET default_provider='gemini',default_worktree=1 WHERE id='inspiration'",[]).unwrap();
+        drop(db);
+        let db = Db::open(&path, dir.path()).unwrap();
+        let second = db.topics().topic("inspiration", "two").unwrap();
+        assert!(second.worktree);
+        assert!(db
+            .topics()
+            .worktree(&first.id, None, dir.path())
+            .unwrap()
+            .is_none());
+        assert_eq!(db.topic_provider(&second.id).unwrap(), "gemini");
+    }
+
     #[test]
     fn hierarchy_and_recovery_preserve_session() {
         let temp = tempfile::tempdir().unwrap();

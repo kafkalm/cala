@@ -237,11 +237,13 @@ with tempfile.TemporaryDirectory(prefix='cala-test-') as tmp:
         request(binding, {'kind':'base','space_id':sid,'target':'testBase'})
         request(binding, {'kind':'chat','project_id':project['id'],'target':'oc_space'})
         account = request('/v1/connectors/feishu/accounts', {'name':'Studio Bot'})
-        request('/v1/spaces/'+sid, {'name':'工作','default_provider':'claude','feishu_account':account['id']}, method='PATCH')
+        request('/v1/spaces/'+sid, {'name':'工作','feishu_account':account['id']}, method='PATCH')
         assert not request(binding+'?account=default')['bindings']
         assert not request(binding+'?account='+account['id'])['bindings']
         request('/v1/spaces/'+sid, {'feishu_account':'default'}, method='PATCH')
         assert len(request(binding+'?account=default')['bindings'])==2
+        request('/v1/spaces/'+sid,{'default_provider':'claude'},method='PATCH',status=400)
+        request('/v1/projects/'+project['id'],{'default_provider':'claude'},method='PATCH')
         created = task(topic=topic['id'])
         assert created['session']['provider']=='claude'
         stop()

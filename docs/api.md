@@ -7,9 +7,12 @@ All routes require `Authorization: Bearer <token>`. Request bodies are limited t
 | GET | `/health` | Host liveness |
 | GET | `/v1/providers` | Adapter IDs, default autonomy and capabilities; not installed/authenticated status |
 | GET | `/v1/snapshot` | `projects`, `topics`, `tasks`, pending `requests` |
-| POST | `/v1/projects` | `{name, workdir}`; existing absolute directory |
-| POST | `/v1/topics` | `{project_id, title}` |
-| POST | `/v1/tasks` | `{topic_id, title, prompt, provider?, model?, autonomy?, worktree?, orchestrate?}`; provider defaults to the Space default; Codex: `read-only` or `workspace-write`; others: `supervised` |
+| POST | `/v1/projects` | `{name, workdir?, space_id?, default_provider?, default_worktree?}` |
+| PATCH | `/v1/projects/{id}` | Update `default_provider` or `default_worktree`. Both appear in Project snapshots. |
+| POST | `/v1/topics` | `{project_id, title, prompt?, worktree?, orchestrate?}`. Save a draft. |
+| POST | `/v1/topics/{id}/run` | `{}` or `{provider?, model?, autonomy?}`. Starts the entry Task and returns it. |
+| GET | `/v1/providers/{provider}/models` | Discover selectable models on this execution host. |
+| POST | `/v1/tasks` | `{topic_id, title, prompt, provider?, model?, autonomy?, worktree?, orchestrate?}`; provider defaults to the Project default; Codex: `read-only` or `workspace-write`; others: `supervised` |
 | GET | `/v1/tasks/{id}` | Task and Session; `session.active_turn_id` is null when idle/starting |
 | POST | `/v1/tasks/{id}/run` | Start queued task; retry failed/interrupted task only if no provider ID exists |
 | POST | `/v1/tasks/{id}/reply` | `{prompt}`; start next turn when idle, steer current turn when active |
@@ -19,64 +22,53 @@ All routes require `Authorization: Bearer <token>`. Request bodies are limited t
 | POST | `/v1/tasks/{id}/requests/{request-id}/respond` | `{response: ...}`; see below |
 | GET | `/v1/events?after=0` | `{events, next_cursor}`; ascending IDs, up to 500 per page |
 
-## Task worktrees and models
+## 选择执行设备
 
-Set `"worktree": true` when creating a Task to run it in a linked Git checkout. The first run creates branch `cala/<uuid>` from the Project's current committed HEAD under `CALA_DATA_DIR/worktrees/<uuid>`. For a Project pointing into a repository subdirectory the CLI starts in the matching subdirectory. Uncommitted changes stay in the original checkout. Task reads and snapshots include `worktree` (absolute checkout root or null) and `session.model` (requested model ID or null). The `session.ready` event includes the actual working directory.
+设备选择器展示本机和 `GET /v1/peers` 返回的已配对 Core。选择本机时使用 `/v1`。选择远端时使用 `/v1/hosts/{host_id}` 作为以下调用的前缀：
 
-A plain Task still uses the Project directory. Runs, replies and reviews reuse the assigned checkout. The branch and edits are retained for review after completion. Integrate changes using normal Git commits and merges. A non-repository or a repository without a commit fails the run and records the Git error in the Task events.
+1. `GET {prefix}/snapshot` 选择目标机上的 Project。模型目录同样从目标机的 `GET {prefix}/providers/{provider}/models` 获取。
+2. `POST {prefix}/topics` 保存目标，使用上一步的 project_id。
+3. 选择「创建并开始」时，接着 `POST {prefix}/topics/{topic_id}/run`。后续发送消息和审批继续通过相同前缀。
 
-Use a model ID accepted by the provider CLI on the host. An omitted model uses that CLI's default. The model selection belongs to the Session, including subsequent turns and resume. Provider/model availability depends on the host installation and login.
+远端每个 POST 都需要独立的 UUID 作为 `Idempotency-Key`，重试该操作时复用。已有 Topic 使用创建它的主机。当前跨机引用是 `(host_id, topic_id)`，仓库、worktree 和 Session 均留在执行机。尚无在既有 Topic 下把单个 Task 派到另一台机器的映射。
+
+## Topic 创建与运行
+
+| 用户操作 | 前端依次调用 |
+| --- | --- |
+| 保存想法 | `POST /v1/topics` |
+| 创建并开始 | `POST /v1/topics` 成功后取返回的 id，再 `POST /v1/topics/{id}/run` |
+| 稍后开始 | 对已保存的 Topic 调用同一个 run 接口 |
+| 手动添加并启动一项 Task | `POST /v1/tasks`，然后 `POST /v1/tasks/{id}/run` |
+
+Topic 创建后 `entry_task_id` 为 null，首个 run 用 prompt（省略时用 title）创建入口 Task 和 Session。重复或并发请求返回同一个入口 Task；已经启动的 Task 不会再执行一轮。入口 ID 会出现在 Topic 快照里。如果 run 失败，保留已创建的 Topic。指挥模式在 Topic 上设 `orchestrate: true`，启动时读取 Project 的指挥官，run 请求中的 Agent 选项用于工人。
+
+Project 默认值为 `default_provider: "codex"` 和 `default_worktree: false`。升级时原 Space 的 Agent 一次性复制到其已有 Project。以后修改 Project 默认 Agent 影响新建的 Session。Topic 创建时继承 Project 的 worktree 开关，可以显式覆盖。开启隔离后，同一执行机上该 Topic 的所有新 Task 和指挥官共享 `CALA_DATA_DIR/worktrees/<topic-id>`，首次执行时从当前提交创建分支 `cala/<topic-id>`。已保存的旧 Task 继续使用原工作目录。兼容旧 Task 创建参数 worktree 时，其值必须与 Topic 一致。
+
+模型选择器请求目标执行机的模型接口。返回 `{"provider":"codex","status":"available","models":[{"id":"…","name":"…"}]}`。Codex 来自 app-server 的 model/list，Claude 来自 CLI initialize 的 models。Gemini、OpenCode 和未返回目录的 Claude 版本返回 `status: "unsupported", models: []`。CLI 失败返回 503，超时返回 504。仅展示接口返回的选项，省略 model 即使用 CLI 默认值。
 
 ## Commander and worker
 
 Set the Project commander with `PUT /v1/projects/{id}/orchestrator`, for example `{"provider":"gemini","model":"<model-id>"}`. The model is optional. GET the same route to read the setting; PUT JSON `null` to clear it.
 
-Set `orchestrate: true` on `POST /v1/tasks` to create a queued **parent Task** with its own commander Session. The Task's provider/model/autonomy configure its future workers. The Project commander and worker settings are captured at creation. Start the parent with `POST /v1/tasks/{parent}/run`. Enabling orchestration without a configured Project commander returns 409. Ordinary Tasks default to `orchestrate: false`.
-
-Alternatively, `POST /v1/orchestrations` creates and starts the parent directly:
+The legacy Task-level entry point accepts `orchestrate: true` on `POST /v1/tasks` to create a queued commander Task. Its Session uses the Project commander. The Task's provider, model and autonomy configure future workers. Start it with the usual `/run` route. The explicit `POST /v1/orchestrations` endpoint also returns a queued commander. Start it with `POST /v1/tasks/{commander_task_id}/run`. Example body for creation:
 
 ```json
-{
-  "topic_id": "<topic-id>",
-  "title": "Fix the import bug",
-  "prompt": "Reproduce the bug, fix it, and run the regression test.",
-  "worktree": true,
-  "commander": {"provider": "gemini"},
-  "worker": {"provider": "codex", "autonomy": "workspace-write"}
-}
+{"topic_id":"<topic>","title":"Fix imports","prompt":"Fix the import and verify it",
+ "commander":{"provider":"gemini"},"worker":{"provider":"codex","autonomy":"workspace-write"}}
 ```
 
-Clients migrating from the combined delegation POST should use the child endpoints below. Existing child IDs, Session IDs and receipt URLs remain valid.
-
-The commander receives two stdio MCP tools. Both take `request_id` and `instructions`.
-
-- `create_task` creates one child Task and Session in the parent's Topic and checkout. It rejects a `task_id` argument.
-- `rework_task` requires the `task_id` from a previous child receipt. It starts another turn in that same child's Session. An unknown ID, another parent's child, or a busy child produces an error.
-
-Give each new assignment or revision its own `request_id`. Replaying an identical call returns its original receipt, including after restart. Reusing a key with another tool, target, or instructions returns a conflict. Independent children can run concurrently.
+Every assignment creates a peer Task directly in the commander's Topic, sharing its checkout. The dispatch receipt records who assigned the work. Rework uses the Task ID from an earlier assignment by this commander and continues the same Cala Session. Independent assignments can run concurrently.
 
 | Request | Result |
 | --- | --- |
-| `GET /v1/orchestrations/{parent}` | Parent status in `phase`, ordered `child_task_ids`, commander summary on completion |
-| `GET /v1/orchestrations?topic_id=<id>` | Orchestrations for the Topic, including older fixed-worker runs |
-| `POST /v1/tasks/{parent}/children` | `create_task` payload. Enqueue a new child and return its receipt |
-| `POST /v1/tasks/{parent}/children/rework` | `rework_task` payload. Enqueue a turn in the named child and return its receipt |
-| `GET /v1/tasks/{parent}/delegations/{request_id}` | Get that assignment's status and terminal payload |
-| `GET /v1/tasks/{child}` | Worker status, `parent_task_id` and its Session; the same fields appear in snapshots |
+| `GET /v1/orchestrations/{id}` | Commander status in `phase`, ordered `dispatched_task_ids`, result on completion |
+| `GET /v1/orchestrations?topic_id=<id>` | Orchestrations for the Topic, including legacy fixed-worker flows |
+| `POST /v1/tasks/{id}/dispatches` | MCP `create_task` equivalent. Body: `{"request_id":"fix","instructions":"Fix the import"}` |
+| `POST /v1/tasks/{id}/dispatches/rework` | MCP `rework_task` equivalent. Body: `{"request_id":"test","task_id":"<worker>","instructions":"Cover the empty-file case"}` |
+| `GET /v1/tasks/{id}/delegations/{request_id}` | Receipt with `request_id, commander_task_id, task_id, session_id, status, result` |
 
-Call `create_task` or POST to `/children` with this payload.
-
-```json
-{"request_id":"import-fix","instructions":"Fix the import and run its regression test."}
-```
-
-Then call `rework_task` or POST to `/children/rework` with the returned child ID.
-
-```json
-{"request_id":"import-revision","task_id":"<child-id>","instructions":"Cover the empty-file case as well."}
-```
-
-HTTP returns `{request_id,parent_task_id,task_id,session_id,status,result}`. MCP waits for that worker turn and returns its terminal receipt. `result` contains the worker summary or failure details. The commander can review, delegate again, or finish. Approvals, replies, and stop requests use the target Task's existing routes. Stopping the parent leaves already dispatched children individually controllable. Host restart interrupts unfinished assignments and preserves their identities. Older fixed-worker orchestrations retain their original API representation and scheduling.
+HTTP returns the receipt immediately. MCP waits for its terminal result. Replaying an identical request returns the original receipt. A conflicting key, unknown rework target, target from another dispatch, or busy target returns 409. Stopping the commander leaves dispatched Tasks individually controllable. Migration preserves existing Task, Session and receipt IDs. Clients using the old children routes should use the dispatch routes above.
 
 ## Session and turn lifecycle
 
@@ -198,8 +190,8 @@ App 用本机管理 token 访问以下接口。配对是单向授权，每台远
 | `DELETE /v1/peers/{host_id}` | 清除本机保存的远端凭据和缓存。执行机可独立通过 `DELETE /v1/devices/{device_id}` 撤销授权。 |
 | `GET /v1/workspace/snapshot` | 返回 `hosts[]`，本机在首位。每项包含 peer、snapshot、stale，远端另有 updated_at（Unix 秒）。首次读取且无缓存时 snapshot 可以是 null。各主机并行刷新，超过 750 ms 先返回缓存，后台刷新完成后下一次读取可见。 |
 | `GET /v1/hosts/{host_id}/events?after=N` | 按执行机的游标增量拉取，返回原始 next_cursor。切换线路继续使用同一游标。 |
-| `GET /v1/hosts/{host_id}/…` | 支持 snapshot、providers、spaces、spaces/{id}/snapshot、tasks/{id}、tasks/{id}/requests、tasks/{id}/session/history、operations/{operation_id}。 |
-| `POST /v1/hosts/{host_id}/…` | 支持 tasks、tasks/{id}/run、reply、steer、stop，以及 tasks/{id}/requests/{request_id}/respond。请求体与执行机的原 API 相同，必须带 UUID 格式的 Idempotency-Key。创建 Task 使用执行机的 topic_id。 |
+| `GET /v1/hosts/{host_id}/…` | 支持 snapshot、providers、providers/{id}/models、spaces、spaces/{id}/snapshot、tasks/{id}、tasks/{id}/requests、tasks/{id}/session/history、operations/{operation_id}。 |
+| `POST /v1/hosts/{host_id}/…` | 支持 topics、topics/{id}/run、tasks、tasks/{id}/run、reply、steer、stop，以及 tasks/{id}/requests/{request_id}/respond。请求体与执行机的原 API 相同，必须带 UUID 格式的 Idempotency-Key。创建 Task 使用执行机的 topic_id。 |
 
 **写入回执**　每次用户操作生成一个 UUID。重试沿用它。同一键和同一 JSON 返回原结果，同一键用于不同路径或请求体返回 409。创建 Task 和成功回执一并提交。执行机调用 CLI 期间中断可能得到 delivery_unknown；查看历史或审批状态后再决定下一步。
 

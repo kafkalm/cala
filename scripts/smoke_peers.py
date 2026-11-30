@@ -100,7 +100,8 @@ def exercise(tmp, stack):
     prefix = '/v1/hosts/'+peer['host_id']
     assert book.request(prefix+'/snapshot') == mini.request('/v1/snapshot')
     project = mini.request('/v1/projects', {'name':'Work', 'workdir':str(tmp)})
-    topic = mini.request('/v1/topics', {'title':'Deploy', 'project_id':project['id']})
+    topic = book.request(prefix+'/topics', {'title':'Deploy', 'project_id':project['id']}, str(uuid.uuid4()))
+    assert topic['entry_task_id'] is None
     data = {'title':'Run', 'prompt':'approve', 'topic_id':topic['id']}
     key = str(uuid.uuid4())
     drop_next.set()
@@ -127,6 +128,13 @@ def exercise(tmp, stack):
             break
         time.sleep(.04)
     assert mini.request('/v1/tasks/'+task['id'])['status'] == 'completed'
+    models = book.request(prefix+'/providers/codex/models')
+    assert models['status']=='available' and models['models']
+    entry = book.request(prefix+'/topics/'+topic['id']+'/run', {}, str(uuid.uuid4()))
+    assert entry['topic_id']==topic['id']
+    assert entry['id']==book.request(prefix+'/topics/'+topic['id']+'/run', {}, str(uuid.uuid4()))['id']
+    assert not book.request('/v1/snapshot')['tasks']
+    assert mini.request('/v1/tasks/'+entry['id'])['title']=='Deploy'
     book.stop()
     book.start()
     hosts = book.request('/v1/workspace/snapshot')['hosts']

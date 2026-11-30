@@ -117,9 +117,31 @@ with tempfile.TemporaryDirectory(prefix='cala-test-') as tmp:
         git('-c','user.name=Cala','-c','user.email=test@example.invalid','commit','-qm','seed')
         (sub/'seed').write_text('dirty')
         project=request('/v1/projects',{'name':'Repository','workdir':str(sub)})
-        goal=request('/v1/topics',{'project_id':project['id'],'title':'Delegation'})
+        codex_models=request('/v1/providers/codex/models')
+        assert [item['id'] for item in codex_models['models']]==['fixture-lead','fixture-worker']
+        assert request('/v1/providers/claude/models')['models'][0]['id']=='fixture-claude'
+        assert request('/v1/providers/gemini/models')['status']=='unsupported'
+        defaults='/v1/projects/'+project['id']
+        request(defaults,{'default_provider':'codex','default_worktree':True},method='PATCH')
+        direct=request('/v1/topics',{'project_id':project['id'],'title':'Test shared tree','prompt':'hello'})
+        assert direct['worktree'] and direct['entry_task_id'] is None
+        shared=Path(tmp).resolve()/'data'/'worktrees'/direct['id']
+        assert not shared.exists()
+        run='/v1/topics/'+direct['id']+'/run'
+        from concurrent.futures import ThreadPoolExecutor
+        with ThreadPoolExecutor(2) as pool:
+            first, duplicate=pool.map(lambda _:request(run,{}),range(2))
+        assert first['id']==duplicate['id']
+        second=request('/v1/tasks',{'topic_id':direct['id'],'title':'Second','prompt':'hello'})
+        assert Path(second['worktree'])==Path(first['worktree'])==shared
+        request('/v1/tasks/'+second['id']+'/run',{})
+        wait(first['id'])
+        wait(second['id'])
+        stop(); start()
+        assert request(run,{})['id']==first['id']
         trees=[]
         for provider in ['codex','gemini','claude','opencode']:
+            goal=request('/v1/topics',{'project_id':project['id'],'title':'Delegation','prompt':'fixture-delegation','orchestrate':provider=='gemini','worktree':True})
             if provider=='gemini':
                 settings='/v1/projects/'+project['id']+'/orchestrator'
                 body={'topic_id':goal['id'],'title':'Delegate','prompt':'fixture-delegation','worktree':True,
@@ -131,33 +153,34 @@ with tempfile.TemporaryDirectory(prefix='cala-test-') as tmp:
                 assert request(settings)==config
                 plain=request('/v1/tasks',body)
                 assert not plain['orchestrate'] and plain['orchestration_id'] is None
-                selected=request('/v1/tasks',{**body,'orchestrate':True})
-                assert selected['orchestrate'] and selected['status']=='queued'
+                selected=request('/v1/topics/'+goal['id']+'/run',{'provider':'codex','model':'fixture-worker','autonomy':'workspace-write'})
+                assert selected['orchestrate']
                 flow=request('/v1/orchestrations/'+selected['orchestration_id'])
-                assert flow['phase']=='queued' and flow['id']==selected['id'] and flow['child_task_ids']==[]
-                stop(); start()
+                assert flow['id']==selected['id']
                 assert request(settings)==config
                 request(settings,None,method='PUT')
                 assert request(settings) is None
-                request('/v1/tasks/'+selected['id']+'/run',{})
+                assert request('/v1/topics/'+goal['id']+'/run',{})['id']==selected['id']
             else:
                 flow=request('/v1/orchestrations',{'topic_id':goal['id'],'title':'Delegate','prompt':'fixture-delegation',
                     'worktree':True,'commander':{'provider':provider,'model':'fixture-lead'},
                     'worker':{'provider':'codex','model':'fixture-worker','autonomy':'workspace-write'}})
+                assert flow['phase']=='queued'
+                request('/v1/tasks/'+flow['id']+'/run',{})
             for _ in range(180):
                 state=request('/v1/orchestrations/'+flow['id'])
                 if state['phase'] in ('completed','failed','interrupted'):break
                 time.sleep(.05)
             assert state['phase']=='completed' and state['result']=='Verified by commander',state
-            assert len(state['child_task_ids'])==2
-            worker='/v1/tasks/'+state['child_task_ids'][0]
+            assert len(state['dispatched_task_ids'])==2
+            worker='/v1/tasks/'+state['dispatched_task_ids'][0]
             worker_task=request(worker)
-            assert worker_task['parent_task_id']==flow['id']
+            assert worker_task['topic_id']==goal['id'] and 'parent_task_id' not in worker_task
             api='/v1/tasks/'+flow['id']+'/delegations'
             first=request(api+'/write')
             revised=request(api+'/revise')
             assert first['session_id']==revised['session_id']==worker_task['session']['id']
-            children_api='/v1/tasks/'+flow['id']+'/children'
+            children_api='/v1/tasks/'+flow['id']+'/dispatches'
             assert request(children_api,{'request_id':'write','instructions':'Write fixture marker'})==first
             request(children_api,{'request_id':'write','instructions':'Changed'},status=409)
             revision=dict(request_id='revise', instructions='Revise fixture marker', task_id=first['task_id'])
@@ -174,7 +197,7 @@ with tempfile.TemporaryDirectory(prefix='cala-test-') as tmp:
             assert (tree/'src'/'seed').read_text()=='committed'
             assert (sub/'seed').read_text()=='dirty' and not (sub/'worker-marker').exists()
             trees.append(tree)
-        assert len(request('/v1/orchestrations?topic_id='+goal['id']))==4
+        assert len(request('/v1/orchestrations?topic_id='+goal['id']))==1
         stop(); start()
         assert request('/v1/orchestrations/'+flow['id'])['phase']=='completed'
         request(worker+'/reply',{'prompt':'continue'})
@@ -182,20 +205,21 @@ with tempfile.TemporaryDirectory(prefix='cala-test-') as tmp:
         # An approval remains attached to the worker, and interrupting it ends the flow.
         managed=request('/v1/orchestrations',{'topic_id':goal['id'],'title':'Human review',
             'prompt':'fixture-managed-approval','commander':{'provider':'codex'},'worker':{'provider':'codex'}})
+        request('/v1/tasks/'+managed['id']+'/run',{})
         waiting_id=None
         for _ in range(120):
-            children=request('/v1/orchestrations/'+managed['id'])['child_task_ids']
+            children=request('/v1/orchestrations/'+managed['id'])['dispatched_task_ids']
             if children:waiting_id=children[0]
             if waiting_id and request('/v1/tasks/'+waiting_id)['status']=='waiting_for_approval':break
             time.sleep(.05)
         assert pending(waiting_id)
         route='/v1/orchestrations/'+managed['id']
         current=request(route)
-        assert current['phase']=='running' and current['child_task_ids']==[waiting_id]
+        assert current['phase']=='running' and current['dispatched_task_ids']==[waiting_id]
         for target in [worker_task['id'],waiting_id,'unknown',managed['id']]:
-            request('/v1/tasks/'+managed['id']+'/children/rework',dict(request_id='wrong',instructions='Revise',task_id=target),status=409)
-        assert request(route)['child_task_ids']==[waiting_id]
-        children_api='/v1/tasks/'+managed['id']+'/children'
+            request('/v1/tasks/'+managed['id']+'/dispatches/rework',dict(request_id='wrong',instructions='Revise',task_id=target),status=409)
+        assert request(route)['dispatched_task_ids']==[waiting_id]
+        children_api='/v1/tasks/'+managed['id']+'/dispatches'
         created=request(children_api,dict(request_id='http-create',instructions='hello'))
         child_id=created['task_id']
         def wait_receipt(key):
@@ -211,14 +235,14 @@ with tempfile.TemporaryDirectory(prefix='cala-test-') as tmp:
         assert revision['task_id']==child_id and revision['session_id']==session['id']
         wait_receipt('http-revise')
         assert request('/v1/tasks/'+child_id)['session']==session
-        assert request(route)['child_task_ids']==[waiting_id,child_id]
+        assert request(route)['dispatched_task_ids']==[waiting_id,child_id]
         time.sleep(2.3)
         assert request(route)['phase']=='running' and pending(waiting_id)
         stop(); start()
         assert request(route)['phase']=='interrupted' and not pending(waiting_id)
 
         # Opting in outside a repository reports the Git error, without invoking an agent.
-        bad_topic=request('/v1/topics',{'project_id':'inspiration','title':'Non-repository'})
+        bad_topic=request('/v1/topics',{'project_id':'inspiration','title':'Non-repository','worktree':True})
         bad=request('/v1/tasks',{'topic_id':bad_topic['id'],'title':'No Git','prompt':'hello','worktree':True})
         request('/v1/tasks/'+bad['id']+'/run',{})
         wait(bad['id'],'failed')

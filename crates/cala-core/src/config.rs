@@ -50,6 +50,7 @@ pub fn load() -> Result<(Arc<App>, std::fs::File)> {
             .unwrap_or_else(|_| "1800".into())
             .parse()?,
         shutdown,
+        topic_start: Default::default(),
         sessions: Default::default(),
         feishu: Default::default(),
     });

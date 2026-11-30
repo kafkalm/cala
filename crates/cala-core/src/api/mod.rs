@@ -73,18 +73,24 @@ pub fn router(app: Arc<App>) -> Router {
         )
         .route("/v1/orchestrations/{id}", get(orchestrations::get))
         .route(
-            "/v1/tasks/{id}/children",
-            post(orchestrations::create_child),
+            "/v1/tasks/{id}/dispatches",
+            post(orchestrations::dispatch_task),
         )
         .route(
-            "/v1/tasks/{id}/children/rework",
-            post(orchestrations::rework_child),
+            "/v1/tasks/{id}/dispatches/rework",
+            post(orchestrations::rework_task),
         )
         .route(
             "/v1/tasks/{id}/delegations/{key}",
             get(orchestrations::assignment),
         )
         .route("/v1/providers", get(providers))
+        .route("/v1/providers/{id}/models", get(tasks::models))
+        .route(
+            "/v1/projects/{id}",
+            axum::routing::patch(workspace::settings),
+        )
+        .route("/v1/topics/{id}/run", post(workspace::run_topic))
         .route(
             "/v1/projects/{id}/orchestrator",
             get(project_orchestrator).put(set_project_orchestrator),

@@ -1,4 +1,5 @@
-// A linked worktree belongs to the task (or to both roles of an orchestration).
+// Serialize checkout creation only. All Tasks can run concurrently once Git is ready.
+static CREATE: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 use anyhow::{ensure, Context, Result};
 use std::path::{Path, PathBuf};
 use tokio::process::Command;
@@ -30,6 +31,7 @@ pub async fn prepare(project: &str, tree: &Path) -> Result<String> {
             .context("Missing worktree name")?
             .to_string_lossy()
     );
+    let guard = CREATE.lock().await;
     if !tree.try_exists()? {
         tokio::fs::create_dir_all(tree.parent().context("Missing worktree directory")?).await?;
         git(
@@ -46,6 +48,7 @@ pub async fn prepare(project: &str, tree: &Path) -> Result<String> {
         )
         .await?;
     }
+    drop(guard);
     let root = git(tree, &["rev-parse", "--show-toplevel"]).await?;
     ensure!(
         Path::new(&root).canonicalize()? == tree.canonicalize()?,
