@@ -2,6 +2,8 @@ use super::*;
 use crate::connectors::feishu::Binding;
 #[derive(Deserialize)]
 pub(super) struct Filter {
+    #[serde(default)]
+    radar: bool,
     account: Option<String>,
 }
 pub(super) async fn list(State(app): State<Arc<App>>, Query(filter): Query<Filter>) -> ApiResult {
@@ -66,8 +68,10 @@ pub(super) async fn connect(
     State(app): State<Arc<App>>,
     Query(filter): Query<Filter>,
 ) -> ApiResult {
+    let history = filter.radar;
     let id = selected(&app, filter)?;
-    app.feishu.start(&app.data, &app.token, &id)?;
+    app.feishu
+        .start_with_history(&app.data, &app.token, &id, history)?;
     Ok(Json(app.feishu.status(&app.data, &id)?))
 }
 pub(super) async fn status(State(app): State<Arc<App>>, Query(filter): Query<Filter>) -> ApiResult {

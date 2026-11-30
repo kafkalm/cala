@@ -128,8 +128,21 @@ pub(crate) async fn run(app: Arc<App>) {
         if *shutdown.borrow() {
             return;
         }
-        if let Err(err)=commands::resume_reset_accounts(&app){eprintln!("Reading quota waits: {err}");}
-        let next_reset=app.db.0.lock().unwrap().query_row("SELECT MIN(resets_at)-unixepoch() FROM quota_wait",[],|r|r.get::<_,Option<i64>>(0)).ok().flatten();
+        if let Err(err) = commands::resume_reset_accounts(&app) {
+            eprintln!("Reading quota waits: {err}");
+        }
+        let next_reset = app
+            .db
+            .0
+            .lock()
+            .unwrap()
+            .query_row(
+                "SELECT MIN(resets_at)-unixepoch() FROM quota_wait",
+                [],
+                |r| r.get::<_, Option<i64>>(0),
+            )
+            .ok()
+            .flatten();
         let mut retry = false;
         match app.db.pending_dispatches() {
             Ok(pending) => {

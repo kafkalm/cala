@@ -25,6 +25,8 @@ macro_rules! migration {
     };
 }
 
+// The macro also uses the zero-padded literal to locate the numbered SQL file.
+#[allow(clippy::zero_prefixed_literal)]
 const MIGRATIONS: &[Migration] = &[
     migration!(001, initial),
     migration!(002, feishu),
@@ -44,6 +46,8 @@ const MIGRATIONS: &[Migration] = &[
     migration!(016, project_default_model),
     migration!(017, space_icon),
     migration!(018, radar_state),
+    migration!(019, radar_source_removal),
+    migration!(020, radar_scanners),
 ];
 
 impl Migration {

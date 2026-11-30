@@ -8,6 +8,7 @@ mod peers;
 mod project;
 mod providers;
 mod queries;
+mod radar;
 mod runtime;
 mod space;
 mod sqlite;
@@ -30,7 +31,7 @@ pub struct App {
     feishu: connectors::feishu::Worker,
     data: PathBuf,
     codex: String,
-    codex_logins: std::sync::Mutex<std::collections::HashMap<String,tokio::process::Child>>,
+    codex_logins: std::sync::Mutex<std::collections::HashMap<String, tokio::process::Child>>,
     token: String,
     timeout: u64,
     shutdown: watch::Sender<bool>,
@@ -81,7 +82,8 @@ async fn main() -> Result<()> {
     }
     for (id, dir) in connectors::slack::Worker::accounts(&app.data)? {
         if !dir.join("slack.disabled").exists() {
-            app.slack.start(&id,&dir, app.feishu.url.get().unwrap(), &app.token)?;
+            app.slack
+                .start(&id, &dir, app.feishu.url.get().unwrap(), &app.token)?;
         }
     }
     eprintln!(
@@ -89,6 +91,7 @@ async fn main() -> Result<()> {
         listener.local_addr()?,
         app.data.display()
     );
+    tokio::spawn(radar::run(app.clone()));
     tokio::spawn(orchestration::run(app.clone()));
     axum::serve(listener, router)
         .with_graceful_shutdown(async move {

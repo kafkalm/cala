@@ -47,3 +47,16 @@ def exercise(server, approval=False):
             assert other['task_id'] != first['task_id'] and other['result']['summary'] == 'Verified marker'
         finally:
             peer.stdin.close()
+
+
+def radar_decision(prompt, model, provider):
+    assert model == 'radar-'+provider, (model, provider)
+    context = json.loads(prompt.split('\n\n', 1)[1])
+    text = context['report']
+    title = 'Export as PDF' if 'PDF' in text else 'Login fails'
+    match = next((f for f in context['existing'] if f['title'] == title), None)
+    if text == 'Thanks!':
+        return '{"action":"ignore"}'
+    if match:
+        return json.dumps({'action':'match','finding_id':match['id']})
+    return json.dumps({'action':'new','kind':'request' if 'PDF' in text else 'issue','title':title})

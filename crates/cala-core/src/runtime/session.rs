@@ -44,8 +44,8 @@ struct Session {
     pending: HashMap<String, Pending>,
     started: Option<Instant>,
     summary: String,
-    selected_model:Option<String>,
-    reset_at:Option<i64>,
+    selected_model: Option<String>,
+    reset_at: Option<i64>,
 }
 
 pub async fn run(
@@ -96,7 +96,7 @@ async fn serve(
     (cwd, _, sandbox, provider): (String, String, String, Option<String>),
     rx: &mut mpsc::Receiver<Control>,
     initial: Option<String>,
-    exhausted:&mut HashMap<String,Option<i64>>,
+    exhausted: &mut HashMap<String, Option<i64>>,
 ) -> Result<crate::task::handoff::Work> {
     let task_data = app.db.tasks().get_task(&task)?;
     let kind = Provider::parse(&task_data.session.provider)?;
@@ -118,7 +118,11 @@ async fn serve(
         provider.as_deref(),
         model,
         bridge.as_ref().map(|bridge| bridge.config.clone()),
-        if kind==Provider::Codex {crate::providers::accounts::profile_env(&app,&task_data.session.account)} else {vec![]},
+        if kind == Provider::Codex {
+            crate::providers::accounts::profile_env(&app, &task_data.session.account)
+        } else {
+            vec![]
+        },
     )?;
     rpc.request("initialize",json!({"clientInfo":{"name":"cala","version":env!("CARGO_PKG_VERSION")},"capabilities":{"experimentalApi":true}})).await?;
     rpc.send(json!({"method":"initialized"})).await?;
@@ -156,12 +160,17 @@ async fn serve(
         pending: HashMap::new(),
         started: None,
         summary: String::new(),
-        selected_model,reset_at:None,
+        selected_model,
+        reset_at: None,
     };
     if let Some(prompt) = initial {
-        if let Err(error)=session.start(prompt,commander).await {
-            if !quota_rejection(kind,&error){return Err(error)}
-            if let Some(work)=session.usage_limit(exhausted).await?{return Ok(work)}
+        if let Err(error) = session.start(prompt, commander).await {
+            if !quota_rejection(kind, &error) {
+                return Err(error);
+            }
+            if let Some(work) = session.usage_limit(exhausted).await? {
+                return Ok(work);
+            }
         }
     }
     let mut tick = tokio::time::interval(Duration::from_millis(200));
@@ -217,21 +226,50 @@ async fn serve(
         }
     }
 }
-fn quota_rejection(provider:Provider,error:&anyhow::Error)->bool {
-    provider==Provider::Codex && error.downcast_ref::<RpcRejected>().is_some_and(|e|e.0["data"]["codexErrorInfo"]=="usageLimitExceeded"||e.0["data"]["code"]=="usage_limit_reached")
+fn quota_rejection(provider: Provider, error: &anyhow::Error) -> bool {
+    provider == Provider::Codex
+        && error.downcast_ref::<RpcRejected>().is_some_and(|e| {
+            e.0["data"]["codexErrorInfo"] == "usageLimitExceeded"
+                || e.0["data"]["code"] == "usage_limit_reached"
+        })
 }
 impl Session {
-    async fn usage_limit(&mut self,exhausted:&mut HashMap<String,Option<i64>>)->Result<Option<crate::task::handoff::Work>> {
-        let task=self.app.db.tasks().get_task(&self.task)?;
-        exhausted.insert(task.session.account.clone(),self.reset_at);
-        if let Some(change)=crate::providers::accounts::fallback(&self.app,&task,self.selected_model.as_deref(),exhausted).await?{
+    async fn usage_limit(
+        &mut self,
+        exhausted: &mut HashMap<String, Option<i64>>,
+    ) -> Result<Option<crate::task::handoff::Work>> {
+        let task = self.app.db.tasks().get_task(&self.task)?;
+        exhausted.insert(task.session.account.clone(), self.reset_at);
+        if let Some(change) = crate::providers::accounts::fallback(
+            &self.app,
+            &task,
+            self.selected_model.as_deref(),
+            exhausted,
+        )
+        .await?
+        {
             self.rpc.terminate().await?;
-            return self.app.db.tasks().apply_switch(&self.task,&change).map(Some)
+            return self
+                .app
+                .db
+                .tasks()
+                .apply_switch(&self.task, &change)
+                .map(Some);
         }
-        let now=std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH)?.as_secs() as i64;
-        let retry=exhausted.iter().filter_map(|(id,time)|time.filter(|t|*t>now).map(|t|(id.as_str(),t))).min_by_key(|(_,t)|*t);
-        self.app.db.tasks().pause_for_quota(&self.task,self.selected_model.as_deref(),retry)?;
-        self.turn=None;self.pending.clear();self.started=None;
+        let now = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)?
+            .as_secs() as i64;
+        let retry = exhausted
+            .iter()
+            .filter_map(|(id, time)| time.filter(|t| *t > now).map(|t| (id.as_str(), t)))
+            .min_by_key(|(_, t)| *t);
+        self.app
+            .db
+            .tasks()
+            .pause_for_quota(&self.task, self.selected_model.as_deref(), retry)?;
+        self.turn = None;
+        self.pending.clear();
+        self.started = None;
         Ok(None)
     }
 

@@ -90,14 +90,26 @@ impl Db {
 #[derive(Default)]
 pub(crate) struct Worker {
     pub url: std::sync::OnceLock<String>,
-    process: std::sync::Mutex<std::collections::HashMap<String, tokio::process::Child>>,
+    process: std::sync::Mutex<std::collections::HashMap<String, (tokio::process::Child, bool)>>,
 }
 impl Worker {
     pub fn start(&self, data: &std::path::Path, token: &str, account: &str) -> Result<()> {
+        self.start_with_history(data, token, account, false)
+    }
+    pub fn start_with_history(
+        &self,
+        data: &std::path::Path,
+        token: &str,
+        account: &str,
+        history: bool,
+    ) -> Result<()> {
         let mut slot = self.process.lock().unwrap();
-        if let Some(child) = slot.get_mut(account) {
+        if let Some((child, history_setup)) = slot.get_mut(account) {
             if child.try_wait()?.is_none() {
-                return Ok(());
+                if !history || *history_setup {
+                    return Ok(());
+                }
+                child.start_kill()?;
             }
         }
         let data = Self::directory(data, account);
@@ -123,14 +135,18 @@ impl Worker {
         )?;
         slot.insert(
             account.to_owned(),
-            tokio::process::Command::new("node")
-                .arg(script)
-                .env("CALA_DATA_DIR", &data)
-                .env("CALA_FEISHU_ACCOUNT", account)
-                .env("CALA_URL", self.url.get().unwrap())
-                .env("CALA_TOKEN", token)
-                .kill_on_drop(true)
-                .spawn()?,
+            (
+                tokio::process::Command::new("node")
+                    .arg(script)
+                    .env("CALA_DATA_DIR", &data)
+                    .env("CALA_FEISHU_ACCOUNT", account)
+                    .env("CALA_FEISHU_RADAR", if history { "1" } else { "0" })
+                    .env("CALA_URL", self.url.get().unwrap())
+                    .env("CALA_TOKEN", token)
+                    .kill_on_drop(true)
+                    .spawn()?,
+                history,
+            ),
         );
         let disabled = data.join("feishu.disabled");
         if disabled.exists() {
@@ -143,7 +159,7 @@ impl Worker {
         let dir = Self::directory(data, account);
         std::fs::create_dir_all(&dir)?;
         std::fs::write(dir.join("feishu.disabled"), [])?;
-        if let Some(mut child) = slot.remove(account) {
+        if let Some((mut child, _)) = slot.remove(account) {
             if child.try_wait()?.is_none() {
                 child.start_kill()?
             }
@@ -160,7 +176,7 @@ impl Worker {
     pub fn status(&self, data: &std::path::Path, account: &str) -> Result<serde_json::Value> {
         use serde_json::json;
         let mut slot = self.process.lock().unwrap();
-        let Some(child) = slot.get_mut(account) else {
+        let Some((child, _)) = slot.get_mut(account) else {
             return Ok(json!({"phase":"idle"}));
         };
         let state: serde_json::Value = serde_json::from_slice(&std::fs::read(

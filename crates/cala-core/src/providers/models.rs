@@ -7,9 +7,15 @@ use serde_json::{json, Value};
 use std::{collections::HashSet, path::Path};
 
 pub(crate) async fn list(provider: Provider, codex: &str, dir: &Path) -> Result<Value> {
-    list_with_env(provider,codex,dir,&[],false).await
+    list_with_env(provider, codex, dir, &[], false).await
 }
-pub(crate) async fn list_with_env(provider: Provider, codex: &str, dir: &Path, env:&[(String,String)],subscription_only:bool) -> Result<Value> {
+pub(crate) async fn list_with_env(
+    provider: Provider,
+    codex: &str,
+    dir: &Path,
+    env: &[(String, String)],
+    subscription_only: bool,
+) -> Result<Value> {
     let unsupported = || json!({"provider":provider.name(),"status":"unsupported","models":[]});
     let (bin, args, protocol) = match provider {
         Provider::Codex => (
@@ -32,7 +38,9 @@ pub(crate) async fn list_with_env(provider: Provider, codex: &str, dir: &Path, e
         _ => return Ok(unsupported()),
     };
     let mut args = args.into_iter().map(String::from).collect::<Vec<_>>();
-    if provider==Provider::Codex && !env.is_empty(){args.extend(["-c".into(),"cli_auth_credentials_store=\"file\"".into()]);}
+    if provider == Provider::Codex && !env.is_empty() {
+        args.extend(["-c".into(), "cli_auth_credentials_store=\"file\"".into()]);
+    }
     let mut rpc = Rpc::spawn(
         &bin,
         dir.to_str().context("Invalid data path")?,
@@ -49,8 +57,12 @@ pub(crate) async fn list_with_env(provider: Provider, codex: &str, dir: &Path, e
         .await?;
         rpc.send(json!({"method":"initialized"})).await?;
         if subscription_only {
-            let identity=rpc.request("account/read",json!({"refreshToken":false})).await?;
-            if identity["account"]["type"]!="chatgpt"{return Ok(unsupported())}
+            let identity = rpc
+                .request("account/read", json!({"refreshToken":false}))
+                .await?;
+            if identity["account"]["type"] != "chatgpt" {
+                return Ok(unsupported());
+            }
         }
         let mut cursor = None::<String>;
         let mut seen = HashSet::new();

@@ -10,6 +10,63 @@ use std::{
 struct Route(&'static str, &'static str, &'static str);
 
 const ROUTES: &[Route] = &[
+    Route("radar scanners", "GET", "/v1/radar/scanners"),
+    Route("radar concurrency", "PATCH", "/v1/radar/scanners/{channel}"),
+    Route("email connect", "POST", "/v1/connectors/email/accounts"),
+    Route("email list", "GET", "/v1/connectors/email/accounts"),
+    Route("radar start", "POST", "/v1/projects/{project}/radar/start"),
+    Route("radar stop", "POST", "/v1/projects/{project}/radar/stop"),
+    Route(
+        "radar feishu add",
+        "POST",
+        "/v1/projects/{project}/radar/sources",
+    ),
+    Route(
+        "radar feishu list",
+        "GET",
+        "/v1/projects/{project}/radar/channels/feishu",
+    ),
+    Route(
+        "radar feishu remove",
+        "POST",
+        "/v1/projects/{project}/radar/channels/feishu/{target}/remove",
+    ),
+    Route(
+        "radar email list",
+        "GET",
+        "/v1/projects/{project}/radar/channels/email",
+    ),
+    Route(
+        "radar email remove",
+        "POST",
+        "/v1/projects/{project}/radar/channels/email/{target}/remove",
+    ),
+    Route(
+        "radar email add",
+        "POST",
+        "/v1/projects/{project}/radar/sources",
+    ),
+    Route("radar show", "GET", "/v1/projects/{project}/radar"),
+    Route(
+        "radar evidence",
+        "GET",
+        "/v1/projects/{project}/radar/findings/{finding}/evidence",
+    ),
+    Route(
+        "radar open",
+        "POST",
+        "/v1/projects/{project}/radar/findings/{finding}/start",
+    ),
+    Route(
+        "radar archive",
+        "POST",
+        "/v1/projects/{project}/radar/findings/{finding}/archive",
+    ),
+    Route(
+        "radar restore",
+        "POST",
+        "/v1/projects/{project}/radar/findings/{finding}/restore",
+    ),
     Route("snapshot", "GET", "/v1/snapshot"),
     Route("workspace", "GET", "/v1/workspace/snapshot"),
     Route("events", "GET", "/v1/events"),
@@ -40,6 +97,19 @@ fn help() {
     println!(
         "cala [--host ID] [--key UUID] [--json] COMMAND
   board                         Project progress across devices
+  radar scanners                 List Scanner concurrency on this Core
+  radar concurrency CHANNEL N    Set simultaneous Source scans for one channel
+  radar start|stop PROJECT      Start or stop monitoring a Project
+  radar open PROJECT FINDING    Start work on one finding
+  radar feishu add PROJECT [CHAT_ID]  Monitor a group (defaults to the bound group)
+  radar feishu list PROJECT
+  radar feishu remove PROJECT CHAT_OR_SOURCE_ID
+  email connect -               Connect a mailbox using a JSON request on stdin
+  email list                    List connected email addresses
+  radar email add PROJECT EMAIL [FOLDER]  Monitor an IMAP folder (default INBOX)
+  radar email list PROJECT
+  radar email remove PROJECT SOURCE_ID
+  radar show PROJECT            Review Radar findings and sources
   topic list PROJECT            List Topics in a Project
   task list TOPIC                List Tasks and execution status
   topic start PROJECT TITLE     Save a Topic and start its first Task
@@ -142,6 +212,46 @@ async fn main() -> Result<()> {
     let mut normalized = args.clone();
     let mut view = "";
     match words.as_slice() {
+        ["radar", "concurrency", _, limit] => {
+            let n = limit
+                .parse::<std::num::NonZeroU16>()
+                .context("Expected a positive Scanner concurrency (1-65535)")?;
+            normalized[3] = json!({"concurrency":n}).to_string();
+        }
+        ["radar", "feishu", "add", project, rest @ ..] if rest.len() <= 1 => {
+            normalized = vec![
+                "radar".into(),
+                "feishu".into(),
+                "add".into(),
+                (*project).into(),
+                json!({"kind":"feishu","target":rest.first()}).to_string(),
+            ];
+        }
+        ["radar", "feishu", project, rest @ ..]
+            if rest.len() <= 1 && !matches!(*project, "list" | "remove" | "add") =>
+        {
+            normalized = vec![
+                "radar".into(),
+                "feishu".into(),
+                "add".into(),
+                (*project).into(),
+                json!({"kind":"feishu","target":rest.first()}).to_string(),
+            ];
+        }
+        ["radar", "email", "add", project, account, rest @ ..] if rest.len() <= 1 => {
+            normalized = vec![
+                "radar".into(),
+                "email".into(),
+                "add".into(),
+                (*project).into(),
+                json!({"kind":"email","account":account,"target":rest.first().unwrap_or(&"INBOX")})
+                    .to_string(),
+            ];
+        }
+        ["radar", "email" | "feishu", "add", ..] => bail!("Invalid arguments. See cala --help"),
+        ["radar", "start", _, _] => {
+            normalized[1] = "open".into();
+        }
         ["board"] => {
             normalized = vec![if host.is_some() {
                 "snapshot"

@@ -8,11 +8,11 @@ import QRCode from 'qrcode';
 import {clients} from './client.js';
 
 const subscriptions=['im.chat.member.bot.added_v1','im.message.receive_v1','drive.file.bitable_record_changed_v1'];
-const scopes={
+const basicScopes={
   tenant:['application:application:self_manage','im:chat.members:bot_access','im:message.group_at_msg:readonly','im:message:send_as_bot','im:message:update','docs:event:subscribe','base:table:create','base:table:read','base:field:read','base:view:read','base:view:write_only','base:record:create','base:record:read','base:record:retrieve','base:record:update'],
   user:['base:record:read']
 };
-const addons={preset:false,scopes,events:{items:{tenant:subscriptions}},callbacks:{items:['card.action.trigger']}};
+
 function subscribed(app){
   const cb=app?.callback_info??app?.callback;
   return app?.online_version_id && app.event?.subscription_type==='websocket'
@@ -20,6 +20,9 @@ function subscribed(app){
     && cb?.callback_type==='websocket' && cb.subscribed_callbacks?.includes('card.action.trigger');
 }
 export async function configure(data,env,register=registerApp,apiFor=e=>clients(e,data).feishu){
+  const radar=env.CALA_FEISHU_RADAR==='1';
+  const scopes=radar ? {...basicScopes,tenant:[...basicScopes.tenant,'im:message:readonly','im:message.group_msg']} : basicScopes;
+  const addons={preset:false,scopes,events:{items:{tenant:subscriptions}},callbacks:{items:['card.action.trigger']}};
   const file=join(data,'feishu-account.json');
   let account=read(file);
   const authorize=async(existing)=>{
@@ -31,7 +34,7 @@ export async function configure(data,env,register=registerApp,apiFor=e=>clients(
     if(existing && result.client_id!==existing)throw Error('授权应用与已保存的应用不一致');
     return result;
   };
-  if(account?.FEISHU_TENANT_KEY)return account;
+  if(account?.FEISHU_TENANT_KEY && (!radar || account.radar_history_granted))return account;
   if(!account){
     const r=await authorize();
     if(!r.client_id||!r.client_secret||!r.user_info?.open_id)throw Error('飞书未返回完整的应用或扫码用户身份');
@@ -74,6 +77,7 @@ export async function configure(data,env,register=registerApp,apiFor=e=>clients(
   const tenant=(await api('/tenant/v2/tenant/query')).tenant?.tenant_key;
   if(!tenant)throw Error('飞书未返回租户身份');
   account.FEISHU_TENANT_KEY=tenant;
+  if(radar)account.radar_history_granted=true;
   atomic(file,account);
   return account;
 }

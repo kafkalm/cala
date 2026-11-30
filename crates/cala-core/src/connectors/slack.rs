@@ -1,29 +1,37 @@
 use anyhow::{ensure, Result};
-use std::{collections::HashMap, path::{Path, PathBuf}, sync::Mutex};
+use std::{
+    collections::HashMap,
+    path::{Path, PathBuf},
+    sync::Mutex,
+};
 use tokio::process::{Child, Command};
 
 #[derive(Default)]
-pub(crate) struct Worker(Mutex<HashMap<PathBuf,Child>>);
+pub(crate) struct Worker(Mutex<HashMap<PathBuf, Child>>);
 impl Worker {
     pub fn directory(root: &Path, id: &str) -> Result<PathBuf> {
-        if id == "default" { return Ok(root.to_owned()); }
+        if id == "default" {
+            return Ok(root.to_owned());
+        }
         let id = uuid::Uuid::parse_str(id)?;
         Ok(root.join("slack-accounts").join(id.to_string()))
     }
     pub fn accounts(root: &Path) -> Result<Vec<(String, PathBuf)>> {
         let mut accounts = Vec::new();
-        if Self::configured(root) { accounts.push(("default".into(),root.to_owned())); }
+        if Self::configured(root) {
+            accounts.push(("default".into(), root.to_owned()));
+        }
         let dir = root.join("slack-accounts");
         if dir.is_dir() {
             for entry in std::fs::read_dir(dir)? {
                 let entry = entry?;
                 let id = entry.file_name().to_string_lossy().into_owned();
                 if uuid::Uuid::parse_str(&id).is_ok() && Self::configured(&entry.path()) {
-                    accounts.push((id,entry.path()));
+                    accounts.push((id, entry.path()));
                 }
             }
         }
-        accounts.sort_by(|a,b| a.0.cmp(&b.0));
+        accounts.sort_by(|a, b| a.0.cmp(&b.0));
         Ok(accounts)
     }
     pub fn configured(data: &Path) -> bool {
@@ -97,10 +105,11 @@ impl Worker {
         let script = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../connectors/slack/index.js");
         let installation: Installation =
             serde_json::from_slice(&std::fs::read(data.join("slack-installation.json"))?)?;
-        workers.insert(data.to_owned(),
+        workers.insert(
+            data.to_owned(),
             Command::new("node")
                 .arg(script)
-                .env("CALA_SLACK_ACCOUNT",account)
+                .env("CALA_SLACK_ACCOUNT", account)
                 .env("SLACK_APP_TOKEN", installation.app_token)
                 .env("SLACK_BOT_TOKEN", installation.bot_token)
                 .env("SLACK_OWNER_ID", installation.owner_id)

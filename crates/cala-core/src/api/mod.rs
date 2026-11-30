@@ -14,15 +14,17 @@ use serde_json::{json, Value};
 use std::{path::PathBuf, sync::Arc};
 pub(crate) mod accounts;
 mod channels;
+mod email;
 mod events;
 mod feishu;
 mod orchestrations;
 mod pairing;
 mod peers;
+mod radar;
 mod receipts;
+mod slack_bindings;
 mod tasks;
 mod workspace;
-mod slack_bindings;
 use crate::commands::{command, launch};
 use events::*;
 use tasks::*;
@@ -55,13 +57,21 @@ pub fn router(app: Arc<App>) -> Router {
                 .post(feishu::connect)
                 .delete(feishu::stop),
         )
+        .merge(email::routes())
+        .merge(radar::routes())
         .route("/health", get(|| async { Json(json!({"status":"ok"})) }))
         .route(
             "/v1/connectors/feishu/accounts",
             get(feishu::accounts).post(feishu::add_account),
         )
-        .route("/v1/connectors/slack/bindings",get(slack_bindings::list).post(slack_bindings::bind))
-        .route("/v1/connectors/slack/bindings/{project}",axum::routing::delete(slack_bindings::remove))
+        .route(
+            "/v1/connectors/slack/bindings",
+            get(slack_bindings::list).post(slack_bindings::bind),
+        )
+        .route(
+            "/v1/connectors/slack/bindings/{project}",
+            axum::routing::delete(slack_bindings::remove),
+        )
         .route("/v1/spaces", get(spaces).post(create_space))
         .route("/v1/spaces/{id}", axum::routing::patch(update_space))
         .route("/v1/spaces/{id}/snapshot", get(space_snapshot))
@@ -91,11 +101,14 @@ pub fn router(app: Arc<App>) -> Router {
             "/v1/tasks/{id}/delegations/{key}",
             get(orchestrations::assignment),
         )
-        .route("/v1/connection-catalog",get(channels::catalog))
-        .route("/v1/external-channels",get(channels::external))
-        .route("/v1/codex-accounts",get(accounts::list))
-        .route("/v1/projects/{id}/account",get(accounts::project).post(accounts::save_project))
-        .route("/v1/tasks/{id}/account",post(accounts::save_task))
+        .route("/v1/connection-catalog", get(channels::catalog))
+        .route("/v1/external-channels", get(channels::external))
+        .route("/v1/codex-accounts", get(accounts::list))
+        .route(
+            "/v1/projects/{id}/account",
+            get(accounts::project).post(accounts::save_project),
+        )
+        .route("/v1/tasks/{id}/account", post(accounts::save_task))
         .route("/v1/providers", get(providers))
         .route("/v1/providers/{id}/models", get(tasks::models))
         .route(
@@ -132,9 +145,18 @@ pub fn router(app: Arc<App>) -> Router {
         .route_layer(middleware::from_fn_with_state(app.clone(), auth))
         .merge(
             Router::new()
-                .route("/v1/connector-channels",get(channels::remote).post(channels::save))
-                .route("/v1/device/codex-accounts",post(accounts::add).put(accounts::reorder))
-                .route("/v1/device/codex-accounts/{id}/login",post(accounts::login))
+                .route(
+                    "/v1/connector-channels",
+                    get(channels::remote).post(channels::save),
+                )
+                .route(
+                    "/v1/device/codex-accounts",
+                    post(accounts::add).put(accounts::reorder),
+                )
+                .route(
+                    "/v1/device/codex-accounts/{id}/login",
+                    post(accounts::login),
+                )
                 .route("/v1/connectors/slack/accounts", get(slack_accounts))
                 .route(
                     "/v1/connectors/slack/setup",
@@ -194,27 +216,45 @@ impl From<crate::commands::CommandError> for ApiError {
 }
 
 #[derive(Deserialize)]
-struct SlackAccount { account: Option<String> }
+struct SlackAccount {
+    account: Option<String>,
+}
 impl SlackAccount {
     fn directory(&self, app: &App) -> anyhow::Result<std::path::PathBuf> {
-        crate::connectors::slack::Worker::directory(&app.data,self.account.as_deref().unwrap_or("default"))
+        crate::connectors::slack::Worker::directory(
+            &app.data,
+            self.account.as_deref().unwrap_or("default"),
+        )
     }
 }
 async fn slack_accounts(State(app): State<Arc<App>>) -> ApiResult {
-    use crate::connectors::slack::{Worker,Installation};
+    use crate::connectors::slack::{Installation, Worker};
     let mut list = Vec::new();
-    for (id,dir) in Worker::accounts(&app.data)? {
-        let config: Installation = serde_json::from_slice(&std::fs::read(dir.join("slack-installation.json")).map_err(anyhow::Error::from)?).map_err(anyhow::Error::from)?;
+    for (id, dir) in Worker::accounts(&app.data)? {
+        let config: Installation = serde_json::from_slice(
+            &std::fs::read(dir.join("slack-installation.json")).map_err(anyhow::Error::from)?,
+        )
+        .map_err(anyhow::Error::from)?;
         list.push(json!({"id":id,"name":if config.name.is_empty() {"Slack"} else {&config.name},"status":app.slack.status(&dir)?}));
     }
     Ok(Json(json!(list)))
 }
-async fn slack_status(State(app): State<Arc<App>>, Query(account): Query<SlackAccount>) -> ApiResult {
+async fn slack_status(
+    State(app): State<Arc<App>>,
+    Query(account): Query<SlackAccount>,
+) -> ApiResult {
     Ok(Json(app.slack.status(&account.directory(&app)?)?))
 }
-async fn slack_start(State(app): State<Arc<App>>, Query(account): Query<SlackAccount>) -> ApiResult {
-    app.slack
-        .start(account.account.as_deref().unwrap_or("default"), &account.directory(&app)?, app.feishu.url.get().unwrap(), &app.token)?;
+async fn slack_start(
+    State(app): State<Arc<App>>,
+    Query(account): Query<SlackAccount>,
+) -> ApiResult {
+    app.slack.start(
+        account.account.as_deref().unwrap_or("default"),
+        &account.directory(&app)?,
+        app.feishu.url.get().unwrap(),
+        &app.token,
+    )?;
     slack_status(State(app), Query(account)).await
 }
 async fn slack_stop(State(app): State<Arc<App>>, Query(account): Query<SlackAccount>) -> ApiResult {
