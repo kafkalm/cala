@@ -129,7 +129,7 @@ impl Repository<'_> {
     ) -> Result<crate::task::Task> {
         let (topic, default, commander) = tx.query_row(
             "SELECT t.id,t.project_id,t.title,t.prompt,t.worktree,t.orchestrate,t.entry_task_id,
-                    p.default_provider,o.provider,o.model
+                    p.default_provider,o.provider,o.model,p.default_model
              FROM topics t JOIN projects p ON p.id=t.project_id
              LEFT JOIN project_orchestrators o ON o.project_id=p.id WHERE t.id=?",
             [id],
@@ -147,7 +147,7 @@ impl Repository<'_> {
                 let model = r.get(9)?;
                 Ok((
                     topic,
-                    r.get::<_, String>(7)?,
+                    (r.get(7)?, r.get(10)?),
                     provider.map(|provider| crate::project::Orchestrator { provider, model }),
                 ))
             },

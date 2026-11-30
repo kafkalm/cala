@@ -116,13 +116,15 @@ with tempfile.TemporaryDirectory(prefix='cala-test-') as tmp:
         git('add','src/seed')
         git('-c','user.name=Cala','-c','user.email=test@example.invalid','commit','-qm','seed')
         (sub/'seed').write_text('dirty')
-        project=request('/v1/projects',{'name':'Repository','workdir':str(sub)})
+        project=request('/v1/projects',{'name':'Repository','workdir':str(sub),'default_model':'fixture-lead'})
         codex_models=request('/v1/providers/codex/models')
         assert [item['id'] for item in codex_models['models']]==['fixture-lead','fixture-worker']
         assert request('/v1/providers/claude/models')['models'][0]['id']=='fixture-claude'
         assert request('/v1/providers/gemini/models')['status']=='unsupported'
         defaults='/v1/projects/'+project['id']
-        request(defaults,{'default_provider':'codex','default_worktree':True},method='PATCH')
+        assert project['default_model']=='fixture-lead'
+        assert request(defaults,{'default_provider':'codex','default_worktree':True},method='PATCH')['default_model']=='fixture-lead'
+        assert request(defaults,{'default_model':'fixture-worker'},method='PATCH')['default_model']=='fixture-worker'
         direct=request('/v1/topics',{'project_id':project['id'],'title':'Test shared tree','prompt':'hello'})
         assert direct['worktree'] and direct['entry_task_id'] is None
         shared=Path(tmp).resolve()/'data'/'worktrees'/direct['id']
@@ -133,6 +135,14 @@ with tempfile.TemporaryDirectory(prefix='cala-test-') as tmp:
             first, duplicate=pool.map(lambda _:request(run,{}),range(2))
         assert first['id']==duplicate['id']
         second=request('/v1/tasks',{'topic_id':direct['id'],'title':'Second','prompt':'hello'})
+        assert first['session']['model']==second['session']['model']=='fixture-worker'
+        def new_task(**choice):
+            return request('/v1/tasks',dict(topic_id=direct['id'],title='Model',prompt='hello',**choice))['session']
+        assert new_task(model='fixture-lead')['model']=='fixture-lead'
+        assert new_task(provider='claude')['model'] is None
+        assert request(defaults,{'default_provider':'claude'},method='PATCH')['default_model'] is None
+        request(defaults,{'default_provider':'codex','default_model':'fixture-lead'},method='PATCH')
+        assert request(defaults,{'default_model':None},method='PATCH')['default_model'] is None
         assert Path(second['worktree'])==Path(first['worktree'])==shared
         request('/v1/tasks/'+second['id']+'/run',{})
         wait(first['id'])

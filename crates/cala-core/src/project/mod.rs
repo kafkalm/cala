@@ -5,6 +5,7 @@ pub struct Project {
     pub id: ProjectId,
     pub name: String,
     pub default_provider: String,
+    pub default_model: Option<String>,
     pub default_worktree: bool,
     pub workdir: std::path::PathBuf,
 }

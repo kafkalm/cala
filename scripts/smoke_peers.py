@@ -98,7 +98,12 @@ def exercise(tmp, stack):
     invite = mini.request('/v1/pairing/invites', {'local_url': f'http://127.0.0.1:{relay.server_port}'})
     peer = book.request('/v1/peers', {'qr_payload': invite['qr_payload'], 'device_name': 'Book', 'name': 'Mini'})
     prefix = '/v1/hosts/'+peer['host_id']
-    assert book.request(prefix+'/snapshot') == mini.request('/v1/snapshot')
+    def cli(*args, stdin=None):
+        return subprocess.run([str(ROOT/'target/debug/cala'), *args], input=stdin,
+                              text=True, capture_output=True, timeout=10,
+                              env=dict(book.env, CALA_URL=f'http://127.0.0.1:{book.port}'))
+    assert json.loads(cli('--host', peer['host_id'], 'snapshot').stdout) == mini.request('/v1/snapshot')
+    assert cli('api', 'GET', '/missing-route').returncode != 0
     project = mini.request('/v1/projects', {'name':'Work', 'workdir':str(tmp)})
     topic = book.request(prefix+'/topics', {'title':'Deploy', 'project_id':project['id']}, str(uuid.uuid4()))
     assert topic['entry_task_id'] is None
@@ -114,12 +119,20 @@ def exercise(tmp, stack):
     book.request(prefix+'/tasks', dict(data, title='Other'), key, 409)
     assert len(mini.request('/v1/snapshot')['tasks']) == 1
     path = prefix+'/tasks/'+task['id']
-    book.request(path+'/run', {}, str(uuid.uuid4()))
+    started = cli('--host', peer['host_id'], 'task', 'run', task['id'], '-', stdin='{}')
+    assert started.returncode == 0 and 'Idempotency-Key:' in started.stderr, started.stderr
     for _ in range(150):
         requests = book.request(path+'/requests')['requests']
         if requests:
             break
         time.sleep(.04)
+    device = ['--host', peer['host_id']]
+    assert project['name'] in cli(*device, 'board').stdout
+    assert topic['id'] in cli(*device, 'topic', 'list', project['id']).stdout
+    listed = json.loads(cli(*device, '--json', 'task', 'list', topic['id']).stdout)
+    assert [t['id'] for t in listed] == [task['id']]
+    assert 'approve' in cli(*device, 'task', 'read', task['id']).stdout
+    assert json.loads(cli(*device, 'changes', '0').stdout)['next_cursor'] > 0
     approval, = requests
     decision = path+'/requests/'+approval['id']+'/respond'
     book.request(decision, {'response':{'decision':'accept'}}, str(uuid.uuid4()))
@@ -193,6 +206,13 @@ def exercise(tmp, stack):
     assert final['status']=='completed'
     assert final['session']['id']==session['id'] and final['session']['provider_id']==session['provider_id']
     book.request(path+'/resume', {}, str(uuid.uuid4()), 409)
+
+    sent = cli(*device, 'task', 'send', entry, 'Follow up from terminal')
+    assert sent.returncode == 0, sent.stderr
+    assert 'Follow up from terminal' in cli(*device, 'task', 'read', entry).stdout
+    launched = cli(*device, '--json', 'topic', 'start', project['id'], 'CLI launch')
+    assert launched.returncode == 0, launched.stderr
+    assert json.loads(launched.stdout)['topic']['title'] == 'CLI launch'
 
 
 with tempfile.TemporaryDirectory() as tmp, ExitStack() as stack:

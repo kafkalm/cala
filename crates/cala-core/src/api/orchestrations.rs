@@ -18,13 +18,14 @@ impl Create {
     pub(super) fn persist(&self, app: &App, key: Option<&str>) -> Result<Value> {
         required(&self.title)?;
         required(&self.prompt)?;
-        let default = app.db.topic_provider(&self.topic_id)?;
+        let default = app.db.topic_agent(&self.topic_id)?;
         let tree = app
             .db
             .topics()
             .worktree(&self.topic_id, self.worktree, &app.data)?;
+        let commander_default = (default.0.clone(), None);
         let commander = self.commander.spec(
-            &default,
+            &commander_default,
             &self.topic_id,
             &self.title,
             &self.prompt,

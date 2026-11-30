@@ -50,7 +50,7 @@ pub(super) async fn task(
             .tasks()
             .get_task(flow["id"].as_str().unwrap())?)));
     }
-    let default = app.db.topic_provider(&body.topic_id)?;
+    let default = app.db.topic_agent(&body.topic_id)?;
     let tree = app
         .db
         .topics()

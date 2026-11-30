@@ -78,7 +78,7 @@ impl Db {
         ensure!(changed == 1, "Space not found");
         Ok(())
     }
-    pub(crate) fn topic_provider(&self, topic: &str) -> Result<String> {
-        Ok(self.0.lock().unwrap().query_row("SELECT p.default_provider FROM topics t JOIN projects p ON p.id=t.project_id WHERE t.id=?", [topic],|r|r.get(0))?)
+    pub(crate) fn topic_agent(&self, topic: &str) -> Result<(String, Option<String>)> {
+        Ok(self.0.lock().unwrap().query_row("SELECT p.default_provider,p.default_model FROM topics t JOIN projects p ON p.id=t.project_id WHERE t.id=?", [topic],|r|Ok((r.get(0)?,r.get(1)?)))?)
     }
 }

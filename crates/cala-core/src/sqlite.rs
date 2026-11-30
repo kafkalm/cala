@@ -54,6 +54,14 @@ impl Db {
             tx.execute_batch(include_str!("../migrations/011_topic_execution.sql"))?;
             tx.commit()?;
         }
+        let has_model: bool = conn.query_row(
+            "SELECT EXISTS(SELECT 1 FROM pragma_table_info('projects') WHERE name='default_model')",
+            [],
+            |r| r.get(0),
+        )?;
+        if !has_model {
+            conn.execute_batch("ALTER TABLE projects ADD COLUMN default_model TEXT;")?;
+        }
         let has_icon: bool = conn.query_row(
             "SELECT EXISTS(SELECT 1 FROM pragma_table_info('spaces') WHERE name='icon')",
             [],
@@ -102,7 +110,7 @@ mod tests {
         }
         let db = Db::open(&path, dir.path()).unwrap();
         let first = db.topics().topic("inspiration", "one").unwrap();
-        assert_eq!(db.topic_provider(&first.id).unwrap(), "claude");
+        assert_eq!(db.topic_agent(&first.id).unwrap().0, "claude");
         db.0.lock().unwrap().execute("UPDATE projects SET default_provider='gemini',default_worktree=1 WHERE id='inspiration'",[]).unwrap();
         drop(db);
         let db = Db::open(&path, dir.path()).unwrap();
@@ -113,7 +121,7 @@ mod tests {
             .worktree(&first.id, None, dir.path())
             .unwrap()
             .is_none());
-        assert_eq!(db.topic_provider(&second.id).unwrap(), "gemini");
+        assert_eq!(db.topic_agent(&second.id).unwrap().0, "gemini");
     }
 
     #[test]
