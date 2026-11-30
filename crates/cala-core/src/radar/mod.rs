@@ -55,6 +55,10 @@ pub(crate) fn snapshot(conn: &Connection, p: &str) -> Result<Value> {
 }
 
 pub(crate) async fn run(app: Arc<App>) {
+    let mut shutdown = app.shutdown.subscribe();
+    if *shutdown.borrow() {
+        return;
+    }
     let Ok(client) = reqwest::Client::builder()
         .timeout(Duration::from_secs(30))
         .user_agent("Cala-Radar/0.1")
@@ -62,7 +66,6 @@ pub(crate) async fn run(app: Arc<App>) {
     else {
         return;
     };
-    let mut shutdown = app.shutdown.subscribe();
     let collect = scanner::run(app.clone(), client);
     let analyze = async {
         loop {
@@ -80,7 +83,7 @@ pub(crate) async fn run(app: Arc<App>) {
             tokio::time::sleep(Duration::from_secs(1)).await;
         }
     };
-    tokio::select! {_=shutdown.changed()=>{},_=collect=>{},_=analyze=>{},_=dispatch=>{}}
+    tokio::select! {_=shutdown.wait_for(|stopped| *stopped)=>{},_=collect=>{},_=analyze=>{},_=dispatch=>{}}
 }
 
 pub(crate) fn record(
