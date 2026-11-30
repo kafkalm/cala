@@ -1,4 +1,5 @@
 import test from 'node:test';
+import {coreAddress} from '../shared/test-core.js';
 import assert from 'node:assert/strict';
 import {spawn} from 'node:child_process';
 import {mkdtemp,rm} from 'node:fs/promises';
@@ -20,8 +21,7 @@ async function start(t){
   const proc=spawn(join(root,'target/debug/cala-core'),[],{env,stdio:['ignore','ignore','pipe']});
   const exited=once(proc,'exit');
   t.after(async()=>{proc.kill();await exited;await rm(dir,{recursive:true,force:true})});
-  const [line]=await once(proc.stderr,'data');
-  env.CALA_URL='http://'+line.toString().match(/127\.0\.0\.1:\d+/)[0];
+  env.CALA_URL=await coreAddress(proc);
   return {...clients(env,dir),url:env.CALA_URL};
 }
 

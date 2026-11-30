@@ -1,4 +1,5 @@
 import test from 'node:test';
+import {coreAddress} from '../shared/test-core.js';
 import assert from 'node:assert/strict';
 import {spawn} from 'node:child_process';
 import {mkdtemp,rm} from 'node:fs/promises';
@@ -18,8 +19,7 @@ test('real Cala Core: bind, create topic, run, approve from Feishu, reject stale
   const host=spawn(join(root,'target/debug/cala-core'),[],{env,stdio:['ignore','ignore','pipe']});
   const exited=once(host,'exit');
   try{
-    const [chunk]=await once(host.stderr,'data');
-    env.CALA_URL='http://'+chunk.toString().match(/127\.0\.0\.1:\d+/)[0];
+    env.CALA_URL=await coreAddress(host);
     const {cala}=clients(env,dir), state=openState(':memory:');
     let seq=0;
     const chat=new Chat(cala,async()=>({message_id:'msg'+ ++seq}),state);
