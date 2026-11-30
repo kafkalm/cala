@@ -20,6 +20,7 @@ jobs:
       - run: python3 scripts/smoke.py
       - run: python3 scripts/smoke_peers.py
       - run: python3 scripts/smoke_agents.py
+      - run: python3 scripts/smoke_radar.py
       - uses: actions/setup-node@v4
         with:
           node-version: '22'

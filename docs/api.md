@@ -209,3 +209,94 @@ App 用本机管理 token 访问以下接口。配对是单向授权，每台远
 ## 群聊 Connector 的执行设备与托管
 
 飞书和 Slack 的建 Topic 卡支持选择执行设备、记住对应项目、直接或指挥执行以及「仅保存 / 创建并开始」。审批和消息使用原 Task 的设备引用。跨机多维表格改名使用 `PATCH /v1/hosts/{host_id}/topics/{topic_id}`，请求体为 `{project_id, previous, title}`，写入须带 Idempotency-Key。托管配置、Socket Mode 清单和完整动线见[群聊执行流程](design/connector-execution.md)。
+
+## Project Radar
+
+Each Project has one Radar. All its sources share one analysis queue. The default is manual review. Enabling automatic starts applies to newly classified findings. Existing pending or archived findings keep their disposition.
+
+| Method | Path under `/v1/projects/{project}/radar` | Input or result |
+| --- | --- | --- |
+| GET | base path | Project policy, sources, findings, collection and analysis errors |
+| PATCH | base path | `{"auto_start":true}` |
+| POST | `/start`, `/stop` | Set the Project Radar's persistent `running` state. Repeating a command is safe. |
+| POST | `/sources` | `{"kind":"reddit","target":"subreddit_name"}` → source ID. Adding an existing source enables it again. |
+| GET | `/channels/{kind}` | List configured sources of this kind. |
+| POST | `/channels/{kind}/{target_or_id}/remove` | Remove a monitored source and retain historical evidence. Use its ID if the target matches multiple accounts. |
+| PATCH | `/sources/{id}` | `{"enabled":false}` pauses collection and preserves evidence. |
+| POST | `/sources/{id}/messages` | An authenticated push adapter sends `{"external_id":"123","text":"Login fails","url":"..."}`. Repeated IDs on the same source are deduplicated. |
+| GET | `/findings/{id}/evidence` | Original texts, platform message IDs, source targets, and available links |
+| POST | `/findings/{id}/start` | Start once. Returns `topic_id`, including on repeat calls. |
+| POST | `/findings/{id}/archive`, `/findings/{id}/restore` | Archive a pending finding or restore it to manual review. |
+
+`cala radar show PROJECT`, `cala radar evidence PROJECT FINDING`, and `cala radar open PROJECT FINDING` operate on the local execution device. Select a paired execution device with the usual global `--host ID` flag. The same routes support the existing peer proxy and write receipts.
+
+Use `cala radar stop PROJECT` and `cala radar start PROJECT` to pause and resume monitoring. Radar starts enabled by default. Stopping pauses polling, classification and automatic dispatch. Running Tasks continue. Pending items, source settings and cursors survive restart. Push senders receive HTTP 409 while stopped and can retry after resume.
+
+### Feishu group setup
+
+Use `cala radar feishu add PROJECT` to monitor the Project's bound Feishu group using the account that owns the binding. Use `cala radar feishu add PROJECT oc_CHAT_ID` to add another group, `cala radar feishu list PROJECT` to list groups, and `cala radar feishu remove PROJECT oc_CHAT_ID` to stop monitoring one. The API equivalent is `POST /v1/projects/{project}/radar/sources` with `{"kind":"feishu"}` or explicit `target` and optional `account`. Repeating the call reuses the same source.
+
+For managed Feishu apps, request group history via `POST /v1/connectors/feishu/setup?account=ACCOUNT&radar=true` on the connector host. Use the existing setup status endpoint for QR authorization. This upgrades the same app and requests tenant scopes `im:message:readonly` and `im:message.group_msg`. Tenant approval and membership in the target group are required. The ordinary chat setup still requests mention-only access. External workers manage their own permissions. The Project Radar and Feishu account must both be enabled for polling.
+
+### Email channel
+
+Connect the mailbox once on the Core that owns the Project. App clients use the following authenticated endpoints, also available through the paired-host proxy.
+
+| Step | API | Client behavior |
+| --- | --- | --- |
+| Choose a mailbox | `GET /v1/connectors/email/accounts` → `{"accounts":["feedback@gmail.com"]}` | Pick a saved address or enter a new one. |
+| Enter a new address | `GET /v1/connectors/email/discover?address=feedback%40gmail.com` → `{"provider":"gmail","host":"imap.gmail.com","port":993}` | If `supported` is false, show the required authentication method. Otherwise prompt for the mailbox credential. A non-null `host` is prefilled. Only ask for a hostname when discovery returns null. |
+| Connect | `POST /v1/connectors/email/accounts` with `{"address":"feedback@gmail.com","password":"<app password>"}` → `{"address":"feedback@gmail.com","folders":["INBOX","X-Feedback"]}` | Core logs in over TLS, lists selectable folders and saves the credentials. A failed login leaves the previous connection intact. Repeat to change credentials. |
+| Reuse an existing mailbox | `GET /v1/connectors/email/folders?address=feedback%40gmail.com` → `{"folders":["INBOX","X-Feedback"]}` | Select the target folder. A fresh connection already returned this list. |
+| Start monitoring | `POST /v1/projects/{project}/radar/sources` with `{"kind":"email","account":"feedback@gmail.com","target":"X-Feedback"}` | Reuses the same source on retry. A stopped Project Radar resumes through its existing start command. |
+
+Automatic settings cover Gmail, Yahoo, QQ/Foxmail, NetEase (163, 126, yeah.net), iCloud, Fastmail and AOL. Personal Outlook/Hotmail/Live/MSN domains return `auth:"oauth2",supported:false`. For unknown domains the discovery endpoint uses the system DNS resolver through the existing Node runtime to look up `_imaps._tcp` (two-second timeout). Pass the returned hostname and port into connect. If no service is advertised, show manual settings. For other domains the connect payload also requires `host`; `port` defaults to 993 and `user` defaults to the email address (local part for iCloud). Folder strings are IMAP wire names; send the selected value unchanged. The Core stores mailbox credentials locally and can read existing mailbox settings. Setup currently supports IMAP LOGIN over TLS with a password or app password. OAuth-only accounts require another authentication method.
+
+CLI clients can call the same connection endpoint with `cala email connect -` (JSON request on stdin), then:
+
+```bash
+cala email list
+cala radar email add PROJECT feedback@gmail.com X-Feedback
+cala radar email list PROJECT
+cala radar email remove PROJECT SOURCE_ID
+```
+
+The source body is `{"kind":"email","account":"feedback@example.com","target":"Feedback"}`. Omitting the CLI folder selects INBOX. Use an ASCII IMAP folder name or its server-side modified UTF-7 name. Point it at a dedicated feedback folder: all mail delivered there is eligible for Project analysis. The first successful connection records the current end of the folder. Subsequent polls read new messages without marking them read, retain their UID checkpoint across restarts and stops, and establish a fresh baseline if the mailbox UID validity changes. Each poll reads up to 16 messages, extracting the subject and text from the first 256 KiB of each message.
+
+For X feedback, route notification emails and optional public search alert emails into this folder using your mail provider. Create the search subscriptions with your chosen search service. Original X/Twitter post links (including Google alert links with an embedded destination) become evidence links, deduplicated by post within the source. New findings from linked X mail await manual review. Delivery and coverage depend on the senders. Shortened links with opaque destinations remain ordinary mail.
+
+### Gmail authorization and X feedback setup
+
+The desktop client opens **Connect Gmail → Choose Google account → Allow read access**. The Core that owns the Project manages the offline grant. Configure a Google **Desktop app** OAuth client with Gmail API enabled on that Core (`CALA_GOOGLE_CLIENT_ID` and the Google-issued `CALA_GOOGLE_CLIENT_SECRET` when supplied). A public distribution needs its own registered client and applicable Google verification. Generic email discovery returns `preferred_auth: "google_oauth"` for Gmail when configured. Existing IMAP connections continue to work.
+
+1. Bind a temporary HTTP listener on the desktop running the App, on `127.0.0.1` with an OS-assigned port. POST `/v1/connectors/gmail/start` with the resulting `redirect_uri`. Open the returned `authorization_url` in the system browser. This callback design is for desktop; mobile requires its own Google client and redirect handling.
+2. Match callback state to the request. POST the returned `{state,code}` to `/v1/connectors/gmail/finish` on the same Core. It checks single-use state and PKCE and returns the Google-verified `address`. On denial, close the listener. Unfinished flows expire in ten minutes. For a remote Core the App receives the loopback callback locally and forwards the code over the authenticated paired connection.
+3. GET `/v1/connectors/gmail/accounts` for saved addresses. For general email feedback, GET `/v1/connectors/gmail/labels?address=...` and use the selected label ID as the source target. POST `/v1/projects/{project}/radar/sources` with `{"kind":"gmail","account":"you@gmail.com","target":"Label_123"}`. These APIs support the usual paired-host proxy.
+4. The Core polls Gmail's messages API using paginated time windows and persists the cursor with the evidence. It refreshes the access token from its local grant. Reauthorize the same address after a revocation. Stop and start use the existing Project Radar controls.
+
+**Suggested X setup in the App** (backend available, screens pending):
+
+1. In Project Radar select **Add source → X feedback → Gmail**. Show connected accounts first. For a new connection, disclose that Google grants mailbox-wide read access and that matching feedback will be analyzed by the Project's configured Agent, which can use a cloud provider.
+2. Confirm this mailbox receives notifications for the intended X account. Provide the [X email notification settings](https://x.com/settings/email_notifications) and ask the user to enable reply/mention notifications. This preset monitors a mailbox, not a verified X handle; multiple X accounts sharing that mailbox can contribute feedback.
+3. Call `GET /v1/connectors/gmail/preview?address=...`. It checks up to ten recent candidate emails from the last 30 days and returns `{"sample_url":"https://x.com/i/web/status/…"}` or `{"sample_url":null}`. Show the linked example, or **Waiting for the first notification**. Preview never queues evidence. API errors should offer retry or reconnect.
+4. **Start monitoring** adds `{"kind":"gmail","account":"you@gmail.com","target":"@x-notifications"}`. If the Project Radar is stopped, show its existing Start action. Incoming notification candidates with a recognizable original post link enter normal triage. New findings from these links await manual review. Existing mail in the preview is not imported. No X API token, Gmail filter, label creation, or write permission is required. X may omit notifications; opaque tracking links and mail from unrecognized senders will be missed. For search alert emails or other sender domains, select a dedicated Gmail label instead.
+
+### Collection and analysis
+
+Each Core runs one Scanner for each polling channel (`feishu`, `gmail`, `imap`, `x`, `reddit`). The IMAP Scanner handles Source kind `email`. Push ingestion writes directly to the evidence queue. A Scanner polls its eligible Sources across all Projects in due-time order, with at most one in-flight scan per Source. The default is two simultaneous Sources per channel. Other Scanners continue when one is busy.
+
+Use `cala radar scanners` to list limits and `cala radar concurrency feishu 3` to set one. The corresponding endpoints are `GET /v1/radar/scanners` and `PATCH /v1/radar/scanners/{channel}` with `{"concurrency":3}` (positive 16-bit integer). Limits belong to the execution Core, persist across restarts, and support the usual paired-host proxy. New work picks up increases within one scheduler check (normally two seconds). Lowering the limit lets current scans finish. Project Stop prevents stale results from being committed, including from a blocking IMAP call that is still returning.
+
+The Core polls enabled sources from binding time, approximately once a minute. It stores each page and its cursor together. Collection errors are visible on the source and retry after two minutes. Platform history and rate limits apply during extended offline periods.
+
+| Source kind | Target | Core setup |
+| --- | --- | --- |
+| `email` | IMAP folder | Mailbox address in `account`. See Email channel above. |
+| `x` | X recent-search query | `CALA_X_BEARER_TOKEN` with access to recent search. The upstream history window is seven days. |
+| `reddit` | Subreddit name without `r/` | `CALA_REDDIT_CLIENT_ID` and `CALA_REDDIT_CLIENT_SECRET` for application OAuth, or supply `CALA_REDDIT_TOKEN`. Collects new posts. |
+| `feishu` | Group chat ID (`oc_…`) | Select a Space connection with optional source field `account`; it defaults to the Space's preferred available Feishu account. Its bot must belong to the group and be granted access to group message history, including messages without a mention. Collects user text messages. |
+| `push` | Adapter or feed name | Submit messages to the authenticated messages endpoint. |
+
+Each classification uses the current Project default Agent and model through its CLI adapter. An unset model uses the provider default. Codex uses the selected Project account. Analysis runs separately from the worktree and does not create a board Task. A failed turn or invalid decision leaves the report queued for retry.
+
+The model classifies each report as unrelated, an issue, a request, or evidence for an existing finding. Matching is scoped to the Project and includes archived and started findings. Evidence remains associated with its original source. Input to classification is capped at 12,000 characters per report. The Core owns transitions and starts a normal Topic with the Project's execution defaults. Later matches appear in the evidence list and emit a Task event `radar.feedback`. A Radar finding marked `working` has been handed off to its Topic. Read the Task for current execution progress.

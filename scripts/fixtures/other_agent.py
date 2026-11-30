@@ -8,7 +8,7 @@ import uuid
 import time
 
 sys.dont_write_bytecode = True
-from delegation import exercise
+from delegation import exercise, radar_decision
 server=None
 args=sys.argv[1:]
 model=None
@@ -81,6 +81,10 @@ for line in sys.stdin:
         active=str(uuid.uuid4()) if claude else req['id']
         if claude:assert req['session_id']==session
         else:assert req['params']['sessionId']==session
+        if prompt.startswith('Triage product feedback'):
+            assert not server
+            finish(text=radar_decision(prompt,model,'claude' if claude else ('opencode' if args==['acp'] else 'gemini')))
+            continue
         if 'fixture-delegation' in prompt and prompt.startswith('Act as commander'):
             assert model=='fixture-lead'
             exercise(server)

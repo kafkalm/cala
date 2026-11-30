@@ -31,7 +31,13 @@ impl Repository<'_> {
         let task = Self::task_on(&c, id)?;
         let quota_resume:bool=c.query_row("SELECT EXISTS(SELECT 1 FROM quota_wait WHERE task_id=?1 AND account=?2 AND resets_at<=unixepoch() AND ?3='quota-reset-'||resets_at||'-'||task_id)",params![id,change.account,change.request_id],|r|r.get(0))?;
         ensure!(
-            quota_resume || task.session.provider != change.provider || (change.provider=="codex" && change.account.as_ref().is_some_and(|v|v!=&task.session.account)),
+            quota_resume
+                || task.session.provider != change.provider
+                || (change.provider == "codex"
+                    && change
+                        .account
+                        .as_ref()
+                        .is_some_and(|v| v != &task.session.account)),
             "Agent is already selected"
         );
         ensure!(
@@ -64,14 +70,23 @@ impl Repository<'_> {
             [&task.topic_id],
             |r| r.get(0),
         )?;
-        let autonomy = if change.provider==task.session.provider { &task.autonomy } else {Provider::parse(&change.provider)?.default_mode()};
+        let autonomy = if change.provider == task.session.provider {
+            &task.autonomy
+        } else {
+            Provider::parse(&change.provider)?.default_mode()
+        };
         let prompt=change.prompt.as_deref().unwrap_or("Continue the original task from the recorded progress. Verify any interrupted operation before repeating it.");
         tx.execute(
             "UPDATE session_switches SET state='superseded' WHERE task_id=? AND state IN ('prepared','injected')",
             [id],
         )?;
         ensure!(tx.execute("UPDATE session_switches SET state='prepared' WHERE task_id=? AND request_id=? AND state='pending'",params![id,change.request_id])?==1,"Switch is no longer pending");
-        if let Some(account)=&change.account { tx.execute("UPDATE task_accounts SET account=?,next_account=NULL WHERE task_id=?",params![account,id])?; }
+        if let Some(account) = &change.account {
+            tx.execute(
+                "UPDATE task_accounts SET account=?,next_account=NULL WHERE task_id=?",
+                params![account, id],
+            )?;
+        }
         tx.execute("UPDATE sessions SET provider_name=?,provider_id=NULL,active_turn_id=NULL WHERE task_id=?",params![change.provider,id])?;
         tx.execute("INSERT INTO task_execution(task_id,model) VALUES(?,?) ON CONFLICT(task_id) DO UPDATE SET model=excluded.model",params![id,change.model])?;
         tx.execute(
@@ -245,7 +260,7 @@ mod tests {
         let change = Switch {
             request_id: "first".into(),
             provider: "claude".into(),
-            account:None,
+            account: None,
             model: None,
             prompt: Some("Review only".into()),
         };

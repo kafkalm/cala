@@ -7,7 +7,7 @@ import threading
 import time
 import uuid
 sys.dont_write_bytecode = True
-from delegation import exercise
+from delegation import exercise, radar_decision
 
 args = ['app-server', '--listen', 'stdio://']
 assert sys.argv[1:] in (args, args + ['-c', 'cli_auth_credentials_store="file"']), sys.argv
@@ -83,6 +83,10 @@ for line in sys.stdin:
         turn = f'turn-{turn_counter}'
         respond(req, {'turn': {'id':turn, 'status':'inProgress', 'items':[]}})
         event('turn/started', {'threadId':thread, 'turn':{'id':turn,'status':'inProgress','items':[]}})
+        if prompt.startswith('Triage product feedback'):
+            assert not server
+            complete(turn,text=radar_decision(prompt,model,'codex'))
+            continue
         if server and ('fixture-delegation' in prompt or 'fixture-managed-approval' in prompt):
             exercise(server, 'fixture-managed-approval' in prompt)
             complete(turn,text='Verified by commander')

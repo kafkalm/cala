@@ -1,0 +1,208 @@
+"""Real Core and SQLite, Project Agent CLI fixtures."""
+from concurrent.futures import ThreadPoolExecutor
+from contextlib import ExitStack, closing
+import json
+import os
+from pathlib import Path
+import select
+import sqlite3
+import socket
+import subprocess
+import tempfile
+import time
+import urllib.error
+import urllib.request
+
+ROOT = Path(__file__).resolve().parents[1]
+
+
+def wait_for(check):
+    for _ in range(150):
+        value = check()
+        if value:
+            return value
+        time.sleep(.1)
+    raise AssertionError('Timed out waiting for Radar')
+
+
+with tempfile.TemporaryDirectory() as directory, ExitStack() as stack:
+    with closing(socket.socket()) as sock:
+        sock.bind(('127.0.0.1', 0))
+        port = sock.getsockname()[1]
+    token = 'radar-test-only-' * 3
+    env = dict(os.environ, CALA_DATA_DIR=directory, CALA_LISTEN=f'127.0.0.1:{port}', CALA_TOKEN=token,
+               CALA_CLAUDE_BIN=str(ROOT/'scripts/fixtures/other_agent.py'),
+               CALA_GEMINI_BIN=str(ROOT/'scripts/fixtures/other_agent.py'),
+               CALA_OPENCODE_BIN=str(ROOT/'scripts/fixtures/other_agent.py'),
+               CALA_CODEX_BIN=str(ROOT/'scripts/fixtures/codex.py'))
+
+    env.pop('FEISHU_APP_ID',None)
+    env.pop('FEISHU_APP_SECRET',None)
+
+    def api(path, data=None, method=None, expected=200):
+        req = urllib.request.Request(f'http://127.0.0.1:{port}'+path,
+                                     data=None if data is None else json.dumps(data).encode(), method=method,
+                                     headers={'Authorization':'Bearer '+token, 'Content-Type':'application/json'})
+        try:
+            response = urllib.request.urlopen(req, timeout=5)
+        except urllib.error.HTTPError as e:
+            response = e
+        with response:
+            payload = json.load(response)
+            assert response.status == expected, (path, payload)
+            return payload
+
+    def start():
+        proc = subprocess.Popen([ROOT/'target/debug/cala-core'], env=env)
+        def stop():
+            if proc.poll() is None:
+                proc.terminate()
+                proc.wait(5)
+        stack.callback(stop)
+        def ready():
+            assert proc.poll() is None
+            try:
+                return api('/health')
+            except urllib.error.URLError:
+                return False
+        wait_for(ready)
+        return stop
+
+    stop = start()
+    google = '/v1/connectors/gmail'
+    assert api(google+'/accounts') == {'accounts': []}
+    api(google+'/finish', {'state':'unknown','code':'test'}, expected=400)
+    api(google+'/preview?address=test%40gmail.com', expected=400)
+    mail = '/v1/connectors/email'
+    assert api(mail+'/accounts') == {'accounts': []}
+    for domain, expected in [('gmail.com','imap.gmail.com'), ('yahoo.com','imap.mail.yahoo.com'), ('unknown.invalid',None), ('qq.com','imap.qq.com'), ('126.com','imap.126.com'), ('icloud.com','imap.mail.me.com'), ('fastmail.com','imap.fastmail.com')]:
+        assert api(mail+'/discover?address=a%40'+domain)['host'] == expected
+    outlook = api(mail+'/discover?address=test%40hotmail.com')
+    assert outlook['auth']=='oauth2' and not outlook['supported']
+    api(mail+'/accounts', {'address':'test@hotmail.com','password':'fixture'}, expected=400)
+    api(mail+'/accounts', {'address':'me@example.org','password':'fixture'}, expected=400)
+    api(mail+'/folders?address=a%40example.org', expected=400)
+    assert api(mail+'/accounts') == {'accounts': []}
+    p = '/v1/projects/inspiration/radar'
+    assert api(p)['auto_start'] is False
+    api(p+'/sources', {'kind':'feishu'}, expected=400)
+    api('/v1/connectors/feishu/bindings', {'project_id':'inspiration','kind':'chat','target':'oc_fixture'})
+    def radar(*args):
+        result = subprocess.run([ROOT/'target/debug/cala','radar',*args],
+                                capture_output=True, text=True, env=dict(env,CALA_URL=f'http://127.0.0.1:{port}'))
+        assert result.returncode == 0, result.stderr
+        return json.loads(result.stdout)
+    def group(*args):
+        return radar('feishu','add','inspiration',*args)['id']
+    scanners = '/v1/radar/scanners'
+    assert {s['channel']:s['concurrency'] for s in radar('scanners')['scanners']} == dict.fromkeys(['feishu','gmail','imap','reddit','x'],2)
+    assert radar('concurrency','imap','1')['concurrency'] == 1
+    bound=group()
+    assert radar('feishu','inspiration')['id'] == bound
+    assert group('oc_fixture') == bound
+    additional=group('oc_second')
+    assert additional != bound
+    assert {s['id'] for s in radar('feishu','list','inspiration')['sources']} == {additional,bound}
+    assert radar('feishu','remove','inspiration','oc_second')['removed'] == additional
+    assert [s['id'] for s in radar('feishu','list','inspiration')['sources']] == [bound]
+    api(p+'/sources/'+additional,{'enabled':True},'PATCH',expected=404)
+    assert group('oc_second') == additional
+    api(p+'/sources', {'kind':'email','account':'WORK','target':'INBOX'}, expected=400)
+    email = radar('email','add','inspiration','feedback@example.com','Feedback')['id']
+    assert radar('email','list','inspiration')['sources'][0]['account'] == 'feedback@example.com'
+    assert radar('email','remove','inspiration',email)['removed'] == email
+    api(p+'/sources', {'kind':'feishu','account':'different'}, expected=400)
+    for source_id in [bound,additional]:
+        api(p+'/sources/'+source_id,{'enabled':False},'PATCH')
+    def source(name):
+        return api(p+'/sources', {'kind':'push','target':name})['id']
+    a, b = source('first'), source('second')
+    def feed(source_id, key, text):
+        api(f'{p}/sources/{source_id}/messages', {'external_id':key,'text':text})
+    def finding(title, count):
+        return next((f for f in api(p)['findings'] if f['title']==title and f['evidence_count']==count), None)
+
+    api('/v1/projects/inspiration', {'default_model':'radar-codex'}, 'PATCH')
+    assert api(p)['running']
+    # Leave evidence queued before stop. It should survive a Core restart.
+    feed(a, 'paused', 'Thanks!')
+    for _ in range(2):
+        assert api(p+'/stop', {}) == {'running':False}
+    stop()
+    stop = start()
+    assert not api(p)['running']
+    assert next(s['concurrency'] for s in api(scanners)['scanners'] if s['channel']=='imap') == 1
+    api(f'{p}/sources/{a}/messages', {'external_id':'1','text':'Login failed'}, expected=409)
+    for _ in range(2):
+        assert api(p+'/start', {}) == {'running':True}
+    feed(a, '1', 'Login failed')
+    feed(a, '1', 'Login failed')
+    feed(b, '1', 'Cannot sign in')
+    feed(b, '2', 'Thanks!')
+    f = wait_for(lambda: finding('Login fails', 2))
+    path = p+'/findings/'+f['id']
+    assert len(api(p)['findings']) == 1 and f['status']=='pending'
+    assert len(api(path+'/evidence')['evidence']) == 2
+    api(path+'/archive', {})
+    api(p, {'auto_start':True}, 'PATCH')
+    feed(b, '3', 'Login still broken')
+    assert wait_for(lambda: finding('Login fails', 3))['status']=='archived'
+    api(path+'/start', {}, expected=409)
+    api(path+'/restore', {})
+    with ThreadPoolExecutor(2) as pool:
+        ids = list(pool.map(lambda _: api(path+'/start', {})['topic_id'], range(2)))
+    assert ids[0] == ids[1]
+    feed(a, '4', 'Please add PDF export')
+    wait_for(lambda: (finding('Export as PDF', 1) or {}).get('topic_id'))
+    feed(b, '4', 'Login fails again')
+    assert wait_for(lambda: finding('Login fails', 4))['topic_id'] == ids[0]
+    assert len(api('/v1/snapshot')['topics']) == 2
+    stop()
+    start()
+    assert api(path+'/start', {})['topic_id'] == ids[0]
+    assert len(api('/v1/snapshot')['tasks']) == 2
+    assert any(e['kind']=='radar.feedback' for e in api('/v1/events')['events'])
+    for provider in ['claude','opencode','gemini']:
+        api('/v1/projects/inspiration', {'default_provider':provider,'default_model':'radar-'+provider}, 'PATCH')
+        previous = finding('Login fails', 4 + ['claude','opencode','gemini'].index(provider))
+        feed(a, provider, 'Login failed')
+        wait_for(lambda: finding('Login fails', previous['evidence_count']+1))
+    # Each slow mailbox has its own local endpoint. Hold the TLS handshakes
+    # open to check actual concurrency, not just how many tasks were scheduled.
+    listeners = []
+    config = {}
+    source_ids = []
+    for k in range(3):
+        server = stack.enter_context(socket.socket())
+        server.bind(('127.0.0.1',0))
+        server.listen()
+        server.settimeout(5)
+        listeners.append(server)
+        address = f'local{k}@test.invalid'
+        config[address] = dict(host='127.0.0.1',port=server.getsockname()[1],password='fixture')
+        source_ids.append(api(p+'/sources',dict(kind='email',target='INBOX',account=address))['id'])
+    (Path(directory)/'imap.json').write_text(json.dumps(config))
+    with closing(sqlite3.connect(Path(directory)/'cala.sqlite')) as db:
+        db.executemany('UPDATE radar_sources SET since=0 WHERE id=?',[(s,) for s in source_ids])
+        db.commit()
+    first = stack.enter_context(listeners[0].accept()[0])
+    assert not select.select(listeners,[],[],0.25)[0]
+    radar('concurrency','imap','2')
+    second = stack.enter_context(listeners[1].accept()[0])
+    assert not select.select(listeners,[],[],0.25)[0]
+    # A different channel can finish a scan while both IMAP slots are occupied.
+    isolated = api(p+'/sources',dict(kind='feishu',target='oc_local_fixture'))['id']
+    with closing(sqlite3.connect(Path(directory)/'cala.sqlite')) as db:
+        db.execute("UPDATE radar_sources SET since=0 WHERE id=?", [isolated])
+        db.commit()
+    wait_for(lambda: any(s['id']==isolated and s['error'] for s in api(p)['sources']))
+    radar('concurrency','imap','1')
+    second.close()
+    assert not select.select(listeners,[],[],0.4)[0]
+    first.close()
+    third = stack.enter_context(listeners[2].accept()[0])
+    api(p+'/stop',{})
+    third.close()
+    time.sleep(.3)
+    assert next(s for s in api(p)['sources'] if s['id']==source_ids[2])['error'] is None
+    print('PASS: Project Radar, cross-source evidence, duplicate delivery, archive/restore, concurrent and automatic start, same Topic after restart')

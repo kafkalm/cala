@@ -129,5 +129,19 @@ test('QR setup provisions the manifest, keeps credentials on Host, resumes same 
     if(process.platform!=='win32')assert.equal((await stat(join(dir,'feishu-account.json'))).mode&0o777,0o600);
     assert.ok(!(await readFile(join(dir,'feishu-status.json'),'utf8')).includes('test-secret'));
     await configure(dir,{},register,apiFor);assert.equal(calls,1);
+    assert.ok(!manifest.scopes.tenant.includes('im:message.group_msg'));
+    const upgrade=async opts=>{
+      calls++;
+      assert.equal(opts.appId,'cli_test');
+      assert.ok(!opts.createOnly);
+      manifest=opts.addons;
+      assert.ok(manifest.scopes.tenant.includes('im:message.group_msg'));
+      assert.ok(manifest.scopes.tenant.includes('im:message:readonly'));
+      return {client_id:'cli_test'};
+    };
+    const upgraded=await configure(dir,{CALA_FEISHU_RADAR:'1'},upgrade,apiFor);
+    assert.equal(upgraded.radar_history_granted,true);
+    await configure(dir,{CALA_FEISHU_RADAR:'1'},upgrade,apiFor);
+    assert.equal(calls,2);
   }finally{await rm(dir,{recursive:true,force:true})}
 });

@@ -105,19 +105,29 @@ impl Repository<'_> {
     ) -> Result<(String, serde_json::Value, Work)> {
         let mut conn = self.0.lock().unwrap();
         let tx = conn.transaction()?;
-        let mut topic = Self::insert(&tx, input)?;
-        let mut task = Self::entry_on(&tx, &topic.id, worker, data)?;
-        let work = Tasks::claim_on(&tx, &task.id, None, false)?;
-        task.status = "running".into();
-        topic.entry_task_id = Some(task.id.clone());
-        let response = serde_json::json!({"topic":topic,"task":task});
+        let result = Self::start_on(&tx, input, worker, data)?;
         if let Some(key) = key {
             tx.execute(
                 "UPDATE peer_operations SET status=200,result=? WHERE id=?",
-                params![serde_json::to_vec(&response)?, key],
+                params![serde_json::to_vec(&result.1)?, key],
             )?;
         }
         tx.commit()?;
+        Ok(result)
+    }
+
+    pub(crate) fn start_on(
+        tx: &rusqlite::Transaction<'_>,
+        input: &NewTopic,
+        worker: &AgentChoice,
+        data: &std::path::Path,
+    ) -> Result<(String, serde_json::Value, Work)> {
+        let mut topic = Self::insert(tx, input)?;
+        let mut task = Self::entry_on(tx, &topic.id, worker, data)?;
+        let work = Tasks::claim_on(tx, &task.id, None, false)?;
+        task.status = "running".into();
+        topic.entry_task_id = Some(task.id.clone());
+        let response = serde_json::json!({"topic":topic,"task":task});
         Ok((task.id, response, work))
     }
 

@@ -198,7 +198,8 @@ mod tests {
         let task = db.tasks().create(&spec(), None).unwrap();
         {
             let c = db.0.lock().unwrap();
-            c.execute_batch("DROP TABLE schema_migrations; DROP TABLE delegations;").unwrap();
+            c.execute_batch("DROP TABLE schema_migrations; DROP TABLE delegations;")
+                .unwrap();
             c.execute_batch(include_str!("../migrations/005_delegations.sql"))
                 .unwrap();
             c.execute(
