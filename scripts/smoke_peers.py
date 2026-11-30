@@ -215,6 +215,7 @@ def exercise(tmp, stack):
     assert json.loads(launched.stdout)['topic']['title'] == 'CLI launch'
 
 
-with tempfile.TemporaryDirectory() as tmp, ExitStack() as stack:
-    exercise(Path(tmp), stack)
-print('PASS: peer pairing, lost response, idempotency, remote approval, restart, offline cache')
+if __name__ == '__main__':
+    with tempfile.TemporaryDirectory() as tmp, ExitStack() as stack:
+        exercise(Path(tmp), stack)
+    print('PASS: peer pairing, lost response, idempotency, remote approval, restart, offline cache')

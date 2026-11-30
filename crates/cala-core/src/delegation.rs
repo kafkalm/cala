@@ -198,7 +198,7 @@ mod tests {
         let task = db.tasks().create(&spec(), None).unwrap();
         {
             let c = db.0.lock().unwrap();
-            c.execute_batch("DROP TABLE delegations;").unwrap();
+            c.execute_batch("DROP TABLE schema_migrations; DROP TABLE delegations;").unwrap();
             c.execute_batch(include_str!("../migrations/005_delegations.sql"))
                 .unwrap();
             c.execute(
@@ -214,6 +214,7 @@ mod tests {
         }
         drop(db);
         let db = Db::open(&path, dir.path()).unwrap();
+        db.tasks().recover().unwrap();
         assert_eq!(
             db.assignment(commander, "key").unwrap()["session_id"],
             task.session.id
@@ -271,6 +272,7 @@ mod tests {
         );
         drop(db);
         let db = Db::open(&path, dir.path()).unwrap();
+        db.tasks().recover().unwrap();
         assert_eq!(
             db.dispatch_task(&commander_id, &first).unwrap()["status"],
             "interrupted"

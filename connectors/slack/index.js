@@ -15,8 +15,20 @@ const installation=identity.team_id+'-'+identity.bot_id;
 const data=resolve(process.env.CALA_DATA_DIR||'.cala');
 mkdirSync(data,{recursive:true});
 const state=openState(join(data,'slack-'+installation+'.sqlite'));
-const {cala}=clients(process.env,data);
-const chat=new SlackChat(cala,app.client,state,installation);
+const {cala:host}=clients(process.env,data);
+const account=process.env.CALA_SLACK_ACCOUNT || 'default';
+async function cala(path,...args){
+  const result=await host(path,...args);
+  if(path==='/v1/snapshot')result.projects=result.projects.filter(p=>!p.slack_connections || p.slack_connections.includes(account));
+  return result;
+}
+const chat=new SlackChat(cala,app.client,state,installation,account);
+chat.connection={platform:'slack',account};
+for(const binding of state.get('channels')||[]){
+  const bound=(await cala('/v1/connectors/slack/bindings')).bindings;
+  if(!bound.some(b=>b.project_id===binding.project_id))await chat.bind(binding.project_id,binding.target);
+}
+state.set('channels',[]);
 app.event('app_mention',async({body,event})=>{
   if(body.team_id!==identity.team_id||event.user!==SLACK_OWNER_ID)return;
   const text=(event.text||'').replaceAll('<@'+identity.user_id+'>','').trim();

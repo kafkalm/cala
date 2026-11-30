@@ -2,6 +2,7 @@ mod acp;
 mod claude;
 mod codex;
 pub(crate) mod models;
+pub(crate) mod accounts;
 pub mod stdio;
 // Provider-specific wire protocols. The session runner consumes common lifecycle frames.
 use self::stdio::{Protocol, Rpc, RpcRejected};
@@ -86,6 +87,7 @@ impl Agent {
         saved: Option<&str>,
         model: Option<&str>,
         worker_tool: Option<Value>,
+        mut env: Vec<(String,String)>,
     ) -> Result<Self> {
         let binary = if kind == Provider::Codex {
             codex_binary.into()
@@ -96,7 +98,7 @@ impl Agent {
         let thread = saved
             .map(str::to_owned)
             .unwrap_or_else(|| Uuid::new_v4().to_string());
-        let mut env = vec![];
+
         let mut args: Vec<String> = match kind {
             Provider::Codex => vec!["app-server".into(), "--listen".into(), "stdio://".into()],
             Provider::Claude => {
@@ -153,6 +155,7 @@ impl Agent {
                 ]);
             }
         }
+        if kind==Provider::Codex && !env.is_empty(){args.extend(["-c".into(),"cli_auth_credentials_store=\"file\"".into()]);}
         let rpc = Rpc::spawn(&binary, cwd, &args, &env, kind.protocol())?;
         Ok(Self {
             kind,
@@ -238,6 +241,7 @@ impl Agent {
             _=>bail!("Unsupported adapter operation: {method}"),
         }
     }
+    pub async fn terminate(&mut self) -> Result<()> {self.rpc.terminate().await}
     pub async fn send(&mut self, frame: Value) -> Result<()> {
         if self.kind == Provider::Codex {
             return self.rpc.send(frame).await;

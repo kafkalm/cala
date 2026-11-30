@@ -1,3 +1,4 @@
+INSERT OR IGNORE INTO projects(id,name,workdir) VALUES ('inspiration','Inspiration',:inspiration);
 CREATE TABLE IF NOT EXISTS spaces (
     id TEXT PRIMARY KEY,
     name TEXT NOT NULL,

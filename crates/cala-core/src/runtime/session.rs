@@ -15,6 +15,7 @@ use tokio::sync::{mpsc, oneshot, watch};
 pub type Sessions = Mutex<HashMap<String, mpsc::Sender<Control>>>;
 pub enum Action {
     Start(String),
+    Switch(crate::task::handoff::Switch),
     Steer {
         prompt: String,
         expected: Option<String>,
@@ -43,32 +44,46 @@ struct Session {
     pending: HashMap<String, Pending>,
     started: Option<Instant>,
     summary: String,
+    selected_model:Option<String>,
+    reset_at:Option<i64>,
 }
 
 pub async fn run(
     app: Arc<App>,
     task: String,
     work: (String, String, String, Option<String>),
-    rx: mpsc::Receiver<Control>,
+    mut rx: mpsc::Receiver<Control>,
     mut shutdown: watch::Receiver<bool>,
 ) {
-    let result = tokio::select! {
-        result = serve(app.clone(),task.clone(),work,rx) => result,
+    let result: Result<()> = tokio::select! {
+        result = async {
+            let mut work = work;
+            let mut initial = None;
+            let mut exhausted=HashMap::new();
+            loop {
+                work = match serve(app.clone(), task.clone(), work, &mut rx, initial.take(), &mut exhausted).await {
+                    Ok(next)=>next, Err(error)=>break Err(error)
+                };
+                initial = Some(work.1.clone());
+            }
+
+        } => result,
         _ = shutdown.wait_for(|value| *value) => Err(anyhow!("Host shutting down")),
     };
     // Match launch's lock order; no new claim can race this runtime's final state write.
     let mut sessions = app.sessions.lock().unwrap();
     sessions.remove(&task);
-    let status = if *shutdown.borrow() {
-        "interrupted"
-    } else {
-        "failed"
-    };
+    if let Err(error) = app.db.tasks().abort_pending_switch(&task) {
+        eprintln!("Cannot settle agent switch: {error}");
+    }
+    if *shutdown.borrow() {
+        return;
+    }
     if let Err(error) = result {
-        if let Err(error) = app
-            .db
-            .tasks()
-            .finish(&task, status, json!({"error":error.to_string()}))
+        if let Err(error) =
+            app.db
+                .tasks()
+                .finish(&task, "failed", json!({"error":error.to_string()}))
         {
             eprintln!("Cannot persist runtime failure: {error}");
         }
@@ -79,8 +94,10 @@ async fn serve(
     app: Arc<App>,
     task: String,
     (cwd, _, sandbox, provider): (String, String, String, Option<String>),
-    mut rx: mpsc::Receiver<Control>,
-) -> Result<()> {
+    rx: &mut mpsc::Receiver<Control>,
+    initial: Option<String>,
+    exhausted:&mut HashMap<String,Option<i64>>,
+) -> Result<crate::task::handoff::Work> {
     let task_data = app.db.tasks().get_task(&task)?;
     let kind = Provider::parse(&task_data.session.provider)?;
     let cwd = match &task_data.worktree {
@@ -88,7 +105,8 @@ async fn serve(
         None => cwd,
     };
     let model = task_data.session.model.as_deref();
-    let bridge = if task_data.orchestrate && app.db.root_flow(&task)?.is_some() {
+    let commander = task_data.orchestrate && app.db.root_flow(&task)?.is_some();
+    let bridge = if commander {
         Some(crate::worker_tool::Bridge::start(app.clone(), task.clone()).await?)
     } else {
         None
@@ -99,7 +117,8 @@ async fn serve(
         &cwd,
         provider.as_deref(),
         model,
-        bridge.as_ref().map(|b| b.config.clone()),
+        bridge.as_ref().map(|bridge| bridge.config.clone()),
+        if kind==Provider::Codex {crate::providers::accounts::profile_env(&app,&task_data.session.account)} else {vec![]},
     )?;
     rpc.request("initialize",json!({"clientInfo":{"name":"cala","version":env!("CARGO_PKG_VERSION")},"capabilities":{"experimentalApi":true}})).await?;
     rpc.send(json!({"method":"initialized"})).await?;
@@ -114,6 +133,7 @@ async fn serve(
         "thread/start"
     };
     let result = rpc.request(method, params).await?;
+    let selected_model = result["model"].as_str().or(model).map(str::to_owned);
     let thread = result["thread"]["id"]
         .as_str()
         .context("Missing provider thread ID")?
@@ -136,22 +156,51 @@ async fn serve(
         pending: HashMap::new(),
         started: None,
         summary: String::new(),
+        selected_model,reset_at:None,
     };
+    if let Some(prompt) = initial {
+        if let Err(error)=session.start(prompt,commander).await {
+            if !quota_rejection(kind,&error){return Err(error)}
+            if let Some(work)=session.usage_limit(exhausted).await?{return Ok(work)}
+        }
+    }
     let mut tick = tokio::time::interval(Duration::from_millis(200));
     loop {
         tokio::select! {
             frame=session.rpc.next()=> {
                 let frame=frame?;
+                if frame["method"]=="account/rateLimits/updated" {
+                    let limits=&frame["params"]["rateLimits"];
+                    if limits["limitId"].as_str().is_none_or(|id|id=="codex"){
+                        if let Some(time)=crate::providers::accounts::resets_at(limits){session.reset_at=Some(time);}
+                    }
+                }
+                let turn=&frame["params"]["turn"];
+                let limited=kind==Provider::Codex && frame["method"]=="turn/completed" && frame["params"]["threadId"]==session.thread && session.turn.is_some() && turn["id"].as_str()==session.turn.as_deref() && turn["status"]=="failed" && turn["error"]["codexErrorInfo"]=="usageLimitExceeded";
+                if limited {
+                    session.app.db.tasks().event(&session.task,"provider",frame.clone())?;
+                    if let Some(work)=session.usage_limit(exhausted).await?{return Ok(work)}
+                    continue;
+                }
                 session.frame(frame).await?;
             },
             control=rx.recv()=> {
                 let control=control.context("Session command channel closed")?;
+                if matches!(control.action,Action::Start(_) | Action::Switch(_)){exhausted.clear();}
                 let is_start=matches!(control.action,Action::Start(_));
-                let action=match control.action{
-                    Action::Start(prompt) if bridge.is_some()=>Action::Start(format!("Act as commander. Use create_task for independent assignments. To revise a worker result, use rework_task with the task_id from that result and the new instructions. Review worker results before reporting completion.\n\n{prompt}")),
-                    other=>other,
+                let result=match control.action {
+                    Action::Switch(change)=>{
+                        session.rpc.terminate().await?;
+                        return session.app.db.tasks().apply_switch(&session.task,&change);
+                    }
+                    Action::Start(prompt)=>session.start(prompt,commander).await,
+                    action=>session.control(action).await,
                 };
-                let result=session.control(action).await;
+                if is_start && result.as_ref().is_err_and(|e|quota_rejection(kind,e)){
+                    if let Some(reply)=control.reply{let _=reply.send(Ok(json!({"limited":true})));}
+                    if let Some(work)=session.usage_limit(exhausted).await?{return Ok(work)}
+                    continue;
+                }
                 // A provider rejection is definitive; transport errors are ambiguous and end the runtime.
                 let fatal=result.as_ref().err().filter(|e|e.downcast_ref::<ClientError>().is_none() && e.downcast_ref::<RpcRejected>().is_none()).map(ToString::to_string);
                 if is_start {
@@ -162,15 +211,82 @@ async fn serve(
             },
             _=tick.tick()=> {
                 // Human review time is not execution time. Reset the budget after the last answer.
-                if bridge.is_some() && session.started.is_some() && session.app.db.awaiting_worker(&session.task)? {session.started=Some(Instant::now());}
+                if commander && session.started.is_some() && session.app.db.awaiting_worker(&session.task)? {session.started=Some(Instant::now());}
                 if session.pending.is_empty() && session.started.is_some_and(|at|at.elapsed().as_secs()>=session.app.timeout) { bail!("Execution timed out"); }
             }
         }
     }
 }
+fn quota_rejection(provider:Provider,error:&anyhow::Error)->bool {
+    provider==Provider::Codex && error.downcast_ref::<RpcRejected>().is_some_and(|e|e.0["data"]["codexErrorInfo"]=="usageLimitExceeded"||e.0["data"]["code"]=="usage_limit_reached")
+}
 impl Session {
+    async fn usage_limit(&mut self,exhausted:&mut HashMap<String,Option<i64>>)->Result<Option<crate::task::handoff::Work>> {
+        let task=self.app.db.tasks().get_task(&self.task)?;
+        exhausted.insert(task.session.account.clone(),self.reset_at);
+        if let Some(change)=crate::providers::accounts::fallback(&self.app,&task,self.selected_model.as_deref(),exhausted).await?{
+            self.rpc.terminate().await?;
+            return self.app.db.tasks().apply_switch(&self.task,&change).map(Some)
+        }
+        let now=std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH)?.as_secs() as i64;
+        let retry=exhausted.iter().filter_map(|(id,time)|time.filter(|t|*t>now).map(|t|(id.as_str(),t))).min_by_key(|(_,t)|*t);
+        self.app.db.tasks().pause_for_quota(&self.task,self.selected_model.as_deref(),retry)?;
+        self.turn=None;self.pending.clear();self.started=None;
+        Ok(None)
+    }
+
+    async fn start(&mut self, prompt: String, commander: bool) -> Result<Value> {
+        let mut input = prompt;
+        if let Some(records) = self.app.db.tasks().handoff(&self.task)? {
+            let guide="Earlier session history follows. Use read_session_history for omitted records. Check the workspace before repeating interrupted actions.";
+            let mut injected = false;
+            if self.rpc.kind == Provider::Codex {
+                let mut items = vec![
+                    json!({"type":"message","role":"user","content":[{"type":"input_text","text":guide}]}),
+                ];
+                for record in &records {
+                    let assistant = matches!(
+                        record["role"].as_str(),
+                        Some("assistant" | "assistant_delta")
+                    );
+                    let text = if assistant || record["role"] == "user" {
+                        record["text"].clone()
+                    } else {
+                        json!(record.to_string())
+                    };
+                    items.push(json!({"type":"message","role":if assistant{"assistant"}else{"user"},"content":[{"type":if assistant{"output_text"}else{"input_text"},"text":text}]}));
+                }
+                match self
+                    .rpc
+                    .request(
+                        "thread/inject_items",
+                        json!({"threadId":self.thread,"items":items}),
+                    )
+                    .await
+                {
+                    Ok(_) => {
+                        self.app.db.tasks().history_injected(&self.task)?;
+                        injected = true;
+                    }
+                    Err(error) if error.downcast_ref::<RpcRejected>().is_some() => {}
+                    Err(error) => return Err(error),
+                }
+            }
+            if !injected {
+                input = format!(
+                    "{guide}\n{}\n\nCurrent request:\n{input}",
+                    serde_json::to_string(&records)?
+                );
+            }
+        }
+        if commander {
+            input=format!("Act as commander. Use create_task for independent assignments in this Topic. Use rework_task with the original task_id for revisions. Review worker results before reporting completion.\n\n{input}");
+        }
+        self.control(Action::Start(input)).await
+    }
     async fn control(&mut self, action: Action) -> Result<Value> {
         match action {
+            Action::Switch(_) => unreachable!("Handled by runtime supervisor"),
             Action::Start(prompt) => {
                 if self.turn.is_some() {
                     return Err(client("A turn is already active"));

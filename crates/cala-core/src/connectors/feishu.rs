@@ -7,6 +7,7 @@ use serde::{Deserialize, Serialize};
 pub(crate) struct Binding {
     #[serde(default)]
     pub project_id: String,
+    pub account: Option<String>,
     pub space_id: Option<String>,
     pub kind: String,
     pub target: String,
@@ -16,12 +17,13 @@ impl Db {
     pub(crate) fn feishu_bindings(&self, account: Option<&str>) -> Result<Vec<Binding>> {
         let conn = self.0.lock().unwrap();
         let mut stmt = conn.prepare(
-            "SELECT b.project_id,b.kind,b.target,b.base_space FROM (SELECT project_id,kind,target,NULL AS base_space FROM feishu_bindings
-             UNION ALL SELECT s.inspiration_id,'base',b.target,b.space_id FROM feishu_space_bases b JOIN spaces s ON s.id=b.space_id) b JOIN space_projects sp ON sp.project_id=b.project_id JOIN spaces s ON s.id=sp.space_id LEFT JOIN feishu_binding_accounts a ON a.kind=b.kind AND a.target=b.target WHERE ?1 IS NULL OR (s.feishu_account=?1 AND COALESCE(a.account,'default')=?1)",
+            "SELECT b.project_id,b.kind,b.target,b.base_space,COALESCE(a.account,'default') FROM (SELECT project_id,kind,target,NULL AS base_space FROM feishu_bindings
+             UNION ALL SELECT s.inspiration_id,'base',b.target,b.space_id FROM feishu_space_bases b JOIN spaces s ON s.id=b.space_id) b JOIN space_projects sp ON sp.project_id=b.project_id JOIN spaces s ON s.id=sp.space_id LEFT JOIN feishu_binding_accounts a ON a.kind=b.kind AND a.target=b.target WHERE ?1 IS NULL OR ((s.feishu_connections IS NULL OR ?1 IN (SELECT value FROM json_each(s.feishu_connections))) AND COALESCE(a.account,'default')=?1)",
         )?;
         let rows = stmt.query_map([account], |row| {
             Ok(Binding {
                 project_id: row.get(0)?,
+                account: row.get(4)?,
                 kind: row.get(1)?,
                 target: row.get(2)?,
                 space_id: row.get(3)?,
@@ -52,7 +54,8 @@ impl Db {
                 |r| r.get(0),
             )?,
         };
-        tx.execute("INSERT INTO feishu_binding_accounts SELECT ?1,?2,feishu_account FROM spaces WHERE id=?3 ON CONFLICT(kind,target) DO UPDATE SET account=excluded.account",params![b.kind,b.target,space])?;
+        let account:String=tx.query_row("SELECT COALESCE(?2,feishu_account) FROM spaces WHERE id=?1 AND (feishu_connections IS NULL OR COALESCE(?2,feishu_account) IN (SELECT value FROM json_each(feishu_connections)))",params![space,b.account],|r|r.get(0))?;
+        tx.execute("INSERT INTO feishu_binding_accounts VALUES (?1,?2,?3) ON CONFLICT(kind,target) DO UPDATE SET account=excluded.account",params![b.kind,b.target,account])?;
         if b.kind == "base" {
             tx.execute("DELETE FROM feishu_bindings WHERE kind='base' AND target=?1 AND project_id IN (SELECT project_id FROM space_projects WHERE space_id=?2)",params![b.target,space])?;
             let legacy: bool = tx.query_row(

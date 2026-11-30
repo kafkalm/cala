@@ -3,15 +3,35 @@ import {card,button,approval,answerText} from '../feishu/cards.js';
 
 export class Conversation {
   constructor(cala,state,installation){Object.assign(this,{cala,state});this.routes=new Routes(cala,state,installation)}
+  async remoteChannels(){
+    const stored=await this.cala('/v1/connector-channels?platform='+this.connection.platform+'&account='+encodeURIComponent(this.connection.account));
+    const {host_id:owner}=await this.cala('/v1/pairing/host');
+    const {peers}=await this.cala('/v1/peers');
+    const remote=await Promise.all(peers.filter(p=>p.state==='online').map(async p=>{
+      try{
+        const list=await this.routes.request(p.host_id,'external-channels?host='+encodeURIComponent(owner)+'&platform='+this.connection.platform+'&account='+encodeURIComponent(this.connection.account));
+        return list.map(b=>({...b,host:p.host_id}));
+      }catch{return []}
+    }));
+    return [...stored,...remote.flat()];
+  }
   welcome(chat){
     return this.show(chat,'welcome',card('连接 Cala 项目','选择此群对应的项目',[button('绑定 Project',{op:'choose'})]));
   }
   async input(chat,text,parent,id,action){
     const snap=await this.cala('/v1/snapshot');
     const all=await this.bindings();
-    const project=all.find(b=>b.kind==='chat'&&b.target===chat)?.project_id;
+    const bound=all.find(b=>b.kind==='chat'&&b.target===chat)?.project_id;
+    let project=snap.projects.some(p=>p.id===bound)?bound:undefined;
     const ref=this.state.get('message:'+chat+':'+parent)||this.state.get('message:'+parent)||{};
     if(ref.chat && ref.chat!==chat)throw Error('此卡属于其他项目群');
+    let direct;
+    if(this.connection && (ref.direct||!project)){
+      const bindings=await this.remoteChannels();
+      direct=bindings.find(b=>b.target===chat && (!ref.host||b.host===ref.host) && (!ref.anchor||b.project_id===ref.anchor));
+      if(ref.direct&&!direct)throw Error('设备与项目的绑定已失效');
+      if(direct)project=direct.project_id;
+    }
     const info=(message,buttons=[])=>this.show(chat,'result:'+id,card('Cala',message,buttons));
     const bind=async p=>{
       if(!snap.projects.some(x=>x.id===p))throw Error('项目不存在');
@@ -22,6 +42,7 @@ export class Conversation {
     };
     if(action?.op==='bind')return bind(action.project);
     if(text==='解除绑定' && project){
+      if(direct)throw Error('请在 Cala 项目设置解除此绑定');
       await this.unbind(project);
       return info('已解除群绑定');
     }
@@ -31,8 +52,8 @@ export class Conversation {
     if(action && !ref.chat)throw Error('卡片不属于当前群或已失效');
     if(!project)return this.welcome(chat);
     if(ref.anchor && ref.anchor!==project)throw Error('此卡所属项目已解绑');
-    if(ref.draft && action)return this.editDraft(chat,project,ref.draft,action);
-    const host=ref.host||'local', target=this.routes.project(project,host);
+    if(ref.draft && action)return this.editDraft(chat,project,ref.draft,action,direct);
+    const host=direct?.host||ref.host||'local', target=direct?.project_id||this.routes.project(project,host);
     if(!target)throw Error('设备与项目的绑定已失效');
     const source=host==='local'?snap:await this.routes.request(host,'snapshot');
     const topics=source.topics.filter(t=>t.project_id===target);
@@ -40,6 +61,11 @@ export class Conversation {
     const topic=topics.find(t=>t.id===ref.topic);
     const req=source.requests.find(r=>r.id===ref.request&&r.task_id===task?.id);
     const send=(path,body)=>this.routes.write(host,path,body,[chat,id]);
+    if(action?.op==='replyTask'){
+      const selected=source.tasks.find(t=>t.id===action.task&&t.topic_id===topic?.id);
+      if(!selected||!ref.reply)throw Error('目标任务已变更');
+      return send('tasks/'+selected.id+'/reply',{prompt:ref.reply});
+    }
     if(action && !['run','stop','resume','answer'].includes(action.op))throw Error('未知操作');
     if(this.supportsBase && text.startsWith('接入表格 ')){
       await this.attachBase(text.slice(5).trim(),snap.projects.find(p=>p.id===project).space_id);
@@ -62,6 +88,11 @@ export class Conversation {
       const t=await send('tasks',{topic_id:topic.id,title:prompt.slice(0,100),prompt});
       return send('tasks/'+t.id+'/run',{});
     }
+    if(this.connection?.platform==='slack' && topic && !task && text && !action){
+      const tasks=source.tasks.filter(t=>t.topic_id===topic.id);
+      if(tasks.length===1)return send('tasks/'+tasks[0].id+'/reply',{prompt:text});
+      if(tasks.length>1)return this.show(chat,'reply:'+id,card('继续哪个任务？',text,tasks.map(t=>button(t.title,{op:'replyTask',task:t.id}))),{...ref,reply:text},parent);
+    }
     if(task){
       if(!text)throw Error('请输入追加内容');
       return send('tasks/'+task.id+'/reply',{prompt:text});
@@ -69,15 +100,15 @@ export class Conversation {
     if(!text) return info('请 @我发送目标，或回复 Topic 卡并输入「运行 具体任务」。');
     const draftId=qualified(chat,id);
     if(!this.state.get('draft:'+draftId)){
-      const host=this.state.get('preferred:'+project)||'local';
+      const host=direct?.host||this.state.get('preferred:'+project)||'local';
       this.state.set('draft:'+draftId,{anchor:project,title:text,host});
     }
-    return this.editDraft(chat,project,draftId);
+    return this.editDraft(chat,project,draftId,undefined,direct);
   }
-  async editDraft(chat,anchor,id,action){
+  async editDraft(chat,anchor,id,action,direct){
     const key='draft:'+id,draft=this.state.get(key);
     if(!draft||draft.anchor!==anchor)throw Error('此草稿所属项目已变更');
-    const display=(content)=>this.show(chat,'draft:'+id,content,{draft:id,anchor});
+    const display=(content)=>this.show(chat,'draft:'+id,content,{draft:id,anchor,...(direct?{direct:true,host:direct.host}:{})});
     if(draft.done)return display(card(draft.title,draft.start?'已创建并开始':'已保存'));
     const devices=await this.routes.devices();
     const device=host=>devices.find(d=>d.host_id===host);
@@ -89,7 +120,7 @@ export class Conversation {
       this.state.set(key,draft);
     }
     const host=draft.host;
-    let project=this.routes.project(anchor,host);
+    let project=direct?.project_id||this.routes.project(anchor,host);
     if(!project && device(host)){
       const {projects}=await this.routes.request(host,'snapshot');
       if(action?.op==='project'&&action.host===host&&projects.some(p=>p.id===action.project)){
@@ -130,14 +161,14 @@ export class Conversation {
     }
     return display(card(draft.title,'执行设备 · '+(device(host)?.name||'已解绑')+(draft.orchestrate?' · 指挥执行':' · 直接执行'),[
       ...(!device(host)?[]:[button('创建并开始',{op:'start',host,project}),button('仅保存',{op:'save',host,project})]),
-      button('换设备',{op:'devices'}),button(draft.orchestrate?'改为直接执行':'改为指挥执行',{op:'mode',orchestrate:!draft.orchestrate}),
-      ...((this.state.get('preferred:'+anchor)||'local')===host?[]:[button('设为群默认设备',{op:'prefer',host,project})])]));
+      ...(direct?[]:[button('换设备',{op:'devices'})]),button(draft.orchestrate?'改为直接执行':'改为指挥执行',{op:'mode',orchestrate:!draft.orchestrate}),
+      ...(direct||(this.state.get('preferred:'+anchor)||'local')===host?[]:[button('设为群默认设备',{op:'prefer',host,project})])]));
   }
-  async sync({project_id:anchor,target:chat},snap,host='local'){
-    const project_id=this.routes.project(anchor,host);
+  async sync({project_id:anchor,target:chat},snap,host='local',direct=false){
+    const project_id=direct?anchor:this.routes.project(anchor,host);
     const key=id=>qualified(host,id);
     for(const topic of snap.topics.filter(t=>t.project_id===project_id)){
-      const ref={topic:topic.id,anchor,host};
+      const ref={topic:topic.id,anchor,host,...(direct?{direct:true}:{})};
       const root=await this.show(chat,'topic:'+key(topic.id),card(topic.title,'回复「@机器人 运行 具体任务」可自定义要求。',[button('运行任务',{op:'run'})]),ref);
       for(const task of snap.tasks.filter(t=>t.topic_id===topic.id)){
         const active=['running','needs_input','waiting_for_approval'].includes(task.status);

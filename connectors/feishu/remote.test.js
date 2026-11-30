@@ -90,3 +90,30 @@ test('connector hosting is local, setup responses omit Slack secrets, and disabl
   await mini.cala('/v1/connectors/feishu/setup',undefined,'DELETE');
   assert.equal((await mini.cala('/v1/connectors/feishu/setup')).phase,'idle');
 });
+
+test('a task created on the execution host publishes to a selected connection on its peer',async t=>{
+  const owner=await start(t),executor=await start(t);
+  const pair=async(from,to,name)=>{
+    const {qr_payload}=await to.cala('/v1/pairing/invites',{local_url:to.url});
+    return (await from.cala('/v1/peers',{name,device_name:'Test',qr_payload})).host_id;
+  };
+  const ownerId=await pair(executor,owner,'Mini'),host=await pair(owner,executor,'Book');
+  const catalog=await executor.cala('/v1/hosts/'+ownerId+'/connection-catalog');
+  assert.equal(catalog.host_id,ownerId);
+  const account=catalog.feishu[0].id, connection=ownerId+'/'+account;
+  const space=await executor.cala('/v1/spaces',{name:'Work'});
+  const project=await executor.cala('/v1/projects',{space_id:space.id,name:'Mobile'});
+  await executor.cala('/v1/connector-channels',{host:'',project:project.id,space:space.id,platform:'feishu',account:connection,target:'oc_fixture'});
+  const {topic}=await executor.cala('/v1/topics/start',{project_id:project.id,title:'Green build',prompt:'hello'});
+  const state=openState(':memory:');let n=0;
+  const chat=new Chat(owner.cala,async()=>({message_id:String(++n)}),state,'fake');
+  chat.connection={platform:'feishu',account};
+  const snap=await owner.cala('/v1/snapshot');
+  await syncBindings(chat,null,[],snap);
+  const ref=state.get('card:oc_fixture:topic:'+host+':'+topic.id);
+  assert.ok(ref?.id);
+  assert.equal(state.get('message:'+ref.id).host,host);
+  await executor.cala('/v1/spaces/'+space.id,{connections:{feishu:[],slack:null}},'PATCH');
+  assert.deepEqual(await chat.remoteChannels(),[]);
+  await assert.rejects(chat.input('oc_fixture','continue',ref.id,'after-unbind'),/失效/);
+});

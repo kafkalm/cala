@@ -1,12 +1,34 @@
 //! Optional destination-side receipts. Reserve before crossing the CLI boundary:
 //! a timeout or process death can leave an unknown outcome, never a second send.
 use super::*;
+use crate::sqlite::Db;
 use axum::{
     body::{to_bytes, Body, Bytes},
     http::HeaderMap,
 };
 use rusqlite::{params, OptionalExtension};
 use sha2::{Digest, Sha256};
+
+const DELIVERY_UNKNOWN: u16 = 0;
+
+impl Db {
+    pub(crate) fn recover_peer_operations(&self) -> rusqlite::Result<()> {
+        let mut conn = self.0.lock().unwrap();
+        let tx = conn.transaction()?;
+        // Task creation commits its receipt in the same transaction as the task.
+        // A pending creation never committed, so its caller can safely retry.
+        tx.execute(
+            "DELETE FROM peer_operations WHERE creates_task=1 AND status IS NULL",
+            [],
+        )?;
+        // Other requests may already have reached the agent when the Host stopped.
+        tx.execute(
+            "UPDATE peer_operations SET status=? WHERE status IS NULL",
+            [DELIVERY_UNKNOWN],
+        )?;
+        tx.commit()
+    }
+}
 
 pub(super) fn key(headers: &HeaderMap) -> Result<String, ApiError> {
     headers
@@ -42,7 +64,7 @@ fn result(id: &str, status: Option<u16>, body: Option<Vec<u8>>) -> Response {
         )
             .into_response();
     }
-    let state = if status == Some(0) {
+    let state = if status == Some(DELIVERY_UNKNOWN) {
         "delivery_unknown"
     } else {
         "pending"
@@ -60,8 +82,8 @@ pub(super) async fn get_receipt(
     let (_, status, body) = read(&app.db.0.lock().unwrap(), &id)
         .map_err(peers::internal)?
         .ok_or_else(|| ApiError(StatusCode::NOT_FOUND, "No operation receipt".into()))?;
-    Ok(Json(json!({"operation_id":id,"state":match status{None=>"pending",Some(0)=>"delivery_unknown",_=>"finished"},
-        "status":status.filter(|n|*n!=0),"result":body.and_then(|b|serde_json::from_slice::<Value>(&b).ok())})).into_response())
+    Ok(Json(json!({"operation_id":id,"state":match status{None=>"pending",Some(DELIVERY_UNKNOWN)=>"delivery_unknown",_=>"finished"},
+        "status":status.filter(|n|*n!=DELIVERY_UNKNOWN),"result":body.and_then(|b|serde_json::from_slice::<Value>(&b).ok())})).into_response())
 }
 
 pub(super) async fn record(
@@ -72,7 +94,7 @@ pub(super) async fn record(
     if !req.headers().contains_key("idempotency-key")
         || !matches!(
             *req.method(),
-            axum::http::Method::POST | axum::http::Method::PATCH
+            axum::http::Method::POST | axum::http::Method::PATCH | axum::http::Method::PUT
         )
         || !peers::supported(
             req.method(),
@@ -139,4 +161,39 @@ pub(super) async fn record(
     })
     .await
     .map_err(peers::internal)?
+}
+
+#[cfg(test)]
+#[test]
+fn recovery_releases_uncommitted_creations_and_marks_other_pending_requests_unknown() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("cala.sqlite");
+    let db = Db::open(&path, dir.path()).unwrap();
+    db.0.lock()
+        .unwrap()
+        .execute_batch(
+            "INSERT INTO peer_operations(id,fingerprint,creates_task,status,result) VALUES
+        ('creation',x'01',1,NULL,NULL), ('message',x'02',0,NULL,NULL),
+        ('finished',x'03',1,200,x'04');",
+        )
+        .unwrap();
+    drop(db);
+    let db = Db::open(&path, dir.path()).unwrap();
+    assert_eq!(
+        read(&db.0.lock().unwrap(), "message").unwrap().unwrap().1,
+        None
+    );
+    for _ in 0..2 {
+        db.recover_peer_operations().unwrap();
+        let conn = db.0.lock().unwrap();
+        assert!(read(&conn, "creation").unwrap().is_none());
+        assert_eq!(
+            read(&conn, "message").unwrap().unwrap().1,
+            Some(DELIVERY_UNKNOWN)
+        );
+        assert_eq!(
+            read(&conn, "finished").unwrap().unwrap(),
+            (vec![3], Some(200), Some(vec![4]))
+        );
+    }
 }

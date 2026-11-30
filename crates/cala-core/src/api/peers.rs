@@ -17,7 +17,7 @@ pub(super) fn routes(app: Arc<App>) -> Router<Arc<App>> {
         .route("/v1/workspace/snapshot", get(snapshot))
         .route(
             "/v1/hosts/{id}/{*path}",
-            get(forward).post(forward).patch(forward),
+            get(forward).post(forward).patch(forward).put(forward),
         )
         .route_layer(middleware::from_fn_with_state(app, pairing::host_only))
 }
@@ -128,18 +128,24 @@ pub(super) fn supported(method: &Method, path: &str) -> bool {
     match *method {
         Method::GET => matches!(
             parts.as_slice(),
-            ["snapshot" | "events" | "providers" | "spaces"]
+            ["snapshot" | "events" | "providers" | "spaces" | "codex-accounts" | "connection-catalog" | "external-channels"]
                 | ["spaces", _, "snapshot"]
                 | ["providers", _, "models"]
+                | ["projects", _, "account" | "orchestrator"]
                 | ["tasks", _]
                 | ["tasks", _, "requests"]
                 | ["tasks", _, "session", "history"]
                 | ["operations", _]
         ),
-        Method::PATCH => matches!(parts.as_slice(), ["topics", _]),
+        Method::PUT => matches!(parts.as_slice(),["projects",_,"orchestrator"]),
+        Method::PATCH => matches!(
+            parts.as_slice(),
+            ["topics", _] | ["projects", _]
+        ),
         Method::POST => matches!(
             parts.as_slice(),
             ["topics"]
+
                 | ["topics", "start"]
                 | ["topics", _, "run"]
                 | ["tasks"]
@@ -148,6 +154,8 @@ pub(super) fn supported(method: &Method, path: &str) -> bool {
                     _,
                     "run" | "reply" | "steer" | "stop" | "interrupt" | "resume"
                 ]
+                | ["tasks", _, "account" | "switch-agent"]
+                | ["projects", _, "account"]
                 | ["tasks", _, "requests", _, "respond"]
         ),
         _ => false,

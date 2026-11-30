@@ -39,12 +39,15 @@ pub fn load() -> Result<(Arc<App>, std::fs::File)> {
     );
     fs::create_dir_all(data.join("inspiration"))?;
     let db = Db::open(&data.join("cala.sqlite"), &data.join("inspiration"))?;
+    db.recover_peer_operations()?;
+    db.tasks().recover()?;
     let (shutdown, _) = watch::channel(false);
     let app = Arc::new(App {
         peers: peers::Peers::open(&data)?,
         db,
         data,
         token,
+        codex_logins: Default::default(),
         codex: std::env::var("CALA_CODEX_BIN").unwrap_or_else(|_| "codex".into()),
         timeout: std::env::var("CALA_RUN_TIMEOUT_SECS")
             .unwrap_or_else(|_| "1800".into())

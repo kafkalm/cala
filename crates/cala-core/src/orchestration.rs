@@ -128,6 +128,8 @@ pub(crate) async fn run(app: Arc<App>) {
         if *shutdown.borrow() {
             return;
         }
+        if let Err(err)=commands::resume_reset_accounts(&app){eprintln!("Reading quota waits: {err}");}
+        let next_reset=app.db.0.lock().unwrap().query_row("SELECT MIN(resets_at)-unixepoch() FROM quota_wait",[],|r|r.get::<_,Option<i64>>(0)).ok().flatten();
         let mut retry = false;
         match app.db.pending_dispatches() {
             Ok(pending) => {
@@ -146,7 +148,7 @@ pub(crate) async fn run(app: Arc<App>) {
         tokio::select! {
             _=shutdown.wait_for(|v|*v)=>return,
             _=app.db.1.notified()=>{},
-            _=tokio::time::sleep(std::time::Duration::from_secs(1)),if retry=>{},
+            _=tokio::time::sleep(std::time::Duration::from_secs(if retry {1} else {next_reset.unwrap_or(1).max(1) as u64})),if retry || next_reset.is_some()=>{},
         }
     }
 }

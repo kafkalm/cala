@@ -30,6 +30,7 @@ pub struct App {
     feishu: connectors::feishu::Worker,
     data: PathBuf,
     codex: String,
+    codex_logins: std::sync::Mutex<std::collections::HashMap<String,tokio::process::Child>>,
     token: String,
     timeout: u64,
     shutdown: watch::Sender<bool>,
@@ -78,10 +79,10 @@ async fn main() -> Result<()> {
             app.feishu.start(&app.data, &app.token, &account)?;
         }
     }
-    if connectors::slack::Worker::configured(&app.data) && !app.data.join("slack.disabled").exists()
-    {
-        app.slack
-            .start(&app.data, app.feishu.url.get().unwrap(), &app.token)?;
+    for (id, dir) in connectors::slack::Worker::accounts(&app.data)? {
+        if !dir.join("slack.disabled").exists() {
+            app.slack.start(&id,&dir, app.feishu.url.get().unwrap(), &app.token)?;
+        }
     }
     eprintln!(
         "Cala host listening on {} · data {}",

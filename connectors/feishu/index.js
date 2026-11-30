@@ -20,11 +20,13 @@ const {feishu,cala:host}=clients(env,data);
 const account=env.CALA_FEISHU_ACCOUNT || 'default';
 async function cala(path,body,method,key){
   if(path==='/v1/connectors/feishu/bindings' && !body)path+='?account='+encodeURIComponent(account);
+  if(path==='/v1/connectors/feishu/bindings' && body)body={...body,account};
   const result=await host(path,body,method,key);
-  if(path==='/v1/snapshot')result.projects=result.projects.filter(p=>p.feishu_account===account);
+  if(path==='/v1/snapshot')result.projects=result.projects.filter(p=>p.feishu_connections === undefined ? p.feishu_account===account : !p.feishu_connections || p.feishu_connections.includes(account));
   return result;
 }
 const chat=new Chat(cala,feishu,state,env.FEISHU_APP_ID),base=new Base(feishu,cala,state,env.FEISHU_APP_ID);
+chat.connection={platform:'feishu',account};
 const owner=env.FEISHU_OWNER_OPEN_ID;
 const bot=(await feishu('/bot/v3/info')).bot?.open_id;
 if(!bot)throw Error('无法获取飞书机器人 open_id');

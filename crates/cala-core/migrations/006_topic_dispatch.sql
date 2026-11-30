@@ -1,4 +1,3 @@
-BEGIN IMMEDIATE;
 ALTER TABLE delegations RENAME TO legacy_delegations;
 CREATE TABLE delegations (
     commander_id TEXT NOT NULL REFERENCES orchestration_roots(task_id),
@@ -16,4 +15,3 @@ DROP TABLE legacy_delegations;
 DROP TABLE task_children;
 CREATE UNIQUE INDEX one_open_delegation ON delegations(task_id) WHERE state IN ('pending','running');
 CREATE INDEX delegation_origin ON delegations(task_id, rework);
-COMMIT;

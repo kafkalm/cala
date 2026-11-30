@@ -12,19 +12,26 @@ pub(crate) struct Space {
     icon: String,
     inspiration_id: String,
     feishu_account: String,
+    feishu_connections: Option<Vec<String>>,
+    slack_connections: Option<Vec<String>>,
 }
+
+#[derive(serde::Deserialize)]
+pub(crate) struct Connections {feishu:Option<Vec<String>>,slack:Option<Vec<String>>}
 
 impl Db {
     pub(crate) fn spaces(&self) -> Result<Vec<Space>> {
         let conn = self.0.lock().unwrap();
         let mut stmt = conn.prepare(
-            "SELECT id,name,inspiration_id,feishu_account,icon FROM spaces ORDER BY rowid",
+            "SELECT id,name,inspiration_id,feishu_account,icon,feishu_connections,slack_connections FROM spaces ORDER BY rowid",
         )?;
         let rows = stmt.query_map([], |r| {
             Ok(Space {
                 id: r.get(0)?,
                 name: r.get(1)?,
                 icon: r.get(4)?,
+                feishu_connections: read_selection(r,5)?,
+                slack_connections: read_selection(r,6)?,
                 inspiration_id: r.get(2)?,
                 feishu_account: r.get(3)?,
             })
@@ -65,6 +72,7 @@ impl Db {
             icon: icon.into(),
             inspiration_id,
             feishu_account: "default".into(),
+            feishu_connections:None,slack_connections:None,
         })
     }
     pub(crate) fn update_space(
@@ -73,12 +81,23 @@ impl Db {
         name: Option<&str>,
         account: Option<&str>,
         icon: Option<&str>,
+        connections:Option<&Connections>,
     ) -> Result<()> {
-        let changed=self.0.lock().unwrap().execute("UPDATE spaces SET name=COALESCE(?2,name),feishu_account=COALESCE(?3,feishu_account),icon=COALESCE(?4,icon) WHERE id=?1 AND (?3 IS NULL OR EXISTS(SELECT 1 FROM feishu_accounts WHERE id=?3))",params![id,name,account,icon])?;
+        let mut conn=self.0.lock().unwrap();
+        let tx=conn.transaction()?;
+        let changed=tx.execute("UPDATE spaces SET name=COALESCE(?2,name),feishu_connections=CASE WHEN ?3 IS NOT NULL AND ?3<>feishu_account THEN json_array(?3) ELSE feishu_connections END,feishu_account=COALESCE(?3,feishu_account),icon=COALESCE(?4,icon) WHERE id=?1 AND (?3 IS NULL OR EXISTS(SELECT 1 FROM feishu_accounts WHERE id=?3))",params![id,name,account,icon])?;
         ensure!(changed == 1, "Space not found");
+        if let Some(connections)=connections {
+            tx.execute("UPDATE spaces SET feishu_connections=?,slack_connections=? WHERE id=?",params![connections.feishu.as_ref().map(serde_json::to_string).transpose()?,connections.slack.as_ref().map(serde_json::to_string).transpose()?,id])?;
+        }
+        tx.commit()?;
         Ok(())
     }
     pub(crate) fn topic_agent(&self, topic: &str) -> Result<(String, Option<String>)> {
         Ok(self.0.lock().unwrap().query_row("SELECT p.default_provider,p.default_model FROM topics t JOIN projects p ON p.id=t.project_id WHERE t.id=?", [topic],|r|Ok((r.get(0)?,r.get(1)?)))?)
     }
+}
+
+pub(crate) fn read_selection(row: &rusqlite::Row<'_>, index: usize) -> rusqlite::Result<Option<Vec<String>>> {
+    row.get::<_,Option<String>>(index)?.map(|s|serde_json::from_str(&s).map_err(|e|rusqlite::Error::FromSqlConversionFailure(index,rusqlite::types::Type::Text,Box::new(e)))).transpose()
 }

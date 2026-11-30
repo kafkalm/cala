@@ -25,6 +25,15 @@ pub(crate) fn launch_turn(
     prompt: Option<String>,
     dispatch: bool,
 ) -> CommandResult {
+    if let Some(prompt)=prompt.as_ref() {
+        let task=app.db.tasks().get_task(&id)?;
+        if task.status=="completed" && task.session.provider=="codex" {
+            if let Some(account)=task.session.next_account {
+                switch_agent(&app,&id,crate::task::handoff::Switch{request_id:uuid::Uuid::new_v4().to_string(),provider:"codex".into(),model:task.session.model,prompt:Some(prompt.clone()),account:Some(account)})?;
+                return Ok(json!(app.db.tasks().get_task(&id)?))
+            }
+        }
+    }
     launch_claim(app, id, |repo, id| {
         repo.claim(id, prompt.as_deref(), dispatch)
     })
@@ -144,4 +153,72 @@ fn spawn_session(
         shutdown,
     ));
     tx
+}
+
+pub(crate) fn switch_agent(
+    app: &Arc<App>,
+    id: &str,
+    change: crate::task::handoff::Switch,
+) -> CommandResult {
+    switch_account_or_agent(app,id,change,None)
+}
+
+fn switch_account_or_agent(app:&Arc<App>,id:&str,change:crate::task::handoff::Switch,reset:Option<i64>)->CommandResult {
+    let shutdown = app.shutdown.subscribe();
+    if *shutdown.borrow() {return Err(CommandError::Unavailable("Host is shutting down".into()));}
+    let mut sessions = app.sessions.lock().unwrap();
+    if let Some(time)=reset {
+        let valid=app.db.0.lock().unwrap().query_row("SELECT EXISTS(SELECT 1 FROM quota_wait WHERE task_id=? AND resets_at=? AND resets_at<=unixepoch())",rusqlite::params![id,time],|r|r.get::<_,bool>(0)).map_err(anyhow::Error::from)?;
+        if !valid{return Ok(json!({}))}
+    }
+    let tasks = app.db.tasks();
+    if tasks.reserve_switch(id, &change).map_err(conflict)? {
+        let queued = if let Some(sender) = sessions.get(id) {
+            sender
+                .try_send(Control {
+                    action: Action::Switch(change.clone()),
+                    reply: None,
+                })
+                .is_ok()
+        } else {
+            let work = tasks.apply_switch(id, &change)?;
+            let prompt = work.1.clone();
+            spawn_session(app, &mut sessions, id, work, shutdown)
+                .try_send(Control {
+                    action: Action::Start(prompt),
+                    reply: None,
+                })
+                .is_ok()
+        };
+        if !queued {
+            tasks.abort_pending_switch(id)?;
+            return Err(conflict("Switch interrupted; retry with a new request_id"));
+        }
+    }
+    let state: String = app
+        .db
+        .0
+        .lock()
+        .unwrap()
+        .query_row(
+            "SELECT state FROM session_switches WHERE task_id=? AND request_id=?",
+            rusqlite::params![id, change.request_id],
+            |r| r.get(0),
+        )
+        .map_err(conflict)?;
+    Ok(
+        json!({"task_id":id,"request_id":change.request_id,"provider":change.provider,"status":state}),
+    )
+}
+
+pub(crate) fn resume_reset_accounts(app:&Arc<App>)->anyhow::Result<()> {
+    let waits={
+        let c=app.db.0.lock().unwrap();let mut q=c.prepare("SELECT task_id,account,model,resets_at FROM quota_wait WHERE resets_at<=unixepoch()")?;
+        let rows=q.query_map([],|r|Ok((r.get::<_,String>(0)?,r.get::<_,String>(1)?,r.get::<_,Option<String>>(2)?,r.get::<_,i64>(3)?)))?.collect::<rusqlite::Result<Vec<_>>>()?;rows
+    };
+    for (id,account,model,time) in waits {
+        let change=crate::task::handoff::Switch{request_id:format!("quota-reset-{time}-{id}"),provider:"codex".into(),account:Some(account),model,prompt:None};
+        if let Err(e)=switch_account_or_agent(app,&id,change,Some(time)){eprintln!("Codex quota resume: {e:?}");}
+    }
+    Ok(())
 }
