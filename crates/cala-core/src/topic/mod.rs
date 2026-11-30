@@ -10,3 +10,13 @@ pub struct Topic {
     pub orchestrate: bool,
     pub entry_task_id: Option<String>,
 }
+
+#[derive(serde::Deserialize, Default)]
+pub(crate) struct NewTopic {
+    pub project_id: String,
+    pub title: String,
+    pub prompt: Option<String>,
+    pub worktree: Option<bool>,
+    #[serde(default)]
+    pub orchestrate: bool,
+}

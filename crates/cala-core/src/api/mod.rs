@@ -48,7 +48,9 @@ pub fn router(app: Arc<App>) -> Router {
     Router::new()
         .route(
             "/v1/connectors/feishu/setup",
-            get(feishu::status).post(feishu::connect),
+            get(feishu::status)
+                .post(feishu::connect)
+                .delete(feishu::stop),
         )
         .route("/health", get(|| async { Json(json!({"status":"ok"})) }))
         .route(
@@ -90,6 +92,7 @@ pub fn router(app: Arc<App>) -> Router {
             "/v1/projects/{id}",
             axum::routing::patch(workspace::settings),
         )
+        .route("/v1/topics/start", post(workspace::start_topic))
         .route("/v1/topics/{id}/run", post(workspace::run_topic))
         .route(
             "/v1/projects/{id}/orchestrator",
@@ -105,6 +108,8 @@ pub fn router(app: Arc<App>) -> Router {
         .route("/v1/tasks/{id}/reply", post(reply))
         .route("/v1/tasks/{id}/steer", post(steer))
         .route("/v1/tasks/{id}/stop", post(stop))
+        .route("/v1/tasks/{id}/interrupt", post(stop))
+        .route("/v1/tasks/{id}/resume", post(tasks::resume))
         .route("/v1/tasks/{id}/requests", get(requests))
         .route("/v1/tasks/{id}/requests/{request}/respond", post(respond))
         .route("/v1/events", get(events))
@@ -114,6 +119,20 @@ pub fn router(app: Arc<App>) -> Router {
             receipts::record,
         ))
         .route_layer(middleware::from_fn_with_state(app.clone(), auth))
+        .merge(
+            Router::new()
+                .route(
+                    "/v1/connectors/slack/setup",
+                    get(slack_status)
+                        .put(slack_configure)
+                        .post(slack_start)
+                        .delete(slack_stop),
+                )
+                .route_layer(middleware::from_fn_with_state(
+                    app.clone(),
+                    pairing::host_only,
+                )),
+        )
         .merge(peers::routes(app.clone()))
         .merge(pairing::routes(app.clone()))
         .layer(DefaultBodyLimit::max(128 * 1024))
@@ -157,4 +176,25 @@ impl From<crate::commands::CommandError> for ApiError {
             Invalid(e) => e.into(),
         }
     }
+}
+
+async fn slack_status(State(app): State<Arc<App>>) -> ApiResult {
+    Ok(Json(app.slack.status(&app.data)?))
+}
+async fn slack_start(State(app): State<Arc<App>>) -> ApiResult {
+    app.slack
+        .start(&app.data, app.feishu.url.get().unwrap(), &app.token)?;
+    slack_status(State(app)).await
+}
+async fn slack_stop(State(app): State<Arc<App>>) -> ApiResult {
+    app.slack.stop(&app.data)?;
+    slack_status(State(app)).await
+}
+
+async fn slack_configure(
+    State(app): State<Arc<App>>,
+    Json(config): Json<crate::connectors::slack::Installation>,
+) -> ApiResult {
+    app.slack.configure(&app.data, &config)?;
+    slack_status(State(app)).await
 }

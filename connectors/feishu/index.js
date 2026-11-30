@@ -1,3 +1,4 @@
+import {syncBindings} from '../shared/sync.js';
 import {events} from './events.js';
 import * as Lark from '@larksuiteoapi/node-sdk';
 import {mkdirSync} from 'node:fs';
@@ -17,13 +18,13 @@ mkdirSync(data,{recursive:true});
 const state=openState(join(data,'feishu-'+encodeURIComponent(env.FEISHU_APP_ID)+'.sqlite'));
 const {feishu,cala:host}=clients(env,data);
 const account=env.CALA_FEISHU_ACCOUNT || 'default';
-async function cala(path,body,method){
+async function cala(path,body,method,key){
   if(path==='/v1/connectors/feishu/bindings' && !body)path+='?account='+encodeURIComponent(account);
-  const result=await host(path,body,method);
+  const result=await host(path,body,method,key);
   if(path==='/v1/snapshot')result.projects=result.projects.filter(p=>p.feishu_account===account);
   return result;
 }
-const chat=new Chat(cala,feishu,state),base=new Base(feishu,cala,state);
+const chat=new Chat(cala,feishu,state,env.FEISHU_APP_ID),base=new Base(feishu,cala,state,env.FEISHU_APP_ID);
 const owner=env.FEISHU_OWNER_OPEN_ID;
 const bot=(await feishu('/bot/v3/info')).bot?.open_id;
 if(!bot)throw Error('无法获取飞书机器人 open_id');
@@ -56,18 +57,8 @@ async function drain(){
 async function poll(){
   try{
     await drain();
-    const {events,next_cursor}=await cala('/v1/events?after='+(state.get('cursor')||0));
-    for(const e of events){
-      if(e.kind==='started')state.set('summary:'+e.task_id,'');
-      if(['completed','failed','interrupted'].includes(e.kind))state.set('summary:'+e.task_id,String(e.payload.summary||e.payload.error||e.payload.reason||'').slice(0,5000));
-    }
-    if(events.length)state.set('cursor',next_cursor);
     const {bindings}=await cala('/v1/connectors/feishu/bindings');
-    const snap=await cala('/v1/snapshot');
-    for(const b of bindings){
-      try{await (b.kind==='chat'?chat:base).sync(b,snap)}
-      catch(err){console.error('Feishu sync',b.project_id,b.kind,err.message)}
-    }
+    await syncBindings(chat,base,bindings,await cala('/v1/snapshot'));
   }catch(err){console.error('Feishu worker',err.message)}
   setTimeout(poll,2500);
 }

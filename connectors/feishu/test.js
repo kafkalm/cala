@@ -28,6 +28,8 @@ test('real Cala Core: bind, create topic, run, approve from Feishu, reject stale
     const [binding]=(await cala(route)).bindings;
     const snapshot=()=>cala('/v1/snapshot');
     await chat.input(group,'approve',null,'topic');
+    const draft=state.get('card:'+group+':draft:'+group+':topic').id;
+    await chat.input(group,'',draft,'save',{op:'save',host:'local',project});
     const snap=await snapshot();
     await chat.sync(binding,snap);
     const msg=state.get('card:'+group+':topic:'+snap.topics[0].id).id;

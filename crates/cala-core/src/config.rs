@@ -52,6 +52,7 @@ pub fn load() -> Result<(Arc<App>, std::fs::File)> {
         shutdown,
         topic_start: Default::default(),
         sessions: Default::default(),
+        slack: Default::default(),
         feishu: Default::default(),
     });
     Ok((app, lock))

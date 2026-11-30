@@ -78,8 +78,33 @@ impl Repository<'_> {
     ) -> Result<(String, String, String, Option<String>)> {
         let mut c = self.0.lock().unwrap();
         let tx = c.transaction()?;
+        let work = Self::claim_on(&tx, id, reply, dispatch)?;
+        tx.commit()?;
+        Ok(work)
+    }
+    pub fn resume_interrupted(&self, id: &str) -> Result<super::handoff::Work> {
+        let mut c = self.0.lock().unwrap();
+        let tx = c.transaction()?;
+        let task = Self::task_on(&tx, id)?;
+        anyhow::ensure!(
+            task.status == "interrupted",
+            "Only an interrupted Task can resume"
+        );
+        let reply = task.session.provider_id.as_ref().map(|_| {
+            "Continue the interrupted task. Check existing work before repeating actions."
+        });
+        let work = Self::claim_on(&tx, id, reply, false)?;
+        tx.commit()?;
+        Ok(work)
+    }
+    pub(crate) fn claim_on(
+        tx: &rusqlite::Transaction<'_>,
+        id: &str,
+        reply: Option<&str>,
+        dispatch: bool,
+    ) -> Result<super::handoff::Work> {
         let (workdir,prompt,autonomy,status,provider): (String,String,String,String,Option<String>) = tx.query_row("SELECT p.workdir,t.prompt,t.autonomy,t.status,s.provider_id FROM tasks t JOIN topics o ON o.id=t.topic_id JOIN projects p ON p.id=o.project_id JOIN sessions s ON s.task_id=t.id LEFT JOIN orchestration_roots root ON root.task_id=t.id WHERE t.id=?1", [id], |r| Ok((r.get(0)?,r.get(1)?,r.get(2)?,r.get(3)?,r.get(4)?)))?;
-        crate::orchestration::claim(&tx, id, dispatch)?;
+        crate::orchestration::claim(tx, id, dispatch)?;
         // A failed first launch may not have acquired a provider thread yet.
         let resume = reply.is_some() && (!dispatch || provider.is_some());
         super::validate_start(&status, resume, provider.is_some())?;
@@ -91,7 +116,6 @@ impl Repository<'_> {
                 json!({"prompt":reply.unwrap_or(&prompt),"resumed":provider.is_some()}).to_string()
             ],
         )?;
-        tx.commit()?;
         Ok((
             workdir,
             reply.unwrap_or(&prompt).to_owned(),

@@ -25,38 +25,61 @@ pub(crate) fn launch_turn(
     prompt: Option<String>,
     dispatch: bool,
 ) -> CommandResult {
-    let shutdown = app.shutdown.subscribe();
-    if *shutdown.borrow() {
+    launch_claim(app, id, |repo, id| {
+        repo.claim(id, prompt.as_deref(), dispatch)
+    })
+}
+
+pub(crate) fn resume_interrupted(app: Arc<App>, id: String) -> CommandResult {
+    launch_claim(app, id, |repo, id| repo.resume_interrupted(id))
+}
+
+fn launch_claim(
+    app: Arc<App>,
+    id: String,
+    claim: impl FnOnce(
+        &crate::task::repository::Repository<'_>,
+        &str,
+    ) -> anyhow::Result<crate::task::handoff::Work>,
+) -> CommandResult {
+    let mut sessions = app.sessions.lock().unwrap();
+    if *app.shutdown.borrow() {
         return Err(CommandError::Unavailable("Host is shutting down".into()));
     }
-    let mut sessions = app.sessions.lock().unwrap();
-    // Keep claim + enqueue atomic with runtime cleanup and competing starts.
-    let existing = sessions.get(&id).cloned();
-    if existing.as_ref().is_some_and(|tx| tx.capacity() == 0) {
-        return Err(CommandError::Conflict(
-            "Session command queue is full".into(),
-        ));
+    if sessions.get(&id).is_some_and(|tx| tx.capacity() == 0) {
+        return Err(conflict("Session command queue is full"));
     }
-    let work = app
-        .db
-        .tasks()
-        .claim(&id, prompt.as_deref(), dispatch)
-        .map_err(conflict)?;
+    let work = claim(&app.db.tasks(), &id).map_err(conflict)?;
+    enqueue_start(&app, &mut sessions, &id, work)?;
+    Ok(json!(app.db.tasks().get_task(&id)?))
+}
+
+pub(crate) fn start_topic(
+    app: &Arc<App>,
+    input: &crate::topic::NewTopic,
+    worker: &crate::task::agent_choice::AgentChoice,
+    key: Option<&str>,
+) -> CommandResult {
+    let mut sessions = app.sessions.lock().unwrap();
+    if *app.shutdown.borrow() {
+        return Err(CommandError::Unavailable("Host is shutting down".into()));
+    }
+    let (id, response, work) = app.db.topics().start(input, worker, &app.data, key)?;
+    enqueue_start(app, &mut sessions, &id, work)?;
+    Ok(response)
+}
+
+fn enqueue_start(
+    app: &Arc<App>,
+    sessions: &mut std::collections::HashMap<String, mpsc::Sender<Control>>,
+    id: &str,
+    work: crate::task::handoff::Work,
+) -> Result<(), CommandError> {
     let message = work.1.clone();
-    let sender = if let Some(sender) = existing {
-        sender
-    } else {
-        let (tx, rx) = mpsc::channel(32);
-        sessions.insert(id.clone(), tx.clone());
-        tokio::spawn(crate::runtime::run(
-            app.clone(),
-            id.clone(),
-            work,
-            rx,
-            shutdown,
-        ));
-        tx
-    };
+    let sender = sessions
+        .get(id)
+        .cloned()
+        .unwrap_or_else(|| spawn_session(app, sessions, id, work, app.shutdown.subscribe()));
     if sender
         .try_send(Control {
             action: Action::Start(message),
@@ -65,7 +88,7 @@ pub(crate) fn launch_turn(
         .is_err()
     {
         app.db.tasks().finish(
-            &id,
+            id,
             "failed",
             json!({"error":"Session closed before submission"}),
         )?;
@@ -73,7 +96,7 @@ pub(crate) fn launch_turn(
             "Session closed; refresh before retrying".into(),
         ));
     }
-    Ok(json!(app.db.tasks().get_task(&id)?))
+    Ok(())
 }
 pub(crate) fn conflict(error: impl std::fmt::Display) -> CommandError {
     CommandError::Conflict(error.to_string())
@@ -103,4 +126,22 @@ pub(crate) async fn command(app: &App, id: &str, action: Action) -> CommandResul
         .map_err(|_| conflict("Session closed; refresh state"))?
         .map_err(conflict)?;
     Ok(response)
+}
+fn spawn_session(
+    app: &Arc<App>,
+    sessions: &mut std::collections::HashMap<String, mpsc::Sender<Control>>,
+    id: &str,
+    work: crate::task::handoff::Work,
+    shutdown: tokio::sync::watch::Receiver<bool>,
+) -> mpsc::Sender<Control> {
+    let (tx, rx) = mpsc::channel(32);
+    sessions.insert(id.to_owned(), tx.clone());
+    tokio::spawn(crate::runtime::run(
+        app.clone(),
+        id.to_owned(),
+        work,
+        rx,
+        shutdown,
+    ));
+    tx
 }

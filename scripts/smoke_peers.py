@@ -145,6 +145,55 @@ def exercise(tmp, stack):
     mini.start()
     assert mini.request('/v1/operations/'+key)['result'] == task
 
+    for _ in range(200):
+        if any(p['host_id']==peer['host_id'] and p['state']=='online' for p in book.request('/v1/peers')['peers']):
+            break
+        time.sleep(.03)
+    # A lost combined response cannot create a second Topic, Session, or first turn.
+    start = prefix+'/topics/start'
+    goal = {'project_id': project['id'], 'title': 'Pause at approval', 'prompt': 'approve'}
+    key = str(uuid.uuid4())
+    before = mini.request('/v1/snapshot')
+    book.request(start, dict(goal, orchestrate=True), str(uuid.uuid4()), 400)
+    assert mini.request('/v1/snapshot')['topics'] == before['topics']
+    drop_next.set()
+    book.request(start, goal, key, 502)
+    result = book.request(start, goal, key)
+    entry = result['task']['id']
+    assert entry == result['topic']['entry_task_id']
+    book.request(start, dict(goal, title='changed'), key, 409)
+    assert len(mini.request('/v1/snapshot')['tasks']) == len(before['tasks'])+1
+    assert len(mini.request('/v1/snapshot')['topics']) == len(before['topics'])+1
+    path = prefix+'/tasks/'+entry
+    for _ in range(150):
+        if book.request(path+'/requests')['requests']:
+            break
+        time.sleep(.03)
+    assert book.request(path+'/requests')['requests']
+    session = book.request(path)['session']
+    book.request(path+'/resume', {}, str(uuid.uuid4()), 409)
+    book.request(path+'/interrupt', {}, str(uuid.uuid4()))
+    for _ in range(150):
+        if book.request(path)['status'] == 'interrupted':
+            break
+        time.sleep(.03)
+    assert book.request(path)['status']=='interrupted'
+    assert not book.request(path+'/requests')['requests']
+    mini.stop()
+    mini.start()
+    assert mini.request('/v1/operations/'+key)['result'] == result
+    resume_key = str(uuid.uuid4())
+    resumed = book.request(path+'/resume', {}, resume_key)
+    assert book.request(path+'/resume', {}, resume_key) == resumed
+    for _ in range(150):
+        if book.request(path)['status']=='completed':
+            break
+        time.sleep(.03)
+    final = book.request(path)
+    assert final['status']=='completed'
+    assert final['session']['id']==session['id'] and final['session']['provider_id']==session['provider_id']
+    book.request(path+'/resume', {}, str(uuid.uuid4()), 409)
+
 
 with tempfile.TemporaryDirectory() as tmp, ExitStack() as stack:
     exercise(Path(tmp), stack)

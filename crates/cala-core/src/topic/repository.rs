@@ -1,5 +1,6 @@
-use super::Topic;
+use super::{NewTopic, Topic};
 use crate::sqlite::Db;
+use crate::task::{agent_choice::AgentChoice, handoff::Work, repository::Repository as Tasks};
 use anyhow::Result;
 use rusqlite::params;
 use uuid::Uuid;
@@ -24,18 +25,24 @@ impl Repository<'_> {
     }
     #[cfg(test)]
     pub fn topic(&self, project: &str, title: &str) -> Result<Topic> {
-        self.create(project, title, None, None, false)
+        self.draft(&NewTopic {
+            project_id: project.into(),
+            title: title.into(),
+            ..Default::default()
+        })
     }
-    pub fn create(
-        &self,
-        project: &str,
-        title: &str,
-        prompt: Option<&str>,
-        worktree: Option<bool>,
-        orchestrate: bool,
-    ) -> Result<Topic> {
+    pub fn draft(&self, input: &NewTopic) -> Result<Topic> {
+        Self::insert(&self.0.lock().unwrap(), input)
+    }
+    fn insert(conn: &rusqlite::Connection, input: &NewTopic) -> Result<Topic> {
+        let NewTopic {
+            project_id: project,
+            title,
+            prompt,
+            worktree,
+            orchestrate,
+        } = input;
         let id = Uuid::new_v4().to_string();
-        let conn = self.0.lock().unwrap();
         let worktree = conn.query_row(
             "SELECT COALESCE(?2,default_worktree) FROM projects WHERE id=?1",
             params![project, worktree],
@@ -44,11 +51,11 @@ impl Repository<'_> {
         conn.execute("INSERT INTO topics(id,project_id,title,prompt,worktree,orchestrate) VALUES(?,?,?,?,?,?)",params![id,project,title,prompt,worktree,orchestrate])?;
         Ok(Topic {
             id,
-            project_id: project.into(),
-            title: title.into(),
-            prompt: prompt.map(str::to_owned),
+            project_id: project.clone(),
+            title: title.clone(),
+            prompt: prompt.clone(),
             worktree,
-            orchestrate,
+            orchestrate: *orchestrate,
             entry_task_id: None,
         })
     }
@@ -80,9 +87,46 @@ impl Repository<'_> {
         worker: &crate::task::agent_choice::AgentChoice,
         data: &std::path::Path,
     ) -> Result<crate::task::Task> {
-        use crate::task::repository::Repository as Tasks;
         let mut conn = self.0.lock().unwrap();
         let tx = conn.transaction()?;
+        let task = Self::entry_on(&tx, id, worker, data)?;
+        tx.commit()?;
+        Ok(task)
+    }
+
+    // A committed running Task is picked up by normal crash recovery even if
+    // the process exits before its first CLI message.
+    pub fn start(
+        &self,
+        input: &NewTopic,
+        worker: &AgentChoice,
+        data: &std::path::Path,
+        key: Option<&str>,
+    ) -> Result<(String, serde_json::Value, Work)> {
+        let mut conn = self.0.lock().unwrap();
+        let tx = conn.transaction()?;
+        let mut topic = Self::insert(&tx, input)?;
+        let mut task = Self::entry_on(&tx, &topic.id, worker, data)?;
+        let work = Tasks::claim_on(&tx, &task.id, None, false)?;
+        task.status = "running".into();
+        topic.entry_task_id = Some(task.id.clone());
+        let response = serde_json::json!({"topic":topic,"task":task});
+        if let Some(key) = key {
+            tx.execute(
+                "UPDATE peer_operations SET status=200,result=? WHERE id=?",
+                params![serde_json::to_vec(&response)?, key],
+            )?;
+        }
+        tx.commit()?;
+        Ok((task.id, response, work))
+    }
+
+    fn entry_on(
+        tx: &rusqlite::Transaction<'_>,
+        id: &str,
+        worker: &AgentChoice,
+        data: &std::path::Path,
+    ) -> Result<crate::task::Task> {
         let (topic, default, commander) = tx.query_row(
             "SELECT t.id,t.project_id,t.title,t.prompt,t.worktree,t.orchestrate,t.entry_task_id,
                     p.default_provider,o.provider,o.model
@@ -109,7 +153,7 @@ impl Repository<'_> {
             },
         )?;
         if let Some(task) = topic.entry_task_id {
-            return Tasks::task_on(&tx, &task);
+            return Tasks::task_on(tx, &task);
         }
         let path = topic.worktree.then(|| data.join("worktrees").join(id));
         let worker = worker.spec(
@@ -130,21 +174,19 @@ impl Repository<'_> {
                 autonomy: provider.default_mode(),
                 ..worker
             };
-            let task = root.insert(&tx)?;
+            let task = root.insert(tx)?;
             tx.execute(
                 "INSERT INTO orchestration_roots VALUES(?,?,?,?)",
                 params![task, worker.provider, worker.model, worker.autonomy],
             )?;
             task
         } else {
-            worker.insert(&tx)?
+            worker.insert(tx)?
         };
         tx.execute(
             "UPDATE topics SET entry_task_id=? WHERE id=?",
             params![task, id],
         )?;
-        let result = Tasks::task_on(&tx, &task)?;
-        tx.commit()?;
-        Ok(result)
+        Tasks::task_on(tx, &task)
     }
 }
