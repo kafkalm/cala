@@ -119,6 +119,17 @@ impl Rpc {
             stderr,
         })
     }
+    pub async fn terminate(&mut self) -> Result<()> {
+        #[cfg(unix)]
+        if let Some(pid) = self.child.id() {
+            // The agent has its own process group, including its tool subprocesses.
+            unsafe {
+                libc::kill(-(pid as i32), libc::SIGKILL);
+            }
+        }
+        self.child.kill().await?;
+        Ok(())
+    }
     pub async fn send(&mut self, mut value: Value) -> Result<()> {
         if self.protocol == Protocol::Acp {
             value["jsonrpc"] = json!("2.0");

@@ -1,10 +1,31 @@
 use anyhow::{ensure, Result};
-use std::{path::Path, sync::Mutex};
+use std::{collections::HashMap, path::{Path, PathBuf}, sync::Mutex};
 use tokio::process::{Child, Command};
 
 #[derive(Default)]
-pub(crate) struct Worker(Mutex<Option<Child>>);
+pub(crate) struct Worker(Mutex<HashMap<PathBuf,Child>>);
 impl Worker {
+    pub fn directory(root: &Path, id: &str) -> Result<PathBuf> {
+        if id == "default" { return Ok(root.to_owned()); }
+        let id = uuid::Uuid::parse_str(id)?;
+        Ok(root.join("slack-accounts").join(id.to_string()))
+    }
+    pub fn accounts(root: &Path) -> Result<Vec<(String, PathBuf)>> {
+        let mut accounts = Vec::new();
+        if Self::configured(root) { accounts.push(("default".into(),root.to_owned())); }
+        let dir = root.join("slack-accounts");
+        if dir.is_dir() {
+            for entry in std::fs::read_dir(dir)? {
+                let entry = entry?;
+                let id = entry.file_name().to_string_lossy().into_owned();
+                if uuid::Uuid::parse_str(&id).is_ok() && Self::configured(&entry.path()) {
+                    accounts.push((id,entry.path()));
+                }
+            }
+        }
+        accounts.sort_by(|a,b| a.0.cmp(&b.0));
+        Ok(accounts)
+    }
     pub fn configured(data: &Path) -> bool {
         data.join("slack-installation.json").is_file()
     }
@@ -20,13 +41,14 @@ impl Worker {
             .all(|v| !v.trim().is_empty()),
             "Expected app_token, bot_token and owner_id"
         );
-        let mut slot = self.0.lock().unwrap();
-        if let Some(child) = slot.as_mut() {
+        let mut workers = self.0.lock().unwrap();
+        if let Some(child) = workers.get_mut(data) {
             ensure!(
                 child.try_wait()?.is_some(),
                 "Stop the Slack connector before replacing its installation"
             );
         }
+        std::fs::create_dir_all(data)?;
         let path = data.join(format!("slack-{}.tmp", uuid::Uuid::new_v4()));
         let mut options = std::fs::OpenOptions::new();
         options.write(true).create_new(true);
@@ -52,8 +74,8 @@ impl Worker {
         result
     }
     pub fn status(&self, data: &Path) -> Result<serde_json::Value> {
-        let mut slot = self.0.lock().unwrap();
-        let running = match slot.as_mut() {
+        let mut workers = self.0.lock().unwrap();
+        let running = match workers.get_mut(data) {
             Some(child) => child.try_wait()?.is_none(),
             None => false,
         };
@@ -61,13 +83,13 @@ impl Worker {
             serde_json::json!({"configured":Self::configured(data),"enabled":Self::configured(data) && !data.join("slack.disabled").exists(),"running":running}),
         )
     }
-    pub fn start(&self, data: &Path, url: &str, token: &str) -> Result<()> {
+    pub fn start(&self, account: &str, data: &Path, url: &str, token: &str) -> Result<()> {
         ensure!(
             Self::configured(data),
             "Configure Slack credentials on this host"
         );
-        let mut slot = self.0.lock().unwrap();
-        if let Some(child) = slot.as_mut() {
+        let mut workers = self.0.lock().unwrap();
+        if let Some(child) = workers.get_mut(data) {
             if child.try_wait()?.is_none() {
                 return Ok(());
             }
@@ -75,9 +97,10 @@ impl Worker {
         let script = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../connectors/slack/index.js");
         let installation: Installation =
             serde_json::from_slice(&std::fs::read(data.join("slack-installation.json"))?)?;
-        *slot = Some(
+        workers.insert(data.to_owned(),
             Command::new("node")
                 .arg(script)
+                .env("CALA_SLACK_ACCOUNT",account)
                 .env("SLACK_APP_TOKEN", installation.app_token)
                 .env("SLACK_BOT_TOKEN", installation.bot_token)
                 .env("SLACK_OWNER_ID", installation.owner_id)
@@ -94,9 +117,9 @@ impl Worker {
         Ok(())
     }
     pub fn stop(&self, data: &Path) -> Result<()> {
-        let mut slot = self.0.lock().unwrap();
+        let mut workers = self.0.lock().unwrap();
         std::fs::write(data.join("slack.disabled"), [])?;
-        if let Some(mut child) = slot.take() {
+        if let Some(mut child) = workers.remove(data) {
             if child.try_wait()?.is_none() {
                 child.start_kill()?
             }
@@ -107,6 +130,8 @@ impl Worker {
 
 #[derive(serde::Deserialize, serde::Serialize)]
 pub(crate) struct Installation {
+    #[serde(default)]
+    pub(crate) name: String,
     app_token: String,
     bot_token: String,
     owner_id: String,

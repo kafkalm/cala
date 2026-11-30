@@ -167,6 +167,31 @@ pub(super) async fn respond(
     ))
 }
 
+pub(super) async fn switch_agent(
+    State(app): State<Arc<App>>,
+    Path(id): Path<String>,
+    Json(change): Json<crate::task::handoff::Switch>,
+) -> ApiResult {
+    crate::providers::Provider::parse(&change.provider)?;
+    if let Some(account)=&change.account {
+        if change.provider!="codex" {return Err(ApiError(StatusCode::BAD_REQUEST,"Expected a Codex account".into()))}
+        if crate::providers::accounts::home(&app,account).is_some_and(|h|!std::path::Path::new(&h).join("auth.json").is_file()){return Err(ApiError(StatusCode::BAD_REQUEST,"Sign in to this account first".into()))}
+    }
+    required(&change.request_id)?;
+    if change.request_id.len() > 256 {
+        return Err(ApiError(
+            StatusCode::BAD_REQUEST,
+            "request_id too long".into(),
+        ));
+    }
+    if let Some(model) = &change.model {
+        required(model)?;
+    }
+    if let Some(prompt) = &change.prompt {
+        required(prompt)?;
+    }
+    Ok(Json(crate::commands::switch_agent(&app, &id, change)?))
+}
 #[derive(Deserialize, Default)]
 pub(crate) struct HistoryPage {
     pub after: Option<i64>,

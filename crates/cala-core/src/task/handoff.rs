@@ -1,10 +1,152 @@
-pub(crate) type Work = (String, String, String, Option<String>);
 use super::repository::Repository;
+use crate::providers::Provider;
 use anyhow::{ensure, Result};
-use rusqlite::{params, Connection};
+use rusqlite::{params, Connection, OptionalExtension};
+use serde::Deserialize;
 use serde_json::{json, Value};
 
+#[derive(Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct Switch {
+    pub request_id: String,
+    pub provider: String,
+    pub account: Option<String>,
+    pub model: Option<String>,
+    pub prompt: Option<String>,
+}
+
+pub(crate) type Work = (String, String, String, Option<String>);
+
 impl Repository<'_> {
+    // Called under the runtime registry lock, before enqueueing any control.
+    pub fn reserve_switch(&self, id: &str, change: &Switch) -> Result<bool> {
+        let c = self.0.lock().unwrap();
+        if let Some((provider, model, prompt,account)) = c.query_row(
+            "SELECT provider,model,prompt,account FROM session_switches WHERE task_id=? AND request_id=?",
+            params![id,change.request_id], |r| Ok((r.get::<_,String>(0)?,r.get::<_,Option<String>>(1)?,r.get::<_,Option<String>>(2)?,r.get::<_,Option<String>>(3)?))
+        ).optional()? {
+            ensure!((provider,model,prompt,account)==(change.provider.clone(),change.model.clone(),change.prompt.clone(),change.account.clone()), "request_id already used for a different switch");
+            return Ok(false);
+        }
+        let task = Self::task_on(&c, id)?;
+        let quota_resume:bool=c.query_row("SELECT EXISTS(SELECT 1 FROM quota_wait WHERE task_id=?1 AND account=?2 AND resets_at<=unixepoch() AND ?3='quota-reset-'||resets_at||'-'||task_id)",params![id,change.account,change.request_id],|r|r.get(0))?;
+        ensure!(
+            quota_resume || task.session.provider != change.provider || (change.provider=="codex" && change.account.as_ref().is_some_and(|v|v!=&task.session.account)),
+            "Agent is already selected"
+        );
+        ensure!(
+            !c.query_row(
+                "SELECT EXISTS(SELECT 1 FROM delegations WHERE task_id=? AND state='pending')",
+                [id],
+                |r| r.get::<_, bool>(0)
+            )?,
+            "Assignment is awaiting dispatch"
+        );
+        c.execute(
+            "INSERT INTO session_switches(task_id,request_id,provider,model,prompt,state,account) VALUES(?,?,?,?,?,'pending',?)",
+            params![
+                id,
+                change.request_id,
+                change.provider,
+                change.model,
+                change.prompt,change.account
+            ],
+        )?;
+        Ok(true)
+    }
+
+    pub fn apply_switch(&self, id: &str, change: &Switch) -> Result<Work> {
+        let mut c = self.0.lock().unwrap();
+        let tx = c.transaction()?;
+        let task = Self::task_on(&tx, id)?;
+        let cwd = tx.query_row(
+            "SELECT p.workdir FROM projects p JOIN topics t ON t.project_id=p.id WHERE t.id=?",
+            [&task.topic_id],
+            |r| r.get(0),
+        )?;
+        let autonomy = if change.provider==task.session.provider { &task.autonomy } else {Provider::parse(&change.provider)?.default_mode()};
+        let prompt=change.prompt.as_deref().unwrap_or("Continue the original task from the recorded progress. Verify any interrupted operation before repeating it.");
+        tx.execute(
+            "UPDATE session_switches SET state='superseded' WHERE task_id=? AND state IN ('prepared','injected')",
+            [id],
+        )?;
+        ensure!(tx.execute("UPDATE session_switches SET state='prepared' WHERE task_id=? AND request_id=? AND state='pending'",params![id,change.request_id])?==1,"Switch is no longer pending");
+        if let Some(account)=&change.account { tx.execute("UPDATE task_accounts SET account=?,next_account=NULL WHERE task_id=?",params![account,id])?; }
+        tx.execute("UPDATE sessions SET provider_name=?,provider_id=NULL,active_turn_id=NULL WHERE task_id=?",params![change.provider,id])?;
+        tx.execute("INSERT INTO task_execution(task_id,model) VALUES(?,?) ON CONFLICT(task_id) DO UPDATE SET model=excluded.model",params![id,change.model])?;
+        tx.execute(
+            "UPDATE tasks SET autonomy=?,status='running' WHERE id=?",
+            params![autonomy, id],
+        )?;
+        tx.execute("INSERT INTO events(task_id,kind,payload) SELECT task_id,'request.expired',json_object('id',id,'reason','Agent switched') FROM requests WHERE task_id=? AND status IN ('pending','answering')",[id])?;
+        tx.execute("UPDATE requests SET status='expired' WHERE task_id=? AND status IN ('pending','answering')",[id])?;
+        let event = json!({"request_id":change.request_id,"session_id":task.session.id,"from":task.session.provider,"from_account":task.session.account,"to_account":change.account,"from_thread_id":task.session.provider_id,"from_turn_id":task.session.active_turn_id,"to":change.provider,"model":change.model,"prompt":change.prompt});
+        tx.execute(
+            "INSERT INTO events(task_id,kind,payload) VALUES(?,'session.agent_switched',?)",
+            params![id, event.to_string()],
+        )?;
+        tx.commit()?;
+        Ok((cwd, prompt.into(), autonomy.into(), None))
+    }
+
+    pub fn abort_pending_switch(&self, id: &str) -> Result<()> {
+        self.0.lock().unwrap().execute(
+            "UPDATE session_switches SET state='interrupted' WHERE task_id=? AND state='pending'",
+            [id],
+        )?;
+        Ok(())
+    }
+    pub fn history_injected(&self, id: &str) -> Result<()> {
+        self.0.lock().unwrap().execute(
+            "UPDATE session_switches SET state='injected' WHERE task_id=? AND state='prepared'",
+            [id],
+        )?;
+        Ok(())
+    }
+    pub fn handoff(&self, id: &str) -> Result<Option<Vec<Value>>> {
+        let c = self.0.lock().unwrap();
+        let switch:Option<i64>=c.query_row("SELECT e.id FROM events e JOIN session_switches s ON s.task_id=e.task_id AND s.request_id=json_extract(e.payload,'$.request_id') WHERE e.task_id=? AND e.kind='session.agent_switched' AND s.state='prepared' ORDER BY e.id DESC LIMIT 1",[id],|r|r.get(0)).optional()?;
+        let Some(before) = switch else {
+            return Ok(None);
+        };
+        let goal: String =
+            c.query_row("SELECT prompt FROM tasks WHERE id=?", [id], |r| r.get(0))?;
+        let mut q = c.prepare(&format!("{HISTORY} AND id<?2 ORDER BY id DESC"))?;
+        let mut rows = q.query(params![id, before])?;
+        let mut selected = Vec::new();
+        let mut end = goal.len().min(48_000);
+        while !goal.is_char_boundary(end) {
+            end -= 1;
+        }
+        let goal_excerpt = &goal[..end];
+        let mut remaining = 64_000 - goal_excerpt.len();
+        while remaining > 0 {
+            let Some(row) = rows.next()? else { break };
+            let Some(record) = entry(row)? else { continue };
+            if record["role"] == "user" && record["text"] == goal {
+                continue;
+            }
+            let size = record.to_string().len() + 1;
+            if size <= remaining {
+                selected.push(record);
+                remaining -= size;
+            } else if remaining > 200 {
+                let excerpt: String = record["text"]
+                    .as_str()
+                    .unwrap_or("")
+                    .chars()
+                    .take((remaining - 200) / 8)
+                    .collect();
+                selected.push(json!({"event_id":record["event_id"],"role":record["role"],"text":excerpt,"truncated":true}));
+                break;
+            } else {
+                break;
+            }
+        }
+        selected.push(json!({"role":"user","text":goal_excerpt}));
+        selected.reverse();
+        Ok(Some(selected))
+    }
     pub fn history(&self, id: &str, after: i64, limit: usize) -> Result<Value> {
         let c = self.0.lock().unwrap();
         Self::task_on(&c, id)?;
@@ -72,4 +214,60 @@ fn history_page(c: &Connection, id: &str, after: i64, limit: usize) -> Result<Va
         }
     }
     Ok(json!({"entries":entries,"next_after":next}))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::sqlite::Db;
+
+    #[test]
+    fn failed_launch_keeps_bounded_history_and_the_requested_retry_prompt() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("db");
+        let db = Db::open(&path, dir.path()).unwrap();
+        let topic = db.topics().topic("inspiration", "test").unwrap();
+        let task = db
+            .tasks()
+            .task(&topic.id, "Fix", "Original goal", "read-only")
+            .unwrap();
+        let id = &task.id;
+        db.tasks().claim(id, None, false).unwrap();
+        let output = "日志".repeat(25_000);
+        db.tasks().event(id,"provider",json!({"method":"item/completed","params":{"item":{"type":"commandExecution","aggregatedOutput":output}}})).unwrap();
+        db.tasks()
+            .event(
+                id,
+                "message.steered",
+                json!({"prompt":"Keep this constraint"}),
+            )
+            .unwrap();
+        let change = Switch {
+            request_id: "first".into(),
+            provider: "claude".into(),
+            account:None,
+            model: None,
+            prompt: Some("Review only".into()),
+        };
+        assert!(db.tasks().reserve_switch(id, &change).unwrap());
+        db.tasks().apply_switch(id, &change).unwrap();
+        db.tasks()
+            .finish(id, "failed", json!({"error":"CLI unavailable"}))
+            .unwrap();
+        drop(db);
+        let db = Db::open(&path, dir.path()).unwrap();
+        let work = db.tasks().claim(id, None, false).unwrap();
+        assert_eq!(work.1, "Review only");
+        assert!(work.3.is_none());
+        let history = db.tasks().handoff(id).unwrap().unwrap();
+        assert_eq!(history.first().unwrap()["text"], task.prompt);
+        assert_eq!(history.last().unwrap()["text"], "Keep this constraint");
+        assert!(history.iter().any(|e| e["truncated"] == true));
+        let page = db.tasks().history(id, 0, 10).unwrap();
+        assert!(page["entries"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|e| e["role"] == "tool" && e["text"].as_str().unwrap().contains(&output)));
+    }
 }

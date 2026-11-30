@@ -9,7 +9,8 @@ import uuid
 sys.dont_write_bytecode = True
 from delegation import exercise
 
-assert sys.argv[1:] == ['app-server', '--listen', 'stdio://'], sys.argv
+args = ['app-server', '--listen', 'stdio://']
+assert sys.argv[1:] in (args, args + ['-c', 'cli_auth_credentials_store="file"']), sys.argv
 lock = threading.Lock()
 model = None
 thread = None
@@ -48,6 +49,8 @@ for line in sys.stdin:
     if method == 'initialize':
         assert params['clientInfo']['name'] == 'cala'
         respond(req, {'userAgent':'fixture-app-server'})
+    elif method == 'account/read':
+        respond(req,{'account':{'type':'chatgpt','planType':'plus'}})
     elif method == 'model/list':
         more = not params.get('cursor')
         model = 'fixture-lead' if more else 'fixture-worker'
@@ -58,11 +61,21 @@ for line in sys.stdin:
         assert params['sandbox'] in ('read-only','workspace-write')
         assert params['approvalPolicy'] == 'on-request'
         assert params['approvalsReviewer'] == 'user'
-        server=params.get('config',{}).get('mcp_servers',{}).get('cala')
+        servers=params.get('config',{}).get('mcp_servers',{})
+        server=servers.get('cala')
         model = params.get('model')
         thread = params.get('threadId', str(uuid.uuid4()))
         respond(req, {'thread': {'id': thread, 'turns':[]}})
         event('fixture/runtime', {'pid':os.getpid(), 'resumed':method=='thread/resume'})
+    elif method == 'thread/inject_items':
+        assert params['threadId']==thread
+        if os.environ.get('CALA_TEST_ACCOUNT_HANDOFF'):
+            assert any(item['role']=='user' and 'Check' in str(item) for item in params['items'])
+        else:
+            assert 'Completed fixture' in json.dumps(params['items'])
+            assert any(item['role']=='assistant' for item in params['items'])
+        respond(req,{})
+        event('fixture/history_injected',{'threadId':thread})
     elif method == 'turn/start':
         assert params['threadId'] == thread
         prompt = params['input'][0]['text']
@@ -87,6 +100,15 @@ for line in sys.stdin:
         if prompt=='Inspect fixture marker':
             assert turn_counter==1 and open('worker-marker').read()=='done'
             complete(turn,text='Verified marker')
+            continue
+        home = os.environ.get('CODEX_HOME')
+        reset_file=os.path.join(home or '', 'fixture-reset')
+        reset_time=int(open(reset_file).read()) if home and os.path.isfile(reset_file) else None
+        if home and os.path.isfile(os.path.join(home,'fixture-limited')) and (reset_time is None or reset_time>time.time()):
+            if reset_time:
+                event('account/rateLimits/updated',{'rateLimits':{'limitId':'codex','primary':{'usedPercent':100,'resetsAt':reset_time}}})
+            event('turn/completed',{'threadId':thread,'turn':{'id':turn,'status':'failed','items':[],'error':{'codexErrorInfo':'usageLimitExceeded','message':'fixture limit'}}})
+            turn=None
             continue
         if prompt == 'crash':
             sys.exit(7)

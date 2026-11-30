@@ -125,6 +125,7 @@ pub(super) struct SpaceInput {
     name: Option<String>,
     default_provider: Option<String>,
     feishu_account: Option<String>,
+    connections: Option<crate::space::Connections>,
 }
 pub(super) async fn spaces(State(app): State<Arc<App>>) -> ApiResult {
     Ok(Json(json!(app.db.spaces()?)))
@@ -165,6 +166,7 @@ pub(super) async fn update_space(
         name,
         body.feishu_account.as_deref(),
         body.icon.as_deref(),
+        body.connections.as_ref(),
     )?;
     Ok(Json(json!({"id":id})))
 }

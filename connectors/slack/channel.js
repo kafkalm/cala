@@ -2,18 +2,19 @@ import {createHash,randomUUID} from 'node:crypto';
 import {Conversation} from '../shared/conversation.js';
 
 export class SlackChat extends Conversation {
-  constructor(cala,client,state,installation){
+  constructor(cala,client,state,installation,account){
     super(cala,state,installation);
-    this.client=client;
+    this.client=client;this.account=account;
   }
   get supportsBase(){return false}
-  async bindings(){return this.state.get('channels')||[]}
-  async unbind(project){this.state.set('channels',(await this.bindings()).filter(b=>b.project_id!==project))}
+  async bindings(){if(this.account)return (await this.cala('/v1/connectors/slack/bindings?account='+encodeURIComponent(this.account))).bindings;return this.state.get('channels')||[]}
+  async unbind(project){if(this.account)return this.cala('/v1/connectors/slack/bindings/'+encodeURIComponent(project)+'?account='+encodeURIComponent(this.account),undefined,'DELETE');this.state.set('channels',(await this.bindings()).filter(b=>b.project_id!==project))}
   async bind(project_id,target){
+    if(this.account)return this.cala('/v1/connectors/slack/bindings',{account:this.account,project_id,target});
     const channels=await this.bindings();
     if(!channels.some(b=>b.target===target))this.state.set('channels',[...channels,{kind:'chat',project_id,target}]);
   }
-  async show(channel,key,card,ref={}){
+  async show(channel,key,card,ref={},parent){
     const cache='card:'+channel+':'+key;
     const old=this.state.get(cache);
     const signature=JSON.stringify(card);
@@ -36,11 +37,13 @@ export class SlackChat extends Conversation {
     const payload={channel,text:title,blocks,unfurl_links:false,unfurl_media:false};
     const uuid=old?.uuid||randomUUID();
     this.state.set(cache,{...old,uuid});
-    // Each actionable card owns a Slack thread so replies address the exact Task or request.
+    const thread=parent && (this.state.get('thread:'+channel+':'+parent)||parent);
+    if(thread)payload.thread_ts=thread;
     const message=old?.id?await this.client.chat.update({...payload,ts:old.id}):
       await this.client.chat.postMessage({...payload,client_msg_id:uuid});
     const id=message.ts||old?.id;
     this.state.set(cache,{id,sent:signature,uuid});
+    if(thread)this.state.set('thread:'+channel+':'+id,thread);
     this.state.set('message:'+channel+':'+id,{chat:channel,...ref});
     return id;
   }

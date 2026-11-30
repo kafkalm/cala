@@ -6,7 +6,7 @@ use uuid::Uuid;
 use crate::sqlite::Db;
 pub(crate) struct Repository<'a>(
     pub(super) &'a std::sync::Mutex<rusqlite::Connection>,
-    &'a tokio::sync::Notify,
+    pub(super) &'a tokio::sync::Notify,
 );
 impl Db {
     pub(crate) fn tasks(&self) -> Repository<'_> {
@@ -59,8 +59,8 @@ impl Repository<'_> {
         Self::task_on(&self.0.lock().unwrap(), id)
     }
     pub(crate) fn task_on(c: &Connection, id: &str) -> Result<super::Task> {
-        c.query_row("SELECT t.id,t.topic_id,t.title,t.prompt,t.status,t.autonomy,s.id,provider_id,s.active_turn_id,s.provider_name,e.model,e.worktree,COALESCE(root.task_id,(SELECT commander_id FROM delegations WHERE task_id=t.id AND rework=0 LIMIT 1),o.id),root.task_id IS NOT NULL OR COALESCE(o.worker=t.id,0) FROM tasks t JOIN sessions s ON s.task_id=t.id LEFT JOIN task_execution e ON e.task_id=t.id LEFT JOIN orchestrations o ON t.id=o.worker OR t.id=o.commander LEFT JOIN orchestration_roots root ON root.task_id=t.id WHERE t.id=?1", [id], |r| {
-            Ok(super::Task { id:r.get(0)?, topic_id:r.get(1)?, title:r.get(2)?, prompt:r.get(3)?, status:r.get(4)?, autonomy:r.get(5)?, orchestration_id:r.get(12)?,orchestrate:r.get(13)?,worktree:r.get::<_,Option<String>>(11)?.map(Into::into),session:super::session::Session {model:r.get(10)?, id:r.get(6)?,provider:r.get(9)?,provider_id:r.get(7)?,active_turn_id:r.get(8)? } })
+        c.query_row("SELECT t.id,t.topic_id,t.title,t.prompt,t.status,t.autonomy,s.id,provider_id,s.active_turn_id,s.provider_name,e.model,e.worktree,COALESCE(root.task_id,(SELECT commander_id FROM delegations WHERE task_id=t.id AND rework=0 LIMIT 1),o.id),root.task_id IS NOT NULL OR COALESCE(o.worker=t.id,0),a.account,a.auto_switch,a.next_account FROM tasks t JOIN sessions s ON s.task_id=t.id JOIN task_accounts a ON a.task_id=t.id LEFT JOIN task_execution e ON e.task_id=t.id LEFT JOIN orchestrations o ON t.id=o.worker OR t.id=o.commander LEFT JOIN orchestration_roots root ON root.task_id=t.id WHERE t.id=?1", [id], |r| {
+            Ok(super::Task { id:r.get(0)?, topic_id:r.get(1)?, title:r.get(2)?, prompt:r.get(3)?, status:r.get(4)?, autonomy:r.get(5)?, orchestration_id:r.get(12)?,orchestrate:r.get(13)?,worktree:r.get::<_,Option<String>>(11)?.map(Into::into),session:super::session::Session {account:r.get(14)?,next_account:r.get(16)?,auto_switch:r.get(15)?,model:r.get(10)?, id:r.get(6)?,provider:r.get(9)?,provider_id:r.get(7)?,active_turn_id:r.get(8)? } })
         }).context("Task not found")
     }
     pub fn event(&self, id: &str, kind: &str, payload: Value) -> Result<()> {
@@ -103,7 +103,15 @@ impl Repository<'_> {
         reply: Option<&str>,
         dispatch: bool,
     ) -> Result<super::handoff::Work> {
-        let (workdir,prompt,autonomy,status,provider): (String,String,String,String,Option<String>) = tx.query_row("SELECT p.workdir,t.prompt,t.autonomy,t.status,s.provider_id FROM tasks t JOIN topics o ON o.id=t.topic_id JOIN projects p ON p.id=o.project_id JOIN sessions s ON s.task_id=t.id LEFT JOIN orchestration_roots root ON root.task_id=t.id WHERE t.id=?1", [id], |r| Ok((r.get(0)?,r.get(1)?,r.get(2)?,r.get(3)?,r.get(4)?)))?;
+        let (workdir,prompt,autonomy,status,provider): (String,String,String,String,Option<String>) = tx.query_row("SELECT p.workdir,COALESCE((SELECT prompt FROM session_switches WHERE task_id=t.id AND state IN ('prepared','injected') LIMIT 1),t.prompt),t.autonomy,t.status,s.provider_id FROM tasks t JOIN topics o ON o.id=t.topic_id JOIN projects p ON p.id=o.project_id JOIN sessions s ON s.task_id=t.id WHERE t.id=?1", [id], |r| Ok((r.get(0)?,r.get(1)?,r.get(2)?,r.get(3)?,r.get(4)?)))?;
+        anyhow::ensure!(
+            !tx.query_row(
+                "SELECT EXISTS(SELECT 1 FROM session_switches WHERE task_id=? AND state='pending')",
+                [id],
+                |r| r.get::<_, bool>(0)
+            )?,
+            "Agent switch pending"
+        );
         crate::orchestration::claim(tx, id, dispatch)?;
         // A failed first launch may not have acquired a provider thread yet.
         let resume = reply.is_some() && (!dispatch || provider.is_some());
@@ -126,12 +134,25 @@ impl Repository<'_> {
     pub fn finish(&self, id: &str, status: &str, payload: Value) -> Result<()> {
         let mut c = self.0.lock().unwrap();
         let tx = c.transaction()?;
+        let dispatch = Self::finish_on(&tx, id, status, &payload)?;
+        tx.commit()?;
+        if dispatch {
+            self.1.notify_one();
+        }
+        Ok(())
+    }
+    pub(super) fn finish_on(
+        tx: &rusqlite::Transaction<'_>,
+        id: &str,
+        status: &str,
+        payload: &Value,
+    ) -> Result<bool> {
         let changed = tx.execute(
             "UPDATE tasks SET status=?1 WHERE id=?2 AND status IN ('running','waiting_for_approval','needs_input')",
             params![status, id],
         )?;
         if changed == 0 {
-            return Ok(());
+            return Ok(false);
         }
         tx.execute(
             "UPDATE sessions SET active_turn_id=NULL WHERE task_id=?1",
@@ -146,13 +167,9 @@ impl Repository<'_> {
             "UPDATE delegations SET state=?2,result=?3 WHERE task_id=?1 AND state='running'",
             params![id, status, payload.to_string()],
         )?;
-        let dispatch = crate::orchestration::advance(&tx, id, status, &payload)?;
-        tx.commit()?;
-        if dispatch {
-            self.1.notify_one();
-        }
-        Ok(())
+        crate::orchestration::advance(tx, id, status, payload)
     }
+
     pub(crate) fn recover(&self) -> Result<()> {
         let mut c = self.0.lock().unwrap();
         let tx = c.transaction()?;
