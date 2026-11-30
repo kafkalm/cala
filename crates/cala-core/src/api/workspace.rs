@@ -7,6 +7,7 @@ pub(super) struct NewProject {
     name: String,
     workdir: Option<PathBuf>,
     space_id: Option<String>,
+    default_model: Option<String>,
     default_provider: Option<String>,
     #[serde(default)]
     default_worktree: bool,
@@ -16,6 +17,9 @@ pub(super) async fn project(
     Json(body): Json<NewProject>,
 ) -> ApiResult {
     required(&body.name)?;
+    if let Some(model) = &body.default_model {
+        required(model)?;
+    }
     let provider = body.default_provider.as_deref().unwrap_or("codex");
     crate::providers::Provider::parse(provider)?;
     let space = body.space_id.as_deref().unwrap_or("personal");
@@ -48,6 +52,7 @@ pub(super) async fn project(
         &body.name,
         &dir,
         provider,
+        body.default_model.as_deref(),
         body.default_worktree
     )?)))
 }
@@ -195,23 +200,32 @@ pub(super) async fn set_project_orchestrator(
 
 #[derive(Deserialize)]
 pub(super) struct ProjectSettings {
+    #[serde(default, deserialize_with = "model_patch")]
+    default_model: Option<Option<String>>,
     default_provider: Option<String>,
     default_worktree: Option<bool>,
+}
+// Missing preserves the setting. JSON null selects the provider's own default.
+fn model_patch<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Option<Option<String>>, D::Error> {
+    Option::<String>::deserialize(d).map(Some)
 }
 pub(super) async fn settings(
     State(app): State<Arc<App>>,
     Path(id): Path<String>,
     Json(input): Json<ProjectSettings>,
 ) -> ApiResult {
+    if let Some(Some(model)) = &input.default_model {
+        required(model)?;
+    }
     if let Some(provider) = &input.default_provider {
         crate::providers::Provider::parse(provider)?;
     }
     let conn = app.db.0.lock().unwrap();
-    let changed=conn.execute("UPDATE projects SET default_provider=COALESCE(?2,default_provider),default_worktree=COALESCE(?3,default_worktree) WHERE id=?1",rusqlite::params![id,input.default_provider,input.default_worktree]).map_err(anyhow::Error::from)?;
+    let changed=conn.execute("UPDATE projects SET default_provider=COALESCE(?2,default_provider),default_worktree=COALESCE(?3,default_worktree), default_model=CASE WHEN ?4 THEN ?5 WHEN ?2 IS NOT NULL AND ?2 != default_provider THEN NULL ELSE default_model END WHERE id=?1",rusqlite::params![id,input.default_provider,input.default_worktree,input.default_model.is_some(),input.default_model.flatten()]).map_err(anyhow::Error::from)?;
     if changed == 0 {
         return Err(ApiError(StatusCode::NOT_FOUND, "Unknown project".into()));
     }
-    let settings=conn.query_row("SELECT default_provider,default_worktree FROM projects WHERE id=?",[&id],|r|Ok(json!({"id":id,"default_provider":r.get::<_,String>(0)?,"default_worktree":r.get::<_,bool>(1)?}))).map_err(anyhow::Error::from)?;
+    let settings=conn.query_row("SELECT default_provider,default_worktree,default_model FROM projects WHERE id=?",[&id],|r|Ok(json!({"id":id,"default_provider":r.get::<_,String>(0)?,"default_worktree":r.get::<_,bool>(1)?,"default_model":r.get::<_,Option<String>>(2)?}))).map_err(anyhow::Error::from)?;
     Ok(Json(settings))
 }
 

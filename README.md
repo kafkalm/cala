@@ -26,6 +26,24 @@ export CALA_TOKEN="$(cat .cala/token)"
 curl -H "Authorization: Bearer $CALA_TOKEN" http://127.0.0.1:4318/v1/snapshot
 ```
 
+### CLI
+
+Install both binaries with `cargo install --locked --path crates/cala-core`. Start `cala-core` and use `cala` from another shell.
+
+```sh
+cala board
+cala topic list "$PROJECT_ID"
+cala topic start "$PROJECT_ID" "Review the failing tests"
+cala task list "$TOPIC_ID"
+cala task read "$TASK_ID"
+cala task send "$TASK_ID" "Run the integration tests too"
+cala --host "$HOST_ID" task interrupt "$TASK_ID"
+```
+
+`board` shows progress per Project across devices. For commands targeting work on a paired device, put `--host HOST_ID` before the command. Remote writes print an operation UUID to stderr. Retry the same operation with `--key UUID`.
+
+Use global `--json` for structured results. `cala changes CURSOR` returns one page of events and the next cursor for the chosen device. A Rust TUI can reuse `cala_core::CoreClient` for HTTP requests and cursor polling. `cala help api` lists additional shortcuts, and `cala api METHOD /path [JSON|-]` covers every [Core API](docs/api.md).
+
 Environment:
 
 | Variable | Default | Purpose |

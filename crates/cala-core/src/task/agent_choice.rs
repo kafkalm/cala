@@ -9,14 +9,14 @@ pub(crate) struct AgentChoice {
 impl AgentChoice {
     pub(crate) fn spec<'a>(
         &'a self,
-        default: &str,
+        default: &'a (String, Option<String>),
         topic: &'a str,
         title: &'a str,
         prompt: &'a str,
         worktree: Option<&'a std::path::Path>,
     ) -> Result<crate::task::repository::NewTask<'a>> {
         let provider =
-            crate::providers::Provider::parse(self.provider.as_deref().unwrap_or(default))?;
+            crate::providers::Provider::parse(self.provider.as_deref().unwrap_or(&default.0))?;
         let autonomy = self.autonomy.as_deref().unwrap_or(provider.default_mode());
         if let Some(model) = &self.model {
             anyhow::ensure!(
@@ -36,7 +36,13 @@ impl AgentChoice {
             prompt,
             worktree,
             provider: provider.name(),
-            model: self.model.as_deref(),
+            model: self.model.as_deref().or_else(|| {
+                if default.0 == provider.name() {
+                    default.1.as_deref()
+                } else {
+                    None
+                }
+            }),
             autonomy,
         })
     }

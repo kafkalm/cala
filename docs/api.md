@@ -7,8 +7,8 @@ All routes require `Authorization: Bearer <token>`. Request bodies are limited t
 | GET | `/health` | Host liveness |
 | GET | `/v1/providers` | Adapter IDs, default autonomy and capabilities; not installed/authenticated status |
 | GET | `/v1/snapshot` | `projects`, `topics`, `tasks`, pending `requests` |
-| POST | `/v1/projects` | `{name, workdir?, space_id?, default_provider?, default_worktree?}` |
-| PATCH | `/v1/projects/{id}` | Update `default_provider` or `default_worktree`. Both appear in Project snapshots. |
+| POST | `/v1/projects` | `{name, workdir?, space_id?, default_provider?, default_model?, default_worktree?}` |
+| PATCH | `/v1/projects/{id}` | Update `default_provider`, `default_model` or `default_worktree`. All appear in Project snapshots. |
 | POST | `/v1/topics` | `{project_id, title, prompt?, worktree?, orchestrate?}`. Save a draft. |
 | POST | `/v1/topics/start` | Default create-and-start operation. Same fields as topic creation plus optional provider/model/autonomy. Returns `{topic, task}`. |
 | POST | `/v1/topics/{id}/run` | `{}` or `{provider?, model?, autonomy?}`. Starts the entry Task and returns it. |
@@ -47,6 +47,8 @@ All routes require `Authorization: Bearer <token>`. Request bodies are limited t
 仅保存草稿后 `entry_task_id` 为 null，首个 run 用 prompt（省略时用 title）创建入口 Task 和 Session。重复或并发请求返回同一个入口 Task；已经启动的 Task 不会再执行一轮。入口 ID 会出现在 Topic 快照里。如果 run 失败，保留已创建的 Topic。指挥模式在 Topic 上设 `orchestrate: true`，启动时读取 Project 的指挥官，run 请求中的 Agent 选项用于工人。
 
 合并接口在同一 SQLite 事务保存 Topic、Task、Session、运行意图和成功回执。响应表示已受理；Agent 后续执行结果通过 Task 或事件读取。网络重试复用同一个 Idempotency-Key。中断针对单个 Task；收到 interrupt 回执后，等状态变为 interrupted 再 resume。继续会开启下一轮，使用同一个 Cala Session、原生会话和工作区，已失效的审批不会自动批准。若 CLI 尚未建立原生会话，则沿用原任务指令启动。
+
+新 Task 在使用 Project 默认 Agent 时继承 `default_model`，显式指定的模型优先。PATCH 传 `default_model: null` 可清空，切换默认 Agent 时省略模型也会清空。已有 Session 保留创建时的模型。
 
 Project 默认值为 `default_provider: "codex"` 和 `default_worktree: false`。升级时原 Space 的 Agent 一次性复制到其已有 Project。以后修改 Project 默认 Agent 影响新建的 Session。Topic 创建时继承 Project 的 worktree 开关，可以显式覆盖。开启隔离后，同一执行机上该 Topic 的所有新 Task 和指挥官共享 `CALA_DATA_DIR/worktrees/<topic-id>`，首次执行时从当前提交创建分支 `cala/<topic-id>`。已保存的旧 Task 继续使用原工作目录。兼容旧 Task 创建参数 worktree 时，其值必须与 Topic 一致。
 
