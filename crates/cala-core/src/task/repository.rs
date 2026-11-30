@@ -171,21 +171,32 @@ impl Repository<'_> {
     }
 
     pub(crate) fn recover(&self) -> Result<()> {
-        let mut c = self.0.lock().unwrap();
-        let tx = c.transaction()?;
-        tx.execute("UPDATE orchestrations SET phase='interrupted',result='Host restarted during active turn' WHERE phase IN ('planning','executing','reviewing') AND dispatch=0",[])?;
-        tx.execute("INSERT INTO events(task_id,kind,payload) SELECT id,'interrupted','{\"reason\":\"Host restarted before execution completed\"}' FROM tasks WHERE status IN ('running','waiting_for_approval','needs_input')", [])?;
+        let mut conn = self.0.lock().unwrap();
+        let tx = conn.transaction()?;
+        // A write may have reached the old CLI before it died. Never replay its RPC.
         tx.execute(
-                "UPDATE tasks SET status='interrupted' WHERE status IN ('running','waiting_for_approval','needs_input')",
-                [],
-            )?;
-        tx.execute(
-            "UPDATE requests SET status='expired' WHERE status IN ('pending','answering')",
+            "UPDATE requests SET status='expired' WHERE status='answering'",
             [],
         )?;
-        tx.execute("INSERT INTO events(task_id,kind,payload) SELECT task_id,'interrupted','{}' FROM delegations WHERE state='pending'",[])?;
-        tx.execute("UPDATE tasks SET status='interrupted' WHERE id IN (SELECT task_id FROM delegations WHERE state='pending')",[])?;
-        tx.execute("UPDATE delegations SET state='interrupted',result='{}' WHERE state IN ('pending','running')", [])?;
+        // Only inconsistent/ambiguous waits lack a durable question to present.
+        let orphaned = {
+            let mut stmt = tx.prepare("SELECT id FROM tasks WHERE status IN ('waiting_for_approval','needs_input')
+                AND NOT EXISTS (SELECT 1 FROM requests WHERE task_id=tasks.id AND status='pending')")?;
+            let rows = stmt.query_map([], |r| r.get::<_, String>(0))?;
+            rows.collect::<rusqlite::Result<Vec<_>>>()?
+        };
+        for id in orphaned {
+            Self::finish_on(
+                &tx,
+                &id,
+                "interrupted",
+                &json!({"reason":"No outstanding request; previous delivery unknown"}),
+            )?;
+        }
+        tx.execute(
+            "UPDATE session_switches SET state='interrupted' WHERE state='pending'",
+            [],
+        )?;
         tx.execute("UPDATE sessions SET active_turn_id=NULL", [])?;
         tx.commit()?;
         Ok(())

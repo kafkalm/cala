@@ -213,13 +213,38 @@ with tempfile.TemporaryDirectory(prefix='cala-test-') as tmp:
         wait(interrupted,'waiting_for_approval')
         stale=pending(interrupted)[0]['id']
         original=request('/v1/tasks/'+interrupted)['session']['provider_id']
+        multi=start_task('multi')
+        wait(multi,'waiting_for_approval')
+        multi_ids=[r['id'] for r in pending(multi)]
+        assert len(multi_ids)==2
+        running=start_task('hold')
+        active(running)
+        saved=request('/v1/tasks/'+running)['session']
+        question=start_task('question')
+        wait(question,'needs_input')
+        question_id=pending(question)[0]['id']
         stop()
         start()
-        assert request('/v1/tasks/'+interrupted)['status']=='interrupted'
-        assert not pending(interrupted)
+        assert request('/v1/tasks/'+interrupted)['status']=='waiting_for_approval'
+        assert pending(interrupted)[0]['id']==stale
+        resumed=wait(running)['session']
+        assert (resumed['id'],resumed['provider_id'])==(saved['id'],saved['provider_id'])
+        assert request('/v1/tasks/'+question)['status']=='needs_input'
+        answer(multi,multi_ids[0],{'decision':'decline'})
+        assert [r['id'] for r in pending(multi)]==multi_ids[1:]
+        process.kill()
+        process.wait(timeout=5)
+        start()
+        assert [r['id'] for r in pending(multi)]==multi_ids[1:]
+        answer(multi,multi_ids[1],{'decision':'accept'})
+        wait(multi)
+        assert pending(question)[0]['id']==question_id
+        answer(question,question_id,{'answers':{'choice':{'answers':['Blue']}}})
+        wait(question)
+        answer(interrupted,stale,{'decision':'invalid'},status=409)
+        answer(interrupted,stale,{'decision':'accept'})
         answer(interrupted,stale,{'decision':'accept'},status=409)
         assert request('/v1/tasks/'+t)['session']==identity
-        request('/v1/tasks/'+interrupted+'/reply',{'prompt':'hello'})
         assert wait(interrupted)['session']['provider_id']==original
         second=subprocess.run([str(ROOT/'target/debug/cala-core')],env=env,capture_output=True,timeout=5)
         assert second.returncode!=0 and b'Another Cala host' in second.stderr
@@ -256,7 +281,7 @@ with tempfile.TemporaryDirectory(prefix='cala-test-') as tmp:
         assert all(k['id']!=created['id'] for k in request('/v1/spaces/personal/snapshot')['tasks'])
         assert request('/v1/tasks/'+t)['session']==identity
         print('PASS: named Spaces, scoped boards, account reuse, Space Base, Project chat, restart')
-        print('PASS: auth, hierarchy, resident session, steering, stale turn rejection, approvals accept/decline/cancel, multi-request routing, user questions, replay, per-task start exclusion, shared-workdir parallelism, interrupt, provider errors, timeout, restart and stale approval invalidation')
+        print('PASS: auth, hierarchy, resident session, steering, stale turn rejection, approvals accept/decline/cancel, multi-request routing, user questions, replay, per-task start exclusion, shared-workdir parallelism, interrupt, provider errors, timeout, restart, session continuity and pending request recovery')
     finally:
         if process and process.poll() is None:
             process.terminate()

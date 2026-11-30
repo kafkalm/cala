@@ -45,7 +45,7 @@ Command, file-change and permission approvals plus structured user questions are
 
 SQLite enforces the hierarchy and one Session per Task. A transaction checks and claims the individual Task. Distinct Tasks may run concurrently in the same working directory. Human waits pause the execution budget. RPC calls have independent deadlines.
 
-Requests are persisted before exposure to clients. Responses transition pending → answering → answered. The actor serializes two clients' answers. A provider response write has no application-level acknowledgement; ambiguous failures are not replayed. Completed/interrupted/failed turns expire remaining requests. Startup expires old pending requests and interrupts unfinished tasks without rerunning them.
+Requests are persisted before exposure to clients. Responses transition pending → answering → answered. The actor serializes two clients' answers. A provider response write has no application-level acknowledgement; ambiguous failures are not replayed. Completed/interrupted/failed turns expire remaining requests. Startup preserves pending requests and resumes running Tasks in the same provider Session. While a recovered Task waits, Core holds no live CLI for it. Responses are validated and committed against the original Cala request ID; the last answer starts a continuation turn with the recorded decisions.
 
 An exclusive data-directory lock prevents two hosts using the same database. Graceful shutdown drops the transports and kills Unix process groups, then saves interruption state. Forced host death can leave an OS-orphaned provider process; automatic crash reconciliation remains future work. Windows process-tree ownership also remains future work.
 

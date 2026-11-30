@@ -176,14 +176,35 @@ fn enqueue_start(
 pub(crate) fn conflict(error: impl std::fmt::Display) -> CommandError {
     CommandError::Conflict(error.to_string())
 }
-pub(crate) async fn command(app: &App, id: &str, action: Action) -> CommandResult {
-    let sender = app
-        .sessions
-        .lock()
-        .unwrap()
-        .get(id)
-        .cloned()
-        .ok_or_else(|| conflict("No live session"))?;
+pub(crate) async fn command(app: &Arc<App>, id: &str, action: Action) -> CommandResult {
+    let sender = {
+        let mut sessions = app.sessions.lock().unwrap();
+        if *app.shutdown.borrow() {
+            return Err(CommandError::Unavailable("Host is shutting down".into()));
+        }
+        if let Some(sender) = sessions.get(id) {
+            sender.clone()
+        } else {
+            return match action {
+                Action::Respond { request, response } => {
+                    if app
+                        .db
+                        .tasks()
+                        .answer_detached(id, &request, &response)
+                        .map_err(conflict)?
+                    {
+                        resume_one(app, &mut sessions, id)?;
+                    }
+                    Ok(json!({"request_id":request,"status":"answered"}))
+                }
+                Action::Interrupt => {
+                    app.db.tasks().stop_detached(id).map_err(conflict)?;
+                    Ok(json!({"status":"interrupted"}))
+                }
+                _ => Err(conflict("No live session")),
+            };
+        }
+    };
     let (tx, rx) = oneshot::channel();
     sender
         .try_send(Control {
@@ -202,6 +223,32 @@ pub(crate) async fn command(app: &App, id: &str, action: Action) -> CommandResul
         .map_err(conflict)?;
     Ok(response)
 }
+
+pub(crate) fn resume_running(app: &Arc<App>) -> anyhow::Result<()> {
+    let mut sessions = app.sessions.lock().unwrap();
+    for id in app.db.tasks().running_tasks()? {
+        resume_one(app, &mut sessions, &id)?;
+    }
+    Ok(())
+}
+
+fn resume_one(
+    app: &Arc<App>,
+    sessions: &mut std::collections::HashMap<String, mpsc::Sender<Control>>,
+    id: &str,
+) -> anyhow::Result<()> {
+    let work = app.db.tasks().recovery_work(id)?;
+    let prompt = work.1.clone();
+    let sender = spawn_session(app, sessions, id, work, app.shutdown.subscribe());
+    sender
+        .try_send(Control {
+            action: Action::Start(prompt),
+            reply: None,
+        })
+        .map_err(|_| anyhow::anyhow!("Recovery session closed"))?;
+    Ok(())
+}
+
 fn spawn_session(
     app: &Arc<App>,
     sessions: &mut std::collections::HashMap<String, mpsc::Sender<Control>>,
