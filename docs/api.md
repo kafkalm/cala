@@ -91,11 +91,13 @@ queued → running ⇄ waiting_for_approval / needs_input
 
 `needs_input` now means a live provider question, not an inferred JSON outcome in assistant text. Both waiting states keep the current Task active. `completed` means the provider reported a successful turn, not independent acceptance testing. No output schema or appended system-style instruction is forced on user prompts.
 
-Process/host restart keeps Session/provider IDs, clears the active turn, marks unfinished tasks interrupted and expires old requests. The next explicit reply reconnects with `thread/resume` and starts a turn. Old approval responses are never replayed into the new process.
+On Core restart, running tasks automatically open a new turn in their saved provider session. Work claimed before a provider ID existed starts with the saved intent. The logical Session and worktree are retained. Queued ordinary tasks and terminal tasks stay idle. If the provider cannot resume its saved session the task fails visibly.
+
+Tasks waiting for approval or user input keep the same pending Cala request IDs and remain idle until answered via the usual respond endpoint. With several requests, the last answer releases the task. Cancel or stop ends the suspended task. A restarted CLI cannot receive an RPC addressed to the old process: the new turn gets the original question or approval scope and the human decision as context. New tool calls use the normal approval policy. A response already being written at the moment of a crash has uncertain delivery and expires. If no pending requests remain in that ambiguous wait, the task is interrupted for manual review.
 
 ## Approvals and questions
 
-A pending request includes `id` (opaque Cala request ID), `task_id`, `method`, `params` (provider details), and `status`. Request IDs are scoped to this live runtime and the owning task; provider numeric and string IDs are preserved internally. All clients see the same request. The first valid response wins; duplicate, wrong-task and expired responses return 409.
+A pending request includes `id` (opaque Cala request ID), `task_id`, `method`, `params` (provider details), and `status`. Cala request IDs belong to the owning task and remain valid across Core restarts while pending; provider numeric and string IDs are preserved internally. All clients see the same request. The first valid response wins; duplicate, wrong-task and expired responses return 409.
 
 Command/file approvals (`item/commandExecution/requestApproval`, `item/fileChange/requestApproval`):
 

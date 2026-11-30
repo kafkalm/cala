@@ -62,7 +62,12 @@ fn hierarchy_and_recovery_preserve_session() {
     let db = Db::open(&path, temp.path()).unwrap();
     db.tasks().recover().unwrap();
     let recovered = db.tasks().get_task(&id).unwrap();
-    assert_eq!(recovered.status, "interrupted");
+    assert_eq!(recovered.status, "running");
+    assert_eq!(recovered.session.id, session);
+    assert_eq!(
+        db.tasks().recovery_work(&id).unwrap().3.as_deref(),
+        Some("original")
+    );
     assert_eq!(db.tasks().get_task(&id).unwrap().session.id, session);
 }
 #[test]

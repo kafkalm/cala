@@ -91,6 +91,7 @@ async fn main() -> Result<()> {
         listener.local_addr()?,
         app.data.display()
     );
+    commands::resume_running(&app)?;
     tokio::spawn(radar::run(app.clone()));
     tokio::spawn(orchestration::run(app.clone()));
     axum::serve(listener, router)

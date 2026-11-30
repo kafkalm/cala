@@ -83,6 +83,12 @@ for line in sys.stdin:
         turn = f'turn-{turn_counter}'
         respond(req, {'turn': {'id':turn, 'status':'inProgress', 'items':[]}})
         event('turn/started', {'threadId':thread, 'turn':{'id':turn,'status':'inProgress','items':[]}})
+        if prompt.startswith('Cala host restarted.') and 'Original turn request:\nmulti' in prompt:
+            assert 'Human response to item/commandExecution/requestApproval' in prompt
+            assert 'Human response to item/fileChange/requestApproval' in prompt
+            assert '"decision":"decline"' in prompt and '"decision":"accept"' in prompt
+        if prompt.startswith('Cala host restarted.') and 'Original turn request:\nquestion' in prompt:
+            assert 'Human response to item/tool/requestUserInput' in prompt and 'Blue' in prompt
         if prompt.startswith('Triage product feedback'):
             assert not server
             complete(turn,text=radar_decision(prompt,model,'codex'))

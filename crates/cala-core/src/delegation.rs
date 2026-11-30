@@ -198,6 +198,7 @@ mod tests {
         let task = db.tasks().create(&spec(), None).unwrap();
         {
             let c = db.0.lock().unwrap();
+            // This fixture represents a Host from before migration history existed.
             c.execute_batch("DROP TABLE schema_migrations; DROP TABLE delegations;")
                 .unwrap();
             c.execute_batch(include_str!("../migrations/005_delegations.sql"))
@@ -215,7 +216,6 @@ mod tests {
         }
         drop(db);
         let db = Db::open(&path, dir.path()).unwrap();
-        db.tasks().recover().unwrap();
         assert_eq!(
             db.assignment(commander, "key").unwrap()["session_id"],
             task.session.id
@@ -273,13 +273,15 @@ mod tests {
         );
         drop(db);
         let db = Db::open(&path, dir.path()).unwrap();
-        db.tasks().recover().unwrap();
         assert_eq!(
             db.dispatch_task(&commander_id, &first).unwrap()["status"],
-            "interrupted"
+            "pending"
         );
-        assert_eq!(db.tasks().get_task(worker).unwrap().status, "interrupted");
-        db.tasks().claim(&commander_id, None, false).unwrap();
+        assert_eq!(db.tasks().get_task(worker).unwrap().status, "queued");
+        db.tasks().claim(worker, None, true).unwrap();
+        db.tasks()
+            .finish(worker, "failed", json!({"error":"First attempt"}))
+            .unwrap();
         let rework = ReworkTask {
             request_id: "retry".into(),
             task_id: worker.into(),
@@ -305,7 +307,7 @@ mod tests {
         );
         assert_eq!(
             db.assignment(&commander_id, "first").unwrap()["status"],
-            "interrupted"
+            "failed"
         );
     }
 }

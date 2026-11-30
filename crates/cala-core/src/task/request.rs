@@ -38,7 +38,7 @@ impl Repository<'_> {
         tx.commit()?;
         Ok(id)
     }
-    fn waiting_state(c: &Connection, task: &str) -> Result<()> {
+    pub(super) fn waiting_state(c: &Connection, task: &str) -> Result<()> {
         c.execute("UPDATE tasks SET status=CASE WHEN EXISTS(SELECT 1 FROM requests WHERE task_id=?1 AND status IN ('pending','answering') AND method LIKE '%requestApproval') THEN 'waiting_for_approval' WHEN EXISTS(SELECT 1 FROM requests WHERE task_id=?1 AND status IN ('pending','answering')) THEN 'needs_input' ELSE 'running' END WHERE id=?1 AND status IN ('running','waiting_for_approval','needs_input')",[task])?;
         Ok(())
     }

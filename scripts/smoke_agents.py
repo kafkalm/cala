@@ -249,7 +249,9 @@ with tempfile.TemporaryDirectory(prefix='cala-test-') as tmp:
         time.sleep(2.3)
         assert request(route)['phase']=='running' and pending(waiting_id)
         stop(); start()
-        assert request(route)['phase']=='interrupted' and not pending(waiting_id)
+        assert request(route)['phase']=='running' and pending(waiting_id)
+        answer(waiting_id,pending(waiting_id)[0]['id'],{'decision':'accept'})
+        wait(managed['id'])
 
         # Opting in outside a repository reports the Git error, without invoking an agent.
         bad_topic=request('/v1/topics',{'project_id':'inspiration','title':'Non-repository','worktree':True})
@@ -302,9 +304,8 @@ with tempfile.TemporaryDirectory(prefix='cala-test-') as tmp:
             stale=pending(approval)[0]['id']
             original=request('/v1/tasks/'+approval)['session']
             stop(); start()
-            assert request('/v1/tasks/'+approval)['status']=='interrupted'
-            answer(approval,stale,{'decision':'accept'},status=409)
-            request('/v1/tasks/'+approval+'/reply',{'prompt':'hello'})
+            assert request('/v1/tasks/'+approval)['status']=='waiting_for_approval'
+            answer(approval,stale,{'decision':'accept'} if provider=='claude' else {'option_id':'allow'})
             recovered=wait(approval)['session']
             assert recovered['id']==original['id'] and recovered['provider_id']==original['provider_id'] and recovered['provider']==provider
             print('PASS:',provider,'session continuity, approvals, cancellation, failures, questions/capabilities, restart')
