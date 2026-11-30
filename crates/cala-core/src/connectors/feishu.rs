@@ -122,13 +122,29 @@ impl Worker {
             account.to_owned(),
             tokio::process::Command::new("node")
                 .arg(script)
-                .env("CALA_DATA_DIR", data)
+                .env("CALA_DATA_DIR", &data)
                 .env("CALA_FEISHU_ACCOUNT", account)
                 .env("CALA_URL", self.url.get().unwrap())
                 .env("CALA_TOKEN", token)
                 .kill_on_drop(true)
                 .spawn()?,
         );
+        let disabled = data.join("feishu.disabled");
+        if disabled.exists() {
+            std::fs::remove_file(disabled)?
+        }
+        Ok(())
+    }
+    pub fn stop(&self, data: &std::path::Path, account: &str) -> Result<()> {
+        let mut slot = self.process.lock().unwrap();
+        let dir = Self::directory(data, account);
+        std::fs::create_dir_all(&dir)?;
+        std::fs::write(dir.join("feishu.disabled"), [])?;
+        if let Some(mut child) = slot.remove(account) {
+            if child.try_wait()?.is_none() {
+                child.start_kill()?
+            }
+        }
         Ok(())
     }
     pub fn directory(data: &std::path::Path, account: &str) -> std::path::PathBuf {

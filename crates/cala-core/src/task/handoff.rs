@@ -1,3 +1,4 @@
+pub(crate) type Work = (String, String, String, Option<String>);
 use super::repository::Repository;
 use anyhow::{ensure, Result};
 use rusqlite::{params, Connection};

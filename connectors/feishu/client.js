@@ -8,11 +8,12 @@ export function clients(env, data) {
     const res = await fetch(url,{method,headers:{'Content-Type':'application/json',...headers},
       body: body === undefined ? undefined : JSON.stringify(body),signal:AbortSignal.timeout(12000), redirect:'error'});
     const result = await res.json();
+    if (result.state==='delivery_unknown'||result.state==='pending') throw Error('操作结果待确认，请在连接恢复后重试');
     if (!res.ok || result.code) throw Error(result.error || result.msg || ('HTTP '+res.status));
     return result;
   }
-  const cala = (path,body,method=body===undefined?'GET':'POST') =>
-    request(origin+path,method,body,{Authorization:'Bearer '+auth});
+  const cala = (path,body,method=body===undefined?'GET':'POST',key) =>
+    request(origin+path,method,body,{Authorization:'Bearer '+auth,...(key?{'Idempotency-Key':key}:{})});
   let token, expiry=0;
   async function feishu(path,body,method=body===undefined?'GET':'POST') {
     if(Date.now()>=expiry) {

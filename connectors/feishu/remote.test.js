@@ -1,0 +1,92 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {spawn} from 'node:child_process';
+import {mkdtemp,rm} from 'node:fs/promises';
+import {tmpdir} from 'node:os';
+import {join} from 'node:path';
+import {fileURLToPath} from 'node:url';
+import {once} from 'node:events';
+import {clients} from './client.js';
+import {Chat} from './chat.js';
+import {Base} from './base.js';
+import {openState} from './state.js';
+import {syncBindings} from '../shared/sync.js';
+import {SlackChat} from '../slack/channel.js';
+
+async function start(t){
+  const root=fileURLToPath(new URL('../../',import.meta.url));
+  const dir=await mkdtemp(join(tmpdir(),'cala-route-'));
+  const env={...process.env,CALA_DATA_DIR:dir,CALA_LISTEN:'127.0.0.1:0',CALA_TOKEN:crypto.randomUUID(),CALA_CODEX_BIN:join(root,'scripts/fixtures/codex.py')};
+  const proc=spawn(join(root,'target/debug/cala-core'),[],{env,stdio:['ignore','ignore','pipe']});
+  const exited=once(proc,'exit');
+  t.after(async()=>{proc.kill();await exited;await rm(dir,{recursive:true,force:true})});
+  const [line]=await once(proc.stderr,'data');
+  env.CALA_URL='http://'+line.toString().match(/127\.0\.0\.1:\d+/)[0];
+  return {...clients(env,dir),url:env.CALA_URL};
+}
+
+for(const platform of ['feishu','slack'])test(platform+' routes draft, duplicate start and approval to the paired Core',async t=>{
+  const home=await start(t),executor=await start(t);
+  const qr=await executor.cala('/v1/pairing/invites',{local_url:executor.url});
+  const {host_id:host}=await home.cala('/v1/peers',{name:'Linux',device_name:'Mini',qr_payload:qr.qr_payload});
+  const remote=await executor.cala('/v1/projects',{name:'Linux checkout'});
+  const state=openState(':memory:');
+  let n=0;
+  const chat=platform==='slack'?new SlackChat(home.cala,{chat:{postMessage:async()=>({ts:String(++n)}),update:async p=>({ts:p.ts})}},state,'workspace'):
+    new Chat(home.cala,async()=>({message_id:String(++n)}),state,'bot');
+  const group='group', anchor='inspiration';
+  const msg=key=>state.get('card:'+group+':'+key).id;
+  await chat.input(group,'',null,'bind',{op:'bind',project:anchor});
+  await chat.input(group,'approve',null,'goal');
+  const draft=msg('draft:'+group+':goal');
+  const act=(op,more={})=>chat.input(group,'',draft,crypto.randomUUID(),{op,...more});
+  await act('devices');
+  await act('device',{host});
+  await act('project',{host,project:remote.id});
+  assert.equal((await executor.cala('/v1/snapshot')).topics.length,0);
+  await act('prefer',{host,project:remote.id});
+  await act('start',{host,project:remote.id});
+  await act('start',{host,project:remote.id});
+  const binding={kind:'chat',project_id:anchor,target:group};
+  let snap;
+  for(let i=0;i<150;i++){
+    snap=await executor.cala('/v1/snapshot');
+    if(snap.requests.length)break;
+    await new Promise(r=>setTimeout(r,30));
+  }
+  assert.equal(snap.topics.length,1);
+  assert.equal(snap.tasks.length,1);
+  assert.equal(snap.topics[0].project_id,remote.id);
+  assert.equal((await home.cala('/v1/snapshot')).tasks.length,0);
+  await syncBindings(chat,null,[binding],await home.cala('/v1/snapshot'));
+  const request=snap.requests[0], approval=msg('request:'+host+':'+request.id);
+  await assert.rejects(chat.input('other','',approval,'bad',{op:'answer',response:{decision:'accept'}}));
+  await chat.input(group,'',approval,'approve',{op:'answer',response:{decision:'accept'}});
+  assert.equal((await executor.cala('/v1/snapshot')).requests.length,0);
+  await assert.rejects(chat.input(group,'',approval,'old',{op:'answer',response:{decision:'accept'}}));
+  await chat.input(group,'next',null,'next');
+  await chat.input(group,'',msg('draft:'+group+':next'),'save',{op:'save',host,project:remote.id});
+  assert.equal((await executor.cala('/v1/snapshot')).tasks.length,1);
+  if(platform==='feishu'){
+    state.set('schema:base',{topics:'topics',tasks:'tasks'});
+    state.set('project-field:base',true);
+    const base=new Base(async(path,body)=>body?{record:{record_id:String(++n)}}:{record:{fields:{'标题':'Renamed'}}},home.cala,state);
+    const b={kind:'base',target:'base',project_id:anchor,space_id:'personal'};
+    await syncBindings(chat,base,[b],await home.cala('/v1/snapshot'));
+    const row=state.get('record:base:topics:'+host+':'+snap.topics[0].id);
+    await base.edited(b,{event_id:'edit',table_id:'topics',action_list:[{record_id:row.record,action:'record_edited'}]});
+    assert.equal((await executor.cala('/v1/snapshot')).topics[0].title,'Renamed');
+  }
+});
+
+test('connector hosting is local, setup responses omit Slack secrets, and disabled installations stay idle',async t=>{
+  const mini=await start(t);
+  const setup='/v1/connectors/slack/setup';
+  assert.deepEqual(await mini.cala(setup),{configured:false,enabled:false,running:false});
+  const status=await mini.cala(setup,{app_token:'fixture-app',bot_token:'fixture-bot',owner_id:'fixture-owner'},'PUT');
+  assert.deepEqual(status,{configured:true,enabled:false,running:false});
+  await mini.cala(setup,undefined,'DELETE');
+  assert.equal((await mini.cala(setup)).running,false);
+  await mini.cala('/v1/connectors/feishu/setup',undefined,'DELETE');
+  assert.equal((await mini.cala('/v1/connectors/feishu/setup')).phase,'idle');
+});

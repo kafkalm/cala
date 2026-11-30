@@ -75,3 +75,9 @@ pub(super) async fn status(State(app): State<Arc<App>>, Query(filter): Query<Fil
         app.feishu.status(&app.data, &selected(&app, filter)?)?,
     ))
 }
+
+pub(super) async fn stop(State(app): State<Arc<App>>, Query(filter): Query<Filter>) -> ApiResult {
+    let id = selected(&app, filter)?;
+    app.feishu.stop(&app.data, &id)?;
+    Ok(Json(app.feishu.status(&app.data, &id)?))
+}

@@ -1,0 +1,1 @@
+{"name":"cala-slack","private":true,"type":"module","engines":{"node":">=22.13"},"scripts":{"start":"node index.js","test":"node --test test.js"},"dependencies":{"@slack/bolt":"^4.0.0"}}

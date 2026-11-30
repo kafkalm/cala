@@ -51,27 +51,42 @@ pub(super) async fn project(
         body.default_worktree
     )?)))
 }
-#[derive(Deserialize)]
-pub(super) struct NewTopic {
-    prompt: Option<String>,
-    worktree: Option<bool>,
-    #[serde(default)]
-    orchestrate: bool,
-    project_id: String,
-    title: String,
-}
-pub(super) async fn topic(State(app): State<Arc<App>>, Json(body): Json<NewTopic>) -> ApiResult {
+use crate::topic::NewTopic;
+
+fn validate_topic(body: &NewTopic) -> Result<()> {
     required(&body.title)?;
     if let Some(prompt) = &body.prompt {
         required(prompt)?;
     }
-    Ok(Json(json!(app.db.topics().create(
-        &body.project_id,
-        &body.title,
-        body.prompt.as_deref(),
-        body.worktree,
-        body.orchestrate
-    )?)))
+    Ok(())
+}
+
+pub(super) async fn topic(State(app): State<Arc<App>>, Json(body): Json<NewTopic>) -> ApiResult {
+    validate_topic(&body)?;
+    Ok(Json(json!(app.db.topics().draft(&body)?)))
+}
+
+#[derive(Deserialize)]
+pub(super) struct StartTopic {
+    #[serde(flatten)]
+    topic: NewTopic,
+    #[serde(flatten)]
+    agent: AgentChoice,
+}
+
+pub(super) async fn start_topic(
+    State(app): State<Arc<App>>,
+    operation: Option<axum::Extension<super::receipts::OperationId>>,
+    Json(body): Json<StartTopic>,
+) -> ApiResult {
+    validate_topic(&body.topic)?;
+    let key = operation.as_ref().map(|axum::Extension(id)| id.0.as_str());
+    Ok(Json(crate::commands::start_topic(
+        &app,
+        &body.topic,
+        &body.agent,
+        key,
+    )?))
 }
 
 #[derive(Deserialize)]

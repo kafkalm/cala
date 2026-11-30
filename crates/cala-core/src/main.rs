@@ -26,6 +26,7 @@ use tokio::sync::watch;
 pub struct App {
     db: Db,
     peers: peers::Peers,
+    slack: connectors::slack::Worker,
     feishu: connectors::feishu::Worker,
     data: PathBuf,
     codex: String,
@@ -64,12 +65,23 @@ async fn main() -> Result<()> {
     };
     for account in accounts {
         if connectors::feishu::Worker::directory(&app.data, &account)
+            .join("feishu.disabled")
+            .exists()
+        {
+            continue;
+        }
+        if connectors::feishu::Worker::directory(&app.data, &account)
             .join("feishu-account.json")
             .exists()
             || (account == "default" && std::env::var_os("CALA_FEISHU_WORKER").is_some())
         {
             app.feishu.start(&app.data, &app.token, &account)?;
         }
+    }
+    if connectors::slack::Worker::configured(&app.data) && !app.data.join("slack.disabled").exists()
+    {
+        app.slack
+            .start(&app.data, app.feishu.url.get().unwrap(), &app.token)?;
     }
     eprintln!(
         "Cala host listening on {} · data {}",

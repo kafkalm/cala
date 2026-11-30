@@ -70,7 +70,10 @@ pub(super) async fn record(
     next: Next,
 ) -> Result<Response, ApiError> {
     if !req.headers().contains_key("idempotency-key")
-        || req.method() != axum::http::Method::POST
+        || !matches!(
+            *req.method(),
+            axum::http::Method::POST | axum::http::Method::PATCH
+        )
         || !peers::supported(
             req.method(),
             req.uri().path().strip_prefix("/v1/").unwrap_or(""),
@@ -108,7 +111,11 @@ pub(super) async fn record(
         }
         conn.execute(
             "INSERT INTO peer_operations(id,fingerprint,creates_task) VALUES(?,?,?)",
-            params![id, digest, parts.uri.path() == "/v1/tasks"],
+            params![
+                id,
+                digest,
+                matches!(parts.uri.path(), "/v1/tasks" | "/v1/topics/start")
+            ],
         )
         .map_err(peers::internal)?;
     }

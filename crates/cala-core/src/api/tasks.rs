@@ -136,6 +136,9 @@ pub(super) async fn steer(
         .await?,
     ))
 }
+pub(super) async fn resume(State(app): State<Arc<App>>, Path(id): Path<String>) -> ApiResult {
+    Ok(Json(crate::commands::resume_interrupted(app, id)?))
+}
 pub(super) async fn stop(State(app): State<Arc<App>>, Path(id): Path<String>) -> ApiResult {
     Ok(Json(command(&app, &id, Action::Interrupt).await?))
 }

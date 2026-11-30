@@ -1,11 +1,12 @@
 import {randomUUID} from 'node:crypto';
+import {qualified,Routes} from '../shared/routes.js';
 import {phase} from './cards.js';
 
 const title={field_name:'标题',type:1};
 const text=name=>({field_name:name,type:1});
 const stages=['待我处理','进行中','待跟进','已完成','待开始'];
 export class Base {
-  constructor(feishu,cala,state){Object.assign(this,{feishu,cala,state})}
+  constructor(feishu,cala,state,installation='feishu'){Object.assign(this,{feishu,cala,state});this.routes=new Routes(cala,state,installation)}
   async pages(path){
     const rows=[];let cursor;
     do{
@@ -52,7 +53,7 @@ export class Base {
     this.state.set('topicref:'+token+':'+table+':'+record,id);
     return record;
   }
-  async sync(binding,snapshot){
+  async sync(binding,snapshot,host='local',mapping){
     const {target,project_id}=binding, schema=await this.schema(target);
     const projects=new Map((snapshot.projects||[]).filter(p=>p.space_id===binding.space_id).map(p=>[p.id,p.name]));
     if(binding.space_id && !this.state.get('project-field:'+target)){
@@ -60,13 +61,15 @@ export class Base {
       if(!(await this.pages(fields)).some(f=>f.field_name==='Project'))await this.feishu(fields,text('Project'));
       this.state.set('project-field:'+target,true);
     }
-    for(const topic of snapshot.topics.filter(t=>binding.space_id?projects.has(t.project_id):t.project_id===project_id)){
-      this.state.set('project:'+target+':'+topic.id,topic.project_id);
+    for(const topic of snapshot.topics.filter(t=>mapping?t.project_id===mapping.project:binding.space_id?projects.has(t.project_id):t.project_id===project_id)){
+      const id=qualified(host,topic.id);
+      this.state.set('project:'+target+':'+id,topic.project_id);
+      if(mapping)this.state.set('source:'+target+':'+id,{host,project:topic.project_id,topic:topic.id,anchor:mapping.anchor});
       const tasks=snapshot.tasks.filter(t=>t.topic_id===topic.id);
-      const fields={'标题':topic.title,'Cala ID':topic.id,'阶段':phase(tasks)};
-      if(binding.space_id)fields.Project=projects.get(topic.project_id);
-      const record=await this.upsert(target,schema.topics,topic.id,fields);
-      for(const task of tasks)await this.upsert(target,schema.tasks,task.id,{'标题':task.title,'Cala ID':task.id,'状态':task.status,'Topic':[record]});
+      const fields={'标题':topic.title,'Cala ID':id,'阶段':phase(tasks)};
+      if(binding.space_id)fields.Project=mapping?.name||projects.get(topic.project_id);
+      const record=await this.upsert(target,schema.topics,id,fields);
+      for(const task of tasks)await this.upsert(target,schema.tasks,qualified(host,task.id),{'标题':task.title,'Cala ID':qualified(host,task.id),'状态':task.status,'Topic':[record]});
     }
   }
   async edited(binding,event){
@@ -88,7 +91,11 @@ export class Base {
       }else{
         const key=['record',token,schema.topics,id].join(':');
         const old=this.state.get(key);
-        if(old?.fields?.['标题'] && old.fields['标题']!==name)
+        const source=this.state.get('source:'+token+':'+id);
+        if(source && this.routes.project(source.anchor,source.host)!==source.project)throw Error('项目映射已变更');
+        if(source && old?.fields?.['标题'] && old.fields['标题']!==name){
+          await this.routes.write(source.host,'topics/'+source.topic,{project_id:source.project,previous:old.fields['标题'],title:name},[token,record,event.event_id||event.revision||event.action_list,old.fields['标题'],name],'PATCH');
+        }else if(!source && old?.fields?.['标题'] && old.fields['标题']!==name)
           await this.cala('/v1/topics/'+id,{project_id:this.state.get('project:'+token+':'+id)||binding.project_id,previous:old.fields['标题'],title:name},'PATCH');
       }
       this.state.set(['record',token,schema.topics,id].join(':'),{record});

@@ -15,7 +15,10 @@ pub(super) fn routes(app: Arc<App>) -> Router<Arc<App>> {
         .route("/v1/peers", get(list).post(pair))
         .route("/v1/peers/{id}", delete(remove))
         .route("/v1/workspace/snapshot", get(snapshot))
-        .route("/v1/hosts/{id}/{*path}", get(forward).post(forward))
+        .route(
+            "/v1/hosts/{id}/{*path}",
+            get(forward).post(forward).patch(forward),
+        )
         .route_layer(middleware::from_fn_with_state(app, pairing::host_only))
 }
 
@@ -133,12 +136,18 @@ pub(super) fn supported(method: &Method, path: &str) -> bool {
                 | ["tasks", _, "session", "history"]
                 | ["operations", _]
         ),
+        Method::PATCH => matches!(parts.as_slice(), ["topics", _]),
         Method::POST => matches!(
             parts.as_slice(),
             ["topics"]
+                | ["topics", "start"]
                 | ["topics", _, "run"]
                 | ["tasks"]
-                | ["tasks", _, "run" | "reply" | "steer" | "stop"]
+                | [
+                    "tasks",
+                    _,
+                    "run" | "reply" | "steer" | "stop" | "interrupt" | "resume"
+                ]
                 | ["tasks", _, "requests", _, "respond"]
         ),
         _ => false,
@@ -159,7 +168,7 @@ async fn forward(
             "Unsupported peer route".into(),
         ));
     }
-    let key = if method == Method::POST {
+    let key = if method != Method::GET {
         Some(super::receipts::key(&headers)?)
     } else {
         None
