@@ -81,20 +81,26 @@ impl Repository<'_> {
     }
     const TASK_SELECT: &'static str = "SELECT t.id,t.topic_id,t.title,t.prompt,t.status,t.autonomy,s.id,provider_id,s.active_turn_id,s.provider_name,e.model,e.worktree,COALESCE(root.task_id,(SELECT commander_id FROM delegations WHERE task_id=t.id AND rework=0 LIMIT 1),o.id),root.task_id IS NOT NULL OR COALESCE(o.worker=t.id,0),a.account,a.auto_switch,a.next_account,s.reviewer,s.next_config,s.effective_config,COALESCE(s.connection_id,CASE WHEN s.provider_name='codex' AND a.account!='default' THEN 'account-'||a.account ELSE 'native-'||s.provider_name END) FROM tasks t JOIN sessions s ON s.task_id=t.id JOIN task_accounts a ON a.task_id=t.id LEFT JOIN task_execution e ON e.task_id=t.id LEFT JOIN orchestrations o ON t.id=o.worker OR t.id=o.commander LEFT JOIN orchestration_roots root ON root.task_id=t.id";
     fn task_row(r: &rusqlite::Row<'_>) -> rusqlite::Result<super::Task> {
+        let access: String = r.get(5)?;
+        let mode = if access == "read-only" {
+            "ask_for_approval"
+        } else {
+            &access
+        };
         Ok(super::Task {
             id: r.get(0)?,
             topic_id: r.get(1)?,
             title: r.get(2)?,
             prompt: r.get(3)?,
             status: r.get(4)?,
-            access: r.get(5)?,
+            permission_mode: mode.to_owned(),
+            access: access.clone(),
             orchestration_id: r.get(12)?,
             orchestrate: r.get(13)?,
             worktree: r.get::<_, Option<String>>(11)?.map(Into::into),
             session: super::session::Session {
                 provider_id: r.get(20)?,
-                access: r.get(5)?,
-                reviewer: r.get(17)?,
+                permission_mode: mode.to_owned(),
                 next_config: r
                     .get::<_, Option<String>>(18)?
                     .and_then(|s| serde_json::from_str(&s).ok()),

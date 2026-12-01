@@ -62,7 +62,7 @@ function Board({space,spaces,select,reload}:{space:Space;spaces:Space[];select:(
   const [snapshot,setSnapshot]=useState<Snapshot>(),[error,setError]=useState('');
   const [editor,setEditor]=useState(''),[input,setInput]=useState(''),[busy,setBusy]=useState(false);
   const [icon,setIcon]=useState('🏝️');
-  const [taskAgent,setTaskAgent]=useState<AgentSelection>({agent:'codex',access:'read-only'});
+  const [taskAgent,setTaskAgent]=useState<AgentSelection>({agent:'codex'});
   const [accounts,setAccounts]=useState<Named[]>([]);
   const [activeTask,setActiveTask]=useState('');
   const [attentionVisit,setAttentionVisit]=useState(0);
@@ -162,7 +162,7 @@ function Board({space,spaces,select,reload}:{space:Space;spaces:Space[];select:(
             return <TopicExecutionCard key={card.id} title={card.titleKey?t(card.titleKey):card.title} project={project?.name||item.project_id}
               device={item.device||{name:executionHost||(appearance.locale==='zh-CN'?'本机':'This device')}} metrics={item}
               tasks={sessionTasks(item,tasks.filter(k=>k.topic_id===card.id),t)} activeTask={activeTask} zh={appearance.locale==='zh-CN'} snapshotAt={snapshot.snapshot_at}
-              onAttention={task=>{setAttentionVisit(n=>n+1);openTask(card.id,task.id)}} onTask={task=>openTask(card.id,task.id)} onAdd={()=>{setTopic(card.id);setTaskAgent({agent:project?.default_agent||'codex',provider_id:project?.default_provider_id||undefined,model:project?.default_model||undefined,access:'read-only'});edit('task')}}/>;
+              onAttention={task=>{setAttentionVisit(n=>n+1);openTask(card.id,task.id)}} onTask={task=>openTask(card.id,task.id)} onAdd={()=>{setTopic(card.id);setTaskAgent({agent:project?.default_agent||'codex',provider_id:project?.default_provider_id||undefined,model:project?.default_model||undefined});edit('task')}}/>;
           }}/>}
         {selected&&selectedTask&&view==='KANBAN'&&<SessionPage key={selectedTask.id} appearance={appearance} topic={selected}
           project={projects.find(p=>p.id===selected.project_id)?.name||selected.project_id}

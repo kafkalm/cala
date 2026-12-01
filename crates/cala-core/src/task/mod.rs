@@ -26,7 +26,9 @@ pub(crate) struct Task {
     pub title: String,
     pub prompt: String,
     pub status: String,
+    #[serde(skip_serializing)]
     pub access: String,
+    pub permission_mode: String,
     pub orchestration_id: Option<String>,
     pub orchestrate: bool,
     pub worktree: Option<std::path::PathBuf>,

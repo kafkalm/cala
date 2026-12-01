@@ -1,11 +1,11 @@
 import React,{useEffect,useRef,useState} from 'react';
 import {Clock3} from 'lucide-react';
-import {AgentPicker,type WorkspaceApi} from '../topics/AgentPicker';
+import {AgentPicker,permissionLabels,type WorkspaceApi} from '../topics/AgentPicker';
 import {ChoicePicker} from '../../ui/ChoicePicker';
 import type {Locale} from '../../i18n';
-export type Selection={agent:string;provider_id?:string|null;model:string|null;reviewer:string;access:string};
+export type Selection={agent:string;provider_id?:string|null;model:string|null;permission_mode:string};
 export type Configuration={selected:Selection;effective:Selection|null;pending:boolean;can_update:boolean};
-type Agent={id:string;defaults:{reviewer:string;access:string};capabilities:{reviewers:string[];access:string[];model_catalog:boolean}};
+type Agent={id:string;defaults:{permission_mode:string};capabilities:{permission_modes:string[];model_catalog:boolean}};
 export function SessionConfiguration({id,api,locale}:{id:string;api:WorkspaceApi;locale:Locale}){
   const zh=locale==='zh-CN',ref=useRef(api);ref.current=api;
   const [config,setConfig]=useState<Configuration>(),[agents,setAgents]=useState<Agent[]>([]),[busy,setBusy]=useState(false),[error,setError]=useState('');
@@ -19,14 +19,13 @@ export function SessionConfiguration({id,api,locale}:{id:string;api:WorkspaceApi
   async function update(selected:Selection){if(writing.current)return;writing.current=true;setBusy(true);setError('');try{setConfig(await ref.current<Configuration>('updateSessionConfig',{id,...selected}))}catch(e){setError(String(e));try{setConfig(await ref.current<Configuration>('sessionConfig',{id}))}catch{}}finally{writing.current=false;setBusy(false)}}
   if(!config)return <span className="chat-provider" role="status">{error||'…'}</span>;
   const value=config.selected,disabled=busy||!config.can_update;
-  const labels:Record<string,string>={user:zh?'手动审批':'Ask me',auto_review:'Approve For Me','read-only':zh?'只读':'Read Only','workspace-write':zh?'工作区写入':'Workspace','full-access':'Full Access',supervised:zh?'需批准':'Supervised'};
   return <div className="session-configuration">
-    <AgentPicker label="Agent" hideAccess value={{agent:value.agent,model:value.model||undefined,provider_id:value.provider_id||undefined,access:value.access}} agents={agents.map(p=>p.id)} modelCatalog={agent?.capabilities.model_catalog??false} disabled={disabled} locale={locale} api={api} onChange={choice=>{
+    <AgentPicker label="Agent" hideAccess value={{agent:value.agent,model:value.model||undefined,provider_id:value.provider_id||undefined}} agents={agents.map(p=>p.id)} modelCatalog={agent?.capabilities.model_catalog??false} disabled={disabled} locale={locale} api={api} onChange={choice=>{
       const changed=choice.agent!==value.agent,p=agents.find(p=>p.id===choice.agent)!;
-      void update({...value,agent:choice.agent,provider_id:choice.provider_id,model:choice.model||null,...(changed?{reviewer:p.defaults.reviewer,access:p.defaults.access}:{})});
+      void update({...value,agent:choice.agent,provider_id:choice.provider_id,model:choice.model||null,...(changed?{permission_mode:p.defaults.permission_mode}:{})});
     }}/>
-    {(['reviewer','access'] as const).map(key=>{const options=agent?.capabilities[key==='reviewer'?'reviewers':'access']||[];return options.length>1?<ChoicePicker key={key} hideLabel label={key==='reviewer'?(zh?'审批':'Review'):(zh?'权限':'Access')} value={value[key]} disabled={disabled} items={options.map(v=>({value:v,label:labels[v]||v}))} onChange={v=>void update({...value,[key]:v})}/>:null})}
-    {config.pending&&<span className="session-config-pending" role="status" title={(zh?'下一轮生效；当前：':'Next turn; current: ')+(config.effective?`${config.effective.agent} · ${config.effective.model||'Default'} · ${labels[config.effective.reviewer]} · ${labels[config.effective.access]}`:'—')}><Clock3 size={12}/>{zh?'下轮':'Next turn'}</span>}
+    {agent&&<ChoicePicker hideLabel label={zh?'权限':'Permissions'} value={value.permission_mode} disabled={disabled} items={agent.capabilities.permission_modes.map(v=>({value:v,label:permissionLabels[v]||v}))} onChange={permission_mode=>void update({...value,permission_mode})}/>}
+    {config.pending&&<span className="session-config-pending" role="status" title={(zh?'下一轮生效；当前：':'Next turn; current: ')+(config.effective?`${config.effective.agent} · ${config.effective.model||'Default'} · ${permissionLabels[config.effective.permission_mode]}`:'—')}><Clock3 size={12}/>{zh?'下轮':'Next turn'}</span>}
     {error&&<span role="alert" className="session-error">{error}</span>}
   </div>;
 }

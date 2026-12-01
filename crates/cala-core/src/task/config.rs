@@ -1,5 +1,5 @@
 //! A selection made in the composer applies at the next explicit turn boundary.
-use super::{agent_choice, repository::Repository, Task};
+use super::{repository::Repository, Task};
 use crate::agents::AgentKind;
 use anyhow::{ensure, Result};
 use rusqlite::{params, Transaction};
@@ -13,8 +13,7 @@ pub(crate) struct Config {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub provider_id: Option<String>,
     pub model: Option<String>,
-    pub reviewer: String,
-    pub access: String,
+    pub permission_mode: String,
 }
 impl Config {
     pub fn current(t: &Task) -> Self {
@@ -23,8 +22,7 @@ impl Config {
             provider_id: s.provider_id.clone(),
             agent: s.agent.clone(),
             model: s.model.clone(),
-            reviewer: s.reviewer.clone(),
-            access: t.access.clone(),
+            permission_mode: t.permission_mode.clone(),
         }
     }
     pub fn validate(&self) -> Result<()> {
@@ -34,12 +32,7 @@ impl Config {
                 .is_none_or(|m| !m.trim().is_empty() && m.len() <= 100_000),
             "Invalid model"
         );
-        agent_choice::validate(
-            AgentKind::parse(&self.agent)?,
-            &self.access,
-            &self.reviewer,
-            None,
-        )
+        AgentKind::parse(&self.agent)?.validate_mode(&self.permission_mode)
     }
 }
 fn state(t: &Task, pending_switch: bool) -> Value {
@@ -119,10 +112,19 @@ impl Repository<'_> {
             tx.execute("INSERT INTO session_switches(task_id,request_id,provider,model,state,account) VALUES(?,?,?,?,'prepared',?)",params![id,key,selected.agent,selected.model,account])?;
             tx.execute("INSERT INTO events(task_id,kind,payload) VALUES(?,'session.agent_switched',?)",params![id,json!({"request_id":key,"from":current.agent,"from_thread_id":t.session.native_session_id,"to":selected.agent,"model":selected.model}).to_string()])?;
         }
-        tx.execute("UPDATE sessions SET provider_name=?,reviewer=?,connection_id=?,provider_id=CASE WHEN ? THEN NULL ELSE provider_id END,next_config=NULL,effective_config=NULL WHERE task_id=?",params![selected.agent,selected.reviewer,selected.provider_id.as_deref().filter(|id| !crate::model_providers::native(id)),handoff,id])?;
+        tx.execute("UPDATE sessions SET provider_name=?,reviewer=?,connection_id=?,provider_id=CASE WHEN ? THEN NULL ELSE provider_id END,next_config=NULL,effective_config=NULL WHERE task_id=?",params![selected.agent,"user",selected.provider_id.as_deref().filter(|id| !crate::model_providers::native(id)),handoff,id])?;
+        // Preserve a pre-preset read-only sandbox on model-only changes.
+        let access = if t.access == "read-only"
+            && selected.agent == current.agent
+            && selected.permission_mode == current.permission_mode
+        {
+            t.access
+        } else {
+            selected.permission_mode
+        };
         tx.execute(
             "UPDATE tasks SET autonomy=? WHERE id=?",
-            params![selected.access, id],
+            params![access, id],
         )?;
         tx.execute("INSERT INTO task_execution(task_id,model) VALUES(?,?) ON CONFLICT(task_id) DO UPDATE SET model=excluded.model",params![id,selected.model])?;
         if let Some(account) = account {
@@ -132,7 +134,7 @@ impl Repository<'_> {
             )?;
         }
         Ok((
-            selected.access,
+            access,
             if handoff {
                 None
             } else {

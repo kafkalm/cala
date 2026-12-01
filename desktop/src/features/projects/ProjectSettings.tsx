@@ -4,7 +4,7 @@ import {accountApi,connections,type Account} from '../../api/accounts';
 import {ConnectionIcon} from '../settings/ConnectionIcon';
 import type {Appearance} from '../../useAppearance';
 import {ChoicePicker} from '../../ui/ChoicePicker';
-import {AgentPicker,defaultAccess,type AgentSelection,type WorkspaceApi} from '../topics/AgentPicker';
+import {AgentPicker,type AgentSelection,type WorkspaceApi} from '../topics/AgentPicker';
 
 export type SettingsProject={id:string;name:string;workdir?:string|null;default_agent?:string;default_provider_id?:string|null;default_model?:string|null;default_worktree?:boolean};
 type Commander={agent:string;model?:string|null};
@@ -12,7 +12,7 @@ type Platform='feishu'|'slack';
 type Binding={project_id:string;account:string;kind:string;target:string;platform?:Platform};
 type Destination={account:string;target:string};
 const platforms:Platform[]=['feishu','slack'];
-const choice=(agent='codex',model?:string|null,provider?:string|null):AgentSelection=>({agent,provider_id:provider||undefined,model:model||undefined,access:defaultAccess(agent)});
+const choice=(agent='codex',model?:string|null,provider?:string|null):AgentSelection=>({agent,provider_id:provider||undefined,model:model||undefined});
 
 export function ProjectSettings({project,api,appearance,hostId='',deviceName,onSaved,allowedFeishuIds,allowedSlackIds,spaceId=''}:{
   project:SettingsProject;api:WorkspaceApi;appearance:Appearance;hostId?:string;deviceName?:string;

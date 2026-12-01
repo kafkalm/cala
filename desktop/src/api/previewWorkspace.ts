@@ -8,7 +8,7 @@ type Named = {id:string; name:string};
 type Space = Named & {icon?:string;inspiration_id:string; feishu_account:string;feishu_connections?:string[]|null;slack_connections?:string[]|null};
 type Project = Named & {space_id:string; workdir?:string | null;default_agent?:string;default_provider_id?:string|null;default_model?:string|null;default_worktree?:boolean};
 type Topic = {id:string; project_id:string; title:string; presentation?:BoardCard};
-type Task = {id:string; topic_id:string; title:string; status:string; session:{agent:string;provider_id?:string;model?:string}};
+type Task = {id:string; topic_id:string; title:string; status:string; session:{agent:string;provider_id?:string;model?:string;permission_mode?:string}};
 type PreviewData = {spaces:Space[]; projects:Project[]; topics:Topic[]; tasks:Task[]; accounts:Named[]; bindings?:{account:string;project_id:string;target:string;platform:string;kind:string}[];codex?:Account[];slack?:Account[];orchestrators?:Record<string,{agent:string;model?:string|null}|null>;sessionConfigs?:Record<string,any>;designFixtures?:boolean};
 const storageKey = 'cala.preview.workspace.v3';
 function initialData():PreviewData {
@@ -78,13 +78,13 @@ export async function previewWorkspace<T>(action:string, raw?:unknown):Promise<T
     case 'slackAccounts': return structuredClone(data.slack??=[]) as T;
     case 'peers': return {peers:[]} as T;
     case 'providers': return {providers:[{id:'native-'+args.agent,name:'Default login',kind:'subscription',builtin:true},...(args.agent==='codex'||args.agent==='claude'?[{id:'preview-openrouter',name:'OpenRouter',kind:'api',source:'openrouter'}]:[])]} as T;
-    case 'agents': return {agents:['codex','claude','gemini','opencode'].map(id=>({id,defaults:{reviewer:'user',access:id==='codex'?'read-only':'supervised'},capabilities:{steer:id==='codex',reviewers:id==='codex'?['user','auto_review']:['user'],access:id==='codex'?['read-only','workspace-write','full-access']:['supervised'],model_catalog:false}}))} as T;
+    case 'agents': return {agents:['codex','claude','gemini','opencode'].map(id=>({id,defaults:{permission_mode:'ask_for_approval'},capabilities:{steer:id==='codex',permission_modes:['codex','claude'].includes(id)?['ask_for_approval','approve_for_me','full_access']:['ask_for_approval','full_access'],model_catalog:false}}))} as T;
     case 'sessionConfig': {
       const topic=data.topics.find(t=>t.presentation?.sessions.some(s=>t.id+'-'+s.id===args.id));
       const session=topic?.presentation?previewCardMetrics(topic.presentation).presentation.sessions.find(s=>topic.id+'-'+s.id===args.id):undefined;
       const saved=data.tasks.find(t=>t.id===args.id)?.session;
       const agent=session?.agent||saved?.agent||'codex';
-      return structuredClone({selected:data.sessionConfigs?.[args.id]||{agent,provider_id:saved?.provider_id||'native-'+agent,model:session?.model||saved?.model||null,reviewer:'user',access:agent==='codex'?'read-only':'supervised'},effective:null,pending:false,can_update:true}) as T;
+      return structuredClone({selected:data.sessionConfigs?.[args.id]||{agent,provider_id:saved?.provider_id||'native-'+agent,model:session?.model||saved?.model||null,permission_mode:saved?.permission_mode||'ask_for_approval'},effective:null,pending:false,can_update:true}) as T;
     }
     case 'updateSessionConfig': {const {id,hostId,...config}=args;config.provider_id??='native-'+config.agent;(data.sessionConfigs??={})[id]=config;result={selected:config,effective:null,pending:false,can_update:true};break;}
     case 'models': return {agent:args.agent,status:'unsupported',models:[]} as T;
@@ -137,7 +137,7 @@ export async function previewWorkspace<T>(action:string, raw?:unknown):Promise<T
     }
     case 'startTopic': {
       const topic={id:crypto.randomUUID(),title:args.title,project_id:args.project_id,prompt:args.prompt,worktree:args.worktree,orchestrate:args.orchestrate};
-      const task={id:crypto.randomUUID(),title:args.title,topic_id:topic.id,status:'queued',prompt:args.prompt,session:{agent:args.orchestrate?'gemini':args.agent||'codex',provider_id:args.provider_id,model:args.model},preview:true};
+      const task={id:crypto.randomUUID(),title:args.title,topic_id:topic.id,status:'queued',prompt:args.prompt,session:{agent:args.orchestrate?'gemini':args.agent||'codex',provider_id:args.provider_id,model:args.model,permission_mode:args.orchestrate?'ask_for_approval':args.permission_mode||'ask_for_approval'},preview:true};
       data.topics.push(topic);data.tasks.push(task);result={topic,task};break;
     }
     case 'topic': {
@@ -156,7 +156,7 @@ export async function previewWorkspace<T>(action:string, raw?:unknown):Promise<T
       break;
     }
     case 'task': {
-      const task = {id:crypto.randomUUID(),title:args.title,topic_id:args.topic_id,status:'queued',session:{agent:args.agent || 'codex',provider_id:args.provider_id,model:args.model}};
+      const task = {id:crypto.randomUUID(),title:args.title,topic_id:args.topic_id,status:'queued',session:{agent:args.agent || 'codex',provider_id:args.provider_id,model:args.model,permission_mode:args.permission_mode||'ask_for_approval'}};
       data.tasks.push(task);
       result = task;
       break;

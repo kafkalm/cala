@@ -123,6 +123,7 @@ async fn serve(
     let bridge = crate::worker_tool::Bridge::start(app.clone(), task.clone(), commander).await?;
     let mut rpc = Agent::spawn(
         kind,
+        &task_data.permission_mode,
         &app.codex,
         &cwd,
         provider.as_deref(),
@@ -138,12 +139,14 @@ async fn serve(
     rpc.request("initialize",json!({"clientInfo":{"name":"cala","version":env!("CARGO_PKG_VERSION")},"capabilities":{"experimentalApi":true}})).await?;
     rpc.send(json!({"method":"initialized"})).await?;
     let opened = crate::task::config::Config::current(&task_data);
-    let sandbox = if sandbox == "full-access" {
-        "danger-full-access"
-    } else {
-        sandbox.as_str()
+    let (sandbox, policy, reviewer) = match sandbox.as_str() {
+        "full_access" => ("danger-full-access", "never", "user"),
+        "approve_for_me" => ("workspace-write", "on-request", "auto_review"),
+        "read-only" => ("read-only", "on-request", "user"),
+        _ => ("workspace-write", "on-request", "user"),
     };
-    let mut params = json!({"cwd":cwd,"sandbox":sandbox,"approvalPolicy":"on-request","approvalsReviewer":opened.reviewer});
+    let mut params =
+        json!({"cwd":cwd,"sandbox":sandbox,"approvalPolicy":policy,"approvalsReviewer":reviewer});
     if let Some(model) = model {
         params["model"] = json!(model);
     }
@@ -165,9 +168,9 @@ async fn serve(
     if kind == AgentKind::Codex {
         let actual = result["approvalsReviewer"].as_str();
         anyhow::ensure!(
-            actual.is_none_or(|v| v == opened.reviewer
-                || (v == "guardian_subagent" && opened.reviewer == "auto_review"))
-                && (opened.reviewer == "user" || actual.is_some()),
+            actual.is_none_or(
+                |v| v == reviewer || (v == "guardian_subagent" && reviewer == "auto_review")
+            ) && (reviewer == "user" || actual.is_some()),
             "Codex did not confirm the requested reviewer"
         );
         let expected = match sandbox {
@@ -182,9 +185,7 @@ async fn serve(
             "Codex did not confirm the requested sandbox"
         );
         anyhow::ensure!(
-            result
-                .get("approvalPolicy")
-                .is_none_or(|v| v == "on-request"),
+            result.get("approvalPolicy").is_none_or(|v| v == policy),
             "Codex changed approval policy"
         );
     }

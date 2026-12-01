@@ -7,15 +7,15 @@ Except for host identification at `GET /v1/pairing/host` and the one-time exchan
 | GET | `/health` | Host liveness |
 | GET / POST | `/v1/providers` | List or create named model providers on this host. See [Model providers](#model-providers). |
 | PATCH / DELETE | `/v1/providers/{id}` | Rename, rotate the API key or remove a saved provider. |
-| GET | `/v1/agents` | Adapter IDs, default access and capabilities; not installed/authenticated status |
+| GET | `/v1/agents` | Adapter IDs, default permission mode and capabilities; not installed/authenticated status |
 | GET | `/v1/snapshot` | `projects`, `topics`, `tasks`, pending `requests` |
 | POST | `/v1/projects` | `{name, workdir?, space_id?, default_agent?, default_model?, default_provider_id?, default_worktree?}` |
 | PATCH | `/v1/projects/{id}` | Update `default_agent`, `default_model`, `default_provider_id` or `default_worktree`. All appear in Project snapshots. |
 | POST | `/v1/topics` | `{project_id, title, prompt?, worktree?, orchestrate?}`. Save a draft. |
-| POST | `/v1/topics/start` | Default create-and-start operation. Same fields as topic creation plus optional agent/model/access. Returns `{topic, task}`. |
-| POST | `/v1/topics/{id}/run` | `{}` or `{agent?, provider_id?, model?, access?}`. Starts the entry Task and returns it. |
+| POST | `/v1/topics/start` | Default create-and-start operation. Same fields as topic creation plus optional agent/model/permission_mode. Returns `{topic, task}`. |
+| POST | `/v1/topics/{id}/run` | `{}` or `{agent?, provider_id?, model?, permission_mode?}`. Starts the entry Task and returns it. |
 | GET | `/v1/agents/{agent}/models` | Discover selectable models on this execution host. |
-| POST | `/v1/tasks` | `{topic_id, title, prompt, agent?, provider_id?, model?, access?, worktree?, orchestrate?}`; agent defaults to the Project default; see Session configuration below for access, reviewer, provider_id and model |
+| POST | `/v1/tasks` | `{topic_id, title, prompt, agent?, provider_id?, model?, permission_mode?, worktree?, orchestrate?}`; agent defaults to the Project default; see Session configuration below for permission mode, provider_id and model |
 | GET | `/v1/tasks/{id}` | Task and Session; `session.active_turn_id` is null when idle/starting |
 | POST | `/v1/tasks/{id}/run` | Start queued task; retry failed/interrupted task only if no native session ID exists |
 | POST | `/v1/tasks/{id}/reply` | `{prompt}`; start next turn when idle, steer current turn when active |
@@ -61,11 +61,11 @@ Project 默认值为 `default_agent: "codex"` 和 `default_worktree: false`。�
 
 Set the Project commander with `PUT /v1/projects/{id}/orchestrator`, for example `{"agent":"gemini","model":"<model-id>"}`. The model is optional. GET the same route to read the setting; PUT JSON `null` to clear it.
 
-The legacy Task-level entry point accepts `orchestrate: true` on `POST /v1/tasks` to create a queued commander Task. Its Session uses the Project commander. The Task's agent, model and access configure future workers. Start it with the usual `/run` route. The explicit `POST /v1/orchestrations` endpoint also returns a queued commander. Start it with `POST /v1/tasks/{commander_task_id}/run`. Example body for creation:
+The legacy Task-level entry point accepts `orchestrate: true` on `POST /v1/tasks` to create a queued commander Task. Its Session uses the Project commander. The Task's agent, model and permission mode configure future workers. Start it with the usual `/run` route. The explicit `POST /v1/orchestrations` endpoint also returns a queued commander. Start it with `POST /v1/tasks/{commander_task_id}/run`. Example body for creation:
 
 ```json
 {"topic_id":"<topic>","title":"Fix imports","prompt":"Fix the import and verify it",
- "commander":{"agent":"gemini"},"worker":{"agent":"codex","access":"workspace-write"}}
+ "commander":{"agent":"gemini"},"worker":{"agent":"codex","permission_mode":"ask_for_approval"}}
 ```
 
 Every assignment creates a peer Task directly in the commander's Topic, sharing its checkout. The dispatch receipt records who assigned the work. Rework uses the Task ID from an earlier assignment by this commander and continues the same Cala Session. Independent assignments can run concurrently.
@@ -82,7 +82,7 @@ HTTP returns the receipt immediately. MCP waits for its terminal result. Replayi
 
 ## Switching the Agent
 
-`POST /v1/tasks/{id}/switch-agent` starts a fresh native conversation with the selected agent in the existing worktree. Supply a unique `request_id`, the target `agent`, and an optional provider_id, model and prompt. Change agent, Codex account or explicit model. A agent change restores its default access and reviewer. Example:
+`POST /v1/tasks/{id}/switch-agent` starts a fresh native conversation with the selected agent in the existing worktree. Supply a unique `request_id`, the target `agent`, and an optional provider_id, model and prompt. Change agent, Codex account or explicit model. A agent change restores its default permission mode. Example:
 
 ```json
 {"request_id":"review-1","agent":"claude","prompt":"Review the changes and finish the tests."}
@@ -121,21 +121,21 @@ The composer reads two endpoints on the **execution host**.
 1. `GET /v1/agents` lists the adapter defaults and supported choices. For example, the Codex entry includes the following fields.
 
 ```json
-{"id":"codex","defaults":{"access":"read-only","reviewer":"user"},"capabilities":{"reviewers":["user","auto_review"],"access":["read-only","workspace-write","full-access"],"provider_kinds":["subscription","api"],"model_catalog":true}}
+{"id":"codex","defaults":{"permission_mode":"ask_for_approval"},"capabilities":{"permission_modes":["ask_for_approval","approve_for_me","full_access"],"provider_kinds":["subscription","api"],"model_catalog":true}}
 ```
 
 2. `GET /v1/tasks/{id}/session/config` returns the selected settings, the last configuration accepted at session startup, and whether the selection can be edited. `effective` is null before the configured agent session opens. A native default model can remain null when the agent does not report its name.
 
 ```json
-{"selected":{"agent":"codex","provider_id":"native-codex","model":"chosen-model-id","reviewer":"auto_review","access":"workspace-write"},"effective":{"agent":"codex","provider_id":"native-codex","model":"previous-model-id","reviewer":"user","access":"read-only"},"pending":true,"activation":"next_turn","can_update":true}
+{"selected":{"agent":"codex","provider_id":"native-codex","model":"chosen-model-id","permission_mode":"approve_for_me"},"effective":{"agent":"codex","provider_id":"native-codex","model":"previous-model-id","permission_mode":"ask_for_approval"},"pending":true,"activation":"next_turn","can_update":true}
 ```
 
 Populate models from `GET /v1/agents/{agent}/models`. Pass `?provider_id={id}` from `GET /v1/providers?agent={agent}`. Use IDs returned by the catalog. An unavailable catalog, or an agent that returns `unsupported`, offers no discovered choices. A caller that knows a native model ID may supply it explicitly.
 
-For an existing Task send one `PUT /v1/tasks/{id}/session/config` with the complete selection. Its response has the same shape as GET. For `POST /v1/tasks`, supply these fields alongside `topic_id`, `title` and `prompt`. Creation inherits the Project agent/model (model only when the agent matches) and Provider. Reviewer defaults to `user`; access defaults to the agent value. A null model requests the selected Provider’s default.
+For an existing Task send one `PUT /v1/tasks/{id}/session/config` with the complete selection. Its response has the same shape as GET. For `POST /v1/tasks`, supply these fields alongside `topic_id`, `title` and `prompt`. Creation inherits the Project agent/model (model only when the agent matches) and Provider. Permission mode defaults to `ask_for_approval`. A null model requests the selected Provider’s default.
 
 ```json
-{"agent":"codex","provider_id":"native-codex","model":"chosen-model-id","reviewer":"auto_review","access":"full-access"}
+{"agent":"codex","provider_id":"native-codex","model":"chosen-model-id","permission_mode":"full_access"}
 ```
 
 | Task state when selecting | Effect |
@@ -147,7 +147,15 @@ For an existing Task send one `PUT /v1/tasks/{id}/session/config` with the compl
 
 Codex and Claude can reopen the same native conversation for a model change. A change of agent or Codex account opens a new native conversation with Cala history. ACP model changes also use history handoff because native resume is optional. The logical Session ID and worktree are stable. `session.config_selected` records a selection; `session.ready.configuration` records the applied values. Task snapshots expose `session.next_config` and `session.effective_config`. Startup errors are reported through Task status/events. The separate `/switch-agent` action explicitly hands off **immediately** and can expire pending questions.
 
-Codex maps **Approve For Me** to its native `auto_review` reviewer with `approvalPolicy=on-request`. It can approve or deny a requested operation. **Full Access** sets the Codex sandbox to `danger-full-access`; it preserves the selected reviewer and on-request policy. Product questions remain user interactions. Current Claude, Gemini and OpenCode adapters expose their native supervised setup with `reviewer=user`, `access=supervised`. Unsupported combinations are rejected. Settings target only this Task.
+Use one field, `permission_mode`, for all agents. Render the supported entries in `capabilities.permission_modes`. Product questions are always delivered to the user. Each change applies only to the selected Task.
+
+| Mode | Codex | Claude Code | Gemini | OpenCode |
+| --- | --- | --- | --- | --- |
+| Ask for approval | Workspace write, on-request | default | default | ask |
+| Approve for me | Workspace write, native automatic reviewer | auto | unavailable | unavailable |
+| Full access | Unrestricted sandbox, never prompt for permissions | bypassPermissions | yolo | allow |
+
+Provider installation, account and host restrictions still apply. A pre-existing read-only Codex Task keeps its read-only sandbox when resumed.
 
 ## Approvals and questions
 
@@ -459,7 +467,7 @@ The model classifies each report as unrelated, an issue, a request, or evidence 
   }],
   "tasks": [{
     "id":"task-1","topic_id":"topic-1","status":"needs_input",
-    "session":{"effective_config":{"agent":"codex","model":"model-a","provider_id":"native-codex","reviewer":"user","access":"workspace-write"}},
+    "session":{"effective_config":{"agent":"codex","model":"model-a","provider_id":"native-codex","permission_mode":"ask_for_approval"}},
     "timing":{"started_at":1730000000000,"finished_at":null,"elapsed_ms":10000,"running_ms":7000,"waiting_ms":3000,"waiting_since":1730000007000},
     "usage":{"input_tokens":80,"output_tokens":20,"cached_input_tokens":null,"total_tokens":100,"complete":false},
     "attention":{"request_id":"q1","kind":"question","title":"Which target?","since":1730000007000}
@@ -498,7 +506,7 @@ Create a named Codex profile with `POST /v1/providers {"kind":"subscription","ag
 | List models | `GET /v1/agents/codex/models?provider_id=ID` or substitute `claude`. This reads the upstream catalog and returns the existing `models:[{id,name}]` shape. Upstream failures return 502. A catalog entry does not guarantee tool support or account entitlement. |
 | Set Project default | `PATCH /v1/projects/PROJECT` with `{"default_agent":"codex","default_provider_id":"ID","default_model":"openrouter/auto"}` |
 | Start Topic with defaults | `POST /v1/topics/start` with `{"project_id":"PROJECT","title":"Review the parser"}` |
-| Override in a Session | `PUT /v1/tasks/TASK/session/config` with `{"agent":"claude","provider_id":"ID","model":"openrouter/auto","access":"supervised","reviewer":"user"}` |
+| Override in a Session | `PUT /v1/tasks/TASK/session/config` with `{"agent":"claude","provider_id":"ID","model":"openrouter/auto","permission_mode":"ask_for_approval"}` |
 | Rename or rotate key | `PATCH /v1/providers/ID` with `name` or `api_key`. Running turns retain their credentials; a new turn reloads a rotated key. |
 | Delete | `DELETE /v1/providers/ID`. Returns 409 while selected by a Project, Session, pending configuration or worker template. |
 
