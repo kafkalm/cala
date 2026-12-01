@@ -3,6 +3,25 @@ pub(super) async fn snapshot(State(app): State<Arc<App>>) -> ApiResult {
     Ok(Json(app.db.snapshot()?))
 }
 #[derive(Deserialize)]
+pub(super) struct MonitorWindow {
+    from_ms: i64,
+    to_ms: i64,
+    project_id: Option<String>,
+}
+pub(super) async fn monitor(
+    State(app): State<Arc<App>>,
+    Path(space): Path<String>,
+    Query(window): Query<MonitorWindow>,
+) -> ApiResult {
+    Ok(Json(app.db.monitor(
+        &space,
+        window.project_id.as_deref(),
+        window.from_ms,
+        window.to_ms,
+    )?))
+}
+
+#[derive(Deserialize)]
 pub(super) struct NewProject {
     name: String,
     workdir: Option<PathBuf>,

@@ -137,6 +137,7 @@ pub(super) fn supported(method: &Method, path: &str) -> bool {
         Method::GET => matches!(
             parts.as_slice(),
             ["snapshot"
+                | "orchestrations"
                 | "events"
                 | "providers"
                 | "spaces"
@@ -146,7 +147,7 @@ pub(super) fn supported(method: &Method, path: &str) -> bool {
                 | "external-channels"]
                 | ["connectors", "gmail", "accounts" | "labels" | "preview"]
                 | ["connectors", "email", "accounts" | "discover" | "folders"]
-                | ["spaces", _, "snapshot"]
+                | ["spaces", _, "snapshot" | "monitor"]
                 | ["agents", _, "models"]
                 | ["projects", _, "account" | "orchestrator"]
                 | ["tasks", _]
@@ -176,6 +177,7 @@ pub(super) fn supported(method: &Method, path: &str) -> bool {
         Method::POST => matches!(
             parts.as_slice(),
             ["providers"]
+                | ["providers", _, "login"]
                 | ["attachments"]
                 | ["tasks", _, "file"]
                 | ["tasks", _, "browser", "open" | "click" | "fill"]

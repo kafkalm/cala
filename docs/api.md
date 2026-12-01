@@ -257,6 +257,8 @@ node crates/cala-core/browser/node_modules/playwright-core/cli.js install chromi
 
 On Linux, use `install --with-deps chromium` when system dependencies are missing. Alternatively set `CALA_CHROMIUM_BIN` to an installed Chromium-compatible executable. For a relocated binary, set `CALA_BROWSER_WORKER` to the installed `worker.mjs` (with its Node dependencies alongside). Browser setup is only required for browser actions. Run `python3 scripts/smoke_preview.py` after building the Host to exercise real Chromium.
 
+Paired clients can read `GET /v1/hosts/{host_id}/orchestrations?topic_id=TOPIC` for collaboration progress. To start sign-in for a named Codex subscription on its owning device, call `POST /v1/hosts/{host_id}/providers/{provider_id}/login` with an `Idempotency-Key`. A successful response `{"started":true}` means the CLI has launched on the executor. Complete browser authorization on that device and poll its `GET /v1/hosts/{host_id}/codex-accounts` for login status. This route does not provide a headless device code.
+
 ### Remote review and attachments
 
 Use the selected executor for every call. For a paired executor prefix routes with
@@ -521,3 +523,16 @@ For scripts that explicitly request both operations, `--project PROJECT_ID` (opt
 **Credentials.** Keys are write-only, saved in the executor's Cala data directory (`model-keys/`, files mode 0600 on Unix). Snapshot, API, receipts and Session history carry metadata or IDs. With a paired host use the existing `/v1/hosts/HOST/…` routes. CLI shortcuts are `cala provider list`, `cala provider add -`, `cala provider update ID -` and `cala provider remove ID`. The dash reads JSON from stdin.
 
 OpenRouter's integration details are documented in the [Codex guide](https://openrouter.ai/blog/tutorials/codex-cli-openrouter/) and [Claude Code guide](https://openrouter.ai/docs/guides/coding-agents/claude-code-integration).
+
+### Workspace Monitor telemetry
+
+`GET /v1/spaces/{id}/monitor?from_ms=START&to_ms=END[&project_id=PROJECT]` returns one execution host’s contribution. Use the existing paired route `/v1/hosts/{host_id}/spaces/{id}/monitor` with the same query for another host.
+
+```json
+{"host_id":"mini","from_ms":1796054400000,"to_ms":1796140800000,"total_tokens":8200,"complete":true,"output_tokens_per_second":null}
+```
+
+- **Today** uses the viewer’s time zone. Send the Unix milliseconds for local midnight and the following local midnight to every host, including on daylight-saving transitions. The range includes the start and excludes the end. A turn belongs to the day it started. Late or next-day usage for that turn updates the original day.
+- **Total tokens** counts reported usage across turns in the requested Space and optional Project. Codex cumulative thread counters contribute differences. Claude and ACP contribute distinct native turn totals. An empty window is `0,true`. Turns without attributable reports yield `null,false`. Known totals alongside missing or unfinished turns yield a number and `false`. A measured zero remains zero.
+- **Output tok/s** would require output tokens divided by the corresponding active output-generation seconds for the same cohort. Current adapters persist no reliable decode duration. This field is null, including when token totals are available. Task elapsed time, time between UI events and total API request duration include other work.
+- **Multi-device** totals use the same bounds and one response per distinct host ID. Sum known counts. If a relevant host is offline, stale or partial, mark the combined result partial. If nothing is known, show a dash. A failed peer call contributes no zero. A host with no matching turns contributes zero. Display a dash for an unknown rate.

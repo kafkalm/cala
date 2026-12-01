@@ -104,6 +104,11 @@ def exercise(tmp, stack):
                               text=True, capture_output=True, timeout=10,
                               env=dict(book.env, CALA_URL=f'http://127.0.0.1:{book.port}'))
     forwarded = json.loads(cli('--host', peer['host_id'], 'snapshot').stdout)
+    telemetry = '/spaces/personal/monitor?from_ms=0&to_ms=1000&project_id=inspiration'
+    report = book.request(prefix+telemetry)
+    assert report == mini.request('/v1'+telemetry)
+    assert report == dict(host_id=peer['host_id'], from_ms=0, to_ms=1000, total_tokens=0, complete=True, output_tokens_per_second=None)
+    mini.request('/v1/spaces/personal/monitor?from_ms=2&to_ms=1',expected=400)
     direct = mini.request('/v1/snapshot')
     assert forwarded.pop('snapshot_at') <= direct.pop('snapshot_at') and direct == forwarded
     assert cli('api', 'GET', '/missing-route').returncode != 0
@@ -250,6 +255,26 @@ def exercise(tmp, stack):
     launched = cli(*device, '--json', 'topic', 'start', project['id'], 'CLI launch')
     assert launched.returncode == 0, launched.stderr
     assert json.loads(launched.stdout)['topic']['title'] == 'CLI launch'
+    flow = mini.request('/v1/orchestrations', dict(topic_id=topic['id'],title='Plan',prompt='Delegate',
+                        commander={'agent':'codex'},worker={'agent':'codex'}))
+    query = '/orchestrations?topic_id='+topic['id']
+    assert book.request(prefix+query) == mini.request('/v1'+query)
+    assert any(f['id']==flow['id'] for f in book.request(prefix+query))
+    assert book.request(prefix+'/orchestrations?topic_id=other') == []
+    profile = book.request(prefix+'/providers', dict(kind='subscription',agent='codex',name='Remote'),str(uuid.uuid4()))
+    assert 'login' in profile['actions']
+    login = prefix+'/providers/'+profile['id']+'/login'
+    op = str(uuid.uuid4())
+    assert book.request(login, {}, op) == {'started':True}
+    assert book.request(login, {}, op) == {'started':True}
+    for _ in range(100):
+        profiles = book.request(prefix+'/codex-accounts')
+        if any(a['name']=='Remote' and a['ready'] and a['login']=='complete' for a in profiles):
+            break
+        time.sleep(.04)
+    else:
+        raise AssertionError(profiles)
+    assert all(a['name']!='Remote' for a in book.request('/v1/codex-accounts'))
 
 
 if __name__ == '__main__':

@@ -82,6 +82,7 @@ pub fn router(app: Arc<App>) -> Router {
         .route("/v1/spaces", get(spaces).post(create_space))
         .route("/v1/spaces/{id}", axum::routing::patch(update_space))
         .route("/v1/spaces/{id}/snapshot", get(space_snapshot))
+        .route("/v1/spaces/{id}/monitor", get(workspace::monitor))
         .route("/v1/snapshot", get(snapshot))
         .route(
             "/v1/connectors/feishu/bindings",
@@ -132,6 +133,7 @@ pub fn router(app: Arc<App>) -> Router {
             "/v1/tasks/{id}/session/config",
             get(tasks::config).put(tasks::set_config),
         )
+        .route("/v1/providers/{id}/login", post(model_providers::login))
         .route("/v1/agents", get(tasks::agents))
         .route("/v1/agents/{id}/models", get(tasks::models))
         .route(
@@ -189,7 +191,6 @@ pub fn router(app: Arc<App>) -> Router {
                     "/v1/device/codex-accounts/{id}/login",
                     post(accounts::login),
                 )
-                .route("/v1/providers/{id}/login", post(model_providers::login))
                 .route("/v1/connectors/slack/accounts", get(slack_accounts))
                 .route(
                     "/v1/connectors/slack/setup",

@@ -1,5 +1,6 @@
 //! Board projections are reconstructed from the execution host's durable events.
 //! Both Space and device snapshots use this path, including for pre-upgrade Tasks.
+mod monitor;
 mod usage;
 use anyhow::Result;
 use rusqlite::Connection;
