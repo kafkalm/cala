@@ -155,6 +155,10 @@ pub fn router(app: Arc<App>) -> Router {
             get(project_orchestrator).put(set_project_orchestrator),
         )
         .route("/v1/projects", post(project))
+        .route(
+            "/v1/topics/{id}/archive",
+            post(workspace::archive_topic).delete(workspace::restore_topic),
+        )
         .route("/v1/topics", post(topic))
         .route("/v1/topics/{id}", axum::routing::patch(rename))
         .route("/v1/tasks", post(task))

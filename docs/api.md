@@ -12,6 +12,7 @@ Except for host identification at `GET /v1/pairing/host` and the one-time exchan
 | POST | `/v1/projects` | `{name, workdir?, space_id?, default_agent?, default_model?, default_provider_id?, default_worktree?}` |
 | PATCH | `/v1/projects/{id}` | Update `default_agent`, `default_model`, `default_provider_id` or `default_worktree`. All appear in Project snapshots. |
 | POST | `/v1/topics` | `{project_id, title, prompt?, worktree?, orchestrate?}`. Save a draft. |
+| POST / DELETE | `/v1/topics/{id}/archive` | Archive / restore. Returns `{id,status,archived_at}`. Repeating archive preserves its timestamp. |
 | POST | `/v1/topics/start` | Default create-and-start operation. Same fields as topic creation plus optional agent/model/permission_mode. Returns `{topic, task}`. |
 | POST | `/v1/topics/{id}/run` | `{}` or `{agent?, provider_id?, model?, permission_mode?}`. Starts the entry Task and returns it. |
 | GET | `/v1/agents/{agent}/models` | Discover selectable models on this execution host. |
@@ -52,6 +53,8 @@ Except for host identification at `GET /v1/pairing/host` and the one-time exchan
 合并接口在同一 SQLite 事务保存 Topic、Task、Session、运行意图和成功回执。响应表示已受理；Agent 后续执行结果通过 Task 或事件读取。网络重试复用同一个 Idempotency-Key。中断针对单个 Task；收到 interrupt 回执后，等状态变为 interrupted 再 resume。继续会开启下一轮，使用同一个 Cala Session、原生会话和工作区，已失效的审批不会自动批准。若 CLI 尚未建立原生会话，则沿用原任务指令启动。
 
 新 Task 在使用 Project 默认 Agent 时继承 `default_model`，显式指定的模型优先。PATCH 传 `default_model: null` 可清空，切换默认 Agent 时省略模型也会清空。已有 Session 保留创建时的模型。
+
+Topic 的 `status` 由执行机 Core 计算。桌面、Web、CLI 和 Connector 读取同一字段。已归档为 `archived`，`archived_at` 为 Unix 毫秒。未归档时，任一 Task 等审批、等回复、失败或中断，对应 `needs_you`；至少有一个 Task 且全部完成，对应 `done`；其余为 `working`，包括草稿。恢复归档后立即按当前 Task 状态计算。归档仅影响看板，不停止执行或删除 worktree。
 
 Project 默认值为 `default_agent: "codex"` 和 `default_worktree: false`。升级时原 Space 的 Agent 一次性复制到其已有 Project。以后修改 Project 默认 Agent 影响新建的 Session。Topic 创建时继承 Project 的 worktree 开关，可以显式覆盖。开启隔离后，同一执行机上该 Topic 的所有新 Task 和指挥官共享 `CALA_DATA_DIR/worktrees/<topic-id>`，首次执行时从当前提交创建分支 `cala/<topic-id>`。已保存的旧 Task 继续使用原工作目录。兼容旧 Task 创建参数 worktree 时，其值必须与 Topic 一致。
 

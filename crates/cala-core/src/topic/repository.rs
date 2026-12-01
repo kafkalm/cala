@@ -11,6 +11,18 @@ impl Db {
     }
 }
 impl Repository<'_> {
+    pub(crate) fn set_archived(
+        &self,
+        id: &str,
+        archived: bool,
+    ) -> Result<Option<serde_json::Value>> {
+        let c = self.0.lock().unwrap();
+        let changed=c.execute("UPDATE topics SET archived_at=CASE WHEN ?2 THEN coalesce(archived_at,CAST(round(unixepoch('subsec')*1000) AS INTEGER)) END WHERE id=?1",params![id,archived])?;
+        if changed == 0 {
+            return Ok(None);
+        }
+        Ok(Some(c.query_row("SELECT status, archived_at FROM topic_states WHERE id=?",[id],|r|Ok(serde_json::json!({"id":id,"status":r.get::<_,String>(0)?,"archived_at":r.get::<_,Option<i64>>(1)?})))?))
+    }
     pub(crate) fn rename(
         &self,
         project: &str,
@@ -56,6 +68,8 @@ impl Repository<'_> {
             prompt: prompt.clone(),
             worktree,
             orchestrate: *orchestrate,
+            status: "working".into(),
+            archived_at: None,
             entry_task_id: None,
         })
     }
@@ -139,8 +153,8 @@ impl Repository<'_> {
     ) -> Result<crate::task::Task> {
         let (topic, default, commander) = tx.query_row(
             "SELECT t.id,t.project_id,t.title,t.prompt,t.worktree,t.orchestrate,t.entry_task_id,
-                    p.default_provider,o.provider,o.model,p.default_model
-             FROM topics t JOIN projects p ON p.id=t.project_id
+                    p.default_provider,o.provider,o.model,p.default_model,st.status,st.archived_at
+             FROM topics t JOIN topic_states st ON st.id=t.id JOIN projects p ON p.id=t.project_id
              LEFT JOIN project_orchestrators o ON o.project_id=p.id WHERE t.id=?",
             [id],
             |r| {
@@ -152,6 +166,8 @@ impl Repository<'_> {
                     worktree: r.get(4)?,
                     orchestrate: r.get(5)?,
                     entry_task_id: r.get(6)?,
+                    status: r.get(11)?,
+                    archived_at: r.get(12)?,
                 };
                 let provider: Option<String> = r.get(8)?;
                 let model = r.get(9)?;
@@ -204,5 +220,63 @@ impl Repository<'_> {
             params![task, id],
         )?;
         Tasks::task_on(tx, &task)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn topic_status_follows_tasks_and_archiving_survives_restart() -> Result<()> {
+        let dir = tempfile::tempdir()?;
+        let path = dir.path().join("db");
+        let db = Db::open(&path, dir.path())?;
+        let topic = db.topics().topic("inspiration", "Status")?;
+        let status = || -> Result<String> {
+            Ok(db.snapshot()?["topics"][0]["status"]
+                .as_str()
+                .unwrap()
+                .to_owned())
+        };
+        assert_eq!(topic.status, status()?);
+        let a = db.tasks().task(&topic.id, "A", "a", "ask_for_approval")?;
+        let b = db.tasks().task(&topic.id, "B", "b", "ask_for_approval")?;
+        let set = |id: &str, st: &str| {
+            db.0.lock()
+                .unwrap()
+                .execute("UPDATE tasks SET status=? WHERE id=?", params![st, id])
+        };
+        set(&a.id, "completed")?;
+        assert_eq!(status()?, "working");
+        for s in [
+            "waiting_for_approval",
+            "needs_input",
+            "interrupted",
+            "failed",
+        ] {
+            set(&b.id, s)?;
+            assert_eq!(status()?, "needs_you");
+        }
+        set(&b.id, "completed")?;
+        assert_eq!(status()?, "done");
+        let archived = db.topics().set_archived(&topic.id, true)?.unwrap();
+        assert_eq!(archived["status"], "archived");
+        assert!(archived["archived_at"].is_i64());
+        assert_eq!(
+            db.topics().set_archived(&topic.id, true)?.unwrap(),
+            archived
+        );
+        let reopened = Db::open(&path, dir.path())?;
+        assert_eq!(
+            reopened.space_snapshot(Some("personal"))?["topics"][0]["archived_at"],
+            archived["archived_at"]
+        );
+        set(&b.id, "running")?;
+        assert_eq!(status()?, "archived");
+        let restored = reopened.topics().set_archived(&topic.id, false)?.unwrap();
+        assert_eq!(restored["status"], "working");
+        assert!(restored["archived_at"].is_null());
+        Ok(())
     }
 }

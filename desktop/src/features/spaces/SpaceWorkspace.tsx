@@ -23,14 +23,11 @@ import type {Agent} from '../projects/ProjectSetup';
 type Named={id:string;name:string};
 type Space=Named & {icon?:string;inspiration_id:string; feishu_account:string;feishu_connections?:string[]|null;slack_connections?:string[]|null};
 type Task=ExecutionTask;
-type Snapshot={snapshot_at?:number;projects:TopicProject[];topics:{id:string;project_id:string;title:string;presentation?:BoardCard;timing?:ExecutionMetrics['timing'];usage?:ExecutionMetrics['usage'];device?:ExecutionDevice}[];tasks:Task[]};
+type Snapshot={snapshot_at?:number;projects:TopicProject[];topics:{id:string;project_id:string;title:string;status:TopicStatus;presentation?:BoardCard;timing?:ExecutionMetrics['timing'];usage?:ExecutionMetrics['usage'];device?:ExecutionDevice}[];tasks:Task[]};
 declare global { interface Window {calaSpaces?: <T>(action:string,args?:unknown)=>Promise<T>} }
 function host<T>(op:string,args?:unknown){return window.calaSpaces ? window.calaSpaces<T>(op,args) : previewWorkspace<T>(op,args);}
-function stage(tasks:Task[]){
-  if(tasks.some(t=>['waiting_for_approval','needs_input','interrupted','failed'].includes(t.status)))return 'HITL';
-  if(tasks.length && tasks.every(t=>t.status==='completed'))return 'SHIPPED';
-  return 'EXECUTING';
-}
+type TopicStatus='working'|'needs_you'|'done'|'archived';
+const boardLane={working:'EXECUTING',needs_you:'HITL',done:'SHIPPED'} as const;
 
 export function SpaceWorkspace(){
   const [spaces,setSpaces]=useState<Space[]>([]);
@@ -106,7 +103,7 @@ function Board({space,spaces,select,reload}:{space:Space;spaces:Space[];select:(
     const saved=await host<Named>('project',{space_id:space.id,name:p.name,workdir:p.workdir});
     await host('projectSettings',{id:saved.id,default_agent:p.default_agent,default_provider_id:p.default_provider_id,default_model:p.default_model||null,default_worktree:p.default_worktree||false});await refresh();return saved.id;
   }
-  const cards:BoardCard[]=topics.map(item=>item.presentation || ({id:item.id,title:item.title,project:item.project_id,column:stage(tasks.filter(k=>k.topic_id===item.id)),type:'TOPIC',summaryKey:'spaceQueued',timestampKey:'timestamp5',sessions:[]}));
+  const cards:BoardCard[]=topics.filter(item=>item.status!=='archived').map(item=>item.presentation || ({id:item.id,title:item.title,project:item.project_id,column:boardLane[item.status as keyof typeof boardLane],type:'TOPIC',summaryKey:'spaceQueued',timestampKey:'timestamp5',sessions:[]}));
   const filteredCards=cards.filter(card=>scope==='ALL'||topics.find(item=>item.id===card.id)?.project_id===projectId);
   const pending:PendingTask[]=filteredCards.flatMap(card=>{
     const item=topics.find(topic=>topic.id===card.id)!;

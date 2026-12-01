@@ -160,7 +160,10 @@ pub(super) fn supported(method: &Method, path: &str) -> bool {
                 | ["projects", _, "radar", "findings", _, "evidence"]
                 | ["operations", _]
         ),
-        Method::DELETE => matches!(parts.as_slice(), ["providers", _] | ["tasks", _, "browser"]),
+        Method::DELETE => matches!(
+            parts.as_slice(),
+            ["providers", _] | ["tasks", _, "browser"] | ["topics", _, "archive"]
+        ),
         Method::PUT => matches!(
             parts.as_slice(),
             ["projects", _, "orchestrator"] | ["tasks", _, "session", "config"]
@@ -196,7 +199,7 @@ pub(super) fn supported(method: &Method, path: &str) -> bool {
                     "start" | "archive" | "restore"
                 ]
                 | ["topics", "start"]
-                | ["topics", _, "run"]
+                | ["topics", _, "run" | "archive"]
                 | ["tasks"]
                 | [
                     "tasks",

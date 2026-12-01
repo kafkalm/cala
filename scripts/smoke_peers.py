@@ -87,7 +87,7 @@ def exercise(tmp, stack):
             self.end_headers()
             self.wfile.write(body)
 
-        do_POST = do_GET = relay
+        do_POST = do_DELETE = do_GET = relay
 
         def log_message(self, *args):
             pass
@@ -123,7 +123,12 @@ def exercise(tmp, stack):
     source = book.request(radar+'/sources', {'kind':'push','target':'feedback'}, str(uuid.uuid4()))
     assert book.request(radar)['sources'][0]['id'] == source['id']
     topic = book.request(prefix+'/topics', {'title':'Deploy', 'project_id':project['id']}, str(uuid.uuid4()))
-    assert topic['entry_task_id'] is None
+    assert topic['entry_task_id'] is None and topic['status']=='working'
+    for command, state in [('archive','archived'),('restore','working')]:
+        result=cli('--host', peer['host_id'], '--json','topic',command,topic['id'])
+        assert result.returncode==0,result.stderr
+        assert json.loads(result.stdout)['status']==state
+        assert next(t for t in mini.request('/v1/snapshot')['topics'] if t['id']==topic['id'])['status']==state
     data = {'title':'Run', 'prompt':'approve', 'topic_id':topic['id']}
     key = str(uuid.uuid4())
     drop_next.set()
