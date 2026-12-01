@@ -83,6 +83,7 @@ const ROUTES: &[Route] = &[
     Route("task create", "POST", "/v1/tasks"),
     Route("task get", "GET", "/v1/tasks/{task}"),
     Route("task run", "POST", "/v1/tasks/{task}/run"),
+    Route("provider usage", "GET", "/v1/providers/usage"),
     Route("provider list", "GET", "/v1/providers"),
     Route("provider add", "POST", "/v1/providers"),
     Route("provider update", "PATCH", "/v1/providers/{provider}"),
@@ -125,6 +126,7 @@ fn help() {
   task read TASK [CURSOR]       Read the task conversation
   agent list                    List supported agents
   provider add openrouter [NAME] [--project ID]  Connect with a hidden API key prompt
+  provider usage                Subscription quotas and API token spend
   provider list [--agent AGENT] | add - | update ID - | remove ID
   models AGENT [--provider ID]  List models for a Provider
   task send TASK TEXT           Send a message to the agent
@@ -226,6 +228,7 @@ async fn main() -> Result<()> {
     let mut view = "";
     let mut query = None;
     match words.as_slice() {
+        ["provider", "usage"] => view = "usage",
         ["provider", "list", "--agent", agent] => {
             normalized.truncate(2);
             query = Some(("agent", *agent));
@@ -435,6 +438,7 @@ async fn main() -> Result<()> {
                 text(&data["task"], "id"),
                 text(&data["task"], "status")
             ),
+            "usage" => print_provider_usage(&data),
             "history" => {
                 for row in rows(&data, "entries") {
                     println!("{}  {}", text(row, "role"), text(row, "text"));
@@ -497,6 +501,70 @@ fn text<'a>(obj: &'a Value, field: &str) -> &'a str {
 }
 fn rows<'a>(obj: &'a Value, field: &str) -> &'a [Value] {
     obj[field].as_array().map(Vec::as_slice).unwrap_or_default()
+}
+
+fn print_provider_usage(data: &Value) {
+    for account in rows(data, "providers") {
+        let name = text(account, "name");
+        if account["kind"] == "api" {
+            let usage = &account["usage"];
+            let tokens = usage["total_tokens"]
+                .as_u64()
+                .map(|n| n.to_string())
+                .unwrap_or_else(|| "—".into());
+            let cost = usage["cost_usd"]
+                .as_f64()
+                .map(|n| format!("${n:.4}"))
+                .unwrap_or_else(|| "—".into());
+            println!(
+                "{name}  {tokens} tokens{}  {cost}{}  {}",
+                if usage["complete"] == false {
+                    " (partial)"
+                } else {
+                    ""
+                },
+                if usage["cost_complete"] == false {
+                    " (partial)"
+                } else {
+                    ""
+                },
+                text(usage, "cost_source")
+            );
+            continue;
+        }
+        let quota = &account["quota"];
+        println!(
+            "{name} ({})  {}",
+            rows(account, "agents")
+                .first()
+                .and_then(Value::as_str)
+                .unwrap_or(""),
+            text(quota, "status")
+        );
+        for window in rows(quota, "windows") {
+            let period = match window["window_minutes"].as_u64() {
+                Some(n) if n > 0 && n % 1440 == 0 => format!(" ({}d)", n / 1440),
+                Some(n) if n > 0 && n % 60 == 0 => format!(" ({}h)", n / 60),
+                Some(n) if n > 0 => format!(" ({n}m)"),
+                _ => String::new(),
+            };
+            let remaining = window["used_percent"]
+                .as_f64()
+                .map(|n| format!("{:.1}% left", (100.0 - n).max(0.0)));
+            let reset = window["resets_at_ms"]
+                .as_i64()
+                .and_then(chrono::DateTime::from_timestamp_millis)
+                .map(|time| format!("  resets {}", time.format("%Y-%m-%d %H:%M UTC")))
+                .unwrap_or_default();
+            println!(
+                "  {}{period}  {}{reset}",
+                text(window, "label"),
+                remaining
+                    .as_deref()
+                    .unwrap_or_else(|| text(window, "status"))
+            );
+        }
+    }
 }
 
 fn board(snapshot: &Value) {

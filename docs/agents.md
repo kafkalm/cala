@@ -62,3 +62,15 @@ standalone Driver (0.64.4) and opens its native permission guide. Enable
 Accessibility and Screen Recording for CuaDriver. Reopen the guide from the
 桌面操作 menu. For a remote Core, configure Driver on the machine running Core.
 [Driver documentation](https://cua.ai/docs/cua-driver/quickstart)
+
+## Native Session context
+
+`GET /v1/tasks/{id}` and `cala task get ID` expose the last observed context of the bound native Session at `session.context_usage`. A sample has the form `{"used_tokens":230,"limit_tokens":8192}`. Before the first report, or after a reported model change or compaction, the object stays null until another measurement arrives. The limit can be null independently. A reported zero is valid. Reopening Core replays persisted frames for that Task. Child sessions and pending Agent selections do not contribute.
+
+| Agent | Used tokens | Limit |
+|---|---|---|
+| Codex | `params.tokenUsage.last.totalTokens` on `thread/tokenUsage/updated` | `params.tokenUsage.modelContextWindow` |
+| Claude Code | Latest root assistant message's `input_tokens + cache_creation_input_tokens + cache_read_input_tokens` | Matching root turn result's `modelUsage[message.model].contextWindow` |
+| OpenCode / Gemini via ACP | Optional `session/update` with `sessionUpdate:"usage_update"` reports `used` | Same update's `size` |
+
+Codex's terminal can show raw context tokens or a percentage adjusted for its reserved baseline. Claude's terminal status-line input includes a context percentage based on input and cache tokens. Cala returns the underlying token counts without reproducing terminal-specific formatting. Agent builds that omit the relevant telemetry leave it unknown. The Task lifetime and Monitor billing counters are separate. [Codex TUI token handling](https://github.com/openai/codex/blob/main/codex-rs/tui/src/token_usage.rs) · [Claude status line](https://code.claude.com/docs/en/statusline#context-window-fields) · [Claude result model usage](https://code.claude.com/docs/en/agent-sdk/typescript#modelusage) · [ACP usage update](https://agentclientprotocol.com/rfds/session-usage)

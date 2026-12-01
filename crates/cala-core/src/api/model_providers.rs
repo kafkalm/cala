@@ -71,6 +71,12 @@ pub(super) async fn list(State(app): State<Arc<App>>, Query(filter): Query<Filte
     if let Some(agent) = &filter.agent {
         crate::agents::AgentKind::parse(agent)?;
     }
+    Ok(Json(
+        json!({"providers":catalog(&app, filter.agent.as_deref())?}),
+    ))
+}
+
+fn catalog(app: &App, agent: Option<&str>) -> Result<Vec<Value>, ApiError> {
     let c = app.db.0.lock().unwrap();
     let mut q = c.prepare("SELECT id,name,adapter,base_url FROM model_connections ORDER BY CASE adapter WHEN 'native' THEN 0 WHEN 'codex_account' THEN 1 ELSE 2 END,name,id").map_err(anyhow::Error::from)?;
     let mut providers = q
@@ -78,13 +84,56 @@ pub(super) async fn list(State(app): State<Arc<App>>, Query(filter): Query<Filte
         .and_then(|r| r.collect::<rusqlite::Result<Vec<_>>>())
         .map_err(anyhow::Error::from)?;
     providers.retain(|p| {
-        filter.agent.as_ref().is_none_or(|a| {
+        agent.is_none_or(|a| {
             p["agents"]
                 .as_array()
                 .is_some_and(|v| v.iter().any(|x| x == a))
         })
     });
-    Ok(Json(json!({"providers":providers})))
+    Ok(providers)
+}
+
+/// Quota reads can start a native CLI, so only this explicit endpoint performs them.
+pub(super) async fn usage(State(app): State<Arc<App>>) -> ApiResult {
+    use futures_util::{stream, StreamExt};
+    let providers = catalog(&app, None)?;
+    let metering = if providers.iter().any(|p| p["kind"] == "api") {
+        app.db.provider_usage()?
+    } else {
+        Default::default()
+    };
+    let host_id: String = app
+        .db
+        .0
+        .lock()
+        .unwrap()
+        .query_row(
+            "SELECT host_id FROM pairing_host WHERE singleton=1",
+            [],
+            |r| r.get(0),
+        )
+        .map_err(anyhow::Error::from)?;
+    let providers = stream::iter(providers)
+        .map(|mut provider| {
+            let app = &app;
+            let metering = &metering;
+            async move {
+                let id = provider["id"].as_str().unwrap();
+                if provider["kind"] == "subscription" {
+                    provider["quota"] = crate::agents::quota::subscription_quota(app, id).await;
+                } else {
+                    provider["usage"] = metering
+                        .get(id)
+                        .cloned()
+                        .unwrap_or_else(crate::queries::cards::empty_provider_usage);
+                }
+                provider
+            }
+        })
+        .buffered(4)
+        .collect::<Vec<_>>()
+        .await;
+    Ok(Json(json!({"host_id":host_id,"providers":providers})))
 }
 pub(super) async fn login(state: State<Arc<App>>, Path(id): Path<String>) -> ApiResult {
     let account = id.strip_prefix("account-").ok_or_else(|| {
@@ -382,6 +431,7 @@ pub(super) async fn remove(State(app): State<Arc<App>>, Path(id): Path<String>) 
         Err(e) => return Err(anyhow::Error::from(e).into()),
     }
     tx.commit().map_err(anyhow::Error::from)?;
+    let _ = std::fs::remove_file(app.data.join("model-prices").join(&id));
     Ok(Json(json!({})))
 }
 

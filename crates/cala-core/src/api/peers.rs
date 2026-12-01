@@ -148,6 +148,7 @@ pub(super) fn supported(method: &Method, path: &str) -> bool {
                 | ["connectors", "gmail", "accounts" | "labels" | "preview"]
                 | ["connectors", "email", "accounts" | "discover" | "folders"]
                 | ["spaces", _, "snapshot" | "monitor"]
+                | ["providers", "usage"]
                 | ["agents", _, "models"]
                 | ["projects", _, "account" | "orchestrator"]
                 | ["tasks", _]

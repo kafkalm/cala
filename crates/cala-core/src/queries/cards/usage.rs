@@ -4,9 +4,9 @@ use std::collections::{HashMap, HashSet};
 
 #[derive(Default, Clone, Copy, Serialize)]
 pub(super) struct Tokens {
-    input_tokens: Option<u64>,
-    output_tokens: Option<u64>,
-    cached_input_tokens: Option<u64>,
+    pub(super) input_tokens: Option<u64>,
+    pub(super) output_tokens: Option<u64>,
+    pub(super) cached_input_tokens: Option<u64>,
     pub(super) total_tokens: Option<u64>,
 }
 fn sum(a: Option<u64>, b: Option<u64>) -> Option<u64> {
@@ -16,7 +16,7 @@ fn sum(a: Option<u64>, b: Option<u64>) -> Option<u64> {
     }
 }
 impl Tokens {
-    fn native(v: &Value) -> Self {
+    pub(super) fn native(v: &Value) -> Self {
         Self {
             input_tokens: v["inputTokens"].as_u64(),
             output_tokens: v["outputTokens"].as_u64(),
@@ -58,7 +58,7 @@ impl Tokens {
         self.cached_input_tokens = sum(self.cached_input_tokens, other.cached_input_tokens);
         self.total_tokens = sum(self.total_tokens, other.total_tokens);
     }
-    fn measured(&self) -> bool {
+    pub(super) fn measured(&self) -> bool {
         self.input_tokens.is_some() && self.output_tokens.is_some() && self.total_tokens.is_some()
     }
 }

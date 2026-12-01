@@ -6,11 +6,11 @@ import sys
 import threading
 import time
 import uuid
+from pathlib import Path
 sys.dont_write_bytecode = True
 from delegation import check_driver, exercise, radar_decision
 
 if sys.argv[1:] == ['-c', 'cli_auth_credentials_store="file"', 'login']:
-    from pathlib import Path
     (Path(os.environ['CODEX_HOME'])/'auth.json').write_text('{}')
     sys.exit(0)
 
@@ -63,6 +63,11 @@ for line in sys.stdin:
         respond(req, {'userAgent':'fixture-app-server'})
     elif method == 'account/read':
         respond(req,{'account':{'type':'chatgpt','planType':'plus'}})
+    elif method == 'account/rateLimits/read':
+        profile = Path(os.environ.get('CODEX_HOME','.'))/'fixture-used-percent'
+        used = int(profile.read_text()) if profile.is_file() else 0
+        snapshot={'limitId':'codex','limitName':'Codex','primary':{'usedPercent':used,'windowDurationMins':300,'resetsAt':1800000000}}
+        respond(req,{'rateLimits':snapshot,'rateLimitsByLimitId':{'codex':snapshot}})
     elif method == 'model/list':
         more = not params.get('cursor')
         model = 'fixture-lead' if more else 'fixture-worker'
@@ -147,6 +152,8 @@ for line in sys.stdin:
             event('turn/completed',{'threadId':thread,'turn':{'id':turn,'status':'failed','items':[],'error':{'codexErrorInfo':'usageLimitExceeded','message':'fixture limit'}}})
             turn=None
             continue
+        if prompt == 'context sample':
+            event('thread/tokenUsage/updated', {'threadId':thread,'turnId':turn,'tokenUsage':{'last':{'totalTokens':230},'total':{'totalTokens':50000},'modelContextWindow':8192}})
         if prompt == 'crash':
             sys.exit(7)
         if prompt == 'malformed':

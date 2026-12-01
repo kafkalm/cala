@@ -59,6 +59,10 @@ class Core:
 def exercise(tmp, stack):
     book, mini = Core(tmp, 'book'), Core(tmp, 'mini')
     for core in (book, mini):
+        # Native subscription discovery stays inside the temporary fixture environment.
+        core.env.update(CALA_CLAUDE_BIN=str(tmp/'missing-claude'), CALA_GEMINI_BIN=str(tmp/'missing-gemini'),
+                        CODEX_HOME=str(tmp/'codex'), GEMINI_CLI_HOME=str(tmp/'gemini'),
+                        CLAUDE_CONFIG_DIR=str(tmp/'claude'), OPENCODE_AUTH_CONTENT='{}')
         stack.callback(core.stop)
         core.start()
 
@@ -183,6 +187,12 @@ def exercise(tmp, stack):
     agents = book.request(prefix+'/agents')['agents']
     assert next(a for a in agents if a['id']=='codex')['capabilities']['provider_kinds']==['subscription','api']
     assert book.request(prefix+'/providers?agent=claude')['providers'][0]['id']=='native-claude'
+    quotas = cli(*device, '--json', 'provider', 'usage')
+    assert quotas.returncode == 0, quotas.stderr
+    usage = json.loads(quotas.stdout)
+    assert usage['host_id'] == peer['host_id']
+    assert {row['id'] for row in usage['providers']} >= {'native-codex','native-claude'}
+    assert all('quota' in row and 'usage' not in row for row in usage['providers'] if row['kind']=='subscription')
     models = book.request(prefix+'/agents/codex/models')
     assert models['status']=='available' and models['models']
     entry = book.request(prefix+'/topics/'+topic['id']+'/run', {}, str(uuid.uuid4()))

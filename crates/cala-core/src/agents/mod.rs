@@ -5,6 +5,7 @@ mod codex;
 mod computer_use;
 use crate::model_providers;
 pub(crate) mod models;
+pub(crate) mod quota;
 pub(crate) mod reported;
 pub mod stdio;
 // AgentKind-specific wire protocols. The session runner consumes common lifecycle frames.

@@ -6,6 +6,7 @@ Except for host identification at `GET /v1/pairing/host` and the one-time exchan
 | --- | --- | --- |
 | GET | `/health` | Host liveness |
 | GET / POST | `/v1/providers` | List or create named model providers on this host. See [Model providers](#model-providers). |
+| GET | `/v1/providers/usage` | [Subscription quotas and locally recorded API usage](#provider-usage) on this execution host. |
 | PATCH / DELETE | `/v1/providers/{id}` | Rename, rotate the API key or remove a saved provider. |
 | GET | `/v1/agents` | Adapter IDs, default permission mode and capabilities; not installed/authenticated status |
 | GET | `/v1/snapshot` | `projects`, `topics`, `tasks`, pending `requests` |
@@ -499,6 +500,35 @@ For scripts that explicitly request both operations, `--project PROJECT_ID` (opt
 **Credentials.** Keys are write-only, saved in the executor's Cala data directory (`model-keys/`, files mode 0600 on Unix). Snapshot, API, receipts and Session history carry metadata or IDs. With a paired host use the existing `/v1/hosts/HOST/…` routes. CLI shortcuts are `cala provider list`, `cala provider add -`, `cala provider update ID -` and `cala provider remove ID`. The dash reads JSON from stdin.
 
 OpenRouter's integration details are documented in the [Codex guide](https://openrouter.ai/blog/tutorials/codex-cli-openrouter/) and [Claude Code guide](https://openrouter.ai/docs/guides/coding-agents/claude-code-integration).
+
+#### Provider usage
+
+For a Settings usage view or the `cala provider usage` command, request `GET /v1/providers/usage` on demand. Use `cala --host HOST provider usage` or `GET /v1/hosts/{host_id}/providers/usage` for a paired executor. The result has `host_id` and a `providers` array with the same IDs, names and kinds as the picker. Reading the picker alone does not refresh quotas. Query each executor whose providers you want to display. Two hosts using the same subscription share its provider-side quota.
+
+- Subscription rows add `quota`. Each reported window has a label, a utilization percentage when provided, and an optional reset time (Unix milliseconds). Keep windows separate. A missing percentage is unknown.
+  `quota.status` is `available` for a live read, `observed` for the last matching subscription event, `unavailable` when there is no usable measurement, and `unsupported` when the adapter has no quota reader. `observed_at_ms` dates the reading. Windows carry `id`, `label`, `used_percent`, `window_minutes`, `resets_at_ms` and the optional provider-reported `status`.
+- API rows add `usage`. Token counts and USD amounts cover Cala activity recorded on that executor. No API balance lookup is made. A known zero, a partially observed total and an unknown value have distinct representations.
+
+| Subscription | Coverage |
+|---|---|
+| Codex | Live App Server query using each default or named ChatGPT login. |
+| Claude Code | Most recent rate-limit event seen in this Core process, matched to the current subscription identity. A provider event may contain a status without a percentage. Expired windows are discarded. |
+| OpenCode Go | Live Go usage for an identifiable v1 file-based Go credential. A conflicting credential override makes the reading unavailable. The v2 credential store is unsupported. |
+| Gemini CLI | Unsupported with the current ACP adapter. The interactive CLI's quota view is not exposed by this protocol. |
+
+Example fields from two rows:
+
+```json
+[
+  {"kind":"subscription","quota":{"status":"available","observed_at_ms":1796000000000,"windows":[{"id":"codex/primary","label":"Codex · primary","used_percent":23,"window_minutes":300,"resets_at_ms":1796003600000,"status":null}]}},
+  {"kind":"api","usage":{"input_tokens":10000,"cached_input_tokens":2000,"output_tokens":3000,"total_tokens":13000,"complete":true,"cost_usd":0.024,"cost_complete":true,"cost_source":"estimated"}}
+]
+```
+
+`cost_source` is `reported`, `estimated`, `mixed` or null. `complete` describes token coverage and `cost_complete` describes cost coverage independently. A known subtotal may be returned with incomplete coverage. Catalog estimates use the last discovered model prices on this host. Refreshing prices can revise historical estimates. Prices and native Agent estimates can differ from the actual invoice. Counts exclude activity outside Cala Tasks. Each turn uses its execution-time provider and model. Replayed reports are deduplicated. An OpenRouter charge exposed by the Agent is attributed once per message ID. Catalog estimates use the last discovered model-specific USD input, output and available cache-read rates, excluding separately billed tools and service fees. Refreshing the catalog can reprice historical token estimates. Custom catalogs can supply the same per-token pricing fields. Without a receipt, applicable price or native estimate, the cost is null. Claude streaming results report per-turn main-loop tokens and cumulative estimated USD across resumed turns. An unexplained counter drop leaves the affected scope partial. [OpenRouter model pricing](https://openrouter.ai/docs/guides/overview/models) · [Claude streaming cost semantics](https://code.claude.com/docs/en/agent-sdk/cost-tracking#track-costs-in-streaming-input-mode)
+
+For an open Task, `GET /v1/tasks/{id}` returns `session.context_usage`, for example `{"used_tokens":230,"limit_tokens":8192}`. Null means the current native conversation has no usable sample. Only calculate a percentage with a reported positive limit. See [Agent context measurements](agents.md#native-session-context) for the per-Agent semantics.
+
 
 ### Workspace Monitor telemetry
 

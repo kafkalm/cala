@@ -17,6 +17,17 @@ if '--model' in args:
     model=args[i+1]
     del args[i:i+2]
 claude='--input-format' in args
+def fixture_account():
+    path=os.environ.get('CALA_TEST_CLAUDE_IDENTITY')
+    if not path:return {}
+    with open(path) as f:email=f.read().strip()
+    return {'account':{'subscriptionType':'Claude Max','email':email,'organization':'test-team','apiProvider':'firstParty'}}
+
+if claude and '--strict-mcp-config' in args and '--input-format' in args and os.environ.get('CALA_TEST_CLAUDE_IDENTITY'):
+    req=json.loads(input())
+    assert req['request']['subtype']=='initialize'
+    print(json.dumps({'type':'control_response','response':{'subtype':'success','request_id':req['request_id'],'response':fixture_account()}}),flush=True)
+    sys.exit()
 if claude and args == ['--print','--input-format','stream-json','--output-format','stream-json','--verbose']:
     req=json.loads(input())
     assert req['request']['subtype']=='initialize'
@@ -49,16 +60,18 @@ def reply(req,result):
     if claude:send({'type':'control_response','response':{'subtype':'success','request_id':req['request_id'],'response':result}})
     else:send({'id':req['id'],'result':result})
 
-def finish(failed=False,cancel=False,text='Completed fixture'):
+def finish(failed=False,cancel=False,text='Completed fixture',context=False):
     global active
     turn=active
     if turn is None:return
     active=None
     waiting.clear()
     if claude:
-        send({'type':'assistant','session_id':session,'parent_tool_use_id':None,'message':{'content':[{'type':'text','text':text}]}})
-        send({'type':'result','session_id':session,'subtype':'error_during_execution' if failed or cancel else 'success','is_error':failed or cancel,'result':text})
+        usage={'model':'context-model','usage':{'input_tokens':90,'cache_creation_input_tokens':30,'cache_read_input_tokens':110,'output_tokens':20}} if context else {}
+        send({'type':'assistant','session_id':session,'parent_tool_use_id':None,'message':{'content':[{'type':'text','text':text}],**usage}})
+        send({'type':'result','session_id':session,'subtype':'error_during_execution' if failed or cancel else 'success','is_error':failed or cancel,'result':text,**({'modelUsage':{'context-model':{'contextWindow':8192}}} if context else {})})
     else:
+        if context:send({'method':'session/update','params':{'sessionId':session,'update':{'sessionUpdate':'usage_update','used':230,'size':8192}}})
         send({'method':'session/update','params':{'sessionId':session,'update':{'sessionUpdate':'agent_message_chunk','content':{'type':'text','text':text}}}})
         if failed:send({'id':turn,'error':{'code':-32000,'message':'Fixture model failure'}})
         else:send({'id':turn,'result':{'stopReason':'cancelled' if cancel else 'end_turn'}})
@@ -71,7 +84,7 @@ for line in sys.stdin:
     req=json.loads(line)
     method=req.get('method') if not claude else req.get('request',{}).get('subtype')
     if method=='initialize':
-        if claude:reply(req,{'commands':[]})
+        if claude:reply(req,{'commands':[],**fixture_account()})
         else:
             assert req['params']['protocolVersion']==1
             reply(req,{'protocolVersion':1,'agentCapabilities':{'promptCapabilities':{'image':args==['acp']},'loadSession':os.environ.get('CALA_TEST_NO_LOAD')!='1'},'authMethods':[]})
@@ -104,6 +117,9 @@ for line in sys.stdin:
         active=str(uuid.uuid4()) if claude else req['id']
         if claude:assert req['session_id']==session
         else:assert req['params']['sessionId']==session
+        if prompt=='context sample':
+            finish(context=True)
+            continue
         if prompt.startswith('Triage product feedback'):
             assert not server
             finish(text=radar_decision(prompt,model,'claude' if claude else ('opencode' if args==['acp'] else 'gemini')))
@@ -116,6 +132,8 @@ for line in sys.stdin:
         if prompt.endswith('Current request:\nreview handoff fixture'):
             assert '"text":"approve"' in prompt and 'read_session_history' in prompt
             assert '--resume=' not in ' '.join(args)
+        if claude and prompt=='quota-fixture':
+            send({'type':'rate_limit_event','session_id':session,'rate_limit_info':{'status':'allowed_warning','rateLimitType':'five_hour','utilization':0.75,'resetsAt':int(time.time())+600}})
         if prompt=='crash':sys.exit(7)
         if prompt=='failed':finish(failed=True)
         elif prompt in ('approve','question'):

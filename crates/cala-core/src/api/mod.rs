@@ -133,6 +133,7 @@ pub fn router(app: Arc<App>) -> Router {
             "/v1/tasks/{id}/session/config",
             get(tasks::config).put(tasks::set_config),
         )
+        .route("/v1/providers/usage", get(model_providers::usage))
         .route("/v1/providers/{id}/login", post(model_providers::login))
         .route("/v1/agents", get(tasks::agents))
         .route("/v1/agents/{id}/models", get(tasks::models))

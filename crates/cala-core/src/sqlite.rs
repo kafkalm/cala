@@ -9,6 +9,7 @@ pub struct Db(
     pub Mutex<Connection>,
     pub(crate) tokio::sync::Notify,
     pub(crate) Mutex<crate::queries::cards::CardCache>,
+    pub(crate) Mutex<crate::queries::context::ContextCache>,
 );
 
 impl Db {
@@ -37,6 +38,7 @@ impl Db {
         Ok(Self(
             Mutex::new(conn),
             tokio::sync::Notify::new(),
+            Mutex::default(),
             Mutex::default(),
         ))
     }

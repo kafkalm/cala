@@ -28,7 +28,7 @@ with tempfile.TemporaryDirectory(prefix='cala-test-') as tmp:
     base = f'http://127.0.0.1:{port}'
     env = dict(os.environ, CALA_DATA_DIR=str(data), CALA_TOKEN=TOKEN,
                CALA_LISTEN=f'127.0.0.1:{port}', CALA_CODEX_BIN=str(ROOT/'scripts/fixtures/codex.py'),
-               CALA_RUN_TIMEOUT_SECS='2')
+               CALA_RUN_TIMEOUT_SECS='2', OPENCODE_AUTH_CONTENT='{}')
     process = None
     log = tempfile.TemporaryFile()
 
@@ -334,6 +334,10 @@ print(json.dumps({'jsonrpc': '2.0', 'id': request['id'], 'result': {'tools': [{'
         assert {p['id'] for p in caps}=={'codex','claude','opencode','gemini'}
         assert all(not p['capabilities']['steer'] for p in caps if p['id']!='codex')
         topic_id=request('/v1/topics',{'project_id':'inspiration','title':'Adapters'})['id']
+        for agent in ('codex','claude','opencode','gemini'):
+            context_task=create(agent,'context sample')
+            assert wait(context_task)['session']['context_usage']=={'used_tokens':230,'limit_tokens':8192}, agent
+
         request('/v1/tasks',{'topic_id':topic_id,'title':'bad','prompt':'bad','agent':'unknown'},status=400)
         # Replace a live Codex at approval, then switch back after a Core restart.
         tid=start_task('approve')
@@ -391,7 +395,13 @@ print(json.dumps({'jsonrpc': '2.0', 'id': request['id'], 'result': {'tools': [{'
             media=request('/v1/attachments',{'name':'input.png','data':'dGVzdA=='})
             request('/v1/tasks/'+tid+'/reply',{'prompt':'fixture-media','attachments':[media]})
             assert wait(tid)['session']==identity
-            initial_events=request('/v1/events?after=0')['events']
+            initial_events=[]
+            cursor=0
+            while True:
+                page=request('/v1/events?after='+str(cursor))
+                initial_events.extend(page['events'])
+                if not page['events']: break
+                cursor=page['next_cursor']
             assert sum(e['task_id']==tid and e['kind']=='session.ready' for e in initial_events)==1
             for decision in ['accept','decline','cancel']:
                 approval=create(provider,'approve')
@@ -452,12 +462,20 @@ print(json.dumps({'jsonrpc': '2.0', 'id': request['id'], 'result': {'tools': [{'
         assert key not in json.dumps(request(connections))
         path = data/'model-keys'/rid
         assert path.read_text() == key and (os.name=='nt' or path.stat().st_mode & 0o077 == 0)
+        def router_usage():
+            report=request(connections+'/usage')
+            assert key not in json.dumps(report)
+            return next(row['usage'] for row in report['providers'] if row['id']==rid)
+        assert router_usage()['total_tokens']==0 and router_usage()['cost_usd']==0
         project = request('/v1/projects', {'name':'Router','default_provider_id':rid})
-        topic = request('/v1/topics/start', {'project_id':project['id'],'title':'Connected task'})
+        topic = request('/v1/topics/start', {'project_id':project['id'],'title':'context sample'})
         tid = topic['task']['id']
         current = wait(tid)['session']
         assert current['effective_config']['provider_id']==rid
         assert current['effective_config']['model']=='openrouter/auto'
+        meter=router_usage()
+        assert meter['total_tokens']==50000 and meter['cost_usd'] is None, meter
+        assert not meter['cost_complete']
         service_config={'agent':'claude','model':'fixture/router','provider_id':rid,'permission_mode':'ask_for_approval'}
         config_path='/v1/tasks/'+tid+'/session/config'
         result=request(config_path,service_config,method='PUT')
@@ -479,7 +497,7 @@ print(json.dumps({'jsonrpc': '2.0', 'id': request['id'], 'result': {'tools': [{'
                     return
                 self.send_response(200)
                 self.end_headers()
-                self.wfile.write(b'{"data":[{"id":"sample/model","name":"Sample Model"}]}')
+                self.wfile.write(b'{"data":[{"id":"sample/model","name":"Sample Model","pricing":{"prompt":"0.000001","completion":"0.000002"}}]}')
         with ThreadingHTTPServer(('127.0.0.1',0),Catalog) as catalog:
             threading.Thread(target=catalog.serve_forever,daemon=True).start()
             try:
@@ -490,6 +508,8 @@ print(json.dumps({'jsonrpc': '2.0', 'id': request['id'], 'result': {'tools': [{'
                 request(connections+'/'+messages['id'],method='DELETE')
                 listing=request('/v1/agents/codex/models?provider_id='+spare['id'])
                 assert listing['agent']=='codex' and listing['models']==[{'id':'sample/model','name':'Sample Model'}]
+                prices=json.loads((data/'model-prices'/spare['id']).read_text())
+                assert prices['sample/model']['input']=='0.000001' and prices['sample/model']['output']=='0.000002'
             finally:
                 catalog.shutdown()
         native=request('/v1/tasks',{'title':'Native','prompt':'test','topic_id':topic['topic']['id'],'provider_id':'native-codex'})

@@ -251,7 +251,13 @@ impl Peers {
             let response = async {
                 // A progressing download may take minutes through a cellular tunnel.
                 let response = tokio::time::timeout(
-                    Duration::from_secs(if method == Method::GET { 8 } else { 50 }),
+                    Duration::from_secs(
+                        if method == Method::GET && route != "/v1/providers/usage" {
+                            8
+                        } else {
+                            50
+                        },
+                    ),
                     req.send(),
                 )
                 .await??;
