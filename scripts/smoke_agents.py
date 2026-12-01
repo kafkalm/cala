@@ -553,7 +553,18 @@ print(json.dumps({'jsonrpc': '2.0', 'id': request['id'], 'result': {'tools': [{'
                 time.sleep(.02)
             raise AssertionError('compaction hung')
 
-        assert submit(create('agy','hello'),409)['error']=='unsupported'
+        for agent in ('claude','agy'):
+            tid=create(agent,'context sample')
+            assert wait(tid)['session']['context_usage']
+            assert request(compact_path(tid))['can_compact']
+            submit(tid)
+            assert compact_done(tid)['status']=='succeeded'
+            assert wait(tid)['session']['context_usage'] is None
+            request('/v1/tasks/'+tid+'/reply',{'prompt':'context sample'})
+            assert wait(tid)['session']['context_usage']
+        tid=create('opencode','hello')
+        wait(tid)
+        assert submit(tid,409)['error']=='unsupported'
         tid=create('codex','question')
         wait(tid,'needs_input')
         before=pending(tid)

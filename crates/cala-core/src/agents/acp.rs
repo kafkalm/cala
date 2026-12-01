@@ -54,6 +54,11 @@ impl super::Agent {
             };
             return Some(json!({"id":frame["id"],"method":method,"params":params}));
         }
+        if frame["method"] == "session/update"
+            && params["update"]["sessionUpdate"] == "available_commands_update"
+        {
+            self.manual_compact = super::offers_compact(&params["update"]["availableCommands"]);
+        }
         if params["update"]["sessionUpdate"] == "agent_message_chunk" {
             if let Some(text) = params["update"]["content"]["text"].as_str() {
                 self.summary.push_str(text);

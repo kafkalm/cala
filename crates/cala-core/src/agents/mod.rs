@@ -79,7 +79,7 @@ impl AgentKind {
         Ok(())
     }
     pub fn capabilities(self) -> Value {
-        json!({"manual_compact":self==Self::Codex,"provider_kinds":if matches!(self,Self::Codex|Self::Claude){json!(["subscription","api"])}else{json!(["subscription"])}, "steer":self==Self::Codex,"interrupt":true,"approvals":true,"user_questions":matches!(self,Self::Codex|Self::Claude),"resume":if self.protocol()==Protocol::Acp{"negotiated"}else{"supported"},"os_sandbox":self==Self::Codex,"permission_modes":self.permission_modes(),"model_catalog":matches!(self,Self::Codex|Self::Claude)})
+        json!({"manual_compact":true,"provider_kinds":if matches!(self,Self::Codex|Self::Claude){json!(["subscription","api"])}else{json!(["subscription"])}, "steer":self==Self::Codex,"interrupt":true,"approvals":true,"user_questions":matches!(self,Self::Codex|Self::Claude),"resume":if self.protocol()==Protocol::Acp{"negotiated"}else{"supported"},"os_sandbox":self==Self::Codex,"permission_modes":self.permission_modes(),"model_catalog":matches!(self,Self::Codex|Self::Claude)})
     }
     fn protocol(self) -> Protocol {
         match self {
@@ -89,6 +89,12 @@ impl AgentKind {
         }
     }
 }
+fn offers_compact(commands: &Value) -> bool {
+    commands
+        .as_array()
+        .is_some_and(|items| items.iter().any(|item| item["name"] == "compact"))
+}
+
 pub struct Agent {
     pub kind: AgentKind,
     rpc: Rpc,
@@ -97,6 +103,7 @@ pub struct Agent {
     cwd: String,
     restore_method: Option<&'static str>,
     image_prompt: bool,
+    manual_compact: bool,
     worker_tool: Option<Value>,
     mcp_servers: serde_json::Map<String, Value>,
     prompt: Option<oneshot::Receiver<Value>>,
@@ -235,6 +242,7 @@ impl Agent {
             cwd: cwd.into(),
             restore_method: None,
             image_prompt: false,
+            manual_compact: kind == AgentKind::Codex,
             worker_tool,
             mcp_servers,
             prompt: None,
@@ -245,6 +253,7 @@ impl Agent {
     }
     pub fn capabilities(&self) -> Value {
         let mut value = self.kind.capabilities();
+        value["manual_compact"] = json!(self.manual_compact);
         if self.kind.protocol() == Protocol::Acp {
             value["resume"] = json!(if self.restore_method.is_some() {
                 "supported"
@@ -270,6 +279,7 @@ impl Agent {
                 if acp {anyhow::ensure!(result["protocolVersion"]==1,"Agent does not support ACP v1");self.image_prompt=result["agentCapabilities"]["promptCapabilities"]["image"]==true;let caps=&result["agentCapabilities"];
                     self.restore_method=if caps["sessionCapabilities"]["resume"].is_object(){Some("session/resume")}
                         else if caps["loadSession"]==true{Some("session/load")}else{None};}
+                if !acp { self.manual_compact = offers_compact(&result["commands"]); }
                 Ok(result)
             },
             "thread/start"|"thread/resume"=> {
@@ -324,6 +334,25 @@ impl Agent {
             },
             _=>bail!("Unsupported adapter operation: {method}"),
         }
+    }
+    pub async fn begin_compact(&mut self, thread: &str) -> Result<()> {
+        if self.kind == AgentKind::Codex {
+            self.request("thread/compact/start", json!({"threadId":thread}))
+                .await?;
+        } else {
+            anyhow::ensure!(self.manual_compact, "Agent did not advertise /compact");
+            // Both wire protocols invoke a negotiated slash command as a standalone user message.
+            let result = self
+                .request(
+                    "turn/start",
+                    json!({"input":[{"type":"text","text":"/compact"}]}),
+                )
+                .await?;
+            self.queue.push_back(
+                json!({"method":"turn/started","params":{"threadId":thread,"turn":result["turn"]}}),
+            );
+        }
+        Ok(())
     }
     pub async fn terminate(&mut self) -> Result<()> {
         self.rpc.terminate().await

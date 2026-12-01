@@ -313,12 +313,10 @@ fn quota_rejection(provider: AgentKind, error: &anyhow::Error) -> bool {
 impl Session {
     async fn compact(&mut self) -> Result<()> {
         anyhow::ensure!(
-            self.rpc.kind == AgentKind::Codex && self.turn.is_none() && self.pending.is_empty(),
+            self.turn.is_none() && self.pending.is_empty(),
             "Session is busy"
         );
-        self.rpc
-            .request("thread/compact/start", json!({"threadId":self.thread}))
-            .await?;
+        self.rpc.begin_compact(&self.thread).await?;
         let mut turn = None;
         let mut cleared = false;
         loop {
@@ -343,6 +341,13 @@ impl Session {
                         cleared |= frame["method"] == "thread/compacted"
                             || p["item"]["type"] == "contextCompaction";
                     }
+                    Some("claude/event")
+                        if p["event"]["subtype"] == "compact_boundary"
+                            && p["event"]["parent_tool_use_id"].is_null()
+                            && p["event"]["agent_id"].is_null() =>
+                    {
+                        cleared = true;
+                    }
                     Some("turn/completed")
                         if turn.is_some() && p["turn"]["id"].as_str() == turn.as_deref() =>
                     {
@@ -353,6 +358,9 @@ impl Session {
                                     .as_str()
                                     .unwrap_or("Compaction did not complete"),
                             ));
+                        }
+                        if self.rpc.kind == AgentKind::Claude && !cleared {
+                            return Err(client("Claude did not confirm a compaction boundary"));
                         }
                         if !cleared {
                             self.app.db.tasks().event(

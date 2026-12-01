@@ -34,7 +34,15 @@ pub(crate) fn record(c: &Connection, id: &str, operation: &Value) -> Result<()> 
 pub(crate) fn view(c: &Connection, id: &str, live: bool) -> Result<Value> {
     let task = Repository::task_on(c, id)?;
     let last = latest(c, id)?;
-    let supported = task.session.agent == "codex";
+    let supported = task.session.agent == "codex" || c.query_row(
+        "SELECT CASE WHEN kind='session.ready' THEN payload->>'$.capabilities.manual_compact'
+         ELSE EXISTS(SELECT 1 FROM json_each(payload,'$.params.event.params.update.availableCommands') WHERE value->>'$.name'='compact') END
+         FROM events WHERE task_id=?1 AND (
+           (kind='session.ready' AND payload->>'$.thread_id'=?2 AND payload->>'$.agent'=?3) OR
+           (kind='agent.frame' AND payload->>'$.method'='acp/event' AND payload->>'$.params.threadId'=?2
+             AND payload->>'$.params.event.method'='session/update' AND payload->>'$.params.event.params.update.sessionUpdate'='available_commands_update'))
+         ORDER BY id DESC LIMIT 1", params![id,task.session.native_session_id,task.session.agent], |r|r.get::<_,Option<bool>>(0),
+    ).optional()?.flatten().unwrap_or(false);
     let reason = if !supported {
         Some("unsupported")
     } else if last["status"] == "running" {
