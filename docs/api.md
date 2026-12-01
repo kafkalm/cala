@@ -531,7 +531,7 @@ For an open Task, `GET /v1/tasks/{id}` returns `session.context_usage`, for exam
 
 #### Manual context compaction
 
-`GET /v1/agents` advertises `capabilities.manual_compact`. Core currently supports Codex via its native app-server `thread/compact/start`. Claude and ACP adapters report false.
+`GET /v1/agents` advertises `capabilities.manual_compact`. This catalog flag denotes adapter support. Use the Task endpoint below for the installed Agent and current conversation. Codex calls native app-server `thread/compact/start`. Claude uses the standalone SDK command only when `initialize.commands` includes `compact` and requires a root `compact_boundary` before reporting success. ACP (including agy) uses the current session’s `available_commands_update` list. When it advertises `compact`, Core invokes it via ACP’s slash-command transport and waits for `end_turn`. A missing or withdrawn command yields `unsupported`.
 
 Read `GET /v1/tasks/{id}/session/compact` when opening the context usage control or reconnecting. It returns availability and the latest durable operation for this Task:
 

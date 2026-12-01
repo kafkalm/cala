@@ -86,7 +86,7 @@ for line in sys.stdin:
     req=json.loads(line)
     method=req.get('method') if not claude else req.get('request',{}).get('subtype')
     if method=='initialize':
-        if claude:reply(req,{'commands':[],**fixture_account()})
+        if claude:reply(req,{'commands':[{'name':'compact'}],**fixture_account()})
         else:
             assert req['params']['protocolVersion']==1
             reply(req,{'protocolVersion':1,'agentCapabilities':{'promptCapabilities':{'image':args==['acp']},'sessionCapabilities':{'resume':{}} if agy else {},'loadSession':not agy and os.environ.get('CALA_TEST_NO_LOAD')!='1'},'authMethods':[]})
@@ -98,6 +98,8 @@ for line in sys.stdin:
             for _ in range(300):
                 send({'method':'session/update','params':{'sessionId':session,'update':{'sessionUpdate':'agent_message_chunk','content':{'type':'text','text':'already in history'}}}})
         reply(req,{'sessionId':session,'configOptions':[{'category':'thought_level','type':'select','currentValue':'deep'}]})
+        if agy:
+            send({'method':'session/update','params':{'sessionId':session,'update':{'sessionUpdate':'available_commands_update','availableCommands':[{'name':'compact','description':'Compact context'}]}}})
     elif method=='session/set_model':
         assert req['params']['sessionId']==session
         model=req['params']['modelId']
@@ -120,6 +122,12 @@ for line in sys.stdin:
         active=str(uuid.uuid4()) if claude else req['id']
         if claude:assert req['session_id']==session
         else:assert req['params']['sessionId']==session
+        if prompt=='/compact':
+            assert claude or agy
+            if claude:
+                send({'type':'system','subtype':'compact_boundary','session_id':session,'compact_metadata':{'trigger':'manual'}})
+            finish(text='Compacted')
+            continue
         if prompt=='context sample':
             finish(context=True)
             continue
