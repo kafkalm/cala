@@ -195,6 +195,13 @@ fn untracked_current_database_keeps_settings_and_identity() {
             )
             .unwrap();
         assert_eq!(completed, 18);
+        assert_eq!(
+            conn.query_row("SELECT name FROM schema_migrations WHERE id=31", [], |r| {
+                r.get::<_, String>(0)
+            })
+            .unwrap(),
+            "radar_browse"
+        );
     }
 }
 
@@ -238,4 +245,60 @@ fn failed_migration_rolls_back_schema_and_resumes_at_the_same_number() {
             .unwrap(),
         "radar_state"
     );
+}
+
+#[test]
+fn legacy_full_filesystem_access_preserves_human_approval() -> anyhow::Result<()> {
+    let dir = tempfile::tempdir()?;
+    let db = Db::open(&dir.path().join("db"), dir.path())?;
+    let old = task(&db, "inspiration");
+    let already_upgraded = task(&db, "inspiration");
+    let explicit = task(&db, "inspiration");
+    let c = db.0.lock().unwrap();
+    let previous = json!({"agent":"codex","access":"full-access","reviewer":"user"});
+    let current = json!({"agent":"codex","permission_mode":"full_access"});
+    c.execute("UPDATE tasks SET autonomy='full-access' WHERE id=?", [&old])?;
+    c.execute(
+        "UPDATE sessions SET next_config=?,effective_config=? WHERE task_id=?",
+        rusqlite::params![previous.to_string(), previous.to_string(), old],
+    )?;
+    c.execute_batch(include_str!("../../migrations/027_permission_modes.sql"))?;
+    for id in [&already_upgraded, &explicit] {
+        c.execute("UPDATE tasks SET autonomy='full_access' WHERE id=?", [id])?;
+        c.execute(
+            "UPDATE sessions SET effective_config=? WHERE task_id=?",
+            rusqlite::params![current.to_string(), id],
+        )?;
+        c.execute(
+            "INSERT INTO events(task_id,kind,payload) VALUES(?,'session.ready',?)",
+            rusqlite::params![id, json!({"configuration":previous}).to_string()],
+        )?;
+    }
+    c.execute(
+        "INSERT INTO events(task_id,kind,payload) VALUES(?,'session.config_selected',?)",
+        rusqlite::params![explicit, current.to_string()],
+    )?;
+    c.execute(
+        "INSERT INTO events(task_id,kind,payload) VALUES(?,'session.ready',?)",
+        rusqlite::params![explicit, json!({"configuration":current}).to_string()],
+    )?;
+    c.execute_batch(include_str!("../../migrations/032_legacy_approval.sql"))?;
+    drop(c);
+    for id in [&old, &already_upgraded] {
+        let t = db.tasks().get_task(id)?;
+        assert_eq!(t.permission_mode, "ask_for_approval");
+        assert_eq!(
+            t.session.effective_config.unwrap()["permission_mode"],
+            "ask_for_approval"
+        );
+    }
+    assert_eq!(
+        db.tasks().get_task(&old)?.session.next_config.unwrap()["permission_mode"],
+        "ask_for_approval"
+    );
+    assert_eq!(
+        db.tasks().get_task(&explicit)?.permission_mode,
+        "full_access"
+    );
+    Ok(())
 }

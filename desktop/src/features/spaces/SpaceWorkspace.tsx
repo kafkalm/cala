@@ -100,8 +100,12 @@ function Board({space,spaces,select,reload}:{space:Space;spaces:Space[];select:(
   const projectId=scope==='INSPIRATION'?space.inspiration_id:scope;
   function showProject(id:string){setScope(id);setTopic('');setActiveTask('');setView('KANBAN');}
   async function addProject(p:NamedProject){
-    const saved=await host<Named>('project',{space_id:space.id,name:p.name,workdir:p.workdir});
-    await host('projectSettings',{id:saved.id,default_agent:p.default_agent,default_provider_id:p.default_provider_id,default_model:p.default_model||null,default_worktree:p.default_worktree||false});await refresh();return saved.id;
+    const saved=await host<Named>('project',{
+      space_id:space.id,name:p.name,workdir:p.workdir,default_agent:p.default_agent,
+      default_provider_id:p.default_provider_id,default_model:p.default_model||null,default_worktree:!!p.default_worktree,
+    });
+    await refresh();
+    return saved.id;
   }
   const cards:BoardCard[]=topics.filter(item=>item.status!=='archived').map(item=>item.presentation || ({id:item.id,title:item.title,project:item.project_id,column:boardLane[item.status as keyof typeof boardLane],type:'TOPIC',summaryKey:'spaceQueued',timestampKey:'timestamp5',sessions:[]}));
   const filteredCards=cards.filter(card=>scope==='ALL'||topics.find(item=>item.id===card.id)?.project_id===projectId);

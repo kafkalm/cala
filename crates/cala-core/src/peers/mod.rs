@@ -105,6 +105,7 @@ impl Peers {
                 .no_proxy()
                 .redirect(reqwest::redirect::Policy::none())
                 .retry(reqwest::retry::never())
+                .read_timeout(Duration::from_secs(50))
                 .connect_timeout(Duration::from_secs(3))
                 .build()?,
             db: Mutex::new(db),
@@ -233,13 +234,10 @@ impl Peers {
         let mut previous = None;
         loop {
             let lease = peer.lease(previous).await?;
-            let mut req = peer
-                .request(&self.client, lease, method.clone(), route)?
-                .timeout(Duration::from_secs(if method == Method::GET {
-                    8
-                } else {
-                    50
-                }));
+            let mut req = peer.request(&self.client, lease, method.clone(), route)?;
+            if method != Method::GET {
+                req = req.timeout(Duration::from_secs(50));
+            }
             if let Some(key) = key {
                 req = req.header("idempotency-key", key);
             }
@@ -249,7 +247,12 @@ impl Peers {
                     .body(body.clone());
             }
             let response = async {
-                let response = req.send().await?;
+                // A progressing download may take minutes through a cellular tunnel.
+                let response = tokio::time::timeout(
+                    Duration::from_secs(if method == Method::GET { 8 } else { 50 }),
+                    req.send(),
+                )
+                .await??;
                 let status = response.status();
                 let gateway_error = gateway_failure(&response);
                 let mime = response
@@ -259,7 +262,7 @@ impl Peers {
                     .unwrap_or_else(|| {
                         axum::http::HeaderValue::from_static("application/octet-stream")
                     });
-                Ok::<_, reqwest::Error>((status, response.bytes().await?, mime, gateway_error))
+                Ok::<_, anyhow::Error>((status, response.bytes().await?, mime, gateway_error))
             }
             .await;
             match response {

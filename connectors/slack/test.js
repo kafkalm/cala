@@ -22,3 +22,32 @@ test('native Slack buttons round trip, existing card is updated and replies are 
   await chat.show('C1','request:R',card('Resolved','done'));
   assert.equal(calls[1].ts,'42.5');
 });
+
+test('Slack root-thread text answers select a pending question within that topic',async()=>{
+  const state=openState(':memory:'), sent=[];
+  const task=id=>({id,topic_id:'topic',title:id,status:'needs_input'});
+  const request=id=>({id:'r'+id,task_id:id,interaction:{kind:'question',questions:[{id:'q',text:'Which?',allow_text:true,options:[]}]}});
+  const snapshot={projects:[{id:'p'}],topics:[{id:'topic',project_id:'p',title:'Topic'}],tasks:[task('A'),task('B')],requests:[request('A')]};
+  const bindings=[{kind:'chat',project_id:'p',target:'C'}];
+  const api=async(path,body)=>{
+    if(path==='/v1/snapshot')return snapshot;
+    if(path.includes('/bindings'))return {bindings};
+    sent.push({path,body});
+  };
+  let seq=0;
+  const chat=new SlackChat(api,{chat:{postMessage:async()=>({ts:String(++seq)})}},state,'bot','default');
+  chat.connection={platform:'slack'};chat.remoteChannels=async()=>[];
+  await chat.sync(bindings[0],snapshot);
+  const root=state.get('card:C:topic:topic').id;
+  await chat.input('C','回答 first',root,'first');
+  assert.equal(sent[0].path,'/v1/tasks/A/requests/rA/respond');
+  snapshot.requests.push(request('B'));
+  await chat.input('C','回答 second',root,'second');
+  assert.equal(sent.length,1);
+  const chooser=state.get('card:C:choose-question:second').id;
+  await chat.input('C','',chooser,'click',{op:'answerThread',request:'rB'});
+  assert.equal(sent[1].path,'/v1/tasks/B/requests/rB/respond');
+  assert.equal(sent[1].body.response.answers[0].text,'second');
+  snapshot.requests.pop();
+  await assert.rejects(chat.input('C','',chooser,'stale',{op:'answerThread',request:'rB'}),/失效/);
+});

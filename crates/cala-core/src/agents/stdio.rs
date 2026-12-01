@@ -20,6 +20,7 @@ pub struct Rpc {
     input: ChildStdin,
     pub events: mpsc::Receiver<Result<Value>>,
     waiters: Waiters,
+    loading: Arc<Mutex<Option<(u64, String)>>>,
     next_id: u64,
     protocol: Protocol,
     reader: JoinHandle<()>,
@@ -60,6 +61,8 @@ impl Rpc {
         });
         let waiters: Waiters = Arc::new(Mutex::new(HashMap::new()));
         let pending = waiters.clone();
+        let loading = Arc::new(Mutex::new(None::<(u64, String)>));
+        let history = loading.clone();
         let (tx, events) = mpsc::channel(256);
         let reader = tokio::spawn(async move {
             let result: Result<()> = async {
@@ -78,6 +81,22 @@ impl Rpc {
                     }
                     let mut value: Value =
                         serde_json::from_slice(&line).context("Invalid Agent JSON")?;
+                    if protocol == Protocol::Acp {
+                        // session/load replays history already stored by Cala. Discard only
+                        // notifications preceding that request's response, in wire order.
+                        let mut loading = history.lock().unwrap();
+                        if let Some((id, session)) = loading.as_ref() {
+                            if value.get("id").is_none()
+                                && value["method"] == "session/update"
+                                && value["params"]["sessionId"].as_str() == Some(session.as_str())
+                            {
+                                continue;
+                            }
+                            if value.get("method").is_none() && value["id"].as_u64() == Some(*id) {
+                                *loading = None;
+                            }
+                        }
+                    }
                     if protocol == Protocol::Claude && value["type"] == "control_response" {
                         let response = &value["response"];
                         let id = response["request_id"]
@@ -113,6 +132,7 @@ impl Rpc {
             input,
             events,
             waiters,
+            loading,
             next_id: 1,
             protocol,
             reader,
@@ -147,6 +167,12 @@ impl Rpc {
     pub async fn begin(&mut self, method: &str, params: Value) -> Result<oneshot::Receiver<Value>> {
         let id = self.next_id;
         self.next_id += 1;
+        if self.protocol == Protocol::Acp && method == "session/load" {
+            let session = params["sessionId"]
+                .as_str()
+                .context("Missing saved ACP session ID")?;
+            *self.loading.lock().unwrap() = Some((id, session.to_owned()));
+        }
         let (tx, rx) = oneshot::channel();
         self.waiters.lock().unwrap().insert(id, tx);
         let frame = if self.protocol == Protocol::Claude {

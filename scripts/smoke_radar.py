@@ -36,6 +36,8 @@ with tempfile.TemporaryDirectory() as directory, ExitStack() as stack:
                CALA_OPENCODE_BIN=str(ROOT/'scripts/fixtures/other_agent.py'),
                CALA_CODEX_BIN=str(ROOT/'scripts/fixtures/codex.py'))
 
+    trace = Path(directory)/'radar-calls.jsonl'
+    env['CALA_TEST_RADAR_TRACE'] = str(trace)
     env.pop('FEISHU_APP_ID',None)
     env.pop('FEISHU_APP_SECRET',None)
 
@@ -167,6 +169,25 @@ with tempfile.TemporaryDirectory() as directory, ExitStack() as stack:
         previous = finding('Login fails', 4 + ['claude','opencode','gemini'].index(provider))
         feed(a, provider, 'Login failed')
         wait_for(lambda: finding('Login fails', previous['evidence_count']+1))
+    # Put both matching findings beyond the recent window. A differently
+    # worded new title must not recover it by hitting the title UNIQUE constraint.
+    with closing(sqlite3.connect(Path(directory)/'cala.sqlite')) as db:
+        db.execute("INSERT INTO radar_findings (id,project,title,kind,auto_start) VALUES ('old-cjk','inspiration','保存草稿后闪退','issue',0)")
+        db.executemany("INSERT INTO radar_findings (id,project,title,kind,auto_start) VALUES (?,'inspiration',?,'issue',0)",
+                       [(f'other-{i}',f'Other {i}') for i in range(205)])
+        db.executemany("INSERT INTO radar_evidence(source,external_id,body,finding,analyzed) VALUES (?,?,?, ?,1)",
+                       [(a,f'bulk-{i}',f'Report {i}',f['id']) for i in range(110)])
+        db.commit()
+    feed(a,'historical','Historical login regression')
+    wait_for(lambda: finding('Login fails',118))
+    feed(b,'old-cjk','每次保存草稿都会直接闪退')
+    wait_for(lambda: finding('保存草稿后闪退',1))
+    for report in ['Historical login regression','每次保存草稿都会直接闪退']:
+        calls = [json.loads(line) for line in trace.read_text().splitlines()]
+        assert [c['count'] for c in calls if c['report'] == report] == [32]
+    evidence = radar('evidence','inspiration',f['id'])['evidence']
+    assert len(evidence) == 118 and evidence[-1]['external_id'] == 'historical'
+    assert len({(e['source_id'], e['external_id']) for e in evidence}) == 118
     # Each slow mailbox has its own local endpoint. Hold the TLS handshakes
     # open to check actual concurrency, not just how many tasks were scheduled.
     listeners = []

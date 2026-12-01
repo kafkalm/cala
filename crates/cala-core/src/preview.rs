@@ -10,16 +10,23 @@ pub struct FileInput {
 }
 
 impl App {
-    pub async fn preview_file(&self, task: &str, path: &str) -> Result<(PathBuf, &'static str)> {
+    pub async fn preview_file(
+        &self,
+        task: &str,
+        path: &str,
+    ) -> Result<(tokio::fs::File, &'static str)> {
         let task_data = self.db.tasks().get_task(task)?;
         let project: String = self.db.0.lock().unwrap().query_row(
             "SELECT p.workdir FROM projects p JOIN topics t ON t.project_id=p.id WHERE t.id=?",
             [task_data.topic_id],
             |r| r.get(0),
         )?;
-        let cwd = match task_data.worktree {
-            Some(tree) => crate::worktree::existing_project_dir(&project, &tree).await?,
-            None => PathBuf::from(project),
+        let (cwd, _guard) = match task_data.worktree {
+            Some(tree) => {
+                let (cwd, guard) = self.worktrees.preview_dir(&project, &tree).await?;
+                (cwd, Some(guard))
+            }
+            None => (PathBuf::from(project), None),
         };
         let relative = Path::new(path);
         ensure!(relative.is_relative(), "Expected a workspace-relative path");
@@ -45,7 +52,8 @@ impl App {
             "txt" | "log" | "csv" => "text/plain; charset=utf-8",
             _ => anyhow::bail!("Unsupported preview file type"),
         };
-        let meta = tokio::fs::metadata(&file).await?;
+        let file = tokio::fs::File::open(file).await?;
+        let meta = file.metadata().await?;
         ensure!(
             meta.is_file() && meta.len() <= 16 * 1024 * 1024,
             "Expected a regular file up to 16 MiB"

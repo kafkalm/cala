@@ -58,6 +58,8 @@ const MIGRATIONS: &[Migration] = &[
     migration!(028, monitor_turn_window),
     migration!(029, topic_status),
     migration!(030, worktree_activity),
+    migration!(031, radar_browse),
+    migration!(032, legacy_approval),
 ];
 
 impl Migration {

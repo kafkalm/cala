@@ -18,6 +18,7 @@ jobs:
       - run: cargo test --workspace --locked
       - run: cargo build --locked
       - run: python3 scripts/smoke.py
+      - run: python3 scripts/smoke_accounts.py
       - run: python3 scripts/smoke_agents.py
       - run: python3 scripts/smoke_peers.py
       - run: python3 scripts/smoke_ports.py
@@ -25,6 +26,7 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
+      - run: node --test desktop/tests/remote-operation.test.cjs
       - run: npm ci --ignore-scripts --prefix crates/cala-core/browser
       - run: node crates/cala-core/browser/node_modules/playwright-core/cli.js install --with-deps chromium
       - run: python3 scripts/smoke_preview.py

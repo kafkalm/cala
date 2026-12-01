@@ -152,13 +152,16 @@ mod tests {
         let dir = tempfile::tempdir()?;
         let repo = dir.path().join("repo");
         fs::create_dir(&repo)?;
+        assert!(super::super::validate_project(&repo).await.is_err());
         git(&repo, &["init"]).await?;
+        assert!(super::super::validate_project(&repo).await.is_err());
         git(&repo, &["config", "user.email", "fixture@example.invalid"]).await?;
         git(&repo, &["config", "user.name", "Fixture"]).await?;
         fs::write(repo.join(".gitignore"), "private.txt\n")?;
         fs::write(repo.join("tracked"), "base")?;
         git(&repo, &["add", "."]).await?;
         git(&repo, &["commit", "-m", "base"]).await?;
+        super::super::validate_project(&repo).await?;
         let db = Db::open(&dir.path().join("db"), dir.path())?;
         let project = db.projects().project("work", &repo)?;
         let topic = db.topics().draft(&NewTopic {
@@ -229,17 +232,26 @@ mod tests {
         db.0.lock()
             .unwrap()
             .execute("UPDATE tasks SET status='completed' WHERE id=?", [&task.id])?;
+        git(&tree, &["switch", "-c", "manual"]).await?;
+        assert!(opened.retired().await.is_err());
+        assert!(trees.prepare(repo_s, &tree).await.is_err());
+        assert_eq!(git(&tree, &["branch", "--show-current"]).await?, "manual");
         git(&tree, &["switch", "--detach"]).await?;
+        assert!(opened.retired().await.is_err());
+        assert!(trees.prepare(repo_s, &tree).await.is_err());
         assert!(!collect(&db, &trees, &tree, later).await?);
         git(&tree, &["switch", &branch(&tree)?]).await?;
         assert!(collect(&db, &trees, &tree, later).await?);
         assert!(!tree.exists());
-        assert!(opened.retired().await);
+        assert!(opened.retired().await?);
         assert_eq!(git(&repo, &["rev-parse", &branch(&tree)?]).await?, tip);
         fs::write(repo.join("tracked"), "main ahead")?;
         git(&repo, &["commit", "-am", "main change"]).await?;
+        let (preview, hold) = trees.preview_dir(repo_s, &tree).await?;
+        assert_eq!(fs::read_to_string(preview.join("tracked"))?, "topic");
+        drop(hold);
         let (_, restored) = trees.prepare(repo_s, &tree).await?;
-        assert!(!restored.retired().await);
+        assert!(!restored.retired().await?);
         assert_eq!(git(&tree, &["rev-parse", "HEAD"]).await?, tip);
         assert_eq!(fs::read_to_string(tree.join("tracked"))?, "topic");
         Ok(())

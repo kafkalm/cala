@@ -25,33 +25,6 @@ pub(crate) fn launch_turn(
     prompt: Option<String>,
     dispatch: bool,
 ) -> CommandResult {
-    if let Some(prompt) = prompt.as_ref() {
-        let task = app.db.tasks().get_task(&id)?;
-        if task.status == "completed"
-            && task.session.agent == "codex"
-            && task.session.next_config.is_none()
-            && task
-                .session
-                .provider_id
-                .as_deref()
-                .is_some_and(crate::model_providers::native)
-        {
-            if let Some(account) = task.session.next_account {
-                switch_agent(
-                    &app,
-                    &id,
-                    crate::task::handoff::Switch {
-                        request_id: uuid::Uuid::new_v4().to_string(),
-                        agent: "codex".into(),
-                        model: task.session.model,
-                        prompt: Some(prompt.clone()),
-                        provider_id: Some(crate::model_providers::for_account(&account)),
-                    },
-                )?;
-                return Ok(json!(app.db.tasks().get_task(&id)?));
-            }
-        }
-    }
     launch_claim(app, id, |repo, id| {
         repo.claim(id, prompt.as_deref(), dispatch)
     })
@@ -325,18 +298,10 @@ fn switch_account_or_agent(
             return Err(conflict("Switch interrupted; retry with a new request_id"));
         }
     }
-    let state: String = app
-        .db
-        .0
-        .lock()
-        .unwrap()
-        .query_row(
-            "SELECT state FROM session_switches WHERE task_id=? AND request_id=?",
-            rusqlite::params![id, change.request_id],
-            |r| r.get(0),
-        )
-        .map_err(conflict)?;
-    Ok(json!({"task_id":id,"request_id":change.request_id,"agent":change.agent,"status":state}))
+    tasks
+        .switch_status(id, &change.request_id)
+        .map_err(conflict)?
+        .ok_or_else(|| conflict("Switch not found"))
 }
 
 pub(crate) fn resume_reset_accounts(app: &Arc<App>) -> anyhow::Result<()> {

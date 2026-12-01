@@ -61,6 +61,16 @@ pub(super) async fn save(State(app): State<Arc<App>>, Json(ch): Json<Channel>) -
                         "Enable the connection in this Space first".into(),
                     ));
                 }
+                let in_use: bool = tx.query_row(
+                    "SELECT EXISTS(SELECT 1 FROM external_channels WHERE owner=? AND platform=? AND account=? AND target=? AND project_id<>?)",
+                    params![owner,ch.platform,id,ch.target,ch.project], |r| r.get(0),
+                ).map_err(anyhow::Error::from)?;
+                if in_use {
+                    return Err(ApiError(
+                        StatusCode::CONFLICT,
+                        "Channel is already bound to another Project".into(),
+                    ));
+                }
                 tx.execute("INSERT INTO external_channels VALUES(?,?,?,?,?) ON CONFLICT(project_id,platform) DO UPDATE SET owner=excluded.owner,account=excluded.account,target=excluded.target",params![ch.project,ch.platform,owner,id,ch.target]).map_err(anyhow::Error::from)?;
                 let sql = if ch.platform == "slack" {
                     "DELETE FROM slack_bindings WHERE project_id=?"

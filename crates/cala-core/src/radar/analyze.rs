@@ -4,7 +4,11 @@ use anyhow::{ensure, Context, Result};
 use rusqlite::params;
 use serde::Deserialize;
 use serde_json::{json, Value};
-use std::sync::Arc;
+use std::{
+    cmp::Reverse,
+    collections::{BinaryHeap, HashSet},
+    sync::Arc,
+};
 use uuid::Uuid;
 
 #[derive(Deserialize)]
@@ -96,6 +100,72 @@ async fn decide(
     result.context("Radar Agent timed out")?
 }
 
+fn terms(text: &str) -> HashSet<String> {
+    let mut terms = HashSet::new();
+    let mut word = String::new();
+    let mut previous = None;
+    for ch in text.chars().flat_map(char::to_lowercase).chain([' ']) {
+        // Adjacent character pairs also work in titles without word separators.
+        let cjk = matches!(ch as u32, 0x3040..=0x30ff | 0x3400..=0x9fff | 0xac00..=0xd7af | 0xf900..=0xfaff | 0x20000..=0x323af);
+        if !cjk && ch.is_alphanumeric() {
+            word.push(ch);
+        } else if !word.is_empty() {
+            terms.insert(std::mem::take(&mut word));
+        }
+        if cjk {
+            terms.insert(ch.to_string());
+            if let Some(last) = previous {
+                terms.insert(format!("{last}{ch}"));
+            }
+            previous = Some(ch);
+        } else {
+            previous = None;
+        }
+    }
+    terms
+}
+
+fn candidates(conn: &rusqlite::Connection, project: &str, report: &str) -> Result<Vec<Value>> {
+    const RECENT: usize = 8;
+    const RANKED: usize = 24;
+    let query = terms(&report.chars().take(12000).collect::<String>());
+    let mut recent = Vec::new();
+    let mut ranked = BinaryHeap::new();
+    let mut statement = conn.prepare(
+        "SELECT rowid,id,title,kind FROM radar_findings WHERE project=? ORDER BY rowid DESC",
+    )?;
+    let mut rows = statement.query([project])?;
+    while let Some(row) = rows.next()? {
+        let cursor: i64 = row.get(0)?;
+        let id: String = row.get(1)?;
+        let title: String = row.get(2)?;
+        let kind: String = row.get(3)?;
+        if recent.len() < RECENT {
+            recent.push(json!({"id":id,"title":title,"kind":kind}));
+            continue;
+        }
+        let title_terms = terms(&title);
+        let overlap: usize = title_terms
+            .intersection(&query)
+            .map(|term| term.chars().count().min(8))
+            .sum();
+        let score = overlap * 100 / title_terms.len().max(1);
+        ranked.push(Reverse((score, cursor, id, title, kind)));
+        if ranked.len() > RANKED {
+            ranked.pop();
+        }
+    }
+    for Reverse((_, _, id, title, kind)) in ranked.into_sorted_vec() {
+        recent.push(json!({"id":id,"title":title,"kind":kind}));
+    }
+    Ok(recent)
+}
+
+async fn classify(app: &App, project: &str, name: &str, body: &str) -> Result<Decision> {
+    let existing = candidates(&app.db.0.lock().unwrap(), project, body)?;
+    decide(app, project, name, body, existing).await
+}
+
 fn apply(
     conn: &mut rusqlite::Connection,
     project: &str,
@@ -143,13 +213,12 @@ pub(super) async fn tick(app: &Arc<App>) -> Result<()> {
     for item in items {
         let get = |k: &str| item[k].as_str().unwrap();
         let project = get("project");
-        let existing=values(&app.db.0.lock().unwrap(),"SELECT json_object('id',id,'title',title,'kind',kind) FROM radar_findings WHERE project=? ORDER BY rowid DESC LIMIT 200",[project])?;
         let generation = item["generation"].as_i64().unwrap();
         let Some(result) = super::during_run(
             app,
             project,
             generation,
-            decide(app, project, get("name"), get("body"), existing),
+            classify(app, project, get("name"), get("body")),
         )
         .await?
         else {

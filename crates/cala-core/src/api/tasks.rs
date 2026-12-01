@@ -50,7 +50,7 @@ pub(super) async fn task(
             worktree: body.worktree,
             commander: AgentChoice {
                 agent: Some(config.agent),
-                model: config.model,
+                model: config.model.map(Some),
                 ..Default::default()
             },
             worker: body.agent,
@@ -239,6 +239,24 @@ pub(super) async fn respond(
         )
         .await?,
     ))
+}
+
+#[derive(Deserialize)]
+pub(super) struct SwitchQuery {
+    request_id: String,
+}
+
+pub(super) async fn switch_status(
+    State(app): State<Arc<App>>,
+    Path(id): Path<String>,
+    Query(query): Query<SwitchQuery>,
+) -> ApiResult {
+    app.db
+        .tasks()
+        .switch_status(&id, &query.request_id)
+        .map_err(peers::internal)?
+        .map(Json)
+        .ok_or_else(|| ApiError(StatusCode::NOT_FOUND, "Switch not found".into()))
 }
 
 pub(super) async fn switch_agent(

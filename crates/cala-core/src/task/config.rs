@@ -94,11 +94,24 @@ impl Repository<'_> {
         id: &str,
     ) -> Result<(String, Option<String>)> {
         let t = Self::task_on(tx, id)?;
-        let Some(v) = t.session.next_config.clone() else {
+        let current = Config::current(&t);
+        let selected = if let Some(value) = t.session.next_config.as_ref() {
+            serde_json::from_value(value.clone())?
+        } else if let Some(account) = t.session.next_account.as_ref().filter(|_| {
+            t.status == "completed"
+                && current.agent == "codex"
+                && current
+                    .provider_id
+                    .as_deref()
+                    .is_some_and(crate::model_providers::native)
+        }) {
+            Config {
+                provider_id: Some(crate::model_providers::for_account(account)),
+                ..current.clone()
+            }
+        } else {
             return Ok((t.access, t.session.native_session_id));
         };
-        let selected: Config = serde_json::from_value(v)?;
-        let current = Config::current(&t);
         // ACP load is optional. A model change there uses Cala's existing history handoff.
         let handoff = t.session.native_session_id.is_some()
             && (selected.agent != current.agent

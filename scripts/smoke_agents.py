@@ -140,6 +140,9 @@ print(json.dumps({'jsonrpc': '2.0', 'id': request['id'], 'result': {'tools': [{'
         assert request(defaults,{'default_model':'fixture-worker'},method='PATCH')['default_model']=='fixture-worker'
         direct=request('/v1/topics',{'project_id':project['id'],'title':'Test shared tree','prompt':'hello'})
         assert direct['worktree'] and direct['entry_task_id'] is None
+        config_topic=request('/v1/topics',{'project_id':project['id'],'title':'Session config','worktree':False})
+        native_default=request('/v1/tasks',{'topic_id':config_topic['id'],'title':'native default','prompt':'hello','model':None})
+        assert native_default['session']['model'] is None
         shared=Path(tmp).resolve()/'data'/'worktrees'/direct['id']
         assert not shared.exists()
         run='/v1/topics/'+direct['id']+'/run'
@@ -309,18 +312,22 @@ print(json.dumps({'jsonrpc': '2.0', 'id': request['id'], 'result': {'tools': [{'
             log.seek(0)
             raise AssertionError((git('-C',str(retained),'status','--porcelain','--ignored'),git('-C',str(retained),'reflog','show','-1','--format=%H','HEAD'),log.read().decode()[-1800:]))
         assert git('rev-parse','cala/'+idle['topic']['id'])==tip
+        preview=urllib.request.Request(base+'/v1/tasks/'+saved['id']+'/file?path=artifact.txt',headers={'Authorization':f'Bearer {TOKEN}'})
+        with urllib.request.urlopen(preview,timeout=5) as file:
+            assert file.read()==b'keep this commit'
         request('/v1/tasks/'+saved['id']+'/reply',{'prompt':'continue'})
         resumed=wait(saved['id'])
         assert resumed['session']['native_session_id']==saved['session']['native_session_id']
         assert git('-C',str(retained),'rev-parse','HEAD')==tip and (retained/'src'/'artifact.txt').read_text()=='keep this commit'
         print('PASS: startup worktree collection, retained branch and session resume')
 
-        # Opting in outside a repository reports the Git error, without invoking an agent.
-        bad_topic=request('/v1/topics',{'project_id':'inspiration','title':'Non-repository','worktree':True})
-        bad=request('/v1/tasks',{'topic_id':bad_topic['id'],'title':'No Git','prompt':'hello','worktree':True})
-        request('/v1/tasks/'+bad['id']+'/run',{})
-        wait(bad['id'],'failed')
-        assert not Path(bad['worktree']).exists()
+        # Opting in outside a repository fails before creating a Topic or starting an agent.
+        for route in ['/v1/topics','/v1/topics/start']:
+            bad=request(route,{'project_id':'inspiration','title':'Non-repository','worktree':True},status=400)
+            assert 'Git repository with a commit' in bad['error']
+        assert all(topic['title']!='Non-repository' for topic in request('/v1/snapshot')['topics'])
+        request('/v1/projects',{'name':'Managed','default_worktree':True},status=400)
+        request('/v1/projects/inspiration',{'default_worktree':True},method='PATCH',status=400)
         print('PASS: model selection, commander delegation and review, isolated Git worktrees, resume')
         caps=request('/v1/agents')['agents']
         assert {p['id'] for p in caps}=={'codex','claude','opencode','gemini'}
@@ -343,6 +350,8 @@ print(json.dumps({'jsonrpc': '2.0', 'id': request['id'], 'result': {'tools': [{'
         assert state['session']['id']==old['id'] and state['session']['native_session_id']!=old['native_session_id']
         assert not pending(tid)
         answer(tid,expired,{'decision':'accept'},status=409)
+        assert request(switch+'?request_id=takeover')['status']=='delivered'
+        request(switch+'?request_id=unknown',status=404)
         assert request(switch,spec)['status']=='delivered'
         request(switch,{**spec,'prompt':'different'},status=409)
         history=request(route+'/session/history?limit=1')
@@ -355,6 +364,8 @@ print(json.dumps({'jsonrpc': '2.0', 'id': request['id'], 'result': {'tools': [{'
         assert back['session']['id']==old['id'] and back['session']['native_session_id']!=old['native_session_id']
         events=request('/v1/tasks/'+tid+'/session/history')['entries']
         assert sum(e['role']=='handoff' for e in events)==2
+        assert request(switch+'?request_id=takeover')['status']=='delivered'
+        request(switch+'?request_id=unknown',status=404)
         assert request(switch,spec)['status']=='delivered' and request(route)['session']==back['session']
         print('PASS: live agent switch, approval expiry, portable history, native Codex history injection, restart and idempotency')
         for agent in request('/v1/agents')['agents']:

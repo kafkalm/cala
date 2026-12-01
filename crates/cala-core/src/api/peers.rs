@@ -151,7 +151,7 @@ pub(super) fn supported(method: &Method, path: &str) -> bool {
                 | ["agents", _, "models"]
                 | ["projects", _, "account" | "orchestrator"]
                 | ["tasks", _]
-                | ["tasks", _, "requests" | "file"]
+                | ["tasks", _, "requests" | "file" | "switch-agent"]
                 | ["tasks", _, "browser", "snapshot" | "screenshot"]
                 | ["tasks", _, "session", "history" | "config"]
                 | ["radar", "scanners"]

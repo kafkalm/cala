@@ -260,7 +260,7 @@ async fn serve(
                     }
                     Action::Start(prompt)=>{
                         let current=session.app.db.tasks().get_task(&session.task)?;
-                        let retired=match &checkout {Some(c)=>c.retired().await,None=>false};
+                        let retired=match &checkout {Some(c)=>c.retired().await?,None=>false};
                         if retired || crate::task::config::Config::current(&current)!=opened || current.session.native_session_id.as_deref()!=Some(&session.thread)
                             || current.session.provider_id.as_deref().filter(|id| !crate::model_providers::native(id)).map(|id|crate::model_providers::Service::load(&session.app,id,kind)).transpose()? != service {
                             session.rpc.terminate().await?;

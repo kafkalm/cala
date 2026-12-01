@@ -92,10 +92,7 @@ pub(super) async fn record(
     next: Next,
 ) -> Result<Response, ApiError> {
     if !req.headers().contains_key("idempotency-key")
-        || !matches!(
-            *req.method(),
-            axum::http::Method::POST | axum::http::Method::PATCH | axum::http::Method::PUT
-        )
+        || req.method() == axum::http::Method::GET
         || !peers::supported(
             req.method(),
             req.uri().path().strip_prefix("/v1/").unwrap_or(""),
@@ -128,11 +125,18 @@ pub(super) async fn record(
         Ok(value) => hash.update(value.to_string()),
         Err(_) => hash.update(&body),
     }
-    let digest: [u8; 32] = hash.finalize().into();
+    // Legacy receipts used only the URI and body. DELETE was never recorded.
+    let legacy: [u8; 32] = hash.finalize().into();
+    let digest = Sha256::new()
+        .chain_update(parts.method.as_str())
+        .chain_update(legacy)
+        .finalize();
     {
         let conn = app.db.0.lock().unwrap();
         if let Some((stored, status, body)) = read(&conn, &id).map_err(peers::internal)? {
-            if stored != digest {
+            if stored != digest.as_slice()
+                && !(parts.method != axum::http::Method::DELETE && stored == legacy)
+            {
                 return Err(ApiError(
                     StatusCode::CONFLICT,
                     "Operation ID already used for a different request".into(),
@@ -144,7 +148,7 @@ pub(super) async fn record(
             "INSERT INTO peer_operations(id,fingerprint,creates_task) VALUES(?,?,?)",
             params![
                 id,
-                digest,
+                digest.as_slice(),
                 matches!(parts.uri.path(), "/v1/tasks" | "/v1/topics/start")
             ],
         )

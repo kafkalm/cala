@@ -27,12 +27,12 @@ class Core:
                         CALA_CODEX_BIN=str(ROOT/'scripts/fixtures/codex.py'))
         self.process = None
 
-    def request(self, path, data=None, key=None, expected=200):
+    def request(self, path, data=None, key=None, expected=200, method=None):
         headers = {'Authorization': 'Bearer '+self.token, 'Content-Type': 'application/json'}
         if key:
             headers['Idempotency-Key'] = key
         with closing(http.client.HTTPConnection('127.0.0.1', self.port, timeout=12)) as conn:
-            conn.request('GET' if data is None else 'POST', path,
+            conn.request(method or ('GET' if data is None else 'POST'), path,
                          None if data is None else json.dumps(data), headers)
             response = conn.getresponse()
             body = response.read()
@@ -85,7 +85,14 @@ def exercise(tmp, stack):
             if self.path == '/v1/pairing/host' and status == 200:
                 self.send_header('Cala-Peer-Protocol', response.getheader('Cala-Peer-Protocol'))
             self.end_headers()
-            self.wfile.write(body)
+            if 'path=slow-preview.pdf' in self.path and status == 200:
+                for offset in range(0, len(body), 1024):
+                    self.wfile.write(body[offset:offset+1024])
+                    self.wfile.flush()
+                    if offset+1024 < len(body):
+                        time.sleep(1)
+            else:
+                self.wfile.write(body)
 
         do_POST = do_DELETE = do_GET = relay
 
@@ -129,6 +136,16 @@ def exercise(tmp, stack):
         assert result.returncode==0,result.stderr
         assert json.loads(result.stdout)['status']==state
         assert next(t for t in mini.request('/v1/snapshot')['topics'] if t['id']==topic['id'])['status']==state
+    archive = prefix+'/topics/'+topic['id']+'/archive'
+    restore_key = str(uuid.uuid4())
+    book.request(archive, {}, str(uuid.uuid4()))
+    restored = book.request(archive, {}, restore_key, method='DELETE')
+    assert book.request(prefix+'/operations/'+restore_key)['result'] == restored
+    archived = book.request(archive, {}, str(uuid.uuid4()))
+    assert book.request(archive, {}, restore_key, method='DELETE') == restored
+    book.request(archive, {}, restore_key, expected=409)
+    assert next(t for t in mini.request('/v1/snapshot')['topics'] if t['id']==topic['id'])['status'] == archived['status'] == 'archived'
+    book.request(archive, {}, str(uuid.uuid4()), method='DELETE')
     data = {'title':'Run', 'prompt':'approve', 'topic_id':topic['id']}
     key = str(uuid.uuid4())
     drop_next.set()
@@ -188,6 +205,9 @@ def exercise(tmp, stack):
     assert not (Path(book.env['CALA_DATA_DIR'])/'attachments').exists()
     (tmp/'remote-report.pdf').write_bytes(b'%PDF-test')
     assert book.request(path+'/file?path=remote-report.pdf')==b'%PDF-test'
+    slow_pdf = b'%PDF'+bytes(9*1024)
+    (tmp/'slow-preview.pdf').write_bytes(slow_pdf)
+    assert book.request(path+'/file?path=slow-preview.pdf') == slow_pdf
 
     book.stop()
     book.start()

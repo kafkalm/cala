@@ -4,7 +4,8 @@ use serde::Deserialize;
 pub(crate) struct AgentChoice {
     pub(crate) provider_id: Option<String>,
     pub(crate) agent: Option<String>,
-    pub(crate) model: Option<String>,
+    #[serde(default, deserialize_with = "optional_selection")]
+    pub(crate) model: Option<Option<String>>,
     pub(crate) permission_mode: Option<String>,
     pub(crate) access: Option<String>,
     pub(crate) reviewer: Option<String>,
@@ -35,7 +36,7 @@ impl AgentChoice {
             .as_deref()
             .unwrap_or(provider.default_mode());
         provider.validate_mode(access)?;
-        if let Some(model) = &self.model {
+        if let Some(Some(model)) = &self.model {
             anyhow::ensure!(
                 !model.trim().is_empty() && model.len() <= 100_000,
                 "Invalid model ID"
@@ -49,13 +50,17 @@ impl AgentChoice {
             prompt,
             worktree,
             agent: provider.name(),
-            model: self.model.as_deref().or_else(|| {
-                if default.0 == provider.name() && self.provider_id.is_none() {
-                    default.1.as_deref()
-                } else {
-                    None
-                }
-            }),
+            model: self
+                .model
+                .as_ref()
+                .map(Option::as_deref)
+                .unwrap_or_else(|| {
+                    if default.0 == provider.name() && self.provider_id.is_none() {
+                        default.1.as_deref()
+                    } else {
+                        None
+                    }
+                }),
             access,
             reviewer: "user",
             account: None,

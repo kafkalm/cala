@@ -10,12 +10,13 @@ function installFeishuMenu() {
     const token = process.env.CALA_TOKEN || (await fs.readFile(path.join(
       process.env.CALA_DATA_DIR || path.join(__dirname,'../.cala'), 'token'),'utf8')).trim();
     const res = await fetch((process.env.CALA_URL || 'http://127.0.0.1:4318')+route,{
-      method, redirect:'error',signal:AbortSignal.timeout(15000),
+      method, redirect:'error',signal:file?undefined:AbortSignal.timeout(15000),
       headers:{Authorization:'Bearer '+token,'Content-Type':'application/json',...(idempotencyKey?{'Idempotency-Key':idempotencyKey}:{})},
       body:body === undefined ? undefined : JSON.stringify(body)});
     if(file&&res.ok){const mime=res.headers.get('content-type')||'text/plain';return mime.startsWith('image/')?{mime,src:'data:'+mime+';base64,'+Buffer.from(await res.arrayBuffer()).toString('base64')}:{mime,text:await res.text()};}
-    const result=await res.json();
-    if(!res.ok)throw Error('HTTP '+res.status+': '+(result.error||'Host 请求失败'));
+    const text=await res.text();
+    const result=text?JSON.parse(text):{};
+    if(!res.ok)throw Object.assign(Error('HTTP '+res.status+': '+(result.error||result.state||'Host 请求失败')),{status:res.status,result});
     return result;
   }
   async function manage(win) {
@@ -96,7 +97,7 @@ function installFeishuMenu() {
     const {hostId,idempotencyKey,...body}=args||{};
     const [route,method='GET',payload]=operations[op](body);
     const target=hostId?'/v1/hosts/'+segment(hostId)+route.slice(3):route;
-    return api(target,method,payload,idempotencyKey||(hostId&&method!=='GET'?require('node:crypto').randomUUID():undefined),op==='sessionFile');
+    return require('./remote-operation.cjs').remoteOperation(api,{target,method,payload,key:idempotencyKey,hostId,file:op==='sessionFile'});
   });
   ipcMain.handle('cala:feishu:connect',(event,account='default')=>{
     if(event.senderFrame!==event.sender.mainFrame || event.senderFrame.url!==preview)return;

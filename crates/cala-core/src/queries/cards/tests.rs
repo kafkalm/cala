@@ -69,6 +69,7 @@ fn space_cards_survive_reopen_and_merge_parallel_intervals() -> Result<()> {
     assert_eq!(board["tasks"][0]["usage"]["complete"], true);
     assert_eq!(board["tasks"][0]["usage"]["output_tokens"], 0);
     assert!(board["tasks"][1]["usage"]["output_tokens"].is_null());
+    assert_eq!(db.snapshot()?["topics"], board["topics"]);
     drop(db);
     let restored = Db::open(&path, dir.path())?.snapshot()?;
     assert_eq!(restored["topics"], board["topics"]);

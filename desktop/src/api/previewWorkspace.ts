@@ -134,7 +134,7 @@ export async function previewWorkspace<T>(action:string, raw?:unknown):Promise<T
       break;
     }
     case 'project': {
-      const project = {id:crypto.randomUUID(),name:args.name,space_id:args.space_id,workdir:args.workdir};
+      const project = {id:crypto.randomUUID(),name:args.name,space_id:args.space_id,workdir:args.workdir,default_agent:args.default_agent,default_provider_id:args.default_provider_id,default_model:args.default_model,default_worktree:args.default_worktree};
       data.projects.push(project);
       result = project;
       break;

@@ -129,8 +129,9 @@ pub(super) async fn save_task(
     Path(id): Path<String>,
     Json(policy): Json<Policy>,
 ) -> ApiResult {
-    let conn = app.db.0.lock().unwrap();
-    if conn
+    let mut conn = app.db.0.lock().unwrap();
+    let tx = conn.transaction().map_err(anyhow::Error::from)?;
+    if tx
         .query_row(
             "SELECT EXISTS(SELECT 1 FROM sessions WHERE task_id=? AND connection_id IS NOT NULL)",
             [&id],
@@ -144,23 +145,20 @@ pub(super) async fn save_task(
         ));
     }
     if let Some(account) = policy.account {
-        let count=conn.execute("UPDATE task_accounts SET auto_switch=?3,account=CASE WHEN (SELECT status FROM tasks WHERE id=?1)='queued' THEN ?2 ELSE account END,next_account=CASE WHEN (SELECT status FROM tasks WHERE id=?1)='completed' AND account<>?2 THEN ?2 ELSE NULL END WHERE task_id=?1 AND EXISTS(SELECT 1 FROM tasks WHERE id=?1 AND status IN ('queued','completed'))",params![id,account,policy.auto_switch]).map_err(anyhow::Error::from)?;
+        let count=tx.execute("UPDATE task_accounts SET auto_switch=?3,account=CASE WHEN (SELECT status FROM tasks WHERE id=?1)='queued' THEN ?2 ELSE account END,next_account=CASE WHEN (SELECT status FROM tasks WHERE id=?1)='completed' AND account<>?2 THEN ?2 ELSE NULL END WHERE task_id=?1 AND EXISTS(SELECT 1 FROM tasks WHERE id=?1 AND status IN ('queued','completed'))",params![id,account,policy.auto_switch]).map_err(anyhow::Error::from)?;
         if count != 1 {
             return Err(ApiError(
                 StatusCode::CONFLICT,
                 "Task is no longer idle".into(),
             ));
         }
+        tx.commit().map_err(anyhow::Error::from)?;
         return Ok(Json(json!({})));
     }
-    let count = conn
-        .execute(
-            "UPDATE task_accounts SET auto_switch=? WHERE task_id=?",
-            params![policy.auto_switch, id],
-        )
-        .map_err(anyhow::Error::from)?;
+    let count = crate::task::repository::Repository::set_auto_switch(&tx, &id, policy.auto_switch)?;
     if count == 0 {
         return Err(ApiError(StatusCode::NOT_FOUND, "Unknown task".into()));
     }
+    tx.commit().map_err(anyhow::Error::from)?;
     Ok(Json(json!({})))
 }

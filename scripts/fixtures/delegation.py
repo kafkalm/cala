@@ -82,10 +82,16 @@ def radar_decision(prompt, model, provider):
     assert model == 'radar-'+provider, (model, provider)
     context = json.loads(prompt.split('\n\n', 1)[1])
     text = context['report']
+    if trace := os.getenv('CALA_TEST_RADAR_TRACE'):
+        with open(trace, 'a') as calls:
+            print(json.dumps({'report':text,'count':len(context['existing'])}), file=calls)
     title = 'Export as PDF' if 'PDF' in text else 'Login fails'
+    if '闪退' in text:
+        title = '保存草稿后闪退'
     match = next((f for f in context['existing'] if f['title'] == title), None)
     if text == 'Thanks!':
         return '{"action":"ignore"}'
     if match:
         return json.dumps({'action':'match','finding_id':match['id']})
-    return json.dumps({'action':'new','kind':'request' if 'PDF' in text else 'issue','title':title})
+    return json.dumps({'action':'new','kind':'request' if 'PDF' in text else 'issue',
+                       'title':'Cannot log in again' if text=='Historical login regression' else text if '闪退' in text else title})
