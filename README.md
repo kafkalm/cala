@@ -19,7 +19,7 @@ Requires Rust stable and an installed, authenticated Agent CLI. For Codex, use a
 cargo run -p cala-core
 ```
 
-Defaults: `127.0.0.1:4318`, data in `~/.cala/`. A random API token is generated in `~/.cala/token` with owner-only permissions on Unix. All routes require `Authorization: Bearer <token>`. Keep the token private: it grants access to the host's projects and execution API.
+The Core listens on `127.0.0.1:4318`. Its data directory is `~/.cala/` on macOS and Linux and `%USERPROFILE%\.cala\` on Windows. The Core stores its generated API token in that directory with owner-only permissions on Unix. All routes require `Authorization: Bearer <token>`. Keep the token private: it grants access to the host's projects and execution API.
 
 ```sh
 export CALA_TOKEN="$(cat ~/.cala/token)"
@@ -52,7 +52,7 @@ Start the Host from the repository root first (`cargo run -p cala-core`), then i
 npm --prefix desktop start
 ```
 
-The Core, CLI and desktop app use `~/.cala/` by default. Start the Core before opening the app. To connect to another host, set `CALA_URL` and `CALA_TOKEN`.
+The Core, CLI and desktop app share the same per-user data directory. Start the Core before opening the app. To connect to another host, set `CALA_URL` and `CALA_TOKEN`.
 
 `npm --prefix desktop run build` updates both preview files. Open `docs/design/workspace/preview.html` in a browser for the same UI with separate local demo data; Electron uses the real Host.
 
@@ -60,7 +60,7 @@ Environment:
 
 | Variable | Default | Purpose |
 | --- | --- | --- |
-| `CALA_DATA_DIR` | `~/.cala/` | Database and API token |
+| `CALA_DATA_DIR` | `.cala` in the user’s home directory | Database and API token |
 | `CALA_LISTEN` | `127.0.0.1:4318` | Bind address |
 | `CALA_TOKEN` | Generated/persisted token | Optional override, at least 32 characters |
 | `CALA_CODEX_BIN` | `codex` | Executable path; no shell command interpolation |
