@@ -174,7 +174,7 @@ impl Service {
         }
         Ok(())
     }
-    pub async fn models(&self, agent: AgentKind) -> Result<Value> {
+    pub async fn models(&self, agent: AgentKind, dir: &Path, id: &str) -> Result<Value> {
         let client = reqwest::Client::builder()
             .timeout(std::time::Duration::from_secs(10))
             .redirect(reqwest::redirect::Policy::none())
@@ -182,6 +182,7 @@ impl Service {
         let anthropic = self.adapter == "anthropic";
         let path = if anthropic { "v1/models" } else { "models" };
         let mut models = Vec::new();
+        let mut prices = serde_json::Map::new();
         let mut after = None::<String>;
         let mut seen = std::collections::HashSet::new();
         loop {
@@ -200,6 +201,12 @@ impl Service {
             let page: Value = request.send().await?.error_for_status()?.json().await?;
             for row in page["data"].as_array().context("Invalid model catalog")? {
                 let id = row["id"].as_str().context("Missing model ID")?;
+                if let Some(pricing) = row["pricing"].as_object() {
+                    // OpenRouter and compatible catalogs quote USD per token.
+                    if pricing.contains_key("prompt") && pricing.contains_key("completion") {
+                        prices.insert(id.to_owned(), json!({"input":pricing.get("prompt"),"output":pricing.get("completion"),"cached":pricing.get("input_cache_read")}));
+                    }
+                }
                 models.push(json!({"id":id,"name":row["name"].as_str().or(row["display_name"].as_str()).unwrap_or(id)}));
             }
             if !anthropic || page["has_more"] != true {
@@ -209,6 +216,23 @@ impl Service {
             ensure!(seen.insert(cursor.to_owned()), "Repeated model cursor");
             after = Some(cursor.to_owned());
         }
+        if let Err(e) = save_prices(dir, id, &prices) {
+            eprintln!("Could not cache model pricing for {id}: {e}");
+        }
         Ok(json!({"agent":agent.name(),"status":"available","models":models}))
     }
+}
+
+fn save_prices(dir: &Path, id: &str, prices: &serde_json::Map<String, Value>) -> Result<()> {
+    let folder = dir.join("model-prices");
+    if !prices.is_empty() || folder.join(id).exists() {
+        fs::create_dir_all(&folder)?;
+        let tmp = folder.join(uuid::Uuid::new_v4().to_string());
+        fs::write(&tmp, serde_json::to_vec(prices)?)?;
+        if let Err(e) = fs::rename(&tmp, folder.join(id)) {
+            let _ = fs::remove_file(tmp);
+            return Err(e.into());
+        }
+    }
+    Ok(())
 }

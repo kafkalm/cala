@@ -45,6 +45,7 @@ struct Session {
     started: Option<Instant>,
     summary: String,
     thread_config: Value,
+    claude_identity: Option<[u8; 32]>,
     selected_model: Option<String>,
     reset_at: Option<i64>,
 }
@@ -139,7 +140,7 @@ async fn serve(
         },
         service.as_ref(),
     )?;
-    rpc.request("initialize",json!({"clientInfo":{"name":"cala","version":env!("CARGO_PKG_VERSION")},"capabilities":{"experimentalApi":true}})).await?;
+    let init = rpc.request("initialize",json!({"clientInfo":{"name":"cala","version":env!("CARGO_PKG_VERSION")},"capabilities":{"experimentalApi":true}})).await?;
     rpc.send(json!({"method":"initialized"})).await?;
     let opened = crate::task::config::Config::current(&task_data);
     let (sandbox, policy, reviewer) = match sandbox.as_str() {
@@ -215,6 +216,9 @@ async fn serve(
         pending: HashMap::new(),
         started: None,
         summary: String::new(),
+        claude_identity: (kind == AgentKind::Claude && service.is_none())
+            .then(|| crate::agents::quota::claude_identity(&init))
+            .flatten(),
         thread_config: effective,
         selected_model,
         reset_at: None,
@@ -413,7 +417,7 @@ impl Session {
                 self.app.db.tasks().event(
                     &self.task,
                     "turn.started",
-                    json!({"thread_id":self.thread,"turn_id":turn}),
+                    json!({"thread_id":self.thread,"turn_id":turn,"provider_id":self.thread_config["provider_id"],"model":self.thread_config["model"]}),
                 )?;
                 self.turn = Some(turn);
                 self.summary.clear();
@@ -511,6 +515,13 @@ impl Session {
             .as_str()
             .context("App-server event missing method")?;
         let params = &frame["params"];
+        if let Some(identity) = &self.claude_identity {
+            crate::agents::quota::observe_claude(
+                &self.app.claude_quota,
+                identity,
+                &params["event"],
+            );
+        }
         if let Some(id) = frame.get("id") {
             if params["threadId"] != self.thread
                 || params["turnId"].as_str() != self.turn.as_deref()

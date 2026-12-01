@@ -95,11 +95,17 @@ pub(super) async fn agents() -> Json<Value> {
 }
 
 pub(super) async fn get_task(State(app): State<Arc<App>>, Path(id): Path<String>) -> ApiResult {
-    app.db
-        .tasks()
-        .get_task(&id)
-        .map(|task| Json(json!(task)))
-        .map_err(|e| ApiError(StatusCode::NOT_FOUND, e.to_string()))
+    app.db.task_detail(&id).map(Json).map_err(|e| {
+        let status = if matches!(
+            e.downcast_ref::<rusqlite::Error>(),
+            Some(rusqlite::Error::QueryReturnedNoRows)
+        ) {
+            StatusCode::NOT_FOUND
+        } else {
+            StatusCode::INTERNAL_SERVER_ERROR
+        };
+        ApiError(status, e.to_string())
+    })
 }
 pub(super) async fn start(State(app): State<Arc<App>>, Path(id): Path<String>) -> ApiResult {
     Ok(Json(launch(app, id, None)?))
@@ -285,7 +291,7 @@ pub(super) async fn models(
         let service = crate::model_providers::Service::load(&app, &id, provider)?;
         return Ok(Json(
             service
-                .models(provider)
+                .models(provider, &app.data, &id)
                 .await
                 .map_err(|e| ApiError(StatusCode::BAD_GATEWAY, e.to_string()))?,
         ));

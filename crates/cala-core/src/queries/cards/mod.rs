@@ -1,5 +1,7 @@
 //! Board projections are reconstructed from the execution host's durable events.
 //! Space and device snapshots share the projection.
+mod billing;
+pub(crate) use billing::empty_provider_usage;
 mod monitor;
 mod usage;
 use anyhow::Result;
@@ -172,6 +174,7 @@ struct Group {
 
 #[derive(Default)]
 pub(crate) struct CardCache {
+    billing: billing::Billing,
     last_event: i64,
     cards: HashMap<String, Card>,
 }

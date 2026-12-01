@@ -15,6 +15,19 @@ def check(root):
     system.mkdir()
     core.env['CALA_TEST_ACCOUNT_HANDOFF']='1'
     core.env['CODEX_HOME'] = str(system)
+    core.env.pop('OPENCODE_AUTH_CONTENT', None)
+    data = root/'native-data'
+    (data/'opencode').mkdir(parents=True)
+    (data/'opencode/auth.json').write_text('{"opencode-go":{"type":"api","key":"retired-fixture"}}')
+    core.env['XDG_DATA_HOME'] = str(data)
+    opencode = root/'opencode-v2'
+    opencode.write_text('#!/bin/sh\n[ "$1" = "--version" ] && echo 2.0.0\n')
+    opencode.chmod(0o755)
+    core.env['CALA_OPENCODE_BIN'] = str(opencode)
+    identity = root/'claude-test-account'
+    identity.write_text('first@example.invalid')
+    core.env['CALA_TEST_CLAUDE_IDENTITY'] = str(identity)
+    core.env['CALA_CLAUDE_BIN'] = str(Path(__file__).resolve().parent/'fixtures/other_agent.py')
     core.start()
     try:
         api = core.request
@@ -26,11 +39,21 @@ def check(root):
             directory = root / 'host' / 'codex-accounts' / account
             directory.mkdir(parents=True)
             (directory / 'auth.json').write_text('{}')
+            (directory / 'fixture-used-percent').write_text(str(len(accounts)+1))
             accounts.append(account)
             if name != 'C':
                 (directory / 'fixture-limited').touch()
         (system / 'fixture-limited').touch()
         a,b,c = accounts
+        quota={p['id']:p['quota'] for p in api('/v1/providers/usage')['providers'] if p['kind']=='subscription'}
+        for i,provider_id in enumerate(['native-codex',*('account-'+id for id in accounts)]):
+            meter=quota[provider_id]
+            assert meter['status']=='available' and meter['observed_at_ms']>0, meter
+            assert len(meter['windows'])==1 and meter['windows'][0]['used_percent']==i
+            assert meter['windows'][0]['resets_at_ms']==1800000000000
+        assert quota['native-gemini']['status']=='unsupported'
+        assert quota['native-opencode']['status']=='unsupported', quota['native-opencode']
+        print('PASS: each Codex subscription reads its own independent quota; zero and missing remain distinct')
         providers=api('/v1/providers?agent=codex')['providers']
         assert {p['id'] for p in providers}=={'native-codex',*('account-'+id for id in accounts)}
         assert all(p['actions']==['login'] for p in providers if not p['builtin'])
@@ -50,6 +73,17 @@ def check(root):
                     return value['session']
                 sleep(.05)
             raise AssertionError(value)
+
+        observe=api('/v1/tasks',{'topic_id':topic,'agent':'claude','title':'Quota','prompt':'quota-fixture'})['id']
+        api('/v1/tasks/'+observe+'/run',{})
+        wait(observe,'completed')
+        def claude_quota():
+            return next(p['quota'] for p in api('/v1/providers/usage')['providers'] if p['id']=='native-claude')
+        observed=claude_quota()
+        assert observed['status']=='observed' and observed['windows'][0]['used_percent']==75,observed
+        identity.write_text('second@example.invalid')
+        assert claude_quota()['status']=='unavailable'
+        print('PASS: Claude reports observed subscription meters only for the same logged-in identity')
 
         fixed, automatic = task(False), task(True)
         for id in (fixed,automatic):
