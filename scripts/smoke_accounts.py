@@ -1,4 +1,5 @@
 """Real Core and fixture Codex processes, with three independently signed-in homes."""
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from time import monotonic, sleep, time
@@ -45,7 +46,11 @@ def check(root):
                 (directory / 'fixture-limited').touch()
         (system / 'fixture-limited').touch()
         a,b,c = accounts
-        quota={p['id']:p['quota'] for p in api('/v1/providers/usage')['providers'] if p['kind']=='subscription'}
+        with ThreadPoolExecutor(max_workers=4) as pool:
+            reports=list(pool.map(lambda _: api('/v1/providers/usage'), range(4)))
+        assert all(report==reports[0] for report in reports)
+        assert api('/v1/providers/usage')==reports[0]
+        quota={p['id']:p['quota'] for p in reports[0]['providers'] if p['kind']=='subscription'}
         for i,provider_id in enumerate(['native-codex',*('account-'+id for id in accounts)]):
             meter=quota[provider_id]
             assert meter['status']=='available' and meter['observed_at_ms']>0, meter
@@ -79,10 +84,18 @@ def check(root):
         wait(observe,'completed')
         def claude_quota():
             return next(p['quota'] for p in api('/v1/providers/usage')['providers'] if p['id']=='native-claude')
+        # A visible catalog change invalidates the whole snapshot, including Claude.
+        extra=api('/v1/providers', {'name':'Spare','kind':'api','source':'custom','protocol':'responses',
+                                    'base_url':'http://localhost:4318','api_key':'fixture'})
         observed=claude_quota()
         assert observed['status']=='observed' and observed['windows'][0]['used_percent']==75,observed
         identity.write_text('second@example.invalid')
-        assert claude_quota()['status']=='unavailable'
+        assert claude_quota()==observed
+        deadline=monotonic()+40
+        while claude_quota()['status']!='unavailable':
+            assert monotonic()<deadline, 'usage snapshot did not expire'
+            sleep(.25)
+        api('/v1/providers/'+extra['id'],method='DELETE')
         print('PASS: Claude reports observed subscription meters only for the same logged-in identity')
 
         fixed, automatic = task(False), task(True)

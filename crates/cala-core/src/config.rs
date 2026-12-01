@@ -49,6 +49,7 @@ pub fn load() -> Result<(Arc<App>, std::fs::File)> {
         browsers: Default::default(),
         data,
         token,
+        provider_usage: Default::default(),
         claude_quota: Default::default(),
         codex_logins: Default::default(),
         codex: std::env::var("CALA_CODEX_BIN").unwrap_or_else(|_| "codex".into()),

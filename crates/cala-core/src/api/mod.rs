@@ -18,6 +18,7 @@ mod email;
 mod events;
 mod feishu;
 mod model_providers;
+pub(crate) use model_providers::UsageSnapshot;
 mod orchestrations;
 mod pairing;
 mod peers;
