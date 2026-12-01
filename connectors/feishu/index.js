@@ -1,8 +1,9 @@
+import {dataDir as data} from '../shared/data-dir.js';
 import {syncBindings} from '../shared/sync.js';
 import {events} from './events.js';
 import * as Lark from '@larksuiteoapi/node-sdk';
 import {mkdirSync} from 'node:fs';
-import {resolve,join} from 'node:path';
+import {join} from 'node:path';
 import {clients} from './client.js';
 import {openState} from './state.js';
 import {Chat} from './chat.js';
@@ -14,7 +15,6 @@ const env=process.env;
 for(const name of ['FEISHU_APP_ID','FEISHU_APP_SECRET','FEISHU_TENANT_KEY','FEISHU_OWNER_OPEN_ID']){
   if(!env[name])throw Error('Missing '+name);
 }
-const data=resolve(env.CALA_DATA_DIR||'.cala');
 mkdirSync(data,{recursive:true});
 const state=openState(join(data,'feishu-'+encodeURIComponent(env.FEISHU_APP_ID)+'.sqlite'));
 const {feishu,cala:host}=clients(env,data);

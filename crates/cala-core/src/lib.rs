@@ -5,6 +5,15 @@ use serde_json::Value;
 use std::{env, fs, path::PathBuf};
 use uuid::Uuid;
 
+pub fn data_dir() -> Result<PathBuf> {
+    if let Some(dir) = env::var_os("CALA_DATA_DIR").filter(|dir| !dir.is_empty()) {
+        return Ok(dir.into());
+    }
+    Ok(env::home_dir()
+        .context("Cannot locate the user home directory")?
+        .join(".cala"))
+}
+
 #[derive(Clone)]
 pub struct CoreClient {
     http: reqwest::Client,
@@ -28,16 +37,11 @@ impl CoreClient {
         let base = env::var("CALA_URL").unwrap_or_else(|_| "http://127.0.0.1:4318".into());
         let token = match env::var("CALA_TOKEN") {
             Ok(token) => Some(token),
-            Err(_) => {
-                let dir = env::var_os("CALA_DATA_DIR")
-                    .map(PathBuf::from)
-                    .unwrap_or_else(|| ".cala".into());
-                match fs::read_to_string(dir.join("token")) {
-                    Ok(t) => Some(t.trim().to_owned()),
-                    Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
-                    Err(e) => return Err(e.into()),
-                }
-            }
+            Err(_) => match fs::read_to_string(data_dir()?.join("token")) {
+                Ok(t) => Some(t.trim().to_owned()),
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
+                Err(e) => return Err(e.into()),
+            },
         };
         Self::new(Url::parse(&base)?, token)
     }

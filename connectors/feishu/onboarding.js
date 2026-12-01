@@ -1,3 +1,4 @@
+import {dataDir as data} from '../shared/data-dir.js';
 // The device grant and its credentials stay on the machine running cala-core.
 import {atomic,read,progress} from './setup-state.js';
 import {join} from 'node:path';
@@ -82,7 +83,6 @@ export async function configure(data,env,register=registerApp,apiFor=e=>clients(
   return account;
 }
 if(process.argv[1]&&import.meta.url===pathToFileURL(process.argv[1]).href){
-  const data=process.env.CALA_DATA_DIR;
   try{
     Object.assign(process.env,await configure(data,process.env));
     process.env.CALA_FEISHU_MANAGED='1';

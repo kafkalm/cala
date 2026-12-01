@@ -1,6 +1,7 @@
+import {dataDir as data} from '../shared/data-dir.js';
 import bolt from '@slack/bolt';
 import {mkdirSync} from 'node:fs';
-import {join,resolve} from 'node:path';
+import {join} from 'node:path';
 import {clients} from '../feishu/client.js';
 import {openState} from '../feishu/state.js';
 import {card} from '../feishu/cards.js';
@@ -12,7 +13,6 @@ if(!SLACK_BOT_TOKEN||!SLACK_APP_TOKEN||!SLACK_OWNER_ID)throw Error('Configure SL
 const app=new bolt.App({token:SLACK_BOT_TOKEN,appToken:SLACK_APP_TOKEN,socketMode:true});
 const identity=await app.client.auth.test();
 const installation=identity.team_id+'-'+identity.bot_id;
-const data=resolve(process.env.CALA_DATA_DIR||'.cala');
 mkdirSync(data,{recursive:true});
 const state=openState(join(data,'slack-'+installation+'.sqlite'));
 const {cala:host}=clients(process.env,data);
