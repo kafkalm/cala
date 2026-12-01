@@ -81,6 +81,18 @@ const ROUTES: &[Route] = &[
     Route("task create", "POST", "/v1/tasks"),
     Route("task get", "GET", "/v1/tasks/{task}"),
     Route("task run", "POST", "/v1/tasks/{task}/run"),
+    Route("connection list", "GET", "/v1/model-connections"),
+    Route("connection add", "POST", "/v1/model-connections"),
+    Route(
+        "connection update",
+        "PATCH",
+        "/v1/model-connections/{connection}",
+    ),
+    Route(
+        "connection remove",
+        "DELETE",
+        "/v1/model-connections/{connection}",
+    ),
     Route("task reply", "POST", "/v1/tasks/{task}/reply"),
     Route("task interrupt", "POST", "/v1/tasks/{task}/interrupt"),
     Route("task resume", "POST", "/v1/tasks/{task}/resume"),
@@ -90,6 +102,7 @@ const ROUTES: &[Route] = &[
         "POST",
         "/v1/tasks/{task}/requests/{request}/respond",
     ),
+    Route("task switch-agent", "POST", "/v1/tasks/{task}/switch-agent"),
     Route("task requests", "GET", "/v1/tasks/{task}/requests"),
 ];
 
@@ -114,6 +127,7 @@ fn help() {
   task list TOPIC                List Tasks and execution status
   topic start PROJECT TITLE     Save a Topic and start its first Task
   task read TASK [CURSOR]       Read the task conversation
+  connection list | add - | update ID - | remove ID
   task send TASK TEXT           Send a message to the agent
   task interrupt TASK           Interrupt the active turn
   task resume TASK              Continue the same Session

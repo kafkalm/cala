@@ -13,8 +13,9 @@ impl Db {
 impl Repository<'_> {
     #[cfg(test)]
     pub fn project(&self, name: &str, workdir: &Path) -> Result<Project> {
-        self.in_space("personal", name, workdir, "codex", None, false)
+        self.in_space("personal", name, workdir, "codex", None, false, None)
     }
+    #[allow(clippy::too_many_arguments)]
     pub fn in_space(
         &self,
         space: &str,
@@ -23,13 +24,17 @@ impl Repository<'_> {
         provider: &str,
         model: Option<&str>,
         worktree: bool,
+        connection: Option<&str>,
     ) -> Result<Project> {
         let mut conn = self.0.lock().unwrap();
         let tx = conn.transaction()?;
+        if let Some(connection) = connection {
+            crate::providers::connections::validate(&tx, connection, provider)?;
+        }
         let id = Uuid::new_v4().to_string();
         tx.execute(
-            "INSERT INTO projects(id,name,workdir,default_provider,default_model,default_worktree) VALUES (?1,?2,?3,?4,?5,?6)",
-            params![id, name, workdir.to_string_lossy(), provider, model, worktree],
+            "INSERT INTO projects(id,name,workdir,default_provider,default_model,default_worktree,default_connection_id) VALUES (?1,?2,?3,?4,?5,?6,?7)",
+            params![id, name, workdir.to_string_lossy(), provider, model, worktree,connection],
         )?;
         tx.execute(
             "INSERT INTO space_projects VALUES (?1,?2)",
@@ -42,6 +47,7 @@ impl Repository<'_> {
             workdir: workdir.into(),
             default_provider: provider.into(),
             default_model: model.map(str::to_owned),
+            default_connection_id: connection.map(str::to_owned),
             default_worktree: worktree,
         })
     }

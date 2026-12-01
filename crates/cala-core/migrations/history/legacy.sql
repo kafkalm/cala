@@ -19,4 +19,5 @@ UNION ALL SELECT 16 WHERE EXISTS (SELECT 1 FROM pragma_table_info('projects') WH
 UNION ALL SELECT 17 WHERE EXISTS (SELECT 1 FROM pragma_table_info('spaces') WHERE name='icon')
 UNION ALL SELECT 18 WHERE EXISTS (SELECT 1 FROM pragma_table_info('project_radars') WHERE name='generation')
 UNION ALL SELECT 19 WHERE EXISTS (SELECT 1 FROM pragma_table_info('radar_sources') WHERE name='removed')
-UNION ALL SELECT 21 WHERE EXISTS (SELECT 1 FROM pragma_table_info('sessions') WHERE name='reviewer');
+UNION ALL SELECT 21 WHERE EXISTS (SELECT 1 FROM pragma_table_info('sessions') WHERE name='reviewer')
+UNION ALL SELECT 23 WHERE EXISTS (SELECT 1 FROM sqlite_schema WHERE name='model_connections');

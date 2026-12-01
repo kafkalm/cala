@@ -1,5 +1,6 @@
 mod api;
 mod attachments;
+mod browser;
 mod commands;
 mod config;
 mod connectors;
@@ -30,6 +31,7 @@ pub struct App {
     db: Db,
     peers: peers::Peers,
     ports: api::ports::Previews,
+    browsers: browser::Browsers,
     slack: connectors::slack::Worker,
     feishu: connectors::feishu::Worker,
     data: PathBuf,

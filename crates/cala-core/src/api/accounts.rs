@@ -130,6 +130,19 @@ pub(super) async fn save_task(
     Json(policy): Json<Policy>,
 ) -> ApiResult {
     let conn = app.db.0.lock().unwrap();
+    if conn
+        .query_row(
+            "SELECT EXISTS(SELECT 1 FROM sessions WHERE task_id=? AND connection_id IS NOT NULL)",
+            [&id],
+            |r| r.get::<_, bool>(0),
+        )
+        .map_err(anyhow::Error::from)?
+    {
+        return Err(ApiError(
+            StatusCode::CONFLICT,
+            "Select a native account through Session configuration first".into(),
+        ));
+    }
     if let Some(account) = policy.account {
         let count=conn.execute("UPDATE task_accounts SET auto_switch=?3,account=CASE WHEN (SELECT status FROM tasks WHERE id=?1)='queued' THEN ?2 ELSE account END,next_account=CASE WHEN (SELECT status FROM tasks WHERE id=?1)='completed' AND account<>?2 THEN ?2 ELSE NULL END WHERE task_id=?1 AND EXISTS(SELECT 1 FROM tasks WHERE id=?1 AND status IN ('queued','completed'))",params![id,account,policy.auto_switch]).map_err(anyhow::Error::from)?;
         if count != 1 {

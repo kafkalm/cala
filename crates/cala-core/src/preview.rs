@@ -1,5 +1,5 @@
 use crate::App;
-use anyhow::{ensure, Result};
+use anyhow::{ensure, Context, Result};
 use serde::Deserialize;
 use serde_json::{json, Value};
 use std::path::{Path, PathBuf};
@@ -58,4 +58,73 @@ impl App {
         self.db.tasks().event(task, "file.opened", result.clone())?;
         Ok(result)
     }
+    pub async fn preview_tool(&self, task: &str, name: &str, args: Value) -> Result<Value> {
+        if name == "open_file" {
+            return self.open_file(task, serde_json::from_value(args)?).await;
+        }
+        let spec = TOOLS
+            .iter()
+            .find(|t| t.0 == name)
+            .context("Unknown preview tool")?;
+        let args = args.as_object().context("Expected browser arguments")?;
+        ensure!(
+            args.len() == spec.2.len()
+                && spec
+                    .2
+                    .iter()
+                    .all(|key| args.get(*key).is_some_and(Value::is_string)),
+            "Invalid browser arguments"
+        );
+        self.db.tasks().get_task(task)?;
+        let result = self
+            .browsers
+            .call(task, name, json!(args), self.shutdown.subscribe())
+            .await?;
+        if name == "browser_open" {
+            self.db.tasks().event(
+                task,
+                "browser.opened",
+                json!({"url":result["url"],"title":result["title"]}),
+            )?;
+        }
+        Ok(result)
+    }
+}
+pub const TOOLS: &[(&str, &str, &[&str])] = &[
+    (
+        "open_file",
+        "Show a workspace-relative report (Markdown, PDF or plain text) or image to the user.",
+        &["path"],
+    ),
+    (
+        "browser_open",
+        "Open an HTTP(S) URL in this Task's Host browser.",
+        &["url"],
+    ),
+    (
+        "browser_snapshot",
+        "Read the current page's accessibility snapshot.",
+        &[],
+    ),
+    (
+        "browser_click",
+        "Click an element by its exact accessible role and name.",
+        &["role", "name"],
+    ),
+    (
+        "browser_fill",
+        "Fill an element by its exact accessible role and name.",
+        &["role", "name", "value"],
+    ),
+    (
+        "browser_screenshot",
+        "Capture the current viewport as an image.",
+        &[],
+    ),
+];
+pub fn schemas() -> Vec<Value> {
+    TOOLS.iter().map(|(name,description,keys)|{
+        let properties=keys.iter().map(|k|((*k).to_owned(),json!({"type":"string"}))).collect::<serde_json::Map<_,_>>();
+        json!({"name":name,"description":description,"inputSchema":{"type":"object","properties":properties,"required":keys,"additionalProperties":false}})
+    }).collect()
 }

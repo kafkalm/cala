@@ -109,20 +109,9 @@ async fn snapshot(State(app): State<Arc<App>>) -> ApiResult {
         });
     }
     let local = app.db.snapshot()?;
-    let id = app
-        .db
-        .0
-        .lock()
-        .unwrap()
-        .query_row(
-            "SELECT host_id FROM pairing_host WHERE singleton=1",
-            [],
-            |r| r.get::<_, String>(0),
-        )
-        .map_err(internal)?;
-    let mut hosts = vec![
-        json!({"peer":{"host_id":id,"state":"online","path":"local"},"snapshot":local,"stale":false}),
-    ];
+    let mut local_peer = local["device"].clone();
+    local_peer["path"] = json!("local");
+    let mut hosts = vec![json!({"peer":local_peer,"snapshot":local,"stale":false})];
     while let Some(result) = tasks.join_next().await {
         hosts.push(result.map_err(internal)?);
     }
@@ -151,6 +140,7 @@ pub(super) fn supported(method: &Method, path: &str) -> bool {
                 | "events"
                 | "providers"
                 | "spaces"
+                | "model-connections"
                 | "codex-accounts"
                 | "connection-catalog"
                 | "external-channels"]
@@ -161,6 +151,7 @@ pub(super) fn supported(method: &Method, path: &str) -> bool {
                 | ["projects", _, "account" | "orchestrator"]
                 | ["tasks", _]
                 | ["tasks", _, "requests" | "file"]
+                | ["tasks", _, "browser", "snapshot" | "screenshot"]
                 | ["tasks", _, "session", "history" | "config"]
                 | ["radar", "scanners"]
                 | ["projects", _, "radar"]
@@ -168,13 +159,18 @@ pub(super) fn supported(method: &Method, path: &str) -> bool {
                 | ["projects", _, "radar", "findings", _, "evidence"]
                 | ["operations", _]
         ),
+        Method::DELETE => matches!(
+            parts.as_slice(),
+            ["model-connections", _] | ["tasks", _, "browser"]
+        ),
         Method::PUT => matches!(
             parts.as_slice(),
             ["projects", _, "orchestrator"] | ["tasks", _, "session", "config"]
         ),
         Method::PATCH => matches!(
             parts.as_slice(),
-            ["radar", "scanners", _]
+            ["model-connections", _]
+                | ["radar", "scanners", _]
                 | ["topics", _]
                 | ["projects", _]
                 | ["projects", _, "radar"]
@@ -182,8 +178,10 @@ pub(super) fn supported(method: &Method, path: &str) -> bool {
         ),
         Method::POST => matches!(
             parts.as_slice(),
-            ["attachments"]
+            ["model-connections"]
+                | ["attachments"]
                 | ["tasks", _, "file"]
+                | ["tasks", _, "browser", "open" | "click" | "fill"]
                 | ["connectors", "gmail", "start" | "finish"]
                 | ["connectors", "email", "accounts"]
                 | ["topics"]

@@ -4,6 +4,7 @@ pub type ProjectId = String;
 pub struct Project {
     pub id: ProjectId,
     pub name: String,
+    pub default_connection_id: Option<String>,
     pub default_provider: String,
     pub default_model: Option<String>,
     pub default_worktree: bool,

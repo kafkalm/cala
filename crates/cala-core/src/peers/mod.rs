@@ -307,10 +307,20 @@ impl Peers {
             [&peer.profile.host_id],
             |r| Ok((r.get(0)?, r.get(1)?)),
         )?;
-        let snapshot = cached
+        let mut snapshot = cached
             .map(|s| serde_json::from_str::<Value>(&s))
             .transpose()?;
-        Ok(json!({"peer":peer.info(),"snapshot":snapshot,"stale":stale,"updated_at":updated}))
+        let info = peer.info();
+        if let Some(board) = snapshot.as_mut() {
+            let device = json!({"host_id":info["host_id"],"name":info["name"],"state":info["state"],"device_type":board["device"]["device_type"]});
+            board["device"] = device.clone();
+            if let Some(topics) = board["topics"].as_array_mut() {
+                for topic in topics {
+                    topic["device"] = device.clone();
+                }
+            }
+        }
+        Ok(json!({"peer":info,"snapshot":snapshot,"stale":stale,"updated_at":updated}))
     }
 }
 

@@ -7,10 +7,17 @@ import threading
 import time
 import uuid
 sys.dont_write_bytecode = True
-from delegation import exercise, radar_decision
+from delegation import check_driver, exercise, radar_decision
 
 args = ['app-server', '--listen', 'stdio://']
-assert sys.argv[1:] in (args, args + ['-c', 'cli_auth_credentials_store="file"']), sys.argv
+if 'model_provider="cala_api"' in sys.argv:
+    assert os.environ['CALA_MODEL_API_KEY'] == 'fixture-router-secret'
+    assert 'model_providers.cala_api.base_url="https://openrouter.ai/api/v1"' in sys.argv
+    assert 'model_providers.cala_api.env_key="CALA_MODEL_API_KEY"' in sys.argv
+    assert 'model_providers.cala_api.wire_api="responses"' in sys.argv
+    assert os.environ['CALA_MODEL_API_KEY'] not in str(sys.argv)
+else:
+    assert sys.argv[1:] in (args, args + ['-c', 'cli_auth_credentials_store="file"']), sys.argv
 lock = threading.Lock()
 model = None
 thread = None
@@ -62,6 +69,7 @@ for line in sys.stdin:
         assert params['approvalPolicy'] == 'on-request'
         assert params['approvalsReviewer'] in ('user','auto_review')
         servers=params.get('config',{}).get('mcp_servers',{})
+        check_driver(servers)
         server=servers.get('cala')
         model = params.get('model')
         thread = params.get('threadId', str(uuid.uuid4()))
@@ -90,21 +98,25 @@ for line in sys.stdin:
             assert '"decision":"decline"' in prompt and '"decision":"accept"' in prompt
         if prompt.startswith('Cala host restarted.') and 'Original turn request:\nquestion' in prompt:
             assert 'Human response to item/tool/requestUserInput' in prompt and 'Blue' in prompt
+        if prompt.startswith('Triage product feedback'):
+            assert not server
+            complete(turn,text=radar_decision(prompt,model,'codex'))
+            continue
         if prompt.startswith('fixture-attachment'):
             [_,image]=params['input']
             assert image['type']=='localImage'
             with open(image['path'],'rb') as handle:
                 assert handle.read()==b'fixture-pixels'*15000
-        if prompt.startswith('Triage product feedback'):
-            assert not server
-            complete(turn,text=radar_decision(prompt,model,'codex'))
+        if prompt.startswith('fixture-preview '):
+            exercise(server, preview_url=prompt.split(' ',1)[1])
+            complete(turn,text='Preview verified')
             continue
         if server and ('fixture-delegation' in prompt or 'fixture-managed-approval' in prompt):
             exercise(server, 'fixture-managed-approval' in prompt)
             complete(turn,text='Verified by commander')
             continue
         if prompt=='Write fixture marker':
-            assert model=='fixture-worker' and not server
+            assert model=='fixture-worker' and server
             with open('worker-marker','w') as f:f.write('initial')
             complete(turn,text='Worker wrote marker')
             continue

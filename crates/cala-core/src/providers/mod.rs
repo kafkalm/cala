@@ -2,6 +2,8 @@ pub(crate) mod accounts;
 mod acp;
 mod claude;
 mod codex;
+mod computer_use;
+pub(crate) mod connections;
 pub(crate) mod models;
 pub mod stdio;
 // Provider-specific wire protocols. The session runner consumes common lifecycle frames.
@@ -56,7 +58,7 @@ impl Provider {
         }
     }
     pub fn capabilities(self) -> Value {
-        json!({"steer":self==Self::Codex,"interrupt":true,"approvals":true,"user_questions":matches!(self,Self::Codex|Self::Claude),"resume":if matches!(self,Self::OpenCode|Self::Gemini){"negotiated"}else{"supported"},"os_sandbox":self==Self::Codex,"reviewers":if self==Self::Codex {json!(["user","auto_review"])} else {json!(["user"])}, "access":if self==Self::Codex {json!(["read-only","workspace-write","full-access"])}else{json!(["supervised"])},"account_selection":self==Self::Codex,"model_catalog":matches!(self,Self::Codex|Self::Claude)})
+        json!({"model_connection_kinds":match self { Self::Codex=>json!(["openrouter","responses"]),Self::Claude=>json!(["openrouter","anthropic"]),_=>json!([])}, "steer":self==Self::Codex,"interrupt":true,"approvals":true,"user_questions":matches!(self,Self::Codex|Self::Claude),"resume":if matches!(self,Self::OpenCode|Self::Gemini){"negotiated"}else{"supported"},"os_sandbox":self==Self::Codex,"reviewers":if self==Self::Codex {json!(["user","auto_review"])} else {json!(["user"])}, "access":if self==Self::Codex {json!(["read-only","workspace-write","full-access"])}else{json!(["supervised"])},"account_selection":self==Self::Codex,"model_catalog":matches!(self,Self::Codex|Self::Claude)})
     }
     fn protocol(self) -> Protocol {
         match self {
@@ -75,12 +77,14 @@ pub struct Agent {
     load_session: bool,
     image_prompt: bool,
     worker_tool: Option<Value>,
+    mcp_servers: serde_json::Map<String, Value>,
     prompt: Option<oneshot::Receiver<Value>>,
     queue: VecDeque<Value>,
     summary: String,
     interrupted: bool,
 }
 impl Agent {
+    #[allow(clippy::too_many_arguments)]
     pub fn spawn(
         kind: Provider,
         codex_binary: &str,
@@ -89,6 +93,7 @@ impl Agent {
         model: Option<&str>,
         worker_tool: Option<Value>,
         mut env: Vec<(String, String)>,
+        service: Option<&connections::Service>,
     ) -> Result<Self> {
         let binary = if kind == Provider::Codex {
             codex_binary.into()
@@ -148,16 +153,39 @@ impl Agent {
                 args.extend(["--model".into(), model.into()]);
             }
         }
-        if kind == Provider::Claude {
-            if let Some(tool) = &worker_tool {
-                args.extend([
-                    "--mcp-config".into(),
-                    json!({"mcpServers":{"cala":tool}}).to_string(),
-                ]);
+        let mut mcp_servers = serde_json::Map::new();
+        if matches!(kind, Provider::Claude | Provider::Codex) {
+            if let Some(mut tool) = worker_tool.clone() {
+                if kind == Provider::Codex {
+                    tool["tool_timeout_sec"] = json!(86400);
+                }
+                mcp_servers.insert("cala".into(), tool);
             }
+            if let Some(driver) = worker_tool.as_ref().and_then(|_| computer_use::driver()) {
+                mcp_servers.insert(
+                    "cua-driver".into(),
+                    json!({"command":driver,"args":["mcp"]}),
+                );
+            }
+        }
+        if kind == Provider::Claude && worker_tool.is_none() {
+            args.extend([
+                "--tools".into(),
+                String::new(),
+                "--strict-mcp-config".into(),
+            ]);
+        }
+        if kind == Provider::Claude && !mcp_servers.is_empty() {
+            args.extend([
+                "--mcp-config".into(),
+                json!({"mcpServers":mcp_servers}).to_string(),
+            ]);
         }
         if kind == Provider::Codex && !env.is_empty() {
             args.extend(["-c".into(), "cli_auth_credentials_store=\"file\"".into()]);
+        }
+        if let Some(service) = service {
+            service.configure(kind, &mut args, &mut env)?;
         }
         let rpc = Rpc::spawn(&binary, cwd, &args, &env, kind.protocol())?;
         Ok(Self {
@@ -169,6 +197,7 @@ impl Agent {
             load_session: false,
             image_prompt: false,
             worker_tool,
+            mcp_servers,
             prompt: None,
             queue: VecDeque::new(),
             summary: String::new(),
@@ -188,11 +217,9 @@ impl Agent {
     }
     pub async fn request(&mut self, method: &str, mut params: Value) -> Result<Value> {
         if self.kind == Provider::Codex {
-            if matches!(method, "thread/start" | "thread/resume") {
-                if let Some(tool) = &self.worker_tool {
-                    let mut config = tool.clone();
-                    config["tool_timeout_sec"] = json!(86400);
-                    params["config"] = json!({"mcp_servers":{"cala":config}});
+            if matches!(method, "thread/start" | "thread/resume") && !self.mcp_servers.is_empty() {
+                for (name, server) in &self.mcp_servers {
+                    params["config"]["mcp_servers"][name] = server.clone();
                 }
             }
             return self.rpc.request(method, params).await;

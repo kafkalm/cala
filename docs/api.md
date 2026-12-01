@@ -1,14 +1,14 @@
 # HTTP API v1
 
-All routes require `Authorization: Bearer <token>`. Request bodies are limited to 128 KiB. Successful calls return 200. Creation/run returns immediately; execution progresses through persisted events. Agent communication uses provider-specific bidirectional JSON-lines over stdio; client transport remains authenticated HTTP plus cursor polling.
+Except for host identification at `GET /v1/pairing/host` and the one-time exchange at `POST /v1/pairing/claim`, all routes require `Authorization: Bearer <token>`. Request bodies are limited to 128 KiB. Successful calls return 200. Creation/run returns immediately; execution progresses through persisted events. Agent communication uses provider-specific bidirectional JSON-lines over stdio; client transport remains authenticated HTTP plus cursor polling.
 
 | Method | Route | Body / response |
 | --- | --- | --- |
 | GET | `/health` | Host liveness |
 | GET | `/v1/providers` | Adapter IDs, default autonomy and capabilities; not installed/authenticated status |
 | GET | `/v1/snapshot` | `projects`, `topics`, `tasks`, pending `requests` |
-| POST | `/v1/projects` | `{name, workdir?, space_id?, default_provider?, default_model?, default_worktree?}` |
-| PATCH | `/v1/projects/{id}` | Update `default_provider`, `default_model` or `default_worktree`. All appear in Project snapshots. |
+| POST | `/v1/projects` | `{name, workdir?, space_id?, default_provider?, default_model?, default_connection_id?, default_worktree?}` |
+| PATCH | `/v1/projects/{id}` | Update `default_provider`, `default_model`, `default_connection_id` or `default_worktree`. All appear in Project snapshots. |
 | POST | `/v1/topics` | `{project_id, title, prompt?, worktree?, orchestrate?}`. Save a draft. |
 | POST | `/v1/topics/start` | Default create-and-start operation. Same fields as topic creation plus optional provider/model/autonomy. Returns `{topic, task}`. |
 | POST | `/v1/topics/{id}/run` | `{}` or `{provider?, model?, autonomy?}`. Starts the entry Task and returns it. |
@@ -96,7 +96,7 @@ The handoff includes the original goal, chronologically ordered recent messages 
 
 ## Session and turn lifecycle
 
-A Task has exactly one logical Session and a current provider thread ID. Its CLI process remains alive between turns. The following wire method names describe Codex; see [provider protocols](providers.md) for other adapters. In-turn steering is Codex-only; active `/reply` and `/steer` return 409 on other providers, without queuing or restarting. `/reply` uses `turn/start` for an idle thread, `turn/steer` for an active one. If a client needs a strict precondition, use `/steer` with `session.active_turn_id`. Until startup supplies that ID, steering can return 409. A stale/rejected steer stays rejected; Cala does not silently turn it into a new turn.
+A Task has exactly one logical Session and a current provider thread ID. Its CLI process remains alive between turns. The following wire method names describe Codex; see [provider protocols](providers.md) for other adapters. In-turn steering is Codex-only; active `/reply` and `/steer` return 409 on other providers, without queuing or restarting. `/reply` uses `turn/start` for an idle thread, `turn/steer` for an active one. For a queued next-turn message, `/reply` accepts `expected_idle: true`: an active Task returns 409 instead of steering. Clients retain that message for explicit retry. If a client needs a strict precondition, use `/steer` with `session.active_turn_id`. Until startup supplies that ID, steering can return 409. A stale/rejected steer stays rejected; Cala does not silently turn it into a new turn.
 
 Task states:
 
@@ -221,9 +221,41 @@ Creation requests and steering do not yet have client idempotency keys. A transp
 
 `GET /v1/spaces` includes `icon` (emoji string; empty keeps the default icon). `POST /v1/spaces` accepts `{name, icon?}`; `PATCH /v1/spaces/{id}` accepts `icon` alongside existing settings. Omitting `icon` on update preserves the saved icon.
 
-## Task files and attachments
+## Task previews
+
+Every Agent Session gets the same preview MCP tools as the HTTP client, scoped to its own Task. Commander Sessions additionally receive the child-task tools.
+
+| MCP tool | HTTP endpoint under `/v1/tasks/{task}` | Arguments |
+| --- | --- | --- |
+| `open_file` | `POST /file` | `{"path":"docs/plan.md"}` |
+| `browser_open` | `POST /browser/open` | `{"url":"http://localhost:3000"}` |
+| `browser_snapshot` | `POST /browser/snapshot` | `{}` |
+| `browser_click` | `POST /browser/click` | `{"role":"button","name":"Save"}` |
+| `browser_fill` | `POST /browser/fill` | `{"role":"textbox","name":"Title","value":"Cala"}` |
+| `browser_screenshot` | `POST /browser/screenshot` | `{}` |
 
 A file open emits `file.opened` with the Task ID, relative path and MIME type. Fetch the bytes with authenticated `GET /file?path=<encoded-relative-path>` under the same Task. Resolve Markdown image paths relative to the document's directory. Supported formats are Markdown, plain text (txt/log/csv), PDF, PNG, JPEG, GIF and WebP, up to 16 MiB per file. Worktree Tasks resolve paths relative to the actual checkout and project subdirectory.
+
+A successful navigation emits `browser.opened`. Open, snapshot, click and fill return the current URL, title and accessibility snapshot. Screenshot returns an MCP-compatible image block with base64 PNG data. The Host holds one live viewport per opened Task, shared between MCP and HTTP including subsequent turns. Use `DELETE /browser` to release it. Host shutdown discards browser state. The current HTTP interface exposes snapshots, still frames and semantic controls.
+
+Install the optional browser runtime on the Host with Node 22+:
+
+```sh
+npm ci --prefix crates/cala-core/browser
+node crates/cala-core/browser/node_modules/playwright-core/cli.js install chromium
+```
+
+On Linux, use `install --with-deps chromium` when system dependencies are missing. Alternatively set `CALA_CHROMIUM_BIN` to an installed Chromium-compatible executable. For a relocated binary, set `CALA_BROWSER_WORKER` to the installed `worker.mjs` (with its Node dependencies alongside). Browser setup is only required for browser actions. Run `python3 scripts/smoke_preview.py` after building the Host to exercise real Chromium.
+
+### Remote review and attachments
+
+Use the selected executor for every call. For a paired executor prefix routes with
+`/v1/hosts/{host_id}` in place of `/v1`. Send an Idempotency-Key UUID on remote writes.
+Task events identify the workspace-relative file or URL to present. GET the file to
+receive its original bytes and MIME type. For a dev server POST the URL (including
+localhost) to the Task browser on the executor. GET `/browser/screenshot` for the
+PNG image block or `/browser/snapshot` for accessible controls. POST click/fill
+and read the view again. DELETE the browser to close it.
 
 1. POST `/v1/attachments` with `{"name":"error.png","data":"<standard base64>"}`.
    The executor returns `{"id":"<sha256>","name":"error.png"}`. Repeated uploads
@@ -269,13 +301,13 @@ Mac mini 上的 cala-core 是配对和设备凭据的唯一签发方。已有 Ho
 **Mac mini** 首次设置时提交下面的 JSON 到 `PUT /v1/pairing/endpoints`。`local_url` 是手机可访问的地址。示例中的局域网 IP 需换成实际值。`remote_url` 要求 HTTPS，省略或传 null 会清除原值。该接口只保存地址，监听接口和 Tunnel 由部署方配置。
 
 ```json
-{"local_url":"http://192.168.1.20:4318","remote_url":"https://mini.example.org"}
+{"local_url":"http://192.168.1.20:4318","remote_url":"https://mini.cala.now"}
 ```
 
 **显示二维码** 时请求 `POST /v1/pairing/invites`。响应格式如下，`expires_at` 是 Unix 秒。仅将 `qr_payload` 编成 JSON 二维码，主机 Token 始终留在 Mac 上。
 
 ```json
-{"expires_at":1800000000,"qr_payload":{"version":1,"host_id":"…","local_url":"http://192.168.1.20:4318","remote_url":"https://mini.example.org","code":"…"}}
+{"expires_at":1800000000,"qr_payload":{"version":1,"host_id":"…","local_url":"http://192.168.1.20:4318","remote_url":"https://mini.cala.now","code":"…"}}
 ```
 
 **手机首次扫码** 后向匹配的主机提交 `POST /v1/pairing/claim`，请求体为 `{"code":"…","device_name":"iPhone"}`。成功返回 `{"device_id":"…","token":"…"}`。邀请码有效五分钟，只能成功兑换一次。手机保存 host_id、两个入口、device_id，并把 token 放入系统安全存储。旧二维码若缺少 host_id，可在首次配对时从已选入口读取。
@@ -286,6 +318,12 @@ Mac mini 上的 cala-core 是配对和设备凭据的唯一签发方。已有 Ho
 2. 在匹配的地址上带设备 Bearer Token 请求 `GET /health`。200 即可切换；401 表示该凭据无效，应提示重新配对。两个地址都暂不可达时保留凭据并稍后重试。
 3. 重连后继续使用原来的事件游标 `GET /v1/events?after=…`，并刷新快照。发起过的写请求如果响应丢失，先读回状态再决定是否重试，避免重复建 Task。
 4. 对已保存过主机配置的设备，可在已认证连接上重新读取 endpoints 并更新本地缓存。若新旧两个入口都已失效，需要重新扫码获取新地址。
+
+### Mac mini 与 Cloudflare Tunnel
+
+- 在 Cloudflare 添加 `cala.now` 并核对已有 DNS 记录，在 Porkbun 的 Authoritative Nameservers 中替换成 Cloudflare 分配的两条 NS。如域名已启用 DNSSEC，按迁移指南先移除旧 DS。等待 Cloudflare 显示 Active。域名继续在 Porkbun 续费。[DNS 切换](https://developers.cloudflare.com/dns/zone-setups/full-setup/setup/) · [Porkbun 操作](https://kb.porkbun.com/article/22-how-to-change-your-nameservers)
+- 在 Cloudflare 的 Networking → Tunnels 创建名为 cala-mini 的 Tunnel，在 Mac mini 上执行面板生成的 macOS 安装及服务命令。添加 Published application 路由，将 `mini.cala.now` 指向 `http://127.0.0.1:4318`。Tunnel 凭据只在 Mac mini 使用。[Cloudflare Tunnel](https://developers.cloudflare.com/tunnel/get-started/)
+- 启动 Core 时设置 `CALA_LISTEN=0.0.0.0:4318` 以同时接受回环和局域网 IPv4 连接。用手机 Wi-Fi 访问本地地址的 `/v1/pairing/host`，再用 5G 访问 `https://mini.cala.now/v1/pairing/host`；两个响应的 host_id 应相同。
 
 ### 多主机通信
 
@@ -401,3 +439,57 @@ The Core polls enabled sources from binding time, approximately once a minute. I
 Each classification uses the current Project default Agent and model through its CLI adapter. An unset model uses the provider default. Codex uses the selected Project account. Analysis runs separately from the worktree and does not create a board Task. A failed turn or invalid decision leaves the report queued for retry.
 
 The model classifies each report as unrelated, an issue, a request, or evidence for an existing finding. Matching is scoped to the Project and includes archived and started findings. Evidence remains associated with its original source. Input to classification is capped at 12,000 characters per report. The Core owns transitions and starts a normal Topic with the Project's execution defaults. Later matches appear in the evidence list and emit a Task event `radar.feedback`. A Radar finding marked `working` has been handed off to its Topic. Read the Task for current execution progress.
+
+### Topic and Task cards in snapshots
+
+`GET /v1/snapshot` and `GET /v1/spaces/{id}/snapshot` add the following fields to the board. Each host's board in `GET /v1/workspace/snapshot` uses the same shape. No per-card request is needed. Example projection (other existing fields omitted):
+
+```json
+{
+  "snapshot_at": 1730000010000,
+  "device": {"host_id":"mini-id","name":"Mac mini","device_type":"macos","state":"online"},
+  "topics": [{
+    "id":"topic-1",
+    "device":{"host_id":"mini-id","name":"Mac mini","device_type":"macos","state":"online"},
+    "timing":{"started_at":1730000000000,"finished_at":null,"elapsed_ms":10000,"running_ms":7000,"waiting_ms":3000,"waiting_since":1730000007000},
+    "usage":{"input_tokens":80,"output_tokens":20,"cached_input_tokens":null,"total_tokens":100,"complete":false},
+    "attention":{"request_id":"q1","kind":"question","title":"Which target?","since":1730000007000}
+  }],
+  "tasks": [{
+    "id":"task-1","topic_id":"topic-1","status":"needs_input",
+    "session":{"effective_config":{"provider":"codex","model":"model-a","account":"default","reviewer":"user","access":"workspace-write"}},
+    "timing":{"started_at":1730000000000,"finished_at":null,"elapsed_ms":10000,"running_ms":7000,"waiting_ms":3000,"waiting_since":1730000007000},
+    "usage":{"input_tokens":80,"output_tokens":20,"cached_input_tokens":null,"total_tokens":100,"complete":false},
+    "attention":{"request_id":"q1","kind":"question","title":"Which target?","since":1730000007000}
+  }]
+}
+```
+
+- **Device.** Every Topic belongs to one execution host. Local names come from the machine. For paired hosts the workspace view uses the local pairing name and connection state (`online`, `connecting`, `offline`, `unauthorized`). Device type is the reported OS and may be null for older peers. If the workspace entry has `stale:true`, show the cached values as of its `snapshot_at` and freeze counters. Refreshing connectivity never changes Task status.
+- **Agent.** Use `session.effective_config.provider/model` for the current or last opened native session. Core records the model reported by the CLI, or the explicitly configured model when the CLI omits it. A null effective config means no confirmed configuration is available. The legacy provider/model can label the selection in that case. `next_config` describes the next turn.
+- **Timing.** Instant fields and `snapshot_at` are Unix epoch milliseconds. Durations are milliseconds. Before first start, timing fields are null. Task elapsed runs from first start to latest terminal transition (completed, failed, interrupted) or snapshot time. On resume it includes the intervening gap. Running and waiting measure wall time in the persisted execution state, including downtime until the next transition. Only outstanding blocking requests count as human wait. Topic elapsed spans first start to the last terminal transition when all tasks are terminal. Across overlapping intervals, any running Task makes that interval running; otherwise any blocked Task makes it waiting. Idle gaps contribute only to elapsed. `waiting_since` is the start of the current uninterrupted wait.
+- **Usage.** Null means unreported, zero means reported zero. Each field sums known values only. `complete:true` requires a terminal card and reported input, output and total for each observed turn; cache reads are optional. Codex uses the cumulative watermark per native thread, so replayed events and resumed turns do not add the same tokens twice. A detected counter reset leaves the result partial. Claude uses the main-loop result per turn, including cache reads and writes in input. ACP uses explicit usage in the prompt result when available. Context-window occupancy, costs and unreported subagent usage are excluded. Topic usage adds its Tasks' known totals. Model/account changes retain earlier reports.
+- **Attention.** The earliest outstanding blocking request supplies its ID, normalized interaction kind, first question or approval summary, and creation time. The same request can appear on both the Task and Topic. Resolving it clears or advances the summary. With no such request the value is null, including failed Tasks. For remote Tasks check the host state independently.
+
+### Model service connections
+
+Connections belong to the execution host. The existing Codex subscription account picker remains available. A Task can select a native account or a model service connection. Read supported kinds from `GET /v1/providers`, under each provider's `capabilities.model_connection_kinds`.
+
+| Operation | Request |
+| --- | --- |
+| Save OpenRouter | `POST /v1/model-connections` with `{"kind":"openrouter","name":"Work OpenRouter","api_key":"<key>"}` |
+| List connections | `GET /v1/model-connections` returns `{"connections":[{"id":"…","name":"Work OpenRouter","kind":"openrouter","base_url":"https://openrouter.ai/api/v1"}]}` |
+| List models | `GET /v1/providers/codex/models?connection_id=ID` or substitute `claude`. This reads the upstream catalog and returns the existing `models:[{id,name}]` shape. Upstream failures return 502. A catalog entry does not guarantee tool support or account entitlement. |
+| Set Project default | `PATCH /v1/projects/PROJECT` with `{"default_provider":"codex","default_connection_id":"ID","default_model":"openrouter/auto"}` |
+| Start Topic with defaults | `POST /v1/topics/start` with `{"project_id":"PROJECT","title":"Review the parser"}` |
+| Override in a Session | `PUT /v1/tasks/TASK/session/config` with `{"provider":"claude","connection_id":"ID","model":"openrouter/auto","account":null,"access":"supervised","reviewer":"user"}` |
+| Rename or rotate key | `PATCH /v1/model-connections/ID` with `name` or `api_key`. Running turns retain their credentials; a new turn reloads a rotated key. |
+| Delete | `DELETE /v1/model-connections/ID`. Returns 409 while selected by a Project, Session, pending configuration or worker template. |
+
+**Agent compatibility.** One OpenRouter connection works with both Codex and Claude Code. Core selects the Responses and Messages addresses respectively. If no model is selected, OpenRouter receives `openrouter/auto`. For a custom gateway, create `kind:"responses"` with a Codex-compatible Base URL (typically ending in `/v1`) or `kind:"anthropic"` with a Messages-compatible Base URL (the CLI appends `/v1/messages`). Supply `name`, `base_url` and `api_key`. Set the model to an upstream-supported ID. Custom services use Bearer and x-api-key authentication respectively. Set a new connection ID to change endpoint; credentials are bound to the saved endpoint.
+
+**Inheritance.** Project creation accepts the same defaults as PATCH. New Tasks inherit the Project connection when using its default Agent. An explicit `connection_id` or native Codex `account` overrides it. An explicit null connection at creation selects native login. When overriding the connection, also supply the desired model or use the connection's default. A Project connection change clears the previous default model unless the same PATCH includes a model. Radar analysis uses the current Project defaults. Orchestration captures worker selection at creation. Later Project changes affect future Tasks; existing Sessions retain their connection. In Session config PUT, omitting `connection_id` preserves the selected connection for the same Agent when no native account is supplied. Explicit null selects native login. A change takes effect at the next explicit turn and uses the existing history handoff when the connection identity changes. See `selected` and `effective` in the Session config response.
+
+**Credentials.** Keys are write-only, saved in the executor's Cala data directory (`model-keys/`, files mode 0600 on Unix). Snapshot, API, receipts and Session history carry metadata or IDs. With a paired host use the existing `/v1/hosts/HOST/…` routes. CLI shortcuts are `cala connection list`, `cala connection add -`, `cala connection update ID -` and `cala connection remove ID`. The dash reads JSON from stdin.
+
+OpenRouter's integration details are documented in the [Codex guide](https://openrouter.ai/blog/tutorials/codex-cli-openrouter/) and [Claude Code guide](https://openrouter.ai/docs/guides/coding-agents/claude-code-integration).

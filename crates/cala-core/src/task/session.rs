@@ -63,6 +63,7 @@ pub(crate) struct Session {
     pub access: String,
     pub reviewer: String,
     pub next_config: Option<serde_json::Value>,
+    pub connection_id: Option<String>,
     pub effective_config: Option<serde_json::Value>,
     pub id: String,
     pub provider: String,

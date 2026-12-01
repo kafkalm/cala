@@ -105,25 +105,33 @@ async fn serve(
         Some(tree) => crate::worktree::prepare(&cwd, tree).await?,
         None => cwd,
     };
-    let model = task_data.session.model.as_deref();
+    let service = task_data
+        .session
+        .connection_id
+        .as_deref()
+        .map(|id| crate::providers::connections::Service::load(&app, id, kind))
+        .transpose()?;
+    let model = task_data.session.model.as_deref().or_else(|| {
+        service
+            .as_ref()
+            .filter(|s| s.kind == "openrouter")
+            .map(|_| "openrouter/auto")
+    });
     let commander = task_data.orchestrate && app.db.root_flow(&task)?.is_some();
-    let bridge = if commander {
-        Some(crate::worker_tool::Bridge::start(app.clone(), task.clone()).await?)
-    } else {
-        None
-    };
+    let bridge = crate::worker_tool::Bridge::start(app.clone(), task.clone(), commander).await?;
     let mut rpc = Agent::spawn(
         kind,
         &app.codex,
         &cwd,
         provider.as_deref(),
         model,
-        bridge.as_ref().map(|bridge| bridge.config.clone()),
-        if kind == Provider::Codex {
+        Some(bridge.config.clone()),
+        if kind == Provider::Codex && service.is_none() {
             crate::providers::accounts::profile_env(&app, &task_data.session.account)
         } else {
             vec![]
         },
+        service.as_ref(),
     )?;
     rpc.request("initialize",json!({"clientInfo":{"name":"cala","version":env!("CARGO_PKG_VERSION")},"capabilities":{"experimentalApi":true}})).await?;
     rpc.send(json!({"method":"initialized"})).await?;
@@ -204,7 +212,7 @@ async fn serve(
     };
     if let Some(prompt) = initial {
         if let Err(error) = session.start(prompt, commander).await {
-            if !quota_rejection(kind, &error) {
+            if service.is_some() || !quota_rejection(kind, &error) {
                 return Err(error);
             }
             if let Some(work) = session.usage_limit(exhausted).await? {
@@ -224,7 +232,7 @@ async fn serve(
                     }
                 }
                 let turn=&frame["params"]["turn"];
-                let limited=kind==Provider::Codex && frame["method"]=="turn/completed" && frame["params"]["threadId"]==session.thread && session.turn.is_some() && turn["id"].as_str()==session.turn.as_deref() && turn["status"]=="failed" && turn["error"]["codexErrorInfo"]=="usageLimitExceeded";
+                let limited=service.is_none() && kind==Provider::Codex && frame["method"]=="turn/completed" && frame["params"]["threadId"]==session.thread && session.turn.is_some() && turn["id"].as_str()==session.turn.as_deref() && turn["status"]=="failed" && turn["error"]["codexErrorInfo"]=="usageLimitExceeded";
                 if limited {
                     session.app.db.tasks().event(&session.task,"provider",frame.clone())?;
                     if let Some(work)=session.usage_limit(exhausted).await?{return Ok(work)}
@@ -243,7 +251,8 @@ async fn serve(
                     }
                     Action::Start(prompt)=>{
                         let current=session.app.db.tasks().get_task(&session.task)?;
-                        if crate::task::config::Config::current(&current)!=opened || current.session.provider_id.as_deref()!=Some(&session.thread) {
+                        if crate::task::config::Config::current(&current)!=opened || current.session.provider_id.as_deref()!=Some(&session.thread)
+                            || current.session.connection_id.as_deref().map(|id|crate::providers::connections::Service::load(&session.app,id,kind)).transpose()? != service {
                             session.rpc.terminate().await?;
                             return Ok((project_dir.clone(),prompt,current.autonomy,current.session.provider_id));
                         }
@@ -251,7 +260,7 @@ async fn serve(
                     },
                     action=>session.control(action).await,
                 };
-                if is_start && result.as_ref().is_err_and(|e|quota_rejection(kind,e)){
+                if is_start && service.is_none() && result.as_ref().is_err_and(|e|quota_rejection(kind,e)){
                     if let Some(reply)=control.reply{let _=reply.send(Ok(json!({"limited":true})));}
                     if let Some(work)=session.usage_limit(exhausted).await?{return Ok(work)}
                     continue;

@@ -46,6 +46,7 @@ pub fn load() -> Result<(Arc<App>, std::fs::File)> {
         peers: peers::Peers::open(&data)?,
         db,
         ports: Default::default(),
+        browsers: Default::default(),
         data,
         token,
         codex_logins: Default::default(),

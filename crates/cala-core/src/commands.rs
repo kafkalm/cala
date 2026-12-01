@@ -30,6 +30,7 @@ pub(crate) fn launch_turn(
         if task.status == "completed"
             && task.session.provider == "codex"
             && task.session.next_config.is_none()
+            && task.session.connection_id.is_none()
         {
             if let Some(account) = task.session.next_account {
                 switch_agent(

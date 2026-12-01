@@ -48,8 +48,8 @@ impl Db {
         let tx = conn.transaction()?;
         let id = root.insert(&tx)?;
         tx.execute(
-            "INSERT INTO orchestration_roots(task_id,provider,model,autonomy,reviewer,account) VALUES(?,?,?,?,?,?)",
-            params![id, worker.provider, worker.model, worker.autonomy,worker.reviewer,worker.account],
+            "INSERT INTO orchestration_roots(task_id,provider,model,autonomy,reviewer,account,connection_id) VALUES(?,?,?,?,?,?,?)",
+            params![id, worker.provider, worker.model, worker.autonomy,worker.reviewer,worker.account,worker.resolve_connection(&tx)?],
         )?;
         let view = flow(&tx, &id)?;
         if let Some(key) = key {
@@ -108,10 +108,10 @@ impl Db {
             root.status == "running",
             "Orchestrator must be running to delegate"
         );
-        let (provider, model, autonomy,reviewer,account): (String, Option<String>, String,String,Option<String>) = tx.query_row(
-            "SELECT provider,model,autonomy,reviewer,account FROM orchestration_roots WHERE task_id=?",
+        let (provider, model, autonomy,reviewer,account,connection): (String, Option<String>, String,String,Option<String>,Option<String>) = tx.query_row(
+            "SELECT provider,model,autonomy,reviewer,account,connection_id FROM orchestration_roots WHERE task_id=?",
             [commander_id],
-            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?,r.get(3)?,r.get(4)?)),
+            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?,r.get(3)?,r.get(4)?,r.get(5)?)),
         )?;
         let worker = if let Some(id) = task_id {
             let worker = Repository::task_on(&tx, id)?;
@@ -137,6 +137,7 @@ impl Db {
                 .take(96)
                 .collect::<String>();
             NewTask {
+                connection_id: Some(connection.as_deref()),
                 topic: &root.topic_id,
                 title: &title,
                 prompt: instructions,
@@ -187,6 +188,7 @@ mod tests {
         let db = Db::open(&path, dir.path()).unwrap();
         let topic = db.topics().topic("inspiration", "goal").unwrap();
         let spec = || NewTask {
+            connection_id: None,
             topic: &topic.id,
             title: "test",
             prompt: "do it",
@@ -247,6 +249,7 @@ mod tests {
         let db = Db::open(&path, dir.path()).unwrap();
         let topic = db.topics().topic("inspiration", "topic").unwrap();
         let spec = || NewTask {
+            connection_id: None,
             topic: &topic.id,
             title: "Goal",
             prompt: "Goal",
