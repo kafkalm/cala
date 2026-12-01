@@ -37,6 +37,7 @@ pub struct App {
     feishu: connectors::feishu::Worker,
     data: PathBuf,
     codex: String,
+    provider_usage: tokio::sync::Mutex<Option<api::UsageSnapshot>>,
     claude_quota: agents::quota::ClaudeObservations,
     codex_logins: std::sync::Mutex<std::collections::HashMap<String, tokio::process::Child>>,
     token: String,

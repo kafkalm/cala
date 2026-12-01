@@ -475,6 +475,8 @@ print(json.dumps({'jsonrpc': '2.0', 'id': request['id'], 'result': {'tools': [{'
         current = wait(tid)['session']
         assert current['effective_config']['provider_id']==rid
         assert current['effective_config']['model']=='openrouter/auto'
+        assert router_usage()['total_tokens']==0  # Whole report, including API metering, is cached.
+        stop(); start()
         meter=router_usage()
         assert meter['total_tokens']==50000 and meter['cost_usd'] is None, meter
         assert not meter['cost_complete']

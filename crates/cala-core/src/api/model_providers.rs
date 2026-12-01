@@ -94,10 +94,25 @@ fn catalog(app: &App, agent: Option<&str>) -> Result<Vec<Value>, ApiError> {
     Ok(providers)
 }
 
+const USAGE_TTL: std::time::Duration = std::time::Duration::from_secs(30);
+
+pub(crate) struct UsageSnapshot {
+    refreshed: tokio::time::Instant,
+    catalog: Vec<Value>,
+    report: Value,
+}
+
 /// Quota reads can start a native CLI, so only this explicit endpoint performs them.
 pub(super) async fn usage(State(app): State<Arc<App>>) -> ApiResult {
     use futures_util::{stream, StreamExt};
+    // One refresh per execution host, shared by local and paired clients.
+    let mut cache = app.provider_usage.lock().await;
     let providers = catalog(&app, None)?;
+    if let Some(hit) = cache.as_ref() {
+        if hit.refreshed.elapsed() < USAGE_TTL && hit.catalog == providers {
+            return Ok(Json(hit.report.clone()));
+        }
+    }
     let metering = if providers.iter().any(|p| p["kind"] == "api") {
         app.db.provider_usage()?
     } else {
@@ -114,7 +129,7 @@ pub(super) async fn usage(State(app): State<Arc<App>>) -> ApiResult {
             |r| r.get(0),
         )
         .map_err(anyhow::Error::from)?;
-    let providers = stream::iter(providers)
+    let rows = stream::iter(providers.iter().cloned())
         .map(|mut provider| {
             let app = &app;
             let metering = &metering;
@@ -134,7 +149,13 @@ pub(super) async fn usage(State(app): State<Arc<App>>) -> ApiResult {
         .buffered(4)
         .collect::<Vec<_>>()
         .await;
-    Ok(Json(json!({"host_id":host_id,"providers":providers})))
+    let report = json!({"host_id":host_id,"providers":rows});
+    *cache = Some(UsageSnapshot {
+        refreshed: tokio::time::Instant::now(),
+        catalog: providers,
+        report: report.clone(),
+    });
+    Ok(Json(report))
 }
 pub(super) async fn login(state: State<Arc<App>>, Path(id): Path<String>) -> ApiResult {
     let account = id.strip_prefix("account-").ok_or_else(|| {
