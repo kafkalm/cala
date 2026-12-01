@@ -382,8 +382,3 @@ END;
 INSERT INTO feishu_accounts(id,name) VALUES ('default','默认账号');
 INSERT INTO codex_accounts(id,name,priority) VALUES ('default','Codex CLI',0);
 INSERT INTO pairing_host(singleton,host_id) VALUES (1,lower(hex(randomblob(16))));
-INSERT INTO model_connections(id,name,adapter,base_url) VALUES
-    ('native-codex','Default login','native',''),
-    ('native-claude','Default login','native',''),
-    ('native-gemini','Default login','native',''),
-    ('native-opencode','Default login','native','');

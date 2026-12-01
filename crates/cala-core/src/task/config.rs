@@ -116,7 +116,7 @@ impl Repository<'_> {
         let handoff = t.session.native_session_id.is_some()
             && (selected.agent != current.agent
                 || selected.provider_id != current.provider_id
-                || matches!(selected.agent.as_str(), "gemini" | "opencode"));
+                || matches!(selected.agent.as_str(), "gemini" | "opencode" | "agy"));
         let provider = selected.provider_id.as_deref().unwrap_or("");
         let account = crate::model_providers::codex_account(provider);
         if handoff {

@@ -87,8 +87,7 @@ fn verify_account(app: &App, account: &str) -> Result<(), ApiError> {
     Ok(())
 }
 pub(super) async fn agents() -> Json<Value> {
-    use crate::agents::AgentKind::*;
-    let agents = [Codex, Claude, OpenCode, Gemini].map(|agent| {
+    let agents = crate::agents::AgentKind::ALL.map(|agent| {
         json!({"id":agent.name(), "defaults":{"permission_mode":agent.default_mode()}, "capabilities":agent.capabilities()})
     });
     Json(json!({"agents":agents}))

@@ -114,6 +114,9 @@ fn fresh_host_seeds_once_and_reopens_with_its_identity_and_settings() -> anyhow:
         "UPDATE projects SET name='Saved' WHERE id='inspiration'",
         [],
     )?;
+    db.0.lock()
+        .unwrap()
+        .execute("DELETE FROM model_connections WHERE id='native-agy'", [])?;
     drop(db);
     let reopened = Db::open(&path, root.path())?;
     let snapshot = reopened.snapshot()?;
@@ -124,7 +127,7 @@ fn fresh_host_seeds_once_and_reopens_with_its_identity_and_settings() -> anyhow:
     assert_eq!(
         conn.query_row("SELECT count(*) FROM model_connections", [], |r| r
             .get::<_, i64>(0))?,
-        4
+        crate::agents::AgentKind::ALL.len() as i64
     );
     assert_eq!(
         conn.query_row("SELECT count(*) FROM pragma_foreign_key_check", [], |r| r
