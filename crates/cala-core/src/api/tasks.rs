@@ -73,11 +73,24 @@ pub(super) async fn task(
 pub(super) async fn config(State(app): State<Arc<App>>, Path(id): Path<String>) -> ApiResult {
     Ok(Json(app.db.tasks().configuration(&id, None)?))
 }
+#[derive(Deserialize)]
+pub(super) struct Selection {
+    #[serde(
+        default,
+        deserialize_with = "crate::task::agent_choice::optional_selection"
+    )]
+    connection_id: Option<Option<String>>,
+    #[serde(flatten)]
+    config: crate::task::config::Config,
+}
 pub(super) async fn set_config(
     State(app): State<Arc<App>>,
     Path(id): Path<String>,
-    Json(config): Json<crate::task::config::Config>,
+    Json(selection): Json<Selection>,
 ) -> ApiResult {
+    let preserve_connection = selection.connection_id.is_none();
+    let mut config = selection.config;
+    config.connection_id = selection.connection_id.flatten();
     config.validate()?;
     if let Some(account) = &config.account {
         verify_account(&app, account)?;
@@ -85,7 +98,7 @@ pub(super) async fn set_config(
     Ok(Json(
         app.db
             .tasks()
-            .configuration(&id, Some(config))
+            .configuration(&id, Some((config, preserve_connection)))
             .map_err(|e| ApiError(StatusCode::CONFLICT, e.to_string()))?,
     ))
 }
@@ -133,6 +146,8 @@ pub(super) async fn start(State(app): State<Arc<App>>, Path(id): Path<String>) -
 #[derive(Deserialize)]
 pub(super) struct Reply {
     #[serde(default)]
+    expected_idle: bool,
+    #[serde(default)]
     attachments: Vec<crate::attachments::Attachment>,
     prompt: String,
 }
@@ -148,6 +163,12 @@ pub(super) async fn reply(
         task.status.as_str(),
         "running" | "waiting_for_approval" | "needs_input"
     ) {
+        if body.expected_idle {
+            return Err(ApiError(
+                StatusCode::CONFLICT,
+                "Task is still active".into(),
+            ));
+        }
         Ok(Json(
             command(
                 &app,
@@ -277,6 +298,7 @@ pub(super) async fn history(
 
 #[derive(Deserialize)]
 pub(super) struct ModelQuery {
+    connection_id: Option<String>,
     account: Option<String>,
 }
 pub(super) async fn models(
@@ -285,6 +307,21 @@ pub(super) async fn models(
     Query(query): Query<ModelQuery>,
 ) -> ApiResult {
     let provider = crate::providers::Provider::parse(&name)?;
+    if let Some(id) = query.connection_id {
+        if query.account.is_some() {
+            return Err(ApiError(
+                StatusCode::BAD_REQUEST,
+                "Choose either account or connection".into(),
+            ));
+        }
+        let service = crate::providers::connections::Service::load(&app, &id, provider)?;
+        return Ok(Json(
+            service
+                .models(provider)
+                .await
+                .map_err(|e| ApiError(StatusCode::BAD_GATEWAY, e.to_string()))?,
+        ));
+    }
     let env = if let Some(account) = query.account {
         if provider != crate::providers::Provider::Codex {
             return Err(ApiError(

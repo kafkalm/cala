@@ -10,6 +10,8 @@ use serde_json::{json, Value};
 #[serde(deny_unknown_fields)]
 pub(crate) struct Config {
     pub provider: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub connection_id: Option<String>,
     pub model: Option<String>,
     pub account: Option<String>,
     pub reviewer: String,
@@ -19,9 +21,11 @@ impl Config {
     pub fn current(t: &Task) -> Self {
         let s = &t.session;
         Self {
+            connection_id: s.connection_id.clone(),
             provider: s.provider.clone(),
             model: s.model.clone(),
-            account: (s.provider == "codex").then(|| s.account.clone()),
+            account: (s.provider == "codex" && s.connection_id.is_none())
+                .then(|| s.account.clone()),
             reviewer: s.reviewer.clone(),
             access: t.autonomy.clone(),
         }
@@ -47,7 +51,7 @@ fn state(t: &Task, pending_switch: bool) -> Value {
         "activation":"next_turn","pending":t.session.next_config.is_some() || t.session.effective_config.is_none()})
 }
 impl Repository<'_> {
-    pub fn configuration(&self, id: &str, selection: Option<Config>) -> Result<Value> {
+    pub fn configuration(&self, id: &str, selection: Option<(Config, bool)>) -> Result<Value> {
         let mut c = self.0.lock().unwrap();
         let tx = c.transaction()?;
         let task = Self::task_on(&tx, id)?;
@@ -56,10 +60,29 @@ impl Repository<'_> {
             [id],
             |r| r.get(0),
         )?;
-        if let Some(mut config) = selection {
+        if let Some((mut config, preserve_connection)) = selection {
+            if preserve_connection && config.account.is_none() {
+                let previous: Config = match &task.session.next_config {
+                    Some(v) => serde_json::from_value(v.clone())?,
+                    None => Config::current(&task),
+                };
+                if previous.provider == config.provider {
+                    config.connection_id = previous.connection_id;
+                }
+            }
             ensure!(!switching, "Agent switch already pending");
             config.validate()?;
-            if config.provider == "codex" && config.account.is_none() {
+            if let Some(connection) = &config.connection_id {
+                ensure!(
+                    config.account.is_none(),
+                    "Choose either account or connection"
+                );
+                crate::providers::connections::validate(&tx, connection, &config.provider)?;
+            }
+            if config.connection_id.is_none()
+                && config.provider == "codex"
+                && config.account.is_none()
+            {
                 config.account = Some(task.session.account.clone());
             }
             if let Some(account) = &config.account {
@@ -99,6 +122,7 @@ impl Repository<'_> {
         // ACP load is optional. A model change there uses Cala's existing history handoff.
         let handoff = t.session.provider_id.is_some()
             && (selected.provider != current.provider
+                || selected.connection_id != current.connection_id
                 || selected.account != current.account
                 || matches!(selected.provider.as_str(), "gemini" | "opencode"));
         if handoff {
@@ -107,7 +131,7 @@ impl Repository<'_> {
             tx.execute("INSERT INTO session_switches(task_id,request_id,provider,model,state,account) VALUES(?,?,?,?,'prepared',?)",params![id,key,selected.provider,selected.model,selected.account])?;
             tx.execute("INSERT INTO events(task_id,kind,payload) VALUES(?,'session.agent_switched',?)",params![id,json!({"request_id":key,"from":current.provider,"from_thread_id":t.session.provider_id,"to":selected.provider,"model":selected.model}).to_string()])?;
         }
-        tx.execute("UPDATE sessions SET provider_name=?,reviewer=?,provider_id=CASE WHEN ? THEN NULL ELSE provider_id END,next_config=NULL,effective_config=NULL WHERE task_id=?",params![selected.provider,selected.reviewer,handoff,id])?;
+        tx.execute("UPDATE sessions SET provider_name=?,reviewer=?,connection_id=?,provider_id=CASE WHEN ? THEN NULL ELSE provider_id END,next_config=NULL,effective_config=NULL WHERE task_id=?",params![selected.provider,selected.reviewer,selected.connection_id,handoff,id])?;
         tx.execute(
             "UPDATE tasks SET autonomy=? WHERE id=?",
             params![selected.access, id],

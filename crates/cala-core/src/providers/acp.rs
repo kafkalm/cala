@@ -7,7 +7,6 @@ pub(super) fn history_item(update: &Value) -> Option<(&'static str, String)> {
         _=>None
     }
 }
-
 pub fn response(method: &str, params: &Value, response: &Value) -> Result<Value> {
     if method == "acp/requestApproval" {
         anyhow::ensure!(

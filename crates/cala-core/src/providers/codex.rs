@@ -1,5 +1,6 @@
 use anyhow::{Context, Result};
-use serde_json::{json, Value};
+use serde_json::json;
+use serde_json::Value;
 pub(super) fn history_item(method: &str, p: &Value) -> Option<(&'static str, String)> {
     if method == "item/agentMessage/delta" {
         return Some(("assistant_delta", p["delta"].as_str()?.into()));
@@ -16,7 +17,6 @@ pub(super) fn history_item(method: &str, p: &Value) -> Option<(&'static str, Str
         _=>None
     }
 }
-
 pub fn validate_response(method: &str, params: &Value, response: &Value) -> Result<()> {
     let object = response.as_object().context("Response must be an object")?;
     if method == "item/permissions/requestApproval" {

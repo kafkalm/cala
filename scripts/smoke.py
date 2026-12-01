@@ -96,6 +96,40 @@ with tempfile.TemporaryDirectory(prefix='cala-test-') as tmp:
 
     try:
         start()
+        invites = '/v1/pairing/invites'
+        claims = '/v1/pairing/claim'
+        endpoints = {'local_url':base, 'remote_url':'https://mini.example.org'}
+        request(invites, endpoints, status=401, token=None)
+        request(invites, dict(endpoints, remote_url='http://mini.example.org'), status=400)
+        code = request(invites, endpoints)['qr_payload']['code']
+        with sqlite3.connect(data/'cala.sqlite') as db:
+            db.execute("UPDATE pairing_invites SET expires_at=unixepoch()-1")
+        request(claims, {'code':code,'device_name':'Phone'}, status=401, token=None)
+        config_path = '/v1/pairing/endpoints'
+        host_id = request('/v1/pairing/host', token=None)['host_id']
+        assert request(config_path) == dict(host_id=host_id, local_url=None, remote_url=None)
+        request(invites, {}, status=409)
+        request(config_path, endpoints, method='PUT', token=None, status=401)
+        assert request(config_path, endpoints, method='PUT') == dict(endpoints, host_id=host_id)
+        qr = request(invites, {})['qr_payload']
+        assert qr['host_id'] == host_id
+        assert qr['local_url'] == base and qr['remote_url'] == endpoints['remote_url']
+        def redeem(_):
+            return request(claims, {'code':qr['code'], 'device_name':'Phone'}, status=(200,401), token=None)
+        with ThreadPoolExecutor(2) as pool:
+            results = list(pool.map(redeem, range(2)))
+        device, = [r for r in results if 'token' in r]
+        device_token = device['token']
+        paired = request('/v1/snapshot', token=device_token)
+        local = request('/v1/snapshot')
+        assert paired.pop('snapshot_at') <= local.pop('snapshot_at') and paired == local
+        request(invites, endpoints, status=401, token=device_token)
+        assert request(config_path, token=device_token) == dict(endpoints, host_id=host_id)
+        request(config_path, endpoints, method='PUT', token=device_token, status=401)
+        listed, = request('/v1/devices')['devices']
+        assert listed['id'] == device['device_id'] and listed['name'] == 'Phone'
+        device_path = '/v1/devices/'+listed['id']
+        request(device_path, method='DELETE', token=device_token, status=401)
         request('/v1/snapshot', status=401, token=None)
         request('/v1/snapshot', status=401, token='wrong')
         assert request('/v1/snapshot')['projects'][0]['id'] == 'inspiration'
@@ -248,6 +282,14 @@ with tempfile.TemporaryDirectory(prefix='cala-test-') as tmp:
         question_id=pending(question)[0]['id']
         stop()
         start()
+        request('/v1/snapshot', token=device_token)
+        assert request('/v1/pairing/host', token=None) == {'host_id':host_id}
+        assert request(config_path, token=device_token) == dict(endpoints, host_id=host_id)
+        request(config_path, {'local_url':base}, method='PUT')
+        assert request(invites, {})['qr_payload']['remote_url'] is None
+        request(device_path, method='DELETE')
+        request('/v1/snapshot', token=device_token, status=401)
+        assert request('/v1/devices')['devices'] == []
         assert request('/v1/tasks/'+interrupted)['status']=='waiting_for_approval'
         assert pending(interrupted)[0]['id']==stale
         resumed=wait(running)['session']

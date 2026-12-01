@@ -17,6 +17,7 @@ mod channels;
 mod email;
 mod events;
 mod feishu;
+mod model_connections;
 mod orchestrations;
 mod pairing;
 mod peers;
@@ -111,6 +112,14 @@ pub fn router(app: Arc<App>) -> Router {
             "/v1/tasks/{id}/file",
             get(preview::file).post(preview::open_file),
         )
+        .route(
+            "/v1/tasks/{id}/browser/{action}",
+            post(preview::action).get(preview::read_browser),
+        )
+        .route(
+            "/v1/tasks/{id}/browser",
+            axum::routing::delete(preview::close),
+        )
         .route("/v1/connection-catalog", get(channels::catalog))
         .route("/v1/external-channels", get(channels::external))
         .route("/v1/codex-accounts", get(accounts::list))
@@ -122,6 +131,14 @@ pub fn router(app: Arc<App>) -> Router {
         .route(
             "/v1/tasks/{id}/session/config",
             get(tasks::config).put(tasks::set_config),
+        )
+        .route(
+            "/v1/model-connections",
+            get(model_connections::list).post(model_connections::create),
+        )
+        .route(
+            "/v1/model-connections/{id}",
+            axum::routing::patch(model_connections::update).delete(model_connections::remove),
         )
         .route("/v1/providers", get(providers))
         .route("/v1/providers/{id}/models", get(tasks::models))

@@ -23,6 +23,7 @@ impl Repository<'_> {
         autonomy: &str,
     ) -> Result<super::Task> {
         let spec = NewTask {
+            connection_id: None,
             topic,
             title,
             prompt,
@@ -61,9 +62,55 @@ impl Repository<'_> {
         Self::task_on(&self.0.lock().unwrap(), id)
     }
     pub(crate) fn task_on(c: &Connection, id: &str) -> Result<super::Task> {
-        c.query_row("SELECT t.id,t.topic_id,t.title,t.prompt,t.status,t.autonomy,s.id,provider_id,s.active_turn_id,s.provider_name,e.model,e.worktree,COALESCE(root.task_id,(SELECT commander_id FROM delegations WHERE task_id=t.id AND rework=0 LIMIT 1),o.id),root.task_id IS NOT NULL OR COALESCE(o.worker=t.id,0),a.account,a.auto_switch,a.next_account,s.reviewer,s.next_config,s.effective_config FROM tasks t JOIN sessions s ON s.task_id=t.id JOIN task_accounts a ON a.task_id=t.id LEFT JOIN task_execution e ON e.task_id=t.id LEFT JOIN orchestrations o ON t.id=o.worker OR t.id=o.commander LEFT JOIN orchestration_roots root ON root.task_id=t.id WHERE t.id=?1", [id], |r| {
-            Ok(super::Task { id:r.get(0)?, topic_id:r.get(1)?, title:r.get(2)?, prompt:r.get(3)?, status:r.get(4)?, autonomy:r.get(5)?, orchestration_id:r.get(12)?,orchestrate:r.get(13)?,worktree:r.get::<_,Option<String>>(11)?.map(Into::into),session:super::session::Session { access:r.get(5)?, reviewer:r.get(17)?,next_config:r.get::<_,Option<String>>(18)?.and_then(|s|serde_json::from_str(&s).ok()),effective_config:r.get::<_,Option<String>>(19)?.and_then(|s|serde_json::from_str(&s).ok()),account:r.get(14)?,next_account:r.get(16)?,auto_switch:r.get(15)?,model:r.get(10)?, id:r.get(6)?,provider:r.get(9)?,provider_id:r.get(7)?,active_turn_id:r.get(8)? } })
-        }).context("Task not found")
+        c.query_row(
+            &format!("{} WHERE t.id=?1", Self::TASK_SELECT),
+            [id],
+            Self::task_row,
+        )
+        .context("Task not found")
+    }
+    pub(crate) fn in_space(c: &Connection, space: Option<&str>) -> Result<Vec<super::Task>> {
+        let mut stmt = c.prepare(&format!(
+            "{} JOIN topics topic ON topic.id=t.topic_id
+            JOIN space_projects sp ON sp.project_id=topic.project_id
+            WHERE (?1 IS NULL OR sp.space_id=?1) ORDER BY t.rowid",
+            Self::TASK_SELECT
+        ))?;
+        let rows = stmt.query_map([space], Self::task_row)?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+    const TASK_SELECT: &'static str = "SELECT t.id,t.topic_id,t.title,t.prompt,t.status,t.autonomy,s.id,provider_id,s.active_turn_id,s.provider_name,e.model,e.worktree,COALESCE(root.task_id,(SELECT commander_id FROM delegations WHERE task_id=t.id AND rework=0 LIMIT 1),o.id),root.task_id IS NOT NULL OR COALESCE(o.worker=t.id,0),a.account,a.auto_switch,a.next_account,s.reviewer,s.next_config,s.effective_config,s.connection_id FROM tasks t JOIN sessions s ON s.task_id=t.id JOIN task_accounts a ON a.task_id=t.id LEFT JOIN task_execution e ON e.task_id=t.id LEFT JOIN orchestrations o ON t.id=o.worker OR t.id=o.commander LEFT JOIN orchestration_roots root ON root.task_id=t.id";
+    fn task_row(r: &rusqlite::Row<'_>) -> rusqlite::Result<super::Task> {
+        Ok(super::Task {
+            id: r.get(0)?,
+            topic_id: r.get(1)?,
+            title: r.get(2)?,
+            prompt: r.get(3)?,
+            status: r.get(4)?,
+            autonomy: r.get(5)?,
+            orchestration_id: r.get(12)?,
+            orchestrate: r.get(13)?,
+            worktree: r.get::<_, Option<String>>(11)?.map(Into::into),
+            session: super::session::Session {
+                connection_id: r.get(20)?,
+                access: r.get(5)?,
+                reviewer: r.get(17)?,
+                next_config: r
+                    .get::<_, Option<String>>(18)?
+                    .and_then(|s| serde_json::from_str(&s).ok()),
+                effective_config: r
+                    .get::<_, Option<String>>(19)?
+                    .and_then(|s| serde_json::from_str(&s).ok()),
+                account: r.get(14)?,
+                next_account: r.get(16)?,
+                auto_switch: r.get(15)?,
+                model: r.get(10)?,
+                id: r.get(6)?,
+                provider: r.get(9)?,
+                provider_id: r.get(7)?,
+                active_turn_id: r.get(8)?,
+            },
+        })
     }
     pub fn event(&self, id: &str, kind: &str, payload: Value) -> Result<()> {
         self.0.lock().unwrap().execute(
@@ -181,6 +228,7 @@ impl Repository<'_> {
         let mut conn = self.0.lock().unwrap();
         let tx = conn.transaction()?;
         // A write may have reached the old CLI before it died. Never replay its RPC.
+        tx.execute("INSERT INTO events(task_id,kind,payload) SELECT task_id,'request.expired',json_object('id',id) FROM requests WHERE status='answering'", [])?;
         tx.execute(
             "UPDATE requests SET status='expired' WHERE status='answering'",
             [],
@@ -234,6 +282,7 @@ impl Repository<'_> {
 }
 
 pub(crate) struct NewTask<'a> {
+    pub connection_id: Option<Option<&'a str>>,
     pub topic: &'a str,
     pub title: &'a str,
     pub prompt: &'a str,
@@ -245,15 +294,35 @@ pub(crate) struct NewTask<'a> {
     pub worktree: Option<&'a std::path::Path>,
 }
 impl NewTask<'_> {
+    pub fn resolve_connection(&self, tx: &rusqlite::Transaction<'_>) -> Result<Option<String>> {
+        if let Some(selection) = self.connection_id {
+            let Some(id) = selection else {
+                return Ok(None);
+            };
+            anyhow::ensure!(
+                self.account.is_none(),
+                "Choose either account or connection"
+            );
+            crate::providers::connections::validate(tx, id, self.provider)?;
+            return Ok(Some(id.into()));
+        }
+        if self.account.is_some() {
+            return Ok(None);
+        }
+        Ok(tx.query_row("SELECT CASE WHEN p.default_provider=? THEN p.default_connection_id END FROM projects p JOIN topics t ON t.project_id=p.id WHERE t.id=?",
+            params![self.provider,self.topic],|r|r.get(0))?)
+    }
     pub fn insert(&self, tx: &rusqlite::Transaction<'_>) -> Result<String> {
         let id = Uuid::new_v4().to_string();
+        let connection = self.resolve_connection(tx)?;
+
         tx.execute(
             "INSERT INTO tasks VALUES (?1,?2,?3,?4,'queued',?5)",
             params![id, self.topic, self.title, self.prompt, self.autonomy],
         )?;
         tx.execute(
-            "INSERT INTO sessions(id,task_id,provider_id,provider_name,reviewer) VALUES (?1,?2,NULL,?3,?4)",
-            params![Uuid::new_v4().to_string(), id, self.provider,self.reviewer],
+            "INSERT INTO sessions(id,task_id,provider_id,provider_name,reviewer,connection_id) VALUES (?1,?2,NULL,?3,?4,?5)",
+            params![Uuid::new_v4().to_string(), id, self.provider,self.reviewer,connection],
         )?;
         tx.execute(
             "INSERT INTO task_execution VALUES (?1,?2,?3)",

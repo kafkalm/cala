@@ -44,6 +44,18 @@ cala --host "$HOST_ID" task interrupt "$TASK_ID"
 
 Use global `--json` for structured results. `cala changes CURSOR` returns one page of events and the next cursor for the chosen device. A Rust TUI can reuse `cala_core::CoreClient` for HTTP requests and cursor polling. `cala help api` lists additional shortcuts, and `cala api METHOD /path [JSON|-]` covers every [Core API](docs/api.md).
 
+### Desktop and browser preview
+
+Start the Host from the repository root first (`cargo run -p cala-core`), then in another terminal:
+
+```sh
+npm --prefix desktop start
+```
+
+The Host creates `.cala/token` on first startup; the desktop app reads that same file. Keep the Host running while using the desktop app. For a different Host, set `CALA_URL` and `CALA_TOKEN`, or `CALA_DATA_DIR` for a local Host data directory.
+
+`npm --prefix desktop run build` updates both preview files. Open `docs/design/workspace/preview.html` in a browser for the same UI with separate local demo data; Electron uses the real Host.
+
 Environment:
 
 | Variable | Default | Purpose |
@@ -89,7 +101,7 @@ For Codex, `read-only` is the default sandbox; `workspace-write` enables workspa
 The same app-server process serves successive turns. For Codex, while a task is running, `/reply` appends a message via `turn/steer`; `/steer` additionally checks an expected turn ID. `/stop` interrupts the active turn. See the API contract for request/response examples.
 See [API contract](docs/api.md), [product model](docs/product.md), and [architecture](docs/architecture.md).
 
-A Task can opt into a Git worktree and select a provider model. An orchestrated Task lets a commander delegate work through a tool. Each assignment creates a visible child Task, and rework continues the same worker Session. See the [orchestration API](docs/api.md#commander-and-worker).
+A Task can opt into a Git worktree and select a provider model. An orchestrated Task lets a commander delegate work through a tool. Each assignment creates a peer Task in the current Topic, and rework continues the same worker Session. Switching providers carries Task history into a fresh native conversation. See the [orchestration API](docs/api.md#commander-and-worker).
 
 ## Checks
 
@@ -110,7 +122,7 @@ If macOS reports `tapi ... unknown architecture arm64e.x1` while linking, your s
 - One Session per Task; a reply starts a turn when idle or steers the active turn. Retry `/run` only when no provider session was created and status is `failed` or `interrupted`.
 - Multiple tasks can run concurrently in the same working directory. Each task runs one turn at a time.
 - Events are persisted, paginated polling (500 per page), not SSE yet. On reconnect load the snapshot and replay from your last event cursor; deduplicate by event ID.
-- Graceful termination kills the CLI process group on Unix and marks unfinished tasks `interrupted`. A forced host kill or machine crash also recovers state as `interrupted` on startup, but an OS-orphaned CLI process may survive a forced host kill. Check/stop it before continuing; automatic process reconciliation is pending.
+- Restart with the same data directory to automatically continue running tasks in their saved Session. Pending approvals and questions keep their IDs and wait for a human; an answer whose delivery was already in flight is not replayed. Graceful shutdown terminates the Unix CLI process group. After a forced process kill, an already launched external operation can outlive Core; recovery asks the agent to inspect prior effects before repeating work.
 - No native UI, messaging connectors, proactive monitoring, model selection, or automatic scheduling yet. Idle Session processes currently remain alive until host shutdown/runtime failure.
 - Local single-user prototype; no user/role separation. SQLite queries are synchronous and intentionally small; pagination for project/task lists and storage retention are future work.
 

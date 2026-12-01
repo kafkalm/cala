@@ -8,7 +8,7 @@ import uuid
 import time
 
 sys.dont_write_bytecode = True
-from delegation import exercise, radar_decision
+from delegation import check_driver, exercise, radar_decision
 server=None
 args=sys.argv[1:]
 model=None
@@ -23,7 +23,13 @@ if claude and args == ['--print','--input-format','stream-json','--output-format
     print(json.dumps({'type':'control_response','response':{'subtype':'success','request_id':req['request_id'],'response':{'models':[{'value':'fixture-claude','displayName':'Fixture Claude'}]}}}),flush=True)
     sys.exit()
 if claude:
-    if "--mcp-config" in args:server=json.loads(args[args.index("--mcp-config")+1])["mcpServers"]["cala"]
+    if model == 'fixture/router':
+        assert os.environ['ANTHROPIC_BASE_URL'] == 'https://openrouter.ai/api'
+        assert os.environ['ANTHROPIC_AUTH_TOKEN'] == 'fixture-router-secret'
+        assert os.environ['ANTHROPIC_API_KEY'] == ''
+    servers=json.loads(args[args.index("--mcp-config")+1])["mcpServers"] if "--mcp-config" in args else {}
+    check_driver(servers)
+    server=servers.get("cala")
     assert '--permission-prompt-tool' in args and 'stdio' in args
     session=next(a.split('=',1)[1] for a in args if a.startswith(('--session-id=','--resume=')))
 else:
@@ -100,6 +106,9 @@ for line in sys.stdin:
             exercise(server)
             finish(text='Verified by commander')
             continue
+        if prompt.endswith('Current request:\nreview handoff fixture'):
+            assert '"text":"approve"' in prompt and 'read_session_history' in prompt
+            assert '--resume=' not in ' '.join(args)
         if prompt=='crash':sys.exit(7)
         if prompt=='failed':finish(failed=True)
         elif prompt in ('approve','question'):

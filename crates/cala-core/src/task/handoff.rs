@@ -91,7 +91,7 @@ impl Repository<'_> {
                 params![account, id],
             )?;
         }
-        tx.execute("UPDATE sessions SET reviewer=CASE WHEN provider_name=?1 THEN reviewer ELSE 'user' END,next_config=NULL,effective_config=NULL,provider_name=?1,provider_id=NULL,active_turn_id=NULL WHERE task_id=?",params![change.provider,id])?;
+        tx.execute("UPDATE sessions SET connection_id=CASE WHEN provider_name=?1 AND ?3 IS NULL THEN connection_id END, reviewer=CASE WHEN provider_name=?1 THEN reviewer ELSE 'user' END,next_config=NULL,effective_config=NULL,provider_name=?1,provider_id=NULL,active_turn_id=NULL WHERE task_id=?2",params![change.provider,id,change.account])?;
         tx.execute("INSERT INTO task_execution(task_id,model) VALUES(?,?) ON CONFLICT(task_id) DO UPDATE SET model=excluded.model",params![id,change.model])?;
         tx.execute(
             "UPDATE tasks SET autonomy=?,status='running' WHERE id=?",

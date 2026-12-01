@@ -9,6 +9,8 @@ import tempfile
 import time
 import urllib.error
 import urllib.request
+import threading
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 ROOT = Path(__file__).resolve().parents[1]
 TOKEN = 'cala-smoke-token-not-a-real-secret-0000'
@@ -97,6 +99,16 @@ with tempfile.TemporaryDirectory(prefix='cala-test-') as tmp:
 
     peer=str(ROOT/'scripts/fixtures/other_agent.py')
     env.update(CALA_CLAUDE_BIN=peer,CALA_OPENCODE_BIN=peer,CALA_GEMINI_BIN=peer)
+    driver = Path(tmp) / 'cua-driver fixture'
+    driver.write_text("""#!/usr/bin/env python3
+import json, sys
+assert sys.argv[1:] == ['mcp']
+request = json.loads(sys.stdin.readline())
+assert request['method'] == 'tools/list'
+print(json.dumps({'jsonrpc': '2.0', 'id': request['id'], 'result': {'tools': [{'name': 'list_apps'}]}}))
+""")
+    driver.chmod(0o755)
+    env.update(CALA_CUA_DRIVER_BIN=str(driver), CALA_TEST_DRIVER=str(driver))
     def create(provider,prompt):
         value=request('/v1/tasks',{'topic_id':topic_id,'title':prompt,'prompt':prompt,'provider':provider})
         assert value['session']['provider']==provider
@@ -194,7 +206,7 @@ with tempfile.TemporaryDirectory(prefix='cala-test-') as tmp:
             assert len(state['dispatched_task_ids'])==2
             worker='/v1/tasks/'+state['dispatched_task_ids'][0]
             worker_task=request(worker)
-            assert worker_task['topic_id']==goal['id'] and 'parent_task_id' not in worker_task
+            assert 'parent_task_id' not in worker_task and worker_task['topic_id']==goal['id'] and worker_task['orchestration_id']==flow['id']
             api='/v1/tasks/'+flow['id']+'/delegations'
             first=request(api+'/write')
             revised=request(api+'/revise')
@@ -212,6 +224,10 @@ with tempfile.TemporaryDirectory(prefix='cala-test-') as tmp:
             assert tree == Path(lead['worktree']) and tree not in trees
             assert worker_task['session']['id']!=lead['session']['id']
             assert lead['session']['model']=='fixture-lead' and worker_task['session']['model']=='fixture-worker'
+            (tree/'src'/'result.md').write_text('# Worker result')
+            preview=request(worker+'/file',dict(path='result.md'))
+            assert preview['path']=='result.md' and preview['task_id']==worker_task['id']
+            assert not (sub/'result.md').exists()
             assert (tree/'src'/'worker-marker').read_text()=='done'
             assert (tree/'src'/'seed').read_text()=='committed'
             assert (sub/'seed').read_text()=='dirty' and not (sub/'worker-marker').exists()
@@ -274,6 +290,36 @@ with tempfile.TemporaryDirectory(prefix='cala-test-') as tmp:
         assert all(not p['capabilities']['steer'] for p in caps if p['id']!='codex')
         topic_id=request('/v1/topics',{'project_id':'inspiration','title':'Adapters'})['id']
         request('/v1/tasks',{'topic_id':topic_id,'title':'bad','prompt':'bad','provider':'unknown'},status=400)
+        # Replace a live Codex at approval, then switch back after a Core restart.
+        tid=start_task('approve')
+        old=wait(tid,'waiting_for_approval')['session']
+        expired=pending(tid)[0]['id']
+        route='/v1/tasks/'+tid
+        switch=route+'/switch-agent'
+        spec={'request_id':'takeover','provider':'claude','model':'fixture','prompt':'review handoff fixture'}
+        request(switch,spec)
+        for _ in range(120):
+            state=request(route)
+            if state['session']['provider']=='claude' and state['status']=='completed':break
+            time.sleep(.03)
+        assert state['status']=='completed' and state['session']['provider']=='claude',state
+        assert state['session']['id']==old['id'] and state['session']['provider_id']!=old['provider_id']
+        assert not pending(tid)
+        answer(tid,expired,{'decision':'accept'},status=409)
+        assert request(switch,spec)['status']=='delivered'
+        request(switch,{**spec,'prompt':'different'},status=409)
+        history=request(route+'/session/history?limit=1')
+        assert history['entries'][0]['text']=='approve' and history['next_after']
+        later=request(route+'/session/history?after='+str(history['next_after']))['entries']
+        assert any(e['role']=='assistant' and 'Completed fixture' in e['text'] for e in later)
+        stop(); start()
+        request(switch,{'request_id':'back','provider':'codex','prompt':'continue'})
+        back=wait(tid)
+        assert back['session']['id']==old['id'] and back['session']['provider_id']!=old['provider_id']
+        events=request('/v1/tasks/'+tid+'/session/history')['entries']
+        assert sum(e['role']=='handoff' for e in events)==2
+        assert request(switch,spec)['status']=='delivered' and request(route)['session']==back['session']
+        print('PASS: live agent switch, approval expiry, portable history, native Codex history injection, restart and idempotency')
         for provider in ['claude','opencode','gemini']:
             request('/v1/tasks',{'topic_id':topic_id,'title':'bad','prompt':'bad','provider':provider,'autonomy':'read-only'},status=400)
             tid=create(provider,'hello')
@@ -320,6 +366,58 @@ with tempfile.TemporaryDirectory(prefix='cala-test-') as tmp:
             recovered=wait(approval)['session']
             assert recovered['id']==original['id'] and recovered['provider_id']==original['provider_id'] and recovered['provider']==provider
             print('PASS:',provider,'session continuity, approvals, cancellation, failures, questions/capabilities, restart')
+        # Both CLI adapters consume the same executor-owned OpenRouter connection.
+        connections = '/v1/model-connections'
+        key = 'fixture-router-secret'
+        router = request(connections, {'name':'Router','kind':'openrouter','api_key':key})
+        rid = router['id']
+        assert key not in json.dumps([router,request(connections)])
+        path = data/'model-keys'/rid
+        assert path.read_text() == key and (os.name=='nt' or path.stat().st_mode & 0o077 == 0)
+        project = request('/v1/projects', {'name':'Router','default_connection_id':rid})
+        topic = request('/v1/topics/start', {'project_id':project['id'],'title':'Connected task'})
+        tid = topic['task']['id']
+        current = wait(tid)['session']
+        assert current['effective_config']['connection_id']==rid
+        assert current['effective_config']['model']=='openrouter/auto'
+        service_config={'provider':'claude','model':'fixture/router','connection_id':rid,'reviewer':'user','access':'supervised'}
+        config_path='/v1/tasks/'+tid+'/session/config'
+        result=request(config_path,service_config,method='PUT')
+        assert result['effective']['provider']=='codex' and result['selected']==service_config|{'account':None}
+        stop(); start()
+        request('/v1/tasks/'+tid+'/reply',{'prompt':'continue'})
+        switched=wait(tid)['session']
+        assert switched['id']==current['id'] and switched['effective_config']['provider']=='claude'
+        assert switched['effective_config']['connection_id']==rid
+        selected=request(config_path,{'provider':'claude','model':'second-model','access':'supervised','reviewer':'user'},method='PUT')['selected']
+        assert selected['connection_id']==rid
+        assert key not in json.dumps(request('/v1/snapshot'))
+        request(connections+'/'+rid,method='DELETE',status=409)
+        class Catalog(BaseHTTPRequestHandler):
+            def log_message(self, *args): pass
+            def do_GET(self):
+                if self.path!='/v1/models' or self.headers.get('Authorization')!='Bearer '+key:
+                    self.send_error(401)
+                    return
+                self.send_response(200)
+                self.end_headers()
+                self.wfile.write(b'{"data":[{"id":"sample/model","name":"Sample Model"}]}')
+        with ThreadingHTTPServer(('127.0.0.1',0),Catalog) as catalog:
+            threading.Thread(target=catalog.serve_forever,daemon=True).start()
+            try:
+                spare=request(connections,{'kind':'responses','base_url':f'http://127.0.0.1:{catalog.server_port}/v1','api_key':key,'name':'Spare'})
+                listing=request('/v1/providers/codex/models?connection_id='+spare['id'])
+                assert listing['models']==[{'id':'sample/model','name':'Sample Model'}]
+            finally:
+                catalog.shutdown()
+        native=request('/v1/tasks',{'title':'Native','prompt':'test','topic_id':topic['topic']['id'],'connection_id':None})
+        assert native['session']['connection_id'] is None
+        request('/v1/providers/claude/models?connection_id='+spare['id'],status=400)
+        request(connections+'/'+spare['id'],{'name':'Rotated','api_key':'fixture-rotated'},method='PATCH')
+        assert (data/'model-keys'/spare['id']).read_text()=='fixture-rotated'
+        request(connections+'/'+spare['id'],method='DELETE')
+        assert not (data/'model-keys'/spare['id']).exists()
+        print('PASS: model connections, executor secrets, Project defaults, Codex/Claude launch and Session handoff')
         # Resume must fail visibly when an ACP peer does not advertise history loading.
         stop()
         env['CALA_TEST_NO_LOAD']='1'

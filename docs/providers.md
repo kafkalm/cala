@@ -60,3 +60,16 @@ Protocol references:
 `scripts/smoke_agents.py` uses deterministic protocol peers to verify process reuse, session identity, approvals, questions, capability rejection, stop, errors, timeouts and restart recovery. These tests do not establish live model/tool execution or approval end-to-end compatibility. No model invocation is required by the test suite.
 
 Real initialize handshakes also passed for Claude Code 2.1.126, OpenCode 1.2.11 and Gemini CLI 0.29.5 using temporary configuration directories and no model calls. Both ACP CLIs advertised `loadSession`. This verifies startup negotiation, not logged-in model/tool execution.
+
+### Computer Use
+
+At each Codex or Claude start/resume, Cala Core looks for an executable absolute
+`CALA_CUA_DRIVER_BIN`, or by default `~/.local/bin/cua-driver` and then PATH.
+When found, it adds the stdio MCP server `cua-driver mcp` alongside Cala's tools.
+The driver operates on the Core host. A running CLI picks it up on its next launch.
+
+On first launch on a local Mac, the desktop app offers to install the upstream
+standalone Driver (0.64.4) and opens its native permission guide. Enable
+Accessibility and Screen Recording for CuaDriver. Reopen the guide from the
+桌面操作 menu. For a remote Core, configure Driver on the machine running Core.
+[Driver documentation](https://cua.ai/docs/cua-driver/quickstart)

@@ -25,6 +25,22 @@ pub(super) async fn file(
     )
         .into_response())
 }
+pub(super) async fn action(
+    State(app): State<Arc<App>>,
+    Path((task, action)): Path<(String, String)>,
+    Json(args): Json<Value>,
+) -> ApiResult {
+    Ok(Json(
+        app.preview_tool(&task, &format!("browser_{action}"), args)
+            .await?,
+    ))
+}
+pub(super) async fn close(State(app): State<Arc<App>>, Path(task): Path<String>) -> ApiResult {
+    app.db.tasks().get_task(&task)?;
+    app.browsers.close(&task);
+    Ok(Json(json!({"closed":true})))
+}
+
 #[derive(Deserialize)]
 pub(super) struct Upload {
     name: String,
@@ -34,4 +50,20 @@ pub(super) async fn upload(State(app): State<Arc<App>>, Json(body): Json<Upload>
     Ok(Json(json!(
         crate::attachments::store(&app.data, body.name, &body.data).await?
     )))
+}
+
+pub(super) async fn read_browser(
+    State(app): State<Arc<App>>,
+    Path((task, action)): Path<(String, String)>,
+) -> ApiResult {
+    if !matches!(action.as_str(), "snapshot" | "screenshot") {
+        return Err(ApiError(
+            StatusCode::NOT_FOUND,
+            "Unknown browser view".into(),
+        ));
+    }
+    Ok(Json(
+        app.preview_tool(&task, &format!("browser_{action}"), json!({}))
+            .await?,
+    ))
 }

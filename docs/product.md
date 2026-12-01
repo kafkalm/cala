@@ -16,7 +16,7 @@ Project (including the default Inspiration project)
 - A Topic can contain multiple parallel Tasks. Each Task has exactly one logical Session. Continuing a conversation continues that Session.
 - Exploration and execution are behaviors of a Topic's tasks, not separate Idea entities.
 - Agents continue until they can deliver a demo/result or need a human decision. Autonomy is configurable by the user.
-- Global overview summarizes projects. Project boards organize Topics. Topic detail exposes Tasks and their Session output.
+- The main area always displays a Topic Kanban board. All Projects shows Topics across the current Space; selecting a project filters the same board. Topic detail exposes Tasks and their Session output.
 - Channel means an access surface such as the official app, Feishu, WeChat or Slack. Host means the machine running the service. Agent means the CLI executing work.
 - Feedback monitoring can collect evidence and initiate investigation. Product decisions can be escalated to the user.
 
@@ -41,6 +41,6 @@ The [desktop frontend directory plan](../desktop/README.md) records module owner
 
 T3 Code is the reference for the desktop client. Cala uses TypeScript, React and Electron on macOS and Windows. The supplied NEXUS.ORCA v1.2 TSX is the desktop implementation baseline. The Electron home mounts its React component directly, including its toolbar, project dock, five-column board and card inspector. Changes to that screen start in the shared component. The host owns every Session and continues working when a window closes.
 
-The first milestone is a runnable desktop client in a normal laptop window. Acceptance follows one path: connect to a host, open or create a Topic, start a Task, read its result or outstanding request, then reply in the same Session. Project overview shows project totals. Both Simplified Chinese and English are supported.
+The first milestone is a runnable desktop client in a normal laptop window. Acceptance follows one path: connect to a host, open or create a Topic, start a Task, read its result or outstanding request, then reply in the same Session. All Projects and individual projects share the same Kanban layout. Both Simplified Chinese and English are supported.
 
 Finish this desktop loop before designing tablet, compact desktop or phone layouts as separate milestones. Future mobile clients use React Native and Expo. The shared desktop screen currently uses local sample cards. Host integration is a pending milestone within this same workspace.

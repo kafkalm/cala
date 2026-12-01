@@ -20,7 +20,7 @@ impl Drop for Bridge {
     }
 }
 impl Bridge {
-    pub async fn start(app: Arc<App>, parent: String) -> Result<Self> {
+    pub async fn start(app: Arc<App>, task: String, commander: bool) -> Result<Self> {
         let socket = TcpListener::bind(("127.0.0.1", 0)).await?;
         let port = socket.local_addr()?.port();
         let key = uuid::Uuid::new_v4().to_string();
@@ -30,7 +30,7 @@ impl Bridge {
             let mut clients = JoinSet::new();
             loop {
                 tokio::select! {
-                    Ok((stream,_))=socket.accept()=>{clients.spawn(connection(stream,app.clone(),parent.clone(),key.clone()));},
+                    Ok((stream,_))=socket.accept()=>{clients.spawn(connection(stream,app.clone(),task.clone(),key.clone(),commander));},
                     Some(_)=clients.join_next()=>{}
                 }
             }
@@ -52,7 +52,13 @@ pub async fn relay() -> Result<()> {
     }
     Ok(())
 }
-async fn connection(stream: TcpStream, app: Arc<App>, parent: String, key: String) -> Result<()> {
+async fn connection(
+    stream: TcpStream,
+    app: Arc<App>,
+    task: String,
+    key: String,
+    commander: bool,
+) -> Result<()> {
     let (rx, mut tx) = stream.into_split();
     let mut lines = BufReader::new(rx).lines();
     ensure!(
@@ -67,8 +73,8 @@ async fn connection(stream: TcpStream, app: Arc<App>, parent: String, key: Strin
                 let frame: Value = serde_json::from_str(&line)?;
                 if let Some(id) = frame.get("id").cloned() {
                     let app = app.clone();
-                    let parent = parent.clone();
-                    calls.spawn(async move { respond(&app,&parent,id,&frame).await });
+                    let task = task.clone();
+                    calls.spawn(async move { respond(&app,&task,id,&frame,commander).await });
                 }
             },
             Some(response) = calls.join_next() => {
@@ -78,7 +84,7 @@ async fn connection(stream: TcpStream, app: Arc<App>, parent: String, key: Strin
     }
 }
 
-async fn respond(app: &App, parent: &str, id: Value, frame: &Value) -> Value {
+async fn respond(app: &App, task: &str, id: Value, frame: &Value, commander: bool) -> Value {
     let params = &frame["params"];
     let result = match frame["method"].as_str() {
         Some("initialize") => {
@@ -91,24 +97,74 @@ async fn respond(app: &App, parent: &str, id: Value, frame: &Value) -> Value {
         }
         Some("ping") => json!({}),
         Some("tools/list") => {
-            let mut schema = json!({"type":"object","properties":{
+            let mut tools = crate::preview::schemas();
+            tools.push(json!({"name":"read_session_history","description":"Read this Task’s saved messages and activity. Pass next_after as after for the next page.","inputSchema":{"type":"object","properties":{"after":{"type":"integer","minimum":0},"limit":{"type":"integer","minimum":1,"maximum":100}},"additionalProperties":false}}));
+            if commander {
+                let mut schema = json!({"type":"object","properties":{
                 "request_id":{"type":"string","description":"New key for this assignment. Reuse only for an identical retry."},
                 "instructions":{"type":"string"}
             },"required":["request_id","instructions"],"additionalProperties":false});
-            let create = json!({"name":"create_task","description":"Start an independent child Task with a new Session and return its result.","inputSchema":schema});
-            schema["properties"]["task_id"] = json!({"type":"string","minLength":1,"description":"The child task_id returned with the result to revise."});
-            schema["required"] = json!(["request_id", "instructions", "task_id"]);
-            let rework = json!({"name":"rework_task","description":"Revise the specified child's result in its existing Session.","inputSchema":schema});
-            json!({"tools":[create,rework]})
+                let create = json!({"name":"create_task","description":"Start an peer Task in this Topic with a new Session and return its result.","inputSchema":schema});
+                schema["properties"]["task_id"] = json!({"type":"string","minLength":1,"description":"The dispatched task_id returned with the result to revise."});
+                schema["required"] = json!(["request_id", "instructions", "task_id"]);
+                let rework = json!({"name":"rework_task","description":"Revise the specified Task's result in its existing Session.","inputSchema":schema});
+                tools.extend([create, rework]);
+            }
+            json!({"tools":tools})
+        }
+        Some("tools/call") if params["name"] == "read_session_history" => {
+            #[derive(serde::Deserialize)]
+            #[serde(deny_unknown_fields)]
+            struct Page {
+                after: Option<i64>,
+                limit: Option<usize>,
+            }
+            let result = serde_json::from_value::<Page>(
+                params
+                    .get("arguments")
+                    .cloned()
+                    .unwrap_or_else(|| json!({})),
+            )
+            .map_err(anyhow::Error::from)
+            .and_then(|p| {
+                app.db
+                    .tasks()
+                    .history(task, p.after.unwrap_or(0), p.limit.unwrap_or(30))
+            });
+            match result {
+                Ok(page) => json!({"content":[{"type":"text","text":page.to_string()}]}),
+                Err(e) => json!({"isError":true,"content":[{"type":"text","text":e.to_string()}]}),
+            }
         }
         Some("tools/call")
-            if matches!(params["name"].as_str(), Some("create_task" | "rework_task")) =>
+            if commander
+                && matches!(params["name"].as_str(), Some("create_task" | "rework_task")) =>
         {
-            let (error, text) = match delegate(app, parent, params).await {
+            let (error, text) = match delegate(app, task, params).await {
                 Ok(receipt) => (receipt["status"] != "completed", receipt.to_string()),
                 Err(error) => (true, error.to_string()),
             };
             json!({"isError":error,"content":[{"type":"text","text":text}]})
+        }
+        Some("tools/call")
+            if params["name"]
+                .as_str()
+                .is_some_and(|n| crate::preview::TOOLS.iter().any(|t| t.0 == n)) =>
+        {
+            match app
+                .preview_tool(
+                    task,
+                    params["name"].as_str().unwrap(),
+                    params["arguments"].clone(),
+                )
+                .await
+            {
+                Ok(image) if image["type"] == "image" => json!({"content":[image]}),
+                Ok(value) => json!({"content":[{"type":"text","text":value.to_string()}]}),
+                Err(error) => {
+                    json!({"isError":true,"content":[{"type":"text","text":error.to_string()}]})
+                }
+            }
         }
         _ => {
             return json!({"jsonrpc":"2.0","id":id,"error":{"code":-32601,"message":"Unknown method or tool"}})
@@ -116,22 +172,22 @@ async fn respond(app: &App, parent: &str, id: Value, frame: &Value) -> Value {
     };
     json!({"jsonrpc":"2.0","id":id,"result":result})
 }
-async fn delegate(app: &App, parent: &str, params: &Value) -> Result<Value> {
+async fn delegate(app: &App, task: &str, params: &Value) -> Result<Value> {
     let args = params["arguments"].clone();
     let (mut result, request_id) = match params["name"].as_str() {
         Some("create_task") => {
             let input = serde_json::from_value(args)?;
-            (app.db.dispatch_task(parent, &input)?, input.request_id)
+            (app.db.dispatch_task(task, &input)?, input.request_id)
         }
         Some("rework_task") => {
             let input = serde_json::from_value(args)?;
-            (app.db.rework_task(parent, &input)?, input.request_id)
+            (app.db.rework_task(task, &input)?, input.request_id)
         }
         _ => anyhow::bail!("Unknown worker tool"),
     };
     while matches!(result["status"].as_str(), Some("pending" | "running")) {
         tokio::time::sleep(Duration::from_millis(150)).await;
-        result = app.db.assignment(parent, &request_id)?;
+        result = app.db.assignment(task, &request_id)?;
     }
     Ok(result)
 }

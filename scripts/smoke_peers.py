@@ -103,7 +103,9 @@ def exercise(tmp, stack):
         return subprocess.run([str(ROOT/'target/debug/cala'), *args], input=stdin,
                               text=True, capture_output=True, timeout=10,
                               env=dict(book.env, CALA_URL=f'http://127.0.0.1:{book.port}'))
-    assert json.loads(cli('--host', peer['host_id'], 'snapshot').stdout) == mini.request('/v1/snapshot')
+    forwarded = json.loads(cli('--host', peer['host_id'], 'snapshot').stdout)
+    direct = mini.request('/v1/snapshot')
+    assert forwarded.pop('snapshot_at') <= direct.pop('snapshot_at') and direct == forwarded
     assert cli('api', 'GET', '/missing-route').returncode != 0
     project = mini.request('/v1/projects', {'name':'Work', 'workdir':str(tmp)})
     radar = prefix+'/projects/'+project['id']+'/radar'
@@ -180,7 +182,13 @@ def exercise(tmp, stack):
     assert len(hosts) == 2 and hosts[1]['snapshot']['tasks'][0]['id'] == task['id']
     mini.stop()
     cached = book.request('/v1/workspace/snapshot')['hosts'][1]
-    assert cached['stale'] and cached['snapshot'] == hosts[1]['snapshot']
+    assert cached['stale'] and cached['snapshot']['snapshot_at'] == hosts[1]['snapshot']['snapshot_at']
+    assert cached['snapshot']['tasks'] == hosts[1]['snapshot']['tasks']
+    assert hosts[0]['snapshot']['device']['name']
+    for entry in (hosts[1], cached):
+        card_device = entry['snapshot']['topics'][0]['device']
+        assert card_device['host_id'] == peer['host_id'] and card_device['name'] == 'Mini'
+        assert card_device['state'] == entry['peer']['state']
     mini.start()
     assert mini.request('/v1/operations/'+key)['result'] == task
 
