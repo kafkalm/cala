@@ -1,0 +1,49 @@
+import {test} from 'node:test';
+import assert from 'node:assert/strict';
+import {transcript,type SessionEvent} from '../src/features/session/transcript';
+const task={id:'task',topic_id:'topic',title:'Fix login',prompt:'Fix login',status:'running',session:{provider:'codex'}};
+const events=(frames:any[]):SessionEvent[]=>frames.map((payload,id)=>({id,task_id:'task',kind:'provider',payload}));
+test('Codex streaming updates the same message/tool and preserves output',()=>{
+ const rows=transcript(events([
+  {method:'item/started',params:{turnId:'t',item:{id:'cmd',type:'commandExecution',command:'pnpm test'}}},
+  {method:'item/commandExecution/outputDelta',params:{turnId:'t',itemId:'cmd',delta:'PASS'}},
+  {method:'item/completed',params:{turnId:'t',item:{id:'cmd',type:'commandExecution',command:'pnpm test',exitCode:0}}},
+  {method:'item/agentMessage/delta',params:{turnId:'t',itemId:'a',delta:'Fixed'}},
+  {method:'item/completed',params:{turnId:'t',item:{id:'a',type:'agentMessage',text:'Fixed login.'}}},
+ ]),task);
+ assert.equal(rows.filter(r=>r.kind==='activity').length,1);assert.equal(rows.find(r=>r.kind==='activity')?.text,'PASS');
+ assert.equal(rows.find(r=>r.kind==='activity')?.status,'completed');assert.deepEqual(rows.filter(r=>r.kind==='assistant').map(r=>r.text),['Fixed login.']);
+});
+test('Structured plans, patches, MCP images and approval receipts survive history replay',()=>{
+ const list=events([
+  {method:'turn/plan/updated',params:{turnId:'t',plan:[{step:'Test',status:'in_progress'}]}},
+  {method:'turn/diff/updated',params:{turnId:'t',diff:'diff --git a/a.ts b/a.ts\n--- a/a.ts\n+++ b/a.ts\n@@ -1 +1 @@\n-old\n+new'}},
+  {method:'item/completed',params:{turnId:'t',item:{id:'shot',type:'mcpToolCall',tool:'screenshot',result:{content:[{type:'image',mimeType:'image/png',data:'abc'}]}}}},
+ ]);
+ list.push({id:4,task_id:'task',kind:'request.pending',payload:{id:'r',params:{command:'pnpm test'}}},{id:5,task_id:'task',kind:'request.answered',payload:{id:'r',response:{decision:'accept'}}});
+ const rows=transcript(list,task);assert.equal(rows.find(r=>r.kind==='plan')?.steps?.[0].step,'Test');assert.equal(rows.find(r=>r.kind==='diff')?.files?.[0].path,'a.ts');assert.equal(rows.find(r=>r.kind==='image')?.src,'data:image/png;base64,abc');assert.equal(rows.find(r=>r.kind==='receipt')?.text,'pnpm test');
+});
+test('Claude renders tool output, edits and final message without duplicate streamed text',()=>{
+ const wrap=(event:any)=>({method:'claude/event',params:{turnId:'t',event}});
+ const rows=transcript(events([
+  wrap({type:'stream_event',event:{delta:{type:'text_delta',text:'Checking'}}}),
+  wrap({type:'assistant',message:{id:'a',content:[{type:'text',text:'Checking login.'},{type:'tool_use',id:'bash',name:'Bash',input:{command:'pnpm test'}},{type:'tool_use',id:'edit',name:'Edit',input:{file_path:'a.ts',old_string:'old',new_string:'new'}}]}}),
+  wrap({type:'user',message:{content:[{type:'tool_result',tool_use_id:'bash',content:'PASS',is_error:false}]}}),
+ ]),task);
+ assert.equal(rows.filter(r=>r.kind==='assistant').length,1);assert.equal(rows.find(r=>r.id==='bash')?.text,'PASS');assert.equal(rows.find(r=>r.kind==='diff')?.files?.[0].diff,'-old\n+new');
+});
+test('ACP updates a tool in place and failure ends live indicators',()=>{
+ const rows=transcript([...events([{method:'acp/event',params:{event:{params:{update:{sessionUpdate:'tool_call',toolCallId:'a',title:'Search',status:'in_progress'}}}}}]),{id:2,task_id:'task',kind:'failed',payload:{error:'Offline'}}],task);
+ assert.equal(rows.at(-1)?.status,'failed');assert.equal(rows.find(r=>r.id==='a')?.status,'failed');
+});
+test('Turn patch replaces per-item patches without duplicate changes',()=>{
+ const rows=transcript(events([
+  {method:'item/completed',params:{turnId:'t',item:{id:'edit',type:'fileChange',changes:[{path:'a.ts',diff:'-old\n+new'}]}}},
+  {method:'turn/diff/updated',params:{turnId:'t',diff:'diff --git a/a.ts b/a.ts\n-old\n+new'}},
+  {method:'item/completed',params:{turnId:'t',item:{id:'edit',type:'fileChange',changes:[{path:'a.ts',diff:'-old\n+new'}]}}}
+ ]),task);assert.equal(rows.filter(r=>r.kind==='diff').length,1);assert.equal(rows.filter(r=>r.kind==='activity').length,0);
+});
+test('Normalized question replies replay option labels and custom text without provider branching',()=>{
+ const list:SessionEvent[]=[{id:1,task_id:'task',kind:'request.pending',payload:{id:'r',interaction:{kind:'question',questions:[{id:'q0',options:[{id:'o0',label:'Desktop'},{id:'o1',label:'Web'}]}]}}},{id:2,task_id:'task',kind:'request.answered',payload:{id:'r',reply:{kind:'question',answers:[{question_id:'q0',option_ids:['o0','o1'],text:'Mobile too'}]}}}];
+ const receipt=transcript(list,task).find(r=>r.kind==='receipt');assert.equal(receipt?.text,'Desktop, Web, Mobile too');assert.equal(receipt?.status,'answered');
+});

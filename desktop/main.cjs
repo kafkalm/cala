@@ -10,11 +10,18 @@ function openWorkspace() {
     width: 1440,
     height: 900,
     backgroundColor: '#101720',
-    webPreferences: {preload:path.join(__dirname,"feishu-preload.cjs"), sandbox: true, contextIsolation: true, nodeIntegration: false}
+    webPreferences: {preload:path.join(__dirname,"feishu-preload.cjs"), sandbox: true, contextIsolation: true, nodeIntegration: false, webviewTag: true}
   });
   window.webContents.setWindowOpenHandler(() => ({action: 'deny'}));
   window.webContents.on('will-navigate', event => event.preventDefault());
+  window.webContents.on('did-attach-webview', (_event, guest) => {
+    guest.setWindowOpenHandler(({url}) => {
+      if (/^https?:/.test(url)) void guest.loadURL(url).catch(() => {});
+      return {action:'deny'};
+    });
+  });
   window.loadFile(path.join(__dirname, '../docs/design/workspace/preview.html'));
+  return window;
 }
 app.whenReady().then(() => {
   if (process.platform === 'darwin') app.dock.setIcon(icon);
@@ -25,8 +32,9 @@ app.whenReady().then(() => {
     const directory = filePaths[0];
     return {name:path.basename(directory) || directory, path:directory};
   });
-  openWorkspace();
+  const workspace = openWorkspace();
   require('./feishu-menu.cjs').installFeishuMenu();
+  require('./computer-use.cjs').setupComputerUse(workspace);
   app.on('activate', () => {
     if (!BrowserWindow.getAllWindows().length) openWorkspace();
   });

@@ -1,4 +1,6 @@
-import React, { useEffect, useRef, useState } from 'react';
+import {X} from 'lucide-react';
+import {Modal} from '../../ui/Modal';
+import React, { useState } from 'react';
 import type { Appearance } from '../../useAppearance';
 
 import {EmojiPicker} from './EmojiPicker';
@@ -32,30 +34,25 @@ export function CreateNavigationDialog({kind = 'group', appearance, onCreate, cl
   const {t, locale} = appearance;
   const title = t(kind === 'project' ? 'newProject' : 'newProjectGroup');
   const nameLabel = t(kind === 'project' ? 'projectName' : 'groupName');
-  const ref = useRef<HTMLDialogElement>(null);
   const [name, setName] = useState('');
   const [icon, setIcon] = useState('📁');
-  useEffect(() => {
-    ref.current?.showModal();
-    ref.current?.querySelector<HTMLInputElement>('input[name="group-name"]')?.focus();
-  }, []);
-  return <dialog ref={ref} className="project-editor" aria-labelledby="group-editor-title" onClose={close}
-    onClick={e => e.stopPropagation()} onKeyDown={e => e.stopPropagation()}>
+  return <Modal className="project-editor project-sheet" aria-labelledby="group-editor-title" onClose={close}
+    onClick={e => e.stopPropagation()} >
     <form onSubmit={e => {
       e.preventDefault();
       if (!name.trim()) return;
       onCreate({id:crypto.randomUUID(), name:name.trim(), icon});
-      ref.current?.close();
+      close();
     }}>
-      <h1 id="group-editor-title">{title}</h1>
+      <header className="project-sheet-heading"><h1 id="group-editor-title">{title}</h1><button type="button" className="sheet-dismiss" aria-label={t('dismissProject')} onClick={close}><X size={16}/></button></header><div className="project-fields">
       <div className="editor-row">
         <EmojiPicker value={icon} label={t('chooseIcon', {name:name || title})}
           onChange={setIcon} locale={locale} t={t} />
         <input name="group-name" required maxLength={48} aria-label={nameLabel} placeholder={nameLabel}
           value={name} onChange={e => setName(e.target.value)} />
       </div>
-      <footer><button type="button" onClick={() => ref.current?.close()}>{t('cancelEdit')}</button>
+      </div><footer><button type="button" onClick={() => close()}>{t('cancelEdit')}</button>
         <button type="submit" disabled={!name.trim()}>{t(kind === 'project' ? 'createProject' : 'createGroup')}</button></footer>
     </form>
-  </dialog>;
+  </Modal>;
 }

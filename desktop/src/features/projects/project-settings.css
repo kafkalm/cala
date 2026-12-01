@@ -1,0 +1,46 @@
+.project-settings-page{width:min(100%,860px);margin:0 auto;padding:4px 0 28px;color:inherit;font:inherit}
+.project-settings-heading{display:flex;align-items:center;gap:18px;margin-bottom:32px;min-width:0}
+.project-settings-heading h1{font-size:24px;font-weight:700;letter-spacing:-.045em;line-height:1.3}
+.project-settings-heading>span{padding:6px 12px;border:1px solid var(--seam);border-radius:12px;background:var(--pane);font-size:14px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.project-settings-section{margin-bottom:28px;min-width:0}
+.project-settings-section h2,.project-settings-page .combined-agent-label{font-size:16px;font-weight:600;letter-spacing:-.025em;margin:0 0 12px;line-height:1.4}
+.project-settings-glass{border:1px solid var(--seam);border-radius:17px;background:linear-gradient(140deg,color-mix(in oklab,var(--card) 65%,transparent),var(--pane));box-shadow:inset 0 1px var(--edge),0 5px 15px -10px var(--frame-shadow);overflow:hidden}
+.project-repository-row{display:flex;align-items:center;gap:14px;padding:18px 20px;min-width:0}
+.project-repository-row>svg{flex:none;color:var(--text-secondary)}
+.project-repository-row>span{font-size:14px;flex:0 1 120px;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.project-repository-row>code{flex:1;min-width:0;padding-inline-start:20px;border-inline-start:1px solid var(--seam);font-size:13px;color:var(--text-secondary);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.project-settings-inline{display:inline-flex;align-items:center;gap:8px;padding:10px 12px;min-height:40px;border:1px solid var(--seam);border-radius:10px;background:var(--pane);color:var(--text-secondary);font:inherit;font-size:13px}
+.project-settings-glass>.project-settings-inline{margin:0 20px 16px}
+.project-settings-section>.project-settings-inline{margin-top:12px}
+.project-settings-inline:hover{background:var(--selected);color:inherit}
+.project-settings-page .combined-agent-trigger{display:flex;align-items:center;gap:12px;width:100%;min-height:50px;padding:12px 16px;border:1px solid var(--seam);border-radius:13px;background:var(--pane);box-shadow:inset 0 1px var(--edge);color:inherit;text-align:left;font:inherit;font-size:14px}
+.project-settings-toggle{display:flex;align-items:center;justify-content:space-between;gap:20px;min-height:62px;cursor:pointer;font-size:15px;border-bottom:1px solid var(--seam)}
+.project-settings-toggle input{appearance:none;-webkit-appearance:none;position:relative;width:46px;height:26px;flex:none;margin:0;border:0;border-radius:20px;background:color-mix(in oklab,var(--text-secondary) 22%,transparent);box-shadow:inset 0 1px 2px #282b3410;cursor:pointer;transition:background .18s}
+.project-settings-toggle input::before{content:"";position:absolute;top:3px;left:3px;width:20px;height:20px;border-radius:50%;background:#fff;box-shadow:0 1px 4px #24263333;transition:transform .22s cubic-bezier(.2,.8,.2,1)}
+.project-settings-toggle input:checked{background:linear-gradient(120deg,#737eff,#8da0ff)}
+.project-settings-toggle input:checked::before{transform:translateX(20px)}
+.project-settings-toggle input:disabled{opacity:.45;cursor:default}
+.project-commander-section>.project-settings-toggle{min-height:42px;border:0;margin-bottom:12px}
+.project-commander-section .combined-agent-label{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+.project-settings-page :is(button,input):focus-visible{outline:2px solid #737eff;outline-offset:3px}
+.project-settings-page button:disabled{opacity:.55;cursor:default}
+.project-message-fields{padding:18px 20px;margin-bottom:12px}
+.project-message-brand{display:flex;align-items:center;gap:10px;font-weight:600;margin-bottom:18px}
+.project-message-brand>svg{color:var(--status-cyan)}
+.project-message-fields .agent-picker{margin:0 0 16px}
+.project-message-fields .agent-picker-trigger{background:var(--pane);color:inherit}
+.project-message-fields .agent-picker-label,.project-chat-field{display:block;font-size:13px;color:var(--text-secondary);margin-bottom:8px}
+.project-message-fields>input{display:block;width:100%;height:46px;padding:10px 14px;border:1px solid var(--seam);border-radius:11px;background:var(--pane);font:inherit;font-size:14px;color:inherit}
+.project-message-fields>input::placeholder{color:var(--text-secondary);opacity:.7}
+.project-message-fields>input:user-invalid{border-color:#b95d67}
+.project-settings-loading{display:flex;align-items:center;gap:8px;color:var(--text-secondary);font-size:13px;margin-top:10px}
+.project-settings-load-error{display:flex;align-items:center;justify-content:space-between;gap:12px;color:var(--status-amber);font-size:13px}
+.project-settings-load-error button{display:inline-flex;gap:6px;align-items:center;min-height:36px;color:inherit;border:0;background:none;font:inherit}
+.project-settings-notice,.project-settings-error{padding:12px 14px;border-radius:12px;background:var(--selected);font-size:13px;line-height:1.6;margin-bottom:16px;overflow-wrap:anywhere}
+.project-settings-error{color:var(--status-amber)}
+.project-settings-footer{display:flex;align-items:center;justify-content:flex-end;gap:18px;padding-top:8px}
+.project-settings-footer>span{display:flex;align-items:center;gap:7px;font-size:13px;color:var(--status-green)}
+.project-settings-footer>button{display:inline-flex;align-items:center;justify-content:center;gap:8px;min-width:108px;min-height:44px;padding:10px 24px;border:1px solid #ffffff22;border-radius:999px;background:linear-gradient(#484a54,#292a32);box-shadow:inset 0 1px #ffffff4d,0 3px 6px #24263314;color:#fff;font:inherit;font-size:14px;font-weight:600}
+.workspace-app[data-theme=dark] .project-settings-footer>button{background:linear-gradient(#ececf2,#c7c9d5);color:#252630}
+@media(max-width:640px){.project-settings-heading{gap:12px;flex-wrap:wrap;margin-bottom:24px}.project-settings-heading h1{font-size:20px}.project-repository-row{gap:10px;padding:16px;flex-wrap:wrap}.project-repository-row>span{flex:1}.project-repository-row>code{order:1;flex-basis:100%;border:0;padding:0}.project-settings-glass>.project-settings-inline{margin-inline:16px}.project-message-fields{padding:16px}.project-settings-page .combined-agent-trigger,.project-message-fields>input{font-size:16px}.project-settings-toggle{min-height:64px}}
+@media(prefers-reduced-motion:reduce){.project-settings-toggle input,.project-settings-toggle input::before{transition:none}}

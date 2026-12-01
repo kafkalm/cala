@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 
 type Scheme = 'light' | 'dark';
 const storageKey = 'cala.workspace.theme';
@@ -13,6 +13,7 @@ function savedScheme(): Scheme | null {
 }
 
 export function useTheme() {
+  const transitionTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [override, setOverride] = useState(savedScheme);
   const [systemDark, setSystemDark] = useState(system.matches);
   const darkMode = override ? override === 'dark' : systemDark;
@@ -34,7 +35,20 @@ export function useTheme() {
     document.querySelector<HTMLMetaElement>('meta[name="color-scheme"]')!.content = override ?? 'light dark';
   }, [override]);
 
+  useEffect(() => () => {
+    if (transitionTimer.current) clearTimeout(transitionTimer.current);
+    document.documentElement.classList.remove('theme-shifting');
+  }, []);
+
   function toggleTheme() {
+    if (!window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      if (transitionTimer.current) clearTimeout(transitionTimer.current);
+      document.documentElement.classList.add('theme-shifting');
+      transitionTimer.current = setTimeout(() => {
+        document.documentElement.classList.remove('theme-shifting');
+        transitionTimer.current = null;
+      }, 1200);
+    }
     const target = darkMode ? 'light' : 'dark';
     const next = (target === 'dark') === system.matches ? null : target;
     setOverride(next);

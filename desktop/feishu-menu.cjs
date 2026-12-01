@@ -6,15 +6,16 @@ const path = require('node:path');
 function installFeishuMenu() {
   const old = Menu.getApplicationMenu();
   const menu = old || new Menu();
-  async function api(route, method='GET', body) {
+  async function api(route, method='GET', body, idempotencyKey, file=false) {
     const token = process.env.CALA_TOKEN || (await fs.readFile(path.join(
       process.env.CALA_DATA_DIR || path.join(__dirname,'../.cala'), 'token'),'utf8')).trim();
     const res = await fetch((process.env.CALA_URL || 'http://127.0.0.1:4318')+route,{
-      method, redirect:'error',signal:AbortSignal.timeout(8000),
-      headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'},
-      body:body && JSON.stringify(body)});
+      method, redirect:'error',signal:AbortSignal.timeout(15000),
+      headers:{Authorization:'Bearer '+token,'Content-Type':'application/json',...(idempotencyKey?{'Idempotency-Key':idempotencyKey}:{})},
+      body:body === undefined ? undefined : JSON.stringify(body)});
+    if(file&&res.ok){const mime=res.headers.get('content-type')||'text/plain';return mime.startsWith('image/')?{mime,src:'data:'+mime+';base64,'+Buffer.from(await res.arrayBuffer()).toString('base64')}:{mime,text:await res.text()};}
     const result=await res.json();
-    if(!res.ok)throw Error(result.error||'Host 请求失败');
+    if(!res.ok)throw Error('HTTP '+res.status+': '+(result.error||'Host 请求失败'));
     return result;
   }
   async function manage(win) {
@@ -45,18 +46,56 @@ function installFeishuMenu() {
   const accountRoute='/v1/connectors/feishu/accounts';
   const operations={
     spaces:()=>['/v1/spaces'], accounts:()=>[accountRoute],
-    createSpace:({name})=>['/v1/spaces','POST',{name}],
+    codexAccounts:()=>['/v1/codex-accounts'],
+    connectionCatalog:()=>['/v1/connection-catalog'],
+    externalChannels:({project})=>['/v1/external-channels?project='+segment(project)],
+    remoteChannels:({executor,project})=>['/v1/connector-channels?host='+segment(executor)+'&project='+segment(project)],
+    channelDestination:body=>['/v1/connector-channels','POST',body],
+    feishuBindings:()=>['/v1/connectors/feishu/bindings'],
+    slackBindings:()=>['/v1/connectors/slack/bindings'],
+    slackAccounts:()=>['/v1/connectors/slack/accounts'],
+    startSlack:({id})=>['/v1/connectors/slack/setup?account='+segment(id),'POST',{}],
+    stopSlack:({id})=>['/v1/connectors/slack/setup?account='+segment(id),'DELETE'],
+    peers:()=>['/v1/peers'],
+    pairPeer:body=>['/v1/peers','POST',body],
+    addCodexAccount:body=>['/v1/device/codex-accounts','POST',body],
+    loginCodexAccount:({id})=>['/v1/device/codex-accounts/'+segment(id)+'/login','POST',{}],
+    feishuStatus:({id})=>['/v1/connectors/feishu/setup?account='+segment(id)],
+    configureSlack:({id,...body})=>['/v1/connectors/slack/setup?account='+segment(id),'PUT',body],
+    projectSettings:({id,...body})=>['/v1/projects/'+segment(id),'PATCH',body],
+    setOrchestrator:({id,config})=>['/v1/projects/'+segment(id)+'/orchestrator','PUT',config],
+    saveFeishuBinding:body=>['/v1/connectors/feishu/bindings','POST',body],
+    removeFeishuBinding:({id,kind})=>['/v1/connectors/feishu/bindings/'+segment(id)+'/'+segment(kind),'DELETE'],
+    deviceSnapshot:()=>['/v1/snapshot'],
+    providers:()=>['/v1/providers'],
+    models:({provider,account})=>['/v1/providers/'+segment(provider)+'/models'+(account?'?account='+segment(account):'')],
+    sessionConfig:({id})=>['/v1/tasks/'+segment(id)+'/session/config'],
+    updateSessionConfig:({id,...config})=>['/v1/tasks/'+segment(id)+'/session/config','PUT',config],
+    orchestrator:({id})=>['/v1/projects/'+segment(id)+'/orchestrator'],
+    startTopic:body=>['/v1/topics/start','POST',body],
+    createSpace:({name,icon})=>['/v1/spaces','POST',{name,icon}],
     createAccount:({name})=>[accountRoute,'POST',{name}],
     updateSpace:({id,...body})=>['/v1/spaces/'+segment(id),'PATCH',body],
     snapshot:({id})=>['/v1/spaces/'+segment(id)+'/snapshot'],
     project:body=>['/v1/projects','POST',body],
     topic:body=>['/v1/topics','POST',body],
     task:body=>['/v1/tasks','POST',body],
+    sessionFile:({id,path})=>['/v1/tasks/'+segment(id)+'/file?path='+encodeURIComponent(path)],
+    events:({after=0})=>['/v1/events?after='+encodeURIComponent(after)],
+    requests:({id})=>['/v1/tasks/'+segment(id)+'/requests'],
+    getTask:({id})=>['/v1/tasks/'+segment(id)],
+    steer:({id,prompt,expected_turn_id})=>['/v1/tasks/'+segment(id)+'/steer','POST',{prompt,expected_turn_id}],
+    reply:({id,prompt,expected_idle})=>['/v1/tasks/'+segment(id)+'/reply','POST',{prompt,...(expected_idle?{expected_idle:true}:{})}],
+    stop:({id})=>['/v1/tasks/'+segment(id)+'/stop','POST',{}],
+    respond:({id,request,response})=>['/v1/tasks/'+segment(id)+'/requests/'+segment(request)+'/respond','POST',{response}],
     run:({id})=>['/v1/tasks/'+segment(id)+'/run','POST',{}],
   };
   ipcMain.handle('cala:spaces',(event,op,args)=>{
     if(event.senderFrame!==event.sender.mainFrame || event.senderFrame.url!==preview || !Object.hasOwn(operations,op))throw Error('Unsupported workspace operation');
-    return api(...operations[op](args));
+    const {hostId,idempotencyKey,...body}=args||{};
+    const [route,method='GET',payload]=operations[op](body);
+    const target=hostId?'/v1/hosts/'+segment(hostId)+route.slice(3):route;
+    return api(target,method,payload,idempotencyKey||(hostId&&method!=='GET'?require('node:crypto').randomUUID():undefined),op==='sessionFile');
   });
   ipcMain.handle('cala:feishu:connect',(event,account='default')=>{
     if(event.senderFrame!==event.sender.mainFrame || event.senderFrame.url!==preview)return;
