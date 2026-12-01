@@ -8,7 +8,7 @@ function installFeishuMenu() {
   const menu = old || new Menu();
   async function api(route, method='GET', body, idempotencyKey, file=false) {
     const token = process.env.CALA_TOKEN || (await fs.readFile(path.join(
-      process.env.CALA_DATA_DIR || path.join(__dirname,'../.cala'), 'token'),'utf8')).trim();
+      process.env.CALA_DATA_DIR || path.join(require('node:os').homedir(),'.cala'), 'token'),'utf8')).trim();
     const res = await fetch((process.env.CALA_URL || 'http://127.0.0.1:4318')+route,{
       method, redirect:'error',signal:file?undefined:AbortSignal.timeout(15000),
       headers:{Authorization:'Bearer '+token,'Content-Type':'application/json',...(idempotencyKey?{'Idempotency-Key':idempotencyKey}:{})},

@@ -1,6 +1,6 @@
 use super::*;
 pub fn load() -> Result<(Arc<App>, std::fs::File)> {
-    let data = PathBuf::from(std::env::var("CALA_DATA_DIR").unwrap_or_else(|_| ".cala".into()));
+    let data = cala_core::data_dir()?;
     fs::create_dir_all(&data)?;
     let data = data.canonicalize()?;
     let lock = OpenOptions::new()
