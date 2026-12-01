@@ -199,18 +199,18 @@ with tempfile.TemporaryDirectory(prefix='cala-test-') as tmp:
         answer(question,req['id'],{'answers':{}},status=409)
         assert req['interaction']['questions'][0]['mode']=='text'
         cfg='/v1/tasks/'+question+'/session/config'
-        selected=dict(provider='codex',account='default',model='fixture-worker',reviewer='auto_review',access='full-access')
+        selected=dict(agent='codex',provider_id='native-codex',model='fixture-worker',reviewer='auto_review',access='full-access')
         queued=request(cfg,selected,method='PUT')
         assert queued['pending'] and queued['selected']==selected and queued['effective']['reviewer']=='user'
-        thread=request('/v1/tasks/'+question)['session']['provider_id']
+        thread=request('/v1/tasks/'+question)['session']['native_session_id']
         assert pending(question)[0]['id']==req['id']
         answer(question,req['id'],{'kind':'question','answers':[{'question_id':'q0','text':'A'}]})
         wait(question)
         request('/v1/tasks/'+question+'/reply',{'prompt':'hello'})
         wait(question)
-        assert request(cfg)['effective']==selected and not request(cfg)['pending']
-        assert request('/v1/tasks/'+question)['session']['provider_id']==thread
-        request(cfg,dict(selected,provider='claude'),method='PUT',status=400)
+        assert request(cfg)['effective']==dict(selected,reasoning_effort='xhigh') and not request(cfg)['pending']
+        assert request('/v1/tasks/'+question)['session']['native_session_id']==thread
+        request(cfg,dict(selected,agent='claude'),method='PUT',status=400)
         wait(question)
 
         private=start_task('secret')
@@ -269,7 +269,7 @@ with tempfile.TemporaryDirectory(prefix='cala-test-') as tmp:
         interrupted=start_task('approve')
         wait(interrupted,'waiting_for_approval')
         stale=pending(interrupted)[0]['id']
-        original=request('/v1/tasks/'+interrupted)['session']['provider_id']
+        original=request('/v1/tasks/'+interrupted)['session']['native_session_id']
         multi=start_task('multi')
         wait(multi,'waiting_for_approval')
         multi_ids=[r['id'] for r in pending(multi)]
@@ -293,7 +293,7 @@ with tempfile.TemporaryDirectory(prefix='cala-test-') as tmp:
         assert request('/v1/tasks/'+interrupted)['status']=='waiting_for_approval'
         assert pending(interrupted)[0]['id']==stale
         resumed=wait(running)['session']
-        assert (resumed['id'],resumed['provider_id'])==(saved['id'],saved['provider_id'])
+        assert (resumed['id'],resumed['native_session_id'])==(saved['id'],saved['native_session_id'])
         assert request('/v1/tasks/'+question)['status']=='needs_input'
         answer(multi,multi_ids[0],{'decision':'decline'})
         assert [r['id'] for r in pending(multi)]==multi_ids[1:]
@@ -310,7 +310,7 @@ with tempfile.TemporaryDirectory(prefix='cala-test-') as tmp:
         answer(interrupted,stale,{'decision':'accept'})
         answer(interrupted,stale,{'decision':'accept'},status=409)
         assert request('/v1/tasks/'+t)['session']==identity
-        assert wait(interrupted)['session']['provider_id']==original
+        assert wait(interrupted)['session']['native_session_id']==original
         second=subprocess.run([str(ROOT/'target/debug/cala-core')],env=env,capture_output=True,timeout=5)
         assert second.returncode!=0 and b'Another Cala host' in second.stderr
         stop()
@@ -332,10 +332,10 @@ with tempfile.TemporaryDirectory(prefix='cala-test-') as tmp:
         assert not request(binding+'?account='+account['id'])['bindings']
         request('/v1/spaces/'+sid, {'feishu_account':'default'}, method='PATCH')
         assert len(request(binding+'?account=default')['bindings'])==2
-        request('/v1/spaces/'+sid,{'default_provider':'claude'},method='PATCH',status=400)
-        request('/v1/projects/'+project['id'],{'default_provider':'claude'},method='PATCH')
+        request('/v1/spaces/'+sid,{'default_agent':'claude'},method='PATCH',status=400)
+        request('/v1/projects/'+project['id'],{'default_agent':'claude'},method='PATCH')
         created = task(topic=topic['id'])
-        assert created['session']['provider']=='claude'
+        assert created['session']['agent']=='claude'
         stop()
         start()
         saved = next(s for s in request('/v1/spaces') if s['id']==sid)

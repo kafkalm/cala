@@ -26,7 +26,7 @@ pub(crate) struct Task {
     pub title: String,
     pub prompt: String,
     pub status: String,
-    pub autonomy: String,
+    pub access: String,
     pub orchestration_id: Option<String>,
     pub orchestrate: bool,
     pub worktree: Option<std::path::PathBuf>,

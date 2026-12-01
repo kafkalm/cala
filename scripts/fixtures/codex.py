@@ -73,7 +73,7 @@ for line in sys.stdin:
         server=servers.get('cala')
         model = params.get('model')
         thread = params.get('threadId', str(uuid.uuid4()))
-        respond(req, {'thread': {'id': thread, 'turns':[]}, 'model':model, 'approvalPolicy':'on-request',
+        respond(req, {'thread': {'id': thread, 'turns':[]}, 'model':model, 'reasoningEffort':'xhigh', 'approvalPolicy':'on-request',
                       'approvalsReviewer':params['approvalsReviewer'], 'sandbox':{'type':{'read-only':'readOnly','workspace-write':'workspaceWrite','danger-full-access':'dangerFullAccess'}[params['sandbox']]}})
         event('fixture/runtime', {'pid':os.getpid(), 'resumed':method=='thread/resume'})
     elif method == 'thread/inject_items':
@@ -101,6 +101,10 @@ for line in sys.stdin:
         if prompt.startswith('Triage product feedback'):
             assert not server
             complete(turn,text=radar_decision(prompt,model,'codex'))
+            continue
+        if prompt=='fixture-reroute':
+            event('model/rerouted',{'threadId':thread,'turnId':turn,'fromModel':model,'toModel':'fallback'})
+            complete(turn)
             continue
         if prompt.startswith('fixture-attachment'):
             [_,image]=params['input']

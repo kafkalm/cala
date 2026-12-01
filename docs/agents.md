@@ -1,31 +1,31 @@
 # Agent adapters
 
-Choose a provider when creating a Task. The choice belongs to its Session and can be changed using its Task configuration. Install and log in to the CLI on the host first.
+Choose a agent when creating a Task. The choice belongs to its Session and can be changed using its Task configuration. Install and log in to the CLI on the host first.
 
-| Provider ID | Persistent transport | Multi-turn / streaming / stop / approvals | In-turn steering | Resume after restart |
+| Agent ID | Persistent transport | Multi-turn / streaming / stop / approvals | In-turn steering | Resume after restart |
 | --- | --- | --- | --- | --- |
 | `codex` | `codex app-server`, JSON-RPC | Yes | Yes | `thread/resume` |
 | `claude` | Claude Code stream-json + control protocol | Yes | Not exposed | `--resume` |
 | `opencode` | `opencode acp`, ACP v1 | Yes | Not exposed | Only if `loadSession` advertised |
 | `gemini` | `gemini --experimental-acp`, ACP v1 | Yes | Not exposed | Only if `loadSession` advertised |
 
-`GET /v1/providers` describes adapters, not local installation or authentication. `session.ready` reports negotiated resume support. Missing binaries, login failures and incompatible protocols fail the task visibly; Cala never silently starts a fresh conversation instead of resuming history.
+`GET /v1/agents` describes adapters, not local installation or authentication. `session.ready` reports negotiated resume support. Missing binaries, login failures and incompatible protocols fail the task visibly; Cala never silently starts a fresh conversation instead of resuming history.
 
 Example task body:
 
 ```json
-{"topic_id":"<topic-id>","title":"Investigate feedback","prompt":"Find the cause and propose a fix","provider":"claude"}
+{"topic_id":"<topic-id>","title":"Investigate feedback","prompt":"Find the cause and propose a fix","agent":"claude"}
 ```
 
 ## Permissions
 
-Codex supports read-only (default), workspace-write, and an explicit full-access sandbox. Approval routing to user or native auto_review is selected independently and uses on-request policy. Other providers use `supervised`, a label for native permission handling, **not an OS sandbox**. Passing Codex sandbox names to them is rejected.
+Codex supports read-only (default), workspace-write, and an explicit full-access sandbox. Approval routing to user or native auto_review is selected independently and uses on-request policy. Other agents use `supervised`, a label for native permission handling, **not an OS sandbox**. Passing Codex sandbox names to them is rejected.
 
 - Claude: `--permission-mode default --permission-prompt-tool stdio`; existing native rules still apply. Tool approval callbacks and AskUserQuestion are routed to clients.
 - OpenCode: child environment `OPENCODE_CONFIG_CONTENT={"permission":"ask"}` requests native approval. This overrides that variable for this child, without editing config files.
 - Gemini: `--approval-mode default`; native permission requests are forwarded through ACP.
-- ACP client filesystem and terminal capabilities are not advertised. Providers execute using their own native tools. Unknown callbacks are rejected.
-- Cala accepts request-local decisions only. ACP permanent permission options and Claude policy/input modifications are rejected. Native pre-existing configuration remains the provider's responsibility.
+- ACP client filesystem and terminal capabilities are not advertised. Agents execute using their own native tools. Unknown callbacks are rejected.
+- Cala accepts request-local decisions only. ACP permanent permission options and Claude policy/input modifications are rejected. Native pre-existing configuration remains the agent's responsibility.
 
 See [API](api.md) for response payloads. Cancelling an ACP permission request does not guarantee turn cancellation; use `/stop` for that.
 

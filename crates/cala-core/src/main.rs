@@ -1,3 +1,4 @@
+mod agents;
 mod api;
 mod attachments;
 mod browser;
@@ -5,11 +6,11 @@ mod commands;
 mod config;
 mod connectors;
 mod delegation;
+mod model_providers;
 mod orchestration;
 mod peers;
 mod preview;
 mod project;
-mod providers;
 mod queries;
 mod radar;
 mod runtime;

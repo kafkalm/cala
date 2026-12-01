@@ -153,7 +153,10 @@ def exercise(tmp, stack):
             break
         time.sleep(.04)
     assert mini.request('/v1/tasks/'+task['id'])['status'] == 'completed'
-    models = book.request(prefix+'/providers/codex/models')
+    agents = book.request(prefix+'/agents')['agents']
+    assert next(a for a in agents if a['id']=='codex')['capabilities']['provider_kinds']==['subscription','api']
+    assert book.request(prefix+'/providers?agent=claude')['providers'][0]['id']=='native-claude'
+    models = book.request(prefix+'/agents/codex/models')
     assert models['status']=='available' and models['models']
     entry = book.request(prefix+'/topics/'+topic['id']+'/run', {}, str(uuid.uuid4()))
     assert entry['topic_id']==topic['id']
@@ -238,7 +241,7 @@ def exercise(tmp, stack):
         time.sleep(.03)
     final = book.request(path)
     assert final['status']=='completed'
-    assert final['session']['id']==session['id'] and final['session']['provider_id']==session['provider_id']
+    assert final['session']['id']==session['id'] and final['session']['native_session_id']==session['native_session_id']
     book.request(path+'/resume', {}, str(uuid.uuid4()), 409)
 
     sent = cli(*device, 'task', 'send', entry, 'Follow up from terminal')

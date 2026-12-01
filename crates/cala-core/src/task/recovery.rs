@@ -15,7 +15,7 @@ impl Repository<'_> {
     // and delegation have already claimed this very task.
     pub fn recovery_work(&self, id: &str) -> Result<Work> {
         let conn = self.0.lock().unwrap();
-        let (cwd, goal, autonomy, provider): Work = conn.query_row(
+        let (cwd, goal, access, provider): Work = conn.query_row(
             "SELECT p.workdir,t.prompt,t.autonomy,s.provider_id FROM tasks t
              JOIN sessions s ON s.task_id=t.id JOIN topics o ON o.id=t.topic_id
              JOIN projects p ON p.id=o.project_id WHERE t.id=? AND t.status='running'",
@@ -34,7 +34,7 @@ impl Repository<'_> {
         let (since, prompt) = intent.unwrap_or_default();
         let prompt = prompt.unwrap_or(goal);
         if provider.is_none() {
-            return Ok((cwd, prompt, autonomy, provider));
+            return Ok((cwd, prompt, access, provider));
         }
         let mut message = format!("Cala host restarted. Continue the unfinished turn in this session. Check existing work and tool results before repeating any action. Original turn request:\n{prompt}");
         let mut stmt = conn.prepare(
@@ -56,7 +56,7 @@ impl Repository<'_> {
             message.push_str(&format!("\nHuman response to {method} {fields}: {answer}"));
         }
         message.push_str("\nHonor the recorded answers. Never treat them as permission for a different operation. Use the normal approval mechanism for new tool calls.");
-        Ok((cwd, message, autonomy, provider))
+        Ok((cwd, message, access, provider))
     }
 
     // The old stdio channel no longer exists. Record the human decision on its
@@ -71,10 +71,10 @@ impl Repository<'_> {
         ).context("Request already answered or expired")?;
         let fields: Value = serde_json::from_str(&fields)?;
         let reply = response.get("kind").map(|_| response);
-        let response = crate::providers::interaction::decode(&method, &fields, response)?;
-        crate::providers::response(&method, &fields, &response)?;
+        let response = crate::agents::interaction::decode(&method, &fields, response)?;
+        crate::agents::response(&method, &fields, &response)?;
         ensure!(
-            !crate::providers::interaction::secret(&method, &fields),
+            !crate::agents::interaction::secret(&method, &fields),
             "Private input requires a live provider request"
         );
         tx.execute(

@@ -1,6 +1,6 @@
 import React from 'react';
 import {Brain,ArrowRight,CheckCircle2,ChevronDown,Circle,CircleDashed,Clock3,Diamond,Laptop,Monitor,Layers,Plus} from 'lucide-react';
-import {ProviderIcon,providerNames} from './AgentPicker';
+import {AgentIcon,agentNames} from './AgentPicker';
 import type {SessionTask} from '../session/transcript';
 
 export type ExecutionMetrics={
@@ -34,14 +34,14 @@ export function TopicExecutionCard({title,project,device,tasks,metrics={},active
       <div className="execution-tasks">{tasks.map(task=>{
         const state=task.status==='completed'?'done':['needs_input','waiting_for_approval'].includes(task.status)?'attention':['failed','interrupted'].includes(task.status)?'issue':task.status==='running'?'working':'idle';
         const StateIcon=state==='done'?CheckCircle2:state==='working'?CircleDashed:state==='attention'||state==='issue'?Diamond:Circle;
-        const effective=task.session.effective_config||task.session,provider=effective.provider,model=effective.model,effort=effective.reasoning_effort;
+        const effective=task.session.effective_config||task.session,agent=effective.agent,model=effective.model,effort=effective.reasoning_effort;
         const effortName=effort?({low:zh?'低':'Low',medium:zh?'中':'Med',high:zh?'高':'High',xhigh:zh?'超高':'XHigh',minimal:zh?'极低':'Minimal',none:zh?'无':'None'}[effort]||effort):'—';
         const waiting=task.attention?.since!=null&&snapshotAt!=null?Math.max(0,snapshotAt-task.attention.since):task.timing?.waiting_ms;
         const label=zh?{done:'已完成',working:'工作中',attention:'需要你',issue:'执行中断',idle:'待运行'}[state]:{done:'Done',working:'Working',attention:'Needs you',issue:'Interrupted',idle:'Ready'}[state];
         return <div className="execution-task" key={task.id} data-state={state}>
           <button className="board-task-link execution-task-link" aria-current={activeTask===task.id||undefined} onClick={()=>onTask(task)}>
             <span className="execution-task-title"><StateIcon size={14} aria-label={label}/><span>{task.title}</span></span>
-            <span className="execution-task-meta"><span className="execution-agent" title={[providerNames[provider]||provider,model||'—',effortName].join(' · ')}><ProviderIcon provider={provider} size={14}/><span>{providerNames[provider]||provider}</span><span className="execution-model" title={model|| (zh?'模型未上报':'Model unavailable')}>{model||'—'}</span><span className="execution-effort" title={zh?'推理强度':'Reasoning effort'}><Brain size={12}/>{effortName}</span></span><Metrics value={task} zh={zh}/></span>
+            <span className="execution-task-meta"><span className="execution-agent" title={[agentNames[agent]||agent,model||'—',effortName].join(' · ')}><AgentIcon agent={agent} size={14}/><span>{agentNames[agent]||agent}</span><span className="execution-model" title={model|| (zh?'模型未上报':'Model unavailable')}>{model||'—'}</span><span className="execution-effort" title={zh?'推理强度':'Reasoning effort'}><Brain size={12}/>{effortName}</span></span><Metrics value={task} zh={zh}/></span>
           </button>
           {state==='attention'&&<button className="execution-attention" onClick={()=>onAttention(task)}><Diamond size={12}/><span>{task.attention?.title||(task.status==='waiting_for_approval'?(zh?'查看确认事项':'Review request'):(zh?'回答问题':'Answer question'))}</span>{waiting!=null&&<span className="execution-wait" title={zh?'等待时长':'Waiting'}>{duration(waiting)}</span>}<ArrowRight size={13}/></button>}
         </div>;

@@ -17,7 +17,7 @@ const INITIAL_PROJECTS = [
   }
 ];
 
-export interface NamedProject { id: string; name: string; icon: string; workdir?: string | null; previewFolderName?: string; default_provider?:string; default_model?:string|null; default_worktree?:boolean }
+export interface NamedProject { id: string; name: string; icon: string; workdir?: string | null; previewFolderName?: string; default_agent?:string;default_provider_id?:string|null; default_model?:string|null; default_worktree?:boolean }
 export type Project = NamedProject | (typeof INITIAL_PROJECTS)[number];
 const key = 'cala.workspace.customProjects';
 

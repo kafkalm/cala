@@ -17,7 +17,7 @@ mod channels;
 mod email;
 mod events;
 mod feishu;
-mod model_connections;
+mod model_providers;
 mod orchestrations;
 mod pairing;
 mod peers;
@@ -132,16 +132,16 @@ pub fn router(app: Arc<App>) -> Router {
             "/v1/tasks/{id}/session/config",
             get(tasks::config).put(tasks::set_config),
         )
+        .route("/v1/agents", get(tasks::agents))
+        .route("/v1/agents/{id}/models", get(tasks::models))
         .route(
-            "/v1/model-connections",
-            get(model_connections::list).post(model_connections::create),
+            "/v1/providers",
+            get(model_providers::list).post(model_providers::create),
         )
         .route(
-            "/v1/model-connections/{id}",
-            axum::routing::patch(model_connections::update).delete(model_connections::remove),
+            "/v1/providers/{id}",
+            axum::routing::patch(model_providers::update).delete(model_providers::remove),
         )
-        .route("/v1/providers", get(providers))
-        .route("/v1/providers/{id}/models", get(tasks::models))
         .route(
             "/v1/projects/{id}",
             axum::routing::patch(workspace::settings),
@@ -189,6 +189,7 @@ pub fn router(app: Arc<App>) -> Router {
                     "/v1/device/codex-accounts/{id}/login",
                     post(accounts::login),
                 )
+                .route("/v1/providers/{id}/login", post(model_providers::login))
                 .route("/v1/connectors/slack/accounts", get(slack_accounts))
                 .route(
                     "/v1/connectors/slack/setup",

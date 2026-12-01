@@ -23,7 +23,7 @@ fn space_cards_survive_reopen_and_merge_parallel_intervals() -> Result<()> {
         event(
             &a,
             second,
-            "provider",
+            "agent.frame",
             json!({"method":method,"params":data}),
         )
     };

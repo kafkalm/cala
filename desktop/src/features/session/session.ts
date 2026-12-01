@@ -1,6 +1,6 @@
 import type {ExecutionMetrics} from '../topics/TopicExecutionCard';
 export interface Session extends ExecutionMetrics {
-  provider?:string;
+  agent?:string;
   model?:string;
   reasoning_effort?:string|null;
   attention?:{title:string;kind:string;since?:number};

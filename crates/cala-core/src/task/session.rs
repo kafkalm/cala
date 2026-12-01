@@ -36,7 +36,7 @@ impl Repository<'_> {
         self.1.notify_one();
         Ok(())
     }
-    pub fn provider(&self, id: &str, provider: &str) -> Result<()> {
+    pub fn bind_native_session(&self, id: &str, provider: &str) -> Result<()> {
         let c = self.0.lock().unwrap();
         let changed = c.execute("UPDATE sessions SET provider_id=?1 WHERE task_id=?2 AND (provider_id IS NULL OR provider_id=?1)", params![provider,id])?;
         anyhow::ensure!(
@@ -63,14 +63,16 @@ pub(crate) struct Session {
     pub access: String,
     pub reviewer: String,
     pub next_config: Option<serde_json::Value>,
-    pub connection_id: Option<String>,
+    pub provider_id: Option<String>,
     pub effective_config: Option<serde_json::Value>,
     pub id: String,
-    pub provider: String,
+    pub agent: String,
+    #[serde(skip_serializing)]
     pub account: String,
+    #[serde(skip_serializing)]
     pub next_account: Option<String>,
     pub auto_switch: bool,
     pub model: Option<String>,
-    pub provider_id: Option<String>,
+    pub native_session_id: Option<String>,
     pub active_turn_id: Option<String>,
 }

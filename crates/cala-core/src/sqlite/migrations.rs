@@ -51,6 +51,9 @@ const MIGRATIONS: &[Migration] = &[
     migration!(021, session_config),
     migration!(022, card_events),
     migration!(023, model_connections),
+    migration!(024, agent_names),
+    migration!(025, native_providers),
+    migration!(026, provider_adapter),
 ];
 
 impl Migration {

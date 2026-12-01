@@ -6,20 +6,20 @@ import type {Appearance} from '../../useAppearance';
 import {ChoicePicker} from '../../ui/ChoicePicker';
 import {AgentPicker,defaultAccess,type AgentSelection,type WorkspaceApi} from '../topics/AgentPicker';
 
-export type SettingsProject={id:string;name:string;workdir?:string|null;default_provider?:string;default_model?:string|null;default_worktree?:boolean};
-type Commander={provider:string;model?:string|null};
+export type SettingsProject={id:string;name:string;workdir?:string|null;default_agent?:string;default_provider_id?:string|null;default_model?:string|null;default_worktree?:boolean};
+type Commander={agent:string;model?:string|null};
 type Platform='feishu'|'slack';
 type Binding={project_id:string;account:string;kind:string;target:string;platform?:Platform};
 type Destination={account:string;target:string};
 const platforms:Platform[]=['feishu','slack'];
-const choice=(provider='codex',model?:string|null):AgentSelection=>({provider,model:model||undefined,autonomy:defaultAccess(provider)});
+const choice=(agent='codex',model?:string|null,provider?:string|null):AgentSelection=>({agent,provider_id:provider||undefined,model:model||undefined,access:defaultAccess(agent)});
 
 export function ProjectSettings({project,api,appearance,hostId='',deviceName,onSaved,allowedFeishuIds,allowedSlackIds,spaceId=''}:{
   project:SettingsProject;api:WorkspaceApi;appearance:Appearance;hostId?:string;deviceName?:string;
   onSaved?:()=>void|Promise<void>;allowedFeishuIds?:string[]|null;allowedSlackIds?:string[]|null;spaceId?:string;
 }){
   const zh=appearance.locale==='zh-CN',id=useId();
-  const [agent,setAgent]=useState(()=>choice(project.default_provider,project.default_model));
+  const [agent,setAgent]=useState(()=>choice(project.default_agent,project.default_model,project.default_provider_id));
   const [worktree,setWorktree]=useState(!!project.default_worktree);
   const [commander,setCommander]=useState<Commander|null>();
   const [commanderChoice,setCommanderChoice]=useState(()=>choice('gemini'));
@@ -31,12 +31,12 @@ export function ProjectSettings({project,api,appearance,hostId='',deviceName,onS
   const [saving,setSaving]=useState(false),[error,setError]=useState(''),[saved,setSaved]=useState(false),[notice,setNotice]=useState('');
   const savedCommander=useRef<Commander|null>(null);
   useEffect(()=>{
-    setAgent(choice(project.default_provider,project.default_model));setWorktree(!!project.default_worktree);
+    setAgent(choice(project.default_agent,project.default_model,project.default_provider_id));setWorktree(!!project.default_worktree);
   },[project.id,hostId]);
   useEffect(()=>{
     let current=true;
     setCommander(undefined);setDestinations(undefined);setCommanderError('');setMessageError('');setError('');setSaved(false);setNotice('');
-    api<Commander|null>('orchestrator',{id:project.id,hostId}).then(value=>{if(current){setCommander(value);savedCommander.current=value;setCommanderChoice(choice(value?.provider||'gemini',value?.model))}}).catch(e=>{if(current)setCommanderError(String(e))});
+    api<Commander|null>('orchestrator',{id:project.id,hostId}).then(value=>{if(current){setCommander(value);savedCommander.current=value;setCommanderChoice(choice(value?.agent||'gemini',value?.model))}}).catch(e=>{if(current)setCommanderError(String(e))});
     const catalog=hostId?Promise.all([accountApi<Account[]>('accounts'),accountApi<Account[]>('slackAccounts')]).then(([feishu,slack])=>({feishu,slack})):connections();
     const bindings=hostId?accountApi<Binding[]>('remoteChannels',{executor:hostId,project:project.id}):Promise.all([
       accountApi<{bindings:Binding[]}>('feishuBindings'),accountApi<{bindings:Binding[]}>('slackBindings'),accountApi<(Binding&{owner:string})[]>('externalChannels',{project:project.id})
@@ -51,9 +51,9 @@ export function ProjectSettings({project,api,appearance,hostId='',deviceName,onS
   async function save(e:React.FormEvent){
     e.preventDefault();if(saving)return;setSaving(true);setError('');setSaved(false);
     try{
-      await api('projectSettings',{id:project.id,hostId,default_provider:agent.provider,default_model:agent.model||null,default_worktree:worktree});
+      await api('projectSettings',{id:project.id,hostId,default_agent:agent.agent,default_provider_id:agent.provider_id,default_model:agent.model||null,default_worktree:worktree});
       if(commander!==undefined){
-        const config=commander?{provider:commanderChoice.provider,model:commanderChoice.model||null}:null;
+        const config=commander?{agent:commanderChoice.agent,model:commanderChoice.model||null}:null;
         if(JSON.stringify(config)!==JSON.stringify(savedCommander.current)){await api('setOrchestrator',{id:project.id,hostId,config});savedCommander.current=config}
       }
       if(destinations){
@@ -80,8 +80,8 @@ export function ProjectSettings({project,api,appearance,hostId='',deviceName,onS
       <label className="project-settings-toggle"><span>Worktree</span><input type="checkbox" role="switch" name="worktree" checked={worktree} onChange={e=>{setWorktree(e.target.checked);edit()}} disabled={saving}/></label>
     </section>
     <section className="project-settings-section project-commander-section">
-      <label className="project-settings-toggle"><span>Commander</span><input type="checkbox" role="switch" name="commander" aria-controls={id+'-commander'} checked={!!commander} disabled={saving||commander===undefined} onChange={e=>{setCommander(e.target.checked?{provider:commanderChoice.provider,model:commanderChoice.model}:null);edit()}}/></label>
-      {commander&&<div id={id+'-commander'}><AgentPicker label={zh?'指挥 Agent':'Commander Agent'} value={commanderChoice} onChange={value=>{setCommanderChoice(value);edit()}} api={api} hostId={hostId} locale={appearance.locale} hideAccess disabled={saving}/></div>}
+      <label className="project-settings-toggle"><span>Commander</span><input type="checkbox" role="switch" name="commander" aria-controls={id+'-commander'} checked={!!commander} disabled={saving||commander===undefined} onChange={e=>{setCommander(e.target.checked?{agent:commanderChoice.agent,model:commanderChoice.model}:null);edit()}}/></label>
+      {commander&&<div id={id+'-commander'}><AgentPicker label={zh?'指挥 Agent':'Commander Agent'} chooseProvider={false} value={commanderChoice} onChange={value=>{setCommanderChoice(value);edit()}} api={api} hostId={hostId} locale={appearance.locale} hideAccess disabled={saving}/></div>}
       {commander===undefined&&!commanderError&&<span className="project-settings-loading" role="status"><LoaderCircle size={15} className="spin"/>{zh?'加载中…':'Loading…'}</span>}
       {commanderError&&<div className="project-settings-load-error" role="alert"><span>{zh?'无法读取 Commander':'Could not load Commander'}</span><button type="button" title={commanderError} onClick={()=>setRetry(x=>x+1)}><RefreshCw size={15}/>{zh?'重试':'Retry'}</button></div>}
     </section>

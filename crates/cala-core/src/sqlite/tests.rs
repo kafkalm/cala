@@ -56,8 +56,8 @@ fn hierarchy_and_recovery_preserve_session() {
     let id = task(&db, "inspiration");
     let session = db.tasks().get_task(&id).unwrap().session.id.clone();
     db.tasks().claim(&id, None, false).unwrap();
-    db.tasks().provider(&id, "original").unwrap();
-    assert!(db.tasks().provider(&id, "different").is_err());
+    db.tasks().bind_native_session(&id, "original").unwrap();
+    assert!(db.tasks().bind_native_session(&id, "different").is_err());
     drop(db);
     let db = Db::open(&path, temp.path()).unwrap();
     db.tasks().recover().unwrap();
@@ -77,7 +77,7 @@ fn crash_expires_ambiguous_responses_and_keeps_provider_identity() {
     let db = Db::open(&path, temp.path()).unwrap();
     let id = task(&db, "inspiration");
     db.tasks().claim(&id, None, false).unwrap();
-    db.tasks().provider(&id, "thread").unwrap();
+    db.tasks().bind_native_session(&id, "thread").unwrap();
     db.tasks().active_turn(&id, "turn").unwrap();
     let request = db
         .tasks()
@@ -105,7 +105,7 @@ fn crash_expires_ambiguous_responses_and_keeps_provider_identity() {
         .is_err());
     let task = db.tasks().get_task(&id).unwrap();
     assert_eq!(task.status, "interrupted");
-    assert_eq!(task.session.provider_id.as_deref().unwrap(), "thread");
+    assert_eq!(task.session.native_session_id.as_deref().unwrap(), "thread");
     assert!(task.session.active_turn_id.is_none());
 }
 #[test]

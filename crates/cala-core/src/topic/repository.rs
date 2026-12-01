@@ -158,7 +158,10 @@ impl Repository<'_> {
                 Ok((
                     topic,
                     (r.get(7)?, r.get(10)?),
-                    provider.map(|provider| crate::project::Orchestrator { provider, model }),
+                    provider.map(|provider| crate::project::Orchestrator {
+                        agent: provider,
+                        model,
+                    }),
                 ))
             },
         )?;
@@ -177,20 +180,20 @@ impl Repository<'_> {
             let commander = commander.ok_or_else(|| {
                 anyhow::anyhow!("Configure a Project orchestrator before running this Topic")
             })?;
-            let provider = crate::providers::Provider::parse(&commander.provider)?;
+            let provider = crate::agents::AgentKind::parse(&commander.agent)?;
             let root = crate::task::repository::NewTask {
-                provider: provider.name(),
+                agent: provider.name(),
                 model: commander.model.as_deref(),
-                autonomy: provider.default_mode(),
+                access: provider.default_mode(),
                 reviewer: "user",
                 account: None,
-                connection_id: None,
+                provider_id: None,
                 ..worker
             };
             let task = root.insert(tx)?;
             tx.execute(
                 "INSERT INTO orchestration_roots(task_id,provider,model,autonomy,reviewer,account,connection_id) VALUES(?,?,?,?,?,?,?)",
-                params![task, worker.provider, worker.model, worker.autonomy,worker.reviewer,worker.account,worker.resolve_connection(tx)?],
+                params![task, worker.agent, worker.model, worker.access,worker.reviewer,worker.account,worker.resolve_connection(tx)?],
             )?;
             task
         } else {

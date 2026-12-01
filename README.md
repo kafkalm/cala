@@ -13,7 +13,7 @@ Desktop / mobile / messaging channels → one shared host
 
 ## Run
 
-Requires Rust stable and an installed, authenticated provider CLI. For Codex, use a current CLI with `app-server`, `thread/start`, `thread/resume`, `turn/start`, and `turn/steer` support (protocol checked against 0.167.0), plus an existing Codex login. Other provider protocols and limits are listed in [providers](docs/providers.md). Execution is currently supported on macOS/Linux. Windows process-tree handling is not implemented yet; Windows/iOS/Android clients remain planned.
+Requires Rust stable and an installed, authenticated Agent CLI. For Codex, use a current CLI with `app-server`, `thread/start`, `thread/resume`, `turn/start`, and `turn/steer` support (protocol checked against 0.167.0), plus an existing Codex login. Other Agent protocols and limits are listed in [Agent adapters](docs/agents.md). Execution is currently supported on macOS/Linux. Windows process-tree handling is not implemented yet; Windows/iOS/Android clients remain planned.
 
 ```sh
 cargo run -p cala-core
@@ -85,7 +85,7 @@ Use the returned topic ID:
 
 ```sh
 curl -H "Authorization: Bearer $CALA_TOKEN" -H 'Content-Type: application/json' \
-  -d '{"topic_id":"<topic-id>","title":"Propose a prototype","prompt":"Explore the idea and propose a small demo. Ask a specific question if human judgment is needed.","autonomy":"read-only"}' \
+  -d '{"topic_id":"<topic-id>","title":"Propose a prototype","prompt":"Explore the idea and propose a small demo. Ask a specific question if human judgment is needed.","access":"read-only"}' \
   http://127.0.0.1:4318/v1/tasks
 
 curl -X POST -H "Authorization: Bearer $CALA_TOKEN" \
@@ -94,14 +94,14 @@ curl -X POST -H "Authorization: Bearer $CALA_TOKEN" \
 
 Read results from `GET /v1/tasks/<task-id>` and `GET /v1/events?after=0`. Continue with `POST /v1/tasks/<task-id>/reply`, body `{"prompt":"Proceed with the first option"}`. Cala preserves both its own Session ID and the Codex thread ID.
 
-Tasks inherit their Space’s default provider (initially `codex`). Choose `claude`, `opencode`, or `gemini` to use another CLI; omit `autonomy` to use its default. `GET /v1/providers` lists adapter capabilities (not installation/login status).
+Tasks inherit their Project’s default Agent (initially `codex`). Choose `claude`, `opencode`, or `gemini` to use another CLI; omit `access` to use its default. `GET /v1/agents` lists adapter capabilities (not installation/login status).
 
 For Codex, `read-only` is the default sandbox; `workspace-write` enables workspace edits. Both use Codex's `on-request` approval policy with human review. Existing Codex configuration and authentication are loaded. Pending command/file/permission approvals and user questions appear in the shared API; respond from any authenticated client.
 
 The same app-server process serves successive turns. For Codex, while a task is running, `/reply` appends a message via `turn/steer`; `/steer` additionally checks an expected turn ID. `/stop` interrupts the active turn. See the API contract for request/response examples.
 See [API contract](docs/api.md), [product model](docs/product.md), and [architecture](docs/architecture.md).
 
-A Task can opt into a Git worktree and select a provider model. An orchestrated Task lets a commander delegate work through a tool. Each assignment creates a peer Task in the current Topic, and rework continues the same worker Session. Switching providers carries Task history into a fresh native conversation. See the [orchestration API](docs/api.md#commander-and-worker).
+A Task can opt into a Git worktree and select a provider model. An orchestrated Task lets a commander delegate work through a tool. Each assignment creates a peer Task in the current Topic, and rework continues the same worker Session. Switching Agents carries Task history into a fresh native conversation. See the [orchestration API](docs/api.md#commander-and-worker).
 
 ## Checks
 

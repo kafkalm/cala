@@ -1,5 +1,5 @@
 use super::{values, App};
-use crate::providers::{Agent, Provider};
+use crate::agents::{Agent, AgentKind};
 use anyhow::{ensure, Context, Result};
 use rusqlite::params;
 use serde::Deserialize;
@@ -25,19 +25,26 @@ async fn decide(
     let (provider, model, account,connection):(String,Option<String>,String,Option<String>)=app.db.0.lock().unwrap().query_row(
         "SELECT p.default_provider,p.default_model,COALESCE(a.account,(SELECT id FROM codex_accounts ORDER BY priority,id LIMIT 1)),p.default_connection_id FROM projects p LEFT JOIN project_accounts a ON a.project_id=p.id WHERE p.id=?",
         [project_id],|r|Ok((r.get(0)?,r.get(1)?,r.get(2)?,r.get(3)?)))?;
-    let kind = Provider::parse(&provider)?;
+    let kind = AgentKind::parse(&provider)?;
     let service = connection
         .as_deref()
-        .map(|id| crate::providers::connections::Service::load(app, id, kind))
+        .filter(|id| !crate::model_providers::native(id))
+        .map(|id| crate::model_providers::Service::load(app, id, kind))
         .transpose()?;
     let model = model.or_else(|| {
         service
             .as_ref()
-            .filter(|s| s.kind == "openrouter")
+            .filter(|s| s.adapter == "openrouter")
             .map(|_| "openrouter/auto".to_owned())
     });
-    let env = if kind == Provider::Codex && service.is_none() {
-        crate::providers::accounts::profile_env(app, &account)
+    let env = if kind == AgentKind::Codex && service.is_none() {
+        crate::agents::accounts::profile_env(
+            app,
+            connection
+                .as_deref()
+                .and_then(crate::model_providers::codex_account)
+                .unwrap_or(&account),
+        )
     } else {
         vec![]
     };

@@ -1,6 +1,6 @@
 use crate::{
-    providers::stdio::RpcRejected,
-    providers::{Agent, Provider},
+    agents::stdio::RpcRejected,
+    agents::{Agent, AgentKind},
     App,
 };
 use anyhow::{anyhow, bail, Context, Result};
@@ -44,6 +44,7 @@ struct Session {
     pending: HashMap<String, Pending>,
     started: Option<Instant>,
     summary: String,
+    thread_config: Value,
     selected_model: Option<String>,
     reset_at: Option<i64>,
 }
@@ -99,7 +100,7 @@ async fn serve(
     exhausted: &mut HashMap<String, Option<i64>>,
 ) -> Result<crate::task::handoff::Work> {
     let task_data = app.db.tasks().get_task(&task)?;
-    let kind = Provider::parse(&task_data.session.provider)?;
+    let kind = AgentKind::parse(&task_data.session.agent)?;
     let project_dir = cwd.clone();
     let cwd = match &task_data.worktree {
         Some(tree) => crate::worktree::prepare(&cwd, tree).await?,
@@ -107,14 +108,15 @@ async fn serve(
     };
     let service = task_data
         .session
-        .connection_id
+        .provider_id
         .as_deref()
-        .map(|id| crate::providers::connections::Service::load(&app, id, kind))
+        .filter(|id| !crate::model_providers::native(id))
+        .map(|id| crate::model_providers::Service::load(&app, id, kind))
         .transpose()?;
     let model = task_data.session.model.as_deref().or_else(|| {
         service
             .as_ref()
-            .filter(|s| s.kind == "openrouter")
+            .filter(|s| s.adapter == "openrouter")
             .map(|_| "openrouter/auto")
     });
     let commander = task_data.orchestrate && app.db.root_flow(&task)?.is_some();
@@ -126,8 +128,8 @@ async fn serve(
         provider.as_deref(),
         model,
         Some(bridge.config.clone()),
-        if kind == Provider::Codex && service.is_none() {
-            crate::providers::accounts::profile_env(&app, &task_data.session.account)
+        if kind == AgentKind::Codex && service.is_none() {
+            crate::agents::accounts::profile_env(&app, &task_data.session.account)
         } else {
             vec![]
         },
@@ -160,7 +162,7 @@ async fn serve(
     if let Some(id) = provider {
         anyhow::ensure!(thread == id, "Provider resumed a different thread");
     }
-    if kind == Provider::Codex {
+    if kind == AgentKind::Codex {
         let actual = result["approvalsReviewer"].as_str();
         anyhow::ensure!(
             actual.is_none_or(|v| v == opened.reviewer
@@ -188,7 +190,9 @@ async fn serve(
     }
     let mut effective = json!(opened);
     effective["model"] = json!(selected_model);
-    app.db.tasks().provider(&task, &thread)?;
+    effective["reasoning_effort"] =
+        json!(crate::agents::reported::label(&result["reasoningEffort"]));
+    app.db.tasks().bind_native_session(&task, &thread)?;
     app.db.0.lock().unwrap().execute(
         "UPDATE sessions SET effective_config=? WHERE task_id=?",
         rusqlite::params![effective.to_string(), task],
@@ -196,7 +200,7 @@ async fn serve(
     app.db.tasks().event(
         &task,
         "session.ready",
-        json!({"thread_id":thread,"provider":kind.name(),"model":model,"cwd":cwd,"configuration":effective,"capabilities":rpc.capabilities()}),
+        json!({"thread_id":thread,"agent":kind.name(),"model":model,"cwd":cwd,"configuration":effective,"capabilities":rpc.capabilities()}),
     )?;
     let mut session = Session {
         app,
@@ -207,6 +211,7 @@ async fn serve(
         pending: HashMap::new(),
         started: None,
         summary: String::new(),
+        thread_config: effective,
         selected_model,
         reset_at: None,
     };
@@ -228,13 +233,13 @@ async fn serve(
                 if frame["method"]=="account/rateLimits/updated" {
                     let limits=&frame["params"]["rateLimits"];
                     if limits["limitId"].as_str().is_none_or(|id|id=="codex"){
-                        if let Some(time)=crate::providers::accounts::resets_at(limits){session.reset_at=Some(time);}
+                        if let Some(time)=crate::agents::accounts::resets_at(limits){session.reset_at=Some(time);}
                     }
                 }
                 let turn=&frame["params"]["turn"];
-                let limited=service.is_none() && kind==Provider::Codex && frame["method"]=="turn/completed" && frame["params"]["threadId"]==session.thread && session.turn.is_some() && turn["id"].as_str()==session.turn.as_deref() && turn["status"]=="failed" && turn["error"]["codexErrorInfo"]=="usageLimitExceeded";
+                let limited=service.is_none() && kind==AgentKind::Codex && frame["method"]=="turn/completed" && frame["params"]["threadId"]==session.thread && session.turn.is_some() && turn["id"].as_str()==session.turn.as_deref() && turn["status"]=="failed" && turn["error"]["codexErrorInfo"]=="usageLimitExceeded";
                 if limited {
-                    session.app.db.tasks().event(&session.task,"provider",frame.clone())?;
+                    session.app.db.tasks().event(&session.task,"agent.frame",frame.clone())?;
                     if let Some(work)=session.usage_limit(exhausted).await?{return Ok(work)}
                     continue;
                 }
@@ -251,10 +256,10 @@ async fn serve(
                     }
                     Action::Start(prompt)=>{
                         let current=session.app.db.tasks().get_task(&session.task)?;
-                        if crate::task::config::Config::current(&current)!=opened || current.session.provider_id.as_deref()!=Some(&session.thread)
-                            || current.session.connection_id.as_deref().map(|id|crate::providers::connections::Service::load(&session.app,id,kind)).transpose()? != service {
+                        if crate::task::config::Config::current(&current)!=opened || current.session.native_session_id.as_deref()!=Some(&session.thread)
+                            || current.session.provider_id.as_deref().filter(|id| !crate::model_providers::native(id)).map(|id|crate::model_providers::Service::load(&session.app,id,kind)).transpose()? != service {
                             session.rpc.terminate().await?;
-                            return Ok((project_dir.clone(),prompt,current.autonomy,current.session.provider_id));
+                            return Ok((project_dir.clone(),prompt,current.access,current.session.native_session_id));
                         }
                         session.start(prompt,commander).await
                     },
@@ -281,8 +286,8 @@ async fn serve(
         }
     }
 }
-fn quota_rejection(provider: Provider, error: &anyhow::Error) -> bool {
-    provider == Provider::Codex
+fn quota_rejection(provider: AgentKind, error: &anyhow::Error) -> bool {
+    provider == AgentKind::Codex
         && error.downcast_ref::<RpcRejected>().is_some_and(|e| {
             e.0["data"]["codexErrorInfo"] == "usageLimitExceeded"
                 || e.0["data"]["code"] == "usage_limit_reached"
@@ -295,7 +300,7 @@ impl Session {
     ) -> Result<Option<crate::task::handoff::Work>> {
         let task = self.app.db.tasks().get_task(&self.task)?;
         exhausted.insert(task.session.account.clone(), self.reset_at);
-        if let Some(change) = crate::providers::accounts::fallback(
+        if let Some(change) = crate::agents::accounts::fallback(
             &self.app,
             &task,
             self.selected_model.as_deref(),
@@ -333,7 +338,7 @@ impl Session {
         if let Some(records) = self.app.db.tasks().handoff(&self.task)? {
             let guide="Earlier session history follows. Use read_session_history for omitted records. Check the workspace before repeating interrupted actions.";
             let mut injected = false;
-            if self.rpc.kind == Provider::Codex {
+            if self.rpc.kind == AgentKind::Codex {
                 let mut items = vec![
                     json!({"type":"message","role":"user","content":[{"type":"input_text","text":guide}]}),
                 ];
@@ -395,6 +400,10 @@ impl Session {
                     .as_str()
                     .context("Missing active turn ID")?
                     .to_owned();
+                if self.rpc.kind == AgentKind::Codex {
+                    // A model/rerouted report describes only the preceding turn.
+                    self.persist_report(&self.thread_config)?;
+                }
                 self.app.db.tasks().active_turn(&self.task, &turn)?;
                 self.app.db.tasks().event(
                     &self.task,
@@ -449,18 +458,14 @@ impl Session {
                     .get(&request)
                     .ok_or_else(|| client("Request already answered or expired"))?;
                 let public_reply = response.get("kind").and(Some(&response));
-                let response = crate::providers::interaction::decode(
-                    &pending.method,
-                    &pending.params,
-                    &response,
-                )
-                .map_err(|e| client(&e.to_string()))?;
+                let response =
+                    crate::agents::interaction::decode(&pending.method, &pending.params, &response)
+                        .map_err(|e| client(&e.to_string()))?;
                 let wire_response =
-                    crate::providers::response(&pending.method, &pending.params, &response)
+                    crate::agents::response(&pending.method, &pending.params, &response)
                         .map_err(|e| client(&e.to_string()))?;
                 let rpc_id = pending.rpc_id.clone();
-                let private =
-                    crate::providers::interaction::secret(&pending.method, &pending.params);
+                let private = crate::agents::interaction::secret(&pending.method, &pending.params);
                 let public_reply = public_reply.filter(|_| !private);
                 let response = if private {
                     json!({"redacted":true})
@@ -488,6 +493,14 @@ impl Session {
             }
         }
     }
+    fn persist_report(&self, config: &Value) -> Result<()> {
+        self.app.db.0.lock().unwrap().execute(
+            "UPDATE sessions SET effective_config=? WHERE task_id=? AND provider_id=?",
+            rusqlite::params![config.to_string(), self.task, self.thread],
+        )?;
+        Ok(())
+    }
+
     async fn frame(&mut self, frame: Value) -> Result<()> {
         let method = frame["method"]
             .as_str()
@@ -540,10 +553,23 @@ impl Session {
         if params.get("threadId").is_some_and(|id| id != &self.thread) {
             return Ok(());
         }
+        if let Some((model, effort)) =
+            crate::agents::reported::update(self.rpc.kind, method, params, self.turn.as_deref())
+        {
+            let mut reported = self.thread_config.clone();
+            if let Some(model) = model {
+                reported["model"] = json!(model);
+            }
+            reported["reasoning_effort"] = json!(effort);
+            self.persist_report(&reported)?;
+            if method != "model/rerouted" {
+                self.thread_config = reported;
+            }
+        }
         self.app
             .db
             .tasks()
-            .event(&self.task, "provider", frame.clone())?;
+            .event(&self.task, "agent.frame", frame.clone())?;
         if method == "serverRequest/resolved" {
             let request = self
                 .pending

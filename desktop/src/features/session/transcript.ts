@@ -1,4 +1,4 @@
-export interface SessionTask {id:string;topic_id:string;title:string;prompt?:string;status:string;session:{id?:string;provider:string;model?:string;reasoning_effort?:string|null;active_turn_id?:string;effective_config?:{provider:string;model?:string|null;reasoning_effort?:string|null}|null}}
+export interface SessionTask {id:string;topic_id:string;title:string;prompt?:string;status:string;session:{id?:string;agent:string;model?:string;reasoning_effort?:string|null;active_turn_id?:string;effective_config?:{agent:string;model?:string|null;reasoning_effort?:string|null}|null}}
 export interface SessionEvent {id:number;task_id:string;kind:string;payload:any}
 export interface FilePatch {path:string;diff:string}
 export interface ChatEntry {
@@ -29,7 +29,7 @@ export function transcript(events:SessionEvent[], task:SessionTask):ChatEntry[]{
       put({id:'receipt-'+p.id,kind:'receipt',status:r.kind==='approval'||request?.interaction?.kind==='question'?'answered':rejected?'declined':answer?'answered':'approved',text:answer||request?.interaction?.actions?.find((a:any)=>a.id===r.action_id)?.label||request?.params?.command||request?.params?.reason||''});
     }else if(event.kind==='file.opened'){
       put({id,kind:p.mime_type?.startsWith('image/')?'image':'file',text:'',path:p.path,title:p.path?.split('/').at(-1)});
-    }else if(event.kind==='provider'){
+    }else if(event.kind==='agent.frame'){
       const params=p.params||{},item=params.item,method=p.method||'',turn=params.turnId||'turn';
       const key=turn+'-'+(item?.id||params.itemId||id);
       if(method==='item/agentMessage/delta')append('message-'+key,params.delta||'');

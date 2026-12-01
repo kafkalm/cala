@@ -62,7 +62,7 @@ function Board({space,spaces,select,reload}:{space:Space;spaces:Space[];select:(
   const [snapshot,setSnapshot]=useState<Snapshot>(),[error,setError]=useState('');
   const [editor,setEditor]=useState(''),[input,setInput]=useState(''),[busy,setBusy]=useState(false);
   const [icon,setIcon]=useState('🏝️');
-  const [taskAgent,setTaskAgent]=useState<AgentSelection>({provider:'codex',autonomy:'read-only'});
+  const [taskAgent,setTaskAgent]=useState<AgentSelection>({agent:'codex',access:'read-only'});
   const [accounts,setAccounts]=useState<Named[]>([]);
   const [activeTask,setActiveTask]=useState('');
   const [attentionVisit,setAttentionVisit]=useState(0);
@@ -104,7 +104,7 @@ function Board({space,spaces,select,reload}:{space:Space;spaces:Space[];select:(
   function showProject(id:string){setScope(id);setTopic('');setActiveTask('');setView('KANBAN');}
   async function addProject(p:NamedProject){
     const saved=await host<Named>('project',{space_id:space.id,name:p.name,workdir:p.workdir});
-    await host('projectSettings',{id:saved.id,default_provider:p.default_provider,default_model:p.default_model||null,default_worktree:p.default_worktree||false});await refresh();return saved.id;
+    await host('projectSettings',{id:saved.id,default_agent:p.default_agent,default_provider_id:p.default_provider_id,default_model:p.default_model||null,default_worktree:p.default_worktree||false});await refresh();return saved.id;
   }
   const cards:BoardCard[]=topics.map(item=>item.presentation || ({id:item.id,title:item.title,project:item.project_id,column:stage(tasks.filter(k=>k.topic_id===item.id)),type:'TOPIC',summaryKey:'spaceQueued',timestampKey:'timestamp5',sessions:[]}));
   const filteredCards=cards.filter(card=>scope==='ALL'||topics.find(item=>item.id===card.id)?.project_id===projectId);
@@ -162,7 +162,7 @@ function Board({space,spaces,select,reload}:{space:Space;spaces:Space[];select:(
             return <TopicExecutionCard key={card.id} title={card.titleKey?t(card.titleKey):card.title} project={project?.name||item.project_id}
               device={item.device||{name:executionHost||(appearance.locale==='zh-CN'?'本机':'This device')}} metrics={item}
               tasks={sessionTasks(item,tasks.filter(k=>k.topic_id===card.id),t)} activeTask={activeTask} zh={appearance.locale==='zh-CN'} snapshotAt={snapshot.snapshot_at}
-              onAttention={task=>{setAttentionVisit(n=>n+1);openTask(card.id,task.id)}} onTask={task=>openTask(card.id,task.id)} onAdd={()=>{setTopic(card.id);setTaskAgent({provider:project?.default_provider||'codex',model:project?.default_model||undefined,autonomy:'read-only'});edit('task')}}/>;
+              onAttention={task=>{setAttentionVisit(n=>n+1);openTask(card.id,task.id)}} onTask={task=>openTask(card.id,task.id)} onAdd={()=>{setTopic(card.id);setTaskAgent({agent:project?.default_agent||'codex',provider_id:project?.default_provider_id||undefined,model:project?.default_model||undefined,access:'read-only'});edit('task')}}/>;
           }}/>}
         {selected&&selectedTask&&view==='KANBAN'&&<SessionPage key={selectedTask.id} appearance={appearance} topic={selected}
           project={projects.find(p=>p.id===selected.project_id)?.name||selected.project_id}

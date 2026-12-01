@@ -27,7 +27,7 @@ The Task's logical Session ID, provider thread ID, active turn ID and approval r
 
 ## Protocol
 
-The sequence below is Codex-specific. [Provider adapters](providers.md) documents the other protocols. ACP prompt responses arrive at completion, so the actor keeps handling notifications and approvals while the prompt RPC remains outstanding. Claude results and ACP completion responses become common lifecycle frames.
+The sequence below is Codex-specific. [Agent adapters](agents.md) documents the other protocols. ACP prompt responses arrive at completion, so the actor keeps handling notifications and approvals while the prompt RPC remains outstanding. Claude results and ACP completion responses become common lifecycle frames.
 
 1. Spawn `codex app-server --listen stdio://` with piped stdin/stdout/stderr.
 2. `initialize` → `initialized`.

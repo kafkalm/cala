@@ -77,7 +77,7 @@ for line in sys.stdin:
     elif method in ('session/new','session/load'):
         server=next(iter(req['params']['mcpServers']),None)
         session=req['params'].get('sessionId',str(uuid.uuid4()))
-        reply(req,{} if method=='session/load' else {'sessionId':session})
+        reply(req,{'sessionId':session,'configOptions':[{'category':'thought_level','type':'select','currentValue':'deep'}]})
     elif method=='session/set_model':
         assert req['params']['sessionId']==session
         model=req['params']['modelId']
@@ -89,6 +89,9 @@ for line in sys.stdin:
             prompt=blocks[0]['text']
         else:
             blocks=[] if claude else req['params']['prompt']
+        if claude and model=='fixture-claude':
+            send({'type':'system','subtype':'init','session_id':session,'model':model,'effort':'high'})
+            send({'type':'system','subtype':'init','session_id':session,'parent_tool_use_id':'child','effort':'low'})
         if prompt.startswith('fixture-media'):
             if claude:assert blocks[1]['source']=={'type':'base64','media_type':'image/png','data':'dGVzdA=='}
             elif args==['acp']:assert blocks[1]=={'type':'image','mimeType':'image/png','data':'dGVzdA=='}
