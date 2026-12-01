@@ -102,9 +102,12 @@ async fn serve(
     let task_data = app.db.tasks().get_task(&task)?;
     let kind = AgentKind::parse(&task_data.session.agent)?;
     let project_dir = cwd.clone();
-    let cwd = match &task_data.worktree {
-        Some(tree) => crate::worktree::prepare(&cwd, tree).await?,
-        None => cwd,
+    let (cwd, checkout) = match &task_data.worktree {
+        Some(tree) => {
+            let (cwd, checkout) = app.worktrees.prepare(&cwd, tree).await?;
+            (cwd, Some(checkout))
+        }
+        None => (cwd, None),
     };
     let service = task_data
         .session
@@ -257,7 +260,8 @@ async fn serve(
                     }
                     Action::Start(prompt)=>{
                         let current=session.app.db.tasks().get_task(&session.task)?;
-                        if crate::task::config::Config::current(&current)!=opened || current.session.native_session_id.as_deref()!=Some(&session.thread)
+                        let retired=match &checkout {Some(c)=>c.retired().await,None=>false};
+                        if retired || crate::task::config::Config::current(&current)!=opened || current.session.native_session_id.as_deref()!=Some(&session.thread)
                             || current.session.provider_id.as_deref().filter(|id| !crate::model_providers::native(id)).map(|id|crate::model_providers::Service::load(&session.app,id,kind)).transpose()? != service {
                             session.rpc.terminate().await?;
                             return Ok((project_dir.clone(),prompt,current.access,current.session.native_session_id));

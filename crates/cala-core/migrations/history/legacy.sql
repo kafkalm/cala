@@ -23,4 +23,5 @@ UNION ALL SELECT 21 WHERE EXISTS (SELECT 1 FROM pragma_table_info('sessions') WH
 UNION ALL SELECT 23 WHERE EXISTS (SELECT 1 FROM sqlite_schema WHERE name='model_connections')
 UNION ALL SELECT 25 WHERE EXISTS (SELECT 1 FROM sqlite_schema WHERE name='project_provider')
 UNION ALL SELECT 26 WHERE EXISTS (SELECT 1 FROM pragma_table_info('model_connections') WHERE name='adapter')
-UNION ALL SELECT 29 WHERE EXISTS (SELECT 1 FROM pragma_table_info('topics') WHERE name='archived_at');
+UNION ALL SELECT 29 WHERE EXISTS (SELECT 1 FROM pragma_table_info('topics') WHERE name='archived_at')
+UNION ALL SELECT 30 WHERE EXISTS (SELECT 1 FROM pragma_table_info('topics') WHERE name='worktree_activity_at');
