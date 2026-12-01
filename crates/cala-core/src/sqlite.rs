@@ -36,6 +36,7 @@ impl Db {
         for agent in crate::agents::AgentKind::ALL {
             tx.execute("INSERT INTO model_connections(id,name,adapter,base_url) VALUES(?,'Default login','native','') ON CONFLICT(id) DO NOTHING", [format!("native-{}", agent.name())])?;
         }
+        tx.execute_batch("CREATE INDEX IF NOT EXISTS session_compact_by_task ON events(task_id,id) WHERE kind='session.compact'")?;
         tx.commit()?;
         conn.execute_batch("PRAGMA journal_mode=WAL")?;
         Ok(Self(

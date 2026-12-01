@@ -86,6 +86,16 @@ for line in sys.stdin:
         respond(req, {'thread': {'id': thread, 'turns':[]}, 'model':model, 'reasoningEffort':'xhigh', 'approvalPolicy':params['approvalPolicy'],
                       'approvalsReviewer':params['approvalsReviewer'], 'sandbox':{'type':{'read-only':'readOnly','workspace-write':'workspaceWrite','danger-full-access':'dangerFullAccess'}[params['sandbox']]}})
         event('fixture/runtime', {'pid':os.getpid(), 'resumed':method=='thread/resume'})
+    elif method == 'thread/compact/start':
+        assert params=={'threadId':thread} and turn is None
+        compact_turn=str(uuid.uuid4())
+        respond(req,{})
+        event('turn/started',{'threadId':thread,'turn':{'id':compact_turn,'status':'inProgress'}})
+        time.sleep(.5)
+        failed=prompt=='fail compact'
+        if not failed:
+            event('item/completed',{'threadId':thread,'turnId':compact_turn,'item':{'id':'c','type':'contextCompaction'}})
+        event('turn/completed',{'threadId':thread,'turn':{'id':compact_turn,'status':'failed' if failed else 'completed','error':{'message':'fixture failure'} if failed else None}})
     elif method == 'thread/inject_items':
         assert params['threadId']==thread
         if os.environ.get('CALA_TEST_ACCOUNT_HANDOFF'):

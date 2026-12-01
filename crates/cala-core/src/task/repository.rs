@@ -150,6 +150,7 @@ impl Repository<'_> {
         reply: Option<&str>,
         dispatch: bool,
     ) -> Result<super::handoff::Work> {
+        super::compact::ensure_idle(tx, id)?;
         let (workdir,prompt,status,provider): (String,String,String,Option<String>) = tx.query_row("SELECT p.workdir,COALESCE((SELECT prompt FROM session_switches WHERE task_id=t.id AND state IN ('prepared','injected') LIMIT 1),t.prompt),t.status,s.provider_id FROM tasks t JOIN topics o ON o.id=t.topic_id JOIN projects p ON p.id=o.project_id JOIN sessions s ON s.task_id=t.id WHERE t.id=?1", [id], |r| Ok((r.get(0)?,r.get(1)?,r.get(2)?,r.get(3)?)))?;
         anyhow::ensure!(
             !tx.query_row(
@@ -230,6 +231,7 @@ impl Repository<'_> {
     pub(crate) fn recover(&self) -> Result<()> {
         let mut conn = self.0.lock().unwrap();
         let tx = conn.transaction()?;
+        super::compact::recover(&tx)?;
         // A write may have reached the old CLI before it died. Never replay its RPC.
         tx.execute("INSERT INTO events(task_id,kind,payload) SELECT task_id,'request.expired',json_object('id',id) FROM requests WHERE status='answering'", [])?;
         tx.execute(

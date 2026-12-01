@@ -1,0 +1,80 @@
+//! Manual compaction is a maintenance operation on an idle native conversation.
+use crate::task::repository::Repository;
+use anyhow::Result;
+use rusqlite::{params, Connection, OptionalExtension};
+use serde_json::{json, Value};
+
+fn latest(c: &Connection, id: &str) -> Result<Value> {
+    let raw: Option<String> = c.query_row(
+        "SELECT payload FROM events WHERE task_id=? AND kind='session.compact' ORDER BY id DESC LIMIT 1",
+        [id], |r| r.get(0)
+    ).optional()?;
+    Ok(raw
+        .map(|s| serde_json::from_str(&s))
+        .transpose()?
+        .unwrap_or(Value::Null))
+}
+
+pub(crate) fn ensure_idle(c: &Connection, id: &str) -> Result<()> {
+    anyhow::ensure!(
+        latest(c, id)?["status"] != "running",
+        "Session compaction in progress"
+    );
+    Ok(())
+}
+
+pub(crate) fn record(c: &Connection, id: &str, operation: &Value) -> Result<()> {
+    c.execute(
+        "INSERT INTO events(task_id,kind,payload) VALUES(?,'session.compact',?)",
+        params![id, operation.to_string()],
+    )?;
+    Ok(())
+}
+
+pub(crate) fn view(c: &Connection, id: &str, live: bool) -> Result<Value> {
+    let task = Repository::task_on(c, id)?;
+    let last = latest(c, id)?;
+    let supported = task.session.agent == "codex";
+    let reason = if !supported {
+        Some("unsupported")
+    } else if last["status"] == "running" {
+        Some("compacting")
+    } else if matches!(task.status.as_str(), "needs_input" | "waiting_for_approval") {
+        Some("waiting_for_user")
+    } else if task.status == "running" {
+        Some("running")
+    } else if task.session.native_session_id.is_none() {
+        Some("no_session")
+    } else if !live {
+        Some("session_offline")
+    } else if c.query_row(
+        "SELECT EXISTS(SELECT 1 FROM session_switches WHERE task_id=? AND state='pending')",
+        [id],
+        |r| r.get::<_, bool>(0),
+    )? {
+        Some("switch_pending")
+    } else {
+        None
+    };
+    Ok(
+        json!({"supported":supported,"can_compact":reason.is_none(),"reason":reason,"operation":last}),
+    )
+}
+
+pub(crate) fn fail_pending(c: &Connection, id: &str, error: &str) -> Result<()> {
+    let mut op = latest(c, id)?;
+    if op["status"] == "running" {
+        op["status"] = json!("failed");
+        op["error"] = json!(error);
+        record(c, id, &op)?;
+    }
+    Ok(())
+}
+
+pub(crate) fn recover(c: &Connection) -> Result<()> {
+    c.execute("INSERT INTO events(task_id,kind,payload)
+        SELECT task_id,'session.compact',json_set(payload,'$.status','failed','$.error','Core restarted before completion was confirmed')
+        FROM events WHERE id IN (SELECT max(id) FROM events WHERE kind='session.compact' GROUP BY task_id)
+        AND payload->>'$.status'='running'",[])?;
+    Ok(())
+}

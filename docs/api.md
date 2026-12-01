@@ -529,6 +529,29 @@ Example fields from two rows:
 
 For an open Task, `GET /v1/tasks/{id}` returns `session.context_usage`, for example `{"used_tokens":32000,"limit_tokens":200000,"remaining_percent":89}`. Null means the current native conversation has no usable sample. Render the integer `remaining_percent` supplied by Core (0–100), or null when capacity is unknown. The example uses Codex. Claude and ACP report 84% for the same counts. See [Agent context measurements](agents.md#native-session-context) for the per-Agent semantics.
 
+#### Manual context compaction
+
+`GET /v1/agents` advertises `capabilities.manual_compact`. Core currently supports Codex via its native app-server `thread/compact/start`. Claude and ACP adapters report false.
+
+Read `GET /v1/tasks/{id}/session/compact` when opening the context usage control or reconnecting. It returns availability and the latest durable operation for this Task:
+
+```json
+{"supported":true,"can_compact":true,"reason":null,"operation":{"id":"be0c95ff-f094-4ac8-9774-b735a4548922","status":"succeeded","error":null}}
+```
+
+An idle, resident native session can compact. Before the first request, `operation` is null. When unavailable, `reason` is one of `unsupported`, `compacting`, `waiting_for_user`, `running`, `no_session`, `session_offline` or `switch_pending`. Active work and unanswered requests keep their state.
+
+Send `POST /v1/tasks/{id}/session/compact` with an empty body and a UUID in the `Idempotency-Key` header. The accepted response is the operation:
+
+```json
+{"id":"be0c95ff-f094-4ac8-9774-b735a4548922","status":"running","error":null}
+```
+
+Reuse the key on transport retries. The mutation receipt replays the accepted result. A simultaneous retry can receive HTTP 202 with the receipt still pending. Read the GET endpoint for the current result (`running`, `succeeded`, or `failed` with an error string). A distinct request while unavailable returns HTTP 409 with the reason; a full control queue returns `session_busy`. A client disconnect leaves compaction running. If Core restarts before native completion is confirmed, the operation becomes failed. After success, the old context sample is cleared until the Agent reports a fresh measurement.
+
+Paired devices use the same GET/POST under `/v1/hosts/{host_id}/tasks/{id}/session/compact`. CLI equivalents are `cala task compact <id>` and `cala task compact-status <id>`.
+
+
 
 ### Workspace Monitor telemetry
 

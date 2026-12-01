@@ -81,6 +81,12 @@ const ROUTES: &[Route] = &[
     Route("topic start", "POST", "/v1/topics/start"),
     Route("topic run", "POST", "/v1/topics/{topic}/run"),
     Route("task create", "POST", "/v1/tasks"),
+    Route("task compact", "POST", "/v1/tasks/{task}/session/compact"),
+    Route(
+        "task compact-status",
+        "GET",
+        "/v1/tasks/{task}/session/compact",
+    ),
     Route("task get", "GET", "/v1/tasks/{task}"),
     Route("task run", "POST", "/v1/tasks/{task}/run"),
     Route("provider usage", "GET", "/v1/providers/usage"),
@@ -374,7 +380,9 @@ async fn main() -> Result<()> {
             path.push_str(&format!("?after={}", after.parse::<u64>()?));
         }
     }
-    if path.starts_with("/v1/hosts/") && method != Method::GET {
+    if (path.starts_with("/v1/hosts/") && method != Method::GET)
+        || matches!(words.as_slice(), ["task", "compact", _])
+    {
         key = Some(key.unwrap_or_else(uuid::Uuid::new_v4));
     }
     if let Some(id) = key {

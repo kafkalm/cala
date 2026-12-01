@@ -1,4 +1,5 @@
 pub(crate) mod agent_choice;
+pub(crate) mod compact;
 pub(crate) mod config;
 pub(crate) mod handoff;
 mod recovery;
