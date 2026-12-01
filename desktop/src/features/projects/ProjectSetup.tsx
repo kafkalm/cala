@@ -39,7 +39,7 @@ export function ProjectSetup({appearance, onCreate, close}: {
   const [error,setError]=useState('');
   const [saving,setSaving]=useState(false);
   const [name, setName] = useState('');
-  const [selection,setSelection]=useState<AgentSelection>({agent:'codex',access:'read-only'});
+  const [selection,setSelection]=useState<AgentSelection>({agent:'codex'});
   const [worktree,setWorktree]=useState(false);
   const api=<T,>(op:string,args?:unknown)=>window.calaSpaces?window.calaSpaces<T>(op,args):previewWorkspace<T>(op,args);
   const [icon, setIcon] = useState('📁');

@@ -5,9 +5,10 @@ import {OpenAIIcon,ClaudeIcon} from '../../ui/AgentBrandIcons';
 import type {Locale} from '../../i18n';
 
 export type WorkspaceApi=<T>(action:string,args?:unknown)=>Promise<T>;
-export type AgentSelection={agent:string;provider_id?:string;model?:string;access:string};
+export type AgentSelection={agent:string;provider_id?:string;model?:string;permission_mode?:string};
+export const permissionLabels:Record<string,string>={ask_for_approval:"Ask for approval",approve_for_me:"Approve for me",full_access:"Full access"};
 export const agentNames:Record<string,string>={codex:'Codex',claude:'Claude',opencode:'OpenCode',gemini:'Gemini'};
-export const defaultAccess=(agent:string)=>agent==='codex'?'read-only':'supervised';
+type AgentAccess={id:string;defaults:{permission_mode:string};capabilities:{permission_modes:string[]}};
 export function AgentIcon({agent,size=20}:{agent:string;size?:number}){
   const id=useId();
   if(agent==='codex')return <OpenAIIcon size={size}/>;
@@ -36,16 +37,28 @@ export function AgentPicker({value,onChange,api,hostId='',locale,label='Agent',d
   useEffect(()=>{if(!open)return;if(!modelCatalog){setCatalog({status:'unsupported',models:[]});return}let current=true;setCatalog(undefined);setError('');
     api<Catalog>('models',{agent:value.agent,hostId,provider_id:providerId}).then(data=>{if(current)setCatalog(data)}).catch(e=>{if(current)setError(String(e))});return()=>{current=false};
   },[open,value.agent,hostId,providerId,retry,modelCatalog]);
-  const access=value.access==='workspace-write'?(zh?'可修改':'Workspace'):value.access==='read-only'?(zh?'只读':'Read only'):(zh?'需批准':'Supervised');
+  const [agentAccess,setAgentAccess]=useState<AgentAccess[]>([]),[accessError,setAccessError]=useState('');
+  useEffect(()=>{
+    if(hideAccess)return;
+    let active=true;
+    setAgentAccess([]);setAccessError('');
+    apiRef.current<{agents:AgentAccess[]}>('agents',{hostId})
+      .then(({agents})=>{if(active)setAgentAccess(agents)})
+      .catch(error=>{if(active)setAccessError(String(error))});
+    return ()=>{active=false};
+  },[hideAccess,hostId,retry]);
+  const descriptor=agentAccess.find(a=>a.id===value.agent);
+  const access=value.permission_mode??descriptor?.defaults.permission_mode;
   const defaultLabel=zh?'默认':'Default';
+
   const models=[{id:'',name:defaultLabel},...(catalog?.models||[])].filter(m=>m.name.toLowerCase().includes(query.toLowerCase())||m.id.toLowerCase().includes(query.toLowerCase()));
   return <div className="combined-agent"><span id={id+'-label'} className="combined-agent-label">{label}</span>
     <Popover.Root open={open} onOpenChange={value=>{setOpen(value);if(value)setQuery('')}}><Popover.Trigger ref={trigger} className="combined-agent-trigger" disabled={disabled} aria-labelledby={id+'-label '+id+'-value'}>
-      <AgentIcon agent={value.agent}/><span id={id+'-value'}>{agentNames[value.agent]}<i> · </i>{value.model||defaultLabel}{!hideAccess&&<><i> · </i>{access}</>}</span><ChevronDown size={15}/>
+      <AgentIcon agent={value.agent}/><span id={id+'-value'}>{agentNames[value.agent]}<i> · </i>{value.model||defaultLabel}{!hideAccess&&<><i> · </i>{access ? permissionLabels[access]||access : defaultLabel}</>}</span><ChevronDown size={15}/>
     </Popover.Trigger>
     <Popover.Portal container={document.querySelector('.workspace-app')}><Popover.Positioner className="base-positioner" sideOffset={7} align="start" collisionPadding={12}>
     <Popover.Popup ref={panel} className="combined-agent-panel base-popup" aria-label={label} initialFocus={search}>
-      <div className="agent-provider-tabs" aria-label={zh?'选择 Agent':'Choose Agent'}>{agents.map(agent=>[agent,agentNames[agent]||agent]).map(([agent,name])=><button key={agent} type="button" aria-label={name} title={name} aria-pressed={value.agent===agent} onClick={()=>{setQuery('');onChange({agent,access:defaultAccess(agent)})}}><AgentIcon agent={agent} size={23}/>{agent==='opencode'&&<span>OpenCode</span>}</button>)}</div>
+      <div className="agent-provider-tabs" aria-label={zh?'选择 Agent':'Choose Agent'}>{agents.map(agent=>[agent,agentNames[agent]||agent]).map(([agent,name])=><button key={agent} type="button" aria-label={name} title={name} aria-pressed={value.agent===agent} onClick={()=>{setQuery('');if(agent!==value.agent)onChange({agent})}}><AgentIcon agent={agent} size={23}/>{agent==='opencode'&&<span>OpenCode</span>}</button>)}</div>
       {chooseProvider&&providers.length>0&&<label className="agent-model-search">Provider
         <select aria-label="Provider" value={providerId||providers.find(p=>p.builtin)?.id||''} onChange={e=>onChange({...value,provider_id:e.target.value,model:undefined})}>
           {providers.map(p=><option key={p.id} value={p.id}>{zh&&p.builtin?'默认登录':p.name}</option>)}
@@ -60,7 +73,8 @@ export function AgentPicker({value,onChange,api,hostId='',locale,label='Agent',d
         {catalog&&models.length===0&&<span className="agent-catalog-status">{zh?'无匹配模型':'No matching models'}</span>}
         {error&&<div className="agent-catalog-error" role="alert"><span>{zh?'无法加载模型':'Could not load models'}</span><button type="button" onClick={()=>setRetry(x=>x+1)} aria-label={zh?'重试':'Retry'} title={error}><RefreshCw size={15}/></button></div>}
       </div>
-      {!hideAccess&&<div className="agent-access" aria-label={zh?'权限':'Access'}>{(value.agent==='codex'?['read-only','workspace-write']:['supervised']).map(mode=><button type="button" key={mode} aria-pressed={value.access===mode} onClick={()=>onChange({...value,access:mode})}>{mode==='read-only'?(zh?'只读':'Read only'):mode==='workspace-write'?(zh?'可修改':'Workspace'):(zh?'需批准':'Supervised')}</button>)}</div>}
+      {accessError&&<button type="button" title={accessError} onClick={()=>setRetry(n=>n+1)}>{zh?'重新加载权限':'Reload access options'}</button>}
+      {!hideAccess&&<div className="agent-access" aria-label={zh?'权限':'Access'}>{(descriptor?.capabilities.permission_modes||[]).map(mode=><button type="button" key={mode} aria-pressed={access===mode} onClick={()=>onChange({...value,permission_mode:mode})}>{permissionLabels[mode]||mode}</button>)}</div>}
     </Popover.Popup></Popover.Positioner></Popover.Portal></Popover.Root>
   </div>;
 }

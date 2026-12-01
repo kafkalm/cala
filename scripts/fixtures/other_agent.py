@@ -30,11 +30,12 @@ if claude:
     servers=json.loads(args[args.index("--mcp-config")+1])["mcpServers"] if "--mcp-config" in args else {}
     check_driver(servers)
     server=servers.get("cala")
+    assert args[args.index('--permission-mode')+1] in ('default','auto','bypassPermissions')
     assert '--permission-prompt-tool' in args and 'stdio' in args
     session=next(a.split('=',1)[1] for a in args if a.startswith(('--session-id=','--resume=')))
 else:
-    assert args in (['acp'],['--experimental-acp','--approval-mode','default'])
-    if args==['acp']: assert json.loads(os.environ['OPENCODE_CONFIG_CONTENT'])['permission']=='ask'
+    assert args in (['acp'],['--experimental-acp','--approval-mode','default'],['--experimental-acp','--approval-mode','yolo'])
+    if args==['acp']: assert json.loads(os.environ['OPENCODE_CONFIG_CONTENT'])['permission'] in ('ask','allow')
     session=None
 writer=threading.Lock()
 active=None

@@ -52,14 +52,24 @@ impl AgentKind {
         }
     }
     pub fn default_mode(self) -> &'static str {
-        if self == Self::Codex {
-            "read-only"
-        } else {
-            "supervised"
+        "ask_for_approval"
+    }
+    pub fn permission_modes(self) -> &'static [&'static str] {
+        match self {
+            Self::Codex | Self::Claude => &["ask_for_approval", "approve_for_me", "full_access"],
+            Self::OpenCode | Self::Gemini => &["ask_for_approval", "full_access"],
         }
     }
+    pub fn validate_mode(self, mode: &str) -> Result<()> {
+        anyhow::ensure!(
+            self.permission_modes().contains(&mode),
+            "Unsupported permission mode for {}",
+            self.name()
+        );
+        Ok(())
+    }
     pub fn capabilities(self) -> Value {
-        json!({"provider_kinds":if matches!(self,Self::Codex|Self::Claude){json!(["subscription","api"])}else{json!(["subscription"])}, "steer":self==Self::Codex,"interrupt":true,"approvals":true,"user_questions":matches!(self,Self::Codex|Self::Claude),"resume":if matches!(self,Self::OpenCode|Self::Gemini){"negotiated"}else{"supported"},"os_sandbox":self==Self::Codex,"reviewers":if self==Self::Codex {json!(["user","auto_review"])} else {json!(["user"])}, "access":if self==Self::Codex {json!(["read-only","workspace-write","full-access"])}else{json!(["supervised"])},"model_catalog":matches!(self,Self::Codex|Self::Claude)})
+        json!({"provider_kinds":if matches!(self,Self::Codex|Self::Claude){json!(["subscription","api"])}else{json!(["subscription"])}, "steer":self==Self::Codex,"interrupt":true,"approvals":true,"user_questions":matches!(self,Self::Codex|Self::Claude),"resume":if matches!(self,Self::OpenCode|Self::Gemini){"negotiated"}else{"supported"},"os_sandbox":self==Self::Codex,"permission_modes":self.permission_modes(),"model_catalog":matches!(self,Self::Codex|Self::Claude)})
     }
     fn protocol(self) -> Protocol {
         match self {
@@ -88,6 +98,7 @@ impl Agent {
     #[allow(clippy::too_many_arguments)]
     pub fn spawn(
         kind: AgentKind,
+        permission_mode: &str,
         codex_binary: &str,
         cwd: &str,
         saved: Option<&str>,
@@ -118,7 +129,11 @@ impl Agent {
                     "--verbose",
                     "--include-partial-messages",
                     "--permission-mode",
-                    "default",
+                    match permission_mode {
+                        "approve_for_me" => "auto",
+                        "full_access" => "bypassPermissions",
+                        _ => "default",
+                    },
                     "--permission-prompt-tool",
                     "stdio",
                 ]
@@ -139,14 +154,20 @@ impl Agent {
                 // Native permission rules, not host-side auto-approval. No changes to user config files.
                 env.push((
                     "OPENCODE_CONFIG_CONTENT".into(),
-                    json!({"permission":"ask"}).to_string(),
+                    json!({"permission":if permission_mode=="full_access" {"allow"}else{"ask"}})
+                        .to_string(),
                 ));
                 vec!["acp".into()]
             }
             AgentKind::Gemini => vec![
                 "--experimental-acp".into(),
                 "--approval-mode".into(),
-                "default".into(),
+                if permission_mode == "full_access" {
+                    "yolo"
+                } else {
+                    "default"
+                }
+                .into(),
             ],
         };
         if matches!(kind, AgentKind::Claude | AgentKind::Gemini) {

@@ -112,7 +112,7 @@ print(json.dumps({'jsonrpc': '2.0', 'id': request['id'], 'result': {'tools': [{'
     def create(provider,prompt):
         value=request('/v1/tasks',{'topic_id':topic_id,'title':prompt,'prompt':prompt,'agent':provider})
         assert value['session']['agent']==provider
-        assert value['access']=='supervised'
+        assert value['permission_mode']=='ask_for_approval'
         request('/v1/tasks/'+value['id']+'/run',{})
         return value['id']
     try:
@@ -166,7 +166,7 @@ print(json.dumps({'jsonrpc': '2.0', 'id': request['id'], 'result': {'tools': [{'
         request(path+'/reply',{'prompt':'normal turn'})
         restored=wait(second['id'])['session']['effective_config']
         assert restored['model']=='fixture-worker' and restored['reasoning_effort']=='xhigh'
-        selected=dict(agent='claude',model='fixture-claude',provider_id='native-claude',access='supervised',reviewer='user')
+        selected=dict(agent='claude',model='fixture-claude',provider_id='native-claude',permission_mode='ask_for_approval')
         old=request(path)['session']
         effective=request(path+'/session/config',selected,method='PUT')['effective']
         assert effective['agent']=='codex' and effective['reasoning_effort']=='xhigh'
@@ -183,7 +183,7 @@ print(json.dumps({'jsonrpc': '2.0', 'id': request['id'], 'result': {'tools': [{'
             if provider=='gemini':
                 settings='/v1/projects/'+project['id']+'/orchestrator'
                 body={'topic_id':goal['id'],'title':'Delegate','prompt':'fixture-delegation','worktree':True,
-                      'agent':'codex','model':'fixture-worker','access':'workspace-write'}
+                      'agent':'codex','model':'fixture-worker','permission_mode':'ask_for_approval'}
                 assert request(settings) is None
                 request('/v1/tasks',{**body,'orchestrate':True},status=409)
                 config={'agent':provider,'model':'fixture-lead'}
@@ -191,7 +191,7 @@ print(json.dumps({'jsonrpc': '2.0', 'id': request['id'], 'result': {'tools': [{'
                 assert request(settings)==config
                 plain=request('/v1/tasks',body)
                 assert not plain['orchestrate'] and plain['orchestration_id'] is None
-                selected=request('/v1/topics/'+goal['id']+'/run',{'agent':'codex','model':'fixture-worker','access':'workspace-write'})
+                selected=request('/v1/topics/'+goal['id']+'/run',{'agent':'codex','model':'fixture-worker','permission_mode':'ask_for_approval'})
                 assert selected['orchestrate']
                 flow=request('/v1/orchestrations/'+selected['orchestration_id'])
                 assert flow['id']==selected['id']
@@ -202,7 +202,7 @@ print(json.dumps({'jsonrpc': '2.0', 'id': request['id'], 'result': {'tools': [{'
             else:
                 flow=request('/v1/orchestrations',{'topic_id':goal['id'],'title':'Delegate','prompt':'fixture-delegation',
                     'worktree':True,'commander':{'agent':provider,'model':'fixture-lead'},
-                    'worker':{'agent':'codex','model':'fixture-worker','access':'workspace-write'}})
+                    'worker':{'agent':'codex','model':'fixture-worker','permission_mode':'ask_for_approval'}})
                 assert flow['phase']=='queued'
                 request('/v1/tasks/'+flow['id']+'/run',{})
             for _ in range(180):
@@ -327,6 +327,17 @@ print(json.dumps({'jsonrpc': '2.0', 'id': request['id'], 'result': {'tools': [{'
         assert sum(e['role']=='handoff' for e in events)==2
         assert request(switch,spec)['status']=='delivered' and request(route)['session']==back['session']
         print('PASS: live agent switch, approval expiry, portable history, native Codex history injection, restart and idempotency')
+        for agent in request('/v1/agents')['agents']:
+            modes=agent['capabilities']['permission_modes']
+            assert agent['defaults']['permission_mode']=='ask_for_approval'
+            for mode in ('ask_for_approval','approve_for_me','full_access'):
+                payload=dict(topic_id=topic_id,title='permission fixture',prompt='hello',agent=agent['id'],permission_mode=mode)
+                if mode not in modes:
+                    request('/v1/tasks',payload,status=400)
+                    continue
+                task=request('/v1/tasks',payload)
+                request('/v1/tasks/'+task['id']+'/run',{})
+                assert wait(task['id'])['session']['effective_config']['permission_mode']==mode
         for provider in ['claude','opencode','gemini']:
             request('/v1/tasks',{'topic_id':topic_id,'title':'bad','prompt':'bad','agent':provider,'access':'read-only'},status=400)
             tid=create(provider,'hello')
@@ -405,7 +416,7 @@ print(json.dumps({'jsonrpc': '2.0', 'id': request['id'], 'result': {'tools': [{'
         current = wait(tid)['session']
         assert current['effective_config']['provider_id']==rid
         assert current['effective_config']['model']=='openrouter/auto'
-        service_config={'agent':'claude','model':'fixture/router','provider_id':rid,'reviewer':'user','access':'supervised'}
+        service_config={'agent':'claude','model':'fixture/router','provider_id':rid,'permission_mode':'ask_for_approval'}
         config_path='/v1/tasks/'+tid+'/session/config'
         result=request(config_path,service_config,method='PUT')
         assert result['effective']['agent']=='codex' and result['selected']==service_config
@@ -414,7 +425,7 @@ print(json.dumps({'jsonrpc': '2.0', 'id': request['id'], 'result': {'tools': [{'
         switched=wait(tid)['session']
         assert switched['id']==current['id'] and switched['effective_config']['agent']=='claude'
         assert switched['effective_config']['provider_id']==rid and switched['effective_config']['reasoning_effort'] is None
-        selected=request(config_path,{'agent':'claude','model':'second-model','access':'supervised','reviewer':'user'},method='PUT')['selected']
+        selected=request(config_path,{'agent':'claude','model':'second-model','permission_mode':'ask_for_approval'},method='PUT')['selected']
         assert selected['provider_id']==rid
         assert key not in json.dumps(request('/v1/snapshot'))
         request(connections+'/'+rid,method='DELETE',status=409)

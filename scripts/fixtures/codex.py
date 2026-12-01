@@ -66,14 +66,14 @@ for line in sys.stdin:
         pass
     elif method in ('thread/start', 'thread/resume'):
         assert params['sandbox'] in ('read-only','workspace-write','danger-full-access')
-        assert params['approvalPolicy'] == 'on-request'
+        assert params['approvalPolicy'] == ('never' if params['sandbox']=='danger-full-access' else 'on-request')
         assert params['approvalsReviewer'] in ('user','auto_review')
         servers=params.get('config',{}).get('mcp_servers',{})
         check_driver(servers)
         server=servers.get('cala')
         model = params.get('model')
         thread = params.get('threadId', str(uuid.uuid4()))
-        respond(req, {'thread': {'id': thread, 'turns':[]}, 'model':model, 'reasoningEffort':'xhigh', 'approvalPolicy':'on-request',
+        respond(req, {'thread': {'id': thread, 'turns':[]}, 'model':model, 'reasoningEffort':'xhigh', 'approvalPolicy':params['approvalPolicy'],
                       'approvalsReviewer':params['approvalsReviewer'], 'sandbox':{'type':{'read-only':'readOnly','workspace-write':'workspaceWrite','danger-full-access':'dangerFullAccess'}[params['sandbox']]}})
         event('fixture/runtime', {'pid':os.getpid(), 'resumed':method=='thread/resume'})
     elif method == 'thread/inject_items':

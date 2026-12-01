@@ -60,8 +60,7 @@ impl Repository<'_> {
 
 #[derive(serde::Serialize)]
 pub(crate) struct Session {
-    pub access: String,
-    pub reviewer: String,
+    pub permission_mode: String,
     pub next_config: Option<serde_json::Value>,
     pub provider_id: Option<String>,
     pub effective_config: Option<serde_json::Value>,

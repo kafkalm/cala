@@ -199,9 +199,9 @@ with tempfile.TemporaryDirectory(prefix='cala-test-') as tmp:
         answer(question,req['id'],{'answers':{}},status=409)
         assert req['interaction']['questions'][0]['mode']=='text'
         cfg='/v1/tasks/'+question+'/session/config'
-        selected=dict(agent='codex',provider_id='native-codex',model='fixture-worker',reviewer='auto_review',access='full-access')
+        selected=dict(agent='codex',provider_id='native-codex',model='fixture-worker',permission_mode='full_access')
         queued=request(cfg,selected,method='PUT')
-        assert queued['pending'] and queued['selected']==selected and queued['effective']['reviewer']=='user'
+        assert queued['pending'] and queued['selected']==selected and queued['effective']['permission_mode']=='ask_for_approval'
         thread=request('/v1/tasks/'+question)['session']['native_session_id']
         assert pending(question)[0]['id']==req['id']
         answer(question,req['id'],{'kind':'question','answers':[{'question_id':'q0','text':'A'}]})
@@ -210,7 +210,7 @@ with tempfile.TemporaryDirectory(prefix='cala-test-') as tmp:
         wait(question)
         assert request(cfg)['effective']==dict(selected,reasoning_effort='xhigh') and not request(cfg)['pending']
         assert request('/v1/tasks/'+question)['session']['native_session_id']==thread
-        request(cfg,dict(selected,agent='claude'),method='PUT',status=400)
+        request(cfg,dict(selected,permission_mode='invalid'),method='PUT',status=400)
         wait(question)
 
         private=start_task('secret')

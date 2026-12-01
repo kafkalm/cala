@@ -53,6 +53,7 @@ async fn decide(
     let cwd = dir.to_str().context("Invalid Radar directory")?;
     let mut agent = Agent::spawn(
         kind,
+        kind.default_mode(),
         &app.codex,
         cwd,
         None,
