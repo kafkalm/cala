@@ -182,12 +182,14 @@ impl Repository<'_> {
                 provider: provider.name(),
                 model: commander.model.as_deref(),
                 autonomy: provider.default_mode(),
+                reviewer: "user",
+                account: None,
                 ..worker
             };
             let task = root.insert(tx)?;
             tx.execute(
-                "INSERT INTO orchestration_roots VALUES(?,?,?,?)",
-                params![task, worker.provider, worker.model, worker.autonomy],
+                "INSERT INTO orchestration_roots(task_id,provider,model,autonomy,reviewer,account) VALUES(?,?,?,?,?,?)",
+                params![task, worker.provider, worker.model, worker.autonomy,worker.reviewer,worker.account],
             )?;
             task
         } else {

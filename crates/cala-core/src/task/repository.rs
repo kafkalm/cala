@@ -27,6 +27,8 @@ impl Repository<'_> {
             title,
             prompt,
             autonomy,
+            reviewer: "user",
+            account: None,
             provider: "codex",
             model: None,
             worktree: None,
@@ -59,8 +61,8 @@ impl Repository<'_> {
         Self::task_on(&self.0.lock().unwrap(), id)
     }
     pub(crate) fn task_on(c: &Connection, id: &str) -> Result<super::Task> {
-        c.query_row("SELECT t.id,t.topic_id,t.title,t.prompt,t.status,t.autonomy,s.id,provider_id,s.active_turn_id,s.provider_name,e.model,e.worktree,COALESCE(root.task_id,(SELECT commander_id FROM delegations WHERE task_id=t.id AND rework=0 LIMIT 1),o.id),root.task_id IS NOT NULL OR COALESCE(o.worker=t.id,0),a.account,a.auto_switch,a.next_account FROM tasks t JOIN sessions s ON s.task_id=t.id JOIN task_accounts a ON a.task_id=t.id LEFT JOIN task_execution e ON e.task_id=t.id LEFT JOIN orchestrations o ON t.id=o.worker OR t.id=o.commander LEFT JOIN orchestration_roots root ON root.task_id=t.id WHERE t.id=?1", [id], |r| {
-            Ok(super::Task { id:r.get(0)?, topic_id:r.get(1)?, title:r.get(2)?, prompt:r.get(3)?, status:r.get(4)?, autonomy:r.get(5)?, orchestration_id:r.get(12)?,orchestrate:r.get(13)?,worktree:r.get::<_,Option<String>>(11)?.map(Into::into),session:super::session::Session {account:r.get(14)?,next_account:r.get(16)?,auto_switch:r.get(15)?,model:r.get(10)?, id:r.get(6)?,provider:r.get(9)?,provider_id:r.get(7)?,active_turn_id:r.get(8)? } })
+        c.query_row("SELECT t.id,t.topic_id,t.title,t.prompt,t.status,t.autonomy,s.id,provider_id,s.active_turn_id,s.provider_name,e.model,e.worktree,COALESCE(root.task_id,(SELECT commander_id FROM delegations WHERE task_id=t.id AND rework=0 LIMIT 1),o.id),root.task_id IS NOT NULL OR COALESCE(o.worker=t.id,0),a.account,a.auto_switch,a.next_account,s.reviewer,s.next_config,s.effective_config FROM tasks t JOIN sessions s ON s.task_id=t.id JOIN task_accounts a ON a.task_id=t.id LEFT JOIN task_execution e ON e.task_id=t.id LEFT JOIN orchestrations o ON t.id=o.worker OR t.id=o.commander LEFT JOIN orchestration_roots root ON root.task_id=t.id WHERE t.id=?1", [id], |r| {
+            Ok(super::Task { id:r.get(0)?, topic_id:r.get(1)?, title:r.get(2)?, prompt:r.get(3)?, status:r.get(4)?, autonomy:r.get(5)?, orchestration_id:r.get(12)?,orchestrate:r.get(13)?,worktree:r.get::<_,Option<String>>(11)?.map(Into::into),session:super::session::Session { access:r.get(5)?, reviewer:r.get(17)?,next_config:r.get::<_,Option<String>>(18)?.and_then(|s|serde_json::from_str(&s).ok()),effective_config:r.get::<_,Option<String>>(19)?.and_then(|s|serde_json::from_str(&s).ok()),account:r.get(14)?,next_account:r.get(16)?,auto_switch:r.get(15)?,model:r.get(10)?, id:r.get(6)?,provider:r.get(9)?,provider_id:r.get(7)?,active_turn_id:r.get(8)? } })
         }).context("Task not found")
     }
     pub fn event(&self, id: &str, kind: &str, payload: Value) -> Result<()> {
@@ -103,7 +105,7 @@ impl Repository<'_> {
         reply: Option<&str>,
         dispatch: bool,
     ) -> Result<super::handoff::Work> {
-        let (workdir,prompt,autonomy,status,provider): (String,String,String,String,Option<String>) = tx.query_row("SELECT p.workdir,COALESCE((SELECT prompt FROM session_switches WHERE task_id=t.id AND state IN ('prepared','injected') LIMIT 1),t.prompt),t.autonomy,t.status,s.provider_id FROM tasks t JOIN topics o ON o.id=t.topic_id JOIN projects p ON p.id=o.project_id JOIN sessions s ON s.task_id=t.id WHERE t.id=?1", [id], |r| Ok((r.get(0)?,r.get(1)?,r.get(2)?,r.get(3)?,r.get(4)?)))?;
+        let (workdir,prompt,autonomy,status,provider,has_selection): (String,String,String,String,Option<String>,bool) = tx.query_row("SELECT p.workdir,COALESCE((SELECT prompt FROM session_switches WHERE task_id=t.id AND state IN ('prepared','injected') LIMIT 1),t.prompt),t.autonomy,t.status,s.provider_id,s.next_config IS NOT NULL FROM tasks t JOIN topics o ON o.id=t.topic_id JOIN projects p ON p.id=o.project_id JOIN sessions s ON s.task_id=t.id WHERE t.id=?1", [id], |r| Ok((r.get(0)?,r.get(1)?,r.get(2)?,r.get(3)?,r.get(4)?,r.get(5)?)))?;
         anyhow::ensure!(
             !tx.query_row(
                 "SELECT EXISTS(SELECT 1 FROM session_switches WHERE task_id=? AND state='pending')",
@@ -116,6 +118,11 @@ impl Repository<'_> {
         // A failed first launch may not have acquired a provider thread yet.
         let resume = reply.is_some() && (!dispatch || provider.is_some());
         super::validate_start(&status, resume, provider.is_some())?;
+        let (autonomy, provider) = if has_selection {
+            Self::apply_next_config(tx, id)?
+        } else {
+            (autonomy, provider)
+        };
         tx.execute("UPDATE tasks SET status='running' WHERE id=?1", [id])?;
         tx.execute(
             "INSERT INTO events(task_id,kind,payload) VALUES (?1,'started',?2)",
@@ -178,6 +185,29 @@ impl Repository<'_> {
             "UPDATE requests SET status='expired' WHERE status='answering'",
             [],
         )?;
+        // The old RPC can no longer receive a secret. Reissue it on a live thread,
+        // so the user only enters it once. Retain ordinary blocking requests.
+        let stale = {
+            let mut stmt =
+                tx.prepare("SELECT id,task_id,method,params FROM requests WHERE status='pending'")?;
+            let rows = stmt.query_map([], |r| {
+                Ok((
+                    r.get::<_, String>(0)?,
+                    r.get::<_, String>(1)?,
+                    r.get::<_, String>(2)?,
+                    r.get::<_, String>(3)?,
+                ))
+            })?;
+            rows.collect::<rusqlite::Result<Vec<_>>>()?
+        };
+        for (id, task, method, fields) in stale {
+            let p: Value = serde_json::from_str(&fields)?;
+            if crate::providers::interaction::secret(&method, &p) || p["isBlocking"] == false {
+                tx.execute("UPDATE requests SET status='expired' WHERE id=?", [&id])?;
+                tx.execute("INSERT INTO events(task_id,kind,payload) VALUES(?,'request.expired',?)",params![task,json!({"id":id,"reason":"Provider connection closed; ask again if input is needed"}).to_string()])?;
+                Self::waiting_state(&tx, &task)?;
+            }
+        }
         // Only inconsistent/ambiguous waits lack a durable question to present.
         let orphaned = {
             let mut stmt = tx.prepare("SELECT id FROM tasks WHERE status IN ('waiting_for_approval','needs_input')
@@ -208,6 +238,8 @@ pub(crate) struct NewTask<'a> {
     pub title: &'a str,
     pub prompt: &'a str,
     pub autonomy: &'a str,
+    pub reviewer: &'a str,
+    pub account: Option<&'a str>,
     pub provider: &'a str,
     pub model: Option<&'a str>,
     pub worktree: Option<&'a std::path::Path>,
@@ -220,13 +252,19 @@ impl NewTask<'_> {
             params![id, self.topic, self.title, self.prompt, self.autonomy],
         )?;
         tx.execute(
-            "INSERT INTO sessions(id,task_id,provider_id,provider_name) VALUES (?1,?2,NULL,?3)",
-            params![Uuid::new_v4().to_string(), id, self.provider],
+            "INSERT INTO sessions(id,task_id,provider_id,provider_name,reviewer) VALUES (?1,?2,NULL,?3,?4)",
+            params![Uuid::new_v4().to_string(), id, self.provider,self.reviewer],
         )?;
         tx.execute(
             "INSERT INTO task_execution VALUES (?1,?2,?3)",
             params![id, self.model, self.worktree.map(|p| p.to_string_lossy())],
         )?;
+        if let Some(account) = self.account {
+            tx.execute(
+                "UPDATE task_accounts SET account=? WHERE task_id=?",
+                params![account, id],
+            )?;
+        }
         Ok(id)
     }
 }

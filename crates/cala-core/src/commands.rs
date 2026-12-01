@@ -27,7 +27,10 @@ pub(crate) fn launch_turn(
 ) -> CommandResult {
     if let Some(prompt) = prompt.as_ref() {
         let task = app.db.tasks().get_task(&id)?;
-        if task.status == "completed" && task.session.provider == "codex" {
+        if task.status == "completed"
+            && task.session.provider == "codex"
+            && task.session.next_config.is_none()
+        {
             if let Some(account) = task.session.next_account {
                 switch_agent(
                     &app,

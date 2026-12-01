@@ -147,7 +147,16 @@ with tempfile.TemporaryDirectory(prefix='cala-test-') as tmp:
         request('/v1/tasks/'+second['id']+'/run',{})
         wait(first['id'])
         wait(second['id'])
+        path='/v1/tasks/'+second['id']
+        selected=dict(provider='claude',model='fixture-claude',account=None,access='supervised',reviewer='user')
+        old=request(path)['session']
+        assert request(path+'/session/config',selected,method='PUT')['effective']['provider']=='codex'
+        assert request(path)['status']=='completed'
         stop(); start()
+        assert request(path+'/session/config')['selected']==selected
+        request(path+'/reply',{'prompt':'Continue in Claude'})
+        switched=wait(second['id'])['session']
+        assert switched['effective_config']==selected and switched['id']==old['id'] and switched['provider_id']!=old['provider_id']
         assert request(run,{})['id']==first['id']
         trees=[]
         for provider in ['codex','gemini','claude','opencode']:
@@ -289,7 +298,8 @@ with tempfile.TemporaryDirectory(prefix='cala-test-') as tmp:
                 wait(question,'needs_input')
                 item=pending(question)[0]
                 answer(question,item['id'],{'answers':{}},status=409)
-                answer(question,item['id'],{'answers':{'Which option?':'A'}})
+                assert item['interaction']['questions'][0]['options'][0]['description']=='First'
+                answer(question,item['id'],{'kind':'question','answers':[{'question_id':'q0','option_ids':['o0']}]})
                 wait(question)
             holding=create(provider,'hold')
             turn=active(holding)

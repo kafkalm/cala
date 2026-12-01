@@ -48,6 +48,7 @@ const MIGRATIONS: &[Migration] = &[
     migration!(018, radar_state),
     migration!(019, radar_source_removal),
     migration!(020, radar_scanners),
+    migration!(021, session_config),
 ];
 
 impl Migration {

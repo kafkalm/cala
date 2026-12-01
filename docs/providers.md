@@ -1,6 +1,6 @@
 # Agent adapters
 
-Choose a provider when creating a Task. The choice belongs to its Session and cannot be switched mid-conversation. Install and log in to the CLI on the host first.
+Choose a provider when creating a Task. The choice belongs to its Session and can be changed using its Task configuration. Install and log in to the CLI on the host first.
 
 | Provider ID | Persistent transport | Multi-turn / streaming / stop / approvals | In-turn steering | Resume after restart |
 | --- | --- | --- | --- | --- |
@@ -19,7 +19,7 @@ Example task body:
 
 ## Permissions
 
-Codex retains `read-only` / `workspace-write` sandbox modes and on-request approvals. Other providers use `supervised`, a label for native permission handling, **not an OS sandbox**. Passing Codex sandbox names to them is rejected.
+Codex supports read-only (default), workspace-write, and an explicit full-access sandbox. Approval routing to user or native auto_review is selected independently and uses on-request policy. Other providers use `supervised`, a label for native permission handling, **not an OS sandbox**. Passing Codex sandbox names to them is rejected.
 
 - Claude: `--permission-mode default --permission-prompt-tool stdio`; existing native rules still apply. Tool approval callbacks and AskUserQuestion are routed to clients.
 - OpenCode: child environment `OPENCODE_CONFIG_CONTENT={"permission":"ask"}` requests native approval. This overrides that variable for this child, without editing config files.
@@ -36,6 +36,17 @@ One resident CLI process serves successive turns of a Task. Claude and ACP turn 
 Idle `/reply` starts another turn. Active `/reply` and `/steer` return 409 for the three new adapters; they do not queue, interrupt or replay messages implicitly. `/stop` sends the native interrupt/cancel and waits for completion events. Human waits pause Cala's execution deadline.
 
 Native streaming frames are retained under `claude/event` or `acp/event`. Shared task/session/request lifecycle events remain consistent across adapters. ACP completion reasons other than `end_turn` or `cancelled` are classified as failed rather than claiming the work finished.
+
+## Session setting verification
+
+With Codex CLI 0.167.0, four ephemeral app-server threads returned the following effective sandbox, reviewer and approval policy. This check opened threads in an isolated profile and did not send a model turn.
+
+| Requested access and reviewer | Returned sandbox type | Returned reviewer | Returned approval policy |
+| --- | --- | --- | --- |
+| read-only, user | readOnly | user | on-request |
+| workspace-write, auto_review | workspaceWrite | auto_review | on-request |
+| full-access, user | dangerFullAccess | user | on-request |
+| full-access, auto_review | dangerFullAccess | auto_review | on-request |
 
 ## Evidence and verification
 

@@ -49,6 +49,10 @@ impl Repository<'_> {
         })?;
         for decision in decisions {
             let (method, fields, answer) = decision?;
+            if answer == r#"{"redacted":true}"# {
+                message.push_str("\nThe previous question included sensitive input. Ask the user again if it is still needed.");
+                continue;
+            }
             message.push_str(&format!("\nHuman response to {method} {fields}: {answer}"));
         }
         message.push_str("\nHonor the recorded answers. Never treat them as permission for a different operation. Use the normal approval mechanism for new tool calls.");
@@ -65,14 +69,24 @@ impl Repository<'_> {
              WHERE t.id=? AND r.id=? AND r.status='pending' AND t.status IN ('waiting_for_approval','needs_input')",
             params![task,request], |r| Ok((r.get(0)?,r.get(1)?))
         ).context("Request already answered or expired")?;
-        crate::providers::response(&method, &serde_json::from_str(&fields)?, response)?;
+        let fields: Value = serde_json::from_str(&fields)?;
+        let reply = response.get("kind").map(|_| response);
+        let response = crate::providers::interaction::decode(&method, &fields, response)?;
+        crate::providers::response(&method, &fields, &response)?;
+        ensure!(
+            !crate::providers::interaction::secret(&method, &fields),
+            "Private input requires a live provider request"
+        );
         tx.execute(
             "UPDATE requests SET status='answered',response=? WHERE id=?",
             params![response.to_string(), request],
         )?;
         tx.execute(
             "INSERT INTO events(task_id,kind,payload) VALUES (?,'request.answered',?)",
-            params![task, json!({"id":request,"response":response}).to_string()],
+            params![
+                task,
+                json!({"id":request,"response":response,"reply":reply}).to_string()
+            ],
         )?;
         let cancel = response["decision"] == "cancel" || response["cancelled"] == true;
         let mut notify = false;

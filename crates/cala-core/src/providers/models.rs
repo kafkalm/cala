@@ -6,9 +6,6 @@ use anyhow::{ensure, Context, Result};
 use serde_json::{json, Value};
 use std::{collections::HashSet, path::Path};
 
-pub(crate) async fn list(provider: Provider, codex: &str, dir: &Path) -> Result<Value> {
-    list_with_env(provider, codex, dir, &[], false).await
-}
 pub(crate) async fn list_with_env(
     provider: Provider,
     codex: &str,

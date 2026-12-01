@@ -161,14 +161,17 @@ pub(super) fn supported(method: &Method, path: &str) -> bool {
                 | ["projects", _, "account" | "orchestrator"]
                 | ["tasks", _]
                 | ["tasks", _, "requests" | "file"]
-                | ["tasks", _, "session", "history"]
+                | ["tasks", _, "session", "history" | "config"]
                 | ["radar", "scanners"]
                 | ["projects", _, "radar"]
                 | ["projects", _, "radar", "channels", _]
                 | ["projects", _, "radar", "findings", _, "evidence"]
                 | ["operations", _]
         ),
-        Method::PUT => matches!(parts.as_slice(), ["projects", _, "orchestrator"]),
+        Method::PUT => matches!(
+            parts.as_slice(),
+            ["projects", _, "orchestrator"] | ["tasks", _, "session", "config"]
+        ),
         Method::PATCH => matches!(
             parts.as_slice(),
             ["radar", "scanners", _]

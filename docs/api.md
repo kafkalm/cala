@@ -13,7 +13,7 @@ All routes require `Authorization: Bearer <token>`. Request bodies are limited t
 | POST | `/v1/topics/start` | Default create-and-start operation. Same fields as topic creation plus optional provider/model/autonomy. Returns `{topic, task}`. |
 | POST | `/v1/topics/{id}/run` | `{}` or `{provider?, model?, autonomy?}`. Starts the entry Task and returns it. |
 | GET | `/v1/providers/{provider}/models` | Discover selectable models on this execution host. |
-| POST | `/v1/tasks` | `{topic_id, title, prompt, provider?, model?, autonomy?, worktree?, orchestrate?}`; provider defaults to the Project default; Codex: `read-only` or `workspace-write`; others: `supervised` |
+| POST | `/v1/tasks` | `{topic_id, title, prompt, provider?, model?, autonomy?, worktree?, orchestrate?}`; provider defaults to the Project default; see Session configuration below for access, reviewer, account and model |
 | GET | `/v1/tasks/{id}` | Task and Session; `session.active_turn_id` is null when idle/starting |
 | POST | `/v1/tasks/{id}/run` | Start queued task; retry failed/interrupted task only if no provider ID exists |
 | POST | `/v1/tasks/{id}/reply` | `{prompt}`; start next turn when idle, steer current turn when active |
@@ -21,6 +21,7 @@ All routes require `Authorization: Bearer <token>`. Request bodies are limited t
 | POST | `/v1/tasks/{id}/interrupt` | Interrupt the active turn. Observe the interrupted status through events or the Task endpoint. |
 | POST | `/v1/tasks/{id}/resume` | Continue an interrupted Task in its original Session. Other states return 409. |
 | POST | `/v1/tasks/{id}/stop` | Request interruption of the active turn; completion follows via events |
+| GET / PUT | `/v1/tasks/{id}/session/config` | Read current and selected configuration or save a complete selection for the next turn. |
 | GET | `/v1/tasks/{id}/requests` | `{requests}`; pending approvals and user questions |
 | POST | `/v1/tasks/{id}/requests/{request-id}/respond` | `{response: ...}`; see below |
 | GET | `/v1/events?after=0` | `{events, next_cursor}`; ascending IDs, up to 500 per page |
@@ -77,9 +78,25 @@ Every assignment creates a peer Task directly in the commander's Topic, sharing 
 
 HTTP returns the receipt immediately. MCP waits for its terminal result. Replaying an identical request returns the original receipt. A conflicting key, unknown rework target, target from another dispatch, or busy target returns 409. Stopping the commander leaves dispatched Tasks individually controllable. Migration preserves existing Task, Session and receipt IDs. Clients using the old children routes should use the dispatch routes above.
 
+## Switching the Agent
+
+`POST /v1/tasks/{id}/switch-agent` starts a fresh native conversation with the selected provider in the existing worktree. Supply a unique `request_id`, the target `provider`, and an optional account, model and prompt. Change provider, Codex account or explicit model. A provider change restores its default access and reviewer. Example:
+
+```json
+{"request_id":"review-1","provider":"claude","prompt":"Review the changes and finish the tests."}
+```
+
+The async receipt contains `task_id, request_id, provider, status`. Replay the identical POST to poll: `pending` waits for the resident CLI to retire, `prepared` means the provider was selected, `injected` means Codex accepted native history, and `delivered` means the new turn started. Interrupted pending requests may be submitted again with a new key. A subsequent switch can supersede prepared history. Observe Task status and events for execution success or failure.
+
+Processing a switch terminates the former CLI, expires its outstanding approvals and records `session.agent_switched`. The new native ID appears in `session.ready`; the logical Session ID stays stable. Ordinary replies continue the current native conversation. Switching back opens a fresh conversation with the accumulated history. A failed launch leaves a recoverable Task; use `/run` if the native ID is null, otherwise `/reply`. Core restart preserves the selected provider, history and switch receipts.
+
+The handoff includes the original goal, chronologically ordered recent messages and activity within a byte budget, and the full new request. Compatible Codex versions receive native history items. Other adapters receive attributed text. Reasoning and attachments are excluded. Agents can fetch older records through the Task-scoped MCP tool `read_session_history`.
+
+`GET /v1/tasks/{id}/session/history?after=0&limit=30` returns `{entries,next_after}`. Entries carry `event_id,role,text,provider`; pass the returned cursor to continue. The limit accepts 1–100. The raw event stream remains available for UI rendering and diagnostics.
+
 ## Session and turn lifecycle
 
-A Task has exactly one logical Session and one provider thread ID. Its CLI process remains alive between turns. The following wire method names describe Codex; see [provider protocols](providers.md) for other adapters. In-turn steering is Codex-only; active `/reply` and `/steer` return 409 on other providers, without queuing or restarting. `/reply` uses `turn/start` for an idle thread, `turn/steer` for an active one. If a client needs a strict precondition, use `/steer` with `session.active_turn_id`. Until startup supplies that ID, steering can return 409. A stale/rejected steer stays rejected; Cala does not silently turn it into a new turn.
+A Task has exactly one logical Session and a current provider thread ID. Its CLI process remains alive between turns. The following wire method names describe Codex; see [provider protocols](providers.md) for other adapters. In-turn steering is Codex-only; active `/reply` and `/steer` return 409 on other providers, without queuing or restarting. `/reply` uses `turn/start` for an idle thread, `turn/steer` for an active one. If a client needs a strict precondition, use `/steer` with `session.active_turn_id`. Until startup supplies that ID, steering can return 409. A stale/rejected steer stays rejected; Cala does not silently turn it into a new turn.
 
 Task states:
 
@@ -93,9 +110,59 @@ queued → running ⇄ waiting_for_approval / needs_input
 
 On Core restart, running tasks automatically open a new turn in their saved provider session. Work claimed before a provider ID existed starts with the saved intent. The logical Session and worktree are retained. Queued ordinary tasks and terminal tasks stay idle. If the provider cannot resume its saved session the task fails visibly.
 
-Tasks waiting for approval or user input keep the same pending Cala request IDs and remain idle until answered via the usual respond endpoint. With several requests, the last answer releases the task. Cancel or stop ends the suspended task. A restarted CLI cannot receive an RPC addressed to the old process: the new turn gets the original question or approval scope and the human decision as context. New tool calls use the normal approval policy. A response already being written at the moment of a crash has uncertain delivery and expires. If no pending requests remain in that ambiguous wait, the task is interrupted for manual review.
+Tasks waiting for approval or ordinary blocking user input keep the same pending Cala request IDs and remain idle until answered via the usual respond endpoint. With several requests, the last answer releases the task. Cancel or stop ends the suspended task. A restarted CLI cannot receive an RPC addressed to the old process: the new turn gets the original question or approval scope and the human decision as context. New tool calls use the normal approval policy. A response already being written at the moment of a crash has uncertain delivery and expires. If no pending requests remain in that ambiguous wait, the task is interrupted for manual review.
+
+## Session configuration
+
+The composer reads two endpoints on the **execution host**.
+
+1. `GET /v1/providers` lists the adapter defaults and supported choices. For example, the Codex entry includes the following fields.
+
+```json
+{"id":"codex","defaults":{"access":"read-only","reviewer":"user"},"capabilities":{"reviewers":["user","auto_review"],"access":["read-only","workspace-write","full-access"],"account_selection":true,"model_catalog":true}}
+```
+
+2. `GET /v1/tasks/{id}/session/config` returns the selected settings, the last configuration accepted at session startup, and whether the selection can be edited. `effective` is null before the configured provider session opens. A native default model can remain null when the provider does not report its name.
+
+```json
+{"selected":{"provider":"codex","account":"default","model":"chosen-model-id","reviewer":"auto_review","access":"workspace-write"},"effective":{"provider":"codex","account":"default","model":"previous-model-id","reviewer":"user","access":"read-only"},"pending":true,"activation":"next_turn","can_update":true}
+```
+
+Populate models from `GET /v1/providers/{provider}/models`. Codex accepts `?account={account_id}`; accounts are listed by `GET /v1/codex-accounts`. Use IDs returned by the catalog. An unavailable catalog, or a provider that returns `unsupported`, offers no discovered choices. A caller that knows a native model ID may supply it explicitly.
+
+For an existing Task send one `PUT /v1/tasks/{id}/session/config` with the complete selection. Its response has the same shape as GET. For `POST /v1/tasks`, supply these fields alongside `topic_id`, `title` and `prompt`. Creation inherits the Project provider/model (model only when the provider matches) and Codex account. Reviewer defaults to `user`; access defaults to the provider value. `autonomy` remains a creation alias for `access`. At update, a null model requests the provider default, a null Codex account retains the Task account, and other providers take a null account.
+
+```json
+{"provider":"codex","account":"default","model":"chosen-model-id","reviewer":"auto_review","access":"full-access"}
+```
+
+| Task state when selecting | Effect |
+| --- | --- |
+| Queued | Saved immediately. First run uses the selection. |
+| Running, waiting for approval or waiting for an answer | Current turn and request IDs stay active. A steer, an answer and crash recovery continue with that turn's configuration. |
+| Completed, interrupted or failed | Stays idle. The next accepted reply, resume or retry applies the selection. |
+| Immediate Agent switch already pending | `can_update=false`; PUT returns 409. |
+
+Codex and Claude can reopen the same native conversation for a model change. A change of provider or Codex account opens a new native conversation with Cala history. ACP model changes also use history handoff because native resume is optional. The logical Session ID and worktree are stable. `session.config_selected` records a selection; `session.ready.configuration` records the applied values. Task snapshots expose `session.next_config` and `session.effective_config`. Startup errors are reported through Task status/events. The separate `/switch-agent` action explicitly hands off **immediately** and can expire pending questions.
+
+Codex maps **Approve For Me** to its native `auto_review` reviewer with `approvalPolicy=on-request`. It can approve or deny a requested operation. **Full Access** sets the Codex sandbox to `danger-full-access`; it preserves the selected reviewer and on-request policy. Product questions remain user interactions. Current Claude, Gemini and OpenCode adapters expose their native supervised setup with `reviewer=user`, `access=supervised`. Unsupported combinations are rejected. Settings target only this Task.
 
 ## Approvals and questions
+
+For all new clients, render the `interaction` field returned in requests, snapshots and new `request.pending` events. After replaying older events, hydrate active requests from GET. Answer the same request ID from any client.
+
+```json
+{"id":"r1","task_id":"t1","status":"pending","interaction":{"kind":"question","blocking":true,"questions":[{"id":"q0","header":"Scope","text":"Which platforms?","mode":"multiple","allow_text":true,"secret":false,"options":[{"id":"o0","label":"Desktop","description":"Mac and Windows","preview":null}]}]}}
+```
+
+```json
+{"response":{"kind":"question","answers":[{"question_id":"q0","option_ids":["o0"],"text":"Also iOS"}]}}
+```
+
+Use request-local IDs exactly as returned. `mode` is `text`, `single`, or `multiple`. Supply one answer per question. A single-choice question accepts one option or one custom text if allowed. Multiple choice can include options and custom text. `blocking=false` lets the Task continue. A secret question requires a private surface. Cala sends its answer only to the live provider and redacts the entire grouped answer from its request record, answer event, and recovery prompt. On restart a pending secret or nonblocking request expires; the recovered Agent may ask again.
+
+An approval interaction contains `kind:"approval"`, `detail` (the scope of the operation), and `actions:[{"id":"accept","label":"Allow once"}]`. Render the supplied actions and post e.g. `{"response":{"kind":"approval","action_id":"accept"}}`. The server validates each selection against that request. `request.answered.payload.reply` contains the normalized submission when available; older clients and private answers can yield null. Key history by the original request ID. The provider-specific forms below remain available to existing clients.
+
 
 A pending request includes `id` (opaque Cala request ID), `task_id`, `method`, `params` (provider details), and `status`. Cala request IDs belong to the owning task and remain valid across Core restarts while pending; provider numeric and string IDs are preserved internally. All clients see the same request. The first valid response wins; duplicate, wrong-task and expired responses return 409.
 

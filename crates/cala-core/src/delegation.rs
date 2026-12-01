@@ -48,8 +48,8 @@ impl Db {
         let tx = conn.transaction()?;
         let id = root.insert(&tx)?;
         tx.execute(
-            "INSERT INTO orchestration_roots VALUES(?,?,?,?)",
-            params![id, worker.provider, worker.model, worker.autonomy],
+            "INSERT INTO orchestration_roots(task_id,provider,model,autonomy,reviewer,account) VALUES(?,?,?,?,?,?)",
+            params![id, worker.provider, worker.model, worker.autonomy,worker.reviewer,worker.account],
         )?;
         let view = flow(&tx, &id)?;
         if let Some(key) = key {
@@ -108,10 +108,10 @@ impl Db {
             root.status == "running",
             "Orchestrator must be running to delegate"
         );
-        let (provider, model, autonomy): (String, Option<String>, String) = tx.query_row(
-            "SELECT provider,model,autonomy FROM orchestration_roots WHERE task_id=?",
+        let (provider, model, autonomy,reviewer,account): (String, Option<String>, String,String,Option<String>) = tx.query_row(
+            "SELECT provider,model,autonomy,reviewer,account FROM orchestration_roots WHERE task_id=?",
             [commander_id],
-            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?,r.get(3)?,r.get(4)?)),
         )?;
         let worker = if let Some(id) = task_id {
             let worker = Repository::task_on(&tx, id)?;
@@ -143,6 +143,8 @@ impl Db {
                 model: model.as_deref(),
                 provider: &provider,
                 autonomy: &autonomy,
+                reviewer: &reviewer,
+                account: account.as_deref(),
                 worktree: root.worktree.as_deref(),
             }
             .insert(&tx)?
@@ -190,6 +192,8 @@ mod tests {
             prompt: "do it",
             provider: "codex",
             autonomy: "read-only",
+            reviewer: "user",
+            account: None,
             model: None,
             worktree: None,
         };
@@ -247,6 +251,8 @@ mod tests {
             title: "Goal",
             prompt: "Goal",
             autonomy: "read-only",
+            reviewer: "user",
+            account: None,
             provider: "codex",
             model: None,
             worktree: None,
