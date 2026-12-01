@@ -67,7 +67,7 @@ for line in sys.stdin:
         if claude:reply(req,{'commands':[]})
         else:
             assert req['params']['protocolVersion']==1
-            reply(req,{'protocolVersion':1,'agentCapabilities':{'loadSession':os.environ.get('CALA_TEST_NO_LOAD')!='1'},'authMethods':[]})
+            reply(req,{'protocolVersion':1,'agentCapabilities':{'promptCapabilities':{'image':args==['acp']},'loadSession':os.environ.get('CALA_TEST_NO_LOAD')!='1'},'authMethods':[]})
     elif method in ('session/new','session/load'):
         server=next(iter(req['params']['mcpServers']),None)
         session=req['params'].get('sessionId',str(uuid.uuid4()))
@@ -78,6 +78,16 @@ for line in sys.stdin:
         reply(req,{})
     elif (claude and req.get('type')=='user') or method=='session/prompt':
         prompt=req['message']['content'] if claude else req['params']['prompt'][0]['text']
+        if claude and isinstance(prompt,list):
+            blocks=prompt
+            prompt=blocks[0]['text']
+        else:
+            blocks=[] if claude else req['params']['prompt']
+        if prompt.startswith('fixture-media'):
+            if claude:assert blocks[1]['source']=={'type':'base64','media_type':'image/png','data':'dGVzdA=='}
+            elif args==['acp']:assert blocks[1]=={'type':'image','mimeType':'image/png','data':'dGVzdA=='}
+            else:assert len(blocks)==1
+            with open(prompt.split('Cala attachment: ')[1].strip(),'rb') as handle:assert handle.read()==b'test'
         active=str(uuid.uuid4()) if claude else req['id']
         if claude:assert req['session_id']==session
         else:assert req['params']['sessionId']==session

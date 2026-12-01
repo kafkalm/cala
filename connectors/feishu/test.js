@@ -7,6 +7,7 @@ import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {once} from 'node:events';
+import {messageInput,quotedResources} from './message-input.js';
 import {Chat} from './chat.js';
 import {Base} from './base.js';
 import {openState} from './state.js';
@@ -144,4 +145,15 @@ test('QR setup provisions the manifest, keeps credentials on Host, resumes same 
     await configure(dir,{CALA_FEISHU_RADAR:'1'},upgrade,apiFor);
     assert.equal(calls,2);
   }finally{await rm(dir,{recursive:true,force:true})}
+});
+
+test('Feishu preserves the original inline image and owner-quoted file',async()=>{
+  const {text,resources}=messageInput({message_id:'m',message_type:'post',mentions:[{key:'@_user',id:{open_id:'bot'}}],
+    content:JSON.stringify({content:[[{tag:'text',text:'@_user 修好这里'},{tag:'img',image_key:'img'}]]})},'bot');
+  assert.equal(text,'修好这里');
+  assert.deepEqual(resources.map(r=>[r.message,r.key,r.type]),[['m','img','image']]);
+  const quoted={chat_id:'chat',sender:{id:'owner'},msg_type:'file',message_id:'parent',body:{content:'{"file_key":"k","file_name":"bug.pdf"}'}};
+  const api=async()=>({items:[quoted]});
+  assert.equal((await quotedResources({parent_id:'parent',chat_id:'chat'},'owner',api))[0].name,'bug.pdf');
+  assert.deepEqual(await quotedResources({parent_id:'parent',chat_id:'other'},'owner',api),[]);
 });

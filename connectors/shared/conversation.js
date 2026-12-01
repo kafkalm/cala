@@ -18,7 +18,7 @@ export class Conversation {
   welcome(chat){
     return this.show(chat,'welcome',card('连接 Cala 项目','选择此群对应的项目',[button('绑定 Project',{op:'choose'})]));
   }
-  async input(chat,text,parent,id,action){
+  async input(chat,text,parent,id,action,resources=[]){
     const snap=await this.cala('/v1/snapshot');
     const all=await this.bindings();
     const bound=all.find(b=>b.kind==='chat'&&b.target===chat)?.project_id;
@@ -60,6 +60,7 @@ export class Conversation {
     const task=source.tasks.find(t=>t.id===ref.task&&topics.some(o=>o.id===t.topic_id));
     const topic=topics.find(t=>t.id===ref.topic);
     const req=source.requests.find(r=>r.id===ref.request&&r.task_id===task?.id);
+    const attachments=async()=>resources.length?{attachments:await this.upload(host,resources)}:{};
     const send=(path,body)=>this.routes.write(host,path,body,[chat,id]);
     if(action?.op==='replyTask'){
       const selected=source.tasks.find(t=>t.id===action.task&&t.topic_id===topic?.id);
@@ -85,7 +86,7 @@ export class Conversation {
       if(!topic)throw Error('请回复要运行的 Topic 卡');
       const prompt=action?topic.title:text.slice(3).trim();
       if(action)return send('topics/'+topic.id+'/run',{});
-      const t=await send('tasks',{topic_id:topic.id,title:prompt.slice(0,100),prompt});
+      const t=await send('tasks',{topic_id:topic.id,title:prompt.slice(0,100),prompt,...await attachments()});
       return send('tasks/'+t.id+'/run',{});
     }
     if(this.connection?.platform==='slack' && topic && !task && text && !action){
@@ -95,13 +96,13 @@ export class Conversation {
     }
     if(task){
       if(!text)throw Error('请输入追加内容');
-      return send('tasks/'+task.id+'/reply',{prompt:text});
+      return send('tasks/'+task.id+'/reply',{prompt:text,...await attachments()});
     }
     if(!text) return info('请 @我发送目标，或回复 Topic 卡并输入「运行 具体任务」。');
     const draftId=qualified(chat,id);
     if(!this.state.get('draft:'+draftId)){
       const host=direct?.host||this.state.get('preferred:'+project)||'local';
-      this.state.set('draft:'+draftId,{anchor:project,title:text,host});
+      this.state.set('draft:'+draftId,{anchor:project,title:text,host,...(resources.length?{resources}:{})});
     }
     return this.editDraft(chat,project,draftId,undefined,direct);
   }
@@ -149,7 +150,7 @@ export class Conversation {
       const {host,project}=draft.intent;
       if(!draft.topic){
         const path=draft.start?'topics/start':'topics';
-        const response=await this.routes.write(host,path,{project_id:project,title:draft.title,orchestrate:!!draft.orchestrate},[chat,id,'create']);
+        const response=await this.routes.write(host,path,{project_id:project,title:draft.title,orchestrate:!!draft.orchestrate,...(draft.resources?.length?{attachments:await this.upload(host,draft.resources)}:{})},[chat,id,'create']);
         draft.topic=draft.start?response.topic.id:response.id;
       }else if(draft.start){
         // A draft saved by an older connector may already have a Topic.

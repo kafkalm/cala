@@ -1,5 +1,6 @@
 mod network;
 mod route;
+pub(crate) mod stream;
 use anyhow::{ensure, Context, Result};
 use axum::{
     body::Bytes,
@@ -228,20 +229,12 @@ impl Peers {
         route: &str,
         body: Bytes,
         key: Option<&str>,
-    ) -> Result<(StatusCode, Bytes), Failure> {
+    ) -> Result<(StatusCode, Bytes, axum::http::HeaderValue), Failure> {
         let mut previous = None;
         loop {
             let lease = peer.lease(previous).await?;
-            let url = peer
-                .profile
-                .url(lease.path)
-                .unwrap()
-                .join(route)
-                .map_err(|_| Failure::Offline)?;
-            let mut req = self
-                .client
-                .request(method.clone(), url)
-                .bearer_auth(&peer.profile.token)
+            let mut req = peer
+                .request(&self.client, lease, method.clone(), route)?
                 .timeout(Duration::from_secs(if method == Method::GET {
                     8
                 } else {
@@ -258,22 +251,23 @@ impl Peers {
             let response = async {
                 let response = req.send().await?;
                 let status = response.status();
-                let gateway_error = matches!(status.as_u16(), 521..=526 | 530)
-                    || matches!(status.as_u16(), 502..=504)
-                        && !response
-                            .headers()
-                            .get("content-type")
-                            .and_then(|value| value.to_str().ok())
-                            .is_some_and(|mime| mime.starts_with("application/json"));
-                Ok::<_, reqwest::Error>((status, response.bytes().await?, gateway_error))
+                let gateway_error = gateway_failure(&response);
+                let mime = response
+                    .headers()
+                    .get("content-type")
+                    .cloned()
+                    .unwrap_or_else(|| {
+                        axum::http::HeaderValue::from_static("application/octet-stream")
+                    });
+                Ok::<_, reqwest::Error>((status, response.bytes().await?, mime, gateway_error))
             }
             .await;
             match response {
-                Ok((status, bytes, false)) => {
+                Ok((status, bytes, mime, false)) => {
                     if status == StatusCode::UNAUTHORIZED {
                         peer.invalidate(lease);
                     }
-                    return Ok((status, bytes));
+                    return Ok((status, bytes, mime));
                 }
                 _ => {
                     peer.invalidate(lease);
@@ -295,7 +289,7 @@ impl Peers {
             .await;
         let db = self.db.lock().unwrap();
         let fresh = match result {
-            Ok((StatusCode::OK, bytes)) => Some(serde_json::from_slice::<Value>(&bytes)?),
+            Ok((StatusCode::OK, bytes, _)) => Some(serde_json::from_slice::<Value>(&bytes)?),
             _ => None,
         };
         if let Some(value) = &fresh {
@@ -320,6 +314,16 @@ impl Peers {
     }
 }
 
+fn gateway_failure(response: &reqwest::Response) -> bool {
+    let status = response.status().as_u16();
+    matches!(status, 521..=526 | 530)
+        || matches!(status, 502..=504)
+            && !response
+                .headers()
+                .get("content-type")
+                .is_some_and(|v| v.as_bytes().starts_with(b"application/json"))
+}
+
 pub enum Failure {
     Offline,
     Unauthorized,
@@ -336,6 +340,17 @@ impl Peer {
         });
     }
 
+    fn request(
+        &self,
+        client: &Client,
+        lease: Lease,
+        method: Method,
+        route: &str,
+    ) -> Result<reqwest::RequestBuilder, Failure> {
+        let base = self.profile.url(lease.path).ok_or(Failure::Offline)?;
+        let url = base.join(route).map_err(|_| Failure::Offline)?;
+        Ok(client.request(method, url).bearer_auth(&self.profile.token))
+    }
     pub fn info(&self) -> Value {
         let (state, path) = match *self.state.borrow() {
             State::Offline => ("offline", None),

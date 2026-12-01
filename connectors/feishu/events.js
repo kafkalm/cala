@@ -10,7 +10,7 @@ function enqueue(kind,e){
 dispatcher.register({
   'im.chat.member.bot.added_v1':e=>enqueue('welcome',e),
   'im.message.receive_v1':e=>{
-    if(e.sender?.sender_id?.open_id===owner && e.message?.chat_type==='group' && e.message.message_type==='text' && e.message.mentions?.some(m=>m.id?.open_id===bot))enqueue('message',e);
+    if(e.sender?.sender_id?.open_id===owner && e.message?.chat_type==='group' && ['text','post','image','file'].includes(e.message.message_type) && (e.message.mentions?.some(m=>m.id?.open_id===bot) || (['image','file'].includes(e.message.message_type) && state.get('message:'+e.message.parent_id)?.chat===e.message.chat_id)))enqueue('message',e);
   },
   'card.action.trigger':e=>{
     if(e.operator?.open_id!==owner)return {toast:{type:'error',content:'仅项目所有者可操作'}};

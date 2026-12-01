@@ -1,10 +1,12 @@
 mod api;
+mod attachments;
 mod commands;
 mod config;
 mod connectors;
 mod delegation;
 mod orchestration;
 mod peers;
+mod preview;
 mod project;
 mod providers;
 mod queries;
@@ -27,6 +29,7 @@ use tokio::sync::watch;
 pub struct App {
     db: Db,
     peers: peers::Peers,
+    ports: api::ports::Previews,
     slack: connectors::slack::Worker,
     feishu: connectors::feishu::Worker,
     data: PathBuf,

@@ -9,6 +9,10 @@ license.workspace = true
 anyhow = "1"
 base64 = "0.13"
 axum = "0.8"
+futures-util = { version = "0.3", features = ["sink"] }
+tokio-tungstenite = "0.29"
+hyper = { version = "1", features = ["client", "http1"] }
+hyper-util = { version = "0.1", features = ["tokio"] }
 fs2 = "0.4"
 libc = "0.2"
 rusqlite = { version = "0.37", features = ["bundled"] }

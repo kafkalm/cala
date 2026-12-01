@@ -6,6 +6,7 @@ import {resolve,join} from 'node:path';
 import {clients} from './client.js';
 import {openState} from './state.js';
 import {Chat} from './chat.js';
+import {messageInput,quotedResources} from './message-input.js';
 import {Base} from './base.js';
 import {card} from './cards.js';
 
@@ -44,9 +45,11 @@ async function drain(){
         const b=bindings.find(b=>b.kind==='base'&&b.target===e.file_token);
         if(b)await base.edited(b,e);
       }else if(kind==='message'){
-        let text=JSON.parse(e.message.content).text;
-        for(const m of e.message.mentions)if(m.id?.open_id===bot)text=text.replace(m.key,'');
-        await chat.input(group,text.trim(),e.message.parent_id,item.id);
+        const {text,resources}=messageInput(e.message,bot);
+        if(e.message.parent_id && !resources.length && !state.get('message:'+e.message.parent_id)){
+          resources.push(...await quotedResources(e.message,owner,feishu));
+        }
+        await chat.input(group,text,e.message.parent_id,item.id,undefined,resources);
       }else await chat.input(group,'',e.context?.open_message_id,item.id,e.action.value);
       state.mark(item.id,'done');
     }catch(err){

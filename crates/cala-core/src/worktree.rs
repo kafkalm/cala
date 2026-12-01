@@ -24,7 +24,7 @@ async fn git(cwd: &Path, args: &[&str]) -> Result<String> {
 
 pub async fn prepare(project: &str, tree: &Path) -> Result<String> {
     let project = Path::new(project);
-    let prefix = git(project, &["rev-parse", "--show-prefix"]).await?;
+
     let branch = format!(
         "cala/{}",
         tree.file_name()
@@ -60,10 +60,20 @@ pub async fn prepare(project: &str, tree: &Path) -> Result<String> {
         common(git(project, &args).await?)? == common(git(tree, &args).await?)?,
         "Worktree belongs to another repository"
     );
+    Ok(
+        existing_project_dir(project.to_str().context("Invalid project path")?, tree)
+            .await?
+            .to_string_lossy()
+            .into(),
+    )
+}
+
+pub async fn existing_project_dir(project: &str, tree: &Path) -> Result<PathBuf> {
+    let prefix = git(Path::new(project), &["rev-parse", "--show-prefix"]).await?;
     let cwd = tree.join(prefix);
     ensure!(
         cwd.is_dir(),
         "Project directory does not exist in the checked-out commit"
     );
-    Ok(cwd.to_string_lossy().into())
+    Ok(cwd)
 }

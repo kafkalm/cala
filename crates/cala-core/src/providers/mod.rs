@@ -73,6 +73,7 @@ pub struct Agent {
     turn: Option<String>,
     cwd: String,
     load_session: bool,
+    image_prompt: bool,
     worker_tool: Option<Value>,
     prompt: Option<oneshot::Receiver<Value>>,
     queue: VecDeque<Value>,
@@ -166,6 +167,7 @@ impl Agent {
             turn: None,
             cwd: cwd.into(),
             load_session: false,
+            image_prompt: false,
             worker_tool,
             prompt: None,
             queue: VecDeque::new(),
@@ -199,7 +201,7 @@ impl Agent {
         match method {
             "initialize"=> {
                 let result=if acp {self.rpc.request("initialize",json!({"protocolVersion":1,"clientInfo":{"name":"cala","version":env!("CARGO_PKG_VERSION")},"clientCapabilities":{"fs":{"readTextFile":false,"writeTextFile":false},"terminal":false}})).await?} else {self.rpc.request("initialize",json!({"hooks":null})).await?};
-                if acp {anyhow::ensure!(result["protocolVersion"]==1,"Agent does not support ACP v1");self.load_session=result["agentCapabilities"]["loadSession"]==true;}
+                if acp {anyhow::ensure!(result["protocolVersion"]==1,"Agent does not support ACP v1");self.image_prompt=result["agentCapabilities"]["promptCapabilities"]["image"]==true;self.load_session=result["agentCapabilities"]["loadSession"]==true;}
                 Ok(result)
             },
             "thread/start"|"thread/resume"=> {
@@ -226,12 +228,22 @@ impl Agent {
                 let turn=Uuid::new_v4().to_string();
                 self.turn=Some(turn.clone());self.summary.clear();self.interrupted=false;
                 let text=params["input"][0]["text"].as_str().context("Expected prompt text")?;
+                let mut content=vec![json!({"type":"text","text":text})];
+                if !acp || self.image_prompt {
+                    for block in params["input"].as_array().into_iter().flatten().skip(1) {
+                        if let Some(path)=block["path"].as_str(){
+                            let mime=crate::attachments::mime(std::path::Path::new(path)).context("Unsupported image")?;
+                            let data=base64::encode(tokio::fs::read(path).await?);
+                            content.push(if acp {json!({"type":"image","mimeType":mime,"data":data})}else{json!({"type":"image","source":{"type":"base64","media_type":mime,"data":data}})});
+                        }
+                    }
+                }
                 if acp {
                     // ACP's prompt RPC ends at turn completion, not prompt acceptance. Keep reading
                     // events and permissions while its response is outstanding.
-                    self.prompt=Some(self.rpc.begin("session/prompt",json!({"sessionId":self.thread,"prompt":[{"type":"text","text":text}]})).await?);
+                    self.prompt=Some(self.rpc.begin("session/prompt",json!({"sessionId":self.thread,"prompt":content})).await?);
                 } else {
-                    self.rpc.send(json!({"type":"user","session_id":self.thread,"parent_tool_use_id":null,"message":{"role":"user","content":text}})).await?;
+                    self.rpc.send(json!({"type":"user","session_id":self.thread,"parent_tool_use_id":null,"message":{"role":"user","content":if content.len()==1 {json!(text)}else{json!(content)}}})).await?;
                 }
                 Ok(json!({"turn":{"id":turn,"status":"inProgress","items":[]}}))
             },

@@ -66,31 +66,42 @@ fn validate_topic(body: &NewTopic) -> Result<()> {
     Ok(())
 }
 
-pub(super) async fn topic(State(app): State<Arc<App>>, Json(body): Json<NewTopic>) -> ApiResult {
-    validate_topic(&body)?;
-    Ok(Json(json!(app.db.topics().draft(&body)?)))
+pub(super) async fn topic(State(app): State<Arc<App>>, Json(body): Json<StartTopic>) -> ApiResult {
+    let (topic, _) = body.with_attachments(&app)?;
+    validate_topic(&topic)?;
+    Ok(Json(json!(app.db.topics().draft(&topic)?)))
 }
 
 #[derive(Deserialize)]
 pub(super) struct StartTopic {
     #[serde(flatten)]
     topic: NewTopic,
+    #[serde(default)]
+    attachments: Vec<crate::attachments::Attachment>,
     #[serde(flatten)]
     agent: AgentChoice,
 }
 
+impl StartTopic {
+    fn with_attachments(self, app: &App) -> Result<(NewTopic, AgentChoice)> {
+        let mut topic = self.topic;
+        if !self.attachments.is_empty() {
+            let prompt = topic.prompt.get_or_insert_with(|| topic.title.clone());
+            crate::attachments::attach(&app.data, prompt, &self.attachments)?;
+        }
+        Ok((topic, self.agent))
+    }
+}
 pub(super) async fn start_topic(
     State(app): State<Arc<App>>,
     operation: Option<axum::Extension<super::receipts::OperationId>>,
     Json(body): Json<StartTopic>,
 ) -> ApiResult {
-    validate_topic(&body.topic)?;
+    let (topic, agent) = body.with_attachments(&app)?;
+    validate_topic(&topic)?;
     let key = operation.as_ref().map(|axum::Extension(id)| id.0.as_str());
     Ok(Json(crate::commands::start_topic(
-        &app,
-        &body.topic,
-        &body.agent,
-        key,
+        &app, &topic, &agent, key,
     )?))
 }
 
