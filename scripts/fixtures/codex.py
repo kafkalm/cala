@@ -9,6 +9,11 @@ import uuid
 sys.dont_write_bytecode = True
 from delegation import check_driver, exercise, radar_decision
 
+if sys.argv[1:] == ['-c', 'cli_auth_credentials_store="file"', 'login']:
+    from pathlib import Path
+    (Path(os.environ['CODEX_HOME'])/'auth.json').write_text('{}')
+    sys.exit(0)
+
 args = ['app-server', '--listen', 'stdio://']
 if 'model_provider="cala_api"' in sys.argv:
     assert os.environ['CALA_MODEL_API_KEY'] == 'fixture-router-secret'

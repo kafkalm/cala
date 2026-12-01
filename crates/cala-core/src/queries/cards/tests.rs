@@ -135,3 +135,80 @@ fn pending_secret_question_exposes_prompt_only_and_survives_snapshot() -> Result
     assert!(db.snapshot()?["tasks"][0]["attention"].is_null());
     Ok(())
 }
+
+#[test]
+fn monitor_assigns_turns_to_start_window_and_deduplicates_reports() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let path = dir.path().join("db");
+    let db = Db::open(&path, dir.path())?;
+    let topic = db.topics().topic("inspiration", "Monitor")?;
+    let id = db.tasks().task(&topic.id, "A", "a", "ask_for_approval")?.id;
+    let write = |ms: i64, kind: &str, p: Value| -> Result<()> {
+        db.0.lock().unwrap().execute("INSERT INTO events(task_id,kind,payload,created_at) VALUES(?,?,?,strftime('%Y-%m-%dT%H:%M:%fZ',?/1000.0,'unixepoch'))",params![id,kind,p.to_string(),ms])?;
+        Ok(())
+    };
+    let start = |at, turn| {
+        write(
+            at,
+            "turn.started",
+            json!({"thread_id":"thread","turn_id":turn}),
+        )
+    };
+    let sample = |at, turn, total| {
+        write(
+            at,
+            "agent.frame",
+            json!({"method":"thread/tokenUsage/updated","params":{"threadId":"thread","turnId":turn,"tokenUsage":{"total":{"totalTokens":total}}}}),
+        )
+    };
+    let end = |at, turn| {
+        write(
+            at,
+            "agent.frame",
+            json!({"method":"turn/completed","params":{"threadId":"thread","turn":{"id":turn}}}),
+        )
+    };
+    let monitor = || db.monitor("personal", Some("inspiration"), 1000, 2000);
+    start(999, "prev")?;
+    sample(1001, "prev", 80)?;
+    end(1002, "prev")?;
+    start(1050, "one")?;
+    assert!(monitor()?["total_tokens"].is_null());
+    sample(1060, "one", 80)?;
+    assert_eq!(monitor()?["total_tokens"], 0);
+    assert_eq!(monitor()?["complete"], false);
+    sample(1070, "one", 96)?;
+    start(2000, "next")?;
+    sample(2001, "next", 120)?;
+    sample(2002, "one", 96)?;
+    end(2003, "one")?;
+    let expected = monitor()?;
+    assert_eq!(expected["total_tokens"], 16);
+    assert_eq!(expected["complete"], true);
+    assert!(expected["output_tokens_per_second"].is_null());
+    assert_eq!(
+        db.monitor("personal", Some("another"), 1000, 2000)?["total_tokens"],
+        0
+    );
+    assert_eq!(db.monitor("another", None, 1000, 2000)?["total_tokens"], 0);
+    assert_eq!(db.monitor("personal", None, 1000, 2000)?, expected);
+    assert_eq!(
+        Db::open(&path, dir.path())?.monitor("personal", None, 1000, 2000)?,
+        expected
+    );
+    start(2100, "missing")?;
+    end(2101, "missing")?;
+    start(3000, "uncertain")?;
+    sample(3010, "uncertain", 150)?;
+    end(3020, "uncertain")?;
+    let unknown = db.monitor("personal", None, 3000, 4000)?;
+    assert!(unknown["total_tokens"].is_null());
+    assert_eq!(unknown["complete"], false);
+    start(3030, "known")?;
+    sample(3040, "known", 155)?;
+    end(3050, "known")?;
+    let partial = db.monitor("personal", None, 3000, 4000)?;
+    assert_eq!(partial["total_tokens"], 5);
+    assert_eq!(partial["complete"], false);
+    Ok(())
+}

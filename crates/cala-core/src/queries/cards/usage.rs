@@ -7,7 +7,7 @@ pub(super) struct Tokens {
     input_tokens: Option<u64>,
     output_tokens: Option<u64>,
     cached_input_tokens: Option<u64>,
-    total_tokens: Option<u64>,
+    pub(super) total_tokens: Option<u64>,
 }
 fn sum(a: Option<u64>, b: Option<u64>) -> Option<u64> {
     match (a, b) {
@@ -38,6 +38,18 @@ impl Tokens {
             output_tokens: output,
             cached_input_tokens: cached,
             total_tokens: input.zip(output).map(|(i, o)| i.saturating_add(o)),
+        }
+    }
+    pub(super) fn completed(frame: &Value) -> Option<Self> {
+        if !frame["usage"].is_object() {
+            return None;
+        }
+        if frame["claude"] == "result" {
+            Some(Self::claude(&frame["usage"]))
+        } else if frame["stopReason"].is_string() {
+            Some(Self::native(&frame["usage"]))
+        } else {
+            None
         }
     }
     pub fn add(&mut self, other: Self) {
@@ -100,11 +112,7 @@ impl Usage {
                 t
             }
             "turn/completed" if p["usage"].is_object() => {
-                let t = if p["claude"] == "result" {
-                    Tokens::claude(&p["usage"])
-                } else if p["stopReason"].is_string() {
-                    Tokens::native(&p["usage"])
-                } else {
+                let Some(t) = Tokens::completed(p) else {
                     return;
                 };
                 self.per_turn.insert(key.clone(), t);
