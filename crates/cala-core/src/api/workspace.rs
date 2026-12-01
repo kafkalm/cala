@@ -1,4 +1,5 @@
 use super::*;
+use rusqlite::OptionalExtension;
 pub(super) async fn snapshot(State(app): State<Arc<App>>) -> ApiResult {
     Ok(Json(app.db.snapshot()?))
 }
@@ -43,6 +44,12 @@ pub(super) async fn project(
     let provider = body.default_agent.as_deref().unwrap_or("codex");
     crate::agents::AgentKind::parse(provider)?;
     let space = body.space_id.as_deref().unwrap_or("personal");
+    if body.default_worktree && body.workdir.is_none() {
+        return Err(ApiError(
+            StatusCode::BAD_REQUEST,
+            "Choose an existing Git project with a commit to enable Worktree".into(),
+        ));
+    }
     let workdir = match body.workdir {
         Some(path) => path,
         None => {
@@ -67,6 +74,9 @@ pub(super) async fn project(
             "workdir must be a directory".into(),
         ));
     }
+    if body.default_worktree {
+        crate::worktree::validate_project(&dir).await?;
+    }
     let project = json!(app.db.projects().in_space(
         space,
         &body.name,
@@ -80,7 +90,15 @@ pub(super) async fn project(
 }
 use crate::topic::NewTopic;
 
-fn validate_topic(body: &NewTopic) -> Result<()> {
+async fn validate_topic(app: &App, body: &NewTopic) -> Result<()> {
+    let (workdir, enabled): (String, bool) = app.db.0.lock().unwrap().query_row(
+        "SELECT workdir,COALESCE(?2,default_worktree) FROM projects WHERE id=?1",
+        rusqlite::params![body.project_id, body.worktree],
+        |r| Ok((r.get(0)?, r.get(1)?)),
+    )?;
+    if enabled {
+        crate::worktree::validate_project(std::path::Path::new(&workdir)).await?;
+    }
     required(&body.title)?;
     if let Some(prompt) = &body.prompt {
         required(prompt)?;
@@ -90,7 +108,7 @@ fn validate_topic(body: &NewTopic) -> Result<()> {
 
 pub(super) async fn topic(State(app): State<Arc<App>>, Json(body): Json<StartTopic>) -> ApiResult {
     let (topic, _) = body.with_attachments(&app)?;
-    validate_topic(&topic)?;
+    validate_topic(&app, &topic).await?;
     Ok(Json(json!(app.db.topics().draft(&topic)?)))
 }
 
@@ -120,7 +138,7 @@ pub(super) async fn start_topic(
     Json(body): Json<StartTopic>,
 ) -> ApiResult {
     let (topic, agent) = body.with_attachments(&app)?;
-    validate_topic(&topic)?;
+    validate_topic(&app, &topic).await?;
     let key = operation.as_ref().map(|axum::Extension(id)| id.0.as_str());
     Ok(Json(crate::commands::start_topic(
         &app, &topic, &agent, key,
@@ -278,6 +296,20 @@ pub(super) async fn settings(
     }
     if let Some(provider) = &input.default_agent {
         crate::agents::AgentKind::parse(provider)?;
+    }
+    if input.default_worktree == Some(true) {
+        let dir: String = app
+            .db
+            .0
+            .lock()
+            .unwrap()
+            .query_row("SELECT workdir FROM projects WHERE id=?", [&id], |r| {
+                r.get(0)
+            })
+            .optional()
+            .map_err(anyhow::Error::from)?
+            .ok_or_else(|| ApiError(StatusCode::NOT_FOUND, "Unknown project".into()))?;
+        crate::worktree::validate_project(std::path::Path::new(&dir)).await?;
     }
     let conn = app.db.0.lock().unwrap();
     if let Some(Some(connection)) = &input.default_provider_id {

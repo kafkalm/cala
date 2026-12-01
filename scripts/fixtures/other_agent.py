@@ -78,6 +78,9 @@ for line in sys.stdin:
     elif method in ('session/new','session/load'):
         server=next(iter(req['params']['mcpServers']),None)
         session=req['params'].get('sessionId',str(uuid.uuid4()))
+        if method=='session/load':
+            for _ in range(300):
+                send({'method':'session/update','params':{'sessionId':session,'update':{'sessionUpdate':'agent_message_chunk','content':{'type':'text','text':'already in history'}}}})
         reply(req,{'sessionId':session,'configOptions':[{'category':'thought_level','type':'select','currentValue':'deep'}]})
     elif method=='session/set_model':
         assert req['params']['sessionId']==session

@@ -170,22 +170,36 @@ struct Group {
     attention: Option<Value>,
 }
 
-pub(super) fn project(c: &Connection, space: Option<&str>, board: &mut Value) -> Result<()> {
+#[derive(Default)]
+pub(crate) struct CardCache {
+    last_event: i64,
+    cards: HashMap<String, Card>,
+}
+
+pub(super) fn project(c: &Connection, cache: &mut CardCache, board: &mut Value) -> Result<()> {
     let (now,host):(i64,String)=c.query_row("SELECT CAST(round(unixepoch('subsec')*1000) AS INTEGER),host_id FROM pairing_host WHERE singleton=1",[],|r|Ok((r.get(0)?,r.get(1)?)))?;
     let device = json!({"host_id":host,"name":device_name(),"device_type":std::env::consts::OS,"state":"online"});
     board["device"] = device.clone();
     board["snapshot_at"] = json!(now);
-    let mut cards: HashMap<String, Card> = HashMap::new();
-    let mut q=c.prepare("SELECT e.task_id,e.at,e.event,e.data FROM card_events e JOIN tasks t ON t.id=e.task_id JOIN topics o ON o.id=t.topic_id JOIN space_projects s ON s.project_id=o.project_id WHERE (? IS NULL OR s.space_id=?1) ORDER BY e.task_id,e.id")?;
-    let mut rows = q.query([space])?;
-    while let Some(r) = rows.next()? {
-        let data: String = r.get(3)?;
-        cards.entry(r.get(0)?).or_default().event(
-            r.get(1)?,
-            r.get_ref(2)?.as_str()?,
-            &serde_json::from_str(&data)?,
-        );
+    // Both snapshot endpoints apply only new rows from the append-only event log.
+    let latest: i64 = c.query_row("SELECT coalesce(max(id),0) FROM events", [], |r| r.get(0))?;
+    if latest > cache.last_event {
+        let mut q = c.prepare(
+            "SELECT task_id,at,event,data,id FROM card_events WHERE id>? AND id<=? ORDER BY id",
+        )?;
+        let mut rows = q.query([cache.last_event, latest])?;
+        while let Some(r) = rows.next()? {
+            let data = serde_json::from_str(r.get_ref(3)?.as_str()?)?;
+            cache.cards.entry(r.get(0)?).or_default().event(
+                r.get(1)?,
+                r.get_ref(2)?.as_str()?,
+                &data,
+            );
+            cache.last_event = r.get(4)?;
+        }
+        cache.last_event = latest;
     }
+    let cards = &cache.cards;
     let mut attention_by_task = HashMap::new();
     for r in board["requests"].as_array().unwrap() {
         if r["status"] != "pending" || r["interaction"]["blocking"] == false {
@@ -200,9 +214,10 @@ pub(super) fn project(c: &Connection, space: Option<&str>, board: &mut Value) ->
             .or_insert_with(|| attention(r, since));
     }
     let mut groups: HashMap<String, Group> = HashMap::new();
+    let empty = Card::default();
     for t in board["tasks"].as_array_mut().unwrap() {
         let id = t["id"].as_str().unwrap();
-        let card = cards.remove(id).unwrap_or_default();
+        let card = cards.get(id).unwrap_or(&empty);
         let a = attention_by_task.remove(id);
         let done = terminal(&t["status"]);
         let group = groups

@@ -104,6 +104,8 @@ test('a task created on the execution host publishes to a selected connection on
   const space=await executor.cala('/v1/spaces',{name:'Work'});
   const project=await executor.cala('/v1/projects',{space_id:space.id,name:'Mobile'});
   await executor.cala('/v1/connector-channels',{host:'',project:project.id,space:space.id,platform:'feishu',account:connection,target:'oc_fixture'});
+  const second=await executor.cala('/v1/projects',{space_id:space.id,name:'Other'});
+  await assert.rejects(executor.cala('/v1/connector-channels',{host:'',project:second.id,space:space.id,platform:'feishu',account:connection,target:'oc_fixture'}),/already bound/);
   const {topic}=await executor.cala('/v1/topics/start',{project_id:project.id,title:'Green build',prompt:'hello'});
   const state=openState(':memory:');let n=0;
   const chat=new Chat(owner.cala,async()=>({message_id:String(++n)}),state,'fake');
@@ -113,7 +115,18 @@ test('a task created on the execution host publishes to a selected connection on
   const ref=state.get('card:oc_fixture:topic:'+host+':'+topic.id);
   assert.ok(ref?.id);
   assert.equal(state.get('message:'+ref.id).host,host);
+  await owner.cala('/v1/connectors/feishu/bindings',{project_id:'inspiration',kind:'chat',target:'oc_fixture'});
+  await assert.rejects(chat.input('oc_fixture','new topic',null,'ambiguous'),/多个项目/);
+  await executor.cala('/v1/topics',{project_id:project.id,title:'Should stay private'});
+  const count=n;
+  await syncBindings(chat,null,await chat.bindings(),snap);
+  assert.equal(n,count);
+  await owner.cala('/v1/connectors/feishu/bindings/inspiration/chat',undefined,'DELETE');
   await executor.cala('/v1/spaces/'+space.id,{connections:{feishu:[],slack:null}},'PATCH');
+  await executor.cala('/v1/spaces/'+space.id,{connections:{slack:[]}},'PATCH');
   assert.deepEqual(await chat.remoteChannels(),[]);
+  await executor.cala('/v1/spaces/'+space.id,{connections:{feishu:null}},'PATCH');
+  assert.equal((await chat.remoteChannels()).length,1);
+  await executor.cala('/v1/spaces/'+space.id,{connections:{feishu:[]}},'PATCH');
   await assert.rejects(chat.input('oc_fixture','continue',ref.id,'after-unbind'),/失效/);
 });

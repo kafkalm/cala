@@ -163,7 +163,10 @@ pub fn router(app: Arc<App>) -> Router {
         .route("/v1/topics/{id}", axum::routing::patch(rename))
         .route("/v1/tasks", post(task))
         .route("/v1/tasks/{id}", get(get_task))
-        .route("/v1/tasks/{id}/switch-agent", post(tasks::switch_agent))
+        .route(
+            "/v1/tasks/{id}/switch-agent",
+            get(tasks::switch_status).post(tasks::switch_agent),
+        )
         .route("/v1/tasks/{id}/session/history", get(tasks::history))
         .route("/v1/tasks/{id}/preview-stream/{port}", get(ports::executor))
         .route("/v1/tasks/{id}/run", post(start))

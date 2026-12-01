@@ -18,6 +18,14 @@ pub(crate) struct Switch {
 pub(crate) type Work = (String, String, String, Option<String>);
 
 impl Repository<'_> {
+    pub fn switch_status(&self, id: &str, request_id: &str) -> rusqlite::Result<Option<Value>> {
+        self.0.lock().unwrap().query_row(
+            "SELECT provider,state FROM session_switches WHERE task_id=? AND request_id=?",
+            params![id,request_id],
+            |r| Ok(json!({"task_id":id,"request_id":request_id,"agent":r.get::<_,String>(0)?,"status":r.get::<_,String>(1)?})),
+        ).optional()
+    }
+
     // Called under the runtime registry lock, before enqueueing any control.
     pub fn reserve_switch(&self, id: &str, change: &Switch) -> Result<bool> {
         let c = self.0.lock().unwrap();

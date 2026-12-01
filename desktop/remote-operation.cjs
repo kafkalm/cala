@@ -1,0 +1,41 @@
+const {randomUUID} = require('node:crypto');
+
+// Keep the key until the destination confirms the outcome, including across manual retries.
+const pending = new Map();
+
+async function remoteOperation(api, {target, method, payload, key, hostId, file = false}) {
+  if (!hostId || method === 'GET') return api(target, method, payload, key, file);
+
+  const fingerprint = JSON.stringify([target, method, payload]);
+  const id = key || pending.get(fingerprint) || randomUUID();
+  pending.set(fingerprint, id);
+  try {
+    const result = await api(target, method, payload, id, file);
+    if (result?.operation_id !== id || !['pending', 'delivery_unknown'].includes(result.state)) {
+      pending.delete(fingerprint);
+      return result;
+    }
+  } catch (error) {
+    if (error.status && error.status < 500) {
+      pending.delete(fingerprint);
+      throw error;
+    }
+  }
+
+  let receipt;
+  try {
+    receipt = await api('/v1/hosts/' + encodeURIComponent(hostId) + '/operations/' + id);
+  } catch (error) {
+    if (error.status && error.status !== 404 && error.status < 500) throw error;
+  }
+  if (receipt?.state === 'finished') {
+    pending.delete(fingerprint);
+    if (receipt.status >= 400) {
+      throw Object.assign(Error('HTTP ' + receipt.status + ': ' + JSON.stringify(receipt.result)), {status:receipt.status});
+    }
+    return receipt.result;
+  }
+  throw Error('执行结果待确认 · ' + id + '。重试将查询或复用同一操作，不会重复提交。');
+}
+
+module.exports = {remoteOperation};

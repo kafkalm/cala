@@ -398,6 +398,36 @@ async fn main() -> Result<()> {
             }
         })
         .transpose()?;
+    if matches!(words.as_slice(), ["radar", "evidence", _, _]) {
+        let mut all = Vec::new();
+        let mut page_path = format!("{path}?limit=100");
+        loop {
+            let page: Value = client
+                .request(Method::GET, &page_path, None, None)
+                .await?
+                .json()
+                .await?;
+            all.extend(
+                page["evidence"]
+                    .as_array()
+                    .context("Missing evidence")?
+                    .iter()
+                    .cloned(),
+            );
+            // Older hosts already return every entry in chronological order.
+            if page.get("next_cursor").is_none() {
+                println!("{page}");
+                return Ok(());
+            }
+            let Some(cursor) = page["next_cursor"].as_i64() else {
+                break;
+            };
+            page_path = format!("{path}?limit=100&before={cursor}");
+        }
+        all.reverse();
+        println!("{}", serde_json::json!({"evidence":all}));
+        return Ok(());
+    }
     let mut res = client.request(method, &path, body.as_ref(), key).await?;
     if !view.is_empty() {
         let data: Value = res.json().await?;

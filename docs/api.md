@@ -58,7 +58,7 @@ Topic 的 `status` 由执行机 Core 计算。桌面、Web、CLI 和 Connector �
 
 Project 默认值为 `default_agent: "codex"` 和 `default_worktree: false`。升级时原 Space 的 Agent 一次性复制到其已有 Project。以后修改 Project 默认 Agent 影响新建的 Session。Topic 创建时继承 Project 的 worktree 开关，可以显式覆盖。开启隔离后，同一执行机上该 Topic 的所有新 Task 和指挥官共享 `CALA_DATA_DIR/worktrees/<topic-id>`，首次执行时从当前提交创建分支 `cala/<topic-id>`。已保存的旧 Task 继续使用原工作目录。兼容旧 Task 创建参数 worktree 时，其值必须与 Topic 一致。
 
-执行机在 Core 启动时检查一次，以后每小时检查。Topic 为 `done` 或 `archived` 且连续 **7 天**没有工作活动时，回收干净的工作目录，保留本地分支 `cala/<topic-id>`。可在执行机设置 `CALA_WORKTREE_RETENTION_DAYS`（正整数，默认 7）。归档或恢复、Task 启停或配置变更，以及该 checkout 最近的 Git reflog 操作均计入保留期；查看看板和会话历史不计入。仍有排队、运行或等待用户的 Task 时跳过。已修改、暂存、未跟踪或被 Git 忽略的文件也会阻止自动清理。回收不强制解锁或删除 worktree。再次执行该 Topic 的 Task 会检出原分支；已有 Session 继续沿用原身份。
+执行机在 Core 启动时检查一次，以后每小时检查。Topic 为 `done` 或 `archived` 且连续 **7 天**没有工作活动时，回收干净的工作目录，保留本地分支 `cala/<topic-id>`。可在执行机设置 `CALA_WORKTREE_RETENTION_DAYS`（正整数，默认 7）。归档或恢复、Task 启停或配置变更，以及该 checkout 最近的 Git reflog 操作均计入保留期；查看看板和会话历史不计入。仍有排队、运行或等待用户的 Task 时跳过。已修改、暂存、未跟踪或被 Git 忽略的文件也会阻止自动清理。回收不强制解锁或删除 worktree。再次执行该 Topic 的 Task 会检出原分支；已有 Session 继续沿用原身份。 历史文件预览同样从保留的分支恢复目录。若有人手动切换了现存目录的分支，后端会提示切回原分支，再允许继续执行或预览。开启 Worktree 时，Project 必须指向已有提交的 Git 工作目录。
 
 模型选择器请求目标执行机的模型接口。返回 `{"agent":"codex","status":"available","models":[{"id":"…","name":"…"}]}`。Codex 来自 app-server 的 model/list，Claude 来自 CLI initialize 的 models。Gemini、OpenCode 和未返回目录的 Claude 版本返回 `status: "unsupported", models: []`。CLI 失败返回 503，超时返回 504。仅展示接口返回的选项，省略 model 即使用 CLI 默认值。
 
@@ -73,7 +73,7 @@ The legacy Task-level entry point accepts `orchestrate: true` on `POST /v1/tasks
  "commander":{"agent":"gemini"},"worker":{"agent":"codex","permission_mode":"ask_for_approval"}}
 ```
 
-Every assignment creates a peer Task directly in the commander's Topic, sharing its checkout. The dispatch receipt records who assigned the work. Rework uses the Task ID from an earlier assignment by this commander and continues the same Cala Session. Independent assignments can run concurrently.
+Every assignment creates a peer Task directly in the commander's Topic, sharing its checkout. The dispatch receipt records who assigned the work. Rework uses the Task ID from an earlier assignment by this commander and continues the same Cala Session. Independent assignments can run concurrently. When a completed Codex worker has a next-turn account selection, rework applies it on the same dispatch. Disabling automatic account switching while a worker waits for its quota reset closes the receipt as `interrupted` and cancels the timer.
 
 | Request | Result |
 | --- | --- |
@@ -93,7 +93,7 @@ HTTP returns the receipt immediately. MCP waits for its terminal result. Replayi
 {"request_id":"review-1","agent":"claude","prompt":"Review the changes and finish the tests."}
 ```
 
-The async receipt contains `task_id, request_id, agent, status`. Replay the identical POST to poll: `pending` waits for the resident CLI to retire, `prepared` means the agent was selected, `injected` means Codex accepted native history, and `delivered` means the new turn started. Interrupted pending requests may be submitted again with a new key. A subsequent switch can supersede prepared history. Observe Task status and events for execution success or failure.
+The async receipt contains `task_id, request_id, agent, status`. Poll `GET /v1/tasks/{id}/switch-agent?request_id=...` on the execution host (also available through the peer proxy). A transport idempotency key replays the original delivery result. The GET reads the current switch state: `pending` waits for the resident CLI to retire, `prepared` means the agent was selected, `injected` means Codex accepted native history, and `delivered` means the new turn started. Interrupted pending requests may be submitted again with a new key. A subsequent switch can supersede prepared history. Observe Task status and events for execution success or failure.
 
 Processing a switch terminates the former CLI, expires its outstanding approvals and records `session.agent_switched`. The new native ID appears in `session.ready`; the logical Session ID stays stable. Ordinary replies continue the current native conversation. Switching back opens a fresh conversation with the accumulated history. A failed launch leaves a recoverable Task; use `/run` if the native ID is null, otherwise `/reply`. Core restart preserves the selected agent, history and switch receipts.
 
@@ -137,7 +137,7 @@ The composer reads two endpoints on the **execution host**.
 
 Populate models from `GET /v1/agents/{agent}/models`. Pass `?provider_id={id}` from `GET /v1/providers?agent={agent}`. Use IDs returned by the catalog. An unavailable catalog, or an agent that returns `unsupported`, offers no discovered choices. A caller that knows a native model ID may supply it explicitly.
 
-For an existing Task send one `PUT /v1/tasks/{id}/session/config` with the complete selection. Its response has the same shape as GET. For `POST /v1/tasks`, supply these fields alongside `topic_id`, `title` and `prompt`. Creation inherits the Project agent/model (model only when the agent matches) and Provider. Permission mode defaults to `ask_for_approval`. A null model requests the selected Provider’s default.
+For an existing Task send one `PUT /v1/tasks/{id}/session/config` with the complete selection. Its response has the same shape as GET. For `POST /v1/tasks`, supply these fields alongside `topic_id`, `title` and `prompt`. Creation inherits the Project agent/model (model only when the agent matches) and Provider. Permission mode defaults to `ask_for_approval`. On creation an omitted model inherits the compatible Project default. An explicit `"model": null` on creation or configuration update requests the selected Provider’s default.
 
 ```json
 {"agent":"codex","provider_id":"native-codex","model":"chosen-model-id","permission_mode":"full_access"}
@@ -160,7 +160,7 @@ Use one field, `permission_mode`, for all agents. Render the supported entries i
 | Approve for me | Workspace write, native automatic reviewer | auto | unavailable | unavailable |
 | Full access | Unrestricted sandbox, never prompt for permissions | bypassPermissions | yolo | allow |
 
-Provider installation, account and host restrictions still apply. A pre-existing read-only Codex Task keeps its read-only sandbox when resumed.
+Provider installation, account and host restrictions still apply. A pre-existing read-only Codex Task keeps its read-only sandbox when resumed. Upgrades from the older access/reviewer format map manual full-filesystem access to Ask for approval. Hosts that previously applied migration 027 repair identifiable older selections from saved events. An already-converted Full access value without provenance remains selected and can be changed through Session configuration.
 
 ## Approvals and questions
 
@@ -364,6 +364,8 @@ App 用本机管理 token 访问以下接口。配对是单向授权，每台远
 
 ## 群聊 Connector 的执行设备与托管
 
+`PATCH /v1/spaces/{id}` 的 `connections.feishu` 和 `connections.slack` 可分别更新。省略保留原值，`null` 启用全部连接，`[]` 禁用该平台的所有连接。一个群应绑定一个项目。同一执行机上的重复外部绑定返回 409；连接所在设备发现多个执行机把同一群绑定到不同项目时，会暂停向该群投递，直到解除冲突。Slack 用户在 Topic 线程里发送「@机器人 回答 …」即可答题；同时有多项提问时，机器人会列出可回答的问题供选择。
+
 飞书和 Slack 的建 Topic 卡支持选择执行设备、记住对应项目、直接或指挥执行以及「仅保存 / 创建并开始」。审批和消息使用原 Task 的设备引用。跨机多维表格改名使用 `PATCH /v1/hosts/{host_id}/topics/{topic_id}`，请求体为 `{project_id, previous, title}`，写入须带 Idempotency-Key。托管配置、Socket Mode 清单和完整动线见[群聊执行流程](design/connector-execution.md)。
 
 ## Project Radar
@@ -384,7 +386,7 @@ Each Project has one Radar. All its sources share one analysis queue. The defaul
 | POST | `/findings/{id}/start` | Start once. Returns `topic_id`, including on repeat calls. |
 | POST | `/findings/{id}/archive`, `/findings/{id}/restore` | Archive a pending finding or restore it to manual review. |
 
-`cala radar show PROJECT`, `cala radar evidence PROJECT FINDING`, and `cala radar open PROJECT FINDING` operate on the local execution device. Select a paired execution device with the usual global `--host ID` flag. The same routes support the existing peer proxy and write receipts.
+`cala radar show PROJECT`, `cala radar evidence PROJECT FINDING`, and `cala radar open PROJECT FINDING` operate on the local execution device. The evidence command reads all pages and prints the reports in chronological order. Select a paired execution device with the usual global `--host ID` flag. The same routes support the existing peer proxy and write receipts.
 
 Use `cala radar stop PROJECT` and `cala radar start PROJECT` to pause and resume monitoring. Radar starts enabled by default. Stopping pauses polling, classification and automatic dispatch. Running Tasks continue. Pending items, source settings and cursors survive restart. Push senders receive HTTP 409 while stopped and can retry after resume.
 
@@ -455,7 +457,7 @@ The Core polls enabled sources from binding time, approximately once a minute. I
 
 Each classification uses the current Project default Agent and model through its CLI adapter. An unset model uses the provider default. Codex uses the selected Project account. Analysis runs separately from the worktree and does not create a board Task. A failed turn or invalid decision leaves the report queued for retry.
 
-The model classifies each report as unrelated, an issue, a request, or evidence for an existing finding. Matching is scoped to the Project and includes archived and started findings. Evidence remains associated with its original source. Input to classification is capped at 12,000 characters per report. The Core owns transitions and starts a normal Topic with the Project's execution defaults. Later matches appear in the evidence list and emit a Task event `radar.feedback`. A Radar finding marked `working` has been handed off to its Topic. Read the Task for current execution progress.
+The model classifies each report as unrelated, an issue, a request, or evidence for an existing finding. Matching is scoped to the Project and includes archived and started findings. Each classification attempt sends one Agent prompt with at most 32 candidates. Core keeps the eight newest findings and ranks all other Project titles locally using word and CJK character overlap, with recency breaking ties. Older paraphrases without shared terms can be missed. Evidence remains associated with its original source. Input to classification is capped at 12,000 characters per report. The Core owns transitions and starts a normal Topic with the Project's execution defaults. Later matches appear in the evidence list and emit a Task event `radar.feedback`. A Radar finding marked `working` has been handed off to its Topic. Read the Task for current execution progress.
 
 ### Topic and Task cards in snapshots
 

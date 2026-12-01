@@ -158,7 +158,7 @@ impl Repository<'_> {
         reply: Option<&str>,
         dispatch: bool,
     ) -> Result<super::handoff::Work> {
-        let (workdir,prompt,access,status,provider,has_selection): (String,String,String,String,Option<String>,bool) = tx.query_row("SELECT p.workdir,COALESCE((SELECT prompt FROM session_switches WHERE task_id=t.id AND state IN ('prepared','injected') LIMIT 1),t.prompt),t.autonomy,t.status,s.provider_id,s.next_config IS NOT NULL FROM tasks t JOIN topics o ON o.id=t.topic_id JOIN projects p ON p.id=o.project_id JOIN sessions s ON s.task_id=t.id WHERE t.id=?1", [id], |r| Ok((r.get(0)?,r.get(1)?,r.get(2)?,r.get(3)?,r.get(4)?,r.get(5)?)))?;
+        let (workdir,prompt,status,provider): (String,String,String,Option<String>) = tx.query_row("SELECT p.workdir,COALESCE((SELECT prompt FROM session_switches WHERE task_id=t.id AND state IN ('prepared','injected') LIMIT 1),t.prompt),t.status,s.provider_id FROM tasks t JOIN topics o ON o.id=t.topic_id JOIN projects p ON p.id=o.project_id JOIN sessions s ON s.task_id=t.id WHERE t.id=?1", [id], |r| Ok((r.get(0)?,r.get(1)?,r.get(2)?,r.get(3)?)))?;
         anyhow::ensure!(
             !tx.query_row(
                 "SELECT EXISTS(SELECT 1 FROM session_switches WHERE task_id=? AND state='pending')",
@@ -171,11 +171,7 @@ impl Repository<'_> {
         // A failed first launch may not have acquired a provider thread yet.
         let resume = reply.is_some() && (!dispatch || provider.is_some());
         super::validate_start(&status, resume, provider.is_some())?;
-        let (access, provider) = if has_selection {
-            Self::apply_next_config(tx, id)?
-        } else {
-            (access, provider)
-        };
+        let (access, provider) = Self::apply_next_config(tx, id)?;
         tx.execute("UPDATE tasks SET status='running' WHERE id=?1", [id])?;
         tx.execute(
             "INSERT INTO events(task_id,kind,payload) VALUES (?1,'started',?2)",
@@ -223,6 +219,15 @@ impl Repository<'_> {
             params![id, status, payload.to_string()],
         )?;
         tx.execute("UPDATE requests SET status='expired' WHERE task_id=?1 AND status IN ('pending','answering')", [id])?;
+        Self::settle_assignment(tx, id, status, payload)
+    }
+
+    pub(crate) fn settle_assignment(
+        tx: &rusqlite::Transaction<'_>,
+        id: &str,
+        status: &str,
+        payload: &Value,
+    ) -> Result<bool> {
         tx.execute(
             "UPDATE delegations SET state=?2,result=?3 WHERE task_id=?1 AND state='running'",
             params![id, status, payload.to_string()],
@@ -233,6 +238,26 @@ impl Repository<'_> {
     pub(crate) fn recover(&self) -> Result<()> {
         let mut conn = self.0.lock().unwrap();
         let tx = conn.transaction()?;
+        // Older hosts could cancel the quota timer without settling the worker receipt.
+        let cancelled = {
+            let mut q = tx.prepare("SELECT t.id FROM tasks t WHERE t.status='interrupted'
+                AND NOT EXISTS(SELECT 1 FROM quota_wait WHERE task_id=t.id)
+                AND (EXISTS(SELECT 1 FROM delegations WHERE task_id=t.id AND state='running')
+                     OR EXISTS(SELECT 1 FROM orchestrations WHERE dispatch=0 AND
+                        ((worker=t.id AND phase='executing') OR (commander=t.id AND phase IN ('planning','reviewing')))))")?;
+            let ids = q
+                .query_map([], |r| r.get::<_, String>(0))?
+                .collect::<rusqlite::Result<Vec<_>>>()?;
+            ids
+        };
+        for task in cancelled {
+            Self::settle_assignment(
+                &tx,
+                &task,
+                "interrupted",
+                &json!({"reason":"Quota resume was cancelled"}),
+            )?;
+        }
         // A write may have reached the old CLI before it died. Never replay its RPC.
         tx.execute("INSERT INTO events(task_id,kind,payload) SELECT task_id,'request.expired',json_object('id',id) FROM requests WHERE status='answering'", [])?;
         tx.execute(

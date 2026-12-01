@@ -23,22 +23,50 @@ impl Worktrees {
         gates.insert(tree.into(), Arc::downgrade(&gate));
         gate
     }
+    pub async fn preview_dir(
+        &self,
+        project: &str,
+        tree: &Path,
+    ) -> Result<(PathBuf, tokio::sync::OwnedMutexGuard<u64>)> {
+        let guard = self.gate(tree).lock_owned().await;
+        if !tree.try_exists()? {
+            let reference = format!("refs/heads/{}", branch(tree)?);
+            git(Path::new(project), &["rev-parse", "--verify", &reference])
+                .await
+                .context("No retained Task worktree branch to preview")?;
+        }
+        let cwd = prepare(Path::new(project), tree).await?;
+        Ok((cwd.into(), guard))
+    }
     pub async fn prepare(&self, project: &str, tree: &Path) -> Result<(String, Checkout)> {
         let gate = self.gate(tree);
         let generation = gate.lock().await;
         let cwd = prepare(Path::new(project), tree).await?;
         let opened = *generation;
         drop(generation);
-        Ok((cwd, Checkout { gate, opened }))
+        Ok((
+            cwd,
+            Checkout {
+                gate,
+                opened,
+                tree: tree.into(),
+            },
+        ))
     }
 }
 pub struct Checkout {
     gate: Arc<AsyncMutex<u64>>,
     opened: u64,
+    tree: PathBuf,
 }
 impl Checkout {
-    pub async fn retired(&self) -> bool {
-        *self.gate.lock().await != self.opened
+    pub async fn retired(&self) -> Result<bool> {
+        let generation = self.gate.lock().await;
+        if *generation != self.opened {
+            return Ok(true);
+        }
+        verify_branch(&self.tree).await?;
+        Ok(false)
     }
 }
 
@@ -71,6 +99,26 @@ fn branch(tree: &Path) -> Result<String> {
     ))
 }
 
+async fn verify_branch(tree: &Path) -> Result<()> {
+    let expected = branch(tree)?;
+    ensure!(
+        git(tree, &["rev-parse", "--symbolic-full-name", "HEAD"]).await?
+            == format!("refs/heads/{expected}"),
+        "Task worktree has changed branch. Switch it back to {expected} before continuing."
+    );
+    Ok(())
+}
+
+pub async fn validate_project(project: &Path) -> Result<()> {
+    git(project, &["rev-parse", "--verify", "HEAD^{commit}"])
+        .await
+        .context("Worktree requires a Git repository with a commit")?;
+    git(project, &["rev-parse", "--show-toplevel"])
+        .await
+        .context("Worktree requires a checked-out Git repository")?;
+    Ok(())
+}
+
 async fn prepare(project: &Path, tree: &Path) -> Result<String> {
     if !tree.try_exists()? {
         let branch = branch(tree)?;
@@ -93,6 +141,7 @@ async fn prepare(project: &Path, tree: &Path) -> Result<String> {
             .await?;
         }
     }
+    verify_branch(tree).await?;
     let root = git(tree, &["rev-parse", "--show-toplevel"]).await?;
     ensure!(
         Path::new(&root).canonicalize()? == tree.canonicalize()?,

@@ -18,8 +18,17 @@ pub(crate) struct Space {
 
 #[derive(serde::Deserialize)]
 pub(crate) struct Connections {
-    feishu: Option<Vec<String>>,
-    slack: Option<Vec<String>>,
+    #[serde(default, deserialize_with = "connection_patch")]
+    feishu: Option<Option<Vec<String>>>,
+    #[serde(default, deserialize_with = "connection_patch")]
+    slack: Option<Option<Vec<String>>>,
+}
+
+// Absent leaves the selection alone; explicit null enables all connections.
+fn connection_patch<'de, D: serde::Deserializer<'de>>(
+    deserializer: D,
+) -> Result<Option<Option<Vec<String>>>, D::Error> {
+    serde::Deserialize::deserialize(deserializer).map(Some)
 }
 
 impl Db {
@@ -92,22 +101,26 @@ impl Db {
         let changed=tx.execute("UPDATE spaces SET name=COALESCE(?2,name),feishu_connections=CASE WHEN ?3 IS NOT NULL AND ?3<>feishu_account THEN json_array(?3) ELSE feishu_connections END,feishu_account=COALESCE(?3,feishu_account),icon=COALESCE(?4,icon) WHERE id=?1 AND (?3 IS NULL OR EXISTS(SELECT 1 FROM feishu_accounts WHERE id=?3))",params![id,name,account,icon])?;
         ensure!(changed == 1, "Space not found");
         if let Some(connections) = connections {
-            tx.execute(
-                "UPDATE spaces SET feishu_connections=?,slack_connections=? WHERE id=?",
-                params![
-                    connections
-                        .feishu
-                        .as_ref()
-                        .map(serde_json::to_string)
-                        .transpose()?,
-                    connections
-                        .slack
-                        .as_ref()
-                        .map(serde_json::to_string)
-                        .transpose()?,
-                    id
-                ],
-            )?;
+            for (selection, sql) in [
+                (
+                    &connections.feishu,
+                    "UPDATE spaces SET feishu_connections=? WHERE id=?",
+                ),
+                (
+                    &connections.slack,
+                    "UPDATE spaces SET slack_connections=? WHERE id=?",
+                ),
+            ] {
+                if let Some(selected) = selection {
+                    tx.execute(
+                        sql,
+                        params![
+                            selected.as_ref().map(serde_json::to_string).transpose()?,
+                            id
+                        ],
+                    )?;
+                }
+            }
         }
         tx.commit()?;
         Ok(())

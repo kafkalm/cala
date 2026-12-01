@@ -2,6 +2,31 @@ use super::repository::Repository;
 use anyhow::Result;
 use rusqlite::params;
 impl Repository<'_> {
+    pub(crate) fn set_auto_switch(
+        tx: &rusqlite::Transaction,
+        task: &str,
+        enabled: bool,
+    ) -> Result<usize> {
+        if !enabled
+            && tx.query_row(
+                "SELECT EXISTS(SELECT 1 FROM quota_wait WHERE task_id=?)",
+                [task],
+                |r| r.get::<_, bool>(0),
+            )?
+        {
+            Self::settle_assignment(
+                tx,
+                task,
+                "interrupted",
+                &serde_json::json!({"reason":"Automatic quota resume disabled"}),
+            )?;
+        }
+        Ok(tx.execute(
+            "UPDATE task_accounts SET auto_switch=? WHERE task_id=?",
+            params![enabled, task],
+        )?)
+    }
+
     pub fn pause_for_quota(
         &self,
         task: &str,

@@ -1,3 +1,3 @@
 mod board;
-mod cards;
+pub(crate) mod cards;
 mod events;

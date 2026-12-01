@@ -318,5 +318,61 @@ mod tests {
             db.assignment(&commander_id, "first").unwrap()["status"],
             "failed"
         );
+
+        // A completed worker can choose a named account for the next rework.
+        db.rework_task(
+            &commander_id,
+            &ReworkTask {
+                request_id: "again".into(),
+                ..rework
+            },
+        )
+        .unwrap();
+        db.tasks().claim(worker, Some("Try again"), true).unwrap();
+        db.tasks().bind_native_session(worker, "original").unwrap();
+        db.tasks().finish(worker, "completed", json!({})).unwrap();
+        {
+            let c = db.0.lock().unwrap();
+            c.execute("INSERT INTO codex_accounts VALUES('work','Work',1)", [])
+                .unwrap();
+            c.execute(
+                "UPDATE task_accounts SET next_account='work',auto_switch=1 WHERE task_id=?",
+                [worker],
+            )
+            .unwrap();
+        }
+        db.rework_task(
+            &commander_id,
+            &ReworkTask {
+                request_id: "new-account".into(),
+                task_id: worker.into(),
+                instructions: "Revise".into(),
+            },
+        )
+        .unwrap();
+        let (_, prompt, _, thread) = db.tasks().claim(worker, Some("Revise"), true).unwrap();
+        assert_eq!(prompt, "Revise");
+        assert!(thread.is_none());
+        assert_eq!(db.tasks().get_task(worker).unwrap().session.account, "work");
+        assert_eq!(
+            db.assignment(&commander_id, "new-account").unwrap()["status"],
+            "running"
+        );
+
+        db.tasks()
+            .pause_for_quota(worker, None, Some(("work", i64::MAX)))
+            .unwrap();
+        {
+            let mut c = db.0.lock().unwrap();
+            let tx = c.transaction().unwrap();
+            Repository::set_auto_switch(&tx, worker, false).unwrap();
+            tx.commit().unwrap();
+        }
+        assert_eq!(
+            db.assignment(&commander_id, "new-account").unwrap()["status"],
+            "interrupted"
+        );
+        assert!(!db.awaiting_worker(&commander_id).unwrap());
+        db.tasks().resume_interrupted(worker).unwrap();
     }
 }

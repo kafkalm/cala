@@ -1,19 +1,34 @@
 import {Routes,qualified} from './routes.js';
 import {card,button,approval,answerText} from '../feishu/cards.js';
 
+export function conflictingChannels(bindings,direct){
+  const destinations=new Map(),conflicts=new Set();
+  for(const b of [...bindings.filter(b=>b.kind==='chat'),...direct]){
+    const destination=JSON.stringify([b.host||'local',b.project_id]);
+    if(destinations.has(b.target)&&destinations.get(b.target)!==destination)conflicts.add(b.target);
+    destinations.set(b.target,destination);
+  }
+  return conflicts;
+}
+
 export class Conversation {
   constructor(cala,state,installation){Object.assign(this,{cala,state});this.routes=new Routes(cala,state,installation)}
   async remoteChannels(){
     const stored=await this.cala('/v1/connector-channels?platform='+this.connection.platform+'&account='+encodeURIComponent(this.connection.account));
     const {host_id:owner}=await this.cala('/v1/pairing/host');
     const {peers}=await this.cala('/v1/peers');
-    const remote=await Promise.all(peers.filter(p=>p.state==='online').map(async p=>{
+    const remote=await Promise.all(peers.map(async p=>{
+      const cache='external-channels:'+p.host_id+':'+this.connection.platform+':'+this.connection.account;
+      const unavailable=()=>(this.state.get(cache)||[]).map(b=>({...b,unavailable:true}));
+      if(p.state!=='online')return unavailable();
       try{
         const list=await this.routes.request(p.host_id,'external-channels?host='+encodeURIComponent(owner)+'&platform='+this.connection.platform+'&account='+encodeURIComponent(this.connection.account));
-        return list.map(b=>({...b,host:p.host_id}));
-      }catch{return []}
+        const bindings=list.map(b=>({...b,host:p.host_id}));
+        this.state.set(cache,bindings);
+        return bindings;
+      }catch{return unavailable()}
     }));
-    return [...stored,...remote.flat()];
+    return [...new Map([...stored,...remote.flat()].map(b=>[JSON.stringify([b.host,b.project_id,b.target]),b])).values()];
   }
   welcome(chat){
     return this.show(chat,'welcome',card('连接 Cala 项目','选择此群对应的项目',[button('绑定 Project',{op:'choose'})]));
@@ -26,9 +41,11 @@ export class Conversation {
     const ref=this.state.get('message:'+chat+':'+parent)||this.state.get('message:'+parent)||{};
     if(ref.chat && ref.chat!==chat)throw Error('此卡属于其他项目群');
     let direct;
-    if(this.connection && (ref.direct||!project)){
+    if(this.connection){
       const bindings=await this.remoteChannels();
-      direct=bindings.find(b=>b.target===chat && (!ref.host||b.host===ref.host) && (!ref.anchor||b.project_id===ref.anchor));
+      if(conflictingChannels(all,bindings).has(chat))throw Error('此群绑定了多个项目，请先在 Cala 保留一个项目。');
+      if(ref.direct||!project)direct=bindings.find(b=>b.target===chat && (!ref.host||b.host===ref.host) && (!ref.anchor||b.project_id===ref.anchor));
+      if(direct?.unavailable)throw Error('设备连接暂不可用，请稍后重试');
       if(ref.direct&&!direct)throw Error('设备与项目的绑定已失效');
       if(direct)project=direct.project_id;
     }
@@ -59,9 +76,23 @@ export class Conversation {
     const topics=source.topics.filter(t=>t.project_id===target);
     const task=source.tasks.find(t=>t.id===ref.task&&topics.some(o=>o.id===t.topic_id));
     const topic=topics.find(t=>t.id===ref.topic);
-    const req=source.requests.find(r=>r.id===ref.request&&r.task_id===task?.id);
+    let req=source.requests.find(r=>r.id===ref.request&&r.task_id===task?.id);
     const attachments=async()=>resources.length?{attachments:await this.upload(host,resources)}:{};
     const send=(path,body)=>this.routes.write(host,path,body,[chat,id]);
+    if(this.connection?.platform==='slack' && topic && !task && (action?.op==='answerThread'||text.startsWith('回答 '))){
+      const tasks=source.tasks.filter(t=>t.topic_id===topic.id);
+      const questions=source.requests.filter(r=>r.interaction?.kind==='question'&&tasks.some(t=>t.id===r.task_id));
+      const reply=action?ref.answer:text.slice(3);
+      if(action && typeof reply!=='string')throw Error('回答已失效');
+      if(!action && questions.length>1){
+        const choices=questions.filter(r=>!r.interaction.questions.some(q=>q.secret));
+        if(!choices.length)throw Error('私密问题请在 Cala 中回答');
+        return this.show(chat,'choose-question:'+id,card('回答哪个问题？','',choices.map(r=>button(tasks.find(t=>t.id===r.task_id).title+' · '+r.interaction.questions[0].text,{op:'answerThread',request:r.id}))),{...ref,answer:reply},parent);
+      }
+      req=action?questions.find(r=>r.id===action.request):questions[0];
+      if(!req)throw Error('请求已经处理或已失效');
+      return send('tasks/'+req.task_id+'/requests/'+req.id+'/respond',{response:answerText(req,reply)});
+    }
     if(action?.op==='replyTask'){
       const selected=source.tasks.find(t=>t.id===action.task&&t.topic_id===topic?.id);
       if(!selected||!ref.reply)throw Error('目标任务已变更');
