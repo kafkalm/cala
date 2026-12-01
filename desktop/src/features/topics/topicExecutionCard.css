@@ -27,8 +27,13 @@
 .execution-task[data-state=working] .execution-task-title>svg{color:#8275ed}
 .execution-task[data-state=done] .execution-task-title>svg{color:#379269}
 .execution-task[data-state=attention] .execution-task-title>svg,.execution-task[data-state=issue] .execution-task-title>svg{color:#bf8540}
-.execution-task-meta{display:flex;align-items:center;justify-content:space-between;gap:6px;margin:7px 0 0 22px;color:var(--text-secondary);font-size:11px}
-.execution-agent{display:flex;align-items:center;gap:5px;min-width:0}
+.execution-task-meta{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:6px;margin:7px 0 0 22px;color:var(--text-secondary);font-size:11px}
+.execution-agent{display:flex;align-items:center;gap:5px;min-width:0;flex:1 1 100%}
+.execution-agent>svg,.execution-agent>span:not(.execution-model){flex-shrink:0}
+.execution-model{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;border-left:1px solid var(--seam);padding-left:6px}
+.execution-effort{display:inline-flex;align-items:center;gap:4px;margin-left:auto;white-space:nowrap}
+.execution-task-meta>.execution-metrics{margin-left:auto}
+@container (min-width:470px){.execution-agent{flex:1 1 auto}.execution-effort{margin-left:4px}}
 .execution-metrics{display:flex;gap:10px;align-items:center;font-size:11px;font-variant-numeric:tabular-nums;color:var(--text-secondary);white-space:nowrap}
 .execution-metrics>span{display:inline-flex;align-items:center;gap:4px}
 .execution-total{margin:0 12px;padding:10px 1px;border-top:1px solid var(--seam)}

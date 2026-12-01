@@ -5,7 +5,7 @@ export function previewCardMetrics(card:Topic){
   let total=0;
   const presentation={...card,sessions:card.sessions.map((session,index)=>{
     const input=4200+index*1300,output=1800+index*900;total+=input+output;
-    return {...session,provider:index%2?'claude':'codex',model:index%2?'Claude Sonnet':'GPT-6.2',timing:{elapsed_ms:192000+index*74000,running_ms:192000+index*74000,waiting_ms:session.status==='BLOCKED'?180000:0},usage:{input_tokens:input,output_tokens:output,cached_input_tokens:1200,total_tokens:input+output,complete:session.status==='DONE'},attention:session.status==='BLOCKED'?{kind:'question',title:card.id==='TASK-408'?'Review scaling budget':'Choose an approach'}:undefined};
+    return {...session,provider:index%2?'claude':'codex',model:index%2?'Claude Sonnet':'GPT-6.2',reasoning_effort:index%2?null:'high',timing:{elapsed_ms:192000+index*74000,running_ms:192000+index*74000,waiting_ms:session.status==='BLOCKED'?180000:0},usage:{input_tokens:input,output_tokens:output,cached_input_tokens:1200,total_tokens:input+output,complete:session.status==='DONE'},attention:session.status==='BLOCKED'?{kind:'question',title:card.id==='TASK-408'?'Review scaling budget':'Choose an approach'}:undefined};
   })};
   return {presentation,device,timing:{elapsed_ms:440000,running_ms:260000,waiting_ms:card.column==='HITL'?180000:0},usage:{total_tokens:total,complete:card.sessions.every(s=>s.status==='DONE')}};
 }
