@@ -58,14 +58,15 @@ for line in sys.stdin:
     elif method == 'initialized':
         pass
     elif method in ('thread/start', 'thread/resume'):
-        assert params['sandbox'] in ('read-only','workspace-write')
+        assert params['sandbox'] in ('read-only','workspace-write','danger-full-access')
         assert params['approvalPolicy'] == 'on-request'
-        assert params['approvalsReviewer'] == 'user'
+        assert params['approvalsReviewer'] in ('user','auto_review')
         servers=params.get('config',{}).get('mcp_servers',{})
         server=servers.get('cala')
         model = params.get('model')
         thread = params.get('threadId', str(uuid.uuid4()))
-        respond(req, {'thread': {'id': thread, 'turns':[]}})
+        respond(req, {'thread': {'id': thread, 'turns':[]}, 'model':model, 'approvalPolicy':'on-request',
+                      'approvalsReviewer':params['approvalsReviewer'], 'sandbox':{'type':{'read-only':'readOnly','workspace-write':'workspaceWrite','danger-full-access':'dangerFullAccess'}[params['sandbox']]}})
         event('fixture/runtime', {'pid':os.getpid(), 'resumed':method=='thread/resume'})
     elif method == 'thread/inject_items':
         assert params['threadId']==thread
@@ -130,14 +131,14 @@ for line in sys.stdin:
         if prompt == 'malformed':
             print('not json', flush=True)
             continue
-        if prompt in ('approve', 'file', 'question', 'multi', 'permissions', 'resolved'):
+        if prompt in ('approve', 'file', 'question', 'secret', 'multi', 'permissions', 'resolved'):
             kinds = ['command','file'] if prompt == 'multi' else [prompt]
             for index,kind in enumerate(kinds):
-                request_method = {'approve':'item/commandExecution/requestApproval','command':'item/commandExecution/requestApproval','file':'item/fileChange/requestApproval','question':'item/tool/requestUserInput','permissions':'item/permissions/requestApproval','resolved':'item/commandExecution/requestApproval'}[kind]
+                request_method = {'approve':'item/commandExecution/requestApproval','command':'item/commandExecution/requestApproval','file':'item/fileChange/requestApproval','secret':'item/tool/requestUserInput','question':'item/tool/requestUserInput','permissions':'item/permissions/requestApproval','resolved':'item/commandExecution/requestApproval'}[kind]
                 rid = 901 if kind in ('approve','command') else 'request-'+kind
                 details = {'threadId':thread,'turnId':turn,'itemId':'item-'+kind, 'startedAtMs':0}
-                if kind == 'question':
-                    details['questions'] = [{'id':'choice','header':'Choose','question':'Which option?','options':None,'isOther':True,'isSecret':False}]
+                if kind in ('question','secret'):
+                    details['questions'] = [{'id':'choice','header':'Choose','question':'Which option?','options':None,'isOther':True,'isSecret':kind=='secret'}]
                 elif kind == 'permissions':
                     details.update(permissions={'network':{'enabled':True}},cwd=os.getcwd())
                 elif kind == 'file':
@@ -177,7 +178,7 @@ for line in sys.stdin:
         elif kind == 'permissions':
             assert req['result']['scope']=='turn'
             assert req['result']['permissions'] in ({},{'network':{'enabled':True}})
-        elif kind == 'question':
+        elif kind in ('question','secret'):
             assert req['result']['answers']['choice']['answers']
         else:
             assert req['result']['decision'] in ('accept','decline','cancel')
@@ -185,7 +186,7 @@ for line in sys.stdin:
                 waiting.clear()
                 complete(turn_id,'interrupted')
                 continue
-        event('fixture/response', {'threadId':thread,'turnId':turn_id,'response':req})
+        if kind!='secret':event('fixture/response', {'threadId':thread,'turnId':turn_id,'response':req})
         if not waiting:
             complete(turn_id,text='Answered '+kind)
     else:

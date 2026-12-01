@@ -100,6 +100,7 @@ async fn serve(
 ) -> Result<crate::task::handoff::Work> {
     let task_data = app.db.tasks().get_task(&task)?;
     let kind = Provider::parse(&task_data.session.provider)?;
+    let project_dir = cwd.clone();
     let cwd = match &task_data.worktree {
         Some(tree) => crate::worktree::prepare(&cwd, tree).await?,
         None => cwd,
@@ -126,7 +127,13 @@ async fn serve(
     )?;
     rpc.request("initialize",json!({"clientInfo":{"name":"cala","version":env!("CARGO_PKG_VERSION")},"capabilities":{"experimentalApi":true}})).await?;
     rpc.send(json!({"method":"initialized"})).await?;
-    let mut params = json!({"cwd":cwd,"sandbox":sandbox,"approvalPolicy":"on-request","approvalsReviewer":"user"});
+    let opened = crate::task::config::Config::current(&task_data);
+    let sandbox = if sandbox == "full-access" {
+        "danger-full-access"
+    } else {
+        sandbox.as_str()
+    };
+    let mut params = json!({"cwd":cwd,"sandbox":sandbox,"approvalPolicy":"on-request","approvalsReviewer":opened.reviewer});
     if let Some(model) = model {
         params["model"] = json!(model);
     }
@@ -145,11 +152,43 @@ async fn serve(
     if let Some(id) = provider {
         anyhow::ensure!(thread == id, "Provider resumed a different thread");
     }
+    if kind == Provider::Codex {
+        let actual = result["approvalsReviewer"].as_str();
+        anyhow::ensure!(
+            actual.is_none_or(|v| v == opened.reviewer
+                || (v == "guardian_subagent" && opened.reviewer == "auto_review"))
+                && (opened.reviewer == "user" || actual.is_some()),
+            "Codex did not confirm the requested reviewer"
+        );
+        let expected = match sandbox {
+            "danger-full-access" => "dangerFullAccess",
+            "workspace-write" => "workspaceWrite",
+            _ => "readOnly",
+        };
+        let actual = result["sandbox"]["type"].as_str();
+        anyhow::ensure!(
+            actual.is_none_or(|v| v == expected)
+                && (sandbox != "danger-full-access" || actual.is_some()),
+            "Codex did not confirm the requested sandbox"
+        );
+        anyhow::ensure!(
+            result
+                .get("approvalPolicy")
+                .is_none_or(|v| v == "on-request"),
+            "Codex changed approval policy"
+        );
+    }
+    let mut effective = json!(opened);
+    effective["model"] = json!(selected_model);
     app.db.tasks().provider(&task, &thread)?;
+    app.db.0.lock().unwrap().execute(
+        "UPDATE sessions SET effective_config=? WHERE task_id=?",
+        rusqlite::params![effective.to_string(), task],
+    )?;
     app.db.tasks().event(
         &task,
         "session.ready",
-        json!({"thread_id":thread,"provider":kind.name(),"model":model,"cwd":cwd,"capabilities":rpc.capabilities()}),
+        json!({"thread_id":thread,"provider":kind.name(),"model":model,"cwd":cwd,"configuration":effective,"capabilities":rpc.capabilities()}),
     )?;
     let mut session = Session {
         app,
@@ -202,7 +241,14 @@ async fn serve(
                         session.rpc.terminate().await?;
                         return session.app.db.tasks().apply_switch(&session.task,&change);
                     }
-                    Action::Start(prompt)=>session.start(prompt,commander).await,
+                    Action::Start(prompt)=>{
+                        let current=session.app.db.tasks().get_task(&session.task)?;
+                        if crate::task::config::Config::current(&current)!=opened || current.session.provider_id.as_deref()!=Some(&session.thread) {
+                            session.rpc.terminate().await?;
+                            return Ok((project_dir.clone(),prompt,current.autonomy,current.session.provider_id));
+                        }
+                        session.start(prompt,commander).await
+                    },
                     action=>session.control(action).await,
                 };
                 if is_start && result.as_ref().is_err_and(|e|quota_rejection(kind,e)){
@@ -221,7 +267,7 @@ async fn serve(
             _=tick.tick()=> {
                 // Human review time is not execution time. Reset the budget after the last answer.
                 if commander && session.started.is_some() && session.app.db.awaiting_worker(&session.task)? {session.started=Some(Instant::now());}
-                if session.pending.is_empty() && session.started.is_some_and(|at|at.elapsed().as_secs()>=session.app.timeout) { bail!("Execution timed out"); }
+                if !session.pending.values().any(|p|p.params["isBlocking"]!=false) && session.started.is_some_and(|at|at.elapsed().as_secs()>=session.app.timeout) { bail!("Execution timed out"); }
             }
         }
     }
@@ -393,10 +439,25 @@ impl Session {
                     .pending
                     .get(&request)
                     .ok_or_else(|| client("Request already answered or expired"))?;
+                let public_reply = response.get("kind").and(Some(&response));
+                let response = crate::providers::interaction::decode(
+                    &pending.method,
+                    &pending.params,
+                    &response,
+                )
+                .map_err(|e| client(&e.to_string()))?;
                 let wire_response =
                     crate::providers::response(&pending.method, &pending.params, &response)
                         .map_err(|e| client(&e.to_string()))?;
                 let rpc_id = pending.rpc_id.clone();
+                let private =
+                    crate::providers::interaction::secret(&pending.method, &pending.params);
+                let public_reply = public_reply.filter(|_| !private);
+                let response = if private {
+                    json!({"redacted":true})
+                } else {
+                    response
+                };
                 self.app
                     .db
                     .tasks()
@@ -409,7 +470,7 @@ impl Session {
                 self.app
                     .db
                     .tasks()
-                    .answered(&self.task, &request, &response)?;
+                    .answered(&self.task, &request, &response, public_reply)?;
                 self.pending.remove(&request);
                 if self.pending.is_empty() {
                     self.started = Some(Instant::now());

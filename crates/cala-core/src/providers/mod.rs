@@ -56,7 +56,7 @@ impl Provider {
         }
     }
     pub fn capabilities(self) -> Value {
-        json!({"steer":self==Self::Codex,"interrupt":true,"approvals":true,"user_questions":matches!(self,Self::Codex|Self::Claude),"resume":if matches!(self,Self::OpenCode|Self::Gemini){"negotiated"}else{"supported"},"os_sandbox":self==Self::Codex})
+        json!({"steer":self==Self::Codex,"interrupt":true,"approvals":true,"user_questions":matches!(self,Self::Codex|Self::Claude),"resume":if matches!(self,Self::OpenCode|Self::Gemini){"negotiated"}else{"supported"},"os_sandbox":self==Self::Codex,"reviewers":if self==Self::Codex {json!(["user","auto_review"])} else {json!(["user"])}, "access":if self==Self::Codex {json!(["read-only","workspace-write","full-access"])}else{json!(["supervised"])},"account_selection":self==Self::Codex,"model_catalog":matches!(self,Self::Codex|Self::Claude)})
     }
     fn protocol(self) -> Protocol {
         match self {
@@ -327,6 +327,7 @@ impl Agent {
     }
 }
 
+pub(crate) mod interaction;
 pub fn response(method: &str, params: &Value, response: &Value) -> Result<Value> {
     if method.starts_with("claude/") {
         return claude::response(method, params, response);

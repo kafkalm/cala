@@ -157,3 +157,14 @@ test('Feishu preserves the original inline image and owner-quoted file',async()=
   assert.equal((await quotedResources({parent_id:'parent',chat_id:'chat'},'owner',api))[0].name,'bug.pdf');
   assert.deepEqual(await quotedResources({parent_id:'parent',chat_id:'other'},'owner',api),[]);
 });
+
+test('shared request cards answer multiple questions without provider JSON',async()=>{
+  const {approval,answerText}=await import('./cards.js');
+  const q={id:'q0',text:'Channels?',mode:'multiple',allow_text:true,options:[{id:'o0',label:'X, social'},{id:'o1',label:'Email'}]};
+  const r={id:'r',interaction:{kind:'question',questions:[q,{id:'q1',text:'Why?',mode:'text',options:[],allow_text:true}]}};
+  assert.match(JSON.stringify(approval(r)),/#1 X, social/);
+  assert.deepEqual(answerText(r,'#1 #2\nFor feedback'),{kind:'question',answers:[{question_id:'q0',option_ids:['o0','o1']},{question_id:'q1',text:'For feedback'}]});
+  q.secret=true;
+  assert.doesNotMatch(JSON.stringify(approval(r)),/Channels/);
+  assert.throws(()=>answerText(r,'secret'),/私密/);
+});

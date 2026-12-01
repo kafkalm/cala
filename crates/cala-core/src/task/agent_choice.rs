@@ -4,7 +4,10 @@ use serde::Deserialize;
 pub(crate) struct AgentChoice {
     pub(crate) provider: Option<String>,
     pub(crate) model: Option<String>,
+    #[serde(alias = "access")]
     pub(crate) autonomy: Option<String>,
+    pub(crate) reviewer: Option<String>,
+    pub(crate) account: Option<String>,
 }
 impl AgentChoice {
     pub(crate) fn spec<'a>(
@@ -24,12 +27,8 @@ impl AgentChoice {
                 "Invalid model ID"
             );
         }
-        let valid = if provider == crate::providers::Provider::Codex {
-            matches!(autonomy, "read-only" | "workspace-write")
-        } else {
-            autonomy == "supervised"
-        };
-        anyhow::ensure!(valid, "Unsupported autonomy mode for this provider");
+        let reviewer = self.reviewer.as_deref().unwrap_or("user");
+        validate(provider, autonomy, reviewer, self.account.as_deref())?;
         Ok(crate::task::repository::NewTask {
             topic,
             title,
@@ -44,6 +43,34 @@ impl AgentChoice {
                 }
             }),
             autonomy,
+            reviewer,
+            account: self.account.as_deref(),
         })
     }
+}
+
+pub(crate) fn validate(
+    provider: crate::providers::Provider,
+    access: &str,
+    reviewer: &str,
+    account: Option<&str>,
+) -> Result<()> {
+    let codex = provider == crate::providers::Provider::Codex;
+    anyhow::ensure!(
+        if codex {
+            matches!(access, "read-only" | "workspace-write" | "full-access")
+        } else {
+            access == "supervised"
+        },
+        "Unsupported access for this provider"
+    );
+    anyhow::ensure!(
+        reviewer == "user" || (codex && reviewer == "auto_review"),
+        "Unsupported reviewer for this provider"
+    );
+    anyhow::ensure!(
+        account.is_none() || codex,
+        "Account selection requires Codex"
+    );
+    Ok(())
 }

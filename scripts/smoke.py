@@ -163,9 +163,32 @@ with tempfile.TemporaryDirectory(prefix='cala-test-') as tmp:
         wait(question,'needs_input')
         req=pending(question)[0]
         answer(question,req['id'],{'answers':{}},status=409)
-        answer(question,req['id'],{'answers':{'choice':{'answers':['A']}}})
+        assert req['interaction']['questions'][0]['mode']=='text'
+        cfg='/v1/tasks/'+question+'/session/config'
+        selected=dict(provider='codex',account='default',model='fixture-worker',reviewer='auto_review',access='full-access')
+        queued=request(cfg,selected,method='PUT')
+        assert queued['pending'] and queued['selected']==selected and queued['effective']['reviewer']=='user'
+        thread=request('/v1/tasks/'+question)['session']['provider_id']
+        assert pending(question)[0]['id']==req['id']
+        answer(question,req['id'],{'kind':'question','answers':[{'question_id':'q0','text':'A'}]})
+        wait(question)
+        request('/v1/tasks/'+question+'/reply',{'prompt':'hello'})
+        wait(question)
+        assert request(cfg)['effective']==selected and not request(cfg)['pending']
+        assert request('/v1/tasks/'+question)['session']['provider_id']==thread
+        request(cfg,dict(selected,provider='claude'),method='PUT',status=400)
         wait(question)
 
+        private=start_task('secret')
+        wait(private,'needs_input')
+        private_req,=pending(private)
+        assert private_req['interaction']['questions'][0]['secret']
+        answer(private,private_req['id'],{'kind':'question','answers':[{'question_id':'q0','text':'fixture-private-answer'}]})
+        wait(private)
+        with sqlite3.connect(data/'cala.sqlite') as db:
+            row=db.execute('SELECT response FROM requests WHERE id=?',[private_req['id']]).fetchone()
+            assert json.loads(row[0])=={'redacted':True}
+            assert not db.execute('SELECT 1 FROM events WHERE task_id=? AND payload LIKE ?',[private,'%fixture-private-answer%']).fetchone()
         permissions=start_task('permissions')
         wait(permissions,'waiting_for_approval')
         req=pending(permissions)[0]
@@ -239,7 +262,7 @@ with tempfile.TemporaryDirectory(prefix='cala-test-') as tmp:
         answer(multi,multi_ids[1],{'decision':'accept'})
         wait(multi)
         assert pending(question)[0]['id']==question_id
-        answer(question,question_id,{'answers':{'choice':{'answers':['Blue']}}})
+        answer(question,question_id,{'kind':'question','answers':[{'question_id':'q0','text':'Blue'}]})
         wait(question)
         answer(interrupted,stale,{'decision':'invalid'},status=409)
         answer(interrupted,stale,{'decision':'accept'})

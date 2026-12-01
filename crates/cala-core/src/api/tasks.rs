@@ -22,6 +22,9 @@ pub(super) async fn task(
 ) -> ApiResult {
     let key = operation.as_ref().map(|op| op.0 .0.as_str());
     required(&body.title)?;
+    if let Some(account) = &body.agent.account {
+        verify_account(&app, account)?;
+    }
     crate::attachments::attach(&app.data, &mut body.prompt, &body.attachments)?;
     required(&body.prompt)?;
     if body.orchestrate {
@@ -43,7 +46,7 @@ pub(super) async fn task(
             commander: AgentChoice {
                 provider: Some(config.provider),
                 model: config.model,
-                autonomy: None,
+                ..Default::default()
             },
             worker: body.agent,
         }
@@ -67,8 +70,50 @@ pub(super) async fn task(
     )?;
     Ok(Json(json!(app.db.tasks().create(&spec, key)?)))
 }
+pub(super) async fn config(State(app): State<Arc<App>>, Path(id): Path<String>) -> ApiResult {
+    Ok(Json(app.db.tasks().configuration(&id, None)?))
+}
+pub(super) async fn set_config(
+    State(app): State<Arc<App>>,
+    Path(id): Path<String>,
+    Json(config): Json<crate::task::config::Config>,
+) -> ApiResult {
+    config.validate()?;
+    if let Some(account) = &config.account {
+        verify_account(&app, account)?;
+    }
+    Ok(Json(
+        app.db
+            .tasks()
+            .configuration(&id, Some(config))
+            .map_err(|e| ApiError(StatusCode::CONFLICT, e.to_string()))?,
+    ))
+}
+fn verify_account(app: &App, account: &str) -> Result<(), ApiError> {
+    let exists: bool = app
+        .db
+        .0
+        .lock()
+        .unwrap()
+        .query_row(
+            "SELECT EXISTS(SELECT 1 FROM codex_accounts WHERE id=?)",
+            [account],
+            |r| r.get(0),
+        )
+        .map_err(anyhow::Error::from)?;
+    if !exists
+        || crate::providers::accounts::home(app, account)
+            .is_some_and(|h| !std::path::Path::new(&h).join("auth.json").is_file())
+    {
+        return Err(ApiError(
+            StatusCode::BAD_REQUEST,
+            "Unknown account or sign-in required".into(),
+        ));
+    }
+    Ok(())
+}
 pub(super) async fn providers() -> Json<Value> {
-    let providers=[crate::providers::Provider::Codex,crate::providers::Provider::Claude,crate::providers::Provider::OpenCode,crate::providers::Provider::Gemini].map(|p|json!({"id":p.name(),"default_autonomy":p.default_mode(),"capabilities":p.capabilities()}));
+    let providers=[crate::providers::Provider::Codex,crate::providers::Provider::Claude,crate::providers::Provider::OpenCode,crate::providers::Provider::Gemini].map(|p|json!({"id":p.name(),"default_autonomy":p.default_mode(),"defaults":{"access":p.default_mode(),"reviewer":"user"},"capabilities":p.capabilities()}));
     Json(json!({"providers":providers}))
 }
 
@@ -230,11 +275,31 @@ pub(super) async fn history(
     )?))
 }
 
-pub(super) async fn models(State(app): State<Arc<App>>, Path(name): Path<String>) -> ApiResult {
+#[derive(Deserialize)]
+pub(super) struct ModelQuery {
+    account: Option<String>,
+}
+pub(super) async fn models(
+    State(app): State<Arc<App>>,
+    Path(name): Path<String>,
+    Query(query): Query<ModelQuery>,
+) -> ApiResult {
     let provider = crate::providers::Provider::parse(&name)?;
+    let env = if let Some(account) = query.account {
+        if provider != crate::providers::Provider::Codex {
+            return Err(ApiError(
+                StatusCode::BAD_REQUEST,
+                "Account selection requires Codex".into(),
+            ));
+        }
+        verify_account(&app, &account)?;
+        crate::providers::accounts::profile_env(&app, &account)
+    } else {
+        Vec::new()
+    };
     let catalog = tokio::time::timeout(
         std::time::Duration::from_secs(10),
-        crate::providers::models::list(provider, &app.codex, &app.data),
+        crate::providers::models::list_with_env(provider, &app.codex, &app.data, &env, false),
     )
     .await;
     let catalog = catalog

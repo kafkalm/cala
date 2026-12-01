@@ -46,7 +46,6 @@ pub(super) fn history_item(event: &Value) -> Option<(&'static str, String)> {
         _ => None,
     }
 }
-
 pub fn response(method: &str, params: &Value, response: &Value) -> Result<Value> {
     if method == "claude/requestApproval" {
         anyhow::ensure!(
@@ -77,8 +76,12 @@ pub fn response(method: &str, params: &Value, response: &Value) -> Result<Value>
                 q["question"]
                     .as_str()
                     .and_then(|id| answers.get(id))
-                    .and_then(Value::as_str)
-                    .is_some_and(|s| !s.trim().is_empty()),
+                    .is_some_and(|v| v.as_str().is_some_and(|s| !s.trim().is_empty())
+                        || (q["multiSelect"] == true
+                            && v.as_array().is_some_and(|xs| !xs.is_empty()
+                                && xs
+                                    .iter()
+                                    .all(|x| x.as_str().is_some_and(|s| !s.trim().is_empty()))))),
                 "Missing question answer"
             );
         }

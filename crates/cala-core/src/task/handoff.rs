@@ -32,6 +32,10 @@ impl Repository<'_> {
         let quota_resume:bool=c.query_row("SELECT EXISTS(SELECT 1 FROM quota_wait WHERE task_id=?1 AND account=?2 AND resets_at<=unixepoch() AND ?3='quota-reset-'||resets_at||'-'||task_id)",params![id,change.account,change.request_id],|r|r.get(0))?;
         ensure!(
             quota_resume
+                || change
+                    .model
+                    .as_ref()
+                    .is_some_and(|m| Some(m) != task.session.model.as_ref())
                 || task.session.provider != change.provider
                 || (change.provider == "codex"
                     && change
@@ -87,7 +91,7 @@ impl Repository<'_> {
                 params![account, id],
             )?;
         }
-        tx.execute("UPDATE sessions SET provider_name=?,provider_id=NULL,active_turn_id=NULL WHERE task_id=?",params![change.provider,id])?;
+        tx.execute("UPDATE sessions SET reviewer=CASE WHEN provider_name=?1 THEN reviewer ELSE 'user' END,next_config=NULL,effective_config=NULL,provider_name=?1,provider_id=NULL,active_turn_id=NULL WHERE task_id=?",params![change.provider,id])?;
         tx.execute("INSERT INTO task_execution(task_id,model) VALUES(?,?) ON CONFLICT(task_id) DO UPDATE SET model=excluded.model",params![id,change.model])?;
         tx.execute(
             "UPDATE tasks SET autonomy=?,status='running' WHERE id=?",
