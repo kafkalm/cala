@@ -8,8 +8,8 @@ pub(super) struct NewProject {
     workdir: Option<PathBuf>,
     space_id: Option<String>,
     default_model: Option<String>,
-    default_connection_id: Option<String>,
-    default_provider: Option<String>,
+    default_provider_id: Option<String>,
+    default_agent: Option<String>,
     #[serde(default)]
     default_worktree: bool,
 }
@@ -21,8 +21,8 @@ pub(super) async fn project(
     if let Some(model) = &body.default_model {
         required(model)?;
     }
-    let provider = body.default_provider.as_deref().unwrap_or("codex");
-    crate::providers::Provider::parse(provider)?;
+    let provider = body.default_agent.as_deref().unwrap_or("codex");
+    crate::agents::AgentKind::parse(provider)?;
     let space = body.space_id.as_deref().unwrap_or("personal");
     let workdir = match body.workdir {
         Some(path) => path,
@@ -48,15 +48,16 @@ pub(super) async fn project(
             "workdir must be a directory".into(),
         ));
     }
-    Ok(Json(json!(app.db.projects().in_space(
+    let project = json!(app.db.projects().in_space(
         space,
         &body.name,
         &dir,
         provider,
         body.default_model.as_deref(),
         body.default_worktree,
-        body.default_connection_id.as_deref()
-    )?)))
+        body.default_provider_id.as_deref()
+    )?);
+    Ok(Json(project))
 }
 use crate::topic::NewTopic;
 
@@ -136,7 +137,7 @@ pub(super) async fn rename(
 pub(super) struct SpaceInput {
     icon: Option<String>,
     name: Option<String>,
-    default_provider: Option<String>,
+    default_agent: Option<String>,
     feishu_account: Option<String>,
     connections: Option<crate::space::Connections>,
 }
@@ -147,10 +148,10 @@ pub(super) async fn create_space(
     State(app): State<Arc<App>>,
     Json(body): Json<SpaceInput>,
 ) -> ApiResult {
-    if body.default_provider.is_some() {
+    if body.default_agent.is_some() {
         return Err(ApiError(
             StatusCode::BAD_REQUEST,
-            "Set default_provider on the Project".into(),
+            "Set default_agent on the Project".into(),
         ));
     }
     let name = body.name.as_deref().unwrap_or("").trim();
@@ -168,10 +169,10 @@ pub(super) async fn update_space(
     if let Some(name) = name {
         required(name)?;
     }
-    if let Some(p) = &body.default_provider {
+    if let Some(p) = &body.default_agent {
         return Err(ApiError(
             StatusCode::BAD_REQUEST,
-            format!("Set default_provider ({p}) on the Project"),
+            format!("Set default_agent ({p}) on the Project"),
         ));
     }
     app.db.update_space(
@@ -202,7 +203,7 @@ pub(super) async fn set_project_orchestrator(
     Json(config): Json<Option<crate::project::Orchestrator>>,
 ) -> ApiResult {
     if let Some(config) = &config {
-        crate::providers::Provider::parse(&config.provider)?;
+        crate::agents::AgentKind::parse(&config.agent)?;
         if let Some(model) = &config.model {
             required(model)?;
         }
@@ -224,8 +225,8 @@ pub(super) struct ProjectSettings {
         default,
         deserialize_with = "crate::task::agent_choice::optional_selection"
     )]
-    default_connection_id: Option<Option<String>>,
-    default_provider: Option<String>,
+    default_provider_id: Option<Option<String>>,
+    default_agent: Option<String>,
     default_worktree: Option<bool>,
 }
 pub(super) async fn settings(
@@ -236,25 +237,25 @@ pub(super) async fn settings(
     if let Some(Some(model)) = &input.default_model {
         required(model)?;
     }
-    if let Some(provider) = &input.default_provider {
-        crate::providers::Provider::parse(provider)?;
+    if let Some(provider) = &input.default_agent {
+        crate::agents::AgentKind::parse(provider)?;
     }
     let conn = app.db.0.lock().unwrap();
-    if let Some(Some(connection)) = &input.default_connection_id {
+    if let Some(Some(connection)) = &input.default_provider_id {
         let provider: String = conn
             .query_row(
                 "SELECT COALESCE(?1,default_provider) FROM projects WHERE id=?2",
-                rusqlite::params![input.default_provider, id],
+                rusqlite::params![input.default_agent, id],
                 |r| r.get(0),
             )
             .map_err(anyhow::Error::from)?;
-        crate::providers::connections::validate(&conn, connection, &provider)?;
+        crate::model_providers::validate(&conn, connection, &provider)?;
     }
-    let changed=conn.execute("UPDATE projects SET default_connection_id=CASE WHEN ?6 THEN ?7 WHEN ?2 IS NOT NULL AND ?2 != default_provider THEN NULL ELSE default_connection_id END, default_provider=COALESCE(?2,default_provider),default_worktree=COALESCE(?3,default_worktree), default_model=CASE WHEN ?4 THEN ?5 WHEN ?6 AND ?7 IS NOT default_connection_id THEN NULL WHEN ?2 IS NOT NULL AND ?2 != default_provider THEN NULL ELSE default_model END WHERE id=?1",rusqlite::params![id,input.default_provider,input.default_worktree,input.default_model.is_some(),input.default_model.flatten(),input.default_connection_id.is_some(),input.default_connection_id.flatten()]).map_err(anyhow::Error::from)?;
+    let changed=conn.execute("UPDATE projects SET default_connection_id=CASE WHEN ?6 THEN ?7 WHEN ?2 IS NOT NULL AND ?2 != default_provider THEN NULL ELSE default_connection_id END, default_provider=COALESCE(?2,default_provider),default_worktree=COALESCE(?3,default_worktree), default_model=CASE WHEN ?4 THEN ?5 WHEN ?6 AND ?7 IS NOT default_connection_id THEN NULL WHEN ?2 IS NOT NULL AND ?2 != default_provider THEN NULL ELSE default_model END WHERE id=?1",rusqlite::params![id,input.default_agent,input.default_worktree,input.default_model.is_some(),input.default_model.flatten(),input.default_provider_id.is_some(),input.default_provider_id.flatten()]).map_err(anyhow::Error::from)?;
     if changed == 0 {
         return Err(ApiError(StatusCode::NOT_FOUND, "Unknown project".into()));
     }
-    let settings=conn.query_row("SELECT default_provider,default_worktree,default_model,default_connection_id FROM projects WHERE id=?",[&id],|r|Ok(json!({"id":id,"default_connection_id":r.get::<_,Option<String>>(3)?,"default_provider":r.get::<_,String>(0)?,"default_worktree":r.get::<_,bool>(1)?,"default_model":r.get::<_,Option<String>>(2)?}))).map_err(anyhow::Error::from)?;
+    let settings=conn.query_row("SELECT default_provider,default_worktree,default_model,v.provider_id FROM projects p JOIN project_provider v ON p.id=v.id WHERE p.id=?",[&id],|r|Ok(json!({"id":id,"default_agent":r.get::<_,String>(0)?,"default_provider_id":r.get::<_,Option<String>>(3)?,"default_worktree":r.get::<_,bool>(1)?,"default_model":r.get::<_,Option<String>>(2)?}))).map_err(anyhow::Error::from)?;
     Ok(Json(settings))
 }
 

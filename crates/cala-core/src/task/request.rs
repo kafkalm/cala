@@ -13,7 +13,7 @@ impl Repository<'_> {
         let mut rows=stmt.query_map([task], |r| Ok(json!({"id":r.get::<_,String>(0)?,"task_id":r.get::<_,String>(1)?,"method":r.get::<_,String>(2)?,"params":serde_json::from_str::<Value>(&r.get::<_,String>(3)?).unwrap_or(Value::Null),"status":r.get::<_,String>(4)?})))?.collect::<rusqlite::Result<Vec<_>>>()?;
         for r in &mut rows {
             r["interaction"] =
-                crate::providers::interaction::view(r["method"].as_str().unwrap(), &r["params"]);
+                crate::agents::interaction::view(r["method"].as_str().unwrap(), &r["params"]);
         }
         Ok(rows)
     }
@@ -36,7 +36,7 @@ impl Repository<'_> {
             "INSERT INTO events(task_id,kind,payload) VALUES (?1,'request.pending',?2)",
             params![
                 task,
-                json!({"id":id,"method":method,"params":params,"interaction":crate::providers::interaction::view(method,params)}).to_string()
+                json!({"id":id,"method":method,"params":params,"interaction":crate::agents::interaction::view(method,params)}).to_string()
             ],
         )?;
         tx.commit()?;

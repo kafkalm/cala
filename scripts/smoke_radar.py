@@ -163,7 +163,7 @@ with tempfile.TemporaryDirectory() as directory, ExitStack() as stack:
     assert len(api('/v1/snapshot')['tasks']) == 2
     assert any(e['kind']=='radar.feedback' for e in api('/v1/events')['events'])
     for provider in ['claude','opencode','gemini']:
-        api('/v1/projects/inspiration', {'default_provider':provider,'default_model':'radar-'+provider}, 'PATCH')
+        api('/v1/projects/inspiration', {'default_agent':provider,'default_model':'radar-'+provider}, 'PATCH')
         previous = finding('Login fails', 4 + ['claude','opencode','gemini'].index(provider))
         feed(a, provider, 'Login failed')
         wait_for(lambda: finding('Login fails', previous['evidence_count']+1))

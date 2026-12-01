@@ -165,7 +165,7 @@ mod tests {
         let p = json!({"input":{"questions":[{"question":"Channels?","multiSelect":true,"options":[{"label":"X, formerly Twitter","description":"Public"},{"label":"Mail"}]}]}});
         let answer = json!({"kind":"question","answers":[{"question_id":"q0","option_ids":["o0","o1"],"text":"Other"}]});
         let decoded = decode("claude/question", &p, &answer).unwrap();
-        let wire = crate::providers::response("claude/question", &p, &decoded).unwrap();
+        let wire = crate::agents::response("claude/question", &p, &decoded).unwrap();
         assert_eq!(
             wire["updatedInput"]["answers"]["Channels?"],
             json!(["X, formerly Twitter", "Mail", "Other"])

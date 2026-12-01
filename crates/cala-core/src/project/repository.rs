@@ -29,7 +29,7 @@ impl Repository<'_> {
         let mut conn = self.0.lock().unwrap();
         let tx = conn.transaction()?;
         if let Some(connection) = connection {
-            crate::providers::connections::validate(&tx, connection, provider)?;
+            crate::model_providers::validate(&tx, connection, provider)?;
         }
         let id = Uuid::new_v4().to_string();
         tx.execute(
@@ -40,14 +40,19 @@ impl Repository<'_> {
             "INSERT INTO space_projects VALUES (?1,?2)",
             params![id, space],
         )?;
+        let default_provider_id = tx.query_row(
+            "SELECT provider_id FROM project_provider WHERE id=?",
+            [&id],
+            |r| r.get(0),
+        )?;
         tx.commit()?;
         Ok(Project {
             id,
             name: name.into(),
             workdir: workdir.into(),
-            default_provider: provider.into(),
+            default_agent: provider.into(),
             default_model: model.map(str::to_owned),
-            default_connection_id: connection.map(str::to_owned),
+            default_provider_id,
             default_worktree: worktree,
         })
     }
@@ -71,7 +76,7 @@ impl Repository<'_> {
     ) -> Result<()> {
         let c = self.0.lock().unwrap();
         if let Some(config) = config {
-            c.execute("INSERT INTO project_orchestrators(project_id,provider,model) VALUES (?1,?2,?3) ON CONFLICT(project_id) DO UPDATE SET provider=excluded.provider,model=excluded.model",params![project,config.provider,config.model])?;
+            c.execute("INSERT INTO project_orchestrators(project_id,provider,model) VALUES (?1,?2,?3) ON CONFLICT(project_id) DO UPDATE SET provider=excluded.provider,model=excluded.model",params![project,config.agent,config.model])?;
         } else {
             c.query_row("SELECT id FROM projects WHERE id=?", [project], |_| Ok(()))?;
             c.execute(
@@ -85,5 +90,8 @@ impl Repository<'_> {
 fn read_orchestrator(row: &rusqlite::Row<'_>) -> rusqlite::Result<Option<super::Orchestrator>> {
     let provider: Option<String> = row.get(0)?;
     let model = row.get(1)?;
-    Ok(provider.map(|provider| super::Orchestrator { provider, model }))
+    Ok(provider.map(|provider| super::Orchestrator {
+        agent: provider,
+        model,
+    }))
 }

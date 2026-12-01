@@ -1,7 +1,7 @@
 import React,{useEffect,useState} from 'react';
 import {Laptop,Monitor,Plus,RefreshCw} from 'lucide-react';
 import type {Appearance} from '../../useAppearance';
-import {ProviderIcon,type WorkspaceApi} from '../topics/AgentPicker';
+import {AgentIcon,type WorkspaceApi} from '../topics/AgentPicker';
 
 type Peer={host_id:string;name:string;state:string};
 type CodexAccount={id:string;name:string;ready?:boolean};
@@ -36,7 +36,7 @@ export function DevicesPage({api,appearance}:{api:WorkspaceApi;appearance:Appear
       <div className="settings-section-heading"><h3>{tr('Code Agents','Code Agent')}</h3>{!hostId&&<button type="button" className="settings-button" onClick={()=>setAdding(v=>!v)}><Plus size={15}/>{tr('Account','账号')}</button>}</div>
       {adding&&<form className="settings-form" onSubmit={addAccount}><label className="settings-field">{tr('Codex account name','Codex 账号名称')}<input name="name" required maxLength={80} autoFocus/></label><div className="settings-row-actions"><button type="button" className="settings-button" onClick={()=>setAdding(false)}>{tr('Cancel','取消')}</button><button type="submit" className="settings-button settings-primary" disabled={busy}>{tr('Sign in','登录')}</button></div></form>}
       {loading&&<p className="settings-status" role="status">{tr('Loading…','加载中…')}</p>}
-      <div className="settings-list">{accounts.map(account=><div className="settings-row" key={account.id}><ProviderIcon provider="codex" size={28}/><div className="settings-identity"><strong>Codex{account.id!=='default'&&` · ${account.name}`}</strong><small>{account.id==='default'?tr('CLI default','CLI 默认账号'):account.ready?tr('Credentials available','已有凭据'):tr('Sign in required','尚未登录')}</small></div><div className="settings-row-actions">{!hostId&&account.id!=='default'&&<button type="button" className="settings-button" disabled={busy} onClick={()=>void perform(()=>login(account.id))}>{account.ready?tr('Sign in again','重新登录'):tr('Sign in','登录')}</button>}</div></div>)}</div>
+      <div className="settings-list">{accounts.map(account=><div className="settings-row" key={account.id}><AgentIcon agent="codex" size={28}/><div className="settings-identity"><strong>Codex{account.id!=='default'&&` · ${account.name}`}</strong><small>{account.id==='default'?tr('CLI default','CLI 默认账号'):account.ready?tr('Credentials available','已有凭据'):tr('Sign in required','尚未登录')}</small></div><div className="settings-row-actions">{!hostId&&account.id!=='default'&&<button type="button" className="settings-button" disabled={busy} onClick={()=>void perform(()=>login(account.id))}>{account.ready?tr('Sign in again','重新登录'):tr('Sign in','登录')}</button>}</div></div>)}</div>
     </section>
     {notice&&<p role="status" className="settings-status">{notice}</p>}{error&&<p role="alert" className="settings-error">{error}</p>}
   </div>;

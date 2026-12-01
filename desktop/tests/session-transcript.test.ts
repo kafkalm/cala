@@ -1,8 +1,8 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {transcript,type SessionEvent} from '../src/features/session/transcript';
-const task={id:'task',topic_id:'topic',title:'Fix login',prompt:'Fix login',status:'running',session:{provider:'codex'}};
-const events=(frames:any[]):SessionEvent[]=>frames.map((payload,id)=>({id,task_id:'task',kind:'provider',payload}));
+const task={id:'task',topic_id:'topic',title:'Fix login',prompt:'Fix login',status:'running',session:{agent:'codex'}};
+const events=(frames:any[]):SessionEvent[]=>frames.map((payload,id)=>({id,task_id:'task',kind:'agent.frame',payload}));
 test('Codex streaming updates the same message/tool and preserves output',()=>{
  const rows=transcript(events([
   {method:'item/started',params:{turnId:'t',item:{id:'cmd',type:'commandExecution',command:'pnpm test'}}},
@@ -43,7 +43,7 @@ test('Turn patch replaces per-item patches without duplicate changes',()=>{
   {method:'item/completed',params:{turnId:'t',item:{id:'edit',type:'fileChange',changes:[{path:'a.ts',diff:'-old\n+new'}]}}}
  ]),task);assert.equal(rows.filter(r=>r.kind==='diff').length,1);assert.equal(rows.filter(r=>r.kind==='activity').length,0);
 });
-test('Normalized question replies replay option labels and custom text without provider branching',()=>{
+test('Normalized question replies replay option labels and custom text without agent branching',()=>{
  const list:SessionEvent[]=[{id:1,task_id:'task',kind:'request.pending',payload:{id:'r',interaction:{kind:'question',questions:[{id:'q0',options:[{id:'o0',label:'Desktop'},{id:'o1',label:'Web'}]}]}}},{id:2,task_id:'task',kind:'request.answered',payload:{id:'r',reply:{kind:'question',answers:[{question_id:'q0',option_ids:['o0','o1'],text:'Mobile too'}]}}}];
  const receipt=transcript(list,task).find(r=>r.kind==='receipt');assert.equal(receipt?.text,'Desktop, Web, Mobile too');assert.equal(receipt?.status,'answered');
 });

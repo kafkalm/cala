@@ -1,5 +1,5 @@
 use super::*;
-use crate::providers::accounts::home;
+use crate::agents::accounts::home;
 use rusqlite::{params, OptionalExtension};
 
 pub(super) async fn list(State(app): State<Arc<App>>) -> ApiResult {

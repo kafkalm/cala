@@ -19,7 +19,7 @@ const demoTaskNames = {
 } as const;
 
 export function sessionTasks(topic:{id:string;presentation?:Topic},tasks:SessionTask[],t:Appearance['t']):SessionTask[]{
-  return topic.presentation?[...topic.presentation.sessions.map(s=>({id:topic.id+'-'+s.id,topic_id:topic.id,title:s.name in demoTaskNames?t(demoTaskNames[s.name as keyof typeof demoTaskNames]):s.name.replaceAll('_',' '),status:s.status==='BLOCKED'?'needs_input':s.status==='DONE'?'completed':'running',timing:s.timing,usage:s.usage,attention:s.attention,session:{provider:s.provider||'codex',model:s.model,reasoning_effort:s.reasoning_effort}})),...tasks]:tasks;
+  return topic.presentation?[...topic.presentation.sessions.map(s=>({id:topic.id+'-'+s.id,topic_id:topic.id,title:s.name in demoTaskNames?t(demoTaskNames[s.name as keyof typeof demoTaskNames]):s.name.replaceAll('_',' '),status:s.status==='BLOCKED'?'needs_input':s.status==='DONE'?'completed':'running',timing:s.timing,usage:s.usage,attention:s.attention,session:{agent:s.agent||'codex',model:s.model,reasoning_effort:s.reasoning_effort}})),...tasks]:tasks;
 }
 interface Props {hostId?:string;attentionVisit?:number; appearance:Appearance; topic:{id:string;title:string;presentation?:Topic}; project:string; task:SessionTask; api:<T>(op:string,args?:unknown)=>Promise<T>; refresh:()=>Promise<void>; close:()=>void}
 export function SessionPage({appearance,topic,project,task,api,refresh,close,attentionVisit=0,hostId=''}:Props){
@@ -27,7 +27,7 @@ export function SessionPage({appearance,topic,project,task,api,refresh,close,att
   const [sendMode]=useSendMode(),queue=useSessionQueue();
   const queued=queue.messages.filter(m=>m.task===task.id&&m.hostId===hostId);
   const [canSteer,setCanSteer]=useState<boolean>();
-  useEffect(()=>{let active=true;setCanSteer(undefined);api<{providers:{id:string;capabilities:{steer:boolean}}[]}>('providers').then(r=>{if(active)setCanSteer(r.providers.find(p=>p.id===task.session.provider)?.capabilities.steer===true)}).catch(e=>{if(active)setError(String(e))});return()=>{active=false}},[task.session.provider]);
+  useEffect(()=>{let active=true;setCanSteer(undefined);api<{agents:{id:string;capabilities:{steer:boolean}}[]}>('agents').then(r=>{if(active)setCanSteer(r.agents.find(p=>p.id===task.session.agent)?.capabilities.steer===true)}).catch(e=>{if(active)setError(String(e))});return()=>{active=false}},[task.session.agent]);
   const walkthrough=!window.calaSpaces&&topic.id===PREVIEW_SESSION_ID;
   const topicName=demo?.titleKey?t(demo.titleKey):topic.title;
   const [expanded,setExpanded]=useState(false);
@@ -58,7 +58,7 @@ export function SessionPage({appearance,topic,project,task,api,refresh,close,att
   function setDraft(value:string){setDrafts(old=>({...old,[draftKey]:value}));if(value)localStorage.setItem(draftKey,value);else localStorage.removeItem(draftKey)}
   const page=useRef<HTMLElement>(null),scroller=useRef<HTMLDivElement>(null),stick=useRef(true),composer=useRef<HTMLTextAreaElement>(null);
   const running=task && ['running','waiting_for_approval','needs_input'].includes(task.status);
-  const activeProvider=task.session.provider;
+  const activeAgent=task.session.agent;
   const action=running?(sendMode==='queue'||!canSteer?'queue':'steer'):'reply';
   const sendLabel=action==='steer'?'Steer':action==='queue'?'Queue':t('chatSend');
   useEffect(()=>{const previous=document.activeElement as HTMLElement;page.current?.focus();return()=>{previous?.focus()}},[]);
@@ -126,7 +126,7 @@ export function SessionPage({appearance,topic,project,task,api,refresh,close,att
 
     <div ref={scroller} className="session-scroll" onScroll={e=>{const el=e.currentTarget;stick.current=el.scrollHeight-el.scrollTop-el.clientHeight<80}}><div className="session-transcript">
       {demo&&demoSession&&<>
-        <SessionTranscript entries={walkthrough?previewSessionEntries(decisions[task.id]==='reset'?undefined:decisions[task.id]):demoEntries} agent={activeProvider} {...contentProps}/>
+        <SessionTranscript entries={walkthrough?previewSessionEntries(decisions[task.id]==='reset'?undefined:decisions[task.id]):demoEntries} agent={activeAgent} {...contentProps}/>
         {walkthrough&&(decisions[task.id]&&decisions[task.id]!=='reset'?<div className="chat-approval"><button onClick={()=>void decide('reset')}>重置示例</button></div>:<SessionRequest zh={contentProps.zh} busy={busy} request={{id:'preview-question',interaction:{kind:'question',blocking:true,questions:[{id:'platforms',text:'这次优先验证哪些平台？',mode:'multiple',allow_text:true,secret:false,options:[{id:'desktop',label:'桌面 App'},{id:'web',label:'Web 预览'}]}]}}} respond={(_r,response)=>void decide(JSON.stringify(response))}/>)}
         {demo.diffContext&&index===0&&<div tabIndex={-1} className="chat-approval chat-review">
           <strong>{decisions[task!.id]||t('chatApproveChange')}</strong>
@@ -135,9 +135,9 @@ export function SessionPage({appearance,topic,project,task,api,refresh,close,att
         </div>}
         {!walkthrough&&demo.column==='HITL'&&index===0&&!demo.diffContext&&<div tabIndex={-1} className="chat-approval"><strong>{decisions[task!.id]||t('chatApproveChange')}</strong>{!decisions[task!.id]&&<div><button disabled={busy} onClick={()=>void decide(t('chatDeclined'))}>{t('chatDecline')}</button><button disabled={busy} onClick={()=>void decide(t('chatApproved'))}>{t('chatApprove')}</button></div>}</div>}
       </>}
-      <SessionTranscript entries={entries} agent={activeProvider} {...contentProps}/>
+      <SessionTranscript entries={entries} agent={activeAgent} {...contentProps}/>
       {window.calaSpaces&&task?.status==='queued'&&<button className="chat-run" disabled={busy} onClick={()=>void run()}>{t('spaceRun')}</button>}
-      <SessionTranscript entries={local[task.id]||[]} agent={activeProvider} {...contentProps}/>
+      <SessionTranscript entries={local[task.id]||[]} agent={activeAgent} {...contentProps}/>
       {requests.map(request=><SessionRequest key={request.id} {...{request,respond,busy}} zh={contentProps.zh}/>)}
     </div></div>
     <div className="session-compose-wrap">{queued.length>0&&<div className="session-queue" aria-label="Queue">{queued.map(m=><div key={m.id}><ListPlus size={14}/><span>{m.prompt}{m.state==='paused'&&<small role="alert">{m.error}</small>}</span><button type="button" disabled={m.state==='sending'} aria-label={appearance.locale==='zh-CN'?'撤回排队消息':'Restore queued message'} onClick={()=>{setDraft([draft,m.prompt].filter(Boolean).join('\n'));queue.remove(m.id)}}><CornerUpRight size={14}/></button></div>)}</div>}{error&&<p className="session-error" role="alert">{error}</p>}<form className="session-compose" onSubmit={e=>{e.preventDefault();void send()}}>

@@ -140,14 +140,14 @@ pub(super) fn supported(method: &Method, path: &str) -> bool {
                 | "events"
                 | "providers"
                 | "spaces"
-                | "model-connections"
+                | "agents"
                 | "codex-accounts"
                 | "connection-catalog"
                 | "external-channels"]
                 | ["connectors", "gmail", "accounts" | "labels" | "preview"]
                 | ["connectors", "email", "accounts" | "discover" | "folders"]
                 | ["spaces", _, "snapshot"]
-                | ["providers", _, "models"]
+                | ["agents", _, "models"]
                 | ["projects", _, "account" | "orchestrator"]
                 | ["tasks", _]
                 | ["tasks", _, "requests" | "file"]
@@ -159,17 +159,14 @@ pub(super) fn supported(method: &Method, path: &str) -> bool {
                 | ["projects", _, "radar", "findings", _, "evidence"]
                 | ["operations", _]
         ),
-        Method::DELETE => matches!(
-            parts.as_slice(),
-            ["model-connections", _] | ["tasks", _, "browser"]
-        ),
+        Method::DELETE => matches!(parts.as_slice(), ["providers", _] | ["tasks", _, "browser"]),
         Method::PUT => matches!(
             parts.as_slice(),
             ["projects", _, "orchestrator"] | ["tasks", _, "session", "config"]
         ),
         Method::PATCH => matches!(
             parts.as_slice(),
-            ["model-connections", _]
+            ["providers", _]
                 | ["radar", "scanners", _]
                 | ["topics", _]
                 | ["projects", _]
@@ -178,7 +175,7 @@ pub(super) fn supported(method: &Method, path: &str) -> bool {
         ),
         Method::POST => matches!(
             parts.as_slice(),
-            ["model-connections"]
+            ["providers"]
                 | ["attachments"]
                 | ["tasks", _, "file"]
                 | ["tasks", _, "browser", "open" | "click" | "fill"]

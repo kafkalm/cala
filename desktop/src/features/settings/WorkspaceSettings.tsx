@@ -9,7 +9,7 @@ import {DevicesPage} from './DevicesPage';
 import {ChoicePicker} from '../../ui/ChoicePicker';
 import {ProjectSettings} from '../projects/ProjectSettings';
 
-export function WorkspaceSettings({view,setView,appearance,api,space,reload,project,hostId,refresh,connectFeishu,back}:{view:string;setView:(view:string)=>void;appearance:Appearance;api:WorkspaceApi;space:SettingsSpace;reload:()=>Promise<void>;project?:{id:string;name:string;workdir?:string|null;default_provider?:string;default_model?:string|null;default_worktree?:boolean};hostId:string;refresh:()=>Promise<void>;connectFeishu:(id:string)=>Promise<void>;back:()=>void}){
+export function WorkspaceSettings({view,setView,appearance,api,space,reload,project,hostId,refresh,connectFeishu,back}:{view:string;setView:(view:string)=>void;appearance:Appearance;api:WorkspaceApi;space:SettingsSpace;reload:()=>Promise<void>;project?:{id:string;name:string;workdir?:string|null;default_agent?:string;default_provider_id?:string|null;default_model?:string|null;default_worktree?:boolean};hostId:string;refresh:()=>Promise<void>;connectFeishu:(id:string)=>Promise<void>;back:()=>void}){
   const [sendMode,setSendMode]=useSendMode();
   const zh=appearance.locale==='zh-CN',content=useRef<HTMLDivElement>(null);
   const current=view==='CONNECTORS'?'CONNECTIONS':view;

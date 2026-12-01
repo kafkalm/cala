@@ -4,8 +4,8 @@ pub type ProjectId = String;
 pub struct Project {
     pub id: ProjectId,
     pub name: String,
-    pub default_connection_id: Option<String>,
-    pub default_provider: String,
+    pub default_provider_id: Option<String>,
+    pub default_agent: String,
     pub default_model: Option<String>,
     pub default_worktree: bool,
     pub workdir: std::path::PathBuf,
@@ -13,6 +13,6 @@ pub struct Project {
 
 #[derive(serde::Serialize, serde::Deserialize)]
 pub(crate) struct Orchestrator {
-    pub provider: String,
+    pub agent: String,
     pub model: Option<String>,
 }

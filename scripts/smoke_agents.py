@@ -110,9 +110,9 @@ print(json.dumps({'jsonrpc': '2.0', 'id': request['id'], 'result': {'tools': [{'
     driver.chmod(0o755)
     env.update(CALA_CUA_DRIVER_BIN=str(driver), CALA_TEST_DRIVER=str(driver))
     def create(provider,prompt):
-        value=request('/v1/tasks',{'topic_id':topic_id,'title':prompt,'prompt':prompt,'provider':provider})
-        assert value['session']['provider']==provider
-        assert value['autonomy']=='supervised'
+        value=request('/v1/tasks',{'topic_id':topic_id,'title':prompt,'prompt':prompt,'agent':provider})
+        assert value['session']['agent']==provider
+        assert value['access']=='supervised'
         request('/v1/tasks/'+value['id']+'/run',{})
         return value['id']
     try:
@@ -129,13 +129,13 @@ print(json.dumps({'jsonrpc': '2.0', 'id': request['id'], 'result': {'tools': [{'
         git('-c','user.name=Cala','-c','user.email=test@example.invalid','commit','-qm','seed')
         (sub/'seed').write_text('dirty')
         project=request('/v1/projects',{'name':'Repository','workdir':str(sub),'default_model':'fixture-lead'})
-        codex_models=request('/v1/providers/codex/models')
+        codex_models=request('/v1/agents/codex/models')
         assert [item['id'] for item in codex_models['models']]==['fixture-lead','fixture-worker']
-        assert request('/v1/providers/claude/models')['models'][0]['id']=='fixture-claude'
-        assert request('/v1/providers/gemini/models')['status']=='unsupported'
+        assert request('/v1/agents/claude/models')['models'][0]['id']=='fixture-claude'
+        assert request('/v1/agents/gemini/models')['status']=='unsupported'
         defaults='/v1/projects/'+project['id']
         assert project['default_model']=='fixture-lead'
-        assert request(defaults,{'default_provider':'codex','default_worktree':True},method='PATCH')['default_model']=='fixture-lead'
+        assert request(defaults,{'default_agent':'codex','default_worktree':True},method='PATCH')['default_model']=='fixture-lead'
         assert request(defaults,{'default_model':'fixture-worker'},method='PATCH')['default_model']=='fixture-worker'
         direct=request('/v1/topics',{'project_id':project['id'],'title':'Test shared tree','prompt':'hello'})
         assert direct['worktree'] and direct['entry_task_id'] is None
@@ -151,24 +151,31 @@ print(json.dumps({'jsonrpc': '2.0', 'id': request['id'], 'result': {'tools': [{'
         def new_task(**choice):
             return request('/v1/tasks',dict(topic_id=direct['id'],title='Model',prompt='hello',**choice))['session']
         assert new_task(model='fixture-lead')['model']=='fixture-lead'
-        assert new_task(provider='claude')['model'] is None
-        assert request(defaults,{'default_provider':'claude'},method='PATCH')['default_model'] is None
-        request(defaults,{'default_provider':'codex','default_model':'fixture-lead'},method='PATCH')
+        assert new_task(agent='claude')['model'] is None
+        assert request(defaults,{'default_agent':'claude'},method='PATCH')['default_model'] is None
+        request(defaults,{'default_agent':'codex','default_model':'fixture-lead'},method='PATCH')
         assert request(defaults,{'default_model':None},method='PATCH')['default_model'] is None
         assert Path(second['worktree'])==Path(first['worktree'])==shared
         request('/v1/tasks/'+second['id']+'/run',{})
         wait(first['id'])
         wait(second['id'])
         path='/v1/tasks/'+second['id']
-        selected=dict(provider='claude',model='fixture-claude',account=None,access='supervised',reviewer='user')
+        request(path+'/reply',{'prompt':'fixture-reroute'})
+        rerouted=wait(second['id'])['session']['effective_config']
+        assert rerouted['model']=='fallback' and rerouted['reasoning_effort'] is None
+        request(path+'/reply',{'prompt':'normal turn'})
+        restored=wait(second['id'])['session']['effective_config']
+        assert restored['model']=='fixture-worker' and restored['reasoning_effort']=='xhigh'
+        selected=dict(agent='claude',model='fixture-claude',provider_id='native-claude',access='supervised',reviewer='user')
         old=request(path)['session']
-        assert request(path+'/session/config',selected,method='PUT')['effective']['provider']=='codex'
+        effective=request(path+'/session/config',selected,method='PUT')['effective']
+        assert effective['agent']=='codex' and effective['reasoning_effort']=='xhigh'
         assert request(path)['status']=='completed'
         stop(); start()
         assert request(path+'/session/config')['selected']==selected
         request(path+'/reply',{'prompt':'Continue in Claude'})
         switched=wait(second['id'])['session']
-        assert switched['effective_config']==selected and switched['id']==old['id'] and switched['provider_id']!=old['provider_id']
+        assert switched['effective_config']==dict(selected,reasoning_effort='high') and switched['id']==old['id'] and switched['native_session_id']!=old['native_session_id']
         assert request(run,{})['id']==first['id']
         trees=[]
         for provider in ['codex','gemini','claude','opencode']:
@@ -176,15 +183,15 @@ print(json.dumps({'jsonrpc': '2.0', 'id': request['id'], 'result': {'tools': [{'
             if provider=='gemini':
                 settings='/v1/projects/'+project['id']+'/orchestrator'
                 body={'topic_id':goal['id'],'title':'Delegate','prompt':'fixture-delegation','worktree':True,
-                      'provider':'codex','model':'fixture-worker','autonomy':'workspace-write'}
+                      'agent':'codex','model':'fixture-worker','access':'workspace-write'}
                 assert request(settings) is None
                 request('/v1/tasks',{**body,'orchestrate':True},status=409)
-                config={'provider':provider,'model':'fixture-lead'}
+                config={'agent':provider,'model':'fixture-lead'}
                 request(settings,config,method='PUT')
                 assert request(settings)==config
                 plain=request('/v1/tasks',body)
                 assert not plain['orchestrate'] and plain['orchestration_id'] is None
-                selected=request('/v1/topics/'+goal['id']+'/run',{'provider':'codex','model':'fixture-worker','autonomy':'workspace-write'})
+                selected=request('/v1/topics/'+goal['id']+'/run',{'agent':'codex','model':'fixture-worker','access':'workspace-write'})
                 assert selected['orchestrate']
                 flow=request('/v1/orchestrations/'+selected['orchestration_id'])
                 assert flow['id']==selected['id']
@@ -194,8 +201,8 @@ print(json.dumps({'jsonrpc': '2.0', 'id': request['id'], 'result': {'tools': [{'
                 assert request('/v1/topics/'+goal['id']+'/run',{})['id']==selected['id']
             else:
                 flow=request('/v1/orchestrations',{'topic_id':goal['id'],'title':'Delegate','prompt':'fixture-delegation',
-                    'worktree':True,'commander':{'provider':provider,'model':'fixture-lead'},
-                    'worker':{'provider':'codex','model':'fixture-worker','autonomy':'workspace-write'}})
+                    'worktree':True,'commander':{'agent':provider,'model':'fixture-lead'},
+                    'worker':{'agent':'codex','model':'fixture-worker','access':'workspace-write'}})
                 assert flow['phase']=='queued'
                 request('/v1/tasks/'+flow['id']+'/run',{})
             for _ in range(180):
@@ -239,7 +246,7 @@ print(json.dumps({'jsonrpc': '2.0', 'id': request['id'], 'result': {'tools': [{'
         assert Path(wait(worker_task['id'])['worktree'])==trees[-1]
         # An approval remains attached to the worker, and interrupting it ends the flow.
         managed=request('/v1/orchestrations',{'topic_id':goal['id'],'title':'Human review',
-            'prompt':'fixture-managed-approval','commander':{'provider':'codex'},'worker':{'provider':'codex'}})
+            'prompt':'fixture-managed-approval','commander':{'agent':'codex'},'worker':{'agent':'codex'}})
         request('/v1/tasks/'+managed['id']+'/run',{})
         waiting_id=None
         for _ in range(120):
@@ -265,7 +272,7 @@ print(json.dumps({'jsonrpc': '2.0', 'id': request['id'], 'result': {'tools': [{'
             raise AssertionError(receipt)
         wait_receipt('http-create')
         session=request('/v1/tasks/'+child_id)['session']
-        assert session['provider_id']
+        assert session['native_session_id']
         revision=request(children_api+'/rework',dict(request_id='http-revise',instructions='continue',task_id=child_id))
         assert revision['task_id']==child_id and revision['session_id']==session['id']
         wait_receipt('http-revise')
@@ -285,25 +292,25 @@ print(json.dumps({'jsonrpc': '2.0', 'id': request['id'], 'result': {'tools': [{'
         wait(bad['id'],'failed')
         assert not Path(bad['worktree']).exists()
         print('PASS: model selection, commander delegation and review, isolated Git worktrees, resume')
-        caps=request('/v1/providers')['providers']
+        caps=request('/v1/agents')['agents']
         assert {p['id'] for p in caps}=={'codex','claude','opencode','gemini'}
         assert all(not p['capabilities']['steer'] for p in caps if p['id']!='codex')
         topic_id=request('/v1/topics',{'project_id':'inspiration','title':'Adapters'})['id']
-        request('/v1/tasks',{'topic_id':topic_id,'title':'bad','prompt':'bad','provider':'unknown'},status=400)
+        request('/v1/tasks',{'topic_id':topic_id,'title':'bad','prompt':'bad','agent':'unknown'},status=400)
         # Replace a live Codex at approval, then switch back after a Core restart.
         tid=start_task('approve')
         old=wait(tid,'waiting_for_approval')['session']
         expired=pending(tid)[0]['id']
         route='/v1/tasks/'+tid
         switch=route+'/switch-agent'
-        spec={'request_id':'takeover','provider':'claude','model':'fixture','prompt':'review handoff fixture'}
+        spec={'request_id':'takeover','agent':'claude','model':'fixture','prompt':'review handoff fixture'}
         request(switch,spec)
         for _ in range(120):
             state=request(route)
-            if state['session']['provider']=='claude' and state['status']=='completed':break
+            if state['session']['agent']=='claude' and state['status']=='completed':break
             time.sleep(.03)
-        assert state['status']=='completed' and state['session']['provider']=='claude',state
-        assert state['session']['id']==old['id'] and state['session']['provider_id']!=old['provider_id']
+        assert state['status']=='completed' and state['session']['agent']=='claude',state
+        assert state['session']['id']==old['id'] and state['session']['native_session_id']!=old['native_session_id']
         assert not pending(tid)
         answer(tid,expired,{'decision':'accept'},status=409)
         assert request(switch,spec)['status']=='delivered'
@@ -313,18 +320,21 @@ print(json.dumps({'jsonrpc': '2.0', 'id': request['id'], 'result': {'tools': [{'
         later=request(route+'/session/history?after='+str(history['next_after']))['entries']
         assert any(e['role']=='assistant' and 'Completed fixture' in e['text'] for e in later)
         stop(); start()
-        request(switch,{'request_id':'back','provider':'codex','prompt':'continue'})
+        request(switch,{'request_id':'back','agent':'codex','prompt':'continue'})
         back=wait(tid)
-        assert back['session']['id']==old['id'] and back['session']['provider_id']!=old['provider_id']
+        assert back['session']['id']==old['id'] and back['session']['native_session_id']!=old['native_session_id']
         events=request('/v1/tasks/'+tid+'/session/history')['entries']
         assert sum(e['role']=='handoff' for e in events)==2
         assert request(switch,spec)['status']=='delivered' and request(route)['session']==back['session']
         print('PASS: live agent switch, approval expiry, portable history, native Codex history injection, restart and idempotency')
         for provider in ['claude','opencode','gemini']:
-            request('/v1/tasks',{'topic_id':topic_id,'title':'bad','prompt':'bad','provider':provider,'autonomy':'read-only'},status=400)
+            request('/v1/tasks',{'topic_id':topic_id,'title':'bad','prompt':'bad','agent':provider,'access':'read-only'},status=400)
             tid=create(provider,'hello')
             first=wait(tid)
             identity=first['session']
+            expected_effort=None if provider=='claude' else 'deep'
+            card=next(t for t in request('/v1/spaces/personal/snapshot')['tasks'] if t['id']==tid)
+            assert card['session']['effective_config']['reasoning_effort']==expected_effort
             media=request('/v1/attachments',{'name':'input.png','data':'dGVzdA=='})
             request('/v1/tasks/'+tid+'/reply',{'prompt':'fixture-media','attachments':[media]})
             assert wait(tid)['session']==identity
@@ -364,33 +374,48 @@ print(json.dumps({'jsonrpc': '2.0', 'id': request['id'], 'result': {'tools': [{'
             assert request('/v1/tasks/'+approval)['status']=='waiting_for_approval'
             answer(approval,stale,{'decision':'accept'} if provider=='claude' else {'option_id':'allow'})
             recovered=wait(approval)['session']
-            assert recovered['id']==original['id'] and recovered['provider_id']==original['provider_id'] and recovered['provider']==provider
+            assert recovered['id']==original['id'] and recovered['native_session_id']==original['native_session_id'] and recovered['agent']==provider
             print('PASS:',provider,'session continuity, approvals, cancellation, failures, questions/capabilities, restart')
         # Both CLI adapters consume the same executor-owned OpenRouter connection.
-        connections = '/v1/model-connections'
+        connections = '/v1/providers'
         key = 'fixture-router-secret'
-        router = request(connections, {'name':'Router','kind':'openrouter','api_key':key})
-        rid = router['id']
-        assert key not in json.dumps([router,request(connections)])
+        # Offline adapter fixture. API onboarding is tested against a local key endpoint in Rust.
+        import sqlite3, uuid
+        rid = str(uuid.uuid4())
+        (data/'model-keys').mkdir(exist_ok=True)
+        with os.fdopen(os.open(data/'model-keys'/rid, os.O_CREAT|os.O_EXCL|os.O_WRONLY, 0o600),'w') as f:
+            f.write(key)
+        with sqlite3.connect(data/'cala.sqlite') as db:
+            db.execute('INSERT INTO model_connections VALUES(?,?,?,?)',(rid,'Router','openrouter','https://openrouter.ai/api/v1'))
+        codex_providers=request(connections+'?agent=codex')['providers']
+        assert {p['id'] for p in codex_providers}=={'native-codex',rid}
+        assert next(p for p in codex_providers if p['id']==rid)['source']=='openrouter'
+        assert {p['kind'] for p in codex_providers}=={'subscription','api'}
+        request(connections,{'kind':'openrouter','api_key':key},status=422)
+        request(connections,{'kind':'api','source':'openrouter','protocol':'messages','api_key':key},status=400)
+        request(connections,{'kind':'subscription','agent':'codex','name':'Invalid','api_key':key},status=422)
+        assert next(p for p in codex_providers if p['kind']=='subscription' and p['builtin'])['actions']==[]
+        request(connections+'/native-codex',method='DELETE',status=409)
+        assert key not in json.dumps(request(connections))
         path = data/'model-keys'/rid
         assert path.read_text() == key and (os.name=='nt' or path.stat().st_mode & 0o077 == 0)
-        project = request('/v1/projects', {'name':'Router','default_connection_id':rid})
+        project = request('/v1/projects', {'name':'Router','default_provider_id':rid})
         topic = request('/v1/topics/start', {'project_id':project['id'],'title':'Connected task'})
         tid = topic['task']['id']
         current = wait(tid)['session']
-        assert current['effective_config']['connection_id']==rid
+        assert current['effective_config']['provider_id']==rid
         assert current['effective_config']['model']=='openrouter/auto'
-        service_config={'provider':'claude','model':'fixture/router','connection_id':rid,'reviewer':'user','access':'supervised'}
+        service_config={'agent':'claude','model':'fixture/router','provider_id':rid,'reviewer':'user','access':'supervised'}
         config_path='/v1/tasks/'+tid+'/session/config'
         result=request(config_path,service_config,method='PUT')
-        assert result['effective']['provider']=='codex' and result['selected']==service_config|{'account':None}
+        assert result['effective']['agent']=='codex' and result['selected']==service_config
         stop(); start()
         request('/v1/tasks/'+tid+'/reply',{'prompt':'continue'})
         switched=wait(tid)['session']
-        assert switched['id']==current['id'] and switched['effective_config']['provider']=='claude'
-        assert switched['effective_config']['connection_id']==rid
-        selected=request(config_path,{'provider':'claude','model':'second-model','access':'supervised','reviewer':'user'},method='PUT')['selected']
-        assert selected['connection_id']==rid
+        assert switched['id']==current['id'] and switched['effective_config']['agent']=='claude'
+        assert switched['effective_config']['provider_id']==rid and switched['effective_config']['reasoning_effort'] is None
+        selected=request(config_path,{'agent':'claude','model':'second-model','access':'supervised','reviewer':'user'},method='PUT')['selected']
+        assert selected['provider_id']==rid
         assert key not in json.dumps(request('/v1/snapshot'))
         request(connections+'/'+rid,method='DELETE',status=409)
         class Catalog(BaseHTTPRequestHandler):
@@ -405,14 +430,25 @@ print(json.dumps({'jsonrpc': '2.0', 'id': request['id'], 'result': {'tools': [{'
         with ThreadingHTTPServer(('127.0.0.1',0),Catalog) as catalog:
             threading.Thread(target=catalog.serve_forever,daemon=True).start()
             try:
-                spare=request(connections,{'kind':'responses','base_url':f'http://127.0.0.1:{catalog.server_port}/v1','api_key':key,'name':'Spare'})
-                listing=request('/v1/providers/codex/models?connection_id='+spare['id'])
-                assert listing['models']==[{'id':'sample/model','name':'Sample Model'}]
+                spare=request(connections,{'kind':'api','source':'custom','protocol':'responses','base_url':f'http://127.0.0.1:{catalog.server_port}/v1','api_key':key,'name':'Spare'})
+                assert (spare['kind'],spare['source'],spare['protocol'])==('api','custom','responses')
+                messages=request(connections,{'kind':'api','source':'custom','protocol':'messages','base_url':f'http://127.0.0.1:{catalog.server_port}','api_key':key,'name':'Messages'})
+                assert messages['agents']==['claude'] and messages['protocol']=='messages'
+                request(connections+'/'+messages['id'],method='DELETE')
+                listing=request('/v1/agents/codex/models?provider_id='+spare['id'])
+                assert listing['agent']=='codex' and listing['models']==[{'id':'sample/model','name':'Sample Model'}]
             finally:
                 catalog.shutdown()
-        native=request('/v1/tasks',{'title':'Native','prompt':'test','topic_id':topic['topic']['id'],'connection_id':None})
-        assert native['session']['connection_id'] is None
-        request('/v1/providers/claude/models?connection_id='+spare['id'],status=400)
+        native=request('/v1/tasks',{'title':'Native','prompt':'test','topic_id':topic['topic']['id'],'provider_id':'native-codex'})
+        assert native['session']['provider_id']=='native-codex'
+        request('/v1/tasks/'+native['id']+'/run',{})
+        assert wait(native['id'])['session']['effective_config']['provider_id']=='native-codex'
+        project_path='/v1/projects/'+project['id']
+        assert request(project_path,{'default_provider_id':'native-codex'},method='PATCH')['default_provider_id']=='native-codex'
+        inherited=request('/v1/topics/start',{'project_id':project['id'],'title':'Native inherited'})
+        assert wait(inherited['task']['id'])['session']['effective_config']['provider_id']=='native-codex'
+        request(project_path,{'default_provider_id':'native-claude'},method='PATCH',status=400)
+        request('/v1/agents/claude/models?provider_id='+spare['id'],status=400)
         request(connections+'/'+spare['id'],{'name':'Rotated','api_key':'fixture-rotated'},method='PATCH')
         assert (data/'model-keys'/spare['id']).read_text()=='fixture-rotated'
         request(connections+'/'+spare['id'],method='DELETE')
@@ -427,7 +463,7 @@ print(json.dumps({'jsonrpc': '2.0', 'id': request['id'], 'result': {'tools': [{'
         stop(); start()
         request('/v1/tasks/'+tid+'/reply',{'prompt':'continue'})
         recovered=wait(tid,'failed')['session']
-        assert recovered['id']==original['id'] and recovered['provider_id']==original['provider_id']
+        assert recovered['id']==original['id'] and recovered['native_session_id']==original['native_session_id']
         print('PASS: unsupported ACP resume preserves identity and refuses new history')
     finally:
         if process and process.poll() is None:

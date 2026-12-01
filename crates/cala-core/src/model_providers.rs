@@ -1,5 +1,5 @@
 //! Credentials and endpoints belong to the executor. Only IDs enter Task history.
-use super::Provider;
+use crate::agents::AgentKind;
 use crate::App;
 use anyhow::{bail, ensure, Context, Result};
 use rusqlite::{Connection, OptionalExtension};
@@ -8,26 +8,55 @@ use std::{fs, io::Write, path::Path};
 
 #[derive(PartialEq)]
 pub(crate) struct Service {
-    pub kind: String,
+    pub adapter: String,
     pub base: String,
     key: String,
 }
-pub(crate) fn supports(kind: &str, provider: &str) -> bool {
+pub(crate) fn inherited(c: &Connection, topic: &str, agent: &str) -> Result<String> {
+    Ok(c.query_row("SELECT CASE WHEN p.default_provider=?1 THEN v.provider_id ELSE 'native-'||?1 END FROM topics t JOIN projects p ON p.id=t.project_id JOIN project_provider v ON v.id=p.id WHERE t.id=?2", [agent,topic],|row|row.get(0))?)
+}
+pub(crate) fn native(id: &str) -> bool {
+    id.starts_with("native-") || id.starts_with("account-")
+}
+pub(crate) fn codex_account(id: &str) -> Option<&str> {
+    if id == "native-codex" {
+        Some("default")
+    } else {
+        id.strip_prefix("account-")
+    }
+}
+pub(crate) fn for_account(account: &str) -> String {
+    if account == "default" {
+        "native-codex".into()
+    } else {
+        format!("account-{account}")
+    }
+}
+pub(crate) fn compatible(id: &str, adapter: &str, agent: &str) -> bool {
+    match adapter {
+        "native" => id.strip_prefix("native-") == Some(agent),
+        "codex_account" => agent == "codex",
+        _ => supports(adapter, agent),
+    }
+}
+pub(crate) fn supports(adapter: &str, agent: &str) -> bool {
     matches!(
-        (kind, provider),
+        (adapter, agent),
         ("openrouter", "codex" | "claude") | ("responses", "codex") | ("anthropic", "claude")
     )
 }
-pub(crate) fn validate(c: &Connection, id: &str, provider: &str) -> Result<()> {
-    let kind: String = c
-        .query_row("SELECT kind FROM model_connections WHERE id=?", [id], |r| {
-            r.get(0)
-        })
+pub(crate) fn validate(c: &Connection, id: &str, agent: &str) -> Result<()> {
+    let adapter: String = c
+        .query_row(
+            "SELECT adapter FROM model_connections WHERE id=?",
+            [id],
+            |r| r.get(0),
+        )
         .optional()?
-        .context("Unknown model connection")?;
+        .context("Unknown model provider")?;
     ensure!(
-        supports(&kind, provider),
-        "Model connection does not support this Agent"
+        compatible(id, &adapter, agent),
+        "Model provider does not support this Agent"
     );
     Ok(())
 }
@@ -62,35 +91,35 @@ pub(crate) fn save_key(dir: &Path, id: &str, key: &str) -> Result<()> {
     Ok(result?)
 }
 impl Service {
-    pub fn load(app: &App, id: &str, provider: Provider) -> Result<Self> {
+    pub fn load(app: &App, id: &str, agent: AgentKind) -> Result<Self> {
         let c = app.db.0.lock().unwrap();
-        let (kind, base): (String, String) = c
+        let (adapter, base): (String, String) = c
             .query_row(
-                "SELECT kind,base_url FROM model_connections WHERE id=?",
+                "SELECT adapter,base_url FROM model_connections WHERE id=?",
                 [id],
                 |r| Ok((r.get(0)?, r.get(1)?)),
             )
             .optional()?
-            .context("Unknown model connection")?;
+            .context("Unknown model provider")?;
         ensure!(
-            supports(&kind, provider.name()),
-            "Model connection does not support this Agent"
+            supports(&adapter, agent.name()),
+            "Model provider does not support this Agent"
         );
         Ok(Self {
-            kind,
+            adapter,
             base,
             key: fs::read_to_string(key_path(&app.data, id))
-                .context("Cannot read model connection key")?,
+                .context("Cannot read model provider key")?,
         })
     }
     pub fn configure(
         &self,
-        provider: Provider,
+        agent: AgentKind,
         args: &mut Vec<String>,
         env: &mut Vec<(String, String)>,
     ) -> Result<()> {
-        match provider {
-            Provider::Codex => {
+        match agent {
+            AgentKind::Codex => {
                 let base = serde_json::to_string(&self.base)?;
                 for option in [
                     "model_provider=\"cala_api\"".into(),
@@ -104,8 +133,8 @@ impl Service {
                 }
                 env.push(("CALA_MODEL_API_KEY".into(), self.key.clone()));
             }
-            Provider::Claude => {
-                let router = self.kind == "openrouter";
+            AgentKind::Claude => {
+                let router = self.adapter == "openrouter";
                 env.extend([
                     (
                         "ANTHROPIC_BASE_URL".into(),
@@ -145,12 +174,12 @@ impl Service {
         }
         Ok(())
     }
-    pub async fn models(&self, provider: Provider) -> Result<Value> {
+    pub async fn models(&self, agent: AgentKind) -> Result<Value> {
         let client = reqwest::Client::builder()
             .timeout(std::time::Duration::from_secs(10))
             .redirect(reqwest::redirect::Policy::none())
             .build()?;
-        let anthropic = self.kind == "anthropic";
+        let anthropic = self.adapter == "anthropic";
         let path = if anthropic { "v1/models" } else { "models" };
         let mut models = Vec::new();
         let mut after = None::<String>;
@@ -180,6 +209,6 @@ impl Service {
             ensure!(seen.insert(cursor.to_owned()), "Repeated model cursor");
             after = Some(cursor.to_owned());
         }
-        Ok(json!({"provider":provider.name(),"status":"available","models":models}))
+        Ok(json!({"agent":agent.name(),"status":"available","models":models}))
     }
 }

@@ -20,7 +20,9 @@ def check(root):
         api = core.request
         accounts = []
         for name in ('A', 'B', 'C'):
-            account = api('/v1/device/codex-accounts', {'name': name})['id']
+            profile = api('/v1/providers', {'name':name,'kind':'subscription','agent':'codex'})
+            assert profile['actions']==['login'] and profile['kind']=='subscription' and not profile['builtin'] and 'source' not in profile
+            account = profile['id'].removeprefix('account-')
             directory = root / 'host' / 'codex-accounts' / account
             directory.mkdir(parents=True)
             (directory / 'auth.json').write_text('{}')
@@ -29,6 +31,9 @@ def check(root):
                 (directory / 'fixture-limited').touch()
         (system / 'fixture-limited').touch()
         a,b,c = accounts
+        providers=api('/v1/providers?agent=codex')['providers']
+        assert {p['id'] for p in providers}=={'native-codex',*('account-'+id for id in accounts)}
+        assert all(p['actions']==['login'] for p in providers if not p['builtin'])
         project = api('/v1/projects', {'name':'Accounts','default_model':'fixture-lead'})['id']
         topic = api('/v1/topics', {'title':'Limits','project_id':project})['id']
         policy = '/v1/projects/'+project+'/account'
@@ -49,14 +54,14 @@ def check(root):
         fixed, automatic = task(False), task(True)
         for id in (fixed,automatic):
             api('/v1/tasks/'+id+'/run',{})
-        assert wait(fixed,'interrupted')['account']==a
-        assert wait(automatic,'completed')['account']==c
+        assert wait(fixed,'interrupted')['provider_id']=='account-'+a
+        assert wait(automatic,'completed')['provider_id']=='account-'+c
         switches = [e['payload']['to_account'] for e in api('/v1/events')['events']
                     if e['task_id']==automatic and e['kind']=='session.agent_switched']
         assert switches==['default',b,c], switches
-        api('/v1/tasks/'+fixed+'/switch-agent',{'request_id':str(uuid4()),'provider':'codex','model':'fixture-lead','account':c})
-        assert wait(fixed,'completed')['account']==c
-        assert api('/v1/tasks/'+task(False))['session']['account']==a
+        api('/v1/tasks/'+fixed+'/switch-agent',{'request_id':str(uuid4()),'agent':'codex','model':'fixture-lead','provider_id':'account-'+c})
+        assert wait(fixed,'completed')['provider_id']=='account-'+c
+        assert api('/v1/tasks/'+task(False))['session']['provider_id']=='account-'+a
         # C is limited too. Only B reports a reset. The scheduled continuation survives restart.
         profiles=root/'host'/'codex-accounts'
         (profiles/c/'fixture-limited').touch()
@@ -66,7 +71,7 @@ def check(root):
         wait(queued,'interrupted')
         core.stop()
         core.start()
-        assert wait(queued,'completed')['account']==b
+        assert wait(queued,'completed')['provider_id']=='account-'+b
         print('PASS: known quota reset resumes on its account after host restart')
         print('PASS: independent profiles, project inheritance, manual switch and bounded quota fallback')
     finally:

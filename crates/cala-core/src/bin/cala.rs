@@ -4,7 +4,7 @@ use reqwest::Method;
 use serde_json::{json, Value};
 use std::{
     env,
-    io::{self, Write},
+    io::{self, IsTerminal, Write},
 };
 
 struct Route(&'static str, &'static str, &'static str);
@@ -71,8 +71,8 @@ const ROUTES: &[Route] = &[
     Route("workspace", "GET", "/v1/workspace/snapshot"),
     Route("events", "GET", "/v1/events"),
     Route("peers", "GET", "/v1/peers"),
-    Route("providers", "GET", "/v1/providers"),
-    Route("models", "GET", "/v1/providers/{provider}/models"),
+    Route("agent list", "GET", "/v1/agents"),
+    Route("models", "GET", "/v1/agents/{agent}/models"),
     Route("project create", "POST", "/v1/projects"),
     Route("project set", "PATCH", "/v1/projects/{project}"),
     Route("topic create", "POST", "/v1/topics"),
@@ -81,18 +81,10 @@ const ROUTES: &[Route] = &[
     Route("task create", "POST", "/v1/tasks"),
     Route("task get", "GET", "/v1/tasks/{task}"),
     Route("task run", "POST", "/v1/tasks/{task}/run"),
-    Route("connection list", "GET", "/v1/model-connections"),
-    Route("connection add", "POST", "/v1/model-connections"),
-    Route(
-        "connection update",
-        "PATCH",
-        "/v1/model-connections/{connection}",
-    ),
-    Route(
-        "connection remove",
-        "DELETE",
-        "/v1/model-connections/{connection}",
-    ),
+    Route("provider list", "GET", "/v1/providers"),
+    Route("provider add", "POST", "/v1/providers"),
+    Route("provider update", "PATCH", "/v1/providers/{provider}"),
+    Route("provider remove", "DELETE", "/v1/providers/{provider}"),
     Route("task reply", "POST", "/v1/tasks/{task}/reply"),
     Route("task interrupt", "POST", "/v1/tasks/{task}/interrupt"),
     Route("task resume", "POST", "/v1/tasks/{task}/resume"),
@@ -127,7 +119,10 @@ fn help() {
   task list TOPIC                List Tasks and execution status
   topic start PROJECT TITLE     Save a Topic and start its first Task
   task read TASK [CURSOR]       Read the task conversation
-  connection list | add - | update ID - | remove ID
+  agent list                    List supported agents
+  provider add openrouter [NAME] [--project ID]  Connect with a hidden API key prompt
+  provider list [--agent AGENT] | add - | update ID - | remove ID
+  models AGENT [--provider ID]  List models for a Provider
   task send TASK TEXT           Send a message to the agent
   task interrupt TASK           Interrupt the active turn
   task resume TASK              Continue the same Session
@@ -225,7 +220,40 @@ async fn main() -> Result<()> {
     let client = CoreClient::from_env()?;
     let mut normalized = args.clone();
     let mut view = "";
+    let mut query = None;
     match words.as_slice() {
+        ["provider", "list", "--agent", agent] => {
+            normalized.truncate(2);
+            query = Some(("agent", *agent));
+        }
+        ["models", _, "--provider", id] => {
+            normalized.truncate(2);
+            query = Some(("provider_id", *id));
+        }
+        ["provider", "add", "openrouter", rest @ ..] => {
+            let (name, project) = match *rest {
+                [] => (None, None),
+                [name] if !name.starts_with('-') => (Some(name), None),
+                ["--project", id] => (None, Some(id)),
+                [name, "--project", id] => (Some(name), Some(id)),
+                _ => bail!("Usage: cala provider add openrouter [NAME] [--project ID]"),
+            };
+            let key = if io::stdin().is_terminal() {
+                rpassword::prompt_password("OpenRouter API key: ")?
+            } else {
+                let mut line = String::new();
+                io::stdin().read_line(&mut line)?;
+                line
+            };
+            let key = key.trim();
+            ensure!(!key.is_empty(), "Enter an OpenRouter API key");
+            normalized = vec![
+                "provider".into(),
+                "add".into(),
+                json!({"kind":"api","source":"openrouter","api_key":key,"name":name,"project_id":project})
+                    .to_string(),
+            ];
+        }
         ["radar", "concurrency", _, limit] => {
             let n = limit
                 .parse::<std::num::NonZeroU16>()
@@ -337,6 +365,14 @@ async fn main() -> Result<()> {
     let (method, path, body) = endpoint(&normalized)?;
     ensure!(body.len() <= 1, "Supply one JSON argument or - for stdin");
     let mut path = host_path(host.as_deref(), &path)?;
+    if let Some((key, value)) = query {
+        path.push('?');
+        path.push_str(
+            &url::form_urlencoded::Serializer::new(String::new())
+                .append_pair(key, value)
+                .finish(),
+        );
+    }
     if view == "history" {
         if let Some(after) = words.get(3) {
             path.push_str(&format!("?after={}", after.parse::<u64>()?));

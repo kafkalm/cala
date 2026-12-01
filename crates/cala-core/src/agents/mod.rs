@@ -3,10 +3,11 @@ mod acp;
 mod claude;
 mod codex;
 mod computer_use;
-pub(crate) mod connections;
+use crate::model_providers;
 pub(crate) mod models;
+pub(crate) mod reported;
 pub mod stdio;
-// Provider-specific wire protocols. The session runner consumes common lifecycle frames.
+// AgentKind-specific wire protocols. The session runner consumes common lifecycle frames.
 use self::stdio::{Protocol, Rpc, RpcRejected};
 use anyhow::{bail, Context, Result};
 use serde_json::{json, Value};
@@ -26,20 +27,20 @@ pub(crate) fn history_item(frame: &Value) -> Option<(&'static str, String)> {
 }
 
 #[derive(Clone, Copy, PartialEq, Debug)]
-pub enum Provider {
+pub enum AgentKind {
     Codex,
     Claude,
     OpenCode,
     Gemini,
 }
-impl Provider {
+impl AgentKind {
     pub fn parse(name: &str) -> Result<Self> {
         match name {
             "codex" => Ok(Self::Codex),
             "claude" => Ok(Self::Claude),
             "opencode" => Ok(Self::OpenCode),
             "gemini" => Ok(Self::Gemini),
-            _ => bail!("Unknown provider; choose codex, claude, opencode, or gemini"),
+            _ => bail!("Unknown agent; choose codex, claude, opencode, or gemini"),
         }
     }
     pub fn name(self) -> &'static str {
@@ -58,7 +59,7 @@ impl Provider {
         }
     }
     pub fn capabilities(self) -> Value {
-        json!({"model_connection_kinds":match self { Self::Codex=>json!(["openrouter","responses"]),Self::Claude=>json!(["openrouter","anthropic"]),_=>json!([])}, "steer":self==Self::Codex,"interrupt":true,"approvals":true,"user_questions":matches!(self,Self::Codex|Self::Claude),"resume":if matches!(self,Self::OpenCode|Self::Gemini){"negotiated"}else{"supported"},"os_sandbox":self==Self::Codex,"reviewers":if self==Self::Codex {json!(["user","auto_review"])} else {json!(["user"])}, "access":if self==Self::Codex {json!(["read-only","workspace-write","full-access"])}else{json!(["supervised"])},"account_selection":self==Self::Codex,"model_catalog":matches!(self,Self::Codex|Self::Claude)})
+        json!({"provider_kinds":if matches!(self,Self::Codex|Self::Claude){json!(["subscription","api"])}else{json!(["subscription"])}, "steer":self==Self::Codex,"interrupt":true,"approvals":true,"user_questions":matches!(self,Self::Codex|Self::Claude),"resume":if matches!(self,Self::OpenCode|Self::Gemini){"negotiated"}else{"supported"},"os_sandbox":self==Self::Codex,"reviewers":if self==Self::Codex {json!(["user","auto_review"])} else {json!(["user"])}, "access":if self==Self::Codex {json!(["read-only","workspace-write","full-access"])}else{json!(["supervised"])},"model_catalog":matches!(self,Self::Codex|Self::Claude)})
     }
     fn protocol(self) -> Protocol {
         match self {
@@ -69,7 +70,7 @@ impl Provider {
     }
 }
 pub struct Agent {
-    pub kind: Provider,
+    pub kind: AgentKind,
     rpc: Rpc,
     thread: String,
     turn: Option<String>,
@@ -86,16 +87,16 @@ pub struct Agent {
 impl Agent {
     #[allow(clippy::too_many_arguments)]
     pub fn spawn(
-        kind: Provider,
+        kind: AgentKind,
         codex_binary: &str,
         cwd: &str,
         saved: Option<&str>,
         model: Option<&str>,
         worker_tool: Option<Value>,
         mut env: Vec<(String, String)>,
-        service: Option<&connections::Service>,
+        service: Option<&model_providers::Service>,
     ) -> Result<Self> {
-        let binary = if kind == Provider::Codex {
+        let binary = if kind == AgentKind::Codex {
             codex_binary.into()
         } else {
             std::env::var(format!("CALA_{}_BIN", kind.name().to_uppercase()))
@@ -106,8 +107,8 @@ impl Agent {
             .unwrap_or_else(|| Uuid::new_v4().to_string());
 
         let mut args: Vec<String> = match kind {
-            Provider::Codex => vec!["app-server".into(), "--listen".into(), "stdio://".into()],
-            Provider::Claude => {
+            AgentKind::Codex => vec!["app-server".into(), "--listen".into(), "stdio://".into()],
+            AgentKind::Claude => {
                 let mut args = vec![
                     "--print",
                     "--input-format",
@@ -134,7 +135,7 @@ impl Agent {
                 ));
                 args
             }
-            Provider::OpenCode => {
+            AgentKind::OpenCode => {
                 // Native permission rules, not host-side auto-approval. No changes to user config files.
                 env.push((
                     "OPENCODE_CONFIG_CONTENT".into(),
@@ -142,21 +143,21 @@ impl Agent {
                 ));
                 vec!["acp".into()]
             }
-            Provider::Gemini => vec![
+            AgentKind::Gemini => vec![
                 "--experimental-acp".into(),
                 "--approval-mode".into(),
                 "default".into(),
             ],
         };
-        if matches!(kind, Provider::Claude | Provider::Gemini) {
+        if matches!(kind, AgentKind::Claude | AgentKind::Gemini) {
             if let Some(model) = model {
                 args.extend(["--model".into(), model.into()]);
             }
         }
         let mut mcp_servers = serde_json::Map::new();
-        if matches!(kind, Provider::Claude | Provider::Codex) {
+        if matches!(kind, AgentKind::Claude | AgentKind::Codex) {
             if let Some(mut tool) = worker_tool.clone() {
-                if kind == Provider::Codex {
+                if kind == AgentKind::Codex {
                     tool["tool_timeout_sec"] = json!(86400);
                 }
                 mcp_servers.insert("cala".into(), tool);
@@ -168,20 +169,20 @@ impl Agent {
                 );
             }
         }
-        if kind == Provider::Claude && worker_tool.is_none() {
+        if kind == AgentKind::Claude && worker_tool.is_none() {
             args.extend([
                 "--tools".into(),
                 String::new(),
                 "--strict-mcp-config".into(),
             ]);
         }
-        if kind == Provider::Claude && !mcp_servers.is_empty() {
+        if kind == AgentKind::Claude && !mcp_servers.is_empty() {
             args.extend([
                 "--mcp-config".into(),
                 json!({"mcpServers":mcp_servers}).to_string(),
             ]);
         }
-        if kind == Provider::Codex && !env.is_empty() {
+        if kind == AgentKind::Codex && !env.is_empty() {
             args.extend(["-c".into(), "cli_auth_credentials_store=\"file\"".into()]);
         }
         if let Some(service) = service {
@@ -216,7 +217,7 @@ impl Agent {
         value
     }
     pub async fn request(&mut self, method: &str, mut params: Value) -> Result<Value> {
-        if self.kind == Provider::Codex {
+        if self.kind == AgentKind::Codex {
             if matches!(method, "thread/start" | "thread/resume") && !self.mcp_servers.is_empty() {
                 for (name, server) in &self.mcp_servers {
                     params["config"]["mcp_servers"][name] = server.clone();
@@ -238,16 +239,18 @@ impl Agent {
                     let mut payload=json!({"cwd":self.cwd,"mcpServers":[]});
                     if let Some(tool)=&self.worker_tool{let mut server=tool.clone();server["name"]=json!("cala");server["env"]=json!([]);payload["mcpServers"]=json!([server]);}
                     if resume {payload["sessionId"]=params["threadId"].clone();}
-                    let result=self.rpc.request(if resume {"session/load"}else{"session/new"},payload).await?;
+                    let mut result=self.rpc.request(if resume {"session/load"}else{"session/new"},payload).await?;
                     self.thread=if resume {params["threadId"].as_str().context("Missing saved session")?.into()}else{result["sessionId"].as_str().context("Missing ACP session ID")?.into()};
-                    if let Some(model)=params["model"].as_str().filter(|_|self.kind==Provider::OpenCode) {
+                    if let Some(model)=params["model"].as_str().filter(|_|self.kind==AgentKind::OpenCode) {
                         let option=result["configOptions"].as_array().and_then(|options|options.iter().find(|o|o["category"]=="model")).and_then(|o|o["id"].as_str());
                         if let Some(key)=option {
-                            self.rpc.request("session/set_config_option",json!({"sessionId":self.thread,"configId":key,"value":model})).await?;
+                            result=self.rpc.request("session/set_config_option",json!({"sessionId":self.thread,"configId":key,"value":model})).await?;
                         }else{
-                            self.rpc.request("session/set_model",json!({"sessionId":self.thread,"modelId":model})).await?;
+                            result=self.rpc.request("session/set_model",json!({"sessionId":self.thread,"modelId":model})).await?;
                         }
                     }
+                    let (model,effort)=reported::acp(&result["configOptions"]);
+                    return Ok(json!({"thread":{"id":self.thread},"model":model,"reasoningEffort":effort}));
                 }
                 Ok(json!({"thread":{"id":self.thread}}))
             },
@@ -286,13 +289,13 @@ impl Agent {
         self.rpc.terminate().await
     }
     pub async fn send(&mut self, frame: Value) -> Result<()> {
-        if self.kind == Provider::Codex {
+        if self.kind == AgentKind::Codex {
             return self.rpc.send(frame).await;
         }
         if frame["method"] == "initialized" {
             return Ok(());
         }
-        if self.kind == Provider::Claude {
+        if self.kind == AgentKind::Claude {
             if frame["result"]["interrupt"] == true {
                 self.interrupted = true;
             }
@@ -317,7 +320,7 @@ impl Agent {
         if let Some(event) = self.queue.pop_front() {
             return Ok(event);
         }
-        if self.kind == Provider::Codex {
+        if self.kind == AgentKind::Codex {
             return self.rpc.events.recv().await.context("Agent disconnected")?;
         }
         loop {
@@ -344,7 +347,7 @@ impl Agent {
                     .await
                     .context("Agent disconnected")??
             };
-            if self.kind == Provider::Claude {
+            if self.kind == AgentKind::Claude {
                 return self.claude_event(frame);
             }
             if let Some(event) = self.acp_event(frame) {

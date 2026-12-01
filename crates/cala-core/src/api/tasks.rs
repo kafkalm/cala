@@ -22,7 +22,12 @@ pub(super) async fn task(
 ) -> ApiResult {
     let key = operation.as_ref().map(|op| op.0 .0.as_str());
     required(&body.title)?;
-    if let Some(account) = &body.agent.account {
+    if let Some(account) = body
+        .agent
+        .provider_id
+        .as_deref()
+        .and_then(crate::model_providers::codex_account)
+    {
         verify_account(&app, account)?;
     }
     crate::attachments::attach(&app.data, &mut body.prompt, &body.attachments)?;
@@ -44,7 +49,7 @@ pub(super) async fn task(
             prompt: body.prompt,
             worktree: body.worktree,
             commander: AgentChoice {
-                provider: Some(config.provider),
+                agent: Some(config.agent),
                 model: config.model,
                 ..Default::default()
             },
@@ -73,32 +78,23 @@ pub(super) async fn task(
 pub(super) async fn config(State(app): State<Arc<App>>, Path(id): Path<String>) -> ApiResult {
     Ok(Json(app.db.tasks().configuration(&id, None)?))
 }
-#[derive(Deserialize)]
-pub(super) struct Selection {
-    #[serde(
-        default,
-        deserialize_with = "crate::task::agent_choice::optional_selection"
-    )]
-    connection_id: Option<Option<String>>,
-    #[serde(flatten)]
-    config: crate::task::config::Config,
-}
 pub(super) async fn set_config(
     State(app): State<Arc<App>>,
     Path(id): Path<String>,
-    Json(selection): Json<Selection>,
+    Json(config): Json<crate::task::config::Config>,
 ) -> ApiResult {
-    let preserve_connection = selection.connection_id.is_none();
-    let mut config = selection.config;
-    config.connection_id = selection.connection_id.flatten();
     config.validate()?;
-    if let Some(account) = &config.account {
+    if let Some(account) = config
+        .provider_id
+        .as_deref()
+        .and_then(crate::model_providers::codex_account)
+    {
         verify_account(&app, account)?;
     }
     Ok(Json(
         app.db
             .tasks()
-            .configuration(&id, Some((config, preserve_connection)))
+            .configuration(&id, Some(config))
             .map_err(|e| ApiError(StatusCode::CONFLICT, e.to_string()))?,
     ))
 }
@@ -115,7 +111,7 @@ fn verify_account(app: &App, account: &str) -> Result<(), ApiError> {
         )
         .map_err(anyhow::Error::from)?;
     if !exists
-        || crate::providers::accounts::home(app, account)
+        || crate::agents::accounts::home(app, account)
             .is_some_and(|h| !std::path::Path::new(&h).join("auth.json").is_file())
     {
         return Err(ApiError(
@@ -125,9 +121,12 @@ fn verify_account(app: &App, account: &str) -> Result<(), ApiError> {
     }
     Ok(())
 }
-pub(super) async fn providers() -> Json<Value> {
-    let providers=[crate::providers::Provider::Codex,crate::providers::Provider::Claude,crate::providers::Provider::OpenCode,crate::providers::Provider::Gemini].map(|p|json!({"id":p.name(),"default_autonomy":p.default_mode(),"defaults":{"access":p.default_mode(),"reviewer":"user"},"capabilities":p.capabilities()}));
-    Json(json!({"providers":providers}))
+pub(super) async fn agents() -> Json<Value> {
+    use crate::agents::AgentKind::*;
+    let agents = [Codex, Claude, OpenCode, Gemini].map(|agent| {
+        json!({"id":agent.name(), "defaults":{"access":agent.default_mode(),"reviewer":"user"}, "capabilities":agent.capabilities()})
+    });
+    Json(json!({"agents":agents}))
 }
 
 pub(super) async fn get_task(State(app): State<Arc<App>>, Path(id): Path<String>) -> ApiResult {
@@ -247,22 +246,13 @@ pub(super) async fn switch_agent(
     Path(id): Path<String>,
     Json(change): Json<crate::task::handoff::Switch>,
 ) -> ApiResult {
-    crate::providers::Provider::parse(&change.provider)?;
-    if let Some(account) = &change.account {
-        if change.provider != "codex" {
-            return Err(ApiError(
-                StatusCode::BAD_REQUEST,
-                "Expected a Codex account".into(),
-            ));
-        }
-        if crate::providers::accounts::home(&app, account)
-            .is_some_and(|h| !std::path::Path::new(&h).join("auth.json").is_file())
-        {
-            return Err(ApiError(
-                StatusCode::BAD_REQUEST,
-                "Sign in to this account first".into(),
-            ));
-        }
+    crate::agents::AgentKind::parse(&change.agent)?;
+    if let Some(account) = change
+        .provider_id
+        .as_deref()
+        .and_then(crate::model_providers::codex_account)
+    {
+        verify_account(&app, account)?;
     }
     required(&change.request_id)?;
     if change.request_id.len() > 256 {
@@ -297,24 +287,22 @@ pub(super) async fn history(
 }
 
 #[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
 pub(super) struct ModelQuery {
-    connection_id: Option<String>,
-    account: Option<String>,
+    provider_id: Option<String>,
 }
 pub(super) async fn models(
     State(app): State<Arc<App>>,
     Path(name): Path<String>,
     Query(query): Query<ModelQuery>,
 ) -> ApiResult {
-    let provider = crate::providers::Provider::parse(&name)?;
-    if let Some(id) = query.connection_id {
-        if query.account.is_some() {
-            return Err(ApiError(
-                StatusCode::BAD_REQUEST,
-                "Choose either account or connection".into(),
-            ));
-        }
-        let service = crate::providers::connections::Service::load(&app, &id, provider)?;
+    let provider = crate::agents::AgentKind::parse(&name)?;
+    let id = query
+        .provider_id
+        .unwrap_or_else(|| format!("native-{name}"));
+    crate::model_providers::validate(&app.db.0.lock().unwrap(), &id, &name)?;
+    if !crate::model_providers::native(&id) {
+        let service = crate::model_providers::Service::load(&app, &id, provider)?;
         return Ok(Json(
             service
                 .models(provider)
@@ -322,21 +310,15 @@ pub(super) async fn models(
                 .map_err(|e| ApiError(StatusCode::BAD_GATEWAY, e.to_string()))?,
         ));
     }
-    let env = if let Some(account) = query.account {
-        if provider != crate::providers::Provider::Codex {
-            return Err(ApiError(
-                StatusCode::BAD_REQUEST,
-                "Account selection requires Codex".into(),
-            ));
-        }
-        verify_account(&app, &account)?;
-        crate::providers::accounts::profile_env(&app, &account)
+    let env = if let Some(account) = crate::model_providers::codex_account(&id) {
+        verify_account(&app, account)?;
+        crate::agents::accounts::profile_env(&app, account)
     } else {
         Vec::new()
     };
     let catalog = tokio::time::timeout(
         std::time::Duration::from_secs(10),
-        crate::providers::models::list_with_env(provider, &app.codex, &app.data, &env, false),
+        crate::agents::models::list_with_env(provider, &app.codex, &app.data, &env, false),
     )
     .await;
     let catalog = catalog

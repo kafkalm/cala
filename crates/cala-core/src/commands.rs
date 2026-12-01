@@ -28,9 +28,13 @@ pub(crate) fn launch_turn(
     if let Some(prompt) = prompt.as_ref() {
         let task = app.db.tasks().get_task(&id)?;
         if task.status == "completed"
-            && task.session.provider == "codex"
+            && task.session.agent == "codex"
             && task.session.next_config.is_none()
-            && task.session.connection_id.is_none()
+            && task
+                .session
+                .provider_id
+                .as_deref()
+                .is_some_and(crate::model_providers::native)
         {
             if let Some(account) = task.session.next_account {
                 switch_agent(
@@ -38,10 +42,10 @@ pub(crate) fn launch_turn(
                     &id,
                     crate::task::handoff::Switch {
                         request_id: uuid::Uuid::new_v4().to_string(),
-                        provider: "codex".into(),
+                        agent: "codex".into(),
                         model: task.session.model,
                         prompt: Some(prompt.clone()),
-                        account: Some(account),
+                        provider_id: Some(crate::model_providers::for_account(&account)),
                     },
                 )?;
                 return Ok(json!(app.db.tasks().get_task(&id)?));
@@ -332,9 +336,7 @@ fn switch_account_or_agent(
             |r| r.get(0),
         )
         .map_err(conflict)?;
-    Ok(
-        json!({"task_id":id,"request_id":change.request_id,"provider":change.provider,"status":state}),
-    )
+    Ok(json!({"task_id":id,"request_id":change.request_id,"agent":change.agent,"status":state}))
 }
 
 pub(crate) fn resume_reset_accounts(app: &Arc<App>) -> anyhow::Result<()> {
@@ -358,8 +360,8 @@ pub(crate) fn resume_reset_accounts(app: &Arc<App>) -> anyhow::Result<()> {
     for (id, account, model, time) in waits {
         let change = crate::task::handoff::Switch {
             request_id: format!("quota-reset-{time}-{id}"),
-            provider: "codex".into(),
-            account: Some(account),
+            agent: "codex".into(),
+            provider_id: Some(crate::model_providers::for_account(&account)),
             model,
             prompt: None,
         };

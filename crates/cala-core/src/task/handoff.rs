@@ -1,5 +1,5 @@
 use super::repository::Repository;
-use crate::providers::Provider;
+use crate::agents::AgentKind;
 use anyhow::{ensure, Result};
 use rusqlite::{params, Connection, OptionalExtension};
 use serde::Deserialize;
@@ -9,8 +9,8 @@ use serde_json::{json, Value};
 #[serde(deny_unknown_fields)]
 pub(crate) struct Switch {
     pub request_id: String,
-    pub provider: String,
-    pub account: Option<String>,
+    pub agent: String,
+    pub provider_id: Option<String>,
     pub model: Option<String>,
     pub prompt: Option<String>,
 }
@@ -21,27 +21,33 @@ impl Repository<'_> {
     // Called under the runtime registry lock, before enqueueing any control.
     pub fn reserve_switch(&self, id: &str, change: &Switch) -> Result<bool> {
         let c = self.0.lock().unwrap();
-        if let Some((provider, model, prompt,account)) = c.query_row(
-            "SELECT provider,model,prompt,account FROM session_switches WHERE task_id=? AND request_id=?",
+        if let Some((provider, model, prompt,provider_id)) = c.query_row(
+            "SELECT provider,model,prompt,model_provider_id FROM session_switches WHERE task_id=? AND request_id=?",
             params![id,change.request_id], |r| Ok((r.get::<_,String>(0)?,r.get::<_,Option<String>>(1)?,r.get::<_,Option<String>>(2)?,r.get::<_,Option<String>>(3)?))
         ).optional()? {
-            ensure!((provider,model,prompt,account)==(change.provider.clone(),change.model.clone(),change.prompt.clone(),change.account.clone()), "request_id already used for a different switch");
+            ensure!((provider,model,prompt,provider_id)==(change.agent.clone(),change.model.clone(),change.prompt.clone(),change.provider_id.clone()), "request_id already used for a different switch");
             return Ok(false);
         }
         let task = Self::task_on(&c, id)?;
-        let quota_resume:bool=c.query_row("SELECT EXISTS(SELECT 1 FROM quota_wait WHERE task_id=?1 AND account=?2 AND resets_at<=unixepoch() AND ?3='quota-reset-'||resets_at||'-'||task_id)",params![id,change.account,change.request_id],|r|r.get(0))?;
+        if let Some(id) = &change.provider_id {
+            crate::model_providers::validate(&c, id, &change.agent)?;
+        }
+        let account = change
+            .provider_id
+            .as_deref()
+            .and_then(crate::model_providers::codex_account);
+        let quota_resume:bool=c.query_row("SELECT EXISTS(SELECT 1 FROM quota_wait WHERE task_id=?1 AND account=?2 AND resets_at<=unixepoch() AND ?3='quota-reset-'||resets_at||'-'||task_id)",params![id,account,change.request_id],|r|r.get(0))?;
         ensure!(
             quota_resume
                 || change
                     .model
                     .as_ref()
                     .is_some_and(|m| Some(m) != task.session.model.as_ref())
-                || task.session.provider != change.provider
-                || (change.provider == "codex"
-                    && change
-                        .account
-                        .as_ref()
-                        .is_some_and(|v| v != &task.session.account)),
+                || task.session.agent != change.agent
+                || change
+                    .provider_id
+                    .as_ref()
+                    .is_some_and(|p| Some(p) != task.session.provider_id.as_ref()),
             "Agent is already selected"
         );
         ensure!(
@@ -53,13 +59,13 @@ impl Repository<'_> {
             "Assignment is awaiting dispatch"
         );
         c.execute(
-            "INSERT INTO session_switches(task_id,request_id,provider,model,prompt,state,account) VALUES(?,?,?,?,?,'pending',?)",
+            "INSERT INTO session_switches(task_id,request_id,provider,model,prompt,state,account,model_provider_id) VALUES(?,?,?,?,?,'pending',?,?)",
             params![
                 id,
                 change.request_id,
-                change.provider,
+                change.agent,
                 change.model,
-                change.prompt,change.account
+                change.prompt,account,change.provider_id
             ],
         )?;
         Ok(true)
@@ -74,10 +80,10 @@ impl Repository<'_> {
             [&task.topic_id],
             |r| r.get(0),
         )?;
-        let autonomy = if change.provider == task.session.provider {
-            &task.autonomy
+        let access = if change.agent == task.session.agent {
+            &task.access
         } else {
-            Provider::parse(&change.provider)?.default_mode()
+            AgentKind::parse(&change.agent)?.default_mode()
         };
         let prompt=change.prompt.as_deref().unwrap_or("Continue the original task from the recorded progress. Verify any interrupted operation before repeating it.");
         tx.execute(
@@ -85,27 +91,37 @@ impl Repository<'_> {
             [id],
         )?;
         ensure!(tx.execute("UPDATE session_switches SET state='prepared' WHERE task_id=? AND request_id=? AND state='pending'",params![id,change.request_id])?==1,"Switch is no longer pending");
-        if let Some(account) = &change.account {
+        let id_for_turn = match &change.provider_id {
+            Some(id) => id.clone(),
+            None if change.agent == task.session.agent => task
+                .session
+                .provider_id
+                .clone()
+                .unwrap_or_else(|| format!("native-{}", change.agent)),
+            None => crate::model_providers::inherited(&tx, &task.topic_id, &change.agent)?,
+        };
+        let account = crate::model_providers::codex_account(&id_for_turn);
+        if let Some(account) = account {
             tx.execute(
                 "UPDATE task_accounts SET account=?,next_account=NULL WHERE task_id=?",
                 params![account, id],
             )?;
         }
-        tx.execute("UPDATE sessions SET connection_id=CASE WHEN provider_name=?1 AND ?3 IS NULL THEN connection_id END, reviewer=CASE WHEN provider_name=?1 THEN reviewer ELSE 'user' END,next_config=NULL,effective_config=NULL,provider_name=?1,provider_id=NULL,active_turn_id=NULL WHERE task_id=?2",params![change.provider,id,change.account])?;
+        tx.execute("UPDATE sessions SET connection_id=?3, reviewer=CASE WHEN provider_name=?1 THEN reviewer ELSE 'user' END,next_config=NULL,effective_config=NULL,provider_name=?1,provider_id=NULL,active_turn_id=NULL WHERE task_id=?2",params![change.agent,id,(!crate::model_providers::native(&id_for_turn)).then_some(&id_for_turn)])?;
         tx.execute("INSERT INTO task_execution(task_id,model) VALUES(?,?) ON CONFLICT(task_id) DO UPDATE SET model=excluded.model",params![id,change.model])?;
         tx.execute(
             "UPDATE tasks SET autonomy=?,status='running' WHERE id=?",
-            params![autonomy, id],
+            params![access, id],
         )?;
         tx.execute("INSERT INTO events(task_id,kind,payload) SELECT task_id,'request.expired',json_object('id',id,'reason','Agent switched') FROM requests WHERE task_id=? AND status IN ('pending','answering')",[id])?;
         tx.execute("UPDATE requests SET status='expired' WHERE task_id=? AND status IN ('pending','answering')",[id])?;
-        let event = json!({"request_id":change.request_id,"session_id":task.session.id,"from":task.session.provider,"from_account":task.session.account,"to_account":change.account,"from_thread_id":task.session.provider_id,"from_turn_id":task.session.active_turn_id,"to":change.provider,"model":change.model,"prompt":change.prompt});
+        let event = json!({"request_id":change.request_id,"session_id":task.session.id,"from":task.session.agent,"from_account":task.session.account,"to_provider_id":id_for_turn,"to_account":account,"from_thread_id":task.session.native_session_id,"from_turn_id":task.session.active_turn_id,"to":change.agent,"model":change.model,"prompt":change.prompt});
         tx.execute(
             "INSERT INTO events(task_id,kind,payload) VALUES(?,'session.agent_switched',?)",
             params![id, event.to_string()],
         )?;
         tx.commit()?;
-        Ok((cwd, prompt.into(), autonomy.into(), None))
+        Ok((cwd, prompt.into(), access.into(), None))
     }
 
     pub fn abort_pending_switch(&self, id: &str) -> Result<()> {
@@ -174,9 +190,9 @@ impl Repository<'_> {
 }
 
 const HISTORY:&str="SELECT id,kind,payload,
-    (SELECT json_extract(ready.payload,'$.provider') FROM events ready
+    (SELECT json_extract(ready.payload,'$.agent') FROM events ready
      WHERE ready.task_id=e.task_id AND ready.kind='session.ready' AND ready.id<=e.id ORDER BY ready.id DESC LIMIT 1)
-    FROM events e WHERE task_id=?1 AND (kind IN ('started','message.steered','session.agent_switched','task.delegated','request.pending','request.expired','request.answered','failed','interrupted') OR (kind='provider' AND json_extract(payload,'$.method') IN ('item/completed','item/agentMessage/delta','claude/event','acp/event')))";
+    FROM events e WHERE task_id=?1 AND (kind IN ('started','message.steered','session.agent_switched','task.delegated','request.pending','request.expired','request.answered','failed','interrupted') OR (kind='agent.frame' AND json_extract(payload,'$.method') IN ('item/completed','item/agentMessage/delta','claude/event','acp/event')))";
 
 fn entry(row: &rusqlite::Row<'_>) -> Result<Option<Value>> {
     let id: i64 = row.get(0)?;
@@ -187,8 +203,8 @@ fn entry(row: &rusqlite::Row<'_>) -> Result<Option<Value>> {
             ("user", payload["prompt"].as_str().unwrap_or("").to_owned())
         }
         "session.agent_switched" => ("handoff", payload.to_string()),
-        "provider" => {
-            let Some(item) = crate::providers::history_item(&payload) else {
+        "agent.frame" => {
+            let Some(item) = crate::agents::history_item(&payload) else {
                 return Ok(None);
             };
             item
@@ -211,8 +227,7 @@ fn entry(row: &rusqlite::Row<'_>) -> Result<Option<Value>> {
         _ => ("activity", payload.to_string()),
     };
     let provider: Option<String> = row.get(3)?;
-    Ok((!text.is_empty())
-        .then(|| json!({"event_id":id,"role":role,"text":text,"provider":provider})))
+    Ok((!text.is_empty()).then(|| json!({"event_id":id,"role":role,"text":text,"agent":provider})))
 }
 fn history_page(c: &Connection, id: &str, after: i64, limit: usize) -> Result<Value> {
     ensure!(
@@ -253,7 +268,7 @@ mod tests {
         let id = &task.id;
         db.tasks().claim(id, None, false).unwrap();
         let output = "日志".repeat(25_000);
-        db.tasks().event(id,"provider",json!({"method":"item/completed","params":{"item":{"type":"commandExecution","aggregatedOutput":output}}})).unwrap();
+        db.tasks().event(id,"agent.frame",json!({"method":"item/completed","params":{"item":{"type":"commandExecution","aggregatedOutput":output}}})).unwrap();
         db.tasks()
             .event(
                 id,
@@ -263,8 +278,8 @@ mod tests {
             .unwrap();
         let change = Switch {
             request_id: "first".into(),
-            provider: "claude".into(),
-            account: None,
+            agent: "claude".into(),
+            provider_id: None,
             model: None,
             prompt: Some("Review only".into()),
         };

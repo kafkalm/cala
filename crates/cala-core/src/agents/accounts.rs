@@ -1,4 +1,4 @@
-use crate::{providers::Provider, App};
+use crate::{agents::AgentKind, App};
 
 pub(crate) fn home(app: &App, id: &str) -> Option<String> {
     (id != "default").then(|| {
@@ -12,7 +12,7 @@ pub(crate) fn home(app: &App, id: &str) -> Option<String> {
 pub(crate) async fn model_list(app: &App, id: &str, model: &str) -> bool {
     let env = profile_env(app, id);
     let query =
-        crate::providers::models::list_with_env(Provider::Codex, &app.codex, &app.data, &env, true);
+        crate::agents::models::list_with_env(AgentKind::Codex, &app.codex, &app.data, &env, true);
     matches!(tokio::time::timeout(std::time::Duration::from_secs(8),query).await,Ok(Ok(result)) if result["models"].as_array().is_some_and(|items|items.iter().any(|m|m["id"]==model)))
 }
 pub(crate) fn profile_env(app: &App, id: &str) -> Vec<(String, String)> {
@@ -51,9 +51,9 @@ pub(crate) async fn fallback(
         }
         let change = crate::task::handoff::Switch {
             request_id: uuid::Uuid::new_v4().to_string(),
-            provider: "codex".into(),
+            agent: "codex".into(),
             model: Some(model.into()),
-            account: Some(account),
+            provider_id: Some(crate::model_providers::for_account(&account)),
             prompt: None,
         };
         // The manual switch wins if it arrived during model discovery.

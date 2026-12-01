@@ -6,11 +6,11 @@ import type {Topic as BoardCard} from '../features/topics/topic';
 import type {Account} from './accounts';
 type Named = {id:string; name:string};
 type Space = Named & {icon?:string;inspiration_id:string; feishu_account:string;feishu_connections?:string[]|null;slack_connections?:string[]|null};
-type Project = Named & {space_id:string; workdir?:string | null;default_provider?:string;default_model?:string|null;default_worktree?:boolean};
+type Project = Named & {space_id:string; workdir?:string | null;default_agent?:string;default_provider_id?:string|null;default_model?:string|null;default_worktree?:boolean};
 type Topic = {id:string; project_id:string; title:string; presentation?:BoardCard};
-type Task = {id:string; topic_id:string; title:string; status:string; session:{provider:string;model?:string}};
-type PreviewData = {spaces:Space[]; projects:Project[]; topics:Topic[]; tasks:Task[]; accounts:Named[]; bindings?:{account:string;project_id:string;target:string;platform:string;kind:string}[];codex?:Account[];slack?:Account[];orchestrators?:Record<string,{provider:string;model?:string|null}|null>;sessionConfigs?:Record<string,any>;designFixtures?:boolean};
-const storageKey = 'cala.preview.workspace.v1';
+type Task = {id:string; topic_id:string; title:string; status:string; session:{agent:string;provider_id?:string;model?:string}};
+type PreviewData = {spaces:Space[]; projects:Project[]; topics:Topic[]; tasks:Task[]; accounts:Named[]; bindings?:{account:string;project_id:string;target:string;platform:string;kind:string}[];codex?:Account[];slack?:Account[];orchestrators?:Record<string,{agent:string;model?:string|null}|null>;sessionConfigs?:Record<string,any>;designFixtures?:boolean};
+const storageKey = 'cala.preview.workspace.v3';
 function initialData():PreviewData {
   return {
     spaces:[{id:'personal', name:'Personal', inspiration_id:'inspiration', feishu_account:'preview'}],
@@ -51,7 +51,7 @@ export async function previewWorkspace<T>(action:string, raw?:unknown):Promise<T
         const start=previewTurns.get(args.id)??Date.now();previewTurns.set(args.id,start);
         if(Date.now()-start>1800){status='completed';if(task)task.status=status;if(session)session.status='DONE';}
       }
-      result={...task,id:args.id,status,session:{provider:task?.session.provider||'codex',active_turn_id:status==='running'?'preview-turn':null}};break;
+      result={...task,id:args.id,status,session:{agent:task?.session.agent||'codex',active_turn_id:status==='running'?'preview-turn':null}};break;
     }
     case 'steer': case 'reply': {
       const topic=args.topic||data.tasks.find(t=>t.id===args.id)?.topic_id;
@@ -77,16 +77,18 @@ export async function previewWorkspace<T>(action:string, raw?:unknown):Promise<T
       if(args.target)data.bindings.push({project_id:args.project,platform:args.platform,target:args.target,account:args.account,kind:'chat'});break;
     case 'slackAccounts': return structuredClone(data.slack??=[]) as T;
     case 'peers': return {peers:[]} as T;
-    case 'providers': return {providers:['codex','claude','gemini','opencode'].map(id=>({id,defaults:{reviewer:'user',access:id==='codex'?'read-only':'supervised'},capabilities:{steer:id==='codex',reviewers:id==='codex'?['user','auto_review']:['user'],access:id==='codex'?['read-only','workspace-write','full-access']:['supervised'],account_selection:id==='codex',model_catalog:false}}))} as T;
+    case 'providers': return {providers:[{id:'native-'+args.agent,name:'Default login',kind:'subscription',builtin:true},...(args.agent==='codex'||args.agent==='claude'?[{id:'preview-openrouter',name:'OpenRouter',kind:'api',source:'openrouter'}]:[])]} as T;
+    case 'agents': return {agents:['codex','claude','gemini','opencode'].map(id=>({id,defaults:{reviewer:'user',access:id==='codex'?'read-only':'supervised'},capabilities:{steer:id==='codex',reviewers:id==='codex'?['user','auto_review']:['user'],access:id==='codex'?['read-only','workspace-write','full-access']:['supervised'],model_catalog:false}}))} as T;
     case 'sessionConfig': {
       const topic=data.topics.find(t=>t.presentation?.sessions.some(s=>t.id+'-'+s.id===args.id));
       const session=topic?.presentation?previewCardMetrics(topic.presentation).presentation.sessions.find(s=>topic.id+'-'+s.id===args.id):undefined;
-      const provider=session?.provider||data.tasks.find(t=>t.id===args.id)?.session.provider||'codex';
-      return structuredClone({selected:data.sessionConfigs?.[args.id]||{provider,account:provider==='codex'?'default':null,model:session?.model||null,reviewer:'user',access:provider==='codex'?'read-only':'supervised'},effective:null,pending:false,can_update:true}) as T;
+      const saved=data.tasks.find(t=>t.id===args.id)?.session;
+      const agent=session?.agent||saved?.agent||'codex';
+      return structuredClone({selected:data.sessionConfigs?.[args.id]||{agent,provider_id:saved?.provider_id||'native-'+agent,model:session?.model||saved?.model||null,reviewer:'user',access:agent==='codex'?'read-only':'supervised'},effective:null,pending:false,can_update:true}) as T;
     }
-    case 'updateSessionConfig': {const {id,hostId,...config}=args;(data.sessionConfigs??={})[id]=config;result={selected:config,effective:null,pending:false,can_update:true};break;}
-    case 'models': return {provider:args.provider,status:'unsupported',models:[]} as T;
-    case 'orchestrator': return structuredClone(data.orchestrators&&args.id in data.orchestrators?data.orchestrators[args.id]:{provider:'gemini'}) as T;
+    case 'updateSessionConfig': {const {id,hostId,...config}=args;config.provider_id??='native-'+config.agent;(data.sessionConfigs??={})[id]=config;result={selected:config,effective:null,pending:false,can_update:true};break;}
+    case 'models': return {agent:args.agent,status:'unsupported',models:[]} as T;
+    case 'orchestrator': return structuredClone(data.orchestrators&&args.id in data.orchestrators?data.orchestrators[args.id]:{agent:'gemini'}) as T;
     case 'setOrchestrator': (data.orchestrators??={})[args.id]=args.config;break;
     case 'projectSettings': {const project=data.projects.find(p=>p.id===args.id);if(!project)throw Error('Project not found');const {id,hostId,...patch}=args;Object.assign(project,patch);result=project;break;}
     case 'feishuStatus': return {phase:'idle'} as T;
@@ -135,7 +137,7 @@ export async function previewWorkspace<T>(action:string, raw?:unknown):Promise<T
     }
     case 'startTopic': {
       const topic={id:crypto.randomUUID(),title:args.title,project_id:args.project_id,prompt:args.prompt,worktree:args.worktree,orchestrate:args.orchestrate};
-      const task={id:crypto.randomUUID(),title:args.title,topic_id:topic.id,status:'queued',prompt:args.prompt,session:{provider:args.orchestrate?'gemini':args.provider||'codex',model:args.model},preview:true};
+      const task={id:crypto.randomUUID(),title:args.title,topic_id:topic.id,status:'queued',prompt:args.prompt,session:{agent:args.orchestrate?'gemini':args.agent||'codex',provider_id:args.provider_id,model:args.model},preview:true};
       data.topics.push(topic);data.tasks.push(task);result={topic,task};break;
     }
     case 'topic': {
@@ -154,7 +156,7 @@ export async function previewWorkspace<T>(action:string, raw?:unknown):Promise<T
       break;
     }
     case 'task': {
-      const task = {id:crypto.randomUUID(),title:args.title,topic_id:args.topic_id,status:'queued',session:{provider:args.provider || 'codex',model:args.model}};
+      const task = {id:crypto.randomUUID(),title:args.title,topic_id:args.topic_id,status:'queued',session:{agent:args.agent || 'codex',provider_id:args.provider_id,model:args.model}};
       data.tasks.push(task);
       result = task;
       break;

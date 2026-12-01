@@ -1,26 +1,26 @@
 use super::{
     stdio::{Protocol, Rpc},
-    Provider,
+    AgentKind,
 };
 use anyhow::{ensure, Context, Result};
 use serde_json::{json, Value};
 use std::{collections::HashSet, path::Path};
 
 pub(crate) async fn list_with_env(
-    provider: Provider,
+    provider: AgentKind,
     codex: &str,
     dir: &Path,
     env: &[(String, String)],
     subscription_only: bool,
 ) -> Result<Value> {
-    let unsupported = || json!({"provider":provider.name(),"status":"unsupported","models":[]});
+    let unsupported = || json!({"agent":provider.name(),"status":"unsupported","models":[]});
     let (bin, args, protocol) = match provider {
-        Provider::Codex => (
+        AgentKind::Codex => (
             codex.to_owned(),
             vec!["app-server", "--listen", "stdio://"],
             Protocol::Codex,
         ),
-        Provider::Claude => (
+        AgentKind::Claude => (
             std::env::var("CALA_CLAUDE_BIN").unwrap_or_else(|_| "claude".into()),
             vec![
                 "--print",
@@ -35,7 +35,7 @@ pub(crate) async fn list_with_env(
         _ => return Ok(unsupported()),
     };
     let mut args = args.into_iter().map(String::from).collect::<Vec<_>>();
-    if provider == Provider::Codex && !env.is_empty() {
+    if provider == AgentKind::Codex && !env.is_empty() {
         args.extend(["-c".into(), "cli_auth_credentials_store=\"file\"".into()]);
     }
     let mut rpc = Rpc::spawn(
@@ -46,7 +46,7 @@ pub(crate) async fn list_with_env(
         protocol,
     )?;
     let mut models = Vec::new();
-    if provider == Provider::Codex {
+    if provider == AgentKind::Codex {
         rpc.request(
             "initialize",
             json!({"clientInfo":{"name":"cala","version":env!("CARGO_PKG_VERSION")}}),
@@ -89,5 +89,5 @@ pub(crate) async fn list_with_env(
             models.push(json!({"id":id,"name":model["displayName"].as_str().unwrap_or(id)}));
         }
     }
-    Ok(json!({"provider":provider.name(),"status":"available","models":models}))
+    Ok(json!({"agent":provider.name(),"status":"available","models":models}))
 }
