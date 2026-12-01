@@ -54,20 +54,20 @@ export class Base {
     return record;
   }
   async sync(binding,snapshot,host='local',mapping){
-    const {target,project_id}=binding, schema=await this.schema(target);
-    const projects=new Map((snapshot.projects||[]).filter(p=>p.space_id===binding.space_id).map(p=>[p.id,p.name]));
-    if(binding.space_id && !this.state.get('project-field:'+target)){
+    const {target}=binding, schema=await this.schema(target);
+    const projects=new Map(snapshot.projects.filter(p=>p.space_id===binding.space_id).map(p=>[p.id,p.name]));
+    if(!this.state.get('project-field:'+target)){
       const fields='/bitable/v1/apps/'+target+'/tables/'+schema.topics+'/fields';
       if(!(await this.pages(fields)).some(f=>f.field_name==='Project'))await this.feishu(fields,text('Project'));
       this.state.set('project-field:'+target,true);
     }
-    for(const topic of snapshot.topics.filter(t=>mapping?t.project_id===mapping.project:binding.space_id?projects.has(t.project_id):t.project_id===project_id)){
+    for(const topic of snapshot.topics.filter(t=>mapping?t.project_id===mapping.project:projects.has(t.project_id))){
       const id=qualified(host,topic.id);
       this.state.set('project:'+target+':'+id,topic.project_id);
       if(mapping)this.state.set('source:'+target+':'+id,{host,project:topic.project_id,topic:topic.id,anchor:mapping.anchor});
       const tasks=snapshot.tasks.filter(t=>t.topic_id===topic.id);
       const fields={'标题':topic.title,'Cala ID':id,'阶段':phase(tasks)};
-      if(binding.space_id)fields.Project=mapping?.name||projects.get(topic.project_id);
+      fields.Project=mapping?.name||projects.get(topic.project_id);
       const record=await this.upsert(target,schema.topics,id,fields);
       for(const task of tasks)await this.upsert(target,schema.tasks,qualified(host,task.id),{'标题':task.title,'Cala ID':qualified(host,task.id),'状态':task.status,'Topic':[record]});
     }

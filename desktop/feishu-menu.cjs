@@ -88,7 +88,7 @@ function installFeishuMenu() {
     getTask:({id})=>['/v1/tasks/'+segment(id)],
     steer:({id,prompt,expected_turn_id})=>['/v1/tasks/'+segment(id)+'/steer','POST',{prompt,expected_turn_id}],
     reply:({id,prompt,expected_idle})=>['/v1/tasks/'+segment(id)+'/reply','POST',{prompt,...(expected_idle?{expected_idle:true}:{})}],
-    stop:({id})=>['/v1/tasks/'+segment(id)+'/stop','POST',{}],
+    stop:({id})=>['/v1/tasks/'+segment(id)+'/interrupt','POST',{}],
     respond:({id,request,response})=>['/v1/tasks/'+segment(id)+'/requests/'+segment(request)+'/respond','POST',{response}],
     run:({id})=>['/v1/tasks/'+segment(id)+'/run','POST',{}],
   };

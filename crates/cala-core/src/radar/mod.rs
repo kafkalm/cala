@@ -1,4 +1,5 @@
 mod analyze;
+pub(crate) mod browse;
 mod collect;
 mod scanner;
 pub(crate) use scanner::Scanner;
@@ -44,10 +45,18 @@ async fn during_run<T>(
     }
 }
 
-pub(crate) fn snapshot(conn: &Connection, p: &str) -> Result<Value> {
+pub(crate) fn snapshot_options(
+    conn: &Connection,
+    p: &str,
+    include_findings: bool,
+) -> Result<Value> {
     let (auto,running):(bool,bool)=conn.query_row("SELECT COALESCE(r.auto_start,0),COALESCE(r.running,1) FROM projects p LEFT JOIN project_radars r ON r.project=p.id WHERE p.id=?",[p],|r|Ok((r.get(0)?,r.get(1)?))).context("Project not found")?;
     let sources=values(conn,"SELECT json_object('id',id,'kind',kind,'target',target,'account',account,'enabled',json(iif(enabled,'true','false')),'error',error) FROM radar_sources WHERE project=? AND removed=0 ORDER BY rowid",[p])?;
-    let findings=values(conn,"SELECT json_object('id',f.id,'kind',f.kind,'title',f.title,'status',CASE WHEN f.topic_id IS NOT NULL THEN 'working' WHEN f.archived THEN 'archived' ELSE 'pending' END,'topic_id',f.topic_id,'start_error',f.start_error,'evidence_count',(SELECT count(*) FROM radar_evidence e WHERE e.finding=f.id)) FROM radar_findings f WHERE project=? ORDER BY rowid DESC",[p])?;
+    let findings = if include_findings {
+        values(conn,"SELECT json_object('id',f.id,'kind',f.kind,'title',f.title,'status',CASE WHEN f.topic_id IS NOT NULL THEN 'working' WHEN f.archived THEN 'archived' ELSE 'pending' END,'topic_id',f.topic_id,'start_error',f.start_error,'evidence_count',(SELECT count(*) FROM radar_evidence e WHERE e.finding=f.id)) FROM radar_findings f WHERE project=? ORDER BY rowid DESC",[p])?
+    } else {
+        vec![]
+    };
     let errors=values(conn,"SELECT json_object('source_id',e.source,'external_id',e.external_id,'error',e.error) FROM radar_evidence e JOIN radar_sources s ON s.id=e.source WHERE s.project=? AND e.error IS NOT NULL ORDER BY e.rowid LIMIT 20",[p])?;
     Ok(
         json!({"project_id":p,"auto_start":auto,"running":running,"sources":sources,"findings":findings,"analysis_errors":errors}),

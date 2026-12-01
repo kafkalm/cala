@@ -10,7 +10,7 @@ test('native Slack buttons round trip, existing card is updated and replies are 
   const state=openState(':memory:'),calls=[];
   const send=async p=>{calls.push(p);return {ts:'42.5'}};
   const chat=new SlackChat(null,{chat:{postMessage:send,update:send}},state,'test-installation');
-  const action={op:'answer',response:{decision:'accept'}};
+  const action={op:'answer',response:{kind:'approval',action_id:'accept'}};
   const view=card('Approval','scope',[button('Allow',action)]);
   await chat.show('C1','request:R',view,{host:'H',task:'T',request:'R'});
   const value=calls[0].blocks.at(-1).elements[0].value;

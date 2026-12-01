@@ -8,8 +8,8 @@ fn space_cards_survive_reopen_and_merge_parallel_intervals() -> Result<()> {
     let path = dir.path().join("db");
     let db = Db::open(&path, dir.path())?;
     let topic = db.topics().topic("inspiration", "Build")?;
-    let a = db.tasks().task(&topic.id, "A", "a", "read-only")?.id;
-    let b = db.tasks().task(&topic.id, "B", "b", "read-only")?.id;
+    let a = db.tasks().task(&topic.id, "A", "a", "ask_for_approval")?.id;
+    let b = db.tasks().task(&topic.id, "B", "b", "ask_for_approval")?.id;
     let snapshot = || db.space_snapshot(Some("personal"));
     assert!(snapshot()?["tasks"][0]["timing"]["started_at"].is_null());
     let event = |id: &str, second: i64, kind: &str, data: Value| -> Result<()> {
@@ -48,7 +48,18 @@ fn space_cards_survive_reopen_and_merge_parallel_intervals() -> Result<()> {
             json!({"threadId":"thread","turn":{"id":turn}}),
         )?;
     }
-    event(&a, 3, "request.pending", json!({"id":"q","params":{}}))?;
+    event(
+        &a,
+        2,
+        "request.pending",
+        json!({"id":"optional","interaction":{"kind":"question","blocking":false,"questions":[]}}),
+    )?;
+    event(
+        &a,
+        3,
+        "request.pending",
+        json!({"id":"q","interaction":{"kind":"question","blocking":true,"questions":[]}}),
+    )?;
     event(&b, 4, "started", json!({}))?;
     event(&b, 6, "failed", json!({}))?;
     event(&a, 7, "request.answered", json!({"id":"q"}))?;
@@ -115,7 +126,7 @@ fn pending_secret_question_exposes_prompt_only_and_survives_snapshot() -> Result
     let dir = tempfile::tempdir()?;
     let db = Db::open(&dir.path().join("db"), dir.path())?;
     let topic = db.topics().topic("inspiration", "Build")?;
-    let id = db.tasks().task(&topic.id, "A", "a", "read-only")?.id;
+    let id = db.tasks().task(&topic.id, "A", "a", "ask_for_approval")?.id;
     db.tasks().claim(&id, None, false)?;
     let q = db.tasks().add_request(
         &id,

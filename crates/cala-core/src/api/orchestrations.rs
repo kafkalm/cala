@@ -1,45 +1,35 @@
 use super::{tasks::AgentChoice, *};
 
 #[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
 pub(super) struct Create {
     pub(super) topic_id: String,
     pub(super) title: String,
     pub(super) prompt: String,
     pub(super) commander: AgentChoice,
     pub(super) worker: AgentChoice,
-    #[serde(default)]
-    pub(super) worktree: Option<bool>,
 }
 pub(super) async fn create(State(app): State<Arc<App>>, Json(body): Json<Create>) -> ApiResult {
-    let flow = body.persist(&app, None)?;
-    Ok(Json(app.db.orchestration(flow["id"].as_str().unwrap())?))
-}
-impl Create {
-    pub(super) fn persist(&self, app: &App, key: Option<&str>) -> Result<Value> {
-        required(&self.title)?;
-        required(&self.prompt)?;
-        let default = app.db.topic_agent(&self.topic_id)?;
-        let tree = app
-            .db
-            .topics()
-            .worktree(&self.topic_id, self.worktree, &app.data)?;
-        let commander_default = (default.0.clone(), None);
-        let commander = self.commander.spec(
-            &commander_default,
-            &self.topic_id,
-            &self.title,
-            &self.prompt,
-            tree.as_deref(),
-        )?;
-        let worker = self.worker.spec(
-            &default,
-            &self.topic_id,
-            &self.title,
-            &self.prompt,
-            tree.as_deref(),
-        )?;
-        app.db.create_root(commander, worker, key)
-    }
+    required(&body.title)?;
+    required(&body.prompt)?;
+    let default = app.db.topic_agent(&body.topic_id)?;
+    let tree = app.db.topics().worktree(&body.topic_id, &app.data)?;
+    let commander_default = (default.0.clone(), None);
+    let commander = body.commander.spec(
+        &commander_default,
+        &body.topic_id,
+        &body.title,
+        &body.prompt,
+        tree.as_deref(),
+    )?;
+    let worker = body.worker.spec(
+        &default,
+        &body.topic_id,
+        &body.title,
+        &body.prompt,
+        tree.as_deref(),
+    )?;
+    Ok(Json(app.db.create_root(commander, worker)?))
 }
 pub(super) async fn get(State(app): State<Arc<App>>, Path(id): Path<String>) -> ApiResult {
     app.db

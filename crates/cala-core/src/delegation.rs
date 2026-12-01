@@ -38,23 +38,15 @@ pub(crate) fn flow(c: &Connection, id: &str) -> Result<Value> {
 }
 
 impl Db {
-    pub fn create_root(
-        &self,
-        root: NewTask<'_>,
-        worker: NewTask<'_>,
-        key: Option<&str>,
-    ) -> Result<Value> {
+    pub fn create_root(&self, root: NewTask<'_>, worker: NewTask<'_>) -> Result<Value> {
         let mut conn = self.0.lock().unwrap();
         let tx = conn.transaction()?;
         let id = root.insert(&tx)?;
         tx.execute(
-            "INSERT INTO orchestration_roots(task_id,provider,model,autonomy,reviewer,account,connection_id) VALUES(?,?,?,?,?,?,?)",
-            params![id, worker.agent, worker.model, worker.access,worker.reviewer,worker.account,worker.resolve_connection(&tx)?],
+            "INSERT INTO orchestration_roots(task_id,provider,model,permission_mode,connection_id) VALUES(?,?,?,?,?)",
+            params![id, worker.agent, worker.model, worker.permission_mode,worker.resolve_connection(&tx)?],
         )?;
         let view = flow(&tx, &id)?;
-        if let Some(key) = key {
-            Repository::record_creation(&tx, key, &Repository::task_on(&tx, &id)?)?;
-        }
         tx.commit()?;
         Ok(view)
     }
@@ -108,10 +100,10 @@ impl Db {
             root.status == "running",
             "Orchestrator must be running to delegate"
         );
-        let (provider, model, access,reviewer,account,connection): (String, Option<String>, String,String,Option<String>,Option<String>) = tx.query_row(
-            "SELECT provider,model,autonomy,reviewer,account,connection_id FROM orchestration_roots WHERE task_id=?",
+        let (provider, model, access,connection): (String, Option<String>, String,String) = tx.query_row(
+            "SELECT provider,model,permission_mode,connection_id FROM orchestration_roots WHERE task_id=?",
             [commander_id],
-            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?,r.get(3)?,r.get(4)?,r.get(5)?)),
+            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?,r.get(3)?)),
         )?;
         let worker = if let Some(id) = task_id {
             let worker = Repository::task_on(&tx, id)?;
@@ -137,15 +129,13 @@ impl Db {
                 .take(96)
                 .collect::<String>();
             NewTask {
-                provider_id: Some(connection.as_deref()),
+                provider_id: Some(&connection),
                 topic: &root.topic_id,
                 title: &title,
                 prompt: instructions,
                 model: model.as_deref(),
                 agent: &provider,
-                access: &access,
-                reviewer: &reviewer,
-                account: account.as_deref(),
+                permission_mode: &access,
                 worktree: root.worktree.as_deref(),
             }
             .insert(&tx)?
@@ -182,67 +172,6 @@ fn receipt(c: &Connection, commander_id: &str, key: &str) -> Result<Value> {
 mod tests {
     use super::*;
     #[test]
-    fn migrates_existing_assignments_into_peer_tasks() {
-        let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("db");
-        let db = Db::open(&path, dir.path()).unwrap();
-        let topic = db.topics().topic("inspiration", "goal").unwrap();
-        let spec = || NewTask {
-            provider_id: None,
-            topic: &topic.id,
-            title: "test",
-            prompt: "do it",
-            agent: "codex",
-            access: "read-only",
-            reviewer: "user",
-            account: None,
-            model: None,
-            worktree: None,
-        };
-        let flow = db.create_root(spec(), spec(), None).unwrap();
-        let commander = flow["id"].as_str().unwrap();
-        let task = db.tasks().create(&spec(), None).unwrap();
-        {
-            let c = db.0.lock().unwrap();
-            // This fixture represents a Host from before migration history existed.
-            c.execute_batch("DROP TABLE schema_migrations; DROP TABLE delegations;")
-                .unwrap();
-            c.execute_batch(include_str!("../migrations/005_delegations.sql"))
-                .unwrap();
-            c.execute(
-                "INSERT INTO task_children VALUES(?,?)",
-                params![task.id, commander],
-            )
-            .unwrap();
-            c.execute(
-                "INSERT INTO delegations VALUES(?,'key',?,'test',0,'completed','{}')",
-                params![commander, task.id],
-            )
-            .unwrap();
-        }
-        drop(db);
-        let db = Db::open(&path, dir.path()).unwrap();
-        assert_eq!(
-            db.assignment(commander, "key").unwrap()["session_id"],
-            task.session.id
-        );
-        assert_eq!(
-            db.root_flow(commander).unwrap().unwrap()["dispatched_task_ids"],
-            json!([task.id])
-        );
-        assert_eq!(db.tasks().get_task(&task.id).unwrap().topic_id, topic.id);
-        assert_eq!(
-            db.0.lock()
-                .unwrap()
-                .query_row("SELECT count(*) FROM pragma_foreign_key_check", [], |r| r
-                    .get::<_, u32>(
-                    0
-                ))
-                .unwrap(),
-            0
-        );
-    }
-    #[test]
     fn concurrent_delivery_and_recovery_preserve_worker_identity() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("db");
@@ -253,14 +182,12 @@ mod tests {
             topic: &topic.id,
             title: "Goal",
             prompt: "Goal",
-            access: "read-only",
-            reviewer: "user",
-            account: None,
+            permission_mode: "ask_for_approval",
             agent: "codex",
             model: None,
             worktree: None,
         };
-        let commander_id = db.create_root(spec(), spec(), None).unwrap()["id"]
+        let commander_id = db.create_root(spec(), spec()).unwrap()["id"]
             .as_str()
             .unwrap()
             .to_owned();

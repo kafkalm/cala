@@ -16,7 +16,7 @@ impl Repository<'_> {
     pub fn recovery_work(&self, id: &str) -> Result<Work> {
         let conn = self.0.lock().unwrap();
         let (cwd, goal, access, provider): Work = conn.query_row(
-            "SELECT p.workdir,t.prompt,t.autonomy,s.provider_id FROM tasks t
+            "SELECT p.workdir,t.prompt,t.permission_mode,s.provider_id FROM tasks t
              JOIN sessions s ON s.task_id=t.id JOIN topics o ON o.id=t.topic_id
              JOIN projects p ON p.id=o.project_id WHERE t.id=? AND t.status='running'",
             [id],
@@ -70,7 +70,7 @@ impl Repository<'_> {
             params![task,request], |r| Ok((r.get(0)?,r.get(1)?))
         ).context("Request already answered or expired")?;
         let fields: Value = serde_json::from_str(&fields)?;
-        let reply = response.get("kind").map(|_| response);
+        let reply = response;
         let response = crate::agents::interaction::decode(&method, &fields, response)?;
         crate::agents::response(&method, &fields, &response)?;
         ensure!(
@@ -83,10 +83,7 @@ impl Repository<'_> {
         )?;
         tx.execute(
             "INSERT INTO events(task_id,kind,payload) VALUES (?,'request.answered',?)",
-            params![
-                task,
-                json!({"id":request,"response":response,"reply":reply}).to_string()
-            ],
+            params![task, json!({"id":request,"reply":reply}).to_string()],
         )?;
         let cancel = response["decision"] == "cancel" || response["cancelled"] == true;
         let mut notify = false;

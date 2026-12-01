@@ -50,7 +50,7 @@ pub(super) async fn identity(client: &Client, url: &Url, host_id: &str) -> bool 
         && response
             .headers()
             .get("cala-peer-protocol")
-            .is_some_and(|v| v == "1")
+            .is_some_and(|v| v == crate::peers::PROTOCOL_VERSION)
         && response
             .json::<Value>()
             .await
@@ -267,7 +267,7 @@ mod tests {
                         release.notified().await;
                     }
                     (
-                        [("cala-peer-protocol", "1")],
+                        [("cala-peer-protocol", crate::peers::PROTOCOL_VERSION)],
                         Json(json!({"host_id":"mini"})),
                     )
                 }

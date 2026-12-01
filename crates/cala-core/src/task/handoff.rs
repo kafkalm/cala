@@ -89,7 +89,7 @@ impl Repository<'_> {
             |r| r.get(0),
         )?;
         let access = if change.agent == task.session.agent {
-            &task.access
+            &task.permission_mode
         } else {
             AgentKind::parse(&change.agent)?.default_mode()
         };
@@ -115,10 +115,10 @@ impl Repository<'_> {
                 params![account, id],
             )?;
         }
-        tx.execute("UPDATE sessions SET connection_id=?3, reviewer=CASE WHEN provider_name=?1 THEN reviewer ELSE 'user' END,next_config=NULL,effective_config=NULL,provider_name=?1,provider_id=NULL,active_turn_id=NULL WHERE task_id=?2",params![change.agent,id,(!crate::model_providers::native(&id_for_turn)).then_some(&id_for_turn)])?;
+        tx.execute("UPDATE sessions SET connection_id=?3, next_config=NULL,effective_config=NULL,provider_name=?1,provider_id=NULL,active_turn_id=NULL WHERE task_id=?2",params![change.agent,id,(!crate::model_providers::native(&id_for_turn)).then_some(&id_for_turn)])?;
         tx.execute("INSERT INTO task_execution(task_id,model) VALUES(?,?) ON CONFLICT(task_id) DO UPDATE SET model=excluded.model",params![id,change.model])?;
         tx.execute(
-            "UPDATE tasks SET autonomy=?,status='running' WHERE id=?",
+            "UPDATE tasks SET permission_mode=?,status='running' WHERE id=?",
             params![access, id],
         )?;
         tx.execute("INSERT INTO events(task_id,kind,payload) SELECT task_id,'request.expired',json_object('id',id,'reason','Agent switched') FROM requests WHERE task_id=? AND status IN ('pending','answering')",[id])?;
@@ -219,7 +219,10 @@ fn entry(row: &rusqlite::Row<'_>) -> Result<Option<Value>> {
         }
         "request.pending" => (
             "activity",
-            format!("Awaiting {} (request {})", payload["method"], payload["id"]),
+            format!(
+                "Awaiting {} (request {})",
+                payload["interaction"]["kind"], payload["id"]
+            ),
         ),
         "failed" | "interrupted" => (
             "activity",
@@ -271,7 +274,7 @@ mod tests {
         let topic = db.topics().topic("inspiration", "test").unwrap();
         let task = db
             .tasks()
-            .task(&topic.id, "Fix", "Original goal", "read-only")
+            .task(&topic.id, "Fix", "Original goal", "ask_for_approval")
             .unwrap();
         let id = &task.id;
         db.tasks().claim(id, None, false).unwrap();

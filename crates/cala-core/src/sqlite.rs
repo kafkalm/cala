@@ -1,9 +1,8 @@
-mod migrations;
 #[cfg(test)]
 mod tests;
 
-use anyhow::Result;
-use rusqlite::Connection;
+use anyhow::{ensure, Result};
+use rusqlite::{Connection, TransactionBehavior};
 use std::{path::Path, sync::Mutex};
 
 pub struct Db(
@@ -15,8 +14,26 @@ pub struct Db(
 impl Db {
     pub fn open(path: &Path, inspiration: &Path) -> Result<Self> {
         let mut conn = Connection::open(path)?;
-        conn.execute_batch("PRAGMA foreign_keys=ON; PRAGMA journal_mode=WAL;")?;
-        migrations::run(&mut conn, inspiration)?;
+        conn.execute_batch("PRAGMA foreign_keys=ON")?;
+        let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let version: u32 = tx.pragma_query_value(None, "user_version", |r| r.get(0))?;
+        if version != 1 {
+            let empty: bool =
+                tx.query_row("SELECT NOT EXISTS(SELECT 1 FROM sqlite_schema)", [], |r| {
+                    r.get(0)
+                })?;
+            ensure!(version == 0 && empty, "Unsupported Cala database schema. Choose a new CALA_DATA_DIR to start a fresh Host.");
+            tx.execute_batch(include_str!("sqlite/schema.sql"))?;
+            tx.execute(
+                "INSERT INTO projects(id,name,workdir) VALUES ('inspiration','Inspiration',?)",
+                [inspiration.to_string_lossy().as_ref()],
+            )?;
+            tx.execute_batch("INSERT INTO spaces(id,name,inspiration_id,feishu_connections) VALUES ('personal','Personal','inspiration',json_array('default'));
+                INSERT INTO space_projects(project_id,space_id) VALUES ('inspiration','personal');
+                PRAGMA user_version=1;")?;
+        }
+        tx.commit()?;
+        conn.execute_batch("PRAGMA journal_mode=WAL")?;
         Ok(Self(
             Mutex::new(conn),
             tokio::sync::Notify::new(),

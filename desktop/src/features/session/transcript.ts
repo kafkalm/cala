@@ -1,3 +1,4 @@
+import type {Interaction} from './SessionRequest';
 export interface SessionTask {id:string;topic_id:string;title:string;prompt?:string;status:string;session:{id?:string;agent:string;model?:string;reasoning_effort?:string|null;active_turn_id?:string;effective_config?:{agent:string;model?:string|null;reasoning_effort?:string|null}|null}}
 export interface SessionEvent {id:number;task_id:string;kind:string;payload:any}
 export interface FilePatch {path:string;diff:string}
@@ -6,6 +7,24 @@ export interface ChatEntry {
   status?:string;src?:string;path?:string;files?:FilePatch[];steps?:{step:string;status:string}[];
 }
 export type SessionArtifact = {kind:'image'|'diff'|'markdown'|'file';name:string;src?:string;text?:string;path?:string;files?:FilePatch[]};
+
+export type SessionReply =
+  | {kind:'approval';action_id:string}
+  | {kind:'question';answers:{question_id:string;option_ids?:string[];text?:string}[]};
+
+export function receiptText(interaction:Interaction|undefined,reply:SessionReply|null):string {
+  if(reply?.kind==='approval' && interaction?.kind==='approval'){
+    return interaction.actions.find(action=>action.id===reply.action_id)?.label||'';
+  }
+  if(reply?.kind==='question' && interaction?.kind==='question'){
+    return reply.answers.map(answer=>{
+      const question=interaction.questions.find(q=>q.id===answer.question_id);
+      const labels=answer.option_ids?.map(id=>question?.options.find(option=>option.id===id)?.label);
+      return [...(labels||[]),answer.text].filter(Boolean).join(', ');
+    }).filter(Boolean).join(' · ');
+  }
+  return '';
+}
 
 // Provider events update stable entries rather than appending every streaming chunk.
 export function transcript(events:SessionEvent[], task:SessionTask):ChatEntry[]{
@@ -22,11 +41,7 @@ export function transcript(events:SessionEvent[], task:SessionTask):ChatEntry[]{
       if(p.prompt)put({id,kind:'user',text:p.prompt});
     }else if(event.kind==='request.pending'){requests.set(p.id,p)}
     else if(event.kind==='request.answered'){
-      const request=requests.get(p.id),r=p.reply||p.response||{};
-      const rejected=['decline','cancel','reject'].includes(r.action_id)||['decline','cancel'].includes(r.decision)||r.cancelled||r.permissions&&Object.keys(r.permissions).length===0||request?.params?.options?.some((o:any)=>o.optionId===r.option_id&&o.kind==='reject_once');
-      const normalized=Array.isArray(r.answers)?r.answers.map((a:any)=>{const q=request?.interaction?.questions?.find((q:any)=>q.id===a.question_id);return [...(a.option_ids||[]).map((id:string)=>q?.options?.find((o:any)=>o.id===id)?.label||id),a.text||''].filter(Boolean).join(', ')}).join(' · '):'';
-      const answer=normalized|| (r.answers?Object.values(r.answers).map((v:any)=>typeof v==='string'?v:(v.answers||[]).join(', ')).join(' · '):'');
-      put({id:'receipt-'+p.id,kind:'receipt',status:r.kind==='approval'||request?.interaction?.kind==='question'?'answered':rejected?'declined':answer?'answered':'approved',text:answer||request?.interaction?.actions?.find((a:any)=>a.id===r.action_id)?.label||request?.params?.command||request?.params?.reason||''});
+      put({id:'receipt-'+p.id,kind:'receipt',status:'answered',text:receiptText(requests.get(p.id)?.interaction,p.reply)});
     }else if(event.kind==='file.opened'){
       put({id,kind:p.mime_type?.startsWith('image/')?'image':'file',text:'',path:p.path,title:p.path?.split('/').at(-1)});
     }else if(event.kind==='agent.frame'){

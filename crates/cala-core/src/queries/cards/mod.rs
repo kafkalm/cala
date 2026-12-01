@@ -1,5 +1,5 @@
 //! Board projections are reconstructed from the execution host's durable events.
-//! Both Space and device snapshots use this path, including for pre-upgrade Tasks.
+//! Space and device snapshots share the projection.
 mod monitor;
 mod usage;
 use anyhow::Result;

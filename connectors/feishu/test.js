@@ -40,7 +40,7 @@ test('real Cala Core: bind, create topic, run, approve from Feishu, reject stale
     await chat.sync(binding,waiting);
     const request=waiting.requests[0];
     const approval=state.get('card:'+group+':request:'+request.id).id;
-    const action={op:'answer',response:{decision:'accept'}};
+    const action={op:'answer',response:{kind:'approval',action_id:'accept'}};
     await chat.input(group,'',approval,'answer',action);
     await assert.rejects(chat.input(group,'',approval,'again',action));
     await cala(route+'/'+project+'/chat',undefined,'DELETE');
@@ -57,7 +57,8 @@ test('Base backfill, stable references, owned row import and optimistic rename',
     return {record:{record_id:'rec'+ ++seq}};
   };
   const base=new Base(feishu,async(...args)=>{commands.push(args);return {id:'newtopic'}},state);
-  const binding={target:'base',project_id:'p'},snap={topics:[{project_id:'p',id:'t',title:'Title'}],tasks:[{id:'a',topic_id:'t',title:'Run',status:'running'}]};
+  state.set('project-field:base',true);
+  const binding={target:'base',space_id:'s',project_id:'p'},snap={projects:[{id:'p',name:'P',space_id:'s'}],topics:[{project_id:'p',id:'t',title:'Title'}],tasks:[{id:'a',topic_id:'t',title:'Run',status:'running'}]};
   await base.sync(binding,snap);await base.sync(binding,snap);
   assert.equal(calls.length,2);assert.deepEqual(calls[1][1].fields.Topic,['rec1']);
   const edit=record_id=>base.edited(binding,{table_id:'topics',action_list:[{action:'record_edited',record_id}]});

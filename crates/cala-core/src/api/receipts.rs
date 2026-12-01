@@ -125,18 +125,14 @@ pub(super) async fn record(
         Ok(value) => hash.update(value.to_string()),
         Err(_) => hash.update(&body),
     }
-    // Legacy receipts used only the URI and body. DELETE was never recorded.
-    let legacy: [u8; 32] = hash.finalize().into();
     let digest = Sha256::new()
         .chain_update(parts.method.as_str())
-        .chain_update(legacy)
+        .chain_update(hash.finalize())
         .finalize();
     {
         let conn = app.db.0.lock().unwrap();
         if let Some((stored, status, body)) = read(&conn, &id).map_err(peers::internal)? {
-            if stored != digest.as_slice()
-                && !(parts.method != axum::http::Method::DELETE && stored == legacy)
-            {
+            if stored != digest.as_slice() {
                 return Err(ApiError(
                     StatusCode::CONFLICT,
                     "Operation ID already used for a different request".into(),

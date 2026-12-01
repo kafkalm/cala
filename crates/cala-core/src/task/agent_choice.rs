@@ -1,14 +1,13 @@
 use anyhow::Result;
 use serde::Deserialize;
 #[derive(Default, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub(crate) struct AgentChoice {
     pub(crate) provider_id: Option<String>,
     pub(crate) agent: Option<String>,
     #[serde(default, deserialize_with = "optional_selection")]
     pub(crate) model: Option<Option<String>>,
     pub(crate) permission_mode: Option<String>,
-    pub(crate) access: Option<String>,
-    pub(crate) reviewer: Option<String>,
 }
 pub(crate) fn optional_selection<'de, D: serde::Deserializer<'de>>(
     d: D,
@@ -27,10 +26,6 @@ impl AgentChoice {
     ) -> Result<crate::task::repository::NewTask<'a>> {
         let provider =
             crate::agents::AgentKind::parse(self.agent.as_deref().unwrap_or(&default.0))?;
-        anyhow::ensure!(
-            self.access.is_none() && self.reviewer.is_none(),
-            "Use permission_mode"
-        );
         let access = self
             .permission_mode
             .as_deref()
@@ -44,7 +39,7 @@ impl AgentChoice {
         }
 
         Ok(crate::task::repository::NewTask {
-            provider_id: self.provider_id.as_deref().map(Some),
+            provider_id: self.provider_id.as_deref(),
             topic,
             title,
             prompt,
@@ -61,9 +56,7 @@ impl AgentChoice {
                         None
                     }
                 }),
-            access,
-            reviewer: "user",
-            account: None,
+            permission_mode: access,
         })
     }
 }

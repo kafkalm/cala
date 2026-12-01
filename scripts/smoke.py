@@ -159,26 +159,28 @@ with tempfile.TemporaryDirectory(prefix='cala-test-') as tmp:
         assert any(r['id']==req['id'] for r in request('/v1/snapshot')['requests'])
         request('/v1/tasks/'+approval+'/run', {}, status=409)
         wait(start_task())
-        answer(t, req['id'], {'decision':'accept'}, status=409)
-        answer(approval, req['id'], {'decision':'acceptForSession'}, status=409)
+        answer(t, req['id'], {'kind':'approval','action_id':'accept'}, status=409)
+        answer(approval, req['id'], {'kind':'approval','action_id':'acceptForSession'}, status=409)
         # A human may spend longer than the execution budget reviewing a request.
         time.sleep(2.2)
         assert request('/v1/tasks/'+approval)['status']=='waiting_for_approval'
-        answer(approval,req['id'],{'decision':'accept'})
-        wait(approval)
+        assert set(req)=={'id','task_id','status','interaction'}
         answer(approval,req['id'],{'decision':'accept'},status=409)
+        answer(approval,req['id'],{'kind':'approval','action_id':'accept'})
+        wait(approval)
+        answer(approval,req['id'],{'kind':'approval','action_id':'accept'},status=409)
         assert not pending(approval)
         racing=start_task('approve')
         wait(racing,'waiting_for_approval')
         race_id=pending(racing)[0]['id']
         with ThreadPoolExecutor(max_workers=2) as clients:
-            results=list(clients.map(lambda _: answer(racing,race_id,{'decision':'accept'},status=(200,409)),range(2)))
+            results=list(clients.map(lambda _: answer(racing,race_id,{'kind':'approval','action_id':'accept'},status=(200,409)),range(2)))
         assert sum(result.get('status')=='answered' for result in results)==1
         wait(racing)
         for prompt,decision,expected in [('file','decline','completed'),('approve','cancel','interrupted')]:
             tid=start_task(prompt)
             wait(tid,'waiting_for_approval')
-            answer(tid,pending(tid)[0]['id'],{'decision':decision})
+            answer(tid,pending(tid)[0]['id'],{'kind':'approval','action_id':decision})
             wait(tid,expected)
 
         multi=start_task('multi')
@@ -188,9 +190,9 @@ with tempfile.TemporaryDirectory(prefix='cala-test-') as tmp:
             if len(reqs)==2: break
             time.sleep(.02)
         assert len(reqs)==2
-        answer(multi,reqs[0]['id'],{'decision':'accept'})
+        answer(multi,reqs[0]['id'],{'kind':'approval','action_id':'accept'})
         assert request('/v1/tasks/'+multi)['status']=='waiting_for_approval'
-        answer(multi,reqs[1]['id'],{'decision':'decline'})
+        answer(multi,reqs[1]['id'],{'kind':'approval','action_id':'decline'})
         wait(multi)
 
         question=start_task('question')
@@ -226,15 +228,15 @@ with tempfile.TemporaryDirectory(prefix='cala-test-') as tmp:
         permissions=start_task('permissions')
         wait(permissions,'waiting_for_approval')
         req=pending(permissions)[0]
-        answer(permissions,req['id'],{'permissions':req['params']['permissions'],'scope':'session'},status=409)
-        answer(permissions,req['id'],{'permissions':req['params']['permissions'],'scope':'turn'})
+        answer(permissions,req['id'],{'kind':'approval','action_id':'acceptForSession'},status=409)
+        answer(permissions,req['id'],{'kind':'approval','action_id':'accept'})
         wait(permissions)
         resolved=start_task('resolved')
         active(resolved)
         time.sleep(.1)
         assert not pending(resolved)
         assert request('/v1/tasks/'+resolved)['status']=='running'
-        request('/v1/tasks/'+resolved+'/stop',{})
+        request('/v1/tasks/'+resolved+'/interrupt',{})
         wait(resolved,'interrupted')
 
         holding=start_task('hold')
@@ -251,13 +253,13 @@ with tempfile.TemporaryDirectory(prefix='cala-test-') as tmp:
         active(rejected)
         request('/v1/tasks/'+rejected+'/reply',{'prompt':'rejected'},status=409)
         assert request('/v1/tasks/'+rejected)['status']=='running'
-        request('/v1/tasks/'+rejected+'/stop',{})
+        request('/v1/tasks/'+rejected+'/interrupt',{})
         wait(rejected,'interrupted')
         child=start_task('wrong-thread')
         active(child)
         time.sleep(.1)
         assert request('/v1/tasks/'+child)['status']=='running'
-        request('/v1/tasks/'+child+'/stop',{})
+        request('/v1/tasks/'+child+'/interrupt',{})
         wait(child,'interrupted')
         for prompt in ['crash','malformed','slow','failed']:
             failing=start_task(prompt)
@@ -295,20 +297,20 @@ with tempfile.TemporaryDirectory(prefix='cala-test-') as tmp:
         resumed=wait(running)['session']
         assert (resumed['id'],resumed['native_session_id'])==(saved['id'],saved['native_session_id'])
         assert request('/v1/tasks/'+question)['status']=='needs_input'
-        answer(multi,multi_ids[0],{'decision':'decline'})
+        answer(multi,multi_ids[0],{'kind':'approval','action_id':'decline'})
         assert [r['id'] for r in pending(multi)]==multi_ids[1:]
         process.kill()
         process.wait(timeout=5)
         start()
         assert [r['id'] for r in pending(multi)]==multi_ids[1:]
-        answer(multi,multi_ids[1],{'decision':'accept'})
+        answer(multi,multi_ids[1],{'kind':'approval','action_id':'accept'})
         wait(multi)
         assert pending(question)[0]['id']==question_id
         answer(question,question_id,{'kind':'question','answers':[{'question_id':'q0','text':'Blue'}]})
         wait(question)
-        answer(interrupted,stale,{'decision':'invalid'},status=409)
-        answer(interrupted,stale,{'decision':'accept'})
-        answer(interrupted,stale,{'decision':'accept'},status=409)
+        answer(interrupted,stale,{'kind':'approval','action_id':'invalid'},status=409)
+        answer(interrupted,stale,{'kind':'approval','action_id':'accept'})
+        answer(interrupted,stale,{'kind':'approval','action_id':'accept'},status=409)
         assert request('/v1/tasks/'+t)['session']==identity
         assert wait(interrupted)['session']['native_session_id']==original
         second=subprocess.run([str(ROOT/'target/debug/cala-core')],env=env,capture_output=True,timeout=5)

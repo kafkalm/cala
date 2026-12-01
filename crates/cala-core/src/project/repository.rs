@@ -64,11 +64,6 @@ impl Repository<'_> {
             "SELECT o.provider,o.model FROM projects p LEFT JOIN project_orchestrators o ON o.project_id=p.id WHERE p.id=?",
             [project],read_orchestrator)?)
     }
-    pub fn topic_orchestrator(&self, topic: &str) -> Result<Option<super::Orchestrator>> {
-        Ok(self.0.lock().unwrap().query_row(
-            "SELECT o.provider,o.model FROM topics t LEFT JOIN project_orchestrators o ON o.project_id=t.project_id WHERE t.id=?",
-            [topic],read_orchestrator)?)
-    }
     pub fn set_orchestrator(
         &self,
         project: &str,

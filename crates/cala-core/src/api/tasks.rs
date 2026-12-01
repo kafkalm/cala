@@ -1,5 +1,6 @@
 use super::*;
 #[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
 pub(super) struct NewTask {
     #[serde(default)]
     attachments: Vec<crate::attachments::Attachment>,
@@ -8,10 +9,6 @@ pub(super) struct NewTask {
     prompt: String,
     #[serde(flatten)]
     agent: AgentChoice,
-    #[serde(default)]
-    worktree: Option<bool>,
-    #[serde(default)]
-    orchestrate: bool,
 }
 
 pub(crate) use crate::task::agent_choice::AgentChoice;
@@ -32,40 +29,8 @@ pub(super) async fn task(
     }
     crate::attachments::attach(&app.data, &mut body.prompt, &body.attachments)?;
     required(&body.prompt)?;
-    if body.orchestrate {
-        let config = app
-            .db
-            .projects()
-            .topic_orchestrator(&body.topic_id)?
-            .ok_or_else(|| {
-                ApiError(
-                    StatusCode::CONFLICT,
-                    "Configure an orchestrator for this Project first".into(),
-                )
-            })?;
-        let flow = super::orchestrations::Create {
-            topic_id: body.topic_id,
-            title: body.title,
-            prompt: body.prompt,
-            worktree: body.worktree,
-            commander: AgentChoice {
-                agent: Some(config.agent),
-                model: config.model.map(Some),
-                ..Default::default()
-            },
-            worker: body.agent,
-        }
-        .persist(&app, key)?;
-        return Ok(Json(json!(app
-            .db
-            .tasks()
-            .get_task(flow["id"].as_str().unwrap())?)));
-    }
     let default = app.db.topic_agent(&body.topic_id)?;
-    let tree = app
-        .db
-        .topics()
-        .worktree(&body.topic_id, body.worktree, &app.data)?;
+    let tree = app.db.topics().worktree(&body.topic_id, &app.data)?;
     let spec = body.agent.spec(
         &default,
         &body.topic_id,
@@ -137,9 +102,6 @@ pub(super) async fn get_task(State(app): State<Arc<App>>, Path(id): Path<String>
         .map_err(|e| ApiError(StatusCode::NOT_FOUND, e.to_string()))
 }
 pub(super) async fn start(State(app): State<Arc<App>>, Path(id): Path<String>) -> ApiResult {
-    if app.db.start_queued_orchestration(&id)? {
-        return Ok(Json(json!(app.db.tasks().get_task(&id)?)));
-    }
     Ok(Json(launch(app, id, None)?))
 }
 #[derive(Deserialize)]
@@ -213,7 +175,7 @@ pub(super) async fn steer(
 pub(super) async fn resume(State(app): State<Arc<App>>, Path(id): Path<String>) -> ApiResult {
     Ok(Json(crate::commands::resume_interrupted(app, id)?))
 }
-pub(super) async fn stop(State(app): State<Arc<App>>, Path(id): Path<String>) -> ApiResult {
+pub(super) async fn interrupt(State(app): State<Arc<App>>, Path(id): Path<String>) -> ApiResult {
     Ok(Json(command(&app, &id, Action::Interrupt).await?))
 }
 pub(super) async fn requests(State(app): State<Arc<App>>, Path(id): Path<String>) -> ApiResult {

@@ -104,7 +104,7 @@ fn read_host(conn: &rusqlite::Connection) -> Result<Host, ApiError> {
 async fn host_identity(State(app): State<Arc<App>>) -> Result<impl IntoResponse, ApiError> {
     let host = read_host(&app.db.0.lock().unwrap())?;
     Ok((
-        [("cala-peer-protocol", "1")],
+        [("cala-peer-protocol", crate::peers::PROTOCOL_VERSION)],
         Json(json!({"host_id": host.host_id})),
     ))
 }

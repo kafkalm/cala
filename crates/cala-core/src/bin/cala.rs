@@ -273,17 +273,6 @@ async fn main() -> Result<()> {
                 json!({"kind":"feishu","target":rest.first()}).to_string(),
             ];
         }
-        ["radar", "feishu", project, rest @ ..]
-            if rest.len() <= 1 && !matches!(*project, "list" | "remove" | "add") =>
-        {
-            normalized = vec![
-                "radar".into(),
-                "feishu".into(),
-                "add".into(),
-                (*project).into(),
-                json!({"kind":"feishu","target":rest.first()}).to_string(),
-            ];
-        }
         ["radar", "email", "add", project, account, rest @ ..] if rest.len() <= 1 => {
             normalized = vec![
                 "radar".into(),
@@ -414,14 +403,13 @@ async fn main() -> Result<()> {
                     .iter()
                     .cloned(),
             );
-            // Older hosts already return every entry in chronological order.
-            if page.get("next_cursor").is_none() {
-                println!("{page}");
-                return Ok(());
-            }
-            let Some(cursor) = page["next_cursor"].as_i64() else {
+            let next = page
+                .get("next_cursor")
+                .context("Missing Radar evidence cursor")?;
+            if next.is_null() {
                 break;
-            };
+            }
+            let cursor = next.as_i64().context("Invalid Radar evidence cursor")?;
             page_path = format!("{path}?limit=100&before={cursor}");
         }
         all.reverse();

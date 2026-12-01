@@ -174,7 +174,7 @@ def exercise(tmp, stack):
     assert json.loads(cli(*device, 'changes', '0').stdout)['next_cursor'] > 0
     approval, = requests
     decision = path+'/requests/'+approval['id']+'/respond'
-    book.request(decision, {'response':{'decision':'accept'}}, str(uuid.uuid4()))
+    book.request(decision, {'response':{'kind':'approval','action_id':'accept'}}, str(uuid.uuid4()))
     for _ in range(150):
         if book.request(path)['status'] == 'completed':
             break

@@ -157,6 +157,7 @@ pub(super) fn supported(method: &Method, path: &str) -> bool {
                 | ["radar", "scanners"]
                 | ["projects", _, "radar"]
                 | ["projects", _, "radar", "channels", _]
+                | ["projects", _, "radar", "findings"]
                 | ["projects", _, "radar", "findings", _, "evidence"]
                 | ["operations", _]
         ),
@@ -204,7 +205,7 @@ pub(super) fn supported(method: &Method, path: &str) -> bool {
                 | [
                     "tasks",
                     _,
-                    "run" | "reply" | "steer" | "stop" | "interrupt" | "resume"
+                    "run" | "reply" | "steer" | "interrupt" | "resume"
                 ]
                 | ["tasks", _, "account" | "switch-agent"]
                 | ["projects", _, "account"]

@@ -16,14 +16,13 @@ Except for host identification at `GET /v1/pairing/host` and the one-time exchan
 | POST | `/v1/topics/start` | Default create-and-start operation. Same fields as topic creation plus optional agent/model/permission_mode. Returns `{topic, task}`. |
 | POST | `/v1/topics/{id}/run` | `{}` or `{agent?, provider_id?, model?, permission_mode?}`. Starts the entry Task and returns it. |
 | GET | `/v1/agents/{agent}/models` | Discover selectable models on this execution host. |
-| POST | `/v1/tasks` | `{topic_id, title, prompt, agent?, provider_id?, model?, permission_mode?, worktree?, orchestrate?}`; agent defaults to the Project default; see Session configuration below for permission mode, provider_id and model |
+| POST | `/v1/tasks` | `{topic_id, title, prompt, agent?, provider_id?, model?, permission_mode?}`; agent defaults to the Project default; see Session configuration below for permission mode, provider_id and model |
 | GET | `/v1/tasks/{id}` | Task and Session; `session.active_turn_id` is null when idle/starting |
 | POST | `/v1/tasks/{id}/run` | Start queued task; retry failed/interrupted task only if no native session ID exists |
 | POST | `/v1/tasks/{id}/reply` | `{prompt}`; start next turn when idle, steer current turn when active |
 | POST | `/v1/tasks/{id}/steer` | `{prompt, expected_turn_id}`; never silently starts a new turn |
 | POST | `/v1/tasks/{id}/interrupt` | Interrupt the active turn. Observe the interrupted status through events or the Task endpoint. |
 | POST | `/v1/tasks/{id}/resume` | Continue an interrupted Task in its original Session. Other states return 409. |
-| POST | `/v1/tasks/{id}/stop` | Request interruption of the active turn; completion follows via events |
 | GET / PUT | `/v1/tasks/{id}/session/config` | Read current and selected configuration or save a complete selection for the next turn. |
 | GET | `/v1/tasks/{id}/requests` | `{requests}`; pending approvals and user questions |
 | POST | `/v1/tasks/{id}/requests/{request-id}/respond` | `{response: ...}`; see below |
@@ -56,7 +55,7 @@ Except for host identification at `GET /v1/pairing/host` and the one-time exchan
 
 Topic 的 `status` 由执行机 Core 计算。桌面、Web、CLI 和 Connector 读取同一字段。已归档为 `archived`，`archived_at` 为 Unix 毫秒。未归档时，任一 Task 等审批、等回复、失败或中断，对应 `needs_you`；至少有一个 Task 且全部完成，对应 `done`；其余为 `working`，包括草稿。恢复归档后立即按当前 Task 状态计算。归档时保留正在执行的任务和 worktree。
 
-Project 默认值为 `default_agent: "codex"` 和 `default_worktree: false`。升级时原 Space 的 Agent 一次性复制到其已有 Project。以后修改 Project 默认 Agent 影响新建的 Session。Topic 创建时继承 Project 的 worktree 开关，可以显式覆盖。开启隔离后，同一执行机上该 Topic 的所有新 Task 和指挥官共享 `CALA_DATA_DIR/worktrees/<topic-id>`，首次执行时从当前提交创建分支 `cala/<topic-id>`。已保存的旧 Task 继续使用原工作目录。兼容旧 Task 创建参数 worktree 时，其值必须与 Topic 一致。
+Project 默认值为 `default_agent: "codex"` 和 `default_worktree: false`。以后修改 Project 默认 Agent 影响新建的 Session。Topic 创建时继承 Project 的 worktree 开关，可以显式覆盖。开启隔离后，同一执行机上该 Topic 的所有新 Task 和指挥官共享 `CALA_DATA_DIR/worktrees/<topic-id>`，首次执行时从当前提交创建分支 `cala/<topic-id>`。
 
 执行机在 Core 启动时检查一次，以后每小时检查。Topic 为 `done` 或 `archived` 且连续 **7 天**没有工作活动时，回收干净的工作目录，保留本地分支 `cala/<topic-id>`。可在执行机设置 `CALA_WORKTREE_RETENTION_DAYS`（正整数，默认 7）。归档或恢复、Task 启停或配置变更，以及该 checkout 最近的 Git reflog 操作均计入保留期；查看看板和会话历史不计入。仍有排队、运行或等待用户的 Task 时跳过。已修改、暂存、未跟踪或被 Git 忽略的文件也会阻止自动清理。回收不强制解锁或删除 worktree。再次执行该 Topic 的 Task 会检出原分支；已有 Session 继续沿用原身份。 历史文件预览同样从保留的分支恢复目录。若有人手动切换了现存目录的分支，后端会提示切回原分支，再允许继续执行或预览。开启 Worktree 时，Project 必须指向已有提交的 Git 工作目录。
 
@@ -66,7 +65,7 @@ Project 默认值为 `default_agent: "codex"` 和 `default_worktree: false`。�
 
 Set the Project commander with `PUT /v1/projects/{id}/orchestrator`, for example `{"agent":"gemini","model":"<model-id>"}`. The model is optional. GET the same route to read the setting; PUT JSON `null` to clear it.
 
-The legacy Task-level entry point accepts `orchestrate: true` on `POST /v1/tasks` to create a queued commander Task. Its Session uses the Project commander. The Task's agent, model and permission mode configure future workers. Start it with the usual `/run` route. The explicit `POST /v1/orchestrations` endpoint also returns a queued commander. Start it with `POST /v1/tasks/{commander_task_id}/run`. Example body for creation:
+Create a commander from a Topic with `orchestrate: true`, or use `POST /v1/orchestrations` to configure an explicit queued commander for a Topic. Start it with `POST /v1/tasks/{commander_task_id}/run`. Example body for creation:
 
 ```json
 {"topic_id":"<topic>","title":"Fix imports","prompt":"Fix the import and verify it",
@@ -78,12 +77,12 @@ Every assignment creates a peer Task directly in the commander's Topic, sharing 
 | Request | Result |
 | --- | --- |
 | `GET /v1/orchestrations/{id}` | Commander status in `phase`, ordered `dispatched_task_ids`, result on completion |
-| `GET /v1/orchestrations?topic_id=<id>` | Orchestrations for the Topic, including legacy fixed-worker flows |
+| `GET /v1/orchestrations?topic_id=<id>` | Orchestrations for the Topic |
 | `POST /v1/tasks/{id}/dispatches` | MCP `create_task` equivalent. Body: `{"request_id":"fix","instructions":"Fix the import"}` |
 | `POST /v1/tasks/{id}/dispatches/rework` | MCP `rework_task` equivalent. Body: `{"request_id":"test","task_id":"<worker>","instructions":"Cover the empty-file case"}` |
 | `GET /v1/tasks/{id}/delegations/{request_id}` | Receipt with `request_id, commander_task_id, task_id, session_id, status, result` |
 
-HTTP returns the receipt immediately. MCP waits for its terminal result. Replaying an identical request returns the original receipt. A conflicting key, unknown rework target, target from another dispatch, or busy target returns 409. Stopping the commander leaves dispatched Tasks individually controllable. Migration preserves existing Task, Session and receipt IDs. Clients using the old children routes should use the dispatch routes above.
+HTTP returns the receipt immediately. MCP waits for its terminal result. Replaying an identical request returns the original receipt. A conflicting key, unknown rework target, target from another dispatch, or busy target returns 409. Stopping the commander leaves dispatched Tasks individually controllable.
 
 ## Switching the Agent
 
@@ -160,11 +159,11 @@ Use one field, `permission_mode`, for all agents. Render the supported entries i
 | Approve for me | Workspace write, native automatic reviewer | auto | unavailable | unavailable |
 | Full access | Unrestricted sandbox, never prompt for permissions | bypassPermissions | yolo | allow |
 
-Provider installation, account and host restrictions still apply. A pre-existing read-only Codex Task keeps its read-only sandbox when resumed. Upgrades from the older access/reviewer format map manual full-filesystem access to Ask for approval. Hosts that previously applied migration 027 repair identifiable older selections from saved events. An already-converted Full access value without provenance remains selected and can be changed through Session configuration.
+Provider installation, account and host restrictions still apply.
 
 ## Approvals and questions
 
-For all new clients, render the `interaction` field returned in requests, snapshots and new `request.pending` events. After replaying older events, hydrate active requests from GET. Answer the same request ID from any client.
+Render the `interaction` field in requests, snapshots and `request.pending` events. Refresh active requests with GET after reconnecting. Answer the same request ID from any client.
 
 ```json
 {"id":"r1","task_id":"t1","status":"pending","interaction":{"kind":"question","blocking":true,"questions":[{"id":"q0","header":"Scope","text":"Which platforms?","mode":"multiple","allow_text":true,"secret":false,"options":[{"id":"o0","label":"Desktop","description":"Mac and Windows","preview":null}]}]}}
@@ -176,42 +175,9 @@ For all new clients, render the `interaction` field returned in requests, snapsh
 
 Use request-local IDs exactly as returned. `mode` is `text`, `single`, or `multiple`. Supply one answer per question. A single-choice question accepts one option or one custom text if allowed. Multiple choice can include options and custom text. `blocking=false` lets the Task continue. A secret question requires a private surface. Cala sends its answer only to the live agent and redacts the entire grouped answer from its request record, answer event, and recovery prompt. On restart a pending secret or nonblocking request expires; the recovered Agent may ask again.
 
-An approval interaction contains `kind:"approval"`, `detail` (the scope of the operation), and `actions:[{"id":"accept","label":"Allow once"}]`. Render the supplied actions and post e.g. `{"response":{"kind":"approval","action_id":"accept"}}`. The server validates each selection against that request. `request.answered.payload.reply` contains the normalized submission when available; older clients and private answers can yield null. Key history by the original request ID. The agent-specific forms below remain available to existing clients.
-
-
-A pending request includes `id` (opaque Cala request ID), `task_id`, `method`, `params` (agent details), and `status`. Cala request IDs belong to the owning task and remain valid across Core restarts while pending; agent numeric and string IDs are preserved internally. All clients see the same request. The first valid response wins; duplicate, wrong-task and expired responses return 409.
-
-Command/file approvals (`item/commandExecution/requestApproval`, `item/fileChange/requestApproval`):
-
-```json
-{"response":{"decision":"accept"}}
-```
-
-Supported decisions: `accept` (this request only), `decline` (refuse action), `cancel` (refuse and ask agent to interrupt). Persistent/session-wide policy amendments are deliberately not accepted.
-
-Permissions (`item/permissions/requestApproval`): grant exactly the displayed `params.permissions` with `scope: "turn"`, or deny with an empty permissions object. Extra permissions and session scope are rejected.
-
-```json
-{"response":{"permissions":{"network":{"enabled":true}},"scope":"turn"}}
-```
-
-Only valid if that exact permission profile was requested. To deny:
-
-```json
-{"response":{"permissions":{},"scope":"turn"}}
-```
-
-User questions (`item/tool/requestUserInput`): include every requested question ID once:
-
-```json
-{"response":{"answers":{"question-id":{"answers":["My answer"]}}}}
-```
+An approval interaction contains `kind:"approval"`, `detail` (the scope of the operation), and `actions:[{"id":"accept","label":"Allow once"}]`. Render the supplied actions and post e.g. `{"response":{"kind":"approval","action_id":"accept"}}`. The server validates each selection against that request. `request.answered.payload.reply` contains the submitted answer, or null for private answers. The pending request fields are `id`, `task_id`, `status`, and `interaction`. Key history by the original Cala request ID. The first valid response wins. Duplicate, wrong-task and expired responses return 409.
 
 An approval HTTP success means the response was written to the agent, **not** that the command has executed. JSON-RPC responses have no acknowledgement; subsequent agent events show progress. Cala records `answering` before writing and `answered` after successful write. On ambiguous failure it expires the request rather than retrying approval. Provider `serverRequest/resolved` notifications also expire outstanding prompts. Unsupported server request methods receive an explicit JSON-RPC error; they are never automatically approved.
-
-Claude approvals use method `claude/requestApproval` and the same `{decision: "accept" | "decline" | "cancel"}` response. Claude questions use `claude/question` with `{answers: {"exact question text": "answer"}}`.
-
-ACP approvals use `acp/requestApproval`: respond with `{option_id: "offered optionId"}` (only `allow_once` / `reject_once`), or `{cancelled: true}`. Cancellation declines the permission request; it does not universally stop the turn. Use `/stop` to request turn interruption.
 
 ## Events and frontend integration
 
@@ -310,7 +276,7 @@ Mac mini 上的 cala-core 是配对和设备凭据的唯一签发方。已有 Ho
 | --- | --- | --- |
 | `PUT /v1/pairing/endpoints` | Host | 保存本机地址和可选远程入口，跨重启保留 |
 | `GET /v1/pairing/endpoints` | Host 或设备 | 读取 `{host_id,local_url,remote_url}`；首次配置前两个 URL 均为 null |
-| `POST /v1/pairing/invites` | Host | 传 `{}` 使用已保存的地址；未配置返回 409。原有显式传地址的方式仍可用，仅对本次邀请生效 |
+| `POST /v1/pairing/invites` | Host | 传 `{}` 使用已保存的地址；未配置返回 409。显式传入的地址仅对本次邀请生效 |
 | `GET /v1/pairing/host` | 无 | 返回 `{"host_id":"…"}`，用于辨认地址对应的主机 |
 | `POST /v1/pairing/claim` | 一次性码 | 兑换设备 Token |
 | `GET /v1/devices`、`DELETE /v1/devices/{id}` | Host | 列出设备，或立即撤销其后续访问 |
@@ -327,7 +293,7 @@ Mac mini 上的 cala-core 是配对和设备凭据的唯一签发方。已有 Ho
 {"expires_at":1800000000,"qr_payload":{"version":1,"host_id":"…","local_url":"http://192.168.1.20:4318","remote_url":"https://mini.cala.now","code":"…"}}
 ```
 
-**手机首次扫码** 后向匹配的主机提交 `POST /v1/pairing/claim`，请求体为 `{"code":"…","device_name":"iPhone"}`。成功返回 `{"device_id":"…","token":"…"}`。邀请码有效五分钟，只能成功兑换一次。手机保存 host_id、两个入口、device_id，并把 token 放入系统安全存储。旧二维码若缺少 host_id，可在首次配对时从已选入口读取。
+**手机首次扫码** 后向匹配的主机提交 `POST /v1/pairing/claim`，请求体为 `{"code":"…","device_name":"iPhone"}`。成功返回 `{"device_id":"…","token":"…"}`。邀请码有效五分钟，只能成功兑换一次。手机保存 host_id、两个入口、device_id，并把 token 放入系统安全存储。
 
 **Wi-Fi / 5G 切换约定（客户端负责）**
 
@@ -344,7 +310,7 @@ Mac mini 上的 cala-core 是配对和设备凭据的唯一签发方。已有 Ho
 
 ### 多主机通信
 
-App 用本机管理 token 访问以下接口。配对是单向授权，每台远端 Core 均须支持 peer protocol 1。用执行机已有的 `POST /v1/pairing/invites` 获取邀请。
+App 用本机管理 token 访问以下接口。配对是单向授权，每台远端 Core 均须支持 peer protocol 2。用执行机已有的 `POST /v1/pairing/invites` 获取邀请。
 
 | 本机接口 | 用途 |
 | --- | --- |
@@ -375,6 +341,7 @@ Each Project has one Radar. All its sources share one analysis queue. The defaul
 | Method | Path under `/v1/projects/{project}/radar` | Input or result |
 | --- | --- | --- |
 | GET | base path | Project policy, sources, findings, collection and analysis errors |
+| GET | `/findings` | Cursor-paged findings; `q`, `status`, `before`, `limit` |
 | PATCH | base path | `{"auto_start":true}` |
 | POST | `/start`, `/stop` | Set the Project Radar's persistent `running` state. Repeating a command is safe. |
 | POST | `/sources` | `{"kind":"reddit","target":"subreddit_name"}` → source ID. Adding an existing source enables it again. |
@@ -385,6 +352,8 @@ Each Project has one Radar. All its sources share one analysis queue. The defaul
 | GET | `/findings/{id}/evidence` | Original texts, platform message IDs, source targets, and available links |
 | POST | `/findings/{id}/start` | Start once. Returns `topic_id`, including on repeat calls. |
 | POST | `/findings/{id}/archive`, `/findings/{id}/restore` | Archive a pending finding or restore it to manual review. |
+
+For browsing, use `GET /radar?include_findings=false` for policy/sources without fetching all findings. `GET /radar/findings` returns `{findings,next_cursor,counts}`; `GET /radar/findings/{id}/evidence` returns `{evidence,next_cursor}`. Both accept literal keyword `q`, integer `before` and `limit` (1–100; defaults 40 findings / 30 evidence). Pass `next_cursor` as `before` when scrolling near the bottom; null means exhausted. Order is descending insertion cursor, stable when new records arrive. Counts appear only on the first findings page, respect keyword search and include all statuses. `status` accepts `pending`, `working`, `needs_you`, `done`, `archived`; linked findings reflect Topic status. Finding search covers title and evidence body. Evidence search covers body. Findings include `source_kinds`, `source_count`, `evidence_count`, `latest_at` and linked `topic_title`. Evidence includes `source_kind`, `target`, `external_id`, `url`, `text`, `received_at`. Times are Core receipt times in Unix milliseconds, not platform publication dates; historical unknown times are null. Clients should debounce search and discard stale responses, and refresh pages explicitly rather than polling the full list.
 
 `cala radar show PROJECT`, `cala radar evidence PROJECT FINDING`, and `cala radar open PROJECT FINDING` operate on the local execution device. The evidence command reads all pages and prints the reports in chronological order. Select a paired execution device with the usual global `--host ID` flag. The same routes support the existing peer proxy and write receipts.
 
@@ -408,7 +377,7 @@ Connect the mailbox once on the Core that owns the Project. App clients use the 
 | Reuse an existing mailbox | `GET /v1/connectors/email/folders?address=feedback%40gmail.com` → `{"folders":["INBOX","X-Feedback"]}` | Select the target folder. A fresh connection already returned this list. |
 | Start monitoring | `POST /v1/projects/{project}/radar/sources` with `{"kind":"email","account":"feedback@gmail.com","target":"X-Feedback"}` | Reuses the same source on retry. A stopped Project Radar resumes through its existing start command. |
 
-Automatic settings cover Gmail, Yahoo, QQ/Foxmail, NetEase (163, 126, yeah.net), iCloud, Fastmail and AOL. Personal Outlook/Hotmail/Live/MSN domains return `auth:"oauth2",supported:false`. For unknown domains the discovery endpoint uses the system DNS resolver through the existing Node runtime to look up `_imaps._tcp` (two-second timeout). Pass the returned hostname and port into connect. If no service is advertised, show manual settings. For other domains the connect payload also requires `host`; `port` defaults to 993 and `user` defaults to the email address (local part for iCloud). Folder strings are IMAP wire names; send the selected value unchanged. The Core stores mailbox credentials locally and can read existing mailbox settings. Setup currently supports IMAP LOGIN over TLS with a password or app password. OAuth-only accounts require another authentication method.
+Automatic settings cover Gmail, Yahoo, QQ/Foxmail, NetEase (163, 126, yeah.net), iCloud, Fastmail and AOL. Personal Outlook/Hotmail/Live/MSN domains return `auth:"oauth2",supported:false`. For unknown domains the discovery endpoint uses the system DNS resolver through the existing Node runtime to look up `_imaps._tcp` (two-second timeout). Pass the returned hostname and port into connect. If no service is advertised, show manual settings. For other domains the connect payload also requires `host`; `port` defaults to 993 and `user` defaults to the email address (local part for iCloud). Folder strings are IMAP wire names; send the selected value unchanged. The Core stores mailbox credentials locally in its mailbox settings file. Setup currently supports IMAP LOGIN over TLS with a password or app password. OAuth-only accounts require another authentication method.
 
 CLI clients can call the same connection endpoint with `cala email connect -` (JSON request on stdin), then:
 
@@ -484,9 +453,9 @@ The model classifies each report as unrelated, an issue, a request, or evidence 
 }
 ```
 
-- **Device.** Every Topic belongs to one execution host. Local names come from the machine. For paired hosts the workspace view uses the local pairing name and connection state (`online`, `connecting`, `offline`, `unauthorized`). Device type is the reported OS and may be null for older peers. If the workspace entry has `stale:true`, show the cached values as of its `snapshot_at` and freeze counters. Refreshing connectivity never changes Task status.
+- **Device.** Every Topic belongs to one execution host. Local names come from the machine. For paired hosts the workspace view uses the local pairing name and connection state (`online`, `connecting`, `offline`, `unauthorized`). Device type is the OS reported by the execution host. If the workspace entry has `stale:true`, show the cached values as of its `snapshot_at` and freeze counters. Refreshing connectivity never changes Task status.
 - **Agent.** Use `session.effective_config.agent/model` for the current or last opened native session. Core records the model reported by the CLI, or the explicitly configured model when the CLI omits it. A null effective config means no confirmed configuration is available. The Session agent/model can label the selection in that case. `next_config` describes the next turn.
-- **Reasoning effort.** Read `task.session.effective_config.reasoning_effort` (optional string or null); the same field appears in `GET /v1/tasks/{id}/session/config` under `effective`. Example: `{"agent":"codex","model":"example-model","reasoning_effort":"xhigh"}` (other configuration fields omitted). Show a dash for null or absent, including pre-upgrade records. This is read-only. Preserve the provider’s own level ID; levels have no common numeric unit. Codex supplies `reasoningEffort` on thread open/resume and `threadSettings.effort` on updates. A reported model reroute clears the previous level. Claude supplies `effort` when present in the main session’s `system/init`; CLI versions that omit it yield null. On ACP, the first select option in the `thought_level` category supplies its current value, including on a full config update. Numeric thinking budgets and model defaults never supply a label.
+- **Reasoning effort.** Read `task.session.effective_config.reasoning_effort` (optional string or null); the same field appears in `GET /v1/tasks/{id}/session/config` under `effective`. Example: `{"agent":"codex","model":"example-model","reasoning_effort":"xhigh"}` (other configuration fields omitted). Show a dash for null or absent. This is read-only. Preserve the provider’s own level ID; levels have no common numeric unit. Codex supplies `reasoningEffort` on thread open/resume and `threadSettings.effort` on updates. A reported model reroute clears the previous level. Claude supplies `effort` when present in the main session’s `system/init`; CLI versions that omit it yield null. On ACP, the first select option in the `thought_level` category supplies its current value, including on a full config update. Numeric thinking budgets and model defaults never supply a label.
 - **Timing.** Instant fields and `snapshot_at` are Unix epoch milliseconds. Durations are milliseconds. Before first start, timing fields are null. Task elapsed runs from first start to latest terminal transition (completed, failed, interrupted) or snapshot time. On resume it includes the intervening gap. Running and waiting measure wall time in the persisted execution state, including downtime until the next transition. Only outstanding blocking requests count as human wait. Topic elapsed spans first start to the last terminal transition when all tasks are terminal. Across overlapping intervals, any running Task makes that interval running; otherwise any blocked Task makes it waiting. Idle gaps contribute only to elapsed. `waiting_since` is the start of the current uninterrupted wait.
 - **Usage.** Null means unreported, zero means reported zero. Each field sums known values only. `complete:true` requires a terminal card and reported input, output and total for each observed turn; cache reads are optional. Codex uses the cumulative watermark per native thread, so replayed events and resumed turns do not add the same tokens twice. A detected counter reset leaves the result partial. Claude uses the main-loop result per turn, including cache reads and writes in input. ACP uses explicit usage in the prompt result when available. Context-window occupancy, costs and unreported subagent usage are excluded. Topic usage adds its Tasks' known totals. Model/account changes retain earlier reports.
 - **Attention.** The earliest outstanding blocking request supplies its ID, normalized interaction kind, first question or approval summary, and creation time. The same request can appear on both the Task and Topic. Resolving it clears or advances the summary. With no such request the value is null, including failed Tasks. For remote Tasks check the host state independently.

@@ -23,7 +23,6 @@ task → topic::TopicId → project::ProjectId
 ```text
 crates/cala-core/
   Cargo.toml
-  migrations/               # 有序 SQL 迁移，保留已有 Session 和游标
   src/
     main.rs                 # 组装服务、监听和退出
     config.rs               # 地址、数据目录、令牌、CLI 路径
@@ -57,7 +56,8 @@ crates/cala-core/
       claude.rs             # stream-json
       acp.rs                # OpenCode / Gemini 共用 ACP
       stdio.rs              # 子进程与帧传输
-    sqlite.rs               # 连接、事务设施、迁移
+    sqlite.rs               # 连接与新 Host 初始化
+    sqlite/schema.sql       # 当前数据库结构
     channels/               # 接入消息平台时增加，例如 feishu.rs
     sources/                # 接入反馈源时增加，例如 email.rs
 ```

@@ -15,8 +15,7 @@ use std::collections::VecDeque;
 use tokio::sync::oneshot;
 use uuid::Uuid;
 
-/// Project stored provider frames on read so sessions from older Cala versions
-/// and live sessions share the same portable history.
+/// Project stored provider frames into messages for Session history and handoff.
 pub(crate) fn history_item(frame: &Value) -> Option<(&'static str, String)> {
     let p = &frame["params"];
     match frame["method"].as_str()? {
