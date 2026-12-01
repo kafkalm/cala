@@ -1,4 +1,4 @@
-export interface SessionTask {id:string;topic_id:string;title:string;prompt?:string;status:string;session:{id?:string;provider:string;model?:string;active_turn_id?:string;effective_config?:{provider:string;model?:string|null}|null}}
+export interface SessionTask {id:string;topic_id:string;title:string;prompt?:string;status:string;session:{id?:string;provider:string;model?:string;reasoning_effort?:string|null;active_turn_id?:string;effective_config?:{provider:string;model?:string|null;reasoning_effort?:string|null}|null}}
 export interface SessionEvent {id:number;task_id:string;kind:string;payload:any}
 export interface FilePatch {path:string;diff:string}
 export interface ChatEntry {

@@ -19,7 +19,7 @@ const demoTaskNames = {
 } as const;
 
 export function sessionTasks(topic:{id:string;presentation?:Topic},tasks:SessionTask[],t:Appearance['t']):SessionTask[]{
-  return topic.presentation?[...topic.presentation.sessions.map(s=>({id:topic.id+'-'+s.id,topic_id:topic.id,title:s.name in demoTaskNames?t(demoTaskNames[s.name as keyof typeof demoTaskNames]):s.name.replaceAll('_',' '),status:s.status==='BLOCKED'?'needs_input':s.status==='DONE'?'completed':'running',timing:s.timing,usage:s.usage,attention:s.attention,session:{provider:s.provider||'codex',model:s.model}})),...tasks]:tasks;
+  return topic.presentation?[...topic.presentation.sessions.map(s=>({id:topic.id+'-'+s.id,topic_id:topic.id,title:s.name in demoTaskNames?t(demoTaskNames[s.name as keyof typeof demoTaskNames]):s.name.replaceAll('_',' '),status:s.status==='BLOCKED'?'needs_input':s.status==='DONE'?'completed':'running',timing:s.timing,usage:s.usage,attention:s.attention,session:{provider:s.provider||'codex',model:s.model,reasoning_effort:s.reasoning_effort}})),...tasks]:tasks;
 }
 interface Props {hostId?:string;attentionVisit?:number; appearance:Appearance; topic:{id:string;title:string;presentation?:Topic}; project:string; task:SessionTask; api:<T>(op:string,args?:unknown)=>Promise<T>; refresh:()=>Promise<void>; close:()=>void}
 export function SessionPage({appearance,topic,project,task,api,refresh,close,attentionVisit=0,hostId=''}:Props){
