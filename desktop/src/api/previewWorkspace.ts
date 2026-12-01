@@ -103,7 +103,11 @@ export async function previewWorkspace<T>(action:string, raw?:unknown):Promise<T
       const projects = data.projects.filter(p => p.space_id === args.id);
       const topics = data.topics.filter(t => projects.some(p => p.id === t.project_id));
       const tasks = data.tasks.filter(t => topics.some(topic => topic.id === t.topic_id));
-      return structuredClone({projects,topics:topics.map(topic=>topic.presentation?{...topic,...previewCardMetrics(topic.presentation)}:topic),tasks}) as T;
+      return structuredClone({projects,topics:topics.map(topic=>{
+        if(topic.presentation)return {...topic,...previewCardMetrics(topic.presentation)};
+        const runs=tasks.filter(task=>task.topic_id===topic.id);
+        return {...topic,status:runs.some(task=>['waiting_for_approval','needs_input','interrupted','failed'].includes(task.status))?'needs_you':runs.length&&runs.every(task=>task.status==='completed')?'done':'working'};
+      }),tasks}) as T;
     }
     case 'createSpace': {
       const id = crypto.randomUUID();

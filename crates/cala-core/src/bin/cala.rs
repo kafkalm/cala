@@ -76,6 +76,8 @@ const ROUTES: &[Route] = &[
     Route("project create", "POST", "/v1/projects"),
     Route("project set", "PATCH", "/v1/projects/{project}"),
     Route("topic create", "POST", "/v1/topics"),
+    Route("topic archive", "POST", "/v1/topics/{topic}/archive"),
+    Route("topic restore", "DELETE", "/v1/topics/{topic}/archive"),
     Route("topic start", "POST", "/v1/topics/start"),
     Route("topic run", "POST", "/v1/topics/{topic}/run"),
     Route("task create", "POST", "/v1/tasks"),
@@ -117,6 +119,8 @@ fn help() {
   radar show PROJECT            Review Radar findings and sources
   topic list PROJECT            List Topics in a Project
   task list TOPIC                List Tasks and execution status
+  topic archive TOPIC           Archive a Topic
+  topic restore TOPIC           Restore a Topic to the board
   topic start PROJECT TITLE     Save a Topic and start its first Task
   task read TASK [CURSOR]       Read the task conversation
   agent list                    List supported agents

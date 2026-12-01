@@ -127,6 +127,26 @@ pub(super) async fn start_topic(
     )?))
 }
 
+fn archive_state(app: &App, id: &str, archived: bool) -> ApiResult {
+    app.db
+        .topics()
+        .set_archived(id, archived)?
+        .map(Json)
+        .ok_or_else(|| ApiError(StatusCode::NOT_FOUND, "Unknown Topic".into()))
+}
+pub(super) async fn archive_topic(
+    State(app): State<Arc<App>>,
+    Path(id): Path<String>,
+) -> ApiResult {
+    archive_state(&app, &id, true)
+}
+pub(super) async fn restore_topic(
+    State(app): State<Arc<App>>,
+    Path(id): Path<String>,
+) -> ApiResult {
+    archive_state(&app, &id, false)
+}
+
 #[derive(Deserialize)]
 pub(super) struct Rename {
     project_id: String,
