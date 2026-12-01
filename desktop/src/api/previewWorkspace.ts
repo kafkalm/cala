@@ -9,13 +9,19 @@ type Space = Named & {icon?:string;inspiration_id:string; feishu_account:string;
 type Project = Named & {space_id:string; workdir?:string | null;default_agent?:string;default_provider_id?:string|null;default_model?:string|null;default_worktree?:boolean};
 type Topic = {id:string; project_id:string; title:string; presentation?:BoardCard};
 type Task = {id:string; topic_id:string; title:string; status:string; session:{agent:string;provider_id?:string;model?:string;permission_mode?:string}};
-type PreviewData = {spaces:Space[]; projects:Project[]; topics:Topic[]; tasks:Task[]; accounts:Named[]; bindings?:{account:string;project_id:string;target:string;platform:string;kind:string}[];codex?:Account[];slack?:Account[];orchestrators?:Record<string,{agent:string;model?:string|null}|null>;sessionConfigs?:Record<string,any>;designFixtures?:boolean};
-const storageKey = 'cala.preview.workspace.v3';
+type PreviewData = {spaces:Space[]; projects:Project[]; topics:Topic[]; tasks:Task[]; accounts:Named[]; bindings?:{account:string;project_id:string;target:string;platform:string;kind:string}[];codex?:Account[];slack?:Account[];orchestrators?:Record<string,{agent:string;model?:string|null}|null>;sessionConfigs?:Record<string,any>};
+const storageKey = 'cala.preview.workspace.v4';
 function initialData():PreviewData {
+  const space_id='personal';
+  const projects=[['inspiration','Inspiration'],['cala','Cala'],['PRJ_TITAN','PRJ_TITAN'],['PRJ_HYDRA','PRJ_HYDRA']].map(([id,name])=>({id,name,space_id}));
+  const samples:Topic[]=[...INITIAL_CARDS,previewSession].map(card=>({
+    id:card.id,project_id:card.project==='INSPIRATION'?'inspiration':card.project,
+    title:card.title,presentation:structuredClone(card),
+  }));
   return {
-    spaces:[{id:'personal', name:'Personal', inspiration_id:'inspiration', feishu_account:'preview'}],
-    projects:[{id:'inspiration', name:'Inspiration', space_id:'personal'}, {id:'cala', name:'Cala', space_id:'personal'}],
-    topics:[{id:'topic-design', project_id:'cala', title:'Cala UI'}],
+    spaces:[{id:space_id, name:'Personal', inspiration_id:'inspiration', feishu_account:'preview'}],
+    projects,
+    topics:[{id:'topic-design',project_id:'cala',title:'Cala UI'},...samples],
     tasks:[],
     accounts:[{id:'preview', name:'Demo'}]
   };
@@ -26,18 +32,6 @@ function readData():PreviewData {
 }
 let data = readData();
 const previewTurns=new Map<string,number>();
-// Restore the approved design examples only in the browser's Personal Space.
-if (!window.calaSpaces && !data.designFixtures) {
-  for (const id of ['PRJ_TITAN','PRJ_HYDRA']) if (!data.projects.some(p=>p.id===id)) data.projects.push({id,name:id,space_id:'personal'});
-  for (const card of INITIAL_CARDS) if (!data.topics.some(t=>t.id===card.id)) {
-    data.topics.push({id:card.id,project_id:card.project==='INSPIRATION'?'inspiration':card.project,title:card.title,presentation:structuredClone(card)});
-  }
-  data.designFixtures=true;
-  localStorage.setItem(storageKey,JSON.stringify(data));
-}
-
-if(!window.calaSpaces&&!data.topics.some(t=>t.id===PREVIEW_SESSION_ID)){data.topics.push({id:PREVIEW_SESSION_ID,project_id:'cala',title:previewSession.title,presentation:structuredClone(previewSession)});localStorage.setItem(storageKey,JSON.stringify(data));}
-
 export async function previewWorkspace<T>(action:string, raw?:unknown):Promise<T> {
   const args = (raw || {}) as Record<string,any>;
   let result:unknown;
@@ -65,7 +59,7 @@ export async function previewWorkspace<T>(action:string, raw?:unknown):Promise<T
       const card=data.topics.find(topic=>topic.id===args.topic)?.presentation;
       const session=card?.sessions.find(session=>args.topic+'-'+session.id===args.id);
       if(!card||!session)throw Error('Preview task not found');
-      session.status=args.decision==='reset'?'BLOCKED':args.topic===PREVIEW_SESSION_ID?'DONE':'RUNNING';
+      session.status=args.reply===null?'BLOCKED':args.topic===PREVIEW_SESSION_ID?'DONE':'RUNNING';
       card.column=card.sessions.some(session=>session.status==='BLOCKED')?'HITL':card.sessions.every(s=>s.status==='DONE')?'SHIPPED':'EXECUTING';
       break;
     }

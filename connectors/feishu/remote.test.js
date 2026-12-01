@@ -32,7 +32,8 @@ for(const platform of ['feishu','slack'])test(platform+' routes draft, duplicate
   const remote=await executor.cala('/v1/projects',{name:'Linux checkout'});
   const state=openState(':memory:');
   let n=0;
-  const chat=platform==='slack'?new SlackChat(home.cala,{chat:{postMessage:async()=>({ts:String(++n)}),update:async p=>({ts:p.ts})}},state,'workspace'):
+  if(platform==='slack')await home.cala('/v1/connectors/slack/setup',{app_token:'fixture-app',bot_token:'fixture-bot',owner_id:'fixture-owner'},'PUT');
+  const chat=platform==='slack'?new SlackChat(home.cala,{chat:{postMessage:async()=>({ts:String(++n)}),update:async p=>({ts:p.ts})}},state,'workspace','default'):
     new Chat(home.cala,async()=>({message_id:String(++n)}),state,'bot');
   const group='group', anchor='inspiration';
   const msg=key=>state.get('card:'+group+':'+key).id;
@@ -60,10 +61,10 @@ for(const platform of ['feishu','slack'])test(platform+' routes draft, duplicate
   assert.equal((await home.cala('/v1/snapshot')).tasks.length,0);
   await syncBindings(chat,null,[binding],await home.cala('/v1/snapshot'));
   const request=snap.requests[0], approval=msg('request:'+host+':'+request.id);
-  await assert.rejects(chat.input('other','',approval,'bad',{op:'answer',response:{decision:'accept'}}));
-  await chat.input(group,'',approval,'approve',{op:'answer',response:{decision:'accept'}});
+  await assert.rejects(chat.input('other','',approval,'bad',{op:'answer',response:{kind:'approval',action_id:'accept'}}));
+  await chat.input(group,'',approval,'approve',{op:'answer',response:{kind:'approval',action_id:'accept'}});
   assert.equal((await executor.cala('/v1/snapshot')).requests.length,0);
-  await assert.rejects(chat.input(group,'',approval,'old',{op:'answer',response:{decision:'accept'}}));
+  await assert.rejects(chat.input(group,'',approval,'old',{op:'answer',response:{kind:'approval',action_id:'accept'}}));
   await chat.input(group,'next',null,'next');
   await chat.input(group,'',msg('draft:'+group+':next'),'save',{op:'save',host,project:remote.id});
   assert.equal((await executor.cala('/v1/snapshot')).tasks.length,1);

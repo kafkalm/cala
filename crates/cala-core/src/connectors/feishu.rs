@@ -17,8 +17,8 @@ impl Db {
     pub(crate) fn feishu_bindings(&self, account: Option<&str>) -> Result<Vec<Binding>> {
         let conn = self.0.lock().unwrap();
         let mut stmt = conn.prepare(
-            "SELECT b.project_id,b.kind,b.target,b.base_space,COALESCE(a.account,'default') FROM (SELECT project_id,kind,target,NULL AS base_space FROM feishu_bindings
-             UNION ALL SELECT s.inspiration_id,'base',b.target,b.space_id FROM feishu_space_bases b JOIN spaces s ON s.id=b.space_id) b JOIN space_projects sp ON sp.project_id=b.project_id JOIN spaces s ON s.id=sp.space_id LEFT JOIN feishu_binding_accounts a ON a.kind=b.kind AND a.target=b.target WHERE ?1 IS NULL OR ((s.feishu_connections IS NULL OR ?1 IN (SELECT value FROM json_each(s.feishu_connections))) AND COALESCE(a.account,'default')=?1)",
+            "SELECT b.project_id,b.kind,b.target,b.base_space,a.account FROM (SELECT project_id,kind,target,NULL AS base_space FROM feishu_bindings WHERE kind='chat'
+             UNION ALL SELECT s.inspiration_id,'base',b.target,b.space_id FROM feishu_space_bases b JOIN spaces s ON s.id=b.space_id) b JOIN space_projects sp ON sp.project_id=b.project_id JOIN spaces s ON s.id=sp.space_id JOIN feishu_binding_accounts a ON a.kind=b.kind AND a.target=b.target WHERE ?1 IS NULL OR ((s.feishu_connections IS NULL OR ?1 IN (SELECT value FROM json_each(s.feishu_connections))) AND a.account=?1)",
         )?;
         let rows = stmt.query_map([account], |row| {
             Ok(Binding {
@@ -46,24 +46,20 @@ impl Db {
         );
         let mut conn = self.0.lock().unwrap();
         let tx = conn.transaction()?;
-        let space: String = match (b.kind.as_str(), &b.space_id) {
-            ("base", Some(id)) => id.clone(),
-            _ => tx.query_row(
+        let space: String = if b.kind == "base" {
+            b.space_id
+                .clone()
+                .ok_or_else(|| anyhow::anyhow!("Expected space_id for Base"))?
+        } else {
+            tx.query_row(
                 "SELECT space_id FROM space_projects WHERE project_id=?",
                 [&b.project_id],
                 |r| r.get(0),
-            )?,
+            )?
         };
         let account:String=tx.query_row("SELECT COALESCE(?2,feishu_account) FROM spaces WHERE id=?1 AND (feishu_connections IS NULL OR COALESCE(?2,feishu_account) IN (SELECT value FROM json_each(feishu_connections)))",params![space,b.account],|r|r.get(0))?;
         tx.execute("INSERT INTO feishu_binding_accounts VALUES (?1,?2,?3) ON CONFLICT(kind,target) DO UPDATE SET account=excluded.account",params![b.kind,b.target,account])?;
         if b.kind == "base" {
-            tx.execute("DELETE FROM feishu_bindings WHERE kind='base' AND target=?1 AND project_id IN (SELECT project_id FROM space_projects WHERE space_id=?2)",params![b.target,space])?;
-            let legacy: bool = tx.query_row(
-                "SELECT EXISTS(SELECT 1 FROM feishu_bindings WHERE kind='base' AND target=?)",
-                [&b.target],
-                |r| r.get(0),
-            )?;
-            ensure!(!legacy, "Base belongs to another Space");
             tx.execute("INSERT INTO feishu_space_bases VALUES (?1,?2) ON CONFLICT(space_id) DO UPDATE SET target=excluded.target",params![space,b.target])?;
             tx.commit()?;
             return Ok(());
@@ -73,16 +69,12 @@ impl Db {
         Ok(())
     }
     pub(crate) fn unbind_feishu(&self, project: &str, kind: &str) -> Result<()> {
-        if kind == "base" {
-            self.0
-                .lock()
-                .unwrap()
-                .execute("DELETE FROM feishu_space_bases WHERE space_id=?", [project])?;
-        }
-        self.0.lock().unwrap().execute(
-            "DELETE FROM feishu_bindings WHERE project_id=? AND kind=?",
-            params![project, kind],
-        )?;
+        let sql = match kind {
+            "base" => "DELETE FROM feishu_space_bases WHERE space_id=?",
+            "chat" => "DELETE FROM feishu_bindings WHERE project_id=? AND kind='chat'",
+            _ => anyhow::bail!("Expected chat or base"),
+        };
+        self.0.lock().unwrap().execute(sql, [project])?;
         Ok(())
     }
 }

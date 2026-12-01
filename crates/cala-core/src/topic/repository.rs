@@ -79,7 +79,6 @@ impl Repository<'_> {
     pub fn worktree(
         &self,
         topic: &str,
-        legacy: Option<bool>,
         data: &std::path::Path,
     ) -> Result<Option<std::path::PathBuf>> {
         let enabled: bool = self.0.lock().unwrap().query_row(
@@ -87,10 +86,6 @@ impl Repository<'_> {
             [topic],
             |r| r.get(0),
         )?;
-        anyhow::ensure!(
-            legacy.is_none_or(|v| v == enabled),
-            "Configure worktree on the Topic"
-        );
         Ok(enabled.then(|| data.join("worktrees").join(topic)))
     }
 
@@ -200,16 +195,14 @@ impl Repository<'_> {
             let root = crate::task::repository::NewTask {
                 agent: provider.name(),
                 model: commander.model.as_deref(),
-                access: provider.default_mode(),
-                reviewer: "user",
-                account: None,
+                permission_mode: provider.default_mode(),
                 provider_id: None,
                 ..worker
             };
             let task = root.insert(tx)?;
             tx.execute(
-                "INSERT INTO orchestration_roots(task_id,provider,model,autonomy,reviewer,account,connection_id) VALUES(?,?,?,?,?,?,?)",
-                params![task, worker.agent, worker.model, worker.access,worker.reviewer,worker.account,worker.resolve_connection(tx)?],
+                "INSERT INTO orchestration_roots(task_id,provider,model,permission_mode,connection_id) VALUES(?,?,?,?,?)",
+                params![task, worker.agent, worker.model, worker.permission_mode,worker.resolve_connection(tx)?],
             )?;
             task
         } else {

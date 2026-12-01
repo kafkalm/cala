@@ -110,7 +110,7 @@ impl Repository<'_> {
                 ..current.clone()
             }
         } else {
-            return Ok((t.access, t.session.native_session_id));
+            return Ok((t.permission_mode, t.session.native_session_id));
         };
         // ACP load is optional. A model change there uses Cala's existing history handoff.
         let handoff = t.session.native_session_id.is_some()
@@ -125,18 +125,10 @@ impl Repository<'_> {
             tx.execute("INSERT INTO session_switches(task_id,request_id,provider,model,state,account) VALUES(?,?,?,?,'prepared',?)",params![id,key,selected.agent,selected.model,account])?;
             tx.execute("INSERT INTO events(task_id,kind,payload) VALUES(?,'session.agent_switched',?)",params![id,json!({"request_id":key,"from":current.agent,"from_thread_id":t.session.native_session_id,"to":selected.agent,"model":selected.model}).to_string()])?;
         }
-        tx.execute("UPDATE sessions SET provider_name=?,reviewer=?,connection_id=?,provider_id=CASE WHEN ? THEN NULL ELSE provider_id END,next_config=NULL,effective_config=NULL WHERE task_id=?",params![selected.agent,"user",selected.provider_id.as_deref().filter(|id| !crate::model_providers::native(id)),handoff,id])?;
-        // Preserve a pre-preset read-only sandbox on model-only changes.
-        let access = if t.access == "read-only"
-            && selected.agent == current.agent
-            && selected.permission_mode == current.permission_mode
-        {
-            t.access
-        } else {
-            selected.permission_mode
-        };
+        tx.execute("UPDATE sessions SET provider_name=?,connection_id=?,provider_id=CASE WHEN ? THEN NULL ELSE provider_id END,next_config=NULL,effective_config=NULL WHERE task_id=?",params![selected.agent,selected.provider_id.as_deref().filter(|id| !crate::model_providers::native(id)),handoff,id])?;
+        let access = selected.permission_mode;
         tx.execute(
-            "UPDATE tasks SET autonomy=? WHERE id=?",
+            "UPDATE tasks SET permission_mode=? WHERE id=?",
             params![access, id],
         )?;
         tx.execute("INSERT INTO task_execution(task_id,model) VALUES(?,?) ON CONFLICT(task_id) DO UPDATE SET model=excluded.model",params![id,selected.model])?;

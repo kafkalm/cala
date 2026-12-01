@@ -20,6 +20,8 @@ use std::{
 use tokio::sync::watch;
 use url::Url;
 
+pub(crate) const PROTOCOL_VERSION: &str = "2";
+
 #[derive(Deserialize, Serialize)]
 struct Profile {
     host_id: String,

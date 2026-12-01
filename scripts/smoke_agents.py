@@ -186,10 +186,11 @@ print(json.dumps({'jsonrpc': '2.0', 'id': request['id'], 'result': {'tools': [{'
             goal=request('/v1/topics',{'project_id':project['id'],'title':'Delegation','prompt':'fixture-delegation','orchestrate':provider=='gemini','worktree':True})
             if provider=='gemini':
                 settings='/v1/projects/'+project['id']+'/orchestrator'
-                body={'topic_id':goal['id'],'title':'Delegate','prompt':'fixture-delegation','worktree':True,
+                body={'topic_id':goal['id'],'title':'Delegate','prompt':'fixture-delegation',
                       'agent':'codex','model':'fixture-worker','permission_mode':'ask_for_approval'}
                 assert request(settings) is None
-                request('/v1/tasks',{**body,'orchestrate':True},status=409)
+                for old_option in ('worktree','orchestrate'):
+                    request('/v1/tasks',{**body,old_option:True},status=422)
                 config={'agent':provider,'model':'fixture-lead'}
                 request(settings,config,method='PUT')
                 assert request(settings)==config
@@ -205,7 +206,7 @@ print(json.dumps({'jsonrpc': '2.0', 'id': request['id'], 'result': {'tools': [{'
                 assert request('/v1/topics/'+goal['id']+'/run',{})['id']==selected['id']
             else:
                 flow=request('/v1/orchestrations',{'topic_id':goal['id'],'title':'Delegate','prompt':'fixture-delegation',
-                    'worktree':True,'commander':{'agent':provider,'model':'fixture-lead'},
+                    'commander':{'agent':provider,'model':'fixture-lead'},
                     'worker':{'agent':'codex','model':'fixture-worker','permission_mode':'ask_for_approval'}})
                 assert flow['phase']=='queued'
                 request('/v1/tasks/'+flow['id']+'/run',{})
@@ -286,7 +287,7 @@ print(json.dumps({'jsonrpc': '2.0', 'id': request['id'], 'result': {'tools': [{'
         assert request(route)['phase']=='running' and pending(waiting_id)
         stop(); start()
         assert request(route)['phase']=='running' and pending(waiting_id)
-        answer(waiting_id,pending(waiting_id)[0]['id'],{'decision':'accept'})
+        answer(waiting_id,pending(waiting_id)[0]['id'],{'kind':'approval','action_id':'accept'})
         wait(managed['id'])
 
         # Exercise the actual startup sweep on an aged, completed Topic and resume its Session.
@@ -349,7 +350,7 @@ print(json.dumps({'jsonrpc': '2.0', 'id': request['id'], 'result': {'tools': [{'
         assert state['status']=='completed' and state['session']['agent']=='claude',state
         assert state['session']['id']==old['id'] and state['session']['native_session_id']!=old['native_session_id']
         assert not pending(tid)
-        answer(tid,expired,{'decision':'accept'},status=409)
+        answer(tid,expired,{'kind':'approval','action_id':'accept'},status=409)
         assert request(switch+'?request_id=takeover')['status']=='delivered'
         request(switch+'?request_id=unknown',status=404)
         assert request(switch,spec)['status']=='delivered'
@@ -380,7 +381,7 @@ print(json.dumps({'jsonrpc': '2.0', 'id': request['id'], 'result': {'tools': [{'
                 request('/v1/tasks/'+task['id']+'/run',{})
                 assert wait(task['id'])['session']['effective_config']['permission_mode']==mode
         for provider in ['claude','opencode','gemini']:
-            request('/v1/tasks',{'topic_id':topic_id,'title':'bad','prompt':'bad','agent':provider,'access':'read-only'},status=400)
+            request('/v1/tasks',{'topic_id':topic_id,'title':'bad','prompt':'bad','agent':provider,'access':'read-only'},status=422)
             tid=create(provider,'hello')
             first=wait(tid)
             identity=first['session']
@@ -396,8 +397,8 @@ print(json.dumps({'jsonrpc': '2.0', 'id': request['id'], 'result': {'tools': [{'
                 approval=create(provider,'approve')
                 wait(approval,'waiting_for_approval')
                 item=pending(approval)[0]
-                result={'decision':decision} if provider=='claude' else ({'cancelled':True} if decision=='cancel' else {'option_id':'allow' if decision=='accept' else 'deny'})
-                if provider!='claude':answer(approval,item['id'],{'option_id':'always'},status=409)
+                result={'kind':'approval','action_id':decision} if provider=='claude' else {'kind':'approval','action_id':{'accept':'option:allow','decline':'option:deny','cancel':'cancel'}[decision]}
+                if provider!='claude':answer(approval,item['id'],{'kind':'approval','action_id':'option:always'},status=409)
                 answer(approval,item['id'],result)
                 wait(approval,'interrupted' if decision=='cancel' else 'completed')
                 answer(approval,item['id'],result,status=409)
@@ -413,7 +414,7 @@ print(json.dumps({'jsonrpc': '2.0', 'id': request['id'], 'result': {'tools': [{'
             turn=active(holding)
             request('/v1/tasks/'+holding+'/steer',{'prompt':'new','expected_turn_id':turn},status=409)
             assert request('/v1/tasks/'+holding)['status']=='running'
-            request('/v1/tasks/'+holding+'/stop',{})
+            request('/v1/tasks/'+holding+'/interrupt',{})
             wait(holding,'interrupted')
             for failure in ['failed','crash','slow']:
                 failing=create(provider,failure)
@@ -424,7 +425,7 @@ print(json.dumps({'jsonrpc': '2.0', 'id': request['id'], 'result': {'tools': [{'
             original=request('/v1/tasks/'+approval)['session']
             stop(); start()
             assert request('/v1/tasks/'+approval)['status']=='waiting_for_approval'
-            answer(approval,stale,{'decision':'accept'} if provider=='claude' else {'option_id':'allow'})
+            answer(approval,stale,{'kind':'approval','action_id':'accept'} if provider=='claude' else {'kind':'approval','action_id':'option:allow'})
             recovered=wait(approval)['session']
             assert recovered['id']==original['id'] and recovered['native_session_id']==original['native_session_id'] and recovered['agent']==provider
             print('PASS:',provider,'session continuity, approvals, cancellation, failures, questions/capabilities, restart')

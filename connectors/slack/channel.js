@@ -7,13 +7,9 @@ export class SlackChat extends Conversation {
     this.client=client;this.account=account;
   }
   get supportsBase(){return false}
-  async bindings(){if(this.account)return (await this.cala('/v1/connectors/slack/bindings?account='+encodeURIComponent(this.account))).bindings;return this.state.get('channels')||[]}
-  async unbind(project){if(this.account)return this.cala('/v1/connectors/slack/bindings/'+encodeURIComponent(project)+'?account='+encodeURIComponent(this.account),undefined,'DELETE');this.state.set('channels',(await this.bindings()).filter(b=>b.project_id!==project))}
-  async bind(project_id,target){
-    if(this.account)return this.cala('/v1/connectors/slack/bindings',{account:this.account,project_id,target});
-    const channels=await this.bindings();
-    if(!channels.some(b=>b.target===target))this.state.set('channels',[...channels,{kind:'chat',project_id,target}]);
-  }
+  async bindings(){return (await this.cala('/v1/connectors/slack/bindings?account='+encodeURIComponent(this.account))).bindings}
+  unbind(project){return this.cala('/v1/connectors/slack/bindings/'+encodeURIComponent(project)+'?account='+encodeURIComponent(this.account),undefined,'DELETE')}
+  bind(project_id,target){return this.cala('/v1/connectors/slack/bindings',{account:this.account,project_id,target})}
   async show(channel,key,card,ref={},parent){
     const cache='card:'+channel+':'+key;
     const old=this.state.get(cache);

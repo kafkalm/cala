@@ -52,7 +52,7 @@ Start the Host from the repository root first (`cargo run -p cala-core`), then i
 npm --prefix desktop start
 ```
 
-The Host creates `.cala/token` on first startup; the desktop app reads that same file. Keep the Host running while using the desktop app. For a different Host, set `CALA_URL` and `CALA_TOKEN`, or `CALA_DATA_DIR` for a local Host data directory.
+The Host creates `.cala/token` on first startup; the desktop app reads that same file. Keep the Host running while using the desktop app. For a different Host, set `CALA_URL` and `CALA_TOKEN`, or `CALA_DATA_DIR` for a local Host data directory. A new data directory starts with a Personal Space and a stable Host identity. If startup reports an unsupported database schema, choose a fresh `CALA_DATA_DIR` and keep the previous directory for its original Host version.
 
 `npm --prefix desktop run build` updates both preview files. Open `docs/design/workspace/preview.html` in a browser for the same UI with separate local demo data; Electron uses the real Host.
 
@@ -85,7 +85,7 @@ Use the returned topic ID:
 
 ```sh
 curl -H "Authorization: Bearer $CALA_TOKEN" -H 'Content-Type: application/json' \
-  -d '{"topic_id":"<topic-id>","title":"Propose a prototype","prompt":"Explore the idea and propose a small demo. Ask a specific question if human judgment is needed.","access":"read-only"}' \
+  -d '{"topic_id":"<topic-id>","title":"Propose a prototype","prompt":"Explore the idea and propose a small demo. Ask a specific question if human judgment is needed.","permission_mode":"ask_for_approval"}' \
   http://127.0.0.1:4318/v1/tasks
 
 curl -X POST -H "Authorization: Bearer $CALA_TOKEN" \
@@ -94,14 +94,12 @@ curl -X POST -H "Authorization: Bearer $CALA_TOKEN" \
 
 Read results from `GET /v1/tasks/<task-id>` and `GET /v1/events?after=0`. Continue with `POST /v1/tasks/<task-id>/reply`, body `{"prompt":"Proceed with the first option"}`. Cala preserves both its own Session ID and the Codex thread ID.
 
-Tasks inherit their Project’s default Agent (initially `codex`). Choose `claude`, `opencode`, or `gemini` to use another CLI; omit `access` to use its default. `GET /v1/agents` lists adapter capabilities (not installation/login status).
+Tasks inherit the Project’s default Agent. Omit `permission_mode` to use `ask_for_approval`. Read `GET /v1/agents` for the modes supported by the selected Agent. Approvals and user questions appear in the shared API and can be answered from any paired client.
 
-For Codex, `read-only` is the default sandbox; `workspace-write` enables workspace edits. Both use Codex's `on-request` approval policy with human review. Existing Codex configuration and authentication are loaded. Pending command/file/permission approvals and user questions appear in the shared API; respond from any authenticated client.
-
-The same app-server process serves successive turns. For Codex, while a task is running, `/reply` appends a message via `turn/steer`; `/steer` additionally checks an expected turn ID. `/stop` interrupts the active turn. See the API contract for request/response examples.
+The same app-server process serves successive turns. For Codex, while a task is running, `/reply` appends a message via `turn/steer`; `/steer` additionally checks an expected turn ID. `/interrupt` interrupts the active turn. See the API contract for request/response examples.
 See [API contract](docs/api.md), [product model](docs/product.md), and [architecture](docs/architecture.md).
 
-A Task can opt into a Git worktree and select a provider model. An orchestrated Task lets a commander delegate work through a tool. Each assignment creates a peer Task in the current Topic, and rework continues the same worker Session. Switching Agents carries Task history into a fresh native conversation. See the [orchestration API](docs/api.md#commander-and-worker).
+A Topic can share a Git worktree across its Tasks. Each Task can select its own model. An orchestrated Topic lets a commander delegate work through a tool. Each assignment creates a peer Task in the current Topic, and rework continues the same worker Session. Switching Agents carries Task history into a fresh native conversation. See the [orchestration API](docs/api.md#commander-and-worker).
 
 ## Checks
 

@@ -2,7 +2,6 @@ use anyhow::{ensure, Context, Result};
 use mail_parser::MessageParser;
 use std::{
     collections::BTreeSet,
-    env,
     io::{Read, Write},
     net::{TcpStream, ToSocketAddrs},
     time::Duration,
@@ -24,23 +23,6 @@ struct Mailbox {
 }
 
 fn credentials(config: &std::path::Path, address: &str) -> Result<Mailbox> {
-    // Keep polling sources created by older Cores with their original settings.
-    if !address.contains('@') {
-        let setting = |key| {
-            env::var(format!("CALA_IMAP_{address}_{key}"))
-                .with_context(|| format!("Missing legacy IMAP setting for {address}: {key}"))
-        };
-        return Ok(Mailbox {
-            host: setting("HOST")?,
-            user: Some(setting("USER")?),
-            password: setting("PASSWORD")?,
-            port: env::var(format!("CALA_IMAP_{address}_PORT"))
-                .ok()
-                .map(|p| p.parse())
-                .transpose()
-                .context("Invalid IMAP port")?,
-        });
-    }
     setup::load(config)?
         .remove(address)
         .with_context(|| format!("Configure {address} in {}", config.display()))

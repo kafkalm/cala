@@ -19,9 +19,9 @@ Official apps / messaging channels (planned)
 ## Modules
 
 - `project/`, `topic/`, and `task/` own their records and repositories. Task owns session identity, requests, workdir claims and restart recovery.
-- `sqlite.rs` opens the database and applies schema upgrades. `queries/` reads snapshots and paginated events.
+- `sqlite.rs` initializes and opens the current database schema. `queries/` reads snapshots and paginated events.
 - `api/` handles HTTP. `commands.rs` submits work to resident sessions. `main.rs` and `config.rs` assemble the server.
-- `runtime/session.rs` drives a session actor and its execution deadline. `providers/` translates CLI protocols, validates approvals and manages stdio transport.
+- `runtime/session.rs` drives a session actor and its execution deadline. `agents/` translates CLI protocols, validates approvals and manages stdio transport.
 
 The Task's logical Session ID, provider thread ID, active turn ID and approval request IDs are separate. The Session actor retains one CLI process between turns. Different Tasks in isolated directories can run concurrently. No shared cross-task process is required in this first implementation.
 
@@ -37,7 +37,7 @@ The sequence below is Codex-specific. [Agent adapters](agents.md) documents the 
 6. Correlate human responses using the original RPC request ID; `turn/interrupt` stops a turn.
 7. `turn/completed` settles only the matching parent thread and active turn. Child-thread completion cannot settle the parent Task.
 
-Codex configuration/authentication are loaded normally. Each thread explicitly supplies cwd, sandbox, `approvalPolicy: on-request` and `approvalsReviewer: user`. `autonomy` currently selects only read-only/workspace-write sandbox; approval policy is not a user-configurable field yet. No blanket permission bypass is added.
+The Codex adapter converts the Session’s `permission_mode` into the sandbox, approval policy and reviewer for the native thread. See [Agent adapters](agents.md#permissions).
 
 Command, file-change and permission approvals plus structured user questions are supported. Persistent/session-wide grants are excluded; permission grants must match the requested profile and last only for the turn. Unknown provider requests receive an explicit unsupported-method error. Experimental capabilities are enabled for user-input callbacks; unsupported protocol versions fail visibly rather than falling back to `exec`.
 

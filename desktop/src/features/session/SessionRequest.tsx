@@ -1,8 +1,9 @@
 import React,{useId,useState} from 'react';
+import type {SessionReply} from './transcript';
 export type Question={id:string;header?:string;text:string;mode:'text'|'single'|'multiple';allow_text:boolean;secret:boolean;options:{id:string;label:string;description?:string;preview?:string|null}[]};
 export type Interaction={kind:'question';questions:Question[];blocking:boolean}|{kind:'approval';detail:unknown;actions:{id:string;label:string}[]};
 export type SessionRequestData={id:string;interaction:Interaction};
-export function SessionRequest({request,respond,busy,zh}:{request:SessionRequestData;respond:(r:SessionRequestData,v:unknown)=>void;busy:boolean;zh:boolean}){
+export function SessionRequest({request,respond,busy,zh}:{request:SessionRequestData;respond:(r:SessionRequestData,v:SessionReply)=>void;busy:boolean;zh:boolean}){
   const interaction=request.interaction,uid=useId();
   const [answers,setAnswers]=useState<Record<string,{option_ids:string[];text:string}>>({});
   if(!interaction)return null;

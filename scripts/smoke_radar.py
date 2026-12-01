@@ -100,7 +100,6 @@ with tempfile.TemporaryDirectory() as directory, ExitStack() as stack:
     assert {s['channel']:s['concurrency'] for s in radar('scanners')['scanners']} == dict.fromkeys(['feishu','gmail','imap','reddit','x'],2)
     assert radar('concurrency','imap','1')['concurrency'] == 1
     bound=group()
-    assert radar('feishu','inspiration')['id'] == bound
     assert group('oc_fixture') == bound
     additional=group('oc_second')
     assert additional != bound

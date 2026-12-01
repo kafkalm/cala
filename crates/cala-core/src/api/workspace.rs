@@ -113,6 +113,7 @@ pub(super) async fn topic(State(app): State<Arc<App>>, Json(body): Json<StartTop
 }
 
 #[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
 pub(super) struct StartTopic {
     #[serde(flatten)]
     topic: NewTopic,

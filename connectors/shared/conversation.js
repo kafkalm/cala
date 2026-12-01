@@ -179,14 +179,8 @@ export class Conversation {
     }
     if(draft.intent){
       const {host,project}=draft.intent;
-      if(!draft.topic){
-        const path=draft.start?'topics/start':'topics';
-        const response=await this.routes.write(host,path,{project_id:project,title:draft.title,orchestrate:!!draft.orchestrate,...(draft.resources?.length?{attachments:await this.upload(host,draft.resources)}:{})},[chat,id,'create']);
-        draft.topic=draft.start?response.topic.id:response.id;
-      }else if(draft.start){
-        // A draft saved by an older connector may already have a Topic.
-        await this.routes.write(host,'topics/'+draft.topic+'/run',{},[chat,id,'start']);
-      }
+      const path=draft.start?'topics/start':'topics';
+      await this.routes.write(host,path,{project_id:project,title:draft.title,orchestrate:!!draft.orchestrate,...(draft.resources?.length?{attachments:await this.upload(host,draft.resources)}:{})},[chat,id,'create']);
       draft.done=true;
       this.state.set(key,draft);
       return display(card(draft.title,draft.start?'已创建并开始':'已保存'));

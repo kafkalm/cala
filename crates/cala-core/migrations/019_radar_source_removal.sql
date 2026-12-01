@@ -1,1 +1,0 @@
-ALTER TABLE radar_sources ADD COLUMN removed INTEGER NOT NULL DEFAULT 0;

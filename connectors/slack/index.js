@@ -24,11 +24,6 @@ async function cala(path,...args){
 }
 const chat=new SlackChat(cala,app.client,state,installation,account);
 chat.connection={platform:'slack',account};
-for(const binding of state.get('channels')||[]){
-  const bound=(await cala('/v1/connectors/slack/bindings')).bindings;
-  if(!bound.some(b=>b.project_id===binding.project_id))await chat.bind(binding.project_id,binding.target);
-}
-state.set('channels',[]);
 app.event('app_mention',async({body,event})=>{
   if(body.team_id!==identity.team_id||event.user!==SLACK_OWNER_ID)return;
   const text=(event.text||'').replaceAll('<@'+identity.user_id+'>','').trim();

@@ -23,7 +23,7 @@ async function cala(path,body,method,key){
   if(path==='/v1/connectors/feishu/bindings' && !body)path+='?account='+encodeURIComponent(account);
   if(path==='/v1/connectors/feishu/bindings' && body)body={...body,account};
   const result=await host(path,body,method,key);
-  if(path==='/v1/snapshot')result.projects=result.projects.filter(p=>p.feishu_connections === undefined ? p.feishu_account===account : !p.feishu_connections || p.feishu_connections.includes(account));
+  if(path==='/v1/snapshot')result.projects=result.projects.filter(p=>!p.feishu_connections || p.feishu_connections.includes(account));
   return result;
 }
 const chat=new Chat(cala,feishu,state,env.FEISHU_APP_ID),base=new Base(feishu,cala,state,env.FEISHU_APP_ID);

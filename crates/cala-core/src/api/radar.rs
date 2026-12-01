@@ -9,6 +9,7 @@ pub(super) fn routes() -> Router<Arc<App>> {
             axum::routing::patch(set_concurrency),
         )
         .route("/v1/projects/{id}/radar", get(show).patch(configure))
+        .route("/v1/projects/{id}/radar/findings", get(findings))
         .route("/v1/projects/{id}/radar/start", post(start_radar))
         .route("/v1/projects/{id}/radar/stop", post(stop_radar))
         .route("/v1/projects/{id}/radar/sources", post(add))
@@ -77,8 +78,35 @@ async fn start_radar(State(app): State<Arc<App>>, Path(p): Path<String>) -> ApiR
 async fn stop_radar(State(app): State<Arc<App>>, Path(p): Path<String>) -> ApiResult {
     set_running(&app, &p, false)
 }
-async fn show(State(app): State<Arc<App>>, Path(p): Path<String>) -> ApiResult {
-    Ok(Json(crate::radar::snapshot(&app.db.0.lock().unwrap(), &p)?))
+#[derive(Deserialize)]
+struct SnapshotQuery {
+    #[serde(default = "include_findings")]
+    include_findings: bool,
+}
+fn include_findings() -> bool {
+    true
+}
+async fn show(
+    State(app): State<Arc<App>>,
+    Path(p): Path<String>,
+    Query(query): Query<SnapshotQuery>,
+) -> ApiResult {
+    Ok(Json(crate::radar::snapshot_options(
+        &app.db.0.lock().unwrap(),
+        &p,
+        query.include_findings,
+    )?))
+}
+async fn findings(
+    State(app): State<Arc<App>>,
+    Path(p): Path<String>,
+    Query(query): Query<crate::radar::browse::PageQuery>,
+) -> ApiResult {
+    Ok(Json(crate::radar::browse::findings(
+        &app.db.0.lock().unwrap(),
+        &p,
+        &query,
+    )?))
 }
 #[derive(Deserialize)]
 struct Settings {
@@ -108,7 +136,7 @@ async fn add(
         ("feishu", None) => {
             use rusqlite::OptionalExtension;
             let (chat,owner):(String,String)=conn.query_row(
-                "SELECT b.target,COALESCE(a.account,'default') FROM feishu_bindings b LEFT JOIN feishu_binding_accounts a ON a.kind=b.kind AND a.target=b.target WHERE b.project_id=? AND b.kind='chat'",
+                "SELECT b.target,a.account FROM feishu_bindings b JOIN feishu_binding_accounts a ON a.kind=b.kind AND a.target=b.target WHERE b.project_id=? AND b.kind='chat'",
                 [&p],|r|Ok((r.get(0)?,r.get(1)?))).optional().map_err(anyhow::Error::from)?
                 .ok_or_else(||invalid("Bind a Feishu project group first or specify its chat ID"))?;
             if s.account.as_ref().is_some_and(|id| id != &owner) {
@@ -222,10 +250,17 @@ async fn toggle(
     }
     Ok(Json(json!({"enabled":input.enabled})))
 }
-async fn evidence(State(app): State<Arc<App>>, Path((p, id)): Path<(String, String)>) -> ApiResult {
-    let c = app.db.0.lock().unwrap();
-    let rows=crate::radar::values(&c,"SELECT json_object('source_id',s.id,'source_kind',s.kind,'target',s.target,'external_id',e.external_id,'text',e.body,'url',e.url) FROM radar_evidence e JOIN radar_sources s ON s.id=e.source WHERE s.project=? AND e.finding=? ORDER BY e.rowid",[p,id])?;
-    Ok(Json(json!({"evidence":rows})))
+async fn evidence(
+    State(app): State<Arc<App>>,
+    Path((p, id)): Path<(String, String)>,
+    Query(query): Query<crate::radar::browse::PageQuery>,
+) -> ApiResult {
+    Ok(Json(crate::radar::browse::evidence(
+        &app.db.0.lock().unwrap(),
+        &p,
+        &id,
+        &query,
+    )?))
 }
 async fn start(State(app): State<Arc<App>>, Path((p, id)): Path<(String, String)>) -> ApiResult {
     Ok(Json(crate::commands::start_finding(&app, &p, &id, None)?))

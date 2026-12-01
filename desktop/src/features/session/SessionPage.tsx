@@ -1,7 +1,8 @@
+import type {SessionReply} from './transcript';
 import {useSendMode,useSessionQueue} from './SessionMessaging';
 import {SessionConfiguration} from './SessionConfiguration';
 import {SessionRequest} from './SessionRequest';
-import {PREVIEW_SESSION_ID,previewSessionEntries} from './previewSession';
+import {PREVIEW_SESSION_ID,previewQuestion,previewSessionEntries} from './previewSession';
 import React,{useCallback,useEffect,useMemo,useRef,useState} from 'react';
 import {X,ListPlus,CornerUpRight,ArrowUp,ChevronDown,Square,Terminal,Maximize2,Minimize2} from 'lucide-react';
 import type {Appearance} from '../../useAppearance';
@@ -50,8 +51,8 @@ export function SessionPage({appearance,topic,project,task,api,refresh,close,att
   const [busy,setBusy]=useState(false),[error,setError]=useState('');
   const [events,setEvents]=useState<SessionEvent[]>([]),[requests,setRequests]=useState<any[]>([]);
   const [local,setLocal]=useState<Record<string,ChatEntry[]>>(()=>window.calaSpaces?{}:JSON.parse(localStorage.getItem('cala.preview.chat.'+topic.id)||'{}'));
-  const [decisions,setDecisions]=useState<Record<string,string>>(()=>window.calaSpaces?{}:JSON.parse(localStorage.getItem('cala.preview.decisions.'+topic.id)||'{}'));
-  async function decide(text:string){setBusy(true);try{await api('reviewDemoTask',{topic:topic.id,id:task.id,decision:text});const next={...decisions,[task.id]:text};setDecisions(next);localStorage.setItem('cala.preview.decisions.'+topic.id,JSON.stringify(next));await refresh()}catch(e){setError(String(e))}finally{setBusy(false)}}
+  const [decisions,setDecisions]=useState<Record<string,SessionReply|null>>(()=>window.calaSpaces?{}:JSON.parse(localStorage.getItem('cala.preview.replies.'+topic.id)||'{}'));
+  async function decide(reply:SessionReply|null){setBusy(true);try{await api('reviewDemoTask',{topic:topic.id,id:task.id,reply});const next={...decisions,[task.id]:reply};setDecisions(next);localStorage.setItem('cala.preview.replies.'+topic.id,JSON.stringify(next));await refresh()}catch(e){setError(String(e))}finally{setBusy(false)}}
   const draftKey='cala.session.draft.'+(window.calaSpaces?'host.':'preview.')+(task?.id||topic.id);
   const [drafts,setDrafts]=useState<Record<string,string>>({});
   const draft=drafts[draftKey] ?? localStorage.getItem(draftKey) ?? '';
@@ -111,6 +112,8 @@ export function SessionPage({appearance,topic,project,task,api,refresh,close,att
     ...(demo.diffContext?[{id:'demo-diff',kind:'diff' as const,text:'',files:[{path:demo.diffContext,diff:(demo.diffBefore||'')+'\n'+(demo.diffAfter||'')}]}]:[]),
     ...(task.status==='completed'?[{id:'demo-image',kind:'image' as const,text:appearance.locale==='zh-CN'?'界面预览示例':'Workspace preview example',title:'workspace-preview.png',src:'./approved-board-web.png'},{id:'demo-report',kind:'file' as const,title:'preview-notes.md',text:'# '+task.title+'\n\n'+t('toolsSample')+'\n\n```text\n'+demoSession.logs.join('\n')+'\n```'}]:[])
   ]:[];
+  const review=decisions[task.id];
+  const reviewLabel=review?.kind==='approval'?t(review.action_id==='decline'?'chatDeclined':'chatApproved'):t('chatApproveChange');
   const status=task?t(task.status==='completed'?'boardDone':['needs_input','waiting_for_approval','failed','interrupted'].includes(task.status)?'boardNeedsYou':task.status==='queued'?'chatReady':'boardWorking'):t('chatReady');
   return <section ref={page} tabIndex={-1} className="session-page" data-expanded={expanded} aria-label={t('chatSession')} onKeyDown={e=>{if(e.key==='Escape' && !e.defaultPrevented && !(e.target as Element).closest('.base-popup') && !document.querySelector('[popover]:popover-open')&&!document.querySelector('dialog[open]')&&!document.querySelector('.base-dialog')){e.stopPropagation();void leave()}}}>
     <header className="session-header">
@@ -126,14 +129,14 @@ export function SessionPage({appearance,topic,project,task,api,refresh,close,att
 
     <div ref={scroller} className="session-scroll" onScroll={e=>{const el=e.currentTarget;stick.current=el.scrollHeight-el.scrollTop-el.clientHeight<80}}><div className="session-transcript">
       {demo&&demoSession&&<>
-        <SessionTranscript entries={walkthrough?previewSessionEntries(decisions[task.id]==='reset'?undefined:decisions[task.id]):demoEntries} agent={activeAgent} {...contentProps}/>
-        {walkthrough&&(decisions[task.id]&&decisions[task.id]!=='reset'?<div className="chat-approval"><button onClick={()=>void decide('reset')}>重置示例</button></div>:<SessionRequest zh={contentProps.zh} busy={busy} request={{id:'preview-question',interaction:{kind:'question',blocking:true,questions:[{id:'platforms',text:'这次优先验证哪些平台？',mode:'multiple',allow_text:true,secret:false,options:[{id:'desktop',label:'桌面 App'},{id:'web',label:'Web 预览'}]}]}}} respond={(_r,response)=>void decide(JSON.stringify(response))}/>)}
+        <SessionTranscript entries={walkthrough?previewSessionEntries(decisions[task.id]):demoEntries} agent={activeAgent} {...contentProps}/>
+        {walkthrough&&(decisions[task.id]?<div className="chat-approval"><button onClick={()=>void decide(null)}>重置示例</button></div>:<SessionRequest zh={contentProps.zh} busy={busy} request={previewQuestion} respond={(_r,response)=>void decide(response)}/>)}
         {demo.diffContext&&index===0&&<div tabIndex={-1} className="chat-approval chat-review">
-          <strong>{decisions[task!.id]||t('chatApproveChange')}</strong>
+          <strong>{reviewLabel}</strong>
           <div className="chat-diff"><div>{demo.diffContext}</div><pre className="diff-removed">{demo.diffBefore}</pre><pre className="diff-added">{demo.diffAfter}</pre></div>
-          {demo.column==='HITL'&&!decisions[task!.id]&&<div className="chat-review-actions"><button disabled={busy} onClick={()=>void decide(t('chatDeclined'))}>{t('chatDecline')}</button><button disabled={busy} onClick={()=>void decide(t('chatApproved'))}>{t('chatApprove')}</button></div>}
+          {demo.column==='HITL'&&!decisions[task!.id]&&<div className="chat-review-actions"><button disabled={busy} onClick={()=>void decide({kind:'approval',action_id:'decline'})}>{t('chatDecline')}</button><button disabled={busy} onClick={()=>void decide({kind:'approval',action_id:'accept'})}>{t('chatApprove')}</button></div>}
         </div>}
-        {!walkthrough&&demo.column==='HITL'&&index===0&&!demo.diffContext&&<div tabIndex={-1} className="chat-approval"><strong>{decisions[task!.id]||t('chatApproveChange')}</strong>{!decisions[task!.id]&&<div><button disabled={busy} onClick={()=>void decide(t('chatDeclined'))}>{t('chatDecline')}</button><button disabled={busy} onClick={()=>void decide(t('chatApproved'))}>{t('chatApprove')}</button></div>}</div>}
+        {!walkthrough&&demo.column==='HITL'&&index===0&&!demo.diffContext&&<div tabIndex={-1} className="chat-approval"><strong>{reviewLabel}</strong>{!decisions[task!.id]&&<div><button disabled={busy} onClick={()=>void decide({kind:'approval',action_id:'decline'})}>{t('chatDecline')}</button><button disabled={busy} onClick={()=>void decide({kind:'approval',action_id:'accept'})}>{t('chatApprove')}</button></div>}</div>}
       </>}
       <SessionTranscript entries={entries} agent={activeAgent} {...contentProps}/>
       {window.calaSpaces&&task?.status==='queued'&&<button className="chat-run" disabled={busy} onClick={()=>void run()}>{t('spaceRun')}</button>}

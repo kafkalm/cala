@@ -27,9 +27,7 @@ impl Repository<'_> {
             topic,
             title,
             prompt,
-            access,
-            reviewer: "user",
-            account: None,
+            permission_mode: access,
             agent: "codex",
             model: None,
             worktree: None,
@@ -79,14 +77,9 @@ impl Repository<'_> {
         let rows = stmt.query_map([space], Self::task_row)?;
         Ok(rows.collect::<rusqlite::Result<_>>()?)
     }
-    const TASK_SELECT: &'static str = "SELECT t.id,t.topic_id,t.title,t.prompt,t.status,t.autonomy,s.id,provider_id,s.active_turn_id,s.provider_name,e.model,e.worktree,COALESCE(root.task_id,(SELECT commander_id FROM delegations WHERE task_id=t.id AND rework=0 LIMIT 1),o.id),root.task_id IS NOT NULL OR COALESCE(o.worker=t.id,0),a.account,a.auto_switch,a.next_account,s.reviewer,s.next_config,s.effective_config,COALESCE(s.connection_id,CASE WHEN s.provider_name='codex' AND a.account!='default' THEN 'account-'||a.account ELSE 'native-'||s.provider_name END) FROM tasks t JOIN sessions s ON s.task_id=t.id JOIN task_accounts a ON a.task_id=t.id LEFT JOIN task_execution e ON e.task_id=t.id LEFT JOIN orchestrations o ON t.id=o.worker OR t.id=o.commander LEFT JOIN orchestration_roots root ON root.task_id=t.id";
+    const TASK_SELECT: &'static str = "SELECT t.id,t.topic_id,t.title,t.prompt,t.status,t.permission_mode,s.id,provider_id,s.active_turn_id,s.provider_name,e.model,e.worktree,COALESCE(root.task_id,(SELECT commander_id FROM delegations WHERE task_id=t.id AND rework=0 LIMIT 1)),root.task_id IS NOT NULL,a.account,a.auto_switch,a.next_account,s.next_config,s.effective_config,COALESCE(s.connection_id,CASE WHEN s.provider_name='codex' AND a.account!='default' THEN 'account-'||a.account ELSE 'native-'||s.provider_name END) FROM tasks t JOIN sessions s ON s.task_id=t.id JOIN task_accounts a ON a.task_id=t.id LEFT JOIN task_execution e ON e.task_id=t.id LEFT JOIN orchestration_roots root ON root.task_id=t.id";
     fn task_row(r: &rusqlite::Row<'_>) -> rusqlite::Result<super::Task> {
-        let access: String = r.get(5)?;
-        let mode = if access == "read-only" {
-            "ask_for_approval"
-        } else {
-            &access
-        };
+        let mode: String = r.get(5)?;
         Ok(super::Task {
             id: r.get(0)?,
             topic_id: r.get(1)?,
@@ -94,18 +87,17 @@ impl Repository<'_> {
             prompt: r.get(3)?,
             status: r.get(4)?,
             permission_mode: mode.to_owned(),
-            access: access.clone(),
             orchestration_id: r.get(12)?,
             orchestrate: r.get(13)?,
             worktree: r.get::<_, Option<String>>(11)?.map(Into::into),
             session: super::session::Session {
-                provider_id: r.get(20)?,
+                provider_id: r.get(19)?,
                 permission_mode: mode.to_owned(),
                 next_config: r
-                    .get::<_, Option<String>>(18)?
+                    .get::<_, Option<String>>(17)?
                     .and_then(|s| serde_json::from_str(&s).ok()),
                 effective_config: r
-                    .get::<_, Option<String>>(19)?
+                    .get::<_, Option<String>>(18)?
                     .and_then(|s| serde_json::from_str(&s).ok()),
                 account: r.get(14)?,
                 next_account: r.get(16)?,
@@ -228,36 +220,16 @@ impl Repository<'_> {
         status: &str,
         payload: &Value,
     ) -> Result<bool> {
-        tx.execute(
+        let settled = tx.execute(
             "UPDATE delegations SET state=?2,result=?3 WHERE task_id=?1 AND state='running'",
             params![id, status, payload.to_string()],
         )?;
-        crate::orchestration::advance(tx, id, status, payload)
+        Ok(settled > 0)
     }
 
     pub(crate) fn recover(&self) -> Result<()> {
         let mut conn = self.0.lock().unwrap();
         let tx = conn.transaction()?;
-        // Older hosts could cancel the quota timer without settling the worker receipt.
-        let cancelled = {
-            let mut q = tx.prepare("SELECT t.id FROM tasks t WHERE t.status='interrupted'
-                AND NOT EXISTS(SELECT 1 FROM quota_wait WHERE task_id=t.id)
-                AND (EXISTS(SELECT 1 FROM delegations WHERE task_id=t.id AND state='running')
-                     OR EXISTS(SELECT 1 FROM orchestrations WHERE dispatch=0 AND
-                        ((worker=t.id AND phase='executing') OR (commander=t.id AND phase IN ('planning','reviewing')))))")?;
-            let ids = q
-                .query_map([], |r| r.get::<_, String>(0))?
-                .collect::<rusqlite::Result<Vec<_>>>()?;
-            ids
-        };
-        for task in cancelled {
-            Self::settle_assignment(
-                &tx,
-                &task,
-                "interrupted",
-                &json!({"reason":"Quota resume was cancelled"}),
-            )?;
-        }
         // A write may have reached the old CLI before it died. Never replay its RPC.
         tx.execute("INSERT INTO events(task_id,kind,payload) SELECT task_id,'request.expired',json_object('id',id) FROM requests WHERE status='answering'", [])?;
         tx.execute(
@@ -313,36 +285,23 @@ impl Repository<'_> {
 }
 
 pub(crate) struct NewTask<'a> {
-    pub provider_id: Option<Option<&'a str>>,
+    pub provider_id: Option<&'a str>,
     pub topic: &'a str,
     pub title: &'a str,
     pub prompt: &'a str,
-    pub access: &'a str,
-    pub reviewer: &'a str,
-    pub account: Option<&'a str>,
+    pub permission_mode: &'a str,
     pub agent: &'a str,
     pub model: Option<&'a str>,
     pub worktree: Option<&'a std::path::Path>,
 }
 impl NewTask<'_> {
-    pub fn resolve_connection(&self, tx: &rusqlite::Transaction<'_>) -> Result<Option<String>> {
-        if let Some(selection) = self.provider_id {
-            let Some(id) = selection else {
-                return Ok(None);
-            };
-            anyhow::ensure!(
-                self.account.is_none(),
-                "Choose either account or provider_id"
-            );
+    pub fn resolve_connection(&self, tx: &rusqlite::Transaction<'_>) -> Result<String> {
+        if let Some(id) = self.provider_id {
             crate::model_providers::validate(tx, id, self.agent)?;
-            return Ok(Some(id.into()));
+            Ok(id.to_owned())
+        } else {
+            crate::model_providers::inherited(tx, self.topic, self.agent)
         }
-        if self.account.is_some() {
-            return Ok(None);
-        }
-        Ok(Some(crate::model_providers::inherited(
-            tx, self.topic, self.agent,
-        )?))
     }
     pub fn insert(&self, tx: &rusqlite::Transaction<'_>) -> Result<String> {
         let id = Uuid::new_v4().to_string();
@@ -350,21 +309,23 @@ impl NewTask<'_> {
 
         tx.execute(
             "INSERT INTO tasks VALUES (?1,?2,?3,?4,'queued',?5)",
-            params![id, self.topic, self.title, self.prompt, self.access],
+            params![
+                id,
+                self.topic,
+                self.title,
+                self.prompt,
+                self.permission_mode
+            ],
         )?;
         tx.execute(
-            "INSERT INTO sessions(id,task_id,provider_id,provider_name,reviewer,connection_id) VALUES (?1,?2,NULL,?3,?4,?5)",
-            params![Uuid::new_v4().to_string(), id, self.agent,self.reviewer,connection.as_deref().filter(|id| !crate::model_providers::native(id))],
+            "INSERT INTO sessions(id,task_id,provider_id,provider_name,connection_id) VALUES (?1,?2,NULL,?3,?4)",
+            params![Uuid::new_v4().to_string(), id, self.agent,(!crate::model_providers::native(&connection)).then_some(&connection)],
         )?;
         tx.execute(
             "INSERT INTO task_execution VALUES (?1,?2,?3)",
             params![id, self.model, self.worktree.map(|p| p.to_string_lossy())],
         )?;
-        if let Some(account) = connection
-            .as_deref()
-            .and_then(crate::model_providers::codex_account)
-            .or(self.account)
-        {
+        if let Some(account) = crate::model_providers::codex_account(&connection) {
             tx.execute(
                 "UPDATE task_accounts SET account=? WHERE task_id=?",
                 params![account, id],

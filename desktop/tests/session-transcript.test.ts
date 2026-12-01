@@ -20,8 +20,8 @@ test('Structured plans, patches, MCP images and approval receipts survive histor
   {method:'turn/diff/updated',params:{turnId:'t',diff:'diff --git a/a.ts b/a.ts\n--- a/a.ts\n+++ b/a.ts\n@@ -1 +1 @@\n-old\n+new'}},
   {method:'item/completed',params:{turnId:'t',item:{id:'shot',type:'mcpToolCall',tool:'screenshot',result:{content:[{type:'image',mimeType:'image/png',data:'abc'}]}}}},
  ]);
- list.push({id:4,task_id:'task',kind:'request.pending',payload:{id:'r',params:{command:'pnpm test'}}},{id:5,task_id:'task',kind:'request.answered',payload:{id:'r',response:{decision:'accept'}}});
- const rows=transcript(list,task);assert.equal(rows.find(r=>r.kind==='plan')?.steps?.[0].step,'Test');assert.equal(rows.find(r=>r.kind==='diff')?.files?.[0].path,'a.ts');assert.equal(rows.find(r=>r.kind==='image')?.src,'data:image/png;base64,abc');assert.equal(rows.find(r=>r.kind==='receipt')?.text,'pnpm test');
+ list.push({id:4,task_id:'task',kind:'request.pending',payload:{id:'r',interaction:{kind:'approval',actions:[{id:'a0',label:'Allow once'}]}}},{id:5,task_id:'task',kind:'request.answered',payload:{id:'r',reply:{kind:'approval',action_id:'a0'}}});
+ const rows=transcript(list,task);assert.equal(rows.find(r=>r.kind==='plan')?.steps?.[0].step,'Test');assert.equal(rows.find(r=>r.kind==='diff')?.files?.[0].path,'a.ts');assert.equal(rows.find(r=>r.kind==='image')?.src,'data:image/png;base64,abc');assert.equal(rows.find(r=>r.kind==='receipt')?.text,'Allow once');
 });
 test('Claude renders tool output, edits and final message without duplicate streamed text',()=>{
  const wrap=(event:any)=>({method:'claude/event',params:{turnId:'t',event}});
@@ -46,4 +46,15 @@ test('Turn patch replaces per-item patches without duplicate changes',()=>{
 test('Normalized question replies replay option labels and custom text without agent branching',()=>{
  const list:SessionEvent[]=[{id:1,task_id:'task',kind:'request.pending',payload:{id:'r',interaction:{kind:'question',questions:[{id:'q0',options:[{id:'o0',label:'Desktop'},{id:'o1',label:'Web'}]}]}}},{id:2,task_id:'task',kind:'request.answered',payload:{id:'r',reply:{kind:'question',answers:[{question_id:'q0',option_ids:['o0','o1'],text:'Mobile too'}]}}}];
  const receipt=transcript(list,task).find(r=>r.kind==='receipt');assert.equal(receipt?.text,'Desktop, Web, Mobile too');assert.equal(receipt?.status,'answered');
+});
+
+test('Private answers produce a receipt without displaying answer data',()=>{
+ const receipt=transcript([{id:1,task_id:'task',kind:'request.answered',payload:{id:'r',reply:null}}],task).find(entry=>entry.kind==='receipt')!;
+ assert.equal(receipt.text,'');assert.equal(receipt.status,'answered');
+});
+
+test('Preview and Host use the same option labels for question receipts',async()=>{
+ const {previewSessionEntries}=await import('../src/features/session/previewSession');
+ const entries=previewSessionEntries({kind:'question',answers:[{question_id:'platforms',option_ids:['desktop','web'],text:'Linux'}]});
+ assert.equal(entries.find(entry=>entry.kind==='receipt')?.text,'桌面 App, Web 预览, Linux');
 });

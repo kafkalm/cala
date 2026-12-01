@@ -122,7 +122,7 @@ async fn serve(
             .filter(|s| s.adapter == "openrouter")
             .map(|_| "openrouter/auto")
     });
-    let commander = task_data.orchestrate && app.db.root_flow(&task)?.is_some();
+    let commander = task_data.orchestrate;
     let bridge = crate::worker_tool::Bridge::start(app.clone(), task.clone(), commander).await?;
     let mut rpc = Agent::spawn(
         kind,
@@ -145,8 +145,8 @@ async fn serve(
     let (sandbox, policy, reviewer) = match sandbox.as_str() {
         "full_access" => ("danger-full-access", "never", "user"),
         "approve_for_me" => ("workspace-write", "on-request", "auto_review"),
-        "read-only" => ("read-only", "on-request", "user"),
-        _ => ("workspace-write", "on-request", "user"),
+        "ask_for_approval" => ("workspace-write", "on-request", "user"),
+        mode => bail!("Unknown permission mode: {mode}"),
     };
     let mut params =
         json!({"cwd":cwd,"sandbox":sandbox,"approvalPolicy":policy,"approvalsReviewer":reviewer});
@@ -176,10 +176,10 @@ async fn serve(
             ) && (reviewer == "user" || actual.is_some()),
             "Codex did not confirm the requested reviewer"
         );
-        let expected = match sandbox {
-            "danger-full-access" => "dangerFullAccess",
-            "workspace-write" => "workspaceWrite",
-            _ => "readOnly",
+        let expected = if sandbox == "danger-full-access" {
+            "dangerFullAccess"
+        } else {
+            "workspaceWrite"
         };
         let actual = result["sandbox"]["type"].as_str();
         anyhow::ensure!(
@@ -264,7 +264,7 @@ async fn serve(
                         if retired || crate::task::config::Config::current(&current)!=opened || current.session.native_session_id.as_deref()!=Some(&session.thread)
                             || current.session.provider_id.as_deref().filter(|id| !crate::model_providers::native(id)).map(|id|crate::model_providers::Service::load(&session.app,id,kind)).transpose()? != service {
                             session.rpc.terminate().await?;
-                            return Ok((project_dir.clone(),prompt,current.access,current.session.native_session_id));
+                            return Ok((project_dir.clone(),prompt,current.permission_mode,current.session.native_session_id));
                         }
                         session.start(prompt,commander).await
                     },
@@ -462,7 +462,7 @@ impl Session {
                     .pending
                     .get(&request)
                     .ok_or_else(|| client("Request already answered or expired"))?;
-                let public_reply = response.get("kind").and(Some(&response));
+                let public_reply = &response;
                 let response =
                     crate::agents::interaction::decode(&pending.method, &pending.params, &response)
                         .map_err(|e| client(&e.to_string()))?;
@@ -471,7 +471,7 @@ impl Session {
                         .map_err(|e| client(&e.to_string()))?;
                 let rpc_id = pending.rpc_id.clone();
                 let private = crate::agents::interaction::secret(&pending.method, &pending.params);
-                let public_reply = public_reply.filter(|_| !private);
+                let public_reply = (!private).then_some(public_reply);
                 let response = if private {
                     json!({"redacted":true})
                 } else {
@@ -489,7 +489,7 @@ impl Session {
                 self.app
                     .db
                     .tasks()
-                    .answered(&self.task, &request, &response, public_reply)?;
+                    .answered(&self.task, &request, public_reply)?;
                 self.pending.remove(&request);
                 if self.pending.is_empty() {
                     self.started = Some(Instant::now());

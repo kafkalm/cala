@@ -81,9 +81,7 @@ pub fn view(method: &str, p: &Value) -> Value {
 }
 /// Convert the public reply to the existing validated adapter input.
 pub fn decode(method: &str, p: &Value, reply: &Value) -> Result<Value> {
-    let Some(kind) = reply.get("kind") else {
-        return Ok(reply.clone());
-    };
+    let kind = reply.get("kind").context("Missing response kind")?;
     let form = view(method, p);
     ensure!(kind == &form["kind"], "Incorrect response kind");
     if kind == "approval" {
