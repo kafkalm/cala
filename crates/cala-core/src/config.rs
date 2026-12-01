@@ -57,6 +57,11 @@ pub fn load() -> Result<(Arc<App>, std::fs::File)> {
         shutdown,
         topic_start: Default::default(),
         sessions: Default::default(),
+        worktrees: Default::default(),
+        worktree_retention_days: std::env::var("CALA_WORKTREE_RETENTION_DAYS")
+            .unwrap_or_else(|_| "7".into())
+            .parse()
+            .context("CALA_WORKTREE_RETENTION_DAYS must be a positive whole number")?,
         slack: Default::default(),
         feishu: Default::default(),
     });

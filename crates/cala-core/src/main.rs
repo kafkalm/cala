@@ -43,6 +43,8 @@ pub struct App {
     shutdown: watch::Sender<bool>,
     topic_start: std::sync::Mutex<()>,
     sessions: crate::runtime::Sessions,
+    worktrees: worktree::Worktrees,
+    worktree_retention_days: std::num::NonZeroU32,
 }
 #[tokio::main]
 async fn main() -> Result<()> {
@@ -98,6 +100,7 @@ async fn main() -> Result<()> {
         app.data.display()
     );
     commands::resume_running(&app)?;
+    tokio::spawn(worktree::run_cleanup(app.clone()));
     tokio::spawn(radar::run(app.clone()));
     tokio::spawn(orchestration::run(app.clone()));
     axum::serve(listener, router)

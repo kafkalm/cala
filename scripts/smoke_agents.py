@@ -3,6 +3,7 @@
 import json
 import os
 from pathlib import Path
+import sqlite3
 import socket
 import subprocess
 import tempfile
@@ -284,6 +285,35 @@ print(json.dumps({'jsonrpc': '2.0', 'id': request['id'], 'result': {'tools': [{'
         assert request(route)['phase']=='running' and pending(waiting_id)
         answer(waiting_id,pending(waiting_id)[0]['id'],{'decision':'accept'})
         wait(managed['id'])
+
+        # Exercise the actual startup sweep on an aged, completed Topic and resume its Session.
+        stop()
+        env['GIT_COMMITTER_DATE']='2000-01-01T00:00:00Z'
+        start()
+        idle=request('/v1/topics/start',{'project_id':project['id'],'title':'Retain branch','prompt':'hello','worktree':True})
+        saved=wait(idle['task']['id'])
+        retained=Path(saved['worktree'])
+        (retained/'src'/'artifact.txt').write_text('keep this commit')
+        git('-C',str(retained),'add','src/artifact.txt')
+        subprocess.run(['git','-C',str(retained),'-c','user.name=Cala','-c','user.email=test@example.invalid','commit','-qm','fixture artifact'],env=env,check=True)
+        tip=git('-C',str(retained),'rev-parse','HEAD')
+        stop()
+        with sqlite3.connect(Path(tmp)/'data'/'cala.sqlite') as fixture_db:
+            fixture_db.execute("UPDATE topics SET worktree_activity_at=946684800000 WHERE id=?",(idle['topic']['id'],))
+        del env['GIT_COMMITTER_DATE']
+        start()
+        for _ in range(150):
+            if not retained.exists(): break
+            time.sleep(.03)
+        if retained.exists():
+            log.seek(0)
+            raise AssertionError((git('-C',str(retained),'status','--porcelain','--ignored'),git('-C',str(retained),'reflog','show','-1','--format=%H','HEAD'),log.read().decode()[-1800:]))
+        assert git('rev-parse','cala/'+idle['topic']['id'])==tip
+        request('/v1/tasks/'+saved['id']+'/reply',{'prompt':'continue'})
+        resumed=wait(saved['id'])
+        assert resumed['session']['native_session_id']==saved['session']['native_session_id']
+        assert git('-C',str(retained),'rev-parse','HEAD')==tip and (retained/'src'/'artifact.txt').read_text()=='keep this commit'
+        print('PASS: startup worktree collection, retained branch and session resume')
 
         # Opting in outside a repository reports the Git error, without invoking an agent.
         bad_topic=request('/v1/topics',{'project_id':'inspiration','title':'Non-repository','worktree':True})

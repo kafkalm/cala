@@ -1,0 +1,247 @@
+use super::{branch, git, Worktrees};
+use crate::{sqlite::Db, App};
+use anyhow::{Context, Result};
+use rusqlite::OptionalExtension;
+use std::{
+    path::{Path, PathBuf},
+    sync::Arc,
+    time::{Duration, SystemTime, UNIX_EPOCH},
+};
+
+const DAY_MS: i64 = 86_400_000;
+
+fn candidate(db: &Db, id: &str, cutoff: i64) -> Result<Option<String>> {
+    let c = db.0.lock().unwrap();
+    Ok(c.query_row("SELECT p.workdir FROM topics o JOIN topic_states s ON s.id=o.id
+        JOIN projects p ON p.id=o.project_id
+        WHERE o.id=?1 AND o.worktree AND s.status IN ('done','archived')
+        AND NOT EXISTS (SELECT 1 FROM tasks t WHERE t.topic_id=o.id AND t.status NOT IN ('completed','failed','interrupted'))
+        AND o.worktree_activity_at <= ?2",rusqlite::params![id,cutoff],|r|r.get(0)).optional()?)
+}
+
+async fn collect(db: &Db, worktrees: &Worktrees, tree: &Path, cutoff: i64) -> Result<bool> {
+    let id = tree
+        .file_name()
+        .and_then(|s| s.to_str())
+        .context("Invalid Topic worktree name")?;
+    let Some(project) = candidate(db, id, cutoff)? else {
+        return Ok(false);
+    };
+    let gate = worktrees.gate(tree);
+    let mut generation = gate.lock().await;
+    let top = git(tree, &["rev-parse", "--show-toplevel"]).await?;
+    if Path::new(&top).canonicalize()? != tree.canonicalize()? {
+        return Ok(false);
+    }
+    let reference = format!("refs/heads/{}", branch(tree)?);
+    if git(tree, &["rev-parse", "--symbolic-full-name", "HEAD"]).await? != reference {
+        return Ok(false);
+    }
+
+    // A user can commit or reset directly in this checkout after Cala finishes.
+    let recent = git(
+        tree,
+        &[
+            "reflog",
+            "show",
+            "-1",
+            "--format=%H",
+            &format!("--since=@{}", cutoff / 1000),
+            "HEAD",
+        ],
+    )
+    .await?;
+    if !recent.is_empty() {
+        return Ok(false);
+    }
+
+    let gitdir = PathBuf::from(git(tree, &["rev-parse", "--absolute-git-dir"]).await?);
+    for state in [
+        "MERGE_HEAD",
+        "CHERRY_PICK_HEAD",
+        "REVERT_HEAD",
+        "rebase-merge",
+        "rebase-apply",
+        "sequencer",
+        "BISECT_START",
+    ] {
+        if gitdir.join(state).try_exists()? {
+            return Ok(false);
+        }
+    }
+    // git status may suppress modified assume-unchanged and skip-worktree entries.
+    if git(tree, &["ls-files", "-v"]).await?.lines().any(|line| {
+        line.starts_with('S') || line.as_bytes().first().is_some_and(u8::is_ascii_lowercase)
+    }) {
+        return Ok(false);
+    }
+    if !git(
+        tree,
+        &[
+            "status",
+            "--porcelain=v1",
+            "--untracked-files=normal",
+            "--ignored",
+            "--ignore-submodules=none",
+        ],
+    )
+    .await?
+    .is_empty()
+    {
+        return Ok(false);
+    }
+    // A turn claimed during the Git checks wins. A later claimant waits on this
+    // gate and restores the retained branch before it starts its native process.
+    if candidate(db, id, cutoff)?.as_deref() != Some(project.as_str()) {
+        return Ok(false);
+    }
+    git(
+        Path::new(&project),
+        &["worktree", "remove", "--", tree.to_str().unwrap()],
+    )
+    .await?;
+    *generation += 1;
+    Ok(true)
+}
+
+async fn sweep(db: &Db, worktrees: &Worktrees, root: PathBuf, cutoff: i64) -> Result<()> {
+    let mut dirs = match tokio::fs::read_dir(root).await {
+        Ok(dirs) => dirs,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(()),
+        Err(e) => return Err(e.into()),
+    };
+    while let Some(entry) = dirs.next_entry().await? {
+        if entry.file_type().await?.is_dir() {
+            let path = entry.path();
+            if let Err(e) = collect(db, worktrees, &path, cutoff).await {
+                eprintln!("Worktree cleanup {}: {e}", path.display());
+            }
+        }
+    }
+    Ok(())
+}
+
+pub async fn run_cleanup(app: Arc<App>) {
+    let mut interval = tokio::time::interval(Duration::from_secs(3600));
+    interval.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+    let mut shutdown = app.shutdown.subscribe();
+    loop {
+        tokio::select! {
+            _=shutdown.wait_for(|v|*v)=>return,
+            _=interval.tick()=>{}
+        }
+        let now = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap_or_default()
+            .as_millis() as i64;
+        let cutoff = now - i64::from(app.worktree_retention_days.get()) * DAY_MS;
+        if let Err(e) = sweep(&app.db, &app.worktrees, app.data.join("worktrees"), cutoff).await {
+            eprintln!("Worktree cleanup: {e}");
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::topic::NewTopic;
+    use std::fs;
+
+    #[tokio::test]
+    async fn only_idle_clean_trees_retire_and_reopen_on_the_saved_branch() -> Result<()> {
+        let dir = tempfile::tempdir()?;
+        let repo = dir.path().join("repo");
+        fs::create_dir(&repo)?;
+        git(&repo, &["init"]).await?;
+        git(&repo, &["config", "user.email", "fixture@example.invalid"]).await?;
+        git(&repo, &["config", "user.name", "Fixture"]).await?;
+        fs::write(repo.join(".gitignore"), "private.txt\n")?;
+        fs::write(repo.join("tracked"), "base")?;
+        git(&repo, &["add", "."]).await?;
+        git(&repo, &["commit", "-m", "base"]).await?;
+        let db = Db::open(&dir.path().join("db"), dir.path())?;
+        let project = db.projects().project("work", &repo)?;
+        let topic = db.topics().draft(&NewTopic {
+            project_id: project.id,
+            title: "topic".into(),
+            worktree: Some(true),
+            ..Default::default()
+        })?;
+        let tree = dir.path().join("worktrees").join(&topic.id);
+        let trees = Worktrees::default();
+        let repo_s = repo.to_str().unwrap();
+        let (_, opened) = trees.prepare(repo_s, &tree).await?;
+        let task = db
+            .tasks()
+            .task(&topic.id, "T", "Work", "ask_for_approval")?;
+        db.tasks().claim(&task.id, None, false)?;
+        db.tasks()
+            .finish(&task.id, "completed", serde_json::json!({}))?;
+        let now = SystemTime::now().duration_since(UNIX_EPOCH)?.as_millis() as i64;
+        let later = now + DAY_MS;
+        assert!(!collect(&db, &trees, &tree, now - 7 * DAY_MS).await?);
+        db.0.lock().unwrap().execute(
+            "UPDATE topics SET worktree_activity_at=1 WHERE id=?",
+            [&topic.id],
+        )?;
+        // A recent manual commit keeps an otherwise stale Topic alive.
+        fs::write(tree.join("tracked"), "topic")?;
+        git(&tree, &["commit", "-am", "topic change"]).await?;
+        let tip = git(&tree, &["rev-parse", "HEAD"]).await?;
+        assert!(!collect(&db, &trees, &tree, now - 7 * DAY_MS).await?);
+        for file in ["private.txt", "untracked.txt", "tracked"] {
+            fs::write(tree.join(file), "local")?;
+            assert!(!collect(&db, &trees, &tree, later).await?);
+            assert_eq!(fs::read_to_string(tree.join(file))?, "local");
+            if file == "tracked" {
+                git(&tree, &["restore", file]).await?;
+            } else {
+                fs::remove_file(tree.join(file))?;
+            }
+        }
+        let archived = db.topics().set_archived(&topic.id, true)?.unwrap();
+        assert!(
+            !collect(
+                &db,
+                &trees,
+                &tree,
+                archived["archived_at"].as_i64().unwrap() - 1
+            )
+            .await?
+        );
+        // Queue cleanup behind the checkout lock, then let a Task claim the directory.
+        let gate = trees.gate(&tree);
+        let lock = gate.lock().await;
+        let cleanup = collect(&db, &trees, &tree, later);
+        tokio::pin!(cleanup);
+        tokio::select! {biased; r=&mut cleanup=>panic!("unexpected early collection: {r:?}"),_=tokio::task::yield_now()=>{}}
+        db.tasks().bind_native_session(&task.id, "thread")?;
+        db.tasks().claim(&task.id, Some("continue"), false)?;
+        drop(lock);
+        assert!(!cleanup.await?);
+        for status in ["queued", "needs_input", "waiting_for_approval"] {
+            db.0.lock().unwrap().execute(
+                "UPDATE tasks SET status=? WHERE id=?",
+                rusqlite::params![status, task.id],
+            )?;
+            assert!(!collect(&db, &trees, &tree, later).await?);
+        }
+        db.0.lock()
+            .unwrap()
+            .execute("UPDATE tasks SET status='completed' WHERE id=?", [&task.id])?;
+        git(&tree, &["switch", "--detach"]).await?;
+        assert!(!collect(&db, &trees, &tree, later).await?);
+        git(&tree, &["switch", &branch(&tree)?]).await?;
+        assert!(collect(&db, &trees, &tree, later).await?);
+        assert!(!tree.exists());
+        assert!(opened.retired().await);
+        assert_eq!(git(&repo, &["rev-parse", &branch(&tree)?]).await?, tip);
+        fs::write(repo.join("tracked"), "main ahead")?;
+        git(&repo, &["commit", "-am", "main change"]).await?;
+        let (_, restored) = trees.prepare(repo_s, &tree).await?;
+        assert!(!restored.retired().await);
+        assert_eq!(git(&tree, &["rev-parse", "HEAD"]).await?, tip);
+        assert_eq!(fs::read_to_string(tree.join("tracked"))?, "topic");
+        Ok(())
+    }
+}
