@@ -94,12 +94,18 @@ fn catalog(app: &App, agent: Option<&str>) -> Result<Vec<Value>, ApiError> {
     Ok(providers)
 }
 
-const USAGE_TTL: std::time::Duration = std::time::Duration::from_secs(30);
+const USAGE_TTL: std::time::Duration = std::time::Duration::from_secs(10 * 60);
 
 pub(crate) struct UsageSnapshot {
     refreshed: tokio::time::Instant,
     catalog: Vec<Value>,
     report: Value,
+}
+
+impl UsageSnapshot {
+    fn is_fresh(&self, catalog: &[Value]) -> bool {
+        self.refreshed.elapsed() < USAGE_TTL && self.catalog == catalog
+    }
 }
 
 /// Quota reads can start a native CLI, so only this explicit endpoint performs them.
@@ -109,7 +115,7 @@ pub(super) async fn usage(State(app): State<Arc<App>>) -> ApiResult {
     let mut cache = app.provider_usage.lock().await;
     let providers = catalog(&app, None)?;
     if let Some(hit) = cache.as_ref() {
-        if hit.refreshed.elapsed() < USAGE_TTL && hit.catalog == providers {
+        if hit.is_fresh(&providers) {
             return Ok(Json(hit.report.clone()));
         }
     }
@@ -461,6 +467,19 @@ pub(super) async fn remove(State(app): State<Arc<App>>, Path(id): Path<String>) 
 mod tests {
     use super::*;
     use axum::http::HeaderMap;
+
+    #[tokio::test(start_paused = true)]
+    async fn shared_usage_snapshot_expires_at_ten_minutes() {
+        let snapshot = UsageSnapshot {
+            refreshed: tokio::time::Instant::now(),
+            catalog: vec![],
+            report: Value::Null,
+        };
+        tokio::time::advance(std::time::Duration::from_secs(599)).await;
+        assert!(snapshot.is_fresh(&[]));
+        tokio::time::advance(std::time::Duration::from_secs(1)).await;
+        assert!(!snapshot.is_fresh(&[]));
+    }
 
     #[tokio::test]
     async fn verifies_before_create_and_rotation() {

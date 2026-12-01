@@ -91,11 +91,8 @@ def check(root):
         assert observed['status']=='observed' and observed['windows'][0]['used_percent']==75,observed
         identity.write_text('second@example.invalid')
         assert claude_quota()==observed
-        deadline=monotonic()+40
-        while claude_quota()['status']!='unavailable':
-            assert monotonic()<deadline, 'usage snapshot did not expire'
-            sleep(.25)
         api('/v1/providers/'+extra['id'],method='DELETE')
+        assert claude_quota()['status']=='unavailable'
         print('PASS: Claude reports observed subscription meters only for the same logged-in identity')
 
         fixed, automatic = task(False), task(True)
