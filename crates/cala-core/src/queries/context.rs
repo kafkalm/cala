@@ -113,7 +113,7 @@ impl Context {
                     }
                 }
             }
-            (AgentKind::Gemini | AgentKind::OpenCode, "acp/event") => {
+            (AgentKind::Gemini | AgentKind::OpenCode | AgentKind::Agy, "acp/event") => {
                 let event = &p["event"];
                 let update = &event["params"]["update"];
                 if event["method"] == "session/update" && update["sessionUpdate"] == "usage_update"
@@ -130,6 +130,17 @@ impl Context {
             _ => {}
         }
     }
+}
+
+fn remaining_percent(agent: AgentKind, used: u64, limit: u64) -> u64 {
+    // Codex TUI measures both the window and its occupancy above a 12k baseline.
+    let baseline = if agent == AgentKind::Codex { 12_000 } else { 0 };
+    let window = limit.saturating_sub(baseline);
+    if window == 0 {
+        return 0;
+    }
+    let left = window.saturating_sub(used.saturating_sub(baseline));
+    (left as f64 / window as f64 * 100.0).round() as u64
 }
 
 fn positive(v: &Value) -> Option<u64> {
@@ -173,7 +184,7 @@ impl Db {
             state
                 .sample
                 .as_ref()
-                .map(|s| json!({"used_tokens":s.used,"limit_tokens":s.limit}))
+                .map(|s| json!({"used_tokens":s.used,"limit_tokens":s.limit,"remaining_percent":s.limit.map(|limit| remaining_percent(agent,s.used,limit))}))
         } else {
             None
         };
@@ -186,6 +197,21 @@ impl Db {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn remaining_percentage_matches_the_agent_window() {
+        assert_eq!(remaining_percent(AgentKind::Codex, 32000, 200000), 89);
+        assert_eq!(remaining_percent(AgentKind::Codex, 100, 200000), 100);
+        for agent in [
+            AgentKind::Agy,
+            AgentKind::Claude,
+            AgentKind::Gemini,
+            AgentKind::OpenCode,
+        ] {
+            assert_eq!(remaining_percent(agent, 32000, 200000), 84);
+            assert_eq!(remaining_percent(agent, 210000, 200000), 0);
+        }
+    }
+
     #[test]
     fn context_follows_thread_compaction_and_survives_reopen() -> Result<()> {
         let dir = tempfile::tempdir()?;
@@ -205,7 +231,7 @@ mod tests {
             .event(&task, "agent.frame", frame("child", 999))?;
         assert_eq!(
             db.task_detail(&task)?["session"]["context_usage"],
-            json!({"used_tokens":60,"limit_tokens":1000})
+            json!({"used_tokens":60,"limit_tokens":1000,"remaining_percent":0})
         );
         db.tasks().event(&task,"agent.frame",json!({"method":"item/completed","params":{"threadId":"native","item":{"type":"contextCompaction"}}}))?;
         assert!(db.task_detail(&task)?["session"]["context_usage"].is_null());

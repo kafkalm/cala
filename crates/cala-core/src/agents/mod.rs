@@ -32,15 +32,24 @@ pub enum AgentKind {
     Claude,
     OpenCode,
     Gemini,
+    Agy,
 }
 impl AgentKind {
+    pub const ALL: [Self; 5] = [
+        Self::Codex,
+        Self::Claude,
+        Self::OpenCode,
+        Self::Gemini,
+        Self::Agy,
+    ];
     pub fn parse(name: &str) -> Result<Self> {
         match name {
             "codex" => Ok(Self::Codex),
             "claude" => Ok(Self::Claude),
             "opencode" => Ok(Self::OpenCode),
             "gemini" => Ok(Self::Gemini),
-            _ => bail!("Unknown agent; choose codex, claude, opencode, or gemini"),
+            "agy" => Ok(Self::Agy),
+            _ => bail!("Unknown agent: {name}"),
         }
     }
     pub fn name(self) -> &'static str {
@@ -49,6 +58,7 @@ impl AgentKind {
             Self::Claude => "claude",
             Self::OpenCode => "opencode",
             Self::Gemini => "gemini",
+            Self::Agy => "agy",
         }
     }
     pub fn default_mode(self) -> &'static str {
@@ -57,7 +67,7 @@ impl AgentKind {
     pub fn permission_modes(self) -> &'static [&'static str] {
         match self {
             Self::Codex | Self::Claude => &["ask_for_approval", "approve_for_me", "full_access"],
-            Self::OpenCode | Self::Gemini => &["ask_for_approval", "full_access"],
+            Self::OpenCode | Self::Gemini | Self::Agy => &["ask_for_approval", "full_access"],
         }
     }
     pub fn validate_mode(self, mode: &str) -> Result<()> {
@@ -69,7 +79,7 @@ impl AgentKind {
         Ok(())
     }
     pub fn capabilities(self) -> Value {
-        json!({"provider_kinds":if matches!(self,Self::Codex|Self::Claude){json!(["subscription","api"])}else{json!(["subscription"])}, "steer":self==Self::Codex,"interrupt":true,"approvals":true,"user_questions":matches!(self,Self::Codex|Self::Claude),"resume":if matches!(self,Self::OpenCode|Self::Gemini){"negotiated"}else{"supported"},"os_sandbox":self==Self::Codex,"permission_modes":self.permission_modes(),"model_catalog":matches!(self,Self::Codex|Self::Claude)})
+        json!({"provider_kinds":if matches!(self,Self::Codex|Self::Claude){json!(["subscription","api"])}else{json!(["subscription"])}, "steer":self==Self::Codex,"interrupt":true,"approvals":true,"user_questions":matches!(self,Self::Codex|Self::Claude),"resume":if self.protocol()==Protocol::Acp{"negotiated"}else{"supported"},"os_sandbox":self==Self::Codex,"permission_modes":self.permission_modes(),"model_catalog":matches!(self,Self::Codex|Self::Claude)})
     }
     fn protocol(self) -> Protocol {
         match self {
@@ -85,7 +95,7 @@ pub struct Agent {
     thread: String,
     turn: Option<String>,
     cwd: String,
-    load_session: bool,
+    restore_method: Option<&'static str>,
     image_prompt: bool,
     worker_tool: Option<Value>,
     mcp_servers: serde_json::Map<String, Value>,
@@ -159,6 +169,13 @@ impl Agent {
                 ));
                 vec!["acp".into()]
             }
+            AgentKind::Agy => {
+                let mut args = vec!["acp".into()];
+                if permission_mode == "full_access" {
+                    args.push("--dangerously-skip-permissions".into());
+                }
+                args
+            }
             AgentKind::Gemini => vec![
                 "--experimental-acp".into(),
                 "--approval-mode".into(),
@@ -216,7 +233,7 @@ impl Agent {
             thread,
             turn: None,
             cwd: cwd.into(),
-            load_session: false,
+            restore_method: None,
             image_prompt: false,
             worker_tool,
             mcp_servers,
@@ -229,7 +246,7 @@ impl Agent {
     pub fn capabilities(&self) -> Value {
         let mut value = self.kind.capabilities();
         if self.kind.protocol() == Protocol::Acp {
-            value["resume"] = json!(if self.load_session {
+            value["resume"] = json!(if self.restore_method.is_some() {
                 "supported"
             } else {
                 "unsupported"
@@ -250,19 +267,21 @@ impl Agent {
         match method {
             "initialize"=> {
                 let result=if acp {self.rpc.request("initialize",json!({"protocolVersion":1,"clientInfo":{"name":"cala","version":env!("CARGO_PKG_VERSION")},"clientCapabilities":{"fs":{"readTextFile":false,"writeTextFile":false},"terminal":false}})).await?} else {self.rpc.request("initialize",json!({"hooks":null})).await?};
-                if acp {anyhow::ensure!(result["protocolVersion"]==1,"Agent does not support ACP v1");self.image_prompt=result["agentCapabilities"]["promptCapabilities"]["image"]==true;self.load_session=result["agentCapabilities"]["loadSession"]==true;}
+                if acp {anyhow::ensure!(result["protocolVersion"]==1,"Agent does not support ACP v1");self.image_prompt=result["agentCapabilities"]["promptCapabilities"]["image"]==true;let caps=&result["agentCapabilities"];
+                    self.restore_method=if caps["sessionCapabilities"]["resume"].is_object(){Some("session/resume")}
+                        else if caps["loadSession"]==true{Some("session/load")}else{None};}
                 Ok(result)
             },
             "thread/start"|"thread/resume"=> {
                 if acp {
                     let resume=method=="thread/resume";
-                    if resume && !self.load_session {bail!("Agent did not advertise session/load; refusing to replace conversation history");}
+                    let method=if resume {self.restore_method.context("Agent did not advertise session/load or session/resume; refusing to replace conversation history")?}else{"session/new"};
                     let mut payload=json!({"cwd":self.cwd,"mcpServers":[]});
                     if let Some(tool)=&self.worker_tool{let mut server=tool.clone();server["name"]=json!("cala");server["env"]=json!([]);payload["mcpServers"]=json!([server]);}
                     if resume {payload["sessionId"]=params["threadId"].clone();}
-                    let mut result=self.rpc.request(if resume {"session/load"}else{"session/new"},payload).await?;
+                    let mut result=self.rpc.request(method,payload).await?;
                     self.thread=if resume {params["threadId"].as_str().context("Missing saved session")?.into()}else{result["sessionId"].as_str().context("Missing ACP session ID")?.into()};
-                    if let Some(model)=params["model"].as_str().filter(|_|self.kind==AgentKind::OpenCode) {
+                    if let Some(model)=params["model"].as_str().filter(|_|matches!(self.kind,AgentKind::OpenCode|AgentKind::Agy)) {
                         let option=result["configOptions"].as_array().and_then(|options|options.iter().find(|o|o["category"]=="model")).and_then(|o|o["id"].as_str());
                         if let Some(key)=option {
                             result=self.rpc.request("session/set_config_option",json!({"sessionId":self.thread,"configId":key,"value":model})).await?;

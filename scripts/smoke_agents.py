@@ -99,7 +99,9 @@ with tempfile.TemporaryDirectory(prefix='cala-test-') as tmp:
 
 
     peer=str(ROOT/'scripts/fixtures/other_agent.py')
-    env.update(CALA_CLAUDE_BIN=peer,CALA_OPENCODE_BIN=peer,CALA_GEMINI_BIN=peer)
+    agy = Path(tmp)/"agy"
+    agy.symlink_to(peer)
+    env.update(CALA_AGY_BIN=str(agy),CALA_CLAUDE_BIN=peer,CALA_OPENCODE_BIN=peer,CALA_GEMINI_BIN=peer)
     driver = Path(tmp) / 'cua-driver fixture'
     driver.write_text("""#!/usr/bin/env python3
 import json, sys
@@ -331,12 +333,12 @@ print(json.dumps({'jsonrpc': '2.0', 'id': request['id'], 'result': {'tools': [{'
         request('/v1/projects/inspiration',{'default_worktree':True},method='PATCH',status=400)
         print('PASS: model selection, commander delegation and review, isolated Git worktrees, resume')
         caps=request('/v1/agents')['agents']
-        assert {p['id'] for p in caps}=={'codex','claude','opencode','gemini'}
+        assert {p['id'] for p in caps}=={'codex','claude','opencode','gemini','agy'}
         assert all(not p['capabilities']['steer'] for p in caps if p['id']!='codex')
         topic_id=request('/v1/topics',{'project_id':'inspiration','title':'Adapters'})['id']
-        for agent in ('codex','claude','opencode','gemini'):
+        for agent in ('codex','claude','opencode','gemini','agy'):
             context_task=create(agent,'context sample')
-            assert wait(context_task)['session']['context_usage']=={'used_tokens':230,'limit_tokens':8192}, agent
+            assert wait(context_task)['session']['context_usage']=={'used_tokens':230,'limit_tokens':8192,'remaining_percent':0 if agent=='codex' else 97}, agent
 
         request('/v1/tasks',{'topic_id':topic_id,'title':'bad','prompt':'bad','agent':'unknown'},status=400)
         # Replace a live Codex at approval, then switch back after a Core restart.
@@ -384,7 +386,7 @@ print(json.dumps({'jsonrpc': '2.0', 'id': request['id'], 'result': {'tools': [{'
                 task=request('/v1/tasks',payload)
                 request('/v1/tasks/'+task['id']+'/run',{})
                 assert wait(task['id'])['session']['effective_config']['permission_mode']==mode
-        for provider in ['claude','opencode','gemini']:
+        for provider in ['claude','opencode','gemini','agy']:
             request('/v1/tasks',{'topic_id':topic_id,'title':'bad','prompt':'bad','agent':provider,'access':'read-only'},status=422)
             tid=create(provider,'hello')
             first=wait(tid)

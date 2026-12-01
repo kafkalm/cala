@@ -10,6 +10,7 @@ import time
 sys.dont_write_bytecode = True
 from delegation import check_driver, exercise, radar_decision
 server=None
+agy=os.path.basename(sys.argv[0])=='agy'
 args=sys.argv[1:]
 model=None
 if '--model' in args:
@@ -45,8 +46,9 @@ if claude:
     assert '--permission-prompt-tool' in args and 'stdio' in args
     session=next(a.split('=',1)[1] for a in args if a.startswith(('--session-id=','--resume=')))
 else:
-    assert args in (['acp'],['--experimental-acp','--approval-mode','default'],['--experimental-acp','--approval-mode','yolo'])
-    if args==['acp']: assert json.loads(os.environ['OPENCODE_CONFIG_CONTENT'])['permission'] in ('ask','allow')
+    assert args in (['acp'],['acp','--dangerously-skip-permissions'],['--experimental-acp','--approval-mode','default'],['--experimental-acp','--approval-mode','yolo'])
+    if agy: assert args in (['acp'],['acp','--dangerously-skip-permissions'])
+    elif args==['acp']: assert json.loads(os.environ['OPENCODE_CONFIG_CONTENT'])['permission'] in ('ask','allow')
     session=None
 writer=threading.Lock()
 active=None
@@ -87,8 +89,9 @@ for line in sys.stdin:
         if claude:reply(req,{'commands':[],**fixture_account()})
         else:
             assert req['params']['protocolVersion']==1
-            reply(req,{'protocolVersion':1,'agentCapabilities':{'promptCapabilities':{'image':args==['acp']},'loadSession':os.environ.get('CALA_TEST_NO_LOAD')!='1'},'authMethods':[]})
-    elif method in ('session/new','session/load'):
+            reply(req,{'protocolVersion':1,'agentCapabilities':{'promptCapabilities':{'image':args==['acp']},'sessionCapabilities':{'resume':{}} if agy else {},'loadSession':not agy and os.environ.get('CALA_TEST_NO_LOAD')!='1'},'authMethods':[]})
+    elif method in ('session/new','session/load','session/resume'):
+        if agy: assert method!='session/load'
         server=next(iter(req['params']['mcpServers']),None)
         session=req['params'].get('sessionId',str(uuid.uuid4()))
         if method=='session/load':
