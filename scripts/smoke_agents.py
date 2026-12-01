@@ -32,8 +32,9 @@ with tempfile.TemporaryDirectory(prefix='cala-test-') as tmp:
     process = None
     log = tempfile.TemporaryFile()
 
-    def request(path, body=None, status=200, token=TOKEN, method=None):
+    def request(path, body=None, status=200, token=TOKEN, method=None,key=None):
         headers = {'Content-Type': 'application/json'}
+        if key: headers["Idempotency-Key"]=key
         if token:
             headers['Authorization'] = f'Bearer {token}'
         req = urllib.request.Request(base+path, data=None if body is None and method!="PUT" else json.dumps(body).encode(), headers=headers, method=method)
@@ -542,6 +543,49 @@ print(json.dumps({'jsonrpc': '2.0', 'id': request['id'], 'result': {'tools': [{'
         recovered=wait(tid,'failed')['session']
         assert recovered['id']==original['id'] and recovered['native_session_id']==original['native_session_id']
         print('PASS: unsupported ACP resume preserves identity and refuses new history')
+        def compact_path(tid): return '/v1/tasks/'+tid+'/session/compact'
+        def submit(tid,expected=200):
+            return request(compact_path(tid),{},status=expected,key=str(uuid.uuid4()))
+        def compact_done(tid):
+            for _ in range(200):
+                state=request(compact_path(tid))
+                if state['operation']['status']!='running': return state['operation']
+                time.sleep(.02)
+            raise AssertionError('compaction hung')
+
+        assert submit(create('agy','hello'),409)['error']=='unsupported'
+        tid=create('codex','question')
+        wait(tid,'needs_input')
+        before=pending(tid)
+        assert submit(tid,409)['error']=='waiting_for_user' and pending(tid)==before
+        tid=create('codex','hold')
+        active(tid)
+        assert submit(tid,409)['error']=='running'
+        request('/v1/tasks/'+tid+'/interrupt',{})
+        tid=create('codex','context sample')
+        wait(tid)
+        path=compact_path(tid)
+        assert request(path)['can_compact']
+        key=str(uuid.uuid4())
+        accepted=request(path,{},key=key)
+        assert accepted['status']=='running' and request(path,{},key=key)==accepted
+        assert submit(tid,409)['error']=='compacting'
+        request('/v1/tasks/'+tid+'/reply',{'prompt':'busy'},status=409)
+        op=compact_done(tid)
+        assert op['id']==key and op['status']=='succeeded'
+        assert request(path,{},key=key)==accepted and request(path)['operation']==op
+        assert wait(tid)['session']['context_usage'] is None
+        failed=create('codex','fail compact')
+        wait(failed)
+        submit(failed)
+        assert compact_done(failed)['error']=='fixture failure'
+        assert wait(failed)['status']=='completed'
+        submit(tid)
+        process.kill(); process.wait(timeout=5); start()
+        state=request(path)
+        assert state['operation']['status']=='failed' and state['reason']=='session_offline', state
+        print('PASS: native compact, idempotency, busy and approval gates, session state and crash recovery')
+
     finally:
         if process and process.poll() is None:
             process.terminate()

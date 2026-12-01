@@ -94,17 +94,51 @@ pub(super) async fn agents() -> Json<Value> {
 }
 
 pub(super) async fn get_task(State(app): State<Arc<App>>, Path(id): Path<String>) -> ApiResult {
-    app.db.task_detail(&id).map(Json).map_err(|e| {
-        let status = if matches!(
-            e.downcast_ref::<rusqlite::Error>(),
-            Some(rusqlite::Error::QueryReturnedNoRows)
-        ) {
-            StatusCode::NOT_FOUND
-        } else {
-            StatusCode::INTERNAL_SERVER_ERROR
-        };
-        ApiError(status, e.to_string())
-    })
+    app.db.task_detail(&id).map(Json).map_err(task_query_error)
+}
+fn task_query_error(err: anyhow::Error) -> ApiError {
+    if matches!(
+        err.downcast_ref::<rusqlite::Error>(),
+        Some(rusqlite::Error::QueryReturnedNoRows)
+    ) {
+        ApiError(StatusCode::NOT_FOUND, "Task not found".into())
+    } else {
+        peers::internal(err)
+    }
+}
+pub(super) async fn compact_state(
+    State(app): State<Arc<App>>,
+    Path(id): Path<String>,
+) -> ApiResult {
+    let sessions = app.sessions.lock().unwrap();
+    crate::task::compact::view(&app.db.0.lock().unwrap(), &id, sessions.contains_key(&id))
+        .map(Json)
+        .map_err(task_query_error)
+}
+pub(super) async fn compact(
+    State(app): State<Arc<App>>,
+    Path(id): Path<String>,
+    headers: axum::http::HeaderMap,
+) -> ApiResult {
+    let key = super::receipts::key(&headers)?;
+    let sessions = app.sessions.lock().unwrap();
+    let sender = sessions.get(&id);
+    let c = app.db.0.lock().unwrap();
+    let state = crate::task::compact::view(&c, &id, sender.is_some()).map_err(task_query_error)?;
+    if let Some(reason) = state["reason"].as_str() {
+        return Err(ApiError(StatusCode::CONFLICT, reason.into()));
+    }
+    let slot = sender
+        .unwrap()
+        .try_reserve()
+        .map_err(|_| ApiError(StatusCode::CONFLICT, "session_busy".into()))?;
+    let op = json!({"id":key,"status":"running","error":null});
+    crate::task::compact::record(&c, &id, &op)?;
+    slot.send(crate::runtime::Control {
+        action: Action::Compact(key),
+        reply: None,
+    });
+    Ok(Json(op))
 }
 pub(super) async fn start(State(app): State<Arc<App>>, Path(id): Path<String>) -> ApiResult {
     Ok(Json(launch(app, id, None)?))

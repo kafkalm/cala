@@ -39,7 +39,11 @@ impl Context {
             }
             return;
         }
-        if kind == "turn.started" {
+        if kind == "session.compact.clear" && data["thread_id"] == self.thread {
+            self.sample = None;
+            return;
+        }
+        if matches!(kind, "turn.started" | "session.compact.turn") {
             if data["thread_id"] == self.thread {
                 self.observe_model(data["model"].as_str());
                 self.turn = data["turn_id"].as_str().map(String::from);
@@ -167,7 +171,7 @@ impl Db {
                 |r| r.get(0),
             )?;
             if latest > state.cursor {
-                let mut stmt=c.prepare_cached("SELECT kind,payload FROM events WHERE task_id=?1 AND id>?2 AND (kind IN ('session.ready','turn.started') OR (kind='agent.frame' AND (
+                let mut stmt=c.prepare_cached("SELECT kind,payload FROM events WHERE task_id=?1 AND id>?2 AND (kind IN ('session.ready','turn.started','session.compact.turn','session.compact.clear') OR (kind='agent.frame' AND (
                     payload->>'$.method' IN ('thread/tokenUsage/updated','thread/compacted','model/rerouted','thread/settings/updated') OR
                     (payload->>'$.method'='item/completed' AND payload->>'$.params.item.type'='contextCompaction') OR
                     (payload->>'$.method'='turn/completed' AND payload->>'$.params.turn.error.type'='result') OR

@@ -79,7 +79,7 @@ impl AgentKind {
         Ok(())
     }
     pub fn capabilities(self) -> Value {
-        json!({"provider_kinds":if matches!(self,Self::Codex|Self::Claude){json!(["subscription","api"])}else{json!(["subscription"])}, "steer":self==Self::Codex,"interrupt":true,"approvals":true,"user_questions":matches!(self,Self::Codex|Self::Claude),"resume":if self.protocol()==Protocol::Acp{"negotiated"}else{"supported"},"os_sandbox":self==Self::Codex,"permission_modes":self.permission_modes(),"model_catalog":matches!(self,Self::Codex|Self::Claude)})
+        json!({"manual_compact":self==Self::Codex,"provider_kinds":if matches!(self,Self::Codex|Self::Claude){json!(["subscription","api"])}else{json!(["subscription"])}, "steer":self==Self::Codex,"interrupt":true,"approvals":true,"user_questions":matches!(self,Self::Codex|Self::Claude),"resume":if self.protocol()==Protocol::Acp{"negotiated"}else{"supported"},"os_sandbox":self==Self::Codex,"permission_modes":self.permission_modes(),"model_catalog":matches!(self,Self::Codex|Self::Claude)})
     }
     fn protocol(self) -> Protocol {
         match self {

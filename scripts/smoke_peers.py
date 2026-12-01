@@ -184,6 +184,14 @@ def exercise(tmp, stack):
             break
         time.sleep(.04)
     assert mini.request('/v1/tasks/'+task['id'])['status'] == 'completed'
+    compact_path=path+'/session/compact'
+    assert book.request(compact_path)['can_compact']
+    op=book.request(compact_path,{},str(uuid.uuid4()))
+    for _ in range(80):
+        state=book.request(compact_path)
+        if state['operation']['status']!='running': break
+        time.sleep(.03)
+    assert state['operation']['status']=='succeeded' and state['operation']['id']==op['id']
     agents = book.request(prefix+'/agents')['agents']
     assert next(a for a in agents if a['id']=='codex')['capabilities']['provider_kinds']==['subscription','api']
     assert book.request(prefix+'/providers?agent=claude')['providers'][0]['id']=='native-claude'

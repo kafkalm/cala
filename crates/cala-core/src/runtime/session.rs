@@ -14,6 +14,7 @@ use tokio::sync::{mpsc, oneshot, watch};
 
 pub type Sessions = Mutex<HashMap<String, mpsc::Sender<Control>>>;
 pub enum Action {
+    Compact(String),
     Start(String),
     Switch(crate::task::handoff::Switch),
     Steer {
@@ -75,6 +76,13 @@ pub async fn run(
     // Match launch's lock order; no new claim can race this runtime's final state write.
     let mut sessions = app.sessions.lock().unwrap();
     sessions.remove(&task);
+    if let Err(e) = crate::task::compact::fail_pending(
+        &app.db.0.lock().unwrap(),
+        &task,
+        "Session closed before compaction was confirmed",
+    ) {
+        eprintln!("Cannot settle compaction: {e}");
+    }
     if let Err(error) = app.db.tasks().abort_pending_switch(&task) {
         eprintln!("Cannot settle agent switch: {error}");
     }
@@ -303,6 +311,64 @@ fn quota_rejection(provider: AgentKind, error: &anyhow::Error) -> bool {
         })
 }
 impl Session {
+    async fn compact(&mut self) -> Result<()> {
+        anyhow::ensure!(
+            self.rpc.kind == AgentKind::Codex && self.turn.is_none() && self.pending.is_empty(),
+            "Session is busy"
+        );
+        self.rpc
+            .request("thread/compact/start", json!({"threadId":self.thread}))
+            .await?;
+        let mut turn = None;
+        let mut cleared = false;
+        loop {
+            let frame = self.rpc.next().await?;
+            let p = &frame["params"];
+            if p["threadId"] == self.thread {
+                match frame["method"].as_str() {
+                    Some("turn/started") if turn.is_none() => {
+                        let id = p["turn"]["id"]
+                            .as_str()
+                            .context("Missing compaction turn ID")?;
+                        self.app.db.tasks().event(
+                            &self.task,
+                            "session.compact.turn",
+                            json!({"thread_id":self.thread,"turn_id":id}),
+                        )?;
+                        turn = Some(id.to_owned());
+                    }
+                    Some("item/completed" | "thread/compacted")
+                        if turn.is_some() && p["turnId"].as_str() == turn.as_deref() =>
+                    {
+                        cleared |= frame["method"] == "thread/compacted"
+                            || p["item"]["type"] == "contextCompaction";
+                    }
+                    Some("turn/completed")
+                        if turn.is_some() && p["turn"]["id"].as_str() == turn.as_deref() =>
+                    {
+                        self.frame(frame.clone()).await?;
+                        if p["turn"]["status"] != "completed" {
+                            return Err(client(
+                                p["turn"]["error"]["message"]
+                                    .as_str()
+                                    .unwrap_or("Compaction did not complete"),
+                            ));
+                        }
+                        if !cleared {
+                            self.app.db.tasks().event(
+                                &self.task,
+                                "session.compact.clear",
+                                json!({"thread_id":self.thread}),
+                            )?;
+                        }
+                        return Ok(());
+                    }
+                    _ => {}
+                }
+            }
+            self.frame(frame).await?;
+        }
+    }
     async fn usage_limit(
         &mut self,
         exhausted: &mut HashMap<String, Option<i64>>,
@@ -423,6 +489,23 @@ impl Session {
                 self.summary.clear();
                 self.started = Some(Instant::now());
                 Ok(result)
+            }
+            Action::Compact(id) => {
+                let timeout = Duration::from_secs(self.app.timeout);
+                let result = tokio::time::timeout(timeout, self.compact())
+                    .await
+                    .map_err(|_| anyhow!("Compaction timed out before completion was confirmed"))
+                    .and_then(|r| r);
+                let op = match &result {
+                    Ok(()) => json!({"id":id,"status":"succeeded","error":null}),
+                    Err(e) => json!({"id":id,"status":"failed","error":e.to_string()}),
+                };
+                self.app
+                    .db
+                    .tasks()
+                    .event(&self.task, "session.compact", op.clone())?;
+                result?;
+                Ok(op)
             }
             Action::Steer { prompt, expected } => {
                 let turn = self

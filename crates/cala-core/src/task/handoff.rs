@@ -36,6 +36,7 @@ impl Repository<'_> {
             ensure!((provider,model,prompt,provider_id)==(change.agent.clone(),change.model.clone(),change.prompt.clone(),change.provider_id.clone()), "request_id already used for a different switch");
             return Ok(false);
         }
+        super::compact::ensure_idle(&c, id)?;
         let task = Self::task_on(&c, id)?;
         if let Some(id) = &change.provider_id {
             crate::model_providers::validate(&c, id, &change.agent)?;
