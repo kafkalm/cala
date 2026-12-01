@@ -89,6 +89,11 @@ for line in sys.stdin:
             assert '"decision":"decline"' in prompt and '"decision":"accept"' in prompt
         if prompt.startswith('Cala host restarted.') and 'Original turn request:\nquestion' in prompt:
             assert 'Human response to item/tool/requestUserInput' in prompt and 'Blue' in prompt
+        if prompt.startswith('fixture-attachment'):
+            [_,image]=params['input']
+            assert image['type']=='localImage'
+            with open(image['path'],'rb') as handle:
+                assert handle.read()==b'fixture-pixels'*15000
         if prompt.startswith('Triage product feedback'):
             assert not server
             complete(turn,text=radar_decision(prompt,model,'codex'))

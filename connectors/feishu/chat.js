@@ -3,6 +3,15 @@ import {randomUUID} from 'node:crypto';
 const bindings='/v1/connectors/feishu/bindings';
 export class Chat extends Conversation {
   constructor(cala,feishu,state,installation='feishu'){super(cala,state,installation);this.feishu=feishu}
+  async upload(host,resources){
+    const result=[];
+    for(const resource of resources){
+      const data=await this.feishu.resource(resource);
+      const name=resource.name||('image.'+(data[0]===0xff?'jpg':data.toString('ascii',0,4)==='RIFF'?'webp':data.toString('ascii',0,3)==='GIF'?'gif':'png'));
+      result.push(await this.routes.write(host,'attachments',{name,data:data.toString('base64')},[resource.message,resource.key]));
+    }
+    return result;
+  }
   async show(chat,key,content,ref={},parent){
     key='card:'+chat+':'+key;
     const old=this.state.get(key);

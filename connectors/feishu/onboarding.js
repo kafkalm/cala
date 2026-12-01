@@ -9,7 +9,7 @@ import {clients} from './client.js';
 
 const subscriptions=['im.chat.member.bot.added_v1','im.message.receive_v1','drive.file.bitable_record_changed_v1'];
 const basicScopes={
-  tenant:['application:application:self_manage','im:chat.members:bot_access','im:message.group_at_msg:readonly','im:message:send_as_bot','im:message:update','docs:event:subscribe','base:table:create','base:table:read','base:field:read','base:view:read','base:view:write_only','base:record:create','base:record:read','base:record:retrieve','base:record:update'],
+  tenant:['application:application:self_manage','im:chat.members:bot_access','im:message.group_at_msg:readonly','im:resource','im:message:send_as_bot','im:message:update','docs:event:subscribe','base:table:create','base:table:read','base:field:read','base:view:read','base:view:write_only','base:record:create','base:record:read','base:record:retrieve','base:record:update'],
   user:['base:record:read']
 };
 

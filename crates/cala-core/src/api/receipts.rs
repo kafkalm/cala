@@ -106,7 +106,16 @@ pub(super) async fn record(
     let id = key(req.headers())?;
     let (mut parts, body) = req.into_parts();
     parts.extensions.insert(OperationId(id.clone()));
-    let body = to_bytes(body, 128 * 1024).await.map_err(|_| {
+    let body = to_bytes(
+        body,
+        if parts.uri.path() == "/v1/attachments" {
+            crate::attachments::BODY_LIMIT
+        } else {
+            128 * 1024
+        },
+    )
+    .await
+    .map_err(|_| {
         ApiError(
             StatusCode::PAYLOAD_TOO_LARGE,
             "Request body too large".into(),

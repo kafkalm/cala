@@ -270,7 +270,8 @@ with tempfile.TemporaryDirectory(prefix='cala-test-') as tmp:
             tid=create(provider,'hello')
             first=wait(tid)
             identity=first['session']
-            request('/v1/tasks/'+tid+'/reply',{'prompt':'hello again'})
+            media=request('/v1/attachments',{'name':'input.png','data':'dGVzdA=='})
+            request('/v1/tasks/'+tid+'/reply',{'prompt':'fixture-media','attachments':[media]})
             assert wait(tid)['session']==identity
             initial_events=request('/v1/events?after=0')['events']
             assert sum(e['task_id']==tid and e['kind']=='session.ready' for e in initial_events)==1

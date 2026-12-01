@@ -333,7 +333,7 @@ impl Session {
                     .rpc
                     .request(
                         "turn/start",
-                        json!({"threadId":self.thread,"input":input(&prompt)}),
+                        json!({"threadId":self.thread,"input":crate::attachments::input(&self.app.data,&prompt)}),
                     )
                     .await?;
                 let turn = result["turn"]["id"]
@@ -360,7 +360,7 @@ impl Session {
                 if expected.as_ref().is_some_and(|id| id != &turn) {
                     return Err(client("Active turn changed; refresh before steering"));
                 }
-                let result=self.rpc.request("turn/steer",json!({"threadId":self.thread,"expectedTurnId":turn,"input":input(&prompt)})).await?;
+                let result=self.rpc.request("turn/steer",json!({"threadId":self.thread,"expectedTurnId":turn,"input":crate::attachments::input(&self.app.data,&prompt)})).await?;
                 self.app.db.tasks().event(
                     &self.task,
                     "message.steered",
@@ -519,9 +519,6 @@ impl Session {
         }
         Ok(())
     }
-}
-fn input(prompt: &str) -> Value {
-    json!([{"type":"text","text":prompt,"text_elements":[]}])
 }
 #[derive(Debug)]
 struct ClientError(String);

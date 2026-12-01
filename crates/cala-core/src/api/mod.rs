@@ -20,10 +20,12 @@ mod feishu;
 mod orchestrations;
 mod pairing;
 mod peers;
+pub(crate) mod ports;
+mod preview;
 mod radar;
 mod receipts;
 mod slack_bindings;
-mod tasks;
+pub(crate) mod tasks;
 mod workspace;
 use crate::commands::{command, launch};
 use events::*;
@@ -56,6 +58,10 @@ pub fn router(app: Arc<App>) -> Router {
             get(feishu::status)
                 .post(feishu::connect)
                 .delete(feishu::stop),
+        )
+        .route(
+            "/v1/attachments",
+            post(preview::upload).layer(DefaultBodyLimit::max(crate::attachments::BODY_LIMIT)),
         )
         .merge(email::routes())
         .merge(radar::routes())
@@ -101,6 +107,10 @@ pub fn router(app: Arc<App>) -> Router {
             "/v1/tasks/{id}/delegations/{key}",
             get(orchestrations::assignment),
         )
+        .route(
+            "/v1/tasks/{id}/file",
+            get(preview::file).post(preview::open_file),
+        )
         .route("/v1/connection-catalog", get(channels::catalog))
         .route("/v1/external-channels", get(channels::external))
         .route("/v1/codex-accounts", get(accounts::list))
@@ -128,6 +138,7 @@ pub fn router(app: Arc<App>) -> Router {
         .route("/v1/tasks/{id}", get(get_task))
         .route("/v1/tasks/{id}/switch-agent", post(tasks::switch_agent))
         .route("/v1/tasks/{id}/session/history", get(tasks::history))
+        .route("/v1/tasks/{id}/preview-stream/{port}", get(ports::executor))
         .route("/v1/tasks/{id}/run", post(start))
         .route("/v1/tasks/{id}/reply", post(reply))
         .route("/v1/tasks/{id}/steer", post(steer))

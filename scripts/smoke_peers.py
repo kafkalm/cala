@@ -1,5 +1,6 @@
 """Two independent Cores, with a proxy that can lose a committed write's response."""
 import http.client
+import base64
 import json
 import os
 import socket
@@ -36,7 +37,7 @@ class Core:
             response = conn.getresponse()
             body = response.read()
             assert response.status == expected, (path, response.status, body)
-            return json.loads(body)
+            return json.loads(body) if response.getheader("Content-Type","").startswith("application/json") else body
 
     def start(self):
         self.process = subprocess.Popen([ROOT/'target/debug/cala-core'], env=self.env)
@@ -79,7 +80,7 @@ def exercise(tmp, stack):
                 self.close_connection = True
                 return
             self.send_response(status)
-            self.send_header('Content-Type', 'application/json')
+            self.send_header('Content-Type',response.getheader('Content-Type') if status != 523 else 'application/json')
             self.send_header('Content-Length', str(len(body)))
             if self.path == '/v1/pairing/host' and status == 200:
                 self.send_header('Cala-Peer-Protocol', response.getheader('Cala-Peer-Protocol'))
@@ -105,6 +106,15 @@ def exercise(tmp, stack):
     assert json.loads(cli('--host', peer['host_id'], 'snapshot').stdout) == mini.request('/v1/snapshot')
     assert cli('api', 'GET', '/missing-route').returncode != 0
     project = mini.request('/v1/projects', {'name':'Work', 'workdir':str(tmp)})
+    radar = prefix+'/projects/'+project['id']+'/radar'
+    assert book.request(radar)['auto_start'] is False
+    for action, running in [('stop', False), ('start', True)]:
+        result = cli('--host', peer['host_id'], 'radar', action, project['id'])
+        assert result.returncode == 0, result.stderr
+        assert json.loads(result.stdout)['running'] is running
+        assert book.request(radar)['running'] is running
+    source = book.request(radar+'/sources', {'kind':'push','target':'feedback'}, str(uuid.uuid4()))
+    assert book.request(radar)['sources'][0]['id'] == source['id']
     topic = book.request(prefix+'/topics', {'title':'Deploy', 'project_id':project['id']}, str(uuid.uuid4()))
     assert topic['entry_task_id'] is None
     data = {'title':'Run', 'prompt':'approve', 'topic_id':topic['id']}
@@ -148,6 +158,22 @@ def exercise(tmp, stack):
     assert entry['id']==book.request(prefix+'/topics/'+topic['id']+'/run', {}, str(uuid.uuid4()))['id']
     assert not book.request('/v1/snapshot')['tasks']
     assert mini.request('/v1/tasks/'+entry['id'])['title']=='Deploy'
+    # Upload through the Book, then verify the provider receives an image on the Mini.
+    sample=b'fixture-pixels'*15000
+    upload={'name':'screen.png','data':base64.b64encode(sample).decode()}
+    op=str(uuid.uuid4())
+    item=book.request(prefix+'/attachments',upload,op)
+    assert book.request(prefix+'/attachments',upload,op)==item
+    book.request(prefix+'/attachments',dict(upload,name='../escape'),str(uuid.uuid4()),400)
+    book.request(path+'/reply',{'prompt':'fixture-attachment','attachments':[item]},str(uuid.uuid4()))
+    for _ in range(150):
+        if book.request(path)['status']=='completed':break
+        time.sleep(.04)
+    assert book.request(path)['status']=='completed'
+    assert not (Path(book.env['CALA_DATA_DIR'])/'attachments').exists()
+    (tmp/'remote-report.pdf').write_bytes(b'%PDF-test')
+    assert book.request(path+'/file?path=remote-report.pdf')==b'%PDF-test'
+
     book.stop()
     book.start()
     hosts = book.request('/v1/workspace/snapshot')['hosts']

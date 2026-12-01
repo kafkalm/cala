@@ -12,12 +12,31 @@ use tokio::task::JoinSet;
 // A paired device accessing the peer's native APIs cannot transitively proxy.
 pub(super) fn routes(app: Arc<App>) -> Router<Arc<App>> {
     Router::new()
+        .route(
+            "/v1/hosts/{id}/attachments",
+            post(forward_upload).layer(axum::extract::DefaultBodyLimit::max(
+                crate::attachments::BODY_LIMIT,
+            )),
+        )
+        .route(
+            "/v1/tasks/{task}/port-preview",
+            post(super::ports::open_local),
+        )
+        .route(
+            "/v1/hosts/{id}/tasks/{task}/port-preview",
+            post(super::ports::open_remote),
+        )
+        .route("/v1/port-previews/{id}", delete(super::ports::close))
         .route("/v1/peers", get(list).post(pair))
         .route("/v1/peers/{id}", delete(remove))
         .route("/v1/workspace/snapshot", get(snapshot))
         .route(
             "/v1/hosts/{id}/{*path}",
-            get(forward).post(forward).patch(forward).put(forward),
+            get(forward)
+                .post(forward)
+                .patch(forward)
+                .put(forward)
+                .delete(forward),
         )
         .route_layer(middleware::from_fn_with_state(app, pairing::host_only))
 }
@@ -141,7 +160,7 @@ pub(super) fn supported(method: &Method, path: &str) -> bool {
                 | ["providers", _, "models"]
                 | ["projects", _, "account" | "orchestrator"]
                 | ["tasks", _]
-                | ["tasks", _, "requests"]
+                | ["tasks", _, "requests" | "file"]
                 | ["tasks", _, "session", "history"]
                 | ["radar", "scanners"]
                 | ["projects", _, "radar"]
@@ -160,7 +179,9 @@ pub(super) fn supported(method: &Method, path: &str) -> bool {
         ),
         Method::POST => matches!(
             parts.as_slice(),
-            ["connectors", "gmail", "start" | "finish"]
+            ["attachments"]
+                | ["tasks", _, "file"]
+                | ["connectors", "gmail", "start" | "finish"]
                 | ["connectors", "email", "accounts"]
                 | ["topics"]
                 | ["projects", _, "radar", "sources" | "start" | "stop"]
@@ -190,6 +211,23 @@ pub(super) fn supported(method: &Method, path: &str) -> bool {
     }
 }
 
+async fn forward_upload(
+    state: State<Arc<App>>,
+    Path(id): Path<String>,
+    uri: OriginalUri,
+    headers: HeaderMap,
+    body: Bytes,
+) -> Result<Response, ApiError> {
+    forward(
+        state,
+        Path((id, "attachments".into())),
+        uri,
+        Method::POST,
+        headers,
+        body,
+    )
+    .await
+}
 async fn forward(
     State(app): State<Arc<App>>,
     Path((id, path)): Path<(String, String)>,
@@ -220,9 +258,19 @@ async fn forward(
         .forward(&peer, method, &route, body, key.as_deref())
         .await;
     Ok(match result {
-        Ok((status, bytes)) => (
+        Ok((status, bytes, mime)) => (
             status,
-            [(axum::http::header::CONTENT_TYPE, "application/json")],
+            [
+                (axum::http::header::CONTENT_TYPE, mime),
+                (
+                    axum::http::header::X_CONTENT_TYPE_OPTIONS,
+                    axum::http::HeaderValue::from_static("nosniff"),
+                ),
+                (
+                    axum::http::header::CACHE_CONTROL,
+                    axum::http::HeaderValue::from_static("no-store"),
+                ),
+            ],
             bytes,
         )
             .into_response(),

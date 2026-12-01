@@ -1,6 +1,8 @@
 use super::*;
 #[derive(Deserialize)]
 pub(super) struct NewTask {
+    #[serde(default)]
+    attachments: Vec<crate::attachments::Attachment>,
     topic_id: String,
     title: String,
     prompt: String,
@@ -16,10 +18,11 @@ pub(crate) use crate::task::agent_choice::AgentChoice;
 pub(super) async fn task(
     State(app): State<Arc<App>>,
     operation: Option<axum::Extension<super::receipts::OperationId>>,
-    Json(body): Json<NewTask>,
+    Json(mut body): Json<NewTask>,
 ) -> ApiResult {
     let key = operation.as_ref().map(|op| op.0 .0.as_str());
     required(&body.title)?;
+    crate::attachments::attach(&app.data, &mut body.prompt, &body.attachments)?;
     required(&body.prompt)?;
     if body.orchestrate {
         let config = app
@@ -84,13 +87,16 @@ pub(super) async fn start(State(app): State<Arc<App>>, Path(id): Path<String>) -
 }
 #[derive(Deserialize)]
 pub(super) struct Reply {
+    #[serde(default)]
+    attachments: Vec<crate::attachments::Attachment>,
     prompt: String,
 }
 pub(super) async fn reply(
     State(app): State<Arc<App>>,
     Path(id): Path<String>,
-    Json(body): Json<Reply>,
+    Json(mut body): Json<Reply>,
 ) -> ApiResult {
+    crate::attachments::attach(&app.data, &mut body.prompt, &body.attachments)?;
     required(&body.prompt)?;
     let task = app.db.tasks().get_task(&id)?;
     if matches!(
@@ -114,14 +120,17 @@ pub(super) async fn reply(
 }
 #[derive(Deserialize)]
 pub(super) struct Steer {
+    #[serde(default)]
+    attachments: Vec<crate::attachments::Attachment>,
     prompt: String,
     expected_turn_id: String,
 }
 pub(super) async fn steer(
     State(app): State<Arc<App>>,
     Path(id): Path<String>,
-    Json(body): Json<Steer>,
+    Json(mut body): Json<Steer>,
 ) -> ApiResult {
+    crate::attachments::attach(&app.data, &mut body.prompt, &body.attachments)?;
     required(&body.prompt)?;
     required(&body.expected_turn_id)?;
     Ok(Json(

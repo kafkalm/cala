@@ -154,6 +154,38 @@ Creation requests and steering do not yet have client idempotency keys. A transp
 
 `GET /v1/spaces` includes `icon` (emoji string; empty keeps the default icon). `POST /v1/spaces` accepts `{name, icon?}`; `PATCH /v1/spaces/{id}` accepts `icon` alongside existing settings. Omitting `icon` on update preserves the saved icon.
 
+## Task files and attachments
+
+A file open emits `file.opened` with the Task ID, relative path and MIME type. Fetch the bytes with authenticated `GET /file?path=<encoded-relative-path>` under the same Task. Resolve Markdown image paths relative to the document's directory. Supported formats are Markdown, plain text (txt/log/csv), PDF, PNG, JPEG, GIF and WebP, up to 16 MiB per file. Worktree Tasks resolve paths relative to the actual checkout and project subdirectory.
+
+1. POST `/v1/attachments` with `{"name":"error.png","data":"<standard base64>"}`.
+   The executor returns `{"id":"<sha256>","name":"error.png"}`. Repeated uploads
+   of identical bytes and filename reuse the file. Each file may be up to 8 MiB.
+2. Pass up to eight returned objects in `attachments` on Topic create/start, Task
+   create, reply or steer. Select the executor before uploading. Unknown references
+   are rejected. Attachments persist on that executor across Core restarts.
+3. Each agent receives local file paths. PNG/JPEG/GIF/WebP additionally use native
+   image input for Codex, Claude and ACP agents advertising image prompt support.
+   A Feishu rich-text @mention can include inline images; a received image/file
+   reply to a bot card also supplies attachments. To send a standalone file, reply to your own file message and @mention the bot with instructions. The connector downloads the
+   original message resource when the executor is chosen. Existing bot installs
+   need the Feishu message resource permission.
+
+### App 内开发端口预览
+
+App 调用**浏览设备本机的 Core**，用本机管理凭据开关预览。已有配对、局域网地址与 Tunnel 地址沿用设备设置。执行机上的网页服务可以只监听 IPv4 回环地址。
+
+| 操作 | 本机 API |
+| --- | --- |
+| 打开本机 Task 的网页 | `POST /v1/tasks/{task}/port-preview`，请求体 `{"port":3000}` |
+| 打开配对执行机的网页 | `POST /v1/hosts/{host}/tasks/{task}/port-preview`，请求体相同 |
+| 关闭预览 | `DELETE /v1/port-previews/{id}` |
+
+打开返回 `{"id":"…","url":"http://127.0.0.1:<临时端口>/.cala/open/<一次性票据>","expires_in":3600}`。
+在同一设备的 App WebView 中导航到原样返回的 URL；票据兑换为 HttpOnly Cookie 并跳转至网页根路径。每次打开创建独立监听器，App 应为每个预览使用隔离的 WebView 存储，并在关闭页面时调用关闭接口。监听器也会在一小时后或本机 Core 退出时关闭。此接口要求浏览设备运行本地预览监听器，部署在 Mac mini 的 Core 返回的回环地址仅对 Mac mini 有效。
+
+每个网页请求通过现有选路器取得当前可用线路，由本机 Core 向执行机认证并建立 WebSocket 字节流，执行机连接指定的本机 HTTP 端口。已有 Tunnel 需要允许 WebSocket 升级。浏览设备渲染原始 HTML，支持同源资源、表单和 WebSocket 热更新。开发服务器的绝对回环重定向会映射回预览地址；页面脚本中的硬编码地址仍由 WebView 自己解析。网络切换后，本地 URL 保持有效，新请求和重连使用新线路。已发送的表单不会自动重放，已断开的 WebSocket 由网页重新连接。
+
 ## 设备配对
 
 Mac mini 上的 cala-core 是配对和设备凭据的唯一签发方。已有 Host Bearer Token 继续可用。设备属于这个单用户 Host，可切换其所有 Space。

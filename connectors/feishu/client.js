@@ -15,15 +15,31 @@ export function clients(env, data) {
   const cala = (path,body,method=body===undefined?'GET':'POST',key) =>
     request(origin+path,method,body,{Authorization:'Bearer '+auth,...(key?{'Idempotency-Key':key}:{})});
   let token, expiry=0;
-  async function feishu(path,body,method=body===undefined?'GET':'POST') {
+  async function authorize() {
     if(Date.now()>=expiry) {
       const result = await request('https://open.feishu.cn/open-apis/auth/v3/tenant_access_token/internal','POST',
         {app_id:env.FEISHU_APP_ID,app_secret:env.FEISHU_APP_SECRET},{});
       token=result.tenant_access_token;
       expiry=Date.now()+(result.expire-120)*1000;
     }
+  }
+  async function feishu(path,body,method=body===undefined?'GET':'POST') {
+    await authorize();
     const result=await request('https://open.feishu.cn/open-apis'+path,method,body,{Authorization:'Bearer '+token});
     return result.data ?? result;
   }
+  feishu.resource=async ({message,key,type})=>{
+    await authorize();
+    const path='/im/v1/messages/'+encodeURIComponent(message)+'/resources/'+encodeURIComponent(key)+'?type='+type;
+    const response=await fetch('https://open.feishu.cn/open-apis'+path,{headers:{Authorization:'Bearer '+token},redirect:'error',signal:AbortSignal.timeout(20000)});
+    if(!response.ok)throw Error('无法下载飞书附件，请检查资源读取权限');
+    const chunks=[];let size=0;
+    for await(const chunk of response.body){
+      size+=chunk.length;
+      if(size>8*1024*1024)throw Error('单个附件上限为 8 MiB');
+      chunks.push(chunk);
+    }
+    return Buffer.concat(chunks);
+  };
   return {cala,feishu};
 }
