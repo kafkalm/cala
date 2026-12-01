@@ -1,4 +1,5 @@
-import React, {useId, useRef, useState} from 'react';
+import {Popover} from '@base-ui/react/popover';
+import React, {useRef, useState} from 'react';
 import english from 'emojibase-data/en/compact.json';
 import chinese from 'emojibase-data/zh/compact.json';
 import enMessages from 'emojibase-data/en/messages.json';
@@ -22,7 +23,7 @@ const pageSize = 96;
 export function EmojiPicker({value, label, onChange, locale, t}: {
   value:string; label:string; onChange:(icon:string) => void; locale:Appearance['locale']; t:Appearance['t'];
 }) {
-  const id = useId();
+  const [open,setOpen]=useState(false);
   const trigger = useRef<HTMLButtonElement>(null);
   const panel = useRef<HTMLDivElement>(null);
   const results = useRef<HTMLDivElement>(null);
@@ -42,11 +43,10 @@ export function EmojiPicker({value, label, onChange, locale, t}: {
       setLimit(Math.min(limit + pageSize, matches.length));
     }
   }
-  return <>
-    <button ref={trigger} type="button" className="emoji-trigger" popoverTarget={id}
-      aria-label={label} title={label}>{value}</button>
-    <div id={id} ref={panel} popover="auto" className="emoji-panel" role="group" aria-label={label}
-      onToggle={e => {if (e.newState === 'open') panel.current?.querySelector('input')?.focus();}}>
+  return <Popover.Root open={open} onOpenChange={setOpen}>
+    <Popover.Trigger ref={trigger} className="emoji-trigger" aria-label={label} title={label}>{value}</Popover.Trigger>
+    <Popover.Portal container={document.querySelector('.workspace-app')}><Popover.Positioner className="base-positioner" align="start" sideOffset={6} collisionPadding={12}>
+    <Popover.Popup ref={panel} className="emoji-panel base-popup" aria-label={label} initialFocus={()=>panel.current?.querySelector('input')||true}>
       <input type="search" aria-label={t('emojiSearch')} placeholder={t('emojiSearch')} value={query}
         onKeyDown={e => {if (e.key === 'Enter') e.preventDefault();}}
         onChange={e => {setQuery(e.target.value); resetPage();}} />
@@ -59,10 +59,10 @@ export function EmojiPicker({value, label, onChange, locale, t}: {
         <div className="emoji-grid">
           {matches.slice(0,limit).map(item => <button type="button" key={item.icon}
             title={locale === 'en' ? item.en : item.zh} aria-pressed={value === item.icon}
-            onClick={() => {onChange(item.icon); panel.current?.hidePopover(); trigger.current?.focus();}}>{item.icon}</button>)}
+            onClick={() => {onChange(item.icon); setOpen(false);}}>{item.icon}</button>)}
         </div>
         {!matches.length && <p>{t('emojiEmpty')}</p>}
       </div>
-    </div>
-  </>;
+    </Popover.Popup></Popover.Positioner></Popover.Portal>
+  </Popover.Root>;
 }

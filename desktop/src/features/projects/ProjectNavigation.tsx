@@ -1,6 +1,6 @@
 import React from 'react';
 import {ProjectSetup, ProjectAgentSettings, type Agent} from './ProjectSetup';
-import { Smartphone, Sliders, Layers, ChevronDown, Plus, PanelLeftOpen, PanelLeftClose } from 'lucide-react';
+import { Smartphone, Layers, ChevronDown, Plus, PanelLeftOpen, PanelLeftClose } from 'lucide-react';
 import { CreateNavigationDialog, useProjectOrganization, type Group } from './ProjectGroups';
 import type { Project, NamedProject } from './useProjects';
 import type { Appearance } from '../../useAppearance';
@@ -9,10 +9,14 @@ import { ProjectNavigationItem } from './ProjectNavigationItem';
 
 import {ProjectMoveMenu, type MenuTarget} from './ProjectMoveMenu';
 
+import {BrandThemeToggle} from '../../ui/BrandThemeToggle';
 import {SidebarSettings} from '../../ui/SidebarSettings';
 
 interface Props {
   spaceId?:string;
+  openProjectSettings?:(id:string)=>void;
+  openUserSettings?:()=>void;
+  spaceNavigation?:React.ReactNode;
   appearance: Appearance;
   cards: Pick<Topic,'project'>[];
   activeScope: string;
@@ -20,6 +24,7 @@ interface Props {
   activeView: string;
   setActiveView: (view: string) => void;
   navigationOpen: boolean;
+  drawer?: boolean;
   iconRail: boolean;
   collapseButton: React.Ref<HTMLButtonElement>;
   onCollapse: () => void;
@@ -28,10 +33,9 @@ interface Props {
   addProject: (project: NamedProject) => void | Promise<string>;
   defaults: Record<string, Agent>;
   saveDefault: (id:string, agent:Agent | '') => void;
-  enabledCount: number;
 }
 
-export function ProjectNavigation({ spaceId, appearance, cards, activeScope, setActiveScope, activeView, setActiveView, navigationOpen, iconRail, collapseButton, onCollapse, onNavigate, projects, addProject, defaults, saveDefault, enabledCount }: Props) {
+export function ProjectNavigation({ drawer=false,openUserSettings,openProjectSettings,spaceId, spaceNavigation, appearance, cards, activeScope, setActiveScope, activeView, setActiveView, navigationOpen, iconRail, collapseButton, onCollapse, onNavigate, projects, addProject, defaults, saveDefault }: Props) {
   const { darkMode, t, textMuted, textDim } = appearance;
   const {organization, save} = useProjectOrganization(spaceId);
   const [creatingProject, setCreatingProject] = React.useState(false);
@@ -89,7 +93,7 @@ export function ProjectNavigation({ spaceId, appearance, cards, activeScope, set
     };
   }
 
-  const settings = <SidebarSettings appearance={appearance} />;
+  const settings = <SidebarSettings appearance={appearance} openSettings={openUserSettings}/>;
   const overlays = <>
     {creatingProject && <ProjectSetup appearance={appearance} onCreate={async (project, defaultAgent) => {
       const id=await addProject(project);
@@ -100,7 +104,7 @@ export function ProjectNavigation({ spaceId, appearance, cards, activeScope, set
     {editing && <ProjectAgentSettings name={entries.find(p => p.id === editing)?.name || editing}
       initial={defaults[editing] || ''} appearance={appearance} save={value => saveDefault(editing, value)} close={() => setEditing('')}/>}
     {menu && <ProjectMoveMenu key={menu.project} target={menu} groups={organization.groups}
-      settings={() => {setEditing(menu.project); setMenu(null);}} current={groupOf(menu.project)} t={t} close={() => setMenu(null)}
+      settings={() => {if(openProjectSettings)openProjectSettings(menu.project);else setEditing(menu.project); setMenu(null);}} current={groupOf(menu.project)} t={t} close={() => setMenu(null)}
       move={id => moveProject(menu.project, id)} create={() => {setCreateFor(menu.project); setMenu(null);}} />}
     {createFor !== null && <CreateNavigationDialog appearance={appearance} onCreate={group => {
       if (createFor) moveProject(createFor, group.id, group);
@@ -156,11 +160,12 @@ export function ProjectNavigation({ spaceId, appearance, cards, activeScope, set
   if (iconRail) {
     return (
       <aside id="project-nav" data-rail className="liquid-pane project-rail">
-        <img src="../brand/cala-island-semicircle.svg#transparent" alt="Cala" width="40" height="40" />
+        <BrandThemeToggle appearance={appearance}/>
         <button ref={collapseButton} className="project-toggle" onClick={onCollapse}
           aria-expanded={false} aria-controls="project-nav" aria-label={t('expandNavigation')} title={t('expandNavigation')}>
           <PanelLeftOpen size={18} />
         </button>
+        {spaceNavigation}
         <div className="rail-scopes">
           <button title={t('allProjects')} aria-label={t('allProjects')}
             aria-current={activeView === 'KANBAN' && activeScope === 'ALL' ? 'page' : undefined}
@@ -169,8 +174,7 @@ export function ProjectNavigation({ spaceId, appearance, cards, activeScope, set
           {groupRows(true)}
           {projects.filter(p => !groupOf(p.id)).map(projectItem)}
         </div>
-        {([{id:'CONNECTORS', label:t('connectors'), icon:<Sliders size={18} />},
-           {id:'REMOTE', label:t('remoteShort'), icon:<Smartphone size={18} />}]).filter(item=>!spaceId || item.id!=='REMOTE').map(({id,label,icon}) => (
+        {([{id:'REMOTE', label:t('remoteShort'), icon:<Smartphone size={18} />}]).filter(item=>!spaceId || item.id!=='REMOTE').map(({id,label,icon}) => (
           <button key={id} aria-label={label} title={label} aria-current={activeView === id ? 'page' : undefined}
             onClick={() => setActiveView(activeView === id ? 'KANBAN' : id)}>{icon}</button>
         ))}
@@ -181,14 +185,14 @@ export function ProjectNavigation({ spaceId, appearance, cards, activeScope, set
   }
 
   return (
-    <aside id="project-nav" data-expanded={navigationOpen}
+    <aside id="project-nav" data-expanded={navigationOpen} role={drawer?'dialog':undefined} aria-modal={drawer&&navigationOpen?true:undefined} aria-label={drawer?t('expandNavigation'):undefined}
       onClick={e => {if (e.target instanceof Element && e.target.closest('button')) onNavigate()}}
       className="liquid-pane w-60 shrink-0 flex flex-col gap-4 p-3"
     >
         {/* Brand Header */}
-        <div className="flex items-center justify-between px-1 pt-0.5">
+        <div className="navigation-brand flex items-center justify-between px-1">
           <div className="flex items-center gap-1">
-            <img src="../brand/cala-island-semicircle.svg#transparent" alt="" width="40" height="40" className="shrink-0" />
+            <BrandThemeToggle appearance={appearance}/>
             <span className="cala-wordmark">Cala</span>
           </div>
           <button ref={collapseButton} type="button" className="project-toggle"
@@ -199,6 +203,7 @@ export function ProjectNavigation({ spaceId, appearance, cards, activeScope, set
           </button>
         </div>
 
+      {spaceNavigation}
       <div className="space-y-4 flex-1 min-h-0 overflow-y-auto scrollbar-thin">
         {/* Global Entry: ALL PROJECTS & INSPIRATION */}
         <div className="space-y-1.5">
@@ -244,26 +249,8 @@ export function ProjectNavigation({ spaceId, appearance, cards, activeScope, set
       </div>
 
       {overlays}
-      {/* Bottom Dock Links: CONNECTORS & REMOTE SIMULATOR */}
+      {/* Settings and device controls */}
       <div className={`pt-3 border-t space-y-1.5 ${darkMode ? 'border-white/[0.1]' : 'border-slate-900/10'}`}>
-        <button
-          onClick={() => setActiveView(activeView === 'CONNECTORS' ? 'KANBAN' : 'CONNECTORS')}
-          className={`w-full flex items-center justify-between px-2.5 py-2 rounded-xl border text-xs font-mono-tech transition-all ${
-            activeView === 'CONNECTORS'
-              ? darkMode
-                ? 'bg-cyan-500/20 border-cyan-400/50 text-cyan-200 shadow-[inset_0_1px_0_rgba(255,255,255,0.25)]'
-                : 'bg-indigo-600 text-white border-indigo-600'
-              : darkMode
-              ? 'bg-white/[0.03] border-white/[0.09] text-slate-300 hover:border-cyan-400/40'
-              : 'bg-white/50 border-white/80 text-slate-700 hover:border-indigo-300'
-          }`}
-        >
-          <span className="flex items-center gap-2">
-            <Sliders className="w-3.5 h-3.5 text-cyan-400" />{t('connectors')}</span>
-          {!spaceId && <span className="text-[10px] px-1.5 py-0.5 rounded bg-emerald-500/20 text-emerald-400 font-semibold">
-            {enabledCount} {t('enabled')}</span>}
-        </button>
-
         {!spaceId && <button
           onClick={() => setActiveView(activeView === 'REMOTE' ? 'KANBAN' : 'REMOTE')}
           className={`w-full flex items-center justify-between px-2.5 py-2 rounded-xl border text-xs font-mono-tech transition-all ${

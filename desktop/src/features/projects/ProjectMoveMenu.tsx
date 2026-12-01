@@ -1,42 +1,25 @@
-import React, {useLayoutEffect, useRef, useState} from 'react';
-import {Check, ChevronRight, Plus} from 'lucide-react';
+import React from 'react';
+import {Menu} from '@base-ui/react/menu';
+import {Check,ChevronRight,Plus} from 'lucide-react';
 import type {Appearance} from '../../useAppearance';
 import type {Group} from './ProjectGroups';
-
-export interface MenuTarget {project: string; x: number; y: number; source: HTMLButtonElement}
-
-export function ProjectMoveMenu({target, groups, current, t, close, move, create, settings}: {
-  target: MenuTarget; groups: Group[]; current: string; t: Appearance['t'];
-  settings: () => void; close: () => void; move: (group: string) => void; create: () => void;
-}) {
-  const ref = useRef<HTMLDivElement>(null);
-  const [choosing, setChoosing] = useState(false);
-  useLayoutEffect(() => {
-    const menu = ref.current!;
-    menu.showPopover({source:target.source});
-    menu.style.left = Math.max(4, Math.min(target.x, window.innerWidth - menu.offsetWidth - 4)) + 'px';
-    menu.style.top = Math.max(4, Math.min(target.y, window.innerHeight - menu.offsetHeight - 4)) + 'px';
-    menu.querySelector('button')?.focus();
-  }, [target, choosing]);
-
-  return <div ref={ref} role="menu" aria-label={t('moveToGroup')} popover="auto" className="project-move-menu"
-    onToggle={e => {if (e.newState === 'closed') close();}}
-    onClick={e => e.stopPropagation()} onKeyDown={e => {
-      e.stopPropagation();
-      if (e.key === 'ArrowRight') setChoosing(true);
-      if (e.key === 'ArrowLeft') setChoosing(false);
-      if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return;
-      e.preventDefault();
-      const buttons = Array.from(e.currentTarget.querySelectorAll('button'));
-      const index = buttons.indexOf(document.activeElement as HTMLButtonElement);
-      buttons[(index + (e.key === 'ArrowDown' ? 1 : -1) + buttons.length) % buttons.length]?.focus();
-    }}>
-    {!choosing ? <><button role="menuitem" onClick={() => setChoosing(true)}>
-      {t('moveToGroup')}<ChevronRight size={14} /></button><button role="menuitem" onClick={settings}>{t('projectSettings')}</button></> : <>
-      {groups.map(group => <button role="menuitemradio" key={group.id} aria-checked={current === group.id}
-        onClick={() => move(group.id)}><span>{group.icon} {group.name}</span>{current === group.id && <Check size={14}/>}</button>)}
-      {current && <button role="menuitem" onClick={() => move('')}>{t('removeFromGroup')}</button>}
-      <button role="menuitem" onClick={create}><span><Plus size={14}/> {t('newProjectGroup')}…</span></button>
-    </>}
-  </div>;
+export interface MenuTarget {project:string;x:number;y:number;source:HTMLButtonElement}
+export function ProjectMoveMenu({target,groups,current,t,close,move,create,settings}:{target:MenuTarget;groups:Group[];current:string;t:Appearance['t'];settings:()=>void;close:()=>void;move:(group:string)=>void;create:()=>void}){
+  const anchor={getBoundingClientRect:()=>new DOMRect(target.x,target.y,0,0),contextElement:target.source};
+  return <Menu.Root open onOpenChange={open=>{if(!open)close()}}><Menu.Portal container={document.querySelector('.workspace-app')}>
+    <Menu.Positioner anchor={anchor} align="start" collisionPadding={8} className="base-positioner">
+      <Menu.Popup className="project-move-menu base-popup" aria-label={t('moveToGroup')} finalFocus={()=>target.source}>
+        <Menu.SubmenuRoot><Menu.SubmenuTrigger nativeButton render={<button type="button"/>}>{t('moveToGroup')}<ChevronRight size={14}/></Menu.SubmenuTrigger>
+          <Menu.Portal container={document.querySelector('.workspace-app')}><Menu.Positioner className="base-positioner" sideOffset={4} collisionPadding={8}>
+            <Menu.Popup className="project-move-menu base-popup" aria-label={t('moveToGroup')}>
+              <Menu.RadioGroup value={current} onValueChange={value=>move(value as string)}>{groups.map(group=><Menu.RadioItem closeOnClick nativeButton render={<button type="button"/>} key={group.id} value={group.id}><span>{group.icon} {group.name}</span><Menu.RadioItemIndicator><Check size={14}/></Menu.RadioItemIndicator></Menu.RadioItem>)}</Menu.RadioGroup>
+              {current&&<Menu.Item nativeButton render={<button type="button"/>} onClick={()=>move('')}>{t('removeFromGroup')}</Menu.Item>}
+              <Menu.Item nativeButton render={<button type="button"/>} onClick={create}><span><Plus size={14}/>{t('newProjectGroup')}…</span></Menu.Item>
+            </Menu.Popup>
+          </Menu.Positioner></Menu.Portal>
+        </Menu.SubmenuRoot>
+        <Menu.Item nativeButton render={<button type="button"/>} onClick={settings}>{t('projectSettings')}</Menu.Item>
+      </Menu.Popup>
+    </Menu.Positioner>
+  </Menu.Portal></Menu.Root>;
 }

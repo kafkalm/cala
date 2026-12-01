@@ -24,3 +24,10 @@ export interface Topic {
   diffStatKey?: MessageKey;
   sessions: Session[];
 }
+
+// Board grouping is independent from the existing card presentation.
+export function boardStage(column: string) {
+  if (column === 'HITL') return 'HITL';
+  if (column === 'SHIPPED') return 'SHIPPED';
+  return 'EXECUTING';
+}

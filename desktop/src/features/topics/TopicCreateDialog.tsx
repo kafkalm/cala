@@ -1,0 +1,36 @@
+import {Modal} from '../../ui/Modal';
+import React,{useEffect,useRef,useState} from 'react';
+import {FolderOpen,Laptop,Monitor,X,LoaderCircle} from 'lucide-react';
+import {ChoicePicker} from '../../ui/ChoicePicker';
+import type {Appearance} from '../../useAppearance';
+import {AgentPicker,ProviderIcon,defaultAccess,providerNames,type AgentSelection,type WorkspaceApi} from './AgentPicker';
+export type TopicProject={id:string;name:string;default_provider?:string;default_model?:string|null;default_worktree?:boolean};
+type Peer={host_id:string;name:string;status:string};
+type Commander={provider:string;model?:string}|null;
+export type CreatedTopic={topic:{id:string;project_id:string};task:{id:string}};
+export function TopicCreateDialog({appearance,api,projects,initialProject,initialHost='',close,created}:{appearance:Appearance;api:WorkspaceApi;projects:TopicProject[];initialProject:string;initialHost?:string;close:()=>void;created:(result:CreatedTopic,hostId:string)=>Promise<void>}){
+  const zh=appearance.locale==='zh-CN';
+  const [hostId,setHostId]=useState(initialHost),[peers,setPeers]=useState<Peer[]>([]),[available,setAvailable]=useState(projects),[project,setProject]=useState(initialProject),[prompt,setPrompt]=useState('');
+  const [agent,setAgent]=useState<AgentSelection>({provider:'codex',autonomy:'read-only'}),[worktree,setWorktree]=useState(false),[multi,setMulti]=useState(false),[commander,setCommander]=useState<Commander>(null);
+  const [busy,setBusy]=useState(false),[loading,setLoading]=useState(false),[error,setError]=useState(''),[commanderLoading,setCommanderLoading]=useState(false);
+  const submission=useRef<{body:string;key:string}|undefined>(undefined);
+  useEffect(()=>{api<{peers:Peer[]}>('peers').then(data=>setPeers(data.peers)).catch(e=>setError(String(e)))},[]);
+  useEffect(()=>{if(hostId===initialHost){setAvailable(projects);setProject(projects.some(p=>p.id===initialProject)?initialProject:projects[0]?.id||'');setLoading(false);setError('');return}let current=true;setLoading(true);setError('');api<{projects:TopicProject[]}>('deviceSnapshot',{hostId}).then(data=>{if(current){setAvailable(data.projects);setProject(data.projects[0]?.id||'')}}).catch(e=>{if(current){setAvailable([]);setProject('');setError(String(e))}}).finally(()=>{if(current)setLoading(false)});return()=>{current=false}},[hostId]);
+  useEffect(()=>{const selected=available.find(p=>p.id===project);if(!selected)return;setAgent({provider:selected.default_provider||'codex',model:selected.default_model||undefined,autonomy:defaultAccess(selected.default_provider||'codex')});setWorktree(selected.default_worktree||false);setMulti(false);setCommander(null);setCommanderLoading(true);let current=true;api<Commander>('orchestrator',{id:project,hostId}).then(data=>{if(current)setCommander(data)}).catch(e=>{if(current)setError(String(e))}).finally(()=>{if(current)setCommanderLoading(false)});return()=>{current=false}},[project,available,hostId]);
+  async function submit(e:React.FormEvent){e.preventDefault();if(busy||!prompt.trim())return;setBusy(true);setError('');
+    const text=prompt.trim(),sentence=text.split(/\n|(?<=[.!?。！？])\s+/)[0],title=Array.from(sentence).slice(0,64).join('');
+    const payload={project_id:project,title,prompt:text,worktree,orchestrate:multi,...agent};const encoded=JSON.stringify({hostId,...payload});if(submission.current?.body!==encoded)submission.current={body:encoded,key:crypto.randomUUID()};
+    try{const result=await api<CreatedTopic>('startTopic',{...payload,hostId,idempotencyKey:submission.current.key});await created(result,hostId);close()}catch(e){setError(String(e))}finally{setBusy(false)}
+  }
+  const toggle=(label:string,checked:boolean,onChange:()=>void,disabled=false)=><div className="topic-option-row"><span>{label}</span><button type="button" role="switch" aria-label={label} aria-checked={checked} className="topic-switch" disabled={disabled||busy} onClick={onChange}><span/></button></div>;
+  return <Modal className="project-editor project-sheet topic-create-dialog" aria-labelledby="topic-create-title" onClose={close}>
+    <form onSubmit={submit}><header className="project-sheet-heading"><h1 id="topic-create-title">{zh?'新建 Topic':'New Topic'}</h1><button type="button" className="sheet-dismiss" aria-label={zh?'关闭':'Close'} onClick={()=>close()}><X size={18}/></button></header>
+      <div className="topic-create-fields"><div className="topic-destination"><ChoicePicker label={zh?'设备':'Device'} value={hostId} onChange={setHostId} disabled={busy} items={[{value:'',label:zh?'本机':'This Mac',icon:<Laptop size={19}/>},...peers.map(peer=>({value:peer.host_id,label:peer.name,icon:<Monitor size={19}/>}))]}/><ChoicePicker label="Project" value={project} onChange={setProject} disabled={busy||loading} items={available.map(p=>({value:p.id,label:p.name,icon:<FolderOpen size={19}/>}))}/></div>
+      <textarea required autoFocus aria-label={zh?'任务描述':'What would you like to do?'} placeholder={zh?'你想做什么？':'What would you like to do?'} value={prompt} onChange={e=>setPrompt(e.target.value)} className="topic-intent" disabled={busy}/>
+      <div className="topic-execution">{multi?<>{toggle('Multi-agent',multi,()=>setMulti(false))}<div className="topic-agent-team"><div className="topic-commander"><span>Commander</span><ProviderIcon provider={commander!.provider}/><span>{providerNames[commander!.provider]}<i> · </i>{commander!.model||(zh?'默认':'Default')}</span></div><AgentPicker label="Worker" value={agent} onChange={setAgent} api={api} hostId={hostId} locale={appearance.locale} disabled={busy}/></div></>:<AgentPicker value={agent} onChange={setAgent} api={api} hostId={hostId} locale={appearance.locale} disabled={busy}/>}
+      {toggle('Worktree',worktree,()=>setWorktree(!worktree))}{!multi&&toggle('Multi-agent',false,()=>{if(commander)setMulti(true);else setError(zh?'请先在 Project 中配置 Commander':'Configure a Commander in Project settings first')},commanderLoading)}
+      </div>{error&&<p className="topic-create-error" role="alert">{error}</p>}
+      </div><footer><button disabled={busy||loading||!project||!prompt.trim()} type="submit">{busy&&<LoaderCircle size={15} className="spin"/>}Create</button></footer>
+    </form>
+  </Modal>;
+}

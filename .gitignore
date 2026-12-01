@@ -4,4 +4,9 @@
 .DS_Store
 *.sqlite*
 /connectors/feishu/node_modules/
+/crates/cala-core/browser/node_modules/
 /connectors/slack/node_modules/
+
+__pycache__/
+*.py[cod]
+/docs/design/workspace/*.png

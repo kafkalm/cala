@@ -4,3 +4,5 @@ contextBridge.exposeInMainWorld('calaFeishu',{connect:(account)=>ipcRenderer.inv
 contextBridge.exposeInMainWorld('calaWorkspace', {pickDirectory: () => ipcRenderer.invoke('cala:pick-workdir')});
 
 contextBridge.exposeInMainWorld('calaSpaces',(op,args)=>ipcRenderer.invoke('cala:spaces',op,args));
+
+contextBridge.exposeInMainWorld('calaBrowser',true);

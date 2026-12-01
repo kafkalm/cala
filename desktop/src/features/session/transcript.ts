@@ -1,0 +1,92 @@
+export interface SessionTask {id:string;topic_id:string;title:string;prompt?:string;status:string;session:{id?:string;provider:string;model?:string;active_turn_id?:string;effective_config?:{provider:string;model?:string|null}|null}}
+export interface SessionEvent {id:number;task_id:string;kind:string;payload:any}
+export interface FilePatch {path:string;diff:string}
+export interface ChatEntry {
+  id:string;kind:'user'|'assistant'|'activity'|'image'|'file'|'diff'|'plan'|'receipt';text:string;title?:string;
+  status?:string;src?:string;path?:string;files?:FilePatch[];steps?:{step:string;status:string}[];
+}
+export type SessionArtifact = {kind:'image'|'diff'|'markdown'|'file';name:string;src?:string;text?:string;path?:string;files?:FilePatch[]};
+
+// Provider events update stable entries rather than appending every streaming chunk.
+export function transcript(events:SessionEvent[], task:SessionTask):ChatEntry[]{
+  const entries:ChatEntry[]=[],requests=new Map<string,any>();
+  function put(entry:ChatEntry){const index=entries.findIndex(e=>e.id===entry.id);if(index<0)entries.push(entry);else entries[index]={...entries[index],...entry}}
+  function append(id:string,text:string,kind:'assistant'|'activity'='assistant'){const old=entries.find(e=>e.id===id);put({id,kind,text:(old?.text||'')+text})}
+  function content(blocks:any[],key:string){for(const [i,b] of (blocks||[]).entries()){
+    if(b.type==='image'||b.type==='image_url'){const src=b.source?.data?`data:${b.source.media_type};base64,${b.source.data}`:b.data?`data:${b.mimeType||'image/png'};base64,${b.data}`:b.url||b.image_url?.url||b.source?.url;put({id:key+'-image-'+i,kind:'image',text:b.alt||'',src,title:b.name||'image',path:b.path})}
+    if(b.type==='resource'&&b.resource){const r=b.resource;put({id:key+'-file-'+i,kind:r.mimeType?.startsWith('image/')?'image':'file',text:r.text||'',title:r.uri?.split('/').at(-1),src:r.blob?`data:${r.mimeType};base64,${r.blob}`:undefined,path:r.uri?.replace(/^file:\/\//,'')})}
+  }}
+  for(const event of events.filter(e=>e.task_id===task.id)){
+    const p=event.payload||{},id=String(event.id);
+    if(event.kind==='started'||event.kind==='message.steered'){
+      if(p.prompt)put({id,kind:'user',text:p.prompt});
+    }else if(event.kind==='request.pending'){requests.set(p.id,p)}
+    else if(event.kind==='request.answered'){
+      const request=requests.get(p.id),r=p.reply||p.response||{};
+      const rejected=['decline','cancel','reject'].includes(r.action_id)||['decline','cancel'].includes(r.decision)||r.cancelled||r.permissions&&Object.keys(r.permissions).length===0||request?.params?.options?.some((o:any)=>o.optionId===r.option_id&&o.kind==='reject_once');
+      const normalized=Array.isArray(r.answers)?r.answers.map((a:any)=>{const q=request?.interaction?.questions?.find((q:any)=>q.id===a.question_id);return [...(a.option_ids||[]).map((id:string)=>q?.options?.find((o:any)=>o.id===id)?.label||id),a.text||''].filter(Boolean).join(', ')}).join(' · '):'';
+      const answer=normalized|| (r.answers?Object.values(r.answers).map((v:any)=>typeof v==='string'?v:(v.answers||[]).join(', ')).join(' · '):'');
+      put({id:'receipt-'+p.id,kind:'receipt',status:r.kind==='approval'||request?.interaction?.kind==='question'?'answered':rejected?'declined':answer?'answered':'approved',text:answer||request?.interaction?.actions?.find((a:any)=>a.id===r.action_id)?.label||request?.params?.command||request?.params?.reason||''});
+    }else if(event.kind==='file.opened'){
+      put({id,kind:p.mime_type?.startsWith('image/')?'image':'file',text:'',path:p.path,title:p.path?.split('/').at(-1)});
+    }else if(event.kind==='provider'){
+      const params=p.params||{},item=params.item,method=p.method||'',turn=params.turnId||'turn';
+      const key=turn+'-'+(item?.id||params.itemId||id);
+      if(method==='item/agentMessage/delta')append('message-'+key,params.delta||'');
+      else if(method==='item/commandExecution/outputDelta')append('tool-'+key,params.delta||'','activity');
+      else if(method==='turn/plan/updated')put({id:'plan-'+turn,kind:'plan',text:params.explanation||'',steps:params.plan||[]});
+      else if(method==='turn/diff/updated'){for(let i=entries.length-1;i>=0;i--)if(entries[i].kind==='diff'&&entries[i].id.startsWith('tool-'+turn+'-'))entries.splice(i,1);put({id:'diff-'+turn,kind:'diff',text:'',files:splitPatch(params.diff||'')})}
+      else if((method==='item/started'||method==='item/completed')&&item){
+        const done=method==='item/completed';
+        if(item.type==='agentMessage')put({id:'message-'+key,kind:'assistant',text:item.text||''});
+        else if(item.type==='fileChange'&&!entries.some(e=>e.id==='diff-'+turn))put({id:'tool-'+key,kind:'diff',text:'',files:(item.changes||[]).map((c:any)=>({path:c.path,diff:c.diff||''}))});
+        else if(item.type==='imageGeneration')put({id:'image-'+key,kind:'image',text:'',src:item.result?`data:image/png;base64,${item.result}`:undefined,path:item.path||item.outputPath,title:(item.path||item.outputPath)?.split('/').at(-1)||'image.png'});
+        else if(!['userMessage','fileChange'].includes(item.type)){
+          const previous=entries.find(e=>e.id==='tool-'+key);
+          put({id:'tool-'+key,kind:'activity',title:item.command||item.tool||item.query||item.type,text:item.aggregatedOutput??item.result?.content?.filter((b:any)=>b.type==='text').map((b:any)=>b.text).join('\n')??previous?.text??'',status:item.status==='failed'||item.exitCode>0?'failed':done?'completed':'running'});
+          content(item.result?.content,'tool-'+key);
+        }
+      }else if(method==='claude/event'){
+        const frame=params.event||{},blocks=frame.message?.content||[],message='claude-'+turn+'-'+(frame.message?.id||'message');
+        if(frame.type==='stream_event'){
+          const e=frame.event||{};if(e.delta?.type==='text_delta')append('claude-stream-'+turn,e.delta.text);
+        }else if(frame.type==='assistant'){
+          const stream=entries.findIndex(e=>e.id==='claude-stream-'+turn);if(stream>=0)entries.splice(stream,1);
+          const text=blocks.filter((b:any)=>b.type==='text').map((b:any)=>b.text).join('\n');if(text)put({id:message,kind:'assistant',text});
+          content(blocks,message);
+          for(const b of blocks.filter((b:any)=>b.type==='tool_use')){
+            const input=b.input||{};
+            if(b.name==='TodoWrite')put({id:'plan-'+turn,kind:'plan',text:'',steps:(input.todos||[]).map((s:any)=>({step:s.content,status:s.status}))});
+            else if(['Edit','Write','MultiEdit'].includes(b.name)){
+              const edits=input.edits||[input];put({id:b.id,kind:'diff',text:'',files:[{path:input.file_path||'',diff:edits.map((e:any)=>(e.old_string?e.old_string.split('\n').map((l:string)=>'-'+l).join('\n')+'\n':'')+(e.new_string??e.content??'').split('\n').map((l:string)=>'+'+l).join('\n')).join('\n')}]});
+            }else put({id:b.id,kind:'activity',title:input.command||input.file_path||input.query||b.name,text:'',status:'running'});
+          }
+        }else if(frame.type==='user')for(const b of blocks.filter((b:any)=>b.type==='tool_result')){
+          const old=entries.find(e=>e.id===b.tool_use_id);if(old?.kind==='activity')put({...old,text:typeof b.content==='string'?b.content:(b.content||[]).filter((c:any)=>c.type==='text').map((c:any)=>c.text).join('\n'),status:b.is_error?'failed':'completed'});
+          if(Array.isArray(b.content))content(b.content,b.tool_use_id);
+        }
+      }else if(method==='acp/event'){
+        const u=params.event?.params?.update||{};
+        if(u.sessionUpdate==='agent_message_chunk'){if(u.content?.text)append('acp-message-'+turn,u.content.text);content([u.content].filter(Boolean),'acp-'+id)}
+        else if(u.sessionUpdate==='plan')put({id:'plan-'+turn,kind:'plan',text:'',steps:(u.entries||[]).map((s:any)=>({step:s.content,status:s.status}))});
+        else if(['tool_call','tool_call_update'].includes(u.sessionUpdate)){
+          const old=entries.find(e=>e.id===u.toolCallId);put({id:u.toolCallId,kind:'activity',title:u.title||old?.title,text:(u.content||[]).filter((b:any)=>b.type==='content'&&b.content?.text).map((b:any)=>b.content.text).join('\n')||old?.text||'',status:['pending','in_progress'].includes(u.status)?'running':u.status||old?.status||'running'});
+          content((u.content||[]).filter((b:any)=>b.type==='content').map((b:any)=>b.content),u.toolCallId);
+          const diffs=(u.content||[]).filter((b:any)=>b.type==='diff');if(diffs.length)put({id:u.toolCallId+'-diff',kind:'diff',text:'',files:diffs.map((b:any)=>({path:b.path,diff:(b.oldText||'').split('\n').map((l:string)=>'-'+l).join('\n')+'\n'+(b.newText||'').split('\n').map((l:string)=>'+'+l).join('\n')}))});
+        }
+      }
+    }else if(event.kind==='completed'){
+      for(const entry of entries)if(entry.status==='running')entry.status='completed';
+      if(p.summary&&!entries.some(e=>e.kind==='assistant'&&e.text===p.summary))put({id,kind:'assistant',text:p.summary});
+    }else if(['failed','interrupted'].includes(event.kind)){
+      for(const entry of entries)if(entry.status==='running')entry.status=event.kind;
+      put({id,kind:'activity',title:event.kind,status:event.kind,text:p.error||p.reason||''});
+    }
+  }
+  if(!entries.some(e=>e.kind==='user')&&task.prompt)entries.unshift({id:'prompt',kind:'user',text:task.prompt});
+  return entries;
+}
+export function splitPatch(patch:string):FilePatch[]{
+  const sections=patch.split(/(?=^diff --git )/m).filter(Boolean);
+  return sections.map(diff=>({path:diff.match(/^\+\+\+ b\/(.+)$/m)?.[1]||diff.match(/^diff --git a\/.* b\/(.+)$/m)?.[1]||'Changes',diff}));
+}
