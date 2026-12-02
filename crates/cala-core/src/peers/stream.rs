@@ -28,7 +28,11 @@ impl Peers {
                 .header("upgrade", "websocket")
                 .header("sec-websocket-version", "13")
                 .header("sec-websocket-key", &key);
-            let response = tokio::time::timeout(Duration::from_secs(8), request.send()).await;
+            let response = tokio::time::timeout(
+                lease.path.request_timeout(Duration::from_secs(8)),
+                request.send(),
+            )
+            .await;
             match response {
                 Ok(Ok(res)) if res.status() == StatusCode::SWITCHING_PROTOCOLS => {
                     ensure!(

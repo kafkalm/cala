@@ -49,7 +49,7 @@ fn http_client() -> reqwest::ClientBuilder {
         .redirect(reqwest::redirect::Policy::none())
         .retry(reqwest::retry::never())
         .read_timeout(Duration::from_secs(50))
-        .connect_timeout(Duration::from_secs(3))
+        .connect_timeout(crate::relay::HANDSHAKE_TIMEOUT)
 }
 impl Profile {
     fn prepare(&mut self) -> Result<()> {
@@ -249,7 +249,7 @@ impl Peers {
                 continue;
             }
             if let Some(base) = profile.url(path) {
-                if route::identity(client, base, &profile.host_id).await {
+                if route::identity(client, base, &profile.host_id, path).await {
                     selected = Some((path, base));
                     break;
                 }
@@ -263,7 +263,7 @@ impl Peers {
         );
         let claim = client
             .post(base.join("/v1/pairing/claim")?)
-            .timeout(Duration::from_secs(8))
+            .timeout(path.request_timeout(Duration::from_secs(8)))
             .json(&json!({"code":qr.code,"device_name":device_name}))
             .send()
             .await?
@@ -330,13 +330,13 @@ impl Peers {
             let response = async {
                 // A progressing download may take minutes through a cellular tunnel.
                 let response = tokio::time::timeout(
-                    Duration::from_secs(
+                    lease.path.request_timeout(Duration::from_secs(
                         if method == Method::GET && route != "/v1/providers/usage" {
                             8
                         } else {
                             50
                         },
-                    ),
+                    )),
                     req.send(),
                 )
                 .await??;
@@ -466,7 +466,11 @@ impl Peer {
     }
     async fn lease(&self, previous: Option<u64>) -> Result<Lease, Failure> {
         let mut rx = self.state.clone();
-        tokio::time::timeout(Duration::from_secs(6), async {
+        let mut wait = Duration::from_secs(6);
+        if self.profile.remote_url.is_some() {
+            wait += crate::relay::HANDSHAKE_TIMEOUT;
+        }
+        tokio::time::timeout(wait, async {
             loop {
                 let current = *rx.borrow_and_update();
                 match current {

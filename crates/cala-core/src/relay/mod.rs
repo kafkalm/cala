@@ -26,6 +26,8 @@ use tokio_tungstenite::{
 };
 use url::Url;
 
+pub(crate) const HANDSHAKE_TIMEOUT: Duration = Duration::from_secs(30);
+
 #[derive(Clone, Serialize, Deserialize)]
 pub(crate) struct Offer {
     pub origin: Url,
@@ -123,8 +125,7 @@ impl Host {
     }
 
     async fn serve(&self, encrypted: tokio::io::DuplexStream) -> Result<()> {
-        let mut tls =
-            tokio::time::timeout(Duration::from_secs(10), self.tls.accept(encrypted)).await??;
+        let mut tls = tokio::time::timeout(HANDSHAKE_TIMEOUT, self.tls.accept(encrypted)).await??;
         let mut core = TcpStream::connect(*self.addr.get().context("Core not listening")?).await?;
         tokio::io::copy_bidirectional(&mut tls, &mut core).await?;
         Ok(())
@@ -214,11 +215,9 @@ async fn open(origin: &Url, path: &str, key: Option<&str>) -> Result<Socket> {
         req.headers_mut()
             .insert("authorization", format!("Bearer {key}").parse()?);
     }
-    Ok(
-        tokio::time::timeout(Duration::from_secs(6), connect_async(req))
-            .await??
-            .0,
-    )
+    Ok(tokio::time::timeout(HANDSHAKE_TIMEOUT, connect_async(req))
+        .await??
+        .0)
 }
 
 // reqwest owns the inner TLS handshake, pooling, HTTP and upgrade. These
