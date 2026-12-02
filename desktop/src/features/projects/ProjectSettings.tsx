@@ -22,7 +22,7 @@ export function ProjectSettings({project,api,appearance,hostId='',deviceName,onS
   const [agent,setAgent]=useState(()=>choice(project.default_agent,project.default_model,project.default_provider_id));
   const [worktree,setWorktree]=useState(!!project.default_worktree);
   const [commander,setCommander]=useState<Commander|null>();
-  const [commanderChoice,setCommanderChoice]=useState(()=>choice('gemini'));
+  const [commanderChoice,setCommanderChoice]=useState(()=>choice('agy'));
   const [commanderError,setCommanderError]=useState('');
   const [destinations,setDestinations]=useState<Record<Platform,Destination>>();
   const savedDestinations=useRef<Record<Platform,Destination>|undefined>(undefined);
@@ -36,7 +36,7 @@ export function ProjectSettings({project,api,appearance,hostId='',deviceName,onS
   useEffect(()=>{
     let current=true;
     setCommander(undefined);setDestinations(undefined);setCommanderError('');setMessageError('');setError('');setSaved(false);setNotice('');
-    api<Commander|null>('orchestrator',{id:project.id,hostId}).then(value=>{if(current){setCommander(value);savedCommander.current=value;setCommanderChoice(choice(value?.agent||'gemini',value?.model))}}).catch(e=>{if(current)setCommanderError(String(e))});
+    api<Commander|null>('orchestrator',{id:project.id,hostId}).then(value=>{if(current){setCommander(value);savedCommander.current=value;setCommanderChoice(choice(value?.agent||'agy',value?.model))}}).catch(e=>{if(current)setCommanderError(String(e))});
     const catalog=hostId?Promise.all([accountApi<Account[]>('accounts'),accountApi<Account[]>('slackAccounts')]).then(([feishu,slack])=>({feishu,slack})):connections();
     const bindings=hostId?accountApi<Binding[]>('remoteChannels',{executor:hostId,project:project.id}):Promise.all([
       accountApi<{bindings:Binding[]}>('feishuBindings'),accountApi<{bindings:Binding[]}>('slackBindings'),accountApi<(Binding&{owner:string})[]>('externalChannels',{project:project.id})

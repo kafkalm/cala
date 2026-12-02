@@ -56,7 +56,7 @@ def check(root):
             assert meter['status']=='available' and meter['observed_at_ms']>0, meter
             assert len(meter['windows'])==1 and meter['windows'][0]['used_percent']==i
             assert meter['windows'][0]['resets_at_ms']==1800000000000
-        assert quota['native-gemini']['status']=='unsupported'
+        assert 'native-gemini' not in quota
         assert quota['native-opencode']['status']=='unsupported', quota['native-opencode']
         print('PASS: each Codex subscription reads its own independent quota; zero and missing remain distinct')
         providers=api('/v1/providers?agent=codex')['providers']

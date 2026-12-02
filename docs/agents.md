@@ -7,7 +7,6 @@ Choose a agent when creating a Task. The choice belongs to its Session and can b
 | `codex` | `codex app-server`, JSON-RPC | Yes | Yes | `thread/resume` |
 | `claude` | Claude Code stream-json + control protocol | Yes | Not exposed | `--resume` |
 | `opencode` | `opencode acp`, ACP v1 | Yes | Not exposed | Negotiated ACP restore |
-| `gemini` | `gemini --experimental-acp`, ACP v1 | Yes | Not exposed | Negotiated ACP restore |
 | `agy` | `agy acp`, ACP v1 | Yes | Not exposed | Negotiated ACP restore |
 
 Install Antigravity CLI on the executor and sign in with `agy acp --login`. Use `native-agy` for the host login. Core prefers an advertised `session/resume` and otherwise uses an advertised `session/load`. [Antigravity ACP](https://antigravity.google/docs/ide/extensions/acp/)
@@ -24,11 +23,11 @@ Example task body:
 
 Core maps the Session’s `permission_mode` to the selected Agent when starting its CLI. Query `GET /v1/agents` for the available modes.
 
-| Mode | Codex sandbox / policy / reviewer | Claude | OpenCode | Gemini | Antigravity |
-| --- | --- | --- | --- | --- | --- |
-| `ask_for_approval` | workspace-write / on-request / user | default | ask | default | default ACP rules |
-| `approve_for_me` | workspace-write / on-request / auto_review | auto | unsupported | unsupported | unsupported |
-| `full_access` | danger-full-access / never / user | bypassPermissions | allow | yolo | `--dangerously-skip-permissions` |
+| Mode | Codex sandbox / policy / reviewer | Claude | OpenCode | Antigravity |
+| --- | --- | --- | --- | --- |
+| `ask_for_approval` | workspace-write / on-request / user | default | ask | default ACP rules |
+| `approve_for_me` | workspace-write / on-request / auto_review | auto | unsupported | unsupported |
+| `full_access` | danger-full-access / never / user | bypassPermissions | allow | `--dangerously-skip-permissions` |
 
 Adapters translate native questions and permission requests to Cala interactions. See the [Session API](api.md) for answer payloads.
 
@@ -47,11 +46,11 @@ Protocol references:
 - [Claude Agent SDK Python control implementation](https://github.com/anthropics/claude-agent-sdk-python/blob/main/src/claude_agent_sdk/_internal/query.py) and [subprocess transport](https://github.com/anthropics/claude-agent-sdk-python/blob/main/src/claude_agent_sdk/_internal/transport/subprocess_cli.py).
 - [ACP session setup](https://agentclientprotocol.com/protocol/v1/session-setup), [prompt lifecycle](https://agentclientprotocol.com/protocol/v1/prompt-turn), [permissions](https://agentclientprotocol.com/protocol/v1/tool-calls).
 - [OpenCode ACP command](https://opencode.ai/docs/cli/acp/).
-- Installed Gemini CLI 0.29.5's `zed-integration/zedIntegration.js`; Claude Code 2.1.126 and OpenCode 1.2.11 command interfaces.
+- Claude Code 2.1.126 and OpenCode 1.2.11 command interfaces.
 
 `scripts/smoke_agents.py` uses deterministic protocol peers to verify process reuse, session identity, approvals, questions, capability rejection, stop, errors, timeouts and restart recovery. These tests do not establish live model/tool execution or approval end-to-end compatibility. No model invocation is required by the test suite.
 
-Real initialize handshakes also passed for Claude Code 2.1.126, OpenCode 1.2.11 and Gemini CLI 0.29.5 using temporary configuration directories and no model calls. Both ACP CLIs advertised `loadSession`. This verifies startup negotiation, not logged-in model/tool execution.
+Real initialize handshakes also passed for Claude Code 2.1.126 and OpenCode 1.2.11 using temporary configuration directories and no model calls. OpenCode advertised `loadSession`. This verifies startup negotiation, not logged-in model/tool execution.
 
 ### Computer Use
 
@@ -74,6 +73,6 @@ Accessibility and Screen Recording for CuaDriver. Reopen the guide from the
 |---|---|---|
 | Codex | `params.tokenUsage.last.totalTokens` on `thread/tokenUsage/updated` | `params.tokenUsage.modelContextWindow` |
 | Claude Code | Latest root assistant message's `input_tokens + cache_creation_input_tokens + cache_read_input_tokens` | Matching root turn result's `modelUsage[message.model].contextWindow` |
-| OpenCode / Gemini / Antigravity via ACP | Optional `session/update` with `sessionUpdate:"usage_update"` reports `used` | Same update's `size` |
+| OpenCode / Antigravity via ACP | Optional `session/update` with `sessionUpdate:"usage_update"` reports `used` | Same update's `size` |
 
 Codex's terminal can show raw context tokens or a percentage adjusted for its reserved baseline. Claude's terminal status-line input includes a context percentage based on input and cache tokens. Core returns the raw counts and a rounded remaining percentage. Codex uses its 12,000-token baseline, including zero percent for windows at or below the baseline. Claude and ACP use the remaining share of the reported window. An unknown capacity yields a null percentage. Agent builds that omit the relevant telemetry leave it unknown. The Task lifetime and Monitor billing counters are separate. [Codex TUI token handling](https://github.com/openai/codex/blob/main/codex-rs/tui/src/token_usage.rs) · [Claude status line](https://code.claude.com/docs/en/statusline#context-window-fields) · [Claude result model usage](https://code.claude.com/docs/en/agent-sdk/typescript#modelusage) · [ACP usage update](https://agentclientprotocol.com/rfds/session-usage)

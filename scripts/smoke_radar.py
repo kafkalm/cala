@@ -30,9 +30,11 @@ with tempfile.TemporaryDirectory() as directory, ExitStack() as stack:
         sock.bind(('127.0.0.1', 0))
         port = sock.getsockname()[1]
     token = 'radar-test-only-' * 3
+    agy = Path(directory)/'agy'
+    agy.symlink_to(ROOT/'scripts/fixtures/other_agent.py')
     env = dict(os.environ, CALA_DATA_DIR=directory, CALA_LISTEN=f'127.0.0.1:{port}', CALA_TOKEN=token,
                CALA_CLAUDE_BIN=str(ROOT/'scripts/fixtures/other_agent.py'),
-               CALA_GEMINI_BIN=str(ROOT/'scripts/fixtures/other_agent.py'),
+               CALA_AGY_BIN=str(agy),
                CALA_OPENCODE_BIN=str(ROOT/'scripts/fixtures/other_agent.py'),
                CALA_CODEX_BIN=str(ROOT/'scripts/fixtures/codex.py'))
 
@@ -168,9 +170,9 @@ with tempfile.TemporaryDirectory() as directory, ExitStack() as stack:
     assert api(path+'/start', {})['topic_id'] == ids[0]
     assert len(api('/v1/snapshot')['tasks']) == 2
     assert any(e['kind']=='radar.feedback' for e in api('/v1/events')['events'])
-    for provider in ['claude','opencode','gemini']:
+    for provider in ['claude','opencode','agy']:
         api('/v1/projects/inspiration', {'default_agent':provider,'default_model':'radar-'+provider}, 'PATCH')
-        previous = finding('Login fails', 4 + ['claude','opencode','gemini'].index(provider))
+        previous = finding('Login fails', 4 + ['claude','opencode','agy'].index(provider))
         feed(a, provider, 'Login failed')
         wait_for(lambda: finding('Login fails', previous['evidence_count']+1))
     # Put both matching findings beyond the recent window. A differently
