@@ -340,7 +340,13 @@ print(json.dumps({'jsonrpc': '2.0', 'id': request['id'], 'result': {'tools': [{'
         for agent in ('codex','claude','opencode','gemini','agy'):
             context_task=create(agent,'context sample')
             session=wait(context_task)['session']
-            assert session['output_tokens_per_second']==(40 if agent=='claude' else None), agent
+            if agent=='gemini':
+                assert session['output_rate'] is None
+            elif agent=='claude':
+                assert session['output_tokens_per_second']==40 and session['output_rate']['basis']=='model_api'
+            else:
+                assert session['output_rate']['output_tokens']==21 and session['output_rate']['basis']=='observed_active_turn', agent
+                assert session['output_tokens_per_second']>0
             assert session['context_usage']=={'used_tokens':230,'limit_tokens':8192,'remaining_percent':0 if agent=='codex' else 97}, agent
 
         request('/v1/tasks',{'topic_id':topic_id,'title':'bad','prompt':'bad','agent':'unknown'},status=400)

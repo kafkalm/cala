@@ -13,7 +13,7 @@ pub(crate) struct Context {
     cursor: i64,
     model: Option<String>,
     task_turn: bool,
-    rate_sample: Option<crate::agents::ModelApiUsage>,
+    rate_sample: Option<crate::agents::output_rate::Sample>,
     turn: Option<String>,
     sample: Option<Sample>,
 }
@@ -64,6 +64,15 @@ impl Context {
         {
             self.observe_model(model);
         }
+        if method == "turn/completed"
+            && self.task_turn
+            && p["turn"]["status"] == "completed"
+            && self.turn.as_deref().is_some_and(|id| p["turn"]["id"] == id)
+        {
+            self.rate_sample = crate::agents::output_rate::Sample::stored(
+                data.get("calaOutputRate").unwrap_or(&p["turn"]["error"]),
+            );
+        }
         match (agent, method) {
             (AgentKind::Codex, "thread/tokenUsage/updated")
                 if self.turn.as_deref().is_none_or(|id| p["turnId"] == id) =>
@@ -113,12 +122,6 @@ impl Context {
             }
             (AgentKind::Claude, "turn/completed") => {
                 let result = &p["turn"]["error"];
-                if self.task_turn
-                    && p["turn"]["status"] == "completed"
-                    && self.turn.as_deref().is_some_and(|id| p["turn"]["id"] == id)
-                {
-                    self.rate_sample = crate::agents::model_api_sample(result);
-                }
                 if let Some(s) = &mut self.sample {
                     if let Some((model, turn)) = &s.claude_message {
                         if p["turn"]["id"] == *turn {
@@ -184,7 +187,7 @@ impl Db {
                 let mut stmt=c.prepare_cached("SELECT kind,payload FROM events WHERE task_id=?1 AND id>?2 AND (kind IN ('session.ready','turn.started','session.compact.turn','session.compact.clear') OR (kind='agent.frame' AND (
                     payload->>'$.method' IN ('thread/tokenUsage/updated','thread/compacted','model/rerouted','thread/settings/updated') OR
                     (payload->>'$.method'='item/completed' AND payload->>'$.params.item.type'='contextCompaction') OR
-                    (payload->>'$.method'='turn/completed' AND payload->>'$.params.turn.error.type'='result') OR
+                    (payload->>'$.method'='turn/completed' AND (payload->>'$.params.turn.error.type'='result' OR json_type(payload,'$.calaOutputRate')='object')) OR
                     (payload->>'$.method'='claude/event' AND payload->>'$.params.event.type' IN ('assistant','system')) OR
                     (payload->>'$.method'='acp/event' AND payload->>'$.params.event.params.update.sessionUpdate' IN ('usage_update','config_option_update'))
                 ))) ORDER BY id")?;
@@ -205,7 +208,10 @@ impl Db {
         };
         let mut result = json!(task);
         result["session"]["output_tokens_per_second"] = json!(sample.and_then(|s| s.rate()));
-        result["session"]["model_api_usage"] = json!(sample);
+        result["session"]["output_rate"] = json!(sample);
+        result["session"]["model_api_usage"] = json!(sample
+            .filter(|s| s.basis == crate::agents::output_rate::Basis::ModelApi)
+            .map(|s| s.usage));
         result["session"]["context_usage"] = json!(context);
         Ok(result)
     }

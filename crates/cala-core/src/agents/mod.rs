@@ -1,6 +1,7 @@
 pub(crate) mod accounts;
 mod acp;
 mod claude;
+pub(crate) mod output_rate;
 pub(crate) use claude::model_api_sample;
 mod codex;
 mod computer_use;
@@ -17,8 +18,8 @@ use std::collections::VecDeque;
 use tokio::sync::oneshot;
 use uuid::Uuid;
 
-/// Only native model API time goes into this accumulator. It includes time to first token.
-#[derive(Debug, Default, Clone, Copy, serde::Serialize)]
+/// Paired counters for a single timing basis. Never add durations across bases.
+#[derive(Debug, Default, Clone, Copy, serde::Serialize, serde::Deserialize)]
 pub(crate) struct ModelApiUsage {
     pub output_tokens: u64,
     pub duration_ms: u64,

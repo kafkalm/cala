@@ -254,5 +254,22 @@ fn monitor_weights_only_attributed_native_api_samples() -> Result<()> {
         Ok(())
     };
     check(&db)?;
-    check(&Db::open(&path, dir.path())?)
+    check(&Db::open(&path, dir.path())?)?;
+    event(
+        "turn.started",
+        json!({"thread_id":"codex","turn_id":"turn"}),
+    )?;
+    event(
+        "agent.frame",
+        json!({"method":"turn/completed","params":{"threadId":"codex","turn":{"id":"turn","status":"completed"}},"calaOutputRate":{"basis":"observed_active_turn","output_tokens":1000,"duration_ms":1000}}),
+    )?;
+    let mixed = db.monitor("personal", None, 0, 4_000_000_000_000)?;
+    assert_eq!(
+        mixed["output_rate_groups"]["observed_active_turn"]["output_tokens"],
+        1000
+    );
+    assert_eq!(mixed["rate_measured_turns"], 3);
+    assert_eq!(mixed["output_rate"]["basis"], "model_api");
+    assert_eq!(mixed["output_tokens_per_second"], 25.0);
+    Ok(())
 }

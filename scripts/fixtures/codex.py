@@ -163,7 +163,8 @@ for line in sys.stdin:
             turn=None
             continue
         if prompt == 'context sample':
-            event('thread/tokenUsage/updated', {'threadId':thread,'turnId':turn,'tokenUsage':{'last':{'totalTokens':230},'total':{'totalTokens':50000},'modelContextWindow':8192}})
+            time.sleep(.025)
+            event('thread/tokenUsage/updated', {'threadId':thread,'turnId':turn,'tokenUsage':{'last':{'totalTokens':230,'outputTokens':21},'total':{'totalTokens':50000,'outputTokens':1042},'modelContextWindow':8192}})
         if prompt == 'crash':
             sys.exit(7)
         if prompt == 'malformed':
