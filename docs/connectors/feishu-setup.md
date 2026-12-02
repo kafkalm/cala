@@ -14,7 +14,7 @@
 
 ## 多维表格和官方 App
 
-在已绑定群内发送「@机器人 接入表格 https://你的租户.feishu.cn/base/…」。Base 汇总所属 Space 的全部项目，表内新建的 Topic 进入该 Space 的 Inspiration。桌面「飞书 → 管理绑定」可以选择 Space 绑定 Base，或选择 Project 绑定群。群 ID 在欢迎卡中。在该菜单也可以分别解除绑定。桌面端默认读取 `~/.cala/token`；远程连接通过 CALA_URL 和 CALA_TOKEN 配置。
+在已绑定群内发送「@机器人 接入表格 https://你的租户.feishu.cn/base/…」。Base 汇总所属 Space 的全部项目，表内新建的 Topic 进入该 Space 的 Inspiration。桌面「飞书 → 管理绑定」可以选择 Space 绑定 Base，或选择 Project 绑定群。群 ID 在欢迎卡中。在该菜单也可以分别解除绑定。桌面端默认读取 `~/.cala/token`。从源码启动桌面并连接本机时，也会识别本仓库的 `.cala/token`；两份凭据同时存在时，桌面通过只读请求选择当前 Core 的凭据。显式设置的 `CALA_TOKEN` 或 `CALA_DATA_DIR` 优先。远程连接通过 `CALA_URL` 和 `CALA_TOKEN` 配置。
 
 Connector 建立 Cala Topics、Cala Tasks 两张关联表及项目看板，回填现有项目数据。看板可在飞书中按「阶段」分组。授权用户新增有标题的 Topic 行或改标题会同步到 Cala。CLI 状态由 Cala 写入。当前入站依赖飞书投递记录事件，未投递的离线编辑尚无全量冲突对账。请保留托管字段与关联记录。表格错误可在 Host 终端看到。解除绑定停止后续同步，已有群消息和表格数据保留。
 

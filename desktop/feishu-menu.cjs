@@ -1,15 +1,17 @@
 // Native project binding actions. The Host bearer token stays in Electron's main process.
 const {Menu, dialog, clipboard} = require('electron');
-const fs = require('node:fs/promises');
+const {hostToken} = require('./host-token.cjs');
 const path = require('node:path');
 
 function installFeishuMenu() {
   const old = Menu.getApplicationMenu();
   const menu = old || new Menu();
   async function api(route, method='GET', body, idempotencyKey, file=false) {
-    const token = process.env.CALA_TOKEN || (await fs.readFile(path.join(
-      process.env.CALA_DATA_DIR || path.join(require('node:os').homedir(),'.cala'), 'token'),'utf8')).trim();
-    const res = await fetch((process.env.CALA_URL || 'http://127.0.0.1:4318')+route,{
+    const base = process.env.CALA_URL || 'http://127.0.0.1:4318';
+    const token = await hostToken(base, {
+      checkout: require('electron').app.isPackaged ? null : path.resolve(__dirname, '..')
+    });
+    const res = await fetch(base+route,{
       method, redirect:'error',signal:file?undefined:AbortSignal.timeout(15000),
       headers:{Authorization:'Bearer '+token,'Content-Type':'application/json',...(idempotencyKey?{'Idempotency-Key':idempotencyKey}:{})},
       body:body === undefined ? undefined : JSON.stringify(body)});
