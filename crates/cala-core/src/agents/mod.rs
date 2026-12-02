@@ -1,6 +1,7 @@
 pub(crate) mod accounts;
 mod acp;
 mod claude;
+pub(crate) use claude::model_api_sample;
 mod codex;
 mod computer_use;
 use crate::model_providers;
@@ -16,6 +17,18 @@ use std::collections::VecDeque;
 use tokio::sync::oneshot;
 use uuid::Uuid;
 
+/// Only native model API time goes into this accumulator. It includes time to first token.
+#[derive(Debug, Default, Clone, Copy, serde::Serialize)]
+pub(crate) struct ModelApiUsage {
+    pub output_tokens: u64,
+    pub duration_ms: u64,
+}
+
+impl ModelApiUsage {
+    pub fn rate(self) -> Option<f64> {
+        (self.duration_ms > 0).then(|| self.output_tokens as f64 * 1000.0 / self.duration_ms as f64)
+    }
+}
 /// Project stored provider frames into messages for Session history and handoff.
 pub(crate) fn history_item(frame: &Value) -> Option<(&'static str, String)> {
     let p = &frame["params"];
