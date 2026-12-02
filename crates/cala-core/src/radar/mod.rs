@@ -1,6 +1,7 @@
 mod analyze;
 pub(crate) mod browse;
 mod collect;
+pub(crate) mod github;
 mod scanner;
 pub(crate) use scanner::Scanner;
 pub(crate) mod email;

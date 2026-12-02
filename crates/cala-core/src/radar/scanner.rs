@@ -14,11 +14,18 @@ pub(crate) enum Scanner {
     Imap,
     X,
     Reddit,
+    Github,
 }
 
 impl Scanner {
-    pub(crate) const ALL: [Self; 5] =
-        [Self::Feishu, Self::Gmail, Self::Imap, Self::X, Self::Reddit];
+    pub(crate) const ALL: [Self; 6] = [
+        Self::Feishu,
+        Self::Gmail,
+        Self::Imap,
+        Self::X,
+        Self::Reddit,
+        Self::Github,
+    ];
 
     pub(super) fn source_kind(self) -> &'static str {
         match self {
@@ -27,6 +34,7 @@ impl Scanner {
             Self::Imap => "email",
             Self::X => "x",
             Self::Reddit => "reddit",
+            Self::Github => "github",
         }
     }
 

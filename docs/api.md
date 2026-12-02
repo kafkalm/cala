@@ -345,6 +345,7 @@ Each Project has one Radar. All its sources share one analysis queue. The defaul
 | GET | `/findings` | Cursor-paged findings; `q`, `status`, `before`, `limit` |
 | PATCH | base path | `{"auto_start":true}` |
 | POST | `/start`, `/stop` | Set the Project Radar's persistent `running` state. Repeating a command is safe. |
+| POST | `/sources` | `{"kind":"github","target":"owner/repo"}` → source ID. CLI: `cala radar github add PROJECT OWNER/REPO`, `list PROJECT`, `remove PROJECT SOURCE_ID`. |
 | POST | `/sources` | `{"kind":"reddit","target":"subreddit_name"}` → source ID. Adding an existing source enables it again. |
 | GET | `/channels/{kind}` | List configured sources of this kind. |
 | POST | `/channels/{kind}/{target_or_id}/remove` | Remove a monitored source and retain historical evidence. Use its ID if the target matches multiple accounts. |
@@ -411,7 +412,7 @@ The desktop client opens **Connect Gmail → Choose Google account → Allow rea
 
 ### Collection and analysis
 
-Each Core runs one Scanner for each polling channel (`feishu`, `gmail`, `imap`, `x`, `reddit`). The IMAP Scanner handles Source kind `email`. Push ingestion writes directly to the evidence queue. A Scanner polls its eligible Sources across all Projects in due-time order, with at most one in-flight scan per Source. The default is two simultaneous Sources per channel. Other Scanners continue when one is busy.
+Each Core runs one Scanner for each polling channel (`feishu`, `gmail`, `imap`, `x`, `reddit`, `github`). The IMAP Scanner handles Source kind `email`. Push ingestion writes directly to the evidence queue. A Scanner polls its eligible Sources across all Projects in due-time order, with at most one in-flight scan per Source. The default is two simultaneous Sources per channel. Other Scanners continue when one is busy.
 
 Use `cala radar scanners` to list limits and `cala radar concurrency feishu 3` to set one. The corresponding endpoints are `GET /v1/radar/scanners` and `PATCH /v1/radar/scanners/{channel}` with `{"concurrency":3}` (positive 16-bit integer). Limits belong to the execution Core, persist across restarts, and support the usual paired-host proxy. New work picks up increases within one scheduler check (normally two seconds). Lowering the limit lets current scans finish. Project Stop prevents stale results from being committed, including from a blocking IMAP call that is still returning.
 
@@ -421,6 +422,7 @@ The Core polls enabled sources from binding time, approximately once a minute. I
 | --- | --- | --- |
 | `email` | IMAP folder | Mailbox address in `account`. See Email channel above. |
 | `x` | X recent-search query | `CALA_X_BEARER_TOKEN` with access to recent search. The upstream history window is seven days. |
+| `github` | `owner/repo` or an HTTPS GitHub repository URL | Polls GitHub.com every five minutes for newly opened issues and PRs and new conversation comments, starting when added. Each evidence item links to the original. Public repositories work anonymously. For private repositories or a higher shared rate limit, set `GH_TOKEN` or `GITHUB_TOKEN` on the executor with read access to the monitored repository’s issues and pull requests. Inline review comments and historical backfill are outside this source. |
 | `reddit` | Subreddit name without `r/` | `CALA_REDDIT_CLIENT_ID` and `CALA_REDDIT_CLIENT_SECRET` for application OAuth, or supply `CALA_REDDIT_TOKEN`. Collects new posts. |
 | `feishu` | Group chat ID (`oc_…`) | Select a Space connection with optional source field `account`; it defaults to the Space's preferred available Feishu account. Its bot must belong to the group and be granted access to group message history, including messages without a mention. Collects user text messages. |
 | `push` | Adapter or feed name | Submit messages to the authenticated messages endpoint. |

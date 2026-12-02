@@ -173,14 +173,17 @@ async fn add(
             }
             if target.chars().any(char::is_control) { return Err(invalid("Invalid IMAP folder")); }
         }
-        "x" | "push" => {}
+        "github" | "x" | "push" => {}
         _ => {
             return Err(invalid(
-                "Expected x search query, reddit subreddit name, feishu chat ID, IMAP folder, or push source",
+                "Expected GitHub repository, x search query, reddit subreddit name, feishu chat ID, IMAP folder, or push source",
             ))
         }
     }
-    let target = if s.kind == "reddit" {
+    let target = if s.kind == "github" {
+        crate::radar::github::repository(target)
+            .ok_or_else(|| invalid("Expected owner/repo or a GitHub repository URL"))?
+    } else if s.kind == "reddit" {
         target.to_ascii_lowercase()
     } else {
         target.into()
