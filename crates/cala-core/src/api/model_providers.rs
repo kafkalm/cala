@@ -85,11 +85,9 @@ fn catalog(app: &App, agent: Option<&str>) -> Result<Vec<Value>, ApiError> {
         .and_then(|r| r.collect::<rusqlite::Result<Vec<_>>>())
         .map_err(anyhow::Error::from)?;
     providers.retain(|p| {
-        agent.is_none_or(|a| {
-            p["agents"]
-                .as_array()
-                .is_some_and(|v| v.iter().any(|x| x == a))
-        })
+        p["agents"]
+            .as_array()
+            .is_some_and(|v| v.iter().any(|x| agent.is_none_or(|a| x == a)))
     });
     Ok(providers)
 }

@@ -60,17 +60,17 @@ Project 默认值为 `default_agent: "codex"` 和 `default_worktree: false`。�
 
 执行机在 Core 启动时检查一次，以后每小时检查。Topic 为 `done` 或 `archived` 且连续 **7 天**没有工作活动时，回收干净的工作目录，保留本地分支 `cala/<topic-id>`。可在执行机设置 `CALA_WORKTREE_RETENTION_DAYS`（正整数，默认 7）。归档或恢复、Task 启停或配置变更，以及该 checkout 最近的 Git reflog 操作均计入保留期；查看看板和会话历史不计入。仍有排队、运行或等待用户的 Task 时跳过。已修改、暂存、未跟踪或被 Git 忽略的文件也会阻止自动清理。回收不强制解锁或删除 worktree。再次执行该 Topic 的 Task 会检出原分支；已有 Session 继续沿用原身份。 历史文件预览同样从保留的分支恢复目录。若有人手动切换了现存目录的分支，后端会提示切回原分支，再允许继续执行或预览。开启 Worktree 时，Project 必须指向已有提交的 Git 工作目录。
 
-模型选择器请求目标执行机的模型接口。返回 `{"agent":"codex","status":"available","models":[{"id":"…","name":"…"}]}`。Codex 来自 app-server 的 model/list，Claude 来自 CLI initialize 的 models。Gemini、OpenCode 和未返回目录的 Claude 版本返回 `status: "unsupported", models: []`。CLI 失败返回 503，超时返回 504。仅展示接口返回的选项，省略 model 即使用 CLI 默认值。
+模型选择器请求目标执行机的模型接口。返回 `{"agent":"codex","status":"available","models":[{"id":"…","name":"…"}]}`。Codex 来自 app-server 的 model/list，Claude 来自 CLI initialize 的 models。OpenCode 和未返回目录的 Claude 版本返回 `status: "unsupported", models: []`。CLI 失败返回 503，超时返回 504。仅展示接口返回的选项，省略 model 即使用 CLI 默认值。
 
 ## Commander and worker
 
-Set the Project commander with `PUT /v1/projects/{id}/orchestrator`, for example `{"agent":"gemini","model":"<model-id>"}`. The model is optional. GET the same route to read the setting; PUT JSON `null` to clear it.
+Set the Project commander with `PUT /v1/projects/{id}/orchestrator`, for example `{"agent":"agy","model":"<model-id>"}`. The model is optional. GET the same route to read the setting; PUT JSON `null` to clear it.
 
 Create a commander from a Topic with `orchestrate: true`, or use `POST /v1/orchestrations` to configure an explicit queued commander for a Topic. Start it with `POST /v1/tasks/{commander_task_id}/run`. Example body for creation:
 
 ```json
 {"topic_id":"<topic>","title":"Fix imports","prompt":"Fix the import and verify it",
- "commander":{"agent":"gemini"},"worker":{"agent":"codex","permission_mode":"ask_for_approval"}}
+ "commander":{"agent":"agy"},"worker":{"agent":"codex","permission_mode":"ask_for_approval"}}
 ```
 
 Every assignment creates a peer Task directly in the commander's Topic, sharing its checkout. The dispatch receipt records who assigned the work. Rework uses the Task ID from an earlier assignment by this commander and continues the same Cala Session. Independent assignments can run concurrently. When a completed Codex worker has a next-turn account selection, rework applies it on the same dispatch. Disabling automatic account switching while a worker waits for its quota reset closes the receipt as `interrupted` and cancels the timer.
@@ -154,11 +154,11 @@ Codex and Claude can reopen the same native conversation for a model change. A c
 
 Use one field, `permission_mode`, for all agents. Render the supported entries in `capabilities.permission_modes`. Product questions are always delivered to the user. Each change applies only to the selected Task.
 
-| Mode | Codex | Claude Code | Gemini | OpenCode |
-| --- | --- | --- | --- | --- |
-| Ask for approval | Workspace write, on-request | default | default | ask |
-| Approve for me | Workspace write, native automatic reviewer | auto | unavailable | unavailable |
-| Full access | Unrestricted sandbox, never prompt for permissions | bypassPermissions | yolo | allow |
+| Mode | Codex | Claude Code | OpenCode |
+| --- | --- | --- | --- |
+| Ask for approval | Workspace write, on-request | default | ask |
+| Approve for me | Workspace write, native automatic reviewer | auto | unavailable |
+| Full access | Unrestricted sandbox, never prompt for permissions | bypassPermissions | allow |
 
 Provider installation, account and host restrictions still apply.
 
@@ -516,7 +516,6 @@ For a Settings usage view or the `cala provider usage` command, request `GET /v1
 | Codex | Live App Server query using each default or named ChatGPT login. |
 | Claude Code | Most recent rate-limit event seen in this Core process, matched to the current subscription identity. A provider event may contain a status without a percentage. Expired windows are discarded. |
 | OpenCode Go | Live Go usage for an identifiable v1 file-based Go credential. A conflicting credential override makes the reading unavailable. The v2 credential store is unsupported. |
-| Gemini CLI | Unsupported with the current ACP adapter. The interactive CLI's quota view is not exposed by this protocol. |
 
 Example fields from two rows:
 
@@ -566,6 +565,6 @@ Paired devices use the same GET/POST under `/v1/hosts/{host_id}/tasks/{id}/sessi
 - **Today** uses the viewer’s time zone. Send the Unix milliseconds for local midnight and the following local midnight to every host, including on daylight-saving transitions. The range includes the start and excludes the end. A turn belongs to the day it started. Late or next-day usage for that turn updates the original day.
 - **Total tokens** counts reported usage across turns in the requested Space and optional Project. Codex cumulative thread counters contribute differences. Claude and ACP contribute distinct native turn totals. An empty window is `0,true`. Turns without attributable reports yield `null,false`. Known totals alongside missing or unfinished turns yield a number and `false`. A measured zero remains zero.
 - **Output rate**: `session.output_rate` on Task detail and `output_rate` on Monitor contain `{basis,output_tokens,duration_ms}`. The scalar `output_tokens_per_second` is their quotient in seconds. Null means the counters or matching interval are unavailable. Zero output over a measured interval is zero. Successful Task turns only, never a manual compact, failed/interrupted turn or context-size delta.
-- **Timing bases.** Claude uses native `model_api` (SDK API time). Codex and agy use `observed_active_turn`: Core measures prompt dispatch through completion, including first-token latency, subtracting the union of observed tool execution and blocking user-request intervals. Codex differences the turn's thread output watermark against its initial pre-call baseline; agy uses the ACP prompt result's reported output. OpenCode reads the current session's final tool-free assistant step in its local database: `native_response` uses first-token to stream-end when both stamps exist, otherwise `native_model_step` uses step creation to completion. Native OpenCode step counts include output and reasoning. If native history is unavailable, OpenCode uses ACP final-message output. A tool-free turn uses the observed turn interval; after tools it uses only the interval following the last observed tool batch (`observed_final_step`). Gemini has no rate adapter.
+- **Timing bases.** Claude uses native `model_api` (SDK API time). Codex and agy use `observed_active_turn`: Core measures prompt dispatch through completion, including first-token latency, subtracting the union of observed tool execution and blocking user-request intervals. Codex differences the turn's thread output watermark against its initial pre-call baseline; agy uses the ACP prompt result's reported output. OpenCode reads the current session's final tool-free assistant step in its local database: `native_response` uses first-token to stream-end when both stamps exist, otherwise `native_model_step` uses step creation to completion. Native OpenCode step counts include output and reasoning. If native history is unavailable, OpenCode uses ACP final-message output. A tool-free turn uses the observed turn interval; after tools it uses only the interval following the last observed tool batch (`observed_final_step`).
 - **Scope and aggregation.** Session resets on next turn. New adapter samples persist with the completion event; older Claude results remain readable. Monitor returns `output_rate_groups` keyed by basis, each containing summed tokens, duration and measured turn count. Its headline selects the group with the most measured turns and shows that group's weighted rate. Combine hosts only within each basis before selecting a headline. `rate_measured_turns` counts turns across groups; `turns` includes unmeasured turns. `model_api_usage` contains only native API-time samples.
 - **Multi-device** totals use the same bounds and one response per distinct host ID. Sum known counts. If a relevant host is offline, stale or partial, mark the combined result partial. If nothing is known, show a dash. A failed peer call contributes no zero. A host with no matching turns contributes zero. Display a dash for an unknown rate.

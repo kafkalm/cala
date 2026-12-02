@@ -7,13 +7,12 @@ import type {Locale} from '../../i18n';
 export type WorkspaceApi=<T>(action:string,args?:unknown)=>Promise<T>;
 export type AgentSelection={agent:string;provider_id?:string;model?:string;permission_mode?:string};
 export const permissionLabels:Record<string,string>={ask_for_approval:"Ask for approval",approve_for_me:"Approve for me",full_access:"Full access"};
-export const agentNames:Record<string,string>={codex:'Codex',claude:'Claude',opencode:'OpenCode',gemini:'Gemini'};
+export const agentNames:Record<string,string>={codex:'Codex',claude:'Claude',opencode:'OpenCode',agy:'Antigravity'};
 type AgentAccess={id:string;defaults:{permission_mode:string};capabilities:{permission_modes:string[]}};
 export function AgentIcon({agent,size=20}:{agent:string;size?:number}){
-  const id=useId();
   if(agent==='codex')return <OpenAIIcon size={size}/>;
   if(agent==='claude')return <ClaudeIcon size={size}/>;
-  if(agent==='gemini')return <svg aria-hidden="true" width={size} height={size} viewBox="0 0 24 24"><defs><linearGradient id={id} x1="0" y1="1" x2="1" y2="0"><stop stopColor="#4285f4"/><stop offset=".45" stopColor="#9b72cb"/><stop offset=".75" stopColor="#d96570"/><stop offset="1" stopColor="#f5bd66"/></linearGradient></defs><path fill={`url(#${id})`} d="M12 0C10.2 7.2 7.2 10.2 0 12c7.2 1.8 10.2 4.8 12 12 1.8-7.2 4.8-10.2 12-12C16.8 10.2 13.8 7.2 12 0Z"/></svg>;
+  if(agent==='agy')return <svg aria-hidden="true" width={size} height={size} viewBox="0 0 24 24"><path d="M3 20 12 3l9 17-9-5Z" fill="#8b78ec"/><path d="m12 3 0 12 9 5Z" fill="#6699f5"/></svg>;
   // OpenCode mark adapted from Orca's MIT-licensed provider-icons.tsx.
   return <svg aria-hidden="true" width={size} height={size} viewBox="0 0 240 300"><path d="M180 240H60V120H180V240Z" fill="#77717d"/><path d="M180 60H60V240H180V60ZM240 300H0V0H240V300Z" fill="currentColor"/></svg>;
 }

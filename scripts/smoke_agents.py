@@ -102,7 +102,7 @@ with tempfile.TemporaryDirectory(prefix='cala-test-') as tmp:
     peer=str(ROOT/'scripts/fixtures/other_agent.py')
     agy = Path(tmp)/"agy"
     agy.symlink_to(peer)
-    env.update(CALA_AGY_BIN=str(agy),CALA_CLAUDE_BIN=peer,CALA_OPENCODE_BIN=peer,CALA_GEMINI_BIN=peer)
+    env.update(CALA_AGY_BIN=str(agy),CALA_CLAUDE_BIN=peer,CALA_OPENCODE_BIN=peer)
     driver = Path(tmp) / 'cua-driver fixture'
     driver.write_text("""#!/usr/bin/env python3
 import json, sys
@@ -136,7 +136,7 @@ print(json.dumps({'jsonrpc': '2.0', 'id': request['id'], 'result': {'tools': [{'
         codex_models=request('/v1/agents/codex/models')
         assert [item['id'] for item in codex_models['models']]==['fixture-lead','fixture-worker']
         assert request('/v1/agents/claude/models')['models'][0]['id']=='fixture-claude'
-        assert request('/v1/agents/gemini/models')['status']=='unsupported'
+        request('/v1/agents/gemini/models',status=400)
         defaults='/v1/projects/'+project['id']
         assert project['default_model']=='fixture-lead'
         assert request(defaults,{'default_agent':'codex','default_worktree':True},method='PATCH')['default_model']=='fixture-lead'
@@ -185,9 +185,9 @@ print(json.dumps({'jsonrpc': '2.0', 'id': request['id'], 'result': {'tools': [{'
         assert switched['effective_config']==dict(selected,reasoning_effort='high') and switched['id']==old['id'] and switched['native_session_id']!=old['native_session_id']
         assert request(run,{})['id']==first['id']
         trees=[]
-        for provider in ['codex','gemini','claude','opencode']:
-            goal=request('/v1/topics',{'project_id':project['id'],'title':'Delegation','prompt':'fixture-delegation','orchestrate':provider=='gemini','worktree':True})
-            if provider=='gemini':
+        for provider in ['codex','agy','claude','opencode']:
+            goal=request('/v1/topics',{'project_id':project['id'],'title':'Delegation','prompt':'fixture-delegation','orchestrate':provider=='agy','worktree':True})
+            if provider=='agy':
                 settings='/v1/projects/'+project['id']+'/orchestrator'
                 body={'topic_id':goal['id'],'title':'Delegate','prompt':'fixture-delegation',
                       'agent':'codex','model':'fixture-worker','permission_mode':'ask_for_approval'}
@@ -334,15 +334,13 @@ print(json.dumps({'jsonrpc': '2.0', 'id': request['id'], 'result': {'tools': [{'
         request('/v1/projects/inspiration',{'default_worktree':True},method='PATCH',status=400)
         print('PASS: model selection, commander delegation and review, isolated Git worktrees, resume')
         caps=request('/v1/agents')['agents']
-        assert {p['id'] for p in caps}=={'codex','claude','opencode','gemini','agy'}
+        assert {p['id'] for p in caps}=={'codex','claude','opencode','agy'}
         assert all(not p['capabilities']['steer'] for p in caps if p['id']!='codex')
         topic_id=request('/v1/topics',{'project_id':'inspiration','title':'Adapters'})['id']
-        for agent in ('codex','claude','opencode','gemini','agy'):
+        for agent in ('codex','claude','opencode','agy'):
             context_task=create(agent,'context sample')
             session=wait(context_task)['session']
-            if agent=='gemini':
-                assert session['output_rate'] is None
-            elif agent=='claude':
+            if agent=='claude':
                 assert session['output_tokens_per_second']==40 and session['output_rate']['basis']=='model_api'
             else:
                 assert session['output_rate']['output_tokens']==21 and session['output_rate']['basis']=='observed_active_turn', agent
@@ -395,7 +393,7 @@ print(json.dumps({'jsonrpc': '2.0', 'id': request['id'], 'result': {'tools': [{'
                 task=request('/v1/tasks',payload)
                 request('/v1/tasks/'+task['id']+'/run',{})
                 assert wait(task['id'])['session']['effective_config']['permission_mode']==mode
-        for provider in ['claude','opencode','gemini','agy']:
+        for provider in ['claude','opencode','agy']:
             request('/v1/tasks',{'topic_id':topic_id,'title':'bad','prompt':'bad','agent':provider,'access':'read-only'},status=422)
             tid=create(provider,'hello')
             first=wait(tid)

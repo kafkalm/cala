@@ -46,9 +46,10 @@ if claude:
     assert '--permission-prompt-tool' in args and 'stdio' in args
     session=next(a.split('=',1)[1] for a in args if a.startswith(('--session-id=','--resume=')))
 else:
-    assert args in (['acp'],['acp','--dangerously-skip-permissions'],['--experimental-acp','--approval-mode','default'],['--experimental-acp','--approval-mode','yolo'])
     if agy: assert args in (['acp'],['acp','--dangerously-skip-permissions'])
-    elif args==['acp']: assert json.loads(os.environ['OPENCODE_CONFIG_CONTENT'])['permission'] in ('ask','allow')
+    else:
+        assert args==['acp']
+        assert json.loads(os.environ['OPENCODE_CONFIG_CONTENT'])['permission'] in ('ask','allow')
     session=None
 writer=threading.Lock()
 active=None
@@ -134,7 +135,7 @@ for line in sys.stdin:
             continue
         if prompt.startswith('Triage product feedback'):
             assert not server
-            finish(text=radar_decision(prompt,model,'claude' if claude else ('opencode' if args==['acp'] else 'gemini')))
+            finish(text=radar_decision(prompt,model,'claude' if claude else ('agy' if agy else 'opencode')))
             continue
         if 'fixture-delegation' in prompt and prompt.startswith('Act as commander'):
             assert model=='fixture-lead'

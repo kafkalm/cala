@@ -4,7 +4,7 @@ A calm workspace for agents. Give it a topic; come back when your judgment matte
 
 ```text
 Project → Topic → Task → Session
-                              └── Codex / Claude Code / OpenCode / Gemini CLI
+                              └── Codex / Claude Code / OpenCode / Antigravity
 
 Desktop / mobile / messaging channels → one shared host
 ```
@@ -66,7 +66,7 @@ Environment:
 | `CALA_CODEX_BIN` | `codex` | Executable path; no shell command interpolation |
 | `CALA_CLAUDE_BIN` | `claude` | Claude Code executable |
 | `CALA_OPENCODE_BIN` | `opencode` | OpenCode executable |
-| `CALA_GEMINI_BIN` | `gemini` | Gemini CLI executable |
+| `CALA_AGY_BIN` | `agy` | Antigravity CLI executable |
 | `CALA_RUN_TIMEOUT_SECS` | `1800` | Active execution budget; human waits pause it |
 
 The API is designed for shared clients but does not provide public HTTPS or device pairing yet. For remote use, keep the host on a private network and put HTTPS in front of it. Never send the bearer token over public plain HTTP.

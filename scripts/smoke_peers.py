@@ -60,8 +60,8 @@ def exercise(tmp, stack):
     book, mini = Core(tmp, 'book'), Core(tmp, 'mini')
     for core in (book, mini):
         # Native subscription discovery stays inside the temporary fixture environment.
-        core.env.update(CALA_CLAUDE_BIN=str(tmp/'missing-claude'), CALA_GEMINI_BIN=str(tmp/'missing-gemini'),
-                        CODEX_HOME=str(tmp/'codex'), GEMINI_CLI_HOME=str(tmp/'gemini'),
+        core.env.update(CALA_CLAUDE_BIN=str(tmp/'missing-claude'),
+                        CODEX_HOME=str(tmp/'codex'),
                         CLAUDE_CONFIG_DIR=str(tmp/'claude'), OPENCODE_AUTH_CONTENT='{}')
         stack.callback(core.stop)
         core.start()
@@ -118,7 +118,8 @@ def exercise(tmp, stack):
     telemetry = '/spaces/personal/monitor?from_ms=0&to_ms=1000&project_id=inspiration'
     report = book.request(prefix+telemetry)
     assert report == mini.request('/v1'+telemetry)
-    assert report == dict(host_id=peer['host_id'], from_ms=0, to_ms=1000, total_tokens=0, complete=True, output_tokens_per_second=None)
+    assert report['host_id'] == peer['host_id'] and report['complete']
+    assert (report['from_ms'], report['to_ms'], report['total_tokens'], report['output_tokens_per_second']) == (0, 1000, 0, None)
     mini.request('/v1/spaces/personal/monitor?from_ms=2&to_ms=1',expected=400)
     direct = mini.request('/v1/snapshot')
     assert forwarded.pop('snapshot_at') <= direct.pop('snapshot_at') and direct == forwarded

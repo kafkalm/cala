@@ -72,7 +72,7 @@ export async function previewWorkspace<T>(action:string, raw?:unknown):Promise<T
     case 'slackAccounts': return structuredClone(data.slack??=[]) as T;
     case 'peers': return {peers:[]} as T;
     case 'providers': return {providers:[{id:'native-'+args.agent,name:'Default login',kind:'subscription',builtin:true},...(args.agent==='codex'||args.agent==='claude'?[{id:'preview-openrouter',name:'OpenRouter',kind:'api',source:'openrouter'}]:[])]} as T;
-    case 'agents': return {agents:['codex','claude','gemini','opencode'].map(id=>({id,defaults:{permission_mode:'ask_for_approval'},capabilities:{steer:id==='codex',permission_modes:['codex','claude'].includes(id)?['ask_for_approval','approve_for_me','full_access']:['ask_for_approval','full_access'],model_catalog:false}}))} as T;
+    case 'agents': return {agents:['codex','claude','agy','opencode'].map(id=>({id,defaults:{permission_mode:'ask_for_approval'},capabilities:{steer:id==='codex',permission_modes:['codex','claude'].includes(id)?['ask_for_approval','approve_for_me','full_access']:['ask_for_approval','full_access'],model_catalog:false}}))} as T;
     case 'sessionConfig': {
       const topic=data.topics.find(t=>t.presentation?.sessions.some(s=>t.id+'-'+s.id===args.id));
       const session=topic?.presentation?previewCardMetrics(topic.presentation).presentation.sessions.find(s=>topic.id+'-'+s.id===args.id):undefined;
@@ -82,7 +82,7 @@ export async function previewWorkspace<T>(action:string, raw?:unknown):Promise<T
     }
     case 'updateSessionConfig': {const {id,hostId,...config}=args;config.provider_id??='native-'+config.agent;(data.sessionConfigs??={})[id]=config;result={selected:config,effective:null,pending:false,can_update:true};break;}
     case 'models': return {agent:args.agent,status:'unsupported',models:[]} as T;
-    case 'orchestrator': return structuredClone(data.orchestrators&&args.id in data.orchestrators?data.orchestrators[args.id]:{agent:'gemini'}) as T;
+    case 'orchestrator': return structuredClone(data.orchestrators&&args.id in data.orchestrators?data.orchestrators[args.id]:{agent:'agy'}) as T;
     case 'setOrchestrator': (data.orchestrators??={})[args.id]=args.config;break;
     case 'projectSettings': {const project=data.projects.find(p=>p.id===args.id);if(!project)throw Error('Project not found');const {id,hostId,...patch}=args;Object.assign(project,patch);result=project;break;}
     case 'feishuStatus': return {phase:'idle'} as T;
@@ -135,7 +135,7 @@ export async function previewWorkspace<T>(action:string, raw?:unknown):Promise<T
     }
     case 'startTopic': {
       const topic={id:crypto.randomUUID(),title:args.title,project_id:args.project_id,prompt:args.prompt,worktree:args.worktree,orchestrate:args.orchestrate};
-      const task={id:crypto.randomUUID(),title:args.title,topic_id:topic.id,status:'queued',prompt:args.prompt,session:{agent:args.orchestrate?'gemini':args.agent||'codex',provider_id:args.provider_id,model:args.model,permission_mode:args.orchestrate?'ask_for_approval':args.permission_mode||'ask_for_approval'},preview:true};
+      const task={id:crypto.randomUUID(),title:args.title,topic_id:topic.id,status:'queued',prompt:args.prompt,session:{agent:args.orchestrate?'agy':args.agent||'codex',provider_id:args.provider_id,model:args.model,permission_mode:args.orchestrate?'ask_for_approval':args.permission_mode||'ask_for_approval'},preview:true};
       data.topics.push(topic);data.tasks.push(task);result={topic,task};break;
     }
     case 'topic': {

@@ -130,7 +130,7 @@ impl Context {
                     }
                 }
             }
-            (AgentKind::Gemini | AgentKind::OpenCode | AgentKind::Agy, "acp/event") => {
+            (AgentKind::OpenCode | AgentKind::Agy, "acp/event") => {
                 let event = &p["event"];
                 let update = &event["params"]["update"];
                 if event["method"] == "session/update" && update["sessionUpdate"] == "usage_update"
@@ -224,12 +224,7 @@ mod tests {
     fn remaining_percentage_matches_the_agent_window() {
         assert_eq!(remaining_percent(AgentKind::Codex, 32000, 200000), 89);
         assert_eq!(remaining_percent(AgentKind::Codex, 100, 200000), 100);
-        for agent in [
-            AgentKind::Agy,
-            AgentKind::Claude,
-            AgentKind::Gemini,
-            AgentKind::OpenCode,
-        ] {
+        for agent in [AgentKind::Agy, AgentKind::Claude, AgentKind::OpenCode] {
             assert_eq!(remaining_percent(agent, 32000, 200000), 84);
             assert_eq!(remaining_percent(agent, 210000, 200000), 0);
         }
@@ -328,7 +323,7 @@ mod tests {
             thread: "a".into(),
             ..Default::default()
         };
-        for agent in [AgentKind::OpenCode, AgentKind::Gemini] {
+        for agent in [AgentKind::OpenCode, AgentKind::Agy] {
             ctx.observe(agent,"agent.frame",&json!({"method":"acp/event","params":{"threadId":"a","event":{"method":"session/update","params":{"update":{"sessionUpdate":"usage_update","used":0,"size":4096}}}}}));
             let sample = ctx.sample.take().unwrap();
             assert_eq!((sample.used, sample.limit), (0, Some(4096)));

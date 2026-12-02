@@ -54,7 +54,7 @@ crates/cala-core/
       mod.rs                # 执行接口、能力、协议事件
       codex.rs              # app-server
       claude.rs             # stream-json
-      acp.rs                # OpenCode / Gemini 共用 ACP
+      acp.rs                # OpenCode / Antigravity 共用 ACP
       stdio.rs              # 子进程与帧传输
     sqlite.rs               # 连接与新 Host 初始化
     sqlite/schema.sql       # 当前数据库结构

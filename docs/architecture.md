@@ -13,7 +13,7 @@ Official apps / messaging channels (planned)
                                   ↕
                        persistent provider connection
                                   ↕ JSON-lines over stdio
-                         Codex / Claude / OpenCode / Gemini
+                         Codex / Claude / OpenCode / Antigravity
 ```
 
 ## Modules

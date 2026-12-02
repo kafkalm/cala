@@ -45,23 +45,15 @@ pub enum AgentKind {
     Codex,
     Claude,
     OpenCode,
-    Gemini,
     Agy,
 }
 impl AgentKind {
-    pub const ALL: [Self; 5] = [
-        Self::Codex,
-        Self::Claude,
-        Self::OpenCode,
-        Self::Gemini,
-        Self::Agy,
-    ];
+    pub const ALL: [Self; 4] = [Self::Codex, Self::Claude, Self::OpenCode, Self::Agy];
     pub fn parse(name: &str) -> Result<Self> {
         match name {
             "codex" => Ok(Self::Codex),
             "claude" => Ok(Self::Claude),
             "opencode" => Ok(Self::OpenCode),
-            "gemini" => Ok(Self::Gemini),
             "agy" => Ok(Self::Agy),
             _ => bail!("Unknown agent: {name}"),
         }
@@ -71,7 +63,6 @@ impl AgentKind {
             Self::Codex => "codex",
             Self::Claude => "claude",
             Self::OpenCode => "opencode",
-            Self::Gemini => "gemini",
             Self::Agy => "agy",
         }
     }
@@ -81,7 +72,7 @@ impl AgentKind {
     pub fn permission_modes(self) -> &'static [&'static str] {
         match self {
             Self::Codex | Self::Claude => &["ask_for_approval", "approve_for_me", "full_access"],
-            Self::OpenCode | Self::Gemini | Self::Agy => &["ask_for_approval", "full_access"],
+            Self::OpenCode | Self::Agy => &["ask_for_approval", "full_access"],
         }
     }
     pub fn validate_mode(self, mode: &str) -> Result<()> {
@@ -197,18 +188,8 @@ impl Agent {
                 }
                 args
             }
-            AgentKind::Gemini => vec![
-                "--experimental-acp".into(),
-                "--approval-mode".into(),
-                if permission_mode == "full_access" {
-                    "yolo"
-                } else {
-                    "default"
-                }
-                .into(),
-            ],
         };
-        if matches!(kind, AgentKind::Claude | AgentKind::Gemini) {
+        if kind == AgentKind::Claude {
             if let Some(model) = model {
                 args.extend(["--model".into(), model.into()]);
             }
