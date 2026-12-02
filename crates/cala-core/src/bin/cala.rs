@@ -17,6 +17,21 @@ const ROUTES: &[Route] = &[
     Route("radar start", "POST", "/v1/projects/{project}/radar/start"),
     Route("radar stop", "POST", "/v1/projects/{project}/radar/stop"),
     Route(
+        "radar github add",
+        "POST",
+        "/v1/projects/{project}/radar/sources",
+    ),
+    Route(
+        "radar github list",
+        "GET",
+        "/v1/projects/{project}/radar/channels/github",
+    ),
+    Route(
+        "radar github remove",
+        "POST",
+        "/v1/projects/{project}/radar/channels/github/{target}/remove",
+    ),
+    Route(
         "radar feishu add",
         "POST",
         "/v1/projects/{project}/radar/sources",
@@ -115,6 +130,9 @@ fn help() {
   radar concurrency CHANNEL N    Set simultaneous Source scans for one channel
   radar start|stop PROJECT      Start or stop monitoring a Project
   radar open PROJECT FINDING    Start work on one finding
+  radar github add PROJECT OWNER/REPO
+  radar github list PROJECT
+  radar github remove PROJECT SOURCE_ID
   radar feishu add PROJECT [CHAT_ID]  Monitor a group (defaults to the bound group)
   radar feishu list PROJECT
   radar feishu remove PROJECT CHAT_OR_SOURCE_ID
@@ -273,6 +291,9 @@ async fn main() -> Result<()> {
                 .context("Expected a positive Scanner concurrency (1-65535)")?;
             normalized[3] = json!({"concurrency":n}).to_string();
         }
+        ["radar", "github", "add", _, repo] => {
+            normalized[4] = json!({"kind":"github","target":repo}).to_string();
+        }
         ["radar", "feishu", "add", project, rest @ ..] if rest.len() <= 1 => {
             normalized = vec![
                 "radar".into(),
@@ -292,7 +313,9 @@ async fn main() -> Result<()> {
                     .to_string(),
             ];
         }
-        ["radar", "email" | "feishu", "add", ..] => bail!("Invalid arguments. See cala --help"),
+        ["radar", "email" | "feishu" | "github", "add", ..] => {
+            bail!("Invalid arguments. See cala --help")
+        }
         ["radar", "start", _, _] => {
             normalized[1] = "open".into();
         }

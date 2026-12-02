@@ -97,8 +97,13 @@ with tempfile.TemporaryDirectory() as directory, ExitStack() as stack:
     def group(*args):
         return radar('feishu','add','inspiration',*args)['id']
     scanners = '/v1/radar/scanners'
-    assert {s['channel']:s['concurrency'] for s in radar('scanners')['scanners']} == dict.fromkeys(['feishu','gmail','imap','reddit','x'],2)
+    assert {s['channel']:s['concurrency'] for s in radar('scanners')['scanners']} == dict.fromkeys(['feishu','gmail','imap','reddit','x','github'],2)
     assert radar('concurrency','imap','1')['concurrency'] == 1
+    repo=radar('github','add','inspiration','https://github.com/Octo/Feedback/')['id']
+    assert radar('github','add','inspiration','octo/feedback')['id']==repo
+    assert radar('github','list','inspiration')['sources'][0]['target']=='octo/feedback'
+    assert radar('github','remove','inspiration',repo)['removed']==repo
+    api(p+'/sources', {'kind':'github','target':'owner/../bad'}, expected=400)
     bound=group()
     assert group('oc_fixture') == bound
     additional=group('oc_second')

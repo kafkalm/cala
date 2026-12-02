@@ -107,12 +107,12 @@ pub(super) async fn scan(scanner: Scanner, app: &App, client: &Client, s: Source
             } else {
                 None
             };
-            tx.execute("UPDATE radar_sources SET error=NULL,since=?,cursor=?,next_poll=unixepoch()+? WHERE id=?",params![if more{s.since}else{s.window.end},cursor,if more && scanner!=Scanner::Imap{0}else{60},s.id])?;
+            tx.execute("UPDATE radar_sources SET error=NULL,since=?,cursor=?,next_poll=unixepoch()+? WHERE id=?",params![if more{s.since}else{s.window.end},cursor,if more && scanner!=Scanner::Imap{0}else if scanner==Scanner::Github{300}else{60},s.id])?;
         }
         Err(e) => {
             tx.execute(
-                    "UPDATE radar_sources SET cursor=CASE WHEN kind='email' THEN cursor ELSE NULL END,error=?,next_poll=unixepoch()+120 WHERE id=?",
-                    params![e.to_string(), s.id],
+                    "UPDATE radar_sources SET cursor=CASE WHEN kind IN ('email','github') THEN cursor ELSE NULL END,error=?,next_poll=COALESCE(?,unixepoch()+120) WHERE id=?",
+                    params![e.to_string(), e.downcast_ref::<super::github::RateLimit>().map(|r|r.0), s.id],
                 )?;
         }
     }
@@ -146,6 +146,16 @@ async fn fetch(
         }
         Scanner::Imap => fetch_imap(app, s).await,
         Scanner::X => fetch_x(app, c, s).await,
+        Scanner::Github => {
+            super::github::poll(
+                c,
+                &s.target,
+                s.since,
+                s.window.end,
+                s.window.page.as_deref(),
+            )
+            .await
+        }
         Scanner::Reddit => fetch_reddit(c, s).await,
         Scanner::Feishu => fetch_feishu(app, c, s).await,
     }
