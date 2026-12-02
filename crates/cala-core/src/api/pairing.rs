@@ -190,6 +190,9 @@ async fn invite(State(app): State<Arc<App>>, Json(input): Json<InviteRequest>) -
         .map_err(db_error)?;
     let mut payload = json!({"version":1,"host_id":host.host_id,"local_url":urls.local_url,"remote_url":urls.remote_url,"code":code});
     if let Some(host) = &app.relay {
+        if payload["remote_url"].is_null() {
+            payload["remote_url"] = json!(host.managed);
+        }
         payload["version"] = json!(2);
         payload["relay"] = json!(&host.offer);
     }

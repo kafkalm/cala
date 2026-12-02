@@ -122,6 +122,40 @@ where
     }
 }
 
+fn country_path(country: &str) -> Option<Path> {
+    match country {
+        "CN" => Some(Path::Relay),
+        "XX" | "T1" => None,
+        code if code.len() == 2 && code.bytes().all(|c| c.is_ascii_uppercase()) => {
+            Some(Path::Tunnel)
+        }
+        _ => None,
+    }
+}
+
+pub(super) async fn region(client: &Client, peer: &Profile) -> Option<Path> {
+    if peer.remote_url.is_none() {
+        return None;
+    }
+    let url = peer
+        .relay
+        .as_ref()?
+        .connect_origin
+        .as_ref()?
+        .join("/v1/connect/region")
+        .ok()?;
+    let res = client
+        .get(url)
+        .timeout(Duration::from_millis(1200))
+        .send()
+        .await
+        .ok()?
+        .error_for_status()
+        .ok()?;
+    let result: Value = res.json().await.ok()?;
+    country_path(result["country"].as_str()?)
+}
+
 pub(super) async fn supervise(
     client: Client,
     peer: Arc<Profile>,
@@ -132,6 +166,7 @@ pub(super) async fn supervise(
     let mut sequence = 0;
     let mut backoff = 1;
     let mut avoid = None;
+    let mut region_cache = None;
     loop {
         let network = net.borrow_and_update().clone();
         let old = *state.borrow();
@@ -147,18 +182,41 @@ pub(super) async fn supervise(
                 let tunnel = peer.remote_url.is_some();
                 match (relay, tunnel) {
                     (true, true) => {
-                        let last = match old {
-                            State::Online(l) => Some(l.path),
-                            _ => None,
+                        let preferred = match region_cache {
+                            Some((generation, path)) if generation == network.generation => {
+                                Some(path)
+                            }
+                            _ => {
+                                let path = region(&client, &peer).await;
+                                region_cache = path.map(|p| (network.generation, p));
+                                path
+                            }
                         };
-                        let tunnel_first = avoid == Some(Path::Relay)
-                            || (last == Some(Path::Tunnel) && avoid != Some(Path::Tunnel));
-                        let (a, b) = if tunnel_first {
-                            (Path::Tunnel, Path::Relay)
+                        let first = match avoid {
+                            Some(Path::Relay) => Path::Tunnel,
+                            Some(Path::Tunnel) => Path::Relay,
+                            _ => preferred.unwrap_or(match old {
+                                State::Online(l) if l.path == Path::Tunnel => Path::Tunnel,
+                                _ => Path::Relay,
+                            }),
+                        };
+                        let other = if first == Path::Relay {
+                            Path::Tunnel
                         } else {
-                            (Path::Relay, Path::Tunnel)
+                            Path::Relay
                         };
-                        prefer(probe(&client, &peer, a), probe(&client, &peer, b)).await
+                        if preferred.is_some() {
+                            match probe(&client, &peer, first).await {
+                                Ok(p) => Ok(p),
+                                Err(e) => {
+                                    probe(&client, &peer, other).await.map_err(|f| ProbeError {
+                                        revoked: e.revoked || f.revoked,
+                                    })
+                                }
+                            }
+                        } else {
+                            prefer(probe(&client, &peer, first), probe(&client, &peer, other)).await
+                        }
                     }
                     (true, false) => probe(&client, &peer, Path::Relay).await,
                     (false, true) => probe(&client, &peer, Path::Tunnel).await,
@@ -225,6 +283,10 @@ pub(super) async fn supervise(
                     }
                 }
                 _ = sleep(delay), if next == State::Offline => break,
+                _ = sleep(Duration::from_secs(300)), if peer.relay.as_ref().is_some_and(|r|r.connect_origin.is_some()) && matches!(next, State::Online(l) if l.path != Path::Lan) => {
+                    region_cache = None;
+                    break;
+                }
             }
         }
     }
@@ -358,5 +420,20 @@ mod tests {
         drop(rx);
         supervisor.await.unwrap();
         server.abort();
+    }
+}
+
+#[cfg(test)]
+mod geography {
+    use super::*;
+    #[test]
+    fn mainland_and_overseas_use_client_egress_country() {
+        assert_eq!(country_path("CN"), Some(Path::Relay));
+        for country in ["HK", "MO", "TW", "US"] {
+            assert_eq!(country_path(country), Some(Path::Tunnel));
+        }
+        for unknown in ["XX", "T1", ""] {
+            assert_eq!(country_path(unknown), None);
+        }
     }
 }

@@ -1,5 +1,6 @@
 //! One encrypted HTTP byte stream, carried either directly over WebSocket or
 //! through the broker. API handlers see the ordinary authenticated Core request.
+mod connect;
 use crate::peers::stream::copy_frames;
 use anyhow::{ensure, Context, Result};
 use futures_util::{SinkExt, StreamExt};
@@ -30,9 +31,14 @@ pub(crate) struct Offer {
     pub origin: Url,
     pub route: String,
     pub certificate: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub connect_origin: Option<Url>,
 }
 impl Offer {
     pub fn validate(&self) -> Result<()> {
+        if let Some(url) = &self.connect_origin {
+            super::peers::origin(url.as_str(), true)?;
+        }
         super::peers::origin(
             self.origin.as_str(),
             !super::peers::is_loopback(&self.origin),
@@ -47,16 +53,22 @@ impl Offer {
 
 pub(crate) struct Host {
     pub offer: Offer,
+    pub managed: Option<Url>,
     key: String,
     tls: TlsAcceptor,
     pub addr: std::sync::OnceLock<SocketAddr>,
 }
 impl Host {
     pub fn load(dir: &Path) -> Result<Option<Arc<Self>>> {
-        let Some(origin) = std::env::var_os("CALA_RELAY_URL") else {
+        let Some(settings) = connect::Settings::load(dir)? else {
             return Ok(None);
         };
-        let key = std::env::var("CALA_RELAY_HOST_KEY").context("Missing Relay registration key")?;
+        let key = settings.key;
+        let managed = settings
+            .connect
+            .as_ref()
+            .map(|url| connect::endpoint(url, &key))
+            .transpose()?;
         ensure!(key.len() >= 32, "Invalid Relay registration key");
         let path = dir.join("relay-identity.json");
         let (cert, private): (String, String) = match std::fs::read(&path) {
@@ -95,13 +107,15 @@ impl Host {
                     PrivatePkcs8KeyDer::from(base64::decode(private)?).into(),
                 )?;
         let offer = Offer {
-            origin: origin.to_string_lossy().parse()?,
+            origin: settings.relay,
+            connect_origin: settings.connect,
             route: format!("{:x}", Sha256::digest(&key)),
             certificate: cert,
         };
         offer.validate()?;
         Ok(Some(Arc::new(Self {
             offer,
+            managed,
             key,
             tls: Arc::new(config).into(),
             addr: Default::default(),
@@ -144,6 +158,10 @@ impl Host {
     }
 
     pub async fn run(self: Arc<Self>) {
+        let _connector = self.offer.connect_origin.clone().map(|control| {
+            let port = self.addr.get().expect("bound Core").port();
+            tokio::spawn(connect::run(self.clone(), control, port))
+        });
         let mut delay = 1;
         loop {
             if let Ok(mut ws) = open(&self.offer.origin, "/control", Some(&self.key)).await {

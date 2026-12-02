@@ -1,0 +1,9 @@
+{
+  "name": "cala-connect",
+  "main": "worker.mjs",
+  "compatibility_date": "2026-11-01",
+  "workers_dev": false,
+  "preview_urls": false,
+  "routes": [{ "pattern": "cala.now/v1/connect/*", "zone_name": "cala.now" }],
+  "observability": { "enabled": false }
+}
