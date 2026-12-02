@@ -230,7 +230,17 @@ impl Peers {
         let client = profile.client(&self.client);
         let network = self.network.borrow().clone();
         let mut selected = None;
-        for path in [Path::Lan, Path::Relay, Path::Tunnel] {
+        let mut remote_paths = [Path::Relay, Path::Tunnel];
+        for attempt in 0..3 {
+            let path = if attempt == 0 {
+                Path::Lan
+            } else {
+                if attempt == 1 && route::region(&self.client, &profile).await == Some(Path::Tunnel)
+                {
+                    remote_paths.swap(0, 1);
+                }
+                remote_paths[attempt - 1]
+            };
             if path == Path::Lan
                 && profile.protected.is_none()
                 && network.fingerprint.is_none()

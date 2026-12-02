@@ -331,13 +331,17 @@ App 用本机管理 token 访问以下接口。配对是单向授权，每台远
 
 ### 可选 Cala Relay
 
-每台执行机可同时保存 LAN、HTTPS Tunnel 并启用 Cala Relay。LAN 有 300 ms 优先窗口。两个远程入口都可用时，选路器探测两者，优先上次仍然健康的远程线路，首次优先 Relay。选择依据是连接探测结果。请求、回执、事件游标和预览使用同一选路器。
+每台执行机可同时保存 LAN、HTTPS Tunnel 并启用 Cala Relay。LAN 有 300 ms 优先窗口。配置托管 Tunnel 时，客户端向开通入口查询出口 IP 所属国家或地区。CN 优先杭州 Relay，其他已知地区优先 Tunnel，首选失败后尝试另一条。地区未知时并行探测。网络变化时重新判断，远程在线时最长五分钟复查一次。请求、回执、事件游标和预览使用同一选路器。
 
 **中继节点（中国内地阿里云）**　构建并启动 `cala-relay`。环境变量 `CALA_RELAY_HOST_KEYS` 接受逗号分隔的执行机注册密钥，每台执行机独立生成一个，例如使用 `openssl rand -hex 32`。服务默认监听 `127.0.0.1:4320`，可通过 `CALA_RELAY_LISTEN` 修改。在节点的 HTTPS 入口透传 WebSocket Upgrade、Authorization 以及路径。生产入口使用 HTTPS 443。
 
-**执行机**　在启动 `cala-core` 时设置 `CALA_RELAY_URL` 为节点的 HTTPS origin，`CALA_RELAY_HOST_KEY` 为该执行机的注册密钥。省略 URL 即关闭 Relay。每台启用的执行机会在数据目录生成 `relay-identity.json`，重启沿用其中的身份。主机出站连接中继，空闲时仅保留控制连接。浏览端可继续使用公网 HTTPS Tunnel 入口，两条远程线路都需支持 WebSocket。
+**执行机**　在启动 `cala-core` 时设置 `CALA_RELAY_URL` 为节点的 HTTPS origin，`CALA_RELAY_HOST_KEY` 为该执行机的注册密钥。提供注册密钥时，国内 URL 默认为 https://cala.net.cn。省略密钥和 URL 时关闭 Relay。每台启用的执行机会在数据目录生成 `relay-identity.json`，重启沿用其中的身份。主机出站连接中继，空闲时仅保留控制连接。浏览端可继续使用公网 HTTPS Tunnel 入口，两条远程线路都需支持 WebSocket。
 
 **配对**　在原有设备邀请入口生成新码。版本 2 邀请携带中继地址、路由标识和执行机的公开证书。客户端只信任邀请中的证书，三条线路都在内层 TLS 中传输设备 Token 和业务数据。`POST /v1/peers` 的响应新增 `relay_ready`，表示配对时经过中继访问目标 Core 的认证健康检查结果。配对成功而中继暂不可达时仍可使用 LAN。已有版本 1 配对继续使用原线路，重新配对后可使用 Relay。设备列表的路径新增 `relay`。
+
+**海外托管 Tunnel**　默认国内入口对应的开通服务是 `https://cala.now`。执行机读取 Core 数据目录下的 `remote.env`（每行一个 `NAME=value`，进程环境优先）。仅默认数据目录兼容此前的 `~/.config/cala-relay/cala.net.cn.env`。支持 `CALA_RELAY_HOST_KEY`、`CALA_RELAY_URL`、`CALA_CONNECT_URL`（空值关闭托管 Tunnel）。自建国内 Relay 需要显式配置开通服务才会启用托管。保护配置文件的本机读取权限。执行机启动已安装的 `cloudflared`，可用 `CALA_CLOUDFLARED_BIN` 指定路径。每台执行机需要独立的注册密钥。邀请优先采用用户手动配置的 Tunnel URL，否则携带执行机专属域名。旧邀请需要重新配对才会获得新地址。
+
+**运营方**　`infra/connect` 的 Worker 挂载在共享域名的 `/v1/connect/*`。配置 `ACCOUNT_ID`、`ZONE_ID`、`CF_TUNNEL_API_TOKEN`（账号 Tunnel Edit、目标区域 DNS Edit），以及 `EXECUTOR_DIGESTS`（允许注册的执行机摘要，逗号分隔）。注册证明是 SHA-256("cala-connect-v1:" + 本机注册密钥) 的小写 hex，登记摘要是对该 hex 字符串再取一次 SHA-256。每台机器只接收自己的 connector token。执行机专属域名只开放加密配对通道。更换开通服务时应在对应的域名下部署同样的接口并登记执行机。地区接口读取 Cloudflare 根据请求出口 IP 提供的 country；使用 VPN 时按 VPN 出口选路。
 
 **本地验证**　运行 `cargo build --bins`，然后运行 `python3 scripts/smoke_relay.py`。测试使用回环模拟两端和中继，覆盖证书不匹配、LAN 切换、操作回执、中继重启和网页预览。只有回环地址允许用 HTTP 作为 Relay origin。
 
