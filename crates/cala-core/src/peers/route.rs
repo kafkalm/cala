@@ -19,6 +19,16 @@ pub(super) enum Path {
     Relay,
 }
 
+impl Path {
+    pub(super) fn request_timeout(self, default: Duration) -> Duration {
+        if self == Self::Tunnel {
+            default.max(crate::relay::HANDSHAKE_TIMEOUT)
+        } else {
+            default
+        }
+    }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(super) struct Lease {
     pub path: Path,
@@ -38,10 +48,10 @@ struct ProbeError {
     revoked: bool,
 }
 
-pub(super) async fn identity(client: &Client, url: &Url, host_id: &str) -> bool {
+pub(super) async fn identity(client: &Client, url: &Url, host_id: &str, path: Path) -> bool {
     let Ok(response) = client
         .get(url.join("/v1/pairing/host").expect("fixed path"))
-        .timeout(PROBE)
+        .timeout(path.request_timeout(PROBE))
         .send()
         .await
     else {
@@ -68,7 +78,7 @@ async fn probe(client: &Client, peer: &Profile, path: Path) -> Result<Path, Prob
         return Err(ProbeError { revoked: false });
     };
     let client = peer.client(client);
-    if !identity(client, base, &peer.host_id).await {
+    if !identity(client, base, &peer.host_id, path).await {
         return Err(ProbeError { revoked: false });
     }
     let response = client
@@ -323,6 +333,30 @@ mod tests {
             .ok(),
             Some(Path::Lan)
         );
+    }
+
+    #[tokio::test]
+    async fn tunnel_can_finish_a_slow_identity_handshake() {
+        use axum::{routing::get, Json, Router};
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let address = format!("http://{}", listener.local_addr().unwrap())
+            .parse()
+            .unwrap();
+        let router = Router::new().route(
+            "/v1/pairing/host",
+            get(|| async {
+                sleep(Duration::from_secs(12)).await;
+                (
+                    [("cala-peer-protocol", crate::peers::PROTOCOL_VERSION)],
+                    Json(serde_json::json!({"host_id": "slow-host"})),
+                )
+            }),
+        );
+        let server = tokio::spawn(async move { axum::serve(listener, router).await.unwrap() });
+        let client = Client::builder().no_proxy().build().unwrap();
+        assert_eq!(Path::Tunnel.request_timeout(PROBE), Duration::from_secs(30));
+        assert!(identity(&client, &address, "slow-host", Path::Tunnel).await);
+        server.abort();
     }
 
     #[tokio::test]

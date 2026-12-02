@@ -9,8 +9,10 @@ function installFeishuMenu() {
   async function api(route, method='GET', body, idempotencyKey, file=false) {
     const base = process.env.CALA_URL || 'http://127.0.0.1:4318';
     const token = await hostToken();
+    // Pairing and remote requests have their own Core-side route and handshake deadlines.
+    const coreSetsDeadline = file || route.startsWith('/v1/hosts/') || (route === '/v1/peers' && method === 'POST');
     const res = await fetch(base+route,{
-      method, redirect:'error',signal:file?undefined:AbortSignal.timeout(15000),
+      method, redirect:'error',signal:coreSetsDeadline?undefined:AbortSignal.timeout(15000),
       headers:{Authorization:'Bearer '+token,'Content-Type':'application/json',...(idempotencyKey?{'Idempotency-Key':idempotencyKey}:{})},
       body:body === undefined ? undefined : JSON.stringify(body)});
     if(file&&res.ok){const mime=res.headers.get('content-type')||'text/plain';return mime.startsWith('image/')?{mime,src:'data:'+mime+';base64,'+Buffer.from(await res.arrayBuffer()).toString('base64')}:{mime,text:await res.text()};}
