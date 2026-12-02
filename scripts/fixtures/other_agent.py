@@ -73,10 +73,11 @@ def finish(failed=False,cancel=False,text='Completed fixture',context=False):
         send({'type':'assistant','session_id':session,'parent_tool_use_id':None,'message':{'content':[{'type':'text','text':text}],**usage}})
         send({'type':'result','session_id':session,'subtype':'error_during_execution' if failed or cancel else 'success','is_error':failed or cancel,'result':text,**({'modelUsage':{'context-model':{'contextWindow':8192}},'usage':{'input_tokens':230,'output_tokens':20},'duration_ms':9000,'duration_api_ms':500} if context else {})})
     else:
+        if context:time.sleep(.025)
         if context:send({'method':'session/update','params':{'sessionId':session,'update':{'sessionUpdate':'usage_update','used':230,'size':8192}}})
         send({'method':'session/update','params':{'sessionId':session,'update':{'sessionUpdate':'agent_message_chunk','content':{'type':'text','text':text}}}})
         if failed:send({'id':turn,'error':{'code':-32000,'message':'Fixture model failure'}})
-        else:send({'id':turn,'result':{'stopReason':'cancelled' if cancel else 'end_turn'}})
+        else:send({'id':turn,'result':{'stopReason':'cancelled' if cancel else 'end_turn',**({'usage':{'outputTokens':21,'inputTokens':230}} if context else {})}})
 
 def later(turn):
     time.sleep(.25)

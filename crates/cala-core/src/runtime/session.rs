@@ -45,6 +45,8 @@ struct Session {
     pending: HashMap<String, Pending>,
     started: Option<Instant>,
     summary: String,
+    rate_meter: Option<crate::agents::output_rate::Meter>,
+    codex_output_watermark: Option<u64>,
     thread_config: Value,
     claude_identity: Option<[u8; 32]>,
     selected_model: Option<String>,
@@ -224,6 +226,8 @@ async fn serve(
         pending: HashMap::new(),
         started: None,
         summary: String::new(),
+        rate_meter: None,
+        codex_output_watermark: None,
         claude_identity: (kind == AgentKind::Claude && service.is_none())
             .then(|| crate::agents::quota::claude_identity(&init))
             .flatten(),
@@ -472,6 +476,11 @@ impl Session {
                 if self.turn.is_some() {
                     return Err(client("A turn is already active"));
                 }
+                let meter = matches!(
+                    self.rpc.kind,
+                    AgentKind::Codex | AgentKind::Agy | AgentKind::OpenCode
+                )
+                .then(|| crate::agents::output_rate::Meter::start(self.codex_output_watermark));
                 let result = self
                     .rpc
                     .request(
@@ -493,6 +502,7 @@ impl Session {
                     "turn.started",
                     json!({"thread_id":self.thread,"turn_id":turn,"provider_id":self.thread_config["provider_id"],"model":self.thread_config["model"]}),
                 )?;
+                self.rate_meter = meter;
                 self.turn = Some(turn);
                 self.summary.clear();
                 self.started = Some(Instant::now());
@@ -586,6 +596,9 @@ impl Session {
                     .tasks()
                     .answered(&self.task, &request, public_reply)?;
                 self.pending.remove(&request);
+                if let Some(meter) = &mut self.rate_meter {
+                    meter.blocking(format!("request:{request}"), false);
+                }
                 if self.pending.is_empty() {
                     self.started = Some(Instant::now());
                 }
@@ -601,7 +614,32 @@ impl Session {
         Ok(())
     }
 
-    async fn frame(&mut self, frame: Value) -> Result<()> {
+    async fn frame(&mut self, mut frame: Value) -> Result<()> {
+        let p = &frame["params"];
+        if self.rpc.kind == AgentKind::Codex
+            && p["threadId"] == self.thread
+            && frame["method"] == "thread/tokenUsage/updated"
+        {
+            if let Some(total) = p["tokenUsage"]["total"]["outputTokens"].as_u64() {
+                self.codex_output_watermark = Some(total);
+            }
+        }
+        if self.turn.is_some() && p["threadId"] == self.thread {
+            let method = frame["method"].as_str().unwrap_or_default();
+            if method == "turn/completed" && p["turn"]["id"].as_str() == self.turn.as_deref() {
+                if let Some(meter) = self.rate_meter.take() {
+                    if let Some(sample) =
+                        meter.finish(self.rpc.kind, &self.thread, &p["turn"]).await
+                    {
+                        frame["calaOutputRate"] = json!(sample);
+                    }
+                }
+            } else if p["turnId"].as_str() == self.turn.as_deref() {
+                if let Some(meter) = &mut self.rate_meter {
+                    meter.frame(self.rpc.kind, method, p);
+                }
+            }
+        }
         let method = frame["method"]
             .as_str()
             .context("App-server event missing method")?;
@@ -646,6 +684,11 @@ impl Session {
                 .db
                 .tasks()
                 .add_request(&self.task, id, method, params)?;
+            if params["isBlocking"] != false {
+                if let Some(meter) = &mut self.rate_meter {
+                    meter.blocking(format!("request:{request}"), true);
+                }
+            }
             self.pending.insert(
                 request,
                 Pending {
@@ -686,6 +729,9 @@ impl Session {
             if let Some(request) = request {
                 self.app.db.tasks().expire_request(&self.task, &request)?;
                 self.pending.remove(&request);
+                if let Some(meter) = &mut self.rate_meter {
+                    meter.blocking(format!("request:{request}"), false);
+                }
                 if self.pending.is_empty() {
                     self.started = Some(Instant::now());
                 }
