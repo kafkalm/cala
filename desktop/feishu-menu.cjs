@@ -8,9 +8,7 @@ function installFeishuMenu() {
   const menu = old || new Menu();
   async function api(route, method='GET', body, idempotencyKey, file=false) {
     const base = process.env.CALA_URL || 'http://127.0.0.1:4318';
-    const token = await hostToken(base, {
-      checkout: require('electron').app.isPackaged ? null : path.resolve(__dirname, '..')
-    });
+    const token = await hostToken();
     const res = await fetch(base+route,{
       method, redirect:'error',signal:file?undefined:AbortSignal.timeout(15000),
       headers:{Authorization:'Bearer '+token,'Content-Type':'application/json',...(idempotencyKey?{'Idempotency-Key':idempotencyKey}:{})},
