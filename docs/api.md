@@ -329,6 +329,18 @@ App 用本机管理 token 访问以下接口。配对是单向授权，每台远
 
 **选路**　Core 记住通过 LAN 配对时的网络指纹（接口与默认网关 MAC）。macOS 和 Linux 可识别该指纹，其他网络或无法识别时使用已配置的 HTTPS 地址。通过 Tunnel 首次配对仅登记 Tunnel 信任。在可信局域网并行探测两条路径，给 LAN 300 ms 优先窗口。网络变化、唤醒或当前路径失败时重新选路。离线重试间隔从 1 秒退避到 30 秒。使用明文 LAN 入口时应在可信网络配对和使用；无线网络名称或网段重合不会单独触发 LAN 授权。
 
+### 可选 Cala Relay
+
+每台执行机可同时保存 LAN、HTTPS Tunnel 并启用 Cala Relay。LAN 有 300 ms 优先窗口。两个远程入口都可用时，选路器探测两者，优先上次仍然健康的远程线路，首次优先 Relay。选择依据是连接探测结果。请求、回执、事件游标和预览使用同一选路器。
+
+**中继节点（中国内地阿里云）**　构建并启动 `cala-relay`。环境变量 `CALA_RELAY_HOST_KEYS` 接受逗号分隔的执行机注册密钥，每台执行机独立生成一个，例如使用 `openssl rand -hex 32`。服务默认监听 `127.0.0.1:4320`，可通过 `CALA_RELAY_LISTEN` 修改。在节点的 HTTPS 入口透传 WebSocket Upgrade、Authorization 以及路径。生产入口使用 HTTPS 443。
+
+**执行机**　在启动 `cala-core` 时设置 `CALA_RELAY_URL` 为节点的 HTTPS origin，`CALA_RELAY_HOST_KEY` 为该执行机的注册密钥。省略 URL 即关闭 Relay。每台启用的执行机会在数据目录生成 `relay-identity.json`，重启沿用其中的身份。主机出站连接中继，空闲时仅保留控制连接。浏览端可继续使用公网 HTTPS Tunnel 入口，两条远程线路都需支持 WebSocket。
+
+**配对**　在原有设备邀请入口生成新码。版本 2 邀请携带中继地址、路由标识和执行机的公开证书。客户端只信任邀请中的证书，三条线路都在内层 TLS 中传输设备 Token 和业务数据。`POST /v1/peers` 的响应新增 `relay_ready`，表示配对时经过中继访问目标 Core 的认证健康检查结果。配对成功而中继暂不可达时仍可使用 LAN。已有版本 1 配对继续使用原线路，重新配对后可使用 Relay。设备列表的路径新增 `relay`。
+
+**本地验证**　运行 `cargo build --bins`，然后运行 `python3 scripts/smoke_relay.py`。测试使用回环模拟两端和中继，覆盖证书不匹配、LAN 切换、操作回执、中继重启和网页预览。只有回环地址允许用 HTTP 作为 Relay origin。
+
 ## 群聊 Connector 的执行设备与托管
 
 `PATCH /v1/spaces/{id}` 的 `connections.feishu` 和 `connections.slack` 可分别更新。省略保留原值，`null` 启用全部连接，`[]` 禁用该平台的所有连接。一个群应绑定一个项目。同一执行机上的重复外部绑定返回 409；连接所在设备发现多个执行机把同一群绑定到不同项目时，会暂停向该群投递，直到解除冲突。Slack 用户在 Topic 线程里发送「@机器人 回答 …」即可答题；同时有多项提问时，机器人会列出可回答的问题供选择。

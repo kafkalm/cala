@@ -16,6 +16,7 @@ pub(super) fn routes(app: Arc<App>) -> Router<Arc<App>> {
                 .route("/v1/pairing/endpoints", get(endpoints))
                 .route_layer(middleware::from_fn_with_state(app.clone(), auth)),
         )
+        .route("/v1/pairing/channel", get(channel))
         .route("/v1/pairing/host", get(host_identity))
         .route("/v1/pairing/claim", post(claim))
 }
@@ -101,6 +102,17 @@ fn read_host(conn: &rusqlite::Connection) -> Result<Host, ApiError> {
     .map_err(db_error)
 }
 
+async fn channel(
+    State(app): State<Arc<App>>,
+    ws: axum::extract::ws::WebSocketUpgrade,
+) -> Result<Response, ApiError> {
+    let host = app
+        .relay
+        .clone()
+        .ok_or_else(|| ApiError(StatusCode::NOT_FOUND, "Channel disabled".into()))?;
+    Ok(ws.on_upgrade(move |ws| host.direct(ws)))
+}
+
 async fn host_identity(State(app): State<Arc<App>>) -> Result<impl IntoResponse, ApiError> {
     let host = read_host(&app.db.0.lock().unwrap())?;
     Ok((
@@ -176,9 +188,12 @@ async fn invite(State(app): State<Arc<App>>, Json(input): Json<InviteRequest>) -
             |r| r.get(0),
         )
         .map_err(db_error)?;
-    Ok(Json(json!({"expires_at": expires, "qr_payload": {
-        "version":1, "host_id":host.host_id, "local_url":urls.local_url, "remote_url":urls.remote_url, "code":code
-    }})))
+    let mut payload = json!({"version":1,"host_id":host.host_id,"local_url":urls.local_url,"remote_url":urls.remote_url,"code":code});
+    if let Some(host) = &app.relay {
+        payload["version"] = json!(2);
+        payload["relay"] = json!(&host.offer);
+    }
+    Ok(Json(json!({"expires_at":expires,"qr_payload":payload})))
 }
 
 #[derive(Deserialize)]
@@ -250,5 +265,6 @@ async fn revoke(State(app): State<Arc<App>>, Path(id): Path<String>) -> ApiResul
     if removed == 0 {
         return Err(ApiError(StatusCode::NOT_FOUND, "Unknown device".into()));
     }
+    app.devices_revoked.send_replace(());
     Ok(Json(json!({"id":id})))
 }

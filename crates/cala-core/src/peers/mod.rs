@@ -1,4 +1,5 @@
 mod network;
+pub(crate) use network::loopback as is_loopback;
 mod route;
 pub(crate) mod stream;
 use anyhow::{ensure, Context, Result};
@@ -31,14 +32,66 @@ struct Profile {
     device_id: String,
     token: String,
     trusted_network: Option<String>,
+    relay: Option<crate::relay::Offer>,
+    #[serde(skip)]
+    protected: Option<Protected>,
+}
+struct Protected {
+    client: Client,
+    lan: crate::relay::Channel,
+    tunnel: Option<crate::relay::Channel>,
+    relay: crate::relay::Channel,
+}
+fn http_client() -> reqwest::ClientBuilder {
+    Client::builder()
+        .tls_backend_native()
+        .no_proxy()
+        .redirect(reqwest::redirect::Policy::none())
+        .retry(reqwest::retry::never())
+        .read_timeout(Duration::from_secs(50))
+        .connect_timeout(Duration::from_secs(3))
 }
 impl Profile {
+    fn prepare(&mut self) -> Result<()> {
+        if let Some(offer) = &self.relay {
+            offer.validate()?;
+            let cert = reqwest::Certificate::from_der(&base64::decode(&offer.certificate)?)?;
+            let direct = |url: Url| crate::relay::Channel::start(url, "/v1/pairing/channel".into());
+            self.protected = Some(Protected {
+                client: http_client()
+                    .tls_backend_rustls()
+                    .tls_certs_only([cert])
+                    .build()?,
+                lan: direct(self.local_url.clone())?,
+                tunnel: self.remote_url.clone().map(direct).transpose()?,
+                relay: crate::relay::Channel::start(
+                    offer.origin.clone(),
+                    format!("/dial/{}", offer.route),
+                )?,
+            });
+        }
+        Ok(())
+    }
+    fn client<'a>(&'a self, fallback: &'a Client) -> &'a Client {
+        self.protected
+            .as_ref()
+            .map(|p| &p.client)
+            .unwrap_or(fallback)
+    }
     fn trusts(&self, network: &Network) -> bool {
         network::loopback(&self.local_url)
             || self.trusted_network.is_some() && self.trusted_network == network.fingerprint
     }
     fn url(&self, path: Path) -> Option<&Url> {
+        if let Some(p) = &self.protected {
+            return match path {
+                Path::Lan => Some(&p.lan.url),
+                Path::Tunnel => p.tunnel.as_ref().map(|t| &t.url),
+                Path::Relay => Some(&p.relay.url),
+            };
+        }
         match path {
+            Path::Relay => None,
             Path::Lan => Some(&self.local_url),
             Path::Tunnel => self.remote_url.as_ref(),
         }
@@ -68,9 +121,10 @@ pub(crate) struct Invitation {
     local_url: String,
     remote_url: Option<String>,
     code: String,
+    relay: Option<crate::relay::Offer>,
 }
 
-fn origin(text: &str, remote: bool) -> Result<Url> {
+pub(crate) fn origin(text: &str, remote: bool) -> Result<Url> {
     let url = Url::parse(text)?;
     ensure!(
         url.has_host()
@@ -103,20 +157,16 @@ impl Peers {
             rows.collect::<rusqlite::Result<Vec<_>>>()?
         };
         let peers = Self {
-            client: Client::builder()
-                .no_proxy()
-                .redirect(reqwest::redirect::Policy::none())
-                .retry(reqwest::retry::never())
-                .read_timeout(Duration::from_secs(50))
-                .connect_timeout(Duration::from_secs(3))
-                .build()?,
+            client: http_client().build()?,
             db: Mutex::new(db),
             network: network::monitor(),
             entries: Mutex::default(),
             pairing: Default::default(),
         };
         for profile in profiles {
-            peers.attach(serde_json::from_str(&profile)?);
+            let mut profile: Profile = serde_json::from_str(&profile)?;
+            profile.prepare()?;
+            peers.attach(profile);
         }
         Ok(peers)
     }
@@ -146,7 +196,9 @@ impl Peers {
     }
     pub async fn pair(&self, qr: Invitation, name: String, device_name: String) -> Result<Value> {
         ensure!(
-            qr.version == 1 && !qr.host_id.is_empty() && !qr.code.is_empty(),
+            ((qr.version == 1 && qr.relay.is_none()) || (qr.version == 2 && qr.relay.is_some()))
+                && !qr.host_id.is_empty()
+                && !qr.code.is_empty(),
             "Invalid pairing invite"
         );
         ensure!(
@@ -163,29 +215,43 @@ impl Peers {
             .as_deref()
             .map(|v| origin(v, true))
             .transpose()?;
-        let network = self.network.borrow().clone();
-        // Scanning a physical invite on its LAN enrolls that LAN. If enrolling
-        // through a tunnel, do not accidentally remember the current hotel network.
-        let direct = (network.fingerprint.is_some() || network::loopback(&local))
-            && route::identity(&self.client, &local, &qr.host_id).await;
-        let base = if direct {
-            &local
-        } else {
-            let url = remote
-                .as_ref()
-                .context("Cannot identify trusted LAN; configure a Tunnel")?;
-            ensure!(
-                route::identity(&self.client, url, &qr.host_id).await,
-                "Tunnel host identity mismatch or unavailable"
-            );
-            url
+        let mut profile = Profile {
+            host_id: qr.host_id,
+            name,
+            local_url: local,
+            remote_url: remote,
+            relay: qr.relay,
+            protected: None,
+            device_id: String::new(),
+            token: String::new(),
+            trusted_network: None,
         };
+        profile.prepare()?;
+        let client = profile.client(&self.client);
+        let network = self.network.borrow().clone();
+        let mut selected = None;
+        for path in [Path::Lan, Path::Relay, Path::Tunnel] {
+            if path == Path::Lan
+                && profile.protected.is_none()
+                && network.fingerprint.is_none()
+                && !network::loopback(&profile.local_url)
+            {
+                continue;
+            }
+            if let Some(base) = profile.url(path) {
+                if route::identity(client, base, &profile.host_id).await {
+                    selected = Some((path, base));
+                    break;
+                }
+            }
+        }
+        let (path, base) = selected.context("Cannot reach invited host on configured paths")?;
+        let direct = path == Path::Lan;
         ensure!(
             !direct || self.network.borrow().generation == network.generation,
             "Network changed during pairing"
         );
-        let claim = self
-            .client
+        let claim = client
             .post(base.join("/v1/pairing/claim")?)
             .timeout(Duration::from_secs(8))
             .json(&json!({"code":qr.code,"device_name":device_name}))
@@ -198,18 +264,21 @@ impl Peers {
             device_id: String,
         }
         let credentials = claim.json::<Claimed>().await?;
-        let profile = Profile {
-            host_id: qr.host_id,
-            name,
-            local_url: local,
-            remote_url: remote,
-            device_id: credentials.device_id,
-            token: credentials.token,
-            trusted_network: if direct { network.fingerprint } else { None },
-        };
+        profile.device_id = credentials.device_id;
+        profile.token = credentials.token;
+        profile.trusted_network = if direct { network.fingerprint } else { None };
         self.db.lock().unwrap().execute("INSERT INTO peers(id,profile) VALUES(?,?) ON CONFLICT(id) DO UPDATE SET profile=excluded.profile",
             params![profile.host_id,serde_json::to_string(&profile)?])?;
-        Ok(self.attach(profile).info())
+        let relay_ready = if profile.relay.is_some() {
+            Some(route::relay_ready(&self.client, &profile).await)
+        } else {
+            None
+        };
+        let mut info = self.attach(profile).info();
+        if let Some(ready) = relay_ready {
+            info["relay_ready"] = json!(ready);
+        }
+        Ok(info)
     }
     pub fn get(&self, id: &str) -> Option<Arc<Peer>> {
         self.entries.lock().unwrap().get(id).cloned()
@@ -370,7 +439,11 @@ impl Peer {
     ) -> Result<reqwest::RequestBuilder, Failure> {
         let base = self.profile.url(lease.path).ok_or(Failure::Offline)?;
         let url = base.join(route).map_err(|_| Failure::Offline)?;
-        Ok(client.request(method, url).bearer_auth(&self.profile.token))
+        Ok(self
+            .profile
+            .client(client)
+            .request(method, url)
+            .bearer_auth(&self.profile.token))
     }
     pub fn info(&self) -> Value {
         let (state, path) = match *self.state.borrow() {
@@ -390,7 +463,7 @@ impl Peer {
                     State::Online(l)
                         if Some(l.sequence) != previous
                             && l.sequence > *self.failures.borrow()
-                            && (l.path == Path::Tunnel
+                            && (l.path != Path::Lan
                                 || l.network == self.network.borrow().generation) =>
                     {
                         return Ok(l)

@@ -57,26 +57,36 @@ impl Peers {
         }
     }
 }
-pub(crate) async fn bridge<W, T>(io: W, role: Role, mut pipe: T) -> Result<()>
+pub(crate) async fn bridge<W, T>(io: W, role: Role, pipe: T) -> Result<()>
 where
     W: AsyncRead + AsyncWrite + Unpin,
     T: AsyncRead + AsyncWrite + Unpin,
 {
-    let mut ws = WebSocketStream::from_raw_socket(io, role, None).await;
+    copy_frames(WebSocketStream::from_raw_socket(io, role, None).await, pipe).await
+}
+
+pub(crate) async fn copy_frames<W, T>(mut ws: WebSocketStream<W>, mut pipe: T) -> Result<()>
+where
+    W: AsyncRead + AsyncWrite + Unpin,
+    T: AsyncRead + AsyncWrite + Unpin,
+{
     let mut buf = [0u8; 16384];
     loop {
         tokio::select! {
-            n=pipe.read(&mut buf)=>{
-                let n=n?;
-                if n==0{ws.close(None).await?;break}
+            read = pipe.read(&mut buf) => {
+                let n = read?;
+                if n == 0 {
+                    ws.close(None).await?;
+                    break;
+                }
                 ws.send(Message::binary(buf[..n].to_vec())).await?;
             }
-            frame=ws.next()=>match frame.transpose()?{
-                Some(Message::Binary(bytes))=>pipe.write_all(&bytes).await?,
-                Some(Message::Ping(_))=>ws.flush().await?,
-                Some(Message::Pong(_))=>{},
-                Some(Message::Close(_))|None=>break,
-                _=>anyhow::bail!("Expected binary preview stream")
+            frame = ws.next() => match frame.transpose()? {
+                Some(Message::Binary(bytes)) => pipe.write_all(&bytes).await?,
+                Some(Message::Ping(_)) => ws.flush().await?,
+                Some(Message::Pong(_)) => {}
+                Some(Message::Close(_)) | None => break,
+                _ => anyhow::bail!("Expected binary stream"),
             }
         }
     }

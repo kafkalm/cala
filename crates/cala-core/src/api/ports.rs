@@ -224,11 +224,26 @@ pub(super) async fn executor(
                 "Development port unavailable".into(),
             )
         })?;
-    let upgrade = hyper::upgrade::on(&mut req);
     let mut shutdown = app.shutdown.subscribe();
+    let mut revocations = app.devices_revoked.subscribe();
+    let device_token = bearer(&req)
+        .filter(|token| *token != app.token)
+        .map(str::to_owned);
+    let revoked = async move {
+        if let Some(token) = device_token {
+            while pairing::authorized_device(&app.db, &token).unwrap_or(false) {
+                if revocations.changed().await.is_err() {
+                    break;
+                }
+            }
+        } else {
+            std::future::pending::<()>().await;
+        }
+    };
+    let upgrade = hyper::upgrade::on(&mut req);
     tokio::spawn(async move {
         if let Ok(io) = upgrade.await {
-            tokio::select! {_=crate::peers::stream::bridge(TokioIo::new(io),Role::Server,tcp)=>{},_=shutdown.changed()=>{}}
+            tokio::select! {_=crate::peers::stream::bridge(TokioIo::new(io),Role::Server,tcp)=>{},_=shutdown.changed()=>{},_=revoked=>{}}
         }
     });
     Ok(response)

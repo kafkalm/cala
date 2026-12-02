@@ -13,6 +13,7 @@ mod preview;
 mod project;
 mod queries;
 mod radar;
+mod relay;
 mod runtime;
 mod space;
 mod sqlite;
@@ -29,9 +30,11 @@ use std::{
 };
 use tokio::sync::watch;
 pub struct App {
+    relay: Option<Arc<relay::Host>>,
     db: Db,
     peers: peers::Peers,
     ports: api::ports::Previews,
+    devices_revoked: watch::Sender<()>,
     browsers: browser::Browsers,
     slack: connectors::slack::Worker,
     feishu: connectors::feishu::Worker,
@@ -53,6 +56,7 @@ async fn main() -> Result<()> {
     if std::env::args().nth(1).as_deref() == Some("worker-mcp") {
         return worker_tool::relay().await;
     }
+    let _ = tokio_rustls::rustls::crypto::ring::default_provider().install_default();
     let (app, lock) = config::load()?;
     let router = api::router(app.clone());
     let addr = std::env::var("CALA_LISTEN").unwrap_or_else(|_| "127.0.0.1:4318".into());
@@ -64,6 +68,10 @@ async fn main() -> Result<()> {
         } else {
             std::net::Ipv6Addr::LOCALHOST.into()
         });
+    }
+    if let Some(relay) = &app.relay {
+        relay.addr.set(local_addr).expect("first listener");
+        tokio::spawn(relay.clone().run());
     }
     app.feishu
         .url

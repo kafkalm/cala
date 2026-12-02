@@ -49,14 +49,26 @@ class Site(BaseHTTPRequestHandler):
         pass
 
 
-def exercise(tmp, site):
+def exercise(tmp, site, relay=None):
     mini, phone = Core(tmp, 'mini'), Core(tmp, 'phone')
+    if relay:
+        mini.env.update(relay.host_env)
     mini.start()
     try:
         phone.start()
         try:
             invite = mini.request('/v1/pairing/invites', {'local_url': f'http://127.0.0.1:{mini.port}'})
+            if relay:
+                import copy
+                import ssl
+                wrong = copy.deepcopy(invite['qr_payload'])
+                ca = ssl.create_default_context().get_ca_certs(binary_form=True)[0]
+                wrong['relay']['certificate'] = base64.b64encode(ca).decode()
+                phone.request('/v1/peers', {'qr_payload': wrong, 'name': 'Wrong', 'device_name': 'Phone'}, expected=400)
+                assert mini.request('/v1/devices')['devices'] == []
             peer = phone.request('/v1/peers', {'qr_payload': invite['qr_payload'], 'name': 'Mini', 'device_name': 'Phone'})
+            if relay:
+                assert peer["relay_ready"] is True
             # The pairing API requires public tunnel URLs to be HTTPS. Seed its saved
             # test profile with a second local endpoint to exercise route supervision
             # without provisioning a public TLS domain.
@@ -67,7 +79,7 @@ def exercise(tmp, site):
                 lan.settimeout(.1)
                 lan_url=f'http://127.0.0.1:{lan.getsockname()[1]}'
                 stopping=threading.Event()
-                def relay(client):
+                def proxy_lan(client):
                     import select
                     with client,socket.create_connection(('127.0.0.1',mini.port),timeout=5) as dest:
                         while not stopping.is_set():
@@ -79,12 +91,12 @@ def exercise(tmp, site):
                     while not stopping.is_set():
                         try: client,_=lan.accept()
                         except TimeoutError:continue
-                        threading.Thread(target=relay,args=(client,),daemon=True).start()
+                        threading.Thread(target=proxy_lan,args=(client,),daemon=True).start()
                 server=threading.Thread(target=listen,daemon=True)
                 server.start()
                 with sqlite3.connect(tmp/'phone'/'peers'/'directory.sqlite') as db:
                     db.execute("UPDATE peers SET profile=json_set(profile,'$.local_url',?,'$.remote_url',?)",
-                               (lan_url,f'http://127.0.0.1:{mini.port}'))
+                               (lan_url,None if relay else f'http://127.0.0.1:{mini.port}'))
                 phone.start()
                 def wait_route(expected):
                     for _ in range(100):
@@ -124,7 +136,27 @@ def exercise(tmp, site):
                 # A first connection can encounter the disappearing LAN before reselection.
                 for _ in range(3):
                     if request('/app.js',cookie)[0]==200:break
-                wait_route('tunnel')
+                wait_route('relay' if relay else 'tunnel')
+                if relay:
+                    import uuid
+                    root = f"/v1/hosts/{peer['host_id']}"
+                    key = str(uuid.uuid4())
+                    payload = {'title': 'Relay receipt', 'project_id': 'inspiration'}
+                    written = phone.request(root+'/topics', payload, key)
+                    assert phone.request(root+'/operations/'+key)['result'] == written
+                    relay.restart()
+                    deadline = time.monotonic()+20
+                    while time.monotonic()<deadline:
+                        try:
+                            if request('/app.js',cookie)[0] == 200:
+                                break
+                        except OSError:
+                            pass
+                        time.sleep(.2)
+                    else:
+                        raise AssertionError('Relay failed to reconnect')
+                    assert phone.request(root+'/topics', payload, key) == written
+                    relay.check_session(phone, root, mini, tmp)
                 assert request('/app.js',cookie)[2]==b'asset'
                 assert request('/form', cookie+'; app=ok', b'name=phone')[2] == b'name=phone'
                 with socket.create_connection(('127.0.0.1', url.port), timeout=5) as ws:

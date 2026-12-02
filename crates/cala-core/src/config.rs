@@ -44,8 +44,10 @@ pub fn load() -> Result<(Arc<App>, std::fs::File)> {
     let (shutdown, _) = watch::channel(false);
     let app = Arc::new(App {
         peers: peers::Peers::open(&data)?,
+        relay: relay::Host::load(&data)?,
         db,
         ports: Default::default(),
+        devices_revoked: watch::channel(()).0,
         browsers: Default::default(),
         data,
         token,

@@ -119,7 +119,7 @@ pub(super) fn monitor() -> watch::Receiver<Network> {
     rx
 }
 
-pub(super) fn loopback(url: &reqwest::Url) -> bool {
+pub(crate) fn loopback(url: &reqwest::Url) -> bool {
     url.host_str()
         .and_then(|s| s.trim_matches(['[', ']']).parse::<IpAddr>().ok())
         .is_some_and(|ip| ip.is_loopback())

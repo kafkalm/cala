@@ -16,6 +16,7 @@ const LAN_HEAD_START: Duration = Duration::from_millis(300);
 pub(super) enum Path {
     Lan,
     Tunnel,
+    Relay,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -58,10 +59,15 @@ pub(super) async fn identity(client: &Client, url: &Url, host_id: &str) -> bool 
             .is_some_and(|v| v["host_id"] == host_id)
 }
 
+pub(super) async fn relay_ready(client: &Client, peer: &Profile) -> bool {
+    probe(client, peer, Path::Relay).await.is_ok()
+}
+
 async fn probe(client: &Client, peer: &Profile, path: Path) -> Result<Path, ProbeError> {
     let Some(base) = peer.url(path) else {
         return Err(ProbeError { revoked: false });
     };
+    let client = peer.client(client);
     if !identity(client, base, &peer.host_id).await {
         return Err(ProbeError { revoked: false });
     }
@@ -131,29 +137,42 @@ pub(super) async fn supervise(
         let old = *state.borrow();
         let lan = peer.trusts(&network);
         // Keep a usable tunnel available while probing the newly trusted LAN.
-        let keep = matches!(old,State::Online(l) if l.path==Path::Tunnel && avoid.is_none());
+        let keep = matches!(old,State::Online(l) if l.path!=Path::Lan && avoid.is_none());
         if !keep {
             state.send_replace(State::Probing);
         }
         let select = async {
-            match (lan, peer.remote_url.is_some(), avoid) {
-                (true, true, Some(Path::Lan)) => {
-                    prefer(
-                        probe(&client, &peer, Path::Tunnel),
-                        probe(&client, &peer, Path::Lan),
-                    )
-                    .await
+            let remote = async {
+                let relay = peer.relay.is_some();
+                let tunnel = peer.remote_url.is_some();
+                match (relay, tunnel) {
+                    (true, true) => {
+                        let last = match old {
+                            State::Online(l) => Some(l.path),
+                            _ => None,
+                        };
+                        let tunnel_first = avoid == Some(Path::Relay)
+                            || (last == Some(Path::Tunnel) && avoid != Some(Path::Tunnel));
+                        let (a, b) = if tunnel_first {
+                            (Path::Tunnel, Path::Relay)
+                        } else {
+                            (Path::Relay, Path::Tunnel)
+                        };
+                        prefer(probe(&client, &peer, a), probe(&client, &peer, b)).await
+                    }
+                    (true, false) => probe(&client, &peer, Path::Relay).await,
+                    (false, true) => probe(&client, &peer, Path::Tunnel).await,
+                    _ => Err(ProbeError { revoked: false }),
                 }
-                (true, true, _) => {
-                    prefer(
-                        probe(&client, &peer, Path::Lan),
-                        probe(&client, &peer, Path::Tunnel),
-                    )
-                    .await
-                }
-                (true, false, _) => probe(&client, &peer, Path::Lan).await,
-                (false, true, _) => probe(&client, &peer, Path::Tunnel).await,
-                _ => Err(ProbeError { revoked: false }),
+            };
+            if !lan {
+                return remote.await;
+            }
+            let local = probe(&client, &peer, Path::Lan);
+            if avoid == Some(Path::Lan) {
+                prefer(remote, local).await
+            } else {
+                prefer(local, remote).await
             }
         };
         let result = tokio::select! {
@@ -283,6 +302,8 @@ mod tests {
             device_id: "book".into(),
             token: "fixture".into(),
             trusted_network: Some("home".into()),
+            protected: None,
+            relay: None,
             local_url: format!("http://localhost:{port}").parse().unwrap(),
             remote_url: Some(format!("http://127.0.0.1:{port}").parse().unwrap()),
         };
