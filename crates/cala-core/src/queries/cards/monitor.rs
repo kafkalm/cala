@@ -1,6 +1,9 @@
 //! Date attribution follows turn start. Only native usage counts enter this projection.
 use super::usage::Tokens;
-use crate::sqlite::Db;
+use crate::{
+    agents::{model_api_sample, ModelApiUsage},
+    sqlite::Db,
+};
 use anyhow::{ensure, Result};
 use rusqlite::params;
 use serde_json::{json, Value};
@@ -9,6 +12,7 @@ use std::collections::HashMap;
 #[derive(Default)]
 struct Turn {
     in_window: bool,
+    rate_sample: Option<ModelApiUsage>,
     ended: bool,
     watermark: Option<u64>,
     total: Option<u64>,
@@ -21,7 +25,14 @@ struct Thread {
 }
 
 impl Thread {
-    fn event(&mut self, turn: &str, event: &str, frame: &Value, in_window: bool) {
+    fn event(
+        &mut self,
+        turn: &str,
+        event: &str,
+        frame: &Value,
+        in_window: bool,
+        rate_sample: Option<ModelApiUsage>,
+    ) {
         if event == "turn.started" && !self.indices.contains_key(turn) {
             self.indices.insert(turn.into(), self.turns.len());
             self.turns.push(Turn {
@@ -39,6 +50,7 @@ impl Thread {
             }
             "turn/completed" => {
                 t.ended = true;
+                t.rate_sample = t.rate_sample.or(rate_sample);
                 if let Some(total) = Tokens::completed(frame).and_then(|v| v.total_tokens) {
                     t.total = Some(total);
                 }
@@ -60,6 +72,11 @@ impl Thread {
             let count = t.total.or_else(|| t.watermark?.checked_sub(baseline?));
             if t.in_window {
                 sum.turns += 1;
+                if let Some(s) = t.rate_sample {
+                    sum.api.output_tokens += s.output_tokens;
+                    sum.api.duration_ms += s.duration_ms;
+                    sum.measured_turns += 1;
+                }
                 sum.complete &= count.is_some() && t.ended;
                 if let Some(n) = count {
                     sum.known = Some(sum.known.unwrap_or(0).saturating_add(n));
@@ -75,6 +92,8 @@ impl Thread {
 }
 
 struct WindowSum {
+    api: ModelApiUsage,
+    measured_turns: usize,
     known: Option<u64>,
     turns: usize,
     complete: bool,
@@ -99,12 +118,18 @@ impl Db {
           AND e.kind='turn.started'
           AND e.created_at>=strftime('%Y-%m-%dT%H:%M:%fZ',?3/1000.0,'unixepoch')
           AND e.created_at<strftime('%Y-%m-%dT%H:%M:%fZ',?4/1000.0,'unixepoch'))
-          SELECT e.task_id,e.at,e.event,e.data FROM selected JOIN card_events e USING(task_id)
+          SELECT e.task_id,e.at,e.event,e.data,
+            CASE WHEN e.event='turn/completed' AND e.data->>'$.claude'='result'
+                 AND raw.payload->>'$.params.turn.status'='completed'
+                 THEN raw.payload->'$.params.turn.error' END
+          FROM selected JOIN card_events e USING(task_id) JOIN events raw ON raw.id=e.id
           WHERE e.event IN ('turn.started','thread/tokenUsage/updated','turn/completed')
           ORDER BY e.task_id,e.id",
         )?;
         let mut rows = stmt.query(params![space, project, from, to])?;
         let mut sum = WindowSum {
+            api: ModelApiUsage::default(),
+            measured_turns: 0,
             known: None,
             turns: 0,
             complete: true,
@@ -126,6 +151,12 @@ impl Db {
                     r.get_ref(2)?.as_str()?,
                     &frame,
                     (from..to).contains(&r.get(1)?),
+                    r.get_ref(4)?
+                        .as_str_or_null()?
+                        .map(serde_json::from_str::<Value>)
+                        .transpose()?
+                        .as_ref()
+                        .and_then(model_api_sample),
                 );
             }
         }
@@ -133,7 +164,7 @@ impl Db {
             thread.accumulate(&mut sum);
         }
         Ok(
-            json!({"host_id":host,"from_ms":from,"to_ms":to,"total_tokens":if sum.turns==0{Some(0)}else{sum.known},"complete":sum.complete,"output_tokens_per_second":null}),
+            json!({"host_id":host,"from_ms":from,"to_ms":to,"total_tokens":if sum.turns==0{Some(0)}else{sum.known},"complete":sum.complete,"output_tokens_per_second":sum.api.rate(),"model_api_usage":sum.api,"rate_measured_turns":sum.measured_turns,"turns":sum.turns}),
         )
     }
 }

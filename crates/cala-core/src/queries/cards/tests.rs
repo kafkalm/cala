@@ -224,3 +224,35 @@ fn monitor_assigns_turns_to_start_window_and_deduplicates_reports() -> Result<()
     assert_eq!(partial["complete"], false);
     Ok(())
 }
+
+#[test]
+fn monitor_weights_only_attributed_native_api_samples() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let path = dir.path().join("db");
+    let db = Db::open(&path, dir.path())?;
+    let topic = db.topics().topic("inspiration", "Rate")?;
+    let t = db
+        .tasks()
+        .task(&topic.id, "rate", "test", "ask_for_approval")?;
+    let event = |kind, value| db.tasks().event(&t.id, kind, value);
+    for (turn, tokens, ms) in [("a", 100, 1000), ("b", 0, 3000), ("c", 50, 0)] {
+        event("turn.started", json!({"thread_id":"thread","turn_id":turn}))?;
+        let result = json!({"type":"result","subtype":"success","duration_api_ms":ms,"duration_ms":9000,"usage":{"input_tokens":3,"output_tokens":tokens}});
+        let frame = json!({"method":"turn/completed","params":{"threadId":"thread","turn":{"id":turn,"status":"completed","error":result}}});
+        event("agent.frame", frame.clone())?;
+        event("agent.frame", frame)?;
+    }
+    let check = |db: &Db| -> Result<()> {
+        let v = db.monitor("personal", Some("inspiration"), 0, 4_000_000_000_000)?;
+        assert_eq!(
+            v["model_api_usage"],
+            json!({"output_tokens":100,"duration_ms":4000})
+        );
+        assert_eq!(v["output_tokens_per_second"], 25.0);
+        assert_eq!(v["rate_measured_turns"], 2);
+        assert_eq!(v["turns"], 3);
+        Ok(())
+    };
+    check(&db)?;
+    check(&Db::open(&path, dir.path())?)
+}

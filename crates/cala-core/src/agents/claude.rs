@@ -1,5 +1,22 @@
 use anyhow::{bail, Context, Result};
 use serde_json::{json, Value};
+/// Both counters describe the main query's SDK result, including all of its model calls.
+pub(crate) fn model_api_sample(result: &Value) -> Option<super::ModelApiUsage> {
+    if result["type"] != "result"
+        || result["subtype"] != "success"
+        || result["is_error"] == true
+        || !result["parent_tool_use_id"].is_null()
+        || !result["agent_id"].is_null()
+    {
+        return None;
+    }
+    let duration_ms = result["duration_api_ms"].as_u64().filter(|&n| n > 0)?;
+    Some(super::ModelApiUsage {
+        output_tokens: result["usage"]["output_tokens"].as_u64()?,
+        duration_ms,
+    })
+}
+
 pub(super) fn history_item(event: &Value) -> Option<(&'static str, String)> {
     let blocks = event["message"]["content"].as_array();
     match event["type"].as_str()? {

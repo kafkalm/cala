@@ -12,6 +12,8 @@ pub(crate) struct Context {
     thread: String,
     cursor: i64,
     model: Option<String>,
+    task_turn: bool,
+    rate_sample: Option<crate::agents::ModelApiUsage>,
     turn: Option<String>,
     sample: Option<Sample>,
 }
@@ -47,6 +49,8 @@ impl Context {
             if data["thread_id"] == self.thread {
                 self.observe_model(data["model"].as_str());
                 self.turn = data["turn_id"].as_str().map(String::from);
+                self.rate_sample = None;
+                self.task_turn = kind == "turn.started";
             }
             return;
         }
@@ -109,6 +113,12 @@ impl Context {
             }
             (AgentKind::Claude, "turn/completed") => {
                 let result = &p["turn"]["error"];
+                if self.task_turn
+                    && p["turn"]["status"] == "completed"
+                    && self.turn.as_deref().is_some_and(|id| p["turn"]["id"] == id)
+                {
+                    self.rate_sample = crate::agents::model_api_sample(result);
+                }
                 if let Some(s) = &mut self.sample {
                     if let Some((model, turn)) = &s.claude_message {
                         if p["turn"]["id"] == *turn {
@@ -156,7 +166,7 @@ impl Db {
         let c = self.0.lock().unwrap();
         let task = Repository::task_on(&c, id)?;
         let mut cache = self.3.lock().unwrap();
-        let context = if let Some(thread) = task.session.native_session_id.as_deref() {
+        let (context, sample) = if let Some(thread) = task.session.native_session_id.as_deref() {
             let state = cache.entry(id.to_owned()).or_default();
             if state.thread != thread {
                 *state = Context {
@@ -185,14 +195,17 @@ impl Db {
                 }
                 state.cursor = latest;
             }
-            state
+            let context = state
                 .sample
                 .as_ref()
-                .map(|s| json!({"used_tokens":s.used,"limit_tokens":s.limit,"remaining_percent":s.limit.map(|limit| remaining_percent(agent,s.used,limit))}))
+                .map(|s| json!({"used_tokens":s.used,"limit_tokens":s.limit,"remaining_percent":s.limit.map(|limit| remaining_percent(agent,s.used,limit))}));
+            (context, state.rate_sample)
         } else {
-            None
+            (None, None)
         };
         let mut result = json!(task);
+        result["session"]["output_tokens_per_second"] = json!(sample.and_then(|s| s.rate()));
+        result["session"]["model_api_usage"] = json!(sample);
         result["session"]["context_usage"] = json!(context);
         Ok(result)
     }
@@ -317,4 +330,27 @@ mod tests {
             assert!(ctx.sample.is_none());
         }
     }
+}
+
+#[cfg(test)]
+#[test]
+fn speed_only_uses_the_bound_task_turn() {
+    let mut ctx = Context {
+        thread: "thread".into(),
+        ..Default::default()
+    };
+    let start = json!({"thread_id":"thread","turn_id":"turn"});
+    let mut frame = json!({"method":"turn/completed","params":{"threadId":"thread","turn":{
+        "id":"turn","status":"completed","error":{"type":"result","subtype":"success","usage":{"output_tokens":0},"duration_api_ms":200}
+    }}});
+    ctx.observe(AgentKind::Claude, "turn.started", &start);
+    ctx.observe(AgentKind::Claude, "agent.frame", &frame);
+    assert_eq!(ctx.rate_sample.and_then(|s| s.rate()), Some(0.0));
+    ctx.observe(AgentKind::Claude, "session.compact.turn", &start);
+    ctx.observe(AgentKind::Claude, "agent.frame", &frame);
+    assert!(ctx.rate_sample.is_none());
+    ctx.observe(AgentKind::Claude, "turn.started", &start);
+    frame["params"]["turn"]["status"] = json!("interrupted");
+    ctx.observe(AgentKind::Claude, "agent.frame", &frame);
+    assert!(ctx.rate_sample.is_none());
 }

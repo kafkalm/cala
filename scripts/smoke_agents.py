@@ -339,7 +339,9 @@ print(json.dumps({'jsonrpc': '2.0', 'id': request['id'], 'result': {'tools': [{'
         topic_id=request('/v1/topics',{'project_id':'inspiration','title':'Adapters'})['id']
         for agent in ('codex','claude','opencode','gemini','agy'):
             context_task=create(agent,'context sample')
-            assert wait(context_task)['session']['context_usage']=={'used_tokens':230,'limit_tokens':8192,'remaining_percent':0 if agent=='codex' else 97}, agent
+            session=wait(context_task)['session']
+            assert session['output_tokens_per_second']==(40 if agent=='claude' else None), agent
+            assert session['context_usage']=={'used_tokens':230,'limit_tokens':8192,'remaining_percent':0 if agent=='codex' else 97}, agent
 
         request('/v1/tasks',{'topic_id':topic_id,'title':'bad','prompt':'bad','agent':'unknown'},status=400)
         # Replace a live Codex at approval, then switch back after a Core restart.
