@@ -360,7 +360,11 @@ export function SessionPage({navigation,compact,cachedAttention,appearance,topic
       onPointerMove={e=>{if(e.currentTarget.hasPointerCapture(e.pointerId)&&splitArea.current)resize(dragStart.current.split+(e.clientX-dragStart.current.x)/splitArea.current.clientWidth*100)}}
       onPointerUp={e=>{if(e.currentTarget.hasPointerCapture(e.pointerId))e.currentTarget.releasePointerCapture(e.pointerId)}} onLostPointerCapture={()=>setDragging(false)}
       onDoubleClick={()=>resize(compact?58:42)} onKeyDown={e=>{if(e.key==='ArrowLeft'||e.key==='ArrowRight'){e.preventDefault();resize(split+(e.key==='ArrowRight'?2:-2))}else if(e.key==='Home'||e.key==='End'){e.preventDefault();resize(e.key==='Home'?30:65)}}}/>
-    <SessionTools artifact={artifact} contentProps={contentProps} appearance={appearance} title={task.title} summary={demo?t(demo.summaryKey,{project}):''} logs={demoSession?.logs||[]} demo={Boolean(demo)}/>
+    <SessionTools artifact={artifact} contentProps={contentProps} appearance={appearance} title={task.title} summary={demo?t(demo.summaryKey,{project}):''} logs={demoSession?.logs||[]} demo={Boolean(demo)} expanded={compact?toolsOpen:expanded} compact={Boolean(compact)} onAnnotate={feedback=>{
+      setDraft([draft,feedback].filter(Boolean).join('\n\n'));
+      if(compact)setToolsOpen(false);
+      else requestAnimationFrame(()=>composer.current?.focus({preventScroll:true}));
+    }}/>
     </div>
   </section>;
 }
