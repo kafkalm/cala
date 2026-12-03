@@ -12,3 +12,4 @@
 8. **代码库依赖由实现者判断；新增外部服务须先取得用户同意。** 优先复用已有能力，按需选择 crate、npm 包等代码库依赖。若方案要求用户额外安装、运行或运维服务（如 Ollama、MySQL、Elasticsearch），或接入新的托管服务，先说明必要性，等用户点头。
 
 9. **前端开发先设计、再原型、再精修。** 新增页面、交互组件或视觉动线改版时，先读取并遵循[前端设计与开发 SOP](docs/design/frontend-sop.md)：imagegen 确认设计与动线，Base UI 搭建原型，逐组件打磨字号、对齐、间距、颜色和动效，达到 Apple 式精美体验后进行桌面与 Web 实测。
+10. **Conventional Commits.** Use English branch names (e.g. `feat/add-search`) and commit titles in the form `type(scope): summary`. The scope is required and names the affected area (e.g. `feat(search): add filters`).
