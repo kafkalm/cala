@@ -344,9 +344,7 @@ App 用本机管理 token 访问以下接口。配对是单向授权，每台远
 
 使用 `cala peer ssh mac-mini` 或本机管理接口 `POST /v1/peers/ssh`，请求体为 `{"target":"mac-mini"}`。系统 OpenSSH 使用本机配置、SSH agent 或已有密钥进行非交互认证。别名可以配置 Port 和 ProxyJump。首次连接记录主机密钥，密钥变更由 OpenSSH 拒绝。
 
-目标机需要 curl。Core 优先复用远端回环端口 4318 上兼容的服务，或启动已有的 cala-core。空主机默认通过 SSH 接收本机已有的匹配二进制，不访问下载站。同平台使用本机 Core；跨平台从 `CALA_SSH_BIN_DIR` 或本机 Core 旁的 `ssh-runtimes/` 读取 `cala-core-<系统>-<架构>`，系统名为 `macos` 或 `linux`，架构为 `aarch64` 或 `x86_64`。
-
-以后如需启用下载，可在远端 SSH 环境设置 `CALA_SSH_RELEASE_BASE_URL`。Core 将从该地址的 `v<本机 Core 版本>/` 目录获取 `SHA256SUMS` 和匹配的二进制，校验成功后原子安装。下载不可达时回退至 SSH 上传，校验失败时直接停止。部署以 SSH 用户身份运行，启动日志在远端数据目录的 `ssh-core.log`。
+目标机需要 curl。Core 优先复用远端回环端口 4318 上兼容的服务，或启动已有的 cala-core。空主机由远端自行下载 Core，下载地址暂未预设。需要启用自动安装时，在远端 SSH 环境设置 `CALA_SSH_RELEASE_BASE_URL`。安装器从该地址的 `v<本机 Core 版本>/` 目录下载 `SHA256SUMS` 和 `cala-core-<系统>-<架构>`，校验成功后原子安装。未配置地址、下载失败或校验失败时，配对会返回具体错误。部署以 SSH 用户身份运行，启动日志在远端数据目录的 `ssh-core.log`。
 
 配对成功后设备的 `path` 可以是 `ssh`。关闭桌面或断开 SSH 后，远端 Core 保持运行；本机 Core 重启后会重建转发。远端机器重启后，重新执行连接命令即可启动 Core。解除配对只移除本机连接，保留远端任务与数据。
 

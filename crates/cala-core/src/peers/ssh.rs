@@ -1,7 +1,7 @@
 //! User-owned OpenSSH targets. Only the alias is persisted; the socket is private
 //! to this Core process and is recreated on restart.
 use super::*;
-use std::{path::PathBuf, process::Stdio};
+use std::process::Stdio;
 use tokio::{
     process::Command,
     task::JoinHandle,
@@ -31,14 +31,14 @@ fn command(target: &str) -> Result<Command> {
     Ok(cmd)
 }
 
-async fn remote(target: &str, script: &str, input: Stdio) -> Result<String> {
+async fn remote(target: &str, script: &str) -> Result<String> {
     // OpenSSH passes remote commands to the account's login shell.
     let script = format!("sh -c '{}'", script.replace("'", "'\\''"));
     let output = timeout(
         Duration::from_secs(180),
         command(target)?
             .args(["--", target, &script])
-            .stdin(input)
+            .stdin(Stdio::null())
             .output(),
     )
     .await
@@ -60,19 +60,6 @@ if curl --noproxy '*' -fsS --max-time 2 http://127.0.0.1:4318/v1/pairing/host >/
 else
     uname -sm
 fi"#;
-
-const INSTALL: &str = r#"
-set -eu
-umask 077
-dir="$HOME/.cala/bin"
-mkdir -p "$dir"
-file=$(mktemp "$dir/.core.XXXXXX")
-trap 'rm -f "$file"' EXIT
-cat > "$file"
-[ "$(wc -c < "$file")" -eq "$size" ] || { echo "Incomplete Core upload" >&2; exit 1; }
-chmod 700 "$file"
-mv "$file" "$dir/cala-core"
-"#;
 
 const INVITE: &str = r#"
 set -eu
@@ -98,7 +85,7 @@ printf 'Authorization: Bearer %s\n' "$token" |
 "#;
 
 pub(super) async fn invitation(target: &str) -> Result<Invitation> {
-    let platform = remote(target, INSPECT, Stdio::null()).await?;
+    let platform = remote(target, INSPECT).await?;
     if platform != "ready" {
         let (os, arch) = platform
             .split_once(' ')
@@ -119,38 +106,13 @@ pub(super) async fn invitation(target: &str) -> Result<Invitation> {
             "VERSION={version} ASSET={asset}\n{}",
             include_str!("download-core.sh")
         );
-        match remote(target, &download, Stdio::null()).await?.as_str() {
-            "installed" => (),
-            "unavailable" => upload_fallback(target, os, arch, &asset).await?,
-            _ => anyhow::bail!("Unexpected remote install response"),
-        }
+        remote(target, &download).await?;
     }
     #[derive(Deserialize)]
     struct Reply {
         qr_payload: Invitation,
     }
-    Ok(serde_json::from_str::<Reply>(&remote(target, INVITE, Stdio::null()).await?)?.qr_payload)
-}
-
-async fn upload_fallback(target: &str, os: &str, arch: &str, asset: &str) -> Result<()> {
-    let exe = std::env::current_exe()?;
-    let binary = if os == std::env::consts::OS && arch == std::env::consts::ARCH {
-        exe
-    } else {
-        std::env::var_os("CALA_SSH_BIN_DIR")
-            .map(PathBuf::from)
-            .unwrap_or_else(|| exe.with_file_name("ssh-runtimes"))
-            .join(asset)
-    };
-    let file = std::fs::File::open(&binary).with_context(|| {
-        format!(
-            "No installable Core for {os}-{arch}. Provide the matching binary at {}",
-            binary.display()
-        )
-    })?;
-    let install = format!("size={}\n{INSTALL}", file.metadata()?.len());
-    remote(target, &install, file.into()).await?;
-    Ok(())
+    Ok(serde_json::from_str::<Reply>(&remote(target, INVITE).await?)?.qr_payload)
 }
 
 pub(super) struct Tunnel {
