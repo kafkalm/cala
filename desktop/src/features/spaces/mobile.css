@@ -195,6 +195,11 @@
 [data-mobile=true] .topic-create-dialog form {display:flex;flex-direction:column;min-height:0}
 [data-mobile=true] .topic-create-fields {min-height:0;overflow-y:auto;overscroll-behavior:contain}
 [data-mobile=true] .topic-create-dialog :is(.project-sheet-heading,footer) {flex:none}
+[data-mobile=true][data-keyboard-open] .topic-create-fields {padding:4px 16px 0}
+[data-mobile=true][data-keyboard-open] .topic-destination {margin-bottom:6px}
+[data-mobile=true][data-keyboard-open] .topic-destination .choice-picker {display:flex;align-items:center;gap:10px}
+[data-mobile=true][data-keyboard-open] .topic-destination .agent-picker-label {margin:0}
+[data-mobile=true][data-keyboard-open] .topic-intent {height:64px;min-height:64px;padding:8px 12px}
 [data-mobile=true] .topic-create-dialog .project-sheet-heading {padding:14px 20px 6px}
 [data-mobile=true] .topic-create-dialog footer {margin:0;padding:8px 20px 12px}
 [data-mobile=true] .session-question-option {min-height:44px;align-items:center}
