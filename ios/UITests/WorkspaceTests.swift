@@ -280,7 +280,13 @@ final class WorkspaceTests: XCTestCase {
         XCTAssertTrue(intent.waitForExistence(timeout: 10))
         intent.tap()
         intent.typeText("question")
-        app.buttons["Create"].tap()
+        XCTAssertEqual(intent.value as? String, "question")
+        let create = app.buttons["Create"]
+        XCTAssertTrue(create.isEnabled)
+        if app.keyboards.firstMatch.exists {
+            XCTAssertLessThanOrEqual(create.frame.maxY, app.keyboards.firstMatch.frame.minY + 2)
+        }
+        create.tap()
         XCTAssertTrue(app.staticTexts["Which option?"].firstMatch.waitForExistence(timeout: 15), app.debugDescription)
         let answer = app.textFields["Which option?"]
         XCTAssertTrue(answer.waitForExistence(timeout: 10))
