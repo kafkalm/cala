@@ -72,3 +72,24 @@
 .radar-labeled-button:hover{background:var(--selected)}.radar-labeled-button svg{flex:none}.radar-policy>span{font-size:12px;font-weight:600}.radar-policy .radar-segment{margin-left:auto}.radar-policy .radar-segment button{padding:8px 12px}
 .radar-search-row{display:flex;gap:12px;align-items:center;min-width:0;width:100%}.radar-search-row .radar-search{min-width:0}
 @container(max-width:600px){.radar-controls{padding:0 12px}.radar-control-row{gap:10px;padding:12px 0}.radar-control-actions{gap:8px}.radar-policy .radar-segment{width:100%}.radar-policy .radar-segment button{flex:1;font-size:11px}.radar-search-row{gap:8px}.radar-labeled-button{padding-inline:10px}}
+
+/* The selected button sits inside the rail and shares its baseline. */
+:is(.radar-tabs,.radar-segment,.radar-group-choice) button {
+  min-height:32px;
+}
+:is(.radar-tabs,.radar-segment,.radar-group-choice) button:enabled:hover {
+  color:var(--text-main);
+  background:var(--selected);
+}
+:is(.radar-tabs,.radar-segment,.radar-group-choice) button:is([data-active],[data-pressed]) {
+  color:var(--text-main);
+  background:var(--card);
+  box-shadow:inset 0 0 0 1px var(--seam),inset 0 1px var(--edge),0 2px 4px -3px var(--frame-shadow);
+}
+:is(.radar-tabs,.radar-segment,.radar-group-choice,.radar-source-editor,.radar-control-actions,.radar-detail) button:focus-visible {
+  outline:2px solid var(--wordmark);
+  outline-offset:-2px;
+}
+:is(.radar-tabs,.radar-segment,.radar-group-choice,.radar-source-editor,.radar-control-actions,.radar-detail) button:disabled {
+  opacity:.5;
+}
