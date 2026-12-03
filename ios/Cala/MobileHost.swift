@@ -117,7 +117,7 @@ final class MobileHost {
         return url
     }
 
-    private func pair(_ text: String, name: String) async throws {
+    func parseInvitation(_ text: String) throws -> (URL, URL?, String?, String) {
         let local: URL, remote: URL?, expected: String?, code: String
         if let object = try? JSONSerialization.jsonObject(with: Data(text.utf8)) as? [String: Any] {
             let payload = object["qr_payload"] as? [String: Any] ?? object
@@ -125,11 +125,20 @@ final class MobileHost {
             local = try origin(url)
             remote = try (payload["remote_url"] as? String).map { try origin($0, remote: true) }
             code = value; expected = hostID
-        } else if let parts = URLComponents(string: text), parts.path == "/mobile", let fragment = parts.fragment,
-                  let value = URLComponents(string: "?" + fragment)?.queryItems?.first(where: { $0.name == "code" })?.value {
+        } else if let parts = URLComponents(string: text), parts.path == "/mobile", let fragment = parts.percentEncodedFragment,
+                  let fields = URLComponents(string: "?" + fragment)?.queryItems,
+                  let value = fields.first(where: { $0.name == "code" })?.value {
             var base = parts; base.path = ""; base.fragment = nil; base.query = nil
-            local = try origin(base.string ?? ""); remote = nil; expected = nil; code = value
+            local = try origin(fields.first(where: { $0.name == "local_url" })?.value ?? base.string ?? "")
+            remote = try fields.first(where: { $0.name == "remote_url" })?.value.map { try origin($0, remote: true) }
+            expected = fields.first(where: { $0.name == "host_id" })?.value
+            code = value
         } else { throw HostError.message("请粘贴桌面端的配对邀请或手机链接") }
+        return (local, remote, expected, code)
+    }
+
+    private func pair(_ text: String, name: String) async throws {
+        let (local, remote, expected, code) = try parseInvitation(text)
         var selected: (URL, String)?
         for url in (cellular ? [remote, local] : [local, remote]).compactMap({ $0 }) {
             if let id = try? await identity(url), expected == nil || id == expected { selected = (url, id); break }

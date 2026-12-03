@@ -69,6 +69,45 @@ async function exercise() {
   await history.earlier()
   if (seen.length !== 815 || seen.some((r, i) => r.id !== i + 1)) throw Error('gap after relaunch')
   const afterReconnect = seen.length
+  let newer = false
+  const middle = cache.mobileHistory('timeline', api, rows => {seen = rows}, () => true,
+    () => {}, 300, value => {newer = value})
+  await middle.hydrate()
+  if (seen.length !== 200 || !newer || seen[0].id !== 201) throw Error('unbounded anchor restore')
+  await middle.refresh()
+  if (seen.length !== 200) throw Error('background refresh jumped over anchor window')
+  while (newer) await middle.later()
+  if (seen.at(-1).id !== 815 || seen.some((row, i) => row.id !== 201 + i)) throw Error('forward window gap')
+
+  const partialRows = events.map(row => ({...row, task_id:'partial'}))
+  await cache.savePage('partial', partialRows.slice(-115), scope,
+    {cursor:815, legacy:false, before:701, older:true})
+  let online = false, older = false
+  const partialApi = async (_, query) => {
+    if (!online) throw Error('offline')
+    const batch = partialRows.filter(row => row.id < query.before).slice(-100)
+    return {events:batch, task_id:'partial', next_cursor:batch.at(-1)?.id || 0}
+  }
+  const partial = cache.mobileHistory('partial', partialApi, rows => {seen = rows}, () => true,
+    value => {older = value})
+  await partial.hydrate()
+  await partial.earlier()
+  if (!older || seen[0].id !== 701) throw Error('offline partial page lost server history')
+  online = true
+  await partial.earlier()
+  if (seen[0].id !== 601) throw Error('reconnected history not accessible')
+
+  const uncached = 'removed-from-disk'
+  const remoteOnly = async (op, query) => {
+    const page = await api(op, query)
+    return {...page, task_id:uncached, events:page.events.map(row => ({...row,task_id:uncached}))}
+  }
+  const restore = cache.mobileHistory(uncached, remoteOnly, rows => {seen = rows}, () => true,
+    () => {}, 300, value => {newer = value})
+  await restore.hydrate()
+  await restore.refresh()
+  if (!newer || seen.length !== 200 || seen[0].id !== 201 || seen.at(-1).id !== 400)
+    throw Error('server anchor not recovered after cache eviction')
   const legacyRows = Array.from({ length: 1200 }, (_, i) => small(i + 1, i % 2 ? 'old-task' : 'other-task'))
   const legacyApi = async (_, query) => {
     const page = legacyRows.filter((row) => row.id > (query.after || 0)).slice(0, 500)
@@ -105,6 +144,26 @@ app
     const stats = await win.webContents.executeJavaScript(
       "window.calaMobile={scope:'test',paired:true};" + script + ';(' + exercise.toString() + ')()',
     )
+    const hostScript = buildSync({
+      entryPoints:[path.join(__dirname,'../src/api/mobileHost.ts')], bundle:true, write:false,
+      format:'iife', globalName:'host'
+    }).outputFiles[0].text
+    await win.webContents.executeJavaScript(`(async () => {
+      delete window.calaMobile
+      const location={pathname:'/mobile'}
+      let device='one'
+      const fetch=async path => path==='/v1/pairing/claim'
+        ? Response.json({token:device,device_id:device}) : Response.json({}, {status:401})
+      ${hostScript}
+      await host.pairMobile('code','iPhone')
+      const first=host.mobileStorageScope(), key='cala.mobile.'+first+'.queue'
+      localStorage.setItem(key,'sensitive queued reply')
+      await host.mobileHost('spaces').catch(()=>{})
+      if(localStorage.getItem(key)||host.mobileStorageScope())throw Error('revoked browser queue survives')
+      device='two'
+      await host.pairMobile('code','iPhone')
+      if(!host.mobileStorageScope()||host.mobileStorageScope()===first)throw Error('browser scope reused')
+    })()`)
     console.log(stats)
     win.destroy()
     app.quit()

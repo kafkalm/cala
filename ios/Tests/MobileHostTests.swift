@@ -1,4 +1,5 @@
 import XCTest
+import WebKit
 @testable import Cala
 
 // Integration fixture: scripts/run-ios-fixture.cjs. Never uses the user's Core.
@@ -14,6 +15,40 @@ final class MobileHostTests: XCTestCase {
         let (data, response) = try await URLSession.shared.data(for: request)
         XCTAssertEqual((response as? HTTPURLResponse)?.statusCode, 200)
         return (try JSONSerialization.jsonObject(with: data) as? [String: Any]) ?? [:]
+    }
+
+    func testWebContentRecoveryReloadsWorkspace() async throws {
+        let controller = WorkspaceController()
+        let web = try XCTUnwrap(controller.view as? WKWebView)
+        func waitForPage(afterTermination: Bool) async throws {
+            let check = "Boolean(window.calaMobile && !window.previousDocument)"
+            for _ in 0..<100 {
+                if (try? await web.evaluateJavaScript(check)) as? Bool == true { return }
+                try await Task.sleep(for: .milliseconds(100))
+            }
+            XCTFail(afterTermination ? "Workspace did not reload" : "Workspace did not load")
+        }
+        try await waitForPage(afterTermination: false)
+        _ = try await web.evaluateJavaScript("window.previousDocument=true")
+        controller.webViewWebContentProcessDidTerminate(web)
+        try await waitForPage(afterTermination: true)
+        let paired = try await web.evaluateJavaScript("window.calaMobile.paired")
+        XCTAssertEqual(paired as? Bool, MobileHost().paired)
+    }
+
+    func testPhoneLinkRetainsBothEndpoints() throws {
+        let host = MobileHost()
+        let link = "https://remote.example/mobile#code=A%2BB&host_id=fixture&local_url=http%3A%2F%2Flocal.test%3A4318&remote_url=https%3A%2F%2Fremote.example"
+        let invitation = try host.parseInvitation(link)
+        XCTAssertEqual(invitation.0.absoluteString, "http://local.test:4318")
+        XCTAssertEqual(invitation.1?.absoluteString, "https://remote.example")
+        XCTAssertEqual(invitation.2, "fixture")
+        XCTAssertEqual(invitation.3, "A+B")
+        let legacy = try host.parseInvitation("http://local.test:4318/mobile#code=old")
+        XCTAssertEqual(legacy.0.absoluteString, "http://local.test:4318")
+        XCTAssertNil(legacy.1)
+        XCTAssertNil(legacy.2)
+        XCTAssertEqual(legacy.3, "old")
     }
 
     func testPairPersistReadAndRevoke() async throws {

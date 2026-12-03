@@ -54,34 +54,37 @@ fn required(s: &str) -> Result<()> {
 }
 
 pub fn router(app: Arc<App>) -> Router {
-    let mut mobile = Router::new();
-    if let Some(path) = std::env::var_os("CALA_MOBILE_HTML").filter(|path| !path.is_empty()) {
-        let path = PathBuf::from(path);
-        mobile = mobile.route(
-            "/mobile",
-            get(move || {
-                let path = path.clone();
-                async move {
-                    match tokio::fs::read(path).await {
-                        Ok(html) => (
-                            [
-                                ("content-type", "text/html; charset=utf-8"),
-                                ("cache-control", "no-store"),
-                                ("referrer-policy", "no-referrer"),
-                                ("x-frame-options", "DENY"),
-                            ],
-                            html,
-                        )
-                            .into_response(),
+    let mobile_html = std::env::var_os("CALA_MOBILE_HTML")
+        .filter(|path| !path.is_empty())
+        .map(PathBuf::from);
+    let mobile = Router::new().route(
+        "/mobile",
+        get(move || {
+            let path = mobile_html.clone();
+            async move {
+                let headers = [
+                    ("content-type", "text/html; charset=utf-8"),
+                    ("cache-control", "no-store"),
+                    ("referrer-policy", "no-referrer"),
+                    ("x-frame-options", "DENY"),
+                ];
+                match path {
+                    None => (
+                        headers,
+                        include_str!("../../../../docs/design/workspace/preview.html"),
+                    )
+                        .into_response(),
+                    Some(path) => match tokio::fs::read(path).await {
+                        Ok(html) => (headers, html).into_response(),
                         Err(error) => {
                             eprintln!("Cala mobile preview: {error}");
                             StatusCode::SERVICE_UNAVAILABLE.into_response()
                         }
-                    }
+                    },
                 }
-            }),
-        );
-    }
+            }
+        }),
+    );
     Router::new()
         .route(
             "/v1/connectors/feishu/setup",

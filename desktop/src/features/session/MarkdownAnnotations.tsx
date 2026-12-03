@@ -1,18 +1,18 @@
 import React,{useEffect,useRef,useState} from 'react';
 import {Dialog} from '@base-ui/react/dialog';
 import {Code,Eye,MessageSquare,MessageSquarePlus,X} from 'lucide-react';
-import {newId} from '../../ui/newId';
 
 type Passage={text:string;range:Range};
-type Note={id:string;passage:Passage;feedback:string};
-type Editor='list'|{id?:string;passage:Passage};
+type Note={id:number;passage:Passage;feedback:string};
+type Editor='list'|{id?:number;passage:Passage};
 
-export function MarkdownAnnotations({active,compact,zh,path,markdown,onAddToMessage,children}:{
+export function MarkdownAnnotations({active,compact,zh,path,markdown,onAddToMessage,toolbar,children}:{
   active:boolean;compact?:boolean;zh:boolean;path:string;markdown?:string;
-  onAddToMessage:(feedback:string)=>void;children:React.ReactNode;
+  onAddToMessage:(feedback:string)=>void;toolbar?:React.ReactNode;children:React.ReactNode;
 }){
   const article=useRef<HTMLDivElement>(null);
   const input=useRef<HTMLTextAreaElement>(null);
+  const nextId=useRef(1);
   const [source,setSource]=useState(false);
   const [selection,setSelection]=useState<Passage>();
   const [notes,setNotes]=useState<Note[]>([]);
@@ -40,7 +40,7 @@ export function MarkdownAnnotations({active,compact,zh,path,markdown,onAddToMess
     return()=>{CSS.highlights.delete('cala-markdown-review')};
   },[active,source,markdown,notes]);
 
-  function edit(passage:Passage,id?:string,body=''){
+  function edit(passage:Passage,id?:number,body=''){
     setEditor({id,passage});
     setFeedback(body);
     document.getSelection()?.removeAllRanges();
@@ -50,7 +50,7 @@ export function MarkdownAnnotations({active,compact,zh,path,markdown,onAddToMess
   function save(event:React.FormEvent){
     event.preventDefault();
     if(!editor||editor==='list'||!feedback.trim())return;
-    const note={id:editor.id??newId(),passage:editor.passage,feedback:feedback.trim()};
+    const note={id:editor.id??nextId.current++,passage:editor.passage,feedback:feedback.trim()};
     setNotes(current=>editor.id?current.map(item=>item.id===editor.id?note:item):[...current,note]);
     setEditor(undefined);
   }
@@ -77,7 +77,8 @@ export function MarkdownAnnotations({active,compact,zh,path,markdown,onAddToMess
       </button>}
   </div>;
   return <>
-    <div className="tool-document-bar">
+    <div className="tool-document-bar markdown-review-bar">
+      {toolbar}
       <button type="button" aria-pressed={!source} onClick={()=>setSource(false)}><Eye size={14}/>{tr('预览','Preview')}</button>
       <button type="button" aria-pressed={source} onClick={()=>setSource(true)}><Code size={14}/>{tr('源码','Source')}</button>
       {!compact&&actions}

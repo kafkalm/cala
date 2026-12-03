@@ -1,6 +1,6 @@
 import {capturePosition,rememberPosition,restorePosition,savedPosition,type ReadingPosition} from '../../api/mobileReadingPosition';
 import {mobileHistory,scopedKey,readWorkspace,saveWorkspace} from '../../api/mobileCache';
-import {nativeMobile} from '../../api/mobileHost';
+import {mobileHostPage,nativeMobile} from '../../api/mobileHost';
 import {readTaskEvents,cachedTaskEvents} from './eventCache';
 import {Menu} from '@base-ui/react/menu';
 import {ContextWindow} from './ContextWindow';
@@ -41,7 +41,7 @@ export function SessionPage({navigation,compact,cachedAttention,openVoiceSetting
   const contextCompacted=useCallback(()=>{setContextUsage(null);setContextRevision(n=>n+1)},[]);
   const [contextUsage,setContextUsage]=useState<SessionTask['session']['context_usage']>(null);
   useEffect(()=>{let active=true;setContextUsage(null);const read=()=>api<SessionTask>('getTask',{id:task.id}).then(r=>{if(active)setContextUsage(r.session.context_usage)}).catch(()=>{if(active)setContextUsage(null)});void read();const timer=window.calaSpaces?setInterval(read,10000):undefined;return()=>{active=false;clearInterval(timer)}},[api,task.id,contextRevision]);
-  const [verified,setVerified]=useState(!nativeMobile);
+  const [verified,setVerified]=useState(!mobileHostPage);
   const [canSteer,setCanSteer]=useState<boolean>();
   useEffect(()=>{let active=true;setCanSteer(undefined);if(!verified)return;api<{agents:{id:string;capabilities:{steer:boolean}}[]}>('agents').then(r=>{if(active)setCanSteer(r.agents.find(p=>p.id===task.session.agent)?.capabilities.steer===true)}).catch(e=>{if(active)setError(String(e))});return()=>{active=false}},[task.session.agent,verified]);
   const walkthrough=!window.calaSpaces&&topic.id===PREVIEW_SESSION_ID;
@@ -101,9 +101,10 @@ export function SessionPage({navigation,compact,cachedAttention,openVoiceSetting
   async function decide(reply:SessionReply|null){setBusy(true);try{await api('reviewDemoTask',{topic:topic.id,id:task.id,reply});const next={...decisions,[task.id]:reply};setDecisions(next);localStorage.setItem('cala.preview.replies.'+topic.id,JSON.stringify(next));await refresh()}catch(e){setError(String(e))}finally{setBusy(false)}}
   const draftKey=scopedKey('cala.session.draft.'+(window.calaSpaces?'host.':'preview.')+(hostId?hostId+'.':'')+task.id);
   const deliveryKey=scopedKey('delivery.'+task.id);
-  const [unconfirmed,setUnconfirmed]=useState(()=>Boolean(nativeMobile?.scope&&localStorage.getItem(deliveryKey)));
+  const samePairing=()=>deliveryKey===scopedKey('delivery.'+task.id);
+  const [unconfirmed,setUnconfirmed]=useState(()=>Boolean(mobileHostPage&&localStorage.getItem(deliveryKey)));
   function recordDelivery(pending:boolean){
-    if(!nativeMobile?.scope)return;
+    if(!mobileHostPage||!samePairing())return;
     if(pending)localStorage.setItem(deliveryKey,'pending');else localStorage.removeItem(deliveryKey);
     setUnconfirmed(pending);
   }
@@ -111,12 +112,15 @@ export function SessionPage({navigation,compact,cachedAttention,openVoiceSetting
   const draft=drafts[draftKey] ?? localStorage.getItem(draftKey) ?? '';
   function setDraft(value:string){setDrafts(old=>({...old,[draftKey]:value}));try{if(value)localStorage.setItem(draftKey,value);else localStorage.removeItem(draftKey)}catch{setError('草稿未能保存到本机')}}
   const page=useRef<HTMLElement>(null),scroller=useRef<HTMLDivElement>(null),stick=useRef(true),composer=useRef<HTMLTextAreaElement>(null);
+  const compositionEnd=useRef(-Infinity);
   const [hasEarlier,setHasEarlier]=useState(false);
   const detail=useRef<(id:number)=>Promise<void>>(async()=>{});
+  const [hasLater,setHasLater]=useState(false);
+  const later=useRef<()=>Promise<void>>(async()=>{});
   const earlier=useRef<()=>Promise<void>>(async()=>{});
   const positionKey='reading.'+task.id;
   const desktopPositionKey=JSON.stringify([hostId,task.id]);
-  const [position]=useState(()=>attentionVisit?undefined:compact?savedPosition(positionKey):readingPositions.get(desktopPositionKey));
+  const [position]=useState(()=>attentionVisit?undefined:savedPosition(positionKey)||readingPositions.get(desktopPositionKey));
   const dimensions=useRef({width:0,height:0});
   useLayoutEffect(()=>{
     const node=scroller.current;
@@ -135,12 +139,14 @@ export function SessionPage({navigation,compact,cachedAttention,openVoiceSetting
   },[positionKey]);
   const restored=useRef(false);
   useLayoutEffect(()=>{
-    if(restored.current||!position||!scroller.current||(window.calaSpaces&&!demo&&!events.length))return;
-    stick.current=position.bottom;restorePosition(scroller.current,position);restored.current=true;
+    const node=scroller.current;
+    if(restored.current||!position||!node||(window.calaSpaces&&!demo&&!events.length))return;
+    if(!position.bottom&&position.event&&position.id&&!node.querySelector('[data-reading-id="'+CSS.escape(position.id)+'"]'))return;
+    stick.current=position.bottom;restorePosition(node,position);restored.current=true;
   },[events,position,demo]);
   useLayoutEffect(()=>{
     const node=scroller.current;
-    if(compact||!node)return;
+    if(!node)return;
     return ()=>{if(node.clientHeight&&(restored.current||!position))readingPositions.set(desktopPositionKey,capturePosition(node,stick.current))};
   },[compact,desktopPositionKey,position,readingPositions]);
   useLayoutEffect(()=>{
@@ -157,7 +163,7 @@ export function SessionPage({navigation,compact,cachedAttention,openVoiceSetting
     page.current?.focus({preventScroll:true});
     return ()=>{if(compact)previous?.focus({preventScroll:true})};
   },[compact]);
-  useLayoutEffect(()=>{const board=document.querySelector<HTMLElement>('.board-viewport');if(board)board.inert=expanded;return()=>{if(board)board.inert=false}},[expanded]);
+  useLayoutEffect(()=>{const board=document.querySelector<HTMLElement>('.board-viewport');if(board)board.inert=Boolean(compact||expanded);return()=>{if(board)board.inert=false}},[compact,expanded]);
   useEffect(()=>{
     if(demo||!task||!window.calaSpaces)return;
     let cancelled=false,timer:ReturnType<typeof setTimeout>;
@@ -165,16 +171,18 @@ export function SessionPage({navigation,compact,cachedAttention,openVoiceSetting
     const requestsKey='requests.'+task.id;
     let gotRequests=false;
     if(pairing)void readWorkspace<SessionRequestData[]>(requestsKey).then(saved=>{if(saved&&!gotRequests&&!cancelled)setRequests(saved)}).catch(()=>{});
-    const history=nativeMobile?.scope?mobileHistory(task.id,apiRef.current,setEvents,()=>!cancelled,setHasEarlier,position?.bottom?undefined:position?.event):undefined;
+    const history=nativeMobile?.scope?mobileHistory(task.id,apiRef.current,setEvents,()=>!cancelled,setHasEarlier,position?.bottom?undefined:position?.event,setHasLater):undefined;
     detail.current=history?.detail|| (async()=>{});
+    later.current=history?.later|| (async()=>{});
     earlier.current=history?.earlier|| (async()=>{});
-    setEvents(history?[]:cachedTaskEvents(hostId,task.id));setVerified(!history);
+    const eventScope=scopedKey(hostId);
+    setEvents(history?[]:cachedTaskEvents(eventScope,task.id));setVerified(!mobileHostPage);
     let polling=false,lastError='';
     async function poll(){
       if(cancelled||polling||document.hidden)return;
       clearTimeout(timer);polling=true;
       const reads=await Promise.allSettled([
-        history?history.refresh():readTaskEvents(apiRef.current,hostId,task.id).then(incoming=>{if(!cancelled)setEvents(incoming)}),
+        history?history.refresh():readTaskEvents(apiRef.current,eventScope,task.id).then(incoming=>{if(!cancelled)setEvents(incoming)}),
         api<{requests:SessionRequestData[]}>('requests',{id:task.id}).then(result=>{if(!cancelled){gotRequests=true;setRequests(result.requests);setVerified(true);
           if(pairing)void saveWorkspace(requestsKey,result.requests.filter(r=>r.interaction?.kind==='question'&&r.interaction.questions.every(q=>!q.secret)),pairing).catch(()=>{});
         }}).catch(e=>{if(!cancelled)setVerified(false);throw e}),
@@ -190,19 +198,22 @@ export function SessionPage({navigation,compact,cachedAttention,openVoiceSetting
     return()=>{cancelled=true;clearTimeout(timer);document.removeEventListener('visibilitychange',poll);window.removeEventListener('online',poll)};
 
   },[task?.id,hostId]);
-  useEffect(()=>{if(stick.current && scroller.current && !walkthrough)scroller.current.scrollTop=scroller.current.scrollHeight;},[events,local,requests]);
+  useEffect(()=>{if(stick.current && scroller.current && !walkthrough && !hasLater && (!position||restored.current))scroller.current.scrollTop=scroller.current.scrollHeight;},[events,local,requests,hasLater,position]);
 
   useEffect(()=>{if(window.calaSpaces)return;const sync=()=>setLocal(JSON.parse(localStorage.getItem('cala.preview.chat.'+topic.id)||'{}'));window.addEventListener('cala:preview-message',sync);return()=>window.removeEventListener('cala:preview-message',sync)},[topic.id]);
   async function send(){
     const prompt=draft.trim();if(!prompt||busy||!verified||unconfirmed||missingAttachments||(running&&canSteer===undefined))return;setBusy(true);setError('');
     try{
       const uploaded=await Promise.all(attachments.map(async item=>{if(item.id)return {id:item.id,name:item.name};const data=await new Promise<string>((resolve,reject)=>{const reader=new FileReader();reader.onload=()=>resolve(String(reader.result).split(',')[1]);reader.onerror=()=>reject(reader.error);reader.readAsDataURL(item.file!)});return api<{id:string;name:string}>('uploadAttachment',{name:item.name,data})}));
+      if(!samePairing())return;
       if(action==='queue'){queue.add({task:task.id,topic:topic.id,hostId,prompt,attachments:uploaded});}
       else if(action==='steer'){
         const current=await api<SessionTask>('getTask',{id:task.id});
+        if(!samePairing())return;
         if(!current.session.active_turn_id)throw Error(appearance.locale==='zh-CN'?'当前轮已结束，请再次发送。':'This turn has ended. Send again.');
         recordDelivery(true);await api('steer',{id:task.id,topic:topic.id,prompt,attachments:uploaded,expected_turn_id:current.session.active_turn_id});
       }else {recordDelivery(true);await api('reply',{id:task.id,topic:topic.id,prompt,attachments:uploaded,expected_idle:true});}
+      if(!samePairing())return;
       recordDelivery(false);if((localStorage.getItem(draftKey)??'')===draft)setDraft('');setAttachments([]);stick.current=true;await refresh();
     }catch(e){if(/^Error: HTTP 4/.test(String(e)))recordDelivery(false);setError(String(e))}finally{setBusy(false);composer.current?.focus()}
   }
@@ -213,14 +224,16 @@ export function SessionPage({navigation,compact,cachedAttention,openVoiceSetting
   async function respond(request:SessionRequestData,response:SessionReply){
     setBusy(true);setError('');
     try{
-      if(nativeMobile){
+      if(compact&&window.calaSpaces){
         const live=await api<{requests:SessionRequestData[]}>('requests',{id:task.id});
         const checked=live.requests.find(r=>r.id===request.id);
         if(!checked||JSON.stringify(checked.interaction)!==JSON.stringify(request.interaction)){
           setRequests(live.requests);await refresh();return;
         }
       }
+      if(!samePairing())return;
       await api('respond',{id:task.id,request:request.id,response});
+      if(!samePairing())return;
       if(nativeMobile?.scope)localStorage.removeItem(scopedKey('answer.'+request.id));
       const privateAnswer=request.interaction.kind==='question'&&request.interaction.questions.some(q=>q.secret);
       const receipt:ChatEntry={
@@ -288,7 +301,7 @@ export function SessionPage({navigation,compact,cachedAttention,openVoiceSetting
           <Menu.Portal container={document.querySelector('.workspace-app')}><Menu.Positioner className="base-positioner" align="end" sideOffset={6}>
             <Menu.Popup className="base-popup agent-picker-menu">
               <Menu.Item nativeButton render={<button type="button"/>} onClick={()=>{setExpanded(true);setToolsOpen(!toolsOpen)}}>{toolsOpen?(contentProps.zh?'返回对话':'Back to chat'):(contentProps.zh?'打开工具':'Open tools')}</Menu.Item>
-              {window.calaSpaces&&running&&<Menu.Item nativeButton render={<button type="button"/>} disabled={busy} onClick={()=>void stop()}>{t('chatStop')}</Menu.Item>}
+              {window.calaSpaces&&running&&<Menu.Item nativeButton render={<button type="button"/>} disabled={busy||!verified} onClick={()=>void stop()}>{t('chatStop')}</Menu.Item>}
             </Menu.Popup>
           </Menu.Positioner></Menu.Portal>
         </Menu.Root>
@@ -305,8 +318,7 @@ export function SessionPage({navigation,compact,cachedAttention,openVoiceSetting
     </header>
     <div ref={splitArea} className="session-work-area" data-dragging={dragging} style={{'--chat-split':split+'%'} as React.CSSProperties}><div className="session-chat-pane">
 
-    {openTask&&<SessionDelegations {...{api,taskId:task.id,zh:contentProps.zh,openTask}} topic={topic.id}/>}
-    <div ref={scroller} className="session-scroll" onScroll={e=>{const el=e.currentTarget;if(nativeMobile?.scope&&(el.clientWidth!==dimensions.current.width||el.clientHeight!==dimensions.current.height))return;if(el.scrollTop<120)void earlier.current().catch(e=>setError(String(e)));stick.current=el.scrollHeight-el.scrollTop-el.clientHeight<80;if(!position||restored.current)rememberPosition(el,positionKey,stick.current)}}><div className="session-transcript" onClickCapture={e=>{
+    <div ref={scroller} className="session-scroll" onTouchMove={()=>{restored.current=true}} onWheel={()=>{restored.current=true}} onScroll={e=>{const el=e.currentTarget;if(nativeMobile?.scope&&(el.clientWidth!==dimensions.current.width||el.clientHeight!==dimensions.current.height))return;if(el.scrollTop<120)void earlier.current().catch(e=>setError(String(e)));stick.current=el.scrollHeight-el.scrollTop-el.clientHeight<80&&!hasLater;if(!position||restored.current)rememberPosition(el,positionKey,stick.current)}}><div className="session-transcript" onClickCapture={e=>{
       const target=e.target as HTMLElement;
       if(!target.closest('summary,button'))return;
       const id=target.closest<HTMLElement>('[data-reading-id]')?.dataset.readingId;
@@ -326,6 +338,7 @@ export function SessionPage({navigation,compact,cachedAttention,openVoiceSetting
       </>}
       {hasEarlier&&<button type="button" className="session-history-sentinel" onClick={()=>void earlier.current().catch(e=>setError(String(e)))}>{contentProps.zh?'更早的消息':'Earlier messages'}</button>}
       <SessionTranscript anchor={position?.id} entries={receipts.size?entries.filter(entry=>!receipts.has(entry.id)):entries} agent={activeAgent} {...contentProps}/>
+      {hasLater&&<button type="button" className="session-history-sentinel" onClick={()=>void later.current().catch(e=>setError(String(e)))}>{contentProps.zh?'较新的消息':'Newer messages'}</button>}
       {window.calaSpaces&&task?.status==='queued'&&<button className="chat-run" disabled={busy||!verified} onClick={()=>void run()}>{t('spaceRun')}</button>}
       {window.calaSpaces&&task.status==='interrupted'&&<button className="chat-run" disabled={busy||!verified} onClick={()=>void resume()}>{contentProps.zh?'继续执行':'Resume'}</button>}
       {window.calaSpaces&&task.status==='failed'&&!task.session.native_session_id&&<button className="chat-run" disabled={busy||!verified} onClick={()=>void run()}>{contentProps.zh?'重试':'Retry'}</button>}
@@ -339,10 +352,10 @@ export function SessionPage({navigation,compact,cachedAttention,openVoiceSetting
         return <div key={request.id} data-reading-id={id} data-request-id={request.id}><SessionReceipt entry={receipt} zh={contentProps.zh} live/></div>;
       })}
     </div></div>
-    <div className="session-compose-wrap">{unconfirmed&&!busy&&<div role="status" className="session-queue">{contentProps.zh?'上次发送结果待确认':'Previous delivery is unconfirmed'}<button type="button" disabled={!verified} onClick={()=>recordDelivery(false)}>{contentProps.zh?'已核对记录':'I checked the conversation'}</button></div>}{queued.length>0&&<div className="session-queue" aria-label="Queue">{queued.map(m=><div key={m.id}><ListPlus size={14}/><span>{m.prompt}{m.state==='paused'&&<small role="alert">{m.error}</small>}</span><button type="button" disabled={m.state==='sending'} aria-label={appearance.locale==='zh-CN'?'撤回排队消息':'Restore queued message'} onClick={()=>{setDraft([draft,m.prompt].filter(Boolean).join('\n'));setAttachments(m.attachments||[]);queue.remove(m.id)}}><CornerUpRight size={14}/></button></div>)}</div>}{error&&<p className="session-error" role="alert">{error}</p>}<form className="session-compose" onSubmit={e=>{e.preventDefault();void send()}}>
+    <div className="session-compose-wrap">{unconfirmed&&!busy&&<div role="status" className="session-queue">{contentProps.zh?'上次发送结果待确认':'Previous delivery is unconfirmed'}<button type="button" disabled={!verified} onClick={()=>recordDelivery(false)}>{contentProps.zh?'已核对记录':'I checked the conversation'}</button></div>}{queued.length>0&&<div className="session-queue" aria-label="Queue">{queued.map(m=><div key={m.id}><ListPlus size={14}/><span>{m.prompt}{m.state==='paused'&&<small role="alert">{m.error}</small>}</span><button type="button" disabled={m.state==='sending'||busy||attachments.length+(m.attachments?.length||0)>8} aria-label={appearance.locale==='zh-CN'?'撤回排队消息':'Restore queued message'} onClick={()=>{setDraft([draft,m.prompt].filter(Boolean).join('\n'));setAttachments(list=>[...list,...(m.attachments||[])]);queue.remove(m.id)}}><CornerUpRight size={14}/></button></div>)}</div>}{error&&<p className="session-error" role="alert">{error}</p>}<form className="session-compose" onSubmit={e=>{e.preventDefault();void send()}}>
       <input ref={attachmentInput} type="file" multiple hidden onChange={e=>{attach(e.currentTarget.files);e.currentTarget.value=''}}/>
       {attachments.length>0&&<div className="session-attachments">{attachments.map((item,i)=><div className="session-attachment" key={i}><FileText size={14}/><span title={item.name}>{item.name}{!item.id&&!item.file?(contentProps.zh?' · 重新选择':' · Select again'):''}</span><button type="button" disabled={busy} aria-label={(contentProps.zh?'移除 ':'Remove ')+item.name} onClick={()=>setAttachments(list=>list.filter((_,n)=>n!==i))}><X size={13}/></button></div>)}</div>}
-      <textarea ref={composer} disabled={Boolean(window.calaSpaces&&task?.status==='queued')} rows={2} aria-label={t('chatMessage')} placeholder={t('chatMessage')} value={draft} onChange={e=>setDraft(e.target.value)} onKeyDown={e=>{if(e.key==='Enter'&&!e.shiftKey){e.preventDefault();if(!e.nativeEvent.isComposing&&e.nativeEvent.keyCode!==229)void send()}}}/>
+      <textarea ref={composer} disabled={Boolean(window.calaSpaces&&task?.status==='queued')} rows={2} aria-label={t('chatMessage')} placeholder={t('chatMessage')} value={draft} onCompositionEnd={e=>{compositionEnd.current=e.timeStamp}} onChange={e=>setDraft(e.target.value)} onKeyDown={e=>{if(e.key==='Enter'&&!e.shiftKey){e.preventDefault();if(!e.nativeEvent.isComposing&&e.nativeEvent.keyCode!==229&&Math.abs(e.timeStamp-compositionEnd.current)>=50&&!e.repeat)void send()}}}/>
       <div className="session-compose-actions"><ContextWindow key={task.id} usage={contextUsage} zh={contentProps.zh} id={task.id} api={api} onCompacted={contextCompacted}/><SessionConfiguration id={task.id} api={api} locale={appearance.locale}/><div className="session-send-actions"><button type="button" className="session-attach" disabled={busy||attachments.length>=8} aria-label={contentProps.zh?'添加附件':'Attach files'} title={contentProps.zh?'添加附件':'Attach files'} onClick={()=>attachmentInput.current?.click()}><Paperclip size={17}/></button><VoiceInput compact onSetup={openVoiceSettings} deviceId={localStorage.getItem('cala.voice.microphone')||''} key={task.id} zh={contentProps.zh} disabled={busy||Boolean(window.calaSpaces&&task.status==='queued')} onText={text=>setDraft([draft,text].filter(Boolean).join(' '))}/>{window.calaSpaces&&running&&<button type="button" className="chat-stop" disabled={busy||!verified} aria-label={t('chatStop')} title={t('chatStop')} onClick={()=>void stop()}><Square size={14}/></button>}<button className="chat-send" disabled={busy||!verified||unconfirmed||missingAttachments||!draft.trim()||(running&&canSteer===undefined)||Boolean(window.calaSpaces&&task?.status==='queued')} aria-label={sendLabel} title={sendLabel}>{action==='steer'?<CornerUpRight size={18}/>:action==='queue'?<ListPlus size={18}/>:<ArrowUp size={18}/>}</button></div></div>
     </form></div>
     </div>

@@ -29,10 +29,6 @@ final class WorkspaceController: UIViewController, WKNavigationDelegate, WKScrip
     override func loadView() {
         let config = WKWebViewConfiguration()
         config.userContentController.addScriptMessageHandler(self, contentWorld: .page, name: "cala")
-        let bootstrap = """
-        window.calaMobile={paired:\(host.paired),scope:"\(host.cacheScope)",call:body=>window.webkit.messageHandlers.cala.postMessage(body)};
-        """
-        config.userContentController.addUserScript(WKUserScript(source: bootstrap, injectionTime: .atDocumentStart, forMainFrameOnly: true))
         webView = WKWebView(frame: .zero, configuration: config)
         webView.navigationDelegate = self
         webView.scrollView.contentInsetAdjustmentBehavior = .never
@@ -43,8 +39,22 @@ final class WorkspaceController: UIViewController, WKNavigationDelegate, WKScrip
         webView.isOpaque = false
         webView.backgroundColor = .systemBackground
         view = webView
-        webView.loadFileURL(page, allowingReadAccessTo: page.deletingLastPathComponent())
+        loadWorkspace()
         NotificationCenter.default.addObserver(self, selector: #selector(resume), name: UIApplication.willEnterForegroundNotification, object: nil)
+    }
+
+    private func loadWorkspace() {
+        let scripts = webView.configuration.userContentController
+        scripts.removeAllUserScripts()
+        let bootstrap = """
+        window.calaMobile={paired:\(host.paired),scope:"\(host.cacheScope)",call:body=>window.webkit.messageHandlers.cala.postMessage(body)};
+        """
+        scripts.addUserScript(WKUserScript(source: bootstrap, injectionTime: .atDocumentStart, forMainFrameOnly: true))
+        webView.loadFileURL(page, allowingReadAccessTo: page.deletingLastPathComponent())
+    }
+
+    func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
+        loadWorkspace()
     }
 
     @objc private func resume() { host.reconnect() }

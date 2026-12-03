@@ -95,5 +95,4 @@ Monitoring boot status for Cala legacy startup control (DEB1786D-C104-4402-B4F8-
 
 Device support lookup:
 2026-12-03 11:02:41.050 xcodebuild[52045:31202057] Writing error result bundle to /var/folders/4g/3kj79gks54dcz_s1kczm235h0000gn/T/ResultBundle_2026-03-12_11-02-0041.xcresult
-xcodebuild: error: No matching device support package for tools version 27B52 
-
+xcodebuild: error: No matching device support package for tools version 27B52
