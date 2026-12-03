@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useState } from 'react';
 
 type Scheme = 'light' | 'dark';
 const storageKey = 'cala.workspace.theme';
@@ -13,7 +13,6 @@ function savedScheme(): Scheme | null {
 }
 
 export function useTheme() {
-  const transitionTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [override, setOverride] = useState(savedScheme);
   const [systemDark, setSystemDark] = useState(system.matches);
   const darkMode = override ? override === 'dark' : systemDark;
@@ -31,31 +30,18 @@ export function useTheme() {
       window.removeEventListener('storage', syncStorage);
     };
   }, []);
-  useEffect(() => {
+  useLayoutEffect(() => {
     document.querySelector<HTMLMetaElement>('meta[name="color-scheme"]')!.content = override ?? 'light dark';
   }, [override]);
 
-  useEffect(() => () => {
-    if (transitionTimer.current) clearTimeout(transitionTimer.current);
-    document.documentElement.classList.remove('theme-shifting');
-  }, []);
-
-  function toggleTheme() {
-    if (!window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
-      if (transitionTimer.current) clearTimeout(transitionTimer.current);
-      document.documentElement.classList.add('theme-shifting');
-      transitionTimer.current = setTimeout(() => {
-        document.documentElement.classList.remove('theme-shifting');
-        transitionTimer.current = null;
-      }, 1200);
-    }
-    const target = darkMode ? 'light' : 'dark';
-    const next = (target === 'dark') === system.matches ? null : target;
+  function setTheme(mode: Scheme | 'system') {
+    const next = mode === 'system' ? null : mode;
     setOverride(next);
     try {
       if (next) localStorage.setItem(storageKey, next);
       else localStorage.removeItem(storageKey);
     } catch { /* The current tab can still switch themes. */ }
   }
-  return {darkMode, toggleTheme};
+  const toggleTheme = () => setTheme(darkMode ? 'light' : 'dark');
+  return {darkMode, toggleTheme, themeMode: override ?? 'system' as const, setTheme};
 }

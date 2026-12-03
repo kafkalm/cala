@@ -15,7 +15,7 @@ function installFeishuMenu() {
       method, redirect:'error',signal:coreSetsDeadline?undefined:AbortSignal.timeout(15000),
       headers:{Authorization:'Bearer '+token,'Content-Type':'application/json',...(idempotencyKey?{'Idempotency-Key':idempotencyKey}:{})},
       body:body === undefined ? undefined : JSON.stringify(body)});
-    if(file&&res.ok){const mime=res.headers.get('content-type')||'text/plain';return mime.startsWith('image/')?{mime,src:'data:'+mime+';base64,'+Buffer.from(await res.arrayBuffer()).toString('base64')}:{mime,text:await res.text()};}
+    if(file&&res.ok){const mime=res.headers.get('content-type')||'text/plain';return (mime.startsWith('image/')||mime.split(';')[0]==='application/pdf')?{mime,src:'data:'+mime+';base64,'+Buffer.from(await res.arrayBuffer()).toString('base64')}:{mime,text:await res.text()};}
     const text=await res.text();
     const result=text?JSON.parse(text):{};
     if(!res.ok)throw Object.assign(Error('HTTP '+res.status+': '+(result.error||result.state||'Host 请求失败')),{status:res.status,result});
@@ -48,6 +48,20 @@ function installFeishuMenu() {
   const segment=value=>encodeURIComponent(value);
   const accountRoute='/v1/connectors/feishu/accounts';
   const operations={
+    portPreview:({id,port})=>['/v1/tasks/'+segment(id)+'/port-preview','POST',{port}],
+    closePortPreview:({id})=>['/v1/port-previews/'+segment(id),'DELETE'],
+    pairingEndpoints:()=>['/v1/pairing/endpoints'],
+    savePairingEndpoints:body=>['/v1/pairing/endpoints','PUT',body],
+    pairingInvite:()=>['/v1/pairing/invites','POST',{}],
+    radarScanners:()=>['/v1/radar/scanners'],
+    updateRadarScanner:({channel,concurrency})=>['/v1/radar/scanners/'+segment(channel),'PATCH',{concurrency}],
+    reorderAccounts:({ids})=>['/v1/device/codex-accounts','PUT',{ids}],
+    projectAccount:({id})=>['/v1/projects/'+segment(id)+'/account'],
+    setProjectAccount:({id,...body})=>['/v1/projects/'+segment(id)+'/account','POST',body],
+    setTaskAccount:({id,...body})=>['/v1/tasks/'+segment(id)+'/account','POST',body],
+    renameTopic:({id,...body})=>['/v1/topics/'+segment(id),'PATCH',body],
+    archiveTopic:({id,archived})=>['/v1/topics/'+segment(id)+'/archive',archived?'POST':'DELETE'],
+    runTopic:({id})=>['/v1/topics/'+segment(id)+'/run','POST',{}],
     spaces:()=>['/v1/spaces'], accounts:()=>[accountRoute],
     codexAccounts:()=>['/v1/codex-accounts'],
     connectionCatalog:()=>['/v1/connection-catalog'],
@@ -70,9 +84,40 @@ function installFeishuMenu() {
     saveFeishuBinding:body=>['/v1/connectors/feishu/bindings','POST',body],
     removeFeishuBinding:({id,kind})=>['/v1/connectors/feishu/bindings/'+segment(id)+'/'+segment(kind),'DELETE'],
     deviceSnapshot:()=>['/v1/snapshot'],
-    providers:({agent})=>['/v1/providers?agent='+segment(agent)],
+    providerUsage:()=>['/v1/providers/usage'],
+    providers:({agent})=>['/v1/providers'+(agent?'?agent='+segment(agent):'')],
+    createProvider:body=>['/v1/providers','POST',body],
+    updateProvider:({id,...body})=>['/v1/providers/'+segment(id),'PATCH',body],
+    deleteProvider:({id})=>['/v1/providers/'+segment(id),'DELETE'],
+    loginProvider:({id})=>['/v1/providers/'+segment(id)+'/login','POST',{}],
+    removePeer:({id})=>['/v1/peers/'+segment(id),'DELETE'],
+    devices:()=>['/v1/devices'],
+    revokeDevice:({id})=>['/v1/devices/'+segment(id),'DELETE'],
+    monitor:({space,from_ms,to_ms,project_id})=>['/v1/spaces/'+segment(space)+'/monitor?from_ms='+segment(from_ms)+'&to_ms='+segment(to_ms)+(project_id?'&project_id='+segment(project_id):'')],
+    workspaceSnapshot:()=>['/v1/workspace/snapshot'],
+    operation:({id})=>['/v1/operations/'+segment(id)],
+    resume:({id})=>['/v1/tasks/'+segment(id)+'/resume','POST',{}],
+    radar:({project})=>['/v1/projects/'+segment(project)+'/radar?include_findings=false'],
+    radarFindings:({project,...query})=>['/v1/projects/'+segment(project)+'/radar/findings?'+new URLSearchParams(Object.entries(query).filter(([,v])=>v!=null))],
+    radarPolicy:({project,...body})=>['/v1/projects/'+segment(project)+'/radar','PATCH',body],
+    radarRun:({project,running})=>['/v1/projects/'+segment(project)+'/radar/'+(running?'start':'stop'),'POST',{}],
+    radarSource:({project,...body})=>['/v1/projects/'+segment(project)+'/radar/sources','POST',body],
+    radarToggle:({project,id,enabled})=>['/v1/projects/'+segment(project)+'/radar/sources/'+segment(id),'PATCH',{enabled}],
+    radarRemove:({project,id,kind})=>['/v1/projects/'+segment(project)+'/radar/channels/'+segment(kind)+'/'+segment(id)+'/remove','POST',{}],
+    radarEvidence:({project,id,...query})=>['/v1/projects/'+segment(project)+'/radar/findings/'+segment(id)+'/evidence?'+new URLSearchParams(Object.entries(query).filter(([,v])=>v!=null))],
+    radarFinding:({project,id,action})=>['/v1/projects/'+segment(project)+'/radar/findings/'+segment(id)+'/'+({start:'start',archive:'archive',restore:'restore'}[action]||'archive'),'POST',{}],
+    emailAccounts:()=>['/v1/connectors/email/accounts'],
+    emailDiscover:({address})=>['/v1/connectors/email/discover?address='+segment(address)],
+    emailConnect:body=>['/v1/connectors/email/accounts','POST',body],
+    emailFolders:({address})=>['/v1/connectors/email/folders?address='+segment(address)],
+    gmailAccounts:()=>['/v1/connectors/gmail/accounts'],
+    gmailLabels:({address})=>['/v1/connectors/gmail/labels?address='+segment(address)],
+    gmailPreview:({address})=>['/v1/connectors/gmail/preview?address='+segment(address)],
+    orchestrations:({topic})=>['/v1/orchestrations?topic_id='+segment(topic)],
     agents:()=>['/v1/agents'],
     models:({agent,provider_id})=>['/v1/agents/'+segment(agent)+'/models'+(provider_id?'?provider_id='+segment(provider_id):'')],
+    compactStatus:({id})=>['/v1/tasks/'+segment(id)+'/session/compact'],
+    compactSession:({id})=>['/v1/tasks/'+segment(id)+'/session/compact','POST'],
     sessionConfig:({id})=>['/v1/tasks/'+segment(id)+'/session/config'],
     updateSessionConfig:({id,...config})=>['/v1/tasks/'+segment(id)+'/session/config','PUT',config],
     orchestrator:({id})=>['/v1/projects/'+segment(id)+'/orchestrator'],
@@ -88,17 +133,21 @@ function installFeishuMenu() {
     events:({after=0})=>['/v1/events?after='+encodeURIComponent(after)],
     requests:({id})=>['/v1/tasks/'+segment(id)+'/requests'],
     getTask:({id})=>['/v1/tasks/'+segment(id)],
-    steer:({id,prompt,expected_turn_id})=>['/v1/tasks/'+segment(id)+'/steer','POST',{prompt,expected_turn_id}],
-    reply:({id,prompt,expected_idle})=>['/v1/tasks/'+segment(id)+'/reply','POST',{prompt,...(expected_idle?{expected_idle:true}:{})}],
+    uploadAttachment:({name,data})=>['/v1/attachments','POST',{name,data}],
+    steer:({id,prompt,attachments,expected_turn_id})=>['/v1/tasks/'+segment(id)+'/steer','POST',{prompt,attachments,expected_turn_id}],
+    reply:({id,prompt,attachments,expected_idle})=>['/v1/tasks/'+segment(id)+'/reply','POST',{prompt,attachments,...(expected_idle?{expected_idle:true}:{})}],
     stop:({id})=>['/v1/tasks/'+segment(id)+'/interrupt','POST',{}],
     respond:({id,request,response})=>['/v1/tasks/'+segment(id)+'/requests/'+segment(request)+'/respond','POST',{response}],
     run:({id})=>['/v1/tasks/'+segment(id)+'/run','POST',{}],
   };
   ipcMain.handle('cala:spaces',(event,op,args)=>{
-    if(event.senderFrame!==event.sender.mainFrame || event.senderFrame.url!==preview || !Object.hasOwn(operations,op))throw Error('Unsupported workspace operation');
+    if(event.senderFrame!==event.sender.mainFrame || event.senderFrame.url!==preview || (!Object.hasOwn(operations,op)&&op!=='connectGmail'))throw Error('Unsupported workspace operation');
     const {hostId,idempotencyKey,...body}=args||{};
+    if(op==='connectGmail')return require('./gmail-connect.cjs').connectGmail((route,method,payload)=>require('./remote-operation.cjs').remoteOperation(api,{target:hostId?'/v1/hosts/'+segment(hostId)+route.slice(3):route,method:method||'GET',payload,hostId}),url=>require('electron').shell.openExternal(url));
     const [route,method='GET',payload]=operations[op](body);
+    if(op==='closePortPreview')return api(route,method,payload);
     const target=hostId?'/v1/hosts/'+segment(hostId)+route.slice(3):route;
+    if(op==='portPreview')return api(target,method,payload);
     return require('./remote-operation.cjs').remoteOperation(api,{target,method,payload,key:idempotencyKey,hostId,file:op==='sessionFile'});
   });
   ipcMain.handle('cala:feishu:connect',(event,account='default')=>{

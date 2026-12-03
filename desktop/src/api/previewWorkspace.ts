@@ -1,3 +1,5 @@
+import {newId} from '../ui/newId';
+import {ensureRadar,demoEvidence,previewRadarPage,previewFindings} from './previewRadar';
 import {previewCardMetrics} from './previewCardMetrics';
 import {previewSession,PREVIEW_SESSION_ID} from '../features/session/previewSession';
 import {INITIAL_CARDS} from '../features/topics/initialTopics';
@@ -7,9 +9,9 @@ import type {Account} from './accounts';
 type Named = {id:string; name:string};
 type Space = Named & {icon?:string;inspiration_id:string; feishu_account:string;feishu_connections?:string[]|null;slack_connections?:string[]|null};
 type Project = Named & {space_id:string; workdir?:string | null;default_agent?:string;default_provider_id?:string|null;default_model?:string|null;default_worktree?:boolean};
-type Topic = {id:string; project_id:string; title:string; presentation?:BoardCard};
+type Topic = {archived_at?:number|null;archived?:boolean;id:string; project_id:string; title:string; presentation?:BoardCard};
 type Task = {id:string; topic_id:string; title:string; status:string; session:{agent:string;provider_id?:string;model?:string;permission_mode?:string}};
-type PreviewData = {spaces:Space[]; projects:Project[]; topics:Topic[]; tasks:Task[]; accounts:Named[]; bindings?:{account:string;project_id:string;target:string;platform:string;kind:string}[];codex?:Account[];slack?:Account[];orchestrators?:Record<string,{agent:string;model?:string|null}|null>;sessionConfigs?:Record<string,any>};
+type PreviewData = {pairing?:{local_url:string;remote_url:string|null};scannerSettings?:{channel:string;concurrency:number}[];accountPolicies?:Record<string,{account:string|null;auto_switch:boolean}>;providers?:any[];radars?:Record<string,any>;spaces:Space[]; projects:Project[]; topics:Topic[]; tasks:Task[]; accounts:Named[]; bindings?:{account:string;project_id:string;target:string;platform:string;kind:string}[];codex?:Account[];slack?:Account[];orchestrators?:Record<string,{agent:string;model?:string|null}|null>;sessionConfigs?:Record<string,any>};
 const storageKey = 'cala.preview.workspace.v4';
 function initialData():PreviewData {
   const space_id='personal';
@@ -31,11 +33,42 @@ function readData():PreviewData {
   catch {return initialData();}
 }
 let data = readData();
+const previewCompactions=new Map<string,{id:string;started:number}>();
 const previewTurns=new Map<string,number>();
 export async function previewWorkspace<T>(action:string, raw?:unknown):Promise<T> {
   const args = (raw || {}) as Record<string,any>;
   let result:unknown;
   switch (action) {
+    case 'pairingEndpoints': return (data.pairing||{local_url:'http://192.168.1.10:4318',remote_url:null}) as T;
+    case 'savePairingEndpoints': data.pairing={local_url:args.local_url,remote_url:args.remote_url};break;
+    case 'pairingInvite': return {expires_at:Math.floor(Date.now()/1000)+300,qr_payload:{version:1,host_id:'preview-only',...data.pairing,code:'DEMO-NOT-A-REAL-INVITATION'}} as T;
+    case 'radarScanners': return {scanners:data.scannerSettings||[{channel:'github',concurrency:2},{channel:'gmail',concurrency:1},{channel:'reddit',concurrency:2}]} as T;
+    case 'updateRadarScanner': {data.scannerSettings??=[{channel:'github',concurrency:2},{channel:'gmail',concurrency:1},{channel:'reddit',concurrency:2}];const row=data.scannerSettings.find(s=>s.channel===args.channel)!;row.concurrency=args.concurrency;result=row;break;}
+    case 'reorderAccounts': {const rows=await previewWorkspace<any[]>('codexAccounts');data.codex=args.ids.map((id:string)=>rows.find(a=>a.id===id));break;}
+    case 'projectAccount': return (data.accountPolicies?.[args.id]||{account:null,auto_switch:false}) as T;
+    case 'setProjectAccount': case 'setTaskAccount': (data.accountPolicies??={})[args.id]={account:args.account,auto_switch:args.auto_switch};break;
+    case 'archiveTopic': {const topic=data.topics.find(t=>t.id===args.id);if(!topic)throw Error('Topic not found');topic.archived=args.archived;topic.archived_at=args.archived?(topic.archived_at||Date.now()):null;break;}
+    case 'renameTopic': {const topic=data.topics.find(t=>t.id===args.id);if(!topic||topic.title!==args.previous)throw Error('Topic changed; refresh before renaming');topic.title=args.title;if(topic.presentation)topic.presentation.title=args.title;break;}
+    case 'runTopic': {
+      const topic=data.topics.find(t=>t.id===args.id);if(!topic)throw Error('Topic not found');
+      const tasks=data.tasks.filter(t=>t.topic_id===args.id);
+      if(!tasks.length&&!topic.presentation?.sessions.length){const task={id:newId(),topic_id:topic.id,title:topic.title,status:'running',session:{agent:'codex'}};data.tasks.push(task);previewTurns.set(task.id,Date.now());}
+      for(const task of tasks)if(task.status==='queued'){task.status='running';previewTurns.set(task.id,Date.now());}
+      break;
+    }
+    case 'portPreview': case 'closePortPreview': throw Error('Open the desktop app to preview an execution device.');
+    case 'compactStatus': {
+      const op=previewCompactions.get(args.id);
+      const running=Boolean(op&&Date.now()-op.started<2200);
+      const task=await previewWorkspace<any>('getTask',{id:args.id});
+      const reason=running?'compacting':task.status==='needs_input'?'waiting_for_user':task.status==='running'?'running':null;
+      return {supported:true,can_compact:!reason,reason,operation:op?{id:op.id,status:running?'running':'succeeded',error:null}:null} as T;
+    }
+    case 'compactSession': {
+      const prev=previewCompactions.get(args.id);
+      if(prev?.id!==args.idempotencyKey)previewCompactions.set(args.id,{id:args.idempotencyKey,started:Date.now()});
+      return {id:args.idempotencyKey,status:'running',error:null} as T;
+    }
     case 'getTask': {
       const card=data.topics.find(t=>t.presentation?.sessions.some(s=>t.id+'-'+s.id===args.id));
       const session=card?.presentation?.sessions.find(s=>card.id+'-'+s.id===args.id);
@@ -45,12 +78,13 @@ export async function previewWorkspace<T>(action:string, raw?:unknown):Promise<T
         const start=previewTurns.get(args.id)??Date.now();previewTurns.set(args.id,start);
         if(Date.now()-start>1800){status='completed';if(task)task.status=status;if(session)session.status='DONE';}
       }
-      result={...task,id:args.id,status,session:{agent:task?.session.agent||'codex',active_turn_id:status==='running'?'preview-turn':null}};break;
+      result={...task,id:args.id,status,session:{auto_switch:data.accountPolicies?.[args.id]?.auto_switch||false,context_usage:previewCompactions.has(args.id)?null:{used_tokens:32000,limit_tokens:200000,remaining_percent:89},agent:task?.session.agent||'codex',active_turn_id:status==='running'?'preview-turn':null}};break;
     }
+    case 'uploadAttachment': return {id:newId(),name:args.name} as T;
     case 'steer': case 'reply': {
       const topic=args.topic||data.tasks.find(t=>t.id===args.id)?.topic_id;
       const key='cala.preview.chat.'+topic,chat=JSON.parse(localStorage.getItem(key)||'{}');
-      chat[args.id]=[...(chat[args.id]||[]),{id:crypto.randomUUID(),kind:'user',text:args.prompt}];
+      chat[args.id]=[...(chat[args.id]||[]),{id:newId(),kind:'user',text:[args.prompt,...(args.attachments||[]).map((a:any)=>'📎 '+a.name)].join('\n')}];
       localStorage.setItem(key,JSON.stringify(chat));window.dispatchEvent(new Event('cala:preview-message'));
       const task=data.tasks.find(t=>t.id===args.id);if(task)task.status='completed';
       break;
@@ -71,8 +105,38 @@ export async function previewWorkspace<T>(action:string, raw?:unknown):Promise<T
       if(args.target)data.bindings.push({project_id:args.project,platform:args.platform,target:args.target,account:args.account,kind:'chat'});break;
     case 'slackAccounts': return structuredClone(data.slack??=[]) as T;
     case 'peers': return {peers:[]} as T;
-    case 'providers': return {providers:[{id:'native-'+args.agent,name:'Default login',kind:'subscription',builtin:true},...(args.agent==='codex'||args.agent==='claude'?[{id:'preview-openrouter',name:'OpenRouter',kind:'api',source:'openrouter'}]:[])]} as T;
-    case 'agents': return {agents:['codex','claude','agy','opencode'].map(id=>({id,defaults:{permission_mode:'ask_for_approval'},capabilities:{steer:id==='codex',permission_modes:['codex','claude'].includes(id)?['ask_for_approval','approve_for_me','full_access']:['ask_for_approval','full_access'],model_catalog:false}}))} as T;
+    case 'radar': {const {findings,...meta}=ensureRadar(data.radars??={},args.project);return structuredClone(meta) as T;}
+    case 'radarFindings': return previewFindings(ensureRadar(data.radars??={},args.project),args) as T;
+    case 'radarPolicy': data.radars![args.project].auto_start=args.auto_start;break;
+    case 'radarRun': data.radars![args.project].running=args.running;break;
+    case 'radarSource': data.radars![args.project].sources.push({id:newId(),kind:args.kind,target:args.target||'Project group',account:args.account||'',enabled:true});break;
+    case 'radarToggle': data.radars![args.project].sources.find((s:any)=>s.id===args.id).enabled=args.enabled;break;
+    case 'radarRemove': data.radars![args.project].sources=data.radars![args.project].sources.filter((s:any)=>s.id!==args.id);break;
+    case 'radarEvidence': {const f=ensureRadar(data.radars??={},args.project).findings.find((f:any)=>f.id===args.id);return previewRadarPage(demoEvidence(f).filter(e=>!args.q||e.text.toLowerCase().includes(args.q.toLowerCase())),args,'evidence') as T;}
+    case 'radarFinding': {const f=data.radars![args.project].findings.find((f:any)=>f.id===args.id);if(args.action==='start'){if(!f.topic_id){f.topic_id=newId();data.topics.push({id:f.topic_id,project_id:args.project,title:f.title});data.tasks.push({id:newId(),topic_id:f.topic_id,title:f.title,status:'queued',session:{agent:'codex'}})}f.status='working';result={topic_id:f.topic_id}}else f.status=args.action==='archive'?'archived':'pending';break;}
+    case 'emailAccounts': return {accounts:['feedback@example.test']} as T;
+    case 'gmailAccounts': return {accounts:['cala.demo@gmail.com']} as T;
+    case 'gmailLabels': return {labels:[{id:'INBOX',name:'Inbox'},{id:'demo-feedback',name:'Product feedback'},{id:'demo-support',name:'Support'}]} as T;
+    case 'emailFolders': return {folders:['INBOX','Feedback','Support']} as T;
+    case 'gmailPreview': return {sample_url:null} as T;
+    case 'connectGmail': case 'emailConnect': case 'emailDiscover': throw Error('请在桌面 App 连接真实邮箱。');
+    case 'monitor': return {total_tokens:24800,complete:false,output_tokens_per_second:null} as T;
+    case 'workspaceSnapshot': return {hosts:[]} as T;
+    case 'devices': return {devices:[]} as T;
+    case 'orchestrations': return [] as T;
+    case 'providerUsage': return {host_id:'preview',providers:[{id:'native-codex',quota:{status:'available',observed_at_ms:Date.now(),windows:[{id:'primary',label:'5h',used_percent:23,resets_at_ms:Date.now()+3600000},{id:'weekly',label:'Weekly',used_percent:61,resets_at_ms:Date.now()+86400000}]}},{id:'native-claude',quota:{status:'unavailable',windows:[]}}]} as T;
+    case 'providers': {
+      const native=['codex','claude','opencode','agy'].map(agent=>({id:'native-'+agent,name:agent+' · Default login',kind:'subscription',builtin:true,agents:[agent],actions:[]}));
+      const providers=[...native,...(data.providers||[])];return {providers:providers.filter(p=>!args.agent||p.agents.includes(args.agent))} as T;
+    }
+    case 'createProvider': {
+      if(args.api_key)throw Error('请在桌面 App 保存真实 API Key。');
+      const account={id:newId(),name:args.name,ready:false};(data.codex??=[]).push(account);result={id:'account-'+account.id,name:args.name,kind:'subscription',agents:['codex'],actions:['login']};(data.providers??=[]).push(result);break;
+    }
+    case 'updateProvider': {if(args.api_key)throw Error('请在桌面 App 更新真实 API Key。');const item=data.providers?.find(p=>p.id===args.id);if(item)item.name=args.name;result=item;break;}
+    case 'deleteProvider': data.providers=(data.providers||[]).filter(p=>p.id!==args.id);break;
+    case 'loginProvider': case 'removePeer': case 'revokeDevice': throw Error('请在桌面 App 操作真实设备或登录。');
+    case 'agents': return {agents:['codex','claude','opencode','agy'].map(id=>({id,defaults:{permission_mode:'ask_for_approval'},capabilities:{steer:id==='codex',permission_modes:['codex','claude'].includes(id)?['ask_for_approval','approve_for_me','full_access']:['ask_for_approval','full_access'],model_catalog:false}}))} as T;
     case 'sessionConfig': {
       const topic=data.topics.find(t=>t.presentation?.sessions.some(s=>t.id+'-'+s.id===args.id));
       const session=topic?.presentation?previewCardMetrics(topic.presentation).presentation.sessions.find(s=>topic.id+'-'+s.id===args.id):undefined;
@@ -86,7 +150,7 @@ export async function previewWorkspace<T>(action:string, raw?:unknown):Promise<T
     case 'setOrchestrator': (data.orchestrators??={})[args.id]=args.config;break;
     case 'projectSettings': {const project=data.projects.find(p=>p.id===args.id);if(!project)throw Error('Project not found');const {id,hostId,...patch}=args;Object.assign(project,patch);result=project;break;}
     case 'feishuStatus': return {phase:'idle'} as T;
-    case 'addCodexAccount': {const account={id:crypto.randomUUID(),name:args.name,ready:false};(data.codex??=[]).push(account);result=account;break;}
+    case 'addCodexAccount': {const account={id:newId(),name:args.name,ready:false};(data.codex??=[]).push(account);result=account;break;}
     case 'loginCodexAccount': case 'configureSlack': case 'startSlack': case 'stopSlack': case 'pairPeer': throw Error('Open the desktop app to connect accounts or devices.');
     case 'saveFeishuBinding': data.bindings=(data.bindings||[]).filter(b=>b.project_id!==args.project_id||b.platform!=='feishu');data.bindings.push({project_id:args.project_id,account:args.account,target:args.target,platform:'feishu',kind:'chat'});break;
     case 'removeFeishuBinding': data.bindings=(data.bindings||[]).filter(b=>b.project_id!==args.id||b.platform!=='feishu');break;
@@ -98,14 +162,14 @@ export async function previewWorkspace<T>(action:string, raw?:unknown):Promise<T
       const topics = data.topics.filter(t => projects.some(p => p.id === t.project_id));
       const tasks = data.tasks.filter(t => topics.some(topic => topic.id === t.topic_id));
       return structuredClone({projects,topics:topics.map(topic=>{
-        if(topic.presentation)return {...topic,...previewCardMetrics(topic.presentation)};
+        if(topic.presentation)return {...topic,...previewCardMetrics(topic.presentation),...(topic.archived?{status:'archived'}:{})};
         const runs=tasks.filter(task=>task.topic_id===topic.id);
-        return {...topic,status:runs.some(task=>['waiting_for_approval','needs_input','interrupted','failed'].includes(task.status))?'needs_you':runs.length&&runs.every(task=>task.status==='completed')?'done':'working'};
+        return {...topic,status:topic.archived?'archived':runs.some(task=>['waiting_for_approval','needs_input','interrupted','failed'].includes(task.status))?'needs_you':runs.length&&runs.every(task=>task.status==='completed')?'done':'working'};
       }),tasks}) as T;
     }
     case 'createSpace': {
-      const id = crypto.randomUUID();
-      const space = {id,name:args.name,icon:args.icon,inspiration_id:crypto.randomUUID(),feishu_account:'preview'};
+      const id = newId();
+      const space = {id,name:args.name,icon:args.icon,inspiration_id:newId(),feishu_account:'preview'};
       data.spaces.push(space);
       data.projects.push({id:space.inspiration_id,name:'Inspiration',space_id:id});
       result = space;
@@ -122,24 +186,24 @@ export async function previewWorkspace<T>(action:string, raw?:unknown):Promise<T
       break;
     }
     case 'createAccount': {
-      const account = {id:crypto.randomUUID(),name:args.name};
+      const account = {id:newId(),name:args.name};
       data.accounts.push(account);
       result = account;
       break;
     }
     case 'project': {
-      const project = {id:crypto.randomUUID(),name:args.name,space_id:args.space_id,workdir:args.workdir,default_agent:args.default_agent,default_provider_id:args.default_provider_id,default_model:args.default_model,default_worktree:args.default_worktree};
+      const project = {id:newId(),name:args.name,space_id:args.space_id,workdir:args.workdir,default_agent:args.default_agent,default_provider_id:args.default_provider_id,default_model:args.default_model,default_worktree:args.default_worktree};
       data.projects.push(project);
       result = project;
       break;
     }
     case 'startTopic': {
-      const topic={id:crypto.randomUUID(),title:args.title,project_id:args.project_id,prompt:args.prompt,worktree:args.worktree,orchestrate:args.orchestrate};
-      const task={id:crypto.randomUUID(),title:args.title,topic_id:topic.id,status:'queued',prompt:args.prompt,session:{agent:args.orchestrate?'agy':args.agent||'codex',provider_id:args.provider_id,model:args.model,permission_mode:args.orchestrate?'ask_for_approval':args.permission_mode||'ask_for_approval'},preview:true};
+      const topic={id:newId(),title:args.title,project_id:args.project_id,prompt:args.prompt,worktree:args.worktree,orchestrate:args.orchestrate};
+      const task={id:newId(),title:args.title,topic_id:topic.id,status:'queued',prompt:[args.prompt,...(args.attachments||[]).map((a:any)=>'📎 '+a.name)].filter(Boolean).join('\n'),session:{agent:args.orchestrate?'agy':args.agent||'codex',provider_id:args.provider_id,model:args.model,permission_mode:args.orchestrate?'ask_for_approval':args.permission_mode||'ask_for_approval'},preview:true};
       data.topics.push(topic);data.tasks.push(task);result={topic,task};break;
     }
     case 'topic': {
-      const topic = {id:crypto.randomUUID(),title:args.title,project_id:args.project_id};
+      const topic = {id:newId(),title:args.title,project_id:args.project_id};
       data.topics.push(topic);
       result = topic;
       break;
@@ -154,7 +218,7 @@ export async function previewWorkspace<T>(action:string, raw?:unknown):Promise<T
       break;
     }
     case 'task': {
-      const task = {id:crypto.randomUUID(),title:args.title,topic_id:args.topic_id,status:'queued',session:{agent:args.agent || 'codex',provider_id:args.provider_id,model:args.model,permission_mode:args.permission_mode||'ask_for_approval'}};
+      const task = {id:newId(),title:args.title,topic_id:args.topic_id,status:'queued',prompt:[args.prompt,...(args.attachments||[]).map((a:any)=>'📎 '+a.name)].filter(Boolean).join('\n'),session:{agent:args.agent || 'codex',provider_id:args.provider_id,model:args.model,permission_mode:args.permission_mode||'ask_for_approval'}};
       data.tasks.push(task);
       result = task;
       break;

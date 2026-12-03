@@ -1,0 +1,55 @@
+name: Cala
+options:
+  bundleIdPrefix: now.cala
+  deploymentTarget:
+    iOS: '18.0'
+targets:
+  Cala:
+    type: application
+    platform: iOS
+    sources: [Cala, Resources]
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: now.cala.mobile
+        TARGETED_DEVICE_FAMILY: '1,2'
+        SWIFT_VERSION: '5.0'
+        GENERATE_INFOPLIST_FILE: NO
+        INFOPLIST_FILE: Cala/Info.plist
+        MARKETING_VERSION: '0.1.0'
+        CURRENT_PROJECT_VERSION: '1'
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+    preBuildScripts:
+      - name: Bundle shared Cala interface
+        script: 'cd "$SRCROOT/../desktop" && node build.mjs && cp ../docs/design/workspace/preview.html "$SRCROOT/Resources/index.html"'
+        basedOnDependencyAnalysis: false
+  CalaTests:
+    type: bundle.unit-test
+    platform: iOS
+    sources: [Tests]
+    dependencies:
+      - target: Cala
+    settings:
+      base:
+        GENERATE_INFOPLIST_FILE: YES
+        SWIFT_VERSION: '5.0'
+  CalaUITests:
+    type: bundle.ui-testing
+    platform: iOS
+    sources: [UITests]
+    dependencies:
+      - target: Cala
+    settings:
+      base:
+        GENERATE_INFOPLIST_FILE: YES
+        SWIFT_VERSION: '5.0'
+schemes:
+  Cala:
+    build:
+      targets:
+        Cala: all
+        CalaTests: [test]
+        CalaUITests: [test]
+    test:
+      targets: [CalaTests, CalaUITests]
+      environmentVariables:
+        CALA_FOLD_CHECK: "$(CALA_FOLD_CHECK)"

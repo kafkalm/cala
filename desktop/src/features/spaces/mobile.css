@@ -1,0 +1,286 @@
+.workspace-app[data-mobile=true] {
+  height:var(--mobile-keyboard-height,100dvh);
+  transform:translateY(var(--mobile-viewport-top,0px));
+}
+[data-mobile=true] .workspace-layout[data-expanded] {
+  grid-template:"mobile-header" auto "body" minmax(0,1fr) "mobile-dock" auto / minmax(0,1fr);
+  padding-block-start:env(safe-area-inset-top,0px);
+  padding-inline:max(12px,env(safe-area-inset-left,0px)) max(12px,env(safe-area-inset-right,0px));
+  padding-block-end:max(8px,env(safe-area-inset-bottom,0px));
+}
+[data-mobile=true][data-keyboard-open] .workspace-layout {padding-block-end:4px}
+[data-mobile=true] :is(#project-nav,.workspace-toolbar) {display:none}
+[data-mobile=true] .workspace-body {
+  display:grid;
+  grid-template:minmax(0,1fr) / minmax(0,1fr);
+  padding:0;
+  width:min(100%,48rem);
+  margin-inline:auto;
+  overflow:visible;
+}
+[data-mobile=true] .workspace-body > * {grid-area:1/1;min-width:0}
+[data-mobile=true] .workspace-body > [role=alert],
+[data-mobile=true] .workspace-body > .workspace-host-notice {
+  position:absolute;inset:0 0 auto;z-index:5;
+  border-radius:10px;padding:10px 12px;background:var(--card);font-size:.75rem;
+}
+[data-mobile=true] .workspace-body > .workspace-host-notice {inset:auto 0 0}
+[data-mobile=true] :is(.cala-mobile-header,.cala-mobile-dock) {width:min(100%,48rem);margin-inline:auto}
+.cala-mobile-header {
+  grid-area:mobile-header;display:flex;align-items:center;gap:10px;
+  min-height:56px;padding:4px 6px;
+  border-bottom:1px solid var(--seam);
+}
+.cala-mobile-header .cala-wordmark {flex:none;margin-inline:2px 6px}
+.cala-mobile-header .choice-picker {min-width:0}
+.cala-mobile-header .agent-picker-trigger {min-height:44px;max-width:100%;gap:6px;padding-inline:9px}
+.cala-mobile-header .agent-picker-trigger span {overflow:hidden;text-overflow:ellipsis}
+.mobile-icon {display:grid;place-items:center;flex:none;min-width:44px;min-height:44px;border-radius:12px}
+.mobile-settings {margin-inline-start:auto;color:var(--text-secondary)}
+.mobile-demo {margin-inline-start:auto;color:var(--text-secondary);font-size:.64rem;text-align:end}
+.mobile-demo+.mobile-settings {margin-inline-start:0}
+.cala-mobile-list {
+  overflow:auto;overscroll-behavior:contain;scrollbar-width:none;
+  padding:16px 4px 14px;
+}
+.cala-mobile-list h1 {display:flex;align-items:center;gap:10px;margin:0 0 12px;padding-inline:3px;font-size:clamp(1.3rem,1.15rem + 1vw,1.65rem);font-weight:700;letter-spacing:-.04em}
+.cala-mobile-list ul {display:grid;gap:10px}
+.cala-mobile-list > p,.mobile-empty-stage {padding:12px 8px;color:var(--text-secondary);font-size:.84rem}
+.mobile-card,.cala-mobile-dock,.mobile-stages {
+  border:1px solid var(--edge);
+  background:linear-gradient(145deg,var(--glass-panel),color-mix(in oklab,var(--glass-panel) 82%,var(--frame-lilac)));
+  box-shadow:inset 0 1px var(--edge),0 5px 16px var(--inset-shadow);
+}
+.mobile-card {width:100%;text-align:start;border-radius:18px;padding:14px;transition:background .16s,border-color .16s,transform .16s}
+.mobile-card:active,.cala-mobile-create:active {transform:scale(.988)}
+.mobile-card strong {font-size:.98rem;line-height:1.4;overflow-wrap:anywhere}
+.mobile-project {display:grid;grid-template-columns:auto minmax(0,1fr) auto auto;align-items:center;min-height:64px;padding:11px 12px;gap:8px}
+.mobile-project-icon {display:grid;place-items:center;width:34px;aspect-ratio:1;border-radius:12px;background:var(--selected);color:var(--wordmark)}
+.mobile-project > svg,.mobile-request-project {color:var(--text-secondary)}
+.mobile-project-stats {display:flex;align-items:center;flex-wrap:wrap;gap:4px;justify-content:end;font-size:.71rem}
+.mobile-project-stats > span,.mobile-request-kind {display:flex;align-items:center;gap:5px;padding:4px 8px;border-radius:999px}
+[data-mobile=true] [data-tone=attention] {color:var(--status-amber);background:color-mix(in oklab,var(--status-amber) 14%,transparent)}
+[data-mobile=true] [data-tone=working] {color:var(--status-purple);background:color-mix(in oklab,var(--status-purple) 13%,transparent)}
+.mobile-count {display:inline-flex;align-items:center;justify-content:center;min-width:1.45rem;min-height:1.45rem;padding:0 5px;border-radius:999px;font-size:.74rem;font-weight:650;letter-spacing:0}
+.mobile-request {display:grid;gap:6px;padding-block:12px}
+.mobile-request-project {display:flex;align-items:center;gap:8px;font-size:.75rem;overflow-wrap:anywhere}
+.mobile-project-stats > span {padding:4px 6px}
+.mobile-request-kind {min-height:34px;padding:7px 10px;border-radius:9px;font-size:.78rem;overflow-wrap:anywhere}
+.mobile-request-kind svg,.mobile-request-project svg {flex:none}
+.mobile-request-action {display:flex;align-items:center;justify-content:space-between;gap:6px;min-height:36px;margin-top:3px;padding-inline:12px;border-radius:9px;background:var(--wordmark);color:var(--card);font-size:.82rem;font-weight:650}
+.cala-mobile-dock {grid-area:mobile-dock;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:4px;border-radius:19px;padding:4px;margin-top:6px;z-index:12;backdrop-filter:blur(20px)}
+.cala-mobile-dock button {display:grid;justify-items:center;align-content:center;gap:3px;min-height:48px;padding:3px;border-radius:14px;font-size:.73rem;transition:background .18s,color .18s}
+.cala-mobile-dock > button > span {display:flex;align-items:center;gap:6px;min-height:20px}
+.cala-mobile-dock button[aria-current=page] {color:var(--wordmark);background:color-mix(in oklab,var(--status-amber) 12%,var(--glass-panel));box-shadow:inset 0 1px var(--edge)}
+.cala-mobile-dock .mobile-count {min-height:1.1rem;min-width:1.1rem;font-size:.66rem}
+.cala-mobile-create {
+  position:absolute;z-index:12;bottom:calc(max(8px,env(safe-area-inset-bottom,0px)) + 66px);
+  inset-inline-end:max(19px,env(safe-area-inset-right,0px),calc((100% - 46rem)/2));
+  display:grid;place-items:center;width:50px;height:50px;
+  border-radius:15px;background:var(--wordmark);color:var(--card);
+  box-shadow:0 5px 14px var(--frame-shadow);transition:transform .16s;
+}
+[data-mobile=true] .workspace-body[data-project-board=false] > .board-viewport {display:none}
+[data-mobile=true] .board-viewport {
+  display:flex;flex-direction:column;gap:10px;width:100%;height:100%;
+  padding:10px 4px 0;overflow:hidden;
+}
+[data-mobile=true] .board-viewport > :is(.stage-picker,.board-context) {display:none}
+.mobile-stages {display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:3px;padding:3px;border-radius:16px;flex:none}
+.mobile-stages button {display:flex;align-items:center;justify-content:center;flex-wrap:wrap;gap:3px 5px;min-height:44px;border-radius:12px;font-size:.72rem;color:var(--text-secondary);transition:background .16s}
+.mobile-stages button span {border-radius:999px;background:var(--selected);min-width:1.2rem;padding:1px 4px}
+.mobile-stages button[aria-pressed=true] {color:var(--wordmark);background:var(--selected);box-shadow:inset 0 1px var(--edge)}
+.mobile-stages button[data-stage=HITL][aria-pressed=true] {color:var(--status-amber);background:color-mix(in oklab,var(--status-amber) 16%,var(--glass-panel))}
+.mobile-stages button[data-stage=EXECUTING][aria-pressed=true] {color:var(--status-purple)}
+.mobile-stages button[data-stage=SHIPPED][aria-pressed=true] {color:var(--status-green)}
+[data-mobile=true] .stage-grid {display:flex;min-height:0;flex:1}
+[data-mobile=true] .stage-column {width:100%;overflow:hidden}
+[data-mobile=true] .stage-column[data-current=false] {display:none}
+[data-mobile=true] .stage-cards {min-height:0;padding-bottom:58px;scrollbar-width:none}
+[data-mobile=true] .stage-cards :is(button,.board-task-link) {min-height:44px}
+[data-mobile=true] .stage-cards .execution-card-menu button {min-width:44px}
+[data-mobile=true] :is(button,summary):focus-visible {outline:2px solid var(--status-purple);outline-offset:-2px}
+[data-mobile=true][data-session=true] :is(.cala-mobile-header,.cala-mobile-list,.board-viewport) {visibility:hidden;pointer-events:none}
+[data-mobile=true][data-session=true] .cala-mobile-header {position:absolute}
+[data-mobile=true] .session-page[data-compact=true] {
+  width:100%;inset:0;border:0;border-radius:0;box-shadow:none;background:transparent;backdrop-filter:none;
+}
+.session-page[data-compact=true] .session-header {display:block;padding:0 4px 8px}
+.mobile-session-heading {display:grid;grid-template-columns:44px minmax(0,1fr) auto;gap:3px 5px;align-items:center}
+.mobile-session-heading h1 {font-size:1.06rem;font-weight:700;overflow-wrap:anywhere;line-height:1.25}
+.mobile-session-heading .session-back {width:44px;height:44px}
+.mobile-session-context {display:flex;align-items:center;gap:7px;min-width:0;padding-inline-start:8px;color:var(--text-secondary);font-size:.72rem}
+.mobile-session-context svg {flex:none}
+.mobile-session-context span {white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.mobile-session-heading .session-status {justify-self:end;white-space:nowrap;padding:4px 8px;border-radius:999px;background:var(--selected);font-size:.7rem}
+.session-page[data-compact=true] .session-scroll {scrollbar-width:none;scrollbar-gutter:auto}
+.session-page[data-compact=true] .session-transcript {gap:12px;width:100%;max-width:44rem;padding:12px 4px}
+.session-page[data-compact=true] :is(.chat-user,.chat-assistant,.chat-approval,.chat-activity) {
+  border:1px solid var(--edge);border-radius:14px;background:var(--glass-panel);box-shadow:0 4px 12px var(--inset-shadow);
+}
+.session-page[data-compact=true] :is(.chat-user,.chat-assistant,.chat-approval) {padding:12px}
+.session-page[data-compact=true] .chat-activity {padding-inline:10px;margin-top:0}
+.session-page[data-compact=true] :is(.chat-approval button,.chat-activity summary,.chat-run) {min-height:44px}
+.session-page[data-compact=true] .session-compose-wrap {width:min(100%,44rem);margin-inline:auto;padding:4px}
+.session-page[data-compact=true] .session-compose {padding:6px;border-radius:16px}
+.session-page[data-compact=true] .session-compose textarea {min-height:50px;height:50px;font-size:16px}
+.session-page[data-compact=true] .session-compose-actions {gap:3px;margin-top:4px;flex-wrap:wrap}
+.session-page[data-compact=true] .session-compose-actions button {min-height:44px}
+.session-page[data-compact=true] :is(.session-attach,.chat-send,.chat-stop,.voice-input>button) {min-width:44px}
+.session-page[data-compact=true] .session-model-control {flex:1 1 82px}
+.session-page[data-compact=true][data-tools-open=true] .session-work-area {display:flex;overflow:hidden}
+.session-page[data-compact=true][data-tools-open=true] :is(.session-chat-pane,.session-divider) {display:none}
+.session-page[data-compact=true][data-tools-open=true] .session-tools {flex:1}
+[data-mobile=true] .workspace-settings[data-compact=true] {display:flex;flex-direction:column;overflow:hidden}
+[data-mobile=true] .workspace-settings[data-compact=true] .settings-navigation {display:flex;flex-direction:row;align-items:center;gap:12px;width:100%;padding:4px;border:0}
+[data-mobile=true] .workspace-settings[data-compact=true] .settings-back {width:auto;min-height:44px;margin:0}
+[data-mobile=true] .workspace-settings[data-compact=true] .settings-content {padding:12px}
+[data-mobile=true] .project-editor {max-height:min(85dvh,calc(var(--mobile-keyboard-height,100dvh) - 24px))}
+[data-mobile=true] :is(.project-editor,.chat-approval,.settings-content) :is(input:not([type=radio],[type=checkbox],[type=file]),textarea) {font-size:16px}
+@media (height < 510px) {
+  .cala-mobile-header {min-height:48px;padding-block:0}
+  .cala-mobile-list {padding-block-start:9px}
+  .cala-mobile-dock {margin-top:3px}
+  .cala-mobile-dock button {display:flex;justify-content:center;align-items:center;gap:8px;min-height:44px}
+  .session-page[data-compact=true] .session-header {padding-bottom:4px}
+  .session-page[data-compact=true] .session-compose textarea {min-height:40px;height:40px;padding-block:6px}
+}
+@media (prefers-reduced-motion:reduce) {
+  [data-mobile=true] :is(.mobile-card,.cala-mobile-create,.cala-mobile-dock button,.mobile-stages button) {transition:none}
+  [data-mobile=true] :is(.mobile-card,.cala-mobile-create):active {transform:none}
+}
+.mobile-pairing {display:grid;place-items:center;padding:max(16px,env(safe-area-inset-top)) max(16px,env(safe-area-inset-right)) max(16px,env(safe-area-inset-bottom)) max(16px,env(safe-area-inset-left));overflow:auto}
+.mobile-pairing form {width:min(100%,24rem);padding:20px;display:grid;gap:14px}
+.mobile-pairing h1 {display:flex;align-items:center;gap:8px;font-weight:650}
+.mobile-pairing .settings-button {min-height:44px;justify-content:center}
+.mobile-pairing input {font-size:16px}
+.cala-mobile-header .board-context {margin:0 0 0 auto;padding:0;min-height:0;border:0;background:transparent;box-shadow:none;flex:none}
+.cala-mobile-header .board-context h1 {display:none}
+.cala-mobile-header .board-context-menu {width:44px;height:44px;justify-content:center}
+.cala-mobile-header .mobile-demo+.board-context {margin-inline-start:0}
+.cala-mobile-header .agent-picker-trigger {background:var(--glass-panel);border-color:var(--edge);box-shadow:inset 0 1px var(--edge)}
+.mobile-session-heading .session-back:last-of-type {justify-self:end}
+.mobile-session-heading .session-status[data-status=needs_input],
+.mobile-session-heading .session-status[data-status=waiting_for_approval] {background:color-mix(in oklab,var(--status-amber) 15%,transparent)}
+[data-mobile=true] .topic-destination:has(> :only-child) {grid-template-columns:1fr}
+[data-mobile=true] .settings-navigation h2 {padding:0}
+[data-mobile=true][data-keyboard-open] .project-editor.topic-create-dialog {max-height:calc(var(--mobile-keyboard-height) - 20px)}
+[data-mobile=true] .session-question-option {min-height:44px;align-items:center}
+[data-mobile=true] .topic-more {min-width:44px;min-height:44px}
+
+.mobile-working {margin-top:9px;padding:4px 12px}
+.mobile-working summary {display:flex;align-items:center;gap:8px;min-height:44px;cursor:pointer;list-style:none}
+.mobile-working summary::-webkit-details-marker {display:none}
+.mobile-working summary strong {font-size:.84rem}
+.mobile-working summary svg:last-child {margin-inline-start:auto}
+.mobile-working[open] summary svg:last-child {transform:rotate(90deg)}
+.mobile-working ul {gap:0}
+.mobile-working li {border-top:1px solid var(--seam)}
+.mobile-working button {display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:2px 8px;width:100%;padding:7px 0;min-height:44px;text-align:start;font-size:.8rem;overflow-wrap:anywhere}
+.mobile-working small {grid-column:1;color:var(--text-secondary)}
+.mobile-working button svg {grid-row:1/3;grid-column:2}
+
+/* One workspace changes composition as space becomes available; its views stay mounted. */
+.workspace-app[data-mobile=true] {container:mobile-workspace / inline-size}
+.mobile-workspace-menu,.mobile-rail-brand,.cala-mobile-dock .mobile-rail-settings {display:none}
+[data-mobile=true][data-session=true] .cala-mobile-dock {display:none}
+.mobile-session-heading {grid-template-columns:44px minmax(0,1fr) 44px 44px}
+.mobile-navigation-sheet {position:fixed;z-index:101;background:var(--card);border:1px solid var(--edge);box-shadow:12px 0 48px var(--frame-shadow);outline:none;overflow:auto;inset:0 auto 0 0;transform:none;width:min(300px,85%);max-height:none;border-radius:0 22px 22px 0;padding:max(16px,env(safe-area-inset-top)) 16px max(16px,env(safe-area-inset-bottom)) max(16px,env(safe-area-inset-left))}
+.mobile-navigation-sheet header {display:flex;align-items:center;justify-content:space-between;margin-bottom:20px}
+.mobile-navigation-sheet nav {display:grid;gap:8px}
+.mobile-navigation-sheet nav button {display:flex;align-items:center;gap:12px;min-height:48px;padding:10px 14px;border-radius:12px;text-align:start}
+.mobile-navigation-sheet nav button[aria-current=page] {background:var(--selected);color:var(--wordmark)}
+
+@container mobile-workspace (width >= 640px) {
+  [data-mobile=true] .workspace-layout[data-expanded] {
+    grid-template:"mobile-header" auto "body" minmax(0,1fr) / minmax(0,1fr);
+  }
+  [data-mobile=true] :is(.workspace-body,.cala-mobile-header) {width:100%;max-width:none}
+  [data-mobile=true] .cala-mobile-dock {display:none}
+  .mobile-workspace-menu {display:block}
+  .cala-mobile-header {min-height:64px;padding:8px 4px;gap:12px}
+  .cala-mobile-header .cala-wordmark {font-size:1.8rem}
+  .cala-mobile-header .choice-picker {max-width:22rem}
+  .cala-mobile-list {padding:20px 8px}
+  .cala-mobile-list ul {grid-template-columns:repeat(auto-fit,minmax(min(100%,280px),1fr));align-content:start;align-items:start}
+  .mobile-working ul {grid-template-columns:1fr}
+  [data-mobile=true] .board-viewport {padding:12px 0 0}
+  [data-mobile=true] .stage-grid {
+    display:grid;grid-template-columns:repeat(3,minmax(272px,1fr));gap:12px;
+    align-items:stretch;overflow-x:auto;overscroll-behavior-x:contain;scrollbar-width:none;
+    scroll-snap-type:x proximity;position:relative;
+  }
+  [data-mobile=true] .stage-column,
+  [data-mobile=true] .stage-column[data-current=false] {display:flex;width:auto;scroll-snap-align:start}
+  [data-mobile=true] .stage-cards {padding-bottom:12px}
+  [data-mobile=true] .cala-mobile-create {
+    position:relative;inset:auto;grid-area:mobile-header;justify-self:end;align-self:center;
+    width:44px;height:44px;margin-inline-end:4px;border-radius:13px;
+  }
+  .workspace-layout:has(> .cala-mobile-create) .cala-mobile-header {padding-inline-end:60px}
+  [data-mobile=true] .session-page[data-compact=true] {container:adaptive-session / inline-size}
+  .session-page[data-compact=true] .session-header {padding:8px 4px;border-bottom:1px solid var(--seam)}
+  .mobile-session-heading {grid-template-columns:44px 44px minmax(0,1fr) 44px 44px;gap:4px 8px}
+  .mobile-session-heading h1 {font-size:1rem;line-height:1.4}
+  .session-page[data-compact=true] .session-transcript {padding:20px 12px;max-width:48rem}
+  .session-page[data-compact=true] .session-compose-wrap {padding:8px 12px;max-width:48rem;width:100%}
+  .session-page[data-compact=true] .session-compose textarea {min-height:60px;height:60px}
+}
+
+/* Compact navigation + three readable 272px lanes fit at this width. */
+@container mobile-workspace (width >= 940px) {
+  [data-mobile=true] .workspace-layout[data-expanded] {
+    grid-template:"mobile-dock mobile-header" auto "mobile-dock body" minmax(0,1fr) / 60px minmax(0,1fr);
+    column-gap:12px;padding-inline-start:max(8px,env(safe-area-inset-left,0px));
+  }
+  [data-mobile=true] .cala-mobile-dock,
+  [data-mobile=true][data-session=true] .cala-mobile-dock {
+    display:flex;flex-direction:column;align-items:center;gap:12px;align-self:stretch;
+    width:60px;max-width:none;margin:0;padding:8px 4px;border:0;border-inline-end:1px solid var(--seam);
+    border-radius:0;box-shadow:none;background:transparent;backdrop-filter:none;
+  }
+  .cala-mobile-dock button {width:48px;min-height:48px;flex:none}
+  .cala-mobile-dock > button > span {position:relative}
+  .cala-mobile-dock .mobile-count {position:absolute;inset:-8px auto auto 11px;background:var(--card)}
+  .cala-mobile-dock .mobile-nav-label {display:none}
+  .mobile-rail-brand {display:block;margin-bottom:8px}
+  .mobile-rail-brand .brand-theme {width:44px;height:44px;min-height:44px}
+  .cala-mobile-dock .mobile-rail-settings {display:grid;margin-top:auto;color:var(--text-secondary)}
+  .mobile-workspace-menu {display:none}
+  .cala-mobile-header .mobile-settings {display:none}
+  .mobile-session-heading {grid-template-columns:44px minmax(0,1fr) 44px 44px}
+  }
+@container board (width >= 840px) {
+  [data-mobile=true] .mobile-stages {display:none}
+}
+@container adaptive-session (width >= 800px) {
+  .session-page[data-compact=true][data-tools-open=true] .session-work-area {
+    display:grid;grid-template-columns:minmax(390px,var(--chat-split)) 12px minmax(280px,1fr);
+  }
+  .session-page[data-compact=true][data-tools-open=true] .session-chat-pane {display:flex}
+  .session-page[data-compact=true][data-tools-open=true] .session-divider {display:block}
+  .session-page[data-compact=true] .session-compose-wrap {padding-inline:8px}
+  .session-page[data-compact=true] .session-transcript {padding-inline:8px}
+}
+
+/* Explicit areas also override the desktop expanded-header placement. */
+.session-page[data-compact=true] .mobile-session-heading {grid-template-areas:"back title tools more" "context context status status"}
+.session-page[data-compact=true] .mobile-session-heading > .session-back:first-of-type {grid-area:back}
+.session-page[data-compact=true] .mobile-session-heading > h1 {grid-area:title}
+.session-page[data-compact=true] .mobile-session-heading > .mobile-tools-toggle {grid-area:tools}
+.session-page[data-compact=true] .mobile-session-heading > .session-back:last-of-type {grid-area:more}
+.session-page[data-compact=true] .mobile-session-heading > .mobile-session-context {grid-area:context}
+.session-page[data-compact=true] .mobile-session-heading > .session-status {grid-area:status}
+@container mobile-workspace (640px <= width < 940px) {
+  .session-page[data-compact=true] .mobile-session-heading {grid-template-areas:"nav back title tools more" "context context context status status"}
+  .session-page[data-compact=true] .mobile-session-heading > .mobile-workspace-menu {grid-area:nav}
+}
+
+[data-mobile=true] .session-tools button {min-height:44px;min-width:44px}
+
+[data-mobile=true] .execution-add {width:44px;min-height:44px}
+[data-mobile=true] .execution-card:has(.topic-more) .execution-add {right:58px}
+[data-mobile=true] .execution-card:has(.topic-more) .execution-title {padding-right:94px;min-height:44px;align-items:center}
+[data-mobile=true] .execution-title>svg {margin-top:0}
+/* Long titles remain readable by scrolling the header, without displacing the composer. */
+.session-page[data-compact=true] .session-header {max-height:40%;overflow-y:auto;scrollbar-width:none;flex-shrink:0}

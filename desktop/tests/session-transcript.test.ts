@@ -58,3 +58,5 @@ test('Preview and Host use the same option labels for question receipts',async()
  const entries=previewSessionEntries({kind:'question',answers:[{question_id:'platforms',option_ids:['desktop','web'],text:'Linux'}]});
  assert.equal(entries.find(entry=>entry.kind==='receipt')?.text,'桌面 App, Web 预览, Linux');
 });
+
+test('browser and PDF events retain executable URL and original file path',()=>{const rows=transcript([{id:101,task_id:'task',kind:'browser.opened',payload:{url:'http://localhost:3000/report',title:'Report'}},{id:102,task_id:'task',kind:'file.opened',payload:{path:'report.pdf',mime_type:'application/pdf'}}],task);assert.equal(rows.find(r=>r.kind==='browser')?.text,'http://localhost:3000/report');assert.equal(rows.find(r=>r.kind==='file')?.path,'report.pdf')});

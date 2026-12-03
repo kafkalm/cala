@@ -152,3 +152,53 @@ fn incompatible_database_is_left_untouched() -> anyhow::Result<()> {
     assert_eq!(std::fs::read(&path)?, before);
     Ok(())
 }
+
+#[test]
+fn task_event_pages_skip_other_sessions_and_recover_the_full_timeline() {
+    let folder = tempfile::tempdir().unwrap();
+    let db = Db::open(&folder.path().join("db"), folder.path()).unwrap();
+    let id = task(&db, "inspiration");
+    let other = task(&db, "inspiration");
+    {
+        let mut conn = db.0.lock().unwrap();
+        let tx = conn.transaction().unwrap();
+        for _ in 0..605 {
+            for task in [&id, &other] {
+                tx.execute(
+                    "INSERT INTO events(task_id,kind,payload) VALUES(?1,'test','{}')",
+                    [task],
+                )
+                .unwrap();
+            }
+        }
+        tx.commit().unwrap();
+    }
+    let mut expected = Vec::new();
+    let mut cursor = 0;
+    loop {
+        let page = db.task_events(&id, cursor, None, false).unwrap();
+        if page.is_empty() {
+            break;
+        }
+        assert!(page.iter().all(|event| event["task_id"] == id));
+        cursor = page.last().unwrap()["id"].as_i64().unwrap();
+        expected.extend(page.into_iter().map(|event| event["id"].as_i64().unwrap()));
+    }
+    assert!(expected.len() >= 605);
+    let mut backward = Vec::new();
+    let mut before = None;
+    loop {
+        let page = db.task_events(&id, 0, before, true).unwrap();
+        if page.is_empty() {
+            break;
+        }
+        before = page.first().unwrap()["id"].as_i64();
+        backward.extend(
+            page.into_iter()
+                .rev()
+                .map(|event| event["id"].as_i64().unwrap()),
+        );
+    }
+    backward.reverse();
+    assert_eq!(backward, expected);
+}

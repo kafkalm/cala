@@ -1,4 +1,4 @@
-import React from 'react';
+import React,{useRef} from 'react';
 import {CircleDashed, Diamond, CheckCircle2} from 'lucide-react';
 import {boardStage, type Topic} from './topic';
 import type {Appearance} from '../../useAppearance';
@@ -7,20 +7,35 @@ import {ChoicePicker} from '../../ui/ChoicePicker';
 
 interface Props {
   appearance:Appearance;
+  compact?:boolean;
+  inert?:boolean;
+  header?:React.ReactNode;
   renderTasks?:(card:Topic)=>React.ReactNode;
   renderCard?:(card:Topic)=>React.ReactNode;
   topics:Pick<Topics,'mobileLane'|'setMobileLane'|'filteredCards'>;
 }
-export function TopicBoard({appearance,topics,renderCard,renderTasks}:Props){
+export function TopicBoard({appearance,topics,renderCard,renderTasks,header,compact,inert}:Props){
   const {t}=appearance;
-  const columns=[{id:'EXECUTING',label:t('boardWorking'),Icon:CircleDashed},{id:'HITL',label:t('boardNeedsYou'),Icon:Diamond},{id:'SHIPPED',label:t('boardDone'),Icon:CheckCircle2}];
-  return <main className="board-viewport scrollbar-thin">
+  const grid=useRef<HTMLDivElement>(null);
+  function selectStage(id:string){
+    topics.setMobileLane(id);
+    const column=grid.current?.querySelector<HTMLElement>('[data-stage="'+id+'"]');
+    if(column&&grid.current&&grid.current.scrollWidth>grid.current.clientWidth){
+      grid.current.scrollTo({left:column.offsetLeft-grid.current.offsetLeft,behavior:matchMedia('(prefers-reduced-motion:reduce)').matches?'instant':'smooth'});
+    }
+  }
+  const columns=[{id:'HITL',label:t('boardNeedsYou'),Icon:Diamond},{id:'EXECUTING',label:t('boardWorking'),Icon:CircleDashed},{id:'SHIPPED',label:t('boardDone'),Icon:CheckCircle2}];
+  return <main inert={inert} className="board-viewport scrollbar-thin">{header}
     <div className="stage-picker"><ChoicePicker hideLabel label={t('boardStage')} value={boardStage(topics.mobileLane)} onChange={topics.setMobileLane} items={columns.map(col=>({value:col.id,label:col.label}))}/></div>
-    <div className="stage-grid">{columns.map(({id,label,Icon})=>{
+    {compact&&<div className="mobile-stages" role="group" aria-label={t('boardStage')}>{columns.map(({id,label})=><button key={id}
+      data-stage={id} aria-pressed={boardStage(topics.mobileLane)===id} onClick={()=>selectStage(id)}>
+      {label}<span>{topics.filteredCards.filter(card=>boardStage(card.column)===id).length}</span>
+    </button>)}</div>}
+    <div ref={grid} className="stage-grid" tabIndex={compact?0:undefined} role={compact?'region':undefined} aria-label={compact?t('boardStage'):undefined}>{columns.map(({id,label,Icon})=>{
       const cards=topics.filteredCards.filter(card=>boardStage(card.column)===id);
       return <section key={id} data-stage={id} data-current={boardStage(topics.mobileLane)===id} className="stage-column min-w-0 flex flex-col overflow-hidden">
         <header className="stage-heading"><Icon size={19}/><h2>{label}</h2><span className="stage-count">{cards.length}</span></header>
-        <div className="stage-cards flex-1 overflow-y-auto space-y-3 scrollbar-thin">{cards.map(card=>renderCard?.(card)||<article className="content-card topic-group" key={card.id}><h3>{card.titleKey?t(card.titleKey):card.title}</h3>{renderTasks?.(card)}</article>)}</div>
+        <div className="stage-cards flex-1 overflow-y-auto space-y-3 scrollbar-thin">{compact&&!cards.length&&<p className="mobile-empty-stage">{appearance.locale==='zh-CN'?'暂无任务':'No tasks here'}</p>}{cards.map(card=>renderCard?.(card)||<article className="content-card topic-group" key={card.id}><h3>{card.titleKey?t(card.titleKey):card.title}</h3>{renderTasks?.(card)}</article>)}</div>
       </section>;
     })}</div>
   </main>;

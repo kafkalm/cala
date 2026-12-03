@@ -53,7 +53,7 @@ function MetricReading({kind, value, t, children}: {kind:Metric; value:number | 
     <dd>
       {Icon ? <Icon size={14} strokeWidth={1.7} aria-hidden="true"/> :
         <span className="execution-bars" aria-hidden="true"><i/><i/><i/></span>}
-      <strong ref={reading}>{value ?? '—'}</strong>
+      <strong ref={reading}>{value==null?'—':new Intl.NumberFormat('en',{notation:'compact',maximumFractionDigits:1}).format(value)}</strong>
       {value === null && <span className="sr-only">{t('monitorNoTelemetry')}</span>}{children}
     </dd>
   </div>;
@@ -61,13 +61,13 @@ function MetricReading({kind, value, t, children}: {kind:Metric; value:number | 
 
 export type PendingTask = {id:string;topicId:string;title:string;topicTitle:string;kind:'pendingApproval'|'pendingInput'|'pendingIssue'};
 
-export function WorkspaceMonitor({cards, appearance, pending=[], openPending}: {cards:Topic[]; appearance:Appearance; pending?:PendingTask[]; openPending?:(item:PendingTask)=>void}) {
+export function WorkspaceMonitor({cards, appearance, pending=[], openPending,telemetry}: {cards:Topic[]; appearance:Appearance; pending?:PendingTask[]; openPending?:(item:PendingTask)=>void;telemetry?:{total_tokens:number|null;complete:boolean;output_tokens_per_second:number|null}}) {
   const {t} = appearance;
   const [pendingOpen,setPendingOpen]=useState(false);
   const pendingNavigation=useRef(false);
   const {visible, toggle} = useMonitorPreferences();
   const values: Record<Metric,number | null> = {
-    monitorUsage:null, monitorRate:null, monitorAttention:pending.length,
+    monitorUsage:telemetry?.total_tokens??null, monitorRate:telemetry?.output_tokens_per_second??null, monitorAttention:pending.length,
     monitorRunning:cards.filter(c => c.column === 'EXECUTING').length,
     monitorDelivered:cards.filter(c => c.column === 'SHIPPED').length
   };
@@ -84,7 +84,7 @@ export function WorkspaceMonitor({cards, appearance, pending=[], openPending}: {
               </button>):<div className="pending-empty">{t('pendingEmpty')}</div>}
             </Popover.Popup>
           </Popover.Positioner></Popover.Portal>
-        </Popover.Root>:<MetricReading key={key} kind={key} value={values[key]} t={t} />)}
+        </Popover.Root>:<MetricReading key={key} kind={key} value={values[key]} t={t}>{key==='monitorUsage'&&values[key]!=null&&!telemetry?.complete&&<span title={appearance.locale==='zh-CN'?'部分统计':'Partial usage'}>*</span>}</MetricReading>)}
     </dl>
     <Popover.Root><Popover.Trigger className="monitor-config" title={t('monitorConfigure')} aria-label={t('monitorConfigure')}>
       <SlidersHorizontal size={16}/>

@@ -7,7 +7,7 @@ export type ExecutionMetrics={
   timing?:{elapsed_ms?:number|null;running_ms?:number|null;waiting_ms?:number|null;waiting_since?:number|null};
   usage?:{input_tokens?:number|null;output_tokens?:number|null;cached_input_tokens?:number|null;total_tokens?:number|null;complete?:boolean};
 };
-export type ExecutionDevice={name:string;state?:string;device_type?:string};
+export type ExecutionDevice={name:string;state?:string;stale?:boolean;device_type?:string};
 export type ExecutionTask=SessionTask&ExecutionMetrics&{attention?:{title:string;kind?:string;request_id?:string;since?:number}|null};
 export function duration(ms?:number|null){
   if(ms==null)return '—';
@@ -20,16 +20,15 @@ function Metrics({value,zh}:{value:ExecutionMetrics;zh:boolean}){
   const usageTitle=[zh?'Token 用量':'Token usage',...(usage?.complete===false?[zh?'部分统计':'Partial usage']:[]),...(usage?.input_tokens!=null?[`Input · ${usage.input_tokens.toLocaleString()}`]:[]),...(usage?.output_tokens!=null?[`Output · ${usage.output_tokens.toLocaleString()}`]:[]),...(usage?.cached_input_tokens!=null?[`Cached · ${usage.cached_input_tokens.toLocaleString()}`]:[])].join('\n');
   return <span className="execution-metrics"><span title={timing?`${zh?'运行':'Running'} · ${duration(timing.running_ms)}\n${zh?'等待':'Waiting'} · ${duration(timing.waiting_ms)}`:zh?'耗时未上报':'Elapsed time unavailable'}><Clock3 size={12}/>{duration(timing?.elapsed_ms)}</span><span title={usageTitle}><Layers size={12}/>{tokens(usage?.total_tokens)}{usage?.complete===false&&usage.total_tokens!=null?'*':''}</span></span>;
 }
-export function TopicExecutionCard({title,project,device,tasks,metrics={},activeTask,zh,onTask,onAdd,onAttention,snapshotAt}:{title:string;project:string;device:ExecutionDevice;tasks:ExecutionTask[];metrics?:ExecutionMetrics;activeTask:string;zh:boolean;onTask:(task:ExecutionTask)=>void;onAdd:()=>void;onAttention:(task:ExecutionTask)=>void;snapshotAt?:number}){
+export function TopicExecutionCard({title,project,device,tasks,metrics={},activeTask,zh,onTask,onAdd,onAttention,snapshotAt,actions}:{title:string;project:string;device:ExecutionDevice;tasks:ExecutionTask[];metrics?:ExecutionMetrics;activeTask:string;zh:boolean;onTask:(task:ExecutionTask,trigger:HTMLElement)=>void;onAdd:()=>void;onAttention:(task:ExecutionTask,trigger:HTMLElement)=>void;snapshotAt?:number;actions?:React.ReactNode}){
   const DeviceIcon=device.device_type==='laptop'?Laptop:Monitor;
   const done=tasks.filter(t=>t.status==='completed').length;
   return <article className="content-card topic-group execution-card" data-offline={device.state==='offline'||undefined}>
     <button className="execution-add" aria-label={zh?'添加 Task':'Add Task'} title={zh?'添加 Task':'Add Task'} onClick={onAdd}><Plus size={15}/></button>
+    {actions}
     <details open>
       <summary className="execution-heading">
         <span className="execution-title"><ChevronDown size={14}/><strong>{title}</strong></span>
-        <span className="execution-context"><span title={project}>{project}</span><span title={device.name}><DeviceIcon size={13}/><span>{device.name}</span><i data-state={device.state}/>{device.state==='offline'&&<em>{zh?'离线':'Offline'}</em>}</span></span>
-        <span className="execution-progress">{done}<span> / {tasks.length} {zh?'已完成':'tasks'}</span></span>
       </summary>
       <div className="execution-tasks">{tasks.map(task=>{
         const state=task.status==='completed'?'done':['needs_input','waiting_for_approval'].includes(task.status)?'attention':['failed','interrupted'].includes(task.status)?'issue':task.status==='running'?'working':'idle';
@@ -38,15 +37,23 @@ export function TopicExecutionCard({title,project,device,tasks,metrics={},active
         const effortName=effort?({low:zh?'低':'Low',medium:zh?'中':'Med',high:zh?'高':'High',xhigh:zh?'超高':'XHigh',minimal:zh?'极低':'Minimal',none:zh?'无':'None'}[effort]||effort):'—';
         const waiting=task.attention?.since!=null&&snapshotAt!=null?Math.max(0,snapshotAt-task.attention.since):task.timing?.waiting_ms;
         const label=zh?{done:'已完成',working:'工作中',attention:'需要你',issue:'执行中断',idle:'待运行'}[state]:{done:'Done',working:'Working',attention:'Needs you',issue:'Interrupted',idle:'Ready'}[state];
+        const needsAction=state==='attention'||state==='issue';
+        const actionText=state==='issue'?(task.status==='failed'?(zh?'查看失败':'View failure'):(zh?'查看中断':'View interruption')):
+          task.attention?.title||(task.status==='waiting_for_approval'?(zh?'查看确认事项':'Review request'):(zh?'回答问题':'Answer question'));
         return <div className="execution-task" key={task.id} data-state={state}>
-          <button className="board-task-link execution-task-link" aria-current={activeTask===task.id||undefined} onClick={()=>onTask(task)}>
+          <button type="button" className="board-task-link execution-task-link" data-board-task={task.id} aria-current={activeTask===task.id||undefined} onClick={e=>onTask(task,e.currentTarget)}>
             <span className="execution-task-title"><StateIcon size={14} aria-label={label}/><span>{task.title}</span></span>
-            <span className="execution-task-meta"><span className="execution-agent" title={[agentNames[agent]||agent,model||'—',effortName].join(' · ')}><AgentIcon agent={agent} size={14}/><span>{agentNames[agent]||agent}</span><span className="execution-model" title={model|| (zh?'模型未上报':'Model unavailable')}>{model||'—'}</span><span className="execution-effort" title={zh?'推理强度':'Reasoning effort'}><Brain size={12}/>{effortName}</span></span><Metrics value={task} zh={zh}/></span>
           </button>
-          {state==='attention'&&<button className="execution-attention" onClick={()=>onAttention(task)}><Diamond size={12}/><span>{task.attention?.title||(task.status==='waiting_for_approval'?(zh?'查看确认事项':'Review request'):(zh?'回答问题':'Answer question'))}</span>{waiting!=null&&<span className="execution-wait" title={zh?'等待时长':'Waiting'}>{duration(waiting)}</span>}<ArrowRight size={13}/></button>}
+          {needsAction&&<button type="button" className="execution-attention" onClick={e=>onAttention(task,e.currentTarget)}>
+            <Diamond size={13}/><span>{actionText}</span>{state==='attention'&&waiting!=null&&<span className="execution-wait" title={zh?'等待时长':'Waiting'}>{duration(waiting)}</span>}<ArrowRight size={14}/>
+          </button>}
+          <span className="execution-task-meta"><span className="execution-agent" title={[agentNames[agent]||agent,model||'—',effortName].join(' · ')}><AgentIcon agent={agent} size={14}/><span>{agentNames[agent]||agent}</span><span className="execution-model" title={model|| (zh?'模型未上报':'Model unavailable')}>{model||'—'}</span><span className="execution-effort" title={zh?'推理强度':'Reasoning effort'}><Brain size={12}/>{effortName}</span></span><Metrics value={task} zh={zh}/></span>
         </div>;
       })}</div>
     </details>
-    <footer className="execution-total"><Metrics value={metrics} zh={zh}/></footer>
+    <footer className="execution-total">
+      <span className="execution-context"><span title={project}>{project}</span><span title={device.name}><DeviceIcon size={13}/><span>{device.name}</span><i data-state={device.state}/>{(device.stale||device.state&&device.state!=='online')&&<em>{device.state==='unauthorized'?(zh?'需重新配对':'Pair again'):device.state==='connecting'?(zh?'连接中':'Connecting'):device.state==='offline'?(zh?'离线':'Offline'):(zh?'缓存':'Cached')}</em>}</span></span>
+      <div className="execution-summary"><span className="execution-progress">{done}<span> / {tasks.length} {zh?'已完成':'tasks'}</span></span><Metrics value={metrics} zh={zh}/></div>
+    </footer>
   </article>;
 }

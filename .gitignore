@@ -10,3 +10,4 @@
 __pycache__/
 *.py[cod]
 /docs/design/workspace/*.png
+/.wrangler/cache/
