@@ -3,7 +3,8 @@ import XCTest
 @MainActor
 final class WorkspaceTests: XCTestCase {
     private var fixtureOrigin: String {
-        ProcessInfo.processInfo.environment["CALA_UI_FIXTURE_ORIGIN"] ?? "http://127.0.0.1:5165"
+        let value = ProcessInfo.processInfo.environment["CALA_UI_FIXTURE_ORIGIN"] ?? ""
+        return value.isEmpty ? "http://127.0.0.1:5165" : value
     }
 
     private func fixture(_ path: String, body: [String: Any]? = nil, origin: String? = nil) async throws -> [String: Any] {
@@ -35,9 +36,18 @@ final class WorkspaceTests: XCTestCase {
         XCTAssertTrue(board && loaded, "Updated bundle must retain offline board and project list")
     }
 
-    func testFloatingGoToWithKeyboard() throws {
+    func testFloatingGoToWithKeyboard() async throws {
         let app = XCUIApplication()
         app.launch()
+        if app.buttons["配对"].waitForExistence(timeout: 2) {
+            let invite = try await fixture("/v1/pairing/invites", body: [:])
+            let payload = try XCTUnwrap(invite["qr_payload"] as? [String: Any])
+            let code = try XCTUnwrap(payload["code"] as? String)
+            let field = app.textFields.firstMatch
+            field.tap()
+            field.typeText(fixtureOrigin + "/mobile#code=" + code)
+            app.buttons["配对"].tap()
+        }
         let trigger = app.buttons["Go To…"]
         if !trigger.waitForExistence(timeout: 2) {
             let back = app.buttons["返回"].firstMatch
@@ -207,6 +217,12 @@ final class WorkspaceTests: XCTestCase {
             field.typeText(link)
             app.buttons["配对"].tap()
         }
+        let sessionBack = app.buttons["返回"].firstMatch
+        if sessionBack.waitForExistence(timeout: 2) { sessionBack.tap() }
+        let boardBack = app.buttons["返回项目"].firstMatch
+        if boardBack.exists { boardBack.tap() }
+        let needsYou = app.buttons["需要你"].firstMatch
+        if needsYou.waitForExistence(timeout: 5) { needsYou.tap() }
         XCTAssertTrue(app.staticTexts["需要你"].firstMatch.waitForExistence(timeout: 15), app.debugDescription)
         let screenshot = XCTAttachment(screenshot: app.screenshot())
         screenshot.name = "Cala native workspace"
@@ -264,7 +280,13 @@ final class WorkspaceTests: XCTestCase {
         XCTAssertTrue(intent.waitForExistence(timeout: 10))
         intent.tap()
         intent.typeText("question")
-        app.buttons["Create"].tap()
+        XCTAssertEqual(intent.value as? String, "question")
+        let create = app.buttons["Create"]
+        XCTAssertTrue(create.isEnabled)
+        if app.keyboards.firstMatch.exists {
+            XCTAssertLessThanOrEqual(create.frame.maxY, app.keyboards.firstMatch.frame.minY + 2)
+        }
+        create.tap()
         XCTAssertTrue(app.staticTexts["Which option?"].firstMatch.waitForExistence(timeout: 15), app.debugDescription)
         let answer = app.textFields["Which option?"]
         XCTAssertTrue(answer.waitForExistence(timeout: 10))

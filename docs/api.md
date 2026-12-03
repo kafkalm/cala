@@ -306,9 +306,9 @@ Mac mini 上的 cala-core 是配对和设备凭据的唯一签发方。已有 Ho
 
 ### 手机浏览器工作区
 
-原生 iOS App 位于 [`ios/`](../ios/README.md)，内置同一份界面，通过原生 URLSession 访问以下 Core API，Token 保存于钥匙串。App 无需配置 `CALA_MOBILE_HTML`；下述 `/mobile` 配置仅适用于浏览器入口。
+原生 iOS App 位于 [`ios/`](../ios/README.md)，内置同一份界面，通过原生 URLSession 访问以下 Core API，Token 保存于钥匙串。
 
-Core 启动时设置 `CALA_MOBILE_HTML`，指向 `cd desktop && npm run build` 产出的 `docs/design/workspace/preview.html` 绝对路径。Core 在同源 `/mobile` 提供工作区。Electron 和演示预览使用同一份前端构建。
+Core 默认在同源 `/mobile` 提供编译时内置的工作区。开发时可设置 `CALA_MOBILE_HTML` 指向其他共享前端构建。Electron 和演示预览使用同一份前端构建。
 
 桌面打开 Settings → Devices → Pair device → Invite，生成邀请后选择「显示手机二维码」。手机扫码，确认配对。浏览器使用现有 `POST /v1/pairing/claim` 领取单设备凭据。邀请码位于链接片段，页面打开后移除。凭据保存在该标签页的会话存储中，同一标签页重新加载可继续使用。可在桌面撤销设备访问。
 

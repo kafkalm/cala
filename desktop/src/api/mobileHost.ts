@@ -1,3 +1,4 @@
+import {newId} from '../ui/newId';
 import type {WorkspaceApi} from '../features/topics/AgentPicker';
 
 type NativeReply={scope?:string;status:number;mime:string;data:string};
@@ -6,6 +7,16 @@ export const nativeMobile=(window as Window & {calaMobile?:NativeMobile}).calaMo
 export const mobileHostPage=Boolean(nativeMobile)||location.pathname==='/mobile';
 const tokenKey='cala.mobile.deviceToken';
 export const mobileDeviceToken=()=>nativeMobile?(nativeMobile.paired?'native':null):sessionStorage.getItem(tokenKey);
+const browserScopeKey='cala.mobile.browserScope';
+export function mobileStorageScope(){
+  if(nativeMobile)return nativeMobile.scope;
+  if(!mobileHostPage||!mobileDeviceToken())return '';
+  const existing=sessionStorage.getItem(browserScopeKey);
+  if(existing)return existing;
+  const scope='browser.'+newId();
+  sessionStorage.setItem(browserScopeKey,scope);
+  return scope;
+}
 const segment=encodeURIComponent;
 type Args=Record<string,any>;
 type Route=[path:string, method?:string, body?:unknown];
@@ -44,7 +55,7 @@ const routes:Record<string,(args:Args)=>Route>={
 };
 
 async function request(path:string,method='GET',body?:unknown,key?:string){
-  const scope=nativeMobile?.scope;
+  const scope=mobileStorageScope();
   const token=path==='/v1/pairing/claim'?null:mobileDeviceToken();
   const response=nativeMobile?await nativeMobile.call({op:'request',path,method,body,key}).then(reply=>new Response(
     reply.status===204?null:Uint8Array.from(atob(reply.data),c=>c.charCodeAt(0)),{status:reply.status,headers:{'Content-Type':reply.mime}}
@@ -59,9 +70,10 @@ async function request(path:string,method='GET',body?:unknown,key?:string){
   if(response.status===401&&token&&mobileDeviceToken()===token){
     if(nativeMobile){
       nativeMobile.paired=false;nativeMobile.scope='';
-      if(scope){indexedDB.deleteDatabase('cala.mobile.'+scope);
-        for(const key of Object.keys(localStorage))if(key.startsWith('cala.mobile.'+scope+'.'))localStorage.removeItem(key);}
+      if(scope)indexedDB.deleteDatabase('cala.mobile.'+scope);
     }
+    if(scope)for(const key of Object.keys(localStorage))if(key.startsWith('cala.mobile.'+scope+'.'))localStorage.removeItem(key);
+    sessionStorage.removeItem(browserScopeKey);
     sessionStorage.removeItem(tokenKey);
     window.dispatchEvent(new Event('cala:mobile-unpaired'));
   }
@@ -71,7 +83,8 @@ async function request(path:string,method='GET',body?:unknown,key?:string){
 export async function pairMobile(code:string,deviceName:string){
   if(nativeMobile){const result=await nativeMobile.call({op:'pair',invitation:code,deviceName:'Cala iPhone'});nativeMobile.scope=result.scope||'';nativeMobile.paired=true;return;}
   const response=await request('/v1/pairing/claim','POST',{code,device_name:deviceName});
-  const {token}=await response.json();
+  const {token,device_id}=await response.json();
+  sessionStorage.setItem(browserScopeKey,'browser.'+(device_id||newId()));
   sessionStorage.setItem(tokenKey,token);
 }
 

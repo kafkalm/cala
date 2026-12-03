@@ -10,17 +10,18 @@ export function useSendMode(){const [mode,set]=useState<SendMode>(()=>localStora
 const Context=createContext<{messages:QueuedMessage[];add:(message:Omit<QueuedMessage,'id'|'state'>)=>void;remove:(id:string)=>void}>({messages:[],add:()=>{},remove:()=>{}});
 export const useSessionQueue=()=>useContext(Context);
 export function SessionMessaging({api,children}:{api:WorkspaceApi;children:React.ReactNode}){
-  const key=scopedKey('cala.session.queue.'+(window.calaSpaces?'host':'preview')),ref=useRef(api);ref.current=api;
+  const queueKey=() => scopedKey('cala.session.queue.'+(window.calaSpaces?'host':'preview'));
+  const key=queueKey(),ref=useRef(api);ref.current=api;
   const [messages,setMessages]=useState<QueuedMessage[]>(()=>{const saved:QueuedMessage[]=JSON.parse(localStorage.getItem(key)||'[]');return saved.map(m=>m.state==='sending'?{...m,state:'paused',error:'Delivery unknown'}:m)});
   const current=useRef(messages);current.current=messages;
-  function change(fn:(list:QueuedMessage[])=>QueuedMessage[]){const next=fn(current.current);current.current=next;localStorage.setItem(key,JSON.stringify(next));setMessages(next)}
+  function change(fn:(list:QueuedMessage[])=>QueuedMessage[]){if(key!==queueKey())return;const next=fn(current.current);current.current=next;localStorage.setItem(key,JSON.stringify(next));setMessages(next)}
   useEffect(()=>{let cancelled=false,timer:ReturnType<typeof setTimeout>;
     async function drain(){
       const seen=new Set<string>();
       for(const m of current.current){const scope=m.hostId+'/'+m.task;if(seen.has(scope))continue;seen.add(scope);if(m.state!=='queued')continue;
         try{
           const task=await ref.current<SessionTask>('getTask',{id:m.task,hostId:m.hostId});
-          if(cancelled)return;
+          if(cancelled||key!==queueKey())return;
           if(!current.current.some(v=>v.id===m.id&&v.state==='queued'))continue;
           if(task.status!=='completed')continue;
           change(list=>list.map(v=>v.id===m.id?{...v,state:'sending'}:v));

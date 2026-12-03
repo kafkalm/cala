@@ -1,8 +1,9 @@
-import { nativeMobile } from './mobileHost'
+import { mobileStorageScope, nativeMobile } from './mobileHost'
 import type { SessionEvent } from '../features/session/transcript'
 
 export function scopedKey(key: string) {
-  return nativeMobile?.scope ? 'cala.mobile.' + nativeMobile.scope + '.' + key : key
+  const scope = mobileStorageScope()
+  return scope ? 'cala.mobile.' + scope + '.' + key : key
 }
 const connections = new Map<string, Promise<IDBDatabase>>()
 function database(scope: string) {
@@ -226,7 +227,9 @@ export async function savePage(
     if (total > budget) {
       const items = await read<Item[]>(inventory.getAll())
       const visits = (await read<Record<string, number> | undefined>(meta.get('visits'))) || {}
-      const order = items.sort((a, b) => (visits[a.task] || a.at) - (visits[b.task] || b.at) || a.id - b.id)
+      const inCurrentPage = (item: Item) => item.task === task && item.at === at
+      const order = items.sort((a, b) => Number(inCurrentPage(a)) - Number(inCurrentPage(b))
+        || (visits[a.task] || a.at) - (visits[b.task] || b.at) || a.id - b.id)
       // Drop reloadable output before messages, including output in the active Session.
       for (const item of order) {
         if (total <= target) break
@@ -242,7 +245,6 @@ export async function savePage(
       }
       for (const item of order) {
         if (total <= target) break
-        if (item.task === task && item.at === at) continue
         const key = [item.task, item.id]
         entries.delete(key)
         inventory.delete(key)
@@ -295,12 +297,14 @@ export function mobileHistory(
   alive: () => boolean,
   hasEarlier: (value: boolean) => void = () => {},
   anchorEvent?: number,
+  hasLater: (value: boolean) => void = () => {},
 ) {
   const scope = nativeMobile?.scope
   const rows = new Map<number, SessionEvent>()
   let cursor = 0,
     before = 0,
     older = false,
+    laterBoundary: number | undefined,
     started = false,
     legacy = false
   function merge(events: SessionEvent[]) {
@@ -308,10 +312,10 @@ export function mobileHistory(
     if (events.length && alive()) show([...rows.values()].sort((a, b) => a.id - b.id))
   }
   type Batch = { events: SessionEvent[]; next_cursor: number; task_id?: string; reset?: boolean }
-  async function accept(batch: Batch, saveCursor = false) {
+  async function accept(batch: Batch, saveCursor = false, display = true) {
     const matching = batch.events.filter((e) => e.task_id === task)
     if (!alive()) return
-    merge(matching)
+    if (display) merge(matching)
     await savePage(
       task,
       matching,
@@ -321,15 +325,11 @@ export function mobileHistory(
   }
   return {
     async hydrate() {
-      if (anchorEvent) {
-        const near = await Promise.all([
+      const [saved, checkpoint] = await Promise.all([
+        (anchorEvent ? Promise.all([
           cachedWindow(task, anchorEvent + 1),
           cachedWindow(task, anchorEvent, true),
-        ]).catch(() => [])
-        if (alive()) merge(near.flat())
-      }
-      const [saved, checkpoint] = await Promise.all([
-        (anchorEvent ? storedHistory(task) : cachedWindow(task)).catch(() => []),
+        ]).then(pages => pages.flat()) : cachedWindow(task)).catch(() => []),
         readWorkspace<{ cursor: number; legacy: boolean; before: number; older: boolean }>(
           'history.' + task,
         ).catch(() => undefined),
@@ -337,8 +337,13 @@ export function mobileHistory(
       if (!alive() || !saved.length) return
       void touchSession(task, scope).catch(() => {})
       merge(saved)
+      if (anchorEvent && !saved.some(row => row.id === anchorEvent)) return
       if (checkpoint) {
         cursor = checkpoint.cursor
+        if (anchorEvent && saved[saved.length - 1].id < cursor) {
+          laterBoundary = saved[saved.length - 1].id
+          hasLater(true)
+        }
         before = saved[0].id
         older = saved.length >= 100 || checkpoint.older
         legacy = checkpoint.legacy
@@ -356,7 +361,27 @@ export function mobileHistory(
         before = batch.events[0]?.id || 0
         older = !legacy && batch.events.length === 100
         hasEarlier(older)
-        await accept(batch, true)
+        const backToAnchor = !legacy && anchorEvent && anchorEvent < before
+        if (backToAnchor) {
+          const [preceding, following] = await Promise.all([
+            api<Batch>('events', {task_id: task, before: anchorEvent + 1}),
+            api<Batch>('events', {task_id: task, after: anchorEvent}),
+          ])
+          if (!alive()) return
+          if (preceding.events.some(row => row.id === anchorEvent && row.task_id === task)) {
+            before = preceding.events[0].id
+            older = preceding.events.length === 100
+            hasEarlier(older)
+            await accept(preceding)
+            await accept(following)
+            const end = following.events.at(-1)?.id ?? anchorEvent
+            if (end < cursor) {
+              laterBoundary = end
+              hasLater(true)
+            }
+          }
+        }
+        await accept(batch, true, laterBoundary === undefined)
         started = true
       }
       let more = true
@@ -365,6 +390,8 @@ export function mobileHistory(
         if (batch.reset) {
           await clearHistory(task, scope)
           if (!alive()) return
+          laterBoundary = undefined
+          hasLater(false)
           rows.clear()
           show([])
           started = false
@@ -374,7 +401,7 @@ export function mobileHistory(
           started = false
           return this.refresh()
         }
-        if (batch.events.length) await accept(batch, true)
+        if (batch.events.length) await accept(batch, true, laterBoundary === undefined)
         cursor = batch.next_cursor
         more = batch.events.length === (legacy ? 500 : 100)
       }
@@ -384,6 +411,28 @@ export function mobileHistory(
       const batch = await api<Batch>('events', { task_id: task, after: id - 1 })
       const event = batch.events.find((e) => e.task_id === task && e.id === id)
       if (event && alive()) merge([event])
+    },
+    async later() {
+      if (laterBoundary === undefined || !alive()) return
+      const boundary = laterBoundary
+      try {
+        const batch = await api<Batch>('events', { task_id: task, after: boundary })
+        if (!alive() || laterBoundary !== boundary) return
+        await accept(batch)
+        if (batch.events.length === (legacy ? 500 : 100)) {
+          laterBoundary = batch.next_cursor
+        } else {
+          cursor = Math.max(cursor, batch.next_cursor)
+          laterBoundary = undefined
+          hasLater(false)
+        }
+      } catch (error) {
+        const local = await cachedWindow(task, boundary, true).catch(() => [])
+        if (!alive() || laterBoundary !== boundary) return
+        if (!local.length) throw error
+        merge(local)
+        laterBoundary = local[local.length - 1].id
+      }
     },
     async earlier() {
       if (!older || !alive()) return
@@ -409,7 +458,7 @@ export function mobileHistory(
       } catch (error) {
         if (local.length) {
           before = local[0].id
-          older = local.length === 100
+          older = true
           hasEarlier(older)
           return
         }

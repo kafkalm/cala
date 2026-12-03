@@ -21,6 +21,7 @@ targets:
     preBuildScripts:
       - name: Bundle shared Cala interface
         script: 'cd "$SRCROOT/../desktop" && node build.mjs && cp ../docs/design/workspace/preview.html "$SRCROOT/Resources/index.html"'
+        outputFiles: ['$(SRCROOT)/Resources/index.html']
         basedOnDependencyAnalysis: false
   CalaTests:
     type: bundle.unit-test
@@ -53,3 +54,6 @@ schemes:
       targets: [CalaTests, CalaUITests]
       environmentVariables:
         CALA_FOLD_CHECK: "$(CALA_FOLD_CHECK)"
+        CALA_UI_FIXTURE_ORIGIN: "$(CALA_UI_FIXTURE_ORIGIN)"
+        CALA_CACHE_NETWORK_TEST: "$(CALA_CACHE_NETWORK_TEST)"
+        CALA_CACHE_UPGRADE_TEST: "$(CALA_CACHE_UPGRADE_TEST)"

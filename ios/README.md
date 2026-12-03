@@ -7,7 +7,7 @@
 需要 Xcode 27.2、已安装的 iOS Simulator runtime，以及 `desktop/node_modules`。在仓库根目录执行：
 
 ```sh
-bash ios/scripts/build-simulator.sh <simulator-udid>
+bash ios/Scripts/build-simulator.sh <simulator-udid>
 ```
 
 也可打开 `ios/Cala.xcodeproj`，选择 Cala scheme 和模拟器后 Run。构建会重建共享桌面/Web 界面并复制到 App，产物位于 `ios/build/Build/Products/Debug-iphonesimulator/Cala.app`。不要设置 `CODE_SIGNING_ALLOWED=NO`：模拟器钥匙串需要本地签名，无需 Apple 开发者账号。
@@ -16,7 +16,7 @@ bash ios/scripts/build-simulator.sh <simulator-udid>
 
 ## 配对
 
-从桌面端复制配对邀请 JSON 或手机链接，粘贴到 App 的「配对邀请」。App 直接访问现有 Core API，凭据只保存于钥匙串；不需要 Core 提供 `/mobile` 页面。JSON 邀请同时保留 local_url、remote_url 和 host_id，连接前校验主机身份。旧手机链接只包含一个地址，因此不提供双线路切换。
+从桌面端复制配对邀请 JSON 或手机链接，粘贴到 App 的「配对邀请」。App 直接访问现有 Core API，凭据只保存于钥匙串；不需要 Core 提供 `/mobile` 页面。桌面生成的邀请 JSON 和新版手机链接均保留 local_url、remote_url 和 host_id，连接前校验主机身份。旧手机链接只包含一个地址，因此不提供双线路切换。
 
 网络变化和返回前台时重新选择连接地址；失效凭据返回配对页。网络错误保留凭据，不自动重放可能已执行的写请求。外部链接由系统浏览器打开，原生桥接仅接受包内主页面消息。
 
@@ -25,7 +25,7 @@ bash ios/scripts/build-simulator.sh <simulator-udid>
 ## 隔离验收
 
 ```sh
-node ios/scripts/run-ios-fixture.cjs
+node ios/Scripts/run-ios-fixture.cjs
 # 另一个终端：
 xcodebuild -project ios/Cala.xcodeproj -scheme Cala \
   -destination 'platform=iOS Simulator,id=<simulator-udid>' \

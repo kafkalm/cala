@@ -24,7 +24,7 @@
 
 - `Cala.xcodeproj` → Cala scheme → iPhone Duo → Run。
 - `scripts/build-simulator.sh <UDID>` 构建并安装。
-- `scripts/run-ios-fixture.cjs` 启动独立真实 Core 与 fixture Agent；不接触个人任务。
+- `ios/Scripts/run-ios-fixture.cjs` 启动独立真实 Core 与 fixture Agent；不接触个人任务。
 - Xcode 原生测试结果位于本地 `build/Logs/Test/*.xcresult`。
 
 实现参考：[Apple WKWebView](https://developer.apple.com/documentation/webkit/wkwebview)、[原生消息回复接口](https://developer.apple.com/documentation/webkit/wkscriptmessagehandlerwithreply)。按 modern-web-guidance 查询了消息来源校验；来源与网络地址在 Swift 层校验，未为此增加浏览器 Origin API 依赖。
@@ -49,5 +49,5 @@ Duo 的网络实验切断 App 到执行机的实际 HTTP 路径。物理手机�
 **复测入口**
 
 - 桌面目录下执行 `./node_modules/.bin/electron tests/mobile-cache.electron.cjs`。实验在独立临时配置中运行并自行清理。
-- 独立 fixture Core 监听 `127.0.0.1:5168`，配对 local URL 指到 `http://127.0.0.1:5166`。启动 `node ios/Scripts/cache-network-proxy.cjs`。XCTest 运行时设置 `TEST_RUNNER_CALA_UI_FIXTURE_ORIGIN=http://127.0.0.1:5166` 和 `TEST_RUNNER_CALA_CACHE_NETWORK_TEST=1`。
+- 运行 `CALA_CACHE_NETWORK_TEST=1 node ios/Scripts/run-ios-fixture.cjs`，独立 fixture Core 监听 `127.0.0.1:5168`，配对 local URL 指到 `http://127.0.0.1:5166`。启动 `node ios/Scripts/cache-network-proxy.cjs`。给 xcodebuild 传入 `CALA_UI_FIXTURE_ORIGIN=http://127.0.0.1:5166 CALA_CACHE_NETWORK_TEST=1`。
 - 用例 `testOfflineSessionRelaunch` 验证 Session、草稿与审批。用例 `testLongProjectListRetainsPositionOnReturn` 验证项目列表。在后一用例完成的设备上保留 App 数据，覆盖安装并设置 `TEST_RUNNER_CALA_CACHE_UPGRADE_TEST=1`，运行 `testOfflineAfterUpgrade`。

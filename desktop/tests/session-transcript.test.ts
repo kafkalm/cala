@@ -60,3 +60,8 @@ test('Preview and Host use the same option labels for question receipts',async()
 });
 
 test('browser and PDF events retain executable URL and original file path',()=>{const rows=transcript([{id:101,task_id:'task',kind:'browser.opened',payload:{url:'http://localhost:3000/report',title:'Report'}},{id:102,task_id:'task',kind:'file.opened',payload:{path:'report.pdf',mime_type:'application/pdf'}}],task);assert.equal(rows.find(r=>r.kind==='browser')?.text,'http://localhost:3000/report');assert.equal(rows.find(r=>r.kind==='file')?.path,'report.pdf')});
+
+test('transcript rows retain the Core event id used to restore a reading position',()=>{
+  const entries=transcript([{id:73,task_id:task.id,kind:'started',payload:{prompt:'hello'}}],task);
+  assert.equal(entries.find(row=>row.text==='hello')?.sourceEvent,73);
+});

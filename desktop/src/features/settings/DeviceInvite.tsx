@@ -2,12 +2,12 @@ import React,{useEffect,useState} from 'react';
 import QRCode from 'qrcode';
 import {Copy,RefreshCw} from 'lucide-react';
 import type {WorkspaceApi} from '../topics/AgentPicker';
-type Invite={qr_payload:{code:string;local_url:string;remote_url?:string|null};expires_at:number};
+type Invite={qr_payload:{host_id:string;code:string;local_url:string;remote_url?:string|null};expires_at:number};
 export function DeviceInvite({api,zh}:{api:WorkspaceApi;zh:boolean}){
  const [local,setLocal]=useState(''),[remote,setRemote]=useState(''),[invite,setInvite]=useState<Invite>(),[qr,setQr]=useState(''),[now,setNow]=useState(Date.now()),[busy,setBusy]=useState(false),[error,setError]=useState(''),[copied,setCopied]=useState(false);
  useEffect(()=>{let active=true;api<{local_url:string|null;remote_url:string|null}>('pairingEndpoints').then(v=>{if(active){setLocal(v.local_url||'');setRemote(v.remote_url||'')}}).catch(e=>{if(active)setError(String(e))});const timer=setInterval(()=>setNow(Date.now()),1000);return()=>{active=false;clearInterval(timer)}},[api]);
  const [mobile,setMobile]=useState(false),[useRemote,setUseRemote]=useState(false);
- const mobileLink=invite&&((useRemote&&invite.qr_payload.remote_url)||invite.qr_payload.local_url)+'/mobile#code='+encodeURIComponent(invite.qr_payload.code);
+ const mobileLink=invite&&((useRemote&&invite.qr_payload.remote_url)||invite.qr_payload.local_url)+'/mobile#'+new URLSearchParams({code:invite.qr_payload.code,host_id:invite.qr_payload.host_id,local_url:invite.qr_payload.local_url,...(invite.qr_payload.remote_url?{remote_url:invite.qr_payload.remote_url}:{})});
  useEffect(()=>{if(!invite)return;let active=true;
    QRCode.toDataURL(mobile&&mobileLink?mobileLink:JSON.stringify(invite.qr_payload),{width:180,margin:2,errorCorrectionLevel:'M'})
      .then(image=>{if(active)setQr(image)}).catch(e=>{if(active)setError(String(e))});

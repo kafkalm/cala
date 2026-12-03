@@ -70,7 +70,9 @@ function Board({space,spaces,select,reload}:{space:Space;spaces:Space[];select:(
   const appearance=useAppearance();
   const {t}=appearance;
   const [settingsProject,setSettingsProject]=useState('');
-  const [goTo,setGoTo]=useState(false),[located,setLocated]=useState('');
+  const [goTo,setGoTo]=useState(false);
+  const [locationVisit,setLocationVisit]=useState<{id:string}>();
+  const located=locationVisit?.id;
   const [createProject,setCreateProject]=useState<string>();
   const {mobile,ref:workspace}=useMobileLayout();
   const routeKey=scopedKey('route.'+space.id);
@@ -178,9 +180,10 @@ function Board({space,spaces,select,reload}:{space:Space;spaces:Space[];select:(
     void poll();document.addEventListener('visibilitychange',poll);window.addEventListener('online',poll);
     return ()=>{stopped=true;revision.current++;clearTimeout(timer);document.removeEventListener('visibilitychange',poll);window.removeEventListener('online',poll)};
 
-  },[scope,mobile]);
+  },[space.id,scope,mobile]);
   const creationAttachments=useCreationAttachments(host,executionHost);
-  function edit(mode:string,value=''){if(mode==='topic'||mode==='task')rememberWorkspaceScroll();setCreateProject(undefined);setInput(value);creationAttachments.setFiles([]);setIcon('🏝️');setError('');setEditor(mode);}
+  const taskSubmission=useRef<{body:string;key:string}>(null);
+  function edit(mode:string,value=''){if(mode==='topic'||mode==='task')rememberWorkspaceScroll();taskSubmission.current=null;setCreateProject(undefined);setInput(value);creationAttachments.setFiles([]);setIcon('🏝️');setError('');setEditor(mode);}
   async function submit(e:React.FormEvent<HTMLFormElement>){
     e.preventDefault();if(busy)return;
     const name=input.trim();
@@ -190,9 +193,15 @@ function Board({space,spaces,select,reload}:{space:Space;spaces:Space[];select:(
         const created=await host<Space>('createSpace',{name,icon});await reload();select(created.id);
       }else if(editor==='task'){
         const attachments=await creationAttachments.upload();
-        const created=await host<SessionTask>('task',{attachments,hostId:executionHost,topic_id:workspaceRef(topic).id,title:Array.from(name.split('\n')[0]).slice(0,64).join(''),prompt:name,...taskAgent});
+        const payload={attachments,hostId:executionHost,topic_id:workspaceRef(topic).id,title:Array.from(name.split('\n')[0]).slice(0,64).join(''),prompt:name,...taskAgent};
+        const body=JSON.stringify(payload);
+        if(taskSubmission.current?.body!==body)taskSubmission.current={body,key:newId()};
+        const created=await host<SessionTask>('task',{...payload,idempotencyKey:taskSubmission.current.key});
+        const createdKey=workspaceKey(executionHost,created.id);
+        setSnapshot(current=>current&&({...current,tasks:[...current.tasks.filter(task=>task.id!==createdKey),{...created,id:createdKey,topic_id:topic}]}));
+        setEditor('');setActiveTask(createdKey);
         if(window.calaSpaces)await host('run',{id:created.id,hostId:executionHost});
-        setActiveTask(workspaceKey(executionHost,created.id));await refresh();
+        void refresh().catch(e=>setError(String(e)));
       }
       setEditor('');
     }catch(e){setError(String(e));}finally{setBusy(false);}
@@ -264,7 +273,7 @@ function Board({space,spaces,select,reload}:{space:Space;spaces:Space[];select:(
   const tasksById=new Map(tasks.map(item=>[item.id,item]));
   const filteredCards=cards.filter(card=>scope==='ALL'||topicsById.get(card.id)?.project_id===projectId);
   const snapshotRequests=snapshot?.requests?.filter(request=>request.interaction)||[];
-  const needsReply=new Set(snapshotRequests.map(request=>request.task_id));
+  const needsReply=new Set(snapshotRequests.filter(request=>request.status==='pending').map(request=>request.task_id));
   const pendingRequests:MobilePending[]=snapshotRequests.flatMap(({id,task_id,interaction,status})=>{
     const task=tasksById.get(task_id);
     const item=task&&topicsById.get(task.topic_id);
@@ -323,13 +332,19 @@ function Board({space,spaces,select,reload}:{space:Space;spaces:Space[];select:(
   function visit(item:Destination){
     setGoTo(false);setScope(item.projectId);setActiveTask('');setView(item.archived?'ARCHIVED':'KANBAN');
     if(mobile){setMobileTab('projects');setMobileProject(item.projectId)}
-    if(item.archived){setLocated(item.kind==='task'?item.topicId!:item.id);return}
+    if(item.archived){setLocationVisit({id:item.kind==='task'?item.topicId!:item.id});return}
     if(item.kind==='task'&&!item.archived){openTask(item.topicId!,item.id);return}
-    if(item.kind==='topic'&&!item.archived){const found=topicsById.get(item.id);if(found)setLane(boardLane[found.status as keyof typeof boardLane]);setLocated(item.id)}
+    if(item.kind==='topic'&&!item.archived){const found=topicsById.get(item.id);if(found)setLane(boardLane[found.status as keyof typeof boardLane]);setLocationVisit({id:item.id})}
   }
-  useEffect(()=>{if(!located||!['KANBAN','ARCHIVED'].includes(view))return;const timer=setTimeout(()=>{
-    const node=document.getElementById((view==='ARCHIVED'?'archive-':'topic-')+located);const details=node?.querySelector('details');if(details)details.open=true;node?.scrollIntoView({block:'center',behavior:matchMedia('(prefers-reduced-motion: reduce)').matches?'instant':'smooth'});node?.focus({preventScroll:true});
-  },80);return()=>clearTimeout(timer)},[located,view,scope]);
+  useLayoutEffect(()=>{
+    if(!locationVisit)return;
+    const node=document.getElementById((view==='ARCHIVED'?'archive-':'topic-')+locationVisit.id);
+    if(!node)return;
+    const details=node.querySelector('details');
+    if(details)details.open=true;
+    node.scrollIntoView({block:'center',behavior:matchMedia('(prefers-reduced-motion: reduce)').matches?'instant':'smooth'});
+    node.focus({preventScroll:true});
+  },[locationVisit]);
   const title=t(editor==='space'?'newSpace':editor==='task'?'addTask':'newTopic');
   async function connect(account=space.feishu_account) {
     if (!window.calaSpaces) {setError(t('previewDesktopAction')); return;}
