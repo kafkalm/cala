@@ -28,6 +28,7 @@ pub(super) fn routes(app: Arc<App>) -> Router<Arc<App>> {
         )
         .route("/v1/port-previews/{id}", delete(super::ports::close))
         .route("/v1/peers", get(list).post(pair))
+        .route("/v1/peers/ssh", post(pair_ssh))
         .route("/v1/peers/{id}", delete(remove))
         .route("/v1/workspace/snapshot", get(snapshot))
         .route(
@@ -49,17 +50,7 @@ struct Pair {
 }
 
 async fn pair(State(app): State<Arc<App>>, Json(input): Json<Pair>) -> ApiResult {
-    let own = app
-        .db
-        .0
-        .lock()
-        .unwrap()
-        .query_row(
-            "SELECT host_id FROM pairing_host WHERE singleton=1",
-            [],
-            |r| r.get::<_, String>(0),
-        )
-        .map_err(internal)?;
+    let own = own_host(&app)?;
     if own == input.qr_payload.host_id {
         return Err(ApiError(
             StatusCode::BAD_REQUEST,
@@ -71,6 +62,26 @@ async fn pair(State(app): State<Arc<App>>, Json(input): Json<Pair>) -> ApiResult
             .pair(input.qr_payload, input.name, input.device_name)
             .await?,
     ))
+}
+fn own_host(app: &App) -> Result<String, ApiError> {
+    app.db
+        .0
+        .lock()
+        .unwrap()
+        .query_row(
+            "SELECT host_id FROM pairing_host WHERE singleton=1",
+            [],
+            |r| r.get::<_, String>(0),
+        )
+        .map_err(internal)
+}
+#[derive(Deserialize)]
+struct SshTarget {
+    target: String,
+}
+async fn pair_ssh(State(app): State<Arc<App>>, Json(input): Json<SshTarget>) -> ApiResult {
+    let own = own_host(&app)?;
+    Ok(Json(app.peers.pair_ssh(input.target, &own).await?))
 }
 async fn list(State(app): State<Arc<App>>) -> Json<Value> {
     Json(json!({"peers":app.peers.all().iter().map(|p|p.info()).collect::<Vec<_>>()}))

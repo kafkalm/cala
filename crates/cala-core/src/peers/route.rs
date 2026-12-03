@@ -15,6 +15,7 @@ const LAN_HEAD_START: Duration = Duration::from_millis(300);
 #[serde(rename_all = "snake_case")]
 pub(super) enum Path {
     Lan,
+    Ssh,
     Tunnel,
     Relay,
 }
@@ -77,7 +78,7 @@ async fn probe(client: &Client, peer: &Profile, path: Path) -> Result<Path, Prob
     let Some(base) = peer.url(path) else {
         return Err(ProbeError { revoked: false });
     };
-    let client = peer.client(client);
+    let client = peer.route_client(client, path);
     if !identity(client, base, &peer.host_id, path).await {
         return Err(ProbeError { revoked: false });
     }
@@ -144,9 +145,7 @@ fn country_path(country: &str) -> Option<Path> {
 }
 
 pub(super) async fn region(client: &Client, peer: &Profile) -> Option<Path> {
-    if peer.remote_url.is_none() {
-        return None;
-    }
+    peer.remote_url.as_ref()?;
     let url = peer
         .relay
         .as_ref()?
@@ -242,6 +241,16 @@ pub(super) async fn supervise(
             } else {
                 prefer(local, remote).await
             }
+        };
+        let select = async {
+            if peer.ssh.is_none() {
+                return select.await;
+            }
+            let ssh = probe(&client, &peer, Path::Ssh);
+            if peer.local_url.is_none() {
+                return ssh.await;
+            }
+            prefer(select, ssh).await
         };
         let result = tokio::select! {
             biased;
@@ -400,7 +409,9 @@ mod tests {
             trusted_network: Some("home".into()),
             protected: None,
             relay: None,
-            local_url: format!("http://localhost:{port}").parse().unwrap(),
+            ssh: None,
+            ssh_target: None,
+            local_url: Some(format!("http://localhost:{port}").parse().unwrap()),
             remote_url: Some(format!("http://127.0.0.1:{port}").parse().unwrap()),
         };
         let network = |id: &str, generation| Network {

@@ -340,6 +340,16 @@ App 用本机管理 token 访问以下接口。配对是单向授权，每台远
 
 **选路**　Core 记住通过 LAN 配对时的网络指纹（接口与默认网关 MAC）。macOS 和 Linux 可识别该指纹，其他网络或无法识别时使用已配置的 HTTPS 地址。通过 Tunnel 首次配对仅登记 Tunnel 信任。在可信局域网并行探测两条路径，给 LAN 300 ms 优先窗口。网络变化、唤醒或当前路径失败时重新选路。离线重试间隔从 1 秒退避到 30 秒。使用明文 LAN 入口时应在可信网络配对和使用；无线网络名称或网段重合不会单独触发 LAN 授权。
 
+### SSH 执行机
+
+使用 `cala peer ssh mac-mini` 或本机管理接口 `POST /v1/peers/ssh`，请求体为 `{"target":"mac-mini"}`。系统 OpenSSH 使用本机配置、SSH agent 或已有密钥进行非交互认证。别名可以配置 Port 和 ProxyJump。首次连接记录主机密钥，密钥变更由 OpenSSH 拒绝。
+
+目标机需要 curl。Core 优先复用远端回环端口 4318 上兼容的服务，或启动已有的 cala-core。空主机默认通过 SSH 接收本机已有的匹配二进制，不访问下载站。同平台使用本机 Core；跨平台从 `CALA_SSH_BIN_DIR` 或本机 Core 旁的 `ssh-runtimes/` 读取 `cala-core-<系统>-<架构>`，系统名为 `macos` 或 `linux`，架构为 `aarch64` 或 `x86_64`。
+
+以后如需启用下载，可在远端 SSH 环境设置 `CALA_SSH_RELEASE_BASE_URL`。Core 将从该地址的 `v<本机 Core 版本>/` 目录获取 `SHA256SUMS` 和匹配的二进制，校验成功后原子安装。下载不可达时回退至 SSH 上传，校验失败时直接停止。部署以 SSH 用户身份运行，启动日志在远端数据目录的 `ssh-core.log`。
+
+配对成功后设备的 `path` 可以是 `ssh`。关闭桌面或断开 SSH 后，远端 Core 保持运行；本机 Core 重启后会重建转发。远端机器重启后，重新执行连接命令即可启动 Core。解除配对只移除本机连接，保留远端任务与数据。
+
 ### 可选 Cala Relay
 
 每台执行机可同时保存 LAN、HTTPS Tunnel 并启用 Cala Relay。LAN 有 300 ms 优先窗口。配置托管 Tunnel 时，客户端向开通入口查询出口 IP 所属国家或地区。CN 优先杭州 Relay，其他已知地区优先 Tunnel，首选失败后尝试另一条。地区未知时并行探测。网络变化时重新判断，远程在线时最长五分钟复查一次。请求、回执、事件游标和预览使用同一选路器。

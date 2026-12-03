@@ -10,7 +10,7 @@ function installFeishuMenu() {
     const base = process.env.CALA_URL || 'http://127.0.0.1:4318';
     const token = await hostToken();
     // Pairing and remote requests have their own Core-side route and handshake deadlines.
-    const coreSetsDeadline = file || route.startsWith('/v1/hosts/') || (route === '/v1/peers' && method === 'POST');
+    const coreSetsDeadline = file || route.startsWith('/v1/hosts/') || ((route === '/v1/peers' || route === '/v1/peers/ssh') && method === 'POST');
     const res = await fetch(base+route,{
       method, redirect:'error',signal:coreSetsDeadline?undefined:AbortSignal.timeout(15000),
       headers:{Authorization:'Bearer '+token,'Content-Type':'application/json',...(idempotencyKey?{'Idempotency-Key':idempotencyKey}:{})},
@@ -74,6 +74,7 @@ function installFeishuMenu() {
     startSlack:({id})=>['/v1/connectors/slack/setup?account='+segment(id),'POST',{}],
     stopSlack:({id})=>['/v1/connectors/slack/setup?account='+segment(id),'DELETE'],
     peers:()=>['/v1/peers'],
+    pairSshPeer:({target})=>['/v1/peers/ssh','POST',{target}],
     pairPeer:body=>['/v1/peers','POST',body],
     addCodexAccount:body=>['/v1/device/codex-accounts','POST',body],
     loginCodexAccount:({id})=>['/v1/device/codex-accounts/'+segment(id)+'/login','POST',{}],
@@ -141,8 +142,9 @@ function installFeishuMenu() {
     run:({id})=>['/v1/tasks/'+segment(id)+'/run','POST',{}],
   };
   ipcMain.handle('cala:spaces',(event,op,args)=>{
-    if(event.senderFrame!==event.sender.mainFrame || event.senderFrame.url!==preview || (!Object.hasOwn(operations,op)&&op!=='connectGmail'))throw Error('Unsupported workspace operation');
+    if(event.senderFrame!==event.sender.mainFrame || event.senderFrame.url!==preview || (!Object.hasOwn(operations,op)&&op!=='connectGmail'&&op!=='sshAliases'))throw Error('Unsupported workspace operation');
     const {hostId,idempotencyKey,...body}=args||{};
+    if(op==='sshAliases')return require('./ssh-aliases.cjs').aliases();
     if(op==='connectGmail')return require('./gmail-connect.cjs').connectGmail((route,method,payload)=>require('./remote-operation.cjs').remoteOperation(api,{target:hostId?'/v1/hosts/'+segment(hostId)+route.slice(3):route,method:method||'GET',payload,hostId}),url=>require('electron').shell.openExternal(url));
     const [route,method='GET',payload]=operations[op](body);
     if(op==='closePortPreview')return api(route,method,payload);

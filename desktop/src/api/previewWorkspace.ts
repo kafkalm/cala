@@ -151,7 +151,7 @@ export async function previewWorkspace<T>(action:string, raw?:unknown):Promise<T
     case 'projectSettings': {const project=data.projects.find(p=>p.id===args.id);if(!project)throw Error('Project not found');const {id,hostId,...patch}=args;Object.assign(project,patch);result=project;break;}
     case 'feishuStatus': return {phase:'idle'} as T;
     case 'addCodexAccount': {const account={id:newId(),name:args.name,ready:false};(data.codex??=[]).push(account);result=account;break;}
-    case 'loginCodexAccount': case 'configureSlack': case 'startSlack': case 'stopSlack': case 'pairPeer': throw Error('Open the desktop app to connect accounts or devices.');
+    case 'loginCodexAccount': case 'configureSlack': case 'startSlack': case 'stopSlack': case 'pairSshPeer': case 'pairPeer': throw Error('Open the desktop app to connect accounts or devices.');
     case 'saveFeishuBinding': data.bindings=(data.bindings||[]).filter(b=>b.project_id!==args.project_id||b.platform!=='feishu');data.bindings.push({project_id:args.project_id,account:args.account,target:args.target,platform:'feishu',kind:'chat'});break;
     case 'removeFeishuBinding': data.bindings=(data.bindings||[]).filter(b=>b.project_id!==args.id||b.platform!=='feishu');break;
     case 'deviceSnapshot': return structuredClone({projects:data.projects,topics:data.topics,tasks:data.tasks}) as T;
