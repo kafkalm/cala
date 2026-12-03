@@ -15,10 +15,12 @@
     "lucide-react": "^1.83.0",
     "marked": "^18.3.0",
     "mermaid": "^12.4.0",
+    "qrcode": "^1.5.4",
     "react": "^19.3.1",
     "react-dom": "^19.3.1"
   },
   "devDependencies": {
+    "@types/qrcode": "^1.5.6",
     "@types/react": "^19.3.3",
     "@types/react-dom": "^19.3.0",
     "electron": "45.5.0",

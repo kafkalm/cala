@@ -458,13 +458,20 @@
 .session-page[data-expanded=true] .session-compose-wrap {padding:8px 24px 20px}
 
 /* Keep the board stationary while the overlaid panel changes size. */
-.workspace-body[data-session-motion]>.board-viewport {view-transition-name:session-board}
+/* Snapshot the changing panel, leaving the board live behind it. */
+.workspace-body[data-session-motion] {view-transition-name:none;--session-duration:240ms}
+.workspace-body[data-session-motion=open] {--session-duration:250ms}
+.workspace-body[data-session-motion=close] {--session-duration:180ms;--session-easing:cubic-bezier(.4,0,.8,.2)}
 .workspace-body[data-session-motion]>.session-page {view-transition-name:session-panel}
-::view-transition-group(session-board),::view-transition-group(session-panel) {animation-duration:320ms;animation-timing-function:cubic-bezier(.2,.8,.2,1)}
-::view-transition-old(session-board),::view-transition-new(session-board),::view-transition-old(session-panel),::view-transition-new(session-panel) {width:100%;height:100%;object-fit:none;object-position:top left;animation-duration:320ms;animation-timing-function:cubic-bezier(.2,.8,.2,1)}
-::view-transition-group(session-panel) {z-index:2;overflow:clip}
-::view-transition-new(session-panel):only-child {animation:session-slide-in 320ms cubic-bezier(.2,.8,.2,1) both}
-::view-transition-old(session-panel):only-child {animation:session-slide-out 280ms cubic-bezier(.4,0,.8,.2) both}
+.workspace-body::view-transition {pointer-events:none}
+.workspace-body::view-transition-group(session-panel),
+.workspace-body::view-transition-old(session-panel),
+.workspace-body::view-transition-new(session-panel) {animation-duration:var(--session-duration);animation-timing-function:var(--session-easing,cubic-bezier(.2,.8,.2,1))}
+.workspace-body::view-transition-old(session-panel),
+.workspace-body::view-transition-new(session-panel) {width:100%;height:100%;object-fit:none;object-position:right top}
+.workspace-body::view-transition-group(session-panel) {overflow:clip}
+.workspace-body::view-transition-new(session-panel):only-child {animation-name:session-slide-in;animation-fill-mode:both}
+.workspace-body::view-transition-old(session-panel):only-child {animation-name:session-slide-out;animation-fill-mode:both}
 @keyframes session-slide-in {from{transform:translateX(100%)}to{transform:translateX(0)}}
 @keyframes session-slide-out {to{transform:translateX(100%)}}
 @media (prefers-reduced-motion:reduce) {::view-transition-group(*),::view-transition-old(*),::view-transition-new(*) {animation:none!important}}
@@ -854,6 +861,47 @@
 .session-queue button {padding:5px;border-radius:6px;color:var(--text-secondary)}
 .session-queue {max-height:180px;overflow-y:auto}
 
+.session-compose-actions button.session-context-meter {height:32px;padding:4px;border-radius:7px;transition:background .16s}
+button.session-context-meter:hover,button.session-context-meter[data-popup-open] {background:var(--compose-input)}
+.context-window {width:min(300px,calc(100vw - 24px));padding:14px;border:1px solid var(--edge);border-radius:14px;background:linear-gradient(130deg in oklab,var(--glass-panel),color-mix(in oklab,var(--pane) 78%,var(--frame-lilac)));backdrop-filter:blur(28px) saturate(115%);box-shadow:0 0 0 1px var(--seam),0 8px 28px rgb(39 44 70 / 12%);font-size:12px;transform-origin:var(--transform-origin);transition:opacity .14s,transform .14s}
+.context-window[data-starting-style],.context-window[data-ending-style] {opacity:0;transform:translateY(4px) scale(.98)}
+.context-window-heading,.context-window-footer {display:flex;align-items:center;justify-content:space-between;gap:12px}
+.context-window-heading h2 {font-size:12px;font-weight:600;margin:0}
+.context-window-heading>span {color:var(--text-secondary);font-size:11px;white-space:nowrap}
+.context-window-track {height:5px;overflow:hidden;border-radius:3px;background:var(--selected);margin:12px 0}
+.context-window-track>span {display:block;height:100%;border-radius:inherit;background:var(--status-green);transition:width .2s}
+.context-window-footer {font-variant-numeric:tabular-nums;font-size:11px}
+.context-window-footer small {font-size:inherit;color:var(--text-secondary)}
+.context-window-footer button {display:flex;align-items:center;gap:5px;padding:5px 6px;border-radius:6px;color:var(--text-secondary);font-size:11px}
+.context-window-footer button:hover:not(:disabled) {background:var(--selected)}
+.context-window-footer button:disabled {opacity:.55;cursor:default}
+.context-window-notice {margin:8px 0 0;font-size:11px;color:var(--text-secondary)}
+.context-window button:focus-visible {outline:2px solid #9381c9;outline-offset:2px}
+@media(prefers-reduced-motion:reduce){.context-window,.context-window-track>span{transition:none}}
+@media(prefers-reduced-transparency:reduce){.context-window{background:var(--card);backdrop-filter:none}}
+
+[data-context-level=normal] {--context-color:var(--status-green)}
+[data-context-level=warning] {--context-color:var(--status-amber)}
+[data-context-level=critical] {--context-color:#c44854}
+[data-context-level=unknown] {--context-color:var(--text-secondary)}
+.workspace-app[data-theme=dark] [data-context-level=critical] {--context-color:#f1919b}
+.session-compose-actions .session-context-meter[data-context-level] {color:var(--context-color)}
+.session-context-meter[data-context-level] svg {color:var(--context-color)}
+.context-window[data-context-level] .context-window-heading>span {color:var(--context-color)}
+.context-window[data-context-level] .context-window-track>span {background:var(--context-color)}
+.session-attach {display:grid;place-items:center;width:30px;height:30px;border-radius:7px;color:var(--text-secondary);flex:none}
+.session-attach:hover {background:var(--selected);color:var(--wordmark)}
+.session-attachments {display:flex;flex-wrap:wrap;gap:6px;padding:0 0 8px}
+.session-attachment {display:flex;align-items:center;gap:6px;max-width:100%;padding:4px 6px 4px 8px;border:1px solid var(--compose-line);border-radius:7px;background:var(--card);font-size:11px;line-height:20px}
+.session-attachment span {min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.session-attachment svg {flex:none}
+.session-attachment button {display:grid;place-items:center;flex:none;width:24px;height:24px;border-radius:4px}
+.session-attachment button:hover {background:var(--selected)}
+
+[data-compact=true] .session-compose-actions {display:flex;flex-wrap:wrap;align-items:center;gap:6px}
+[data-compact=true] .session-compose-actions .session-send-actions {display:flex;align-items:center;gap:6px;margin-inline-start:auto}
+[data-compact=true] .session-compose-actions .session-context-meter {display:inline-flex;align-items:center;gap:4px;min-height:44px}
+[data-compact=true] .session-send-actions .session-attach {width:44px;height:44px}
 ::highlight(cala-markdown-review) {
   background-color: color-mix(in oklab, #f9ba48 36%, transparent);
   text-decoration: underline;

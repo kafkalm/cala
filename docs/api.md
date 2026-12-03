@@ -27,6 +27,7 @@ Except for host identification at `GET /v1/pairing/host` and the one-time exchan
 | GET / PUT | `/v1/tasks/{id}/session/config` | Read current and selected configuration or save a complete selection for the next turn. |
 | GET | `/v1/tasks/{id}/requests` | `{requests}`; pending approvals and user questions |
 | POST | `/v1/tasks/{id}/requests/{request-id}/respond` | `{response: ...}`; see below |
+| GET | `/v1/events?task_id=ID&tail=true` | Most recent 100 task events in ascending order. Use exclusive `before=ID` for older pages, or `after=ID` to follow new events. The response echoes `task_id`. A `reset` flag means the saved cursor is beyond the current task history. |
 | GET | `/v1/events?after=0` | `{events, next_cursor}`; ascending IDs, up to 500 per page |
 
 ## 选择执行设备
@@ -302,6 +303,16 @@ Mac mini 上的 cala-core 是配对和设备凭据的唯一签发方。已有 Ho
 2. 在匹配的地址上带设备 Bearer Token 请求 `GET /health`。200 即可切换；401 表示该凭据无效，应提示重新配对。两个地址都暂不可达时保留凭据并稍后重试。
 3. 重连后继续使用原来的事件游标 `GET /v1/events?after=…`，并刷新快照。发起过的写请求如果响应丢失，先读回状态再决定是否重试，避免重复建 Task。
 4. 对已保存过主机配置的设备，可在已认证连接上重新读取 endpoints 并更新本地缓存。若新旧两个入口都已失效，需要重新扫码获取新地址。
+
+### 手机浏览器工作区
+
+原生 iOS App 位于 [`ios/`](../ios/README.md)，内置同一份界面，通过原生 URLSession 访问以下 Core API，Token 保存于钥匙串。
+
+Core 默认在同源 `/mobile` 提供编译时内置的工作区。开发时可设置 `CALA_MOBILE_HTML` 指向其他共享前端构建。Electron 和演示预览使用同一份前端构建。
+
+桌面打开 Settings → Devices → Pair device → Invite，生成邀请后选择「显示手机二维码」。手机扫码，确认配对。浏览器使用现有 `POST /v1/pairing/claim` 领取单设备凭据。邀请码位于链接片段，页面打开后移除。凭据保存在该标签页的会话存储中，同一标签页重新加载可继续使用。可在桌面撤销设备访问。
+
+手机工作区访问配对的执行机及其 Spaces。局域网使用已配置的可达地址。公网链接使用能把 `/mobile` 和对应 `/v1/*` 请求转发到该 Core 的已有 HTTPS 入口。仅提供加密配对通道的托管 Tunnel 不转发浏览器工作区。局域网和公网地址分别配对和保存会话，浏览器当前不在两条线路间自动切换。
 
 ### Mac mini 与 Cloudflare Tunnel
 

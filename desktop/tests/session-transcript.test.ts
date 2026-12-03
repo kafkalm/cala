@@ -58,3 +58,8 @@ test('Preview and Host use the same option labels for question receipts',async()
  const entries=previewSessionEntries({kind:'question',answers:[{question_id:'platforms',option_ids:['desktop','web'],text:'Linux'}]});
  assert.equal(entries.find(entry=>entry.kind==='receipt')?.text,'桌面 App, Web 预览, Linux');
 });
+
+test('transcript rows retain the Core event id used to restore a reading position',()=>{
+  const entries=transcript([{id:73,task_id:task.id,kind:'started',payload:{prompt:'hello'}}],task);
+  assert.equal(entries.find(row=>row.text==='hello')?.sourceEvent,73);
+});
