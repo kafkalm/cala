@@ -853,3 +853,110 @@
 .session-queue small {display:block;color:var(--status-amber)}
 .session-queue button {padding:5px;border-radius:6px;color:var(--text-secondary)}
 .session-queue {max-height:180px;overflow-y:auto}
+
+::highlight(cala-markdown-review) {
+  background-color: color-mix(in oklab, #f9ba48 36%, transparent);
+  text-decoration: underline;
+  text-decoration-color: #bd8426;
+}
+.markdown-review-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 6px;
+  margin-inline-start: auto;
+}
+.tool-document-bar:has(.markdown-review-actions) {flex-wrap:wrap}
+.markdown-review-actions[data-compact=true] {
+  flex: none;
+  margin: 0;
+  padding: 8px 12px;
+  border-top: 1px solid var(--seam);
+  background: var(--card);
+}
+.markdown-review-actions button, .markdown-review-dialog button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 32px;
+  padding: 4px 10px;
+  border-radius: 8px;
+  color: var(--wordmark);
+  white-space: nowrap;
+}
+.markdown-review-actions[data-compact=true] button {min-height:44px}
+.markdown-review-actions[data-compact=true] .markdown-review-primary {flex:1}
+.markdown-review-dialog button:hover, .markdown-review-actions button:hover {background:var(--selected)}
+.markdown-review-actions button.markdown-review-primary, .markdown-review-dialog button.markdown-review-primary {
+  background: var(--wordmark);
+  color: var(--card);
+}
+.markdown-review-primary:hover {opacity:.86}
+.markdown-review-primary:disabled {opacity:.5}
+.markdown-review-dialog {
+  position: fixed;
+  inset: 50% auto auto 50%;
+  transform: translate(-50%,-50%);
+  z-index: 101;
+  width: min(440px, calc(100% - 24px));
+  max-height: min(80dvh, 600px);
+  overflow: auto;
+  padding: 16px;
+  border: 1px solid var(--edge);
+  border-radius: 16px;
+  background: var(--card);
+  color: var(--wordmark);
+  box-shadow: 0 16px 48px var(--frame-shadow);
+  outline: none;
+  font-size: 13px;
+}
+.markdown-review-dialog[data-compact=true] {
+  inset: auto 0 max(0px,calc(100dvh - var(--mobile-keyboard-height,100dvh) - var(--mobile-viewport-top,0px))) 0;
+  transform: none;
+  width: 100%;
+  max-height: min(80dvh, calc(var(--mobile-keyboard-height, 100dvh) - 12px));
+  padding-block-end: max(16px, env(safe-area-inset-bottom, 0px));
+  border-radius: 16px 16px 0 0;
+}
+.markdown-review-dialog[data-compact=true] button {min-height:44px}
+.markdown-review-dialog header, .markdown-review-dialog footer {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+}
+.markdown-review-dialog header {margin-bottom:10px}
+.markdown-review-dialog [role=heading], .markdown-review-dialog h2 {font-weight:650}
+.markdown-review-dialog footer {justify-content:flex-end;margin-top:12px}
+.markdown-review-dialog blockquote {
+  margin-block: 0 10px;
+  padding-inline-start: 10px;
+  border-inline-start: 2px solid #bd8426;
+  color: var(--text-secondary);
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+  max-height: 7em;
+  overflow: auto;
+}
+.markdown-review-dialog textarea {
+  display: block;
+  width: 100%;
+  padding: 8px 10px;
+  border: 1px solid var(--edge);
+  border-radius: 8px;
+  background: var(--canvas);
+  color: var(--wordmark);
+  resize: vertical;
+}
+.markdown-review-dialog[data-compact=true] textarea {font-size:16px}
+.markdown-review-list section+section {border-top:1px solid var(--seam);padding-top:10px;margin-top:8px}
+.markdown-review-list p {white-space:pre-wrap;overflow-wrap:anywhere}
+.markdown-review-list section>div {display:flex;justify-content:flex-end;margin-top:4px}
+
+.markdown-review-bar {flex-wrap:wrap}
+.markdown-review-bar button {display:flex;align-items:center;gap:6px;width:auto;min-width:28px;padding:0 8px;font-size:11px;white-space:nowrap}
+.markdown-review-bar button[aria-pressed=true] {background:var(--selected);color:var(--wordmark)}
+.session-page[data-expanded=true][data-compact=true] .session-work-area {display:flex;overflow:hidden}
+.session-page[data-expanded=true][data-compact=true] :is(.session-divider,.session-chat-pane) {display:none}
+.session-page[data-expanded=true][data-compact=true] .session-tools {flex:1}
+.session-page[data-expanded=true][data-compact=true] .tool-document-scroll {padding:18px}

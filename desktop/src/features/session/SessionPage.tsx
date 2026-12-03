@@ -22,8 +22,8 @@ const demoTaskNames = {
 export function sessionTasks(topic:{id:string;presentation?:Topic},tasks:SessionTask[],t:Appearance['t']):SessionTask[]{
   return topic.presentation?[...topic.presentation.sessions.map(s=>({id:topic.id+'-'+s.id,topic_id:topic.id,title:s.name in demoTaskNames?t(demoTaskNames[s.name as keyof typeof demoTaskNames]):s.name.replaceAll('_',' '),status:s.status==='BLOCKED'?'needs_input':s.status==='DONE'?'completed':'running',timing:s.timing,usage:s.usage,attention:s.attention,session:{agent:s.agent||'codex',model:s.model,reasoning_effort:s.reasoning_effort}})),...tasks]:tasks;
 }
-interface Props {hostId?:string;attentionVisit?:number; appearance:Appearance; topic:{id:string;title:string;presentation?:Topic}; project:string; task:SessionTask; api:<T>(op:string,args?:unknown)=>Promise<T>; refresh:()=>Promise<void>; close:()=>void}
-export function SessionPage({appearance,topic,project,task,api,refresh,close,attentionVisit=0,hostId=''}:Props){
+interface Props {compact:boolean;hostId?:string;attentionVisit?:number; appearance:Appearance; topic:{id:string;title:string;presentation?:Topic}; project:string; task:SessionTask; api:<T>(op:string,args?:unknown)=>Promise<T>; refresh:()=>Promise<void>; close:()=>void}
+export function SessionPage({compact,appearance,topic,project,task,api,refresh,close,attentionVisit=0,hostId=''}:Props){
   const {t}=appearance, demo=topic.presentation;
   const [sendMode]=useSendMode(),queue=useSessionQueue();
   const queued=queue.messages.filter(m=>m.task===task.id&&m.hostId===hostId);
@@ -100,7 +100,7 @@ export function SessionPage({appearance,topic,project,task,api,refresh,close,att
     const target=page.current?.querySelector<HTMLElement>('.chat-approval')||activity||composer.current;
     if(target){stick.current=false;target.scrollIntoView({block:'center'});target.focus({preventScroll:true})}
   },[attentionVisit,requests.length]);
-  function leave(){sessionMotion(close,'close')}
+  function leave(){if(compact&&expanded){setExpanded(false);return}sessionMotion(close,'close')}
   const index=demo?.sessions.findIndex(s=>topic.id+'-'+s.id===task.id)??-1;
   const demoSession=demo?.sessions[index];
   const entries=useMemo(()=>demo?[]:transcript(events,task),[demo,events,task]);
@@ -115,7 +115,7 @@ export function SessionPage({appearance,topic,project,task,api,refresh,close,att
   const review=decisions[task.id];
   const reviewLabel=review?.kind==='approval'?t(review.action_id==='decline'?'chatDeclined':'chatApproved'):t('chatApproveChange');
   const status=task?t(task.status==='completed'?'boardDone':['needs_input','waiting_for_approval','failed','interrupted'].includes(task.status)?'boardNeedsYou':task.status==='queued'?'chatReady':'boardWorking'):t('chatReady');
-  return <section ref={page} tabIndex={-1} className="session-page" data-expanded={expanded} aria-label={t('chatSession')} onKeyDown={e=>{if(e.key==='Escape' && !e.defaultPrevented && !(e.target as Element).closest('.base-popup') && !document.querySelector('[popover]:popover-open')&&!document.querySelector('dialog[open]')&&!document.querySelector('.base-dialog')){e.stopPropagation();void leave()}}}>
+  return <section ref={page} tabIndex={-1} className="session-page" data-expanded={expanded} data-compact={compact} aria-label={t('chatSession')} onKeyDown={e=>{if(e.key==='Escape' && !e.defaultPrevented && !(e.target as Element).closest('.base-popup') && !document.querySelector('[popover]:popover-open')&&!document.querySelector('dialog[open]')&&!document.querySelector('.base-dialog')){e.stopPropagation();void leave()}}}>
     <header className="session-header">
       <div className="session-toolbar">
         <button className="session-back" aria-label={t('chatClose')} title={t('chatClose')} onClick={()=>void leave()}><X size={16}/></button>
@@ -153,7 +153,11 @@ export function SessionPage({appearance,topic,project,task,api,refresh,close,att
       onPointerMove={e=>{if(e.currentTarget.hasPointerCapture(e.pointerId)&&splitArea.current)resize(dragStart.current.split+(e.clientX-dragStart.current.x)/splitArea.current.clientWidth*100)}}
       onPointerUp={e=>{if(e.currentTarget.hasPointerCapture(e.pointerId))e.currentTarget.releasePointerCapture(e.pointerId)}} onLostPointerCapture={()=>setDragging(false)}
       onDoubleClick={()=>resize(42)} onKeyDown={e=>{if(e.key==='ArrowLeft'||e.key==='ArrowRight'){e.preventDefault();resize(split+(e.key==='ArrowRight'?2:-2))}else if(e.key==='Home'||e.key==='End'){e.preventDefault();resize(e.key==='Home'?30:65)}}}/>
-    <SessionTools artifact={artifact} contentProps={contentProps} appearance={appearance} title={task.title} summary={demo?t(demo.summaryKey,{project}):''} logs={demoSession?.logs||[]} demo={Boolean(demo)}/>
+    <SessionTools artifact={artifact} contentProps={contentProps} appearance={appearance} title={task.title} summary={demo?t(demo.summaryKey,{project}):''} logs={demoSession?.logs||[]} demo={Boolean(demo)} expanded={expanded} compact={compact} onAnnotate={feedback=>{
+      setDraft([draft,feedback].filter(Boolean).join('\n\n'));
+      if(compact)setExpanded(false);
+      else requestAnimationFrame(()=>composer.current?.focus({preventScroll:true}));
+    }}/>
     </div>
   </section>;
 }
