@@ -531,6 +531,7 @@ For a Settings usage view or the `cala provider usage` command, request `GET /v1
 |---|---|
 | Codex | Live App Server query using each default or named ChatGPT login. |
 | Claude Code | Most recent rate-limit event seen in this Core process, matched to the current subscription identity. A provider event may contain a status without a percentage. Expired windows are discarded. |
+| Antigravity (`native-agy`) | Runs `agy usage --json` on the executor using its signed-in CLI. Each enabled, measured pool window reports its used percentage and reset time when known. An unavailable CLI, failed query, or empty reading returns `unavailable`. Uses the shared 10-minute cache. |
 | OpenCode Go | Live Go usage for an identifiable v1 file-based Go credential. A conflicting credential override makes the reading unavailable. The v2 credential store is unsupported. |
 
 Example fields from two rows:
