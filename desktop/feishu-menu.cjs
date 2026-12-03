@@ -48,6 +48,18 @@ function installFeishuMenu() {
   const segment=value=>encodeURIComponent(value);
   const accountRoute='/v1/connectors/feishu/accounts';
   const operations={
+    renameTopic:({id,...body})=>['/v1/topics/'+segment(id),'PATCH',body],
+    archiveTopic:({id,archived})=>['/v1/topics/'+segment(id)+'/archive',archived?'POST':'DELETE'],
+    runTopic:({id})=>['/v1/topics/'+segment(id)+'/run','POST',{}],
+    removePeer:({id})=>['/v1/peers/'+segment(id),'DELETE'],
+    devices:()=>['/v1/devices'],
+    revokeDevice:({id})=>['/v1/devices/'+segment(id),'DELETE'],
+    pairingEndpoints:()=>['/v1/pairing/endpoints'],
+    savePairingEndpoints:body=>['/v1/pairing/endpoints','PUT',body],
+    pairingInvite:()=>['/v1/pairing/invites','POST',{}],
+    compactStatus:({id})=>['/v1/tasks/'+segment(id)+'/session/compact'],
+    compactSession:({id})=>['/v1/tasks/'+segment(id)+'/session/compact','POST'],
+    uploadAttachment:({name,data})=>['/v1/attachments','POST',{name,data}],
     spaces:()=>['/v1/spaces'], accounts:()=>[accountRoute],
     codexAccounts:()=>['/v1/codex-accounts'],
     connectionCatalog:()=>['/v1/connection-catalog'],
@@ -88,10 +100,11 @@ function installFeishuMenu() {
     events:({after=0})=>['/v1/events?after='+encodeURIComponent(after)],
     requests:({id})=>['/v1/tasks/'+segment(id)+'/requests'],
     getTask:({id})=>['/v1/tasks/'+segment(id)],
-    steer:({id,prompt,expected_turn_id})=>['/v1/tasks/'+segment(id)+'/steer','POST',{prompt,expected_turn_id}],
-    reply:({id,prompt,expected_idle})=>['/v1/tasks/'+segment(id)+'/reply','POST',{prompt,...(expected_idle?{expected_idle:true}:{})}],
+    steer:({id,prompt,attachments,expected_turn_id})=>['/v1/tasks/'+segment(id)+'/steer','POST',{prompt,attachments,expected_turn_id}],
+    reply:({id,prompt,attachments,expected_idle})=>['/v1/tasks/'+segment(id)+'/reply','POST',{prompt,attachments,...(expected_idle?{expected_idle:true}:{})}],
     stop:({id})=>['/v1/tasks/'+segment(id)+'/interrupt','POST',{}],
     respond:({id,request,response})=>['/v1/tasks/'+segment(id)+'/requests/'+segment(request)+'/respond','POST',{response}],
+    resume:({id})=>['/v1/tasks/'+segment(id)+'/resume','POST',{}],
     run:({id})=>['/v1/tasks/'+segment(id)+'/run','POST',{}],
   };
   ipcMain.handle('cala:spaces',(event,op,args)=>{

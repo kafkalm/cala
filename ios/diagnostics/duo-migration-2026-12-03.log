@@ -1,0 +1,98 @@
+2026-12-03 11:01:45.929 Df backboardd[50228:1dc04e0] [com.apple.migration:core] PUIProgressWindow got screen class -1
+2026-12-03 11:01:45.929 Df backboardd[50228:1dc04e0] [com.apple.migration:core] main display width 1398 height 2034 framebuffer width 1398 height 2034 scale 3 orientation 0 sideways 0 displayBootRotation 0
+2026-12-03 11:01:45.929 Df backboardd[50228:1dc04e0] [com.apple.migration:core] Unsupported screen class -1
+2026-12-03 11:01:45.975 Df backboardd[50228:1dc0553] [com.apple.migration:core] PUIProgressWindow got screen class -1
+2026-12-03 11:01:45.975 Df backboardd[50228:1dc0553] [com.apple.migration:core] main display width 1398 height 2034 framebuffer width 1398 height 2034 scale 3 orientation 0 sideways 0 displayBootRotation 0
+2026-12-03 11:01:45.976 Df backboardd[50228:1dc0553] [com.apple.migration:core] Unsupported screen class -1
+2026-12-03 11:01:46.882 Df com.apple.datamigrator[50292:1dc066e] [com.apple.migration:core] PUIProgressWindow got screen class -1
+2026-12-03 11:01:46.884 Df com.apple.datamigrator[50292:1dc066e] [com.apple.migration:core] main display width 1398 height 2034 framebuffer width 1398 height 2034 scale 3 orientation 0 sideways 0 displayBootRotation 0
+2026-12-03 11:01:46.888 Df com.apple.datamigrator[50292:1dc066e] [com.apple.migration:core] Unsupported screen class -1
+2026-12-03 11:02:03.654 Df com.apple.datamigrator[50292:1dc069d] [com.apple.migration:core] Reporting migration failure due to migration progress window incident
+
+Control iPhone 16 Pro / iOS 18.3.1 bootstatus:
+Monitoring boot status for Cala legacy startup control (DEB1786D-C104-4402-B4F8-585D2218D982).
+[2026-12-03 03:03:29 +0000] Status=1, isTerminal=NO, Elapsed=00:02.
+	Waiting on BackBoard
+
+[2026-12-03 03:03:30 +0000] Status=2, isTerminal=NO, Elapsed=00:03.
+	Waiting on Data Migration
+		Reason:(null)
+		Migration Elapsed:00:00 seconds
+
+[2026-12-03 03:03:30 +0000] Status=2, isTerminal=NO, Elapsed=00:03.
+	Waiting on Data Migration
+		Reason:Gathering plugins
+		Migration Elapsed:00:00 seconds
+
+[2026-12-03 03:03:30 +0000] Status=2, isTerminal=NO, Elapsed=00:04.
+	Waiting on Data Migration
+		Reason:Running plugin com.apple.MobileContainerManager.ContainerMigrator (ContainerMigrator.migrator, user-agnostic)
+		Migration Elapsed:00:00 seconds
+
+[2026-12-03 03:03:31 +0000] Status=2, isTerminal=NO, Elapsed=00:05.
+	Waiting on Data Migration
+		Reason:Running plugin com.apple.-0LaunchServicesMigrator (00LaunchServicesMigrator.migrator, user-agnostic)
+		Migration Elapsed:00:01 seconds
+
+[2026-12-03 03:03:32 +0000] Status=2, isTerminal=NO, Elapsed=00:06.
+	Waiting on Data Migration
+		Reason:Running plugin com.apple.-0LaunchServicesMigrator (00LaunchServicesMigrator.migrator, user-agnostic)
+		Migration Elapsed:00:02 seconds
+
+[2026-12-03 03:03:33 +0000] Status=2, isTerminal=NO, Elapsed=00:07.
+	Waiting on Data Migration
+		Reason:Running plugin com.apple.-0LaunchServicesMigrator (00LaunchServicesMigrator.migrator, user-agnostic)
+		Migration Elapsed:00:03 seconds
+
+[2026-12-03 03:03:34 +0000] Status=2, isTerminal=NO, Elapsed=00:08.
+	Waiting on Data Migration
+		Reason:Running plugin com.apple.-0LaunchServicesMigrator (00LaunchServicesMigrator.migrator, user-agnostic)
+		Migration Elapsed:00:04 seconds
+
+[2026-12-03 03:03:35 +0000] Status=2, isTerminal=NO, Elapsed=00:09.
+	Waiting on Data Migration
+		Reason:Running plugin com.apple.-0LaunchServicesMigrator (00LaunchServicesMigrator.migrator, user-agnostic)
+		Migration Elapsed:00:05 seconds
+
+[2026-12-03 03:03:36 +0000] Status=2, isTerminal=NO, Elapsed=00:10.
+	Waiting on Data Migration
+		Reason:Running plugin com.apple.-0LaunchServicesMigrator (00LaunchServicesMigrator.migrator, user-agnostic)
+		Migration Elapsed:00:06 seconds
+
+[2026-12-03 03:03:37 +0000] Status=2, isTerminal=NO, Elapsed=00:11.
+	Waiting on Data Migration
+		Reason:Running plugin com.apple.-0LaunchServicesMigrator (00LaunchServicesMigrator.migrator, user-agnostic)
+		Migration Elapsed:00:07 seconds
+
+[2026-12-03 03:03:38 +0000] Status=2, isTerminal=NO, Elapsed=00:12.
+	Waiting on Data Migration
+		Reason:Running plugin com.apple.-0LaunchServicesMigrator (00LaunchServicesMigrator.migrator, user-agnostic)
+		Migration Elapsed:00:08 seconds
+
+[2026-12-03 03:03:39 +0000] Status=2, isTerminal=NO, Elapsed=00:13.
+	Waiting on Data Migration
+		Reason:Running plugin com.apple.-0LaunchServicesMigrator (00LaunchServicesMigrator.migrator, user-agnostic)
+		Migration Elapsed:00:09 seconds
+
+[2026-12-03 03:03:40 +0000] Status=2, isTerminal=NO, Elapsed=00:14.
+	Waiting on Data Migration
+		Reason:Running plugin com.apple.-0LaunchServicesMigrator (00LaunchServicesMigrator.migrator, user-agnostic)
+		Migration Elapsed:00:10 seconds
+
+[2026-12-03 03:03:41 +0000] Status=2, isTerminal=NO, Elapsed=00:15.
+	Waiting on Data Migration
+		Reason:Running plugin com.apple.-0LaunchServicesMigrator (00LaunchServicesMigrator.migrator, user-agnostic)
+		Migration Elapsed:00:11 seconds
+
+[2026-12-03 03:03:42 +0000] Status=2, isTerminal=NO, Elapsed=00:16.
+	Waiting on Data Migration
+		Reason:Running plugin com.apple.-0LaunchServicesMigrator (00LaunchServicesMigrator.migrator, user-agnostic)
+		Migration Elapsed:00:12 seconds
+
+[2026-12-03 03:03:46 +0000] Status=4294967295, isTerminal=YES, Elapsed=00:19.
+	Finished
+
+
+Device support lookup:
+2026-12-03 11:02:41.050 xcodebuild[52045:31202057] Writing error result bundle to /var/folders/4g/3kj79gks54dcz_s1kczm235h0000gn/T/ResultBundle_2026-03-12_11-02-0041.xcresult
+xcodebuild: error: No matching device support package for tools version 27B52

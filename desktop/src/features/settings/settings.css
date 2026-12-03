@@ -21,3 +21,5 @@
 .settings-content h1{font-size:24px}.settings-section h2{font-size:15px}
 .settings-row{min-height:82px}.settings-row strong{font-size:14px}
 [data-theme=dark] .settings-content .settings-primary{background:linear-gradient(#ececf2,#c7c9d5);color:#252630}
+
+.device-invite-result{display:flex;align-items:center;gap:20px;flex-wrap:wrap}.device-invite-result img{border-radius:12px}.device-invite-result>div{display:grid;gap:12px}.device-advanced summary{cursor:pointer;padding:16px 0}.device-advanced h3{margin:24px 0 12px}.scanner-concurrency{width:76px;min-height:36px;padding:6px 10px;border:1px solid var(--seam);border-radius:8px;background:transparent}
