@@ -20,7 +20,6 @@ from smoke_peers import Core, ROOT
 
 
 async def exercise(tmp, source):
-    fallback = source != "available"
     # Deployment uses the standard remote port. Never interact with a real Core.
     with socket.socket() as probe:
         probe.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
@@ -41,7 +40,7 @@ async def exercise(tmp, source):
     release = tmp/'releases'/f'v{version}'
     release.mkdir(parents=True)
     binary = ROOT/'target/debug/cala-core'
-    if not fallback:
+    if source == "available":
         shutil.copyfile(binary, release/asset)
         (release/'SHA256SUMS').write_text('0'*64 + f'  {asset}\n')
     downloads = []
@@ -107,7 +106,7 @@ async def exercise(tmp, source):
         raise AssertionError('SSH peer did not reconnect')
     try:
         await asyncio.to_thread(book.start)
-        if not fallback:
+        if source == "available":
             rejected = await request('/v1/peers/ssh', {'target':'fixture'}, None, 400)
             assert 'Checksum mismatch' in rejected['error']
             assert not (home/'.cala/bin/cala-core').exists() and not uploads
@@ -115,13 +114,21 @@ async def exercise(tmp, source):
                 digest = hashlib.file_digest(stream, 'sha256').hexdigest()
             (release/'SHA256SUMS').write_text(f'{digest}  {asset}\n')
             downloads.clear()
+        else:
+            rejected = await request('/v1/peers/ssh', {'target':'fixture'}, None, 400)
+            error = 'Failed to download SHA256SUMS' if source else 'no download URL is configured'
+            assert error in rejected['error'], rejected
+            assert not (home/'.cala/bin/cala-core').exists() and not uploads
+            # An already installed Core can be paired without a release source.
+            (home/'.cala/bin').mkdir(parents=True, exist_ok=True)
+            shutil.copy2(binary, home/'.cala/bin/cala-core')
         peer = await request('/v1/peers/ssh', {'target': 'fixture'})
         assert (home/'.cala/bin/cala-core').is_file()
         expected = [f'/v{version}/SHA256SUMS'] if source else []
-        if not fallback:
+        if source == "available":
             expected.append(f'/v{version}/{asset}')
         assert downloads == expected, downloads
-        assert uploads == ([binary.stat().st_size] if fallback else []), uploads
+        assert not uploads, uploads
         host = peer['host_id']
         await online(host)
         prefix = '/v1/hosts/'+host
@@ -151,7 +158,7 @@ async def exercise(tmp, source):
             await asyncio.sleep(.1)
         assert (await request(path))['status'] == 'completed'
         again = await request('/v1/peers/ssh', {'target':'fixture'})
-        assert downloads == expected
+        assert downloads == expected and not uploads
         assert again['device_id'] == peer['device_id']
         await request(f'/v1/peers/{host}', None, None, 200, 'DELETE')
         assert (await request('/v1/peers'))['peers'] == []
