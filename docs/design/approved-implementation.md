@@ -1,9 +1,11 @@
 # 已确认设计与当前实现
 
-更新：2026-11-30。桌面加载与 Web 预览使用同一份构建；入口为 `workspace/preview.html`。
+更新：2026-12-03。桌面加载与 Web 预览使用同一份构建；入口为 `workspace/preview.html`。
 
 | 页面／组件 | 定稿 | 实现 |
 | --- | --- | --- |
+| 桌面顶部 ⌘K | [搜索与创建](proposals/desktop-core-flow/04-command-search-create.png) | 精确匹配优先打开；新诉求在当前项目创建 Topic。 |
+| Duo 底部 Go To | [agy 分层面板](proposals/duo-outer-navigation/go-to-input-agy.png) | 搜索胶囊贴近键盘，结果和新建 Topic 在上方独立卡片。 |
 | 连续侧栏／顶栏、Quiet Tide 材质 | [全局](references/quiet-tide-approved.png) | `materials.css`，背景只承托界面；手写 Cala，正文等宽 |
 | 三阶段整列玻璃 | [B 版](references/kanban-approved.png) | `TopicBoard.tsx`；蓝紫 Working、暖橙 Needs You、绿色 Done |
 | Topic／Task 卡片 | [卡片](references/topic-cards-approved.png) | 所有 Topic 复用折叠卡片，Task 状态、打开 Session、添加 Task；移除旧 Demo 大卡分支 |
@@ -15,6 +17,10 @@
 | User 连接／Device | [定稿](references/user-device-approved.png) | `ConnectionsPage.tsx`、`DevicesPage.tsx`；分组玻璃列表、状态和实际配置操作 |
 | Space 设置 | [定稿](concepts/space-project-v2.png) | 独立设置页面，名称／图标、全部或部分继承连接；无默认 Agent |
 | 分组／表情／指标 | 之前通过的功能设计 | 共用玻璃弹窗／Base UI 浮层，保留拖动和右键分组、表情搜索、指标开关 |
+
+## Radar（2026-12-01 确认并实现）
+
+[手动审核设计稿](references/radar-manual-approved.png)：问题与反馈分栏，关键词检索、状态筛选，双列表下滑自动加载；手动／自动执行与运行／暂停独立。手动创建 Topic，自动模式执行新发现，历史待处理项保留。沿用现有 Logo 和全局栏，图中示例数据不充当真实信息。
 
 ## 以较晚确认的决定为准
 
@@ -35,3 +41,92 @@
 - 新建 Project 实际保存默认 provider、model、Worktree；User／Device／Space 设置实际打开。
 
 截图保存在 `workspace/approved-*-web.png` 与 `workspace/approved-*-desktop.png`。
+
+Radar 验收：Web 预览验证关键词检索、双列表跨页自动加载、手动/自动切换、来源弹窗及浅深色；桌面连接隔离 Host 验证真实查询、归档、恢复及 Create Topic 返回看板。分页 SQL 测试覆盖插入期间游标稳定、项目隔离、正文搜索和 Topic 状态。第三方来源真实账号授权与采集不在本轮验收范围。
+
+## Unified settings and Radar sources · 2026-12-01
+
+- Settings always exposes Projects; project context menus locate the same settings page. General / Agent / Notifications share one form state. Radar is a separate workspace page with an entry in project settings and the project context menu.
+- Board and Session use React Activity to preserve UI state when settings are open.
+- Radar sources use one Base UI dialog: searchable list, platform chooser, platform-specific form, source detail and removal confirmation. Back preserves the current form; saved mailbox selection and new connection are separate states. Add returns directly to the list.
+- Shared Web and desktop verification: settings navigation, project tabs, Host save; source add, pause, detail and remove. Live Google/IMAP account authorization remains dependent on user credentials and was not performed.
+
+### Radar 操作语义（2026-12-01）
+
+已采用 [操作区设计稿](proposals/settings-radar/05-radar-controls.png)：Radar 运行状态、暂停/恢复及来源位于第一行；新发现的问题使用手动/自动启动 Topic 选项。刷新列表位于反馈搜索旁，仅重读已有数据，不触发 Scanner。保持现有五个状态分类。桌面/Web 共用组件与构建，Web 已验证暂停、恢复、刷新、模式切换。
+
+## 2026-12-01 · Provider usage, native context, and voice input
+
+- Shared desktop/Web UI reads `/v1/providers/usage` on entering device model connections; quotas remain separate per window and executor. Token and cost completeness are rendered independently.
+- Session composer reads native `context_usage` (uses Core's `remaining_percent` unchanged), and supports Antigravity in the existing Agent picker. Permissions and Steer availability still follow Agent capabilities.
+- Voice input runs multilingual `onnx-community/whisper-base` q8 locally through Transformers.js in a dedicated Worker. First use downloads model/runtime assets; browser caches are reused. Audio never goes to a transcription service. Stop appends text to the current draft; cancel/close releases microphone and worker. Recording is capped at two minutes per clip.
+- Validation: TypeScript and shared preview build pass. Web verified quota windows, context 89% from 32k/200k, model download/initialization, and cancel. Real Worker transcribed the public Transformers.js JFK WAV correctly: “And so my fellow Americans ask not what your country can do for you, ask what you can do for your country.” Temporary test page removed.
+- Remaining acceptance: actual microphone capture (test browser waits for permission without a controllable prompt), desktop UI runtime (native automation timed out), and Chinese speech accuracy. Desktop and Web use the same rebuilt preview artifact.
+
+## 2026-12-01 · Explicit voice installation settings
+
+Approved [Voice settings concept](proposals/voice-input/settings-flow-v2.png) implemented in shared components. Settings → Voice input manages Whisper Base installation, cancellation/retry, microphone selection and test playback/transcript. Missing Session resources route here; returning preserves the draft. No model/runtime fetch before Install; only size metadata is queried. Recording loads exclusively from a checked resource cache, including ONNX runtime assets. No automatic microphone activation after installation. Download progress displays actual received bytes with an indeterminate bar, rather than an invented total percentage. Model size comes from the remote file manifest.
+
+Validation: TypeScript, shared preview/raised builds and diff checks pass. Web verified entry, cancel/retry, completed installation, persistence across reload, return with unchanged Session draft, and both themes. A fresh Worker initialized entirely from cache and transcribed the public JFK sample successfully. Test harness and sample removed. Desktop actual window opened the shared voice settings and displayed the real model size; automation intermittently failed with noWindowsAvailable, so desktop installation/recording are not marked passed. Browser live microphone capture remained at permission wait and was canceled; real microphone waveform and playback still need live-device acceptance. Apple Speech is not implemented or advertised.
+
+## Settings information architecture — 2026-12-02
+
+Approved organization follows input → work organization → execution → delivery.
+- General owns appearance, language, send mode, and Voice input entry.
+- Resources: Connections (messaging accounts), Devices (pairing and access), Providers (execution-host-scoped subscription/API connections).
+- Workspace: Space and Projects. Project tabs: General, Radar, Execution, Channels. Worktree, default Agent/Provider/model and Commander belong to Execution.
+- Radar settings contains collection controls and policy. Feedback browsing is a separate work view, reachable through the project Radar action or Open Radar; Settings returns to that project's Radar configuration.
+- Provider source tabs filter accounts without conflating Agent executors with model connections. Credentials remain device-owned; device selection scopes all provider requests.
+
+## 2026-12-02 · Backend contract gap adaptation
+
+Approved [management concept](references/api-gap-management-approved.png): preserve navigation; device pairing invitations, Topic archive/restore, project account fallback. Shared components also expose GitHub Radar repositories, scanner concurrency, Codex account ordering, Topic rename/start, creation attachments, and Task fallback policy. Provider login lifecycle refreshes accounts and quota views. Session renders browser artifacts and binary PDFs; native localhost navigation uses Core port-preview tickets and closes the listener with the tab.
+
+Validation: shared TypeScript/build and 24 automated tests passed. Web exercised rename, archive/restore and pairing QR generation. Desktop exercised real scanner settings, native browser port-preview with preserved URL path, and an actual PDF rendered by Chromium. Closing the browser tab released its listener. An isolated real Core verified attachment upload, Topic/Task attachments, rename, archive/restore and project/Task fallback policies, without starting an Agent.
+
+Limits: the installed Core predates GitHub scanner support; live GitHub collection, external account login and cross-device pairing/failover remain integration checks. The Xcode upgrade remains paused at the user's request. Session history now shares one incremental cursor per executor and renders older content in batches of 40; initial cold-load still consumes the host event stream because the API has no Task-scoped history query. Desktop and browser artifacts are synchronized.
+
+## 2026-12-02 · Project-scoped archive navigation
+
+Approved [archive flow](references/project-archive-approved.png). Board order is Needs You → Working → Done. Board content header contains scope name and Base UI overflow menu → Archived. Archive opens in the main region with scope breadcrumb, Back to board, search and Restore; it is not a global toolbar button or sidebar destination. Changing sidebar project retains archive mode, updates scope and clears search. All Projects shows each Topic's project. Archive dates display only when supplied by Core; no fabricated dates.
+
+Validation: TypeScript and shared Web/desktop build pass. Web verified project archive, other-project empty state, All Projects attribution, search/no-match, restore, and persistent sidebar selection. Desktop window automation timed out twice this turn, so this navigation's desktop runtime verification remains open; shared desktop artifact was rebuilt.
+
+
+## 2026-12-02 · Cala 手机工作区
+
+沿用[已批准的 Codex 概念稿](references/cala-mobile-approved.png)。[补充设计参考](references/cala-mobile-navigation.png)呈现后续确认的项目列表、项目快速切换和横屏 Session。
+
+- 底部保留 Needs You 和 Projects。Needs You 汇总当前 Space 的待处理请求，直接定位对应 Session 中的请求。Working 可展开查看进行中的任务。
+- Projects 先列出项目及 Needs You / Working 的 Topic 数量。进入项目后切换三个阶段，点标题快速换项目，返回保留列表滚动。设置从列表右上角进入；项目归档在看板菜单中。
+- 手机 Session 铺满页面，复用对话、审批、补充消息、停止及恢复操作。每个 Task 对应一个 Session，Context 数字表示已用百分比。
+- Web 演示参数为 `workspace/preview.html?layout=mobile`。连接真实 Core 使用[手机配对入口](../api.md#手机浏览器工作区)。手机、桌面与演示共用前端构建。
+- 视口按 [WebKit 公布的 iPhone Duo Safari 尺寸](https://webkit.org/blog/18486/webkit-features-for-safari-27-1/#viewport-sizes)验收。外屏 382×580–618 及 594×368–406，内屏 669×867–902 及 951×585–620，并覆盖分屏窗口 385×571–609。尺寸均为 CSS 像素。
+
+**Web 与折叠布局**：Chrome 用 WebKit 公布的视口验证内外屏、横竖屏和分屏尺寸，并覆盖 320px。验证触摸操作、项目快切、浅深色、模拟安全区与 272px 键盘可视区、改尺寸时保留会话及草稿、返回保留项目列表滚动。
+
+**Core 与桌面**：隔离 Core + 测试 Agent 验证设备配对及撤销、同一 Task 的多个待处理请求、审批、问答、派发、停止和恢复。Electron 验证三阶段看板、打开和关闭 Session、手机与 Core 两种邀请二维码。TypeScript、Core 构建、两份前端产物和 24 项现有桌面测试通过。
+
+**待验收**：iPhone Duo 实机 Safari、系统键盘和公网 HTTPS 入口。
+
+
+## 2026-12-02 · Duo 展开工作区
+
+用户确认[展开设计](proposals/duo-expanded/concept-v1.png)后实现；替代此前展开内屏仍居中单列的方向。外屏保留手机导航，内屏按容器宽度恢复三列看板和会话／工具并排，较窄内屏使用导航抽屉。复用现有 TopicBoard、SessionPage、SessionTools 与数据层，触摸区域独立于布局宽度。
+
+折叠保留 Session、草稿、文件标签及滚动位置；长标题与键盘弹起可同时使用。Web 与 Electron 共用产物已重建，24 项现有测试及真实 Core、Electron 和 Chrome 视口回归通过。完整检查与实际截图见[验收记录](proposals/duo-expanded/README.md#implementation-and-verification--2026-12-02)。尚未进行 Duo 实机 Safari 验收。
+
+## 2026-12-02 · iOS App 入口
+
+用户明确要求以已安装 App 验收后，新增轻量 UIKit/WKWebView 工程，内置原共享界面，原生层负责配对、钥匙串和网络连接。沿用已有配对与工作区设计。Duo 模拟器已完成初始化，原生集成测试和完整 App UI 验收通过，覆盖配对恢复、审批、新建任务和旋转时保留草稿。物理设备仍待验收。详见 [iOS 验收记录](../../ios/ACCEPTANCE.md)。
+
+
+## 2026-12-03 · iOS App 交互验收
+
+按用户授权补充 XCTest UI 测试。已验证 Needs You 直达 Session、审批完成、重启恢复连接、项目列表进入看板并派发任务，以及 Duo 实际折叠/展开和旋转时保持 Session 草稿。原生短键盘附件栏现在也参与 visualViewport 避让；共享桌面和浏览器构建同步生成。完整屏幕键盘回答问题流程与系统初始化状态的最终结果以 [iOS 验收记录](../../ios/ACCEPTANCE.md) 为准，不把连接层测试代替 UI 验收。
+
+## 2026-12-03 · 桌面主流程
+
+按[确认稿](proposals/desktop-core-flow/README.md)实现。全屏桌面从顶栏或 ⌘K 聚焦同一个搜索框。输入已有项目、Topic 或 Task 的全名时，回车打开精确匹配项。输入新诉求，默认回车创建并启动 Topic，直接进入 Session。方向键可改选，创建选项仍可打开完整表单。
+
+待办动作紧跟 Task 标题，直接定位到对应请求或失败记录。收到执行机响应后，在原请求位置显示回执。Session 展开时看板保持原位，收回保留工具，关闭后焦点回到触发的 Task。任务已移列时，焦点跟随该 Task。

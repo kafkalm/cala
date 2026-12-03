@@ -12,7 +12,7 @@ function openWorkspace() {
     backgroundColor: '#101720',
     webPreferences: {preload:path.join(__dirname,"feishu-preload.cjs"), sandbox: true, contextIsolation: true, nodeIntegration: false, webviewTag: true}
   });
-  window.webContents.setWindowOpenHandler(() => ({action: 'deny'}));
+  window.webContents.setWindowOpenHandler(({url}) => {if(/^https?:/.test(url))void require('electron').shell.openExternal(url);return {action:'deny'};});
   window.webContents.on('will-navigate', event => event.preventDefault());
   window.webContents.on('did-attach-webview', (_event, guest) => {
     guest.setWindowOpenHandler(({url}) => {

@@ -54,6 +54,34 @@ fn required(s: &str) -> Result<()> {
 }
 
 pub fn router(app: Arc<App>) -> Router {
+    let mut mobile = Router::new();
+    if let Some(path) = std::env::var_os("CALA_MOBILE_HTML").filter(|path| !path.is_empty()) {
+        let path = PathBuf::from(path);
+        mobile = mobile.route(
+            "/mobile",
+            get(move || {
+                let path = path.clone();
+                async move {
+                    match tokio::fs::read(path).await {
+                        Ok(html) => (
+                            [
+                                ("content-type", "text/html; charset=utf-8"),
+                                ("cache-control", "no-store"),
+                                ("referrer-policy", "no-referrer"),
+                                ("x-frame-options", "DENY"),
+                            ],
+                            html,
+                        )
+                            .into_response(),
+                        Err(error) => {
+                            eprintln!("Cala mobile preview: {error}");
+                            StatusCode::SERVICE_UNAVAILABLE.into_response()
+                        }
+                    }
+                }
+            }),
+        );
+    }
     Router::new()
         .route(
             "/v1/connectors/feishu/setup",
@@ -218,6 +246,7 @@ pub fn router(app: Arc<App>) -> Router {
         )
         .merge(peers::routes(app.clone()))
         .merge(pairing::routes(app.clone()))
+        .merge(mobile)
         .layer(DefaultBodyLimit::max(128 * 1024))
         .with_state(app)
 }

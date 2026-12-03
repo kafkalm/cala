@@ -1,16 +1,25 @@
+import {rememberPosition,restorePosition,savedPosition,type ReadingPosition} from '../../api/mobileReadingPosition';
+import {nativeMobile} from '../../api/mobileHost';
+import {projectSnapshot,readWorkspace,saveWorkspace,scopedKey} from '../../api/mobileCache';
+import {GoTo,type Destination} from '../navigation/GoTo';
+import {TopicActions,TopicArchive,BoardContext} from '../topics/TopicActions';
+import {CreationAttachments,useCreationAttachments} from '../topics/CreationAttachments';
+import {RadarPage} from '../projects/RadarPage';
+import {mergeWorkspace,workspaceKey,workspaceRef} from '../../api/workspaceSnapshot';
 import {TopicExecutionCard,type ExecutionMetrics,type ExecutionTask,type ExecutionDevice} from '../topics/TopicExecutionCard';
 import {SessionMessaging} from '../session/SessionMessaging';
 import {Modal} from '../../ui/Modal';
-import React,{useEffect,useRef,useState} from 'react';
+import React,{Activity,useCallback,useEffect,useLayoutEffect,useRef,useState} from 'react';
 import {WorkspaceSettings} from '../settings/WorkspaceSettings';
-import {Plus,Settings2,Layers, X, PanelLeftOpen, FolderOpen, Search} from 'lucide-react';
+import {Settings2,Layers,X,Search} from 'lucide-react';
 import {sessionMotion} from '../../ui/sessionMotion';
 import {SessionPage,sessionTasks} from '../session/SessionPage';
 import type {SessionTask} from '../session/transcript';
 import {AgentPicker,type AgentSelection} from '../topics/AgentPicker';
-import {TopicCreateDialog,type TopicProject} from '../topics/TopicCreateDialog';
+import {TopicCreateDialog,titleFromPrompt,type CreatedTopic,type TopicProject} from '../topics/TopicCreateDialog';
 import {TopicBoard} from '../topics/TopicBoard';
-import type {Topic as BoardCard} from '../topics/topic';
+import {boardStage,type Topic as BoardCard} from '../topics/topic';
+import type {SessionRequestData} from '../session/SessionRequest';
 import {WorkspaceMonitor,type PendingTask} from '../monitor/WorkspaceMonitor';
 import {EmojiPicker} from '../projects/EmojiPicker';
 import {ChoicePicker} from '../../ui/ChoicePicker';
@@ -18,27 +27,40 @@ import {useAppearance} from '../../useAppearance';
 import {ProjectNavigation} from '../projects/ProjectNavigation';
 import type {NamedProject} from '../projects/useProjects';
 import {previewWorkspace} from '../../api/previewWorkspace';
+import {newId} from '../../ui/newId';
 import type {Agent} from '../projects/ProjectSetup';
+import {MobileAttention,MobileCreate,MobileDock,MobileNavigation,MobileProjects,MobileWorkspaceHeader,useMobileLayout,type MobilePending,type MobileTab} from './MobileWorkspace';
 
 type Named={id:string;name:string};
 type Space=Named & {icon?:string;inspiration_id:string; feishu_account:string;feishu_connections?:string[]|null;slack_connections?:string[]|null};
 type Task=ExecutionTask;
-type Snapshot={snapshot_at?:number;projects:TopicProject[];topics:{id:string;project_id:string;title:string;status:TopicStatus;presentation?:BoardCard;timing?:ExecutionMetrics['timing'];usage?:ExecutionMetrics['usage'];device?:ExecutionDevice}[];tasks:Task[]};
+type Snapshot={requests?: (SessionRequestData & {task_id:string;status:string})[];unavailable?:{host_id:string;name:string;state:string}[];snapshot_at?:number;projects:TopicProject[];topics:{id:string;project_id:string;title:string;status:TopicStatus;hostId?:string;snapshot_at?:number;presentation?:BoardCard;timing?:ExecutionMetrics['timing'];usage?:ExecutionMetrics['usage'];device?:ExecutionDevice}[];tasks:Task[]};
 declare global { interface Window {calaSpaces?: <T>(action:string,args?:unknown)=>Promise<T>} }
 function host<T>(op:string,args?:unknown){return window.calaSpaces ? window.calaSpaces<T>(op,args) : previewWorkspace<T>(op,args);}
 type TopicStatus='working'|'needs_you'|'done'|'archived';
+function approvalTitle(detail:unknown){
+  if(!detail||typeof detail!=='object')return;
+  const {reason,toolCall,tool_name,command}=detail as {reason?:string;toolCall?:{title?:string};tool_name?:string;command?:string};
+  return [reason,toolCall?.title,tool_name,command].find(value=>typeof value==='string'&&value);
+}
 const boardLane={working:'EXECUTING',needs_you:'HITL',done:'SHIPPED'} as const;
 
 export function SpaceWorkspace(){
   const [spaces,setSpaces]=useState<Space[]>([]);
-  const [active,setActive]=useState(()=>localStorage.getItem('cala.activeSpace')||'personal');
+  const [active,setActive]=useState(()=>localStorage.getItem(scopedKey('cala.activeSpace'))||'personal');
   const [error,setError]=useState('');
   async function load(){
-    try {const list=await host<Space[]>('spaces');setSpaces(list);setError('');}
+    const scope=nativeMobile?.scope;
+    try {const list=await host<Space[]>('spaces');setSpaces(list);setError('');
+      if(scope)void saveWorkspace('spaces',list.map(({id,name,icon,inspiration_id})=>({id,name,icon,inspiration_id})),scope).catch(()=>{});
+    }
     catch(e){setError(String(e));}
   }
-  useEffect(()=>{void load()},[]);
-  function select(id:string){localStorage.setItem('cala.activeSpace',id);setActive(id);}
+  useEffect(()=>{let mounted=true;
+    if(nativeMobile?.scope)void readWorkspace<Space[]>('spaces').then(cached=>{if(mounted&&cached)setSpaces(current=>current.length?current:cached)}).catch(()=>{});
+    void load();return ()=>{mounted=false}
+  },[]);
+  function select(id:string){localStorage.setItem(scopedKey('cala.activeSpace'),id);setActive(id);}
   const space=spaces.find(s=>s.id===active)||spaces[0];
   if(!space)return <main className="p-8">{error?<><p role="alert">无法连接 Cala Core · {error}</p><button onClick={load}>重试</button></>:'正在加载 Space…'}</main>;
   return <SessionMessaging api={host}><Board key={space.id} {...{space,spaces,select}} reload={load}/></SessionMessaging>;
@@ -48,57 +70,186 @@ function Board({space,spaces,select,reload}:{space:Space;spaces:Space[];select:(
   const appearance=useAppearance();
   const {t}=appearance;
   const [settingsProject,setSettingsProject]=useState('');
-  const [mobile,setMobile]=useState(()=>window.matchMedia('(width < 768px)').matches);
-  const [scope,setScope]=useState('ALL'),[view,setView]=useState('KANBAN'),[expanded,setExpanded]=useState(()=>!window.matchMedia('(width < 768px)').matches);
-  const menuTrigger=useRef<HTMLButtonElement>(null);
-  useEffect(()=>{const media=window.matchMedia('(width < 768px)');const change=()=>{setMobile(media.matches);setExpanded(!media.matches)};media.addEventListener('change',change);return()=>media.removeEventListener('change',change)},[]);
-  useEffect(()=>{if(!mobile||!expanded)return;const sidebar=document.getElementById('project-nav')!;sidebar.querySelector<HTMLButtonElement>('.project-toggle')?.focus();
-    const key=(e:KeyboardEvent)=>{if(document.querySelector('.base-dialog,[data-base-ui-portal] [data-open]'))return;if(e.key==='Escape'){e.preventDefault();setExpanded(false)}if(e.key==='Tab'){const items=Array.from(sidebar.querySelectorAll<HTMLElement>('button:not(:disabled),input:not(:disabled),[tabindex="0"]')).filter(el=>el.getClientRects().length);const first=items[0],last=items.at(-1);if(e.shiftKey&&document.activeElement===first){e.preventDefault();last?.focus()}else if(!e.shiftKey&&document.activeElement===last){e.preventDefault();first?.focus()}}};
-    document.addEventListener('keydown',key);return()=>{document.removeEventListener('keydown',key);menuTrigger.current?.focus()};
-  },[mobile,expanded]);
+  const [goTo,setGoTo]=useState(false),[located,setLocated]=useState('');
+  const [createProject,setCreateProject]=useState<string>();
+  const {mobile,ref:workspace}=useMobileLayout();
+  const routeKey=scopedKey('route.'+space.id);
+  const [route]=useState(()=>nativeMobile?.scope?JSON.parse(localStorage.getItem(routeKey)||'{}'):{});
+  const [scope,setScope]=useState(route.scope||'ALL'),[view,setView]=useState('KANBAN'),[expanded,setExpanded]=useState(true);
+  const [mobileTab,setMobileTab]=useState<MobileTab>(route.mobileTab||'attention');
+  const [mobileProject,setMobileProject]=useState(route.mobileProject||'');
+  const [telemetry,setTelemetry]=useState<{total_tokens:number|null;complete:boolean;output_tokens_per_second:number|null}>();
+  const [lastSync,setLastSync]=useState<number>();
   const [snapshot,setSnapshot]=useState<Snapshot>(),[error,setError]=useState('');
   const [editor,setEditor]=useState(''),[input,setInput]=useState(''),[busy,setBusy]=useState(false);
   const [icon,setIcon]=useState('🏝️');
   const [taskAgent,setTaskAgent]=useState<AgentSelection>({agent:'codex'});
   const [accounts,setAccounts]=useState<Named[]>([]);
-  const [activeTask,setActiveTask]=useState('');
-  const [attentionVisit,setAttentionVisit]=useState(0);
-  const [executionHost,setExecutionHost]=useState('');
-  const [topic,setTopic]=useState(''),[lane,setLane]=useState('EXECUTING');
-  const [defaults,setDefaults]=useState<Record<string,Agent>>(()=>JSON.parse(localStorage.getItem('cala.projectAgents.'+(window.calaSpaces ? '' : 'preview.')+space.id)||'{}'));
-  const nav=useRef<HTMLButtonElement>(null),revision=useRef(0);
-  async function refresh(){
-    const version=++revision.current;
-    const snap=await host<Snapshot>(executionHost?'deviceSnapshot':'snapshot',{id:space.id,hostId:executionHost});
-    if(version===revision.current)setSnapshot(snap);
+  const [activeTask,setActiveTask]=useState(route.activeTask||'');
+  const returnScroll=useRef<{node:HTMLElement;top:number;left:number}[]>([]);
+  const returnFocus=useRef<{trigger?:HTMLElement;task?:string}>(null);
+  const sessionReading=useRef(new Map<string,ReadingPosition>());
+  const quickSubmission=useRef<{project:string;prompt:string;key:string}>(null);
+  function rememberWorkspaceScroll(){
+    if(activeTask)return;
+    returnScroll.current=Array.from(workspace.current?.querySelectorAll<HTMLElement>('.stage-cards,.stage-grid,.cala-mobile-list')||[])
+      .map(node=>({node,top:node.scrollTop,left:node.scrollLeft}));
   }
+  useLayoutEffect(()=>{
+    if(activeTask)return;
+    for(const {node,top,left} of returnScroll.current){node.scrollTop=top;node.scrollLeft=left}
+    returnScroll.current=[];
+    const previous=returnFocus.current;
+    returnFocus.current=null;
+    if(mobile||!previous)return;
+    const frame=requestAnimationFrame(()=>{
+      if(previous.trigger?.getClientRects().length){previous.trigger.focus({preventScroll:true});return}
+      if(!previous.task)return;
+      const task=workspace.current?.querySelector<HTMLButtonElement>('[data-board-task="'+CSS.escape(previous.task)+'"]');
+      if(!task)return;
+      const card=task.closest('details');
+      if(card)card.open=true;
+      task.scrollIntoView({block:'nearest',inline:'nearest'});
+      task.focus({preventScroll:true});
+    });
+    return ()=>cancelAnimationFrame(frame);
+  },[activeTask]);
+  const [attentionVisit,setAttentionVisit]=useState(0);
+  const [attentionRequest,setAttentionRequest]=useState<string>();
+  const [executionHost,setExecutionHost]=useState('');
+  const [topic,setTopic]=useState(route.topic||''),[lane,setLane]=useState(route.lane||'HITL');
+  const [defaults,setDefaults]=useState<Record<string,Agent>>(()=>JSON.parse(localStorage.getItem('cala.projectAgents.'+(window.calaSpaces ? '' : 'preview.')+space.id)||'{}'));
+  const ready=Boolean(snapshot);
+  useLayoutEffect(()=>{
+    if(!nativeMobile?.scope||!ready||activeTask)return;
+    const nodes=Array.from(workspace.current?.querySelectorAll<HTMLElement>('.cala-mobile-list,.stage-cards')||[]).filter(n=>n.clientHeight);
+    const cleanup=nodes.map(node=>{
+      const key='scroll.'+space.id+'.'+(node.closest('[data-stage]')?scope+'.'+node.closest<HTMLElement>('[data-stage]')?.dataset.stage:node.className);
+      const saved=savedPosition(key);
+      if(saved)restorePosition(node,saved);
+      const save=()=>rememberPosition(node,key);
+      node.addEventListener('scrollend',save);
+      return ()=>node.removeEventListener('scrollend',save);
+    });
+    return ()=>cleanup.forEach(remove=>remove());
+  },[ready,space.id,mobile,activeTask,mobileProject,mobileTab,scope,lane]);
+  const nav=useRef<HTMLButtonElement>(null),revision=useRef(0);
   useEffect(()=>{
-    const poll=()=>refresh().catch(e=>setError(String(e)));
-    void poll();const timer=setInterval(poll,3500);
-    return ()=>{revision.current++;clearInterval(timer)};
-  },[executionHost]);
-  function edit(mode:string,value=''){setInput(value);setIcon('🏝️');setError('');setEditor(mode);}
+    if(nativeMobile?.scope)localStorage.setItem(routeKey,JSON.stringify({mobileTab,mobileProject,scope,topic,activeTask,lane}));
+  },[routeKey,mobileTab,mobileProject,scope,topic,activeTask,lane]);
+  useEffect(()=>{let mounted=true;
+    if(nativeMobile?.scope)void readWorkspace<Snapshot>('board.'+space.id).then(cached=>{
+      if(mounted&&cached){setSnapshot(current=>current||cached);setLastSync(current=>current??cached.snapshot_at)}
+    }).catch(()=>{});
+    return ()=>{mounted=false};
+  },[space.id]);
+  async function refresh(){
+    const pairing=nativeMobile?.scope;
+    const version=++revision.current;
+    const [local,workspace]=await Promise.all([host<Snapshot>('snapshot',{id:space.id}),host<{hosts:any[]}>('workspaceSnapshot')]);
+    const snap:Snapshot=mergeWorkspace(local,workspace.hosts,space.id);
+    if(version===revision.current){
+      setSnapshot(snap);setLastSync(Date.now());
+      if(pairing){
+        setMobileProject((id:string)=>id&&!snap.projects.some(p=>p.id===id)?'':id);
+        setActiveTask((id:string)=>id&&!snap.tasks.some(t=>t.id===id)?'':id);
+      }
+      if(pairing)void saveWorkspace('board.'+space.id,projectSnapshot(snap),pairing).catch(()=>{});
+    }
+    if(mobile)return;
+    const start=new Date();start.setHours(0,0,0,0);const end=new Date(start);end.setDate(end.getDate()+1);
+    const project=scope==='ALL'?undefined:workspaceRef(scope==='INSPIRATION'?space.inspiration_id:scope);
+    const entries=workspace.hosts.length?workspace.hosts:[{peer:{path:'local',host_id:''},snapshot:local,stale:false}];
+    const relevant=entries.filter((entry:any)=>project?(entry.peer.path==='local'?'':entry.peer.host_id)===project.hostId:!entry.snapshot||entry.snapshot.projects.some((p:any)=>p.space_id===space.id));
+    const readings=await Promise.all(relevant.map(async(entry:any)=>{if(entry.stale||!entry.snapshot)return null;try{return await host<{total_tokens:number|null;complete:boolean;output_tokens_per_second:number|null}>('monitor',{space:space.id,hostId:entry.peer.path==='local'?'':entry.peer.host_id,from_ms:start.getTime(),to_ms:end.getTime(),project_id:project?.id})}catch{return null}}));
+    if(version===revision.current){const known=readings.filter(r=>r?.total_tokens!=null);setTelemetry({total_tokens:known.length?known.reduce((n,r)=>n+r!.total_tokens!,0):null,complete:readings.length>0&&readings.every(r=>r?.complete),output_tokens_per_second:readings.length===1?readings[0]?.output_tokens_per_second??null:null})}
+  }
+  const pollError=useRef('');
+  useEffect(()=>{
+    let stopped=false,running=false,delay=3500,timer:ReturnType<typeof setTimeout>;
+    async function poll(){
+      clearTimeout(timer);
+      if(stopped||running||document.hidden)return;
+      running=true;
+      try{await refresh();if(!stopped)setError(current=>current===pollError.current?'':current);delay=3500}
+      catch(e){if(!stopped){pollError.current=String(e);setError(pollError.current)}delay=Math.min(30000,delay*2)}
+      finally{running=false;if(!stopped)timer=setTimeout(poll,delay)}
+    }
+    void poll();document.addEventListener('visibilitychange',poll);window.addEventListener('online',poll);
+    return ()=>{stopped=true;revision.current++;clearTimeout(timer);document.removeEventListener('visibilitychange',poll);window.removeEventListener('online',poll)};
+
+  },[scope,mobile]);
+  const creationAttachments=useCreationAttachments(host,executionHost);
+  function edit(mode:string,value=''){if(mode==='topic'||mode==='task')rememberWorkspaceScroll();setCreateProject(undefined);setInput(value);creationAttachments.setFiles([]);setIcon('🏝️');setError('');setEditor(mode);}
   async function submit(e:React.FormEvent<HTMLFormElement>){
     e.preventDefault();if(busy)return;
-    const data=new FormData(e.currentTarget),name=input.trim();
+    const name=input.trim();
     setBusy(true);setError('');
     try{
       if(editor==='space'){
         const created=await host<Space>('createSpace',{name,icon});await reload();select(created.id);
       }else if(editor==='task'){
-        const created=await host<SessionTask>('task',{hostId:executionHost,topic_id:topic,title:Array.from(name.split('\n')[0]).slice(0,64).join(''),prompt:name,...taskAgent});
+        const attachments=await creationAttachments.upload();
+        const created=await host<SessionTask>('task',{attachments,hostId:executionHost,topic_id:workspaceRef(topic).id,title:Array.from(name.split('\n')[0]).slice(0,64).join(''),prompt:name,...taskAgent});
         if(window.calaSpaces)await host('run',{id:created.id,hostId:executionHost});
-        setActiveTask(created.id);await refresh();
+        setActiveTask(workspaceKey(executionHost,created.id));await refresh();
       }
       setEditor('');
     }catch(e){setError(String(e));}finally{setBusy(false);}
   }
   const projects=snapshot?.projects||[],topics=snapshot?.topics||[],tasks=snapshot?.tasks||[];
+  const tasksByTopic=new Map<string,ExecutionTask[]>();
+  for(const task of tasks){
+    const group=tasksByTopic.get(task.topic_id);
+    if(group)group.push(task);
+    else tasksByTopic.set(task.topic_id,[task]);
+  }
+  const sessionApi=useCallback(<T,>(op:string,args?:unknown)=>host<T>(op,{...(args as object),hostId:executionHost}),[executionHost]);
   const selected=topics.find(t=>t.id===topic);
-  const selectedTask=selected?sessionTasks(selected,tasks.filter(k=>k.topic_id===selected.id),t).find(k=>k.id===activeTask):undefined;
-  function openTask(topicId:string,taskId:string){sessionMotion(()=>{setTopic(topicId);setActiveTask(taskId)},'open')}
+  const selectedTask=selected?sessionTasks(selected,tasksByTopic.get(selected.id)||[],t).find(k=>k.id===activeTask):undefined;
+  function openTask(topicId:string,taskId:string,attention=false,requestId?:string,trigger?:HTMLElement){
+    rememberWorkspaceScroll();
+    if(trigger)returnFocus.current={trigger,task:taskId};
+    else if(!activeTask)returnFocus.current={task:taskId};
+    sessionMotion(()=>{
+      setTopic(topicId);setExecutionHost(workspaceRef(topicId).hostId);setActiveTask(taskId);
+      setAttentionRequest(requestId);setAttentionVisit(n=>attention?n+1:0);
+    },'open');
+  }
   const projectId=scope==='INSPIRATION'?space.inspiration_id:scope;
-  function showProject(id:string){setScope(id);setTopic('');setActiveTask('');setView('KANBAN');}
+  function finishTopicCreation(result:CreatedTopic,hostId:string){
+    const project=workspaceKey(hostId,result.topic.project_id),topicId=workspaceKey(hostId,result.topic.id);
+    const taskId=workspaceKey(hostId,result.task.id);
+    if(project===projectId)rememberWorkspaceScroll();
+    else returnScroll.current=[];
+    returnFocus.current={task:taskId};
+    sessionMotion(()=>{
+      setSnapshot(current=>current&&({
+        ...current,
+        topics:current.topics.some(t=>t.id===topicId)?current.topics:[...current.topics,{...result.topic,id:topicId,project_id:project,status:'working'}],
+        tasks:current.tasks.some(t=>t.id===taskId)?current.tasks:[...current.tasks,{...result.task,id:taskId,topic_id:topicId}],
+      }));
+      setExecutionHost(hostId);setTopic(topicId);setActiveTask(taskId);setScope(project);setView('KANBAN');
+      setAttentionRequest(undefined);setAttentionVisit(0);
+      if(mobile){setMobileTab('projects');setMobileProject(project);setLane('EXECUTING')}
+    },'open');
+    void refresh().catch(e=>setError(String(e)));
+  }
+  async function quickCreate(prompt:string,projectKey:string){
+    const project=projects.find(p=>p.id===projectKey);
+    if(!project)return;
+    const {id,hostId}=workspaceRef(projectKey);
+    if(quickSubmission.current?.project!==projectKey||quickSubmission.current.prompt!==prompt)
+      quickSubmission.current={project:projectKey,prompt,key:newId()};
+    const result=await host<CreatedTopic>('startTopic',{
+      hostId,project_id:id,title:titleFromPrompt(prompt),prompt,
+      agent:project.default_agent,provider_id:project.default_provider_id??undefined,model:project.default_model??undefined,worktree:project.default_worktree,
+      idempotencyKey:quickSubmission.current.key,
+    });
+    quickSubmission.current=null;
+    finishTopicCreation(result,hostId);
+  }
+  function showProject(id:string){returnScroll.current=[];returnFocus.current=null;setMobileProject(id);setMobileTab('projects');setScope(id);setTopic('');setActiveTask('');setView(current=>current==='ARCHIVED'?'ARCHIVED':'KANBAN');}
   async function addProject(p:NamedProject){
     const saved=await host<Named>('project',{
       space_id:space.id,name:p.name,workdir:p.workdir,default_agent:p.default_agent,
@@ -108,18 +259,77 @@ function Board({space,spaces,select,reload}:{space:Space;spaces:Space[];select:(
     return saved.id;
   }
   const cards:BoardCard[]=topics.filter(item=>item.status!=='archived').map(item=>item.presentation || ({id:item.id,title:item.title,project:item.project_id,column:boardLane[item.status as keyof typeof boardLane],type:'TOPIC',summaryKey:'spaceQueued',timestampKey:'timestamp5',sessions:[]}));
-  const filteredCards=cards.filter(card=>scope==='ALL'||topics.find(item=>item.id===card.id)?.project_id===projectId);
-  const pending:PendingTask[]=filteredCards.flatMap(card=>{
-    const item=topics.find(topic=>topic.id===card.id)!;
-    return sessionTasks(item,tasks.filter(task=>task.topic_id===item.id),t)
-      .filter(task=>['waiting_for_approval','needs_input','failed','interrupted'].includes(task.status))
+  const topicsById=new Map(topics.map(item=>[item.id,item]));
+  const projectsById=new Map(projects.map(item=>[item.id,item]));
+  const tasksById=new Map(tasks.map(item=>[item.id,item]));
+  const filteredCards=cards.filter(card=>scope==='ALL'||topicsById.get(card.id)?.project_id===projectId);
+  const snapshotRequests=snapshot?.requests?.filter(request=>request.interaction)||[];
+  const needsReply=new Set(snapshotRequests.map(request=>request.task_id));
+  const pendingRequests:MobilePending[]=snapshotRequests.flatMap(({id,task_id,interaction,status})=>{
+    const task=tasksById.get(task_id);
+    const item=task&&topicsById.get(task.topic_id);
+    if(!task||!item||status!=='pending')return [];
+    const kind=interaction.kind==='approval'?'pendingApproval':'pendingInput';
+    const requestTitle=interaction.kind==='question'?interaction.questions[0]?.text:
+      task.attention?.request_id===id?task.attention?.title:approvalTitle(interaction.detail);
+    return [{id:task.id,topicId:item.id,title:task.title,topicTitle:item.title,kind,requestId:id,
+      project:projectsById.get(item.project_id)?.name||item.project_id,requestTitle}];
+  });
+  const pending:MobilePending[]=(mobile?cards:filteredCards).flatMap(card=>{
+    const item=topicsById.get(card.id)!;
+    return sessionTasks(item,tasksByTopic.get(item.id)||[],t)
+      .filter(task=>['waiting_for_approval','needs_input','failed','interrupted'].includes(task.status)&&(!mobile||!needsReply.has(task.id)))
       .map(task=>({id:task.id,topicId:item.id,title:task.title,topicTitle:card.titleKey?t(card.titleKey):item.title,
+        project:projectsById.get(item.project_id)?.name||item.project_id,requestTitle:task.attention?.title,
         kind:task.status==='waiting_for_approval'||item.presentation?.diffContext?'pendingApproval':task.status==='needs_input'?'pendingInput':'pendingIssue'}));
   });
+  const mobilePending=[...pendingRequests,...pending];
+  const mobileWorking=mobile?cards.flatMap(card=>{
+    const item=topicsById.get(card.id)!;
+    return sessionTasks(item,tasksByTopic.get(item.id)||[],t).filter(task=>task.status==='running')
+      .map(task=>({id:task.id,topicId:item.id,title:task.title,project:projectsById.get(item.project_id)?.name||item.project_id}));
+  }):[];
+  const mobileProjects=projects.map(project=>{
+    const owned=cards.filter(card=>topicsById.get(card.id)?.project_id===project.id);
+    return {...project,attention:owned.filter(card=>boardStage(card.column)==='HITL').length,
+      working:owned.filter(card=>boardStage(card.column)==='EXECUTING').length};
+  });
+  const mobileBoard=mobileTab==='projects'&&mobileProjects.find(project=>project.id===mobileProject);
+  function openMobileProject(id:string){
+    const project=mobileProjects.find(project=>project.id===id);
+    showProject(id);setMobileProject(id);setMobileTab('projects');
+    setLane(project?.attention?'HITL':project?.working?'EXECUTING':cards.some(card=>topicsById.get(card.id)?.project_id===id)?'SHIPPED':'HITL');
+  }
+  function selectMobileTab(tab:MobileTab){setActiveTask('');setMobileTab(tab);setMobileProject('');setView('KANBAN')}
+  const mobileNavigation=<MobileNavigation tab={mobileTab} select={selectMobileTab} settings={()=>setView('GENERAL_SETTINGS')} appearance={appearance}/>;
+  function openPending(item:PendingTask & {requestId?:string}){
+    setView('KANBAN');openTask(item.topicId,item.id,true,item.requestId);
+  }
+  function openArchive(){setActiveTask('');setView('ARCHIVED')}
   useEffect(()=>{
-    const shortcut=(e:KeyboardEvent)=>{if((e.metaKey||e.ctrlKey)&&e.key.toLowerCase()==='k'){e.preventDefault();edit('topic')}};
+    const shortcut=(e:KeyboardEvent)=>{
+      if(mobile||editor||e.isComposing||!(e.metaKey||e.ctrlKey)||e.key.toLowerCase()!=='k')return;
+      e.preventDefault();
+      workspace.current?.querySelector<HTMLInputElement>('.goto-command input')?.focus({preventScroll:true});
+      setGoTo(true);
+    };
     window.addEventListener('keydown',shortcut);return ()=>window.removeEventListener('keydown',shortcut);
-  },[]);
+  },[mobile,editor]);
+  const destinations:Destination[]=[
+    ...projects.map(p=>({id:p.id,kind:'project' as const,title:p.name,projectId:p.id,context:space.name})),
+    ...topics.map(item=>({id:item.id,kind:'topic' as const,title:item.presentation?.titleKey?t(item.presentation.titleKey):item.title,projectId:item.project_id,context:projectsById.get(item.project_id)?.name||item.project_id,status:item.status,archived:item.status==='archived'})),
+    ...topics.flatMap(parent=>sessionTasks(parent,tasksByTopic.get(parent.id)||[],t)).flatMap(task=>{const parent=topicsById.get(task.topic_id);return parent?[{id:task.id,kind:'task' as const,title:task.title,topicId:parent.id,projectId:parent.project_id,context:(projectsById.get(parent.project_id)?.name||parent.project_id)+' / '+parent.title,status:task.status,archived:parent.status==='archived'}]:[]})
+  ];
+  function visit(item:Destination){
+    setGoTo(false);setScope(item.projectId);setActiveTask('');setView(item.archived?'ARCHIVED':'KANBAN');
+    if(mobile){setMobileTab('projects');setMobileProject(item.projectId)}
+    if(item.archived){setLocated(item.kind==='task'?item.topicId!:item.id);return}
+    if(item.kind==='task'&&!item.archived){openTask(item.topicId!,item.id);return}
+    if(item.kind==='topic'&&!item.archived){const found=topicsById.get(item.id);if(found)setLane(boardLane[found.status as keyof typeof boardLane]);setLocated(item.id)}
+  }
+  useEffect(()=>{if(!located||!['KANBAN','ARCHIVED'].includes(view))return;const timer=setTimeout(()=>{
+    const node=document.getElementById((view==='ARCHIVED'?'archive-':'topic-')+located);const details=node?.querySelector('details');if(details)details.open=true;node?.scrollIntoView({block:'center',behavior:matchMedia('(prefers-reduced-motion: reduce)').matches?'instant':'smooth'});node?.focus({preventScroll:true});
+  },80);return()=>clearTimeout(timer)},[located,view,scope]);
   const title=t(editor==='space'?'newSpace':editor==='task'?'addTask':'newTopic');
   async function connect(account=space.feishu_account) {
     if (!window.calaSpaces) {setError(t('previewDesktopAction')); return;}
@@ -131,51 +341,68 @@ function Board({space,spaces,select,reload}:{space:Space;spaces:Space[];select:(
     window.addEventListener('cala-connect-current',open);
     return ()=>window.removeEventListener('cala-connect-current',open);
   },[space.feishu_account]);
-  return <div data-theme={appearance.darkMode?'dark':'light'} className={'workspace-app space-workspace relative flex flex-col overflow-hidden '+appearance.textMain}>
+  const goToProps={
+    space,projects,items:destinations,zh:appearance.locale==='zh-CN',unavailable:Boolean(snapshot?.unavailable?.length),
+    open:visit,settings:()=>{setGoTo(false);setView('GENERAL_SETTINGS')},
+    create:(query:string,project:string)=>{
+      setGoTo(false);edit('topic',query);setCreateProject(project==='ALL'?'':workspaceRef(project).id);
+      setExecutionHost(project==='ALL'?'':workspaceRef(project).hostId);
+    },
+  };
+  return <div ref={workspace} data-mobile={mobile} data-session={Boolean(selectedTask&&view==='KANBAN')} data-theme={appearance.darkMode?'dark':'light'} className={'workspace-app space-workspace relative flex flex-col overflow-hidden '+appearance.textMain}>
     <div className="workspace-layout" data-expanded={expanded}>
-      {mobile&&expanded&&<div className="navigation-scrim" aria-hidden="true" onClick={()=>setExpanded(false)}/>}
+      {mobile&&view==='KANBAN'&&<MobileWorkspaceHeader navigation={mobileNavigation} appearance={appearance} space={space.id} spaces={spaces} select={select}
+        project={mobileBoard||undefined} projects={mobileProjects} openProject={openMobileProject} back={()=>setMobileProject('')}
+        settings={()=>setView('GENERAL_SETTINGS')} projectActions={mobileBoard&&<BoardContext name={mobileBoard.name} zh={appearance.locale==='zh-CN'} onArchive={openArchive}/>} demo={!window.calaSpaces}/>}
       <ProjectNavigation spaceNavigation={<div className="space-switcher">
         <ChoicePicker label="Space" hideLabel value={space.id} onChange={select}
           items={spaces.map(s=>({value:s.id,label:s.name,icon:s.icon?<span className="space-icon">{s.icon}</span>:<Layers size={17}/>}))}
           action={{label:t('newSpace'),onClick:()=>edit('space')}}/>
         <button aria-label={t('spaceSettings')} title={t('spaceSettings')} onClick={()=>setView('SPACE_SETTINGS')}><Settings2 size={16}/></button>
-      </div>} spaceId={window.calaSpaces ? space.id : 'preview.'+space.id} appearance={appearance} cards={topics.map(t=>({project:t.project_id===space.inspiration_id?'INSPIRATION':t.project_id}))}
-        activeScope={scope} setActiveScope={showProject} activeView={view} setActiveView={setView} navigationOpen={expanded} drawer={mobile} iconRail={!expanded && !mobile}
-        collapseButton={nav} onCollapse={()=>setExpanded(!expanded)} onNavigate={()=>{if(mobile)setExpanded(false)}} defaults={defaults} saveDefault={(id,agent)=>{
+      </div>} spaceId={window.calaSpaces ? space.id : 'preview.'+space.id} appearance={appearance} cards={topics.filter(t=>t.status!=='archived').map(t=>({project:t.project_id===space.inspiration_id?'INSPIRATION':t.project_id}))}
+        activeScope={scope} setActiveScope={showProject} activeView={view} setActiveView={setView} navigationOpen={expanded} drawer={false} iconRail={!expanded}
+        collapseButton={nav} onCollapse={()=>setExpanded(!expanded)} onNavigate={()=>{}} defaults={defaults} saveDefault={(id,agent)=>{
           const next={...defaults};if(agent)next[id]=agent;else delete next[id];setDefaults(next);localStorage.setItem('cala.projectAgents.'+(window.calaSpaces ? '' : 'preview.')+space.id,JSON.stringify(next));
-        }} openUserSettings={()=>setView('GENERAL_SETTINGS')} openProjectSettings={id=>{setSettingsProject(id==='INSPIRATION'?space.inspiration_id:id);setView('PROJECT_SETTINGS')}} projects={projects.filter(p=>p.id!==space.inspiration_id).map(p=>({...p,icon:'📁'}))} addProject={addProject}/>
-      <div inert={mobile&&expanded} className="workspace-toolbar relative z-20"><header className="liquid-pane workspace-header h-12 px-4 flex items-center gap-3">
-        {mobile&&<button ref={menuTrigger} aria-expanded={expanded} aria-controls="project-nav" className="project-toggle space-mobile-menu" aria-label={t('expandNavigation')} onClick={()=>setExpanded(true)}><PanelLeftOpen size={18}/></button>}
-        <button aria-label={t('commandSearch')} onClick={()=>edit('topic')}
-          className={`command-trigger flex-1 max-w-md px-3.5 py-1.5 border flex items-center justify-between font-mono-tech text-xs ${appearance.darkMode?'bg-white/[0.04] border-white/[0.12] text-slate-300':'bg-white/60 border-slate-900/10 text-slate-600'}`}>
-          <span className="flex items-center gap-2 truncate"><Search size={14} className="text-cyan-400 shrink-0"/><span className="truncate">{t('commandSearch')}</span></span>
-          <span className="ml-2 px-1.5 py-0.5 rounded border text-[10px] shrink-0">⌘K</span>
-        </button>
+        }} openUserSettings={()=>setView('GENERAL_SETTINGS')} openProjectRadar={id=>{setSettingsProject(id==='INSPIRATION'?space.inspiration_id:id);setView('RADAR')}} openProjectSettings={id=>{setSettingsProject(id==='INSPIRATION'?space.inspiration_id:id);setView('PROJECT_SETTINGS')}} projects={projects.filter(p=>p.id!==space.inspiration_id).map(p=>({...p,icon:'📁'}))} addProject={addProject}/>
+      <div className="workspace-toolbar relative z-20"><header className="liquid-pane workspace-header h-12 px-4 flex items-center gap-3">
+        {!mobile&&<GoTo {...goToProps} expanded={goTo} initialProject={scope==='ALL'?'ALL':projectId}
+          onExpand={()=>setGoTo(true)} close={()=>setGoTo(false)} start={quickCreate}/>}
         {!window.calaSpaces&&<span className="workspace-demo-label">{t('chatDemoMode')}</span>}
-        <WorkspaceMonitor cards={filteredCards} appearance={appearance} pending={pending} openPending={item=>{setView('KANBAN');setAttentionVisit(n=>n+1);openTask(item.topicId,item.id)}}/>
+        <WorkspaceMonitor telemetry={telemetry} cards={filteredCards} appearance={appearance} pending={pending} openPending={openPending}/>
       </header></div>
-      <div inert={mobile&&expanded} className="workspace-body relative z-10 flex overflow-hidden">
-        {error&&!editor&&<p role="alert">{error}</p>}
-        {view!=='KANBAN'?<WorkspaceSettings view={view} setView={setView} appearance={appearance} api={host} space={space} reload={reload} project={projects.find(p=>p.id===settingsProject)} hostId={executionHost} refresh={refresh} connectFeishu={async id=>{if(!window.calaSpaces)throw Error(t('previewDesktopAction'));await (window as any).calaFeishu.connect(id)}} back={()=>setView('KANBAN')}/>:         !snapshot?<p>{t('spaceLoading')}</p>:
-          <TopicBoard appearance={appearance} topics={{mobileLane:lane,setMobileLane:setLane,filteredCards}} renderCard={card=>{
-            const item=topics.find(item=>item.id===card.id)!;
-            const project=projects.find(p=>p.id===item.project_id);
-            return <TopicExecutionCard key={card.id} title={card.titleKey?t(card.titleKey):card.title} project={project?.name||item.project_id}
+      <div className="workspace-body relative z-10 flex overflow-hidden" data-project-board={Boolean(mobileBoard)}>
+        {error&&!editor&&<p role="status">{nativeMobile&&error===pollError.current&&lastSync?(appearance.locale==='zh-CN'?'主机离线 · 上次同步 ':'Host offline · Last synced ')+new Date(lastSync).toLocaleString():error}</p>}{snapshot?.unavailable?.map(peer=><div className="workspace-host-notice" role="status" key={peer.host_id}>{peer.name} · {peer.state}</div>)}
+        {view==='RADAR'&&<div className="workspace-radar"><button className="settings-button" onClick={()=>setView('KANBAN')}>{appearance.locale==='zh-CN'?'返回看板':'Back to board'}</button>{projects.filter(p=>p.id===settingsProject).map(p=><RadarPage key={p.id} api={host} hostId={workspaceRef(p.id).hostId} project={{...p,id:workspaceRef(p.id).id}} zh={appearance.locale==='zh-CN'} allowedFeishuIds={space.feishu_connections} openSettings={()=>setView('PROJECT_RADAR')} openTopic={async id=>{await refresh();setScope(settingsProject);setView('KANBAN');setTopic(workspaceKey(workspaceRef(settingsProject).hostId,id));setActiveTask('')}}/>)}</div>}{view!=='KANBAN'&&view!=='RADAR'&&view!=='ARCHIVED'&&<WorkspaceSettings compact={mobile} voiceBack={selectedTask?()=>setView('KANBAN'):undefined} projects={projects} openProject={id=>{setSettingsProject(id);setView('PROJECT_SETTINGS')}} view={view} setView={setView} appearance={appearance} api={host} space={space} reload={reload} project={(()=>{const p=projects.find(p=>p.id===settingsProject);return p?{...p,id:workspaceRef(p.id).id}:undefined})()} hostId={workspaceRef(settingsProject).hostId} refresh={refresh} connectFeishu={async id=>{if(!window.calaSpaces)throw Error(t('previewDesktopAction'));await (window as any).calaFeishu.connect(id)}} openTopic={async id=>{await refresh();setScope(settingsProject);setView('KANBAN');setTopic(workspaceKey(workspaceRef(settingsProject).hostId,id));setActiveTask('')}} back={()=>setView('KANBAN')}/>}{view==='ARCHIVED'&&<TopicArchive key={scope} topics={topics.filter(item=>item.status==='archived'&&(scope==='ALL'||item.project_id===projectId))} projects={projects} name={scope==='ALL'?t('allProjects'):projects.find(p=>p.id===projectId)?.name||t('inspiration')} all={scope==='ALL'} api={host} refresh={refresh} zh={appearance.locale==='zh-CN'} back={()=>setView('KANBAN')}/>}<Activity mode={view==='KANBAN'?'visible':'hidden'}>
+          <MobileAttention items={mobilePending} open={openPending} working={mobileWorking} openWorking={(item)=>openTask(item.topicId,item.id)}
+            appearance={appearance} hidden={!mobile||mobileTab!=='attention'} loading={!snapshot}/>
+          <MobileProjects projects={mobileProjects} open={openMobileProject} appearance={appearance} hidden={!mobile||mobileTab!=='projects'||Boolean(mobileBoard)} loading={!snapshot}/>
+        {!snapshot?(mobile?null:<p>{t('spaceLoading')}</p>):
+          <TopicBoard inert={mobile&&Boolean(selectedTask)} compact={mobile} header={<BoardContext name={scope==='ALL'?t('allProjects'):projects.find(p=>p.id===projectId)?.name||t('inspiration')} zh={appearance.locale==='zh-CN'} onArchive={openArchive} onCreate={!mobile&&scope!=='ALL'?()=>goToProps.create('',projectId):undefined}/>} appearance={appearance} topics={{mobileLane:lane,setMobileLane:setLane,filteredCards}} renderCard={card=>{
+            const item=topicsById.get(card.id)!;
+            const project=projectsById.get(item.project_id);
+            const cardTasks=sessionTasks(item,tasksByTopic.get(card.id)||[],t);
+            return <div key={item.id} data-reading-id={item.id} id={'topic-'+item.id} tabIndex={-1} className={located===item.id?'goto-located':undefined}><TopicExecutionCard actions={<TopicActions topic={item} api={host} refresh={refresh} zh={appearance.locale==='zh-CN'} startable={!cardTasks.length||cardTasks.some(task=>task.status==='queued')}/>} key={card.id} title={card.titleKey?t(card.titleKey):card.title} project={project?.name||item.project_id}
               device={item.device||{name:executionHost||(appearance.locale==='zh-CN'?'本机':'This device')}} metrics={item}
-              tasks={sessionTasks(item,tasks.filter(k=>k.topic_id===card.id),t)} activeTask={activeTask} zh={appearance.locale==='zh-CN'} snapshotAt={snapshot.snapshot_at}
-              onAttention={task=>{setAttentionVisit(n=>n+1);openTask(card.id,task.id)}} onTask={task=>openTask(card.id,task.id)} onAdd={()=>{setTopic(card.id);setTaskAgent({agent:project?.default_agent||'codex',provider_id:project?.default_provider_id||undefined,model:project?.default_model||undefined});edit('task')}}/>;
+              tasks={cardTasks} activeTask={activeTask} zh={appearance.locale==='zh-CN'} snapshotAt={item.snapshot_at??snapshot.snapshot_at}
+              onAttention={(task,trigger)=>openTask(card.id,task.id,true,task.attention?.request_id,trigger)} onTask={(task,trigger)=>openTask(card.id,task.id,false,undefined,trigger)} onAdd={()=>{setExecutionHost(workspaceRef(card.id).hostId);setTopic(card.id);setTaskAgent({agent:project?.default_agent||'codex',provider_id:project?.default_provider_id||undefined,model:project?.default_model||undefined});edit('task')}}/></div>;
           }}/>}
-        {selected&&selectedTask&&view==='KANBAN'&&<SessionPage key={selectedTask.id} appearance={appearance} topic={selected}
+        {selected&&selectedTask&&<SessionPage navigation={mobileNavigation} compact={mobile} cachedAttention={nativeMobile?pendingRequests.find(p=>p.id===selectedTask.id&&(!attentionRequest||p.requestId===attentionRequest))?.requestTitle:undefined} openVoiceSettings={()=>setView('VOICE_SETTINGS')} key={selectedTask.id} appearance={appearance} topic={{...selected,id:workspaceRef(selected.id).id}}
           project={projects.find(p=>p.id===selected.project_id)?.name||selected.project_id}
-          hostId={executionHost} task={selectedTask} attentionVisit={attentionVisit} api={(op,args)=>host(op,{...(args as object),hostId:executionHost})} refresh={refresh}
-          close={()=>setActiveTask('')}/>}
+          hostId={executionHost} task={{...selectedTask,id:workspaceRef(selectedTask.id).id,topic_id:workspaceRef(selectedTask.topic_id).id}} attentionVisit={attentionVisit} attentionRequest={attentionRequest} api={sessionApi} refresh={refresh}
+          readingPositions={sessionReading.current} openTask={id=>openTask(selected.id,workspaceKey(executionHost,id))} close={()=>setActiveTask('')}/>}</Activity>
 
       </div>
+      {mobile&&view==='KANBAN'&&<>
+        {!mobileBoard&&!selectedTask&&<button className="duo-goto-trigger" onClick={()=>setGoTo(true)}><Search size={18}/>Go To…</button>}
+        {mobileBoard&&!selectedTask&&<MobileCreate label={t('newTopic')} onClick={()=>{setExecutionHost(workspaceRef(mobileBoard.id).hostId);edit('topic')}}/>}
+        <MobileDock tab={mobileTab} select={selectMobileTab} count={mobilePending.length} appearance={appearance} settings={()=>setView('GENERAL_SETTINGS')}/>
+      </>}
     </div>
-    {editor==='topic'&&<TopicCreateDialog appearance={appearance} api={host} projects={projects} initialProject={scope==='ALL'?space.inspiration_id:projectId} initialHost={executionHost} close={()=>setEditor('')} created={async(result,hostId)=>{setExecutionHost(hostId);const snap=await host<Snapshot>(hostId?'deviceSnapshot':'snapshot',{id:space.id,hostId});setSnapshot(snap);setTopic(result.topic.id);setActiveTask(result.task.id);setScope(result.topic.project_id===space.inspiration_id?'INSPIRATION':result.topic.project_id);setView('KANBAN')}}/>}
+    {mobile&&goTo&&<GoTo {...goToProps} compact close={()=>{setGoTo(false);requestAnimationFrame(()=>workspace.current?.querySelector<HTMLButtonElement>('.duo-goto-trigger')?.focus())}}/>}
+    {editor==='topic'&&<TopicCreateDialog initialPrompt={input} appearance={appearance} api={host} projects={projects.filter(p=>workspaceRef(p.id).hostId===executionHost).map(p=>({...p,id:workspaceRef(p.id).id}))} initialProject={createProject??workspaceRef(scope==='ALL'?space.inspiration_id:projectId).id} initialHost={executionHost} close={()=>setEditor('')} created={finishTopicCreation}/>}
     {editor&&editor!=='topic'&&<Modal className="project-editor project-sheet space-editor" onClose={()=>setEditor('')} aria-labelledby="space-editor">
       <form onSubmit={submit}><header className="project-sheet-heading"><h1 id="space-editor">{title}</h1><button type="button" className="sheet-dismiss" aria-label={t('dismissProject')} onClick={()=>setEditor('')}><X size={16}/></button></header><div className="project-fields">
-        {editor==='space'?<div className="editor-row"><EmojiPicker value={icon} onChange={setIcon} locale={appearance.locale} t={t} label={t('chooseIcon',{name:input||title})}/><input required aria-label={t('spaceName')} placeholder={t('spaceName')} value={input} onChange={e=>setInput(e.target.value)}/></div>:<><textarea className="topic-intent" aria-label={t('taskPrompt')} placeholder={t('taskPrompt')} required autoFocus value={input} onChange={e=>setInput(e.target.value)}/><div className="topic-execution"><AgentPicker value={taskAgent} onChange={setTaskAgent} api={host} hostId={executionHost} locale={appearance.locale}/></div></>}
+        {editor==='space'?<div className="editor-row"><EmojiPicker value={icon} onChange={setIcon} locale={appearance.locale} t={t} label={t('chooseIcon',{name:input||title})}/><input required aria-label={t('spaceName')} placeholder={t('spaceName')} value={input} onChange={e=>setInput(e.target.value)}/></div>:<><textarea className="topic-intent" aria-label={t('taskPrompt')} placeholder={t('taskPrompt')} required autoFocus value={input} onChange={e=>setInput(e.target.value)}/><CreationAttachments files={creationAttachments.files} onChange={creationAttachments.setFiles} zh={appearance.locale==='zh-CN'} disabled={busy}/><div className="topic-execution"><AgentPicker value={taskAgent} onChange={setTaskAgent} api={host} hostId={executionHost} locale={appearance.locale}/></div></>}
         {error&&<p role="alert">{error}</p>}</div><footer><button type="button" onClick={()=>setEditor('')}>{t('cancelEdit')}</button><button disabled={busy||!input.trim()}>{t('createSpaceItem')}</button></footer>
       </form></Modal>}
   </div>;

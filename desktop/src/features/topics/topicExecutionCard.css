@@ -7,7 +7,7 @@
 .execution-card details:not([open]) .execution-title>svg{rotate:-90deg}
 .execution-add{position:absolute;right:10px;top:11px;width:28px;height:28px;display:grid;place-items:center;border:1px solid var(--seam);border-radius:7px;background:var(--pane);color:var(--text-secondary);z-index:1}
 .execution-add:hover{background:var(--selected);color:inherit}
-.execution-context{display:flex;justify-content:space-between;gap:8px;margin-top:11px;font-size:11px;color:var(--text-secondary);line-height:1.5}
+.execution-context{display:flex;justify-content:space-between;gap:8px;font-size:11px;color:var(--text-secondary);line-height:1.5}
 .execution-context>span{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .execution-context>span:last-child{display:flex;align-items:center;gap:5px;flex-shrink:1}
 .execution-context>span:last-child>span{overflow:hidden;text-overflow:ellipsis}
@@ -15,20 +15,21 @@
 .execution-context i{width:4px;height:4px;border-radius:50%;background:var(--text-secondary)}
 .execution-context i[data-state=online]{background:#40986b}
 .execution-context em{font-style:normal;font-size:9px}
-.execution-progress{display:block;margin-top:8px;font-size:11px;font-variant-numeric:tabular-nums;color:inherit}
+.execution-progress{display:block;font-size:11px;font-variant-numeric:tabular-nums;color:inherit}
 .execution-progress>span{color:var(--text-secondary)}
 .execution-tasks:empty{display:none}
-.execution-tasks{margin:0 12px;border-top:1px solid var(--seam);padding:5px 0}
-.topic-group .board-task-link.execution-task-link{display:block;width:100%;padding:14px 1px;border-radius:6px;text-align:left;background:none;color:inherit;min-height:0}
+.execution-tasks{margin:0 12px;padding:0 0 8px}
+.execution-task+.execution-task{margin-top:8px;padding-top:8px;border-top:1px solid var(--seam)}
+.topic-group .board-task-link.execution-task-link{display:block;width:100%;padding:6px 5px;border-radius:6px;text-align:left;background:none;color:inherit;min-height:32px}
 .topic-group .board-task-link.execution-task-link:hover,.topic-group .board-task-link.execution-task-link[aria-current=true]{background:var(--selected)}
 .execution-task-title{display:flex;align-items:flex-start;gap:8px;font-size:13px;font-weight:500;line-height:1.5}
 .execution-task-title>svg{margin-top:2px;flex-shrink:0;color:var(--text-secondary)}
 .execution-task-title>span{overflow-wrap:anywhere}
-.execution-task[data-state=working] .execution-task-title>svg{color:#8275ed}
-.execution-task[data-state=done] .execution-task-title>svg{color:#379269}
-.execution-task[data-state=attention] .execution-task-title>svg,.execution-task[data-state=issue] .execution-task-title>svg{color:#bf8540}
-.execution-task-meta{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:6px;margin:7px 0 0 22px;color:var(--text-secondary);font-size:11px}
-.execution-agent{display:flex;align-items:center;gap:5px;min-width:0;flex:1 1 100%}
+.execution-task[data-state=working] .execution-task-title>svg{color:var(--status-purple)}
+.execution-task[data-state=done] .execution-task-title>svg{color:var(--status-green)}
+.execution-task[data-state=attention] .execution-task-title>svg,.execution-task[data-state=issue] .execution-task-title>svg{color:var(--status-amber)}
+.execution-task-meta{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:6px;margin:3px 5px 4px 27px;color:var(--text-secondary);font-size:11px}
+.execution-agent{display:flex;align-items:center;gap:5px;min-width:0;flex:1 1 164px}
 .execution-agent>svg,.execution-agent>span:not(.execution-model){flex-shrink:0}
 .execution-model{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;border-left:1px solid var(--seam);padding-left:6px}
 .execution-effort{display:inline-flex;align-items:center;gap:4px;margin-left:auto;white-space:nowrap}
@@ -36,12 +37,14 @@
 @container (min-width:470px){.execution-agent{flex:1 1 auto}.execution-effort{margin-left:4px}}
 .execution-metrics{display:flex;gap:10px;align-items:center;font-size:11px;font-variant-numeric:tabular-nums;color:var(--text-secondary);white-space:nowrap}
 .execution-metrics>span{display:inline-flex;align-items:center;gap:4px}
-.execution-total{margin:0 12px;padding:10px 1px;border-top:1px solid var(--seam)}
-.execution-total>.execution-metrics{justify-content:space-between}
-.execution-attention{display:flex;align-items:center;gap:6px;width:100%;margin:0 0 9px;padding:7px 8px;border-radius:6px;color:light-dark(#975d1e,#e8bb7d);background:light-dark(#c18b3610,#eab25913);font-size:11px;text-align:left}
-.execution-attention>span:first-of-type{flex:1;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+.execution-total{display:grid;gap:6px;margin:0 12px;padding:10px 5px;border-top:1px solid var(--seam)}
+.execution-summary{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:4px 8px}
+.execution-attention{display:flex;align-items:center;gap:7px;width:100%;min-height:34px;margin:2px 0 6px;padding:7px 8px;border:1px solid transparent;border-radius:8px;color:var(--status-amber);background:color-mix(in oklab,var(--status-amber) 9%,var(--card));font-size:12px;font-weight:600;text-align:left}
+.execution-attention:hover,.execution-attention:focus-visible{border-color:color-mix(in oklab,var(--status-amber) 35%,var(--card));background:color-mix(in oklab,var(--status-amber) 14%,var(--card))}
+.execution-attention:active{background:color-mix(in oklab,var(--status-amber) 20%,var(--card))}
+.execution-attention>span:first-of-type{flex:1;min-width:0;overflow-wrap:anywhere}
 .execution-attention svg{flex-shrink:0}
-.execution-wait{font-variant-numeric:tabular-nums}
+.execution-wait{flex:none;font-size:11px;font-weight:400;font-variant-numeric:tabular-nums}
 .execution-card[data-offline] .execution-task-meta{opacity:.65}
 .execution-card button:focus-visible,.execution-heading:focus-visible{outline:2px solid #9286ed;outline-offset:-2px}
 @container (max-width:245px){.execution-context{flex-wrap:wrap}.execution-task-meta{flex-wrap:wrap;row-gap:6px}.execution-title{font-size:12px}}

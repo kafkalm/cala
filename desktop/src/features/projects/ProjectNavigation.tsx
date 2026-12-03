@@ -10,11 +10,13 @@ import { ProjectNavigationItem } from './ProjectNavigationItem';
 import {ProjectMoveMenu, type MenuTarget} from './ProjectMoveMenu';
 
 import {BrandThemeToggle} from '../../ui/BrandThemeToggle';
+import {CalaWordmark} from '../../ui/CalaWordmark';
 import {SidebarSettings} from '../../ui/SidebarSettings';
 
 interface Props {
   spaceId?:string;
   openProjectSettings?:(id:string)=>void;
+  openProjectRadar?:(id:string)=>void;
   openUserSettings?:()=>void;
   spaceNavigation?:React.ReactNode;
   appearance: Appearance;
@@ -35,7 +37,7 @@ interface Props {
   saveDefault: (id:string, agent:Agent | '') => void;
 }
 
-export function ProjectNavigation({ drawer=false,openUserSettings,openProjectSettings,spaceId, spaceNavigation, appearance, cards, activeScope, setActiveScope, activeView, setActiveView, navigationOpen, iconRail, collapseButton, onCollapse, onNavigate, projects, addProject, defaults, saveDefault }: Props) {
+export function ProjectNavigation({ drawer=false,openUserSettings,openProjectSettings,openProjectRadar,spaceId, spaceNavigation, appearance, cards, activeScope, setActiveScope, activeView, setActiveView, navigationOpen, iconRail, collapseButton, onCollapse, onNavigate, projects, addProject, defaults, saveDefault }: Props) {
   const { darkMode, t, textMuted, textDim } = appearance;
   const {organization, save} = useProjectOrganization(spaceId);
   const [creatingProject, setCreatingProject] = React.useState(false);
@@ -104,7 +106,7 @@ export function ProjectNavigation({ drawer=false,openUserSettings,openProjectSet
     {editing && <ProjectAgentSettings name={entries.find(p => p.id === editing)?.name || editing}
       initial={defaults[editing] || ''} appearance={appearance} save={value => saveDefault(editing, value)} close={() => setEditing('')}/>}
     {menu && <ProjectMoveMenu key={menu.project} target={menu} groups={organization.groups}
-      settings={() => {if(openProjectSettings)openProjectSettings(menu.project);else setEditing(menu.project); setMenu(null);}} current={groupOf(menu.project)} t={t} close={() => setMenu(null)}
+      radar={openProjectRadar?()=>{openProjectRadar(menu.project);setMenu(null)}:undefined} settings={() => {if(openProjectSettings)openProjectSettings(menu.project);else setEditing(menu.project); setMenu(null);}} current={groupOf(menu.project)} t={t} close={() => setMenu(null)}
       move={id => moveProject(menu.project, id)} create={() => {setCreateFor(menu.project); setMenu(null);}} />}
     {createFor !== null && <CreateNavigationDialog appearance={appearance} onCreate={group => {
       if (createFor) moveProject(createFor, group.id, group);
@@ -119,7 +121,7 @@ export function ProjectNavigation({ drawer=false,openUserSettings,openProjectSet
   function projectItem(project: (typeof entries)[number]) {
     return <ProjectNavigationItem key={project.id} project={project} icon={iconOf(project.id)}
       count={cards.filter(card => card.project === project.id).length} appearance={appearance}
-      compact={iconRail} selected={activeView === 'KANBAN' && activeScope === project.id}
+      compact={iconRail} selected={(activeView === 'KANBAN' || activeView === 'ARCHIVED') && activeScope === project.id}
       actions={{...projectActions(project.id), onClick:() => selectScope(project.id)}} />;
   }
   function groupRows(compact: boolean) {
@@ -154,7 +156,7 @@ export function ProjectNavigation({ drawer=false,openUserSettings,openProjectSet
   }
   function selectScope(id: string) {
     setActiveScope(id);
-    setActiveView('KANBAN');
+    if(activeView!=='ARCHIVED')setActiveView('KANBAN');
   }
 
   if (iconRail) {
@@ -168,7 +170,7 @@ export function ProjectNavigation({ drawer=false,openUserSettings,openProjectSet
         {spaceNavigation}
         <div className="rail-scopes">
           <button title={t('allProjects')} aria-label={t('allProjects')}
-            aria-current={activeView === 'KANBAN' && activeScope === 'ALL' ? 'page' : undefined}
+            aria-current={(activeView === 'KANBAN' || activeView === 'ARCHIVED') && activeScope === 'ALL' ? 'page' : undefined}
             onClick={() => selectScope('ALL')}><Layers size={18} /></button>
           {!groupOf(inspiration.id) && projectItem(inspiration)}
           {groupRows(true)}
@@ -193,7 +195,7 @@ export function ProjectNavigation({ drawer=false,openUserSettings,openProjectSet
         <div className="navigation-brand flex items-center justify-between px-1">
           <div className="flex items-center gap-1">
             <BrandThemeToggle appearance={appearance}/>
-            <span className="cala-wordmark">Cala</span>
+            <CalaWordmark/>
           </div>
           <button ref={collapseButton} type="button" className="project-toggle"
             aria-controls="project-nav" aria-expanded={true}
@@ -209,10 +211,10 @@ export function ProjectNavigation({ drawer=false,openUserSettings,openProjectSet
         <div className="space-y-1.5">
 
           <button
-            aria-current={activeView === 'KANBAN' && activeScope === 'ALL' ? 'page' : undefined}
+            aria-current={(activeView === 'KANBAN' || activeView === 'ARCHIVED') && activeScope === 'ALL' ? 'page' : undefined}
             onClick={() => selectScope('ALL')}
             className={`w-full flex items-center justify-between px-2.5 py-2 rounded-xl text-xs font-mono-tech border transition-all ${
-              activeView === 'KANBAN' && activeScope === 'ALL'
+              (activeView === 'KANBAN' || activeView === 'ARCHIVED') && activeScope === 'ALL'
                 ? darkMode
                   ? 'bg-white/[0.12] text-white border-white/25 shadow-[inset_0_1px_0_rgba(255,255,255,0.28)]'
                   : 'bg-white text-slate-900 border-white shadow-sm'

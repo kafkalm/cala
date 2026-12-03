@@ -1,0 +1,547 @@
+// !$*UTF8*$!
+{
+	archiveVersion = 1;
+	classes = {
+	};
+	objectVersion = 77;
+	objects = {
+
+/* Begin PBXBuildFile section */
+		471A723592E4D4B8098B4660 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 5E513E624BCAE7D072DDA4E6 /* Assets.xcassets */; };
+		4A60DE525609B9864A6F3745 /* MobileHostTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6BCAAAFA27FD7962697E04C5 /* MobileHostTests.swift */; };
+		548A34573955A4E9EC449C4B /* MobileHost.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2D281CE3B2F97874B96D7227 /* MobileHost.swift */; };
+		7988D99DF227FB5BC88C906B /* App.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7A749FD4AC99DA1983638215 /* App.swift */; };
+		F26E9D854874E5A1C5EA757F /* index.html in Resources */ = {isa = PBXBuildFile; fileRef = 09864D30E52180DE18012D96 /* index.html */; };
+		FB8E7954E8C4F0C595AFBEF1 /* WorkspaceTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 328AF8531D2D1D47EB2CB7FE /* WorkspaceTests.swift */; };
+/* End PBXBuildFile section */
+
+/* Begin PBXContainerItemProxy section */
+		5C17FB5018DFE3E535D8370F /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = 753F6365D70F7EE40C802F89 /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = F069C84B3C1402F24217AD1B;
+			remoteInfo = Cala;
+		};
+		C6F937695360DAD4C82EB63C /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = 753F6365D70F7EE40C802F89 /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = F069C84B3C1402F24217AD1B;
+			remoteInfo = Cala;
+		};
+/* End PBXContainerItemProxy section */
+
+/* Begin PBXFileReference section */
+		09864D30E52180DE18012D96 /* index.html */ = {isa = PBXFileReference; lastKnownFileType = text.html; path = index.html; sourceTree = "<group>"; };
+		2D281CE3B2F97874B96D7227 /* MobileHost.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MobileHost.swift; sourceTree = "<group>"; };
+		328AF8531D2D1D47EB2CB7FE /* WorkspaceTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WorkspaceTests.swift; sourceTree = "<group>"; };
+		352C9D395A183E7463824350 /* Cala.app */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.application; path = Cala.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		5E513E624BCAE7D072DDA4E6 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
+		6BCAAAFA27FD7962697E04C5 /* MobileHostTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MobileHostTests.swift; sourceTree = "<group>"; };
+		7A749FD4AC99DA1983638215 /* App.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = App.swift; sourceTree = "<group>"; };
+		DDE9026B2294472C2BF7A2F9 /* CalaTests.xctest */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.cfbundle; path = CalaTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
+		E55D93CB180C6C04D6196C44 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist; path = Info.plist; sourceTree = "<group>"; };
+		FD2AE10B735FABBDDE9EF6A6 /* CalaUITests.xctest */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.cfbundle; path = CalaUITests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
+/* End PBXFileReference section */
+
+/* Begin PBXGroup section */
+		335AD96D972C30E8C81009D4 /* UITests */ = {
+			isa = PBXGroup;
+			children = (
+				328AF8531D2D1D47EB2CB7FE /* WorkspaceTests.swift */,
+			);
+			path = UITests;
+			sourceTree = "<group>";
+		};
+		65D517A8A2F3E57558FBBC13 /* Products */ = {
+			isa = PBXGroup;
+			children = (
+				352C9D395A183E7463824350 /* Cala.app */,
+				DDE9026B2294472C2BF7A2F9 /* CalaTests.xctest */,
+				FD2AE10B735FABBDDE9EF6A6 /* CalaUITests.xctest */,
+			);
+			name = Products;
+			sourceTree = "<group>";
+		};
+		6FF6AE70CE61BA8D96350671 = {
+			isa = PBXGroup;
+			children = (
+				FDD5B741A5C3B3CACB6CD3D8 /* Cala */,
+				AA3722DBA56F5593C74D3BEE /* Resources */,
+				CE630AC39221ECAC817D9AA3 /* Tests */,
+				335AD96D972C30E8C81009D4 /* UITests */,
+				65D517A8A2F3E57558FBBC13 /* Products */,
+			);
+			sourceTree = "<group>";
+		};
+		AA3722DBA56F5593C74D3BEE /* Resources */ = {
+			isa = PBXGroup;
+			children = (
+				5E513E624BCAE7D072DDA4E6 /* Assets.xcassets */,
+				09864D30E52180DE18012D96 /* index.html */,
+			);
+			path = Resources;
+			sourceTree = "<group>";
+		};
+		CE630AC39221ECAC817D9AA3 /* Tests */ = {
+			isa = PBXGroup;
+			children = (
+				6BCAAAFA27FD7962697E04C5 /* MobileHostTests.swift */,
+			);
+			path = Tests;
+			sourceTree = "<group>";
+		};
+		FDD5B741A5C3B3CACB6CD3D8 /* Cala */ = {
+			isa = PBXGroup;
+			children = (
+				7A749FD4AC99DA1983638215 /* App.swift */,
+				E55D93CB180C6C04D6196C44 /* Info.plist */,
+				2D281CE3B2F97874B96D7227 /* MobileHost.swift */,
+			);
+			path = Cala;
+			sourceTree = "<group>";
+		};
+/* End PBXGroup section */
+
+/* Begin PBXNativeTarget section */
+		3A302E54E51735944C47618F /* CalaTests */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = AF2EAEFEAF0A538E81B334B7 /* Build configuration list for PBXNativeTarget "CalaTests" */;
+			buildPhases = (
+				6B0371CF21E410B3FA6F86B0 /* Sources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+				93B42C210228339B60737AD7 /* PBXTargetDependency */,
+			);
+			name = CalaTests;
+			packageProductDependencies = (
+			);
+			productName = CalaTests;
+			productReference = DDE9026B2294472C2BF7A2F9 /* CalaTests.xctest */;
+			productType = "com.apple.product-type.bundle.unit-test";
+		};
+		C1DC32F781909B963AFF3B32 /* CalaUITests */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 875DEF3224AF3F8187823938 /* Build configuration list for PBXNativeTarget "CalaUITests" */;
+			buildPhases = (
+				3F604F036FF248EC61B9AB4E /* Sources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+				422D49DF4C7D8F678FC20342 /* PBXTargetDependency */,
+			);
+			name = CalaUITests;
+			packageProductDependencies = (
+			);
+			productName = CalaUITests;
+			productReference = FD2AE10B735FABBDDE9EF6A6 /* CalaUITests.xctest */;
+			productType = "com.apple.product-type.bundle.ui-testing";
+		};
+		F069C84B3C1402F24217AD1B /* Cala */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 6DB11D44B3BF1417AB223FF2 /* Build configuration list for PBXNativeTarget "Cala" */;
+			buildPhases = (
+				0E86ED40513E9EA5C87DC86B /* Bundle shared Cala interface */,
+				AF9718880563FEAEF8D3355E /* Sources */,
+				CAB96F9BEF7AF2BD6B423974 /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			name = Cala;
+			packageProductDependencies = (
+			);
+			productName = Cala;
+			productReference = 352C9D395A183E7463824350 /* Cala.app */;
+			productType = "com.apple.product-type.application";
+		};
+/* End PBXNativeTarget section */
+
+/* Begin PBXProject section */
+		753F6365D70F7EE40C802F89 /* Project object */ = {
+			isa = PBXProject;
+			attributes = {
+				BuildIndependentTargetsInParallel = YES;
+				LastUpgradeCheck = 1430;
+				TargetAttributes = {
+					C1DC32F781909B963AFF3B32 = {
+						TestTargetID = F069C84B3C1402F24217AD1B;
+					};
+				};
+			};
+			buildConfigurationList = 8CA5C31C97E5294CAD49ED53 /* Build configuration list for PBXProject "Cala" */;
+			compatibilityVersion = "Xcode 14.0";
+			developmentRegion = en;
+			hasScannedForEncodings = 0;
+			knownRegions = (
+				Base,
+				en,
+			);
+			mainGroup = 6FF6AE70CE61BA8D96350671;
+			minimizedProjectReferenceProxies = 1;
+			preferredProjectObjectVersion = 77;
+			projectDirPath = "";
+			projectRoot = "";
+			targets = (
+				F069C84B3C1402F24217AD1B /* Cala */,
+				3A302E54E51735944C47618F /* CalaTests */,
+				C1DC32F781909B963AFF3B32 /* CalaUITests */,
+			);
+		};
+/* End PBXProject section */
+
+/* Begin PBXResourcesBuildPhase section */
+		CAB96F9BEF7AF2BD6B423974 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				471A723592E4D4B8098B4660 /* Assets.xcassets in Resources */,
+				F26E9D854874E5A1C5EA757F /* index.html in Resources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXResourcesBuildPhase section */
+
+/* Begin PBXShellScriptBuildPhase section */
+		0E86ED40513E9EA5C87DC86B /* Bundle shared Cala interface */ = {
+			isa = PBXShellScriptBuildPhase;
+			alwaysOutOfDate = 1;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			inputFileListPaths = (
+			);
+			inputPaths = (
+			);
+			name = "Bundle shared Cala interface";
+			outputFileListPaths = (
+			);
+			outputPaths = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+			shellPath = /bin/sh;
+			shellScript = "cd \"$SRCROOT/../desktop\" && node build.mjs && cp ../docs/design/workspace/preview.html \"$SRCROOT/Resources/index.html\"";
+		};
+/* End PBXShellScriptBuildPhase section */
+
+/* Begin PBXSourcesBuildPhase section */
+		3F604F036FF248EC61B9AB4E /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				FB8E7954E8C4F0C595AFBEF1 /* WorkspaceTests.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		6B0371CF21E410B3FA6F86B0 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				4A60DE525609B9864A6F3745 /* MobileHostTests.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		AF9718880563FEAEF8D3355E /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				7988D99DF227FB5BC88C906B /* App.swift in Sources */,
+				548A34573955A4E9EC449C4B /* MobileHost.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXSourcesBuildPhase section */
+
+/* Begin PBXTargetDependency section */
+		422D49DF4C7D8F678FC20342 /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = F069C84B3C1402F24217AD1B /* Cala */;
+			targetProxy = 5C17FB5018DFE3E535D8370F /* PBXContainerItemProxy */;
+		};
+		93B42C210228339B60737AD7 /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = F069C84B3C1402F24217AD1B /* Cala */;
+			targetProxy = C6F937695360DAD4C82EB63C /* PBXContainerItemProxy */;
+		};
+/* End PBXTargetDependency section */
+
+/* Begin XCBuildConfiguration section */
+		4366C2DA1E8B359590678588 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				BUNDLE_LOADER = "$(TEST_HOST)";
+				GENERATE_INFOPLIST_FILE = YES;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@loader_path/Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = now.cala.CalaTests;
+				SDKROOT = iphoneos;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/Cala.app/Cala";
+			};
+			name = Debug;
+		};
+		472543D2ED8E14950592AE6B /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				CODE_SIGN_IDENTITY = "iPhone Developer";
+				CURRENT_PROJECT_VERSION = 1;
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = Cala/Info.plist;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+				);
+				MARKETING_VERSION = 0.1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = now.cala.mobile;
+				SDKROOT = iphoneos;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Debug;
+		};
+		748417B4DAC2BEF4EA1093EF /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				CLANG_ANALYZER_NONNULL = YES;
+				CLANG_ANALYZER_NUMBER_OBJECT_CONVERSION = YES_AGGRESSIVE;
+				CLANG_CXX_LANGUAGE_STANDARD = "gnu++14";
+				CLANG_CXX_LIBRARY = "libc++";
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				CLANG_ENABLE_OBJC_WEAK = YES;
+				CLANG_WARN_BLOCK_CAPTURE_AUTORELEASING = YES;
+				CLANG_WARN_BOOL_CONVERSION = YES;
+				CLANG_WARN_COMMA = YES;
+				CLANG_WARN_CONSTANT_CONVERSION = YES;
+				CLANG_WARN_DEPRECATED_OBJC_IMPLEMENTATIONS = YES;
+				CLANG_WARN_DIRECT_OBJC_ISA_USAGE = YES_ERROR;
+				CLANG_WARN_DOCUMENTATION_COMMENTS = YES;
+				CLANG_WARN_EMPTY_BODY = YES;
+				CLANG_WARN_ENUM_CONVERSION = YES;
+				CLANG_WARN_INFINITE_RECURSION = YES;
+				CLANG_WARN_INT_CONVERSION = YES;
+				CLANG_WARN_NON_LITERAL_NULL_CONVERSION = YES;
+				CLANG_WARN_OBJC_IMPLICIT_RETAIN_SELF = YES;
+				CLANG_WARN_OBJC_LITERAL_CONVERSION = YES;
+				CLANG_WARN_OBJC_ROOT_CLASS = YES_ERROR;
+				CLANG_WARN_QUOTED_INCLUDE_IN_FRAMEWORK_HEADER = YES;
+				CLANG_WARN_RANGE_LOOP_ANALYSIS = YES;
+				CLANG_WARN_STRICT_PROTOTYPES = YES;
+				CLANG_WARN_SUSPICIOUS_MOVE = YES;
+				CLANG_WARN_UNGUARDED_AVAILABILITY = YES_AGGRESSIVE;
+				CLANG_WARN_UNREACHABLE_CODE = YES;
+				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
+				COPY_PHASE_STRIP = NO;
+				DEBUG_INFORMATION_FORMAT = dwarf;
+				ENABLE_STRICT_OBJC_MSGSEND = YES;
+				ENABLE_TESTABILITY = YES;
+				GCC_C_LANGUAGE_STANDARD = gnu11;
+				GCC_DYNAMIC_NO_PIC = NO;
+				GCC_NO_COMMON_BLOCKS = YES;
+				GCC_OPTIMIZATION_LEVEL = 0;
+				GCC_PREPROCESSOR_DEFINITIONS = (
+					"$(inherited)",
+					"DEBUG=1",
+				);
+				GCC_WARN_64_TO_32_BIT_CONVERSION = YES;
+				GCC_WARN_ABOUT_RETURN_TYPE = YES_ERROR;
+				GCC_WARN_UNDECLARED_SELECTOR = YES;
+				GCC_WARN_UNINITIALIZED_AUTOS = YES_AGGRESSIVE;
+				GCC_WARN_UNUSED_FUNCTION = YES;
+				GCC_WARN_UNUSED_VARIABLE = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 18.0;
+				MTL_ENABLE_DEBUG_INFO = INCLUDE_SOURCE;
+				MTL_FAST_MATH = YES;
+				ONLY_ACTIVE_ARCH = YES;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = iphoneos;
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = DEBUG;
+				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
+				SWIFT_VERSION = 5.0;
+			};
+			name = Debug;
+		};
+		7732DC64EE64DA0C7ECA1776 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				BUNDLE_LOADER = "$(TEST_HOST)";
+				GENERATE_INFOPLIST_FILE = YES;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@loader_path/Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = now.cala.CalaTests;
+				SDKROOT = iphoneos;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/Cala.app/Cala";
+			};
+			name = Release;
+		};
+		A081E72BA3F50798CA3457AA /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				CODE_SIGN_IDENTITY = "iPhone Developer";
+				CURRENT_PROJECT_VERSION = 1;
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = Cala/Info.plist;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+				);
+				MARKETING_VERSION = 0.1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = now.cala.mobile;
+				SDKROOT = iphoneos;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Release;
+		};
+		AA5B5D1528DBDDC2C4EB5007 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				CLANG_ANALYZER_NONNULL = YES;
+				CLANG_ANALYZER_NUMBER_OBJECT_CONVERSION = YES_AGGRESSIVE;
+				CLANG_CXX_LANGUAGE_STANDARD = "gnu++14";
+				CLANG_CXX_LIBRARY = "libc++";
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				CLANG_ENABLE_OBJC_WEAK = YES;
+				CLANG_WARN_BLOCK_CAPTURE_AUTORELEASING = YES;
+				CLANG_WARN_BOOL_CONVERSION = YES;
+				CLANG_WARN_COMMA = YES;
+				CLANG_WARN_CONSTANT_CONVERSION = YES;
+				CLANG_WARN_DEPRECATED_OBJC_IMPLEMENTATIONS = YES;
+				CLANG_WARN_DIRECT_OBJC_ISA_USAGE = YES_ERROR;
+				CLANG_WARN_DOCUMENTATION_COMMENTS = YES;
+				CLANG_WARN_EMPTY_BODY = YES;
+				CLANG_WARN_ENUM_CONVERSION = YES;
+				CLANG_WARN_INFINITE_RECURSION = YES;
+				CLANG_WARN_INT_CONVERSION = YES;
+				CLANG_WARN_NON_LITERAL_NULL_CONVERSION = YES;
+				CLANG_WARN_OBJC_IMPLICIT_RETAIN_SELF = YES;
+				CLANG_WARN_OBJC_LITERAL_CONVERSION = YES;
+				CLANG_WARN_OBJC_ROOT_CLASS = YES_ERROR;
+				CLANG_WARN_QUOTED_INCLUDE_IN_FRAMEWORK_HEADER = YES;
+				CLANG_WARN_RANGE_LOOP_ANALYSIS = YES;
+				CLANG_WARN_STRICT_PROTOTYPES = YES;
+				CLANG_WARN_SUSPICIOUS_MOVE = YES;
+				CLANG_WARN_UNGUARDED_AVAILABILITY = YES_AGGRESSIVE;
+				CLANG_WARN_UNREACHABLE_CODE = YES;
+				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
+				COPY_PHASE_STRIP = NO;
+				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
+				ENABLE_NS_ASSERTIONS = NO;
+				ENABLE_STRICT_OBJC_MSGSEND = YES;
+				GCC_C_LANGUAGE_STANDARD = gnu11;
+				GCC_NO_COMMON_BLOCKS = YES;
+				GCC_WARN_64_TO_32_BIT_CONVERSION = YES;
+				GCC_WARN_ABOUT_RETURN_TYPE = YES_ERROR;
+				GCC_WARN_UNDECLARED_SELECTOR = YES;
+				GCC_WARN_UNINITIALIZED_AUTOS = YES_AGGRESSIVE;
+				GCC_WARN_UNUSED_FUNCTION = YES;
+				GCC_WARN_UNUSED_VARIABLE = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 18.0;
+				MTL_ENABLE_DEBUG_INFO = NO;
+				MTL_FAST_MATH = YES;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = iphoneos;
+				SWIFT_COMPILATION_MODE = wholemodule;
+				SWIFT_OPTIMIZATION_LEVEL = "-O";
+				SWIFT_VERSION = 5.0;
+			};
+			name = Release;
+		};
+		C63F919E5F07FA837E19D7CA /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				BUNDLE_LOADER = "$(TEST_HOST)";
+				GENERATE_INFOPLIST_FILE = YES;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@loader_path/Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = now.cala.CalaUITests;
+				SDKROOT = iphoneos;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+				TEST_TARGET_NAME = Cala;
+			};
+			name = Debug;
+		};
+		DA48AD8A9D562EFD5B433407 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				BUNDLE_LOADER = "$(TEST_HOST)";
+				GENERATE_INFOPLIST_FILE = YES;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@loader_path/Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = now.cala.CalaUITests;
+				SDKROOT = iphoneos;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+				TEST_TARGET_NAME = Cala;
+			};
+			name = Release;
+		};
+/* End XCBuildConfiguration section */
+
+/* Begin XCConfigurationList section */
+		6DB11D44B3BF1417AB223FF2 /* Build configuration list for PBXNativeTarget "Cala" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				472543D2ED8E14950592AE6B /* Debug */,
+				A081E72BA3F50798CA3457AA /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Debug;
+		};
+		875DEF3224AF3F8187823938 /* Build configuration list for PBXNativeTarget "CalaUITests" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				C63F919E5F07FA837E19D7CA /* Debug */,
+				DA48AD8A9D562EFD5B433407 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Debug;
+		};
+		8CA5C31C97E5294CAD49ED53 /* Build configuration list for PBXProject "Cala" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				748417B4DAC2BEF4EA1093EF /* Debug */,
+				AA5B5D1528DBDDC2C4EB5007 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Debug;
+		};
+		AF2EAEFEAF0A538E81B334B7 /* Build configuration list for PBXNativeTarget "CalaTests" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				4366C2DA1E8B359590678588 /* Debug */,
+				7732DC64EE64DA0C7ECA1776 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Debug;
+		};
+/* End XCConfigurationList section */
+	};
+	rootObject = 753F6365D70F7EE40C802F89 /* Project object */;
+}

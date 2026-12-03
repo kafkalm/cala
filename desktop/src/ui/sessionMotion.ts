@@ -2,30 +2,46 @@ import {flushSync} from 'react-dom';
 
 type Transition = {ready:Promise<void>;finished:Promise<void>;skipTransition:()=>void};
 type Scope = HTMLElement & {startViewTransition?:(update:()=>void)=>Transition};
-let active:Transition|undefined;
+let cancelActive: (()=>void)|undefined;
+const enterEasing='cubic-bezier(.2,.8,.2,1)';
+const exitEasing='cubic-bezier(.4,0,.8,.2)';
 
-// Capture only the changing workspace, keeping the sidebar and toolbar live.
 export function sessionMotion(update:()=>void, kind:'open'|'close'|'resize'){
   const scope=document.querySelector<Scope>('.workspace-body');
   const commit=()=>flushSync(update);
-  if(!scope || matchMedia('(prefers-reduced-motion: reduce)').matches){commit();return}
+  const reduced=matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const panel=scope?.querySelector<HTMLElement>(':scope > .session-page');
+  const closing=kind==='close';
+  const start=closing && panel && cancelActive && !scope?.startViewTransition && !reduced
+    ? getComputedStyle(panel).transform
+    : 'translateX(0)';
+  cancelActive?.();
+  cancelActive=undefined;
+  if(!scope || reduced){commit();return}
+  // Task switches reuse the open panel instead of sliding it in again.
+  if(kind==='open' && panel){commit();return}
   if(scope.startViewTransition){
-    active?.skipTransition();
-    scope.dataset.sessionMotion='true';
-    const transition=scope.startViewTransition(commit);
-    active=transition;
-    transition.ready.catch(()=>{}); // Rapid repeated input can skip a snapshot.
-    void transition.finished.finally(()=>{
-      if(active===transition){active=undefined;delete scope.dataset.sessionMotion}
+    scope.dataset.sessionMotion=kind;
+    const transition=scope.startViewTransition(()=>{
+      if(cancelActive===cancel)commit();
     });
+    const cancel=()=>{delete scope.dataset.sessionMotion;transition.skipTransition()};
+    const finish=()=>{if(cancelActive===cancel){cancelActive=undefined;delete scope.dataset.sessionMotion}};
+    cancelActive=cancel;
+    void transition.ready.catch(()=>{});
+    void transition.finished.then(finish,finish);
     return;
   }
-  // Older engines keep the basic slide without animating layout properties.
-  const panel=scope.querySelector<HTMLElement>('.session-page');
-  if(kind==='close'&&panel){
-    void panel.animate([{transform:'translateX(0)'},{transform:'translateX(100%)'}],{duration:240,easing:'cubic-bezier(.4,0,.8,.2)',fill:'forwards'}).finished.then(commit);
-  }else{
-    commit();
-    if(kind==='open')scope.querySelector('.session-page')?.animate([{transform:'translateX(100%)'},{transform:'translateX(0)'}],{duration:300,easing:'cubic-bezier(.2,.8,.2,1)'});
-  }
+  if(!closing || !panel)commit();
+  const slide=closing ? panel : kind==='open' ? scope.querySelector(':scope > .session-page') : undefined;
+  if(!slide)return;
+  const frames=closing ? [start,'translateX(100%)'] : ['translateX(100%)','translateX(0)'];
+  const animation=slide.animate(frames.map(transform=>({transform})),{
+    duration:closing?180:250,easing:closing?exitEasing:enterEasing,fill:closing?'forwards':'none'
+  });
+  const cancel=()=>animation.cancel();
+  cancelActive=cancel;
+  void animation.finished.then(()=>{
+    if(cancelActive===cancel){cancelActive=undefined;if(closing)commit()}
+  },()=>{});
 }

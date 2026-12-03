@@ -1,5 +1,6 @@
 import React,{useEffect,useId,useRef,useState} from 'react';
-import {Check,FolderOpen,Laptop,LoaderCircle,RefreshCw} from 'lucide-react';
+import {Tabs} from '@base-ui/react/tabs';
+import {Check,Laptop,LoaderCircle,RefreshCw} from 'lucide-react';
 import {accountApi,connections,type Account} from '../../api/accounts';
 import {ConnectionIcon} from '../settings/ConnectionIcon';
 import type {Appearance} from '../../useAppearance';
@@ -14,12 +15,16 @@ type Destination={account:string;target:string};
 const platforms:Platform[]=['feishu','slack'];
 const choice=(agent='codex',model?:string|null,provider?:string|null):AgentSelection=>({agent,provider_id:provider||undefined,model:model||undefined});
 
-export function ProjectSettings({project,api,appearance,hostId='',deviceName,onSaved,allowedFeishuIds,allowedSlackIds,spaceId=''}:{
+export function ProjectSettings({project,api,appearance,hostId='',deviceName,onSaved,allowedFeishuIds,allowedSlackIds,spaceId='',radar,initialTab='general'}:{
   project:SettingsProject;api:WorkspaceApi;appearance:Appearance;hostId?:string;deviceName?:string;
-  onSaved?:()=>void|Promise<void>;allowedFeishuIds?:string[]|null;allowedSlackIds?:string[]|null;spaceId?:string;
+  onSaved?:()=>void|Promise<void>;allowedFeishuIds?:string[]|null;allowedSlackIds?:string[]|null;spaceId?:string;radar?:React.ReactNode;initialTab?:string;
 }){
   const zh=appearance.locale==='zh-CN',id=useId();
+  const [tab,setTab]=useState(initialTab);
+  useEffect(()=>setTab(initialTab),[initialTab]);
   const [agent,setAgent]=useState(()=>choice(project.default_agent,project.default_model,project.default_provider_id));
+  const [fallback,setFallback]=useState<{account:string|null;auto_switch:boolean}>();
+  useEffect(()=>{let active=true;setFallback(undefined);api<{account:string|null;auto_switch:boolean}>('projectAccount',{hostId,id:project.id}).then(v=>{if(active)setFallback(v)}).catch(e=>{if(active)setError(String(e))});return()=>{active=false}},[api,hostId,project.id]);
   const [worktree,setWorktree]=useState(!!project.default_worktree);
   const [commander,setCommander]=useState<Commander|null>();
   const [commanderChoice,setCommanderChoice]=useState(()=>choice('agy'));
@@ -49,9 +54,10 @@ export function ProjectSettings({project,api,appearance,hostId='',deviceName,onS
   },[project.id,hostId,retry]);
   const edit=()=>{setSaved(false);setError('');setNotice('')};
   async function save(e:React.FormEvent){
-    e.preventDefault();if(saving)return;setSaving(true);setError('');setSaved(false);
+    e.preventDefault();if(saving)return;if(destinations&&platforms.some(p=>destinations[p].account&&!destinations[p].target.trim())){setTab('messages');setError(zh?'请填写群或频道 ID':'Enter the chat or channel ID');return}setSaving(true);setError('');setSaved(false);
     try{
       await api('projectSettings',{id:project.id,hostId,default_agent:agent.agent,default_provider_id:agent.provider_id,default_model:agent.model||null,default_worktree:worktree});
+      if(fallback)await api('setProjectAccount',{hostId,id:project.id,...fallback});
       if(commander!==undefined){
         const config=commander?{agent:commanderChoice.agent,model:commanderChoice.model||null}:null;
         if(JSON.stringify(config)!==JSON.stringify(savedCommander.current)){await api('setOrchestrator',{id:project.id,hostId,config});savedCommander.current=config}
@@ -68,25 +74,30 @@ export function ProjectSettings({project,api,appearance,hostId='',deviceName,onS
       await onSaved?.();setSaved(true);
     }catch(e){setError(String(e))}finally{setSaving(false)}
   }
-  return <form className="project-settings-page" aria-labelledby={id+'-title'} onSubmit={save}>
-    <header className="project-settings-heading"><h1 id={id+'-title'}>{zh?'项目设置':'Project Settings'}</h1><span>{project.name}</span></header>
+  return <div className="project-settings-page" aria-labelledby={id+'-title'}>
+    <header className="project-settings-heading"><h1 id={id+'-title'}>{project.name}</h1></header>
+    <Tabs.Root className="project-settings-tab-content" value={tab} onValueChange={value=>setTab(String(value))}><Tabs.List className="project-settings-tabs" aria-label={zh?'项目设置':'Project settings'}><Tabs.Tab value="general">{zh?'通用':'General'}</Tabs.Tab>{radar&&<Tabs.Tab value="radar">Radar</Tabs.Tab>}<Tabs.Tab value="agent">{zh?'执行':'Execution'}</Tabs.Tab><Tabs.Tab value="messages">{zh?'群与频道':'Channels'}</Tabs.Tab></Tabs.List>
+    <form id={id+'-form'} onSubmit={save} hidden={tab==='radar'}>
+    <Tabs.Panel value="general">
     <section className="project-settings-section" aria-labelledby={id+'-repository'}>
       <h2 id={id+'-repository'}>{zh?'仓库':'Repository'}</h2>
-      <div className="project-settings-glass"><div className="project-repository-row"><Laptop size={21}/><span>{deviceName||(hostId?(zh?'远端设备':'Remote device'):(zh?'本机':'This Mac'))}</span><code title={project.workdir||''}>{project.workdir||(zh?'未关联仓库':'No repository linked')}</code><FolderOpen size={19}/></div>
+      <div className="project-settings-glass"><div className="project-repository-row"><Laptop size={21}/><span>{deviceName||(hostId?(zh?'远端设备':'Remote device'):(zh?'本机':'This Mac'))}</span><code title={project.workdir||''}>{project.workdir||(zh?'未关联仓库':'No repository linked')}</code></div>
 </div>
     </section>
+    </Tabs.Panel><Tabs.Panel value="agent"><section className="project-settings-section"><label className="project-settings-toggle"><span>Worktree</span><input type="checkbox" role="switch" name="worktree" checked={worktree} onChange={e=>{setWorktree(e.target.checked);edit()}} disabled={saving}/></label></section>
+
     <section className="project-settings-section">
       <AgentPicker label={zh?'默认 Agent':'Default Agent'} value={agent} onChange={value=>{setAgent(value);edit()}} api={api} hostId={hostId} locale={appearance.locale} hideAccess disabled={saving}/>
-      <label className="project-settings-toggle"><span>Worktree</span><input type="checkbox" role="switch" name="worktree" checked={worktree} onChange={e=>{setWorktree(e.target.checked);edit()}} disabled={saving}/></label>
     </section>
+    {agent.agent==='codex'&&(!agent.provider_id||agent.provider_id==='native-codex'||agent.provider_id.startsWith('account-'))&&<section className="project-settings-section"><label className="project-settings-toggle"><span>{zh?'Codex 账号自动切换':'Codex account fallback'}</span><input type="checkbox" role="switch" checked={fallback?.auto_switch||false} disabled={!fallback||saving} onChange={e=>{setFallback(v=>v?{...v,auto_switch:e.target.checked}:v);edit()}}/></label></section>}
     <section className="project-settings-section project-commander-section">
       <label className="project-settings-toggle"><span>Commander</span><input type="checkbox" role="switch" name="commander" aria-controls={id+'-commander'} checked={!!commander} disabled={saving||commander===undefined} onChange={e=>{setCommander(e.target.checked?{agent:commanderChoice.agent,model:commanderChoice.model}:null);edit()}}/></label>
       {commander&&<div id={id+'-commander'}><AgentPicker label={zh?'指挥 Agent':'Commander Agent'} chooseProvider={false} value={commanderChoice} onChange={value=>{setCommanderChoice(value);edit()}} api={api} hostId={hostId} locale={appearance.locale} hideAccess disabled={saving}/></div>}
       {commander===undefined&&!commanderError&&<span className="project-settings-loading" role="status"><LoaderCircle size={15} className="spin"/>{zh?'加载中…':'Loading…'}</span>}
       {commanderError&&<div className="project-settings-load-error" role="alert"><span>{zh?'无法读取 Commander':'Could not load Commander'}</span><button type="button" title={commanderError} onClick={()=>setRetry(x=>x+1)}><RefreshCw size={15}/>{zh?'重试':'Retry'}</button></div>}
     </section>
-    <section className="project-settings-section" aria-labelledby={id+'-messages'}>
-      <h2 id={id+'-messages'}>{zh?'消息':'Messages'}</h2>
+    </Tabs.Panel><Tabs.Panel value="messages">
+    <section className="project-settings-section" aria-label={zh?'消息通知':'Notifications'}>
       {destinations&&platforms.map(platform=>{
         const allowed=platform==='feishu'?allowedFeishuIds:allowedSlackIds;
         const accountItems=accounts[platform].filter(a=>!allowed||allowed.includes(a.id)).map(a=>({value:a.id,label:a.name}));
@@ -101,8 +112,9 @@ export function ProjectSettings({project,api,appearance,hostId='',deviceName,onS
       {!destinations&&!messageError&&<span className="project-settings-loading" role="status"><LoaderCircle size={15} className="spin"/>{zh?'加载中…':'Loading…'}</span>}
       {messageError&&<div className="project-settings-load-error" role="alert"><span>{zh?'无法读取消息绑定':'Could not load message destinations'}</span><button type="button" title={messageError} onClick={()=>setRetry(x=>x+1)}><RefreshCw size={15}/>{zh?'重试':'Retry'}</button></div>}
     </section>
-    {notice&&<p className="project-settings-notice" role="status">{notice}</p>}
-    {error&&<p className="project-settings-error" role="alert">{error}</p>}
-    <footer className="project-settings-footer"><span role="status">{saved&&<><Check size={16}/>{zh?'已保存':'Saved'}</>}</span><button type="submit" disabled={saving}>{saving&&<LoaderCircle size={16} className="spin"/>}{zh?'保存':'Save'}</button></footer>
-  </form>;
+    </Tabs.Panel></form>{radar&&<Tabs.Panel value="radar" className="project-radar-panel">{radar}</Tabs.Panel>}</Tabs.Root>
+    {tab!=='radar'&&notice&&<p className="project-settings-notice" role="status">{notice}</p>}
+    {tab!=='radar'&&error&&<p className="project-settings-error" role="alert">{error}</p>}
+    {tab!=='radar'&&<footer className="project-settings-footer"><span role="status">{saved&&<><Check size={16}/>{zh?'已保存':'Saved'}</>}</span><button type="submit" form={id+'-form'} disabled={saving}>{saving&&<LoaderCircle size={16} className="spin"/>}{zh?'保存':'Save'}</button></footer>}
+  </div>;
 }
