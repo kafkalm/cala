@@ -15,6 +15,7 @@
 | 新建 Task | [参考](references/task-create-reference.png) | 单 prompt＋共用 Agent 选择器；真实 Host 创建后 run，进入对应 Session |
 | 新建 Project／Project 设置 | [表单](references/project-forms-approved.png)、[分级设置](concepts/space-project-v2.png) | 新建选择本机目录、Agent／模型／Worktree；完整设置页维护默认配置与消息目标 |
 | User 连接／Device | [定稿](references/user-device-approved.png) | `ConnectionsPage.tsx`、`DevicesPage.tsx`；分组玻璃列表、状态和实际配置操作 |
+| SSH 执行机 | [设备页 SSH 表单](references/device-ssh.png) | 设备 → 配对设备 → SSH；选择主机别名或直接输入地址。 |
 | Space 设置 | [定稿](concepts/space-project-v2.png) | 独立设置页面，名称／图标、全部或部分继承连接；无默认 Agent |
 | 分组／表情／指标 | 之前通过的功能设计 | 共用玻璃弹窗／Base UI 浮层，保留拖动和右键分组、表情搜索、指标开关 |
 

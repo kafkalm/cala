@@ -85,6 +85,7 @@ const ROUTES: &[Route] = &[
     Route("snapshot", "GET", "/v1/snapshot"),
     Route("workspace", "GET", "/v1/workspace/snapshot"),
     Route("events", "GET", "/v1/events"),
+    Route("peer ssh", "POST", "/v1/peers/ssh"),
     Route("peers", "GET", "/v1/peers"),
     Route("agent list", "GET", "/v1/agents"),
     Route("models", "GET", "/v1/agents/{agent}/models"),
@@ -125,6 +126,7 @@ const ROUTES: &[Route] = &[
 fn help() {
     println!(
         "cala [--host ID] [--key UUID] [--json] COMMAND
+  peer ssh TARGET               Connect an executor through OpenSSH
   board                         Project progress across devices
   radar scanners                 List Scanner concurrency on this Core
   radar concurrency CHANNEL N    Set simultaneous Source scans for one channel
@@ -252,6 +254,7 @@ async fn main() -> Result<()> {
     let mut view = "";
     let mut query = None;
     match words.as_slice() {
+        ["peer", "ssh", target] => normalized[2] = json!({"target":target}).to_string(),
         ["provider", "usage"] => view = "usage",
         ["provider", "list", "--agent", agent] => {
             normalized.truncate(2);

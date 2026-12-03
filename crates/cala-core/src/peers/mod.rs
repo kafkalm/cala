@@ -1,6 +1,7 @@
 mod network;
 pub(crate) use network::loopback as is_loopback;
 mod route;
+mod ssh;
 pub(crate) mod stream;
 use anyhow::{ensure, Context, Result};
 use axum::{
@@ -27,7 +28,10 @@ pub(crate) const PROTOCOL_VERSION: &str = "2";
 struct Profile {
     host_id: String,
     name: String,
-    local_url: Url,
+    local_url: Option<Url>,
+    ssh_target: Option<String>,
+    #[serde(skip)]
+    ssh: Option<ssh::Tunnel>,
     remote_url: Option<Url>,
     device_id: String,
     token: String,
@@ -53,6 +57,11 @@ fn http_client() -> reqwest::ClientBuilder {
 }
 impl Profile {
     fn prepare(&mut self) -> Result<()> {
+        self.ssh = self
+            .ssh_target
+            .as_deref()
+            .map(ssh::Tunnel::start)
+            .transpose()?;
         if let Some(offer) = &self.relay {
             offer.validate()?;
             let cert = reqwest::Certificate::from_der(&base64::decode(&offer.certificate)?)?;
@@ -62,7 +71,7 @@ impl Profile {
                     .tls_backend_rustls()
                     .tls_certs_only([cert])
                     .build()?,
-                lan: direct(self.local_url.clone())?,
+                lan: direct(self.local_url.clone().context("Missing LAN endpoint")?)?,
                 tunnel: self.remote_url.clone().map(direct).transpose()?,
                 relay: crate::relay::Channel::start(
                     offer.origin.clone(),
@@ -78,21 +87,31 @@ impl Profile {
             .map(|p| &p.client)
             .unwrap_or(fallback)
     }
+    fn route_client<'a>(&'a self, fallback: &'a Client, path: Path) -> &'a Client {
+        if path == Path::Ssh {
+            return &self.ssh.as_ref().expect("active SSH route").client;
+        }
+        self.client(fallback)
+    }
     fn trusts(&self, network: &Network) -> bool {
-        network::loopback(&self.local_url)
+        self.local_url.as_ref().is_some_and(network::loopback)
             || self.trusted_network.is_some() && self.trusted_network == network.fingerprint
     }
     fn url(&self, path: Path) -> Option<&Url> {
+        if path == Path::Ssh {
+            return self.ssh.as_ref().map(|s| &s.url);
+        }
         if let Some(p) = &self.protected {
             return match path {
                 Path::Lan => Some(&p.lan.url),
                 Path::Tunnel => p.tunnel.as_ref().map(|t| &t.url),
                 Path::Relay => Some(&p.relay.url),
+                Path::Ssh => unreachable!(),
             };
         }
         match path {
-            Path::Relay => None,
-            Path::Lan => Some(&self.local_url),
+            Path::Relay | Path::Ssh => None,
+            Path::Lan => self.local_url.as_ref(),
             Path::Tunnel => self.remote_url.as_ref(),
         }
     }
@@ -215,10 +234,15 @@ impl Peers {
             .as_deref()
             .map(|v| origin(v, true))
             .transpose()?;
+        let ssh_target = self
+            .get(&qr.host_id)
+            .and_then(|p| p.profile.ssh_target.clone());
         let mut profile = Profile {
             host_id: qr.host_id,
             name,
-            local_url: local,
+            local_url: Some(local),
+            ssh_target,
+            ssh: None,
             remote_url: remote,
             relay: qr.relay,
             protected: None,
@@ -244,7 +268,7 @@ impl Peers {
             if path == Path::Lan
                 && profile.protected.is_none()
                 && network.fingerprint.is_none()
-                && !network::loopback(&profile.local_url)
+                && !profile.local_url.as_ref().is_some_and(network::loopback)
             {
                 continue;
             }
@@ -289,6 +313,68 @@ impl Peers {
             info["relay_ready"] = json!(ready);
         }
         Ok(info)
+    }
+    pub async fn pair_ssh(&self, target: String, own: &str) -> Result<Value> {
+        let _guard = self.pairing.lock().await;
+        let qr = ssh::invitation(&target).await?;
+        ensure!(qr.host_id != own, "Cannot pair host with itself");
+        let mut profile = if let Some(peer) = self.get(&qr.host_id) {
+            serde_json::from_value(serde_json::to_value(&*peer.profile)?)?
+        } else {
+            Profile {
+                host_id: qr.host_id.clone(),
+                name: target.clone(),
+                local_url: None,
+                remote_url: None,
+                trusted_network: None,
+                relay: None,
+                protected: None,
+                ssh: None,
+                ssh_target: None,
+                token: String::new(),
+                device_id: String::new(),
+            }
+        };
+        profile.ssh_target = Some(target);
+        profile.prepare()?;
+        let tunnel = profile.ssh.as_ref().unwrap();
+        tokio::time::timeout(Duration::from_secs(20), async {
+            while !route::identity(&tunnel.client, &tunnel.url, &qr.host_id, Path::Ssh).await {
+                tokio::time::sleep(Duration::from_millis(150)).await;
+            }
+        })
+        .await
+        .context("SSH forwarding unavailable or incompatible Cala Core")?;
+        if profile.token.is_empty()
+            || tunnel
+                .client
+                .get(tunnel.url.join("/health")?)
+                .bearer_auth(&profile.token)
+                .send()
+                .await?
+                .status()
+                == StatusCode::UNAUTHORIZED
+        {
+            #[derive(Deserialize)]
+            struct Claim {
+                token: String,
+                device_id: String,
+            }
+            let claim: Claim = tunnel
+                .client
+                .post(tunnel.url.join("/v1/pairing/claim")?)
+                .json(&json!({"code":qr.code,"device_name":"Cala desktop"}))
+                .send()
+                .await?
+                .error_for_status()?
+                .json()
+                .await?;
+            profile.token = claim.token;
+            profile.device_id = claim.device_id;
+        }
+        self.db.lock().unwrap().execute("INSERT INTO peers(id,profile) VALUES(?,?) ON CONFLICT(id) DO UPDATE SET profile=excluded.profile",
+            params![profile.host_id,serde_json::to_string(&profile)?])?;
+        Ok(self.attach(profile).info())
     }
     pub fn get(&self, id: &str) -> Option<Arc<Peer>> {
         self.entries.lock().unwrap().get(id).cloned()
@@ -451,7 +537,7 @@ impl Peer {
         let url = base.join(route).map_err(|_| Failure::Offline)?;
         Ok(self
             .profile
-            .client(client)
+            .route_client(client, lease.path)
             .request(method, url)
             .bearer_auth(&self.profile.token))
     }
