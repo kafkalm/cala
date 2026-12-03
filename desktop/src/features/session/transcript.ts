@@ -1,9 +1,9 @@
 import type {Interaction} from './SessionRequest';
-export interface SessionTask {id:string;topic_id:string;title:string;prompt?:string;status:string;session:{id?:string;agent:string;model?:string;reasoning_effort?:string|null;active_turn_id?:string;effective_config?:{agent:string;model?:string|null;reasoning_effort?:string|null}|null}}
-export interface SessionEvent {id:number;task_id:string;kind:string;payload:any}
+export interface SessionTask {id:string;topic_id:string;title:string;prompt?:string;status:string;session:{context_usage?:{used_tokens:number;limit_tokens:number|null;remaining_percent:number|null}|null;id?:string;native_session_id?:string|null;agent:string;model?:string;reasoning_effort?:string|null;active_turn_id?:string;effective_config?:{agent:string;model?:string|null;reasoning_effort?:string|null}|null}}
+export interface SessionEvent {cacheDetail?:boolean;id:number;task_id:string;kind:string;payload:any}
 export interface FilePatch {path:string;diff:string}
 export interface ChatEntry {
-  id:string;kind:'user'|'assistant'|'activity'|'image'|'file'|'diff'|'plan'|'receipt';text:string;title?:string;
+  sourceEvent?:number;id:string;kind:'user'|'assistant'|'activity'|'image'|'file'|'diff'|'plan'|'receipt';text:string;title?:string;
   status?:string;src?:string;path?:string;files?:FilePatch[];steps?:{step:string;status:string}[];
 }
 export type SessionArtifact = {kind:'image'|'diff'|'markdown'|'file';name:string;src?:string;text?:string;path?:string;files?:FilePatch[]};
@@ -29,13 +29,15 @@ export function receiptText(interaction:Interaction|undefined,reply:SessionReply
 // Provider events update stable entries rather than appending every streaming chunk.
 export function transcript(events:SessionEvent[], task:SessionTask):ChatEntry[]{
   const entries:ChatEntry[]=[],requests=new Map<string,any>();
-  function put(entry:ChatEntry){const index=entries.findIndex(e=>e.id===entry.id);if(index<0)entries.push(entry);else entries[index]={...entries[index],...entry}}
+  let sourceEvent:number|undefined;
+  function put(entry:ChatEntry){entry.sourceEvent=sourceEvent;const index=entries.findIndex(e=>e.id===entry.id);if(index<0)entries.push(entry);else entries[index]={...entries[index],...entry}}
   function append(id:string,text:string,kind:'assistant'|'activity'='assistant'){const old=entries.find(e=>e.id===id);put({id,kind,text:(old?.text||'')+text})}
   function content(blocks:any[],key:string){for(const [i,b] of (blocks||[]).entries()){
     if(b.type==='image'||b.type==='image_url'){const src=b.source?.data?`data:${b.source.media_type};base64,${b.source.data}`:b.data?`data:${b.mimeType||'image/png'};base64,${b.data}`:b.url||b.image_url?.url||b.source?.url;put({id:key+'-image-'+i,kind:'image',text:b.alt||'',src,title:b.name||'image',path:b.path})}
     if(b.type==='resource'&&b.resource){const r=b.resource;put({id:key+'-file-'+i,kind:r.mimeType?.startsWith('image/')?'image':'file',text:r.text||'',title:r.uri?.split('/').at(-1),src:r.blob?`data:${r.mimeType};base64,${r.blob}`:undefined,path:r.uri?.replace(/^file:\/\//,'')})}
   }}
   for(const event of events.filter(e=>e.task_id===task.id)){
+    sourceEvent=event.id;
     const p=event.payload||{},id=String(event.id);
     if(event.kind==='started'||event.kind==='message.steered'){
       if(p.prompt)put({id,kind:'user',text:p.prompt});
