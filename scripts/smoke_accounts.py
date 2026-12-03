@@ -4,6 +4,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from time import monotonic, sleep, time
 from uuid import uuid4
+import json
 import sys
 sys.dont_write_bytecode=True
 from smoke_peers import Core
@@ -25,6 +26,18 @@ def check(root):
     opencode.write_text('#!/bin/sh\n[ "$1" = "--version" ] && echo 2.0.0\n')
     opencode.chmod(0o755)
     core.env['CALA_OPENCODE_BIN'] = str(opencode)
+    agy = root/'agy'
+    calls = root/'agy-calls'
+    sample = root/'agy-usage.json'
+    agy.write_text('#!/bin/sh\n[ "$#" = 2 ] && [ "$1" = usage ] && [ "$2" = --json ] || exit 1\necho query >> "$0-calls"\ncat "$0-usage.json"\n')
+    agy.chmod(0o755)
+    core.env['CALA_AGY_BIN'] = str(agy)
+    sample.write_text(json.dumps({'status':'SUCCESS','command':{'name':'usage','data':{'groups':[
+        {'name':'Standard','buckets':[
+            {'id':'daily','window':'5h','remaining_fraction':1,'reset_time':'2026-12-01T00:00:00Z'},
+            {'id':'weekly','window':'weekly','remaining_fraction':0.25},
+            {'id':'unmetered','disabled':True,'remaining_fraction':1},
+            {'id':'missing'}]}]}}}))
     identity = root/'claude-test-account'
     identity.write_text('first@example.invalid')
     core.env['CALA_TEST_CLAUDE_IDENTITY'] = str(identity)
@@ -56,6 +69,12 @@ def check(root):
             assert meter['status']=='available' and meter['observed_at_ms']>0, meter
             assert len(meter['windows'])==1 and meter['windows'][0]['used_percent']==i
             assert meter['windows'][0]['resets_at_ms']==1800000000000
+        agy_meter=quota['native-agy']
+        assert agy_meter['status']=='available' and agy_meter['observed_at_ms']>0
+        assert [(w['id'],w['window_minutes'],w['used_percent'],w['resets_at_ms']) for w in agy_meter['windows']]==[
+            ('daily',300,0,1796083200000),('weekly',10080,75,None)]
+        assert calls.read_text().splitlines()==['query']
+        sample.write_text('{}')
         assert 'native-gemini' not in quota
         assert quota['native-opencode']['status']=='unsupported', quota['native-opencode']
         print('PASS: each Codex subscription reads its own independent quota; zero and missing remain distinct')
@@ -88,6 +107,9 @@ def check(root):
         extra=api('/v1/providers', {'name':'Spare','kind':'api','source':'custom','protocol':'responses',
                                     'base_url':'http://localhost:4318','api_key':'fixture'})
         observed=claude_quota()
+        unavailable=next(p['quota'] for p in api('/v1/providers/usage')['providers'] if p['id']=='native-agy')
+        assert unavailable=={'status':'unavailable','observed_at_ms':None,'windows':[]}
+        assert calls.read_text().splitlines()==['query','query']
         assert observed['status']=='observed' and observed['windows'][0]['used_percent']==75,observed
         identity.write_text('second@example.invalid')
         assert claude_quota()==observed

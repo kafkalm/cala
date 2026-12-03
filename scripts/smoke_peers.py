@@ -60,7 +60,7 @@ def exercise(tmp, stack):
     book, mini = Core(tmp, 'book'), Core(tmp, 'mini')
     for core in (book, mini):
         # Native subscription discovery stays inside the temporary fixture environment.
-        core.env.update(CALA_CLAUDE_BIN=str(tmp/'missing-claude'),
+        core.env.update(CALA_AGY_BIN=str(tmp/'missing-agy'), CALA_CLAUDE_BIN=str(tmp/'missing-claude'),
                         CODEX_HOME=str(tmp/'codex'),
                         CLAUDE_CONFIG_DIR=str(tmp/'claude'), OPENCODE_AUTH_CONTENT='{}')
         stack.callback(core.stop)
