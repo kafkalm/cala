@@ -13,3 +13,4 @@
 
 9. **前端开发先设计、再原型、再精修。** 新增页面、交互组件或视觉动线改版时，先读取并遵循[前端设计与开发 SOP](docs/design/frontend-sop.md)：imagegen 确认设计与动线，Base UI 搭建原型，逐组件打磨字号、对齐、间距、颜色和动效，达到 Apple 式精美体验后进行桌面与 Web 实测。
 10. **Conventional Commits.** Use English branch names (e.g. `feat/add-search`) and commit titles in the form `type(scope): summary`. The scope is required and names the affected area (e.g. `feat(search): add filters`).
+11. **文字选中。** 桌面 App 和浏览器预览的普通 UI 文案默认使用 `user-select: none`。输入框、聊天正文、代码和 Topic Card 标题保留选中复制。
