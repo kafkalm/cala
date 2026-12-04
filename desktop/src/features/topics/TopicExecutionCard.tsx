@@ -27,7 +27,10 @@ export function TopicExecutionCard({title,project,device,tasks,metrics={},active
     <button className="execution-add" aria-label={zh?'添加 Task':'Add Task'} title={zh?'添加 Task':'Add Task'} onClick={onAdd}><Plus size={15}/></button>
     {actions}
     <details open>
-      <summary className="execution-heading">
+      <summary className="execution-heading" onClick={event=>{
+        const selection=window.getSelection();
+        if(event.detail>0&&selection?.type==='Range'&&event.currentTarget.contains(selection.anchorNode))event.preventDefault();
+      }}>
         <span className="execution-title"><ChevronDown size={14}/><strong>{title}</strong></span>
       </summary>
       <div className="execution-tasks">{tasks.map(task=>{

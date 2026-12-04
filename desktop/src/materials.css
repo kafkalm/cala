@@ -52,6 +52,15 @@
   --status-green:#99d3aa;
   --status-amber:#e8c17e;
 }
+body, .chat-markdown :is(button, .message-code-bar) {
+  -webkit-user-select: none;
+  user-select: none;
+}
+:is(input, textarea, [contenteditable]:not([contenteditable="false"]), .chat-markdown, pre, code,
+    .topic-group > h3, .execution-title > strong) {
+  -webkit-user-select: text;
+  user-select: text;
+}
 :root, .font-mono-tech {font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace}
 .workspace-layout {
   isolation:isolate;
