@@ -5,13 +5,7 @@ export function accountApi<T>(op:string,args?:unknown):Promise<T>{
 }
 
 export async function connections(){
-  const [local,{peers}]=await Promise.all([accountApi<{feishu:Account[];slack:Account[]}>('connectionCatalog'),accountApi<{peers:{host_id:string;name:string;state:string}[]}>('peers')]);
-  const remotes=await Promise.all(peers.filter(p=>p.state==='online').map(async peer=>{
-    try{
-      const result=await accountApi<typeof local>('connectionCatalog',{hostId:peer.host_id});
-      const qualify=(a:Account)=>({...a,id:peer.host_id+'/'+a.id,name:a.name+' · '+peer.name});
-      return {feishu:result.feishu.map(qualify),slack:result.slack.map(qualify)};
-    }catch{return {feishu:[],slack:[]}}
-  }));
-  return {feishu:[...local.feishu,...remotes.flatMap(r=>r.feishu)],slack:[...local.slack,...remotes.flatMap(r=>r.slack)]};
+  const result=await accountApi<{feishu:(Account & {key:string;hostId:string;deviceName:string})[];slack:(Account & {key:string;hostId:string;deviceName:string})[]}>('workspaceCatalog');
+  const label=(row:Account & {key:string;hostId:string;deviceName:string})=>({...row,id:row.key,name:row.name+(row.hostId?' · '+row.deviceName:'')});
+  return {feishu:result.feishu.map(label),slack:result.slack.map(label)};
 }

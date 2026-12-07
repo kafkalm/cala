@@ -3,7 +3,7 @@ CREATE TABLE projects (
     name TEXT NOT NULL,
     workdir TEXT NOT NULL,
     default_provider TEXT NOT NULL DEFAULT 'codex',
-    default_worktree INTEGER NOT NULL DEFAULT 0,
+    default_worktree INTEGER NOT NULL DEFAULT 1,
     default_model TEXT,
     default_connection_id TEXT REFERENCES model_connections(id)
 );
@@ -13,7 +13,7 @@ CREATE TABLE topics (
     project_id TEXT NOT NULL REFERENCES projects(id),
     title TEXT NOT NULL,
     orchestrate INTEGER NOT NULL DEFAULT 0,
-    worktree INTEGER NOT NULL DEFAULT 0,
+    worktree INTEGER NOT NULL DEFAULT 1,
     prompt TEXT,
     entry_task_id TEXT REFERENCES tasks(id),
     archived_at INTEGER,

@@ -6,8 +6,7 @@ import type {WorkspaceApi} from '../topics/AgentPicker';
 import {ConnectionIcon} from './ConnectionIcon';
 
 type Connection={id:string;name:string;status?:{running?:boolean;configured?:boolean};phase?:string;hostId?:string;deviceName?:string};
-type Catalog={feishu:Connection[];slack:Connection[]};
-type Peer={host_id:string;name:string;state:string};
+type Catalog={feishu:Connection[];slack:Connection[];devices:{name:string;available:boolean;error?:string}[]};
 export function ConnectionsPage({api,appearance,connectFeishu}:{api:WorkspaceApi;appearance:Appearance;connectFeishu:(id:string)=>Promise<void>}) {
   const zh=appearance.locale==='zh-CN', tr=(en:string,cn:string)=>zh?cn:en;
   const [feishu,setFeishu]=useState<Connection[]>([]),[slack,setSlack]=useState<Connection[]>([]);
@@ -16,28 +15,17 @@ export function ConnectionsPage({api,appearance,connectFeishu}:{api:WorkspaceApi
   const [revision,setRevision]=useState(0);
   useEffect(()=>{let active=true;setLoading(true);setError('');
     void (async()=>{
-      const [localResult,peersResult]=await Promise.allSettled([api<Catalog>('connectionCatalog'),api<{peers:Peer[]}>('peers')]);
-      const errors:string[]=[];
-      const local=localResult.status==='fulfilled'?localResult.value:{feishu:[],slack:[]};
-      if(localResult.status==='rejected')errors.push(String(localResult.reason));
-      if(peersResult.status==='rejected')errors.push(String(peersResult.reason));
-      const peers=peersResult.status==='fulfilled'?peersResult.value.peers:[];
-      const [localFeishu,remotes]=await Promise.all([
-        Promise.all(local.feishu.map(async row=>{
+      try{
+        const catalog=await api<Catalog>('workspaceCatalog');
+        const feishu=await Promise.all(catalog.feishu.map(async row=>{
+          if(row.hostId)return row;
           try{return {...row,...await api<{phase:string}>('feishuStatus',{id:row.id})}}catch{return {...row,phase:'unknown'}}
-        })),
-        Promise.all(peers.filter(peer=>peer.state==='online').map(async peer=>{
-          try{
-            const catalog=await api<Catalog>('connectionCatalog',{hostId:peer.host_id});
-            const qualify=(row:Connection)=>({...row,hostId:peer.host_id,deviceName:peer.name});
-            return {feishu:catalog.feishu.map(qualify),slack:catalog.slack.map(qualify)};
-          }catch(e){errors.push(`${peer.name}: ${String(e)}`);return {feishu:[],slack:[]}}
-        }))
-      ]);
-      if(!active)return;
-      setFeishu([...localFeishu,...remotes.flatMap(remote=>remote.feishu)]);
-      setSlack([...local.slack,...remotes.flatMap(remote=>remote.slack)]);
-      setError(errors.join('\n'));setLoading(false);
+        }));
+        if(!active)return;
+        setFeishu(feishu);setSlack(catalog.slack);
+        setError(catalog.devices.filter(device=>!device.available).map(device=>device.name+': '+(device.error||tr('Unavailable','不可用'))).join('\n'));
+      }catch(error){if(active)setError(String(error))}
+      finally{if(active)setLoading(false)}
     })();return()=>{active=false};
   },[api,revision]);
   async function perform(action:()=>Promise<void>){setBusy(true);setError('');try{await action();setRevision(v=>v+1)}catch(e){setError(String(e))}finally{setBusy(false)}}

@@ -33,9 +33,17 @@ impl Db {
                 INSERT INTO space_projects(project_id,space_id) VALUES ('inspiration','personal');
                 PRAGMA user_version=1;")?;
         }
-        ensure!(version <= 2, "Unsupported Cala database schema");
+        ensure!(version <= 4, "Unsupported Cala database schema");
         if version < 2 {
             tx.execute_batch("ALTER TABLE task_execution ADD COLUMN reasoning_effort TEXT; ALTER TABLE orchestration_roots ADD COLUMN reasoning_effort TEXT; PRAGMA user_version=2;")?;
+        }
+        if version < 3 {
+            // Existing Topics and native sessions keep their original working directory.
+            tx.execute_batch("UPDATE projects SET default_worktree=1; PRAGMA user_version=3;")?;
+        }
+        if version < 4 {
+            tx.execute_batch(include_str!("topic/sources.sql"))?;
+            tx.execute_batch("PRAGMA user_version=4;")?;
         }
         for agent in crate::agents::AgentKind::ALL {
             tx.execute("INSERT INTO model_connections(id,name,adapter,base_url) VALUES(?,'Default login','native','') ON CONFLICT(id) DO NOTHING", [format!("native-{}", agent.name())])?;

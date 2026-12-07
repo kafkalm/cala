@@ -165,17 +165,21 @@ function TelemetryCell({
   kind,
   value,
   t,
-  suffix
+  suffix,
+  onClick
 }: {
   kind: Exclude<Metric, 'monitorAttention'>;
   value: number | null;
   t: Appearance['t'];
   suffix?: React.ReactNode;
+  onClick?:()=>void;
 }) {
+  const Tag=onClick?'button':'div';
   const reading = useRiseTick(value);
   const title = t(kind) + ' · ' + t(value === null ? 'monitorNoTelemetry' : 'monitorScope');
   return (
-    <div
+    <Tag
+      onClick={onClick}
       className="wm-cell"
       data-kind={kind}
       data-active={Boolean(value)}
@@ -196,7 +200,7 @@ function TelemetryCell({
         <span className="sr-only">{t(kind)}</span>
         <span aria-hidden="true">{t(compactLabel[kind])}</span>
       </span>
-    </div>
+    </Tag>
   );
 }
 
@@ -219,12 +223,14 @@ export function WorkspaceMonitor({
   appearance,
   pending = [],
   openPending,
+  openStatistics,
   telemetry
 }: {
   cards: Topic[];
   appearance: Appearance;
   pending?: PendingTask[];
   openPending?: (item: PendingTask) => void;
+  openStatistics?:()=>void;
   telemetry?: {total_tokens: number | null; complete: boolean; output_tokens_per_second: number | null};
 }) {
   const {t} = appearance;
@@ -338,6 +344,7 @@ export function WorkspaceMonitor({
                 <React.Fragment key={key}>
                   {showDivider && <span className="wm-divider" aria-hidden="true" />}
                   <TelemetryCell
+                    onClick={key==='monitorUsage'?openStatistics:undefined}
                     kind={key}
                     value={values[key]}
                     t={t}

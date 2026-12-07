@@ -207,31 +207,90 @@ fn task_event_pages_skip_other_sessions_and_recover_the_full_timeline() {
 fn reasoning_selection_survives_restart_applies_next_turn_and_clears() {
     let temp = tempfile::tempdir().unwrap();
     let path = temp.path().join("db");
-    let db = Db::open(&path,temp.path()).unwrap();
-    let id = task(&db,"inspiration");
+    let db = Db::open(&path, temp.path()).unwrap();
+    let id = task(&db, "inspiration");
     let config = json!({"agent":"codex","model":"test-model","reasoning_effort":"high","permission_mode":"ask_for_approval"});
-    db.tasks().configuration(&id,Some(serde_json::from_value(config).unwrap())).unwrap();
-    assert!(db.tasks().get_task(&id).unwrap().session.reasoning_effort.is_none());
+    db.tasks()
+        .configuration(&id, Some(serde_json::from_value(config).unwrap()))
+        .unwrap();
+    assert!(db
+        .tasks()
+        .get_task(&id)
+        .unwrap()
+        .session
+        .reasoning_effort
+        .is_none());
     drop(db);
-    let db = Db::open(&path,temp.path()).unwrap();
-    assert_eq!(db.tasks().configuration(&id,None).unwrap()["selected"]["reasoning_effort"],"high");
-    db.tasks().claim(&id,None,false).unwrap();
-    assert_eq!(db.tasks().get_task(&id).unwrap().session.reasoning_effort.as_deref(),Some("high"));
+    let db = Db::open(&path, temp.path()).unwrap();
+    assert_eq!(
+        db.tasks().configuration(&id, None).unwrap()["selected"]["reasoning_effort"],
+        "high"
+    );
+    db.tasks().claim(&id, None, false).unwrap();
+    assert_eq!(
+        db.tasks()
+            .get_task(&id)
+            .unwrap()
+            .session
+            .reasoning_effort
+            .as_deref(),
+        Some("high")
+    );
     let mut config = crate::task::config::Config::current(&db.tasks().get_task(&id).unwrap());
-    config.reasoning_effort=None;
-    db.tasks().configuration(&id,Some(config)).unwrap();
-    assert!(db.tasks().configuration(&id,None).unwrap()["selected"]["reasoning_effort"].is_null());
+    config.reasoning_effort = None;
+    db.tasks().configuration(&id, Some(config)).unwrap();
+    assert!(db.tasks().configuration(&id, None).unwrap()["selected"]["reasoning_effort"].is_null());
 }
 
 #[test]
 fn version_one_upgrade_preserves_existing_tasks() {
     let temp = tempfile::tempdir().unwrap();
     let path = temp.path().join("db");
-    let db = Db::open(&path,temp.path()).unwrap();
-    let id=task(&db,"inspiration");
+    let db = Db::open(&path, temp.path()).unwrap();
+    let id = task(&db, "inspiration");
     db.0.lock().unwrap().execute_batch("ALTER TABLE task_execution DROP COLUMN reasoning_effort; ALTER TABLE orchestration_roots DROP COLUMN reasoning_effort; PRAGMA user_version=1;").unwrap();
     drop(db);
-    let db=Db::open(&path,temp.path()).unwrap();
-    assert_eq!(db.tasks().get_task(&id).unwrap().title,"task");
-    assert!(db.tasks().get_task(&id).unwrap().session.reasoning_effort.is_none());
+    let db = Db::open(&path, temp.path()).unwrap();
+    assert_eq!(db.tasks().get_task(&id).unwrap().title, "task");
+    assert!(db
+        .tasks()
+        .get_task(&id)
+        .unwrap()
+        .session
+        .reasoning_effort
+        .is_none());
+}
+
+#[test]
+fn default_worktrees_upgrade_preserves_existing_topic_directories() {
+    let temp = tempfile::tempdir().unwrap();
+    let path = temp.path().join("db");
+    let db = Db::open(&path, temp.path()).unwrap();
+    let topic = db.topics().topic("inspiration", "legacy").unwrap();
+    let task = db
+        .tasks()
+        .task(&topic.id, "Existing", "Work", "ask_for_approval")
+        .unwrap();
+    db.0.lock().unwrap().execute_batch("UPDATE projects SET default_worktree=0; UPDATE topics SET worktree=0; PRAGMA user_version=2;").unwrap();
+    drop(db);
+    let db = Db::open(&path, temp.path()).unwrap();
+    assert!(!db.snapshot().unwrap()["topics"][0]["worktree"]
+        .as_bool()
+        .unwrap());
+    assert!(db.tasks().get_task(&task.id).unwrap().worktree.is_none());
+    assert_eq!(
+        db.snapshot().unwrap()["projects"][0]["default_worktree"],
+        true
+    );
+    let input = serde_json::from_value(
+        serde_json::json!({"project_id":"inspiration","title":"New","worktree":false}),
+    )
+    .unwrap();
+    let fresh = db.topics().draft(&input).unwrap();
+    assert!(fresh.worktree);
+    assert!(db
+        .topics()
+        .worktree(&fresh.id, temp.path())
+        .unwrap()
+        .is_some());
 }

@@ -6,7 +6,6 @@ use axum::{
     http::{HeaderMap, Method},
     routing::delete,
 };
-use tokio::task::JoinSet;
 
 // Host management credentials authorize the local Core to contact its peers.
 // A paired device accessing the peer's native APIs cannot transitively proxy.
@@ -30,7 +29,10 @@ pub(super) fn routes(app: Arc<App>) -> Router<Arc<App>> {
         .route("/v1/peers", get(list).post(pair))
         .route("/v1/peers/ssh", post(pair_ssh))
         .route("/v1/peers/{id}", delete(remove))
-        .route("/v1/workspace/snapshot", get(snapshot))
+        .route(
+            "/v1/workspace/snapshot",
+            get(super::federation::raw_snapshot),
+        )
         .route(
             "/v1/hosts/{id}/{*path}",
             get(forward)
@@ -95,45 +97,6 @@ async fn remove(State(app): State<Arc<App>>, Path(id): Path<String>) -> ApiResul
     }
     Ok(Json(json!({"host_id":id})))
 }
-async fn snapshot(State(app): State<Arc<App>>) -> ApiResult {
-    let mut tasks = JoinSet::new();
-    for peer in app.peers.all() {
-        let app = app.clone();
-        tasks.spawn(async move {
-            if let Ok(guard) = peer.refresh.clone().try_lock_owned() {
-                let app = app.clone();
-                let peer = peer.clone();
-                let refresh = tokio::spawn(async move {
-                    let _guard = guard;
-                    app.peers.snapshot(&peer).await
-                });
-                // Slow peers continue refreshing their cache after the response.
-                if let Ok(Ok(Ok(fresh))) =
-                    tokio::time::timeout(std::time::Duration::from_millis(750), refresh).await
-                {
-                    return fresh;
-                }
-            }
-            app.peers
-                .cached_snapshot(&peer, true)
-                .unwrap_or_else(|_| json!({"peer":peer.info(),"snapshot":null,"stale":true}))
-        });
-    }
-    let local = app.db.snapshot()?;
-    let mut local_peer = local["device"].clone();
-    local_peer["path"] = json!("local");
-    let mut hosts = vec![json!({"peer":local_peer,"snapshot":local,"stale":false})];
-    while let Some(result) = tasks.join_next().await {
-        hosts.push(result.map_err(internal)?);
-    }
-    hosts[1..].sort_by(|a, b| {
-        a["peer"]["host_id"]
-            .as_str()
-            .cmp(&b["peer"]["host_id"].as_str())
-    });
-    Ok(Json(json!({"hosts":hosts})))
-}
-
 pub(super) fn supported(method: &Method, path: &str) -> bool {
     let parts: Vec<_> = path.trim_start_matches('/').split('/').collect();
     if parts.iter().any(|p| {
@@ -158,11 +121,12 @@ pub(super) fn supported(method: &Method, path: &str) -> bool {
                 | "external-channels"]
                 | ["connectors", "gmail", "accounts" | "labels" | "preview"]
                 | ["connectors", "email", "accounts" | "discover" | "folders"]
-                | ["spaces", _, "snapshot" | "monitor"]
+                | ["spaces", _, "snapshot" | "monitor" | "token-activity"]
                 | ["providers", "usage"]
                 | ["agents", _, "models"]
                 | ["projects", _, "account" | "orchestrator"]
                 | ["tasks", _]
+                | ["topics", _, "sources"]
                 | ["tasks", _, "requests" | "file" | "switch-agent"]
                 | ["tasks", _, "browser", "snapshot" | "screenshot"]
                 | ["tasks", _, "session", "history" | "config" | "compact"]
@@ -175,7 +139,10 @@ pub(super) fn supported(method: &Method, path: &str) -> bool {
         ),
         Method::DELETE => matches!(
             parts.as_slice(),
-            ["providers", _] | ["tasks", _, "browser"] | ["topics", _, "archive"]
+            ["providers", _]
+                | ["tasks", _, "browser"]
+                | ["topics", _, "archive"]
+                | ["topics", _, "sources", _]
         ),
         Method::PUT => matches!(
             parts.as_slice(),
@@ -201,6 +168,7 @@ pub(super) fn supported(method: &Method, path: &str) -> bool {
                 | ["connectors", "gmail", "start" | "finish"]
                 | ["connectors", "email", "accounts"]
                 | ["topics"]
+                | ["topics", _, "sources"]
                 | ["projects", _, "radar", "sources" | "start" | "stop"]
                 | ["projects", _, "radar", "channels", _, _, "remove"]
                 | ["projects", _, "radar", "sources", _, "messages"]

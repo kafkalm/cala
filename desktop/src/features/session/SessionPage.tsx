@@ -32,8 +32,8 @@ export function sessionTasks(topic:{id:string;presentation?:Topic},tasks:Executi
   return topic.presentation?[...topic.presentation.sessions.map(s=>({id:topic.id+'-'+s.id,topic_id:topic.id,title:s.name in demoTaskNames?t(demoTaskNames[s.name as keyof typeof demoTaskNames]):s.name.replaceAll('_',' '),status:s.status==='BLOCKED'?'needs_input':s.status==='DONE'?'completed':'running',timing:s.timing,usage:s.usage,attention:s.attention,session:{agent:s.agent||'codex',model:s.model,reasoning_effort:s.reasoning_effort}})),...tasks]:tasks;
 }
 type RequestRow={request:SessionRequestData;pending:boolean;receipt?:ChatEntry};
-interface Props {cachedAttention?:string;navigation?:React.ReactNode;compact?:boolean;openVoiceSettings:()=>void;openTask?:(id:string)=>void;hostId?:string;attentionVisit?:number;attentionRequest?:string; readingPositions:Map<string,ReadingPosition>; appearance:Appearance; topic:{id:string;title:string;presentation?:Topic}; project:string; task:SessionTask; api:<T>(op:string,args?:unknown)=>Promise<T>; refresh:()=>Promise<void>; close:()=>void}
-export function SessionPage({navigation,compact,cachedAttention,openVoiceSettings,appearance,topic,project,task,api,refresh,close,openTask,attentionVisit=0,attentionRequest,hostId='',readingPositions}:Props){
+interface Props {sources?:React.ReactNode;cachedAttention?:string;navigation?:React.ReactNode;compact?:boolean;openVoiceSettings:()=>void;openTask?:(id:string)=>void;hostId?:string;attentionVisit?:number;attentionRequest?:string; readingPositions:Map<string,ReadingPosition>; appearance:Appearance; topic:{id:string;title:string;presentation?:Topic}; project:string; task:SessionTask; api:<T>(op:string,args?:unknown)=>Promise<T>; refresh:()=>Promise<void>; close:()=>void}
+export function SessionPage({sources,navigation,compact,cachedAttention,openVoiceSettings,appearance,topic,project,task,api,refresh,close,openTask,attentionVisit=0,attentionRequest,hostId='',readingPositions}:Props){
   const {t}=appearance, demo=topic.presentation;
   const [sendMode]=useSendMode(),queue=useSessionQueue();
   const queued=queue.messages.filter(m=>m.task===task.id&&m.hostId===hostId);
@@ -315,6 +315,7 @@ export function SessionPage({navigation,compact,cachedAttention,openVoiceSetting
       </div>
       <h1 className="session-topic-title">{task.title}</h1>
       <div className="session-meta"><span className="session-status" data-status={task.status}>{status}</span></div></>}
+      {sources}
     </header>
     <div ref={splitArea} className="session-work-area" data-dragging={dragging} style={{'--chat-split':split+'%'} as React.CSSProperties}><div className="session-chat-pane">
 

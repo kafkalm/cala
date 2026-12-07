@@ -1,3 +1,4 @@
+import {TopicSources,TopicSourcesDialog,type SourceSummary} from '../topics/TopicSources';
 import {rememberPosition,restorePosition,savedPosition,type ReadingPosition} from '../../api/mobileReadingPosition';
 import {nativeMobile} from '../../api/mobileHost';
 import {projectSnapshot,readWorkspace,saveWorkspace,scopedKey} from '../../api/mobileCache';
@@ -5,7 +6,7 @@ import {GoTo,type Destination} from '../navigation/GoTo';
 import {TopicActions,TopicArchive,BoardContext} from '../topics/TopicActions';
 import {CreationAttachments,useCreationAttachments} from '../topics/CreationAttachments';
 import {RadarPage} from '../projects/RadarPage';
-import {mergeWorkspace,workspaceKey,workspaceRef} from '../../api/workspaceSnapshot';
+import {workspaceKey,workspaceRef} from '../../api/workspaceSnapshot';
 import {TopicExecutionCard,type ExecutionMetrics,type ExecutionTask,type ExecutionDevice} from '../topics/TopicExecutionCard';
 import {SessionMessaging} from '../session/SessionMessaging';
 import {Modal} from '../../ui/Modal';
@@ -20,6 +21,7 @@ import {TopicCreateDialog,titleFromPrompt,type CreatedTopic,type TopicProject} f
 import {TopicBoard} from '../topics/TopicBoard';
 import {boardStage,type Topic as BoardCard} from '../topics/topic';
 import type {SessionRequestData} from '../session/SessionRequest';
+import {TokenStatistics} from '../monitor/TokenStatistics';
 import {WorkspaceMonitor,type PendingTask} from '../monitor/WorkspaceMonitor';
 import {EmojiPicker} from '../projects/EmojiPicker';
 import {ChoicePicker} from '../../ui/ChoicePicker';
@@ -34,7 +36,7 @@ import {MobileAttention,MobileCreate,MobileDock,MobileNavigation,MobileProjects,
 type Named={id:string;name:string};
 type Space=Named & {icon?:string;inspiration_id:string; feishu_account:string;feishu_connections?:string[]|null;slack_connections?:string[]|null};
 type Task=ExecutionTask;
-type Snapshot={requests?: (SessionRequestData & {task_id:string;status:string})[];unavailable?:{host_id:string;name:string;state:string}[];snapshot_at?:number;projects:TopicProject[];topics:{id:string;project_id:string;title:string;status:TopicStatus;hostId?:string;snapshot_at?:number;presentation?:BoardCard;timing?:ExecutionMetrics['timing'];usage?:ExecutionMetrics['usage'];device?:ExecutionDevice}[];tasks:Task[]};
+type Snapshot={requests?: (SessionRequestData & {task_id:string;status:string})[];unavailable?:{host_id:string;name:string;state:string}[];snapshot_at?:number;projects:TopicProject[];topics:{source_summary?:SourceSummary;id:string;project_id:string;title:string;status:TopicStatus;hostId?:string;snapshot_at?:number;presentation?:BoardCard;timing?:ExecutionMetrics['timing'];usage?:ExecutionMetrics['usage'];device?:ExecutionDevice}[];tasks:Task[]};
 declare global { interface Window {calaSpaces?: <T>(action:string,args?:unknown)=>Promise<T>} }
 function host<T>(op:string,args?:unknown){return window.calaSpaces ? window.calaSpaces<T>(op,args) : previewWorkspace<T>(op,args);}
 type TopicStatus='working'|'needs_you'|'done'|'archived';
@@ -98,6 +100,7 @@ function Board({space,spaces,select,reload}:{space:Space;spaces:Space[];select:(
   const {mobile,ref:workspace}=useMobileLayout();
   const routeKey=scopedKey('route.'+space.id);
   const [route]=useState(()=>nativeMobile?.scope?JSON.parse(localStorage.getItem(routeKey)||'{}'):{});
+  const [sourceTopic,setSourceTopic]=useState<string|null>(null);
   const [scope,setScope]=useState(route.scope||'ALL'),[view,setView]=useState('KANBAN'),[expanded,setExpanded]=useState(true);
   const [mobileTab,setMobileTab]=useState<MobileTab>(route.mobileTab||'attention');
   const [mobileProject,setMobileProject]=useState(route.mobileProject||'');
@@ -169,8 +172,7 @@ function Board({space,spaces,select,reload}:{space:Space;spaces:Space[];select:(
   async function refresh(){
     const pairing=nativeMobile?.scope;
     const version=++revision.current;
-    const [local,workspace]=await Promise.all([host<Snapshot>('snapshot',{id:space.id}),host<{hosts:any[]}>('workspaceSnapshot')]);
-    const snap:Snapshot=mergeWorkspace(local,workspace.hosts,space.id);
+    const snap=await host<Snapshot>('snapshot',{id:space.id});
     if(version===revision.current){
       setSnapshot(snap);setLastSync(Date.now());
       if(pairing){
@@ -182,10 +184,8 @@ function Board({space,spaces,select,reload}:{space:Space;spaces:Space[];select:(
     if(mobile)return;
     const start=new Date();start.setHours(0,0,0,0);const end=new Date(start);end.setDate(end.getDate()+1);
     const project=scope==='ALL'?undefined:workspaceRef(scope==='INSPIRATION'?space.inspiration_id:scope);
-    const entries=workspace.hosts.length?workspace.hosts:[{peer:{path:'local',host_id:''},snapshot:local,stale:false}];
-    const relevant=entries.filter((entry:any)=>project?(entry.peer.path==='local'?'':entry.peer.host_id)===project.hostId:!entry.snapshot||entry.snapshot.projects.some((p:any)=>p.space_id===space.id));
-    const readings=await Promise.all(relevant.map(async(entry:any)=>{if(entry.stale||!entry.snapshot)return null;try{return await host<{total_tokens:number|null;complete:boolean;output_tokens_per_second:number|null}>('monitor',{space:space.id,hostId:entry.peer.path==='local'?'':entry.peer.host_id,from_ms:start.getTime(),to_ms:end.getTime(),project_id:project?.id})}catch{return null}}));
-    if(version===revision.current){const known=readings.filter(r=>r?.total_tokens!=null);setTelemetry({total_tokens:known.length?known.reduce((n,r)=>n+r!.total_tokens!,0):null,complete:readings.length>0&&readings.every(r=>r?.complete),output_tokens_per_second:readings.length===1?readings[0]?.output_tokens_per_second??null:null})}
+    const reading=await host<{total_tokens:number|null;complete:boolean;output_tokens_per_second:number|null}>('workspaceMonitor',{space:space.id,executor:project?.hostId,project_id:project?.id,from_ms:start.getTime(),to_ms:end.getTime()});
+    if(version===revision.current)setTelemetry(reading);
   }
   const pollError=useRef('');
   useEffect(()=>{
@@ -273,17 +273,17 @@ function Board({space,spaces,select,reload}:{space:Space;spaces:Space[];select:(
       quickSubmission.current={project:projectKey,prompt,key:newId()};
     const result=await host<CreatedTopic>('startTopic',{
       hostId,project_id:id,title:titleFromPrompt(prompt),prompt,
-      agent:project.default_agent,provider_id:project.default_provider_id??undefined,model:project.default_model??undefined,worktree:project.default_worktree,
+      agent:project.default_agent,provider_id:project.default_provider_id??undefined,model:project.default_model??undefined,
       idempotencyKey:quickSubmission.current.key,
     });
     quickSubmission.current=null;
     finishTopicCreation(result,hostId);
   }
-  function showProject(id:string){returnScroll.current=[];returnFocus.current=null;setMobileProject(id);setMobileTab('projects');setScope(id);setTopic('');setActiveTask('');setView(current=>current==='ARCHIVED'?'ARCHIVED':'KANBAN');}
+  function showProject(id:string){returnScroll.current=[];returnFocus.current=null;setMobileProject(id);setMobileTab('projects');setScope(id);setTopic('');setActiveTask('');setView(current=>current==='ARCHIVED'||current==='TOKEN_STATISTICS'?current:'KANBAN');}
   async function addProject(p:NamedProject){
     const saved=await host<Named>('project',{
       space_id:space.id,name:p.name,workdir:p.workdir,default_agent:p.default_agent,
-      default_provider_id:p.default_provider_id,default_model:p.default_model||null,default_worktree:!!p.default_worktree,
+      default_provider_id:p.default_provider_id,default_model:p.default_model||null,
     });
     await refresh();
     return saved.id;
@@ -335,6 +335,8 @@ function Board({space,spaces,select,reload}:{space:Space;spaces:Space[];select:(
   function openPending(item:PendingTask & {requestId?:string}){
     setView('KANBAN');openTask(item.topicId,item.id,true,item.requestId);
   }
+  function openStatistics(){rememberWorkspaceScroll();setView('TOKEN_STATISTICS')}
+  function closeStatistics(){setView('KANBAN');requestAnimationFrame(()=>{const trigger=workspace.current?.querySelector<HTMLButtonElement>('button.wm-cell[data-kind=monitorUsage]')||workspace.current?.querySelector<HTMLButtonElement>('.board-overflow-trigger');trigger?.focus({preventScroll:true})})}
   function openArchive(){setActiveTask('');setView('ARCHIVED')}
   useEffect(()=>{
     const shortcut=(e:KeyboardEvent)=>{
@@ -386,10 +388,11 @@ function Board({space,spaces,select,reload}:{space:Space;spaces:Space[];select:(
     },
   };
   return <div ref={workspace} data-mobile={mobile} data-session={Boolean(selectedTask&&view==='KANBAN')} data-theme={appearance.darkMode?'dark':'light'} className={'workspace-app space-workspace relative flex flex-col overflow-hidden '+appearance.textMain}>
+    {sourceTopic&&<TopicSourcesDialog topic={sourceTopic} api={host} refresh={refresh} zh={appearance.locale==='zh-CN'} close={()=>setSourceTopic(null)}/>}
     <div className="workspace-layout" data-expanded={expanded}>
       {mobile&&view==='KANBAN'&&<MobileWorkspaceHeader navigation={mobileNavigation} appearance={appearance} space={space.id} spaces={spaces} select={select}
         project={mobileBoard||undefined} projects={mobileProjects} openProject={openMobileProject} back={()=>setMobileProject('')}
-        settings={()=>setView('GENERAL_SETTINGS')} projectActions={mobileBoard&&<BoardContext name={mobileBoard.name} zh={appearance.locale==='zh-CN'} onArchive={openArchive}/>} demo={!window.calaSpaces}/>}
+        settings={()=>setView('GENERAL_SETTINGS')} projectActions={mobileBoard&&<BoardContext name={mobileBoard.name} zh={appearance.locale==='zh-CN'} onArchive={openArchive} onStatistics={openStatistics}/>} demo={!window.calaSpaces}/>}
       <ProjectNavigation spaceNavigation={<div className="space-switcher">
         <ChoicePicker label="Space" hideLabel value={space.id} onChange={select}
           items={spaces.map(s=>({value:s.id,label:s.name,icon:s.icon?<span className="space-icon">{s.icon}</span>:<Layers size={17}/>}))}
@@ -403,25 +406,25 @@ function Board({space,spaces,select,reload}:{space:Space;spaces:Space[];select:(
       <div className="workspace-toolbar relative z-20"><header className="liquid-pane workspace-header h-12 px-4 flex items-center gap-3">
         {!mobile&&<GoTo {...goToProps} expanded={goTo} initialProject={scope==='ALL'?'ALL':projectId}
           onExpand={()=>setGoTo(true)} close={()=>setGoTo(false)} start={quickCreate}/>}
-        <WorkspaceMonitor telemetry={telemetry} cards={filteredCards} appearance={appearance} pending={pending} openPending={openPending}/>
+        <WorkspaceMonitor openStatistics={openStatistics} telemetry={telemetry} cards={filteredCards} appearance={appearance} pending={pending} openPending={openPending}/>
       </header></div>
       <div className="workspace-body relative z-10 flex overflow-hidden" data-project-board={Boolean(mobileBoard)}>
         {error&&!editor&&<p role="status">{nativeMobile&&error===pollError.current&&lastSync?(appearance.locale==='zh-CN'?'主机离线 · 上次同步 ':'Host offline · Last synced ')+new Date(lastSync).toLocaleString():error}</p>}{snapshot?.unavailable?.map(peer=><div className="workspace-host-notice" role="status" key={peer.host_id}>{peer.name} · {peer.state}</div>)}
-        {view==='RADAR'&&<div className="workspace-radar"><button className="settings-button" onClick={()=>setView('KANBAN')}>{appearance.locale==='zh-CN'?'返回看板':'Back to board'}</button>{projects.filter(p=>p.id===settingsProject).map(p=><RadarPage key={p.id} api={host} hostId={workspaceRef(p.id).hostId} project={{...p,id:workspaceRef(p.id).id}} zh={appearance.locale==='zh-CN'} allowedFeishuIds={space.feishu_connections} openSettings={()=>setView('PROJECT_RADAR')} openTopic={async id=>{await refresh();setScope(settingsProject);setView('KANBAN');setTopic(workspaceKey(workspaceRef(settingsProject).hostId,id));setActiveTask('')}}/>)}</div>}{view!=='KANBAN'&&view!=='RADAR'&&view!=='ARCHIVED'&&<WorkspaceSettings compact={mobile} voiceBack={selectedTask?()=>setView('KANBAN'):undefined} projects={projects} openProject={id=>{setSettingsProject(id);setView('PROJECT_SETTINGS')}} view={view} setView={setView} appearance={appearance} api={host} space={space} reload={reload} project={(()=>{const p=projects.find(p=>p.id===settingsProject);return p?{...p,id:workspaceRef(p.id).id}:undefined})()} hostId={workspaceRef(settingsProject).hostId} refresh={refresh} connectFeishu={async id=>{if(!window.calaSpaces)throw Error(t('previewDesktopAction'));await (window as any).calaFeishu.connect(id)}} openTopic={async id=>{await refresh();setScope(settingsProject);setView('KANBAN');setTopic(workspaceKey(workspaceRef(settingsProject).hostId,id));setActiveTask('')}} back={()=>setView('KANBAN')}/>}{view==='ARCHIVED'&&<TopicArchive key={scope} topics={topics.filter(item=>item.status==='archived'&&(scope==='ALL'||item.project_id===projectId))} projects={projects} name={scope==='ALL'?t('allProjects'):projects.find(p=>p.id===projectId)?.name||t('inspiration')} all={scope==='ALL'} api={host} refresh={refresh} zh={appearance.locale==='zh-CN'} back={()=>setView('KANBAN')}/>}<Activity mode={view==='KANBAN'?'visible':'hidden'}>
+        {view==='RADAR'&&<div className="workspace-radar"><button className="settings-button" onClick={()=>setView('KANBAN')}>{appearance.locale==='zh-CN'?'返回看板':'Back to board'}</button>{projects.filter(p=>p.id===settingsProject).map(p=><RadarPage key={p.id} api={host} hostId={workspaceRef(p.id).hostId} project={{...p,id:workspaceRef(p.id).id}} zh={appearance.locale==='zh-CN'} allowedFeishuIds={space.feishu_connections} openSettings={()=>setView('PROJECT_RADAR')} openTopic={async id=>{await refresh();setScope(settingsProject);setView('KANBAN');setTopic(workspaceKey(workspaceRef(settingsProject).hostId,id));setActiveTask('')}}/>)}</div>}{view==='TOKEN_STATISTICS'&&<TokenStatistics api={host} space={space.id} scope={scope==='ALL'?'ALL':projectId} projects={projects.map(p=>({...p,deviceName:(p as TopicProject & {deviceName?:string}).deviceName||topics.find(topic=>topic.project_id===p.id)?.device?.name}))} onScope={id=>setScope(id===space.inspiration_id?'INSPIRATION':id)} back={closeStatistics} zh={appearance.locale==='zh-CN'}/>}{view!=='KANBAN'&&view!=='RADAR'&&view!=='ARCHIVED'&&view!=='TOKEN_STATISTICS'&&<WorkspaceSettings compact={mobile} voiceBack={selectedTask?()=>setView('KANBAN'):undefined} projects={projects} openProject={id=>{setSettingsProject(id);setView('PROJECT_SETTINGS')}} view={view} setView={setView} appearance={appearance} api={host} space={space} reload={reload} project={(()=>{const p=projects.find(p=>p.id===settingsProject);return p?{...p,id:workspaceRef(p.id).id}:undefined})()} hostId={workspaceRef(settingsProject).hostId} refresh={refresh} connectFeishu={async id=>{if(!window.calaSpaces)throw Error(t('previewDesktopAction'));await (window as any).calaFeishu.connect(id)}} openTopic={async id=>{await refresh();setScope(settingsProject);setView('KANBAN');setTopic(workspaceKey(workspaceRef(settingsProject).hostId,id));setActiveTask('')}} back={()=>setView('KANBAN')}/>}{view==='ARCHIVED'&&<TopicArchive key={scope} topics={topics.filter(item=>item.status==='archived'&&(scope==='ALL'||item.project_id===projectId))} projects={projects} name={scope==='ALL'?t('allProjects'):projects.find(p=>p.id===projectId)?.name||t('inspiration')} all={scope==='ALL'} api={host} refresh={refresh} zh={appearance.locale==='zh-CN'} back={()=>setView('KANBAN')}/>}<Activity mode={view==='KANBAN'?'visible':'hidden'}>
           <MobileAttention items={mobilePending} open={openPending} working={mobileWorking} openWorking={(item)=>openTask(item.topicId,item.id)}
             appearance={appearance} hidden={!mobile||mobileTab!=='attention'} loading={!snapshot}/>
           <MobileProjects projects={mobileProjects} open={openMobileProject} appearance={appearance} hidden={!mobile||mobileTab!=='projects'||Boolean(mobileBoard)} loading={!snapshot}/>
         {!snapshot?(mobile?null:<p>{t('spaceLoading')}</p>):
-          <TopicBoard inert={mobile&&Boolean(selectedTask)} compact={mobile} header={<BoardContext name={scope==='ALL'?t('allProjects'):projects.find(p=>p.id===projectId)?.name||t('inspiration')} zh={appearance.locale==='zh-CN'} onArchive={openArchive} onCreate={!mobile&&scope!=='ALL'?()=>goToProps.create('',projectId):undefined}/>} appearance={appearance} topics={{mobileLane:lane,setMobileLane:setLane,filteredCards}} renderCard={card=>{
+          <TopicBoard inert={mobile&&Boolean(selectedTask)} compact={mobile} header={<BoardContext name={scope==='ALL'?t('allProjects'):projects.find(p=>p.id===projectId)?.name||t('inspiration')} zh={appearance.locale==='zh-CN'} onArchive={openArchive} onStatistics={openStatistics} onCreate={!mobile&&scope!=='ALL'?()=>goToProps.create('',projectId):undefined}/>} appearance={appearance} topics={{mobileLane:lane,setMobileLane:setLane,filteredCards}} renderCard={card=>{
             const item=topicsById.get(card.id)!;
             const project=projectsById.get(item.project_id);
             const cardTasks=sessionTasks(item,tasksByTopic.get(card.id)||[],t);
-            return <div key={item.id} data-reading-id={item.id} id={'topic-'+item.id} tabIndex={-1} className={located===item.id?'goto-located':undefined}><TopicExecutionCard actions={<TopicActions topic={item} api={host} refresh={refresh} zh={appearance.locale==='zh-CN'} startable={!cardTasks.length||cardTasks.some(task=>task.status==='queued')}/>} key={card.id} title={card.titleKey?t(card.titleKey):card.title} project={project?.name||item.project_id}
+            return <div key={item.id} data-reading-id={item.id} id={'topic-'+item.id} tabIndex={-1} className={located===item.id?'goto-located':undefined}><TopicExecutionCard sources={<TopicSources topic={item.id} summary={item.source_summary} api={host} refresh={refresh} zh={appearance.locale==='zh-CN'}/>} actions={<TopicActions onSources={()=>setSourceTopic(item.id)} topic={item} api={host} refresh={refresh} zh={appearance.locale==='zh-CN'} startable={!cardTasks.length||cardTasks.some(task=>task.status==='queued')}/>} key={card.id} title={card.titleKey?t(card.titleKey):card.title} project={project?.name||item.project_id}
               device={item.device||{name:executionHost||(appearance.locale==='zh-CN'?'本机':'This device')}} metrics={item}
               tasks={cardTasks} activeTask={activeTask} zh={appearance.locale==='zh-CN'} snapshotAt={item.snapshot_at??snapshot.snapshot_at}
               onAttention={(task,trigger)=>openTask(card.id,task.id,true,task.attention?.request_id,trigger)} onTask={(task,trigger)=>openTask(card.id,task.id,false,undefined,trigger)} onAdd={()=>{setExecutionHost(workspaceRef(card.id).hostId);setTopic(card.id);setTaskAgent({agent:project?.default_agent||'codex',provider_id:project?.default_provider_id||undefined,model:project?.default_model||undefined});edit('task')}}/></div>;
           }}/>}
-        {selected&&selectedTask&&<SessionPage navigation={mobileNavigation} compact={mobile} cachedAttention={nativeMobile?pendingRequests.find(p=>p.id===selectedTask.id&&(!attentionRequest||p.requestId===attentionRequest))?.requestTitle:undefined} openVoiceSettings={()=>setView('VOICE_SETTINGS')} key={selectedTask.id} appearance={appearance} topic={{...selected,id:workspaceRef(selected.id).id}}
+        {selected&&selectedTask&&<SessionPage sources={<TopicSources topic={selected.id} summary={selected.source_summary} api={host} refresh={refresh} zh={appearance.locale==='zh-CN'}/>} navigation={mobileNavigation} compact={mobile} cachedAttention={nativeMobile?pendingRequests.find(p=>p.id===selectedTask.id&&(!attentionRequest||p.requestId===attentionRequest))?.requestTitle:undefined} openVoiceSettings={()=>setView('VOICE_SETTINGS')} key={selectedTask.id} appearance={appearance} topic={{...selected,id:workspaceRef(selected.id).id}}
           project={projects.find(p=>p.id===selected.project_id)?.name||selected.project_id}
           hostId={executionHost} task={{...selectedTask,id:workspaceRef(selectedTask.id).id,topic_id:workspaceRef(selectedTask.topic_id).id}} attentionVisit={attentionVisit} attentionRequest={attentionRequest} api={sessionApi} refresh={refresh}
           readingPositions={sessionReading.current} openTask={id=>openTask(selected.id,workspaceKey(executionHost,id))} close={()=>setActiveTask('')}/>}</Activity>

@@ -222,6 +222,25 @@ fn monitor_assigns_turns_to_start_window_and_deduplicates_reports() -> Result<()
     let partial = db.monitor("personal", None, 3000, 4000)?;
     assert_eq!(partial["total_tokens"], 5);
     assert_eq!(partial["complete"], false);
+    // Batch attribution must equal separate windows, including delayed and repeated reports.
+    let boundaries = [0, 1000, 2000, 3000, 4000, 5000];
+    let activity = db.token_activity("personal", Some("inspiration"), &boundaries)?;
+    for (index, window) in boundaries.windows(2).enumerate() {
+        let single = db.monitor("personal", Some("inspiration"), window[0], window[1])?;
+        for field in ["total_tokens", "complete", "turns", "from_ms", "to_ms"] {
+            assert_eq!(
+                activity["days"][index][field], single[field],
+                "{index} {field}"
+            );
+        }
+    }
+    assert_eq!(activity["days"][4]["total_tokens"], 0);
+    assert_eq!(activity["days"][4]["complete"], true);
+    assert!(db.token_activity("personal", None, &[1, 1]).is_err());
+    assert!(db.token_activity("personal", None, &[]).is_err());
+    let dst = [0, 86_400_000, 169_200_000, 259_200_000];
+    let days = db.token_activity("personal", None, &dst)?;
+    assert_eq!(days["days"][1]["to_ms"], dst[2]);
     Ok(())
 }
 
@@ -271,5 +290,59 @@ fn monitor_weights_only_attributed_native_api_samples() -> Result<()> {
     assert_eq!(mixed["rate_measured_turns"], 3);
     assert_eq!(mixed["output_rate"]["basis"], "model_api");
     assert_eq!(mixed["output_tokens_per_second"], 25.0);
+    Ok(())
+}
+
+#[test]
+fn token_activity_uses_execution_history_and_reroutes_not_current_settings() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let db = Db::open(&dir.path().join("db"), dir.path())?;
+    let topic = db.topics().topic("inspiration", "Grouped usage")?;
+    let task = db
+        .tasks()
+        .task(&topic.id, "History", "fixture", "ask_for_approval")?;
+    let write = |ms: i64, kind: &str, payload: Value| -> Result<()> {
+        db.0.lock().unwrap().execute("INSERT INTO events(task_id,kind,payload,created_at) VALUES(?,?,?,strftime('%Y-%m-%dT%H:%M:%fZ',?/1000.0,'unixepoch'))",params![task.id,kind,payload.to_string(),ms])?;
+        Ok(())
+    };
+    write(
+        100,
+        "session.ready",
+        json!({"thread_id":"thread","agent":"codex","configuration":{"model":"model-a"}}),
+    )?;
+    for (i, model, total) in [(1, "model-a", 100), (2, "model-b", 160)] {
+        write(
+            1000 + i * 10,
+            "turn.started",
+            json!({"thread_id":"thread","turn_id":i.to_string(),"model":model}),
+        )?;
+        let frame = json!({"method":"thread/tokenUsage/updated","params":{"threadId":"thread","turnId":i.to_string(),"tokenUsage":{"total":{"totalTokens":total}}}});
+        write(1001 + i * 10, "agent.frame", frame.clone())?;
+        write(1002 + i * 10, "agent.frame", frame)?;
+        write(
+            1003 + i * 10,
+            "agent.frame",
+            json!({"method":"turn/completed","params":{"threadId":"thread","turn":{"id":i.to_string()}}}),
+        )?;
+    }
+    write(
+        1030,
+        "agent.frame",
+        json!({"method":"model/rerouted","params":{"threadId":"thread","turnId":"2","toModel":"model-c"}}),
+    )?;
+    write(
+        1040,
+        "session.ready",
+        json!({"thread_id":"thread","agent":"claude","configuration":{"model":"future-model"}}),
+    )?;
+    let result = db.token_activity("personal", None, &[1000, 2000])?;
+    assert_eq!(result["days"][0]["total_tokens"], 160);
+    let groups = result["days"][0]["breakdown"].as_array().unwrap();
+    assert_eq!(groups.len(), 2);
+    assert_eq!(groups[0]["agent"], "codex");
+    assert_eq!(groups[0]["model"], "model-a");
+    assert_eq!(groups[0]["total_tokens"], 100);
+    assert_eq!(groups[1]["model"], "model-c");
+    assert_eq!(groups[1]["total_tokens"], 60);
     Ok(())
 }

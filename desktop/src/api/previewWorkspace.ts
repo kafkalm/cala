@@ -1,3 +1,5 @@
+import {previewSources,sourceSummary} from './previewTopicSources';
+import type {TopicSource} from '../features/topics/TopicSources';
 import {newId} from '../ui/newId';
 import {ensureRadar,demoEvidence,previewRadarPage,previewFindings} from './previewRadar';
 import {previewCardMetrics} from './previewCardMetrics';
@@ -10,8 +12,8 @@ type Named = {id:string; name:string};
 type Space = Named & {icon?:string;inspiration_id:string; feishu_account:string;feishu_connections?:string[]|null;slack_connections?:string[]|null};
 type Project = Named & {space_id:string; workdir?:string | null;default_agent?:string;default_provider_id?:string|null;default_model?:string|null;default_worktree?:boolean};
 type Topic = {archived_at?:number|null;archived?:boolean;id:string; project_id:string; title:string; presentation?:BoardCard};
-type Task = {id:string; topic_id:string; title:string; status:string; session:{agent:string;provider_id?:string;model?:string;permission_mode?:string}};
-type PreviewData = {pairing?:{local_url:string;remote_url:string|null};scannerSettings?:{channel:string;concurrency:number}[];accountPolicies?:Record<string,{account:string|null;auto_switch:boolean}>;providers?:any[];radars?:Record<string,any>;spaces:Space[]; projects:Project[]; topics:Topic[]; tasks:Task[]; accounts:Named[]; bindings?:{account:string;project_id:string;target:string;platform:string;kind:string}[];codex?:Account[];slack?:Account[];orchestrators?:Record<string,{agent:string;model?:string|null}|null>;sessionConfigs?:Record<string,any>};
+type Task = {id:string; topic_id:string; title:string; status:string; session:{agent:string;provider_id?:string;model?:string;reasoning_effort?:string|null;permission_mode?:string}};
+type PreviewData = {topicSources?:Record<string,TopicSource[]>;pairing?:{local_url:string;remote_url:string|null};scannerSettings?:{channel:string;concurrency:number}[];accountPolicies?:Record<string,{account:string|null;auto_switch:boolean}>;providers?:any[];radars?:Record<string,any>;spaces:Space[]; projects:Project[]; topics:Topic[]; tasks:Task[]; accounts:Named[]; bindings?:{account:string;project_id:string;target:string;platform:string;kind:string}[];codex?:Account[];slack?:Account[];orchestrators?:Record<string,{agent:string;model?:string|null}|null>;sessionConfigs?:Record<string,any>};
 const storageKey = 'cala.preview.workspace.v4';
 function initialData():PreviewData {
   const space_id='personal';
@@ -33,6 +35,7 @@ function readData():PreviewData {
   catch {return initialData();}
 }
 let data = readData();
+data.topicSources??={'topic-design':previewSources()};
 const previewCompactions=new Map<string,{id:string;started:number}>();
 const previewTurns=new Map<string,number>();
 export async function previewWorkspace<T>(action:string, raw?:unknown):Promise<T> {
@@ -98,6 +101,7 @@ export async function previewWorkspace<T>(action:string, raw?:unknown):Promise<T
       break;
     }
     case 'codexAccounts': return structuredClone(data.codex??=[{id:'default',name:'Codex CLI',ready:true}]) as T;
+    case 'workspaceCatalog': return {feishu:data.accounts.map(row=>({...row,key:row.id,hostId:''})),slack:(data.slack||[]).map(row=>({...row,key:row.id,hostId:''})),devices:[]} as T;
     case 'connectionCatalog': return {feishu:data.accounts,slack:data.slack||[]} as T;
     case 'externalChannels': return [] as T;
     case 'feishuBindings': case 'slackBindings':return {bindings:(data.bindings||[]).filter(b=>b.platform===(action==='slackBindings'?'slack':'feishu'))} as T;
@@ -120,8 +124,21 @@ export async function previewWorkspace<T>(action:string, raw?:unknown):Promise<T
     case 'emailFolders': return {folders:['INBOX','Feedback','Support']} as T;
     case 'gmailPreview': return {sample_url:null} as T;
     case 'connectGmail': case 'emailConnect': case 'emailDiscover': throw Error('请在桌面 App 连接真实邮箱。');
-    case 'monitor': return {total_tokens:24800,complete:false,output_tokens_per_second:null} as T;
-    case 'workspaceSnapshot': return {hosts:[]} as T;
+    case 'topicSources': {const all=data.topicSources?.[args.id]||[];let items=all;if(args.target){const source=all.find(s=>s.id===args.target);items=source?Array.from({length:source.evidence_count},(_,i)=>({...source,item_id:source.item_id+'-'+i,evidence_count:1,excerpt:i===0?source.excerpt:['在另一台设备上也能复现。','导出后才出现，预览没有问题。'][i%2]})):[];}const offset=args.offset||0;return {items:items.slice(offset,offset+20),next_offset:items.length>offset+20?offset+20:null,target_count:all.length,evidence_count:sourceSummary(all).evidence_count} as T;}
+    case 'addTopicSource': {const url=new URL(args.url);if(!['http:','https:'].includes(url.protocol))throw Error('Use an http or https source link');const items=(data.topicSources??={})[args.id]??=[];if(!items.some(s=>s.open_url===url.href)){const id=newId();items.push({id,item_id:id,manual_id:id,platform:url.hostname==='github.com'?'github':'link',label:args.label||url.hostname,open_url:url.href,evidence_count:1});}break;}
+    case 'removeTopicSource': {data.topicSources![args.id]=(data.topicSources?.[args.id]||[]).filter(s=>s.manual_id!==args.source);break;}
+    case 'tokenActivity': {
+      const seed=Array.from(String(args.project_id||'all')).reduce((sum,c)=>sum+c.charCodeAt(0),0);
+      const days=args.boundaries_ms.slice(0,-1).map((from_ms:number,i:number)=>{
+        const date=new Date(from_ms),active=date.getDay()!==0&&(i+seed)%7>1&&from_ms<=Date.now();
+        const total=active?Math.round((Math.sin(i*.37+seed)+1.1)*42000+(i%11)*2100):0;
+        return {from_ms,to_ms:args.boundaries_ms[i+1],total_tokens:total,complete:true,turns:total?Math.ceil(total/8500):0};
+      });
+      const labels=args.group_by==='agent'?['codex','claude']:['gpt-6.2','claude-sonnet'];
+      const groups=args.group_by==='none'?[]:labels.map((label,index)=>({id:label,label,days:days.map((day:any,i:number)=>({...day,total_tokens:i%2===index?day.total_tokens:0,turns:i%2===index?day.turns:0}))}));
+      return {days,groups,devices:[{id:'preview',name:'Demo',report:{days}}]} as T;
+    }
+    case 'workspaceMonitor': case 'monitor': return {total_tokens:24800,complete:false,output_tokens_per_second:null} as T;
     case 'devices': return {devices:[]} as T;
     case 'orchestrations': return [] as T;
     case 'providerUsage': return {host_id:'preview',providers:[{id:'native-codex',quota:{status:'available',observed_at_ms:Date.now(),windows:[{id:'primary',label:'5h',used_percent:23,resets_at_ms:Date.now()+3600000},{id:'weekly',label:'Weekly',used_percent:61,resets_at_ms:Date.now()+86400000}]}},{id:'native-claude',quota:{status:'unavailable',windows:[]}}]} as T;
@@ -161,7 +178,8 @@ export async function previewWorkspace<T>(action:string, raw?:unknown):Promise<T
       const projects = data.projects.filter(p => p.space_id === args.id);
       const topics = data.topics.filter(t => projects.some(p => p.id === t.project_id));
       const tasks = data.tasks.filter(t => topics.some(topic => topic.id === t.topic_id));
-      return structuredClone({projects,topics:topics.map(topic=>{
+      return structuredClone({projects,topics:topics.map(original=>{
+        const topic={...original,source_summary:sourceSummary(data.topicSources?.[original.id]||[])};
         if(topic.presentation)return {...topic,...previewCardMetrics(topic.presentation),...(topic.archived?{status:'archived'}:{})};
         const runs=tasks.filter(task=>task.topic_id===topic.id);
         return {...topic,status:topic.archived?'archived':runs.some(task=>['waiting_for_approval','needs_input','interrupted','failed'].includes(task.status))?'needs_you':runs.length&&runs.every(task=>task.status==='completed')?'done':'working'};
@@ -192,13 +210,13 @@ export async function previewWorkspace<T>(action:string, raw?:unknown):Promise<T
       break;
     }
     case 'project': {
-      const project = {id:newId(),name:args.name,space_id:args.space_id,workdir:args.workdir,default_agent:args.default_agent,default_provider_id:args.default_provider_id,default_model:args.default_model,default_worktree:args.default_worktree};
+      const project = {id:newId(),name:args.name,space_id:args.space_id,workdir:args.workdir,default_agent:args.default_agent,default_provider_id:args.default_provider_id,default_model:args.default_model,default_worktree:true};
       data.projects.push(project);
       result = project;
       break;
     }
     case 'startTopic': {
-      const topic={id:newId(),title:args.title,project_id:args.project_id,prompt:args.prompt,worktree:args.worktree,orchestrate:args.orchestrate};
+      const topic={id:newId(),title:args.title,project_id:args.project_id,prompt:args.prompt,worktree:true,orchestrate:args.orchestrate};
       const task={id:newId(),title:args.title,topic_id:topic.id,status:'queued',prompt:[args.prompt,...(args.attachments||[]).map((a:any)=>'📎 '+a.name)].filter(Boolean).join('\n'),session:{agent:args.orchestrate?'agy':args.agent||'codex',provider_id:args.provider_id,model:args.model,reasoning_effort:args.reasoning_effort,permission_mode:args.orchestrate?'ask_for_approval':args.permission_mode||'ask_for_approval'},preview:true};
       data.topics.push(topic);data.tasks.push(task);result={topic,task};break;
     }

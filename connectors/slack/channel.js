@@ -6,6 +6,11 @@ export class SlackChat extends Conversation {
     super(cala,state,installation);
     this.client=client;this.account=account;
   }
+  async captureSource(channel,message,text){
+    const source=await super.captureSource(channel,message,text);
+    try{source.url=(await this.client.chat.getPermalink({channel,message_ts:message})).permalink}catch{}
+    return source;
+  }
   get supportsBase(){return false}
   async bindings(){return (await this.cala('/v1/connectors/slack/bindings?account='+encodeURIComponent(this.account))).bindings}
   unbind(project){return this.cala('/v1/connectors/slack/bindings/'+encodeURIComponent(project)+'?account='+encodeURIComponent(this.account),undefined,'DELETE')}

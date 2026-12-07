@@ -49,7 +49,7 @@ async function drain(){
         if(e.message.parent_id && !resources.length && !state.get('message:'+e.message.parent_id)){
           resources.push(...await quotedResources(e.message,owner,feishu));
         }
-        await chat.input(group,text,e.message.parent_id,item.id,undefined,resources);
+        await chat.input(group,text,e.message.parent_id,item.id,undefined,resources,e.message.message_id);
       }else await chat.input(group,'',e.context?.open_message_id,item.id,e.action.value);
       state.mark(item.id,'done');
     }catch(err){

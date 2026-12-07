@@ -21,7 +21,7 @@ export function TopicCreateDialog({appearance,api,projects,initialProject,initia
   const draftKey=scopedKey('topicDraft.'+initialProject);
   const [hostId,setHostId]=useState(initialHost),[peers,setPeers]=useState<Peer[]>([]),[available,setAvailable]=useState(projects),[project,setProject]=useState(initialProject),[prompt,updatePrompt]=useState(()=>initialPrompt||(nativeMobile?.scope?localStorage.getItem(draftKey):'')||'');
   function setPrompt(text:string){updatePrompt(text);if(nativeMobile?.scope)localStorage.setItem(draftKey,text)}
-  const [agent,setAgent]=useState<AgentSelection>({agent:'codex'}),[worktree,setWorktree]=useState(false),[multi,setMulti]=useState(false),[commander,setCommander]=useState<Commander>(null);
+  const [agent,setAgent]=useState<AgentSelection>({agent:'codex'}),[multi,setMulti]=useState(false),[commander,setCommander]=useState<Commander>(null);
   const [busy,setBusy]=useState(false),[loading,setLoading]=useState(false),[error,setError]=useState(''),[commanderLoading,setCommanderLoading]=useState(false);
   const attachments=useCreationAttachments(api,hostId);
   type Uploaded={id:string;name:string};
@@ -46,12 +46,12 @@ export function TopicCreateDialog({appearance,api,projects,initialProject,initia
   const submission=useRef<{body:string;key:string}|undefined>(nativeMobile?.scope?JSON.parse(localStorage.getItem(draftKey+'.submission')||'null'):undefined);
   useEffect(()=>{api<{peers:Peer[]}>('peers').then(data=>setPeers(data.peers)).catch(e=>setError(String(e)))},[]);
   useEffect(()=>{if(hostId===initialHost){setAvailable(projects);setProject(!initialProject?'':projects.some(p=>p.id===initialProject)?initialProject:projects[0]?.id||'');setLoading(false);setError('');return}let current=true;setLoading(true);setError('');api<{projects:TopicProject[]}>('deviceSnapshot',{hostId}).then(data=>{if(current){setAvailable(data.projects);setProject(data.projects[0]?.id||'')}}).catch(e=>{if(current){setAvailable([]);setProject('');setError(String(e))}}).finally(()=>{if(current)setLoading(false)});return()=>{current=false}},[hostId]);
-  useEffect(()=>{const selected=available.find(p=>p.id===project);if(!selected)return;setAgent({agent:selected.default_agent||'codex',provider_id:selected.default_provider_id||undefined,model:selected.default_model||undefined});setWorktree(selected.default_worktree||false);setMulti(false);setCommander(null);setCommanderLoading(true);let current=true;api<Commander>('orchestrator',{id:project,hostId}).then(data=>{if(current)setCommander(data)}).catch(e=>{if(current)setError(String(e))}).finally(()=>{if(current)setCommanderLoading(false)});return()=>{current=false}},[project,available,hostId]);
+  useEffect(()=>{const selected=available.find(p=>p.id===project);if(!selected)return;setAgent({agent:selected.default_agent||'codex',provider_id:selected.default_provider_id||undefined,model:selected.default_model||undefined});setMulti(false);setCommander(null);setCommanderLoading(true);let current=true;api<Commander>('orchestrator',{id:project,hostId}).then(data=>{if(current)setCommander(data)}).catch(e=>{if(current)setError(String(e))}).finally(()=>{if(current)setCommanderLoading(false)});return()=>{current=false}},[project,available,hostId]);
   async function submit(e:React.FormEvent){e.preventDefault();if(busy||missingFiles.length||!prompt.trim())return;setBusy(true);setError('');
     const text=prompt.trim(),title=titleFromPrompt(text);
     try{const uploaded=[...restored,...await attachments.upload()];
     if(nativeMobile?.scope)localStorage.setItem(draftKey+'.uploaded',JSON.stringify(uploaded));
-    const payload={attachments:uploaded,project_id:project,title,prompt:text,worktree,orchestrate:multi,...agent};const encoded=JSON.stringify({hostId,...payload});if(submission.current?.body!==encoded)submission.current={body:encoded,key:newId()};
+    const payload={attachments:uploaded,project_id:project,title,prompt:text,orchestrate:multi,...agent};const encoded=JSON.stringify({hostId,...payload});if(submission.current?.body!==encoded)submission.current={body:encoded,key:newId()};
     if(nativeMobile?.scope)localStorage.setItem(draftKey+'.submission',JSON.stringify(submission.current));
     const result=await api<CreatedTopic>('startTopic',{...payload,hostId,idempotencyKey:submission.current.key});if(nativeMobile?.scope){localStorage.removeItem(draftKey);localStorage.removeItem(draftKey+'.files');localStorage.removeItem(draftKey+'.uploaded');localStorage.removeItem(draftKey+'.submission')}close();created(result,hostId)}catch(e){setError(String(e))}finally{setBusy(false)}
   }
@@ -64,7 +64,7 @@ export function TopicCreateDialog({appearance,api,projects,initialProject,initia
       {restored.map(file=><div className="creation-attachment" key={file.id}><span>{file.name}</span><button type="button" disabled={busy} aria-label={(zh?'移除 ':'Remove ')+file.name} onClick={()=>removeRestored(file)}><X size={14}/></button></div>)}
       {missingFiles.map((name,i)=><div className="creation-attachment" key={i}><span>{name} · {zh?'重新选择':'Select again'}</span><button type="button" aria-label={(zh?'移除 ':'Remove ')+name} onClick={()=>selectFiles(attachments.files,missingFiles.filter((_,n)=>n!==i))}><X size={14}/></button></div>)}
       <div className="topic-execution">{multi?<>{toggle('Multi-agent',multi,()=>setMulti(false))}<div className="topic-agent-team"><div className="topic-commander"><span>Commander</span><AgentIcon agent={commander!.agent}/><span>{agentNames[commander!.agent]}<i> · </i>{commander!.model||(zh?'默认':'Default')}</span></div><AgentPicker label="Worker" value={agent} onChange={setAgent} api={api} hostId={hostId} locale={appearance.locale} disabled={busy}/></div></>:<AgentPicker value={agent} onChange={setAgent} api={api} hostId={hostId} locale={appearance.locale} disabled={busy}/>}
-      {toggle('Worktree',worktree,()=>setWorktree(!worktree))}{!multi&&toggle('Multi-agent',false,()=>{if(commander)setMulti(true);else setError(zh?'请先在 Project 中配置 Commander':'Configure a Commander in Project settings first')},commanderLoading)}
+      {!multi&&toggle('Multi-agent',false,()=>{if(commander)setMulti(true);else setError(zh?'请先在 Project 中配置 Commander':'Configure a Commander in Project settings first')},commanderLoading)}
       </div>{error&&<p className="topic-create-error" role="alert">{error}</p>}
       </div><footer><button disabled={busy||loading||!!missingFiles.length||!project||!prompt.trim()} type="submit">{busy&&<LoaderCircle size={15} className="spin"/>}Create</button></footer>
     </form>

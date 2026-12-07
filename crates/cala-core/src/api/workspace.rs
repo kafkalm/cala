@@ -1,5 +1,4 @@
 use super::*;
-use rusqlite::OptionalExtension;
 pub(super) async fn snapshot(State(app): State<Arc<App>>) -> ApiResult {
     Ok(Json(app.db.snapshot()?))
 }
@@ -23,6 +22,38 @@ pub(super) async fn monitor(
 }
 
 #[derive(Deserialize)]
+pub(super) struct ActivityWindow {
+    boundaries_ms: String,
+    project_id: Option<String>,
+}
+pub(super) async fn token_activity(
+    State(app): State<Arc<App>>,
+    Path(space): Path<String>,
+    Query(window): Query<ActivityWindow>,
+) -> ApiResult {
+    let boundaries = day_boundaries(&window.boundaries_ms)?;
+    Ok(Json(app.db.token_activity(
+        &space,
+        window.project_id.as_deref(),
+        &boundaries,
+    )?))
+}
+pub(super) fn day_boundaries(text: &str) -> Result<Vec<i64>, ApiError> {
+    let boundaries = text
+        .split(',')
+        .map(str::parse::<i64>)
+        .collect::<std::result::Result<Vec<_>, _>>()
+        .map_err(|_| ApiError(StatusCode::BAD_REQUEST, "Invalid day boundaries".into()))?;
+    if !(2..=367).contains(&boundaries.len()) || !boundaries.windows(2).all(|w| w[0] < w[1]) {
+        return Err(ApiError(
+            StatusCode::BAD_REQUEST,
+            "Provide 2–367 increasing day boundaries".into(),
+        ));
+    }
+    Ok(boundaries)
+}
+
+#[derive(Deserialize)]
 pub(super) struct NewProject {
     name: String,
     workdir: Option<PathBuf>,
@@ -30,8 +61,6 @@ pub(super) struct NewProject {
     default_model: Option<String>,
     default_provider_id: Option<String>,
     default_agent: Option<String>,
-    #[serde(default)]
-    default_worktree: bool,
 }
 pub(super) async fn project(
     State(app): State<Arc<App>>,
@@ -44,12 +73,6 @@ pub(super) async fn project(
     let provider = body.default_agent.as_deref().unwrap_or("codex");
     crate::agents::AgentKind::parse(provider)?;
     let space = body.space_id.as_deref().unwrap_or("personal");
-    if body.default_worktree && body.workdir.is_none() {
-        return Err(ApiError(
-            StatusCode::BAD_REQUEST,
-            "Choose an existing Git project with a commit to enable Worktree".into(),
-        ));
-    }
     let workdir = match body.workdir {
         Some(path) => path,
         None => {
@@ -74,16 +97,13 @@ pub(super) async fn project(
             "workdir must be a directory".into(),
         ));
     }
-    if body.default_worktree {
-        crate::worktree::validate_project(&dir).await?;
-    }
+    app.worktrees.ensure_project(&dir).await?;
     let project = json!(app.db.projects().in_space(
         space,
         &body.name,
         &dir,
         provider,
         body.default_model.as_deref(),
-        body.default_worktree,
         body.default_provider_id.as_deref()
     )?);
     Ok(Json(project))
@@ -91,18 +111,18 @@ pub(super) async fn project(
 use crate::topic::NewTopic;
 
 async fn validate_topic(app: &App, body: &NewTopic) -> Result<()> {
-    let (workdir, enabled): (String, bool) = app.db.0.lock().unwrap().query_row(
-        "SELECT workdir,COALESCE(?2,default_worktree) FROM projects WHERE id=?1",
-        rusqlite::params![body.project_id, body.worktree],
-        |r| Ok((r.get(0)?, r.get(1)?)),
-    )?;
-    if enabled {
-        crate::worktree::validate_project(std::path::Path::new(&workdir)).await?;
-    }
     required(&body.title)?;
     if let Some(prompt) = &body.prompt {
         required(prompt)?;
     }
+    let workdir: String = app.db.0.lock().unwrap().query_row(
+        "SELECT workdir FROM projects WHERE id=?1",
+        [&body.project_id],
+        |r| r.get(0),
+    )?;
+    app.worktrees
+        .ensure_project(std::path::Path::new(&workdir))
+        .await?;
     Ok(())
 }
 
@@ -139,7 +159,7 @@ pub(super) async fn start_topic(
     Json(body): Json<StartTopic>,
 ) -> ApiResult {
     let (topic, agent) = body.with_attachments(&app)?;
-    super::tasks::validate_choice(&app,&agent).await?;
+    super::tasks::validate_choice(&app, &agent).await?;
     validate_topic(&app, &topic).await?;
     let key = operation.as_ref().map(|axum::Extension(id)| id.0.as_str());
     Ok(Json(crate::commands::start_topic(
@@ -286,7 +306,6 @@ pub(super) struct ProjectSettings {
     )]
     default_provider_id: Option<Option<String>>,
     default_agent: Option<String>,
-    default_worktree: Option<bool>,
 }
 pub(super) async fn settings(
     State(app): State<Arc<App>>,
@@ -299,20 +318,6 @@ pub(super) async fn settings(
     if let Some(provider) = &input.default_agent {
         crate::agents::AgentKind::parse(provider)?;
     }
-    if input.default_worktree == Some(true) {
-        let dir: String = app
-            .db
-            .0
-            .lock()
-            .unwrap()
-            .query_row("SELECT workdir FROM projects WHERE id=?", [&id], |r| {
-                r.get(0)
-            })
-            .optional()
-            .map_err(anyhow::Error::from)?
-            .ok_or_else(|| ApiError(StatusCode::NOT_FOUND, "Unknown project".into()))?;
-        crate::worktree::validate_project(std::path::Path::new(&dir)).await?;
-    }
     let conn = app.db.0.lock().unwrap();
     if let Some(Some(connection)) = &input.default_provider_id {
         let provider: String = conn
@@ -324,7 +329,7 @@ pub(super) async fn settings(
             .map_err(anyhow::Error::from)?;
         crate::model_providers::validate(&conn, connection, &provider)?;
     }
-    let changed=conn.execute("UPDATE projects SET default_connection_id=CASE WHEN ?6 THEN ?7 WHEN ?2 IS NOT NULL AND ?2 != default_provider THEN NULL ELSE default_connection_id END, default_provider=COALESCE(?2,default_provider),default_worktree=COALESCE(?3,default_worktree), default_model=CASE WHEN ?4 THEN ?5 WHEN ?6 AND ?7 IS NOT default_connection_id THEN NULL WHEN ?2 IS NOT NULL AND ?2 != default_provider THEN NULL ELSE default_model END WHERE id=?1",rusqlite::params![id,input.default_agent,input.default_worktree,input.default_model.is_some(),input.default_model.flatten(),input.default_provider_id.is_some(),input.default_provider_id.flatten()]).map_err(anyhow::Error::from)?;
+    let changed=conn.execute("UPDATE projects SET default_connection_id=CASE WHEN ?5 THEN ?6 WHEN ?2 IS NOT NULL AND ?2 != default_provider THEN NULL ELSE default_connection_id END, default_provider=COALESCE(?2,default_provider),default_worktree=1, default_model=CASE WHEN ?3 THEN ?4 WHEN ?5 AND ?6 IS NOT default_connection_id THEN NULL WHEN ?2 IS NOT NULL AND ?2 != default_provider THEN NULL ELSE default_model END WHERE id=?1",rusqlite::params![id,input.default_agent,input.default_model.is_some(),input.default_model.flatten(),input.default_provider_id.is_some(),input.default_provider_id.flatten()]).map_err(anyhow::Error::from)?;
     if changed == 0 {
         return Err(ApiError(StatusCode::NOT_FOUND, "Unknown project".into()));
     }
@@ -338,7 +343,7 @@ pub(super) async fn run_topic(
     input: Option<Json<AgentChoice>>,
 ) -> ApiResult {
     let worker = input.map(|Json(choice)| choice).unwrap_or_default();
-    super::tasks::validate_choice(&app,&worker).await?;
+    super::tasks::validate_choice(&app, &worker).await?;
     let _guard = app.topic_start.lock().unwrap();
     let task = app.db.topics().entry(&id, &worker, &app.data)?;
     if task.status == "queued" {

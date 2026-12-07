@@ -23,6 +23,50 @@ impl Worktrees {
         gates.insert(tree.into(), Arc::downgrade(&gate));
         gate
     }
+    /// Bootstrap once per repository, including simultaneous first Topics.
+    pub async fn ensure_project(&self, project: &Path) -> Result<()> {
+        let root = match git(project, &["rev-parse", "--show-toplevel"]).await {
+            Ok(root) => PathBuf::from(root),
+            Err(_) => project.canonicalize()?,
+        };
+        let _guard = self.gate(&root).lock_owned().await;
+        if git(&root, &["rev-parse", "--show-toplevel"]).await.is_err() {
+            ensure!(
+                git(&root, &["rev-parse", "--is-bare-repository"])
+                    .await
+                    .ok()
+                    .as_deref()
+                    != Some("true"),
+                "Choose a working directory, not a bare Git repository"
+            );
+            git(&root, &["init"]).await?;
+        }
+        if git(&root, &["rev-parse", "--verify", "HEAD^{commit}"])
+            .await
+            .is_err()
+        {
+            // Only an unborn repository gets a baseline. Existing working changes
+            // are never committed as a side effect of starting another Topic.
+            git(&root, &["add", "--all"]).await?;
+            git(
+                &root,
+                &[
+                    "-c",
+                    "user.name=Cala",
+                    "-c",
+                    "user.email=cala@localhost",
+                    "-c",
+                    "commit.gpgsign=false",
+                    "commit",
+                    "--allow-empty",
+                    "-m",
+                    "chore(workspace): initialize project",
+                ],
+            )
+            .await?;
+        }
+        validate_project(project).await
+    }
     pub async fn preview_dir(
         &self,
         project: &str,
@@ -39,6 +83,7 @@ impl Worktrees {
         Ok((cwd.into(), guard))
     }
     pub async fn prepare(&self, project: &str, tree: &Path) -> Result<(String, Checkout)> {
+        self.ensure_project(Path::new(project)).await?;
         let gate = self.gate(tree);
         let generation = gate.lock().await;
         let cwd = prepare(Path::new(project), tree).await?;
@@ -169,4 +214,66 @@ pub async fn existing_project_dir(project: &str, tree: &Path) -> Result<PathBuf>
         "Project directory does not exist in the checked-out commit"
     );
     Ok(cwd)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::fs;
+
+    #[tokio::test]
+    async fn plain_directory_bootstraps_once_and_isolates_existing_files() -> Result<()> {
+        let temp = tempfile::tempdir()?;
+        let repo = temp.path().join("project");
+        fs::create_dir(&repo)?;
+        fs::write(repo.join("source.txt"), "original")?;
+        fs::write(repo.join(".gitignore"), "private.txt\n")?;
+        fs::write(repo.join("private.txt"), "keep local")?;
+        let trees = Worktrees::default();
+        let (a, b) = tokio::join!(trees.ensure_project(&repo), trees.ensure_project(&repo));
+        a?;
+        b?;
+        assert_eq!(git(&repo, &["rev-list", "--count", "HEAD"]).await?, "1");
+        let first = git(&repo, &["rev-parse", "HEAD"]).await?;
+        fs::write(repo.join("source.txt"), "uncommitted")?;
+        let tree = temp.path().join("trees/topic");
+        let (cwd, _) = trees.prepare(repo.to_str().unwrap(), &tree).await?;
+        assert_eq!(
+            fs::read_to_string(Path::new(&cwd).join("source.txt"))?,
+            "original"
+        );
+        assert_eq!(fs::read_to_string(repo.join("source.txt"))?, "uncommitted");
+        assert_eq!(fs::read_to_string(repo.join("private.txt"))?, "keep local");
+        assert!(!tree.join("private.txt").exists());
+        assert_eq!(git(&repo, &["rev-parse", "HEAD"]).await?, first);
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn empty_and_unborn_repositories_support_worktrees_and_subdirectories() -> Result<()> {
+        let temp = tempfile::tempdir()?;
+        let trees = Worktrees::default();
+        for name in ["empty", "unborn"] {
+            let repo = temp.path().join(name);
+            fs::create_dir(&repo)?;
+            if name == "unborn" {
+                git(&repo, &["init"]).await?;
+                fs::create_dir(repo.join("app"))?;
+                fs::write(repo.join("app/source"), "base")?;
+            }
+            let tree = temp.path().join("trees").join(name);
+            let project = if name == "unborn" {
+                repo.join("app")
+            } else {
+                repo.clone()
+            };
+            let (cwd, _) = trees.prepare(project.to_str().unwrap(), &tree).await?;
+            assert!(Path::new(&cwd).is_dir());
+            assert!(!repo.join("app/.git").exists());
+            if name == "unborn" {
+                assert_eq!(fs::read_to_string(Path::new(&cwd).join("source"))?, "base");
+            }
+        }
+        Ok(())
+    }
 }
