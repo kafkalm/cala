@@ -84,7 +84,7 @@ impl AgentKind {
         Ok(())
     }
     pub fn capabilities(self) -> Value {
-        json!({"manual_compact":true,"provider_kinds":if matches!(self,Self::Codex|Self::Claude){json!(["subscription","api"])}else{json!(["subscription"])}, "steer":self==Self::Codex,"interrupt":true,"approvals":true,"user_questions":matches!(self,Self::Codex|Self::Claude),"resume":if self.protocol()==Protocol::Acp{"negotiated"}else{"supported"},"os_sandbox":self==Self::Codex,"permission_modes":self.permission_modes(),"model_catalog":matches!(self,Self::Codex|Self::Claude)})
+        json!({"manual_compact":true,"provider_kinds":if matches!(self,Self::Codex|Self::Claude){json!(["subscription","api"])}else{json!(["subscription"])}, "steer":self==Self::Codex,"interrupt":true,"approvals":true,"user_questions":matches!(self,Self::Codex|Self::Claude),"resume":if self.protocol()==Protocol::Acp{"negotiated"}else{"supported"},"os_sandbox":self==Self::Codex,"permission_modes":self.permission_modes(),"model_catalog":matches!(self,Self::Codex|Self::Claude|Self::Agy)})
     }
     fn protocol(self) -> Protocol {
         match self {
@@ -106,6 +106,7 @@ pub struct Agent {
     thread: String,
     turn: Option<String>,
     cwd: String,
+    reasoning_effort: Option<String>,
     restore_method: Option<&'static str>,
     image_prompt: bool,
     manual_compact: bool,
@@ -125,6 +126,7 @@ impl Agent {
         cwd: &str,
         saved: Option<&str>,
         model: Option<&str>,
+        reasoning_effort: Option<&str>,
         worker_tool: Option<Value>,
         mut env: Vec<(String, String)>,
         service: Option<&model_providers::Service>,
@@ -190,6 +192,7 @@ impl Agent {
             }
         };
         if kind == AgentKind::Claude {
+            if let Some(effort) = reasoning_effort {args.extend(["--effort".into(),effort.into()]);}
             if let Some(model) = model {
                 args.extend(["--model".into(), model.into()]);
             }
@@ -235,6 +238,7 @@ impl Agent {
             thread,
             turn: None,
             cwd: cwd.into(),
+            reasoning_effort: reasoning_effort.map(str::to_owned),
             restore_method: None,
             image_prompt: false,
             manual_compact: kind == AgentKind::Codex,
@@ -293,6 +297,10 @@ impl Agent {
                         }else{
                             result=self.rpc.request("session/set_model",json!({"sessionId":self.thread,"modelId":model})).await?;
                         }
+                    }
+                    if let Some(effort)=&self.reasoning_effort {
+                        let key=result["configOptions"].as_array().and_then(|options|options.iter().find(|o|o["category"]=="thought_level")).and_then(|o|o["id"].as_str()).context("Agent does not offer thinking levels")?;
+                        result=self.rpc.request("session/set_config_option",json!({"sessionId":self.thread,"configId":key,"value":effort})).await?;
                     }
                     let (model,effort)=reported::acp(&result["configOptions"]);
                     return Ok(json!({"thread":{"id":self.thread},"model":model,"reasoningEffort":effort}));
@@ -436,6 +444,17 @@ pub fn response(method: &str, params: &Value, response: &Value) -> Result<Value>
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    #[ignore = "Requires a locally authenticated agy ACP installation"]
+    async fn agy_applies_model_and_effort_without_sending_a_prompt() {
+        let mut agent=Agent::spawn(AgentKind::Agy,"ask_for_approval","codex","/tmp",None,Some("gemini-4-carbon"),Some("low"),None,vec![],None).unwrap();
+        agent.request("initialize",json!({})).await.unwrap();
+        let result=agent.request("thread/start",json!({"model":"gemini-4-carbon"})).await.unwrap();
+        assert_eq!(result["model"],"gemini-4-carbon");
+        assert_eq!(result["reasoningEffort"],"low");
+        agent.terminate().await.unwrap();
+    }
 
     #[test]
     fn permissions_preserve_inputs_and_reject_persistent_grants() {

@@ -43,7 +43,7 @@
   overflow:auto;overscroll-behavior:contain;scrollbar-width:none;
   padding:16px 4px 14px;
 }
-.cala-mobile-list h1 {display:flex;align-items:center;gap:10px;margin:0 0 12px;padding-inline:3px;font-size:clamp(1.3rem,1.15rem + 1vw,1.65rem);font-weight:700;letter-spacing:-.04em}
+.cala-mobile-list h1 {display:flex;align-items:center;gap:10px;margin:0 0 12px;padding-inline:3px;font-size:var(--type-page);font-weight:600;letter-spacing:normal;line-height:var(--leading-page)}
 .cala-mobile-list ul {display:grid;gap:10px}
 .cala-mobile-list > p,.mobile-empty-stage {padding:12px 8px;color:var(--text-secondary);font-size:.84rem}
 .mobile-card,.cala-mobile-dock,.mobile-stages {
@@ -107,7 +107,7 @@
 }
 .session-page[data-compact=true] .session-header {display:block;padding:0 4px 8px}
 .mobile-session-heading {display:grid;grid-template-columns:44px minmax(0,1fr) auto;gap:3px 5px;align-items:center}
-.mobile-session-heading h1 {font-size:1.06rem;font-weight:700;overflow-wrap:anywhere;line-height:1.25}
+.mobile-session-heading h1 {font-size:var(--type-section);overflow-wrap:anywhere;font-weight:600;letter-spacing:normal;line-height:var(--leading-section)}
 .mobile-session-heading .session-back {width:44px;height:44px}
 .mobile-session-context {display:flex;align-items:center;gap:7px;min-width:0;padding-inline-start:8px;color:var(--text-secondary);font-size:.72rem}
 .mobile-session-context svg {flex:none}
@@ -235,7 +235,7 @@
   [data-mobile=true] .session-page[data-compact=true] {container:adaptive-session / inline-size}
   .session-page[data-compact=true] .session-header {padding:8px 4px;border-bottom:1px solid var(--seam)}
   .mobile-session-heading {grid-template-columns:44px 44px minmax(0,1fr) 44px 44px;gap:4px 8px}
-  .mobile-session-heading h1 {font-size:1rem;line-height:1.4}
+  .mobile-session-heading h1 {font-size:var(--type-section);font-weight:600;letter-spacing:normal;line-height:var(--leading-section)}
   .session-page[data-compact=true] .session-transcript {padding:20px 12px;max-width:48rem}
   .session-page[data-compact=true] .session-compose-wrap {padding:8px 12px;max-width:48rem;width:100%}
   .session-page[data-compact=true] .session-compose textarea {min-height:60px;height:60px}

@@ -1,0 +1,1866 @@
+/* ==========================================================================
+   Cala — "Quiet Tide" Liquid Glass Visual & Motion Refinement
+   Drop-in override preserving original workspace layout & interactions.
+   ========================================================================== */
+
+/* --------------------------------------------------------------------------
+   1. Design Tokens & Dual-Track Typography (Humanist UI × Precision Mono)
+   -------------------------------------------------------------------------- */
+:root,
+.workspace-app {
+  --qt-font-sans: -apple-system, BlinkMacSystemFont, "SF Pro Text", "SF Pro Display",
+    "PingFang SC", "Hiragino Sans GB", "Inter", system-ui, sans-serif;
+  --qt-font-mono: ui-monospace, "SF Mono", "JetBrains Mono", Menlo, Monaco, monospace;
+
+  --qt-ease: cubic-bezier(0.22, 1, 0.36, 1);
+  --qt-spring: cubic-bezier(0.22, 1.14, 0.36, 1);
+  --qt-snappy: cubic-bezier(0.2, 0.8, 0.2, 1);
+
+  --qt-accent: #5f6fec;
+  --qt-accent-soft: rgba(95, 111, 236, 0.12);
+  --qt-accent-ring: rgba(95, 111, 236, 0.28);
+  --qt-amber: #c97714;
+  --qt-amber-soft: rgba(217, 132, 24, 0.1);
+  --qt-amber-rim: rgba(217, 132, 24, 0.34);
+  --qt-green: #2f9466;
+  --qt-green-soft: rgba(47, 148, 102, 0.14);
+
+  --qt-glass-bg: color-mix(in oklab, var(--card, #ffffff) 78%, rgba(255, 255, 255, 0.72));
+  --qt-glass-elevated: color-mix(in oklab, var(--card, #ffffff) 88%, rgba(255, 255, 255, 0.92));
+  --qt-glass-cluster: color-mix(in oklab, var(--pane, #f6f7fb) 74%, rgba(255, 255, 255, 0.68));
+  --qt-glass-inset: color-mix(in oklab, var(--selected, #eef0f7) 58%, transparent);
+  --qt-specular-top: rgba(255, 255, 255, 0.88);
+  --qt-specular-edge: rgba(255, 255, 255, 0.56);
+  --qt-hairline: color-mix(in oklab, var(--seam, rgba(31, 41, 66, 0.1)) 52%, transparent);
+  --qt-border-soft: color-mix(in oklab, var(--seam, rgba(31, 41, 66, 0.1)) 68%, transparent);
+
+  --qt-shadow-card:
+    0 1px 1px rgba(26, 36, 68, 0.03),
+    0 4px 12px -2px rgba(26, 36, 68, 0.05),
+    0 12px 26px -10px rgba(26, 36, 68, 0.06);
+  --qt-shadow-card-hover:
+    0 1px 2px rgba(26, 36, 68, 0.04),
+    0 8px 20px -4px rgba(26, 36, 68, 0.08),
+    0 18px 34px -12px rgba(95, 111, 236, 0.11);
+  --qt-shadow-popover:
+    0 2px 6px rgba(20, 30, 56, 0.05),
+    0 16px 40px -8px rgba(20, 30, 56, 0.16),
+    inset 0 1px 0 rgba(255, 255, 255, 0.85);
+  --qt-shadow-cluster:
+    0 1px 2px rgba(24, 34, 64, 0.04),
+    0 4px 12px -4px rgba(24, 34, 64, 0.06),
+    inset 0 1px 0 rgba(255, 255, 255, 0.85);
+
+  --qt-sky-day: radial-gradient(circle at 54% 34%, rgba(255, 214, 138, 0.52), rgba(140, 170, 255, 0.18) 58%, transparent 76%);
+  --qt-sky-night: radial-gradient(circle at 48% 30%, rgba(126, 146, 255, 0.34), rgba(30, 42, 86, 0.36) 56%, transparent 78%);
+}
+
+:root[data-theme="dark"],
+.workspace-app[data-theme="dark"] {
+  --qt-accent: #7f8eff;
+  --qt-accent-soft: rgba(127, 142, 255, 0.16);
+  --qt-accent-ring: rgba(127, 142, 255, 0.38);
+  --qt-amber: #f3b864;
+  --qt-amber-soft: rgba(243, 184, 100, 0.13);
+  --qt-amber-rim: rgba(243, 184, 100, 0.36);
+  --qt-green: #4ec48b;
+  --qt-green-soft: rgba(78, 196, 139, 0.18);
+
+  --qt-glass-bg: color-mix(in oklab, var(--card, #1a2130) 80%, rgba(30, 39, 58, 0.65));
+  --qt-glass-elevated: color-mix(in oklab, var(--card, #1d2536) 86%, rgba(36, 46, 68, 0.85));
+  --qt-glass-cluster: color-mix(in oklab, var(--pane, #171d2a) 78%, rgba(28, 36, 54, 0.72));
+  --qt-glass-inset: color-mix(in oklab, var(--selected, #252f44) 64%, transparent);
+  --qt-specular-top: rgba(226, 236, 255, 0.13);
+  --qt-specular-edge: rgba(212, 224, 255, 0.08);
+  --qt-hairline: rgba(196, 212, 245, 0.08);
+  --qt-border-soft: rgba(196, 212, 245, 0.12);
+
+  --qt-shadow-card:
+    0 1px 1px rgba(4, 8, 18, 0.32),
+    0 6px 18px -4px rgba(4, 8, 18, 0.36),
+    0 14px 28px -12px rgba(4, 8, 18, 0.42);
+  --qt-shadow-card-hover:
+    0 2px 4px rgba(4, 8, 18, 0.38),
+    0 12px 28px -6px rgba(4, 8, 18, 0.5),
+    0 20px 38px -14px rgba(108, 124, 255, 0.18);
+  --qt-shadow-popover:
+    0 4px 12px rgba(2, 5, 14, 0.38),
+    0 20px 48px -10px rgba(2, 5, 14, 0.62),
+    inset 0 1px 0 rgba(226, 236, 255, 0.14);
+  --qt-shadow-cluster:
+    0 2px 6px rgba(3, 6, 16, 0.28),
+    0 6px 18px -6px rgba(3, 6, 16, 0.36),
+    inset 0 1px 0 rgba(226, 236, 255, 0.12);
+
+  --qt-sky-day: radial-gradient(circle at 54% 34%, rgba(255, 206, 122, 0.38), rgba(114, 140, 235, 0.16) 60%, transparent 76%);
+  --qt-sky-night: radial-gradient(circle at 48% 28%, rgba(138, 158, 255, 0.32), rgba(22, 34, 72, 0.52) 58%, transparent 78%);
+}
+
+/* Dual-track font rhythm: crisp humanist sans for UI, mono reserved for telemetry */
+.workspace-app {
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  text-rendering: optimizeLegibility;
+}
+
+/* Subtle recessed skylight finish on workspace stage */
+.workspace-body {
+  box-shadow:
+    inset 0 1px 0 var(--qt-specular-top),
+    inset 0 10px 24px -18px rgba(30, 42, 82, 0.14);
+  transition: box-shadow 360ms var(--qt-ease);
+}
+
+.workspace-app[data-theme="dark"] .workspace-body {
+  box-shadow:
+    inset 0 1px 0 var(--qt-specular-top),
+    inset 0 16px 32px -20px rgba(0, 0, 0, 0.45);
+}
+
+/* Unified focus aura replacing harsh double browser outlines */
+.workspace-app :where(button, input, textarea, summary, [tabindex]):focus-visible {
+  outline: none;
+  box-shadow: 0 0 0 2.5px var(--qt-accent-ring);
+}
+
+/* --------------------------------------------------------------------------
+   2. Brand Theme Toggle — Celestial Arc + Twilight Stars + Bay Sheen
+   -------------------------------------------------------------------------- */
+
+.brand-theme {
+  border-radius: 14px;
+  overflow: visible;
+  transition:
+    transform 320ms var(--qt-spring),
+    filter 320ms var(--qt-ease);
+}
+
+/* Atmospheric sky dome aura behind the island */
+.brand-theme::before {
+  content: "";
+  position: absolute;
+  inset: 1px;
+  border-radius: 13px;
+  background: var(--qt-sky-day);
+  box-shadow:
+    inset 0 1px 0 var(--qt-specular-top),
+    0 0 0 1px transparent;
+  opacity: 0.72;
+  pointer-events: none;
+  z-index: 0;
+  transition:
+    opacity 380ms var(--qt-ease),
+    background 480ms var(--qt-ease),
+    box-shadow 320ms var(--qt-ease);
+}
+
+/* Specular glass sheen gliding over the bay on hover */
+.brand-theme::after {
+  content: "";
+  position: absolute;
+  inset: 1px;
+  border-radius: 13px;
+  background: linear-gradient(
+    125deg,
+    transparent 24%,
+    rgba(255, 255, 255, 0.45) 48%,
+    transparent 68%
+  );
+  background-size: 240% 240%;
+  background-position: 120% 0%;
+  opacity: 0;
+  pointer-events: none;
+  z-index: 2;
+  transition:
+    opacity 300ms var(--qt-ease),
+    background-position 700ms var(--qt-ease);
+}
+
+.brand-theme[aria-checked="true"]::before {
+  background: var(--qt-sky-night);
+  opacity: 0.92;
+}
+
+.brand-theme:hover {
+  transform: translateY(-1px) scale(1.03);
+}
+
+.brand-theme:hover::before {
+  opacity: 1;
+  box-shadow:
+    inset 0 1px 0 var(--qt-specular-top),
+    0 0 0 1px var(--qt-border-soft),
+    0 6px 16px -6px rgba(95, 111, 236, 0.25);
+}
+
+.brand-theme:hover::after {
+  opacity: 0.75;
+  background-position: -20% 100%;
+}
+
+.brand-theme:active {
+  transform: translateY(0) scale(0.94);
+  transition-duration: 120ms;
+}
+
+#project-nav .brand-theme:focus-visible {
+  outline: none;
+  box-shadow: 0 0 0 2.5px var(--qt-accent-ring);
+}
+
+.brand-theme img {
+  transition:
+    transform 460ms var(--qt-spring),
+    filter 420ms var(--qt-ease);
+  will-change: transform;
+}
+
+.brand-theme:hover img {
+  transform: translateY(-0.6px) scale(1.015);
+}
+
+.brand-theme[aria-checked="true"] img {
+  filter: drop-shadow(0 2px 6px rgba(10, 18, 42, 0.42));
+}
+
+/* Split X (translate) & Y (transform) with asymmetric easing for a true sky arc */
+.brand-sun,
+.brand-moon {
+  transform-box: fill-box;
+  transform-origin: center;
+  will-change: transform, translate, opacity;
+}
+
+/* Light mode (Sun at zenith, Moon tucked along left horizon arc) */
+.brand-sun {
+  translate: 0 0;
+  transform: translateY(0) rotate(0deg) scale(1);
+  opacity: 1;
+  filter: drop-shadow(0 0 5px rgba(255, 194, 88, 0.58));
+  transition:
+    translate 520ms cubic-bezier(0.36, 0, 0.2, 1),
+    transform 520ms cubic-bezier(0.16, 1.08, 0.3, 1),
+    opacity 300ms ease-out,
+    filter 320ms ease;
+}
+
+.brand-moon {
+  translate: -11px 0;
+  transform: translateY(31px) rotate(-42deg) scale(0.72);
+  opacity: 0;
+  filter: drop-shadow(0 0 4px rgba(176, 198, 255, 0.3));
+  transition:
+    translate 480ms cubic-bezier(0.18, 0.9, 0.32, 1),
+    transform 480ms cubic-bezier(0.55, 0.04, 0.85, 0.3),
+    opacity 240ms ease-in,
+    filter 320ms ease;
+}
+
+/* Dark mode (Sun sets along right horizon arc, Moon rises along curved dome) */
+.brand-theme[aria-checked="true"] .brand-sun {
+  translate: 11px 0;
+  transform: translateY(31px) rotate(42deg) scale(0.72);
+  opacity: 0;
+  transition:
+    translate 480ms cubic-bezier(0.18, 0.9, 0.32, 1),
+    transform 480ms cubic-bezier(0.55, 0.04, 0.85, 0.3),
+    opacity 240ms ease-in,
+    filter 320ms ease;
+}
+
+.brand-theme[aria-checked="true"] .brand-moon {
+  translate: 0 0;
+  transform: translateY(0) rotate(0deg) scale(1);
+  opacity: 1;
+  filter: drop-shadow(0 0 6px rgba(182, 204, 255, 0.62));
+  transition:
+    translate 540ms cubic-bezier(0.36, 0, 0.2, 1),
+    transform 540ms cubic-bezier(0.16, 1.08, 0.3, 1),
+    opacity 320ms ease-out 60ms,
+    filter 320ms ease;
+}
+
+/* Subtle interactive hint on hover */
+.brand-theme:not([aria-checked="true"]):hover .brand-sun {
+  transform: translateY(-1px) rotate(14deg) scale(1.08);
+  filter: drop-shadow(0 0 8px rgba(255, 188, 72, 0.85));
+}
+
+.brand-theme[aria-checked="true"]:hover .brand-moon {
+  transform: translateY(-1px) rotate(-9deg) scale(1.07);
+  filter: drop-shadow(0 0 9px rgba(196, 214, 255, 0.85));
+}
+
+/* Staggered starlight reveal & gentle twilight twinkle */
+.brand-stars {
+  opacity: 0;
+  transform: translateY(4px) scale(0.9);
+  transform-box: fill-box;
+  transform-origin: center;
+  transition:
+    opacity 340ms var(--qt-ease),
+    transform 420ms var(--qt-spring);
+}
+
+.brand-stars > * {
+  opacity: 0;
+  transform-box: fill-box;
+  transform-origin: center;
+  transition: opacity 280ms var(--qt-ease);
+}
+
+.brand-theme[aria-checked="true"] .brand-stars {
+  opacity: 1;
+  transform: translateY(0) scale(1);
+}
+
+.brand-theme[aria-checked="true"] .brand-stars > * {
+  opacity: 1;
+}
+
+.brand-theme[aria-checked="true"] .brand-stars > :nth-child(1) {
+  transition-delay: 90ms;
+  animation: qt-star-twinkle 4.2s ease-in-out 0.6s infinite;
+}
+
+.brand-theme[aria-checked="true"] .brand-stars > :nth-child(2) {
+  transition-delay: 145ms;
+  animation: qt-star-twinkle 5.1s ease-in-out 1.4s infinite;
+}
+
+.brand-theme[aria-checked="true"] .brand-stars > :nth-child(3) {
+  transition-delay: 200ms;
+  animation: qt-star-twinkle 3.8s ease-in-out 0.2s infinite;
+}
+
+.brand-theme[aria-checked="true"] .brand-stars > :nth-child(4) {
+  transition-delay: 250ms;
+  animation: qt-star-twinkle 4.7s ease-in-out 2.1s infinite;
+}
+
+/* Subtle specular polish on wordmark hover */
+[class*="wordmark"] svg,
+.cala-wordmark {
+  transition: filter 320ms var(--qt-ease), opacity 240ms var(--qt-ease);
+}
+
+.workspace-app[data-theme="dark"] [class*="wordmark"] svg,
+.workspace-app[data-theme="dark"] .cala-wordmark {
+  filter: drop-shadow(0 1px 0 rgba(255, 255, 255, 0.14));
+}
+
+/* --------------------------------------------------------------------------
+   3. Topbar Monitor Strip — Unified Precision Instrument Cluster
+   -------------------------------------------------------------------------- */
+
+.monitor-metrics {
+  border-radius: 13px;
+  border-color: var(--qt-border-soft);
+  background: var(--qt-glass-cluster);
+  backdrop-filter: blur(18px) saturate(1.45);
+  -webkit-backdrop-filter: blur(18px) saturate(1.45);
+  box-shadow: var(--qt-shadow-cluster);
+  transition:
+    border-color 260ms var(--qt-ease),
+    box-shadow 260ms var(--qt-ease),
+    background-color 260ms var(--qt-ease);
+}
+
+.monitor-metrics:hover {
+  border-color: color-mix(in oklab, var(--qt-accent) 26%, var(--qt-border-soft));
+}
+
+.metric-reading {
+  border-radius: 9px;
+  transition: background-color 220ms var(--qt-ease);
+}
+
+/* Whisper hairline separator inside the unified glass cluster */
+.metric-reading + .metric-reading::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  top: 20%;
+  bottom: 20%;
+  width: 1px;
+  background: linear-gradient(
+    to bottom,
+    transparent,
+    var(--qt-border-soft) 35%,
+    var(--qt-border-soft) 65%,
+    transparent
+  );
+  pointer-events: none;
+}
+
+.metric-reading dt {
+  opacity: 0.78;
+}
+
+.metric-reading dd {
+  transition:
+    color 240ms var(--qt-ease),
+    background-color 240ms var(--qt-ease),
+    box-shadow 240ms var(--qt-ease),
+    transform 220ms var(--qt-spring);
+}
+
+/* Active Attention Segment — Warm Amber Tidal Pill */
+.metric-reading[data-kind="monitorAttention"][data-active="true"] dd {
+  background: linear-gradient(
+    180deg,
+    rgba(255, 236, 196, 0.92),
+    rgba(255, 224, 166, 0.88)
+  );
+  color: #824b0f;
+  border-color: rgba(217, 132, 24, 0.28);
+  border-radius: 999px;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.75),
+    0 2px 10px -2px rgba(217, 132, 24, 0.28);
+  animation: qt-amber-breathe 3.2s ease-in-out infinite;
+}
+
+.workspace-app[data-theme="dark"] .metric-reading[data-kind="monitorAttention"][data-active="true"] dd {
+  background: linear-gradient(
+    180deg,
+    rgba(116, 78, 34, 0.56),
+    rgba(86, 56, 24, 0.62)
+  );
+  color: #ffd99c;
+  border-color: rgba(243, 184, 100, 0.34);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 232, 188, 0.16),
+    0 2px 12px -2px rgba(243, 184, 100, 0.22);
+}
+
+/* Active Delivered Segment */
+.metric-reading[data-kind="monitorDelivered"][data-active="true"] dd {
+  color: var(--qt-accent);
+  text-shadow: 0 0 12px var(--qt-accent-soft);
+}
+
+/* Harmonic Tide Equalizer Bars */
+
+.execution-bars i {
+  border-radius: 999px;
+  transition:
+    height 300ms var(--qt-spring),
+    background-color 280ms var(--qt-ease),
+    box-shadow 280ms var(--qt-ease);
+}
+
+[data-active="true"] .execution-bars {
+  color: var(--qt-accent);
+}
+
+[data-active="true"] .execution-bars i {
+  background: linear-gradient(
+    to top,
+    var(--qt-accent),
+    color-mix(in oklab, var(--qt-accent) 55%, #a8b4ff)
+  );
+  box-shadow: 0 0 6px var(--qt-accent-ring);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  [data-active="true"] .execution-bars i {
+    animation: qt-tide-eq 1.45s cubic-bezier(0.45, 0.05, 0.55, 0.95) infinite alternate;
+  }
+
+  .execution-bars i:nth-child(2) {
+    animation-delay: -0.5s;
+  }
+
+  .execution-bars i:nth-child(3) {
+    animation-delay: -0.95s;
+  }
+}
+
+/* --------------------------------------------------------------------------
+   4. Base Content Card & Living Precision Topic Execution Card
+   -------------------------------------------------------------------------- */
+.content-card {
+  border-color: var(--qt-border-soft);
+  background: var(--qt-glass-bg);
+  backdrop-filter: blur(16px) saturate(1.32);
+  -webkit-backdrop-filter: blur(16px) saturate(1.32);
+  box-shadow:
+    inset 0 1px 0 var(--qt-specular-top),
+    var(--qt-shadow-card);
+  transition:
+    transform 280ms var(--qt-ease),
+    box-shadow 280ms var(--qt-ease),
+    border-color 280ms var(--qt-ease),
+    background-color 280ms var(--qt-ease);
+}
+
+.content-card.execution-card {
+  border-radius: 15px;
+  border-color: var(--qt-border-soft);
+  background:
+    linear-gradient(
+      180deg,
+      color-mix(in oklab, var(--qt-specular-top) 22%, transparent) 0%,
+      transparent 44%
+    ),
+    var(--qt-glass-bg);
+  box-shadow:
+    inset 0 1px 0 var(--qt-specular-top),
+    var(--qt-shadow-card);
+  will-change: transform;
+}
+
+/* Subtle top specular shimmer rim — stays dormant at rest, breathes when working */
+.content-card.execution-card::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 2px;
+  opacity: 0;
+  pointer-events: none;
+  z-index: 2;
+  transition: opacity 360ms var(--qt-ease);
+}
+
+.content-card.execution-card:hover {
+  transform: translateY(-1.5px);
+  border-color: color-mix(in oklab, var(--qt-accent) 24%, var(--qt-border-soft));
+  box-shadow:
+    inset 0 1px 0 var(--qt-specular-top),
+    var(--qt-shadow-card-hover);
+}
+
+/* Living State: Working — whisper-quiet flowing Quiet Tide light ribbon */
+.content-card.execution-card:has(.execution-task[data-state="working"]) {
+  border-color: color-mix(in oklab, var(--status-purple, var(--qt-accent)) 22%, var(--qt-border-soft));
+}
+
+.content-card.execution-card:has(.execution-task[data-state="working"])::before {
+  opacity: 0.92;
+  background: linear-gradient(
+    90deg,
+    transparent 0%,
+    color-mix(in oklab, var(--status-purple, var(--qt-accent)) 32%, transparent) 24%,
+    color-mix(in oklab, var(--status-purple, var(--qt-accent)) 88%, #ffffff) 50%,
+    color-mix(in oklab, var(--status-purple, var(--qt-accent)) 32%, transparent) 76%,
+    transparent 100%
+  );
+  background-size: 220% 100%;
+  animation: qt-tide-shimmer 5.8s linear infinite;
+}
+
+/* Living State: Needs You / Attention — refined warm amber top prism */
+.content-card.execution-card:has(.execution-attention),
+.content-card.execution-card:has(.execution-task[data-state="attention"]) {
+  border-color: color-mix(in oklab, var(--status-amber, var(--qt-amber)) 28%, var(--qt-border-soft));
+  box-shadow:
+    inset 0 1px 0 var(--qt-specular-top),
+    inset 0 0 0 1px color-mix(in oklab, var(--status-amber, var(--qt-amber)) 8%, transparent),
+    var(--qt-shadow-card);
+}
+
+.content-card.execution-card:has(.execution-attention)::before,
+.content-card.execution-card:has(.execution-task[data-state="attention"])::before {
+  opacity: 1;
+  background: linear-gradient(
+    90deg,
+    transparent 4%,
+    color-mix(in oklab, var(--status-amber, var(--qt-amber)) 78%, #ffdca8) 50%,
+    transparent 96%
+  );
+  animation: none;
+}
+
+/* Smooth native <details> disclosure where supported */
+.execution-card details {
+  interpolate-size: allow-keywords;
+}
+
+.execution-card details::details-content {
+  transition:
+    block-size 300ms var(--qt-ease),
+    opacity 240ms var(--qt-ease),
+    content-visibility 300ms allow-discrete;
+}
+
+.execution-card details:not([open])::details-content {
+  opacity: 0;
+}
+
+/* Card Header */
+.execution-heading {
+  border-radius: 14px 14px 0 0;
+  transition: background-color 200ms var(--qt-ease);
+}
+
+.execution-heading:hover {
+  background: color-mix(in oklab, var(--qt-glass-inset) 50%, transparent);
+}
+
+.execution-title > svg {
+  opacity: 0.62;
+  transition:
+    rotate 260ms var(--qt-spring),
+    opacity 200ms var(--qt-ease),
+    color 200ms var(--qt-ease);
+}
+
+.execution-heading:hover .execution-title > svg {
+  opacity: 0.95;
+  color: var(--qt-accent);
+}
+
+/* Secondary '+' Add Control — quiet at rest, glass button on card hover */
+.execution-add {
+  border-radius: 9px;
+  border-color: transparent;
+  background: transparent;
+  opacity: 0.42;
+  transition:
+    opacity 220ms var(--qt-ease),
+    background-color 220ms var(--qt-ease),
+    border-color 220ms var(--qt-ease),
+    color 220ms var(--qt-ease),
+    transform 240ms var(--qt-spring),
+    box-shadow 220ms var(--qt-ease);
+}
+
+.execution-card:hover .execution-add,
+.execution-card:focus-within .execution-add {
+  opacity: 0.92;
+  background: color-mix(in oklab, var(--pane, #f4f5fa) 72%, transparent);
+  border-color: var(--qt-border-soft);
+  box-shadow: inset 0 1px 0 var(--qt-specular-top);
+}
+
+.execution-add svg {
+  transition: transform 280ms var(--qt-spring);
+}
+
+.execution-add:hover {
+  opacity: 1;
+  background: var(--qt-accent-soft);
+  border-color: color-mix(in oklab, var(--qt-accent) 34%, transparent);
+  color: var(--qt-accent);
+  transform: scale(1.06);
+}
+
+.execution-add:hover svg {
+  transform: rotate(90deg);
+}
+
+.execution-add:active {
+  transform: scale(0.92);
+}
+
+/* Context Meta Row & Living Online Indicator */
+.execution-context {
+  opacity: 0.88;
+}
+
+.execution-context i {
+  transition: background-color 260ms var(--qt-ease), box-shadow 260ms var(--qt-ease);
+}
+
+.execution-context i[data-state="online"] {
+  background: var(--qt-green);
+  box-shadow: 0 0 0 2.5px var(--qt-green-soft);
+  animation: qt-online-pulse 3s ease-in-out infinite;
+}
+
+/* Task List — Replace harsh 1px dividers with airy surface separation */
+
+.execution-task {
+  border-radius: 10px;
+  transition: background-color 220ms var(--qt-ease);
+}
+
+.execution-task + .execution-task {
+  border-top-color: var(--qt-hairline);
+}
+
+.topic-group .board-task-link.execution-task-link {
+  border-radius: 9px;
+  transition:
+    background-color 200ms var(--qt-ease),
+    box-shadow 220ms var(--qt-ease),
+    transform 220ms var(--qt-ease);
+}
+
+.topic-group .board-task-link.execution-task-link:hover {
+  background: var(--qt-glass-inset);
+  box-shadow: inset 0 1px 0 var(--qt-specular-edge);
+}
+
+.topic-group .board-task-link.execution-task-link:active {
+  transform: scale(0.992);
+}
+
+.topic-group .board-task-link.execution-task-link[aria-current="true"] {
+  background: color-mix(in oklab, var(--qt-accent) 11%, var(--qt-glass-inset));
+  box-shadow:
+    inset 2.5px 0 0 var(--qt-accent),
+    inset 0 1px 0 var(--qt-specular-edge);
+}
+
+/* Living Task Status Icons */
+
+.execution-task-title > svg {
+  transition: color 240ms var(--qt-ease), filter 240ms var(--qt-ease);
+}
+
+.execution-task[data-state="working"] .execution-task-title > svg {
+  color: var(--status-purple, var(--qt-accent));
+  filter: drop-shadow(0 0 5px color-mix(in oklab, var(--status-purple, var(--qt-accent)) 48%, transparent));
+  animation: qt-spin-gentle 3.8s linear infinite;
+}
+
+.execution-task[data-state="attention"] .execution-task-title > svg,
+.execution-task[data-state="issue"] .execution-task-title > svg {
+  color: var(--status-amber, var(--qt-amber));
+  filter: drop-shadow(0 0 5px color-mix(in oklab, var(--status-amber, var(--qt-amber)) 42%, transparent));
+  animation: qt-icon-breathe 2.6s ease-in-out infinite;
+}
+
+.execution-task[data-state="done"] .execution-task-title > svg {
+  color: var(--status-green, var(--qt-green));
+}
+
+/* Task Metadata Chips */
+.execution-task-meta {
+  opacity: 0.86;
+}
+
+.execution-model {
+  border-left-color: var(--qt-hairline);
+  opacity: 0.9;
+}
+
+.execution-effort {
+  border-radius: 999px;
+  background: color-mix(in oklab, var(--qt-glass-inset) 70%, transparent);
+}
+
+/* Elevated Warm Amber "Needs You" Action Bar */
+.execution-attention {
+  border-radius: 10px;
+  border-color: color-mix(in oklab, var(--status-amber, var(--qt-amber)) 24%, transparent);
+  background: linear-gradient(
+    135deg,
+    color-mix(in oklab, var(--status-amber, var(--qt-amber)) 13%, var(--card, #ffffff)),
+    color-mix(in oklab, var(--status-amber, var(--qt-amber)) 7%, var(--card, #ffffff))
+  );
+  box-shadow:
+    inset 2.5px 0 0 color-mix(in oklab, var(--status-amber, var(--qt-amber)) 82%, transparent),
+    inset 0 1px 0 var(--qt-specular-edge),
+    0 2px 10px -4px color-mix(in oklab, var(--status-amber, var(--qt-amber)) 28%, transparent);
+  transition:
+    transform 240ms var(--qt-spring),
+    background 240ms var(--qt-ease),
+    border-color 240ms var(--qt-ease),
+    box-shadow 240ms var(--qt-ease);
+}
+
+.execution-attention svg {
+  transition: transform 260ms var(--qt-spring);
+}
+
+.execution-attention:hover,
+.execution-attention:focus-visible {
+  border-color: color-mix(in oklab, var(--status-amber, var(--qt-amber)) 44%, transparent);
+  background: linear-gradient(
+    135deg,
+    color-mix(in oklab, var(--status-amber, var(--qt-amber)) 19%, var(--card, #ffffff)),
+    color-mix(in oklab, var(--status-amber, var(--qt-amber)) 11%, var(--card, #ffffff))
+  );
+  box-shadow:
+    inset 3px 0 0 var(--status-amber, var(--qt-amber)),
+    inset 0 1px 0 var(--qt-specular-top),
+    0 6px 18px -6px color-mix(in oklab, var(--status-amber, var(--qt-amber)) 38%, transparent);
+  transform: translateY(-0.5px);
+}
+
+.execution-attention:hover svg:last-of-type {
+  transform: translateX(3px);
+}
+
+.execution-attention:active {
+  transform: scale(0.985);
+  transition-duration: 100ms;
+}
+
+/* Card Summary Footer — Feathered hairline instead of hard rule */
+.execution-total {
+  border-top-color: var(--qt-hairline);
+}
+
+.execution-card button:focus-visible,
+.execution-heading:focus-visible {
+  outline: none;
+  box-shadow: 0 0 0 2px var(--qt-accent-ring);
+}
+
+.execution-card[data-offline] {
+  filter: saturate(0.75);
+}
+
+/* --------------------------------------------------------------------------
+   5. Project Navigation, Magnetic Drop Zone, Move Popover & Dynamic Undo Pill
+   -------------------------------------------------------------------------- */
+#project-nav [data-drop-active="true"] {
+  background: color-mix(in oklab, var(--qt-accent) 12%, var(--selected, #eef0f7));
+  outline: none;
+  border-radius: 11px;
+  box-shadow:
+    0 0 0 1.5px var(--qt-accent),
+    0 0 20px -2px var(--qt-accent-ring),
+    inset 0 1px 0 var(--qt-specular-top);
+  transform: scale(1.015);
+  transition:
+    transform 240ms var(--qt-spring),
+    box-shadow 240ms var(--qt-ease),
+    background-color 220ms var(--qt-ease);
+  animation: qt-drop-pulse 1.8s ease-in-out infinite;
+}
+
+/* Glass Floating Move Menu */
+.project-move-menu {
+  border-radius: 14px;
+  border-color: var(--qt-border-soft);
+  background: var(--qt-glass-elevated);
+  backdrop-filter: blur(24px) saturate(1.55);
+  -webkit-backdrop-filter: blur(24px) saturate(1.55);
+  box-shadow: var(--qt-shadow-popover);
+  transform-origin: top left;
+  animation: qt-popover-in 200ms var(--qt-spring);
+}
+
+.project-move-menu button {
+  border-radius: 9px;
+  transition:
+    background-color 160ms var(--qt-ease),
+    color 160ms var(--qt-ease),
+    transform 180ms var(--qt-spring),
+    box-shadow 180ms var(--qt-ease);
+}
+
+.project-move-menu button:is(:hover, :focus-visible) {
+  background: var(--qt-accent-soft);
+  color: var(--qt-accent);
+  box-shadow: inset 0 1px 0 var(--qt-specular-edge);
+  transform: translateX(2px);
+}
+
+.project-move-menu button:active {
+  transform: translateX(2px) scale(0.98);
+}
+
+/* Dynamic Undo Pill with Dissolving 8s Countdown Light Bar */
+.project-move-notice {
+  overflow: hidden;
+  border-radius: 999px;
+  border-color: var(--qt-border-soft);
+  background: var(--qt-glass-elevated);
+  backdrop-filter: blur(24px) saturate(1.6);
+  -webkit-backdrop-filter: blur(24px) saturate(1.6);
+  box-shadow: var(--qt-shadow-popover);
+  animation: qt-pill-in 340ms var(--qt-spring);
+}
+
+.project-move-notice::after {
+  content: "";
+  position: absolute;
+  left: 16px;
+  right: 16px;
+  bottom: 0;
+  height: 2px;
+  border-radius: 999px;
+  background: linear-gradient(
+    90deg,
+    var(--qt-accent),
+    color-mix(in oklab, var(--qt-accent) 45%, #a8b4ff)
+  );
+  transform-origin: left center;
+  opacity: 0.85;
+  pointer-events: none;
+  animation: qt-undo-countdown 8s linear forwards;
+}
+
+#project-nav .project-move-notice button {
+  border-radius: 999px;
+  background: var(--qt-accent-soft);
+  color: var(--qt-accent);
+  transition:
+    background-color 180ms var(--qt-ease),
+    transform 200ms var(--qt-spring);
+}
+
+#project-nav .project-move-notice button:hover {
+  background: color-mix(in oklab, var(--qt-accent) 20%, transparent);
+  transform: scale(1.04);
+}
+
+#project-nav .project-move-notice button:active {
+  transform: scale(0.95);
+}
+
+/* --------------------------------------------------------------------------
+   6. Emoji Picker — Apple Dock Micro-Zoom & Recessed Glass Search
+   -------------------------------------------------------------------------- */
+.emoji-panel input[type="search"] {
+  border-radius: 10px;
+  border-color: var(--qt-border-soft);
+  background: color-mix(in oklab, var(--pane, #f4f5fa) 70%, transparent);
+  box-shadow: inset 0 1px 2px rgba(20, 30, 56, 0.04);
+  transition:
+    border-color 200ms var(--qt-ease),
+    background-color 200ms var(--qt-ease),
+    box-shadow 200ms var(--qt-ease);
+}
+
+.emoji-panel input[type="search"]:focus {
+  border-color: color-mix(in oklab, var(--qt-accent) 55%, transparent);
+  background: var(--qt-glass-elevated);
+  box-shadow: 0 0 0 3px var(--qt-accent-ring);
+}
+
+.emoji-categories {
+  border-radius: 11px;
+  background: color-mix(in oklab, var(--qt-glass-inset) 65%, transparent);
+}
+
+.emoji-categories button {
+  border-radius: 8px;
+  transition:
+    transform 220ms var(--qt-spring),
+    background-color 180ms var(--qt-ease),
+    box-shadow 180ms var(--qt-ease);
+}
+
+.emoji-categories button:hover {
+  transform: scale(1.22);
+  background: var(--qt-glass-elevated);
+  box-shadow: 0 2px 8px -2px rgba(24, 34, 64, 0.12);
+  z-index: 1;
+}
+
+.emoji-categories button[aria-selected="true"],
+.emoji-categories button[aria-pressed="true"] {
+  background: var(--qt-glass-elevated);
+  box-shadow:
+    inset 0 1px 0 var(--qt-specular-top),
+    0 1px 4px rgba(24, 34, 64, 0.1);
+}
+
+.emoji-results button {
+  border-radius: 8px;
+  transition:
+    transform 200ms var(--qt-spring),
+    background-color 160ms var(--qt-ease);
+}
+
+.emoji-results button:hover {
+  transform: scale(1.2);
+  background: var(--qt-accent-soft);
+}
+
+/* --------------------------------------------------------------------------
+   7. Cross-App Quiet Tide Refinements (Base UI, Session, Radar, Mobile)
+   -------------------------------------------------------------------------- */
+/* Tactile iOS-style switch spring & press stretch */
+.cala-switch {
+  transition:
+    background-color 240ms var(--qt-ease),
+    box-shadow 240ms var(--qt-ease);
+}
+
+.cala-switch [data-slot="thumb"],
+.cala-switch > span {
+  transition:
+    transform 280ms var(--qt-spring),
+    width 200ms var(--qt-ease),
+    box-shadow 220ms var(--qt-ease);
+}
+
+/* Mercury-smooth tab indicators */
+.cala-tabs-indicator,
+.cala-tabs-pill-indicator {
+  transition:
+    transform 300ms var(--qt-spring),
+    width 300ms var(--qt-spring),
+    left 300ms var(--qt-spring);
+}
+
+/* Session composer soft feathered dock & subtle glass divider */
+.session-compose-wrap {
+  border-top-color: var(--qt-hairline);
+  backdrop-filter: blur(16px) saturate(1.3);
+  -webkit-backdrop-filter: blur(16px) saturate(1.3);
+}
+
+.session-divider {
+  transition: background-color 220ms var(--qt-ease), opacity 220ms var(--qt-ease);
+}
+
+/* Radar skeleton organic liquid shimmer */
+.radar-skeleton {
+  background: linear-gradient(
+    105deg,
+    var(--qt-glass-inset) 20%,
+    color-mix(in oklab, var(--qt-specular-top) 36%, var(--qt-glass-inset)) 48%,
+    var(--qt-glass-inset) 76%
+  );
+  background-size: 240% 100%;
+  animation: qt-tide-shimmer 2.1s ease-in-out infinite;
+}
+
+/* Mobile Floating Glass Dock & Tactile Request Action */
+.cala-mobile-dock {
+  backdrop-filter: blur(22px) saturate(1.6);
+  -webkit-backdrop-filter: blur(22px) saturate(1.6);
+  box-shadow: var(--qt-shadow-popover);
+}
+
+.mobile-request-action {
+  transition:
+    transform 200ms var(--qt-spring),
+    box-shadow 220ms var(--qt-ease),
+    background-color 220ms var(--qt-ease);
+}
+
+.mobile-request-action:active {
+  transform: scale(0.985);
+}
+
+/* --------------------------------------------------------------------------
+   8. Keyframes & Reduced-Motion Respect
+   -------------------------------------------------------------------------- */
+@keyframes qt-star-twinkle {
+  0%, 100% {
+    opacity: 0.96;
+    transform: scale(1);
+  }
+  50% {
+    opacity: 0.42;
+    transform: scale(0.84);
+  }
+}
+
+@keyframes qt-tide-eq {
+  0% {
+    transform: scaleY(0.38);
+    opacity: 0.72;
+  }
+  100% {
+    transform: scaleY(1);
+    opacity: 1;
+  }
+}
+
+@keyframes qt-tide-shimmer {
+  0% {
+    background-position: 200% 0;
+  }
+  100% {
+    background-position: -20% 0;
+  }
+}
+
+@keyframes qt-spin-gentle {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@keyframes qt-icon-breathe {
+  0%, 100% {
+    opacity: 1;
+    transform: scale(1);
+  }
+  50% {
+    opacity: 0.7;
+    transform: scale(0.92);
+  }
+}
+
+@keyframes qt-online-pulse {
+  0%, 100% {
+    box-shadow: 0 0 0 2px var(--qt-green-soft);
+  }
+  50% {
+    box-shadow: 0 0 0 4.5px transparent;
+  }
+}
+
+@keyframes qt-amber-breathe {
+  0%, 100% {
+    box-shadow:
+      inset 0 1px 0 rgba(255, 255, 255, 0.45),
+      0 2px 10px -2px rgba(217, 132, 24, 0.24);
+  }
+  50% {
+    box-shadow:
+      inset 0 1px 0 rgba(255, 255, 255, 0.6),
+      0 3px 16px -1px rgba(217, 132, 24, 0.42);
+  }
+}
+
+@keyframes qt-drop-pulse {
+  0%, 100% {
+    box-shadow:
+      0 0 0 1.5px var(--qt-accent),
+      0 0 16px -2px var(--qt-accent-ring);
+  }
+  50% {
+    box-shadow:
+      0 0 0 2px var(--qt-accent),
+      0 0 26px 0 var(--qt-accent-ring);
+  }
+}
+
+@keyframes qt-popover-in {
+  from {
+    opacity: 0;
+    transform: translateY(-4px) scale(0.96);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes qt-pill-in {
+  from {
+    opacity: 0;
+    transform: translate(-50%, 14px) scale(0.94);
+  }
+  to {
+    opacity: 1;
+    transform: translate(-50%, 0) scale(1);
+  }
+}
+
+@keyframes qt-undo-countdown {
+  from {
+    transform: scaleX(1);
+  }
+  to {
+    transform: scaleX(0);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .brand-theme,
+  .brand-theme::before,
+  .brand-theme::after,
+  .brand-theme img,
+  .brand-sun,
+  .brand-moon,
+  .brand-stars,
+  .brand-stars > *,
+  .content-card,
+  .content-card.execution-card,
+  .content-card.execution-card::before,
+  .execution-title > svg,
+  .execution-add,
+  .execution-add svg,
+  .execution-attention,
+  .execution-attention::after,
+  .execution-attention svg,
+  .execution-attention .approval-rim,
+  .execution-attention .approval-rim rect,
+  .execution-context i[data-state="online"],
+  .execution-task[data-state="working"] .execution-task-title > svg,
+  .execution-task[data-state="attention"] .execution-task-title > svg,
+  .execution-task[data-state="issue"] .execution-task-title > svg,
+  .metric-reading[data-kind="monitorAttention"][data-active="true"] dd,
+  [data-active="true"] .execution-bars i,
+  #project-nav [data-drop-active="true"],
+  .project-move-menu,
+  .project-move-notice,
+  .project-move-notice::after,
+  .pending-row,
+  .pending-row > svg,
+  .pending-row em,
+  .chat-approval.session-request,
+  .chat-approval.session-request::before,
+  .mobile-request,
+  .mobile-request-kind svg,
+  .emoji-categories button,
+  .emoji-results button,
+  .radar-skeleton {
+    animation: none !important;
+    transition: none !important;
+  }
+}
+
+
+/* Attention uses a clear orange accent and a separate readable text tone. */
+.workspace-app {
+  --qt-attention-accent: #f3a32d;
+  --qt-attention-text: #9c3a1d;
+  --qt-attention-fill: #fff7e3;
+  --qt-attention-hover: #ffebd0;
+  --qt-approval-orbit: 4.2s;
+  --qt-approval-halo: rgba(247, 146, 46, 0.52);
+  --qt-approval-sheen: linear-gradient(
+    108deg,
+    transparent 32%,
+    rgba(255, 255, 255, 0.56) 47%,
+    rgba(255, 232, 174, 0.34) 53%,
+    transparent 67%
+  );
+}
+.workspace-app[data-theme="dark"] {
+  --qt-attention-accent: #ffb347;
+  --qt-attention-text: #ffd088;
+  --qt-attention-fill: #3a3025;
+  --qt-attention-hover: #473929;
+  --qt-approval-halo: rgba(255, 173, 74, 0.62);
+  --qt-approval-sheen: linear-gradient(
+    108deg,
+    transparent 32%,
+    rgba(255, 236, 192, 0.14) 47%,
+    rgba(255, 192, 92, 0.18) 53%,
+    transparent 67%
+  );
+}
+.workspace-app .stage-column[data-stage="HITL"] {
+  --stage-color: var(--qt-attention-accent);
+  --stage-wash: #ffb02e18;
+}
+.workspace-app .execution-attention {
+  color: var(--qt-attention-text);
+  background: var(--qt-attention-fill);
+  border-color: color-mix(in oklab, var(--qt-attention-accent) 32%, transparent);
+  box-shadow: inset 2.5px 0 var(--qt-attention-accent), inset 0 1px var(--qt-specular-edge), 0 2px 10px -4px #f28a1630;
+}
+.workspace-app .execution-attention:is(:hover,:focus-visible) {
+  background: var(--qt-attention-hover);
+  border-color: var(--qt-attention-accent);
+}
+.workspace-app .execution-task[data-state="attention"] .execution-task-title > svg {
+  color: var(--qt-attention-accent);
+  filter: none;
+}
+.workspace-app .execution-card:has(.execution-attention)::before {
+  background: linear-gradient(90deg, transparent, var(--qt-attention-accent), transparent);
+}
+.workspace-app .execution-card:has(.execution-attention[data-approval="true"])::before {
+  background: linear-gradient(
+    90deg,
+    transparent 0%,
+    color-mix(in oklab, var(--qt-attention-accent) 32%, transparent) 24%,
+    color-mix(in oklab, var(--qt-attention-accent) 92%, #fff3cf) 50%,
+    color-mix(in oklab, var(--qt-attention-accent) 32%, transparent) 76%,
+    transparent 100%
+  );
+  background-size: 220% 100%;
+  animation: qt-tide-shimmer 6.4s linear infinite;
+}
+.workspace-app .metric-reading[data-kind="monitorAttention"][data-active="true"] dd {
+  color: var(--qt-attention-text);
+  background: var(--qt-attention-fill);
+  border-color: var(--qt-attention-accent);
+}
+.workspace-app .pending-row > svg,.workspace-app .pending-row em,
+.workspace-app .session-status:is([data-status="needs_input"],[data-status="waiting_for_approval"]) {
+  color: var(--qt-attention-text);
+}
+
+/* --------------------------------------------------------------------------
+   Pending Approval Motion — Molten Amber Liquid Rim, Synced Sheen & Beacons
+   -------------------------------------------------------------------------- */
+.workspace-app .execution-attention[data-approval="true"] {
+  position: relative;
+  isolation: isolate;
+  overflow: visible;
+  color: var(--qt-attention-text);
+  border-color: color-mix(in oklab, var(--qt-attention-accent) 36%, transparent);
+  background: linear-gradient(
+    118deg,
+    var(--qt-attention-fill) 0%,
+    color-mix(in oklab, var(--qt-attention-hover) 72%, var(--qt-attention-fill)) 100%
+  );
+  box-shadow:
+    inset 0 1px 0 var(--qt-specular-edge),
+    0 2px 10px -4px color-mix(in oklab, var(--qt-attention-accent) 34%, transparent),
+    0 0 0 1px color-mix(in oklab, var(--qt-attention-accent) 8%, transparent);
+  transition:
+    transform 240ms var(--qt-spring),
+    background 240ms var(--qt-ease),
+    border-color 240ms var(--qt-ease),
+    box-shadow 260ms var(--qt-ease);
+}
+
+.workspace-app .execution-attention[data-approval="true"] > :not(.approval-rim) {
+  position: relative;
+  z-index: 1;
+}
+
+/* Soft refracted glass sheen gliding across the pill surface */
+.workspace-app .execution-attention[data-approval="true"]::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  background-image: var(--qt-approval-sheen);
+  background-size: 260% 100%;
+  background-position: 145% 0;
+  pointer-events: none;
+  z-index: 0;
+  opacity: 0;
+  transition: opacity 240ms var(--qt-ease);
+}
+
+.workspace-app .execution-attention[data-approval="true"]:is(:hover, :focus-visible) {
+  transform: translateY(-1px);
+  border-color: var(--qt-attention-accent);
+  background: linear-gradient(
+    118deg,
+    color-mix(in oklab, var(--qt-attention-hover) 92%, var(--qt-attention-fill)) 0%,
+    var(--qt-attention-hover) 100%
+  );
+  box-shadow:
+    inset 0 1px 0 var(--qt-specular-top),
+    0 0 0 1px color-mix(in oklab, var(--qt-attention-accent) 42%, transparent),
+    0 8px 22px -6px color-mix(in oklab, var(--qt-attention-accent) 46%, transparent);
+}
+
+.workspace-app .execution-attention[data-approval="true"]:is(:hover, :focus-visible)::after {
+  animation: none;
+  opacity: 0;
+}
+
+.workspace-app .execution-attention[data-approval="true"]:is(:hover, :focus-visible) svg:last-of-type {
+  transform: translateX(3.5px);
+}
+
+.workspace-app .execution-attention[data-approval="true"]:active {
+  transform: translateY(0) scale(0.985);
+  box-shadow:
+    inset 0 1px 0 var(--qt-specular-edge),
+    0 2px 8px -3px color-mix(in oklab, var(--qt-attention-accent) 36%, transparent);
+  transition-duration: 100ms;
+}
+
+/* Continuous tapered liquid comet tracking the exact 1px outer glass border */
+.workspace-app .execution-attention svg.approval-rim {
+  position: absolute;
+  inset: -1px;
+  width: calc(100% + 2px);
+  height: calc(100% + 2px);
+  overflow: visible;
+  pointer-events: none;
+  z-index: 2;
+  transform: none;
+  translate: none;
+  filter: none;
+  animation: none;
+  opacity: 1;
+  transition: opacity 280ms var(--qt-ease);
+}
+
+.workspace-app .execution-attention[data-approval="true"]:is(:hover, :focus-visible) svg.approval-rim {
+  opacity: 0.36;
+}
+
+.approval-rim rect {
+  x: 1px;
+  y: 1px;
+  rx: 9.5px;
+  width: calc(100% - 2px);
+  height: calc(100% - 2px);
+  fill: none;
+  stroke-linecap: round;
+}
+
+/* Soft outer optical bloom halo */
+.approval-rim-glow {
+  filter: blur(3px);
+}
+
+.approval-rim-glow rect {
+  stroke: var(--qt-approval-halo);
+  stroke-width: 4.8px;
+  stroke-dasharray: 2.2 97.8;
+}
+
+/* Tapered continuous comet core: wider overlap eliminates corner beading */
+.approval-rim-core {
+  filter: drop-shadow(0 0 1.5px color-mix(in oklab, var(--qt-attention-accent) 45%, transparent));
+}
+
+.approval-rim-core rect {
+  stroke-width: 1.5px;
+  stroke-dasharray: 2.8 97.2;
+}
+
+.approval-rim-core rect:nth-child(n + 6) {
+  stroke-width: 1.7px;
+  stroke-dasharray: 2.4 97.6;
+}
+
+.approval-rim-core rect:nth-child(n + 10) {
+  stroke-width: 1.9px;
+  stroke-dasharray: 2 98;
+}
+
+.approval-rim-core rect:nth-child(12) {
+  stroke: #fffaf0 !important;
+  stroke-width: 2.15px;
+  stroke-dasharray: 1.6 98.4;
+}
+
+/* Leading diamond beacon inside approval pill */
+.workspace-app .execution-attention[data-approval="true"] > svg:not(.approval-rim):not(:last-of-type) {
+  color: var(--qt-attention-accent);
+  transform-origin: center;
+}
+
+/* Pending Popover rows — crisp entrance, warm approval emphasis & tactile glide */
+.workspace-app .pending-list .pending-row {
+  position: relative;
+  transition:
+    background-color 160ms var(--qt-ease),
+    transform 200ms var(--qt-spring),
+    box-shadow 180ms var(--qt-ease);
+}
+
+.workspace-app .pending-list .pending-row > svg,
+.workspace-app .pending-list .pending-row em {
+  transition: transform 200ms var(--qt-spring), background-color 160ms var(--qt-ease);
+}
+
+.workspace-app .pending-list .pending-row:is(:hover, :focus-visible) {
+  background: color-mix(in oklab, var(--qt-attention-accent) 12%, transparent);
+  box-shadow: inset 2px 0 0 var(--qt-attention-accent);
+}
+
+.workspace-app .pending-list .pending-row:is(:hover, :focus-visible) > svg {
+  transform: scale(1.08);
+}
+
+.workspace-app .pending-list .pending-row:is(:hover, :focus-visible) em {
+  transform: translateX(-2px);
+}
+
+.workspace-app .pending-list .pending-row:active {
+  transform: scale(0.988);
+  transition-duration: 90ms;
+}
+
+.workspace-app .pending-list .pending-row em {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  background: color-mix(in oklab, var(--qt-attention-accent) 16%, transparent);
+}
+
+.workspace-app .pending-list .pending-row em::before {
+  content: "";
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: var(--qt-attention-accent);
+  flex: none;
+}
+
+/* In-Session Approval / Request Card — calm arrival & responsive actions */
+.workspace-app .chat-approval.session-request {
+  position: relative;
+  overflow: hidden;
+  border-color: color-mix(in oklab, var(--qt-attention-accent) 34%, var(--qt-border-soft));
+  box-shadow:
+    inset 0 1px 0 var(--qt-specular-edge),
+    0 4px 16px -6px color-mix(in oklab, var(--qt-attention-accent) 26%, transparent);
+}
+
+.workspace-app .chat-approval.session-request::before {
+  content: "";
+  position: absolute;
+  inset: 0 0 auto 0;
+  height: 2px;
+  pointer-events: none;
+  background: linear-gradient(
+    90deg,
+    transparent 0%,
+    color-mix(in oklab, var(--qt-attention-accent) 34%, transparent) 24%,
+    color-mix(in oklab, var(--qt-attention-accent) 92%, #fff3cf) 50%,
+    color-mix(in oklab, var(--qt-attention-accent) 34%, transparent) 76%,
+    transparent 100%
+  );
+  background-size: 220% 100%;
+}
+
+.workspace-app .chat-approval.session-request .chat-review-actions button {
+  transition:
+    transform 180ms var(--qt-spring),
+    background-color 160ms var(--qt-ease),
+    border-color 160ms var(--qt-ease),
+    box-shadow 180ms var(--qt-ease);
+}
+
+.workspace-app .chat-approval.session-request .chat-review-actions button:not(:disabled):hover {
+  transform: translateY(-1px);
+  box-shadow: 0 4px 12px -4px rgba(24, 34, 64, 0.22);
+}
+
+.workspace-app .chat-approval.session-request .chat-review-actions button:not(:disabled):active {
+  transform: scale(0.97);
+  transition-duration: 90ms;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .approval-rim rect {
+    animation: approval-rim-distance var(--qt-approval-orbit) linear infinite;
+  }
+
+  .workspace-app .execution-attention[data-approval="true"]::after {
+    opacity: 1;
+    animation: qt-approval-sheen var(--qt-approval-orbit) linear infinite;
+  }
+
+  .workspace-app .execution-attention[data-approval="true"] > svg:not(.approval-rim):not(:last-of-type) {
+    animation: qt-approval-beacon 2.8s ease-in-out infinite;
+  }
+
+  .workspace-app .pending-list .pending-row {
+    animation: qt-pending-row-in 240ms var(--qt-spring) both;
+  }
+
+  .workspace-app .pending-list .pending-row:nth-of-type(2) { animation-delay: 28ms; }
+  .workspace-app .pending-list .pending-row:nth-of-type(3) { animation-delay: 56ms; }
+  .workspace-app .pending-list .pending-row:nth-of-type(4) { animation-delay: 84ms; }
+  .workspace-app .pending-list .pending-row:nth-of-type(n + 5) { animation-delay: 112ms; }
+
+  .workspace-app .pending-list .pending-row em::before {
+    animation: qt-approval-dot 2.4s ease-in-out infinite;
+  }
+
+  .workspace-app .chat-approval.session-request {
+    animation: qt-approval-card-in 280ms var(--qt-spring) both;
+  }
+
+  .workspace-app .chat-approval.session-request::before {
+    animation: qt-tide-shimmer 5.6s linear infinite;
+  }
+
+  .workspace-app .mobile-request .mobile-request-kind[data-tone="attention"] svg {
+    animation: qt-approval-beacon 2.8s ease-in-out infinite;
+  }
+
+  @keyframes approval-rim-distance {
+    from { stroke-dashoffset: 0; }
+    to { stroke-dashoffset: -100; }
+  }
+
+  @keyframes qt-approval-sheen {
+    0% {
+      background-position: 145% 0;
+      opacity: 0;
+    }
+    5% {
+      opacity: 1;
+    }
+    38% {
+      background-position: -45% 0;
+      opacity: 1;
+    }
+    44%, 100% {
+      background-position: -45% 0;
+      opacity: 0;
+    }
+  }
+
+  @keyframes qt-approval-beacon {
+    0%, 100% {
+      transform: scale(1);
+      filter: drop-shadow(0 0 0 color-mix(in oklab, var(--qt-attention-accent) 0%, transparent));
+    }
+    50% {
+      transform: scale(1.13);
+      filter: drop-shadow(0 0 5px color-mix(in oklab, var(--qt-attention-accent) 68%, transparent));
+    }
+  }
+
+  @keyframes qt-approval-dot {
+    0%, 100% {
+      opacity: 1;
+      transform: scale(1);
+      box-shadow: 0 0 0 0 color-mix(in oklab, var(--qt-attention-accent) 45%, transparent);
+    }
+    55% {
+      opacity: 0.72;
+      transform: scale(0.92);
+      box-shadow: 0 0 0 3.5px color-mix(in oklab, var(--qt-attention-accent) 0%, transparent);
+    }
+  }
+
+  @keyframes qt-pending-row-in {
+    from {
+      opacity: 0;
+      transform: translateY(5px);
+    }
+    to {
+      opacity: 1;
+      transform: translateY(0);
+    }
+  }
+
+  @keyframes qt-approval-card-in {
+    from {
+      opacity: 0;
+      transform: translateY(7px) scale(0.988);
+    }
+    to {
+      opacity: 1;
+      transform: translateY(0) scale(1);
+    }
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .workspace-app .execution-attention[data-approval="true"] {
+    border-color: var(--qt-attention-accent);
+    box-shadow:
+      inset 0 1px 0 var(--qt-specular-edge),
+      0 0 0 2px color-mix(in oklab, var(--qt-attention-accent) 20%, transparent);
+  }
+  .workspace-app .execution-attention svg.approval-rim,
+  .workspace-app .execution-attention[data-approval="true"]::after {
+    display: none;
+  }
+}
+
+@media (forced-colors: active) {
+  .approval-rim,
+  .workspace-app .execution-attention[data-approval="true"]::after {
+    display: none;
+  }
+}
+
+.workspace-app {
+ --optical-face:#fff6e8;
+ --optical-face-end:#fff0df;
+ --optical-ink:#944018;
+ --optical-rim:#e4af7955;
+ --optical-top:#fffdf0;
+ --optical-coral:#ed9171;
+ --optical-gold:#f0be65;
+ --optical-shadow:#ba6c2220;
+}
+.workspace-app[data-theme=dark] {
+ --optical-face:#38332e;
+ --optical-face-end:#342d2b;
+ --optical-ink:#f4c591;
+ --optical-rim:#f3bf7a38;
+ --optical-top:#ffeac4;
+ --optical-coral:#d88f78;
+ --optical-gold:#f6c77a;
+ --optical-shadow:#00000040;
+}
+.workspace-app .execution-attention[data-approval=true] {
+ position:relative;isolation:isolate;overflow:hidden;
+ color:var(--optical-ink);
+ border:1px solid var(--optical-rim);
+ background:linear-gradient(175deg,var(--optical-face),var(--optical-face-end));
+ box-shadow:inset 0 1px #ffffff70,inset 0 -1px #d48d4410,0 1px 1px var(--optical-shadow),0 3px 7px -5px var(--optical-shadow);
+ animation:none!important;transform:none;
+ transition:box-shadow 180ms ease,border-color 180ms ease,transform 100ms ease;
+}
+.workspace-app .execution-attention[data-approval=true] svg {animation:none!important;filter:none!important;transform:none!important;translate:none!important}
+.workspace-app .execution-attention[data-approval=true] svg.approval-rim {display:none}
+.workspace-app .execution-attention[data-approval=true]::after,
+.workspace-app .execution-attention[data-approval=true]::before {
+ content:"";position:absolute;inset:0;border-radius:inherit;padding:1px;pointer-events:none;
+ mask:linear-gradient(#fff 0 0) content-box,linear-gradient(#fff 0 0);
+ mask-composite:exclude;
+}
+.workspace-app .execution-attention[data-approval=true]::after {
+ background:radial-gradient(ellipse at 30% 0%,var(--optical-top) 0%,var(--optical-gold) 16%,transparent 53%),
+ radial-gradient(ellipse at 75% 100%,var(--optical-coral) 0%,transparent 58%);
+ background-size:170% 110%,160% 100%;opacity:.82;
+ animation:optical-reflection 7.6s ease-in-out infinite;
+}
+.workspace-app .execution-attention[data-approval=true]::before {
+ background:radial-gradient(85px circle at var(--pointer-x,50%) var(--pointer-y,50%),#fff8dc 0%,#ffc57d 38%,transparent 74%);
+ opacity:0;animation:none!important;z-index:1;transition:opacity 180ms ease;
+}
+.workspace-app .execution-attention[data-approval=true]:is(:hover,:focus-visible) {
+ border-color:color-mix(in srgb,var(--optical-gold) 70%,transparent);
+ box-shadow:inset 0 1px #ffffff90,0 1px 2px var(--optical-shadow),0 4px 12px -7px var(--optical-shadow);
+ transform:none;
+}
+.workspace-app .execution-attention[data-approval=true]:hover::before{opacity:.9}
+.workspace-app .execution-attention[data-approval=true]:focus-visible {outline:2px solid var(--optical-gold);outline-offset:2px}
+.workspace-app .execution-attention[data-approval=true]:active {transform:translateY(.6px);box-shadow:inset 0 1px 2px var(--optical-shadow)}
+.workspace-app .execution-attention[data-approval=true]:active::before {opacity:.25}
+.workspace-app .execution-attention[data-approval=true]>svg:first-of-type {color:var(--optical-coral)}
+@keyframes optical-reflection {
+ 0%,100%{background-position:0% 0%,90% 100%;opacity:.6}
+ 50%{background-position:80% 0%,10% 100%;opacity:1}
+}
+@media(prefers-reduced-motion:reduce){.workspace-app .execution-attention[data-approval=true],.workspace-app .execution-attention[data-approval=true]::after,.workspace-app .execution-attention[data-approval=true]::before{animation:none!important;transition:none!important}}
+@media(forced-colors:active){.workspace-app .execution-attention[data-approval=true]::before,.workspace-app .execution-attention[data-approval=true]::after{display:none}}
+
+/* Consistent optical depth across task states and controls. */
+.workspace-app .content-card.execution-card {
+  transform:none!important;
+  box-shadow:inset 0 1px var(--qt-specular-top),0 1px 2px #20233c0c,0 5px 15px -10px #32334b26;
+}
+.workspace-app[data-theme=dark] .content-card.execution-card {
+  box-shadow:inset 0 1px #e9eaff0d,0 1px 2px #0005,0 6px 15px -8px #0005;
+}
+.workspace-app .execution-attention[data-approval=true],
+.workspace-app .execution-attention[data-approval=true]:is(:hover,:focus-visible) {
+  box-shadow:inset 2.5px 0 var(--qt-attention-accent),inset 0 1px #ffffff70,0 1px 2px var(--optical-shadow),0 3px 8px -5px var(--optical-shadow);
+}
+.workspace-app .execution-attention[data-approval=true]:active {
+  box-shadow:inset 2.5px 0 var(--qt-attention-accent),inset 0 1px 2px var(--optical-shadow);
+}
+.workspace-app .execution-card:has(.execution-task[data-state=working]):not(:has(.execution-task[data-state=attention]))::before {
+  content:"";position:absolute;inset:0 10px auto;height:1.5px;pointer-events:none;
+  background:linear-gradient(90deg,transparent 15%,#aba4f477 36%,#eeeaff 48%,#a6b5f8bb 59%,transparent 79%);
+  background-size:250% 100%;
+  opacity:.85;
+}
+.workspace-app .execution-task[data-state=working] .execution-task-title>svg {
+  color:var(--status-purple);
+  transform-origin:center;
+  transform-box:fill-box;
+  filter:none;
+}
+.workspace-app .execution-card:has(.execution-task):not(:has(.execution-task:not([data-state=done])))::before {
+  background:linear-gradient(90deg,transparent,#8abda255,transparent);animation:none;opacity:.65;
+}
+.workspace-app .execution-task[data-state=done] .execution-task-title>svg {
+  color:var(--status-green);filter:none;animation:none;
+}
+.workspace-app .execution-task[data-state=issue] .execution-attention {animation:none}
+.workspace-app .execution-task[data-state=issue] .execution-task-title>svg {animation:none;filter:none}
+.workspace-app .execution-add,.workspace-app .topic-more {
+  transition:background-color 140ms ease,box-shadow 140ms ease,transform 90ms ease;
+}
+.workspace-app :is(.execution-add,.topic-more):hover {
+  background:var(--card);box-shadow:inset 0 1px var(--qt-specular-top),0 1px 2px var(--qt-attention-shadow,#292c4314);
+}
+.workspace-app :is(.execution-add,.topic-more):active {transform:translateY(.6px);box-shadow:inset 0 1px 2px #292c4320}
+.workspace-app :is(.base-popup,.goto-desktop-panel,.context-window) {
+  box-shadow:inset 0 1px var(--qt-specular-top),0 2px 3px #1c233512,0 12px 30px -13px #1c23354d;
+}
+.workspace-app :is(.choice-menu button,.agent-model-option,.goto-result) {
+  transition:background-color 140ms ease,box-shadow 140ms ease;
+}
+.workspace-app :is(.choice-menu button,.agent-model-option,.goto-result):is(:hover,[data-highlighted],[aria-selected=true]) {
+  box-shadow:inset 0 1px var(--qt-specular-edge);
+}
+.workspace-app :is(.session-compose,.settings-list,.project-settings-glass) {box-shadow:inset 0 1px var(--qt-specular-edge),0 1px 3px #20233c0c}
+.workspace-app .session-receipt {box-shadow:inset 0 1px var(--qt-specular-edge)}
+.workspace-app .execution-context i[data-state=online] {animation:none}
+@media(prefers-reduced-motion:no-preference) {
+  .workspace-app .execution-task[data-state=working] .execution-task-title>svg {animation:running-orbit 9s linear infinite}
+  .workspace-app .execution-card:has(.execution-task[data-state=working]):not(:has(.execution-task[data-state=attention]))::before {animation:working-edge 6s linear infinite}
+  @keyframes running-orbit {to{transform:rotate(360deg)}}
+  @keyframes working-edge {from{background-position:150% 0}to{background-position:-100% 0}}
+}
+@media(prefers-reduced-motion:reduce) {
+  .workspace-app .execution-task[data-state=working] .execution-task-title>svg,
+  .workspace-app .execution-card::before,
+  .workspace-app :is(.execution-add,.topic-more,.choice-menu button,.agent-model-option,.goto-result) {animation:none!important;transition:none!important}
+}
+@media(forced-colors:active){.workspace-app .execution-card::before{display:none}}
+
+/* A quiet blue surface identifies each running task within mixed-state cards. */
+.workspace-app .execution-task[data-state=working] {
+  display:flow-root;
+  background:linear-gradient(110deg,rgba(91,127,244,.11),rgba(112,139,247,.055));
+  box-shadow:inset 0 0 0 1px rgba(103,134,236,.14);
+}
+.workspace-app[data-theme=dark] .execution-task[data-state=working] {
+  background:linear-gradient(110deg,rgba(108,143,255,.16),rgba(118,139,246,.075));
+  box-shadow:inset 0 0 0 1px rgba(145,169,255,.17);
+}
+.workspace-app .execution-task[data-state=working] .execution-task-title>svg {
+  color:#607de0;
+}
+.workspace-app[data-theme=dark] .execution-task[data-state=working] .execution-task-title>svg {
+  color:#a4b9ff;
+}
+
+/* Shared status surfaces in the production board. */
+.workspace-app {
+  --qt-done-task-start:rgba(54,153,105,.105);
+  --qt-done-task-end:rgba(74,166,125,.045);
+  --qt-done-task-edge:rgba(64,150,109,.15);
+  --qt-topic-tint:7%;
+}
+.workspace-app[data-theme=dark] {
+  --qt-done-task-start:rgba(94,194,145,.14);
+  --qt-done-task-end:rgba(94,194,145,.055);
+  --qt-done-task-edge:rgba(123,211,166,.17);
+  --qt-topic-tint:9%;
+}
+.workspace-app .execution-task[data-state=done] {
+  display:flow-root;
+  background:linear-gradient(110deg,var(--qt-done-task-start),var(--qt-done-task-end));
+  box-shadow:inset 0 0 0 1px var(--qt-done-task-edge);
+}
+.workspace-app .stage-column[data-stage=EXECUTING] {--qt-topic-color:#7194f5}
+.workspace-app .stage-column[data-stage=SHIPPED] {--qt-topic-color:#6cbb92}
+.workspace-app .stage-column[data-stage=HITL] {--qt-topic-color:#f2bc69}
+.workspace-app .stage-column[data-stage] .content-card.execution-card {
+  background:linear-gradient(150deg,
+    color-mix(in oklab,var(--qt-topic-color) var(--qt-topic-tint),var(--card)),
+    color-mix(in oklab,var(--qt-topic-color) 3%,var(--card)));
+  border-color:color-mix(in oklab,var(--qt-topic-color) 30%,var(--seam));
+}
+.workspace-app .stage-column[data-stage] .content-card.execution-card:hover {
+  border-color:color-mix(in oklab,var(--qt-topic-color) 45%,var(--seam));
+}
+.workspace-app .stage-column[data-stage] .execution-card::before {
+  background-image:linear-gradient(90deg,transparent 15%,color-mix(in oklab,var(--qt-topic-color) 50%,transparent) 36%,color-mix(in oklab,var(--qt-topic-color) 35%,white) 48%,var(--qt-topic-color) 59%,transparent 79%);
+}
+@media(forced-colors:active) {
+  .workspace-app .execution-task:is([data-state=done],[data-state=working]) {box-shadow:none}
+}
+
+.workspace-app.connection-screen {
+  min-height:100dvh;display:grid;place-items:center;padding:24px;
+  background:radial-gradient(ellipse at 50% 25%,#e8ecff,transparent 65%),#f5f6fa;
+  color:#252b3d;user-select:none;
+}
+.workspace-app.connection-screen[data-theme=dark] {
+  background:radial-gradient(ellipse at 50% 25%,#252c43,transparent 65%),#141923;
+  color:#edf0f8;
+}
+.connection-panel {width:min(100%,420px);padding:36px 30px 24px;text-align:center;border:1px solid #a2acc330;border-radius:22px;background:#ffffff9c;box-shadow:inset 0 1px #ffffffb3,0 16px 48px -24px #35466830}
+[data-theme=dark] .connection-panel {background:#242b3bb3;border-color:#a2acc326;box-shadow:inset 0 1px #ffffff0c,0 16px 48px -24px #00000060}
+.connection-symbol {display:grid;place-items:center;width:56px;height:56px;margin:0 auto 18px;border-radius:18px;background:#788ceb15;color:#6679bc;box-shadow:inset 0 1px #ffffff45}
+[data-theme=dark] .connection-symbol {color:#b2c0f5;background:#a0b0fa14}
+.connection-brand {font-size:12px;letter-spacing:.06em;color:#71788c}
+[data-theme=dark] .connection-brand {color:#a0abc2}
+.connection-panel h1 {font-size:19px;line-height:1.5;font-weight:600;margin:8px 0 10px}
+.connection-panel p {font-size:12px;line-height:1.8;color:#656f83;margin:0 0 24px}
+[data-theme=dark] .connection-panel p {color:#adb6c9}
+.connection-retry {display:inline-flex;align-items:center;justify-content:center;gap:8px;min-height:38px;padding:9px 20px;border-radius:10px;background:#5869c5;color:#fff;font-size:13px;box-shadow:inset 0 1px #ffffff30,0 3px 8px #36489024;transition:background 160ms,transform 120ms}
+.connection-retry:hover {background:#4b5db8}
+.connection-retry:active {transform:translateY(1px)}
+.connection-retry:disabled {opacity:.6;cursor:wait}
+.connection-retry:focus-visible,.connection-details summary:focus-visible {outline:2px solid #8c9ff2;outline-offset:4px}
+.connection-details {margin-top:24px;font-size:11px;color:#71788c;text-align:left}
+[data-theme=dark] .connection-details {color:#a0abc2}
+.connection-details summary {cursor:pointer;width:fit-content;margin:auto;padding:4px}
+.connection-details pre {user-select:text;white-space:pre-wrap;overflow-wrap:anywhere;max-height:160px;overflow:auto;margin-top:12px;padding:12px;border-radius:8px;background:#78839a0d;line-height:1.65}
+@media(prefers-reduced-motion:no-preference) {.connection-panel[aria-busy=true] .connection-symbol svg{animation:running-orbit 2s linear infinite}}
+
+ .agent-model-option small {flex:none;color:var(--text-secondary);font-size:11px}
+.agent-model-option[data-popup-open] {background:var(--selected)}
+.agent-effort-menu {width:176px;max-width:calc(100vw - 20px);max-height:var(--available-height);overflow:auto;padding:6px;border:1px solid var(--seam);border-radius:12px;background:var(--card);color:var(--text-primary)}
+.agent-effort-heading {padding:6px 9px 8px;font-size:11px;color:var(--text-secondary)}
+.agent-effort-menu [role=menuitemradio] {display:flex;align-items:center;justify-content:space-between;gap:16px;min-height:34px;padding:7px 9px;border-radius:7px;font-size:12px;width:100%}
+.agent-effort-menu [role=menuitemradio]:is(:hover,[data-highlighted]) {background:var(--selected)}

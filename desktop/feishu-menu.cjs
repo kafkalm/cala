@@ -141,8 +141,9 @@ function installFeishuMenu() {
     respond:({id,request,response})=>['/v1/tasks/'+segment(id)+'/requests/'+segment(request)+'/respond','POST',{response}],
     run:({id})=>['/v1/tasks/'+segment(id)+'/run','POST',{}],
   };
-  ipcMain.handle('cala:spaces',(event,op,args)=>{
+  ipcMain.handle('cala:spaces',async(event,op,args)=>{
     if(event.senderFrame!==event.sender.mainFrame || event.senderFrame.url!==preview || (!Object.hasOwn(operations,op)&&op!=='connectGmail'&&op!=='sshAliases'))throw Error('Unsupported workspace operation');
+    if(op==='spaces')await require('./core-start.cjs').ensureCore();
     const {hostId,idempotencyKey,...body}=args||{};
     if(op==='sshAliases')return require('./ssh-aliases.cjs').aliases();
     if(op==='connectGmail')return require('./gmail-connect.cjs').connectGmail((route,method,payload)=>require('./remote-operation.cjs').remoteOperation(api,{target:hostId?'/v1/hosts/'+segment(hostId)+route.slice(3):route,method:method||'GET',payload,hostId}),url=>require('electron').shell.openExternal(url));

@@ -207,7 +207,7 @@ impl Service {
                         prices.insert(id.to_owned(), json!({"input":pricing.get("prompt"),"output":pricing.get("completion"),"cached":pricing.get("input_cache_read")}));
                     }
                 }
-                models.push(json!({"id":id,"name":row["name"].as_str().or(row["display_name"].as_str()).unwrap_or(id)}));
+                models.push(json!({"id":id,"name":row["name"].as_str().or(row["display_name"].as_str()).unwrap_or(id),"reasoning_efforts":crate::agents::models::efforts(row)}));
             }
             if !anthropic || page["has_more"] != true {
                 break;

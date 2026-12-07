@@ -97,6 +97,7 @@ pub(crate) struct Session {
     pub next_account: Option<String>,
     pub auto_switch: bool,
     pub model: Option<String>,
+    pub reasoning_effort: Option<String>,
     pub native_session_id: Option<String>,
     pub active_turn_id: Option<String>,
 }

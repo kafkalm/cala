@@ -38,6 +38,7 @@ pub(super) async fn task(
         &body.prompt,
         tree.as_deref(),
     )?;
+    validate_effort(&app,spec.agent,spec.provider_id,spec.model,spec.reasoning_effort).await?;
     Ok(Json(json!(app.db.tasks().create(&spec, key)?)))
 }
 pub(super) async fn config(State(app): State<Arc<App>>, Path(id): Path<String>) -> ApiResult {
@@ -49,6 +50,7 @@ pub(super) async fn set_config(
     Json(config): Json<crate::task::config::Config>,
 ) -> ApiResult {
     config.validate()?;
+    validate_effort(&app,&config.agent,config.provider_id.as_deref(),config.model.as_deref(),config.reasoning_effort.as_deref()).await?;
     if let Some(account) = config
         .provider_id
         .as_deref()
@@ -354,4 +356,17 @@ pub(super) async fn models(
             )
         })?;
     Ok(Json(catalog))
+}
+
+pub(super) async fn validate_effort(app: &Arc<App>, agent: &str, provider_id: Option<&str>, model: Option<&str>, effort: Option<&str>) -> Result<(), ApiError> {
+    let Some(effort) = effort else {return Ok(())};
+    let Json(catalog) = models(State(app.clone()),Path(agent.to_owned()),Query(ModelQuery{provider_id:provider_id.map(str::to_owned)})).await?;
+    let supported = catalog["models"].as_array().and_then(|models|models.iter().find(|entry|entry["id"].as_str()==model || (model.is_some()&&entry["resolved_model"].as_str()==model)))
+        .and_then(|entry|entry["reasoning_efforts"].as_array())
+        .is_some_and(|levels|levels.iter().any(|level|level.as_str()==Some(effort)));
+    if !supported {return Err(ApiError(StatusCode::BAD_REQUEST,"This model does not support the selected reasoning effort".into()))}
+    Ok(())
+}
+pub(super) async fn validate_choice(app: &Arc<App>, choice: &AgentChoice) -> Result<(),ApiError> {
+    validate_effort(app,choice.agent.as_deref().unwrap_or("codex"),choice.provider_id.as_deref(),choice.model.as_ref().and_then(|m|m.as_deref()),choice.reasoning_effort.as_deref()).await
 }

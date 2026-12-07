@@ -13,6 +13,7 @@ pub(crate) struct Config {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub provider_id: Option<String>,
     pub model: Option<String>,
+    pub reasoning_effort: Option<String>,
     pub permission_mode: String,
 }
 impl Config {
@@ -22,6 +23,7 @@ impl Config {
             provider_id: s.provider_id.clone(),
             agent: s.agent.clone(),
             model: s.model.clone(),
+            reasoning_effort: s.reasoning_effort.clone(),
             permission_mode: t.permission_mode.clone(),
         }
     }
@@ -131,7 +133,7 @@ impl Repository<'_> {
             "UPDATE tasks SET permission_mode=? WHERE id=?",
             params![access, id],
         )?;
-        tx.execute("INSERT INTO task_execution(task_id,model) VALUES(?,?) ON CONFLICT(task_id) DO UPDATE SET model=excluded.model",params![id,selected.model])?;
+        tx.execute("INSERT INTO task_execution(task_id,model,reasoning_effort) VALUES(?,?,?) ON CONFLICT(task_id) DO UPDATE SET model=excluded.model,reasoning_effort=excluded.reasoning_effort",params![id,selected.model,selected.reasoning_effort])?;
         if let Some(account) = account {
             tx.execute(
                 "UPDATE task_accounts SET account=?,next_account=NULL WHERE task_id=?",

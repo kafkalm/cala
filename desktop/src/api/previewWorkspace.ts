@@ -136,16 +136,16 @@ export async function previewWorkspace<T>(action:string, raw?:unknown):Promise<T
     case 'updateProvider': {if(args.api_key)throw Error('请在桌面 App 更新真实 API Key。');const item=data.providers?.find(p=>p.id===args.id);if(item)item.name=args.name;result=item;break;}
     case 'deleteProvider': data.providers=(data.providers||[]).filter(p=>p.id!==args.id);break;
     case 'loginProvider': case 'removePeer': case 'revokeDevice': throw Error('请在桌面 App 操作真实设备或登录。');
-    case 'agents': return {agents:['codex','claude','opencode','agy'].map(id=>({id,defaults:{permission_mode:'ask_for_approval'},capabilities:{steer:id==='codex',permission_modes:['codex','claude'].includes(id)?['ask_for_approval','approve_for_me','full_access']:['ask_for_approval','full_access'],model_catalog:false}}))} as T;
+    case 'agents': return {agents:['codex','claude','opencode','agy'].map(id=>({id,defaults:{permission_mode:'ask_for_approval'},capabilities:{steer:id==='codex',permission_modes:['codex','claude'].includes(id)?['ask_for_approval','approve_for_me','full_access']:['ask_for_approval','full_access'],model_catalog:['codex','claude','agy'].includes(id)}}))} as T;
     case 'sessionConfig': {
       const topic=data.topics.find(t=>t.presentation?.sessions.some(s=>t.id+'-'+s.id===args.id));
       const session=topic?.presentation?previewCardMetrics(topic.presentation).presentation.sessions.find(s=>topic.id+'-'+s.id===args.id):undefined;
       const saved=data.tasks.find(t=>t.id===args.id)?.session;
       const agent=session?.agent||saved?.agent||'codex';
-      return structuredClone({selected:data.sessionConfigs?.[args.id]||{agent,provider_id:saved?.provider_id||'native-'+agent,model:session?.model||saved?.model||null,permission_mode:saved?.permission_mode||'ask_for_approval'},effective:null,pending:false,can_update:true}) as T;
+      return structuredClone({selected:data.sessionConfigs?.[args.id]||{agent,provider_id:saved?.provider_id||'native-'+agent,model:session?.model||saved?.model||null,reasoning_effort:session?.reasoning_effort||saved?.reasoning_effort||null,permission_mode:saved?.permission_mode||'ask_for_approval'},effective:null,pending:false,can_update:true}) as T;
     }
     case 'updateSessionConfig': {const {id,hostId,...config}=args;config.provider_id??='native-'+config.agent;(data.sessionConfigs??={})[id]=config;result={selected:config,effective:null,pending:false,can_update:true};break;}
-    case 'models': return {agent:args.agent,status:'unsupported',models:[]} as T;
+    case 'models': if(args.agent==='agy')return {agent:'agy',status:'available',models:[{"id": "gemini-4-neon", "name": "Gemini 4 Neon", "is_default": true, "reasoning_efforts": ["low", "medium", "high", "xhigh"], "default_reasoning_effort": "high"}, {"id": "gemini-4-carbon", "name": "Gemini 4 Carbon", "is_default": false, "reasoning_efforts": ["low", "medium", "high"], "default_reasoning_effort": "high"}, {"id": "gemini-4-hydrogen", "name": "Gemini 4 Hydrogen", "is_default": false, "reasoning_efforts": ["low", "medium", "high", "xhigh"], "default_reasoning_effort": "high"}, {"id": "gemini-pro-orchestrator-neon", "name": "Orchestrator (Neon)", "is_default": false, "reasoning_efforts": [], "default_reasoning_effort": null}, {"id": "gemini-pro-orchestrator", "name": "Orchestrator (Carbon)", "is_default": false, "reasoning_efforts": [], "default_reasoning_effort": null}, {"id": "gemini-pro-orchestrator-argon", "name": "Orchestrator (Argon)", "is_default": false, "reasoning_efforts": [], "default_reasoning_effort": null}, {"id": "claude-opus-5-5", "name": "Claude Opus 5.5", "is_default": false, "reasoning_efforts": ["low", "medium", "high"], "default_reasoning_effort": "medium"}, {"id": "claude-sonnet-5-5", "name": "Claude Sonnet 5.5", "is_default": false, "reasoning_efforts": ["low", "medium", "high"], "default_reasoning_effort": "medium"}]} as T;return {agent:args.agent,status:['codex','claude','agy'].includes(args.agent)?'available':'unsupported',models:args.agent==='codex'?[{id:'GPT-6.2',name:'GPT-6.2',reasoning_efforts:['low','medium','high','xhigh'],is_default:true}]:args.agent==='claude'?[{id:'Claude Sonnet',name:'Claude Sonnet',reasoning_efforts:['low','medium','high']}]:[]} as T;
     case 'orchestrator': return structuredClone(data.orchestrators&&args.id in data.orchestrators?data.orchestrators[args.id]:{agent:'agy'}) as T;
     case 'setOrchestrator': (data.orchestrators??={})[args.id]=args.config;break;
     case 'projectSettings': {const project=data.projects.find(p=>p.id===args.id);if(!project)throw Error('Project not found');const {id,hostId,...patch}=args;Object.assign(project,patch);result=project;break;}
@@ -199,7 +199,7 @@ export async function previewWorkspace<T>(action:string, raw?:unknown):Promise<T
     }
     case 'startTopic': {
       const topic={id:newId(),title:args.title,project_id:args.project_id,prompt:args.prompt,worktree:args.worktree,orchestrate:args.orchestrate};
-      const task={id:newId(),title:args.title,topic_id:topic.id,status:'queued',prompt:[args.prompt,...(args.attachments||[]).map((a:any)=>'📎 '+a.name)].filter(Boolean).join('\n'),session:{agent:args.orchestrate?'agy':args.agent||'codex',provider_id:args.provider_id,model:args.model,permission_mode:args.orchestrate?'ask_for_approval':args.permission_mode||'ask_for_approval'},preview:true};
+      const task={id:newId(),title:args.title,topic_id:topic.id,status:'queued',prompt:[args.prompt,...(args.attachments||[]).map((a:any)=>'📎 '+a.name)].filter(Boolean).join('\n'),session:{agent:args.orchestrate?'agy':args.agent||'codex',provider_id:args.provider_id,model:args.model,reasoning_effort:args.reasoning_effort,permission_mode:args.orchestrate?'ask_for_approval':args.permission_mode||'ask_for_approval'},preview:true};
       data.topics.push(topic);data.tasks.push(task);result={topic,task};break;
     }
     case 'topic': {
@@ -218,7 +218,7 @@ export async function previewWorkspace<T>(action:string, raw?:unknown):Promise<T
       break;
     }
     case 'task': {
-      const task = {id:newId(),title:args.title,topic_id:args.topic_id,status:'queued',prompt:[args.prompt,...(args.attachments||[]).map((a:any)=>'📎 '+a.name)].filter(Boolean).join('\n'),session:{agent:args.agent || 'codex',provider_id:args.provider_id,model:args.model,permission_mode:args.permission_mode||'ask_for_approval'}};
+      const task = {id:newId(),title:args.title,topic_id:args.topic_id,status:'queued',prompt:[args.prompt,...(args.attachments||[]).map((a:any)=>'📎 '+a.name)].filter(Boolean).join('\n'),session:{agent:args.agent || 'codex',provider_id:args.provider_id,model:args.model,reasoning_effort:args.reasoning_effort,permission_mode:args.permission_mode||'ask_for_approval'}};
       data.tasks.push(task);
       result = task;
       break;

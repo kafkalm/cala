@@ -30,6 +30,7 @@ impl Repository<'_> {
             permission_mode: access,
             agent: "codex",
             model: None,
+            reasoning_effort: None,
             worktree: None,
         };
         self.create(&spec, None)
@@ -77,7 +78,7 @@ impl Repository<'_> {
         let rows = stmt.query_map([space], Self::task_row)?;
         Ok(rows.collect::<rusqlite::Result<_>>()?)
     }
-    const TASK_SELECT: &'static str = "SELECT t.id,t.topic_id,t.title,t.prompt,t.status,t.permission_mode,s.id,provider_id,s.active_turn_id,s.provider_name,e.model,e.worktree,COALESCE(root.task_id,(SELECT commander_id FROM delegations WHERE task_id=t.id AND rework=0 LIMIT 1)),root.task_id IS NOT NULL,a.account,a.auto_switch,a.next_account,s.next_config,s.effective_config,COALESCE(s.connection_id,CASE WHEN s.provider_name='codex' AND a.account!='default' THEN 'account-'||a.account ELSE 'native-'||s.provider_name END) FROM tasks t JOIN sessions s ON s.task_id=t.id JOIN task_accounts a ON a.task_id=t.id LEFT JOIN task_execution e ON e.task_id=t.id LEFT JOIN orchestration_roots root ON root.task_id=t.id";
+    const TASK_SELECT: &'static str = "SELECT t.id,t.topic_id,t.title,t.prompt,t.status,t.permission_mode,s.id,provider_id,s.active_turn_id,s.provider_name,e.model,e.worktree,COALESCE(root.task_id,(SELECT commander_id FROM delegations WHERE task_id=t.id AND rework=0 LIMIT 1)),root.task_id IS NOT NULL,a.account,a.auto_switch,a.next_account,s.next_config,s.effective_config,COALESCE(s.connection_id,CASE WHEN s.provider_name='codex' AND a.account!='default' THEN 'account-'||a.account ELSE 'native-'||s.provider_name END),e.reasoning_effort FROM tasks t JOIN sessions s ON s.task_id=t.id JOIN task_accounts a ON a.task_id=t.id LEFT JOIN task_execution e ON e.task_id=t.id LEFT JOIN orchestration_roots root ON root.task_id=t.id";
     fn task_row(r: &rusqlite::Row<'_>) -> rusqlite::Result<super::Task> {
         let mode: String = r.get(5)?;
         Ok(super::Task {
@@ -103,6 +104,7 @@ impl Repository<'_> {
                 next_account: r.get(16)?,
                 auto_switch: r.get(15)?,
                 model: r.get(10)?,
+                reasoning_effort: r.get(20)?,
                 id: r.get(6)?,
                 agent: r.get(9)?,
                 native_session_id: r.get(7)?,
@@ -294,6 +296,7 @@ pub(crate) struct NewTask<'a> {
     pub permission_mode: &'a str,
     pub agent: &'a str,
     pub model: Option<&'a str>,
+    pub reasoning_effort: Option<&'a str>,
     pub worktree: Option<&'a std::path::Path>,
 }
 impl NewTask<'_> {
@@ -324,8 +327,8 @@ impl NewTask<'_> {
             params![Uuid::new_v4().to_string(), id, self.agent,(!crate::model_providers::native(&connection)).then_some(&connection)],
         )?;
         tx.execute(
-            "INSERT INTO task_execution VALUES (?1,?2,?3)",
-            params![id, self.model, self.worktree.map(|p| p.to_string_lossy())],
+            "INSERT INTO task_execution(task_id,model,worktree,reasoning_effort) VALUES (?1,?2,?3,?4)",
+            params![id, self.model, self.worktree.map(|p| p.to_string_lossy()),self.reasoning_effort],
         )?;
         if let Some(account) = crate::model_providers::codex_account(&connection) {
             tx.execute(

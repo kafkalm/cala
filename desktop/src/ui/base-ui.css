@@ -1,0 +1,1982 @@
+/* Quiet Tide design system for all Base UI primitives (Menu, Popover, Dialog, Tabs, Switch, ToggleGroup, Button). */
+
+.workspace-app {
+  --tide-accent: #5f6fec;
+  --tide-accent-bright: #7382f6;
+  --tide-accent-end: #5262df;
+  --tide-accent-text: #4c5bd8;
+  --tide-accent-soft: color-mix(in oklab, #6d7cf5 14%, transparent);
+  --tide-accent-hover: color-mix(in oklab, #6d7cf5 20%, transparent);
+  --tide-accent-ring: color-mix(in oklab, #6d7cf5 28%, transparent);
+  --tide-surface: linear-gradient(155deg in oklab, rgb(255 255 255 / 92%), rgb(244 246 254 / 85%));
+  --tide-surface-solid: #f8f9fd;
+  --tide-control: rgb(255 255 255 / 68%);
+  --tide-control-hover: rgb(255 255 255 / 90%);
+  --tide-control-active: rgb(238 240 250 / 92%);
+  --tide-pill: linear-gradient(180deg, rgb(255 255 255 / 97%), rgb(246 247 253 / 91%));
+  --tide-track: rgb(118 125 162 / 11%);
+  --tide-input-bg: rgb(255 255 255 / 72%);
+  --tide-rim: rgb(255 255 255 / 94%);
+  --tide-border: rgb(108 116 154 / 22%);
+  --tide-border-hover: rgb(108 116 154 / 36%);
+  --tide-border-accent: color-mix(in oklab, #5f6fec 54%, var(--tide-border));
+  --tide-shadow-xs: 0 1px 2px rgb(34 39 68 / 6%);
+  --tide-shadow-sm: 0 2px 6px -2px rgb(34 39 68 / 11%), 0 1px 2px rgb(34 39 68 / 6%);
+  --tide-shadow-pop: 0 4px 12px -4px rgb(34 39 68 / 11%), 0 16px 38px -10px rgb(34 39 68 / 20%);
+  --tide-shadow-dialog: 0 10px 26px -8px rgb(34 39 68 / 14%), 0 28px 72px -16px rgb(34 39 68 / 26%);
+  --tide-primary-shadow: inset 0 1px rgb(255 255 255 / 32%), 0 2px 6px -1px rgb(82 98 223 / 36%), 0 1px 2px rgb(34 39 68 / 12%);
+  --tide-disabled-bg: rgb(128 134 158 / 24%);
+  --tide-disabled-text: rgb(98 103 116 / 74%);
+  --tide-danger: #bf443c;
+  --tide-danger-soft: color-mix(in oklab, #bf443c 11%, transparent);
+  --tide-backdrop: rgb(32 36 52 / 22%);
+  --tide-ease: cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.workspace-app[data-theme=dark] {
+  --tide-accent: #7f8eff;
+  --tide-accent-bright: #8a98ff;
+  --tide-accent-end: #6373ec;
+  --tide-accent-text: #a2aeff;
+  --tide-accent-soft: color-mix(in oklab, #7f8eff 24%, transparent);
+  --tide-accent-hover: color-mix(in oklab, #7f8eff 32%, transparent);
+  --tide-accent-ring: color-mix(in oklab, #7f8eff 38%, transparent);
+  --tide-surface: linear-gradient(155deg in oklab, rgb(45 50 66 / 92%), rgb(31 35 48 / 90%));
+  --tide-surface-solid: #252937;
+  --tide-control: rgb(255 255 255 / 6%);
+  --tide-control-hover: rgb(255 255 255 / 11%);
+  --tide-control-active: rgb(255 255 255 / 15%);
+  --tide-pill: linear-gradient(180deg, rgb(69 75 100 / 92%), rgb(52 57 78 / 88%));
+  --tide-track: rgb(13 15 24 / 46%);
+  --tide-input-bg: rgb(17 20 30 / 48%);
+  --tide-rim: rgb(255 255 255 / 14%);
+  --tide-border: rgb(176 184 222 / 19%);
+  --tide-border-hover: rgb(176 184 222 / 32%);
+  --tide-border-accent: color-mix(in oklab, #7f8eff 58%, var(--tide-border));
+  --tide-shadow-xs: 0 1px 3px rgb(0 0 0 / 28%);
+  --tide-shadow-sm: 0 2px 8px -2px rgb(0 0 0 / 40%), 0 1px 2px rgb(0 0 0 / 24%);
+  --tide-shadow-pop: 0 6px 16px -4px rgb(0 0 0 / 44%), 0 22px 54px -12px rgb(0 0 0 / 56%);
+  --tide-shadow-dialog: 0 12px 28px -8px rgb(0 0 0 / 48%), 0 32px 84px -16px rgb(0 0 0 / 64%);
+  --tide-primary-shadow: inset 0 1px rgb(255 255 255 / 24%), 0 3px 10px -2px rgb(100 115 236 / 46%), 0 1px 2px rgb(0 0 0 / 30%);
+  --tide-disabled-bg: rgb(158 164 192 / 14%);
+  --tide-disabled-text: rgb(165 166 177 / 55%);
+  --tide-danger: #f28b82;
+  --tide-danger-soft: color-mix(in oklab, #f28b82 16%, transparent);
+  --tide-backdrop: rgb(6 8 15 / 54%);
+}
+
+/* ==========================================================================
+   1. Shared Popup Motion & Glass Material (Menu + Popover)
+   ========================================================================== */
+
+.base-popup,
+.goto-desktop-panel {
+  transform-origin: var(--transform-origin, top center);
+  transition: opacity 150ms var(--tide-ease);
+}
+
+.base-popup[data-starting-style],
+.base-popup[data-ending-style],
+.goto-desktop-panel[data-starting-style],
+.goto-desktop-panel[data-ending-style] {
+  opacity: 0;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .base-popup,
+  .goto-desktop-panel {
+    transition: opacity 160ms var(--tide-ease), transform 200ms var(--tide-ease);
+  }
+  .base-popup[data-starting-style],
+  .base-popup[data-ending-style],
+  .goto-desktop-panel[data-starting-style],
+  .goto-desktop-panel[data-ending-style] {
+    transform: scale(0.96) translateY(-4px);
+  }
+  .base-positioner[data-side=top] .base-popup[data-starting-style],
+  .base-positioner[data-side=top] .base-popup[data-ending-style] {
+    transform: scale(0.96) translateY(4px);
+  }
+  .base-positioner[data-side=right] .base-popup[data-starting-style],
+  .base-positioner[data-side=right] .base-popup[data-ending-style] {
+    transform: scale(0.96) translateX(-4px);
+  }
+  .base-positioner[data-side=left] .base-popup[data-starting-style],
+  .base-positioner[data-side=left] .base-popup[data-ending-style] {
+    transform: scale(0.96) translateX(4px);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .base-popup,
+  .goto-desktop-panel {
+    transition-duration: 90ms;
+  }
+}
+
+:is(
+  .agent-picker-menu.base-popup,
+  .project-move-menu.base-popup,
+  .monitor-settings.base-popup,
+  .emoji-panel.base-popup,
+  .context-window.base-popup,
+  .combined-agent-panel.base-popup,
+  .goto-desktop-panel
+) {
+  background: var(--tide-surface);
+  border: 1px solid var(--tide-border);
+  backdrop-filter: blur(28px) saturate(140%);
+  -webkit-backdrop-filter: blur(28px) saturate(140%);
+  box-shadow: inset 0 1px var(--tide-rim), var(--tide-shadow-pop);
+  color: var(--text-main);
+}
+
+/* ==========================================================================
+   2. Base UI Menu (ChoicePicker, ProjectMoveMenu, TopicActions, SessionPage,
+      SessionTools, RadarSourcesDialog)
+   ========================================================================== */
+
+.agent-picker-trigger {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 40px;
+  padding: 0 12px;
+  border: 1px solid var(--tide-border);
+  border-radius: 11px;
+  background: var(--tide-control);
+  color: var(--text-main);
+  box-shadow: inset 0 1px var(--tide-rim), var(--tide-shadow-xs);
+  transition: background-color 150ms var(--tide-ease), border-color 150ms var(--tide-ease), box-shadow 150ms var(--tide-ease);
+}
+
+.agent-picker-trigger > svg:last-child {
+  color: var(--text-secondary);
+  transition: transform 180ms var(--tide-ease), color 150ms var(--tide-ease);
+}
+
+.agent-picker-trigger:hover:not(:disabled) {
+  background: var(--tide-control-hover);
+  border-color: var(--tide-border-hover);
+}
+
+.agent-picker-trigger[data-popup-open],
+.agent-picker-trigger[aria-expanded=true] {
+  background: var(--tide-control-hover);
+  border-color: var(--tide-border-accent);
+  box-shadow: inset 0 1px var(--tide-rim), 0 0 0 3px var(--tide-accent-ring);
+}
+
+.agent-picker-trigger[data-popup-open] > svg:last-child,
+.agent-picker-trigger[aria-expanded=true] > svg:last-child {
+  color: var(--tide-accent-text);
+}
+
+.agent-picker-trigger:focus-visible {
+  outline: 2px solid var(--tide-accent);
+  outline-offset: 2px;
+  box-shadow: inset 0 1px var(--tide-rim), 0 0 0 4px var(--tide-accent-ring);
+}
+
+.agent-picker-trigger:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+/* Preserve borderless inline trigger styling in compact chrome contexts */
+:is(.space-switcher, .session-configuration, .goto-desktop-panel .goto-scope, .unified-agent-panel .agent-model-search) .agent-picker-trigger {
+  border-color: transparent;
+  background: transparent;
+  box-shadow: none;
+}
+
+:is(.space-switcher, .session-configuration, .goto-desktop-panel .goto-scope, .unified-agent-panel .agent-model-search) .agent-picker-trigger:hover:not(:disabled),
+:is(.space-switcher, .session-configuration, .goto-desktop-panel .goto-scope, .unified-agent-panel .agent-model-search) .agent-picker-trigger[data-popup-open] {
+  background: var(--selected);
+  border-color: transparent;
+  box-shadow: none;
+}
+
+/* Menu popup container & items */
+.agent-picker-menu.base-popup,
+.project-move-menu.base-popup {
+  padding: 5px;
+  border-radius: 13px;
+  overflow: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+}
+
+.agent-picker-menu.base-popup button,
+.project-move-menu.base-popup button,
+.project-move-menu.base-popup [role=menuitem],
+.project-move-menu.base-popup [role=menuitemradio] {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  min-height: 36px;
+  padding: 7px 10px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--text-main);
+  font-size: 13px;
+  line-height: 1.35;
+  text-align: left;
+  cursor: pointer;
+  outline: none;
+  transition: background-color 120ms var(--tide-ease), color 120ms var(--tide-ease);
+}
+
+.project-move-menu.base-popup {
+  min-width: 12.5rem;
+  width: max-content;
+  max-width: min(18rem, calc(100vw - 16px));
+}
+
+.project-move-menu.base-popup button {
+  justify-content: space-between;
+  font-size: 12.5px;
+}
+
+.project-move-menu.base-popup button > span:first-child {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.project-move-menu.base-popup button svg,
+.agent-picker-menu.base-popup button svg {
+  flex: none;
+  color: var(--text-secondary);
+  transition: color 120ms var(--tide-ease), transform 140ms var(--tide-ease);
+}
+
+.agent-picker-menu.base-popup button:first-child {
+  margin-bottom: 0;
+}
+
+.agent-picker-menu.base-popup button + button,
+.project-move-menu.base-popup button + button {
+  margin-top: 1px;
+}
+
+/* Highlighted (hover / keyboard navigation) & checked states */
+.agent-picker-menu.base-popup :is([data-highlighted], button:hover:not(:disabled)),
+.project-move-menu.base-popup :is([data-highlighted], button:hover:not(:disabled), [data-popup-open]) {
+  background: var(--tide-accent-soft);
+  color: var(--text-main);
+}
+
+.agent-picker-menu.base-popup :is([data-highlighted], button:hover:not(:disabled)) > svg,
+.project-move-menu.base-popup :is([data-highlighted], button:hover:not(:disabled), [data-popup-open]) > svg {
+  color: var(--tide-accent-text);
+}
+
+.agent-picker-menu.base-popup :is([data-checked], [aria-checked=true]),
+.project-move-menu.base-popup :is([data-checked], [aria-checked=true]) {
+  background: var(--tide-accent-soft);
+  color: var(--text-main);
+  font-weight: 550;
+}
+
+.agent-picker-menu.base-popup :is([data-checked], [aria-checked=true])[data-highlighted],
+.project-move-menu.base-popup :is([data-checked], [aria-checked=true])[data-highlighted] {
+  background: var(--tide-accent-hover);
+}
+
+.agent-picker-menu.base-popup button:disabled,
+.project-move-menu.base-popup button:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+/* Quiet Tide Radio indicator: unfilled subtle ring when unchecked, crisp periwinkle check when checked */
+.choice-menu-radio {
+  display: grid;
+  place-items: center;
+  flex: 0 0 16px;
+  width: 16px;
+  height: 16px;
+  color: var(--tide-accent-text);
+}
+
+.choice-menu-radio::before {
+  content: "";
+  grid-area: 1 / 1;
+  width: 13px;
+  height: 13px;
+  border-radius: 50%;
+  border: 1.5px solid color-mix(in oklab, var(--text-secondary) 46%, transparent);
+  transition: opacity 120ms var(--tide-ease), border-color 120ms var(--tide-ease);
+}
+
+.choice-menu-radio > span {
+  grid-area: 1 / 1;
+  display: grid;
+  place-items: center;
+}
+
+.choice-menu-radio > span svg {
+  color: var(--tide-accent-text);
+}
+
+[data-checked] > .choice-menu-radio::before,
+[aria-checked=true] > .choice-menu-radio::before {
+  opacity: 0;
+}
+
+.choice-menu-check {
+  display: grid;
+  place-items: center;
+  flex: 0 0 16px;
+  width: 16px;
+  height: 16px;
+  margin-inline-start: auto;
+  color: var(--tide-accent-text);
+}
+
+.choice-menu-check svg {
+  color: var(--tide-accent-text);
+}
+
+.choice-menu .choice-menu-label {
+  flex: 1;
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.agent-picker-menu .choice-action,
+.project-move-menu .menu-divider-item {
+  position: relative;
+  margin-top: 6px;
+  padding-top: 8px;
+  border-top: 0;
+  border-radius: 8px;
+  color: var(--text-secondary);
+}
+
+.agent-picker-menu .choice-action::before,
+.project-move-menu .menu-divider-item::before {
+  content: "";
+  position: absolute;
+  inset: -4px 6px auto;
+  height: 1px;
+  background: var(--tide-border);
+  pointer-events: none;
+}
+
+.cala-menu-separator {
+  height: 1px;
+  margin: 4px 6px;
+  background: var(--tide-border);
+}
+
+/* Destructive menu item */
+.project-move-menu.base-popup button[data-tone=danger],
+.agent-picker-menu.base-popup button[data-tone=danger] {
+  color: var(--tide-danger);
+}
+
+.project-move-menu.base-popup button[data-tone=danger] svg,
+.agent-picker-menu.base-popup button[data-tone=danger] svg {
+  color: var(--tide-danger);
+}
+
+.project-move-menu.base-popup button[data-tone=danger]:is([data-highlighted], :hover:not(:disabled)),
+.agent-picker-menu.base-popup button[data-tone=danger]:is([data-highlighted], :hover:not(:disabled)) {
+  background: var(--tide-danger-soft);
+  color: var(--tide-danger);
+}
+
+/* Menu triggers across board/session/tools */
+.topic-more,
+.tool-add,
+.monitor-config {
+  transition: background-color 150ms var(--tide-ease), color 150ms var(--tide-ease), box-shadow 150ms var(--tide-ease);
+}
+
+.topic-more[data-popup-open],
+.tool-add[data-popup-open],
+.monitor-config[data-popup-open],
+.board-context-menu[data-popup-open] {
+  background: var(--tide-accent-soft);
+  color: var(--tide-accent-text);
+  border-color: var(--tide-border-accent);
+}
+
+.topic-more:focus-visible,
+.tool-add:focus-visible,
+.monitor-config:focus-visible,
+.board-context-menu:focus-visible {
+  outline: 2px solid var(--tide-accent);
+  outline-offset: 2px;
+  box-shadow: 0 0 0 4px var(--tide-accent-ring);
+}
+
+/* ==========================================================================
+   3. Base UI Popover (ContextWindow, WorkspaceMonitor, EmojiPicker,
+      AgentPicker, Desktop GoTo)
+   ========================================================================== */
+
+/* ContextWindow popover */
+.session-compose-actions button.session-context-meter {
+  height: 32px;
+  padding: 4px 8px;
+  border-radius: 9px;
+  border: 1px solid transparent;
+  transition: background-color 150ms var(--tide-ease), border-color 150ms var(--tide-ease), box-shadow 150ms var(--tide-ease);
+}
+
+button.session-context-meter:hover,
+button.session-context-meter[data-popup-open] {
+  background: var(--tide-control-hover);
+  border-color: var(--tide-border);
+}
+
+button.session-context-meter[data-popup-open] {
+  border-color: var(--tide-border-accent);
+  box-shadow: 0 0 0 3px var(--tide-accent-ring);
+}
+
+button.session-context-meter:focus-visible {
+  outline: 2px solid var(--tide-accent);
+  outline-offset: 2px;
+}
+
+.context-window.base-popup {
+  width: min(308px, calc(100vw - 24px));
+  padding: 15px 16px;
+  border-radius: 15px;
+  font-size: 12.5px;
+}
+
+.context-window[data-context-level=normal] {
+  --context-color: var(--tide-accent-bright);
+}
+
+.context-window-heading h2 {
+  font-size: 12.5px;
+  font-weight: 600;
+  letter-spacing: -0.015em;
+  color: var(--text-main);
+}
+
+.context-window-heading > span {
+  font-size: 11px;
+  font-weight: 550;
+  font-variant-numeric: tabular-nums;
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: color-mix(in oklab, var(--context-color, var(--tide-accent)) 13%, transparent);
+}
+
+.context-window-track {
+  height: 6px;
+  border-radius: 999px;
+  background: var(--tide-track);
+  box-shadow: inset 0 1px 2px rgb(0 0 0 / 6%);
+  margin: 13px 0;
+}
+
+.context-window-track > span {
+  border-radius: 999px;
+  background: linear-gradient(90deg, var(--context-color, var(--tide-accent)), color-mix(in oklab, var(--context-color, var(--tide-accent)) 82%, white));
+  transition: width 240ms var(--tide-ease);
+}
+
+.context-window-footer {
+  gap: 10px;
+  font-size: 11.5px;
+}
+
+.context-window-footer button {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-height: 28px;
+  padding: 4px 10px;
+  border: 1px solid var(--tide-border);
+  border-radius: 8px;
+  background: var(--tide-control);
+  color: var(--text-main);
+  font-size: 11.5px;
+  box-shadow: inset 0 1px var(--tide-rim), var(--tide-shadow-xs);
+  transition: background-color 140ms var(--tide-ease), border-color 140ms var(--tide-ease), transform 140ms var(--tide-ease);
+}
+
+.context-window-footer button:hover:not(:disabled) {
+  background: var(--tide-control-hover);
+  border-color: var(--tide-border-hover);
+}
+
+.context-window-footer button:active:not(:disabled) {
+  transform: scale(0.97);
+}
+
+.context-window-footer button:disabled {
+  background: transparent;
+  border-color: transparent;
+  color: var(--text-secondary);
+  box-shadow: none;
+  opacity: 0.5;
+}
+
+.context-window button:focus-visible {
+  outline: 2px solid var(--tide-accent);
+  outline-offset: 2px;
+}
+
+/* WorkspaceMonitor popovers (Metrics config + Pending list) */
+.monitor-settings.base-popup {
+  padding: 12px;
+  border-radius: 15px;
+}
+
+.monitor-settings .metric-form-heading {
+  padding: 2px 4px 10px;
+  border-bottom: 1px solid var(--tide-border);
+  margin-bottom: 6px;
+}
+
+.monitor-settings .metric-form-heading h2 {
+  font-size: 13px;
+  font-weight: 600;
+  letter-spacing: -0.015em;
+}
+
+.monitor-settings .metric-form-heading > span {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 22px;
+  height: 20px;
+  padding: 0 7px;
+  border-radius: 999px;
+  background: var(--tide-track);
+  color: var(--text-secondary);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
+
+.monitor-settings .metric-form-heading button {
+  width: 28px;
+  height: 28px;
+  border-radius: 8px;
+  transition: background-color 140ms var(--tide-ease), color 140ms var(--tide-ease);
+}
+
+.monitor-settings .metric-form-heading button:hover {
+  background: var(--tide-accent-soft);
+  color: var(--text-main);
+}
+
+.monitor-settings .metric-form-heading button:focus-visible {
+  outline: 2px solid var(--tide-accent);
+  outline-offset: 2px;
+}
+
+.monitor-settings legend {
+  padding: 6px 6px 4px;
+  font-size: 10.5px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  color: var(--text-secondary);
+}
+
+.metric-option {
+  min-height: 40px;
+  padding: 6px 8px;
+  border-radius: 9px;
+  transition: background-color 130ms var(--tide-ease);
+}
+
+.metric-option:hover {
+  background: var(--tide-accent-soft);
+}
+
+.metric-option input {
+  width: 36px;
+  height: 20px;
+  padding: 2px;
+  border: 1px solid var(--tide-border);
+  border-radius: 999px;
+  background: var(--tide-track);
+  box-shadow: inset 0 1px 2px rgb(0 0 0 / 8%);
+  transition: background 180ms var(--tide-ease), border-color 180ms var(--tide-ease);
+}
+
+.metric-option input::before {
+  width: 14px;
+  height: 14px;
+  background: #fff;
+  box-shadow: 0 1px 3px rgb(28 32 54 / 26%);
+}
+
+.metric-option input:checked {
+  background: linear-gradient(125deg, var(--tide-accent), var(--tide-accent-bright));
+  border-color: transparent;
+}
+
+.metric-option input:checked::before {
+  background: #fff;
+  transform: translateX(16px);
+}
+
+.metric-option:focus-within {
+  outline: 2px solid var(--tide-accent);
+  outline-offset: -2px;
+}
+
+.pending-row {
+  padding: 10px 10px;
+  border-radius: 10px;
+  transition: background-color 130ms var(--tide-ease);
+}
+
+.pending-row:hover,
+.pending-row:focus-visible {
+  background: var(--tide-accent-soft);
+}
+
+.pending-row:focus-visible {
+  outline: 2px solid var(--tide-accent);
+  outline-offset: -2px;
+}
+
+/* EmojiPicker popover */
+.emoji-trigger {
+  background: var(--tide-control);
+  border: 1px solid var(--tide-border);
+  box-shadow: inset 0 1px var(--tide-rim), var(--tide-shadow-xs);
+  transition: background-color 140ms var(--tide-ease), border-color 140ms var(--tide-ease), box-shadow 140ms var(--tide-ease);
+}
+
+.emoji-trigger:hover {
+  background: var(--tide-control-hover);
+  border-color: var(--tide-border-hover);
+}
+
+.emoji-trigger[data-popup-open] {
+  border-color: var(--tide-border-accent);
+  box-shadow: inset 0 1px var(--tide-rim), 0 0 0 3px var(--tide-accent-ring);
+}
+
+.emoji-trigger:focus-visible {
+  outline: 2px solid var(--tide-accent);
+  outline-offset: 2px;
+}
+
+.emoji-panel.base-popup {
+  padding: 10px;
+  border-radius: 15px;
+}
+
+.base-popup.emoji-panel input[type=search] {
+  height: 36px;
+  padding: 0 10px;
+  border: 1px solid var(--tide-border);
+  border-radius: 9px;
+  background: var(--tide-input-bg);
+  color: var(--text-main);
+  font-size: 12.5px;
+  transition: border-color 140ms var(--tide-ease), box-shadow 140ms var(--tide-ease);
+}
+
+.base-popup.emoji-panel input[type=search]:focus {
+  outline: none;
+  border-color: var(--tide-accent);
+  box-shadow: 0 0 0 3px var(--tide-accent-ring);
+}
+
+.emoji-categories {
+  padding: 3px;
+  border-radius: 10px;
+  background: var(--tide-track);
+  gap: 2px;
+  margin: 8px 0;
+}
+
+.emoji-categories button {
+  height: 28px;
+  border-radius: 7px;
+  display: grid;
+  place-items: center;
+  padding: 0;
+  transition: background-color 130ms var(--tide-ease), box-shadow 130ms var(--tide-ease);
+}
+
+.emoji-categories button:hover {
+  background: var(--tide-control-hover);
+}
+
+.emoji-categories button[aria-pressed=true] {
+  background: var(--tide-pill);
+  box-shadow: inset 0 1px var(--tide-rim), var(--tide-shadow-xs);
+}
+
+.emoji-grid {
+  gap: 3px;
+}
+
+.emoji-grid button {
+  height: 34px;
+  border-radius: 8px;
+  display: grid;
+  place-items: center;
+  padding: 0;
+  transition: background-color 120ms var(--tide-ease), transform 120ms var(--tide-ease);
+}
+
+.emoji-grid button:hover {
+  background: var(--tide-accent-soft);
+}
+
+.emoji-grid button[aria-pressed=true] {
+  background: var(--tide-accent-soft);
+  box-shadow: inset 0 0 0 1.5px var(--tide-accent);
+}
+
+.emoji-panel button:focus-visible {
+  outline: 2px solid var(--tide-accent);
+  outline-offset: -2px;
+}
+
+/* AgentPicker popover */
+.combined-agent-trigger {
+  transition: background-color 150ms var(--tide-ease), border-color 150ms var(--tide-ease), box-shadow 150ms var(--tide-ease);
+}
+
+.combined-agent-trigger > svg:last-child {
+  color: var(--text-secondary);
+  transition: transform 180ms var(--tide-ease), color 150ms var(--tide-ease);
+}
+
+.combined-agent-trigger[data-popup-open] > svg:last-child,
+.combined-agent-trigger[aria-expanded=true] > svg:last-child {
+  transform: rotate(180deg);
+  color: var(--tide-accent-text);
+}
+
+.project-editor .combined-agent-trigger,
+.project-settings-page .combined-agent-trigger {
+  background: var(--tide-control);
+  border-color: var(--tide-border);
+  box-shadow: inset 0 1px var(--tide-rim), var(--tide-shadow-xs);
+}
+
+.project-editor .combined-agent-trigger:hover:not(:disabled),
+.project-settings-page .combined-agent-trigger:hover:not(:disabled) {
+  background: var(--tide-control-hover);
+  border-color: var(--tide-border-hover);
+}
+
+.combined-agent-trigger[data-popup-open],
+.combined-agent-trigger[aria-expanded=true] {
+  border-color: var(--tide-border-accent);
+  box-shadow: inset 0 1px var(--tide-rim), 0 0 0 3px var(--tide-accent-ring);
+}
+
+.session-configuration .combined-agent-trigger[data-popup-open],
+.session-configuration .combined-agent-trigger[aria-expanded=true] {
+  background: var(--selected);
+  border-color: transparent;
+  box-shadow: none;
+}
+
+.combined-agent-panel.base-popup {
+  border-radius: 16px;
+}
+
+.agent-provider-tabs button {
+  transition: color 140ms var(--tide-ease), background-color 140ms var(--tide-ease), box-shadow 140ms var(--tide-ease);
+}
+
+.agent-provider-tabs button[aria-pressed=true]::after {
+  background: var(--tide-accent);
+  height: 2px;
+  border-radius: 999px;
+}
+
+.unified-agent-panel .agent-provider-tabs {
+  padding: 3px;
+  border-radius: 11px;
+  background: var(--tide-track);
+}
+
+.unified-agent-panel .agent-provider-tabs button:hover:not([aria-pressed=true]) {
+  background: color-mix(in oklab, var(--text-main) 5%, transparent);
+}
+
+.unified-agent-panel .agent-provider-tabs button[aria-pressed=true] {
+  background: var(--tide-pill);
+  box-shadow: inset 0 1px var(--tide-rim), var(--tide-shadow-sm);
+}
+
+.agent-model-search {
+  border-color: var(--tide-border);
+  background: var(--tide-input-bg);
+  transition: border-color 140ms var(--tide-ease), box-shadow 140ms var(--tide-ease), background-color 140ms var(--tide-ease);
+}
+
+.agent-model-search:focus-within {
+  border-color: var(--tide-accent);
+  box-shadow: 0 0 0 3px var(--tide-accent-ring);
+}
+
+.unified-agent-panel .agent-model-search {
+  background: var(--tide-input-bg);
+  border: 1px solid var(--tide-border);
+  border-radius: 9px;
+}
+
+.unified-agent-panel .agent-model-search:focus-within {
+  background: var(--tide-input-bg);
+  border-color: var(--tide-accent);
+  box-shadow: 0 0 0 3px var(--tide-accent-ring);
+}
+
+.agent-model-option {
+  transition: background-color 120ms var(--tide-ease), color 120ms var(--tide-ease);
+}
+
+.agent-model-option:hover,
+.unified-agent-panel .agent-model-option:hover {
+  background: var(--tide-accent-soft);
+}
+
+.agent-model-option[aria-pressed=true],
+.unified-agent-panel .agent-model-option[aria-pressed=true] {
+  background: var(--tide-accent-soft);
+  font-weight: 550;
+}
+
+.agent-model-option[aria-pressed=true] svg {
+  color: var(--tide-accent-text);
+}
+
+.agent-model-option:focus-visible,
+.agent-access button:focus-visible,
+.agent-provider-tabs button:focus-visible {
+  outline: 2px solid var(--tide-accent);
+  outline-offset: -2px;
+}
+
+.agent-access {
+  padding-top: 10px;
+}
+
+.combined-agent-panel:not(.unified-agent-panel) .agent-access {
+  padding: 3px;
+  margin-top: 8px;
+  border-top: 0;
+  border: 1px solid var(--tide-border);
+  border-radius: 11px;
+  background: var(--tide-track);
+}
+
+.combined-agent-panel:not(.unified-agent-panel) .agent-access button {
+  padding: 7px 8px;
+  border-radius: 8px;
+  font-size: 12px;
+  color: var(--text-secondary);
+  transition: background-color 140ms var(--tide-ease), color 140ms var(--tide-ease), box-shadow 140ms var(--tide-ease);
+}
+
+.combined-agent-panel:not(.unified-agent-panel) .agent-access button:hover:not([aria-pressed=true]) {
+  color: var(--text-main);
+}
+
+.combined-agent-panel:not(.unified-agent-panel) .agent-access button[aria-pressed=true] {
+  color: var(--text-main);
+  font-weight: 550;
+  background: var(--tide-pill);
+  box-shadow: inset 0 1px var(--tide-rim), var(--tide-shadow-sm);
+}
+
+.unified-agent-panel .agent-access button[aria-pressed=true] {
+  background: var(--tide-accent-soft);
+  font-weight: 550;
+}
+
+.unified-agent-panel .agent-access button:hover {
+  background: var(--tide-accent-soft);
+}
+
+.unified-agent-panel .agent-access-check svg {
+  color: var(--tide-accent-text);
+}
+
+.agent-catalog-retry {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  align-self: flex-start;
+  min-height: 30px;
+  padding: 5px 10px;
+  margin: 4px 0;
+  border: 1px solid var(--tide-border);
+  border-radius: 8px;
+  background: var(--tide-control);
+  color: var(--status-amber);
+  font-size: 11.5px;
+  cursor: pointer;
+  transition: background-color 140ms var(--tide-ease), border-color 140ms var(--tide-ease);
+}
+
+.agent-catalog-retry:hover {
+  background: var(--tide-control-hover);
+  border-color: var(--tide-border-hover);
+}
+
+.agent-catalog-retry:focus-visible {
+  outline: 2px solid var(--tide-accent);
+  outline-offset: 2px;
+}
+
+/* Desktop GoTo Popover */
+.goto-command {
+  transition: border-color 150ms var(--tide-ease), box-shadow 150ms var(--tide-ease), background-color 150ms var(--tide-ease);
+}
+
+.goto-command:focus-within {
+  outline: none;
+  border-color: var(--tide-accent);
+  box-shadow: inset 0 1px var(--tide-rim), 0 0 0 3px var(--tide-accent-ring);
+}
+
+.goto-desktop-panel {
+  border-radius: 15px;
+  animation: none;
+}
+
+.goto-desktop-panel .goto-filters {
+  border-bottom-color: var(--tide-border);
+}
+
+.goto-desktop-panel .goto-filters button {
+  transition: color 140ms var(--tide-ease), opacity 140ms var(--tide-ease), border-color 140ms var(--tide-ease);
+}
+
+.goto-desktop-panel .goto-filters button[aria-pressed=true] {
+  border-color: var(--tide-accent);
+  color: var(--text-main);
+  font-weight: 550;
+}
+
+.goto-desktop-panel .goto-result {
+  border-radius: 9px;
+  transition: background-color 120ms var(--tide-ease), color 120ms var(--tide-ease);
+}
+
+.goto-desktop-panel .goto-result:hover {
+  background: var(--tide-accent-soft);
+}
+
+.goto-desktop-panel .goto-result[aria-selected=true] {
+  background: var(--tide-accent-soft);
+  color: var(--text-main);
+}
+
+.goto-desktop-panel .goto-result[aria-selected=true] > svg:first-child {
+  color: var(--tide-accent-text);
+}
+
+.goto-desktop-panel .goto-footer button {
+  transition: background-color 130ms var(--tide-ease), color 130ms var(--tide-ease);
+}
+
+.goto-desktop-panel .goto-footer button:hover:not(:disabled) {
+  background: var(--tide-accent-soft);
+  color: var(--text-main);
+}
+
+.goto-desktop-panel button:focus-visible {
+  outline: 2px solid var(--tide-accent);
+  outline-offset: -2px;
+}
+
+/* ==========================================================================
+   4. Base UI Dialog (Modal.tsx + MarkdownAnnotations.tsx)
+   ========================================================================== */
+
+.base-dialog-backdrop {
+  background: var(--tide-backdrop);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+  transition: opacity 180ms var(--tide-ease);
+}
+
+.base-dialog-backdrop[data-starting-style],
+.base-dialog-backdrop[data-ending-style] {
+  opacity: 0;
+}
+
+.base-dialog {
+  transition: opacity 180ms var(--tide-ease);
+}
+
+.base-dialog[data-starting-style],
+.base-dialog[data-ending-style] {
+  opacity: 0;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .base-dialog {
+    transition: opacity 180ms var(--tide-ease), scale 220ms var(--tide-ease), translate 220ms var(--tide-ease);
+  }
+  .base-dialog[data-starting-style],
+  .base-dialog[data-ending-style] {
+    scale: 0.965;
+    translate: 0 8px;
+  }
+  .base-dialog.mobile-navigation-sheet[data-starting-style],
+  .base-dialog.mobile-navigation-sheet[data-ending-style] {
+    scale: 1;
+    translate: -100% 0;
+  }
+  .base-dialog.markdown-review-dialog[data-compact=true][data-starting-style],
+  .base-dialog.markdown-review-dialog[data-compact=true][data-ending-style] {
+    scale: 1;
+    translate: 0 24px;
+  }
+  .base-dialog.duo-goto[data-starting-style],
+  .base-dialog.duo-goto[data-ending-style] {
+    scale: 1;
+    translate: 0 12px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .base-dialog-backdrop,
+  .base-dialog {
+    transition-duration: 100ms;
+  }
+}
+
+/* Shared Quiet Tide glass dialog shell */
+.project-editor.base-dialog,
+.project-editor.project-sheet.base-dialog {
+  background: var(--tide-surface);
+  border: 1px solid var(--tide-border);
+  backdrop-filter: blur(32px) saturate(140%);
+  -webkit-backdrop-filter: blur(32px) saturate(140%);
+  box-shadow: inset 0 1px var(--tide-rim), var(--tide-shadow-dialog);
+  color: var(--text-main);
+}
+
+.project-editor.base-dialog input:not([type=checkbox]):not([type=radio]):not([type=file]),
+.project-editor.base-dialog textarea {
+  border: 1px solid var(--tide-border);
+  border-radius: 10px;
+  background: var(--tide-input-bg);
+  color: var(--text-main);
+  transition: border-color 140ms var(--tide-ease), box-shadow 140ms var(--tide-ease);
+}
+
+.project-editor.base-dialog input:not([type=checkbox]):not([type=radio]):not([type=file]):focus-visible,
+.project-editor.base-dialog textarea:focus-visible {
+  outline: none;
+  border-color: var(--tide-accent);
+  box-shadow: 0 0 0 3px var(--tide-accent-ring);
+}
+
+.project-editor.base-dialog .sheet-dismiss {
+  width: 30px;
+  height: 30px;
+  border-radius: 9px;
+  border: 1px solid transparent;
+  color: var(--text-secondary);
+  transition: background-color 140ms var(--tide-ease), color 140ms var(--tide-ease);
+}
+
+.project-editor.base-dialog .sheet-dismiss:hover {
+  background: var(--tide-accent-soft);
+  color: var(--text-main);
+}
+
+.project-editor.base-dialog .sheet-dismiss:focus-visible {
+  outline: 2px solid var(--tide-accent);
+  outline-offset: 2px;
+}
+
+.project-editor.base-dialog footer button {
+  border-radius: 11px;
+  min-height: 38px;
+  padding: 8px 16px;
+  font-size: 13px;
+  font-weight: 550;
+  transition: background-color 150ms var(--tide-ease), border-color 150ms var(--tide-ease), box-shadow 150ms var(--tide-ease), transform 140ms var(--tide-ease), filter 150ms var(--tide-ease);
+}
+
+.project-editor.base-dialog footer button:not(:disabled):active {
+  transform: scale(0.975);
+}
+
+.project-editor.base-dialog footer button:first-child:not(:only-child) {
+  border: 1px solid var(--tide-border);
+  background: var(--tide-control);
+  color: var(--text-main);
+  box-shadow: inset 0 1px var(--tide-rim), var(--tide-shadow-xs);
+}
+
+.project-editor.base-dialog footer button:first-child:not(:only-child):hover:not(:disabled) {
+  background: var(--tide-control-hover);
+  border-color: var(--tide-border-hover);
+}
+
+.project-editor.base-dialog footer button:last-child {
+  border: 1px solid color-mix(in oklab, var(--tide-accent-end) 65%, transparent);
+  background: linear-gradient(180deg, var(--tide-accent-bright), var(--tide-accent-end));
+  color: #fff;
+  box-shadow: var(--tide-primary-shadow);
+}
+
+.project-editor.base-dialog footer button:last-child:hover:not(:disabled) {
+  filter: brightness(1.06);
+}
+
+.project-editor.base-dialog footer button:last-child:disabled {
+  border-color: transparent;
+  background: var(--tide-disabled-bg);
+  color: var(--tide-disabled-text);
+  box-shadow: none;
+  opacity: 1;
+  cursor: not-allowed;
+}
+
+.project-editor.base-dialog footer button:focus-visible {
+  outline: 2px solid var(--tide-accent);
+  outline-offset: 2px;
+  box-shadow: 0 0 0 4px var(--tide-accent-ring);
+}
+
+/* Mobile navigation drawer glass finish */
+.mobile-navigation-sheet.base-dialog {
+  background: var(--tide-surface);
+  border-color: var(--tide-border);
+  backdrop-filter: blur(32px) saturate(140%);
+  -webkit-backdrop-filter: blur(32px) saturate(140%);
+  box-shadow: inset -1px 0 var(--tide-rim), var(--tide-shadow-dialog);
+}
+
+.mobile-navigation-sheet.base-dialog nav button[aria-current=page] {
+  background: var(--tide-accent-soft);
+  color: var(--text-main);
+  font-weight: 550;
+}
+
+/* MarkdownAnnotations Dialog */
+.markdown-review-dialog.base-dialog {
+  padding: 18px 20px;
+  border: 1px solid var(--tide-border);
+  border-radius: 18px;
+  background: var(--tide-surface);
+  backdrop-filter: blur(30px) saturate(140%);
+  -webkit-backdrop-filter: blur(30px) saturate(140%);
+  box-shadow: inset 0 1px var(--tide-rim), var(--tide-shadow-dialog);
+  color: var(--text-main);
+}
+
+.markdown-review-dialog[data-compact=true].base-dialog {
+  border-radius: 20px 20px 0 0;
+}
+
+.markdown-review-dialog header {
+  margin-bottom: 14px;
+}
+
+.markdown-review-dialog [role=heading],
+.markdown-review-dialog h2 {
+  font-size: 15px;
+  font-weight: 650;
+  letter-spacing: -0.02em;
+}
+
+.markdown-review-close {
+  width: 30px;
+  height: 30px;
+  min-height: 30px;
+  padding: 0;
+  border-radius: 9px;
+  color: var(--text-secondary);
+  transition: background-color 140ms var(--tide-ease), color 140ms var(--tide-ease);
+}
+
+.markdown-review-close:hover {
+  background: var(--tide-accent-soft);
+  color: var(--text-main);
+}
+
+.markdown-review-dialog blockquote {
+  margin-block: 0 12px;
+  padding: 8px 12px;
+  border-inline-start: 2.5px solid var(--tide-accent);
+  border-radius: 0 9px 9px 0;
+  background: var(--tide-accent-soft);
+  color: var(--text-secondary);
+}
+
+.markdown-review-dialog textarea {
+  padding: 10px 12px;
+  border: 1px solid var(--tide-border);
+  border-radius: 11px;
+  background: var(--tide-input-bg);
+  color: var(--text-main);
+  transition: border-color 140ms var(--tide-ease), box-shadow 140ms var(--tide-ease);
+}
+
+.markdown-review-dialog textarea:focus-visible {
+  outline: none;
+  border-color: var(--tide-accent);
+  box-shadow: 0 0 0 3px var(--tide-accent-ring);
+}
+
+.markdown-review-dialog button:not(.markdown-review-close):not(.markdown-review-primary) {
+  border: 1px solid var(--tide-border);
+  border-radius: 10px;
+  background: var(--tide-control);
+  color: var(--text-main);
+  box-shadow: inset 0 1px var(--tide-rim), var(--tide-shadow-xs);
+  transition: background-color 140ms var(--tide-ease), border-color 140ms var(--tide-ease), transform 140ms var(--tide-ease);
+}
+
+.markdown-review-dialog button:not(.markdown-review-close):not(.markdown-review-primary):hover:not(:disabled) {
+  background: var(--tide-control-hover);
+  border-color: var(--tide-border-hover);
+}
+
+.markdown-review-dialog button.markdown-review-primary,
+.markdown-review-actions button.markdown-review-primary {
+  border: 1px solid color-mix(in oklab, var(--tide-accent-end) 65%, transparent);
+  border-radius: 10px;
+  padding: 6px 14px;
+  background: linear-gradient(180deg, var(--tide-accent-bright), var(--tide-accent-end));
+  color: #fff;
+  font-weight: 550;
+  box-shadow: var(--tide-primary-shadow);
+  transition: filter 140ms var(--tide-ease), transform 140ms var(--tide-ease);
+}
+
+.markdown-review-dialog button.markdown-review-primary:hover:not(:disabled),
+.markdown-review-actions button.markdown-review-primary:hover:not(:disabled) {
+  opacity: 1;
+  filter: brightness(1.06);
+}
+
+.markdown-review-dialog button.markdown-review-primary:disabled,
+.markdown-review-actions button.markdown-review-primary:disabled {
+  border-color: transparent;
+  background: var(--tide-disabled-bg);
+  color: var(--tide-disabled-text);
+  box-shadow: none;
+  opacity: 1;
+  cursor: not-allowed;
+}
+
+.markdown-review-dialog button:focus-visible {
+  outline: 2px solid var(--tide-accent);
+  outline-offset: 2px;
+}
+
+/* ==========================================================================
+   5. Base UI Tabs (ProjectSettings, DevicesPage, ProvidersPage, RadarPage,
+      SessionTools)
+   ========================================================================== */
+
+/* Underline Tabs: ProjectSettings + DevicesPage */
+.project-settings-tabs {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 24px;
+  border-bottom: 1px solid var(--tide-border);
+  margin: 18px 0 26px;
+}
+
+.project-settings-tabs button {
+  position: relative;
+  padding: 11px 2px;
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--text-secondary);
+  background: transparent;
+  border: 0;
+  border-radius: 6px 6px 0 0;
+  cursor: pointer;
+  transition: color 150ms var(--tide-ease);
+}
+
+.project-settings-tabs button:hover:not(:disabled) {
+  color: var(--text-main);
+}
+
+.project-settings-tabs button[data-active],
+.project-settings-tabs button[aria-selected=true] {
+  color: var(--text-main);
+  font-weight: 600;
+  border-bottom: 0;
+}
+
+.project-settings-tabs button[data-active]::after {
+  display: none;
+}
+
+.project-settings-tabs button:focus-visible {
+  outline: 2px solid var(--tide-accent);
+  outline-offset: 2px;
+  border-radius: 6px;
+}
+
+.cala-tabs-indicator {
+  position: absolute;
+  left: 0;
+  bottom: -1px;
+  height: 2.5px;
+  border-radius: 999px;
+  background: linear-gradient(90deg, var(--tide-accent), var(--tide-accent-bright));
+  width: var(--active-tab-width);
+  transform: translateX(var(--active-tab-left));
+  pointer-events: none;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .cala-tabs-indicator {
+    transition: transform 220ms var(--tide-ease), width 220ms var(--tide-ease);
+  }
+}
+
+.settings-page-content [role=tabpanel][hidden] {
+  display: none;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .settings-page-content [role=tabpanel]:not([hidden]) {
+    animation: cala-panel-in 180ms var(--tide-ease);
+  }
+  @keyframes cala-panel-in {
+    from { opacity: 0; transform: translateY(4px); }
+    to { opacity: 1; transform: none; }
+  }
+}
+
+/* Segmented Pill Tabs: ProvidersPage + RadarPage */
+.provider-source-tabs,
+.radar-tabs {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 3px;
+  padding: 3px;
+  border: 1px solid var(--tide-border);
+  border-radius: 12px;
+  background: var(--tide-track);
+  box-shadow: inset 0 1px 2px rgb(34 39 68 / 5%);
+}
+
+.provider-source-tabs button,
+.radar-tabs button {
+  position: relative;
+  z-index: 1;
+  border: 0;
+  border-radius: 9px;
+  background: transparent;
+  color: var(--text-secondary);
+  font-weight: 500;
+  cursor: pointer;
+  transition: color 150ms var(--tide-ease), background-color 150ms var(--tide-ease);
+}
+
+.provider-source-tabs button:hover:not([data-active]):not(:disabled),
+.radar-tabs button:hover:not([data-active]):not(:disabled) {
+  color: var(--text-main);
+  background: color-mix(in oklab, var(--text-main) 5%, transparent);
+}
+
+.provider-source-tabs button[data-active],
+.radar-tabs button[data-active] {
+  color: var(--text-main);
+  font-weight: 600;
+  background: transparent;
+  box-shadow: none;
+}
+
+.provider-source-tabs button:focus-visible,
+.radar-tabs button:focus-visible {
+  outline: 2px solid var(--tide-accent);
+  outline-offset: -2px;
+}
+
+.radar-tabs button span {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 20px;
+  height: 18px;
+  padding: 0 6px;
+  border-radius: 999px;
+  background: color-mix(in oklab, var(--text-secondary) 12%, transparent);
+  color: var(--text-secondary);
+  font-size: 10.5px;
+  font-weight: 550;
+  opacity: 1;
+  transition: background-color 150ms var(--tide-ease), color 150ms var(--tide-ease);
+}
+
+.radar-tabs button[data-active] span {
+  background: var(--tide-accent-soft);
+  color: var(--tide-accent-text);
+}
+
+.cala-tabs-pill-indicator {
+  position: absolute;
+  left: 0;
+  top: var(--active-tab-top);
+  width: var(--active-tab-width);
+  height: var(--active-tab-height);
+  transform: translateX(var(--active-tab-left));
+  border-radius: 9px;
+  background: var(--tide-pill);
+  border: 1px solid var(--tide-border);
+  box-shadow: inset 0 1px var(--tide-rim), var(--tide-shadow-sm);
+  pointer-events: none;
+  z-index: 0;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .cala-tabs-pill-indicator {
+    transition: transform 220ms var(--tide-ease), width 220ms var(--tide-ease);
+  }
+}
+
+/* Dynamic Tool Tabs: SessionTools */
+.session-tool-strip {
+  background: color-mix(in oklab, var(--pane) 68%, transparent);
+  border-bottom-color: var(--tide-border);
+}
+
+.tool-tab {
+  border-radius: 9px;
+  border: 1px solid transparent;
+  transition: background-color 150ms var(--tide-ease), border-color 150ms var(--tide-ease), box-shadow 150ms var(--tide-ease);
+}
+
+.tool-tab:hover:not([data-active=true]) {
+  background: var(--tide-control);
+}
+
+.tool-tab[data-active=true] {
+  background: var(--tide-pill);
+  border-color: var(--tide-border);
+  box-shadow: inset 0 1px var(--tide-rim), var(--tide-shadow-xs);
+}
+
+.tool-tab[data-active=true] [role=tab] {
+  color: var(--text-main);
+  font-weight: 550;
+}
+
+.tool-tab[data-active=true] [role=tab] > svg {
+  color: var(--tide-accent-text);
+}
+
+.tool-tab .tool-tab-close {
+  transition: opacity 140ms var(--tide-ease), background-color 140ms var(--tide-ease), color 140ms var(--tide-ease);
+}
+
+.tool-tab .tool-tab-close:hover {
+  background: var(--tide-accent-soft);
+  color: var(--text-main);
+}
+
+@media (hover: none) {
+  .tool-tab:not([data-active=true]) .tool-tab-close {
+    opacity: 0.72;
+  }
+}
+
+.tool-tab button:focus-visible {
+  outline: 2px solid var(--tide-accent);
+  outline-offset: -2px;
+}
+
+/* ==========================================================================
+   6. Base UI Switch (WorkspaceSettings)
+   ========================================================================== */
+
+.cala-switch {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  width: 44px;
+  height: 24px;
+  flex: none;
+  padding: 2px;
+  border: 1px solid var(--tide-border);
+  border-radius: 999px;
+  background: var(--tide-track);
+  box-shadow: inset 0 1px 2px rgb(34 39 68 / 10%);
+  cursor: pointer;
+  transition: background 200ms var(--tide-ease), border-color 200ms var(--tide-ease), box-shadow 200ms var(--tide-ease);
+}
+
+.cala-switch:hover:not([data-disabled]) {
+  border-color: var(--tide-border-hover);
+}
+
+.cala-switch[data-checked] {
+  border-color: color-mix(in oklab, var(--tide-accent-end) 50%, transparent);
+  background: linear-gradient(125deg, var(--tide-accent), var(--tide-accent-bright));
+  box-shadow: inset 0 1px rgb(255 255 255 / 26%), 0 2px 8px -2px color-mix(in oklab, var(--tide-accent) 48%, transparent);
+}
+
+.cala-switch-thumb {
+  display: block;
+  width: 18px;
+  height: 18px;
+  border-radius: 999px;
+  background: #fff;
+  box-shadow: 0 1px 3px rgb(28 32 54 / 26%), 0 0 0 0.5px rgb(28 32 54 / 6%);
+  transition: transform 220ms var(--tide-ease), width 160ms var(--tide-ease);
+}
+
+.cala-switch[data-checked] .cala-switch-thumb {
+  transform: translateX(20px);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .cala-switch:active:not([data-disabled]) .cala-switch-thumb {
+    width: 22px;
+  }
+  .cala-switch[data-checked]:active:not([data-disabled]) .cala-switch-thumb {
+    transform: translateX(16px);
+  }
+}
+
+.cala-switch:focus-visible {
+  outline: 2px solid var(--tide-accent);
+  outline-offset: 2px;
+  box-shadow: 0 0 0 4px var(--tide-accent-ring);
+}
+
+.cala-switch[data-disabled] {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+/* ==========================================================================
+   7. Base UI ToggleGroup & Toggle (RadarPage + RadarSourceForm)
+   ========================================================================== */
+
+.radar-segment,
+.radar-group-choice {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 3px;
+  border: 1px solid var(--tide-border);
+  border-radius: 12px;
+  background: var(--tide-track);
+  box-shadow: inset 0 1px 2px rgb(34 39 68 / 5%);
+}
+
+.radar-group-choice {
+  display: flex;
+}
+
+.radar-segment button,
+.radar-group-choice button {
+  position: relative;
+  min-height: 32px;
+  padding: 6px 14px;
+  border: 1px solid transparent;
+  border-radius: 9px;
+  background: transparent;
+  color: var(--text-secondary);
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: background-color 160ms var(--tide-ease), color 160ms var(--tide-ease), border-color 160ms var(--tide-ease), box-shadow 160ms var(--tide-ease), transform 140ms var(--tide-ease);
+}
+
+.radar-group-choice button {
+  flex: 1;
+  min-height: 38px;
+  padding: 8px 12px;
+}
+
+.radar-segment button:hover:not([data-pressed]):not(:disabled),
+.radar-group-choice button:hover:not([data-pressed]):not(:disabled) {
+  color: var(--text-main);
+  background: color-mix(in oklab, var(--text-main) 5%, transparent);
+}
+
+.radar-segment button[data-pressed],
+.radar-group-choice button[data-pressed] {
+  color: var(--text-main);
+  font-weight: 600;
+  background: var(--tide-pill);
+  border-color: var(--tide-border);
+  box-shadow: inset 0 1px var(--tide-rim), var(--tide-shadow-sm);
+}
+
+.radar-segment button:active:not(:disabled),
+.radar-group-choice button:active:not(:disabled) {
+  transform: scale(0.98);
+}
+
+.radar-segment button:focus-visible,
+.radar-group-choice button:focus-visible {
+  outline: 2px solid var(--tide-accent);
+  outline-offset: -2px;
+}
+
+.radar-segment button:disabled,
+.radar-group-choice button:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+/* ==========================================================================
+   8. Base UI Button (RadarPage, RadarVirtualList, RadarSourceForm,
+      RadarSourcesDialog)
+   ========================================================================== */
+
+.radar-icon-button,
+.radar-labeled-button,
+.radar-sources-trigger,
+.radar-secondary,
+.radar-retry-button,
+.radar-source-editor .settings-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  border: 1px solid var(--tide-border);
+  border-radius: 10px;
+  background: var(--tide-control);
+  color: var(--text-main);
+  box-shadow: inset 0 1px var(--tide-rim), var(--tide-shadow-xs);
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: background-color 150ms var(--tide-ease), border-color 150ms var(--tide-ease), box-shadow 150ms var(--tide-ease), transform 140ms var(--tide-ease), color 150ms var(--tide-ease);
+}
+
+.radar-icon-button {
+  width: 34px;
+  height: 34px;
+  min-height: 34px;
+  padding: 0;
+  color: var(--text-secondary);
+}
+
+.radar-labeled-button,
+.radar-sources-trigger {
+  min-height: 34px;
+  padding: 6px 12px;
+}
+
+.radar-sources-trigger span {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 20px;
+  height: 19px;
+  padding: 0 6px;
+  border-radius: 999px;
+  background: var(--tide-track);
+  color: var(--text-secondary);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
+
+.radar-secondary {
+  min-height: 38px;
+  padding: 8px 14px;
+  border-radius: 11px;
+}
+
+.radar-retry-button {
+  min-height: 30px;
+  padding: 5px 12px;
+  border-radius: 8px;
+  font-size: 11.5px;
+}
+
+.radar-source-editor .settings-button {
+  min-height: 38px;
+  padding: 8px 16px;
+  border-radius: 11px;
+}
+
+:is(
+  .radar-icon-button,
+  .radar-labeled-button,
+  .radar-sources-trigger,
+  .radar-secondary,
+  .radar-retry-button,
+  .radar-source-editor .settings-button
+):hover:not(:disabled) {
+  background: var(--tide-control-hover);
+  border-color: var(--tide-border-hover);
+  color: var(--text-main);
+}
+
+:is(
+  .radar-icon-button,
+  .radar-labeled-button,
+  .radar-sources-trigger,
+  .radar-secondary,
+  .radar-retry-button,
+  .radar-source-editor .settings-button
+):active:not(:disabled) {
+  background: var(--tide-control-active);
+  transform: scale(0.97);
+}
+
+:is(
+  .radar-icon-button,
+  .radar-labeled-button,
+  .radar-sources-trigger,
+  .radar-secondary,
+  .radar-retry-button,
+  .radar-source-editor .settings-button,
+  .radar-primary,
+  .radar-source-editor .settings-primary
+):focus-visible {
+  outline: 2px solid var(--tide-accent);
+  outline-offset: 2px;
+  box-shadow: inset 0 1px var(--tide-rim), 0 0 0 4px var(--tide-accent-ring);
+}
+
+/* Primary Quiet Tide Periwinkle Buttons (RadarPage + RadarSourceForm) */
+.radar-primary,
+.radar-source-editor .settings-primary,
+.workspace-app[data-theme=dark] .radar-primary,
+.workspace-app[data-theme=dark] .radar-source-editor .settings-primary {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 38px;
+  padding: 8px 18px;
+  border: 1px solid color-mix(in oklab, var(--tide-accent-end) 65%, transparent);
+  border-radius: 11px;
+  background: linear-gradient(180deg, var(--tide-accent-bright), var(--tide-accent-end));
+  color: #fff;
+  font-size: 12.5px;
+  font-weight: 600;
+  box-shadow: var(--tide-primary-shadow);
+  cursor: pointer;
+  transition: filter 150ms var(--tide-ease), transform 140ms var(--tide-ease), box-shadow 150ms var(--tide-ease);
+}
+
+.radar-primary:hover:not(:disabled),
+.radar-source-editor .settings-primary:hover:not(:disabled) {
+  filter: brightness(1.06);
+}
+
+.radar-primary:active:not(:disabled),
+.radar-source-editor .settings-primary:active:not(:disabled) {
+  transform: scale(0.975);
+}
+
+.radar-primary:disabled,
+.radar-source-editor .settings-primary:disabled,
+.workspace-app[data-theme=dark] .radar-primary:disabled,
+.workspace-app[data-theme=dark] .radar-source-editor .settings-primary:disabled {
+  border-color: transparent;
+  background: var(--tide-disabled-bg);
+  color: var(--tide-disabled-text);
+  box-shadow: none;
+  opacity: 1;
+  cursor: not-allowed;
+}
+
+/* Danger Quiet Tide Button (Remove source) */
+.radar-source-editor .settings-button.radar-remove-button {
+  color: var(--tide-danger);
+  border-color: color-mix(in oklab, var(--tide-danger) 30%, var(--tide-border));
+  background: var(--tide-danger-soft);
+}
+
+.radar-source-editor .settings-button.radar-remove-button:hover:not(:disabled) {
+  background: color-mix(in oklab, var(--tide-danger) 18%, transparent);
+  border-color: color-mix(in oklab, var(--tide-danger) 48%, var(--tide-border));
+  color: var(--tide-danger);
+}
+
+/* Radar inline micro-controls & list buttons */
+.radar-search button {
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  flex: none;
+  border-radius: 6px;
+  color: var(--text-secondary);
+  transition: background-color 130ms var(--tide-ease), color 130ms var(--tide-ease);
+}
+
+.radar-search button:hover {
+  background: var(--tide-accent-soft);
+  color: var(--text-main);
+}
+
+.radar-search:focus-within,
+.radar-source-search:focus-within {
+  outline: none;
+  border-color: var(--tide-accent);
+  box-shadow: 0 0 0 3px var(--tide-accent-ring);
+}
+
+.radar-issue[aria-current=true] {
+  background: var(--tide-accent-soft);
+}
+
+.radar-issue[aria-current=true]::before {
+  background: var(--tide-accent);
+}
+
+.radar-issue:hover:not([aria-current=true]) {
+  background: color-mix(in oklab, var(--tide-accent) 7%, transparent);
+}
+
+.radar-topic-link {
+  background: var(--tide-control);
+  border-color: var(--tide-border);
+  box-shadow: inset 0 1px var(--tide-rim), var(--tide-shadow-xs);
+  transition: background-color 150ms var(--tide-ease), border-color 150ms var(--tide-ease);
+}
+
+.radar-topic-link:hover {
+  background: var(--tide-control-hover);
+  border-color: var(--tide-border-accent);
+}
+
+.radar-source-choice {
+  background: var(--tide-control);
+  border-color: var(--tide-border);
+  box-shadow: inset 0 1px var(--tide-rim), var(--tide-shadow-xs);
+}
+
+.radar-source-choice:hover {
+  background: var(--tide-accent-soft);
+  border-color: var(--tide-border-accent);
+}
+
+.radar-source-identity {
+  border-radius: 9px;
+  transition: background-color 130ms var(--tide-ease);
+}
+
+.radar-source-identity:hover {
+  background: var(--tide-accent-soft);
+}
+
+.radar-source-editor .radar-text-button {
+  padding: 5px 8px;
+  border-radius: 7px;
+  color: var(--tide-accent-text);
+  transition: background-color 130ms var(--tide-ease);
+}
+
+.radar-source-editor .radar-text-button:hover:not(:disabled) {
+  background: var(--tide-accent-soft);
+}
+
+.radar-source-editor .radar-source-form-footer {
+  background: color-mix(in oklab, var(--tide-track) 55%, transparent);
+  border-top-color: var(--tide-border);
+}
+
+/* ==========================================================================
+   9. Accessibility: Reduced Motion, Reduced Transparency, Forced Colors
+   ========================================================================== */
+
+@media (prefers-reduced-motion: reduce) {
+  .cala-switch,
+  .cala-switch-thumb,
+  .cala-tabs-indicator,
+  .cala-tabs-pill-indicator,
+  .agent-picker-trigger,
+  .agent-picker-trigger > svg:last-child,
+  .combined-agent-trigger > svg:last-child,
+  .radar-segment button,
+  .radar-group-choice button,
+  .radar-icon-button,
+  .radar-labeled-button,
+  .radar-sources-trigger,
+  .radar-primary,
+  .radar-secondary,
+  .radar-retry-button,
+  .radar-source-editor .settings-button,
+  .project-editor.base-dialog footer button {
+    transition: none;
+  }
+}
+
+@media (prefers-reduced-transparency: reduce) {
+  :is(
+    .agent-picker-menu.base-popup,
+    .project-move-menu.base-popup,
+    .monitor-settings.base-popup,
+    .emoji-panel.base-popup,
+    .context-window.base-popup,
+    .combined-agent-panel.base-popup,
+    .goto-desktop-panel,
+    .project-editor.base-dialog,
+    .project-editor.project-sheet.base-dialog,
+    .mobile-navigation-sheet.base-dialog,
+    .markdown-review-dialog.base-dialog
+  ) {
+    background: var(--tide-surface-solid);
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+  }
+  .base-dialog-backdrop {
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+  }
+}
+
+@media (forced-colors: active) {
+  .cala-tabs-indicator,
+  .cala-tabs-pill-indicator {
+    display: none;
+  }
+  .project-settings-tabs button[data-active],
+  .project-settings-tabs button[aria-selected=true] {
+    border-bottom: 2px solid Highlight;
+  }
+  :is(.provider-source-tabs, .radar-tabs) button[data-active],
+  :is(.radar-segment, .radar-group-choice) button[data-pressed],
+  .tool-tab[data-active=true] {
+    outline: 2px solid Highlight;
+    outline-offset: -2px;
+  }
+  .cala-switch {
+    border: 2px solid ButtonText;
+    background: Canvas;
+  }
+  .cala-switch[data-checked] {
+    border-color: Highlight;
+    background: Highlight;
+  }
+  .cala-switch-thumb {
+    background: CanvasText;
+    border: 1px solid Canvas;
+  }
+  .agent-picker-menu.base-popup :is([data-highlighted], [data-checked]),
+  .project-move-menu.base-popup :is([data-highlighted], [data-checked]) {
+    outline: 2px solid Highlight;
+    outline-offset: -2px;
+  }
+}

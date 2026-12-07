@@ -142,6 +142,7 @@ async fn serve(
         &cwd,
         provider.as_deref(),
         model,
+        task_data.session.reasoning_effort.as_deref(),
         Some(bridge.config.clone()),
         if kind == AgentKind::Codex && service.is_none() {
             crate::agents::accounts::profile_env(&app, &task_data.session.account)
@@ -163,6 +164,20 @@ async fn serve(
         json!({"cwd":cwd,"sandbox":sandbox,"approvalPolicy":policy,"approvalsReviewer":reviewer});
     if let Some(model) = model {
         params["model"] = json!(model);
+    }
+    if kind == AgentKind::Codex {
+        let mut cursor = None::<String>;
+        let default_effort = loop {
+            let catalog = rpc.request("model/list", json!({"cursor":cursor})).await?;
+            if let Some(selected) = catalog["data"].as_array().and_then(|models|models.iter().find(|m|
+                model.map_or(m["isDefault"]==true, |id|m["model"]==id))) {
+                break selected["defaultReasoningEffort"].as_str().map(str::to_owned);
+            }
+            let Some(next) = catalog["nextCursor"].as_str() else {break None};
+            cursor = Some(next.to_owned());
+        };
+        let effort = task_data.session.reasoning_effort.as_deref().or(default_effort.as_deref());
+        if let Some(effort) = effort {params["config"] = json!({"model_reasoning_effort":effort});}
     }
     let method = if let Some(id) = provider.as_ref() {
         params["threadId"] = json!(id);
@@ -206,7 +221,7 @@ async fn serve(
     let mut effective = json!(opened);
     effective["model"] = json!(selected_model);
     effective["reasoning_effort"] =
-        json!(crate::agents::reported::label(&result["reasoningEffort"]));
+        json!(crate::agents::reported::label(&result["reasoningEffort"]).or(task_data.session.reasoning_effort.as_deref()));
     app.db.tasks().bind_native_session(&task, &thread)?;
     app.db.0.lock().unwrap().execute(
         "UPDATE sessions SET effective_config=? WHERE task_id=?",
@@ -485,7 +500,7 @@ impl Session {
                     .rpc
                     .request(
                         "turn/start",
-                        json!({"threadId":self.thread,"input":crate::attachments::input(&self.app.data,&prompt)}),
+                        json!({"threadId":self.thread,"input":crate::attachments::input(&self.app.data,&prompt),"effort":self.thread_config["reasoning_effort"]}),
                     )
                     .await?;
                 let turn = result["turn"]["id"]

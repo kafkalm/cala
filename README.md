@@ -22,13 +22,13 @@ You can also pair additional execution machines. Leave tasks running on a Mac mi
 
 Open [docs/design/workspace/preview.html](docs/design/workspace/preview.html) locally to explore sample data with no account.
 
-To use your own projects, you need macOS or Linux, stable Rust, Node.js 22.12 or newer, and at least one signed-in CLI. From the repository root, start Core in one terminal.
+To use your own projects, you need macOS or Linux, stable Rust, Node.js 22.12 or newer, and at least one signed-in CLI. From the repository root, build Core once.
 
 ```bash
-cargo run --locked -p cala-core
+cargo build --locked -p cala-core
 ```
 
-Run the desktop app in a second terminal.
+Start the desktop app. It connects to Core if it is already running, or starts it automatically. Core keeps running when the window closes.
 
 ```bash
 npm --prefix desktop ci

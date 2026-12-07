@@ -52,7 +52,7 @@ export function SessionLog({ appearance, sessions, activeSessionIdx, onSelect }:
         })}
       </div>
 
-      <div className="rounded-2xl bg-black/55 border border-white/15 p-4 font-mono-tech text-xs space-y-1.5 min-h-[210px] max-h-[290px] overflow-y-auto scrollbar-thin">
+      <div className="rounded-2xl bg-black/55 border border-white/15 p-4 font-mono text-xs space-y-1.5 min-h-[210px] max-h-[290px] overflow-y-auto scrollbar-thin">
         {(sessions[activeSessionIdx]?.logs || []).map((line, i) => {
           const isWarn = line.includes('WARN') || line.includes('HITL');
           const isHuman = line.includes('HUMAN');

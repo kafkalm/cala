@@ -11,7 +11,7 @@ import {SessionMessaging} from '../session/SessionMessaging';
 import {Modal} from '../../ui/Modal';
 import React,{Activity,useCallback,useEffect,useLayoutEffect,useRef,useState} from 'react';
 import {WorkspaceSettings} from '../settings/WorkspaceSettings';
-import {Settings2,Layers,X,Search} from 'lucide-react';
+import {Settings2,Layers,X,Search,Unplug,RefreshCw} from 'lucide-react';
 import {sessionMotion} from '../../ui/sessionMotion';
 import {SessionPage,sessionTasks} from '../session/SessionPage';
 import type {SessionTask} from '../session/transcript';
@@ -45,16 +45,37 @@ function approvalTitle(detail:unknown){
 }
 const boardLane={working:'EXECUTING',needs_you:'HITL',done:'SHIPPED'} as const;
 
+function WorkspaceConnection({error,loading,retry}:{error:string;loading:boolean;retry:()=>void}){
+  const {darkMode,locale}=useAppearance();
+  const zh=locale==='zh-CN';
+  const title=loading?(zh?'正在连接工作区':'Connecting to workspace'):(zh?'暂时无法连接工作区':'Workspace unavailable');
+  return <main className="workspace-app connection-screen" data-theme={darkMode?'dark':'light'}>
+    <section className="connection-panel" aria-labelledby="connection-title" aria-busy={loading}>
+      <div className="connection-symbol" aria-hidden="true">{loading?<RefreshCw size={26}/>:<Unplug size={26}/>}</div>
+      <span className="connection-brand">Cala</span>
+      <h1 id="connection-title" role="status">{title}</h1>
+      {!loading&&<p>{zh?'连接未能完成，请重试。':'The connection could not be completed. Try again.'}</p>}
+      {error&&<>
+        <button className="connection-retry" disabled={loading} onClick={retry}><RefreshCw size={15}/>{loading?(zh?'正在连接…':'Connecting…'):(zh?'重新连接':'Reconnect')}</button>
+        <details className="connection-details"><summary>{zh?'错误详情':'Error details'}</summary><pre>{error}</pre></details>
+      </>}
+    </section>
+  </main>;
+}
+
 export function SpaceWorkspace(){
   const [spaces,setSpaces]=useState<Space[]>([]);
   const [active,setActive]=useState(()=>localStorage.getItem(scopedKey('cala.activeSpace'))||'personal');
   const [error,setError]=useState('');
+  const [loading,setLoading]=useState(true);
   async function load(){
+    setLoading(true);
     const scope=nativeMobile?.scope;
     try {const list=await host<Space[]>('spaces');setSpaces(list);setError('');
       if(scope)void saveWorkspace('spaces',list.map(({id,name,icon,inspiration_id})=>({id,name,icon,inspiration_id})),scope).catch(()=>{});
     }
     catch(e){setError(String(e));}
+    finally{setLoading(false);}
   }
   useEffect(()=>{let mounted=true;
     if(nativeMobile?.scope)void readWorkspace<Space[]>('spaces').then(cached=>{if(mounted&&cached)setSpaces(current=>current.length?current:cached)}).catch(()=>{});
@@ -62,7 +83,7 @@ export function SpaceWorkspace(){
   },[]);
   function select(id:string){localStorage.setItem(scopedKey('cala.activeSpace'),id);setActive(id);}
   const space=spaces.find(s=>s.id===active)||spaces[0];
-  if(!space)return <main className="p-8">{error?<><p role="alert">无法连接 Cala Core · {error}</p><button onClick={load}>重试</button></>:'正在加载 Space…'}</main>;
+  if(!space)return <WorkspaceConnection error={error} loading={loading} retry={load}/>;
   return <SessionMessaging api={host}><Board key={space.id} {...{space,spaces,select}} reload={load}/></SessionMessaging>;
 }
 
@@ -382,7 +403,6 @@ function Board({space,spaces,select,reload}:{space:Space;spaces:Space[];select:(
       <div className="workspace-toolbar relative z-20"><header className="liquid-pane workspace-header h-12 px-4 flex items-center gap-3">
         {!mobile&&<GoTo {...goToProps} expanded={goTo} initialProject={scope==='ALL'?'ALL':projectId}
           onExpand={()=>setGoTo(true)} close={()=>setGoTo(false)} start={quickCreate}/>}
-        {!window.calaSpaces&&<span className="workspace-demo-label">{t('chatDemoMode')}</span>}
         <WorkspaceMonitor telemetry={telemetry} cards={filteredCards} appearance={appearance} pending={pending} openPending={openPending}/>
       </header></div>
       <div className="workspace-body relative z-10 flex overflow-hidden" data-project-board={Boolean(mobileBoard)}>

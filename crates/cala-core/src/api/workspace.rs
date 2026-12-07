@@ -139,6 +139,7 @@ pub(super) async fn start_topic(
     Json(body): Json<StartTopic>,
 ) -> ApiResult {
     let (topic, agent) = body.with_attachments(&app)?;
+    super::tasks::validate_choice(&app,&agent).await?;
     validate_topic(&app, &topic).await?;
     let key = operation.as_ref().map(|axum::Extension(id)| id.0.as_str());
     Ok(Json(crate::commands::start_topic(
@@ -337,6 +338,7 @@ pub(super) async fn run_topic(
     input: Option<Json<AgentChoice>>,
 ) -> ApiResult {
     let worker = input.map(|Json(choice)| choice).unwrap_or_default();
+    super::tasks::validate_choice(&app,&worker).await?;
     let _guard = app.topic_start.lock().unwrap();
     let task = app.db.topics().entry(&id, &worker, &app.data)?;
     if task.status == "queued" {

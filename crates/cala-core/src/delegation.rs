@@ -43,8 +43,8 @@ impl Db {
         let tx = conn.transaction()?;
         let id = root.insert(&tx)?;
         tx.execute(
-            "INSERT INTO orchestration_roots(task_id,provider,model,permission_mode,connection_id) VALUES(?,?,?,?,?)",
-            params![id, worker.agent, worker.model, worker.permission_mode,worker.resolve_connection(&tx)?],
+            "INSERT INTO orchestration_roots(task_id,provider,model,permission_mode,connection_id,reasoning_effort) VALUES(?,?,?,?,?,?)",
+            params![id, worker.agent, worker.model, worker.permission_mode,worker.resolve_connection(&tx)?,worker.reasoning_effort],
         )?;
         let view = flow(&tx, &id)?;
         tx.commit()?;
@@ -100,10 +100,10 @@ impl Db {
             root.status == "running",
             "Orchestrator must be running to delegate"
         );
-        let (provider, model, access,connection): (String, Option<String>, String,String) = tx.query_row(
-            "SELECT provider,model,permission_mode,connection_id FROM orchestration_roots WHERE task_id=?",
+        let (provider, model, access,connection,effort): (String, Option<String>, String,String,Option<String>) = tx.query_row(
+            "SELECT provider,model,permission_mode,connection_id,reasoning_effort FROM orchestration_roots WHERE task_id=?",
             [commander_id],
-            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?,r.get(3)?)),
+            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?,r.get(3)?,r.get(4)?)),
         )?;
         let worker = if let Some(id) = task_id {
             let worker = Repository::task_on(&tx, id)?;
@@ -134,6 +134,7 @@ impl Db {
                 title: &title,
                 prompt: instructions,
                 model: model.as_deref(),
+                reasoning_effort: effort.as_deref(),
                 agent: &provider,
                 permission_mode: &access,
                 worktree: root.worktree.as_deref(),
@@ -185,6 +186,7 @@ mod tests {
             permission_mode: "ask_for_approval",
             agent: "codex",
             model: None,
+            reasoning_effort: None,
             worktree: None,
         };
         let commander_id = db.create_root(spec(), spec()).unwrap()["id"]

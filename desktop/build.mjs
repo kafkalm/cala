@@ -27,6 +27,7 @@ const projects = await readFile('src/features/projects/project-settings.css', 'u
 const goTo = await readFile('src/features/navigation/goTo.css', 'utf8');
 const mobile = await readFile('src/features/spaces/mobile.css', 'utf8');
 const executionCards = await readFile('src/features/topics/topicExecutionCard.css', 'utf8');
+const finish = await readFile('src/quiet-tide.css', 'utf8');
 const script = (`window.CalaSpeechWorker=${JSON.stringify(speechBundle.outputFiles[0].text)};window.CalaMermaidLoader=()=>{${diagramBundle.outputFiles[0].text};return CalaMermaid;};`+bundle.outputFiles[0].text).replaceAll('</script', '<\\/script');
 const brandUrl='data:image/svg+xml;base64,'+Buffer.from(await readFile('../docs/design/brand/cala-island-semicircle.svg')).toString('base64');
 const preview = `<!doctype html><html lang="en"><meta charset="utf-8"><meta name="color-scheme" content="light dark"><script>try { const theme = localStorage.getItem('cala.workspace.theme'); if (theme === 'dark' || theme === 'light') document.querySelector('meta[name="color-scheme"]').content = theme; } catch {}</script><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><link rel="icon" type="image/svg+xml" href="../brand/cala-island-semicircle.svg"><title>Cala · Workbench</title><style>:root { color-scheme: light dark } :root:has(meta[name="color-scheme"][content="dark"]) { color-scheme: dark } :root:has(meta[name="color-scheme"][content="light"]) { color-scheme: light }${styles.css}
@@ -37,7 +38,8 @@ ${radar}
 ${projects}
 ${executionCards}
 ${mobile}
-${goTo}</style><div id="root"></div><script>${script}</script></html>`.replaceAll('../brand/cala-island-semicircle.svg',brandUrl);
+${goTo}
+${finish}</style><div id="root"></div><script>${script}</script></html>`.replaceAll('../brand/cala-island-semicircle.svg',brandUrl);
 
 const output = '../docs/design/workspace';
 const raisedStyles = await readFile('src/raised-preview.css', 'utf8');
