@@ -26,7 +26,11 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
-      - run: node --test desktop/tests/remote-operation.test.cjs
+      - run: npm ci --ignore-scripts --prefix desktop
+      - run: npm --prefix desktop run build
+      - run: npx tsc --noEmit --jsx react-jsx --target ES2022 --module ESNext --moduleResolution bundler --esModuleInterop --skipLibCheck --lib ES2022,DOM src/App.tsx
+        working-directory: desktop
+      - run: node --test desktop/tests/*.test.cjs
       - run: npm ci --ignore-scripts --prefix crates/cala-core/browser
       - run: node crates/cala-core/browser/node_modules/playwright-core/cli.js install --with-deps chromium
       - run: python3 scripts/smoke_preview.py

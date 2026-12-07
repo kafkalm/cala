@@ -1,0 +1,77 @@
+# 测试与正式版 / Beta 兼容
+
+## 当前状态（2026-12-07）
+
+当前是开发运行方式，尚未实现独立的 Stable/Beta 安装包、更新通道或能力协商。
+
+- Core 默认目录 `~/.cala`、端口 `4318`；可用 `CALA_DATA_DIR`、`CALA_LISTEN` 覆盖。
+- Electron 用 `CALA_URL` 选择 Core；Core token 从 `CALA_DATA_DIR/token` 读取，也可由 `CALA_TOKEN` 指定。只改数据目录而不改 URL，会连接到已运行的正式 Core。
+- Electron 尚未按通道隔离 `userData`。只改 Core 目录不能算完整隔离。
+- iOS 目前只有 `now.cala.mobile` 一个 Bundle ID；没有独立 Beta Target。
+- 当前 SQLite schema 为 v4；支持旧库向上迁移，不提供向下迁移。旧二进制不能直接接管已升级的数据库。
+- Peer protocol 为 2；它不是逐功能的能力表。新界面访问旧 Core 的新接口可能收到 404，目前不能承诺新旧任意混用。
+
+## 现在怎么测
+
+1. **看外观**：`npm --prefix desktop run build` 后查看 `docs/design/workspace/preview.html`。演示数据独立保存，不执行真实 Agent；它不能验证真实账号、Git 或多设备。
+2. **验证业务**：先构建 Core，再运行仓库 smoke 脚本。这些脚本使用临时数据、临时端口和 fixture Agent，不接管日常数据。见下方命令。
+3. **人工验收**：独立测试项目和测试群，走创建 Topic → 执行/审批 → 重启恢复；再测统计分组、来源跳转、跨设备读取、断线恢复和 Worktree 回收。飞书/Slack 的真实外链必须在已登录客户端里确认最终落点。
+4. **手机**：按 `ios/README.md` 使用专用模拟器和测试 Host；界面共享不代表原生配对、外链或键盘已自动通过。
+
+```sh
+cargo fmt --all -- --check
+cargo clippy --workspace --all-targets --locked -- -D warnings
+cargo test --workspace --locked
+cargo build --locked
+python3 scripts/smoke.py
+python3 scripts/smoke_accounts.py
+python3 scripts/smoke_agents.py
+python3 scripts/smoke_peers.py
+python3 scripts/smoke_ports.py
+python3 scripts/smoke_radar.py
+npm --prefix desktop run build
+node --test desktop/tests/*.test.cjs
+npm test --prefix connectors/feishu
+npm test --prefix connectors/slack
+```
+
+浏览器真实 Host 的端口代理还可运行 `python3 scripts/smoke_preview.py`，先安装 `crates/cala-core/browser` 依赖和 Playwright Chromium（完整安装步骤见 `.github/workflows/ci.yml`）。
+
+## 建议落地的双通道（以下尚未实现）
+
+| 隔离项 | Stable | Beta |
+| --- | --- | --- |
+| App 名称 | Cala | Cala Beta |
+| Core 数据 | `~/.cala` | `~/.cala-beta` |
+| 本机端口 | 4318 | 4319 |
+| Electron profile | 正式独立目录 | Beta 独立目录 |
+| iOS Bundle ID / 配对凭据 | `now.cala.mobile` | `now.cala.mobile.beta` |
+| 项目与群聊 | 日常项目 / 正式群 | 测试仓库 / 测试群 |
+| 更新源 | stable | beta，用户主动加入 |
+
+两套 Core 各有自己的 Host 身份、token、连接器、附件和 Worktree。不要复制正式库后直接联网运行 Beta：副本还包含原来的配对、执行队列与项目绝对路径。升级演练需要禁止执行与连接器启动，或使用专门的 fixture 数据。
+
+Electron profile 应在 ready 前设置，参见 [Electron app 文档](https://www.electronjs.org/docs/latest/api/app/)。iOS 两个安装身份还应隔离钥匙串命名空间；Beta 重新配对，不自动沿用正式凭据。
+
+## 新旧兼容规则与测试矩阵
+
+建议先支持当前版 N 与上一个正式版 N−1，不承诺无限向后兼容。
+
+| Client | Core | 发布门槛 |
+| --- | --- | --- |
+| N | N | 全功能通过 |
+| N−1 | N | 旧功能正常；新增 JSON 字段不破坏旧客户端 |
+| N | N−1 | 基础流程正常；不支持的新功能明确不可用，不误显示零用量/空来源 |
+| Host N | Host N−1 | 混合设备仍可读取旧能力；不支持项显示缺失，不能破坏其他设备结果 |
+
+先升级 Core，再升级桌面/手机。后续应让 Core 明确返回 schema/API 版本与功能能力，客户端按能力显示功能。保持现有接口字段语义，优先添加字段/端点；破坏性变化另开 API 版本。
+
+本次特别检查：旧客户端传 `worktree:false` 时新 Core 仍默认隔离，这是已授权的行为变更；应在发布说明中明确。统计与来源新增接口不意味着旧 Host 已自动支持。
+
+## 升级和回退
+
+- 在旧版本生成包含 Topic、会话、附件、来源和配对的 fixture；停止服务并备份，启动新版验证迁移与行为，重启后再次核对。
+- 使用真实数据演练时，先停止所有会写入该目录的 Core/连接器，备份完整数据目录；项目工作区另行备份。在线 SQLite 备份应使用 [Backup API](https://sqlite.org/backup.html)，不能只复制正在使用的 `.sqlite` 主文件。
+- 验证启动失败时迁移不留半成品；新版连续启动不会重复迁移。
+- 回退方式是「旧程序 + 升级前备份」，不是让旧程序打开新 schema。恢复备份会丢失备份之后的变更，Beta 里的新任务不会自动合回正式版。
+- Beta 验收通过后，从同一代码提交构建正式发布；重新验证 Stable 通道配置、版本信息和安装升级。`0.2.0-beta.1 → 0.2.0-beta.2 → 0.2.0` 仅为建议命名，尚未建立发布流水线。

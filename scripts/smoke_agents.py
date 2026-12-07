@@ -179,7 +179,7 @@ print(json.dumps({'jsonrpc': '2.0', 'id': request['id'], 'result': {'tools': [{'
         assert effective['agent']=='codex' and effective['reasoning_effort']=='xhigh'
         assert request(path)['status']=='completed'
         stop(); start()
-        assert request(path+'/session/config')['selected']==selected
+        assert request(path+'/session/config')['selected']==dict(selected,reasoning_effort=None)
         request(path+'/reply',{'prompt':'Continue in Claude'})
         switched=wait(second['id'])['session']
         assert switched['effective_config']==dict(selected,reasoning_effort='high') and switched['id']==old['id'] and switched['native_session_id']!=old['native_session_id']
@@ -325,13 +325,27 @@ print(json.dumps({'jsonrpc': '2.0', 'id': request['id'], 'result': {'tools': [{'
         assert git('-C',str(retained),'rev-parse','HEAD')==tip and (retained/'src'/'artifact.txt').read_text()=='keep this commit'
         print('PASS: startup worktree collection, retained branch and session resume')
 
-        # Opting in outside a repository fails before creating a Topic or starting an agent.
+        # Plain directories are initialized once; legacy flags cannot disable isolation.
+        plain=Path(tmp)/'plain-project'
+        plain.mkdir()
+        (plain/'original.txt').write_text('original')
+        initialized=request('/v1/projects',{'name':'Plain','workdir':str(plain),'default_worktree':False})
+        assert initialized['default_worktree'] is True
+        assert git('-C',str(plain),'show','HEAD:original.txt')=='original'
+        baseline=git('-C',str(plain),'rev-parse','HEAD')
+        (plain/'original.txt').write_text('pending change')
         for route in ['/v1/topics','/v1/topics/start']:
-            bad=request(route,{'project_id':'inspiration','title':'Non-repository','worktree':True},status=400)
-            assert 'Git repository with a commit' in bad['error']
-        assert all(topic['title']!='Non-repository' for topic in request('/v1/snapshot')['topics'])
-        request('/v1/projects',{'name':'Managed','default_worktree':True},status=400)
-        request('/v1/projects/inspiration',{'default_worktree':True},method='PATCH',status=400)
+            created=request(route,{'project_id':initialized['id'],'title':'Initialized repository','prompt':'hello','worktree':False})
+            goal=created.get('topic',created)
+            assert goal['worktree'] is True
+            if 'task' in created:
+                finished=wait(created['task']['id'])
+                assert finished['worktree']
+        assert git('-C',str(plain),'rev-parse','HEAD')==baseline
+        assert (plain/'original.txt').read_text()=='pending change'
+        managed=request('/v1/projects',{'name':'Managed','default_worktree':True})
+        assert git('-C',managed['workdir'],'rev-list','--count','HEAD')=='1'
+        assert request('/v1/projects/inspiration',{'default_worktree':False},method='PATCH')['default_worktree'] is True
         print('PASS: model selection, commander delegation and review, isolated Git worktrees, resume')
         caps=request('/v1/agents')['agents']
         assert {p['id'] for p in caps}=={'codex','claude','opencode','agy'}
@@ -490,7 +504,7 @@ print(json.dumps({'jsonrpc': '2.0', 'id': request['id'], 'result': {'tools': [{'
         service_config={'agent':'claude','model':'fixture/router','provider_id':rid,'permission_mode':'ask_for_approval'}
         config_path='/v1/tasks/'+tid+'/session/config'
         result=request(config_path,service_config,method='PUT')
-        assert result['effective']['agent']=='codex' and result['selected']==service_config
+        assert result['effective']['agent']=='codex' and result['selected']==dict(service_config,reasoning_effort=None)
         stop(); start()
         request('/v1/tasks/'+tid+'/reply',{'prompt':'continue'})
         switched=wait(tid)['session']
@@ -518,7 +532,7 @@ print(json.dumps({'jsonrpc': '2.0', 'id': request['id'], 'result': {'tools': [{'
                 assert messages['agents']==['claude'] and messages['protocol']=='messages'
                 request(connections+'/'+messages['id'],method='DELETE')
                 listing=request('/v1/agents/codex/models?provider_id='+spare['id'])
-                assert listing['agent']=='codex' and listing['models']==[{'id':'sample/model','name':'Sample Model'}]
+                assert listing['agent']=='codex' and listing['models']==[{'id':'sample/model','name':'Sample Model','reasoning_efforts':[]}]
                 prices=json.loads((data/'model-prices'/spare['id']).read_text())
                 assert prices['sample/model']['input']=='0.000001' and prices['sample/model']['output']=='0.000002'
             finally:

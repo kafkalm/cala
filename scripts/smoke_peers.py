@@ -222,10 +222,11 @@ def exercise(tmp, stack):
         time.sleep(.04)
     assert book.request(path)['status']=='completed'
     assert not (Path(book.env['CALA_DATA_DIR'])/'attachments').exists()
-    (tmp/'remote-report.pdf').write_bytes(b'%PDF-test')
+    task_workdir=Path(book.request(path)['worktree'])
+    (task_workdir/'remote-report.pdf').write_bytes(b'%PDF-test')
     assert book.request(path+'/file?path=remote-report.pdf')==b'%PDF-test'
     slow_pdf = b'%PDF'+bytes(9*1024)
-    (tmp/'slow-preview.pdf').write_bytes(slow_pdf)
+    (task_workdir/'slow-preview.pdf').write_bytes(slow_pdf)
     assert book.request(path+'/file?path=slow-preview.pdf') == slow_pdf
 
     book.stop()
