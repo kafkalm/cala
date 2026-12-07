@@ -158,3 +158,7 @@ Core 统一投影 Radar 与直接群聊来源，按目标合并反馈；展开�
 截图：[桌面实际界面](proposals/topic-sources/implemented-desktop.png)、[手机宽度](proposals/topic-sources/implemented-mobile.png)。交互参考 modern-web-guidance 的 hovercard 原则 “Only use hovercards to provide supplemental information”；必要的原文与操作采用显式点击浮层。
 
 2026-12-07 补充：Inspiration 与普通项目统一在目录创建时初始化 Git。Core 启动补齐已有 Space 的 Inspiration；保存灵感不创建 Worktree，首次执行才创建。已有仓库的未提交改动保留。
+
+## 2026-12-07 · Optional Git installation guidance
+
+Devices reuses the approved settings list row for Git availability on the selected execution host. Missing Git exposes the platform-specific official installation guide and Check again. Desktop and Web share DeviceGit; preview data is explicitly labelled Demo status. No installer is executed. Verified against an isolated Core without Git, then after adding Git to its PATH, plus Web wide/narrow and light/dark layouts. Existing sessions keep their original directory; new tasks use Worktrees once Git is available.

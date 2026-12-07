@@ -114,6 +114,18 @@ async fn serve(
     let kind = AgentKind::parse(&task_data.session.agent)?;
     let project_dir = cwd.clone();
     let (cwd, checkout) = match &task_data.worktree {
+        Some(tree) if !crate::worktree::git_available().await? => {
+            // A resumed session must never silently switch away from its checkout.
+            anyhow::ensure!(
+                provider.is_none() && !tree.try_exists()?,
+                "Install Git to continue this existing worktree session"
+            );
+            app.db.0.lock().unwrap().execute(
+                "UPDATE task_execution SET worktree=NULL WHERE task_id=?",
+                [&task],
+            )?;
+            (cwd, None)
+        }
         Some(tree) => {
             let (cwd, checkout) = app.worktrees.prepare(&cwd, tree).await?;
             (cwd, Some(checkout))

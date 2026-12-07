@@ -18,6 +18,7 @@ jobs:
       - run: cargo test --workspace --locked
       - run: cargo build --locked
       - run: python3 scripts/smoke.py
+      - run: python3 scripts/smoke_git_optional.py
       - run: python3 scripts/smoke_accounts.py
       - run: python3 scripts/smoke_agents.py
       - run: python3 scripts/smoke_peers.py

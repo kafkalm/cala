@@ -25,6 +25,9 @@ impl Worktrees {
     }
     /// Bootstrap once per repository, including simultaneous first Topics.
     pub async fn ensure_project(&self, project: &Path) -> Result<()> {
+        if !git_available().await? {
+            return Ok(());
+        }
         let root = match git(project, &["rev-parse", "--show-toplevel"]).await {
             Ok(root) => PathBuf::from(root),
             Err(_) => project.canonicalize()?,
@@ -116,6 +119,16 @@ impl Checkout {
 }
 
 use tokio::process::Command;
+
+/// Probe the execution host, not the client. Do not cache: Git may be installed later.
+pub async fn git_available() -> Result<bool> {
+    match Command::new("git").arg("--version").output().await {
+        // macOS may provide a Git launcher before Command Line Tools are installed.
+        Ok(output) => Ok(output.status.success()),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(false),
+        Err(error) => Err(error).context("Checking Git installation"),
+    }
+}
 
 async fn git(cwd: &Path, args: &[&str]) -> Result<String> {
     let output = Command::new("git")
