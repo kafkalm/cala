@@ -1,7 +1,7 @@
 const {app, BrowserWindow, dialog, ipcMain} = require('electron');
 const path = require('node:path');
 
-const icon = path.join(__dirname, 'assets/cala.png');
+const icon = path.join(__dirname, 'assets/cala-light.png');
 
 function openWorkspace() {
   const window = new BrowserWindow({

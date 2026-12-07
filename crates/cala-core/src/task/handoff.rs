@@ -117,7 +117,7 @@ impl Repository<'_> {
             )?;
         }
         tx.execute("UPDATE sessions SET connection_id=?3, next_config=NULL,effective_config=NULL,provider_name=?1,provider_id=NULL,active_turn_id=NULL WHERE task_id=?2",params![change.agent,id,(!crate::model_providers::native(&id_for_turn)).then_some(&id_for_turn)])?;
-        tx.execute("INSERT INTO task_execution(task_id,model) VALUES(?,?) ON CONFLICT(task_id) DO UPDATE SET model=excluded.model",params![id,change.model])?;
+        tx.execute("INSERT INTO task_execution(task_id,model) VALUES(?,?) ON CONFLICT(task_id) DO UPDATE SET model=excluded.model,reasoning_effort=NULL",params![id,change.model])?;
         tx.execute(
             "UPDATE tasks SET permission_mode=?,status='running' WHERE id=?",
             params![access, id],

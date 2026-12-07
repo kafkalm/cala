@@ -195,14 +195,15 @@ impl Repository<'_> {
             let root = crate::task::repository::NewTask {
                 agent: provider.name(),
                 model: commander.model.as_deref(),
+                reasoning_effort: None,
                 permission_mode: provider.default_mode(),
                 provider_id: None,
                 ..worker
             };
             let task = root.insert(tx)?;
             tx.execute(
-                "INSERT INTO orchestration_roots(task_id,provider,model,permission_mode,connection_id) VALUES(?,?,?,?,?)",
-                params![task, worker.agent, worker.model, worker.permission_mode,worker.resolve_connection(tx)?],
+                "INSERT INTO orchestration_roots(task_id,provider,model,permission_mode,connection_id,reasoning_effort) VALUES(?,?,?,?,?,?)",
+                params![task, worker.agent, worker.model, worker.permission_mode,worker.resolve_connection(tx)?,worker.reasoning_effort],
             )?;
             task
         } else {

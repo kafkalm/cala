@@ -18,7 +18,7 @@ impl Db {
         conn.execute_batch("PRAGMA foreign_keys=ON")?;
         let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
         let version: u32 = tx.pragma_query_value(None, "user_version", |r| r.get(0))?;
-        if version != 1 {
+        if version == 0 {
             let empty: bool =
                 tx.query_row("SELECT NOT EXISTS(SELECT 1 FROM sqlite_schema)", [], |r| {
                     r.get(0)
@@ -32,6 +32,10 @@ impl Db {
             tx.execute_batch("INSERT INTO spaces(id,name,inspiration_id,feishu_connections) VALUES ('personal','Personal','inspiration',json_array('default'));
                 INSERT INTO space_projects(project_id,space_id) VALUES ('inspiration','personal');
                 PRAGMA user_version=1;")?;
+        }
+        ensure!(version <= 2, "Unsupported Cala database schema");
+        if version < 2 {
+            tx.execute_batch("ALTER TABLE task_execution ADD COLUMN reasoning_effort TEXT; ALTER TABLE orchestration_roots ADD COLUMN reasoning_effort TEXT; PRAGMA user_version=2;")?;
         }
         for agent in crate::agents::AgentKind::ALL {
             tx.execute("INSERT INTO model_connections(id,name,adapter,base_url) VALUES(?,'Default login','native','') ON CONFLICT(id) DO NOTHING", [format!("native-{}", agent.name())])?;

@@ -10,6 +10,8 @@ pub(super) struct Create {
     pub(super) worker: AgentChoice,
 }
 pub(super) async fn create(State(app): State<Arc<App>>, Json(body): Json<Create>) -> ApiResult {
+    super::tasks::validate_choice(&app,&body.commander).await?;
+    super::tasks::validate_choice(&app,&body.worker).await?;
     required(&body.title)?;
     required(&body.prompt)?;
     let default = app.db.topic_agent(&body.topic_id)?;

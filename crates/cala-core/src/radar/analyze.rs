@@ -63,6 +63,7 @@ async fn decide(
         None,
         model.as_deref(),
         None,
+        None,
         env,
         service.as_ref(),
     )?;
