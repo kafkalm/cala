@@ -10,9 +10,9 @@ Except for host identification at `GET /v1/pairing/host` and the one-time exchan
 | PATCH / DELETE | `/v1/providers/{id}` | Rename, rotate the API key or remove a saved provider. |
 | GET | `/v1/agents` | Adapter IDs, default permission mode and capabilities; not installed/authenticated status |
 | GET | `/v1/snapshot` | `projects`, `topics`, `tasks`, pending `requests` |
-| POST | `/v1/projects` | `{name, workdir?, space_id?, default_agent?, default_model?, default_provider_id?, default_worktree?}` |
-| PATCH | `/v1/projects/{id}` | Update `default_agent`, `default_model`, `default_provider_id` or `default_worktree`. All appear in Project snapshots. |
-| POST | `/v1/topics` | `{project_id, title, prompt?, worktree?, orchestrate?}`. Save a draft. |
+| POST | `/v1/projects` | `{name, workdir?, space_id?, default_agent?, default_model?, default_provider_id?}` |
+| PATCH | `/v1/projects/{id}` | Update `default_agent`, `default_model`, `default_provider_id`. All appear in Project snapshots. |
+| POST | `/v1/topics` | `{project_id, title, prompt?, orchestrate?}`. Save a draft. |
 | POST / DELETE | `/v1/topics/{id}/archive` | Archive / restore. Returns `{id,status,archived_at}`. Repeating archive preserves its timestamp. |
 | POST | `/v1/topics/start` | Default create-and-start operation. Same fields as topic creation plus optional agent/model/permission_mode. Returns `{topic, task}`. |
 | POST | `/v1/topics/{id}/run` | `{}` or `{agent?, provider_id?, model?, permission_mode?}`. Starts the entry Task and returns it. |
@@ -57,9 +57,11 @@ Except for host identification at `GET /v1/pairing/host` and the one-time exchan
 
 Topic 的 `status` 由执行机 Core 计算。桌面、Web、CLI 和 Connector 读取同一字段。已归档为 `archived`，`archived_at` 为 Unix 毫秒。未归档时，任一 Task 等审批、等回复、失败或中断，对应 `needs_you`；至少有一个 Task 且全部完成，对应 `done`；其余为 `working`，包括草稿。恢复归档后立即按当前 Task 状态计算。归档时保留正在执行的任务和 worktree。
 
-Project 默认值为 `default_agent: "codex"` 和 `default_worktree: false`。以后修改 Project 默认 Agent 影响新建的 Session。Topic 创建时继承 Project 的 worktree 开关，可以显式覆盖。开启隔离后，同一执行机上该 Topic 的所有新 Task 和指挥官共享 `CALA_DATA_DIR/worktrees/<topic-id>`，首次执行时从当前提交创建分支 `cala/<topic-id>`。
+Project 默认 Agent 为 `codex`。新 Topic 始终启用 Worktree，无需开关；旧客户端提交的 `worktree` / `default_worktree` 选项不再改变该行为。`default_worktree` 响应字段保留为 true 以兼容旧客户端。同一执行机上该 Topic 的所有 Task 和指挥官共享 `CALA_DATA_DIR/worktrees/<topic-id>`，首次执行创建分支 `cala/<topic-id>`。升级保留历史 Topic 的隔离状态和 Session 工作目录；新 Topic 无论项目旧设置如何都使用隔离目录。
 
-执行机在 Core 启动时检查一次，以后每小时检查。Topic 为 `done` 或 `archived` 且连续 **7 天**没有工作活动时，回收干净的工作目录，保留本地分支 `cala/<topic-id>`。可在执行机设置 `CALA_WORKTREE_RETENTION_DAYS`（正整数，默认 7）。归档或恢复、Task 启停或配置变更，以及该 checkout 最近的 Git reflog 操作均计入保留期；查看看板和会话历史不计入。仍有排队、运行或等待用户的 Task 时跳过。已修改、暂存、未跟踪或被 Git 忽略的文件也会阻止自动清理。回收不强制解锁或删除 worktree。再次执行该 Topic 的 Task 会检出原分支；已有 Session 继续沿用原身份。 历史文件预览同样从保留的分支恢复目录。若有人手动切换了现存目录的分支，后端会提示切回原分支，再允许继续执行或预览。开启 Worktree 时，Project 必须指向已有提交的 Git 工作目录。
+执行机在 Core 启动时检查一次，以后每小时检查。Topic 为 `done` 或 `archived` 且连续 **7 天**没有工作活动时，回收干净的工作目录，保留本地分支 `cala/<topic-id>`。可在执行机设置 `CALA_WORKTREE_RETENTION_DAYS`（正整数，默认 7）。归档或恢复、Task 启停或配置变更，以及该 checkout 最近的 Git reflog 操作均计入保留期；查看看板和会话历史不计入。仍有排队、运行或等待用户的 Task 时跳过。已修改、暂存、未跟踪或被 Git 忽略的文件也会阻止自动清理。回收不强制解锁或删除 worktree。再次执行该 Topic 的 Task 会检出原分支；已有 Session 继续沿用原身份。 历史文件预览同样从保留的分支恢复目录。若有人手动切换了现存目录的分支，后端会提示切回原分支，再允许继续执行或预览。Git lock、未完成的 merge/rebase 等操作也会跳过回收。分支不自动删除，避免丢失尚未合并的成果。
+
+创建 Project 时自动准备 Git：普通目录执行 `git init`，无提交的仓库按现有 `.gitignore` 纳入文件并创建首次基线提交（空目录允许空提交，作者为 Cala）。不覆盖源文件，不自动推送；已有提交的仓库不自动暂存或提交任何修改。仓库子目录复用所属仓库，不嵌套初始化。运行时同样准备 Git，以覆盖旧项目和非界面创建入口；同一仓库的并发初始化串行执行。
 
 模型选择器请求目标执行机的模型接口。返回 `{"agent":"codex","status":"available","models":[{"id":"…","name":"…"}]}`。Codex 来自 app-server 的 model/list，Claude 来自 CLI initialize 的 models。OpenCode 和未返回目录的 Claude 版本返回 `status: "unsupported", models: []`。CLI 失败返回 503，超时返回 504。仅展示接口返回的选项，省略 model 即使用 CLI 默认值。
 
@@ -608,3 +610,46 @@ Paired devices use the same GET/POST under `/v1/hosts/{host_id}/tasks/{id}/sessi
 - **Timing bases.** Claude uses native `model_api` (SDK API time). Codex and agy use `observed_active_turn`: Core measures prompt dispatch through completion, including first-token latency, subtracting the union of observed tool execution and blocking user-request intervals. Codex differences the turn's thread output watermark against its initial pre-call baseline; agy uses the ACP prompt result's reported output. OpenCode reads the current session's final tool-free assistant step in its local database: `native_response` uses first-token to stream-end when both stamps exist, otherwise `native_model_step` uses step creation to completion. Native OpenCode step counts include output and reasoning. If native history is unavailable, OpenCode uses ACP final-message output. A tool-free turn uses the observed turn interval; after tools it uses only the interval following the last observed tool batch (`observed_final_step`).
 - **Scope and aggregation.** Session resets on next turn. New adapter samples persist with the completion event; older Claude results remain readable. Monitor returns `output_rate_groups` keyed by basis, each containing summed tokens, duration and measured turn count. Its headline selects the group with the most measured turns and shows that group's weighted rate. Combine hosts only within each basis before selecting a headline. `rate_measured_turns` counts turns across groups; `turns` includes unmeasured turns. `model_api_usage` contains only native API-time samples.
 - **Multi-device** totals use the same bounds and one response per distinct host ID. Sum known counts. If a relevant host is offline, stale or partial, mark the combined result partial. If nothing is known, show a dash. A failed peer call contributes no zero. A host with no matching turns contributes zero. Display a dash for an unknown rate.
+
+
+### Token activity calendar
+
+`GET /v1/spaces/{id}/token-activity?boundaries_ms=MS0,MS1,...[&project_id=PROJECT]` returns one execution host's daily usage. The paired route is `/v1/hosts/{host_id}/spaces/{id}/token-activity` with the same query.
+
+Send 2–367 strictly increasing Unix-millisecond boundaries (inclusive start, exclusive end). The viewer constructs each local midnight independently, including the midnight after the last day, so a leap year and 23/25-hour DST days work without a fixed-duration assumption. All hosts receive the same boundaries. Invalid boundaries return HTTP 400.
+
+```json
+{"host_id":"mini","days":[{"from_ms":1796054400000,"to_ms":1796140800000,"total_tokens":8200,"complete":true,"turns":3}]}
+```
+
+Core reads the matching Tasks' event histories once and attributes each turn to its start bucket. Earlier reports establish cumulative baselines; duplicate reports and late completion use the existing Monitor semantics. Empty buckets are `0,true`; unknown usage is `null,false`; known subtotals can be incomplete. Output contains one bucket per supplied interval in order.
+
+Core owns executor selection, deduplication by `host_id`, parallel native reads, and domain aggregation through `api/federation.rs`. The desktop and mobile bridges each make one workspace request. A failed or unsupported host contributes no zero and makes coverage partial. The daily detail shows each executor's contribution. Projects retain their host-qualified identity: selecting one Project queries its owner; same-name Projects on separate hosts are not implicitly merged. Removing a paired host removes it from future aggregate reads; this page is not a cross-host archival ledger. Paired mobile clients read the same multi-device aggregate through their connected Core; the client does not enumerate peers itself.
+
+The UI derives total usage, active days (known positive token usage), and peak-day subtotal from elapsed daily buckets; it marks incomplete yearly metrics. Future dates are disabled. Entering, changing scope/year/grouping, or refreshing makes one workspace request; Core reads each selected executor once; it is not polled 365 times or mixed with provider quotas, context size, or usage outside Cala Tasks.
+
+### Unified workspace reads
+
+- `GET /v1/workspace/spaces/{id}/snapshot`: merged host-qualified projects, topics, tasks and requests, plus device availability. Remote cached snapshots remain explicitly stale.
+- `GET /v1/workspace/spaces/{id}/monitor?from_ms=...&to_ms=...`: combined tokens and weighted output rate within a compatible measurement basis.
+- `GET /v1/workspace/spaces/{id}/token-activity?boundaries_ms=...&group_by=none|agent|model`: combined daily `days`, per-group `groups: [{id,label,days}]`, and per-executor `devices`. Grouping does not change total calendar usage.
+- `GET /v1/workspace/connections`: connection catalog with native IDs, host-qualified selection keys and device availability.
+
+Monitor and activity accept optional `project_id` and `host_id`; a project without an executor selects the local host. Host and paired-device credentials read the same multi-device scope through these GET-only endpoints, including an explicitly selected remote project. Existing remote proxy and device-management permissions remain unchanged. Core forwards only to native endpoints, so federation never recursively counts another host's peers.
+
+Agent/model attribution uses the execution's persisted `turn.started` / `session.ready` history and model reroute events, not today's settings. Cumulative counters are differenced before grouping; duplicate samples are not added again. Old records without attribution appear under `Unknown`. Missing executors make grouped coverage partial. No schema migration or new service is required.
+
+### Topic sources
+
+Board/workspace snapshots include `topics[].source_summary`: `primary`, `target_count`, `evidence_count`, and up to three `platforms`. This projection contains metadata only, never full evidence bodies. Topics without sources have `primary:null` and no source row in the UI.
+
+- `GET /v1/topics/{id}/sources?offset=0&target=...`: native source groups; optional opaque `target` loads that group's original evidence. Returns `items`, `next_offset`, `target_count`, `evidence_count`; 20 items per page.
+- `GET /v1/workspace/topics/{id}/sources?host_id=...&offset=0&target=...`: same read through the connected Core. Paired mobile credentials can read remote evidence without generic proxy/write privileges.
+- `POST /v1/topics/{id}/sources` with `{url,label?}`: add an HTTP(S) association. Repeating an existing target is a no-op.
+- `DELETE /v1/topics/{id}/sources/{source_id}`: remove only a manually added association belonging to this Topic. Never edits/deletes the external item.
+
+An item has `id` (opaque group key), `item_id`, `platform`, `label`, `open_url`, `fallback_url`, `evidence_count`, and nullable `manual_id`. The list adds `excerpt`. `added_at` is ingestion time, not the original publication date. Unknown original author/time are omitted in the UI.
+
+Radar provenance is projected from findings and evidence; disabling a Radar source preserves existing provenance. GitHub comment anchors remain intact for individual evidence but group under one Issue/PR. Direct Feishu/Slack Topic creation can supply `source:{platform,account,target,external_id,url?,excerpt}` to the existing Topic create/start endpoints; the Topic and provenance are committed atomically. Connectors retain the actual message ID/timestamp through draft and device selection. Slack resolves its permalink when available; Feishu retains the quote and an explicit Open chat fallback. A copied exact Feishu message URL can be added manually. This does not invent a message permalink from a message ID.
+
+Schema v4 adds `topic_links` for manual/direct-chat provenance and shared source projection views; existing Topics and Radar evidence remain intact. The desktop's existing scoped remote mutation path handles manual links. Paired mobile uses the same read endpoint; its existing remote mutation restriction is unchanged.

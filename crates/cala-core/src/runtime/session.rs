@@ -169,15 +169,28 @@ async fn serve(
         let mut cursor = None::<String>;
         let default_effort = loop {
             let catalog = rpc.request("model/list", json!({"cursor":cursor})).await?;
-            if let Some(selected) = catalog["data"].as_array().and_then(|models|models.iter().find(|m|
-                model.map_or(m["isDefault"]==true, |id|m["model"]==id))) {
-                break selected["defaultReasoningEffort"].as_str().map(str::to_owned);
+            if let Some(selected) = catalog["data"].as_array().and_then(|models| {
+                models
+                    .iter()
+                    .find(|m| model.map_or(m["isDefault"] == true, |id| m["model"] == id))
+            }) {
+                break selected["defaultReasoningEffort"]
+                    .as_str()
+                    .map(str::to_owned);
             }
-            let Some(next) = catalog["nextCursor"].as_str() else {break None};
+            let Some(next) = catalog["nextCursor"].as_str() else {
+                break None;
+            };
             cursor = Some(next.to_owned());
         };
-        let effort = task_data.session.reasoning_effort.as_deref().or(default_effort.as_deref());
-        if let Some(effort) = effort {params["config"] = json!({"model_reasoning_effort":effort});}
+        let effort = task_data
+            .session
+            .reasoning_effort
+            .as_deref()
+            .or(default_effort.as_deref());
+        if let Some(effort) = effort {
+            params["config"] = json!({"model_reasoning_effort":effort});
+        }
     }
     let method = if let Some(id) = provider.as_ref() {
         params["threadId"] = json!(id);
@@ -221,7 +234,8 @@ async fn serve(
     let mut effective = json!(opened);
     effective["model"] = json!(selected_model);
     effective["reasoning_effort"] =
-        json!(crate::agents::reported::label(&result["reasoningEffort"]).or(task_data.session.reasoning_effort.as_deref()));
+        json!(crate::agents::reported::label(&result["reasoningEffort"])
+            .or(task_data.session.reasoning_effort.as_deref()));
     app.db.tasks().bind_native_session(&task, &thread)?;
     app.db.0.lock().unwrap().execute(
         "UPDATE sessions SET effective_config=? WHERE task_id=?",
@@ -515,7 +529,7 @@ impl Session {
                 self.app.db.tasks().event(
                     &self.task,
                     "turn.started",
-                    json!({"thread_id":self.thread,"turn_id":turn,"provider_id":self.thread_config["provider_id"],"model":self.thread_config["model"]}),
+                    json!({"thread_id":self.thread,"turn_id":turn,"agent":self.thread_config["agent"],"provider_id":self.thread_config["provider_id"],"model":self.thread_config["model"]}),
                 )?;
                 self.rate_meter = meter;
                 self.turn = Some(turn);

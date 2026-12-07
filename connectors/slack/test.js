@@ -51,3 +51,15 @@ test('Slack root-thread text answers select a pending question within that topic
   snapshot.requests.pop();
   await assert.rejects(chat.input('C','',chooser,'stale',{op:'answerThread',request:'rB'}),/失效/);
 });
+
+test('captured provenance uses Slack message timestamp and retains quote when permalink is unavailable',async()=>{
+ const calls=[];
+ const chat=new SlackChat(null,{chat:{getPermalink:async args=>{calls.push(args);return {permalink:'https://team.slack.com/archives/C1/p123'}}}},null,'installation','default');
+ chat.connection={platform:'slack',account:'default'};
+ const source=await chat.captureSource('C1','123.456','Original report');
+ assert.deepEqual(calls,[{channel:'C1',message_ts:'123.456'}]);
+ assert.equal(source.external_id,'123.456');assert.equal(source.url,'https://team.slack.com/archives/C1/p123');
+ chat.client.chat.getPermalink=async()=>{throw Error('unavailable')};
+ const fallback=await chat.captureSource('C1','123.456','Original report');
+ assert.equal(fallback.excerpt,'Original report');assert.equal(fallback.url,undefined);
+});

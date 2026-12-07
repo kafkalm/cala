@@ -20,6 +20,7 @@ impl Db {
         }
         let mut board =
             json!({"projects":projects,"topics":topics,"tasks":tasks,"requests":requests});
+        crate::topic::sources::summaries(&c, &mut board)?;
         super::cards::project(&c, &mut self.2.lock().unwrap(), &mut board)?;
         Ok(board)
     }

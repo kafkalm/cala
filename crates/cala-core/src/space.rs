@@ -66,7 +66,7 @@ impl Db {
             .join("inspiration");
         std::fs::create_dir_all(&dir)?;
         tx.execute(
-            "INSERT INTO projects(id,name,workdir) VALUES (?1,'Inspiration',?2)",
+            "INSERT INTO projects(id,name,workdir,default_worktree) VALUES (?1,'Inspiration',?2,1)",
             params![inspiration_id, dir.to_string_lossy()],
         )?;
         tx.execute(

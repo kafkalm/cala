@@ -24,8 +24,14 @@ const taskPath=(id:string)=>'/v1/tasks/'+segment(id);
 const topicPath=(id:string)=>'/v1/topics/'+segment(id);
 const projectPath=(id:string)=>'/v1/projects/'+segment(id);
 const routes:Record<string,(args:Args)=>Route>={
+  topicSources:({id,executor,offset=0,target})=>['/v1/workspace/topics/'+segment(id)+'/sources?'+new URLSearchParams({offset:String(offset),...(executor?{host_id:executor}:{}),...(target?{target}:{})})],
+  addTopicSource:({id,...body})=>['/v1/topics/'+segment(id)+'/sources','POST',body],
+  removeTopicSource:({id,source})=>['/v1/topics/'+segment(id)+'/sources/'+segment(source),'DELETE'],
+  workspaceCatalog:()=>['/v1/workspace/connections'],
+  workspaceMonitor:({space,from_ms,to_ms,project_id,executor})=>['/v1/workspace/spaces/'+segment(space)+'/monitor?'+new URLSearchParams({from_ms:String(from_ms),to_ms:String(to_ms),...(project_id?{project_id}:{}),...(executor?{host_id:executor}:{})})],
+  tokenActivity:({space,boundaries_ms,project_id,executor,group_by='none'})=>['/v1/workspace/spaces/'+segment(space)+'/token-activity?'+new URLSearchParams({boundaries_ms:boundaries_ms.join(','),group_by,...(project_id?{project_id}:{}),...(executor?{host_id:executor}:{})})],
   spaces:()=>['/v1/spaces'],
-  snapshot:({id})=>['/v1/spaces/'+segment(id)+'/snapshot'],
+  snapshot:({id})=>['/v1/workspace/spaces/'+segment(id)+'/snapshot'],
   agents:()=>['/v1/agents'],
   providers:({agent})=>['/v1/providers'+(agent?'?agent='+segment(agent):'')],
   models:({agent,provider_id})=>['/v1/agents/'+segment(agent)+'/models'+(provider_id?'?provider_id='+segment(provider_id):'')],
@@ -90,7 +96,6 @@ export async function pairMobile(code:string,deviceName:string){
 
 export const mobileHost:WorkspaceApi=async <T>(op:string,args?:unknown)=>{
   // A paired browser is scoped to its executor. Peer management uses Host credentials.
-  if(op==='workspaceSnapshot')return {hosts:[]} as T;
   if(op==='peers')return {peers:[]} as T;
   const {hostId='',idempotencyKey,...body}=(args??{}) as Args;
   if(hostId||!Object.hasOwn(routes,op))throw Error('This operation is available on Cala desktop.');

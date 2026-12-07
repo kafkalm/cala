@@ -40,7 +40,6 @@ export function ProjectSetup({appearance, onCreate, close}: {
   const [saving,setSaving]=useState(false);
   const [name, setName] = useState('');
   const [selection,setSelection]=useState<AgentSelection>({agent:'codex'});
-  const [worktree,setWorktree]=useState(false);
   const api=<T,>(op:string,args?:unknown)=>window.calaSpaces?window.calaSpaces<T>(op,args):previewWorkspace<T>(op,args);
   const [icon, setIcon] = useState('📁');
   const [directory, setDirectory] = useState<DirectoryChoice | null>(null);
@@ -70,7 +69,7 @@ export function ProjectSetup({appearance, onCreate, close}: {
       if (!title || saving) return;
       setSaving(true);
       try { await onCreate({id:crypto.randomUUID(), name:title, icon, workdir:directory?.path ?? null,
-        previewFolderName:directory && !directory.path ? directory.name : undefined, default_agent:selection.agent,default_provider_id:selection.provider_id,default_model:selection.model,default_worktree:worktree}, selection.agent==='claude'?'Claude Code':'Codex');
+        previewFolderName:directory && !directory.path ? directory.name : undefined, default_agent:selection.agent,default_provider_id:selection.provider_id,default_model:selection.model}, selection.agent==='claude'?'Claude Code':'Codex');
       close();
       } catch(e){setError(String(e));} finally {setSaving(false);}
     }}>
@@ -97,7 +96,7 @@ export function ProjectSetup({appearance, onCreate, close}: {
           if (folder) setDirectory({name:folder});
           e.target.value = '';
         }}/>
-        <div className="topic-execution"><AgentPicker value={selection} onChange={setSelection} api={api} locale={locale} label={t('defaultAgent')} hideAccess disabled={saving}/><label className="project-settings-toggle"><span>Worktree</span><input type="checkbox" role="switch" checked={worktree} onChange={e=>setWorktree(e.target.checked)}/></label></div>
+        <div className="topic-execution"><AgentPicker value={selection} onChange={setSelection} api={api} locale={locale} label={t('defaultAgent')} hideAccess disabled={saving}/></div>
       </section>
       <footer><button type="button" onClick={() => close()}>{t('cancelEdit')}</button>
         <button disabled={!title || saving}>{t('createProject')}</button></footer>

@@ -27,6 +27,8 @@ const projects = await readFile('src/features/projects/project-settings.css', 'u
 const goTo = await readFile('src/features/navigation/goTo.css', 'utf8');
 const mobile = await readFile('src/features/spaces/mobile.css', 'utf8');
 const executionCards = await readFile('src/features/topics/topicExecutionCard.css', 'utf8');
+const topicSources = await readFile('src/features/topics/topicSources.css', 'utf8');
+const tokenStatistics = await readFile('src/features/monitor/tokenStatistics.css', 'utf8');
 const finish = await readFile('src/quiet-tide.css', 'utf8');
 const script = (`window.CalaSpeechWorker=${JSON.stringify(speechBundle.outputFiles[0].text)};window.CalaMermaidLoader=()=>{${diagramBundle.outputFiles[0].text};return CalaMermaid;};`+bundle.outputFiles[0].text).replaceAll('</script', '<\\/script');
 const brandUrl='data:image/svg+xml;base64,'+Buffer.from(await readFile('../docs/design/brand/cala-island-semicircle.svg')).toString('base64');
@@ -39,7 +41,9 @@ ${projects}
 ${executionCards}
 ${mobile}
 ${goTo}
-${finish}</style><div id="root"></div><script>${script}</script></html>`.replaceAll('../brand/cala-island-semicircle.svg',brandUrl);
+${finish}
+${tokenStatistics}
+${topicSources}</style><div id="root"></div><script>${script}</script></html>`.replaceAll('../brand/cala-island-semicircle.svg',brandUrl);
 
 const output = '../docs/design/workspace';
 const raisedStyles = await readFile('src/raised-preview.css', 'utf8');

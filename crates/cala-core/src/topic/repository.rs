@@ -44,23 +44,27 @@ impl Repository<'_> {
         })
     }
     pub fn draft(&self, input: &NewTopic) -> Result<Topic> {
-        Self::insert(&self.0.lock().unwrap(), input)
+        let mut conn = self.0.lock().unwrap();
+        let tx = conn.transaction()?;
+        let topic = Self::insert(&tx, input)?;
+        tx.commit()?;
+        Ok(topic)
     }
     fn insert(conn: &rusqlite::Connection, input: &NewTopic) -> Result<Topic> {
         let NewTopic {
             project_id: project,
             title,
             prompt,
-            worktree,
+            _worktree: _,
             orchestrate,
+            source,
         } = input;
         let id = Uuid::new_v4().to_string();
-        let worktree = conn.query_row(
-            "SELECT COALESCE(?2,default_worktree) FROM projects WHERE id=?1",
-            params![project, worktree],
-            |r| r.get::<_, bool>(0),
-        )?;
+        let worktree = true;
         conn.execute("INSERT INTO topics(id,project_id,title,prompt,worktree,orchestrate) VALUES(?,?,?,?,?,?)",params![id,project,title,prompt,worktree,orchestrate])?;
+        if let Some(source) = source {
+            super::sources::capture(conn, &id, source)?;
+        }
         Ok(Topic {
             id,
             project_id: project.clone(),

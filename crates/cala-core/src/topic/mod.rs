@@ -1,4 +1,5 @@
 pub(crate) mod repository;
+pub(crate) mod sources;
 pub type TopicId = String;
 #[derive(serde::Serialize)]
 pub struct Topic {
@@ -15,10 +16,13 @@ pub struct Topic {
 
 #[derive(serde::Deserialize, Default)]
 pub(crate) struct NewTopic {
+    pub source: Option<sources::CapturedSource>,
     pub project_id: String,
     pub title: String,
     pub prompt: Option<String>,
-    pub worktree: Option<bool>,
+    // Accepted for older clients; new Topics are always isolated.
+    #[serde(rename = "worktree")]
+    pub _worktree: Option<bool>,
     #[serde(default)]
     pub orchestrate: bool,
 }

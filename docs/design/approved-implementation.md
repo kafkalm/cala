@@ -131,3 +131,28 @@ Validation: TypeScript and shared Web/desktop build pass. Web verified project a
 按[确认稿](proposals/desktop-core-flow/README.md)实现。全屏桌面从顶栏或 ⌘K 聚焦同一个搜索框。输入已有项目、Topic 或 Task 的全名时，回车打开精确匹配项。输入新诉求，默认回车创建并启动 Topic，直接进入 Session。方向键可改选，创建选项仍可打开完整表单。
 
 待办动作紧跟 Task 标题，直接定位到对应请求或失败记录。收到执行机响应后，在原请求位置显示回执。Session 展开时看板保持原位，收回保留工具，关闭后焦点回到触发的 Task。任务已移列时，焦点跟随该 Task。
+
+
+## 2026-12-07 · Token Statistics
+
+User selected the original [blue-violet annual heatmap](proposals/token-statistics/concept-v1.png), not the Token Islands alternative. Shared desktop/Web implementation opens from the top Token metric or the board menu; preserves the board, follows Project scope, and provides year navigation, keyboard-operable day selection, daily table, and per-executor daily contributions. Unknown/partial buckets have a pattern distinct from zero; future days are disabled. The chart alone scrolls in narrow windows and reveals the selected date. Uses existing Base UI menus/tooltips and Quiet Tide materials.
+
+Data comes from the new batch `token-activity` query. Each Host replays relevant event histories once; the shared Core federation module selects/deduplicates executors and reduces native results. Snapshot, monitor, connection catalog and activity consumers no longer implement their own device fanout. The paired mobile bridge reads the same multi-device aggregate through its connected Core's read-only workspace endpoints. Demo readings live exclusively in the preview adapter.
+
+Validation: TypeScript and shared builds; Core regression suite (57 passed, one authenticated agy test intentionally ignored); 19 desktop data/bridge tests including leap-year/DST boundaries, duplicate hosts, unknown counts and remote Project scope. Real Electron with two isolated paired Core processes rendered 3,000 + 5,000 = 8,000 tokens; stopping the second Host rendered 3,000 with Partial and an unavailable device. Empty historical year verified. Web verified year switching, keyboard navigation, daily table, light/dark, 390px narrow layout, error → retry → loading → empty recovery. Screenshots: `workspace/token-statistics-desktop.png`, `workspace/token-statistics-partial-desktop.png`, and `workspace/token-statistics-web.png`.
+
+Token Statistics supports No grouping / Agent / Model using the existing Base UI choice menu. A semantic breakdown table shows yearly and selected-day usage while the calendar retains the total. Execution history determines attribution; unknown labels remain visible. Table scroll regions are keyboard accessible, with sticky headers and row labels.
+
+## 2026-12-07 · 默认 Worktree
+
+按用户要求移除新建项目、项目设置与新建 Topic 的 Worktree 控制开关，复用已确认表单布局，不新增说明或替代控件。新 Topic 一律隔离；非 Git 目录由 Core 初始化并建立首个基线，旧会话保留原目录。沿用 7 天闲置清理和保留分支恢复机制，补充锁定、未结束 Git 操作及初始化/升级回归验证。
+
+## 2026-12-07 · Topic 关联来源
+
+按用户确认的 [v2 精修稿](proposals/topic-sources/refinement-v2.md)实现紧凑来源行、平台图标、主来源直达和独立 `+N` 入口。共享 Base UI Popover 展示原文引文；手机为底部面板。引用默认两行，溢出可展开并选中复制；未知作者和原消息时间省略。无来源不占卡片空间，通过 Topic 菜单添加。Session 页复用来源组件。
+
+Core 统一投影 Radar 与直接群聊来源，按目标合并反馈；展开才读取正文，每页 20 条、滚动续载。手动关联可移除，自动来源保留。浏览器演示来源独立存放，点击外链显示演示反馈。真实 GitHub 链接保留 comment anchor；飞书无原消息 URL 时明确使用“打开群聊”。
+
+验收：68 项 Core 测试通过，1 项需登录的 agy 测试保持忽略；17 项前端数据/连接器测试通过，TypeScript 与共享构建通过。真实 Electron + 两个隔离且配对的 Core 验证来源读取、原文、手动增删、外链目标和关闭；手机凭据能读远端正文，通用远端写入仍受原权限约束。Web 验证分组反馈、空状态菜单、增删、Escape 焦点归还、390px 面板与深色。未使用真实飞书/Slack 账号发送消息，连接器 permalink 行为通过模拟测试验证。
+
+截图：[桌面实际界面](proposals/topic-sources/implemented-desktop.png)、[手机宽度](proposals/topic-sources/implemented-mobile.png)。交互参考 modern-web-guidance 的 hovercard 原则 “Only use hovercards to provide supplemental information”；必要的原文与操作采用显式点击浮层。

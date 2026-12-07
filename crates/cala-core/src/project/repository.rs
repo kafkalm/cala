@@ -13,7 +13,7 @@ impl Db {
 impl Repository<'_> {
     #[cfg(test)]
     pub fn project(&self, name: &str, workdir: &Path) -> Result<Project> {
-        self.in_space("personal", name, workdir, "codex", None, false, None)
+        self.in_space("personal", name, workdir, "codex", None, None)
     }
     #[allow(clippy::too_many_arguments)]
     pub fn in_space(
@@ -23,7 +23,6 @@ impl Repository<'_> {
         workdir: &Path,
         provider: &str,
         model: Option<&str>,
-        worktree: bool,
         connection: Option<&str>,
     ) -> Result<Project> {
         let mut conn = self.0.lock().unwrap();
@@ -34,7 +33,7 @@ impl Repository<'_> {
         let id = Uuid::new_v4().to_string();
         tx.execute(
             "INSERT INTO projects(id,name,workdir,default_provider,default_model,default_worktree,default_connection_id) VALUES (?1,?2,?3,?4,?5,?6,?7)",
-            params![id, name, workdir.to_string_lossy(), provider, model, worktree,connection],
+            params![id, name, workdir.to_string_lossy(), provider, model, true,connection],
         )?;
         tx.execute(
             "INSERT INTO space_projects VALUES (?1,?2)",
@@ -53,7 +52,7 @@ impl Repository<'_> {
             default_agent: provider.into(),
             default_model: model.map(str::to_owned),
             default_provider_id,
-            default_worktree: worktree,
+            default_worktree: true,
         })
     }
 }

@@ -192,7 +192,9 @@ impl Agent {
             }
         };
         if kind == AgentKind::Claude {
-            if let Some(effort) = reasoning_effort {args.extend(["--effort".into(),effort.into()]);}
+            if let Some(effort) = reasoning_effort {
+                args.extend(["--effort".into(), effort.into()]);
+            }
             if let Some(model) = model {
                 args.extend(["--model".into(), model.into()]);
             }
@@ -448,11 +450,26 @@ mod tests {
     #[tokio::test]
     #[ignore = "Requires a locally authenticated agy ACP installation"]
     async fn agy_applies_model_and_effort_without_sending_a_prompt() {
-        let mut agent=Agent::spawn(AgentKind::Agy,"ask_for_approval","codex","/tmp",None,Some("gemini-4-carbon"),Some("low"),None,vec![],None).unwrap();
-        agent.request("initialize",json!({})).await.unwrap();
-        let result=agent.request("thread/start",json!({"model":"gemini-4-carbon"})).await.unwrap();
-        assert_eq!(result["model"],"gemini-4-carbon");
-        assert_eq!(result["reasoningEffort"],"low");
+        let mut agent = Agent::spawn(
+            AgentKind::Agy,
+            "ask_for_approval",
+            "codex",
+            "/tmp",
+            None,
+            Some("gemini-4-carbon"),
+            Some("low"),
+            None,
+            vec![],
+            None,
+        )
+        .unwrap();
+        agent.request("initialize", json!({})).await.unwrap();
+        let result = agent
+            .request("thread/start", json!({"model":"gemini-4-carbon"}))
+            .await
+            .unwrap();
+        assert_eq!(result["model"], "gemini-4-carbon");
+        assert_eq!(result["reasoningEffort"], "low");
         agent.terminate().await.unwrap();
     }
 

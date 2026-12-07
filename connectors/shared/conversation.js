@@ -33,7 +33,7 @@ export class Conversation {
   welcome(chat){
     return this.show(chat,'welcome',card('连接 Cala 项目','选择此群对应的项目',[button('绑定 Project',{op:'choose'})]));
   }
-  async input(chat,text,parent,id,action,resources=[]){
+  async input(chat,text,parent,id,action,resources=[],message){
     const snap=await this.cala('/v1/snapshot');
     const all=await this.bindings();
     const bound=all.find(b=>b.kind==='chat'&&b.target===chat)?.project_id;
@@ -133,10 +133,12 @@ export class Conversation {
     const draftId=qualified(chat,id);
     if(!this.state.get('draft:'+draftId)){
       const host=direct?.host||this.state.get('preferred:'+project)||'local';
-      this.state.set('draft:'+draftId,{anchor:project,title:text,host,...(resources.length?{resources}:{})});
+      const origin=message&&this.connection?await this.captureSource(chat,message,text):undefined;
+      this.state.set('draft:'+draftId,{anchor:project,title:text,host,...(origin?{source:origin}:{}),...(resources.length?{resources}:{})});
     }
     return this.editDraft(chat,project,draftId,undefined,direct);
   }
+  async captureSource(target,external_id,excerpt){return {...this.connection,target,external_id,excerpt}}
   async editDraft(chat,anchor,id,action,direct){
     const key='draft:'+id,draft=this.state.get(key);
     if(!draft||draft.anchor!==anchor)throw Error('此草稿所属项目已变更');
@@ -180,7 +182,7 @@ export class Conversation {
     if(draft.intent){
       const {host,project}=draft.intent;
       const path=draft.start?'topics/start':'topics';
-      await this.routes.write(host,path,{project_id:project,title:draft.title,orchestrate:!!draft.orchestrate,...(draft.resources?.length?{attachments:await this.upload(host,draft.resources)}:{})},[chat,id,'create']);
+      await this.routes.write(host,path,{project_id:project,title:draft.title,orchestrate:!!draft.orchestrate,...(draft.source?{source:draft.source}:{}),...(draft.resources?.length?{attachments:await this.upload(host,draft.resources)}:{})},[chat,id,'create']);
       draft.done=true;
       this.state.set(key,draft);
       return display(card(draft.title,draft.start?'已创建并开始':'已保存'));

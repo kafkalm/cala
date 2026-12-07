@@ -25,7 +25,6 @@ export function ProjectSettings({project,api,appearance,hostId='',deviceName,onS
   const [agent,setAgent]=useState(()=>choice(project.default_agent,project.default_model,project.default_provider_id));
   const [fallback,setFallback]=useState<{account:string|null;auto_switch:boolean}>();
   useEffect(()=>{let active=true;setFallback(undefined);api<{account:string|null;auto_switch:boolean}>('projectAccount',{hostId,id:project.id}).then(v=>{if(active)setFallback(v)}).catch(e=>{if(active)setError(String(e))});return()=>{active=false}},[api,hostId,project.id]);
-  const [worktree,setWorktree]=useState(!!project.default_worktree);
   const [commander,setCommander]=useState<Commander|null>();
   const [commanderChoice,setCommanderChoice]=useState(()=>choice('agy'));
   const [commanderError,setCommanderError]=useState('');
@@ -36,7 +35,7 @@ export function ProjectSettings({project,api,appearance,hostId='',deviceName,onS
   const [saving,setSaving]=useState(false),[error,setError]=useState(''),[saved,setSaved]=useState(false),[notice,setNotice]=useState('');
   const savedCommander=useRef<Commander|null>(null);
   useEffect(()=>{
-    setAgent(choice(project.default_agent,project.default_model,project.default_provider_id));setWorktree(!!project.default_worktree);
+    setAgent(choice(project.default_agent,project.default_model,project.default_provider_id));
   },[project.id,hostId]);
   useEffect(()=>{
     let current=true;
@@ -56,7 +55,7 @@ export function ProjectSettings({project,api,appearance,hostId='',deviceName,onS
   async function save(e:React.FormEvent){
     e.preventDefault();if(saving)return;if(destinations&&platforms.some(p=>destinations[p].account&&!destinations[p].target.trim())){setTab('messages');setError(zh?'请填写群或频道 ID':'Enter the chat or channel ID');return}setSaving(true);setError('');setSaved(false);
     try{
-      await api('projectSettings',{id:project.id,hostId,default_agent:agent.agent,default_provider_id:agent.provider_id,default_model:agent.model||null,default_worktree:worktree});
+      await api('projectSettings',{id:project.id,hostId,default_agent:agent.agent,default_provider_id:agent.provider_id,default_model:agent.model||null});
       if(fallback)await api('setProjectAccount',{hostId,id:project.id,...fallback});
       if(commander!==undefined){
         const config=commander?{agent:commanderChoice.agent,model:commanderChoice.model||null}:null;
@@ -84,7 +83,7 @@ export function ProjectSettings({project,api,appearance,hostId='',deviceName,onS
       <div className="project-settings-glass"><div className="project-repository-row"><Laptop size={21}/><span>{deviceName||(hostId?(zh?'远端设备':'Remote device'):(zh?'本机':'This Mac'))}</span><code title={project.workdir||''}>{project.workdir||(zh?'未关联仓库':'No repository linked')}</code></div>
 </div>
     </section>
-    </Tabs.Panel><Tabs.Panel value="agent"><section className="project-settings-section"><label className="project-settings-toggle"><span>Worktree</span><input type="checkbox" role="switch" name="worktree" checked={worktree} onChange={e=>{setWorktree(e.target.checked);edit()}} disabled={saving}/></label></section>
+    </Tabs.Panel><Tabs.Panel value="agent">
 
     <section className="project-settings-section">
       <AgentPicker label={zh?'默认 Agent':'Default Agent'} value={agent} onChange={value=>{setAgent(value);edit()}} api={api} hostId={hostId} locale={appearance.locale} hideAccess disabled={saving}/>

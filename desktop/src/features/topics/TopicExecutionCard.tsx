@@ -20,7 +20,7 @@ function Metrics({value,zh}:{value:ExecutionMetrics;zh:boolean}){
   const usageTitle=[zh?'Token 用量':'Token usage',...(usage?.complete===false?[zh?'部分统计':'Partial usage']:[]),...(usage?.input_tokens!=null?[`Input · ${usage.input_tokens.toLocaleString()}`]:[]),...(usage?.output_tokens!=null?[`Output · ${usage.output_tokens.toLocaleString()}`]:[]),...(usage?.cached_input_tokens!=null?[`Cached · ${usage.cached_input_tokens.toLocaleString()}`]:[])].join('\n');
   return <span className="execution-metrics"><span title={timing?`${zh?'运行':'Running'} · ${duration(timing.running_ms)}\n${zh?'等待':'Waiting'} · ${duration(timing.waiting_ms)}`:zh?'耗时未上报':'Elapsed time unavailable'}><Clock3 size={12}/>{duration(timing?.elapsed_ms)}</span><span title={usageTitle}><Layers size={12}/>{tokens(usage?.total_tokens)}{usage?.complete===false&&usage.total_tokens!=null?'*':''}</span></span>;
 }
-export function TopicExecutionCard({title,project,device,tasks,metrics={},activeTask,zh,onTask,onAdd,onAttention,snapshotAt,actions}:{title:string;project:string;device:ExecutionDevice;tasks:ExecutionTask[];metrics?:ExecutionMetrics;activeTask:string;zh:boolean;onTask:(task:ExecutionTask,trigger:HTMLElement)=>void;onAdd:()=>void;onAttention:(task:ExecutionTask,trigger:HTMLElement)=>void;snapshotAt?:number;actions?:React.ReactNode}){
+export function TopicExecutionCard({title,project,device,tasks,metrics={},activeTask,zh,onTask,onAdd,onAttention,snapshotAt,actions,sources}:{title:string;project:string;device:ExecutionDevice;tasks:ExecutionTask[];metrics?:ExecutionMetrics;activeTask:string;zh:boolean;onTask:(task:ExecutionTask,trigger:HTMLElement)=>void;onAdd:()=>void;onAttention:(task:ExecutionTask,trigger:HTMLElement)=>void;snapshotAt?:number;actions?:React.ReactNode;sources?:React.ReactNode}){
   const DeviceIcon=device.device_type==='laptop'?Laptop:Monitor;
   const done=tasks.filter(t=>t.status==='completed').length;
   return <article className="content-card topic-group execution-card" data-offline={device.state==='offline'||undefined}>
@@ -33,6 +33,7 @@ export function TopicExecutionCard({title,project,device,tasks,metrics={},active
       }}>
         <span className="execution-title"><ChevronDown size={14}/><strong>{title}</strong></span>
       </summary>
+      {sources}
       <div className="execution-tasks">{tasks.map(task=>{
         const state=task.status==='completed'?'done':['needs_input','waiting_for_approval'].includes(task.status)?'attention':['failed','interrupted'].includes(task.status)?'issue':task.status==='running'?'working':'idle';
         const StateIcon=state==='done'?CheckCircle2:state==='working'?CircleDashed:state==='attention'||state==='issue'?Diamond:Circle;

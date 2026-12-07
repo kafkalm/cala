@@ -1,3 +1,5 @@
+mod federation;
+mod topic_sources;
 use crate::runtime::Action;
 use crate::App;
 use anyhow::Result;
@@ -111,10 +113,39 @@ pub fn router(app: Arc<App>) -> Router {
             "/v1/connectors/slack/bindings/{project}",
             axum::routing::delete(slack_bindings::remove),
         )
+        .route(
+            "/v1/workspace/spaces/{id}/snapshot",
+            get(federation::snapshot),
+        )
+        .route(
+            "/v1/workspace/spaces/{id}/monitor",
+            get(federation::monitor),
+        )
+        .route(
+            "/v1/workspace/spaces/{id}/token-activity",
+            get(federation::activity),
+        )
+        .route(
+            "/v1/workspace/topics/{id}/sources",
+            get(topic_sources::workspace),
+        )
+        .route(
+            "/v1/topics/{id}/sources",
+            get(topic_sources::list).post(topic_sources::add),
+        )
+        .route(
+            "/v1/topics/{topic}/sources/{id}",
+            axum::routing::delete(topic_sources::remove),
+        )
+        .route("/v1/workspace/connections", get(federation::catalog))
         .route("/v1/spaces", get(spaces).post(create_space))
         .route("/v1/spaces/{id}", axum::routing::patch(update_space))
         .route("/v1/spaces/{id}/snapshot", get(space_snapshot))
         .route("/v1/spaces/{id}/monitor", get(workspace::monitor))
+        .route(
+            "/v1/spaces/{id}/token-activity",
+            get(workspace::token_activity),
+        )
         .route("/v1/snapshot", get(snapshot))
         .route(
             "/v1/connectors/feishu/bindings",

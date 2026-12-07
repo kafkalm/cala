@@ -27,7 +27,7 @@ chat.connection={platform:'slack',account};
 app.event('app_mention',async({body,event})=>{
   if(body.team_id!==identity.team_id||event.user!==SLACK_OWNER_ID)return;
   const text=(event.text||'').replaceAll('<@'+identity.user_id+'>','').trim();
-  state.enqueue(body.event_id,{channel:event.channel,text,parent:event.thread_ts});
+  state.enqueue(body.event_id,{channel:event.channel,text,message:event.ts,parent:event.thread_ts});
 });
 app.action(/^cala_/,async({ack,body,action})=>{
   if(body.team?.id===identity.team_id && body.user.id===SLACK_OWNER_ID){
@@ -41,10 +41,10 @@ async function poll(){
   try{
     for(let i=0;i<30;i++){
       const item=state.next();if(!item)break;
-      const {channel,text,parent,action}=JSON.parse(item.body);
+      const {channel,text,parent,action,message}=JSON.parse(item.body);
       state.mark(item.id,'processing');
       try{
-        await chat.input(channel,text||'',parent,item.id,action);
+        await chat.input(channel,text||'',parent,item.id,action,[],message);
         state.mark(item.id,'done');
       }catch(err){
         state.mark(item.id,'uncertain');

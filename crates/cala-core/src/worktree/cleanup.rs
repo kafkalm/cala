@@ -57,6 +57,7 @@ async fn collect(db: &Db, worktrees: &Worktrees, tree: &Path, cutoff: i64) -> Re
 
     let gitdir = PathBuf::from(git(tree, &["rev-parse", "--absolute-git-dir"]).await?);
     for state in [
+        "locked",
         "MERGE_HEAD",
         "CHERRY_PICK_HEAD",
         "REVERT_HEAD",
@@ -167,7 +168,6 @@ mod tests {
         let topic = db.topics().draft(&NewTopic {
             project_id: project.id,
             title: "topic".into(),
-            worktree: Some(true),
             ..Default::default()
         })?;
         let tree = dir.path().join("worktrees").join(&topic.id);
@@ -232,6 +232,18 @@ mod tests {
         db.0.lock()
             .unwrap()
             .execute("UPDATE tasks SET status='completed' WHERE id=?", [&task.id])?;
+        // A user lock and an unfinished Git operation each prevent retirement.
+        git(&repo, &["worktree", "lock", tree.to_str().unwrap()]).await?;
+        assert!(!collect(&db, &trees, &tree, later).await?);
+        git(&repo, &["worktree", "unlock", tree.to_str().unwrap()]).await?;
+        let gitdir = PathBuf::from(git(&tree, &["rev-parse", "--absolute-git-dir"]).await?);
+        fs::write(gitdir.join("MERGE_HEAD"), &tip)?;
+        assert!(!collect(&db, &trees, &tree, later).await?);
+        fs::remove_file(gitdir.join("MERGE_HEAD"))?;
+        fs::write(tree.join("tracked"), "staged")?;
+        git(&tree, &["add", "tracked"]).await?;
+        assert!(!collect(&db, &trees, &tree, later).await?);
+        git(&tree, &["restore", "--staged", "--worktree", "tracked"]).await?;
         git(&tree, &["switch", "-c", "manual"]).await?;
         assert!(opened.retired().await.is_err());
         assert!(trees.prepare(repo_s, &tree).await.is_err());
