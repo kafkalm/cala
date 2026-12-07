@@ -144,3 +144,7 @@
 .settings-pair-panel{padding:14px 18px 16px;margin:12px 0 20px;border:1px solid color-mix(in oklab,currentColor 10%,transparent);border-radius:16px;background:linear-gradient(140deg,#ffffff30,transparent)}
 .settings-pair-panel .settings-form{max-width:none;margin-bottom:0}
 .settings-pair-panel .project-settings-tabs{margin-bottom:16px}
+
+.device-git-row .settings-identity{min-width:0;flex:1}.device-git-row .settings-identity small{overflow-wrap:anywhere}.device-git-row .settings-button{white-space:nowrap;text-decoration:none}.device-git-row a:focus-visible{outline:2px solid #8789ff;outline-offset:3px}
+
+.device-page-heading{flex-wrap:wrap}.device-page-heading h1{white-space:nowrap}.device-page-heading>.settings-row-actions{width:auto;margin-left:auto}

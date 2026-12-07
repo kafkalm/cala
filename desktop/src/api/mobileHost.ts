@@ -30,6 +30,7 @@ const routes:Record<string,(args:Args)=>Route>={
   workspaceCatalog:()=>['/v1/workspace/connections'],
   workspaceMonitor:({space,from_ms,to_ms,project_id,executor})=>['/v1/workspace/spaces/'+segment(space)+'/monitor?'+new URLSearchParams({from_ms:String(from_ms),to_ms:String(to_ms),...(project_id?{project_id}:{}),...(executor?{host_id:executor}:{})})],
   tokenActivity:({space,boundaries_ms,project_id,executor,group_by='none'})=>['/v1/workspace/spaces/'+segment(space)+'/token-activity?'+new URLSearchParams({boundaries_ms:boundaries_ms.join(','),group_by,...(project_id?{project_id}:{}),...(executor?{host_id:executor}:{})})],
+  gitStatus:()=>['/v1/git'],
   spaces:()=>['/v1/spaces'],
   snapshot:({id})=>['/v1/workspace/spaces/'+segment(id)+'/snapshot'],
   agents:()=>['/v1/agents'],

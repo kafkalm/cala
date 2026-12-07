@@ -100,6 +100,15 @@ pub fn router(app: Arc<App>) -> Router {
         )
         .merge(email::routes())
         .merge(radar::routes())
+        .route(
+            "/v1/git",
+            get(|| async {
+                let installed = crate::worktree::git_available().await?;
+                Ok::<_, ApiError>(Json(
+                    json!({"installed":installed,"platform":std::env::consts::OS}),
+                ))
+            }),
+        )
         .route("/health", get(|| async { Json(json!({"status":"ok"})) }))
         .route(
             "/v1/connectors/feishu/accounts",

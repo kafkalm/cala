@@ -106,6 +106,9 @@ async fn collect(db: &Db, worktrees: &Worktrees, tree: &Path, cutoff: i64) -> Re
 }
 
 async fn sweep(db: &Db, worktrees: &Worktrees, root: PathBuf, cutoff: i64) -> Result<()> {
+    if !super::git_available().await? {
+        return Ok(());
+    }
     let mut dirs = match tokio::fs::read_dir(root).await {
         Ok(dirs) => dirs,
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(()),

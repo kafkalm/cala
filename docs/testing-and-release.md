@@ -24,6 +24,7 @@ cargo clippy --workspace --all-targets --locked -- -D warnings
 cargo test --workspace --locked
 cargo build --locked
 python3 scripts/smoke.py
+python3 scripts/smoke_git_optional.py
 python3 scripts/smoke_accounts.py
 python3 scripts/smoke_agents.py
 python3 scripts/smoke_peers.py
@@ -75,3 +76,11 @@ Electron profile 应在 ready 前设置，参见 [Electron app 文档](https://w
 - 验证启动失败时迁移不留半成品；新版连续启动不会重复迁移。
 - 回退方式是「旧程序 + 升级前备份」，不是让旧程序打开新 schema。恢复备份会丢失备份之后的变更，Beta 里的新任务不会自动合回正式版。
 - Beta 验收通过后，从同一代码提交构建正式发布；重新验证 Stable 通道配置、版本信息和安装升级。`0.2.0-beta.1 → 0.2.0-beta.2 → 0.2.0` 仅为建议命名，尚未建立发布流水线。
+
+## Git 可选依赖
+
+- 执行机没有可用 Git 时，Core、Project 与 Inspiration 创建正常；新任务直接使用项目目录，不创建 Worktree。
+- 设置 → 设备 → 开发工具显示所选执行机的 Git 状态，提供对应系统的官方安装指南和重新检测。Cala 不下载、不安装 Git。若安装改变了 PATH，需要重启执行机上的 Cala/Core 后重新检测。
+- 安装 Git 后，新任务会为尚未初始化的 Project 建立 Git 仓库及首次提交，再创建 Worktree。首次提交遵循 `.gitignore`。已有仓库不自动提交后续修改。
+- 已以原目录启动的会话持久化为无 Worktree，安装 Git、续聊及重启后都保持原目录。已有 Worktree 会话若失去 Git，则提示安装 Git，不悄悄切回项目目录。
+- `smoke_git_optional.py` 在隔离 PATH 中启动真实 Core，覆盖无 Git 启动、Space/Project 创建、执行、文件预览、重启、运行中安装 Git、新任务隔离与旧会话目录保持。

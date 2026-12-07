@@ -1,5 +1,6 @@
 import {Tabs} from '@base-ui/react/tabs';
 import {DeviceInvite} from './DeviceInvite';
+import {DeviceGit} from './DeviceGit';
 import {DeviceExecution} from './DeviceExecution';
 import React,{useEffect,useState} from 'react';
 import {Laptop,Monitor,Plus,RefreshCw} from 'lucide-react';
@@ -54,7 +55,7 @@ export function DevicesPage({api,appearance}:{api:WorkspaceApi;appearance:Appear
   }
   const selected=peers.find(p=>p.host_id===hostId);
   return <div className="settings-page-content">
-    <header className="settings-page-heading"><h1>{tr('Devices','设备')}</h1><div className="settings-row-actions"><button type="button" className="settings-button" disabled={busy} aria-label={tr('Refresh devices','刷新设备')} onClick={()=>setRevision(v=>v+1)}><RefreshCw size={16}/></button><button type="button" className="settings-button settings-primary" disabled={busy} onClick={()=>setPairing(v=>!v)}><Plus size={16}/>{tr('Pair device','配对设备')}</button></div></header>
+    <header className="settings-page-heading device-page-heading"><h1>{tr('Devices','设备')}</h1><div className="settings-row-actions"><button type="button" className="settings-button" disabled={busy} aria-label={tr('Refresh devices','刷新设备')} onClick={()=>setRevision(v=>v+1)}><RefreshCw size={16}/></button><button type="button" className="settings-button settings-primary" disabled={busy} onClick={()=>setPairing(v=>!v)}><Plus size={16}/>{tr('Pair device','配对设备')}</button></div></header>
     {pairing&&<Tabs.Root className="settings-pair-panel" value={pairTab} onValueChange={value=>{if(!busy)setPairTab(String(value))}}><Tabs.List className="project-settings-tabs" aria-label={tr('Pair device','配对设备')}><Tabs.Tab value="connect">{tr('Connect','连接')}</Tabs.Tab><Tabs.Tab value="invite">{tr('Invite','邀请')}</Tabs.Tab><Tabs.Tab value="ssh">SSH</Tabs.Tab></Tabs.List>
       <Tabs.Panel value="ssh">
         <form className="settings-form ssh-pair-form" aria-label={tr('Connect via SSH','通过 SSH 连接')} onSubmit={connectSsh} aria-busy={busy}>
@@ -73,6 +74,7 @@ export function DevicesPage({api,appearance}:{api:WorkspaceApi;appearance:Appear
     {selected&&<button type="button" disabled={busy} className="settings-button" onClick={()=>void perform(async()=>{await api('removePeer',{id:hostId});setHostId('')})}>{tr('Unpair device','解除配对')}</button>}
     {!hostId&&devices.length>0&&<section className="settings-section"><h3>{tr('Authorized devices','已授权设备')}</h3><div className="settings-list">{devices.map(device=><div className="settings-row" key={device.id}><Monitor size={20}/><strong className="settings-identity">{device.name}</strong><button type="button" className="settings-button" disabled={busy} onClick={()=>void perform(async()=>{await api('revokeDevice',{id:device.id})})}>{tr('Revoke access','撤销授权')}</button></div>)}</div></section>}
 
+    <DeviceGit key={'git-'+hostId} api={api} hostId={hostId} zh={zh}/>
     <DeviceExecution key={hostId} api={api} hostId={hostId} zh={zh}/>
     {notice&&<p role="status" className="settings-status">{notice}</p>}{error&&<p role="alert" className="settings-error">{error}</p>}
   </div>;

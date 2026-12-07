@@ -53,6 +53,7 @@ function installFeishuMenu() {
     pairingEndpoints:()=>['/v1/pairing/endpoints'],
     savePairingEndpoints:body=>['/v1/pairing/endpoints','PUT',body],
     pairingInvite:()=>['/v1/pairing/invites','POST',{}],
+    gitStatus:()=>['/v1/git'],
     radarScanners:()=>['/v1/radar/scanners'],
     updateRadarScanner:({channel,concurrency})=>['/v1/radar/scanners/'+segment(channel),'PATCH',{concurrency}],
     reorderAccounts:({ids})=>['/v1/device/codex-accounts','PUT',{ids}],

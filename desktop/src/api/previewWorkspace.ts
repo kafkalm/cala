@@ -45,6 +45,7 @@ export async function previewWorkspace<T>(action:string, raw?:unknown):Promise<T
     case 'pairingEndpoints': return (data.pairing||{local_url:'http://192.168.1.10:4318',remote_url:null}) as T;
     case 'savePairingEndpoints': data.pairing={local_url:args.local_url,remote_url:args.remote_url};break;
     case 'pairingInvite': return {expires_at:Math.floor(Date.now()/1000)+300,qr_payload:{version:1,host_id:'preview-only',...data.pairing,code:'DEMO-NOT-A-REAL-INVITATION'}} as T;
+    case 'gitStatus': return {installed:false,platform:'macos',demo:true} as T;
     case 'radarScanners': return {scanners:data.scannerSettings||[{channel:'github',concurrency:2},{channel:'gmail',concurrency:1},{channel:'reddit',concurrency:2}]} as T;
     case 'updateRadarScanner': {data.scannerSettings??=[{channel:'github',concurrency:2},{channel:'gmail',concurrency:1},{channel:'reddit',concurrency:2}];const row=data.scannerSettings.find(s=>s.channel===args.channel)!;row.concurrency=args.concurrency;result=row;break;}
     case 'reorderAccounts': {const rows=await previewWorkspace<any[]>('codexAccounts');data.codex=args.ids.map((id:string)=>rows.find(a=>a.id===id));break;}

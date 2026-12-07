@@ -110,7 +110,8 @@ pub(super) fn supported(method: &Method, path: &str) -> bool {
     match *method {
         Method::GET => matches!(
             parts.as_slice(),
-            ["snapshot"
+            ["git"
+                | "snapshot"
                 | "orchestrations"
                 | "events"
                 | "providers"
