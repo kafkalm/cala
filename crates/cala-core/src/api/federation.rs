@@ -177,7 +177,11 @@ async fn collect(app: Arc<App>, read: Read, owner: Option<&str>) -> anyhow::Resu
                     .cloned();
                 let stale = cached.as_ref().is_none_or(|v| v["stale"] == true);
                 return HostRead {
-                    peer: info,
+                    // Refresh can change connection state; keep it consistent with the snapshot.
+                    peer: cached
+                        .as_ref()
+                        .map(|v| v["peer"].clone())
+                        .unwrap_or_else(|| peer.info()),
                     data,
                     stale,
                     error: stale.then(|| "Snapshot unavailable or stale".into()),
