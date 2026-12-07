@@ -235,9 +235,11 @@ pub(super) async fn create_space(
     }
     let name = body.name.as_deref().unwrap_or("").trim();
     required(name)?;
-    Ok(Json(json!(app
-        .db
-        .create_space(name, body.icon.as_deref().unwrap_or(""))?)))
+    Ok(Json(json!(
+        app.db
+            .create_space(name, body.icon.as_deref().unwrap_or(""), &app.worktrees)
+            .await?
+    )))
 }
 pub(super) async fn update_space(
     State(app): State<Arc<App>>,

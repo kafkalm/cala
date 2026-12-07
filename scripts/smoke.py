@@ -96,6 +96,10 @@ with tempfile.TemporaryDirectory(prefix='cala-test-') as tmp:
 
     try:
         start()
+        def git_at(directory,*args):
+            return subprocess.check_output(['git','-C',str(directory),*args],text=True).strip()
+        assert git_at(data/'inspiration','rev-list','--count','HEAD')=='1'
+        assert not (data/'worktrees').exists()
         invites = '/v1/pairing/invites'
         claims = '/v1/pairing/claim'
         endpoints = {'local_url':base, 'remote_url':'https://mini.example.org'}
@@ -322,6 +326,12 @@ with tempfile.TemporaryDirectory(prefix='cala-test-') as tmp:
         assert request('/v1/tasks/'+interrupted)['status']=='interrupted'
         space = request('/v1/spaces', {'name':'Studio'})
         sid = space['id']
+        inspiration=data/'spaces'/sid/'inspiration'
+        assert git_at(inspiration,'rev-list','--count','HEAD')=='1'
+        initial_head=git_at(inspiration,'rev-parse','HEAD')
+        (inspiration/'notes.txt').write_text('pending inspiration')
+        idea=request('/v1/topics',{'project_id':space['inspiration_id'],'title':'Only save an idea'})
+        assert idea['worktree'] is True and not (data/'worktrees'/idea['id']).exists()
         project = request('/v1/projects', {'name':'Tools','space_id':sid})
         topic = request('/v1/topics', {'project_id':project['id'],'title':'Build'})
         assert Path(project['workdir']).is_dir()
@@ -340,6 +350,8 @@ with tempfile.TemporaryDirectory(prefix='cala-test-') as tmp:
         assert created['session']['agent']=='claude'
         stop()
         start()
+        assert git_at(inspiration,'rev-parse','HEAD')==initial_head
+        assert git_at(inspiration,'status','--porcelain')=='?? notes.txt'
         saved = next(s for s in request('/v1/spaces') if s['id']==sid)
         assert saved['name']=='工作' and saved['inspiration_id']==space['inspiration_id']
         scoped = request('/v1/spaces/'+sid+'/snapshot')

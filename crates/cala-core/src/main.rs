@@ -57,7 +57,7 @@ async fn main() -> Result<()> {
         return worker_tool::relay().await;
     }
     let _ = tokio_rustls::rustls::crypto::ring::default_provider().install_default();
-    let (app, lock) = config::load()?;
+    let (app, lock) = config::load().await?;
     let router = api::router(app.clone());
     let addr = std::env::var("CALA_LISTEN").unwrap_or_else(|_| "127.0.0.1:4318".into());
     let listener = tokio::net::TcpListener::bind(&addr).await?;
