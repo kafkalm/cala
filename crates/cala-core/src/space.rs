@@ -50,12 +50,15 @@ impl Db {
         })?;
         Ok(rows.collect::<rusqlite::Result<_>>()?)
     }
-    pub(crate) fn create_space(&self, name: &str, icon: &str) -> Result<Space> {
-        let mut conn = self.0.lock().unwrap();
-        let tx = conn.transaction()?;
+    pub(crate) async fn create_space(
+        &self,
+        name: &str,
+        icon: &str,
+        worktrees: &crate::worktree::Worktrees,
+    ) -> Result<Space> {
         let id = Uuid::new_v4().to_string();
         let inspiration_id = Uuid::new_v4().to_string();
-        let root: String = tx.query_row(
+        let root: String = self.0.lock().unwrap().query_row(
             "SELECT workdir FROM projects WHERE id='inspiration'",
             [],
             |r| r.get(0),
@@ -65,6 +68,9 @@ impl Db {
             .join(&id)
             .join("inspiration");
         std::fs::create_dir_all(&dir)?;
+        worktrees.ensure_project(&dir).await?;
+        let mut conn = self.0.lock().unwrap();
+        let tx = conn.transaction()?;
         tx.execute(
             "INSERT INTO projects(id,name,workdir,default_worktree) VALUES (?1,'Inspiration',?2,1)",
             params![inspiration_id, dir.to_string_lossy()],

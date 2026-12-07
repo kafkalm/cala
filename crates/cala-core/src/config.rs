@@ -1,5 +1,5 @@
 use super::*;
-pub fn load() -> Result<(Arc<App>, std::fs::File)> {
+pub async fn load() -> Result<(Arc<App>, std::fs::File)> {
     let data = cala_core::data_dir()?;
     fs::create_dir_all(&data)?;
     let data = data.canonicalize()?;
@@ -39,6 +39,20 @@ pub fn load() -> Result<(Arc<App>, std::fs::File)> {
     );
     fs::create_dir_all(data.join("inspiration"))?;
     let db = Db::open(&data.join("cala.sqlite"), &data.join("inspiration"))?;
+    let worktrees = worktree::Worktrees::default();
+    let inspiration_dirs = {
+        let conn = db.0.lock().unwrap();
+        let mut query = conn
+            .prepare("SELECT p.workdir FROM projects p JOIN spaces s ON s.inspiration_id=p.id")?;
+        let rows = query.query_map([], |row| row.get::<_, String>(0))?;
+        rows.collect::<rusqlite::Result<Vec<_>>>()?
+    };
+    for directory in inspiration_dirs {
+        fs::create_dir_all(&directory)?;
+        worktrees
+            .ensure_project(std::path::Path::new(&directory))
+            .await?;
+    }
     db.recover_peer_operations()?;
     db.tasks().recover()?;
     let (shutdown, _) = watch::channel(false);
@@ -61,7 +75,7 @@ pub fn load() -> Result<(Arc<App>, std::fs::File)> {
         shutdown,
         topic_start: Default::default(),
         sessions: Default::default(),
-        worktrees: Default::default(),
+        worktrees,
         worktree_retention_days: std::env::var("CALA_WORKTREE_RETENTION_DAYS")
             .unwrap_or_else(|_| "7".into())
             .parse()

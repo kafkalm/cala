@@ -156,3 +156,5 @@ Core 统一投影 Radar 与直接群聊来源，按目标合并反馈；展开�
 验收：68 项 Core 测试通过，1 项需登录的 agy 测试保持忽略；17 项前端数据/连接器测试通过，TypeScript 与共享构建通过。真实 Electron + 两个隔离且配对的 Core 验证来源读取、原文、手动增删、外链目标和关闭；手机凭据能读远端正文，通用远端写入仍受原权限约束。Web 验证分组反馈、空状态菜单、增删、Escape 焦点归还、390px 面板与深色。未使用真实飞书/Slack 账号发送消息，连接器 permalink 行为通过模拟测试验证。
 
 截图：[桌面实际界面](proposals/topic-sources/implemented-desktop.png)、[手机宽度](proposals/topic-sources/implemented-mobile.png)。交互参考 modern-web-guidance 的 hovercard 原则 “Only use hovercards to provide supplemental information”；必要的原文与操作采用显式点击浮层。
+
+2026-12-07 补充：Inspiration 与普通项目统一在目录创建时初始化 Git。Core 启动补齐已有 Space 的 Inspiration；保存灵感不创建 Worktree，首次执行才创建。已有仓库的未提交改动保留。

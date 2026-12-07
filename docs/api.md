@@ -57,6 +57,8 @@ Except for host identification at `GET /v1/pairing/host` and the one-time exchan
 
 Topic 的 `status` 由执行机 Core 计算。桌面、Web、CLI 和 Connector 读取同一字段。已归档为 `archived`，`archived_at` 为 Unix 毫秒。未归档时，任一 Task 等审批、等回复、失败或中断，对应 `needs_you`；至少有一个 Task 且全部完成，对应 `done`；其余为 `working`，包括草稿。恢复归档后立即按当前 Task 状态计算。归档时保留正在执行的任务和 worktree。
 
+Inspiration 与普通项目统一在目录创建时初始化 Git 并建立首个基线提交。默认 Space 在 Core 启动、其他 Space 在创建接口返回前完成初始化；已有 Space 的 Inspiration 在启动时补齐。保存 Topic 不创建 Worktree，首次执行才创建；已有提交的仓库不会自动提交后续改动。
+
 Project 默认 Agent 为 `codex`。新 Topic 始终启用 Worktree，无需开关；旧客户端提交的 `worktree` / `default_worktree` 选项不再改变该行为。`default_worktree` 响应字段保留为 true 以兼容旧客户端。同一执行机上该 Topic 的所有 Task 和指挥官共享 `CALA_DATA_DIR/worktrees/<topic-id>`，首次执行创建分支 `cala/<topic-id>`。升级保留历史 Topic 的隔离状态和 Session 工作目录；新 Topic 无论项目旧设置如何都使用隔离目录。
 
 执行机在 Core 启动时检查一次，以后每小时检查。Topic 为 `done` 或 `archived` 且连续 **7 天**没有工作活动时，回收干净的工作目录，保留本地分支 `cala/<topic-id>`。可在执行机设置 `CALA_WORKTREE_RETENTION_DAYS`（正整数，默认 7）。归档或恢复、Task 启停或配置变更，以及该 checkout 最近的 Git reflog 操作均计入保留期；查看看板和会话历史不计入。仍有排队、运行或等待用户的 Task 时跳过。已修改、暂存、未跟踪或被 Git 忽略的文件也会阻止自动清理。回收不强制解锁或删除 worktree。再次执行该 Topic 的 Task 会检出原分支；已有 Session 继续沿用原身份。 历史文件预览同样从保留的分支恢复目录。若有人手动切换了现存目录的分支，后端会提示切回原分支，再允许继续执行或预览。Git lock、未完成的 merge/rebase 等操作也会跳过回收。分支不自动删除，避免丢失尚未合并的成果。
