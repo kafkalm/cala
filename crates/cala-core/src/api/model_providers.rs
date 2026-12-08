@@ -491,6 +491,81 @@ pub(super) async fn remove(State(app): State<Arc<App>>, Path(id): Path<String>) 
     Ok(Json(json!({})))
 }
 
+pub(super) async fn sources() -> ApiResult {
+    Ok(Json(crate::model_gateway::sources()))
+}
+
+fn subscription_account<'a>(
+    app: &App,
+    id: &'a str,
+) -> Result<(&'static crate::subscriptions::Remote, &'a str), ApiError> {
+    let (source, a) = crate::subscriptions::pinned(id).ok_or_else(|| {
+        ApiError(
+            StatusCode::BAD_REQUEST,
+            "Expected subscription account".into(),
+        )
+    })?;
+    let remote = source
+        .remote
+        .as_ref()
+        .ok_or_else(|| ApiError(StatusCode::BAD_REQUEST, "Native login only".into()))?;
+    let exists: bool = app
+        .db
+        .0
+        .lock()
+        .unwrap()
+        .query_row(
+            "SELECT EXISTS(SELECT 1 FROM subscription_accounts WHERE id=? AND source=?)",
+            [a, source.id],
+            |r| r.get(0),
+        )
+        .map_err(anyhow::Error::from)?;
+    if !exists {
+        return Err(ApiError(StatusCode::NOT_FOUND, "Unknown account".into()));
+    }
+    Ok((remote, a))
+}
+pub(super) async fn subscription_status(
+    State(app): State<Arc<App>>,
+    Path(id): Path<String>,
+) -> ApiResult {
+    let (remote, account) = subscription_account(&app, &id)?;
+    let ready = (remote.authorized)(&app, account);
+    let mut children = app.codex_logins.lock().unwrap();
+    let status = children
+        .get_mut(&format!("siwc:{account}"))
+        .map(|c| match c.try_wait() {
+            Ok(None) => "pending",
+            Ok(Some(s)) if s.success() => "complete",
+            _ => "failed",
+        });
+    Ok(Json(
+        json!({"provider_id":id,"authorized":ready,"login":status}),
+    ))
+}
+pub(super) async fn subscription_login(
+    State(app): State<Arc<App>>,
+    Path(id): Path<String>,
+) -> ApiResult {
+    let (remote, account) = subscription_account(&app, &id)?;
+    let mut children = app.codex_logins.lock().unwrap();
+    let key = format!("siwc:{account}");
+    if let Some(c) = children.get_mut(&key) {
+        if c.try_wait().map_err(anyhow::Error::from)?.is_none() {
+            return Ok(Json(json!({"started":true})));
+        }
+    }
+    let child = (remote.authorize)(&app, account)
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .kill_on_drop(true)
+        .spawn()
+        .map_err(anyhow::Error::from)?;
+    children.insert(key, child);
+    Ok(Json(json!({"started":true})))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -617,79 +692,4 @@ mod tests {
         );
         server.abort();
     }
-}
-
-pub(super) async fn sources() -> ApiResult {
-    Ok(Json(crate::model_gateway::sources()))
-}
-
-fn subscription_account<'a>(
-    app: &App,
-    id: &'a str,
-) -> Result<(&'static crate::subscriptions::Remote, &'a str), ApiError> {
-    let (source, a) = crate::subscriptions::pinned(id).ok_or_else(|| {
-        ApiError(
-            StatusCode::BAD_REQUEST,
-            "Expected subscription account".into(),
-        )
-    })?;
-    let remote = source
-        .remote
-        .as_ref()
-        .ok_or_else(|| ApiError(StatusCode::BAD_REQUEST, "Native login only".into()))?;
-    let exists: bool = app
-        .db
-        .0
-        .lock()
-        .unwrap()
-        .query_row(
-            "SELECT EXISTS(SELECT 1 FROM subscription_accounts WHERE id=? AND source=?)",
-            [a, source.id],
-            |r| r.get(0),
-        )
-        .map_err(anyhow::Error::from)?;
-    if !exists {
-        return Err(ApiError(StatusCode::NOT_FOUND, "Unknown account".into()));
-    }
-    Ok((remote, a))
-}
-pub(super) async fn subscription_status(
-    State(app): State<Arc<App>>,
-    Path(id): Path<String>,
-) -> ApiResult {
-    let (remote, account) = subscription_account(&app, &id)?;
-    let ready = (remote.authorized)(&app, account);
-    let mut children = app.codex_logins.lock().unwrap();
-    let status = children
-        .get_mut(&format!("siwc:{account}"))
-        .map(|c| match c.try_wait() {
-            Ok(None) => "pending",
-            Ok(Some(s)) if s.success() => "complete",
-            _ => "failed",
-        });
-    Ok(Json(
-        json!({"provider_id":id,"authorized":ready,"login":status}),
-    ))
-}
-pub(super) async fn subscription_login(
-    State(app): State<Arc<App>>,
-    Path(id): Path<String>,
-) -> ApiResult {
-    let (remote, account) = subscription_account(&app, &id)?;
-    let mut children = app.codex_logins.lock().unwrap();
-    let key = format!("siwc:{account}");
-    if let Some(c) = children.get_mut(&key) {
-        if c.try_wait().map_err(anyhow::Error::from)?.is_none() {
-            return Ok(Json(json!({"started":true})));
-        }
-    }
-    let child = (remote.authorize)(&app, account)
-        .stdin(std::process::Stdio::null())
-        .stdout(std::process::Stdio::null())
-        .stderr(std::process::Stdio::null())
-        .kill_on_drop(true)
-        .spawn()
-        .map_err(anyhow::Error::from)?;
-    children.insert(key, child);
-    Ok(Json(json!({"started":true})))
 }

@@ -450,7 +450,7 @@ async fn serve(
                     },
                     action=>session.control(action).await,
                 };
-                if is_start && gateway.is_none() && service.is_none() && result.as_ref().is_err_and(|e|quota_rejection(e)){
+                if is_start && gateway.is_none() && service.is_none() && result.as_ref().is_err_and(quota_rejection){
                     if let Some(reply)=control.reply{let _=reply.send(Ok(json!({"limited":true})));}
                     if let Some(work)=session.usage_limit(exhausted).await?{return Ok(work)}
                     continue;

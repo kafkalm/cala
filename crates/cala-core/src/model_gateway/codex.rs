@@ -188,128 +188,6 @@ impl Gateway {
         .await
     }
 }
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use futures_util::{stream, StreamExt};
-    use std::{convert::Infallible, time::Duration};
-
-    #[test]
-    fn reopened_pool_prefers_saved_account_then_configured_order() -> Result<()> {
-        let db = rusqlite::Connection::open_in_memory()?;
-        db.execute_batch("CREATE TABLE task_accounts(task_id TEXT, account TEXT); INSERT INTO task_accounts VALUES('task','B')")?;
-        let mut accounts = ["A", "B", "C"].map(String::from);
-        prefer_task_account(&db, "task", &mut accounts)?;
-        assert_eq!(accounts, ["B", "A", "C"]);
-        let mut available = ["A", "C"].map(String::from);
-        prefer_task_account(&db, "task", &mut available)?;
-        assert_eq!(available, ["A", "C"]);
-        Ok(())
-    }
-
-    #[tokio::test]
-    async fn transport_replaces_identity_preserves_stream_and_cancels() {
-        let listener = tokio::net::TcpListener::bind(("127.0.0.1", 0))
-            .await
-            .unwrap();
-        let url = format!("http://{}/responses", listener.local_addr().unwrap());
-        let router = Router::new().route(
-            "/responses",
-            post(|headers: HeaderMap, body: Bytes| async move {
-                assert_eq!(headers["authorization"], "Bearer upstream-access");
-                assert!(!headers.contains_key("chatgpt-account-id"));
-
-                assert!(!headers.contains_key("cookie"));
-                assert_eq!(&body[..], b"compressed request bytes");
-                let chunks = stream::once(async {
-                    Ok::<_, Infallible>(Bytes::from_static(b"data: first\n\n"))
-                })
-                .chain(stream::pending());
-                Response::builder()
-                    .header("content-type", "text/event-stream")
-                    .body(Body::from_stream(chunks))
-                    .unwrap()
-            }),
-        );
-        let server = tokio::spawn(async move { axum::serve(listener, router).await.unwrap() });
-        let mut headers = HeaderMap::new();
-        for (name, value) in [
-            ("authorization", "Bearer local-capability"),
-            ("chatgpt-account-id", "cala"),
-            ("content-encoding", "zstd"),
-            ("session-id", "session-a"),
-            ("cookie", "never-forward"),
-        ] {
-            headers.insert(
-                axum::http::HeaderName::from_static(name),
-                value.parse().unwrap(),
-            );
-        }
-        let upstream = send(
-            &reqwest::Client::new(),
-            &url,
-            "upstream-access",
-            Bytes::from_static(b"compressed request bytes"),
-        )
-        .await
-        .unwrap();
-        let (lifetime, receiver) = tokio::sync::watch::channel(());
-        let response = stream_response(upstream, receiver).unwrap();
-        assert_eq!(response.headers()["content-type"], "text/event-stream");
-        let mut body = response.into_body().into_data_stream();
-        let first = tokio::time::timeout(Duration::from_secs(2), body.next())
-            .await
-            .unwrap()
-            .unwrap()
-            .unwrap();
-        assert_eq!(&first[..], b"data: first\n\n");
-        drop(lifetime);
-        assert!(tokio::time::timeout(Duration::from_secs(2), body.next())
-            .await
-            .unwrap()
-            .is_none());
-        server.abort();
-    }
-
-    #[tokio::test]
-    async fn transport_preserves_upstream_errors_and_retry_after() {
-        let listener = tokio::net::TcpListener::bind(("127.0.0.1", 0))
-            .await
-            .unwrap();
-        let url = format!("http://{}/responses", listener.local_addr().unwrap());
-        let server = tokio::spawn(async move {
-            axum::serve(
-                listener,
-                Router::new().route(
-                    "/responses",
-                    post(|| async {
-                        (
-                            StatusCode::TOO_MANY_REQUESTS,
-                            [("retry-after", "30")],
-                            "quota exceeded",
-                        )
-                    }),
-                ),
-            )
-            .await
-            .unwrap();
-        });
-        let upstream = send(&reqwest::Client::new(), &url, "access", Bytes::new())
-            .await
-            .unwrap();
-        let (_lifetime, receiver) = tokio::sync::watch::channel(());
-        let response = stream_response(upstream, receiver).unwrap();
-        assert_eq!(response.status(), StatusCode::TOO_MANY_REQUESTS);
-        assert_eq!(response.headers()["retry-after"], "30");
-        assert_eq!(
-            &axum::body::to_bytes(response.into_body(), 100)
-                .await
-                .unwrap()[..],
-            b"quota exceeded"
-        );
-        server.abort();
-    }
-}
 
 fn prefer_task_account(
     db: &rusqlite::Connection,
@@ -461,5 +339,127 @@ impl Gateway {
         .await?;
         gateway.quota_wait = Some(waiting);
         Ok(gateway)
+    }
+}
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use futures_util::{stream, StreamExt};
+    use std::{convert::Infallible, time::Duration};
+
+    #[test]
+    fn reopened_pool_prefers_saved_account_then_configured_order() -> Result<()> {
+        let db = rusqlite::Connection::open_in_memory()?;
+        db.execute_batch("CREATE TABLE task_accounts(task_id TEXT, account TEXT); INSERT INTO task_accounts VALUES('task','B')")?;
+        let mut accounts = ["A", "B", "C"].map(String::from);
+        prefer_task_account(&db, "task", &mut accounts)?;
+        assert_eq!(accounts, ["B", "A", "C"]);
+        let mut available = ["A", "C"].map(String::from);
+        prefer_task_account(&db, "task", &mut available)?;
+        assert_eq!(available, ["A", "C"]);
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn transport_replaces_identity_preserves_stream_and_cancels() {
+        let listener = tokio::net::TcpListener::bind(("127.0.0.1", 0))
+            .await
+            .unwrap();
+        let url = format!("http://{}/responses", listener.local_addr().unwrap());
+        let router = Router::new().route(
+            "/responses",
+            post(|headers: HeaderMap, body: Bytes| async move {
+                assert_eq!(headers["authorization"], "Bearer upstream-access");
+                assert!(!headers.contains_key("chatgpt-account-id"));
+
+                assert!(!headers.contains_key("cookie"));
+                assert_eq!(&body[..], b"compressed request bytes");
+                let chunks = stream::once(async {
+                    Ok::<_, Infallible>(Bytes::from_static(b"data: first\n\n"))
+                })
+                .chain(stream::pending());
+                Response::builder()
+                    .header("content-type", "text/event-stream")
+                    .body(Body::from_stream(chunks))
+                    .unwrap()
+            }),
+        );
+        let server = tokio::spawn(async move { axum::serve(listener, router).await.unwrap() });
+        let mut headers = HeaderMap::new();
+        for (name, value) in [
+            ("authorization", "Bearer local-capability"),
+            ("chatgpt-account-id", "cala"),
+            ("content-encoding", "zstd"),
+            ("session-id", "session-a"),
+            ("cookie", "never-forward"),
+        ] {
+            headers.insert(
+                axum::http::HeaderName::from_static(name),
+                value.parse().unwrap(),
+            );
+        }
+        let upstream = send(
+            &reqwest::Client::new(),
+            &url,
+            "upstream-access",
+            Bytes::from_static(b"compressed request bytes"),
+        )
+        .await
+        .unwrap();
+        let (lifetime, receiver) = tokio::sync::watch::channel(());
+        let response = stream_response(upstream, receiver).unwrap();
+        assert_eq!(response.headers()["content-type"], "text/event-stream");
+        let mut body = response.into_body().into_data_stream();
+        let first = tokio::time::timeout(Duration::from_secs(2), body.next())
+            .await
+            .unwrap()
+            .unwrap()
+            .unwrap();
+        assert_eq!(&first[..], b"data: first\n\n");
+        drop(lifetime);
+        assert!(tokio::time::timeout(Duration::from_secs(2), body.next())
+            .await
+            .unwrap()
+            .is_none());
+        server.abort();
+    }
+
+    #[tokio::test]
+    async fn transport_preserves_upstream_errors_and_retry_after() {
+        let listener = tokio::net::TcpListener::bind(("127.0.0.1", 0))
+            .await
+            .unwrap();
+        let url = format!("http://{}/responses", listener.local_addr().unwrap());
+        let server = tokio::spawn(async move {
+            axum::serve(
+                listener,
+                Router::new().route(
+                    "/responses",
+                    post(|| async {
+                        (
+                            StatusCode::TOO_MANY_REQUESTS,
+                            [("retry-after", "30")],
+                            "quota exceeded",
+                        )
+                    }),
+                ),
+            )
+            .await
+            .unwrap();
+        });
+        let upstream = send(&reqwest::Client::new(), &url, "access", Bytes::new())
+            .await
+            .unwrap();
+        let (_lifetime, receiver) = tokio::sync::watch::channel(());
+        let response = stream_response(upstream, receiver).unwrap();
+        assert_eq!(response.status(), StatusCode::TOO_MANY_REQUESTS);
+        assert_eq!(response.headers()["retry-after"], "30");
+        assert_eq!(
+            &axum::body::to_bytes(response.into_body(), 100)
+                .await
+                .unwrap()[..],
+            b"quota exceeded"
+        );
+        server.abort();
     }
 }

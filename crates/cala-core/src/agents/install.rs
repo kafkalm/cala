@@ -47,9 +47,8 @@ fn executable(path: &Path) -> bool {
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;
-        return path
-            .metadata()
-            .is_ok_and(|m| m.permissions().mode() & 0o111 != 0);
+        path.metadata()
+            .is_ok_and(|m| m.permissions().mode() & 0o111 != 0)
     }
     #[cfg(not(unix))]
     {
@@ -226,11 +225,9 @@ async fn run(app: &App, kind: AgentKind) -> Result<()> {
     Ok(())
 }
 pub async fn log(kind: AgentKind) -> Result<String> {
-    Ok(
-        tokio::fs::read_to_string(directory(kind).join("install.log"))
-            .await
-            .context("No installation log on this device")?,
-    )
+    tokio::fs::read_to_string(directory(kind).join("install.log"))
+        .await
+        .context("No installation log on this device")
 }
 pub async fn set_path(kind: AgentKind, path: &str) -> Result<()> {
     let dir = directory(kind);

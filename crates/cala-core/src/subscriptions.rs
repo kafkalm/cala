@@ -5,16 +5,17 @@ use futures_util::future::BoxFuture;
 use serde_json::Value;
 use std::sync::Arc;
 
+type StartGateway =
+    for<'a> fn(Arc<App>, &'a str, AgentKind, Option<&'a str>) -> BoxFuture<'a, Result<Gateway>>;
+
 pub(crate) struct Remote {
     pub authorized: fn(&App, &str) -> bool,
     pub authorize: fn(&App, &str) -> tokio::process::Command,
     pub account_models: for<'a> fn(&'a App, &'a str, AgentKind) -> BoxFuture<'a, Result<Value>>,
-    pub account_start:
-        for<'a> fn(Arc<App>, &'a str, AgentKind, Option<&'a str>) -> BoxFuture<'a, Result<Gateway>>,
+    pub account_start: StartGateway,
     pub agents: &'static [AgentKind],
     pub models: for<'a> fn(&'a App, AgentKind) -> BoxFuture<'a, Result<Value>>,
-    pub start:
-        for<'a> fn(Arc<App>, &'a str, AgentKind, Option<&'a str>) -> BoxFuture<'a, Result<Gateway>>,
+    pub start: StartGateway,
 }
 pub(crate) struct Source {
     pub id: &'static str,
