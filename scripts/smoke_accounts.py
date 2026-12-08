@@ -79,8 +79,9 @@ def check(root):
         assert quota['native-opencode']['status']=='unsupported', quota['native-opencode']
         print('PASS: each Codex subscription reads its own independent quota; zero and missing remain distinct')
         providers=api('/v1/providers?agent=codex')['providers']
-        assert {p['id'] for p in providers}=={'native-codex',*('account-'+id for id in accounts)}
-        assert all(p['actions']==['login'] for p in providers if not p['builtin'])
+        assert {p['id'] for p in providers}=={'native-codex','chatgpt-pool',*('account-'+id for id in accounts)}
+        assert all(p['actions']==['login'] for p in providers if p['id'].startswith('account-'))
+        assert next(p for p in providers if p['id']=='chatgpt-pool')['source']=='chatgpt'
         project = api('/v1/projects', {'name':'Accounts','default_model':'fixture-lead'})['id']
         topic = api('/v1/topics', {'title':'Limits','project_id':project})['id']
         policy = '/v1/projects/'+project+'/account'

@@ -11,6 +11,7 @@ import type {WorkspaceApi} from '../topics/AgentPicker';
 import {SpaceSettings,type SettingsSpace} from './SpaceSettings';
 import {ConnectionsPage} from './ConnectionsPage';
 import {DevicesPage} from './DevicesPage';
+import {languageOptions} from '../../ui/LanguageMap';
 import {ChoicePicker} from '../../ui/ChoicePicker';
 import {ProjectSettings} from '../projects/ProjectSettings';
 
@@ -34,7 +35,7 @@ export function WorkspaceSettings({compact,view,setView,appearance,api,space,rel
           <div className="settings-theme-preview"><div><h2>{zh?'主题':'Theme'}</h2><span>{appearance.darkMode?(zh?'深色':'Dark'):(zh?'浅色':'Light')}</span></div><ThemeSwitch appearance={appearance}/></div>
           <label className="settings-theme-system"><span>{zh?'跟随系统':'Follow system'}</span><Switch.Root className="topic-switch" checked={appearance.themeMode==='system'} onCheckedChange={checked=>appearance.setTheme(checked?'system':appearance.darkMode?'dark':'light')}><Switch.Thumb/></Switch.Root></label>
         </section>
-        <ChoicePicker label={zh?'语言':'Language'} value={appearance.locale} onChange={appearance.setLocale} items={[{value:'zh-CN',label:'简体中文',icon:<span aria-hidden="true">🇨🇳</span>},{value:'en',label:'English',icon:<span aria-hidden="true">🇬🇧</span>}]} />
+        <ChoicePicker label={appearance.t('language')} value={appearance.locale} onChange={appearance.setLocale} items={languageOptions.map(l=>({value:l.value,label:l.label,icon:l.flag?<img src={l.flag} alt="" width="20" height="15"/>:<span aria-hidden="true" style={{width:20,flexShrink:0}}/>}))} />
         <ChoicePicker label={zh?'运行中发送':'Send while running'} value={sendMode} onChange={setSendMode} items={[{value:'steer',label:zh?'Steer · 立即补充':'Steer · Send now'},{value:'queue',label:zh?'Queue · 等待本轮结束':'Queue · After this turn'}]} />
       </div>
     </>:current==='SPACE_SETTINGS'?<SpaceSettings key={space.id} {...{space,appearance,api,reload}} openConnections={()=>setView('CONNECTIONS')}/>:(current==='PROJECT_SETTINGS'||current==='PROJECT_RADAR')&&project?<><button className="settings-breadcrumb" onClick={()=>setView('PROJECTS_SETTINGS')}>{zh?'项目':'Projects'}<ChevronRight size={13}/><span>{project.name}</span></button><ProjectSettings initialTab={current==='PROJECT_RADAR'?'radar':'general'} radar={<RadarPage settingsOnly openFindings={()=>setView('RADAR')} allowedFeishuIds={space.feishu_connections} {...{api,hostId,project,zh,openTopic}}/>} key={hostId+project.id} {...{project,appearance,api,hostId}} spaceId={space.id} allowedSlackIds={space.slack_connections??null} allowedFeishuIds={space.feishu_connections??null} onSaved={refresh}/></>:current==='DEVICES'?<DevicesPage {...{appearance,api}}/>:<ConnectionsPage {...{appearance,api,connectFeishu}}/>}

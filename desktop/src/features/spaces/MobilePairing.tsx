@@ -5,7 +5,7 @@ import {nativeMobile,pairMobile} from '../../api/mobileHost';
 import {useAppearance} from '../../useAppearance';
 
 let inviteCode=new URLSearchParams(location.hash.slice(1)).get('code')||'';
-if(location.pathname==='/mobile'&&inviteCode)history.replaceState(null,'',location.pathname);
+if(inviteCode)history.replaceState(null,'',location.pathname);
 
 export function MobilePairing({connected}:{connected:()=>void}){
   const appearance=useAppearance(),zh=appearance.locale==='zh-CN';
@@ -13,7 +13,7 @@ export function MobilePairing({connected}:{connected:()=>void}){
   return <main className="workspace-app mobile-pairing" data-theme={appearance.darkMode?'dark':'light'}>
     <form className="mobile-card settings-form" onSubmit={async e=>{
       e.preventDefault();setBusy(true);setError('');
-      try{await pairMobile(code.trim(),/iPhone/i.test(navigator.userAgent)?'iPhone':'Mobile browser');inviteCode='';connected()}
+      try{await pairMobile(code.trim(),/iPhone/i.test(navigator.userAgent)?'iPhone':'Browser');inviteCode='';connected()}
       catch(e){setError(String(e))}finally{setBusy(false)}
     }}>
       <CalaWordmark/>

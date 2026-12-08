@@ -94,6 +94,12 @@ export function transcript(events:SessionEvent[], task:SessionTask):ChatEntry[]{
           const diffs=(u.content||[]).filter((b:any)=>b.type==='diff');if(diffs.length)put({id:u.toolCallId+'-diff',kind:'diff',text:'',files:diffs.map((b:any)=>({path:b.path,diff:(b.oldText||'').split('\n').map((l:string)=>'-'+l).join('\n')+'\n'+(b.newText||'').split('\n').map((l:string)=>'+'+l).join('\n')}))});
         }
       }
+    }else if(event.kind==='provider.account_switched'){
+      put({id,kind:'activity',title:'ChatGPT',status:'completed',text:`Account switched: ${p.account_name||p.account}`});
+    }else if(event.kind==='provider.quota_wait'){
+      put({id:'gateway-quota-wait',kind:'activity',title:'ChatGPT',status:'running',text:`Waiting for quota · ${new Date(p.retry_at*1000).toLocaleString()}`});
+    }else if(event.kind==='provider.quota_resumed'){
+      const previous=entries.find(e=>e.id==='gateway-quota-wait');if(previous)put({...previous,status:'completed'});
     }else if(event.kind==='completed'){
       for(const entry of entries)if(entry.status==='running')entry.status='completed';
       if(p.summary&&!entries.some(e=>e.kind==='assistant'&&e.text===p.summary))put({id,kind:'assistant',text:p.summary});

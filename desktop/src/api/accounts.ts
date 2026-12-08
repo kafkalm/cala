@@ -1,7 +1,7 @@
-import {previewWorkspace} from './previewWorkspace';
+import {workspaceApi} from './workspace';
 export type Account={id:string;name:string;ready?:boolean;status?:{running:boolean}};
 export function accountApi<T>(op:string,args?:unknown):Promise<T>{
-  return window.calaSpaces?window.calaSpaces<T>(op,args):previewWorkspace<T>(op,args);
+  return workspaceApi<T>(op,args);
 }
 
 export async function connections(){

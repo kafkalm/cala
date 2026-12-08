@@ -6,3 +6,6 @@ contextBridge.exposeInMainWorld('calaWorkspace', {pickDirectory: () => ipcRender
 contextBridge.exposeInMainWorld('calaSpaces',(op,args)=>ipcRenderer.invoke('cala:spaces',op,args));
 
 contextBridge.exposeInMainWorld('calaBrowser',true);
+
+contextBridge.exposeInMainWorld('calaSetup',action=>ipcRenderer.invoke('cala:setup',action));
+ipcRenderer.on('cala:open-setup',()=>window.dispatchEvent(new Event('cala-open-setup')));

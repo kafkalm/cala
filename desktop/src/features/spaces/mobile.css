@@ -37,8 +37,6 @@
 .cala-mobile-header .agent-picker-trigger span {overflow:hidden;text-overflow:ellipsis}
 .mobile-icon {display:grid;place-items:center;flex:none;min-width:44px;min-height:44px;border-radius:12px}
 .mobile-settings {margin-inline-start:auto;color:var(--text-secondary)}
-.mobile-demo {margin-inline-start:auto;color:var(--text-secondary);font-size:.64rem;text-align:end}
-.mobile-demo+.mobile-settings {margin-inline-start:0}
 .cala-mobile-list {
   overflow:auto;overscroll-behavior:contain;scrollbar-width:none;
   padding:16px 4px 14px;
@@ -157,7 +155,6 @@
 .cala-mobile-header .board-context {margin:0 0 0 auto;padding:0;min-height:0;border:0;background:transparent;box-shadow:none;flex:none}
 .cala-mobile-header .board-context h1 {display:none}
 .cala-mobile-header .board-context-menu {width:44px;height:44px;justify-content:center}
-.cala-mobile-header .mobile-demo+.board-context {margin-inline-start:0}
 .cala-mobile-header .agent-picker-trigger {background:var(--glass-panel);border-color:var(--edge);box-shadow:inset 0 1px var(--edge)}
 .mobile-session-heading .session-back:last-of-type {justify-self:end}
 .mobile-session-heading .session-status[data-status=needs_input],

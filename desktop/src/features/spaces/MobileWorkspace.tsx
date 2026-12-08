@@ -12,9 +12,9 @@ export type MobileTab='attention'|'projects';
 type Project={id:string;name:string;attention:number;working:number};
 export type MobilePending=PendingTask & {project:string;requestTitle?:string;requestId?:string};
 
-export function MobileWorkspaceHeader({appearance,space,spaces,select,project,projects,openProject,back,settings,projectActions,demo,navigation}:{
+export function MobileWorkspaceHeader({appearance,space,spaces,select,project,projects,openProject,back,settings,projectActions,navigation}:{
   navigation?:React.ReactNode;appearance:Appearance;space:string;spaces:{id:string;name:string;icon?:string}[];select:(id:string)=>void;
-  project?:Project;projects:Project[];openProject:(id:string)=>void;back:()=>void;settings:()=>void;projectActions?:React.ReactNode;demo:boolean;
+  project?:Project;projects:Project[];openProject:(id:string)=>void;back:()=>void;settings:()=>void;projectActions?:React.ReactNode;
 }){
   const zh=appearance.locale==='zh-CN';
   return <header className="cala-mobile-header">
@@ -29,7 +29,6 @@ export function MobileWorkspaceHeader({appearance,space,spaces,select,project,pr
       <ChoicePicker hideLabel label="Space" value={space} onChange={select}
         items={spaces.map(s=>({value:s.id,label:s.name,icon:s.icon?<span aria-hidden="true">{s.icon}</span>:undefined}))}/>
     </>}
-    {demo&&<span className="mobile-demo">{appearance.t('chatDemoMode')}</span>}
     {projectActions||<button className="mobile-icon mobile-settings" aria-label={zh?'设置':'Settings'} onClick={settings}><Settings2 size={18}/></button>}
   </header>;
 }

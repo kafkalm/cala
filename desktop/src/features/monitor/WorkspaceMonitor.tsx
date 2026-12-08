@@ -24,7 +24,7 @@ function initialMetrics(): Metric[] {
   try {
     const saved = JSON.parse(localStorage.getItem(storageKey) ?? 'null');
     if (Array.isArray(saved)) return metrics.filter(key => saved.includes(key));
-  } catch { /* File previews may restrict storage. */ }
+  } catch { /* Storage may be unavailable. */ }
   return metrics.slice(0, 3);
 }
 
