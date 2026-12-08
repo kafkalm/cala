@@ -107,7 +107,7 @@ with tempfile.TemporaryDirectory(prefix='cala-test-') as tmp:
         request(invites, dict(endpoints, remote_url='http://mini.example.org'), status=400)
         code = request(invites, endpoints)['qr_payload']['code']
         with sqlite3.connect(data/'cala.sqlite') as db:
-            db.execute("UPDATE pairing_invites SET expires_at=unixepoch()-1")
+            db.execute("UPDATE pairing_invites SET expires_at=?", (int(time.time()) - 1,))
         request(claims, {'code':code,'device_name':'Phone'}, status=401, token=None)
         config_path = '/v1/pairing/endpoints'
         host_id = request('/v1/pairing/host', token=None)['host_id']
