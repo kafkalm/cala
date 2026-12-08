@@ -40,6 +40,7 @@ impl AgentChoice {
         }
 
         Ok(crate::task::repository::NewTask {
+            inherit_model: self.model.is_none() && self.provider_id.is_none(),
             provider_id: self.provider_id.as_deref(),
             topic,
             title,

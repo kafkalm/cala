@@ -130,7 +130,10 @@ impl Context {
                     }
                 }
             }
-            (AgentKind::OpenCode | AgentKind::Agy, "acp/event") => {
+            (
+                AgentKind::OpenCode | AgentKind::Agy | AgentKind::Pi | AgentKind::Dsh,
+                "acp/event",
+            ) => {
                 let event = &p["event"];
                 let update = &event["params"]["update"];
                 if event["method"] == "session/update" && update["sessionUpdate"] == "usage_update"

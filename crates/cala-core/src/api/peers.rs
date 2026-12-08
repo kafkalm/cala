@@ -115,6 +115,7 @@ pub(super) fn supported(method: &Method, path: &str) -> bool {
                 | "orchestrations"
                 | "events"
                 | "providers"
+                | "provider-presets"
                 | "spaces"
                 | "agents"
                 | "codex-accounts"
@@ -124,7 +125,12 @@ pub(super) fn supported(method: &Method, path: &str) -> bool {
                 | ["connectors", "email", "accounts" | "discover" | "folders"]
                 | ["spaces", _, "snapshot" | "monitor" | "token-activity"]
                 | ["providers", "usage"]
-                | ["agents", _, "models"]
+                | ["agents", _, "models" | "defaults"]
+                | ["agents", "installations"]
+                | ["agents", _, "install", "log"]
+                | ["providers", _, "subscription"]
+                | ["subscriptions", _, "accounts" | "policy"]
+                | ["providers", "chatgpt", "policy"]
                 | ["projects", _, "account" | "orchestrator"]
                 | ["tasks", _]
                 | ["topics", _, "sources"]
@@ -141,13 +147,20 @@ pub(super) fn supported(method: &Method, path: &str) -> bool {
         Method::DELETE => matches!(
             parts.as_slice(),
             ["providers", _]
+                | ["agents", _, "defaults"]
                 | ["tasks", _, "browser"]
                 | ["topics", _, "archive"]
                 | ["topics", _, "sources", _]
         ),
         Method::PUT => matches!(
             parts.as_slice(),
-            ["projects", _, "orchestrator"] | ["tasks", _, "session", "config"]
+            ["projects", _, "orchestrator"]
+                | ["tasks", _, "session", "config"]
+                | ["agents", _, "defaults" | "executable"]
+                | ["providers", "chatgpt", "policy"]
+                | ["providers", "chatgpt", "accounts", "order"]
+                | ["subscriptions", _, "policy"]
+                | ["subscriptions", _, "accounts", "order"]
         ),
         Method::PATCH => matches!(
             parts.as_slice(),
@@ -162,7 +175,10 @@ pub(super) fn supported(method: &Method, path: &str) -> bool {
             parts.as_slice(),
             ["providers"]
                 | ["tasks", _, "session", "compact"]
-                | ["providers", _, "login"]
+                | ["providers", _, "login" | "subscription"]
+                | ["subscriptions", _, "accounts"]
+                | ["subscriptions", _, "accounts", _, "login"]
+                | ["agents", _, "install"]
                 | ["attachments"]
                 | ["tasks", _, "file"]
                 | ["tasks", _, "browser", "open" | "click" | "fill"]

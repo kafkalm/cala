@@ -543,7 +543,11 @@ For scripts that explicitly request both operations, `--project PROJECT_ID` (opt
 
 **Agent compatibility.** One OpenRouter connection works with both Codex and Claude Code. Core selects the Responses and Messages addresses respectively. If no model is selected, OpenRouter receives `openrouter/auto`. For a custom gateway, use `kind:"api", source:"custom", protocol:"responses"` with a Codex-compatible Base URL (typically ending in `/v1`) or `protocol:"messages"` with a Messages-compatible Base URL (the CLI appends `/v1/messages`). Supply `name`, `base_url` and `api_key`. Set the model to an upstream-supported ID. Custom services use Bearer and x-api-key authentication respectively. Set a new connection ID to change endpoint; credentials are bound to the saved endpoint.
 
-**Inheritance.** Project defaults are `default_agent`, `default_provider_id` and `default_model`. Omit `provider_id` at Task creation to inherit the Project Provider when its Agent matches. To override an OpenRouter Project, pass the default login ID returned for that Agent. An override can supply its own model. On Session configuration updates, omission preserves the selection for the same Agent. When changing Agents, Core uses the Project Provider if the Agent matches, otherwise its native login. Selection applies at the next explicit turn. `selected` and `effective` report the chosen and applied Provider IDs. Changing Provider can replace the native conversation. The logical Cala Session is stable. Radar uses the Project selection on its execution host.
+**Defaults.** GET, PUT and DELETE `/v1/agents/{agent}/defaults` read, replace or clear the execution host's default connection, model and reasoning effort. PUT accepts `{"provider_id":"native-codex","model":"gpt-example"}`; GET returns `{agent,selection}`. New tasks resolve explicit selections, then matching pinned project settings, then the device's agent default, then native settings. A task stores the resolved selection when it is created. Explicit null for a model chooses the agent default model.
+
+When switching agents without an explicit connection, a compatible connection follows the task. An incompatible connection selects the target agent’s defaults. The session configuration response includes `account_fallback` for the selected pairing.
+
+**ChatGPT plan authorization.** GET `/v1/providers/{id}/subscription` reports local authorization and sign-in state. POST starts Sign in with ChatGPT on the executor. This authorizes Cala for plan usage separately from native Codex login. GET `/v1/provider-presets` lists available named API-key presets.
 
 **Credentials.** Keys are write-only, saved in the executor's Cala data directory (`model-keys/`, files mode 0600 on Unix). Snapshot, API, receipts and Session history carry metadata or IDs. With a paired host use the existing `/v1/hosts/HOST/…` routes. CLI shortcuts are `cala provider list`, `cala provider add -`, `cala provider update ID -` and `cala provider remove ID`. The dash reads JSON from stdin.
 
@@ -658,3 +662,41 @@ An item has `id` (opaque group key), `item_id`, `platform`, `label`, `open_url`,
 Radar provenance is projected from findings and evidence; disabling a Radar source preserves existing provenance. GitHub comment anchors remain intact for individual evidence but group under one Issue/PR. Direct Feishu/Slack Topic creation can supply `source:{platform,account,target,external_id,url?,excerpt}` to the existing Topic create/start endpoints; the Topic and provenance are committed atomically. Connectors retain the actual message ID/timestamp through draft and device selection. Slack resolves its permalink when available; Feishu retains the quote and an explicit Open chat fallback. A copied exact Feishu message URL can be added manually. This does not invent a message permalink from a message ID.
 
 Schema v4 adds `topic_links` for manual/direct-chat provenance and shared source projection views; existing Topics and Radar evidence remain intact. The desktop's existing scoped remote mutation path handles manual links. Paired mobile uses the same read endpoint; its existing remote mutation restriction is unchanged.
+
+
+### Agent installation and shared ChatGPT source
+
+Settings → Agents & models uses one execution host for the whole page. These routes also work under `/v1/hosts/{host_id}/...`; remote mutations use the existing Idempotency-Key receipt mechanism.
+
+| Operation | Route |
+|---|---|
+| Detect executables and installation jobs | `GET /v1/agents/installations` |
+| Start managed installation | `POST /v1/agents/{agent}/install` with `{}` |
+| Read installation log | `GET /v1/agents/{agent}/install/log` |
+| Override executable path; empty resets detection | `PUT /v1/agents/{agent}/executable` with `{"path":"/absolute/path"}` |
+| Read/write shared subscription default policy | `GET/PUT /v1/providers/chatgpt/policy`; PUT body `{"auto_switch":true}` |
+| Order shared subscription accounts | `PUT /v1/providers/chatgpt/accounts/order` with the complete ordered `ids` array |
+
+Detection returns `agents:[{id,installed,path,version,error,installable,guide_url,operation}]`. Operation is null or has `status:running|complete|failed`, optional `stage:installing|checking`, and optional error. Detection failure differs from a missing executable. Installation jobs belong to the Host, survive closing the page, and stream process output to a host-local log. Duplicate starts while running return the existing operation. Host restart does not resume unfinished npm commands; detect again and retry. Managed npm packages live under the Host data directory's `agents/{agent}/node_modules`, without overwriting global CLI installations. Antigravity and platforms without the automated installer expose an official guide. Native CLI detection does not establish sign-in or entitlement.
+
+`chatgpt-pool` is a subscription source, not a transport choice. Codex uses native login; Claude Code, Pi, DSH and OpenCode use Cala Gateway with separate Cala consent. `claude-pool` supports native Claude Code only. Native pairs bypass Gateway automatically. Existing native IDs remain compatible with historical sessions.
+
+Schema v7 migrates `codex_accounts` to `subscription_accounts(id,name,priority,source)`, preserving IDs and foreign keys. Source is `chatgpt` or `claude`. New pooled tasks snapshot the source policy; active account and provider ID are separate. Source changes snapshot the new policy. Explicit account pins disable automatic switching. `POST /v1/tasks/{id}/account` accepts `{account:null,auto_switch}` for pooled tasks; pinning uses Session configuration.
+
+| Operation | Route |
+|---|---|
+| Read separate native/Gateway authorization states | `GET /v1/subscriptions/{source}/accounts` |
+| Add named account | `POST /v1/subscriptions/{source}/accounts` with `{name}` |
+| Official CLI login | `POST /v1/subscriptions/{source}/accounts/{id}/login` |
+| Reorder source accounts | `PUT /v1/subscriptions/{source}/accounts/order` with complete `{ids}` |
+| Read/write source policy | `GET/PUT /v1/subscriptions/{source}/policy` with `{auto_switch}` |
+
+These routes support remote Host forwarding. Legacy ChatGPT policy routes use the same storage. Account rows contain `id`, `name`, `login`, `native:{ready,error?}`, and `gateway:{authorized,login}` (or `{supported:false}` for Claude), never credentials. A logical row groups independent authorizations; it does not attest that both sign-ins used the same human identity.
+
+Managed native Codex profiles use `CODEX_HOME=<data>/codex-accounts/{id}` and CLI file credentials. The default account retains its existing credential store. Claude profiles use `CLAUDE_CONFIG_DIR=<data>/claude-accounts/{id}` with `claude auth login/status`; credentials and renewal stay with Claude Code, including Keychain handling. Default Claude uses the existing CLI directory. See [official multi-account authentication](https://code.claude.com/docs/en/authentication#log-in-with-multiple-accounts). Cala does not extract Claude tokens. Missing native login never silently falls back to API billing or Gateway authorization.
+
+Native rotation follows an explicit quota rejection and failed turn. It starts the next signed-in, model-compatible account in a fresh session with the same worktree and bounded Cala history. This is history handoff, not lossless native-session migration. Source selection remains unchanged. When all accounts are exhausted, advertised reset times produce persistent quota waiting, including Claude, with Host restart recovery. No reset time means interruption. Arbitrary execution/authentication errors do not rotate accounts.
+
+Gateway uses the same account order but separate authorization. It retries only HTTP 429 before exposing a successful response; successful streams and tools are never replayed. Retry-After seconds enables an in-process wait. Disabling the task policy stops further fallback and waiting. Account changes emit `provider.account_switched`; waiting/recovery emit `provider.quota_wait` / `provider.quota_resumed`. Gateway waiting is not persistent across Host restart.
+
+The source menu reads `/v1/provider-presets`. Named API-key modules with an existing protocol appear without a frontend/core switch statement. `openai` is the public OpenAI API-key preset; its billing remains separate from ChatGPT plan authorization. UI quota figures are omitted when no measurement can be attributed to the Cala-authorized identity; native CLI quotas are not presented as that identity's quotas.

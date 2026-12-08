@@ -42,9 +42,10 @@ impl Db {
         let mut conn = self.0.lock().unwrap();
         let tx = conn.transaction()?;
         let id = root.insert(&tx)?;
+        let (connection, model, effort) = worker.resolved(&tx)?;
         tx.execute(
             "INSERT INTO orchestration_roots(task_id,provider,model,permission_mode,connection_id,reasoning_effort) VALUES(?,?,?,?,?,?)",
-            params![id, worker.agent, worker.model, worker.permission_mode,worker.resolve_connection(&tx)?,worker.reasoning_effort],
+            params![id, worker.agent, model, worker.permission_mode,connection,effort],
         )?;
         let view = flow(&tx, &id)?;
         tx.commit()?;
@@ -129,6 +130,7 @@ impl Db {
                 .take(96)
                 .collect::<String>();
             NewTask {
+                inherit_model: false,
                 provider_id: Some(&connection),
                 topic: &root.topic_id,
                 title: &title,
@@ -179,6 +181,7 @@ mod tests {
         let db = Db::open(&path, dir.path()).unwrap();
         let topic = db.topics().topic("inspiration", "topic").unwrap();
         let spec = || NewTask {
+            inherit_model: true,
             provider_id: None,
             topic: &topic.id,
             title: "Goal",
@@ -262,8 +265,11 @@ mod tests {
         db.tasks().finish(worker, "completed", json!({})).unwrap();
         {
             let c = db.0.lock().unwrap();
-            c.execute("INSERT INTO codex_accounts VALUES('work','Work',1)", [])
-                .unwrap();
+            c.execute(
+                "INSERT INTO subscription_accounts(id,name,priority) VALUES('work','Work',1)",
+                [],
+            )
+            .unwrap();
             c.execute(
                 "UPDATE task_accounts SET next_account='work',auto_switch=1 WHERE task_id=?",
                 [worker],

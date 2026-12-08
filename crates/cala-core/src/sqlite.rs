@@ -33,7 +33,7 @@ impl Db {
                 INSERT INTO space_projects(project_id,space_id) VALUES ('inspiration','personal');
                 PRAGMA user_version=1;")?;
         }
-        ensure!(version <= 4, "Unsupported Cala database schema");
+        ensure!(version <= 7, "Unsupported Cala database schema");
         if version < 2 {
             tx.execute_batch("ALTER TABLE task_execution ADD COLUMN reasoning_effort TEXT; ALTER TABLE orchestration_roots ADD COLUMN reasoning_effort TEXT; PRAGMA user_version=2;")?;
         }
@@ -44,6 +44,51 @@ impl Db {
         if version < 4 {
             tx.execute_batch(include_str!("topic/sources.sql"))?;
             tx.execute_batch("PRAGMA user_version=4;")?;
+        }
+        if version < 5 {
+            tx.execute_batch("CREATE TABLE IF NOT EXISTS agent_defaults(agent TEXT PRIMARY KEY, provider_id TEXT NOT NULL REFERENCES model_connections(id), model TEXT, reasoning_effort TEXT); PRAGMA user_version=5;")?;
+        }
+        if version < 6 {
+            tx.execute_batch("CREATE TABLE IF NOT EXISTS source_policies(id TEXT PRIMARY KEY, auto_switch INTEGER NOT NULL DEFAULT 0); INSERT OR IGNORE INTO source_policies VALUES('chatgpt',0); PRAGMA user_version=6;")?;
+        }
+        if version < 7 {
+            if tx.query_row("SELECT EXISTS(SELECT 1 FROM sqlite_schema WHERE type='table' AND name='codex_accounts')",[],|r|r.get::<_,bool>(0))? {
+                tx.execute_batch(include_str!("sqlite/accounts.sql"))?;
+            } else { tx.execute_batch("PRAGMA user_version=7")?; }
+        }
+        tx.execute_batch("CREATE TABLE IF NOT EXISTS subscription_types(source TEXT PRIMARY KEY, pool TEXT NOT NULL, agent TEXT NOT NULL, default_account TEXT NOT NULL, prefix TEXT NOT NULL);
+            DROP TRIGGER IF EXISTS register_subscription_provider;
+            CREATE TRIGGER register_subscription_provider AFTER INSERT ON subscription_accounts BEGIN
+            INSERT INTO model_connections SELECT prefix||NEW.id,NEW.name,'subscription_account','' FROM subscription_types WHERE source=NEW.source AND NEW.id!=default_account; END;")?;
+        for source in crate::subscriptions::SOURCES {
+            tx.execute(
+                "INSERT OR REPLACE INTO subscription_types VALUES(?,?,?,?,?)",
+                rusqlite::params![
+                    source.id,
+                    source.pool,
+                    source.native.name(),
+                    source.default_account,
+                    source.account_prefix
+                ],
+            )?;
+            if source.legacy_default_connection.is_none() {
+                tx.execute(
+                    "INSERT OR IGNORE INTO model_connections VALUES(?,?,'subscription_account','')",
+                    rusqlite::params![
+                        source.account_connection(source.default_account),
+                        source.name
+                    ],
+                )?;
+            }
+            tx.execute("INSERT OR IGNORE INTO subscription_accounts(id,name,priority,source) VALUES(?,?,0,?)",rusqlite::params![source.default_account,source.name,source.id])?;
+            tx.execute(
+                "INSERT OR IGNORE INTO model_connections VALUES(?,?,?,'')",
+                rusqlite::params![source.pool, source.name, format!("{}_pool", source.id)],
+            )?;
+            tx.execute(
+                "INSERT OR IGNORE INTO source_policies(id) VALUES(?)",
+                [source.id],
+            )?;
         }
         for agent in crate::agents::AgentKind::ALL {
             tx.execute("INSERT INTO model_connections(id,name,adapter,base_url) VALUES(?,'Default login','native','') ON CONFLICT(id) DO NOTHING", [format!("native-{}", agent.name())])?;

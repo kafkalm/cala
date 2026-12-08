@@ -51,6 +51,7 @@ struct Session {
     claude_identity: Option<[u8; 32]>,
     selected_model: Option<String>,
     reset_at: Option<i64>,
+    quota_limited: bool,
 }
 
 pub async fn run(
@@ -145,6 +146,89 @@ async fn serve(
             .filter(|s| s.adapter == "openrouter")
             .map(|_| "openrouter/auto")
     });
+    let subscription = task_data
+        .session
+        .provider_id
+        .as_deref()
+        .and_then(crate::subscriptions::pool);
+    let route = subscription.and_then(|s| s.route(kind));
+    let gateway = if let Some(crate::subscriptions::Route::Gateway(adapter)) = route {
+        Some((adapter.start)(app.clone(), &task, kind, model).await?)
+    } else if let (true, Some(service), Some(id)) = (
+        matches!(kind, AgentKind::Pi | AgentKind::Dsh | AgentKind::OpenCode)
+            || (kind == AgentKind::Claude
+                && service.as_ref().is_some_and(|s| {
+                    crate::model_gateway::preset(&s.adapter)
+                        .is_some_and(|p| p.api == "openai-responses")
+                })),
+        service.as_ref(),
+        task_data.session.provider_id.as_deref(),
+    ) {
+        Some(crate::model_gateway::Gateway::api(&app, service, id, kind, model).await?)
+    } else if let Some((adapter, account)) = task_data
+        .session
+        .provider_id
+        .as_deref()
+        .and_then(crate::subscriptions::pinned)
+        .and_then(|(s, a)| match s.route(kind) {
+            Some(crate::subscriptions::Route::Gateway(remote)) => Some((remote, a)),
+            _ => None,
+        })
+    {
+        Some((adapter.account_start)(app.clone(), account, kind, model).await?)
+    } else {
+        None
+    };
+    let gateway_model = model
+        .filter(|_| {
+            matches!(kind, AgentKind::Pi | AgentKind::Dsh | AgentKind::OpenCode)
+                && gateway.is_some()
+                && (service.is_some() || subscription.is_some())
+        })
+        .map(|id| {
+            if kind == AgentKind::Dsh {
+                json!(["cala", id]).to_string()
+            } else {
+                format!("cala/{id}")
+            }
+        });
+    let model = gateway_model.as_deref().or(model);
+    let native_pool = task_data
+        .session
+        .provider_id
+        .as_deref()
+        .is_some_and(|id| crate::model_providers::native_pool(id, kind));
+    let native_account = if native_pool {
+        let source =
+            crate::model_providers::pool_source(task_data.session.provider_id.as_deref().unwrap())
+                .unwrap();
+        let account = if provider.is_some() {
+            crate::agents::accounts::catalog(
+                &app,
+                subscription.unwrap(),
+                &task_data.session.account,
+                model,
+            )
+            .await?;
+            task_data.session.account.clone()
+        } else {
+            crate::agents::accounts::first_available(
+                &app,
+                source,
+                model,
+                Some(&task_data.session.account),
+            )
+            .await?
+            .0
+        };
+        app.db.0.lock().unwrap().execute(
+            "UPDATE task_accounts SET account=? WHERE task_id=?",
+            rusqlite::params![account, task],
+        )?;
+        account
+    } else {
+        task_data.session.account.clone()
+    };
     let commander = task_data.orchestrate;
     let bridge = crate::worker_tool::Bridge::start(app.clone(), task.clone(), commander).await?;
     let mut rpc = Agent::spawn(
@@ -156,12 +240,36 @@ async fn serve(
         model,
         task_data.session.reasoning_effort.as_deref(),
         Some(bridge.config.clone()),
-        if kind == AgentKind::Codex && service.is_none() {
-            crate::agents::accounts::profile_env(&app, &task_data.session.account)
+        if service.is_none()
+            && gateway.is_none()
+            && (kind == AgentKind::Codex
+                || native_pool
+                || task_data.session.provider_id.as_deref().is_some_and(|id| {
+                    crate::subscriptions::pinned(id)
+                        .is_some_and(|(s, _)| s.native == kind && !id.starts_with("native-"))
+                }))
+        {
+            {
+                let spec = subscription.or_else(|| {
+                    task_data
+                        .session
+                        .provider_id
+                        .as_deref()
+                        .and_then(crate::subscriptions::pinned)
+                        .map(|p| p.0)
+                });
+                let mut env = spec
+                    .map(|s| (s.env)(&app, &native_account))
+                    .unwrap_or_default();
+                if native_pool && kind == AgentKind::Codex {
+                    env.push(("CALA_NATIVE_SUBSCRIPTION".into(), "1".into()));
+                }
+                env
+            }
         } else {
-            vec![]
+            gateway.as_ref().map(|g| g.env.clone()).unwrap_or_default()
         },
-        service.as_ref(),
+        service.as_ref().filter(|_| gateway.is_none()),
     )?;
     let init = rpc.request("initialize",json!({"clientInfo":{"name":"cala","version":env!("CARGO_PKG_VERSION")},"capabilities":{"experimentalApi":true}})).await?;
     rpc.send(json!({"method":"initialized"})).await?;
@@ -269,16 +377,32 @@ async fn serve(
         summary: String::new(),
         rate_meter: None,
         codex_output_watermark: None,
-        claude_identity: (kind == AgentKind::Claude && service.is_none())
+        claude_identity: (kind == AgentKind::Claude && service.is_none() && gateway.is_none())
             .then(|| crate::agents::quota::claude_identity(&init))
             .flatten(),
         thread_config: effective,
         selected_model,
         reset_at: None,
+        quota_limited: false,
+    };
+    let native_source = task_data
+        .session
+        .provider_id
+        .as_deref()
+        .and_then(|id| {
+            crate::subscriptions::pool(id).or_else(|| crate::subscriptions::pinned(id).map(|p| p.0))
+        })
+        .filter(|s| s.native == kind && gateway.is_none() && service.is_none());
+    let quota_rejection = |error: &anyhow::Error| {
+        native_source.is_some_and(|s| {
+            error
+                .downcast_ref::<RpcRejected>()
+                .is_some_and(|e| (s.quota_error)(&e.0))
+        })
     };
     if let Some(prompt) = initial {
         if let Err(error) = session.start(prompt, commander).await {
-            if service.is_some() || !quota_rejection(kind, &error) {
+            if gateway.is_some() || service.is_some() || !quota_rejection(&error) {
                 return Err(error);
             }
             if let Some(work) = session.usage_limit(exhausted).await? {
@@ -291,14 +415,13 @@ async fn serve(
         tokio::select! {
             frame=session.rpc.next()=> {
                 let frame=frame?;
-                if frame["method"]=="account/rateLimits/updated" {
-                    let limits=&frame["params"]["rateLimits"];
-                    if limits["limitId"].as_str().is_none_or(|id|id=="codex"){
-                        if let Some(time)=crate::agents::accounts::resets_at(limits){session.reset_at=Some(time);}
-                    }
+                if let Some(source)=native_source {
+                    let (limited,reset)=(source.quota_frame)(&frame);
+                    session.quota_limited |= limited;
+                    if reset.is_some(){session.reset_at=reset;}
                 }
                 let turn=&frame["params"]["turn"];
-                let limited=service.is_none() && kind==AgentKind::Codex && frame["method"]=="turn/completed" && frame["params"]["threadId"]==session.thread && session.turn.is_some() && turn["id"].as_str()==session.turn.as_deref() && turn["status"]=="failed" && turn["error"]["codexErrorInfo"]=="usageLimitExceeded";
+                let limited=gateway.is_none() && service.is_none() && frame["method"]=="turn/completed" && frame["params"]["threadId"]==session.thread && session.turn.is_some() && turn["id"].as_str()==session.turn.as_deref() && turn["status"]=="failed" && session.quota_limited;
                 if limited {
                     session.app.db.tasks().event(&session.task,"agent.frame",frame.clone())?;
                     if let Some(work)=session.usage_limit(exhausted).await?{return Ok(work)}
@@ -327,7 +450,7 @@ async fn serve(
                     },
                     action=>session.control(action).await,
                 };
-                if is_start && service.is_none() && result.as_ref().is_err_and(|e|quota_rejection(kind,e)){
+                if is_start && gateway.is_none() && service.is_none() && result.as_ref().is_err_and(|e|quota_rejection(e)){
                     if let Some(reply)=control.reply{let _=reply.send(Ok(json!({"limited":true})));}
                     if let Some(work)=session.usage_limit(exhausted).await?{return Ok(work)}
                     continue;
@@ -341,19 +464,13 @@ async fn serve(
                 if let Some(error)=fatal { bail!(error); }
             },
             _=tick.tick()=> {
+                if gateway.as_ref().and_then(|g|g.quota_wait.as_ref()).is_some_and(|w|w.load(std::sync::atomic::Ordering::Relaxed)) { session.started=Some(Instant::now()); }
                 // Human review time is not execution time. Reset the budget after the last answer.
                 if commander && session.started.is_some() && session.app.db.awaiting_worker(&session.task)? {session.started=Some(Instant::now());}
                 if !session.pending.values().any(|p|p.params["isBlocking"]!=false) && session.started.is_some_and(|at|at.elapsed().as_secs()>=session.app.timeout) { bail!("Execution timed out"); }
             }
         }
     }
-}
-fn quota_rejection(provider: AgentKind, error: &anyhow::Error) -> bool {
-    provider == AgentKind::Codex
-        && error.downcast_ref::<RpcRejected>().is_some_and(|e| {
-            e.0["data"]["codexErrorInfo"] == "usageLimitExceeded"
-                || e.0["data"]["code"] == "usage_limit_reached"
-        })
 }
 impl Session {
     async fn compact(&mut self) -> Result<()> {
@@ -428,13 +545,13 @@ impl Session {
     ) -> Result<Option<crate::task::handoff::Work>> {
         let task = self.app.db.tasks().get_task(&self.task)?;
         exhausted.insert(task.session.account.clone(), self.reset_at);
-        if let Some(change) = crate::agents::accounts::fallback(
-            &self.app,
-            &task,
-            self.selected_model.as_deref(),
-            exhausted,
-        )
-        .await?
+        let requested_model = task.session.model.as_deref().or_else(|| {
+            (self.rpc.kind != AgentKind::Claude)
+                .then_some(self.selected_model.as_deref())
+                .flatten()
+        });
+        if let Some(change) =
+            crate::agents::accounts::fallback(&self.app, &task, requested_model, exhausted).await?
         {
             self.rpc.terminate().await?;
             return self
@@ -462,6 +579,7 @@ impl Session {
     }
 
     async fn start(&mut self, prompt: String, commander: bool) -> Result<Value> {
+        self.quota_limited = false;
         let mut input = prompt;
         if let Some(records) = self.app.db.tasks().handoff(&self.task)? {
             let guide="Earlier session history follows. Use read_session_history for omitted records. Check the workspace before repeating interrupted actions.";
@@ -754,6 +872,7 @@ impl Session {
             reported["reasoning_effort"] = json!(effort);
             self.persist_report(&reported)?;
             if method != "model/rerouted" {
+                self.selected_model = reported["model"].as_str().map(str::to_owned);
                 self.thread_config = reported;
             }
         }

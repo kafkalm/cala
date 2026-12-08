@@ -1,4 +1,4 @@
-import {ProvidersSettings} from './ProvidersPage';
+import {AgentModelsSettings} from './AgentModelsSettings';
 import {VoiceSettings} from './VoiceSettings';
 import {Switch} from '@base-ui/react/switch';
 import {ThemeSwitch} from '../../ui/ThemeSwitch';
@@ -20,9 +20,9 @@ export function WorkspaceSettings({compact,view,setView,appearance,api,space,rel
   const zh=appearance.locale==='zh-CN',content=useRef<HTMLDivElement>(null);
   const current=view==='CONNECTORS'?'CONNECTIONS':view;
   useEffect(()=>{content.current?.focus()},[current]);
-  const links=[{id:'GENERAL_SETTINGS',name:zh?'通用':'General',Icon:SlidersHorizontal},{id:'CONNECTIONS',name:zh?'连接':'Connections',Icon:Link2},{id:'DEVICES',name:zh?'设备':'Devices',Icon:Monitor},{id:'PROVIDERS',name:'Providers',Icon:KeyRound},{id:'SPACE_SETTINGS',name:'Space',Icon:Layers},{id:'PROJECTS_SETTINGS',name:zh?'项目':'Projects',Icon:FolderOpen}];
+  const links=[{id:'GENERAL_SETTINGS',name:zh?'通用':'General',Icon:SlidersHorizontal},{id:'CONNECTIONS',name:zh?'连接':'Connections',Icon:Link2},{id:'DEVICES',name:zh?'设备':'Devices',Icon:Monitor},{id:'PROVIDERS',name:zh?'Agent 与模型':'Agents & models',Icon:KeyRound},{id:'SPACE_SETTINGS',name:'Space',Icon:Layers},{id:'PROJECTS_SETTINGS',name:zh?'项目':'Projects',Icon:FolderOpen}];
   return <section className="workspace-settings" data-compact={compact}><nav className="settings-navigation" aria-label={zh?'设置导航':'Settings navigation'}><button className="settings-back" onClick={back}><ArrowLeft size={16}/>{compact?(zh?'返回':'Back'):(zh?'返回看板':'Back to board')}</button><h2>{zh?'设置':'Settings'}</h2>{!compact&&links.map(({id,name,Icon})=><React.Fragment key={id}>{id==='CONNECTIONS'&&<span className="settings-nav-group">{zh?'资源':'Resources'}</span>}{id==='SPACE_SETTINGS'&&<span className="settings-nav-group">{zh?'工作空间':'Workspace'}</span>}<button key={id} aria-current={(current===id||(id==='GENERAL_SETTINGS'&&current==='VOICE_SETTINGS')||(id==='PROJECTS_SETTINGS'&&(current==='PROJECT_SETTINGS'||current==='PROJECT_RADAR')))?'page':undefined} onClick={()=>setView(id)}><Icon size={17}/>{name}</button></React.Fragment>)}</nav><div ref={content} tabIndex={-1} className="settings-content"><div className="settings-content-inner">
-    {current==='PROVIDERS'?<ProvidersSettings api={api} zh={zh}/>:current==='VOICE_SETTINGS'?<VoiceSettings zh={zh} back={voiceBack||(()=>setView('GENERAL_SETTINGS'))}/>:current==='PROJECTS_SETTINGS'?<>
+    {current==='PROVIDERS'?<AgentModelsSettings api={api} zh={zh}/>:current==='VOICE_SETTINGS'?<VoiceSettings zh={zh} back={voiceBack||(()=>setView('GENERAL_SETTINGS'))}/>:current==='PROJECTS_SETTINGS'?<>
       <header className="settings-page-heading"><h1>{zh?'项目':'Projects'}</h1></header>
       <label className="settings-project-search"><Search size={16}/><input aria-label={zh?'搜索项目':'Search projects'} placeholder={zh?'搜索项目…':'Search projects…'} value={query} onChange={e=>setQuery(e.target.value)}/></label>
       <div className="settings-project-list">{projects.filter(p=>p.name.toLowerCase().includes(query.toLowerCase())).map(p=><button key={p.id} className="settings-project-item" onClick={()=>openProject(p.id)}><FolderOpen size={20}/><span><strong>{p.name}</strong>{p.workdir&&<small>{p.workdir}</small>}</span><ChevronRight size={16}/></button>)}</div>

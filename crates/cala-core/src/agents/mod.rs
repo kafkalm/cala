@@ -1,6 +1,8 @@
 pub(crate) mod accounts;
 mod acp;
 mod claude;
+pub(crate) mod gateway;
+pub(crate) mod install;
 pub(crate) mod output_rate;
 pub(crate) use claude::model_api_sample;
 mod codex;
@@ -46,15 +48,26 @@ pub enum AgentKind {
     Claude,
     OpenCode,
     Agy,
+    Pi,
+    Dsh,
 }
 impl AgentKind {
-    pub const ALL: [Self; 4] = [Self::Codex, Self::Claude, Self::OpenCode, Self::Agy];
+    pub const ALL: [Self; 6] = [
+        Self::Codex,
+        Self::Claude,
+        Self::OpenCode,
+        Self::Agy,
+        Self::Pi,
+        Self::Dsh,
+    ];
     pub fn parse(name: &str) -> Result<Self> {
         match name {
             "codex" => Ok(Self::Codex),
             "claude" => Ok(Self::Claude),
             "opencode" => Ok(Self::OpenCode),
             "agy" => Ok(Self::Agy),
+            "pi" => Ok(Self::Pi),
+            "dsh" => Ok(Self::Dsh),
             _ => bail!("Unknown agent: {name}"),
         }
     }
@@ -64,15 +77,23 @@ impl AgentKind {
             Self::Claude => "claude",
             Self::OpenCode => "opencode",
             Self::Agy => "agy",
+            Self::Pi => "pi",
+            Self::Dsh => "dsh",
         }
     }
     pub fn default_mode(self) -> &'static str {
-        "ask_for_approval"
+        if self == Self::Pi {
+            "full_access"
+        } else {
+            "ask_for_approval"
+        }
     }
     pub fn permission_modes(self) -> &'static [&'static str] {
         match self {
             Self::Codex | Self::Claude => &["ask_for_approval", "approve_for_me", "full_access"],
             Self::OpenCode | Self::Agy => &["ask_for_approval", "full_access"],
+            Self::Pi => &["full_access"],
+            Self::Dsh => &["ask_for_approval"],
         }
     }
     pub fn validate_mode(self, mode: &str) -> Result<()> {
@@ -84,7 +105,7 @@ impl AgentKind {
         Ok(())
     }
     pub fn capabilities(self) -> Value {
-        json!({"manual_compact":true,"provider_kinds":if matches!(self,Self::Codex|Self::Claude){json!(["subscription","api"])}else{json!(["subscription"])}, "steer":self==Self::Codex,"interrupt":true,"approvals":true,"user_questions":matches!(self,Self::Codex|Self::Claude),"resume":if self.protocol()==Protocol::Acp{"negotiated"}else{"supported"},"os_sandbox":self==Self::Codex,"permission_modes":self.permission_modes(),"model_catalog":matches!(self,Self::Codex|Self::Claude|Self::Agy)})
+        json!({"manual_compact":self!=Self::Dsh,"provider_kinds":if self!=Self::Agy{json!(["subscription","api"])}else{json!(["subscription"])}, "steer":self==Self::Codex,"interrupt":true,"approvals":self!=Self::Pi,"user_questions":matches!(self,Self::Codex|Self::Claude),"resume":if self.protocol()==Protocol::Acp{"negotiated"}else{"supported"},"os_sandbox":self==Self::Codex,"permission_modes":self.permission_modes(),"model_catalog":matches!(self,Self::Codex|Self::Claude|Self::Agy|Self::Pi|Self::Dsh)})
     }
     fn protocol(self) -> Protocol {
         match self {
@@ -131,12 +152,14 @@ impl Agent {
         mut env: Vec<(String, String)>,
         service: Option<&model_providers::Service>,
     ) -> Result<Self> {
-        let binary = if kind == AgentKind::Codex {
-            codex_binary.into()
-        } else {
-            std::env::var(format!("CALA_{}_BIN", kind.name().to_uppercase()))
-                .unwrap_or_else(|_| kind.name().into())
-        };
+        let mut binary = install::binary(
+            kind,
+            if kind == AgentKind::Codex {
+                codex_binary
+            } else {
+                install::command(kind)
+            },
+        );
         let thread = saved
             .map(str::to_owned)
             .unwrap_or_else(|| Uuid::new_v4().to_string());
@@ -176,13 +199,22 @@ impl Agent {
             }
             AgentKind::OpenCode => {
                 // Native permission rules, not host-side auto-approval. No changes to user config files.
-                env.push((
-                    "OPENCODE_CONFIG_CONTENT".into(),
-                    json!({"permission":if permission_mode=="full_access" {"allow"}else{"ask"}})
-                        .to_string(),
-                ));
+                let mut config =
+                    if let Some(i) = env.iter().position(|(k, _)| k == "OPENCODE_CONFIG_CONTENT") {
+                        serde_json::from_str(&env.remove(i).1)?
+                    } else {
+                        json!({})
+                    };
+                config["permission"] = json!(if permission_mode == "full_access" {
+                    "allow"
+                } else {
+                    "ask"
+                });
+                env.push(("OPENCODE_CONFIG_CONTENT".into(), config.to_string()));
                 vec!["acp".into()]
             }
+            AgentKind::Pi => vec![],
+            AgentKind::Dsh => vec!["--profile".into(), "acp".into()],
             AgentKind::Agy => {
                 let mut args = vec!["acp".into()];
                 if permission_mode == "full_access" {
@@ -227,11 +259,41 @@ impl Agent {
                 json!({"mcpServers":mcp_servers}).to_string(),
             ]);
         }
-        if kind == AgentKind::Codex && !env.is_empty() {
+        if kind == AgentKind::Codex && env.iter().any(|(key, _)| key == "CODEX_HOME") {
             args.extend(["-c".into(), "cli_auth_credentials_store=\"file\"".into()]);
+        }
+        if kind == AgentKind::Codex && env.iter().any(|(key, _)| key == "CALA_NATIVE_SUBSCRIPTION")
+        {
+            args.extend(["-c".into(), "model_provider=\"openai\"".into()]);
         }
         if let Some(service) = service {
             service.configure(kind, &mut args, &mut env)?;
+        }
+        if kind == AgentKind::Dsh {
+            if let Some((_, patch)) = env.iter().find(|(key, _)| key == "CALA_DSH_PATCH") {
+                args.extend(["--patch".into(), patch.clone()]);
+            }
+        }
+        if kind == AgentKind::Pi {
+            if let Some((_, dir)) = env.iter().find(|(key, _)| key == "CALA_PI_GATEWAY_DIR") {
+                args = vec![format!("{dir}/pi.mjs"), binary];
+                binary = "node".into();
+            }
+        }
+        if kind == AgentKind::Codex {
+            if let Some((_, base)) = env.iter().find(|(k, _)| k == "CALA_CODEX_GATEWAY_URL") {
+                let local = model_providers::Service {
+                    adapter: "responses".into(),
+                    base: base.clone(),
+                    key: env
+                        .iter()
+                        .find(|(k, _)| k == "CALA_MODEL_API_KEY")
+                        .unwrap()
+                        .1
+                        .clone(),
+                };
+                local.configure(kind, &mut args, &mut env)?;
+            }
         }
         let rpc = Rpc::spawn(&binary, cwd, &args, &env, kind.protocol())?;
         Ok(Self {
@@ -292,7 +354,7 @@ impl Agent {
                     if resume {payload["sessionId"]=params["threadId"].clone();}
                     let mut result=self.rpc.request(method,payload).await?;
                     self.thread=if resume {params["threadId"].as_str().context("Missing saved session")?.into()}else{result["sessionId"].as_str().context("Missing ACP session ID")?.into()};
-                    if let Some(model)=params["model"].as_str().filter(|_|matches!(self.kind,AgentKind::OpenCode|AgentKind::Agy)) {
+                    if let Some(model)=params["model"].as_str().filter(|_|matches!(self.kind,AgentKind::OpenCode|AgentKind::Agy|AgentKind::Pi|AgentKind::Dsh)) {
                         let option=result["configOptions"].as_array().and_then(|options|options.iter().find(|o|o["category"]=="model")).and_then(|o|o["id"].as_str());
                         if let Some(key)=option {
                             result=self.rpc.request("session/set_config_option",json!({"sessionId":self.thread,"configId":key,"value":model})).await?;

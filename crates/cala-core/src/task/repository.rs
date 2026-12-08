@@ -23,6 +23,7 @@ impl Repository<'_> {
         access: &str,
     ) -> Result<super::Task> {
         let spec = NewTask {
+            inherit_model: false,
             provider_id: None,
             topic,
             title,
@@ -289,6 +290,7 @@ impl Repository<'_> {
 }
 
 pub(crate) struct NewTask<'a> {
+    pub inherit_model: bool,
     pub provider_id: Option<&'a str>,
     pub topic: &'a str,
     pub title: &'a str,
@@ -300,18 +302,29 @@ pub(crate) struct NewTask<'a> {
     pub worktree: Option<&'a std::path::Path>,
 }
 impl NewTask<'_> {
-    pub fn resolve_connection(&self, tx: &rusqlite::Transaction<'_>) -> Result<String> {
-        if let Some(id) = self.provider_id {
-            crate::model_providers::validate(tx, id, self.agent)?;
-            Ok(id.to_owned())
-        } else {
-            crate::model_providers::inherited(tx, self.topic, self.agent)
-        }
+    pub fn resolved(
+        &self,
+        tx: &rusqlite::Transaction<'_>,
+    ) -> Result<(String, Option<String>, Option<String>)> {
+        let (default_connection, default_model, default_effort) =
+            crate::model_providers::default_choice(tx, self.topic, self.agent)?;
+        let connection = self.provider_id.unwrap_or(&default_connection);
+        crate::model_providers::validate(tx, connection, self.agent)?;
+        let inherit = self.inherit_model && connection == default_connection;
+        let model = self.model.or(default_model.as_deref().filter(|_| inherit));
+        let effort = self.reasoning_effort.or(default_effort
+            .as_deref()
+            .filter(|_| inherit && model == default_model.as_deref()));
+
+        Ok((
+            connection.to_owned(),
+            model.map(str::to_owned),
+            effort.map(str::to_owned),
+        ))
     }
     pub fn insert(&self, tx: &rusqlite::Transaction<'_>) -> Result<String> {
         let id = Uuid::new_v4().to_string();
-        let connection = self.resolve_connection(tx)?;
-
+        let (connection, model, effort) = self.resolved(tx)?;
         tx.execute(
             "INSERT INTO tasks VALUES (?1,?2,?3,?4,'queued',?5)",
             params![
@@ -324,17 +337,26 @@ impl NewTask<'_> {
         )?;
         tx.execute(
             "INSERT INTO sessions(id,task_id,provider_id,provider_name,connection_id) VALUES (?1,?2,NULL,?3,?4)",
-            params![Uuid::new_v4().to_string(), id, self.agent,(!crate::model_providers::native(&connection)).then_some(&connection)],
+            params![Uuid::new_v4().to_string(), id, self.agent,crate::model_providers::stored_connection(&connection, self.agent)],
         )?;
         tx.execute(
             "INSERT INTO task_execution(task_id,model,worktree,reasoning_effort) VALUES (?1,?2,?3,?4)",
-            params![id, self.model, self.worktree.map(|p| p.to_string_lossy()),self.reasoning_effort],
+            params![id, model, self.worktree.map(|p| p.to_string_lossy()),effort],
         )?;
-        if let Some(account) = crate::model_providers::codex_account(&connection) {
+        if let Some(account) = crate::model_providers::account(&connection) {
+            if self.provider_id.is_some() {
+                tx.execute(
+                    "UPDATE task_accounts SET auto_switch=0 WHERE task_id=?",
+                    [&id],
+                )?;
+            }
             tx.execute(
                 "UPDATE task_accounts SET account=? WHERE task_id=?",
                 params![account, id],
             )?;
+        }
+        if let Some(source) = crate::model_providers::pool_source(&connection) {
+            tx.execute("UPDATE task_accounts SET account=(SELECT id FROM subscription_accounts WHERE source=?1 ORDER BY priority,id LIMIT 1),auto_switch=(SELECT auto_switch FROM source_policies WHERE id=?1) WHERE task_id=?2",params![source,id])?;
         }
         Ok(id)
     }

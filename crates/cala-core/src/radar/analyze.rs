@@ -27,7 +27,7 @@ async fn decide(
     existing: Vec<Value>,
 ) -> Result<Decision> {
     let (provider, model, account,connection):(String,Option<String>,String,Option<String>)=app.db.0.lock().unwrap().query_row(
-        "SELECT p.default_provider,p.default_model,COALESCE(a.account,(SELECT id FROM codex_accounts ORDER BY priority,id LIMIT 1)),p.default_connection_id FROM projects p LEFT JOIN project_accounts a ON a.project_id=p.id WHERE p.id=?",
+        "SELECT p.default_provider,p.default_model,COALESCE(a.account,(SELECT id FROM subscription_accounts WHERE source='chatgpt' ORDER BY priority,id LIMIT 1)),p.default_connection_id FROM projects p LEFT JOIN project_accounts a ON a.project_id=p.id WHERE p.id=?",
         [project_id],|r|Ok((r.get(0)?,r.get(1)?,r.get(2)?,r.get(3)?)))?;
     let kind = AgentKind::parse(&provider)?;
     let service = connection

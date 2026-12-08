@@ -6,12 +6,20 @@ import sys
 import threading
 import uuid
 import time
+from pathlib import Path
 
 sys.dont_write_bytecode = True
 from delegation import check_driver, exercise, radar_decision
 server=None
-agy=os.path.basename(sys.argv[0])=='agy'
+agent=os.path.basename(sys.argv[0])
+agy=agent=='agy'
+new_acp=agent in ('pi','dsh')
 args=sys.argv[1:]
+if args==['auth','login']:
+    folder=Path(os.environ['CLAUDE_CONFIG_DIR']);folder.mkdir(parents=True,exist_ok=True);(folder/'fixture-auth').write_text('signed in');sys.exit(0)
+if args==['auth','status']:
+    ready=not os.environ.get('CALA_TEST_ACCOUNT_ISOLATION') or (Path(os.environ.get('CLAUDE_CONFIG_DIR','/nonexistent'))/'fixture-auth').is_file()
+    print(json.dumps({'loggedIn':ready,'authMethod':'claude.ai' if ready else 'none'}));sys.exit(0 if ready else 1)
 model=None
 if '--model' in args:
     i=args.index('--model')
@@ -32,7 +40,7 @@ if claude and '--strict-mcp-config' in args and '--input-format' in args and os.
 if claude and args == ['--print','--input-format','stream-json','--output-format','stream-json','--verbose']:
     req=json.loads(input())
     assert req['request']['subtype']=='initialize'
-    print(json.dumps({'type':'control_response','response':{'subtype':'success','request_id':req['request_id'],'response':{'models':[{'value':'fixture-claude','displayName':'Fixture Claude'}]}}}),flush=True)
+    print(json.dumps({'type':'control_response','response':{'subtype':'success','request_id':req['request_id'],'response':{'models':[{'value':m,'displayName':m} for m in ['fixture-claude','fixture-lead','fixture-worker']]}}}),flush=True)
     sys.exit()
 if claude:
     if model == 'fixture/router':
@@ -46,7 +54,8 @@ if claude:
     assert '--permission-prompt-tool' in args and 'stdio' in args
     session=next(a.split('=',1)[1] for a in args if a.startswith(('--session-id=','--resume=')))
 else:
-    if agy: assert args in (['acp'],['acp','--dangerously-skip-permissions'])
+    if new_acp: assert args == ([] if agent=='pi' else ['--profile','acp'])
+    elif agy: assert args in (['acp'],['acp','--dangerously-skip-permissions'])
     else:
         assert args==['acp']
         assert json.loads(os.environ['OPENCODE_CONFIG_CONTENT'])['permission'] in ('ask','allow')
@@ -58,6 +67,9 @@ waiting={}
 def send(frame):
     if not claude:frame['jsonrpc']='2.0'
     with writer: print(json.dumps(frame),flush=True)
+
+def acp_config():
+    return [{'id':'model','category':'model','type':'select','currentValue':model or 'fixture-a','options':[{'group':'fixture','name':'Fixture','options':[{'value':'fixture-a','name':'A'},{'value':'fixture-b','name':'B'}]}]},{'id':'reasoning','category':'thought_level','type':'select','currentValue':'deep','options':[{'value':'deep','name':'Deep'}]}]
 
 def reply(req,result):
     if claude:send({'type':'control_response','response':{'subtype':'success','request_id':req['request_id'],'response':result}})
@@ -91,17 +103,20 @@ for line in sys.stdin:
         if claude:reply(req,{'commands':[{'name':'compact'}],**fixture_account()})
         else:
             assert req['params']['protocolVersion']==1
-            reply(req,{'protocolVersion':1,'agentCapabilities':{'promptCapabilities':{'image':args==['acp']},'sessionCapabilities':{'resume':{}} if agy else {},'loadSession':not agy and os.environ.get('CALA_TEST_NO_LOAD')!='1'},'authMethods':[]})
+            reply(req,{'protocolVersion':1,'agentCapabilities':{'promptCapabilities':{'image':args==['acp'] or new_acp},'sessionCapabilities':{'resume':{}} if agy or new_acp else {},'loadSession':not (agy or new_acp) and os.environ.get('CALA_TEST_NO_LOAD')!='1'},'authMethods':[]})
     elif method in ('session/new','session/load','session/resume'):
-        if agy: assert method!='session/load'
+        if agy or new_acp: assert method!='session/load'
         server=next(iter(req['params']['mcpServers']),None)
         session=req['params'].get('sessionId',str(uuid.uuid4()))
         if method=='session/load':
             for _ in range(300):
                 send({'method':'session/update','params':{'sessionId':session,'update':{'sessionUpdate':'agent_message_chunk','content':{'type':'text','text':'already in history'}}}})
-        reply(req,{'sessionId':session,'configOptions':[{'category':'thought_level','type':'select','currentValue':'deep'}]})
+        reply(req,{'sessionId':session,'configOptions':acp_config() if new_acp else [{'category':'thought_level','type':'select','currentValue':'deep'}]})
         if agy:
             send({'method':'session/update','params':{'sessionId':session,'update':{'sessionUpdate':'available_commands_update','availableCommands':[{'name':'compact','description':'Compact context'}]}}})
+    elif method=='session/set_config_option' and new_acp:
+        if req['params']['configId']=='model':model=req['params']['value']
+        reply(req,{'configOptions':acp_config()})
     elif method=='session/set_model':
         assert req['params']['sessionId']==session
         model=req['params']['modelId']
@@ -118,12 +133,20 @@ for line in sys.stdin:
             send({'type':'system','subtype':'init','session_id':session,'parent_tool_use_id':'child','effort':'low'})
         if prompt.startswith('fixture-media'):
             if claude:assert blocks[1]['source']=={'type':'base64','media_type':'image/png','data':'dGVzdA=='}
-            elif args==['acp']:assert blocks[1]=={'type':'image','mimeType':'image/png','data':'dGVzdA=='}
+            elif args==['acp'] or new_acp:assert blocks[1]=={'type':'image','mimeType':'image/png','data':'dGVzdA=='}
             else:assert len(blocks)==1
             with open(prompt.split('Cala attachment: ')[1].strip(),'rb') as handle:assert handle.read()==b'test'
         active=str(uuid.uuid4()) if claude else req['id']
         if claude:assert req['session_id']==session
         else:assert req['params']['sessionId']==session
+        if claude and os.environ.get('CALA_TEST_ACCOUNT_ISOLATION'):
+            assert not os.environ.get('ANTHROPIC_AUTH_TOKEN') and not os.environ.get('ANTHROPIC_BASE_URL')
+            folder=Path(os.environ['CLAUDE_CONFIG_DIR'])
+            limited=(folder/'fixture-limited').exists()
+            reset=int((folder/'fixture-reset').read_text()) if (folder/'fixture-reset').exists() else None
+            if limited and (reset is None or reset>time.time()):
+                send({'type':'rate_limit_event','session_id':session,'rate_limit_info':{'status':'rejected','resetsAt':reset,'rateLimitType':'five_hour'}})
+                finish(failed=True,text='Fixture usage limit');continue
         if prompt=='/compact':
             assert claude or agy
             if claude:

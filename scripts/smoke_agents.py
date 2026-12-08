@@ -102,6 +102,10 @@ with tempfile.TemporaryDirectory(prefix='cala-test-') as tmp:
     peer=str(ROOT/'scripts/fixtures/other_agent.py')
     agy = Path(tmp)/"agy"
     agy.symlink_to(peer)
+    for agent in ('pi','dsh'):
+        binary=Path(tmp)/agent
+        binary.symlink_to(peer)
+        env['CALA_'+agent.upper()+'_BIN']=str(binary)
     env.update(CALA_AGY_BIN=str(agy),CALA_CLAUDE_BIN=peer,CALA_OPENCODE_BIN=peer)
     driver = Path(tmp) / 'cua-driver fixture'
     driver.write_text("""#!/usr/bin/env python3
@@ -116,7 +120,7 @@ print(json.dumps({'jsonrpc': '2.0', 'id': request['id'], 'result': {'tools': [{'
     def create(provider,prompt):
         value=request('/v1/tasks',{'topic_id':topic_id,'title':prompt,'prompt':prompt,'agent':provider})
         assert value['session']['agent']==provider
-        assert value['permission_mode']=='ask_for_approval'
+        assert value['permission_mode']==('full_access' if provider=='pi' else 'ask_for_approval')
         request('/v1/tasks/'+value['id']+'/run',{})
         return value['id']
     try:
@@ -185,7 +189,7 @@ print(json.dumps({'jsonrpc': '2.0', 'id': request['id'], 'result': {'tools': [{'
         assert switched['effective_config']==dict(selected,reasoning_effort='high') and switched['id']==old['id'] and switched['native_session_id']!=old['native_session_id']
         assert request(run,{})['id']==first['id']
         trees=[]
-        for provider in ['codex','agy','claude','opencode']:
+        for provider in ['codex','agy','claude','opencode','pi','dsh']:
             goal=request('/v1/topics',{'project_id':project['id'],'title':'Delegation','prompt':'fixture-delegation','orchestrate':provider=='agy','worktree':True})
             if provider=='agy':
                 settings='/v1/projects/'+project['id']+'/orchestrator'
@@ -348,8 +352,12 @@ print(json.dumps({'jsonrpc': '2.0', 'id': request['id'], 'result': {'tools': [{'
         assert request('/v1/projects/inspiration',{'default_worktree':False},method='PATCH')['default_worktree'] is True
         print('PASS: model selection, commander delegation and review, isolated Git worktrees, resume')
         caps=request('/v1/agents')['agents']
-        assert {p['id'] for p in caps}=={'codex','claude','opencode','agy'}
+        assert {p['id'] for p in caps}=={'codex','claude','opencode','agy','pi','dsh'}
         assert all(not p['capabilities']['steer'] for p in caps if p['id']!='codex')
+        for agent in ('pi','dsh'):
+            catalog=request('/v1/agents/'+agent+'/models')
+            assert [m['id'] for m in catalog['models']]==['fixture-a','fixture-b']
+            assert all(m['reasoning_efforts']==['deep'] for m in catalog['models'])
         topic_id=request('/v1/topics',{'project_id':'inspiration','title':'Adapters'})['id']
         for agent in ('codex','claude','opencode','agy'):
             context_task=create(agent,'context sample')
@@ -368,7 +376,7 @@ print(json.dumps({'jsonrpc': '2.0', 'id': request['id'], 'result': {'tools': [{'
         expired=pending(tid)[0]['id']
         route='/v1/tasks/'+tid
         switch=route+'/switch-agent'
-        spec={'request_id':'takeover','agent':'claude','model':'fixture','prompt':'review handoff fixture'}
+        spec={'request_id':'takeover','agent':'claude','provider_id':'native-claude','model':'fixture','prompt':'review handoff fixture'}
         request(switch,spec)
         for _ in range(120):
             state=request(route)
@@ -398,7 +406,7 @@ print(json.dumps({'jsonrpc': '2.0', 'id': request['id'], 'result': {'tools': [{'
         print('PASS: live agent switch, approval expiry, portable history, native Codex history injection, restart and idempotency')
         for agent in request('/v1/agents')['agents']:
             modes=agent['capabilities']['permission_modes']
-            assert agent['defaults']['permission_mode']=='ask_for_approval'
+            assert agent['defaults']['permission_mode']==('full_access' if agent['id']=='pi' else 'ask_for_approval')
             for mode in ('ask_for_approval','approve_for_me','full_access'):
                 payload=dict(topic_id=topic_id,title='permission fixture',prompt='hello',agent=agent['id'],permission_mode=mode)
                 if mode not in modes:
@@ -407,7 +415,22 @@ print(json.dumps({'jsonrpc': '2.0', 'id': request['id'], 'result': {'tools': [{'
                 task=request('/v1/tasks',payload)
                 request('/v1/tasks/'+task['id']+'/run',{})
                 assert wait(task['id'])['session']['effective_config']['permission_mode']==mode
-        for provider in ['claude','opencode','agy']:
+        route='/v1/agents/pi/defaults'
+        assert request(route)['selection'] is None
+        selected={'provider_id':'native-codex','model':'cala/test-model'}
+        request(route,selected,method='PUT')
+        inherited=request('/v1/tasks',{'topic_id':topic_id,'title':'Agent default','prompt':'hello','agent':'pi'})
+        assert inherited['session']['provider_id']=='native-codex' and inherited['session']['model']=='cala/test-model'
+        request(route,method='DELETE')
+        assert request(route)['selection'] is None
+        assert request('/v1/tasks/'+inherited['id'])['session']['model']=='cala/test-model'
+        assert request('/v1/providers/native-codex/subscription')['authorized'] is False
+        shared_task=request('/v1/tasks',{'topic_id':topic_id,'title':'Shared account','prompt':'hello','agent':'pi','provider_id':'native-codex','model':'cala/fixture-lead'})
+        assert request('/v1/tasks/'+shared_task['id'])['session']['provider_id']=='native-codex'
+        # A new executor requires its own ChatGPT OAuth consent.
+        request('/v1/agents/pi/models?provider_id=native-codex',status=502)
+        assert any(p['id']=='native-codex' and 'pi' in p['agents'] for p in request('/v1/providers')['providers'])
+        for provider in ['claude','opencode','agy','pi','dsh']:
             request('/v1/tasks',{'topic_id':topic_id,'title':'bad','prompt':'bad','agent':provider,'access':'read-only'},status=422)
             tid=create(provider,'hello')
             first=wait(tid)
@@ -474,7 +497,7 @@ print(json.dumps({'jsonrpc': '2.0', 'id': request['id'], 'result': {'tools': [{'
         with sqlite3.connect(data/'cala.sqlite') as db:
             db.execute('INSERT INTO model_connections VALUES(?,?,?,?)',(rid,'Router','openrouter','https://openrouter.ai/api/v1'))
         codex_providers=request(connections+'?agent=codex')['providers']
-        assert {p['id'] for p in codex_providers}=={'native-codex',rid}
+        assert {p['id'] for p in codex_providers}=={'native-codex','chatgpt-pool',rid}
         assert next(p for p in codex_providers if p['id']==rid)['source']=='openrouter'
         assert {p['kind'] for p in codex_providers}=={'subscription','api'}
         request(connections,{'kind':'openrouter','api_key':key},status=422)
@@ -533,6 +556,7 @@ print(json.dumps({'jsonrpc': '2.0', 'id': request['id'], 'result': {'tools': [{'
                 request(connections+'/'+messages['id'],method='DELETE')
                 listing=request('/v1/agents/codex/models?provider_id='+spare['id'])
                 assert listing['agent']=='codex' and listing['models']==[{'id':'sample/model','name':'Sample Model','reasoning_efforts':[]}]
+                assert request('/v1/agents/claude/models?provider_id='+spare['id'])['models']==listing['models']
                 prices=json.loads((data/'model-prices'/spare['id']).read_text())
                 assert prices['sample/model']['input']=='0.000001' and prices['sample/model']['output']=='0.000002'
             finally:
@@ -546,7 +570,7 @@ print(json.dumps({'jsonrpc': '2.0', 'id': request['id'], 'result': {'tools': [{'
         inherited=request('/v1/topics/start',{'project_id':project['id'],'title':'Native inherited'})
         assert wait(inherited['task']['id'])['session']['effective_config']['provider_id']=='native-codex'
         request(project_path,{'default_provider_id':'native-claude'},method='PATCH',status=400)
-        request('/v1/agents/claude/models?provider_id='+spare['id'],status=400)
+        request('/v1/agents/agy/models?provider_id='+spare['id'],status=400)
         request(connections+'/'+spare['id'],{'name':'Rotated','api_key':'fixture-rotated'},method='PATCH')
         assert (data/'model-keys'/spare['id']).read_text()=='fixture-rotated'
         request(connections+'/'+spare['id'],method='DELETE')

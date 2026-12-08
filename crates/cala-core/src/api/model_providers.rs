@@ -34,7 +34,15 @@ fn metadata(r: &rusqlite::Row<'_>) -> rusqlite::Result<Value> {
         .collect::<Vec<_>>();
     let mut item = json!({"id":id,"name":r.get::<_,String>(1)?,"agents":agents});
     match adapter.as_str() {
-        "native" | "codex_account" => {
+        _ if crate::subscriptions::pool(&id).is_some() => {
+            let source = crate::subscriptions::pool(&id).unwrap();
+            item["kind"] = json!("subscription");
+            item["source"] = json!(source.id);
+            item["native_agent"] = json!(source.native.name());
+            item["gateway_authorization"] = json!(source.remote.is_some());
+            item["actions"] = json!([]);
+        }
+        "native" | "codex_account" | "claude_account" | "subscription_account" => {
             item["kind"] = json!("subscription");
             item["builtin"] = json!(adapter == "native");
             item["actions"] = if adapter == "native" {
@@ -43,15 +51,17 @@ fn metadata(r: &rusqlite::Row<'_>) -> rusqlite::Result<Value> {
                 json!(["login"])
             };
         }
-        "openrouter" | "responses" | "anthropic" => {
+        id if id == "anthropic" || crate::model_gateway::preset(id).is_some() => {
             item["kind"] = json!("api");
-            item["source"] = json!(if adapter == "openrouter" {
-                "openrouter"
+            item["source"] = json!(if crate::model_gateway::preset(&adapter)
+                .is_some_and(|p| p.base.is_some())
+            {
+                adapter.as_str()
             } else {
                 "custom"
             });
             item["base_url"] = json!(r.get::<_, String>(3)?);
-            if adapter != "openrouter" {
+            if crate::model_gateway::preset(&adapter).is_none_or(|p| p.base.is_none()) {
                 item["protocol"] = json!(if adapter == "responses" {
                     "responses"
                 } else {
@@ -161,14 +171,25 @@ pub(super) async fn usage(State(app): State<Arc<App>>) -> ApiResult {
     });
     Ok(Json(report))
 }
-pub(super) async fn login(state: State<Arc<App>>, Path(id): Path<String>) -> ApiResult {
-    let account = id.strip_prefix("account-").ok_or_else(|| {
+pub(super) async fn login(State(app): State<Arc<App>>, Path(id): Path<String>) -> ApiResult {
+    let account = crate::model_providers::account(&id).ok_or_else(|| {
         ApiError(
             StatusCode::BAD_REQUEST,
-            "This provider uses its CLI login".into(),
+            "Expected a subscription account".into(),
         )
     })?;
-    super::accounts::login(state, Path(account.into())).await
+    let source: String = app
+        .db
+        .0
+        .lock()
+        .unwrap()
+        .query_row(
+            "SELECT source FROM subscription_accounts WHERE id=?",
+            [account],
+            |r| r.get(0),
+        )
+        .map_err(anyhow::Error::from)?;
+    super::subscriptions::login(State(app), Path((source, account.to_owned()))).await
 }
 fn editable(id: &str) -> Result<(), ApiError> {
     if crate::model_providers::native(id) {
@@ -256,26 +277,32 @@ async fn create_at(
             api_key,
         } => (source, name, protocol, base_url, project_id, api_key),
         Create::Subscription { agent, name } => {
-            if agent != "codex" {
+            if !matches!(agent.as_str(), "codex" | "claude") {
                 return Err(ApiError(
                     StatusCode::BAD_REQUEST,
-                    "Additional subscription profiles are supported for Codex".into(),
+                    "Additional subscription profiles are supported for Codex and Claude Code"
+                        .into(),
                 ));
             }
             let name = name.trim();
             required(name)?;
+            let source = if agent == "claude" {
+                "claude"
+            } else {
+                "chatgpt"
+            };
             let account = uuid::Uuid::new_v4().to_string();
             let mut c = db.0.lock().unwrap();
             let tx = c.transaction().map_err(anyhow::Error::from)?;
             tx.execute(
-                "INSERT INTO codex_accounts SELECT ?1,?2,MAX(priority)+1 FROM codex_accounts",
-                params![account, name],
+                "INSERT INTO subscription_accounts(id,name,priority,source) SELECT ?1,?2,COALESCE(MAX(priority),-1)+1,?3 FROM subscription_accounts WHERE source=?3",
+                params![account, name,source],
             )
             .map_err(anyhow::Error::from)?;
             let item = tx
                 .query_row(
                     "SELECT id,name,adapter,base_url FROM model_connections WHERE id=?",
-                    [crate::model_providers::for_account(&account)],
+                    [crate::model_providers::account_connection(source, &account)],
                     metadata,
                 )
                 .map_err(anyhow::Error::from)?;
@@ -285,11 +312,11 @@ async fn create_at(
     };
     let name = name
         .as_deref()
-        .unwrap_or(if source == "openrouter" {
-            "OpenRouter"
-        } else {
-            ""
-        })
+        .unwrap_or(
+            crate::model_gateway::preset(&source)
+                .map(|p| p.name)
+                .unwrap_or(""),
+        )
         .trim();
     required(name)?;
     let key = api_key.trim();
@@ -297,6 +324,9 @@ async fn create_at(
         ("openrouter", None, None) => {
             verify_openrouter(key_url, key).await?;
             ("openrouter","https://openrouter.ai/api/v1".to_owned())
+        }
+        (id,None,None) if crate::model_gateway::preset(id).is_some_and(|p|p.base.is_some()) => {
+            let p=crate::model_gateway::preset(id).unwrap();(p.id,p.base.unwrap().to_owned())
         }
         ("custom", Some(protocol @ ("responses"|"messages")), Some(url)) => {
             let url=url::Url::parse(url).map_err(anyhow::Error::from)?;
@@ -587,4 +617,79 @@ mod tests {
         );
         server.abort();
     }
+}
+
+pub(super) async fn sources() -> ApiResult {
+    Ok(Json(crate::model_gateway::sources()))
+}
+
+fn subscription_account<'a>(
+    app: &App,
+    id: &'a str,
+) -> Result<(&'static crate::subscriptions::Remote, &'a str), ApiError> {
+    let (source, a) = crate::subscriptions::pinned(id).ok_or_else(|| {
+        ApiError(
+            StatusCode::BAD_REQUEST,
+            "Expected subscription account".into(),
+        )
+    })?;
+    let remote = source
+        .remote
+        .as_ref()
+        .ok_or_else(|| ApiError(StatusCode::BAD_REQUEST, "Native login only".into()))?;
+    let exists: bool = app
+        .db
+        .0
+        .lock()
+        .unwrap()
+        .query_row(
+            "SELECT EXISTS(SELECT 1 FROM subscription_accounts WHERE id=? AND source=?)",
+            [a, source.id],
+            |r| r.get(0),
+        )
+        .map_err(anyhow::Error::from)?;
+    if !exists {
+        return Err(ApiError(StatusCode::NOT_FOUND, "Unknown account".into()));
+    }
+    Ok((remote, a))
+}
+pub(super) async fn subscription_status(
+    State(app): State<Arc<App>>,
+    Path(id): Path<String>,
+) -> ApiResult {
+    let (remote, account) = subscription_account(&app, &id)?;
+    let ready = (remote.authorized)(&app, account);
+    let mut children = app.codex_logins.lock().unwrap();
+    let status = children
+        .get_mut(&format!("siwc:{account}"))
+        .map(|c| match c.try_wait() {
+            Ok(None) => "pending",
+            Ok(Some(s)) if s.success() => "complete",
+            _ => "failed",
+        });
+    Ok(Json(
+        json!({"provider_id":id,"authorized":ready,"login":status}),
+    ))
+}
+pub(super) async fn subscription_login(
+    State(app): State<Arc<App>>,
+    Path(id): Path<String>,
+) -> ApiResult {
+    let (remote, account) = subscription_account(&app, &id)?;
+    let mut children = app.codex_logins.lock().unwrap();
+    let key = format!("siwc:{account}");
+    if let Some(c) = children.get_mut(&key) {
+        if c.try_wait().map_err(anyhow::Error::from)?.is_none() {
+            return Ok(Json(json!({"started":true})));
+        }
+    }
+    let child = (remote.authorize)(&app, account)
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .kill_on_drop(true)
+        .spawn()
+        .map_err(anyhow::Error::from)?;
+    children.insert(key, child);
+    Ok(Json(json!({"started":true})))
 }

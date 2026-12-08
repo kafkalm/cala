@@ -37,11 +37,25 @@ pub(crate) async fn list_with_env(
             vec!["acp"],
             Protocol::Acp,
         ),
+        AgentKind::Pi => (
+            std::env::var("CALA_PI_BIN").unwrap_or_else(|_| "openma-pi-acp".into()),
+            vec![],
+            Protocol::Acp,
+        ),
+        AgentKind::Dsh => (
+            std::env::var("CALA_DSH_BIN").unwrap_or_else(|_| "dsh".into()),
+            vec!["--profile", "acp"],
+            Protocol::Acp,
+        ),
         _ => return Ok(unsupported()),
     };
+    let bin = super::install::binary(provider, &bin);
     let mut args = args.into_iter().map(String::from).collect::<Vec<_>>();
-    if provider == AgentKind::Codex && !env.is_empty() {
+    if provider == AgentKind::Codex && env.iter().any(|(key, _)| key == "CODEX_HOME") {
         args.extend(["-c".into(), "cli_auth_credentials_store=\"file\"".into()]);
+    }
+    if subscription_only && provider == AgentKind::Codex {
+        args.extend(["-c".into(), "model_provider=\"openai\"".into()]);
     }
     let mut rpc = Rpc::spawn(
         &bin,
@@ -82,7 +96,7 @@ pub(crate) async fn list_with_env(
             ensure!(seen.insert(next.to_owned()), "Repeated model cursor");
             cursor = Some(next.to_owned());
         }
-    } else if provider == AgentKind::Agy {
+    } else if protocol == Protocol::Acp {
         rpc.request("initialize", json!({"protocolVersion":1,"clientInfo":{"name":"cala","version":env!("CARGO_PKG_VERSION")},"clientCapabilities":{}})).await?;
         let session = rpc
             .request("session/new", json!({"cwd":dir,"mcpServers":[]}))
@@ -97,7 +111,11 @@ pub(crate) async fn list_with_env(
         let entries = model_option["options"]
             .as_array()
             .context("Missing ACP models")?;
-        for entry in entries {
+        for entry in entries.iter().flat_map(|entry| {
+            entry["options"]
+                .as_array()
+                .map_or_else(|| vec![entry], |group| group.iter().collect())
+        }) {
             let id = entry["value"].as_str().context("Missing ACP model ID")?;
             // Changing the model returns its own supported thinking levels.
             let configured = rpc.request("session/set_config_option", json!({"sessionId":session["sessionId"],"configId":model_option["id"],"value":id})).await?;

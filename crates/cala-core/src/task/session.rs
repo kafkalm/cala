@@ -41,7 +41,7 @@ impl Repository<'_> {
                 [task],
                 |r| r.get::<_, bool>(0),
             )?;
-        let payload = serde_json::json!({"reason":"Codex usage limit reached","resets_at":retry.map(|(_,time)|time),"auto_resume":scheduled});
+        let payload = serde_json::json!({"reason":"Subscription usage limit reached","resets_at":retry.map(|(_,time)|time),"auto_resume":scheduled});
         if scheduled {
             let (account, time) = retry.unwrap();
             tx.execute("UPDATE tasks SET status='interrupted' WHERE id=?", [task])?;

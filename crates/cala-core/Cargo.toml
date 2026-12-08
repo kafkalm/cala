@@ -6,6 +6,7 @@ edition.workspace = true
 license.workspace = true
 
 [dependencies]
+tokio-util = {version="0.7", features=["io"]}
 tempfile = "3"
 anyhow = "1"
 base64 = "0.13"
@@ -21,7 +22,7 @@ libc = "0.2"
 rusqlite = { version = "0.37", features = ["bundled"] }
 serde = { version = "1", features = ["derive"] }
 url = { version = "2", features = ["serde"] }
-reqwest = { version = "0.13", default-features = false, features = ["json", "native-tls-no-alpn", "rustls-no-provider"] }
+reqwest = { version = "0.13", default-features = false, features = ["json", "stream", "native-tls-no-alpn", "rustls-no-provider"] }
 sha2 = "0.10"
 chrono = { version = "0.4", default-features = false, features = ["std", "serde"] }
 serde_json = "1"

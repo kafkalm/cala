@@ -44,7 +44,7 @@ impl Repository<'_> {
         let account = change
             .provider_id
             .as_deref()
-            .and_then(crate::model_providers::codex_account);
+            .and_then(crate::model_providers::account);
         let quota_resume:bool=c.query_row("SELECT EXISTS(SELECT 1 FROM quota_wait WHERE task_id=?1 AND account=?2 AND resets_at<=unixepoch() AND ?3='quota-reset-'||resets_at||'-'||task_id)",params![id,account,change.request_id],|r|r.get(0))?;
         ensure!(
             quota_resume
@@ -100,31 +100,74 @@ impl Repository<'_> {
             [id],
         )?;
         ensure!(tx.execute("UPDATE session_switches SET state='prepared' WHERE task_id=? AND request_id=? AND state='pending'",params![id,change.request_id])?==1,"Switch is no longer pending");
-        let id_for_turn = match &change.provider_id {
-            Some(id) => id.clone(),
-            None if change.agent == task.session.agent => task
+        let (mut id_for_turn, model, effort) = match &change.provider_id {
+            Some(id) => (id.clone(), change.model.clone(), None),
+            None if change.agent == task.session.agent => (
+                task.session
+                    .provider_id
+                    .clone()
+                    .unwrap_or_else(|| format!("native-{}", change.agent)),
+                change.model.clone(),
+                None,
+            ),
+            None => {
+                let (id, m, e) = crate::model_providers::switch_choice(
+                    &tx,
+                    &task.topic_id,
+                    &task.session.agent,
+                    &change.agent,
+                    task.session.provider_id.as_deref(),
+                    task.session.model.as_deref(),
+                )?;
+                if let Some(selected) = &change.model {
+                    (id, Some(selected.clone()), None)
+                } else {
+                    (id, m, e)
+                }
+            }
+        };
+        let account = crate::model_providers::account(&id_for_turn).map(str::to_owned);
+        if change.request_id.starts_with("account-fallback-")
+            || change.request_id.starts_with("quota-reset-")
+        {
+            if let Some(pool) = task
                 .session
                 .provider_id
-                .clone()
-                .unwrap_or_else(|| format!("native-{}", change.agent)),
-            None => crate::model_providers::inherited(&tx, &task.topic_id, &change.agent)?,
-        };
-        let account = crate::model_providers::codex_account(&id_for_turn);
-        if let Some(account) = account {
+                .as_deref()
+                .filter(|id| crate::model_providers::pool_source(id).is_some())
+            {
+                id_for_turn = pool.into();
+            }
+        }
+        if let Some(account) = &account {
             tx.execute(
                 "UPDATE task_accounts SET account=?,next_account=NULL WHERE task_id=?",
                 params![account, id],
             )?;
         }
-        tx.execute("UPDATE sessions SET connection_id=?3, next_config=NULL,effective_config=NULL,provider_name=?1,provider_id=NULL,active_turn_id=NULL WHERE task_id=?2",params![change.agent,id,(!crate::model_providers::native(&id_for_turn)).then_some(&id_for_turn)])?;
-        tx.execute("INSERT INTO task_execution(task_id,model) VALUES(?,?) ON CONFLICT(task_id) DO UPDATE SET model=excluded.model,reasoning_effort=NULL",params![id,change.model])?;
+        if let Some(source) = crate::model_providers::pool_source(&id_for_turn)
+            .filter(|_| task.session.provider_id.as_deref() != Some(&id_for_turn))
+        {
+            tx.execute("UPDATE task_accounts SET account=(SELECT id FROM subscription_accounts WHERE source=?1 ORDER BY priority,id LIMIT 1),auto_switch=(SELECT auto_switch FROM source_policies WHERE id=?1) WHERE task_id=?2",params![source,id])?;
+        } else if account.is_some()
+            && crate::model_providers::pool_source(&id_for_turn).is_none()
+            && task
+                .session
+                .provider_id
+                .as_deref()
+                .is_some_and(|id| crate::model_providers::pool_source(id).is_some())
+        {
+            Self::set_auto_switch(&tx, id, false)?;
+        }
+        tx.execute("UPDATE sessions SET connection_id=?3, next_config=NULL,effective_config=NULL,provider_name=?1,provider_id=NULL,active_turn_id=NULL WHERE task_id=?2",params![change.agent,id,crate::model_providers::stored_connection(&id_for_turn, &change.agent)])?;
+        tx.execute("INSERT INTO task_execution(task_id,model,reasoning_effort) VALUES(?,?,?) ON CONFLICT(task_id) DO UPDATE SET model=excluded.model,reasoning_effort=excluded.reasoning_effort",params![id,model,effort])?;
         tx.execute(
             "UPDATE tasks SET permission_mode=?,status='running' WHERE id=?",
             params![access, id],
         )?;
         tx.execute("INSERT INTO events(task_id,kind,payload) SELECT task_id,'request.expired',json_object('id',id,'reason','Agent switched') FROM requests WHERE task_id=? AND status IN ('pending','answering')",[id])?;
         tx.execute("UPDATE requests SET status='expired' WHERE task_id=? AND status IN ('pending','answering')",[id])?;
-        let event = json!({"request_id":change.request_id,"session_id":task.session.id,"from":task.session.agent,"from_account":task.session.account,"to_provider_id":id_for_turn,"to_account":account,"from_thread_id":task.session.native_session_id,"from_turn_id":task.session.active_turn_id,"to":change.agent,"model":change.model,"prompt":change.prompt});
+        let event = json!({"request_id":change.request_id,"session_id":task.session.id,"from":task.session.agent,"from_account":task.session.account,"to_provider_id":id_for_turn,"to_account":account,"from_thread_id":task.session.native_session_id,"from_turn_id":task.session.active_turn_id,"to":change.agent,"model":model,"prompt":change.prompt});
         tx.execute(
             "INSERT INTO events(task_id,kind,payload) VALUES(?,'session.agent_switched',?)",
             params![id, event.to_string()],
