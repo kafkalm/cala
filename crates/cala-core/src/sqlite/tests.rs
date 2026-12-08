@@ -340,15 +340,13 @@ fn subscription_upgrade_preserves_old_accounts_and_foreign_keys() {
         .unwrap(),
         "chatgpt-pool"
     );
-    assert_eq!(
-        c.query_row(
+    assert!(c
+        .query_row(
             "SELECT auto_switch FROM source_policies WHERE id='chatgpt'",
             [],
             |r| r.get::<_, bool>(0)
         )
-        .unwrap(),
-        true
-    );
+        .unwrap());
     assert_eq!(
         c.query_row("SELECT count(*) FROM pragma_foreign_key_check", [], |r| r
             .get::<_, i64>(

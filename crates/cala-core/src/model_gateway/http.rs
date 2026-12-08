@@ -50,6 +50,18 @@ impl Gateway {
     }
 }
 
+pub(super) fn bearer(service: &Service, path: &str) -> Box<dyn Provider> {
+    Box::new(Http::new(service, path))
+}
+pub(super) fn models<'a>(
+    service: &'a Service,
+    agent: AgentKind,
+    dir: &'a std::path::Path,
+    id: &'a str,
+) -> futures_util::future::BoxFuture<'a, Result<Value>> {
+    Box::pin(service.http_models(agent, dir, id))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -116,16 +128,4 @@ mod tests {
         assert_eq!(response["usage"]["output_tokens"], 8);
         server.abort();
     }
-}
-
-pub(super) fn bearer(service: &Service, path: &str) -> Box<dyn Provider> {
-    Box::new(Http::new(service, path))
-}
-pub(super) fn models<'a>(
-    service: &'a Service,
-    agent: AgentKind,
-    dir: &'a std::path::Path,
-    id: &'a str,
-) -> futures_util::future::BoxFuture<'a, Result<Value>> {
-    Box::pin(service.http_models(agent, dir, id))
 }
