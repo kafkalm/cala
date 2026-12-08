@@ -125,7 +125,9 @@ impl Meter {
                         _ => None,
                     }
                 }
-                AgentKind::Agy | AgentKind::OpenCode if method == "acp/event" => {
+                AgentKind::Agy | AgentKind::OpenCode | AgentKind::Pi | AgentKind::Dsh
+                    if method == "acp/event" =>
+                {
                     let u = &p["event"]["params"]["update"];
                     match u["sessionUpdate"].as_str() {
                         Some("tool_call" | "tool_call_update") => u["toolCallId"]

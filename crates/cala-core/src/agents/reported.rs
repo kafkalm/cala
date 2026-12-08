@@ -41,7 +41,7 @@ pub(crate) fn update<'a>(
         {
             Some((label(&event["model"]), label(&event["effort"])))
         }
-        (AgentKind::OpenCode | AgentKind::Agy, "acp/event")
+        (AgentKind::OpenCode | AgentKind::Agy | AgentKind::Pi | AgentKind::Dsh, "acp/event")
             if event["method"] == "session/update"
                 && event["params"]["update"]["sessionUpdate"] == "config_option_update" =>
         {

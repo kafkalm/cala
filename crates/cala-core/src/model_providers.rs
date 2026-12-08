@@ -10,13 +10,103 @@ use std::{fs, io::Write, path::Path};
 pub(crate) struct Service {
     pub adapter: String,
     pub base: String,
-    key: String,
+    pub(crate) key: String,
 }
-pub(crate) fn inherited(c: &Connection, topic: &str, agent: &str) -> Result<String> {
-    Ok(c.query_row("SELECT CASE WHEN p.default_provider=?1 THEN v.provider_id ELSE 'native-'||?1 END FROM topics t JOIN projects p ON p.id=t.project_id JOIN project_provider v ON v.id=p.id WHERE t.id=?2", [agent,topic],|row|row.get(0))?)
+pub(crate) fn default_choice(
+    c: &Connection,
+    topic: &str,
+    agent: &str,
+) -> Result<(String, Option<String>, Option<String>)> {
+    Ok(c.query_row("WITH choice AS (
+        SELECT p.default_provider=?1 AND (p.default_connection_id IS NOT NULL OR p.default_model IS NOT NULL OR EXISTS(SELECT 1 FROM project_accounts a WHERE a.project_id=p.id AND a.account IS NOT NULL)) AS fixed,
+               p.default_model, v.provider_id AS project_connection,d.provider_id,d.model,d.reasoning_effort
+        FROM topics t JOIN projects p ON p.id=t.project_id JOIN project_provider v ON v.id=p.id
+        LEFT JOIN agent_defaults d ON d.agent=?1 WHERE t.id=?2)
+        SELECT CASE WHEN fixed THEN project_connection ELSE COALESCE(provider_id,(SELECT pool FROM subscription_types WHERE agent=?1 LIMIT 1),'native-'||?1) END,
+               CASE WHEN fixed THEN default_model ELSE model END,
+               CASE WHEN fixed THEN NULL ELSE reasoning_effort END FROM choice",
+        [agent,topic],|r|Ok((r.get(0)?,r.get(1)?,r.get(2)?)))?)
+}
+/// Carry an explicitly paired connection across harnesses. A native Agent
+/// login belongs to that Agent, so switching away uses the target's defaults.
+pub(crate) fn switch_choice(
+    c: &Connection,
+    topic: &str,
+    from: &str,
+    to: &str,
+    connection: Option<&str>,
+    model: Option<&str>,
+) -> Result<(String, Option<String>, Option<String>)> {
+    if let Some(id) = connection.filter(|id| **id != format!("native-{from}")) {
+        if !connection_supports(c, id, to)? {
+            return default_choice(c, topic, to);
+        }
+        let model = model.map(|m| {
+            if pool_source(id).is_some() {
+                return if from == "dsh" {
+                    serde_json::from_str::<[String; 2]>(m)
+                        .ok()
+                        .filter(|a| a[0] == "cala")
+                        .map(|a| a[1].clone())
+                        .unwrap_or_else(|| m.into())
+                } else if matches!(from, "pi" | "opencode") {
+                    m.strip_prefix("cala/").unwrap_or(m).into()
+                } else {
+                    m.into()
+                };
+            }
+            if codex_account(id).is_none() {
+                return m.to_owned();
+            }
+            let raw = match from {
+                "dsh" => serde_json::from_str::<[String; 2]>(m)
+                    .ok()
+                    .filter(|a| a[0] == "cala")
+                    .map(|a| a[1].clone())
+                    .unwrap_or_else(|| m.into()),
+                "pi" | "opencode" => m.strip_prefix("cala/").unwrap_or(m).to_owned(),
+                _ => m.to_owned(),
+            };
+            match to {
+                "dsh" => json!(["cala", raw]).to_string(),
+                "pi" | "opencode" => format!("cala/{raw}"),
+                _ => raw,
+            }
+        });
+        Ok((id.into(), model, None))
+    } else {
+        default_choice(c, topic, to)
+    }
 }
 pub(crate) fn native(id: &str) -> bool {
-    id.starts_with("native-") || id.starts_with("account-")
+    pool_source(id).is_some() || id.starts_with("native-") || account(id).is_some()
+}
+// Native Codex selections are historically represented by task_accounts.
+// A different harness must retain the explicit connection ID.
+pub(crate) fn stored_connection<'a>(id: &'a str, agent: &str) -> Option<&'a str> {
+    (pool_source(id).is_some()
+        || crate::subscriptions::pinned(id).is_some_and(|(s, _)| {
+            id.starts_with(s.account_prefix) && (agent != "codex" || codex_account(id).is_none())
+        })
+        || !native(id)
+        || (agent != "codex" && codex_account(id).is_some()))
+    .then_some(id)
+}
+/// Subscription source selection is independent from the transport.
+pub(crate) fn pool_source(id: &str) -> Option<&'static str> {
+    crate::subscriptions::pool(id).map(|s| s.id)
+}
+pub(crate) fn native_pool(id: &str, agent: AgentKind) -> bool {
+    crate::subscriptions::pool(id)
+        .is_some_and(|s| matches!(s.route(agent), Some(crate::subscriptions::Route::Native)))
+}
+pub(crate) fn account(id: &str) -> Option<&str> {
+    crate::subscriptions::pinned(id).map(|(_, account)| account)
+}
+pub(crate) fn account_connection(source: &str, id: &str) -> String {
+    crate::subscriptions::source(source)
+        .expect("registered subscription source")
+        .account_connection(id)
 }
 pub(crate) fn codex_account(id: &str) -> Option<&str> {
     if id == "native-codex" {
@@ -33,19 +123,48 @@ pub(crate) fn for_account(account: &str) -> String {
     }
 }
 pub(crate) fn compatible(id: &str, adapter: &str, agent: &str) -> bool {
+    if let Some(s) = crate::subscriptions::pool(id) {
+        return AgentKind::parse(agent)
+            .ok()
+            .and_then(|kind| s.route(kind))
+            .is_some();
+    }
+    if adapter == "subscription_account" {
+        return crate::subscriptions::SOURCES.iter().any(|s| {
+            id.starts_with(s.account_prefix)
+                && AgentKind::parse(agent)
+                    .ok()
+                    .and_then(|a| s.route(a))
+                    .is_some()
+        });
+    }
     match adapter {
-        "native" => id.strip_prefix("native-") == Some(agent),
-        "codex_account" => agent == "codex",
+        "claude_account" => agent == "claude",
+        "native" => {
+            id.strip_prefix("native-") == Some(agent)
+                || (id == "native-codex" && matches!(agent, "pi" | "dsh" | "claude" | "opencode"))
+        }
+        "codex_account" => matches!(agent, "codex" | "pi" | "dsh" | "claude" | "opencode"),
         _ => supports(adapter, agent),
     }
 }
 pub(crate) fn supports(adapter: &str, agent: &str) -> bool {
+    if matches!(agent, "pi" | "dsh" | "opencode") {
+        return crate::model_gateway::preset(adapter).is_some();
+    }
+    if matches!(agent, "claude" | "codex")
+        && crate::model_gateway::preset(adapter).is_some_and(|p| p.api == "openai-responses")
+    {
+        return true;
+    }
     matches!(
         (adapter, agent),
-        ("openrouter", "codex" | "claude") | ("responses", "codex") | ("anthropic", "claude")
+        ("openrouter", "codex" | "claude")
+            | ("responses", "codex" | "claude")
+            | ("anthropic", "claude")
     )
 }
-pub(crate) fn validate(c: &Connection, id: &str, agent: &str) -> Result<()> {
+fn connection_supports(c: &Connection, id: &str, agent: &str) -> Result<bool> {
     let adapter: String = c
         .query_row(
             "SELECT adapter FROM model_connections WHERE id=?",
@@ -54,8 +173,11 @@ pub(crate) fn validate(c: &Connection, id: &str, agent: &str) -> Result<()> {
         )
         .optional()?
         .context("Unknown model provider")?;
+    Ok(compatible(id, &adapter, agent))
+}
+pub(crate) fn validate(c: &Connection, id: &str, agent: &str) -> Result<()> {
     ensure!(
-        compatible(id, &adapter, agent),
+        connection_supports(c, id, agent)?,
         "Model provider does not support this Agent"
     );
     Ok(())
@@ -175,6 +297,17 @@ impl Service {
         Ok(())
     }
     pub async fn models(&self, agent: AgentKind, dir: &Path, id: &str) -> Result<Value> {
+        if let Some(preset) = crate::model_gateway::preset(&self.adapter) {
+            return (preset.catalog)(self, agent, dir, id).await;
+        }
+        self.http_models(agent, dir, id).await
+    }
+    pub(crate) async fn http_models(
+        &self,
+        agent: AgentKind,
+        dir: &Path,
+        id: &str,
+    ) -> Result<Value> {
         let client = reqwest::Client::builder()
             .timeout(std::time::Duration::from_secs(10))
             .redirect(reqwest::redirect::Policy::none())

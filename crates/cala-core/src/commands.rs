@@ -325,13 +325,20 @@ pub(crate) fn resume_reset_accounts(app: &Arc<App>) -> anyhow::Result<()> {
     for (id, account, model, time) in waits {
         let change = crate::task::handoff::Switch {
             request_id: format!("quota-reset-{time}-{id}"),
-            agent: "codex".into(),
-            provider_id: Some(crate::model_providers::for_account(&account)),
+            agent: app.db.tasks().get_task(&id)?.session.agent,
+            provider_id: Some({
+                let source: String = app.db.0.lock().unwrap().query_row(
+                    "SELECT source FROM subscription_accounts WHERE id=?",
+                    [&account],
+                    |r| r.get(0),
+                )?;
+                crate::model_providers::account_connection(&source, &account)
+            }),
             model,
             prompt: None,
         };
         if let Err(e) = switch_account_or_agent(app, &id, change, Some(time)) {
-            eprintln!("Codex quota resume: {e:?}");
+            eprintln!("Subscription quota resume: {e:?}");
         }
     }
     Ok(())

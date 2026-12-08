@@ -38,7 +38,16 @@ impl Config {
     }
 }
 fn state(t: &Task, pending_switch: bool) -> Value {
-    json!({"selected":t.session.next_config.clone().unwrap_or_else(||json!(Config::current(t))),
+    let selected = t
+        .session
+        .next_config
+        .clone()
+        .unwrap_or_else(|| json!(Config::current(t)));
+    let provider = selected["provider_id"].as_str();
+    let account_fallback = provider.and_then(crate::subscriptions::pool).is_some()
+        || (selected["agent"] == "codex"
+            && provider.is_none_or(|id| crate::model_providers::codex_account(id).is_some()));
+    json!({"selected":selected,"account_fallback":account_fallback,
         "effective":t.session.effective_config,"can_update":!pending_switch,
         "activation":"next_turn","pending":t.session.next_config.is_some() || t.session.effective_config.is_none()})
 }
@@ -64,11 +73,21 @@ impl Repository<'_> {
                 if previous.agent == config.agent {
                     config.provider_id = previous.provider_id;
                 } else {
-                    config.provider_id = Some(crate::model_providers::inherited(
+                    let (connection, model, effort) = crate::model_providers::switch_choice(
                         &tx,
                         &task.topic_id,
+                        &previous.agent,
                         &config.agent,
-                    )?);
+                        previous.provider_id.as_deref(),
+                        previous.model.as_deref(),
+                    )?;
+                    config.provider_id = Some(connection);
+                    if config.model.is_none() {
+                        config.model = model;
+                        if config.reasoning_effort.is_none() {
+                            config.reasoning_effort = effort;
+                        }
+                    }
                 }
             }
             let provider = config
@@ -120,14 +139,19 @@ impl Repository<'_> {
                 || selected.provider_id != current.provider_id
                 || matches!(selected.agent.as_str(), "opencode" | "agy"));
         let provider = selected.provider_id.as_deref().unwrap_or("");
-        let account = crate::model_providers::codex_account(provider);
+        let account = crate::model_providers::account(provider);
         if handoff {
             let key = uuid::Uuid::new_v4().to_string();
             tx.execute("UPDATE session_switches SET state='superseded' WHERE task_id=? AND state IN ('prepared','injected')",[id])?;
             tx.execute("INSERT INTO session_switches(task_id,request_id,provider,model,state,account) VALUES(?,?,?,?,'prepared',?)",params![id,key,selected.agent,selected.model,account])?;
             tx.execute("INSERT INTO events(task_id,kind,payload) VALUES(?,'session.agent_switched',?)",params![id,json!({"request_id":key,"from":current.agent,"from_thread_id":t.session.native_session_id,"to":selected.agent,"model":selected.model}).to_string()])?;
         }
-        tx.execute("UPDATE sessions SET provider_name=?,connection_id=?,provider_id=CASE WHEN ? THEN NULL ELSE provider_id END,next_config=NULL,effective_config=NULL WHERE task_id=?",params![selected.agent,selected.provider_id.as_deref().filter(|id| !crate::model_providers::native(id)),handoff,id])?;
+        tx.execute("UPDATE sessions SET provider_name=?,connection_id=?,provider_id=CASE WHEN ? THEN NULL ELSE provider_id END,next_config=NULL,effective_config=NULL WHERE task_id=?",params![selected.agent,selected.provider_id.as_deref().and_then(|id| crate::model_providers::stored_connection(id, &selected.agent)),handoff,id])?;
+        if let Some(source) = crate::model_providers::pool_source(provider)
+            .filter(|_| selected.provider_id != current.provider_id)
+        {
+            tx.execute("UPDATE task_accounts SET account=(SELECT id FROM subscription_accounts WHERE source=?1 ORDER BY priority,id LIMIT 1),auto_switch=(SELECT auto_switch FROM source_policies WHERE id=?1) WHERE task_id=?2",params![source,id])?;
+        }
         let access = selected.permission_mode;
         tx.execute(
             "UPDATE tasks SET permission_mode=? WHERE id=?",
@@ -135,6 +159,13 @@ impl Repository<'_> {
         )?;
         tx.execute("INSERT INTO task_execution(task_id,model,reasoning_effort) VALUES(?,?,?) ON CONFLICT(task_id) DO UPDATE SET model=excluded.model,reasoning_effort=excluded.reasoning_effort",params![id,selected.model,selected.reasoning_effort])?;
         if let Some(account) = account {
+            if current
+                .provider_id
+                .as_deref()
+                .is_some_and(|id| crate::model_providers::pool_source(id).is_some())
+            {
+                Self::set_auto_switch(tx, id, false)?;
+            }
             tx.execute(
                 "UPDATE task_accounts SET account=?,next_account=NULL WHERE task_id=?",
                 params![account, id],

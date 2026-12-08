@@ -197,6 +197,7 @@ impl Repository<'_> {
             })?;
             let provider = crate::agents::AgentKind::parse(&commander.agent)?;
             let root = crate::task::repository::NewTask {
+                inherit_model: commander.model.is_none(),
                 agent: provider.name(),
                 model: commander.model.as_deref(),
                 reasoning_effort: None,
@@ -205,9 +206,10 @@ impl Repository<'_> {
                 ..worker
             };
             let task = root.insert(tx)?;
+            let (connection, model, effort) = worker.resolved(tx)?;
             tx.execute(
                 "INSERT INTO orchestration_roots(task_id,provider,model,permission_mode,connection_id,reasoning_effort) VALUES(?,?,?,?,?,?)",
-                params![task, worker.agent, worker.model, worker.permission_mode,worker.resolve_connection(tx)?,worker.reasoning_effort],
+                params![task, worker.agent, model, worker.permission_mode,connection,effort],
             )?;
             task
         } else {

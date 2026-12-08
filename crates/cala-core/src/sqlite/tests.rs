@@ -127,7 +127,7 @@ fn fresh_host_seeds_once_and_reopens_with_its_identity_and_settings() -> anyhow:
     assert_eq!(
         conn.query_row("SELECT count(*) FROM model_connections", [], |r| r
             .get::<_, i64>(0))?,
-        crate::agents::AgentKind::ALL.len() as i64
+        crate::agents::AgentKind::ALL.len() as i64 + 2
     );
     assert_eq!(
         conn.query_row("SELECT count(*) FROM pragma_foreign_key_check", [], |r| r
@@ -293,4 +293,121 @@ fn default_worktrees_upgrade_preserves_existing_topic_directories() {
         .worktree(&fresh.id, temp.path())
         .unwrap()
         .is_some());
+}
+
+#[test]
+fn subscription_upgrade_preserves_old_accounts_and_foreign_keys() {
+    let temp = tempfile::tempdir().unwrap();
+    let path = temp.path().join("db");
+    let old = Connection::open(&path).unwrap();
+    old.execute_batch(include_str!("schema.sql")).unwrap();
+    old.execute_batch("CREATE TABLE agent_defaults(agent TEXT PRIMARY KEY,provider_id TEXT REFERENCES model_connections(id),model TEXT,reasoning_effort TEXT);
+        CREATE TABLE source_policies(id TEXT PRIMARY KEY,auto_switch INTEGER NOT NULL DEFAULT 0);
+        INSERT INTO source_policies VALUES('chatgpt',1);
+        INSERT INTO codex_accounts VALUES('work','Work',2);
+        INSERT INTO model_connections VALUES('native-codex','Codex','native','');
+        INSERT INTO agent_defaults VALUES('codex','native-codex','gpt-test',NULL);
+        INSERT INTO projects(id,name,workdir) VALUES('inspiration','Inspiration','/tmp');
+        INSERT INTO project_accounts VALUES('inspiration','work',1);
+        PRAGMA user_version=6;").unwrap();
+    drop(old);
+    let db = Db::open(&path, temp.path()).unwrap();
+    let c = db.0.lock().unwrap();
+    assert_eq!(
+        c.query_row(
+            "SELECT source FROM subscription_accounts WHERE id='work'",
+            [],
+            |r| r.get::<_, String>(0)
+        )
+        .unwrap(),
+        "chatgpt"
+    );
+    assert_eq!(
+        c.query_row(
+            "SELECT account FROM project_accounts WHERE project_id='inspiration'",
+            [],
+            |r| r.get::<_, String>(0)
+        )
+        .unwrap(),
+        "work"
+    );
+    assert_eq!(
+        c.query_row(
+            "SELECT provider_id FROM agent_defaults WHERE agent='codex'",
+            [],
+            |r| r.get::<_, String>(0)
+        )
+        .unwrap(),
+        "chatgpt-pool"
+    );
+    assert_eq!(
+        c.query_row(
+            "SELECT auto_switch FROM source_policies WHERE id='chatgpt'",
+            [],
+            |r| r.get::<_, bool>(0)
+        )
+        .unwrap(),
+        true
+    );
+    assert_eq!(
+        c.query_row("SELECT count(*) FROM pragma_foreign_key_check", [], |r| r
+            .get::<_, i64>(
+            0
+        ))
+        .unwrap(),
+        0
+    );
+}
+
+#[test]
+fn changing_agent_uses_compatible_connection_or_target_defaults() -> anyhow::Result<()> {
+    let temp = tempfile::tempdir()?;
+    let db = Db::open(&temp.path().join("db"), temp.path())?;
+    let topic = db.topics().topic("inspiration", "switch")?;
+    let c = db.0.lock().unwrap();
+    c.execute(
+        "INSERT INTO agent_defaults VALUES('pi','chatgpt-pool','target-model','high')",
+        [],
+    )?;
+    let switch = |provider| {
+        crate::model_providers::switch_choice(
+            &c,
+            &topic.id,
+            "claude",
+            "pi",
+            Some(provider),
+            Some("old-model"),
+        )
+    };
+    assert_eq!(
+        switch("claude-pool")?,
+        (
+            "chatgpt-pool".into(),
+            Some("target-model".into()),
+            Some("high".into())
+        )
+    );
+    assert_eq!(
+        switch("chatgpt-pool")?,
+        ("chatgpt-pool".into(), Some("old-model".into()), None)
+    );
+    assert!(switch("missing-connection").is_err());
+    Ok(())
+}
+
+#[test]
+fn composer_exposes_fallback_for_pool_but_not_pinned_remote_account() -> anyhow::Result<()> {
+    let temp = tempfile::tempdir()?;
+    let db = Db::open(&temp.path().join("db"), temp.path())?;
+    let id = task(&db, "inspiration");
+    for (provider, expected) in [("chatgpt-pool", true), ("native-codex", false)] {
+        let config = serde_json::from_value(
+            json!({"agent":"pi","provider_id":provider,"model":null,"permission_mode":"full_access"}),
+        )?;
+        assert_eq!(
+            db.tasks().configuration(&id, Some(config))?["account_fallback"],
+            expected
+        );
+    }
+    Ok(())
 }

@@ -7,6 +7,8 @@ Choose a agent when creating a Task. The choice belongs to its Session and can b
 | `codex` | `codex app-server`, JSON-RPC | Yes | Yes | `thread/resume` |
 | `claude` | Claude Code stream-json + control protocol | Yes | Not exposed | `--resume` |
 | `opencode` | `opencode acp`, ACP v1 | Yes | Not exposed | Negotiated ACP restore |
+| `pi` | `openma-pi-acp`, ACP v1 | Yes (native tools have no approval gate) | Not exposed | Negotiated ACP restore |
+| `dsh` | `dsh --profile acp`, ACP v1 | Yes | Not exposed | Negotiated ACP restore |
 | `agy` | `agy acp`, ACP v1 | Yes | Not exposed | Negotiated ACP restore |
 
 Install Antigravity CLI on the executor and sign in with `agy acp --login`. Use `native-agy` for the host login. Core prefers an advertised `session/resume` and otherwise uses an advertised `session/load`. [Antigravity ACP](https://antigravity.google/docs/ide/extensions/acp/)
@@ -76,3 +78,40 @@ Accessibility and Screen Recording for CuaDriver. Reopen the guide from the
 | OpenCode / Antigravity via ACP | Optional `session/update` with `sessionUpdate:"usage_update"` reports `used` | Same update's `size` |
 
 Codex's terminal can show raw context tokens or a percentage adjusted for its reserved baseline. Claude's terminal status-line input includes a context percentage based on input and cache tokens. Core returns the raw counts and a rounded remaining percentage. Codex uses its 12,000-token baseline, including zero percent for windows at or below the baseline. Claude and ACP use the remaining share of the reported window. An unknown capacity yields a null percentage. Agent builds that omit the relevant telemetry leave it unknown. The Task lifetime and Monitor billing counters are separate. [Codex TUI token handling](https://github.com/openai/codex/blob/main/codex-rs/tui/src/token_usage.rs) · [Claude status line](https://code.claude.com/docs/en/statusline#context-window-fields) · [Claude result model usage](https://code.claude.com/docs/en/agent-sdk/typescript#modelusage) · [ACP usage update](https://agentclientprotocol.com/rfds/session-usage)
+
+## Pi and DeepSeek Harness
+
+Pi uses [`@openma/pi-acp`](https://github.com/openma-ai/pi-acp), which supports client-provided MCP servers and uses the installed Pi SDK. Install a supported Pi version and adapter on the Core host:
+
+```sh
+npm install -g @earendil-works/pi-coding-agent@1.5.2 @openma/pi-acp@0.1.9
+```
+
+Select Pi's default connection to use credentials configured through Pi itself. Cala launches `openma-pi-acp` (override with `CALA_PI_BIN`). It shares Pi's native settings and sessions. Pi exposes only `full_access`: the adapter does not impose native-tool approval gates. Extension permission requests can still be answered through ACP.
+
+DeepSeek Harness uses its official [ACP profile](https://github.com/deepseek-ai/deepseek-harness/tree/master/packages/acp/acp): install `@deepseek-ai/dsh@0.2.2-rc.5`, configure credentials in DSH, then Cala launches `dsh --profile acp` (override with `CALA_DSH_BIN`). Cala exposes `ask_for_approval` and forwards DSH's permission requests; it does not change DSH profile policy or advertise a bypass mode it cannot set.
+
+Both adapters receive the same task-scoped Cala MCP tools, including commander delegation. Models and thinking levels come from ACP configuration options (including provider-grouped model lists). Completion is the outstanding ACP `session/prompt` response, not a streamed message or a tool completion. Native session IDs are retained for resume; errors and cancellation remain distinct from success.
+
+Validation: deterministic HTTP/protocol tests cover Pi and DSH as commanders, multi-turn sessions, grouped model catalogs, permissions, cancellation, errors and restart recovery. Real Pi 1.5.2 / OpenMA ACP 0.1.9 and DSH 0.2.2-rc.5 passed initialize, new-session-with-MCP and Cala model-list checks using isolated configuration without model requests. Authenticated model execution remains unverified.
+
+## Model gateway
+
+Pi and DeepSeek Harness can select the ChatGPT connection. On the executor run
+`node scripts/chatgpt-login.mjs` for the default account or append the Cala
+account ID for a named account. Authorize Cala in the browser. The gateway
+discovers that account's models and streams requests to the official public
+Responses API with the user's ChatGPT plan permission. The executor retains
+the renewable credentials. Each task receives a short-lived loopback endpoint.
+
+`scripts/smoke_subscription.py` starts an isolated executor and submits a real
+task with each harness using the default authorization. It consumes plan usage.
+`scripts/smoke_pi_gateway.py` instead exercises Pi against a local fixture.
+
+### Adding a subscription provider
+
+Add a module under `crates/cala-core/src/subscriptions/` exporting a `PROVIDER: Source` constant. Cargo discovers modules in this directory on build. Use unique IDs for the source, pool, default account, and account prefix. Set `legacy_default_connection: None` for a new module so its default connection uses the source’s account prefix. Use the Claude module for a native-only provider or the ChatGPT module for one that also supports cross-agent routing.
+
+The module supplies the native CLI environment, login/status commands, status parser, and quota signals. A remote adapter declares the compatible agents and supplies authorization, model discovery, and transport startup for both pooled and pinned accounts. The same route declaration drives model discovery and launch. Core retains ordering, task policy, history handoff, and persistence. The Host publishes the native agent and Gateway capability in the provider catalog for Settings and Setup.
+
+For API-key providers using an existing wire protocol, add a preset under `src/model_gateway/presets/`. A new agent protocol requires an agent adapter.

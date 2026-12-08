@@ -13,7 +13,14 @@ type Space = Named & {icon?:string;inspiration_id:string; feishu_account:string;
 type Project = Named & {space_id:string; workdir?:string | null;default_agent?:string;default_provider_id?:string|null;default_model?:string|null;default_worktree?:boolean};
 type Topic = {archived_at?:number|null;archived?:boolean;id:string; project_id:string; title:string; presentation?:BoardCard};
 type Task = {id:string; topic_id:string; title:string; status:string; session:{agent:string;provider_id?:string;model?:string;reasoning_effort?:string|null;permission_mode?:string}};
-type PreviewData = {topicSources?:Record<string,TopicSource[]>;pairing?:{local_url:string;remote_url:string|null};scannerSettings?:{channel:string;concurrency:number}[];accountPolicies?:Record<string,{account:string|null;auto_switch:boolean}>;providers?:any[];radars?:Record<string,any>;spaces:Space[]; projects:Project[]; topics:Topic[]; tasks:Task[]; accounts:Named[]; bindings?:{account:string;project_id:string;target:string;platform:string;kind:string}[];codex?:Account[];slack?:Account[];orchestrators?:Record<string,{agent:string;model?:string|null}|null>;sessionConfigs?:Record<string,any>};
+type PreviewData = {agentDefaults?:Record<string,any>;subscriptionPolicies?:Record<string,boolean>;subscriptionAccounts?:Record<string,any[]>;topicSources?:Record<string,TopicSource[]>;pairing?:{local_url:string;remote_url:string|null};scannerSettings?:{channel:string;concurrency:number}[];accountPolicies?:Record<string,{account:string|null;auto_switch:boolean}>;providers?:any[];radars?:Record<string,any>;spaces:Space[]; projects:Project[]; topics:Topic[]; tasks:Task[]; accounts:Named[]; bindings?:{account:string;project_id:string;target:string;platform:string;kind:string}[];codex?:Account[];slack?:Account[];orchestrators?:Record<string,{agent:string;model?:string|null}|null>;sessionConfigs?:Record<string,any>};
+const previewPools=[
+  {id:'chatgpt-pool',name:'ChatGPT',kind:'subscription',source:'chatgpt',native_agent:'codex',gateway_authorization:true,agents:['codex','pi','dsh','claude','opencode'],actions:[]},
+  {id:'claude-pool',name:'Claude',kind:'subscription',source:'claude',native_agent:'claude',agents:['claude'],actions:[]}
+];
+function previewConfig(selected:Record<string,any>){
+  return {selected,effective:null,pending:false,can_update:true,account_fallback:previewPools.some(p=>p.id===selected.provider_id)||(selected.agent==='codex'&&selected.provider_id==='native-codex')};
+}
 const storageKey = 'cala.preview.workspace.v4';
 function initialData():PreviewData {
   const space_id='personal';
@@ -142,10 +149,33 @@ export async function previewWorkspace<T>(action:string, raw?:unknown):Promise<T
     case 'workspaceMonitor': case 'monitor': return {total_tokens:24800,complete:false,output_tokens_per_second:null} as T;
     case 'devices': return {devices:[]} as T;
     case 'orchestrations': return [] as T;
+    case 'agentInstallations': return {agents:['codex','claude','opencode','agy','pi','dsh'].map(id=>({id,installed:true,installable:false}))} as T;
+    case 'agentDefault': return {selection:data.agentDefaults?.[args.agent]??null} as T;
+    case 'saveAgentDefault': {
+      const {agent,hostId,...selection}=args;
+      (data.agentDefaults??={})[agent]=selection;
+      result={selection};break;
+    }
+    case 'resetAgentDefault': delete data.agentDefaults?.[args.agent];result={selection:null};break;
+    case 'providerPresets': return [{id:'openai',name:'OpenAI API'},{id:'openrouter',name:'OpenRouter'}] as T;
+    case 'subscriptionPolicy': return {auto_switch:data.subscriptionPolicies?.[args.source]??false} as T;
+    case 'saveSubscriptionPolicy': (data.subscriptionPolicies??={})[args.source]=args.auto_switch;break;
+    case 'subscriptionAccounts':
+    case 'addSubscriptionAccount':
+    case 'reorderSubscriptionAccounts': {
+      const chatgpt=args.source==='chatgpt',account=chatgpt?'default':'claude-default';
+      const rows=(data.subscriptionAccounts??={})[args.source]??=[{id:account,name:'Default',connection_id:chatgpt?'native-codex':'native-claude',is_default:true,native:{ready:false},gateway:{}}];
+      if(action==='subscriptionAccounts')return {accounts:structuredClone(rows)} as T;
+      if(action==='addSubscriptionAccount'){
+        const id=newId();rows.push({id,name:args.name,is_default:false,connection_id:(chatgpt?'account-':'claude-account-')+id,native:{ready:false},gateway:{}});
+      }else data.subscriptionAccounts[args.source]=args.ids.map((id:string)=>rows.find(a=>a.id===id));
+      break;
+    }
+    case 'loginSubscriptionAccount':case 'authorizeSubscription':case 'agentExecutable':case 'installAgent':throw Error('请在桌面 App 操作执行设备。');
     case 'providerUsage': return {host_id:'preview',providers:[{id:'native-codex',quota:{status:'available',observed_at_ms:Date.now(),windows:[{id:'primary',label:'5h',used_percent:23,resets_at_ms:Date.now()+3600000},{id:'weekly',label:'Weekly',used_percent:61,resets_at_ms:Date.now()+86400000}]}},{id:'native-claude',quota:{status:'unavailable',windows:[]}}]} as T;
     case 'providers': {
       const native=['codex','claude','opencode','agy'].map(agent=>({id:'native-'+agent,name:agent+' · Default login',kind:'subscription',builtin:true,agents:[agent],actions:[]}));
-      const providers=[...native,...(data.providers||[])];return {providers:providers.filter(p=>!args.agent||p.agents.includes(args.agent))} as T;
+      const providers=[...native,...previewPools,...(data.providers||[])];return {providers:providers.filter(p=>!args.agent||p.agents.includes(args.agent))} as T;
     }
     case 'createProvider': {
       if(args.api_key)throw Error('请在桌面 App 保存真实 API Key。');
@@ -160,9 +190,9 @@ export async function previewWorkspace<T>(action:string, raw?:unknown):Promise<T
       const session=topic?.presentation?previewCardMetrics(topic.presentation).presentation.sessions.find(s=>topic.id+'-'+s.id===args.id):undefined;
       const saved=data.tasks.find(t=>t.id===args.id)?.session;
       const agent=session?.agent||saved?.agent||'codex';
-      return structuredClone({selected:data.sessionConfigs?.[args.id]||{agent,provider_id:saved?.provider_id||'native-'+agent,model:session?.model||saved?.model||null,reasoning_effort:session?.reasoning_effort||saved?.reasoning_effort||null,permission_mode:saved?.permission_mode||'ask_for_approval'},effective:null,pending:false,can_update:true}) as T;
+      return structuredClone(previewConfig(data.sessionConfigs?.[args.id]||{agent,provider_id:saved?.provider_id||'native-'+agent,model:session?.model||saved?.model||null,reasoning_effort:session?.reasoning_effort||saved?.reasoning_effort||null,permission_mode:saved?.permission_mode||'ask_for_approval'})) as T;
     }
-    case 'updateSessionConfig': {const {id,hostId,...config}=args;config.provider_id??='native-'+config.agent;(data.sessionConfigs??={})[id]=config;result={selected:config,effective:null,pending:false,can_update:true};break;}
+    case 'updateSessionConfig': {const {id,hostId,...config}=args;config.provider_id??='native-'+config.agent;(data.sessionConfigs??={})[id]=config;result=previewConfig(config);break;}
     case 'models': if(args.agent==='agy')return {agent:'agy',status:'available',models:[{"id": "gemini-4-neon", "name": "Gemini 4 Neon", "is_default": true, "reasoning_efforts": ["low", "medium", "high", "xhigh"], "default_reasoning_effort": "high"}, {"id": "gemini-4-carbon", "name": "Gemini 4 Carbon", "is_default": false, "reasoning_efforts": ["low", "medium", "high"], "default_reasoning_effort": "high"}, {"id": "gemini-4-hydrogen", "name": "Gemini 4 Hydrogen", "is_default": false, "reasoning_efforts": ["low", "medium", "high", "xhigh"], "default_reasoning_effort": "high"}, {"id": "gemini-pro-orchestrator-neon", "name": "Orchestrator (Neon)", "is_default": false, "reasoning_efforts": [], "default_reasoning_effort": null}, {"id": "gemini-pro-orchestrator", "name": "Orchestrator (Carbon)", "is_default": false, "reasoning_efforts": [], "default_reasoning_effort": null}, {"id": "gemini-pro-orchestrator-argon", "name": "Orchestrator (Argon)", "is_default": false, "reasoning_efforts": [], "default_reasoning_effort": null}, {"id": "claude-opus-5-5", "name": "Claude Opus 5.5", "is_default": false, "reasoning_efforts": ["low", "medium", "high"], "default_reasoning_effort": "medium"}, {"id": "claude-sonnet-5-5", "name": "Claude Sonnet 5.5", "is_default": false, "reasoning_efforts": ["low", "medium", "high"], "default_reasoning_effort": "medium"}]} as T;return {agent:args.agent,status:['codex','claude','agy'].includes(args.agent)?'available':'unsupported',models:args.agent==='codex'?[{id:'GPT-6.2',name:'GPT-6.2',reasoning_efforts:['low','medium','high','xhigh'],is_default:true}]:args.agent==='claude'?[{id:'Claude Sonnet',name:'Claude Sonnet',reasoning_efforts:['low','medium','high']}]:[]} as T;
     case 'orchestrator': return structuredClone(data.orchestrators&&args.id in data.orchestrators?data.orchestrators[args.id]:{agent:'agy'}) as T;
     case 'setOrchestrator': (data.orchestrators??={})[args.id]=args.config;break;

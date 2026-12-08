@@ -1,4 +1,5 @@
 use super::*;
+use anyhow::Context;
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(super) struct NewTask {
@@ -19,14 +20,6 @@ pub(super) async fn task(
 ) -> ApiResult {
     let key = operation.as_ref().map(|op| op.0 .0.as_str());
     required(&body.title)?;
-    if let Some(account) = body
-        .agent
-        .provider_id
-        .as_deref()
-        .and_then(crate::model_providers::codex_account)
-    {
-        verify_account(&app, account)?;
-    }
     crate::attachments::attach(&app.data, &mut body.prompt, &body.attachments)?;
     required(&body.prompt)?;
     let default = app.db.topic_agent(&body.topic_id)?;
@@ -38,6 +31,7 @@ pub(super) async fn task(
         &body.prompt,
         tree.as_deref(),
     )?;
+    verify_account(&app, spec.provider_id, spec.agent)?;
     validate_effort(
         &app,
         spec.agent,
@@ -65,13 +59,7 @@ pub(super) async fn set_config(
         config.reasoning_effort.as_deref(),
     )
     .await?;
-    if let Some(account) = config
-        .provider_id
-        .as_deref()
-        .and_then(crate::model_providers::codex_account)
-    {
-        verify_account(&app, account)?;
-    }
+    verify_account(&app, config.provider_id.as_deref(), &config.agent)?;
     Ok(Json(
         app.db
             .tasks()
@@ -79,14 +67,22 @@ pub(super) async fn set_config(
             .map_err(|e| ApiError(StatusCode::CONFLICT, e.to_string()))?,
     ))
 }
-fn verify_account(app: &App, account: &str) -> Result<(), ApiError> {
+fn verify_account(app: &App, provider: Option<&str>, agent: &str) -> Result<(), ApiError> {
+    // Gateway connections use their own authorization at launch. Only native
+    // Codex profiles require a CLI credential file at selection time.
+    let Some(account) = provider
+        .and_then(crate::model_providers::codex_account)
+        .filter(|_| agent == "codex")
+    else {
+        return Ok(());
+    };
     let exists: bool = app
         .db
         .0
         .lock()
         .unwrap()
         .query_row(
-            "SELECT EXISTS(SELECT 1 FROM codex_accounts WHERE id=?)",
+            "SELECT EXISTS(SELECT 1 FROM subscription_accounts WHERE id=?)",
             [account],
             |r| r.get(0),
         )
@@ -282,13 +278,7 @@ pub(super) async fn switch_agent(
     Json(change): Json<crate::task::handoff::Switch>,
 ) -> ApiResult {
     crate::agents::AgentKind::parse(&change.agent)?;
-    if let Some(account) = change
-        .provider_id
-        .as_deref()
-        .and_then(crate::model_providers::codex_account)
-    {
-        verify_account(&app, account)?;
-    }
+    verify_account(&app, change.provider_id.as_deref(), &change.agent)?;
     required(&change.request_id)?;
     if change.request_id.len() > 256 {
         return Err(ApiError(
@@ -336,6 +326,22 @@ pub(super) async fn models(
         .provider_id
         .unwrap_or_else(|| format!("native-{name}"));
     crate::model_providers::validate(&app.db.0.lock().unwrap(), &id, &name)?;
+    if let Some(s) = crate::subscriptions::pool(&id) {
+        let catalog = match s
+            .route(provider)
+            .context("Unsupported subscription pairing")?
+        {
+            crate::subscriptions::Route::Gateway(adapter) => {
+                (adapter.models)(&app, provider).await?
+            }
+            crate::subscriptions::Route::Native => {
+                crate::agents::accounts::first_available(&app, s.id, None, None)
+                    .await?
+                    .1
+            }
+        };
+        return Ok(Json(catalog));
+    }
     if !crate::model_providers::native(&id) {
         let service = crate::model_providers::Service::load(&app, &id, provider)?;
         return Ok(Json(
@@ -345,12 +351,32 @@ pub(super) async fn models(
                 .map_err(|e| ApiError(StatusCode::BAD_GATEWAY, e.to_string()))?,
         ));
     }
-    let env = if let Some(account) = crate::model_providers::codex_account(&id) {
-        verify_account(&app, account)?;
-        crate::agents::accounts::profile_env(&app, account)
+    let env = if let Some((source, account)) = crate::subscriptions::pinned(&id) {
+        (source.env)(&app, account)
     } else {
         Vec::new()
     };
+    if let Some((source, account)) = crate::subscriptions::pinned(&id) {
+        if let Some(crate::subscriptions::Route::Gateway(adapter)) = source.route(provider) {
+            let mut catalog = (adapter.account_models)(&app, account, provider)
+                .await
+                .map_err(|e| ApiError(StatusCode::BAD_GATEWAY, e.to_string()))?;
+            for m in catalog["models"].as_array_mut().into_iter().flatten() {
+                let id = m["id"].as_str().unwrap_or_default();
+                m["id"] = if matches!(
+                    provider,
+                    crate::agents::AgentKind::Pi | crate::agents::AgentKind::OpenCode
+                ) {
+                    json!(format!("cala/{id}"))
+                } else if provider == crate::agents::AgentKind::Claude {
+                    json!(id)
+                } else {
+                    json!(json!(["cala", id]).to_string())
+                };
+            }
+            return Ok(Json(catalog));
+        }
+    }
     let catalog = tokio::time::timeout(
         std::time::Duration::from_secs(10),
         crate::agents::models::list_with_env(provider, &app.codex, &app.data, &env, false),

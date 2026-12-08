@@ -6,6 +6,7 @@ mod commands;
 mod config;
 mod connectors;
 mod delegation;
+mod model_gateway;
 mod model_providers;
 mod orchestration;
 mod peers;
@@ -17,6 +18,7 @@ mod relay;
 mod runtime;
 mod space;
 mod sqlite;
+mod subscriptions;
 mod task;
 mod topic;
 mod worker_tool;
@@ -42,6 +44,7 @@ pub struct App {
     codex: String,
     provider_usage: tokio::sync::Mutex<Option<api::UsageSnapshot>>,
     claude_quota: agents::quota::ClaudeObservations,
+    agent_installs: std::sync::Mutex<std::collections::HashMap<String, serde_json::Value>>,
     codex_logins: std::sync::Mutex<std::collections::HashMap<String, tokio::process::Child>>,
     token: String,
     timeout: u64,

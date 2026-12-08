@@ -3,7 +3,7 @@ import {Clock3} from 'lucide-react';
 import {AgentPicker,permissionLabels,type WorkspaceApi} from '../topics/AgentPicker';
 import type {Locale} from '../../i18n';
 export type Selection={agent:string;provider_id?:string|null;model:string|null;permission_mode:string;reasoning_effort?:string|null};
-export type Configuration={selected:Selection;effective:Selection|null;pending:boolean;can_update:boolean};
+export type Configuration={selected:Selection;effective:Selection|null;pending:boolean;can_update:boolean;account_fallback:boolean};
 type Agent={id:string;defaults:{permission_mode:string};capabilities:{permission_modes:string[];model_catalog:boolean}};
 export function SessionConfiguration({id,api,locale}:{id:string;api:WorkspaceApi;locale:Locale}){
   const zh=locale==='zh-CN',ref=useRef(api);ref.current=api;
@@ -20,7 +20,7 @@ export function SessionConfiguration({id,api,locale}:{id:string;api:WorkspaceApi
   if(!config)return <span className="chat-provider" role="status">{error||'…'}</span>;
   const value=config.selected,disabled=busy||!config.can_update;
   return <div className="session-configuration">
-    <div className="session-model-control"><AgentPicker footer={value.agent==='codex'&&(!value.provider_id||value.provider_id==='native-codex'||value.provider_id.startsWith('account-'))?<label className="agent-fallback"><span>{zh?'账号自动切换':'Account fallback'}</span><input type="checkbox" role="switch" checked={fallback||false} disabled={disabled||fallback===undefined} onChange={async e=>{const auto_switch=e.target.checked;writing.current=true;setBusy(true);setError('');try{await ref.current('setTaskAccount',{id,account:null,auto_switch});setFallback(auto_switch)}catch(e){setError(String(e))}finally{writing.current=false;setBusy(false)}}}/></label>:undefined} label="Agent" unified value={{agent:value.agent,model:value.model||undefined,provider_id:value.provider_id||undefined,permission_mode:value.permission_mode,reasoning_effort:value.reasoning_effort||undefined}} agents={agents.map(p=>p.id)} modelCatalog={agent?.capabilities.model_catalog??false} disabled={disabled} locale={locale} api={api} onChange={choice=>{
+    <div className="session-model-control"><AgentPicker footer={config.account_fallback?<label className="agent-fallback"><span>{zh?'账号自动切换':'Account fallback'}</span><input type="checkbox" role="switch" checked={fallback||false} disabled={disabled||fallback===undefined} onChange={async e=>{const auto_switch=e.target.checked;writing.current=true;setBusy(true);setError('');try{await ref.current('setTaskAccount',{id,account:null,auto_switch});setFallback(auto_switch)}catch(e){setError(String(e))}finally{writing.current=false;setBusy(false)}}}/></label>:undefined} label="Agent" unified value={{agent:value.agent,model:value.model||undefined,provider_id:value.provider_id||undefined,permission_mode:value.permission_mode,reasoning_effort:value.reasoning_effort||undefined}} agents={agents.map(p=>p.id)} modelCatalog={agent?.capabilities.model_catalog??false} disabled={disabled} locale={locale} api={api} onChange={choice=>{
       const changed=choice.agent!==value.agent,p=agents.find(p=>p.id===choice.agent)!;
       void update({...value,agent:choice.agent,provider_id:choice.provider_id,model:choice.model||null,reasoning_effort:choice.reasoning_effort||null,permission_mode:choice.permission_mode||value.permission_mode,...(changed?{permission_mode:p.defaults.permission_mode}:{})});
     }}/>

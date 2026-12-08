@@ -14,7 +14,17 @@ if sys.argv[1:] == ['-c', 'cli_auth_credentials_store="file"', 'login']:
     (Path(os.environ['CODEX_HOME'])/'auth.json').write_text('{}')
     sys.exit(0)
 
+if 'login' in sys.argv and 'status' in sys.argv:
+    ready=not os.environ.get('CALA_TEST_ACCOUNT_ISOLATION') or (Path(os.environ.get('CODEX_HOME','/nonexistent'))/'auth.json').is_file()
+    print('Logged in using ChatGPT' if ready else 'Not logged in',file=sys.stderr)
+    sys.exit(0 if ready else 1)
 args = ['app-server', '--listen', 'stdio://']
+# Native subscription routing may override a user-configured API backend.
+if 'model_provider="openai"' in sys.argv:
+    at=sys.argv.index('model_provider="openai"');assert sys.argv[at-1]=='-c';del sys.argv[at-1:at+1]
+if os.environ.get('CALA_TEST_ACCOUNT_ISOLATION'):
+    assert not os.environ.get('CALA_CODEX_GATEWAY_URL') and not os.environ.get('CALA_MODEL_API_KEY')
+
 if 'model_provider="cala_api"' in sys.argv:
     assert os.environ['CALA_MODEL_API_KEY'] == 'fixture-router-secret'
     assert 'model_providers.cala_api.base_url="https://openrouter.ai/api/v1"' in sys.argv
@@ -62,7 +72,7 @@ for line in sys.stdin:
         assert params['clientInfo']['name'] == 'cala'
         respond(req, {'userAgent':'fixture-app-server'})
     elif method == 'account/read':
-        respond(req,{'account':{'type':'chatgpt','planType':'plus'}})
+        respond(req,{'account':{'type':'chatgpt','planType':'plus'} if not os.environ.get('CALA_TEST_ACCOUNT_ISOLATION') or (Path(os.environ.get('CODEX_HOME','/nonexistent'))/'auth.json').is_file() else None})
     elif method == 'account/rateLimits/read':
         profile = Path(os.environ.get('CODEX_HOME','.'))/'fixture-used-percent'
         used = int(profile.read_text()) if profile.is_file() else 0

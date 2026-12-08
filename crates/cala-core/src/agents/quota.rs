@@ -130,7 +130,7 @@ async fn codex_quota(app: &App, account: &str) -> Result<Value> {
         args.extend(["-c".into(), "cli_auth_credentials_store=\"file\"".into()]);
     }
     let mut rpc = Rpc::spawn(
-        &app.codex,
+        &super::install::binary(super::AgentKind::Codex, &app.codex),
         app.data.to_str().context("Invalid data path")?,
         &args,
         &env,
@@ -254,7 +254,7 @@ async fn claude_quota(app: &App) -> Result<Value> {
     ]
     .map(String::from);
     let mut rpc = Rpc::spawn(
-        &std::env::var("CALA_CLAUDE_BIN").unwrap_or_else(|_| "claude".into()),
+        &super::install::binary(super::AgentKind::Claude, "claude"),
         app.data.to_str().context("Invalid data path")?,
         &args,
         &[],
@@ -292,9 +292,10 @@ async fn opencode_quota() -> Result<Value> {
         std::env::var_os("OPENCODE_AUTH_CONTENT").is_none(),
         "Auth override present"
     );
-    let version = tokio::process::Command::new(
-        std::env::var("CALA_OPENCODE_BIN").unwrap_or_else(|_| "opencode".into()),
-    )
+    let version = tokio::process::Command::new(super::install::binary(
+        super::AgentKind::OpenCode,
+        "opencode",
+    ))
     .arg("--version")
     .env("OPENCODE_DISABLE_MODELS_FETCH", "true")
     .stdin(std::process::Stdio::null())

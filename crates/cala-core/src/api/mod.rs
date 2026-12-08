@@ -1,3 +1,5 @@
+mod agent_defaults;
+mod agent_install;
 mod federation;
 mod topic_sources;
 use crate::runtime::Action;
@@ -8,7 +10,7 @@ use axum::{
     http::{Request, StatusCode},
     middleware::{self, Next},
     response::{IntoResponse, Response},
-    routing::{get, post},
+    routing::{get, post, put},
     Json, Router,
 };
 use serde::Deserialize;
@@ -20,6 +22,7 @@ mod email;
 mod events;
 mod feishu;
 mod model_providers;
+mod subscriptions;
 pub(crate) use model_providers::UsageSnapshot;
 mod orchestrations;
 mod pairing;
@@ -210,8 +213,47 @@ pub fn router(app: Arc<App>) -> Router {
             get(tasks::compact_state).post(tasks::compact),
         )
         .route("/v1/providers/usage", get(model_providers::usage))
+        .route(
+            "/v1/subscriptions/{source}/accounts",
+            get(subscriptions::list).post(subscriptions::add),
+        )
+        .route(
+            "/v1/subscriptions/{source}/accounts/order",
+            put(subscriptions::reorder),
+        )
+        .route(
+            "/v1/subscriptions/{source}/accounts/{id}/login",
+            post(subscriptions::login),
+        )
+        .route(
+            "/v1/subscriptions/{source}/policy",
+            get(subscriptions::policy).put(subscriptions::save_policy),
+        )
+        .route(
+            "/v1/providers/{id}/subscription",
+            get(model_providers::subscription_status).post(model_providers::subscription_login),
+        )
         .route("/v1/providers/{id}/login", post(model_providers::login))
+        .route("/v1/provider-presets", get(model_providers::sources))
         .route("/v1/agents", get(tasks::agents))
+        .route(
+            "/v1/providers/chatgpt/policy",
+            get(accounts::source_policy).put(accounts::save_source_policy),
+        )
+        .route(
+            "/v1/providers/chatgpt/accounts/order",
+            put(accounts::reorder),
+        )
+        .route("/v1/agents/installations", get(agent_install::list))
+        .route("/v1/agents/{id}/install", post(agent_install::start))
+        .route("/v1/agents/{id}/install/log", get(agent_install::logs))
+        .route("/v1/agents/{id}/executable", put(agent_install::configure))
+        .route(
+            "/v1/agents/{id}/defaults",
+            get(agent_defaults::get_default)
+                .put(agent_defaults::save)
+                .delete(agent_defaults::reset),
+        )
         .route("/v1/agents/{id}/models", get(tasks::models))
         .route(
             "/v1/providers",
