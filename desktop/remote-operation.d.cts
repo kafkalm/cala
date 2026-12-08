@@ -1,0 +1,1 @@
+export function remoteOperation(api:(path:string,method?:string,payload?:unknown,key?:string,file?:boolean)=>Promise<any>,operation:{target:string;method:string;payload?:unknown;key?:string;hostId?:string;file?:boolean}):Promise<any>;

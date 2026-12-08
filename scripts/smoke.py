@@ -205,7 +205,7 @@ with tempfile.TemporaryDirectory(prefix='cala-test-') as tmp:
         answer(question,req['id'],{'answers':{}},status=409)
         assert req['interaction']['questions'][0]['mode']=='text'
         cfg='/v1/tasks/'+question+'/session/config'
-        selected=dict(agent='codex',provider_id='native-codex',model='fixture-worker',permission_mode='full_access')
+        selected=dict(agent='codex',provider_id=request(cfg)['effective']['provider_id'],model='fixture-worker',permission_mode='full_access')
         queued=request(cfg,selected,method='PUT')
         assert queued['pending'] and queued['selected']==dict(selected,reasoning_effort=None) and queued['effective']['permission_mode']=='ask_for_approval'
         thread=request('/v1/tasks/'+question)['session']['native_session_id']

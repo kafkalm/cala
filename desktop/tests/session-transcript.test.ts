@@ -53,15 +53,19 @@ test('Private answers produce a receipt without displaying answer data',()=>{
  assert.equal(receipt.text,'');assert.equal(receipt.status,'answered');
 });
 
-test('Preview and Host use the same option labels for question receipts',async()=>{
- const {previewSessionEntries}=await import('../src/features/session/previewSession');
- const entries=previewSessionEntries({kind:'question',answers:[{question_id:'platforms',option_ids:['desktop','web'],text:'Linux'}]});
- assert.equal(entries.find(entry=>entry.kind==='receipt')?.text,'桌面 App, Web 预览, Linux');
-});
-
 test('browser and PDF events retain executable URL and original file path',()=>{const rows=transcript([{id:101,task_id:'task',kind:'browser.opened',payload:{url:'http://localhost:3000/report',title:'Report'}},{id:102,task_id:'task',kind:'file.opened',payload:{path:'report.pdf',mime_type:'application/pdf'}}],task);assert.equal(rows.find(r=>r.kind==='browser')?.text,'http://localhost:3000/report');assert.equal(rows.find(r=>r.kind==='file')?.path,'report.pdf')});
 
 test('transcript rows retain the Core event id used to restore a reading position',()=>{
   const entries=transcript([{id:73,task_id:task.id,kind:'started',payload:{prompt:'hello'}}],task);
   assert.equal(entries.find(row=>row.text==='hello')?.sourceEvent,73);
+});
+test('Gateway quota wait resolves without replaying or replacing agent output',()=>{
+ const rows=transcript([
+  {id:1,task_id:'task',kind:'provider.quota_wait',payload:{retry_at:1800000000}},
+  {id:2,task_id:'task',kind:'provider.quota_resumed',payload:{resumed:true}},
+  {id:3,task_id:'task',kind:'provider.account_switched',payload:{account:'work',account_name:'Work'}},
+ ],task);
+ assert.equal(rows.find(r=>r.id==='gateway-quota-wait')?.status,'completed');
+ assert.ok(rows.some(r=>r.text==='Account switched: Work'));
+ assert.equal(rows.filter(r=>r.kind==='assistant').length,0);
 });

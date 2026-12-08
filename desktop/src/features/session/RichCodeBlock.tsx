@@ -5,7 +5,7 @@ import type {ContentProps} from './SessionContent';
 import {Markdown} from './SessionContent';
 type Runtime={render:(id:string,source:string,dark:boolean)=>Promise<string>};
 let runtime:Runtime|undefined;
-// The file preview must work without fetching sibling scripts. Initialize only for diagrams.
+// The bundled application has no sibling scripts. Initialize only for diagrams.
 function loadMermaid(){return runtime??=(window as unknown as {CalaMermaidLoader:()=>Runtime}).CalaMermaidLoader()}
 function CodeFrame({source,language,zh,error}:{source:string;language:string;zh:boolean;error?:string}){
  const [feedback,setFeedback]=useState('');

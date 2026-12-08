@@ -1,0 +1,19 @@
+# Cala Setup
+
+## Current behavior
+
+- Desktop and browser use the same React page and real Core APIs. An unpaired browser first connects to Core; there are no preview branches or demo records.
+- Setup opens on first use and can be reopened from the desktop menu or `/app#setup`. Desktop completion is stored under Electron userData; browser completion uses the existing browser preference store.
+- Steps: tools and Agent → model sources → desktop permissions when supported. Installation and permissions are optional; each step can be selected directly.
+- Git and Agent availability comes from Core. Agent installation uses its managed official installer. On local macOS, Git installation opens Apple Command Line Tools. Other hosts expose the official Git download page.
+- Provider forms reuse the existing subscription/API components. Real authentication is only initiated by the user.
+- Desktop component installation, permission requests and system settings are separate explicit actions. Startup itself does not prompt for permissions.
+- Setup uses the approved desktop two-column layout with `cove-styles/12-jelly-sea-panorama.png`, a shared background, translucent content panel and the internal Cala wordmark and theme control.
+- The [language map](../language-map/README.md) has seven locale choices. Setup-owned text is translated; shared Provider forms retain their existing Chinese/English behavior. There is no separate narrow Setup layout.
+
+## Verification
+
+- Frontend build, TypeScript, native Setup unit tests, and real Core + Chromium + Electron smoke flow.
+- Real installation detection, steps, provider menu, completion and reload; theme preferences and seven language selections; keyboard focus, outside dismissal, map bounds and label alignment.
+- Installers and permission requests are verified through bridge tests. A fresh-machine installation and real provider authorization were not performed during this UI acceptance.
+- [Current browser light](../language-map/implemented-light.png), [dark](../language-map/implemented-dark.png), and [desktop](../language-map/implemented-desktop.png).

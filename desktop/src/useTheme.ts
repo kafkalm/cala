@@ -8,7 +8,7 @@ function savedScheme(): Scheme | null {
   try {
     const value = localStorage.getItem(storageKey);
     if (value === 'light' || value === 'dark') return value;
-  } catch { /* Storage is optional for local previews. */ }
+  } catch { /* Storage may be unavailable. */ }
   return null;
 }
 

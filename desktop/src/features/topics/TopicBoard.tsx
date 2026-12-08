@@ -2,7 +2,6 @@ import React,{useRef} from 'react';
 import {CircleDashed, Diamond, CheckCircle2} from 'lucide-react';
 import {boardStage, type Topic} from './topic';
 import type {Appearance} from '../../useAppearance';
-import type {Topics} from './useTopics';
 import {ChoicePicker} from '../../ui/ChoicePicker';
 
 interface Props {
@@ -12,7 +11,7 @@ interface Props {
   header?:React.ReactNode;
   renderTasks?:(card:Topic)=>React.ReactNode;
   renderCard?:(card:Topic)=>React.ReactNode;
-  topics:Pick<Topics,'mobileLane'|'setMobileLane'|'filteredCards'>;
+  topics:{mobileLane:string;setMobileLane:(lane:string)=>void;filteredCards:Topic[]};
 }
 export function TopicBoard({appearance,topics,renderCard,renderTasks,header,compact,inert}:Props){
   const {t}=appearance;

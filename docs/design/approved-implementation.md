@@ -162,3 +162,20 @@ Core 统一投影 Radar 与直接群聊来源，按目标合并反馈；展开�
 ## 2026-12-07 · Optional Git installation guidance
 
 Devices reuses the approved settings list row for Git availability on the selected execution host. Missing Git exposes the platform-specific official installation guide and Check again. Desktop and Web share DeviceGit; preview data is explicitly labelled Demo status. No installer is executed. Verified against an isolated Core without Git, then after adding Git to its PATH, plus Web wide/narrow and light/dark layouts. Existing sessions keep their original directory; new tasks use Worktrees once Git is available.
+
+
+## 2026-12-08 · Agent 与模型
+
+用户授权实现[统一设置页第二版](proposals/agent-models-unified-v2.png)。设备作用域覆盖安装、默认搭配与来源账号；已安装／可安装分组、安装日志、订阅账号排序、自动切换和默认保存使用桌面与 Web 共用组件。原生搭配保留直连。设计与接口差异记录在[方案](proposals/agent-models-unified.md)和 API Contract。桌面双 Host 与 Web 浅色／深色／窄窗检查通过，安装与默认配置、账号池切换及取消等待测试通过；真实订阅验收仍待 Cala 授权。[实际桌面截图](proposals/agent-models-implemented-desktop.png)。
+
+
+## 2026-12-08 · Cala Setup
+
+按用户确认的融合布局与果冻海全景实现 Setup，使用共享 React 组件替换启动权限弹窗。工具与 Agent、模型来源和可选桌面权限共用真实 Core 接口。桌面和 Web 构建同步；详细边界、验证与截图见 [实现记录](proposals/startup-guide/implementation.md)。
+
+2026-12-08 · Agent 与模型后续调整：按用户确认改为 Agent × Provider 自动选路，Codex/Claude 原生搭配绕过 Gateway。统一账号表按来源隔离，原生登录与 Gateway 授权分别展示，切换保留来源。验证范围及截图见[统一设置页记录](proposals/agent-models-unified.md)。
+
+## Setup language map
+
+- Approved [seven-language map concept](proposals/language-map/approved.png): no frequent-language row; fixed geographic markers with native language names, flags, and leader lines.
+- Shared locale persistence; local Natural Earth outline; existing theme switch retained. [Scope and attribution](proposals/language-map/README.md).

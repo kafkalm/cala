@@ -18,7 +18,7 @@ export function GoTo({compact=false,expanded=compact,initialProject='ALL',onExpa
   const [busy,setBusy]=useState(false),[error,setError]=useState('');
   const starting=useRef(false),compositionEnd=useRef(-Infinity);
   const inputRef=useRef<HTMLInputElement>(null),anchor=useRef<HTMLLabelElement>(null),projectControl=useRef<HTMLDivElement>(null);
-  const recentKey=scopedKey('cala.goto.v1.'+(window.calaSpaces?'host.':'preview.')+space.id);
+  const recentKey=scopedKey('cala.goto.v1.'+'host.'+space.id);
   const [recent,setRecent]=useState<string[]>(()=>{try{return JSON.parse(localStorage.getItem(recentKey)||'[]')}catch{return []}});
   const id=useId(),command=query.startsWith('>'),text=(command?query.slice(1):query).trim(),term=text.toLocaleLowerCase();
   const key=(item:Destination)=>item.kind+':'+item.id;

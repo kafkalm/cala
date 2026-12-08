@@ -10,42 +10,29 @@ import {SessionDelegations} from './SessionDelegations';
 import {useSendMode,useSessionQueue} from './SessionMessaging';
 import {SessionConfiguration} from './SessionConfiguration';
 import {SessionRequest,type SessionRequestData} from './SessionRequest';
-import {PREVIEW_SESSION_ID,previewQuestion,previewSessionEntries} from './previewSession';
 import React,{useCallback,useEffect,useLayoutEffect,useMemo,useRef,useState} from 'react';
 import {ChevronLeft,Ellipsis,Folder,Paperclip,FileText,X,PanelRight,PanelRightClose,ListPlus,CornerUpRight,ArrowUp,ChevronDown,Square,Terminal,Maximize2,Minimize2} from 'lucide-react';
 import type {Appearance} from '../../useAppearance';
-import type {Topic} from '../topics/topic';
-import type {ExecutionTask} from '../topics/TopicExecutionCard';
 import {SessionReceipt,SessionTranscript,type FileContent} from './SessionContent';
 import type {SessionArtifact} from './transcript';
 import {SessionTools} from './SessionTools';
 import {sessionMotion} from '../../ui/sessionMotion';
 import {receiptText,transcript,type SessionTask,type SessionEvent,type ChatEntry} from './transcript';
 
-const demoTaskNames = {
-  TRIAGE_AGENT:'chatTaskTriage', ARCHITECT_SIM:'chatTaskArchitecture', COST_MODELER:'chatTaskCost',
-  PROTO_AGENT:'chatTaskPrototype', API_CORE:'chatTaskApi', DB_MIGRATION:'chatTaskDatabase',
-  UNIT_TESTS:'chatTaskTests', INFRA_GUARD:'chatTaskBudget', LOAD_BALANCER:'chatTaskCapacity', CORE_BUILDER:'chatTaskDiff',
-} as const;
-
-export function sessionTasks(topic:{id:string;presentation?:Topic},tasks:ExecutionTask[],t:Appearance['t']):ExecutionTask[]{
-  return topic.presentation?[...topic.presentation.sessions.map(s=>({id:topic.id+'-'+s.id,topic_id:topic.id,title:s.name in demoTaskNames?t(demoTaskNames[s.name as keyof typeof demoTaskNames]):s.name.replaceAll('_',' '),status:s.status==='BLOCKED'?'needs_input':s.status==='DONE'?'completed':'running',timing:s.timing,usage:s.usage,attention:s.attention,session:{agent:s.agent||'codex',model:s.model,reasoning_effort:s.reasoning_effort}})),...tasks]:tasks;
-}
 type RequestRow={request:SessionRequestData;pending:boolean;receipt?:ChatEntry};
-interface Props {sources?:React.ReactNode;cachedAttention?:string;navigation?:React.ReactNode;compact?:boolean;openVoiceSettings:()=>void;openTask?:(id:string)=>void;hostId?:string;attentionVisit?:number;attentionRequest?:string; readingPositions:Map<string,ReadingPosition>; appearance:Appearance; topic:{id:string;title:string;presentation?:Topic}; project:string; task:SessionTask; api:<T>(op:string,args?:unknown)=>Promise<T>; refresh:()=>Promise<void>; close:()=>void}
+interface Props {sources?:React.ReactNode;cachedAttention?:string;navigation?:React.ReactNode;compact?:boolean;openVoiceSettings:()=>void;openTask?:(id:string)=>void;hostId?:string;attentionVisit?:number;attentionRequest?:string; readingPositions:Map<string,ReadingPosition>; appearance:Appearance; topic:{id:string;title:string}; project:string; task:SessionTask; api:<T>(op:string,args?:unknown)=>Promise<T>; refresh:()=>Promise<void>; close:()=>void}
 export function SessionPage({sources,navigation,compact,cachedAttention,openVoiceSettings,appearance,topic,project,task,api,refresh,close,openTask,attentionVisit=0,attentionRequest,hostId='',readingPositions}:Props){
-  const {t}=appearance, demo=topic.presentation;
+  const {t}=appearance;
   const [sendMode]=useSendMode(),queue=useSessionQueue();
   const queued=queue.messages.filter(m=>m.task===task.id&&m.hostId===hostId);
   const [contextRevision,setContextRevision]=useState(0);
   const contextCompacted=useCallback(()=>{setContextUsage(null);setContextRevision(n=>n+1)},[]);
   const [contextUsage,setContextUsage]=useState<SessionTask['session']['context_usage']>(null);
-  useEffect(()=>{let active=true;setContextUsage(null);const read=()=>api<SessionTask>('getTask',{id:task.id}).then(r=>{if(active)setContextUsage(r.session.context_usage)}).catch(()=>{if(active)setContextUsage(null)});void read();const timer=window.calaSpaces?setInterval(read,10000):undefined;return()=>{active=false;clearInterval(timer)}},[api,task.id,contextRevision]);
+  useEffect(()=>{let active=true;setContextUsage(null);const read=()=>api<SessionTask>('getTask',{id:task.id}).then(r=>{if(active)setContextUsage(r.session.context_usage)}).catch(()=>{if(active)setContextUsage(null)});void read();const timer=setInterval(read,10000);return()=>{active=false;clearInterval(timer)}},[api,task.id,contextRevision]);
   const [verified,setVerified]=useState(!mobileHostPage);
   const [canSteer,setCanSteer]=useState<boolean>();
   useEffect(()=>{let active=true;setCanSteer(undefined);if(!verified)return;api<{agents:{id:string;capabilities:{steer:boolean}}[]}>('agents').then(r=>{if(active)setCanSteer(r.agents.find(p=>p.id===task.session.agent)?.capabilities.steer===true)}).catch(e=>{if(active)setError(String(e))});return()=>{active=false}},[task.session.agent,verified]);
-  const walkthrough=!window.calaSpaces&&topic.id===PREVIEW_SESSION_ID;
-  const topicName=demo?.titleKey?t(demo.titleKey):topic.title;
+  const topicName=topic.title;
   const [expanded,setExpanded]=useState(false);
   const [toolsOpen,setToolsOpen]=useState(false);
   const attachmentInput=useRef<HTMLInputElement>(null);
@@ -96,10 +83,7 @@ export function SessionPage({sources,navigation,compact,cachedAttention,openVoic
       return [...rows,...Array.from(next.values(),request=>({request,pending:true}))];
     });
   }
-  const [local,setLocal]=useState<Record<string,ChatEntry[]>>(()=>window.calaSpaces?{}:JSON.parse(localStorage.getItem('cala.preview.chat.'+topic.id)||'{}'));
-  const [decisions,setDecisions]=useState<Record<string,SessionReply|null>>(()=>window.calaSpaces?{}:JSON.parse(localStorage.getItem('cala.preview.replies.'+topic.id)||'{}'));
-  async function decide(reply:SessionReply|null){setBusy(true);try{await api('reviewDemoTask',{topic:topic.id,id:task.id,reply});const next={...decisions,[task.id]:reply};setDecisions(next);localStorage.setItem('cala.preview.replies.'+topic.id,JSON.stringify(next));await refresh()}catch(e){setError(String(e))}finally{setBusy(false)}}
-  const draftKey=scopedKey('cala.session.draft.'+(window.calaSpaces?'host.':'preview.')+(hostId?hostId+'.':'')+task.id);
+  const draftKey=scopedKey('cala.session.draft.'+'host.'+(hostId?hostId+'.':'')+task.id);
   const deliveryKey=scopedKey('delivery.'+task.id);
   const samePairing=()=>deliveryKey===scopedKey('delivery.'+task.id);
   const [unconfirmed,setUnconfirmed]=useState(()=>Boolean(mobileHostPage&&localStorage.getItem(deliveryKey)));
@@ -140,10 +124,10 @@ export function SessionPage({sources,navigation,compact,cachedAttention,openVoic
   const restored=useRef(false);
   useLayoutEffect(()=>{
     const node=scroller.current;
-    if(restored.current||!position||!node||(window.calaSpaces&&!demo&&!events.length))return;
+    if(restored.current||!position||!node||(!events.length))return;
     if(!position.bottom&&position.event&&position.id&&!node.querySelector('[data-reading-id="'+CSS.escape(position.id)+'"]'))return;
     stick.current=position.bottom;restorePosition(node,position);restored.current=true;
-  },[events,position,demo]);
+  },[events,position]);
   useLayoutEffect(()=>{
     const node=scroller.current;
     if(!node)return;
@@ -165,7 +149,7 @@ export function SessionPage({sources,navigation,compact,cachedAttention,openVoic
   },[compact]);
   useLayoutEffect(()=>{const board=document.querySelector<HTMLElement>('.board-viewport');if(board)board.inert=Boolean(compact||expanded);return()=>{if(board)board.inert=false}},[compact,expanded]);
   useEffect(()=>{
-    if(demo||!task||!window.calaSpaces)return;
+    if(!task)return;
     let cancelled=false,timer:ReturnType<typeof setTimeout>;
     const pairing=nativeMobile?.scope;
     const requestsKey='requests.'+task.id;
@@ -198,9 +182,8 @@ export function SessionPage({sources,navigation,compact,cachedAttention,openVoic
     return()=>{cancelled=true;clearTimeout(timer);document.removeEventListener('visibilitychange',poll);window.removeEventListener('online',poll)};
 
   },[task?.id,hostId]);
-  useEffect(()=>{if(stick.current && scroller.current && !walkthrough && !hasLater && (!position||restored.current))scroller.current.scrollTop=scroller.current.scrollHeight;},[events,local,requests,hasLater,position]);
+  useEffect(()=>{if(stick.current && scroller.current && !hasLater && (!position||restored.current))scroller.current.scrollTop=scroller.current.scrollHeight;},[events,requests,hasLater,position]);
 
-  useEffect(()=>{if(window.calaSpaces)return;const sync=()=>setLocal(JSON.parse(localStorage.getItem('cala.preview.chat.'+topic.id)||'{}'));window.addEventListener('cala:preview-message',sync);return()=>window.removeEventListener('cala:preview-message',sync)},[topic.id]);
   async function send(){
     const prompt=draft.trim();if(!prompt||busy||!verified||unconfirmed||missingAttachments||(running&&canSteer===undefined))return;setBusy(true);setError('');
     try{
@@ -224,7 +207,7 @@ export function SessionPage({sources,navigation,compact,cachedAttention,openVoic
   async function respond(request:SessionRequestData,response:SessionReply){
     setBusy(true);setError('');
     try{
-      if(compact&&window.calaSpaces){
+      if(compact){
         const live=await api<{requests:SessionRequestData[]}>('requests',{id:task.id});
         const checked=live.requests.find(r=>r.id===request.id);
         if(!checked||JSON.stringify(checked.interaction)!==JSON.stringify(request.interaction)){
@@ -271,23 +254,11 @@ export function SessionPage({sources,navigation,compact,cachedAttention,openVoic
     target.scrollIntoView({block:'center'});
     const answer=compact?null:target.querySelector<HTMLInputElement>('input:not(:disabled)');
     (answer||target).focus({preventScroll:true});
-  },[attentionVisit,attentionRequest,requestRows,events,demo,compact,task.status]);
+  },[attentionVisit,attentionRequest,requestRows,events,compact,task.status]);
   function leave(){if(compact&&toolsOpen){setToolsOpen(false);return}sessionMotion(close,'close')}
-  const index=demo?.sessions.findIndex(s=>topic.id+'-'+s.id===task.id)??-1;
-  const demoSession=demo?.sessions[index];
-  const entries=useMemo(()=>demo?[]:transcript(events,task),[demo,events,task.id,task.prompt]);
+  const entries=useMemo(()=>transcript(events,task),[events,task.id,task.prompt]);
   const liveReceipts=new Map(requestRows.filter(row=>!row.pending).map(row=>['receipt-'+row.request.id,row]));
   const receipts=new Map(entries.filter(entry=>liveReceipts.has(entry.id)).map(entry=>[entry.id,entry]));
-  const demoEntries:ChatEntry[]=demo&&demoSession?[
-    {id:'demo-user',kind:'user',text:t(demo.summaryKey,{project})},
-    {id:'demo-plan',kind:'plan',text:'',steps:[{step:appearance.locale==='zh-CN'?'检查问题':'Inspect issue',status:'completed'},{step:appearance.locale==='zh-CN'?'执行任务':'Execute task',status:task.status==='completed'?'completed':'in_progress'},{step:appearance.locale==='zh-CN'?'验证结果':'Verify result',status:task.status==='completed'?'completed':'pending'}]},
-    ...demoSession.logs.map((line,i):ChatEntry=>({id:'demo-step-'+i,kind:'activity',title:line.replace(/^\[[^\]]+\]\s*/,''),text:line,status:task.status==='running'&&i===demoSession.logs.length-1?'running':'completed'})),
-    {id:'demo-reply',kind:'assistant',text:t(demo.column==='HITL'&&index===0?'chatBudgetReply':task.status==='completed'?'chatDoneReply':'chatWorkingReply')},
-    ...(demo.diffContext?[{id:'demo-diff',kind:'diff' as const,text:'',files:[{path:demo.diffContext,diff:(demo.diffBefore||'')+'\n'+(demo.diffAfter||'')}]}]:[]),
-    ...(task.status==='completed'?[{id:'demo-image',kind:'image' as const,text:appearance.locale==='zh-CN'?'界面预览示例':'Workspace preview example',title:'workspace-preview.png',src:'./approved-board-web.png'},{id:'demo-report',kind:'file' as const,title:'preview-notes.md',text:'# '+task.title+'\n\n'+t('toolsSample')+'\n\n```text\n'+demoSession.logs.join('\n')+'\n```'}]:[])
-  ]:[];
-  const review=decisions[task.id];
-  const reviewLabel=review?.kind==='approval'?t(review.action_id==='decline'?'chatDeclined':'chatApproved'):t('chatApproveChange');
   const status=task?t(task.status==='completed'?'boardDone':['needs_input','waiting_for_approval','failed','interrupted'].includes(task.status)?'boardNeedsYou':task.status==='queued'?'chatReady':'boardWorking'):t('chatReady');
   return <section ref={page} tabIndex={-1} className="session-page" data-expanded={expanded} data-tools-open={toolsOpen} data-compact={compact} aria-label={t('chatSession')} onKeyDown={e=>{if(e.key==='Escape' && !e.defaultPrevented && !(e.target as Element).closest('.base-popup') && !document.querySelector('[popover]:popover-open')&&!document.querySelector('dialog[open]')&&!document.querySelector('.base-dialog')){e.stopPropagation();void leave()}}}>
     <header className="session-header">
@@ -301,7 +272,7 @@ export function SessionPage({sources,navigation,compact,cachedAttention,openVoic
           <Menu.Portal container={document.querySelector('.workspace-app')}><Menu.Positioner className="base-positioner" align="end" sideOffset={6}>
             <Menu.Popup className="base-popup agent-picker-menu">
               <Menu.Item nativeButton render={<button type="button"/>} onClick={()=>{setExpanded(true);setToolsOpen(!toolsOpen)}}>{toolsOpen?(contentProps.zh?'返回对话':'Back to chat'):(contentProps.zh?'打开工具':'Open tools')}</Menu.Item>
-              {window.calaSpaces&&running&&<Menu.Item nativeButton render={<button type="button"/>} disabled={busy||!verified} onClick={()=>void stop()}>{t('chatStop')}</Menu.Item>}
+              {running&&<Menu.Item nativeButton render={<button type="button"/>} disabled={busy||!verified} onClick={()=>void stop()}>{t('chatStop')}</Menu.Item>}
             </Menu.Popup>
           </Menu.Positioner></Menu.Portal>
         </Menu.Root>
@@ -327,23 +298,12 @@ export function SessionPage({sources,navigation,compact,cachedAttention,openVoic
       const groupIds=new Set([id,...Array.from(target.closest('.activity-group')?.querySelectorAll<HTMLElement>('[data-event-entry]')||[],n=>n.dataset.eventEntry)]);
       for(const row of events)if(row.cacheDetail&&transcript([row],task).some(entry=>groupIds.has(entry.id)))void detail.current(row.id).catch(err=>setError(String(err)));
     }}>
-      {demo&&demoSession&&<>
-        <SessionTranscript entries={walkthrough?previewSessionEntries(decisions[task.id]):demoEntries} agent={activeAgent} {...contentProps}/>
-        {walkthrough&&(decisions[task.id]?<div className="chat-approval"><button onClick={()=>void decide(null)}>重置示例</button></div>:<SessionRequest zh={contentProps.zh} busy={busy} request={previewQuestion} respond={(_r,response)=>void decide(response)}/>)}
-        {demo.diffContext&&index===0&&<div tabIndex={-1} className="chat-approval chat-review">
-          <strong>{reviewLabel}</strong>
-          <div className="chat-diff"><div>{demo.diffContext}</div><pre className="diff-removed">{demo.diffBefore}</pre><pre className="diff-added">{demo.diffAfter}</pre></div>
-          {demo.column==='HITL'&&!decisions[task!.id]&&<div className="chat-review-actions"><button disabled={busy} onClick={()=>void decide({kind:'approval',action_id:'decline'})}>{t('chatDecline')}</button><button disabled={busy} onClick={()=>void decide({kind:'approval',action_id:'accept'})}>{t('chatApprove')}</button></div>}
-        </div>}
-        {!walkthrough&&demo.column==='HITL'&&index===0&&!demo.diffContext&&<div tabIndex={-1} className="chat-approval"><strong>{reviewLabel}</strong>{!decisions[task!.id]&&<div><button disabled={busy} onClick={()=>void decide({kind:'approval',action_id:'decline'})}>{t('chatDecline')}</button><button disabled={busy} onClick={()=>void decide({kind:'approval',action_id:'accept'})}>{t('chatApprove')}</button></div>}</div>}
-      </>}
       {hasEarlier&&<button type="button" className="session-history-sentinel" onClick={()=>void earlier.current().catch(e=>setError(String(e)))}>{contentProps.zh?'更早的消息':'Earlier messages'}</button>}
       <SessionTranscript anchor={position?.id} entries={receipts.size?entries.filter(entry=>!receipts.has(entry.id)):entries} agent={activeAgent} {...contentProps}/>
       {hasLater&&<button type="button" className="session-history-sentinel" onClick={()=>void later.current().catch(e=>setError(String(e)))}>{contentProps.zh?'较新的消息':'Newer messages'}</button>}
-      {window.calaSpaces&&task?.status==='queued'&&<button className="chat-run" disabled={busy||!verified} onClick={()=>void run()}>{t('spaceRun')}</button>}
-      {window.calaSpaces&&task.status==='interrupted'&&<button className="chat-run" disabled={busy||!verified} onClick={()=>void resume()}>{contentProps.zh?'继续执行':'Resume'}</button>}
-      {window.calaSpaces&&task.status==='failed'&&!task.session.native_session_id&&<button className="chat-run" disabled={busy||!verified} onClick={()=>void run()}>{contentProps.zh?'重试':'Retry'}</button>}
-      <SessionTranscript entries={local[task.id]||[]} agent={activeAgent} {...contentProps}/>
+      {task?.status==='queued'&&<button className="chat-run" disabled={busy||!verified} onClick={()=>void run()}>{t('spaceRun')}</button>}
+      {task.status==='interrupted'&&<button className="chat-run" disabled={busy||!verified} onClick={()=>void resume()}>{contentProps.zh?'继续执行':'Resume'}</button>}
+      {task.status==='failed'&&!task.session.native_session_id&&<button className="chat-run" disabled={busy||!verified} onClick={()=>void run()}>{contentProps.zh?'重试':'Retry'}</button>}
       {cachedAttention&&!verified&&!requests.length&&<div className="chat-approval" role="status">{cachedAttention}</div>}
       {requestRows.map(row=>{
         const {request}=row;
@@ -356,8 +316,8 @@ export function SessionPage({sources,navigation,compact,cachedAttention,openVoic
     <div className="session-compose-wrap">{unconfirmed&&!busy&&<div role="status" className="session-queue">{contentProps.zh?'上次发送结果待确认':'Previous delivery is unconfirmed'}<button type="button" disabled={!verified} onClick={()=>recordDelivery(false)}>{contentProps.zh?'已核对记录':'I checked the conversation'}</button></div>}{queued.length>0&&<div className="session-queue" aria-label="Queue">{queued.map(m=><div key={m.id}><ListPlus size={14}/><span>{m.prompt}{m.state==='paused'&&<small role="alert">{m.error}</small>}</span><button type="button" disabled={m.state==='sending'||busy||attachments.length+(m.attachments?.length||0)>8} aria-label={appearance.locale==='zh-CN'?'撤回排队消息':'Restore queued message'} onClick={()=>{setDraft([draft,m.prompt].filter(Boolean).join('\n'));setAttachments(list=>[...list,...(m.attachments||[])]);queue.remove(m.id)}}><CornerUpRight size={14}/></button></div>)}</div>}{error&&<p className="session-error" role="alert">{error}</p>}<form className="session-compose" onSubmit={e=>{e.preventDefault();void send()}}>
       <input ref={attachmentInput} type="file" multiple hidden onChange={e=>{attach(e.currentTarget.files);e.currentTarget.value=''}}/>
       {attachments.length>0&&<div className="session-attachments">{attachments.map((item,i)=><div className="session-attachment" key={i}><FileText size={14}/><span title={item.name}>{item.name}{!item.id&&!item.file?(contentProps.zh?' · 重新选择':' · Select again'):''}</span><button type="button" disabled={busy} aria-label={(contentProps.zh?'移除 ':'Remove ')+item.name} onClick={()=>setAttachments(list=>list.filter((_,n)=>n!==i))}><X size={13}/></button></div>)}</div>}
-      <textarea ref={composer} disabled={Boolean(window.calaSpaces&&task?.status==='queued')} rows={2} aria-label={t('chatMessage')} placeholder={t('chatMessage')} value={draft} onCompositionEnd={e=>{compositionEnd.current=e.timeStamp}} onChange={e=>setDraft(e.target.value)} onKeyDown={e=>{if(e.key==='Enter'&&!e.shiftKey){e.preventDefault();if(!e.nativeEvent.isComposing&&e.nativeEvent.keyCode!==229&&Math.abs(e.timeStamp-compositionEnd.current)>=50&&!e.repeat)void send()}}}/>
-      <div className="session-compose-actions"><ContextWindow key={task.id} usage={contextUsage} zh={contentProps.zh} id={task.id} api={api} onCompacted={contextCompacted}/><SessionConfiguration id={task.id} api={api} locale={appearance.locale}/><div className="session-send-actions"><button type="button" className="session-attach" disabled={busy||attachments.length>=8} aria-label={contentProps.zh?'添加附件':'Attach files'} title={contentProps.zh?'添加附件':'Attach files'} onClick={()=>attachmentInput.current?.click()}><Paperclip size={17}/></button><VoiceInput compact onSetup={openVoiceSettings} deviceId={localStorage.getItem('cala.voice.microphone')||''} key={task.id} zh={contentProps.zh} disabled={busy||Boolean(window.calaSpaces&&task.status==='queued')} onText={text=>setDraft([draft,text].filter(Boolean).join(' '))}/>{window.calaSpaces&&running&&<button type="button" className="chat-stop" disabled={busy||!verified} aria-label={t('chatStop')} title={t('chatStop')} onClick={()=>void stop()}><Square size={14}/></button>}<button className="chat-send" disabled={busy||!verified||unconfirmed||missingAttachments||!draft.trim()||(running&&canSteer===undefined)||Boolean(window.calaSpaces&&task?.status==='queued')} aria-label={sendLabel} title={sendLabel}>{action==='steer'?<CornerUpRight size={18}/>:action==='queue'?<ListPlus size={18}/>:<ArrowUp size={18}/>}</button></div></div>
+      <textarea ref={composer} disabled={Boolean(task?.status==='queued')} rows={2} aria-label={t('chatMessage')} placeholder={t('chatMessage')} value={draft} onCompositionEnd={e=>{compositionEnd.current=e.timeStamp}} onChange={e=>setDraft(e.target.value)} onKeyDown={e=>{if(e.key==='Enter'&&!e.shiftKey){e.preventDefault();if(!e.nativeEvent.isComposing&&e.nativeEvent.keyCode!==229&&Math.abs(e.timeStamp-compositionEnd.current)>=50&&!e.repeat)void send()}}}/>
+      <div className="session-compose-actions"><ContextWindow key={task.id} usage={contextUsage} zh={contentProps.zh} id={task.id} api={api} onCompacted={contextCompacted}/><SessionConfiguration id={task.id} api={api} locale={appearance.locale}/><div className="session-send-actions"><button type="button" className="session-attach" disabled={busy||attachments.length>=8} aria-label={contentProps.zh?'添加附件':'Attach files'} title={contentProps.zh?'添加附件':'Attach files'} onClick={()=>attachmentInput.current?.click()}><Paperclip size={17}/></button><VoiceInput compact onSetup={openVoiceSettings} deviceId={localStorage.getItem('cala.voice.microphone')||''} key={task.id} zh={contentProps.zh} disabled={busy||Boolean(task.status==='queued')} onText={text=>setDraft([draft,text].filter(Boolean).join(' '))}/>{running&&<button type="button" className="chat-stop" disabled={busy||!verified} aria-label={t('chatStop')} title={t('chatStop')} onClick={()=>void stop()}><Square size={14}/></button>}<button className="chat-send" disabled={busy||!verified||unconfirmed||missingAttachments||!draft.trim()||(running&&canSteer===undefined)||Boolean(task?.status==='queued')} aria-label={sendLabel} title={sendLabel}>{action==='steer'?<CornerUpRight size={18}/>:action==='queue'?<ListPlus size={18}/>:<ArrowUp size={18}/>}</button></div></div>
     </form></div>
     </div>
     <div className="session-divider" role="separator" aria-orientation="vertical" aria-label={t('toolsResize')} aria-valuemin={30} aria-valuemax={65} aria-valuenow={split} tabIndex={expanded&&toolsOpen?0:-1}

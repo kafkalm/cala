@@ -1,4 +1,4 @@
-const {randomUUID} = require('node:crypto');
+const randomUUID = () => globalThis.crypto.randomUUID();
 
 // Keep the key until the destination confirms the outcome, including across manual retries.
 const pending = new Map();

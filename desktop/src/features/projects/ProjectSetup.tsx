@@ -1,5 +1,5 @@
 import {AgentPicker,type AgentSelection} from '../topics/AgentPicker';
-import {previewWorkspace} from '../../api/previewWorkspace';
+import {workspaceApi} from '../../api/workspace';
 import {Modal} from '../../ui/Modal';
 import React, {useRef, useState} from 'react';
 import {FolderOpen, X, History} from 'lucide-react';
@@ -7,7 +7,7 @@ import type {Appearance} from '../../useAppearance';
 import {OpenAIIcon, ClaudeIcon} from '../../ui/AgentBrandIcons';
 import {ChoicePicker} from '../../ui/ChoicePicker';
 import {EmojiPicker} from './EmojiPicker';
-import type {NamedProject} from './useProjects';
+import type {NamedProject} from './project';
 
 type DirectoryChoice = {name:string; path?:string};
 declare global {
@@ -40,10 +40,9 @@ export function ProjectSetup({appearance, onCreate, close}: {
   const [saving,setSaving]=useState(false);
   const [name, setName] = useState('');
   const [selection,setSelection]=useState<AgentSelection>({agent:'codex'});
-  const api=<T,>(op:string,args?:unknown)=>window.calaSpaces?window.calaSpaces<T>(op,args):previewWorkspace<T>(op,args);
+  const api=<T,>(op:string,args?:unknown)=>workspaceApi<T>(op,args);
   const [icon, setIcon] = useState('📁');
   const [directory, setDirectory] = useState<DirectoryChoice | null>(null);
-  const browserInput = useRef<HTMLInputElement>(null);
   const title = name.trim() || directory?.name || '';
   async function chooseDirectory() {
     if (window.calaWorkspace) {
@@ -51,16 +50,6 @@ export function ProjectSetup({appearance, onCreate, close}: {
       if (choice) setDirectory(choice);
       return;
     }
-    if (window.showDirectoryPicker) {
-      try {
-        const folder = await window.showDirectoryPicker();
-        setDirectory({name:folder.name});
-        return;
-      } catch (error) {
-        if (error instanceof DOMException && error.name === 'AbortError') return;
-      }
-    }
-    browserInput.current?.click();
   }
   return <Modal className="project-editor project-setup project-sheet" aria-labelledby="project-title"
     onClose={close} onClick={e => e.stopPropagation()} >
@@ -69,7 +58,7 @@ export function ProjectSetup({appearance, onCreate, close}: {
       if (!title || saving) return;
       setSaving(true);
       try { await onCreate({id:crypto.randomUUID(), name:title, icon, workdir:directory?.path ?? null,
-        previewFolderName:directory && !directory.path ? directory.name : undefined, default_agent:selection.agent,default_provider_id:selection.provider_id,default_model:selection.model}, selection.agent==='claude'?'Claude Code':'Codex');
+         default_agent:selection.agent,default_provider_id:selection.provider_id,default_model:selection.model}, selection.agent==='claude'?'Claude Code':'Codex');
       close();
       } catch(e){setError(String(e));} finally {setSaving(false);}
     }}>
@@ -87,15 +76,10 @@ export function ProjectSetup({appearance, onCreate, close}: {
         <div className="directory-row">
           <FolderOpen size={17} aria-hidden="true"/>
           <span className="truncate" title={directory?.path ?? directory?.name}>{directory?.path ?? directory?.name ?? t('managedFolder')}</span>
-          <button type="button" onClick={chooseDirectory}>{t('changeFolder')}</button>
+          {window.calaWorkspace?<button type="button" onClick={chooseDirectory}>{t('changeFolder')}</button>:<input aria-label={t('workspaceLocation')} value={directory?.path||''} onChange={e=>setDirectory(e.target.value?{name:e.target.value.split('/').filter(Boolean).at(-1)||'',path:e.target.value}:null)}/>}
           {directory && <button type="button" className="directory-reset" title={t('useDefaultFolder')} aria-label={t('useDefaultFolder')}
             onClick={() => setDirectory(null)}><X size={14}/></button>}
         </div>
-        <input hidden type="file" ref={browserInput} {...{webkitdirectory:''}} onChange={e => {
-          const folder = e.target.files?.[0]?.webkitRelativePath.split('/')[0];
-          if (folder) setDirectory({name:folder});
-          e.target.value = '';
-        }}/>
         <div className="topic-execution"><AgentPicker value={selection} onChange={setSelection} api={api} locale={locale} label={t('defaultAgent')} hideAccess disabled={saving}/></div>
       </section>
       <footer><button type="button" onClick={() => close()}>{t('cancelEdit')}</button>

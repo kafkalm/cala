@@ -2,7 +2,7 @@ import React from 'react';
 import {ProjectSetup, ProjectAgentSettings, type Agent} from './ProjectSetup';
 import { Smartphone, Layers, ChevronDown, Plus, PanelLeftOpen, PanelLeftClose } from 'lucide-react';
 import { CreateNavigationDialog, useProjectOrganization, type Group } from './ProjectGroups';
-import type { Project, NamedProject } from './useProjects';
+import type { Project, NamedProject } from './project';
 import type { Appearance } from '../../useAppearance';
 import type { Topic } from '../topics/topic';
 import { ProjectNavigationItem } from './ProjectNavigationItem';

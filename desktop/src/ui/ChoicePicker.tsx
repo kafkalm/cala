@@ -14,7 +14,7 @@ export function ChoicePicker<T extends string>({value:controlled,defaultValue,on
     <span id={id+'-label'} className={hideLabel?'sr-only':'agent-picker-label'}>{label}</span>
     <Menu.Root><Menu.Trigger className={"agent-picker-trigger"+(iconOnly?" choice-icon-only":"")} title={iconOnly?selected?.label:undefined} disabled={disabled} aria-labelledby={id+'-label '+id+'-value'}>
       {selected?.icon}<span className={iconOnly?'sr-only':undefined} id={id+'-value'}>{selected?.label||label}</span>{!iconOnly&&<ChevronsUpDown size={14} aria-hidden="true"/>}
-    </Menu.Trigger><Menu.Portal container={document.querySelector('.workspace-app')}><Menu.Positioner className="base-positioner" sideOffset={6} align="start" collisionPadding={8}>
+    </Menu.Trigger><Menu.Portal container={document.querySelector('.workspace-app, .setup-page')}><Menu.Positioner className="base-positioner" sideOffset={6} align="start" collisionPadding={8}>
       <Menu.Popup className="agent-picker-menu base-popup choice-menu" aria-labelledby={id+'-label'} finalFocus={finalFocus}>
         <Menu.RadioGroup value={value} onValueChange={value=>{setInternal(value as T);onChange?.(value as T)}}>
           {items.map(item=><Menu.RadioItem closeOnClick nativeButton render={<button type="button"/>} key={item.value} value={item.value}>

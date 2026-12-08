@@ -20,7 +20,7 @@ export function DevicesPage({api,appearance}:{api:WorkspaceApi;appearance:Appear
   useEffect(()=>{let active=true;void api<{peers:Peer[]}>('peers').then(result=>{if(active)setPeers(result.peers)}).catch(e=>{if(active)setError(String(e))});return()=>{active=false}},[api,revision]);
   useEffect(()=>{let active=true;void api<{devices:Device[]}>('devices').then(r=>{if(active)setDevices(r.devices)}).catch(e=>{if(active)setError(String(e))});return()=>{active=false}},[api,revision]);
   useEffect(()=>{
-    if (!pairing || pairTab!=='ssh' || !window.calaSpaces) return;
+    if (!pairing || pairTab!=='ssh') return;
     let active=true;
     void api<string[]>('sshAliases').then(rows=>{if(active)setAliases(rows)}).catch(()=>{});
     return ()=>{active=false};
@@ -41,7 +41,6 @@ export function DevicesPage({api,appearance}:{api:WorkspaceApi;appearance:Appear
     setError('');
     setBusy(true);
     try {
-      if (!window.calaSpaces) throw Error(tr('Open Cala desktop to connect an SSH host.','请在 Cala 桌面端连接 SSH 主机。'));
       const peer=await api<Peer>('pairSshPeer',{target:sshTarget.trim()});
       setRevision(v=>v+1);
       setHostId(peer.host_id);

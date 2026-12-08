@@ -10,7 +10,7 @@ export function useSendMode(){const [mode,set]=useState<SendMode>(()=>localStora
 const Context=createContext<{messages:QueuedMessage[];add:(message:Omit<QueuedMessage,'id'|'state'>)=>void;remove:(id:string)=>void}>({messages:[],add:()=>{},remove:()=>{}});
 export const useSessionQueue=()=>useContext(Context);
 export function SessionMessaging({api,children}:{api:WorkspaceApi;children:React.ReactNode}){
-  const queueKey=() => scopedKey('cala.session.queue.'+(window.calaSpaces?'host':'preview'));
+  const queueKey=() => scopedKey('cala.session.queue.'+'host');
   const key=queueKey(),ref=useRef(api);ref.current=api;
   const [messages,setMessages]=useState<QueuedMessage[]>(()=>{const saved:QueuedMessage[]=JSON.parse(localStorage.getItem(key)||'[]');return saved.map(m=>m.state==='sending'?{...m,state:'paused',error:'Delivery unknown'}:m)});
   const current=useRef(messages);current.current=messages;

@@ -18,7 +18,7 @@ export function useProjectOrganization(spaceId?:string) {
     try {
       const stored = JSON.parse(localStorage.getItem(key) ?? 'null');
       if (Array.isArray(stored?.groups) && stored.styles && typeof stored.styles === 'object') return stored;
-    } catch { /* Storage may be restricted in a file preview. */ }
+    } catch { /* Storage may be unavailable. */ }
     return empty;
   });
   function save(next: Organization) {

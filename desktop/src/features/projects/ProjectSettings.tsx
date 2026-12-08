@@ -67,7 +67,6 @@ export function ProjectSettings({project,api,appearance,hostId='',deviceName,onS
           if(value.account===previous?.account&&value.target===previous?.target)continue;
           await accountApi('channelDestination',{host:hostId,project:project.id,space:spaceId,platform,account:value.account||previous?.account||'',target:value.account?value.target.trim():''});
           if(savedDestinations.current)savedDestinations.current={...savedDestinations.current,[platform]:value};
-          if(!window.calaSpaces)setNotice(appearance.t('previewDesktopAction'));
         }
       }
       await onSaved?.();setSaved(true);

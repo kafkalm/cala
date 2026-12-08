@@ -419,7 +419,6 @@ pre, code, kbd, samp, .font-mono, .session-patch {font-family:ui-monospace,"SF M
 .session-status {display:flex;align-items:center;gap:6px;color:var(--text-secondary)}
 .session-status::before {content:'';width:5px;height:5px;border-radius:50%;background:currentColor}
 .session-conversation-label {padding:16px 16px 0;font-size:11px;color:var(--text-secondary);flex:none}
-.workspace-demo-label {color:var(--text-secondary);font-size:11px;white-space:nowrap;flex:none}
 .session-scroll {flex:1;overflow:auto;min-height:0;scrollbar-width:thin;overscroll-behavior:contain}
 .session-transcript {max-width:720px;margin:0 auto;padding:24px 16px;display:flex;flex-direction:column;gap:24px}
 .chat-message {font-size:var(--type-body);min-width:0;overflow-wrap:anywhere;line-height:var(--leading-body)}
@@ -562,7 +561,6 @@ pre, code, kbd, samp, .font-mono, .session-patch {font-family:ui-monospace,"SF M
 .metric-reading dt {font-size:11px;white-space:nowrap}
 .metric-reading dd {font-size:12px}
 .metric-reading[data-kind=monitorAttention][data-active=true] dd {padding:3px 6px}
-.workspace-demo-label {font-size:10px}
 .project-editor.project-sheet {background-image:linear-gradient(145deg,var(--edge),transparent 65%);box-shadow:inset 0 1px var(--edge),0 8px 24px -12px var(--frame-shadow),0 30px 80px -20px var(--frame-shadow)}
 .project-sheet footer {border-color:var(--seam);background:transparent}
 .project-sheet::backdrop {background:rgb(34 37 48 / 20%);backdrop-filter:blur(4px)}

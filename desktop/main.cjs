@@ -34,7 +34,7 @@ app.whenReady().then(() => {
   });
   const workspace = openWorkspace();
   require('./feishu-menu.cjs').installFeishuMenu();
-  require('./computer-use.cjs').setupComputerUse(workspace);
+  require('./setup.cjs').registerSetup();
   app.on('activate', () => {
     if (!BrowserWindow.getAllWindows().length) openWorkspace();
   });
