@@ -339,7 +339,9 @@ App 用本机管理 token 访问以下接口。配对是单向授权，每台远
 | --- | --- |
 | `POST /v1/peers` | 提交 `{"qr_payload":{…},"name":"Mac mini","device_name":"MacBook"}`。返回 `host_id`、设备名、连通状态和当前路径。 |
 | `GET /v1/peers` | 返回 `peers[]`。状态为 connecting、online、offline 或 unauthorized，已连接的路径为 lan 或 tunnel。 |
-| `DELETE /v1/peers/{host_id}` | 清除本机保存的远端凭据和缓存。执行机可独立通过 `DELETE /v1/devices/{device_id}` 撤销授权。 |
+| `DELETE /v1/peers/{host_id}` | 界面传入 `?grant_id=…` 以限定本次配对。清除本机出站授权、凭据和缓存，同一事务登记待注销记录。后台通过原配对路径按授权 ID 注销，离线或重启后继续重试。反向授权独立。 |
+| `GET /v1/pairing/grants/{device_id}` | 控制端以本次授权的原凭证查询。返回主机与授权 ID，200 表示有效，410 表示主机已撤销。匹配的撤销回执触发本地清理和确认，超时或普通 401 不删除配对。 |
+| `DELETE /v1/pairing/grants/{device_id}` | 释放指定授权。控制端发送仅用于注销的 `Cala-Release-Proof`（原凭证的 SHA-256 小写十六进制摘要）。成功或已不存在均返回同一 `device_id` 与 `state: released`，旧请求不会删除新配对。 |
 | `GET /v1/workspace/snapshot` | 返回 `hosts[]`，本机在首位。每项包含 peer、snapshot、stale，远端另有 updated_at（Unix 秒）。首次读取且无缓存时 snapshot 可以是 null。各主机并行刷新，超过 750 ms 先返回缓存，后台刷新完成后下一次读取可见。 |
 | `GET /v1/hosts/{host_id}/events?after=N` | 按执行机的游标增量拉取，返回原始 next_cursor。切换线路继续使用同一游标。 |
 | `GET /v1/hosts/{host_id}/…` | 支持 snapshot、agents、providers、agents/{id}/models、spaces、spaces/{id}/snapshot、tasks/{id}、tasks/{id}/requests、tasks/{id}/session/history、operations/{operation_id}。 |
@@ -700,3 +702,9 @@ Native rotation follows an explicit quota rejection and failed turn. It starts t
 Gateway uses the same account order but separate authorization. It retries only HTTP 429 before exposing a successful response; successful streams and tools are never replayed. Retry-After seconds enables an in-process wait. Disabling the task policy stops further fallback and waiting. Account changes emit `provider.account_switched`; waiting/recovery emit `provider.quota_wait` / `provider.quota_resumed`. Gateway waiting is not persistent across Host restart.
 
 The source menu reads `/v1/provider-presets`. Named API-key modules with an existing protocol appear without a frontend/core switch statement. `openai` is the public OpenAI API-key preset; its billing remains separate from ChatGPT plan authorization. UI quota figures are omitted when no measurement can be attributed to the Cala-authorized identity; native CLI quotas are not presented as that identity's quotas.
+
+## Device appearance metadata
+
+`GET /v1/device/info` returns `{platform, kind, model}` for the execution host. `platform` is the Core OS, `kind` is `laptop | mini | desktop | server | generic`, and `model` is a hardware name or null. The authenticated proxy `/v1/hosts/{host_id}/device/info` exposes the same metadata for a paired Core. The shared desktop/Web operation is `deviceInfo`.
+
+Core detects once per process: macOS uses the hardware model name, Linux uses DMI product/chassis data, and Windows uses CIM model/chassis data. The response excludes serial numbers and hardware identifiers. OS alone never implies a chassis: unknown or unsupported hardware uses `generic`; older Core versions without this route also receive the generic frontend illustration. Windows/Linux detection is covered by classification tests; actual platform probing was verified on macOS only.

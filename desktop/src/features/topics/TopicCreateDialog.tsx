@@ -66,7 +66,7 @@ export function TopicCreateDialog({appearance,api,projects,initialProject,initia
       <div className="topic-execution">{multi?<>{toggle('Multi-agent',multi,()=>setMulti(false))}<div className="topic-agent-team"><div className="topic-commander"><span>Commander</span><AgentIcon agent={commander!.agent}/><span>{agentNames[commander!.agent]}<i> · </i>{commander!.model||(zh?'默认':'Default')}</span></div><AgentPicker label="Worker" value={agent} onChange={setAgent} api={api} hostId={hostId} locale={appearance.locale} disabled={busy}/></div></>:<AgentPicker value={agent} onChange={setAgent} api={api} hostId={hostId} locale={appearance.locale} disabled={busy}/>}
       {!multi&&toggle('Multi-agent',false,()=>{if(commander)setMulti(true);else setError(zh?'请先在 Project 中配置 Commander':'Configure a Commander in Project settings first')},commanderLoading)}
       </div>{error&&<p className="topic-create-error" role="alert">{error}</p>}
-      </div><footer><button disabled={busy||loading||!!missingFiles.length||!project||!prompt.trim()} type="submit">{busy&&<LoaderCircle size={15} className="spin"/>}Create</button></footer>
+      </div><footer><button className="settings-primary" disabled={busy||loading||!!missingFiles.length||!project||!prompt.trim()} type="submit">{busy&&<LoaderCircle size={15} className="spin"/>}Create</button></footer>
     </form>
   </Modal>;
 }

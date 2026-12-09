@@ -56,6 +56,8 @@ impl Db {
                 tx.execute_batch(include_str!("sqlite/accounts.sql"))?;
             } else { tx.execute_batch("PRAGMA user_version=7")?; }
         }
+        tx.execute_batch("CREATE TABLE IF NOT EXISTS revoked_pairing_grants (id TEXT PRIMARY KEY NOT NULL, token_digest BLOB NOT NULL)")?;
+        tx.execute_batch("CREATE TABLE IF NOT EXISTS paired_device_hosts (device_id TEXT PRIMARY KEY REFERENCES paired_devices(id) ON DELETE CASCADE, host_id TEXT NOT NULL)")?;
         tx.execute_batch("CREATE TABLE IF NOT EXISTS pairing_short_code (singleton INTEGER PRIMARY KEY CHECK(singleton=1), data TEXT NOT NULL, digest BLOB NOT NULL)")?;
         tx.execute_batch("CREATE TABLE IF NOT EXISTS subscription_types(source TEXT PRIMARY KEY, pool TEXT NOT NULL, agent TEXT NOT NULL, default_account TEXT NOT NULL, prefix TEXT NOT NULL);
             DROP TRIGGER IF EXISTS register_subscription_provider;

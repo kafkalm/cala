@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import worker from './worker.mjs';
+import {CalaPair} from './pair.mjs';
 import {createHash} from 'node:crypto';
 
 test('recognize client country and reconcile one tunnel per authorized executor', async t => {
@@ -38,4 +39,18 @@ test('recognize client country and reconcile one tunnel per authorized executor'
   }
   assert.equal(tunnels.length,1);
   assert.equal(records.length,1);
+});
+
+test('pair cleanup pages expired keys and preserves live invitations', async () => {
+  const now=Math.floor(Date.now()/1000);
+  const entries=new Map(Array.from({length:300}, (_,i)=>[String(i).padStart(3,'0'),{expires_at:now-1}]));
+  entries.set('100',{expires_at:now+60});
+  const storage={
+    transaction:fn=>fn(storage),
+    list:({limit,startAfter})=>new Map([...entries].filter(([key])=>!startAfter||key>startAfter).slice(0,limit)),
+    delete:keys=>{assert.ok(keys.length<=128);for(const key of keys) entries.delete(key);},
+    setAlarm:when=>assert.ok(when>now*1000)
+  };
+  await new CalaPair({storage}).alarm();
+  assert.deepEqual([...entries.keys()],['100']);
 });

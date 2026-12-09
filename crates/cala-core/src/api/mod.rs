@@ -1,4 +1,5 @@
 mod agent_defaults;
+mod device_info;
 mod agent_install;
 mod federation;
 mod topic_sources;
@@ -161,6 +162,7 @@ pub fn router(app: Arc<App>) -> Router {
             get(workspace::token_activity),
         )
         .route("/v1/snapshot", get(snapshot))
+        .route("/v1/device/info", get(device_info::get))
         .route(
             "/v1/connectors/feishu/bindings",
             get(feishu::list).post(feishu::bind),

@@ -16,6 +16,10 @@ pub(super) fn routes(app: Arc<App>) -> Router<Arc<App>> {
                 .route("/v1/pairing/endpoints", get(endpoints))
                 .route_layer(middleware::from_fn_with_state(app.clone(), auth)),
         )
+        .route(
+            "/v1/pairing/grants/{id}",
+            get(grant_status).delete(release_grant),
+        )
         .route("/v1/pairing/channel", get(channel))
         .route("/v1/pairing/host", get(host_identity))
         .route("/v1/pairing/claim", post(claim))
@@ -231,10 +235,49 @@ fn issue(app: &Arc<App>, input: InviteRequest) -> ApiResult {
 pub(super) struct Claim {
     pub code: String,
     pub device_name: String,
+    pub host_id: Option<String>,
+    pub reverse: Option<crate::peers::Invitation>,
 }
 
 pub(super) async fn claim(State(app): State<Arc<App>>, Json(input): Json<Claim>) -> ApiResult {
-    let name = input.device_name.trim();
+    if input
+        .reverse
+        .as_ref()
+        .is_some_and(|offer| Some(offer.host_id.as_str()) != input.host_id.as_deref())
+    {
+        return Err(ApiError(
+            StatusCode::BAD_REQUEST,
+            "Return invitation must identify the requesting host".into(),
+        ));
+    }
+    let mut credentials = consume(
+        &app,
+        &input.code,
+        &input.device_name,
+        input.host_id.as_deref(),
+    )?
+    .0;
+    if let Some(offer) = input.reverse {
+        let own = read_host(&app.db.0.lock().unwrap())?.host_id;
+        let connected = offer.host_id != own
+            && app
+                .peers
+                .pair(
+                    offer,
+                    input.device_name,
+                    pair_code::device_name(),
+                    None,
+                    &own,
+                )
+                .await
+                .is_ok();
+        credentials["reverse_connected"] = json!(connected);
+    }
+    Ok(Json(credentials))
+}
+
+fn consume(app: &App, code: &str, name: &str, host_id: Option<&str>) -> ApiResult {
+    let name = name.trim();
     if name.is_empty() || name.len() > 128 {
         return Err(ApiError(
             StatusCode::BAD_REQUEST,
@@ -246,7 +289,7 @@ pub(super) async fn claim(State(app): State<Arc<App>>, Json(input): Json<Claim>)
     let consumed = tx
         .execute(
             "DELETE FROM pairing_invites WHERE digest=?1 AND expires_at > unixepoch()",
-            [digest(&input.code)],
+            [digest(code)],
         )
         .map_err(db_error)?;
     if consumed == 0 {
@@ -262,6 +305,13 @@ pub(super) async fn claim(State(app): State<Arc<App>>, Json(input): Json<Claim>)
         params![id, name, digest(&token)],
     )
     .map_err(db_error)?;
+    if let Some(host) = host_id.filter(|host| Uuid::parse_str(host).is_ok()) {
+        tx.execute(
+            "INSERT INTO paired_device_hosts(device_id,host_id) VALUES(?1,?2)",
+            params![id, host],
+        )
+        .map_err(db_error)?;
+    }
     tx.commit().map_err(db_error)?;
     Ok(Json(json!({"device_id":id,"token":token})))
 }
@@ -269,14 +319,15 @@ pub(super) async fn claim(State(app): State<Arc<App>>, Json(input): Json<Claim>)
 async fn devices(State(app): State<Arc<App>>) -> ApiResult {
     let conn = app.db.0.lock().unwrap();
     let mut stmt = conn
-        .prepare("SELECT id,name,paired_at FROM paired_devices ORDER BY paired_at,id")
+        .prepare("SELECT d.id,d.name,d.paired_at,h.host_id FROM paired_devices d LEFT JOIN paired_device_hosts h ON h.device_id=d.id ORDER BY d.paired_at,d.id")
         .map_err(db_error)?;
     let devices = stmt
         .query_map([], |row| {
             Ok(json!({
                 "id": row.get::<_, String>(0)?,
                 "name": row.get::<_, String>(1)?,
-                "paired_at": row.get::<_, i64>(2)?
+                "paired_at": row.get::<_, i64>(2)?,
+                "host_id": row.get::<_, Option<String>>(3)?
             }))
         })
         .map_err(db_error)?
@@ -285,19 +336,104 @@ async fn devices(State(app): State<Arc<App>>) -> ApiResult {
     Ok(Json(json!({"devices":devices})))
 }
 
-async fn revoke(State(app): State<Arc<App>>, Path(id): Path<String>) -> ApiResult {
-    let removed = app
-        .db
-        .0
-        .lock()
-        .unwrap()
-        .execute("DELETE FROM paired_devices WHERE id=?1", [&id])
+// A generic 401 can come from a proxy or an older Core. Only confirm a revocation
+// to the holder of the exact credential that the owner removed.
+async fn grant_status(
+    State(app): State<Arc<App>>,
+    Path(id): Path<String>,
+    request: Request<axum::body::Body>,
+) -> Result<Response, ApiError> {
+    use rusqlite::OptionalExtension;
+    let Some(token) = bearer(&request) else {
+        return Ok(unauthorized());
+    };
+    let conn = app.db.0.lock().unwrap();
+    let state = conn
+        .query_row(
+            "SELECT 'active' FROM paired_devices WHERE id=?1 AND token_digest=?2
+         UNION ALL SELECT 'revoked' FROM revoked_pairing_grants WHERE id=?1 AND token_digest=?2",
+            params![id, digest(token)],
+            |row| row.get::<_, String>(0),
+        )
+        .optional()
         .map_err(db_error)?;
+    let Some(state) = state else {
+        return Ok(unauthorized());
+    };
+    let status = if state == "active" {
+        StatusCode::OK
+    } else {
+        StatusCode::GONE
+    };
+    let host = read_host(&conn)?;
+    Ok((
+        status,
+        Json(json!({"host_id":host.host_id,"device_id":id,"state":state})),
+    )
+        .into_response())
+}
+
+async fn revoke(State(app): State<Arc<App>>, Path(id): Path<String>) -> ApiResult {
+    let mut conn = app.db.0.lock().unwrap();
+    let tx = conn.transaction().map_err(db_error)?;
+    let removed = tx.execute(
+        "INSERT INTO revoked_pairing_grants(id,token_digest) SELECT id,token_digest FROM paired_devices WHERE id=?1",
+        [&id],
+    ).map_err(db_error)?;
     if removed == 0 {
         return Err(ApiError(StatusCode::NOT_FOUND, "Unknown device".into()));
     }
+    tx.execute("DELETE FROM paired_devices WHERE id=?1", [&id])
+        .map_err(db_error)?;
+    tx.commit().map_err(db_error)?;
     app.devices_revoked.send_replace(());
     Ok(Json(json!({"id":id})))
+}
+
+// Only the matching grant can be surrendered. Its digest is sufficient for
+// release but cannot authenticate ordinary Core requests.
+async fn release_grant(
+    State(app): State<Arc<App>>,
+    Path(id): Path<String>,
+    headers: axum::http::HeaderMap,
+) -> ApiResult {
+    let proof = headers
+        .get("cala-release-proof")
+        .and_then(|v| v.to_str().ok())
+        .filter(|v| v.len() == 64 && v.bytes().all(|b| b.is_ascii_hexdigit()))
+        .ok_or_else(|| ApiError(StatusCode::UNAUTHORIZED, "Missing release proof".into()))?;
+    let mut db = app.db.0.lock().unwrap();
+    let tx = db.transaction().map_err(db_error)?;
+    let removed = tx
+        .execute(
+            "DELETE FROM paired_devices WHERE id=?1 AND lower(hex(token_digest))=?2",
+            params![id, proof],
+        )
+        .map_err(db_error)?;
+    if removed == 0
+        && tx
+            .query_row(
+                "SELECT EXISTS(SELECT 1 FROM paired_devices WHERE id=?)",
+                [&id],
+                |r| r.get::<_, bool>(0),
+            )
+            .map_err(db_error)?
+    {
+        return Err(ApiError(
+            StatusCode::UNAUTHORIZED,
+            "Incorrect release proof".into(),
+        ));
+    }
+    tx.execute(
+        "DELETE FROM revoked_pairing_grants WHERE id=?1 AND lower(hex(token_digest))=?2",
+        params![id, proof],
+    )
+    .map_err(db_error)?;
+    tx.commit().map_err(db_error)?;
+    if removed > 0 {
+        app.devices_revoked.send_replace(());
+    }
+    Ok(Json(json!({"device_id":id,"state":"released"})))
 }
 
 // Expose the same authenticated router on the LAN only after explicit pairing opt-in.

@@ -113,15 +113,8 @@ async fn status(State(app): State<Arc<App>>) -> ApiResult {
 fn public(row: Value) -> Value {
     json!({"code":row["code"],"expires_at":row["expires_at"],"state":"active"})
 }
-async fn create(State(app): State<Arc<App>>) -> ApiResult {
-    let _lock = GENERATE.lock().await;
-    if let Some(old) = saved(&app)? {
-        revoke_local(&app)?;
-        let _ = exchange(reqwest::Method::DELETE, "codes", old).await;
-    }
-    let Json(invitation) = pairing::new_invite(&app)?;
-    let owner = Uuid::new_v4().simple().to_string();
-    let name = std::env::var("CALA_DEVICE_NAME")
+pub(super) fn device_name() -> String {
+    (std::env::var("CALA_DEVICE_NAME")
         .or_else(|_| std::env::var("HOSTNAME"))
         .ok()
         .or_else(|| {
@@ -133,7 +126,20 @@ async fn create(State(app): State<Arc<App>>) -> ApiResult {
                 .map(|s| s.trim().to_owned())
         })
         .filter(|s| !s.is_empty())
-        .unwrap_or_else(|| "Cala computer".into());
+        .unwrap_or_else(|| "Cala computer".into()))
+    .chars()
+    .take(32)
+    .collect()
+}
+async fn create(State(app): State<Arc<App>>) -> ApiResult {
+    let _lock = GENERATE.lock().await;
+    if let Some(old) = saved(&app)? {
+        revoke_local(&app)?;
+        let _ = exchange(reqwest::Method::DELETE, "codes", old).await;
+    }
+    let Json(invitation) = pairing::new_invite(&app)?;
+    let owner = Uuid::new_v4().simple().to_string();
+    let name = device_name();
     let result=exchange(reqwest::Method::POST,"codes",json!({"owner":owner,"name":name.chars().take(80).collect::<String>(),"expires_at":invitation["expires_at"],"qr_payload":invitation["qr_payload"]})).await;
     let digest = pairing::digest(invitation["qr_payload"]["code"].as_str().unwrap());
     let mut row = match result {
@@ -175,6 +181,8 @@ async fn cancel(State(app): State<Arc<App>>) -> ApiResult {
 #[derive(Deserialize)]
 struct Input {
     code: String,
+    #[serde(default)]
+    allow_control: bool,
 }
 async fn resolve(code: &str) -> Result<Value, ApiError> {
     let code: String = code
@@ -193,13 +201,14 @@ async fn connect(State(app): State<Arc<App>>, Json(input): Json<Input>) -> ApiRe
     let row = resolve(&input.code).await?;
     let invitation = serde_json::from_value(row["qr_payload"].clone())
         .map_err(|e| ApiError(StatusCode::BAD_GATEWAY, e.to_string()))?;
-    peers::pair(
+    peers::pair_with_permission(
         State(app),
         Json(peers::Pair {
             qr_payload: invitation,
             name: row["name"].as_str().unwrap_or("Cala computer").into(),
-            device_name: "Cala".into(),
+            device_name: device_name(),
         }),
+        input.allow_control,
     )
     .await
 }
@@ -232,6 +241,8 @@ async fn browser_claim(State(app): State<Arc<App>>, Json(input): Json<Input>) ->
                 .unwrap_or_default()
                 .into(),
             device_name: "Browser".into(),
+            host_id:None,
+            reverse: None,
         }),
     )
     .await

@@ -3,7 +3,7 @@ import {ArrowLeft,ArrowRight,FolderOpen,LoaderCircle,Plus,Terminal,X} from 'luci
 import {Modal} from '../../ui/Modal';
 import type {WorkspaceApi} from '../topics/AgentPicker';
 export type RemoteProject={id:string;name:string;workdir?:string;space_id:string};
-type Peer={host_id:string;name:string};
+type Peer={host_id:string;name:string;reverse_connected?:boolean};
 export function pairingError(error:unknown,zh:boolean){
  const message=(error instanceof Error?error.message:String(error)).replace(/^Error invoking remote method 'cala:spaces': (?:Error: )?/,'').replace(/^HTTP \d+[: ·]*/,'');
  const translated:Record<string,string>={'Code expired or not found':'配对码已过期或不存在','Enter an eight-digit code':'请输入 8 位配对码','Cannot pair host with itself':'这是本机的配对码，请在另一台电脑输入','Invalid or expired pairing invite':'配对码已使用或过期，请生成新码','Cala Pair is unavailable. Try again.':'暂时无法连接 Cala Pair，请重试','Too many attempts. Try again in a minute.':'尝试次数过多，请稍后重试'};
@@ -13,16 +13,17 @@ export function RemoteConnect({api,zh,close,connected,openProject,onPaired,space
  const tr=(en:string,cn:string)=>zh?cn:en,id=useId();
  const [mode,setMode]=useState<'code'|'ssh'>('code'),[code,setCode]=useState(''),[target,setTarget]=useState(''),[aliases,setAliases]=useState<string[]>([]);
  const [busy,setBusy]=useState(false),[error,setError]=useState(''),[peer,setPeer]=useState<Peer>(),[projects,setProjects]=useState<RemoteProject[]>([]),[loaded,setLoaded]=useState(false),[add,setAdd]=useState(false),[folder,setFolder]=useState('');
+ const [allowControl,setAllowControl]=useState(false),[partial,setPartial]=useState<Peer>();
  const input=useRef<HTMLInputElement>(null),pending=useRef(false);
  useEffect(()=>{if(mode==='ssh')void api<string[]>('sshAliases').then(setAliases).catch(()=>{})},[mode,api]);
  async function load(p:Peer){setLoaded(false);const data=await api<{projects:RemoteProject[]}>('deviceSnapshot',{hostId:p.host_id});setProjects(data.projects.filter(project=>project.space_id===spaceId&&!project.id.startsWith('inspiration')));setLoaded(true)}
- async function connect(value=code){if(pending.current)return;pending.current=true;setBusy(true);setError('');try{const p=await api<Peer>(mode==='code'?'pairCode':'pairSshPeer',mode==='code'?{code:value}:{target:target.trim()});connected();if(onPaired){onPaired(p);return}setPeer(p);await load(p)}catch(e){setError(pairingError(e,zh))}finally{pending.current=false;setBusy(false)}}
+ async function connect(value=code){if(pending.current)return;pending.current=true;setBusy(true);setError('');try{const p=await api<Peer>(mode==='code'?'pairCode':'pairSshPeer',mode==='code'?{code:value,allow_control:allowControl}:{target:target.trim()});connected();if(allowControl&&mode==='code'&&!p.reverse_connected){setPartial(p);return}if(onPaired){onPaired(p);return}setPeer(p);await load(p)}catch(e){setError(pairingError(e,zh))}finally{pending.current=false;setBusy(false)}}
  function changeCode(value:string){const next=value.replace(/[^0-9]/g,'').slice(0,8);setCode(next);setError('');if(next.length===8)void connect(next)}
 
  async function open(project:RemoteProject){setBusy(true);setError('');try{await openProject(peer!.host_id,project);close()}catch(e){setError(pairingError(e,zh))}finally{setBusy(false)}}
  return <Modal className="remote-connect" aria-labelledby={id+'-title'} onClose={()=>{if(!busy)close()}}>
   <header className="remote-heading remote-simple-heading"><h2 id={id+'-title'}>{peer?tr('Open a project','打开项目'):mode==='ssh'?tr('Connect via SSH','通过 SSH 连接'):tr('Add device','添加设备')}</h2><button type="button" className="remote-close" aria-label={tr('Close','关闭')} disabled={busy} onClick={close}><X size={20}/></button></header>
-  {peer?<>
+  {partial?<><p role="status">{tr("Device connected. The other device could not connect back.","已连接对方设备，但对方未能连接本机。")}</p><button type="button" className="settings-button" onClick={()=>{if(onPaired){onPaired(partial);return}setPeer(partial);setPartial(undefined);void load(partial).catch(e=>setError(pairingError(e,zh)))}}>{tr("Continue","继续")}</button></>:peer?<>
    <div className="remote-peer"><span className="remote-online"/>{peer.name}</div>
    <div className="remote-projects">{projects.map(p=><button type="button" key={p.id} className="settings-project-item" disabled={busy} onClick={()=>void open(p)}><FolderOpen size={20}/><span><strong>{p.name}</strong><small>{p.workdir}</small></span><ArrowRight size={16}/></button>)}</div>
    {!loaded&&!busy&&<button className="settings-button" onClick={()=>{setBusy(true);setError('');void load(peer).catch(e=>setError(pairingError(e,zh))).finally(()=>setBusy(false))}}>{tr('Retry','重试')}</button>}
@@ -31,6 +32,7 @@ export function RemoteConnect({api,zh,close,connected,openProject,onPaired,space
    {mode==='code'&&<p className="remote-code-instructions">{tr('On the other device, open Cala → Settings → Devices → Allow other devices to connect.','在另一台设备打开 Cala → 设置 → 设备 → 允许其他设备连接。')}</p>}
    <label className="settings-field" htmlFor={id+'-input'}>{mode==='code'?tr('Pairing code','配对码'):tr('SSH host','SSH 主机')}</label>
    {mode==='code'?<PairingCodeInput inputRef={input} id={id+'-input'} value={code} onChange={changeCode} disabled={busy} invalid={!!error} describedBy={error?id+'-error':undefined}/>:<input ref={input} id={id+'-input'} required placeholder="user@host" value={target} onChange={e=>setTarget(e.target.value)} list={aliases.length?id+'-aliases':undefined} autoCapitalize="none" autoCorrect="off" spellCheck={false} disabled={busy}/>}
+   {mode==='code'&&<label className="remote-control-option"><input type="checkbox" checked={allowControl} disabled={busy} onChange={e=>setAllowControl(e.target.checked)}/>{tr('Allow the other device to control this computer','允许对方操控本机')}</label>}
    {aliases.length>0&&<datalist id={id+'-aliases'}>{aliases.map(a=><option key={a} value={a}/>)}</datalist>}
    {(mode==='ssh'||!!error)&&<button className="settings-button settings-primary remote-submit" disabled={busy||(mode==='code'?code.length!==8:!target.trim())}>{busy?<><LoaderCircle className="setup-spin" size={16}/>{tr('Connecting…','连接中…')}</>:<>{error?tr('Retry','重试'):tr('Connect','连接')}<ArrowRight size={16}/></>}</button>}
    {mode==='code'&&<div className="remote-code-action" role="status">{busy?<><LoaderCircle className="setup-spin" size={16}/>{tr('Connecting…','连接中…')}</>:<button type="button" className="remote-paste" onClick={()=>void navigator.clipboard.readText().then(changeCode).catch(()=>{input.current?.focus();setError(tr('Paste the code into the field.','请在输入框中粘贴配对码。'))})}>{tr('Paste code','粘贴配对码')}</button>}</div>}

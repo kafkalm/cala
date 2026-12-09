@@ -40,7 +40,5 @@
 .project-settings-error{color:var(--status-amber)}
 .project-settings-footer{display:flex;align-items:center;justify-content:flex-end;gap:18px;padding-top:8px}
 .project-settings-footer>span{display:flex;align-items:center;gap:7px;font-size:13px;color:var(--status-green)}
-.project-settings-footer>button{display:inline-flex;align-items:center;justify-content:center;gap:8px;min-width:108px;min-height:44px;padding:10px 24px;border:1px solid #ffffff22;border-radius:999px;background:linear-gradient(#484a54,#292a32);box-shadow:inset 0 1px #ffffff4d,0 3px 6px #24263314;color:#fff;font:inherit;font-size:14px;font-weight:600}
-.workspace-app[data-theme=dark] .project-settings-footer>button{background:linear-gradient(#ececf2,#c7c9d5);color:#252630}
 @media(max-width:640px){.project-settings-heading{gap:12px;flex-wrap:wrap;margin-bottom:24px}.project-settings-heading h1{font-size:20px}.project-repository-row{gap:10px;padding:16px;flex-wrap:wrap}.project-repository-row>span{flex:1}.project-repository-row>code{order:1;flex-basis:100%;border:0;padding:0}.project-settings-glass>.project-settings-inline{margin-inline:16px}.project-message-fields{padding:16px}.project-settings-page .combined-agent-trigger,.project-message-fields>input{font-size:16px}.project-settings-toggle{min-height:64px}}
 @media(prefers-reduced-motion:reduce){.project-settings-toggle input,.project-settings-toggle input::before{transition:none}}

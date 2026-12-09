@@ -35,7 +35,7 @@ pub struct App {
     pairing_lan: std::sync::Mutex<Option<String>>,
     relay: Option<Arc<relay::Host>>,
     db: Db,
-    peers: peers::Peers,
+    peers: Arc<peers::Peers>,
     ports: api::ports::Previews,
     devices_revoked: watch::Sender<()>,
     browsers: browser::Browsers,

@@ -83,7 +83,7 @@ export function ProjectSetup({appearance, onCreate, close}: {
         <div className="topic-execution"><AgentPicker value={selection} onChange={setSelection} api={api} locale={locale} label={t('defaultAgent')} hideAccess disabled={saving}/></div>
       </section>
       <footer><button type="button" onClick={() => close()}>{t('cancelEdit')}</button>
-        <button disabled={!title || saving}>{t('createProject')}</button></footer>
+        <button className="settings-primary" disabled={!title || saving}>{t('createProject')}</button></footer>
     </form>
   </Modal>;
 }
@@ -98,7 +98,7 @@ export function ProjectAgentSettings({name, initial, appearance, save, close}: {
     <form onSubmit={e => {e.preventDefault(); save(value); close();}}>
       <h1 id="settings-title">{name}</h1>
       <AgentChoices value={value} onChange={setValue} t={t}/>
-      <footer><button type="button" onClick={() => close()}>{t('cancelEdit')}</button><button>{t('saveAgent')}</button></footer>
+      <footer><button type="button" onClick={() => close()}>{t('cancelEdit')}</button><button className="settings-primary">{t('saveAgent')}</button></footer>
     </form>
   </Modal>;
 }

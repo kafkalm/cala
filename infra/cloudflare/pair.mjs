@@ -57,11 +57,20 @@ export class CalaPair {
   }
   async alarm() {
     const now=Math.floor(Date.now()/1000);
-    // Bounded by five-minute lifetime; alarms remove abandoned invitations too.
-    const rows=await this.storage.list();
-    const expired=[...rows].filter(([,row])=>row.expires_at<=now).map(([key])=>key);
-    if(expired.length) await this.storage.delete(expired);
-    if(rows.size>expired.length) await this.storage.setAlarm((now+60)*1000);
+    let startAfter;
+    let hasLiveRows = false;
+    do {
+      const page = await this.storage.transaction(async storage => {
+        const rows = await storage.list({limit:128, ...(startAfter ? {startAfter} : {})});
+        const keys = [...rows.keys()];
+        const expired = keys.filter(key => rows.get(key).expires_at <= now);
+        if (expired.length) await storage.delete(expired);
+        return {next:keys.length === 128 ? keys.at(-1) : undefined, live:keys.length > expired.length};
+      });
+      startAfter = page.next;
+      hasLiveRows ||= page.live;
+    } while (startAfter);
+    if (hasLiveRows) await this.storage.setAlarm((now+60)*1000);
   }
 }
 export async function pair(request,env) {
