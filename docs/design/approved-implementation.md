@@ -179,3 +179,13 @@ Devices reuses the approved settings list row for Git availability on the select
 
 - Approved [seven-language map concept](proposals/language-map/approved.png): no frequent-language row; fixed geographic markers with native language names, flags, and leader lines.
 - Shared locale persistence; local Natural Earth outline; existing theme switch retained. [Scope and attribution](proposals/language-map/README.md).
+
+## 2026-12-09 · 简洁配对与设备关系图
+
+按用户最后确认：添加设备不使用贴图，采用简洁弹窗；设备页以统一 Cala 岛屿图标展示连接关系，不识别硬件型号。输入八位码自动连接，失败可编辑或重试，保留粘贴和 SSH 入口。设置页配对成功选中新设备，展示真实项目；首次 Remote 继续选择项目以完成初始化。
+
+设备页同步 Core 状态（通常 5 秒，连接中 1 秒），离线分支为虚线并附文字状态；选中远端展示项目、开发工具和高级设置。窄窗改为纵向关系图。沿用 Base UI 的焦点管理，去掉抢先聚焦以恢复关闭后的焦点归还。
+
+验收：共享构建、组件 TypeScript、3 项远程操作回归通过；真实 Chrome + Electron、三个隔离 Core 与 Cala Pair 实测八位码自动配对、项目导航、初次 Remote、生成/取消码、错误提示、焦点、390px 窄窗、浅深色、长设备名与真实断线状态。SSH 表单切换已验证，本轮未重新执行 SSH 安装。
+
+[实际配对弹窗](proposals/remote-flow/implemented-web-code.png) · [设备关系与离线](proposals/remote-flow/implemented-web-map-offline.png) · [桌面深色](proposals/remote-flow/implemented-desktop-map.png)。
