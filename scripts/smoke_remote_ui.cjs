@@ -16,6 +16,7 @@ async function api(base,route,body,method=body?'POST':'GET'){const r=await fetch
  await page.goto(controller+'/app');await page.getByRole('button',{name:'用户设置',exact:true}).click();await page.getByRole('button',{name:'设备',exact:true}).click();
  const add=page.getByRole('button',{name:'添加设备',exact:true});await add.click();await page.getByRole('dialog',{name:'添加设备'}).waitFor();
  await page.waitForFunction(()=>document.activeElement?.classList.contains('remote-code-input'));
+ assert.equal(await page.locator('.pairing-code-cell').count(),8);const codeInput=page.getByLabel('配对码',{exact:true});await codeInput.fill('0123');await page.locator('.pairing-code-cell').nth(1).click();await page.keyboard.type('9');assert.equal(await codeInput.inputValue(),'0923');await page.keyboard.press('Backspace');assert.equal(await codeInput.inputValue(),'023');await page.keyboard.press('Meta+A');await page.keyboard.press('Backspace');assert.equal(await codeInput.inputValue(),'');
  await page.screenshot({path:path.join(out,'implemented-web-code.png')});
  await page.getByRole('button',{name:'通过 SSH 连接',exact:true}).click();await page.getByLabel('SSH 主机',{exact:true}).fill('user@server');await page.screenshot({path:path.join(out,'implemented-web-ssh.png')});await page.getByRole('button',{name:'使用配对码'}).click();
  await page.keyboard.press('Escape');await page.getByRole('dialog').waitFor({state:'hidden'});await page.waitForFunction(()=>document.activeElement?.textContent?.trim()==='添加设备');await add.click();

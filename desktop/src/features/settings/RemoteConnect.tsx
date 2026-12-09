@@ -30,7 +30,7 @@ export function RemoteConnect({api,zh,close,connected,openProject,onPaired,space
   </>:<form className="settings-form remote-form" onSubmit={e=>{e.preventDefault();if(mode==='ssh'?target.trim():code.length===8)void connect()}} aria-busy={busy}>
    {mode==='code'&&<p className="remote-code-instructions">{tr('On the other device, open Cala → Settings → Devices → Allow other devices to connect.','在另一台设备打开 Cala → 设置 → 设备 → 允许其他设备连接。')}</p>}
    <label className="settings-field" htmlFor={id+'-input'}>{mode==='code'?tr('Pairing code','配对码'):tr('SSH host','SSH 主机')}</label>
-   {mode==='code'?<input ref={input} id={id+'-input'} className="remote-code-input" required inputMode="numeric" autoComplete="one-time-code" placeholder="0000 0000" value={code.length>4?code.slice(0,4)+' '+code.slice(4):code} onChange={e=>{changeCode(e.target.value)}} disabled={busy} aria-invalid={!!error} aria-describedby={error?id+'-error':undefined}/>:<input ref={input} id={id+'-input'} required placeholder="user@host" value={target} onChange={e=>setTarget(e.target.value)} list={aliases.length?id+'-aliases':undefined} autoCapitalize="none" autoCorrect="off" spellCheck={false} disabled={busy}/>}
+   {mode==='code'?<PairingCodeInput inputRef={input} id={id+'-input'} value={code} onChange={changeCode} disabled={busy} invalid={!!error} describedBy={error?id+'-error':undefined}/>:<input ref={input} id={id+'-input'} required placeholder="user@host" value={target} onChange={e=>setTarget(e.target.value)} list={aliases.length?id+'-aliases':undefined} autoCapitalize="none" autoCorrect="off" spellCheck={false} disabled={busy}/>}
    {aliases.length>0&&<datalist id={id+'-aliases'}>{aliases.map(a=><option key={a} value={a}/>)}</datalist>}
    {(mode==='ssh'||!!error)&&<button className="settings-button settings-primary remote-submit" disabled={busy||(mode==='code'?code.length!==8:!target.trim())}>{busy?<><LoaderCircle className="setup-spin" size={16}/>{tr('Connecting…','连接中…')}</>:<>{error?tr('Retry','重试'):tr('Connect','连接')}<ArrowRight size={16}/></>}</button>}
    {mode==='code'&&<div className="remote-code-action" role="status">{busy?<><LoaderCircle className="setup-spin" size={16}/>{tr('Connecting…','连接中…')}</>:<button type="button" className="remote-paste" onClick={()=>void navigator.clipboard.readText().then(changeCode).catch(()=>{input.current?.focus();setError(tr('Paste the code into the field.','请在输入框中粘贴配对码。'))})}>{tr('Paste code','粘贴配对码')}</button>}</div>}
@@ -38,4 +38,13 @@ export function RemoteConnect({api,zh,close,connected,openProject,onPaired,space
   </form>}
   {error&&<p id={id+'-error'} className="settings-error" role="alert">{error}</p>}
  </Modal>;
+}
+
+function PairingCodeInput({inputRef,id,value,onChange,disabled,invalid,describedBy}:{inputRef:React.RefObject<HTMLInputElement|null>;id:string;value:string;onChange:(value:string)=>void;disabled:boolean;invalid:boolean;describedBy?:string}){
+ const [focused,setFocused]=useState(false),[selection,setSelection]=useState({start:0,end:0});
+ function syncSelection(){const field=inputRef.current;if(field)setSelection({start:field.selectionStart??0,end:field.selectionEnd??0})}
+ return <div className="pairing-code-field" data-disabled={disabled} data-invalid={invalid}>
+  <input ref={inputRef} id={id} className="remote-code-input" required inputMode="numeric" autoComplete="one-time-code" spellCheck={false} value={value} onChange={e=>onChange(e.target.value)} onSelect={syncSelection} onFocus={()=>{setFocused(true);syncSelection()}} onBlur={()=>setFocused(false)} disabled={disabled} aria-invalid={invalid} aria-describedby={describedBy}/>
+  <div className="pairing-code-cells" aria-hidden="true">{Array.from({length:8},(_,index)=><React.Fragment key={index}>{index===4&&<span className="pairing-code-separator">–</span>}<span className="pairing-code-cell" data-active={focused&&!disabled&&(selection.start===selection.end?index===Math.min(selection.start,7):index>=selection.start&&index<selection.end)} onPointerDown={e=>{if(disabled)return;e.preventDefault();const field=inputRef.current;if(field){field.focus();const start=Math.min(index,value.length);field.setSelectionRange(start,Math.min(start+1,value.length));syncSelection()}}}>{value[index]||''}</span></React.Fragment>)}</div>
+ </div>;
 }

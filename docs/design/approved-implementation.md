@@ -189,3 +189,5 @@ Devices reuses the approved settings list row for Git availability on the select
 验收：共享构建、组件 TypeScript、3 项远程操作回归通过；真实 Chrome + Electron、三个隔离 Core 与 Cala Pair 实测八位码自动配对、项目导航、初次 Remote、生成/取消码、错误提示、焦点、390px 窄窗、浅深色、长设备名与真实断线状态。SSH 表单切换已验证，本轮未重新执行 SSH 安装。
 
 [实际配对弹窗](proposals/remote-flow/implemented-web-code.png) · [设备关系与离线](proposals/remote-flow/implemented-web-map-offline.png) · [桌面深色](proposals/remote-flow/implemented-desktop-map.png)。
+
+2026-12-09 补充：按用户纠正，去掉插画不等于去掉码格。配对码恢复为 4 + 4 独立视觉码格，中间短横线；底层保留单一原生文本输入，支持前导零、整码粘贴、点击数字替换、退格、全选及八位自动连接。实际 Chrome / Electron 与 390px 窄窗复测通过，初始焦点与关闭归还不变。遵循 modern-web-guidance `sms-otp-form` 的 “Always use a single `<input>` element”，未引入 SMS 服务。
