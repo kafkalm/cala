@@ -56,6 +56,7 @@ impl Db {
                 tx.execute_batch(include_str!("sqlite/accounts.sql"))?;
             } else { tx.execute_batch("PRAGMA user_version=7")?; }
         }
+        tx.execute_batch("CREATE TABLE IF NOT EXISTS pairing_short_code (singleton INTEGER PRIMARY KEY CHECK(singleton=1), data TEXT NOT NULL, digest BLOB NOT NULL)")?;
         tx.execute_batch("CREATE TABLE IF NOT EXISTS subscription_types(source TEXT PRIMARY KEY, pool TEXT NOT NULL, agent TEXT NOT NULL, default_account TEXT NOT NULL, prefix TEXT NOT NULL);
             DROP TRIGGER IF EXISTS register_subscription_provider;
             CREATE TRIGGER register_subscription_provider AFTER INSERT ON subscription_accounts BEGIN

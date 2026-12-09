@@ -32,11 +32,11 @@ pub(super) async fn host_only(
     next.run(req).await
 }
 
-fn digest(secret: &str) -> [u8; 32] {
+pub(super) fn digest(secret: &str) -> [u8; 32] {
     Sha256::digest(secret.as_bytes()).into()
 }
 
-fn db_error(error: rusqlite::Error) -> ApiError {
+pub(super) fn db_error(error: rusqlite::Error) -> ApiError {
     eprintln!("Pairing database: {error}");
     ApiError(
         StatusCode::INTERNAL_SERVER_ERROR,
@@ -161,17 +161,45 @@ enum InviteRequest {
 struct Empty {}
 
 async fn invite(State(app): State<Arc<App>>, Json(input): Json<InviteRequest>) -> ApiResult {
+    issue(&app, input)
+}
+
+pub(super) fn new_invite(app: &Arc<App>) -> ApiResult {
+    let configured = read_host(&app.db.0.lock().unwrap())?.local_url.is_some();
+    if !configured {
+        // Clicking Allow is the opt-in. Keep the ordinary local-only startup.
+        match enable_lan(app) {
+            Ok(_) => (),
+            Err(_) if app.relay.is_some() => (),
+            Err(error) => return Err(error),
+        }
+    }
+    issue(app, InviteRequest::Saved(Empty {}))
+}
+
+fn issue(app: &Arc<App>, input: InviteRequest) -> ApiResult {
     let conn = app.db.0.lock().unwrap();
     let host = read_host(&conn)?;
     let urls = match input {
         InviteRequest::Explicit(urls) => urls.validated()?,
         InviteRequest::Saved(_) => Endpoints {
-            local_url: host.local_url.ok_or_else(|| {
-                ApiError(
-                    StatusCode::CONFLICT,
-                    "Configure pairing endpoints first".into(),
-                )
-            })?,
+            local_url: host
+                .local_url
+                .or_else(|| {
+                    app.relay.as_ref().map(|_| {
+                        app.feishu
+                            .url
+                            .get()
+                            .cloned()
+                            .unwrap_or_else(|| "http://127.0.0.1:4318".into())
+                    })
+                })
+                .ok_or_else(|| {
+                    ApiError(
+                        StatusCode::CONFLICT,
+                        "Configure pairing endpoints first".into(),
+                    )
+                })?,
             remote_url: host.remote_url,
         },
     };
@@ -200,12 +228,12 @@ async fn invite(State(app): State<Arc<App>>, Json(input): Json<InviteRequest>) -
 }
 
 #[derive(Deserialize)]
-struct Claim {
-    code: String,
-    device_name: String,
+pub(super) struct Claim {
+    pub code: String,
+    pub device_name: String,
 }
 
-async fn claim(State(app): State<Arc<App>>, Json(input): Json<Claim>) -> ApiResult {
+pub(super) async fn claim(State(app): State<Arc<App>>, Json(input): Json<Claim>) -> ApiResult {
     let name = input.device_name.trim();
     if name.is_empty() || name.len() > 128 {
         return Err(ApiError(
@@ -270,4 +298,101 @@ async fn revoke(State(app): State<Arc<App>>, Path(id): Path<String>) -> ApiResul
     }
     app.devices_revoked.send_replace(());
     Ok(Json(json!({"id":id})))
+}
+
+// Expose the same authenticated router on the LAN only after explicit pairing opt-in.
+// Persist that choice so existing paired computers reconnect after a restart.
+pub(crate) fn enable_lan(app: &Arc<App>) -> Result<String, ApiError> {
+    let mut active = app.pairing_lan.lock().unwrap();
+    if let Some(url) = active.as_ref() {
+        return Ok(url.clone());
+    }
+    let bind = std::env::var("CALA_LISTEN").unwrap_or_else(|_| "127.0.0.1:4318".into());
+    let addr: std::net::SocketAddr = bind.parse().map_err(|_| {
+        ApiError(
+            StatusCode::CONFLICT,
+            "Configure pairing endpoints first".into(),
+        )
+    })?;
+    let ip = lan_ip().ok_or_else(|| {
+        ApiError(
+            StatusCode::CONFLICT,
+            "Configure pairing endpoints first".into(),
+        )
+    })?;
+    let url = format!(
+        "http://{}:{}",
+        if addr.ip().is_loopback() || addr.ip().is_unspecified() {
+            ip
+        } else {
+            addr.ip()
+        },
+        addr.port()
+    );
+    if addr.ip().is_loopback() {
+        let listener =
+            std::net::TcpListener::bind((ip, addr.port())).map_err(anyhow::Error::from)?;
+        listener
+            .set_nonblocking(true)
+            .map_err(anyhow::Error::from)?;
+        let listener = tokio::net::TcpListener::from_std(listener).map_err(anyhow::Error::from)?;
+        let router = super::router(app.clone());
+        tokio::spawn(async move {
+            if let Err(error) = axum::serve(listener, router).await {
+                eprintln!("Pairing LAN: {error}");
+            }
+        });
+    }
+    std::fs::write(app.data.join("pairing-lan"), b"enabled\n").map_err(anyhow::Error::from)?;
+    app.db
+        .0
+        .lock()
+        .unwrap()
+        .execute(
+            "UPDATE pairing_host SET local_url=?1 WHERE singleton=1",
+            [&url],
+        )
+        .map_err(db_error)?;
+    *active = Some(url.clone());
+    Ok(url)
+}
+
+fn lan_ip() -> Option<std::net::IpAddr> {
+    #[cfg(target_os = "macos")]
+    {
+        let route = std::process::Command::new("/sbin/route")
+            .args(["-n", "get", "default"])
+            .output()
+            .ok()?;
+        let text = std::str::from_utf8(&route.stdout).ok()?;
+        let interface = text
+            .lines()
+            .find_map(|line| line.trim().strip_prefix("interface:"))
+            .map(str::trim)?;
+        let address = std::process::Command::new("/usr/sbin/ipconfig")
+            .args(["getifaddr", interface])
+            .output()
+            .ok()?;
+        std::str::from_utf8(&address.stdout)
+            .ok()?
+            .trim()
+            .parse()
+            .ok()
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        let socket = std::net::UdpSocket::bind("0.0.0.0:0").ok()?;
+        // The default route's gateway bypasses VPN split routes to public IPs.
+        let routes = std::fs::read_to_string("/proc/net/route").ok()?;
+        let gateway = routes.lines().skip(1).find_map(|line| {
+            let cols: Vec<_> = line.split_whitespace().collect();
+            if cols.get(1) != Some(&"00000000") {
+                return None;
+            }
+            let gateway = u32::from_str_radix(cols.get(2)?, 16).ok()?;
+            (gateway != 0).then(|| std::net::Ipv4Addr::from(gateway.to_le_bytes()))
+        })?;
+        socket.connect((gateway, 53)).ok()?;
+        Some(socket.local_addr().ok()?.ip())
+    }
 }

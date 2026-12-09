@@ -214,3 +214,31 @@
 .am-panel .providers-section .settings-empty{padding:12px;font-size:12px}
 
 .am-account-auth{grid-column:3 / -1;display:grid;gap:8px;justify-items:end;min-width:0}.am-account-auth .settings-row-actions{flex-wrap:wrap;justify-content:flex-end}.am-account-auth .settings-error{overflow-wrap:anywhere}.am-subscription+.am-subscription{margin-top:16px}@container (max-width:680px){.am-account-auth{grid-column:2 / -1;justify-items:start}.am-account-auth .settings-row-actions{justify-content:flex-start}}
+
+/* Shared by first-run Remote and Devices; one real Core flow on Web and desktop. */
+.remote-connect.base-dialog{position:fixed;inset:50% auto auto 50%;transform:translate(-50%,-50%);z-index:101;margin:0;outline:none;overscroll-behavior:contain;width:min(460px,calc(100vw - 32px));max-height:calc(100dvh - 48px);overflow:auto;padding:30px;border-radius:24px;background:var(--card,#f9f8fc);color:var(--text-main,#242332);box-sizing:border-box;scrollbar-width:none}
+.remote-heading{display:flex;align-items:center;justify-content:space-between;margin-bottom:22px}
+.remote-symbol{display:grid;place-items:center;width:48px;height:48px;border-radius:15px;background:color-mix(in srgb,#8a7ad0 13%,transparent);color:#8875ba}
+.remote-close{display:grid;place-items:center;width:32px;height:32px;border:0;border-radius:10px;background:transparent;color:inherit;cursor:pointer}
+.remote-close:hover{background:color-mix(in srgb,currentColor 7%,transparent)}
+.remote-connect h2{font-size:22px;font-weight:600;line-height:1.4;letter-spacing:-.5px;margin:0 0 26px}
+.remote-connect .settings-form{gap:12px}
+.remote-connect input{min-width:0;box-sizing:border-box;width:100%;padding:12px 14px;border:1px solid color-mix(in srgb,currentColor 17%,transparent);border-radius:12px;background:color-mix(in srgb,currentColor 3%,transparent);color:inherit;font:inherit}
+.remote-connect input:focus-visible{outline:2px solid #9b88cb;outline-offset:3px}
+.remote-connect .remote-code-input{font-family:ui-monospace,monospace;font-size:32px;font-variant-numeric:tabular-nums;letter-spacing:6px;text-align:center;padding:18px 8px}
+.remote-submit{width:100%;justify-content:center;min-height:44px;margin-top:8px}
+.remote-alternative{display:flex;align-items:center;justify-content:center;gap:8px;width:100%;border:0;background:transparent;color:inherit;font:inherit;font-size:13px;min-height:44px;margin-top:12px;cursor:pointer}
+.remote-alternative:hover{text-decoration:underline;text-underline-offset:4px}
+.remote-peer{display:flex;align-items:center;gap:9px;font-size:13px;margin-top:-12px;margin-bottom:20px;overflow-wrap:anywhere}
+.remote-online{width:7px;height:7px;flex:none;border-radius:50%;background:#7da58c}
+.remote-projects{max-height:300px;overflow:auto;scrollbar-width:none}
+.remote-projects .settings-project-item span{min-width:0}
+.remote-projects small{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;display:block}
+.remote-code-display{min-height:76px;display:flex;align-items:center;justify-content:center;gap:14px;font-family:ui-monospace,monospace;font-size:34px;font-variant-numeric:tabular-nums;letter-spacing:4px;user-select:text}
+.remote-code-display>span{opacity:.5;letter-spacing:0}
+.remote-code-display>.remote-code-state{font-family:inherit;font-size:16px;opacity:.7}
+.remote-expiry{display:block;text-align:center;opacity:.55;font-size:12px;font-variant-numeric:tabular-nums;margin:4px 0 24px}
+.remote-actions{display:flex;gap:10px;justify-content:center;margin-top:20px}
+.remote-connect .settings-error{overflow-wrap:anywhere;margin:16px 0 0}
+.remote-connect button:disabled{cursor:default;opacity:.5}
+@media(max-width:480px){.remote-connect.base-dialog{padding:24px}.remote-code-display{font-size:28px;letter-spacing:2px;gap:10px}.remote-connect .remote-code-input{font-size:28px;letter-spacing:4px}}

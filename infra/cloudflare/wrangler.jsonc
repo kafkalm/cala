@@ -4,6 +4,8 @@
   "compatibility_date": "2026-11-01",
   "workers_dev": false,
   "preview_urls": false,
-  "routes": [{ "pattern": "cala.now/v1/connect/*", "zone_name": "cala.now" }],
+  "routes": [{ "pattern": "cala.now/v1/connect/*", "zone_name": "cala.now" }, { "pattern": "cala.now/v1/pair/*", "zone_name": "cala.now" }],
+  "durable_objects": {"bindings": [{"name":"PAIR", "class_name":"CalaPair"}]},
+  "migrations": [{"tag":"pair-v1", "new_sqlite_classes":["CalaPair"]}],
   "observability": { "enabled": false }
 }
