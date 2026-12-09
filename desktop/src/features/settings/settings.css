@@ -225,7 +225,6 @@
 .remote-connect .settings-form{gap:12px}
 .remote-connect input{min-width:0;box-sizing:border-box;width:100%;padding:12px 14px;border:1px solid color-mix(in srgb,currentColor 17%,transparent);border-radius:12px;background:color-mix(in srgb,currentColor 3%,transparent);color:inherit;font:inherit}
 .remote-connect input:focus-visible{outline:2px solid #9b88cb;outline-offset:3px}
-.remote-connect .remote-code-input{font-family:ui-monospace,monospace;font-size:32px;font-variant-numeric:tabular-nums;letter-spacing:6px;text-align:center;padding:18px 8px}
 .remote-submit{width:100%;justify-content:center;min-height:44px;margin-top:8px}
 .remote-alternative{display:flex;align-items:center;justify-content:center;gap:8px;width:100%;border:0;background:transparent;color:inherit;font:inherit;font-size:13px;min-height:44px;margin-top:12px;cursor:pointer}
 .remote-alternative:hover{text-decoration:underline;text-underline-offset:4px}
@@ -241,7 +240,7 @@
 .remote-actions{display:flex;gap:10px;justify-content:center;margin-top:20px}
 .remote-connect .settings-error{overflow-wrap:anywhere;margin:16px 0 0}
 .remote-connect button:disabled{cursor:default;opacity:.5}
-@media(max-width:480px){.remote-connect.base-dialog{padding:24px}.remote-code-display{font-size:28px;letter-spacing:2px;gap:10px}.remote-connect .remote-code-input{font-size:28px;letter-spacing:4px}}
+@media(max-width:480px){.remote-connect.base-dialog{padding:24px}.remote-code-display{font-size:28px;letter-spacing:2px;gap:10px}}
 
 /* Remote: compact pairing dialog and a shared, device-neutral connection map. */
 .remote-simple-heading{gap:16px;margin-bottom:24px;align-items:flex-start}
@@ -277,3 +276,16 @@
 .device-projects small{font-size:11px;color:var(--text-muted,#9293a0);margin-top:4px}.device-add-project{margin-top:14px}
 @media(max-width:640px){.device-map{grid-template-columns:1fr;gap:28px;padding:20px}.device-map-source{max-width:none}.device-map-source:has(+.device-map-peers)::after{left:24px;top:100%;width:0;height:28px;border-top:0;border-left:1px solid var(--seam)}.device-map-peers{padding-left:40px;gap:16px}.device-map-branch::before{width:16px}.device-map-branch::after{right:calc(100% + 16px);top:-8px;bottom:-8px}.device-map-branch:first-child::after{top:-28px}.device-map-branch:last-child::after{bottom:50%}.device-selected{padding:16px}.device-page-heading{flex-wrap:wrap;gap:12px}.device-node{padding:12px}}
 @media(prefers-reduced-motion:reduce){.device-node{transition:none}}
+
+/* One native text field preserves paste, selection, autofill and keyboard editing. */
+.pairing-code-field{position:relative;min-width:0;margin-block:4px}
+.remote-connect .pairing-code-field>.remote-code-input{position:absolute;inset:0;width:100%;height:100%;opacity:0;padding:0;border:0;font-size:16px}
+.pairing-code-cells{position:relative;display:grid;grid-template-columns:repeat(4,minmax(0,1fr)) 12px repeat(4,minmax(0,1fr));gap:7px;pointer-events:none}
+.pairing-code-cell{display:grid;place-items:center;position:relative;height:62px;min-width:0;border:1px solid var(--seam);border-radius:12px;background:var(--pane);font-family:ui-monospace,monospace;font-size:25px;font-variant-numeric:tabular-nums;pointer-events:auto;cursor:text;transition:border-color 140ms,box-shadow 140ms}
+.pairing-code-cell[data-active=true]{border-color:#32a58e;box-shadow:0 0 0 3px color-mix(in srgb,#32a58e 15%,transparent)}
+.pairing-code-cell[data-active=true]:empty::after{content:'';height:24px;width:2px;border-radius:1px;background:#32a58e}
+.pairing-code-separator{display:grid;place-items:center;color:var(--text-secondary)}
+.pairing-code-field[data-invalid=true] .pairing-code-cell{border-color:var(--text-danger)}
+.pairing-code-field[data-disabled=true]{opacity:.6}
+@media(max-width:480px){.pairing-code-cells{gap:5px;grid-template-columns:repeat(4,minmax(0,1fr)) 8px repeat(4,minmax(0,1fr))}.pairing-code-cell{height:52px;border-radius:9px;font-size:22px}}
+@media(prefers-reduced-motion:reduce){.pairing-code-cell{transition:none}}
