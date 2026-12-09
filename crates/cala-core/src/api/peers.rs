@@ -52,6 +52,13 @@ pub(super) struct Pair {
 }
 
 pub(super) async fn pair(State(app): State<Arc<App>>, Json(input): Json<Pair>) -> ApiResult {
+    pair_with_permission(State(app), Json(input), false).await
+}
+pub(super) async fn pair_with_permission(
+    State(app): State<Arc<App>>,
+    Json(input): Json<Pair>,
+    allow_control: bool,
+) -> ApiResult {
     let own = own_host(&app)?;
     if own == input.qr_payload.host_id {
         return Err(ApiError(
@@ -59,13 +66,36 @@ pub(super) async fn pair(State(app): State<Arc<App>>, Json(input): Json<Pair>) -
             "Cannot pair host with itself".into(),
         ));
     }
-    Ok(Json(
-        app.peers
-            .pair(input.qr_payload, input.name, input.device_name)
-            .await?,
-    ))
+    let reverse = if allow_control {
+        Some(pairing::new_invite(&app)?.0["qr_payload"].clone())
+    } else {
+        None
+    };
+    let result = app
+        .peers
+        .pair(
+            input.qr_payload,
+            input.name,
+            input.device_name,
+            reverse.as_ref(),
+            &own,
+        )
+        .await;
+    if let Some(offer) = reverse {
+        // Close the private return invitation even when the peer is older or unreachable.
+        app.db
+            .0
+            .lock()
+            .unwrap()
+            .execute(
+                "DELETE FROM pairing_invites WHERE digest=?1",
+                [pairing::digest(offer["code"].as_str().unwrap())],
+            )
+            .map_err(internal)?;
+    }
+    Ok(Json(result?))
 }
-fn own_host(app: &App) -> Result<String, ApiError> {
+pub(super) fn own_host(app: &App) -> Result<String, ApiError> {
     app.db
         .0
         .lock()
@@ -91,8 +121,16 @@ async fn list(State(app): State<Arc<App>>) -> Json<Value> {
 fn missing() -> ApiError {
     ApiError(StatusCode::NOT_FOUND, "Unknown peer".into())
 }
-async fn remove(State(app): State<Arc<App>>, Path(id): Path<String>) -> ApiResult {
-    if !app.peers.remove(&id).await? {
+#[derive(Deserialize)]
+struct RemoveGrant {
+    grant_id: Option<String>,
+}
+async fn remove(
+    State(app): State<Arc<App>>,
+    Path(id): Path<String>,
+    axum::extract::Query(query): axum::extract::Query<RemoveGrant>,
+) -> ApiResult {
+    if !app.peers.remove(&id, query.grant_id.as_deref()).await? {
         return Err(missing());
     }
     Ok(Json(json!({"host_id":id})))
@@ -125,6 +163,7 @@ pub(super) fn supported(method: &Method, path: &str) -> bool {
                 | ["connectors", "email", "accounts" | "discover" | "folders"]
                 | ["spaces", _, "snapshot" | "monitor" | "token-activity"]
                 | ["providers", "usage"]
+                | ["device", "info"]
                 | ["agents", _, "models" | "defaults"]
                 | ["agents", "installations"]
                 | ["agents", _, "install", "log"]

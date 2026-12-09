@@ -113,6 +113,6 @@ export function ProjectSettings({project,api,appearance,hostId='',deviceName,onS
     </Tabs.Panel></form>{radar&&<Tabs.Panel value="radar" className="project-radar-panel">{radar}</Tabs.Panel>}</Tabs.Root>
     {tab!=='radar'&&notice&&<p className="project-settings-notice" role="status">{notice}</p>}
     {tab!=='radar'&&error&&<p className="project-settings-error" role="alert">{error}</p>}
-    {tab!=='radar'&&<footer className="project-settings-footer"><span role="status">{saved&&<><Check size={16}/>{zh?'已保存':'Saved'}</>}</span><button type="submit" form={id+'-form'} disabled={saving}>{saving&&<LoaderCircle size={16} className="spin"/>}{zh?'保存':'Save'}</button></footer>}
+    {tab!=='radar'&&<footer className="project-settings-footer"><span role="status">{saved&&<><Check size={16}/>{zh?'已保存':'Saved'}</>}</span><button className="settings-primary" type="submit" form={id+'-form'} disabled={saving}>{saving&&<LoaderCircle size={16} className="spin"/>}{zh?'保存':'Save'}</button></footer>}
   </div>;
 }

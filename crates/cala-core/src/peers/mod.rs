@@ -1,5 +1,6 @@
 mod network;
 pub(crate) use network::loopback as is_loopback;
+mod release;
 mod route;
 mod ssh;
 pub(crate) mod stream;
@@ -119,7 +120,7 @@ impl Profile {
 
 pub(crate) struct Peers {
     client: Client,
-    db: Mutex<Connection>,
+    db: Arc<Mutex<Connection>>,
     entries: Mutex<HashMap<String, Arc<Peer>>>,
     network: watch::Receiver<Network>,
     pairing: tokio::sync::Mutex<()>,
@@ -159,7 +160,7 @@ pub(crate) fn origin(text: &str, remote: bool) -> Result<Url> {
 }
 
 impl Peers {
-    pub fn open(data: &std::path::Path) -> Result<Self> {
+    pub fn open(data: &std::path::Path) -> Result<Arc<Self>> {
         let dir = data.join("peers");
         let mut builder = std::fs::DirBuilder::new();
         #[cfg(unix)]
@@ -170,36 +171,33 @@ impl Peers {
         builder.recursive(true).create(&dir)?;
         let db = Connection::open(dir.join("directory.sqlite"))?;
         db.execute_batch("CREATE TABLE IF NOT EXISTS peers(id TEXT PRIMARY KEY, profile TEXT NOT NULL,snapshot TEXT,updated_at INTEGER)")?;
+        let pending = release::load(&db)?;
         let profiles = {
             let mut q = db.prepare("SELECT profile FROM peers")?;
             let rows = q.query_map([], |r| r.get::<_, String>(0))?;
             rows.collect::<rusqlite::Result<Vec<_>>>()?
         };
-        let peers = Self {
+        let peers = Arc::new(Self {
             client: http_client().build()?,
-            db: Mutex::new(db),
+            db: Arc::new(Mutex::new(db)),
             network: network::monitor(),
             entries: Mutex::default(),
             pairing: Default::default(),
-        };
+        });
         for profile in profiles {
             let mut profile: Profile = serde_json::from_str(&profile)?;
             profile.prepare()?;
             peers.attach(profile);
         }
+        for release in pending {
+            peers.deliver_release(release);
+        }
         Ok(peers)
     }
-    fn attach(&self, profile: Profile) -> Arc<Peer> {
+    fn attach(self: &Arc<Self>, profile: Profile) -> Arc<Peer> {
         let profile = Arc::new(profile);
         let (state, rx) = watch::channel(State::Probing);
         let (failures, frx) = watch::channel(0);
-        tokio::spawn(route::supervise(
-            self.client.clone(),
-            profile.clone(),
-            self.network.clone(),
-            state,
-            frx,
-        ));
         let peer = Arc::new(Peer {
             profile,
             state: rx,
@@ -211,9 +209,35 @@ impl Peers {
             .lock()
             .unwrap()
             .insert(peer.profile.host_id.clone(), peer.clone());
+        let directory = Arc::downgrade(self);
+        let client = self.client.clone();
+        let profile = peer.profile.clone();
+        let network = self.network.clone();
+        tokio::spawn(async move {
+            if route::supervise(client, profile.clone(), network, state, frx).await
+                == route::SupervisorExit::Closed
+            {
+                return;
+            }
+            while let Some(peers) = directory.upgrade() {
+                match peers.forget_revoked(&profile.host_id, &profile.device_id).await {
+                    Ok(()) => return,
+                    Err(error) => eprintln!("Failed to forget revoked grant: {error}"),
+                }
+                drop(peers);
+                tokio::time::sleep(Duration::from_secs(30)).await;
+            }
+        });
         peer
     }
-    pub async fn pair(&self, qr: Invitation, name: String, device_name: String) -> Result<Value> {
+    pub async fn pair(
+        self: &Arc<Self>,
+        qr: Invitation,
+        name: String,
+        device_name: String,
+        reverse: Option<&Value>,
+        own: &str,
+    ) -> Result<Value> {
         ensure!(
             ((qr.version == 1 && qr.relay.is_none()) || (qr.version == 2 && qr.relay.is_some()))
                 && !qr.host_id.is_empty()
@@ -227,7 +251,10 @@ impl Peers {
                 && device_name.len() <= 128,
             "Invalid device name"
         );
-        let _guard = self.pairing.lock().await;
+        let _guard = self
+            .pairing
+            .try_lock()
+            .context("Another pairing is in progress")?;
         let local = origin(&qr.local_url, false)?;
         let remote = qr
             .remote_url
@@ -287,8 +314,12 @@ impl Peers {
         );
         let claim = client
             .post(base.join("/v1/pairing/claim")?)
-            .timeout(path.request_timeout(Duration::from_secs(8)))
-            .json(&json!({"code":qr.code,"device_name":device_name}))
+            .timeout(
+                path.request_timeout(Duration::from_secs(if reverse.is_some() { 90 } else { 8 })),
+            )
+            .json(
+                &json!({"code":qr.code,"device_name":device_name,"reverse":reverse,"host_id":own}),
+            )
             .send()
             .await?;
         ensure!(
@@ -298,6 +329,8 @@ impl Peers {
         let claim = claim.error_for_status()?;
         #[derive(Deserialize)]
         struct Claimed {
+            #[serde(default)]
+            reverse_connected: bool,
             token: String,
             device_id: String,
         }
@@ -305,20 +338,22 @@ impl Peers {
         profile.device_id = credentials.device_id;
         profile.token = credentials.token;
         profile.trusted_network = if direct { network.fingerprint } else { None };
-        self.db.lock().unwrap().execute("INSERT INTO peers(id,profile) VALUES(?,?) ON CONFLICT(id) DO UPDATE SET profile=excluded.profile",
-            params![profile.host_id,serde_json::to_string(&profile)?])?;
+        self.save_pairing(&profile)?;
         let relay_ready = if profile.relay.is_some() {
             Some(route::relay_ready(&self.client, &profile).await)
         } else {
             None
         };
         let mut info = self.attach(profile).info();
+        if reverse.is_some() {
+            info["reverse_connected"] = json!(credentials.reverse_connected);
+        }
         if let Some(ready) = relay_ready {
             info["relay_ready"] = json!(ready);
         }
         Ok(info)
     }
-    pub async fn pair_ssh(&self, target: String, own: &str) -> Result<Value> {
+    pub async fn pair_ssh(self: &Arc<Self>, target: String, own: &str) -> Result<Value> {
         let _guard = self.pairing.lock().await;
         let qr = ssh::invitation(&target).await?;
         ensure!(qr.host_id != own, "Cannot pair host with itself");
@@ -367,7 +402,7 @@ impl Peers {
             let claim: Claim = tunnel
                 .client
                 .post(tunnel.url.join("/v1/pairing/claim")?)
-                .json(&json!({"code":qr.code,"device_name":"Cala desktop"}))
+                .json(&json!({"code":qr.code,"device_name":"Cala desktop","host_id":own}))
                 .send()
                 .await?
                 .error_for_status()?
@@ -376,9 +411,33 @@ impl Peers {
             profile.token = claim.token;
             profile.device_id = claim.device_id;
         }
-        self.db.lock().unwrap().execute("INSERT INTO peers(id,profile) VALUES(?,?) ON CONFLICT(id) DO UPDATE SET profile=excluded.profile",
-            params![profile.host_id,serde_json::to_string(&profile)?])?;
+        self.save_pairing(&profile)?;
         Ok(self.attach(profile).info())
+    }
+    // Both pairing paths hold the pairing lock. A fresh grant replaces the
+    // previous one even if the user paired again without first removing it.
+    fn save_pairing(&self, profile: &Profile) -> Result<()> {
+        let replaced = self
+            .get(&profile.host_id)
+            .filter(|peer| peer.profile.device_id != profile.device_id)
+            .map(|peer| release::Pending::new(&peer.profile))
+            .transpose()?;
+        {
+            let mut db = self.db.lock().unwrap();
+            let tx = db.transaction()?;
+            if let Some(old) = &replaced {
+                old.save(&tx)?;
+            }
+            tx.execute(
+                "INSERT INTO peers(id,profile) VALUES(?,?) ON CONFLICT(id) DO UPDATE SET profile=excluded.profile",
+                params![profile.host_id, serde_json::to_string(profile)?],
+            )?;
+            tx.commit()?;
+        }
+        if let Some(old) = replaced {
+            self.deliver_release(old);
+        }
+        Ok(())
     }
     pub fn get(&self, id: &str) -> Option<Arc<Peer>> {
         self.entries.lock().unwrap().get(id).cloned()
@@ -386,13 +445,41 @@ impl Peers {
     pub fn all(&self) -> Vec<Arc<Peer>> {
         self.entries.lock().unwrap().values().cloned().collect()
     }
-    pub async fn remove(&self, id: &str) -> Result<bool> {
+    pub async fn remove(&self, id: &str, grant: Option<&str>) -> Result<bool> {
         let _guard = self.pairing.lock().await;
-        self.db
-            .lock()
-            .unwrap()
-            .execute("DELETE FROM peers WHERE id=?", [id])?;
-        Ok(self.entries.lock().unwrap().remove(id).is_some())
+        if let Some(grant) = grant {
+            if !self.get(id).is_some_and(|p| p.profile.device_id == grant) {
+                // That particular grant has already gone, including after a re-pair.
+                return Ok(true);
+            }
+        }
+        self.remove_locked(id)
+    }
+    fn remove_locked(&self, id: &str) -> Result<bool> {
+        let Some(peer) = self.get(id) else {
+            return Ok(false);
+        };
+        let release = release::Pending::new(&peer.profile)?;
+        {
+            let mut db = self.db.lock().unwrap();
+            let tx = db.transaction()?;
+            release.save(&tx)?;
+            tx.execute("DELETE FROM peers WHERE id=?", [id])?;
+            tx.commit()?;
+        }
+        self.entries.lock().unwrap().remove(id);
+        self.deliver_release(release);
+        Ok(true)
+    }
+    async fn forget_revoked(&self, host: &str, grant: &str) -> Result<()> {
+        let _guard = self.pairing.lock().await;
+        if self
+            .get(host)
+            .is_some_and(|peer| peer.profile.device_id == grant)
+        {
+            self.remove_locked(host)?;
+        }
+        Ok(())
     }
     pub async fn forward(
         &self,

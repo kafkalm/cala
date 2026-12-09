@@ -45,8 +45,17 @@ pub(super) enum State {
     Unauthorized,
 }
 
-struct ProbeError {
-    revoked: bool,
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+enum ProbeError {
+    Offline,
+    Unauthorized,
+    Revoked,
+}
+
+#[derive(PartialEq, Eq)]
+pub(super) enum SupervisorExit {
+    Closed,
+    Revoked,
 }
 
 pub(super) async fn identity(client: &Client, url: &Url, host_id: &str, path: Path) -> bool {
@@ -76,11 +85,11 @@ pub(super) async fn relay_ready(client: &Client, peer: &Profile) -> bool {
 
 async fn probe(client: &Client, peer: &Profile, path: Path) -> Result<Path, ProbeError> {
     let Some(base) = peer.url(path) else {
-        return Err(ProbeError { revoked: false });
+        return Err(ProbeError::Offline);
     };
     let client = peer.route_client(client, path);
     if !identity(client, base, &peer.host_id, path).await {
-        return Err(ProbeError { revoked: false });
+        return Err(ProbeError::Offline);
     }
     let response = client
         .get(base.join("/health").expect("fixed path"))
@@ -88,11 +97,35 @@ async fn probe(client: &Client, peer: &Profile, path: Path) -> Result<Path, Prob
         .bearer_auth(&peer.token)
         .send()
         .await
-        .map_err(|_| ProbeError { revoked: false })?;
+        .map_err(|_| ProbeError::Offline)?;
     if !response.status().is_success() {
-        return Err(ProbeError {
-            revoked: response.status() == StatusCode::UNAUTHORIZED,
-        });
+        if response.status() != StatusCode::UNAUTHORIZED {
+            return Err(ProbeError::Offline);
+        }
+        let mut status_url = base.join("/v1/pairing/grants/").expect("fixed path");
+        status_url
+            .path_segments_mut()
+            .expect("host URL")
+            .pop_if_empty()
+            .push(&peer.device_id);
+        if let Ok(status) = client
+            .get(status_url)
+            .bearer_auth(&peer.token)
+            .timeout(PROBE)
+            .send()
+            .await
+        {
+            if status.status() == StatusCode::GONE
+                && status.json::<Value>().await.ok().is_some_and(|grant| {
+                    grant["host_id"] == peer.host_id
+                        && grant["device_id"] == peer.device_id
+                        && grant["state"] == "revoked"
+                })
+            {
+                return Err(ProbeError::Revoked);
+            }
+        }
+        return Err(ProbeError::Unauthorized);
     }
     if !response
         .json::<Value>()
@@ -100,7 +133,7 @@ async fn probe(client: &Client, peer: &Profile, path: Path) -> Result<Path, Prob
         .ok()
         .is_some_and(|body| body["status"] == "ok")
     {
-        return Err(ProbeError { revoked: false });
+        return Err(ProbeError::Offline);
     }
     Ok(path)
 }
@@ -113,14 +146,11 @@ where
 {
     let deadline = Instant::now() + LAN_HEAD_START;
     tokio::pin!(first, other);
-    let merge_errors = |a: ProbeError, b: ProbeError| ProbeError {
-        revoked: a.revoked || b.revoked,
-    };
     tokio::select! {
         biased;
         result = &mut first => match result {
             Ok(path) => Ok(path),
-            Err(error) => other.await.map_err(|other| merge_errors(error, other)),
+            Err(error) => other.await.map_err(|other| error.max(other)),
         },
         result = &mut other => match result {
             Ok(path) => tokio::select! {
@@ -128,7 +158,7 @@ where
                 preferred = first => Ok(preferred.unwrap_or(path)),
                 _ = tokio::time::sleep_until(deadline) => Ok(path),
             },
-            Err(error) => first.await.map_err(|first| merge_errors(error, first)),
+            Err(error) => first.await.map_err(|first| error.max(first)),
         },
     }
 }
@@ -171,7 +201,7 @@ pub(super) async fn supervise(
     mut net: watch::Receiver<Network>,
     state: watch::Sender<State>,
     mut failures: watch::Receiver<u64>,
-) {
+) -> SupervisorExit {
     let mut sequence = 0;
     let mut backoff = 1;
     let mut avoid = None;
@@ -217,11 +247,7 @@ pub(super) async fn supervise(
                         if preferred.is_some() {
                             match probe(&client, &peer, first).await {
                                 Ok(p) => Ok(p),
-                                Err(e) => {
-                                    probe(&client, &peer, other).await.map_err(|f| ProbeError {
-                                        revoked: e.revoked || f.revoked,
-                                    })
-                                }
+                                Err(e) => probe(&client, &peer, other).await.map_err(|f| e.max(f)),
                             }
                         } else {
                             prefer(probe(&client, &peer, first), probe(&client, &peer, other)).await
@@ -229,7 +255,7 @@ pub(super) async fn supervise(
                     }
                     (true, false) => probe(&client, &peer, Path::Relay).await,
                     (false, true) => probe(&client, &peer, Path::Tunnel).await,
-                    _ => Err(ProbeError { revoked: false }),
+                    _ => Err(ProbeError::Offline),
                 }
             };
             if !lan {
@@ -254,9 +280,9 @@ pub(super) async fn supervise(
         };
         let result = tokio::select! {
             biased;
-            _ = state.closed() => return,
+            _ = state.closed() => return SupervisorExit::Closed,
             changed = net.changed() => {
-                if changed.is_err() { return; }
+                if changed.is_err() { return SupervisorExit::Closed; }
                 backoff = 1;
                 avoid = None;
                 continue;
@@ -272,7 +298,11 @@ pub(super) async fn supervise(
                 network: network.generation,
                 sequence,
             }),
-            Err(e) if e.revoked => State::Unauthorized,
+            Err(ProbeError::Revoked) => {
+                state.send_replace(State::Unauthorized);
+                return SupervisorExit::Revoked;
+            }
+            Err(ProbeError::Unauthorized) => State::Unauthorized,
             Err(_) => State::Offline,
         };
         state.send_replace(next);
@@ -282,17 +312,18 @@ pub(super) async fn supervise(
         } else {
             backoff = 1
         }
+        let region_deadline = Instant::now() + Duration::from_secs(300);
         loop {
             tokio::select! {
                 biased;
-                _ = state.closed() => return,
+                _ = state.closed() => return SupervisorExit::Closed,
                 changed = net.changed() => {
-                    if changed.is_err() { return; }
+                    if changed.is_err() { return SupervisorExit::Closed; }
                     backoff = 1;
                     break;
                 }
                 changed = failures.changed() => {
-                    if changed.is_err() { return; }
+                    if changed.is_err() { return SupervisorExit::Closed; }
                     let failed = *failures.borrow_and_update();
                     if let State::Online(lease) = next {
                         if lease.sequence == failed {
@@ -302,7 +333,21 @@ pub(super) async fn supervise(
                     }
                 }
                 _ = sleep(delay), if next == State::Offline => break,
-                _ = sleep(Duration::from_secs(300)), if peer.relay.as_ref().is_some_and(|r|r.connect_origin.is_some()) && matches!(next, State::Online(l) if l.path != Path::Lan) => {
+                _ = sleep(Duration::from_secs(30)), if next == State::Unauthorized => break,
+                // Keep the liveness probe cancellable when the network changes mid-request.
+                result = async {
+                    sleep(Duration::from_secs(30)).await;
+                    let State::Online(lease) = next else { unreachable!() };
+                    probe(&client, &peer, lease.path).await
+                }, if matches!(next, State::Online(_)) => match result {
+                    Ok(_) => continue,
+                    Err(ProbeError::Revoked) => {
+                        state.send_replace(State::Unauthorized);
+                        return SupervisorExit::Revoked;
+                    }
+                    Err(_) => break,
+                },
+                _ = tokio::time::sleep_until(region_deadline), if peer.relay.as_ref().is_some_and(|r|r.connect_origin.is_some()) && matches!(next, State::Online(l) if l.path != Path::Lan) => {
                     region_cache = None;
                     break;
                 }
@@ -314,6 +359,85 @@ pub(super) async fn supervise(
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[tokio::test]
+    async fn only_matching_grant_receipts_confirm_revocation() {
+        use axum::{routing::get, Json, Router};
+        use serde_json::json;
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let url = Url::parse(&format!("http://{}", listener.local_addr().unwrap())).unwrap();
+        let app = Router::new()
+            .route(
+                "/v1/pairing/host",
+                get(|| async {
+                    (
+                        [("cala-peer-protocol", crate::peers::PROTOCOL_VERSION)],
+                        Json(json!({"host_id":"host"})),
+                    )
+                }),
+            )
+            .route("/health", get(|| async { StatusCode::UNAUTHORIZED }))
+            .route(
+                "/v1/pairing/grants/old",
+                get(|| async {
+                    (
+                        StatusCode::GONE,
+                        Json(json!({"host_id":"host","device_id":"old","state":"revoked"})),
+                    )
+                }),
+            )
+            .route(
+                "/v1/pairing/grants/new",
+                get(|| async {
+                    (
+                        StatusCode::GONE,
+                        Json(json!({"host_id":"host","device_id":"old","state":"revoked"})),
+                    )
+                }),
+            );
+        let server = tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+        let directory = tempfile::tempdir().unwrap();
+        let peers = super::super::Peers::open(directory.path()).unwrap();
+        let mut profile: Profile = serde_json::from_value(json!({
+            "host_id":"host", "name":"Host", "local_url":url, "device_id":"old", "token":"token"
+        }))
+        .unwrap();
+        for (grant, expected) in [
+            ("old", ProbeError::Revoked),
+            ("new", ProbeError::Unauthorized),
+            ("legacy", ProbeError::Unauthorized),
+        ] {
+            profile.device_id = grant.into();
+            assert_eq!(
+                probe(&peers.client, &profile, Path::Lan).await.err(),
+                Some(expected)
+            );
+        }
+        // A delayed receipt from a previous pairing cannot delete its replacement.
+        profile.device_id = "new".into();
+        peers
+            .db
+            .lock()
+            .unwrap()
+            .execute(
+                "INSERT INTO peers(id,profile) VALUES('host',?1)",
+                [serde_json::to_string(&profile).unwrap()],
+            )
+            .unwrap();
+        peers.attach(profile);
+        peers.forget_revoked("host", "old").await.unwrap();
+        assert!(peers.get("host").is_some());
+        peers.forget_revoked("host", "new").await.unwrap();
+        assert!(peers.get("host").is_none());
+        let count: u64 = peers
+            .db
+            .lock()
+            .unwrap()
+            .query_row("SELECT count(*) FROM peers", [], |r| r.get(0))
+            .unwrap();
+        assert_eq!(count, 0);
+        server.abort();
+    }
+
     #[tokio::test(start_paused = true)]
     async fn bounds_priority_window_and_uses_only_survivor() {
         let ready = |ms, path| async move {
@@ -335,11 +459,9 @@ mod tests {
             Some(Path::Lan)
         );
         assert_eq!(
-            prefer(ready(900, Path::Lan), async {
-                Err(ProbeError { revoked: false })
-            })
-            .await
-            .ok(),
+            prefer(ready(900, Path::Lan), async { Err(ProbeError::Offline) })
+                .await
+                .ok(),
             Some(Path::Lan)
         );
     }

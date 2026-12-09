@@ -1,4 +1,6 @@
 /* Quiet Tide: a single continuous glass frame around a calm content surface. */
+:root {--action-fill:#26667a;--action-ink:#fff}
+[data-theme=dark] {--action-fill:#29586a;--action-ink:#f3f9fb;--action-focus:#82afc0}
 .workspace-app {
   background-color:#f8f9fd;
   color:var(--text-main);
@@ -167,7 +169,6 @@ pre, code, kbd, samp, .font-mono, .session-patch {font-family:ui-monospace,"SF M
 .project-editor input,.project-editor button {padding:.35rem .5rem;border-radius:.5rem;background:var(--canvas);color:inherit}
 .project-editor input {min-width:0;flex:1}
 .project-editor footer {justify-content:flex-end}
-.project-editor footer button:last-child {background:#176b75;color:white}
 
 .project-editor {padding:1.5rem;border-radius:1.25rem}
 .project-editor h1 {font-size:var(--type-page);font-weight:600;letter-spacing:normal;line-height:var(--leading-page)}
@@ -176,11 +177,9 @@ pre, code, kbd, samp, .font-mono, .session-patch {font-family:ui-monospace,"SF M
 .project-editor :focus-visible {outline:2px solid var(--wordmark);outline-offset:2px}
 .project-editor .emoji-trigger {height:2.75rem;width:2.75rem;flex:none;font-size:1.4rem;border:1px solid var(--seam);border-radius:.75rem}
 .project-editor footer {margin:1.25rem 0 0;gap:.4rem}
-.project-editor footer button {min-height:2.25rem;padding:.45rem 1rem;border-radius:999px;font-size:.86rem;font-weight:550}
-.project-editor footer button:first-child {background:transparent;color:var(--text-secondary)}
-.project-editor footer button:first-child:hover {background:var(--canvas)}
-.project-editor footer button:last-child {background:#343844;color:white}
-.workspace-app[data-theme=dark] .project-editor footer button:last-child {background:#e4e5ed;color:#242630}
+.project-editor footer button:where(:not(.settings-primary)) {min-height:38px;padding:8px 14px;border-radius:8px;font-size:var(--type-control);font-weight:550}
+.project-editor footer button:first-child:where(:not(.settings-primary)) {background:transparent;color:var(--text-secondary)}
+.project-editor footer button:first-child:where(:not(.settings-primary)):hover {background:var(--canvas)}
 .project-editor footer button:disabled {opacity:.45;cursor:default}
 .emoji-panel {margin:auto;width:min(19rem,92vw);padding:.65rem;border:1px solid var(--seam);border-radius:1rem;color:inherit;background:var(--card);box-shadow:0 8px 30px #10273626}
 @supports (position-area:bottom) {
@@ -332,9 +331,7 @@ pre, code, kbd, samp, .font-mono, .session-patch {font-family:ui-monospace,"SF M
 .directory-row button {flex-shrink:0}
 .directory-row .directory-reset {margin-inline-start:0}
 .project-sheet footer {margin:0;padding:14px 24px;border-top:1px solid var(--seam);background:color-mix(in oklab,var(--canvas) 48%,transparent);gap:8px}
-.project-sheet footer button:first-child {border:1px solid var(--seam);background:var(--card)}
-.project-sheet footer button:last-child {display:inline-flex;align-items:center;gap:6px;background:#343844;color:white;box-shadow:inset 0 1px 1px #ffffff36}
-.workspace-app[data-theme=dark] .project-sheet footer button:last-child {background:#e4e5ed;color:#242630}
+.project-sheet footer button:first-child:where(:not(.settings-primary)) {border:1px solid var(--seam);background:var(--card)}
 @media (prefers-reduced-transparency:reduce) {
   .project-editor.project-sheet {background-color:var(--card);backdrop-filter:none}
 }
@@ -675,7 +672,7 @@ pre, code, kbd, samp, .font-mono, .session-patch {font-family:ui-monospace,"SF M
 .topic-switch:not(:disabled):active span {scale:.9}
 .topic-switch:disabled {opacity:.45}
 .topic-create-dialog footer {border:0;padding:30px 28px 28px;margin:0;background:none}
-.project-editor.topic-create-dialog footer button {height:44px;min-width:126px;font-size:15px;border:1px solid #ffffff25;background:linear-gradient(#454650,#25262e);color:white;box-shadow:inset 0 1px 1px #ffffff38,0 2px 4px #23253315}
+.project-editor.topic-create-dialog footer button {min-height:44px;min-width:126px}
 .topic-create-dialog footer button:disabled {opacity:.45;cursor:default}
 .topic-agent-team {border:1px solid var(--seam);border-radius:12px;margin:18px 0 14px;overflow:hidden}
 .topic-commander {display:flex;align-items:center;gap:12px;padding:14px 13px;font-size:14px}
@@ -764,7 +761,6 @@ pre, code, kbd, samp, .font-mono, .session-patch {font-family:ui-monospace,"SF M
 .project-sheet .project-sheet-heading {padding:26px 28px 0}
 .project-sheet .sheet-dismiss {border:0;background:transparent}
 .project-sheet footer {padding:20px 28px}
-.project-sheet footer button {border-radius:22px;min-height:38px;padding:8px 18px}
 .session-page {width:min(380px,100%)}
 .session-header {padding:14px 18px 16px}
 .session-transcript {padding:24px 20px;gap:26px}

@@ -191,3 +191,5 @@ Devices reuses the approved settings list row for Git availability on the select
 [实际配对弹窗](proposals/remote-flow/implemented-web-code.png) · [设备关系与离线](proposals/remote-flow/implemented-web-map-offline.png) · [桌面深色](proposals/remote-flow/implemented-desktop-map.png)。
 
 2026-12-09 补充：按用户纠正，去掉插画不等于去掉码格。配对码恢复为 4 + 4 独立视觉码格，中间短横线；底层保留单一原生文本输入，支持前导零、整码粘贴、点击数字替换、退格、全选及八位自动连接。实际 Chrome / Electron 与 390px 窄窗复测通过，初始焦点与关闭归还不变。遵循 modern-web-guidance `sms-otp-form` 的 “Always use a single `<input>` element”，未引入 SMS 服务。
+
+设备关系图沿用已确认的[湖蓝光点动效稿](proposals/remote-flow/device-map-fiber.gif)。在线时五颗渐变光点沿授权方向移动，双向授权显示两束光。离线与减少动态效果下保留静态方向。

@@ -52,7 +52,7 @@ export function CreateNavigationDialog({kind = 'group', appearance, onCreate, cl
           value={name} onChange={e => setName(e.target.value)} />
       </div>
       </div><footer><button type="button" onClick={() => close()}>{t('cancelEdit')}</button>
-        <button type="submit" disabled={!name.trim()}>{t(kind === 'project' ? 'createProject' : 'createGroup')}</button></footer>
+        <button className="settings-primary" type="submit" disabled={!name.trim()}>{t(kind === 'project' ? 'createProject' : 'createGroup')}</button></footer>
     </form>
   </Modal>;
 }
