@@ -1,3 +1,4 @@
+import {RemoteConnect} from '../settings/RemoteConnect';
 import React,{useCallback,useEffect,useRef,useState} from 'react';
 import {Checkbox} from '@base-ui/react/checkbox';
 import {ArrowLeft,ArrowRight,Check,ExternalLink,GitBranch,Monitor,MousePointer2,Layers,RefreshCw,LoaderCircle} from 'lucide-react';
@@ -21,6 +22,7 @@ export function Setup({initial,complete}:{initial:SetupStatus;complete:()=>void}
  const appearance=useAppearance(),{darkMode,locale}=appearance,zh=locale==='zh-CN';
  const t=(cn:string,en:string)=>setupText(locale,cn,en);
  const [step,setStep]=useState(0),[agents,setAgents]=useState<Agent[]>([]),[git,setGit]=useState<{installed:boolean;platform:string}>(),[selected,setSelected]=useState<string[]>([]),[loading,setLoading]=useState(false),[error,setError]=useState(''),[notice,setNotice]=useState(''),[busy,setBusy]=useState(''),[native,setNative]=useState(initial);
+ const [remote,setRemote]=useState(false);
  const [providers,setProviders]=useState<ModelProvider[]>([]);
  const title=useRef<HTMLHeadingElement>(null),alive=useRef(true),checking=useRef(false);
  useEffect(()=>{alive.current=true;return()=>{alive.current=false}},[]);
@@ -59,6 +61,7 @@ export function Setup({initial,complete}:{initial:SetupStatus;complete:()=>void}
     <nav className="setup-steps" aria-label={t('配置步骤','Setup progress')}>{steps.map((label,i)=><button key={label} type="button" aria-current={step===i?'step':undefined} onClick={()=>setStep(i)}><span className="setup-step-number">{step>i?<Check size={15}/>:i+1}</span><span>{label}{i===2&&<small>{t('可选','Optional')}</small>}</span></button>)}</nav>
     <div className="setup-aside-footer"><ThemeSwitch appearance={appearance}/><LanguageMap appearance={appearance}/></div>
    </aside>
+   {remote&&<RemoteConnect api={api} zh={zh} close={()=>setRemote(false)} connected={()=>{}} openProject={async(host,project)=>{sessionStorage.setItem('cala.openRemoteProject',JSON.stringify({host,project}));await finish()}}/>}
    <section className="setup-main" aria-labelledby="setup-title">
     <header><div><h1 id="setup-title" ref={title} tabIndex={-1}>{steps[step]}</h1></div>{step!==1&&<button className="setup-icon-button" disabled={loading} onClick={()=>void inspect()} aria-label={t('重新检测','Check again')} title={t('重新检测','Check again')}><RefreshCw size={17} className={loading?'setup-spin':''}/></button>}</header>
     <div className="setup-content">
@@ -84,7 +87,7 @@ export function Setup({initial,complete}:{initial:SetupStatus;complete:()=>void}
     {error&&<div className="setup-error" role="alert">{error}<button onClick={()=>void inspect()}>{t('重新检测','Check again')}</button></div>}
     {notice&&<p className="setup-notice" role="status">{notice}</p>}
     </div>
-    <footer>{step>0?<button className="setup-back" onClick={()=>setStep(step-1)}><ArrowLeft size={15}/>{t('上一步','Back')}</button>:<span className="setup-footer-note">{t('工具可稍后配置','Tools can be configured later')}</span>}<button className="setup-primary" disabled={busy==='complete'} onClick={()=>step<steps.length-1?setStep(step+1):void finish()}>{step<steps.length-1?t('继续','Continue'):t('进入工作区','Enter workspace')}<ArrowRight size={16}/></button></footer>
+    <footer>{step>0?<button className="setup-back" onClick={()=>setStep(step-1)}><ArrowLeft size={15}/>{t('上一步','Back')}</button>:<button className="setup-back" onClick={()=>setRemote(true)}><Monitor size={15}/>{t('连接远程电脑','Connect a remote computer')}</button>}<button className="setup-primary" disabled={busy==='complete'} onClick={()=>step<steps.length-1?setStep(step+1):void finish()}>{step<steps.length-1?t('继续','Continue'):t('进入工作区','Enter workspace')}<ArrowRight size={16}/></button></footer>
    </section>
   </div>
  </main>;

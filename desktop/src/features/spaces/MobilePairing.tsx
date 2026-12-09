@@ -18,7 +18,7 @@ export function MobilePairing({connected}:{connected:()=>void}){
     }}>
       <CalaWordmark/>
       <h1><Smartphone size={19}/>{zh?'配对设备':'Pair device'}</h1>
-      <label className="settings-field">{nativeMobile?(zh?'配对邀请':'Pairing invitation'):(zh?'邀请码':'Invitation code')}
+      <label className="settings-field">{nativeMobile?(zh?'配对邀请':'Pairing invitation'):(zh?'配对码':'Pairing code')}
         <input required autoCapitalize="none" autoCorrect="off" spellCheck={false} value={code} onChange={e=>setCode(e.target.value)}/>
       </label>
       {error&&<p role="alert">{error}</p>}

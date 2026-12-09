@@ -1,3 +1,5 @@
+import {pair} from './pair.mjs';
+export {CalaPair} from './pair.mjs';
 // Each registered executor owns one named tunnel. Reconcile by name so that a
 // failed DNS update or a lost response can be retried with the same identity.
 async function provision(env, label, port, hostname) {
@@ -33,6 +35,7 @@ async function provision(env, label, port, hostname) {
 export default {
   async fetch(request, env) {
     const url = new URL(request.url);
+    if(url.pathname.startsWith('/v1/pair/')) return pair(request,env);
     const headers = { 'Cache-Control': 'no-store' };
     if (url.pathname === '/v1/connect/region' && request.method === 'GET') {
       return Response.json({ country: request.cf?.country ?? null }, { headers });

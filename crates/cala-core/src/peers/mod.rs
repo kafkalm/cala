@@ -290,8 +290,12 @@ impl Peers {
             .timeout(path.request_timeout(Duration::from_secs(8)))
             .json(&json!({"code":qr.code,"device_name":device_name}))
             .send()
-            .await?
-            .error_for_status()?;
+            .await?;
+        ensure!(
+            claim.status() != reqwest::StatusCode::UNAUTHORIZED,
+            "Invalid or expired pairing invite"
+        );
+        let claim = claim.error_for_status()?;
         #[derive(Deserialize)]
         struct Claimed {
             token: String,

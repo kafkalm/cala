@@ -1,11 +1,7 @@
 # Executed on an empty SSH executor. VERSION and ASSET are set by the caller.
 set -eu
 umask 077
-base=${CALA_SSH_RELEASE_BASE_URL:-}
-if [ -z "$base" ]; then
-    echo "Core is not installed and no download URL is configured (CALA_SSH_RELEASE_BASE_URL)." >&2
-    exit 1
-fi
+base=${CALA_SSH_RELEASE_BASE_URL:-https://github.com/kafkalm/cala/releases/download}
 release="${base%/}/v$VERSION"
 dir="$HOME/.cala/bin"
 mkdir -p "$dir"

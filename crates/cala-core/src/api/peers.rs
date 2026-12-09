@@ -45,13 +45,13 @@ pub(super) fn routes(app: Arc<App>) -> Router<Arc<App>> {
 }
 
 #[derive(Deserialize)]
-struct Pair {
-    qr_payload: Invitation,
-    name: String,
-    device_name: String,
+pub(super) struct Pair {
+    pub qr_payload: Invitation,
+    pub name: String,
+    pub device_name: String,
 }
 
-async fn pair(State(app): State<Arc<App>>, Json(input): Json<Pair>) -> ApiResult {
+pub(super) async fn pair(State(app): State<Arc<App>>, Json(input): Json<Pair>) -> ApiResult {
     let own = own_host(&app)?;
     if own == input.qr_payload.host_id {
         return Err(ApiError(
@@ -174,6 +174,7 @@ pub(super) fn supported(method: &Method, path: &str) -> bool {
         Method::POST => matches!(
             parts.as_slice(),
             ["providers"]
+                | ["projects"]
                 | ["tasks", _, "session", "compact"]
                 | ["providers", _, "login" | "subscription"]
                 | ["subscriptions", _, "accounts"]

@@ -20,10 +20,12 @@ from smoke_peers import Core, ROOT
 
 
 async def exercise(tmp, source):
-    # Deployment uses the standard remote port. Never interact with a real Core.
+    # Translate the remote loopback into a free fixture port on this machine.
+    # Never stop or contact the user's running Core.
     with socket.socket() as probe:
         probe.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
-        probe.bind(('127.0.0.1', 4318))
+        probe.bind(('127.0.0.1', 0))
+        remote_port = probe.getsockname()[1]
     home = tmp / 'remote'
     home.mkdir()
     key = asyncssh.generate_private_key('ssh-ed25519')
@@ -57,6 +59,7 @@ async def exercise(tmp, source):
     class Host(asyncssh.SSHServer):
         def connection_made(self, conn):
             connections.add(conn)
+            self.conn = conn
 
         def public_key_auth_supported(self):
             return True
@@ -64,11 +67,13 @@ async def exercise(tmp, source):
         def validate_public_key(self, username, supplied):
             return username == 'fixture' and supplied == key.convert_to_public()
 
-        def connection_requested(self, host, port, *_):
-            return host == '127.0.0.1' and port == 4318
+        async def connection_requested(self, host, port, *_):
+            if host == '127.0.0.1' and port == 4318:
+                return await self.conn.forward_connection(host, remote_port)
+            return False
 
     async def run_remote(session):
-        proc = await asyncio.create_subprocess_exec('/bin/sh', '-c', session.command,
+        proc = await asyncio.create_subprocess_exec('/bin/sh', '-c', session.command.replace('127.0.0.1:4318', f'127.0.0.1:{remote_port}'),
             env={**({'CALA_SSH_RELEASE_BASE_URL': f'http://127.0.0.1:{http.server_port}'} if source else {}), 'HOME': str(home), 'PATH': '/usr/bin:/bin', 'CALA_CODEX_BIN': str(ROOT/'scripts/fixtures/codex.py')},
             stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE,
             stderr=asyncio.subprocess.PIPE, start_new_session=True)
@@ -108,7 +113,7 @@ async def exercise(tmp, source):
         await asyncio.to_thread(book.start)
         if source == "available":
             rejected = await request('/v1/peers/ssh', {'target':'fixture'}, None, 400)
-            assert 'Checksum mismatch' in rejected['error']
+            assert 'Checksum mismatch' in rejected['error'], rejected
             assert not (home/'.cala/bin/cala-core').exists() and not uploads
             with binary.open('rb') as stream:
                 digest = hashlib.file_digest(stream, 'sha256').hexdigest()
@@ -178,12 +183,12 @@ async def exercise(tmp, source):
         # before starting the next independent executor on the standard port.
         for _ in range(100):
             with socket.socket() as probe:
-                if probe.connect_ex(('127.0.0.1', 4318)) != 0:
+                if probe.connect_ex(('127.0.0.1', remote_port)) != 0:
                     break
             await asyncio.sleep(.1)
 
 
 if __name__ == '__main__':
-    for source in (None, "available", "unreachable"):
+    for source in ("available", "unreachable"):
         with tempfile.TemporaryDirectory() as directory:
             asyncio.run(exercise(Path(directory), source))

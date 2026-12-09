@@ -28,7 +28,7 @@ async function request(path:string,method='GET',body?:unknown,key?:string){
   const response=nativeMobile?await nativeMobile.call({op:'request',path,method,body,key}).then(reply=>new Response(
     reply.status===204?null:Uint8Array.from(atob(reply.data),c=>c.charCodeAt(0)),{status:reply.status,headers:{'Content-Type':reply.mime}}
   )):await fetch(path,{
-    method,redirect:'error',cache:'no-store',signal:AbortSignal.timeout(15000),
+    method,redirect:'error',cache:'no-store',signal:AbortSignal.timeout(path==='/v1/peers/ssh'?180000:/^\/v1\/(peers\/code|pairing\/code)/.test(path)?60000:15000),
     headers:{...(token?{Authorization:'Bearer '+token}:{}),...(key?{'Idempotency-Key':key}:{}),...(body===undefined?{}:{'Content-Type':'application/json'})},
     body:body===undefined?undefined:JSON.stringify(body),
   });
@@ -50,7 +50,7 @@ async function request(path:string,method='GET',body?:unknown,key?:string){
 
 export async function pairMobile(code:string,deviceName:string){
   if(nativeMobile){const result=await nativeMobile.call({op:'pair',invitation:code,deviceName:'Cala iPhone'});nativeMobile.scope=result.scope||'';nativeMobile.paired=true;return;}
-  const response=await request('/v1/pairing/claim','POST',{code,device_name:deviceName});
+  const response=await request(/^\d{8}$/.test(code.replace(/[\s-]/g,''))?'/v1/pairing/code/claim':'/v1/pairing/claim','POST',{code,device_name:deviceName});
   const {token,device_id}=await response.json();
   sessionStorage.setItem(browserScopeKey,'browser.'+(device_id||newId()));
   sessionStorage.setItem(tokenKey,token);

@@ -25,7 +25,9 @@ mod model_providers;
 mod subscriptions;
 pub(crate) use model_providers::UsageSnapshot;
 mod orchestrations;
+mod pair_code;
 mod pairing;
+pub(crate) use pairing::enable_lan as restore_pairing_access;
 mod peers;
 pub(crate) mod ports;
 mod preview;
@@ -331,6 +333,7 @@ pub fn router(app: Arc<App>) -> Router {
         )
         .merge(peers::routes(app.clone()))
         .merge(pairing::routes(app.clone()))
+        .merge(pair_code::routes(app.clone()))
         .merge(mobile)
         .layer(DefaultBodyLimit::max(128 * 1024))
         .with_state(app)

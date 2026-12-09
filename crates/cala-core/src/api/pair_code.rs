@@ -1,0 +1,238 @@
+//! Cala Pair discovery is independent of the transport chosen by Cala Relay.
+use super::pairing::db_error as internal;
+use super::*;
+use std::time::Duration;
+use uuid::Uuid;
+
+static GENERATE: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+
+pub(super) fn routes(app: Arc<App>) -> Router<Arc<App>> {
+    Router::new()
+        .route("/v1/pairing/code", get(status).post(create).delete(cancel))
+        .route("/v1/peers/code", post(connect))
+        .route_layer(middleware::from_fn_with_state(app, pairing::host_only))
+        .route("/v1/pairing/code/claim", post(browser_claim))
+}
+
+async fn reachable(client: &reqwest::Client, base: &'static str) -> bool {
+    client
+        .get(format!("{base}/v1/pair/health"))
+        .timeout(Duration::from_secs(3))
+        .send()
+        .await
+        .is_ok_and(|r| r.status().is_success())
+}
+async fn exchange(method: reqwest::Method, path: &str, body: Value) -> Result<Value, ApiError> {
+    let client = reqwest::Client::builder()
+        .user_agent(concat!("Cala/", env!("CARGO_PKG_VERSION")))
+        .timeout(Duration::from_secs(12))
+        .build()
+        .map_err(|e| ApiError(StatusCode::BAD_GATEWAY, e.to_string()))?;
+    let bases = if let Ok(url) = std::env::var("CALA_PAIR_URL") {
+        vec![url.trim_end_matches('/').to_string()]
+    } else {
+        // Both entries point at the same registry. Select by actual reachability,
+        // without borrowing or changing the peer's Relay preference.
+        let cn = "https://cala.net.cn";
+        let global = "https://cala.now";
+        let first = tokio::select! {
+            ok=reachable(&client,cn)=>if ok {cn} else {global},
+            ok=reachable(&client,global)=>if ok {global} else {cn},
+        };
+        vec![
+            first.into(),
+            if first == cn {
+                global.into()
+            } else {
+                cn.into()
+            },
+        ]
+    };
+    for base in bases {
+        let response = client
+            .request(method.clone(), format!("{base}/v1/pair/{path}"))
+            .json(&body)
+            .send()
+            .await;
+        if let Ok(response) = response {
+            let status = response.status();
+            if status.is_server_error() {
+                continue;
+            }
+            if let Ok(value) = response.json::<Value>().await {
+                if status.is_success() {
+                    return Ok(value);
+                }
+                return Err(ApiError(
+                    status,
+                    value["error"].as_str().unwrap_or("Pairing failed").into(),
+                ));
+            }
+        }
+    }
+    Err(ApiError(
+        StatusCode::BAD_GATEWAY,
+        "Cala Pair is unavailable. Try again.".into(),
+    ))
+}
+fn saved(app: &App) -> Result<Option<Value>, ApiError> {
+    let conn = app.db.0.lock().unwrap();
+    use rusqlite::OptionalExtension;
+    let data: Option<String> = conn
+        .query_row(
+            "SELECT data FROM pairing_short_code WHERE singleton=1",
+            [],
+            |r| r.get(0),
+        )
+        .optional()
+        .map_err(internal)?;
+    Ok(data.and_then(|s| serde_json::from_str(&s).ok()))
+}
+async fn status(State(app): State<Arc<App>>) -> ApiResult {
+    use rusqlite::OptionalExtension;
+    let conn = app.db.0.lock().unwrap();
+    let row=conn.query_row(
+        "SELECT data, EXISTS(SELECT 1 FROM pairing_invites i WHERE i.digest=s.digest AND i.expires_at>unixepoch()), unixepoch() FROM pairing_short_code s WHERE singleton=1",
+        [], |r|Ok((r.get::<_,String>(0)?,r.get::<_,bool>(1)?,r.get::<_,i64>(2)?))
+    ).optional().map_err(internal)?;
+    let Some((data, active, now)) = row else {
+        return Ok(Json(json!({"state":"inactive"})));
+    };
+    let row: Value = serde_json::from_str(&data)
+        .map_err(|e| ApiError(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+    let mut result = public(row);
+    if !active {
+        result["state"] = json!(if result["expires_at"].as_i64().unwrap_or(0) > now {
+            "paired"
+        } else {
+            "expired"
+        });
+    }
+    Ok(Json(result))
+}
+fn public(row: Value) -> Value {
+    json!({"code":row["code"],"expires_at":row["expires_at"],"state":"active"})
+}
+async fn create(State(app): State<Arc<App>>) -> ApiResult {
+    let _lock = GENERATE.lock().await;
+    if let Some(old) = saved(&app)? {
+        revoke_local(&app)?;
+        let _ = exchange(reqwest::Method::DELETE, "codes", old).await;
+    }
+    let Json(invitation) = pairing::new_invite(&app)?;
+    let owner = Uuid::new_v4().simple().to_string();
+    let name = std::env::var("CALA_DEVICE_NAME")
+        .or_else(|_| std::env::var("HOSTNAME"))
+        .ok()
+        .or_else(|| {
+            std::process::Command::new("hostname")
+                .output()
+                .ok()
+                .filter(|o| o.status.success())
+                .and_then(|o| String::from_utf8(o.stdout).ok())
+                .map(|s| s.trim().to_owned())
+        })
+        .filter(|s| !s.is_empty())
+        .unwrap_or_else(|| "Cala computer".into());
+    let result=exchange(reqwest::Method::POST,"codes",json!({"owner":owner,"name":name.chars().take(80).collect::<String>(),"expires_at":invitation["expires_at"],"qr_payload":invitation["qr_payload"]})).await;
+    let digest = pairing::digest(invitation["qr_payload"]["code"].as_str().unwrap());
+    let mut row = match result {
+        Ok(row) => row,
+        Err(e) => {
+            app.db
+                .0
+                .lock()
+                .unwrap()
+                .execute("DELETE FROM pairing_invites WHERE digest=?1", [digest])
+                .map_err(internal)?;
+            return Err(e);
+        }
+    };
+    row["owner"] = json!(owner);
+    app.db
+        .0
+        .lock()
+        .unwrap()
+        .execute(
+            "INSERT OR REPLACE INTO pairing_short_code VALUES(1,?1,?2)",
+            rusqlite::params![row.to_string(), digest],
+        )
+        .map_err(internal)?;
+    Ok(Json(public(row)))
+}
+fn revoke_local(app: &App) -> Result<(), ApiError> {
+    app.db.0.lock().unwrap().execute_batch("DELETE FROM pairing_invites WHERE digest IN (SELECT digest FROM pairing_short_code); DELETE FROM pairing_short_code;").map_err(internal)?;
+    Ok(())
+}
+async fn cancel(State(app): State<Arc<App>>) -> ApiResult {
+    let _lock = GENERATE.lock().await;
+    if let Some(row) = saved(&app)? {
+        revoke_local(&app)?;
+        let _ = exchange(reqwest::Method::DELETE, "codes", row).await;
+    }
+    Ok(Json(json!({"state":"inactive"})))
+}
+#[derive(Deserialize)]
+struct Input {
+    code: String,
+}
+async fn resolve(code: &str) -> Result<Value, ApiError> {
+    let code: String = code
+        .chars()
+        .filter(|c| !c.is_whitespace() && *c != '-')
+        .collect();
+    if code.len() != 8 || !code.bytes().all(|c| c.is_ascii_digit()) {
+        return Err(ApiError(
+            StatusCode::BAD_REQUEST,
+            "Enter an eight-digit code".into(),
+        ));
+    }
+    exchange(reqwest::Method::POST, "resolve", json!({"code":code})).await
+}
+async fn connect(State(app): State<Arc<App>>, Json(input): Json<Input>) -> ApiResult {
+    let row = resolve(&input.code).await?;
+    let invitation = serde_json::from_value(row["qr_payload"].clone())
+        .map_err(|e| ApiError(StatusCode::BAD_GATEWAY, e.to_string()))?;
+    peers::pair(
+        State(app),
+        Json(peers::Pair {
+            qr_payload: invitation,
+            name: row["name"].as_str().unwrap_or("Cala computer").into(),
+            device_name: "Cala".into(),
+        }),
+    )
+    .await
+}
+// A browser on this Core may exchange its short code, never use this endpoint
+// to pair a different host or obtain the host's management credential.
+async fn browser_claim(State(app): State<Arc<App>>, Json(input): Json<Input>) -> ApiResult {
+    let row = resolve(&input.code).await?;
+    let own = app
+        .db
+        .0
+        .lock()
+        .unwrap()
+        .query_row(
+            "SELECT host_id FROM pairing_host WHERE singleton=1",
+            [],
+            |r| r.get::<_, String>(0),
+        )
+        .map_err(internal)?;
+    if row["qr_payload"]["host_id"].as_str() != Some(&own) {
+        return Err(ApiError(
+            StatusCode::BAD_REQUEST,
+            "Open Cala on the computer displaying this code".into(),
+        ));
+    }
+    pairing::claim(
+        State(app),
+        Json(pairing::Claim {
+            code: row["qr_payload"]["code"]
+                .as_str()
+                .unwrap_or_default()
+                .into(),
+            device_name: "Browser".into(),
+        }),
+    )
+    .await
+}

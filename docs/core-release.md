@@ -19,7 +19,7 @@ Release base URL:
 https://github.com/kafkalm/cala/releases/download
 ```
 
-Until the default URL is wired into Core, set `CALA_SSH_RELEASE_BASE_URL` to this URL in the remote SSH environment. The installer appends `/v<VERSION>/<ASSET>`.
+This is the built-in default. Set `CALA_SSH_RELEASE_BASE_URL` in the remote SSH environment only to use a mirror. The installer appends `/v<VERSION>/<ASSET>`.
 
 Code agents and their credentials must be configured on the execution host. Browser automation and Slack/Feishu connector workers require their additional runtime files and dependencies; these standalone binaries do not bundle those workers. The web UI is embedded in Core.
 

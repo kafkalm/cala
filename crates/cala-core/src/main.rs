@@ -32,6 +32,7 @@ use std::{
 };
 use tokio::sync::watch;
 pub struct App {
+    pairing_lan: std::sync::Mutex<Option<String>>,
     relay: Option<Arc<relay::Host>>,
     db: Db,
     peers: peers::Peers,
@@ -71,6 +72,11 @@ async fn main() -> Result<()> {
         } else {
             std::net::Ipv6Addr::LOCALHOST.into()
         });
+    }
+    if app.data.join("pairing-lan").exists() {
+        if let Err(error) = api::restore_pairing_access(&app) {
+            eprintln!("Pairing LAN: {}", error.1);
+        }
     }
     if let Some(relay) = &app.relay {
         relay.addr.set(local_addr).expect("first listener");

@@ -57,6 +57,7 @@ pub async fn load() -> Result<(Arc<App>, std::fs::File)> {
     db.tasks().recover()?;
     let (shutdown, _) = watch::channel(false);
     let app = Arc::new(App {
+        pairing_lan: std::sync::Mutex::new(None),
         peers: peers::Peers::open(&data)?,
         relay: relay::Host::load(&data)?,
         db,
