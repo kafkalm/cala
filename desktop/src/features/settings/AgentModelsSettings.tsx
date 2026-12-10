@@ -1,4 +1,5 @@
-import React,{useCallback,useEffect,useRef,useState} from 'react';
+import React,{useCallback,useEffect,useLayoutEffect,useRef,useState} from 'react';
+import {mobileDeviceToken} from '../../api/mobileHost';
 import {Dialog} from '@base-ui/react/dialog';
 import {Switch} from '@base-ui/react/switch';
 import {ArrowDown,ArrowUp,ChevronDown,ChevronRight,ExternalLink,Layers,LoaderCircle,Monitor,Plus,RefreshCw} from 'lucide-react';
@@ -14,10 +15,10 @@ export function AgentModelsSettings({api,zh}:{api:WorkspaceApi;zh:boolean}){
  const [hostId,setHostId]=useState(''),[peers,setPeers]=useState<Peer[]>([]),[peerError,setPeerError]=useState(''),[pending,setPending]=useState<string|null>(null);
  const dirty=useRef(new Set<string>());
  const markDirty=useCallback((id:string,value:boolean)=>{if(value)dirty.current.add(id);else dirty.current.delete(id)},[]);
- useEffect(()=>{let active=true;const read=()=>api<{peers:Peer[]}>('peers').then(r=>{if(active){setPeers(r.peers);setPeerError('')}}).catch(e=>{if(active)setPeerError(String(e))});void read();const timer=setInterval(read,15000);return()=>{active=false;clearInterval(timer)}},[api]);
+ useEffect(()=>{if(mobileDeviceToken())return;let active=true;const read=()=>api<{peers:Peer[]}>('peers').then(r=>{if(active){setPeers(r.peers);setPeerError('')}}).catch(e=>{if(active)setPeerError(String(e))});void read();const timer=setInterval(read,15000);return()=>{active=false;clearInterval(timer)}},[api]);
  const online=!hostId||peers.some(p=>p.host_id===hostId&&p.state==='online');
  function switchHost(id:string){if(dirty.current.size){setPending(id);return}setHostId(id)}
- return <div className="settings-page-content agent-models-page"><header className="settings-page-heading"><h1>{zh?'Agent 与模型':'Agents & models'}</h1><ChoicePicker label={zh?'执行设备':'Execution device'} hideLabel value={hostId} onChange={switchHost} items={[{value:'',label:zh?'这台设备':'This device',icon:<Monitor size={16}/>},...peers.map(p=>({value:p.host_id,label:p.name+(p.state==='online'?'':zh?' · 离线':' · Offline'),icon:<Monitor size={16}/>}))]}/></header>
+ return <div className="settings-page-content agent-models-page"><header className="settings-page-heading"><h1>{zh?'Agent 与模型':'Agents & models'}</h1>{!mobileDeviceToken()&&<ChoicePicker label={zh?'执行设备':'Execution device'} hideLabel value={hostId} onChange={switchHost} items={[{value:'',label:zh?'这台设备':'This device',icon:<Monitor size={16}/>},...peers.map(p=>({value:p.host_id,label:p.name+(p.state==='online'?'':zh?' · 离线':' · Offline'),icon:<Monitor size={16}/>}))]}/>}</header>
  {peerError&&<p className="settings-error" role="alert">{peerError}</p>}
  {online?<DeviceModels key={hostId} {...{api,hostId,zh,markDirty}}/>:<div className="settings-empty" role="status">{zh?'设备离线':'Device offline'}</div>}
  <Dialog.Root open={pending!==null} onOpenChange={open=>{if(!open)setPending(null)}}><Dialog.Portal container={document.querySelector('.workspace-app')}><Dialog.Backdrop className="am-backdrop"/><Dialog.Popup className="am-confirm"><Dialog.Title>{zh?'放弃未保存的修改？':'Discard unsaved changes?'}</Dialog.Title><div className="settings-row-actions"><Dialog.Close className="settings-button">{zh?'继续编辑':'Keep editing'}</Dialog.Close><button type="button" className="settings-button settings-primary" onClick={()=>{dirty.current.clear();setHostId(pending!);setPending(null)}}>{zh?'放弃并切换':'Discard & switch'}</button></div></Dialog.Popup></Dialog.Portal></Dialog.Root>
@@ -83,9 +84,24 @@ export function SubscriptionAccounts({api,hostId,zh,defaults,onChange,markDirty,
  useEffect(()=>{markDirty('new-account-'+source,adding&&!!name);return()=>markDirty('new-account-'+source,false)},[adding,name,markDirty,source]);
  useEffect(()=>{let active=true;let timer:ReturnType<typeof setTimeout>;async function read(){try{const [rows,policy]=await Promise.all([api<{accounts:Account[]}>('subscriptionAccounts',{hostId,source}),api<{auto_switch:boolean}>('subscriptionPolicy',{hostId,source})]);if(active){setAccounts(rows.accounts);setAuto(policy.auto_switch);setError('');if(rows.accounts.some(a=>a.login==='pending'||a.gateway.login==='pending'))timer=setTimeout(read,2000)}}catch(e){if(active)setError(String(e))}}void read();return()=>{active=false;clearTimeout(timer)}},[api,hostId,source,revision]);
  async function perform(fn:()=>Promise<unknown>){setBusy(true);setError('');try{await fn();setRevision(v=>v+1)}catch(e){setError(String(e))}finally{setBusy(false)}}
- function move(index:number,delta:number){const ids=accounts.map(a=>a.id);[ids[index+delta],ids[index]]=[ids[index],ids[index+delta]];return api('reorderSubscriptionAccounts',{hostId,source,ids})}
+ const movedButton=useRef<HTMLButtonElement|null>(null);
+ useLayoutEffect(()=>{
+   const button=movedButton.current;
+   if(busy||!button)return;
+   movedButton.current=null;
+   if(document.activeElement!==document.body&&document.activeElement!==button)return;
+   const target=button.disabled?button.parentElement?.querySelector<HTMLButtonElement>('button:not(:disabled)'):button;
+   target?.focus();
+ },[busy,accounts]);
+ async function move(index:number,delta:number,button:HTMLButtonElement){
+   const next=accounts.slice(),to=index+delta;
+   [next[to],next[index]]=[next[index],next[to]];
+   await api('reorderSubscriptionAccounts',{hostId,source,ids:next.map(a=>a.id)});
+   movedButton.current=button;
+   setAccounts(next);
+ }
  return <div className="am-subscription"><header className="am-source-header"><button type="button" aria-expanded={expanded} onClick={()=>setExpanded(v=>!v)}><AgentIcon agent={agent} size={24}/><strong>{title}{zh?' 订阅':' plan'}</strong>{expanded?<ChevronDown size={14}/>:<ChevronRight size={14}/>}</button><span className="am-source-users">{Object.entries(defaults).filter(([id,v])=>v?.provider_id===provider.id||(!v&&id===agent)).map(([id])=>names[id]).join('、')}</span><label className="am-switch">{zh?'自动切换':'Auto switch'}<Switch.Root className="topic-switch" checked={auto} disabled={busy} onCheckedChange={value=>perform(async()=>{await api('saveSubscriptionPolicy',{hostId,source,auto_switch:value});setAuto(value)})}><Switch.Thumb/></Switch.Root></label></header>
- {expanded&&<div>{accounts.map((a,index)=><div key={a.id} className="am-account"><div className="am-order"><button type="button" disabled={busy||index===0} aria-label={zh?'上移 '+a.name:'Move up '+a.name} onClick={()=>perform(()=>move(index,-1))}><ArrowUp size={13}/></button><button type="button" disabled={busy||index===accounts.length-1} aria-label={zh?'下移 '+a.name:'Move down '+a.name} onClick={()=>perform(()=>move(index,1))}><ArrowDown size={13}/></button></div><div><strong>{a.is_default?(zh?'默认账号':'Default account'):a.name}</strong><small className="am-badge">{index===0?(zh?'首选':'Preferred'):(zh?'备用':'Backup')}</small></div><div className="am-account-auth">
+ {expanded&&<div>{accounts.map((a,index)=><div key={a.id} className="am-account"><div className="am-order"><button type="button" disabled={busy||index===0} aria-label={zh?'上移 '+a.name:'Move up '+a.name} onClick={event=>{const button=event.currentTarget;void perform(()=>move(index,-1,button))}}><ArrowUp size={13}/></button><button type="button" disabled={busy||index===accounts.length-1} aria-label={zh?'下移 '+a.name:'Move down '+a.name} onClick={event=>{const button=event.currentTarget;void perform(()=>move(index,1,button))}}><ArrowDown size={13}/></button></div><div><strong>{a.is_default?(zh?'默认账号':'Default account'):a.name}</strong><small className="am-badge">{index===0?(zh?'首选':'Preferred'):(zh?'备用':'Backup')}</small></div><div className="am-account-auth">
  <div className="settings-row-actions"><span className="am-muted">{names[agent]} · {a.login==='pending'?(zh?'登录中…':'Signing in…'):a.native.ready?(zh?'已连接':'Connected'):a.login==='failed'?(zh?'登录失败':'Login failed'):(zh?'未登录':'Signed out')}</span>{!a.native.ready&&<button type="button" className="settings-button" disabled={busy||a.login==='pending'} onClick={()=>perform(()=>api('loginSubscriptionAccount',{hostId,source,id:a.id}))}>{zh?'登录':'Sign in'}</button>}</div>
  {provider.gateway_authorization&&!a.gateway.authorized&&<div className="settings-row-actions"><button type="button" className="settings-button" disabled={busy||a.gateway.login==='pending'} onClick={()=>perform(()=>api('authorizeSubscription',{hostId,id:a.connection_id}))}>{a.gateway.login==='pending'?(zh?'授权中…':'Authorizing…'):a.gateway.login==='failed'?(zh?'重试授权':'Retry authorization'):(zh?'授权':'Authorize')}</button></div>}
  {a.native.error&&<span className="settings-error">{a.native.error}</span>}</div></div>)}

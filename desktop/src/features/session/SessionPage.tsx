@@ -6,7 +6,6 @@ import {Menu} from '@base-ui/react/menu';
 import {ContextWindow} from './ContextWindow';
 import {VoiceInput} from './VoiceInput';
 import type {SessionReply} from './transcript';
-import {SessionDelegations} from './SessionDelegations';
 import {useSendMode,useSessionQueue} from './SessionMessaging';
 import {SessionConfiguration} from './SessionConfiguration';
 import {SessionRequest,type SessionRequestData} from './SessionRequest';
@@ -20,8 +19,8 @@ import {sessionMotion} from '../../ui/sessionMotion';
 import {receiptText,transcript,type SessionTask,type SessionEvent,type ChatEntry} from './transcript';
 
 type RequestRow={request:SessionRequestData;pending:boolean;receipt?:ChatEntry};
-interface Props {sources?:React.ReactNode;cachedAttention?:string;navigation?:React.ReactNode;compact?:boolean;openVoiceSettings:()=>void;openTask?:(id:string)=>void;hostId?:string;attentionVisit?:number;attentionRequest?:string; readingPositions:Map<string,ReadingPosition>; appearance:Appearance; topic:{id:string;title:string}; project:string; task:SessionTask; api:<T>(op:string,args?:unknown)=>Promise<T>; refresh:()=>Promise<void>; close:()=>void}
-export function SessionPage({sources,navigation,compact,cachedAttention,openVoiceSettings,appearance,topic,project,task,api,refresh,close,openTask,attentionVisit=0,attentionRequest,hostId='',readingPositions}:Props){
+interface Props {sources?:React.ReactNode;cachedAttention?:string;navigation?:React.ReactNode;compact?:boolean;openVoiceSettings:()=>void;delegations?:React.ReactNode;hostId?:string;attentionVisit?:number;attentionRequest?:string; readingPositions:Map<string,ReadingPosition>; appearance:Appearance; topic:{id:string;title:string}; project:string; task:SessionTask; api:<T>(op:string,args?:unknown)=>Promise<T>; refresh:()=>Promise<void>; close:()=>void}
+export function SessionPage({sources,navigation,compact,cachedAttention,openVoiceSettings,appearance,topic,project,task,api,refresh,close,delegations,attentionVisit=0,attentionRequest,hostId='',readingPositions}:Props){
   const {t}=appearance;
   const [sendMode]=useSendMode(),queue=useSessionQueue();
   const queued=queue.messages.filter(m=>m.task===task.id&&m.hostId===hostId);
@@ -90,11 +89,12 @@ export function SessionPage({sources,navigation,compact,cachedAttention,openVoic
     });
   }
   const draftKey=scopedKey('cala.session.draft.'+'host.'+(hostId?hostId+'.':'')+task.id);
-  const deliveryKey=scopedKey('delivery.'+task.id);
-  const samePairing=()=>deliveryKey===scopedKey('delivery.'+task.id);
-  const [unconfirmed,setUnconfirmed]=useState(()=>Boolean(mobileHostPage&&localStorage.getItem(deliveryKey)));
+  const deliveryName='delivery.'+(hostId?JSON.stringify([hostId,task.id]):task.id);
+  const deliveryKey=scopedKey(deliveryName);
+  const samePairing=()=>deliveryKey===scopedKey(deliveryName);
+  const [unconfirmed,setUnconfirmed]=useState(()=>Boolean(localStorage.getItem(deliveryKey)));
   function recordDelivery(pending:boolean){
-    if(!mobileHostPage||!samePairing())return;
+    if(!samePairing())return;
     if(pending)localStorage.setItem(deliveryKey,'pending');else localStorage.removeItem(deliveryKey);
     setUnconfirmed(pending);
   }
@@ -128,6 +128,7 @@ export function SessionPage({sources,navigation,compact,cachedAttention,openVoic
     return ()=>observer.disconnect();
   },[positionKey]);
   const restored=useRef(false);
+  const historyStart=useRef<string>(undefined);
   useLayoutEffect(()=>{
     const node=scroller.current;
     if(restored.current||!position||!node||(!events.length))return;
@@ -241,7 +242,8 @@ export function SessionPage({sources,navigation,compact,cachedAttention,openVoic
   }
   useLayoutEffect(()=>{
     if(!responseFocus.current)return;
-    page.current?.querySelector<HTMLElement>('[data-request-id="'+CSS.escape(responseFocus.current)+'"] .session-receipt')?.focus({preventScroll:true});
+    const next=page.current?.querySelector<HTMLElement>('.session-request')??page.current?.querySelector<HTMLElement>('[data-request-id="'+CSS.escape(responseFocus.current)+'"] .session-receipt');
+    next?.focus({preventScroll:true});
     responseFocus.current='';
   },[requestRows]);
   const focusedVisit=useRef(0);
@@ -261,7 +263,7 @@ export function SessionPage({sources,navigation,compact,cachedAttention,openVoic
     const answer=compact?null:target.querySelector<HTMLInputElement>('input:not(:disabled)');
     (answer||target).focus({preventScroll:true});
   },[attentionVisit,attentionRequest,requestRows,events,compact,task.status]);
-  function leave(){if(compact&&toolsOpen){setToolsOpen(false);return}sessionMotion(close,'close')}
+  function leave(){if(compact&&toolsOpen){setToolsOpen(false);return}close()}
   const entries=useMemo(()=>transcript(events,task),[events,task.id,task.prompt]);
   const latestDiff=entries.filter(entry=>entry.kind==='diff').at(-1)?.sourceEvent??0;
   const liveReceipts=new Map(requestRows.filter(row=>!row.pending).map(row=>['receipt-'+row.request.id,row]));
@@ -293,11 +295,13 @@ export function SessionPage({sources,navigation,compact,cachedAttention,openVoic
       </div>
       <h1 className="session-topic-title">{task.title}</h1>
       <div className="session-meta"><span className="session-status" data-status={task.status}>{status}</span></div></>}
-      {sources}
+      {sources}{delegations}
     </header>
     <div ref={splitArea} className="session-work-area" data-dragging={dragging} style={{'--chat-split':split+'%'} as React.CSSProperties}><div className="session-chat-pane">
 
-    <div ref={scroller} className="session-scroll" onTouchMove={()=>{restored.current=true}} onWheel={()=>{restored.current=true}} onScroll={e=>{const el=e.currentTarget;if(nativeMobile?.scope&&(el.clientWidth!==dimensions.current.width||el.clientHeight!==dimensions.current.height))return;if(el.scrollTop<120)void earlier.current().catch(e=>setError(String(e)));stick.current=el.scrollHeight-el.scrollTop-el.clientHeight<80&&!hasLater;if(!position||restored.current)rememberPosition(el,positionKey,stick.current)}}><div className="session-transcript" onClickCapture={e=>{
+    <div ref={scroller} tabIndex={-1} className="session-scroll" onTouchMove={()=>{restored.current=true}} onWheel={()=>{restored.current=true}} onScroll={e=>{const el=e.currentTarget;if(nativeMobile?.scope&&(el.clientWidth!==dimensions.current.width||el.clientHeight!==dimensions.current.height))return;if(el.scrollTop<120)void earlier.current().catch(e=>setError(String(e)));stick.current=el.scrollHeight-el.scrollTop-el.clientHeight<80&&!hasLater;
+      historyStart.current=stick.current?undefined:el.querySelector<HTMLElement>('.session-entry-anchor')?.dataset.readingId;
+      if(!position||restored.current)rememberPosition(el,positionKey,stick.current)}}><div className="session-transcript" onClickCapture={e=>{
       const target=e.target as HTMLElement;
       if(!target.closest('summary,button'))return;
       const id=target.closest<HTMLElement>('[data-reading-id]')?.dataset.readingId;
@@ -306,7 +310,7 @@ export function SessionPage({sources,navigation,compact,cachedAttention,openVoic
       for(const row of events)if(row.cacheDetail&&transcript([row],task).some(entry=>groupIds.has(entry.id)))void detail.current(row.id).catch(err=>setError(String(err)));
     }}>
       {hasEarlier&&<button type="button" className="session-history-sentinel" onClick={()=>void earlier.current().catch(e=>setError(String(e)))}>{contentProps.zh?'更早的消息':'Earlier messages'}</button>}
-      <SessionTranscript anchor={position?.id} entries={receipts.size?entries.filter(entry=>!receipts.has(entry.id)):entries} agent={activeAgent} {...contentProps}/>
+      <SessionTranscript anchor={position?.id} firstRenderedGroup={historyStart.current} entries={receipts.size?entries.filter(entry=>!receipts.has(entry.id)):entries} agent={activeAgent} {...contentProps}/>
       {hasLater&&<button type="button" className="session-history-sentinel" onClick={()=>void later.current().catch(e=>setError(String(e)))}>{contentProps.zh?'较新的消息':'Newer messages'}</button>}
       {task?.status==='queued'&&<button className="chat-run" disabled={busy||!verified} onClick={()=>void run()}>{t('spaceRun')}</button>}
       {task.status==='interrupted'&&<button className="chat-run" disabled={busy||!verified} onClick={()=>void resume()}>{contentProps.zh?'继续执行':'Resume'}</button>}
@@ -320,7 +324,7 @@ export function SessionPage({sources,navigation,compact,cachedAttention,openVoic
         return <div key={request.id} data-reading-id={id} data-request-id={request.id}><SessionReceipt entry={receipt} zh={contentProps.zh} live/></div>;
       })}
     </div></div>
-    <div className="session-compose-wrap">{unconfirmed&&!busy&&<div role="status" className="session-queue">{contentProps.zh?'上次发送结果待确认':'Previous delivery is unconfirmed'}<button type="button" disabled={!verified} onClick={()=>recordDelivery(false)}>{contentProps.zh?'已核对记录':'I checked the conversation'}</button></div>}{queued.length>0&&<div className="session-queue" aria-label="Queue">{queued.map(m=><div key={m.id}><ListPlus size={14}/><span>{m.prompt}{m.state==='paused'&&<small role="alert">{m.error}</small>}</span><button type="button" disabled={m.state==='sending'||busy||attachments.length+(m.attachments?.length||0)>8} aria-label={appearance.locale==='zh-CN'?'撤回排队消息':'Restore queued message'} onClick={()=>{setDraft([draft,m.prompt].filter(Boolean).join('\n'));setAttachments(list=>[...list,...(m.attachments||[])]);queue.remove(m.id)}}><CornerUpRight size={14}/></button></div>)}</div>}{error&&<p className="session-error" role="alert">{error}</p>}<form className="session-compose" onSubmit={e=>{e.preventDefault();void send()}}>
+    <div className="session-compose-wrap">{unconfirmed&&!busy&&<div role="status" className="session-queue">{contentProps.zh?'上次发送结果待确认':'Previous delivery is unconfirmed'}<button type="button" disabled={!verified} onClick={()=>recordDelivery(false)}>{contentProps.zh?'已核对记录':'I checked the conversation'}</button></div>}{queued.length>0&&<div className="session-queue" aria-label="Queue">{queued.map(m=><div key={m.id}><ListPlus size={14}/><span>{m.prompt}{m.state==='sending'&&<small role="status">{contentProps.zh?'发送中…':'Sending…'}</small>}{m.error&&<small role="alert">{m.error}</small>}</span><button type="button" disabled={m.state==='sending'||busy||attachments.length+(m.attachments?.length||0)>8} aria-label={appearance.locale==='zh-CN'?'撤回排队消息':'Restore queued message'} onClick={()=>{setDraft([draft,m.prompt].filter(Boolean).join('\n'));setAttachments(list=>[...list,...(m.attachments||[])]);queue.remove(m.id)}}><CornerUpRight size={14}/></button></div>)}</div>}{error&&<p className="session-error" role="alert">{error}</p>}<form className="session-compose" onSubmit={e=>{e.preventDefault();void send()}}>
       <input ref={attachmentInput} type="file" multiple hidden onChange={e=>{attach(e.currentTarget.files);e.currentTarget.value=''}}/>
       {attachments.length>0&&<div className="session-attachments">{attachments.map((item,i)=><div className="session-attachment" key={i}><FileText size={14}/><span title={item.name}>{item.name}{!item.id&&!item.file?(contentProps.zh?' · 重新选择':' · Select again'):''}</span><button type="button" disabled={busy} aria-label={(contentProps.zh?'移除 ':'Remove ')+item.name} onClick={()=>setAttachments(list=>list.filter((_,n)=>n!==i))}><X size={13}/></button></div>)}</div>}
       <textarea ref={composer} disabled={Boolean(task?.status==='queued')} rows={2} aria-label={t('chatMessage')} placeholder={t('chatMessage')} value={draft} onCompositionEnd={e=>{compositionEnd.current=e.timeStamp}} onChange={e=>setDraft(e.target.value)} onKeyDown={e=>{if(e.key==='Enter'&&!e.shiftKey){e.preventDefault();if(!e.nativeEvent.isComposing&&e.nativeEvent.keyCode!==229&&Math.abs(e.timeStamp-compositionEnd.current)>=50&&!e.repeat)void send()}}}/>
@@ -332,7 +336,7 @@ export function SessionPage({sources,navigation,compact,cachedAttention,openVoic
       onPointerMove={e=>{if(e.currentTarget.hasPointerCapture(e.pointerId)&&splitArea.current)resize(dragStart.current.split+(e.clientX-dragStart.current.x)/splitArea.current.clientWidth*100)}}
       onPointerUp={e=>{if(e.currentTarget.hasPointerCapture(e.pointerId))e.currentTarget.releasePointerCapture(e.pointerId)}} onLostPointerCapture={()=>setDragging(false)}
       onDoubleClick={()=>resize(compact?58:34)} onKeyDown={e=>{if(e.key==='ArrowLeft'||e.key==='ArrowRight'){e.preventDefault();resize(split+(e.key==='ArrowRight'?2:-2))}else if(e.key==='Home'||e.key==='End'){e.preventDefault();resize(e.key==='Home'?30:65)}}}/>
-    <SessionTools api={api} taskId={task.id} artifact={artifact} contentProps={contentProps} appearance={appearance}
+    <SessionTools api={api} taskId={task.id} artifact={artifact} contentProps={contentProps} appearance={appearance} onEmpty={()=>resizeSession(()=>{setToolsOpen(false);requestAnimationFrame(()=>scroller.current?.focus({preventScroll:true}))})}
       visible={expanded&&toolsOpen} changeVersion={task.status+':'+latestDiff} compact={compact} onAnnotate={feedback=>{
         setDraft([draft,feedback].filter(Boolean).join('\n\n'));
         if(compact)hideTools();

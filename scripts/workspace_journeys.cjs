@@ -1,0 +1,491 @@
+// Exercise shared features through the controls actually present on each surface.
+const assert=require('node:assert/strict');
+const {execFileSync}=require('node:child_process');
+const path=require('node:path');
+
+// Drop exactly one transport request. All successful operations still hit the real Core.
+async function interrupt(p,electron,mobile,pathPart,bodyText='',method=''){
+ if(mobile){
+   const url='**'+pathPart+'*';
+   const handle=async route=>{
+     if(method&&route.request().method()!==method)return route.continue();
+     if(!(route.request().postData()||'').includes(bodyText))return route.continue();
+     await route.abort('failed');await p.unroute(url,handle);
+   };
+   await p.route(url,handle);
+ }else{
+   await electron.evaluate((_,{pathPart,bodyText,method})=>{
+     const original=globalThis.fetch;
+     globalThis.fetch=function(url,init){
+       if((!method||init?.method===method)&&String(url).includes(pathPart)&&String(init?.body||'').includes(bodyText)){
+         globalThis.fetch=original;
+         return Promise.reject(new Error('Connection interrupted'));
+       }
+       return original.call(this,url,init);
+     };
+   },{pathPart,bodyText,method});
+ }
+}
+
+// Hold the transport until the UI has rendered its in-flight state.
+async function holdRequest(p,electron,mobile,suffix){
+ if(mobile){
+   let release;
+   const gate=new Promise(resolve=>{release=resolve});
+   const url='**'+suffix;
+   await p.route(url,async route=>{await gate;await route.continue()},{times:1});
+   return release;
+ }
+ await electron.evaluate((_,suffix)=>{
+   const original=globalThis.fetch;
+   globalThis.fetch=async function(url,init){
+     if(!String(url).endsWith(suffix))return original.call(this,url,init);
+     globalThis.fetch=original;
+     await new Promise(resolve=>{globalThis.releaseFixtureRequest=resolve});
+     return original.call(this,url,init);
+   };
+ },suffix);
+ return ()=>electron.evaluate(()=>{globalThis.releaseFixtureRequest();delete globalThis.releaseFixtureRequest});
+}
+
+async function settingsJourney(p,mobile,project,api,electron,dir){
+ const button=name=>p.getByRole('button',{name,exact:true});
+ if(mobile)await p.locator('.mobile-settings:visible').click();
+ else {
+   await button('新建项目分组').click();
+   const group=p.getByRole('dialog');
+   await group.locator('input[name=group-name]').fill('Interaction group');
+   await group.locator('.emoji-trigger').click();
+   await p.locator('.emoji-grid button').nth(2).click();
+   await group.locator('button[type=submit]').click();
+   await button('Interaction group').click();
+   const navProject=p.locator('[data-project-nav="'+project.id+'"]:visible');
+   await navProject.press('Shift+F10');
+   await p.getByRole('menuitem',{name:'移动到分组'}).press('ArrowRight');
+   await p.keyboard.press('Escape');
+   await p.getByRole('menuitem',{name:'移动到分组'}).waitFor();
+   await p.keyboard.press('Escape');
+   await navProject.press('Shift+F10');
+   await p.getByRole('menuitem',{name:'移动到分组'}).press('ArrowRight');
+   await p.getByRole('menuitemradio',{name:/Interaction group/}).click();
+   await p.waitForFunction(id=>document.activeElement?.dataset.projectNav===id,project.id);
+   assert.equal(await button('Interaction group').getAttribute('aria-expanded'),'true');
+   await navProject.press('Enter');
+   const db=path.join(dir,'core','cala.sqlite');
+   execFileSync('sqlite3',[db,`WITH RECURSIVE n(i) AS (VALUES(1) UNION ALL SELECT i+1 FROM n WHERE i<85)
+     INSERT INTO radar_findings(id,project,title,kind,auto_start) SELECT 'review-'||i,'${project.id}','Review finding '||i,'issue',0 FROM n`]);
+   await navProject.press('Shift+F10');
+   await p.getByRole('menuitem',{name:'Radar',exact:true}).click();
+   const findings=p.locator('.radar-list-pane .radar-scroll');
+   await findings.getByText('Review finding 85',{exact:true}).waitFor();
+   await findings.evaluate(node=>node.scrollTop=node.scrollHeight);
+   await p.waitForFunction(()=>document.querySelector('.radar-list-pane .radar-scroll').scrollHeight>5000);
+   await findings.evaluate(node=>node.scrollTop=4100);
+   const finding=findings.getByText('Review finding 33',{exact:true});
+   await finding.click();
+   const listOffset=await findings.evaluate(node=>node.scrollTop);
+   await p.locator('.radar-detail').getByRole('button',{name:'归档',exact:true}).click();
+   await finding.waitFor({state:'detached'});
+   assert.ok(Math.abs(await findings.evaluate(node=>node.scrollTop)-listOffset)<90);
+   await button('撤销归档').click();
+   await finding.waitFor();
+   assert.ok(Math.abs(await findings.evaluate(node=>node.scrollTop)-listOffset)<90);
+   await button('返回看板').click();
+   console.log('desktop Radar archive and restore on second page');
+   await p.locator('.new-project-pill').click();
+   const form=p.locator('.project-setup');
+   await form.locator('#new-project-name').fill('Created in UI');
+   await form.locator('.emoji-trigger').click();
+   const emojis=p.locator('.emoji-grid button');
+   const before=await emojis.count();
+   await p.locator('.emoji-results').evaluate(node=>node.scrollTop=node.scrollHeight);
+   await p.waitForFunction(n=>document.querySelectorAll('.emoji-grid button').length>n,before);
+   const icon=await emojis.nth(3).innerText();
+   await emojis.nth(3).click();
+   await form.locator('footer .settings-primary').click();
+   const created=p.locator('[data-project-nav]:visible').filter({hasText:'Created in UI'});
+   await created.waitFor();
+   assert.ok((await created.innerText()).includes(icon),'new project should retain its chosen icon');
+   await p.locator('.sidebar-user-settings').click();
+ }
+ await p.getByRole('button',{name:/运行中发送/}).click();
+ await p.getByRole('menuitemradio',{name:/Queue/}).click();
+ if(mobile){await p.locator('.settings-back').click();return}
+ const nav=p.locator('.settings-navigation');
+ await nav.getByRole('button',{name:'Space',exact:true}).click();
+ const details=p.getByRole('form',{name:'Space 基本信息'});
+ await details.locator('input').fill('Unsaved name');
+ await button('选择继承').click();
+ await p.getByText('连接已更新',{exact:true}).waitFor();
+ assert.equal(await details.locator('input').inputValue(),'Unsaved name');
+ assert.equal(await details.getByRole('status').count(),0);
+ await button('全部继承').click();
+ await nav.getByRole('button',{name:'设备',exact:true}).click();
+ const sameHost='Checklist dual grant';
+ for(let i=0;i<2;i++){
+   const invite=await api('/v1/pairing/invites',{local_url:'http://127.0.0.1:43921'});
+   await api('/v1/pairing/claim',{code:invite.qr_payload.code,device_name:sameHost,host_id:'447088a3-e707-4f39-8f6d-0c69351f6ff3'});
+ }
+ const grants=async()=>(await api('/v1/devices')).devices.filter(d=>d.name===sameHost);
+ const pair=await grants();
+ assert.equal(pair.length,2);
+ await button('刷新设备').click();
+ await p.locator('.device-map-branch button').filter({hasText:sameHost}).click();
+ await button('撤销对方访问').click();
+ await interrupt(p,electron,false,'/v1/devices/'+pair[1].id,'','DELETE');
+ const revoke=button('撤销对方访问 · '+sameHost);
+ await revoke.click();
+ await p.locator('.device-selected [role=alert]').waitFor();
+ assert.deepEqual((await grants()).map(g=>g.id),[pair[1].id]);
+ await revoke.click();
+ await p.locator('.device-selected').waitFor({state:'detached'});
+ assert.equal((await grants()).length,0);
+ console.log('desktop partial revoke and retry');
+ await button('重新检测').click();
+ await p.locator('.device-advanced summary').click();
+ const scanner=p.locator('form').filter({has:p.locator('input[name=concurrency]')}).first();
+ await scanner.locator('input').fill('2');await scanner.getByRole('button',{name:'保存'}).click();
+ await scanner.getByRole('button',{name:'已保存'}).waitFor();
+ await button('添加设备').click();
+ await button('通过 SSH 连接').click();
+ await p.getByLabel('SSH 主机').fill('invalid option');
+ await p.locator('.remote-form .settings-primary').click();
+ await p.locator('.remote-connect [role=alert]').waitFor();
+ await button('关闭').click();
+ await nav.getByRole('button',{name:'Agent 与模型'}).click();
+ const plan=p.locator('.am-subscription').filter({has:p.getByRole('button',{name:/ChatGPT|Codex|OpenAI/i})}).first();
+
+ for(const name of ['Review A','Review B']){
+   await plan.locator('.am-add-button').click();
+   await plan.locator('input[name=name]').fill(name);
+   await plan.locator('.am-add-account button[type=submit]').click();
+   await plan.locator('.am-account').filter({hasText:name}).waitFor();
+ }
+ const account=plan.locator('.am-account').filter({hasText:'Review B'});
+ await account.getByRole('button',{name:/上移/}).click();
+ await account.getByRole('button',{name:/上移/}).click();
+ await p.waitForFunction(()=>document.activeElement?.closest('.am-account')?.textContent.includes('Review B'));
+ const providers=p.locator('.providers-section');
+ await providers.getByRole('button',{name:'添加 API'}).click();
+ await providers.getByRole('button',{name:/连接/}).click();
+ await p.getByRole('menuitemradio',{name:'自定义 API'}).click();
+ await providers.locator('input[name=name]').fill('Review local');
+ await providers.locator('input[name=base_url]').fill('http://127.0.0.1:1/v1');
+ await providers.locator('input[name=api_key]').fill('fixture-only');
+ await providers.getByRole('button',{name:'保存'}).click();
+ const row=providers.locator('.settings-row').filter({hasText:'Review local'});
+ await row.getByRole('button',{name:'移除'}).click();
+ await row.getByRole('button',{name:'取消'}).press('Escape');
+ await row.getByRole('button',{name:'移除',exact:true}).click();
+ await row.getByRole('button',{name:/移除.*Review local/}).click();
+ await row.waitFor({state:'detached'});
+ await nav.getByRole('button',{name:'连接',exact:true}).click();
+ await button('添加连接').click();
+ await p.locator('input[name=name]').fill('Review draft');
+ await button('取消').click();
+ await p.locator('input[name=name]').waitFor({state:'detached'});
+ await button('连接 Slack').click();
+ const slack=p.locator('form.settings-form');
+ for(const [field,value] of Object.entries({name:'Review Slack',app_token:'xapp-review',bot_token:'xoxb-review',owner_id:'UREVIEW'})){
+   await slack.locator('input[name='+field+']').fill(value);
+ }
+ const start='/v1/connectors/slack/setup?account=';
+ await interrupt(p,electron,false,start,'','POST');
+ await slack.locator('button[type=submit]').click();
+ const connection=p.locator('.settings-row').filter({hasText:'Review Slack'});
+ await connection.getByRole('alert').waitFor();
+ await interrupt(p,electron,false,start,'','POST');
+ await connection.getByRole('button',{name:'连接',exact:true}).click();
+ await connection.getByRole('alert').waitFor();
+ assert.equal(await connection.count(),1);
+ await interrupt(p,electron,false,'/v1/connectors/feishu/setup','','POST');
+ const opening=electron.waitForEvent('window');
+ await electron.evaluate(({Menu,BrowserWindow})=>{
+   const item=Menu.getApplicationMenu().items.find(item=>item.label==='飞书').submenu.items.find(item=>item.label==='连接飞书…');
+   item.click(undefined,BrowserWindow.getAllWindows()[0]);
+ });
+ const popup=await opening;
+ await popup.getByRole('heading',{name:'连接飞书'}).waitFor();
+ await popup.getByRole('status').filter({hasText:'关闭窗口后可重新连接'}).waitFor();
+ await popup.close();
+ await connection.getByRole('button',{name:'连接',exact:true}).waitFor();
+ await p.locator('.settings-back').click();
+ console.log('desktop Space drafts, device settings, SSH failure, account order, source remove/cancel and connection draft');
+}
+
+module.exports=async function journeys({win,phone,space,project,api,dir,electron}){
+ await electron.evaluate(({BrowserWindow})=>BrowserWindow.getAllWindows()[0].setSize(1440,960));
+ await phone.evaluate(()=>localStorage.setItem('cala.workspace.locale','zh-CN'));
+ await phone.reload();
+ await phone.locator('.cala-mobile-header .agent-picker-trigger').click();
+ await phone.getByRole('menuitemradio',{name:space.name,exact:false}).click();
+ const failures=[];
+ for(const [device,p] of [['desktop',win],['mobile',phone]]){
+  try{
+   const mobile=device==='mobile',button=(name)=>p.getByRole('button',{name,exact:true});
+   p.setDefaultTimeout(6500);
+   await settingsJourney(p,mobile,project,api,electron,dir);
+   if(mobile){
+     await p.locator('.cala-mobile-dock').getByRole('button',{name:'项目',exact:true}).click();
+     const icon=p.locator('.mobile-project').filter({hasText:'Created in UI'}).locator('.mobile-project-icon');
+     await icon.waitFor();
+     assert.ok((await icon.innerText()).trim(),'desktop project icon must reach mobile');
+   }
+   if(!mobile)await p.locator('[data-project-nav="'+project.id+'"]:visible').click();
+   await api('/v1/topics',{project_id:project.id,title:device+' checklist A'});
+   const topic=await api('/v1/topics',{project_id:project.id,title:device+' checklist'});
+   // Two independent source excerpts, as received from a chat connector.
+   const db=path.join(dir,'core','cala.sqlite');
+   for(let n=1;n<=24;n++){
+     const key=device+'-quote-'+n;
+     const excerpt=n===2?'Reading passage 2 '+('Long quotation. '.repeat(55)):n===1?'Reading passage 1':'Additional source '+n;
+     execFileSync('sqlite3',[db,`INSERT INTO topic_links(id,topic_id,platform,label,target_key,excerpt,origin) VALUES('${key}','${topic.id}','feishu','Feedback ${n}','${key}','${excerpt}','chat')`]);
+   }
+   if(mobile)await p.locator('.duo-goto-trigger').click();
+   const search=p.getByRole('combobox');
+   await search.fill('unmatched-search');
+   await search.fill(topic.title.slice(0,-1));
+   const option=p.getByRole('option').filter({has:p.getByText(topic.title,{exact:true})});
+   await option.waitFor();
+   await search.press('ArrowDown');
+   for(let step=0;step<3&&await option.getAttribute('aria-selected')!=='true';step++)await search.press('ArrowDown');
+   assert.equal(await option.getAttribute('aria-selected'),'true');
+   const late=await api('/v1/topics',{project_id:project.id,title:topic.title.slice(0,-1)});
+   await p.getByRole('option').filter({has:p.getByText(late.title,{exact:true})}).waitFor();
+   assert.equal(await option.getAttribute('aria-selected'),'true');
+   await search.press('Enter');
+   const card=p.locator('[id="topic-'+topic.id+'"]');
+   await card.waitFor();
+   console.log(device,'Go To');
+   await card.locator('.topic-more').click();
+   await p.getByRole('menuitem',{name:'重命名'}).click();
+   const rename=p.getByRole('dialog');
+   await rename.getByRole('textbox').fill(topic.title+' updated');
+   await rename.getByRole('button',{name:'保存'}).click();
+   await card.getByText(topic.title+' updated',{exact:true}).waitFor();
+   await card.locator('.topic-more').click();
+   await p.getByRole('menuitem',{name:'关联来源'}).click();
+   const sources=p.getByRole('dialog');
+   for(const quote of ['Reading passage 1','Reading passage 2']){
+     const row=sources.locator('article').filter({hasText:quote});
+     if(quote==='Reading passage 2'){
+       const expand=row.getByRole('button',{name:'展开原文'});
+       await expand.scrollIntoViewIfNeeded();
+       const at=await sources.locator('.topic-sources-list').evaluate(el=>el.scrollTop);
+       await expand.click();
+       assert.equal(await row.locator('blockquote').getAttribute('data-expanded'),'true');
+       assert.ok(Math.abs(await sources.locator('.topic-sources-list').evaluate(el=>el.scrollTop)-at)<4,'expanded quote moved its list');
+       await p.evaluate(()=>{const original=navigator.clipboard.writeText.bind(navigator.clipboard);navigator.clipboard.writeText=async text=>{navigator.clipboard.writeText=original;throw new DOMException('Copy denied','NotAllowedError')}});
+       await row.getByRole('button',{name:'复制原文'}).click();
+       await row.getByText('复制失败，重试',{exact:true}).waitFor();
+     }
+     await row.getByRole('button',{name:'复制原文'}).click();
+     await row.getByText('已复制',{exact:true}).waitFor();
+   }
+   await sources.getByRole('button',{name:'关闭'}).click();
+   console.log(device,'rename and source copies');
+   const boardMenu=()=>p.locator('.board-overflow-trigger:visible').first().click();
+   await card.locator('.topic-more').click();
+   await p.getByRole('menuitem',{name:'归档',exact:true}).click();
+   const receipt=p.locator('.archive-topic-row').filter({hasText:topic.title});
+   await receipt.getByRole('button',{name:'关闭'}).press('Enter');
+   await p.waitForFunction(()=>document.activeElement?.matches('.board-overflow-trigger'));
+   await boardMenu();
+   await p.getByRole('menuitem',{name:'已归档'}).click();
+   await p.locator('.archive-search input').fill(topic.title);
+   await p.locator('.archive-restore').click();
+   await p.waitForFunction(()=>document.activeElement?.matches('.archive-search input'),null,{timeout:5000}).catch(async e=>{throw Error(e+' '+(await p.locator('main.topic-archive-page').innerText())+' focus='+await p.evaluate(()=>document.activeElement?.outerHTML.slice(0,140)))});
+   await button('返回看板').click();
+   await boardMenu();
+   await p.getByRole('menuitem',{name:'Token 统计'}).click();
+   await button('上一年').click();
+   await p.locator('.token-day:enabled').first().click();
+   await p.getByRole('button',{name:/分组方式/}).click();
+   await p.getByRole('menuitemradio',{name:'Agent',exact:true}).click();
+   await p.locator('.token-group-table').waitFor();
+   await p.locator('.token-content[aria-busy=false]').waitFor();
+   const previous=await p.locator('.token-summary').innerText();
+   await interrupt(p,electron,mobile,'/token-activity');
+   await button('刷新统计').click();
+   await p.locator('.token-error').waitFor();
+   assert.equal(await p.locator('.token-summary').innerText(),previous);
+   await p.locator('.token-error button').click();
+   await p.locator('.token-error').waitFor({state:'detached'});
+   await p.locator('.token-content[aria-busy=false]').waitFor();
+   const scopePicker=p.locator('.token-filters .agent-picker-trigger').first();
+   await scopePicker.click();
+   await interrupt(p,electron,mobile,'/token-activity');
+   await p.getByRole('menuitemradio',{name:/Created in UI/}).click();
+   await p.locator('.token-error').waitFor();
+   assert.ok((await p.locator('.token-summary dd').allTextContents()).every(v=>v==='—'));
+   await scopePicker.click();
+   await p.getByRole('menuitemradio',{name:project.name,exact:false}).click();
+   await p.locator('.token-content[aria-busy=false]').waitFor();
+   await p.locator('.token-back').click();
+   console.log(device,'archive restore focus and statistics');
+   await card.locator('.execution-add').click();
+   const form=p.locator('.space-editor');
+   await form.locator('textarea').fill('multi');
+   const files=[1,2].map(n=>({name:'note-'+n+'.txt',mimeType:'text/plain',buffer:Buffer.from('note '+n)}));
+   await form.locator('input[type=file]').setInputFiles(files);
+   await interrupt(p,electron,mobile,'/v1/attachments','note-2.txt');
+   await form.locator('footer .settings-primary').click();
+   await form.getByRole('alert').waitFor();
+   assert.equal(await form.locator('textarea').inputValue(),'multi');
+   await interrupt(p,electron,mobile,'/run','','POST');
+   await form.locator('footer .settings-primary').click();
+   const session=p.locator('.session-page'),composer=session.locator('textarea').first();
+   await session.getByRole('heading',{name:'multi',exact:true}).waitFor();
+   await session.locator('.chat-run').click();
+   assert.equal(execFileSync('sqlite3',[db,"SELECT COUNT(*) FROM tasks WHERE topic_id='"+topic.id+"'"]).toString().trim(),'1');
+   await session.locator('.session-transcript').getByText('Fixture completed',{exact:true}).first().waitFor();
+   await composer.fill('multi');
+   await session.locator('.chat-send').click();
+   await session.locator('.session-request').first().waitFor();
+   if(mobile)await session.locator('.mobile-tools-toggle').click();
+   else{await session.locator('.session-expand').click();await session.getByRole('button',{name:'显示工具区'}).click()}
+   if(!mobile){
+     const divider=session.getByRole('separator');
+     const start=Number(await divider.getAttribute('aria-valuenow'));
+     await divider.press('ArrowRight');
+     assert.equal(Number(await divider.getAttribute('aria-valuenow')),start+2);
+     await divider.press('ArrowLeft');
+   }
+   const tools=session.locator('.session-tools');
+   if(mobile)await tools.getByRole('button',{name:'收起目录'}).click();
+   await tools.getByRole('button',{name:'新建工具标签',exact:true}).click();
+   const choose=p.waitForEvent('filechooser');
+   await p.locator('.tool-add-menu [role=menuitem]').last().click();
+   await (await choose).setFiles({name:'review.md',mimeType:'text/markdown',buffer:Buffer.from('# Reading\n\nA passage for review.')});
+   await tools.getByText('A passage for review.',{exact:true}).evaluate(node=>{
+     const range=document.createRange();range.selectNodeContents(node);
+     const selection=getSelection();selection.removeAllRanges();selection.addRange(range);
+   });
+   await tools.getByRole('button',{name:'添加批注'}).click();
+   await p.getByRole('textbox',{name:'修改意见'}).fill('Keep this note.');
+   await button('保存批注').click();
+   await tools.getByRole('button',{name:/批注 · 1/}).click();
+   await button('移除').click();await button('撤销移除').click();
+   await p.getByText('Keep this note.',{exact:true}).waitFor();
+   await p.locator('.markdown-review-close').click();
+   await tools.getByRole('button',{name:'新建工具标签',exact:true}).click();
+   const imageFile=p.waitForEvent('filechooser');
+   await p.locator('.tool-add-menu [role=menuitem]').last().click();
+   await (await imageFile).setFiles({name:'dot.png',mimeType:'image/png',buffer:Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/akcAAAAASUVORK5CYII=','base64')});
+   await tools.getByRole('button',{name:'放大图片'}).click();
+   await tools.getByRole('button',{name:'重置缩放'}).click();
+   await tools.locator('.tool-tab[data-active=true] .tool-tab-close').click();
+   await p.waitForFunction(()=>document.activeElement?.getAttribute('role')==='tab');
+   await tools.locator('.tool-tab-close').click();
+   await p.waitForFunction(()=>document.activeElement?.matches('.session-scroll'));
+   console.log(device,'attachments, Markdown annotations and last-tool focus');
+   await composer.fill('中文草稿');
+   await composer.evaluate(input=>{
+     input.dispatchEvent(new CompositionEvent('compositionstart',{bubbles:true}));
+     input.dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',isComposing:true,bubbles:true,cancelable:true}));
+     input.dispatchEvent(new CompositionEvent('compositionend',{bubbles:true,data:'稿'}));
+     input.dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',bubbles:true,cancelable:true}));
+   });
+   assert.equal(await composer.inputValue(),'中文草稿');
+   const selectAttachment=p.waitForEvent('filechooser');
+   await session.locator('.session-attach').click();
+   await (await selectAttachment).setFiles(files[0]);
+   await composer.fill('Queued draft');
+   await session.getByRole('button',{name:'Queue',exact:true}).click();
+   await session.getByRole('button',{name:'撤回排队消息'}).click();
+   assert.equal(await composer.inputValue(),'Queued draft');
+   await session.locator('.session-attachment').getByText(files[0].name,{exact:true}).waitFor();
+   await composer.fill('Deliver queue once');
+   await session.getByRole('button',{name:'Queue',exact:true}).click();
+   const releaseDelivery=await holdRequest(p,electron,mobile,'/reply');
+   const requests=session.locator('.session-request');
+   const remoteId=await requests.first().getAttribute('data-request-id');
+   const taskForReview=execFileSync('sqlite3',[db,"SELECT id FROM tasks WHERE topic_id='"+topic.id+"'"]).toString().trim();
+   const pending=(await api('/v1/tasks/'+taskForReview+'/requests')).requests;
+   const remote=pending.find(r=>r.id===remoteId)||pending[0];
+   await api('/v1/tasks/'+taskForReview+'/requests/'+remote.id+'/respond',{response:{kind:'approval',action_id:remote.interaction.actions[0].id}});
+   await p.waitForFunction(()=>document.querySelectorAll('.session-request').length===1);
+
+   await requests.first().locator('.chat-review-actions button').first().click();
+   await requests.first().waitFor({state:'detached'});
+   await session.getByText('发送中…',{exact:true}).waitFor();
+   try{
+     assert.ok(await session.getByRole('button',{name:'撤回排队消息'}).isDisabled());
+   }finally{await releaseDelivery()}
+   await session.locator('.session-transcript').getByText('Deliver queue once',{exact:false}).first().waitFor();
+   assert.equal(execFileSync('sqlite3',[db,"SELECT count(*) FROM events WHERE task_id='"+taskForReview+"' AND kind='started' AND json_extract(payload,'$.prompt') LIKE 'Deliver queue once%'"]).toString().trim(),'1');
+
+   await p.getByRole('button',{name:'上下文窗口'}).click();
+   await p.getByRole('button',{name:'Compact',exact:true}).click();
+   await p.getByText('已压缩',{exact:true}).waitFor();
+   await p.keyboard.press('Escape');
+   await composer.fill('Review interrupted delivery');
+   await interrupt(p,electron,mobile,'/reply');
+   await session.locator('.chat-send').click();
+   await session.getByText('上次发送结果待确认').waitFor();
+   assert.equal(await composer.inputValue(),'Review interrupted delivery');
+   assert.ok(await session.locator('.chat-send').isDisabled());
+   await session.getByRole('button',{name:'已核对记录'}).click();
+   await composer.fill('Follow up '+device);
+   await session.locator('.chat-send').click();
+   await session.locator('.session-transcript').getByText('Follow up '+device,{exact:true}).first().waitFor();
+   const taskId=execFileSync('sqlite3',[db,"SELECT id FROM tasks WHERE topic_id='"+topic.id+"'"]).toString().trim();
+   const seed=(from,to)=>execFileSync('sqlite3',[db,`WITH RECURSIVE seq(i) AS (VALUES(${from}) UNION ALL SELECT i+1 FROM seq WHERE i<${to}) INSERT INTO events(task_id,kind,payload) SELECT '${taskId}','message.steered',json_object('prompt','Reading marker '||i) FROM seq`]);
+   seed(1,95);
+   const scroll=session.locator('.session-scroll');
+   await session.getByText('Reading marker 95',{exact:true}).waitFor();
+   const anchor=session.getByText('Reading marker 77',{exact:true});
+   await anchor.evaluate(n=>n.scrollIntoView({block:'center'}));
+   const offset=()=>anchor.evaluate(n=>n.getBoundingClientRect().top-n.closest('.session-scroll').getBoundingClientRect().top);
+   const before=await offset();
+   seed(96,145);
+   await session.getByText('Reading marker 145',{exact:true}).waitFor();
+   assert.ok(Math.abs(await offset()-before)<4,'append moved reading anchor: '+before+' -> '+await offset());
+   const back=session.locator(mobile?'.mobile-session-heading > .session-back':'.session-toolbar > .session-back').first();
+   const sibling=await api('/v1/tasks',{topic_id:topic.id,title:'Second reading task',prompt:'hello'});
+   await back.click();
+   if(mobile&&!await p.locator('[data-board-task="'+sibling.id+'"]:visible').count()){
+     const stages=p.locator('.mobile-stages button');
+     for(const stage of await stages.all()){
+       if(!await stage.isVisible())continue;
+       await stage.click();
+       if(await p.locator('[data-board-task="'+sibling.id+'"]:visible').count())break;
+     }
+   }
+   const other=p.locator('[data-board-task="'+sibling.id+'"]:visible');
+   await other.click();
+   await back.click();
+   await p.locator('[data-board-task="'+taskId+'"]:visible').click();
+   await anchor.waitFor();
+   assert.ok(Math.abs(await offset()-before)<4,'return moved reading anchor: '+before+' -> '+await offset());
+   await scroll.evaluate(n=>n.scrollTop=n.scrollHeight);
+   console.log(device,'history append and return');
+   await session.locator(mobile?'.mobile-session-heading > .session-back':'.session-toolbar > .session-back').first().click();
+   await session.waitFor({state:'hidden'});
+   console.log(device,'approvals and follow-up');
+   const createTopic=p.locator(mobile?'.cala-mobile-create:visible':'.board-new-topic:visible');
+   await createTopic.click();
+   const create=p.locator('.topic-create-dialog');
+   const prompt='Slow creation '+device;
+   await create.locator('textarea').fill(prompt);
+   const releaseCreation=await holdRequest(p,electron,mobile,'/v1/topics/start');
+   await create.locator('button[type=submit]').click();
+   try{
+     await p.keyboard.press('Escape');await p.keyboard.press('Enter');await p.keyboard.press('Enter');
+     assert.ok(await create.isVisible());
+     assert.ok(await create.locator('.sheet-dismiss').isDisabled());
+   }finally{await releaseCreation()}
+   await session.getByRole('heading',{name:prompt,exact:true}).waitFor();
+   assert.equal(execFileSync('sqlite3',[db,"SELECT count(*) FROM topics WHERE title='"+prompt+"'"]).toString().trim(),'1');
+   await session.locator('.session-transcript').getByText('Fixture completed',{exact:true}).first().waitFor();
+   await composer.fill('approve');await session.locator('.chat-send').click();
+   await session.locator('.session-request').waitFor();
+   await session.getByRole('button',{name:'停止',exact:true}).click();
+   await session.getByRole('button',{name:'继续执行',exact:true}).click();
+   await session.getByRole('button',{name:'继续执行',exact:true}).waitFor({state:'detached'});
+   await back.click();
+   console.log(device,'slow Topic submission, interrupt and resume');
+  }catch(error){failures.push(error);console.error(device,error.message)}
+ }
+ if(failures.length)throw new AggregateError(failures,'Workspace journeys failed');
+};

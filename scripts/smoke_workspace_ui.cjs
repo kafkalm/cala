@@ -1,8 +1,8 @@
 // Real Core + Chromium + Electron integration; no mocked API responses.
-const {chromium,_electron}=require('../crates/cala-core/browser/node_modules/playwright-core');
+const {chromium,_electron,devices}=require('../crates/cala-core/browser/node_modules/playwright-core');
 const {spawn}=require('node:child_process');const fs=require('node:fs');const os=require('node:os');const path=require('node:path');const assert=require('node:assert/strict');
 const root=path.resolve(__dirname,'..'),dir=fs.mkdtempSync(path.join(os.tmpdir(),'cala-real-ui-')),base='http://127.0.0.1:43921',token='cala-real-ui-test-token-0000000000';
-const core=spawn(path.join(root,'target/debug/cala-core'),[],{cwd:root,env:{...process.env,CALA_LISTEN:'127.0.0.1:43921',CALA_DATA_DIR:path.join(dir,'core'),CALA_TOKEN:token},stdio:['ignore','ignore','inherit']});
+const core=spawn(path.join(root,'target/debug/cala-core'),[],{cwd:root,env:{...process.env,CALA_LISTEN:'127.0.0.1:43921',CALA_DATA_DIR:path.join(dir,'core'),CALA_TOKEN:token,CALA_CODEX_BIN:path.join(root,'scripts/fixtures/codex.py')},stdio:['ignore','ignore','inherit']});
 async function api(route,body,method=body?'POST':'GET'){const r=await fetch(base+route,{method,headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'},body:body?JSON.stringify(body):undefined});const data=await r.json();assert.ok(r.ok,JSON.stringify(data));return data}
 (async()=>{let browser,electron;try{
  for(let i=0;i<100;i++){try{const r=await fetch(base+'/app');if(r.ok)break}catch{}await new Promise(r=>setTimeout(r,100))}
@@ -10,7 +10,7 @@ async function api(route,body,method=body?'POST':'GET'){const r=await fetch(base
  browser=await chromium.launch({executablePath:'/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',headless:true});const page=await browser.newPage({viewport:{width:1180,height:860}}),errors=[];page.on('pageerror',e=>errors.push(e.message));
  await page.addInitScript(()=>{if(!localStorage.getItem('cala.workspace.locale'))localStorage.setItem('cala.workspace.locale','zh-CN');localStorage.setItem('cala.preview.workspace.v4',JSON.stringify({spaces:[{id:'fake',name:'SHOULD NOT APPEAR'}]}))});
  await page.goto(base+'/app');await page.getByRole('heading',{name:'配对设备'}).waitFor();assert.equal(await page.getByText('SHOULD NOT APPEAR').count(),0);
- await page.getByLabel('邀请码',{exact:true}).fill(invitation.qr_payload.code);await page.getByRole('button',{name:'配对',exact:true}).click();
+ await page.getByLabel('配对码',{exact:true}).fill(invitation.qr_payload.code);await page.getByRole('button',{name:'配对',exact:true}).click();
  await page.getByRole('heading',{name:'工具与 Agent'}).waitFor();await page.waitForFunction(()=>document.querySelectorAll('.setup-agent').length===6);assert.equal(await page.locator('.setup-error').count(),0);
  await page.emulateMedia({colorScheme:'light'});await page.waitForFunction(()=>document.querySelector('.setup-page')?.dataset.theme==='light');
  await page.emulateMedia({colorScheme:'dark'});await page.waitForFunction(()=>document.querySelector('.setup-page')?.dataset.theme==='dark');
@@ -39,6 +39,26 @@ async function api(route,body,method=body?'POST':'GET'){const r=await fetch(base
  await page.locator('.language-map-trigger').click();await page.getByRole('menuitemradio',{name:'日本語',exact:true}).click();await page.reload();await page.getByRole('heading',{name:'ツールと Agent'}).waitFor();await page.locator('.language-map-trigger').click();await page.getByRole('menuitemradio',{name:'简体中文',exact:true}).click();
 
  await page.getByRole('button',{name:'继续',exact:true}).click();await page.getByRole('heading',{name:'模型来源',exact:true}).waitFor();await page.getByRole('button',{name:'添加 API'}).click();await page.getByRole('button',{name:/连接/}).click();await page.getByRole('menuitemradio',{name:'自定义 API'}).click();await page.getByLabel('接口地址').fill('https://example.invalid/v1');await page.getByRole('button',{name:'取消',exact:true}).click();await page.getByRole('button',{name:'进入工作区'}).click();
+ // A paired browser can visit device settings without losing its session.
+ await page.locator('.sidebar-user-settings').click();
+ await page.locator('.settings-navigation').getByRole('button',{name:'设备',exact:true}).click();
+ await page.getByText('请在主机上管理设备配对。').waitFor();
+ assert.equal(await page.getByRole('button',{name:'添加设备',exact:true}).count(),0);
+ await page.locator('.settings-back').click();
+ const phone=await browser.newPage(devices['iPhone 13']);
+ const previousDevices=new Set((await api('/v1/devices')).devices.map(d=>d.id));
+ const phoneInvite=await api('/v1/pairing/invites',{local_url:base});
+ await phone.goto(base+'/app');
+ await phone.locator('form input').fill(phoneInvite.qr_payload.code);
+ await phone.locator('form button').click();
+ await phone.locator('.space-workspace').waitFor();
+ assert.equal(await phone.locator('.setup-page').count(),0);
+ assert.equal(await phone.evaluate(()=>localStorage.getItem('cala.setup.complete')),null);
+ await phone.goto(base+'/app#setup');
+ await phone.reload();
+ await phone.locator('.space-workspace').waitFor();
+ assert.equal(await phone.locator('.setup-page').count(),0);
+
  const space=await page.evaluate(()=>window.calaSpaces('createSpace',{name:'真实链路验收',icon:'🌊'}));
  fs.mkdirSync(path.join(dir,'project'));
  const project=await page.evaluate(({space,dir})=>window.calaSpaces('project',{space_id:space.id,name:'真实项目',workdir:dir}),{space,dir:path.join(dir,'project')});
@@ -49,7 +69,121 @@ async function api(route,body,method=body?'POST':'GET'){const r=await fetch(base
  electron=await _electron.launch({executablePath:path.join(root,'desktop/node_modules/electron/dist/Electron.app/Contents/MacOS/Electron'),args:[path.join(root,'desktop'),'--user-data-dir='+path.join(dir,'electron')],env:{...process.env,CALA_URL:base,CALA_TOKEN:token}});
  const win=await electron.firstWindow();await win.waitForLoadState('domcontentloaded');await win.evaluate(id=>{localStorage.setItem('cala.workspace.locale','zh-CN');localStorage.setItem('cala.activeSpace',id)},space.id);await win.reload();await win.getByRole('heading',{name:'工具与 Agent'}).waitFor();await win.locator('.setup-aside-footer .theme-switch').click();const savedTheme=await win.evaluate(()=>localStorage.getItem('cala.workspace.theme'));assert.equal(await win.locator('.setup-page').getAttribute('data-theme'),savedTheme);await mapCheck(win,'desktop');await win.getByRole('button',{name:'继续',exact:true}).click();await win.getByRole('heading',{name:'模型来源',exact:true}).waitFor();await win.getByRole('button',{name:'继续',exact:true}).click();await win.getByRole('button',{name:'进入工作区'}).click();await win.getByText('真实链路验收',{exact:true}).first().waitFor();
  const desktopSnapshot=await win.evaluate(id=>window.calaSpaces('snapshot',{id}),space.id);assert.ok(desktopSnapshot.topics.some(t=>t.id===topic.id));await win.screenshot({path:path.join(dir,'desktop.png')});
+ const card=win.locator('[id="topic-'+topic.id+'"]');
+ await card.locator('.topic-more').click();
+ await win.getByRole('menuitem',{name:'归档',exact:true}).click();
+ await win.getByRole('button',{name:'撤销',exact:true}).click();
+ await card.waitFor();
+ assert.notEqual((await api('/v1/workspace/spaces/'+space.id+'/snapshot')).topics.find(t=>t.id===topic.id).status,'archived');
+ const second=await api('/v1/topics',{project_id:project.id,title:'第二个归档位置'});
+ const secondCard=win.locator('[id="topic-'+second.id+'"]');
+ await secondCard.locator('.topic-more').click();
+ await win.getByRole('menuitem',{name:'归档',exact:true}).click();
+ const secondReceipt=win.locator('.archive-topic-row').filter({hasText:second.title});
+ await secondReceipt.waitFor();
+ assert.equal(await secondReceipt.evaluate(row=>row.previousElementSibling?.id),'topic-'+topic.id);
+ await card.locator('.topic-more').click();
+ await win.getByRole('menuitem',{name:'归档',exact:true}).click();
+ const firstReceipt=win.locator('.archive-topic-row').filter({hasText:topic.title});
+ await firstReceipt.getByRole('button',{name:'撤销'}).click();
+ await card.waitFor();
+ await secondReceipt.getByRole('button',{name:'撤销'}).click();
+ await secondCard.waitFor();
+ // Navigate a real delegated task and return to the commander before the board.
+ const flow=await api('/v1/orchestrations',{topic_id:topic.id,title:'Checklist commander',prompt:'fixture-managed-approval',commander:{agent:'codex'},worker:{agent:'codex'}});
+ await api('/v1/tasks/'+flow.id+'/run',{});
+ await win.locator('[data-board-task="'+flow.id+'"]').click();
+ await win.locator('.session-delegations summary').click();
+ const child=win.locator('.session-delegations button:enabled').first();
+ const childTitle=await child.locator('span').innerText();
+ await child.click();
+ await win.getByRole('heading',{name:childTitle,exact:true}).waitFor();
+ await win.locator('.session-request .chat-review-actions button').first().click();
+ await win.locator('.session-toolbar .session-back').first().click();
+ await win.getByRole('heading',{name:'Checklist commander',exact:true}).waitFor();
+ await win.locator('.session-toolbar .session-back').first().click();
+ await win.locator('.session-page').waitFor({state:'hidden'});
+ await require('./workspace_journeys.cjs')({win,phone,space,project,api,dir,electron});
+ const phoneGrant=(await api('/v1/devices')).devices.find(d=>!previousDevices.has(d.id));
+ assert.ok(phoneGrant);
+ await api('/v1/devices/'+phoneGrant.id,undefined,'DELETE');
+ await phone.reload();
+ await phone.getByRole('heading',{name:'配对设备',exact:true}).waitFor();
+ assert.equal(await phone.evaluate(()=>sessionStorage.getItem('cala.mobile.deviceToken')),null);
+ await phone.close();
+ // A delayed, interrupted creation keeps its draft and cannot steal navigation.
+ await page.locator('[data-project-nav="'+project.id+'"]:visible').first().click();
+ await page.locator('.board-new-topic').click();
+ const create=page.locator('.topic-create-dialog');
+ await create.locator('textarea').fill('保留这段草稿');
+ const started=page.waitForRequest(req=>req.url().endsWith('/v1/topics/start'));
+ let release;
+ const delayed=new Promise(resolve=>{release=resolve});
+ await page.route('**/v1/topics/start',async route=>{await delayed;await route.abort('failed')});
+ await create.locator('button[type=submit]').click();
+ await started;
+ try{
+   await page.keyboard.press('Escape');
+   assert.ok(await create.isVisible());
+   assert.ok(await create.locator('.sheet-dismiss').isDisabled());
+ }finally{release()}
+ await create.getByRole('alert').waitFor();
+ assert.equal(await create.locator('textarea').inputValue(),'保留这段草稿');
+ await create.locator('.sheet-dismiss').click();
+ await page.unroute('**/v1/topics/start');
+ // Interrupt one policy write. Retry must reach Core with the original value.
+ await page.locator('.sidebar-user-settings').click();
+ await page.locator('.settings-navigation').getByRole('button',{name:'项目',exact:true}).click();
+ await page.locator('.settings-project-list button').filter({hasText:project.name}).click();
+ await page.getByRole('tab',{name:'Radar',exact:true}).click();
+ const radarPath='/v1/projects/'+project.id+'/radar';
+ const before=await api(radarPath);
+ let writes=0;
+ await page.route('**'+radarPath,route=>{
+   if(route.request().method()==='PATCH'&&++writes===1)return route.abort('failed');
+   return route.continue();
+ });
+ await page.locator('.radar-policy button[aria-pressed=false]').click();
+ await page.locator('.radar-error').getByRole('button',{name:'重试'}).click();
+ await page.waitForFunction(()=>!document.querySelector('.radar-error'));
+ await page.waitForFunction(v=>document.querySelector('.radar-policy [value="'+v+'"]')?.getAttribute('aria-pressed')==='true'||document.querySelector('.radar-policy button[aria-pressed=true]')?.textContent?.includes(v==='auto'?'自动':'手动'),before.auto_start?'manual':'auto');
+ assert.equal((await api(radarPath)).auto_start,!before.auto_start);
+ assert.equal(writes,2);
+ // Retrying source creation keeps the original target and commits a single row.
+ await page.locator('.radar-sources-trigger').click();
+ const dialog=page.locator('.radar-sources-sheet');
+ await dialog.getByRole('button',{name:'添加',exact:true}).click();
+ await dialog.getByRole('button',{name:'推送',exact:true}).click();
+ await dialog.locator('input[name=target]').fill('Checklist feedback');
+ let sourceWrites=0;
+ await page.route('**'+radarPath+'/sources',route=>{
+   if(route.request().method()==='POST'&&++sourceWrites===1)return route.abort('failed');
+   return route.continue();
+ });
+ await dialog.getByRole('button',{name:'添加来源',exact:true}).click();
+ await dialog.getByRole('alert').waitFor();
+ assert.equal(await dialog.locator('input[name=target]').inputValue(),'Checklist feedback');
+ await dialog.getByRole('button',{name:'重试添加来源'}).click();
+ await dialog.getByText('Checklist feedback',{exact:true}).waitFor();
+ assert.equal(sourceWrites,2);
+ assert.equal((await api(radarPath)).sources.filter(row=>row.target==='Checklist feedback').length,1);
+ await dialog.getByRole('button',{name:'关闭',exact:true}).click();
+ // A failed device enumeration retries the microphone while the independent model error remains visible.
+ await page.locator('.settings-navigation').getByRole('button',{name:'通用',exact:true}).click();
+ await page.route('https://huggingface.co/**',route=>route.abort());
+ await page.evaluate(()=>{
+   const original=navigator.mediaDevices.enumerateDevices.bind(navigator.mediaDevices);
+   navigator.mediaDevices.enumerateDevices=async()=>{
+     navigator.mediaDevices.enumerateDevices=original;
+     throw new Error('Device list interrupted');
+   };
+ });
+ await page.getByRole('button',{name:'语音输入',exact:true}).click();
+ const mic=page.locator('.voice-microphone');
+ await mic.getByRole('alert').getByRole('button',{name:'重试'}).click();
+ await mic.getByRole('alert').waitFor({state:'detached'});
+ await page.getByText('无法读取模型信息，请重试。',{exact:true}).waitFor();
  // Invalid credentials must return to connection, never fall back to demo data.
  await page.evaluate(()=>sessionStorage.setItem('cala.mobile.deviceToken','invalid'));await page.reload();await page.getByRole('heading',{name:'配对设备'}).waitFor();assert.equal(await page.getByText('SHOULD NOT APPEAR').count(),0);
- console.log('PASS real pairing, Setup, shared menu, Core writes, reload, Electron shared data, invalid-token reconnect. Screenshots: '+dir);
+ console.log('PASS pairing, desktop Setup, mobile workspace, menus, archive undo, delegation navigation, draft recovery, Radar retries, microphone retry and revoked credentials. Screenshots: '+dir);
 }finally{await electron?.close();await browser?.close();core.kill('SIGKILL');}})().catch(e=>{console.error(e);process.exitCode=1});

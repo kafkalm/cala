@@ -23,6 +23,12 @@ impl Worktrees {
         gates.insert(tree.into(), Arc::downgrade(&gate));
         gate
     }
+    pub async fn init_managed_project(&self, project: &Path) -> Result<()> {
+        if git_available().await? {
+            git(project, &["init"]).await?;
+        }
+        Ok(())
+    }
     /// Bootstrap once per repository, including simultaneous first Topics.
     pub async fn ensure_project(&self, project: &Path) -> Result<()> {
         if !git_available().await? {

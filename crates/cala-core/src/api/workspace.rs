@@ -55,6 +55,7 @@ pub(super) fn day_boundaries(text: &str) -> Result<Vec<i64>, ApiError> {
 
 #[derive(Deserialize)]
 pub(super) struct NewProject {
+    icon: Option<String>,
     name: String,
     workdir: Option<PathBuf>,
     space_id: Option<String>,
@@ -81,6 +82,7 @@ pub(super) async fn project(
                 .with_file_name("projects")
                 .join(uuid::Uuid::new_v4().to_string());
             std::fs::create_dir_all(&path).map_err(anyhow::Error::from)?;
+            app.worktrees.init_managed_project(&path).await?;
             path
         }
     };
@@ -104,7 +106,8 @@ pub(super) async fn project(
         &dir,
         provider,
         body.default_model.as_deref(),
-        body.default_provider_id.as_deref()
+        body.default_provider_id.as_deref(),
+        body.icon.as_deref()
     )?);
     Ok(Json(project))
 }

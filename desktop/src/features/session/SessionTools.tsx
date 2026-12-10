@@ -31,9 +31,9 @@ function DocumentPanel({artifact,contentProps,active,compact,onAnnotate}:{
   </div>}
   <div className="tool-document-scroll">{artifact.kind==='image'?<img className="tool-image" style={{width:zoom+'%',maxWidth:'none'}} src={artifact.src} alt={artifact.name}/>:<ArtifactView artifact={artifact} {...contentProps}/>}</div></>;
 }
-export function SessionTools({appearance,artifact,contentProps,api,taskId,visible,compact,onAnnotate,changeVersion}:{
+export function SessionTools({appearance,artifact,contentProps,api,taskId,visible,compact,onAnnotate,changeVersion,onEmpty}:{
   api:WorkspaceApi;taskId:string;artifact?:SessionArtifact;contentProps:ContentProps;appearance:Appearance;
-  changeVersion:string;visible:boolean;compact?:boolean;onAnnotate:(feedback:string)=>void;
+  onEmpty:()=>void;changeVersion:string;visible:boolean;compact?:boolean;onAnnotate:(feedback:string)=>void;
 }){
   const {t}=appearance,zh=contentProps.zh,file=useRef<HTMLInputElement>(null),root=useRef<HTMLDivElement>(null);
   const [tabs,setTabs]=useState<ToolTab[]>([]),[active,setActive]=useState<string|null>(null),[error,setError]=useState('');
@@ -54,6 +54,7 @@ export function SessionTools({appearance,artifact,contentProps,api,taskId,visibl
   function close(id:string){
     const index=tabs.findIndex(tab=>tab.id===id),next=tabs.filter(tab=>tab.id!==id);
     setTabs(next);if(active===id)setActive(next[Math.min(index,next.length-1)]?.id??null);
+    if(!next.length){onEmpty();return}
     requestAnimationFrame(()=>root.current?.querySelector<HTMLButtonElement>('[role=tab][aria-selected=true]')?.focus());
   }
   function browser(){const id=newId();setTabs(list=>[...list,{id,name:zh?'新标签页':'New tab'}]);setActive(id)}

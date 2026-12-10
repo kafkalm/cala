@@ -30,8 +30,17 @@ pub(super) async fn host_only(
     req: Request<axum::body::Body>,
     next: Next,
 ) -> Response {
-    if bearer(&req) != Some(app.token.as_str()) {
+    let Some(token) = bearer(&req) else {
         return unauthorized();
+    };
+    if token != app.token {
+        return match authorized_device(&app.db, token) {
+            Ok(true) => {
+                ApiError(StatusCode::FORBIDDEN, "Manage devices on the host".into()).into_response()
+            }
+            Ok(false) => unauthorized(),
+            Err(error) => error.into_response(),
+        };
     }
     next.run(req).await
 }

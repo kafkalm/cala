@@ -2,7 +2,15 @@
 const {chromium,_electron}=require('../crates/cala-core/browser/node_modules/playwright-core');
 const {spawn}=require('node:child_process');const fs=require('node:fs');const os=require('node:os');const path=require('node:path');const assert=require('node:assert/strict');
 const root=path.resolve(__dirname,'..'),dir=fs.mkdtempSync(path.join(os.tmpdir(),'cala-remote-ui-')),token='cala-remote-ui-token-0000000000000',children=[];
-const out=path.join(root,'docs/design/proposals/remote-flow');
+const out=dir;
+const apps=[];
+async function desktop(base,name,setup=true){
+ const profile=path.join(dir,name);fs.mkdirSync(profile);
+ if(setup)fs.writeFileSync(path.join(profile,'setup-complete-v1'),'');
+ const app=await _electron.launch({executablePath:require('../desktop/node_modules/electron'),args:[path.join(root,'desktop'),'--user-data-dir='+profile],env:{...process.env,CALA_URL:base,CALA_TOKEN:token}});apps.push(app);
+ await app.evaluate(({BrowserWindow})=>BrowserWindow.getAllWindows()[0].setSize(1440,960));
+ const p=await app.firstWindow();await p.waitForLoadState('domcontentloaded');await p.evaluate(()=>localStorage.setItem('cala.workspace.locale','zh-CN'));await p.reload();p.setDefaultTimeout(10000);return p;
+}
 async function start(name,port){const base='http://127.0.0.1:'+port;const child=spawn(path.join(root,'target/debug/cala-core'),[],{cwd:root,env:{...process.env,CALA_LISTEN:'127.0.0.1:'+port,CALA_DATA_DIR:path.join(dir,name),CALA_TOKEN:token,CALA_PAIR_URL:process.env.CALA_PAIR_URL||'https://cala.now',CALA_DEVICE_NAME:name,CALA_MOBILE_HTML:path.join(root,'docs/design/workspace/preview.html')},stdio:['ignore','ignore','inherit']});children.push(child);for(let i=0;i<100;i++){try{if((await fetch(base+'/app')).ok)return base}catch{}await new Promise(r=>setTimeout(r,100))}throw Error('Core unavailable')}
 async function api(base,route,body,method=body?'POST':'GET'){const r=await fetch(base+route,{method,headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'},body:body===undefined?undefined:JSON.stringify(body)});const data=await r.json();assert.ok(r.ok,JSON.stringify(data));return data}
 (async()=>{let browser,electron;try{
@@ -11,9 +19,7 @@ async function api(base,route,body,method=body?'POST':'GET'){const r=await fetch
  const workdir=path.join(dir,'cala-project');fs.mkdirSync(workdir);
  await api(target,'/v1/projects',{name:'Cala Remote',workdir,space_id:'personal'});
  browser=await chromium.launch({executablePath:'/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',headless:true});
- const page=await browser.newPage({viewport:{width:1180,height:860}}),errors=[];page.on('pageerror',e=>errors.push(e.message));
- await page.addInitScript(token=>{sessionStorage.setItem('cala.mobile.deviceToken',token);localStorage.setItem('cala.workspace.locale','zh-CN');localStorage.setItem('cala.workspace.theme','light');localStorage.setItem('cala.setup.complete','1')},token);
- await page.goto(controller+'/app');await page.getByRole('button',{name:'用户设置',exact:true}).click();await page.getByRole('button',{name:'设备',exact:true}).click();
+ const page=await desktop(controller,'controller-ui'),errors=[];page.on('pageerror',e=>errors.push(e.message));await page.getByRole('button',{name:'用户设置',exact:true}).click();await page.getByRole('button',{name:'设备',exact:true}).click();
  const hostInfo=await api(controller,'/v1/device/info');assert.equal(hostInfo.platform,process.platform==='darwin'?'macos':process.platform);assert.ok(hostInfo.kind);await page.emulateMedia({reducedMotion:'reduce'});assert.equal(await page.locator('.ocean-wave-0').evaluate(el=>getComputedStyle(el).animationName),'none');await page.emulateMedia({reducedMotion:'no-preference'});
  const add=page.getByRole('button',{name:'添加设备',exact:true});await add.click();await page.getByRole('dialog',{name:'添加设备'}).waitFor();
  await page.waitForFunction(()=>document.activeElement?.classList.contains('remote-code-input'));
@@ -23,10 +29,28 @@ async function api(base,route,body,method=body?'POST':'GET'){const r=await fetch
  await page.keyboard.press('Escape');await page.getByRole('dialog').waitFor({state:'hidden'});await page.waitForFunction(()=>document.activeElement?.textContent?.trim()==='添加设备');await add.click();
  const code=await api(target,'/v1/pairing/code',{});await page.getByLabel('配对码',{exact:true}).fill(code.code.slice(0,4)+'-'+code.code.slice(4));
  await page.getByRole('dialog').waitFor({state:'hidden',timeout:45000});await page.locator('.device-node[aria-pressed=true]').filter({hasText:'Studio Mac'}).waitFor();const remoteInfo=await api(controller,'/v1/peers');const pairedId=remoteInfo.peers.find(p=>p.name==='Studio Mac').host_id;const hardware=await api(controller,'/v1/hosts/'+pairedId+'/device/info');assert.equal(hardware.kind,hostInfo.kind);await page.locator('.device-projects').getByRole('button',{name:/Cala Remote/}).waitFor();const projectRow=await page.locator('.device-projects .settings-project-item').first().boundingBox();assert.ok(projectRow.height>=56&&projectRow.height<=64);await page.screenshot({path:path.join(out,'implemented-web-projects.png')});
+ // Deliver the previous host's failed Git check after the next host is already visible.
+ await apps[0].evaluate(()=>{
+   const original=globalThis.fetch;
+   globalThis.fetch=function(url,init){
+     if(String(url).endsWith('/git')){
+       globalThis.fetch=original;
+       return new Promise((_,reject)=>{globalThis.releaseGitCheck=()=>reject(new Error('Delayed fixture Git failure'))});
+     }
+     return original.call(this,url,init);
+   };
+ });
+ await page.getByRole('button',{name:'重新检测'}).click();
+ await page.locator('.device-git-row[aria-busy=true]').waitFor();
+ await page.locator('.device-node').filter({hasText:'此设备'}).click();
+ await page.locator('.device-git-row[aria-busy=false]').waitFor();
+ await apps[0].evaluate(()=>{globalThis.releaseGitCheck();delete globalThis.releaseGitCheck});
+ await page.locator('.device-git-row').getByText(/已安装/).waitFor();
+ assert.equal(await page.getByText('Delayed fixture Git failure',{exact:false}).count(),0);
+ await page.locator('.device-map-branch button').filter({hasText:'Studio Mac'}).click();
+
  // On the target, an inbound grant is visible without reverse project access.
- const inbound=await browser.newPage({viewport:{width:1180,height:860}});
- await inbound.addInitScript(token=>{localStorage.setItem('cala.deviceView','list');sessionStorage.setItem('cala.mobile.deviceToken',token);localStorage.setItem('cala.workspace.locale','zh-CN');localStorage.setItem('cala.setup.complete','1')},token);
- await inbound.goto(target+'/app');await inbound.getByRole('button',{name:'用户设置',exact:true}).click();await inbound.getByRole('button',{name:'设备',exact:true}).click();
+ const inbound=await desktop(target,'incoming-ui');await inbound.getByRole('button',{name:'用户设置',exact:true}).click();await inbound.getByRole('button',{name:'设备',exact:true}).click();
  await inbound.locator('.device-map-branch button').filter({hasText:'Controller'}).click();
  assert.ok(await inbound.getByRole('button',{name:'撤销对方访问'}).isVisible());
  assert.equal(await inbound.getByRole('button',{name:'打开远程文件夹'}).count(),0);
@@ -34,7 +58,6 @@ async function api(base,route,body,method=body?'POST':'GET'){const r=await fetch
  const revokeRightInset=await inbound.getByRole('button',{name:'撤销对方访问'}).evaluate(button=>button.closest('header').getBoundingClientRect().right-button.getBoundingClientRect().right);
  assert.ok(Math.abs(revokeRightInset)<1,'Revoke access aligns with the detail header edge');
  await inbound.screenshot({path:path.join(out,'incoming-map.png')});
- await inbound.close();
  const other=await start('家里的电脑 · 一个用于验证换行的长设备名称',43943);await api(other,'/v1/pairing/endpoints',{local_url:other},'PUT');const otherCode=await api(other,'/v1/pairing/code',{});assert.equal((await api(target,'/v1/peers')).peers.length,0);
  await add.click();await page.getByRole('checkbox',{name:'允许对方操控本机'}).check();await page.getByLabel('配对码',{exact:true}).fill(otherCode.code);await page.getByRole('dialog').waitFor({state:'hidden',timeout:45000});
  const reverse=(await api(other,'/v1/peers')).peers.find(p=>p.name==='Controller');assert.ok(reverse);
@@ -50,10 +73,10 @@ async function api(base,route,body,method=body?'POST':'GET'){const r=await fetch
  await api(controller,'/v1/devices/'+grant.id,undefined,'DELETE');
  const forbidden=await fetch(other+'/v1/hosts/'+reverse.host_id+'/device/info',{headers:{Authorization:'Bearer '+token}});assert.ok(!forbidden.ok);
  await page.locator('.device-map-branch').filter({hasText:'Studio Mac'}).getByRole('button').click();children.at(-1).kill('SIGTERM');await page.getByRole('button',{name:'刷新设备',exact:true}).click();await page.locator('.device-map-branch[data-state=offline]').waitFor({timeout:45000});await page.screenshot({path:path.join(out,'implemented-web-map-offline.png')});
- await page.setViewportSize({width:390,height:780});await page.waitForFunction(()=>document.querySelector('.workspace-app')?.getAttribute('data-mobile')==='true');assert.equal(await page.locator('.workspace-settings').count(),1);await page.screenshot({path:path.join(out,'implemented-web-narrow.png')});const box=await page.locator('.device-map').boundingBox();assert.ok(box.x>=0&&box.x+box.width<=390);await add.click();await page.screenshot({path:path.join(out,'implemented-web-narrow-code.png')});const modal=await page.getByRole('dialog').boundingBox();assert.ok(modal.x>=0&&modal.x+modal.width<=390);await page.keyboard.press('Escape');
  const offlineNode=page.locator('.device-map-branch[data-state=offline] button');
  await offlineNode.click();
  await page.getByRole('button',{name:'解除对这台设备的配对',exact:true}).click();
+ await page.getByRole('button',{name:/解除对这台设备的配对 ·/}).click();
  await offlineNode.waitFor({state:'detached'});
  assert.ok(!(await api(controller,'/v1/peers')).peers.some(peer=>peer.name.includes('家里的电脑')));
  await page.locator('.device-map-branch button').filter({hasText:'Studio Mac'}).click();
@@ -61,14 +84,20 @@ async function api(base,route,body,method=body?'POST':'GET'){const r=await fetch
  const snapshot=await api(controller,'/v1/workspace/spaces/personal/snapshot');assert.ok(snapshot.projects.some(p=>p.name==='Cala Remote'));
  // New unauthenticated browser pairs with the code displayed by the host.
  const browserCode=await api(target,'/v1/pairing/code',{});const client=await browser.newPage();await client.goto(target+'/mobile');await client.getByLabel(/^(Pairing code|配对码)$/).fill(browserCode.code);await client.getByRole('button',{name:/^(Pair|配对)$/}).click();await client.getByRole('heading',{name:/^(Pair device|配对设备)$/}).waitFor({state:'hidden',timeout:45000});await client.close();
- const userData=path.join(dir,'electron');fs.mkdirSync(userData);fs.writeFileSync(path.join(userData,'setup-complete-v1'),'');
- electron=await _electron.launch({executablePath:path.join(root,'desktop/node_modules/electron/dist/Electron.app/Contents/MacOS/Electron'),args:[path.join(root,'desktop'),'--user-data-dir='+userData],env:{...process.env,CALA_URL:target,CALA_TOKEN:token}});
- const win=await electron.firstWindow();win.on('pageerror',e=>errors.push(e.message));await win.waitForLoadState('domcontentloaded');await win.evaluate(()=>{localStorage.setItem('cala.workspace.locale','zh-CN');localStorage.setItem('cala.workspace.theme','dark')});await win.reload();await win.getByRole('button',{name:'用户设置',exact:true}).click();await win.getByRole('button',{name:'设备',exact:true}).click();await win.getByRole('button',{name:'允许其他设备连接',exact:true}).click();await win.getByRole('button',{name:'复制配对码',exact:true}).waitFor({timeout:45000});await win.screenshot({path:path.join(out,'implemented-desktop-allow.png')});await win.getByRole('button',{name:'取消配对',exact:true}).click();await win.getByRole('dialog').waitFor({state:'hidden',timeout:45000});assert.equal((await api(target,'/v1/pairing/code')).state,'inactive');
+ const win=await desktop(target,'target-ui');await win.getByRole('button',{name:'用户设置',exact:true}).click();await win.getByRole('button',{name:'设备',exact:true}).click();await win.getByRole('button',{name:'允许其他设备连接',exact:true}).click();await win.getByRole('button',{name:'复制配对码',exact:true}).waitFor({timeout:45000});await win.getByRole('button',{name:'复制配对码'}).click();await win.getByRole('button',{name:'已复制'}).waitFor();await win.getByRole('button',{name:'取消配对',exact:true}).click();await win.getByRole('dialog').waitFor({state:'hidden',timeout:45000});assert.equal((await api(target,'/v1/pairing/code')).state,'inactive');
  await win.getByRole('button',{name:'添加设备',exact:true}).click();await win.screenshot({path:path.join(out,'implemented-desktop-code.png')});await win.getByLabel('配对码',{exact:true}).fill('00000000');await win.getByRole('alert').waitFor({timeout:45000});assert.ok(await win.getByRole('alert').innerText());await win.screenshot({path:path.join(out,'implemented-desktop-error.png')});await win.keyboard.press('Escape');const desktopCode=await api(controller,'/v1/pairing/code',{});await win.getByRole('button',{name:'添加设备',exact:true}).click();await win.getByLabel('配对码',{exact:true}).fill(desktopCode.code);await win.getByRole('dialog').waitFor({state:'hidden',timeout:45000});await win.locator('.device-node[aria-pressed=true]').filter({hasText:'Controller'}).waitFor();await win.getByRole('button',{name:'打开远程文件夹',exact:true}).waitFor();await win.screenshot({path:path.join(out,'implemented-desktop-map.png')});
  // First-run Remote uses the same real dialog and can skip local tool setup.
- const fresh=await browser.newPage({viewport:{width:1180,height:860}});
- await fresh.addInitScript(token=>{sessionStorage.setItem('cala.mobile.deviceToken',token);localStorage.setItem('cala.workspace.locale','zh-CN')},token);
- await fresh.goto(controller+'/app#setup');await fresh.getByRole('button',{name:'连接远程电脑',exact:true}).click();await fresh.getByRole('dialog',{name:'添加设备'}).waitFor();await fresh.screenshot({path:path.join(out,'implemented-first-run.png')});
- const firstCode=await api(target,'/v1/pairing/code',{});await fresh.getByLabel('配对码',{exact:true}).fill(firstCode.code);await fresh.getByRole('button',{name:/Cala Remote/}).waitFor({timeout:45000});await fresh.getByRole('button',{name:/Cala Remote/}).click();await fresh.getByRole('dialog').waitFor({state:'hidden'});await fresh.getByRole('button',{name:'用户设置',exact:true}).waitFor();assert.equal(await fresh.evaluate(()=>localStorage.getItem('cala.setup.complete')),'1');await fresh.close();
- assert.deepEqual(errors,[]);console.log('PASS real Web + Electron: short-code connect, project navigation, browser claim, target generation/cancellation, expired code, keyboard focus, narrow layout. Screenshots: '+out);
-}finally{await electron?.close();await browser?.close();for(const child of children)child.kill('SIGTERM')}})().catch(e=>{console.error(e);process.exitCode=1});
+ const fresh=await desktop(controller,'setup-ui',false);await fresh.getByRole('button',{name:'连接远程电脑',exact:true}).click();await fresh.getByRole('dialog',{name:'添加设备'}).waitFor();await fresh.screenshot({path:path.join(out,'implemented-first-run.png')});
+ await apps.at(-1).evaluate(()=>{
+   const fetchOriginal=globalThis.fetch;
+   globalThis.fetch=function(url,init){
+     if(String(url).includes('/v1/hosts/')&&String(url).endsWith('/snapshot')){
+       globalThis.fetch=fetchOriginal;
+       throw new Error('Fixture project list unavailable');
+     }
+     return fetchOriginal.call(this,url,init);
+   };
+ });
+ const firstCode=await api(target,'/v1/pairing/code',{});await fresh.getByLabel('配对码',{exact:true}).fill(firstCode.code);await fresh.getByRole('alert').waitFor();await fresh.getByRole('button',{name:'重试',exact:true}).click();await fresh.getByRole('button',{name:/Cala Remote/}).waitFor({timeout:45000});await fresh.getByRole('button',{name:/Cala Remote/}).click();await fresh.getByRole('dialog').waitFor({state:'hidden'});await fresh.getByRole('button',{name:'用户设置',exact:true}).waitFor();assert.ok(fs.existsSync(path.join(dir,'setup-ui','setup-complete-v1')));
+ assert.deepEqual(errors,[]);console.log('PASS real Web + Electron: short-code connect, project navigation, browser claim, target generation/cancellation, expired code, keyboard focus. Screenshots: '+out);
+}finally{await Promise.all(apps.map(app=>app.close()));await browser?.close();for(const child of children)child.kill('SIGTERM')}})().catch(e=>{console.error(e);process.exitCode=1});

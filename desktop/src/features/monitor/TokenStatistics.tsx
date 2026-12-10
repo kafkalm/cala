@@ -11,13 +11,14 @@ export function TokenStatistics({api,space,scope,projects,onScope,back,zh}:{api:
   const [year,setYear]=useState(currentYear),[revision,setRevision]=useState(0);
   const [result,setResult]=useState<{key:string;report:ActivityReport}>();
   const [groupBy,setGroupBy]=useState<GroupBy>('none');
-  const [error,setError]=useState(''),[loading,setLoading]=useState(true),[table,setTable]=useState(false);
+  const [error,setError]=useState(''),[refreshing,setLoading]=useState(true),[table,setTable]=useState(false);
   const boundaries=useMemo(()=>yearBoundaries(year),[year]);
   const today=new Date(now.getFullYear(),now.getMonth(),now.getDate()).getTime();
   const [selected,setSelected]=useState(today),[focused,setFocused]=useState(today);
   const grid=useRef<HTMLDivElement>(null),heading=useRef<HTMLHeadingElement>(null);
   const key=JSON.stringify([space,scope,year,groupBy]);
   const report=result?.key===key?result.report:undefined;
+  const loading=refreshing&&!report;
   const devices=report?.devices;
   const days=report?.days||boundaries.slice(0,-1).map((from_ms,i)=>({from_ms,to_ms:boundaries[i+1],total_tokens:null,complete:false,turns:0}));
   const elapsed=days.filter(day=>day.from_ms<=today);
@@ -30,7 +31,7 @@ export function TokenStatistics({api,space,scope,projects,onScope,back,zh}:{api:
   useEffect(()=>{heading.current?.focus()},[]);
   useEffect(()=>{
     let active=true;setLoading(true);setError('');
-    void readTokenActivity(api,space,scope,boundaries,groupBy).then(report=>{if(active)setResult({key,report})}).catch(error=>{if(active){setError(String(error));setResult(undefined)}}).finally(()=>{if(active)setLoading(false)});
+    void readTokenActivity(api,space,scope,boundaries,groupBy).then(report=>{if(active)setResult({key,report})}).catch(error=>{if(active)setError(String(error))}).finally(()=>{if(active)setLoading(false)});
     return ()=>{active=false};
   },[api,space,scope,boundaries,revision,groupBy]);
   useEffect(()=>{
@@ -87,7 +88,7 @@ export function TokenStatistics({api,space,scope,projects,onScope,back,zh}:{api:
       <div className="token-year"><button aria-label={tr('Previous year','上一年')} onClick={()=>setYear(year-1)}><ChevronLeft size={15}/></button>
       <ChoicePicker hideLabel label={tr('Year','年份')} value={String(year)} onChange={value=>setYear(Number(value))} items={Array.from({length:Math.max(6,currentYear-year+1)},(_,i)=>({value:String(currentYear-i),label:String(currentYear-i)}))}/>
       <button aria-label={tr('Next year','下一年')} disabled={year>=currentYear} onClick={()=>setYear(year+1)}><ChevronRight size={15}/></button></div>
-      <button className="settings-button token-refresh" disabled={loading} onClick={()=>setRevision(value=>value+1)} aria-label={tr('Refresh statistics','刷新统计')}><RefreshCw size={15}/></button></div>
+      <button className="settings-button token-refresh" disabled={refreshing} onClick={()=>setRevision(value=>value+1)} aria-label={tr('Refresh statistics','刷新统计')}><RefreshCw size={15}/></button></div>
     </header>
     <div className="token-content" aria-busy={loading}>
       <dl className="token-summary">{[[tr('Total tokens','累计 Token'),total],[tr('Active days','活跃天数'),activeDays],[tr('Peak day','单日峰值'),peak]].map(([label,value])=><div key={label}><dt>{label}</dt><dd title={number(value as number|null)}>{loading?<span className="token-skeleton"/>:value==null?'—':compact.format(value as number)}{!loading&&!complete&&value!=null&&<span className="token-partial" title={tr('Partial statistics','统计不完整')}>*</span>}</dd></div>)}</dl>
@@ -105,7 +106,7 @@ export function TokenStatistics({api,space,scope,projects,onScope,back,zh}:{api:
                   if(!item)return <span role="gridcell" key={week}/>;
                   const future=item.from_ms>today,selected=item.from_ms===day?.from_ms;
                   const label=dateLabel(item.from_ms)+' · '+number(item.total_tokens)+' tokens · '+status(item.complete);
-                  return <div role="gridcell" aria-selected={selected} key={week}><Tooltip.Root><Tooltip.Trigger render={<button type="button"/>} className="token-day" data-day={item.from_ms} data-level={loading?'loading':level(item.total_tokens)} data-partial={!loading&&!future&&!item.complete} data-selected={selected} data-future={future} disabled={future||loading||!!error} tabIndex={item.from_ms===focused?0:-1} aria-label={label} onFocus={()=>setFocused(item.from_ms)} onClick={()=>setSelected(item.from_ms)}/><Tooltip.Portal container={document.querySelector('.workspace-app')}><Tooltip.Positioner sideOffset={8} data-slot="token-tooltip-positioner"><Tooltip.Popup className="token-tooltip">{dateLabel(item.from_ms)}<strong>{number(item.total_tokens)} tokens</strong>{!item.complete&&<span>{tr('Partial','部分统计')}</span>}</Tooltip.Popup></Tooltip.Positioner></Tooltip.Portal></Tooltip.Root></div>;
+                  return <div role="gridcell" aria-selected={selected} key={week}><Tooltip.Root><Tooltip.Trigger render={<button type="button"/>} className="token-day" data-day={item.from_ms} data-level={loading?'loading':level(item.total_tokens)} data-partial={!loading&&!future&&!item.complete} data-selected={selected} data-future={future} disabled={future||loading||(!report&&!!error)} tabIndex={item.from_ms===focused?0:-1} aria-label={label} onFocus={()=>setFocused(item.from_ms)} onClick={()=>setSelected(item.from_ms)}/><Tooltip.Portal container={document.querySelector('.workspace-app')}><Tooltip.Positioner sideOffset={8} data-slot="token-tooltip-positioner"><Tooltip.Popup className="token-tooltip">{dateLabel(item.from_ms)}<strong>{number(item.total_tokens)} tokens</strong>{!item.complete&&<span>{tr('Partial','部分统计')}</span>}</Tooltip.Popup></Tooltip.Positioner></Tooltip.Portal></Tooltip.Root></div>;
                 })}
               </div>)}
             </div></Tooltip.Provider>
@@ -127,7 +128,7 @@ export function TokenStatistics({api,space,scope,projects,onScope,back,zh}:{api:
           })}</div>}
         </section>
       </section>
-      {unavailable>0&&<div className="token-unavailable" role="status"><span>{unavailable} {tr('device(s) unavailable','台设备不可用')}</span><button className="settings-button" disabled={loading} onClick={()=>setRevision(value=>value+1)}>{tr('Retry','重试')}</button></div>}
+      {unavailable>0&&<div className="token-unavailable" role="status"><span>{unavailable} {tr('device(s) unavailable','台设备不可用')}</span><button className="settings-button" disabled={refreshing} onClick={()=>setRevision(value=>value+1)}>{tr('Retry','重试')}</button></div>}
     </div>
   </main>;
 }

@@ -6,21 +6,46 @@ export type Radar={running:boolean;auto_start:boolean;sources:{id:string;kind:st
 export function useDebounced(value:string){const [settled,setSettled]=useState(value);useEffect(()=>{const timer=setTimeout(()=>setSettled(value.trim()),300);return()=>clearTimeout(timer)},[value]);return settled}
 // One in-flight page per query. Switching query discards late IPC responses.
 export function useRadarPages<T extends {cursor:number}>(api:WorkspaceApi,op:string,args:object,field:'findings'|'evidence',revision=0){
- const key=JSON.stringify(args),requestKey=JSON.stringify([key,revision]),apiRef=useRef(api);apiRef.current=api;
+ const key=JSON.stringify(args),apiRef=useRef(api);apiRef.current=api;
  const [loadedKey,setLoadedKey]=useState('');
  const [items,setItems]=useState<T[]>([]),[counts,setCounts]=useState<Record<string,number>>({}),[busy,setBusy]=useState(true),[error,setError]=useState(''),[more,setMore]=useState(true);
- const state=useRef({generation:0,loading:false,cursor:undefined as number|undefined,more:true});
+ const state=useRef({key:'',loading:false,cursor:undefined as number|undefined,more:true,loaded:0,refreshCount:0});
  const load=useCallback(async()=>{
-  const current=state.current;if(current.loading||!current.more)return;
-  current.loading=true;setBusy(true);setError('');
-  try{const result=await apiRef.current<any>(op,{...JSON.parse(key),before:current.cursor,limit:40});
-   if(state.current!==current)return;
-   setItems(old=>{const seen=new Set(old.map(r=>r.cursor));return [...old,...result[field].filter((r:T)=>!seen.has(r.cursor))]});
-   setLoadedKey(requestKey);
-   if(result.counts)setCounts(result.counts);
-   current.cursor=result.next_cursor??undefined;current.more=result.next_cursor!=null;setMore(current.more);
-  }catch(e){if(state.current===current)setError(String(e))}finally{if(state.current===current){current.loading=false;setBusy(false)}}
- },[key,op,field,requestKey]);
- useEffect(()=>{state.current={generation:state.current.generation+1,loading:false,cursor:undefined,more:true};setItems([]);setCounts({});setMore(true);void load();return()=>{state.current={...state.current,generation:state.current.generation+1}}},[load]);
- return {items:loadedKey===requestKey?items:[],counts,busy:loadedKey!==requestKey&&!error||busy,error,more,load,ready:loadedKey===requestKey};
+   const current=state.current;
+   if(current.loading||!current.more)return;
+   current.loading=true;setBusy(true);setError('');
+   try{
+     const fresh=current.cursor===undefined;
+     const rows:T[]=[];
+     let cursor=current.cursor,totals:Record<string,number>|undefined;
+     do{
+       const result=await apiRef.current<any>(op,{...JSON.parse(key),before:cursor,limit:40});
+       if(state.current!==current)return;
+       rows.push(...result[field]);
+       totals=result.counts;
+       cursor=result.next_cursor??undefined;
+     }while(cursor!==undefined&&rows.length<current.refreshCount);
+     setItems(old=>{
+       if(fresh)return rows;
+       const seen=new Set(old.map(row=>row.cursor));
+       return [...old,...rows.filter(row=>!seen.has(row.cursor))];
+     });
+     setLoadedKey(key);
+     if(totals)setCounts(totals);
+     current.loaded=(fresh?0:current.loaded)+rows.length;
+     current.refreshCount=0;
+     current.cursor=cursor;current.more=cursor!==undefined;setMore(current.more);
+   }catch(e){if(state.current===current)setError(String(e))}
+   finally{if(state.current===current){current.loading=false;setBusy(false)}}
+ },[key,op,field]);
+ useEffect(()=>{
+   const previous=state.current;
+   const refreshCount=previous.key===key?previous.loaded:0;
+   state.current={key,loading:false,cursor:undefined,more:true,loaded:refreshCount,refreshCount};
+   if(!refreshCount){setItems([]);setCounts({});setMore(true)}
+   void load();
+   return()=>{state.current={...state.current}};
+ },[key,revision,load]);
+ const ready=loadedKey===key;
+ return {items:ready?items:[],counts:ready?counts:{},busy:!ready&&!error||busy,error,more,load,ready};
 }

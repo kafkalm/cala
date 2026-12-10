@@ -14,7 +14,7 @@ type Props={
 };
 
 export function GoTo({compact=false,expanded=compact,initialProject='ALL',onExpand,space,projects,items,zh,close,open,create,start,settings,unavailable}:Props){
-  const [query,setQuery]=useState(''),[project,setProject]=useState(initialProject),[kind,setKind]=useState('all'),[index,setIndex]=useState(0);
+  const [query,setQuery]=useState(''),[project,setProject]=useState(initialProject),[kind,setKind]=useState('all'),[activeKey,setActiveKey]=useState('');
   const [busy,setBusy]=useState(false),[error,setError]=useState('');
   const starting=useRef(false),compositionEnd=useRef(-Infinity);
   const inputRef=useRef<HTMLInputElement>(null),anchor=useRef<HTMLLabelElement>(null),projectControl=useRef<HTMLDivElement>(null);
@@ -39,12 +39,14 @@ export function GoTo({compact=false,expanded=compact,initialProject='ALL',onExpa
     ?(zh?'创建 Topic':'Create Topic'):(zh?'选择项目以创建 Topic':'Choose a project to create a Topic');
   const quickDetail=destination&&!busy?(quickIndex>0?'“'+text+'”':(zh?'于 ':'in ')+destination.name):'';
   const count=command?actions.length:results.length+Number(quick);
-  const active=Math.min(index,Math.max(0,count-1));
+  const optionKeys=command?actions.map(action=>action.label):results.map(key);
+  if(quick)optionKeys.splice(quickIndex,0,'quick');
+  const active=Math.max(0,optionKeys.indexOf(activeKey));
   useLayoutEffect(()=>{if(expanded&&!compact)inputRef.current?.focus({preventScroll:true})},[expanded,compact]);
-  useEffect(()=>{setProject(initialProject);setIndex(0)},[initialProject]);
+  useEffect(()=>{setProject(initialProject);setActiveKey('')},[initialProject]);
   useEffect(()=>{if(expanded&&active>0)document.getElementById(id+'-'+active)?.scrollIntoView({block:'nearest'})},[active,id,expanded]);
 
-  function updateQuery(value:string){setQuery(value);setIndex(0);setError('')}
+  function updateQuery(value:string){setQuery(value);setActiveKey('');setError('')}
   function dismiss(){
     if(starting.current)return;
     if(!error){updateQuery('');setProject(initialProject);setKind('all')}
@@ -77,7 +79,7 @@ export function GoTo({compact=false,expanded=compact,initialProject='ALL',onExpa
     if(e.key==='Escape'&&!compact){e.preventDefault();e.stopPropagation();dismiss();return}
     if(e.key==='ArrowDown'||e.key==='ArrowUp'){
       e.preventDefault();
-      if(!starting.current)setIndex((active+(e.key==='ArrowDown'?1:-1)+count)%Math.max(1,count));
+      if(!starting.current)setActiveKey(optionKeys[(active+(e.key==='ArrowDown'?1:-1)+count)%Math.max(1,count)]||'');
     }else if(e.key==='Enter'){e.preventDefault();if(!e.repeat)activate()}
   }
 
@@ -94,10 +96,10 @@ export function GoTo({compact=false,expanded=compact,initialProject='ALL',onExpa
   </button>;
   const panel=expanded&&<div className="goto-body">
     <div className="goto-scope"><span><Layers size={14}/><span>{space.name}</span></span>{!compact&&<i aria-hidden="true">/</i>}<div ref={projectControl} className="goto-project-control"><ChoicePicker label={zh?'项目':'Project'} hideLabel value={project} disabled={busy} finalFocus={compact?undefined:inputRef}
-      onChange={value=>{setProject(value);setIndex(0);setError('')}}
+      onChange={value=>{setProject(value);setActiveKey('');setError('')}}
       items={[{value:'ALL',label:zh?'全部项目':'All projects'},...projects.map(p=>({value:p.id,label:p.name}))]}/></div>
       {compact&&<button className="duo-close" aria-label={zh?'关闭':'Close'} onClick={close}><X size={18}/></button>}</div>
-    {!compact&&!command&&!quick&&<div className="goto-filters" aria-label={zh?'类型':'Type'}>{Object.entries(names).map(([value,label])=><button key={value} aria-pressed={kind===value} onClick={()=>{setKind(value);setIndex(0);inputRef.current?.focus()}}>{label}</button>)}</div>}
+    {!compact&&!command&&!quick&&<div className="goto-filters" aria-label={zh?'类型':'Type'}>{Object.entries(names).map(([value,label])=><button key={value} aria-pressed={kind===value} onClick={()=>{setKind(value);setActiveKey('');inputRef.current?.focus()}}>{label}</button>)}</div>}
     <div className="goto-results" id={id} role="listbox" aria-label={zh?'结果':'Results'} aria-busy={busy}>
       {quickIndex===0&&quickOption}
       {(compact||!term)&&(!quick||results.length>0)&&<p role="presentation" className="goto-section">{command?(zh?'操作':'Actions'):term?(zh?'结果':'Results'):(zh?'最近访问':'Recent')}</p>}

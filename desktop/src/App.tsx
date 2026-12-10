@@ -7,14 +7,19 @@ import {mobileDeviceToken,mobileHost,mobileHostPage} from './api/mobileHost';
 
 const needsConnection=!window.calaSpaces;
 if(needsConnection)window.calaSpaces=mobileHost;
+// Setup configures a desktop workspace. Paired mobile clients open the workspace directly.
+const mobileBrowser=/Mobi|Android|iPad/i.test(navigator.userAgent)
+  || (navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1)
+  || new URLSearchParams(location.search).get('layout')==='mobile';
+const desktopSetup=!mobileHostPage&&(!needsConnection||!mobileBrowser);
 
 export default function App() {
   const [setup,setSetup]=useState<SetupStatus|null>(null);
   const [connected,setConnected]=useState(()=>!needsConnection||Boolean(mobileDeviceToken()));
-  const [checking,setChecking]=useState(connected&&!mobileHostPage);
+  const [checking,setChecking]=useState(connected&&desktopSetup);
   const [error,setError]=useState('');
   useEffect(()=>{
-    if(!connected||mobileHostPage){setChecking(false);return;}
+    if(!connected||!desktopSetup){setChecking(false);return;}
     let active=true;
     const open=()=>{void setupStatus().then(s=>{if(active)setSetup(s)}).catch(e=>{if(active)setError(String(e))})};
     setChecking(true);setError('');

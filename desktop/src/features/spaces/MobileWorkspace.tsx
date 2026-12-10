@@ -9,7 +9,7 @@ import type {Appearance} from '../../useAppearance';
 import type {PendingTask} from '../monitor/WorkspaceMonitor';
 
 export type MobileTab='attention'|'projects';
-type Project={id:string;name:string;attention:number;working:number};
+type Project={id:string;icon?:string|null;name:string;attention:number;working:number};
 export type MobilePending=PendingTask & {project:string;requestTitle?:string;requestId?:string};
 
 export function MobileWorkspaceHeader({appearance,space,spaces,select,project,projects,openProject,back,settings,projectActions,navigation}:{
@@ -23,7 +23,7 @@ export function MobileWorkspaceHeader({appearance,space,spaces,select,project,pr
       <h1 className="sr-only">{project.name}</h1>
       <button className="mobile-icon mobile-project-back" aria-label={zh?'返回项目':'Back to projects'} onClick={back}><ChevronLeft size={22}/></button>
       <ChoicePicker hideLabel label={zh?'切换项目':'Switch project'} value={project.id} onChange={openProject}
-        items={projects.map(p=>({value:p.id,label:p.name,icon:<Folder size={16}/>}))}/>
+        items={projects.map(p=>({value:p.id,label:p.name,icon:p.icon?<span aria-hidden="true">{p.icon}</span>:<Folder size={16}/>}))}/>
     </> : <>
       <CalaWordmark/>
       <ChoicePicker hideLabel label="Space" value={space} onChange={select}
@@ -41,7 +41,7 @@ export function MobileProjects({projects,open,appearance,hidden,loading}:{
     <h1 id="mobile-projects-title">{zh?'项目':'Projects'}</h1>
     {loading?<p role="status">{appearance.t('spaceLoading')}</p>:projects.length===0?<p>{zh?'此 Space 没有项目':'No projects in this Space'}</p>:
       <ul>{projects.map(project=><li key={project.id} data-reading-id={project.id}><button className="mobile-card mobile-project" onClick={()=>open(project.id)}>
-        <span className="mobile-project-icon"><Folder size={19}/></span><strong>{project.name}</strong>
+        <span className="mobile-project-icon" aria-hidden="true">{project.icon||<Folder size={19}/>}</span><strong>{project.name}</strong>
         <span className="mobile-project-stats">
           <span data-tone="attention"><Diamond size={14}/><span className="sr-only">{appearance.t('boardNeedsYou')} </span>{project.attention}</span>
           <span data-tone="working"><Activity size={14}/><span className="sr-only">{appearance.t('boardWorking')} </span>{project.working}</span>

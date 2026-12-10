@@ -67,6 +67,10 @@ export function ProjectNavigation({ drawer=false,openUserSettings,openProjectSet
     const groups = newGroup ? [...organization.groups, newGroup] : organization.groups;
     save({groups, styles:{...organization.styles, [project]:{icon:iconOf(project), group:destination}}});
     if (destination) setOpenGroups(open => ({...open, [destination]:true}));
+    requestAnimationFrame(()=>{
+      const rows=document.querySelectorAll<HTMLButtonElement>('[data-project-nav="'+CSS.escape(project)+'"]');
+      Array.from(rows).find(row=>row.getClientRects().length)?.focus();
+    });
     const group = groups.find(g => g.id === destination);
     const message = group ? t('movedToGroup', {name:group.icon + ' ' + group.name}) : t('movedOut');
     setNotice(undo ? null : {project, previous, message});

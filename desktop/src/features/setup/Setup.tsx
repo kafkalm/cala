@@ -27,11 +27,12 @@ export function Setup({initial,complete}:{initial:SetupStatus;complete:()=>void}
  const title=useRef<HTMLHeadingElement>(null),alive=useRef(true),checking=useRef(false);
  useEffect(()=>{alive.current=true;return()=>{alive.current=false}},[]);
  useEffect(()=>{title.current?.focus();setNotice('')},[step]);
+ const localOperations=useRef(new Map<string,NonNullable<Agent['operation']>>());
  const inspect=useCallback(async()=>{
   if(checking.current)return;checking.current=true;
   setLoading(true);setError('');
   try{
-   {const [g,a,p]=await Promise.allSettled([api<{installed:boolean;platform:string}>('gitStatus'),api<{agents:Agent[]}>('agentInstallations'),api<{providers:ModelProvider[]}>('providers')]);if(alive.current){if(g.status==='fulfilled')setGit(g.value);if(a.status==='fulfilled')setAgents(a.value.agents);if(p.status==='fulfilled')setProviders(p.value.providers);const failed=[g,a,p].find(r=>r.status==='rejected');if(failed?.status==='rejected')setError(String(failed.reason));}}
+   {const [g,a,p]=await Promise.allSettled([api<{installed:boolean;platform:string}>('gitStatus'),api<{agents:Agent[]}>('agentInstallations'),api<{providers:ModelProvider[]}>('providers')]);if(alive.current){if(g.status==='fulfilled')setGit(g.value);if(a.status==='fulfilled')setAgents(a.value.agents.map(agent=>{const local=localOperations.current.get(agent.id);if(!local||agent.installed)return agent;return {...agent,operation:local}}));if(p.status==='fulfilled')setProviders(p.value.providers);const failed=[g,a,p].find(r=>r.status==='rejected');if(failed?.status==='rejected')setError(String(failed.reason));}}
    const s=await setupStatus();if(alive.current)setNative(s);
   }catch(e){if(alive.current)setError(String(e))}finally{checking.current=false;if(alive.current)setLoading(false)}
  },[initial.local]);
@@ -47,15 +48,16 @@ export function Setup({initial,complete}:{initial:SetupStatus;complete:()=>void}
  }
  async function installAgent(agent:Agent){
   setError('');setNotice('');
+  localOperations.current.set(agent.id,{status:'running'});
   setAgents(rows=>rows.map(a=>a.id===agent.id?{...a,operation:{status:'running'}}:a));
-  try{await api('installAgent',{agent:agent.id});await inspect()}catch(e){if(alive.current){setError(String(e));setAgents(rows=>rows.map(a=>a.id===agent.id?{...a,operation:{status:'failed',error:String(e)}}:a));}}
+  try{await api('installAgent',{agent:agent.id});localOperations.current.delete(agent.id);await inspect()}catch(e){localOperations.current.set(agent.id,{status:'failed',error:String(e)});if(alive.current){setAgents(rows=>rows.map(a=>a.id===agent.id?{...a,operation:{status:'failed',error:String(e)}}:a));}}
  }
  const pending=agents.filter(a=>selected.includes(a.id)&&!a.installed&&a.installable&&a.operation?.status!=='running');
  const steps=[t('工具与 Agent','Tools & agents'),t('模型来源','Model sources'),...(native.systemActions?[t('桌面权限','Desktop permissions')]:[])];
  const link=(url:string,label:string)=><a href={url} target="_blank" rel="noreferrer">{label}<ExternalLink size={12}/></a>;
  async function finish(){setBusy('complete');try{await setupAction('complete');complete()}catch(e){setError(String(e));setBusy('')}}
  return <main className="setup-page" data-theme={darkMode?'dark':'light'}>
-  <div className="setup-window" style={{backgroundImage:`url("${window.CalaSetupImage}")`}}>
+  <div className="setup-layout" style={{backgroundImage:`url("${window.CalaSetupImage}")`}}>
    <aside className="setup-aside">
     <div className="setup-brand"><CalaWordmark/><p>{t('设置工作区','Set up your workspace')}</p></div>
     <nav className="setup-steps" aria-label={t('配置步骤','Setup progress')}>{steps.map((label,i)=><button key={label} type="button" aria-current={step===i?'step':undefined} onClick={()=>setStep(i)}><span className="setup-step-number">{step>i?<Check size={15}/>:i+1}</span><span>{label}{i===2&&<small>{t('可选','Optional')}</small>}</span></button>)}</nav>
@@ -87,7 +89,7 @@ export function Setup({initial,complete}:{initial:SetupStatus;complete:()=>void}
     {error&&<div className="setup-error" role="alert">{error}<button onClick={()=>void inspect()}>{t('重新检测','Check again')}</button></div>}
     {notice&&<p className="setup-notice" role="status">{notice}</p>}
     </div>
-    <footer>{step>0?<button className="setup-back" onClick={()=>setStep(step-1)}><ArrowLeft size={15}/>{t('上一步','Back')}</button>:<button className="setup-back" onClick={()=>setRemote(true)}><Monitor size={15}/>{t('连接远程电脑','Connect a remote computer')}</button>}<button className="setup-primary" disabled={busy==='complete'} onClick={()=>step<steps.length-1?setStep(step+1):void finish()}>{step<steps.length-1?t('继续','Continue'):t('进入工作区','Enter workspace')}<ArrowRight size={16}/></button></footer>
+    <footer>{step>0?<button className="setup-back" onClick={()=>setStep(step-1)}><ArrowLeft size={15}/>{t('上一步','Back')}</button>:native.systemActions&&<button className="setup-back" onClick={()=>setRemote(true)}><Monitor size={15}/>{t('连接远程电脑','Connect a remote computer')}</button>}<button className="setup-primary" disabled={busy==='complete'} onClick={()=>step<steps.length-1?setStep(step+1):void finish()}>{step<steps.length-1?t('继续','Continue'):t('进入工作区','Enter workspace')}<ArrowRight size={16}/></button></footer>
    </section>
   </div>
  </main>;

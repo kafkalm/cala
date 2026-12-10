@@ -3,7 +3,7 @@ import {rememberPosition,restorePosition,savedPosition,type ReadingPosition} fro
 import {nativeMobile} from '../../api/mobileHost';
 import {projectSnapshot,readWorkspace,saveWorkspace,scopedKey} from '../../api/mobileCache';
 import {GoTo,type Destination} from '../navigation/GoTo';
-import {TopicActions,TopicArchive,BoardContext} from '../topics/TopicActions';
+import {TopicActions,TopicArchive,BoardContext,ArchiveReceipt} from '../topics/TopicActions';
 import {CreationAttachments,useCreationAttachments} from '../topics/CreationAttachments';
 import {RadarPage} from '../projects/RadarPage';
 import {workspaceKey,workspaceRef} from '../../api/workspaceSnapshot';
@@ -14,6 +14,7 @@ import React,{Activity,useCallback,useEffect,useLayoutEffect,useRef,useState} fr
 import {WorkspaceSettings} from '../settings/WorkspaceSettings';
 import {Settings2,Layers,X,Search,Unplug,RefreshCw} from 'lucide-react';
 import {sessionMotion} from '../../ui/sessionMotion';
+import {SessionDelegations} from '../session/SessionDelegations';
 import {SessionPage} from '../session/SessionPage';
 import type {SessionTask} from '../session/transcript';
 import {AgentPicker,type AgentSelection} from '../topics/AgentPicker';
@@ -114,6 +115,7 @@ function Board({space,spaces,select,reload}:{space:Space;spaces:Space[];select:(
   const [activeTask,setActiveTask]=useState(route.activeTask||'');
   const returnScroll=useRef<{node:HTMLElement;top:number;left:number}[]>([]);
   const returnFocus=useRef<{trigger?:HTMLElement;task?:string}>(null);
+  const relatedHistory=useRef<string[]>([]);
   const sessionReading=useRef(new Map<string,ReadingPosition>());
   const quickSubmission=useRef<{project:string;prompt:string;key:string}>(null);
   function rememberWorkspaceScroll(){
@@ -132,7 +134,7 @@ function Board({space,spaces,select,reload}:{space:Space;spaces:Space[];select:(
       if(previous.trigger?.getClientRects().length){previous.trigger.focus({preventScroll:true});return}
       if(!previous.task)return;
       const task=workspace.current?.querySelector<HTMLButtonElement>('[data-board-task="'+CSS.escape(previous.task)+'"]');
-      if(!task)return;
+      if(!task){workspace.current?.querySelector<HTMLButtonElement>('.board-overflow-trigger')?.focus({preventScroll:true});return;}
       const card=task.closest('details');
       if(card)card.open=true;
       task.scrollIntoView({block:'nearest',inline:'nearest'});
@@ -153,9 +155,10 @@ function Board({space,spaces,select,reload}:{space:Space;spaces:Space[];select:(
       const key='scroll.'+space.id+'.'+(node.closest('[data-stage]')?scope+'.'+node.closest<HTMLElement>('[data-stage]')?.dataset.stage:node.className);
       const saved=savedPosition(key);
       if(saved)restorePosition(node,saved);
-      const save=()=>rememberPosition(node,key);
-      node.addEventListener('scrollend',save);
-      return ()=>node.removeEventListener('scrollend',save);
+      let frame=0;
+      const save=()=>{cancelAnimationFrame(frame);frame=requestAnimationFrame(()=>rememberPosition(node,key))};
+      node.addEventListener('scroll',save,{passive:true});
+      return ()=>{node.removeEventListener('scroll',save);cancelAnimationFrame(frame)};
     });
     return ()=>cleanup.forEach(remove=>remove());
   },[ready,space.id,mobile,activeTask,mobileProject,mobileTab,scope,lane]);
@@ -203,6 +206,7 @@ function Board({space,spaces,select,reload}:{space:Space;spaces:Space[];select:(
 
   },[space.id,scope,mobile]);
   const creationAttachments=useCreationAttachments(host,executionHost);
+  const [creatingStage,setCreatingStage]=useState('');
   const taskSubmission=useRef<{body:string;key:string}>(null);
   function edit(mode:string,value=''){if(mode==='topic'||mode==='task')rememberWorkspaceScroll();taskSubmission.current=null;setCreateProject(undefined);setInput(value);creationAttachments.setFiles([]);setIcon('🏝️');setError('');setEditor(mode);}
   async function submit(e:React.FormEvent<HTMLFormElement>){
@@ -213,7 +217,8 @@ function Board({space,spaces,select,reload}:{space:Space;spaces:Space[];select:(
       if(editor==='space'){
         const created=await host<Space>('createSpace',{name,icon});await reload();select(created.id);
       }else if(editor==='task'){
-        const attachments=await creationAttachments.upload();
+        setCreatingStage(creationAttachments.files.length?'upload':'create');
+        const attachments=await creationAttachments.upload();setCreatingStage('create');
         const payload={attachments,hostId:executionHost,topic_id:workspaceRef(topic).id,title:Array.from(name.split('\n')[0]).slice(0,64).join(''),prompt:name,...taskAgent};
         const body=JSON.stringify(payload);
         if(taskSubmission.current?.body!==body)taskSubmission.current={body,key:newId()};
@@ -225,7 +230,7 @@ function Board({space,spaces,select,reload}:{space:Space;spaces:Space[];select:(
         void refresh().catch(e=>setError(String(e)));
       }
       setEditor('');
-    }catch(e){setError(String(e));}finally{setBusy(false);}
+    }catch(e){setError(String(e));}finally{setBusy(false);setCreatingStage('');}
   }
   const projects=snapshot?.projects||[],topics=snapshot?.topics||[],tasks=snapshot?.tasks||[];
   const tasksByTopic=new Map<string,ExecutionTask[]>();
@@ -238,6 +243,7 @@ function Board({space,spaces,select,reload}:{space:Space;spaces:Space[];select:(
   const selected=topics.find(t=>t.id===topic);
   const selectedTask=selected?(tasksByTopic.get(selected.id)||[]).find(k=>k.id===activeTask):undefined;
   function openTask(topicId:string,taskId:string,attention=false,requestId?:string,trigger?:HTMLElement){
+    relatedHistory.current=[];
     rememberWorkspaceScroll();
     if(trigger)returnFocus.current={trigger,task:taskId};
     else if(!activeTask)returnFocus.current={task:taskId};
@@ -283,17 +289,22 @@ function Board({space,spaces,select,reload}:{space:Space;spaces:Space[];select:(
   function showProject(id:string){returnScroll.current=[];returnFocus.current=null;setMobileProject(id);setMobileTab('projects');setScope(id);setTopic('');setActiveTask('');setView(current=>current==='ARCHIVED'||current==='TOKEN_STATISTICS'?current:'KANBAN');}
   async function addProject(p:NamedProject){
     const saved=await host<Named>('project',{
-      space_id:space.id,name:p.name,workdir:p.workdir,default_agent:p.default_agent,
+      space_id:space.id,name:p.name,icon:p.icon,workdir:p.workdir,default_agent:p.default_agent,
       default_provider_id:p.default_provider_id,default_model:p.default_model||null,
     });
     await refresh();
     return saved.id;
   }
+  const [undoCards,setUndoCards]=useState<BoardCard[]>([]);
   const cards:BoardCard[]=topics.filter(item=>item.status!=='archived').map(item=>({id:item.id,title:item.title,project:item.project_id,column:boardLane[item.status as keyof typeof boardLane],type:'TOPIC',summaryKey:'spaceQueued',timestampKey:'timestamp5',sessions:[]}));
   const topicsById=new Map(topics.map(item=>[item.id,item]));
   const projectsById=new Map(projects.map(item=>[item.id,item]));
   const tasksById=new Map(tasks.map(item=>[item.id,item]));
   const filteredCards=cards.filter(card=>scope==='ALL'||topicsById.get(card.id)?.project_id===projectId);
+  const receipts=undoCards.filter(card=>topicsById.get(card.id)?.status==='archived'&&(scope==='ALL'||card.project===projectId));
+  const boardRows=new Map([...filteredCards,...receipts].map(card=>[card.id,card]));
+  const visibleBoardRows=topics.flatMap(topic=>boardRows.get(topic.id)||[]);
+  useEffect(()=>setUndoCards([]),[projectId,scope,view]);
   const snapshotRequests=snapshot?.requests?.filter(request=>request.interaction)||[];
   const needsReply=new Set(snapshotRequests.filter(request=>request.status==='pending').map(request=>request.task_id));
   const pendingRequests:MobilePending[]=snapshotRequests.flatMap(({id,task_id,interaction,status})=>{
@@ -402,7 +413,7 @@ function Board({space,spaces,select,reload}:{space:Space;spaces:Space[];select:(
         activeScope={scope} setActiveScope={showProject} activeView={view} setActiveView={setView} navigationOpen={expanded} drawer={false} iconRail={!expanded}
         collapseButton={nav} onCollapse={()=>setExpanded(!expanded)} onNavigate={()=>{}} defaults={defaults} saveDefault={(id,agent)=>{
           const next={...defaults};if(agent)next[id]=agent;else delete next[id];setDefaults(next);localStorage.setItem('cala.projectAgents.'+space.id,JSON.stringify(next));
-        }} openUserSettings={()=>setView('GENERAL_SETTINGS')} openProjectRadar={id=>{setSettingsProject(id==='INSPIRATION'?space.inspiration_id:id);setView('RADAR')}} openProjectSettings={id=>{setSettingsProject(id==='INSPIRATION'?space.inspiration_id:id);setView('PROJECT_SETTINGS')}} projects={projects.filter(p=>p.id!==space.inspiration_id).map(p=>({...p,icon:'📁'}))} addProject={addProject}/>
+        }} openUserSettings={()=>setView('GENERAL_SETTINGS')} openProjectRadar={id=>{setSettingsProject(id==='INSPIRATION'?space.inspiration_id:id);setView('RADAR')}} openProjectSettings={id=>{setSettingsProject(id==='INSPIRATION'?space.inspiration_id:id);setView('PROJECT_SETTINGS')}} projects={projects.filter(p=>p.id!==space.inspiration_id).map(p=>({...p,icon:p.icon||'📁'}))} addProject={addProject}/>
       <div className="workspace-toolbar relative z-20"><header className="liquid-pane workspace-header h-12 px-4 flex items-center gap-3">
         {!mobile&&<GoTo {...goToProps} expanded={goTo} initialProject={scope==='ALL'?'ALL':projectId}
           onExpand={()=>setGoTo(true)} close={()=>setGoTo(false)} start={quickCreate}/>}
@@ -415,11 +426,16 @@ function Board({space,spaces,select,reload}:{space:Space;spaces:Space[];select:(
             appearance={appearance} hidden={!mobile||mobileTab!=='attention'} loading={!snapshot}/>
           <MobileProjects projects={mobileProjects} open={openMobileProject} appearance={appearance} hidden={!mobile||mobileTab!=='projects'||Boolean(mobileBoard)} loading={!snapshot}/>
         {!snapshot?(mobile?null:<p>{t('spaceLoading')}</p>):
-          <TopicBoard inert={mobile&&Boolean(selectedTask)} compact={mobile} header={<BoardContext name={scope==='ALL'?t('allProjects'):projects.find(p=>p.id===projectId)?.name||t('inspiration')} zh={appearance.locale==='zh-CN'} onArchive={openArchive} onStatistics={openStatistics} onCreate={!mobile&&scope!=='ALL'?()=>goToProps.create('',projectId):undefined}/>} appearance={appearance} topics={{mobileLane:lane,setMobileLane:setLane,filteredCards}} renderCard={card=>{
+          <TopicBoard receipts={new Map(receipts.map(card=>[card.id,<ArchiveReceipt key={card.id} title={card.title||''} zh={appearance.locale==='zh-CN'} restore={async()=>{
+            const ref=workspaceRef(card.id);
+            await host('archiveTopic',{id:ref.id,hostId:ref.hostId,archived:false});
+            await refresh();
+            requestAnimationFrame(()=>document.getElementById('topic-'+card.id)?.focus({preventScroll:true}));
+          }} dismiss={()=>setUndoCards(rows=>rows.filter(row=>row.id!==card.id))}/>]))} inert={mobile&&Boolean(selectedTask)} compact={mobile} header={<BoardContext name={scope==='ALL'?t('allProjects'):projects.find(p=>p.id===projectId)?.name||t('inspiration')} zh={appearance.locale==='zh-CN'} onArchive={openArchive} onStatistics={openStatistics} onCreate={!mobile&&scope!=='ALL'?()=>goToProps.create('',projectId):undefined}/>} appearance={appearance} topics={{mobileLane:lane,setMobileLane:setLane,filteredCards:visibleBoardRows}} renderCard={card=>{
             const item=topicsById.get(card.id)!;
             const project=projectsById.get(item.project_id);
             const cardTasks=(tasksByTopic.get(card.id)||[]);
-            return <div key={item.id} data-reading-id={item.id} id={'topic-'+item.id} tabIndex={-1} className={located===item.id?'goto-located':undefined}><TopicExecutionCard sources={<TopicSources topic={item.id} summary={item.source_summary} api={host} refresh={refresh} zh={appearance.locale==='zh-CN'}/>} actions={<TopicActions onSources={()=>setSourceTopic(item.id)} topic={item} api={host} refresh={refresh} zh={appearance.locale==='zh-CN'} startable={!cardTasks.length||cardTasks.some(task=>task.status==='queued')}/>} key={card.id} title={card.titleKey?t(card.titleKey):card.title} project={project?.name||item.project_id}
+            return <div key={item.id} data-reading-id={item.id} id={'topic-'+item.id} tabIndex={-1} className={located===item.id?'goto-located':undefined}><TopicExecutionCard sources={<TopicSources topic={item.id} summary={item.source_summary} api={host} refresh={refresh} zh={appearance.locale==='zh-CN'}/>} actions={<TopicActions onArchived={()=>setUndoCards(rows=>[...rows.filter(row=>row.id!==card.id),card])} onSources={()=>setSourceTopic(item.id)} topic={item} api={host} refresh={refresh} zh={appearance.locale==='zh-CN'} startable={!cardTasks.length||cardTasks.some(task=>task.status==='queued')}/>} key={card.id} title={card.titleKey?t(card.titleKey):card.title} project={project?.name||item.project_id}
               device={item.device||{name:executionHost||(appearance.locale==='zh-CN'?'本机':'This device')}} metrics={item}
               tasks={cardTasks} activeTask={activeTask} zh={appearance.locale==='zh-CN'} snapshotAt={item.snapshot_at??snapshot.snapshot_at}
               onAttention={(task,trigger)=>openTask(card.id,task.id,true,task.attention?.request_id,trigger)} onTask={(task,trigger)=>openTask(card.id,task.id,false,undefined,trigger)} onAdd={()=>{setExecutionHost(workspaceRef(card.id).hostId);setTopic(card.id);setTaskAgent({agent:project?.default_agent||'codex',provider_id:project?.default_provider_id||undefined,model:project?.default_model||undefined});edit('task')}}/></div>;
@@ -427,7 +443,16 @@ function Board({space,spaces,select,reload}:{space:Space;spaces:Space[];select:(
         {selected&&selectedTask&&<SessionPage sources={<TopicSources topic={selected.id} summary={selected.source_summary} api={host} refresh={refresh} zh={appearance.locale==='zh-CN'}/>} navigation={mobileNavigation} compact={mobile} cachedAttention={nativeMobile?pendingRequests.find(p=>p.id===selectedTask.id&&(!attentionRequest||p.requestId===attentionRequest))?.requestTitle:undefined} openVoiceSettings={()=>setView('VOICE_SETTINGS')} key={selectedTask.id} appearance={appearance} topic={{...selected,id:workspaceRef(selected.id).id}}
           project={projects.find(p=>p.id===selected.project_id)?.name||selected.project_id}
           hostId={executionHost} task={{...selectedTask,id:workspaceRef(selectedTask.id).id,topic_id:workspaceRef(selectedTask.topic_id).id}} attentionVisit={attentionVisit} attentionRequest={attentionRequest} api={sessionApi} refresh={refresh}
-          readingPositions={sessionReading.current} openTask={id=>openTask(selected.id,workspaceKey(executionHost,id))} close={()=>setActiveTask('')}/>}</Activity>
+          readingPositions={sessionReading.current} delegations={<SessionDelegations current={selectedTask} tasks={tasksByTopic.get(selected.id)||[]} zh={appearance.locale==='zh-CN'} openTask={id=>{
+            const path=relatedHistory.current.at(-1)===activeTask?relatedHistory.current:[activeTask];
+            const index=path.indexOf(id);
+            relatedHistory.current=index<0?[...path,id]:path.slice(0,index+1);
+            setAttentionRequest(undefined);setAttentionVisit(0);setActiveTask(id);
+          }}/>} close={()=>{
+            const path=relatedHistory.current;
+            if(path.length>1&&path.at(-1)===activeTask){path.pop();setActiveTask(path.at(-1)!)}
+            else{relatedHistory.current=[];sessionMotion(()=>setActiveTask(''),'close')}
+          }}/>}</Activity>
 
       </div>
       {mobile&&view==='KANBAN'&&<>
@@ -438,10 +463,10 @@ function Board({space,spaces,select,reload}:{space:Space;spaces:Space[];select:(
     </div>
     {mobile&&goTo&&<GoTo {...goToProps} compact close={()=>{setGoTo(false);requestAnimationFrame(()=>workspace.current?.querySelector<HTMLButtonElement>('.duo-goto-trigger')?.focus())}}/>}
     {editor==='topic'&&<TopicCreateDialog initialPrompt={input} appearance={appearance} api={host} projects={projects.filter(p=>workspaceRef(p.id).hostId===executionHost).map(p=>({...p,id:workspaceRef(p.id).id}))} initialProject={createProject??workspaceRef(scope==='ALL'?space.inspiration_id:projectId).id} initialHost={executionHost} close={()=>setEditor('')} created={finishTopicCreation}/>}
-    {editor&&editor!=='topic'&&<Modal className="project-editor project-sheet space-editor" onClose={()=>setEditor('')} aria-labelledby="space-editor">
-      <form onSubmit={submit}><header className="project-sheet-heading"><h1 id="space-editor">{title}</h1><button type="button" className="sheet-dismiss" aria-label={t('dismissProject')} onClick={()=>setEditor('')}><X size={16}/></button></header><div className="project-fields">
+    {editor&&editor!=='topic'&&<Modal className="project-editor project-sheet space-editor" onClose={()=>{if(!busy)setEditor('')}} aria-labelledby="space-editor">
+      <form onSubmit={submit}><header className="project-sheet-heading"><h1 id="space-editor">{title}</h1><button type="button" className="sheet-dismiss" aria-label={t('dismissProject')} disabled={busy} onClick={()=>setEditor('')}><X size={16}/></button></header><div className="project-fields">
         {editor==='space'?<div className="editor-row"><EmojiPicker value={icon} onChange={setIcon} locale={appearance.locale} t={t} label={t('chooseIcon',{name:input||title})}/><input required aria-label={t('spaceName')} placeholder={t('spaceName')} value={input} onChange={e=>setInput(e.target.value)}/></div>:<><textarea className="topic-intent" aria-label={t('taskPrompt')} placeholder={t('taskPrompt')} required autoFocus value={input} onChange={e=>setInput(e.target.value)}/><CreationAttachments files={creationAttachments.files} onChange={creationAttachments.setFiles} zh={appearance.locale==='zh-CN'} disabled={busy}/><div className="topic-execution"><AgentPicker value={taskAgent} onChange={setTaskAgent} api={host} hostId={executionHost} locale={appearance.locale}/></div></>}
-        {error&&<p role="alert">{error}</p>}</div><footer><button type="button" onClick={()=>setEditor('')}>{t('cancelEdit')}</button><button className="settings-primary" disabled={busy||!input.trim()}>{t('createSpaceItem')}</button></footer>
+        {error&&<p role="alert">{error}</p>}</div><footer><button type="button" disabled={busy} onClick={()=>setEditor('')}>{t('cancelEdit')}</button><button className="settings-primary" disabled={busy||!input.trim()}>{busy?(creatingStage==='upload'?(appearance.locale==='zh-CN'?'上传附件…':'Uploading…'):(appearance.locale==='zh-CN'?'创建中…':'Creating…')):t('createSpaceItem')}</button></footer>
       </form></Modal>}
   </div>;
 }

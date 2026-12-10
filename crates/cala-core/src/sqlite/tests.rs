@@ -248,7 +248,7 @@ fn version_one_upgrade_preserves_existing_tasks() {
     let path = temp.path().join("db");
     let db = Db::open(&path, temp.path()).unwrap();
     let id = task(&db, "inspiration");
-    db.0.lock().unwrap().execute_batch("ALTER TABLE task_execution DROP COLUMN reasoning_effort; ALTER TABLE orchestration_roots DROP COLUMN reasoning_effort; PRAGMA user_version=1;").unwrap();
+    db.0.lock().unwrap().execute_batch("ALTER TABLE task_execution DROP COLUMN reasoning_effort; ALTER TABLE orchestration_roots DROP COLUMN reasoning_effort; ALTER TABLE projects DROP COLUMN icon; PRAGMA user_version=1;").unwrap();
     drop(db);
     let db = Db::open(&path, temp.path()).unwrap();
     assert_eq!(db.tasks().get_task(&id).unwrap().title, "task");
@@ -271,7 +271,7 @@ fn default_worktrees_upgrade_preserves_existing_topic_directories() {
         .tasks()
         .task(&topic.id, "Existing", "Work", "ask_for_approval")
         .unwrap();
-    db.0.lock().unwrap().execute_batch("UPDATE projects SET default_worktree=0; UPDATE topics SET worktree=0; PRAGMA user_version=2;").unwrap();
+    db.0.lock().unwrap().execute_batch("UPDATE projects SET default_worktree=0; UPDATE topics SET worktree=0; ALTER TABLE projects DROP COLUMN icon; PRAGMA user_version=2;").unwrap();
     drop(db);
     let db = Db::open(&path, temp.path()).unwrap();
     assert!(!db.snapshot().unwrap()["topics"][0]["worktree"]
