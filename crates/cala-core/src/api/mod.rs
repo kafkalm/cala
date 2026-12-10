@@ -1,6 +1,6 @@
 mod agent_defaults;
-mod device_info;
 mod agent_install;
+mod device_info;
 mod federation;
 mod topic_sources;
 use crate::runtime::Action;
@@ -34,6 +34,8 @@ pub(crate) mod ports;
 mod preview;
 mod radar;
 mod receipts;
+mod session_changes;
+mod session_files;
 mod slack_bindings;
 pub(crate) mod tasks;
 mod workspace;
@@ -188,6 +190,8 @@ pub fn router(app: Arc<App>) -> Router {
             "/v1/tasks/{id}/delegations/{key}",
             get(orchestrations::assignment),
         )
+        .route("/v1/tasks/{id}/changes", get(session_changes::changes))
+        .route("/v1/tasks/{id}/files", get(session_files::files))
         .route(
             "/v1/tasks/{id}/file",
             get(preview::file).post(preview::open_file),

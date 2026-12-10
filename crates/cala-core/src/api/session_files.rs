@@ -1,0 +1,301 @@
+use super::*;
+use anyhow::{ensure, Context};
+use grep_matcher::Matcher;
+use grep_regex::{RegexMatcher, RegexMatcherBuilder};
+use grep_searcher::{sinks::UTF8, BinaryDetection, SearcherBuilder};
+use ignore::{WalkBuilder, WalkState};
+use serde::Serialize;
+use std::{
+    collections::HashMap,
+    path::Path as FsPath,
+    sync::{LazyLock, Mutex},
+    time::Duration,
+};
+use tokio::sync::mpsc;
+
+#[derive(Deserialize, PartialEq)]
+#[serde(rename_all = "lowercase")]
+pub(super) enum Mode {
+    Name,
+    Content,
+}
+
+#[derive(Deserialize, Default)]
+pub(super) struct Input {
+    #[serde(default)]
+    path: String,
+    mode: Option<Mode>,
+    q: Option<String>,
+    cursor: Option<String>,
+    cancel: Option<bool>,
+}
+
+#[derive(Serialize)]
+struct Entry {
+    path: String,
+    directory: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    hit: Option<Hit>,
+}
+
+#[derive(Serialize)]
+struct Hit {
+    line: usize,
+    before: String,
+    matched: String,
+    after: String,
+}
+
+struct Pending {
+    task: String,
+    receiver: mpsc::Receiver<Entry>,
+    touched: std::time::Instant,
+}
+static SEARCHES: LazyLock<Mutex<HashMap<String, Pending>>> = LazyLock::new(Default::default);
+const LIMIT: usize = 200;
+const FILE_LIMIT: u64 = 16 * 1024 * 1024;
+
+pub(super) async fn files(
+    State(app): State<Arc<App>>,
+    Path(task): Path<String>,
+    Query(input): Query<Input>,
+) -> ApiResult {
+    if let Some(cursor) = input.cursor {
+        let pending = {
+            let mut searches = SEARCHES.lock().unwrap();
+            ensure_task(searches.get(&cursor), &task)?;
+            searches.remove(&cursor).unwrap()
+        };
+        if input.cancel == Some(true) {
+            return Ok(Json(json!({})));
+        }
+        return Ok(Json(batch(cursor, pending).await));
+    }
+    let (root, _, guard) = app.task_directory(&task).await?;
+    if let Some(mode) = input.mode {
+        let query = input
+            .q
+            .filter(|q| !q.is_empty())
+            .context("Missing search text")?;
+        let matcher = RegexMatcherBuilder::new()
+            .fixed_strings(true)
+            .case_insensitive(true)
+            .build(&query)
+            .map_err(anyhow::Error::from)?;
+        let (tx, receiver) = mpsc::channel(64);
+        tokio::task::spawn_blocking(move || {
+            let _guard = guard;
+            search(&root, mode, &query, matcher, tx);
+        });
+        let cursor = uuid::Uuid::new_v4().to_string();
+        static REAPER: std::sync::Once = std::sync::Once::new();
+        REAPER.call_once(|| {
+            tokio::spawn(async {
+                loop {
+                    tokio::time::sleep(Duration::from_secs(30)).await;
+                    SEARCHES
+                        .lock()
+                        .unwrap()
+                        .retain(|_, search| search.touched.elapsed() < Duration::from_secs(30));
+                }
+            });
+        });
+        let pending = Pending {
+            task,
+            receiver,
+            touched: std::time::Instant::now(),
+        };
+        return Ok(Json(batch(cursor, pending).await));
+    }
+    let root_info = json!({"name": root.file_name().unwrap_or(root.as_os_str()).to_string_lossy(),
+        "path": root, "separator": std::path::MAIN_SEPARATOR});
+    let entries = tokio::task::spawn_blocking(move || {
+        let _guard = guard;
+        list(&root, &input.path)
+    })
+    .await
+    .map_err(anyhow::Error::from)??;
+    Ok(Json(json!({"entries": entries, "root": root_info})))
+}
+
+fn ensure_task(pending: Option<&Pending>, task: &str) -> anyhow::Result<()> {
+    ensure!(pending.is_some_and(|p| p.task == task), "Search expired");
+    Ok(())
+}
+
+async fn batch(cursor: String, mut pending: Pending) -> Value {
+    let mut entries = Vec::new();
+    let deadline = tokio::time::Instant::now() + Duration::from_millis(120);
+    while entries.len() < 48 {
+        match tokio::time::timeout_at(deadline, pending.receiver.recv()).await {
+            Ok(Some(entry)) => entries.push(entry),
+            Ok(None) => return json!({"entries":entries}),
+            Err(_) => break,
+        }
+        if pending.receiver.is_empty() {
+            break;
+        }
+    }
+    pending.touched = std::time::Instant::now();
+    SEARCHES.lock().unwrap().insert(cursor.clone(), pending);
+    json!({"entries":entries,"cursor":cursor})
+}
+
+fn list(root: &FsPath, path: &str) -> anyhow::Result<Vec<Entry>> {
+    let dir = root.join(path).canonicalize()?;
+    ensure!(dir.starts_with(root), "Directory outside Task workspace");
+    let mut entries = Vec::new();
+    for item in std::fs::read_dir(dir)? {
+        let item = item?;
+        let kind = item.file_type()?;
+        let browsable = kind.is_dir()
+            || kind.is_file()
+            || (kind.is_symlink() && linked_file(root, &item.path()));
+        if !browsable || item.file_name() == ".git" {
+            continue;
+        }
+        entries.push(Entry {
+            path: item
+                .path()
+                .strip_prefix(root)?
+                .to_string_lossy()
+                .replace(std::path::MAIN_SEPARATOR, "/"),
+            directory: kind.is_dir(),
+            hit: None,
+        });
+    }
+    entries.sort_by_cached_key(|e| (!e.directory, e.path.to_lowercase()));
+    Ok(entries)
+}
+
+fn linked_file(root: &FsPath, path: &FsPath) -> bool {
+    path.canonicalize()
+        .is_ok_and(|p| p.starts_with(root) && p.is_file())
+}
+
+fn search(root: &FsPath, mode: Mode, query: &str, matcher: RegexMatcher, tx: mpsc::Sender<Entry>) {
+    let parts: Vec<_> = query
+        .split('/')
+        .filter(|s| !s.is_empty())
+        .map(str::to_lowercase)
+        .collect();
+    let count = std::sync::atomic::AtomicUsize::new(0);
+    WalkBuilder::new(root)
+        .hidden(false)
+        .require_git(false)
+        .filter_entry(|e| e.file_name() != ".git")
+        .threads(4)
+        .build_parallel()
+        .run(|| {
+            let mut scanner = SearcherBuilder::new()
+                .line_number(true)
+                .binary_detection(BinaryDetection::quit(0))
+                .build();
+            let matcher = &matcher;
+            let tx = &tx;
+            let count = &count;
+            let mode = &mode;
+            let parts = &parts;
+            Box::new(move |item| {
+                use std::sync::atomic::Ordering::Relaxed;
+                if tx.is_closed() || count.load(Relaxed) > LIMIT {
+                    return WalkState::Quit;
+                }
+                let Ok(item) = item else {
+                    return WalkState::Continue;
+                };
+                if !item.file_type().is_some_and(|kind| {
+                    kind.is_file() || (kind.is_symlink() && linked_file(root, item.path()))
+                }) {
+                    return WalkState::Continue;
+                }
+                let path = item
+                    .path()
+                    .strip_prefix(root)
+                    .unwrap()
+                    .to_string_lossy()
+                    .replace(std::path::MAIN_SEPARATOR, "/");
+                let send = |hit| {
+                    count.fetch_add(1, Relaxed) <= LIMIT
+                        && tx
+                            .blocking_send(Entry {
+                                path: path.clone(),
+                                directory: false,
+                                hit,
+                            })
+                            .is_ok()
+                };
+                if *mode == Mode::Name {
+                    let lowercase = path.to_lowercase();
+                    let mut remaining = lowercase.as_str();
+                    if parts.iter().all(|part| {
+                        remaining.split_once(part).is_some_and(|(_, tail)| {
+                            remaining = tail;
+                            true
+                        })
+                    }) && !send(None)
+                    {
+                        return WalkState::Quit;
+                    }
+                } else if std::fs::metadata(item.path()).is_ok_and(|m| m.len() <= FILE_LIMIT) {
+                    let _ = scanner.search_path(
+                        matcher,
+                        item.path(),
+                        UTF8(|number, line| {
+                            if tx.is_closed() || count.load(Relaxed) > LIMIT {
+                                return Ok(false);
+                            }
+                            let Some(found) = matcher
+                                .find(line.as_bytes())
+                                .expect("infallible regex matcher")
+                            else {
+                                return Ok(true);
+                            };
+                            let start = found.start();
+                            let end = found.end();
+                            let before = line[..start]
+                                .char_indices()
+                                .rev()
+                                .nth(79)
+                                .map_or(0, |(i, _)| i);
+                            Ok(send(Some(Hit {
+                                line: number as usize,
+                                before: line[before..start].to_owned(),
+                                matched: line[start..end].to_owned(),
+                                after: line[end..].trim_end().chars().take(120).collect(),
+                            })))
+                        }),
+                    );
+                }
+                WalkState::Continue
+            })
+        });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn content_matches_are_literal_and_respect_ignored_files() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        std::fs::write(root.join(".gitignore"), "ignored.rs\n").unwrap();
+        std::fs::write(root.join("ignored.rs"), "Needle[你好]").unwrap();
+        std::fs::write(root.join("source.rs"), "skip\nlet a = 'needle[你好]';\n").unwrap();
+        std::fs::write(root.join("binary"), b"\0Needle[hello]").unwrap();
+        let query = "Needle[你好]";
+        let matcher = RegexMatcherBuilder::new()
+            .fixed_strings(true)
+            .case_insensitive(true)
+            .build(query)
+            .unwrap();
+        let (tx, mut rx) = mpsc::channel(8);
+        search(root, Mode::Content, query, matcher, tx);
+        let entry = rx.blocking_recv().unwrap();
+        assert_eq!(entry.path, "source.rs");
+        let hit = entry.hit.unwrap();
+        assert_eq!((hit.line, hit.matched.as_str()), (2, "needle[你好]"));
+        assert!(rx.blocking_recv().is_none());
+    }
+}

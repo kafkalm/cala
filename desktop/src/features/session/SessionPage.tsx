@@ -14,7 +14,7 @@ import React,{useCallback,useEffect,useLayoutEffect,useMemo,useRef,useState} fro
 import {ChevronLeft,Ellipsis,Folder,Paperclip,FileText,X,PanelRight,PanelRightClose,ListPlus,CornerUpRight,ArrowUp,ChevronDown,Square,Terminal,Maximize2,Minimize2} from 'lucide-react';
 import type {Appearance} from '../../useAppearance';
 import {SessionReceipt,SessionTranscript,type FileContent} from './SessionContent';
-import type {SessionArtifact} from './transcript';
+import type {FilePatch,SessionArtifact} from './transcript';
 import {SessionTools} from './SessionTools';
 import {sessionMotion} from '../../ui/sessionMotion';
 import {receiptText,transcript,type SessionTask,type SessionEvent,type ChatEntry} from './transcript';
@@ -55,16 +55,22 @@ export function SessionPage({sources,navigation,compact,cachedAttention,openVoic
   const [artifact,setArtifact]=useState<SessionArtifact>();
   const apiRef=useRef(api);apiRef.current=api;
   const loadFile=useCallback((path:string)=>apiRef.current<FileContent>('sessionFile',{id:task.id,path}),[task.id]);
-  async function openArtifact(value:SessionArtifact){
+  const openRequest=useRef(0);
+  useEffect(()=>()=>{openRequest.current++},[]);
+  async function openArtifact(value:SessionArtifact,onError:(message:string)=>void=setError){
+    const request=++openRequest.current;
     try{
-      if(value.path&&!value.src&&value.text===undefined&&value.kind!=='diff'){
+      if(value.path&&value.kind==='diff'&&!value.files){
+        value={...value,files:[await api<FilePatch>('sessionChanges',{id:task.id,path:value.path})]};
+      }else if(value.path&&!value.src&&value.text===undefined&&value.kind!=='diff'){
         const file=await loadFile(value.path);value={...value,...file,kind:file.mime.startsWith('image/')?'image':file.mime.includes('markdown')?'markdown':file.mime.includes('application/pdf')?'pdf':'file'};
       }else if(value.kind==='file'&&/\.md$/i.test(value.name))value={...value,kind:'markdown'};
-      resizeSession(()=>{setArtifact({...value});setExpanded(true);setToolsOpen(true)});
-    }catch(e){setError(String(e))}
+      if(request!==openRequest.current)return;
+      resizeSession(()=>{if(request!==openRequest.current)return;setArtifact({...value});setExpanded(true);setToolsOpen(true)});
+    }catch(e){if(request===openRequest.current)onError(String(e))}
   }
   const contentProps={zh:appearance.locale==='zh-CN',open:openArtifact,loadFile};
-  const [split,setSplit]=useState(compact?58:42),[dragging,setDragging]=useState(false);
+  const [split,setSplit]=useState(compact?58:34),[dragging,setDragging]=useState(false);
   const splitArea=useRef<HTMLDivElement>(null);
   const dragStart=useRef({x:0,split:42});
   const resize=(value:number)=>setSplit(Math.min(65,Math.max(30,value)));
@@ -257,10 +263,11 @@ export function SessionPage({sources,navigation,compact,cachedAttention,openVoic
   },[attentionVisit,attentionRequest,requestRows,events,compact,task.status]);
   function leave(){if(compact&&toolsOpen){setToolsOpen(false);return}sessionMotion(close,'close')}
   const entries=useMemo(()=>transcript(events,task),[events,task.id,task.prompt]);
+  const latestDiff=entries.filter(entry=>entry.kind==='diff').at(-1)?.sourceEvent??0;
   const liveReceipts=new Map(requestRows.filter(row=>!row.pending).map(row=>['receipt-'+row.request.id,row]));
   const receipts=new Map(entries.filter(entry=>liveReceipts.has(entry.id)).map(entry=>[entry.id,entry]));
   const status=task?t(task.status==='completed'?'boardDone':['needs_input','waiting_for_approval','failed','interrupted'].includes(task.status)?'boardNeedsYou':task.status==='queued'?'chatReady':'boardWorking'):t('chatReady');
-  return <section ref={page} tabIndex={-1} className="session-page" data-expanded={expanded} data-tools-open={toolsOpen} data-compact={compact} aria-label={t('chatSession')} onKeyDown={e=>{if(e.key==='Escape' && !e.defaultPrevented && !(e.target as Element).closest('.base-popup') && !document.querySelector('[popover]:popover-open')&&!document.querySelector('dialog[open]')&&!document.querySelector('.base-dialog')){e.stopPropagation();void leave()}}}>
+  return <section ref={page} tabIndex={-1} className="session-page" data-expanded={expanded} data-tools-open={toolsOpen} data-compact={compact} aria-label={t('chatSession')} onKeyDown={e=>{if(e.key==='Escape' && !e.defaultPrevented && !(e.target as Element).closest('.base-popup') && !document.querySelector('[popover]:popover-open')&&!document.querySelector('dialog[open]')&&!document.querySelector('.base-dialog,.base-popup[data-open]')){e.stopPropagation();void leave()}}}>
     <header className="session-header">
       {compact?<div className="mobile-session-heading">
         {navigation}
@@ -324,9 +331,9 @@ export function SessionPage({sources,navigation,compact,cachedAttention,openVoic
       onPointerDown={e=>{if(e.button!==0)return;dragStart.current={x:e.clientX,split};e.currentTarget.setPointerCapture(e.pointerId);setDragging(true)}}
       onPointerMove={e=>{if(e.currentTarget.hasPointerCapture(e.pointerId)&&splitArea.current)resize(dragStart.current.split+(e.clientX-dragStart.current.x)/splitArea.current.clientWidth*100)}}
       onPointerUp={e=>{if(e.currentTarget.hasPointerCapture(e.pointerId))e.currentTarget.releasePointerCapture(e.pointerId)}} onLostPointerCapture={()=>setDragging(false)}
-      onDoubleClick={()=>resize(compact?58:42)} onKeyDown={e=>{if(e.key==='ArrowLeft'||e.key==='ArrowRight'){e.preventDefault();resize(split+(e.key==='ArrowRight'?2:-2))}else if(e.key==='Home'||e.key==='End'){e.preventDefault();resize(e.key==='Home'?30:65)}}}/>
-    <SessionTools api={api} taskId={task.id} artifact={artifact} contentProps={contentProps} appearance={appearance} onEmpty={hideTools}
-      visible={toolsOpen} compact={compact} onAnnotate={feedback=>{
+      onDoubleClick={()=>resize(compact?58:34)} onKeyDown={e=>{if(e.key==='ArrowLeft'||e.key==='ArrowRight'){e.preventDefault();resize(split+(e.key==='ArrowRight'?2:-2))}else if(e.key==='Home'||e.key==='End'){e.preventDefault();resize(e.key==='Home'?30:65)}}}/>
+    <SessionTools api={api} taskId={task.id} artifact={artifact} contentProps={contentProps} appearance={appearance}
+      visible={expanded&&toolsOpen} changeVersion={task.status+':'+latestDiff} compact={compact} onAnnotate={feedback=>{
         setDraft([draft,feedback].filter(Boolean).join('\n\n'));
         if(compact)hideTools();
         requestAnimationFrame(()=>{if(!compact)composer.current?.focus({preventScroll:true})});
