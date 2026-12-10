@@ -16,14 +16,14 @@
   --qt-spring: cubic-bezier(0.22, 1.14, 0.36, 1);
   --qt-snappy: cubic-bezier(0.2, 0.8, 0.2, 1);
 
-  --qt-accent: #5f6fec;
-  --qt-accent-soft: rgba(95, 111, 236, 0.12);
-  --qt-accent-ring: rgba(95, 111, 236, 0.28);
-  --qt-amber: #c97714;
-  --qt-amber-soft: rgba(217, 132, 24, 0.1);
-  --qt-amber-rim: rgba(217, 132, 24, 0.34);
-  --qt-green: #2f9466;
-  --qt-green-soft: rgba(47, 148, 102, 0.14);
+  --qt-accent: var(--action-fill);
+  --qt-accent-soft: color-mix(in srgb,var(--action-fill) 12%,transparent);
+  --qt-accent-ring: color-mix(in srgb,var(--action-focus) 32%,transparent);
+  --qt-amber: var(--status-amber);
+  --qt-amber-soft: color-mix(in srgb,var(--status-amber) 12%,transparent);
+  --qt-amber-rim: color-mix(in srgb,var(--status-amber) 34%,transparent);
+  --qt-green: var(--status-green);
+  --qt-green-soft: color-mix(in srgb,var(--status-green) 14%,transparent);
 
   --qt-glass-bg: color-mix(in oklab, var(--card, #ffffff) 78%, rgba(255, 255, 255, 0.72));
   --qt-glass-elevated: color-mix(in oklab, var(--card, #ffffff) 88%, rgba(255, 255, 255, 0.92));
@@ -57,14 +57,14 @@
 
 :root[data-theme="dark"],
 .workspace-app[data-theme="dark"] {
-  --qt-accent: #7f8eff;
-  --qt-accent-soft: rgba(127, 142, 255, 0.16);
-  --qt-accent-ring: rgba(127, 142, 255, 0.38);
-  --qt-amber: #f3b864;
-  --qt-amber-soft: rgba(243, 184, 100, 0.13);
-  --qt-amber-rim: rgba(243, 184, 100, 0.36);
-  --qt-green: #4ec48b;
-  --qt-green-soft: rgba(78, 196, 139, 0.18);
+  --qt-accent: var(--action-fill);
+  --qt-accent-soft: color-mix(in srgb,var(--action-fill) 12%,transparent);
+  --qt-accent-ring: color-mix(in srgb,var(--action-focus) 32%,transparent);
+  --qt-amber: var(--status-amber);
+  --qt-amber-soft: color-mix(in srgb,var(--status-amber) 12%,transparent);
+  --qt-amber-rim: color-mix(in srgb,var(--status-amber) 34%,transparent);
+  --qt-green: var(--status-green);
+  --qt-green-soft: color-mix(in srgb,var(--status-green) 14%,transparent);
 
   --qt-glass-bg: color-mix(in oklab, var(--card, #1a2130) 80%, rgba(30, 39, 58, 0.65));
   --qt-glass-elevated: color-mix(in oklab, var(--card, #1d2536) 86%, rgba(36, 46, 68, 0.85));
@@ -1200,9 +1200,9 @@
 
 /* Attention uses a clear orange accent and a separate readable text tone. */
 .workspace-app {
-  --qt-attention-accent: #f3a32d;
-  --qt-attention-text: #9c3a1d;
-  --qt-attention-fill: #fff7e3;
+  --qt-attention-accent: var(--status-amber);
+  --qt-attention-text: var(--status-amber);
+  --qt-attention-fill: var(--status-amber-soft);
   --qt-attention-hover: #ffebd0;
   --qt-approval-orbit: 4.2s;
   --qt-approval-halo: rgba(247, 146, 46, 0.52);
@@ -1215,9 +1215,9 @@
   );
 }
 .workspace-app[data-theme="dark"] {
-  --qt-attention-accent: #ffb347;
-  --qt-attention-text: #ffd088;
-  --qt-attention-fill: #3a3025;
+  --qt-attention-accent: var(--status-amber);
+  --qt-attention-text: var(--status-amber);
+  --qt-attention-fill: var(--status-amber-soft);
   --qt-attention-hover: #473929;
   --qt-approval-halo: rgba(255, 173, 74, 0.62);
   --qt-approval-sheen: linear-gradient(
@@ -1230,7 +1230,7 @@
 }
 .workspace-app .stage-column[data-stage="HITL"] {
   --stage-color: var(--qt-attention-accent);
-  --stage-wash: #ffb02e18;
+  --stage-wash: color-mix(in srgb,var(--status-amber) 5%,transparent);
 }
 .workspace-app .execution-attention {
   color: var(--qt-attention-text);
@@ -1778,18 +1778,12 @@
 /* A quiet blue surface identifies each running task within mixed-state cards. */
 .workspace-app .execution-task[data-state=working] {
   display:flow-root;
-  background:linear-gradient(110deg,rgba(91,127,244,.11),rgba(112,139,247,.055));
-  box-shadow:inset 0 0 0 1px rgba(103,134,236,.14);
+  background:linear-gradient(110deg,color-mix(in srgb,var(--status-cyan) 11%,transparent),color-mix(in srgb,var(--status-cyan) 5%,transparent));
+  box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--status-cyan) 14%,transparent);
 }
-.workspace-app[data-theme=dark] .execution-task[data-state=working] {
-  background:linear-gradient(110deg,rgba(108,143,255,.16),rgba(118,139,246,.075));
-  box-shadow:inset 0 0 0 1px rgba(145,169,255,.17);
-}
+
 .workspace-app .execution-task[data-state=working] .execution-task-title>svg {
-  color:#607de0;
-}
-.workspace-app[data-theme=dark] .execution-task[data-state=working] .execution-task-title>svg {
-  color:#a4b9ff;
+  color:var(--status-cyan);
 }
 
 /* Shared status surfaces in the production board. */
@@ -1810,9 +1804,9 @@
   background:linear-gradient(110deg,var(--qt-done-task-start),var(--qt-done-task-end));
   box-shadow:inset 0 0 0 1px var(--qt-done-task-edge);
 }
-.workspace-app .stage-column[data-stage=EXECUTING] {--qt-topic-color:#7194f5}
-.workspace-app .stage-column[data-stage=SHIPPED] {--qt-topic-color:#6cbb92}
-.workspace-app .stage-column[data-stage=HITL] {--qt-topic-color:#f2bc69}
+.workspace-app .stage-column[data-stage=EXECUTING] {--qt-topic-color:var(--status-cyan)}
+.workspace-app .stage-column[data-stage=SHIPPED] {--qt-topic-color:var(--status-green)}
+.workspace-app .stage-column[data-stage=HITL] {--qt-topic-color:var(--status-amber)}
 .workspace-app .stage-column[data-stage] .content-card.execution-card {
   background:linear-gradient(150deg,
     color-mix(in oklab,var(--qt-topic-color) var(--qt-topic-tint),var(--card)),
