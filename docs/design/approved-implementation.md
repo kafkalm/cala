@@ -1,13 +1,14 @@
 # 已确认设计与当前实现
 
-更新：2026-12-03。桌面加载与 Web 预览使用同一份构建；入口为 `workspace/preview.html`。
+更新：2026-12-10。桌面加载与 Web 预览使用同一份构建；入口为 `workspace/preview.html`。
 
 | 页面／组件 | 定稿 | 实现 |
 | --- | --- | --- |
+| 工作区明暗配色 | [实际界面对照](workspace/workspace-palettes.jpg) | 浅色采用泻湖按钮和潮汐澄雾背景，深色采用静潮。桌面与 Web 共用主题。 |
 | 桌面顶部 ⌘K | [搜索与创建](proposals/desktop-core-flow/04-command-search-create.png) | 精确匹配优先打开；新诉求在当前项目创建 Topic。 |
 | Duo 底部 Go To | [agy 分层面板](proposals/duo-outer-navigation/go-to-input-agy.png) | 搜索胶囊贴近键盘，结果和新建 Topic 在上方独立卡片。 |
 | 连续侧栏／顶栏、Quiet Tide 材质 | [全局](references/quiet-tide-approved.png) | `materials.css`，背景只承托界面；手写 Cala，正文等宽 |
-| 三阶段整列玻璃 | [B 版](references/kanban-approved.png) | `TopicBoard.tsx`；蓝紫 Working、暖橙 Needs You、绿色 Done |
+| 三阶段整列玻璃 | [B 版](references/kanban-approved.png) | `TopicBoard.tsx`；浅色海蓝、深色淡靛蓝 Working、暖橙 Needs You、绿色 Done |
 | Topic／Task 卡片 | [卡片](references/topic-cards-approved.png) | 所有 Topic 复用折叠卡片，Task 状态、打开 Session、添加 Task；移除旧 Demo 大卡分支 |
 | Session 普通态 | [普通态](references/session-approved.png) | `SessionPage.tsx`；覆盖而非挤压看板，Topic／Task 标题、气泡、执行记录、审批、输入区 |
 | Session 展开态 | [展开态](references/session-expanded-approved.png) | 同一 Session 扩至内容区；可调宽度，Electron 原生 WebView、Markdown 文件阅读 |

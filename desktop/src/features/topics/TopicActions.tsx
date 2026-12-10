@@ -13,7 +13,7 @@ export function TopicActions({topic,api,refresh,zh,startable,onSources}:{topic:T
 }
 export function BoardContext({name,zh,onArchive,onCreate,onStatistics}:{name:string;zh:boolean;onArchive:()=>void;onCreate?:()=>void;onStatistics?:()=>void}){
  return <header className="board-context"><h1>{name}</h1>
-   {onCreate&&<button type="button" className="settings-button board-new-topic" onClick={onCreate}><Plus size={15} aria-hidden="true"/>{zh?'新建 Topic':'New Topic'}</button>}
+   {onCreate&&<button type="button" className="settings-button settings-primary board-new-topic" onClick={onCreate}><Plus size={15} aria-hidden="true"/>{zh?'新建 Topic':'New Topic'}</button>}
    <Menu.Root><Menu.Trigger className="settings-button board-context-menu board-overflow-trigger" aria-label={zh?'看板菜单':'Board menu'}><MoreHorizontal size={18}/></Menu.Trigger><Menu.Portal container={document.querySelector('.workspace-app')}><Menu.Positioner className="base-positioner" align="end" sideOffset={6}><Menu.Popup className="agent-picker-menu base-popup">{onStatistics&&<Menu.Item nativeButton render={<button type="button"/>} onClick={onStatistics}><ChartNoAxesColumn size={16}/>{zh?'Token 统计':'Token Statistics'}</Menu.Item>}<Menu.Item nativeButton render={<button type="button"/>} onClick={onArchive}><Archive size={16}/>{zh?'已归档':'Archived'}</Menu.Item></Menu.Popup></Menu.Positioner></Menu.Portal></Menu.Root></header>;
 }
 export function TopicArchive({topics,projects,name,all,api,refresh,zh,back}:{topics:Topic[];projects:{id:string;name:string}[];name:string;all:boolean;api:WorkspaceApi;refresh:()=>Promise<void>;zh:boolean;back:()=>void}){

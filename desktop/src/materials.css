@@ -1,59 +1,65 @@
-/* Quiet Tide: a single continuous glass frame around a calm content surface. */
-:root {--action-fill:#26667a;--action-ink:#fff}
-[data-theme=dark] {--action-fill:#29586a;--action-ink:#f3f9fb;--action-focus:#82afc0}
-.workspace-app {
-  background-color:#f8f9fd;
-  color:var(--text-main);
-  --text-main:#282b34;
-  --text-danger:#b84439;
-  --wordmark:#343844;
-  --text-secondary:#626774;
-  --canvas:#f2f3f8;
-  --board-bed:rgb(249 250 255 / 38%);
-  --glass-panel:rgb(255 255 255 / 64%);
-  --glass-tint:rgb(177 184 238 / 22%);
-  --frame-lilac:rgb(154 156 231 / 33%);
-  --frame-blue:rgb(165 189 226 / 27%);
-  --frame-rose:rgb(234 201 209 / 22%);
-  --frame-film:rgb(255 255 255 / 24%);
-  --frame-shadow:rgb(39 44 70 / 14%);
-  --inset-shadow:rgb(39 44 70 / 8%);
-  --pane:rgb(255 255 255 / 48%);
-  --edge:rgb(255 255 255 / 90%);
-  --seam:rgb(92 99 125 / 17%);
-  --card:#fdfdff;
-  --selected:rgb(90 99 130 / 10%);
-  --status-cyan:#426079;
-  --status-purple:#6e5983;
-  --status-green:#347353;
-  --status-amber:#926322;
+/* Light: Lagoon controls on Tidal Mist surfaces. Dark: Quiet Tide. */
+:root {
+  --action-fill:#06717a;
+  --action-ink:#f8fdfd;
+  --action-focus:#1c989e;
+  --text-main:#172630;
+  --text-secondary:#506675;
+  --text-muted:#7c898d;
+  --text-danger:#A83530;
+  --canvas:#F3F7FA;
+  --board-bed:rgba(236, 244, 248, 0.58);
+  --glass-panel:rgba(255, 255, 255, 0.94);
+  --pane:rgba(255, 255, 255, 0.78);
+  --edge:rgba(255, 255, 255, 0.94);
+  --seam:rgba(24, 54, 72, 0.16);
+  --card:rgba(255, 255, 255, 0.90);
+  --selected:rgba(22, 116, 148, 0.10);
+  --status-cyan:#167494;
+  --status-green:#1D6E4F;
+  --status-amber:#b04c13;
+  --status-amber-soft:#FFF6E8;
+  --wordmark:var(--text-main);
+  --status-purple:var(--status-cyan);
+  --glass-tint:var(--selected);
+  --frame-lilac:rgb(89 189 217 / 18%);
+  --frame-blue:rgb(162 214 238 / 16%);
+  --frame-rose:rgb(114 216 198 / 14%);
+  --frame-film:transparent;
+  --frame-shadow:rgb(20 24 40 / 22%);
+  --inset-shadow:rgb(20 24 40 / 4%);
 }
-.workspace-app[data-theme=dark] {
-  background-color:#1c1e23;
-  --text-main:#e9e9ee;
-  --text-danger:#ffb5ac;
-  --wordmark:#ececf2;
-  --text-secondary:#a5a6b1;
-  --canvas:#292b33;
-  --board-bed:rgb(25 27 35 / 42%);
-  --glass-panel:rgb(39 42 53 / 72%);
-  --glass-tint:rgb(110 120 180 / 16%);
-  --frame-lilac:rgb(126 119 193 / 24%);
-  --frame-blue:rgb(108 138 177 / 21%);
-  --frame-rose:rgb(174 133 154 / 12%);
-  --frame-film:rgb(25 27 37 / 24%);
-  --frame-shadow:rgb(0 0 0 / 32%);
-  --inset-shadow:rgb(0 0 0 / 18%);
-  --pane:rgb(47 49 58 / 66%);
-  --edge:rgb(255 255 255 / 12%);
-  --seam:rgb(185 188 210 / 15%);
-  --card:#282a31;
-  --selected:rgb(198 201 222 / 12%);
-  --status-cyan:#a2b5cc;
-  --status-purple:#c0aed6;
-  --status-green:#99d3aa;
-  --status-amber:#e8c17e;
+[data-theme=dark] {
+  --action-fill:#7d88e6;
+  --action-ink:#0e101f;
+  --action-focus:#929def;
+  --text-main:#eaebef;
+  --text-secondary:#afb0ba;
+  --text-muted:#81828c;
+  --text-danger:#f69b94;
+  --canvas:#16161e;
+  --board-bed:color-mix(in oklab,#16161e 45%,transparent);
+  --glass-panel:#2c2d37;
+  --pane:rgb(34 35 45 / 66%);
+  --edge:rgb(255 255 255 / 7%);
+  --seam:#3c3c46;
+  --card:#24242d;
+  --selected:rgb(203 204 219 / 10%);
+  --status-cyan:#9fabf7;
+  --status-green:#84d2a5;
+  --status-amber:#f4b768;
+  --status-amber-soft:#3d2d1d;
+  --wordmark:var(--text-main);
+  --status-purple:var(--status-cyan);
+  --glass-tint:var(--selected);
+  --frame-lilac:rgb(73 69 124 / 30%);
+  --frame-blue:rgb(46 80 114 / 24%);
+  --frame-rose:rgb(94 60 70 / 12%);
+  --frame-film:transparent;
+  --frame-shadow:rgb(0 0 0 / 55%);
+  --inset-shadow:rgb(0 0 0 / 20%);
 }
+.workspace-app {background-color:var(--canvas);color:var(--text-main)}
 :root {
   --type-page: 1.375rem;
   --leading-page: 1.625rem;
@@ -87,7 +93,7 @@ pre, code, kbd, samp, .font-mono, .session-patch {font-family:ui-monospace,"SF M
 /* A single frosted sheet joins the sidebar and toolbar without a corner seam. */
 .workspace-layout::before {
   content:"";position:absolute;inset:0;z-index:-2;pointer-events:none;
-  background:radial-gradient(ellipse 250px 60% at -40px 48%,var(--frame-blue),transparent 90%),radial-gradient(ellipse 230px 240px at 90px 92%,var(--frame-rose),transparent),radial-gradient(ellipse 65% 115px at 60% -15px,var(--frame-lilac),transparent),radial-gradient(ellipse 280px 330px at 60px 60px,var(--frame-lilac),transparent),url('../brand/quiet-tide.svg') center top / 100% 100% no-repeat;
+  background:radial-gradient(ellipse 250px 60% at -40px 48%,var(--frame-blue),transparent 90%),radial-gradient(ellipse 230px 240px at 90px 92%,var(--frame-rose),transparent),radial-gradient(ellipse 65% 115px at 60% -15px,var(--frame-lilac),transparent),radial-gradient(ellipse 280px 330px at 60px 60px,var(--frame-lilac),transparent),var(--canvas);
 }
 .workspace-layout::after {
   content:"";position:absolute;inset:0;z-index:-1;pointer-events:none;
@@ -120,9 +126,9 @@ pre, code, kbd, samp, .font-mono, .session-patch {font-family:ui-monospace,"SF M
   box-shadow:none;
 }
 .stage-grid {gap:14px;align-items:stretch;grid-auto-rows:minmax(0,1fr);flex:1;min-height:0}
-.stage-column {--stage-color:#656bf3;--stage-wash:#aaaaff16;padding:var(--stage-inset) var(--stage-inset) 0;border:1px solid color-mix(in oklab,var(--stage-color) 12%,transparent);border-radius:var(--stage-radius);background:linear-gradient(160deg,var(--stage-wash),transparent 65%),var(--pane);backdrop-filter:blur(24px) saturate(115%);box-shadow:inset 0 1px var(--edge),0 5px 16px -10px var(--frame-shadow)}
-.stage-column[data-stage=HITL] {--stage-color:#ce8b38;--stage-wash:#ffb76313}
-.stage-column[data-stage=SHIPPED] {--stage-color:#479168;--stage-wash:#72c59112}
+.stage-column {--stage-color:var(--status-cyan);--stage-wash:color-mix(in srgb,var(--stage-color) 5%,transparent);padding:var(--stage-inset) var(--stage-inset) 0;border:1px solid color-mix(in oklab,var(--stage-color) 12%,transparent);border-radius:var(--stage-radius);background:linear-gradient(160deg,var(--stage-wash),transparent 65%),var(--pane);backdrop-filter:blur(24px) saturate(115%);box-shadow:inset 0 1px var(--edge),0 5px 16px -10px var(--frame-shadow)}
+.stage-column[data-stage=HITL] {--stage-color:var(--status-amber)}
+.stage-column[data-stage=SHIPPED] {--stage-color:var(--status-green)}
 .stage-heading {display:flex;align-items:center;gap:10px;min-height:40px;margin:0 2px 20px}
 .stage-heading>svg {color:var(--stage-color);padding:5px;width:30px;height:30px;background:color-mix(in oklab,var(--stage-color) 9%,transparent);border-radius:50%}
 .stage-heading h2 {flex:1;font-size:var(--type-section);font-weight:600;letter-spacing:normal;line-height:var(--leading-section)}
@@ -166,7 +172,7 @@ pre, code, kbd, samp, .font-mono, .session-patch {font-family:ui-monospace,"SF M
 .project-editor::backdrop {overflow:hidden;background:#10202e55}
 .project-editor h1 {font-size:var(--type-page);font-weight:600;letter-spacing:normal;line-height:var(--leading-page)}
 .project-editor .editor-row,.project-editor footer {display:flex;align-items:center;gap:.5rem;margin:.5rem 0}
-.project-editor input,.project-editor button {padding:.35rem .5rem;border-radius:.5rem;background:var(--canvas);color:inherit}
+.project-editor input,.project-editor button:where(:not(.settings-primary,.settings-destructive)) {padding:.35rem .5rem;border-radius:.5rem;background:var(--canvas);color:inherit}
 .project-editor input {min-width:0;flex:1}
 .project-editor footer {justify-content:flex-end}
 
@@ -459,7 +465,7 @@ pre, code, kbd, samp, .font-mono, .session-patch {font-family:ui-monospace,"SF M
 .chat-run {align-self:flex-start;background:var(--wordmark);color:var(--card);padding:8px 16px;border-radius:8px;font-size:12px}
 .session-error {font-size:12px;color:var(--status-amber);padding:8px 0;overflow-wrap:anywhere}
 .session-page :is(button,summary,input):focus-visible {outline:2px solid var(--wordmark);outline-offset:2px}
-.workspace-app[data-theme=dark] .chat-send:not(:disabled),.workspace-app[data-theme=dark] .chat-approval:not(.session-request) button:last-child {color:#242630}
+.workspace-app[data-theme=dark] .chat-approval:not(.session-request) button:last-child {color:#242630}
 .workspace-app[data-theme=dark] .diff-removed {color:#ef9aa7}
 .session-page[data-expanded=true] .session-header {padding:12px 24px 16px}
 .session-page[data-expanded=true] .session-topic-title {max-width:680px;margin:auto}
@@ -570,7 +576,7 @@ pre, code, kbd, samp, .font-mono, .session-patch {font-family:ui-monospace,"SF M
 .session-compose-wrap {background:transparent;border-top:0;padding:14px}
 .session-compose {
   --compose-film:var(--session-film);--compose-input:rgb(255 255 255 / 35%);
-  --compose-line:var(--seam);--compose-ring:#39a94d;
+  --compose-line:var(--seam);--compose-ring:var(--action-focus);
   padding:12px;border-radius:14px;border-color:var(--edge);
   background:linear-gradient(130deg in oklab,var(--pane),var(--compose-film));
   backdrop-filter:blur(24px) saturate(125%);
@@ -578,7 +584,7 @@ pre, code, kbd, samp, .font-mono, .session-patch {font-family:ui-monospace,"SF M
 }
 .workspace-app[data-theme=dark] .session-compose {
   --compose-input:rgb(25 24 36 / 28%);
-  --compose-line:rgb(193 180 229 / 16%);--compose-ring:#8bce97;
+  --compose-line:rgb(193 180 229 / 16%);--compose-ring:var(--action-focus);
 }
 .session-compose:focus-within {border-color:var(--edge);box-shadow:inset 0 1px var(--edge),0 0 0 1px rgb(151 131 200 / 48%),0 4px 18px rgb(39 44 70 / 7%)}
 .session-compose textarea {min-height:76px;padding:10px 12px;border:1px solid var(--compose-line);border-radius:10px;background:var(--compose-input);box-shadow:inset 0 1px var(--edge);font-size:var(--type-body);line-height:var(--leading-body)}
@@ -653,7 +659,7 @@ pre, code, kbd, samp, .font-mono, .session-patch {font-family:ui-monospace,"SF M
 .topic-destination .agent-picker-trigger {height:44px;font-size:14px;background:#ffffff24;border-color:color-mix(in oklab,var(--seam) 72%,transparent);border-radius:11px}
 .topic-destination .agent-picker-trigger span {overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
 .topic-intent {display:block;width:100%;height:130px;min-height:100px;resize:none;padding:16px;border:1px solid var(--seam);border-radius:14px;background:#ffffff24;color:inherit;font:inherit;font-size:15px;line-height:1.6;outline:none}
-.topic-intent:focus {border-color:#929af3;box-shadow:0 0 0 2px #9da6ff20}
+.topic-intent:focus {border-color:var(--action-focus);box-shadow:0 0 0 2px color-mix(in srgb,var(--action-focus) 16%,transparent)}
 .topic-intent::placeholder {color:var(--text-secondary)}
 .topic-execution {margin-top:23px;border-top:1px solid var(--seam);padding-top:23px}
 .combined-agent-label {display:block;font-size:13px;font-weight:600;margin-bottom:9px}
@@ -661,12 +667,12 @@ pre, code, kbd, samp, .font-mono, .session-patch {font-family:ui-monospace,"SF M
 .combined-agent-trigger>span {flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .combined-agent i,.topic-commander i {font-style:normal;color:var(--text-secondary)}
 .combined-agent-trigger svg {flex:none}
-.combined-agent-trigger[aria-expanded=true] {border-color:#9da6ff;box-shadow:0 0 0 2px #9da6ff33}
+.combined-agent-trigger[aria-expanded=true] {border-color:var(--action-focus);box-shadow:0 0 0 2px color-mix(in srgb,var(--action-focus) 20%,transparent)}
 .topic-option-row {display:flex;align-items:center;justify-content:space-between;gap:16px;min-height:52px;border-bottom:1px solid var(--seam);font-size:14px}
 .topic-execution>.combined-agent {padding-bottom:23px;border-bottom:1px solid var(--seam)}
 .topic-switch {width:46px;height:26px;flex:none;padding:3px;border:0;border-radius:999px;background:color-mix(in oklab,var(--text-secondary) 22%,transparent);box-shadow:inset 0 1px 2px #282b3410;transition:background .2s}
 .topic-switch span {display:block;width:20px;height:20px;border-radius:50%;background:#fff;box-shadow:0 1px 4px #24263333;transition:transform .22s cubic-bezier(.2,.8,.2,1)}
-.topic-switch[aria-checked=true] {background:linear-gradient(120deg,#737eff,#8da0ff)}
+.topic-switch[aria-checked=true] {background:var(--action-fill)}
 .topic-switch[aria-checked=true] span {transform:translateX(20px)}
 .topic-switch:focus-visible {outline:2px solid var(--wordmark);outline-offset:2px}
 .topic-switch:not(:disabled):active span {scale:.9}
@@ -696,7 +702,7 @@ pre, code, kbd, samp, .font-mono, .session-patch {font-family:ui-monospace,"SF M
 .agent-model-list {max-height:230px;min-height:100px;overflow:auto;padding:8px 0 12px;overscroll-behavior:contain}
 .agent-model-option {display:flex;align-items:center;gap:12px;width:100%;height:36px;padding:0 13px;text-align:left;border:0;background:none;border-radius:8px;font-size:var(--type-body);color:inherit;line-height:var(--leading-body)}
 .agent-model-option span {flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis}
-.agent-model-option[aria-pressed=true] {background:color-mix(in oklab,#9da6ff 16%,transparent)}
+.agent-model-option[aria-pressed=true] {background:color-mix(in oklab,var(--action-focus) 16%,transparent)}
 .agent-model-option:hover {background:var(--selected)}
 .agent-access {display:flex;gap:4px;border-top:1px solid var(--seam);padding-top:12px}
 .agent-access button {flex:1;padding:8px;border-radius:10px;background:none;font-size:13px;color:inherit}
@@ -711,7 +717,7 @@ pre, code, kbd, samp, .font-mono, .session-patch {font-family:ui-monospace,"SF M
 @media(max-width:540px){.topic-create-fields{padding:20px 20px 0}.topic-create-dialog .project-sheet-heading{padding:22px 20px 0}.topic-destination{gap:12px}.topic-create-dialog footer{padding:22px 20px}.topic-agent-team .combined-agent{display:block}.topic-agent-team .combined-agent-label{margin:5px 0 8px}.topic-commander>span:first-child{width:auto}.agent-provider-tabs button span{display:none}}
 
 .topic-commander>span:first-child {font-size:13px}
-.topic-create-dialog .topic-intent:focus-visible {outline:0;border-color:#929af3;box-shadow:0 0 0 2px #9da6ff20}
+.topic-create-dialog .topic-intent:focus-visible {outline:0;border-color:var(--action-focus);box-shadow:0 0 0 2px color-mix(in srgb,var(--action-focus) 16%,transparent)}
 .workspace-app[data-theme=dark] .topic-create-dialog {background-image:linear-gradient(135deg,#ffffff0c,transparent 55%,#a5aaff08)}
 .workspace-app[data-theme=dark] .topic-create-dialog :is(.topic-intent,.combined-agent-trigger,.agent-picker-trigger) {background:#ffffff05}
 
@@ -951,11 +957,10 @@ pre, code, kbd, samp, .font-mono, .session-patch {font-family:ui-monospace,"SF M
 @media(prefers-reduced-transparency:reduce){.session-compose {background:var(--card);backdrop-filter:none}}
 
 /* A consistent primary action, including an unmistakable disabled state. */
-.session-send-actions .chat-send {width:32px;height:32px;border:1px solid #242630;background:linear-gradient(160deg in oklab,#444652,#272934);color:#fff;box-shadow:inset 0 1px rgb(255 255 255 / 15%),0 2px 5px rgb(25 27 40 / 14%);transition:filter .16s,transform .16s}
-.session-send-actions .chat-send:disabled {background:#444651;color:#fff;box-shadow:none;cursor:default}
+.session-send-actions .chat-send {width:32px;height:32px;border:1px solid transparent;background:var(--action-fill);color:var(--action-ink);box-shadow:inset 0 1px rgb(255 255 255 / 15%),0 2px 5px rgb(25 27 40 / 14%);transition:filter .16s,transform .16s}
+.session-send-actions .chat-send:disabled {background:var(--selected);color:var(--text-secondary);box-shadow:none;cursor:default}
 .session-send-actions .chat-send:not(:disabled):hover {filter:brightness(1.15)}
 .session-send-actions .chat-send:not(:disabled):active {transform:scale(.95)}
-.workspace-app[data-theme=dark] .session-send-actions .chat-send {color:#fff;border-color:#777888}
 @media(prefers-reduced-motion:reduce){.session-send-actions .chat-send{transition:none}}
 
 .session-compose-actions button.session-context-meter {height:32px;padding:4px;border-radius:7px;transition:background .16s}
@@ -1096,6 +1101,58 @@ button.session-context-meter:hover,button.session-context-meter[data-popup-open]
 .tool-pdf{display:block;width:100%;height:100%;min-height:480px;border:0}
 
 .creation-attachments{display:flex;align-items:center;flex-wrap:wrap;gap:8px;margin:12px 0}.creation-attachment{display:flex;align-items:center;gap:8px;max-width:100%;padding:6px 8px;border:1px solid var(--seam);border-radius:8px}.creation-attachment>span{max-width:220px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.creation-attachment button{display:grid;place-items:center;flex:none}
+.topic-compose-field {
+  display:flex;flex-direction:column;align-items:stretch;gap:6px;min-width:0;padding:0 10px 6px;
+  background:color-mix(in srgb,var(--card) 38%,transparent);border:1px solid var(--seam);border-radius:14px;
+}
+.topic-compose-field:focus-within {border-color:var(--action-focus);box-shadow:0 0 0 2px color-mix(in srgb,var(--action-focus) 16%,transparent)}
+.topic-create-dialog .topic-compose-field .topic-intent,
+.topic-create-dialog .topic-compose-field .topic-intent:focus-visible {
+  height:86px;min-height:64px;padding:12px 5px 0;border:0;border-radius:0;outline:none;box-shadow:none;background:transparent;
+}
+.workspace-app[data-theme=dark] .topic-compose-field .topic-intent {background:transparent}
+.topic-attachment-tray {
+  display:flex;align-items:center;gap:8px;overflow-x:auto;
+  padding:12px 5px 2px;scrollbar-width:thin;
+}
+.topic-attachment-tray:empty {display:none}
+.topic-attachment-tray:not(:empty)+.topic-intent {padding-top:4px}
+.topic-attachment-tray .creation-attachment {
+  position:relative;isolation:isolate;display:block;flex:0 0 112px;width:112px;height:112px;
+  padding:0;overflow:hidden;border:1px solid var(--seam);border-radius:11px;background:var(--card);
+}
+.topic-attachment-tray .attachment-preview {
+  position:absolute;inset:0 0 29px;display:grid;place-items:center;overflow:hidden;
+  background:var(--selected);color:var(--text-secondary);pointer-events:none;
+}
+.topic-attachment-tray [data-image]:has(img) .attachment-preview {inset:0;background:var(--card)}
+.topic-attachment-tray [data-image]:has(img) .attachment-caption {display:none}
+.attachment-preview img {display:block;width:100%;height:100%;object-fit:cover}
+.attachment-preview .attachment-excerpt {
+  align-self:stretch;justify-self:stretch;padding:8px;white-space:pre-wrap;overflow-wrap:anywhere;
+  font:9px/1.4 ui-monospace,monospace;color:var(--text-secondary);
+}
+.attachment-page {position:absolute;top:0;left:0;width:500%;height:500%;transform:scale(.2);transform-origin:top left;border:0;background:white;color-scheme:light}
+.attachment-caption {
+  position:absolute;inset:auto 0 0;display:grid;grid-template-columns:14px minmax(0,1fr);align-items:center;
+  gap:2px 5px;padding:6px 7px;color:var(--text-main);background:var(--card);font-size:11px;line-height:16px;
+}
+.attachment-caption>span,.attachment-caption>small {overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.attachment-caption small {grid-column:1/-1;color:var(--status-amber);font-size:10px}
+.topic-compose-field button.topic-attach-button,.topic-attachment-tray .creation-attachment button {
+  display:grid;place-items:center;padding:0;color:var(--text-secondary);background:transparent;border:0;
+}
+.topic-compose-field button.topic-attach-button {align-self:flex-start;width:32px;height:32px;border-radius:8px}
+.topic-compose-field button.topic-attach-button:hover {background:var(--selected);color:var(--text-main)}
+.topic-attachment-tray .creation-attachment button {
+  position:absolute;top:2px;right:2px;width:24px;height:24px;border-radius:50%;color:white;
+  background:rgb(25 30 39 / 75%);opacity:0;transition:opacity .12s;
+}
+.topic-attachment-tray .creation-attachment:is(:hover,:focus-within) button {opacity:1}
+@media(hover:none){.topic-attachment-tray .creation-attachment button{opacity:1}}
+.topic-compose-field button:focus-visible {outline:2px solid var(--action-focus);outline-offset:1px}
+@media(pointer:coarse){.topic-compose-field button.topic-attach-button{width:44px;height:44px}}
+
 
 .topic-more{position:absolute;right:12px;top:12px;width:28px;height:28px;display:grid;place-items:center;border-radius:8px}.execution-card:has(.topic-more) .execution-add{right:46px}.execution-card:has(.topic-more) .execution-title{padding-right:66px}.archive-list{max-height:65vh;overflow:auto}.archive-list .settings-identity{overflow-wrap:anywhere}
 

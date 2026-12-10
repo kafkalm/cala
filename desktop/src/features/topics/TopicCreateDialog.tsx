@@ -1,7 +1,7 @@
 import {scopedKey} from '../../api/mobileCache';
 import {mobileHostPage,nativeMobile} from '../../api/mobileHost';
 import {newId} from '../../ui/newId';
-import {CreationAttachments,useCreationAttachments} from './CreationAttachments';
+import {CreationAttachments,TopicAttachment,useCreationAttachments} from './CreationAttachments';
 import {Modal} from '../../ui/Modal';
 import React,{useEffect,useRef,useState} from 'react';
 import {FolderOpen,Laptop,Monitor,X,LoaderCircle} from 'lucide-react';
@@ -16,6 +16,15 @@ export type CreatedTopic={topic:{id:string;project_id:string;title:string};task:
 export function titleFromPrompt(prompt:string){
   return Array.from(prompt.trim().split(/\n|(?<=[.!?。！？])\s+/)[0]).slice(0,64).join('');
 }
+// Separate clipboard images can share the same browser-provided filename.
+function remainingNames(names:string[],matched:{name:string}[]){
+  const remaining=[...names];
+  for(const file of matched){
+    const i=remaining.indexOf(file.name);
+    if(i!==-1)remaining.splice(i,1);
+  }
+  return remaining;
+}
 export function TopicCreateDialog({appearance,api,projects,initialProject,initialHost='',initialPrompt='',close,created}:{appearance:Appearance;api:WorkspaceApi;projects:TopicProject[];initialProject:string;initialHost?:string;initialPrompt?:string;close:()=>void;created:(result:CreatedTopic,hostId:string)=>void}){
   const zh=appearance.locale==='zh-CN';
   const draftKey=scopedKey('topicDraft.'+initialProject);
@@ -27,19 +36,19 @@ export function TopicCreateDialog({appearance,api,projects,initialProject,initia
   type Uploaded={id:string;name:string};
   const [restored,setRestored]=useState<Uploaded[]>(()=>nativeMobile?.scope?JSON.parse(localStorage.getItem(draftKey+'.uploaded')||'[]'):[]);
   const [missingFiles,setMissingFiles]=useState<string[]>(()=>nativeMobile?.scope
-    ? (JSON.parse(localStorage.getItem(draftKey+'.files')||'[]') as string[]).filter(name=>!restored.some(file=>file.name===name)) : []);
-  function selectFiles(files:File[],missing=missingFiles.filter(name=>!files.some(file=>file.name===name))){
+    ? remainingNames(JSON.parse(localStorage.getItem(draftKey+'.files')||'[]'),restored) : []);
+  function selectFiles(files:File[],missing=remainingNames(missingFiles,files.filter(file=>!attachments.files.includes(file)))){
     attachments.setFiles(files);setMissingFiles(missing);
     if(nativeMobile?.scope){
-      localStorage.setItem(draftKey+'.files',JSON.stringify([...missing,...files.map(f=>f.name)]));
+      localStorage.setItem(draftKey+'.files',JSON.stringify([...restored.map(f=>f.name),...missing,...files.map(f=>f.name)]));
       localStorage.setItem(draftKey+'.uploaded',JSON.stringify(restored));
     }
   }
-  function removeRestored(file:Uploaded){
-    const next=restored.filter(item=>item.id!==file.id);
+  function removeRestored(index:number){
+    const next=restored.filter((_,i)=>i!==index);
     setRestored(next);
     if(nativeMobile?.scope){
-      localStorage.setItem(draftKey+'.files',JSON.stringify([...missingFiles,...attachments.files.map(f=>f.name)]));
+      localStorage.setItem(draftKey+'.files',JSON.stringify([...next.map(f=>f.name),...missingFiles,...attachments.files.map(f=>f.name)]));
       localStorage.setItem(draftKey+'.uploaded',JSON.stringify(next));
     }
   }
@@ -59,12 +68,14 @@ export function TopicCreateDialog({appearance,api,projects,initialProject,initia
   return <Modal className="project-editor project-sheet topic-create-dialog" aria-labelledby="topic-create-title" onClose={close}>
     <form onSubmit={submit}><header className="project-sheet-heading"><h1 id="topic-create-title">{zh?'新建 Topic':'New Topic'}</h1><button type="button" className="sheet-dismiss" aria-label={zh?'关闭':'Close'} onClick={()=>close()}><X size={18}/></button></header>
       <div className="topic-create-fields"><div className="topic-destination">{!mobileHostPage&&<ChoicePicker label={zh?'设备':'Device'} value={hostId} onChange={setHostId} disabled={busy} items={[{value:'',label:zh?'本机':'This Mac',icon:<Laptop size={19}/>},...peers.map(peer=>({value:peer.host_id,label:peer.name,icon:<Monitor size={19}/>}))]}/>}<ChoicePicker label="Project" value={project} onChange={setProject} disabled={busy||loading} items={available.map(p=>({value:p.id,label:p.name,icon:<FolderOpen size={19}/>}))}/></div>
-      <textarea required autoFocus aria-label={zh?'任务描述':'What would you like to do?'} placeholder={zh?'你想做什么？':'What would you like to do?'} value={prompt} onChange={e=>setPrompt(e.target.value)} className="topic-intent" disabled={busy}/>
-      <CreationAttachments files={attachments.files} onChange={selectFiles} extraCount={restored.length} zh={zh} disabled={busy}/>
-      {restored.map(file=><div className="creation-attachment" key={file.id}><span>{file.name}</span><button type="button" disabled={busy} aria-label={(zh?'移除 ':'Remove ')+file.name} onClick={()=>removeRestored(file)}><X size={14}/></button></div>)}
-      {missingFiles.map((name,i)=><div className="creation-attachment" key={i}><span>{name} · {zh?'重新选择':'Select again'}</span><button type="button" aria-label={(zh?'移除 ':'Remove ')+name} onClick={()=>selectFiles(attachments.files,missingFiles.filter((_,n)=>n!==i))}><X size={14}/></button></div>)}
-      <div className="topic-execution">{multi?<>{toggle('Multi-agent',multi,()=>setMulti(false))}<div className="topic-agent-team"><div className="topic-commander"><span>Commander</span><AgentIcon agent={commander!.agent}/><span>{agentNames[commander!.agent]}<i> · </i>{commander!.model||(zh?'默认':'Default')}</span></div><AgentPicker label="Worker" value={agent} onChange={setAgent} api={api} hostId={hostId} locale={appearance.locale} disabled={busy}/></div></>:<AgentPicker value={agent} onChange={setAgent} api={api} hostId={hostId} locale={appearance.locale} disabled={busy}/>}
-      {!multi&&toggle('Multi-agent',false,()=>{if(commander)setMulti(true);else setError(zh?'请先在 Project 中配置 Commander':'Configure a Commander in Project settings first')},commanderLoading)}
+      <CreationAttachments files={attachments.files} onChange={selectFiles} extraCount={restored.length} zh={zh} disabled={busy} draftFiles={<>
+        {restored.map((file,i)=><TopicAttachment key={file.id+':'+i} name={file.name} zh={zh} disabled={busy} onRemove={()=>removeRestored(i)}/>)}
+        {missingFiles.map((name,i)=><TopicAttachment key={i} name={name} notice={zh?'重新选择':'Select again'} zh={zh} disabled={busy} onRemove={()=>selectFiles(attachments.files,missingFiles.filter((_,n)=>n!==i))}/>)}
+      </>}>
+        {pasteImages=><textarea required autoFocus aria-label={zh?'任务描述':'What would you like to do?'} placeholder={zh?'你想做什么？':'What would you like to do?'} value={prompt} onPaste={pasteImages} onChange={e=>setPrompt(e.target.value)} className="topic-intent" disabled={busy}/>}
+      </CreationAttachments>
+      <div className="topic-execution">{multi?<>{toggle('Orchestration',multi,()=>setMulti(false))}<div className="topic-agent-team"><div className="topic-commander"><span>Commander</span><AgentIcon agent={commander!.agent}/><span>{agentNames[commander!.agent]}<i> · </i>{commander!.model||(zh?'默认':'Default')}</span></div><AgentPicker label="Worker" value={agent} onChange={setAgent} api={api} hostId={hostId} locale={appearance.locale} disabled={busy}/></div></>:<AgentPicker value={agent} onChange={setAgent} api={api} hostId={hostId} locale={appearance.locale} disabled={busy}/>}
+      {!multi&&toggle('Orchestration',false,()=>{if(commander)setMulti(true);else setError(zh?'请先在 Project 中配置 Commander':'Configure a Commander in Project settings first')},commanderLoading)}
       </div>{error&&<p className="topic-create-error" role="alert">{error}</p>}
       </div><footer><button className="settings-primary" disabled={busy||loading||!!missingFiles.length||!project||!prompt.trim()} type="submit">{busy&&<LoaderCircle size={15} className="spin"/>}Create</button></footer>
     </form>

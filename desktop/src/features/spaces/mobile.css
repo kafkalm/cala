@@ -75,7 +75,7 @@
   position:absolute;z-index:12;bottom:calc(max(8px,env(safe-area-inset-bottom,0px)) + 66px);
   inset-inline-end:max(19px,env(safe-area-inset-right,0px),calc((100% - 46rem)/2));
   display:grid;place-items:center;width:50px;height:50px;
-  border-radius:15px;background:var(--wordmark);color:var(--card);
+  border-radius:15px;background:var(--action-fill);color:var(--action-ink);
   box-shadow:0 5px 14px var(--frame-shadow);transition:transform .16s;
 }
 [data-mobile=true] .workspace-body[data-project-board=false] > .board-viewport {display:none}
