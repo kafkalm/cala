@@ -110,6 +110,8 @@ const operations={
     project:body=>['/v1/projects','POST',body],
     topic:body=>['/v1/topics','POST',body],
     task:body=>['/v1/tasks','POST',body],
+    sessionChanges:({id,path})=>['/v1/tasks/'+segment(id)+'/changes'+(path?'?path='+encodeURIComponent(path):'')],
+    sessionFiles:({id,...query})=>['/v1/tasks/'+segment(id)+'/files?'+new URLSearchParams(query)],
     sessionFile:({id,path})=>['/v1/tasks/'+segment(id)+'/file?path='+encodeURIComponent(path)],
     events:({after=0,task_id,before,tail})=>['/v1/events?'+new URLSearchParams({after:String(after),...(task_id?{task_id}:{}),...(before?{before:String(before)}:{}),...(tail?{tail:'true'}:{})})],
     requests:({id})=>['/v1/tasks/'+segment(id)+'/requests'],

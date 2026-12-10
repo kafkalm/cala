@@ -13,12 +13,7 @@ pub(super) async fn file(
     Path(task): Path<String>,
     Query(input): Query<FileInput>,
 ) -> Result<Response, ApiError> {
-    let (mut file, mime) = app.preview_file(&task, &input.path).await?;
-    use tokio::io::AsyncReadExt;
-    let mut bytes = Vec::new();
-    file.read_to_end(&mut bytes)
-        .await
-        .map_err(anyhow::Error::from)?;
+    let (bytes, mime) = app.preview_file(&task, &input.path).await?;
     Ok((
         [
             ("content-type", mime),

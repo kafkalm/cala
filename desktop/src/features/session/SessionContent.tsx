@@ -7,7 +7,7 @@ import {Check,ChevronDown,Globe,FileText,Image as ImageIcon,LoaderCircle,Maximiz
 import {OpenAIIcon,ClaudeIcon} from '../../ui/AgentBrandIcons';
 import type {ChatEntry,FilePatch,SessionArtifact} from './transcript';
 export type FileContent={mime:string;text?:string;src?:string};
-export type ContentProps={zh:boolean;open:(artifact:SessionArtifact)=>void;loadFile:(path:string)=>Promise<FileContent>};
+export type ContentProps={zh:boolean;open:(artifact:SessionArtifact,onError?:(message:string)=>void)=>void;loadFile:(path:string)=>Promise<FileContent>};
 const escape=(s:string)=>s.replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]!));
 function MarkdownProse({text,...props}:ContentProps&{text:string}){
   const container=useRef<HTMLDivElement>(null),[copied,setCopied]=useState(false);
@@ -30,15 +30,15 @@ export function Markdown({text,...props}:ContentProps&{text:string}){
  return <div className="markdown-content">{blocks.map((block,i)=>block.type==='code'?<RichCodeBlock key={i} source={block.text} language={block.language} {...props}/>:<MarkdownProse key={i} text={block.text} {...props}/>)}</div>
 }
 export function DiffView({files,full=false,open,zh}: {files:FilePatch[];full?:boolean;open?:(a:SessionArtifact)=>void;zh:boolean}){
-  const count=(sign:string)=>files.reduce((sum,f)=>sum+f.diff.split('\n').filter(l=>l.startsWith(sign)&&!l.startsWith(sign.repeat(3))).length,0);
+  const count=(sign:string)=>files.reduce((sum,f)=>sum+f.diff.split(/^@@ [^\n]*\n/m).slice(1).reduce((total,hunk)=>total+hunk.split('\n').filter(line=>line.startsWith(sign)).length,0),0);
   return <div className={'session-diffs'+(full?' full-diff':'')}><div className="diff-summary"><span>{files.length} {zh?'个文件':files.length===1?'file':'files'}</span><span className="diff-add-count">+{count('+')}</span><span className="diff-remove-count">−{count('-')}</span>{open&&<button title={zh?'展开对比':'Expand diff'} aria-label={zh?'展开对比':'Expand diff'} onClick={()=>open({kind:'diff',name:zh?'代码变更':'Changes',files})}><Maximize2 size={14}/></button>}</div>{files.map((file,index)=><details className="diff-file" key={file.path+'-'+index} open={full||undefined}>
     <summary><ChevronDown size={13}/><FileText size={14}/><span title={file.path}>{file.path}</span></summary>
     {file.diff?<Patch text={file.diff}/>:<div className="diff-unavailable">{zh?'此事件未提供差异内容':'No patch supplied by this event'}</div>}
   </details>)}</div>;
 }
-function Patch({text}:{text:string}){let old=0,next=0;return <pre className="session-patch"><code>{text.split('\n').map((line,i)=>{
-  const hunk=line.match(/^@@ -(\d+)(?:,\d+)? \+(\d+)/);if(hunk){old=+hunk[1];next=+hunk[2]}
-  const meta=/^(diff |index |---|\+\+\+|@@|\\)/.test(line),kind=meta?'meta':line.startsWith('+')?'add':line.startsWith('-')?'remove':'context';
+function Patch({text}:{text:string}){let old=0,next=0,inHunk=false;return <pre className="session-patch"><code>{text.replace(/\n$/,'').split('\n').map((line,i)=>{
+  const hunk=line.match(/^@@ -(\d+)(?:,\d+)? \+(\d+)/);if(hunk){inHunk=true;old=+hunk[1];next=+hunk[2]}
+  const meta=!inHunk||Boolean(hunk)||line.startsWith('\\'),kind=meta?'meta':line.startsWith('+')?'add':line.startsWith('-')?'remove':'context';
   const left=!meta&&kind!=='add'?old++:'',right=!meta&&kind!=='remove'?next++:'';
   return <span className="patch-line" data-kind={kind} key={i}><i>{left||''}</i><i>{right||''}</i><span>{line||' '}</span></span>
 })}</code></pre>}

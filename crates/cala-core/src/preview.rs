@@ -10,27 +10,29 @@ pub struct FileInput {
 }
 
 impl App {
-    pub async fn preview_file(
+    pub(crate) async fn task_directory(
         &self,
         task: &str,
-        path: &str,
-    ) -> Result<(tokio::fs::File, &'static str)> {
+    ) -> Result<(PathBuf, PathBuf, Option<tokio::sync::OwnedMutexGuard<u64>>)> {
         let task_data = self.db.tasks().get_task(task)?;
         let project: String = self.db.0.lock().unwrap().query_row(
             "SELECT p.workdir FROM projects p JOIN topics t ON t.project_id=p.id WHERE t.id=?",
             [task_data.topic_id],
             |r| r.get(0),
         )?;
-        let (cwd, _guard) = match task_data.worktree {
+        let (cwd, guard) = match task_data.worktree {
             Some(tree) => {
                 let (cwd, guard) = self.worktrees.preview_dir(&project, &tree).await?;
                 (cwd, Some(guard))
             }
-            None => (PathBuf::from(project), None),
+            None => (PathBuf::from(&project), None),
         };
+        Ok((tokio::fs::canonicalize(cwd).await?, project.into(), guard))
+    }
+    pub async fn preview_file(&self, task: &str, path: &str) -> Result<(Vec<u8>, &'static str)> {
+        let (root, _, _guard) = self.task_directory(task).await?;
         let relative = Path::new(path);
         ensure!(relative.is_relative(), "Expected a workspace-relative path");
-        let root = tokio::fs::canonicalize(cwd).await?;
         let file = tokio::fs::canonicalize(root.join(relative)).await?;
         ensure!(
             file.starts_with(&root),
@@ -49,8 +51,7 @@ impl App {
             "gif" => "image/gif",
             "webp" => "image/webp",
             "pdf" => "application/pdf",
-            "txt" | "log" | "csv" => "text/plain; charset=utf-8",
-            _ => anyhow::bail!("Unsupported preview file type"),
+            _ => "text/plain; charset=utf-8",
         };
         let file = tokio::fs::File::open(file).await?;
         let meta = file.metadata().await?;
@@ -58,7 +59,22 @@ impl App {
             meta.is_file() && meta.len() <= 16 * 1024 * 1024,
             "Expected a regular file up to 16 MiB"
         );
-        Ok((file, kind))
+        use tokio::io::AsyncReadExt;
+        let mut bytes = Vec::new();
+        file.take(16 * 1024 * 1024 + 1)
+            .read_to_end(&mut bytes)
+            .await?;
+        ensure!(
+            bytes.len() <= 16 * 1024 * 1024,
+            "File exceeds preview limit"
+        );
+        if kind.starts_with("text/plain") {
+            ensure!(
+                !bytes.contains(&0) && std::str::from_utf8(&bytes).is_ok(),
+                "Unsupported binary file"
+            );
+        }
+        Ok((bytes, kind))
     }
     pub async fn open_file(&self, task: &str, input: FileInput) -> Result<Value> {
         let (_, mime) = self.preview_file(task, &input.path).await?;

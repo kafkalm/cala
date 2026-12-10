@@ -6,7 +6,7 @@ export interface ChatEntry {
   sourceEvent?:number;id:string;kind:'user'|'assistant'|'activity'|'image'|'file'|'diff'|'plan'|'receipt'|'browser';text:string;title?:string;
   status?:string;src?:string;path?:string;files?:FilePatch[];steps?:{step:string;status:string}[];
 }
-export type SessionArtifact = {kind:'image'|'diff'|'markdown'|'file'|'pdf'|'browser';name:string;src?:string;text?:string;path?:string;files?:FilePatch[]};
+export type SessionArtifact = {kind:'image'|'diff'|'markdown'|'file'|'pdf'|'browser';name:string;line?:number;src?:string;text?:string;path?:string;files?:FilePatch[]};
 
 export type SessionReply =
   | {kind:'approval';action_id:string}
