@@ -241,7 +241,7 @@ async fn browser_claim(State(app): State<Arc<App>>, Json(input): Json<Input>) ->
                 .unwrap_or_default()
                 .into(),
             device_name: "Browser".into(),
-            host_id:None,
+            host_id: None,
             reverse: None,
         }),
     )

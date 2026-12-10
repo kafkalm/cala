@@ -84,8 +84,9 @@ impl Peers {
                 if !prepared {
                     prepared = pending.profile.prepare().is_ok();
                 }
-                if prepared && pending.send(&client, &network).await {
-                    if db
+                if prepared
+                    && pending.send(&client, &network).await
+                    && db
                         .lock()
                         .unwrap()
                         .execute(
@@ -93,9 +94,8 @@ impl Peers {
                             [&pending.profile.device_id],
                         )
                         .is_ok()
-                    {
-                        return;
-                    }
+                {
+                    return;
                 }
                 tokio::time::sleep(Duration::from_secs(delay)).await;
                 delay = (delay * 2).min(300);
