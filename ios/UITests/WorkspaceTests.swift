@@ -14,7 +14,7 @@ final class WorkspaceTests: XCTestCase {
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         if let body { request.httpBody = try JSONSerialization.data(withJSONObject: body) }
         let (data, response) = try await URLSession.shared.data(for: request)
-        XCTAssertEqual((response as? HTTPURLResponse)?.statusCode, 200)
+        XCTAssertEqual((response as? HTTPURLResponse)?.statusCode, 200, (response as? HTTPURLResponse)?.statusCode == 200 ? "" : String(decoding: data, as: UTF8.self))
         return try JSONSerialization.jsonObject(with: data) as! [String: Any]
     }
 
@@ -81,7 +81,7 @@ final class WorkspaceTests: XCTestCase {
         continueAfterFailure = false
         _ = try await fixture("/fixture/network/online", body: [:])
         let title = "Cache " + UUID().uuidString.prefix(6)
-        let project = try await fixture("/v1/projects", body: ["name": "Cache fixture project", "workdir": "/tmp", "space_id": "personal"])
+        let project = try await fixture("/v1/projects", body: ["name": "Cache fixture project", "space_id": "personal"])
         let started = try await fixture("/v1/topics/start", body: ["project_id": project["id"]!, "title": title, "prompt": "approve"])
         let app = XCUIApplication()
         app.launch()
@@ -109,16 +109,21 @@ final class WorkspaceTests: XCTestCase {
         let composer = app.textViews["输入消息…"]
         composer.tap()
         composer.typeText("offline cache draft")
+        XCUIDevice.shared.press(.home)
+        app.activate()
+        XCTAssertEqual(composer.value as? String, "offline cache draft")
+        composer.typeText(" retained")
+        XCTAssertEqual(composer.value as? String, "offline cache draft retained")
         _ = try await fixture("/fixture/network/offline", body: [:])
         app.terminate()
         app.launch()
         XCTAssertTrue(composer.waitForExistence(timeout: 8),app.debugDescription)
-        XCTAssertEqual(composer.value as? String, "offline cache draft")
+        XCTAssertEqual(composer.value as? String, "offline cache draft retained")
         XCTAssertTrue(app.staticTexts["approve"].firstMatch.exists,app.debugDescription)
         XCTAssertFalse(allow.exists && allow.isEnabled)
         _ = try await fixture("/fixture/network/online", body: [:])
         XCTAssertTrue(allow.waitForExistence(timeout: 15), app.debugDescription)
-        XCTAssertEqual(composer.value as? String, "offline cache draft")
+        XCTAssertEqual(composer.value as? String, "offline cache draft retained")
         let taskID = try XCTUnwrap((started["task"] as? [String: Any])?["id"] as? String)
         let requests = try await fixture("/v1/tasks/\(taskID)/requests")
         let pending = try XCTUnwrap((requests["requests"] as? [[String: Any]])?.first)
@@ -131,7 +136,7 @@ final class WorkspaceTests: XCTestCase {
         _ = try await fixture("/fixture/network/online", body: [:])
         XCTAssertTrue(app.staticTexts["Answered approve"].firstMatch.waitForExistence(timeout: 15))
         XCTAssertFalse(allow.exists)
-        XCTAssertEqual(composer.value as? String, "offline cache draft")
+        XCTAssertEqual(composer.value as? String, "offline cache draft retained")
     }
 
     func testLongProjectListRetainsPositionOnReturn() async throws {
@@ -140,7 +145,7 @@ final class WorkspaceTests: XCTestCase {
         for index in 1...48 {
             _ = try await fixture("/v1/projects", body: [
                 "name": prefix + String(format: "%02d", index),
-                "workdir": "/tmp", "space_id": "personal"
+                "space_id": "personal"
             ])
         }
         let app = XCUIApplication()
@@ -202,7 +207,7 @@ final class WorkspaceTests: XCTestCase {
     func testPairAndOpenWorkspace() async throws {
         continueAfterFailure = false
         let projectName = "Cala UI " + String(UUID().uuidString.prefix(6))
-        let project = try await fixture("/v1/projects", body: ["name": projectName, "workdir": "/tmp", "space_id": "personal"])
+        let project = try await fixture("/v1/projects", body: ["name": projectName, "space_id": "personal"])
         let title = "Review " + projectName
         _ = try await fixture("/v1/topics/start", body: ["project_id": project["id"]!, "title": title, "prompt": "approve"])
         let invitation = try await fixture("/v1/pairing/invites", body: [:])
@@ -281,7 +286,7 @@ final class WorkspaceTests: XCTestCase {
         intent.tap()
         intent.typeText("question")
         XCTAssertEqual(intent.value as? String, "question")
-        let create = app.buttons["Create"]
+        let create = app.buttons["创建"]
         XCTAssertTrue(create.isEnabled)
         if app.keyboards.firstMatch.exists {
             XCTAssertLessThanOrEqual(create.frame.maxY, app.keyboards.firstMatch.frame.minY + 2)

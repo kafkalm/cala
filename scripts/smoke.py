@@ -127,13 +127,13 @@ with tempfile.TemporaryDirectory(prefix='cala-test-') as tmp:
         paired = request('/v1/snapshot', token=device_token)
         local = request('/v1/snapshot')
         assert paired.pop('snapshot_at') <= local.pop('snapshot_at') and paired == local
-        request(invites, endpoints, status=401, token=device_token)
+        request(invites, endpoints, status=403, token=device_token)
         assert request(config_path, token=device_token) == dict(endpoints, host_id=host_id)
-        request(config_path, endpoints, method='PUT', token=device_token, status=401)
+        request(config_path, endpoints, method='PUT', token=device_token, status=403)
         listed, = request('/v1/devices')['devices']
         assert listed['id'] == device['device_id'] and listed['name'] == 'Phone'
         device_path = '/v1/devices/'+listed['id']
-        request(device_path, method='DELETE', token=device_token, status=401)
+        request(device_path, method='DELETE', token=device_token, status=403)
         request('/v1/snapshot', status=401, token=None)
         request('/v1/snapshot', status=401, token='wrong')
         assert request('/v1/snapshot')['projects'][0]['id'] == 'inspiration'

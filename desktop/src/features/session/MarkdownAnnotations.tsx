@@ -16,6 +16,7 @@ export function MarkdownAnnotations({active,compact,zh,path,markdown,onAddToMess
   const [source,setSource]=useState(false);
   const [selection,setSelection]=useState<Passage>();
   const [notes,setNotes]=useState<Note[]>([]);
+  const [removed,setRemoved]=useState<Note[]>([]);
   const [editor,setEditor]=useState<Editor>();
   const [feedback,setFeedback]=useState('');
   const tr=(chinese:string,english:string)=>zh?chinese:english;
@@ -62,13 +63,13 @@ export function MarkdownAnnotations({active,compact,zh,path,markdown,onAddToMess
       return `${i+1}. ${tr('选中文本','Selected text')}\n${quote}\n\n${tr('修改意见：','Requested change: ')}${feedback}`;
     });
     onAddToMessage([`${heading}${tr('：',': ')}${path}`,...items].join('\n\n'));
-    setNotes([]);
+    setNotes([]);setRemoved([]);
     setEditor(undefined);
   }
 
   const editing=editor&&editor!=='list';
-  const actions=active&&!source&&(selection||notes.length>0)&&<div className="markdown-review-actions" data-compact={compact}>
-      {notes.length>0&&<button type="button" onClick={()=>setEditor('list')}>
+  const actions=active&&!source&&(selection||notes.length>0||removed.length>0)&&<div className="markdown-review-actions" data-compact={compact}>
+      {(notes.length>0||removed.length>0)&&<button type="button" onClick={()=>setEditor('list')}>
         <MessageSquare size={15}/>{tr('批注','Notes')} · {notes.length}
       </button>}
       {selection&&<button type="button" className="markdown-review-primary"
@@ -113,9 +114,10 @@ export function MarkdownAnnotations({active,compact,zh,path,markdown,onAddToMess
               <p>{note.feedback}</p>
               <div>
                 <button type="button" onClick={()=>edit(note.passage,note.id,note.feedback)}>{tr('编辑','Edit')}</button>
-                <button type="button" onClick={()=>setNotes(current=>current.filter(item=>item.id!==note.id))}>{tr('移除','Remove')}</button>
+                <button type="button" onClick={()=>{setRemoved(current=>[...current,note]);setNotes(current=>current.filter(item=>item.id!==note.id))}}>{tr('移除','Remove')}</button>
               </div>
             </section>)}
+             {removed.map(note=><p key={note.id}>{note.passage.text} <button type="button" onClick={()=>{setNotes(current=>[...current,note].sort((a,b)=>a.id-b.id));setRemoved(current=>current.filter(item=>item.id!==note.id))}}>{tr('撤销移除','Undo removal')}</button></p>)}
             <footer><button type="button" className="markdown-review-primary" disabled={!notes.length} onClick={addToMessage}>{tr('加入消息','Add to message')}</button></footer>
           </div>}
         </Dialog.Popup>

@@ -2,6 +2,8 @@
 
 Except for host identification at `GET /v1/pairing/host` and the one-time exchange at `POST /v1/pairing/claim`, all routes require `Authorization: Bearer <token>`. Request bodies are limited to 128 KiB. Successful calls return 200. Creation/run returns immediately; execution progresses through persisted events. Agent communication uses agent-specific bidirectional JSON-lines over stdio; client transport remains authenticated HTTP plus cursor polling.
 
+Host-only management routes return 403 for a valid paired device and 401 for missing, invalid or revoked credentials. A paired client keeps its session after a 403.
+
 | Method | Route | Body / response |
 | --- | --- | --- |
 | GET | `/health` | Host liveness |

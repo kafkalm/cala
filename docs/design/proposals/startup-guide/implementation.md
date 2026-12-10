@@ -3,7 +3,7 @@
 ## Current behavior
 
 - Desktop and browser use the same React page and real Core APIs. An unpaired browser first connects to Core; there are no preview branches or demo records.
-- Setup opens on first use and can be reopened from the desktop menu or `/app#setup`. Desktop completion is stored under Electron userData; browser completion uses the existing browser preference store.
+- Setup opens on first use in Electron and desktop browsers and can be reopened from the desktop menu or `/app#setup`. The iOS app and phone browsers open the workspace directly after pairing, including when following a Setup link. Desktop completion is stored under Electron userData; browser completion uses the existing browser preference store.
 - Steps: tools and Agent → model sources → desktop permissions when supported. Installation and permissions are optional; each step can be selected directly.
 - Git and Agent availability comes from Core. Agent installation uses its managed official installer. On local macOS, Git installation opens Apple Command Line Tools. Other hosts expose the official Git download page.
 - Provider forms reuse the existing subscription/API components. Real authentication is only initiated by the user.

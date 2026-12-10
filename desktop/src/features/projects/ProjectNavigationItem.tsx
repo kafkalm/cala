@@ -14,7 +14,7 @@ type Props = {
 
 export function ProjectNavigationItem({project, icon, count, compact, selected, appearance, actions}: Props) {
   const {textDim, t} = appearance;
-  return <button {...actions} title={project.name} aria-label={compact ? project.name : undefined}
+  return <button data-project-nav={project.id} {...actions} title={project.name} aria-label={compact ? project.name : undefined}
     aria-current={selected ? 'page' : undefined}
     className={compact ? undefined : 'project-row w-full text-left p-2.5 rounded-xl transition-colors'}>
     {compact ? icon : <>

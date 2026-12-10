@@ -23,8 +23,8 @@ export function SessionMessaging({api,children}:{api:WorkspaceApi;children:React
           const task=await ref.current<SessionTask>('getTask',{id:m.task,hostId:m.hostId});
           if(cancelled||key!==queueKey())return;
           if(!current.current.some(v=>v.id===m.id&&v.state==='queued'))continue;
-          if(task.status!=='completed')continue;
-          change(list=>list.map(v=>v.id===m.id?{...v,state:'sending'}:v));
+          if(task.status!=='completed'){if(m.error)change(list=>list.map(v=>v.id===m.id?{...v,error:undefined}:v));continue}
+          change(list=>list.map(v=>v.id===m.id?{...v,state:'sending',error:undefined}:v));
           try{await ref.current('reply',{id:m.task,topic:m.topic,hostId:m.hostId,prompt:m.prompt,attachments:m.attachments,expected_idle:true});change(list=>list.filter(v=>v.id!==m.id));}
           catch(e){change(list=>list.map(v=>v.id===m.id?{...v,state:'paused',error:String(e)}:v));}
         }catch(e){if(!cancelled)change(list=>list.map(v=>v.id===m.id?{...v,error:String(e)}:v))}

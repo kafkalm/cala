@@ -263,7 +263,7 @@ const pick = (row: RecordData, keys: string[]) =>
 export function projectSnapshot(s: RecordData) {
   return {
     snapshot_at: Date.now(),
-    projects: s.projects.map((p: RecordData) => pick(p, ['id', 'name', 'space_id', 'default_agent'])),
+    projects: s.projects.map((p: RecordData) => pick(p, ['id', 'name', 'icon', 'space_id', 'default_agent'])),
     topics: s.topics.map((t: RecordData) =>
       pick(t, ['id', 'title', 'project_id', 'status', 'device', 'timing', 'usage']),
     ),

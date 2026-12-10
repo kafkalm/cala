@@ -1,5 +1,5 @@
 import {scopedKey} from '../../api/mobileCache';
-import {mobileHostPage,nativeMobile} from '../../api/mobileHost';
+import {mobileDeviceToken,nativeMobile} from '../../api/mobileHost';
 import {newId} from '../../ui/newId';
 import {CreationAttachments,TopicAttachment,useCreationAttachments} from './CreationAttachments';
 import {Modal} from '../../ui/Modal';
@@ -9,7 +9,7 @@ import {ChoicePicker} from '../../ui/ChoicePicker';
 import type {Appearance} from '../../useAppearance';
 import {AgentPicker,AgentIcon,agentNames,type AgentSelection,type WorkspaceApi} from './AgentPicker';
 import type {SessionTask} from '../session/transcript';
-export type TopicProject={id:string;name:string;default_agent?:string;default_provider_id?:string|null;default_model?:string|null;default_worktree?:boolean};
+export type TopicProject={id:string;icon?:string|null;name:string;default_agent?:string;default_provider_id?:string|null;default_model?:string|null;default_worktree?:boolean};
 type Peer={host_id:string;name:string;status:string};
 type Commander={agent:string;model?:string}|null;
 export type CreatedTopic={topic:{id:string;project_id:string;title:string};task:SessionTask};
@@ -53,21 +53,22 @@ export function TopicCreateDialog({appearance,api,projects,initialProject,initia
     }
   }
   const submission=useRef<{body:string;key:string}|undefined>(nativeMobile?.scope?JSON.parse(localStorage.getItem(draftKey+'.submission')||'null'):undefined);
-  useEffect(()=>{api<{peers:Peer[]}>('peers').then(data=>setPeers(data.peers)).catch(e=>setError(String(e)))},[]);
+  useEffect(()=>{if(mobileDeviceToken())return;api<{peers:Peer[]}>('peers').then(data=>setPeers(data.peers)).catch(e=>setError(String(e)))},[]);
   useEffect(()=>{if(hostId===initialHost){setAvailable(projects);setProject(!initialProject?'':projects.some(p=>p.id===initialProject)?initialProject:projects[0]?.id||'');setLoading(false);setError('');return}let current=true;setLoading(true);setError('');api<{projects:TopicProject[]}>('deviceSnapshot',{hostId}).then(data=>{if(current){setAvailable(data.projects);setProject(data.projects[0]?.id||'')}}).catch(e=>{if(current){setAvailable([]);setProject('');setError(String(e))}}).finally(()=>{if(current)setLoading(false)});return()=>{current=false}},[hostId]);
   useEffect(()=>{const selected=available.find(p=>p.id===project);if(!selected)return;setAgent({agent:selected.default_agent||'codex',provider_id:selected.default_provider_id||undefined,model:selected.default_model||undefined});setMulti(false);setCommander(null);setCommanderLoading(true);let current=true;api<Commander>('orchestrator',{id:project,hostId}).then(data=>{if(current)setCommander(data)}).catch(e=>{if(current)setError(String(e))}).finally(()=>{if(current)setCommanderLoading(false)});return()=>{current=false}},[project,available,hostId]);
+  const [uploading,setUploading]=useState(false);
   async function submit(e:React.FormEvent){e.preventDefault();if(busy||missingFiles.length||!prompt.trim())return;setBusy(true);setError('');
     const text=prompt.trim(),title=titleFromPrompt(text);
-    try{const uploaded=[...restored,...await attachments.upload()];
-    if(nativeMobile?.scope)localStorage.setItem(draftKey+'.uploaded',JSON.stringify(uploaded));
+    try{setUploading(attachments.files.length>0);const uploaded=[...restored,...await attachments.upload()];
+    setUploading(false);if(nativeMobile?.scope)localStorage.setItem(draftKey+'.uploaded',JSON.stringify(uploaded));
     const payload={attachments:uploaded,project_id:project,title,prompt:text,orchestrate:multi,...agent};const encoded=JSON.stringify({hostId,...payload});if(submission.current?.body!==encoded)submission.current={body:encoded,key:newId()};
     if(nativeMobile?.scope)localStorage.setItem(draftKey+'.submission',JSON.stringify(submission.current));
     const result=await api<CreatedTopic>('startTopic',{...payload,hostId,idempotencyKey:submission.current.key});if(nativeMobile?.scope){localStorage.removeItem(draftKey);localStorage.removeItem(draftKey+'.files');localStorage.removeItem(draftKey+'.uploaded');localStorage.removeItem(draftKey+'.submission')}close();created(result,hostId)}catch(e){setError(String(e))}finally{setBusy(false)}
   }
   const toggle=(label:string,checked:boolean,onChange:()=>void,disabled=false)=><div className="topic-option-row"><span>{label}</span><button type="button" role="switch" aria-label={label} aria-checked={checked} className="topic-switch" disabled={disabled||busy} onClick={onChange}><span/></button></div>;
-  return <Modal className="project-editor project-sheet topic-create-dialog" aria-labelledby="topic-create-title" onClose={close}>
-    <form onSubmit={submit}><header className="project-sheet-heading"><h1 id="topic-create-title">{zh?'新建 Topic':'New Topic'}</h1><button type="button" className="sheet-dismiss" aria-label={zh?'关闭':'Close'} onClick={()=>close()}><X size={18}/></button></header>
-      <div className="topic-create-fields"><div className="topic-destination">{!mobileHostPage&&<ChoicePicker label={zh?'设备':'Device'} value={hostId} onChange={setHostId} disabled={busy} items={[{value:'',label:zh?'本机':'This Mac',icon:<Laptop size={19}/>},...peers.map(peer=>({value:peer.host_id,label:peer.name,icon:<Monitor size={19}/>}))]}/>}<ChoicePicker label="Project" value={project} onChange={setProject} disabled={busy||loading} items={available.map(p=>({value:p.id,label:p.name,icon:<FolderOpen size={19}/>}))}/></div>
+  return <Modal className="project-editor project-sheet topic-create-dialog" aria-labelledby="topic-create-title" onClose={()=>{if(!busy)close()}}>
+    <form onSubmit={submit}><header className="project-sheet-heading"><h1 id="topic-create-title">{zh?'新建 Topic':'New Topic'}</h1><button type="button" className="sheet-dismiss" aria-label={zh?'关闭':'Close'} disabled={busy} onClick={close}><X size={18}/></button></header>
+      <div className="topic-create-fields"><div className="topic-destination">{!mobileDeviceToken()&&<ChoicePicker label={zh?'设备':'Device'} value={hostId} onChange={setHostId} disabled={busy} items={[{value:'',label:zh?'本机':'This Mac',icon:<Laptop size={19}/>},...peers.map(peer=>({value:peer.host_id,label:peer.name,icon:<Monitor size={19}/>}))]}/>}<ChoicePicker label="Project" value={project} onChange={setProject} disabled={busy||loading} items={available.map(p=>({value:p.id,label:p.name,icon:<FolderOpen size={19}/>}))}/></div>
       <CreationAttachments files={attachments.files} onChange={selectFiles} extraCount={restored.length} zh={zh} disabled={busy} draftFiles={<>
         {restored.map((file,i)=><TopicAttachment key={file.id+':'+i} name={file.name} zh={zh} disabled={busy} onRemove={()=>removeRestored(i)}/>)}
         {missingFiles.map((name,i)=><TopicAttachment key={i} name={name} notice={zh?'重新选择':'Select again'} zh={zh} disabled={busy} onRemove={()=>selectFiles(attachments.files,missingFiles.filter((_,n)=>n!==i))}/>)}
@@ -77,7 +78,10 @@ export function TopicCreateDialog({appearance,api,projects,initialProject,initia
       <div className="topic-execution">{multi?<>{toggle('Orchestration',multi,()=>setMulti(false))}<div className="topic-agent-team"><div className="topic-commander"><span>Commander</span><AgentIcon agent={commander!.agent}/><span>{agentNames[commander!.agent]}<i> · </i>{commander!.model||(zh?'默认':'Default')}</span></div><AgentPicker label="Worker" value={agent} onChange={setAgent} api={api} hostId={hostId} locale={appearance.locale} disabled={busy}/></div></>:<AgentPicker value={agent} onChange={setAgent} api={api} hostId={hostId} locale={appearance.locale} disabled={busy}/>}
       {!multi&&toggle('Orchestration',false,()=>{if(commander)setMulti(true);else setError(zh?'请先在 Project 中配置 Commander':'Configure a Commander in Project settings first')},commanderLoading)}
       </div>{error&&<p className="topic-create-error" role="alert">{error}</p>}
-      </div><footer><button className="settings-primary" disabled={busy||loading||!!missingFiles.length||!project||!prompt.trim()} type="submit">{busy&&<LoaderCircle size={15} className="spin"/>}Create</button></footer>
+      </div><footer><button className="settings-primary" onPointerDown={event=>{
+        // Keep the keyboard and submit button in place until the tap activates it.
+        if(event.pointerType==='touch'&&document.activeElement?.matches('textarea'))event.preventDefault()
+      }} disabled={busy||loading||!!missingFiles.length||!project||!prompt.trim()} type="submit">{busy&&<LoaderCircle size={15} className="spin"/>}{busy?(uploading?(zh?'上传附件…':'Uploading…'):(zh?'创建中…':'Creating…')):(zh?'创建':'Create')}</button></footer>
     </form>
   </Modal>;
 }

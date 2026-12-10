@@ -9,11 +9,12 @@ interface Props {
   compact?:boolean;
   inert?:boolean;
   header?:React.ReactNode;
+  receipts?:Map<string,React.ReactNode>;
   renderTasks?:(card:Topic)=>React.ReactNode;
   renderCard?:(card:Topic)=>React.ReactNode;
   topics:{mobileLane:string;setMobileLane:(lane:string)=>void;filteredCards:Topic[]};
 }
-export function TopicBoard({appearance,topics,renderCard,renderTasks,header,compact,inert}:Props){
+export function TopicBoard({appearance,topics,renderCard,receipts,renderTasks,header,compact,inert}:Props){
   const {t}=appearance;
   const grid=useRef<HTMLDivElement>(null);
   function selectStage(id:string){
@@ -28,13 +29,13 @@ export function TopicBoard({appearance,topics,renderCard,renderTasks,header,comp
     <div className="stage-picker"><ChoicePicker hideLabel label={t('boardStage')} value={boardStage(topics.mobileLane)} onChange={topics.setMobileLane} items={columns.map(col=>({value:col.id,label:col.label}))}/></div>
     {compact&&<div className="mobile-stages" role="group" aria-label={t('boardStage')}>{columns.map(({id,label})=><button key={id}
       data-stage={id} aria-pressed={boardStage(topics.mobileLane)===id} onClick={()=>selectStage(id)}>
-      {label}<span>{topics.filteredCards.filter(card=>boardStage(card.column)===id).length}</span>
+      {label}<span>{topics.filteredCards.filter(card=>boardStage(card.column)===id&&!receipts?.has(card.id)).length}</span>
     </button>)}</div>}
     <div ref={grid} className="stage-grid" tabIndex={compact?0:undefined} role={compact?'region':undefined} aria-label={compact?t('boardStage'):undefined}>{columns.map(({id,label,Icon})=>{
       const cards=topics.filteredCards.filter(card=>boardStage(card.column)===id);
       return <section key={id} data-stage={id} data-current={boardStage(topics.mobileLane)===id} className="stage-column min-w-0 flex flex-col overflow-hidden">
-        <header className="stage-heading"><Icon size={19}/><h2>{label}</h2><span className="stage-count">{cards.length}</span></header>
-        <div className="stage-cards flex-1 overflow-y-auto space-y-3 scrollbar-thin">{compact&&!cards.length&&<p className="mobile-empty-stage">{appearance.locale==='zh-CN'?'暂无任务':'No tasks here'}</p>}{cards.map(card=>renderCard?.(card)||<article className="content-card topic-group" key={card.id}><h3>{card.titleKey?t(card.titleKey):card.title}</h3>{renderTasks?.(card)}</article>)}</div>
+        <header className="stage-heading"><Icon size={19}/><h2>{label}</h2><span className="stage-count">{cards.filter(card=>!receipts?.has(card.id)).length}</span></header>
+        <div className="stage-cards flex-1 overflow-y-auto space-y-3 scrollbar-thin">{compact&&!cards.length&&<p className="mobile-empty-stage">{appearance.locale==='zh-CN'?'暂无任务':'No tasks here'}</p>}{cards.map(card=>receipts?.get(card.id)||renderCard?.(card)||<article className="content-card topic-group" key={card.id}><h3>{card.titleKey?t(card.titleKey):card.title}</h3>{renderTasks?.(card)}</article>)}</div>
       </section>;
     })}</div>
   </main>;

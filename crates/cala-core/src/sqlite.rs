@@ -33,7 +33,7 @@ impl Db {
                 INSERT INTO space_projects(project_id,space_id) VALUES ('inspiration','personal');
                 PRAGMA user_version=1;")?;
         }
-        ensure!(version <= 7, "Unsupported Cala database schema");
+        ensure!(version <= 8, "Unsupported Cala database schema");
         if version < 2 {
             tx.execute_batch("ALTER TABLE task_execution ADD COLUMN reasoning_effort TEXT; ALTER TABLE orchestration_roots ADD COLUMN reasoning_effort TEXT; PRAGMA user_version=2;")?;
         }
@@ -55,6 +55,9 @@ impl Db {
             if tx.query_row("SELECT EXISTS(SELECT 1 FROM sqlite_schema WHERE type='table' AND name='codex_accounts')",[],|r|r.get::<_,bool>(0))? {
                 tx.execute_batch(include_str!("sqlite/accounts.sql"))?;
             } else { tx.execute_batch("PRAGMA user_version=7")?; }
+        }
+        if version < 8 {
+            tx.execute_batch("ALTER TABLE projects ADD COLUMN icon TEXT; PRAGMA user_version=8;")?;
         }
         tx.execute_batch("CREATE TABLE IF NOT EXISTS revoked_pairing_grants (id TEXT PRIMARY KEY NOT NULL, token_digest BLOB NOT NULL)")?;
         tx.execute_batch("CREATE TABLE IF NOT EXISTS paired_device_hosts (device_id TEXT PRIMARY KEY REFERENCES paired_devices(id) ON DELETE CASCADE, host_id TEXT NOT NULL)")?;

@@ -1,5 +1,5 @@
 import type {Interaction} from './SessionRequest';
-export interface SessionTask {id:string;topic_id:string;title:string;prompt?:string;status:string;session:{context_usage?:{used_tokens:number;limit_tokens:number|null;remaining_percent:number|null}|null;id?:string;native_session_id?:string|null;agent:string;model?:string;reasoning_effort?:string|null;active_turn_id?:string;effective_config?:{agent:string;model?:string|null;reasoning_effort?:string|null}|null}}
+export interface SessionTask {orchestration_id?:string|null;orchestrate?:boolean;id:string;topic_id:string;title:string;prompt?:string;status:string;session:{context_usage?:{used_tokens:number;limit_tokens:number|null;remaining_percent:number|null}|null;id?:string;native_session_id?:string|null;agent:string;model?:string;reasoning_effort?:string|null;active_turn_id?:string;effective_config?:{agent:string;model?:string|null;reasoning_effort?:string|null}|null}}
 export interface SessionEvent {cacheDetail?:boolean;id:number;task_id:string;kind:string;payload:any}
 export interface FilePatch {path:string;diff:string}
 export interface ChatEntry {

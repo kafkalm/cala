@@ -5,9 +5,29 @@ import {newId} from '../../ui/newId';
 import type {WorkspaceApi} from './AgentPicker';
 export function useCreationAttachments(api:WorkspaceApi,hostId:string){
  const [files,setFiles]=useState<File[]>([]);
- const uploaded=useRef(new Map<File,{id:string;name:string}>());
- const scope=useRef(hostId);if(scope.current!==hostId){uploaded.current.clear();scope.current=hostId}
- async function upload(){return Promise.all(files.map(async file=>{const existing=uploaded.current.get(file);if(existing)return existing;const data=await new Promise<string>((resolve,reject)=>{const r=new FileReader();r.onload=()=>resolve(String(r.result).split(',')[1]);r.onerror=()=>reject(r.error);r.readAsDataURL(file)});const result=await api<{id:string;name:string}>('uploadAttachment',{hostId,name:file.name,data});uploaded.current.set(file,result);return result}))}
+ const uploaded=useRef(new WeakMap<File,{id:string;name:string}>());
+ const scope=useRef(hostId);
+ if(scope.current!==hostId){uploaded.current=new WeakMap();scope.current=hostId}
+ async function upload(){
+   const cache=uploaded.current;
+   const settled=await Promise.allSettled(files.map(async file=>{
+     const existing=cache.get(file);
+     if(existing)return existing;
+     const data=await new Promise<string>((resolve,reject)=>{
+       const reader=new FileReader();
+       reader.onload=()=>resolve(String(reader.result).split(',')[1]);
+       reader.onerror=()=>reject(reader.error);
+       reader.readAsDataURL(file);
+     });
+     const result=await api<{id:string;name:string}>('uploadAttachment',{hostId,name:file.name,data});
+     cache.set(file,result);
+     return result;
+   }));
+   return settled.map(result=>{
+     if(result.status==='rejected')throw result.reason;
+     return result.value;
+   });
+ }
  return {files,setFiles,upload};
 }
 type AttachmentProps={

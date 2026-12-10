@@ -29,13 +29,18 @@ export function ConnectionsPage({api,appearance,connectFeishu}:{api:WorkspaceApi
     })();return()=>{active=false};
   },[api,revision]);
   async function perform(action:()=>Promise<void>){setBusy(true);setError('');try{await action();setRevision(v=>v+1)}catch(e){setError(String(e))}finally{setBusy(false)}}
+  const [rowError,setRowError]=useState<{id:string;message:string}>();
+  async function connectRow(id:string,connect:()=>Promise<unknown>){
+    setRowError(undefined);
+    try{await connect()}catch(e){setRowError({id,message:String(e)})}
+  }
   async function add(event:React.FormEvent<HTMLFormElement>){event.preventDefault();const data=new FormData(event.currentTarget);
     await perform(async()=>{
       const name=String(data.get('name')).trim();if(!name)return;
       if(kind==='feishu'){
-        const account=await api<Connection>('createAccount',{name});setAdding(false);await connectFeishu(account.id);
+        const account=await api<Connection>('createAccount',{name});setAdding(false);await connectRow(account.id,()=>connectFeishu(account.id));
       }else{
-        const id=crypto.randomUUID();await api('configureSlack',{id,name,app_token:data.get('app_token'),bot_token:data.get('bot_token'),owner_id:data.get('owner_id')});setAdding(false);await api('startSlack',{id});
+        const id=crypto.randomUUID();await api('configureSlack',{id,name,app_token:data.get('app_token'),bot_token:data.get('bot_token'),owner_id:data.get('owner_id')});setAdding(false);await connectRow(id,()=>api('startSlack',{id}));
       }
     });
   }
@@ -53,8 +58,8 @@ export function ConnectionsPage({api,appearance,connectFeishu}:{api:WorkspaceApi
         {(service==='feishu'?feishu:slack).map(row=>{
           const connected=service==='feishu'?row.phase==='connected':row.status?.running===true;
           return <div className="settings-row" key={`${row.hostId||'local'}/${row.id}`}><ConnectionIcon kind={service}/><div className="settings-identity"><strong>{row.name}</strong><small><Monitor size={13}/>{row.deviceName||tr('This device','本机')}</small></div>
-            <div className="settings-row-actions"><span className="settings-status" data-state={connected?'connected':'idle'}>{connected?tr('Connected','已连接'):((service==='feishu'&&!row.phase)||(service==='slack'&&row.status?.running===undefined)||row.phase==='unknown')?tr('Unknown','未知'):service==='feishu'&&['connecting','configure','scan'].includes(row.phase||'')?tr('Connecting','连接中'):service==='feishu'&&row.phase==='error'?tr('Connection failed','连接失败'):tr('Disconnected','未连接')}</span>
-              {!row.hostId&&<button className="settings-button" type="button" disabled={busy} onClick={()=>void perform(async()=>{if(service==='feishu')await connectFeishu(row.id);else await api(connected?'stopSlack':'startSlack',{id:row.id})})}>{connected?(service==='slack'?tr('Disconnect','断开'):tr('Reconnect','重新连接')):tr('Connect','连接')}</button>}</div></div>;
+            <div className="settings-row-actions">{!row.hostId&&rowError?.id===row.id&&<span role="alert" className="settings-error">{rowError.message}</span>}<span className="settings-status" data-state={connected?'connected':'idle'}>{connected?tr('Connected','已连接'):((service==='feishu'&&!row.phase)||(service==='slack'&&row.status?.running===undefined)||row.phase==='unknown')?tr('Unknown','未知'):service==='feishu'&&['connecting','configure','scan'].includes(row.phase||'')?tr('Connecting','连接中'):service==='feishu'&&row.phase==='error'?tr('Connection failed','连接失败'):tr('Disconnected','未连接')}</span>
+              {!row.hostId&&<button className="settings-button" type="button" disabled={busy} onClick={()=>void perform(()=>connectRow(row.id,()=>service==='feishu'?connectFeishu(row.id):api(connected?'stopSlack':'startSlack',{id:row.id})))}>{connected?(service==='slack'?tr('Disconnect','断开'):tr('Reconnect','重新连接')):tr('Connect','连接')}</button>}</div></div>;
         })}
         {!loading&&!(service==='feishu'?feishu:slack).length&&<button type="button" className="settings-empty-action" onClick={()=>{setKind(service);setAdding(true)}}><Plus size={16}/>{tr('Connect','连接')} {service==='slack'?'Slack':tr('Feishu','飞书')}</button>}
       </div></section>)}
