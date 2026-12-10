@@ -220,7 +220,10 @@ impl Peers {
                 return;
             }
             while let Some(peers) = directory.upgrade() {
-                match peers.forget_revoked(&profile.host_id, &profile.device_id).await {
+                match peers
+                    .forget_revoked(&profile.host_id, &profile.device_id)
+                    .await
+                {
                     Ok(()) => return,
                     Err(error) => eprintln!("Failed to forget revoked grant: {error}"),
                 }
@@ -448,7 +451,7 @@ impl Peers {
     pub async fn remove(&self, id: &str, grant: Option<&str>) -> Result<bool> {
         let _guard = self.pairing.lock().await;
         if let Some(grant) = grant {
-            if !self.get(id).is_some_and(|p| p.profile.device_id == grant) {
+            if self.get(id).is_none_or(|p| p.profile.device_id != grant) {
                 // That particular grant has already gone, including after a re-pair.
                 return Ok(true);
             }
