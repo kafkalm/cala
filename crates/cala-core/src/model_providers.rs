@@ -27,8 +27,7 @@ pub(crate) fn default_choice(
                CASE WHEN fixed THEN NULL ELSE reasoning_effort END FROM choice",
         [agent,topic],|r|Ok((r.get(0)?,r.get(1)?,r.get(2)?)))?)
 }
-/// Carry an explicitly paired connection across harnesses. A native Agent
-/// login belongs to that Agent, so switching away uses the target's defaults.
+/// Keep a shared direct API connection or use the target Agent’s defaults.
 pub(crate) fn switch_choice(
     c: &Connection,
     topic: &str,
@@ -41,38 +40,7 @@ pub(crate) fn switch_choice(
         if !connection_supports(c, id, to)? {
             return default_choice(c, topic, to);
         }
-        let model = model.map(|m| {
-            if pool_source(id).is_some() {
-                return if from == "dsh" {
-                    serde_json::from_str::<[String; 2]>(m)
-                        .ok()
-                        .filter(|a| a[0] == "cala")
-                        .map(|a| a[1].clone())
-                        .unwrap_or_else(|| m.into())
-                } else if matches!(from, "pi" | "opencode") {
-                    m.strip_prefix("cala/").unwrap_or(m).into()
-                } else {
-                    m.into()
-                };
-            }
-            if codex_account(id).is_none() {
-                return m.to_owned();
-            }
-            let raw = match from {
-                "dsh" => serde_json::from_str::<[String; 2]>(m)
-                    .ok()
-                    .filter(|a| a[0] == "cala")
-                    .map(|a| a[1].clone())
-                    .unwrap_or_else(|| m.into()),
-                "pi" | "opencode" => m.strip_prefix("cala/").unwrap_or(m).to_owned(),
-                _ => m.to_owned(),
-            };
-            match to {
-                "dsh" => json!(["cala", raw]).to_string(),
-                "pi" | "opencode" => format!("cala/{raw}"),
-                _ => raw,
-            }
-        });
+        let model = model.map(str::to_owned);
         Ok((id.into(), model, None))
     } else {
         default_choice(c, topic, to)
@@ -95,10 +63,6 @@ pub(crate) fn stored_connection<'a>(id: &'a str, agent: &str) -> Option<&'a str>
 /// Subscription source selection is independent from the transport.
 pub(crate) fn pool_source(id: &str) -> Option<&'static str> {
     crate::subscriptions::pool(id).map(|s| s.id)
-}
-pub(crate) fn native_pool(id: &str, agent: AgentKind) -> bool {
-    crate::subscriptions::pool(id)
-        .is_some_and(|s| matches!(s.route(agent), Some(crate::subscriptions::Route::Native)))
 }
 pub(crate) fn account(id: &str) -> Option<&str> {
     crate::subscriptions::pinned(id).map(|(_, account)| account)
@@ -123,57 +87,44 @@ pub(crate) fn for_account(account: &str) -> String {
     }
 }
 pub(crate) fn compatible(id: &str, adapter: &str, agent: &str) -> bool {
-    if let Some(s) = crate::subscriptions::pool(id) {
-        return AgentKind::parse(agent)
-            .ok()
-            .and_then(|kind| s.route(kind))
-            .is_some();
+    if let Some(s) =
+        crate::subscriptions::pool(id).or_else(|| crate::subscriptions::pinned(id).map(|p| p.0))
+    {
+        return s.native.name() == agent;
     }
-    if adapter == "subscription_account" {
-        return crate::subscriptions::SOURCES.iter().any(|s| {
-            id.starts_with(s.account_prefix)
-                && AgentKind::parse(agent)
-                    .ok()
-                    .and_then(|a| s.route(a))
-                    .is_some()
-        });
+    if adapter == "native" {
+        return id.strip_prefix("native-") == Some(agent);
     }
+    supports(adapter, agent)
+}
+
+pub(crate) fn endpoint(adapter: &str) -> Option<&'static str> {
     match adapter {
-        "claude_account" => agent == "claude",
-        "native" => {
-            id.strip_prefix("native-") == Some(agent)
-                || (id == "native-codex" && matches!(agent, "pi" | "dsh" | "claude" | "opencode"))
-        }
-        "codex_account" => matches!(agent, "codex" | "pi" | "dsh" | "claude" | "opencode"),
-        _ => supports(adapter, agent),
+        "openrouter" => Some("https://openrouter.ai/api/v1"),
+        "openai" => Some("https://api.openai.com/v1"),
+        "anthropic" => Some("https://api.anthropic.com"),
+        _ => None,
     }
 }
 pub(crate) fn supports(adapter: &str, agent: &str) -> bool {
-    if matches!(agent, "pi" | "dsh" | "opencode") {
-        return crate::model_gateway::preset(adapter).is_some();
-    }
-    if matches!(agent, "claude" | "codex")
-        && crate::model_gateway::preset(adapter).is_some_and(|p| p.api == "openai-responses")
-    {
-        return true;
-    }
     matches!(
         (adapter, agent),
-        ("openrouter", "codex" | "claude")
-            | ("responses", "codex" | "claude")
-            | ("anthropic", "claude")
+        ("openrouter", "codex" | "claude") | ("openai", "codex") | ("anthropic", "claude")
     )
 }
 fn connection_supports(c: &Connection, id: &str, agent: &str) -> Result<bool> {
-    let adapter: String = c
+    let (adapter, base): (String, String) = c
         .query_row(
-            "SELECT adapter FROM model_connections WHERE id=?",
+            "SELECT adapter,base_url FROM model_connections WHERE id=?",
             [id],
-            |r| r.get(0),
+            |r| Ok((r.get(0)?, r.get(1)?)),
         )
         .optional()?
         .context("Unknown model provider")?;
-    Ok(compatible(id, &adapter, agent))
+    Ok(
+        compatible(id, &adapter, agent)
+            && (native(id) || endpoint(&adapter) == Some(base.as_str())),
+    )
 }
 pub(crate) fn validate(c: &Connection, id: &str, agent: &str) -> Result<()> {
     ensure!(
@@ -224,7 +175,7 @@ impl Service {
             .optional()?
             .context("Unknown model provider")?;
         ensure!(
-            supports(&adapter, agent.name()),
+            supports(&adapter, agent.name()) && endpoint(&adapter) == Some(base.as_str()),
             "Model provider does not support this Agent"
         );
         Ok(Self {
@@ -297,17 +248,6 @@ impl Service {
         Ok(())
     }
     pub async fn models(&self, agent: AgentKind, dir: &Path, id: &str) -> Result<Value> {
-        if let Some(preset) = crate::model_gateway::preset(&self.adapter) {
-            return (preset.catalog)(self, agent, dir, id).await;
-        }
-        self.http_models(agent, dir, id).await
-    }
-    pub(crate) async fn http_models(
-        &self,
-        agent: AgentKind,
-        dir: &Path,
-        id: &str,
-    ) -> Result<Value> {
         let client = reqwest::Client::builder()
             .timeout(std::time::Duration::from_secs(10))
             .redirect(reqwest::redirect::Policy::none())

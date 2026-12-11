@@ -113,6 +113,9 @@ async fn serve(
 ) -> Result<crate::task::handoff::Work> {
     let task_data = app.db.tasks().get_task(&task)?;
     let kind = AgentKind::parse(&task_data.session.agent)?;
+    if let Some(id) = task_data.session.provider_id.as_deref() {
+        crate::model_providers::validate(&app.db.0.lock().unwrap(), id, kind.name())?;
+    }
     let project_dir = cwd.clone();
     let (cwd, checkout) = match &task_data.worktree {
         Some(tree) if !crate::worktree::git_available().await? => {
@@ -151,70 +154,15 @@ async fn serve(
         .provider_id
         .as_deref()
         .and_then(crate::subscriptions::pool);
-    let route = subscription.and_then(|s| s.route(kind));
-    let gateway = if let Some(crate::subscriptions::Route::Gateway(adapter)) = route {
-        Some((adapter.start)(app.clone(), &task, kind, model).await?)
-    } else if let (true, Some(service), Some(id)) = (
-        matches!(kind, AgentKind::Pi | AgentKind::Dsh | AgentKind::OpenCode)
-            || (kind == AgentKind::Claude
-                && service.as_ref().is_some_and(|s| {
-                    crate::model_gateway::preset(&s.adapter)
-                        .is_some_and(|p| p.api == "openai-responses")
-                })),
-        service.as_ref(),
-        task_data.session.provider_id.as_deref(),
-    ) {
-        Some(crate::model_gateway::Gateway::api(&app, service, id, kind, model).await?)
-    } else if let Some((adapter, account)) = task_data
-        .session
-        .provider_id
-        .as_deref()
-        .and_then(crate::subscriptions::pinned)
-        .and_then(|(s, a)| match s.route(kind) {
-            Some(crate::subscriptions::Route::Gateway(remote)) => Some((remote, a)),
-            _ => None,
-        })
-    {
-        Some((adapter.account_start)(app.clone(), account, kind, model).await?)
-    } else {
-        None
-    };
-    let gateway_model = model
-        .filter(|_| {
-            matches!(kind, AgentKind::Pi | AgentKind::Dsh | AgentKind::OpenCode)
-                && gateway.is_some()
-                && (service.is_some() || subscription.is_some())
-        })
-        .map(|id| {
-            if kind == AgentKind::Dsh {
-                json!(["cala", id]).to_string()
-            } else {
-                format!("cala/{id}")
-            }
-        });
-    let model = gateway_model.as_deref().or(model);
-    let native_pool = task_data
-        .session
-        .provider_id
-        .as_deref()
-        .is_some_and(|id| crate::model_providers::native_pool(id, kind));
-    let native_account = if native_pool {
-        let source =
-            crate::model_providers::pool_source(task_data.session.provider_id.as_deref().unwrap())
-                .unwrap();
+    let native_account = if let Some(source) = subscription {
         let account = if provider.is_some() {
-            crate::agents::accounts::catalog(
-                &app,
-                subscription.unwrap(),
-                &task_data.session.account,
-                model,
-            )
-            .await?;
+            crate::agents::accounts::catalog(&app, source, &task_data.session.account, model)
+                .await?;
             task_data.session.account.clone()
         } else {
             crate::agents::accounts::first_available(
                 &app,
-                source,
+                source.id,
                 model,
                 Some(&task_data.session.account),
             )
@@ -241,9 +189,8 @@ async fn serve(
         task_data.session.reasoning_effort.as_deref(),
         Some(bridge.config.clone()),
         if service.is_none()
-            && gateway.is_none()
             && (kind == AgentKind::Codex
-                || native_pool
+                || subscription.is_some()
                 || task_data.session.provider_id.as_deref().is_some_and(|id| {
                     crate::subscriptions::pinned(id)
                         .is_some_and(|(s, _)| s.native == kind && !id.starts_with("native-"))
@@ -261,15 +208,15 @@ async fn serve(
                 let mut env = spec
                     .map(|s| (s.env)(&app, &native_account))
                     .unwrap_or_default();
-                if native_pool && kind == AgentKind::Codex {
+                if subscription.is_some() && kind == AgentKind::Codex {
                     env.push(("CALA_NATIVE_SUBSCRIPTION".into(), "1".into()));
                 }
                 env
             }
         } else {
-            gateway.as_ref().map(|g| g.env.clone()).unwrap_or_default()
+            Vec::new()
         },
-        service.as_ref().filter(|_| gateway.is_none()),
+        service.as_ref(),
     )?;
     let init = rpc.request("initialize",json!({"clientInfo":{"name":"cala","version":env!("CARGO_PKG_VERSION")},"capabilities":{"experimentalApi":true}})).await?;
     rpc.send(json!({"method":"initialized"})).await?;
@@ -377,7 +324,7 @@ async fn serve(
         summary: String::new(),
         rate_meter: None,
         codex_output_watermark: None,
-        claude_identity: (kind == AgentKind::Claude && service.is_none() && gateway.is_none())
+        claude_identity: (kind == AgentKind::Claude && service.is_none())
             .then(|| crate::agents::quota::claude_identity(&init))
             .flatten(),
         thread_config: effective,
@@ -392,7 +339,7 @@ async fn serve(
         .and_then(|id| {
             crate::subscriptions::pool(id).or_else(|| crate::subscriptions::pinned(id).map(|p| p.0))
         })
-        .filter(|s| s.native == kind && gateway.is_none() && service.is_none());
+        .filter(|s| s.native == kind && service.is_none());
     let quota_rejection = |error: &anyhow::Error| {
         native_source.is_some_and(|s| {
             error
@@ -402,7 +349,7 @@ async fn serve(
     };
     if let Some(prompt) = initial {
         if let Err(error) = session.start(prompt, commander).await {
-            if gateway.is_some() || service.is_some() || !quota_rejection(&error) {
+            if service.is_some() || !quota_rejection(&error) {
                 return Err(error);
             }
             if let Some(work) = session.usage_limit(exhausted).await? {
@@ -421,7 +368,7 @@ async fn serve(
                     if reset.is_some(){session.reset_at=reset;}
                 }
                 let turn=&frame["params"]["turn"];
-                let limited=gateway.is_none() && service.is_none() && frame["method"]=="turn/completed" && frame["params"]["threadId"]==session.thread && session.turn.is_some() && turn["id"].as_str()==session.turn.as_deref() && turn["status"]=="failed" && session.quota_limited;
+                let limited=service.is_none() && frame["method"]=="turn/completed" && frame["params"]["threadId"]==session.thread && session.turn.is_some() && turn["id"].as_str()==session.turn.as_deref() && turn["status"]=="failed" && session.quota_limited;
                 if limited {
                     session.app.db.tasks().event(&session.task,"agent.frame",frame.clone())?;
                     if let Some(work)=session.usage_limit(exhausted).await?{return Ok(work)}
@@ -450,7 +397,7 @@ async fn serve(
                     },
                     action=>session.control(action).await,
                 };
-                if is_start && gateway.is_none() && service.is_none() && result.as_ref().is_err_and(quota_rejection){
+                if is_start && service.is_none() && result.as_ref().is_err_and(quota_rejection){
                     if let Some(reply)=control.reply{let _=reply.send(Ok(json!({"limited":true})));}
                     if let Some(work)=session.usage_limit(exhausted).await?{return Ok(work)}
                     continue;
@@ -464,7 +411,6 @@ async fn serve(
                 if let Some(error)=fatal { bail!(error); }
             },
             _=tick.tick()=> {
-                if gateway.as_ref().and_then(|g|g.quota_wait.as_ref()).is_some_and(|w|w.load(std::sync::atomic::Ordering::Relaxed)) { session.started=Some(Instant::now()); }
                 // Human review time is not execution time. Reset the budget after the last answer.
                 if commander && session.started.is_some() && session.app.db.awaiting_worker(&session.task)? {session.started=Some(Instant::now());}
                 if !session.pending.values().any(|p|p.params["isBlocking"]!=false) && session.started.is_some_and(|at|at.elapsed().as_secs()>=session.app.timeout) { bail!("Execution timed out"); }

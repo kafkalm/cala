@@ -364,7 +364,7 @@ fn changing_agent_uses_compatible_connection_or_target_defaults() -> anyhow::Res
     let topic = db.topics().topic("inspiration", "switch")?;
     let c = db.0.lock().unwrap();
     c.execute(
-        "INSERT INTO agent_defaults VALUES('pi','chatgpt-pool','target-model','high')",
+        "INSERT INTO agent_defaults VALUES('pi','native-pi','target-model','high')",
         [],
     )?;
     let switch = |provider| {
@@ -380,32 +380,26 @@ fn changing_agent_uses_compatible_connection_or_target_defaults() -> anyhow::Res
     assert_eq!(
         switch("claude-pool")?,
         (
-            "chatgpt-pool".into(),
+            "native-pi".into(),
             Some("target-model".into()),
             Some("high".into())
         )
     );
-    assert_eq!(
-        switch("chatgpt-pool")?,
-        ("chatgpt-pool".into(), Some("old-model".into()), None)
-    );
+    assert_eq!(switch("chatgpt-pool")?, switch("claude-pool")?);
     assert!(switch("missing-connection").is_err());
     Ok(())
 }
 
 #[test]
-fn composer_exposes_fallback_for_pool_but_not_pinned_remote_account() -> anyhow::Result<()> {
+fn composer_rejects_other_agents_subscriptions() -> anyhow::Result<()> {
     let temp = tempfile::tempdir()?;
     let db = Db::open(&temp.path().join("db"), temp.path())?;
     let id = task(&db, "inspiration");
-    for (provider, expected) in [("chatgpt-pool", true), ("native-codex", false)] {
+    for provider in ["chatgpt-pool", "native-codex"] {
         let config = serde_json::from_value(
             json!({"agent":"pi","provider_id":provider,"model":null,"permission_mode":"full_access"}),
         )?;
-        assert_eq!(
-            db.tasks().configuration(&id, Some(config))?["account_fallback"],
-            expected
-        );
+        assert!(db.tasks().configuration(&id, Some(config)).is_err());
     }
     Ok(())
 }

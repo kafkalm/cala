@@ -240,10 +240,6 @@ pub fn router(app: Arc<App>) -> Router {
             "/v1/subscriptions/{source}/policy",
             get(subscriptions::policy).put(subscriptions::save_policy),
         )
-        .route(
-            "/v1/providers/{id}/subscription",
-            get(model_providers::subscription_status).post(model_providers::subscription_login),
-        )
         .route("/v1/providers/{id}/login", post(model_providers::login))
         .route("/v1/provider-presets", get(model_providers::sources))
         .route("/v1/agents", get(tasks::agents))

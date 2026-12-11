@@ -1,4 +1,4 @@
-//! Account metadata is shared; each native CLI and Gateway retain their own authorization.
+//! Login and account status come from the native CLI.
 use super::*;
 use crate::agents::{accounts, AgentKind};
 use rusqlite::params;
@@ -45,19 +45,9 @@ pub(super) async fn list(State(app): State<Arc<App>>, Path(source): Path<String>
                 _ => "failed",
             })
         };
-        let spec = crate::subscriptions::source(&source).unwrap();
+
         let connection_id = crate::model_providers::account_connection(&source, &id);
-        let gateway = if spec.remote.is_some() {
-            super::model_providers::subscription_status(
-                State(app.clone()),
-                Path(connection_id.clone()),
-            )
-            .await?
-            .0
-        } else {
-            json!({"supported":false})
-        };
-        result.push(json!({"id":id,"connection_id":connection_id,"is_default":id==spec.default_account,"name":name,"native":native,"login":login,"gateway":gateway}));
+        result.push(json!({"id":id,"connection_id":connection_id,"is_default":id==spec.default_account,"name":name,"native":native,"login":login}));
     }
     Ok(Json(json!({"accounts":result})))
 }

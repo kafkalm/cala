@@ -49,37 +49,4 @@ pub(super) const PROVIDER: Source = Source {
                 .to_lowercase()
                 .contains("chatgpt"))
     },
-    remote: Some(Remote {
-        authorized: |app, account| {
-            app.data
-                .join("chatgpt")
-                .join(format!("{account}.json"))
-                .is_file()
-        },
-        authorize: |app, account| {
-            let mut cmd = tokio::process::Command::new("node");
-            cmd.args([
-                "--input-type=module",
-                "-e",
-                include_str!("../../../../scripts/chatgpt-login.mjs"),
-            ])
-            .env("CALA_CHATGPT_ACCOUNT", account)
-            .env("CALA_DATA_DIR", &app.data);
-            cmd
-        },
-        account_models: |app, account, kind| {
-            Box::pin(Gateway::subscription_models(app, account, kind))
-        },
-        account_start: |app, account, kind, model| {
-            Box::pin(Gateway::start(app, account, kind, model))
-        },
-        agents: &[
-            AgentKind::Claude,
-            AgentKind::Pi,
-            AgentKind::Dsh,
-            AgentKind::OpenCode,
-        ],
-        models: |app, kind| Box::pin(Gateway::pool_models(app, kind)),
-        start: |app, task, kind, model| Box::pin(Gateway::pool(app, task, kind, model)),
-    }),
 };

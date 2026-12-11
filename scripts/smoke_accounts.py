@@ -105,8 +105,7 @@ def check(root):
         def claude_quota():
             return next(p['quota'] for p in api('/v1/providers/usage')['providers'] if p['id']=='native-claude')
         # A visible catalog change invalidates the whole snapshot, including Claude.
-        extra=api('/v1/providers', {'name':'Spare','kind':'api','source':'custom','protocol':'responses',
-                                    'base_url':'http://localhost:4318','api_key':'fixture'})
+        extra=api('/v1/providers', {'name':'Spare','kind':'api','source':'openai','api_key':'fixture'})
         observed=claude_quota()
         unavailable=next(p['quota'] for p in api('/v1/providers/usage')['providers'] if p['id']=='native-agy')
         assert unavailable=={'status':'unavailable','observed_at_ms':None,'windows':[]}

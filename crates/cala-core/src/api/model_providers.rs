@@ -12,8 +12,6 @@ pub(super) enum Create {
     Api {
         source: String,
         name: Option<String>,
-        protocol: Option<String>,
-        base_url: Option<String>,
         project_id: Option<String>,
         api_key: String,
     },
@@ -39,7 +37,6 @@ fn metadata(r: &rusqlite::Row<'_>) -> rusqlite::Result<Value> {
             item["kind"] = json!("subscription");
             item["source"] = json!(source.id);
             item["native_agent"] = json!(source.native.name());
-            item["gateway_authorization"] = json!(source.remote.is_some());
             item["actions"] = json!([]);
         }
         "native" | "codex_account" | "claude_account" | "subscription_account" => {
@@ -51,26 +48,17 @@ fn metadata(r: &rusqlite::Row<'_>) -> rusqlite::Result<Value> {
                 json!(["login"])
             };
         }
-        id if id == "anthropic" || crate::model_gateway::preset(id).is_some() => {
-            item["kind"] = json!("api");
-            item["source"] = json!(if crate::model_gateway::preset(&adapter)
-                .is_some_and(|p| p.base.is_some())
-            {
-                adapter.as_str()
-            } else {
-                "custom"
-            });
-            item["base_url"] = json!(r.get::<_, String>(3)?);
-            if crate::model_gateway::preset(&adapter).is_none_or(|p| p.base.is_none()) {
-                item["protocol"] = json!(if adapter == "responses" {
-                    "responses"
-                } else {
-                    "messages"
-                });
+        _ => {
+            let base: String = r.get(3)?;
+            if crate::model_providers::endpoint(&adapter) != Some(base.as_str()) {
+                item["agents"] = json!([]);
+                return Ok(item);
             }
+            item["kind"] = json!("api");
+            item["source"] = json!(adapter);
+            item["base_url"] = json!(base);
             item["actions"] = json!(["rename", "rotate_key", "delete"]);
         }
-        _ => return Err(rusqlite::Error::InvalidQuery),
     }
     Ok(item)
 }
@@ -267,15 +255,13 @@ async fn create_at(
     body: Create,
     key_url: &str,
 ) -> ApiResult {
-    let (source, name, protocol, base_url, project_id, api_key) = match body {
+    let (source, name, project_id, api_key) = match body {
         Create::Api {
             source,
             name,
-            protocol,
-            base_url,
             project_id,
             api_key,
-        } => (source, name, protocol, base_url, project_id, api_key),
+        } => (source, name, project_id, api_key),
         Create::Subscription { agent, name } => {
             if !matches!(agent.as_str(), "codex" | "claude") {
                 return Err(ApiError(
@@ -310,48 +296,24 @@ async fn create_at(
             return Ok(Json(item));
         }
     };
-    let name = name
-        .as_deref()
-        .unwrap_or(
-            crate::model_gateway::preset(&source)
-                .map(|p| p.name)
-                .unwrap_or(""),
+    let adapter = source.as_str();
+    let base = crate::model_providers::endpoint(adapter).ok_or_else(|| {
+        ApiError(
+            StatusCode::BAD_REQUEST,
+            "Expected openai, anthropic or openrouter".into(),
         )
-        .trim();
+    })?;
+    let default_name = match adapter {
+        "openrouter" => "OpenRouter",
+        "openai" => "OpenAI API",
+        _ => "Anthropic API",
+    };
+    let name = name.as_deref().unwrap_or(default_name).trim();
     required(name)?;
     let key = api_key.trim();
-    let (adapter,base) = match (source.as_str(),protocol.as_deref(),base_url.as_deref()) {
-        ("openrouter", None, None) => {
-            verify_openrouter(key_url, key).await?;
-            ("openrouter","https://openrouter.ai/api/v1".to_owned())
-        }
-        (id,None,None) if crate::model_gateway::preset(id).is_some_and(|p|p.base.is_some()) => {
-            let p=crate::model_gateway::preset(id).unwrap();(p.id,p.base.unwrap().to_owned())
-        }
-        ("custom", Some(protocol @ ("responses"|"messages")), Some(url)) => {
-            let url=url::Url::parse(url).map_err(anyhow::Error::from)?;
-            let local = matches!(url.host_str(), Some("127.0.0.1" | "localhost" | "[::1]"));
-            if !(url.scheme() == "https" || local && url.scheme() == "http")
-                || url.host().is_none()
-                || !url.username().is_empty()
-                || url.password().is_some()
-                || url.query().is_some()
-                || url.fragment().is_some()
-            {
-                return Err(ApiError(
-                    StatusCode::BAD_REQUEST,
-                    "Expected HTTPS Base URL (HTTP allowed on localhost)".into(),
-                ));
-            }
-            (if protocol=="responses" {"responses"} else {"anthropic"},url.as_str().trim_end_matches('/').into())
-        }
-        _ => {
-            return Err(ApiError(
-                StatusCode::BAD_REQUEST,
-                "Use source=openrouter without protocol/base_url, or source=custom with base_url and protocol=responses or messages".into(),
-            ))
-        }
-    };
+    if adapter == "openrouter" {
+        verify_openrouter(key_url, key).await?;
+    }
     let id = uuid::Uuid::new_v4().to_string();
     let mut c = db.0.lock().unwrap();
     let tx = c.transaction().map_err(anyhow::Error::from)?;
@@ -428,6 +390,12 @@ async fn update_at(
                 StatusCode::NOT_FOUND,
                 "Unknown model provider".into(),
             ))?;
+    if item["kind"] != "api" {
+        return Err(ApiError(
+            StatusCode::BAD_REQUEST,
+            "Unsupported provider".into(),
+        ));
+    }
     let key = body.api_key.as_deref().map(str::trim);
     if item["source"] == "openrouter" {
         if let Some(key) = key {
@@ -492,78 +460,11 @@ pub(super) async fn remove(State(app): State<Arc<App>>, Path(id): Path<String>) 
 }
 
 pub(super) async fn sources() -> ApiResult {
-    Ok(Json(crate::model_gateway::sources()))
-}
-
-fn subscription_account<'a>(
-    app: &App,
-    id: &'a str,
-) -> Result<(&'static crate::subscriptions::Remote, &'a str), ApiError> {
-    let (source, a) = crate::subscriptions::pinned(id).ok_or_else(|| {
-        ApiError(
-            StatusCode::BAD_REQUEST,
-            "Expected subscription account".into(),
-        )
-    })?;
-    let remote = source
-        .remote
-        .as_ref()
-        .ok_or_else(|| ApiError(StatusCode::BAD_REQUEST, "Native login only".into()))?;
-    let exists: bool = app
-        .db
-        .0
-        .lock()
-        .unwrap()
-        .query_row(
-            "SELECT EXISTS(SELECT 1 FROM subscription_accounts WHERE id=? AND source=?)",
-            [a, source.id],
-            |r| r.get(0),
-        )
-        .map_err(anyhow::Error::from)?;
-    if !exists {
-        return Err(ApiError(StatusCode::NOT_FOUND, "Unknown account".into()));
-    }
-    Ok((remote, a))
-}
-pub(super) async fn subscription_status(
-    State(app): State<Arc<App>>,
-    Path(id): Path<String>,
-) -> ApiResult {
-    let (remote, account) = subscription_account(&app, &id)?;
-    let ready = (remote.authorized)(&app, account);
-    let mut children = app.codex_logins.lock().unwrap();
-    let status = children
-        .get_mut(&format!("siwc:{account}"))
-        .map(|c| match c.try_wait() {
-            Ok(None) => "pending",
-            Ok(Some(s)) if s.success() => "complete",
-            _ => "failed",
-        });
-    Ok(Json(
-        json!({"provider_id":id,"authorized":ready,"login":status}),
-    ))
-}
-pub(super) async fn subscription_login(
-    State(app): State<Arc<App>>,
-    Path(id): Path<String>,
-) -> ApiResult {
-    let (remote, account) = subscription_account(&app, &id)?;
-    let mut children = app.codex_logins.lock().unwrap();
-    let key = format!("siwc:{account}");
-    if let Some(c) = children.get_mut(&key) {
-        if c.try_wait().map_err(anyhow::Error::from)?.is_none() {
-            return Ok(Json(json!({"started":true})));
-        }
-    }
-    let child = (remote.authorize)(&app, account)
-        .stdin(std::process::Stdio::null())
-        .stdout(std::process::Stdio::null())
-        .stderr(std::process::Stdio::null())
-        .kill_on_drop(true)
-        .spawn()
-        .map_err(anyhow::Error::from)?;
-    children.insert(key, child);
-    Ok(Json(json!({"started":true})))
+    Ok(Json(json!([
+        {"id":"openrouter","name":"OpenRouter","auth":"api_key","protocol":"openai-responses"},
+        {"id":"openai","name":"OpenAI API","auth":"api_key","protocol":"openai-responses"},
+        {"id":"anthropic","name":"Anthropic API","auth":"api_key","protocol":"messages"}
+    ])))
 }
 
 #[cfg(test)]
@@ -584,6 +485,25 @@ mod tests {
         assert!(!snapshot.is_fresh(&[]));
     }
 
+    #[test]
+    fn only_direct_endpoints_are_selectable() {
+        for (adapter, base, agents) in [
+            ("openai", "https://api.openai.com/v1", json!(["codex"])),
+            ("anthropic", "https://api.anthropic.com", json!(["claude"])),
+            ("anthropic", "https://example.invalid", json!([])),
+            (
+                "openrouter",
+                "https://openrouter.ai/api/v1",
+                json!(["codex", "claude"]),
+            ),
+        ] {
+            let row = rusqlite::Connection::open_in_memory()
+                .unwrap()
+                .query_row("SELECT 'id','name',?1,?2", [adapter, base], metadata)
+                .unwrap();
+            assert_eq!(row["agents"], agents);
+        }
+    }
     #[tokio::test]
     async fn verifies_before_create_and_rotation() {
         async fn upstream(headers: HeaderMap) -> (StatusCode, Json<Value>) {
@@ -613,9 +533,7 @@ mod tests {
         let db = crate::sqlite::Db::open(&dir.join("db"), dir).unwrap();
         let create = |key: &str| Create::Api {
             source: "openrouter".into(),
-            protocol: None,
             name: None,
-            base_url: None,
             project_id: Some("inspiration".into()),
             api_key: key.into(),
         };

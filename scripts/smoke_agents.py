@@ -10,8 +10,6 @@ import tempfile
 import time
 import urllib.error
 import urllib.request
-import threading
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 ROOT = Path(__file__).resolve().parents[1]
 TOKEN = 'cala-smoke-token-not-a-real-secret-0000'
@@ -417,19 +415,16 @@ print(json.dumps({'jsonrpc': '2.0', 'id': request['id'], 'result': {'tools': [{'
                 assert wait(task['id'])['session']['effective_config']['permission_mode']==mode
         route='/v1/agents/pi/defaults'
         assert request(route)['selection'] is None
-        selected={'provider_id':'native-codex','model':'cala/test-model'}
+        request(route,{'provider_id':'native-codex'},method='PUT',status=400)
+        selected={'provider_id':'native-pi','model':'test-model'}
         request(route,selected,method='PUT')
         inherited=request('/v1/tasks',{'topic_id':topic_id,'title':'Agent default','prompt':'hello','agent':'pi'})
-        assert inherited['session']['provider_id']=='native-codex' and inherited['session']['model']=='cala/test-model'
+        assert inherited['session']['provider_id']=='native-pi' and inherited['session']['model']=='test-model'
         request(route,method='DELETE')
         assert request(route)['selection'] is None
-        assert request('/v1/tasks/'+inherited['id'])['session']['model']=='cala/test-model'
-        assert request('/v1/providers/native-codex/subscription')['authorized'] is False
-        shared_task=request('/v1/tasks',{'topic_id':topic_id,'title':'Shared account','prompt':'hello','agent':'pi','provider_id':'native-codex','model':'cala/fixture-lead'})
-        assert request('/v1/tasks/'+shared_task['id'])['session']['provider_id']=='native-codex'
-        # A new executor requires its own ChatGPT OAuth consent.
-        request('/v1/agents/pi/models?provider_id=native-codex',status=502)
-        assert any(p['id']=='native-codex' and 'pi' in p['agents'] for p in request('/v1/providers')['providers'])
+        assert request('/v1/tasks/'+inherited['id'])['session']['model']=='test-model'
+        request('/v1/agents/pi/models?provider_id=native-codex',status=400)
+        assert next(p for p in request('/v1/providers')['providers'] if p['id']=='native-codex')['agents']==['codex']
         for provider in ['claude','opencode','agy','pi','dsh']:
             request('/v1/tasks',{'topic_id':topic_id,'title':'bad','prompt':'bad','agent':provider,'access':'read-only'},status=422)
             tid=create(provider,'hello')
@@ -501,7 +496,7 @@ print(json.dumps({'jsonrpc': '2.0', 'id': request['id'], 'result': {'tools': [{'
         assert next(p for p in codex_providers if p['id']==rid)['source']=='openrouter'
         assert {p['kind'] for p in codex_providers}=={'subscription','api'}
         request(connections,{'kind':'openrouter','api_key':key},status=422)
-        request(connections,{'kind':'api','source':'openrouter','protocol':'messages','api_key':key},status=400)
+        request(connections,{'kind':'api','source':'openrouter','protocol':'messages','api_key':key},status=422)
         request(connections,{'kind':'subscription','agent':'codex','name':'Invalid','api_key':key},status=422)
         assert next(p for p in codex_providers if p['kind']=='subscription' and p['builtin'])['actions']==[]
         request(connections+'/native-codex',method='DELETE',status=409)
@@ -537,30 +532,13 @@ print(json.dumps({'jsonrpc': '2.0', 'id': request['id'], 'result': {'tools': [{'
         assert selected['provider_id']==rid
         assert key not in json.dumps(request('/v1/snapshot'))
         request(connections+'/'+rid,method='DELETE',status=409)
-        class Catalog(BaseHTTPRequestHandler):
-            def log_message(self, *args): pass
-            def do_GET(self):
-                if self.path!='/v1/models' or self.headers.get('Authorization')!='Bearer '+key:
-                    self.send_error(401)
-                    return
-                self.send_response(200)
-                self.end_headers()
-                self.wfile.write(b'{"data":[{"id":"sample/model","name":"Sample Model","pricing":{"prompt":"0.000001","completion":"0.000002"}}]}')
-        with ThreadingHTTPServer(('127.0.0.1',0),Catalog) as catalog:
-            threading.Thread(target=catalog.serve_forever,daemon=True).start()
-            try:
-                spare=request(connections,{'kind':'api','source':'custom','protocol':'responses','base_url':f'http://127.0.0.1:{catalog.server_port}/v1','api_key':key,'name':'Spare'})
-                assert (spare['kind'],spare['source'],spare['protocol'])==('api','custom','responses')
-                messages=request(connections,{'kind':'api','source':'custom','protocol':'messages','base_url':f'http://127.0.0.1:{catalog.server_port}','api_key':key,'name':'Messages'})
-                assert messages['agents']==['claude'] and messages['protocol']=='messages'
-                request(connections+'/'+messages['id'],method='DELETE')
-                listing=request('/v1/agents/codex/models?provider_id='+spare['id'])
-                assert listing['agent']=='codex' and listing['models']==[{'id':'sample/model','name':'Sample Model','reasoning_efforts':[]}]
-                assert request('/v1/agents/claude/models?provider_id='+spare['id'])['models']==listing['models']
-                prices=json.loads((data/'model-prices'/spare['id']).read_text())
-                assert prices['sample/model']['input']=='0.000001' and prices['sample/model']['output']=='0.000002'
-            finally:
-                catalog.shutdown()
+        request(connections,{'kind':'api','source':'custom','api_key':key},status=400)
+        spare=request(connections,{'kind':'api','source':'openai','api_key':key,'name':'Spare'})
+        assert spare['agents']==['codex'] and spare['base_url']=='https://api.openai.com/v1'
+        messages=request(connections,{'kind':'api','source':'anthropic','api_key':key})
+        assert messages['agents']==['claude'] and messages['base_url']=='https://api.anthropic.com'
+        request(connections+'/'+messages['id'],method='DELETE')
+        request('/v1/agents/claude/models?provider_id='+spare['id'],status=400)
         native=request('/v1/tasks',{'title':'Native','prompt':'test','topic_id':topic['topic']['id'],'provider_id':'native-codex'})
         assert native['session']['provider_id']=='native-codex'
         request('/v1/tasks/'+native['id']+'/run',{})
