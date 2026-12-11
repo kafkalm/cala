@@ -15,6 +15,41 @@ import {languageOptions} from '../../ui/LanguageMap';
 import {ChoicePicker} from '../../ui/ChoicePicker';
 import {ProjectSettings} from '../projects/ProjectSettings';
 
+type DockIconMode = 'light' | 'dark';
+declare global {
+  interface Window {
+    calaDockIcon?: (mode?: DockIconMode) => Promise<DockIconMode>;
+  }
+}
+
+function DockIconSetting({zh}:{zh:boolean}) {
+  const [mode, setMode] = useState<DockIconMode>();
+  const [failed, setFailed] = useState(false);
+  const dockIcon = window.calaDockIcon;
+  useEffect(() => {
+    dockIcon?.().then(setMode, () => setFailed(true));
+  }, [dockIcon]);
+  if (!dockIcon) return null;
+
+  async function select(value: DockIconMode) {
+    try {
+      setMode(await dockIcon!(value));
+      setFailed(false);
+    } catch {
+      setFailed(true);
+    }
+  }
+  return <>
+    <ChoicePicker label={zh?'Dock 图标':'Dock icon'} value={mode} onChange={select}
+      items={(['light', 'dark'] as const).map(value => ({
+        value,
+        label: value==='light' ? (zh?'浅色':'Light') : (zh?'深色':'Dark'),
+        icon: <img src={value==='light'?'../../../desktop/assets/cala-light.png':'../../../desktop/assets/cala.png'} alt="" width="28" height="28"/>
+      }))}/>
+    {failed && <span role="alert">{zh?'无法更新 Dock 图标，请重试。':'Could not update the Dock icon. Try again.'}</span>}
+  </>;
+}
+
 export function WorkspaceSettings({compact,view,setView,appearance,api,space,reload,projects,openProject,openRemoteProject,project,hostId,refresh,connectFeishu,openTopic,back,voiceBack}:{compact?:boolean;voiceBack?:()=>void;view:string;setView:(view:string)=>void;appearance:Appearance;api:WorkspaceApi;space:SettingsSpace;reload:()=>Promise<void>;projects:{id:string;name:string;workdir?:string|null}[];openProject:(id:string)=>void;openRemoteProject:(host:string,project:import('./RemoteConnect').RemoteProject)=>Promise<void>;project?:{id:string;name:string;workdir?:string|null;default_agent?:string;default_provider_id?:string|null;default_model?:string|null;default_worktree?:boolean};hostId:string;refresh:()=>Promise<void>;connectFeishu:(id:string)=>Promise<void>;openTopic:(id:string)=>void;back:()=>void}){
   const [sendMode,setSendMode]=useSendMode();
   const [query,setQuery]=useState('');
@@ -35,6 +70,7 @@ export function WorkspaceSettings({compact,view,setView,appearance,api,space,rel
           <div className="settings-theme-preview"><div><h2>{zh?'主题':'Theme'}</h2><span>{appearance.darkMode?(zh?'深色':'Dark'):(zh?'浅色':'Light')}</span></div><ThemeSwitch appearance={appearance}/></div>
           <label className="settings-theme-system"><span>{zh?'跟随系统':'Follow system'}</span><Switch.Root className="topic-switch" checked={appearance.themeMode==='system'} onCheckedChange={checked=>appearance.setTheme(checked?'system':appearance.darkMode?'dark':'light')}><Switch.Thumb/></Switch.Root></label>
         </section>
+        <DockIconSetting zh={zh}/>
         <ChoicePicker label={appearance.t('language')} value={appearance.locale} onChange={appearance.setLocale} items={languageOptions.map(l=>({value:l.value,label:l.label,icon:l.flag?<img src={l.flag} alt="" width="20" height="15"/>:<span aria-hidden="true" style={{width:20,flexShrink:0}}/>}))} />
         <ChoicePicker label={zh?'运行中发送':'Send while running'} value={sendMode} onChange={setSendMode} items={[{value:'steer',label:zh?'Steer · 立即补充':'Steer · Send now'},{value:'queue',label:zh?'Queue · 等待本轮结束':'Queue · After this turn'}]} />
       </div>
