@@ -67,8 +67,7 @@ impl Db {
             .with_file_name("spaces")
             .join(&id)
             .join("inspiration");
-        std::fs::create_dir_all(&dir)?;
-        worktrees.ensure_project(&dir).await?;
+        worktrees.ensure_inspiration(&dir).await?;
         let mut conn = self.0.lock().unwrap();
         let tx = conn.transaction()?;
         tx.execute(

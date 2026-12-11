@@ -37,7 +37,6 @@ pub async fn load() -> Result<(Arc<App>, std::fs::File)> {
         token.len() >= 32,
         "CALA_TOKEN must contain at least 32 characters"
     );
-    fs::create_dir_all(data.join("inspiration"))?;
     let db = Db::open(&data.join("cala.sqlite"), &data.join("inspiration"))?;
     let worktrees = worktree::Worktrees::default();
     let inspiration_dirs = {
@@ -48,9 +47,8 @@ pub async fn load() -> Result<(Arc<App>, std::fs::File)> {
         rows.collect::<rusqlite::Result<Vec<_>>>()?
     };
     for directory in inspiration_dirs {
-        fs::create_dir_all(&directory)?;
         worktrees
-            .ensure_project(std::path::Path::new(&directory))
+            .ensure_inspiration(std::path::Path::new(&directory))
             .await?;
     }
     db.recover_peer_operations()?;
