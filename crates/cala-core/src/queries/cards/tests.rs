@@ -346,3 +346,32 @@ fn token_activity_uses_execution_history_and_reroutes_not_current_settings() -> 
     assert_eq!(groups[1]["total_tokens"], 60);
     Ok(())
 }
+
+#[test]
+fn parallel_time_matches_each_ticks_dominant_phase() {
+    // All 3^6 schedules of two tasks across three ticks, including simultaneous changes.
+    for mut schedule in 0..729 {
+        let mut tasks = [Timeline::default(), Timeline::default()];
+        let mut phases = [Phase::Idle; 2];
+        let mut expected = [0; 2];
+        for tick in 0..3 {
+            for (task, phase) in tasks.iter_mut().zip(&mut phases) {
+                task.start = Some(0);
+                let next = [Phase::Idle, Phase::Running, Phase::Waiting][schedule % 3];
+                schedule /= 3;
+                task.change(tick, *phase, next);
+                *phase = next;
+            }
+            if phases.contains(&Phase::Running) {
+                expected[0] += 1;
+            } else if phases.contains(&Phase::Waiting) {
+                expected[1] += 1;
+            }
+        }
+        let [mut a, b] = tasks;
+        a.merge(&b);
+        let view = a.view(3, false);
+        assert_eq!(view["running_ms"], expected[0]);
+        assert_eq!(view["waiting_ms"], expected[1]);
+    }
+}

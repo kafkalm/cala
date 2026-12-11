@@ -168,9 +168,8 @@ async function settingsJourney(p,mobile,project,api,electron,dir){
  const providers=p.locator('.providers-section');
  await providers.getByRole('button',{name:'添加 API'}).click();
  await providers.getByRole('button',{name:/连接/}).click();
- await p.getByRole('menuitemradio',{name:'自定义 API'}).click();
+ await p.getByRole('menuitemradio',{name:'Anthropic API'}).click();
  await providers.locator('input[name=name]').fill('Review local');
- await providers.locator('input[name=base_url]').fill('http://127.0.0.1:1/v1');
  await providers.locator('input[name=api_key]').fill('fixture-only');
  await providers.getByRole('button',{name:'保存'}).click();
  const row=providers.locator('.settings-row').filter({hasText:'Review local'});
