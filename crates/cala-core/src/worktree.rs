@@ -29,6 +29,14 @@ impl Worktrees {
         }
         Ok(())
     }
+    pub async fn ensure_inspiration(&self, dir: &Path) -> Result<()> {
+        std::fs::create_dir_all(dir)?;
+        // Git discovery must never bootstrap an enclosing repository for Cala data.
+        if !dir.join(".git").exists() {
+            self.init_managed_project(dir).await?;
+        }
+        self.ensure_project(dir).await
+    }
     /// Bootstrap once per repository, including simultaneous first Topics.
     pub async fn ensure_project(&self, project: &Path) -> Result<()> {
         if !git_available().await? {
@@ -248,6 +256,40 @@ pub async fn existing_project_dir(project: &str, tree: &Path) -> Result<PathBuf>
 mod tests {
     use super::*;
     use std::fs;
+
+    #[tokio::test]
+    async fn inspiration_has_its_own_baseline_in_every_parent() -> Result<()> {
+        for parent in ["plain", "unborn", "committed"] {
+            let tmp = tempfile::tempdir()?;
+            let root = tmp.path();
+            let trees = Worktrees::default();
+            if parent != "plain" {
+                trees.init_managed_project(root).await?;
+                if parent == "committed" {
+                    trees.ensure_project(root).await?;
+                }
+            }
+            let db = crate::sqlite::Db::open(&root.join("db"), &root.join("inspiration"))?;
+            let _space = db.create_space("Test", "", &trees).await?;
+            let dir = fs::read_dir(root.join("spaces"))?
+                .next()
+                .unwrap()?
+                .path()
+                .join("inspiration");
+            assert!(dir.join(".git").is_dir(), "parent: {parent}");
+            let head = git(&dir, &["rev-parse", "--verify", "HEAD"]).await?;
+            fs::write(dir.join("draft"), "uncommitted")?;
+            trees.ensure_inspiration(&dir).await?;
+            assert_eq!(git(&dir, &["rev-parse", "HEAD"]).await?, head);
+            if parent != "plain" {
+                assert_eq!(
+                    git(root, &["rev-parse", "--verify", "HEAD"]).await.is_ok(),
+                    parent == "committed"
+                );
+            }
+        }
+        Ok(())
+    }
 
     #[tokio::test]
     async fn plain_directory_bootstraps_once_and_isolates_existing_files() -> Result<()> {
