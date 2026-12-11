@@ -44,7 +44,6 @@ async def exercise(tmp, source):
     binary = ROOT/'target/debug/cala-core'
     if source == "available":
         shutil.copyfile(binary, release/asset)
-        (release/'SHA256SUMS').write_text('0'*64 + f'  {asset}\n')
     downloads = []
     uploads = []
     class Releases(SimpleHTTPRequestHandler):
@@ -112,9 +111,16 @@ async def exercise(tmp, source):
     try:
         await asyncio.to_thread(book.start)
         if source == "available":
-            rejected = await request('/v1/peers/ssh', {'target':'fixture'}, None, 400)
-            assert 'Checksum mismatch' in rejected['error'], rejected
-            assert not (home/'.cala/bin/cala-core').exists() and not uploads
+            for manifest, reason in [
+                ('', 'Invalid or missing'),
+                ('0'*64 + f'  {asset}-other\n', 'Invalid or missing'),
+                ('0'*63 + f'  {asset}\n', 'Invalid or missing'),
+                ('0'*64 + f'  {asset}\n', 'Checksum mismatch'),
+            ]:
+                (release/'SHA256SUMS').write_text(manifest)
+                rejected = await request('/v1/peers/ssh', {'target':'fixture'}, None, 400)
+                assert reason in rejected['error'], rejected
+                assert not (home/'.cala/bin/cala-core').exists() and not uploads
             with binary.open('rb') as stream:
                 digest = hashlib.file_digest(stream, 'sha256').hexdigest()
             (release/'SHA256SUMS').write_text(f'{digest}  {asset}\n')

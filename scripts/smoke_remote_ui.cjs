@@ -23,7 +23,20 @@ async function api(base,route,body,method=body?'POST':'GET'){const r=await fetch
  const hostInfo=await api(controller,'/v1/device/info');assert.equal(hostInfo.platform,process.platform==='darwin'?'macos':process.platform);assert.ok(hostInfo.kind);await page.emulateMedia({reducedMotion:'reduce'});assert.equal(await page.locator('.ocean-wave-0').evaluate(el=>getComputedStyle(el).animationName),'none');await page.emulateMedia({reducedMotion:'no-preference'});
  const add=page.getByRole('button',{name:'添加设备',exact:true});await add.click();await page.getByRole('dialog',{name:'添加设备'}).waitFor();
  await page.waitForFunction(()=>document.activeElement?.classList.contains('remote-code-input'));
- assert.equal(await page.getByRole('checkbox',{name:'允许对方操控本机'}).isChecked(),false);assert.equal(await page.locator('.pairing-code-cell').count(),8);const codeInput=page.getByLabel('配对码',{exact:true});await codeInput.fill('0123');await page.locator('.pairing-code-cell').nth(1).click();await page.keyboard.type('9');assert.equal(await codeInput.inputValue(),'0923');await page.keyboard.press('Backspace');assert.equal(await codeInput.inputValue(),'023');await page.keyboard.press('Meta+A');await page.keyboard.press('Backspace');assert.equal(await codeInput.inputValue(),'');
+ assert.equal(await page.getByRole('checkbox',{name:'允许对方操控本机'}).isChecked(),false);assert.equal(await page.locator('.pairing-code-cell').count(),8);const codeInput=page.getByLabel('配对码',{exact:true});
+ for(let length=1;length<8;length++){
+  const digits='0123456'.slice(0,length);
+  for(let index=0;index<length;index++){
+   await codeInput.fill(digits);
+   await page.locator('.pairing-code-cell').nth(index).click();
+   await page.keyboard.type('9');
+   const prefix=digits.slice(0,index),suffix=digits.slice(index+1);
+   assert.equal(await codeInput.inputValue(),prefix+'9'+suffix);
+   await page.keyboard.press('Backspace');
+   assert.equal(await codeInput.inputValue(),prefix+suffix);
+  }
+ }
+ await page.keyboard.press('Meta+A');await page.keyboard.press('Backspace');assert.equal(await codeInput.inputValue(),'');
  await page.screenshot({path:path.join(out,'implemented-web-code.png')});
  await page.getByRole('button',{name:'通过 SSH 连接',exact:true}).click();await page.getByLabel('SSH 主机',{exact:true}).fill('user@server');await page.screenshot({path:path.join(out,'implemented-web-ssh.png')});await page.getByRole('button',{name:'使用配对码'}).click();
  await page.keyboard.press('Escape');await page.getByRole('dialog').waitFor({state:'hidden'});await page.waitForFunction(()=>document.activeElement?.textContent?.trim()==='添加设备');await add.click();

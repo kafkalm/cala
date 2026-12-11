@@ -12,8 +12,18 @@ async function api(route,body,method=body?'POST':'GET'){const r=await fetch(base
  await page.goto(base+'/app');await page.getByRole('heading',{name:'配对设备'}).waitFor();assert.equal(await page.getByText('SHOULD NOT APPEAR').count(),0);
  await page.getByLabel('配对码',{exact:true}).fill(invitation.qr_payload.code);await page.getByRole('button',{name:'配对',exact:true}).click();
  await page.getByRole('heading',{name:'工具与 Agent'}).waitFor();await page.waitForFunction(()=>document.querySelectorAll('.setup-agent').length===6);assert.equal(await page.locator('.setup-error').count(),0);
- await page.emulateMedia({colorScheme:'light'});await page.waitForFunction(()=>document.querySelector('.setup-page')?.dataset.theme==='light');
- await page.emulateMedia({colorScheme:'dark'});await page.waitForFunction(()=>document.querySelector('.setup-page')?.dataset.theme==='dark');
+ const glass=[];
+ for(const colorScheme of ['light','dark']){
+  await page.emulateMedia({colorScheme});
+  await page.waitForFunction(theme=>document.querySelector('.setup-page')?.dataset.theme===theme,colorScheme);
+  glass.push(await page.locator('.setup-main').evaluate(el=>{
+   const style=getComputedStyle(el);
+   return [style.backdropFilter, ...style.backgroundImage.matchAll(/rgba\([^)]*, ([.\d]+)\)/g)].map(v=>typeof v==='string'?v:v[1]);
+  }));
+ }
+ assert.equal(glass[0].length,5);
+ assert.notEqual(glass[0][0],'none');
+ assert.deepEqual(glass[1],glass[0]);
  const theme=page.locator('.setup-aside-footer .theme-switch');await theme.click();assert.equal(await theme.getAttribute('aria-checked'),'false');assert.equal(await page.evaluate(()=>localStorage.getItem('cala.workspace.theme')),'light');
  await theme.press('Space');assert.equal(await theme.getAttribute('aria-checked'),'true');await page.reload();await page.getByRole('heading',{name:'工具与 Agent'}).waitFor();assert.equal(await page.locator('.setup-page').getAttribute('data-theme'),'dark');await page.screenshot({path:path.join(dir,'setup-theme.png')});
 
@@ -38,7 +48,7 @@ async function api(route,body,method=body?'POST':'GET'){const r=await fetch(base
  await mapCheck(page,'browser');
  await page.locator('.language-map-trigger').click();await page.getByRole('menuitemradio',{name:'日本語',exact:true}).click();await page.reload();await page.getByRole('heading',{name:'ツールと Agent'}).waitFor();await page.locator('.language-map-trigger').click();await page.getByRole('menuitemradio',{name:'简体中文',exact:true}).click();
 
- await page.getByRole('button',{name:'继续',exact:true}).click();await page.getByRole('heading',{name:'模型来源',exact:true}).waitFor();await page.getByRole('button',{name:'添加 API'}).click();await page.getByRole('button',{name:/连接/}).click();await page.getByRole('menuitemradio',{name:'自定义 API'}).click();await page.getByLabel('接口地址').fill('https://example.invalid/v1');await page.getByRole('button',{name:'取消',exact:true}).click();await page.getByRole('button',{name:'进入工作区'}).click();
+ await page.getByRole('button',{name:'继续',exact:true}).click();await page.getByRole('heading',{name:'模型来源',exact:true}).waitFor();await page.getByRole('button',{name:'添加 API'}).click();await page.getByRole('button',{name:/连接/}).click();await page.getByRole('menuitemradio',{name:/OpenRouter/}).click();await page.getByLabel('名称',{exact:true}).fill('Test connection');await page.getByRole('button',{name:'取消',exact:true}).click();await page.getByRole('button',{name:'进入工作区'}).click();
  // A paired browser can visit device settings without losing its session.
  await page.locator('.sidebar-user-settings').click();
  await page.locator('.settings-navigation').getByRole('button',{name:'设备',exact:true}).click();
@@ -70,6 +80,21 @@ async function api(route,body,method=body?'POST':'GET'){const r=await fetch(base
  const win=await electron.firstWindow();await win.waitForLoadState('domcontentloaded');await win.evaluate(id=>{localStorage.setItem('cala.workspace.locale','zh-CN');localStorage.setItem('cala.activeSpace',id)},space.id);await win.reload();await win.getByRole('heading',{name:'工具与 Agent'}).waitFor();await win.locator('.setup-aside-footer .theme-switch').click();const savedTheme=await win.evaluate(()=>localStorage.getItem('cala.workspace.theme'));assert.equal(await win.locator('.setup-page').getAttribute('data-theme'),savedTheme);await mapCheck(win,'desktop');await win.getByRole('button',{name:'继续',exact:true}).click();await win.getByRole('heading',{name:'模型来源',exact:true}).waitFor();await win.getByRole('button',{name:'继续',exact:true}).click();await win.getByRole('button',{name:'进入工作区'}).click();await win.getByText('真实链路验收',{exact:true}).first().waitFor();
  const desktopSnapshot=await win.evaluate(id=>window.calaSpaces('snapshot',{id}),space.id);assert.ok(desktopSnapshot.topics.some(t=>t.id===topic.id));await win.screenshot({path:path.join(dir,'desktop.png')});
  const card=win.locator('[id="topic-'+topic.id+'"]');
+ for(const surface of [page,win]){
+  const boardCard=surface.locator('[id="topic-'+topic.id+'"]');
+  const title=boardCard.locator('.execution-title strong');
+  await title.waitFor();
+  assert.equal(await title.evaluate(el=>getComputedStyle(el).userSelect),'text');
+  assert.equal(await boardCard.locator('.topic-more').evaluate(el=>getComputedStyle(el).userSelect),'none');
+  const box=await title.boundingBox();
+  await surface.mouse.move(box.x+2,box.y+box.height/2);
+  await surface.mouse.down();
+  await surface.mouse.move(box.x+box.width-2,box.y+box.height/2,{steps:8});
+  await surface.mouse.up();
+  assert.ok(await surface.evaluate(()=>getSelection().toString().length>0));
+  assert.equal(await boardCard.locator('details').first().evaluate(el=>el.open),true);
+  await surface.evaluate(()=>getSelection().removeAllRanges());
+ }
  await card.locator('.topic-more').click();
  await win.getByRole('menuitem',{name:'归档',exact:true}).click();
  await win.getByRole('button',{name:'撤销',exact:true}).click();
@@ -115,6 +140,16 @@ async function api(route,body,method=body?'POST':'GET'){const r=await fetch(base
  await page.locator('[data-project-nav="'+project.id+'"]:visible').first().click();
  await page.locator('.board-new-topic').click();
  const create=page.locator('.topic-create-dialog');
+ await create.locator('.combined-agent-trigger').click();
+ const picker=page.locator('.combined-agent-panel');
+ await picker.locator('.agent-provider-picker').waitFor();
+ for(const selector of ['.agent-provider-picker','.agent-model-search']){
+  const field=picker.locator(selector);
+  assert.equal(await field.count(),1);
+  assert.ok(await field.evaluate(el=>el.clientWidth>0&&el.scrollWidth<=el.clientWidth+1));
+ }
+ await page.keyboard.press('Escape');
+ await picker.waitFor({state:'hidden'});
  await create.locator('textarea').fill('保留这段草稿');
  const started=page.waitForRequest(req=>req.url().endsWith('/v1/topics/start'));
  let release;
