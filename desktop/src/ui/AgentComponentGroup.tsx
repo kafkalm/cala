@@ -43,7 +43,8 @@ export function AgentComponentGroup({api,hostId='',agent,agentName,revision,zh,b
   const command=installing?plan.install_command:plan.update_command;
   const actionLabel=installing?(zh?'安装':'Install'):(zh?'更新':'Update');
   const bulkLabel=installing?(zh?'全部安装':'Install All'):(zh?'全部更新':'Update All');
-  const label=single?actionLabel+' '+single.name:bulkLabel;
+  const actionName=single?actionLabel+' '+single.name:bulkLabel;
+  const label=single&&!installing?actionLabel:actionName;
   const job=agent.operation;
   const progress=<InstallProgress stage={job?.stage} zh={zh}/>;
 
@@ -98,7 +99,7 @@ export function AgentComponentGroup({api,hostId='',agent,agentName,revision,zh,b
       </Collapsible.Trigger>
       {(running||latest)&&<span className="install-actions group-result">{running?progress:<Latest zh={zh}/>}</span>}
       {!running&&targets.length>0&&command&&<span className="install-actions">
-        {controls(single?.id,label,!installing,command,label)}
+        {controls(single?.id,actionName,!installing,command,label)}
       </span>}
     </div>
     <Collapsible.Panel className="agent-group-panel">

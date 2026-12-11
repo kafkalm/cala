@@ -4,7 +4,7 @@ export type DriverStatus={installed:boolean;current?:string;target:string;availa
 declare global {interface Window {calaSetup?:{
  (action:'driver-status'):Promise<DriverStatus|undefined>;
  (action:string):Promise<SetupStatus|void>;
-};CalaSetupImage:string}}
+};}}
 export async function setupStatus():Promise<SetupStatus>{
  if(window.calaSetup){const status=await window.calaSetup('status');if(status)return {...status,systemActions:true};}
  const git=await workspaceApi<{platform:string}>('gitStatus');

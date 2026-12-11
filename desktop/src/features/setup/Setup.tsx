@@ -54,7 +54,7 @@ export function Setup({initial,complete}:{initial:SetupStatus;complete:()=>void}
  const link=(url:string,label:string)=><a href={url} target="_blank" rel="noreferrer">{label}<ExternalLink size={12}/></a>;
  async function finish(){setBusy('complete');try{await setupAction('complete');complete()}catch(e){setError(String(e));setBusy('')}}
  return <main className="setup-page" data-theme={darkMode?'dark':'light'}>
-  <div className="setup-layout" style={{backgroundImage:`url("${window.CalaSetupImage}")`}}>
+  <div className="setup-layout">
    <aside className="setup-aside">
     <div className="setup-brand"><CalaWordmark/><p>{t('设置工作区','Set up your workspace')}</p></div>
     <nav className="setup-steps" aria-label={t('配置步骤','Setup progress')}>{steps.map((label,i)=><button key={label} type="button" aria-current={step===i?'step':undefined} onClick={()=>setStep(i)}><span className="setup-step-number">{step>i?<Check size={15}/>:i+1}</span><span>{label}{i===2&&<small>{t('可选','Optional')}</small>}</span></button>)}</nav>
