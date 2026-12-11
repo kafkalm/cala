@@ -8,7 +8,7 @@
 - Git and Agent availability comes from Core. Agent installation uses its managed official installer. On local macOS, Git installation opens Apple Command Line Tools. Other hosts expose the official Git download page.
 - Provider forms reuse the existing subscription/API components. Real authentication is only initiated by the user.
 - Desktop component installation, permission requests and system settings are separate explicit actions. Startup itself does not prompt for permissions.
-- Setup uses the approved desktop two-column layout with `cove-styles/12-jelly-sea-panorama.png`, a shared background, translucent content panel and the internal Cala wordmark and theme control.
+- Setup uses the approved desktop two-column layout with a shared cove panorama behind both columns. The theme control switches between the [daytime cove](cove-styles/12-jelly-sea-panorama.png) and [moonlit cove](cove-styles/12-jelly-sea-night.jpg), including when following the system theme.
 - The [language map](../language-map/README.md) has seven locale choices. Setup-owned text is translated; shared Provider forms retain their existing Chinese/English behavior. There is no separate narrow Setup layout.
 
 ## Verification
