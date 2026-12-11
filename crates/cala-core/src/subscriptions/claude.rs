@@ -34,7 +34,6 @@ pub(super) const PROVIDER: Source = Source {
         let v: Value = serde_json::from_slice(&o.stdout)?;
         Ok(o.status.success() && v["loggedIn"] == true && v["authMethod"] == "claude.ai")
     },
-    remote: None,
 };
 fn env(app: &App, id: &str) -> Vec<(String, String)> {
     let mut env = Vec::new();

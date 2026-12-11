@@ -36,7 +36,7 @@ with tempfile.TemporaryDirectory(prefix='cala-subscription-routing-') as tmp:
                 assert (data/folder/account/auth).exists()
             rows=core.request(base+'/accounts')['accounts']
             assert {a['id'] for a in rows}=={default,*ids},rows
-            assert all(a['native']['ready'] and not a['gateway'].get('authorized') for a in rows if a['id'] in ids),rows
+            assert all(a['native']['ready'] and 'gateway' not in a for a in rows if a['id'] in ids),rows
             core.request(base+'/accounts/order',{'ids':ids+[default]},method='PUT')
             core.request(base+'/policy',{'auto_switch':True},method='PUT')
             core.request('/v1/agents/'+agent+'/defaults',{'provider_id':source+'-pool','model':model},method='PUT')
@@ -81,17 +81,16 @@ with tempfile.TemporaryDirectory(prefix='cala-subscription-routing-') as tmp:
             print('PASS:',source,'native routing, login isolation, model catalog, handoff, policy off, pinning, per-task policy and durable quota recovery')
         # Cross-source reordering cannot mix credentials.
         core.request('/v1/subscriptions/claude/accounts/order',{'ids':all_ids['chatgpt']+['claude-default']},method='PUT',expected=400)
-        # Cross-harness GPT requires Gateway authorization; native login alone is insufficient.
-        core.request('/v1/agents/pi/models?provider_id=chatgpt-pool',expected=400)
-        # A named cross-agent connection can be selected before CLI login.
-        named=core.request('/v1/subscriptions/chatgpt/accounts',{'name':'Gateway only'})['id']
-        choice={'topic_id':topic['id'],'title':'pinned gateway','prompt':'test','agent':'pi','provider_id':'account-'+named}
-        assert core.request('/v1/tasks',choice)['session']['provider_id']==choice['provider_id']
-        core.request('/v1/tasks',{**choice,'agent':'codex'},expected=400)
+        core.request('/v1/providers/native-codex/subscription',expected=404)
+        core.request('/v1/providers/native-codex/subscription',{},expected=404)
+        assert {p['id'] for p in core.request('/v1/provider-presets')}=={'openrouter','openai','anthropic'}
+        for provider in ['chatgpt-pool','native-codex','account-'+all_ids['chatgpt'][0]]:
+            core.request('/v1/agents/pi/models?provider_id='+provider,expected=400)
+            core.request('/v1/tasks',{'topic_id':topic['id'],'title':'Invalid pairing','prompt':'test','agent':'pi','provider_id':provider},expected=400)
         legacy=core.request('/v1/providers',{'kind':'subscription','agent':'claude','name':'Legacy entry'})
         assert legacy['id'].startswith('claude-account-') and legacy['agents']==['claude'],legacy
         core.request('/v1/providers/'+legacy['id']+'/login',{})
         core.stop();core.start()
         assert core.request('/v1/subscriptions/claude/accounts')['accounts'][0]['id']==all_ids['claude'][0]
-        print('PASS: source isolation, Gateway authorization boundary and restart persistence')
+        print('PASS: source isolation, native-only subscriptions and restart persistence')
     finally:core.stop()

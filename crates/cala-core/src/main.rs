@@ -6,7 +6,6 @@ mod commands;
 mod config;
 mod connectors;
 mod delegation;
-mod model_gateway;
 mod model_providers;
 mod orchestration;
 mod peers;

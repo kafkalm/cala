@@ -151,7 +151,7 @@ fn help() {
   topic start PROJECT TITLE     Save a Topic and start its first Task
   task read TASK [CURSOR]       Read the task conversation
   agent list                    List supported agents
-  provider add openrouter [NAME] [--project ID]  Connect with a hidden API key prompt
+  provider add <openrouter|openai|anthropic> [NAME] [--project ID]  Connect with a hidden API key prompt
   provider usage                Subscription quotas and API token spend
   provider list [--agent AGENT] | add - | update ID - | remove ID
   models AGENT [--provider ID]  List models for a Provider
@@ -264,27 +264,29 @@ async fn main() -> Result<()> {
             normalized.truncate(2);
             query = Some(("provider_id", *id));
         }
-        ["provider", "add", "openrouter", rest @ ..] => {
+        ["provider", "add", source @ ("openrouter" | "openai" | "anthropic"), rest @ ..] => {
             let (name, project) = match *rest {
                 [] => (None, None),
                 [name] if !name.starts_with('-') => (Some(name), None),
                 ["--project", id] => (None, Some(id)),
                 [name, "--project", id] => (Some(name), Some(id)),
-                _ => bail!("Usage: cala provider add openrouter [NAME] [--project ID]"),
+                _ => bail!(
+                    "Usage: cala provider add <openrouter|openai|anthropic> [NAME] [--project ID]"
+                ),
             };
             let key = if io::stdin().is_terminal() {
-                rpassword::prompt_password("OpenRouter API key: ")?
+                rpassword::prompt_password("API key: ")?
             } else {
                 let mut line = String::new();
                 io::stdin().read_line(&mut line)?;
                 line
             };
             let key = key.trim();
-            ensure!(!key.is_empty(), "Enter an OpenRouter API key");
+            ensure!(!key.is_empty(), "Enter an API key");
             normalized = vec![
                 "provider".into(),
                 "add".into(),
-                json!({"kind":"api","source":"openrouter","api_key":key,"name":name,"project_id":project})
+                json!({"kind":"api","source":source,"api_key":key,"name":name,"project_id":project})
                     .to_string(),
             ];
         }

@@ -175,7 +175,7 @@ Devices reuses the approved settings list row for Git availability on the select
 
 按用户确认的融合布局与果冻海全景实现 Setup，使用共享 React 组件替换启动权限弹窗。工具与 Agent、模型来源和可选桌面权限共用真实 Core 接口。桌面和 Web 构建同步；详细边界、验证与截图见 [实现记录](proposals/startup-guide/implementation.md)。
 
-2026-12-08 · Agent 与模型后续调整：按用户确认改为 Agent × Provider 自动选路，Codex/Claude 原生搭配绕过 Gateway。统一账号表按来源隔离，原生登录与 Gateway 授权分别展示，切换保留来源。验证范围及截图见[统一设置页记录](proposals/agent-models-unified.md)。
+2026-12-11 · Agent 与模型只保留官方 CLI 订阅登录和 API 直连。ChatGPT 订阅仅用于 Codex，Claude 订阅仅用于 Claude Code。两者都支持 OpenRouter API。
 
 ## Setup language map
 

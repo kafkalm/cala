@@ -95,23 +95,12 @@ Both adapters receive the same task-scoped Cala MCP tools, including commander d
 
 Validation: deterministic HTTP/protocol tests cover Pi and DSH as commanders, multi-turn sessions, grouped model catalogs, permissions, cancellation, errors and restart recovery. Real Pi 1.5.2 / OpenMA ACP 0.1.9 and DSH 0.2.2-rc.5 passed initialize, new-session-with-MCP and Cala model-list checks using isolated configuration without model requests. Authenticated model execution remains unverified.
 
-## Model gateway
+## Model connections
 
-Pi and DeepSeek Harness can select the ChatGPT connection. On the executor run
-`node scripts/chatgpt-login.mjs` for the default account or append the Cala
-account ID for a named account. Authorize Cala in the browser. The gateway
-discovers that account's models and streams requests to the official public
-Responses API with the user's ChatGPT plan permission. The executor retains
-the renewable credentials. Each task receives a short-lived loopback endpoint.
+ChatGPT accounts use Codex login. Claude accounts use Claude Code login. Each CLI owns its credentials. Account ordering and quota fallback stay within that subscription. Run `python3 scripts/smoke_subscription_routing.py` to test login isolation, fallback and recovery with local fixtures.
 
-`scripts/smoke_subscription.py` starts an isolated executor and submits a real
-task with each harness using the default authorization. It consumes plan usage.
-`scripts/smoke_pi_gateway.py` instead exercises Pi against a local fixture.
+Codex can connect directly to OpenAI or OpenRouter. Claude Code can connect directly to Anthropic or OpenRouter. Other agents use their own CLI configuration. Existing tasks with unsupported connections require a new selection.
 
 ### Adding a subscription provider
 
-Add a module under `crates/cala-core/src/subscriptions/` exporting a `PROVIDER: Source` constant. Cargo discovers modules in this directory on build. Use unique IDs for the source, pool, default account, and account prefix. Set `legacy_default_connection: None` for a new module so its default connection uses the source’s account prefix. Use the Claude module for a native-only provider or the ChatGPT module for one that also supports cross-agent routing.
-
-The module supplies the native CLI environment, login/status commands, status parser, and quota signals. A remote adapter declares the compatible agents and supplies authorization, model discovery, and transport startup for both pooled and pinned accounts. The same route declaration drives model discovery and launch. Core retains ordering, task policy, history handoff, and persistence. The Host publishes the native agent and Gateway capability in the provider catalog for Settings and Setup.
-
-For API-key providers using an existing wire protocol, add a preset under `src/model_gateway/presets/`. A new agent protocol requires an agent adapter.
+Register a `Source` in `crates/cala-core/src/subscriptions.rs` with its native agent, account IDs, environment, login commands, status parser and quota signals. Use unique IDs for the source, pool, default account and account prefix.

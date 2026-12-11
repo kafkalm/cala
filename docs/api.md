@@ -525,8 +525,8 @@ Providers belong to the execution host. Settings manages them. For a picker, cal
 
 | kind | User setup | Further fields |
 | --- | --- | --- |
-| `subscription` | Use a CLI login. A built-in default is available for each Agent. Additional named profiles currently support Codex. | Responses include `builtin`. A managed profile exposes `login` in `actions`. |
-| `api` | Supply an API credential. | `source: "openrouter"` uses the preset endpoint. `source: "custom"` requires a name, Base URL and `protocol` (either `responses` or `messages`). |
+| `subscription` | Use a CLI login. A built-in default is available for each Agent. Additional named profiles support Codex and Claude Code. | Responses include `builtin`. A managed profile exposes `login` in `actions`. |
+| `api` | Supply an API key. | Set `source` to `openai`, `anthropic` or `openrouter`. The service URL is fixed. |
 
 The kind identifies the access path. A default login can exist before sign-in, and a key can belong to a prepaid plan. Neither is proof of a billing entitlement.
 
@@ -551,13 +551,11 @@ Create a named Codex profile with `POST /v1/providers {"kind":"subscription","ag
 
 For scripts that explicitly request both operations, `--project PROJECT_ID` (optional `project_id` on create) also assigns the new connection as that Project’s default. This preserves its Agent and clears its previous model selection. An incompatible Agent returns 409 and nothing is saved.
 
-**Agent compatibility.** One OpenRouter connection works with both Codex and Claude Code. Core selects the Responses and Messages addresses respectively. If no model is selected, OpenRouter receives `openrouter/auto`. For a custom gateway, use `kind:"api", source:"custom", protocol:"responses"` with a Codex-compatible Base URL (typically ending in `/v1`) or `protocol:"messages"` with a Messages-compatible Base URL (the CLI appends `/v1/messages`). Supply `name`, `base_url` and `api_key`. Set the model to an upstream-supported ID. Custom services use Bearer and x-api-key authentication respectively. Set a new connection ID to change endpoint; credentials are bound to the saved endpoint.
+**Agent compatibility.** One OpenRouter connection works with both Codex and Claude Code. Core selects the Responses and Messages addresses respectively. If no model is selected, OpenRouter receives `openrouter/auto`. Codex can also connect directly to OpenAI and Claude Code to Anthropic. Pi, DeepSeek Harness, OpenCode and Antigravity use their own CLI settings.
 
 **Defaults.** GET, PUT and DELETE `/v1/agents/{agent}/defaults` read, replace or clear the execution host's default connection, model and reasoning effort. PUT accepts `{"provider_id":"native-codex","model":"gpt-example"}`; GET returns `{agent,selection}`. New tasks resolve explicit selections, then matching pinned project settings, then the device's agent default, then native settings. A task stores the resolved selection when it is created. Explicit null for a model chooses the agent default model.
 
 When switching agents without an explicit connection, a compatible connection follows the task. An incompatible connection selects the target agent’s defaults. The session configuration response includes `account_fallback` for the selected pairing.
-
-**ChatGPT plan authorization.** GET `/v1/providers/{id}/subscription` reports local authorization and sign-in state. POST starts Sign in with ChatGPT on the executor. This authorizes Cala for plan usage separately from native Codex login. GET `/v1/provider-presets` lists available named API-key presets.
 
 **Credentials.** Keys are write-only, saved in the executor's Cala data directory (`model-keys/`, files mode 0600 on Unix). Snapshot, API, receipts and Session history carry metadata or IDs. With a paired host use the existing `/v1/hosts/HOST/…` routes. CLI shortcuts are `cala provider list`, `cala provider add -`, `cala provider update ID -` and `cala provider remove ID`. The dash reads JSON from stdin.
 
@@ -693,27 +691,25 @@ Multi-component agents return a `components` map keyed by stable component IDs. 
 
 Detection returns `agents:[{id,installed,path,version,error,installable,install_command,update_command,guide_url,operation}]`. Operation is null or has `status:running|complete|failed`, optional `stage:installing|updating`, and optional error. Detection failure differs from a missing executable. Installation jobs belong to the Host, survive closing the page, and stream process output to a host-local log. Duplicate starts while running return the existing operation. Host restart does not resume unfinished npm commands; detect again and retry. The host runs the reported official install command with the installer’s default destination. Existing private installations remain discoverable. DSH and platforms without automated installation expose the official guide. Native CLI detection does not establish sign-in or entitlement.
 
-`chatgpt-pool` is a subscription source, not a transport choice. Codex uses native login; Claude Code, Pi, DSH and OpenCode use Cala Gateway with separate Cala consent. `claude-pool` supports native Claude Code only. Native pairs bypass Gateway automatically. Existing native IDs remain compatible with historical sessions.
+`chatgpt-pool` and individual ChatGPT accounts work only with Codex. `claude-pool` and individual Claude accounts work only with Claude Code. Both use the CLI on the execution host.
 
 Schema v7 migrates `codex_accounts` to `subscription_accounts(id,name,priority,source)`, preserving IDs and foreign keys. Source is `chatgpt` or `claude`. New pooled tasks snapshot the source policy; active account and provider ID are separate. Source changes snapshot the new policy. Explicit account pins disable automatic switching. `POST /v1/tasks/{id}/account` accepts `{account:null,auto_switch}` for pooled tasks; pinning uses Session configuration.
 
 | Operation | Route |
 |---|---|
-| Read separate native/Gateway authorization states | `GET /v1/subscriptions/{source}/accounts` |
+| Read CLI login status | `GET /v1/subscriptions/{source}/accounts` |
 | Add named account | `POST /v1/subscriptions/{source}/accounts` with `{name}` |
 | Official CLI login | `POST /v1/subscriptions/{source}/accounts/{id}/login` |
 | Reorder source accounts | `PUT /v1/subscriptions/{source}/accounts/order` with complete `{ids}` |
 | Read/write source policy | `GET/PUT /v1/subscriptions/{source}/policy` with `{auto_switch}` |
 
-These routes support remote Host forwarding. Legacy ChatGPT policy routes use the same storage. Account rows contain `id`, `name`, `login`, `native:{ready,error?}`, and `gateway:{authorized,login}` (or `{supported:false}` for Claude), never credentials. A logical row groups independent authorizations; it does not attest that both sign-ins used the same human identity.
+These routes support remote Host forwarding. Account rows contain `id`, `connection_id`, `is_default`, `name`, `native` and `login`.
 
-Managed native Codex profiles use `CODEX_HOME=<data>/codex-accounts/{id}` and CLI file credentials. The default account retains its existing credential store. Claude profiles use `CLAUDE_CONFIG_DIR=<data>/claude-accounts/{id}` with `claude auth login/status`; credentials and renewal stay with Claude Code, including Keychain handling. Default Claude uses the existing CLI directory. See [official multi-account authentication](https://code.claude.com/docs/en/authentication#log-in-with-multiple-accounts). Cala does not extract Claude tokens. Missing native login never silently falls back to API billing or Gateway authorization.
+Managed native Codex profiles use `CODEX_HOME=<data>/codex-accounts/{id}` and CLI file credentials. The default account retains its existing credential store. Claude profiles use `CLAUDE_CONFIG_DIR=<data>/claude-accounts/{id}` with `claude auth login/status`; credentials and renewal stay with Claude Code, including Keychain handling. Default Claude uses the existing CLI directory. See [official multi-account authentication](https://code.claude.com/docs/en/authentication#log-in-with-multiple-accounts). Cala does not extract Claude tokens. Missing native login never silently falls back to API billing.
 
 Native rotation follows an explicit quota rejection and failed turn. It starts the next signed-in, model-compatible account in a fresh session with the same worktree and bounded Cala history. This is history handoff, not lossless native-session migration. Source selection remains unchanged. When all accounts are exhausted, advertised reset times produce persistent quota waiting, including Claude, with Host restart recovery. No reset time means interruption. Arbitrary execution/authentication errors do not rotate accounts.
 
-Gateway uses the same account order but separate authorization. It retries only HTTP 429 before exposing a successful response; successful streams and tools are never replayed. Retry-After seconds enables an in-process wait. Disabling the task policy stops further fallback and waiting. Account changes emit `provider.account_switched`; waiting/recovery emit `provider.quota_wait` / `provider.quota_resumed`. Gateway waiting is not persistent across Host restart.
-
-The source menu reads `/v1/provider-presets`. Named API-key modules with an existing protocol appear without a frontend/core switch statement. `openai` is the public OpenAI API-key preset; its billing remains separate from ChatGPT plan authorization. UI quota figures are omitted when no measurement can be attributed to the Cala-authorized identity; native CLI quotas are not presented as that identity's quotas.
+`GET /v1/provider-presets` lists direct API connections. API billing is separate from CLI subscriptions.
 
 ## Device appearance metadata
 

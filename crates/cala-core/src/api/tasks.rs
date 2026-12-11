@@ -1,5 +1,4 @@
 use super::*;
-use anyhow::Context;
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(super) struct NewTask {
@@ -68,8 +67,7 @@ pub(super) async fn set_config(
     ))
 }
 fn verify_account(app: &App, provider: Option<&str>, agent: &str) -> Result<(), ApiError> {
-    // Gateway connections use their own authorization at launch. Only native
-    // Codex profiles require a CLI credential file at selection time.
+    // Named Codex profiles require CLI credentials at selection time.
     let Some(account) = provider
         .and_then(crate::model_providers::codex_account)
         .filter(|_| agent == "codex")
@@ -327,19 +325,9 @@ pub(super) async fn models(
         .unwrap_or_else(|| format!("native-{name}"));
     crate::model_providers::validate(&app.db.0.lock().unwrap(), &id, &name)?;
     if let Some(s) = crate::subscriptions::pool(&id) {
-        let catalog = match s
-            .route(provider)
-            .context("Unsupported subscription pairing")?
-        {
-            crate::subscriptions::Route::Gateway(adapter) => {
-                (adapter.models)(&app, provider).await?
-            }
-            crate::subscriptions::Route::Native => {
-                crate::agents::accounts::first_available(&app, s.id, None, None)
-                    .await?
-                    .1
-            }
-        };
+        let catalog = crate::agents::accounts::first_available(&app, s.id, None, None)
+            .await?
+            .1;
         return Ok(Json(catalog));
     }
     if !crate::model_providers::native(&id) {
@@ -356,27 +344,6 @@ pub(super) async fn models(
     } else {
         Vec::new()
     };
-    if let Some((source, account)) = crate::subscriptions::pinned(&id) {
-        if let Some(crate::subscriptions::Route::Gateway(adapter)) = source.route(provider) {
-            let mut catalog = (adapter.account_models)(&app, account, provider)
-                .await
-                .map_err(|e| ApiError(StatusCode::BAD_GATEWAY, e.to_string()))?;
-            for m in catalog["models"].as_array_mut().into_iter().flatten() {
-                let id = m["id"].as_str().unwrap_or_default();
-                m["id"] = if matches!(
-                    provider,
-                    crate::agents::AgentKind::Pi | crate::agents::AgentKind::OpenCode
-                ) {
-                    json!(format!("cala/{id}"))
-                } else if provider == crate::agents::AgentKind::Claude {
-                    json!(id)
-                } else {
-                    json!(json!(["cala", id]).to_string())
-                };
-            }
-            return Ok(Json(catalog));
-        }
-    }
     let catalog = tokio::time::timeout(
         std::time::Duration::from_secs(10),
         crate::agents::models::list_with_env(provider, &app.codex, &app.data, &env, false),

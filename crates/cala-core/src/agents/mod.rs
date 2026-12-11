@@ -1,10 +1,9 @@
 pub(crate) mod accounts;
 mod acp;
 mod claude;
-pub(crate) mod gateway;
 pub(crate) mod install;
-pub(crate) mod versions;
 pub(crate) mod output_rate;
+pub(crate) mod versions;
 pub(crate) use claude::model_api_sample;
 mod codex;
 mod computer_use;
@@ -106,7 +105,7 @@ impl AgentKind {
         Ok(())
     }
     pub fn capabilities(self) -> Value {
-        json!({"manual_compact":self!=Self::Dsh,"provider_kinds":if self!=Self::Agy{json!(["subscription","api"])}else{json!(["subscription"])}, "steer":self==Self::Codex,"interrupt":true,"approvals":self!=Self::Pi,"user_questions":matches!(self,Self::Codex|Self::Claude),"resume":if self.protocol()==Protocol::Acp{"negotiated"}else{"supported"},"os_sandbox":self==Self::Codex,"permission_modes":self.permission_modes(),"model_catalog":matches!(self,Self::Codex|Self::Claude|Self::Agy|Self::Pi|Self::Dsh)})
+        json!({"manual_compact":self!=Self::Dsh,"provider_kinds":if matches!(self,Self::Codex|Self::Claude){json!(["subscription","api"])}else{json!(["subscription"])}, "steer":self==Self::Codex,"interrupt":true,"approvals":self!=Self::Pi,"user_questions":matches!(self,Self::Codex|Self::Claude),"resume":if self.protocol()==Protocol::Acp{"negotiated"}else{"supported"},"os_sandbox":self==Self::Codex,"permission_modes":self.permission_modes(),"model_catalog":matches!(self,Self::Codex|Self::Claude|Self::Agy|Self::Pi|Self::Dsh)})
     }
     fn protocol(self) -> Protocol {
         match self {
@@ -153,7 +152,7 @@ impl Agent {
         mut env: Vec<(String, String)>,
         service: Option<&model_providers::Service>,
     ) -> Result<Self> {
-        let mut binary = install::binary(
+        let binary = install::binary(
             kind,
             if kind == AgentKind::Codex {
                 codex_binary
@@ -269,32 +268,6 @@ impl Agent {
         }
         if let Some(service) = service {
             service.configure(kind, &mut args, &mut env)?;
-        }
-        if kind == AgentKind::Dsh {
-            if let Some((_, patch)) = env.iter().find(|(key, _)| key == "CALA_DSH_PATCH") {
-                args.extend(["--patch".into(), patch.clone()]);
-            }
-        }
-        if kind == AgentKind::Pi {
-            if let Some((_, dir)) = env.iter().find(|(key, _)| key == "CALA_PI_GATEWAY_DIR") {
-                args = vec![format!("{dir}/pi.mjs"), binary];
-                binary = "node".into();
-            }
-        }
-        if kind == AgentKind::Codex {
-            if let Some((_, base)) = env.iter().find(|(k, _)| k == "CALA_CODEX_GATEWAY_URL") {
-                let local = model_providers::Service {
-                    adapter: "responses".into(),
-                    base: base.clone(),
-                    key: env
-                        .iter()
-                        .find(|(k, _)| k == "CALA_MODEL_API_KEY")
-                        .unwrap()
-                        .1
-                        .clone(),
-                };
-                local.configure(kind, &mut args, &mut env)?;
-            }
         }
         let rpc = Rpc::spawn(&binary, cwd, &args, &env, kind.protocol())?;
         Ok(Self {

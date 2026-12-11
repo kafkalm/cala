@@ -30,6 +30,9 @@ async fn decide(
         "SELECT p.default_provider,p.default_model,COALESCE(a.account,(SELECT id FROM subscription_accounts WHERE source='chatgpt' ORDER BY priority,id LIMIT 1)),p.default_connection_id FROM projects p LEFT JOIN project_accounts a ON a.project_id=p.id WHERE p.id=?",
         [project_id],|r|Ok((r.get(0)?,r.get(1)?,r.get(2)?,r.get(3)?)))?;
     let kind = AgentKind::parse(&provider)?;
+    if let Some(id) = connection.as_deref() {
+        crate::model_providers::validate(&app.db.0.lock().unwrap(), id, kind.name())?;
+    }
     let service = connection
         .as_deref()
         .filter(|id| !crate::model_providers::native(id))

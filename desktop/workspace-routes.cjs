@@ -97,8 +97,6 @@ const operations={
     loginSubscriptionAccount:({source,id})=>['/v1/subscriptions/'+segment(source)+'/accounts/'+segment(id)+'/login','POST',{}],
     subscriptionPolicy:({source='chatgpt'})=>['/v1/subscriptions/'+segment(source)+'/policy'],
     saveSubscriptionPolicy:({source='chatgpt',auto_switch})=>['/v1/subscriptions/'+segment(source)+'/policy','PUT',{auto_switch}],
-    subscriptionStatus:({id})=>['/v1/providers/'+segment(id)+'/subscription'],
-    authorizeSubscription:({id})=>['/v1/providers/'+segment(id)+'/subscription','POST',{}],
     agents:()=>['/v1/agents'],
     models:({agent,provider_id})=>['/v1/agents/'+segment(agent)+'/models'+(provider_id?'?provider_id='+segment(provider_id):'')],
     compactStatus:({id})=>['/v1/tasks/'+segment(id)+'/session/compact'],

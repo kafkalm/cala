@@ -1,5 +1,7 @@
 # Agent 与模型：统一设置页
 
+> 历史方案。2026-12-11 已取消跨 Agent 订阅转发和单独授权。当前连接方式见 [Agent 文档](../../agents.md#model-connections)。
+
 状态：用户于 2026-12-08 授权实现；设计稿中的百分比和模型名仍为示例。
 
 ![统一设置页：设备与安装修订](agent-models-unified-v2.png)
