@@ -12,6 +12,7 @@ grep-searcher = "=0.1.17"
 ignore = "0.4"
 grep-matcher = "=0.1.9"
 tempfile = "3"
+semver = "1"
 anyhow = "1"
 base64 = "0.13"
 axum = { version = "0.8", features = ["ws"] }

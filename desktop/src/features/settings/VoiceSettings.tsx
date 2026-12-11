@@ -1,3 +1,4 @@
+import {InstallInfo} from '../../ui/InstallInfo';
 import React,{useEffect,useRef,useState} from 'react';
 import {ArrowLeft,Check,X,RotateCcw} from 'lucide-react';
 import {ChoicePicker} from '../../ui/ChoicePicker';
@@ -17,7 +18,7 @@ export function VoiceSettings({zh,back}:{zh:boolean;back?:()=>void}){
  {back&&<button className="settings-breadcrumb" onClick={back}><ArrowLeft size={15}/>{zh?'返回':'Back'}</button>}
  <header className="settings-page-heading"><h1>{zh?'语音输入':'Voice input'}</h1><span className="voice-device-tag">{zh?'本机':'This device'}</span></header>
  <section className="settings-section"><h2>{zh?'语音模型':'Speech model'}</h2><div className="voice-model-card">
- <div className="voice-model-row"><div><strong>Whisper Base</strong><small>{zh?'本机 · 多语言':'Local · Multilingual'}</small></div>{state==='ready'?<span className="voice-ready"><Check size={16}/>{zh?'已安装':'Installed'}</span>:state==='installing'?<button className="voice-cancel" onClick={cancel} aria-label={zh?'取消下载':'Cancel download'}><X size={17}/></button>:<button className="settings-primary" disabled={!size||state==='checking'} onClick={install}>{zh?'安装':'Install'}</button>}</div>
+ <div className="voice-model-row"><div><strong>Whisper Base</strong><small>{zh?'本机 · 多语言':'Local · Multilingual'}</small></div>{state==='ready'?<span className="voice-ready"><Check size={16}/>{zh?'已安装':'Installed'}</span>:state==='installing'?<button className="voice-cancel" onClick={cancel} aria-label={zh?'取消下载':'Cancel download'}><X size={17}/></button>:<span className="install-actions"><button className="settings-primary" disabled={!size||state==='checking'} onClick={install}>{zh?'安装':'Install'}</button><InstallInfo zh={zh}>{zh?'从 Hugging Face 下载 Whisper Base，保存到此设备，用于语音转文字。':'Download Whisper Base from Hugging Face to this device for speech transcription.'}</InstallInfo></span>}</div>
  {state!=='ready'&&<div className="voice-download" aria-live="polite">{state==='installing'?<><progress aria-label={zh?'下载模型':'Downloading model'}/><span>{mb(loaded)}</span></>:<><span>{zh?'模型大小':'Model size'}</span><span>{size?mb(size):error?'—':zh?'检测中…':'Checking…'}</span></>}</div>}
  </div>{error&&<div className="voice-error" role="alert"><span>{error}</span><button onClick={()=>retryInstall?install():void inspect()}><RotateCcw size={14}/>{zh?'重试':'Retry'}</button></div>}</section>
  <section className="settings-section voice-microphone"><ChoicePicker label={zh?'麦克风':'Microphone'} value={device} onChange={value=>{setDevice(value);localStorage.setItem('cala.voice.microphone',value)}} items={[{value:'',label:zh?'系统默认麦克风':'System default microphone'},...devices.filter(d=>d.deviceId&&d.deviceId!=='default').map((d,i)=>({value:d.deviceId,label:d.label||(zh?`麦克风 ${i+1}`:`Microphone ${i+1}`)}))]}/>
