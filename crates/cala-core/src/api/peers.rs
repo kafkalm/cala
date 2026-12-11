@@ -96,16 +96,7 @@ pub(super) async fn pair_with_permission(
     Ok(Json(result?))
 }
 pub(super) fn own_host(app: &App) -> Result<String, ApiError> {
-    app.db
-        .0
-        .lock()
-        .unwrap()
-        .query_row(
-            "SELECT host_id FROM pairing_host WHERE singleton=1",
-            [],
-            |r| r.get::<_, String>(0),
-        )
-        .map_err(internal)
+    app.db.host_id().map_err(internal)
 }
 #[derive(Deserialize)]
 struct SshTarget {

@@ -39,8 +39,8 @@ class Core:
             assert response.status == expected, (path, response.status, body)
             return json.loads(body) if response.getheader("Content-Type","").startswith("application/json") else body
 
-    def start(self):
-        self.process = subprocess.Popen([ROOT/'target/debug/cala-core'], env=self.env)
+    def start(self, binary=ROOT/"target/debug/cala-core"):
+        self.process = subprocess.Popen([binary], env=self.env)
         for _ in range(150):
             assert self.process.poll() is None
             try:

@@ -13,6 +13,14 @@ pub struct Db(
 );
 
 impl Db {
+    pub(crate) fn host_id(&self) -> rusqlite::Result<String> {
+        self.0.lock().unwrap().query_row(
+            "SELECT host_id FROM pairing_host WHERE singleton=1",
+            [],
+            |r| r.get(0),
+        )
+    }
+
     pub fn open(path: &Path, inspiration: &Path) -> Result<Self> {
         let mut conn = Connection::open(path)?;
         conn.execute_batch("PRAGMA foreign_keys=ON")?;

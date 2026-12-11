@@ -216,17 +216,7 @@ async fn connect(State(app): State<Arc<App>>, Json(input): Json<Input>) -> ApiRe
 // to pair a different host or obtain the host's management credential.
 async fn browser_claim(State(app): State<Arc<App>>, Json(input): Json<Input>) -> ApiResult {
     let row = resolve(&input.code).await?;
-    let own = app
-        .db
-        .0
-        .lock()
-        .unwrap()
-        .query_row(
-            "SELECT host_id FROM pairing_host WHERE singleton=1",
-            [],
-            |r| r.get::<_, String>(0),
-        )
-        .map_err(internal)?;
+    let own = app.db.host_id().map_err(internal)?;
     if row["qr_payload"]["host_id"].as_str() != Some(&own) {
         return Err(ApiError(
             StatusCode::BAD_REQUEST,

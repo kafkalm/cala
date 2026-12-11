@@ -102,6 +102,26 @@ struct HostRead {
     error: Option<String>,
 }
 impl HostRead {
+    fn snapshot(cached: Option<Value>, current: impl FnOnce() -> Value) -> Self {
+        // Refresh may have changed the peer state. Move the matching board with it.
+        let (peer, data, stale) = match cached {
+            Some(mut value) => (
+                value["peer"].take(),
+                value
+                    .get_mut("snapshot")
+                    .map(Value::take)
+                    .filter(|v| !v.is_null()),
+                value["stale"] == true,
+            ),
+            None => (current(), None, true),
+        };
+        Self {
+            peer,
+            data,
+            stale,
+            error: stale.then(|| "Snapshot unavailable or stale".into()),
+        }
+    }
     fn id(&self) -> &str {
         self.peer["host_id"].as_str().unwrap_or("")
     }
@@ -116,8 +136,16 @@ impl HostRead {
     }
 }
 async fn collect(app: Arc<App>, read: Read, owner: Option<&str>) -> anyhow::Result<Vec<HostRead>> {
-    let local = app.db.snapshot()?;
-    let mut info = local["device"].clone();
+    let (local, mut info) = if matches!(read, Read::Snapshot) {
+        let board = app.db.snapshot()?;
+        let device = board["device"].clone();
+        (board, device)
+    } else {
+        (
+            Value::Null,
+            crate::queries::cards::device(app.db.host_id()?),
+        )
+    };
     info["path"] = json!("local");
     let local_id = info["host_id"].as_str().unwrap_or("").to_owned();
     let mut seen = HashSet::from([local_id.clone()]);
@@ -170,22 +198,7 @@ async fn collect(app: Arc<App>, read: Read, owner: Option<&str>) -> anyhow::Resu
                     None
                 };
                 let cached = fresh.or_else(|| app.peers.cached_snapshot(&peer, true).ok());
-                let data = cached
-                    .as_ref()
-                    .and_then(|v| v.get("snapshot"))
-                    .filter(|v| !v.is_null())
-                    .cloned();
-                let stale = cached.as_ref().is_none_or(|v| v["stale"] == true);
-                return HostRead {
-                    // Refresh can change connection state; keep it consistent with the snapshot.
-                    peer: cached
-                        .as_ref()
-                        .map(|v| v["peer"].clone())
-                        .unwrap_or_else(|| peer.info()),
-                    data,
-                    stale,
-                    error: stale.then(|| "Snapshot unavailable or stale".into()),
-                };
+                return HostRead::snapshot(cached, || peer.info());
             }
             let result = tokio::time::timeout(
                 std::time::Duration::from_secs(8),
@@ -520,6 +533,26 @@ mod tests {
             data,
         }
     }
+    #[test]
+    fn refreshed_peer_and_board_always_travel_together() {
+        for state in ["online", "offline", "connecting"] {
+            for stale in [false, true] {
+                for data in [Value::Null, json!({"topics":[]})] {
+                    let peer = json!({"host_id":"b","state":state});
+                    let cached = json!({"peer":peer,"snapshot":data,"stale":stale});
+                    let read = HostRead::snapshot(Some(cached), || panic!("discarded refresh"));
+                    assert_eq!(read.peer, peer);
+                    assert_eq!(read.complete(), !stale && !data.is_null());
+                    assert_eq!(read.data, (!data.is_null()).then_some(data));
+                    assert_eq!(read.error.is_some(), stale);
+                }
+            }
+        }
+        let missing = HostRead::snapshot(None, || json!({"state":"offline"}));
+        assert_eq!(missing.peer["state"], "offline");
+        assert!(missing.stale && missing.data.is_none());
+    }
+
     #[test]
     fn snapshots_qualify_ids_filter_scope_and_preserve_stale_status() {
         let data = json!({"projects":[{"id":"p","space_id":"s"},{"id":"hidden","space_id":"other"}],"topics":[{"id":"t","project_id":"p"}],"tasks":[{"id":"task","topic_id":"t"}],"requests":[{"id":"r","task_id":"task"}],"snapshot_at":123});
