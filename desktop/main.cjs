@@ -1,12 +1,17 @@
 const {app, BrowserWindow, dialog, ipcMain} = require('electron');
 const path = require('node:path');
 
-const icon = path.join(__dirname, 'assets/cala-light.png');
+const fs = require('node:fs');
+const icons = {
+  light: path.join(__dirname, 'assets/cala-light.png'),
+  dark: path.join(__dirname, 'assets/cala.png')
+};
+let iconMode = 'light';
 
 function openWorkspace() {
   const window = new BrowserWindow({
     title: 'Cala',
-    icon,
+    icon: icons[iconMode],
     width: 1440,
     height: 900,
     backgroundColor: '#101720',
@@ -24,7 +29,20 @@ function openWorkspace() {
   return window;
 }
 app.whenReady().then(() => {
-  if (process.platform === 'darwin') app.dock.setIcon(icon);
+  if (process.platform === 'darwin') {
+    const darkPreference = path.join(app.getPath('userData'), 'dark-dock-icon');
+    iconMode = fs.existsSync(darkPreference) ? 'dark' : 'light';
+    app.dock.setIcon(icons[iconMode]);
+    ipcMain.handle('cala:dock-icon', (_event, mode) => {
+      if (mode === undefined || mode === iconMode) return iconMode;
+      if (mode === 'dark') fs.writeFileSync(darkPreference, '');
+      else if (mode === 'light') fs.rmSync(darkPreference, {force: true});
+      else throw new Error('Unknown Dock icon');
+      app.dock.setIcon(icons[mode]);
+      iconMode = mode;
+      return iconMode;
+    });
+  }
   ipcMain.handle('cala:pick-workdir', async event => {
     const owner = BrowserWindow.fromWebContents(event.sender);
     const {canceled, filePaths} = await dialog.showOpenDialog(owner, {properties:['openDirectory']});

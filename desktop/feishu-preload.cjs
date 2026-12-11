@@ -9,3 +9,7 @@ contextBridge.exposeInMainWorld('calaBrowser',true);
 
 contextBridge.exposeInMainWorld('calaSetup',action=>ipcRenderer.invoke('cala:setup',action));
 ipcRenderer.on('cala:open-setup',()=>window.dispatchEvent(new Event('cala-open-setup')));
+
+if (process.platform === 'darwin') {
+  contextBridge.exposeInMainWorld('calaDockIcon', mode => ipcRenderer.invoke('cala:dock-icon', mode));
+}
