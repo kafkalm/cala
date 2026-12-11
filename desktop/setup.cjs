@@ -4,7 +4,7 @@ const path=require('node:path');
 const {execFile}=require('node:child_process');
 const {promisify}=require('node:util');
 const run=promisify(execFile);
-const {findDriver,install}=require('./computer-use.cjs');
+const {findDriver,install,driverStatus}=require('./computer-use.cjs');
 function registerSetup(){
  const marker=path.join(app.getPath('userData'),'setup-complete-v1');
  const local=['localhost','127.0.0.1','[::1]'].includes(new URL(process.env.CALA_URL||'http://127.0.0.1:4318').hostname);
@@ -12,6 +12,11 @@ function registerSetup(){
  ipcMain.handle('cala:setup',async(_event,action)=>{
   if(action==='status')return {complete:await fs.stat(marker).then(()=>true,()=>false),platform:process.platform,local,driver:!!await findDriver()};
   if(action==='complete'){await fs.writeFile(marker,'');return;}
+  if(action==='driver-status'){
+   if(!local||process.platform!=='darwin')return;
+   if(installing)await installing;
+   return driverStatus();
+  }
   if(action==='install-driver'){
    if(process.platform!=='darwin')throw Error('Desktop component installation is currently available on macOS.');
    if(!installing)installing=install().finally(()=>{installing=undefined});

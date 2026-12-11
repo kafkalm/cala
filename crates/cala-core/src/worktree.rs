@@ -128,10 +128,19 @@ use tokio::process::Command;
 
 /// Probe the execution host, not the client. Do not cache: Git may be installed later.
 pub async fn git_available() -> Result<bool> {
+    Ok(git_version().await?.is_some())
+}
+
+pub async fn git_version() -> Result<Option<String>> {
     match Command::new("git").arg("--version").output().await {
         // macOS may provide a Git launcher before Command Line Tools are installed.
-        Ok(output) => Ok(output.status.success()),
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(false),
+        Ok(output) => Ok(output.status.success().then(|| {
+            String::from_utf8_lossy(&output.stdout)
+                .trim()
+                .trim_start_matches("git version ")
+                .to_owned()
+        })),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(None),
         Err(error) => Err(error).context("Checking Git installation"),
     }
 }

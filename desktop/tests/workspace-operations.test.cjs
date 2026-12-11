@@ -18,3 +18,12 @@ test('Pi component actions keep the selected host and package', async () => {
   assert.ok(calls[1].url.endsWith('/v1/hosts/mini/agents/pi/update'));
   assert.deepEqual(calls.map(call=>JSON.parse(call.body)),[{component:'openma-pi-acp'},{component:'pi'}]);
 });
+
+test('Git version checks and updates target the selected execution device', async () => {
+  const {run,calls}=bridge();
+  await run('gitVersions',{hostId:'mini'});
+  await run('updateGit',{hostId:'mini'});
+  assert.ok(calls[0].url.endsWith('/v1/hosts/mini/git/versions'));
+  assert.ok(calls[1].url.endsWith('/v1/hosts/mini/git/update'));
+  assert.equal(calls[1].method,'POST');
+});

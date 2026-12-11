@@ -112,66 +112,63 @@ fn pi_executable(adapter: Option<&Path>) -> Option<PathBuf> {
     })
 }
 
-fn install_command(kind: AgentKind, has_pi: bool, has_adapter: bool) -> Option<&'static str> {
+fn install_command(kind: AgentKind, has_pi: bool, has_executable: bool) -> Option<&'static str> {
+    if kind != AgentKind::Pi && has_executable {
+        // An unreadable version does not mean the executable is missing.
+        return None;
+    }
     Some(match kind {
         AgentKind::Codex => "npm install -g @openai/codex",
         AgentKind::Claude => "curl -fsSL https://claude.ai/install.sh | bash",
         AgentKind::OpenCode => "npm install -g @opencode/cli",
-        AgentKind::Pi if has_pi && has_adapter => return None,
+        AgentKind::Pi if has_pi && has_executable => return None,
         AgentKind::Pi if has_pi => ADAPTER_INSTALL,
-        AgentKind::Pi if has_adapter => PI_INSTALL,
+        AgentKind::Pi if has_executable => PI_INSTALL,
         AgentKind::Pi => PI_BOTH,
         AgentKind::Agy => "curl -fsSL https://antigravity.google/cli/install.sh | bash",
-        AgentKind::Dsh => return None,
+        AgentKind::Dsh => "npm install -g @deepseek-ai/dsh@latest",
     })
 }
-async fn npm_root() -> Option<PathBuf> {
-    let output = tokio::time::timeout(
-        std::time::Duration::from_secs(3),
-        tokio::process::Command::new("npm")
-            .args(["root", "-g"])
-            .kill_on_drop(true)
-            .output(),
-    )
-    .await
-    .ok()?
-    .ok()?;
-    if !output.status.success() {
-        return None;
-    }
-    let root = PathBuf::from(std::str::from_utf8(&output.stdout).ok()?.trim())
-        .canonicalize()
-        .ok()?;
-    Some(root)
+// Resolve the package that owns this executable, even when the host's active
+// Node version uses a different global prefix.
+fn npm_prefix(path: &Path, package: &str) -> Option<PathBuf> {
+    let real = path.canonicalize().ok()?;
+    let suffix = Path::new("lib/node_modules").join(package);
+    let dir = real.ancestors().find(|dir| dir.ends_with(&suffix))?;
+    dir.ancestors()
+        .nth(suffix.components().count())
+        .map(Path::to_path_buf)
 }
 
-async fn pi_components(pi: Option<&str>, adapter: Option<&Path>, version: Option<&str>) -> Value {
-    let root = if cfg!(unix) && (pi.is_some() || adapter.is_some()) {
-        npm_root().await
-    } else {
-        None
-    };
+fn pi_components(pi: Option<&str>, adapter: Option<&Path>, version: Option<&str>) -> Value {
     let component = |path: Option<&Path>, package: &str, command: &str, current: Option<&str>| {
-        let owned = path
-            .and_then(|p| p.canonicalize().ok())
-            .zip(root.as_ref())
-            .is_some_and(|(file, root)| file.starts_with(root.join(package)));
-        json!({"installed":path.is_some(),"version":current,
+        let owned = cfg!(unix) && path.and_then(|p| npm_prefix(p, package)).is_some();
+        json!({"installed":path.is_some(),"path":path,"version":current,
             "install_command": (cfg!(unix) && path.is_none()).then_some(command),
             "update_command":owned.then_some(command)})
     };
+    let mut sdk = component(
+        pi.map(Path::new),
+        "@earendil-works/pi-coding-agent",
+        PI_INSTALL,
+        version,
+    );
+    if cfg!(unix) && pi.is_some() && sdk["update_command"].is_null() {
+        // Pi's standalone installer manages its own releases outside npm's prefix.
+        sdk["update_command"] = json!("pi update");
+    }
     let adapter_version = adapter
         .and_then(|p| super::versions::adapter_version(p).ok())
         .map(|v| v.to_string());
     json!({
-        "pi":component(pi.map(Path::new),"@earendil-works/pi-coding-agent",PI_INSTALL,version),
+        "pi":sdk,
         "openma-pi-acp":component(adapter,"@openma/pi-acp",ADAPTER_INSTALL,adapter_version.as_deref())
     })
 }
 
 // A CLI can be supplied by a package manager, an explicit path, or a legacy
 // private installation. Only update a package that owns the detected tool.
-async fn update_command(kind: AgentKind, path: &Path) -> Option<&'static str> {
+fn update_command(kind: AgentKind, path: &Path) -> Option<&'static str> {
     if !cfg!(unix) || path.starts_with(directory(kind)) {
         return None;
     }
@@ -192,9 +189,9 @@ async fn update_command(kind: AgentKind, path: &Path) -> Option<&'static str> {
     }
     match kind {
         AgentKind::Pi => None,
-        AgentKind::Dsh => real
-            .starts_with(npm_root().await?.join("@deepseek-ai/dsh"))
-            .then_some("npm install -g @deepseek-ai/dsh@latest"),
+        AgentKind::Dsh => {
+            npm_prefix(path, "@deepseek-ai/dsh").map(|_| "npm install -g @deepseek-ai/dsh@latest")
+        }
         AgentKind::Codex => Some("codex update"),
         AgentKind::Claude => Some("claude update"),
         AgentKind::OpenCode => Some("opencode upgrade"),
@@ -203,7 +200,8 @@ async fn update_command(kind: AgentKind, path: &Path) -> Option<&'static str> {
 }
 
 pub async fn detect(app: &App, kind: AgentKind) -> Value {
-    let operation = || app.agent_installs.lock().unwrap().get(kind.name()).cloned();
+    // Keep a running snapshot until a probe starts after the installer exits.
+    let operation = app.agent_installs.lock().unwrap().get(kind.name()).cloned();
     let bin = binary(
         kind,
         if kind == AgentKind::Codex {
@@ -223,11 +221,11 @@ pub async fn detect(app: &App, kind: AgentKind) -> Value {
     };
     let mut command = install_command(kind, probe.is_some(), path.is_some()).filter(|_| cfg!(unix));
     let update = match &path {
-        Some(p) => update_command(kind, p).await,
+        Some(p) => update_command(kind, p),
         None => None,
     };
     if kind == AgentKind::Agy {
-        return json!({"id":kind.name(),"installed":path.is_some(),"path":path,"installable":command.is_some(),"install_command":command,"update_command":update,"guide_url":guide(kind),"operation":operation()});
+        return json!({"id":kind.name(),"installed":path.is_some(),"path":path,"installable":command.is_some(),"install_command":command,"update_command":update,"guide_url":guide(kind),"operation":operation});
     }
     if let Some(probe) = &probe {
         let result = tokio::time::timeout(
@@ -262,7 +260,7 @@ pub async fn detect(app: &App, kind: AgentKind) -> Value {
     }
 
     let components = if kind == AgentKind::Pi {
-        let mut parts = pi_components(probe.as_deref(), path.as_deref(), version.as_deref()).await;
+        let mut parts = pi_components(probe.as_deref(), path.as_deref(), version.as_deref());
         let incompatible = version
             .as_deref()
             .and_then(|v| super::versions::version(v).ok())
@@ -286,16 +284,13 @@ pub async fn detect(app: &App, kind: AgentKind) -> Value {
         None
     };
     let update = match &components {
-        Some(parts)
-            if error.is_none()
-                && parts["pi"]["update_command"].is_string()
-                && parts["openma-pi-acp"]["update_command"].is_string() =>
-        {
-            Some(PI_BOTH)
-        }
-        _ => update,
+        Some(parts) if error.is_none() => parts["pi"]["update_command"]
+            .as_str()
+            .zip(parts["openma-pi-acp"]["update_command"].as_str())
+            .map(|(pi, adapter)| format!("{pi} && {adapter}")),
+        _ => update.map(str::to_owned),
     };
-    json!({"components":components,"id":kind.name(),"installed":path.is_some() && error.is_none(),"path":path,"version":version,"error":error,"installable":command.is_some(),"install_command":command,"update_command":update,"guide_url":guide(kind),"operation":operation()})
+    json!({"components":components,"id":kind.name(),"installed":path.is_some() && error.is_none(),"path":path,"version":version,"error":error,"installable":command.is_some(),"install_command":command,"update_command":update,"guide_url":guide(kind),"operation":operation})
 }
 pub async fn install(
     app: std::sync::Arc<App>,
@@ -349,13 +344,13 @@ pub async fn install(
             &host,
             kind,
             &command,
-            detection["path"].as_str(),
+            &detection,
             update,
             component.as_deref(),
         )
         .await;
         let status = match result {
-            Ok(()) => json!({"status":"complete","stage":stage}),
+            Ok(()) => json!({"status":"complete","stage":stage,"component":component}),
             Err(e) => {
                 json!({"status":"failed","stage":stage,"component":component,"error":e.to_string()})
             }
@@ -371,44 +366,58 @@ async fn run(
     app: &App,
     kind: AgentKind,
     command: &str,
-    path: Option<&str>,
+    detection: &Value,
     update: bool,
     component: Option<&str>,
 ) -> Result<()> {
     let dir = directory(kind);
     tokio::fs::create_dir_all(&dir).await?;
     let log = std::fs::File::create(dir.join("install.log"))?;
-    let mut process = if update {
-        let mut words = command.split_ascii_whitespace();
-        let name = words.next().context("Missing update command")?;
-        let exe = if name == kind.name() {
-            path.context("Missing executable")?
+    for command in command.split(" && ") {
+        let mut process = if update {
+            let mut words = command.split_ascii_whitespace();
+            let name = words.next().context("Missing update command")?;
+            let path = if kind == AgentKind::Pi && command != ADAPTER_INSTALL {
+                detection["components"]["pi"]["path"].as_str()
+            } else {
+                detection["path"].as_str()
+            };
+            let exe = if name == kind.name() {
+                path.context("Missing executable")?
+            } else {
+                name
+            };
+            let mut process = tokio::process::Command::new(exe);
+            process.args(words);
+            if name == "npm" {
+                let package = match command {
+                    PI_INSTALL => "@earendil-works/pi-coding-agent",
+                    ADAPTER_INSTALL => "@openma/pi-acp",
+                    _ => "@deepseek-ai/dsh",
+                };
+                let prefix = path
+                    .and_then(|p| npm_prefix(Path::new(p), package))
+                    .context("Global npm package not found")?;
+                process.env("npm_config_prefix", prefix);
+            }
+            process
         } else {
-            name
+            let mut process = tokio::process::Command::new("bash");
+            process.args(["-o", "pipefail", "-c", command]);
+            process
         };
-        let mut process = tokio::process::Command::new(exe);
-        process.args(words);
-        process
-    } else {
-        let mut process = tokio::process::Command::new("bash");
-        process.args(["-o", "pipefail", "-c", command]);
-        process
-    };
-    let status = process
-        .stdin(std::process::Stdio::null())
-        .stdout(log.try_clone()?)
-        .stderr(log)
-        .kill_on_drop(true)
-        .status()
-        .await?;
-    anyhow::ensure!(
-        status.success(),
-        "{command} failed ({status}); see the operation log"
-    );
-    app.agent_installs.lock().unwrap().insert(
-        kind.name().into(),
-        json!({"status":"running","stage":"checking","component":component}),
-    );
+        let status = process
+            .stdin(std::process::Stdio::null())
+            .stdout(log.try_clone()?)
+            .stderr(log.try_clone()?)
+            .kill_on_drop(true)
+            .status()
+            .await?;
+        anyhow::ensure!(
+            status.success(),
+            "{command} failed ({status}); see the operation log"
+        );
+    }
     let detected = detect(app, kind).await;
     let verified = match component {
         None => detected["installed"] == true,
@@ -442,4 +451,45 @@ pub async fn set_path(kind: AgentKind, path: &str) -> Result<()> {
     }
     tokio::fs::write(dir.join("executable"), path.trim()).await?;
     Ok(())
+}
+
+#[cfg(all(test, unix))]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn pi_updates_the_detected_package_or_uses_its_own_updater() -> Result<()> {
+        let dir = tempfile::tempdir()?;
+        let prefix = dir.path().canonicalize()?;
+        let package = prefix.join("lib/node_modules/@earendil-works/pi-coding-agent");
+        std::fs::create_dir_all(&package)?;
+        let cli = package.join("cli.js");
+        std::fs::write(&cli, "")?;
+        let pi = prefix.join("pi");
+        std::os::unix::fs::symlink(&cli, &pi)?;
+        assert_eq!(
+            npm_prefix(&pi, "@earendil-works/pi-coding-agent"),
+            Some(prefix)
+        );
+        let parts = pi_components(pi.to_str(), None, Some("1.8.0"));
+        assert_eq!(parts["pi"]["update_command"], PI_INSTALL);
+        assert_eq!(parts["openma-pi-acp"]["install_command"], ADAPTER_INSTALL);
+        let native = pi_components(Some("/opt/pi/bin/pi"), None, Some("1.8.0"));
+        assert_eq!(native["pi"]["update_command"], "pi update");
+        Ok(())
+    }
+
+    #[test]
+    fn deepseek_installs_and_updates_the_same_package() -> Result<()> {
+        let dir = tempfile::tempdir()?;
+        let package = dir.path().join("lib/node_modules/@deepseek-ai/dsh");
+        std::fs::create_dir_all(&package)?;
+        let cli = package.join("bin.js");
+        std::fs::write(&cli, "")?;
+        assert_eq!(install_command(AgentKind::Dsh, true, true), None);
+        let install = install_command(AgentKind::Dsh, false, false);
+        assert_eq!(install, Some("npm install -g @deepseek-ai/dsh@latest"));
+        assert_eq!(update_command(AgentKind::Dsh, &cli), install);
+        Ok(())
+    }
 }

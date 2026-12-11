@@ -15,7 +15,7 @@ function fixture(){
   if(name==='node:path')return path;
   if(name==='node:child_process')return {execFile:run};
   if(name==='node:util')return {promisify:fn=>fn};
-  if(name==='./computer-use.cjs')return {findDriver:async()=>driver?'/bin/cua-driver':undefined,install:async()=>{calls.push(['install']);driver=true}};
+  if(name==='./computer-use.cjs')return {driverStatus:async()=>({installed:driver}),findDriver:async()=>driver?'/bin/cua-driver':undefined,install:async()=>{calls.push(['install']);driver=true}};
   throw Error(name);
  },URL};
  vm.runInNewContext(fs.readFileSync(path.join(__dirname,'../setup.cjs'),'utf8'),sandbox);
@@ -36,4 +36,13 @@ test('Git uses Apple installer and privacy actions target their specific setting
  const f=fixture();await f.call('install-git');assert.equal(f.calls.find(c=>c[0]==='run')[1],'/usr/bin/xcode-select');
  await f.call('screen');await f.call('accessibility');assert.ok(f.calls.some(c=>c[0]==='open'&&c[1].endsWith('Privacy_ScreenCapture')));assert.ok(f.calls.some(c=>c[0]==='open'&&c[1].endsWith('Privacy_Accessibility')));
  await assert.rejects(f.call('invalid'),/Unknown/);
+});
+
+test('driver recheck reports installation without granting permissions',async()=>{
+ const f=fixture();
+ assert.equal((await f.call('driver-status')).installed,false);
+ await f.call('install-driver');
+ assert.equal((await f.call('driver-status')).installed,true);
+ assert.equal(f.calls.filter(c=>c[0]==='install').length,1);
+ assert.equal(f.calls.some(c=>c[0]==='run'),false);
 });

@@ -2,6 +2,7 @@ mod agent_defaults;
 mod agent_install;
 mod device_info;
 mod federation;
+mod git_tools;
 mod topic_sources;
 use crate::runtime::Action;
 use crate::App;
@@ -111,12 +112,14 @@ pub fn router(app: Arc<App>) -> Router {
         .route(
             "/v1/git",
             get(|| async {
-                let installed = crate::worktree::git_available().await?;
+                let version = crate::worktree::git_version().await?;
                 Ok::<_, ApiError>(Json(
-                    json!({"installed":installed,"platform":std::env::consts::OS}),
+                    json!({"installed":version.is_some(),"version":version,"platform":std::env::consts::OS}),
                 ))
             }),
         )
+        .route("/v1/git/versions", get(git_tools::versions))
+        .route("/v1/git/update", post(git_tools::update))
         .route("/health", get(|| async { Json(json!({"status":"ok"})) }))
         .route(
             "/v1/connectors/feishu/accounts",

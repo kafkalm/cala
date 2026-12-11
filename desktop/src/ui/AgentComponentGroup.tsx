@@ -2,7 +2,7 @@ import React,{useRef} from 'react';
 import {Collapsible} from '@base-ui/react/collapsible';
 import {ChevronRight} from 'lucide-react';
 import type {WorkspaceApi} from '../features/topics/AgentPicker';
-import {InstallInfo,useVersions,type AgentInstallation} from './InstallInfo';
+import {InstallInfo,InstallProgress,Latest,useVersions,type AgentInstallation} from './InstallInfo';
 
 type GroupedAgent = AgentInstallation & {components:NonNullable<AgentInstallation['components']>};
 
@@ -45,8 +45,7 @@ export function AgentComponentGroup({api,hostId='',agent,agentName,revision,zh,b
   const bulkLabel=installing?(zh?'全部安装':'Install All'):(zh?'全部更新':'Update All');
   const label=single?actionLabel+' '+single.name:bulkLabel;
   const job=agent.operation;
-  const progress=job?.stage==='checking'?(zh?'正在检测…':'Checking…'):
-    job?.stage==='installing'?(zh?'安装中…':'Installing…'):(zh?'更新中…':'Updating…');
+  const progress=<InstallProgress stage={job?.stage} zh={zh}/>;
 
   const summary=[];
   const requirement=parts.find(part=>part.requirement)?.requirement;
@@ -58,7 +57,7 @@ export function AgentComponentGroup({api,hostId='',agent,agentName,revision,zh,b
     if(updates.length===1)summary.push(updates[0].name+(zh?' 可更新':' update available'));
     else summary.push(zh?`${updates.length} 项可更新`:`${updates.length} to update`);
   }
-  if(!targets.length&&!summary.length)summary.push(zh?'已是最新':'Up to date');
+  const latest=!targets.length&&!summary.length;
 
   function controls(id:string|undefined,name:string,update:boolean,cmd:string,text:string) {
     function start(){
@@ -76,16 +75,16 @@ export function AgentComponentGroup({api,hostId='',agent,agentName,revision,zh,b
 
   function partAction(part:typeof parts[number]){
     if(running&&(!job?.component||job.component===part.id))
-      return <span role="status">{progress}</span>;
-    if((part.requirement&&!part.result?.available)||(part.installed&&!part.version&&part.checkFailed))
-      return <a className={button} href={part.guide_url||agent.guide_url} target="_blank" rel="noreferrer">{zh?'官方指南':'Official guide'}</a>;
+      return progress;
     if(part.checkFailed)return <button type="button" className={button} disabled={running} onClick={retry}>{zh?'重试检测':'Retry check'}</button>;
+    if(part.requirement&&!part.result?.available)return <span>{part.requirement}</span>;
     if(part.installed&&!part.result?.available){
-      if(part.result)return zh?'已是最新':'Up to date';
+      if(part.result)return <Latest zh={zh}/>;
       return running?null:(zh?'检查中…':'Checking…');
     }
     const cmd=part.installed?part.update_command:part.install_command;
-    if(!cmd)return <a className={button} href={part.guide_url||agent.guide_url} target="_blank" rel="noreferrer">{zh?'官方指南':'Official guide'}</a>;
+    if(!cmd&&!part.installed&&!requirement)return <a className={button} href={part.guide_url||agent.guide_url} target="_blank" rel="noreferrer">{zh?'安装指南':'Install guide'}</a>;
+    if(!cmd)return <span>{requirement||(zh?'暂不可用':'Unavailable')}</span>;
     const text=part.installed?(zh?'更新':'Update'):(zh?'安装':'Install');
     return controls(part.id,text+' '+part.name,part.installed,cmd,text);
   }
@@ -95,8 +94,9 @@ export function AgentComponentGroup({api,hostId='',agent,agentName,revision,zh,b
       <Collapsible.Trigger ref={trigger} type="button" className="agent-group-trigger">
         {children}
         <ChevronRight size={15} aria-hidden="true"/>
-        <span className="agent-group-summary" role="status">{running?progress:summary.join(' · ')}</span>
+        <span className="agent-group-summary">{!running&&summary.join(' · ')}</span>
       </Collapsible.Trigger>
+      {(running||latest)&&<span className="install-actions group-result">{running?progress:<Latest zh={zh}/>}</span>}
       {!running&&targets.length>0&&command&&<span className="install-actions">
         {controls(single?.id,label,!installing,command,label)}
       </span>}
