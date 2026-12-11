@@ -21,7 +21,12 @@ export function useAgentOperations(api:WorkspaceApi,hostId='') {
       try{
         const result=await api<{agents:AgentInstallation[]}>('agentInstallations',{hostId});
         if(active&&started===generation.current){
-          setAgents(result.agents);
+          // Package managers briefly remove executables while replacing them.
+          // Keep the row in its current section until the operation finishes.
+          setAgents(previous=>result.agents.map(next=>{
+            const current=previous.find(row=>row.id===next.id);
+            return next.operation?.status==='running'&&current?{...current,operation:next.operation}:next;
+          }));
           setPollError('');
         }
       }catch(error){

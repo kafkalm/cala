@@ -1,11 +1,11 @@
 import {useAgentOperations} from '../../ui/useAgentOperations';
 import {AgentComponentGroup,hasComponentGroup} from '../../ui/AgentComponentGroup';
-import {type AgentInstallation as Installation,AgentUpdate,AgentInstallInfo,installDescription} from '../../ui/InstallInfo';
+import {type AgentInstallation as Installation,AgentUpdate,AgentInstall,installDescription} from '../../ui/InstallInfo';
 import React,{useCallback,useEffect,useLayoutEffect,useRef,useState} from 'react';
 import {mobileDeviceToken} from '../../api/mobileHost';
 import {Dialog} from '@base-ui/react/dialog';
 import {Switch} from '@base-ui/react/switch';
-import {ArrowDown,ArrowUp,ChevronDown,ChevronRight,ExternalLink,Layers,LoaderCircle,Monitor,Plus,RefreshCw} from 'lucide-react';
+import {ArrowDown,ArrowUp,ChevronDown,ChevronRight,Layers,Monitor,Plus,RefreshCw} from 'lucide-react';
 import {ChoicePicker} from '../../ui/ChoicePicker';
 import {AgentIcon,AgentPicker,agentNames,type AgentSelection,type WorkspaceApi} from '../topics/AgentPicker';
 import {ProvidersPage,type ModelProvider} from './ProvidersPage';
@@ -74,7 +74,18 @@ function InstallRow({agent:a,components,api,hostId,zh,install,refresh}:{agent:In
  const [log,setLog]=useState<string|null>(null),[error,setError]=useState(''),[path,setPath]=useState(''),[details,setDetails]=useState(false);
  const running=a.operation?.status==='running';
  async function logs(){try{setLog((await api<{log:string}>('agentInstallLog',{hostId,agent:a.id})).log)}catch(e){setError(String(e))}}
- return <div className="am-install"><div className="am-install-row"><button type="button" className="am-agent-name" onClick={()=>setDetails(v=>!v)} aria-expanded={details}><AgentIcon agent={a.id} size={24}/><strong>{names[a.id]}</strong></button>{!components&&<span className="am-muted" role="status">{running?<><LoaderCircle size={14} className="am-spin"/>{a.operation?.stage==='checking'?(zh?'正在检测…':'Checking…'):(zh?'正在安装…':'Installing…')}</>:a.error?(zh?'检测失败':'Detection failed'):a.operation?.status==='failed'?(zh?'安装失败':'Installation failed'):(a.id==='pi'&&a.version&&!a.path?'Pi '+a.version+' · '+installDescription(a,zh):(zh?'未安装':'Not installed'))}</span>}<div className="settings-row-actions">{a.operation&&<button type="button" className="settings-button" onClick={logs}>{zh?'查看日志':'View log'}</button>}{!components&&!running&&(a.installable?<button type="button" className="settings-button" onClick={install}>{a.operation?.status==='failed'?(zh?'重试':'Retry'):(zh?'安装':'Install')}</button>:<a className="settings-button" href={a.guide_url} target="_blank" rel="noreferrer">{zh?'安装指南':'Install guide'}<ExternalLink size={12}/></a>)}{!components&&!running&&<AgentInstallInfo agent={a} zh={zh}/>}</div></div>{components}
+ const status=a.error?(zh?'检测失败':'Detection failed')
+   :a.operation?.status==='failed'?(zh?'安装失败':'Installation failed')
+   :a.id==='pi'&&a.version&&!a.path?'Pi '+a.version+' · '+installDescription(a,zh)
+   :zh?'未安装':'Not installed';
+ return <div className="am-install"><div className="am-install-row">
+   <button type="button" className="am-agent-name" onClick={()=>setDetails(v=>!v)} aria-expanded={details}><AgentIcon agent={a.id} size={24}/><strong>{names[a.id]}</strong></button>
+   {!components&&!running&&<span className="am-muted" role="status">{status}</span>}
+   <div className="settings-row-actions">
+     {a.operation&&<button type="button" className="settings-button" onClick={logs}>{zh?'查看日志':'View log'}</button>}
+     {!components&&<AgentInstall agent={a} className="settings-button" {...{zh,install,refresh}}/>}
+   </div>
+ </div>{components}
  {(a.error||a.operation?.error||error)&&<p className="settings-error" role="alert">{error||a.operation?.error||a.error}</p>}
  {details&&<form className="am-path-form" aria-label={zh?'设置可执行文件路径':'Set executable path'} onSubmit={async e=>{e.preventDefault();setError('');try{await api('agentExecutable',{hostId,agent:a.id,path});refresh()}catch(e){setError(String(e))}}}><label className="settings-field">{zh?'可执行文件路径':'Executable path'}<input name="path" required value={path} onChange={e=>setPath(e.target.value)} spellCheck={false}/></label><button className="settings-button" type="submit">{zh?'检测':'Detect'}</button><button type="button" className="settings-button" onClick={async()=>{try{await api('agentExecutable',{hostId,agent:a.id,path:''});refresh()}catch(e){setError(String(e))}}}>{zh?'恢复自动检测':'Use detected path'}</button></form>}
  {log!==null&&<div className="am-log"><header>{names[a.id]}<button type="button" className="settings-button" onClick={logs}>{zh?'刷新':'Refresh'}</button><button type="button" className="settings-button" onClick={()=>setLog(null)}>{zh?'收起':'Close'}</button></header><pre tabIndex={0}>{log||'…'}</pre></div>}
