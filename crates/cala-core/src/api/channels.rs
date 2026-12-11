@@ -152,17 +152,7 @@ pub(super) async fn save(State(app): State<Arc<App>>, Json(ch): Json<Channel>) -
 pub(super) async fn catalog(State(app): State<Arc<App>>) -> ApiResult {
     let Json(f) = super::feishu::accounts(State(app.clone())).await?;
     let Json(s) = super::slack_accounts(State(app.clone())).await?;
-    let owner: String = app
-        .db
-        .0
-        .lock()
-        .unwrap()
-        .query_row(
-            "SELECT host_id FROM pairing_host WHERE singleton=1",
-            [],
-            |r| r.get(0),
-        )
-        .map_err(anyhow::Error::from)?;
+    let owner: String = app.db.host_id().map_err(anyhow::Error::from)?;
     Ok(Json(json!({"host_id":owner,"feishu":f,"slack":s})))
 }
 pub(super) async fn external(State(app): State<Arc<App>>, Query(f): Query<Filter>) -> ApiResult {

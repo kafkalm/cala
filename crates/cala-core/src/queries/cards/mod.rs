@@ -181,7 +181,7 @@ pub(crate) struct CardCache {
 
 pub(super) fn project(c: &Connection, cache: &mut CardCache, board: &mut Value) -> Result<()> {
     let (now,host):(i64,String)=c.query_row("SELECT CAST(round(unixepoch('subsec')*1000) AS INTEGER),host_id FROM pairing_host WHERE singleton=1",[],|r|Ok((r.get(0)?,r.get(1)?)))?;
-    let device = json!({"host_id":host,"name":device_name(),"device_type":std::env::consts::OS,"state":"online"});
+    let device = device(host);
     board["device"] = device.clone();
     board["snapshot_at"] = json!(now);
     // Both snapshot endpoints apply only new rows from the append-only event log.
@@ -257,6 +257,10 @@ pub(super) fn project(c: &Connection, cache: &mut CardCache, board: &mut Value) 
         topic["device"] = device.clone();
     }
     Ok(())
+}
+
+pub(crate) fn device(host: String) -> Value {
+    json!({"host_id":host,"name":device_name(),"device_type":std::env::consts::OS,"state":"online"})
 }
 
 fn device_name() -> &'static str {

@@ -120,17 +120,7 @@ pub(super) async fn usage(State(app): State<Arc<App>>) -> ApiResult {
     } else {
         Default::default()
     };
-    let host_id: String = app
-        .db
-        .0
-        .lock()
-        .unwrap()
-        .query_row(
-            "SELECT host_id FROM pairing_host WHERE singleton=1",
-            [],
-            |r| r.get(0),
-        )
-        .map_err(anyhow::Error::from)?;
+    let host_id: String = app.db.host_id().map_err(anyhow::Error::from)?;
     let rows = stream::iter(providers.iter().cloned())
         .map(|mut provider| {
             let app = &app;
