@@ -679,13 +679,17 @@ Settings → Agents & models uses one execution host for the whole page. These r
 | Operation | Route |
 |---|---|
 | Detect executables and installation jobs | `GET /v1/agents/installations` |
-| Start managed installation | `POST /v1/agents/{agent}/install` with `{}` |
+| Start official installation | `POST /v1/agents/{agent}/install` with `{}` |
+| Check the installed and published versions of each component | `GET /v1/agents/{agent}/versions` returns `components:[{name,current,latest,available}]` |
+| Update the detected installation | `POST /v1/agents/{agent}/update` with `{}` |
 | Read installation log | `GET /v1/agents/{agent}/install/log` |
 | Override executable path; empty resets detection | `PUT /v1/agents/{agent}/executable` with `{"path":"/absolute/path"}` |
 | Read/write shared subscription default policy | `GET/PUT /v1/providers/chatgpt/policy`; PUT body `{"auto_switch":true}` |
 | Order shared subscription accounts | `PUT /v1/providers/chatgpt/accounts/order` with the complete ordered `ids` array |
 
-Detection returns `agents:[{id,installed,path,version,error,installable,guide_url,operation}]`. Operation is null or has `status:running|complete|failed`, optional `stage:installing|checking`, and optional error. Detection failure differs from a missing executable. Installation jobs belong to the Host, survive closing the page, and stream process output to a host-local log. Duplicate starts while running return the existing operation. Host restart does not resume unfinished npm commands; detect again and retry. Managed npm packages live under the Host data directory's `agents/{agent}/node_modules`, without overwriting global CLI installations. Antigravity and platforms without the automated installer expose an official guide. Native CLI detection does not establish sign-in or entitlement.
+Multi-component agents return a `components` map keyed by stable component IDs. Each entry can supply a display `name` and a `guide_url`. Version results reference the same IDs in `id`. The component whose ID matches the agent appears first. Pi exposes `components.pi` and `components["openma-pi-acp"]` with individual installation status, version and commands. Pass `{"component":"pi"}` or `{"component":"openma-pi-acp"}` to install or update just that package. An empty body object targets all missing packages for install or both packages for update. Version checks include installed components only and report lookup errors independently.
+
+Detection returns `agents:[{id,installed,path,version,error,installable,install_command,update_command,guide_url,operation}]`. Operation is null or has `status:running|complete|failed`, optional `stage:installing|updating|checking`, and optional error. Detection failure differs from a missing executable. Installation jobs belong to the Host, survive closing the page, and stream process output to a host-local log. Duplicate starts while running return the existing operation. Host restart does not resume unfinished npm commands; detect again and retry. The host runs the reported official install command with the installer’s default destination. Existing private installations remain discoverable. DSH and platforms without automated installation expose the official guide. Native CLI detection does not establish sign-in or entitlement.
 
 `chatgpt-pool` is a subscription source, not a transport choice. Codex uses native login; Claude Code, Pi, DSH and OpenCode use Cala Gateway with separate Cala consent. `claude-pool` supports native Claude Code only. Native pairs bypass Gateway automatically. Existing native IDs remain compatible with historical sessions.
 

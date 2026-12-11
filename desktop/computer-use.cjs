@@ -32,7 +32,7 @@ async function install() {
   try {
     const script = path.join(dir, 'install.sh');
     await fs.writeFile(script, stdout);
-    await run('/bin/bash', [script, '--bin-dir', localBin, '--no-connect', '--no-test', '--no-modify-path'],
+    await run('/bin/bash', [script, '--no-connect', '--no-test', '--no-modify-path'],
       {env:{...process.env, CUA_DRIVER_RS_VERSION:version}, timeout: 300000});
   } finally {
     await fs.rm(dir, {recursive:true, force:true});

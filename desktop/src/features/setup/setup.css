@@ -53,3 +53,37 @@
 .setup-providers .settings-section-heading{justify-content:space-between}
 
 .setup-main>footer .setup-primary { margin-inline-start:auto; }
+
+.install-info-trigger{display:inline-grid;place-items:center;flex:none;width:28px;height:30px;border-radius:7px;color:inherit;opacity:.72}
+.install-info-trigger:hover,.install-info-trigger:focus-visible,.install-info-trigger[data-popup-open]{opacity:1;background:color-mix(in srgb,currentColor 8%,transparent)}
+.install-info-popup{max-width:min(330px,calc(100vw - 24px));max-height:var(--available-height);overflow:auto;padding:12px 14px;border-radius:10px;background:var(--su-bg,var(--canvas,Canvas));color:var(--su-ink,CanvasText);font-size:.8125rem;line-height:1.5}
+.install-info-popup code{display:block;overflow-wrap:anywhere;user-select:text}
+.install-actions{display:inline-flex;gap:3px;align-items:center}
+
+.agent-version-changes{display:grid;gap:2px;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}.agent-updates{flex-wrap:wrap;gap:6px}.am-version-status{padding:0 0 8px 12px;color:var(--text-secondary);font-size:.75rem}
+.agent-component-group{container-type:inline-size;flex:1;min-width:0;font-size:.75rem;color:var(--text-main)}
+.agent-group-header{display:flex;align-items:center;gap:12px;min-height:40px}
+.agent-group-header>.install-actions{flex:none;max-width:65%}
+.agent-group-header .install-actions>button:first-child{white-space:normal;overflow-wrap:anywhere;min-width:0}
+.agent-group-part-name,.agent-group-version,.agent-group-summary,.agent-group-trigger strong{overflow-wrap:anywhere;min-width:0}
+.agent-group-trigger{display:flex;flex:1;min-width:0;align-items:center;gap:12px;min-height:36px;text-align:left;border-radius:7px}
+.setup-agent .agent-group-trigger{min-height:58px}
+.agent-group-trigger strong{font-size:.8125rem;font-weight:550;}
+.setup-row:has(.agent-component-group){align-items:flex-start}
+.setup-row:has(.agent-component-group) .setup-check-slot{height:58px;display:grid;align-items:center}
+.agent-group-trigger:focus-visible{outline-offset:-2px}
+.am-install>.agent-component-group{padding:0 12px}
+.agent-group-summary{margin-left:auto;font-size:.6875rem;color:var(--text-secondary)}
+.agent-group-trigger>svg{transition:transform .16s ease;flex:none}
+.agent-group-trigger[aria-expanded=true]>svg{transform:rotate(90deg)}
+.agent-group-trigger:hover .agent-group-summary{color:var(--text-main)}
+.agent-group-panel{--seam:color-mix(in srgb,currentColor 22%,transparent);height:var(--collapsible-panel-height);overflow:hidden;transition:height .18s ease}
+.agent-group-panel[data-starting-style],.agent-group-panel[data-ending-style]{height:0}
+.agent-group-part{display:grid;grid-template-columns:minmax(116px,1fr) minmax(120px,1fr) auto;align-items:center;gap:10px;min-height:44px;padding:5px 0 5px 22px;margin-left:15px;border-left:1px solid var(--seam);position:relative}
+.agent-group-part:before{content:'';position:absolute;top:50%;width:12px;left:0;border-top:1px solid var(--seam)}
+.agent-group-part:last-child{border-left-color:transparent}
+.agent-group-part:last-child:before{top:0;height:50%;border:solid var(--seam);border-width:0 0 1px 1px;left:-1px;border-bottom-left-radius:6px}
+.agent-group-version,.agent-group-part .install-actions{font-size:.6875rem;color:var(--text-secondary);font-variant-numeric:tabular-nums}
+.agent-group-part .install-actions{min-width:90px;justify-content:flex-end}
+@container (max-width:420px){.agent-group-part{grid-template-columns:minmax(0,1fr) auto;gap:2px 8px;padding-left:16px;margin-left:7px;min-height:54px}.agent-group-version{grid-column:1}.agent-group-part .install-actions{grid-column:2;grid-row:1/3}.agent-group-trigger{gap:6px;flex-wrap:wrap}.agent-group-summary{text-align:right}.agent-group-header{gap:4px}.agent-group-header .agent-group-trigger{gap:3px;min-height:48px}.agent-group-header .agent-group-summary{flex-basis:100%;text-align:left}.agent-group-summary:empty{display:none}.agent-group-header .settings-button{font-size:.75rem;padding-inline:7px}.agent-group-part .install-actions button,.agent-group-header .install-actions button{min-height:36px}}
+@media(prefers-reduced-motion:reduce){.agent-group-trigger>svg,.agent-group-panel{transition:none}}

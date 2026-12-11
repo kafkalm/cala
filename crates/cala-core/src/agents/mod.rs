@@ -3,6 +3,7 @@ mod acp;
 mod claude;
 pub(crate) mod gateway;
 pub(crate) mod install;
+pub(crate) mod versions;
 pub(crate) mod output_rate;
 pub(crate) use claude::model_api_sample;
 mod codex;

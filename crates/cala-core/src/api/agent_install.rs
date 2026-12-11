@@ -9,8 +9,44 @@ pub(super) async fn list(State(app): State<Arc<App>>) -> ApiResult {
     .await;
     Ok(Json(json!({"agents":rows})))
 }
-pub(super) async fn start(State(app): State<Arc<App>>, Path(id): Path<String>) -> ApiResult {
-    Ok(Json(install::install(app, AgentKind::parse(&id)?).await?))
+#[derive(Deserialize)]
+pub(super) struct Target {
+    component: Option<String>,
+}
+pub(super) async fn start(
+    State(app): State<Arc<App>>,
+    Path(id): Path<String>,
+    body: Option<Json<Target>>,
+) -> ApiResult {
+    Ok(Json(
+        install::install(
+            app,
+            AgentKind::parse(&id)?,
+            false,
+            body.and_then(|Json(t)| t.component),
+        )
+        .await?,
+    ))
+}
+pub(super) async fn versions(State(app): State<Arc<App>>, Path(id): Path<String>) -> ApiResult {
+    Ok(Json(
+        crate::agents::versions::check(&app, AgentKind::parse(&id)?).await?,
+    ))
+}
+pub(super) async fn update(
+    State(app): State<Arc<App>>,
+    Path(id): Path<String>,
+    body: Option<Json<Target>>,
+) -> ApiResult {
+    Ok(Json(
+        install::install(
+            app,
+            AgentKind::parse(&id)?,
+            true,
+            body.and_then(|Json(t)| t.component),
+        )
+        .await?,
+    ))
 }
 pub(super) async fn logs(Path(id): Path<String>) -> ApiResult {
     Ok(Json(
