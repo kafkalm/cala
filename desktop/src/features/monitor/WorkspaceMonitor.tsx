@@ -12,9 +12,7 @@ import {
   X
 } from 'lucide-react';
 import type {Topic} from '../topics/topic';
-import {ensureMonitorStyles} from './workspaceMonitorStyles';
-
-ensureMonitorStyles();
+import {useWorkspaceTelemetry} from './useWorkspaceTelemetry';
 
 const metrics = ['monitorUsage', 'monitorRate', 'monitorAttention', 'monitorRunning', 'monitorDelivered'] as const;
 type Metric = typeof metrics[number];
@@ -224,19 +222,20 @@ export function WorkspaceMonitor({
   pending = [],
   openPending,
   openStatistics,
-  telemetry
+  space,projectId
 }: {
   cards: Topic[];
   appearance: Appearance;
   pending?: PendingTask[];
   openPending?: (item: PendingTask) => void;
   openStatistics?:()=>void;
-  telemetry?: {total_tokens: number | null; complete: boolean; output_tokens_per_second: number | null};
+  space:string;projectId:string;
 }) {
   const {t} = appearance;
   const [pendingOpen, setPendingOpen] = useState(false);
   const pendingNavigation = useRef(false);
   const {visible, toggle} = useMonitorPreferences();
+  const telemetry=useWorkspaceTelemetry(space,projectId,(visible.includes('monitorUsage')||visible.includes('monitorRate')));
 
   const values: Record<Metric, number | null> = {
     monitorUsage: telemetry?.total_tokens ?? null,

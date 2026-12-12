@@ -19,40 +19,31 @@ const bundle = await build({
 const styles = await postcss([tailwind({content:['./src/**/*.{ts,tsx}']})]).process(
   '@tailwind base; @tailwind components; @tailwind utilities;', {from:undefined}
 );
-const responsive = await readFile('src/responsive.css', 'utf8');
-const materials = await readFile('src/materials.css', 'utf8');
-const settings = await readFile('src/features/settings/settings.css', 'utf8');
-const radar = await readFile('src/features/projects/radar.css', 'utf8');
-const projects = await readFile('src/features/projects/project-settings.css', 'utf8');
-const goTo = await readFile('src/features/navigation/goTo.css', 'utf8');
-const mobile = await readFile('src/features/spaces/mobile.css', 'utf8');
-const executionCards = await readFile('src/features/topics/topicExecutionCard.css', 'utf8');
-const topicSources = await readFile('src/features/topics/topicSources.css', 'utf8');
-const tokenStatistics = await readFile('src/features/monitor/tokenStatistics.css', 'utf8');
-const languageMap = await readFile('src/ui/language-map.css', 'utf8');
-const setup = await readFile('src/features/setup/setup.css', 'utf8');
+// Source order resolves ties within each layer. Keep shared defaults below feature styles.
+const sheets = [
+  'responsive', 'materials',
+  'features/session/sessionPanel', 'features/session/sessionContent',
+  'features/topics/topicActions', 'features/session/markdownReview', 'features/session/sessionFiles',
+  'features/settings/settings', 'features/projects/radar', 'features/projects/project-settings',
+  'features/topics/topicExecutionCard', 'features/spaces/mobile', 'features/navigation/goTo',
+  'quiet-tide', 'features/topics/approval', 'features/monitor/tokenStatistics',
+  'features/topics/topicSources', 'features/setup/setup', 'ui/language-map', 'features/monitor/workspaceMonitor',
+];
+const workspaceCss = (await Promise.all(sheets.map(name=>readFile('src/'+name+'.css','utf8')))).join('\n');
 const cove = '../docs/design/proposals/startup-guide/cove-styles';
 const day = await readFile(`${cove}/12-jelly-sea-panorama.png`, 'base64');
 const night = await readFile(`${cove}/12-jelly-sea-night.jpg`, 'base64');
-const finish = await readFile('src/quiet-tide.css', 'utf8');
 const script = (`window.CalaSpeechWorker=${JSON.stringify(speechBundle.outputFiles[0].text)};window.CalaMermaidLoader=()=>{${diagramBundle.outputFiles[0].text};return CalaMermaid;};`+bundle.outputFiles[0].text).replaceAll('</script', '<\\/script');
 const brandUrl='data:image/svg+xml;base64,'+Buffer.from(await readFile('../docs/design/brand/cala-island-semicircle.svg')).toString('base64');
-const preview = `<!doctype html><html lang="en"><meta charset="utf-8"><meta name="color-scheme" content="light dark"><script>try { const theme = localStorage.getItem('cala.workspace.theme'); if (theme === 'dark' || theme === 'light') document.querySelector('meta[name="color-scheme"]').content = theme; } catch {}</script><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><link rel="icon" type="image/svg+xml" href="../brand/cala-island-semicircle.svg"><title>Cala · Workbench</title><style>:root { color-scheme: light dark } :root:has(meta[name="color-scheme"][content="dark"]) { color-scheme: dark } :root:has(meta[name="color-scheme"][content="light"]) { color-scheme: light }${styles.css}
-${responsive}
-${materials}
-${settings}
-${radar}
-${projects}
-${executionCards}
-${mobile}
-${goTo}
-${finish}
-${tokenStatistics}
-${topicSources}
-${setup}
+const preview = `<!doctype html><html lang="en"><meta charset="utf-8"><meta name="color-scheme" content="light dark"><script>try { const theme = localStorage.getItem('cala.workspace.theme'); if (theme === 'dark' || theme === 'light') document.querySelector('meta[name="color-scheme"]').content = theme; } catch {}</script><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><link rel="icon" type="image/svg+xml" href="../brand/cala-island-semicircle.svg"><title>Cala · Workbench</title><style>:root { color-scheme: light dark } :root:has(meta[name="color-scheme"][content="dark"]) { color-scheme: dark } :root:has(meta[name="color-scheme"][content="light"]) { color-scheme: light }@layer base, workspace;
+@layer base {
+${styles.css}
+}
+@layer workspace {
+${workspaceCss}
 .setup-layout{background-image:url("data:image/png;base64,${day}")}
 .setup-page[data-theme=dark] .setup-layout{background-image:url("data:image/jpeg;base64,${night}")}
-${languageMap}</style><div id="root"></div><script>${script}</script></html>`.replaceAll('../brand/cala-island-semicircle.svg',brandUrl);
+}</style><div id="root"></div><script>${script}</script></html>`.replaceAll('../brand/cala-island-semicircle.svg',brandUrl);
 
 const output = '../docs/design/workspace';
 await writeFile(`${output}/preview.html`, preview);

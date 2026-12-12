@@ -1,6 +1,6 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {transcript,type SessionEvent} from '../src/features/session/transcript';
+import {transcript,type SessionEvent} from '../src/features/session/transcript.ts';
 const task={id:'task',topic_id:'topic',title:'Fix login',prompt:'Fix login',status:'running',session:{agent:'codex'}};
 const events=(frames:any[]):SessionEvent[]=>frames.map((payload,id)=>({id,task_id:'task',kind:'agent.frame',payload}));
 test('Codex streaming updates the same message/tool and preserves output',()=>{
@@ -59,13 +59,23 @@ test('transcript rows retain the Core event id used to restore a reading positio
   const entries=transcript([{id:73,task_id:task.id,kind:'started',payload:{prompt:'hello'}}],task);
   assert.equal(entries.find(row=>row.text==='hello')?.sourceEvent,73);
 });
-test('Gateway quota wait resolves without replaying or replacing agent output',()=>{
+test('Provider quota wait resolves without replaying or replacing agent output',()=>{
  const rows=transcript([
   {id:1,task_id:'task',kind:'provider.quota_wait',payload:{retry_at:1800000000}},
   {id:2,task_id:'task',kind:'provider.quota_resumed',payload:{resumed:true}},
   {id:3,task_id:'task',kind:'provider.account_switched',payload:{account:'work',account_name:'Work'}},
  ],task);
- assert.equal(rows.find(r=>r.id==='gateway-quota-wait')?.status,'completed');
+ const waits=rows.filter(r=>r.text.startsWith('Waiting for quota'));
+ assert.equal(waits.length,1);
+ assert.equal(waits[0].status,'completed');
  assert.ok(rows.some(r=>r.text==='Account switched: Work'));
  assert.equal(rows.filter(r=>r.kind==='assistant').length,0);
+});
+
+test('interleaved streams update in place and keep the latest event for scroll restoration',()=>{
+ const delta=(itemId:string,delta:string)=>({method:'item/agentMessage/delta',params:{turnId:'t',itemId,delta}});
+ const list=events([delta('first','A'),delta('second','B'),delta('first','C')]);
+ list.push({...list[0],id:3,task_id:'other'});
+ const rows=transcript(list,task).filter(row=>row.kind==='assistant');
+ assert.deepEqual(rows.map(row=>[row.text,row.sourceEvent]),[['AC',2],['B',1]]);
 });

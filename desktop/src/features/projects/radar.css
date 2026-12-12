@@ -66,12 +66,12 @@
 
 /* Radar policy and list actions have separate, explicit scopes. */
 .radar-controls{flex:none;padding:0 16px;border:1px solid var(--seam);border-radius:16px;background:linear-gradient(145deg,var(--pane),transparent);box-shadow:inset 0 1px var(--edge)}
-.radar-control-row{display:flex;align-items:center;justify-content:space-between;gap:16px;padding:14px 0;flex-wrap:wrap}.radar-control-row+.radar-control-row{border-top:1px solid var(--seam)}
+.radar-control-row{display:flex;align-items:center;justify-content:space-between;gap:16px}.radar-controls .radar-control-row{padding:14px 0;flex-wrap:wrap}.radar-control-row+.radar-control-row{border-top:1px solid var(--seam)}
 .radar-control-state,.radar-control-actions{display:flex;align-items:center;gap:12px}.radar-control-state>strong{font-size:15px;font-weight:650}.radar-controls .radar-running{display:flex}
 .radar-labeled-button{display:inline-flex;align-items:center;justify-content:center;gap:8px;min-height:36px;padding:8px 12px;border:1px solid var(--seam);border-radius:10px;background:var(--pane);box-shadow:inset 0 1px var(--edge);font-size:var(--type-control);white-space:nowrap;transition:background .16s;line-height:var(--leading-control)}
 .radar-labeled-button:hover{background:var(--selected)}.radar-labeled-button svg{flex:none}.radar-policy>span{font-size:12px;font-weight:600}.radar-policy .radar-segment{margin-left:auto}.radar-policy .radar-segment button{padding:8px 12px}
 .radar-search-row{display:flex;gap:12px;align-items:center;min-width:0;width:100%}.radar-search-row .radar-search{min-width:0}
-@container(max-width:600px){.radar-controls{padding:0 12px}.radar-control-row{gap:10px;padding:12px 0}.radar-control-actions{gap:8px}.radar-policy .radar-segment{width:100%}.radar-policy .radar-segment button{flex:1;font-size:11px}.radar-search-row{gap:8px}.radar-labeled-button{padding-inline:10px}}
+@container(max-width:600px){.radar-controls{padding:0 12px}.radar-control-row{gap:10px}.radar-controls .radar-control-row{padding:12px 0}.radar-control-actions{gap:8px}.radar-policy .radar-segment{width:100%}.radar-policy .radar-segment button{flex:1;font-size:11px}.radar-search-row{gap:8px}.radar-labeled-button{padding-inline:10px}}
 
 /* The selected button sits inside the rail and shares its baseline. */
 :is(.radar-tabs,.radar-segment,.radar-group-choice) button {
@@ -93,3 +93,8 @@
 :is(.radar-tabs,.radar-segment,.radar-group-choice,.radar-source-editor,.radar-control-actions,.radar-detail) button:disabled {
   opacity:.5;
 }
+
+.workspace-radar>.radar-page{padding:0;gap:16px}
+.radar-control-row.radar-undo{font-size:var(--type-body)}
+.radar-undo span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.radar-undo button{flex:none}

@@ -28,15 +28,19 @@ export function receiptText(interaction:Interaction|undefined,reply:SessionReply
 
 // Provider events update stable entries rather than appending every streaming chunk.
 export function transcript(events:SessionEvent[], task:SessionTask):ChatEntry[]{
-  const entries:ChatEntry[]=[],requests=new Map<string,any>();
+  // Updating an existing key preserves the row's position during streaming.
+  const entries=new Map<string,ChatEntry>(),requests=new Map<string,any>();
   let sourceEvent:number|undefined;
-  function put(entry:ChatEntry){entry.sourceEvent=sourceEvent;const index=entries.findIndex(e=>e.id===entry.id);if(index<0)entries.push(entry);else entries[index]={...entries[index],...entry}}
-  function append(id:string,text:string,kind:'assistant'|'activity'='assistant'){const old=entries.find(e=>e.id===id);put({id,kind,text:(old?.text||'')+text})}
+  function put(entry:ChatEntry){
+    entries.set(entry.id,{...entries.get(entry.id),...entry,sourceEvent});
+  }
+  function append(id:string,text:string,kind:'assistant'|'activity'='assistant'){const old=entries.get(id);put({id,kind,text:(old?.text||'')+text})}
   function content(blocks:any[],key:string){for(const [i,b] of (blocks||[]).entries()){
     if(b.type==='image'||b.type==='image_url'){const src=b.source?.data?`data:${b.source.media_type};base64,${b.source.data}`:b.data?`data:${b.mimeType||'image/png'};base64,${b.data}`:b.url||b.image_url?.url||b.source?.url;put({id:key+'-image-'+i,kind:'image',text:b.alt||'',src,title:b.name||'image',path:b.path})}
     if(b.type==='resource'&&b.resource){const r=b.resource;put({id:key+'-file-'+i,kind:r.mimeType?.startsWith('image/')?'image':'file',text:r.text||'',title:r.uri?.split('/').at(-1),src:r.blob?`data:${r.mimeType};base64,${r.blob}`:undefined,path:r.uri?.replace(/^file:\/\//,'')})}
   }}
-  for(const event of events.filter(e=>e.task_id===task.id)){
+  for(const event of events){
+    if(event.task_id!==task.id)continue;
     sourceEvent=event.id;
     const p=event.payload||{},id=String(event.id);
     if(event.kind==='started'||event.kind==='message.steered'){
@@ -54,14 +58,19 @@ export function transcript(events:SessionEvent[], task:SessionTask):ChatEntry[]{
       if(method==='item/agentMessage/delta')append('message-'+key,params.delta||'');
       else if(method==='item/commandExecution/outputDelta')append('tool-'+key,params.delta||'','activity');
       else if(method==='turn/plan/updated')put({id:'plan-'+turn,kind:'plan',text:params.explanation||'',steps:params.plan||[]});
-      else if(method==='turn/diff/updated'){for(let i=entries.length-1;i>=0;i--)if(entries[i].kind==='diff'&&entries[i].id.startsWith('tool-'+turn+'-'))entries.splice(i,1);put({id:'diff-'+turn,kind:'diff',text:'',files:splitPatch(params.diff||'')})}
+      else if(method==='turn/diff/updated'){
+        for(const row of entries.values()){
+          if(row.kind==='diff'&&row.id.startsWith('tool-'+turn+'-'))entries.delete(row.id);
+        }
+        put({id:'diff-'+turn,kind:'diff',text:'',files:splitPatch(params.diff||'')});
+      }
       else if((method==='item/started'||method==='item/completed')&&item){
         const done=method==='item/completed';
         if(item.type==='agentMessage')put({id:'message-'+key,kind:'assistant',text:item.text||''});
-        else if(item.type==='fileChange'&&!entries.some(e=>e.id==='diff-'+turn))put({id:'tool-'+key,kind:'diff',text:'',files:(item.changes||[]).map((c:any)=>({path:c.path,diff:c.diff||''}))});
+        else if(item.type==='fileChange'&&!entries.has('diff-'+turn))put({id:'tool-'+key,kind:'diff',text:'',files:(item.changes||[]).map((c:any)=>({path:c.path,diff:c.diff||''}))});
         else if(item.type==='imageGeneration')put({id:'image-'+key,kind:'image',text:'',src:item.result?`data:image/png;base64,${item.result}`:undefined,path:item.path||item.outputPath,title:(item.path||item.outputPath)?.split('/').at(-1)||'image.png'});
         else if(!['userMessage','fileChange'].includes(item.type)){
-          const previous=entries.find(e=>e.id==='tool-'+key);
+          const previous=entries.get('tool-'+key);
           put({id:'tool-'+key,kind:'activity',title:item.command||item.tool||item.query||item.type,text:item.aggregatedOutput??item.result?.content?.filter((b:any)=>b.type==='text').map((b:any)=>b.text).join('\n')??previous?.text??'',status:item.status==='failed'||item.exitCode>0?'failed':done?'completed':'running'});
           content(item.result?.content,'tool-'+key);
         }
@@ -70,7 +79,7 @@ export function transcript(events:SessionEvent[], task:SessionTask):ChatEntry[]{
         if(frame.type==='stream_event'){
           const e=frame.event||{};if(e.delta?.type==='text_delta')append('claude-stream-'+turn,e.delta.text);
         }else if(frame.type==='assistant'){
-          const stream=entries.findIndex(e=>e.id==='claude-stream-'+turn);if(stream>=0)entries.splice(stream,1);
+          entries.delete('claude-stream-'+turn);
           const text=blocks.filter((b:any)=>b.type==='text').map((b:any)=>b.text).join('\n');if(text)put({id:message,kind:'assistant',text});
           content(blocks,message);
           for(const b of blocks.filter((b:any)=>b.type==='tool_use')){
@@ -81,7 +90,7 @@ export function transcript(events:SessionEvent[], task:SessionTask):ChatEntry[]{
             }else put({id:b.id,kind:'activity',title:input.command||input.file_path||input.query||b.name,text:'',status:'running'});
           }
         }else if(frame.type==='user')for(const b of blocks.filter((b:any)=>b.type==='tool_result')){
-          const old=entries.find(e=>e.id===b.tool_use_id);if(old?.kind==='activity')put({...old,text:typeof b.content==='string'?b.content:(b.content||[]).filter((c:any)=>c.type==='text').map((c:any)=>c.text).join('\n'),status:b.is_error?'failed':'completed'});
+          const old=entries.get(b.tool_use_id);if(old?.kind==='activity')put({...old,text:typeof b.content==='string'?b.content:(b.content||[]).filter((c:any)=>c.type==='text').map((c:any)=>c.text).join('\n'),status:b.is_error?'failed':'completed'});
           if(Array.isArray(b.content))content(b.content,b.tool_use_id);
         }
       }else if(method==='acp/event'){
@@ -89,7 +98,7 @@ export function transcript(events:SessionEvent[], task:SessionTask):ChatEntry[]{
         if(u.sessionUpdate==='agent_message_chunk'){if(u.content?.text)append('acp-message-'+turn,u.content.text);content([u.content].filter(Boolean),'acp-'+id)}
         else if(u.sessionUpdate==='plan')put({id:'plan-'+turn,kind:'plan',text:'',steps:(u.entries||[]).map((s:any)=>({step:s.content,status:s.status}))});
         else if(['tool_call','tool_call_update'].includes(u.sessionUpdate)){
-          const old=entries.find(e=>e.id===u.toolCallId);put({id:u.toolCallId,kind:'activity',title:u.title||old?.title,text:(u.content||[]).filter((b:any)=>b.type==='content'&&b.content?.text).map((b:any)=>b.content.text).join('\n')||old?.text||'',status:['pending','in_progress'].includes(u.status)?'running':u.status||old?.status||'running'});
+          const old=entries.get(u.toolCallId);put({id:u.toolCallId,kind:'activity',title:u.title||old?.title,text:(u.content||[]).filter((b:any)=>b.type==='content'&&b.content?.text).map((b:any)=>b.content.text).join('\n')||old?.text||'',status:['pending','in_progress'].includes(u.status)?'running':u.status||old?.status||'running'});
           content((u.content||[]).filter((b:any)=>b.type==='content').map((b:any)=>b.content),u.toolCallId);
           const diffs=(u.content||[]).filter((b:any)=>b.type==='diff');if(diffs.length)put({id:u.toolCallId+'-diff',kind:'diff',text:'',files:diffs.map((b:any)=>({path:b.path,diff:(b.oldText||'').split('\n').map((l:string)=>'-'+l).join('\n')+'\n'+(b.newText||'').split('\n').map((l:string)=>'+'+l).join('\n')}))});
         }
@@ -99,17 +108,22 @@ export function transcript(events:SessionEvent[], task:SessionTask):ChatEntry[]{
     }else if(event.kind==='provider.quota_wait'){
       put({id:'provider-quota-wait',kind:'activity',title:'ChatGPT',status:'running',text:`Waiting for quota · ${new Date(p.retry_at*1000).toLocaleString()}`});
     }else if(event.kind==='provider.quota_resumed'){
-      const previous=entries.find(e=>e.id==='provider-quota-wait');if(previous)put({...previous,status:'completed'});
+      const previous=entries.get('provider-quota-wait');if(previous)put({...previous,status:'completed'});
     }else if(event.kind==='completed'){
-      for(const entry of entries)if(entry.status==='running')entry.status='completed';
-      if(p.summary&&!entries.some(e=>e.kind==='assistant'&&e.text===p.summary))put({id,kind:'assistant',text:p.summary});
+      for(const entry of entries.values())if(entry.status==='running')entry.status='completed';
+      if(p.summary){
+        let seen=false;
+        for(const row of entries.values())if(row.kind==='assistant'&&row.text===p.summary){seen=true;break}
+        if(!seen)put({id,kind:'assistant',text:p.summary});
+      }
     }else if(['failed','interrupted'].includes(event.kind)){
-      for(const entry of entries)if(entry.status==='running')entry.status=event.kind;
+      for(const entry of entries.values())if(entry.status==='running')entry.status=event.kind;
       put({id,kind:'activity',title:event.kind,status:event.kind,text:p.error||p.reason||''});
     }
   }
-  if(!entries.some(e=>e.kind==='user')&&task.prompt)entries.unshift({id:'prompt',kind:'user',text:task.prompt});
-  return entries;
+  const rows=Array.from(entries.values());
+  if(task.prompt&&!rows.some(e=>e.kind==='user'))rows.unshift({id:'prompt',kind:'user',text:task.prompt});
+  return rows;
 }
 export function splitPatch(patch:string):FilePatch[]{
   const sections=patch.split(/(?=^diff --git )/m).filter(Boolean);

@@ -1,10 +1,9 @@
 import React from 'react';
-import {ProjectSetup, ProjectAgentSettings, type Agent} from './ProjectSetup';
-import { Smartphone, Layers, ChevronDown, Plus, PanelLeftOpen, PanelLeftClose } from 'lucide-react';
+import {ProjectSetup} from './ProjectSetup';
+import { Layers, ChevronDown, Plus, PanelLeftOpen, PanelLeftClose } from 'lucide-react';
 import { CreateNavigationDialog, useProjectOrganization, type Group } from './ProjectGroups';
 import type { Project, NamedProject } from './project';
 import type { Appearance } from '../../useAppearance';
-import type { Topic } from '../topics/topic';
 import { ProjectNavigationItem } from './ProjectNavigationItem';
 
 import {ProjectMoveMenu, type MenuTarget} from './ProjectMoveMenu';
@@ -14,36 +13,33 @@ import {CalaWordmark} from '../../ui/CalaWordmark';
 import {SidebarSettings} from '../../ui/SidebarSettings';
 
 interface Props {
-  spaceId?:string;
-  openProjectSettings?:(id:string)=>void;
+  spaceId:string;
+  openProjectSettings:(id:string)=>void;
   openProjectRadar?:(id:string)=>void;
   openUserSettings?:()=>void;
   spaceNavigation?:React.ReactNode;
   appearance: Appearance;
-  cards: Pick<Topic,'project'>[];
+  counts: ReadonlyMap<string,{total:number}>;
+  total:number;
+  inspirationId:string;
   activeScope: string;
   setActiveScope: (id: string) => void;
   activeView: string;
   setActiveView: (view: string) => void;
   navigationOpen: boolean;
-  drawer?: boolean;
   iconRail: boolean;
   collapseButton: React.Ref<HTMLButtonElement>;
   onCollapse: () => void;
-  onNavigate: () => void;
   projects: Project[];
   addProject: (project: NamedProject) => void | Promise<string>;
-  defaults: Record<string, Agent>;
-  saveDefault: (id:string, agent:Agent | '') => void;
 }
 
-export function ProjectNavigation({ drawer=false,openUserSettings,openProjectSettings,openProjectRadar,spaceId, spaceNavigation, appearance, cards, activeScope, setActiveScope, activeView, setActiveView, navigationOpen, iconRail, collapseButton, onCollapse, onNavigate, projects, addProject, defaults, saveDefault }: Props) {
+export function ProjectNavigation({ openUserSettings,openProjectSettings,openProjectRadar,spaceId, spaceNavigation, appearance, counts, total, inspirationId, activeScope, setActiveScope, activeView, setActiveView, navigationOpen, iconRail, collapseButton, onCollapse, projects, addProject }: Props) {
   const { darkMode, t, textMuted, textDim } = appearance;
   const {organization, save} = useProjectOrganization(spaceId);
   const [creatingProject, setCreatingProject] = React.useState(false);
   const [createFor, setCreateFor] = React.useState<string | null>(null);
   const [menu, setMenu] = React.useState<MenuTarget | null>(null);
-  const [editing, setEditing] = React.useState('');
   const dragProject = React.useRef('');
   const [dropTarget, setDropTarget] = React.useState('');
   const [notice, setNotice] = React.useState<{project:string; previous:string; message:string} | null>(null);
@@ -55,9 +51,18 @@ export function ProjectNavigation({ drawer=false,openUserSettings,openProjectSet
   const [openGroups, setOpenGroups] = React.useState<Record<string, boolean>>({});
   const inspiration = {id:'INSPIRATION', name:t('inspiration')};
   const entries = [inspiration, ...projects];
+  const projectsById=new Map(projects.map(project=>[project.id,project]));
+  const grouped=new Map<string,typeof entries>();
+  for(const project of entries){
+    const group=organization.styles[project.id]?.group;
+    if(!group)continue;
+    const members=grouped.get(group);
+    if(members)members.push(project);
+    else grouped.set(group,[project]);
+  }
   const groupOf = (id: string) => organization.styles[id]?.group || '';
   function iconOf(id: string) {
-    const project = projects.find(p => p.id === id);
+    const project=projectsById.get(id);
     return organization.styles[id]?.icon || (project && 'icon' in project ? project.icon : id === 'INSPIRATION' ? '💡' : '📁');
   }
   function moveProject(project: string, destination: string, newGroup?: Group, undo = false) {
@@ -101,16 +106,12 @@ export function ProjectNavigation({ drawer=false,openUserSettings,openProjectSet
 
   const settings = <SidebarSettings appearance={appearance} openSettings={openUserSettings}/>;
   const overlays = <>
-    {creatingProject && <ProjectSetup appearance={appearance} onCreate={async (project, defaultAgent) => {
+    {creatingProject && <ProjectSetup appearance={appearance} onCreate={async project => {
       const id=await addProject(project);
-      saveDefault(id || project.id, defaultAgent);
       selectScope(id || project.id);
-      onNavigate();
     }} close={() => setCreatingProject(false)} />}
-    {editing && <ProjectAgentSettings name={entries.find(p => p.id === editing)?.name || editing}
-      initial={defaults[editing] || ''} appearance={appearance} save={value => saveDefault(editing, value)} close={() => setEditing('')}/>}
     {menu && <ProjectMoveMenu key={menu.project} target={menu} groups={organization.groups}
-      radar={openProjectRadar?()=>{openProjectRadar(menu.project);setMenu(null)}:undefined} settings={() => {if(openProjectSettings)openProjectSettings(menu.project);else setEditing(menu.project); setMenu(null);}} current={groupOf(menu.project)} t={t} close={() => setMenu(null)}
+      radar={openProjectRadar?()=>{openProjectRadar(menu.project);setMenu(null)}:undefined} settings={() => {openProjectSettings(menu.project); setMenu(null);}} current={groupOf(menu.project)} t={t} close={() => setMenu(null)}
       move={id => moveProject(menu.project, id)} create={() => {setCreateFor(menu.project); setMenu(null);}} />}
     {createFor !== null && <CreateNavigationDialog appearance={appearance} onCreate={group => {
       if (createFor) moveProject(createFor, group.id, group);
@@ -124,13 +125,13 @@ export function ProjectNavigation({ drawer=false,openUserSettings,openProjectSet
   </>;
   function projectItem(project: (typeof entries)[number]) {
     return <ProjectNavigationItem key={project.id} project={project} icon={iconOf(project.id)}
-      count={cards.filter(card => card.project === project.id).length} appearance={appearance}
+      count={counts.get(project.id==='INSPIRATION'?inspirationId:project.id)?.total??0} appearance={appearance}
       compact={iconRail} selected={(activeView === 'KANBAN' || activeView === 'ARCHIVED') && activeScope === project.id}
       actions={{...projectActions(project.id), onClick:() => selectScope(project.id)}} />;
   }
   function groupRows(compact: boolean) {
     return organization.groups.map(group => {
-      const members = entries.filter(p => groupOf(p.id) === group.id);
+      const members = grouped.get(group.id)??[];
       const open = openGroups[group.id] ?? true;
       return <div key={group.id} className="space-y-1">
         <button title={group.name} aria-label={group.name} aria-expanded={open} data-drop-active={dropTarget === group.id || undefined}
@@ -180,10 +181,6 @@ export function ProjectNavigation({ drawer=false,openUserSettings,openProjectSet
           {groupRows(true)}
           {projects.filter(p => !groupOf(p.id)).map(projectItem)}
         </div>
-        {([{id:'REMOTE', label:t('remoteShort'), icon:<Smartphone size={18} />}]).filter(item=>!spaceId || item.id!=='REMOTE').map(({id,label,icon}) => (
-          <button key={id} aria-label={label} title={label} aria-current={activeView === id ? 'page' : undefined}
-            onClick={() => setActiveView(activeView === id ? 'KANBAN' : id)}>{icon}</button>
-        ))}
         {settings}
         {overlays}
       </aside>
@@ -191,8 +188,7 @@ export function ProjectNavigation({ drawer=false,openUserSettings,openProjectSet
   }
 
   return (
-    <aside id="project-nav" data-expanded={navigationOpen} role={drawer?'dialog':undefined} aria-modal={drawer&&navigationOpen?true:undefined} aria-label={drawer?t('expandNavigation'):undefined}
-      onClick={e => {if (e.target instanceof Element && e.target.closest('button')) onNavigate()}}
+    <aside id="project-nav" data-expanded={navigationOpen}
       className="liquid-pane w-60 shrink-0 flex flex-col gap-4 p-3"
     >
         {/* Brand Header */}
@@ -227,7 +223,7 @@ export function ProjectNavigation({ drawer=false,openUserSettings,openProjectSet
           >
             <span className="flex items-center gap-2">
               <Layers className="w-3.5 h-3.5 text-cyan-400" />{t('allProjects')}</span>
-            <span className="text-[10px] opacity-75">{cards.length}</span>
+            <span className="text-[10px] opacity-75">{total}</span>
           </button>
 
           {!groupOf(inspiration.id) && projectItem(inspiration)}
@@ -257,22 +253,6 @@ export function ProjectNavigation({ drawer=false,openUserSettings,openProjectSet
       {overlays}
       {/* Settings and device controls */}
       <div className={`pt-3 border-t space-y-1.5 ${darkMode ? 'border-white/[0.1]' : 'border-slate-900/10'}`}>
-        {!spaceId && <button
-          onClick={() => setActiveView(activeView === 'REMOTE' ? 'KANBAN' : 'REMOTE')}
-          className={`w-full flex items-center justify-between px-2.5 py-2 rounded-xl border text-xs font-mono-tech transition-all ${
-            activeView === 'REMOTE'
-              ? darkMode
-                ? 'bg-emerald-500/20 border-emerald-400/50 text-emerald-200 shadow-[inset_0_1px_0_rgba(255,255,255,0.25)]'
-                : 'bg-emerald-600 text-white border-emerald-600'
-              : darkMode
-              ? 'bg-white/[0.03] border-white/[0.09] text-slate-300 hover:border-emerald-400/40'
-              : 'bg-white/50 border-white/80 text-slate-700 hover:border-emerald-300'
-          }`}
-        >
-          <span className="flex items-center gap-2">
-            <Smartphone className="w-3.5 h-3.5 text-emerald-400" />{t('remoteShort')}</span>
-          <span className="text-[10px] opacity-80">{t('im')}</span>
-        </button>}
         {settings}
       </div>
     </aside>

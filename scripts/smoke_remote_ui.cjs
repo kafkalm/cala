@@ -13,6 +13,25 @@ async function desktop(base,name,setup=true){
 }
 async function start(name,port){const base='http://127.0.0.1:'+port;const child=spawn(path.join(root,'target/debug/cala-core'),[],{cwd:root,env:{...process.env,CALA_LISTEN:'127.0.0.1:'+port,CALA_DATA_DIR:path.join(dir,name),CALA_TOKEN:token,CALA_PAIR_URL:process.env.CALA_PAIR_URL||'https://cala.now',CALA_DEVICE_NAME:name,CALA_MOBILE_HTML:path.join(root,'docs/design/workspace/preview.html')},stdio:['ignore','ignore','inherit']});children.push(child);for(let i=0;i<100;i++){try{if((await fetch(base+'/app')).ok)return base}catch{}await new Promise(r=>setTimeout(r,100))}throw Error('Core unavailable')}
 async function api(base,route,body,method=body?'POST':'GET'){const r=await fetch(base+route,{method,headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'},body:body===undefined?undefined:JSON.stringify(body)});const data=await r.json();assert.ok(r.ok,JSON.stringify(data));return data}
+async function checkDestinations(page,target){
+ const space=await api(target,'/v1/spaces',{name:'Other space'});
+ await api(target,'/v1/projects',{name:'Outside this space',space_id:space.id});
+ await page.locator('.board-new-topic:visible').click();
+ const dialog=page.locator('.topic-create-dialog');
+ const pickers=dialog.locator('.topic-destination .agent-picker-trigger');
+ await dialog.locator('textarea').fill('Keep this prompt');
+ for(const name of ['本机','Studio Mac']){
+   await pickers.first().click();
+   await page.getByRole('menuitemradio',{name,exact:true}).click();
+ }
+ assert.ok((await pickers.last().innerText()).includes('Cala Remote'));
+ await pickers.last().click();
+ await page.getByRole('menuitemradio',{name:'Cala Remote',exact:true}).waitFor();
+ assert.equal(await page.getByRole('menuitemradio',{name:'Outside this space'}).count(),0);
+ await page.keyboard.press('Escape');
+ assert.equal(await dialog.locator('textarea').inputValue(),'Keep this prompt');
+ await dialog.getByRole('button',{name:'关闭',exact:true}).click();
+}
 (async()=>{let browser,electron;try{
  const target=await start('Studio Mac',43941),controller=await start('Controller',43942);
  await api(target,'/v1/pairing/endpoints',{local_url:target},'PUT');await api(controller,'/v1/pairing/endpoints',{local_url:controller},'PUT');
@@ -101,6 +120,7 @@ async function api(base,route,body,method=body?'POST':'GET'){const r=await fetch
  await page.locator('.device-map-branch button').filter({hasText:'Studio Mac'}).click();
  await page.locator('.device-projects').getByRole('button',{name:/Cala Remote/}).click();await page.getByRole('dialog').waitFor({state:'hidden'});await page.setViewportSize({width:1180,height:860});
  const snapshot=await api(controller,'/v1/workspace/spaces/personal/snapshot');assert.ok(snapshot.projects.some(p=>p.name==='Cala Remote'));
+ await checkDestinations(page,target);
  // New unauthenticated browser pairs with the code displayed by the host.
  const browserCode=await api(target,'/v1/pairing/code',{});const client=await browser.newPage();await client.goto(target+'/mobile');await client.getByLabel(/^(Pairing code|配对码)$/).fill(browserCode.code);await client.getByRole('button',{name:/^(Pair|配对)$/}).click();await client.getByRole('heading',{name:/^(Pair device|配对设备)$/}).waitFor({state:'hidden',timeout:45000});await client.close();
  const win=await desktop(target,'target-ui');await win.getByRole('button',{name:'用户设置',exact:true}).click();await win.getByRole('button',{name:'设备',exact:true}).click();await win.getByRole('button',{name:'允许其他设备连接',exact:true}).click();await win.getByRole('button',{name:'复制配对码',exact:true}).waitFor({timeout:45000});await win.getByRole('button',{name:'复制配对码'}).click();await win.getByRole('button',{name:'已复制'}).waitFor();await win.getByRole('button',{name:'取消配对',exact:true}).click();await win.getByRole('dialog').waitFor({state:'hidden',timeout:45000});assert.equal((await api(target,'/v1/pairing/code')).state,'inactive');

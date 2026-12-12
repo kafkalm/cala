@@ -1,0 +1,137 @@
+/* Session overlays the board without changing its geometry. */
+.session-page {position:absolute;inset:0 0 0 auto;width:min(280px,100%);z-index:30;display:flex;flex-direction:column;min-width:0;min-height:0;background:var(--card);color:inherit;outline:none;overflow:hidden;border-left:1px solid var(--seam);box-shadow:-12px 0 32px #18394712}
+.session-page[data-expanded=true] {width:100%}
+.session-header {padding:8px 12px 16px;flex:none;border-bottom:1px solid var(--seam);background:color-mix(in oklab,var(--card) 92%,var(--canvas))}
+.session-toolbar {display:flex;align-items:center;gap:8px;margin-bottom:8px}
+.session-back {display:grid;place-items:center;width:32px;height:32px;border-radius:8px;flex:none;color:var(--text-secondary);transition:background .15s,color .15s}
+.session-back:hover {background:var(--selected);color:var(--wordmark)}
+.session-context {min-width:0;flex:1;font-size:11px;color:var(--text-secondary);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.session-topic-title {padding:0 4px;font-size:14px;font-weight:600;line-height:1.6;overflow-wrap:anywhere}
+.session-meta {display:flex;align-items:center;gap:8px;margin-top:12px;font-size:11px}
+.session-status {display:flex;align-items:center;gap:6px;color:var(--text-secondary)}
+.session-status::before {content:'';width:5px;height:5px;border-radius:50%;background:currentColor}
+.session-conversation-label {padding:16px 16px 0;font-size:11px;color:var(--text-secondary);flex:none}
+.session-scroll {flex:1;overflow:auto;min-height:0;scrollbar-width:thin;overscroll-behavior:contain}
+.session-transcript {max-width:720px;margin:0 auto;padding:24px 16px;display:flex;flex-direction:column;gap:24px}
+.chat-message {font-size:var(--type-body);min-width:0;overflow-wrap:anywhere;line-height:var(--leading-body)}
+.chat-message p {white-space:pre-wrap}
+.chat-user {align-self:flex-end;max-width:94%;border-radius:12px 12px 4px 12px;background:var(--selected);padding:12px;color:var(--text-secondary)}
+.chat-assistant {padding:0}
+.chat-author {display:flex;align-items:center;gap:8px;font-size:11px;font-weight:500;margin-bottom:8px;color:var(--text-secondary)}
+.chat-activity {font-size:11px;margin-top:12px;color:var(--text-secondary)}
+.chat-activity summary {display:flex;align-items:center;gap:8px;padding:8px 0;cursor:pointer;list-style:none}
+.chat-activity summary::-webkit-details-marker {display:none}
+.chat-activity summary span {flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.chat-activity[open] summary>svg:last-child {transform:rotate(180deg)}
+.chat-activity pre,.chat-approval pre {max-height:260px;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.7;font-size:11px}
+.chat-activity pre {padding:12px;border-radius:8px;background:var(--canvas)}
+.chat-diff {overflow:hidden;background:var(--canvas);font-size:11px}
+.chat-diff>div {padding:12px;color:var(--text-secondary);overflow-wrap:anywhere}
+.chat-diff pre {padding:8px 12px;white-space:pre-wrap}
+.diff-removed {background:rgb(224 78 92 / 8%);color:#aa4857}
+.diff-added {background:rgb(42 185 137 / 9%);color:var(--wordmark)}
+.chat-approval {border:1px solid var(--seam);border-radius:12px;overflow:hidden;background:var(--card);font-size:12px;box-shadow:0 2px 6px #18394708}
+.chat-approval>strong,.chat-approval>span {display:block;padding:12px;font-size:12px;font-weight:500;color:var(--status-amber)}
+.chat-approval>pre {padding:0 12px 12px}
+.chat-approval>div:not(.chat-diff) {display:flex;justify-content:flex-end;gap:8px;padding:12px;border-top:1px solid var(--seam)}
+.chat-approval button {border:1px solid var(--seam);border-radius:8px;padding:8px 12px;font-size:11px;white-space:nowrap}
+.chat-approval button:last-child {background:var(--wordmark);border-color:transparent;color:white}
+.chat-approval label {display:flex;flex-direction:column;gap:8px;padding:0 12px 12px}
+.chat-approval input {min-width:0;background:var(--canvas);border:1px solid var(--seam);border-radius:8px;padding:8px}
+.session-compose-wrap {width:100%;margin:0 auto;padding:12px;flex:none;border-top:1px solid var(--seam);background:color-mix(in oklab,var(--card) 92%,var(--canvas))}
+.session-compose,.session-error {max-width:672px;margin:0 auto}
+.session-compose {background:color-mix(in oklab,var(--card) 84%,var(--canvas));border:1px solid var(--seam);border-radius:16px;box-shadow:0 4px 16px #1839470c,inset 0 1px 0 #ffffff30;overflow:hidden}
+.session-compose:focus-within {border-color:var(--wordmark)}
+.session-compose textarea {display:block;resize:none;field-sizing:content;min-height:56px;max-height:180px;padding:12px 12px 4px;width:100%;background:transparent;color:inherit;font:inherit;font-size:var(--type-body);outline:none;line-height:var(--leading-body)}
+.session-compose-actions {display:grid;grid-template-columns:minmax(0,1fr) auto;grid-template-rows:40px 40px;align-items:center;gap:0 12px;padding:2px 0 0;position:relative}
+.chat-provider {display:flex;align-items:center;flex-wrap:wrap;gap:6px;font-size:11px;color:var(--text-secondary);min-width:0}
+.chat-provider small {font-size:inherit;overflow-wrap:anywhere}
+.session-compose-actions>.session-send-actions {display:flex;align-items:center;justify-self:end;gap:8px;grid-column:2;grid-row:2}
+.chat-send,.chat-stop {display:grid;place-items:center;width:28px;height:28px;border-radius:8px}
+.chat-send {background:var(--wordmark);color:white}
+.chat-send:disabled {background:var(--selected);color:var(--text-secondary)}
+.chat-stop {border:1px solid var(--seam);color:var(--text-secondary)}
+.chat-run {align-self:flex-start;background:var(--wordmark);color:var(--card);padding:8px 16px;border-radius:8px;font-size:12px}
+.session-error {font-size:12px;color:var(--status-amber);padding:8px 0;overflow-wrap:anywhere}
+.session-page :is(button,summary,input):focus-visible {outline:2px solid var(--wordmark);outline-offset:2px}
+.workspace-app[data-theme=dark] .chat-approval:not(.session-request) button:last-child {color:#242630}
+.workspace-app[data-theme=dark] .diff-removed {color:#ef9aa7}
+.session-page[data-expanded=true] .session-header {padding:12px 24px 16px}
+.session-page[data-expanded=true] .session-conversation-label {width:100%}
+
+/* Snapshot the changing panel, leaving the board live behind it. */
+.workspace-body[data-session-motion] {view-transition-name:none;--session-duration:240ms}
+.workspace-body[data-session-motion=open] {--session-duration:250ms}
+.workspace-body[data-session-motion=close] {--session-duration:180ms;--session-easing:cubic-bezier(.4,0,.8,.2)}
+.workspace-body[data-session-motion]>.session-page {view-transition-name:session-panel}
+.workspace-body::view-transition {pointer-events:none}
+.workspace-body::view-transition-group(session-panel),
+.workspace-body::view-transition-old(session-panel),
+.workspace-body::view-transition-new(session-panel) {animation-duration:var(--session-duration);animation-timing-function:var(--session-easing,cubic-bezier(.2,.8,.2,1))}
+.workspace-body::view-transition-old(session-panel),
+.workspace-body::view-transition-new(session-panel) {width:100%;height:100%;object-fit:none;object-position:right top}
+.workspace-body::view-transition-group(session-panel) {overflow:clip}
+.workspace-body::view-transition-new(session-panel):only-child {animation-name:session-slide-in;animation-fill-mode:both}
+.workspace-body::view-transition-old(session-panel):only-child {animation-name:session-slide-out;animation-fill-mode:both}
+@keyframes session-slide-in {from{transform:translateX(100%)}to{transform:translateX(0)}}
+@keyframes session-slide-out {to{transform:translateX(100%)}}
+
+.board-task-list {display:flex;flex-direction:column;gap:4px;margin-top:12px;padding-top:8px;border-top:1px solid var(--seam)}
+.board-task-link {display:flex;align-items:center;justify-content:space-between;gap:12px;width:100%;padding:8px;border-radius:8px;text-align:left;font-size:12px;line-height:1.5}
+.board-task-link>span {min-width:0;overflow-wrap:anywhere}
+.board-task-link small {flex:none;font-size:10px;color:var(--text-secondary)}
+.board-task-link:hover,.board-add-task:hover {background:var(--selected);color:var(--wordmark)}
+.board-add-task {display:flex;align-items:center;gap:4px;align-self:flex-start;padding:8px;border-radius:8px;font-size:11px;color:var(--text-secondary)}
+.board-task-list button:focus-visible {outline:2px solid var(--wordmark);outline-offset:1px}
+.session-header .session-meta {padding-left:4px}
+
+/* Expanded sessions provide a work surface beside the conversation. */
+.session-work-area {display:flex;flex:1;min-height:0;min-width:0}
+.session-chat-pane {display:flex;flex-direction:column;min-height:0;min-width:0;flex:1}
+.session-divider,.session-tools {display:none}
+.session-page[data-expanded=true][data-tools-open=true] .session-work-area {display:grid;grid-template-columns:minmax(260px,var(--chat-split)) 6px minmax(260px,1fr);overflow:auto}
+.session-page[data-expanded=true][data-tools-open=true] .session-divider {display:block}
+.session-page[data-expanded=true][data-tools-open=true] .session-tools {display:flex}
+.session-page[data-expanded=true] .session-topic-title {max-width:none;margin:0;padding-left:4px}
+.session-page[data-expanded=true] .session-meta {max-width:none;margin:8px 0 0}
+.session-page[data-expanded=true] .session-conversation-label {max-width:none;margin:0;padding:14px 20px;border-bottom:1px solid var(--seam);height:46px}
+.session-page[data-expanded=true] .session-scroll {scrollbar-gutter:stable both-edges}
+.session-page[data-expanded=true] .session-transcript {width:calc(100% - 32px);max-width:672px;padding:24px 0}
+.session-page[data-expanded=true] .chat-message {font-size:var(--type-body);line-height:var(--leading-body)}
+.session-page[data-expanded=true] .session-compose-wrap {padding:12px 16px 16px}
+.session-divider {position:relative;cursor:col-resize;touch-action:none;-webkit-user-select:none;user-select:none;background:var(--canvas);border-inline:1px solid var(--seam)}
+.session-divider::after {content:'';position:absolute;left:1px;right:1px;top:45%;height:36px;border-radius:4px;background:var(--text-secondary);opacity:.3}
+.session-divider:hover::after,.session-divider:focus-visible::after {opacity:1;background:var(--wordmark)}
+.session-work-area[data-dragging=true] webview {pointer-events:none}
+.session-tools {flex-direction:column;min-width:0;min-height:0;background:var(--canvas);overflow:hidden}
+.session-tool-tabs {display:flex;flex:none;gap:16px;padding:0 16px;height:46px;border-bottom:1px solid var(--seam);background:var(--card)}
+.session-tool-tabs button {position:relative;display:flex;align-items:center;gap:8px;font-size:12px;color:var(--text-secondary);white-space:nowrap}
+.session-tool-tabs button[aria-selected=true] {color:var(--wordmark)}
+.session-tool-tabs button[aria-selected=true]::after {content:'';position:absolute;inset:auto 0 -1px;border-bottom:2px solid var(--wordmark)}
+.tool-panel:not([hidden]) {display:flex;flex:1;flex-direction:column;min-height:0;min-width:0}
+.tool-panel[hidden] {display:none}
+.tool-address,.tool-document-bar {display:flex;align-items:center;gap:8px;padding:10px 12px;border-bottom:1px solid var(--seam);min-height:50px;flex:none;background:color-mix(in oklab,var(--card) 72%,var(--canvas))}
+.tool-address input {min-width:0;flex:1;border:1px solid var(--seam);border-radius:8px;padding:7px 10px;background:var(--card);font-size:11px;color:inherit}
+.tool-address button,.tool-document-bar button {display:grid;place-items:center;flex:none;width:28px;height:28px;border-radius:6px;color:var(--text-secondary)}
+.tool-address button:hover,.tool-document-bar button:hover {color:var(--wordmark);background:var(--selected)}
+.tool-document-bar>span {flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--text-secondary);font-size:11px}
+.tool-browser-surface {flex:1;min-height:0;background:var(--card)}
+.tool-browser-surface webview {display:flex;width:100%;height:100%;border:0;background:white}
+.tool-document-scroll {flex:1;overflow:auto;min-height:0;padding:28px;scrollbar-width:thin}
+.tool-sample-label {display:block;color:var(--text-secondary);font-size:10px;margin:0 auto 12px;max-width:800px}
+.tool-markdown {max-width:800px;margin:auto;overflow-wrap:anywhere;font-size:13px;line-height:1.9;color:inherit}
+.tool-markdown h1 {font-size:24px;font-weight:600;line-height:1.4;margin:0 0 24px}
+.tool-markdown h2 {font-size:17px;font-weight:600;margin:28px 0 12px;padding-bottom:8px;border-bottom:1px solid var(--seam)}
+.tool-markdown h3 {font-size:14px;font-weight:600;margin:20px 0 8px}
+.tool-markdown p,.tool-markdown ul,.tool-markdown ol {margin:12px 0}
+.tool-markdown ul {list-style:disc;padding-left:20px}.tool-markdown ol {list-style:decimal;padding-left:20px}
+.tool-markdown pre,.tool-source {background:var(--card);border:1px solid var(--seam);border-radius:10px;padding:16px;overflow:auto;font-size:12px;white-space:pre-wrap;overflow-wrap:anywhere}
+.tool-markdown code {font-family:ui-monospace,"SF Mono",Menlo,monospace;color:var(--wordmark)}
+.tool-markdown blockquote {border-left:2px solid var(--wordmark);padding-left:16px;color:var(--text-secondary)}
+.tool-markdown table {border-collapse:collapse;display:block;overflow:auto}.tool-markdown th,.tool-markdown td {padding:8px 12px;border:1px solid var(--seam)}
+.tool-markdown a {color:var(--wordmark);text-decoration:underline}.tool-markdown img {max-width:100%}
+.tool-empty {flex:1;height:100%;display:flex;align-items:center;justify-content:center;color:var(--text-secondary);font-size:12px}
+.tool-empty button {display:flex;align-items:center;gap:8px;padding:12px 16px;border:1px solid var(--seam);border-radius:10px;background:var(--card)}
+.tool-error {padding:8px 12px;font-size:11px;color:var(--status-amber)}
+
+.tool-address button:disabled {opacity:.35;pointer-events:none}

@@ -5,6 +5,8 @@
   "main": "main.cjs",
   "scripts": {
     "build": "node build.mjs",
+    "typecheck": "tsc --noEmit",
+    "test": "node --experimental-strip-types --test tests/*.test.cjs tests/*.test.ts",
     "start": "npm run build && electron ."
   },
   "dependencies": {

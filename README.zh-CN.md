@@ -20,7 +20,7 @@ Cala 是一个桌面工作台，直接使用本机已登录的 Codex、Claude Co
 
 ## 快速上手
 
-想先看界面可以直接在本地打开 [docs/design/workspace/preview.html](docs/design/workspace/preview.html)，内置示例数据，无需账号。
+要连接浏览器，请在 Core 启动后打开它的 `/app` 页面，输入桌面端生成的配对码。
 
 用于真实项目需要 macOS 或 Linux、稳定版 Rust、Node.js 22.12 或更高版本，以及至少一个已登录的 CLI。在仓库根目录的第一个终端启动 Core。
 

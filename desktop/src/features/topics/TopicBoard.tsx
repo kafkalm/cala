@@ -24,17 +24,23 @@ export function TopicBoard({appearance,topics,renderCard,receipts,renderTasks,he
       grid.current.scrollTo({left:column.offsetLeft-grid.current.offsetLeft,behavior:matchMedia('(prefers-reduced-motion:reduce)').matches?'instant':'smooth'});
     }
   }
-  const columns=[{id:'HITL',label:t('boardNeedsYou'),Icon:Diamond},{id:'EXECUTING',label:t('boardWorking'),Icon:CircleDashed},{id:'SHIPPED',label:t('boardDone'),Icon:CheckCircle2}];
+  const columns=[{id:'HITL',label:t('boardNeedsYou'),Icon:Diamond},{id:'EXECUTING',label:t('boardWorking'),Icon:CircleDashed},{id:'SHIPPED',label:t('boardDone'),Icon:CheckCircle2}]
+    .map(column=>({...column,cards:[] as Topic[],count:0}));
+  const byStage=new Map(columns.map(column=>[column.id,column]));
+  for(const card of topics.filteredCards){
+    const column=byStage.get(boardStage(card.column))!;
+    column.cards.push(card);
+    if(!receipts?.has(card.id))column.count++;
+  }
   return <main inert={inert} className="board-viewport scrollbar-thin">{header}
     <div className="stage-picker"><ChoicePicker hideLabel label={t('boardStage')} value={boardStage(topics.mobileLane)} onChange={topics.setMobileLane} items={columns.map(col=>({value:col.id,label:col.label}))}/></div>
-    {compact&&<div className="mobile-stages" role="group" aria-label={t('boardStage')}>{columns.map(({id,label})=><button key={id}
+    {compact&&<div className="mobile-stages" role="group" aria-label={t('boardStage')}>{columns.map(({id,label,count})=><button key={id}
       data-stage={id} aria-pressed={boardStage(topics.mobileLane)===id} onClick={()=>selectStage(id)}>
-      {label}<span>{topics.filteredCards.filter(card=>boardStage(card.column)===id&&!receipts?.has(card.id)).length}</span>
+      {label}<span>{count}</span>
     </button>)}</div>}
-    <div ref={grid} className="stage-grid" tabIndex={compact?0:undefined} role={compact?'region':undefined} aria-label={compact?t('boardStage'):undefined}>{columns.map(({id,label,Icon})=>{
-      const cards=topics.filteredCards.filter(card=>boardStage(card.column)===id);
+    <div ref={grid} className="stage-grid" tabIndex={compact?0:undefined} role={compact?'region':undefined} aria-label={compact?t('boardStage'):undefined}>{columns.map(({id,label,Icon,cards,count})=>{
       return <section key={id} data-stage={id} data-current={boardStage(topics.mobileLane)===id} className="stage-column min-w-0 flex flex-col overflow-hidden">
-        <header className="stage-heading"><Icon size={19}/><h2>{label}</h2><span className="stage-count">{cards.filter(card=>!receipts?.has(card.id)).length}</span></header>
+        <header className="stage-heading"><Icon size={19}/><h2>{label}</h2><span className="stage-count">{count}</span></header>
         <div className="stage-cards flex-1 overflow-y-auto space-y-3 scrollbar-thin">{compact&&!cards.length&&<p className="mobile-empty-stage">{appearance.locale==='zh-CN'?'暂无任务':'No tasks here'}</p>}{cards.map(card=>receipts?.get(card.id)||renderCard?.(card)||<article className="content-card topic-group" key={card.id}><h3>{card.titleKey?t(card.titleKey):card.title}</h3>{renderTasks?.(card)}</article>)}</div>
       </section>;
     })}</div>

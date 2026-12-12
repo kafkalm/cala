@@ -64,10 +64,11 @@
 .goto-command>svg{flex:none}
 .goto-command input{flex:1;min-width:0;border:0;background:transparent;color:var(--text-main);font:inherit;font-size:13px;outline:none}
 .goto-command input::placeholder{color:var(--text-secondary)}
-.goto-command:focus-within{outline:2px solid var(--status-purple);outline-offset:-2px}
+.workspace-app :is(.goto-command,.goto-search) input:focus-visible{box-shadow:none}
+.goto-command:focus-within,.duo-goto .goto-search:has(input:focus-visible){outline:2px solid var(--qt-accent-ring);outline-offset:-2px}
 .goto-command kbd{font-size:10px;white-space:nowrap;border:1px solid var(--seam);border-radius:4px;padding:2px 5px}
 .goto-positioner{z-index:105;width:min(var(--anchor-width),var(--available-width));outline:none}
-.goto-desktop-panel{max-height:min(600px,var(--available-height));overflow:auto;padding:8px 0 0;border:1px solid var(--seam);border-radius:14px;background:var(--card);color:var(--text-main);box-shadow:0 12px 34px var(--frame-shadow);overscroll-behavior:contain}
+.goto-desktop-panel{max-height:min(600px,var(--available-height));overflow:auto;padding:8px 0 0;border:1px solid var(--seam);border-radius:14px;background:var(--card);backdrop-filter:blur(18px);color:var(--text-main);box-shadow:0 12px 34px var(--frame-shadow);overscroll-behavior:contain}
 .goto-desktop-panel .goto-scope{padding:2px 16px 7px;gap:6px;color:var(--text-secondary)}
 .goto-desktop-panel .goto-results{min-height:0;max-height:min(372px,45vh);padding:4px 8px}
 .goto-desktop-panel .goto-result{min-height:44px;contain-intrinsic-size:auto 44px;padding:8px 10px}

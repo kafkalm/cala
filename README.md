@@ -20,7 +20,7 @@ You can also pair additional execution machines. Leave tasks running on a Mac mi
 
 ## Quick start
 
-Open [docs/design/workspace/preview.html](docs/design/workspace/preview.html) locally to explore sample data with no account.
+To connect a browser, open `/app` on your running Core and enter a pairing code from the desktop app.
 
 To use your own projects, you need macOS or Linux, stable Rust, Node.js 22.12 or newer, and at least one signed-in CLI. From the repository root, build Core once.
 
