@@ -22,7 +22,7 @@ export function useRadarPages<T extends {cursor:number}>(api:WorkspaceApi,op:str
        const result=await apiRef.current<any>(op,{...JSON.parse(key),before:cursor,limit:40});
        if(state.current!==current)return;
        rows.push(...result[field]);
-       totals=result.counts;
+       if(cursor===undefined)totals=result.counts;
        cursor=result.next_cursor??undefined;
      }while(cursor!==undefined&&rows.length<current.refreshCount);
      setItems(old=>{

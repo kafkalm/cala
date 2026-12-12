@@ -1170,8 +1170,6 @@
   .execution-attention,
   .execution-attention::after,
   .execution-attention svg,
-  .execution-attention .approval-rim,
-  .execution-attention .approval-rim rect,
   .execution-context i[data-state="online"],
   .execution-task[data-state="working"] .execution-task-title > svg,
   .execution-task[data-state="attention"] .execution-task-title > svg,
@@ -1204,29 +1202,9 @@
   --qt-attention-text: var(--status-amber);
   --qt-attention-fill: var(--status-amber-soft);
   --qt-attention-hover: #ffebd0;
-  --qt-approval-orbit: 4.2s;
-  --qt-approval-halo: rgba(247, 146, 46, 0.52);
-  --qt-approval-sheen: linear-gradient(
-    108deg,
-    transparent 32%,
-    rgba(255, 255, 255, 0.56) 47%,
-    rgba(255, 232, 174, 0.34) 53%,
-    transparent 67%
-  );
 }
 .workspace-app[data-theme="dark"] {
-  --qt-attention-accent: var(--status-amber);
-  --qt-attention-text: var(--status-amber);
-  --qt-attention-fill: var(--status-amber-soft);
   --qt-attention-hover: #473929;
-  --qt-approval-halo: rgba(255, 173, 74, 0.62);
-  --qt-approval-sheen: linear-gradient(
-    108deg,
-    transparent 32%,
-    rgba(255, 236, 192, 0.14) 47%,
-    rgba(255, 192, 92, 0.18) 53%,
-    transparent 67%
-  );
 }
 .workspace-app .stage-column[data-stage="HITL"] {
   --stage-color: var(--qt-attention-accent);
@@ -1269,156 +1247,6 @@
 .workspace-app .pending-row > svg,.workspace-app .pending-row em,
 .workspace-app .session-status:is([data-status="needs_input"],[data-status="waiting_for_approval"]) {
   color: var(--qt-attention-text);
-}
-
-/* --------------------------------------------------------------------------
-   Pending Approval Motion — Molten Amber Liquid Rim, Synced Sheen & Beacons
-   -------------------------------------------------------------------------- */
-.workspace-app .execution-attention[data-approval="true"] {
-  position: relative;
-  isolation: isolate;
-  overflow: visible;
-  color: var(--qt-attention-text);
-  border-color: color-mix(in oklab, var(--qt-attention-accent) 36%, transparent);
-  background: linear-gradient(
-    118deg,
-    var(--qt-attention-fill) 0%,
-    color-mix(in oklab, var(--qt-attention-hover) 72%, var(--qt-attention-fill)) 100%
-  );
-  box-shadow:
-    inset 0 1px 0 var(--qt-specular-edge),
-    0 2px 10px -4px color-mix(in oklab, var(--qt-attention-accent) 34%, transparent),
-    0 0 0 1px color-mix(in oklab, var(--qt-attention-accent) 8%, transparent);
-  transition:
-    transform 240ms var(--qt-spring),
-    background 240ms var(--qt-ease),
-    border-color 240ms var(--qt-ease),
-    box-shadow 260ms var(--qt-ease);
-}
-
-.workspace-app .execution-attention[data-approval="true"] > :not(.approval-rim) {
-  position: relative;
-  z-index: 1;
-}
-
-/* Soft refracted glass sheen gliding across the pill surface */
-.workspace-app .execution-attention[data-approval="true"]::after {
-  content: "";
-  position: absolute;
-  inset: 0;
-  border-radius: inherit;
-  background-image: var(--qt-approval-sheen);
-  background-size: 260% 100%;
-  background-position: 145% 0;
-  pointer-events: none;
-  z-index: 0;
-  opacity: 0;
-  transition: opacity 240ms var(--qt-ease);
-}
-
-.workspace-app .execution-attention[data-approval="true"]:is(:hover, :focus-visible) {
-  transform: translateY(-1px);
-  border-color: var(--qt-attention-accent);
-  background: linear-gradient(
-    118deg,
-    color-mix(in oklab, var(--qt-attention-hover) 92%, var(--qt-attention-fill)) 0%,
-    var(--qt-attention-hover) 100%
-  );
-  box-shadow:
-    inset 0 1px 0 var(--qt-specular-top),
-    0 0 0 1px color-mix(in oklab, var(--qt-attention-accent) 42%, transparent),
-    0 8px 22px -6px color-mix(in oklab, var(--qt-attention-accent) 46%, transparent);
-}
-
-.workspace-app .execution-attention[data-approval="true"]:is(:hover, :focus-visible)::after {
-  animation: none;
-  opacity: 0;
-}
-
-.workspace-app .execution-attention[data-approval="true"]:is(:hover, :focus-visible) svg:last-of-type {
-  transform: translateX(3.5px);
-}
-
-.workspace-app .execution-attention[data-approval="true"]:active {
-  transform: translateY(0) scale(0.985);
-  box-shadow:
-    inset 0 1px 0 var(--qt-specular-edge),
-    0 2px 8px -3px color-mix(in oklab, var(--qt-attention-accent) 36%, transparent);
-  transition-duration: 100ms;
-}
-
-/* Continuous tapered liquid comet tracking the exact 1px outer glass border */
-.workspace-app .execution-attention svg.approval-rim {
-  position: absolute;
-  inset: -1px;
-  width: calc(100% + 2px);
-  height: calc(100% + 2px);
-  overflow: visible;
-  pointer-events: none;
-  z-index: 2;
-  transform: none;
-  translate: none;
-  filter: none;
-  animation: none;
-  opacity: 1;
-  transition: opacity 280ms var(--qt-ease);
-}
-
-.workspace-app .execution-attention[data-approval="true"]:is(:hover, :focus-visible) svg.approval-rim {
-  opacity: 0.36;
-}
-
-.approval-rim rect {
-  x: 1px;
-  y: 1px;
-  rx: 9.5px;
-  width: calc(100% - 2px);
-  height: calc(100% - 2px);
-  fill: none;
-  stroke-linecap: round;
-}
-
-/* Soft outer optical bloom halo */
-.approval-rim-glow {
-  filter: blur(3px);
-}
-
-.approval-rim-glow rect {
-  stroke: var(--qt-approval-halo);
-  stroke-width: 4.8px;
-  stroke-dasharray: 2.2 97.8;
-}
-
-/* Tapered continuous comet core: wider overlap eliminates corner beading */
-.approval-rim-core {
-  filter: drop-shadow(0 0 1.5px color-mix(in oklab, var(--qt-attention-accent) 45%, transparent));
-}
-
-.approval-rim-core rect {
-  stroke-width: 1.5px;
-  stroke-dasharray: 2.8 97.2;
-}
-
-.approval-rim-core rect:nth-child(n + 6) {
-  stroke-width: 1.7px;
-  stroke-dasharray: 2.4 97.6;
-}
-
-.approval-rim-core rect:nth-child(n + 10) {
-  stroke-width: 1.9px;
-  stroke-dasharray: 2 98;
-}
-
-.approval-rim-core rect:nth-child(12) {
-  stroke: #fffaf0 !important;
-  stroke-width: 2.15px;
-  stroke-dasharray: 1.6 98.4;
-}
-
-/* Leading diamond beacon inside approval pill */
-.workspace-app .execution-attention[data-approval="true"] > svg:not(.approval-rim):not(:last-of-type) {
-  color: var(--qt-attention-accent);
-  transform-origin: center;
 }
 
 /* Pending Popover rows — crisp entrance, warm approval emphasis & tactile glide */
@@ -1516,19 +1344,6 @@
 }
 
 @media (prefers-reduced-motion: no-preference) {
-  .approval-rim rect {
-    animation: approval-rim-distance var(--qt-approval-orbit) linear infinite;
-  }
-
-  .workspace-app .execution-attention[data-approval="true"]::after {
-    opacity: 1;
-    animation: qt-approval-sheen var(--qt-approval-orbit) linear infinite;
-  }
-
-  .workspace-app .execution-attention[data-approval="true"] > svg:not(.approval-rim):not(:last-of-type) {
-    animation: qt-approval-beacon 2.8s ease-in-out infinite;
-  }
-
   .workspace-app .pending-list .pending-row {
     animation: qt-pending-row-in 240ms var(--qt-spring) both;
   }
@@ -1552,29 +1367,6 @@
 
   .workspace-app .mobile-request .mobile-request-kind[data-tone="attention"] svg {
     animation: qt-approval-beacon 2.8s ease-in-out infinite;
-  }
-
-  @keyframes approval-rim-distance {
-    from { stroke-dashoffset: 0; }
-    to { stroke-dashoffset: -100; }
-  }
-
-  @keyframes qt-approval-sheen {
-    0% {
-      background-position: 145% 0;
-      opacity: 0;
-    }
-    5% {
-      opacity: 1;
-    }
-    38% {
-      background-position: -45% 0;
-      opacity: 1;
-    }
-    44%, 100% {
-      background-position: -45% 0;
-      opacity: 0;
-    }
   }
 
   @keyframes qt-approval-beacon {
@@ -1624,90 +1416,6 @@
   }
 }
 
-@media (prefers-reduced-motion: reduce) {
-  .workspace-app .execution-attention[data-approval="true"] {
-    border-color: var(--qt-attention-accent);
-    box-shadow:
-      inset 0 1px 0 var(--qt-specular-edge),
-      0 0 0 2px color-mix(in oklab, var(--qt-attention-accent) 20%, transparent);
-  }
-  .workspace-app .execution-attention svg.approval-rim,
-  .workspace-app .execution-attention[data-approval="true"]::after {
-    display: none;
-  }
-}
-
-@media (forced-colors: active) {
-  .approval-rim,
-  .workspace-app .execution-attention[data-approval="true"]::after {
-    display: none;
-  }
-}
-
-.workspace-app {
- --optical-face:#fff6e8;
- --optical-face-end:#fff0df;
- --optical-ink:#944018;
- --optical-rim:#e4af7955;
- --optical-top:#fffdf0;
- --optical-coral:#ed9171;
- --optical-gold:#f0be65;
- --optical-shadow:#ba6c2220;
-}
-.workspace-app[data-theme=dark] {
- --optical-face:#38332e;
- --optical-face-end:#342d2b;
- --optical-ink:#f4c591;
- --optical-rim:#f3bf7a38;
- --optical-top:#ffeac4;
- --optical-coral:#d88f78;
- --optical-gold:#f6c77a;
- --optical-shadow:#00000040;
-}
-.workspace-app .execution-attention[data-approval=true] {
- position:relative;isolation:isolate;overflow:hidden;
- color:var(--optical-ink);
- border:1px solid var(--optical-rim);
- background:linear-gradient(175deg,var(--optical-face),var(--optical-face-end));
- box-shadow:inset 0 1px #ffffff70,inset 0 -1px #d48d4410,0 1px 1px var(--optical-shadow),0 3px 7px -5px var(--optical-shadow);
- animation:none!important;transform:none;
- transition:box-shadow 180ms ease,border-color 180ms ease,transform 100ms ease;
-}
-.workspace-app .execution-attention[data-approval=true] svg {animation:none!important;filter:none!important;transform:none!important;translate:none!important}
-.workspace-app .execution-attention[data-approval=true] svg.approval-rim {display:none}
-.workspace-app .execution-attention[data-approval=true]::after,
-.workspace-app .execution-attention[data-approval=true]::before {
- content:"";position:absolute;inset:0;border-radius:inherit;padding:1px;pointer-events:none;
- mask:linear-gradient(#fff 0 0) content-box,linear-gradient(#fff 0 0);
- mask-composite:exclude;
-}
-.workspace-app .execution-attention[data-approval=true]::after {
- background:radial-gradient(ellipse at 30% 0%,var(--optical-top) 0%,var(--optical-gold) 16%,transparent 53%),
- radial-gradient(ellipse at 75% 100%,var(--optical-coral) 0%,transparent 58%);
- background-size:170% 110%,160% 100%;opacity:.82;
- animation:optical-reflection 7.6s ease-in-out infinite;
-}
-.workspace-app .execution-attention[data-approval=true]::before {
- background:radial-gradient(85px circle at var(--pointer-x,50%) var(--pointer-y,50%),#fff8dc 0%,#ffc57d 38%,transparent 74%);
- opacity:0;animation:none!important;z-index:1;transition:opacity 180ms ease;
-}
-.workspace-app .execution-attention[data-approval=true]:is(:hover,:focus-visible) {
- border-color:color-mix(in srgb,var(--optical-gold) 70%,transparent);
- box-shadow:inset 0 1px #ffffff90,0 1px 2px var(--optical-shadow),0 4px 12px -7px var(--optical-shadow);
- transform:none;
-}
-.workspace-app .execution-attention[data-approval=true]:hover::before{opacity:.9}
-.workspace-app .execution-attention[data-approval=true]:focus-visible {outline:2px solid var(--optical-gold);outline-offset:2px}
-.workspace-app .execution-attention[data-approval=true]:active {transform:translateY(.6px);box-shadow:inset 0 1px 2px var(--optical-shadow)}
-.workspace-app .execution-attention[data-approval=true]:active::before {opacity:.25}
-.workspace-app .execution-attention[data-approval=true]>svg:first-of-type {color:var(--optical-coral)}
-@keyframes optical-reflection {
- 0%,100%{background-position:0% 0%,90% 100%;opacity:.6}
- 50%{background-position:80% 0%,10% 100%;opacity:1}
-}
-@media(prefers-reduced-motion:reduce){.workspace-app .execution-attention[data-approval=true],.workspace-app .execution-attention[data-approval=true]::after,.workspace-app .execution-attention[data-approval=true]::before{animation:none!important;transition:none!important}}
-@media(forced-colors:active){.workspace-app .execution-attention[data-approval=true]::before,.workspace-app .execution-attention[data-approval=true]::after{display:none}}
-
 /* Consistent optical depth across task states and controls. */
 .workspace-app .content-card.execution-card {
   transform:none!important;
@@ -1730,7 +1438,6 @@
   opacity:.85;
 }
 .workspace-app .execution-task[data-state=working] .execution-task-title>svg {
-  color:var(--status-purple);
   transform-origin:center;
   transform-box:fill-box;
   filter:none;

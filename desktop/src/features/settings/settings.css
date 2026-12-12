@@ -44,7 +44,7 @@ button:is(.settings-primary,.settings-destructive):focus-visible {outline:2px so
 .radar-finding blockquote{margin:16px 0 0;padding:12px 16px;border-inline-start:2px solid #8b83d7;background:#8b83d709;border-radius:0 10px 10px 0}
 .radar-finding blockquote p{white-space:pre-wrap;overflow-wrap:anywhere;font-size:13px;line-height:1.7}
 .radar-finding a{display:inline-flex;gap:6px;align-items:center}
-.workspace-host-notice{position:absolute;bottom:12px;left:16px;z-index:5;padding:8px 12px;border:1px solid #a88b5933;border-radius:10px;background:var(--card);font-size:12px}
+.workspace-host-notice{position:absolute;bottom:12px;left:16px;max-width:calc(100% - 32px);overflow-wrap:anywhere;z-index:5;padding:8px 12px;border:1px solid #a88b5933;border-radius:10px;background:var(--card);font-size:12px}
 .session-delegations{padding:12px 20px;border-bottom:1px solid #8883;font-size:12px}
 .session-delegations summary{cursor:pointer}
 .session-delegations button{display:flex;justify-content:space-between;gap:16px;width:100%;padding:10px 0;text-align:start}

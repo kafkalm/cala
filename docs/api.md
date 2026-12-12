@@ -15,7 +15,7 @@ Host-only management routes return 403 for a valid paired device and 401 for mis
 | PATCH / DELETE | `/v1/providers/{id}` | Rename, rotate the API key or remove a saved provider. |
 | GET | `/v1/agents` | Adapter IDs, default permission mode and capabilities; not installed/authenticated status |
 | GET | `/v1/snapshot` | `projects`, `topics`, `tasks`, pending `requests` |
-| POST | `/v1/projects` | `{name, workdir?, space_id?, default_agent?, default_model?, default_provider_id?}` |
+| POST | `/v1/projects` | `{name, icon?, workdir?, space_id?, default_agent?, default_model?, default_provider_id?}` |
 | PATCH | `/v1/projects/{id}` | Update `default_agent`, `default_model`, `default_provider_id`. All appear in Project snapshots. |
 | POST | `/v1/topics` | `{project_id, title, prompt?, orchestrate?}`. Save a draft. |
 | POST / DELETE | `/v1/topics/{id}/archive` | Archive / restore. Returns `{id,status,archived_at}`. Repeating archive preserves its timestamp. |

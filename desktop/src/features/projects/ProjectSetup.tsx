@@ -2,10 +2,8 @@ import {AgentPicker,type AgentSelection} from '../topics/AgentPicker';
 import {workspaceApi} from '../../api/workspace';
 import {Modal} from '../../ui/Modal';
 import React, {useRef, useState} from 'react';
-import {FolderOpen, X, History} from 'lucide-react';
+import {FolderOpen, X} from 'lucide-react';
 import type {Appearance} from '../../useAppearance';
-import {OpenAIIcon, ClaudeIcon} from '../../ui/AgentBrandIcons';
-import {ChoicePicker} from '../../ui/ChoicePicker';
 import {EmojiPicker} from './EmojiPicker';
 import type {NamedProject} from './project';
 
@@ -17,22 +15,8 @@ declare global {
   }
 }
 
-export const agents = ['Codex', 'Claude Code'] as const;
-export type Agent = typeof agents[number];
-
-export function AgentChoices<T extends string>({value, onChange, disabled = false, t, options, labels}: {
-  value:T; onChange:(value:T) => void; disabled?:boolean; t:Appearance['t'];
-  options?:readonly T[]; labels?:Record<string,string>;
-}) {
-  return <ChoicePicker value={value} onChange={onChange} disabled={disabled} label={t('defaultAgent')}
-    items={(options || ['', ...agents] as T[]).map(agent => {
-      const Icon = (agent === 'Codex' || agent === 'codex') ? OpenAIIcon : (agent === 'Claude Code' || agent === 'claude') ? ClaudeIcon : History;
-      return {value:agent,label:labels?.[agent] || agent || t('lastAgent'),icon:<Icon className={agent ? 'agent-brand-icon' : undefined} size={18}/>};
-    })}/>;
-}
-
 export function ProjectSetup({appearance, onCreate, close}: {
-  appearance: Appearance; onCreate: (project: NamedProject, defaultAgent: Agent | '') => void | Promise<void>; close: () => void;
+  appearance: Appearance; onCreate: (project: NamedProject) => void | Promise<void>; close: () => void;
 }) {
   const {t, locale} = appearance;
   const nameInput = useRef<HTMLInputElement>(null);
@@ -58,7 +42,7 @@ export function ProjectSetup({appearance, onCreate, close}: {
       if (!title || saving) return;
       setSaving(true);
       try { await onCreate({id:crypto.randomUUID(), name:title, icon, workdir:directory?.path ?? null,
-         default_agent:selection.agent,default_provider_id:selection.provider_id,default_model:selection.model}, selection.agent==='claude'?'Claude Code':'Codex');
+         default_agent:selection.agent,default_provider_id:selection.provider_id,default_model:selection.model});
       close();
       } catch(e){setError(String(e));} finally {setSaving(false);}
     }}>
@@ -84,21 +68,6 @@ export function ProjectSetup({appearance, onCreate, close}: {
       </section>
       <footer><button type="button" onClick={() => close()}>{t('cancelEdit')}</button>
         <button className="settings-primary" disabled={!title || saving}>{t('createProject')}</button></footer>
-    </form>
-  </Modal>;
-}
-
-export function ProjectAgentSettings({name, initial, appearance, save, close}: {
-  name:string; initial:Agent | ''; appearance:Appearance; save:(value:Agent | '') => void; close:() => void;
-}) {
-  const {t} = appearance;
-  const [value, setValue] = useState(initial);
-  return <Modal className="project-editor project-setup" aria-labelledby="settings-title" onClose={close}
-    onClick={e => e.stopPropagation()} >
-    <form onSubmit={e => {e.preventDefault(); save(value); close();}}>
-      <h1 id="settings-title">{name}</h1>
-      <AgentChoices value={value} onChange={setValue} t={t}/>
-      <footer><button type="button" onClick={() => close()}>{t('cancelEdit')}</button><button className="settings-primary">{t('saveAgent')}</button></footer>
     </form>
   </Modal>;
 }

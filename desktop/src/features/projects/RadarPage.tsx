@@ -12,7 +12,8 @@ import {useRadarPages,useDebounced,type Finding,type Evidence,type Radar} from '
 
 function ago(ms:number|undefined,zh:boolean){if(!ms)return '—';const minutes=Math.max(0,Math.floor((Date.now()-ms)/60000));return minutes<1?(zh?'刚刚':'now'):minutes<60?`${minutes}m`:minutes<1440?`${Math.floor(minutes/60)}h`:`${Math.floor(minutes/1440)}d`}
 function statusName(status:string,zh:boolean){return ({pending:zh?'待处理':'Review',working:zh?'工作中':'Working',needs_you:zh?'需要你':'Needs You',done:zh?'已完成':'Done',archived:zh?'已归档':'Archived'} as Record<string,string>)[status]||status}
-export function RadarPage({api,hostId,project,zh,openTopic,allowedFeishuIds,settingsOnly=false,openFindings,openSettings}:{api:WorkspaceApi;hostId:string;project:{id:string;name:string};zh:boolean;openTopic:(id:string)=>void;allowedFeishuIds?:string[]|null;settingsOnly?:boolean;openFindings?:()=>void;openSettings?:()=>void}){
+export type OpenRadarTopic=(id:string,stillSelected:()=>boolean)=>Promise<void>;
+export function RadarPage({api,hostId,project,zh,openTopic,allowedFeishuIds,settingsOnly=false,openFindings,openSettings}:{api:WorkspaceApi;hostId:string;project:{id:string;name:string};zh:boolean;openTopic:OpenRadarTopic;allowedFeishuIds?:string[]|null;settingsOnly?:boolean;openFindings?:()=>void;openSettings?:()=>void}){
  const tr=(en:string,cn:string)=>zh?cn:en;
  const [radar,setRadar]=useState<Radar>(),[error,setError]=useState(''),[busy,setBusy]=useState(false),[sources,setSources]=useState(false),[filter,setFilter]=useState('pending'),[query,setQuery]=useState(''),[revision,setRevision]=useState(0),[selected,setSelected]=useState<Finding|null>(null);
  const [retrySetting,setRetrySetting]=useState<{op:string;args:Record<string,unknown>}>();
@@ -20,7 +21,7 @@ export function RadarPage({api,hostId,project,zh,openTopic,allowedFeishuIds,sett
  const [archived,setArchived]=useState<Finding|null>(null);
  const q=useDebounced(query),ref=useRef(api);ref.current=api;
  useEffect(()=>{setSelected(null)},[q,filter]);
- useEffect(()=>{let active=true;async function load(){try{const r=await ref.current<Radar>('radar',{hostId,project:project.id});if(active){setRadar(r);setError('')}}catch(e){if(active)setError(String(e))}}void load();const timer=setInterval(()=>{if(!document.hidden)void load()},15000);return()=>{active=false;clearInterval(timer)}},[hostId,project.id,revision]);
+ useEffect(()=>{if(!settingsOnly)return;let active=true;async function load(){try{const r=await ref.current<Radar>('radar',{hostId,project:project.id});if(active){setRadar(r);setError('')}}catch(e){if(active)setError(String(e))}}void load();const timer=setInterval(()=>{if(!document.hidden)void load()},15000);return()=>{active=false;clearInterval(timer)}},[settingsOnly,hostId,project.id,revision]);
  async function action(op:string,args:Record<string,unknown>,retry=false){
    setBusy(true);setWriteError('');setRetrySetting(undefined);
    const target={hostId,project:project.id};
@@ -51,13 +52,13 @@ export function RadarPage({api,hostId,project,zh,openTopic,allowedFeishuIds,sett
  <div className="radar-control-row radar-policy"><span>{tr('New findings','新发现的问题')}</span><ToggleGroup className="radar-segment" aria-label={tr('New findings','新发现的问题')} value={[radar?.auto_start?'auto':'manual']} disabled={busy||!radar} onValueChange={v=>{if(v.length)perform('radarPolicy',{auto_start:v[0]==='auto'})}}><Toggle value="manual">{tr('Start Topics manually','手动启动 Topic')}</Toggle><Toggle value="auto">{tr('Start Topics automatically','自动启动 Topic')}</Toggle></ToggleGroup></div>
  </header>:<header className="radar-control-row"><h1>{project.name} · Radar</h1><Button className="radar-labeled-button" onClick={openSettings}><SlidersHorizontal size={16}/>{tr('Settings','设置')}</Button></header>}
  {writeError&&<p className="radar-error" role="alert">{writeError}{retrySetting&&<Button disabled={busy} onClick={()=>perform(retrySetting.op,retrySetting.args,true)}>{tr('Retry','重试')}</Button>}</p>}
- {archived&&<div className="radar-control-row"><span>{archived.title}</span><Button disabled={busy} onClick={()=>perform('radarFinding',{id:archived.id,action:'restore'})}>{tr('Undo archive','撤销归档')}</Button></div>}
+ {archived&&<div className="radar-control-row radar-undo"><span title={archived.title}>{archived.title}</span><Button className="radar-labeled-button" disabled={busy} onClick={()=>perform('radarFinding',{id:archived.id,action:'restore'})}>{tr('Undo archive','撤销归档')}</Button></div>}
  {error&&<div className="radar-error" role="alert">{error}<Button onClick={()=>setRevision(n=>n+1)}>{tr('Retry','重试')}</Button></div>}
  {settingsOnly?<Button className="radar-labeled-button" onClick={openFindings}><Radio size={16}/>{tr('Open Radar','打开 Radar')}<ArrowUpRight size={16}/></Button>:<RadarBrowser refresh={()=>setRevision(n=>n+1)} {...{revision,api,hostId,project,filter,q,query,setQuery,setFilter,selected,setSelected,zh,busy,openTopic,action}}/>}
  {sources&&<RadarSourcesDialog {...{api,hostId,zh,radar,allowedFeishuIds}} project={project.id} refresh={()=>setRevision(n=>n+1)} close={()=>setSources(false)}/>}
  </section>;
 }
-type BrowserProps={refresh:()=>void;revision:number;api:WorkspaceApi;hostId:string;project:{id:string;name:string};filter:string;q:string;query:string;setQuery:(s:string)=>void;setFilter:(s:string)=>void;selected:Finding|null;setSelected:(f:Finding|null)=>void;zh:boolean;busy:boolean;openTopic:(s:string)=>void;action:(op:string,args:Record<string,unknown>)=>Promise<any>};
+type BrowserProps={refresh:()=>void;revision:number;api:WorkspaceApi;hostId:string;project:{id:string;name:string};filter:string;q:string;query:string;setQuery:(s:string)=>void;setFilter:(s:string)=>void;selected:Finding|null;setSelected:(f:Finding|null)=>void;zh:boolean;busy:boolean;openTopic:OpenRadarTopic;action:(op:string,args:Record<string,unknown>)=>Promise<any>};
 function RadarBrowser({refresh,revision,api,hostId,project,filter,q,query,setQuery,setFilter,selected,setSelected,zh,busy,openTopic,action}:BrowserProps){
  const pages=useRadarPages<Finding>(api,'radarFindings',{hostId,project:project.id,status:filter,q},'findings',revision);
  const tr=(en:string,cn:string)=>zh?cn:en;
@@ -70,13 +71,34 @@ function RadarBrowser({refresh,revision,api,hostId,project,filter,q,query,setQue
 }
 function RadarDetail({api,hostId,project,zh,busy,openTopic,action,finding,close}:Pick<BrowserProps,'api'|'hostId'|'project'|'zh'|'busy'|'openTopic'|'action'>&{finding:Finding;close:()=>void}){
  const [searching,setSearching]=useState(false),[query,setQuery]=useState('');const q=useDebounced(query),tr=(en:string,cn:string)=>zh?cn:en;
- return <aside className="radar-detail" aria-label={finding.title}><header><div><h2>{finding.title}</h2><p>{finding.evidence_count} {tr('reports','条反馈')} · {finding.source_count} {tr('sources','个来源')}</p></div><Button className="radar-icon-button" aria-label={tr('Close detail','关闭详情')} onClick={close}><X size={18}/></Button></header>
+ const detail=useRef<HTMLElement>(null);
+ const [pending,setPending]=useState<'archive'|'restore'|'start'|'open'>();
+ const [started,setStarted]=useState<string>();
+ const [openError,setOpenError]=useState('');
+ const topicId=finding.topic_id||started;
+ async function run(operation:'archive'|'restore'|'start'|'open'){
+   setPending(operation);
+   setOpenError('');
+   try{
+     let id=topicId;
+     if(operation!=='open'){
+       const result=await action('radarFinding',{id:finding.id,action:operation});
+       if(!detail.current)return;
+       if(operation!=='start'){close();return}
+       id=result.topic_id;
+       setStarted(id);
+     }
+     if(id)await openTopic(id,()=>Boolean(detail.current)).catch(e=>setOpenError(String(e)));
+   }finally{setPending(undefined)}
+ }
+ return <aside ref={detail} className="radar-detail" aria-label={finding.title}><header><div><h2>{finding.title}</h2><p>{finding.evidence_count} {tr('reports','条反馈')} · {finding.source_count} {tr('sources','个来源')}</p></div><Button className="radar-icon-button" aria-label={tr('Close detail','关闭详情')} onClick={close}><X size={18}/></Button></header>
  <div className="radar-detail-status"><span data-status={finding.status}>{statusName(finding.status,zh)}</span>{finding.start_error&&<p role="alert">{finding.start_error}</p>}</div>
- {finding.topic_id&&<Button className="radar-topic-link" onClick={()=>openTopic(finding.topic_id!)}><span>{finding.topic_title||finding.title}</span><ArrowUpRight size={17}/></Button>}
+ {openError&&<p className="radar-error" role="alert">{openError}</p>}
+ {topicId&&<Button className="radar-topic-link" disabled={!!pending} onClick={()=>void run('open')}><span>{finding.topic_title||finding.title}</span><ArrowUpRight size={17}/></Button>}
  <div className="radar-evidence-heading"><h3>{tr('Feedback','反馈')} <span>{finding.evidence_count}</span></h3><Button className="radar-icon-button" aria-label={tr('Search this issue','搜索此问题的反馈')} onClick={()=>{setSearching(v=>!v);setQuery('')}}><Search size={17}/></Button></div>
  {searching&&<label className="radar-search radar-evidence-search"><Search size={15}/><input autoFocus type="search" aria-label={tr('Search this issue feedback','搜索当前问题反馈')} placeholder={tr('Search feedback…','搜索反馈…')} value={query} onChange={e=>setQuery(e.target.value)}/></label>}
  <EvidenceList key={q} {...{api,hostId,zh}} project={project.id} finding={finding.id} q={q}/>
- <footer>{finding.topic_id?<Button className="settings-primary" onClick={()=>openTopic(finding.topic_id!)}>{tr('Open Topic','打开 Topic')}<ArrowUpRight size={16}/></Button>:<><Button className="radar-secondary" disabled={busy} onClick={()=>void action('radarFinding',{id:finding.id,action:finding.status==='archived'?'restore':'archive'}).then(close).catch(()=>{})}><Archive size={15}/>{finding.status==='archived'?tr('Restore','恢复'):tr('Archive','归档')}</Button>{finding.status==='pending'&&<Button className="settings-primary" disabled={busy} onClick={()=>void action('radarFinding',{id:finding.id,action:'start'}).then(r=>openTopic(r.topic_id)).catch(()=>{})}>{busy?<LoaderCircle size={16} className="radar-spin"/>:null}{tr('Start Topic','启动 Topic')}<ArrowUpRight size={16}/></Button>}</>}</footer>
+ <footer>{topicId?<Button className="settings-primary" disabled={!!pending} onClick={()=>void run('open')}>{pending&&<LoaderCircle size={16} className="radar-spin"/>}{tr('Open Topic','打开 Topic')}<ArrowUpRight size={16}/></Button>:<><Button className="radar-secondary" disabled={busy} onClick={()=>void run(finding.status==='archived'?'restore':'archive').catch(()=>{})}>{pending==='archive'||pending==='restore'?<LoaderCircle size={15} className="radar-spin"/>:<Archive size={15}/>}{finding.status==='archived'?tr('Restore','恢复'):tr('Archive','归档')}</Button>{finding.status==='pending'&&<Button className="settings-primary" disabled={busy} onClick={()=>void run('start').catch(()=>{})}>{pending==='start'?<LoaderCircle size={16} className="radar-spin"/>:null}{tr('Start Topic','启动 Topic')}<ArrowUpRight size={16}/></Button>}</>}</footer>
  </aside>;
 }
 function EvidenceList({api,hostId,project,finding,q,zh}:{api:WorkspaceApi;hostId:string;project:string;finding:string;q:string;zh:boolean}){

@@ -1,3 +1,4 @@
+import {workspaceRef} from '../../api/workspaceSnapshot';
 import {scopedKey} from '../../api/mobileCache';
 import {mobileDeviceToken,nativeMobile} from '../../api/mobileHost';
 import {newId} from '../../ui/newId';
@@ -9,8 +10,7 @@ import {ChoicePicker} from '../../ui/ChoicePicker';
 import type {Appearance} from '../../useAppearance';
 import {AgentPicker,AgentIcon,agentNames,type AgentSelection,type WorkspaceApi} from './AgentPicker';
 import type {SessionTask} from '../session/transcript';
-export type TopicProject={id:string;icon?:string|null;name:string;default_agent?:string;default_provider_id?:string|null;default_model?:string|null;default_worktree?:boolean};
-type Peer={host_id:string;name:string;status:string};
+export type TopicProject={id:string;deviceName?:string;icon?:string|null;name:string;default_agent?:string;default_provider_id?:string|null;default_model?:string|null;default_worktree?:boolean};
 type Commander={agent:string;model?:string}|null;
 export type CreatedTopic={topic:{id:string;project_id:string;title:string};task:SessionTask};
 export function titleFromPrompt(prompt:string){
@@ -28,10 +28,10 @@ function remainingNames(names:string[],matched:{name:string}[]){
 export function TopicCreateDialog({appearance,api,projects,initialProject,initialHost='',initialPrompt='',close,created}:{appearance:Appearance;api:WorkspaceApi;projects:TopicProject[];initialProject:string;initialHost?:string;initialPrompt?:string;close:()=>void;created:(result:CreatedTopic,hostId:string)=>void}){
   const zh=appearance.locale==='zh-CN';
   const draftKey=scopedKey('topicDraft.'+initialProject);
-  const [hostId,setHostId]=useState(initialHost),[peers,setPeers]=useState<Peer[]>([]),[available,setAvailable]=useState(projects),[project,setProject]=useState(initialProject),[prompt,updatePrompt]=useState(()=>initialPrompt||(nativeMobile?.scope?localStorage.getItem(draftKey):'')||'');
+  const [hostId,setHostId]=useState(initialHost),[project,setProject]=useState(initialProject),[prompt,updatePrompt]=useState(()=>initialPrompt||(nativeMobile?.scope?localStorage.getItem(draftKey):'')||'');
   function setPrompt(text:string){updatePrompt(text);if(nativeMobile?.scope)localStorage.setItem(draftKey,text)}
   const [agent,setAgent]=useState<AgentSelection>({agent:'codex'}),[multi,setMulti]=useState(false),[commander,setCommander]=useState<Commander>(null);
-  const [busy,setBusy]=useState(false),[loading,setLoading]=useState(false),[error,setError]=useState(''),[commanderLoading,setCommanderLoading]=useState(false);
+  const [busy,setBusy]=useState(false),[error,setError]=useState(''),[commanderLoading,setCommanderLoading]=useState(false);
   const attachments=useCreationAttachments(api,hostId);
   type Uploaded={id:string;name:string};
   const [restored,setRestored]=useState<Uploaded[]>(()=>nativeMobile?.scope?JSON.parse(localStorage.getItem(draftKey+'.uploaded')||'[]'):[]);
@@ -53,11 +53,35 @@ export function TopicCreateDialog({appearance,api,projects,initialProject,initia
     }
   }
   const submission=useRef<{body:string;key:string}|undefined>(nativeMobile?.scope?JSON.parse(localStorage.getItem(draftKey+'.submission')||'null'):undefined);
-  useEffect(()=>{if(mobileDeviceToken())return;api<{peers:Peer[]}>('peers').then(data=>setPeers(data.peers)).catch(e=>setError(String(e)))},[]);
-  useEffect(()=>{if(hostId===initialHost){setAvailable(projects);setProject(!initialProject?'':projects.some(p=>p.id===initialProject)?initialProject:projects[0]?.id||'');setLoading(false);setError('');return}let current=true;setLoading(true);setError('');api<{projects:TopicProject[]}>('deviceSnapshot',{hostId}).then(data=>{if(current){setAvailable(data.projects);setProject(data.projects[0]?.id||'')}}).catch(e=>{if(current){setAvailable([]);setProject('');setError(String(e))}}).finally(()=>{if(current)setLoading(false)});return()=>{current=false}},[hostId]);
-  useEffect(()=>{const selected=available.find(p=>p.id===project);if(!selected)return;setAgent({agent:selected.default_agent||'codex',provider_id:selected.default_provider_id||undefined,model:selected.default_model||undefined});setMulti(false);setCommander(null);setCommanderLoading(true);let current=true;api<Commander>('orchestrator',{id:project,hostId}).then(data=>{if(current)setCommander(data)}).catch(e=>{if(current)setError(String(e))}).finally(()=>{if(current)setCommanderLoading(false)});return()=>{current=false}},[project,available,hostId]);
+  // The board already scopes projects to the active Space and qualifies IDs by host.
+  const hosts=new Map<string,string>();
+  const available:TopicProject[]=[];
+  for(const item of projects){
+    const ref=workspaceRef(item.id);
+    if(ref.hostId)hosts.set(ref.hostId,item.deviceName||ref.hostId);
+    if(ref.hostId===hostId)available.push({...item,id:ref.id});
+  }
+  const selected=available.find(item=>item.id===project);
+  function switchHost(next:string){
+    if(next===hostId)return;
+    const first=projects.find(item=>workspaceRef(item.id).hostId===next);
+    setHostId(next);
+    setProject(next===initialHost?initialProject:first?workspaceRef(first.id).id:'');
+  }
+  useEffect(()=>{
+    setError('');setMulti(false);setCommander(null);
+    if(!selected){setCommanderLoading(false);return}
+    setAgent({agent:selected.default_agent||'codex',provider_id:selected.default_provider_id||undefined,model:selected.default_model||undefined});
+    setCommanderLoading(true);
+    let current=true;
+    api<Commander>('orchestrator',{id:project,hostId})
+      .then(data=>{if(current)setCommander(data)})
+      .catch(e=>{if(current)setError(String(e))})
+      .finally(()=>{if(current)setCommanderLoading(false)});
+    return()=>{current=false};
+  },[project,hostId,Boolean(selected)]);
   const [uploading,setUploading]=useState(false);
-  async function submit(e:React.FormEvent){e.preventDefault();if(busy||missingFiles.length||!prompt.trim())return;setBusy(true);setError('');
+  async function submit(e:React.FormEvent){e.preventDefault();if(busy||!selected||missingFiles.length||!prompt.trim())return;setBusy(true);setError('');
     const text=prompt.trim(),title=titleFromPrompt(text);
     try{setUploading(attachments.files.length>0);const uploaded=[...restored,...await attachments.upload()];
     setUploading(false);if(nativeMobile?.scope)localStorage.setItem(draftKey+'.uploaded',JSON.stringify(uploaded));
@@ -68,7 +92,7 @@ export function TopicCreateDialog({appearance,api,projects,initialProject,initia
   const toggle=(label:string,checked:boolean,onChange:()=>void,disabled=false)=><div className="topic-option-row"><span>{label}</span><button type="button" role="switch" aria-label={label} aria-checked={checked} className="topic-switch" disabled={disabled||busy} onClick={onChange}><span/></button></div>;
   return <Modal className="project-editor project-sheet topic-create-dialog" aria-labelledby="topic-create-title" onClose={()=>{if(!busy)close()}}>
     <form onSubmit={submit}><header className="project-sheet-heading"><h1 id="topic-create-title">{zh?'新建 Topic':'New Topic'}</h1><button type="button" className="sheet-dismiss" aria-label={zh?'关闭':'Close'} disabled={busy} onClick={close}><X size={18}/></button></header>
-      <div className="topic-create-fields"><div className="topic-destination">{!mobileDeviceToken()&&<ChoicePicker label={zh?'设备':'Device'} value={hostId} onChange={setHostId} disabled={busy} items={[{value:'',label:zh?'本机':'This Mac',icon:<Laptop size={19}/>},...peers.map(peer=>({value:peer.host_id,label:peer.name,icon:<Monitor size={19}/>}))]}/>}<ChoicePicker label="Project" value={project} onChange={setProject} disabled={busy||loading} items={available.map(p=>({value:p.id,label:p.name,icon:<FolderOpen size={19}/>}))}/></div>
+      <div className="topic-create-fields"><div className="topic-destination">{!mobileDeviceToken()&&<ChoicePicker label={zh?'设备':'Device'} value={hostId} onChange={switchHost} disabled={busy} items={[{value:'',label:zh?'本机':'This Mac',icon:<Laptop size={19}/>},...Array.from(hosts,([value,label])=>({value,label,icon:<Monitor size={19}/>}))]}/>}<ChoicePicker label="Project" value={project} onChange={setProject} disabled={busy||!available.length} items={available.map(p=>({value:p.id,label:p.name,icon:<FolderOpen size={19}/>}))}/></div>
       <CreationAttachments files={attachments.files} onChange={selectFiles} extraCount={restored.length} zh={zh} disabled={busy} draftFiles={<>
         {restored.map((file,i)=><TopicAttachment key={file.id+':'+i} name={file.name} zh={zh} disabled={busy} onRemove={()=>removeRestored(i)}/>)}
         {missingFiles.map((name,i)=><TopicAttachment key={i} name={name} notice={zh?'重新选择':'Select again'} zh={zh} disabled={busy} onRemove={()=>selectFiles(attachments.files,missingFiles.filter((_,n)=>n!==i))}/>)}
@@ -81,7 +105,7 @@ export function TopicCreateDialog({appearance,api,projects,initialProject,initia
       </div><footer><button className="settings-primary" onPointerDown={event=>{
         // Keep the keyboard and submit button in place until the tap activates it.
         if(event.pointerType==='touch'&&document.activeElement?.matches('textarea'))event.preventDefault()
-      }} disabled={busy||loading||!!missingFiles.length||!project||!prompt.trim()} type="submit">{busy&&<LoaderCircle size={15} className="spin"/>}{busy?(uploading?(zh?'上传附件…':'Uploading…'):(zh?'创建中…':'Creating…')):(zh?'创建':'Create')}</button></footer>
+      }} disabled={busy||!!missingFiles.length||!selected||!prompt.trim()} type="submit">{busy&&<LoaderCircle size={15} className="spin"/>}{busy?(uploading?(zh?'上传附件…':'Uploading…'):(zh?'创建中…':'Creating…')):(zh?'创建':'Create')}</button></footer>
     </form>
   </Modal>;
 }

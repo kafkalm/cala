@@ -44,7 +44,11 @@ export function GoTo({compact=false,expanded=compact,initialProject='ALL',onExpa
   const active=Math.max(0,optionKeys.indexOf(activeKey));
   useLayoutEffect(()=>{if(expanded&&!compact)inputRef.current?.focus({preventScroll:true})},[expanded,compact]);
   useEffect(()=>{setProject(initialProject);setActiveKey('')},[initialProject]);
-  useEffect(()=>{if(expanded&&active>0)document.getElementById(id+'-'+active)?.scrollIntoView({block:'nearest'})},[active,id,expanded]);
+  useLayoutEffect(()=>{
+    if(!expanded)return;
+    if(active===0)document.getElementById(id)?.scrollTo({top:0});
+    else document.getElementById(id+'-'+active)?.scrollIntoView({block:'nearest'});
+  },[active,id,expanded,term]);
 
   function updateQuery(value:string){setQuery(value);setActiveKey('');setError('')}
   function dismiss(){

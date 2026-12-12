@@ -84,14 +84,26 @@ async function settingsJourney(p,mobile,project,api,electron,dir){
    const finding=findings.getByText('Review finding 33',{exact:true});
    await finding.click();
    const listOffset=await findings.evaluate(node=>node.scrollTop);
-   await p.locator('.radar-detail').getByRole('button',{name:'归档',exact:true}).click();
+   const pendingCount=p.locator('.radar-tabs [aria-selected=true] span');
+   assert.equal(await pendingCount.innerText(),'85');
+   const releaseArchive=await holdRequest(p,electron,false,'/findings/review-33/archive');
+   try{
+     await p.locator('.radar-detail').getByRole('button',{name:'归档',exact:true}).click();
+     await findings.getByText('Review finding 32',{exact:true}).click();
+   }finally{await releaseArchive()}
    await finding.waitFor({state:'detached'});
+   await p.locator('.radar-detail').getByRole('heading',{name:'Review finding 32',exact:true}).waitFor();
+   assert.equal(await pendingCount.innerText(),'84');
+   await p.screenshot({path:path.join(dir,'radar-archive.png'),animations:'disabled',scale:'css'});
    assert.ok(Math.abs(await findings.evaluate(node=>node.scrollTop)-listOffset)<90);
    await button('撤销归档').click();
    await finding.waitFor();
+   assert.equal(await pendingCount.innerText(),'85');
    assert.ok(Math.abs(await findings.evaluate(node=>node.scrollTop)-listOffset)<90);
-   await button('返回看板').click();
-   console.log('desktop Radar archive and restore on second page');
+   await findings.getByText('Review finding 32',{exact:true}).click();
+   await p.locator('.radar-detail').getByRole('button',{name:'启动 Topic',exact:true}).click();
+   await p.locator('.goto-located').filter({hasText:'Review finding 32'}).waitFor();
+   console.log('desktop Radar archive, restore and open Topic on second page');
    await p.locator('.new-project-pill').click();
    const form=p.locator('.project-setup');
    await form.locator('#new-project-name').fill('Created in UI');
@@ -256,6 +268,15 @@ module.exports=async function journeys({win,phone,space,project,api,dir,electron
    }
    if(mobile)await p.locator('.duo-goto-trigger').click();
    const search=p.getByRole('combobox');
+   for(let n=0;n<10;n++)await api('/v1/topics',{project_id:project.id,title:device+' scroll check '+n});
+   await search.fill(device+' scroll check');
+   const results=p.locator('.goto-results');
+   await results.getByText(device+' scroll check 9',{exact:true}).waitFor();
+   await search.press('ArrowUp');
+   await p.waitForFunction(()=>document.querySelector('.goto-results').scrollTop>0);
+   await search.press('ArrowDown');
+   await p.waitForFunction(()=>document.querySelector('.goto-results').scrollTop===0);
+   await p.screenshot({path:path.join(dir,device+'-search.png'),animations:'disabled',scale:'css'});
    await search.fill('unmatched-search');
    await search.fill(topic.title.slice(0,-1));
    const option=p.getByRole('option').filter({has:p.getByText(topic.title,{exact:true})});
@@ -457,16 +478,8 @@ module.exports=async function journeys({win,phone,space,project,api,dir,electron
    const back=session.locator(mobile?'.mobile-session-heading > .session-back':'.session-toolbar > .session-back').first();
    const sibling=await api('/v1/tasks',{topic_id:topic.id,title:'Second reading task',prompt:'hello'});
    await back.click();
-   if(mobile&&!await p.locator('[data-board-task="'+sibling.id+'"]:visible').count()){
-     const stages=p.locator('.mobile-stages button');
-     for(const stage of await stages.all()){
-       if(!await stage.isVisible())continue;
-       await stage.click();
-       if(await p.locator('[data-board-task="'+sibling.id+'"]:visible').count())break;
-     }
-   }
-   const other=p.locator('[data-board-task="'+sibling.id+'"]:visible');
-   await other.click();
+   await session.waitFor({state:'hidden'});
+   await p.locator('[data-board-task="'+sibling.id+'"]:visible').click();
    await back.click();
    await p.locator('[data-board-task="'+taskId+'"]:visible').click();
    await anchor.waitFor();

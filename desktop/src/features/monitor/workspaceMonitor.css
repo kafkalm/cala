@@ -1,6 +1,3 @@
-const STYLE_ID = 'cala-workspace-monitor-styles';
-
-export const workspaceMonitorCss = /* css */ `
 /* ==========================================================================
    WorkspaceMonitor — Calibrated Tide Instrument Rail
    Self-contained styles scoped to .wm-* to stay conflict-free with quiet-tide.css
@@ -936,17 +933,5 @@ export const workspaceMonitorCss = /* css */ `
     background: var(--card);
     backdrop-filter: none;
     -webkit-backdrop-filter: none;
-  }
-}
-`;
-
-export function ensureMonitorStyles() {
-  if (typeof document === 'undefined') return;
-  let el = document.getElementById(STYLE_ID) as HTMLStyleElement | null;
-  if (!el) {
-    el = document.createElement('style');
-    el.id = STYLE_ID;
-    el.textContent = workspaceMonitorCss;
-    document.head.appendChild(el);
   }
 }

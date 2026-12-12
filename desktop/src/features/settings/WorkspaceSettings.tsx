@@ -2,7 +2,7 @@ import {AgentModelsSettings} from './AgentModelsSettings';
 import {VoiceSettings} from './VoiceSettings';
 import {Switch} from '@base-ui/react/switch';
 import {ThemeSwitch} from '../../ui/ThemeSwitch';
-import {RadarPage} from '../projects/RadarPage';
+import {RadarPage,type OpenRadarTopic} from '../projects/RadarPage';
 import {useSendMode} from '../session/SessionMessaging';
 import React,{useEffect,useRef,useState} from 'react';
 import {ArrowLeft,Link2,Monitor,Layers,FolderOpen,ChevronRight,Search,Mic,SlidersHorizontal,KeyRound} from 'lucide-react';
@@ -50,7 +50,7 @@ function DockIconSetting({zh}:{zh:boolean}) {
   </>;
 }
 
-export function WorkspaceSettings({compact,view,setView,appearance,api,space,reload,projects,openProject,openRemoteProject,project,hostId,refresh,connectFeishu,openTopic,back,voiceBack}:{compact?:boolean;voiceBack?:()=>void;view:string;setView:(view:string)=>void;appearance:Appearance;api:WorkspaceApi;space:SettingsSpace;reload:()=>Promise<void>;projects:{id:string;name:string;workdir?:string|null}[];openProject:(id:string)=>void;openRemoteProject:(host:string,project:import('./RemoteConnect').RemoteProject)=>Promise<void>;project?:{id:string;name:string;workdir?:string|null;default_agent?:string;default_provider_id?:string|null;default_model?:string|null;default_worktree?:boolean};hostId:string;refresh:()=>Promise<void>;connectFeishu:(id:string)=>Promise<void>;openTopic:(id:string)=>void;back:()=>void}){
+export function WorkspaceSettings({compact,view,setView,appearance,api,space,reload,projects,openProject,openRemoteProject,project,hostId,refresh,connectFeishu,openTopic,back,voiceBack}:{compact?:boolean;voiceBack?:()=>void;view:string;setView:(view:string)=>void;appearance:Appearance;api:WorkspaceApi;space:SettingsSpace;reload:()=>Promise<void>;projects:{id:string;name:string;workdir?:string|null}[];openProject:(id:string)=>void;openRemoteProject:(host:string,project:import('./RemoteConnect').RemoteProject)=>Promise<void>;project?:{id:string;name:string;workdir?:string|null;default_agent?:string;default_provider_id?:string|null;default_model?:string|null;default_worktree?:boolean};hostId:string;refresh:()=>Promise<void>;connectFeishu:(id:string)=>Promise<void>;openTopic:OpenRadarTopic;back:()=>void}){
   const [sendMode,setSendMode]=useSendMode();
   const [query,setQuery]=useState('');
   const zh=appearance.locale==='zh-CN',content=useRef<HTMLDivElement>(null);
