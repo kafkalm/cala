@@ -7,7 +7,7 @@ use tokio::task::JoinSet;
 
 #[derive(Clone)]
 enum Read {
-    Snapshot,
+    Snapshot(Option<String>),
     Catalog,
     Monitor {
         space: String,
@@ -24,7 +24,7 @@ enum Read {
 impl Read {
     fn route(&self) -> String {
         let (path, params) = match self {
-            Self::Snapshot => return "/v1/snapshot".into(),
+            Self::Snapshot(_) => return "/v1/snapshot".into(),
             Self::Catalog => return "/v1/connection-catalog".into(),
             Self::Monitor {
                 space,
@@ -68,7 +68,7 @@ impl Read {
     }
     async fn local(&self, app: Arc<App>, snapshot: Value) -> anyhow::Result<Value> {
         Ok(match self {
-            Self::Snapshot => snapshot,
+            Self::Snapshot(_) => snapshot,
             Self::Catalog => {
                 super::channels::catalog(State(app))
                     .await
@@ -136,8 +136,8 @@ impl HostRead {
     }
 }
 async fn collect(app: Arc<App>, read: Read, owner: Option<&str>) -> anyhow::Result<Vec<HostRead>> {
-    let (local, mut info) = if matches!(read, Read::Snapshot) {
-        let board = app.db.snapshot()?;
+    let (local, mut info) = if let Read::Snapshot(space) = &read {
+        let board = app.db.space_snapshot(space.as_deref())?;
         let device = board["device"].clone();
         (board, device)
     } else {
@@ -179,7 +179,7 @@ async fn collect(app: Arc<App>, read: Read, owner: Option<&str>) -> anyhow::Resu
         let app = app.clone();
         let read = read.clone();
         pending.spawn(async move {
-            if matches!(read, Read::Snapshot) {
+            if matches!(read, Read::Snapshot(_)) {
                 let fresh = if let Ok(guard) = peer.refresh.clone().try_lock_owned() {
                     let app = app.clone();
                     let peer = peer.clone();
@@ -445,11 +445,11 @@ pub(super) struct ActivityQuery {
     group_by: GroupBy,
 }
 pub(super) async fn snapshot(State(app): State<Arc<App>>, Path(space): Path<String>) -> ApiResult {
-    let hosts = collect(app, Read::Snapshot, None).await?;
+    let hosts = collect(app, Read::Snapshot(Some(space.clone())), None).await?;
     Ok(Json(merge_snapshot(&hosts, &space)))
 }
 pub(super) async fn raw_snapshot(State(app): State<Arc<App>>) -> ApiResult {
-    let hosts = collect(app, Read::Snapshot, None).await?;
+    let hosts = collect(app, Read::Snapshot(None), None).await?;
     Ok(Json(
         json!({"hosts":hosts.iter().map(|h|json!({"peer":h.peer,"snapshot":h.data,"stale":h.stale})).collect::<Vec<_>>()}),
     ))

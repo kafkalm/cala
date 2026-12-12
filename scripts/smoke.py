@@ -357,6 +357,9 @@ with tempfile.TemporaryDirectory(prefix='cala-test-') as tmp:
         assert saved['name']=='工作' and saved['inspiration_id']==space['inspiration_id']
         scoped = request('/v1/spaces/'+sid+'/snapshot')
         assert {p['id'] for p in scoped['projects']}=={project['id'],space['inspiration_id']}
+        workspace = request('/v1/workspace/spaces/'+sid+'/snapshot')
+        for field in ('projects', 'topics', 'tasks', 'requests'):
+            assert {row['id'] for row in workspace[field]} == {row['id'] for row in scoped[field]}
         assert [k['id'] for k in scoped['tasks']]==[created['id']]
         assert all(k['id']!=created['id'] for k in request('/v1/spaces/personal/snapshot')['tasks'])
         assert request('/v1/tasks/'+t)['session']==identity
