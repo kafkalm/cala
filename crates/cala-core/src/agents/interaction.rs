@@ -155,6 +155,19 @@ pub fn decode(method: &str, p: &Value, reply: &Value) -> Result<Value> {
     Ok(json!({"answers":result}))
 }
 
+pub(crate) fn supported(method: &str) -> bool {
+    matches!(
+        method,
+        "item/commandExecution/requestApproval"
+            | "item/fileChange/requestApproval"
+            | "item/permissions/requestApproval"
+            | "item/tool/requestUserInput"
+            | "claude/requestApproval"
+            | "claude/question"
+            | "acp/requestApproval"
+    )
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -191,17 +204,4 @@ mod tests {
             .is_err());
         }
     }
-}
-
-pub(crate) fn supported(method: &str) -> bool {
-    matches!(
-        method,
-        "item/commandExecution/requestApproval"
-            | "item/fileChange/requestApproval"
-            | "item/permissions/requestApproval"
-            | "item/tool/requestUserInput"
-            | "claude/requestApproval"
-            | "claude/question"
-            | "acp/requestApproval"
-    )
 }

@@ -64,6 +64,8 @@ pub(crate) struct AccountSetup {
     pub component: Option<&'static str>,
     pub interactive_command: Option<&'static str>,
 }
+type QuotaReader = fn() -> BoxFuture<'static, Result<Value>>;
+
 pub(crate) struct Adapter {
     pub account_setup: Option<AccountSetup>,
     pub id: &'static str,
@@ -76,7 +78,7 @@ pub(crate) struct Adapter {
     pub meter: Option<Meter>,
     pub launch: fn(Launch<'_>) -> Result<Vec<String>>,
     pub catalog: Catalog,
-    pub native_quota: Option<(u64, fn() -> BoxFuture<'static, Result<Value>>)>,
+    pub native_quota: Option<(u64, QuotaReader)>,
     pub guide: &'static str,
     pub install: &'static str,
     pub update: fn(&Path) -> Option<&'static str>,
