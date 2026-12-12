@@ -181,7 +181,7 @@ async fn check(client: &Client, row: &Value) -> Result<Value> {
             result["id"] = json!(id);
             result
         });
-    return Ok(json!({"components":futures_util::future::join_all(checks).await}));
+    Ok(json!({"components":futures_util::future::join_all(checks).await}))
 }
 
 #[cfg(all(test, unix))]
