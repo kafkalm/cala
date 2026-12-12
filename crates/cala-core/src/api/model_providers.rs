@@ -42,7 +42,7 @@ fn metadata(r: &rusqlite::Row<'_>) -> rusqlite::Result<Value> {
         "native" | "codex_account" | "claude_account" | "subscription_account" => {
             item["kind"] = json!("subscription");
             item["builtin"] = json!(adapter == "native");
-            item["actions"] = if adapter == "native" {
+            item["actions"] = if adapter == "native" && native_setup(&id).is_none() {
                 json!([])
             } else {
                 json!(["login"])
@@ -105,13 +105,32 @@ impl UsageSnapshot {
 }
 
 /// Quota reads can start a native CLI, so only this explicit endpoint performs them.
-pub(super) async fn usage(State(app): State<Arc<App>>) -> ApiResult {
+#[derive(Deserialize, Default)]
+#[serde(default)]
+pub(super) struct UsageQuery {
+    settings: bool,
+    refresh: bool,
+}
+
+pub(super) async fn usage(
+    State(app): State<Arc<App>>,
+    Query(query): Query<UsageQuery>,
+) -> ApiResult {
     use futures_util::{stream, StreamExt};
     // One refresh per execution host, shared by local and paired clients.
     let mut cache = app.provider_usage.lock().await;
-    let providers = catalog(&app, None)?;
+    let mut providers = catalog(&app, None)?;
+    if query.settings {
+        providers.retain(|p| {
+            p["kind"] == "api"
+                || p["id"]
+                    .as_str()
+                    .and_then(crate::subscriptions::pinned)
+                    .is_some()
+        });
+    }
     if let Some(hit) = cache.as_ref() {
-        if hit.is_fresh(&providers) {
+        if !query.refresh && hit.is_fresh(&providers) {
             return Ok(Json(hit.report.clone()));
         }
     }
@@ -149,7 +168,15 @@ pub(super) async fn usage(State(app): State<Arc<App>>) -> ApiResult {
     });
     Ok(Json(report))
 }
+fn native_setup(id: &str) -> Option<crate::agents::AgentKind> {
+    let kind = crate::agents::AgentKind::parse(id.strip_prefix("native-")?).ok()?;
+    kind.adapter().account_setup.as_ref().map(|_| kind)
+}
 pub(super) async fn login(State(app): State<Arc<App>>, Path(id): Path<String>) -> ApiResult {
+    if let Some(kind) = native_setup(&id) {
+        let command = kind.open_account_setup(&app).await?;
+        return Ok(Json(json!({"started":true,"interactive_command":command})));
+    }
     let account = crate::model_providers::account(&id).ok_or_else(|| {
         ApiError(
             StatusCode::BAD_REQUEST,
@@ -253,20 +280,18 @@ async fn create_at(
             api_key,
         } => (source, name, project_id, api_key),
         Create::Subscription { agent, name } => {
-            if !matches!(agent.as_str(), "codex" | "claude") {
-                return Err(ApiError(
-                    StatusCode::BAD_REQUEST,
-                    "Additional subscription profiles are supported for Codex and Claude Code"
-                        .into(),
-                ));
-            }
+            let source = crate::subscriptions::SOURCES
+                .iter()
+                .find(|s| s.native.name() == agent)
+                .ok_or_else(|| {
+                    ApiError(
+                        StatusCode::BAD_REQUEST,
+                        "Agent does not support additional subscription profiles".into(),
+                    )
+                })?
+                .id;
             let name = name.trim();
             required(name)?;
-            let source = if agent == "claude" {
-                "claude"
-            } else {
-                "chatgpt"
-            };
             let account = uuid::Uuid::new_v4().to_string();
             let mut c = db.0.lock().unwrap();
             let tx = c.transaction().map_err(anyhow::Error::from)?;
@@ -419,11 +444,8 @@ async fn update_at(
     }
     Ok(Json(item))
 }
-pub(super) async fn remove(State(app): State<Arc<App>>, Path(id): Path<String>) -> ApiResult {
-    editable(&id)?;
-    let mut c = app.db.0.lock().unwrap();
-    let tx = c.transaction().map_err(anyhow::Error::from)?;
-    let pending:bool=tx.query_row("SELECT EXISTS(SELECT 1 FROM sessions WHERE json_extract(next_config,'$.provider_id')=?1) OR EXISTS(SELECT 1 FROM session_switches WHERE model_provider_id=?1 AND state='pending')",[&id],|r|r.get(0)).map_err(anyhow::Error::from)?;
+pub(super) fn delete_connection(tx: &rusqlite::Transaction, id: &str) -> Result<(), ApiError> {
+    let pending:bool=tx.query_row("SELECT EXISTS(SELECT 1 FROM sessions WHERE json_extract(next_config,'$.provider_id')=?1) OR EXISTS(SELECT 1 FROM session_switches WHERE model_provider_id=?1 AND state='pending')",[id],|r|r.get(0)).map_err(anyhow::Error::from)?;
     if pending {
         return Err(ApiError(
             StatusCode::CONFLICT,
@@ -431,7 +453,7 @@ pub(super) async fn remove(State(app): State<Arc<App>>, Path(id): Path<String>) 
         ));
     }
     let n = tx
-        .execute("DELETE FROM model_connections WHERE id=?", [&id])
+        .execute("DELETE FROM model_connections WHERE id=?", [id])
         .map_err(|_| ApiError(StatusCode::CONFLICT, "Provider is in use".into()))?;
     if n == 0 {
         return Err(ApiError(
@@ -439,6 +461,14 @@ pub(super) async fn remove(State(app): State<Arc<App>>, Path(id): Path<String>) 
             "Unknown model provider".into(),
         ));
     }
+    Ok(())
+}
+
+pub(super) async fn remove(State(app): State<Arc<App>>, Path(id): Path<String>) -> ApiResult {
+    editable(&id)?;
+    let mut c = app.db.0.lock().unwrap();
+    let tx = c.transaction().map_err(anyhow::Error::from)?;
+    delete_connection(&tx, &id)?;
     match std::fs::remove_file(key_path(&app.data, &id)) {
         Ok(()) => (),
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => (),

@@ -46,9 +46,8 @@ struct Session {
     started: Option<Instant>,
     summary: String,
     rate_meter: Option<crate::agents::output_rate::Meter>,
-    codex_output_watermark: Option<u64>,
+    output_watermark: Option<u64>,
     thread_config: Value,
-    claude_identity: Option<[u8; 32]>,
     selected_model: Option<String>,
     reset_at: Option<i64>,
     quota_limited: bool,
@@ -182,122 +181,25 @@ async fn serve(
     let mut rpc = Agent::spawn(
         kind,
         &task_data.permission_mode,
-        &app.codex,
         &cwd,
         provider.as_deref(),
         model,
         task_data.session.reasoning_effort.as_deref(),
         Some(bridge.config.clone()),
-        if service.is_none()
-            && (kind == AgentKind::Codex
-                || subscription.is_some()
-                || task_data.session.provider_id.as_deref().is_some_and(|id| {
-                    crate::subscriptions::pinned(id)
-                        .is_some_and(|(s, _)| s.native == kind && !id.starts_with("native-"))
-                }))
-        {
-            {
-                let spec = subscription.or_else(|| {
-                    task_data
-                        .session
-                        .provider_id
-                        .as_deref()
-                        .and_then(crate::subscriptions::pinned)
-                        .map(|p| p.0)
-                });
-                let mut env = spec
-                    .map(|s| (s.env)(&app, &native_account))
-                    .unwrap_or_default();
-                if subscription.is_some() && kind == AgentKind::Codex {
-                    env.push(("CALA_NATIVE_SUBSCRIPTION".into(), "1".into()));
-                }
-                env
-            }
-        } else {
-            Vec::new()
-        },
+        crate::subscriptions::session_env(
+            &app,
+            kind,
+            task_data.session.provider_id.as_deref(),
+            &native_account,
+        ),
         service.as_ref(),
     )?;
-    let init = rpc.request("initialize",json!({"clientInfo":{"name":"cala","version":env!("CARGO_PKG_VERSION")},"capabilities":{"experimentalApi":true}})).await?;
-    rpc.send(json!({"method":"initialized"})).await?;
     let opened = crate::task::config::Config::current(&task_data);
-    let (sandbox, policy, reviewer) = match sandbox.as_str() {
-        "full_access" => ("danger-full-access", "never", "user"),
-        "approve_for_me" => ("workspace-write", "on-request", "auto_review"),
-        "ask_for_approval" => ("workspace-write", "on-request", "user"),
-        mode => bail!("Unknown permission mode: {mode}"),
-    };
-    let mut params =
-        json!({"cwd":cwd,"sandbox":sandbox,"approvalPolicy":policy,"approvalsReviewer":reviewer});
-    if let Some(model) = model {
-        params["model"] = json!(model);
-    }
-    if kind == AgentKind::Codex {
-        let mut cursor = None::<String>;
-        let default_effort = loop {
-            let catalog = rpc.request("model/list", json!({"cursor":cursor})).await?;
-            if let Some(selected) = catalog["data"].as_array().and_then(|models| {
-                models
-                    .iter()
-                    .find(|m| model.map_or(m["isDefault"] == true, |id| m["model"] == id))
-            }) {
-                break selected["defaultReasoningEffort"]
-                    .as_str()
-                    .map(str::to_owned);
-            }
-            let Some(next) = catalog["nextCursor"].as_str() else {
-                break None;
-            };
-            cursor = Some(next.to_owned());
-        };
-        let effort = task_data
-            .session
-            .reasoning_effort
-            .as_deref()
-            .or(default_effort.as_deref());
-        if let Some(effort) = effort {
-            params["config"] = json!({"model_reasoning_effort":effort});
-        }
-    }
-    let method = if let Some(id) = provider.as_ref() {
-        params["threadId"] = json!(id);
-        "thread/resume"
-    } else {
-        "thread/start"
-    };
-    let result = rpc.request(method, params).await?;
+    let result = rpc
+        .open_thread(&sandbox, provider.as_deref(), model)
+        .await?;
     let selected_model = result["model"].as_str().or(model).map(str::to_owned);
-    let thread = result["thread"]["id"]
-        .as_str()
-        .context("Missing provider thread ID")?
-        .to_owned();
-    if let Some(id) = provider {
-        anyhow::ensure!(thread == id, "Provider resumed a different thread");
-    }
-    if kind == AgentKind::Codex {
-        let actual = result["approvalsReviewer"].as_str();
-        anyhow::ensure!(
-            actual.is_none_or(
-                |v| v == reviewer || (v == "guardian_subagent" && reviewer == "auto_review")
-            ) && (reviewer == "user" || actual.is_some()),
-            "Codex did not confirm the requested reviewer"
-        );
-        let expected = if sandbox == "danger-full-access" {
-            "dangerFullAccess"
-        } else {
-            "workspaceWrite"
-        };
-        let actual = result["sandbox"]["type"].as_str();
-        anyhow::ensure!(
-            actual.is_none_or(|v| v == expected)
-                && (sandbox != "danger-full-access" || actual.is_some()),
-            "Codex did not confirm the requested sandbox"
-        );
-        anyhow::ensure!(
-            result.get("approvalPolicy").is_none_or(|v| v == policy),
-            "Codex changed approval policy"
-        );
-    }
+    let thread = rpc.thread_id().to_owned();
     let mut effective = json!(opened);
     effective["model"] = json!(selected_model);
     effective["reasoning_effort"] =
@@ -323,10 +225,7 @@ async fn serve(
         started: None,
         summary: String::new(),
         rate_meter: None,
-        codex_output_watermark: None,
-        claude_identity: (kind == AgentKind::Claude && service.is_none())
-            .then(|| crate::agents::quota::claude_identity(&init))
-            .flatten(),
+        output_watermark: None,
         thread_config: effective,
         selected_model,
         reset_at: None,
@@ -449,11 +348,7 @@ impl Session {
                         cleared |= frame["method"] == "thread/compacted"
                             || p["item"]["type"] == "contextCompaction";
                     }
-                    Some("claude/event")
-                        if p["event"]["subtype"] == "compact_boundary"
-                            && p["event"]["parent_tool_use_id"].is_null()
-                            && p["event"]["agent_id"].is_null() =>
-                    {
+                    _ if self.rpc.compaction_boundary(&frame) => {
                         cleared = true;
                     }
                     Some("turn/completed")
@@ -467,8 +362,8 @@ impl Session {
                                     .unwrap_or("Compaction did not complete"),
                             ));
                         }
-                        if self.rpc.kind == AgentKind::Claude && !cleared {
-                            return Err(client("Claude did not confirm a compaction boundary"));
+                        if self.rpc.kind.requires_compact_boundary() && !cleared {
+                            return Err(client("Agent did not confirm a compaction boundary"));
                         }
                         if !cleared {
                             self.app.db.tasks().event(
@@ -492,7 +387,7 @@ impl Session {
         let task = self.app.db.tasks().get_task(&self.task)?;
         exhausted.insert(task.session.account.clone(), self.reset_at);
         let requested_model = task.session.model.as_deref().or_else(|| {
-            (self.rpc.kind != AgentKind::Claude)
+            (self.rpc.kind.reuse_reported_model())
                 .then_some(self.selected_model.as_deref())
                 .flatten()
         });
@@ -529,40 +424,9 @@ impl Session {
         let mut input = prompt;
         if let Some(records) = self.app.db.tasks().handoff(&self.task)? {
             let guide="Earlier session history follows. Use read_session_history for omitted records. Check the workspace before repeating interrupted actions.";
-            let mut injected = false;
-            if self.rpc.kind == AgentKind::Codex {
-                let mut items = vec![
-                    json!({"type":"message","role":"user","content":[{"type":"input_text","text":guide}]}),
-                ];
-                for record in &records {
-                    let assistant = matches!(
-                        record["role"].as_str(),
-                        Some("assistant" | "assistant_delta")
-                    );
-                    let text = if assistant || record["role"] == "user" {
-                        record["text"].clone()
-                    } else {
-                        json!(record.to_string())
-                    };
-                    items.push(json!({"type":"message","role":if assistant{"assistant"}else{"user"},"content":[{"type":if assistant{"output_text"}else{"input_text"},"text":text}]}));
-                }
-                match self
-                    .rpc
-                    .request(
-                        "thread/inject_items",
-                        json!({"threadId":self.thread,"items":items}),
-                    )
-                    .await
-                {
-                    Ok(_) => {
-                        self.app.db.tasks().history_injected(&self.task)?;
-                        injected = true;
-                    }
-                    Err(error) if error.downcast_ref::<RpcRejected>().is_some() => {}
-                    Err(error) => return Err(error),
-                }
-            }
-            if !injected {
+            if self.rpc.inject_history(guide, &records).await? {
+                self.app.db.tasks().history_injected(&self.task)?;
+            } else {
                 input = format!(
                     "{guide}\n{}\n\nCurrent request:\n{input}",
                     serde_json::to_string(&records)?
@@ -581,11 +445,12 @@ impl Session {
                 if self.turn.is_some() {
                     return Err(client("A turn is already active"));
                 }
-                let meter = matches!(
-                    self.rpc.kind,
-                    AgentKind::Codex | AgentKind::Agy | AgentKind::OpenCode
-                )
-                .then(|| crate::agents::output_rate::Meter::start(self.codex_output_watermark));
+                let meter = self
+                    .rpc
+                    .kind
+                    .adapter()
+                    .meter
+                    .map(|_| crate::agents::output_rate::Meter::start(self.output_watermark));
                 let result = self
                     .rpc
                     .request(
@@ -597,7 +462,7 @@ impl Session {
                     .as_str()
                     .context("Missing active turn ID")?
                     .to_owned();
-                if self.rpc.kind == AgentKind::Codex {
+                if self.rpc.kind.reports_turn_reroutes() {
                     // A model/rerouted report describes only the preceding turn.
                     self.persist_report(&self.thread_config)?;
                 }
@@ -721,12 +586,12 @@ impl Session {
 
     async fn frame(&mut self, mut frame: Value) -> Result<()> {
         let p = &frame["params"];
-        if self.rpc.kind == AgentKind::Codex
+        if self.rpc.kind.adapter().meter == Some(crate::agents::adapters::Meter::Cumulative)
             && p["threadId"] == self.thread
             && frame["method"] == "thread/tokenUsage/updated"
         {
             if let Some(total) = p["tokenUsage"]["total"]["outputTokens"].as_u64() {
-                self.codex_output_watermark = Some(total);
+                self.output_watermark = Some(total);
             }
         }
         if self.turn.is_some() && p["threadId"] == self.thread {
@@ -749,13 +614,6 @@ impl Session {
             .as_str()
             .context("App-server event missing method")?;
         let params = &frame["params"];
-        if let Some(identity) = &self.claude_identity {
-            crate::agents::quota::observe_claude(
-                &self.app.claude_quota,
-                identity,
-                &params["event"],
-            );
-        }
         if let Some(id) = frame.get("id") {
             if params["threadId"] != self.thread
                 || params["turnId"].as_str() != self.turn.as_deref()
@@ -764,16 +622,7 @@ impl Session {
                 self.rpc.send(json!({"id":id,"error":{"code":-32602,"message":"No matching active Cala turn"}})).await?;
                 return Ok(());
             }
-            if !matches!(
-                method,
-                "item/commandExecution/requestApproval"
-                    | "item/fileChange/requestApproval"
-                    | "item/permissions/requestApproval"
-                    | "item/tool/requestUserInput"
-                    | "claude/requestApproval"
-                    | "claude/question"
-                    | "acp/requestApproval"
-            ) {
+            if !crate::agents::interaction::supported(method) {
                 self.rpc.send(json!({"id":id,"error":{"code":-32601,"message":"Cala does not support this server request"}})).await?;
                 self.app
                     .db

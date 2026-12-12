@@ -233,8 +233,12 @@ pub fn router(app: Arc<App>) -> Router {
             put(subscriptions::reorder),
         )
         .route(
+            "/v1/subscriptions/{source}/accounts/{id}",
+            axum::routing::patch(subscriptions::rename).delete(subscriptions::remove),
+        )
+        .route(
             "/v1/subscriptions/{source}/accounts/{id}/login",
-            post(subscriptions::login),
+            post(subscriptions::login).delete(subscriptions::cancel_login),
         )
         .route(
             "/v1/subscriptions/{source}/policy",

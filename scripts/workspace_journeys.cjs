@@ -162,9 +162,23 @@ async function settingsJourney(p,mobile,project,api,electron,dir){
    await plan.locator('.am-account').filter({hasText:name}).waitFor();
  }
  const account=plan.locator('.am-account').filter({hasText:'Review B'});
+ assert.equal(await plan.getByText(/^(未登录|Signed out)$/).count(),0);
+ for(const selector of ['.am-order svg','.am-identity strong','.am-login .settings-button','.am-remove','.am-window:first-child meter']){
+   const left=await plan.locator(selector).evaluateAll(items=>items.map(el=>el.getBoundingClientRect().left));
+   if(left.length>1)assert.ok(Math.max(...left)-Math.min(...left)<1,selector+' must align across accounts');
+ }
  await account.getByRole('button',{name:/上移/}).click();
  await account.getByRole('button',{name:/上移/}).click();
  await p.waitForFunction(()=>document.activeElement?.closest('.am-account')?.textContent.includes('Review B'));
+ await account.getByRole('button',{name:'编辑别名 · Review B'}).click();
+ await plan.locator('input[name=name]').fill('Review Studio');
+ await plan.locator('.am-add-account button[type=submit]').click();
+ const renamed=plan.locator('.am-account').filter({hasText:'Review Studio'});
+ await renamed.getByRole('button',{name:'删除账号 · Review Studio'}).click();
+ await renamed.getByRole('button',{name:'取消',exact:true}).click();
+ await renamed.getByRole('button',{name:'删除账号 · Review Studio'}).click();
+ await renamed.getByRole('button',{name:'删除 · Review Studio'}).click();
+ await renamed.waitFor({state:'detached'});
  const providers=p.locator('.providers-section');
  await providers.getByRole('button',{name:'添加 API'}).click();
  await providers.getByRole('button',{name:/连接/}).click();

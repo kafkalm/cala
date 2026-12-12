@@ -56,6 +56,8 @@ export type InstallationComponent = {
 };
 
 export type AgentInstallation = AgentPlan & {
+  api_sources?:string[];
+  native_quota?:boolean;
   installed:boolean;
   installable:boolean;
   components?:Record<string,InstallationComponent>;

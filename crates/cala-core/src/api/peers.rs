@@ -181,7 +181,9 @@ pub(super) fn supported(method: &Method, path: &str) -> bool {
         ),
         Method::DELETE => matches!(
             parts.as_slice(),
-            ["providers", _]
+            ["subscriptions", _, "accounts", _]
+                | ["subscriptions", _, "accounts", _, "login"]
+                | ["providers", _]
                 | ["agents", _, "defaults"]
                 | ["tasks", _, "browser"]
                 | ["topics", _, "archive"]
@@ -199,7 +201,8 @@ pub(super) fn supported(method: &Method, path: &str) -> bool {
         ),
         Method::PATCH => matches!(
             parts.as_slice(),
-            ["providers", _]
+            ["subscriptions", _, "accounts", _]
+                | ["providers", _]
                 | ["radar", "scanners", _]
                 | ["topics", _]
                 | ["projects", _]

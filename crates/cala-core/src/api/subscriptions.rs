@@ -38,7 +38,7 @@ pub(super) async fn list(State(app): State<Arc<App>>, Path(source): Path<String>
             Err(e) => json!({"ready":false,"error":e.to_string()}),
         };
         let login = {
-            let mut jobs = app.codex_logins.lock().unwrap();
+            let mut jobs = app.subscription_logins.lock().unwrap();
             jobs.get_mut(&id).map(|p| match p.try_wait() {
                 Ok(None) => "pending",
                 Ok(Some(s)) if s.success() => "complete",
@@ -48,6 +48,12 @@ pub(super) async fn list(State(app): State<Arc<App>>, Path(source): Path<String>
 
         let connection_id = crate::model_providers::account_connection(&source, &id);
         result.push(json!({"id":id,"connection_id":connection_id,"is_default":id==spec.default_account,"name":name,"native":native,"login":login}));
+    }
+    let mut ready = result
+        .iter_mut()
+        .filter(|row| row["native"]["ready"] == true);
+    if let (Some(first), Some(_)) = (ready.next(), ready.next()) {
+        first["preferred"] = json!(true);
     }
     Ok(Json(json!({"accounts":result})))
 }
@@ -149,11 +155,80 @@ pub(super) async fn save_policy(
         .map_err(anyhow::Error::from)?;
     policy(State(app), Path(source)).await
 }
-pub(super) async fn login(
+pub(super) async fn rename(
+    State(app): State<Arc<App>>,
+    Path((source, id)): Path<(String, String)>,
+    Json(body): Json<Name>,
+) -> ApiResult {
+    let spec = crate::subscriptions::source(&source)
+        .ok_or_else(|| ApiError(StatusCode::BAD_REQUEST, "Unknown subscription".into()))?;
+    let name = body.name.trim();
+    required(name)?;
+    let mut db = app.db.0.lock().unwrap();
+    let tx = db.transaction().map_err(anyhow::Error::from)?;
+    if id == spec.default_account
+        || tx
+            .execute(
+                "UPDATE subscription_accounts SET name=? WHERE source=? AND id=?",
+                params![name, source, id],
+            )
+            .map_err(anyhow::Error::from)?
+            == 0
+    {
+        return Err(ApiError(
+            StatusCode::BAD_REQUEST,
+            "Expected a named account".into(),
+        ));
+    }
+    tx.execute(
+        "UPDATE model_connections SET name=? WHERE id=?",
+        params![name, spec.account_connection(&id)],
+    )
+    .map_err(anyhow::Error::from)?;
+    tx.commit().map_err(anyhow::Error::from)?;
+    Ok(Json(json!({"id":id,"name":name})))
+}
+
+pub(super) async fn remove(
     State(app): State<Arc<App>>,
     Path((source, id)): Path<(String, String)>,
 ) -> ApiResult {
-    kind(&source)?;
+    let spec = crate::subscriptions::source(&source)
+        .ok_or_else(|| ApiError(StatusCode::BAD_REQUEST, "Unknown subscription".into()))?;
+    if id == spec.default_account {
+        return Err(ApiError(StatusCode::CONFLICT, "Default account".into()));
+    }
+    let mut db = app.db.0.lock().unwrap();
+    let tx = db.transaction().map_err(anyhow::Error::from)?;
+    let removed = tx
+        .execute(
+            "DELETE FROM subscription_accounts WHERE source=? AND id=?",
+            params![source, id],
+        )
+        .map_err(|_| ApiError(StatusCode::CONFLICT, "Provider is in use".into()))?;
+    if removed == 0 {
+        return Err(ApiError(StatusCode::NOT_FOUND, "Unknown account".into()));
+    }
+    super::model_providers::delete_connection(&tx, &spec.account_connection(&id))?;
+    app.subscription_logins.lock().unwrap().remove(&id);
+    // Keep CLI history and unrelated files in the profile.
+    if let Some((_, dir)) = (spec.env)(&app, &id)
+        .into_iter()
+        .find(|(key, _)| key == spec.profile_key)
+    {
+        match std::fs::remove_file(PathBuf::from(dir).join(spec.credential_file)) {
+            Err(e) if e.kind() != std::io::ErrorKind::NotFound => {
+                return Err(anyhow::Error::from(e).into())
+            }
+            _ => {}
+        }
+    }
+    tx.commit().map_err(anyhow::Error::from)?;
+    Ok(Json(json!({})))
+}
+
+fn check_account(app: &App, source: &str, id: &str) -> Result<(), ApiError> {
+    kind(source)?;
     let exists: bool = app
         .db
         .0
@@ -168,7 +243,27 @@ pub(super) async fn login(
     if !exists {
         return Err(ApiError(StatusCode::NOT_FOUND, "Unknown account".into()));
     }
-    let mut jobs = app.codex_logins.lock().unwrap();
+    Ok(())
+}
+
+pub(super) async fn cancel_login(
+    State(app): State<Arc<App>>,
+    Path((source, id)): Path<(String, String)>,
+) -> ApiResult {
+    check_account(&app, &source, &id)?;
+    let child = app.subscription_logins.lock().unwrap().remove(&id);
+    if let Some(mut child) = child {
+        child.kill().await.map_err(anyhow::Error::from)?;
+    }
+    Ok(Json(json!({})))
+}
+
+pub(super) async fn login(
+    State(app): State<Arc<App>>,
+    Path((source, id)): Path<(String, String)>,
+) -> ApiResult {
+    check_account(&app, &source, &id)?;
+    let mut jobs = app.subscription_logins.lock().unwrap();
     if jobs
         .get_mut(&id)
         .is_some_and(|p| matches!(p.try_wait(), Ok(None)))
@@ -189,6 +284,20 @@ pub(super) async fn login(
         .kill_on_drop(true)
         .spawn()
         .map_err(anyhow::Error::from)?;
-    jobs.insert(id, child);
+    // External browser tabs can close without notifying the CLI.
+    let pid = child.id();
+    jobs.insert(id.clone(), child);
+    let app = Arc::downgrade(&app);
+    tokio::spawn(async move {
+        tokio::time::sleep(std::time::Duration::from_secs(300)).await;
+        if let Some(app) = app.upgrade() {
+            let mut jobs = app.subscription_logins.lock().unwrap();
+            if let Some(job) = jobs.get_mut(&id) {
+                if job.id() == pid && matches!(job.try_wait(), Ok(None)) {
+                    jobs.remove(&id); // kill_on_drop
+                }
+            }
+        }
+    });
     Ok(Json(json!({"started":true})))
 }

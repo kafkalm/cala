@@ -2,9 +2,9 @@
 
 ## 使用动线
 
-- 控制端：设置 → 设备 → 添加电脑 → 输入 8 位配对码 → 打开项目。
-- SSH：添加电脑 → 通过 SSH 连接 → 输入 SSH 别名或 `user@host` → 打开项目。
-- 首次启动：连接远程电脑 → 使用同一个添加电脑弹窗 → 打开项目，跳过本机工具配置。
+- 控制端：设置 → 设备 → 添加设备 → 输入或直接粘贴 8 位配对码 → 自动连接并选中新设备 → 打开项目。若需要双向控制，在填完配对码前打开「允许对方操控本机」。
+- SSH：添加设备 → 通过 SSH 连接 → 输入 SSH 别名或 `user@host` → 打开项目。
+- 首次启动只配置本机。进入工作区后，从设置 → 设备添加远程电脑。
 - 被控端：设置 → 设备 → 允许其他设备连接。显示 5 分钟有效的短码，可复制或取消。
 - 连接完成后可以选择当前 Space 中的远程项目，或输入远程目录创建项目。
 
@@ -80,4 +80,4 @@ node scripts/smoke_remote_ui.cjs
 python scripts/smoke_ssh.py
 ```
 
-截图： [添加电脑](design/proposals/remote-flow/implemented-web-code.png) · [SSH](design/proposals/remote-flow/implemented-web-ssh.png) · [打开项目](design/proposals/remote-flow/implemented-web-projects.png) · [目标端](design/proposals/remote-flow/implemented-desktop-allow.png) · [窄窗](design/proposals/remote-flow/implemented-web-narrow.png)。
+截图： [添加设备](design/proposals/remote-flow/implemented-web-code.png) · [SSH](design/proposals/remote-flow/implemented-web-ssh.png) · [打开项目](design/proposals/remote-flow/implemented-web-projects.png) · [目标端](design/proposals/remote-flow/implemented-desktop-allow.png) · [窄窗](design/proposals/remote-flow/implemented-web-narrow.png)。

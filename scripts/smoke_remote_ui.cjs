@@ -23,7 +23,7 @@ async function api(base,route,body,method=body?'POST':'GET'){const r=await fetch
  const hostInfo=await api(controller,'/v1/device/info');assert.equal(hostInfo.platform,process.platform==='darwin'?'macos':process.platform);assert.ok(hostInfo.kind);await page.emulateMedia({reducedMotion:'reduce'});assert.equal(await page.locator('.ocean-wave-0').evaluate(el=>getComputedStyle(el).animationName),'none');await page.emulateMedia({reducedMotion:'no-preference'});
  const add=page.getByRole('button',{name:'添加设备',exact:true});await add.click();await page.getByRole('dialog',{name:'添加设备'}).waitFor();
  await page.waitForFunction(()=>document.activeElement?.classList.contains('remote-code-input'));
- assert.equal(await page.getByRole('checkbox',{name:'允许对方操控本机'}).isChecked(),false);assert.equal(await page.locator('.pairing-code-cell').count(),8);const codeInput=page.getByLabel('配对码',{exact:true});
+ assert.equal(await page.getByRole('switch',{name:'允许对方操控本机'}).isChecked(),false);assert.equal(await page.locator('.pairing-code-cell').count(),8);const codeInput=page.getByLabel('配对码',{exact:true});
  for(let length=1;length<8;length++){
   const digits='0123456'.slice(0,length);
   for(let index=0;index<length;index++){
@@ -37,8 +37,14 @@ async function api(base,route,body,method=body?'POST':'GET'){const r=await fetch
   }
  }
  await page.keyboard.press('Meta+A');await page.keyboard.press('Backspace');assert.equal(await codeInput.inputValue(),'');
+ assert.equal(await page.getByRole('button',{name:'粘贴配对码'}).count(),0);
  await page.screenshot({path:path.join(out,'implemented-web-code.png')});
+ await codeInput.fill('0123');
+ const permission=page.getByRole('switch',{name:'允许对方操控本机'});
+ await permission.focus();await page.keyboard.press('Space');assert.equal(await permission.isChecked(),true);
  await page.getByRole('button',{name:'通过 SSH 连接',exact:true}).click();await page.getByLabel('SSH 主机',{exact:true}).fill('user@server');await page.screenshot({path:path.join(out,'implemented-web-ssh.png')});await page.getByRole('button',{name:'使用配对码'}).click();
+ await page.waitForFunction(()=>document.activeElement?.classList.contains('remote-code-input'));
+ assert.equal(await codeInput.inputValue(),'0123');assert.equal(await permission.isChecked(),true);
  await page.keyboard.press('Escape');await page.getByRole('dialog').waitFor({state:'hidden'});await page.waitForFunction(()=>document.activeElement?.textContent?.trim()==='添加设备');await add.click();
  const code=await api(target,'/v1/pairing/code',{});await page.getByLabel('配对码',{exact:true}).fill(code.code.slice(0,4)+'-'+code.code.slice(4));
  await page.getByRole('dialog').waitFor({state:'hidden',timeout:45000});await page.locator('.device-node[aria-pressed=true]').filter({hasText:'Studio Mac'}).waitFor();const remoteInfo=await api(controller,'/v1/peers');const pairedId=remoteInfo.peers.find(p=>p.name==='Studio Mac').host_id;const hardware=await api(controller,'/v1/hosts/'+pairedId+'/device/info');assert.equal(hardware.kind,hostInfo.kind);await page.locator('.device-projects').getByRole('button',{name:/Cala Remote/}).waitFor();const projectRow=await page.locator('.device-projects .settings-project-item').first().boundingBox();assert.ok(projectRow.height>=56&&projectRow.height<=64);await page.screenshot({path:path.join(out,'implemented-web-projects.png')});
@@ -72,7 +78,7 @@ async function api(base,route,body,method=body?'POST':'GET'){const r=await fetch
  assert.ok(Math.abs(revokeRightInset)<1,'Revoke access aligns with the detail header edge');
  await inbound.screenshot({path:path.join(out,'incoming-map.png')});
  const other=await start('家里的电脑 · 一个用于验证换行的长设备名称',43943);await api(other,'/v1/pairing/endpoints',{local_url:other},'PUT');const otherCode=await api(other,'/v1/pairing/code',{});assert.equal((await api(target,'/v1/peers')).peers.length,0);
- await add.click();await page.getByRole('checkbox',{name:'允许对方操控本机'}).check();await page.getByLabel('配对码',{exact:true}).fill(otherCode.code);await page.getByRole('dialog').waitFor({state:'hidden',timeout:45000});
+ await add.click();await page.getByRole('switch',{name:'允许对方操控本机'}).click();await page.getByLabel('配对码',{exact:true}).fill(otherCode.code);await page.getByRole('dialog').waitFor({state:'hidden',timeout:45000});
  const reverse=(await api(other,'/v1/peers')).peers.find(p=>p.name==='Controller');assert.ok(reverse);
  assert.equal((await api(other,'/v1/hosts/'+reverse.host_id+'/device/info')).kind,hostInfo.kind);
  const grant=(await api(controller,'/v1/devices')).devices.find(d=>d.name==='家里的电脑 · 一个用于验证换行的长设备名称');assert.ok(grant);
@@ -99,18 +105,9 @@ async function api(base,route,body,method=body?'POST':'GET'){const r=await fetch
  const browserCode=await api(target,'/v1/pairing/code',{});const client=await browser.newPage();await client.goto(target+'/mobile');await client.getByLabel(/^(Pairing code|配对码)$/).fill(browserCode.code);await client.getByRole('button',{name:/^(Pair|配对)$/}).click();await client.getByRole('heading',{name:/^(Pair device|配对设备)$/}).waitFor({state:'hidden',timeout:45000});await client.close();
  const win=await desktop(target,'target-ui');await win.getByRole('button',{name:'用户设置',exact:true}).click();await win.getByRole('button',{name:'设备',exact:true}).click();await win.getByRole('button',{name:'允许其他设备连接',exact:true}).click();await win.getByRole('button',{name:'复制配对码',exact:true}).waitFor({timeout:45000});await win.getByRole('button',{name:'复制配对码'}).click();await win.getByRole('button',{name:'已复制'}).waitFor();await win.getByRole('button',{name:'取消配对',exact:true}).click();await win.getByRole('dialog').waitFor({state:'hidden',timeout:45000});assert.equal((await api(target,'/v1/pairing/code')).state,'inactive');
  await win.getByRole('button',{name:'添加设备',exact:true}).click();await win.screenshot({path:path.join(out,'implemented-desktop-code.png')});await win.getByLabel('配对码',{exact:true}).fill('00000000');await win.getByRole('alert').waitFor({timeout:45000});assert.ok(await win.getByRole('alert').innerText());await win.screenshot({path:path.join(out,'implemented-desktop-error.png')});await win.keyboard.press('Escape');const desktopCode=await api(controller,'/v1/pairing/code',{});await win.getByRole('button',{name:'添加设备',exact:true}).click();await win.getByLabel('配对码',{exact:true}).fill(desktopCode.code);await win.getByRole('dialog').waitFor({state:'hidden',timeout:45000});await win.locator('.device-node[aria-pressed=true]').filter({hasText:'Controller'}).waitFor();await win.getByRole('button',{name:'打开远程文件夹',exact:true}).waitFor();await win.screenshot({path:path.join(out,'implemented-desktop-map.png')});
- // First-run Remote uses the same real dialog and can skip local tool setup.
- const fresh=await desktop(controller,'setup-ui',false);await fresh.getByRole('button',{name:'连接远程电脑',exact:true}).click();await fresh.getByRole('dialog',{name:'添加设备'}).waitFor();await fresh.screenshot({path:path.join(out,'implemented-first-run.png')});
- await apps.at(-1).evaluate(()=>{
-   const fetchOriginal=globalThis.fetch;
-   globalThis.fetch=function(url,init){
-     if(String(url).includes('/v1/hosts/')&&String(url).endsWith('/snapshot')){
-       globalThis.fetch=fetchOriginal;
-       throw new Error('Fixture project list unavailable');
-     }
-     return fetchOriginal.call(this,url,init);
-   };
- });
- const firstCode=await api(target,'/v1/pairing/code',{});await fresh.getByLabel('配对码',{exact:true}).fill(firstCode.code);await fresh.getByRole('alert').waitFor();await fresh.getByRole('button',{name:'重试',exact:true}).click();await fresh.getByRole('button',{name:/Cala Remote/}).waitFor({timeout:45000});await fresh.getByRole('button',{name:/Cala Remote/}).click();await fresh.getByRole('dialog').waitFor({state:'hidden'});await fresh.getByRole('button',{name:'用户设置',exact:true}).waitFor();assert.ok(fs.existsSync(path.join(dir,'setup-ui','setup-complete-v1')));
+ const fresh=await desktop(controller,'setup-ui',false);
+ await fresh.locator('.setup-main .setup-primary').waitFor();
+ assert.equal(await fresh.getByRole('button',{name:'连接远程电脑'}).count(),0);
+ await fresh.screenshot({path:path.join(out,'implemented-first-run.png')});
  assert.deepEqual(errors,[]);console.log('PASS real Web + Electron: short-code connect, project navigation, browser claim, target generation/cancellation, expired code, keyboard focus. Screenshots: '+out);
 }finally{await Promise.all(apps.map(app=>app.close()));await browser?.close();for(const child of children)child.kill('SIGTERM')}})().catch(e=>{console.error(e);process.exitCode=1});

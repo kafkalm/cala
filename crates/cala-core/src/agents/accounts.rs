@@ -1,20 +1,5 @@
 use crate::{agents::AgentKind, App};
 
-pub(crate) fn home(app: &App, id: &str) -> Option<String> {
-    (id != "default").then(|| {
-        app.data
-            .join("codex-accounts")
-            .join(id)
-            .to_string_lossy()
-            .into_owned()
-    })
-}
-pub(crate) fn profile_env(app: &App, id: &str) -> Vec<(String, String)> {
-    home(app, id)
-        .map(|path| vec![("CODEX_HOME".into(), path)])
-        .unwrap_or_default()
-}
-
 pub(crate) async fn fallback(
     app: &App,
     task: &crate::task::Task,
@@ -96,8 +81,7 @@ pub(crate) async fn native_status(
     let mut cmd = (source.command)(app, id, false);
     cmd.envs((source.env)(app, id)).kill_on_drop(true);
     let output = tokio::time::timeout(std::time::Duration::from_secs(8), cmd.output()).await??;
-    let ready = (source.signed_in)(&output)?;
-    Ok(serde_json::json!({"ready":ready}))
+    (source.status)(&output)
 }
 pub(crate) async fn catalog(
     app: &App,
@@ -113,13 +97,7 @@ pub(crate) async fn catalog(
     }
     let env = (source.env)(app, account);
     let kind = source.native;
-    let query = super::models::list_with_env(
-        kind,
-        &app.codex,
-        &app.data,
-        &env,
-        source.catalog_checks_login,
-    );
+    let query = super::models::list_with_env(kind, &app.data, &env, source.catalog_checks_login);
     let value = tokio::time::timeout(std::time::Duration::from_secs(10), query).await??;
     anyhow::ensure!(
         value["models"].as_array().is_some_and(

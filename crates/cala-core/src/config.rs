@@ -65,10 +65,8 @@ pub async fn load() -> Result<(Arc<App>, std::fs::File)> {
         data,
         token,
         provider_usage: Default::default(),
-        claude_quota: Default::default(),
         agent_installs: Default::default(),
-        codex_logins: Default::default(),
-        codex: std::env::var("CALA_CODEX_BIN").unwrap_or_else(|_| "codex".into()),
+        subscription_logins: Default::default(),
         timeout: std::env::var("CALA_RUN_TIMEOUT_SECS")
             .unwrap_or_else(|_| "1800".into())
             .parse()?,

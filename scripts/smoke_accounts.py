@@ -23,7 +23,7 @@ def check(root):
     (data/'opencode/auth.json').write_text('{"opencode-go":{"type":"api","key":"retired-fixture"}}')
     core.env['XDG_DATA_HOME'] = str(data)
     opencode = root/'opencode-v2'
-    opencode.write_text('#!/bin/sh\n[ "$1" = "--version" ] && echo 2.0.0\n')
+    opencode.write_text('#!/bin/sh\n[ "$1" = models ] && { echo opencode/test-model; exit 0; }\n[ "$1" = "--version" ] && echo 2.0.0\n')
     opencode.chmod(0o755)
     core.env['CALA_OPENCODE_BIN'] = str(opencode)
     agy = root/'agy'
@@ -38,13 +38,14 @@ def check(root):
             {'id':'weekly','window':'weekly','remaining_fraction':0.25},
             {'id':'unmetered','disabled':True,'remaining_fraction':1},
             {'id':'missing'}]}]}}}))
-    identity = root/'claude-test-account'
-    identity.write_text('first@example.invalid')
-    core.env['CALA_TEST_CLAUDE_IDENTITY'] = str(identity)
+    core.env['CLAUDE_CONFIG_DIR'] = str(system)
+    usage = system/'fixture-usage.json'
+    usage.write_text(json.dumps([{'type':'result','result':'Current session: 75% used'}]))
     core.env['CALA_CLAUDE_BIN'] = str(Path(__file__).resolve().parent/'fixtures/other_agent.py')
     core.start()
     try:
         api = core.request
+        assert api('/v1/agents/opencode/models')['models']==[{'id':'opencode/test-model','name':'opencode/test-model'}]
         accounts = []
         for name in ('A', 'B', 'C'):
             profile = api('/v1/providers', {'name':name,'kind':'subscription','agent':'codex'})
@@ -99,23 +100,25 @@ def check(root):
                 sleep(.05)
             raise AssertionError(value)
 
-        observe=api('/v1/tasks',{'topic_id':topic,'agent':'claude','title':'Quota','prompt':'quota-fixture'})['id']
-        api('/v1/tasks/'+observe+'/run',{})
-        wait(observe,'completed')
-        def claude_quota():
-            return next(p['quota'] for p in api('/v1/providers/usage')['providers'] if p['id']=='native-claude')
-        # A visible catalog change invalidates the whole snapshot, including Claude.
-        extra=api('/v1/providers', {'name':'Spare','kind':'api','source':'openai','api_key':'fixture'})
-        observed=claude_quota()
+        assert quota['native-claude']['windows'][0]['remaining_percent']==25
+        named=api('/v1/subscriptions/claude/accounts',{'name':'Work'})['id']
+        folder=root/'host'/'claude-accounts'/named
+        folder.mkdir(parents=True)
+        (folder/'fixture-usage.json').write_text(json.dumps([{'type':'result','result':'Current week (all models): 0% used'}]))
+        def settings_usage():
+            return {p['id']:p['quota'] for p in api('/v1/providers/usage?settings=true&refresh=true')['providers'] if p['kind']=='subscription'}
+        usage.unlink()
+        meters=settings_usage()
+        assert meters['native-claude']['status']=='unavailable'
+        assert meters['claude-account-'+named]['windows'][0]['remaining_percent']==100
+        assert 'native-agy' not in meters and calls.read_text().splitlines()==['query']
+        rows=api('/v1/subscriptions/claude/accounts')['accounts']
+        assert [row['id'] for row in rows if row.get('preferred')]==['claude-default']
+        api('/v1/subscriptions/claude/accounts/'+named,method='DELETE')
         unavailable=next(p['quota'] for p in api('/v1/providers/usage')['providers'] if p['id']=='native-agy')
         assert unavailable=={'status':'unavailable','observed_at_ms':None,'windows':[]}
         assert calls.read_text().splitlines()==['query','query']
-        assert observed['status']=='observed' and observed['windows'][0]['used_percent']==75,observed
-        identity.write_text('second@example.invalid')
-        assert claude_quota()==observed
-        api('/v1/providers/'+extra['id'],method='DELETE')
-        assert claude_quota()['status']=='unavailable'
-        print('PASS: Claude reports observed subscription meters only for the same logged-in identity')
+        print('PASS: Claude /usage is independent per profile before any session, and failed refresh clears the meter')
 
         fixed, automatic = task(False), task(True)
         for id in (fixed,automatic):

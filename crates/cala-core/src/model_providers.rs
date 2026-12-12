@@ -52,13 +52,12 @@ pub(crate) fn native(id: &str) -> bool {
 // Native Codex selections are historically represented by task_accounts.
 // A different harness must retain the explicit connection ID.
 pub(crate) fn stored_connection<'a>(id: &'a str, agent: &str) -> Option<&'a str> {
-    (pool_source(id).is_some()
-        || crate::subscriptions::pinned(id).is_some_and(|(s, _)| {
-            id.starts_with(s.account_prefix) && (agent != "codex" || codex_account(id).is_none())
-        })
-        || !native(id)
-        || (agent != "codex" && codex_account(id).is_some()))
-    .then_some(id)
+    if let Some((source, _)) = crate::subscriptions::pinned(id) {
+        return (source.native.name() != agent
+            || (!source.legacy_task_accounts && id.starts_with(source.account_prefix)))
+        .then_some(id);
+    }
+    (!id.starts_with("native-")).then_some(id)
 }
 /// Subscription source selection is independent from the transport.
 pub(crate) fn pool_source(id: &str) -> Option<&'static str> {
@@ -71,20 +70,6 @@ pub(crate) fn account_connection(source: &str, id: &str) -> String {
     crate::subscriptions::source(source)
         .expect("registered subscription source")
         .account_connection(id)
-}
-pub(crate) fn codex_account(id: &str) -> Option<&str> {
-    if id == "native-codex" {
-        Some("default")
-    } else {
-        id.strip_prefix("account-")
-    }
-}
-pub(crate) fn for_account(account: &str) -> String {
-    if account == "default" {
-        "native-codex".into()
-    } else {
-        format!("account-{account}")
-    }
 }
 pub(crate) fn compatible(id: &str, adapter: &str, agent: &str) -> bool {
     if let Some(s) =
@@ -107,10 +92,7 @@ pub(crate) fn endpoint(adapter: &str) -> Option<&'static str> {
     }
 }
 pub(crate) fn supports(adapter: &str, agent: &str) -> bool {
-    matches!(
-        (adapter, agent),
-        ("openrouter", "codex" | "claude") | ("openai", "codex") | ("anthropic", "claude")
-    )
+    AgentKind::parse(agent).is_ok_and(|kind| kind.adapter().api_sources.contains(&adapter))
 }
 fn connection_supports(c: &Connection, id: &str, agent: &str) -> Result<bool> {
     let (adapter, base): (String, String) = c
@@ -191,8 +173,8 @@ impl Service {
         args: &mut Vec<String>,
         env: &mut Vec<(String, String)>,
     ) -> Result<()> {
-        match agent {
-            AgentKind::Codex => {
+        match agent.protocol() {
+            crate::agents::stdio::Protocol::Codex => {
                 let base = serde_json::to_string(&self.base)?;
                 for option in [
                     "model_provider=\"cala_api\"".into(),
@@ -206,7 +188,7 @@ impl Service {
                 }
                 env.push(("CALA_MODEL_API_KEY".into(), self.key.clone()));
             }
-            AgentKind::Claude => {
+            crate::agents::stdio::Protocol::Claude => {
                 let router = self.adapter == "openrouter";
                 env.extend([
                     (

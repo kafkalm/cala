@@ -1,5 +1,6 @@
 //! Applied model settings reported by a native session. Keep opaque level IDs intact.
 use super::AgentKind;
+use crate::agents::stdio::Protocol;
 use serde_json::Value;
 
 pub(crate) fn label(v: &Value) -> Option<&str> {
@@ -25,15 +26,15 @@ pub(crate) fn update<'a>(
     turn: Option<&str>,
 ) -> Option<(Option<&'a str>, Option<&'a str>)> {
     let event = &p["event"];
-    match (provider, method) {
-        (AgentKind::Codex, "thread/settings/updated") => {
+    match (provider.protocol(), method) {
+        (Protocol::Codex, "thread/settings/updated") => {
             let settings = &p["threadSettings"];
             Some((label(&settings["model"]), label(&settings["effort"])))
         }
-        (AgentKind::Codex, "model/rerouted") if turn.is_some() && p["turnId"].as_str() == turn => {
+        (Protocol::Codex, "model/rerouted") if turn.is_some() && p["turnId"].as_str() == turn => {
             Some((Some(label(&p["toModel"])?), None))
         }
-        (AgentKind::Claude, "claude/event")
+        (Protocol::Claude, "claude/event")
             if event["type"] == "system"
                 && event["subtype"] == "init"
                 && event["parent_tool_use_id"].is_null()
@@ -41,7 +42,7 @@ pub(crate) fn update<'a>(
         {
             Some((label(&event["model"]), label(&event["effort"])))
         }
-        (AgentKind::OpenCode | AgentKind::Agy | AgentKind::Pi | AgentKind::Dsh, "acp/event")
+        (Protocol::Acp, "acp/event")
             if event["method"] == "session/update"
                 && event["params"]["update"]["sessionUpdate"] == "config_option_update" =>
         {

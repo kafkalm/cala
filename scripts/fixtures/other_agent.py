@@ -15,6 +15,11 @@ agent=os.path.basename(sys.argv[0])
 agy=agent=='agy'
 new_acp=agent in ('pi','dsh')
 args=sys.argv[1:]
+if args[:2]==['-p','/usage']:
+    assert '--no-session-persistence' in args and '--verbose' in args and '--strict-mcp-config' in args
+    usage=Path(os.environ.get('CLAUDE_CONFIG_DIR','/nonexistent'))/'fixture-usage.json'
+    if not usage.is_file():sys.exit(1)
+    print(usage.read_text());sys.exit()
 if args==['auth','login']:
     folder=Path(os.environ['CLAUDE_CONFIG_DIR']);folder.mkdir(parents=True,exist_ok=True);(folder/'fixture-auth').write_text('signed in');sys.exit(0)
 if args==['auth','status']:
@@ -26,17 +31,6 @@ if '--model' in args:
     model=args[i+1]
     del args[i:i+2]
 claude='--input-format' in args
-def fixture_account():
-    path=os.environ.get('CALA_TEST_CLAUDE_IDENTITY')
-    if not path:return {}
-    with open(path) as f:email=f.read().strip()
-    return {'account':{'subscriptionType':'Claude Max','email':email,'organization':'test-team','apiProvider':'firstParty'}}
-
-if claude and '--strict-mcp-config' in args and '--input-format' in args and os.environ.get('CALA_TEST_CLAUDE_IDENTITY'):
-    req=json.loads(input())
-    assert req['request']['subtype']=='initialize'
-    print(json.dumps({'type':'control_response','response':{'subtype':'success','request_id':req['request_id'],'response':fixture_account()}}),flush=True)
-    sys.exit()
 if claude and args == ['--print','--input-format','stream-json','--output-format','stream-json','--verbose']:
     req=json.loads(input())
     assert req['request']['subtype']=='initialize'
@@ -100,7 +94,7 @@ for line in sys.stdin:
     req=json.loads(line)
     method=req.get('method') if not claude else req.get('request',{}).get('subtype')
     if method=='initialize':
-        if claude:reply(req,{'commands':[{'name':'compact'}],**fixture_account()})
+        if claude:reply(req,{'commands':[{'name':'compact'}]})
         else:
             assert req['params']['protocolVersion']==1
             reply(req,{'protocolVersion':1,'agentCapabilities':{'promptCapabilities':{'image':args==['acp'] or new_acp},'sessionCapabilities':{'resume':{}} if agy or new_acp else {},'loadSession':not (agy or new_acp) and os.environ.get('CALA_TEST_NO_LOAD')!='1'},'authMethods':[]})
@@ -168,8 +162,6 @@ for line in sys.stdin:
         if prompt.endswith('Current request:\nreview handoff fixture'):
             assert '"text":"approve"' in prompt and 'read_session_history' in prompt
             assert '--resume=' not in ' '.join(args)
-        if claude and prompt=='quota-fixture':
-            send({'type':'rate_limit_event','session_id':session,'rate_limit_info':{'status':'allowed_warning','rateLimitType':'five_hour','utilization':0.75,'resetsAt':int(time.time())+600}})
         if prompt=='crash':sys.exit(7)
         if prompt=='failed':finish(failed=True)
         elif prompt in ('approve','question'):

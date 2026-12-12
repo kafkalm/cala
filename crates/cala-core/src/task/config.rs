@@ -45,8 +45,14 @@ fn state(t: &Task, pending_switch: bool) -> Value {
         .unwrap_or_else(|| json!(Config::current(t)));
     let provider = selected["provider_id"].as_str();
     let account_fallback = provider.and_then(crate::subscriptions::pool).is_some()
-        || (selected["agent"] == "codex"
-            && provider.is_none_or(|id| crate::model_providers::codex_account(id).is_some()));
+        || selected["agent"]
+            .as_str()
+            .and_then(crate::subscriptions::legacy_source)
+            .is_some_and(|s| {
+                provider.is_none_or(|id| {
+                    crate::subscriptions::pinned(id).is_some_and(|(source, _)| source.id == s.id)
+                })
+            });
     json!({"selected":selected,"account_fallback":account_fallback,
         "effective":t.session.effective_config,"can_update":!pending_switch,
         "activation":"next_turn","pending":t.session.next_config.is_some() || t.session.effective_config.is_none()})
@@ -118,16 +124,21 @@ impl Repository<'_> {
         let current = Config::current(&t);
         let selected = if let Some(value) = t.session.next_config.as_ref() {
             serde_json::from_value(value.clone())?
-        } else if let Some(account) = t.session.next_account.as_ref().filter(|_| {
-            t.status == "completed"
-                && current.agent == "codex"
-                && current
-                    .provider_id
-                    .as_deref()
-                    .is_some_and(crate::model_providers::native)
-        }) {
+        } else if let Some((account, source)) = t
+            .session
+            .next_account
+            .as_ref()
+            .zip(crate::subscriptions::legacy_source(&current.agent))
+            .filter(|_| {
+                t.status == "completed"
+                    && current
+                        .provider_id
+                        .as_deref()
+                        .is_some_and(crate::model_providers::native)
+            })
+        {
             Config {
-                provider_id: Some(crate::model_providers::for_account(account)),
+                provider_id: Some(source.account_connection(account)),
                 ..current.clone()
             }
         } else {
@@ -137,7 +148,9 @@ impl Repository<'_> {
         let handoff = t.session.native_session_id.is_some()
             && (selected.agent != current.agent
                 || selected.provider_id != current.provider_id
-                || matches!(selected.agent.as_str(), "opencode" | "agy"));
+                || AgentKind::parse(&selected.agent)?
+                    .adapter()
+                    .handoff_on_model_change);
         let provider = selected.provider_id.as_deref().unwrap_or("");
         let account = crate::model_providers::account(provider);
         if handoff {

@@ -195,3 +195,17 @@ Devices reuses the approved settings list row for Git availability on the select
 2026-12-09 补充：按用户纠正，去掉插画不等于去掉码格。配对码恢复为 4 + 4 独立视觉码格，中间短横线；底层保留单一原生文本输入，支持前导零、整码粘贴、点击数字替换、退格、全选及八位自动连接。实际 Chrome / Electron 与 390px 窄窗复测通过，初始焦点与关闭归还不变。遵循 modern-web-guidance `sms-otp-form` 的 “Always use a single `<input>` element”，未引入 SMS 服务。
 
 设备关系图沿用已确认的[湖蓝光点动效稿](proposals/remote-flow/device-map-fiber.gif)。在线时五颗渐变光点沿授权方向移动，双向授权显示两束光。离线与减少动态效果下保留静态方向。
+
+## 2026-12-11 · 添加设备与订阅账号
+
+Setup 只配置本机。设置 → 设备 → [添加设备](proposals/device-accounts/device.png) 使用 4 + 4 码格，支持直接粘贴，填满自动连接。反向授权默认关闭。SSH 保留在底部，返回后保留输入和开关状态。
+
+[添加账号](proposals/device-accounts/desktopadd.png)时别名选填，按用户选择[添加后单独登录](proposals/device-accounts/desktopsaved.png)。自定义账号支持改名和[原地确认删除](proposals/device-accounts/desktopconfirm.png)。[等待授权](proposals/device-accounts/phonepending.png)时可以取消并重新登录。外部浏览器关闭标签页不会通知 CLI，Core 五分钟后停止未完成的等待。
+
+实测 Electron、Chrome Setup、浏览器设置页缩至 390px 深色。手机紧凑导航未提供模型设置直达入口。设备配对使用真实 Core 与 Cala Pair，登录等待和取消使用隔离 Core 与可控 CLI 进程验证。
+
+[Setup 首次配置](proposals/device-accounts/setup-first.png)与[多账号配置](proposals/device-accounts/setup-subscriptions.png)保留原有海湾背景、左侧步骤导航和底部操作区。仅在「账号与 API」内复用订阅组件。单个默认账号可直接登录。多账号可排序和自动切换，多个已登录账号只标记优先使用的一个。
+
+[已登录账号](proposals/device-accounts/quota.png)显示邮箱和套餐，Pro 为紫色，Plus 为蓝色。[多周期额度](proposals/device-accounts/quota-accounts.png)在桌面与账号同行，每个周期显示一行。[窄屏](proposals/device-accounts/quota-mobile.png)下额度排在账号下方。重置时间按本地区域显示。多账号和双周期截图使用隔离测试账号。[真实订阅实测](proposals/device-accounts/setup-live.png)已遮盖邮箱，ChatGPT 返回周额度，Claude Max 的 `/usage` 仅确认订阅，未返回额度。
+
+[账号与 API](proposals/device-accounts/setup-installed.png)。Setup 沿用原布局，按检测顺序显示已安装的 Agent。支持托管账号的来源显示订阅列表，其余来源通过「配置账号」打开执行设备上对应工具的授权流程。默认模型在设置中选择。API 选项取已安装 Agent 支持的并集。截图为隔离测试环境，额度为测试数据。

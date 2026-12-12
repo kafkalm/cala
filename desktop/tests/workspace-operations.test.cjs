@@ -27,3 +27,18 @@ test('Git version checks and updates target the selected execution device', asyn
   assert.ok(calls[1].url.endsWith('/v1/hosts/mini/git/update'));
   assert.equal(calls[1].method,'POST');
 });
+
+test('renaming and cancelling subscription login target the selected device and source',async()=>{
+ const {run,calls}=bridge();
+ const account={hostId:'mini',source:'claude',id:'work'};
+ await run('renameSubscriptionAccount',{...account,name:'Studio'});
+ await run('cancelSubscriptionLogin',account);
+ await run('removeSubscriptionAccount',account);
+ assert.equal(calls[0].method,'PATCH');
+ assert.ok(calls[0].url.endsWith('/hosts/mini/subscriptions/claude/accounts/work'));
+ assert.deepEqual(JSON.parse(calls[0].body),{name:'Studio'});
+ assert.equal(calls[2].method,'DELETE');
+ assert.ok(calls[2].url.endsWith('/hosts/mini/subscriptions/claude/accounts/work'));
+ assert.equal(calls[1].method,'DELETE');
+ assert.ok(calls[1].url.endsWith('/hosts/mini/subscriptions/claude/accounts/work/login'));
+});
