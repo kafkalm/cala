@@ -30,6 +30,13 @@ p=bindir/'opencode';p.write_text('#!/bin/sh\\necho fixture-1.0\\n');p.chmod(0o75
             try:req('/health');break
             except Exception:time.sleep(.1)
         first=req('/v1/agents/installations')['agents'];assert len(first)==6
+        by_id={row['id']:row for row in first}
+        native={p['id'] for p in req('/v1/providers')['providers'] if p.get('builtin') and 'login' in p['actions']}
+        assert native=={'native-agy','native-pi','native-opencode','native-dsh'},native
+        assert {id for id,row in by_id.items() if row['native_quota']}=={'agy','opencode'}
+        assert by_id['pi']['api_sources']==[]
+        assert set(by_id['claude']['api_sources'])=={'anthropic','openrouter'}
+        assert set(by_id['codex']['api_sources'])=={'openai','openrouter'}
         start=time.time();assert req('/v1/agents/opencode/install',{})['status']=='running';assert time.time()-start<2
         assert req('/v1/agents/opencode/install',{})['status']=='running'
         for _ in range(40):

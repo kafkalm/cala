@@ -67,10 +67,9 @@ pub(super) async fn set_config(
     ))
 }
 fn verify_account(app: &App, provider: Option<&str>, agent: &str) -> Result<(), ApiError> {
-    // Named Codex profiles require CLI credentials at selection time.
-    let Some(account) = provider
-        .and_then(crate::model_providers::codex_account)
-        .filter(|_| agent == "codex")
+    let Some((source, account)) = provider
+        .and_then(crate::subscriptions::pinned)
+        .filter(|(s, _)| s.native.name() == agent)
     else {
         return Ok(());
     };
@@ -85,10 +84,7 @@ fn verify_account(app: &App, provider: Option<&str>, agent: &str) -> Result<(), 
             |r| r.get(0),
         )
         .map_err(anyhow::Error::from)?;
-    if !exists
-        || crate::agents::accounts::home(app, account)
-            .is_some_and(|h| !std::path::Path::new(&h).join("auth.json").is_file())
-    {
+    if !exists || !(source.profile_ready)(app, account) {
         return Err(ApiError(
             StatusCode::BAD_REQUEST,
             "Unknown account or sign-in required".into(),
@@ -346,7 +342,7 @@ pub(super) async fn models(
     };
     let catalog = tokio::time::timeout(
         std::time::Duration::from_secs(10),
-        crate::agents::models::list_with_env(provider, &app.codex, &app.data, &env, false),
+        crate::agents::models::list_with_env(provider, &app.data, &env, false),
     )
     .await;
     let catalog = catalog

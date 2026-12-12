@@ -38,7 +38,7 @@ export function DevicesPage({api,appearance,openProject,spaceId}:{api:WorkspaceA
   const selected=relations.find(p=>p.host_id===hostId);
   return <div className="settings-page-content">
     <header className="settings-page-heading device-page-heading"><h1>{tr('Devices','设备')}</h1>{hostControls&&<div className="settings-row-actions"><button type="button" className="settings-button" disabled={busy} aria-label={tr('Refresh devices','刷新设备')} onClick={()=>setRevision(v=>v+1)}><RefreshCw size={16}/></button><button type="button" className="settings-button settings-primary" disabled={busy} onClick={()=>setPairing(v=>!v)}><Plus size={16}/>{tr('Add device','添加设备')}</button></div>}</header>
-    {pairing&&<RemoteConnect api={api} zh={zh} spaceId={spaceId} close={()=>setPairing(false)} connected={()=>setRevision(v=>v+1)} onPaired={peer=>{setPeers(rows=>[...rows.filter(row=>row.host_id!==peer.host_id),{...peer,state:'connecting'}]);setHostId(peer.host_id);setPairing(false)}} openProject={openProject}/>}
+    {pairing&&<RemoteConnect api={api} zh={zh} close={()=>setPairing(false)} connected={()=>setRevision(v=>v+1)} onPaired={peer=>{setPeers(rows=>[...rows.filter(row=>row.host_id!==peer.host_id),{...peer,state:'connecting'}]);setHostId(peer.host_id);setPairing(false)}}/>}
     {allow&&<Modal className="remote-connect" aria-label={tr('Allow other devices to connect','允许其他设备连接')} onClose={closeAllow}><DeviceInvite api={api} zh={zh} close={closeAllow}/></Modal>}
     {!hostControls&&<p>{tr('Manage pairing on the host computer.','请在主机上管理设备配对。')}</p>}
     <DeviceMap api={api} peers={relations} selected={hostId} select={setHostId} disabled={busy} zh={zh}/>

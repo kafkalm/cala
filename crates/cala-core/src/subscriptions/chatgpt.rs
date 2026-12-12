@@ -4,7 +4,13 @@ pub(super) const PROVIDER: Source = Source {
     pool: "chatgpt-pool",
     name: "ChatGPT",
     native: AgentKind::Codex,
-    env: crate::agents::accounts::profile_env,
+    env: profile_env,
+    legacy_task_accounts: true,
+    profile_ready: |app, id| {
+        home(app, id).is_none_or(|home| std::path::Path::new(&home).join("auth.json").is_file())
+    },
+    pool_env: |env| env.push(("CALA_NATIVE_SUBSCRIPTION".into(), "1".into())),
+    credential_file: "auth.json",
     profile_key: "CODEX_HOME",
     default_account: "default",
     legacy_default_connection: Some("native-codex"),
@@ -29,11 +35,8 @@ pub(super) const PROVIDER: Source = Source {
         )
     },
     catalog_checks_login: true,
-    command: |app, id, login| {
-        let mut cmd = tokio::process::Command::new(crate::agents::install::binary(
-            AgentKind::Codex,
-            &app.codex,
-        ));
+    command: |_, id, login| {
+        let mut cmd = tokio::process::Command::new(AgentKind::Codex.binary());
         if id != "default" {
             cmd.args(["-c", "cli_auth_credentials_store=\"file\""]);
         }
@@ -43,10 +46,26 @@ pub(super) const PROVIDER: Source = Source {
         }
         cmd
     },
-    signed_in: |o| {
-        Ok(o.status.success()
+    quota: |app, _, id| Box::pin(crate::agents::quota::codex_quota(app, id)),
+    status: |o| {
+        Ok(serde_json::json!({"ready":o.status.success()
             && String::from_utf8_lossy(&o.stderr)
                 .to_lowercase()
-                .contains("chatgpt"))
+                .contains("chatgpt")}))
     },
 };
+
+pub(crate) fn home(app: &App, id: &str) -> Option<String> {
+    (id != "default").then(|| {
+        app.data
+            .join("codex-accounts")
+            .join(id)
+            .to_string_lossy()
+            .into_owned()
+    })
+}
+pub(crate) fn profile_env(app: &App, id: &str) -> Vec<(String, String)> {
+    home(app, id)
+        .map(|path| vec![("CODEX_HOME".into(), path)])
+        .unwrap_or_default()
+}

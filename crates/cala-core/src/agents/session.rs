@@ -1,0 +1,138 @@
+use super::{Agent, Protocol, RpcRejected};
+use anyhow::{bail, Context, Result};
+use serde_json::{json, Value};
+
+impl Agent {
+    pub(crate) fn thread_id(&self) -> &str {
+        &self.thread
+    }
+    pub(crate) fn compaction_boundary(&self, frame: &Value) -> bool {
+        let p = &frame["params"];
+        frame["method"] == "claude/event"
+            && p["event"]["subtype"] == "compact_boundary"
+            && p["event"]["parent_tool_use_id"].is_null()
+            && p["event"]["agent_id"].is_null()
+    }
+
+    pub(crate) async fn open_thread(
+        &mut self,
+        mode: &str,
+        provider: Option<&str>,
+        model: Option<&str>,
+    ) -> Result<Value> {
+        let cwd = self.cwd.clone();
+        self.request("initialize",json!({"clientInfo":{"name":"cala","version":env!("CARGO_PKG_VERSION")},"capabilities":{"experimentalApi":true}})).await?;
+        self.send(json!({"method":"initialized"})).await?;
+
+        let (sandbox, policy, reviewer) = match mode {
+            "full_access" => ("danger-full-access", "never", "user"),
+            "approve_for_me" => ("workspace-write", "on-request", "auto_review"),
+            "ask_for_approval" => ("workspace-write", "on-request", "user"),
+            mode => bail!("Unknown permission mode: {mode}"),
+        };
+        let mut params = json!({"cwd":cwd,"sandbox":sandbox,"approvalPolicy":policy,"approvalsReviewer":reviewer});
+        if let Some(model) = model {
+            params["model"] = json!(model);
+        }
+        if self.kind.protocol() == Protocol::Codex {
+            let mut cursor = None::<String>;
+            let default_effort = loop {
+                let catalog = self.request("model/list", json!({"cursor":cursor})).await?;
+                if let Some(selected) = catalog["data"].as_array().and_then(|models| {
+                    models
+                        .iter()
+                        .find(|m| model.map_or(m["isDefault"] == true, |id| m["model"] == id))
+                }) {
+                    break selected["defaultReasoningEffort"]
+                        .as_str()
+                        .map(str::to_owned);
+                }
+                let Some(next) = catalog["nextCursor"].as_str() else {
+                    break None;
+                };
+                cursor = Some(next.to_owned());
+            };
+            let effort = self
+                .reasoning_effort
+                .as_deref()
+                .or(default_effort.as_deref());
+            if let Some(effort) = effort {
+                params["config"] = json!({"model_reasoning_effort":effort});
+            }
+        }
+        let method = if let Some(id) = provider {
+            params["threadId"] = json!(id);
+            "thread/resume"
+        } else {
+            "thread/start"
+        };
+        let result = self.request(method, params).await?;
+        let id = result["thread"]["id"]
+            .as_str()
+            .context("Missing provider thread ID")?;
+        anyhow::ensure!(
+            provider.is_none_or(|saved| saved == id),
+            "Provider resumed a different thread"
+        );
+        self.thread = id.to_owned();
+        if self.kind.protocol() == Protocol::Codex {
+            let actual = result["approvalsReviewer"].as_str();
+            anyhow::ensure!(
+                actual
+                    .is_none_or(|v| v == reviewer
+                        || (v == "guardian_subagent" && reviewer == "auto_review"))
+                    && (reviewer == "user" || actual.is_some()),
+                "Codex did not confirm the requested reviewer"
+            );
+            let expected = if sandbox == "danger-full-access" {
+                "dangerFullAccess"
+            } else {
+                "workspaceWrite"
+            };
+            let actual = result["sandbox"]["type"].as_str();
+            anyhow::ensure!(
+                actual.is_none_or(|v| v == expected)
+                    && (sandbox != "danger-full-access" || actual.is_some()),
+                "Codex did not confirm the requested sandbox"
+            );
+            anyhow::ensure!(
+                result.get("approvalPolicy").is_none_or(|v| v == policy),
+                "Codex changed approval policy"
+            );
+        }
+        Ok(result)
+    }
+    pub(crate) async fn inject_history(&mut self, guide: &str, records: &[Value]) -> Result<bool> {
+        if self.kind.protocol() == Protocol::Codex {
+            let mut items = vec![
+                json!({"type":"message","role":"user","content":[{"type":"input_text","text":guide}]}),
+            ];
+            for record in records {
+                let assistant = matches!(
+                    record["role"].as_str(),
+                    Some("assistant" | "assistant_delta")
+                );
+                let text = if assistant || record["role"] == "user" {
+                    record["text"].clone()
+                } else {
+                    json!(record.to_string())
+                };
+                items.push(json!({"type":"message","role":if assistant{"assistant"}else{"user"},"content":[{"type":if assistant{"output_text"}else{"input_text"},"text":text}]}));
+            }
+            match self
+                .request(
+                    "thread/inject_items",
+                    json!({"threadId":self.thread,"items":items}),
+                )
+                .await
+            {
+                Ok(_) => {
+                    return Ok(true);
+                }
+                Err(error) if error.downcast_ref::<RpcRejected>().is_some() => {}
+                Err(error) => return Err(error),
+            }
+        }
+        Ok(false)
+    }
+}

@@ -5,6 +5,10 @@ pub(super) const PROVIDER: Source = Source {
     name: "Claude",
     native: AgentKind::Claude,
     env,
+    legacy_task_accounts: false,
+    profile_ready: |_, _| true,
+    pool_env: |_| {},
+    credential_file: ".credentials.json",
     profile_key: "CLAUDE_CONFIG_DIR",
     default_account: "claude-default",
     legacy_default_connection: Some("native-claude"),
@@ -23,16 +27,19 @@ pub(super) const PROVIDER: Source = Source {
     },
     catalog_checks_login: false,
     command: |_, _, login| {
-        let mut cmd = tokio::process::Command::new(crate::agents::install::binary(
-            AgentKind::Claude,
-            "claude",
-        ));
+        let mut cmd = tokio::process::Command::new(AgentKind::Claude.binary());
         cmd.args(["auth", if login { "login" } else { "status" }]);
         cmd
     },
-    signed_in: |o| {
+    quota: |app, source, id| Box::pin(crate::agents::quota::claude_quota(app, source, id)),
+    status: |o| {
         let v: Value = serde_json::from_slice(&o.stdout)?;
-        Ok(o.status.success() && v["loggedIn"] == true && v["authMethod"] == "claude.ai")
+        let ready = o.status.success() && v["loggedIn"] == true && v["authMethod"] == "claude.ai";
+        Ok(if ready {
+            serde_json::json!({"ready":true,"email":v["email"],"plan":v["subscriptionType"]})
+        } else {
+            serde_json::json!({"ready":false})
+        })
     },
 };
 fn env(app: &App, id: &str) -> Vec<(String, String)> {

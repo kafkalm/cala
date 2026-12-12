@@ -21,6 +21,12 @@ Example task body:
 {"topic_id":"<topic-id>","title":"Investigate feedback","prompt":"Find the cause and propose a fix","agent":"claude"}
 ```
 
+## Adding an adapter
+
+Register the module in [agents/adapters/mod.rs](../crates/cala-core/src/agents/adapters/mod.rs). The adapter owns executable discovery metadata, installation and updates, permission modes, launch arguments, model discovery, API compatibility, metering and optional native quota. The first permission mode is the default. Reuse the ACP transport for ACP v1 clients.
+
+[Subscription sources](../crates/cala-core/src/subscriptions.rs) own managed profiles, identity, credentials, quota and failover. A CLI with its own login can expose models and quota without implementing managed accounts. Setup uses the installation report and provider catalog to decide which controls to show.
+
 ## Permissions
 
 Core maps the Session’s `permission_mode` to the selected Agent when starting its CLI. Query `GET /v1/agents` for the available modes.

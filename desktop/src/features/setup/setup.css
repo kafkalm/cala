@@ -53,10 +53,10 @@
 .setup-providers{--text-main:var(--su-ink);--text-secondary:var(--su-muted);--text-danger:#b25148;--seam:var(--su-line);--wordmark:var(--su-ink)}
 .setup-providers[hidden]{display:none}
 .setup-providers .settings-section{margin:24px 0 0}.setup-providers .settings-section-heading{flex-direction:row;align-items:center}.setup-providers .settings-list{background:transparent;box-shadow:none;border:0;padding:0;backdrop-filter:none}
-.setup-providers .settings-button{border-radius:7px;font-size:11px;min-height:32px;padding:6px 10px}.setup-providers .am-source-header{flex-wrap:wrap;gap:10px}.setup-providers .am-account{grid-template-columns:24px minmax(0,1fr);gap:12px}.setup-providers .am-account-auth{grid-column:2}.setup-providers .settings-field input{user-select:text}.setup-providers .settings-form{margin-bottom:24px}.setup-providers .am-add-account{flex-wrap:wrap}.setup-providers .am-add-account .settings-field{flex:1;min-width:160px}
+.setup-providers .settings-button{border-radius:7px;font-size:11px;min-height:32px;padding:6px 10px}.setup-providers .am-source-header{flex-wrap:wrap;gap:10px}.setup-providers .settings-field input{user-select:text}.setup-providers .settings-form{margin-bottom:24px}
 
 .setup-providers .settings-section-heading h3{display:block;font-size:13px;font-weight:600}
-.setup-providers .am-account{grid-template-columns:20px minmax(80px,1fr) auto}.setup-providers .am-account-auth{grid-column:3;max-width:330px}
+
 
 .setup-providers .settings-section-heading{justify-content:space-between}
 

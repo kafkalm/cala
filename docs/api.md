@@ -72,7 +72,7 @@ Project 默认 Agent 为 `codex`。新 Topic 默认请求 Worktree，无需开�
 
 创建 Project 时在 Git 可用的前提下自动准备 Git：普通目录执行 `git init`，无提交的仓库按现有 `.gitignore` 纳入文件并创建首次基线提交（空目录允许空提交，作者为 Cala）。不覆盖源文件，不自动推送；已有提交的仓库不自动暂存或提交任何修改。仓库子目录复用所属仓库，不嵌套初始化。运行时同样准备 Git，以覆盖旧项目和非界面创建入口；同一仓库的并发初始化串行执行。
 
-模型选择器请求目标执行机的模型接口。返回 `{"agent":"codex","status":"available","models":[{"id":"…","name":"…"}]}`。Codex 来自 app-server 的 model/list，Claude 来自 CLI initialize 的 models。OpenCode 和未返回目录的 Claude 版本返回 `status: "unsupported", models: []`。CLI 失败返回 503，超时返回 504。仅展示接口返回的选项，省略 model 即使用 CLI 默认值。
+模型选择器请求目标执行机的模型接口。返回 `{"agent":"codex","status":"available","models":[{"id":"…","name":"…"}]}`。Codex 来自 app-server 的 model/list，Claude 来自 CLI initialize 的 models。OpenCode 从 `opencode models` 读取完整的 provider/model 标识。未返回目录的 Claude 版本返回 `status: "unsupported", models: []`。CLI 失败返回 503，超时返回 504。仅展示接口返回的选项，省略 model 即使用 CLI 默认值。
 
 ## Commander and worker
 
@@ -534,6 +534,10 @@ The kind identifies the access path. A default login can exist before sign-in, a
 {"providers":[{"id":"native-codex","name":"Default login","kind":"subscription","builtin":true,"agents":["codex"],"actions":[]}]}
 ```
 
+Subscription settings use `/v1/subscriptions/{source}/accounts` for ChatGPT (`chatgpt`) and Claude (`claude`). When multiple accounts are signed in, only the first signed-in account in priority order has `preferred:true`. Match each `connection_id` to the provider usage row. The `name` in a POST is a local display alias. PATCH `/{id}` with `{"name":"Work"}` to rename a non-default profile and its model connection without changing its ID, priority or credentials. DELETE `/{id}` removes a named account and its model connection, stops any pending login and removes the managed credential file. Built-ins and accounts still in use return 409. CLI history is retained. POST `/{id}/login` launches the native CLI on that host. DELETE the same login endpoint to stop a pending attempt without signing out. The browser does not report tab closure to Core. Pending attempts expire after five minutes. Read `native.ready` to confirm authorization.
+
+For built-in providers that advertise native account setup, `POST /v1/providers/{id}/login` launches the adapter’s account tool in a terminal on the executor. `started` confirms launch only. If present, `interactive_command` tells the user what to type in that tool.
+
 Create a named Codex profile with `POST /v1/providers {"kind":"subscription","agent":"codex","name":"Work"}`. On the executor, `POST /v1/providers/{id}/login` starts its native login flow. An action advertises a management operation, not a login, entitlement or balance check. Default login uses the CLI environment on the executor. Account administration and quota fallback use the Codex account-policy endpoints separately.
 
 | Operation | Request |
@@ -563,16 +567,16 @@ OpenRouter's integration details are documented in the [Codex guide](https://ope
 
 #### Provider usage
 
-For a Settings usage view or the `cala provider usage` command, request `GET /v1/providers/usage` on demand. Use `cala --host HOST provider usage` or `GET /v1/hosts/{host_id}/providers/usage` for a paired executor. The result has `host_id` and a `providers` array with the same IDs, names and kinds as the picker. The executor caches the whole report in memory for 10 minutes after a refresh completes. Concurrent requests share a refresh. Changes to the provider list or its displayed metadata trigger an earlier refresh. External sign-in changes and new usage can take up to one cache interval to appear on the next read. Opening the picker alone does not refresh quotas. Query each executor whose providers you want to display. Two hosts using the same subscription share its provider-side quota.
+For a Settings usage view or the `cala provider usage` command, request `GET /v1/providers/usage` on demand. Use `cala --host HOST provider usage` or `GET /v1/hosts/{host_id}/providers/usage` for a paired executor. Settings requests use `?settings=true` to limit the read to ChatGPT and Claude accounts and API providers. Setup requests the full report when Antigravity or OpenCode is installed. Add `&refresh=true` to refresh immediately. The result has `host_id` and a `providers` array with the same IDs, names and kinds as the picker. The executor caches the whole report in memory for 10 minutes after a refresh completes. Concurrent requests share a refresh. Changes to the provider list or its displayed metadata trigger an earlier refresh. External sign-in changes and new usage can take up to one cache interval to appear on the next read. Opening the picker alone does not refresh quotas. Query each executor whose providers you want to display. Two hosts using the same subscription share its provider-side quota.
 
 - Subscription rows add `quota`. Each reported window has a label, a utilization percentage when provided, and an optional reset time (Unix milliseconds). Keep windows separate. A missing percentage is unknown.
-  `quota.status` is `available` for a live read, `observed` for the last matching subscription event, `unavailable` when there is no usable measurement, and `unsupported` when the adapter has no quota reader. `observed_at_ms` dates the reading. Windows carry `id`, `label`, `used_percent`, `window_minutes`, `resets_at_ms` and the optional provider-reported `status`.
+  `quota.status` is `available` for a live read, `unavailable` when there is no usable measurement, and `unsupported` when the adapter has no quota reader. `observed_at_ms` dates the reading. Windows carry `id`, `label`, `used_percent`, `remaining_percent`, `window_minutes`, `resets_at_ms` and the optional provider-reported `status`.
 - API rows add `usage`. Token counts and USD amounts cover Cala activity recorded on that executor. No API balance lookup is made. A known zero, a partially observed total and an unknown value have distinct representations.
 
 | Subscription | Coverage |
 |---|---|
 | Codex | Live App Server query using each default or named ChatGPT login. |
-| Claude Code | Most recent rate-limit event seen in this Core process, matched to the current subscription identity. A provider event may contain a status without a percentage. Expired windows are discarded. |
+| Claude Code | Core runs `claude -p /usage --output-format json --verbose` under each signed-in profile. Missing readings return `unavailable`. No session is required. |
 | Antigravity (`native-agy`) | Runs `agy usage --json` on the executor using its signed-in CLI. Each enabled, measured pool window reports its used percentage and reset time when known. An unavailable CLI, failed query, or empty reading returns `unavailable`. Uses the shared 10-minute cache. |
 | OpenCode Go | Live Go usage for an identifiable v1 file-based Go credential. A conflicting credential override makes the reading unavailable. The v2 credential store is unsupported. |
 
@@ -580,7 +584,7 @@ Example fields from two rows:
 
 ```json
 [
-  {"kind":"subscription","quota":{"status":"available","observed_at_ms":1796000000000,"windows":[{"id":"codex/primary","label":"Codex · primary","used_percent":23,"window_minutes":300,"resets_at_ms":1796003600000,"status":null}]}},
+  {"kind":"subscription","quota":{"status":"available","observed_at_ms":1796000000000,"windows":[{"id":"codex/primary","label":"Codex · primary","used_percent":23,"remaining_percent":77,"window_minutes":300,"resets_at_ms":1796003600000,"status":null}]}},
   {"kind":"api","usage":{"input_tokens":10000,"cached_input_tokens":2000,"output_tokens":3000,"total_tokens":13000,"complete":true,"cost_usd":0.024,"cost_complete":true,"cost_source":"estimated"}}
 ]
 ```
@@ -689,7 +693,9 @@ Settings → Agents & models uses one execution host for the whole page. These r
 
 Multi-component agents return a `components` map keyed by stable component IDs. Each entry can supply a display `name` and a `guide_url`. Version results reference the same IDs in `id`. The component whose ID matches the agent appears first. Pi exposes `components.pi` and `components["openma-pi-acp"]` with individual installation status, version and commands. Pass `{"component":"pi"}` or `{"component":"openma-pi-acp"}` to install or update just that package. An empty body object targets all missing packages for install or both packages for update. Version checks include installed components only and report lookup errors independently.
 
-Detection returns `agents:[{id,installed,path,version,error,installable,install_command,update_command,guide_url,operation}]`. Operation is null or has `status:running|complete|failed`, optional `stage:installing|updating`, and optional error. Detection failure differs from a missing executable. Installation jobs belong to the Host, survive closing the page, and stream process output to a host-local log. Duplicate starts while running return the existing operation. Host restart does not resume unfinished npm commands; detect again and retry. The host runs the reported official install command with the installer’s default destination. Existing private installations remain discoverable. DSH and platforms without automated installation expose the official guide. Native CLI detection does not establish sign-in or entitlement.
+Setup renders installed agents in detection order. Each row declares supported direct connections in `api_sources` and whether native quota lookup is implemented in `native_quota`. A native quota reader does not guarantee an authenticated account or available meters.
+
+Detection returns `agents:[{id,installed,path,version,error,installable,install_command,update_command,guide_url,api_sources,native_quota,operation}]`. Operation is null or has `status:running|complete|failed`, optional `stage:installing|updating`, and optional error. Detection failure differs from a missing executable. Installation jobs belong to the Host, survive closing the page, and stream process output to a host-local log. Duplicate starts while running return the existing operation. Host restart does not resume unfinished npm commands; detect again and retry. The host runs the reported official install command with the installer’s default destination. Existing private installations remain discoverable. DSH and platforms without automated installation expose the official guide. Native CLI detection does not establish sign-in or entitlement.
 
 `chatgpt-pool` and individual ChatGPT accounts work only with Codex. `claude-pool` and individual Claude accounts work only with Claude Code. Both use the CLI on the execution host.
 

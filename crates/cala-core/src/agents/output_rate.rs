@@ -1,5 +1,6 @@
 //! Turn-local measurement. Count only native output tokens and retain the denominator's meaning.
-use super::{AgentKind, ModelApiUsage};
+use super::{adapters::Meter as Measurement, AgentKind, ModelApiUsage};
+use crate::agents::stdio::Protocol;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::{
@@ -95,7 +96,7 @@ impl Meter {
         }
     }
     pub fn frame(&mut self, kind: AgentKind, method: &str, p: &Value) {
-        if kind == AgentKind::Codex && method == "thread/tokenUsage/updated" {
+        if kind.protocol() == Protocol::Codex && method == "thread/tokenUsage/updated" {
             let u = &p["tokenUsage"];
             if let (Some(total), Some(last)) = (
                 u["total"]["outputTokens"].as_u64(),
@@ -109,8 +110,8 @@ impl Meter {
             }
         }
         let tool =
-            match kind {
-                AgentKind::Codex if matches!(method, "item/started" | "item/completed") => {
+            match kind.protocol() {
+                Protocol::Codex if matches!(method, "item/started" | "item/completed") => {
                     let item = &p["item"];
                     match item["type"].as_str() {
                         Some(
@@ -125,9 +126,7 @@ impl Meter {
                         _ => None,
                     }
                 }
-                AgentKind::Agy | AgentKind::OpenCode | AgentKind::Pi | AgentKind::Dsh
-                    if method == "acp/event" =>
-                {
+                Protocol::Acp if method == "acp/event" => {
                     let u = &p["event"]["params"]["update"];
                     match u["sessionUpdate"].as_str() {
                         Some("tool_call" | "tool_call_update") => u["toolCallId"]
@@ -161,7 +160,7 @@ impl Meter {
             return None;
         }
         let elapsed = self.start.elapsed().checked_sub(self.paused)?.as_millis() as u64;
-        if kind == AgentKind::OpenCode {
+        if kind.adapter().meter == Some(Measurement::FinalStep) {
             let thread = thread.to_owned();
             let since = self.wall_ms;
             if let Ok(Some(sample)) =
@@ -173,12 +172,12 @@ impl Meter {
         if !self.blockers.is_empty() {
             return None;
         }
-        let output = match kind {
-            AgentKind::Codex if !self.counter_reset => {
+        let output = match kind.adapter().meter? {
+            Measurement::Cumulative if !self.counter_reset => {
                 self.codex_latest?.checked_sub(self.codex_base?)?
             }
-            AgentKind::Agy => turn["error"]["usage"]["outputTokens"].as_u64()?,
-            AgentKind::OpenCode => {
+            Measurement::Turn => turn["error"]["usage"]["outputTokens"].as_u64()?,
+            Measurement::FinalStep => {
                 let output = turn["error"]["usage"]["outputTokens"].as_u64()?;
                 if self.saw_tool {
                     // ACP returns only the final assistant step. Match it to the interval

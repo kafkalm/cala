@@ -1,5 +1,5 @@
 use super::*;
-use crate::agents::accounts::home;
+use crate::subscriptions::chatgpt::home;
 use rusqlite::{params, OptionalExtension};
 
 pub(super) async fn list(State(app): State<Arc<App>>) -> ApiResult {
@@ -9,7 +9,7 @@ pub(super) async fn list(State(app): State<Arc<App>>) -> ApiResult {
             "SELECT id,name FROM subscription_accounts WHERE source='chatgpt' ORDER BY priority,id",
         )
         .map_err(anyhow::Error::from)?;
-    let mut logins = app.codex_logins.lock().unwrap();
+    let mut logins = app.subscription_logins.lock().unwrap();
     let rows=stmt.query_map([],|r|{
         let id:String=r.get(0)?;
         let managed=home(&app,&id);
@@ -49,28 +49,7 @@ pub(super) async fn login(State(app): State<Arc<App>>, Path(id): Path<String>) -
             |r| r.get(0),
         )
         .map_err(anyhow::Error::from)?;
-    let dir = home(&app, &id).unwrap();
-    std::fs::create_dir_all(&dir).map_err(anyhow::Error::from)?;
-    let mut logins = app.codex_logins.lock().unwrap();
-    if let Some(child) = logins.get_mut(&id) {
-        if child.try_wait().map_err(anyhow::Error::from)?.is_none() {
-            return Ok(Json(json!({"started":true})));
-        }
-    }
-    let child = tokio::process::Command::new(crate::agents::install::binary(
-        crate::agents::AgentKind::Codex,
-        &app.codex,
-    ))
-    .env("CODEX_HOME", dir)
-    .args(["-c", "cli_auth_credentials_store=\"file\"", "login"])
-    .stdin(std::process::Stdio::null())
-    .stdout(std::process::Stdio::null())
-    .stderr(std::process::Stdio::null())
-    .kill_on_drop(true)
-    .spawn()
-    .map_err(anyhow::Error::from)?;
-    logins.insert(id, child);
-    Ok(Json(json!({"started":true})))
+    super::subscriptions::login(State(app), Path(("chatgpt".into(), id))).await
 }
 #[derive(Deserialize)]
 pub(super) struct Order {

@@ -3,7 +3,7 @@ use crate::{agents::AgentKind, App};
 use anyhow::Result;
 use serde_json::Value;
 
-mod chatgpt;
+pub(crate) mod chatgpt;
 mod claude;
 pub(crate) static SOURCES: &[Source] = &[chatgpt::PROVIDER, claude::PROVIDER];
 
@@ -14,10 +14,19 @@ pub(crate) struct Source {
     pub native: AgentKind,
     pub env: fn(&App, &str) -> Vec<(String, String)>,
     pub command: fn(&App, &str, bool) -> tokio::process::Command,
-    pub signed_in: fn(&std::process::Output) -> Result<bool>,
+    pub status: fn(&std::process::Output) -> Result<Value>,
+    pub quota: for<'a> fn(
+        &'a App,
+        &'a Source,
+        &'a str,
+    ) -> futures_util::future::BoxFuture<'a, Result<Value>>,
     pub quota_frame: fn(&Value) -> (bool, Option<i64>),
     pub quota_error: fn(&Value) -> bool,
+    pub pool_env: fn(&mut Vec<(String, String)>),
     pub catalog_checks_login: bool,
+    pub legacy_task_accounts: bool,
+    pub profile_ready: fn(&App, &str) -> bool,
+    pub credential_file: &'static str,
     pub profile_key: &'static str,
     pub default_account: &'static str,
     pub legacy_default_connection: Option<&'static str>,
@@ -32,6 +41,31 @@ impl Source {
         }
         format!("{}{account}", self.account_prefix)
     }
+}
+// Older tasks store an account column instead of a provider ID.
+pub(crate) fn legacy_source(agent: &str) -> Option<&'static Source> {
+    SOURCES
+        .iter()
+        .find(|s| s.legacy_task_accounts && s.native.name() == agent)
+}
+pub(crate) fn session_env(
+    app: &App,
+    kind: AgentKind,
+    connection: Option<&str>,
+    account: &str,
+) -> Vec<(String, String)> {
+    let Some(id) = connection else {
+        return Vec::new();
+    };
+    if let Some(source) = pool(id) {
+        let mut env = (source.env)(app, account);
+        (source.pool_env)(&mut env);
+        return env;
+    }
+    pinned(id)
+        .filter(|(s, _)| s.native == kind && (!id.starts_with("native-") || s.legacy_task_accounts))
+        .map(|(s, _)| (s.env)(app, account))
+        .unwrap_or_default()
 }
 pub(crate) fn pool(id: &str) -> Option<&'static Source> {
     SOURCES.iter().find(|s| s.pool == id)

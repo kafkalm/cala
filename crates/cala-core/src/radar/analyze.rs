@@ -44,16 +44,13 @@ async fn decide(
             .filter(|s| s.adapter == "openrouter")
             .map(|_| "openrouter/auto".to_owned())
     });
-    let env = if kind == AgentKind::Codex && service.is_none() {
-        crate::agents::accounts::profile_env(
-            app,
-            connection
-                .as_deref()
-                .and_then(crate::model_providers::codex_account)
-                .unwrap_or(&account),
-        )
+    let env = if let Some(id) = connection.as_deref() {
+        let selected = crate::model_providers::account(id).unwrap_or(&account);
+        crate::subscriptions::session_env(app, kind, Some(id), selected)
     } else {
-        vec![]
+        crate::subscriptions::legacy_source(kind.name())
+            .map(|s| (s.env)(app, &account))
+            .unwrap_or_default()
     };
     let dir = app.data.join("radar-analysis");
     std::fs::create_dir_all(&dir)?;
@@ -61,7 +58,6 @@ async fn decide(
     let mut agent = Agent::spawn(
         kind,
         kind.default_mode(),
-        &app.codex,
         cwd,
         None,
         model.as_deref(),

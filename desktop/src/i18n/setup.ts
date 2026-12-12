@@ -4,7 +4,7 @@ const translations:Partial<Record<Locale,Record<string,string>>>= {
   "zh-TW": {
     "Finish in the system window, then check again.": "請在系統視窗完成操作，然後重新偵測。",
     "Tools & agents": "工具與 Agent",
-    "Model sources": "模型來源",
+    "Accounts & API": "帳號與 API",
     "Desktop permissions": "桌面權限",
     "Set up your workspace": "設定工作區",
     "Setup progress": "設定進度",
@@ -41,7 +41,7 @@ const translations:Partial<Record<Locale,Record<string,string>>>= {
   "ko": {
     "Finish in the system window, then check again.": "시스템 창에서 작업을 완료한 후 다시 확인하세요.",
     "Tools & agents": "도구 및 Agent",
-    "Model sources": "모델 소스",
+    "Accounts & API": "계정 및 API",
     "Desktop permissions": "데스크톱 권한",
     "Set up your workspace": "작업 공간 설정",
     "Setup progress": "설정 진행 상황",
@@ -78,7 +78,7 @@ const translations:Partial<Record<Locale,Record<string,string>>>= {
   "ja": {
     "Finish in the system window, then check again.": "システムのウィンドウで操作を完了し、再確認してください。",
     "Tools & agents": "ツールと Agent",
-    "Model sources": "モデルの提供元",
+    "Accounts & API": "アカウントと API",
     "Desktop permissions": "デスクトップの権限",
     "Set up your workspace": "ワークスペースの設定",
     "Setup progress": "設定の進捗",
@@ -115,7 +115,7 @@ const translations:Partial<Record<Locale,Record<string,string>>>= {
   "es": {
     "Finish in the system window, then check again.": "Completa la operación en la ventana del sistema y vuelve a comprobar.",
     "Tools & agents": "Herramientas y Agent",
-    "Model sources": "Fuentes de modelos",
+    "Accounts & API": "Cuentas y API",
     "Desktop permissions": "Permisos de escritorio",
     "Set up your workspace": "Configura tu espacio de trabajo",
     "Setup progress": "Progreso de configuración",
@@ -152,7 +152,7 @@ const translations:Partial<Record<Locale,Record<string,string>>>= {
   "fr": {
     "Finish in the system window, then check again.": "Terminez dans la fenêtre du système, puis vérifiez à nouveau.",
     "Tools & agents": "Outils et Agent",
-    "Model sources": "Sources des modèles",
+    "Accounts & API": "Comptes et API",
     "Desktop permissions": "Autorisations du bureau",
     "Set up your workspace": "Configurez votre espace de travail",
     "Setup progress": "Progression de la configuration",

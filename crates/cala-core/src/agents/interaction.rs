@@ -192,3 +192,16 @@ mod tests {
         }
     }
 }
+
+pub(crate) fn supported(method: &str) -> bool {
+    matches!(
+        method,
+        "item/commandExecution/requestApproval"
+            | "item/fileChange/requestApproval"
+            | "item/permissions/requestApproval"
+            | "item/tool/requestUserInput"
+            | "claude/requestApproval"
+            | "claude/question"
+            | "acp/requestApproval"
+    )
+}

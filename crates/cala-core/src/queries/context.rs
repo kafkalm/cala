@@ -1,4 +1,5 @@
 //! Latest context measurement of the Task's bound native conversation.
+use crate::agents::stdio::Protocol;
 use crate::{agents::AgentKind, sqlite::Db, task::repository::Repository};
 use anyhow::Result;
 use rusqlite::params;
@@ -73,8 +74,8 @@ impl Context {
                 data.get("calaOutputRate").unwrap_or(&p["turn"]["error"]),
             );
         }
-        match (agent, method) {
-            (AgentKind::Codex, "thread/tokenUsage/updated")
+        match (agent.protocol(), method) {
+            (Protocol::Codex, "thread/tokenUsage/updated")
                 if self.turn.as_deref().is_none_or(|id| p["turnId"] == id) =>
             {
                 let usage = &p["tokenUsage"];
@@ -84,11 +85,11 @@ impl Context {
                     claude_message: None,
                 });
             }
-            (AgentKind::Codex, "thread/compacted") => self.sample = None,
-            (AgentKind::Codex, "item/completed") if p["item"]["type"] == "contextCompaction" => {
+            (Protocol::Codex, "thread/compacted") => self.sample = None,
+            (Protocol::Codex, "item/completed") if p["item"]["type"] == "contextCompaction" => {
                 self.sample = None
             }
-            (AgentKind::Claude, "claude/event") => {
+            (Protocol::Claude, "claude/event") => {
                 let event = &p["event"];
                 if !event["parent_tool_use_id"].is_null() || !event["agent_id"].is_null() {
                     return;
@@ -120,7 +121,7 @@ impl Context {
                     });
                 }
             }
-            (AgentKind::Claude, "turn/completed") => {
+            (Protocol::Claude, "turn/completed") => {
                 let result = &p["turn"]["error"];
                 if let Some(s) = &mut self.sample {
                     if let Some((model, turn)) = &s.claude_message {
@@ -130,10 +131,7 @@ impl Context {
                     }
                 }
             }
-            (
-                AgentKind::OpenCode | AgentKind::Agy | AgentKind::Pi | AgentKind::Dsh,
-                "acp/event",
-            ) => {
+            (Protocol::Acp, "acp/event") => {
                 let event = &p["event"];
                 let update = &event["params"]["update"];
                 if event["method"] == "session/update" && update["sessionUpdate"] == "usage_update"
@@ -154,7 +152,11 @@ impl Context {
 
 fn remaining_percent(agent: AgentKind, used: u64, limit: u64) -> u64 {
     // Codex TUI measures both the window and its occupancy above a 12k baseline.
-    let baseline = if agent == AgentKind::Codex { 12_000 } else { 0 };
+    let baseline = if agent.protocol() == Protocol::Codex {
+        12_000
+    } else {
+        0
+    };
     let window = limit.saturating_sub(baseline);
     if window == 0 {
         return 0;

@@ -285,7 +285,6 @@ function Board({space,spaces,select,reload}:{space:Space;spaces:Space[];select:(
     quickSubmission.current=null;
     finishTopicCreation(result,hostId);
   }
-  useEffect(()=>{const saved=sessionStorage.getItem('cala.openRemoteProject');if(!saved)return;const {host,project}=JSON.parse(saved);sessionStorage.removeItem('cala.openRemoteProject');showProject(workspaceKey(host,project.id));},[]);
   function showProject(id:string){returnScroll.current=[];returnFocus.current=null;setMobileProject(id);setMobileTab('projects');setScope(id);setTopic('');setActiveTask('');setView(current=>current==='ARCHIVED'||current==='TOKEN_STATISTICS'?current:'KANBAN');}
   async function addProject(p:NamedProject){
     const saved=await host<Named>('project',{

@@ -8,53 +8,25 @@ use std::{collections::HashSet, path::Path};
 
 pub(crate) async fn list_with_env(
     provider: AgentKind,
-    codex: &str,
     dir: &Path,
     env: &[(String, String)],
     subscription_only: bool,
 ) -> Result<Value> {
     let unsupported = || json!({"agent":provider.name(),"status":"unsupported","models":[]});
-    let (bin, args, protocol) = match provider {
-        AgentKind::Codex => (
-            codex.to_owned(),
-            vec!["app-server", "--listen", "stdio://"],
-            Protocol::Codex,
-        ),
-        AgentKind::Claude => (
-            std::env::var("CALA_CLAUDE_BIN").unwrap_or_else(|_| "claude".into()),
-            vec![
-                "--print",
-                "--input-format",
-                "stream-json",
-                "--output-format",
-                "stream-json",
-                "--verbose",
-            ],
-            Protocol::Claude,
-        ),
-        AgentKind::Agy => (
-            std::env::var("CALA_AGY_BIN").unwrap_or_else(|_| "agy".into()),
-            vec!["acp"],
-            Protocol::Acp,
-        ),
-        AgentKind::Pi => (
-            std::env::var("CALA_PI_BIN").unwrap_or_else(|_| "openma-pi-acp".into()),
-            vec![],
-            Protocol::Acp,
-        ),
-        AgentKind::Dsh => (
-            std::env::var("CALA_DSH_BIN").unwrap_or_else(|_| "dsh".into()),
-            vec!["--profile", "acp"],
-            Protocol::Acp,
-        ),
-        _ => return Ok(unsupported()),
+    let bin = provider.binary();
+    let protocol = provider.protocol();
+    use super::adapters::Catalog;
+    let mut args = match provider.adapter().catalog {
+        Catalog::Rpc(args) => args.iter().map(|s| s.to_string()).collect::<Vec<_>>(),
+        Catalog::Command(query) => {
+            let models = query(&bin, dir).await?;
+            return Ok(json!({"agent":provider.name(),"status":"available","models":models}));
+        }
     };
-    let bin = super::install::binary(provider, &bin);
-    let mut args = args.into_iter().map(String::from).collect::<Vec<_>>();
-    if provider == AgentKind::Codex && env.iter().any(|(key, _)| key == "CODEX_HOME") {
+    if protocol == Protocol::Codex && env.iter().any(|(key, _)| key == "CODEX_HOME") {
         args.extend(["-c".into(), "cli_auth_credentials_store=\"file\"".into()]);
     }
-    if subscription_only && provider == AgentKind::Codex {
+    if subscription_only && protocol == Protocol::Codex {
         args.extend(["-c".into(), "model_provider=\"openai\"".into()]);
     }
     let mut rpc = Rpc::spawn(
@@ -65,7 +37,7 @@ pub(crate) async fn list_with_env(
         protocol,
     )?;
     let mut models = Vec::new();
-    if provider == AgentKind::Codex {
+    if protocol == Protocol::Codex {
         rpc.request(
             "initialize",
             json!({"clientInfo":{"name":"cala","version":env!("CARGO_PKG_VERSION")}}),

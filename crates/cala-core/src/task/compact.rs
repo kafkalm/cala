@@ -34,7 +34,7 @@ pub(crate) fn record(c: &Connection, id: &str, operation: &Value) -> Result<()> 
 pub(crate) fn view(c: &Connection, id: &str, live: bool) -> Result<Value> {
     let task = Repository::task_on(c, id)?;
     let last = latest(c, id)?;
-    let supported = task.session.agent == "codex" || c.query_row(
+    let supported = crate::agents::AgentKind::parse(&task.session.agent)?.native_compact() || c.query_row(
         "SELECT CASE WHEN kind='session.ready' THEN payload->>'$.capabilities.manual_compact'
          ELSE EXISTS(SELECT 1 FROM json_each(payload,'$.params.event.params.update.availableCommands') WHERE value->>'$.name'='compact') END
          FROM events WHERE task_id=?1 AND (
