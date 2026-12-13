@@ -1,7 +1,7 @@
 import React from 'react';
 import {ProjectSetup} from './ProjectSetup';
 import {Collapsible} from '@base-ui/react/collapsible';
-import {LayoutGrid, ChevronDown, Plus, FolderOpen, Folder, PanelLeftOpen, PanelLeftClose} from 'lucide-react';
+import {LayoutGrid, ChevronDown, Plus, FolderOpen, Folder, FolderPlus, PanelLeftOpen, PanelLeftClose} from 'lucide-react';
 import { CreateNavigationDialog, useProjectOrganization, type Group } from './ProjectGroups';
 import type { Project, NamedProject } from './project';
 import type { Appearance } from '../../useAppearance';
@@ -184,17 +184,14 @@ export function ProjectNavigation({ openUserSettings,openProjectSettings,openPro
         {!iconRail && <><span className="project-name">{t('allProjects')}</span><span className="project-count">{total}</span></>}
       </button>
       {!groupOf(inspiration.id) && projectItem(inspiration)}
-      {organization.groups.map(projectGroup)}
-      {!iconRail && <>
-        <button type="button" aria-haspopup="dialog" className="project-row project-group-add" onClick={() => setCreateFor('')}>
-          <span className="project-symbol"><Plus size={16}/></span>{t('newProjectGroup')}
+      {!iconRail && <div className="project-create-actions" role="group" aria-label={t('projects')}>
+        <button type="button" aria-haspopup="dialog" className="settings-button new-project-pill" onClick={() => setCreatingProject(true)}>
+          <Plus size={15} aria-hidden="true"/>{t('newProject')}
         </button>
-        <div className="project-section-heading">
-          <span>{t('projects')}</span>
-          <button type="button" aria-label={t('newProject')} title={t('newProject')} aria-haspopup="dialog"
-            className="new-project-pill" onClick={() => setCreatingProject(true)}><Plus size={16}/></button>
-        </div>
-      </>}
+        <button type="button" aria-haspopup="dialog" className="settings-button project-group-add" onClick={() => setCreateFor('')}
+          aria-label={t('newProjectGroup')} title={t('newProjectGroup')}><FolderPlus size={16} aria-hidden="true"/></button>
+      </div>}
+      {organization.groups.map(projectGroup)}
       {projects.filter(p => !groupOf(p.id)).map(projectItem)}
     </nav>
     {overlays}
