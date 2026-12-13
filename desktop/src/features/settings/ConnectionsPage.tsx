@@ -50,7 +50,7 @@ export function ConnectionsPage({api,appearance,connectFeishu}:{api:WorkspaceApi
       <ChoicePicker label={tr('Service','服务')} value={kind} onChange={setKind} items={[{value:'feishu',label:tr('Feishu','飞书'),icon:<ConnectionIcon kind="feishu"/>},{value:'slack',label:'Slack',icon:<ConnectionIcon kind="slack"/>}]}/>
       <label className="settings-field">{tr('Name','名称')}<input name="name" required maxLength={80} autoFocus/></label>
       {kind==='slack'&&([['app_token','App token'],['bot_token','Bot token'],['owner_id','Member ID']] as const).map(([key,label])=><label className="settings-field" key={key}>{label}<input name={key} type={key==='owner_id'?'text':'password'} required spellCheck={false} autoComplete="off"/></label>)}
-      <div className="settings-row-actions"><button className="settings-button" type="button" onClick={()=>setAdding(false)}>{tr('Cancel','取消')}</button><button className="settings-button settings-primary" type="submit" disabled={busy}>{tr('Connect','连接')}</button></div>
+      <div className="settings-row-actions"><button className="settings-button settings-cancel" type="button" onClick={()=>setAdding(false)}>{tr('Cancel','取消')}</button><button className="settings-button settings-primary" type="submit" disabled={busy}>{tr('Connect','连接')}</button></div>
     </form>}
     {loading&&<p role="status" className="settings-status">{tr('Loading…','加载中…')}</p>}
     {(['feishu','slack'] as const).map(service=><section className="settings-section" key={service}>

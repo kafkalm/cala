@@ -147,6 +147,13 @@ async function api(route,body,method=body?'POST':'GET'){const r=await fetch(base
  // A delayed, interrupted creation keeps its draft and cannot steal navigation.
  await page.locator('[data-project-nav="'+project.id+'"]:visible').first().click();
  const newTopic=page.locator('.board-new-topic');
+ const entryStyle=button=>{
+   const {backgroundColor,color,borderColor,borderRadius,height}=getComputedStyle(button);
+   return {backgroundColor,color,borderColor,borderRadius,height};
+ };
+ const newProject=page.locator('.new-project-pill');
+ assert.ok((await newProject.innerText()).trim(),'New project has a visible text label');
+ assert.deepEqual(await newProject.evaluate(entryStyle),await newTopic.evaluate(entryStyle));
  await page.locator('.board-overflow-trigger').press('Shift+Tab');
  assert.ok(await newTopic.evaluate(button=>{
    const css=getComputedStyle(button),edge=parseFloat(css.outlineWidth)+parseFloat(css.outlineOffset);

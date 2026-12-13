@@ -63,7 +63,9 @@
 .workspace-app {background-color:var(--canvas);color:var(--text-main)}
 .space-workspace[data-mobile=false] {
   --toolbar-height:60px;
-  --button-fill:color-mix(in oklab,var(--action-fill) 35%,var(--text-secondary));
+  --button-fill:#445666;
+  --button-surface:#fff;
+  --action-focus:#56788e;
   --control-surface:rgb(255 255 255 / 64%);
   --nav-group:rgb(41 85 107 / 5%);
   --nav-hover:rgb(32 74 89 / 6%);
@@ -98,7 +100,10 @@
   --edge:rgb(255 255 255 / 5%);
   --seam:rgb(222 228 248 / 12%);
   --action-fill:#a9b4fa;
-  --action-ink:#141932;
+  --action-ink:#161b25;
+  --button-fill:#c2c9d5;
+  --button-surface:#2b2c32;
+  --action-focus:#a7b5cb;
   --status-cyan:#aab6fe;
   --status-green:#83d4ac;
   --status-amber:#f4bc76;
@@ -158,7 +163,7 @@ pre, code, kbd, samp, .font-mono, .session-patch {font-family:ui-monospace,"SF M
 .workspace-header .command-trigger:focus-within {background:var(--card);border-color:var(--action-focus);box-shadow:0 0 0 3px var(--qt-accent-soft)}
 .workspace-header .command-trigger svg {color:var(--text-secondary)}
 .liquid-pane button {transition:background-color .16s,box-shadow .16s,transform .16s}
-.liquid-pane button:active {transform:scale(.985)}
+.liquid-pane button:active:where(:not(.settings-button)) {transform:scale(.985)}
 .workspace-body {
   --board-radius:18px;--board-gap:10px;--topic-radius:12px;--stage-inset:10px;
   --stage-radius:14px;
@@ -352,7 +357,7 @@ pre, code, kbd, samp, .font-mono, .session-patch {font-family:ui-monospace,"SF M
 .directory-row button {flex-shrink:0}
 .directory-row .directory-reset {margin-inline-start:0}
 .project-sheet footer {margin:0;border-top:1px solid var(--seam);gap:8px}
-.project-sheet footer button:first-child:where(:not(.settings-primary)) {border:1px solid var(--seam);background:var(--card)}
+[data-mobile=true] .project-sheet footer button:first-child:where(:not(.settings-primary)) {border:1px solid var(--seam);background:var(--card)}
 @media (prefers-reduced-transparency:reduce) {
   .project-editor.project-sheet {background-color:var(--card);backdrop-filter:none}
 }
@@ -607,7 +612,8 @@ pre, code, kbd, samp, .font-mono, .session-patch {font-family:ui-monospace,"SF M
 .project-sheet .sheet-dismiss {border:0;background:transparent;width:30px;height:30px}
 .project-sheet footer {padding:16px 24px}
 .project-sheet.topic-create-dialog footer {padding:16px 24px;background:transparent}
-.project-editor.topic-create-dialog footer button {min-width:96px}
+.project-editor.topic-create-dialog footer button,
+[data-mobile=false] .project-sheet footer .settings-primary {min-width:96px}
 [data-theme=dark] .base-dialog-backdrop {background:rgb(0 0 0 / 38%)}
 @media(prefers-reduced-transparency:reduce) {
   .project-editor.project-sheet {background:var(--card);backdrop-filter:none}

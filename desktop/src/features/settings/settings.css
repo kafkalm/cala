@@ -10,20 +10,36 @@
 
 
 /* Entry points open a view or a form. Reserve the stronger fill for committing an action. */
-[data-mobile=false] .settings-button:where(:not(.settings-primary,.settings-destructive)) {
-  background:var(--card);
+[data-mobile=false] :where(.project-create-actions,.settings-page-heading) .settings-button {
+  min-height:32px;
+  padding:6px 10px;
+  gap:6px;
+  font-size:var(--type-control);
+  font-weight:550;
+}
+[data-mobile=false] .settings-button:where(:not(.settings-primary,.settings-destructive,.settings-cancel)) {
+  background:var(--button-surface);
   color:var(--text-main);
   border-color:var(--seam);
   box-shadow:0 1px 2px var(--inset-shadow);
   &:where(:hover:not(:disabled),[aria-expanded=true]) {
-    background:color-mix(in srgb,var(--text-main) 6%,var(--card));
+    background:color-mix(in srgb,var(--text-main) 6%,var(--button-surface));
     border-color:color-mix(in srgb,var(--text-main) 19%,transparent);
   }
   &:where(:active:not(:disabled)) {
-    background:color-mix(in srgb,var(--text-main) 11%,var(--card));
+    background:color-mix(in srgb,var(--text-main) 11%,var(--button-surface));
     box-shadow:none;
   }
 }
+[data-mobile=false] .settings-cancel {
+  color:var(--text-secondary);
+  background:transparent;
+  border-color:transparent;
+  box-shadow:none;
+  &:enabled:hover {background:var(--nav-hover);color:var(--text-main)}
+  &:enabled:active {background:var(--nav-current)}
+}
+[data-mobile=false] .settings-primary {border-radius:8px}
 @media(prefers-reduced-motion:no-preference) {
   [data-mobile=false] :is(.settings-button,.settings-primary) {
     transition:background-color 120ms ease,border-color 120ms ease,box-shadow 120ms ease;
@@ -76,7 +92,6 @@ button:is(.settings-button,.settings-primary):focus-visible {outline:2px solid v
   .settings-content-inner:has(>.project-settings-page) {max-width:860px}
   .settings-page-heading {margin-bottom:22px}
   .settings-page-heading .settings-row-actions {gap:8px}
-  .settings-page-heading .settings-button {min-height:32px;padding:6px 10px;gap:6px;font-weight:550}
   .settings-page-heading .settings-refresh {width:32px;padding:0}
   .settings-section {margin-block:22px}
   .settings-list,.settings-project-list,.settings-theme,.settings-preferences>.settings-project-item {

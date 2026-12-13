@@ -68,7 +68,7 @@ function AgentRow({installation:a,components,revision,update,selection,api,hostI
  <div className="am-model"><AgentPicker value={draft} onChange={change} {...{api,hostId}} locale={zh?'zh-CN':'en'} agents={[a.id]} label={zh?'默认模型':'Default model'} hideAccess chooseProvider={false} disabled={busy}/></div></div>
  <div className="am-version-status">{components||<AgentUpdate api={api} hostId={hostId} revision={revision} agent={a} zh={zh} className="settings-button" onUpdate={update}/>}</div>
  {a.operation?.error&&<p className="settings-error" role="alert">{a.operation.error}</p>}
- {expanded&&<div className="am-agent-details"><div className="am-detail-line"><span className="am-muted">{a.version||'—'}</span><code title={a.path}>{a.path}</code></div><label className="settings-field">{zh?'可执行文件路径':'Executable path'}<input name="executable" spellCheck={false} value={path} onChange={e=>setPath(e.target.value)}/></label>{path!==savedPath&&<button type="button" className="settings-button" onClick={async()=>{setBusy(true);setError('');try{await api('agentExecutable',{hostId,agent:a.id,path});setSavedPath(path);setNotice(zh?'路径已保存，重新检测后生效':'Path saved; detect again to refresh')}catch(e){setError(String(e))}finally{setBusy(false)}}}>{zh?'保存路径':'Save path'}</button>}<footer><button type="button" className="settings-button" onClick={()=>{setDraft(saved);setPath(savedPath);setExpanded(false);setError('')}}>{zh?'取消':'Cancel'}</button><button type="submit" className="settings-button settings-primary" disabled={busy}>{zh?'保存默认':'Save default'}</button></footer></div>}
+ {expanded&&<div className="am-agent-details"><div className="am-detail-line"><span className="am-muted">{a.version||'—'}</span><code title={a.path}>{a.path}</code></div><label className="settings-field">{zh?'可执行文件路径':'Executable path'}<input name="executable" spellCheck={false} value={path} onChange={e=>setPath(e.target.value)}/></label>{path!==savedPath&&<button type="button" className="settings-button" onClick={async()=>{setBusy(true);setError('');try{await api('agentExecutable',{hostId,agent:a.id,path});setSavedPath(path);setNotice(zh?'路径已保存，重新检测后生效':'Path saved; detect again to refresh')}catch(e){setError(String(e))}finally{setBusy(false)}}}>{zh?'保存路径':'Save path'}</button>}<footer><button type="button" className="settings-button settings-cancel" onClick={()=>{setDraft(saved);setPath(savedPath);setExpanded(false);setError('')}}>{zh?'取消':'Cancel'}</button><button type="submit" className="settings-button settings-primary" disabled={busy}>{zh?'保存默认':'Save default'}</button></footer></div>}
  {error&&<p className="settings-error" role="alert">{error}</p>}{notice&&<span className="am-state" role="status">{notice}</span>}
  </form>;
 }
@@ -178,7 +178,7 @@ export function SubscriptionAccounts({api,hostId,zh,onChange,markDirty,provider,
  }
  const editor=<form className="am-add-account" aria-label={title+tr(' 账号别名',' account alias')} onSubmit={e=>{e.preventDefault();saveAlias()}}>
   <label className="am-alias"><Tag size={15}/><input autoFocus name="name" autoComplete="off" aria-label={tr('账号别名','Account alias')} placeholder={adding?tr('账号别名（选填）','Account alias (optional)'):tr('账号别名','Account alias')} disabled={busy} value={name} onChange={e=>setName(e.target.value)}/></label>
-  <div className="settings-row-actions"><button type="button" className="settings-button" disabled={busy} onClick={()=>finishEdit()}>{tr('取消','Cancel')}</button>
+  <div className="settings-row-actions"><button type="button" className="settings-button settings-cancel" disabled={busy} onClick={()=>finishEdit()}>{tr('取消','Cancel')}</button>
   <button type="submit" className="settings-button settings-primary" disabled={busy||(!adding&&(!name.trim()||name.trim()===original))}>{busy&&<LoaderCircle className="spin" size={14}/>}{adding?tr('添加','Add'):tr('保存','Save')}</button></div>
  </form>;
  const [dragged,setDragged]=useState(''),[over,setOver]=useState('');
@@ -221,7 +221,7 @@ export function SubscriptionAccounts({api,hostId,zh,onChange,markDirty,provider,
      </div>
      <div className="am-account-auth">
       {removing===a.id?<div className="settings-row-actions">
-       <button type="button" autoFocus className="settings-button" disabled={busy} onClick={()=>finishEdit()}>{tr('取消','Cancel')}</button>
+       <button type="button" autoFocus className="settings-button settings-cancel" disabled={busy} onClick={()=>finishEdit()}>{tr('取消','Cancel')}</button>
        <button type="button" className="settings-button settings-destructive" disabled={busy} onClick={()=>remove(a.id)}>{tr('删除','Delete')} · {label}</button>
       </div>:<div className="am-login">
        {!a.native.ready&&(pending||a.login==='failed')&&<span className="am-muted" role="status">{pending&&<LoaderCircle size={14} className="spin"/>}{pending?tr('等待授权','Awaiting approval'):tr('登录失败','Login failed')}</span>}
