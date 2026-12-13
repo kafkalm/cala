@@ -51,3 +51,25 @@ Duo 的网络实验切断 App 到执行机的实际 HTTP 路径。物理手机�
 - 桌面目录下执行 `./node_modules/.bin/electron tests/mobile-cache.electron.cjs`。实验在独立临时配置中运行并自行清理。
 - 运行 `CALA_CACHE_NETWORK_TEST=1 node ios/Scripts/run-ios-fixture.cjs`，独立 fixture Core 监听 `127.0.0.1:5168`，配对 local URL 指到 `http://127.0.0.1:5166`。启动 `node ios/Scripts/cache-network-proxy.cjs`。给 xcodebuild 传入 `CALA_UI_FIXTURE_ORIGIN=http://127.0.0.1:5166 CALA_CACHE_NETWORK_TEST=1`。
 - 用例 `testOfflineSessionRelaunch` 验证 Session、草稿与审批。用例 `testLongProjectListRetainsPositionOnReturn` 验证项目列表。在后一用例完成的设备上保留 App 数据，覆盖安装并设置 `TEST_RUNNER_CALA_CACHE_UPGRADE_TEST=1`，运行 `testOfflineAfterUpgrade`。
+
+## 2026-12-12 · 手机导航与项目切换
+
+本轮使用 iPhone Duo（iOS 27.2）和 iPhone 16 Pro（iOS 18.3）模拟器，连接独立测试 Core。真机观感仍待确认。
+
+- 按 [Apple 的 Duo 布局指引](https://developer.apple.com/design/human-interface-guidelines/designing-for-iphone-duo)在 Device Hub 展开、合拢并旋转。原生层读取系统给出的控件侧边和遮挡区。侧边可用时导航沿边排列，受遮挡时回到安全区。玻璃效果由共享页面绘制。
+- `testMobileProjectNavigation` 检查导航触控范围、项目切换与返回，保留列表、看板及菜单截图。`testLongProjectListRetainsPositionOnReturn` 在 110 个项目中验证当前菜单项可直接点击，返回原列表后行顶偏移不超过 2 pt。
+- `testFloatingGoToWithKeyboard` 使用屏幕键盘输入、清空、重新输入并打开新建表单，检查输入内容保留。WKWebView 可能整体上移页面，测量可见区域时需计入 `visualViewport.offsetTop`。
+
+浏览器按 [WebKit 公布的视口](https://webkit.org/blog/18486/webkit-features-for-safari-27-1/#viewport-sizes)覆盖内外屏、横竖屏和分屏，另测 320 px 窄屏。检查列表和看板末项、按钮间距、当前选项与返回位置。
+
+## 2026-12-13 · Duo 连续旋转
+
+- 浏览器连接独立 Core，检查[外屏竖向](../docs/design/proposals/duo-expanded/board-portrait.png)、[外屏横向](../docs/design/proposals/duo-expanded/board-landscape.png)、[展开宽屏](../docs/design/proposals/duo-expanded/board-wide.png)。看板根据扣除导航和安全区后的宽度展示一、二或三列。连续切换 16 次后仍选中「已完成」。50 个测试项目中，竖屏首项变为横屏右列后再转回，首项顶部保持在列表内 8 px。
+- 同一会话在两轮各 12 个视口中保持输入焦点、草稿和附件。工具区在宽屏与对话并排，窄屏单独显示。桌面与移动端的共享流程由 `scripts/workspace_journeys.cjs` 覆盖。
+- Duo 模拟器通过竖屏项目导航、看板滑动及项目切换。锁屏期间 XCTest 的方向变化没有改变 WebView 尺寸，原生连续旋转仍待验证。运行 `testMobileProjectNavigation` 时设置 `CALA_ROTATION_CHECK=1`，在 Device Hub 按日志提示交替转至横屏和竖屏两轮。用例检查实际宽高、当前阶段及项目切换入口。
+
+## 2026-12-13 · Duo 会话笔记本模式
+
+- 在 iOS 27.2 Duo 模拟器打开独立 Core 的待处理会话。选择 Partially Open，旋转至横向折痕。[会话在上屏，审批在下屏](../docs/design/proposals/duo-tabletop/tabletop.png)。切换到 Open、再折起，原地更新布局。转至左右折叠时恢复宽屏会话。
+- [问答](../docs/design/proposals/duo-tabletop/question.png)中输入文字，切换[软件键盘](../docs/design/proposals/duo-tabletop/keyboard.png)和外接键盘，开合后检查文字与焦点。测试后清空输入，未提交。
+- 浏览器回归在 669 × 951 的同一窗口中连续切换两次折叠和展开，验证折痕留空、末项审批可触达、动作顺序、草稿、焦点和附件。原生姿态识别单独在模拟器验证。
