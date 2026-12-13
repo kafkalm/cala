@@ -18,8 +18,10 @@ export function capturePosition(node: HTMLElement, bottom: boolean): ReadingPosi
     offset:item?box(item).top-top:0,top:node.scrollTop,bottom}
 }
 export function rememberPosition(node: HTMLElement, key: string, bottom = false) {
-  if (!nativeMobile?.scope || !node.clientHeight) return
-  localStorage.setItem(scopedKey(key),JSON.stringify(capturePosition(node,bottom)))
+  if (!node.clientHeight) return
+  const position = capturePosition(node,bottom)
+  if (nativeMobile?.scope) localStorage.setItem(scopedKey(key),JSON.stringify(position))
+  return position
 }
 export function restorePosition(node: HTMLElement, position: ReadingPosition) {
   const item = items(node).find((item) => item.dataset.readingId === position.id)

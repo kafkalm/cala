@@ -42,7 +42,7 @@
   .workspace-header .command-trigger {grid-column:2;grid-row:1;min-height:2.4rem;justify-content:center}
   .command-trigger > span:first-child > .truncate,.command-trigger > span:last-child {display:none}
   .workspace-header select,.workspace-header button[title] {min-height:2.25rem}
-  .workspace-body > main:not(.board-viewport) {padding:.8rem}
+  .workspace-body > main:not(.board-viewport,.cala-mobile-list) {padding:.8rem}
   main input,form input,form label {min-width:0}
   main .grid > *, main .flex > input {min-width:0}
   .workspace-app form > .flex {flex-wrap:wrap;gap:.5rem}

@@ -1,3 +1,4 @@
+import { capturePosition, restorePosition, type ReadingPosition } from '../../api/mobileReadingPosition';
 import { useLayoutEffect, useRef, type RefObject } from 'react';
 
 export function useWorkspaceScroll(
@@ -5,18 +6,24 @@ export function useWorkspaceScroll(
   mobile: boolean,
   activeTask: string,
 ) {
-  const returnScroll = useRef<{ node: HTMLElement; top: number; left: number }[]>([]);
+  const returnScroll = useRef<{ node: HTMLElement; position: ReadingPosition; left: number }[]>([]);
   const returnFocus = useRef<{ trigger?: HTMLElement; task?: string }>(null);
   function rememberWorkspaceScroll() {
     if (activeTask) return;
-    returnScroll.current = Array.from(
-      workspace.current?.querySelectorAll<HTMLElement>('.stage-cards,.stage-grid,.cala-mobile-list') || [],
-    ).map((node) => ({ node, top: node.scrollTop, left: node.scrollLeft }));
+    // TopicBoard owns horizontal alignment on phones, including after a rotation.
+    const selector = mobile ? '.stage-cards,.cala-mobile-list' : '.stage-cards,.stage-grid';
+    returnScroll.current = Array.from(workspace.current?.querySelectorAll<HTMLElement>(selector) || [])
+      .filter(node => node.clientHeight)
+      .map(node => ({
+        node, left: node.scrollLeft,
+        position: mobile ? capturePosition(node, false) : { top: node.scrollTop, offset: 0, bottom: false },
+      }));
   }
   useLayoutEffect(() => {
     if (activeTask) return;
-    for (const { node, top, left } of returnScroll.current) {
-      node.scrollTop = top;
+    for (const { node, position, left } of returnScroll.current) {
+      if (position.id) restorePosition(node, position);
+      else node.scrollTop = position.top;
       node.scrollLeft = left;
     }
     returnScroll.current = [];

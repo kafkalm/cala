@@ -1,7 +1,7 @@
 import {newId} from '../../ui/newId';
 import React, {useEffect,useRef,useState} from 'react';
 import {Popover} from '@base-ui/react/popover';
-import {ArrowRightToLine, Circle, LoaderCircle} from 'lucide-react';
+import {ArrowRightToLine, Circle, Gauge, LoaderCircle} from 'lucide-react';
 import type {SessionTask} from './transcript';
 
 type Usage = SessionTask['session']['context_usage'];
@@ -9,7 +9,7 @@ type Usage = SessionTask['session']['context_usage'];
 type CompactOperation={id:string;status:'running'|'succeeded'|'failed';error:string|null};
 type CompactStatus={supported:boolean;can_compact:boolean;reason:string|null;operation:CompactOperation|null};
 
-export function ContextWindow({usage,zh,id,api,onCompacted}:{usage:Usage;zh:boolean;id:string;api:<T>(op:string,args?:unknown)=>Promise<T>;onCompacted:()=>void}) {
+export function ContextWindow({usage,zh,id,api,onCompacted,compact:mobile}:{usage:Usage;compact?:boolean;zh:boolean;id:string;api:<T>(op:string,args?:unknown)=>Promise<T>;onCompacted:()=>void}) {
   const [open,setOpen]=useState(false),[status,setStatus]=useState<CompactStatus|null>(null),[error,setError]=useState(''),[sending,setSending]=useState(false);
   const key=useRef<string|null>(null),seen=useRef<string|null>(null),previous=useRef<string|null>(null);
   const latest=useRef({api,onCompacted});latest.current={api,onCompacted};
@@ -45,6 +45,7 @@ export function ContextWindow({usage,zh,id,api,onCompacted}:{usage:Usage;zh:bool
       if(String(e).includes('409'))key.current=null;
     }finally{setSending(false)}
   }
+  const EmptyMeter=mobile?Gauge:Circle;
   const used=usage?.remaining_percent==null?null:100-usage.remaining_percent;
   const level=used==null?'unknown':used>=90?'critical':used>=60?'warning':'normal';
   const label=zh?'上下文窗口':'Context Window';
@@ -56,8 +57,8 @@ export function ContextWindow({usage,zh,id,api,onCompacted}:{usage:Usage;zh:bool
       {used!=null?<svg aria-hidden="true" width="20" height="20" viewBox="0 0 20 20">
         <circle cx="10" cy="10" r="8" fill="none" stroke="currentColor" strokeWidth="2" opacity=".18"/>
         <circle cx="10" cy="10" r="8" fill="none" stroke="currentColor" strokeWidth="2" pathLength="100" strokeDasharray={`${used} 100`} transform="rotate(-90 10 10)"/>
-      </svg>:<Circle size={20} aria-hidden="true"/>}
-      {used==null?'—':`${used}%`}
+      </svg>:<EmptyMeter size={20} aria-hidden="true"/>}
+      <span>{used==null?'—':`${used}%`}</span>
     </Popover.Trigger>
     <Popover.Portal container={document.querySelector('.workspace-app')}>
       <Popover.Positioner className="base-positioner" side="top" align="end" sideOffset={10} collisionPadding={12}>

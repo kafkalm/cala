@@ -86,6 +86,14 @@ async function api(route,body,method=body?'POST':'GET'){const r=await fetch(base
   await title.waitFor();
   assert.equal(await title.evaluate(el=>getComputedStyle(el).userSelect),'text');
   assert.equal(await boardCard.locator('.topic-more').evaluate(el=>getComputedStyle(el).userSelect),'none');
+  const menu=surface.locator('.board-context-menu:visible').first();
+  const menuBox=await menu.boundingBox();
+  assert.equal(menuBox.width,menuBox.height,'board menu should be square');
+  const add=await boardCard.locator('.execution-add').boundingBox();
+  const more=await boardCard.locator('.topic-more').boundingBox();
+  assert.equal(add.y,more.y);
+  assert.ok(add.x+add.width<=more.x);
+  assert.equal(await boardCard.locator('.execution-progress').count(),0,'no empty 0/0 progress');
   const box=await title.boundingBox();
   await surface.mouse.move(box.x+2,box.y+box.height/2);
   await surface.mouse.down();

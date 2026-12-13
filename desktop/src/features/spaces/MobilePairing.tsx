@@ -18,7 +18,7 @@ export function MobilePairing({connected}:{connected:()=>void}){
       try{await pairMobile(code.trim(),/iPhone/i.test(navigator.userAgent)?'iPhone':'Browser');inviteCode='';connected()}
       catch(e){setError(String(e))}finally{setBusy(false)}
     }}>
-      <CalaWordmark/>
+      {!mobile&&<CalaWordmark/>}
       <h1><Smartphone size={19}/>{zh?'配对设备':'Pair device'}</h1>
       <label className="settings-field">{nativeMobile?(zh?'配对邀请':'Pairing invitation'):(zh?'配对码':'Pairing code')}
         <input required enterKeyHint="go" autoCapitalize="none" autoCorrect="off" spellCheck={false} value={code} onChange={e=>setCode(e.target.value)}/>

@@ -50,7 +50,7 @@ async function holdRequest(p,electron,mobile,suffix){
 
 async function settingsJourney(p,mobile,project,api,electron,dir){
  const button=name=>p.getByRole('button',{name,exact:true});
- if(mobile)await p.locator('.mobile-settings:visible').click();
+ if(mobile)await button('设置').click();
  else {
    await button('新建项目分组').click();
    const group=p.getByRole('dialog');
@@ -252,6 +252,18 @@ async function settingsJourney(p,mobile,project,api,electron,dir){
  console.log('desktop Space drafts, device settings, SSH failure, account order, source remove/cancel and connection draft');
 }
 
+async function checkMobileControls(page,action){
+ const tabs=page.locator('.mobile-tabs');
+ const [dock,control]=await Promise.all([tabs.boundingBox(),page.locator(action).boundingBox()]);
+ assert.ok(dock&&control,'both navigation and action should be visible');
+ assert.ok(dock.x+dock.width<=control.x||control.x+control.width<=dock.x||
+           dock.y+dock.height<=control.y||control.y+control.height<=dock.y,'action overlaps navigation');
+ for(const button of [...await tabs.locator('button').all(),page.locator(action)]){
+   const {width,height}=await button.boundingBox();
+   assert.ok(width>=44&&height>=44,'mobile touch target is too small');
+ }
+}
+
 module.exports=async function journeys({win,phone,space,project,api,dir,electron}){
  await electron.evaluate(({BrowserWindow})=>BrowserWindow.getAllWindows()[0].setSize(1440,960));
  await phone.evaluate(()=>localStorage.setItem('cala.workspace.locale','zh-CN'));
@@ -268,7 +280,44 @@ module.exports=async function journeys({win,phone,space,project,api,dir,electron
      await p.locator('.cala-mobile-dock').getByRole('button',{name:'项目',exact:true}).click();
      const icon=p.locator('.mobile-project').filter({hasText:'Created in UI'}).locator('.mobile-project-icon');
      await icon.waitFor();
+     const portrait=p.viewportSize();
+     for(const [width,height] of [[382,618],[594,368],[466,678],[678,466],[382,618]]){
+       await p.setViewportSize({width,height});
+       await checkMobileControls(p,'.duo-goto-trigger');
+       assert.equal(await p.locator('.cala-wordmark,.brand-theme').count(),0);
+       const search=await p.locator('.duo-goto-trigger').boundingBox();
+       const rail=await p.locator('.mobile-tabs').boundingBox();
+       const card=await p.locator('.mobile-project').first().boundingBox();
+       assert.ok(rail.x>search.x+search.width,'Duo navigation should sit to the right of Go To');
+       assert.ok(Math.abs(rail.y+rail.height/2-height/2)<1,'Duo tabs should center vertically');
+       const settings=await p.getByRole('button',{name:'设置',exact:true}).boundingBox();
+       assert.ok(Math.abs(settings.x+settings.width/2-rail.x-rail.width/2)<1,'Settings should align with the rail');
+       assert.ok(settings.y>=rail.y+rail.height||settings.y+settings.height<=rail.y,'Settings overlaps the tabs');
+       assert.equal(search.x,card.x);
+       const second=await p.locator('.mobile-project').nth(1).boundingBox();
+       assert.equal(second.y===card.y,width>height,'landscape fits two projects per row');
+       const last=second.y===card.y?second:card;
+       assert.ok(Math.abs(search.x+search.width-last.x-last.width)<1,'Go To spans the full project row');
+     }
+     await p.setViewportSize(portrait);
+     await checkMobileControls(p,'.duo-goto-trigger');
+     assert.ok(await p.locator('.workspace-layout').evaluate(el=>el.scrollHeight<=el.clientHeight+1),'navigation must stay inside the viewport on rotation');
      assert.ok((await icon.innerText()).trim(),'desktop project icon must reach mobile');
+     const projects=(await api('/v1/workspace/spaces/'+space.id+'/snapshot')).projects;
+     const other=projects.find(row=>row.name==='Created in UI');
+     const sample=await api('/v1/topics',{project_id:other.id,title:'跨项目看板测试'});
+     const tabs=p.locator('.mobile-tabs');
+     await tabs.getByRole('button',{name:'看板',exact:true}).click();
+     await checkMobileControls(p,'.duo-goto-trigger');
+     assert.equal(await tabs.locator('[aria-current=page]').getAttribute('aria-label'),'看板');
+     await p.locator('.mobile-stages [data-stage=EXECUTING]').click();
+     const source=p.locator('[id="topic-'+sample.id+'"] .mobile-topic-project');
+     await source.waitFor();
+     assert.ok((await source.innerText()).includes(other.icon));
+     await p.locator('.mobile-topic-project').filter({hasText:project.name}).first().waitFor();
+     await p.screenshot({path:path.join(dir,'mobile-kanban.png'),animations:'disabled',scale:'css'});
+     await tabs.getByRole('button',{name:'项目',exact:true}).click();
+     await icon.waitFor();
    }
    if(!mobile)await p.locator('[data-project-nav="'+project.id+'"]:visible').click();
    // Core returns topics in creation order. Put the desktop target beyond the initial rows.
@@ -290,6 +339,7 @@ module.exports=async function journeys({win,phone,space,project,api,dir,electron
    await search.fill(device+' scroll check');
    const results=p.locator('.goto-results');
    await results.getByText(device+' scroll check 9',{exact:true}).waitFor();
+   if(mobile)assert.equal(await results.evaluate(el=>getComputedStyle(el).scrollbarWidth),'none');
    await search.press('ArrowUp');
    await p.waitForFunction(()=>document.querySelector('.goto-results').scrollTop>0);
    await search.press('ArrowDown');
@@ -315,6 +365,47 @@ module.exports=async function journeys({win,phone,space,project,api,dir,electron
      const bounds=row.getBoundingClientRect();
      return document.activeElement===row&&bounds.top>=viewport.top&&bounds.bottom<=viewport.bottom;
    },topic.id);
+   if(mobile){
+     await checkMobileControls(p,'.cala-mobile-create');
+     const stages=p.locator('.mobile-stages button');
+     assert.equal(await stages.count(),3);
+     const grid=p.locator('.stage-grid'),phoneSize=p.viewportSize();
+     const expectStage=async id=>p.waitForFunction(id=>{
+       const current=document.querySelector('.stage-column[data-current=true]');
+       const selected=document.querySelector('.mobile-stages [aria-pressed=true]');
+       return selected?.dataset.stage===id&&current?.dataset.stage===id&&Math.abs(current.offsetLeft-current.parentElement.scrollLeft)<2;
+     },id);
+     await expectStage('EXECUTING');
+     await grid.evaluate(el=>el.scrollTo({left:el.scrollWidth,behavior:'instant'}));
+     await expectStage('SHIPPED');
+     for(const [width,height,lanes] of [[678,466,2],[466,678,1],[669,867,2],[951,585,3],[669,867,2],[382,618,1]]){
+       await p.setViewportSize({width,height});
+       if(width>=940){
+         const rail=await p.locator('.mobile-tabs').boundingBox();
+         assert.ok(Math.abs(rail.y+rail.height/2-height/2)<1,'Wide tabs stay centered without the island');
+         assert.equal(await p.locator('.brand-theme').count(),0);
+       }
+       await p.waitForFunction(lanes=>{
+         const grid=document.querySelector('.stage-grid'),bounds=grid.getBoundingClientRect();
+         const visible=[...grid.querySelectorAll('.stage-column')].filter(el=>{
+           const rect=el.getBoundingClientRect();
+           return rect.left>=bounds.left-1&&rect.right<=bounds.right+1;
+         });
+         return visible.length===lanes&&visible.some(el=>el.dataset.stage==='SHIPPED'&&el.dataset.current==='true');
+       },lanes);
+     }
+     await expectStage('SHIPPED');
+     await stages.nth(0).click();
+     await expectStage('HITL');
+     await stages.nth(1).click();
+     await expectStage('EXECUTING');
+     await p.setViewportSize(phoneSize);
+     assert.ok(await stages.evaluateAll(rows=>rows.every(el=>el.offsetHeight>=44&&el.scrollWidth<=el.clientWidth)));
+     for(const button of await card.locator('.execution-add,.topic-more').all()){
+       const bounds=await button.boundingBox();
+       assert.ok(bounds.width>=44&&bounds.height>=44);
+     }
+   }
    console.log(device,'Go To');
    await card.locator('.topic-more').click();
    await p.getByRole('menuitem',{name:'重命名'}).click();
@@ -399,6 +490,8 @@ module.exports=async function journeys({win,phone,space,project,api,dir,electron
    assert.equal(execFileSync('sqlite3',[db,"SELECT COUNT(*) FROM tasks WHERE topic_id='"+topic.id+"'"]).toString().trim(),'1');
    await session.locator('.session-transcript').getByText('Fixture completed',{exact:true}).first().waitFor();
    await composer.fill('multi');
+   const buttonColors=el=>[getComputedStyle(el).color,getComputedStyle(el).backgroundColor];
+   const sendColors=mobile?await session.locator('.chat-send').evaluate(buttonColors):null;
    await session.locator('.chat-send').click();
    await session.locator('.session-request').first().waitFor();
    if(!mobile){
@@ -409,7 +502,86 @@ module.exports=async function journeys({win,phone,space,project,api,dir,electron
      assert.equal(centers.length,4);
      assert.ok(Math.max(...centers)-Math.min(...centers)<1,'Composer actions should share a single baseline');
    }
-   if(mobile)await session.locator('.mobile-tools-toggle').click();
+   if(mobile){
+     const approval=session.locator('.session-request button[data-decision=accept]').first();
+     await approval.waitFor();
+     await p.waitForFunction(()=>document.querySelector('.session-status')?.dataset.status==='waiting_for_approval');
+     const colors=await approval.evaluate(buttonColors);
+     assert.deepEqual(colors,await session.locator('.session-status').evaluate(buttonColors),'approval should match Needs You');
+     assert.notDeepEqual(colors,sendColors,'approval and ordinary send must be distinct');
+     const decline=await session.locator('.session-request button[value=decline]').first().evaluate(buttonColors);
+     assert.equal(decline[0],(await session.locator('.session-send-actions > .chat-stop').evaluate(buttonColors))[0],'decline uses the stop action red');
+     const decisions=session.locator('.session-request').first().locator('.chat-review-actions button');
+     assert.deepEqual(await decisions.evaluateAll(buttons=>buttons.map(button=>button.value)),['accept','decline']);
+     const [allowBox,denyBox]=await decisions.evaluateAll(buttons=>buttons.map(button=>button.getBoundingClientRect().toJSON()));
+     assert.ok(allowBox.height>=44&&allowBox.y===denyBox.y&&Math.abs(allowBox.width-denyBox.width)<1);
+     assert.ok(await session.locator('.session-request .chat-review-actions button').evaluateAll(buttons=>buttons.every(button=>{
+       const style=getComputedStyle(button);
+       return style.backgroundImage==='none'&&style.boxShadow==='none';
+     })),'mobile request buttons use flat surfaces');
+     assert.ok(await session.locator('.mobile-session-heading h1').evaluate(el=>{
+       const style=getComputedStyle(el);
+       return el.clientHeight<=Math.ceil(parseFloat(style.lineHeight))&&style.textOverflow==='ellipsis';
+     }),'mobile session titles stay on one line');
+     await session.locator('.chat-send .lucide-arrow-up').waitFor();
+     const toolbar=session.locator('.session-compose-actions');
+     const controls=await toolbar.locator('button:visible').evaluateAll(buttons=>buttons.map(button=>button.getBoundingClientRect().toJSON()));
+     assert.ok(controls.length>=6&&controls.every(b=>b.width>=44&&b.height>=44&&b.y===controls[0].y),'mobile composer keeps a single row of touch targets');
+     const inputHeight=await composer.evaluate(el=>el.clientHeight);
+     await composer.fill('第一行\n第二行\n第三行');
+     assert.ok(await composer.evaluate(el=>el.clientHeight)>inputHeight);
+     await composer.fill('');
+     assert.equal(await composer.evaluate(el=>el.clientHeight),inputHeight);
+     const original=p.viewportSize();
+     await composer.fill('旋转后保留草稿');
+     await session.locator('input[type=file]').first().setInputFiles(files[0]);
+     await composer.focus();
+     for(const [width,height] of [[678,466],[466,678],[594,368],[669,867],[951,585],[382,618]]){
+       await p.setViewportSize({width,height});
+       assert.equal(await composer.inputValue(),'旋转后保留草稿');
+       assert.ok(await composer.evaluate(el=>el===document.activeElement));
+       await session.locator('.session-attachment').waitFor();
+       const input=await composer.boundingBox(),send=await session.locator('.chat-send').boundingBox();
+       assert.equal(Math.abs(input.y-send.y)<4,width>height,'wide composer shares one row');
+       assert.ok(send.y+send.height<=height&&input.width>=140);
+     }
+     await p.setViewportSize({width:669,height:951});
+     const requests=session.locator('.session-requests');
+     const actions=requests.locator('.chat-review-actions button');
+     const values=()=>actions.evaluateAll(buttons=>buttons.map(button=>button.value));
+     const beforeFold=await values();
+     for(const folded of [true,false,true,false]){
+       await p.evaluate(active=>{
+         const root=document.documentElement;
+         root.toggleAttribute('data-tabletop',active);
+         root.style.setProperty('--fold-start',active?'458px':'');
+         root.style.setProperty('--fold-end',active?'493px':'');
+       },folded);
+       assert.equal(await composer.inputValue(),'旋转后保留草稿');
+       assert.ok(await composer.evaluate(el=>el===document.activeElement));
+       assert.ok(await session.locator('.session-attachment').isVisible());
+       assert.deepEqual(await values(),beforeFold);
+       const history=await session.locator('.session-scroll').boundingBox();
+       const footer=await session.locator('.session-compose-wrap').boundingBox();
+       if(folded){
+         const deck=await requests.boundingBox();
+         assert.ok(Math.abs(history.y+history.height-458)<1&&Math.abs(deck.y-493)<1,'clear the horizontal fold');
+         assert.ok(deck.y+deck.height<=footer.y+1,'requests stop above the draft');
+         await actions.last().click({trial:true});
+       }else{
+         assert.ok(Math.abs(history.y+history.height-footer.y)<1,'unfolding restores the full transcript');
+       }
+     }
+     await session.locator('.session-attachment button').click();
+     await session.locator('.mobile-tools-toggle').click();
+     for(const [width,height] of [[951,585],[669,867],[951,585],[466,678]]){
+       await p.setViewportSize({width,height});
+       assert.equal(await composer.isVisible(),width>height,'wide tools share the session');
+       assert.equal(await composer.inputValue(),'旋转后保留草稿');
+       assert.ok(await session.locator('.session-tools').isVisible());
+     }
+     await p.setViewportSize(original);
+   }
    else{await session.locator('.session-expand').click();await session.getByRole('button',{name:'显示工具区'}).click()}
    if(!mobile){
      const divider=session.getByRole('separator');
@@ -473,7 +645,20 @@ module.exports=async function journeys({win,phone,space,project,api,dir,electron
    await api('/v1/tasks/'+taskForReview+'/requests/'+remote.id+'/respond',{response:{kind:'approval',action_id:remote.interaction.actions[0].id}});
    await p.waitForFunction(()=>document.querySelectorAll('.session-request').length===1);
 
-   await requests.first().locator('.chat-review-actions button').first().click();
+   if(mobile){
+     const reject=requests.first().locator('button[value=decline]');
+     const height=await reject.evaluate(b=>b.offsetHeight);
+     const ink=await reject.evaluate(b=>getComputedStyle(b).color);
+     const releaseDecision=await holdRequest(p,electron,mobile,'/respond');
+     try{
+       await reject.click();
+       await reject.locator('.status-spin').waitFor();
+       assert.equal(await reject.locator('.status-spin').evaluate(icon=>getComputedStyle(icon).color),ink);
+       assert.ok(await reject.isDisabled());
+       assert.ok(await requests.first().locator('button[value=accept]').isDisabled());
+       assert.equal(await reject.evaluate(b=>b.offsetHeight),height);
+     }finally{await releaseDecision()}
+   }else await requests.first().locator('.chat-review-actions button').first().click();
    await requests.first().waitFor({state:'detached'});
    await session.getByText('发送中…',{exact:true}).waitFor();
    try{
@@ -486,6 +671,7 @@ module.exports=async function journeys({win,phone,space,project,api,dir,electron
    await p.getByRole('button',{name:'Compact',exact:true}).click();
    await p.getByText('已压缩',{exact:true}).waitFor();
    await p.keyboard.press('Escape');
+   await session.locator('.session-send-actions > .chat-stop').waitFor({state:'detached'});
    await composer.fill('Review interrupted delivery');
    await interrupt(p,electron,mobile,'/reply');
    await session.locator('.chat-send').click();

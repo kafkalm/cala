@@ -27,7 +27,7 @@ const sheets = [
   'features/settings/settings', 'features/projects/projectNavigation', 'features/projects/radar', 'features/projects/project-settings',
   'features/topics/topicExecutionCard', 'features/spaces/mobile', 'features/navigation/goTo',
   'quiet-tide', 'features/topics/approval', 'features/monitor/tokenStatistics',
-  'features/topics/topicSources', 'features/setup/setup', 'ui/language-map', 'features/monitor/workspaceMonitor',
+  'features/topics/topicSources', 'features/setup/setup', 'ui/language-map', 'features/monitor/workspaceMonitor', 'features/spaces/ios',
 ];
 const workspaceCss = (await Promise.all(sheets.map(name=>readFile('src/'+name+'.css','utf8')))).join('\n');
 const cove = '../docs/design/proposals/startup-guide/cove-styles';
