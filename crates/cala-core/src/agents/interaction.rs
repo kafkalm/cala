@@ -15,21 +15,126 @@ fn questions<'a>(method: &str, p: &'a Value) -> &'a [Value] {
 pub fn secret(method: &str, p: &Value) -> bool {
     questions(method, p).iter().any(|q| q["isSecret"] == true)
 }
-fn actions(method: &str, p: &Value) -> Vec<(Value, Value)> {
+fn codex_decisions(method: &str, p: &Value) -> Vec<Value> {
+    if let Some(offered) = p["availableDecisions"].as_array() {
+        return offered.clone();
+    }
+    // Older app-servers send proposals separately instead of an ordered decision list.
+    let mut choices = vec![json!("accept")];
+    if method == "item/fileChange/requestApproval" || p["networkApprovalContext"].is_object() {
+        choices.push(json!("acceptForSession"));
+    }
+    if p["proposedExecpolicyAmendment"].is_array() {
+        choices.push(json!({"acceptWithExecpolicyAmendment":{"execpolicy_amendment":p["proposedExecpolicyAmendment"]}}));
+    }
+    for rule in list(&p["proposedNetworkPolicyAmendments"]) {
+        choices.push(json!({"applyNetworkPolicyAmendment":{"network_policy_amendment":rule}}));
+    }
+    choices.extend([json!("decline"), json!("cancel")]);
+    choices
+}
+
+fn decision_label(decision: &Value) -> String {
+    if let Some(name) = decision.as_str() {
+        return match name {
+            "accept" => "Allow once",
+            "acceptForSession" => "Allow for session",
+            "decline" => "Decline",
+            "cancel" => "Cancel",
+            other => other,
+        }
+        .into();
+    }
+    if let Some(prefix) =
+        decision["acceptWithExecpolicyAmendment"]["execpolicy_amendment"].as_array()
+    {
+        let words = prefix
+            .iter()
+            .map(|word| word.as_str().unwrap_or_default())
+            .collect::<Vec<_>>();
+        return format!("Always allow · {}", words.join(" "));
+    }
+    let rule = &decision["applyNetworkPolicyAmendment"]["network_policy_amendment"];
+    if let (Some(action), Some(host)) = (rule["action"].as_str(), rule["host"].as_str()) {
+        return format!("Always {action} · {host}");
+    }
+    decision.to_string()
+}
+
+fn suggestion_label(update: &Value) -> String {
+    let scope = match update["destination"].as_str() {
+        Some("session") => "session",
+        Some("localSettings") => "local project",
+        Some("projectSettings") => "project",
+        Some("userSettings") => "user settings",
+        Some(other) => other,
+        None => "settings",
+    };
+    if update["type"] == "addRules" && update["behavior"] == "allow" {
+        let rules = list(&update["rules"])
+            .iter()
+            .map(|rule| {
+                let tool = rule["toolName"].as_str().unwrap_or_default();
+                match rule["ruleContent"].as_str() {
+                    Some(pattern) => format!("{tool}({pattern})"),
+                    None => tool.to_owned(),
+                }
+            })
+            .collect::<Vec<_>>();
+        let label = if scope == "session" {
+            "Allow for session".to_owned()
+        } else {
+            format!("Always allow ({scope})")
+        };
+        return format!("{label} · {}", rules.join(", "));
+    }
+    if update["type"] == "addDirectories" {
+        return format!("Allow directories ({scope}) · {}", update["directories"]);
+    }
+    if let Some(mode) = update["mode"].as_str() {
+        return format!("Set mode ({scope}) · {mode}");
+    }
+    format!("Allow and apply · {update}")
+}
+
+pub(super) fn actions(method: &str, p: &Value) -> Vec<(Value, Value)> {
     let mut items = Vec::new();
     let mut push = |label: &str, id: &str, response: Value| {
-        items.push((json!({"label":label,"id":id}), response))
+        let mut action = json!({"label":label,"id":id});
+        let decision = &response["decision"];
+        if response.get("updatedPermissions").is_some()
+            || decision.get("acceptWithExecpolicyAmendment").is_some()
+        {
+            action["effect"] = json!("allow");
+        } else if let Some(rule) = decision.get("applyNetworkPolicyAmendment") {
+            action["effect"] = rule["network_policy_amendment"]["action"].clone();
+        }
+        items.push((action, response))
     };
     match method {
         "acp/requestApproval" => {
-            for o in list(&p["options"]) {
-                if matches!(o["kind"].as_str(), Some("allow_once" | "reject_once")) {
-                    if let (Some(id), Some(label)) = (o["optionId"].as_str(), o["name"].as_str()) {
-                        push(label, &format!("option:{id}"), json!({"option_id":id}));
-                    }
+            for option in list(&p["options"]) {
+                if let Some(id) = option["optionId"].as_str() {
+                    push(
+                        option["name"].as_str().unwrap_or(id),
+                        &format!("option:{id}"),
+                        json!({"option_id":id}),
+                    );
                 }
             }
             push("Cancel", "cancel", json!({"cancelled":true}));
+        }
+        "claude/requestApproval" => {
+            push("Allow once", "accept", json!({"decision":"accept"}));
+            for (index, update) in list(&p["permission_suggestions"]).iter().enumerate() {
+                push(
+                    &suggestion_label(update),
+                    &format!("suggestion:{index}"),
+                    json!({"decision":"accept","updatedPermissions":[update]}),
+                );
+            }
+            push("Decline", "decline", json!({"decision":"decline"}));
+            push("Cancel", "cancel", json!({"decision":"cancel"}));
         }
         "item/permissions/requestApproval" => {
             push(
@@ -38,23 +143,23 @@ fn actions(method: &str, p: &Value) -> Vec<(Value, Value)> {
                 json!({"scope":"turn","permissions":p["permissions"]}),
             );
             push(
+                "Allow for session",
+                "acceptForSession",
+                json!({"scope":"session","permissions":p["permissions"]}),
+            );
+            push(
                 "Decline",
                 "decline",
                 json!({"scope":"turn","permissions":{}}),
             );
         }
         _ => {
-            for (id, label) in [
-                ("accept", "Allow once"),
-                ("decline", "Decline"),
-                ("cancel", "Cancel"),
-            ] {
-                if p["availableDecisions"]
-                    .as_array()
-                    .is_none_or(|v| v.contains(&json!(id)))
-                {
-                    push(label, id, json!({"decision":id}));
-                }
+            for (index, decision) in codex_decisions(method, p).iter().enumerate() {
+                let id = decision
+                    .as_str()
+                    .map(str::to_owned)
+                    .unwrap_or_else(|| format!("decision:{index}"));
+                push(&decision_label(decision), &id, json!({"decision":decision}));
             }
         }
     }
@@ -82,15 +187,16 @@ pub fn view(method: &str, p: &Value) -> Value {
 /// Convert the public reply to the existing validated adapter input.
 pub fn decode(method: &str, p: &Value, reply: &Value) -> Result<Value> {
     let kind = reply.get("kind").context("Missing response kind")?;
-    let form = view(method, p);
-    ensure!(kind == &form["kind"], "Incorrect response kind");
-    if kind == "approval" {
+    if method.ends_with("requestApproval") {
+        ensure!(kind == "approval", "Incorrect response kind");
         return actions(method, p)
             .into_iter()
             .find(|(a, _)| a["id"] == reply["action_id"])
             .map(|(_, v)| v)
             .context("Unknown approval action");
     }
+    let form = view(method, p);
+    ensure!(kind == &form["kind"], "Incorrect response kind");
     let answers = reply["answers"]
         .as_array()
         .context("Expected answers array")?;
@@ -171,6 +277,123 @@ pub(crate) fn supported(method: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+    fn approval(method: &str, params: &Value, id: &str) -> Value {
+        let decoded = decode(method, params, &json!({"kind":"approval","action_id":id})).unwrap();
+        crate::agents::response(method, params, &decoded).unwrap()
+    }
+
+    #[test]
+    fn codex_choices_keep_order_and_exact_payloads() {
+        let method = "item/commandExecution/requestApproval";
+        let rule =
+            json!({"acceptWithExecpolicyAmendment":{"execpolicy_amendment":["git","status"]}});
+        let deny = json!({"applyNetworkPolicyAmendment":{"network_policy_amendment":{"action":"deny","host":"example.org"}}});
+        let params =
+            json!({"availableDecisions":["decline",rule,"acceptForSession",deny,"cancel","other"]});
+        let form = view(method, &params);
+        let ids: Vec<_> = list(&form["actions"])
+            .iter()
+            .map(|a| a["id"].as_str().unwrap())
+            .collect();
+        assert_eq!(
+            ids,
+            [
+                "decline",
+                "decision:1",
+                "acceptForSession",
+                "decision:3",
+                "cancel",
+                "other"
+            ]
+        );
+        for (id, expected) in ids.iter().zip(list(&params["availableDecisions"])) {
+            assert_eq!(approval(method, &params, id)["decision"], *expected);
+        }
+        assert!(decode(
+            method,
+            &params,
+            &json!({"kind":"approval","action_id":"accept"})
+        )
+        .is_err());
+        assert_eq!(
+            view(method, &json!({"availableDecisions":[]}))["actions"],
+            json!([])
+        );
+    }
+
+    #[test]
+    fn codex_rule_proposals_and_session_grants_roundtrip() {
+        let method = "item/commandExecution/requestApproval";
+        let params = json!({"proposedExecpolicyAmendment":["git","status"]});
+        assert_eq!(
+            approval(method, &params, "decision:1")["decision"]["acceptWithExecpolicyAmendment"]
+                ["execpolicy_amendment"],
+            params["proposedExecpolicyAmendment"]
+        );
+        let network = json!({"host":"example.org","action":"allow"});
+        let params = json!({"networkApprovalContext":{"host":"example.org"},"proposedNetworkPolicyAmendments":[network]});
+        assert_eq!(
+            approval(method, &params, "decision:2")["decision"]["applyNetworkPolicyAmendment"]
+                ["network_policy_amendment"],
+            network
+        );
+        assert_eq!(
+            approval(
+                "item/fileChange/requestApproval",
+                &json!({}),
+                "acceptForSession"
+            )["decision"],
+            "acceptForSession"
+        );
+        let params = json!({"permissions":{"network":{"enabled":true}}});
+        assert_eq!(
+            approval(
+                "item/permissions/requestApproval",
+                &params,
+                "acceptForSession"
+            ),
+            json!({"scope":"session","permissions":params["permissions"]})
+        );
+    }
+
+    #[test]
+    fn acp_preserves_remembered_and_custom_options() {
+        let method = "acp/requestApproval";
+        let options = json!([
+            {"kind":"allow_always","optionId":"a","name":"Always allow builds"},
+            {"kind":"reject_always","optionId":"b","name":"Never allow builds"},
+            {"kind":"custom","optionId":"other","name":"Other"}
+        ]);
+        let params = json!({"options":options});
+        let form = view(method, &params);
+        for (index, option) in list(&options).iter().enumerate() {
+            let a = &form["actions"][index];
+            assert_eq!(a["label"], option["name"]);
+            let wire = approval(method, &params, a["id"].as_str().unwrap());
+            assert_eq!(wire["outcome"]["optionId"], option["optionId"]);
+        }
+    }
+
+    #[test]
+    fn claude_only_applies_the_selected_permission_suggestion() {
+        let method = "claude/requestApproval";
+        let rule = json!({"type":"addRules","destination":"localSettings","behavior":"allow","rules":[{"toolName":"Bash","ruleContent":"git status:*"}]});
+        let params = json!({"input":{"command":"git status"},"permission_suggestions":[{"type":"setMode","mode":"acceptEdits","destination":"session"},rule]});
+        assert!(approval(method, &params, "accept")
+            .get("updatedPermissions")
+            .is_none());
+        assert_eq!(
+            approval(method, &params, "suggestion:1"),
+            json!({"behavior":"allow","updatedInput":params["input"],"updatedPermissions":[rule]})
+        );
+        assert!(crate::agents::response(
+            method,
+            &params,
+            &json!({"decision":"accept","updatedPermissions":[{"type":"setMode","mode":"other"}]})
+        )
+        .is_err());
+    }
+
     #[test]
     fn claude_ids_roundtrip_multiple_labels_without_splitting_punctuation() {
         let p = json!({"input":{"questions":[{"question":"Channels?","multiSelect":true,"options":[{"label":"X, formerly Twitter","description":"Public"},{"label":"Mail"}]}]}});

@@ -18,35 +18,15 @@ pub(super) fn history_item(method: &str, p: &Value) -> Option<(&'static str, Str
     }
 }
 pub fn validate_response(method: &str, params: &Value, response: &Value) -> Result<()> {
-    let object = response.as_object().context("Response must be an object")?;
-    if method == "item/permissions/requestApproval" {
+    if method.ends_with("requestApproval") {
         anyhow::ensure!(
-            object.len() == 2 && response["scope"] == "turn",
-            "Permission grants must be turn-scoped"
+            super::interaction::actions(method, params)
+                .iter()
+                .any(|(_, value)| value == response),
+            "Decision was not offered for this request"
         );
-        let permissions = response["permissions"]
-            .as_object()
-            .context("Expected permissions object")?;
-        anyhow::ensure!(
-            permissions.is_empty() || response["permissions"] == params["permissions"],
-            "Grant exactly the requested permissions, or an empty object to deny"
-        );
-    } else if method.ends_with("requestApproval") {
-        anyhow::ensure!(
-            object.len() == 1
-                && matches!(
-                    response["decision"].as_str(),
-                    Some("accept" | "decline" | "cancel")
-                ),
-            "Use decision accept, decline, or cancel (single request only)"
-        );
-        if let Some(choices) = params["availableDecisions"].as_array() {
-            anyhow::ensure!(
-                choices.contains(&response["decision"]),
-                "Decision was not offered by provider"
-            );
-        }
     } else {
+        let object = response.as_object().context("Response must be an object")?;
         let answers = response["answers"]
             .as_object()
             .context("Expected answers object")?;
@@ -80,7 +60,7 @@ pub fn validate_response(method: &str, params: &Value, response: &Value) -> Resu
 mod tests {
     use super::*;
     #[test]
-    fn approvals_never_expand_scope_or_accept_arbitrary_payloads() {
+    fn approvals_preserve_offered_scopes_and_reject_invented_payloads() {
         let params = json!({"permissions":{"network":{"enabled":true}}});
         let method = "item/permissions/requestApproval";
         assert!(
@@ -97,7 +77,7 @@ mod tests {
             &params,
             &json!({"permissions":params["permissions"],"scope":"session"})
         )
-        .is_err());
+        .is_ok());
         assert!(validate_response(
             method,
             &params,

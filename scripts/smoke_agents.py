@@ -444,12 +444,14 @@ print(json.dumps({'jsonrpc': '2.0', 'id': request['id'], 'result': {'tools': [{'
                 if not page['events']: break
                 cursor=page['next_cursor']
             assert sum(e['task_id']==tid and e['kind']=='session.ready' for e in initial_events)==1
-            for decision in ['accept','decline','cancel']:
+            for decision in ['accept','decline','cancel','suggestion:0' if provider=='claude' else 'option:always']:
                 approval=create(provider,'approve')
                 wait(approval,'waiting_for_approval')
                 item=pending(approval)[0]
-                result={'kind':'approval','action_id':decision} if provider=='claude' else {'kind':'approval','action_id':{'accept':'option:allow','decline':'option:deny','cancel':'cancel'}[decision]}
-                if provider!='claude':answer(approval,item['id'],{'kind':'approval','action_id':'option:always'},status=409)
+                action=decision if provider=='claude' else {'accept':'option:allow','decline':'option:deny'}.get(decision,decision)
+                assert action in [a['id'] for a in item['interaction']['actions']]
+                result={'kind':'approval','action_id':action}
+                answer(approval,item['id'],{'kind':'approval','action_id':'option:missing'},status=409)
                 answer(approval,item['id'],result)
                 wait(approval,'interrupted' if decision=='cancel' else 'completed')
                 answer(approval,item['id'],result,status=409)
