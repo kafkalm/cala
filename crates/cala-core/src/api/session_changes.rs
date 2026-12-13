@@ -178,7 +178,8 @@ fn review(root: &FsPath, base: &str, path: Option<&str>) -> anyhow::Result<Value
         ],
     )?;
     let states: Vec<_> = states.split_terminator('\0').collect();
-    let statuses: BTreeMap<_, _> = states.chunks_exact(2).map(|s| (s[1], s[0])).collect();
+    let (pairs, _) = states.as_chunks::<2>();
+    let statuses: BTreeMap<_, _> = pairs.iter().map(|&[status, path]| (path, status)).collect();
     let mut entries = Vec::new();
     for record in stats.split_terminator('\0') {
         let fields: Vec<_> = record.splitn(3, '\t').collect();

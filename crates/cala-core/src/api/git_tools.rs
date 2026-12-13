@@ -64,8 +64,7 @@ async fn plan() -> Result<Option<Update>> {
         let label = list
             .lines()
             .filter_map(|line| line.trim().strip_prefix("* Label: "))
-            .filter(|s| s.starts_with("Command Line Tools for Xcode"))
-            .next_back();
+            .rfind(|s| s.starts_with("Command Line Tools for Xcode"));
         return Ok(Some(Update {
             current,
             latest: label.map(str::to_owned),
