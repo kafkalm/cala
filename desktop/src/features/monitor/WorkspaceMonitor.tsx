@@ -278,7 +278,6 @@ export function WorkspaceMonitor({
                         aria-label={t('monitorAttention') + ' ' + pending.length}
                       >
                         <span className="wm-beacon" data-active={pending.length > 0} aria-hidden="true">
-                          <span className="wm-beacon-ring" />
                           <span className="wm-beacon-core" />
                         </span>
                         <strong className="wm-val" ref={pendingReading}>

@@ -1,30 +1,26 @@
 import React from 'react';
-import type { Appearance } from '../../useAppearance';
-import type { Project } from './project';
+import {Folder, Lightbulb} from 'lucide-react';
+import type {Project} from './project';
 
 type Props = {
-  project: Project | Pick<Project, 'id' | 'name'>;
+  project: Pick<Project, 'id' | 'name'>;
   icon: string;
   count: number;
+  attention?: string;
   compact: boolean;
   selected: boolean;
-  appearance: Appearance;
   actions: React.ButtonHTMLAttributes<HTMLButtonElement>;
 };
 
-export function ProjectNavigationItem({project, icon, count, compact, selected, appearance, actions}: Props) {
-  const {textDim, t} = appearance;
-  return <button data-project-nav={project.id} {...actions} title={project.name} aria-label={compact ? project.name : undefined}
-    aria-current={selected ? 'page' : undefined}
-    className={compact ? undefined : 'project-row w-full text-left p-2.5 rounded-xl transition-colors'}>
-    {compact ? icon : <>
-      <span className="flex items-center justify-between gap-1 font-mono-tech text-xs">
-        <span className="flex min-w-0 items-center gap-2">
-          <span aria-hidden="true">{icon}</span>
-          <span className="truncate">{project.name}</span>
-        </span>
-        <span className={`text-[10px] ${textDim}`}>{count}</span>
-      </span>
-    </>}
+export function ProjectNavigationItem({project, icon, count, attention, compact, selected, actions}: Props) {
+  const symbol = project.id === 'INSPIRATION' && icon === '💡'
+    ? <Lightbulb size={16}/>
+    : icon === '📁' ? <Folder size={16}/> : icon;
+  return <button type="button" className="project-row" data-project-nav={project.id} {...actions}
+    title={project.name} aria-label={compact ? project.name : undefined} aria-current={selected ? 'page' : undefined}>
+    <span className="project-symbol" aria-hidden="true">{symbol}</span>
+    {!compact && <span className="project-name">{project.name}</span>}
+    {attention && <span className="project-attention" title={attention} role="img" aria-label={attention}/>}
+    {!compact && <span className="project-count">{count}</span>}
   </button>;
 }

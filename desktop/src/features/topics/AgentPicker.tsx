@@ -8,7 +8,11 @@ import type {Locale} from '../../i18n';
 
 export type WorkspaceApi=<T>(action:string,args?:unknown)=>Promise<T>;
 export type AgentSelection={agent:string;provider_id?:string;model?:string;permission_mode?:string;reasoning_effort?:string};
-export const permissionLabels:Record<string,string>={ask_for_approval:"Ask for approval",approve_for_me:"Approve for me",full_access:"Full access"};
+export const permissionLabel=(mode:string,zh:boolean)=>({
+  ask_for_approval:zh?'请求审批':'Ask for approval',
+  approve_for_me:zh?'代我审批':'Approve for me',
+  full_access:zh?'完全访问':'Full access',
+}[mode]||mode);
 export const agentNames:Record<string,string>={codex:'Codex',claude:'Claude',opencode:'OpenCode',agy:'Antigravity',pi:'Pi',dsh:'DeepSeek Harness'};
 type AgentAccess={id:string;defaults:{permission_mode:string};capabilities:{permission_modes:string[]}};
 export function AgentIcon({agent,size=20}:{agent:string;size?:number}){
@@ -62,7 +66,7 @@ export function AgentPicker({value,onChange,api,hostId='',locale,label='Agent',d
   const models=[{id:'',name:defaultLabel},...(catalog?.models||[])].filter(m=>m.name.toLowerCase().includes(query.toLowerCase())||m.id.toLowerCase().includes(query.toLowerCase()));
   return <div className="combined-agent"><span id={id+'-label'} className="combined-agent-label">{label}</span>
     <Popover.Root open={open} onOpenChange={value=>{setOpen(value);setCascade(undefined);if(value)setQuery('')}}><Popover.Trigger ref={trigger} className="combined-agent-trigger" disabled={disabled} aria-labelledby={id+'-label '+id+'-value'}>
-      <AgentIcon agent={value.agent}/><span id={id+'-value'}><span className="agent-trigger-name">{agentNames[value.agent]||value.agent}<i> · </i></span>{value.model||(hideAccess&&!chooseProvider?label:defaultLabel)}{value.reasoning_effort&&<><i> · </i>{effortLabel(value.reasoning_effort,zh)}</>}{!hideAccess&&!unified&&<><i> · </i>{access ? permissionLabels[access]||access : defaultLabel}</>}</span>{unified&&<span className="agent-permission-icon" title={permissionLabels[access||'']}><PermissionIcon mode={access}/></span>}<ChevronDown size={15}/>
+      <AgentIcon agent={value.agent}/><span id={id+'-value'}><span className="agent-trigger-name">{agentNames[value.agent]||value.agent}<i> · </i></span>{value.model||(hideAccess&&!chooseProvider?label:defaultLabel)}{value.reasoning_effort&&<><i> · </i>{effortLabel(value.reasoning_effort,zh)}</>}{!hideAccess&&!unified&&<><i> · </i>{access ? permissionLabel(access,zh) : defaultLabel}</>}</span>{unified&&<span className="agent-permission-icon" title={access?permissionLabel(access,zh):undefined}><PermissionIcon mode={access}/></span>}<ChevronDown size={15}/>
     </Popover.Trigger>
     <Popover.Portal container={document.querySelector('.workspace-app, .setup-page')}><Popover.Positioner className="base-positioner" sideOffset={7} side={unified?"top":"bottom"} anchor={unified?()=>trigger.current?.closest('.session-compose')||null:undefined} align="start" collisionPadding={12}>
     <Popover.Popup ref={panel} className={"combined-agent-panel base-popup"+(unified?" unified-agent-panel":"")} aria-label={label} initialFocus={search}>
@@ -97,7 +101,7 @@ export function AgentPicker({value,onChange,api,hostId='',locale,label='Agent',d
       </div>
 
       {accessError&&<button type="button" title={accessError} onClick={()=>setRetry(n=>n+1)}>{zh?'重新加载权限':'Reload access options'}</button>}
-      {!hideAccess&&<div className="agent-access" aria-label={zh?'权限':'Access'}>{unified&&<span className="agent-access-label">{zh?'权限':'Permissions'}</span>}{(descriptor?.capabilities.permission_modes||[]).map(mode=><button type="button" key={mode} aria-pressed={access===mode} disabled={disabled} onClick={()=>onChange({...value,permission_mode:mode})}>{unified&&<PermissionIcon mode={mode}/>}<span>{permissionLabels[mode]||mode}</span>{unified&&<span className="agent-access-check">{access===mode&&<Check size={16}/>}</span>}</button>)}</div>}
+      {!hideAccess&&<div className="agent-access" aria-label={zh?'权限':'Access'}>{unified&&<span className="agent-access-label">{zh?'权限':'Permissions'}</span>}{(descriptor?.capabilities.permission_modes||[]).map(mode=><button type="button" key={mode} aria-pressed={access===mode} disabled={disabled} onClick={()=>onChange({...value,permission_mode:mode})}>{unified&&<PermissionIcon mode={mode}/>}<span>{permissionLabel(mode,zh)}</span>{unified&&<span className="agent-access-check">{access===mode&&<Check size={16}/>}</span>}</button>)}</div>}
       {footer}
     </Popover.Popup></Popover.Positioner></Popover.Portal></Popover.Root>
   </div>;

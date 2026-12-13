@@ -1,5 +1,6 @@
 import React,{useEffect,useId,useRef,useState} from 'react';
 import {Tabs} from '@base-ui/react/tabs';
+import {Switch} from '@base-ui/react/switch';
 import {Check,Laptop,LoaderCircle,RefreshCw} from 'lucide-react';
 import {accountApi,connections,type Account} from '../../api/accounts';
 import {ConnectionIcon} from '../settings/ConnectionIcon';
@@ -87,9 +88,9 @@ export function ProjectSettings({project,api,appearance,hostId='',deviceName,onS
     <section className="project-settings-section">
       <AgentPicker label={zh?'默认 Agent':'Default Agent'} value={agent} onChange={value=>{setAgent(value);edit()}} api={api} hostId={hostId} locale={appearance.locale} hideAccess disabled={saving}/>
     </section>
-    {agent.agent==='codex'&&(!agent.provider_id||agent.provider_id==='native-codex'||agent.provider_id.startsWith('account-'))&&<section className="project-settings-section"><label className="project-settings-toggle"><span>{zh?'Codex 账号自动切换':'Codex account fallback'}</span><input type="checkbox" role="switch" checked={fallback?.auto_switch||false} disabled={!fallback||saving} onChange={e=>{setFallback(v=>v?{...v,auto_switch:e.target.checked}:v);edit()}}/></label></section>}
+    {agent.agent==='codex'&&(!agent.provider_id||agent.provider_id==='native-codex'||agent.provider_id.startsWith('account-'))&&<section className="project-settings-section"><label className="project-settings-toggle"><span>{zh?'Codex 账号自动切换':'Codex account fallback'}</span><Switch.Root className="topic-switch" checked={fallback?.auto_switch||false} disabled={!fallback||saving} onCheckedChange={auto_switch=>{setFallback(v=>v?{...v,auto_switch}:v);edit()}}><Switch.Thumb/></Switch.Root></label></section>}
     <section className="project-settings-section project-commander-section">
-      <label className="project-settings-toggle"><span>Commander</span><input type="checkbox" role="switch" name="commander" aria-controls={id+'-commander'} checked={!!commander} disabled={saving||commander===undefined} onChange={e=>{setCommander(e.target.checked?{agent:commanderChoice.agent,model:commanderChoice.model}:null);edit()}}/></label>
+      <label className="project-settings-toggle"><span>Commander</span><Switch.Root className="topic-switch" name="commander" aria-controls={id+'-commander'} checked={!!commander} disabled={saving||commander===undefined} onCheckedChange={checked=>{setCommander(checked?{agent:commanderChoice.agent,model:commanderChoice.model}:null);edit()}}><Switch.Thumb/></Switch.Root></label>
       {commander&&<div id={id+'-commander'}><AgentPicker label={zh?'指挥 Agent':'Commander Agent'} chooseProvider={false} value={commanderChoice} onChange={value=>{setCommanderChoice(value);edit()}} api={api} hostId={hostId} locale={appearance.locale} hideAccess disabled={saving}/></div>}
       {commander===undefined&&!commanderError&&<span className="project-settings-loading" role="status"><LoaderCircle size={15} className="spin"/>{zh?'加载中…':'Loading…'}</span>}
       {commanderError&&<div className="project-settings-load-error" role="alert"><span>{zh?'无法读取 Commander':'Could not load Commander'}</span><button type="button" title={commanderError} onClick={()=>setRetry(x=>x+1)}><RefreshCw size={15}/>{zh?'重试':'Retry'}</button></div>}

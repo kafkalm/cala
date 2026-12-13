@@ -6,6 +6,7 @@ import {CreationAttachments,TopicAttachment,useCreationAttachments} from './Crea
 import {Modal} from '../../ui/Modal';
 import React,{useEffect,useRef,useState} from 'react';
 import {FolderOpen,Laptop,Monitor,X,LoaderCircle} from 'lucide-react';
+import {Switch} from '@base-ui/react/switch';
 import {ChoicePicker} from '../../ui/ChoicePicker';
 import type {Appearance} from '../../useAppearance';
 import {AgentPicker,AgentIcon,agentNames,type AgentSelection,type WorkspaceApi} from './AgentPicker';
@@ -89,18 +90,30 @@ export function TopicCreateDialog({appearance,api,projects,initialProject,initia
     if(nativeMobile?.scope)localStorage.setItem(draftKey+'.submission',JSON.stringify(submission.current));
     const result=await api<CreatedTopic>('startTopic',{...payload,hostId,idempotencyKey:submission.current.key});if(nativeMobile?.scope){localStorage.removeItem(draftKey);localStorage.removeItem(draftKey+'.files');localStorage.removeItem(draftKey+'.uploaded');localStorage.removeItem(draftKey+'.submission')}close();created(result,hostId)}catch(e){setError(String(e))}finally{setBusy(false)}
   }
-  const toggle=(label:string,checked:boolean,onChange:()=>void,disabled=false)=><div className="topic-option-row"><span>{label}</span><button type="button" role="switch" aria-label={label} aria-checked={checked} className="topic-switch" disabled={disabled||busy} onClick={onChange}><span/></button></div>;
+  const orchestrationLabel=zh?'多 Agent 协作':'Orchestration';
+  const commanderName=commander&&`${agentNames[commander.agent]||commander.agent} · ${commander.model||(zh?'默认':'Default')}`;
   return <Modal className="project-editor project-sheet topic-create-dialog" aria-labelledby="topic-create-title" onClose={()=>{if(!busy)close()}}>
     <form onSubmit={submit}><header className="project-sheet-heading"><h1 id="topic-create-title">{zh?'新建 Topic':'New Topic'}</h1><button type="button" className="sheet-dismiss" aria-label={zh?'关闭':'Close'} disabled={busy} onClick={close}><X size={18}/></button></header>
-      <div className="topic-create-fields"><div className="topic-destination">{!mobileDeviceToken()&&<ChoicePicker label={zh?'设备':'Device'} value={hostId} onChange={switchHost} disabled={busy} items={[{value:'',label:zh?'本机':'This Mac',icon:<Laptop size={19}/>},...Array.from(hosts,([value,label])=>({value,label,icon:<Monitor size={19}/>}))]}/>}<ChoicePicker label="Project" value={project} onChange={setProject} disabled={busy||!available.length} items={available.map(p=>({value:p.id,label:p.name,icon:<FolderOpen size={19}/>}))}/></div>
+      <div className="topic-create-fields"><div className="topic-destination">{!mobileDeviceToken()&&<ChoicePicker label={zh?'设备':'Device'} value={hostId} onChange={switchHost} disabled={busy} items={[{value:'',label:zh?'本机':'This Mac',icon:<Laptop size={19}/>},...Array.from(hosts,([value,label])=>({value,label,icon:<Monitor size={19}/>}))]}/>}<ChoicePicker label={zh?'项目':'Project'} value={project} onChange={setProject} disabled={busy||!available.length} items={available.map(p=>({value:p.id,label:p.name,icon:<FolderOpen size={19}/>}))}/></div>
       <CreationAttachments files={attachments.files} onChange={selectFiles} extraCount={restored.length} zh={zh} disabled={busy} draftFiles={<>
         {restored.map((file,i)=><TopicAttachment key={file.id+':'+i} name={file.name} zh={zh} disabled={busy} onRemove={()=>removeRestored(i)}/>)}
         {missingFiles.map((name,i)=><TopicAttachment key={i} name={name} notice={zh?'重新选择':'Select again'} zh={zh} disabled={busy} onRemove={()=>selectFiles(attachments.files,missingFiles.filter((_,n)=>n!==i))}/>)}
       </>}>
-        {pasteImages=><textarea required autoFocus aria-label={zh?'任务描述':'What would you like to do?'} placeholder={zh?'你想做什么？':'What would you like to do?'} value={prompt} onPaste={pasteImages} onChange={e=>setPrompt(e.target.value)} className="topic-intent" disabled={busy}/>}
+        {pasteImages=><textarea required aria-label={zh?'任务描述':'What would you like to do?'} placeholder={zh?'你想做什么？':'What would you like to do?'} value={prompt} onPaste={pasteImages} onChange={e=>setPrompt(e.target.value)} className="topic-intent" disabled={busy}/>}
       </CreationAttachments>
-      <div className="topic-execution">{multi?<>{toggle('Orchestration',multi,()=>setMulti(false))}<div className="topic-agent-team"><div className="topic-commander"><span>Commander</span><AgentIcon agent={commander!.agent}/><span>{agentNames[commander!.agent]}<i> · </i>{commander!.model||(zh?'默认':'Default')}</span></div><AgentPicker label="Worker" value={agent} onChange={setAgent} api={api} hostId={hostId} locale={appearance.locale} disabled={busy}/></div></>:<AgentPicker value={agent} onChange={setAgent} api={api} hostId={hostId} locale={appearance.locale} disabled={busy}/>}
-      {!multi&&toggle('Orchestration',false,()=>{if(commander)setMulti(true);else setError(zh?'请先在 Project 中配置 Commander':'Configure a Commander in Project settings first')},commanderLoading)}
+      <div className="topic-execution">
+        <AgentPicker label={multi?(zh?'执行 Agent':'Worker'):'Agent'} value={agent} onChange={setAgent} api={api} hostId={hostId} locale={appearance.locale} disabled={busy}/>
+        <label className="topic-option-row">
+          <span>{orchestrationLabel}</span>
+          {multi&&commander&&<span className="topic-commander" title={'Commander · '+commanderName}>
+            Commander <AgentIcon agent={commander.agent} size={16}/><span>{commanderName}</span>
+          </span>}
+          <Switch.Root className="topic-switch" aria-label={orchestrationLabel} checked={multi} disabled={busy||commanderLoading}
+            onCheckedChange={checked=>{
+              if(checked&&!commander){setError(zh?'请先在项目设置中配置 Commander':'Configure a Commander in Project settings first');return}
+              setMulti(checked);
+            }}><Switch.Thumb/></Switch.Root>
+        </label>
       </div>{error&&<p className="topic-create-error" role="alert">{error}</p>}
       </div><footer><button className="settings-primary" onPointerDown={event=>{
         // Keep the keyboard and submit button in place until the tap activates it.

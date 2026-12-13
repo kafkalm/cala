@@ -138,8 +138,17 @@ async function api(route,body,method=body?'POST':'GET'){const r=await fetch(base
  await phone.close();
  // A delayed, interrupted creation keeps its draft and cannot steal navigation.
  await page.locator('[data-project-nav="'+project.id+'"]:visible').first().click();
- await page.locator('.board-new-topic').click();
+ const newTopic=page.locator('.board-new-topic');
+ await page.locator('.board-overflow-trigger').press('Shift+Tab');
+ assert.ok(await newTopic.evaluate(button=>{
+   const css=getComputedStyle(button),edge=parseFloat(css.outlineWidth)+parseFloat(css.outlineOffset);
+   return button.matches(':focus-visible')&&parseFloat(css.outlineWidth)>0&&
+     button.getBoundingClientRect().top-edge>=button.closest('.board-viewport').getBoundingClientRect().top;
+ }),'The new Topic focus ring is visible inside the scrolling board');
+ await newTopic.press('Enter');
  const create=page.locator('.topic-create-dialog');
+ await page.waitForFunction(()=>document.activeElement?.classList.contains('topic-intent'));
+ assert.ok(await create.locator('.topic-destination').evaluate(el=>el.firstElementChild.clientWidth===el.clientWidth));
  await create.locator('.combined-agent-trigger').click();
  const picker=page.locator('.combined-agent-panel');
  await picker.locator('.agent-provider-picker').waitFor();
@@ -165,12 +174,16 @@ async function api(route,body,method=body?'POST':'GET'){const r=await fetch(base
  await create.getByRole('alert').waitFor();
  assert.equal(await create.locator('textarea').inputValue(),'保留这段草稿');
  await create.locator('.sheet-dismiss').click();
+ await page.waitForFunction(()=>document.activeElement?.classList.contains('board-new-topic'));
  await page.unroute('**/v1/topics/start');
  // Interrupt one policy write. Retry must reach Core with the original value.
  await page.locator('.sidebar-user-settings').click();
  await page.locator('.settings-navigation').getByRole('button',{name:'项目',exact:true}).click();
  await page.locator('.settings-project-list button').filter({hasText:project.name}).click();
+ const projectTabs=page.locator('.project-settings-tabs');
+ const tabBounds=await projectTabs.boundingBox();
  await page.getByRole('tab',{name:'Radar',exact:true}).click();
+ assert.deepEqual(await projectTabs.boundingBox(),tabBounds,'Radar keeps the project heading and tabs in place');
  const radarPath='/v1/projects/'+project.id+'/radar';
  const before=await api(radarPath);
  let writes=0;

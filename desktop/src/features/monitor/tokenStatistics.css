@@ -1,7 +1,11 @@
 .token-page{flex:1;min-width:0;width:100%;overflow:auto;padding:26px 30px 40px;color:var(--text-main);user-select:none;container-type:inline-size}
 .token-heading{display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:32px}
-.token-heading h1{font-size:var(--type-page-title,1.375rem);line-height:1.2;font-weight:650;letter-spacing:-.035em;outline:none}
-.token-heading .token-back{padding:7px;border:0;background:none;flex:none}
+.token-heading h1{font-size:var(--type-page);line-height:var(--leading-page);font-weight:600;outline:none}
+.token-heading .token-back{padding:7px;border:0;background:none;flex:none;box-shadow:none}
+.token-heading .token-back:hover{background:var(--selected)}
+.token-heading .settings-button,.token-filters .agent-picker-trigger{height:36px;min-height:36px;border-radius:9px;box-shadow:none}
+.token-heading .token-refresh {width:36px;background:var(--control-surface,var(--pane))}
+.token-heading .token-refresh:hover {background:var(--selected)}
 .token-filters{display:flex;align-items:center;gap:10px;margin-left:auto;min-width:0}
 .token-filters>.choice-picker{min-width:0;max-width:240px}
 .token-filters .agent-picker-trigger{min-height:34px;max-width:100%;gap:10px;background:var(--pane)}

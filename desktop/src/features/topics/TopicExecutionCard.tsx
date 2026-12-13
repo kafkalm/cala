@@ -1,5 +1,5 @@
 import React from 'react';
-import {Brain,ArrowRight,CheckCircle2,ChevronDown,Circle,CircleDashed,Clock3,Diamond,Laptop,Monitor,Layers,Plus} from 'lucide-react';
+import {Brain,ArrowRight,CheckCircle2,ChevronDown,Circle,CircleDashed,Clock3,Diamond,Laptop,Monitor,Layers,Plus,MessageCircleQuestion,ShieldCheck,TriangleAlert} from 'lucide-react';
 import {AgentIcon,agentNames,effortLabel} from './AgentPicker';
 import type {SessionTask} from '../session/transcript';
 
@@ -14,7 +14,8 @@ export function duration(ms?:number|null){
   const seconds=Math.floor(ms/1000),minutes=Math.floor(seconds/60),hours=Math.floor(minutes/60);
   return hours?`${hours}h ${minutes%60}m`:minutes?`${minutes}m ${seconds%60}s`:`${seconds}s`;
 }
-export function tokens(n?:number|null){return n==null?'—':new Intl.NumberFormat('en',{notation:'compact',maximumFractionDigits:1}).format(n).toLowerCase();}
+const compactNumber=new Intl.NumberFormat('en',{notation:'compact',maximumFractionDigits:1});
+export function tokens(n?:number|null){return n==null?'—':compactNumber.format(n).toLowerCase();}
 function Metrics({value,zh}:{value:ExecutionMetrics;zh:boolean}){
   const timing=value.timing,usage=value.usage;
   const usageTitle=[zh?'Token 用量':'Token usage',...(usage?.complete===false?[zh?'部分统计':'Partial usage']:[]),...(usage?.input_tokens!=null?[`Input · ${usage.input_tokens.toLocaleString()}`]:[]),...(usage?.output_tokens!=null?[`Output · ${usage.output_tokens.toLocaleString()}`]:[]),...(usage?.cached_input_tokens!=null?[`Cached · ${usage.cached_input_tokens.toLocaleString()}`]:[])].join('\n');
@@ -42,19 +43,15 @@ export function TopicExecutionCard({title,project,device,tasks,metrics={},active
         const waiting=task.attention?.since!=null&&snapshotAt!=null?Math.max(0,snapshotAt-task.attention.since):task.timing?.waiting_ms;
         const label=zh?{done:'已完成',working:'工作中',attention:'需要你',issue:'执行中断',idle:'待运行'}[state]:{done:'Done',working:'Working',attention:'Needs you',issue:'Interrupted',idle:'Ready'}[state];
         const needsAction=state==='attention'||state==='issue';
+        const ActionIcon=state==='issue'?TriangleAlert:task.status==='waiting_for_approval'?ShieldCheck:MessageCircleQuestion;
         const actionText=state==='issue'?(task.status==='failed'?(zh?'查看失败':'View failure'):(zh?'查看中断':'View interruption')):
           task.attention?.title||(task.status==='waiting_for_approval'?(zh?'查看确认事项':'Review request'):(zh?'回答问题':'Answer question'));
         return <div className="execution-task" key={task.id} data-state={state}>
           <button type="button" className="board-task-link execution-task-link" data-board-task={task.id} aria-current={activeTask===task.id||undefined} onClick={e=>onTask(task,e.currentTarget)}>
             <span className="execution-task-title"><StateIcon size={14} aria-label={label}/><span>{task.title}</span></span>
           </button>
-          {needsAction&&<button type="button" className="execution-attention" onPointerMove={event=>{
-              if(event.pointerType!=='mouse')return;
-              const bounds=event.currentTarget.getBoundingClientRect();
-              event.currentTarget.style.setProperty('--pointer-x',event.clientX-bounds.left+'px');
-              event.currentTarget.style.setProperty('--pointer-y',event.clientY-bounds.top+'px');
-            }} data-approval={(task.status==='waiting_for_approval'||task.attention?.kind==='approval')||undefined} onClick={e=>onAttention(task,e.currentTarget)}>
-            <Diamond size={13}/><span>{actionText}</span>{state==='attention'&&waiting!=null&&<span className="execution-wait" title={zh?'等待时长':'Waiting'}>{duration(waiting)}</span>}<ArrowRight size={14}/>
+          {needsAction&&<button type="button" className="execution-attention" onClick={e=>onAttention(task,e.currentTarget)}>
+            <ActionIcon size={15}/><span>{actionText}</span>{state==='attention'&&waiting!=null&&<span className="execution-wait" title={zh?'等待时长':'Waiting'}>{duration(waiting)}</span>}<ArrowRight size={14}/>
           </button>}
           <span className="execution-task-meta"><span className="execution-agent" title={[agentNames[agent]||agent,model||'—',effortName].join(' · ')}><AgentIcon agent={agent} size={14}/><span>{agentNames[agent]||agent}</span><span className="execution-model" title={model|| (zh?'模型未上报':'Model unavailable')}>{model||'—'}</span><span className="execution-effort" title={zh?'推理强度':'Reasoning effort'}><Brain size={12}/>{effortName}</span></span><Metrics value={task} zh={zh}/></span>
         </div>;
@@ -62,7 +59,7 @@ export function TopicExecutionCard({title,project,device,tasks,metrics={},active
     </details>
     <footer className="execution-total">
       <span className="execution-context"><span title={project}>{project}</span><span title={device.name}><DeviceIcon size={13}/><span>{device.name}</span><i data-state={device.state}/>{(device.stale||device.state&&device.state!=='online')&&<em>{device.state==='unauthorized'?(zh?'需重新配对':'Pair again'):device.state==='connecting'?(zh?'连接中':'Connecting'):device.state==='offline'?(zh?'离线':'Offline'):(zh?'缓存':'Cached')}</em>}</span></span>
-      <div className="execution-summary"><span className="execution-progress">{done}<span> / {tasks.length} {zh?'已完成':'tasks'}</span></span><Metrics value={metrics} zh={zh}/></div>
+      {tasks.length>0&&<div className="execution-summary" data-single={tasks.length===1}><span className="execution-progress">{done}<span> / {tasks.length} {zh?'已完成':'tasks'}</span></span><Metrics value={metrics} zh={zh}/></div>}
     </footer>
   </article>;
 }
