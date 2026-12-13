@@ -209,3 +209,19 @@ Setup 只配置本机。设置 → 设备 → [添加设备](proposals/device-ac
 [已登录账号](proposals/device-accounts/quota.png)显示邮箱和套餐，Pro 为紫色，Plus 为蓝色。[多周期额度](proposals/device-accounts/quota-accounts.png)在桌面与账号同行，每个周期显示一行。[窄屏](proposals/device-accounts/quota-mobile.png)下额度排在账号下方。重置时间按本地区域显示。多账号和双周期截图使用隔离测试账号。[真实订阅实测](proposals/device-accounts/setup-live.png)已遮盖邮箱，ChatGPT 返回周额度，Claude Max 的 `/usage` 仅确认订阅，未返回额度。
 
 [账号与 API](proposals/device-accounts/setup-installed.png)。Setup 沿用原布局，按检测顺序显示已安装的 Agent。支持托管账号的来源显示订阅列表，其余来源通过「配置账号」打开执行设备上对应工具的授权流程。默认模型在设置中选择。API 选项取已安装 Agent 支持的并集。截图为隔离测试环境，额度为测试数据。
+
+## 2026-12-12 · 手机跨项目看板
+
+[确认稿](proposals/duo-outer-navigation/space-kanban.png) · [Duo 模拟器实测](proposals/duo-outer-navigation/space-kanban-duo.png)
+
+- 手机导航顺序为「需要你」「看板」「项目」。Duo 外屏使用右侧导航，普通竖屏使用底部导航，抽屉提供同样的入口。
+- 「看板」汇总当前 Space 所有项目的未归档 Topic。初次进入优先展示有内容的「需要你」，其次为「工作中」「已完成」。窄屏可横滑或点按切列，宽屏并排。卡片显示项目图标与名称，同名的单个待处理任务可直接点橙色操作进入会话。
+- 跨项目看板保留 Go To，单项目看板保留新建 Topic 按钮。两者复用同一份工作区快照和看板组件。
+- [移动端色板与会话实测](mobile-palette.md)统一「需要你」、看板和会话里的审批与问答配色。
+
+## 2026-12-13 · Duo 会话笔记本模式
+
+[会话确认稿](proposals/duo-tabletop/session-concept.png) · [模拟器实测](proposals/duo-tabletop/README.md)
+
+- iOS 原生端使用铰链状态和横向分隔区域定位折痕。会话记录在上屏滚动，下屏独立滚动审批和问答，输入框留在底部。
+- 软件键盘占据下屏时，当前编辑的内容随可用视口上移。展开或旋转至左右折叠时恢复常规布局，沿用同一份会话表单。
