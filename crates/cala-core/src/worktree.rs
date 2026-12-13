@@ -96,14 +96,19 @@ impl Worktrees {
                 .await
                 .context("No retained Task worktree branch to preview")?;
         }
-        let cwd = prepare(Path::new(project), tree).await?;
+        let cwd = prepare(Path::new(project), tree, false).await?;
         Ok((cwd.into(), guard))
     }
-    pub async fn prepare(&self, project: &str, tree: &Path) -> Result<(String, Checkout)> {
+    pub async fn prepare(
+        &self,
+        project: &str,
+        tree: &Path,
+        fetch: bool,
+    ) -> Result<(String, Checkout)> {
         self.ensure_project(Path::new(project)).await?;
         let gate = self.gate(tree);
         let generation = gate.lock().await;
-        let cwd = prepare(Path::new(project), tree).await?;
+        let cwd = prepare(Path::new(project), tree, fetch).await?;
         let opened = *generation;
         drop(generation);
         Ok((
@@ -157,6 +162,8 @@ async fn git(cwd: &Path, args: &[&str]) -> Result<String> {
     let output = Command::new("git")
         .current_dir(cwd)
         .args(args)
+        .env("GIT_TERMINAL_PROMPT", "0")
+        .kill_on_drop(true)
         .output()
         .await
         .context("Starting git")?;
@@ -200,7 +207,32 @@ pub async fn validate_project(project: &Path) -> Result<()> {
     Ok(())
 }
 
-async fn prepare(project: &Path, tree: &Path) -> Result<String> {
+async fn fetched_base(project: &Path) -> Result<String> {
+    if git(project, &["remote"]).await?.is_empty() {
+        return Ok("HEAD".into());
+    }
+    tokio::time::timeout(
+        std::time::Duration::from_secs(60),
+        git(project, &["fetch", "--no-write-fetch-head"]),
+    )
+    .await
+    .context("git fetch timed out")??;
+    // Advance the new branch only when it includes all local commits.
+    if let Ok(upstream) = git(project, &["rev-parse", "--verify", "@{upstream}^{commit}"]).await {
+        let head = git(project, &["rev-parse", "HEAD"]).await?;
+        if git(project, &["merge-base", &head, &upstream])
+            .await
+            .as_ref()
+            .ok()
+            == Some(&head)
+        {
+            return Ok(upstream);
+        }
+    }
+    Ok("HEAD".into())
+}
+
+async fn prepare(project: &Path, tree: &Path, fetch: bool) -> Result<String> {
     if !tree.try_exists()? {
         let branch = branch(tree)?;
         let reference = format!("refs/heads/{branch}");
@@ -215,9 +247,14 @@ async fn prepare(project: &Path, tree: &Path) -> Result<String> {
         if existing.lines().any(|line| line == reference) {
             git(project, &["worktree", "add", "--", path, &branch]).await?;
         } else {
+            let base = if fetch {
+                fetched_base(project).await?
+            } else {
+                "HEAD".into()
+            };
             git(
                 project,
-                &["worktree", "add", "-b", &branch, "--", path, "HEAD"],
+                &["worktree", "add", "-b", &branch, "--", path, &base],
             )
             .await?;
         }
@@ -256,6 +293,40 @@ pub async fn existing_project_dir(project: &str, tree: &Path) -> Result<PathBuf>
 mod tests {
     use super::*;
     use std::fs;
+
+    #[tokio::test]
+    async fn fetch_advances_only_new_fast_forwardable_worktrees() -> Result<()> {
+        let tmp = tempfile::tempdir()?;
+        let root = tmp.path();
+        let remote = root.join("remote");
+        let repo = root.join("repo");
+        fs::create_dir(&remote)?;
+        let trees = Worktrees::default();
+        trees.ensure_project(&remote).await?;
+        git(root, &["clone", "remote", "repo"]).await?;
+        for path in [&repo, &remote] {
+            git(path, &["config", "user.name", "Cala"]).await?;
+            git(path, &["config", "user.email", "test@example.org"]).await?;
+        }
+        let old = git(&repo, &["rev-parse", "HEAD"]).await?;
+        git(&remote, &["commit", "--allow-empty", "-m", "new"]).await?;
+        let new = git(&remote, &["rev-parse", "HEAD"]).await?;
+        let local = root.join("local");
+        prepare(&repo, &local, false).await?;
+        assert_eq!(git(&repo, &["rev-parse", "@{u}"]).await?, old);
+        let fresh = root.join("fresh");
+        prepare(&repo, &fresh, true).await?;
+        assert_eq!(git(&fresh, &["rev-parse", "HEAD"]).await?, new);
+        assert_eq!(git(&repo, &["rev-parse", "HEAD"]).await?, old);
+        git(&repo, &["commit", "--allow-empty", "-m", "diverged"]).await?;
+        assert_eq!(fetched_base(&repo).await?, "HEAD");
+        git(&repo, &["remote", "set-url", "origin", "../missing"]).await?;
+        prepare(&repo, &local, true).await?;
+        assert!(prepare(&repo, &root.join("failed"), true).await.is_err());
+        git(&repo, &["remote", "remove", "origin"]).await?;
+        prepare(&repo, &root.join("offline"), true).await?;
+        Ok(())
+    }
 
     #[tokio::test]
     async fn inspiration_has_its_own_baseline_in_every_parent() -> Result<()> {
@@ -307,7 +378,7 @@ mod tests {
         let first = git(&repo, &["rev-parse", "HEAD"]).await?;
         fs::write(repo.join("source.txt"), "uncommitted")?;
         let tree = temp.path().join("trees/topic");
-        let (cwd, _) = trees.prepare(repo.to_str().unwrap(), &tree).await?;
+        let (cwd, _) = trees.prepare(repo.to_str().unwrap(), &tree, false).await?;
         assert_eq!(
             fs::read_to_string(Path::new(&cwd).join("source.txt"))?,
             "original"
@@ -337,7 +408,9 @@ mod tests {
             } else {
                 repo.clone()
             };
-            let (cwd, _) = trees.prepare(project.to_str().unwrap(), &tree).await?;
+            let (cwd, _) = trees
+                .prepare(project.to_str().unwrap(), &tree, false)
+                .await?;
             assert!(Path::new(&cwd).is_dir());
             assert!(!repo.join("app/.git").exists());
             if name == "unborn" {

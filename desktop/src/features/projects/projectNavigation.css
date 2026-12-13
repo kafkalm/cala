@@ -16,7 +16,7 @@
   height:var(--toolbar-height);
 }
 #project-nav .brand-theme {width:41px;height:41px}
-.project-toggle,.space-switcher>button {
+.project-toggle,.new-project-pill,.space-switcher>button {
   display:grid;
   place-items:center;
   flex:none;
@@ -26,7 +26,7 @@
   color:var(--text-secondary);
   border-radius:7px;
 }
-#project-nav :is(.project-toggle,.space-switcher>button):hover {
+#project-nav :is(.project-toggle,.new-project-pill,.space-switcher>button):hover {
   background:var(--nav-hover);
   color:var(--text-main);
 }
@@ -88,7 +88,7 @@
 .project-symbol svg,.project-toggle svg,.space-switcher svg {stroke-width:1.7}
 [data-project-nav=INSPIRATION] .project-symbol {color:var(--status-amber)}
 .project-name {min-width:0}
-.project-count {
+.project-count,.project-section-heading {
   display:flex;
   align-items:center;
   color:var(--text-muted);
@@ -124,10 +124,9 @@
   min-height:35px;
   padding-inline:calc(var(--row-inset) + 10px) calc(var(--row-inset) - 3px);
 }
-.sidebar-user-settings {color:var(--text-secondary)}
-.project-create-actions {display:flex;gap:6px;margin-block:10px}
-.project-create-actions .new-project-pill {flex:1;white-space:nowrap}
-.project-create-actions .project-group-add {width:32px;padding:0;flex:none}
+.project-group-add,.sidebar-user-settings {color:var(--text-secondary)}
+.project-group-add {font-size:var(--type-control);white-space:nowrap;overflow:hidden}
+.project-section-heading {padding:0 3px 3px var(--row-inset);margin-top:14px;font-weight:500}
 .sidebar-controls {margin-top:8px;padding-top:8px;border-top:1px solid var(--qt-hairline)}
 #project-nav .project-row[data-drop-active] {
   background:var(--qt-accent-soft);

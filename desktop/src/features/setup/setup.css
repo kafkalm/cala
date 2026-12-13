@@ -1,4 +1,4 @@
-.setup-page{--su-bg:var(--canvas);--su-ink:var(--text-main);--su-muted:var(--text-secondary);--su-line:var(--seam);--su-button:var(--action-fill);--su-soft:var(--selected);height:100dvh;overflow:auto;display:grid;place-items:center;background:var(--su-bg);color:var(--su-ink);font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:13px;line-height:1.5;user-select:none}
+.setup-page{--su-bg:var(--canvas);--su-ink:var(--text-main);--su-muted:var(--text-secondary);--su-line:var(--seam);--su-button:var(--action-fill);--su-soft:var(--selected);height:100dvh;overflow:auto;display:grid;place-items:center;background:var(--su-bg);color:var(--su-ink);font-size:13px;line-height:1.5;user-select:none}
 .setup-layout{
   width:100%;
   min-width:900px;

@@ -7,7 +7,7 @@
 | 工作区明暗配色 | [实际界面对照](workspace/workspace-palettes.jpg) | 浅色采用泻湖按钮和潮汐澄雾背景，深色采用静潮。桌面与 Web 共用主题。 |
 | 桌面顶部 ⌘K | [搜索与创建](proposals/desktop-core-flow/04-command-search-create.png) | 精确匹配优先打开；新诉求在当前项目创建 Topic。 |
 | Duo 底部 Go To | [agy 分层面板](proposals/duo-outer-navigation/go-to-input-agy.png) | 搜索胶囊贴近键盘，结果和新建 Topic 在上方独立卡片。 |
-| 连续侧栏／顶栏、Quiet Tide 材质 | [全局](references/quiet-tide-approved.png) | `materials.css`，背景只承托界面；手写 Cala，正文等宽 |
+| 连续侧栏／顶栏、Quiet Tide 材质 | [全局](references/quiet-tide-approved.png) | `materials.css`，背景只承托界面；保留原图标和手写 Cala，界面与聊天正文使用系统默认字体，代码与终端保持等宽 |
 | 三阶段整列玻璃 | [B 版](references/kanban-approved.png) | `TopicBoard.tsx`；浅色海蓝、深色淡靛蓝 Working、暖橙 Needs You、绿色 Done |
 | Topic／Task 卡片 | [卡片](references/topic-cards-approved.png) | 所有 Topic 复用折叠卡片，Task 状态、打开 Session、添加 Task；移除旧 Demo 大卡分支 |
 | Session 普通态 | [普通态](references/session-approved.png) | `SessionPage.tsx`；覆盖而非挤压看板，Topic／Task 标题、气泡、执行记录、审批、输入区 |
@@ -225,3 +225,7 @@ Setup 只配置本机。设置 → 设备 → [添加设备](proposals/device-ac
 
 - iOS 原生端使用铰链状态和横向分隔区域定位折痕。会话记录在上屏滚动，下屏独立滚动审批和问答，输入框留在底部。
 - 软件键盘占据下屏时，当前编辑的内容随可用视口上移。展开或旋转至左右折叠时恢复常规布局，沿用同一份会话表单。
+
+## 2026-12-13 · 桌面端 Worktrees
+
+[桌面端实测](references/worktrees-desktop.png) · 设置 → 设备 → Worktrees。仅桌面布局展示，选中执行机后可保存根目录、清空恢复默认或直接切换创建前 Fetch。移动布局保留开发工具，隐藏 Worktrees。截图使用隔离测试目录。

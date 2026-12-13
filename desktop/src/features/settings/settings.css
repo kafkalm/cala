@@ -10,7 +10,7 @@
 
 
 /* Entry points open a view or a form. Reserve the stronger fill for committing an action. */
-[data-mobile=false] :where(.project-create-actions,.settings-page-heading) .settings-button {
+[data-mobile=false] :where(.settings-page-heading) .settings-button {
   min-height:32px;
   padding:6px 10px;
   gap:6px;
@@ -518,3 +518,9 @@ button:is(.settings-button,.settings-primary):focus-visible {outline:2px solid v
 @media(pointer:coarse){.am-icon{min-height:44px}.am-subscription .am-alias input{font-size:16px}}
 @media(prefers-reduced-motion:reduce){.am-icon,.am-alias{transition:none}}
 .am-subscription .am-alias input:focus-visible{box-shadow:none;outline:none}
+.worktree-settings .settings-row{justify-content:space-between;flex-wrap:nowrap;min-height:68px;gap:12px;font-size:var(--type-body)}
+.worktree-settings form label{flex:0 0 calc(38% - 12px)}
+.worktree-settings .settings-field{flex:1;min-width:0;margin:0}
+.worktree-settings input{width:100%;min-width:0;text-overflow:ellipsis}
+.worktree-settings input:focus{text-overflow:clip;outline:2px solid var(--action-focus);outline-offset:1px}
+.worktree-settings label.settings-row{cursor:pointer}

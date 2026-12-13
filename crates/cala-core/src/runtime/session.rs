@@ -130,7 +130,12 @@ async fn serve(
             (cwd, None)
         }
         Some(tree) => {
-            let (cwd, checkout) = app.worktrees.prepare(&cwd, tree).await?;
+            let fetch: bool = app.db.0.lock().unwrap().query_row(
+                "SELECT fetch_before_create FROM worktree_settings",
+                [],
+                |r| r.get(0),
+            )?;
+            let (cwd, checkout) = app.worktrees.prepare(&cwd, tree, fetch).await?;
             (cwd, Some(checkout))
         }
         None => (cwd, None),

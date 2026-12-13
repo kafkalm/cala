@@ -14,9 +14,9 @@ export function SessionLog({ appearance, sessions, activeSessionIdx, onSelect }:
   return (
     <div className="space-y-2.5">
       <div className="flex items-center justify-between">
-        <span className="font-mono-tech text-xs font-bold uppercase tracking-wider text-cyan-400">{t('sessions', {count:sessions.length})}
+        <span className="text-xs font-bold uppercase tracking-wider text-cyan-400">{t('sessions', {count:sessions.length})}
         </span>
-        <span className={`font-mono-tech text-[10px] ${textDim}`}>{t('tty')}</span>
+        <span className={`text-[10px] ${textDim}`}>{t('tty')}</span>
       </div>
 
       <div className="flex flex-wrap gap-1.5">
@@ -26,7 +26,7 @@ export function SessionLog({ appearance, sessions, activeSessionIdx, onSelect }:
             <button
               key={sess.id}
               onClick={() => onSelect(idx)}
-              className={`px-3 py-1.5 rounded-xl border font-mono-tech text-xs flex items-center gap-2 transition-all ${
+              className={`px-3 py-1.5 rounded-xl border text-xs flex items-center gap-2 transition-all ${
                 active
                   ? 'bg-cyan-500/25 border-cyan-400 text-cyan-200 shadow-[0_0_15px_rgba(34,211,238,0.2)]'
                   : darkMode

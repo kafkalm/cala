@@ -1,3 +1,4 @@
+import {WorktreeSettings} from './WorktreeSettings';
 import {mobileDeviceToken} from '../../api/mobileHost';
 import {ConfirmAction} from '../../ui/ConfirmAction';
 import {DeviceMap,type MapPeer} from './DeviceMap';
@@ -14,7 +15,7 @@ import {type WorkspaceApi} from '../topics/AgentPicker';
 
 type Peer={host_id:string;name:string;state:string};
 type Device={id:string;name:string;host_id?:string|null};
-export function DevicesPage({api,appearance,openProject,spaceId}:{api:WorkspaceApi;appearance:Appearance;openProject:(host:string,project:RemoteProject)=>Promise<void>;spaceId:string}) {
+export function DevicesPage({api,appearance,openProject,spaceId,compact}:{compact?:boolean;api:WorkspaceApi;appearance:Appearance;openProject:(host:string,project:RemoteProject)=>Promise<void>;spaceId:string}) {
   const zh=appearance.locale==='zh-CN',tr=(en:string,cn:string)=>zh?cn:en;
   const hostControls=!mobileDeviceToken();
   const [peers,setPeers]=useState<Peer[]>([]),[hostId,setHostId]=useState('');
@@ -46,7 +47,11 @@ export function DevicesPage({api,appearance,openProject,spaceId}:{api:WorkspaceA
     {hostControls&&!hostId&&<button className="settings-button" onClick={()=>setAllow(true)}>{tr('Allow other devices to connect','允许其他设备连接')}</button>}
 
 
-    {(!hostId||selected?.state==='online')&&<><DeviceGit key={'git-'+hostId} api={api} hostId={hostId} zh={zh}/><DeviceExecution key={hostId} api={api} hostId={hostId} zh={zh}/></>}
+    {(!hostId||selected?.state==='online')&&<>
+      <DeviceGit key={'git-'+hostId} api={api} hostId={hostId} zh={zh}/>
+      {!compact&&<WorktreeSettings key={'worktrees-'+hostId} api={api} hostId={hostId} zh={zh}/>}
+      <DeviceExecution key={hostId} api={api} hostId={hostId} zh={zh}/>
+    </>}
     {error&&<p role="alert" className="settings-error">{error}</p>}
   </div>;
 }

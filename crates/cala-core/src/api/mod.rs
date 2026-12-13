@@ -118,6 +118,7 @@ pub fn router(app: Arc<App>) -> Router {
                 ))
             }),
         )
+        .route("/v1/git/worktrees",get(git_tools::settings).patch(git_tools::save_settings))
         .route("/v1/git/versions", get(git_tools::versions))
         .route("/v1/git/update", post(git_tools::update))
         .route("/health", get(|| async { Json(json!({"status":"ok"})) }))

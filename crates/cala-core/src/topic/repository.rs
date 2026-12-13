@@ -61,7 +61,7 @@ impl Repository<'_> {
         } = input;
         let id = Uuid::new_v4().to_string();
         let worktree = true;
-        conn.execute("INSERT INTO topics(id,project_id,title,prompt,worktree,orchestrate) VALUES(?,?,?,?,?,?)",params![id,project,title,prompt,worktree,orchestrate])?;
+        conn.execute("INSERT INTO topics(id,project_id,title,prompt,worktree,orchestrate,worktree_root) SELECT ?,?,?,?,?,?,root FROM worktree_settings",params![id,project,title,prompt,worktree,orchestrate])?;
         if let Some(source) = source {
             super::sources::capture(conn, &id, source)?;
         }
@@ -85,12 +85,26 @@ impl Repository<'_> {
         topic: &str,
         data: &std::path::Path,
     ) -> Result<Option<std::path::PathBuf>> {
-        let enabled: bool = self.0.lock().unwrap().query_row(
-            "SELECT worktree FROM topics WHERE id=?",
+        Self::worktree_on(&self.0.lock().unwrap(), topic, data)
+    }
+
+    fn worktree_on(
+        conn: &rusqlite::Connection,
+        topic: &str,
+        data: &std::path::Path,
+    ) -> Result<Option<std::path::PathBuf>> {
+        Ok(conn.query_row(
+            "SELECT worktree, worktree_root FROM topics WHERE id=?",
             [topic],
-            |r| r.get(0),
-        )?;
-        Ok(enabled.then(|| data.join("worktrees").join(topic)))
+            |r| {
+                let root: Option<String> = r.get(1)?;
+                Ok(r.get::<_, bool>(0)?.then(|| {
+                    root.map(std::path::PathBuf::from)
+                        .unwrap_or_else(|| data.join("worktrees"))
+                        .join(topic)
+                }))
+            },
+        )?)
     }
 
     // Allocate the entry Task and its Session exactly once, including its commander role.
@@ -183,7 +197,7 @@ impl Repository<'_> {
         if let Some(task) = topic.entry_task_id {
             return Tasks::task_on(tx, &task);
         }
-        let path = topic.worktree.then(|| data.join("worktrees").join(id));
+        let path = Self::worktree_on(tx, id, data)?;
         let worker = worker.spec(
             &default,
             id,
