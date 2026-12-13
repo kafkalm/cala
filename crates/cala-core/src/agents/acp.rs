@@ -23,9 +23,8 @@ pub fn response(method: &str, params: &Value, response: &Value) -> Result<Value>
             .as_array()
             .context("Missing permission options")?;
         anyhow::ensure!(
-            options.iter().any(|o| o["optionId"] == id
-                && matches!(o["kind"].as_str(), Some("allow_once" | "reject_once"))),
-            "Choose an offered once-only option; persistent grants are unsupported"
+            options.iter().any(|o| o["optionId"] == id),
+            "Choose an option offered by the agent"
         );
         return Ok(json!({"outcome":{"outcome":"selected","optionId":id}}));
     }

@@ -66,11 +66,19 @@ pub(super) fn history_item(event: &Value) -> Option<(&'static str, String)> {
 pub fn response(method: &str, params: &Value, response: &Value) -> Result<Value> {
     if method == "claude/requestApproval" {
         anyhow::ensure!(
-            response.as_object().is_some_and(|r| r.len() == 1),
-            "Expected one decision"
+            super::interaction::actions(method, params)
+                .iter()
+                .any(|(_, value)| value == response),
+            "Decision was not offered for this request"
         );
         return match response["decision"].as_str() {
-            Some("accept") => Ok(json!({"behavior":"allow","updatedInput":params["input"]})),
+            Some("accept") => {
+                let mut result = json!({"behavior":"allow","updatedInput":params["input"]});
+                if let Some(updates) = response.get("updatedPermissions") {
+                    result["updatedPermissions"] = updates.clone();
+                }
+                Ok(result)
+            }
             Some("decline" | "cancel") => Ok(
                 json!({"behavior":"deny","message":"User declined","interrupt":response["decision"]=="cancel"}),
             ),

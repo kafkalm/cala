@@ -194,6 +194,12 @@ Use request-local IDs exactly as returned. `mode` is `text`, `single`, or `multi
 
 An approval interaction contains `kind:"approval"`, `detail` (the scope of the operation), and `actions:[{"id":"accept","label":"Allow once"}]`. Render the supplied actions and post e.g. `{"response":{"kind":"approval","action_id":"accept"}}`. The server validates each selection against that request. `request.answered.payload.reply` contains the submitted answer, or null for private answers. The pending request fields are `id`, `task_id`, `status`, and `interaction`. Key history by the original Cala request ID. The first valid response wins. Duplicate, wrong-task and expired responses return 409.
 
+Approval choices follow the current request. Keep the provider’s order and labels. Send the selected ID unchanged, including IDs such as `option:…`, `decision:…`, and `suggestion:…`. An optional `effect` of `allow` or `deny` describes a structured action for display. Core resolves the ID against the original request and returns its exact payload.
+
+- ACP passes through all supplied options, including remembered approvals and rejections. The agent owns their scope and storage.
+- Codex preserves explicit `availableDecisions`, including command prefix and network rules. Older requests can carry rule proposals separately. File and permission requests support session grants. A session grant ends with that session.
+- Claude exposes each suggested permission update separately. Only the selected update goes into `updatedPermissions`. One-time acceptance leaves those settings unchanged.
+
 An approval HTTP success means the response was written to the agent, **not** that the command has executed. JSON-RPC responses have no acknowledgement; subsequent agent events show progress. Cala records `answering` before writing and `answered` after successful write. On ambiguous failure it expires the request rather than retrying approval. Provider `serverRequest/resolved` notifications also expire outstanding prompts. Unsupported server request methods receive an explicit JSON-RPC error; they are never automatically approved.
 
 ## Events and frontend integration

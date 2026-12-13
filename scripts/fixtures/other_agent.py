@@ -170,7 +170,8 @@ for line in sys.stdin:
             if claude:
                 tool='AskUserQuestion' if prompt=='question' else 'Bash'
                 inp={'questions':[{'question':'Which option?','header':'Choice','multiSelect':False,'options':[{'label':'A','description':'First'}]}]} if prompt=='question' else {'command':'echo test'}
-                send({'type':'control_request','request_id':rid,'request':{'subtype':'can_use_tool','tool_name':tool,'input':inp,'tool_use_id':'call-1'}})
+                suggestion={'type':'addRules','behavior':'allow','destination':'localSettings','rules':[{'toolName':'Bash','ruleContent':'echo test'}]}
+                send({'type':'control_request','request_id':rid,'request':{'subtype':'can_use_tool','tool_name':tool,'input':inp,'tool_use_id':'call-1','permission_suggestions':[suggestion]}})
             else:
                 send({'id':rid,'method':'session/request_permission','params':{'sessionId':session,'toolCall':{'toolCallId':'call-1','title':'Run command','kind':'execute'},'options':[{'optionId':'allow','kind':'allow_once','name':'Allow once'},{'optionId':'deny','kind':'reject_once','name':'Deny'},{'optionId':'always','kind':'allow_always','name':'Always'}]}})
         elif prompt not in ('hold','slow'):
@@ -183,11 +184,13 @@ for line in sys.stdin:
         prompt=waiting.pop(req['response']['request_id'])
         if result['behavior']=='allow':
             if prompt=='question':assert result['updatedInput']['answers']=={'Which option?':'A'}
-            else:assert result['updatedInput']=={'command':'echo test'}
+            else:
+                assert result['updatedInput']=={'command':'echo test'}
+                if 'updatedPermissions' in result:assert result['updatedPermissions']==[suggestion]
         else:assert result['behavior']=='deny'
         finish(cancel=result.get('interrupt',False))
     elif not claude and 'result' in req and req['id'] in waiting:
         waiting.pop(req['id']);outcome=req['result']['outcome']
-        assert outcome['outcome']=='cancelled' or outcome['optionId'] in ('allow','deny')
+        assert outcome['outcome']=='cancelled' or outcome['optionId'] in ('allow','deny','always')
         finish(cancel=outcome['outcome']=='cancelled')
     else:raise AssertionError(req)

@@ -233,8 +233,8 @@ with tempfile.TemporaryDirectory(prefix='cala-test-') as tmp:
         permissions=start_task('permissions')
         wait(permissions,'waiting_for_approval')
         req=pending(permissions)[0]
-        answer(permissions,req['id'],{'kind':'approval','action_id':'acceptForSession'},status=409)
-        answer(permissions,req['id'],{'kind':'approval','action_id':'accept'})
+        assert [a['id'] for a in req['interaction']['actions']]==['accept','acceptForSession','decline']
+        answer(permissions,req['id'],{'kind':'approval','action_id':'acceptForSession'})
         wait(permissions)
         resolved=start_task('resolved')
         active(resolved)

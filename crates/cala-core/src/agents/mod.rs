@@ -400,7 +400,7 @@ mod tests {
     }
 
     #[test]
-    fn permissions_preserve_inputs_and_reject_persistent_grants() {
+    fn permissions_preserve_inputs_and_accept_only_offered_grants() {
         let params = json!({"input":{"command":"echo hello"}});
         let result = response(
             "claude/requestApproval",
@@ -422,7 +422,7 @@ mod tests {
             &params,
             &json!({"option_id":"forever"})
         )
-        .is_err());
+        .is_ok());
         assert!(response(
             "acp/requestApproval",
             &params,

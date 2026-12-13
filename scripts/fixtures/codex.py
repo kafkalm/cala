@@ -225,12 +225,12 @@ for line in sys.stdin:
         if kind == 'unsupported':
             assert req['error']['code'] == -32601
         elif kind == 'permissions':
-            assert req['result']['scope']=='turn'
+            assert req['result']['scope'] in ('turn','session')
             assert req['result']['permissions'] in ({},{'network':{'enabled':True}})
         elif kind in ('question','secret'):
             assert req['result']['answers']['choice']['answers']
         else:
-            assert req['result']['decision'] in ('accept','decline','cancel')
+            assert req['result']['decision'] in ('accept','acceptForSession','decline','cancel')
             if req['result']['decision'] == 'cancel':
                 waiting.clear()
                 complete(turn_id,'interrupted')
