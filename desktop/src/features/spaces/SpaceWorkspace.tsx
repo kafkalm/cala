@@ -120,7 +120,6 @@ function Board({space,spaces,select,reload}:{space:Space;spaces:Space[];select:(
     });
     return ()=>cleanup.forEach(remove=>remove());
   },[ready,space.id,mobile,activeTask,mobileProject,mobileTab,scope,lane]);
-  const nav=useRef<HTMLButtonElement>(null);
   function edit(mode:'space'|'task'|'topic',value=''){
     if(mode!=='space')rememberWorkspaceScroll();
     setCreateProject(undefined);setInput(value);setError('');setEditor(mode);
@@ -250,7 +249,11 @@ function Board({space,spaces,select,reload}:{space:Space;spaces:Space[];select:(
     if(!node)return;
     const details=node.querySelector('details');
     if(details)details.open=true;
-    node.scrollIntoView({block:'center',behavior:matchMedia('(prefers-reduced-motion: reduce)').matches?'instant':'smooth'});
+    // Distant rows acquire their actual height as they enter the viewport.
+    // Jump directly there so intermediate layout changes cannot interrupt a long scroll.
+    const nearby=Math.abs(node.getBoundingClientRect().top-window.innerHeight/2)<window.innerHeight;
+    const smooth=nearby&&!matchMedia('(prefers-reduced-motion: reduce)').matches;
+    node.scrollIntoView({block:'center',behavior:smooth?'smooth':'instant'});
     node.focus({preventScroll:true});
   },[locationVisit]);
   async function connect(account=space.feishu_account) {
@@ -297,8 +300,8 @@ function Board({space,spaces,select,reload}:{space:Space;spaces:Space[];select:(
           action={{label:t('newSpace'),onClick:()=>edit('space')}}/>
         <button aria-label={t('spaceSettings')} title={t('spaceSettings')} onClick={()=>setView('SPACE_SETTINGS')}><Settings2 size={16}/></button>
       </div>} spaceId={space.id} appearance={appearance} counts={counts} total={cards.length} inspirationId={space.inspiration_id}
-        activeScope={scope} setActiveScope={showProject} activeView={view} setActiveView={setView} navigationOpen={expanded} iconRail={!expanded}
-        collapseButton={nav} onCollapse={()=>setExpanded(!expanded)} openUserSettings={()=>setView('GENERAL_SETTINGS')} openProjectRadar={id=>{setSettingsProject(id==='INSPIRATION'?space.inspiration_id:id);setView('RADAR')}} openProjectSettings={id=>{setSettingsProject(id==='INSPIRATION'?space.inspiration_id:id);setView('PROJECT_SETTINGS')}} projects={projects.filter(p=>p.id!==space.inspiration_id).map(p=>({...p,icon:p.icon||'📁'}))} addProject={addProject}/>
+        activeScope={scope===space.inspiration_id?'INSPIRATION':scope} setActiveScope={showProject} activeView={view} setActiveView={setView} iconRail={!expanded}
+        onCollapse={()=>setExpanded(value=>!value)} openUserSettings={()=>setView('GENERAL_SETTINGS')} openProjectRadar={id=>{setSettingsProject(id==='INSPIRATION'?space.inspiration_id:id);setView('RADAR')}} openProjectSettings={id=>{setSettingsProject(id==='INSPIRATION'?space.inspiration_id:id);setView('PROJECT_SETTINGS')}} projects={projects.filter(p=>p.id!==space.inspiration_id).map(p=>({...p,icon:p.icon||'📁'}))} addProject={addProject}/>
       <div className="workspace-toolbar relative z-20"><header className="liquid-pane workspace-header h-12 px-4 flex items-center gap-3">
         <GoTo {...goToProps} expanded={goTo} initialProject={scope==='ALL'?'ALL':projectId}
           onExpand={()=>setGoTo(true)} close={()=>setGoTo(false)} start={quickCreate}/>
@@ -319,7 +322,7 @@ function Board({space,spaces,select,reload}:{space:Space;spaces:Space[];select:(
             appearance={appearance} hidden={mobileTab!=='attention'} loading={!snapshot}/>
           <MobileProjects projects={mobileProjects} open={openMobileProject} appearance={appearance} hidden={mobileTab!=='projects'||Boolean(mobileBoard)} loading={!snapshot}/></>}
         {!snapshot?(mobile?null:<p>{t('spaceLoading')}</p>):
-          (!mobile||mobileBoard)&&<TopicBoard receipts={new Map(receipts.map(card=>[card.id,<ArchiveReceipt key={card.id} title={card.title||''} zh={appearance.locale==='zh-CN'} restore={async()=>{
+          (!mobile||mobileBoard)&&<TopicBoard located={located} selected={topic} receipts={new Map(receipts.map(card=>[card.id,<ArchiveReceipt key={card.id} title={card.title||''} zh={appearance.locale==='zh-CN'} restore={async()=>{
             const ref=workspaceRef(card.id);
             await host('archiveTopic',{id:ref.id,hostId:ref.hostId,archived:false});
             await refresh();
@@ -328,10 +331,10 @@ function Board({space,spaces,select,reload}:{space:Space;spaces:Space[];select:(
             const item=topicsById.get(card.id)!;
             const project=projectsById.get(item.project_id);
             const cardTasks=(tasksByTopic.get(card.id)||[]);
-            return <div key={item.id} data-reading-id={item.id} id={'topic-'+item.id} tabIndex={-1} className={located===item.id?'goto-located':undefined}><TopicExecutionCard sources={<TopicSources topic={item.id} summary={item.source_summary} api={host} refresh={refresh} zh={appearance.locale==='zh-CN'}/>} actions={<TopicActions onArchived={()=>setUndoCards(rows=>[...rows.filter(row=>row.id!==card.id),card])} onSources={()=>setSourceTopic(item.id)} topic={item} api={host} refresh={refresh} zh={appearance.locale==='zh-CN'} startable={!cardTasks.length||cardTasks.some(task=>task.status==='queued')}/>} key={card.id} title={card.titleKey?t(card.titleKey):card.title} project={project?.name||item.project_id}
+            return <TopicExecutionCard sources={<TopicSources topic={item.id} summary={item.source_summary} api={host} refresh={refresh} zh={appearance.locale==='zh-CN'}/>} actions={<TopicActions onArchived={()=>setUndoCards(rows=>[...rows.filter(row=>row.id!==card.id),card])} onSources={()=>setSourceTopic(item.id)} topic={item} api={host} refresh={refresh} zh={appearance.locale==='zh-CN'} startable={!cardTasks.length||cardTasks.some(task=>task.status==='queued')}/>} key={card.id} title={card.titleKey?t(card.titleKey):card.title} project={project?.name||item.project_id}
               device={item.device||{name:executionHost||(appearance.locale==='zh-CN'?'本机':'This device')}} metrics={item}
               tasks={cardTasks} activeTask={activeTask} zh={appearance.locale==='zh-CN'} snapshotAt={item.snapshot_at??snapshot.snapshot_at}
-              onAttention={(task,trigger)=>openTask(card.id,task.id,true,task.attention?.request_id,trigger)} onTask={(task,trigger)=>openTask(card.id,task.id,false,undefined,trigger)} onAdd={()=>{setExecutionHost(workspaceRef(card.id).hostId);setTopic(card.id);setTaskAgent({agent:project?.default_agent||'codex',provider_id:project?.default_provider_id||undefined,model:project?.default_model||undefined});edit('task')}}/></div>;
+              onAttention={(task,trigger)=>openTask(card.id,task.id,true,task.attention?.request_id,trigger)} onTask={(task,trigger)=>openTask(card.id,task.id,false,undefined,trigger)} onAdd={()=>{setExecutionHost(workspaceRef(card.id).hostId);setTopic(card.id);setTaskAgent({agent:project?.default_agent||'codex',provider_id:project?.default_provider_id||undefined,model:project?.default_model||undefined});edit('task')}}/>;
           }}/>}
         {selected&&selectedTask&&<SessionPage sources={<TopicSources topic={selected.id} summary={selected.source_summary} api={host} refresh={refresh} zh={appearance.locale==='zh-CN'}/>} navigation={mobileNavigation} compact={mobile} cachedAttention={nativeMobile?pendingRequests.find(p=>p.id===selectedTask.id&&(!attentionRequest||p.requestId===attentionRequest))?.requestTitle:undefined} openVoiceSettings={()=>setView('VOICE_SETTINGS')} key={selectedTask.id} appearance={appearance} topic={{...selected,id:workspaceRef(selected.id).id}}
           project={projectsById.get(selected.project_id)?.name||selected.project_id}

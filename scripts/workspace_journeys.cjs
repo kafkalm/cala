@@ -71,6 +71,20 @@ async function settingsJourney(p,mobile,project,api,electron,dir){
    await p.waitForFunction(id=>document.activeElement?.dataset.projectNav===id,project.id);
    assert.equal(await button('Interaction group').getAttribute('aria-expanded'),'true');
    await navProject.press('Enter');
+   await button('Interaction group').press('Space');
+   await navProject.waitFor({state:'hidden'});
+   assert.equal(await button('Interaction group').getAttribute('data-current'),'true');
+   await button('Interaction group').press('Enter');
+   await navProject.waitFor();
+   assert.equal(await navProject.getAttribute('aria-current'),'page');
+   const collapse=p.locator('.project-toggle');
+   await collapse.press('Space');
+   assert.equal(await collapse.getAttribute('aria-expanded'),'false');
+   assert.ok(await collapse.evaluate(el=>el===document.activeElement));
+   await collapse.press('Space');
+   await p.locator('.project-move-notice button').click();
+   await p.waitForFunction(id=>document.activeElement?.dataset.projectNav===id,project.id);
+   assert.equal(await navProject.evaluate(el=>el.closest('.project-group')===null),true);
    const db=path.join(dir,'core','cala.sqlite');
    execFileSync('sqlite3',[db,`WITH RECURSIVE n(i) AS (VALUES(1) UNION ALL SELECT i+1 FROM n WHERE i<85)
      INSERT INTO radar_findings(id,project,title,kind,auto_start) SELECT 'review-'||i,'${project.id}','Review finding '||i,'issue',0 FROM n`]);
@@ -257,18 +271,22 @@ module.exports=async function journeys({win,phone,space,project,api,dir,electron
      assert.ok((await icon.innerText()).trim(),'desktop project icon must reach mobile');
    }
    if(!mobile)await p.locator('[data-project-nav="'+project.id+'"]:visible').click();
-   await api('/v1/topics',{project_id:project.id,title:device+' checklist A'});
+   // Core returns topics in creation order. Put the desktop target beyond the initial rows.
+   for(let n=0;n<(mobile?10:40);n++)await api('/v1/topics',{project_id:project.id,title:device+' scroll check '+n});
    const topic=await api('/v1/topics',{project_id:project.id,title:device+' checklist'});
-   // Two independent source excerpts, as received from a chat connector.
+   await api('/v1/topics',{project_id:project.id,title:device+' checklist A'});
+   // Insert all source excerpts together while the local Core is polling.
    const db=path.join(dir,'core','cala.sqlite');
+   const excerpts=[];
    for(let n=1;n<=24;n++){
      const key=device+'-quote-'+n;
      const excerpt=n===2?'Reading passage 2 '+('Long quotation. '.repeat(55)):n===1?'Reading passage 1':'Additional source '+n;
-     execFileSync('sqlite3',[db,`INSERT INTO topic_links(id,topic_id,platform,label,target_key,excerpt,origin) VALUES('${key}','${topic.id}','feishu','Feedback ${n}','${key}','${excerpt}','chat')`]);
+     excerpts.push(`('${key}','${topic.id}','feishu','Feedback ${n}','${key}','${excerpt}','chat')`);
    }
+   execFileSync('sqlite3',['-cmd','.timeout 5000',db,
+     'INSERT INTO topic_links(id,topic_id,platform,label,target_key,excerpt,origin) VALUES '+excerpts.join(',')]);
    if(mobile)await p.locator('.duo-goto-trigger').click();
    const search=p.getByRole('combobox');
-   for(let n=0;n<10;n++)await api('/v1/topics',{project_id:project.id,title:device+' scroll check '+n});
    await search.fill(device+' scroll check');
    const results=p.locator('.goto-results');
    await results.getByText(device+' scroll check 9',{exact:true}).waitFor();
@@ -287,9 +305,16 @@ module.exports=async function journeys({win,phone,space,project,api,dir,electron
    const late=await api('/v1/topics',{project_id:project.id,title:topic.title.slice(0,-1)});
    await p.getByRole('option').filter({has:p.getByText(late.title,{exact:true})}).waitFor();
    assert.equal(await option.getAttribute('aria-selected'),'true');
-   await search.press('Enter');
    const card=p.locator('[id="topic-'+topic.id+'"]');
-   await card.waitFor();
+   if(!mobile)assert.ok(await card.evaluate(row=>row.getBoundingClientRect().top>=row.closest('.stage-cards').getBoundingClientRect().bottom));
+   await search.press('Enter');
+   await card.locator('.execution-title').waitFor();
+   if(!mobile)await p.waitForFunction(id=>{
+     const row=document.getElementById('topic-'+id);
+     const viewport=row.closest('.stage-cards').getBoundingClientRect();
+     const bounds=row.getBoundingClientRect();
+     return document.activeElement===row&&bounds.top>=viewport.top&&bounds.bottom<=viewport.bottom;
+   },topic.id);
    console.log(device,'Go To');
    await card.locator('.topic-more').click();
    await p.getByRole('menuitem',{name:'重命名'}).click();
@@ -376,6 +401,14 @@ module.exports=async function journeys({win,phone,space,project,api,dir,electron
    await composer.fill('multi');
    await session.locator('.chat-send').click();
    await session.locator('.session-request').first().waitFor();
+   if(!mobile){
+     assert.ok((await session.boundingBox()).width>=380);
+     await session.locator('.session-model-control').waitFor();
+     const controls=session.locator('.session-attach,.session-model-control,.session-context-meter,.chat-send');
+     const centers=await controls.evaluateAll(nodes=>nodes.map(n=>{const r=n.getBoundingClientRect();return r.top+r.height/2}));
+     assert.equal(centers.length,4);
+     assert.ok(Math.max(...centers)-Math.min(...centers)<1,'Composer actions should share a single baseline');
+   }
    if(mobile)await session.locator('.mobile-tools-toggle').click();
    else{await session.locator('.session-expand').click();await session.getByRole('button',{name:'显示工具区'}).click()}
    if(!mobile){

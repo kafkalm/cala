@@ -1,6 +1,7 @@
 import React from 'react';
 import {ProjectSetup} from './ProjectSetup';
-import { Layers, ChevronDown, Plus, PanelLeftOpen, PanelLeftClose } from 'lucide-react';
+import {Collapsible} from '@base-ui/react/collapsible';
+import {LayoutGrid, ChevronDown, Plus, FolderOpen, Folder, PanelLeftOpen, PanelLeftClose} from 'lucide-react';
 import { CreateNavigationDialog, useProjectOrganization, type Group } from './ProjectGroups';
 import type { Project, NamedProject } from './project';
 import type { Appearance } from '../../useAppearance';
@@ -19,23 +20,21 @@ interface Props {
   openUserSettings?:()=>void;
   spaceNavigation?:React.ReactNode;
   appearance: Appearance;
-  counts: ReadonlyMap<string,{total:number}>;
+  counts: ReadonlyMap<string,{total:number;attention:number}>;
   total:number;
   inspirationId:string;
   activeScope: string;
   setActiveScope: (id: string) => void;
   activeView: string;
   setActiveView: (view: string) => void;
-  navigationOpen: boolean;
   iconRail: boolean;
-  collapseButton: React.Ref<HTMLButtonElement>;
   onCollapse: () => void;
   projects: Project[];
   addProject: (project: NamedProject) => void | Promise<string>;
 }
 
-export function ProjectNavigation({ openUserSettings,openProjectSettings,openProjectRadar,spaceId, spaceNavigation, appearance, counts, total, inspirationId, activeScope, setActiveScope, activeView, setActiveView, navigationOpen, iconRail, collapseButton, onCollapse, projects, addProject }: Props) {
-  const { darkMode, t, textMuted, textDim } = appearance;
+export function ProjectNavigation({ openUserSettings,openProjectSettings,openProjectRadar,spaceId, spaceNavigation, appearance, counts, total, inspirationId, activeScope, setActiveScope, activeView, setActiveView, iconRail, onCollapse, projects, addProject }: Props) {
+  const {t} = appearance;
   const {organization, save} = useProjectOrganization(spaceId);
   const [creatingProject, setCreatingProject] = React.useState(false);
   const [createFor, setCreateFor] = React.useState<string | null>(null);
@@ -77,7 +76,7 @@ export function ProjectNavigation({ openUserSettings,openProjectSettings,openPro
       Array.from(rows).find(row=>row.getClientRects().length)?.focus();
     });
     const group = groups.find(g => g.id === destination);
-    const message = group ? t('movedToGroup', {name:group.icon + ' ' + group.name}) : t('movedOut');
+    const message = group ? t('movedToGroup', {name:group.name}) : t('movedOut');
     setNotice(undo ? null : {project, previous, message});
   }
 
@@ -104,7 +103,6 @@ export function ProjectNavigation({ openUserSettings,openProjectSettings,openPro
     };
   }
 
-  const settings = <SidebarSettings appearance={appearance} openSettings={openUserSettings}/>;
   const overlays = <>
     {creatingProject && <ProjectSetup appearance={appearance} onCreate={async project => {
       const id=await addProject(project);
@@ -117,144 +115,90 @@ export function ProjectNavigation({ openUserSettings,openProjectSettings,openPro
       if (createFor) moveProject(createFor, group.id, group);
       else save({...organization, groups:[...organization.groups, group]});
     }} close={() => setCreateFor(null)} />}
-    {notice && <div className="project-move-notice" role="status">
-      {notice.message}<button onClick={e => {
+    {notice && <div key={notice.project + notice.message} className="project-move-notice" role="status">
+      <span className={iconRail ? 'sr-only' : undefined} title={notice.message}>{notice.message}</span>
+      <button type="button" title={notice.message} onClick={e => {
         e.stopPropagation(); moveProject(notice.project, notice.previous, undefined, true);
       }}>{t('undoMove')}</button>
     </div>}
   </>;
-  function projectItem(project: (typeof entries)[number]) {
-    return <ProjectNavigationItem key={project.id} project={project} icon={iconOf(project.id)}
-      count={counts.get(project.id==='INSPIRATION'?inspirationId:project.id)?.total??0} appearance={appearance}
-      compact={iconRail} selected={(activeView === 'KANBAN' || activeView === 'ARCHIVED') && activeScope === project.id}
-      actions={{...projectActions(project.id), onClick:() => selectScope(project.id)}} />;
-  }
-  function groupRows(compact: boolean) {
-    return organization.groups.map(group => {
-      const members = grouped.get(group.id)??[];
-      const open = openGroups[group.id] ?? true;
-      return <div key={group.id} className="space-y-1">
-        <button title={group.name} aria-label={group.name} aria-expanded={open} data-drop-active={dropTarget === group.id || undefined}
-          onDragOver={e => {
-            if (!dragProject.current || groupOf(dragProject.current) === group.id) return;
-            e.preventDefault(); e.dataTransfer.dropEffect = 'move'; setDropTarget(group.id);
-          }}
-          onDragLeave={e => {
-            if (!e.currentTarget.contains(e.relatedTarget as Node)) setDropTarget('');
-          }}
-          onDrop={e => {
-            e.preventDefault();
-            const project = dragProject.current;
-            dragProject.current = ''; setDropTarget('');
-            if (project) moveProject(project, group.id);
-          }}
-          className={compact ? '' : 'w-full flex items-center gap-2 px-2.5 py-2 text-xs font-mono-tech rounded-xl'}
-          onClick={e => { e.stopPropagation(); setOpenGroups({...openGroups,[group.id]:!open}); }}>
-          <span aria-hidden="true">{group.icon}</span>
-          {!compact && <><span className="truncate">{group.name}</span><ChevronDown size={13} className={open ? 'ml-auto' : 'ml-auto -rotate-90'} /></>}
-        </button>
-        {open && members.length > 0 && <div className={compact ? 'space-y-1' : 'space-y-2 pl-3'}>
-          {members.map(projectItem)}
-        </div>}
-      </div>;
-    });
-  }
+  const showingBoard = activeView === 'KANBAN' || activeView === 'ARCHIVED';
+  const toggleLabel = t(iconRail ? 'expandNavigation' : 'collapseNavigation');
   function selectScope(id: string) {
     setActiveScope(id);
-    if(activeView!=='ARCHIVED')setActiveView('KANBAN');
+    if (activeView !== 'ARCHIVED') setActiveView('KANBAN');
+  }
+  function projectItem(project: (typeof entries)[number]) {
+    const count = counts.get(project.id === 'INSPIRATION' ? inspirationId : project.id);
+    return <ProjectNavigationItem key={project.id} project={project} icon={iconOf(project.id)}
+      count={count?.total ?? 0} attention={count?.attention ? t('boardNeedsYou') + ' · ' + count.attention : undefined}
+      compact={iconRail} selected={showingBoard && activeScope === project.id}
+      actions={{...projectActions(project.id), onClick:() => selectScope(project.id)}}/>;
+  }
+  function projectGroup(group: Group) {
+    const members = grouped.get(group.id) ?? [];
+    const open = openGroups[group.id] ?? true;
+    const GroupIcon = open ? FolderOpen : Folder;
+    return <Collapsible.Root key={group.id} className="project-group" open={open}
+      onOpenChange={next => setOpenGroups(current => ({...current, [group.id]:next}))}>
+      <Collapsible.Trigger className="project-row project-group-toggle" title={group.name} aria-label={group.name}
+        data-drop-active={dropTarget === group.id || undefined}
+        data-current={!open && showingBoard && groupOf(activeScope) === group.id || undefined}
+        onDragOver={e => {
+          if (!dragProject.current || groupOf(dragProject.current) === group.id) return;
+          e.preventDefault();
+          e.dataTransfer.dropEffect = 'move';
+          setDropTarget(group.id);
+        }}
+        onDragLeave={e => {
+          if (!e.currentTarget.contains(e.relatedTarget as Node)) setDropTarget('');
+        }}
+        onDrop={e => {
+          e.preventDefault();
+          const project = dragProject.current;
+          dragProject.current = '';
+          setDropTarget('');
+          if (project) moveProject(project, group.id);
+        }}>
+        <span className="project-symbol" aria-hidden="true">{group.icon === '📁' ? <GroupIcon size={16}/> : group.icon}</span>
+        {!iconRail && <><span className="project-name">{group.name}</span><ChevronDown size={14}/></>}
+      </Collapsible.Trigger>
+      {members.length > 0 && <Collapsible.Panel className="project-members">{members.map(projectItem)}</Collapsible.Panel>}
+    </Collapsible.Root>;
   }
 
-  if (iconRail) {
-    return (
-      <aside id="project-nav" data-rail className="liquid-pane project-rail">
-        <BrandThemeToggle appearance={appearance}/>
-        <button ref={collapseButton} className="project-toggle" onClick={onCollapse}
-          aria-expanded={false} aria-controls="project-nav" aria-label={t('expandNavigation')} title={t('expandNavigation')}>
-          <PanelLeftOpen size={18} />
+  return <aside id="project-nav" data-rail={iconRail || undefined} className={iconRail ? 'liquid-pane project-rail' : 'liquid-pane'}>
+    <div className="navigation-brand">
+      <BrandThemeToggle appearance={appearance}/>
+      {!iconRail && <CalaWordmark/>}
+      <button type="button" className="project-toggle" aria-controls="project-scopes" aria-expanded={!iconRail}
+        aria-label={toggleLabel} title={toggleLabel} onClick={onCollapse}>
+        {iconRail ? <PanelLeftOpen size={17}/> : <PanelLeftClose size={17}/>}
+      </button>
+    </div>
+    {spaceNavigation}
+    <nav id="project-scopes" aria-label={t('projects')}>
+      <button type="button" className="project-row" aria-current={showingBoard && activeScope === 'ALL' ? 'page' : undefined}
+        aria-label={iconRail ? t('allProjects') : undefined} title={t('allProjects')} onClick={() => selectScope('ALL')}>
+        <span className="project-symbol" aria-hidden="true"><LayoutGrid size={16}/></span>
+        {!iconRail && <><span className="project-name">{t('allProjects')}</span><span className="project-count">{total}</span></>}
+      </button>
+      {!groupOf(inspiration.id) && projectItem(inspiration)}
+      {organization.groups.map(projectGroup)}
+      {!iconRail && <>
+        <button type="button" aria-haspopup="dialog" className="project-row project-group-add" onClick={() => setCreateFor('')}>
+          <span className="project-symbol"><Plus size={16}/></span>{t('newProjectGroup')}
         </button>
-        {spaceNavigation}
-        <div className="rail-scopes">
-          <button title={t('allProjects')} aria-label={t('allProjects')}
-            aria-current={(activeView === 'KANBAN' || activeView === 'ARCHIVED') && activeScope === 'ALL' ? 'page' : undefined}
-            onClick={() => selectScope('ALL')}><Layers size={18} /></button>
-          {!groupOf(inspiration.id) && projectItem(inspiration)}
-          {groupRows(true)}
-          {projects.filter(p => !groupOf(p.id)).map(projectItem)}
+        <div className="project-section-heading">
+          <span>{t('projects')}</span>
+          <button type="button" aria-label={t('newProject')} title={t('newProject')} aria-haspopup="dialog"
+            className="new-project-pill" onClick={() => setCreatingProject(true)}><Plus size={16}/></button>
         </div>
-        {settings}
-        {overlays}
-      </aside>
-    );
-  }
-
-  return (
-    <aside id="project-nav" data-expanded={navigationOpen}
-      className="liquid-pane w-60 shrink-0 flex flex-col gap-4 p-3"
-    >
-        {/* Brand Header */}
-        <div className="navigation-brand flex items-center justify-between px-1">
-          <div className="flex items-center gap-1">
-            <BrandThemeToggle appearance={appearance}/>
-            <CalaWordmark/>
-          </div>
-          <button ref={collapseButton} type="button" className="project-toggle"
-            aria-controls="project-nav" aria-expanded={true}
-            aria-label={t('collapseNavigation')} title={t('collapseNavigation')}
-            onClick={event => { event.stopPropagation(); onCollapse(); }}>
-            <PanelLeftClose size={18} />
-          </button>
-        </div>
-
-      {spaceNavigation}
-      <div className="space-y-4 flex-1 min-h-0 overflow-y-auto scrollbar-thin">
-        {/* Global Entry: ALL PROJECTS & INSPIRATION */}
-        <div className="space-y-1.5">
-
-          <button
-            aria-current={(activeView === 'KANBAN' || activeView === 'ARCHIVED') && activeScope === 'ALL' ? 'page' : undefined}
-            onClick={() => selectScope('ALL')}
-            className={`w-full flex items-center justify-between px-2.5 py-2 rounded-xl text-xs font-mono-tech border transition-all ${
-              (activeView === 'KANBAN' || activeView === 'ARCHIVED') && activeScope === 'ALL'
-                ? darkMode
-                  ? 'bg-white/[0.12] text-white border-white/25 shadow-[inset_0_1px_0_rgba(255,255,255,0.28)]'
-                  : 'bg-white text-slate-900 border-white shadow-sm'
-                : `border-transparent ${textMuted} hover:bg-white/[0.05]`
-            }`}
-          >
-            <span className="flex items-center gap-2">
-              <Layers className="w-3.5 h-3.5 text-cyan-400" />{t('allProjects')}</span>
-            <span className="text-[10px] opacity-75">{total}</span>
-          </button>
-
-          {!groupOf(inspiration.id) && projectItem(inspiration)}
-
-          {groupRows(false)}
-          <button type="button" aria-haspopup="dialog"
-            className="project-row w-full flex items-center gap-2 px-2.5 py-2 rounded-xl text-xs text-[color:var(--text-secondary)]"
-            onClick={e => { e.stopPropagation(); setCreateFor(''); }}>
-            <Plus size={15} aria-hidden="true" />{t('newProjectGroup')}
-          </button>
-        </div>
-
-        {/* Active Projects with Live SVG Telemetry Sparklines */}
-        <div className="space-y-2 pt-1">
-          <div className={`px-2 flex items-center justify-between text-[10px] font-mono-tech uppercase tracking-wider ${textDim}`}>
-            <span>{t('projects')}</span>
-            <button type="button" aria-label={t('newProject')} title={t('newProject')} aria-haspopup="dialog"
-              className="new-project-pill"
-              onClick={e => {e.stopPropagation(); setCreatingProject(true);}}>+ NEW</button>
-
-          </div>
-
-          {projects.filter(p => !groupOf(p.id)).map(projectItem)}
-        </div>
-      </div>
-
-      {overlays}
-      {/* Settings and device controls */}
-      <div className={`pt-3 border-t space-y-1.5 ${darkMode ? 'border-white/[0.1]' : 'border-slate-900/10'}`}>
-        {settings}
-      </div>
-    </aside>
-  );
+      </>}
+      {projects.filter(p => !groupOf(p.id)).map(projectItem)}
+    </nav>
+    {overlays}
+    <SidebarSettings appearance={appearance} openSettings={openUserSettings} compact={iconRail}
+      selected={!showingBoard && activeView !== 'RADAR' && activeView !== 'TOKEN_STATISTICS'}/>
+  </aside>;
 }

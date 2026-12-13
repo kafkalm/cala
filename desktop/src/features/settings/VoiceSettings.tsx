@@ -25,6 +25,6 @@ export function VoiceSettings({zh,back}:{zh:boolean;back?:()=>void}){
  {microphoneError&&<div className="voice-error" role="alert"><span>{zh?'无法读取麦克风设备。':'Could not read microphone devices.'}</span><button onClick={listDevices}><RotateCcw size={14}/>{zh?'重试':'Retry'}</button></div>}
  <h2>{zh?'测试麦克风':'Test microphone'}</h2><div className="voice-test-row">{transcript?<span>{transcript}</span>:<div className="voice-meter" aria-hidden="true">{Array.from({length:32},(_,i)=><i key={i} style={{height:3+level*(8+18*Math.sin(i*1.7)**2)}}/>)}</div>}<VoiceInput test onLevel={setLevel} key={device} deviceId={device} zh={zh} disabled={state!=='ready'} onSetup={()=>void inspect()} onText={value=>{setTranscript(value);void listDevices()}} onRecording={blob=>setAudio(URL.createObjectURL(blob))}/></div>
  {audio&&<audio className="voice-playback" controls src={audio}/>}
- </section>{state==='ready'&&back&&<button className="settings-primary voice-return" onClick={back}>{zh?'返回':'Back'}</button>}
+ </section>{state==='ready'&&back&&<button className="settings-button voice-return" onClick={back}>{zh?'返回':'Back'}</button>}
  </div>
 }

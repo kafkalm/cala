@@ -4,6 +4,7 @@ const { buildSync } = require('../desktop/node_modules/esbuild');
 const { mkdtempSync, writeFileSync, rmSync } = require('node:fs');
 const { tmpdir } = require('node:os');
 const path = require('node:path');
+const { pathToFileURL } = require('node:url');
 const assert = require('node:assert/strict');
 
 async function check(page, file) {
@@ -39,8 +40,9 @@ async function main() {
       };
       createRoot(document.querySelector('main')).render(<SessionConfiguration id="test-task" api={api} locale="en"/>);
     `},bundle:true,outfile:path.join(dir,'bundle.js')});
-    writeFileSync(file,'<!doctype html><div class="workspace-app"><main class="session-compose"></main></div><script src="bundle.js"></script>');
-    const url = require('node:url').pathToFileURL(file).href;
+    const materials = pathToFileURL(path.join(__dirname, '../desktop/src/materials.css'));
+    writeFileSync(file,`<!doctype html><link rel="stylesheet" href="${materials}"><div class="workspace-app"><main class="session-compose"></main></div><script src="bundle.js"></script>`);
+    const url = pathToFileURL(file).href;
     browser = await chromium.launch({executablePath:process.env.CHROME_BIN});
     await check(await browser.newPage(),url);
     writeFileSync(path.join(dir,'main.cjs'), "const {app,BrowserWindow}=require('electron');app.whenReady().then(()=>new BrowserWindow().loadFile('fixture.html'));");

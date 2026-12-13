@@ -24,7 +24,7 @@ const sheets = [
   'responsive', 'materials',
   'features/session/sessionPanel', 'features/session/sessionContent',
   'features/topics/topicActions', 'features/session/markdownReview', 'features/session/sessionFiles',
-  'features/settings/settings', 'features/projects/radar', 'features/projects/project-settings',
+  'features/settings/settings', 'features/projects/projectNavigation', 'features/projects/radar', 'features/projects/project-settings',
   'features/topics/topicExecutionCard', 'features/spaces/mobile', 'features/navigation/goTo',
   'quiet-tide', 'features/topics/approval', 'features/monitor/tokenStatistics',
   'features/topics/topicSources', 'features/setup/setup', 'ui/language-map', 'features/monitor/workspaceMonitor',

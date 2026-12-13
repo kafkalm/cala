@@ -1,6 +1,6 @@
 import React from 'react';
 import {Menu} from '@base-ui/react/menu';
-import {Check,ChevronRight,Plus} from 'lucide-react';
+import {Check,ChevronRight,Folder,Plus} from 'lucide-react';
 import type {Appearance} from '../../useAppearance';
 import type {Group} from './ProjectGroups';
 export interface MenuTarget {project:string;x:number;y:number;source:HTMLButtonElement}
@@ -12,7 +12,7 @@ export function ProjectMoveMenu({target,groups,current,t,close,move,create,setti
         <Menu.SubmenuRoot><Menu.SubmenuTrigger nativeButton render={<button type="button"/>}>{t('moveToGroup')}<ChevronRight size={14}/></Menu.SubmenuTrigger>
           <Menu.Portal container={document.querySelector('.workspace-app')}><Menu.Positioner className="base-positioner" sideOffset={4} collisionPadding={8}>
             <Menu.Popup className="project-move-menu base-popup" aria-label={t('moveToGroup')}>
-              <Menu.RadioGroup value={current} onValueChange={value=>move(value as string)}>{groups.map(group=><Menu.RadioItem closeOnClick nativeButton render={<button type="button"/>} key={group.id} value={group.id}><span>{group.icon} {group.name}</span><Menu.RadioItemIndicator><Check size={14}/></Menu.RadioItemIndicator></Menu.RadioItem>)}</Menu.RadioGroup>
+              <Menu.RadioGroup value={current} onValueChange={value=>move(value as string)}>{groups.map(group=><Menu.RadioItem closeOnClick nativeButton render={<button type="button"/>} key={group.id} value={group.id} title={group.name}><span className="project-menu-name"><span aria-hidden="true">{group.icon==='📁'?<Folder size={15}/>:group.icon}</span><span>{group.name}</span></span><Menu.RadioItemIndicator><Check size={14}/></Menu.RadioItemIndicator></Menu.RadioItem>)}</Menu.RadioGroup>
               {current&&<Menu.Item nativeButton render={<button type="button"/>} onClick={()=>move('')}>{t('removeFromGroup')}</Menu.Item>}
               <Menu.Item nativeButton render={<button type="button"/>} onClick={create}><span><Plus size={14}/>{t('newProjectGroup')}…</span></Menu.Item>
             </Menu.Popup>

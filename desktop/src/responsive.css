@@ -27,19 +27,11 @@
 }
 }
 #project-nav {grid-area:nav;position:relative;min-height:0}
-#project-nav[data-expanded=false] {display:none}
 .workspace-toolbar {grid-area:toolbar;container:toolbar / inline-size}
 .workspace-body {grid-area:body;padding:.75rem}
-.project-toggle {display:inline-grid;place-items:center;flex:none;width:2rem;height:2rem;border-radius:.5rem}
-.project-toggle:hover {background:color-mix(in srgb,currentColor 9%,transparent)}
 .command-trigger {min-width:0}
-@container toolbar (width < 76rem) {
-}
 @container toolbar (width < 59rem) {
   .scope-indicator {display:none}
-}
-@media (max-width:78rem) {
-  #project-nav {width:12rem}
 }
 @media (width < 768px) {
   .workspace-layout[data-expanded] {grid-template: "toolbar" auto "body" minmax(0,1fr) / minmax(0,1fr)}
@@ -47,7 +39,6 @@
 }
 @media (max-width:44rem) {
   .workspace-header {height:auto;min-height:3rem;display:grid;grid-template-columns:minmax(0,1fr) auto;gap:.4rem;padding:.4rem .65rem}
-  .project-toggle {justify-self:start;min-height:2.4rem;max-width:100%}
   .workspace-header .command-trigger {grid-column:2;grid-row:1;min-height:2.4rem;justify-content:center}
   .command-trigger > span:first-child > .truncate,.command-trigger > span:last-child {display:none}
   .workspace-header select,.workspace-header button[title] {min-height:2.25rem}
@@ -60,20 +51,6 @@
 }
 @media (max-height:32rem) {
   .workspace-app [class*="pt-24"] {padding-top:.5rem;overflow:auto}
-}
-
-#project-nav.project-rail {
-  width:3.5rem; padding:.875rem .375rem .75rem;
-  display:flex; flex-direction:column; align-items:center; gap:.375rem;
-}
-.project-rail button {
-  display:grid; place-items:center; flex:none; width:2.5rem; height:2.5rem;
-  border-radius:.75rem; font-size:.75rem;
-}
-.project-rail button:hover {background:var(--selected)}
-.rail-scopes {
-  flex:1; min-height:0; overflow-y:auto; width:100%;
-  display:flex; flex-direction:column; align-items:center; gap:.375rem;
 }
 
 @media(width >= 768px){.space-mobile-menu{display:none}}

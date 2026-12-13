@@ -45,7 +45,7 @@ export function ConnectionsPage({api,appearance,connectFeishu}:{api:WorkspaceApi
     });
   }
   return <div className="settings-page-content">
-    <header className="settings-page-heading"><h1>{tr('Connections','连接')}</h1><div className="settings-row-actions"><button type="button" className="settings-button" aria-label={tr('Refresh connections','刷新连接')} disabled={loading||busy} onClick={()=>setRevision(v=>v+1)}><RefreshCw size={16}/></button><button type="button" className="settings-button settings-primary" onClick={()=>setAdding(v=>!v)}><Plus size={16}/>{tr('Connect','添加连接')}</button></div></header>
+    <header className="settings-page-heading"><h1>{tr('Connections','连接')}</h1><div className="settings-row-actions"><button type="button" className="settings-button settings-refresh" aria-label={tr('Refresh connections','刷新连接')} disabled={loading||busy} onClick={()=>setRevision(v=>v+1)}><RefreshCw size={16}/></button><button type="button" className="settings-button" aria-expanded={adding} onClick={()=>setAdding(v=>!v)}><Plus size={16}/>{tr('Connect','添加连接')}</button></div></header>
     {adding&&<form className="settings-form" onSubmit={add}>
       <ChoicePicker label={tr('Service','服务')} value={kind} onChange={setKind} items={[{value:'feishu',label:tr('Feishu','飞书'),icon:<ConnectionIcon kind="feishu"/>},{value:'slack',label:'Slack',icon:<ConnectionIcon kind="slack"/>}]}/>
       <label className="settings-field">{tr('Name','名称')}<input name="name" required maxLength={80} autoFocus/></label>
