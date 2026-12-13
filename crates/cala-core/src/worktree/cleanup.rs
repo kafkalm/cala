@@ -109,14 +109,26 @@ async fn sweep(db: &Db, worktrees: &Worktrees, root: PathBuf, cutoff: i64) -> Re
     if !super::git_available().await? {
         return Ok(());
     }
-    let mut dirs = match tokio::fs::read_dir(root).await {
-        Ok(dirs) => dirs,
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(()),
-        Err(e) => return Err(e.into()),
+    // Visit only Cala-owned paths, including Topics created under previous roots.
+    let paths = {
+        let conn = db.0.lock().unwrap();
+        let mut stmt = conn.prepare(
+            "SELECT id,worktree_root FROM topics WHERE worktree AND worktree_activity_at <= ?",
+        )?;
+        let rows = stmt.query_map([cutoff], |r| {
+            let custom: Option<String> = r.get(1)?;
+            Ok(custom
+                .map(PathBuf::from)
+                .unwrap_or_else(|| root.clone())
+                .join(r.get::<_, String>(0)?))
+        })?;
+        rows.collect::<rusqlite::Result<Vec<_>>>()?
     };
-    while let Some(entry) = dirs.next_entry().await? {
-        if entry.file_type().await?.is_dir() {
-            let path = entry.path();
+    for path in paths {
+        if tokio::fs::symlink_metadata(&path)
+            .await
+            .is_ok_and(|m| m.is_dir())
+        {
             if let Err(e) = collect(db, worktrees, &path, cutoff).await {
                 eprintln!("Worktree cleanup {}: {e}", path.display());
             }
@@ -168,15 +180,24 @@ mod tests {
         super::super::validate_project(&repo).await?;
         let db = Db::open(&dir.path().join("db"), dir.path())?;
         let project = db.projects().project("work", &repo)?;
+        let custom = dir.path().join("custom root");
+        db.0.lock().unwrap().execute(
+            "UPDATE worktree_settings SET root=?",
+            [custom.to_str().unwrap()],
+        )?;
         let topic = db.topics().draft(&NewTopic {
             project_id: project.id,
             title: "topic".into(),
             ..Default::default()
         })?;
-        let tree = dir.path().join("worktrees").join(&topic.id);
+        db.0.lock()
+            .unwrap()
+            .execute("UPDATE worktree_settings SET root=NULL", [])?;
+        let tree = db.topics().worktree(&topic.id, dir.path())?.unwrap();
+        assert_eq!(tree, custom.join(&topic.id));
         let trees = Worktrees::default();
         let repo_s = repo.to_str().unwrap();
-        let (_, opened) = trees.prepare(repo_s, &tree).await?;
+        let (_, opened) = trees.prepare(repo_s, &tree, false).await?;
         let task = db
             .tasks()
             .task(&topic.id, "T", "Work", "ask_for_approval")?;
@@ -249,14 +270,14 @@ mod tests {
         git(&tree, &["restore", "--staged", "--worktree", "tracked"]).await?;
         git(&tree, &["switch", "-c", "manual"]).await?;
         assert!(opened.retired().await.is_err());
-        assert!(trees.prepare(repo_s, &tree).await.is_err());
+        assert!(trees.prepare(repo_s, &tree, false).await.is_err());
         assert_eq!(git(&tree, &["branch", "--show-current"]).await?, "manual");
         git(&tree, &["switch", "--detach"]).await?;
         assert!(opened.retired().await.is_err());
-        assert!(trees.prepare(repo_s, &tree).await.is_err());
+        assert!(trees.prepare(repo_s, &tree, false).await.is_err());
         assert!(!collect(&db, &trees, &tree, later).await?);
         git(&tree, &["switch", &branch(&tree)?]).await?;
-        assert!(collect(&db, &trees, &tree, later).await?);
+        sweep(&db, &trees, dir.path().join("worktrees"), later).await?;
         assert!(!tree.exists());
         assert!(opened.retired().await?);
         assert_eq!(git(&repo, &["rev-parse", &branch(&tree)?]).await?, tip);
@@ -265,7 +286,7 @@ mod tests {
         let (preview, hold) = trees.preview_dir(repo_s, &tree).await?;
         assert_eq!(fs::read_to_string(preview.join("tracked"))?, "topic");
         drop(hold);
-        let (_, restored) = trees.prepare(repo_s, &tree).await?;
+        let (_, restored) = trees.prepare(repo_s, &tree, false).await?;
         assert!(!restored.retired().await?);
         assert_eq!(git(&tree, &["rev-parse", "HEAD"]).await?, tip);
         assert_eq!(fs::read_to_string(tree.join("tracked"))?, "topic");

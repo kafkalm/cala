@@ -166,3 +166,36 @@ async fn run() -> Result<()> {
     );
     Ok(())
 }
+
+#[derive(Deserialize)]
+pub(super) struct WorktreeChanges {
+    root: Option<String>,
+    fetch_before_create: Option<bool>,
+}
+
+pub(super) async fn settings(State(app): State<Arc<App>>) -> ApiResult {
+    let conn = app.db.0.lock().unwrap();
+    Ok(Json(conn.query_row("SELECT root,fetch_before_create FROM worktree_settings", [], |row| {
+        Ok(json!({"root":row.get::<_,Option<String>>(0)?, "default_root":app.data.join("worktrees"), "fetch_before_create":row.get::<_,bool>(1)?}))
+    }).map_err(anyhow::Error::from)?))
+}
+
+pub(super) async fn save_settings(
+    State(app): State<Arc<App>>,
+    Json(body): Json<WorktreeChanges>,
+) -> ApiResult {
+    let root = body.root.as_deref().map(str::trim);
+    if let Some(dir) = root.filter(|s| !s.is_empty()) {
+        if !std::path::Path::new(dir).is_absolute() {
+            return Err(ApiError(
+                StatusCode::BAD_REQUEST,
+                "Expected an absolute path".into(),
+            ));
+        }
+        tokio::fs::create_dir_all(dir)
+            .await
+            .map_err(|err| ApiError(StatusCode::BAD_REQUEST, format!("{dir}: {err}")))?;
+    }
+    app.db.0.lock().unwrap().execute("UPDATE worktree_settings SET root=CASE WHEN ?1 IS NULL THEN root ELSE NULLIF(?1,'') END, fetch_before_create=coalesce(?2,fetch_before_create)",rusqlite::params![root,body.fetch_before_create]).map_err(anyhow::Error::from)?;
+    settings(State(app)).await
+}

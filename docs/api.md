@@ -7,6 +7,8 @@ Host-only management routes return 403 for a valid paired device and 401 for mis
 | Method | Route | Body / response |
 | --- | --- | --- |
 | GET | `/health` | Host liveness |
+| GET | `/v1/git/worktrees` | Execution host settings `{root:string|null, default_root:string, fetch_before_create:boolean}`. |
+| PATCH | `/v1/git/worktrees` | Send `root` (absolute path or empty string to reset), `fetch_before_create` (boolean), or both. Returns the saved settings. |
 | GET | `/v1/git/versions` | Check the execution host’s Git package manager. Returns `supported`, current and optional target version, command and operation. |
 | POST | `/v1/git/update` | Update Git through its detected package manager, then recheck the version. The host tracks the job across page changes. |
 | GET | `/v1/git` | Live execution-host probe: `{installed:boolean, version:string|null, platform:string}`. Also available through `/v1/hosts/{id}/git`. |
@@ -64,7 +66,9 @@ Topic 的 `status` 由执行机 Core 计算。桌面、Web、CLI 和 Connector �
 
 执行机有可用 Git 时，Inspiration 与普通项目统一在目录创建时初始化 Git 并建立首个基线提交。默认 Space 在 Core 启动、其他 Space 在创建接口返回前完成初始化；已有 Space 的 Inspiration 在启动时补齐。保存 Topic 不创建 Worktree，首次执行才创建；已有提交的仓库不会自动提交后续改动。
 
-Project 默认 Agent 为 `codex`。新 Topic 默认请求 Worktree，无需开关；旧客户端提交的 `worktree` / `default_worktree` 选项不再改变该行为。`default_worktree` 响应字段保留为 true 以兼容旧客户端。同一执行机上该 Topic 的所有 Task 和指挥官共享 `CALA_DATA_DIR/worktrees/<topic-id>`，首次执行创建分支 `cala/<topic-id>`。升级保留历史 Topic 的隔离状态和 Session 工作目录；新 Topic 在 Git 可用时无论项目旧设置如何都使用隔离目录。
+Project 默认 Agent 为 `codex`。新 Topic 默认请求 Worktree，无需开关；旧客户端提交的 `worktree` / `default_worktree` 选项不再改变该行为。`default_worktree` 响应字段保留为 true 以兼容旧客户端。同一执行机上该 Topic 的所有 Task 和指挥官共享 `<root>/<topic-id>`，根目录在创建 Topic 时确定，默认为 `CALA_DATA_DIR/worktrees`，首次执行创建分支 `cala/<topic-id>`。升级保留历史 Topic 的隔离状态和 Session 工作目录；新 Topic 在 Git 可用时无论项目旧设置如何都使用隔离目录。
+
+桌面端在「设置 → 设备 → Worktrees」配置所选执行机。修改根目录仅影响新 Topic。创建前 Fetch 默认关闭。启用后，首次创建分支前若存在远端则执行 Git Fetch，失败或超时（60 秒）时中止本次创建。当前分支可快进至上游时以该上游提交为起点，否则使用本地 HEAD。原项目分支和工作目录不变。已有分支的恢复和预览跳过 Fetch。
 
 执行机缺少可用 Git 时，Project / Space / Inspiration 创建不受影响；尚未启动且没有现存 checkout 的 Task 直接在项目目录运行，并把 `task_execution.worktree` 持久化为 null。安装 Git 后，新任务自动初始化旧项目并使用 Worktree；原目录会话续聊、切换 Agent 或重启仍使用原目录，不迁移已有文件。已有 Worktree 会话缺少 Git 时提示安装，不自动切换目录。Git 检测不缓存；安装变更 PATH 后可能需要重启 Core。无 Git 时回收扫描跳过。
 
