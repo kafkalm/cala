@@ -99,7 +99,7 @@ export function GoTo({compact=false,expanded=compact,initialProject='ALL',onExpa
     {busy?<LoaderCircle className="status-spin" size={17}/>:<Plus size={17}/>}<span className="goto-action-copy"><strong>{quickLabel}</strong>{quickDetail&&<small title={quickDetail}>{quickDetail}</small>}</span><CornerDownLeft size={15} className="goto-enter"/>
   </button>;
   const panel=expanded&&<div className="goto-body">
-    <div className="goto-scope"><span><Layers size={14}/><span>{space.name}</span></span>{!compact&&<i aria-hidden="true">/</i>}<div ref={projectControl} className="goto-project-control"><ChoicePicker label={zh?'项目':'Project'} hideLabel value={project} disabled={busy} finalFocus={compact?undefined:inputRef}
+    <div className="goto-scope"><span><Layers size={14}/><span>{space.name}</span></span>{!compact&&<i aria-hidden="true">/</i>}<div ref={projectControl} className="goto-project-control"><ChoicePicker triggerStyle={compact?'capsule':undefined} label={zh?'项目':'Project'} hideLabel value={project} disabled={busy} finalFocus={compact?undefined:inputRef}
       onChange={value=>{setProject(value);setActiveKey('');setError('')}}
       items={[{value:'ALL',label:zh?'全部项目':'All projects'},...projects.map(p=>({value:p.id,label:p.name}))]}/></div>
       {compact&&<button className="duo-close" aria-label={zh?'关闭':'Close'} onClick={close}><X size={18}/></button>}</div>
@@ -119,11 +119,11 @@ export function GoTo({compact=false,expanded=compact,initialProject='ALL',onExpa
     </div>
     {error&&<p id={id+'-error'} className="goto-error" role="alert">{error}</p>}
     {unavailable&&<p className="goto-cache" role="status">{zh?'部分设备离线 · 搜索缓存内容':'Some devices unavailable · Cached results'}</p>}
-    {!command&&<footer className="goto-footer"><button disabled={busy} onClick={()=>openForm(query)}>{compact&&<Plus size={16}/>} {compact?(zh?'新建 Topic':'New Topic'):(zh?'创建选项…':'Create options…')}{compact&&query.trim()&&<span className="duo-query">「{query.trim()}」</span>}</button>{!compact&&<button disabled={busy} onClick={openSettings} aria-label={zh?'设置':'Settings'} title={zh?'设置':'Settings'}><Settings2 size={16}/></button>}</footer>}
+    {!command&&<footer className="goto-footer"><button disabled={busy} onMouseDown={e=>e.preventDefault()} onClick={()=>openForm(query)}>{compact&&<Plus size={16}/>} {compact?(zh?'新建 Topic':'New Topic'):(zh?'创建选项…':'Create options…')}{compact&&query.trim()&&<span className="duo-query">「{query.trim()}」</span>}</button>{!compact&&<button disabled={busy} onClick={openSettings} aria-label={zh?'设置':'Settings'} title={zh?'设置':'Settings'}><Settings2 size={16}/></button>}</footer>}
   </div>;
 
   if(compact)return <Modal className="goto-dialog duo-goto" aria-label={label} onClose={close}>
-    <div className="goto-search"><Search size={19}/>{input}{query&&<button aria-label={zh?'清空':'Clear'} onClick={()=>updateQuery('')}><X size={16}/></button>}</div>
+    <div className="goto-search"><Search size={19}/>{input}{query&&<button aria-label={zh?'清空':'Clear'} onMouseDown={e=>e.preventDefault()} onClick={()=>updateQuery('')}><X size={16}/></button>}</div>
     {panel}
   </Modal>;
 

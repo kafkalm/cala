@@ -36,6 +36,97 @@ final class WorkspaceTests: XCTestCase {
         XCTAssertTrue(board && loaded, "Updated bundle must retain offline board and project list")
     }
 
+    func testMobileProjectNavigation() async throws {
+        let app = XCUIApplication()
+        XCUIDevice.shared.orientation = .portrait
+        app.launch()
+        let field = app.textFields.firstMatch
+        if field.waitForExistence(timeout: 5) {
+            let invite = try await fixture("/v1/pairing/invites", body: [:])
+            let code = try XCTUnwrap((invite["qr_payload"] as? [String: Any])?["code"] as? String)
+            field.tap()
+            field.typeText(fixtureOrigin + "/mobile#code=" + code)
+            app.buttons["配对"].tap()
+        }
+        func capture(_ name: String) {
+            let image = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+            image.name = name
+            image.lifetime = .keepAlways
+            add(image)
+        }
+        func selectTab(_ name: String) {
+            let drawer = app.buttons["工作区导航"].firstMatch
+            if drawer.exists { drawer.tap() }
+            let tab = app.buttons[name].firstMatch
+            XCTAssertTrue(tab.waitForExistence(timeout: 8), app.debugDescription)
+            XCTAssertGreaterThanOrEqual(tab.frame.width, 44)
+            XCTAssertGreaterThanOrEqual(tab.frame.height, 44)
+            tab.tap()
+        }
+        let search = app.buttons["Go To…"].firstMatch
+        if app.buttons["返回"].firstMatch.exists { app.buttons["返回"].firstMatch.tap() }
+        if app.buttons["返回项目"].firstMatch.waitForExistence(timeout: 2) { app.buttons["返回项目"].firstMatch.tap() }
+        guard search.waitForExistence(timeout: 15) else { return XCTFail(app.debugDescription) }
+        selectTab("需要你")
+        XCTAssertTrue(search.isHittable)
+        capture("Inbox")
+        selectTab("项目")
+        let row = app.webViews.buttons.matching(NSPredicate(format: "label CONTAINS %@", "Cala iOS acceptance")).firstMatch
+        guard row.waitForExistence(timeout: 8) else { return XCTFail(app.debugDescription) }
+        if !app.buttons["工作区导航"].firstMatch.exists {
+            let projects = app.buttons["项目"].firstMatch
+            XCTAssertTrue(projects.isHittable)
+            XCTAssertFalse(search.frame.intersects(projects.frame))
+        }
+        capture("Projects")
+        row.tap()
+        let picker = app.webViews.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH %@", "切换项目 ")).firstMatch
+        guard picker.waitForExistence(timeout: 8) else { return XCTFail(app.debugDescription) }
+        capture("Board")
+        let web = app.webViews.firstMatch
+        if web.frame.width < 640 {
+            let needsYou = web.switches.matching(NSPredicate(format: "label MATCHES %@", "需要你 [0-9]+")).firstMatch
+            let working = web.switches.matching(NSPredicate(format: "label MATCHES %@", "工作中 [0-9]+")).firstMatch
+            XCTAssertTrue(needsYou.waitForExistence(timeout: 4), app.debugDescription)
+            needsYou.tap()
+            let start = web.coordinate(withNormalizedOffset: CGVector(dx: 0.72, dy: 0.54))
+            let end = web.coordinate(withNormalizedOffset: CGVector(dx: 0.15, dy: 0.54))
+            start.press(forDuration: 0.05, thenDragTo: end)
+            let selected = NSPredicate(format: "value == %@", "1")
+            await fulfillment(of: [expectation(for: selected, evaluatedWith: working)], timeout: 4)
+            capture("Working")
+            if ProcessInfo.processInfo.environment["CALA_ROTATION_CHECK"] == "1" {
+                // Device Hub controls Duo's display. Require a real geometry change.
+                for landscape in [true, false, true, false] {
+                    print(landscape ? "CALA_WAIT_LANDSCAPE" : "CALA_WAIT_PORTRAIT")
+                    let rotated = NSPredicate { _, _ in (web.frame.width > web.frame.height) == landscape }
+                    await fulfillment(of: [expectation(for: rotated, evaluatedWith: web)], timeout: 45)
+                    XCTAssertTrue(picker.isHittable)
+                    XCTAssertTrue(selected.evaluate(with: working))
+                    capture(landscape ? "Board landscape" : "Board portrait")
+                }
+            }
+            needsYou.tap()
+            await fulfillment(of: [expectation(for: selected, evaluatedWith: needsYou)], timeout: 4)
+        }
+        picker.tap()
+        let item = app.webViews.descendants(matching: .any).matching(NSPredicate(format: "label == %@", "Inspiration")).firstMatch
+        guard item.waitForExistence(timeout: 5) else { return XCTFail(app.debugDescription) }
+        capture("Switch")
+        item.tap()
+        let switched = app.webViews.descendants(matching: .any).matching(NSPredicate(format: "label == %@", "切换项目 Inspiration")).firstMatch
+        XCTAssertTrue(switched.waitForExistence(timeout: 5))
+        XCTAssertTrue(switched.isHittable)
+        XCTAssertTrue(app.buttons["返回项目"].firstMatch.waitForExistence(timeout: 4))
+        app.buttons["返回项目"].firstMatch.tap()
+        XCTAssertTrue(row.waitForExistence(timeout: 5))
+        selectTab("看板")
+        XCTAssertTrue(web.descendants(matching: .any)["看板菜单"].firstMatch.waitForExistence(timeout: 5))
+        XCTAssertTrue(search.isHittable)
+        XCTAssertTrue(web.buttons["Cala iOS acceptance"].firstMatch.waitForExistence(timeout: 5))
+        capture("Kanban")
+    }
+
     func testFloatingGoToWithKeyboard() async throws {
         let app = XCUIApplication()
         app.launch()
@@ -70,8 +161,14 @@ final class WorkspaceTests: XCTestCase {
         screenshot.lifetime = .keepAlways
         add(screenshot)
         XCTAssertLessThanOrEqual(field.frame.maxY, app.keyboards.firstMatch.frame.minY + 2)
+        app.buttons["清空"].firstMatch.tap()
+        XCTAssertTrue(app.keyboards.firstMatch.exists)
+        field.typeText("Cache")
+        XCTAssertTrue(create.waitForExistence(timeout: 5))
         create.tap()
-        XCTAssertEqual(app.textViews["任务描述"].firstMatch.value as? String, "Cache")
+        let description = app.textViews["任务描述"].firstMatch
+        guard description.waitForExistence(timeout: 5) else { return XCTFail(app.debugDescription) }
+        XCTAssertEqual(description.value as? String, "Cache")
     }
 
     func testOfflineSessionRelaunch() async throws {
@@ -170,18 +267,30 @@ final class WorkspaceTests: XCTestCase {
         let web = app.webViews.firstMatch
         let rows = web.buttons.matching(NSPredicate(format: "label CONTAINS %@", "Scroll "))
         XCTAssertTrue(rows.firstMatch.waitForExistence(timeout: 15))
-        func visibleRows() -> [XCUIElement] {
+        func visibleRows(_ candidates: XCUIElementQuery) -> [XCUIElement] {
             let region = web.frame.insetBy(dx: 0, dy: 85)
-            return rows.allElementsBoundByIndex.filter { region.contains($0.frame) && $0.isHittable }
+            return candidates.allElementsBoundByIndex.filter { region.contains($0.frame) && $0.isHittable }
         }
-        let initial = Set(visibleRows().map(\.label))
+        let initial = Set(visibleRows(web.buttons).map(\.label))
         XCTAssertFalse(initial.isEmpty)
         for _ in 0..<3 { web.swipeUp(velocity: .slow) }
-        let middle = visibleRows()
+        let middle = visibleRows(rows)
         let anchor = try XCTUnwrap(middle.first { !initial.contains($0.label) })
         let label = anchor.label
         let y = anchor.frame.minY
         anchor.tap()
+        let picker = web.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH %@", "切换项目 ")).firstMatch
+        guard picker.waitForExistence(timeout: 8) else { return XCTFail(app.debugDescription) }
+        let current = String(picker.label.dropFirst("切换项目 ".count))
+        picker.tap()
+        let matches = web.descendants(matching: .any).matching(NSPredicate(format: "label == %@", current))
+        XCTAssertTrue(matches.firstMatch.waitForExistence(timeout: 5))
+        let image = XCTAttachment(screenshot: app.screenshot())
+        image.name = "Selected project"
+        image.lifetime = .keepAlways
+        add(image)
+        let option = try XCTUnwrap(matches.allElementsBoundByIndex.first { $0.isHittable }, web.debugDescription)
+        option.tap()
         let back = app.buttons["返回项目"]
         XCTAssertTrue(back.waitForExistence(timeout: 10))
         back.tap()

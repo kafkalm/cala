@@ -33,20 +33,128 @@ final class WorkspaceController: UIViewController, WKNavigationDelegate, WKScrip
         webView.navigationDelegate = self
         webView.scrollView.contentInsetAdjustmentBehavior = .never
         webView.scrollView.bounces = false
+        webView.scrollView.showsVerticalScrollIndicator = false
+        webView.scrollView.showsHorizontalScrollIndicator = false
         #if DEBUG
         webView.isInspectable = true
         #endif
         webView.isOpaque = false
-        webView.backgroundColor = .systemBackground
+        webView.backgroundColor = .systemGroupedBackground
+        registerForTraitChanges([UITraitAccessibilityContrast.self]) { (self: WorkspaceController, _: UITraitCollection) in
+            self.webView.evaluateJavaScript(self.paletteScript)
+        }
+        if #available(iOS 27.1, *) {
+            webView.addInteraction(UIHingeInteraction { [weak self] _, update in
+                guard let self else { return }
+                self.partiallyOpen = update.hinge?.status == .partiallyOpen
+                self.updateFold()
+            })
+        }
         view = webView
         loadWorkspace()
         NotificationCenter.default.addObserver(self, selector: #selector(resume), name: UIApplication.willEnterForegroundNotification, object: nil)
+    }
+
+    // A custom bar may use the strip below the camera and status bar on Duo.
+    // Leave the usual safe-area layout in place if the strip is occupied.
+    private var appliedBarSide: String?
+
+    private func updateBarSide() {
+        guard #available(iOS 27.1, *), !webView.isLoading else { return }
+        let side = availableBarSide()
+        guard appliedBarSide != side else { return }
+        appliedBarSide = side
+        webView.evaluateJavaScript(side.isEmpty
+            ? "document.documentElement.removeAttribute('data-bar-side')"
+            : "document.documentElement.dataset.barSide = '\(side)'")
+    }
+
+    @available(iOS 27.1, *)
+    private func availableBarSide() -> String {
+        let edge = traitCollection.verticalBarEdge
+        guard edge != .unspecified else { return "" }
+        let left = (edge == .leading) == (view.effectiveUserInterfaceLayoutDirection == .leftToRight)
+        let inset = left ? view.safeAreaInsets.left : view.safeAreaInsets.right
+        // Reserve room for the 54 pt controls and their margins.
+        guard inset >= 74 else { return "" }
+        // The tabs are centered. Compact boards also have a create button at the bottom.
+        let expanded = view.bounds.width >= 940
+        // Short windows put settings above the tabs to clear the create button.
+        let halfTabs: CGFloat = 75 // Three 44 pt buttons, gaps, padding and rim.
+        let auxiliary: CGFloat = 44 + 10
+        let top = view.bounds.midY - halfTabs - (!expanded && view.bounds.height < 450 ? auxiliary : 0)
+        let bottom = expanded ? view.bounds.midY + halfTabs + auxiliary : view.bounds.maxY - max(12, view.safeAreaInsets.bottom)
+        let strip = CGRect(x: left ? 0 : view.bounds.width - inset,
+                           y: top, width: inset, height: bottom - top)
+        guard !view.reservedRegions(kind: .occlusion).contains(where: { $0.frame.intersects(strip) }) else { return "" }
+        return left ? "left" : "right"
+    }
+
+    // A horizontal division can appear without any change to the window size.
+    private var partiallyOpen = false
+    private var appliedFold: CGRect?
+
+    private func updateFold() {
+        guard #available(iOS 27.1, *), !webView.isLoading else { return }
+        let fold = partiallyOpen ? webView.reservedRegions(kind: .division, options: .includeInactive)
+            .first { $0.frame.width > $0.frame.height }?.frame : nil
+        guard fold != appliedFold else { return }
+        appliedFold = fold
+        if let fold {
+            webView.evaluateJavaScript("""
+            document.documentElement.style.setProperty('--fold-start', '\(fold.minY)px');
+            document.documentElement.style.setProperty('--fold-end', '\(fold.maxY)px');
+            document.documentElement.setAttribute('data-tabletop', '');
+            """)
+        } else {
+            webView.evaluateJavaScript("""
+            document.documentElement.removeAttribute('data-tabletop');
+            document.documentElement.style.removeProperty('--fold-start');
+            document.documentElement.style.removeProperty('--fold-end');
+            """)
+        }
+    }
+
+    override func viewDidLayoutSubviews() {
+        super.viewDidLayoutSubviews()
+        updateBarSide()
+        updateFold()
+    }
+
+    func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
+        appliedBarSide = nil
+        appliedFold = nil
+        updateBarSide()
+        updateFold()
+    }
+
+    // Resolve both styles so Cala's manual theme can differ from the device.
+    private var paletteScript: String {
+        let palette: [String: UIColor] = [
+            "background": .systemGroupedBackground, "card": .secondarySystemGroupedBackground,
+            "surface": .tertiarySystemGroupedBackground, "label": .label,
+            "secondary": .secondaryLabel, "tertiary": .tertiaryLabel,
+            "separator": .separator, "fill": .tertiarySystemFill, "blue": .systemBlue,
+            "orange": .systemOrange, "green": .systemGreen, "red": .systemRed
+        ]
+        func css(_ color: UIColor, _ style: UIUserInterfaceStyle) -> String {
+            let traits = traitCollection.modifyingTraits { $0.userInterfaceStyle = style }
+            var r: CGFloat = 0, g: CGFloat = 0, b: CGFloat = 0, a: CGFloat = 0
+            color.resolvedColor(with: traits).getRed(&r, green: &g, blue: &b, alpha: &a)
+            return "rgb(\(r * 255) \(g * 255) \(b * 255) / \(a))"
+        }
+        let declarations = palette.map { name, color in
+            "--ios-\(name):light-dark(\(css(color, .light)),\(css(color, .dark)));"
+        }.joined()
+        return "document.documentElement.style.cssText += '\(declarations)'"
     }
 
     private func loadWorkspace() {
         let scripts = webView.configuration.userContentController
         scripts.removeAllUserScripts()
         let bootstrap = """
+        document.documentElement.dataset.ios = "";
+        \(paletteScript);
         window.calaMobile={paired:\(host.paired),scope:"\(host.cacheScope)",call:body=>window.webkit.messageHandlers.cala.postMessage(body)};
         """
         scripts.addUserScript(WKUserScript(source: bootstrap, injectionTime: .atDocumentStart, forMainFrameOnly: true))

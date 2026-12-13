@@ -16,7 +16,7 @@
 .activity-step summary {display:flex;align-items:center;gap:8px;list-style:none;font-size:11px;padding:9px 0;cursor:pointer;overflow-wrap:anywhere}
 .activity-step svg {flex:none;color:var(--text-secondary)}
 .activity-step pre {font-size:10px;margin:0 0 8px;padding:10px;max-height:220px;overflow:auto;white-space:pre;background:var(--card);border-radius:6px}
-.status-spin {color:#7979ef!important}
+.activity-step .status-spin,.status-spin {color:#7979ef}
 @media(prefers-reduced-motion:no-preference){.status-spin{animation:session-spin 1.2s linear infinite}@keyframes session-spin{to{transform:rotate(360deg)}}}
 .session-plan {padding:12px;font-size:11px}.session-plan>div {color:var(--text-secondary);font-size:10px;margin-bottom:8px}
 .session-plan ol {display:flex;flex-direction:column;gap:9px}.session-plan li {display:flex;align-items:center;gap:8px}
@@ -37,7 +37,7 @@
 .session-file {display:flex;gap:9px;align-items:center;padding:10px 12px;border:1px solid var(--seam);border-radius:8px;font-size:11px;text-align:left}
 .session-file span {flex:1;min-width:0;overflow-wrap:anywhere}.session-file:hover {background:var(--selected)}
 .session-receipt {display:flex;align-items:center;gap:9px;border:1px solid color-mix(in oklab,var(--status-green) 20%,transparent);border-radius:8px;padding:10px 12px;font-size:11px;color:var(--status-green);background:#6fad8110}
-.session-receipt:is([data-status=declined],[data-status=unavailable]) {color:var(--text-secondary);background:var(--pane);border-color:var(--seam)}
+.session-receipt:is([data-status=declined],[data-status=cancelled],[data-status=unavailable]) {color:var(--text-secondary);background:var(--pane);border-color:var(--seam)}
 .session-receipt:focus-visible {outline:2px solid var(--wordmark);outline-offset:2px}
 .session-receipt small {display:block;margin-top:4px;font-size:10px;color:var(--text-secondary);overflow-wrap:anywhere}
 .artifact-image {display:flex;flex-direction:column;align-items:center;gap:14px}.artifact-image img {max-width:100%;height:auto}.artifact-image a {font-size:11px;color:var(--text-secondary);text-decoration:underline}
@@ -86,11 +86,12 @@
 .session-request fieldset>input:focus {outline:none;border-color:var(--action-focus);box-shadow:0 0 0 3px var(--qt-accent-soft)}
 .session-request button:disabled {opacity:.5;cursor:default}
 .session-request .chat-review-actions button:enabled:hover {background:var(--selected)}
-.session-request .chat-review-actions button:is([data-primary],[type=submit]):enabled:hover {background:color-mix(in oklab,var(--button-fill) 92%,var(--text-main))}
+.session-request .chat-review-actions button:is([data-decision=accept],[type=submit]):enabled:hover {background:color-mix(in oklab,var(--button-fill) 92%,var(--text-main))}
 .session-configuration .combined-agent-trigger {display:flex;align-items:center;text-align:left;border-radius:7px}
 .session-request .chat-review-actions button[type=button] {background:transparent;border-color:var(--seam);color:var(--text-main)}
-.session-request .chat-review-actions button:is([data-primary],[type=submit]) {background:var(--button-fill);color:var(--action-ink);border-color:transparent}
-.session-request .chat-review-actions button {display:inline-flex;align-items:center;justify-content:center;gap:5px}
+.session-request .chat-review-actions button:is([data-decision=accept],[type=submit]) {background:var(--button-fill);color:var(--action-ink);border-color:transparent}
+.session-request .chat-review-actions {flex-wrap:wrap}
+.session-request .chat-review-actions button {max-width:100%;white-space:normal;overflow-wrap:anywhere;display:inline-flex;align-items:center;justify-content:center;gap:5px}
 .session-request .request-source {margin:4px 12px 10px;color:var(--text-secondary);font-size:11px}
 .session-request .request-source summary {cursor:pointer}
 .session-request .request-source pre {overflow-wrap:anywhere;white-space:pre-wrap}

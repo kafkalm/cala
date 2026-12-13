@@ -1,8 +1,36 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {transcript,type SessionEvent} from '../src/features/session/transcript.ts';
+import {approvalActions,responseReceipt,transcript,type SessionEvent} from '../src/features/session/transcript.ts';
 const task={id:'task',topic_id:'topic',title:'Fix login',prompt:'Fix login',status:'running',session:{agent:'codex'}};
 const events=(frames:any[]):SessionEvent[]=>frames.map((payload,id)=>({id,task_id:'task',kind:'agent.frame',payload}));
+test('approval keeps an exit when Stop or an explicit refusal is missing',()=>{
+ const request={kind:'approval' as const,detail:{},actions:['accept','decline','cancel'].map(id=>({id,label:id}))};
+ assert.deepEqual(approvalActions(request,true).map(a=>a.id),['accept','decline']);
+ assert.deepEqual(approvalActions(request,false).map(a=>a.id),['accept','decline','cancel']);
+ const limited={...request,actions:request.actions.filter(a=>a.id!=='decline')};
+ assert.deepEqual(approvalActions(limited,true).map(a=>a.id),['accept','cancel']);
+});
+test('mobile ACP decisions preserve the original option IDs and provider order',()=>{
+ const options=[{optionId:'a',kind:'reject_once'},{optionId:'b',kind:'allow_once'}];
+ const actions=['option:a','option:b','cancel'].map(id=>({id,label:id}));
+ const buttons=approvalActions({kind:'approval',detail:{options},actions},true);
+ assert.deepEqual(buttons.map(a=>[a.id,a.decision]),[['option:a','decline'],['option:b','accept']]);
+});
+test('explicit decisions stay in order on mobile, including provider Cancel',()=>{
+ const availableDecisions=['cancel','acceptForSession','accept','decline'];
+ const request={kind:'approval' as const,detail:{availableDecisions},actions:availableDecisions.map(id=>({id,label:id}))};
+ assert.deepEqual(approvalActions(request,true).map(a=>a.id),availableDecisions);
+ assert.equal(responseReceipt(request,{kind:'approval',action_id:'cancel'}).status,'cancelled');
+ assert.equal(responseReceipt(request,{kind:'approval',action_id:'decline'}).status,'declined');
+});
+test('remembered ACP decisions retain the scope and result in the receipt',()=>{
+ const options=[{optionId:'a',kind:'allow_always'},{optionId:'b',kind:'reject_always'}];
+ const actions=[{id:'option:a',label:'Always allow builds'},{id:'option:b',label:'Never allow builds'}];
+ const request={kind:'approval' as const,detail:{options},actions};
+ assert.deepEqual(approvalActions(request,true).map(a=>a.id),['option:a','option:b']);
+ assert.deepEqual(responseReceipt(request,{kind:'approval',action_id:'option:a'}),{status:'allowed',text:'Always allow builds'});
+ assert.deepEqual(responseReceipt(request,{kind:'approval',action_id:'option:b'}),{status:'declined',text:'Never allow builds'});
+});
 test('Codex streaming updates the same message/tool and preserves output',()=>{
  const rows=transcript(events([
   {method:'item/started',params:{turnId:'t',item:{id:'cmd',type:'commandExecution',command:'pnpm test'}}},

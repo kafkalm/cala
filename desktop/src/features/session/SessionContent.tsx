@@ -55,8 +55,9 @@ function ActivityGroup({entries,zh}:{entries:ChatEntry[];zh:boolean}){
 export function SessionReceipt({entry,zh,live=false}:{entry:ChatEntry;zh:boolean;live?:boolean}){
   const label=entry.status==='unavailable'?(zh?'请求已关闭':'Request closed'):
     entry.status==='declined'?(zh?'已拒绝':'Declined'):
-    entry.status==='answered'?(zh?'已回复':'Answered'):(zh?'已允许 · 本次操作':'Allowed · Once');
-  const Icon=entry.status==='declined'||entry.status==='unavailable'?X:Check;
+    entry.status==='cancelled'?(zh?'已取消':'Cancelled'):
+    entry.status==='allowed'?(zh?'已允许':'Allowed'):(zh?'已回复':'Answered');
+  const Icon=entry.status==='declined'||entry.status==='cancelled'||entry.status==='unavailable'?X:Check;
   return <div className="session-receipt" data-status={entry.status} role={live?'status':undefined} tabIndex={-1}>
     <Icon size={14}/><span>{label}{entry.text&&<small>{entry.text}</small>}</span>
   </div>;

@@ -12,18 +12,37 @@ export type SessionReply =
   | {kind:'approval';action_id:string}
   | {kind:'question';answers:{question_id:string;option_ids?:string[];text?:string}[]};
 
-export function receiptText(interaction:Interaction|undefined,reply:SessionReply|null):string {
+// ACP option IDs are opaque. Use the provider's option kind for presentation only.
+export function approvalActions(request:Extract<Interaction,{kind:'approval'}>,hasMobileStop:boolean){
+  const detail=request.detail as {options?:{optionId:string;kind:string}[];availableDecisions?:unknown[]}|null;
+  const actions=request.actions.map(action=>{
+    const kind=action.id.startsWith('option:')&&Array.isArray(detail?.options)
+      ?detail.options.find(option=>'option:'+option.optionId===action.id)?.kind:undefined;
+    const decision=kind==='allow_once'?'accept':kind==='reject_once'?'decline':kind||action.effect||action.id;
+    return {...action,decision};
+  });
+  // Only the adapter's extra Cancel duplicates Stop. Respect an explicit provider decision list.
+  return hasMobileStop&&!Array.isArray(detail?.availableDecisions)&&actions.some(action=>action.decision==='decline')
+    ?actions.filter(action=>action.id!=='cancel'):actions;
+}
+
+export function responseReceipt(interaction:Interaction|undefined,reply:SessionReply|null){
   if(reply?.kind==='approval' && interaction?.kind==='approval'){
-    return interaction.actions.find(action=>action.id===reply.action_id)?.label||'';
+    const choice=approvalActions(interaction,false).find(action=>action.id===reply.action_id);
+    const status=choice?.decision==='cancel'?'cancelled':
+      choice?.decision==='decline'||choice?.decision==='reject_always'||choice?.decision==='deny'?'declined':
+      choice?.decision==='accept'||choice?.decision==='acceptForSession'||choice?.decision==='allow_always'||choice?.decision==='allow'?'allowed':'answered';
+    return {status,text:choice?.label||''};
   }
   if(reply?.kind==='question' && interaction?.kind==='question'){
-    return reply.answers.map(answer=>{
+    const text=reply.answers.map(answer=>{
       const question=interaction.questions.find(q=>q.id===answer.question_id);
       const labels=answer.option_ids?.map(id=>question?.options.find(option=>option.id===id)?.label);
       return [...(labels||[]),answer.text].filter(Boolean).join(', ');
     }).filter(Boolean).join(' · ');
+    return {status:'answered',text};
   }
-  return '';
+  return {status:'answered',text:''};
 }
 
 // Provider events update stable entries rather than appending every streaming chunk.
@@ -47,7 +66,7 @@ export function transcript(events:SessionEvent[], task:SessionTask):ChatEntry[]{
       if(p.prompt)put({id,kind:'user',text:p.prompt});
     }else if(event.kind==='request.pending'){requests.set(p.id,p)}
     else if(event.kind==='request.answered'){
-      put({id:'receipt-'+p.id,kind:'receipt',status:'answered',text:receiptText(requests.get(p.id)?.interaction,p.reply)});
+      put({id:'receipt-'+p.id,kind:'receipt',...responseReceipt(requests.get(p.id)?.interaction,p.reply)});
     }else if(event.kind==='browser.opened'){
       put({id,kind:'browser',text:p.url,title:p.title||p.url});
     }else if(event.kind==='file.opened'){

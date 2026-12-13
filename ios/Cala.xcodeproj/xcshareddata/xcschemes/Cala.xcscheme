@@ -99,6 +99,7 @@
             isEnabled = "YES">
          </EnvironmentVariable>
          <EnvironmentVariable key="CALA_UI_FIXTURE_ORIGIN" value="$(CALA_UI_FIXTURE_ORIGIN)" isEnabled="YES"/>
+         <EnvironmentVariable key="CALA_ROTATION_CHECK" value="$(CALA_ROTATION_CHECK)" isEnabled="YES"/>
          <EnvironmentVariable key="CALA_CACHE_NETWORK_TEST" value="$(CALA_CACHE_NETWORK_TEST)" isEnabled="YES"/>
          <EnvironmentVariable key="CALA_CACHE_UPGRADE_TEST" value="$(CALA_CACHE_UPGRADE_TEST)" isEnabled="YES"/>
       </EnvironmentVariables>

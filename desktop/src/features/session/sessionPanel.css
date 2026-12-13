@@ -63,6 +63,7 @@
 .session-page[data-expanded=true] .session-meta {grid-area:1/3}
 .session-page[data-expanded=true] .session-view-actions {grid-area:1/4}
 .session-conversation-label {padding:16px 16px 0;font-size:11px;color:var(--text-secondary);flex:none}
+.session-requests {display:contents}
 .session-scroll {flex:1;overflow:auto;min-height:0;scrollbar-width:thin;overscroll-behavior:contain}
 .session-transcript {max-width:720px;margin:0 auto;padding:20px 16px;display:flex;flex-direction:column;gap:18px}
 .chat-message {font-size:var(--type-body);min-width:0;overflow-wrap:anywhere;line-height:var(--leading-body)}
