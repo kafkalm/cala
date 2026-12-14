@@ -30,6 +30,8 @@ pub(crate) struct Task {
     pub permission_mode: String,
     pub orchestration_id: Option<String>,
     pub orchestrate: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub worker_config: Option<config::Config>,
     pub worktree: Option<std::path::PathBuf>,
     pub session: session::Session,
 }

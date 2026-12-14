@@ -223,7 +223,7 @@ pub async fn validate_project(project: &Path) -> Result<()> {
     Ok(())
 }
 
-async fn fetched_base(project: &Path) -> Result<String> {
+pub(crate) async fn fetched_base(project: &Path) -> Result<String> {
     if git(project, &["remote"]).await?.is_empty() {
         return Ok("HEAD".into());
     }

@@ -138,6 +138,7 @@ pub(super) async fn topic(State(app): State<Arc<App>>, Json(body): Json<StartTop
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(super) struct StartTopic {
+    race: Option<super::races::Race>,
     #[serde(flatten)]
     topic: NewTopic,
     #[serde(default)]
@@ -159,12 +160,16 @@ impl StartTopic {
 pub(super) async fn start_topic(
     State(app): State<Arc<App>>,
     operation: Option<axum::Extension<super::receipts::OperationId>>,
-    Json(body): Json<StartTopic>,
+    Json(mut body): Json<StartTopic>,
 ) -> ApiResult {
+    let race = body.race.take();
     let (topic, agent) = body.with_attachments(&app)?;
     super::tasks::validate_choice(&app, &agent).await?;
     validate_topic(&app, &topic).await?;
     let key = operation.as_ref().map(|axum::Extension(id)| id.0.as_str());
+    if let Some(race) = race {
+        return super::races::start(&app, None, topic, race, key).await;
+    }
     Ok(Json(crate::commands::start_topic(
         &app, &topic, &agent, key,
     )?))

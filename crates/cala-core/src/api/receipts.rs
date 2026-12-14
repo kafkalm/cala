@@ -146,6 +146,7 @@ pub(super) async fn record(
                 id,
                 digest.as_slice(),
                 matches!(parts.uri.path(), "/v1/tasks" | "/v1/topics/start")
+                    || parts.uri.path().ends_with("/races")
             ],
         )
         .map_err(peers::internal)?;

@@ -14,7 +14,7 @@ fn candidate(db: &Db, id: &str, cutoff: i64) -> Result<Option<String>> {
     let c = db.0.lock().unwrap();
     Ok(c.query_row("SELECT p.workdir FROM topics o JOIN topic_states s ON s.id=o.id
         JOIN projects p ON p.id=o.project_id
-        WHERE o.id=?1 AND o.worktree AND s.status IN ('done','archived')
+        WHERE o.id=?1 AND o.worktree AND NOT EXISTS(SELECT 1 FROM races r WHERE r.topic=o.id AND r.decision IS NULL) AND s.status IN ('done','archived')
         AND NOT EXISTS (SELECT 1 FROM tasks t WHERE t.topic_id=o.id AND t.status NOT IN ('completed','failed','interrupted'))
         AND o.worktree_activity_at <= ?2",rusqlite::params![id,cutoff],|r|r.get(0)).optional()?)
 }
@@ -24,6 +24,14 @@ async fn collect(db: &Db, worktrees: &Worktrees, tree: &Path, cutoff: i64) -> Re
         .file_name()
         .and_then(|s| s.to_str())
         .context("Invalid Topic worktree name")?;
+    let race_topic: Option<String> = if id.starts_with("race-") {
+        db.0.lock().unwrap().query_row(
+            "SELECT r.topic FROM racers x JOIN races r ON r.id=x.race WHERE x.tree=? AND r.decision IS NOT NULL",
+            [tree.to_string_lossy()],|row|row.get(0)).optional()?
+    } else {
+        None
+    };
+    let id = race_topic.as_deref().unwrap_or(id);
     let Some(project) = candidate(db, id, cutoff)? else {
         return Ok(false);
     };
@@ -132,7 +140,12 @@ async fn sweep(db: &Db, worktrees: &Worktrees, root: PathBuf, cutoff: i64) -> Re
                 .unwrap_or_else(|| root.clone())
                 .join(r.get::<_, String>(0)?))
         })?;
-        rows.collect::<rusqlite::Result<Vec<_>>>()?
+        let mut paths = rows.collect::<rusqlite::Result<Vec<_>>>()?;
+        let mut races=conn.prepare("SELECT x.tree FROM racers x JOIN races r ON x.race=r.id JOIN topics t ON t.id=r.topic WHERE r.decision IS NOT NULL AND t.worktree_activity_at<=?")?;
+        for path in races.query_map([cutoff], |r| r.get::<_, String>(0))? {
+            paths.push(PathBuf::from(path?));
+        }
+        paths
     };
     for path in paths {
         if tokio::fs::symlink_metadata(&path)

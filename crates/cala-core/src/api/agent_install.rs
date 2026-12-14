@@ -1,6 +1,21 @@
 use super::*;
 use crate::agents::{install, AgentKind};
-pub(super) async fn list(State(app): State<Arc<App>>) -> ApiResult {
+#[derive(Deserialize)]
+pub(super) struct ListOptions {
+    #[serde(default)]
+    executables_only: bool,
+}
+pub(super) async fn list(
+    State(app): State<Arc<App>>,
+    Query(options): Query<ListOptions>,
+) -> ApiResult {
+    // Race defaults only need a second CLI. Avoid launching every CLI to read its version.
+    if options.executables_only {
+        let agents = AgentKind::ALL.map(|kind| {
+            json!({"id":kind.name(),"installed":install::locate(&kind.binary()).is_some()})
+        });
+        return Ok(Json(json!({"agents":agents})));
+    }
     let rows = futures_util::future::join_all(
         AgentKind::ALL
             .into_iter()
