@@ -52,7 +52,7 @@ async function api(route,body,method=body?'POST':'GET'){const r=await fetch(base
  // A paired browser can visit device settings without losing its session.
  await page.locator('.sidebar-user-settings').click();
  await page.locator('.settings-navigation').getByRole('button',{name:'设备',exact:true}).click();
- await page.getByText('请在主机上管理设备配对。').waitFor();
+ await page.getByRole('button',{name:'邀请新设备',exact:true}).waitFor();
  assert.equal(await page.getByRole('button',{name:'添加设备',exact:true}).count(),0);
  await page.locator('.settings-back').click();
  const phone=await browser.newPage(devices['iPhone 13']);

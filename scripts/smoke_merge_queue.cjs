@@ -206,7 +206,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
     assert.equal(await win.locator('.session-request').getAttribute('data-request-id'), request.id);
     await win.locator('.session-toolbar .session-back').first().click();
     await win.waitForFunction(() => document.activeElement?.getAttribute('data-panel') === 'attention');
-    await win.locator('#project-scopes [title="所有项目"]').click();
+    await win.locator('#project-scopes [title="全部项目"]').click();
     await win.locator('.wm-config-btn').click();
     await win.getByRole('switch', { name: '已完成', exact: true }).click();
     await win.keyboard.press('Escape');

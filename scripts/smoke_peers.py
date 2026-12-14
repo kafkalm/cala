@@ -255,7 +255,10 @@ def exercise(tmp, stack):
     key = str(uuid.uuid4())
     before = mini.request('/v1/snapshot')
     book.request(start, dict(goal, orchestrate=True), str(uuid.uuid4()), 400)
-    assert mini.request('/v1/snapshot')['topics'] == before['topics']
+    # After restart, the background Git scan can finish between these two snapshots.
+    def topic_records(snapshot):
+        return [{k:v for k,v in topic.items() if k != 'git'} for topic in snapshot['topics']]
+    assert topic_records(mini.request('/v1/snapshot')) == topic_records(before)
     drop_next.set()
     book.request(start, goal, key, 502)
     result = book.request(start, goal, key)

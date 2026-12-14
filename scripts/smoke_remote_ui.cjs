@@ -113,7 +113,7 @@ async function checkDestinations(page,target){
  });
  await page.getByRole('button',{name:'重新检测'}).click();
  await page.locator('.device-git-row[aria-busy=true]').waitFor();
- await page.locator('.device-node').filter({hasText:'此设备'}).click();
+ await page.locator('.device-node').filter({hasText:'本机'}).click();
  await page.locator('.device-git-row[aria-busy=false]').waitFor();
  await apps[0].evaluate(()=>{globalThis.releaseGitCheck();delete globalThis.releaseGitCheck});
  await page.locator('.device-git-row').getByText(/已安装/).waitFor();
