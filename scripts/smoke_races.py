@@ -69,10 +69,13 @@ def run():
         assert len(flow["dispatched_task_ids"]) == 2
         assert all(checkout(t) == checkout(flow["id"]) for t in flow["dispatched_task_ids"])
     assert (left / "worker-marker").read_text() == (right / "worker-marker").read_text() == "done"
-    assert call("snapshot")["topics"][0]["status"] == "needs_you"
+    snapshot = call("snapshot")
+    assert snapshot["topics"][0]["status"] == "needs_you"
+    assert not snapshot["topics"][0].get("git")
+    assert all(row["race_state"] == "candidate" for row in snapshot["tasks"])
 
-    def fork(kind, **kwargs):
-        return call("topics/" + topic + "/races", dict(prompt="Review",
+    def fork(kind, topic_id=topic, **kwargs):
+        return call("topics/" + topic_id + "/races", dict(prompt="Review",
                     race=dict(kind=kind, contestants=[dict(agent=worker)] * 2, **kwargs)))["race"]
 
     child = fork("worker", commander=b)
@@ -91,15 +94,24 @@ def run():
     assert (left / "worker-marker").read_text() == "done"
     call("races/" + start["race"] + "/adopt", dict(task_id=b))
     call("races/" + start["race"] + "/adopt", dict(task_id=a), expected=400)
-    assert call("snapshot")["topics"][0]["status"] == "done"
+    snapshot = call("snapshot")
+    assert snapshot["topics"][0]["status"] == "done"
+    states = {row["id"]: row.get("race_state") for row in snapshot["tasks"]}
+    assert states[a] == states[x] == states[y] == "inactive"
+    for flow in flows:
+        expected = "inactive" if flow["id"] == a else None
+        assert states[flow["id"]] == expected
+        assert all(states[t] == expected for t in flow["dispatched_task_ids"])
+    call("tasks/" + a + "/reply", dict(prompt="read-only", expected_idle=True), expected=409)
     task = call("tasks", dict(topic_id=topic, title="Continue", prompt="continue", agent="codex"))
     assert Path(task["worktree"]) == right
     assert call("snapshot")["topics"][0]["status"] == "working"
     call("tasks/" + task["id"] + "/run", {})
 
-    def wait_done():
+    def wait_done(topic_id=topic):
         for _ in range(100):
-            if call("snapshot")["topics"][0]["status"] == "done":
+            row = next(t for t in call("snapshot")["topics"] if t["id"] == topic_id)
+            if row["status"] == "done":
                 return
             time.sleep(.1)
         raise AssertionError("Follow-up session did not complete")
@@ -123,7 +135,23 @@ def run():
     roots = finished(nested["race"])
     assert all(e["summary"] == "Race selected" for e in call("races/" + nested["race"]))
     assert all((checkout(t) / "worker-marker").read_text() == "initial" for t in roots)
-    print("PASS teams, rework, worker race, conflict, adoption and repeated race")
+
+    # An existing, non-orchestrated Topic can race without changing its original checkout.
+    plain = call("topics/start", dict(project_id="inspiration", title="Ordinary", prompt="Draft"))
+    plain_id = plain["topic"]["id"]
+    wait_done(plain_id)
+    original = checkout(plain["task"]["id"])
+    (original / "draft").write_text("uncommitted")
+    race = fork("individual", plain_id)
+    first, second = finished(race)
+    assert len({original, checkout(first), checkout(second)}) == 3
+    assert (checkout(first) / "draft").read_text() == "uncommitted"
+    (checkout(second) / "draft").write_text("revision")
+    call("races/" + race + "/adopt", dict(task_id=second))
+    next_task = call("tasks", dict(topic_id=plain_id, title="Continue", prompt="Continue", agent="codex"))
+    assert Path(next_task["worktree"]) == checkout(second)
+    assert (original / "draft").read_text() == "uncommitted"
+    print("PASS existing Topics, teams, rework, worker race, conflict, adoption and repeated race")
 
 
 with tempfile.TemporaryDirectory() as temp:

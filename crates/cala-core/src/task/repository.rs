@@ -79,7 +79,15 @@ impl Repository<'_> {
         let rows = stmt.query_map([space], Self::task_row)?;
         Ok(rows.collect::<rusqlite::Result<_>>()?)
     }
-    const TASK_SELECT: &'static str = "SELECT t.id,t.topic_id,t.title,t.prompt,t.status,t.permission_mode,s.id,provider_id,s.active_turn_id,s.provider_name,e.model,e.worktree,COALESCE(root.task_id,(SELECT commander_id FROM delegations WHERE task_id=t.id AND rework=0 LIMIT 1)),root.task_id IS NOT NULL,a.account,a.auto_switch,a.next_account,s.next_config,s.effective_config,COALESCE(s.connection_id,CASE WHEN s.provider_name='codex' AND a.account!='default' THEN 'account-'||a.account ELSE 'native-'||s.provider_name END),e.reasoning_effort,root.provider,root.connection_id,root.model,root.permission_mode,root.reasoning_effort FROM tasks t JOIN sessions s ON s.task_id=t.id JOIN task_accounts a ON a.task_id=t.id LEFT JOIN task_execution e ON e.task_id=t.id LEFT JOIN orchestration_roots root ON root.task_id=t.id";
+    const TASK_SELECT: &'static str = "SELECT t.id,t.topic_id,t.title,t.prompt,t.status,t.permission_mode,s.id,provider_id,s.active_turn_id,s.provider_name,e.model,e.worktree,
+        COALESCE(root.task_id,(SELECT commander_id FROM delegations WHERE task_id=t.id AND rework=0 LIMIT 1)),root.task_id IS NOT NULL,
+        a.account,a.auto_switch,a.next_account,s.next_config,s.effective_config,
+        COALESCE(s.connection_id,CASE WHEN s.provider_name='codex' AND a.account!='default' THEN 'account-'||a.account ELSE 'native-'||s.provider_name END),
+        e.reasoning_effort,root.provider,root.connection_id,root.model,root.permission_mode,root.reasoning_effort,
+        (SELECT state FROM race_checkouts WHERE tree=e.worktree)
+        FROM tasks t JOIN sessions s ON s.task_id=t.id
+        JOIN task_accounts a ON a.task_id=t.id LEFT JOIN task_execution e ON e.task_id=t.id
+        LEFT JOIN orchestration_roots root ON root.task_id=t.id";
     fn task_row(r: &rusqlite::Row<'_>) -> rusqlite::Result<super::Task> {
         let mode: String = r.get(5)?;
         let orchestrate = r.get(13)?;
@@ -92,6 +100,7 @@ impl Repository<'_> {
             permission_mode: mode.to_owned(),
             orchestration_id: r.get(12)?,
             orchestrate,
+            race_state: r.get(26)?,
             worker_config: if orchestrate {
                 Some(super::config::Config {
                     agent: r.get(21)?,
@@ -165,7 +174,14 @@ impl Repository<'_> {
         reply: Option<&str>,
         dispatch: bool,
     ) -> Result<super::handoff::Work> {
-        anyhow::ensure!(!tx.query_row("SELECT EXISTS(SELECT 1 FROM inactive_racers WHERE id=?)",[id],|r|r.get::<_,bool>(0))?, "This race entry is read-only");
+        anyhow::ensure!(
+            !tx.query_row(
+                "SELECT EXISTS(SELECT 1 FROM inactive_racers WHERE id=?)",
+                [id],
+                |r| r.get::<_, bool>(0)
+            )?,
+            "This race entry is read-only"
+        );
         super::compact::ensure_idle(tx, id)?;
         let (workdir,prompt,status,provider): (String,String,String,Option<String>) = tx.query_row("SELECT p.workdir,COALESCE((SELECT prompt FROM session_switches WHERE task_id=t.id AND state IN ('prepared','injected') LIMIT 1),t.prompt),t.status,s.provider_id FROM tasks t JOIN topics o ON o.id=t.topic_id JOIN projects p ON p.id=o.project_id JOIN sessions s ON s.task_id=t.id WHERE t.id=?1", [id], |r| Ok((r.get(0)?,r.get(1)?,r.get(2)?,r.get(3)?)))?;
         anyhow::ensure!(

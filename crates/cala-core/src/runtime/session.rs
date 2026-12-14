@@ -120,7 +120,11 @@ async fn serve(
         Some(tree) if !crate::worktree::git_available().await? => {
             // A resumed session must never silently switch away from its checkout.
             anyhow::ensure!(
-                provider.is_none() && !tree.try_exists()? && !tree.file_name().is_some_and(|name|name.to_string_lossy().starts_with("race-")),
+                provider.is_none()
+                    && !tree.try_exists()?
+                    && !tree
+                        .file_name()
+                        .is_some_and(|name| name.to_string_lossy().starts_with("race-")),
                 "Install Git to continue this existing worktree session"
             );
             app.db.0.lock().unwrap().execute(
