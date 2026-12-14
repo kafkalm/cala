@@ -173,6 +173,7 @@ export function SessionPage({visible,raceAction,sources,navigation,compact,cache
     resizeReading.current=undefined;
     if(saved&&scroller.current)restorePosition(scroller.current,saved);
   },[expanded,toolsOpen]);
+  const inactive=task.race_state==='inactive';
   const running=task && ['running','waiting_for_approval','needs_input'].includes(task.status);
   const activeAgent=task.session.agent;
   const action=running?(sendMode==='queue'||!canSteer?'queue':'steer'):'reply';
@@ -328,7 +329,7 @@ export function SessionPage({visible,raceAction,sources,navigation,compact,cache
       </div>
       <h1 className="session-topic-title" title={task.title}>{task.title}</h1>
       <div className="session-meta"><span className="session-status" data-status={task.status}>{status}</span></div></>}
-      <GitStatus git={topic.git} details/>
+      {!task.race_state&&<GitStatus git={topic.git} details/>}
       {sources}{delegations}
     </header>
     <div ref={splitArea} className="session-work-area" data-dragging={dragging} style={{'--chat-split':split+'%'} as React.CSSProperties}><div className="session-chat-pane">
@@ -348,8 +349,8 @@ export function SessionPage({visible,raceAction,sources,navigation,compact,cache
       {!hasLater&&verified&&raceAction}
       {hasLater&&<button type="button" className="session-history-sentinel" onClick={()=>void later.current().catch(e=>setError(String(e)))}>{uiText('newerMessages')}</button>}
       {task?.status==='queued'&&<button className="chat-run" disabled={busy||!verified} onClick={()=>void run()}>{t('spaceRun')}</button>}
-      {task.status==='interrupted'&&<button className="chat-run" disabled={busy||!verified} onClick={()=>void resume()}>{uiText('resume')}</button>}
-      {task.status==='failed'&&!task.session.native_session_id&&<button className="chat-run" disabled={busy||!verified} onClick={()=>void run()}>{uiText('retry')}</button>}
+      {!inactive&&task.status==='interrupted'&&<button className="chat-run" disabled={busy||!verified} onClick={()=>void resume()}>{uiText('resume')}</button>}
+      {!inactive&&task.status==='failed'&&!task.session.native_session_id&&<button className="chat-run" disabled={busy||!verified} onClick={()=>void run()}>{uiText('retry')}</button>}
       {cachedAttention&&!verified&&!requests.length&&<div className="chat-approval" role="status">{cachedAttention}</div>}
       <div className="session-requests">{requestRows.map(row=>{
         const {request}=row;
@@ -359,7 +360,7 @@ export function SessionPage({visible,raceAction,sources,navigation,compact,cache
         return <div key={request.id} data-reading-id={id} data-request-id={request.id}><SessionReceipt entry={receipt} live/></div>;
       })}</div>
     </div></div>
-    <div className="session-compose-wrap">{unconfirmed&&!busy&&<div role="status" className="session-queue">{uiText('previousDeliveryIsUnconfirmed')}<button type="button" disabled={!verified} onClick={()=>recordDelivery(false)}>{uiText('iCheckedTheConversation')}</button></div>}{queued.length>0&&<div className="session-queue" aria-label={uiText('queue')}>{queued.map(m=><div key={m.id}><ListPlus size={14}/><span>{m.prompt}{m.state==='sending'&&<small role="status">{uiText('sending')}</small>}{m.error&&<small role="alert">{m.error}</small>}</span><button type="button" disabled={m.state==='sending'||busy||attachments.length+(m.attachments?.length||0)>8} aria-label={uiText('restoreQueuedMessage')} onClick={()=>{setDraft([draft,m.prompt].filter(Boolean).join('\n'));setAttachments(list=>[...list,...(m.attachments||[])]);queue.remove(m.id)}}><CornerUpRight size={14}/></button></div>)}</div>}{error&&<p className="session-error" role="alert">{error}</p>}<form className="session-compose" onSubmit={e=>{e.preventDefault();void send()}}>
+    {!inactive&&<div className="session-compose-wrap">{unconfirmed&&!busy&&<div role="status" className="session-queue">{uiText('previousDeliveryIsUnconfirmed')}<button type="button" disabled={!verified} onClick={()=>recordDelivery(false)}>{uiText('iCheckedTheConversation')}</button></div>}{queued.length>0&&<div className="session-queue" aria-label={uiText('queue')}>{queued.map(m=><div key={m.id}><ListPlus size={14}/><span>{m.prompt}{m.state==='sending'&&<small role="status">{uiText('sending')}</small>}{m.error&&<small role="alert">{m.error}</small>}</span><button type="button" disabled={m.state==='sending'||busy||attachments.length+(m.attachments?.length||0)>8} aria-label={uiText('restoreQueuedMessage')} onClick={()=>{setDraft([draft,m.prompt].filter(Boolean).join('\n'));setAttachments(list=>[...list,...(m.attachments||[])]);queue.remove(m.id)}}><CornerUpRight size={14}/></button></div>)}</div>}{error&&<p className="session-error" role="alert">{error}</p>}<form className="session-compose" onSubmit={e=>{e.preventDefault();void send()}}>
       <input ref={attachmentInput} type="file" multiple hidden onChange={e=>{attach(e.currentTarget.files);e.currentTarget.value=''}}/>
       {attachments.length>0&&<div className="session-attachments">{attachments.map((item,i)=><div className="session-attachment" key={i}><FileText size={14}/><span title={item.name}>{item.name}{!item.id&&!item.file?uiText('selectAgain'):''}</span><button type="button" disabled={busy} aria-label={uiText('removePrefix')+item.name} onClick={()=>setAttachments(list=>list.filter((_,n)=>n!==i))}><X size={13}/></button></div>)}</div>}
       <textarea ref={composer} disabled={Boolean(task?.status==='queued')} rows={compact?1:2} aria-label={t('chatMessage')} placeholder={t('chatMessage')} value={draft} onCompositionEnd={e=>{compositionEnd.current=e.timeStamp}} onChange={e=>setDraft(e.target.value)} onKeyDown={e=>{if(e.key==='Enter'&&!e.shiftKey){e.preventDefault();if(!e.nativeEvent.isComposing&&e.nativeEvent.keyCode!==229&&Math.abs(e.timeStamp-compositionEnd.current)>=50&&!e.repeat)void send()}}}/>
@@ -369,7 +370,7 @@ export function SessionPage({visible,raceAction,sources,navigation,compact,cache
         <ContextWindow compact={compact} key={task.id} usage={contextUsage} id={task.id} api={api} onCompacted={contextCompacted}/>
         <div className="session-send-actions"><VoiceInput compact onSetup={openVoiceSettings} deviceId={localStorage.getItem('cala.voice.microphone')||''} key={task.id} disabled={busy||Boolean(task.status==='queued')} onText={text=>setDraft([draft,text].filter(Boolean).join(' '))}/>{running&&<button type="button" className="chat-stop" disabled={busy||!verified} aria-label={t('chatStop')} title={t('chatStop')} onClick={()=>void stop()}><Square size={14}/></button>}<button className="chat-send" disabled={busy||!verified||unconfirmed||missingAttachments||!draft.trim()||(running&&canSteer===undefined)||Boolean(task?.status==='queued')} aria-label={sendLabel} title={sendLabel}><SendIcon size={compact?20:18}/></button></div>
       </div>
-    </form></div>
+    </form></div>}
     </div>
     <div className="session-divider" role="separator" aria-orientation="vertical" aria-label={t('toolsResize')} aria-valuemin={30} aria-valuemax={65} aria-valuenow={split} tabIndex={expanded&&toolsOpen?0:-1}
       onPointerDown={e=>{if(e.button!==0)return;dragStart.current={x:e.clientX,split};e.currentTarget.setPointerCapture(e.pointerId);setDragging(true)}}
@@ -377,7 +378,7 @@ export function SessionPage({visible,raceAction,sources,navigation,compact,cache
       onPointerUp={e=>{if(e.currentTarget.hasPointerCapture(e.pointerId))e.currentTarget.releasePointerCapture(e.pointerId)}} onLostPointerCapture={()=>setDragging(false)}
       onDoubleClick={()=>resize(compact?58:34)} onKeyDown={e=>{if(e.key==='ArrowLeft'||e.key==='ArrowRight'){e.preventDefault();resize(split+(e.key==='ArrowRight'?2:-2))}else if(e.key==='Home'||e.key==='End'){e.preventDefault();resize(e.key==='Home'?30:65)}}}/>
     <SessionTools terminalRequest={terminalRequest} onTerminalActive={setTerminalActive} api={api} taskId={task.id} artifact={artifact} contentProps={contentProps} appearance={appearance} onEmpty={()=>resizeSession(()=>{setToolsOpen(false);requestAnimationFrame(()=>scroller.current?.focus({preventScroll:true}))})}
-      visible={visible&&expanded&&toolsOpen} changeVersion={task.status+':'+latestDiff} compact={compact} onAnnotate={feedback=>{
+      visible={visible&&expanded&&toolsOpen} changeVersion={task.status+':'+latestDiff} compact={compact} onAnnotate={inactive?undefined:feedback=>{
         setDraft([draft,feedback].filter(Boolean).join('\n\n'));
         if(compact)hideTools();
         requestAnimationFrame(()=>{if(!compact)composer.current?.focus({preventScroll:true})});

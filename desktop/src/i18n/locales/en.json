@@ -641,6 +641,7 @@
   "connectionRetryHint": "The connection could not be completed. Try again.",
   "errorDetails": "Error details",
   "hostOfflineLastSynced": "Host offline · Last synced ",
+  "showRaceEntries": "Show {value} more race entries",
   "raceHistory": "Race history",
   "raceRound": "Round {value}",
   "noSelection": "No selection",

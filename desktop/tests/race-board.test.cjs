@@ -4,10 +4,33 @@ const {buildSync}=require('esbuild');
 const code=buildSync({entryPoints:[require('node:path').join(__dirname,'../src/features/topics/raceBoard.ts')],bundle:true,platform:'node',format:'cjs',write:false}).outputFiles[0].text;
 const loaded={exports:{}};
 new Function('module','exports',code)(loaded,loaded.exports);
-const {raceBoard,complete}=loaded.exports;
+const {raceBoard,complete,raceAttention,raceStatus,rosterLayout}=loaded.exports;
 const task=(id,parent,status='completed')=>({id:JSON.stringify(['host',id]),orchestration_id:parent,status});
 const main={id:'race',kind:'team',roots:['a','b','c'],decision:null};
 const worker={id:'sub',kind:'worker',roots:['x','y'],commander:'b',decision:null};
+
+test('compact entries keep touch targets and reserve the last cell only on overflow',()=>{
+  for(const count of [4,5,6,20]){
+    assert.deepEqual(rosterLayout(count,322),{columns:Math.min(5,count),visible:count,more:0});
+  }
+  assert.deepEqual(rosterLayout(21,220),{columns:5,visible:19,more:2});
+  assert.deepEqual(rosterLayout(27,322),{columns:5,visible:19,more:8});
+  assert.deepEqual(rosterLayout(20,219),{columns:4,visible:15,more:5});
+  assert.deepEqual(rosterLayout(20,175),{columns:3,visible:11,more:9});
+});
+
+test('compact entries prioritize a delegated request over a failure and running work',()=>{
+  const group=[task('a'),task('b','a','running')];
+  const status=()=>raceStatus(group,raceAttention(group));
+  assert.equal(status(),'running');
+  group.push(task('c','a','failed'));
+  assert.equal(status(),'failed');
+  group.push(task('d','a','waiting_for_approval'));
+  assert.equal(status(),'waiting_for_approval');
+  assert.equal(raceAttention(group),group[3]);
+  group.forEach(t=>t.status='completed');
+  assert.equal(status(),'completed');
+});
 
 test('group by ordered race roots without folding unrelated sessions or counting delegated tasks as entries',()=>{
   const tasks=[task('old'),task('child','b','running'),task('b'),task('a'),task('c')];
@@ -39,4 +62,16 @@ test('adoption retains sessions in history while only the winner continues along
   assert.equal(history[0].groups.flat().length,4);
   assert.deepEqual(ordinary.map(t=>t.id),[tasks[4].id,tasks[1].id,tasks[3].id]);
   assert.deepEqual(raceBoard(tasks,[{...main,decision:'original'}]).ordinary,[tasks[4]]);
+});
+
+test('only the current adoption stays on the card across repeated rounds, unless earlier work needs attention',()=>{
+  const tasks=[task('a'),task('b'),task('c'),task('d'),task('e'),task('f'),task('g')];
+  const rounds=[{...main,decision:'b'},
+    {id:'two',kind:'individual',roots:['d','e'],decision:'e'},
+    {id:'three',kind:'individual',roots:['f','g'],decision:'original'}];
+  const visible=()=>raceBoard(tasks,rounds).ordinary.map(t=>t.id);
+  assert.deepEqual(visible(),[tasks[4].id]);
+  assert.equal(raceBoard(tasks,rounds).history.length,3);
+  tasks[1].status='needs_input';
+  assert.deepEqual(visible(),[tasks[1].id,tasks[4].id]);
 });

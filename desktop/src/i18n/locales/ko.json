@@ -641,6 +641,7 @@
   "connectionRetryHint": "연결 실패. 다시 시도하세요.",
   "errorDetails": "오류 세부 정보",
   "hostOfflineLastSynced": "호스트 오프라인 · 마지막 동기화 ",
+  "showRaceEntries": "나머지 {value}개 항목 보기",
   "raceHistory": "경쟁 기록",
   "raceRound": "{value}라운드",
   "noSelection": "선택 안 함",

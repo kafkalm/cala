@@ -140,6 +140,20 @@ test('background polling pauses, resumes immediately and stops on unmount', asyn
   assert.equal(calls, 2);
 });
 
+test('race history stays searchable without creating alerts or replacing the adopted checkout', () => {
+  const index = indexBoard({
+    projects: fixture().projects,
+    topics: [{ id: 'race', project_id: 'a', title: 'Race', status: 'done', git: {state: 'dirty'} }],
+    tasks: [
+      {id: 'old', topic_id: 'race', status: 'completed', title: 'Prior', worktree:'/old', timing:{finished_at:300}},
+      {id: 'winner', topic_id: 'race', status: 'completed', title: 'A', worktree:'/chosen', timing:{finished_at:200}},
+      {id: 'loser', topic_id: 'race', status: 'interrupted', title: 'B', worktree:'/unused', race_state: 'inactive'},
+    ],
+  } as Snapshot);
+  assert.equal(boardView(index, 'a', [], false, []).pending.length, 0);
+  assert.deepEqual(mergeQueue(index).pending.map(item => item.taskId), ['winner']);
+  assert.ok(searchDestinations(index, 'Space').some(item => item.id === 'loser'));
+});
 test('merge queue counts shared checkouts once, across projects, after execution finishes', () => {
   const states = [
     'dirty',

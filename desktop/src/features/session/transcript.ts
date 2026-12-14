@@ -1,7 +1,7 @@
 import {uiText,currentLocale} from '../../i18n/catalog.cjs';
 import type {Interaction} from './SessionRequest';
 export type SessionChoice={agent:string;model?:string|null;reasoning_effort?:string|null;permission_mode?:string;provider_id?:string|null};
-export interface SessionTask {worker_config?:SessionChoice;orchestration_id?:string|null;orchestrate?:boolean;id:string;topic_id:string;title:string;prompt?:string;status:string;session:SessionChoice&{context_usage?:{used_tokens:number;limit_tokens:number|null;remaining_percent:number|null}|null;id?:string;native_session_id?:string|null;model?:string;active_turn_id?:string;effective_config?:SessionChoice|null}}
+export interface SessionTask {race_state?:'candidate'|'inactive';worker_config?:SessionChoice;orchestration_id?:string|null;orchestrate?:boolean;id:string;topic_id:string;title:string;prompt?:string;status:string;session:SessionChoice&{context_usage?:{used_tokens:number;limit_tokens:number|null;remaining_percent:number|null}|null;id?:string;native_session_id?:string|null;model?:string;active_turn_id?:string;effective_config?:SessionChoice|null}}
 export interface SessionEvent {cacheDetail?:boolean;id:number;task_id:string;kind:string;payload:any}
 export interface FilePatch {path:string;diff:string}
 export interface ChatEntry {

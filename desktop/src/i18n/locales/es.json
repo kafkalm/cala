@@ -641,6 +641,7 @@
   "connectionRetryHint": "No se pudo conectar. Vuelve a intentarlo.",
   "errorDetails": "Detalles del error",
   "hostOfflineLastSynced": "Host sin conexión · Última sincronización ",
+  "showRaceEntries": "Mostrar los otros {value} participantes",
   "raceHistory": "Historial de carreras",
   "raceRound": "Ronda {value}",
   "noSelection": "Sin selección",

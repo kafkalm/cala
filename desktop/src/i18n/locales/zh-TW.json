@@ -641,6 +641,7 @@
   "connectionRetryHint": "連線未能完成，請重試。",
   "errorDetails": "錯誤詳情",
   "hostOfflineLastSynced": "主機離線 · 上次同步 ",
+  "showRaceEntries": "展開其餘 {value} 項",
   "raceHistory": "競賽記錄",
   "raceRound": "第 {value} 輪",
   "noSelection": "未採用",

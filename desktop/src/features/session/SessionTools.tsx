@@ -18,13 +18,13 @@ import type {Appearance} from '../../useAppearance';
 
 type ToolTab={id:string;terminal?:number;name:string;artifact?:SessionArtifact};
 function DocumentPanel({artifact,contentProps,active,compact,onAnnotate}:{
-  artifact:SessionArtifact;contentProps:ContentProps;active:boolean;compact?:boolean;onAnnotate:(feedback:string)=>void;
+  artifact:SessionArtifact;contentProps:ContentProps;active:boolean;compact?:boolean;onAnnotate?:(feedback:string)=>void;
 }){
   const [zoom,setZoom]=useState(100);
 
   if(artifact.kind==='file' || (artifact.line && artifact.text!==undefined))
     return <SourcePreview artifact={artifact} active={active}/>;
-  if(artifact.kind==='markdown')return <MarkdownAnnotations active={active} compact={compact} path={artifact.path||artifact.name}
+  if(artifact.kind==='markdown'&&onAnnotate)return <MarkdownAnnotations active={active} compact={compact} path={artifact.path||artifact.name}
     markdown={artifact.text} onAddToMessage={onAnnotate}><ArtifactView artifact={artifact} {...contentProps}/></MarkdownAnnotations>;
   return <>
   {artifact.kind==='image'&&<div className="tool-document-bar"><span/>
@@ -37,7 +37,7 @@ function DocumentPanel({artifact,contentProps,active,compact,onAnnotate}:{
 export function SessionTools({terminalRequest,onTerminalActive,appearance,artifact,contentProps,api,taskId,visible,compact,onAnnotate,changeVersion,onEmpty}:{
   terminalRequest:number;onTerminalActive:(active:boolean)=>void;
   api:WorkspaceApi;taskId:string;artifact?:SessionArtifact;contentProps:ContentProps;appearance:Appearance;
-  onEmpty:()=>void;changeVersion:string;visible:boolean;compact?:boolean;onAnnotate:(feedback:string)=>void;
+  onEmpty:()=>void;changeVersion:string;visible:boolean;compact?:boolean;onAnnotate?:(feedback:string)=>void;
 }){
   const {t}=appearance,file=useRef<HTMLInputElement>(null),root=useRef<HTMLDivElement>(null);
   const [tabs,setTabs]=useState<ToolTab[]>([]),[active,setActive]=useState<string|null>(null),[error,setError]=useState('');
