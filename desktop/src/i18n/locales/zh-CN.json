@@ -641,6 +641,7 @@
   "connectionRetryHint": "连接未能完成，请重试。",
   "errorDetails": "错误详情",
   "hostOfflineLastSynced": "主机离线 · 上次同步 ",
+  "showRaceEntries": "展开其余 {value} 项",
   "raceHistory": "竞赛记录",
   "raceRound": "第 {value} 轮",
   "noSelection": "未采用",

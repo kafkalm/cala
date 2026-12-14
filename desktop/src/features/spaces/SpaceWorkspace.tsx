@@ -100,6 +100,8 @@ function Board({space,spaces,select,reload}:{space:Space;spaces:Space[];select:(
   const {mobile,ref:workspace}=useMobileLayout();
   const {scope,setScope,topic,setTopic,activeTask,setActiveTask,mobileTab,setMobileTab,mobileProject,setMobileProject,lane,setLane}=useWorkspaceRoute(space.id);
   const [view,setView]=useState('KANBAN'),[expanded,setExpanded]=useState(true);
+  // Cards remount when completion moves a Topic to a different lane.
+  const raceExpansion=useRef(new Map<string,boolean>());
   const [raceSource,setRaceSource]=useState<(RaceSource&{project:string;hostId:string})>();
   const [sourceTopic,setSourceTopic]=useState<string|null>(null);
   const [error,setError]=useState('');
@@ -387,11 +389,11 @@ function Board({space,spaces,select,reload}:{space:Space;spaces:Space[];select:(
             const start=(commander?:string)=>{
               setRaceSource({...ref,title:item.title,project:workspaceRef(item.project_id).id,
                 prompt:commander?'':item.prompt||item.title,commander,
-                ...raceDefaults(visible,races,item.orchestrate,commander)});
+                ...raceDefaults(commander?cardTasks:visible,races,item.orchestrate,commander)});
             };
             const rounds=races.length?raceBoard(cardTasks,races):undefined;
             const visible=rounds?.ordinary??cardTasks;
-            return <TopicExecutionCard rounds={rounds&&{...rounds,api:host,hostId:ref.hostId,refresh}} blockAdd={primary} workerRace={task=>{
+            return <TopicExecutionCard rounds={rounds&&{...rounds,expansion:raceExpansion.current,api:host,hostId:ref.hostId,refresh}} blockAdd={primary} workerRace={task=>{
               const id=workspaceRef(task.id).id;
               return !current.some(r=>r.commander===id)&&<button className="worker-race" onClick={()=>start(id)}>{t('workerRace')}</button>
             }} sources={<TopicSources topic={item.id} summary={item.source_summary} api={host} refresh={refresh}/>} actions={<TopicActions onRace={primary?undefined:()=>start()} onArchived={()=>setUndoCards(rows=>[...rows.filter(row=>row.id!==card.id),card])} onSources={()=>setSourceTopic(item.id)} topic={item} api={host} refresh={refresh} startable={!cardTasks.length||cardTasks.some(task=>task.status==='queued')}/>} key={card.id} title={card.titleKey?t(card.titleKey):card.title} project={mobile?undefined:project?.name||item.project_id}

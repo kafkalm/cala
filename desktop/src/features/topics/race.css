@@ -84,15 +84,151 @@
 .race-agents {height:103px}
 [data-mobile=true] .race-teams {height:294px}
 [data-mobile=true] .race-agents {height:111px}
-.race-bar {list-style:none;cursor:pointer;min-height:34px;display:flex;align-items:center;gap:6px;border-radius:9px;background:color-mix(in srgb,var(--action-fill) 8%,transparent);color:var(--action-fill);margin:4px 12px 8px;padding:8px 10px;width:calc(100% - 24px);font-size:var(--type-control)}
-.race-bar:hover {background:color-mix(in srgb,var(--action-fill) 14%,transparent)}
-.race-bar::-webkit-details-marker {display:none}
+/* The summary and the session list share their header and letter positions. */
+.race-round {
+  --race-accent:var(--mobile-action-ink,var(--action-fill));
+  --race-surface:color-mix(in srgb,var(--selected) 58%,var(--card));
+}
+.race-bar {
+  display:flex;align-items:center;gap:6px;
+  margin:4px 12px 6px;padding:8px 9px;
+  width:calc(100% - 24px);min-height:34px;
+  background:color-mix(in srgb,var(--action-fill) 8%,transparent);
+  border-radius:9px;color:var(--race-accent);
+  font-size:var(--type-control);line-height:var(--leading-control);
+  cursor:pointer;text-align:start;
+}
+.race-bar:hover {background:color-mix(in srgb,var(--race-accent) 13%,transparent)}
+/* The hover preview may disappear between pointerdown and pointerup. */
+.race-bar>* {pointer-events:none}
+.race-bar strong {font-weight:600;overflow-wrap:anywhere}
 .race-bar svg {flex:none}
-.race-bar svg:last-child {margin-left:auto}
-.race-round details[open]>.race-bar svg:last-child {rotate:90deg}
-.race-round details[open]+.race-alert {display:none}
+.race-bar>svg:last-child {margin-inline-start:auto}
+.race-bar[aria-expanded=true]>svg:last-child {rotate:90deg}
+.race-count {
+  display:flex;align-items:baseline;flex:none;gap:2px;
+  font-variant-numeric:tabular-nums;color:var(--text-secondary);
+}
+.race-digits {position:relative;color:var(--race-accent);font-weight:600;overflow:clip}
+.race-digits>span {display:block}
+.race-model {
+  min-width:0;flex:1 1 0;overflow:hidden;
+  display:flex;align-items:center;justify-content:flex-end;gap:5px;color:var(--text-secondary);
+  font-size:var(--type-meta);font-weight:500;
+}
+.race-model>span {overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.race-bar .race-model+svg:last-child {margin-inline-start:2px}
+@container (max-width:288px) {
+  .race-model {display:none}
+  .race-bar .race-model+svg:last-child {margin-inline-start:auto}
+}
+.race-panel {position:relative;overflow:clip}
+.race-panel>div {display:flow-root}
+.race-panel>[inert] {position:absolute;inset:0 0 auto;pointer-events:none}
+.race-panel>[inert] :is(.race-cell:not([data-later]),.execution-task-title) .race-badge {visibility:hidden}
+.race-grid {
+  --row:44px;
+  position:relative;display:grid;grid-template-columns:repeat(var(--columns),minmax(0,1fr));
+  background:var(--race-surface);border-radius:11px;
+  box-shadow:inset 0 0 0 1px var(--qt-hairline);
+  margin:0 12px 8px;
+}
+.race-grid::before {
+  content:'';position:absolute;inset:0 8px;pointer-events:none;
+  background:linear-gradient(to top,var(--qt-hairline) 1px,transparent 1px) 0 0 / 100% var(--row);
+  clip-path:inset(0 0 1px);
+}
+.race-cell {
+  display:grid;place-items:center;position:relative;height:var(--row);padding:0;
+  color:var(--text-main);background:transparent;border-radius:10px;
+  font-size:var(--type-body);font-weight:600;cursor:pointer;
+}
+.race-cell:not([data-first])::before {
+  content:'';position:absolute;left:0;top:32%;bottom:32%;width:1px;background:var(--seam);
+}
+.race-cell::after,.race-highlight::before {
+  content:'';position:absolute;inset:4px 3px;border-radius:8px;
+}
+.race-grid:has([data-status=completed]) .race-cell[data-status=running]::after {
+  background:color-mix(in srgb,var(--status-cyan) 6%,transparent);
+}
+.race-cell:is([data-status=waiting_for_approval],[data-status=needs_input])::after {background:var(--status-amber-soft)}
+.race-cell:is([data-status=waiting_for_approval],[data-status=needs_input]) {color:var(--status-amber)}
+.race-cell:is([data-status=failed],[data-status=interrupted])::after {background:color-mix(in srgb,var(--text-danger) 10%,transparent)}
+.race-highlight {
+  position:absolute;left:0;top:0;width:calc(100% / var(--columns));height:var(--row);
+  pointer-events:none;z-index:1;
+}
+.race-highlight::before {
+  background:var(--card);box-shadow:inset 0 1px var(--edge),0 1px 2px rgb(17 33 54 / 12%),0 3px 9px rgb(17 33 54 / 6%);
+}
+[data-theme=dark] .race-highlight::before {
+  background:linear-gradient(color-mix(in srgb,var(--action-fill) 24%,var(--card)),color-mix(in srgb,var(--action-fill) 12%,var(--card)));
+}
+.race-more {color:var(--race-accent);font-variant-numeric:tabular-nums}
+.race-more:hover {background:var(--selected)}
+.race-badge {
+  display:inline-flex;align-items:center;gap:8px;position:relative;z-index:2;
+  white-space:nowrap;font-size:var(--type-body);line-height:var(--leading-body);
+}
+.race-mark {flex:none;color:var(--text-secondary)}
+.race-mark[data-status=completed] {color:var(--status-green)}
+.race-mark[data-status=running] {color:var(--status-cyan)}
+.race-mark:is([data-status=waiting_for_approval],[data-status=needs_input]) {color:var(--status-amber)}
+.race-mark:is([data-status=failed],[data-status=interrupted]) {color:var(--text-danger)}
+.race-mark[data-status=queued] .race-arc {stroke-dasharray:.055 .145}
+.race-arc,.race-check {stroke-dasharray:1;stroke-dashoffset:0}
+.race-mark[data-status=running] .race-arc {stroke-dashoffset:.64}
+.race-mark:not([data-status=completed]) .race-check {stroke-dashoffset:1;opacity:0}
 .race-round .execution-tasks {padding-bottom:4px}
 .race-round .execution-task+.execution-task {margin-top:6px}
+/* Keep the task count when the Topic itself is closed. */
+details[open]+.execution-total[data-repeat] {display:flex;flex-wrap:wrap;align-items:center;gap:6px 12px}
+details[open]+.execution-total[data-repeat] .topic-git {flex-basis:100%;margin-bottom:0}
+details[open]+.execution-total[data-repeat] .execution-context {min-width:0;flex:1 1 180px}
+details[open]+.execution-total[data-repeat] .execution-progress {display:none}
+details[open]+.execution-total[data-repeat] .execution-summary {margin:0 0 0 auto}
+[data-mobile=true] .execution-card:has(.race-round,.race-history) {--text-muted:var(--text-secondary)}
+[data-mobile=true] details[open]+.execution-total[data-repeat] .execution-context {order:1;flex-basis:100px;justify-content:flex-end}
+[data-mobile=true] details[open]+.execution-total[data-repeat] .execution-summary {margin:0}
+@media(prefers-reduced-motion:no-preference) {
+  .execution-card .race-bar {transition:transform 160ms var(--qt-ease),background-color 160ms ease}
+  .execution-card .race-bar:active {transform:scale(.978)}
+  .race-bar>svg:last-child {transition:rotate 270ms var(--qt-ease)}
+  .race-highlight {transition:transform 250ms cubic-bezier(.2,.92,.29,1.08);animation:race-reveal 130ms ease-out}
+  .race-cell .race-badge {transition:scale 160ms var(--qt-ease)}
+  .race-cell::after {transition:background-color 220ms ease}
+  .race-cell:active .race-badge {scale:.91}
+  .race-model {animation:race-model-in 190ms var(--qt-ease)}
+  .race-mark {transition:color 180ms ease}
+  .race-mark:is([data-status=running],[data-status=completed]) .race-arc {
+    transform-origin:center;animation:race-orbit 1.25s linear infinite paused;
+  }
+  .race-mark[data-status=running] .race-arc {animation-play-state:running}
+  .race-mark[data-status=completed] .race-arc {transition:stroke-dashoffset 170ms ease-out}
+  .race-mark[data-status=completed] .race-check {transition:stroke-dashoffset 200ms 80ms var(--qt-ease),opacity 100ms 80ms}
+  .race-digits[data-from]::before {
+    position:absolute;right:0;content:attr(data-from);
+    animation:race-roll-out 290ms 45ms var(--qt-ease) both;
+  }
+  .race-digits[data-from]>span {animation:race-roll-in 290ms 45ms var(--qt-ease) both}
+  .race-digits[data-down] {--shift:-105%}
+  .race-panel>[inert] {animation:race-detail-out 110ms ease-out forwards}
+  .race-panel[data-moving] .execution-task-link:hover {background:transparent}
+  .race-panel[data-moving]>:not([inert]) :is(.execution-task-meta,.execution-task-head>button:not(.execution-task-link),
+      .execution-attention,.execution-task[data-child],.execution-task-title>.race-badge+span,.race-end) {
+    animation:race-detail-in 180ms 145ms ease-out backwards;
+  }
+  .race-panel[data-moving]>:not([inert]) :is(.race-cell[data-later],.race-alert) {
+    animation:race-detail-in 150ms 90ms ease-out backwards;
+  }
+}
+@keyframes race-model-in {from{opacity:0;translate:0 4px}}
+@keyframes race-orbit {to{rotate:1turn}}
+@keyframes race-roll-in {from{translate:0 var(--shift,105%)}}
+@keyframes race-roll-out {to{translate:0 calc(-1 * var(--shift,105%))}}
+@keyframes race-detail-in {from{opacity:0;translate:0 6px}}
+@keyframes race-detail-out {to{opacity:0;translate:0 -4px}}
 .execution-task-head {display:flex;align-items:center;gap:6px}
 .execution-task-head .execution-task-link {min-width:0;flex:1}
 .race-choose,.race-stop,.race-end,.race-alert,.race-warning button,.race-chosen {
@@ -102,7 +238,13 @@
 }
 .race-choose,.race-warning .race-choose {color:var(--action-fill);background:color-mix(in srgb,var(--action-fill) 10%,transparent)}
 .race-chosen {color:var(--status-green)}
-.race-alert {margin:0 12px 8px;color:var(--status-amber)}
+button.race-alert {
+  --intent:var(--status-amber);
+  margin:0 12px 8px;display:flex;width:calc(100% - 24px);min-height:34px;
+  color:var(--intent);background:color-mix(in srgb,var(--intent) 10%,var(--card));
+}
+.race-alert:is([data-status=failed],[data-status=interrupted]) {--intent:var(--text-danger)}
+.race-alert svg:last-child {margin-left:auto}
 .race-choose:disabled,.race-end:disabled,.race-stop:disabled,.execution-add:disabled {opacity:.45;cursor:default}
 :is(.race-stop,.race-choose,.race-end,.race-alert):not(:disabled):hover {background:var(--selected);color:var(--text-main)}
 .race-end {display:flex;margin:2px auto 6px;font-size:var(--type-meta)}
@@ -122,7 +264,7 @@
  :is(.race-entry.is-team .combined-agent,.project-commander):is(:lang(zh),:lang(ko),:lang(ja)) {grid-template-columns:54px minmax(0,1fr)}
 }
 @media(prefers-reduced-motion:no-preference){
- .race-segments>*,.race-bar,.project-editor .race-info {transition:color .14s,background-color .14s,box-shadow .14s}
+ .race-segments>*,.project-editor .race-info {transition:color .14s,background-color .14s,box-shadow .14s}
  .topic-execution>:is(.race-fields,.solo-agent,.is-team) {animation:race-reveal .16s var(--qt-ease)}
 }
 @keyframes race-reveal {from{opacity:0;translate:0 -4px}}

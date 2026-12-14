@@ -1,5 +1,6 @@
 import React,{useState} from 'react';
-import {ChevronRight,LoaderCircle,Trophy} from 'lucide-react';
+import {LoaderCircle} from 'lucide-react';
+import {RaceRoster} from './RaceRoster';
 import {workspaceRef} from '../../api/workspaceSnapshot';
 import {uiText} from '../../i18n';
 import type {WorkspaceApi} from './AgentPicker';
@@ -10,7 +11,7 @@ import type {ExecutionTask} from './TopicExecutionCard';
 
 type Actions={api:WorkspaceApi;hostId:string;refresh:()=>Promise<void>};
 type Props=Actions&{round:BoardRace};
-type Row=(task:ExecutionTask,action?:React.ReactNode,history?:boolean)=>React.ReactNode;
+type Row=(task:ExecutionTask,action?:React.ReactNode,history?:boolean,entry?:number)=>React.ReactNode;
 
 function useRaceActions({round:{race,groups,pending},api,hostId,refresh}:Props){
  const [busy,setBusy]=useState(''),[confirm,setConfirm]=useState(''),[error,setError]=useState<{id:string;text:string}>();
@@ -51,29 +52,38 @@ export function RaceSessionAction({index,...props}:Props&{index:number}){
  return button||feedback?<div className="race-session-action">{button}{feedback}</div>:null;
 }
 
-export function RaceRound({row,onAttention,...props}:Props&{row:Row;onAttention:(task:ExecutionTask,element:HTMLElement)=>void}){
+type RoundProps=Props&{
+  row:Row;
+  expansion:Map<string,boolean>;
+  onTask:(task:ExecutionTask,element:HTMLElement)=>void;
+  onAttention:(task:ExecutionTask,element:HTMLElement)=>void;
+};
+
+export function RaceRound({row,onAttention,onTask,expansion,...props}:RoundProps){
  const {race,groups}=props.round;
  const {choice,notice,end}=useRaceActions(props);
- const alert=groups.flat().find(t=>['waiting_for_approval','needs_input','failed','interrupted'].includes(t.status));
  const label=raceLabel(race.kind)+(race.automatic?' · '+uiText('judgeCommander'):'');
- return <div className="race-round">
-  <details open={race.roots.length<=3}>
-   <summary className="race-bar"><Trophy size={14}/><strong>{label}</strong><span>{groups.filter(complete).length}/{race.roots.length}</span><ChevronRight size={15}/></summary>
-   <div className="execution-tasks">{groups.map(([root,...children],i)=>root&&<React.Fragment key={root.id}>
-     {row(root,choice(i))}{notice(race.roots[i])}
-     {children.map(t=>row(t))}
-   </React.Fragment>)}</div>
-   {notice('original')}{end}
-  </details>
-  {alert&&<button className="race-alert" onClick={e=>onAttention(alert,e.currentTarget)}>{uiText('needsYou')} · {entryLabel(groups.findIndex(g=>g.includes(alert)))}<ChevronRight size={14}/></button>}
- </div>;
+ return <RaceRoster round={props.round} label={label} expansion={expansion} onTask={onTask} onAttention={onAttention}>
+   {()=><>
+     <div className="execution-tasks">{groups.map(([root,...children],i)=>root&&<React.Fragment key={root.id}>
+       {row(root,choice(i),false,i)}{notice(race.roots[i])}
+       {children.map(t=>row(t))}
+     </React.Fragment>)}</div>
+     {notice('original')}{end}
+   </>}
+ </RaceRoster>;
+}
+
+function RaceRecord({round:{race,groups},number,row}:{round:BoardRace;number:number;row:Row}){
+ const [open,setOpen]=useState(false);
+ return <details onToggle={event=>setOpen(event.currentTarget.open)}>
+   <summary>{uiText('raceRound',{value:number})} · {race.decision==='original'?uiText('noSelection'):uiText('selected')+entryLabel(race.roots.indexOf(race.decision!))}</summary>
+   {open&&groups.flat().map(task=>row(task,null,true))}
+ </details>;
 }
 
 export function RaceHistory({history,row}:{history:BoardRace[];row:Row}){
  return <details className="race-history"><summary>{uiText('raceHistory')} · {history.length}</summary>
-  {history.map(({race,groups},i)=><details key={race.id}>
-   <summary>{uiText('raceRound',{value:i+1})} · {race.decision==='original'?uiText('noSelection'):uiText('selected')+entryLabel(race.roots.indexOf(race.decision!))}</summary>
-   {groups.flat().map(task=>row(task,null,true))}
-  </details>)}
+  {history.map((round,i)=><RaceRecord key={round.race.id} round={round} number={i+1} row={row}/>)}
  </details>;
 }

@@ -164,7 +164,7 @@ export function boardView(
   for (const card of cards) {
     const item = topicsById.get(card.id)!;
     for (const task of tasksByTopic.get(card.id) ?? []) {
-      if (needsReply.has(task.id)) continue;
+      if (needsReply.has(task.id) || task.race_state === 'inactive') continue;
       if (!['waiting_for_approval', 'needs_input', 'failed', 'interrupted'].includes(task.status)) continue;
       pending.push({
         key: task.id,
@@ -264,9 +264,12 @@ export function mergeQueue(index: BoardIndex) {
       checking = true;
       continue;
     }
-    const tasks = index.tasksByTopic.get(topic.id);
+    const tasks = index.tasksByTopic.get(topic.id)?.filter(task => !task.race_state);
     if (!tasks?.length) continue;
-    const last = tasks.reduce((a, b) =>
+    // Match Core's checkout in creation order, even if a previous session finished later.
+    const tree = tasks.at(-1)?.worktree;
+    const checkout = tree ? tasks.filter(task => task.worktree === tree) : tasks;
+    const last = checkout.reduce((a, b) =>
       (a.timing?.finished_at ?? 0) > (b.timing?.finished_at ?? 0) ? a : b,
     );
     const item = {

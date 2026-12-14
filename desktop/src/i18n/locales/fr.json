@@ -641,6 +641,7 @@
   "connectionRetryHint": "Connexion impossible. Réessayez.",
   "errorDetails": "Détails de l’erreur",
   "hostOfflineLastSynced": "Hôte hors ligne · Dernière synchro ",
+  "showRaceEntries": "Afficher les {value} autres participants",
   "raceHistory": "Historique des courses",
   "raceRound": "Manche {value}",
   "noSelection": "Aucune sélection",

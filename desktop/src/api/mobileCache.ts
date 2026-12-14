@@ -262,7 +262,7 @@ export function projectSnapshot(s: RecordData) {
       pick(t, ['id', 'title', 'project_id', 'status', 'git', 'races', 'orchestrate', 'device', 'timing', 'usage']),
     ),
     tasks: s.tasks.map((t: RecordData) => ({
-      ...pick(t, ['id', 'title', 'topic_id', 'status', 'orchestrate', 'orchestration_id', 'attention', 'timing', 'usage']),
+      ...pick(t, ['id', 'title', 'topic_id', 'status', 'orchestrate', 'orchestration_id', 'race_state', 'attention', 'timing', 'usage']),
       session: pick(t.session || {}, ['agent', 'model', 'native_session_id', 'context_usage']),
     })),
     requests: (s.requests || [])
