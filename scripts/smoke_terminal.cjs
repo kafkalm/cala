@@ -17,8 +17,14 @@ async function host(name,env={}) {
       CALA_DATA_DIR:path.join(dir,name),CALA_CODEX_BIN:path.join(root,'scripts/fixtures/codex.py'),SHELL:'/bin/sh',...env}
   });
   children.push(child);
-  const line = String((await once(child.stderr,'data'))[0]);
-  const base = 'http://'+line.match(/listening on (\S+)/)[1];
+  // A stderr chunk can end mid-address, even after just "127".
+  const lines = require('node:readline').createInterface({input:child.stderr});
+  let base;
+  for await (const line of lines) {
+    const address = line.match(/listening on (\S+)/);
+    if(address) { base = 'http://'+address[1]; break; }
+  }
+  assert.ok(base,'Core failed to start');
   async function api(route,body) {
     const response = await fetch(base+route,{method:body?'POST':'GET',
       headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'},body:JSON.stringify(body)});
