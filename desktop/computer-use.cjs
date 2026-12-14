@@ -1,3 +1,4 @@
+const {uiText}=require('./src/i18n/catalog.cjs');
 const {execFile} = require('node:child_process');
 const {promisify} = require('node:util');
 const fs = require('node:fs/promises');
@@ -27,13 +28,13 @@ async function install() {
   const existing = await findDriver();
   const destination = existing || process.env.CALA_CUA_DRIVER_BIN;
   if (destination && (!path.isAbsolute(destination) || path.basename(destination) !== 'cua-driver'))
-    throw Error('CALA_CUA_DRIVER_BIN must point to a cua-driver executable.');
+    throw Error(uiText('invalidDriver'));
   // Keep existing installations in place. On first install use the official default.
   const location = destination ? ['--bin-dir', path.dirname(destination)] : [];
   const url = 'https://github.com/trycua/cua/releases/download/cua-driver-rs-v' + version + '/_install-rust.sh';
   const {stdout} = await run('/usr/bin/curl', ['-fsSL', '--max-time', '60', url], {encoding:'buffer'});
   if (createHash('sha256').update(stdout).digest('hex') !== installerDigest)
-    throw Error('下载的安装程序校验失败，请重试。');
+    throw Error(uiText('driverCheck'));
   const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'cala-driver-'));
   try {
     const script = path.join(dir, 'install.sh');
@@ -50,7 +51,7 @@ async function driverStatus() {
   if (!file) return {installed:false,target:version};
   const {stdout} = await run(file, ['--version'], {timeout:5000});
   const current = stdout.match(/\b\d+\.\d+\.\d+\b/)?.[0];
-  if (!current) throw Error('Cannot read cua-driver version');
+  if (!current) throw Error(uiText('driverVersion'));
   const available = current.localeCompare(version, 'en', {numeric:true}) < 0;
   return {installed:true,current,target:version,available};
 }

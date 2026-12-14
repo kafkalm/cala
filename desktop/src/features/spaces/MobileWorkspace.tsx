@@ -1,3 +1,4 @@
+import {uiText} from '../../i18n';
 import React from 'react';
 import {mobileHostPage,nativeMobile} from '../../api/mobileHost';
 import {Activity, Bell, Columns3, ChevronLeft, ChevronRight, Diamond, Folder, Plus, Settings2, Menu, X} from 'lucide-react';
@@ -11,7 +12,7 @@ function mobileTabs(appearance:Appearance){
   return [
     {id:'attention',label:appearance.t('boardNeedsYou'),Icon:Bell},
     {id:'board',label:appearance.t('kanban'),Icon:Columns3},
-    {id:'projects',label:appearance.locale==='zh-CN'?'项目':'Projects',Icon:Folder},
+    {id:'projects',label:uiText('projects'),Icon:Folder},
   ] as const;
 }
 type Project={id:string;icon?:string|null;name:string;attention:number;working:number};
@@ -21,30 +22,30 @@ export function MobileWorkspaceHeader({tab,appearance,space,spaces,select,projec
   tab:MobileTab;navigation?:React.ReactNode;appearance:Appearance;space:string;spaces:{id:string;name:string;icon?:string}[];select:(id:string)=>void;
   project?:Project;projects:Project[];openProject:(id:string)=>void;back:()=>void;settings:()=>void;projectActions?:React.ReactNode;
 }){
-  const zh=appearance.locale==='zh-CN';
+
   return <header className="cala-mobile-header">
     {navigation}
     {project ? <>
       <h1 className="sr-only">{project.name}</h1>
-      <button className="mobile-icon mobile-project-back" aria-label={zh?'返回项目':'Back to projects'} onClick={back}><ChevronLeft size={22}/></button>
-      <ChoicePicker triggerStyle="title" hideLabel label={zh?'切换项目':'Switch project'} value={project.id} onChange={openProject}
+      <button className="mobile-icon mobile-project-back" aria-label={uiText('backToProjects')} onClick={back}><ChevronLeft size={22}/></button>
+      <ChoicePicker triggerStyle="title" hideLabel label={uiText('switchProject')} value={project.id} onChange={openProject}
         items={projects.map(p=>({value:p.id,label:p.name,icon:p.icon?<span aria-hidden="true">{p.icon}</span>:<Folder size={16}/>}))}/>
     </> : <>
       {tab==='board'&&<h1 className="mobile-board-title">{appearance.t('kanban')}</h1>}
-      <ChoicePicker triggerStyle="capsule" hideLabel label="Space" value={space} onChange={select}
+      <ChoicePicker triggerStyle="capsule" hideLabel label={uiText('spaceLabel')} value={space} onChange={select}
         items={spaces.map(s=>({value:s.id,label:s.name,icon:s.icon?<span aria-hidden="true">{s.icon}</span>:undefined}))}/>
     </>}
-    {projectActions||<button className="mobile-icon mobile-settings" aria-label={zh?'设置':'Settings'} onClick={settings}><Settings2 size={18}/></button>}
+    {projectActions||<button className="mobile-icon mobile-settings" aria-label={uiText('settings')} onClick={settings}><Settings2 size={18}/></button>}
   </header>;
 }
 
 export function MobileProjects({projects,open,appearance,hidden,loading}:{
   projects:Project[];open:(id:string)=>void;appearance:Appearance;hidden:boolean;loading:boolean;
 }){
-  const zh=appearance.locale==='zh-CN';
+
   return <main className="cala-mobile-list mobile-projects" hidden={hidden} aria-labelledby="mobile-projects-title">
-    <h1 id="mobile-projects-title">{zh?'项目':'Projects'}</h1>
-    {loading?<p role="status">{appearance.t('spaceLoading')}</p>:projects.length===0?<p>{zh?'此 Space 没有项目':'No projects in this Space'}</p>:
+    <h1 id="mobile-projects-title">{uiText('projects')}</h1>
+    {loading?<p role="status">{appearance.t('spaceLoading')}</p>:projects.length===0?<p>{uiText('noProjectsInThisSpace')}</p>:
       <ul>{projects.map(project=><li key={project.id} data-reading-id={project.id}><button className="mobile-card mobile-project" onClick={()=>open(project.id)}>
         <span className="mobile-project-icon" aria-hidden="true">{project.icon||<Folder size={19}/>}</span><strong>{project.name}</strong>
         <span className="mobile-project-stats">
@@ -61,15 +62,15 @@ export function MobileAttention({items,open,merges,working,openWorking,appearanc
   appearance:Appearance;hidden:boolean;loading:boolean;
 }){
   const {t}=appearance;
-  const zh=appearance.locale==='zh-CN';
+
   return <main className="cala-mobile-list mobile-attention" hidden={hidden} aria-labelledby="mobile-attention-title">
     <h1 id="mobile-attention-title">{t('boardNeedsYou')} <span className="mobile-count" data-tone="attention">{loading?'…':items.length}</span></h1>
-    {loading?<p role="status">{t('spaceLoading')}</p>:items.length===0?merges?null:<p>{zh?'暂时没有待处理事项':'You’re all caught up.'}</p>:
+    {loading?<p role="status">{t('spaceLoading')}</p>:items.length===0?merges?null:<p>{uiText('youReAllCaughtUp')}</p>:
       <ul>{items.map(item=><li key={item.key} data-reading-id={item.key}><button className="mobile-card mobile-request" onClick={()=>open(item)}>
         <span className="mobile-request-project"><Folder size={17}/>{item.project}</span>
         <strong>{item.title}</strong>
         <span className="mobile-request-kind"><Diamond size={15}/>{item.requestTitle||t(item.kind)}</span>
-        <span className="mobile-request-action">{item.kind==='pendingInput'?(zh?'回复':'Reply'):item.kind==='pendingApproval'?(zh?'审核':'Review'):(zh?'打开会话':'Open Session')}<ChevronRight size={16}/></span>
+        <span className="mobile-request-action">{item.kind==='pendingInput'?uiText('reply'):item.kind==='pendingApproval'?uiText('reviewAction'):uiText('openSession')}<ChevronRight size={16}/></span>
       </button></li>)}</ul>}
     {merges}
     {working.length>0&&<details className="mobile-card mobile-working">
@@ -84,8 +85,8 @@ export function MobileAttention({items,open,merges,working,openWorking,appearanc
 export function MobileDock({tab,select,count,appearance,settings}:{
   tab:MobileTab;select:(tab:MobileTab)=>void;count:number;appearance:Appearance;settings:()=>void;
 }){
-  const zh=appearance.locale==='zh-CN';
-  return <nav className="cala-mobile-dock" aria-label={zh?'工作区':'Workspace'}>
+
+  return <nav className="cala-mobile-dock" aria-label={uiText('workspaceTitle')}>
     <div className="mobile-tabs">
       {mobileTabs(appearance).map(({id,label,Icon})=>
         <button key={id} aria-label={label} title={label} aria-current={tab===id?'page':undefined} onClick={()=>select(id)}>
@@ -93,22 +94,22 @@ export function MobileDock({tab,select,count,appearance,settings}:{
           <span className="mobile-nav-label">{label}</span>
         </button>)}
     </div>
-    <button className="mobile-rail-settings" aria-label={zh?'设置':'Settings'} title={zh?'设置':'Settings'} onClick={settings}><Settings2 size={19}/></button>
+    <button className="mobile-rail-settings" aria-label={uiText('settings')} title={uiText('settings')} onClick={settings}><Settings2 size={19}/></button>
   </nav>;
 }
 
 export function MobileNavigation({tab,select,settings,appearance}:{tab:MobileTab;select:(tab:MobileTab)=>void;settings:()=>void;appearance:Appearance}){
   const [open,setOpen]=React.useState(false);
-  const zh=appearance.locale==='zh-CN';
+
   function visit(action:()=>void){setOpen(false);action()}
   return <div className="mobile-workspace-menu">
-    <button className="mobile-icon" aria-label={zh?'工作区导航':'Workspace navigation'} onClick={()=>setOpen(true)}><Menu size={21}/></button>
-    {open&&<Modal className="mobile-navigation-sheet" aria-label={zh?'工作区导航':'Workspace navigation'} onClose={()=>setOpen(false)}>
-      <header><button className="mobile-icon" aria-label={zh?'关闭':'Close'} onClick={()=>setOpen(false)}><X size={20}/></button></header>
+    <button className="mobile-icon" aria-label={uiText('workspaceNavigation')} onClick={()=>setOpen(true)}><Menu size={21}/></button>
+    {open&&<Modal className="mobile-navigation-sheet" aria-label={uiText('workspaceNavigation')} onClose={()=>setOpen(false)}>
+      <header><button className="mobile-icon" aria-label={uiText('dismissProject')} onClick={()=>setOpen(false)}><X size={20}/></button></header>
       <nav>
         {mobileTabs(appearance).map(({id,label,Icon})=>
           <button key={id} aria-current={tab===id?'page':undefined} onClick={()=>visit(()=>select(id))}><Icon size={20}/>{label}</button>)}
-        <button onClick={()=>visit(settings)}><Settings2 size={20}/>{zh?'设置':'Settings'}</button>
+        <button onClick={()=>visit(settings)}><Settings2 size={20}/>{uiText('settings')}</button>
       </nav>
     </Modal>}
   </div>;

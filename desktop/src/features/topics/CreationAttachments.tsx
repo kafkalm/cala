@@ -1,3 +1,4 @@
+import {uiText} from '../../i18n';
 import React,{useEffect,useRef,useState} from 'react';
 import DOMPurify from 'dompurify';
 import {FileText,Globe,Image as ImageIcon,Paperclip,X} from 'lucide-react';
@@ -33,7 +34,7 @@ export function useCreationAttachments(api:WorkspaceApi,hostId:string){
 type AttachmentProps={
  files:File[];
  onChange:(files:File[])=>void;
- zh:boolean;
+
  disabled?:boolean;
  extraCount?:number;
  draftFiles?:React.ReactNode;
@@ -74,11 +75,11 @@ type TopicAttachmentProps={
  name:string;
  file?:File;
  notice?:string;
- zh:boolean;
+
  disabled:boolean;
  onRemove:()=>void;
 };
-export function TopicAttachment({name,file,notice,zh,disabled,onRemove}:TopicAttachmentProps){
+export function TopicAttachment({name,file,notice,disabled,onRemove}:TopicAttachmentProps){
  const image=file?.type.startsWith('image/');
  const html=file?.type==='text/html'||/\.html?$/i.test(name);
  const Icon=html?Globe:FileText;
@@ -87,15 +88,15 @@ export function TopicAttachment({name,file,notice,zh,disabled,onRemove}:TopicAtt
    {image&&file?<AttachmentThumbnail file={file}/>:<FilePreview file={file} html={html}/>}
   </span>
   <span className="attachment-caption"><Icon size={14}/><span>{name}</span>{notice&&<small>{notice}</small>}</span>
-  <button type="button" disabled={disabled} aria-label={(zh?'移除 ':'Remove ')+name} onClick={onRemove}><X size={13}/></button>
+  <button type="button" disabled={disabled} aria-label={uiText('removePrefix')+name} onClick={onRemove}><X size={13}/></button>
  </div>;
 }
-export function CreationAttachments({files,onChange,zh,disabled=false,extraCount=0,draftFiles,children}:AttachmentProps){
+export function CreationAttachments({files,onChange,disabled=false,extraCount=0,draftFiles,children}:AttachmentProps){
  const input=useRef<HTMLInputElement>(null),[error,setError]=useState('');
  const tileKeys=useRef(new WeakMap<File,string>());
  function addFiles(added:File[]){
   if(extraCount+files.length+added.length>8||added.some(file=>file.size>8*1024*1024)){
-   setError(zh?'最多 8 个附件，每个不超过 8 MiB。':'Up to 8 attachments, 8 MiB each.');
+   setError(uiText('upTo8Attachments8MiBEach'));
    return;
   }
   setError('');
@@ -114,19 +115,19 @@ export function CreationAttachments({files,onChange,zh,disabled=false,extraCount
   if(!clipboard.getData('text/plain'))event.preventDefault();
   addFiles(images);
  }
- const attachLabel=zh?'添加附件':'Add attachment';
+ const attachLabel=uiText('addAttachment');
  const picker=<>
   <button type="button" className={children?'topic-attach-button':'settings-button'} aria-label={children?attachLabel:undefined} title={children?attachLabel:undefined} disabled={disabled} onClick={()=>input.current?.click()}>
-   <Paperclip aria-hidden="true" size={16}/>{!children&&(zh?'附件':'Attach')}
+   <Paperclip aria-hidden="true" size={16}/>{!children&&uiText('attach')}
   </button>
   <input hidden multiple type="file" ref={input} onChange={e=>{const added=Array.from(e.target.files||[]);e.target.value='';addFiles(added)}}/>
  </>;
  const chips=files.map((file,i)=>{
   const remove=()=>onChange(files.filter((_,n)=>n!==i));
-  if(children)return <TopicAttachment key={tileKeys.current.get(file)??i} file={file} name={file.name} zh={zh} disabled={disabled} onRemove={remove}/>;
+  if(children)return <TopicAttachment key={tileKeys.current.get(file)??i} file={file} name={file.name} disabled={disabled} onRemove={remove}/>;
   return <span className="creation-attachment" key={i}>
    <span title={file.name}>{file.name}</span>
-   <button type="button" disabled={disabled} aria-label={(zh?'移除 ':'Remove ')+file.name} onClick={remove}><X size={13}/></button>
+   <button type="button" disabled={disabled} aria-label={uiText('removePrefix')+file.name} onClick={remove}><X size={13}/></button>
   </span>;
  });
  return <>{children?<div className="topic-compose-field">

@@ -1,43 +1,42 @@
-import { useEffect, useState } from 'react';
-import english from './locales/en.json';
-import chinese from './locales/zh-CN.json';
+import {useEffect, useSyncExternalStore} from 'react';
+import {currentLocale, selectLocale, supportsLocale, uiText, type Locale} from './catalog.cjs';
+export {currentLocale, uiText, type Locale, type MessageKey} from './catalog.cjs';
 
-import traditional from './locales/zh-TW.json';
-import korean from './locales/ko.json';
-import japanese from './locales/ja.json';
-import spanish from './locales/es.json';
-import french from './locales/fr.json';
-
-export type Locale = 'zh-CN' | 'zh-TW' | 'en' | 'ko' | 'ja' | 'es' | 'fr';
-export type MessageKey = keyof typeof english;
-type Values = Record<string, string | number>;
-const catalogs: Record<Locale, Partial<Record<MessageKey, string>>> = {en: english, 'zh-CN': chinese, 'zh-TW':traditional, ko:korean, ja:japanese, es:spanish, fr:french};
+declare global {
+  interface Window { calaLocale?: (locale: Locale) => void }
+}
 const storageKey = 'cala.workspace.locale';
 
 function initialLocale(): Locale {
   try {
     const saved = localStorage.getItem(storageKey);
-    if (saved && Object.hasOwn(catalogs,saved)) return saved as Locale;
+    if (saved && supportsLocale(saved)) return saved;
   } catch { /* Storage may be unavailable. */ }
   for (const language of navigator.languages ?? [navigator.language]) {
-    if (/^zh(?:-|$)/i.test(language)) return /(?:Hant|TW|HK|MO)/i.test(language)?'zh-TW':'zh-CN';
-    const base=language.split('-')[0].toLowerCase();
-    if(Object.hasOwn(catalogs,base))return base as Locale;
+    if (/^zh(?:-|$)/i.test(language)) return /(?:Hant|TW|HK|MO)/i.test(language) ? 'zh-TW' : 'zh-CN';
+    const base = language.split('-')[0].toLowerCase();
+    if (supportsLocale(base)) return base;
   }
   return 'en';
 }
 
+selectLocale(initialLocale());
+const listeners = new Set<() => void>();
+function subscribe(listener: () => void) {
+  listeners.add(listener);
+  return () => { listeners.delete(listener); };
+}
+function setLocale(locale: Locale) {
+  if (selectLocale(locale)) listeners.forEach(listener => listener());
+}
+
 export function useLanguage() {
-  const [locale, setLocale] = useState<Locale>(initialLocale);
+  const locale = useSyncExternalStore(subscribe, currentLocale);
   useEffect(() => {
     document.documentElement.lang = locale;
-    document.title = 'Cala · '+({en:'Workspace','zh-CN':'工作区','zh-TW':'工作區',ko:'작업 공간',ja:'ワークスペース',es:'Espacio de trabajo',fr:'Espace de travail'}[locale]);
+    document.title = 'Cala · ' + uiText('workspaceTitle');
+    window.calaLocale?.(locale);
     try { localStorage.setItem(storageKey, locale); } catch { /* Keep the in-memory choice. */ }
   }, [locale]);
-  function t(key: MessageKey, values: Values = {}): string {
-    return (catalogs[locale][key]??english[key]).replace(/\{(\w+)\}/g, (token, name: string) =>
-      Object.hasOwn(values, name) ? String(values[name]) : token
-    );
-  }
-  return {locale, setLocale, t};
+  return {locale, setLocale, t: uiText};
 }

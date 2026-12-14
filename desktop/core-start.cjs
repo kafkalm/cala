@@ -1,3 +1,4 @@
+const {uiText}=require('./src/i18n/catalog.cjs');
 const {spawn} = require('node:child_process');
 const {existsSync, mkdirSync, openSync, closeSync} = require('node:fs');
 const {homedir} = require('node:os');
@@ -31,14 +32,14 @@ async function startCore() {
   closeSync(log);
   let failure;
   child.once('error', error => {failure = error;});
-  child.once('exit', code => {failure = new Error(`Cala Core exited (${code}). See ${logPath}`);});
+  child.once('exit', code => {failure = new Error(uiText('coreExited',{code,path:logPath}));});
   child.unref();
   for (let attempt = 0; attempt < 100; attempt++) {
     if (failure) throw failure;
     if (await ready()) return;
     await delay(100);
   }
-  throw new Error(`Cala Core startup timed out. See ${logPath}`);
+  throw new Error(uiText('coreTimeout',{path:logPath}));
 }
 function ensureCore() {
   if (!starting) starting = startCore().finally(() => {starting = undefined;});

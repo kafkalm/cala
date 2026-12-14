@@ -1,3 +1,4 @@
+import {uiText} from '../i18n';
 import React from 'react';
 import {Settings2} from 'lucide-react';
 import type {Appearance} from '../useAppearance';
@@ -6,7 +7,7 @@ type Props = {appearance: Appearance; openSettings?: () => void; compact: boolea
 
 export function SidebarSettings({appearance, openSettings, compact, selected}: Props) {
   if (!openSettings) return null;
-  const label = appearance.locale === 'zh-CN' ? '用户设置' : 'User settings';
+  const label = uiText('userSettings');
   return <div className="sidebar-controls">
     <button type="button" className="sidebar-user-settings project-row" aria-label={label} title={label}
       aria-current={selected ? 'page' : undefined} onClick={openSettings}>

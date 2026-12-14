@@ -1,3 +1,4 @@
+import {uiText} from '../i18n';
 import { mobileStorageScope, nativeMobile } from './mobileHost'
 import type { SessionEvent } from '../features/session/transcript'
 
@@ -43,7 +44,7 @@ function read<T>(request: IDBRequest<T>) {
 function committed(tx: IDBTransaction) {
   return new Promise<void>((resolve, reject) => {
     tx.oncomplete = () => resolve()
-    tx.onabort = () => reject(tx.error || Error('Cache write aborted'))
+    tx.onabort = () => reject(tx.error || Error(uiText('cacheWriteAborted')))
   })
 }
 async function connection(scope: string | undefined) {
@@ -104,8 +105,7 @@ function withoutBinary(event: SessionEvent): SessionEvent {
       const generated = key === 'result' && this.type === 'imageGeneration'
       const embedded = ['src', 'url'].includes(key) && value.startsWith('data:')
       return imageData || generated || embedded || key === 'blob' ? '' : value
-    }),
-  )
+    }))
 }
 function summarized(event: SessionEvent): SessionEvent {
   return {
@@ -113,9 +113,7 @@ function summarized(event: SessionEvent): SessionEvent {
     cacheDetail: true,
     payload: JSON.parse(
       JSON.stringify(event.payload ?? {}, (key, value) =>
-        typeof value === 'string' && value.length > 300 ? value.slice(0, 300) + '…' : value,
-      ),
-    ),
+        typeof value === 'string' && value.length > 300 ? value.slice(0, 300) + '…' : value)),
   }
 }
 function isDetail(event: SessionEvent) {
@@ -123,8 +121,7 @@ function isDetail(event: SessionEvent) {
   return (
     event.kind === 'agent.frame' &&
     (/commandExecution|fileChange|toolCall|diff/i.test(
-      [event.payload.method, params?.item?.type].join(' '),
-    ) ||
+      [event.payload.method, params?.item?.type].join(' ')) ||
       params?.event?.message?.content?.some?.((c: any) => c.type === 'tool_result'))
   )
 }
@@ -161,8 +158,7 @@ export async function storedHistory(task: string) {
   const db = await connection(nativeMobile?.scope)
   if (!db) return []
   const entries = await read<{ event: SessionEvent }[]>(
-    db.transaction('entries').objectStore('entries').index('task').getAll(task),
-  )
+    db.transaction('entries').objectStore('entries').index('task').getAll(task))
   return entries.map((row) => row.event)
 }
 async function cachedWindow(task: string, before = Number.MAX_SAFE_INTEGER, forward = false) {
@@ -172,8 +168,7 @@ async function cachedWindow(task: string, before = Number.MAX_SAFE_INTEGER, forw
     [task, forward ? before : 0],
     [task, forward ? Number.MAX_SAFE_INTEGER : before],
     forward,
-    !forward,
-  )
+    !forward)
   const tx = db.transaction('entries')
   return new Promise<SessionEvent[]>((resolve, reject) => {
     const result: SessionEvent[] = []
@@ -194,8 +189,7 @@ export async function savePage(
   task: string,
   events: SessionEvent[],
   scope: string | undefined,
-  checkpoint?: { cursor: number; legacy: boolean; before: number; older: boolean },
-) {
+  checkpoint?: { cursor: number; legacy: boolean; before: number; older: boolean }) {
   const db = await connection(scope)
   if (!db || (!events.length && !checkpoint)) return
   await withDiskRecovery(db, async () => {
@@ -265,10 +259,10 @@ export function projectSnapshot(s: RecordData) {
     snapshot_at: Date.now(),
     projects: s.projects.map((p: RecordData) => pick(p, ['id', 'name', 'icon', 'space_id', 'default_agent'])),
     topics: s.topics.map((t: RecordData) =>
-      pick(t, ['id', 'title', 'project_id', 'status', 'git', 'device', 'timing', 'usage']),
+      pick(t, ['id', 'title', 'project_id', 'status', 'git', 'races', 'orchestrate', 'device', 'timing', 'usage']),
     ),
     tasks: s.tasks.map((t: RecordData) => ({
-      ...pick(t, ['id', 'title', 'topic_id', 'status', 'attention', 'timing', 'usage']),
+      ...pick(t, ['id', 'title', 'topic_id', 'status', 'orchestrate', 'orchestration_id', 'attention', 'timing', 'usage']),
       session: pick(t.session || {}, ['agent', 'model', 'native_session_id', 'context_usage']),
     })),
     requests: (s.requests || [])
@@ -282,8 +276,7 @@ export function projectSnapshot(s: RecordData) {
                 kind: 'approval',
                 detail: {
                   reason: String(
-                    r.interaction.detail?.reason || r.interaction.detail?.toolCall?.title || '',
-                  ).slice(0, 300),
+                    r.interaction.detail?.reason || r.interaction.detail?.toolCall?.title || '').slice(0, 300),
                 },
               },
       })),
@@ -297,8 +290,7 @@ export function mobileHistory(
   alive: () => boolean,
   hasEarlier: (value: boolean) => void = () => {},
   anchorEvent?: number,
-  hasLater: (value: boolean) => void = () => {},
-) {
+  hasLater: (value: boolean) => void = () => {}) {
   const scope = nativeMobile?.scope
   const rows = new Map<number, SessionEvent>()
   let cursor = 0,
@@ -320,8 +312,7 @@ export function mobileHistory(
       task,
       matching,
       scope,
-      saveCursor ? { cursor: batch.next_cursor, before, older, legacy } : undefined,
-    ).catch(() => {})
+      saveCursor ? { cursor: batch.next_cursor, before, older, legacy } : undefined).catch(() => {})
   }
   return {
     async hydrate() {
@@ -331,8 +322,7 @@ export function mobileHistory(
           cachedWindow(task, anchorEvent, true),
         ]).then(pages => pages.flat()) : cachedWindow(task)).catch(() => []),
         readWorkspace<{ cursor: number; legacy: boolean; before: number; older: boolean }>(
-          'history.' + task,
-        ).catch(() => undefined),
+          'history.' + task).catch(() => undefined),
       ])
       if (!alive() || !saved.length) return
       void touchSession(task, scope).catch(() => {})

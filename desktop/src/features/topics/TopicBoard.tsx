@@ -1,3 +1,4 @@
+import {uiText} from '../../i18n';
 import React,{useCallback,useLayoutEffect,useRef,useState} from 'react';
 import {CircleDashed, Diamond, CheckCircle2} from 'lucide-react';
 import {boardStage, type Topic} from './topic';
@@ -100,7 +101,7 @@ export function TopicBoard({appearance,topics,renderCard,receipts,located,select
       return <section key={id} data-stage={id} data-current={stage===id} className="stage-column min-w-0 flex flex-col overflow-hidden">
         <header className="stage-heading"><Icon size={19}/><h2>{label}</h2><span className="stage-count">{count}</span></header>
         <div className="stage-cards flex-1 overflow-y-auto space-y-3 scrollbar-thin">
-          {compact&&!cards.length&&<p className="mobile-empty-stage">{appearance.locale==='zh-CN'?'暂无任务':'No tasks here'}</p>}
+          {compact&&!cards.length&&<p className="mobile-empty-stage">{uiText('noTasksHere')}</p>}
           {cards.map((card,index)=>receipts?.get(card.id)??<TopicRow key={card.id} card={card} renderCard={renderCard}
             located={located===card.id} eager={Boolean(compact)||index<12||index===cards.length-1||card.id===selected||card.id===located}/>)}
         </div>

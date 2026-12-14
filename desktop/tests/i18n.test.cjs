@@ -1,0 +1,62 @@
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const {transformSync} = require('esbuild');
+const {currentLocale,selectLocale,supportsLocale,uiText} = require('../src/i18n/catalog.cjs');
+const english = require('../src/i18n/locales/en.json');
+const root = path.resolve(__dirname,'..');
+const variables = text => (text.match(/\{\w+\}/g) ?? []).sort();
+
+test('every locale has the same keys and interpolation fields', () => {
+  const dir = path.join(root,'src/i18n/locales');
+  for (const file of fs.readdirSync(dir).filter(f=>f.endsWith('.json'))) {
+    const locale = path.basename(file,'.json');
+    assert.ok(supportsLocale(locale), locale);
+    const messages = require(path.join(dir,file));
+    assert.deepEqual(Object.keys(messages).sort(),Object.keys(english).sort(),locale);
+    for (const [key,source] of Object.entries(english)) {
+      assert.ok(messages[key].trim(),locale+' '+key);
+      assert.deepEqual(variables(messages[key]), variables(source),locale+' '+key);
+    }
+  }
+});
+
+test('role labels, race actions and round change together without replacing user text', () => {
+  const before = currentLocale();
+  try {
+    for (const [locale,commander,worker] of [
+      ['zh-CN','指挥','执行'], ['zh-TW','指揮','執行'], ['en','Commander','Worker'],
+      ['ja','指揮役','実行役'], ['ko','지휘','실행'], ['es','Coordinador','Ejecutor'], ['fr','Coordinateur','Exécutant'],
+    ]) {
+      selectLocale(locale);
+      assert.equal(uiText('commanderRole'), commander);
+      assert.equal(uiText('workerRole'), worker);
+      for(const key of ['addEntry','stopEntry','chooseResult'])assert.ok(uiText(key,{value:'AA'}).includes('AA'));
+      assert.ok(uiText('raceRound',{value:12}).includes('12'));
+      assert.ok(uiText('confirmBinding',{target:'T',name:'{target} $&'}).includes('{target} $&'));
+    }
+  } finally {selectLocale(before)}
+});
+
+test('UI copy lives in the catalogs, including buttons and accessible labels', () => {
+  // Product names, protocol examples, keyboard shortcuts and data identifiers.
+  const literals = new Set(['Cala','⌘K','𝕏','API','API ·','Git','Slack','Whisper Base','cua-driver',
+    'oc_…','r/','https://…','https://','http://192.168.1.10:4318','user@host','/home/user/project',
+    'xcode-select --install','tokenMetrics','workMetrics','pending']);
+  const errors = [];
+  for (const file of fs.readdirSync(path.join(root,'src'),{recursive:true})) {
+    if (!/\.tsx?$/.test(file) || file.startsWith('i18n/') || file==='ui/LanguageMap.tsx') continue;
+    const source = fs.readFileSync(path.join(root,'src',file),'utf8');
+    if (/\p{Script=Han}|\p{Script=Hangul}|\p{Script=Hiragana}/u.test(source)) errors.push(file+' has inline translations');
+    if (!file.endsWith('.tsx')) continue;
+    // Inspect the JSX output so type arguments and comparison operators are not mistaken for text.
+    const {code} = transformSync(source,{loader:'tsx',jsx:'automatic',charset:'utf8'});
+    const fields = /(?:children|label|title|placeholder|"aria-label"|"aria-description"):\s*(?:\[\s*)?"([^"\n]+)"/g;
+    for (const [,raw] of code.matchAll(fields)) {
+      const text=raw.trim();
+      if (/\p{L}/u.test(text) && !literals.has(text)) errors.push(file+' · '+text);
+    }
+  }
+  assert.deepEqual(errors,[]);
+});

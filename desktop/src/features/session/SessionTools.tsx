@@ -1,3 +1,4 @@
+import {uiText} from '../../i18n';
 import {SessionTerminal} from './SessionTerminal';
 import {nativeMobile} from '../../api/mobileHost';
 import {SessionChanges} from './SessionChanges';
@@ -20,16 +21,16 @@ function DocumentPanel({artifact,contentProps,active,compact,onAnnotate}:{
   artifact:SessionArtifact;contentProps:ContentProps;active:boolean;compact?:boolean;onAnnotate:(feedback:string)=>void;
 }){
   const [zoom,setZoom]=useState(100);
-  const zh=contentProps.zh;
+
   if(artifact.kind==='file' || (artifact.line && artifact.text!==undefined))
     return <SourcePreview artifact={artifact} active={active}/>;
-  if(artifact.kind==='markdown')return <MarkdownAnnotations active={active} compact={compact} zh={zh} path={artifact.path||artifact.name}
+  if(artifact.kind==='markdown')return <MarkdownAnnotations active={active} compact={compact} path={artifact.path||artifact.name}
     markdown={artifact.text} onAddToMessage={onAnnotate}><ArtifactView artifact={artifact} {...contentProps}/></MarkdownAnnotations>;
   return <>
   {artifact.kind==='image'&&<div className="tool-document-bar"><span/>
-    <button aria-label={zh?'缩小图片':'Zoom out'} disabled={zoom<=25} onClick={()=>setZoom(v=>v-25)}><Minus size={14}/></button>
-    <button onClick={()=>setZoom(100)} aria-label={zh?'重置缩放':'Reset zoom'}>{zoom}%</button>
-    <button aria-label={zh?'放大图片':'Zoom in'} disabled={zoom>=300} onClick={()=>setZoom(v=>v+25)}><Plus size={14}/></button>
+    <button aria-label={uiText('zoomOut')} disabled={zoom<=25} onClick={()=>setZoom(v=>v-25)}><Minus size={14}/></button>
+    <button onClick={()=>setZoom(100)} aria-label={uiText('resetZoom')}>{zoom}%</button>
+    <button aria-label={uiText('zoomIn')} disabled={zoom>=300} onClick={()=>setZoom(v=>v+25)}><Plus size={14}/></button>
   </div>}
   <div className="tool-document-scroll">{artifact.kind==='image'?<img className="tool-image" style={{width:zoom+'%',maxWidth:'none'}} src={artifact.src} alt={artifact.name}/>:<ArtifactView artifact={artifact} {...contentProps}/>}</div></>;
 }
@@ -38,7 +39,7 @@ export function SessionTools({terminalRequest,onTerminalActive,appearance,artifa
   api:WorkspaceApi;taskId:string;artifact?:SessionArtifact;contentProps:ContentProps;appearance:Appearance;
   onEmpty:()=>void;changeVersion:string;visible:boolean;compact?:boolean;onAnnotate:(feedback:string)=>void;
 }){
-  const {t}=appearance,zh=contentProps.zh,file=useRef<HTMLInputElement>(null),root=useRef<HTMLDivElement>(null);
+  const {t}=appearance,file=useRef<HTMLInputElement>(null),root=useRef<HTMLDivElement>(null);
   const [tabs,setTabs]=useState<ToolTab[]>([]),[active,setActive]=useState<string|null>(null),[error,setError]=useState('');
   const [filesVisited,setFilesVisited]=useState(false);
   const [refreshCount,setRefreshCount]=useState(0);
@@ -63,7 +64,7 @@ export function SessionTools({terminalRequest,onTerminalActive,appearance,artifa
   const terminalCount=useRef(0);
   function addTerminal(){
     const terminal=++terminalCount.current,id=newId();
-    const name=(zh?'终端':'Terminal')+(terminal>1?' '+terminal:'');
+    const name=uiText('terminal')+(terminal>1?' '+terminal:'');
     setFilesOpen(false);setTabs(list=>[...list,{id,terminal,name}]);setActive(id);
   }
   useEffect(()=>{
@@ -73,7 +74,7 @@ export function SessionTools({terminalRequest,onTerminalActive,appearance,artifa
   },[terminalRequest]);
   const inTerminal=tabs.some(tab=>tab.id===active&&tab.terminal);
   useEffect(()=>onTerminalActive(inTerminal),[inTerminal,onTerminalActive]);
-  function browser(){const id=newId();setTabs(list=>[...list,{id,name:zh?'新标签页':'New tab'}]);setActive(id)}
+  function browser(){const id=newId();setTabs(list=>[...list,{id,name:uiText('newTab')}]);setActive(id)}
   const openFile=()=>file.current?.click();
   return <aside className="session-tools" aria-label={t('toolsWorkspace')}>
     <div className="session-tool-layout" ref={layout} data-files-open={filesOpen}>
@@ -83,24 +84,24 @@ export function SessionTools({terminalRequest,onTerminalActive,appearance,artifa
 
           {tabs.map(tab=><div className="tool-tab" key={tab.id} data-active={active===tab.id}>
             <Tabs.Tab value={tab.id} title={tab.name} onKeyDown={e=>{if(e.key==='Delete'){e.preventDefault();close(tab.id)}}}>{tab.terminal?<Terminal size={15}/>:(!tab.artifact||tab.artifact.kind==='browser')?<Globe size={15}/>:tab.artifact.kind==='image'?<ImageIcon size={15}/>:<FileText size={15}/>}<span>{tab.name}</span></Tabs.Tab>
-            <button className="tool-tab-close" type="button" tabIndex={active===tab.id?0:-1} aria-label={(zh?'关闭 ':'Close ')+tab.name} onClick={()=>close(tab.id)}><X size={13}/></button>
+            <button className="tool-tab-close" type="button" tabIndex={active===tab.id?0:-1} aria-label={uiText('close')+tab.name} onClick={()=>close(tab.id)}><X size={13}/></button>
           </div>)}
         </Tabs.List>
-        <Menu.Root><Menu.Trigger className="tool-add" aria-label={zh?'新建工具标签':'New tool tab'}><Plus size={16}/></Menu.Trigger>
+        <Menu.Root><Menu.Trigger className="tool-add" aria-label={uiText('newToolTab')}><Plus size={16}/></Menu.Trigger>
           <Menu.Portal container={document.querySelector('.workspace-app')}><Menu.Positioner className="base-positioner" align="end" sideOffset={6}><Menu.Popup className="agent-picker-menu base-popup tool-add-menu">
-            {!nativeMobile&&<Menu.Item nativeButton render={<button type="button"/>} onClick={addTerminal}><Terminal size={16}/>{zh?'终端':'Terminal'}</Menu.Item>}
-            <Menu.Item nativeButton render={<button type="button"/>} onClick={browser}><Globe size={16}/>{zh?'新建浏览器标签':'New browser tab'}</Menu.Item>
+            {!nativeMobile&&<Menu.Item nativeButton render={<button type="button"/>} onClick={addTerminal}><Terminal size={16}/>{uiText('terminal')}</Menu.Item>}
+            <Menu.Item nativeButton render={<button type="button"/>} onClick={browser}><Globe size={16}/>{uiText('newBrowserTab')}</Menu.Item>
             <Menu.Item nativeButton render={<button type="button"/>} onClick={openFile}><FolderOpen size={16}/>{t('toolsOpenFile')}</Menu.Item>
           </Menu.Popup></Menu.Positioner></Menu.Portal>
         </Menu.Root>
-        {!filesOpen&&<button className="tool-add" title={zh?'显示目录':'Show explorer'} aria-label={zh?'显示目录':'Show explorer'} onClick={()=>setFilesOpen(true)}><PanelRightOpen size={15}/></button>}
+        {!filesOpen&&<button className="tool-add" title={uiText('showExplorer')} aria-label={uiText('showExplorer')} onClick={()=>setFilesOpen(true)}><PanelRightOpen size={15}/></button>}
       </div>
-      {tabs.map(tab=><Tabs.Panel key={tab.id} value={tab.id} keepMounted className="tool-panel">{tab.terminal?<SessionTerminal scheme={appearance.terminalTheme} api={api} taskId={taskId} active={visible&&active===tab.id} dark={appearance.darkMode} zh={zh}/>:tab.artifact&&tab.artifact.kind!=='browser'?<DocumentPanel artifact={tab.artifact} contentProps={contentProps} active={visible&&active===tab.id} compact={compact} onAnnotate={onAnnotate}/>:<SessionBrowser api={api} taskId={taskId} initialUrl={tab.artifact?.src} appearance={appearance} onTitle={name=>setTabs(list=>list.map(item=>item.id===tab.id&&item.name!==name?{...item,name}:item))}/>}</Tabs.Panel>)}
+      {tabs.map(tab=><Tabs.Panel key={tab.id} value={tab.id} keepMounted className="tool-panel">{tab.terminal?<SessionTerminal scheme={appearance.terminalTheme} api={api} taskId={taskId} active={visible&&active===tab.id} dark={appearance.darkMode}/>:tab.artifact&&tab.artifact.kind!=='browser'?<DocumentPanel artifact={tab.artifact} contentProps={contentProps} active={visible&&active===tab.id} compact={compact} onAnnotate={onAnnotate}/>:<SessionBrowser api={api} taskId={taskId} initialUrl={tab.artifact?.src} appearance={appearance} onTitle={name=>setTabs(list=>list.map(item=>item.id===tab.id&&item.name!==name?{...item,name}:item))}/>}</Tabs.Panel>)}
     </Tabs.Root>
     <div className="session-explorer" hidden={!filesOpen}>
-      {filesVisited && <SessionFiles api={api} taskId={taskId} zh={zh} selected={selected?.path} onRefresh={()=>setRefreshCount(n=>n+1)}
+      {filesVisited && <SessionFiles api={api} taskId={taskId} selected={selected?.path} onRefresh={()=>setRefreshCount(n=>n+1)}
         collapse={()=>setFilesOpen(false)} open={(path,line)=>{setError('');contentProps.open({kind:'file',name:path.split('/').pop()||path,path,line},setError)}}/>}
-      {filesVisited && <SessionChanges api={api} taskId={taskId} zh={zh} visible={visible&&filesOpen}
+      {filesVisited && <SessionChanges api={api} taskId={taskId} visible={visible&&filesOpen}
         revision={changeVersion+':'+refreshCount} selected={selected?.kind==='diff'?selected.path:undefined}
         open={path=>{setError('');contentProps.open({kind:'diff',name:(path.split('/').pop()||path)+' · Diff',path},setError)}}/>}
     </div>

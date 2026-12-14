@@ -14,7 +14,8 @@ import type { mergeQueue, PendingTask } from '../spaces/boardModel';
 import { mergeCount, MergeList } from './MergeQueue';
 
 type Queue = ReturnType<typeof mergeQueue>;
-type Panel = 'merge' | 'attention';
+const panels = ['merge', 'attention'] as const;
+type Panel = typeof panels[number];
 
 const requestIcons = {
   pendingApproval: ShieldAlert,
@@ -38,7 +39,6 @@ export function WorkspaceNotifications({
   loading: boolean;
 }) {
   const { t } = appearance;
-  const zh = appearance.locale === 'zh-CN';
   const [panel, setPanel] = useState<Panel>();
   const merge = useRef<HTMLButtonElement>(null);
   const attention = useRef<HTMLButtonElement>(null);
@@ -52,9 +52,9 @@ export function WorkspaceNotifications({
 
   return (
     <div className="workspace-notifications">
-      {(['merge', 'attention'] as const).map((kind) => {
+      {panels.map((kind) => {
         const isMerge = kind === 'merge';
-        const label = isMerge ? (zh ? '待合入' : 'Pending merge') : t('boardNeedsYou');
+        const label = isMerge ? t('pendingMerge') : t('boardNeedsYou');
         const count = loading ? '…' : isMerge ? mergeCount(queue) : pending.length;
         const Icon = isMerge ? GitMerge : Bell;
         return (
@@ -70,7 +70,7 @@ export function WorkspaceNotifications({
               ref={isMerge ? merge : attention}
               className="notification-trigger"
               data-panel={kind}
-              aria-label={label + ' ' + (count === '?' ? (zh ? '待核实' : 'Unverified') : count)}
+              aria-label={label + ' ' + (count === '?' ? t('gitUnknown') : count)}
             >
               <Icon size={17} strokeWidth={1.75} aria-hidden="true" />
               <span>{label}</span>
@@ -88,7 +88,7 @@ export function WorkspaceNotifications({
                       {t('spaceLoading')}
                     </div>
                   ) : isMerge ? (
-                    <MergeList queue={queue} zh={zh} open={(item) => select(item, openMerge)} />
+                    <MergeList queue={queue} open={(item) => select(item, openMerge)} />
                   ) : (
                     <AttentionList
                       appearance={appearance}
@@ -116,12 +116,11 @@ function AttentionList({
   open: (item: PendingTask) => void;
 }) {
   const { t } = appearance;
-  const zh = appearance.locale === 'zh-CN';
   return (
     <>
       <div className="wm-pop-head">
         <h2>
-          {t('boardNeedsYou')} · {zh ? '全部项目' : 'All projects'}
+          {t('boardNeedsYou')} · {t('allProjects')}
         </h2>
       </div>
       {pending.length ? (
@@ -133,7 +132,7 @@ function AttentionList({
               item.project,
               item.topicTitle !== title && item.topicTitle,
               item.device?.name,
-              item.device?.stale && (zh ? '缓存' : 'Cached'),
+              item.device?.stale && t('cached'),
             ]
               .filter(Boolean)
               .join(' · ');

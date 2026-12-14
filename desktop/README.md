@@ -19,6 +19,12 @@ Electron 和浏览器共用 `src/App.tsx`、组件与构建产物，均连接真
 
 页面使用已确认的 Quiet Tide 材质与等宽字体，只有 Cala 字标使用手写体。Session 记录、审批、统计与关联来源均来自 Core，草稿和界面偏好可保存在客户端。
 
+## 界面语言
+
+组件用 `appearance.t` 或 `uiText`，桌面主进程从 `src/i18n/catalog.cjs` 读取同一套词条。新增文案放入 `src/i18n/locales` 下的七份词典，包含提示、错误和无障碍标签。动态值用命名占位符，保留用户内容、模型名称与外部工具原文。
+
+`npm --prefix desktop test` 校验词条、占位符和界面内的文案。修改后先构建前端，再执行 `cargo build -p cala-core`，让 Core 内嵌最新的共用页面。
+
 ## 验证
 
 构建 Core 与前端后运行 `node scripts/smoke_workspace_ui.cjs`，使用隔离的真实 Core、Chromium 和 Electron 验证配对、Setup、真实写入、重载和两端共用数据。脚本不启动 Agent、不调用模型、不进行账号授权。Chromium/Electron 路径目前使用 macOS 安装位置。

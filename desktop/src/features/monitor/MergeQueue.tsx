@@ -1,21 +1,22 @@
+import {uiText as t} from '../../i18n';
 import React from 'react';
 import { ArrowUpFromLine, ChevronDown, GitBranch, GitMerge, PenLine, CircleHelp } from 'lucide-react';
 import type { mergeQueue, TopicGit } from '../spaces/boardModel';
 
 type Queue = ReturnType<typeof mergeQueue>;
 type Row = Queue['pending'][number];
-type Props = { queue: Queue; zh: boolean; open: (item: Row) => void };
+type Props = { queue: Queue; open: (item: Row) => void };
 
-export function GitStatus({ git, zh, details = false }: { git?: TopicGit; zh: boolean; details?: boolean }) {
+export function GitStatus({ git, details = false }: { git?: TopicGit; details?: boolean }) {
   if (!git || git.state === 'checking') return null;
-  const branch = (git.local ? (zh ? '本地 ' : 'local ') : '') + (git.target ?? '');
+  const branch = git.local ? t('localBranch', {branch: git.target ?? ''}) : git.target ?? '';
   const [Icon, text] = (
     {
-      dirty: [PenLine, zh ? '未提交' : 'Uncommitted'],
-      pending: [GitBranch, (zh ? '待合入 ' : 'Awaiting merge into ') + branch],
-      unpushed: [ArrowUpFromLine, (zh ? '待推送 ' : 'Push pending · ') + branch],
-      merged: [GitMerge, (zh ? '已合入 ' : 'Merged into ') + branch],
-      unknown: [CircleHelp, zh ? '待核实' : 'Unverified'],
+      dirty: [PenLine, t('gitDirty')],
+      pending: [GitBranch, t('gitAwaitingMerge', {branch})],
+      unpushed: [ArrowUpFromLine, t('gitUnpushed', {branch})],
+      merged: [GitMerge, t('gitMergedInto', {branch})],
+      unknown: [CircleHelp, t('gitUnknown')],
     } as const
   )[git.state];
   return (
@@ -33,7 +34,7 @@ export function mergeCount(queue: Queue) {
   return queue.uncertain.length ? '?' : 0;
 }
 
-export function MergeList({ queue, zh, open, compact = false }: Props & { compact?: boolean }) {
+export function MergeList({ queue, open, compact = false }: Props & { compact?: boolean }) {
   function rows(items: Row[]) {
     return items.map((item) => (
       <button
@@ -46,12 +47,12 @@ export function MergeList({ queue, zh, open, compact = false }: Props & { compac
         <span className="wm-pending-copy">
           <b title={item.title}>{item.title}</b>
           <small>
-            {[item.project, item.device?.name, item.device?.stale ? (zh ? '缓存' : 'Cached') : null]
+            {[item.project, item.device?.name, item.device?.stale ? t('cached') : null]
               .filter(Boolean)
               .join(' · ')}
           </small>
         </span>
-        <GitStatus git={item.git} zh={zh} />
+        <GitStatus git={item.git} />
       </button>
     ));
   }
@@ -59,20 +60,20 @@ export function MergeList({ queue, zh, open, compact = false }: Props & { compac
     <div className="merge-list">
       <div className="wm-pop-head">
         <h2>
-          {zh ? '待合入' : 'Pending merge'} · {zh ? '全部项目' : 'All projects'}
+          {t('pendingMerge')} · {t('allProjects')}
         </h2>
         {compact && <span className="wm-pop-count">{mergeCount(queue)}</span>}
       </div>
       {rows(queue.pending)}
-      {queue.checking && <p role="status">{zh ? '正在检查 Git…' : 'Checking Git…'}</p>}
+      {queue.checking && <p role="status">{t('gitChecking')}</p>}
       {!queue.pending.length && !queue.checking && !queue.uncertain.length && (
-        <p>{zh ? '暂无待合入改动' : 'No changes awaiting merge'}</p>
+        <p>{t('gitNoPending')}</p>
       )}
       {rows(queue.uncertain)}
       {!!queue.merged.length && (
         <details>
           <summary>
-            {zh ? '已合入' : 'Merged'} · {queue.merged.length}
+            {t('gitMerged')} · {queue.merged.length}
             <ChevronDown size={14} />
           </summary>
           {rows(queue.merged)}

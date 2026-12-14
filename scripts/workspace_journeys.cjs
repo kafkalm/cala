@@ -1,3 +1,4 @@
+const labels=require('../desktop/src/i18n/locales/zh-CN.json');
 // Exercise shared features through the controls actually present on each surface.
 const assert=require('node:assert/strict');
 const {execFileSync}=require('node:child_process');
@@ -135,7 +136,7 @@ async function settingsJourney(p,mobile,project,api,electron,dir){
    await p.locator('.sidebar-user-settings').click();
  }
  await p.getByRole('button',{name:/运行中发送/}).click();
- await p.getByRole('menuitemradio',{name:/Queue/}).click();
+ await p.getByRole('menuitemradio',{name:labels.queueAfterThisTurn}).click();
  if(mobile){await p.locator('.settings-back').click();return}
  const nav=p.locator('.settings-navigation');
  await nav.getByRole('button',{name:'Space',exact:true}).click();
@@ -630,12 +631,12 @@ module.exports=async function journeys({win,phone,space,project,api,dir,electron
    await session.locator('.session-attach').click();
    await (await selectAttachment).setFiles(files[0]);
    await composer.fill('Queued draft');
-   await session.getByRole('button',{name:'Queue',exact:true}).click();
+   await session.getByRole('button',{name:labels.queue,exact:true}).click();
    await session.getByRole('button',{name:'撤回排队消息'}).click();
    assert.equal(await composer.inputValue(),'Queued draft');
    await session.locator('.session-attachment').getByText(files[0].name,{exact:true}).waitFor();
    await composer.fill('Deliver queue once');
-   await session.getByRole('button',{name:'Queue',exact:true}).click();
+   await session.getByRole('button',{name:labels.queue,exact:true}).click();
    const releaseDelivery=await holdRequest(p,electron,mobile,'/reply');
    const requests=session.locator('.session-request');
    const remoteId=await requests.first().getAttribute('data-request-id');
@@ -668,7 +669,7 @@ module.exports=async function journeys({win,phone,space,project,api,dir,electron
    assert.equal(execFileSync('sqlite3',[db,"SELECT count(*) FROM events WHERE task_id='"+taskForReview+"' AND kind='started' AND json_extract(payload,'$.prompt') LIKE 'Deliver queue once%'"]).toString().trim(),'1');
 
    await p.getByRole('button',{name:'上下文窗口'}).click();
-   await p.getByRole('button',{name:'Compact',exact:true}).click();
+   await p.getByRole('button',{name:labels.compact,exact:true}).click();
    await p.getByText('已压缩',{exact:true}).waitFor();
    await p.keyboard.press('Escape');
    await session.locator('.session-send-actions > .chat-stop').waitFor({state:'detached'});

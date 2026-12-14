@@ -1,3 +1,4 @@
+import {uiText} from '../i18n';
 import {remoteOperation} from '../../remote-operation.cjs';
 import {operations as routes} from '../../workspace-routes.cjs';
 import {newId} from '../ui/newId';
@@ -32,7 +33,7 @@ async function request(path:string,method='GET',body?:unknown,key?:string){
     headers:{...(token?{Authorization:'Bearer '+token}:{}),...(key?{'Idempotency-Key':key}:{}),...(body===undefined?{}:{'Content-Type':'application/json'})},
     body:body===undefined?undefined:JSON.stringify(body),
   });
-  if(nativeMobile && scope!==nativeMobile.scope)throw Error('配对已更换');
+  if(nativeMobile && scope!==nativeMobile.scope)throw Error(uiText('pairingChanged'));
   if(response.ok)return response;
   const error=await response.json().catch(()=>null);
   if(response.status===401&&token&&mobileDeviceToken()===token){
@@ -74,7 +75,7 @@ async function requestValue(path:string,method='GET',payload?:unknown,key?:strin
 }
 export const mobileHost:WorkspaceApi=async <T>(op:string,args?:unknown)=>{
  const {hostId='',idempotencyKey,...body}=(args??{}) as Args;
- if(!Object.hasOwn(routes,op))throw Error('Unsupported workspace operation: '+op);
+ if(!Object.hasOwn(routes,op))throw Error(uiText('unsupportedOperation',{name:op}));
  const [path,method='GET',payload]=routes[op](body);
  const target=hostId&&op!=='closePortPreview'?'/v1/hosts/'+segment(hostId)+path.slice(3):path;
  if(op==='terminalTicket'||op==='portPreview'||op==='closePortPreview')return requestValue(target,method,payload) as Promise<T>;

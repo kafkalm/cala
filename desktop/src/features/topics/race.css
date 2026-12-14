@@ -1,0 +1,157 @@
+.race-segments {
+  display:flex;align-items:stretch;padding:3px;gap:3px;
+  background:color-mix(in srgb,var(--text-main) 5%,transparent);
+  border:1px solid var(--qt-border-soft);border-radius:12px;
+  font-size:var(--type-control);line-height:var(--leading-control);
+}
+.execution-options,.race-toggle {display:flex;align-items:center}
+.execution-options {gap:24px;margin-bottom:14px}
+.execution-options .race-segments {flex:1;min-width:0}
+.race-toggle {gap:4px;font-size:var(--type-body);font-weight:550;color:var(--text-secondary)}
+.race-toggle::before {content:"";height:20px;width:1px;background:var(--seam);margin-right:18px}
+.race-toggle label {display:flex;align-items:center;min-height:38px;cursor:pointer}
+.race-toggle .topic-switch {margin-left:6px;position:relative}
+.race-toggle .topic-switch::before {content:"";position:absolute;inset:-10px 0}
+.race-segments>button,.project-editor .race-info {
+  display:flex;align-items:center;justify-content:center;min-width:0;
+  background:transparent;color:var(--text-secondary);min-height:32px;padding:0 3px;
+  border-radius:8px;font-weight:550;
+}
+.race-segments>button {flex:1}
+.project-editor .race-info {width:30px;flex:none}
+.race-segments>button[aria-pressed=true] {
+  color:var(--action-fill);background:var(--card);
+  box-shadow:0 1px 4px #101a3620,0 0 0 1px var(--qt-border-soft);
+}
+.project-editor .race-info:is(:hover,[aria-expanded=true]),.race-segments button:not(:disabled):hover {color:var(--action-fill)}
+.race-hint {width:min(272px,calc(100vw - 28px));padding:12px 15px;border-radius:13px;border:1px solid var(--seam);background:var(--card);box-shadow:0 6px 22px #08182c22;font-size:var(--type-body);line-height:1.6;color:var(--text-main);text-wrap:pretty}
+.race-loading {display:flex;gap:8px;align-items:center;justify-content:center;min-height:72px;color:var(--text-secondary);font-size:var(--type-body)}
+.race-fields,.race-teams {gap:9px}
+.race-teams {display:flex;flex-direction:column}
+.race-teams .race-entry {flex:none}
+.race-agents {border:1px solid var(--seam);border-radius:12px}
+.race-entry {position:relative;min-width:0;display:grid;align-items:center;gap:8px}
+.race-agents .race-entry {grid-template-columns:auto minmax(0,1fr) auto;gap:4px;padding:5px 8px}
+.race-agents .race-entry+.race-entry {border-top:1px solid var(--seam)}
+.race-letter {min-width:32px;text-align:center;color:var(--text-secondary);font-size:var(--type-body)}
+.race-entry .combined-agent {min-width:0;margin:0}
+.race-agents .combined-agent-label,.solo-agent .combined-agent-label {display:none}
+.race-entry.is-team {border-radius:12px;border:1px solid var(--seam);padding:10px 12px;gap:5px;font-size:var(--type-body)}
+.race-entry.is-team strong {padding-left:2px}
+.race-entry.is-team .combined-agent,.project-commander {display:grid;grid-template-columns:88px minmax(0,1fr);align-items:center;min-height:35px}
+.race-entry.is-team .combined-agent-label,.project-commander>span:first-child {margin:0 0 0 2px;color:var(--text-secondary);font-size:var(--type-control);font-weight:500;overflow-wrap:anywhere}
+.topic-commander {display:flex;align-items:center;min-width:0;gap:7px;padding:0 9px}
+.topic-commander svg {flex:none}
+.topic-commander>span {overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.project-commander button {text-align:left;color:var(--action-fill);background:transparent;font-size:var(--type-control);padding:6px 9px}
+.project-commander button:hover {text-decoration:underline}
+.race-entry .combined-agent-trigger {background:transparent;height:auto;min-height:35px;padding:3px 8px;gap:7px;border-color:transparent}
+.race-agents .combined-agent-trigger {min-height:40px}
+.race-entry .combined-agent-trigger>span {font-size:var(--type-body);display:flex;flex-wrap:wrap;column-gap:12px;line-height:var(--leading-body)}
+.race-entry .agent-trigger-model {max-width:100%;overflow:hidden;text-overflow:ellipsis}
+.race-entry .agent-trigger-access {position:relative;white-space:normal;color:var(--text-secondary)}
+.race-entry .agent-trigger-access i {position:absolute;right:100%;width:12px;text-align:center}
+.race-entry .combined-agent-trigger:hover {background:var(--canvas)}
+.race-entry.is-team .race-remove {position:absolute;right:8px;top:4px}
+.project-editor :is(.race-add,.race-remove) {display:flex;gap:6px;align-items:center;background:transparent;color:var(--text-secondary);font-size:var(--type-body);width:fit-content}
+.project-editor :is(.race-add,.race-remove):hover {background:var(--canvas);color:var(--action-fill)}
+.race-source {color:var(--text-secondary);font-size:var(--type-body);margin-bottom:12px;overflow-wrap:anywhere}
+.race-judge {display:flex;align-items:center;gap:12px;font-size:var(--type-body)}
+.race-judge>div {flex:1}
+/* Keep the prompt and execution controls anchored as the roster grows. */
+.project-editor.base-dialog.topic-create-dialog {
+  --topic-top:max(16px,calc((100% - 780px)/2));
+  top:var(--topic-top);transform:translateX(-50%);
+  display:flex;flex-direction:column;overflow:hidden;
+  max-height:calc(100% - var(--topic-top) - 16px);
+}
+.topic-create-dialog form {display:flex;flex-direction:column;min-height:0}
+.topic-create-dialog :is(header,footer) {flex:none}
+.topic-create-dialog .topic-create-fields {min-height:0;overflow-y:auto;scrollbar-width:thin;padding-bottom:14px}
+[data-mobile=false] .project-editor.topic-create-dialog .topic-compose-field .topic-intent {height:68px}
+.topic-create-dialog .race-fields {margin-bottom:-4px}
+/* Keep the two-entry footprint. Only the roster gives up space on short screens. */
+.topic-create-fields:has(.race-fields,.race-loading),
+.topic-execution:has(.race-fields,.race-loading),.race-fields {
+  display:flex;flex-direction:column;min-height:0;
+}
+.topic-create-fields>:not(.topic-execution),
+.topic-execution>.execution-options,.race-fields>:is(.race-add,.race-judge) {flex:none}
+.race-fields :is(.race-teams,.race-agents) {
+  min-height:60px;overflow-y:auto;overscroll-behavior:contain;scrollbar-width:thin;
+}
+.race-teams {height:253px}
+.race-agents {height:103px}
+[data-mobile=true] .race-teams {height:294px}
+[data-mobile=true] .race-agents {height:111px}
+.race-bar {list-style:none;cursor:pointer;min-height:34px;display:flex;align-items:center;gap:6px;border-radius:9px;background:color-mix(in srgb,var(--action-fill) 8%,transparent);color:var(--action-fill);margin:4px 12px 8px;padding:8px 10px;width:calc(100% - 24px);font-size:var(--type-control)}
+.race-bar:hover {background:color-mix(in srgb,var(--action-fill) 14%,transparent)}
+.race-bar::-webkit-details-marker {display:none}
+.race-bar svg {flex:none}
+.race-bar svg:last-child {margin-left:auto}
+.race-round details[open]>.race-bar svg:last-child {rotate:90deg}
+.race-round details[open]+.race-alert {display:none}
+.race-round .execution-tasks {padding-bottom:4px}
+.race-round .execution-task+.execution-task {margin-top:6px}
+.execution-task-head {display:flex;align-items:center;gap:6px}
+.execution-task-head .execution-task-link {min-width:0;flex:1}
+.race-choose,.race-stop,.race-end,.race-alert,.race-warning button,.race-chosen {
+ display:inline-flex;align-items:center;justify-content:center;gap:5px;border-radius:8px;
+ font-size:var(--type-control);font-weight:500;min-height:30px;padding:5px 10px;white-space:nowrap;
+ color:var(--text-secondary);background:transparent;
+}
+.race-choose,.race-warning .race-choose {color:var(--action-fill);background:color-mix(in srgb,var(--action-fill) 10%,transparent)}
+.race-chosen {color:var(--status-green)}
+.race-alert {margin:0 12px 8px;color:var(--status-amber)}
+.race-choose:disabled,.race-end:disabled,.race-stop:disabled,.execution-add:disabled {opacity:.45;cursor:default}
+:is(.race-stop,.race-choose,.race-end,.race-alert):not(:disabled):hover {background:var(--selected);color:var(--text-main)}
+.race-end {display:flex;margin:2px auto 6px;font-size:var(--type-meta)}
+.race-session-action {align-self:flex-start}
+.race-session-action .race-choose {padding:8px 16px;min-height:36px}
+:is(.race-round,.race-session-action) [role=alert] {margin:8px 14px;font-size:var(--type-body);overflow-wrap:anywhere}
+.race-warning>div {display:flex;gap:6px;justify-content:end;margin-top:6px}
+.worker-race {white-space:nowrap;color:var(--action-fill);font-size:var(--type-meta)}
+.race-history {margin:5px 14px;color:var(--text-secondary);font-size:var(--type-control)}
+.race-history summary {cursor:pointer;padding:6px 0}
+.race-history .execution-task {color:var(--text-main)}
+[data-mobile=true] :is(.race-round,.race-session-action) :is(button,.race-bar),
+[data-mobile=true] .race-history summary {min-height:44px}
+@media(max-width:680px){
+ .race-segments button {min-height:36px}
+ .race-entry.is-team .combined-agent,.project-commander {grid-template-columns:86px minmax(0,1fr)}
+ :is(.race-entry.is-team .combined-agent,.project-commander):is(:lang(zh),:lang(ko),:lang(ja)) {grid-template-columns:54px minmax(0,1fr)}
+}
+@media(prefers-reduced-motion:no-preference){
+ .race-segments>*,.race-bar,.project-editor .race-info {transition:color .14s,background-color .14s,box-shadow .14s}
+ .topic-execution>:is(.race-fields,.solo-agent,.is-team) {animation:race-reveal .16s var(--qt-ease)}
+}
+@keyframes race-reveal {from{opacity:0;translate:0 -4px}}
+[data-mobile=true] .topic-create-dialog footer .settings-primary {min-height:44px}
+[data-mobile=true] .race-entry.is-team {padding:12px 14px;gap:4px}
+[data-mobile=true] .execution-options {gap:12px;margin-bottom:var(--topic-gap)}
+[data-mobile=true] .race-toggle {gap:0}
+[data-mobile=true] .race-toggle::before {margin-right:12px}
+[data-mobile=true] .race-teams {gap:12px}
+[data-mobile=true] .race-fields {gap:8px}
+[data-mobile=true] .race-info {width:36px;min-height:44px}
+[data-mobile=true] .race-entry .combined-agent-trigger,
+[data-mobile=true] .project-commander,
+[data-mobile=true] .race-add {min-height:44px}
+[data-mobile=true] .race-remove {min-width:40px;min-height:40px;justify-content:center}
+[data-mobile=true] .race-entry.is-team .race-remove {top:0;right:4px}
+@media(max-width:365px){
+ .execution-options .race-segments button {flex:1 1 auto;min-width:min-content}
+ [data-mobile=true] .execution-options {gap:6px}
+ [data-mobile=true] .race-toggle::before {display:none}
+ [data-mobile=true] .race-toggle .topic-switch {margin-left:0}
+ [data-mobile=true] .race-toggle .race-info {width:32px}
+ [data-mobile=true] .race-entry.is-team {padding-inline:10px}
+ [data-mobile=true] .race-entry.is-team .combined-agent-trigger {padding-inline:2px;gap:4px}
+ [data-mobile=true] .project-commander .topic-commander {padding-inline:3px;gap:4px}
+ [data-mobile=true] .race-entry .agent-trigger-access {font-size:var(--type-meta)}
+ [data-mobile=true] .race-agents .race-entry {padding-block:3px}
+ [data-mobile=true] .solo-agent .combined-agent-trigger {height:auto}
+ [data-mobile=true] .solo-agent .combined-agent-trigger>span {white-space:normal;overflow-wrap:anywhere}
+}
+.execution-card .execution-task[data-child] {margin-inline-start:18px;border-inline-start:1px solid var(--seam);padding-inline-start:10px}
+.race-source>span {display:flex;align-items:center;gap:7px;margin-top:8px;color:var(--text-main)}

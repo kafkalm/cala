@@ -1,3 +1,4 @@
+import {uiText} from '../../i18n';
 import {terminalColors,type TerminalTheme} from './terminalThemes';
 import React,{useEffect,useRef,useState} from 'react';
 import {Folder,Monitor,LoaderCircle,TriangleAlert} from 'lucide-react';
@@ -6,10 +7,10 @@ import {FitAddon} from '@xterm/addon-fit';
 import {WebglAddon} from '@xterm/addon-webgl';
 import type {WorkspaceApi} from '../topics/AgentPicker';
 
-type Props={api:WorkspaceApi;taskId:string;active:boolean;scheme:TerminalTheme;dark:boolean;zh:boolean};
+type Props={api:WorkspaceApi;taskId:string;active:boolean;scheme:TerminalTheme;dark:boolean;};
 type Info={id:string;device:string;shell:string;cwd:string};
 type Phase='connecting'|'ready'|'offline'|'ended';
-export function SessionTerminal({api,taskId,active,scheme,dark,zh}:Props){
+export function SessionTerminal({api,taskId,active,scheme,dark}:Props){
   const colors=terminalColors(scheme,dark);
   const host=useRef<HTMLDivElement>(null),terminal=useRef<Terminal|null>(null);
   const retry=useRef<()=>void>(()=>{});
@@ -17,7 +18,7 @@ export function SessionTerminal({api,taskId,active,scheme,dark,zh}:Props){
   const [phase,setPhase]=useState<Phase>('connecting');
   const [error,setError]=useState('');
   const [exit,setExit]=useState<number|null>(null);
-  const t=(cn:string,en:string)=>zh?cn:en;
+
 
   useEffect(()=>{
     const el=host.current!;
@@ -110,10 +111,10 @@ export function SessionTerminal({api,taskId,active,scheme,dark,zh}:Props){
     </div>}
     <div className="terminal-host" ref={host} onKeyDown={e=>e.stopPropagation()}/>
     {phase!=='ready'&&<div className="terminal-status" role="status">
-      {phase==='connecting'?<><LoaderCircle size={15}/>{t('正在连接…','Connecting…')}</>:<>
+      {phase==='connecting'?<><LoaderCircle size={15}/>{uiText('connecting')}</>:<>
         {phase==='offline'&&<TriangleAlert size={15}/>}
-        <span>{phase==='ended'?t('终端已退出','Terminal exited')+(exit===null?'':' ('+exit+')'):error||t('连接已断开','Disconnected')}</span>
-        <button className="settings-button" onClick={()=>retry.current()}>{phase==='ended'?t('新建终端','New terminal'):t('重新连接','Reconnect')}</button>
+        <span>{phase==='ended'?uiText('terminalExited')+(exit===null?'':' ('+exit+')'):error||uiText('disconnected')}</span>
+        <button className="settings-button" onClick={()=>retry.current()}>{phase==='ended'?uiText('newTerminal'):uiText('reconnect')}</button>
       </>}
     </div>}
   </div>;

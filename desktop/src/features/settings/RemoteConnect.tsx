@@ -1,3 +1,5 @@
+import english from '../../i18n/locales/en.json';
+import {uiText} from '../../i18n';
 import React,{useEffect,useId,useRef,useState} from 'react';
 import {ArrowLeft,ChevronRight,LoaderCircle,Terminal,X} from 'lucide-react';
 import {Switch} from '@base-ui/react/switch';
@@ -5,13 +7,14 @@ import {Modal} from '../../ui/Modal';
 import type {WorkspaceApi} from '../topics/AgentPicker';
 export type RemoteProject={id:string;name:string;workdir?:string;space_id:string};
 type Peer={host_id:string;name:string;reverse_connected?:boolean};
-export function pairingError(error:unknown,zh:boolean){
+export function pairingError(error:unknown){
  const message=(error instanceof Error?error.message:String(error)).replace(/^Error invoking remote method 'cala:spaces': (?:Error: )?/,'').replace(/^HTTP \d+[: ·]*/,'');
- const translated:Record<string,string>={'Code expired or not found':'配对码已过期或不存在','Enter an eight-digit code':'请输入 8 位配对码','Cannot pair host with itself':'这是本机的配对码，请在另一台电脑输入','Invalid or expired pairing invite':'配对码已使用或过期，请生成新码','Cala Pair is unavailable. Try again.':'暂时无法连接 Cala Pair，请重试','Too many attempts. Try again in a minute.':'尝试次数过多，请稍后重试'};
- return zh?(translated[message]||message):message;
+ const errors = ['pairingExpired','pairingDigits','pairingSelf','pairingInviteInvalid','pairingUnavailable','pairingThrottled'] as const;
+ const key=errors.find(key=>english[key]===message);
+ return key?uiText(key):message;
 }
-export function RemoteConnect({api,zh,close,connected,onPaired}:{api:WorkspaceApi;zh:boolean;close:()=>void;connected:()=>void;onPaired:(peer:Peer)=>void}){
- const tr=(en:string,cn:string)=>zh?cn:en,id=useId();
+export function RemoteConnect({api,close,connected,onPaired}:{api:WorkspaceApi;close:()=>void;connected:()=>void;onPaired:(peer:Peer)=>void}){
+ const id=useId();
  const [mode,setMode]=useState<'code'|'ssh'>('code'),[code,setCode]=useState(''),[target,setTarget]=useState(''),[aliases,setAliases]=useState<string[]>([]);
  const [busy,setBusy]=useState(false),[error,setError]=useState('');
  const [allowControl,setAllowControl]=useState(false),[partial,setPartial]=useState<Peer>();
@@ -39,7 +42,7 @@ export function RemoteConnect({api,zh,close,connected,onPaired}:{api:WorkspaceAp
    connected();
    if(!ssh&&allowControl&&!peer.reverse_connected)setPartial(peer);
    else onPaired(peer);
-  }catch(e){setError(pairingError(e,zh))}
+  }catch(e){setError(pairingError(e))}
   finally{pending.current=false;setBusy(false)}
  }
  function changeCode(value:string){
@@ -48,29 +51,29 @@ export function RemoteConnect({api,zh,close,connected,onPaired}:{api:WorkspaceAp
   setError('');
   if(next.length===8)void connect(next);
  }
- const status=busy?<span className="remote-progress" role="status"><LoaderCircle className="setup-spin" size={16}/>{tr('Connecting…','连接中…')}</span>:null;
+ const status=busy?<span className="remote-progress" role="status"><LoaderCircle className="setup-spin" size={16}/>{uiText('connecting')}</span>:null;
  return <Modal className="remote-connect" aria-labelledby={id+'-title'} onClose={()=>{if(!busy)close()}}>
   <header className="remote-heading remote-simple-heading">
-   {ssh&&<button type="button" className="remote-close" aria-label={tr('Use a pairing code','使用配对码')} disabled={busy} onClick={switchMode}><ArrowLeft size={20}/></button>}
-   <h2 id={id+'-title'}>{ssh?tr('Connect via SSH','通过 SSH 连接'):tr('Add device','添加设备')}</h2>
-   <button type="button" className="remote-close" aria-label={tr('Close','关闭')} disabled={busy} onClick={close}><X size={20}/></button>
+   {ssh&&<button type="button" className="remote-close" aria-label={uiText('useAPairingCode')} disabled={busy} onClick={switchMode}><ArrowLeft size={20}/></button>}
+   <h2 id={id+'-title'}>{ssh?uiText('connectViaSSH'):uiText('addDevice')}</h2>
+   <button type="button" className="remote-close" aria-label={uiText('dismissProject')} disabled={busy} onClick={close}><X size={20}/></button>
   </header>
-  {partial?<><p role="status">{tr("Device connected. The other device could not connect back.","已连接对方设备，但对方未能连接本机。")}</p>
-   <button type="button" className="settings-button remote-submit" onClick={()=>onPaired(partial)}>{tr("Continue","继续")}</button></>:
+  {partial?<><p role="status">{uiText('reverseConnectionFailed')}</p>
+   <button type="button" className="settings-button remote-submit" onClick={()=>onPaired(partial)}>{uiText('continue')}</button></>:
   <form className="settings-form remote-form" onSubmit={e=>{e.preventDefault();if(ssh?target.trim():code.length===8)void connect()}} aria-busy={busy}>
-   <label className="settings-field" htmlFor={id+'-input'}>{ssh?tr('SSH host','SSH 主机'):tr('Pairing code','配对码')}{!ssh&&status}</label>
+   <label className="settings-field" htmlFor={id+'-input'}>{ssh?uiText('sSHHost'):uiText('pairingCode')}{!ssh&&status}</label>
    {ssh?<>
     <input ref={input} id={id+'-input'} required placeholder="user@host" value={target} onChange={e=>{setTarget(e.target.value);setError('')}} list={aliases.length?id+'-aliases':undefined} autoCapitalize="none" autoCorrect="off" spellCheck={false} disabled={busy} aria-invalid={!!error} aria-describedby={error?id+'-error':undefined}/>
     {aliases.length>0&&<datalist id={id+'-aliases'}>{aliases.map(a=><option key={a} value={a}/>)}</datalist>}
    </>:<PairingCodeInput inputRef={input} id={id+'-input'} value={code} onChange={changeCode} disabled={busy} invalid={!!error} describedBy={error?id+'-error':undefined}/>}
    {error&&<div className="remote-failure"><p id={id+'-error'} className="settings-error" role="alert">{error}</p>
-    {!ssh&&<button className="settings-button" type="submit">{tr('Retry','重试')}</button>}</div>}
-   {ssh?<button className="settings-button settings-primary remote-submit" disabled={busy||!target.trim()}>{status||(error?tr('Retry','重试'):tr('Connect','连接'))}</button>:<>
+    {!ssh&&<button className="settings-button" type="submit">{uiText('retry')}</button>}</div>}
+   {ssh?<button className="settings-button settings-primary remote-submit" disabled={busy||!target.trim()}>{status||(error?uiText('retry'):uiText('connect'))}</button>:<>
     <label className="remote-control-option">
-     {tr('Allow the other device to control this computer','允许对方操控本机')}
+     {uiText('allowRemoteControl')}
      <Switch.Root className="topic-switch" checked={allowControl} disabled={busy} onCheckedChange={setAllowControl}><Switch.Thumb/></Switch.Root>
     </label>
-    <button type="button" className="remote-alternative" disabled={busy} onClick={switchMode}><Terminal size={17}/>{tr('Connect via SSH','通过 SSH 连接')}<ChevronRight size={16}/></button>
+    <button type="button" className="remote-alternative" disabled={busy} onClick={switchMode}><Terminal size={17}/>{uiText('connectViaSSH')}<ChevronRight size={16}/></button>
    </>}
   </form>}
  </Modal>;

@@ -1,9 +1,19 @@
 import {Popover} from '@base-ui/react/popover';
-import React, {useRef, useState} from 'react';
+import React, {useMemo, useRef, useState} from 'react';
 import english from 'emojibase-data/en/compact.json';
 import chinese from 'emojibase-data/zh/compact.json';
 import enMessages from 'emojibase-data/en/messages.json';
 import zhMessages from 'emojibase-data/zh/messages.json';
+import traditional from 'emojibase-data/zh-hant/compact.json';
+import twMessages from 'emojibase-data/zh-hant/messages.json';
+import japanese from 'emojibase-data/ja/compact.json';
+import jaMessages from 'emojibase-data/ja/messages.json';
+import korean from 'emojibase-data/ko/compact.json';
+import koMessages from 'emojibase-data/ko/messages.json';
+import french from 'emojibase-data/fr/compact.json';
+import frMessages from 'emojibase-data/fr/messages.json';
+import spanish from 'emojibase-data/es/compact.json';
+import esMessages from 'emojibase-data/es/messages.json';
 import type {Appearance} from '../../useAppearance';
 
 const categories = ['🙂','👋','🧑‍🦰','🌿','🍋','⛵','🎯','💡','🔣','🏳️'];
@@ -11,13 +21,25 @@ function flatten(data: typeof english) {
   const entries = data.filter(entry => entry.group !== undefined);
   return [...entries, ...entries.flatMap(entry => entry.skins ?? [])];
 }
-const translations = new Map(flatten(chinese).map(entry => [entry.hexcode, entry]));
-const catalog = flatten(english).map(entry => {
-  const zh = translations.get(entry.hexcode);
-  const terms = [entry.unicode, entry.label, zh?.label, ...entry.tags ?? [], ...zh?.tags ?? []];
-  return {icon:entry.unicode, group:entry.group, en:entry.label, zh:zh?.label ?? entry.label,
-    search:terms.join(' ').toLowerCase()};
-});
+const localized = {
+  'zh-CN': [chinese, zhMessages],
+  'zh-TW': [traditional, twMessages],
+  ja: [japanese, jaMessages],
+  ko: [korean, koMessages],
+  fr: [french, frMessages],
+  es: [spanish, esMessages],
+  en: [english, enMessages],
+} as const;
+const entries = flatten(english);
+function emojiCatalog(locale:Appearance['locale']) {
+  const translations = new Map(flatten(localized[locale][0]).map(entry => [entry.hexcode,entry]));
+  return entries.map(entry => {
+    const local = translations.get(entry.hexcode);
+    const terms = [entry.unicode, entry.label, local?.label, ...entry.tags ?? [], ...local?.tags ?? []];
+    return {icon:entry.unicode, group:entry.group, label:local?.label ?? entry.label,
+      search:terms.join(' ').toLowerCase()};
+  });
+}
 const pageSize = 96;
 
 export function EmojiPicker({value, label, onChange, locale, t}: {
@@ -31,8 +53,9 @@ export function EmojiPicker({value, label, onChange, locale, t}: {
   const [query, setQuery] = useState('');
   const [limit, setLimit] = useState(pageSize);
   const term = query.trim().toLowerCase();
+  const catalog = useMemo(()=>open ? emojiCatalog(locale) : [],[open,locale]);
   const matches = catalog.filter(item => term ? item.search.includes(term) : item.group === category);
-  const groups = locale === 'en' ? enMessages.groups : zhMessages.groups;
+  const groups = localized[locale][1].groups;
   function resetPage() {
     setLimit(pageSize);
     results.current?.scrollTo(0, 0);
@@ -58,7 +81,7 @@ export function EmojiPicker({value, label, onChange, locale, t}: {
       <div className="emoji-results" ref={results} onScroll={loadNearBottom}>
         <div className="emoji-grid">
           {matches.slice(0,limit).map(item => <button type="button" key={item.icon}
-            title={locale === 'en' ? item.en : item.zh} aria-pressed={value === item.icon}
+            title={item.label} aria-pressed={value === item.icon}
             onClick={() => {onChange(item.icon); setOpen(false);}}>{item.icon}</button>)}
         </div>
         {!matches.length && <p>{t('emojiEmpty')}</p>}

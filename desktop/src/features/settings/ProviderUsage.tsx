@@ -1,3 +1,4 @@
+import {currentLocale,uiText} from '../../i18n';
 import React,{useEffect,useState} from 'react';
 import type {WorkspaceApi} from '../topics/AgentPicker';
 type Row={id:string;quota?:{status:string;email?:string|null;plan?:string|null;observed_at_ms?:number;windows:{window_minutes?:number|null;id:string;label:string;used_percent:number|null;remaining_percent:number|null;resets_at_ms:number|null;status?:string}[]};usage?:{total_tokens:number|null;complete:boolean;cost_usd:number|null;cost_complete:boolean;cost_source:string|null}};
@@ -18,13 +19,13 @@ export function useProviderUsage(api:WorkspaceApi,hostId:string,enabled=true,inc
  return {...result,reload};
 }
 
-function windowDuration(w:Quota['windows'][number],zh:boolean){
+function windowDuration(w:Quota['windows'][number]){
  const minutes=w.window_minutes;
- return minutes===10080?(zh?'每周':'Weekly'):minutes&&minutes%60===0?(zh?minutes/60+' 小时':minutes/60+'h'):minutes?minutes+' min':'';
+ return minutes===10080?uiText('weekly'):minutes&&minutes%60===0?(uiText('quotaHours',{value:minutes/60})):minutes?new Intl.NumberFormat(currentLocale(),{style:'unit',unit:'minute'}).format(minutes):'';
 }
 
-function windowLabel(w:Quota['windows'][number],zh:boolean){
- const duration=windowDuration(w,zh);
+function windowLabel(w:Quota['windows'][number]){
+ const duration=windowDuration(w);
  const group=w.id.split('/')[0];
  if(!duration)return w.label;
  if(['codex','five_hour','seven_day'].includes(group))return duration;
@@ -32,19 +33,16 @@ function windowLabel(w:Quota['windows'][number],zh:boolean){
  return model+' · '+duration;
 }
 
-function resetLocale(zh:boolean){
- return zh?'zh-CN':navigator.languages.find(lang=>/^en(-|$)/i.test(lang))??'en-US';
-}
 
-function resetLabel(reset:Date,zh:boolean){
+function resetLabel(reset:Date){
  const today=reset.toDateString()===new Date().toDateString();
- const locale=resetLocale(zh);
- const time=reset.toLocaleTimeString(locale,{hour:zh?'2-digit':'numeric',minute:'2-digit'});
- const date=today?(zh?'今天':'today'):reset.toLocaleDateString(locale,{month:zh?'long':'short',day:'numeric'});
- return zh?date+' '+time+' 重置':'Resets '+date+' at '+time;
+ const locale=currentLocale();
+ const time=reset.toLocaleTimeString(locale,{hour:locale.startsWith('zh')?'2-digit':'numeric',minute:'2-digit'});
+ const date=today?uiText('today'):reset.toLocaleDateString(locale,{month:locale.startsWith('zh')?'long':'short',day:'numeric'});
+ return uiText('resetsAt',{value:date,value2:time});
 }
 
-export function NativeQuota({quota,zh}:{quota:Quota;zh:boolean}){
+export function NativeQuota({quota}:{quota:Quota;}){
  const groups=new Map<string,Quota['windows']>();
  for(const w of quota.windows){
   const name=w.window_minutes?w.label.split(' · ')[0]:w.label;
@@ -53,29 +51,29 @@ export function NativeQuota({quota,zh}:{quota:Quota;zh:boolean}){
  }
  return <>{Array.from(groups,([name,windows])=><div className="am-account" key={name}>
   <div className="am-identity"><strong>{name}</strong></div>
-  <AccountQuota quota={{...quota,windows}} zh={zh} loading={false} failed={false} durationOnly/>
+  <AccountQuota quota={{...quota,windows}} loading={false} failed={false} durationOnly/>
  </div>)}</>;
 }
 
-export function AccountQuota({quota,zh,loading,failed,durationOnly}:{durationOnly?:boolean;quota?:Quota;zh:boolean;loading:boolean;failed:boolean}){
- if(!quota?.windows.length)return <span className="am-quota-state" role="status">{loading?(zh?'读取额度中…':'Loading quota…'):failed?(zh?'额度读取失败':'Could not load quota'):(zh?'暂无额度数据':'Quota unavailable')}</span>;
- return <div className="am-quota" title={quota.observed_at_ms?new Date(quota.observed_at_ms).toLocaleString():undefined}>
+export function AccountQuota({quota,loading,failed,durationOnly}:{durationOnly?:boolean;quota?:Quota;loading:boolean;failed:boolean}){
+ if(!quota?.windows.length)return <span className="am-quota-state" role="status">{loading?uiText('loadingQuota'):failed?uiText('couldNotLoadQuota'):uiText('quotaUnavailable')}</span>;
+ return <div className="am-quota" title={quota.observed_at_ms?new Date(quota.observed_at_ms).toLocaleString(currentLocale()):undefined}>
   {quota.windows.map(w=>{
-   const label=windowLabel(w,zh);
+   const label=windowLabel(w);
    const remaining=w.remaining_percent;
    const reset=w.resets_at_ms?new Date(w.resets_at_ms):null;
-   const value=remaining==null?'—':(zh?'剩余 '+remaining+'%':remaining+'% left');
+   const value=remaining==null?'—':(uiText('quotaRemaining',{value:remaining}));
    return <div key={w.id} className="am-window" data-level={remaining===0?'empty':remaining!=null&&remaining<=20?'low':undefined}>
-    <span>{durationOnly?windowDuration(w,zh):label}</span>
+    <span>{durationOnly?windowDuration(w):label}</span>
     <strong>{value}</strong>
-    {remaining!=null&&<meter min={0} max={100} value={remaining} aria-label={label+(zh?'剩余额度':' remaining quota')} aria-valuetext={value}/>}
-    {reset&&<time dateTime={reset.toISOString()} title={reset.toLocaleString(resetLocale(zh))}>{resetLabel(reset,zh)}</time>}
+    {remaining!=null&&<meter min={0} max={100} value={remaining} aria-label={label+uiText('remainingQuota')} aria-valuetext={value}/>}
+    {reset&&<time dateTime={reset.toISOString()} title={reset.toLocaleString(currentLocale())}>{resetLabel(reset)}</time>}
    </div>
   })}
  </div>
 }
-export function ProviderUsage({row,zh}:{row?:Row;zh:boolean}){
+export function ProviderUsage({row}:{row?:Row;}){
  if(!row)return null;
- if(row.quota){const q=row.quota;return <div className="provider-usage" title={q.observed_at_ms?new Date(q.observed_at_ms).toLocaleString():undefined}>{q.windows.length?q.windows.map(w=><div key={w.id}><span>{w.label}</span><strong>{w.used_percent==null?'—':`${w.used_percent}% ${zh?"已用":"used"}`}</strong>{w.used_percent!=null&&<progress aria-label={w.label} value={w.used_percent} max={100}/>}<small>{w.resets_at_ms?resetLabel(new Date(w.resets_at_ms),zh):w.status}</small></div>):<small>{q.status==='unsupported'?(zh?'不支持额度查询':'Quota unavailable'):(zh?'暂无额度数据':'No quota data')}</small>}</div>}
- const u=row.usage;if(!u)return null;return <div className="provider-usage"><span title={zh?'本设备 Cala 用量':'Cala usage on this device'}>{u.total_tokens==null?'—':u.total_tokens.toLocaleString()} tokens{!u.complete&&' · '+(zh?'部分':'Partial')}</span><strong>{u.cost_usd==null?'—':`$${u.cost_usd.toFixed(4)}`}</strong><small>{u.cost_source&&u.cost_source!=='reported'?(zh?'估算':'Estimated'):''}{!u.cost_complete?' · '+(zh?'费用不完整':'Partial cost'):''}</small></div>
+ if(row.quota){const q=row.quota;return <div className="provider-usage" title={q.observed_at_ms?new Date(q.observed_at_ms).toLocaleString(currentLocale()):undefined}>{q.windows.length?q.windows.map(w=><div key={w.id}><span>{w.label}</span><strong>{w.used_percent==null?'—':`${w.used_percent}% ${uiText('quotaUsed')}`}</strong>{w.used_percent!=null&&<progress aria-label={w.label} value={w.used_percent} max={100}/>}<small>{w.resets_at_ms?resetLabel(new Date(w.resets_at_ms)):w.status}</small></div>):<small>{q.status==='unsupported'?uiText('quotaUnsupported'):uiText('noQuotaData')}</small>}</div>}
+ const u=row.usage;if(!u)return null;return <div className="provider-usage"><span title={uiText('calaUsageOnThisDevice')}>{u.total_tokens==null?'—':u.total_tokens.toLocaleString(currentLocale())} {uiText('metricTokens')}{!u.complete&&' · '+uiText('partialLabel')}</span><strong>{u.cost_usd==null?'—':`$${u.cost_usd.toFixed(4)}`}</strong><small>{u.cost_source&&u.cost_source!=='reported'?uiText('estimated'):''}{!u.cost_complete?' · '+uiText('partialCost'):''}</small></div>
 }

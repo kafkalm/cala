@@ -401,21 +401,31 @@
 [data-mobile=true] .settings-navigation h2 {padding:0}
 /* Keep the submit control inside the visible workspace while only the fields scroll. */
 .workspace-app[data-mobile=true] .project-editor.topic-create-dialog {
-  background-color:var(--canvas);backdrop-filter:none;
-  position:absolute;max-height:calc(100% - max(12px,env(safe-area-inset-top)) - max(12px,env(safe-area-inset-bottom)));
-  display:flex;flex-direction:column;overflow:hidden;
+  --topic-top:max(12px,env(safe-area-inset-top),calc((100% - 580px)/4),calc((100% - 760px)/2));
+  --topic-inset:20px;
+  --topic-gap:16px;
+  background-color:var(--canvas);backdrop-filter:none;position:absolute;
+  max-height:calc(100% - var(--topic-top) - var(--bar-bottom));
+  @media(max-width:365px){--topic-inset:16px}
 }
-[data-mobile=true] .topic-create-dialog form {display:flex;flex-direction:column;min-height:0}
-[data-mobile=true] .topic-create-fields {min-height:0;overflow-y:auto;overscroll-behavior:contain}
-[data-mobile=true] .topic-create-dialog :is(.project-sheet-heading,footer) {flex:none}
-[data-mobile=true][data-keyboard-open] .topic-create-fields {padding:4px 16px 0}
-[data-mobile=true][data-keyboard-open] .topic-destination {margin-bottom:6px}
-[data-mobile=true][data-keyboard-open] .topic-destination .choice-picker {display:flex;align-items:center;gap:10px}
-[data-mobile=true][data-keyboard-open] .topic-destination .agent-picker-label {margin:0}
-[data-mobile=true][data-keyboard-open] .topic-intent {height:64px;min-height:64px;padding:8px 12px}
-[data-mobile=true] .topic-create-dialog .project-sheet-heading {padding:14px 20px 6px}
-[data-mobile=true] .topic-create-dialog .sheet-dismiss {width:44px;height:44px;margin:-7px -7px -7px auto}
-[data-mobile=true] .topic-create-dialog footer {margin:0;padding:8px 20px 12px}
+[data-mobile=true] .topic-create-dialog {
+  .project-sheet-heading {padding:18px var(--topic-inset) 6px}
+  .sheet-dismiss {width:44px;height:44px;margin:-7px -7px -7px auto}
+  .topic-create-fields {overscroll-behavior:contain;scroll-padding-block:12px;padding:10px var(--topic-inset) var(--topic-gap)}
+  .topic-destination {margin-bottom:var(--topic-gap)}
+  .topic-destination .choice-picker {display:flex;align-items:center;gap:12px}
+  .topic-destination .agent-picker-label {margin:0}
+  .topic-destination .agent-picker-trigger {flex:1;min-height:44px}
+  .topic-compose-field .topic-intent {height:clamp(56px,8dvh,76px);min-height:56px}
+  .topic-execution {margin-top:var(--topic-gap)}
+  .solo-agent .combined-agent-trigger {min-height:44px}
+  footer {margin:0;padding:12px var(--topic-inset) 16px}
+}
+[data-mobile=true][data-keyboard-open] .topic-create-dialog {
+  --topic-gap:10px;
+  .topic-create-fields {padding-top:4px}
+  .topic-compose-field .topic-intent {height:56px}
+}
 [data-mobile=true] .session-question-option {min-height:44px;align-items:center}
 
 .mobile-working {margin-top:9px;padding:4px 12px}

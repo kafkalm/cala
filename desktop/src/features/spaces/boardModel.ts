@@ -26,6 +26,9 @@ export type Snapshot = {
   topics: {
     git?: TopicGit;
     source_summary?: SourceSummary;
+    prompt?:string;
+    orchestrate?:boolean;
+    races?:import('../topics/RaceFields').Race[];
     id: string;
     project_id: string;
     title: string;

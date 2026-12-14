@@ -1,3 +1,4 @@
+import {uiText} from '../../i18n';
 import {setupAction,type DriverStatus} from '../../api/setup';
 import {InstallProgress,InstallInfo,VersionAction,Latest} from '../../ui/InstallInfo';
 import React,{useEffect,useState} from 'react';
@@ -5,7 +6,7 @@ import {ExternalLink,GitBranch,Layers,RefreshCw} from 'lucide-react';
 import type {WorkspaceApi} from '../topics/AgentPicker';
 
 type GitStatus={installed:boolean;platform:string;version?:string};
-export function DeviceGit({api,hostId,zh}:{api:WorkspaceApi;hostId:string;zh:boolean}){
+export function DeviceGit({api,hostId}:{api:WorkspaceApi;hostId:string;}){
   const [status,setStatus]=useState<GitStatus>(),[error,setError]=useState(''),[busy,setBusy]=useState(true),[revision,setRevision]=useState(0);
   useEffect(()=>{
     let active=true;
@@ -15,22 +16,22 @@ export function DeviceGit({api,hostId,zh}:{api:WorkspaceApi;hostId:string;zh:boo
   },[api,hostId,revision]);
   const platform=status?.platform==='macos'?'mac':status?.platform==='windows'?'windows':status?.platform==='linux'?'linux':'';
   return <section className="settings-section">
-    <h2>{zh?'开发工具':'Developer tools'}</h2>
+    <h2>{uiText('developerTools')}</h2>
     <div className="settings-list"><div className="settings-row device-git-row" aria-busy={busy}>
       <GitBranch size={22} aria-hidden="true"/>
-      <div className="settings-identity"><strong>Git</strong><small role="status">{status?(status.installed?(zh?'已安装 · 新任务使用 Worktree':'Installed · Worktrees for new tasks'):(zh?'未安装 · 任务使用项目目录':'Not installed · Tasks use the project directory')):(error?(zh?'检测失败':'Check failed'):'')}</small></div>
+      <div className="settings-identity"><strong>Git</strong><small role="status">{status?(status.installed?uiText('installedWorktreesForNewTasks'):uiText('notInstalledTasksUseTheProjectDirectory')):(error?uiText('checkFailed'):'')}</small></div>
       <div className="settings-row-actions">
-        {status?.installed?<GitUpdate key={revision} {...{api,hostId,zh}} current={status.version} className="settings-button"/>:status&&<><a className="settings-button" href={'https://git-scm.com/install/'+platform} target="_blank" rel="noreferrer">{zh?'安装指南':'Install guide'}<ExternalLink size={14} aria-hidden="true"/></a><InstallInfo zh={zh}>{zh?'打开此设备对应的 Git 官方安装指南。':'Open the official Git installation guide for this device.'}</InstallInfo></>}
-        <button type="button" className="settings-button" disabled={busy} onClick={()=>setRevision(v=>v+1)}><RefreshCw size={14} aria-hidden="true"/>{busy?(zh?'检测中…':'Checking…'):(zh?'重新检测':'Check again')}</button>
+        {status?.installed?<GitUpdate key={revision} {...{api,hostId}} current={status.version} className="settings-button"/>:status&&<><a className="settings-button" href={'https://git-scm.com/install/'+platform} target="_blank" rel="noreferrer">{uiText('installGuide')}<ExternalLink size={14} aria-hidden="true"/></a><InstallInfo>{uiText('deviceGitInstallGuide')}</InstallInfo></>}
+        <button type="button" className="settings-button" disabled={busy} onClick={()=>setRevision(v=>v+1)}><RefreshCw size={14} aria-hidden="true"/>{busy?uiText('checking'):uiText('checkAgain')}</button>
       </div>
     </div>
-    {!hostId&&window.calaSetup&&<DesktopDriver zh={zh} revision={revision}/>}
+    {!hostId&&window.calaSetup&&<DesktopDriver revision={revision}/>}
     </div>
     {error&&<p className="settings-error" role="alert">{error}</p>}
   </section>;
 }
 
-export function DesktopDriver({zh,revision,setup=false,onInstalled}:{zh:boolean;revision:number;setup?:boolean;onInstalled?:()=>void}){
+export function DesktopDriver({revision,setup=false,onInstalled}:{revision:number;setup?:boolean;onInstalled?:()=>void}){
   const [driver,setDriver]=useState<DriverStatus>(),[error,setError]=useState(''),[stage,setStage]=useState('');
   const [retry,setRetry]=useState(0);
   useEffect(()=>{
@@ -50,7 +51,7 @@ export function DesktopDriver({zh,revision,setup=false,onInstalled}:{zh:boolean;
     try{
       await setupAction('install-driver');
       const result=await window.calaSetup!('driver-status');
-      if(!result?.installed||result.available)throw Error(zh?'未检测到目标版本':'Target version not detected');
+      if(!result?.installed||result.available)throw Error(uiText('targetVersionNotDetected'));
       setDriver(result);onInstalled?.();
     }catch(e){setError(String(e))}
     finally{setStage('')}
@@ -61,13 +62,13 @@ export function DesktopDriver({zh,revision,setup=false,onInstalled}:{zh:boolean;
     <div className={setup?'setup-row setup-tool':'settings-row device-git-row'}>
       {setup&&<span className="setup-check-slot"/>}
       <span className="setup-tool-icon"><Layers size={22} aria-hidden="true"/></span>
-      <div className={setup?'setup-name':'settings-identity'}><strong>cua-driver</strong><small>{zh?'桌面操作':'Desktop control'}</small></div>
+      <div className={setup?'setup-name':'settings-identity'}><strong>cua-driver</strong><small>{uiText('desktopControl')}</small></div>
       <span className="agent-version-changes">{driver?.current}{driver?.available&&' → '+driver.target}</span>
       <div className="install-actions">
-        {stage==='checking'?<small>{zh?'检测中…':'Checking…'}</small>:stage?<InstallProgress stage={stage} zh={zh}/>:!driver?<button className={button} onClick={()=>setRetry(n=>n+1)}>{zh?'重试检测':'Retry check'}</button>
-        :driver.installed&&!driver.available?<Latest zh={zh}/>
-        :<><button className={button} onClick={install}>{driver.installed?(zh?'更新':'Update'):(zh?'安装':'Install')}</button>
-          <InstallInfo zh={zh} label={zh?'cua-driver 说明':'cua-driver details'}>{zh?'运行官方安装程序，安装 ':'Run the official installer for '}cua-driver {driver.target}</InstallInfo></>}
+        {stage==='checking'?<small>{uiText('checking')}</small>:stage?<InstallProgress stage={stage}/>:!driver?<button className={button} onClick={()=>setRetry(n=>n+1)}>{uiText('retryCheck')}</button>
+        :driver.installed&&!driver.available?<Latest/>
+        :<><button className={button} onClick={install}>{driver.installed?uiText('update'):uiText('install')}</button>
+          <InstallInfo label={uiText('cuaDriverDetails')}>{uiText('runTheOfficialInstallerFor')}cua-driver {driver.target}</InstallInfo></>}
       </div>
     </div>
     {error&&<p className="settings-error" role="alert">{error}</p>}
@@ -75,7 +76,7 @@ export function DesktopDriver({zh,revision,setup=false,onInstalled}:{zh:boolean;
 }
 
 type GitPlan={supported?:boolean;current?:string;latest?:string;command?:string;operation?:{status:string;error?:string}};
-export function GitUpdate({api,hostId='',zh,current,className}:{api:WorkspaceApi;hostId?:string;zh:boolean;current?:string;className:string}){
+export function GitUpdate({api,hostId='',current,className}:{api:WorkspaceApi;hostId?:string;current?:string;className:string}){
   const [plan,setPlan]=useState<GitPlan>(),[error,setError]=useState(''),[revision,setRevision]=useState(0);
   useEffect(()=>{
     let active=true,timer:ReturnType<typeof setTimeout>;
@@ -95,10 +96,10 @@ export function GitUpdate({api,hostId='',zh,current,className}:{api:WorkspaceApi
     try{await api('updateGit',{hostId});setRevision(n=>n+1)}
     catch(e){setError(String(e))}
   }
-  if(error)return <span className="install-actions"><button className={className} title={error} onClick={()=>{setError('');setPlan(undefined);setRevision(n=>n+1)}}>{zh?'重试检测':'Retry check'}</button></span>;
+  if(error)return <span className="install-actions"><button className={className} title={error} onClick={()=>{setError('');setPlan(undefined);setRevision(n=>n+1)}}>{uiText('retryCheck')}</button></span>;
   if(plan?.supported===false)return <span className="agent-version-changes">{current}</span>;
   return <>
-    <VersionAction {...{zh,className}} current={plan?.current||current} latest={plan?.latest} command={plan?.command} checking={!plan} stage={plan?.operation?.status==='running'?'updating':undefined} onUpdate={update}/>
+    <VersionAction {...{className}} current={plan?.current||current} latest={plan?.latest} command={plan?.command} checking={!plan} stage={plan?.operation?.status==='running'?'updating':undefined} onUpdate={update}/>
     {plan?.operation?.error&&<small className="settings-error" role="alert">{plan.operation.error}</small>}
   </>;
 }

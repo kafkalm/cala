@@ -1,3 +1,4 @@
+import {uiText} from '../../i18n';
 import React,{useEffect,useMemo,useRef,useState} from 'react';
 import {ChevronDown,ChevronRight,FileDiff,Folder,FolderOpen,SquareDot,SquareMinus,SquarePlus} from 'lucide-react';
 import type {WorkspaceApi} from '../topics/AgentPicker';
@@ -20,8 +21,8 @@ function group(entries:Change[]) {
   return root;
 }
 
-type Props={api:WorkspaceApi;taskId:string;zh:boolean;visible:boolean;revision:string;selected?:string;open:(path:string)=>void};
-export function SessionChanges({api,taskId,zh,visible,revision,selected,open}:Props){
+type Props={api:WorkspaceApi;taskId:string;visible:boolean;revision:string;selected?:string;open:(path:string)=>void};
+export function SessionChanges({api,taskId,visible,revision,selected,open}:Props){
   const [entries,setEntries]=useState<Change[]>();
   const [error,setError]=useState('');
   const [closed,setClosed]=useState(new Set<string>());
@@ -56,8 +57,8 @@ export function SessionChanges({api,taskId,zh,visible,revision,selected,open}:Pr
     return visibleRows;
   },[tree,closed]);
   const list=useVirtualizer({count:rows.length,getScrollElement:()=>scroll.current,estimateSize:()=>24,overscan:8});
-  return <section className="session-changes" aria-label={zh?'改动文件':'Changed files'}>
-    <header><FileDiff size={14}/><strong>{zh?'改动文件':'Changed files'}</strong>{entries&&<small>{entries.length}</small>}</header>
+  return <section className="session-changes" aria-label={uiText('changedFiles')}>
+    <header><FileDiff size={14}/><strong>{uiText('changedFiles')}</strong>{entries&&<small>{entries.length}</small>}</header>
     <div className="changes-scroll" ref={scroll}>{error&&<p role="alert">{error}</p>}<div style={{height:list.getTotalSize(),position:'relative'}}>
       {list.getVirtualItems().map(item=>{
         const {path,label,depth,file}=rows[item.index];
@@ -72,11 +73,11 @@ export function SessionChanges({api,taskId,zh,visible,revision,selected,open}:Pr
         return <button key={path} className="change-file" style={style} data-selected={selected===path} title={path} onClick={()=>open(path)}>
           <Icon className="change-status" data-status={file.status} aria-label={file.status}/>
           <span className="change-name">{label}</span>
-          {file.added!==null && file.removed!==null ? <span className="change-counts"><b>+{file.added}</b><b>−{file.removed}</b></span> : <small>{file.oversized?(zh?'大文件':'Large file'):(zh?'二进制':'Binary')}</small>}
+          {file.added!==null && file.removed!==null ? <span className="change-counts"><b>+{file.added}</b><b>−{file.removed}</b></span> : <small>{file.oversized?uiText('largeFile'):uiText('binary')}</small>}
         </button>;
       })}
       </div>
-      {!entries?.length&&!error&&<p role="status">{entries?(zh?'暂无改动':'No changes'):(zh?'加载中…':'Loading…')}</p>}
+      {!entries?.length&&!error&&<p role="status">{entries?uiText('noChanges'):uiText('loading')}</p>}
     </div>
   </section>;
 }

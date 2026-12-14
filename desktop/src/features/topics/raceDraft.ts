@@ -1,0 +1,39 @@
+import type {AgentSelection} from './AgentPicker';
+import type {SessionTask,SessionChoice} from '../session/transcript';
+import {workspaceRef} from '../../api/workspaceSnapshot';
+
+export type RaceKind='individual'|'team'|'worker';
+export type RaceEntry={agent:AgentSelection;worker:AgentSelection};
+export type Race={id:string;kind:RaceKind;roots:string[];decision:string|null;commander:string|null;automatic:boolean};
+
+export function entryLabel(index:number):string{
+ const prefix=index<26?'':entryLabel(Math.floor(index/26)-1);
+ return prefix+String.fromCharCode(65+index%26);
+}
+
+export function entriesFor(agent:AgentSelection,lead:AgentSelection|null,installed:string[]):RaceEntry[]{
+  const first=lead??agent;
+  const other=installed.find(id=>id!==first.agent);
+  return [{agent:first,worker:agent},{agent:other?{agent:other}:first,worker:agent}];
+}
+
+function selection(config?:SessionChoice):AgentSelection|undefined{
+  if(!config)return;
+  return {agent:config.agent,model:config.model??undefined,provider_id:config.provider_id??undefined,
+    permission_mode:config.permission_mode,reasoning_effort:config.reasoning_effort??undefined};
+}
+
+// A later round can change the execution mode without changing the original Topic.
+export function raceDefaults(tasks:SessionTask[],races:Race[],orchestrate=false,commander?:string){
+  const adopted=races.findLast(r=>!r.commander&&r.decision&&r.decision!=='original');
+  const id=commander??adopted?.decision;
+  const root=id?tasks.find(t=>workspaceRef(t.id).id===id):tasks.find(t=>t.orchestrate)??tasks.at(-1);
+  const lead=root?.orchestrate?root:undefined;
+  const leadId=lead&&workspaceRef(lead.id).id;
+  const worker=leadId?tasks.find(t=>!t.orchestrate&&t.orchestration_id===leadId):root;
+  return {
+    orchestrate:adopted?adopted.kind==='team':orchestrate||!!lead,
+    agent:selection(lead?.worker_config??worker?.session.effective_config??worker?.session),
+    lead:selection(lead?.session.effective_config??lead?.session),
+  };
+}

@@ -1,3 +1,4 @@
+import {uiText} from '../../i18n';
 import {scopedKey} from '../../api/mobileCache';
 import {newId} from '../../ui/newId';
 import React,{createContext,useContext,useEffect,useRef,useState} from 'react';
@@ -12,7 +13,7 @@ export const useSessionQueue=()=>useContext(Context);
 export function SessionMessaging({api,children}:{api:WorkspaceApi;children:React.ReactNode}){
   const queueKey=() => scopedKey('cala.session.queue.'+'host');
   const key=queueKey(),ref=useRef(api);ref.current=api;
-  const [messages,setMessages]=useState<QueuedMessage[]>(()=>{const saved:QueuedMessage[]=JSON.parse(localStorage.getItem(key)||'[]');return saved.map(m=>m.state==='sending'?{...m,state:'paused',error:'Delivery unknown'}:m)});
+  const [messages,setMessages]=useState<QueuedMessage[]>(()=>{const saved:QueuedMessage[]=JSON.parse(localStorage.getItem(key)||'[]');return saved.map(m=>m.state==='sending'?{...m,state:'paused',error:uiText('deliveryUnknown')}:m)});
   const current=useRef(messages);current.current=messages;
   function change(fn:(list:QueuedMessage[])=>QueuedMessage[]){if(key!==queueKey())return;const next=fn(current.current);current.current=next;localStorage.setItem(key,JSON.stringify(next));setMessages(next)}
   useEffect(()=>{let cancelled=false,timer:ReturnType<typeof setTimeout>;

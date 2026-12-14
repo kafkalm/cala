@@ -1,9 +1,10 @@
+import {uiText} from '../../i18n';
 import React,{useEffect,useState} from 'react';
 import {Switch} from '@base-ui/react/switch';
 import type {WorkspaceApi} from '../topics/AgentPicker';
 
 type Settings={root:string|null;default_root:string;fetch_before_create:boolean};
-export function WorktreeSettings({api,hostId,zh}:{api:WorkspaceApi;hostId:string;zh:boolean}){
+export function WorktreeSettings({api,hostId}:{api:WorkspaceApi;hostId:string;}){
   const [settings,setSettings]=useState<Settings>();
   const [root,setRoot]=useState('');
   const [error,setError]=useState('');
@@ -26,29 +27,29 @@ export function WorktreeSettings({api,hostId,zh}:{api:WorkspaceApi;hostId:string
       setSettings(value);
       if('root' in change)setRoot(value.root??'');
     }catch(e){
-      setError(String(e).includes('Expected an absolute path')?(zh?'请输入绝对路径':'Enter an absolute path'):String(e));
+      setError(String(e).includes(uiText('expectedAnAbsolutePath'))?uiText('enterAnAbsolutePath'):String(e));
     }finally{setSaving(undefined)}
   }
   const original=settings?.root??'';
-  const label=zh?'创建前 Fetch':'Fetch before creating worktrees';
+  const label=uiText('fetchBeforeCreatingWorktrees');
   return <section className="settings-section worktree-settings">
-    <h2>Worktrees</h2>
+    <h2>{uiText('worktreeLabel')}</h2>
     {settings?<div className="settings-list">
       <form className="settings-row" onSubmit={e=>{e.preventDefault();if(!saving&&root!==original)void save({root})}}>
-        <label htmlFor="worktree-root">{zh?'Worktree 根目录':'Worktree root'}</label>
+        <label htmlFor="worktree-root">{uiText('worktreeRoot')}</label>
         <div className="settings-field">
           <input id="worktree-root" value={root} placeholder={settings.default_root} title={root||settings.default_root}
             spellCheck={false} readOnly={!!saving} onChange={e=>{setRoot(e.target.value);setError('')}}
             onKeyDown={e=>{if(e.key==='Escape'&&!saving&&root!==original){e.stopPropagation();setRoot(original);setError('')}}}/>
         </div>
-        {root!==original&&<button className="settings-button settings-primary" disabled={!!saving}>{saving==='root'?(zh?'保存中…':'Saving…'):(zh?'保存':'Save')}</button>}
+        {root!==original&&<button className="settings-button settings-primary" disabled={!!saving}>{saving==='root'?uiText('saving'):uiText('save')}</button>}
       </form>
       <label className="settings-row"><span>{label}</span>
         <Switch.Root className="topic-switch" aria-label={label} disabled={!!saving}
           checked={saving==='fetch'?!settings.fetch_before_create:settings.fetch_before_create}
           onCheckedChange={fetch_before_create=>void save({fetch_before_create})}><Switch.Thumb/></Switch.Root>
       </label>
-    </div>:error?<button className="settings-button" onClick={()=>setRetry(n=>n+1)}>{zh?'重试':'Retry'}</button>:<span role="status">{zh?'加载中…':'Loading…'}</span>}
+    </div>:error?<button className="settings-button" onClick={()=>setRetry(n=>n+1)}>{uiText('retry')}</button>:<span role="status">{uiText('loading')}</span>}
     {error&&<p className="settings-error" role="alert">{error}</p>}
   </section>;
 }

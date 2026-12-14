@@ -1,3 +1,4 @@
+import {uiText} from '../../i18n';
 import React, { useRef, useState } from 'react';
 import { X } from 'lucide-react';
 import type { Appearance } from '../../useAppearance';
@@ -134,7 +135,6 @@ export function WorkspaceEditor({
               <CreationAttachments
                 files={creationAttachments.files}
                 onChange={creationAttachments.setFiles}
-                zh={appearance.locale === 'zh-CN'}
                 disabled={busy}
               />
               <div className="topic-execution">
@@ -143,7 +143,6 @@ export function WorkspaceEditor({
                   onChange={setTaskAgent}
                   api={host}
                   hostId={executionHost}
-                  locale={appearance.locale}
                   disabled={busy}
                 />
               </div>
@@ -158,12 +157,8 @@ export function WorkspaceEditor({
           <button className="settings-primary" disabled={busy || !input.trim()}>
             {busy
               ? creatingStage === 'upload'
-                ? appearance.locale === 'zh-CN'
-                  ? '上传附件…'
-                  : 'Uploading…'
-                : appearance.locale === 'zh-CN'
-                  ? '创建中…'
-                  : 'Creating…'
+                ? uiText('uploading')
+                : uiText('creating')
               : t('createSpaceItem')}
           </button>
         </footer>

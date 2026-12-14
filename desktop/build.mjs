@@ -7,6 +7,7 @@ const speechBundle=await build({entryPoints:['src/features/session/speechWorker.
 const diagramBundle=await build({entryPoints:['src/features/session/mermaidRuntime.ts'],bundle:true,minify:true,format:'iife',globalName:'CalaMermaid',write:false,define:{'process.env.NODE_ENV':'"production"'}});
 
 const bundle = await build({
+  charset: 'utf8',
   stdin: {
     contents: "import React from 'react'; import {createRoot} from 'react-dom/client'; import App from './src/App'; createRoot(document.getElementById('root')).render(React.createElement(App));",
     resolveDir: process.cwd()
@@ -27,7 +28,7 @@ const sheets = [
   'features/settings/settings', 'features/projects/projectNavigation', 'features/projects/radar', 'features/projects/project-settings',
   'features/topics/topicExecutionCard', 'features/spaces/mobile', 'features/navigation/goTo',
   'quiet-tide', 'features/topics/approval', 'features/monitor/tokenStatistics',
-  'features/topics/topicSources', 'features/setup/setup', 'ui/language-map', 'features/monitor/workspaceMonitor', 'features/spaces/ios',
+  'features/topics/topicSources', 'features/topics/race', 'features/setup/setup', 'ui/language-map', 'features/monitor/workspaceMonitor', 'features/spaces/ios',
 ];
 const workspaceCss = (await Promise.all(sheets.map(name=>readFile('src/'+name+'.css','utf8')))).join('\n');
 const cove = '../docs/design/proposals/startup-guide/cove-styles';

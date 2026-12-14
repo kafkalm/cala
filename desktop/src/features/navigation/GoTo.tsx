@@ -1,3 +1,4 @@
+import {uiText} from '../../i18n';
 import React,{useEffect,useId,useLayoutEffect,useMemo,useRef,useState} from 'react';
 import {Search,Folder,Diamond,Layers,ArrowUpRight,Plus,Settings2,X,CornerDownLeft,LoaderCircle} from 'lucide-react';
 import {Popover} from '@base-ui/react/popover';
@@ -9,11 +10,11 @@ export type Destination={id:string;kind:'project'|'topic'|'task';title:string;pr
 type Props={
   compact?:boolean; expanded?:boolean; initialProject?:string; onExpand?:()=>void;
   space:{id:string;name:string}; projects:{id:string;name:string}[]; items:Destination[];
-  zh:boolean; close:()=>void; open:(item:Destination)=>void; create:(query:string,project:string)=>void;
+   close:()=>void; open:(item:Destination)=>void; create:(query:string,project:string)=>void;
   start?:(query:string,project:string)=>Promise<void>; settings:()=>void; unavailable:boolean;
 };
 
-export function GoTo({compact=false,expanded=compact,initialProject='ALL',onExpand,space,projects,items,zh,close,open,create,start,settings,unavailable}:Props){
+export function GoTo({compact=false,expanded=compact,initialProject='ALL',onExpand,space,projects,items,close,open,create,start,settings,unavailable}:Props){
   const [query,setQuery]=useState(''),[project,setProject]=useState(initialProject),[kind,setKind]=useState('all'),[activeKey,setActiveKey]=useState('');
   const [busy,setBusy]=useState(false),[error,setError]=useState('');
   const starting=useRef(false),compositionEnd=useRef(-Infinity);
@@ -31,13 +32,13 @@ export function GoTo({compact=false,expanded=compact,initialProject='ALL',onExpa
     return filtered.filter(item=>item.title.toLocaleLowerCase().includes(term)).sort((a,b)=>
       rank(a.title)-rank(b.title)||Number(b.projectId===project)-Number(a.projectId===project)||a.title.localeCompare(b.title));
   },[expanded,command,items,project,kind,term,recent,compact]);
-  const actions=[{label:zh?'新建 Topic':'New Topic',run:()=>openForm('')},{label:zh?'设置':'Settings',run:openSettings}].filter(a=>!term||a.label.toLocaleLowerCase().includes(term));
+  const actions=[{label:uiText('newTopic'),run:()=>openForm('')},{label:uiText('settings'),run:openSettings}].filter(a=>!term||a.label.toLocaleLowerCase().includes(term));
   const quick=Boolean(!compact&&start&&!command&&term);
   const quickIndex=results[0]?.title.toLocaleLowerCase()===term?results.length:0;
   const destination=projects.find(p=>p.id===project);
-  const quickLabel=busy?(zh?'正在创建 Topic…':'Creating Topic…'):destination
-    ?(zh?'创建 Topic':'Create Topic'):(zh?'选择项目以创建 Topic':'Choose a project to create a Topic');
-  const quickDetail=destination&&!busy?(quickIndex>0?'“'+text+'”':(zh?'于 ':'in ')+destination.name):'';
+  const quickLabel=busy?uiText('creatingTopic'):destination
+    ?uiText('createTopic'):uiText('chooseAProjectToCreateATopic');
+  const quickDetail=destination&&!busy?(quickIndex>0?'“'+text+'”':uiText('in')+destination.name):'';
   const count=command?actions.length:results.length+Number(quick);
   const optionKeys=command?actions.map(action=>action.label):results.map(key);
   if(quick)optionKeys.splice(quickIndex,0,'quick');
@@ -87,9 +88,9 @@ export function GoTo({compact=false,expanded=compact,initialProject='ALL',onExpa
     }else if(e.key==='Enter'){e.preventDefault();if(!e.repeat)activate()}
   }
 
-  const names=zh?{all:'全部',project:'项目',topic:'Topic',task:'Task'}:{all:'All',project:'Projects',topic:'Topics',task:'Tasks'};
-  const status=(s?:string)=>s==='archived'?(zh?'已归档':'Archived'):s==='queued'?(zh?'待运行':'Ready'):['completed','done'].includes(s||'')?(zh?'已完成':'Done'):['needs_you','needs_input','waiting_for_approval','failed','interrupted'].includes(s||'')?(zh?'需要你':'Needs You'):(zh?'工作中':'Working');
-  const label=compact?(zh?'前往…':'Go to…'):(zh?'前往或开始任务…':'Go to or start work…');
+  const names={all:uiText('all'),project:uiText('projects'),topic:uiText('topics'),task:uiText('tasks')};
+  const status=(s?:string)=>s==='archived'?uiText('archived'):s==='queued'?uiText('ready'):['completed','done'].includes(s||'')?uiText('boardDone'):['needs_you','needs_input','waiting_for_approval','failed','interrupted'].includes(s||'')?uiText('boardNeedsYou'):uiText('boardWorking');
+  const label=compact?uiText('commandSearch'):uiText('goToOrStartWork');
   const input=<input ref={inputRef} onCompositionEnd={e=>{compositionEnd.current=e.timeStamp}} autoFocus={compact} role="combobox"
     aria-label={label} aria-expanded={expanded} aria-controls={expanded?id:undefined} aria-autocomplete="list"
     aria-activedescendant={expanded&&count?id+'-'+active:undefined} aria-describedby={expanded&&error?id+'-error':undefined}
@@ -99,31 +100,31 @@ export function GoTo({compact=false,expanded=compact,initialProject='ALL',onExpa
     {busy?<LoaderCircle className="status-spin" size={17}/>:<Plus size={17}/>}<span className="goto-action-copy"><strong>{quickLabel}</strong>{quickDetail&&<small title={quickDetail}>{quickDetail}</small>}</span><CornerDownLeft size={15} className="goto-enter"/>
   </button>;
   const panel=expanded&&<div className="goto-body">
-    <div className="goto-scope"><span><Layers size={14}/><span>{space.name}</span></span>{!compact&&<i aria-hidden="true">/</i>}<div ref={projectControl} className="goto-project-control"><ChoicePicker triggerStyle={compact?'capsule':undefined} label={zh?'项目':'Project'} hideLabel value={project} disabled={busy} finalFocus={compact?undefined:inputRef}
+    <div className="goto-scope"><span><Layers size={14}/><span>{space.name}</span></span>{!compact&&<i aria-hidden="true">/</i>}<div ref={projectControl} className="goto-project-control"><ChoicePicker triggerStyle={compact?'capsule':undefined} label={uiText('project')} hideLabel value={project} disabled={busy} finalFocus={compact?undefined:inputRef}
       onChange={value=>{setProject(value);setActiveKey('');setError('')}}
-      items={[{value:'ALL',label:zh?'全部项目':'All projects'},...projects.map(p=>({value:p.id,label:p.name}))]}/></div>
-      {compact&&<button className="duo-close" aria-label={zh?'关闭':'Close'} onClick={close}><X size={18}/></button>}</div>
-    {!compact&&!command&&!quick&&<div className="goto-filters" aria-label={zh?'类型':'Type'}>{Object.entries(names).map(([value,label])=><button key={value} aria-pressed={kind===value} onClick={()=>{setKind(value);setActiveKey('');inputRef.current?.focus()}}>{label}</button>)}</div>}
-    <div className="goto-results" id={id} role="listbox" aria-label={zh?'结果':'Results'} aria-busy={busy}>
+      items={[{value:'ALL',label:uiText('allProjects')},...projects.map(p=>({value:p.id,label:p.name}))]}/></div>
+      {compact&&<button className="duo-close" aria-label={uiText('dismissProject')} onClick={close}><X size={18}/></button>}</div>
+    {!compact&&!command&&!quick&&<div className="goto-filters" aria-label={uiText('type')}>{Object.entries(names).map(([value,label])=><button key={value} aria-pressed={kind===value} onClick={()=>{setKind(value);setActiveKey('');inputRef.current?.focus()}}>{label}</button>)}</div>}
+    <div className="goto-results" id={id} role="listbox" aria-label={uiText('results')} aria-busy={busy}>
       {quickIndex===0&&quickOption}
-      {(compact||!term)&&(!quick||results.length>0)&&<p role="presentation" className="goto-section">{command?(zh?'操作':'Actions'):term?(zh?'结果':'Results'):(zh?'最近访问':'Recent')}</p>}
+      {(compact||!term)&&(!quick||results.length>0)&&<p role="presentation" className="goto-section">{command?uiText('actions'):term?uiText('results'):uiText('recent')}</p>}
       {command?actions.map((a,i)=><button type="button" tabIndex={-1} role="option" aria-selected={active===i} id={id+'-'+i} key={a.label} className="goto-result" onMouseDown={e=>e.preventDefault()} onClick={a.run}><ArrowUpRight size={18}/><strong>{a.label}</strong><CornerDownLeft className="goto-enter" size={15}/></button>):results.map((item,i)=>{
         const Icon=item.kind==='project'?Folder:item.kind==='topic'?(compact?Layers:Diamond):ArrowUpRight;
         const position=i+Number(quick&&i>=quickIndex);
         return <button type="button" tabIndex={-1} role="option" aria-selected={active===position} id={id+'-'+position} key={key(item)} className="goto-result" title={[item.title,item.context,item.status&&status(item.status)].filter(Boolean).join(' · ')} onMouseDown={e=>e.preventDefault()} onClick={()=>{if(!starting.current)choose(item)}}>
-          <Icon size={18}/><span className="goto-copy"><strong title={item.title}>{item.title}</strong>{(compact||item.kind!=='project'&&item.projectId!==project)&&<small>{compact&&names[item.kind]+' · '}{item.context}</small>}</span>{!compact&&<small className="goto-type">{item.kind==='project'?(zh?'项目':'Project'):item.kind==='task'?'Task':'Topic'}</small>}{compact&&item.status&&<span className="goto-status" data-state={item.archived?'archived':status(item.status)===(zh?'已完成':'Done')?'done':status(item.status)===(zh?'需要你':'Needs You')?'attention':'working'}>{status(item.archived?'archived':item.status)}</span>}<CornerDownLeft className="goto-enter" size={15}/>
+          <Icon size={18}/><span className="goto-copy"><strong title={item.title}>{item.title}</strong>{(compact||item.kind!=='project'&&item.projectId!==project)&&<small>{compact&&names[item.kind]+' · '}{item.context}</small>}</span>{!compact&&<small className="goto-type">{item.kind==='project'?uiText('project'):item.kind==='task'?uiText('taskLabel'):uiText('topicLabel')}</small>}{compact&&item.status&&<span className="goto-status" data-state={item.archived?'archived':status(item.status)===uiText('boardDone')?'done':status(item.status)===uiText('boardNeedsYou')?'attention':'working'}>{status(item.archived?'archived':item.status)}</span>}<CornerDownLeft className="goto-enter" size={15}/>
         </button>;
       })}
       {quickIndex>0&&quickOption}
-      {!quick&&!(command?actions:results).length&&<p role="presentation" className="goto-empty">{term?(zh?'没有找到结果':'No results'):(zh?'暂无最近访问':'No recent visits')}</p>}
+      {!quick&&!(command?actions:results).length&&<p role="presentation" className="goto-empty">{term?uiText('noResults'):uiText('noRecentVisits')}</p>}
     </div>
     {error&&<p id={id+'-error'} className="goto-error" role="alert">{error}</p>}
-    {unavailable&&<p className="goto-cache" role="status">{zh?'部分设备离线 · 搜索缓存内容':'Some devices unavailable · Cached results'}</p>}
-    {!command&&<footer className="goto-footer"><button disabled={busy} onMouseDown={e=>e.preventDefault()} onClick={()=>openForm(query)}>{compact&&<Plus size={16}/>} {compact?(zh?'新建 Topic':'New Topic'):(zh?'创建选项…':'Create options…')}{compact&&query.trim()&&<span className="duo-query">「{query.trim()}」</span>}</button>{!compact&&<button disabled={busy} onClick={openSettings} aria-label={zh?'设置':'Settings'} title={zh?'设置':'Settings'}><Settings2 size={16}/></button>}</footer>}
+    {unavailable&&<p className="goto-cache" role="status">{uiText('someDevicesUnavailableCachedResults')}</p>}
+    {!command&&<footer className="goto-footer"><button disabled={busy} onMouseDown={e=>e.preventDefault()} onClick={()=>openForm(query)}>{compact&&<Plus size={16}/>} {compact?uiText('newTopic'):uiText('createOptions')}{compact&&query.trim()&&<span className="duo-query">「{query.trim()}」</span>}</button>{!compact&&<button disabled={busy} onClick={openSettings} aria-label={uiText('settings')} title={uiText('settings')}><Settings2 size={16}/></button>}</footer>}
   </div>;
 
   if(compact)return <Modal className="goto-dialog duo-goto" aria-label={label} onClose={close}>
-    <div className="goto-search"><Search size={19}/>{input}{query&&<button aria-label={zh?'清空':'Clear'} onMouseDown={e=>e.preventDefault()} onClick={()=>updateQuery('')}><X size={16}/></button>}</div>
+    <div className="goto-search"><Search size={19}/>{input}{query&&<button aria-label={uiText('clear')} onMouseDown={e=>e.preventDefault()} onClick={()=>updateQuery('')}><X size={16}/></button>}</div>
     {panel}
   </Modal>;
 
@@ -138,7 +139,7 @@ export function GoTo({compact=false,expanded=compact,initialProject='ALL',onExpa
     </label>
     {expanded&&<Popover.Portal container={anchor.current?.closest<HTMLElement>('.workspace-app')}>
       <Popover.Positioner anchor={anchor} side="bottom" align="start" sideOffset={4} className="goto-positioner">
-        <Popover.Popup className="goto-desktop-panel" aria-label={zh?'工作区命令':'Workspace commands'} initialFocus={false} finalFocus={false}>{panel}</Popover.Popup>
+        <Popover.Popup className="goto-desktop-panel" aria-label={uiText('workspaceCommands')} initialFocus={false} finalFocus={false}>{panel}</Popover.Popup>
       </Popover.Positioner>
     </Popover.Portal>}
   </Popover.Root>;

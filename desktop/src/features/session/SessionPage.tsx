@@ -1,5 +1,6 @@
 import {GitStatus} from '../monitor/MergeQueue';
 import type {TopicGit} from '../spaces/boardModel';
+import {uiText} from '../../i18n';
 import {capturePosition,rememberPosition,restorePosition,savedPosition,type ReadingPosition} from '../../api/mobileReadingPosition';
 import {mobileHistory,scopedKey,readWorkspace,saveWorkspace} from '../../api/mobileCache';
 import {mobileHostPage,nativeMobile} from '../../api/mobileHost';
@@ -21,8 +22,8 @@ import {sessionMotion} from '../../ui/sessionMotion';
 import {responseReceipt,transcript,type SessionTask,type SessionEvent,type ChatEntry} from './transcript';
 
 type RequestRow={request:SessionRequestData;pending:boolean;receipt?:ChatEntry};
-interface Props {visible:boolean;sources?:React.ReactNode;cachedAttention?:string;navigation?:React.ReactNode;compact?:boolean;openVoiceSettings:()=>void;delegations?:React.ReactNode;hostId?:string;attentionVisit?:number;attentionRequest?:string; readingPositions:Map<string,ReadingPosition>; appearance:Appearance; topic:{id:string;title:string;git?:TopicGit}; project:string; task:SessionTask; api:<T>(op:string,args?:unknown)=>Promise<T>; refresh:()=>Promise<void>; close:()=>void}
-export function SessionPage({visible,sources,navigation,compact,cachedAttention,openVoiceSettings,appearance,topic,project,task,api,refresh,close,delegations,attentionVisit=0,attentionRequest,hostId='',readingPositions}:Props){
+interface Props {visible:boolean;raceAction?:React.ReactNode;sources?:React.ReactNode;cachedAttention?:string;navigation?:React.ReactNode;compact?:boolean;openVoiceSettings:()=>void;delegations?:React.ReactNode;hostId?:string;attentionVisit?:number;attentionRequest?:string; readingPositions:Map<string,ReadingPosition>; appearance:Appearance; topic:{id:string;title:string;git?:TopicGit}; project:string; task:SessionTask; api:<T>(op:string,args?:unknown)=>Promise<T>; refresh:()=>Promise<void>; close:()=>void}
+export function SessionPage({visible,raceAction,sources,navigation,compact,cachedAttention,openVoiceSettings,appearance,topic,project,task,api,refresh,close,delegations,attentionVisit=0,attentionRequest,hostId='',readingPositions}:Props){
   const {t}=appearance;
   const [sendMode]=useSendMode(),queue=useSessionQueue();
   const queued=queue.messages.filter(m=>m.task===task.id&&m.hostId===hostId);
@@ -44,7 +45,7 @@ export function SessionPage({visible,sources,navigation,compact,cachedAttention,
   function attach(files:FileList|null){
     if(!files)return;const next=Array.from(files);
     const retained=attachments.filter(item=>item.id||item.file||!next.some(file=>file.name===item.name));
-    if(retained.length+next.length>8||next.some(f=>f.size>8*1024*1024)){setError(appearance.locale==='zh-CN'?'最多 8 个附件，每个不超过 8 MiB。':'Up to 8 attachments, 8 MiB each.');return}
+    if(retained.length+next.length>8||next.some(f=>f.size>8*1024*1024)){setError(uiText('upTo8Attachments8MiBEach'));return}
     setError('');setAttachments([...retained,...next.map(file=>({name:file.name,file}))]);
   }
   const resizeReading=useRef<ReadingPosition>(undefined);
@@ -86,7 +87,7 @@ export function SessionPage({visible,sources,navigation,compact,cachedAttention,
       resizeSession(()=>{if(request!==openRequest.current)return;setArtifact({...value});setExpanded(true);setToolsOpen(true)});
     }catch(e){if(request===openRequest.current)onError(String(e))}
   }
-  const contentProps={zh:appearance.locale==='zh-CN',open:openArtifact,loadFile};
+  const contentProps={open:openArtifact,loadFile};
   const [split,setSplit]=useState(compact?58:34),[dragging,setDragging]=useState(false);
   const splitArea=useRef<HTMLDivElement>(null);
   const dragStart=useRef({x:0,split:42});
@@ -118,7 +119,7 @@ export function SessionPage({visible,sources,navigation,compact,cachedAttention,
   }
   const [drafts,setDrafts]=useState<Record<string,string>>({});
   const draft=drafts[draftKey] ?? localStorage.getItem(draftKey) ?? '';
-  function setDraft(value:string){setDrafts(old=>({...old,[draftKey]:value}));try{if(value)localStorage.setItem(draftKey,value);else localStorage.removeItem(draftKey)}catch{setError('草稿未能保存到本机')}}
+  function setDraft(value:string){setDrafts(old=>({...old,[draftKey]:value}));try{if(value)localStorage.setItem(draftKey,value);else localStorage.removeItem(draftKey)}catch{setError(uiText('draftSaveFailed'))}}
   const page=useRef<HTMLElement>(null),scroller=useRef<HTMLDivElement>(null),stick=useRef(true),composer=useRef<HTMLTextAreaElement>(null);
   const compositionEnd=useRef(-Infinity);
   const [hasEarlier,setHasEarlier]=useState(false);
@@ -176,7 +177,7 @@ export function SessionPage({visible,sources,navigation,compact,cachedAttention,
   const activeAgent=task.session.agent;
   const action=running?(sendMode==='queue'||!canSteer?'queue':'steer'):'reply';
   const SendIcon=compact||action==='reply'?ArrowUp:action==='steer'?CornerUpRight:ListPlus;
-  const sendLabel=action==='steer'?'Steer':action==='queue'?'Queue':t('chatSend');
+  const sendLabel=action==='steer'?uiText('steerAction'):action==='queue'?uiText('queue'):t('chatSend');
   useLayoutEffect(()=>{
     if(!visible)return;
     const previous=document.activeElement as HTMLElement;
@@ -229,7 +230,7 @@ export function SessionPage({visible,sources,navigation,compact,cachedAttention,
       else if(action==='steer'){
         const current=await api<SessionTask>('getTask',{id:task.id});
         if(!samePairing())return;
-        if(!current.session.active_turn_id)throw Error(appearance.locale==='zh-CN'?'当前轮已结束，请再次发送。':'This turn has ended. Send again.');
+        if(!current.session.active_turn_id)throw Error(uiText('thisTurnHasEndedSendAgain'));
         recordDelivery(true);await api('steer',{id:task.id,topic:topic.id,prompt,attachments:uploaded,expected_turn_id:current.session.active_turn_id});
       }else {recordDelivery(true);await api('reply',{id:task.id,topic:topic.id,prompt,attachments:uploaded,expected_idle:true});}
       if(!samePairing())return;
@@ -293,7 +294,7 @@ export function SessionPage({visible,sources,navigation,compact,cachedAttention,
     (answer||target).focus({preventScroll:true});
   },[attentionVisit,attentionRequest,requestRows,events,compact,task.status]);
   function leave(){if(compact&&toolsOpen){setToolsOpen(false);return}close()}
-  const entries=useMemo(()=>transcript(events,task),[events,task.id,task.prompt]);
+  const entries=useMemo(()=>transcript(events,task),[events,task.id,task.prompt,appearance.locale]);
   const latestDiff=entries.filter(entry=>entry.kind==='diff').at(-1)?.sourceEvent??0;
   const liveReceipts=new Map(requestRows.filter(row=>!row.pending).map(row=>['receipt-'+row.request.id,row]));
   const receipts=new Map(entries.filter(entry=>liveReceipts.has(entry.id)).map(entry=>[entry.id,entry]));
@@ -302,15 +303,15 @@ export function SessionPage({visible,sources,navigation,compact,cachedAttention,
     <header className="session-header">
       {compact?<div className="mobile-session-heading">
         {navigation}
-        <button className="session-back" aria-label={contentProps.zh?'返回':'Back'} onClick={leave}><ChevronLeft size={23}/></button>
+        <button className="session-back" aria-label={uiText('back')} onClick={leave}><ChevronLeft size={23}/></button>
         <h1 title={task.title}>{task.title}</h1>
-        <button className="session-back mobile-tools-toggle" aria-label={toolsOpen?(contentProps.zh?'收起工具区':'Hide tools'):(contentProps.zh?'显示工具区':'Show tools')} aria-pressed={toolsOpen} onClick={()=>{setExpanded(true);setToolsOpen(!toolsOpen)}}>{toolsOpen?<PanelRightClose size={20}/>:<PanelRight size={20}/>}</button>
+        <button className="session-back mobile-tools-toggle" aria-label={toolsOpen?uiText('hideTools'):uiText('showTools')} aria-pressed={toolsOpen} onClick={()=>{setExpanded(true);setToolsOpen(!toolsOpen)}}>{toolsOpen?<PanelRightClose size={20}/>:<PanelRight size={20}/>}</button>
         <Menu.Root>
-          <Menu.Trigger className="session-back" aria-label={contentProps.zh?'会话操作':'Session actions'}><Ellipsis size={21}/></Menu.Trigger>
+          <Menu.Trigger className="session-back" aria-label={uiText('sessionActions')}><Ellipsis size={21}/></Menu.Trigger>
           <Menu.Portal container={document.querySelector('.workspace-app')}><Menu.Positioner className="base-positioner" align="end" sideOffset={6}>
             <Menu.Popup className="base-popup agent-picker-menu">
-              {!nativeMobile&&<Menu.Item nativeButton render={<button type="button"/>} onClick={showTerminal}><Terminal size={16}/>{contentProps.zh?'终端':'Terminal'}</Menu.Item>}
-              <Menu.Item nativeButton render={<button type="button"/>} onClick={()=>{setExpanded(true);setToolsOpen(!toolsOpen)}}>{toolsOpen?(contentProps.zh?'返回对话':'Back to chat'):(contentProps.zh?'打开工具':'Open tools')}</Menu.Item>
+              {!nativeMobile&&<Menu.Item nativeButton render={<button type="button"/>} onClick={showTerminal}><Terminal size={16}/>{uiText('terminal')}</Menu.Item>}
+              <Menu.Item nativeButton render={<button type="button"/>} onClick={()=>{setExpanded(true);setToolsOpen(!toolsOpen)}}>{toolsOpen?uiText('backToChat'):uiText('openTools')}</Menu.Item>
               {running&&<Menu.Item nativeButton render={<button type="button"/>} disabled={busy||!verified} onClick={()=>void stop()}>{t('chatStop')}</Menu.Item>}
             </Menu.Popup>
           </Menu.Positioner></Menu.Portal>
@@ -321,13 +322,13 @@ export function SessionPage({visible,sources,navigation,compact,cachedAttention,
         <button className="session-back" aria-label={t('chatClose')} title={t('chatClose')} onClick={()=>void leave()}><X size={16}/></button>
         <span className="session-context" title={topicName}>{topicName}</span>
         <div className="session-view-actions">
-          {!nativeMobile&&<button type="button" className="session-back terminal-toggle" title={(contentProps.zh?'终端':'Terminal')+' (Ctrl+`)'} aria-label={contentProps.zh?'终端':'Terminal'} aria-keyshortcuts="Control+`" aria-pressed={expanded&&toolsOpen&&terminalActive} onClick={showTerminal}><Terminal size={16}/></button>}
-          {expanded&&<button className="session-back" aria-label={toolsOpen&&expanded?(contentProps.zh?'收起工具区':'Hide tools'):(contentProps.zh?'显示工具区':'Show tools')} title={toolsOpen&&expanded?(contentProps.zh?'收起工具区':'Hide tools'):(contentProps.zh?'显示工具区':'Show tools')} aria-pressed={toolsOpen&&expanded} onClick={()=>resizeSession(()=>setToolsOpen(value=>!value))}>{toolsOpen&&expanded?<PanelRightClose size={16}/>:<PanelRight size={16}/>}</button>}
+          {!nativeMobile&&<button type="button" className="session-back terminal-toggle" title={uiText('terminal')+' (Ctrl+`)'} aria-label={uiText('terminal')} aria-keyshortcuts="Control+`" aria-pressed={expanded&&toolsOpen&&terminalActive} onClick={showTerminal}><Terminal size={16}/></button>}
+          {expanded&&<button className="session-back" aria-label={toolsOpen&&expanded?uiText('hideTools'):uiText('showTools')} title={toolsOpen&&expanded?uiText('hideTools'):uiText('showTools')} aria-pressed={toolsOpen&&expanded} onClick={()=>resizeSession(()=>setToolsOpen(value=>!value))}>{toolsOpen&&expanded?<PanelRightClose size={16}/>:<PanelRight size={16}/>}</button>}
         <button className="session-expand session-back" aria-label={t(expanded?'chatCollapse':'chatExpand')} title={t(expanded?'chatCollapse':'chatExpand')} onClick={()=>resizeSession(()=>setExpanded(value=>!value))}>{expanded?<Minimize2 size={16}/>:<Maximize2 size={16}/>}</button></div>
       </div>
       <h1 className="session-topic-title" title={task.title}>{task.title}</h1>
       <div className="session-meta"><span className="session-status" data-status={task.status}>{status}</span></div></>}
-      <GitStatus git={topic.git} zh={contentProps.zh} details/>
+      <GitStatus git={topic.git} details/>
       {sources}{delegations}
     </header>
     <div ref={splitArea} className="session-work-area" data-dragging={dragging} style={{'--chat-split':split+'%'} as React.CSSProperties}><div className="session-chat-pane">
@@ -342,30 +343,31 @@ export function SessionPage({visible,sources,navigation,compact,cachedAttention,
       const groupIds=new Set([id,...Array.from(target.closest('.activity-group')?.querySelectorAll<HTMLElement>('[data-event-entry]')||[],n=>n.dataset.eventEntry)]);
       for(const row of events)if(row.cacheDetail&&transcript([row],task).some(entry=>groupIds.has(entry.id)))void detail.current(row.id).catch(err=>setError(String(err)));
     }}>
-      {hasEarlier&&<button type="button" className="session-history-sentinel" onClick={()=>void earlier.current().catch(e=>setError(String(e)))}>{contentProps.zh?'更早的消息':'Earlier messages'}</button>}
+      {hasEarlier&&<button type="button" className="session-history-sentinel" onClick={()=>void earlier.current().catch(e=>setError(String(e)))}>{uiText('earlierMessages')}</button>}
       <SessionTranscript anchor={position?.id} firstRenderedGroup={historyStart.current} entries={receipts.size?entries.filter(entry=>!receipts.has(entry.id)):entries} agent={activeAgent} {...contentProps}/>
-      {hasLater&&<button type="button" className="session-history-sentinel" onClick={()=>void later.current().catch(e=>setError(String(e)))}>{contentProps.zh?'较新的消息':'Newer messages'}</button>}
+      {!hasLater&&verified&&raceAction}
+      {hasLater&&<button type="button" className="session-history-sentinel" onClick={()=>void later.current().catch(e=>setError(String(e)))}>{uiText('newerMessages')}</button>}
       {task?.status==='queued'&&<button className="chat-run" disabled={busy||!verified} onClick={()=>void run()}>{t('spaceRun')}</button>}
-      {task.status==='interrupted'&&<button className="chat-run" disabled={busy||!verified} onClick={()=>void resume()}>{contentProps.zh?'继续执行':'Resume'}</button>}
-      {task.status==='failed'&&!task.session.native_session_id&&<button className="chat-run" disabled={busy||!verified} onClick={()=>void run()}>{contentProps.zh?'重试':'Retry'}</button>}
+      {task.status==='interrupted'&&<button className="chat-run" disabled={busy||!verified} onClick={()=>void resume()}>{uiText('resume')}</button>}
+      {task.status==='failed'&&!task.session.native_session_id&&<button className="chat-run" disabled={busy||!verified} onClick={()=>void run()}>{uiText('retry')}</button>}
       {cachedAttention&&!verified&&!requests.length&&<div className="chat-approval" role="status">{cachedAttention}</div>}
       <div className="session-requests">{requestRows.map(row=>{
         const {request}=row;
-        if(row.pending)return <SessionRequest key={request.id+JSON.stringify(request.interaction)} {...{request,respond,busy}} hasMobileStop={Boolean(compact&&running)} verified={verified} zh={contentProps.zh}/>;
+        if(row.pending)return <SessionRequest key={request.id+JSON.stringify(request.interaction)} {...{request,respond,busy}} hasMobileStop={Boolean(compact&&running)} verified={verified}/>;
         const id='receipt-'+request.id;
         const receipt=receipts.get(id)||row.receipt||{id,kind:'receipt',text:'',status:'unavailable'};
-        return <div key={request.id} data-reading-id={id} data-request-id={request.id}><SessionReceipt entry={receipt} zh={contentProps.zh} live/></div>;
+        return <div key={request.id} data-reading-id={id} data-request-id={request.id}><SessionReceipt entry={receipt} live/></div>;
       })}</div>
     </div></div>
-    <div className="session-compose-wrap">{unconfirmed&&!busy&&<div role="status" className="session-queue">{contentProps.zh?'上次发送结果待确认':'Previous delivery is unconfirmed'}<button type="button" disabled={!verified} onClick={()=>recordDelivery(false)}>{contentProps.zh?'已核对记录':'I checked the conversation'}</button></div>}{queued.length>0&&<div className="session-queue" aria-label="Queue">{queued.map(m=><div key={m.id}><ListPlus size={14}/><span>{m.prompt}{m.state==='sending'&&<small role="status">{contentProps.zh?'发送中…':'Sending…'}</small>}{m.error&&<small role="alert">{m.error}</small>}</span><button type="button" disabled={m.state==='sending'||busy||attachments.length+(m.attachments?.length||0)>8} aria-label={appearance.locale==='zh-CN'?'撤回排队消息':'Restore queued message'} onClick={()=>{setDraft([draft,m.prompt].filter(Boolean).join('\n'));setAttachments(list=>[...list,...(m.attachments||[])]);queue.remove(m.id)}}><CornerUpRight size={14}/></button></div>)}</div>}{error&&<p className="session-error" role="alert">{error}</p>}<form className="session-compose" onSubmit={e=>{e.preventDefault();void send()}}>
+    <div className="session-compose-wrap">{unconfirmed&&!busy&&<div role="status" className="session-queue">{uiText('previousDeliveryIsUnconfirmed')}<button type="button" disabled={!verified} onClick={()=>recordDelivery(false)}>{uiText('iCheckedTheConversation')}</button></div>}{queued.length>0&&<div className="session-queue" aria-label={uiText('queue')}>{queued.map(m=><div key={m.id}><ListPlus size={14}/><span>{m.prompt}{m.state==='sending'&&<small role="status">{uiText('sending')}</small>}{m.error&&<small role="alert">{m.error}</small>}</span><button type="button" disabled={m.state==='sending'||busy||attachments.length+(m.attachments?.length||0)>8} aria-label={uiText('restoreQueuedMessage')} onClick={()=>{setDraft([draft,m.prompt].filter(Boolean).join('\n'));setAttachments(list=>[...list,...(m.attachments||[])]);queue.remove(m.id)}}><CornerUpRight size={14}/></button></div>)}</div>}{error&&<p className="session-error" role="alert">{error}</p>}<form className="session-compose" onSubmit={e=>{e.preventDefault();void send()}}>
       <input ref={attachmentInput} type="file" multiple hidden onChange={e=>{attach(e.currentTarget.files);e.currentTarget.value=''}}/>
-      {attachments.length>0&&<div className="session-attachments">{attachments.map((item,i)=><div className="session-attachment" key={i}><FileText size={14}/><span title={item.name}>{item.name}{!item.id&&!item.file?(contentProps.zh?' · 重新选择':' · Select again'):''}</span><button type="button" disabled={busy} aria-label={(contentProps.zh?'移除 ':'Remove ')+item.name} onClick={()=>setAttachments(list=>list.filter((_,n)=>n!==i))}><X size={13}/></button></div>)}</div>}
+      {attachments.length>0&&<div className="session-attachments">{attachments.map((item,i)=><div className="session-attachment" key={i}><FileText size={14}/><span title={item.name}>{item.name}{!item.id&&!item.file?uiText('selectAgain'):''}</span><button type="button" disabled={busy} aria-label={uiText('removePrefix')+item.name} onClick={()=>setAttachments(list=>list.filter((_,n)=>n!==i))}><X size={13}/></button></div>)}</div>}
       <textarea ref={composer} disabled={Boolean(task?.status==='queued')} rows={compact?1:2} aria-label={t('chatMessage')} placeholder={t('chatMessage')} value={draft} onCompositionEnd={e=>{compositionEnd.current=e.timeStamp}} onChange={e=>setDraft(e.target.value)} onKeyDown={e=>{if(e.key==='Enter'&&!e.shiftKey){e.preventDefault();if(!e.nativeEvent.isComposing&&e.nativeEvent.keyCode!==229&&Math.abs(e.timeStamp-compositionEnd.current)>=50&&!e.repeat)void send()}}}/>
       <div className="session-compose-actions">
-        <button type="button" className="session-attach" disabled={busy||attachments.length>=8} aria-label={contentProps.zh?'添加附件':'Attach files'} title={contentProps.zh?'添加附件':'Attach files'} onClick={()=>attachmentInput.current?.click()}>{compact?<Plus size={22}/>:<Paperclip size={17}/>}</button>
-        <SessionConfiguration id={task.id} api={api} locale={appearance.locale}/>
-        <ContextWindow compact={compact} key={task.id} usage={contextUsage} zh={contentProps.zh} id={task.id} api={api} onCompacted={contextCompacted}/>
-        <div className="session-send-actions"><VoiceInput compact onSetup={openVoiceSettings} deviceId={localStorage.getItem('cala.voice.microphone')||''} key={task.id} zh={contentProps.zh} disabled={busy||Boolean(task.status==='queued')} onText={text=>setDraft([draft,text].filter(Boolean).join(' '))}/>{running&&<button type="button" className="chat-stop" disabled={busy||!verified} aria-label={t('chatStop')} title={t('chatStop')} onClick={()=>void stop()}><Square size={14}/></button>}<button className="chat-send" disabled={busy||!verified||unconfirmed||missingAttachments||!draft.trim()||(running&&canSteer===undefined)||Boolean(task?.status==='queued')} aria-label={sendLabel} title={sendLabel}><SendIcon size={compact?20:18}/></button></div>
+        <button type="button" className="session-attach" disabled={busy||attachments.length>=8} aria-label={uiText('attachFiles')} title={uiText('attachFiles')} onClick={()=>attachmentInput.current?.click()}>{compact?<Plus size={22}/>:<Paperclip size={17}/>}</button>
+        <SessionConfiguration id={task.id} api={api}/>
+        <ContextWindow compact={compact} key={task.id} usage={contextUsage} id={task.id} api={api} onCompacted={contextCompacted}/>
+        <div className="session-send-actions"><VoiceInput compact onSetup={openVoiceSettings} deviceId={localStorage.getItem('cala.voice.microphone')||''} key={task.id} disabled={busy||Boolean(task.status==='queued')} onText={text=>setDraft([draft,text].filter(Boolean).join(' '))}/>{running&&<button type="button" className="chat-stop" disabled={busy||!verified} aria-label={t('chatStop')} title={t('chatStop')} onClick={()=>void stop()}><Square size={14}/></button>}<button className="chat-send" disabled={busy||!verified||unconfirmed||missingAttachments||!draft.trim()||(running&&canSteer===undefined)||Boolean(task?.status==='queued')} aria-label={sendLabel} title={sendLabel}><SendIcon size={compact?20:18}/></button></div>
       </div>
     </form></div>
     </div>
