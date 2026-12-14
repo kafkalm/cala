@@ -158,7 +158,7 @@ final class MobileHost {
         guard body["op"] as? String == "request", let record, let path = body["path"] as? String, path.hasPrefix("/v1/") else { throw HostError.message("请先配对 Cala 主机") }
         let url = try await connectedEndpoint(record)
         do {
-            let (data, response) = try await send(url, path: path, method: body["method"] as? String ?? "GET", body: body["body"], token: record.token, key: body["key"] as? String)
+            let (data, response) = try await send(url, path: path, method: body["method"] as? String ?? "GET", body: body["body"], token: record.token, key: body["key"] as? String, timeout: path == "/v1/pairing/code" ? 60 : 15)
             if response.statusCode == 401 && self.record?.deviceID == record.deviceID {
                 SecItemDelete(key as CFDictionary); self.record = nil; reconnect()
             }

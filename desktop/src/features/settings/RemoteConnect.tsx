@@ -81,6 +81,25 @@ function PairingCodeInput({inputRef,id,value,onChange,disabled,invalid,described
  function syncSelection(){const field=inputRef.current;if(field)setSelection({start:field.selectionStart??0,end:field.selectionEnd??0})}
  return <div className="pairing-code-field" data-disabled={disabled} data-invalid={invalid}>
   <input ref={inputRef} id={id} className="remote-code-input" required inputMode="numeric" autoComplete="one-time-code" spellCheck={false} value={value} onChange={e=>onChange(e.target.value)} onSelect={syncSelection} onFocus={()=>{setFocused(true);syncSelection()}} onBlur={()=>setFocused(false)} disabled={disabled} aria-invalid={invalid} aria-describedby={describedBy}/>
-  <div className="pairing-code-cells" aria-hidden="true">{Array.from({length:8},(_,index)=><React.Fragment key={index}>{index===4&&<span className="pairing-code-separator">–</span>}<span className="pairing-code-cell" data-active={focused&&!disabled&&(selection.start===selection.end?index===Math.min(selection.start,7):index>=selection.start&&index<selection.end)} onPointerDown={e=>{if(disabled)return;e.preventDefault();const field=inputRef.current;if(field){field.focus();const start=Math.min(index,value.length);field.setSelectionRange(start,Math.min(start+1,value.length));syncSelection()}}}>{value[index]||''}</span></React.Fragment>)}</div>
+  <PairingCodeCells value={value} selection={focused&&!disabled?selection:undefined} onPick={index=>{
+   const field=inputRef.current;
+   if(disabled||!field)return;
+   field.focus();
+   const start=Math.min(index,value.length);
+   field.setSelectionRange(start,Math.min(start+1,value.length));
+   syncSelection();
+  }}/>
+ </div>;
+}
+
+export function PairingCodeCells({value,selection,onPick}:{value:string;selection?:{start:number;end:number};onPick?:(index:number)=>void}){
+ return <div className="pairing-code-cells" dir="ltr" aria-hidden={onPick?true:undefined}>
+  {Array.from({length:8},(_,index)=><React.Fragment key={index}>
+   {index===4&&<span className="pairing-code-separator" aria-hidden="true">–</span>}
+   <span className="pairing-code-cell"
+    data-active={selection&&(selection.start===selection.end?index===Math.min(selection.start,7):index>=selection.start&&index<selection.end)}
+    onPointerDown={onPick?e=>{e.preventDefault();onPick(index)}:undefined}
+   >{value[index]||''}</span>
+  </React.Fragment>)}
  </div>;
 }

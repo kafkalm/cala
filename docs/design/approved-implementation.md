@@ -231,3 +231,7 @@ Setup 只配置本机。设置 → 设备 → [添加设备](proposals/device-ac
 ## 2026-12-13 · 桌面端 Worktrees
 
 [桌面端实测](references/worktrees-desktop.png) · 设置 → 设备 → Worktrees。仅桌面布局展示，选中执行机后可保存根目录、清空恢复默认或直接切换创建前 Fetch。移动布局保留开发工具，隐藏 Worktrees。截图使用隔离测试目录。
+
+## 2026-12-14 · 已配对设备邀请新设备
+
+[设计与实测图](proposals/remote-invite/README.md)。手机从设置直接邀请，电脑选中在线远端后邀请。所有已配对设备共用目标主机当前的一次性配对码，无额外授权开关。

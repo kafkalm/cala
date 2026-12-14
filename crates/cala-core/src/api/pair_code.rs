@@ -8,9 +8,20 @@ static GENERATE: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 
 pub(super) fn routes(app: Arc<App>) -> Router<Arc<App>> {
     Router::new()
-        .route("/v1/pairing/code", get(status).post(create).delete(cancel))
         .route("/v1/peers/code", post(connect))
-        .route_layer(middleware::from_fn_with_state(app, pairing::host_only))
+        .route_layer(middleware::from_fn_with_state(
+            app.clone(),
+            pairing::host_only,
+        ))
+        .merge(
+            Router::new()
+                .route("/v1/pairing/code", get(status).post(create).delete(cancel))
+                .route_layer(middleware::from_fn_with_state(
+                    app.clone(),
+                    receipts::record,
+                ))
+                .route_layer(middleware::from_fn_with_state(app, auth)),
+        )
         .route("/v1/pairing/code/claim", post(browser_claim))
 }
 
@@ -100,8 +111,9 @@ async fn status(State(app): State<Arc<App>>) -> ApiResult {
     };
     let row: Value = serde_json::from_str(&data)
         .map_err(|e| ApiError(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
-    let mut result = public(row);
+    let mut result = public(&row);
     if !active {
+        result["paired_name"] = row["paired_name"].clone();
         result["state"] = json!(if result["expires_at"].as_i64().unwrap_or(0) > now {
             "paired"
         } else {
@@ -110,8 +122,8 @@ async fn status(State(app): State<Arc<App>>) -> ApiResult {
     }
     Ok(Json(result))
 }
-fn public(row: Value) -> Value {
-    json!({"code":row["code"],"expires_at":row["expires_at"],"state":"active"})
+fn public(row: &Value) -> Value {
+    json!({"host_name":row["host_name"],"code":row["code"],"expires_at":row["expires_at"],"state":"active"})
 }
 pub(super) fn device_name() -> String {
     (std::env::var("CALA_DEVICE_NAME")
@@ -133,6 +145,11 @@ pub(super) fn device_name() -> String {
 }
 async fn create(State(app): State<Arc<App>>) -> ApiResult {
     let _lock = GENERATE.lock().await;
+    // Concurrent inviters share the current single-use code for this host.
+    let Json(current) = status(State(app.clone())).await?;
+    if current["state"] == "active" {
+        return Ok(Json(current));
+    }
     if let Some(old) = saved(&app)? {
         revoke_local(&app)?;
         let _ = exchange(reqwest::Method::DELETE, "codes", old).await;
@@ -154,6 +171,7 @@ async fn create(State(app): State<Arc<App>>) -> ApiResult {
             return Err(e);
         }
     };
+    row["host_name"] = json!(name);
     row["owner"] = json!(owner);
     app.db
         .0
@@ -164,7 +182,7 @@ async fn create(State(app): State<Arc<App>>) -> ApiResult {
             rusqlite::params![row.to_string(), digest],
         )
         .map_err(internal)?;
-    Ok(Json(public(row)))
+    Ok(Json(public(&row)))
 }
 fn revoke_local(app: &App) -> Result<(), ApiError> {
     app.db.0.lock().unwrap().execute_batch("DELETE FROM pairing_invites WHERE digest IN (SELECT digest FROM pairing_short_code); DELETE FROM pairing_short_code;").map_err(internal)?;

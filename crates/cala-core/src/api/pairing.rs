@@ -318,6 +318,11 @@ fn consume(app: &App, code: &str, name: &str, host_id: Option<&str>) -> ApiResul
         params![id, name, digest(&token)],
     )
     .map_err(db_error)?;
+    tx.execute(
+        "UPDATE pairing_short_code SET data=json_set(data,'$.paired_name',?1) WHERE digest=?2",
+        params![name, digest(code)],
+    )
+    .map_err(db_error)?;
     if let Some(host) = host_id.filter(|host| Uuid::parse_str(host).is_ok()) {
         tx.execute(
             "INSERT INTO paired_device_hosts(device_id,host_id) VALUES(?1,?2)",
