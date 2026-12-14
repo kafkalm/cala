@@ -93,6 +93,15 @@ Project 默认 Agent 为 `codex`。新 Topic 默认请求 Worktree，无需开�
 
 模型选择器请求目标执行机的模型接口。返回 `{"agent":"codex","status":"available","models":[{"id":"…","name":"…"}]}`。Codex 来自 app-server 的 model/list，Claude 来自 CLI initialize 的 models。OpenCode 从 `opencode models` 读取完整的 provider/model 标识。未返回目录的 Claude 版本返回 `status: "unsupported", models: []`。CLI 失败返回 503，超时返回 504。仅展示接口返回的选项，省略 model 即使用 CLI 默认值。
 
+## Topic 竞赛
+
+新建 Topic 通过 `POST /v1/topics/start` 加上 `race`，已有 Topic 向 `POST /v1/topics/{id}/races` 提交 `{prompt, attachments?, race}`。两者都返回 `{topic, task, race}`，其中 `race` 为本轮 ID。表单开关只改变本次提交内容。
+
+- `race.kind` 为 `individual` 时，`contestants` 至少包含两项 `{agent}`。选 `team` 时每项是 `{agent, worker}`，分别指定指挥和执行配置。
+- `worker` 仅适用于已有 Topic。每项是 `{agent}`，另在 `race` 上传指挥任务 ID `commander` 和布尔值 `automatic`，后者表示由指挥选择。
+- 快照中 `topic.races` 按创建顺序返回。指挥任务的 `worker_config` 提供预设执行配置，即使尚未分派任务也可用于下一轮。
+- `GET /v1/races/{id}` 返回各方结果。向 `POST /v1/races/{id}/adopt` 提交 `{task_id}` 可采用结果，传 `"original"` 可保留原方案。收到 `changed: true` 后由用户确认再传 `confirm: true`。
+
 ## Commander and worker
 
 Set the Project commander with `PUT /v1/projects/{id}/orchestrator`, for example `{"agent":"agy","model":"<model-id>"}`. The model is optional. GET the same route to read the setting; PUT JSON `null` to clear it.
@@ -717,6 +726,7 @@ Settings → Agents & models uses one execution host for the whole page. These r
 
 | Operation | Route |
 |---|---|
+| List CLI availability for race defaults without running version checks | `GET /v1/agents/installations?executables_only=true` returns `{agents: [{id, installed}]}` |
 | Detect executables and installation jobs | `GET /v1/agents/installations` |
 | Start official installation | `POST /v1/agents/{agent}/install` with `{}` |
 | Check the installed and published versions of each component | `GET /v1/agents/{agent}/versions` returns `components:[{name,current,latest,available}]` |

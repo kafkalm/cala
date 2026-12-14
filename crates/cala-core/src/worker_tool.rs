@@ -84,7 +84,7 @@ async fn connection(
     }
 }
 
-async fn respond(app: &App, task: &str, id: Value, frame: &Value, commander: bool) -> Value {
+async fn respond(app: &Arc<App>, task: &str, id: Value, frame: &Value, commander: bool) -> Value {
     let params = &frame["params"];
     let result = match frame["method"].as_str() {
         Some("initialize") => {
@@ -109,8 +109,29 @@ async fn respond(app: &App, task: &str, id: Value, frame: &Value, commander: boo
                 schema["required"] = json!(["request_id", "instructions", "task_id"]);
                 let rework = json!({"name":"rework_task","description":"Revise the specified Task's result in its existing Session.","inputSchema":schema});
                 tools.extend([create, rework]);
+                tools.push(json!({"name":"race_workers","description":"Only when requested, race multiple workers independently on the same assignment. Review returned entries, then call choose_race.","inputSchema":{"type":"object","properties":{"request_id":{"type":"string"},"instructions":{"type":"string"},"agents":{"type":"array","minItems":2,"items":{"type":"object","properties":{"agent":{"type":"string"},"model":{"type":"string"}},"required":["agent"],"additionalProperties":false}}},"required":["request_id","instructions","agents"],"additionalProperties":false}}));
+                tools.push(json!({"name":"choose_race","description":"Apply a completed worker's changes to your workspace, or use original to keep the current implementation.","inputSchema":{"type":"object","properties":{"race_id":{"type":"string"},"task_id":{"type":"string"}},"required":["race_id","task_id"],"additionalProperties":false}}));
             }
             json!({"tools":tools})
+        }
+        Some("tools/call")
+            if commander
+                && matches!(
+                    params["name"].as_str(),
+                    Some("race_workers" | "choose_race")
+                ) =>
+        {
+            match crate::api::races::tool(
+                app,
+                task,
+                params["name"].as_str().unwrap(),
+                params["arguments"].clone(),
+            )
+            .await
+            {
+                Ok(data) => json!({"content":[{"type":"text","text":data.to_string()}]}),
+                Err(e) => json!({"isError":true,"content":[{"type":"text","text":e.to_string()}]}),
+            }
         }
         Some("tools/call") if params["name"] == "read_session_history" => {
             #[derive(serde::Deserialize)]

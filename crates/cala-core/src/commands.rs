@@ -125,7 +125,7 @@ pub(crate) fn start_finding(
     Ok(json!({"topic_id":topic}))
 }
 
-fn enqueue_start(
+pub(crate) fn enqueue_start(
     app: &Arc<App>,
     sessions: &mut std::collections::HashMap<String, mpsc::Sender<Control>>,
     id: &str,

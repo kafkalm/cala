@@ -50,7 +50,7 @@ impl Repository<'_> {
         tx.commit()?;
         Ok(topic)
     }
-    fn insert(conn: &rusqlite::Connection, input: &NewTopic) -> Result<Topic> {
+    pub(crate) fn insert(conn: &rusqlite::Connection, input: &NewTopic) -> Result<Topic> {
         let NewTopic {
             project_id: project,
             title,
@@ -93,6 +93,10 @@ impl Repository<'_> {
         topic: &str,
         data: &std::path::Path,
     ) -> Result<Option<std::path::PathBuf>> {
+        use rusqlite::OptionalExtension;
+        if let Some(path) = conn.query_row("SELECT x.tree FROM races r JOIN racers x ON x.task=r.decision WHERE r.topic=? AND r.commander IS NULL ORDER BY r.rowid DESC LIMIT 1", [topic], |r|r.get::<_,String>(0)).optional()? {
+            return Ok(Some(path.into()));
+        }
         Ok(conn.query_row(
             "SELECT worktree, worktree_root FROM topics WHERE id=?",
             [topic],

@@ -18,8 +18,12 @@ pub(super) async fn changes(
     Query(input): Query<Input>,
 ) -> ApiResult {
     let (root, project, guard) = app.task_directory(&task).await?;
+    use rusqlite::OptionalExtension;
+    let race_base = app.db.0.lock().unwrap().query_row("SELECT r.base FROM races r JOIN race_tasks rt ON rt.race=r.id WHERE rt.id=? AND r.decision IS NULL",[&task],|row|row.get::<_,String>(0)).optional().map_err(anyhow::Error::from)?;
     let result = tokio::task::spawn_blocking(move || {
-        let base = if guard.is_some() {
+        let base = if let Some(base) = race_base {
+            base
+        } else if guard.is_some() {
             let project_head = git(&project, &["rev-parse", "HEAD"])?;
             git(&root, &["merge-base", "HEAD", project_head.trim()])?
         } else {

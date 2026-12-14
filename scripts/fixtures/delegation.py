@@ -15,7 +15,7 @@ def check_driver(servers):
     assert json.loads(output)['result']['tools'][0]['name'] == 'list_apps'
 
 
-def exercise(server, approval=False, preview_url=None):
+def exercise(server, approval=False, preview_url=None, race=False):
     with subprocess.Popen([server['command'], *server['args']], stdin=subprocess.PIPE,
                           stdout=subprocess.PIPE, text=True) as peer:
         sequence = 0
@@ -32,7 +32,7 @@ def exercise(server, approval=False, preview_url=None):
             args = dict(request_id=key, instructions=text)
             args.update(target)
             result = rpc('tools/call', dict(name=tool, arguments=args))
-            assert not result['isError'], result
+            assert not result.get('isError'), result
             return json.loads(result['content'][0]['text'])
 
         try:
@@ -54,13 +54,23 @@ def exercise(server, approval=False, preview_url=None):
                 assert 'Saved Cala' in call('browser_snapshot')['text']
                 assert call('browser_screenshot')['type']=='image'
                 return
-            assert set(schemas) == {'create_task','rework_task','read_session_history','open_file','browser_open','browser_snapshot','browser_click','browser_fill','browser_screenshot'}
+            assert set(schemas) == {'create_task','rework_task','race_workers','choose_race','read_session_history','open_file','browser_open','browser_snapshot','browser_click','browser_fill','browser_screenshot'}
             assert 'task_id' not in schemas['create_task']['properties']
             assert 'task_id' in schemas['rework_task']['required']
             base = dict(request_id='invalid', instructions='Revise')
             for tool, args in [('rework_task', base), ('rework_task', dict(base, task_id=None)),
                                ('rework_task', dict(base, task_id='')), ('create_task', dict(base, task_id='child'))]:
                 assert rpc('tools/call', dict(name=tool, arguments=args))['isError']
+            if race:
+                entries = assign('race_workers', 'race', 'Write fixture marker',
+                                 agents=[{'agent':'codex', 'model':'fixture-worker'}] * 2)
+                assert len(entries['entries']) == 2
+                winner = entries['entries'][1]['id']
+                selected = rpc('tools/call', dict(name='choose_race', arguments={
+                    'race_id': entries['race_id'], 'task_id': winner}))
+                assert json.loads(selected['content'][0]['text'])['decision'] == winner
+                assert open('worker-marker').read() == 'initial'
+                return
             if approval:
                 assign('create_task', 'approval', 'approve')
                 return

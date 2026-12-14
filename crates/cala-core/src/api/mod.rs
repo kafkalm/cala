@@ -34,6 +34,7 @@ pub(crate) use pairing::enable_lan as restore_pairing_access;
 mod peers;
 pub(crate) mod ports;
 mod preview;
+pub(crate) mod races;
 mod radar;
 mod receipts;
 mod session_changes;
@@ -282,6 +283,9 @@ pub fn router(app: Arc<App>) -> Router {
             "/v1/projects/{id}",
             axum::routing::patch(workspace::settings),
         )
+        .route("/v1/topics/{id}/races", post(races::start_existing))
+        .route("/v1/races/{id}", get(races::details))
+        .route("/v1/races/{id}/adopt", post(races::adopt))
         .route("/v1/topics/start", post(workspace::start_topic))
         .route("/v1/topics/{id}/run", post(workspace::run_topic))
         .route(

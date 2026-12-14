@@ -145,6 +145,10 @@ for line in sys.stdin:
             exercise(server, preview_url=prompt.split(' ',1)[1])
             complete(turn,text='Preview verified')
             continue
+        if server and 'fixture-race-tool' in prompt:
+            exercise(server, race=True)
+            complete(turn,text='Race selected')
+            continue
         if server and ('fixture-delegation' in prompt or 'fixture-managed-approval' in prompt):
             exercise(server, 'fixture-managed-approval' in prompt)
             complete(turn,text='Verified by commander')

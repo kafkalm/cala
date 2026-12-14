@@ -21,6 +21,15 @@ pub(super) async fn task(
     required(&body.title)?;
     crate::attachments::attach(&app.data, &mut body.prompt, &body.attachments)?;
     required(&body.prompt)?;
+    let racing:bool=app.db.0.lock().unwrap().query_row(
+        "SELECT EXISTS(SELECT 1 FROM races WHERE topic=? AND commander IS NULL AND decision IS NULL)",
+        [&body.topic_id],|row|row.get(0)).map_err(anyhow::Error::from)?;
+    if racing {
+        return Err(ApiError(
+            StatusCode::CONFLICT,
+            "Finish the Topic race before adding a task".into(),
+        ));
+    }
     let default = app.db.topic_agent(&body.topic_id)?;
     let tree = app.db.topics().worktree(&body.topic_id, &app.data)?;
     let spec = body.agent.spec(
