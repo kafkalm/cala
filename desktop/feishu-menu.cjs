@@ -57,6 +57,10 @@ function installFeishuMenu() {
     const [route,method='GET',payload]=operations[op](body);
     if(op==='closePortPreview')return api(route,method,payload);
     const target=hostId?'/v1/hosts/'+segment(hostId)+route.slice(3):route;
+    if(op==='terminalTicket'){
+      const {path}=await api(target,method,payload);
+      return {path:new URL(path,process.env.CALA_URL||'http://127.0.0.1:4318').href};
+    }
     if(op==='portPreview')return api(target,method,payload);
     return require('./remote-operation.cjs').remoteOperation(api,{target,method,payload,key:idempotencyKey,hostId,file:op==='sessionFile'});
   });

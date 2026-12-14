@@ -22,7 +22,7 @@ const styles = await postcss([tailwind({content:['./src/**/*.{ts,tsx}']})]).proc
 // Source order resolves ties within each layer. Keep shared defaults below feature styles.
 const sheets = [
   'responsive', 'materials',
-  'features/session/sessionPanel', 'features/session/sessionContent',
+  'features/session/sessionPanel', 'features/session/sessionTerminal', 'features/session/sessionContent',
   'features/topics/topicActions', 'features/session/markdownReview', 'features/session/sessionFiles',
   'features/settings/settings', 'features/projects/projectNavigation', 'features/projects/radar', 'features/projects/project-settings',
   'features/topics/topicExecutionCard', 'features/spaces/mobile', 'features/navigation/goTo',
@@ -40,6 +40,7 @@ const preview = `<!doctype html><html lang="en"><meta charset="utf-8"><meta name
 ${styles.css}
 }
 @layer workspace {
+${await readFile('node_modules/@xterm/xterm/css/xterm.css','utf8')}
 ${workspaceCss}
 .setup-layout{background-image:url("data:image/png;base64,${day}")}
 .setup-page[data-theme=dark] .setup-layout{background-image:url("data:image/jpeg;base64,${night}")}

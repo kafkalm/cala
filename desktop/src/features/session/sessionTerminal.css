@@ -1,0 +1,18 @@
+.session-tool-strip:has(.lucide-terminal) .session-tool-tabs{background:transparent}
+.session-terminal{display:flex;flex:1;min-height:0;min-width:0;flex-direction:column}
+.terminal-context,.terminal-status{display:flex;align-items:center;gap:8px;min-height:34px;flex:none;padding:6px 14px;background:var(--selected);color:var(--text-secondary);font-size:var(--type-control)}
+.terminal-context svg,.terminal-status :is(svg,button){flex:none}
+.terminal-context span,.terminal-path{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.terminal-context span{max-width:48%;flex:none}
+.terminal-path{direction:rtl;text-align:left;user-select:text}
+.terminal-context svg+span+svg{margin-inline-start:5px}
+.terminal-host{flex:1;min-height:0;min-width:0;margin:10px 6px 8px 14px;overflow:hidden}
+.terminal-host .xterm{font-variant-numeric:normal}
+.terminal-host .xterm .xterm-viewport{background-color:transparent}
+.terminal-host .xterm textarea{resize:none}
+.terminal-status{overflow-wrap:anywhere;justify-content:center;max-height:40%;overflow:auto}
+.terminal-status button{min-height:30px;padding:4px 10px}
+@media(prefers-reduced-motion:no-preference){
+  .terminal-status .lucide-loader-circle{animation:terminal-spin 1s linear infinite}
+}
+@keyframes terminal-spin{to{transform:rotate(360deg)}}
