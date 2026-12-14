@@ -36,6 +36,7 @@ pub struct App {
     db: Db,
     peers: Arc<peers::Peers>,
     ports: api::ports::Previews,
+    terminals: api::terminal::Terminals,
     devices_revoked: watch::Sender<()>,
     browsers: browser::Browsers,
     slack: connectors::slack::Worker,

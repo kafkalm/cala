@@ -11,10 +11,22 @@ pub use cleanup::run_cleanup;
 
 // Prepare, resident-session reuse and retirement all pass the same per-tree gate.
 #[derive(Default)]
-pub struct Worktrees(Mutex<HashMap<PathBuf, Weak<AsyncMutex<u64>>>>);
+pub struct Worktrees {
+    gates: Mutex<HashMap<PathBuf, Weak<AsyncMutex<u64>>>>,
+    terminals: Mutex<HashMap<PathBuf, Weak<()>>>,
+}
 impl Worktrees {
+    // Called under the checkout gate. A terminal must not block Agent turns or file reads.
+    pub fn pin_terminal(&self, tree: &Path) -> Arc<()> {
+        let mut pins = self.terminals.lock().unwrap();
+        pins.retain(|_, pin| pin.strong_count() > 0);
+        let pin = pins.entry(tree.to_owned()).or_default();
+        let handle = pin.upgrade().unwrap_or_default();
+        *pin = Arc::downgrade(&handle);
+        handle
+    }
     fn gate(&self, tree: &Path) -> Arc<AsyncMutex<u64>> {
-        let mut gates = self.0.lock().unwrap();
+        let mut gates = self.gates.lock().unwrap();
         if let Some(gate) = gates.get(tree).and_then(Weak::upgrade) {
             return gate;
         }

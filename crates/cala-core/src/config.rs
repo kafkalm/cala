@@ -60,6 +60,7 @@ pub async fn load() -> Result<(Arc<App>, std::fs::File)> {
         relay: relay::Host::load(&data)?,
         db,
         ports: Default::default(),
+        terminals: Default::default(),
         devices_revoked: watch::channel(()).0,
         browsers: Default::default(),
         data,

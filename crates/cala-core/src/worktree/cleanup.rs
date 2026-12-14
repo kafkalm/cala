@@ -29,6 +29,16 @@ async fn collect(db: &Db, worktrees: &Worktrees, tree: &Path, cutoff: i64) -> Re
     };
     let gate = worktrees.gate(tree);
     let mut generation = gate.lock().await;
+    if worktrees
+        .terminals
+        .lock()
+        .unwrap()
+        .get(tree)
+        .and_then(std::sync::Weak::upgrade)
+        .is_some()
+    {
+        return Ok(false);
+    }
     let top = git(tree, &["rev-parse", "--show-toplevel"]).await?;
     if Path::new(&top).canonicalize()? != tree.canonicalize()? {
         return Ok(false);
@@ -236,6 +246,11 @@ mod tests {
             )
             .await?
         );
+        let first = trees.pin_terminal(&tree);
+        let second = trees.pin_terminal(&tree);
+        drop(first);
+        assert!(!collect(&db, &trees, &tree, later).await?);
+        drop(second);
         // Queue cleanup behind the checkout lock, then let a Task claim the directory.
         let gate = trees.gate(&tree);
         let lock = gate.lock().await;

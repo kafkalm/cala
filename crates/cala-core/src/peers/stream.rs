@@ -13,6 +13,13 @@ use tokio_tungstenite::{
 
 impl Peers {
     pub(crate) async fn open_stream(&self, peer: &Peer, route: &str) -> Result<DuplexStream> {
+        let upgraded = self.upgrade(peer, route).await?;
+        let (stream, pipe) = tokio::io::duplex(64 * 1024);
+        tokio::spawn(bridge(upgraded, Role::Client, pipe));
+        Ok(stream)
+    }
+
+    pub(crate) async fn upgrade(&self, peer: &Peer, route: &str) -> Result<reqwest::Upgraded> {
         let mut previous = None;
         loop {
             let lease = peer
@@ -39,12 +46,9 @@ impl Peers {
                         res.headers().get("sec-websocket-accept").is_some_and(
                             |v| v.as_bytes() == derive_accept_key(key.as_bytes()).as_bytes()
                         ),
-                        "Invalid preview handshake"
+                        "Invalid peer stream handshake"
                     );
-                    let upgraded = res.upgrade().await?;
-                    let (stream, pipe) = tokio::io::duplex(64 * 1024);
-                    tokio::spawn(bridge(upgraded, Role::Client, pipe));
-                    return Ok(stream);
+                    return Ok(res.upgrade().await?);
                 }
                 Ok(Ok(res)) if !gateway_failure(&res) => {
                     if res.status() == StatusCode::UNAUTHORIZED {
