@@ -265,7 +265,7 @@ export function projectSnapshot(s: RecordData) {
     snapshot_at: Date.now(),
     projects: s.projects.map((p: RecordData) => pick(p, ['id', 'name', 'icon', 'space_id', 'default_agent'])),
     topics: s.topics.map((t: RecordData) =>
-      pick(t, ['id', 'title', 'project_id', 'status', 'device', 'timing', 'usage']),
+      pick(t, ['id', 'title', 'project_id', 'status', 'git', 'device', 'timing', 'usage']),
     ),
     tasks: s.tasks.map((t: RecordData) => ({
       ...pick(t, ['id', 'title', 'topic_id', 'status', 'attention', 'timing', 'usage']),

@@ -1,0 +1,313 @@
+// Exercise two paired Cores with a temporary Git remote, Electron and a paired mobile browser.
+const { chromium, _electron } = require('../crates/cala-core/browser/node_modules/playwright-core');
+const { spawn } = require('node:child_process');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+const assert = require('node:assert/strict');
+const root = path.resolve(__dirname, '..'),
+  dir = fs.mkdtempSync(path.join(os.tmpdir(), 'cala-merge-ui-')),
+  token = 'cala-merge-ui-token-0000000000000',
+  children = [];
+
+const apps = [];
+async function desktop(base, name) {
+  const profile = path.join(dir, name);
+  fs.mkdirSync(profile);
+  fs.writeFileSync(path.join(profile, 'setup-complete-v1'), '');
+  const app = await _electron.launch({
+    executablePath: require('../desktop/node_modules/electron'),
+    args: [path.join(root, 'desktop'), '--user-data-dir=' + profile],
+    env: { ...process.env, CALA_URL: base, CALA_TOKEN: token },
+  });
+  apps.push(app);
+  await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setSize(1440, 960));
+  const p = await app.firstWindow();
+  await p.waitForLoadState('domcontentloaded');
+  await p.evaluate(() => localStorage.setItem('cala.workspace.locale', 'zh-CN'));
+  await p.reload();
+  p.setDefaultTimeout(10000);
+  return p;
+}
+async function start(name, port) {
+  const base = 'http://127.0.0.1:' + port;
+  const child = spawn(path.join(root, 'target/debug/cala-core'), [], {
+    cwd: root,
+    env: {
+      ...process.env,
+      CALA_CODEX_BIN: path.join(root, 'scripts/fixtures/codex.py'),
+      CALA_LISTEN: '127.0.0.1:' + port,
+      CALA_DATA_DIR: path.join(dir, name),
+      CALA_TOKEN: token,
+      CALA_DEVICE_NAME: name,
+      CALA_MOBILE_HTML: path.join(root, 'docs/design/workspace/preview.html'),
+    },
+    stdio: ['ignore', 'ignore', 'inherit'],
+  });
+  children.push(child);
+  for (let i = 0; i < 100; i++) {
+    try {
+      if ((await fetch(base + '/app')).ok) return base;
+    } catch {}
+    await new Promise((r) => setTimeout(r, 100));
+  }
+  throw Error('Core unavailable');
+}
+async function api(base, route, body, method = body ? 'POST' : 'GET') {
+  const r = await fetch(base + route, {
+    method,
+    headers: { Authorization: 'Bearer ' + token, 'Content-Type': 'application/json' },
+    body: body === undefined ? undefined : JSON.stringify(body),
+  });
+  const data = await r.json();
+  assert.ok(r.ok, JSON.stringify(data));
+  return data;
+}
+const git = (cwd, ...args) =>
+  require('node:child_process').execFileSync('git', args, { cwd, encoding: 'utf8' }).trim();
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+(async () => {
+  let browser, win, phone;
+  try {
+    console.log(dir);
+    const base = await start('Mac mini', 43965),
+      repo = path.join(dir, 'repo'),
+      remote = path.join(dir, 'remote');
+    git(dir, 'init', '-q', '--bare', '-b', 'main', remote);
+    git(dir, 'init', '-q', '-b', 'main', repo);
+    git(repo, 'config', 'user.name', 'Test');
+    git(repo, 'config', 'user.email', 'test@example.com');
+    git(repo, 'commit', '-q', '--allow-empty', '-m', 'init');
+    git(repo, 'remote', 'add', 'origin', remote);
+    git(repo, 'push', '-q', '-u', 'origin', 'main');
+    const project = await api(base, '/v1/projects', { name: 'Cala', workdir: repo, space_id: 'personal' });
+
+    for (const title of ['会话终端', '移动端配色', '远程设备邀请', '整理设计方案', '任务排队']) {
+      await api(base, '/v1/topics/start', {
+        project_id: project.id,
+        title,
+        prompt: title === '任务排队' ? 'approve' : 'hello',
+      });
+    }
+    const snapshot = () => api(base, '/v1/workspace/spaces/personal/snapshot');
+    for (let i = 0; i < 60; i++) {
+      if ((await api(base, '/v1/snapshot')).tasks.filter((t) => t.status === 'completed').length >= 4) break;
+      await sleep(200);
+    }
+    const tasks = (await api(base, '/v1/snapshot')).tasks;
+    assert.equal(tasks.filter((t) => t.status === 'completed').length, 4);
+    const [a, b, c] = tasks.map((t) => t.worktree);
+    fs.writeFileSync(path.join(a, 'terminal.txt'), 'testing');
+    fs.writeFileSync(path.join(b, 'style.txt'), 'dark');
+    fs.writeFileSync(path.join(c, 'device.txt'), 'ok');
+    for (const tree of [a, c]) {
+      git(tree, 'add', '.');
+      git(tree, 'commit', '-qm', 'feat: test');
+    }
+    git(c, 'push', '-q', 'origin', 'HEAD:main');
+    async function expectState(states) {
+      let values;
+      for (let i = 0; i < 85; i++) {
+        const topics = (await snapshot()).topics;
+        values = topics.map((t) => t.git?.state || 'none');
+        if (states.every((s, n) => s === values[n])) return;
+
+        await sleep(300);
+      }
+      assert.deepEqual(values.slice(0, states.length), states);
+    }
+    const more = await api(base, '/v1/tasks', {
+      topic_id: tasks[0].topic_id,
+      title: '验证快捷键和长标题下终端窗口的布局',
+      prompt: 'hello',
+    });
+    await api(base, '/v1/tasks/' + more.id + '/run', {});
+    for (let i = 0; i < 60; i++) {
+      if ((await api(base, '/v1/tasks/' + more.id)).status === 'completed') break;
+      await sleep(200);
+    }
+    await expectState(['pending', 'dirty', 'merged', 'none']);
+    const controller = await start('MacBook', 43966);
+    const peerInvite = await api(base, '/v1/pairing/invites', { local_url: base });
+    await api(controller, '/v1/peers', {
+      qr_payload: peerInvite.qr_payload,
+      device_name: 'MacBook',
+      name: 'Mac mini',
+    });
+    const localName = '笔记本上的项目 · 验证很长的项目名称与标题栏的监控指标不会相互挤压';
+    await api(controller, '/v1/projects', { name: localName, space_id: 'personal' });
+    const elsewhere = await api(controller, '/v1/spaces', { name: 'Other' });
+    const otherProject = await api(controller, '/v1/projects', { name: 'Outside', space_id: elsewhere.id });
+    await api(controller, '/v1/topics/start', {
+      project_id: otherProject.id,
+      title: 'Outside',
+      prompt: 'approve',
+    });
+    win = await desktop(controller, 'desktop');
+    browser = await chromium.launch({
+      executablePath: '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
+      headless: true,
+    });
+    phone = await browser.newPage({ viewport: { width: 390, height: 844 }, locale: 'zh-CN', hasTouch: true });
+    await phone.addInitScript(() => {
+      localStorage.setItem('cala.workspace.locale', 'zh-CN');
+      if (!localStorage.getItem('cala.workspace.theme')) localStorage.setItem('cala.workspace.theme', 'dark');
+    });
+    const invitation = await api(controller, '/v1/pairing/invites', { local_url: controller });
+    await phone.goto(controller + '/mobile');
+    await phone.getByLabel('配对码', { exact: true }).fill(invitation.qr_payload.code);
+    await phone.getByRole('button', { name: '配对', exact: true }).click();
+    await phone.locator('.merge-row').first().waitFor({ timeout: 8000 });
+    const bell = win.getByRole('button', { name: '需要你 1', exact: true });
+    await bell.waitFor();
+    await win.locator('.board-context .wm-monitor').waitFor();
+    assert.equal(await win.locator('.workspace-header .wm-monitor').count(), 0);
+    await sleep(400);
+    await win.screenshot({
+      path: path.join(dir, 'toolbar.png'),
+      clip: { x: 0, y: 0, width: 1440, height: 420 },
+    });
+    await win.locator('.wm-cell[data-kind=monitorUsage]').click();
+    await win.locator('.token-back').click();
+    await win.locator('.wm-config-btn').click();
+    await win.locator('.wm-config-pop').waitFor();
+    assert.equal(await win.locator('.wm-config-pop [role=switch]').count(), 4);
+    await win.getByRole('switch', { name: '已完成', exact: true }).click();
+    await win.keyboard.press('Escape');
+    const completed = win.locator('.wm-cell[data-kind=monitorDelivered] .wm-val');
+    assert.equal(await completed.innerText(), '4');
+    await win.locator('#project-nav').getByText(localName, { exact: true }).click();
+    await win.locator('.board-context h1').filter({ hasText: localName }).waitFor();
+    assert.equal(await completed.innerText(), '0');
+    await apps[0].evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setSize(1100, 800));
+    await win.waitForFunction(() => innerWidth === 1100);
+    await sleep(300);
+    const heading = win.locator('.board-viewport .board-context');
+    assert.equal(await heading.evaluate((el) => el.scrollWidth > el.clientWidth), false);
+    await win.screenshot({
+      path: path.join(dir, 'compact.png'),
+      clip: { x: 0, y: 0, width: 1100, height: 200 },
+    });
+    await apps[0].evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setSize(1440, 960));
+    await win.waitForFunction(() => innerWidth === 1440);
+    await bell.click();
+    await win.locator('.wm-pending-item').waitFor();
+    await sleep(320);
+    await win.screenshot({
+      path: path.join(dir, 'attention.png'),
+      clip: { x: 0, y: 0, width: 1440, height: 344 },
+    });
+    await win.getByRole('button', { name: '待合入 2', exact: true }).click();
+    await win.locator('.merge-pop').waitFor();
+    await bell.click();
+    await win.locator('.wm-pending-item').click();
+    await win.locator('.session-request').waitFor();
+    const request = (await snapshot()).requests.find((r) => r.status === 'pending');
+    assert.equal(await win.locator('.session-request').getAttribute('data-request-id'), request.id);
+    await win.locator('.session-toolbar .session-back').first().click();
+    await win.waitForFunction(() => document.activeElement?.getAttribute('data-panel') === 'attention');
+    await win.locator('#project-scopes [title="所有项目"]').click();
+    await win.locator('.wm-config-btn').click();
+    await win.getByRole('switch', { name: '已完成', exact: true }).click();
+    await win.keyboard.press('Escape');
+    assert.equal(await phone.locator('.mobile-request').count(), 1);
+    await win.getByRole('button', { name: '待合入 2', exact: true }).click();
+    await win.keyboard.press('Escape');
+    await win.locator('.merge-pop').waitFor({ state: 'hidden' });
+    await win.getByRole('button', { name: '待合入 2', exact: true }).click();
+    await win.locator('.merge-pop summary').click();
+    await phone.locator('.merge-list summary').click();
+    for (const page of [win, phone]) {
+      assert.equal(await page.locator('.merge-row:visible').count(), 3);
+      assert.equal(await page.locator('.merge-list').evaluate((e) => e.scrollWidth > e.clientWidth), false);
+    }
+    await sleep(450);
+    await win.screenshot({ path: path.join(dir, 'desktop.png') });
+    await win.locator('.merge-pop').screenshot({ path: path.join(dir, 'queue.png') });
+    await phone.screenshot({ path: path.join(dir, 'phone.png') });
+    for (const p of [win, phone]) {
+      await p.locator('.merge-row').filter({ hasText: '会话终端' }).click();
+      await p.locator('.session-header [data-git=pending]').waitFor({ timeout: 5000 });
+      await p.getByRole('heading', { name: more.title, exact: true }).waitFor({ timeout: 3500 });
+      await sleep(350);
+      await p.screenshot({ path: path.join(dir, p === win ? 'session.png' : 'mobile-session.png') });
+    }
+    // Two more projects bring the total to 20 sessions. Clean sessions do not affect the count.
+    for (const name of ['Website', 'SDK']) {
+      const workdir = path.join(dir, name);
+      fs.mkdirSync(workdir);
+      const project = await api(base, '/v1/projects', { name, workdir, space_id: 'personal' });
+      for (let i = 0; i < 7; i++)
+        await api(base, '/v1/topics/start', {
+          project_id: project.id,
+          title: name + ' 无代码变更的方案讨论 ' + i,
+          prompt: 'hello',
+        });
+    }
+    let board;
+    for (let i = 0; i < 100; i++) {
+      board = await snapshot();
+      if (board.tasks.filter((t) => t.status === 'completed').length === 19) break;
+      await sleep(200);
+    }
+    assert.equal(board.tasks.filter((t) => t.status === 'completed').length, 19);
+    await win.getByRole('button', { name: '待合入 2', exact: true }).waitFor();
+    git(repo, 'merge', '-q', '--ff-only', 'origin/main');
+    git(repo, 'merge', '-q', '--no-edit', git(a, 'rev-parse', 'HEAD'));
+    await expectState(['unpushed', 'dirty', 'merged']);
+    await win.locator('.session-header [data-git=unpushed]').waitFor();
+    git(repo, 'push', '-q', 'origin', 'main');
+    await expectState(['merged', 'dirty', 'merged']);
+    await win.getByRole('button', { name: '待合入 1', exact: true }).waitFor();
+    await phone.locator('.session-header [data-git=merged]').waitFor();
+    fs.writeFileSync(path.join(a, 'terminal.txt'), 'another change');
+    await expectState(['dirty', 'dirty', 'merged']);
+    await win.getByRole('button', { name: '待合入 2', exact: true }).waitFor();
+    const other = board.tasks.find((t) => t.title.startsWith('SDK '));
+    fs.writeFileSync(path.join(other.worktree, 'new.txt'), 'pending');
+    await win.getByRole('button', { name: '待合入 3', exact: true }).click({ timeout: 25000 });
+    await win.locator('.merge-row').filter({ hasText: other.title }).click();
+    await win.locator('.session-header [data-git=dirty]').waitFor();
+    await win.getByRole('heading', { name: other.title, exact: true }).waitFor();
+    // The last approval clears only the bell, even when opened from another session.
+    await bell.click();
+    await win.locator('.wm-pending-item').click();
+    await win.locator('.session-request .chat-review-actions button').first().click();
+    await win.getByRole('button', { name: '需要你 0', exact: true }).waitFor({ timeout: 15000 });
+    assert.equal(await win.locator('[data-panel=attention] strong').count(), 0);
+    await win.getByRole('button', { name: '待合入 3', exact: true }).waitFor();
+    await win.emulateMedia({ reducedMotion: 'reduce' });
+    await win.evaluate(() => localStorage.setItem('cala.workspace.theme', 'dark'));
+    await win.reload();
+    await win.getByRole('button', { name: '需要你 0', exact: true }).click();
+    await win.locator('.wm-pending-empty').waitFor();
+    await win.screenshot({
+      path: path.join(dir, 'empty-dark.png'),
+      clip: { x: 0, y: 0, width: 1440, height: 340 },
+    });
+    await win.keyboard.press('Escape');
+    await win.locator('.wm-config-btn').click();
+    await win.locator('.wm-config-pop').waitFor();
+    await win.screenshot({
+      path: path.join(dir, 'metrics-dark.png'),
+      clip: { x: 0, y: 0, width: 1440, height: 468 },
+    });
+    await phone.evaluate(() => localStorage.setItem('cala.workspace.theme', 'light'));
+    await phone.reload();
+    await phone.locator('.mobile-attention .merge-list').waitFor();
+    assert.equal(await phone.locator('.mobile-request').count(), 0);
+    await phone.screenshot({ path: path.join(dir, 'phone-light.png') });
+    console.log('PASS');
+  } catch (e) {
+    if (win) await win.screenshot({ path: path.join(dir, 'failure.png') });
+    if (phone) await phone.screenshot({ path: path.join(dir, 'phone-error.png') });
+    throw e;
+  } finally {
+    await Promise.all(apps.map((app) => app.close()));
+    await browser?.close();
+    for (const child of children) child.kill('SIGTERM');
+  }
+})().catch((e) => {
+  console.error(e);
+  process.exitCode = 1;
+});

@@ -7,11 +7,13 @@ use std::{
 use tokio::sync::Mutex as AsyncMutex;
 
 mod cleanup;
+mod integration;
 pub use cleanup::run_cleanup;
 
 // Prepare, resident-session reuse and retirement all pass the same per-tree gate.
 #[derive(Default)]
 pub struct Worktrees {
+    integration: integration::Cache,
     gates: Mutex<HashMap<PathBuf, Weak<AsyncMutex<u64>>>>,
     terminals: Mutex<HashMap<PathBuf, Weak<()>>>,
 }
@@ -108,7 +110,7 @@ impl Worktrees {
                 .await
                 .context("No retained Task worktree branch to preview")?;
         }
-        let cwd = prepare(Path::new(project), tree, false).await?;
+        let (cwd, _) = prepare(Path::new(project), tree, false).await?;
         Ok((cwd.into(), guard))
     }
     pub async fn prepare(
@@ -120,12 +122,13 @@ impl Worktrees {
         self.ensure_project(Path::new(project)).await?;
         let gate = self.gate(tree);
         let generation = gate.lock().await;
-        let cwd = prepare(Path::new(project), tree, fetch).await?;
+        let (cwd, initial_head) = prepare(Path::new(project), tree, fetch).await?;
         let opened = *generation;
         drop(generation);
         Ok((
             cwd,
             Checkout {
+                initial_head,
                 gate,
                 opened,
                 tree: tree.into(),
@@ -134,6 +137,7 @@ impl Worktrees {
     }
 }
 pub struct Checkout {
+    pub initial_head: Option<String>,
     gate: Arc<AsyncMutex<u64>>,
     opened: u64,
     tree: PathBuf,
@@ -244,7 +248,8 @@ async fn fetched_base(project: &Path) -> Result<String> {
     Ok("HEAD".into())
 }
 
-async fn prepare(project: &Path, tree: &Path, fetch: bool) -> Result<String> {
+async fn prepare(project: &Path, tree: &Path, fetch: bool) -> Result<(String, Option<String>)> {
+    let mut initial_head = None;
     if !tree.try_exists()? {
         let branch = branch(tree)?;
         let reference = format!("refs/heads/{branch}");
@@ -269,6 +274,7 @@ async fn prepare(project: &Path, tree: &Path, fetch: bool) -> Result<String> {
                 &["worktree", "add", "-b", &branch, "--", path, &base],
             )
             .await?;
+            initial_head = Some(git(tree, &["rev-parse", "HEAD"]).await?);
         }
     }
     verify_branch(tree).await?;
@@ -283,12 +289,13 @@ async fn prepare(project: &Path, tree: &Path, fetch: bool) -> Result<String> {
         common(git(project, &args).await?)? == common(git(tree, &args).await?)?,
         "Worktree belongs to another repository"
     );
-    Ok(
+    Ok((
         existing_project_dir(project.to_str().context("Invalid project path")?, tree)
             .await?
             .to_string_lossy()
             .into(),
-    )
+        initial_head,
+    ))
 }
 
 pub async fn existing_project_dir(project: &str, tree: &Path) -> Result<PathBuf> {

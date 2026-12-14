@@ -1,10 +1,7 @@
-/* Keep telemetry in the same visual plane as the command field. */
+/* Project metrics and Space-wide notification controls. */
 .workspace-app {
   --wm-ease: var(--qt-ease);
-  --wm-rail-bg: var(--control-surface, var(--pane));
-  --wm-rail-border: var(--qt-border-soft);
   --wm-cell-hover: var(--nav-hover, var(--selected));
-  --wm-cell-active: var(--selected);
   --wm-divider: var(--seam);
   --wm-track: color-mix(in srgb, currentColor 22%, transparent);
   --wm-ink: var(--text-main);
@@ -19,52 +16,30 @@
   --wm-switch-thumb: #fff;
 }
 
-.wm-monitor {
+.wm-monitor, .wm-metrics {
   display: flex;
   align-items: center;
-  flex: 0 0 auto;
-  margin-left: auto;
-  min-width: 0;
-  max-width: calc(100% - 256px);
-  -webkit-user-select: none;
-  user-select: none;
-}
-
-.wm-rail {
-  display: flex;
-  align-items: center;
-  height: 36px;
-  max-width: 100%;
-  padding: 2px;
-  gap: 2px;
-  border-radius: 10px;
-  border: 1px solid var(--wm-rail-border);
-  background: var(--wm-rail-bg);
-}
-
-.wm-metrics {
-  display: flex;
-  align-items: center;
-  gap: 2px;
-  margin: 0;
-  padding: 0;
-  min-width: 0;
-  overflow-x: auto;
-  scrollbar-width: none;
-}
-
-.wm-metrics::-webkit-scrollbar {
-  display: none;
-}
-
-.wm-divider {
   flex: none;
-  width: 1px;
-  height: 14px;
-  margin-inline: 2px;
-  background: var(--wm-divider);
-  pointer-events: none;
+  color: var(--wm-muted);
+  gap: 3px;
 }
+
+.wm-monitor {
+  margin-inline-start: auto;
+  height: 32px;
+}
+
+.wm-cell + .wm-cell::before {
+  content: "";
+  position: absolute;
+  inset-inline-start: -2px;
+  width: 1px;
+  height: 12px;
+  background: var(--wm-divider);
+}
+
+.wm-cell[data-kind="monitorUsage"] .wm-label {order: -1}
+.wm-cell[data-kind="monitorUsage"] .wm-glyph {order: -2}
 
 .wm-cell {
   position: relative;
@@ -75,7 +50,7 @@
   height: 30px;
   padding: 0 10px;
   border-radius: 7px;
-  color: var(--wm-ink);
+  color: var(--wm-muted);
   transition: background-color 150ms var(--wm-ease), color 150ms var(--wm-ease);
 }
 
@@ -128,7 +103,7 @@ button.wm-cell:hover {
 }
 
 .wm-label {
-  font-size: 11px;
+  font-size: var(--type-control);
   font-weight: 450;
   line-height: 1;
   color: var(--wm-muted);
@@ -268,100 +243,60 @@ button.wm-cell:hover {
   height: 14px;
 }
 
-.wm-pending-btn {
-  display: inline-flex;
+.workspace-notifications {
+  display: flex;
   align-items: center;
-  gap: 6px;
+  margin-inline-start: auto;
+  gap: 10px;
   flex: none;
-  height: 30px;
-  padding: 0 9px 0 10px;
-  border: 1px solid transparent;
-  border-radius: 7px;
-  background: transparent;
-  color: var(--wm-muted);
-  font: inherit;
-  cursor: pointer;
-  transition:
-    background-color 150ms var(--wm-ease),
-    border-color 150ms var(--wm-ease),
-    color 150ms var(--wm-ease),
-    box-shadow 150ms var(--wm-ease),
-    transform 120ms var(--wm-ease);
 }
 
-.wm-pending-btn:hover {
-  background: var(--wm-cell-hover);
-  color: var(--wm-ink);
-}
-
-.wm-pending-btn:active {
-  transform: scale(0.975);
-}
-
-.wm-pending-btn[data-popup-open] {
-  background: var(--wm-cell-active);
-  color: var(--wm-ink);
-}
-
-.wm-pending-btn:focus-visible {
-  outline: 2px solid var(--wm-accent);
-  outline-offset: -2px;
-  box-shadow: none;
-}
-
-.wm-pending-btn[data-active="true"] {
-  background: var(--wm-amber-well);
-  color: var(--wm-amber);
-}
-
-.wm-pending-btn[data-active="true"]:is(:hover, [data-popup-open]) {
-  background: color-mix(in srgb, var(--wm-amber) 17%, transparent);
-}
-
-.wm-pending-btn[data-active="true"] .wm-label {
-  color: inherit;
-}
-
-.wm-beacon {
-  position: relative;
+.notification-trigger {
+  --accent: var(--wm-accent);
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 10px;
-  height: 10px;
-  flex: none;
+  gap: 7px;
+  height: 36px;
+  min-inline-size: 116px;
+  padding: 0 12px;
+  border: 1px solid var(--qt-border-soft);
+  border-radius: 10px;
+  background: var(--control-surface);
+  color: var(--wm-ink);
+  font-size: var(--type-body);
+  font-weight: 500;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background-color 150ms var(--wm-ease), border-color 150ms var(--wm-ease), transform 120ms var(--wm-ease);
 }
 
-.wm-beacon-core {
-  width: 6px;
-  height: 6px;
-  border-radius: 50%;
-  border: 1.4px solid var(--wm-faint);
-  background: transparent;
-  transition: background-color 180ms var(--wm-ease), border-color 180ms var(--wm-ease);
+.notification-trigger[data-panel="attention"] {--accent: var(--wm-amber)}
+.notification-trigger svg {color: var(--wm-muted)}
+.notification-trigger strong {
+  min-width: 20px;
+  padding-inline: 5px;
+  line-height: 20px;
+  font-size: var(--type-control);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  border-radius: 99px;
+  background: color-mix(in srgb, var(--accent) 12%, transparent);
+  color: var(--accent);
 }
-
-.wm-beacon[data-active="true"] .wm-beacon-core {
-  border-color: transparent;
-  background: var(--wm-amber);
+.notification-trigger:hover {background: var(--card);border-color: var(--seam)}
+.notification-trigger[data-popup-open] {
+  background: color-mix(in srgb, var(--accent) 9%, var(--card));
+  border-color: color-mix(in srgb, var(--accent) 28%, transparent);
 }
-
-.wm-chevron {
-  flex: none;
-  opacity: 0.6;
-  transition: transform 180ms var(--wm-ease), opacity 150ms var(--wm-ease);
+.notification-trigger[data-popup-open] svg {color: var(--accent)}
+.notification-trigger:active {transform: scale(.97)}
+.notification-trigger:focus-visible {outline: 2px solid var(--wm-accent);outline-offset: 2px}
+@media (prefers-reduced-motion: no-preference) {
+  .notification-trigger strong {animation: count-in 180ms var(--wm-ease)}
 }
+@keyframes count-in {from {opacity: .6; transform: translateY(2px)}}
 
-.wm-pending-btn:hover .wm-chevron,
-.wm-pending-btn[data-popup-open] .wm-chevron {
-  opacity: 0.95;
-}
-
-.wm-pending-btn[data-popup-open] .wm-chevron {
-  transform: rotate(180deg);
-}
-
-/* Docked Configure Button (nested end-cap inside rail) */
 .wm-config-btn {
   display: inline-grid;
   place-items: center;
@@ -433,7 +368,7 @@ button.wm-cell:hover {
 }
 
 .wm-pending-pop {
-  width: min(352px, calc(100vw - 16px));
+  width: min(396px, calc(100vw - 16px));
 }
 
 .wm-config-pop {
@@ -452,7 +387,7 @@ button.wm-cell:hover {
 
 .wm-pop-head h2 {
   margin: 0;
-  font-size: var(--type-control);
+  font-size: var(--type-body);
   font-weight: 600;
   line-height: 1.2;
   color: var(--wm-ink);
@@ -471,11 +406,6 @@ button.wm-cell:hover {
   font-size: 11px;
   font-weight: 600;
   font-variant-numeric: tabular-nums;
-}
-
-.wm-pop-count[data-active="true"] {
-  background: var(--wm-amber-well);
-  color: var(--wm-amber);
 }
 
 .wm-pop-close {
@@ -561,7 +491,7 @@ button.wm-cell:hover {
 
 .wm-pending-copy b {
   display: block;
-  font-size: 12px;
+  font-size: var(--type-body);
   font-weight: 550;
   line-height: 1.3;
   color: var(--wm-ink);
@@ -570,7 +500,7 @@ button.wm-cell:hover {
 
 .wm-pending-copy small {
   display: block;
-  font-size: 10.5px;
+  font-size: var(--type-meta);
   line-height: 1.25;
   color: var(--wm-muted);
   white-space: nowrap;
@@ -580,7 +510,7 @@ button.wm-cell:hover {
 
 .wm-pending-tag {
   font-style: normal;
-  font-size: 10.5px;
+  font-size: var(--type-meta);
   font-weight: 550;
   line-height: 1;
   padding: 4px 7px;
@@ -598,7 +528,7 @@ button.wm-cell:hover {
 .wm-pending-item:hover .wm-pending-go,
 .wm-pending-item:focus-visible .wm-pending-go {
   color: var(--wm-amber);
-  transform: translate(1.5px, -1.5px);
+  transform: translateX(1.5px);
 }
 
 .wm-pending-empty {
@@ -701,7 +631,7 @@ button.wm-cell:hover {
   height: 20px;
   margin: 0;
   padding: 2px;
-  border: 1px solid var(--wm-rail-border);
+  border: 1px solid var(--qt-border-soft);
   border-radius: 999px;
   background: var(--wm-switch-track);
   cursor: pointer;
@@ -743,40 +673,19 @@ button.wm-cell:hover {
   }
 }
 
-/* Responsive Adjustments */
-@media (max-width: 78rem) {
-  .wm-cell {
-    padding: 0 8px;
-    gap: 6px;
-  }
-  .wm-pending-btn {
-    padding: 0 8px;
-  }
+/* Keep project actions reachable even with all optional readings enabled. */
+@container board-heading (max-width: 49rem) {
+  .wm-metrics:has([data-kind="monitorUsage"],[data-kind="monitorRate"]) .wm-cell:is([data-kind="monitorRunning"],[data-kind="monitorDelivered"]) {display:none}
 }
-
-@media (max-width: 44rem) {
-  .workspace-header .wm-monitor {
-    grid-column: 1 / -1;
-    grid-row: 2;
-    justify-self: stretch;
-    margin-left: 0;
-  }
-  .wm-rail {
-    width: 100%;
-    justify-content: space-between;
-  }
-  .wm-metrics {
-    flex: 1;
-  }
+@container board-heading (max-width: 34rem) {
+  .wm-metrics {display:none}
 }
 
 /* Accessibility & Reduced Preferences */
 @media (prefers-reduced-motion: reduce) {
-  .wm-rail,
   .wm-cell,
-  .wm-pending-btn,
+  .notification-trigger,
   .wm-config-btn,
-  .wm-chevron,
   .wm-pending-item,
   .wm-pending-go,
   .wm-switch,
@@ -784,18 +693,50 @@ button.wm-cell:hover {
   .wm-dial-arc {
     transition: none;
   }
-  .wm-pending-btn:active,
+  .notification-trigger:active,
   .wm-config-btn:active,
-  .wm-pending-item:active {
+  .wm-pending-item:active,
+  .wm-pending-item:hover .wm-pending-go,
+  .wm-pending-item:focus-visible .wm-pending-go {
     transform: none;
   }
 }
 
 @media (prefers-reduced-transparency: reduce) {
-  .wm-rail,
   .wm-popover.base-popup {
     background: var(--card);
     backdrop-filter: none;
     -webkit-backdrop-filter: none;
   }
 }
+
+/* Git belongs to the shared Topic checkout, independent of Task progress. */
+.topic-git {
+  display:inline-flex;align-items:center;gap:5px;min-width:0;max-width:100%;
+  font-size:var(--type-control);font-weight:550;line-height:18px;color:var(--status-amber);
+}
+.topic-git[data-git=merged] {color:var(--status-green)}
+.topic-git[data-git=unknown] {color:var(--text-secondary)}
+.topic-git svg,.topic-git code {flex:none}
+.topic-git>span {white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.topic-git code {font:11px ui-monospace,monospace;color:var(--text-secondary);user-select:text}
+.execution-total>.topic-git {display:flex;margin-bottom:6px}
+.session-header>.topic-git {grid-column:1/-1;margin-inline:4px}
+.mobile-session-heading+.topic-git {margin:3px 0 0 10px}
+.merge-pop {width:min(396px,calc(100vw - 16px))}
+.merge-list>p {color:var(--text-secondary);font-size:var(--type-body);padding:12px 8px;text-align:center}
+.merge-row {
+  display:grid;grid-template-columns:minmax(0,1fr) fit-content(48%);align-items:center;
+  width:100%;min-height:52px;gap:12px;text-align:start;cursor:pointer;padding:9px 8px;border-radius:10px;
+}
+.wm-pending-copy b {display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.merge-row:hover,.merge-list summary:hover {background:var(--nav-hover)}
+.merge-row:active {background:var(--selected)}
+.merge-row:focus-visible,.merge-list summary:focus-visible {outline:2px solid var(--wm-accent);outline-offset:-2px}
+.merge-list details {margin-top:6px;border-top:1px solid var(--seam);padding-top:4px}
+.merge-list summary {display:flex;align-items:center;justify-content:space-between;cursor:pointer;list-style:none;padding:9px 8px;font-size:var(--type-control);color:var(--text-secondary);border-radius:8px}
+.merge-list summary::-webkit-details-marker {display:none}
+.merge-list details[open] summary svg {transform:rotate(180deg)}
+.mobile-attention>.merge-list {margin-top:12px;padding:12px 8px;border-radius:16px;background:var(--card)}
+.mobile-attention .merge-row b {font-size:var(--type-body)}
+.mobile-attention .merge-list summary {min-height:44px}

@@ -4,7 +4,7 @@ import {Activity, Bell, Columns3, ChevronLeft, ChevronRight, Diamond, Folder, Pl
 import {Modal} from '../../ui/Modal';
 import {ChoicePicker} from '../../ui/ChoicePicker';
 import type {Appearance} from '../../useAppearance';
-import type {PendingTask} from '../monitor/WorkspaceMonitor';
+import type {PendingTask} from './boardModel';
 
 export type MobileTab='attention'|'board'|'projects';
 function mobileTabs(appearance:Appearance){
@@ -15,7 +15,7 @@ function mobileTabs(appearance:Appearance){
   ] as const;
 }
 type Project={id:string;icon?:string|null;name:string;attention:number;working:number};
-export type MobilePending=PendingTask & {project:string;requestTitle?:string;requestId?:string};
+
 
 export function MobileWorkspaceHeader({tab,appearance,space,spaces,select,project,projects,openProject,back,settings,projectActions,navigation}:{
   tab:MobileTab;navigation?:React.ReactNode;appearance:Appearance;space:string;spaces:{id:string;name:string;icon?:string}[];select:(id:string)=>void;
@@ -56,21 +56,22 @@ export function MobileProjects({projects,open,appearance,hidden,loading}:{
 }
 
 type WorkingTask={id:string;topicId:string;title:string;project:string};
-export function MobileAttention({items,open,working,openWorking,appearance,hidden,loading}:{
-  items:MobilePending[];open:(item:MobilePending)=>void;working:WorkingTask[];openWorking:(item:WorkingTask)=>void;
+export function MobileAttention({items,open,merges,working,openWorking,appearance,hidden,loading}:{
+  merges?:React.ReactNode;items:PendingTask[];open:(item:PendingTask)=>void;working:WorkingTask[];openWorking:(item:WorkingTask)=>void;
   appearance:Appearance;hidden:boolean;loading:boolean;
 }){
   const {t}=appearance;
   const zh=appearance.locale==='zh-CN';
   return <main className="cala-mobile-list mobile-attention" hidden={hidden} aria-labelledby="mobile-attention-title">
     <h1 id="mobile-attention-title">{t('boardNeedsYou')} <span className="mobile-count" data-tone="attention">{loading?'…':items.length}</span></h1>
-    {loading?<p role="status">{t('spaceLoading')}</p>:items.length===0?<p>{zh?'暂时没有待处理事项':'You’re all caught up.'}</p>:
-      <ul>{items.map(item=><li key={item.requestId||item.id} data-reading-id={item.requestId||item.id}><button className="mobile-card mobile-request" onClick={()=>open(item)}>
+    {loading?<p role="status">{t('spaceLoading')}</p>:items.length===0?merges?null:<p>{zh?'暂时没有待处理事项':'You’re all caught up.'}</p>:
+      <ul>{items.map(item=><li key={item.key} data-reading-id={item.key}><button className="mobile-card mobile-request" onClick={()=>open(item)}>
         <span className="mobile-request-project"><Folder size={17}/>{item.project}</span>
         <strong>{item.title}</strong>
         <span className="mobile-request-kind"><Diamond size={15}/>{item.requestTitle||t(item.kind)}</span>
         <span className="mobile-request-action">{item.kind==='pendingInput'?(zh?'回复':'Reply'):item.kind==='pendingApproval'?(zh?'审核':'Review'):(zh?'打开会话':'Open Session')}<ChevronRight size={16}/></span>
       </button></li>)}</ul>}
+    {merges}
     {working.length>0&&<details className="mobile-card mobile-working">
       <summary><Activity size={18}/><strong>{t('boardWorking')}</strong><span className="mobile-count" data-tone="working">{working.length}</span><ChevronRight size={17} aria-hidden="true"/></summary>
       <ul>{working.map(item=><li key={item.id}><button onClick={()=>openWorking(item)}>

@@ -1,20 +1,11 @@
 import {Popover} from '@base-ui/react/popover';
 import React, {useEffect, useRef, useState} from 'react';
 import type {Appearance} from '../../useAppearance';
-import {
-  AlertTriangle,
-  ArrowUpRight,
-  CheckCircle2,
-  ChevronDown,
-  MessageSquare,
-  ShieldAlert,
-  SlidersHorizontal,
-  X
-} from 'lucide-react';
+import {SlidersHorizontal, X} from 'lucide-react';
 import type {Topic} from '../topics/topic';
 import {useWorkspaceTelemetry} from './useWorkspaceTelemetry';
 
-const metrics = ['monitorUsage', 'monitorRate', 'monitorAttention', 'monitorRunning', 'monitorDelivered'] as const;
+const metrics = ['monitorUsage', 'monitorRate', 'monitorRunning', 'monitorDelivered'] as const;
 type Metric = typeof metrics[number];
 const storageKey = 'cala.workspace.monitor.metrics';
 
@@ -23,7 +14,7 @@ function initialMetrics(): Metric[] {
     const saved = JSON.parse(localStorage.getItem(storageKey) ?? 'null');
     if (Array.isArray(saved)) return metrics.filter(key => saved.includes(key));
   } catch { /* Storage may be unavailable. */ }
-  return metrics.slice(0, 3);
+  return metrics.slice(0, 2);
 }
 
 function useMonitorPreferences() {
@@ -41,7 +32,6 @@ function useMonitorPreferences() {
 const compactLabel = {
   monitorUsage: 'metricTokens',
   monitorRate: 'metricRate',
-  monitorAttention: 'monitorAttention',
   monitorRunning: 'metricRunning',
   monitorDelivered: 'metricDone'
 } as const;
@@ -130,12 +120,7 @@ function MetricGlyph({kind, value}: {kind: Metric; value: number | null}) {
   if (kind === 'monitorUsage') return <TokenStackGlyph />;
   if (kind === 'monitorRate') return <RateDialGlyph value={value} />;
   if (kind === 'monitorRunning') return <RunningWaveGlyph active={Boolean(value)} />;
-  if (kind === 'monitorDelivered') return <DeliveredSealGlyph active={Boolean(value)} />;
-  return (
-    <span className="wm-beacon" data-active={Boolean(value)} aria-hidden="true">
-      <span className="wm-beacon-core" />
-    </span>
-  );
+  return <DeliveredSealGlyph active={Boolean(value)} />;
 }
 
 function useRiseTick(value: number | null) {
@@ -166,7 +151,7 @@ function TelemetryCell({
   suffix,
   onClick
 }: {
-  kind: Exclude<Metric, 'monitorAttention'>;
+  kind: Metric;
   value: number | null;
   t: Appearance['t'];
   suffix?: React.ReactNode;
@@ -202,218 +187,100 @@ function TelemetryCell({
   );
 }
 
-function PendingKindIcon({kind}: {kind: PendingTask['kind']}) {
-  if (kind === 'pendingApproval') return <ShieldAlert size={15} strokeWidth={1.7} aria-hidden="true" />;
-  if (kind === 'pendingInput') return <MessageSquare size={15} strokeWidth={1.7} aria-hidden="true" />;
-  return <AlertTriangle size={15} strokeWidth={1.7} aria-hidden="true" />;
-}
-
-export type PendingTask = {
-  id: string;
-  topicId: string;
-  title: string;
-  topicTitle: string;
-  kind: 'pendingApproval' | 'pendingInput' | 'pendingIssue';
-};
-
 export function WorkspaceMonitor({
-  cards,
-  appearance,
-  pending = [],
-  openPending,
-  openStatistics,
-  space,projectId
+  cards, appearance, openStatistics, space, projectId
 }: {
   cards: Topic[];
   appearance: Appearance;
-  pending?: PendingTask[];
-  openPending?: (item: PendingTask) => void;
-  openStatistics?:()=>void;
+  openStatistics:()=>void;
   space:string;projectId:string;
 }) {
   const {t} = appearance;
-  const [pendingOpen, setPendingOpen] = useState(false);
-  const pendingNavigation = useRef(false);
   const {visible, toggle} = useMonitorPreferences();
   const telemetry=useWorkspaceTelemetry(space,projectId,(visible.includes('monitorUsage')||visible.includes('monitorRate')));
 
   const values: Record<Metric, number | null> = {
     monitorUsage: telemetry?.total_tokens ?? null,
     monitorRate: telemetry?.output_tokens_per_second ?? null,
-    monitorAttention: pending.length,
     monitorRunning: cards.filter(c => c.column === 'EXECUTING').length,
     monitorDelivered: cards.filter(c => c.column === 'SHIPPED').length
   };
 
-  const activeMetrics = metrics.filter(key => visible.includes(key));
-  const pendingReading = useRiseTick(pending.length);
   const portalContainer = typeof document !== 'undefined' ? document.querySelector<HTMLElement>('.workspace-app') : null;
 
   return (
     <div className="wm-monitor" role="group" aria-label={t('monitor')}>
-      <div className="wm-rail">
-        {activeMetrics.length > 0 && (
-          <div className="wm-metrics">
-            {activeMetrics.map((key, index) => {
-              const prev = index > 0 ? activeMetrics[index - 1] : null;
-              const adjacentToActivePending =
-                pending.length > 0 && (key === 'monitorAttention' || prev === 'monitorAttention');
-              const showDivider = index > 0 && !adjacentToActivePending;
-
-              if (key === 'monitorAttention') {
-                return (
-                  <React.Fragment key={key}>
-                    {showDivider && <span className="wm-divider" aria-hidden="true" />}
-                    <Popover.Root
-                      open={pendingOpen}
-                      onOpenChange={open => {
-                        if (open) pendingNavigation.current = false;
-                        setPendingOpen(open);
-                      }}
-                    >
-                      <Popover.Trigger
-                        className="wm-pending-btn"
-                        data-active={pending.length > 0}
-                        title={t(key) + ' · ' + t('monitorScope')}
-                        aria-label={t('monitorAttention') + ' ' + pending.length}
+      {visible.length > 0 && (
+        <div className="wm-metrics">
+          {visible.map(key => (
+                <TelemetryCell key={key}
+                  onClick={key==='monitorUsage'?openStatistics:undefined}
+                  kind={key}
+                  value={values[key]}
+                  t={t}
+                  suffix={
+                    key === 'monitorUsage' && values[key] !== null && !telemetry?.complete ? (
+                      <span
+                        className="wm-partial"
+                        title={appearance.locale === 'zh-CN' ? '部分统计' : 'Partial usage'}
                       >
-                        <span className="wm-beacon" data-active={pending.length > 0} aria-hidden="true">
-                          <span className="wm-beacon-core" />
-                        </span>
-                        <strong className="wm-val" ref={pendingReading}>
-                          {formatMetric('monitorAttention', pending.length)}
-                        </strong>
-                        <span className="wm-label">{t(compactLabel[key])}</span>
-                        <ChevronDown size={12} strokeWidth={2} className="wm-chevron" aria-hidden="true" />
-                      </Popover.Trigger>
-                      <Popover.Portal container={portalContainer}>
-                        <Popover.Positioner className="base-positioner" align="end" sideOffset={8} collisionPadding={8}>
-                          <Popover.Popup
-                            className="wm-popover wm-pending-pop base-popup"
-                            aria-label={t('monitorAttention')}
-                            finalFocus={() => !pendingNavigation.current}
-                          >
-                            <div className="wm-pop-head">
-                              <h2>{t('monitorAttention')}</h2>
-                              <span className="wm-pop-count" data-active={pending.length > 0}>
-                                {pending.length}
-                              </span>
-                            </div>
-                            {pending.length > 0 ? (
-                              <div className="wm-pending-items">
-                                {pending.map(item => (
-                                  <button
-                                    key={item.id}
-                                    type="button"
-                                    className="wm-pending-item"
-                                    onClick={() => {
-                                      pendingNavigation.current = true;
-                                      setPendingOpen(false);
-                                      openPending?.(item);
-                                    }}
-                                  >
-                                    <span className="wm-pending-icon">
-                                      <PendingKindIcon kind={item.kind} />
-                                    </span>
-                                    <span className="wm-pending-copy">
-                                      <b>{item.title}</b>
-                                      <small>{item.topicTitle}</small>
-                                    </span>
-                                    <em className="wm-pending-tag">{t(item.kind)}</em>
-                                    <ArrowUpRight size={13} strokeWidth={1.8} className="wm-pending-go" aria-hidden="true" />
-                                  </button>
-                                ))}
-                              </div>
-                            ) : (
-                              <div className="wm-pending-empty">
-                                <CheckCircle2 size={20} strokeWidth={1.6} aria-hidden="true" />
-                                <span>{t('pendingEmpty')}</span>
-                              </div>
-                            )}
-                          </Popover.Popup>
-                        </Popover.Positioner>
-                      </Popover.Portal>
-                    </Popover.Root>
-                  </React.Fragment>
-                );
-              }
+                        *
+                      </span>
+                    ) : undefined
+                  }
+                />
+          ))}
+        </div>
+      )}
 
-              return (
-                <React.Fragment key={key}>
-                  {showDivider && <span className="wm-divider" aria-hidden="true" />}
-                  <TelemetryCell
-                    onClick={key==='monitorUsage'?openStatistics:undefined}
-                    kind={key}
-                    value={values[key]}
-                    t={t}
-                    suffix={
-                      key === 'monitorUsage' && values[key] !== null && !telemetry?.complete ? (
-                        <span
-                          className="wm-partial"
-                          title={appearance.locale === 'zh-CN' ? '部分统计' : 'Partial usage'}
-                        >
-                          *
-                        </span>
-                      ) : undefined
-                    }
-                  />
-                </React.Fragment>
-              );
-            })}
-          </div>
-        )}
-
-        {activeMetrics.length > 0 && <span className="wm-divider" aria-hidden="true" />}
-
-        <Popover.Root>
-          <Popover.Trigger
-            className="wm-config-btn"
-            title={t('monitorConfigure')}
-            aria-label={t('monitorConfigure')}
-          >
-            <SlidersHorizontal size={14} strokeWidth={1.75} aria-hidden="true" />
-          </Popover.Trigger>
-          <Popover.Portal container={portalContainer}>
-            <Popover.Positioner className="base-positioner" align="end" sideOffset={8} collisionPadding={8}>
-              <Popover.Popup className="wm-popover wm-config-pop base-popup" aria-label={t('monitorConfigure')}>
-                <div className="wm-pop-head">
-                  <h2>{t('toolbarMetrics')}</h2>
-                  <Popover.Close className="wm-pop-close" aria-label={t('closeMetrics')}>
-                    <X size={14} strokeWidth={1.8} aria-hidden="true" />
-                  </Popover.Close>
-                </div>
-                {([
-                  {label: 'tokenMetrics', keys: metrics.slice(0, 2)},
-                  {label: 'workMetrics', keys: metrics.slice(2)}
-                ] as const).map(section => (
-                  <fieldset className="wm-config-group" key={section.label}>
-                    <legend>{t(section.label)}</legend>
-                    {section.keys.map(key => (
-                      <label className="wm-option" key={key}>
-                        <span className="wm-option-glyph" data-kind={key} data-active={Boolean(values[key])}>
-                          <MetricGlyph kind={key} value={values[key]} />
-                        </span>
-                        <span className="wm-option-name">{t(key)}</span>
-                        <span className="wm-option-reading" aria-hidden="true">
-                          {formatMetric(key, values[key])}
-                        </span>
-                        <input
-                          type="checkbox"
-                          role="switch"
-                          className="wm-switch"
-                          aria-label={t(key)}
-                          checked={visible.includes(key)}
-                          onChange={() => toggle(key)}
-                        />
-                      </label>
-                    ))}
-                  </fieldset>
-                ))}
-              </Popover.Popup>
-            </Popover.Positioner>
-          </Popover.Portal>
-        </Popover.Root>
-      </div>
+      <Popover.Root>
+        <Popover.Trigger
+          className="wm-config-btn"
+          title={t('monitorConfigure')}
+          aria-label={t('monitorConfigure')}
+        >
+          <SlidersHorizontal size={16} strokeWidth={1.75} aria-hidden="true" />
+        </Popover.Trigger>
+        <Popover.Portal container={portalContainer}>
+          <Popover.Positioner className="base-positioner" align="end" sideOffset={8} collisionPadding={8}>
+            <Popover.Popup className="wm-popover wm-config-pop base-popup" aria-label={t('monitorConfigure')}>
+              <div className="wm-pop-head">
+                <h2>{t('toolbarMetrics')}</h2>
+                <Popover.Close className="wm-pop-close" aria-label={t('closeMetrics')}>
+                  <X size={14} strokeWidth={1.8} aria-hidden="true" />
+                </Popover.Close>
+              </div>
+              {([
+                {label: 'tokenMetrics', keys: metrics.slice(0, 2)},
+                {label: 'workMetrics', keys: metrics.slice(2)}
+              ] as const).map(section => (
+                <fieldset className="wm-config-group" key={section.label}>
+                  <legend>{t(section.label)}</legend>
+                  {section.keys.map(key => (
+                    <label className="wm-option" key={key}>
+                      <span className="wm-option-glyph" data-kind={key} data-active={Boolean(values[key])}>
+                        <MetricGlyph kind={key} value={values[key]} />
+                      </span>
+                      <span className="wm-option-name">{t(key)}</span>
+                      <span className="wm-option-reading" aria-hidden="true">
+                        {formatMetric(key, values[key])}
+                      </span>
+                      <input
+                        type="checkbox"
+                        role="switch"
+                        className="wm-switch"
+                        aria-label={t(key)}
+                        checked={visible.includes(key)}
+                        onChange={() => toggle(key)}
+                      />
+                    </label>
+                  ))}
+                </fieldset>
+              ))}
+            </Popover.Popup>
+          </Popover.Positioner>
+        </Popover.Portal>
+      </Popover.Root>
     </div>
   );
 }

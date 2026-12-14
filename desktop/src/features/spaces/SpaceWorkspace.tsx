@@ -22,10 +22,12 @@ import type {SessionTask} from '../session/transcript';
 import {TopicCreateDialog,titleFromPrompt,type CreatedTopic} from '../topics/TopicCreateDialog';
 import {TopicBoard} from '../topics/TopicBoard';
 import type {Topic as BoardCard} from '../topics/topic';
-import {indexBoard,boardView,boardLane,searchDestinations} from './boardModel';
+import {MergeList} from '../monitor/MergeQueue';
+import {WorkspaceNotifications} from '../monitor/WorkspaceNotifications';
+import {type PendingTask,mergeQueue,indexBoard,boardView,boardLane,searchDestinations} from './boardModel';
 import {useWorkspaceSnapshot} from './useWorkspaceSnapshot';
 import {TokenStatistics} from '../monitor/TokenStatistics';
-import {WorkspaceMonitor,type PendingTask} from '../monitor/WorkspaceMonitor';
+import {WorkspaceMonitor} from '../monitor/WorkspaceMonitor';
 import {ChoicePicker} from '../../ui/ChoicePicker';
 import {useAppearance} from '../../useAppearance';
 import {ProjectNavigation} from '../projects/ProjectNavigation';
@@ -154,6 +156,11 @@ function Board({space,spaces,select,reload}:{space:Space;spaces:Space[];select:(
   }
   const index=useMemo(()=>indexBoard(snapshot),[snapshot]);
   const {projects,topics,topicsById,projectsById,tasksByTopic,cards,counts,mobileProjects}=index;
+  const queue=useMemo(()=>mergeQueue(index),[index]);
+  function openMerge(item:{topicId:string;taskId:string},trigger?:HTMLElement){
+    setView('KANBAN');
+    openTask(item.topicId,item.taskId,false,undefined,trigger);
+  }
   const sessionApi=useCallback(async <T,>(op:string,args?:unknown)=>{
     const result=await host<T>(op,{...(args as object),hostId:executionHost});
     if(op==='run')setError('');
@@ -215,7 +222,7 @@ function Board({space,spaces,select,reload}:{space:Space;spaces:Space[];select:(
     return saved.id;
   }
   const [undoCards,setUndoCards]=useState<BoardCard[]>([]);
-  const {filteredCards,receipts,visibleBoardRows,pendingRequests,pending,mobilePending,mobileWorking}=useMemo(
+  const {filteredCards,receipts,visibleBoardRows,pending,mobileWorking}=useMemo(
     ()=>boardView(index,projectId,undoCards,mobile,snapshot?.requests),[index,projectId,undoCards,mobile,snapshot?.requests]);
   useEffect(()=>setUndoCards([]),[projectId,view]);
   const boardProject=mobileTab==='projects'?mobileProjects.find(project=>project.id===mobileProject):undefined;
@@ -239,8 +246,8 @@ function Board({space,spaces,select,reload}:{space:Space;spaces:Space[];select:(
     setActiveTask('');setMobileTab(tab);setMobileProject('');setView('KANBAN');
   }
   const mobileNavigation=<MobileNavigation tab={mobileTab} select={selectMobileTab} settings={()=>setView('GENERAL_SETTINGS')} appearance={appearance}/>;
-  function openPending(item:PendingTask & {requestId?:string}){
-    setView('KANBAN');openTask(item.topicId,item.id,true,item.requestId);
+  function openPending(item:PendingTask,trigger?:HTMLElement){
+    setView('KANBAN');openTask(item.topicId,item.id,true,item.requestId,trigger);
   }
   function openStatistics(){rememberWorkspaceScroll();setView('TOKEN_STATISTICS')}
   function closeStatistics(){setView('KANBAN');requestAnimationFrame(()=>{const trigger=workspace.current?.querySelector<HTMLButtonElement>('button.wm-cell[data-kind=monitorUsage]')||workspace.current?.querySelector<HTMLButtonElement>('.board-overflow-trigger');trigger?.focus({preventScroll:true})})}
@@ -327,7 +334,7 @@ function Board({space,spaces,select,reload}:{space:Space;spaces:Space[];select:(
       <div className="workspace-toolbar relative z-20"><header className="liquid-pane workspace-header h-12 px-4 flex items-center gap-3">
         <GoTo {...goToProps} expanded={goTo} initialProject={scope==='ALL'?'ALL':projectId}
           onExpand={()=>setGoTo(true)} close={()=>setGoTo(false)} start={quickCreate}/>
-        <WorkspaceMonitor openStatistics={openStatistics} space={space.id} projectId={projectId} cards={filteredCards} appearance={appearance} pending={pending} openPending={openPending}/>
+        <WorkspaceNotifications appearance={appearance} queue={queue} openMerge={openMerge} pending={pending} openPending={openPending} loading={!snapshot}/>
       </header></div></>}
       <div className="workspace-body relative z-10 flex overflow-hidden">
         {((!editor&&(error||syncError))||Boolean(snapshot?.unavailable?.length))&&<div className="workspace-host-notice" role="status">
@@ -340,7 +347,7 @@ function Board({space,spaces,select,reload}:{space:Space;spaces:Space[];select:(
         {view==='ARCHIVED'&&<TopicArchive key={scope} topics={topics.filter(item=>item.status==='archived'&&(scope==='ALL'||item.project_id===projectId))} projects={projects} name={scope==='ALL'?t('allProjects'):projectsById.get(projectId)?.name||t('inspiration')} all={scope==='ALL'} api={host} refresh={refresh} zh={appearance.locale==='zh-CN'} back={()=>setView('KANBAN')}/>}
         <Activity mode={view==='KANBAN'?'visible':'hidden'}>
           {mobile&&<>
-          <MobileAttention items={mobilePending} open={openPending} working={mobileWorking} openWorking={(item)=>openTask(item.topicId,item.id)}
+          <MobileAttention merges={queue.pending.length||queue.uncertain.length||queue.merged.length||queue.checking?<MergeList compact queue={queue} zh={appearance.locale==='zh-CN'} open={openMerge}/>:null} items={pending} open={openPending} working={mobileWorking} openWorking={(item)=>openTask(item.topicId,item.id)}
             appearance={appearance} hidden={mobileTab!=='attention'} loading={!snapshot}/>
           <MobileProjects projects={mobileProjects} open={openMobileProject} appearance={appearance} hidden={mobileTab!=='projects'||showBoard} loading={!snapshot}/></>}
         {!snapshot?(mobile?null:<p>{t('spaceLoading')}</p>):
@@ -349,7 +356,7 @@ function Board({space,spaces,select,reload}:{space:Space;spaces:Space[];select:(
             await host('archiveTopic',{id:ref.id,hostId:ref.hostId,archived:false});
             await refresh();
             requestAnimationFrame(()=>document.getElementById('topic-'+card.id)?.focus({preventScroll:true}));
-          }} dismiss={()=>setUndoCards(rows=>rows.filter(row=>row.id!==card.id))}/>]))} inert={mobile&&Boolean(selectedTask)} compact={mobile} header={<BoardContext name={scope==='ALL'?t('allProjects'):projectsById.get(projectId)?.name||t('inspiration')} zh={appearance.locale==='zh-CN'} onArchive={openArchive} onStatistics={openStatistics} onCreate={!mobile&&scope!=='ALL'?()=>goToProps.create('',projectId):undefined}/>} appearance={appearance} topics={{mobileLane:lane,setMobileLane:id=>{returningTopic.current='';setLane(id)},filteredCards:visibleBoardRows}} renderCard={card=>{
+          }} dismiss={()=>setUndoCards(rows=>rows.filter(row=>row.id!==card.id))}/>]))} inert={mobile&&Boolean(selectedTask)} compact={mobile} header={<BoardContext monitor={!mobile&&<WorkspaceMonitor openStatistics={openStatistics} space={space.id} projectId={projectId} cards={filteredCards} appearance={appearance}/>} name={scope==='ALL'?t('allProjects'):projectsById.get(projectId)?.name||t('inspiration')} zh={appearance.locale==='zh-CN'} onArchive={openArchive} onStatistics={openStatistics} onCreate={!mobile&&scope!=='ALL'?()=>goToProps.create('',projectId):undefined}/>} appearance={appearance} topics={{mobileLane:lane,setMobileLane:id=>{returningTopic.current='';setLane(id)},filteredCards:visibleBoardRows}} renderCard={card=>{
             const item=topicsById.get(card.id)!;
             const project=projectsById.get(item.project_id);
             const cardTasks=(tasksByTopic.get(card.id)||[]);
@@ -364,7 +371,7 @@ function Board({space,spaces,select,reload}:{space:Space;spaces:Space[];select:(
           }}/>}
         </Activity>
         {/* Hiding an Activity tears down effects, including live terminal sockets. */}
-        {selected&&selectedTask&&<SessionPage visible={view==='KANBAN'} sources={<TopicSources topic={selected.id} summary={selected.source_summary} api={host} refresh={refresh} zh={appearance.locale==='zh-CN'}/>} navigation={mobileNavigation} compact={mobile} cachedAttention={nativeMobile?pendingRequests.find(p=>p.id===selectedTask.id&&(!attentionRequest||p.requestId===attentionRequest))?.requestTitle:undefined} openVoiceSettings={()=>setView('VOICE_SETTINGS')} key={selectedTask.id} appearance={appearance} topic={{...selected,id:workspaceRef(selected.id).id}}
+        {selected&&selectedTask&&<SessionPage visible={view==='KANBAN'} sources={<TopicSources topic={selected.id} summary={selected.source_summary} api={host} refresh={refresh} zh={appearance.locale==='zh-CN'}/>} navigation={mobileNavigation} compact={mobile} cachedAttention={nativeMobile?pending.find(p=>p.id===selectedTask.id&&(!attentionRequest||p.requestId===attentionRequest))?.requestTitle:undefined} openVoiceSettings={()=>setView('VOICE_SETTINGS')} key={selectedTask.id} appearance={appearance} topic={{...selected,id:workspaceRef(selected.id).id}}
           project={projectsById.get(selected.project_id)?.name||selected.project_id}
           hostId={executionHost} task={{...selectedTask,id:workspaceRef(selectedTask.id).id,topic_id:workspaceRef(selectedTask.topic_id).id}} attentionVisit={attentionVisit} attentionRequest={attentionRequest} api={sessionApi} refresh={refresh}
           readingPositions={sessionReading.current} delegations={<SessionDelegations current={selectedTask} tasks={tasksByTopic.get(selected.id)||[]} zh={appearance.locale==='zh-CN'} openTask={id=>{
@@ -394,7 +401,7 @@ function Board({space,spaces,select,reload}:{space:Space;spaces:Space[];select:(
           <Search size={18}/><span>Go To…</span>
         </button>}
         {boardProject&&!selectedTask&&<MobileCreate label={t('newTopic')} onClick={()=>{setExecutionHost(workspaceRef(boardProject.id).hostId);edit('topic')}}/>}
-        <MobileDock tab={mobileTab} select={selectMobileTab} count={mobilePending.length} appearance={appearance} settings={()=>setView('GENERAL_SETTINGS')}/>
+        <MobileDock tab={mobileTab} select={selectMobileTab} count={pending.length} appearance={appearance} settings={()=>setView('GENERAL_SETTINGS')}/>
       </>}
     </div>
     {mobile&&goTo&&<GoTo {...goToProps} compact close={()=>{setGoTo(false);requestAnimationFrame(()=>workspace.current?.querySelector<HTMLButtonElement>('.duo-goto-trigger')?.focus())}}/>}
