@@ -73,3 +73,9 @@ Duo 的网络实验切断 App 到执行机的实际 HTTP 路径。物理手机�
 - 在 iOS 27.2 Duo 模拟器打开独立 Core 的待处理会话。选择 Partially Open，旋转至横向折痕。[会话在上屏，审批在下屏](../docs/design/proposals/duo-tabletop/tabletop.png)。切换到 Open、再折起，原地更新布局。转至左右折叠时恢复宽屏会话。
 - [问答](../docs/design/proposals/duo-tabletop/question.png)中输入文字，切换[软件键盘](../docs/design/proposals/duo-tabletop/keyboard.png)和外接键盘，开合后检查文字与焦点。测试后清空输入，未提交。
 - 浏览器回归在 669 × 951 的同一窗口中连续切换两次折叠和展开，验证折痕留空、末项审批可触达、动作顺序、草稿、焦点和附件。原生姿态识别单独在模拟器验证。
+
+## 2026-12-14 · Duo 看板与会话
+
+- iOS 27.2 的独立 Duo 模拟器，签名 WKWebView 加载同一份前端，连接隔离的真实 Core。3 项原生集成测试和 4 条 UI 主流程通过，覆盖配对、中文键盘搜索、切换项目、长列表返回、创建、审批和回答问题。[实际尺寸截图和操作记录](../docs/design/proposals/workspace-polish/README.md)
+- 单独验证邀请码撤销、断网重启会话与升级后离线阅读。96 个以上项目时，返回列表保持原位置，断网重启后偏差在 2 pt 内。
+- WebView 重载后保留 8 个待补选文件。补选一个同名文件后仍有 7 个待选，逆序补齐后恢复原顺序，发送重新可用。通过文件输入框注入测试文件，未验证实体 iPhone 或系统相册。
