@@ -64,6 +64,21 @@ Host-only management routes return 403 for a valid paired device and 401 for mis
 
 Topic 的 `status` 由执行机 Core 计算。桌面、Web、CLI 和 Connector 读取同一字段。已归档为 `archived`，`archived_at` 为 Unix 毫秒。未归档时，任一 Task 等审批、等回复、失败或中断，对应 `needs_you`；至少有一个 Task 且全部完成，对应 `done`；其余为 `working`，包括草稿。恢复归档后立即按当前 Task 状态计算。归档时保留正在执行的任务和 worktree。
 
+快照中未归档、已开始且使用隔离工作目录的 Topic 可带独立的 `git` 字段。没有代码变化时省略。同一 Topic 的 Task 共享 Git 状态。工作区的「待合入」只统计 `status=done` 且 `git.state` 为 `dirty`、`pending` 或 `unpushed` 的 Topic。
+
+| `git.state` | 含义 |
+| --- | --- |
+| `checking` | 首次检查或执行状态变化后等待刷新 |
+| `dirty` | 有未提交改动，包含暂存和未跟踪文件 |
+| `pending` | 目标分支的提交历史尚未包含当前 Topic 的 HEAD |
+| `unpushed` | 本地主干已包含，远端主干尚未包含 |
+| `merged` | 目标分支已包含当前提交，工作目录干净 |
+| `unknown` | 无法核实，例如远端不可达、分支已切换或旧分支缺少起点 |
+
+有提交时 `oid` 为 Topic HEAD。核验成功后 `target` 给出目标分支名，`local` 表示仓库无远端，使用本地分支。优先使用 origin 或首个远端的默认分支，缺少默认分支引用时依次查找 main、master。无远端且没有这两个分支时使用项目检出的分支。只按提交祖先关系核验，squash、rebase 或 cherry-pick 改写提交后可能仍显示待合入。
+
+执行机在读取快照时异步更新。常规本地检查间隔 12 秒。存在需核验的提交时按项目共用目标分支的 Git fetch，成功后 90 秒内复用，失败后 30 秒内不重试。只更新远端跟踪引用，不改动工作目录，不自动提交、合并或推送。此检查与下文的创建前 Fetch 开关独立。
+
 执行机有可用 Git 时，Inspiration 与普通项目统一在目录创建时初始化 Git 并建立首个基线提交。默认 Space 在 Core 启动、其他 Space 在创建接口返回前完成初始化；已有 Space 的 Inspiration 在启动时补齐。保存 Topic 不创建 Worktree，首次执行才创建；已有提交的仓库不会自动提交后续改动。
 
 Project 默认 Agent 为 `codex`。新 Topic 默认请求 Worktree，无需开关；旧客户端提交的 `worktree` / `default_worktree` 选项不再改变该行为。`default_worktree` 响应字段保留为 true 以兼容旧客户端。同一执行机上该 Topic 的所有 Task 和指挥官共享 `<root>/<topic-id>`，根目录在创建 Topic 时确定，默认为 `CALA_DATA_DIR/worktrees`，首次执行创建分支 `cala/<topic-id>`。升级保留历史 Topic 的隔离状态和 Session 工作目录；新 Topic 在 Git 可用时无论项目旧设置如何都使用隔离目录。

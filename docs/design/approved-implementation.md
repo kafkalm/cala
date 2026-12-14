@@ -10,6 +10,7 @@
 | 连续侧栏／顶栏、Quiet Tide 材质 | [全局](references/quiet-tide-approved.png) | `materials.css`，背景只承托界面；保留原图标和手写 Cala，界面与聊天正文使用系统默认字体，代码与终端保持等宽 |
 | 三阶段整列玻璃 | [B 版](references/kanban-approved.png) | `TopicBoard.tsx`；浅色海蓝、深色淡靛蓝 Working、暖橙 Needs You、绿色 Done |
 | Topic／Task 卡片 | [卡片](references/topic-cards-approved.png) | 所有 Topic 复用折叠卡片，Task 状态、打开 Session、添加 Task；移除旧 Demo 大卡分支 |
+| 待合入 | [桌面和手机实测](proposals/delivery/README.md) | 按 Topic 共享的 Git 工作目录汇总，执行状态与主干合入状态分别展示。 |
 | Session 普通态 | [普通态](references/session-approved.png) | `SessionPage.tsx`；覆盖而非挤压看板，Topic／Task 标题、气泡、执行记录、审批、输入区 |
 | Session 终端 | [内置终端](proposals/session-tools/terminal.png) | 顶栏终端按钮和 Ctrl + 反引号切换右侧工具面板，＋ 打开独立终端，按 Task 所在设备和工作目录启动。 |
 | 终端配色 | [桌面端实测](references/terminal-themes.png) | 设置 → 通用 → 终端配色。复用语言选择器，默认跟随 Cala，另外提供五套配色。选择保存在本机，切换时保留当前 Shell。 |
@@ -21,7 +22,8 @@
 | User 连接／Device | [定稿](references/user-device-approved.png) | `ConnectionsPage.tsx`、`DevicesPage.tsx`；分组玻璃列表、状态和实际配置操作 |
 | SSH 执行机 | [设备页 SSH 表单](references/device-ssh.png) | 设备 → 配对设备 → SSH；选择主机别名或直接输入地址。 |
 | Space 设置 | [定稿](concepts/space-project-v2.png) | 独立设置页面，名称／图标、全部或部分继承连接；无默认 Agent |
-| 分组／表情／指标 | 之前通过的功能设计 | 共用玻璃弹窗／Base UI 浮层，保留拖动和右键分组、表情搜索、指标开关 |
+| 桌面通知与看板指标 | [设计与双端实测](proposals/monitor-notifications/README.md) | 顶栏「待合入」和「需要你」汇总当前 Space 各项目和执行机。看板标题旁的指标跟随项目筛选，滑杆只控制指标。 |
+| 分组／表情 | 之前通过的功能设计 | 共用玻璃弹窗／Base UI 浮层，保留拖动和右键分组、表情搜索 |
 
 ## Radar（2026-12-01 确认并实现）
 

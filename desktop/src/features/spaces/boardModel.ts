@@ -3,8 +3,20 @@ import type { TopicProject } from '../topics/TopicCreateDialog';
 import type { ExecutionMetrics, ExecutionTask, ExecutionDevice } from '../topics/TopicExecutionCard';
 import type { SessionRequestData } from '../session/SessionRequest';
 import type { Topic as BoardCard } from '../topics/topic';
-import type { MobilePending } from './MobileWorkspace';
 import type { Destination } from '../navigation/GoTo';
+
+export type PendingTask = {
+  key: string;
+  id: string;
+  topicId: string;
+  title: string;
+  topicTitle: string;
+  kind: 'pendingApproval' | 'pendingInput' | 'pendingIssue';
+  project: string;
+  requestTitle?: string;
+  requestId?: string;
+  device?: ExecutionDevice;
+};
 
 export type Snapshot = {
   requests?: (SessionRequestData & { task_id: string; status: string })[];
@@ -12,6 +24,7 @@ export type Snapshot = {
   snapshot_at?: number;
   projects: TopicProject[];
   topics: {
+    git?: TopicGit;
     source_summary?: SourceSummary;
     id: string;
     project_id: string;
@@ -113,60 +126,62 @@ export function boardView(
     const boardRows = new Map([...filteredCards, ...receipts].map((card) => [card.id, card]));
     visibleBoardRows = topics.flatMap((topic) => boardRows.get(topic.id) || []);
   }
-  const snapshotRequests = requests?.filter((request) => request.interaction) || [];
-  const needsReply = new Set(
-    snapshotRequests.filter((request) => request.status === 'pending').map((request) => request.task_id),
-  );
-  const pendingRequests: MobilePending[] = snapshotRequests.flatMap(
-    ({ id, task_id, interaction, status }) => {
-      const task = tasksById.get(task_id);
-      const item = task && topicsById.get(task.topic_id);
-      if (!task || !item || status !== 'pending') return [];
-      const kind = interaction.kind === 'approval' ? 'pendingApproval' : 'pendingInput';
-      const requestTitle =
-        interaction.kind === 'question'
-          ? interaction.questions[0]?.text
-          : task.attention?.request_id === id
-            ? task.attention?.title
-            : approvalTitle(interaction.detail);
-      return [
-        {
-          id: task.id,
-          topicId: item.id,
-          title: task.title,
-          topicTitle: item.title,
-          kind,
-          requestId: id,
-          project: projectsById.get(item.project_id)?.name || item.project_id,
-          requestTitle,
-        },
-      ];
-    },
-  );
-  const pending: MobilePending[] = (mobile ? cards : filteredCards).flatMap((card) => {
+  // The board follows the project filter. Notifications always cover the Space.
+  const pending: PendingTask[] = [];
+  const needsReply = new Set<string>();
+  const seen = new Set<string>();
+  for (const { id, task_id, interaction, status } of requests ?? []) {
+    if (status !== 'pending' || !interaction) continue;
+    const task = tasksById.get(task_id);
+    const item = task && topicsById.get(task.topic_id);
+    if (!task || !item || item.status === 'archived') continue;
+    // Task keys include the executor. Keep the native request ID for navigation.
+    const key = JSON.stringify([task_id, id]);
+    if (seen.has(key)) continue;
+    seen.add(key);
+    needsReply.add(task_id);
+    const requestTitle =
+      interaction.kind === 'question'
+        ? interaction.questions[0]?.text
+        : (task.attention?.request_id === id ? task.attention.title : undefined) ||
+          approvalTitle(interaction.detail);
+    pending.push({
+      key,
+      id: task.id,
+      topicId: item.id,
+      title: task.title,
+      topicTitle: item.title,
+      kind: interaction.kind === 'approval' ? 'pendingApproval' : 'pendingInput',
+      requestId: id,
+      requestTitle,
+      device: item.device,
+      project: projectsById.get(item.project_id)?.name || item.project_id,
+    });
+  }
+  for (const card of cards) {
     const item = topicsById.get(card.id)!;
-    return (tasksByTopic.get(item.id) || [])
-      .filter(
-        (task) =>
-          ['waiting_for_approval', 'needs_input', 'failed', 'interrupted'].includes(task.status) &&
-          (!mobile || !needsReply.has(task.id)),
-      )
-      .map((task) => ({
+    for (const task of tasksByTopic.get(card.id) ?? []) {
+      if (needsReply.has(task.id)) continue;
+      if (!['waiting_for_approval', 'needs_input', 'failed', 'interrupted'].includes(task.status)) continue;
+      pending.push({
+        key: task.id,
         id: task.id,
         topicId: item.id,
         title: task.title,
         topicTitle: item.title,
         project: projectsById.get(item.project_id)?.name || item.project_id,
         requestTitle: task.attention?.title,
+        requestId: task.attention?.request_id,
+        device: item.device,
         kind:
           task.status === 'waiting_for_approval'
             ? 'pendingApproval'
             : task.status === 'needs_input'
               ? 'pendingInput'
               : 'pendingIssue',
-      }));
-  });
-  const mobilePending = [...pendingRequests, ...pending];
+      });
+    }
+  }
   const mobileWorking = mobile
     ? cards.flatMap((card) => {
         const item = topicsById.get(card.id)!;
@@ -184,9 +199,7 @@ export function boardView(
     filteredCards,
     receipts,
     visibleBoardRows,
-    pendingRequests,
     pending,
-    mobilePending,
     mobileWorking,
   };
 }
@@ -227,4 +240,46 @@ export function searchDestinations(index: BoardIndex, spaceName: string): Destin
     }
   }
   return items;
+}
+
+export type TopicGit = {
+  state: 'checking' | 'dirty' | 'pending' | 'unpushed' | 'merged' | 'unknown';
+  target?: string;
+  local?: boolean;
+  oid?: string;
+};
+
+export function mergeQueue(index: BoardIndex) {
+  const pending = [],
+    uncertain = [],
+    merged = [];
+  let checking = false;
+  for (const topic of index.topics) {
+    const git = topic.git;
+    if (!git || topic.status !== 'done') continue;
+    if (git.state === 'checking') {
+      checking = true;
+      continue;
+    }
+    const tasks = index.tasksByTopic.get(topic.id);
+    if (!tasks?.length) continue;
+    const last = tasks.reduce((a, b) =>
+      (a.timing?.finished_at ?? 0) > (b.timing?.finished_at ?? 0) ? a : b,
+    );
+    const item = {
+      topicId: topic.id,
+      taskId: last.id,
+      title: topic.title,
+      git,
+      project: index.projectsById.get(topic.project_id)?.name,
+      device: topic.device,
+      finished: last.timing?.finished_at ?? 0,
+    };
+    if (git.state === 'unknown') uncertain.push(item);
+    else if (git.state === 'merged') merged.push(item);
+    else pending.push(item);
+  }
+  pending.sort((a, b) => b.finished - a.finished);
+  merged.sort((a, b) => b.finished - a.finished);
+  return { pending, uncertain, merged, checking };
 }

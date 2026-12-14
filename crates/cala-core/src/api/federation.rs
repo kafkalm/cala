@@ -137,7 +137,7 @@ impl HostRead {
 }
 async fn collect(app: Arc<App>, read: Read, owner: Option<&str>) -> anyhow::Result<Vec<HostRead>> {
     let (local, mut info) = if let Read::Snapshot(space) = &read {
-        let board = app.db.space_snapshot(space.as_deref())?;
+        let board = app.board_snapshot(space.as_deref())?;
         let device = board["device"].clone();
         (board, device)
     } else {

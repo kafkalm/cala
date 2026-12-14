@@ -1,6 +1,6 @@
 use super::*;
 pub(super) async fn snapshot(State(app): State<Arc<App>>) -> ApiResult {
-    Ok(Json(app.db.snapshot()?))
+    Ok(Json(app.board_snapshot(None)?))
 }
 #[derive(Deserialize)]
 pub(super) struct MonitorWindow {
@@ -272,7 +272,7 @@ pub(super) async fn space_snapshot(
     State(app): State<Arc<App>>,
     Path(id): Path<String>,
 ) -> ApiResult {
-    Ok(Json(app.db.space_snapshot(Some(&id))?))
+    Ok(Json(app.board_snapshot(Some(&id))?))
 }
 
 pub(super) async fn project_orchestrator(

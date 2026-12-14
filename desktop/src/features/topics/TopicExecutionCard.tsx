@@ -1,10 +1,12 @@
+import type {TopicGit} from '../spaces/boardModel';
+import {GitStatus} from '../monitor/MergeQueue';
 import React from 'react';
 import {Brain,ArrowRight,CheckCircle2,ChevronDown,Circle,CircleDashed,Clock3,Diamond,Laptop,Monitor,Layers,Plus,MessageCircleQuestion,ShieldCheck,TriangleAlert} from 'lucide-react';
 import {AgentIcon,agentNames,effortLabel} from './AgentPicker';
 import type {SessionTask} from '../session/transcript';
 
 export type ExecutionMetrics={
-  timing?:{elapsed_ms?:number|null;running_ms?:number|null;waiting_ms?:number|null;waiting_since?:number|null};
+  timing?:{finished_at?:number|null;elapsed_ms?:number|null;running_ms?:number|null;waiting_ms?:number|null;waiting_since?:number|null};
   usage?:{input_tokens?:number|null;output_tokens?:number|null;cached_input_tokens?:number|null;total_tokens?:number|null;complete?:boolean};
 };
 export type ExecutionDevice={name:string;state?:string;stale?:boolean;device_type?:string};
@@ -29,7 +31,7 @@ function Metrics({value,zh}:{value:ExecutionMetrics;zh:boolean}){
     </span>}
   </span>;
 }
-export function TopicExecutionCard({title,project,projectHeading,device,tasks,metrics={},activeTask,zh,onTask,onAdd,onAttention,snapshotAt,actions,sources}:{title:string;project?:string;projectHeading?:React.ReactNode;device:ExecutionDevice;tasks:ExecutionTask[];metrics?:ExecutionMetrics;activeTask:string;zh:boolean;onTask:(task:ExecutionTask,trigger:HTMLElement)=>void;onAdd:()=>void;onAttention:(task:ExecutionTask,trigger:HTMLElement)=>void;snapshotAt?:number;actions?:React.ReactNode;sources?:React.ReactNode}){
+export function TopicExecutionCard({title,project,projectHeading,device,tasks,metrics={},activeTask,zh,onTask,onAdd,onAttention,snapshotAt,actions,sources}:{title:string;project?:string;projectHeading?:React.ReactNode;device:ExecutionDevice;tasks:ExecutionTask[];metrics?:ExecutionMetrics & {git?:TopicGit};activeTask:string;zh:boolean;onTask:(task:ExecutionTask,trigger:HTMLElement)=>void;onAdd:()=>void;onAttention:(task:ExecutionTask,trigger:HTMLElement)=>void;snapshotAt?:number;actions?:React.ReactNode;sources?:React.ReactNode}){
   const DeviceIcon=device.device_type==='laptop'?Laptop:Monitor;
   const done=tasks.filter(t=>t.status==='completed').length;
   const progress=tasks.length>0&&<span className="execution-progress">{done}<span> / {tasks.length} {zh?'已完成':'tasks'}</span></span>;
@@ -79,6 +81,7 @@ export function TopicExecutionCard({title,project,projectHeading,device,tasks,me
       })}</div>
     </details>
     <footer className="execution-total">
+      <GitStatus git={metrics.git} zh={zh}/>
       <span className="execution-context">
         {project?<span title={project}>{project}</span>:progress}
         <span title={device.name}><DeviceIcon size={13}/><span>{device.name}</span><i data-state={device.state}/>{(device.stale||device.state&&device.state!=='online')&&<em>{device.state==='unauthorized'?(zh?'需重新配对':'Pair again'):device.state==='connecting'?(zh?'连接中':'Connecting'):device.state==='offline'?(zh?'离线':'Offline'):(zh?'缓存':'Cached')}</em>}</span></span>

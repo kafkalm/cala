@@ -1,3 +1,5 @@
+import {GitStatus} from '../monitor/MergeQueue';
+import type {TopicGit} from '../spaces/boardModel';
 import {capturePosition,rememberPosition,restorePosition,savedPosition,type ReadingPosition} from '../../api/mobileReadingPosition';
 import {mobileHistory,scopedKey,readWorkspace,saveWorkspace} from '../../api/mobileCache';
 import {mobileHostPage,nativeMobile} from '../../api/mobileHost';
@@ -19,7 +21,7 @@ import {sessionMotion} from '../../ui/sessionMotion';
 import {responseReceipt,transcript,type SessionTask,type SessionEvent,type ChatEntry} from './transcript';
 
 type RequestRow={request:SessionRequestData;pending:boolean;receipt?:ChatEntry};
-interface Props {visible:boolean;sources?:React.ReactNode;cachedAttention?:string;navigation?:React.ReactNode;compact?:boolean;openVoiceSettings:()=>void;delegations?:React.ReactNode;hostId?:string;attentionVisit?:number;attentionRequest?:string; readingPositions:Map<string,ReadingPosition>; appearance:Appearance; topic:{id:string;title:string}; project:string; task:SessionTask; api:<T>(op:string,args?:unknown)=>Promise<T>; refresh:()=>Promise<void>; close:()=>void}
+interface Props {visible:boolean;sources?:React.ReactNode;cachedAttention?:string;navigation?:React.ReactNode;compact?:boolean;openVoiceSettings:()=>void;delegations?:React.ReactNode;hostId?:string;attentionVisit?:number;attentionRequest?:string; readingPositions:Map<string,ReadingPosition>; appearance:Appearance; topic:{id:string;title:string;git?:TopicGit}; project:string; task:SessionTask; api:<T>(op:string,args?:unknown)=>Promise<T>; refresh:()=>Promise<void>; close:()=>void}
 export function SessionPage({visible,sources,navigation,compact,cachedAttention,openVoiceSettings,appearance,topic,project,task,api,refresh,close,delegations,attentionVisit=0,attentionRequest,hostId='',readingPositions}:Props){
   const {t}=appearance;
   const [sendMode]=useSendMode(),queue=useSessionQueue();
@@ -325,6 +327,7 @@ export function SessionPage({visible,sources,navigation,compact,cachedAttention,
       </div>
       <h1 className="session-topic-title" title={task.title}>{task.title}</h1>
       <div className="session-meta"><span className="session-status" data-status={task.status}>{status}</span></div></>}
+      <GitStatus git={topic.git} zh={contentProps.zh} details/>
       {sources}{delegations}
     </header>
     <div ref={splitArea} className="session-work-area" data-dragging={dragging} style={{'--chat-split':split+'%'} as React.CSSProperties}><div className="session-chat-pane">

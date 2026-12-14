@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
   indexBoard,
+  mergeQueue,
   boardView,
   searchDestinations,
   type Snapshot,
@@ -56,7 +57,7 @@ test('mobile attention spans projects and shows each pending approval once', () 
     },
   ] as Snapshot['requests']);
   assert.deepEqual(
-    view.mobilePending.map((item) => item.requestTitle),
+    view.pending.map((item) => item.requestTitle),
     ['Confirm'],
   );
   assert.deepEqual(
@@ -87,7 +88,9 @@ test('a poll predating task creation cannot clear selection while the run is pen
   let calls = 0;
   const reader = workspaceReader(
     () => (++calls === 1 ? old.promise : Promise.resolve(['new'])),
-    ids => { if (!ids.includes(selected)) selected = ''; },
+    (ids) => {
+      if (!ids.includes(selected)) selected = '';
+    },
   );
   const poll = reader.poll();
   reader.invalidate();
@@ -135,4 +138,87 @@ test('background polling pauses, resumes immediately and stops on unmount', asyn
   stop();
   win.dispatchEvent(new Event('online'));
   assert.equal(calls, 2);
+});
+
+test('merge queue counts shared checkouts once, across projects, after execution finishes', () => {
+  const states = [
+    'dirty',
+    'pending',
+    'unpushed',
+    'merged',
+    'unknown',
+    'checking',
+    undefined,
+    'dirty',
+    'pending',
+    'dirty',
+  ];
+  const topics = states.map((state, i) => ({
+    id: String(i),
+    title: String(i),
+    project_id: i % 2 ? 'a' : 'b',
+    status: ['working', 'archived', 'needs_you'][i - 7] ?? 'done',
+    git: state && { state },
+  }));
+  const tasks = topics.map(({ id }) => ({ id, topic_id: id, timing: { finished_at: Number(id) } }));
+  tasks.unshift({ id: 'newest', topic_id: '0', timing: { finished_at: 42 } });
+  const queue = mergeQueue(indexBoard({ projects: fixture().projects, topics, tasks } as Snapshot));
+  assert.deepEqual(
+    queue.pending.map((item) => [item.taskId, item.project]),
+    [
+      ['newest', 'Beta'],
+      ['2', 'Beta'],
+      ['1', 'Alpha'],
+    ],
+  );
+  assert.deepEqual(
+    queue.merged.map((item) => item.topicId),
+    ['3'],
+  );
+  assert.deepEqual(
+    queue.uncertain.map((item) => item.topicId),
+    ['4'],
+  );
+  assert.equal(queue.checking, true);
+});
+
+test('notifications share the Space across projects and preserve per-host request targets', () => {
+  const { projects, topics, tasksById } = fixture();
+  const tasks = [...tasksById.values()];
+  const remote = JSON.stringify(['host-b', 'ask']);
+  const index = indexBoard({
+    projects,
+    topics,
+    tasks: [...tasks, { ...tasks[3], id: remote }, { ...tasks[0], id: 'failed', status: 'failed' }],
+  } as Snapshot);
+  const requests = [
+    ['ask', '1'],
+    ['ask', '1'],
+    ['ask', '2'],
+    [remote, '1'],
+    ['old', 'archived'],
+  ].map(([task_id, id]) => ({
+    id,
+    task_id,
+    status: 'pending',
+    interaction: { kind: 'approval', detail: { reason: id } },
+  })) as Snapshot['requests'];
+  for (const mobile of [true, false]) {
+    const view = boardView(index, 'b', [], mobile, requests);
+    assert.deepEqual(
+      view.filteredCards.map((card) => card.id),
+      ['four'],
+    );
+    assert.deepEqual(
+      view.pending.map((item) => [item.id, item.requestId]),
+      [
+        ['ask', '1'],
+        ['ask', '2'],
+        [remote, '1'],
+        ['failed', undefined],
+      ],
+    );
+    assert.equal(new Set(view.pending.map((item) => item.key)).size, 4);
+    assert.deepEqual(view.pending, boardView(index, 'ALL', [], mobile, requests).pending);
+  }
 });

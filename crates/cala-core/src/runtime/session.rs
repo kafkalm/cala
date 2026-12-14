@@ -136,6 +136,9 @@ async fn serve(
                 |r| r.get(0),
             )?;
             let (cwd, checkout) = app.worktrees.prepare(&cwd, tree, fetch).await?;
+            if let Some(oid) = &checkout.initial_head {
+                app.db.save_git_base(&task_data.topic_id, oid)?;
+            }
             (cwd, Some(checkout))
         }
         None => (cwd, None),
