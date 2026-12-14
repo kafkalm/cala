@@ -22,6 +22,7 @@ use uuid::Uuid;
 
 type Socket = WebSocketStream<TokioIo<hyper::upgrade::Upgraded>>;
 type Owner = [u8; 32];
+type SessionKey = (Owner, Uuid, Uuid);
 struct Ticket {
     task: Uuid,
     host: Option<String>,
@@ -31,7 +32,7 @@ struct Ticket {
 #[derive(Default)]
 pub(crate) struct Terminals {
     tickets: Mutex<HashMap<Uuid, Ticket>>,
-    sessions: Mutex<HashMap<(Owner, Uuid, Uuid), mpsc::Sender<(Socket, Hello)>>>,
+    sessions: Mutex<HashMap<SessionKey, mpsc::Sender<(Socket, Hello)>>>,
 }
 
 fn issue(app: &App, task: Uuid, host: Option<String>, req: &Request<Body>) -> ApiResult {
@@ -317,7 +318,7 @@ async fn start(app: &App, task: Uuid, size: PtySize, id: Uuid) -> Result<Shell> 
     tokio::task::spawn_blocking(move || spawn(cwd, size, id, pin)).await?
 }
 
-struct Registration<'a>(&'a Terminals, (Owner, Uuid, Uuid));
+struct Registration<'a>(&'a Terminals, SessionKey);
 impl Drop for Registration<'_> {
     fn drop(&mut self) {
         self.0.sessions.lock().unwrap().remove(&self.1);
