@@ -362,7 +362,9 @@ function Board({space,spaces,select,reload}:{space:Space;spaces:Space[];select:(
               tasks={cardTasks} activeTask={activeTask} zh={appearance.locale==='zh-CN'} snapshotAt={item.snapshot_at??snapshot.snapshot_at}
               onAttention={(task,trigger)=>openTask(card.id,task.id,true,task.attention?.request_id,trigger)} onTask={(task,trigger)=>openTask(card.id,task.id,false,undefined,trigger)} onAdd={()=>{setExecutionHost(workspaceRef(card.id).hostId);setTopic(card.id);setTaskAgent({agent:project?.default_agent||'codex',provider_id:project?.default_provider_id||undefined,model:project?.default_model||undefined});edit('task')}}/>;
           }}/>}
-        {selected&&selectedTask&&<SessionPage sources={<TopicSources topic={selected.id} summary={selected.source_summary} api={host} refresh={refresh} zh={appearance.locale==='zh-CN'}/>} navigation={mobileNavigation} compact={mobile} cachedAttention={nativeMobile?pendingRequests.find(p=>p.id===selectedTask.id&&(!attentionRequest||p.requestId===attentionRequest))?.requestTitle:undefined} openVoiceSettings={()=>setView('VOICE_SETTINGS')} key={selectedTask.id} appearance={appearance} topic={{...selected,id:workspaceRef(selected.id).id}}
+        </Activity>
+        {/* Hiding an Activity tears down effects, including live terminal sockets. */}
+        {selected&&selectedTask&&<SessionPage visible={view==='KANBAN'} sources={<TopicSources topic={selected.id} summary={selected.source_summary} api={host} refresh={refresh} zh={appearance.locale==='zh-CN'}/>} navigation={mobileNavigation} compact={mobile} cachedAttention={nativeMobile?pendingRequests.find(p=>p.id===selectedTask.id&&(!attentionRequest||p.requestId===attentionRequest))?.requestTitle:undefined} openVoiceSettings={()=>setView('VOICE_SETTINGS')} key={selectedTask.id} appearance={appearance} topic={{...selected,id:workspaceRef(selected.id).id}}
           project={projectsById.get(selected.project_id)?.name||selected.project_id}
           hostId={executionHost} task={{...selectedTask,id:workspaceRef(selectedTask.id).id,topic_id:workspaceRef(selectedTask.topic_id).id}} attentionVisit={attentionVisit} attentionRequest={attentionRequest} api={sessionApi} refresh={refresh}
           readingPositions={sessionReading.current} delegations={<SessionDelegations current={selectedTask} tasks={tasksByTopic.get(selected.id)||[]} zh={appearance.locale==='zh-CN'} openTask={id=>{
@@ -384,7 +386,7 @@ function Board({space,spaces,select,reload}:{space:Space;spaces:Space[];select:(
                 setActiveTask('');
               },'close');
             }
-          }}/>}</Activity>
+          }}/>}
 
       </div>
       {mobile&&view==='KANBAN'&&<>

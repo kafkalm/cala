@@ -1,3 +1,5 @@
+import {nativeMobile} from '../../api/mobileHost';
+import {presets,terminalColors,type TerminalTheme} from '../session/terminalThemes';
 import {AgentModelsSettings} from './AgentModelsSettings';
 import {VoiceSettings} from './VoiceSettings';
 import {Switch} from '@base-ui/react/switch';
@@ -70,6 +72,14 @@ export function WorkspaceSettings({compact,view,setView,appearance,api,space,rel
           <div className="settings-theme-preview"><div><h2>{zh?'主题':'Theme'}</h2><span>{appearance.darkMode?(zh?'深色':'Dark'):(zh?'浅色':'Light')}</span></div><ThemeSwitch appearance={appearance}/></div>
           <label className="settings-theme-system"><span>{zh?'跟随系统':'Follow system'}</span><Switch.Root className="topic-switch" checked={appearance.themeMode==='system'} onCheckedChange={checked=>appearance.setTheme(checked?'system':appearance.darkMode?'dark':'light')}><Switch.Thumb/></Switch.Root></label>
         </section>
+        {!nativeMobile&&<ChoicePicker label={zh?'终端配色':'Terminal theme'} value={appearance.terminalTheme} onChange={appearance.setTerminalTheme}
+          items={(['auto',...Object.keys(presets)] as TerminalTheme[]).map(value=>{
+            const colors=terminalColors(value,appearance.darkMode);
+            return {value,label:value==='auto'?(zh?'跟随 Cala':'Follow Cala'):value,
+              icon:<span aria-hidden="true" className="terminal-swatch" style={{background:colors.background}}>
+                {[colors.red,colors.green,colors.blue,colors.magenta].map(color=><i key={color} style={{background:color}}/>)}
+              </span>};
+          })}/>}
         <DockIconSetting zh={zh}/>
         <ChoicePicker label={appearance.t('language')} value={appearance.locale} onChange={appearance.setLocale} items={languageOptions.map(l=>({value:l.value,label:l.label,icon:l.flag?<img src={l.flag} alt="" width="20" height="15"/>:<span aria-hidden="true" style={{width:20,flexShrink:0}}/>}))} />
         <ChoicePicker label={zh?'运行中发送':'Send while running'} value={sendMode} onChange={setSendMode} items={[{value:'steer',label:zh?'Steer · 立即补充':'Steer · Send now'},{value:'queue',label:zh?'Queue · 等待本轮结束':'Queue · After this turn'}]} />

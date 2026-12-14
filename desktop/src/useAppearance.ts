@@ -3,7 +3,7 @@ import { useTheme } from './useTheme';
 
 export function useAppearance() {
   const { locale, setLocale, t } = useLanguage();
-  const {darkMode, toggleTheme, themeMode, setTheme} = useTheme();
+  const {terminalTheme, setTerminalTheme, darkMode, toggleTheme, themeMode, setTheme} = useTheme();
   const glassChromeStyle = darkMode
     ? {
         backgroundColor: 'rgba(13, 17, 28, 0.46)',
@@ -48,7 +48,7 @@ export function useAppearance() {
   };
   const scopeName = (id: string) => scopeNames[id] ?? id;
   return {
-    darkMode, toggleTheme, themeMode, setTheme, locale, setLocale, t, scopeName,
+    terminalTheme, setTerminalTheme, darkMode, toggleTheme, themeMode, setTheme, locale, setLocale, t, scopeName,
     glassChromeStyle, glassDrawerStyle, textMain, textMuted, textDim, borderHairline
   };
 }

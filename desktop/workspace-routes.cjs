@@ -1,6 +1,7 @@
 const segment=encodeURIComponent;
 const accountRoute='/v1/connectors/feishu/accounts';
 const operations={
+    terminalTicket:({id})=>['/v1/tasks/'+segment(id)+'/terminal','POST',{}],
     portPreview:({id,port})=>['/v1/tasks/'+segment(id)+'/port-preview','POST',{port}],
     closePortPreview:({id})=>['/v1/port-previews/'+segment(id),'DELETE'],
     pairingEndpoints:()=>['/v1/pairing/endpoints'],

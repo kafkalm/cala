@@ -524,3 +524,6 @@ button:is(.settings-button,.settings-primary):focus-visible {outline:2px solid v
 .worktree-settings input{width:100%;min-width:0;text-overflow:ellipsis}
 .worktree-settings input:focus{text-overflow:clip;outline:2px solid var(--action-focus);outline-offset:1px}
 .worktree-settings label.settings-row{cursor:pointer}
+
+.terminal-swatch[aria-hidden]{display:inline-flex;align-items:center;justify-content:center;gap:2px;flex:none;width:38px;height:20px;border-radius:5px;box-shadow:inset 0 0 0 1px #80808038}
+.terminal-swatch i{width:5px;height:10px;border-radius:1.5px}

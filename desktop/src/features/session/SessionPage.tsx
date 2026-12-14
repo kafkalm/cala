@@ -19,15 +19,15 @@ import {sessionMotion} from '../../ui/sessionMotion';
 import {responseReceipt,transcript,type SessionTask,type SessionEvent,type ChatEntry} from './transcript';
 
 type RequestRow={request:SessionRequestData;pending:boolean;receipt?:ChatEntry};
-interface Props {sources?:React.ReactNode;cachedAttention?:string;navigation?:React.ReactNode;compact?:boolean;openVoiceSettings:()=>void;delegations?:React.ReactNode;hostId?:string;attentionVisit?:number;attentionRequest?:string; readingPositions:Map<string,ReadingPosition>; appearance:Appearance; topic:{id:string;title:string}; project:string; task:SessionTask; api:<T>(op:string,args?:unknown)=>Promise<T>; refresh:()=>Promise<void>; close:()=>void}
-export function SessionPage({sources,navigation,compact,cachedAttention,openVoiceSettings,appearance,topic,project,task,api,refresh,close,delegations,attentionVisit=0,attentionRequest,hostId='',readingPositions}:Props){
+interface Props {visible:boolean;sources?:React.ReactNode;cachedAttention?:string;navigation?:React.ReactNode;compact?:boolean;openVoiceSettings:()=>void;delegations?:React.ReactNode;hostId?:string;attentionVisit?:number;attentionRequest?:string; readingPositions:Map<string,ReadingPosition>; appearance:Appearance; topic:{id:string;title:string}; project:string; task:SessionTask; api:<T>(op:string,args?:unknown)=>Promise<T>; refresh:()=>Promise<void>; close:()=>void}
+export function SessionPage({visible,sources,navigation,compact,cachedAttention,openVoiceSettings,appearance,topic,project,task,api,refresh,close,delegations,attentionVisit=0,attentionRequest,hostId='',readingPositions}:Props){
   const {t}=appearance;
   const [sendMode]=useSendMode(),queue=useSessionQueue();
   const queued=queue.messages.filter(m=>m.task===task.id&&m.hostId===hostId);
   const [contextRevision,setContextRevision]=useState(0);
   const contextCompacted=useCallback(()=>{setContextUsage(null);setContextRevision(n=>n+1)},[]);
   const [contextUsage,setContextUsage]=useState<SessionTask['session']['context_usage']>(null);
-  useEffect(()=>{let active=true;setContextUsage(null);const read=()=>api<SessionTask>('getTask',{id:task.id}).then(r=>{if(active)setContextUsage(r.session.context_usage)}).catch(()=>{if(active)setContextUsage(null)});void read();const timer=setInterval(read,10000);return()=>{active=false;clearInterval(timer)}},[api,task.id,contextRevision]);
+  useEffect(()=>{if(!visible)return;let active=true;setContextUsage(null);const read=()=>api<SessionTask>('getTask',{id:task.id}).then(r=>{if(active)setContextUsage(r.session.context_usage)}).catch(()=>{if(active)setContextUsage(null)});void read();const timer=setInterval(read,10000);return()=>{active=false;clearInterval(timer)}},[api,task.id,contextRevision,visible]);
   const [verified,setVerified]=useState(!mobileHostPage);
   const [canSteer,setCanSteer]=useState<boolean>();
   useEffect(()=>{let active=true;setCanSteer(undefined);if(!verified)return;api<{agents:{id:string;capabilities:{steer:boolean}}[]}>('agents').then(r=>{if(active)setCanSteer(r.agents.find(p=>p.id===task.session.agent)?.capabilities.steer===true)}).catch(e=>{if(active)setError(String(e))});return()=>{active=false}},[task.session.agent,verified]);
@@ -50,6 +50,22 @@ export function SessionPage({sources,navigation,compact,cachedAttention,openVoic
     if(!compact&&scroller.current)resizeReading.current=capturePosition(scroller.current,stick.current);
     sessionMotion(update,'resize');
   }
+  const [terminalRequest,setTerminalRequest]=useState(0);
+  const [terminalActive,setTerminalActive]=useState(false);
+  const showTerminal=()=>{
+    if(terminalActive&&toolsOpen&&expanded){hideTools();page.current?.focus({preventScroll:true});return}
+    resizeSession(()=>{setExpanded(true);setToolsOpen(true);setTerminalRequest(n=>n+1)});
+  };
+  useEffect(()=>{
+    if(!visible||nativeMobile)return;
+    function shortcut(event:KeyboardEvent){
+      if(event.code!=='Backquote'||!event.ctrlKey||event.altKey||event.metaKey||event.isComposing||document.querySelector('.base-dialog'))return;
+      event.preventDefault();event.stopPropagation();
+      if(!event.repeat)showTerminal();
+    }
+    window.addEventListener('keydown',shortcut,true);
+    return ()=>window.removeEventListener('keydown',shortcut,true);
+  },[expanded,toolsOpen,terminalActive,compact,visible]);
   const hideTools=()=>resizeSession(()=>setToolsOpen(false));
   const [artifact,setArtifact]=useState<SessionArtifact>();
   const apiRef=useRef(api);apiRef.current=api;
@@ -160,13 +176,14 @@ export function SessionPage({sources,navigation,compact,cachedAttention,openVoic
   const SendIcon=compact||action==='reply'?ArrowUp:action==='steer'?CornerUpRight:ListPlus;
   const sendLabel=action==='steer'?'Steer':action==='queue'?'Queue':t('chatSend');
   useLayoutEffect(()=>{
+    if(!visible)return;
     const previous=document.activeElement as HTMLElement;
     page.current?.focus({preventScroll:true});
     return ()=>{if(compact)previous?.focus({preventScroll:true})};
-  },[compact]);
-  useLayoutEffect(()=>{const board=document.querySelector<HTMLElement>('.board-viewport');if(board)board.inert=Boolean(compact||expanded);return()=>{if(board)board.inert=false}},[compact,expanded]);
+  },[compact,visible]);
+  useLayoutEffect(()=>{if(!visible)return;const board=document.querySelector<HTMLElement>('.board-viewport');if(board)board.inert=Boolean(compact||expanded);return()=>{if(board)board.inert=false}},[compact,expanded,visible]);
   useEffect(()=>{
-    if(!task)return;
+    if(!visible||!task)return;
     let cancelled=false,timer:ReturnType<typeof setTimeout>;
     const pairing=nativeMobile?.scope;
     const requestsKey='requests.'+task.id;
@@ -198,7 +215,7 @@ export function SessionPage({sources,navigation,compact,cachedAttention,openVoic
     document.addEventListener('visibilitychange',poll);window.addEventListener('online',poll);
     return()=>{cancelled=true;clearTimeout(timer);document.removeEventListener('visibilitychange',poll);window.removeEventListener('online',poll)};
 
-  },[task?.id,hostId]);
+  },[task?.id,hostId,visible]);
   useEffect(()=>{if(stick.current && scroller.current && !hasLater && (!position||restored.current))scroller.current.scrollTop=scroller.current.scrollHeight;},[events,requests,hasLater,position]);
 
   async function send(){
@@ -279,7 +296,7 @@ export function SessionPage({sources,navigation,compact,cachedAttention,openVoic
   const liveReceipts=new Map(requestRows.filter(row=>!row.pending).map(row=>['receipt-'+row.request.id,row]));
   const receipts=new Map(entries.filter(entry=>liveReceipts.has(entry.id)).map(entry=>[entry.id,entry]));
   const status=task?t(task.status==='completed'?'boardDone':['needs_input','waiting_for_approval','failed','interrupted'].includes(task.status)?'boardNeedsYou':task.status==='queued'?'chatReady':'boardWorking'):t('chatReady');
-  return <section ref={page} tabIndex={-1} className="session-page" data-expanded={expanded} data-tools-open={toolsOpen} data-compact={compact} aria-label={t('chatSession')} onKeyDown={e=>{if(e.key==='Escape' && !e.defaultPrevented && !(e.target as Element).closest('.base-popup') && !document.querySelector('[popover]:popover-open')&&!document.querySelector('dialog[open]')&&!document.querySelector('.base-dialog,.base-popup[data-open]')){e.stopPropagation();void leave()}}}>
+  return <section style={visible?undefined:{display:'none'}} ref={page} tabIndex={-1} className="session-page" data-expanded={expanded} data-tools-open={toolsOpen} data-compact={compact} aria-label={t('chatSession')} onKeyDown={e=>{if(e.key==='Escape' && !e.defaultPrevented && !(e.target as Element).closest('.base-popup') && !document.querySelector('[popover]:popover-open')&&!document.querySelector('dialog[open]')&&!document.querySelector('.base-dialog,.base-popup[data-open]')){e.stopPropagation();void leave()}}}>
     <header className="session-header">
       {compact?<div className="mobile-session-heading">
         {navigation}
@@ -290,6 +307,7 @@ export function SessionPage({sources,navigation,compact,cachedAttention,openVoic
           <Menu.Trigger className="session-back" aria-label={contentProps.zh?'会话操作':'Session actions'}><Ellipsis size={21}/></Menu.Trigger>
           <Menu.Portal container={document.querySelector('.workspace-app')}><Menu.Positioner className="base-positioner" align="end" sideOffset={6}>
             <Menu.Popup className="base-popup agent-picker-menu">
+              {!nativeMobile&&<Menu.Item nativeButton render={<button type="button"/>} onClick={showTerminal}><Terminal size={16}/>{contentProps.zh?'终端':'Terminal'}</Menu.Item>}
               <Menu.Item nativeButton render={<button type="button"/>} onClick={()=>{setExpanded(true);setToolsOpen(!toolsOpen)}}>{toolsOpen?(contentProps.zh?'返回对话':'Back to chat'):(contentProps.zh?'打开工具':'Open tools')}</Menu.Item>
               {running&&<Menu.Item nativeButton render={<button type="button"/>} disabled={busy||!verified} onClick={()=>void stop()}>{t('chatStop')}</Menu.Item>}
             </Menu.Popup>
@@ -300,7 +318,9 @@ export function SessionPage({sources,navigation,compact,cachedAttention,openVoic
       </div>:<><div className="session-toolbar">
         <button className="session-back" aria-label={t('chatClose')} title={t('chatClose')} onClick={()=>void leave()}><X size={16}/></button>
         <span className="session-context" title={topicName}>{topicName}</span>
-        <div className="session-view-actions">{expanded&&<button className="session-back" aria-label={toolsOpen&&expanded?(contentProps.zh?'收起工具区':'Hide tools'):(contentProps.zh?'显示工具区':'Show tools')} title={toolsOpen&&expanded?(contentProps.zh?'收起工具区':'Hide tools'):(contentProps.zh?'显示工具区':'Show tools')} aria-pressed={toolsOpen&&expanded} onClick={()=>resizeSession(()=>setToolsOpen(value=>!value))}>{toolsOpen&&expanded?<PanelRightClose size={16}/>:<PanelRight size={16}/>}</button>}
+        <div className="session-view-actions">
+          {!nativeMobile&&<button type="button" className="session-back terminal-toggle" title={(contentProps.zh?'终端':'Terminal')+' (Ctrl+`)'} aria-label={contentProps.zh?'终端':'Terminal'} aria-keyshortcuts="Control+`" aria-pressed={expanded&&toolsOpen&&terminalActive} onClick={showTerminal}><Terminal size={16}/></button>}
+          {expanded&&<button className="session-back" aria-label={toolsOpen&&expanded?(contentProps.zh?'收起工具区':'Hide tools'):(contentProps.zh?'显示工具区':'Show tools')} title={toolsOpen&&expanded?(contentProps.zh?'收起工具区':'Hide tools'):(contentProps.zh?'显示工具区':'Show tools')} aria-pressed={toolsOpen&&expanded} onClick={()=>resizeSession(()=>setToolsOpen(value=>!value))}>{toolsOpen&&expanded?<PanelRightClose size={16}/>:<PanelRight size={16}/>}</button>}
         <button className="session-expand session-back" aria-label={t(expanded?'chatCollapse':'chatExpand')} title={t(expanded?'chatCollapse':'chatExpand')} onClick={()=>resizeSession(()=>setExpanded(value=>!value))}>{expanded?<Minimize2 size={16}/>:<Maximize2 size={16}/>}</button></div>
       </div>
       <h1 className="session-topic-title" title={task.title}>{task.title}</h1>
@@ -351,8 +371,8 @@ export function SessionPage({sources,navigation,compact,cachedAttention,openVoic
       onPointerMove={e=>{if(e.currentTarget.hasPointerCapture(e.pointerId)&&splitArea.current)resize(dragStart.current.split+(e.clientX-dragStart.current.x)/splitArea.current.clientWidth*100)}}
       onPointerUp={e=>{if(e.currentTarget.hasPointerCapture(e.pointerId))e.currentTarget.releasePointerCapture(e.pointerId)}} onLostPointerCapture={()=>setDragging(false)}
       onDoubleClick={()=>resize(compact?58:34)} onKeyDown={e=>{if(e.key==='ArrowLeft'||e.key==='ArrowRight'){e.preventDefault();resize(split+(e.key==='ArrowRight'?2:-2))}else if(e.key==='Home'||e.key==='End'){e.preventDefault();resize(e.key==='Home'?30:65)}}}/>
-    <SessionTools api={api} taskId={task.id} artifact={artifact} contentProps={contentProps} appearance={appearance} onEmpty={()=>resizeSession(()=>{setToolsOpen(false);requestAnimationFrame(()=>scroller.current?.focus({preventScroll:true}))})}
-      visible={expanded&&toolsOpen} changeVersion={task.status+':'+latestDiff} compact={compact} onAnnotate={feedback=>{
+    <SessionTools terminalRequest={terminalRequest} onTerminalActive={setTerminalActive} api={api} taskId={task.id} artifact={artifact} contentProps={contentProps} appearance={appearance} onEmpty={()=>resizeSession(()=>{setToolsOpen(false);requestAnimationFrame(()=>scroller.current?.focus({preventScroll:true}))})}
+      visible={visible&&expanded&&toolsOpen} changeVersion={task.status+':'+latestDiff} compact={compact} onAnnotate={feedback=>{
         setDraft([draft,feedback].filter(Boolean).join('\n\n'));
         if(compact)hideTools();
         requestAnimationFrame(()=>{if(!compact)composer.current?.focus({preventScroll:true})});

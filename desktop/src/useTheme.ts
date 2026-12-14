@@ -1,7 +1,16 @@
+import {presets,type TerminalTheme} from './features/session/terminalThemes';
 import { useEffect, useLayoutEffect, useState } from 'react';
 
 type Scheme = 'light' | 'dark';
 const storageKey = 'cala.workspace.theme';
+const terminalKey = 'cala.workspace.terminalTheme';
+function savedTerminalTheme(): TerminalTheme {
+  try {
+    const name = localStorage.getItem(terminalKey);
+    if (name && Object.hasOwn(presets,name)) return name as TerminalTheme;
+  } catch { /* Storage may be unavailable. */ }
+  return 'auto';
+}
 const system = window.matchMedia('(prefers-color-scheme: dark)');
 
 function savedScheme(): Scheme | null {
@@ -13,6 +22,7 @@ function savedScheme(): Scheme | null {
 }
 
 export function useTheme() {
+  const [terminalTheme, setTerminal] = useState(savedTerminalTheme);
   const [override, setOverride] = useState(savedScheme);
   const [systemDark, setSystemDark] = useState(system.matches);
   const darkMode = override ? override === 'dark' : systemDark;
@@ -20,6 +30,7 @@ export function useTheme() {
   useEffect(() => {
     const syncSystem = () => setSystemDark(system.matches);
     const syncStorage = (event: StorageEvent) => {
+      if (!event.key || event.key === terminalKey) setTerminal(savedTerminalTheme());
       if (!event.key || event.key === storageKey) setOverride(savedScheme());
     };
     system.addEventListener('change', syncSystem);
@@ -42,6 +53,13 @@ export function useTheme() {
       else localStorage.removeItem(storageKey);
     } catch { /* The current tab can still switch themes. */ }
   }
+  function setTerminalTheme(name: TerminalTheme) {
+    setTerminal(name);
+    try {
+      if (name === 'auto') localStorage.removeItem(terminalKey);
+      else localStorage.setItem(terminalKey, name);
+    } catch { /* Keep the selection in this window. */ }
+  }
   const toggleTheme = () => setTheme(darkMode ? 'light' : 'dark');
-  return {darkMode, toggleTheme, themeMode: override ?? 'system' as const, setTheme};
+  return {terminalTheme, setTerminalTheme, darkMode, toggleTheme, themeMode: override ?? 'system' as const, setTheme};
 }

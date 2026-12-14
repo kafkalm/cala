@@ -77,6 +77,6 @@ export const mobileHost:WorkspaceApi=async <T>(op:string,args?:unknown)=>{
  if(!Object.hasOwn(routes,op))throw Error('Unsupported workspace operation: '+op);
  const [path,method='GET',payload]=routes[op](body);
  const target=hostId&&op!=='closePortPreview'?'/v1/hosts/'+segment(hostId)+path.slice(3):path;
- if(op==='portPreview'||op==='closePortPreview')return requestValue(target,method,payload) as Promise<T>;
+ if(op==='terminalTicket'||op==='portPreview'||op==='closePortPreview')return requestValue(target,method,payload) as Promise<T>;
  return remoteOperation(requestValue,{target,method,payload,key:idempotencyKey,hostId,file:op==='sessionFile'}) as Promise<T>;
 };
