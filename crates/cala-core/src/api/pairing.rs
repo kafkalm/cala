@@ -58,11 +58,15 @@ pub(super) fn db_error(error: rusqlite::Error) -> ApiError {
 }
 
 pub(super) fn authorized_device(db: &crate::Db, token: &str) -> Result<bool, ApiError> {
+    authorized_digest(db, digest(token))
+}
+
+pub(super) fn authorized_digest(db: &crate::Db, owner: [u8; 32]) -> Result<bool, ApiError> {
     db.0.lock()
         .unwrap()
         .query_row(
             "SELECT EXISTS(SELECT 1 FROM paired_devices WHERE token_digest=?1)",
-            [digest(token)],
+            [owner],
             |row| row.get(0),
         )
         .map_err(db_error)

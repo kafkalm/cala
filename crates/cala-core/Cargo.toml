@@ -36,6 +36,7 @@ imap = "2.4"
 native-tls = "0.2"
 mail-parser = "0.11"
 rpassword = "7"
+portable-pty = "0.9"
 
 [dev-dependencies]
 tokio = { version = "1", features = ["test-util"] }

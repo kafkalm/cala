@@ -25,6 +25,10 @@ pub(super) fn routes(app: Arc<App>) -> Router<Arc<App>> {
             "/v1/hosts/{id}/tasks/{task}/port-preview",
             post(super::ports::open_remote),
         )
+        .route(
+            "/v1/hosts/{id}/tasks/{task}/terminal",
+            post(super::terminal::remote_ticket),
+        )
         .route("/v1/port-previews/{id}", delete(super::ports::close))
         .route("/v1/peers", get(list).post(pair))
         .route("/v1/peers/ssh", post(pair_ssh))

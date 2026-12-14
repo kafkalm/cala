@@ -229,6 +229,15 @@ Creation requests and steering do not yet have client idempotency keys. A transp
 
 `GET /v1/spaces` includes `icon` (emoji string; empty keeps the default icon). `POST /v1/spaces` accepts `{name, icon?}`; `PATCH /v1/spaces/{id}` accepts `icon` alongside existing settings. Omitting `icon` on update preserves the saved icon.
 
+## Task terminals
+
+Interactive zsh sessions load the bundled [zsh-syntax-highlighting 0.8.0](https://github.com/zsh-users/zsh-syntax-highlighting/tree/0.8.0) main highlighter on the first prompt unless the user already loaded zsh-syntax-highlighting or fast-syntax-highlighting. The executor restores the original `ZDOTDIR` before reading user startup files. No dotfiles are edited. Other shells retain their own line editors.
+
+- POST `/v1/tasks/{task}/terminal` with the normal bearer credential to get a single-use WebSocket path valid for 30 seconds. For a paired executor the managing Core accepts `POST /v1/hosts/{host}/tasks/{task}/terminal` and relays the socket to the executor's authenticated `GET /v1/tasks/{task}/terminal` upgrade.
+- Connect to the returned `path` on the issuing Core over WS or WSS. Send JSON `{"cols":100,"rows":30}`. The executor starts an interactive shell with its user permissions in the Task directory and returns `{id,device,shell,cwd}`. Paired devices have shell access. Revoking their credentials disconnects their shells.
+- Send binary input, `{"resize":{"cols":120,"rows":40}}` or the JSON string `"close"`. Output is binary with a four-byte big-endian sequence number followed by PTY bytes. Send `{"ack":number}` after processing each frame. Output pauses after 32 outstanding frames.
+- After transport loss, request a new ticket for the same Task and credential within 60 seconds and include `resume` (session id) and `after` (last received sequence) in the initial message. The executor replays later frames. Terminal events are `{"expired":true}`, `{"exit":code}` (possibly null), or `{"error":message}`.
+
 ## Task previews
 
 Every Agent Session gets the same preview MCP tools as the HTTP client, scoped to its own Task. Commander Sessions additionally receive the child-task tools.

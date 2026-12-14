@@ -3,6 +3,7 @@ mod agent_install;
 mod device_info;
 mod federation;
 mod git_tools;
+pub(crate) mod terminal;
 mod topic_sources;
 use crate::runtime::Action;
 use crate::App;
@@ -302,6 +303,7 @@ pub fn router(app: Arc<App>) -> Router {
         )
         .route("/v1/tasks/{id}/session/history", get(tasks::history))
         .route("/v1/tasks/{id}/preview-stream/{port}", get(ports::executor))
+        .route("/v1/tasks/{id}/terminal", post(terminal::ticket).get(terminal::executor))
         .route("/v1/tasks/{id}/run", post(start))
         .route("/v1/tasks/{id}/reply", post(reply))
         .route("/v1/tasks/{id}/steer", post(steer))
@@ -346,6 +348,7 @@ pub fn router(app: Arc<App>) -> Router {
         .merge(peers::routes(app.clone()))
         .merge(pairing::routes(app.clone()))
         .merge(pair_code::routes(app.clone()))
+        .route("/v1/terminal/{ticket}", get(terminal::connect))
         .merge(mobile)
         .layer(DefaultBodyLimit::max(128 * 1024))
         .with_state(app)
