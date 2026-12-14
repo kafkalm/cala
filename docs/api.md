@@ -100,7 +100,9 @@ Project 默认 Agent 为 `codex`。新 Topic 默认请求 Worktree，无需开�
 - `race.kind` 为 `individual` 时，`contestants` 至少包含两项 `{agent}`。选 `team` 时每项是 `{agent, worker}`，分别指定指挥和执行配置。
 - `worker` 仅适用于已有 Topic。每项是 `{agent}`，另在 `race` 上传指挥任务 ID `commander` 和布尔值 `automatic`，后者表示由指挥选择。
 - 快照中 `topic.races` 按创建顺序返回。指挥任务的 `worker_config` 提供预设执行配置，即使尚未分派任务也可用于下一轮。
+- 快照的 `task.race_state` 为 `candidate` 时，任务在独立候选工作区执行。为 `inactive` 时，会话仅供回看。普通任务和已采用的顶层工作区省略此字段。候选工作区和历史记录不提供 Topic 的 Git 状态。
 - `GET /v1/races/{id}` 返回各方结果。向 `POST /v1/races/{id}/adopt` 提交 `{task_id}` 可采用结果，传 `"original"` 可保留原方案。收到 `changed: true` 后由用户确认再传 `confirm: true`。
+- 顶层每项独占一个 Git worktree，协作时指挥和所属执行任务共享该项的 worktree。确认采用后，Core 将后续任务指向选中的工作区。子任务竞赛的采用会把改动应用到指挥工作区，发生冲突时保留原文件。指挥可通过 `race_workers` 发起子任务竞赛，再调用 `choose_race` 选择结果。
 
 ## Commander and worker
 

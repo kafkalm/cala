@@ -246,7 +246,8 @@ pub(super) fn supported(method: &Method, path: &str) -> bool {
                     "start" | "archive" | "restore"
                 ]
                 | ["topics", "start"]
-                | ["topics", _, "races"] | ["races", _, "adopt"]
+                | ["topics", _, "races"]
+                | ["races", _, "adopt"]
                 | ["topics", _, "run" | "archive"]
                 | ["tasks"]
                 | [

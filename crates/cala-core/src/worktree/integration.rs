@@ -1,4 +1,4 @@
-//! Git integration belongs to the checkout shared by a Topic's Tasks.
+//! Git integration belongs to the Topic checkout, never a competing candidate.
 //! Never wait for Git (especially a remote) on a workspace snapshot read.
 use super::{branch, git};
 use crate::{App, Db};
@@ -19,7 +19,7 @@ struct Project {
     scanning: bool,
     scanned: Option<Instant>,
     remote: Option<(Instant, bool)>,
-    results: HashMap<String, (Option<i64>, Value)>,
+    results: HashMap<PathBuf, (Option<i64>, Value)>,
 }
 
 struct Topic {
@@ -50,6 +50,7 @@ impl App {
             .as_array()
             .unwrap()
             .iter()
+            .filter(|t| t["race_state"].is_null())
             .filter_map(|t| Some((t["topic_id"].as_str()?, Path::new(t["worktree"].as_str()?))))
             .collect();
         let mut groups: HashMap<&Path, Vec<Topic>> = HashMap::new();
@@ -62,7 +63,7 @@ impl App {
             let Some(tree) = trees.get(id) else { continue };
             let project = projects[row["project_id"].as_str().unwrap()];
             let finished = row["timing"]["finished_at"].as_i64();
-            let result = cache.get(project).and_then(|c| c.results.get(id));
+            let result = cache.get(project).and_then(|c| c.results.get(*tree));
             groups.entry(project).or_default().push(Topic {
                 id: id.to_owned(),
                 tree: tree.to_path_buf(),
@@ -85,7 +86,7 @@ impl App {
                     && topics.iter().all(|t| {
                         entry
                             .results
-                            .get(&t.id)
+                            .get(&t.tree)
                             .is_some_and(|(v, _)| *v == t.finished)
                     }))
             {
@@ -104,7 +105,7 @@ impl App {
                 entry.remote = remote;
                 for t in topics {
                     let result = results.remove(&t.id).unwrap_or(Value::Null);
-                    entry.results.insert(t.id, (t.finished, result));
+                    entry.results.insert(t.tree, (t.finished, result));
                 }
             });
         }

@@ -12,12 +12,20 @@ CREATE TABLE IF NOT EXISTS racers (
  tree TEXT UNIQUE NOT NULL
 );
 CREATE INDEX IF NOT EXISTS racers_by_race ON racers(race);
+-- Follow-ups in the adopted checkout are regular Topic tasks. Other worktrees
+-- must not supply a Topic's Git status or become the target of its merge row.
+CREATE VIEW IF NOT EXISTS race_checkouts AS
+ SELECT x.tree, CASE
+   WHEN r.decision IS NULL THEN 'candidate'
+   WHEN r.kind='worker' OR r.decision<>x.task THEN 'inactive'
+ END AS state
+ FROM racers x JOIN races r ON r.id=x.race;
 CREATE VIEW IF NOT EXISTS race_tasks AS
  SELECT t.id, t.status, t.topic_id, e.worktree, x.race, x.task AS root, r.decision, r.kind
  FROM tasks t JOIN task_execution e ON e.task_id=t.id
  JOIN racers x ON x.tree=e.worktree JOIN races r ON r.id=x.race;
 CREATE VIEW IF NOT EXISTS inactive_racers AS
- SELECT id FROM race_tasks WHERE decision IS NOT NULL AND (kind='worker' OR root<>decision);
+ SELECT e.task_id AS id FROM task_execution e JOIN race_checkouts c ON c.tree=e.worktree WHERE c.state='inactive';
 DROP VIEW IF EXISTS topic_states;
 CREATE VIEW topic_states AS
 SELECT o.id, o.archived_at, CASE
