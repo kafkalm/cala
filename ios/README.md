@@ -39,3 +39,5 @@ xcodebuild -project ios/Cala.xcodeproj -scheme Cala \
 折叠验收追加 `CALA_FOLD_CHECK=1`：日志出现 `CALA_WAIT_CLOSED` 后在 Device Hub 合拢，出现 `CALA_WAIT_OPEN` 后展开；各步骤等待 90 秒。该模式需要操作者配合，普通测试不等待折叠。
 
 键盘模式在 Device Hub → Device → Keyboard 中切换。验收结果与当前限制见 [ACCEPTANCE.md](ACCEPTANCE.md)，连接层测试不能替代屏幕交互验收。
+
+已配对邀请测试 `CalaUITests/WorkspaceTests/testInviteFromPhone` 使用本地 Cala Pair。先按 [Pair 验收](../docs/remote-pairing.md) 启动本地 Worker，再用 `CALA_PAIR_URL=http://127.0.0.1:8799 node ios/Scripts/run-ios-fixture.cjs` 启动测试主机，给 xcodebuild 传入 `CALA_UI_FIXTURE_ORIGIN=http://127.0.0.1:5165`。测试在设置里邀请、复制、取消并核对主机状态。

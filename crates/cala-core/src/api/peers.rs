@@ -140,6 +140,9 @@ pub(super) fn supported(method: &Method, path: &str) -> bool {
     }) {
         return false;
     }
+    if path == "pairing/code" {
+        return matches!(*method, Method::GET | Method::POST | Method::DELETE);
+    }
     match *method {
         Method::GET => matches!(
             parts.as_slice(),

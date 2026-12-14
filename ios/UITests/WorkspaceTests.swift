@@ -36,6 +36,41 @@ final class WorkspaceTests: XCTestCase {
         XCTAssertTrue(board && loaded, "Updated bundle must retain offline board and project list")
     }
 
+    func testInviteFromPhone() async throws {
+        guard !(ProcessInfo.processInfo.environment["CALA_UI_FIXTURE_ORIGIN"] ?? "").isEmpty else {
+            throw XCTSkip("Requires an isolated Core configured for local Cala Pair")
+        }
+        let app = XCUIApplication()
+        app.launchArguments = ["-AppleLanguages", "(zh-Hans)", "-AppleLocale", "zh_CN"]
+        app.launch()
+        let field = app.textFields.firstMatch
+        if field.waitForExistence(timeout: 5) {
+            let invite = try await fixture("/v1/pairing/invites", body: [:])
+            let code = try XCTUnwrap((invite["qr_payload"] as? [String: Any])?["code"] as? String)
+            field.tap()
+            field.typeText(fixtureOrigin + "/mobile#code=" + code + "\n")
+            if field.waitForNonExistence(timeout: 3) == false { app.buttons["配对"].tap() }
+        }
+        func tap(_ name: String) throws {
+            let button = app.webViews.descendants(matching: .any)[name].firstMatch
+            guard button.waitForExistence(timeout: 6) else { XCTFail(app.debugDescription); return }
+            button.tap()
+        }
+        try tap("项目")
+        try tap("设置")
+        try tap("邀请新设备")
+        let copy = app.buttons["复制配对码"].firstMatch
+        guard copy.waitForExistence(timeout: 10) else { return XCTFail(app.debugDescription) }
+        copy.tap()
+        XCTAssertTrue(app.buttons["已复制"].firstMatch.waitForExistence(timeout: 5))
+        let state = try await fixture("/v1/pairing/code")
+        XCTAssertEqual(state["state"] as? String, "active")
+        try tap("取消配对")
+        XCTAssertTrue(copy.waitForNonExistence(timeout: 5))
+        let cancelled = try await fixture("/v1/pairing/code")
+        XCTAssertEqual(cancelled["state"] as? String, "inactive")
+    }
+
     func testMobileProjectNavigation() async throws {
         let app = XCUIApplication()
         XCUIDevice.shared.orientation = .portrait

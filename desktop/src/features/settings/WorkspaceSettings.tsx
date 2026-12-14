@@ -1,5 +1,6 @@
 import {nativeMobile} from '../../api/mobileHost';
 import {presets,terminalColors,type TerminalTheme} from '../session/terminalThemes';
+import {DeviceInvite} from './DeviceInvite';
 import {AgentModelsSettings} from './AgentModelsSettings';
 import {VoiceSettings} from './VoiceSettings';
 import {Switch} from '@base-ui/react/switch';
@@ -53,6 +54,7 @@ function DockIconSetting({zh}:{zh:boolean}) {
 }
 
 export function WorkspaceSettings({compact,view,setView,appearance,api,space,reload,projects,openProject,openRemoteProject,project,hostId,refresh,connectFeishu,openTopic,back,voiceBack}:{compact?:boolean;voiceBack?:()=>void;view:string;setView:(view:string)=>void;appearance:Appearance;api:WorkspaceApi;space:SettingsSpace;reload:()=>Promise<void>;projects:{id:string;name:string;workdir?:string|null}[];openProject:(id:string)=>void;openRemoteProject:(host:string,project:import('./RemoteConnect').RemoteProject)=>Promise<void>;project?:{id:string;name:string;workdir?:string|null;default_agent?:string;default_provider_id?:string|null;default_model?:string|null;default_worktree?:boolean};hostId:string;refresh:()=>Promise<void>;connectFeishu:(id:string)=>Promise<void>;openTopic:OpenRadarTopic;back:()=>void}){
+  const [inviting,setInviting]=useState(false);
   const [sendMode,setSendMode]=useSendMode();
   const [query,setQuery]=useState('');
   const zh=appearance.locale==='zh-CN',content=useRef<HTMLDivElement>(null);
@@ -67,7 +69,10 @@ export function WorkspaceSettings({compact,view,setView,appearance,api,space,rel
       {!projects.some(p=>p.name.toLowerCase().includes(query.toLowerCase()))&&<p className="settings-empty">{zh?'没有匹配的项目':'No matching projects'}</p>}
     </>:current==='GENERAL_SETTINGS'?<>
       <header className="settings-page-heading"><h1>{zh?'通用':'General'}</h1></header>
-      <div className="settings-form settings-preferences"><button className="settings-project-item" onClick={()=>setView('VOICE_SETTINGS')}><Mic size={18}/><span>{zh?'语音输入':'Voice input'}</span><ChevronRight size={16}/></button>
+      <div className="settings-form settings-preferences">
+        {compact&&<button className="settings-project-item" aria-haspopup="dialog" onClick={()=>setInviting(true)}><Monitor size={18}/><span>{zh?'邀请新设备':'Invite new device'}</span><ChevronRight size={16}/></button>}
+        {inviting&&<DeviceInvite api={api} zh={zh} close={()=>setInviting(false)}/>}
+        <button className="settings-project-item" onClick={()=>setView('VOICE_SETTINGS')}><Mic size={18}/><span>{zh?'语音输入':'Voice input'}</span><ChevronRight size={16}/></button>
         <section className="settings-theme" aria-label={zh?'主题':'Theme'}>
           <div className="settings-theme-preview"><div><h2>{zh?'主题':'Theme'}</h2><span>{appearance.darkMode?(zh?'深色':'Dark'):(zh?'浅色':'Light')}</span></div><ThemeSwitch appearance={appearance}/></div>
           <label className="settings-theme-system"><span>{zh?'跟随系统':'Follow system'}</span><Switch.Root className="topic-switch" checked={appearance.themeMode==='system'} onCheckedChange={checked=>appearance.setTheme(checked?'system':appearance.darkMode?'dark':'light')}><Switch.Thumb/></Switch.Root></label>

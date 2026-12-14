@@ -316,6 +316,7 @@ Mac mini 上的 cala-core 是配对和设备凭据的唯一签发方。已有 Ho
 | --- | --- | --- |
 | `PUT /v1/pairing/endpoints` | Host | 保存本机地址和可选远程入口，跨重启保留 |
 | `GET /v1/pairing/endpoints` | Host 或设备 | 读取 `{host_id,local_url,remote_url}`；首次配置前两个 URL 均为 null |
+| `GET/POST/DELETE /v1/pairing/code` | Host 或设备 | 查询、获取或取消当前主机的 8 位一次性配对码。POST 复用未过期的有效码，返回 `state,code,expires_at,host_name`。GET 成功配对后返回 `state: paired` 和 `paired_name`。桌面可通过 `/v1/hosts/{id}/pairing/code` 访问已连接主机，写请求携带 Idempotency-Key。 |
 | `POST /v1/pairing/invites` | Host | 传 `{}` 使用已保存的地址；未配置返回 409。显式传入的地址仅对本次邀请生效 |
 | `GET /v1/pairing/host` | 无 | 返回 `{"host_id":"…"}`，用于辨认地址对应的主机 |
 | `POST /v1/pairing/claim` | 一次性码 | 兑换设备 Token |

@@ -365,7 +365,7 @@ button:is(.settings-button,.settings-primary):focus-visible {outline:2px solid v
 .am-subscription+.am-subscription{margin-top:16px}
 
 /* Shared by first-run Remote and Devices; one real Core flow on Web and desktop. */
-.remote-connect.base-dialog{position:fixed;inset:50% auto auto 50%;transform:translate(-50%,-50%);z-index:101;margin:0;outline:none;overscroll-behavior:contain;width:min(460px,calc(100vw - 32px));max-height:calc(100dvh - 48px);overflow:auto;padding:30px;border-radius:24px;background:var(--card,#f9f8fc);color:var(--text-main,#242332);box-sizing:border-box;scrollbar-width:none}
+.remote-connect.base-dialog{--digit-height:72px;--digit-size:32px;position:fixed;inset:50% auto auto 50%;transform:translate(-50%,-50%);z-index:101;margin:0;outline:none;overscroll-behavior:contain;width:min(520px,calc(100vw - 32px));max-height:calc(100dvh - 48px);overflow:auto;padding:24px;border-radius:24px;background:var(--card,#f9f8fc);color:var(--text-main,#242332);box-sizing:border-box;scrollbar-width:none}
 .remote-heading{display:flex;align-items:center;justify-content:space-between;margin-bottom:22px}
 .remote-symbol{display:grid;place-items:center;width:48px;height:48px;border-radius:15px;background:color-mix(in srgb,#8a7ad0 13%,transparent);color:#8875ba}
 .remote-close{display:grid;place-items:center;width:32px;height:32px;border:0;border-radius:10px;background:transparent;color:inherit;cursor:pointer}
@@ -375,14 +375,43 @@ button:is(.settings-button,.settings-primary):focus-visible {outline:2px solid v
 .remote-connect input:not([type=checkbox]){min-width:0;box-sizing:border-box;width:100%;padding:12px 14px;border:1px solid color-mix(in srgb,currentColor 17%,transparent);border-radius:12px;background:color-mix(in srgb,currentColor 3%,transparent);color:inherit;font:inherit}
 .remote-connect input:not([type=checkbox]):focus-visible{outline:2px solid #9b88cb;outline-offset:3px}
 .remote-submit{width:100%;justify-content:center;min-height:44px;margin-top:8px}
-.remote-code-display{min-height:76px;display:flex;align-items:center;justify-content:center;gap:14px;font-family:ui-monospace,monospace;font-size:34px;font-variant-numeric:tabular-nums;letter-spacing:4px;user-select:text}
-.remote-code-display>span{opacity:.5;letter-spacing:0}
-.remote-code-display>.remote-code-state{font-family:inherit;font-size:16px;opacity:.7}
-.remote-expiry{display:block;text-align:center;opacity:.55;font-size:12px;font-variant-numeric:tabular-nums;margin:4px 0 24px}
-.remote-actions{display:flex;gap:10px;justify-content:center;margin-top:20px}
+.remote-allow{container-type:inline-size}
+.remote-allow .remote-heading{gap:12px;margin-bottom:24px}
+.remote-allow .remote-heading h2{flex:1;min-width:0;margin:0;font-size:18px;overflow-wrap:anywhere}
+.remote-allow .remote-symbol{width:36px;height:36px;border-radius:11px;color:var(--text-secondary);background:var(--selected)}
+.remote-allow .remote-close{flex:none;color:var(--text-secondary)}
+.remote-code-display,.remote-expiry,.remote-code-state{display:flex;align-items:center;justify-content:center;font-variant-numeric:tabular-nums}
+.remote-code-display{min-height:var(--digit-height)}
+.remote-code-display .pairing-code-cells{width:100%;pointer-events:auto;user-select:text}
+.remote-code-display .pairing-code-cell{cursor:auto;user-select:text}
+.remote-code-display .pairing-code-separator{user-select:none}
+.remote-code-state{gap:8px;overflow-wrap:anywhere;text-align:center;font-size:16px;font-weight:500}
+.remote-code-state svg{color:#16a085;flex:none}
+.remote-expiry{min-height:20px;gap:12px;color:var(--text-secondary);font-size:14px;font-weight:550;margin:14px 0 22px}
+.remote-expiry-track{flex:1;height:6px;border-radius:6px;background:color-mix(in srgb,var(--text-main) 9%,transparent)}
+.remote-expiry-track span{
+  display:block;width:calc(var(--remaining) * 100%);height:100%;border-radius:inherit;
+  --green:clamp(0%, (var(--remaining) * 2 - 1) * 100%, 100%);
+  --red:clamp(0%, (1 - var(--remaining) * 2) * 100%, 100%);
+  --warm:color-mix(in oklch,#e59926,#e45151 var(--red));
+  background-color:color-mix(in oklch,var(--warm),#20a486 var(--green));
+}
+@media(prefers-reduced-motion:no-preference){
+ .remote-expiry-track span{transition:width 1s linear,background-color 1s linear}
+}
+.remote-actions{display:grid;grid-auto-flow:column;grid-auto-columns:1fr;gap:10px}
+.remote-allow .remote-actions .settings-button{
+  min-height:44px;padding:10px 6px;justify-content:center;gap:6px;border:0;border-radius:12px;
+  font-size:14px;line-height:20px;font-weight:550;box-shadow:none;
+  color:var(--text-main);background:color-mix(in srgb,currentColor 7%,transparent);
+}
+.remote-allow .remote-actions .settings-button:first-child{color:var(--mobile-action-ink,var(--action-fill));background:color-mix(in srgb,currentColor 11%,transparent)}
+.remote-allow .remote-actions .settings-button:enabled:hover{background:color-mix(in srgb,currentColor 14%,transparent)}
+.remote-allow .remote-actions .settings-button:enabled:active{background:color-mix(in srgb,currentColor 20%,transparent)}
+@container (max-width:280px){.remote-actions{grid-auto-flow:row}}
 .remote-connect .settings-error{overflow-wrap:anywhere;margin:16px 0 0}
 .remote-connect button:disabled{cursor:default;opacity:.5}
-@media(max-width:480px){.remote-connect.base-dialog{padding:24px}.remote-code-display{font-size:28px;letter-spacing:2px;gap:10px}}
+@media(max-width:480px){.remote-connect.base-dialog{--digit-height:58px;--digit-size:clamp(23px,7vw,28px);padding:22px 18px}}
 
 /* Remote: compact pairing dialog and a shared, device-neutral connection map. */
 .remote-simple-heading{gap:16px;margin-bottom:24px;align-items:flex-start}
@@ -409,14 +438,14 @@ button:is(.settings-button,.settings-primary):focus-visible {outline:2px solid v
 /* One native text field preserves paste, selection, autofill and keyboard editing. */
 .pairing-code-field{position:relative;min-width:0;margin-block:4px}
 .remote-connect .pairing-code-field>.remote-code-input{position:absolute;inset:0;width:100%;height:100%;opacity:0;padding:0;border:0;font-size:16px}
-.pairing-code-cells{position:relative;display:grid;grid-template-columns:repeat(4,minmax(0,1fr)) 12px repeat(4,minmax(0,1fr));gap:7px;pointer-events:none}
-.pairing-code-cell{display:grid;place-items:center;position:relative;height:62px;min-width:0;border:1px solid var(--seam);border-radius:12px;background:var(--pane);font-family:ui-monospace,monospace;font-size:25px;font-variant-numeric:tabular-nums;pointer-events:auto;cursor:text;transition:border-color 140ms,box-shadow 140ms}
+.pairing-code-cells{position:relative;display:grid;grid-template-columns:repeat(4,minmax(0,1fr)) 12px repeat(4,minmax(0,1fr));gap:8px;pointer-events:none}
+.pairing-code-cell{display:grid;place-items:center;position:relative;height:var(--digit-height);min-width:0;border:1px solid var(--seam);border-radius:15px;background:var(--pane);font:500 var(--digit-size)/1 system-ui,sans-serif;font-variant-numeric:tabular-nums;pointer-events:auto;cursor:text;transition:border-color 140ms,box-shadow 140ms}
 .pairing-code-cell[data-active=true]{border-color:#32a58e;box-shadow:0 0 0 3px color-mix(in srgb,#32a58e 15%,transparent)}
-.pairing-code-cell[data-active=true]:empty::after{content:'';height:24px;width:2px;border-radius:1px;background:#32a58e}
-.pairing-code-separator{display:grid;place-items:center;color:var(--text-secondary)}
+.pairing-code-cell[data-active=true]:empty::after{content:'';height:.9em;width:2px;border-radius:1px;background:#32a58e}
+.pairing-code-separator{display:grid;place-items:center;color:var(--text-secondary);font:600 20px/1 system-ui;opacity:.65}
 .pairing-code-field[data-invalid=true] .pairing-code-cell{border-color:var(--text-danger)}
 .pairing-code-field[data-disabled=true]{opacity:.6}
-@media(max-width:480px){.pairing-code-cells{gap:5px;grid-template-columns:repeat(4,minmax(0,1fr)) 8px repeat(4,minmax(0,1fr))}.pairing-code-cell{height:52px;border-radius:9px;font-size:22px}}
+@media(max-width:480px){.pairing-code-cells{gap:5px;grid-template-columns:repeat(4,minmax(0,1fr)) 8px repeat(4,minmax(0,1fr))}.pairing-code-cell{border-radius:11px}.pairing-code-separator{font-size:15px}}
 @media(prefers-reduced-motion:reduce){.pairing-code-cell{transition:none}}
 
 /* Device map: the sea moves, device positions and labels stay still. */

@@ -2,6 +2,9 @@
 
 ## 使用动线
 
+- 已配对的手机：设置 → 邀请新设备。已配对的电脑：设置 → 设备 → 选择在线的远端电脑 → 邀请新设备。弹窗标题标明目标主机。新设备使用自己的凭据，以后无需邀请方在线。
+- 同一主机同时只显示一个有效码。关闭窗口可重新查看，取消配对会让所有设备上的当前码失效。成功后可点「继续邀请」。
+
 - 控制端：设置 → 设备 → 添加设备 → 输入或直接粘贴 8 位配对码 → 自动连接并选中新设备 → 打开项目。若需要双向控制，在填完配对码前打开「允许对方操控本机」。
 - SSH：添加设备 → 通过 SSH 连接 → 输入 SSH 别名或 `user@host` → 打开项目。
 - 首次启动只配置本机。进入工作区后，从设置 → 设备添加远程电脑。
@@ -45,7 +48,7 @@ Worker 配置：[wrangler.jsonc](../infra/cloudflare/wrangler.jsonc)。国内配
 | Worker `POST /v1/pair/resolve` | 解析短码 |
 | Worker `DELETE /v1/pair/codes` | 用 owner 撤销记录 |
 | Worker `GET /v1/pair/health` | 可达性探测 |
-| Core `GET/POST/DELETE /v1/pairing/code` | 查询、生成、取消本机短码；需管理凭证 |
+| Core `GET/POST/DELETE /v1/pairing/code` | 查询、生成、取消目标主机的短码，Host 和所有已配对设备均可用 |
 | Core `POST /v1/peers/code` | 以短码连接另一个 Core；需管理凭证 |
 | Core `POST /v1/pairing/code/claim` | 浏览器兑换当前页面所属 Core 的短码；不能配对第三方主机 |
 
