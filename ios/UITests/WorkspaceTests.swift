@@ -14,8 +14,26 @@ final class WorkspaceTests: XCTestCase {
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         if let body { request.httpBody = try JSONSerialization.data(withJSONObject: body) }
         let (data, response) = try await URLSession.shared.data(for: request)
-        XCTAssertEqual((response as? HTTPURLResponse)?.statusCode, 200, (response as? HTTPURLResponse)?.statusCode == 200 ? "" : String(decoding: data, as: UTF8.self))
+        XCTAssertEqual((response as? HTTPURLResponse)?.statusCode, 200, String(decoding: data, as: UTF8.self))
         return try JSONSerialization.jsonObject(with: data) as! [String: Any]
+    }
+
+    private func pairIfNeeded(_ app: XCUIApplication) async throws {
+        let field = app.textFields["配对邀请"].firstMatch
+        guard field.waitForExistence(timeout: 5) else { return }
+        let invite = try await fixture("/v1/pairing/invites", body: [:])
+        let code = try XCTUnwrap((invite["qr_payload"] as? [String: Any])?["code"] as? String)
+        field.tap()
+        // On first launch the keyboard can appear after XCTest has already typed the entire link.
+        let keyboard = app.keyboards.firstMatch
+        _ = keyboard.waitForExistence(timeout: 5)
+        field.typeText(fixtureOrigin + "/mobile#code=" + code)
+        let pair = app.buttons["配对"].firstMatch
+        if keyboard.exists {
+            XCTAssertLessThanOrEqual(pair.frame.maxY, keyboard.frame.minY + 2)
+        }
+        pair.tap()
+        XCTAssertTrue(field.waitForNonExistence(timeout: 8))
     }
 
     // Run in a second xcodebuild invocation after the long-list test populated the
@@ -75,14 +93,7 @@ final class WorkspaceTests: XCTestCase {
         let app = XCUIApplication()
         XCUIDevice.shared.orientation = .portrait
         app.launch()
-        let field = app.textFields.firstMatch
-        if field.waitForExistence(timeout: 5) {
-            let invite = try await fixture("/v1/pairing/invites", body: [:])
-            let code = try XCTUnwrap((invite["qr_payload"] as? [String: Any])?["code"] as? String)
-            field.tap()
-            field.typeText(fixtureOrigin + "/mobile#code=" + code)
-            app.buttons["配对"].tap()
-        }
+        try await pairIfNeeded(app)
         func capture(_ name: String) {
             let image = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
             image.name = name
@@ -98,7 +109,7 @@ final class WorkspaceTests: XCTestCase {
             XCTAssertGreaterThanOrEqual(tab.frame.height, 44)
             tab.tap()
         }
-        let search = app.buttons["Go To…"].firstMatch
+        let search = app.buttons["前往…"].firstMatch
         if app.buttons["返回"].firstMatch.exists { app.buttons["返回"].firstMatch.tap() }
         if app.buttons["返回项目"].firstMatch.waitForExistence(timeout: 2) { app.buttons["返回项目"].firstMatch.tap() }
         guard search.waitForExistence(timeout: 15) else { return XCTFail(app.debugDescription) }
@@ -145,11 +156,11 @@ final class WorkspaceTests: XCTestCase {
             await fulfillment(of: [expectation(for: selected, evaluatedWith: needsYou)], timeout: 4)
         }
         picker.tap()
-        let item = app.webViews.descendants(matching: .any).matching(NSPredicate(format: "label == %@", "Inspiration")).firstMatch
+        let item = app.webViews.descendants(matching: .any).matching(NSPredicate(format: "label == %@", "灵感")).firstMatch
         guard item.waitForExistence(timeout: 5) else { return XCTFail(app.debugDescription) }
         capture("Switch")
         item.tap()
-        let switched = app.webViews.descendants(matching: .any).matching(NSPredicate(format: "label == %@", "切换项目 Inspiration")).firstMatch
+        let switched = app.webViews.descendants(matching: .any).matching(NSPredicate(format: "label == %@", "切换项目 灵感")).firstMatch
         XCTAssertTrue(switched.waitForExistence(timeout: 5))
         XCTAssertTrue(switched.isHittable)
         XCTAssertTrue(app.buttons["返回项目"].firstMatch.waitForExistence(timeout: 4))
@@ -165,16 +176,8 @@ final class WorkspaceTests: XCTestCase {
     func testFloatingGoToWithKeyboard() async throws {
         let app = XCUIApplication()
         app.launch()
-        if app.buttons["配对"].waitForExistence(timeout: 2) {
-            let invite = try await fixture("/v1/pairing/invites", body: [:])
-            let payload = try XCTUnwrap(invite["qr_payload"] as? [String: Any])
-            let code = try XCTUnwrap(payload["code"] as? String)
-            let field = app.textFields.firstMatch
-            field.tap()
-            field.typeText(fixtureOrigin + "/mobile#code=" + code)
-            app.buttons["配对"].tap()
-        }
-        let trigger = app.buttons["Go To…"]
+        try await pairIfNeeded(app)
+        let trigger = app.buttons["前往…"]
         if !trigger.waitForExistence(timeout: 2) {
             let back = app.buttons["返回"].firstMatch
             if back.waitForExistence(timeout: 10) { back.tap() }
@@ -217,14 +220,7 @@ final class WorkspaceTests: XCTestCase {
         let started = try await fixture("/v1/topics/start", body: ["project_id": project["id"]!, "title": title, "prompt": "approve"])
         let app = XCUIApplication()
         app.launch()
-        let field = app.textFields.firstMatch
-        if field.waitForExistence(timeout: 3) && !app.textViews["输入消息…"].exists {
-            let invitation = try await fixture("/v1/pairing/invites", body: [:])
-            let code = try XCTUnwrap((invitation["qr_payload"] as? [String: Any])?["code"] as? String)
-            field.tap()
-            field.typeText(fixtureOrigin + "/mobile#code=" + code)
-            app.buttons["配对"].tap()
-        }
+        try await pairIfNeeded(app)
         let row = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", title)).firstMatch
         do {
             let back = app.buttons["返回"].firstMatch
@@ -283,15 +279,7 @@ final class WorkspaceTests: XCTestCase {
         let app = XCUIApplication()
         XCUIDevice.shared.orientation = .portrait
         app.launch()
-        let field = app.textFields.firstMatch
-        if field.waitForExistence(timeout: 4) {
-            let invite = try await fixture("/v1/pairing/invites", body: [:])
-            let payload = try XCTUnwrap(invite["qr_payload"] as? [String: Any])
-            let code = try XCTUnwrap(payload["code"] as? String)
-            field.tap()
-            field.typeText(fixtureOrigin + "/mobile#code=" + code)
-            app.buttons["配对"].tap()
-        }
+        try await pairIfNeeded(app)
         let sessionBack = app.buttons["返回"].firstMatch
         if sessionBack.waitForExistence(timeout: 3) { sessionBack.tap() }
         let boardBack = app.buttons["返回项目"].firstMatch
@@ -354,18 +342,10 @@ final class WorkspaceTests: XCTestCase {
         let project = try await fixture("/v1/projects", body: ["name": projectName, "space_id": "personal"])
         let title = "Review " + projectName
         _ = try await fixture("/v1/topics/start", body: ["project_id": project["id"]!, "title": title, "prompt": "approve"])
-        let invitation = try await fixture("/v1/pairing/invites", body: [:])
-        let payload = invitation["qr_payload"] as! [String: Any]
-        let link = fixtureOrigin + "/mobile#code=" + (payload["code"] as! String)
         let app = XCUIApplication()
         XCUIDevice.shared.orientation = .portrait
         app.launch()
-        let field = app.textFields.firstMatch
-        if field.waitForExistence(timeout: 4) {
-            field.tap()
-            field.typeText(link)
-            app.buttons["配对"].tap()
-        }
+        try await pairIfNeeded(app)
         let sessionBack = app.buttons["返回"].firstMatch
         if sessionBack.waitForExistence(timeout: 2) { sessionBack.tap() }
         let boardBack = app.buttons["返回项目"].firstMatch
@@ -379,17 +359,23 @@ final class WorkspaceTests: XCTestCase {
         add(screenshot)
         let review = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", title)).firstMatch
         XCTAssertTrue(review.exists)
+        // XCTest can hit the floating search field through a partially visible row.
+        let inbox = app.webViews.firstMatch
+        for _ in 0..<12 where review.frame.maxY > inbox.frame.maxY - 80 {
+            inbox.swipeUp(velocity: .slow)
+        }
+        XCTAssertTrue(review.isHittable)
         review.tap()
         let composer = app.textViews["输入消息…"]
         XCTAssertTrue(composer.waitForExistence(timeout: 10))
         composer.tap()
         composer.typeText("Duo draft survives rotation")
         XCTAssertTrue(app.keyboards.firstMatch.exists)
-        XCTAssertLessThanOrEqual(app.buttons["Steer"].frame.maxY, app.keyboards.firstMatch.frame.minY + 2)
+        XCTAssertLessThanOrEqual(app.buttons["立即补充"].frame.maxY, app.keyboards.firstMatch.frame.minY + 2)
         XCUIDevice.shared.orientation = .landscapeLeft
         XCTAssertEqual(composer.value as? String, "Duo draft survives rotation")
         if app.keyboards.firstMatch.exists {
-            XCTAssertLessThanOrEqual(app.buttons["Steer"].frame.maxY, app.keyboards.firstMatch.frame.minY + 2)
+            XCTAssertLessThanOrEqual(app.buttons["立即补充"].frame.maxY, app.keyboards.firstMatch.frame.minY + 2)
         }
         XCUIDevice.shared.orientation = .portrait
         XCTAssertEqual(composer.value as? String, "Duo draft survives rotation")

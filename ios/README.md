@@ -29,7 +29,7 @@ node ios/Scripts/run-ios-fixture.cjs
 # 另一个终端：
 xcodebuild -project ios/Cala.xcodeproj -scheme Cala \
   -destination 'platform=iOS Simulator,id=<simulator-udid>' \
-  -derivedDataPath ios/build CODE_SIGN_IDENTITY=- test
+  -derivedDataPath ios/build -testLanguage zh-Hans -testRegion CN CODE_SIGN_IDENTITY=- test
 ```
 
 测试主机固定为 `127.0.0.1:5165`，使用临时数据目录和仓库 fixture Agent，不访问个人任务。测试覆盖原生配对、钥匙串恢复、任务派发、审批响应、跨主机请求拒绝和凭据撤销。测试需使用专用模拟器，因为会替换其 Cala 配对。
