@@ -13,3 +13,5 @@ ipcRenderer.on('cala:open-setup',()=>window.dispatchEvent(new Event('cala-open-s
 if (process.platform === 'darwin') {
   contextBridge.exposeInMainWorld('calaDockIcon', mode => ipcRenderer.invoke('cala:dock-icon', mode));
 }
+
+contextBridge.exposeInMainWorld('calaLocale', locale=>ipcRenderer.send('cala:locale',locale));

@@ -1,4 +1,5 @@
 const {test}=require('node:test');const assert=require('node:assert/strict');
+require('../src/i18n/catalog.cjs').selectLocale('zh-CN');
 const {remoteOperation}=require('../remote-operation.cjs');
 test('lost response resolves from server receipt without replay',async()=>{
  const calls=[];const api=async(path,method,payload,key)=>{calls.push({path,method,key});if(method==='POST')throw Object.assign(Error('lost'),{status:502});return {state:'finished',status:200,result:{id:'created'}}};

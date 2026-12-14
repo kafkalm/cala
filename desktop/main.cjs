@@ -1,3 +1,4 @@
+const {uiText,selectLocale}=require('./src/i18n/catalog.cjs');
 const {app, BrowserWindow, dialog, ipcMain} = require('electron');
 const path = require('node:path');
 
@@ -37,7 +38,7 @@ app.whenReady().then(() => {
       if (mode === undefined || mode === iconMode) return iconMode;
       if (mode === 'dark') fs.writeFileSync(darkPreference, '');
       else if (mode === 'light') fs.rmSync(darkPreference, {force: true});
-      else throw new Error('Unknown Dock icon');
+      else throw new Error(uiText('invalidDock'));
       app.dock.setIcon(icons[mode]);
       iconMode = mode;
       return iconMode;
@@ -51,8 +52,13 @@ app.whenReady().then(() => {
     return {name:path.basename(directory) || directory, path:directory};
   });
   const workspace = openWorkspace();
-  require('./feishu-menu.cjs').installFeishuMenu();
-  require('./setup.cjs').registerSetup();
+  const feishu=require('./feishu-menu.cjs').installFeishuMenu();
+  const setup=require('./setup.cjs').registerSetup();
+  ipcMain.on('cala:locale',(event,locale)=>{
+    if(event.senderFrame!==event.sender.mainFrame || !selectLocale(locale))return;
+    feishu();
+    setup();
+  });
   app.on('activate', () => {
     if (!BrowserWindow.getAllWindows().length) openWorkspace();
   });

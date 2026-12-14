@@ -14,11 +14,11 @@ self.fetch=async(input:RequestInfo|URL,init?:RequestInit)=>{
  const url=typeof input==='string'?input:input instanceof URL?input.href:input.url;
  const cache=await caches.open(speechCache),cached=await cache.match(url);urls.add(url);
  if(cached)return cached;
- if(!installing)throw Error('Speech model files are missing. Open Voice settings to install.');
+ if(!installing)throw Error('speechMissing');
  // Metadata probes request one byte; cache the full resource once for offline use.
  const headers=new Headers(init?.headers);headers.delete('Range');
  const response=await networkFetch(input,{...init,headers});
- if(!response.ok){if(response.status===404){await cache.put(url,response.clone());return response}throw Error(`Download failed (${response.status})`)}
+ if(!response.ok){if(response.status===404){await cache.put(url,response.clone());return response}throw Object.assign(Error("downloadFailedStatus"),{status:response.status})}
 
  if(!response.body){await cache.put(url,response.clone());return response}
  const reader=response.body.getReader(),chunks:Uint8Array[]=[];let loaded=0;
@@ -33,7 +33,7 @@ self.onmessage=async({data})=>{
   installing=data.kind==='install';
   if(!runtimeReady){
    const [binary,module]=await Promise.all([fetch(runtime.wasm),fetch(runtime.mjs)]);
-   if(!binary.ok||!module.ok)throw Error('Speech runtime unavailable');
+   if(!binary.ok||!module.ok)throw Error('speechUnavailable');
    wasm.wasmBinary=await binary.arrayBuffer();
    wasm.wasmPaths={mjs:URL.createObjectURL(new Blob([await module.text()],{type:'text/javascript'}))};
    runtimeReady=true;
@@ -47,5 +47,5 @@ self.onmessage=async({data})=>{
   if(data.kind==='load'){self.postMessage({kind:'ready'});return}
   const result=await run(data.audio,{task:'transcribe',chunk_length_s:30,stride_length_s:5});
   self.postMessage({kind:'result',text:result.text});
- }catch(error){transcriber=undefined;self.postMessage({kind:'error',message:String(error)})}
+ }catch(error){transcriber=undefined;self.postMessage({kind:'error',message:error instanceof Error?error.message:String(error),status:(error as {status?:number})?.status})}
 };

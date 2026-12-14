@@ -64,7 +64,7 @@ export function ProjectSetup({appearance, onCreate, close}: {
           {directory && <button type="button" className="directory-reset" title={t('useDefaultFolder')} aria-label={t('useDefaultFolder')}
             onClick={() => setDirectory(null)}><X size={14}/></button>}
         </div>
-        <div className="topic-execution"><AgentPicker value={selection} onChange={setSelection} api={api} locale={locale} label={t('defaultAgent')} hideAccess disabled={saving}/></div>
+        <div className="topic-execution"><AgentPicker value={selection} onChange={setSelection} api={api} label={t('defaultAgent')} hideAccess disabled={saving}/></div>
       </section>
       <footer><button type="button" onClick={() => close()}>{t('cancelEdit')}</button>
         <button className="settings-primary" disabled={!title || saving}>{t('createProject')}</button></footer>

@@ -1,3 +1,5 @@
+import {compactNumber,rateNumber} from '../../i18n/format';
+import {uiText} from '../../i18n';
 import {Popover} from '@base-ui/react/popover';
 import React, {useEffect, useRef, useState} from 'react';
 import type {Appearance} from '../../useAppearance';
@@ -36,13 +38,11 @@ const compactLabel = {
   monitorDelivered: 'metricDone'
 } as const;
 
-const compactNumber = new Intl.NumberFormat('en', {notation: 'compact', maximumFractionDigits: 1});
-const rateNumber = new Intl.NumberFormat('en', {maximumFractionDigits: 1});
 
 function formatMetric(kind: Metric, value: number | null): string {
   if (value === null) return '—';
-  if (kind === 'monitorRate' && value < 1000) return rateNumber.format(value);
-  return compactNumber.format(value);
+  if (kind === 'monitorRate' && value < 1000) return rateNumber(value);
+  return compactNumber(value);
 }
 
 function TokenStackGlyph() {
@@ -222,7 +222,7 @@ export function WorkspaceMonitor({
                     key === 'monitorUsage' && values[key] !== null && !telemetry?.complete ? (
                       <span
                         className="wm-partial"
-                        title={appearance.locale === 'zh-CN' ? '部分统计' : 'Partial usage'}
+                        title={uiText('partialUsage')}
                       >
                         *
                       </span>

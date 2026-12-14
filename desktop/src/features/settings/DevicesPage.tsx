@@ -1,3 +1,4 @@
+import {uiText} from '../../i18n';
 import {WorktreeSettings} from './WorktreeSettings';
 import {mobileDeviceToken} from '../../api/mobileHost';
 import {ConfirmAction} from '../../ui/ConfirmAction';
@@ -9,13 +10,12 @@ import {DeviceGit} from './DeviceGit';
 import {DeviceExecution} from './DeviceExecution';
 import React,{useEffect,useState} from 'react';
 import {Monitor,Plus,RefreshCw} from 'lucide-react';
-import type {Appearance} from '../../useAppearance';
 import {type WorkspaceApi} from '../topics/AgentPicker';
 
 type Peer={host_id:string;name:string;state:string};
 type Device={id:string;name:string;host_id?:string|null};
-export function DevicesPage({api,appearance,openProject,spaceId,compact}:{compact?:boolean;api:WorkspaceApi;appearance:Appearance;openProject:(host:string,project:RemoteProject)=>Promise<void>;spaceId:string}) {
-  const zh=appearance.locale==='zh-CN',tr=(en:string,cn:string)=>zh?cn:en;
+export function DevicesPage({api,openProject,spaceId,compact}:{compact?:boolean;api:WorkspaceApi;openProject:(host:string,project:RemoteProject)=>Promise<void>;spaceId:string}) {
+
   const hostControls=!mobileDeviceToken();
   const [peers,setPeers]=useState<Peer[]>([]),[hostId,setHostId]=useState('');
   const [devices,setDevices]=useState<Device[]>([]),[pairing,setPairing]=useState(false);
@@ -37,20 +37,20 @@ export function DevicesPage({api,appearance,openProject,spaceId,compact}:{compac
   const relations=Array.from(byHost.values());
   const selected=relations.find(p=>p.host_id===hostId);
   return <div className="settings-page-content">
-    <header className="settings-page-heading device-page-heading"><h1>{tr('Devices','设备')}</h1>{hostControls&&<div className="settings-row-actions"><button type="button" className="settings-button settings-refresh" disabled={busy} aria-label={tr('Refresh devices','刷新设备')} onClick={()=>setRevision(v=>v+1)}><RefreshCw size={16}/></button><button type="button" className="settings-button" aria-haspopup="dialog" disabled={busy} onClick={()=>setPairing(v=>!v)}><Plus size={16}/>{tr('Add device','添加设备')}</button></div>}</header>
-    {pairing&&<RemoteConnect api={api} zh={zh} close={()=>setPairing(false)} connected={()=>setRevision(v=>v+1)} onPaired={peer=>{setPeers(rows=>[...rows.filter(row=>row.host_id!==peer.host_id),{...peer,state:'connecting'}]);setHostId(peer.host_id);setPairing(false)}}/>}
-    {invite&&<DeviceInvite api={api} zh={zh} close={closeAllow} hostId={invite.host_id} name={invite.name}/>}
-    <DeviceMap api={api} peers={relations} selected={hostId} select={setHostId} disabled={busy} zh={zh}/>
+    <header className="settings-page-heading device-page-heading"><h1>{uiText('devices')}</h1>{hostControls&&<div className="settings-row-actions"><button type="button" className="settings-button settings-refresh" disabled={busy} aria-label={uiText('refreshDevices')} onClick={()=>setRevision(v=>v+1)}><RefreshCw size={16}/></button><button type="button" className="settings-button" aria-haspopup="dialog" disabled={busy} onClick={()=>setPairing(v=>!v)}><Plus size={16}/>{uiText('addDevice')}</button></div>}</header>
+    {pairing&&<RemoteConnect api={api} close={()=>setPairing(false)} connected={()=>setRevision(v=>v+1)} onPaired={peer=>{setPeers(rows=>[...rows.filter(row=>row.host_id!==peer.host_id),{...peer,state:'connecting'}]);setHostId(peer.host_id);setPairing(false)}}/>}
+    {invite&&<DeviceInvite api={api} close={closeAllow} hostId={invite.host_id} name={invite.name}/>}
+    <DeviceMap api={api} peers={relations} selected={hostId} select={setHostId} disabled={busy}/>
     {selected&&<section className="device-selected"><header><div>{island}<h2>{selected.name}</h2></div><div>
-      {selected.outgoing&&selected.state==='online'&&<button className="settings-button" aria-haspopup="dialog" disabled={busy} onClick={()=>setInvite(selected)}>{tr('Invite new device','邀请新设备')}</button>}
-      {selected.outgoing&&<ConfirmAction key={hostId+'-out'} zh={zh} name={selected.name} label={tr('Unpair from device','解除对这台设备的配对')} busy={busy} confirm={()=>perform(async()=>{await api('removePeer',{id:hostId,grantId:selected.device_id});setHostId('')})}/>}{selected.grants.length>0&&<ConfirmAction key={hostId+'-in'} zh={zh} name={selected.name} label={tr('Revoke access','撤销对方访问')} busy={busy} confirm={()=>perform(async()=>{for(const id of selected.grants){await api('revokeDevice',{id});setDevices(rows=>rows.filter(device=>device.id!==id))}setHostId('')})}/>}</div></header>{selected.state==='online'&&<DeviceProjects key={hostId} api={api} hostId={hostId} spaceId={spaceId} zh={zh} openProject={openProject}/>}</section>}
-    {!hostId&&<button className="settings-button" aria-haspopup="dialog" onClick={()=>setInvite({host_id:'',name:''})}>{hostControls?tr('Allow other devices to connect','允许其他设备连接'):tr('Invite new device','邀请新设备')}</button>}
+      {selected.outgoing&&selected.state==='online'&&<button className="settings-button" aria-haspopup="dialog" disabled={busy} onClick={()=>setInvite(selected)}>{uiText('inviteNewDevice')}</button>}
+      {selected.outgoing&&<ConfirmAction key={hostId+'-out'} name={selected.name} label={uiText('unpairFromDevice')} busy={busy} confirm={()=>perform(async()=>{await api('removePeer',{id:hostId,grantId:selected.device_id});setHostId('')})}/>}{selected.grants.length>0&&<ConfirmAction key={hostId+'-in'} name={selected.name} label={uiText('revokeAccess')} busy={busy} confirm={()=>perform(async()=>{for(const id of selected.grants){await api('revokeDevice',{id});setDevices(rows=>rows.filter(device=>device.id!==id))}setHostId('')})}/>}</div></header>{selected.state==='online'&&<DeviceProjects key={hostId} api={api} hostId={hostId} spaceId={spaceId} openProject={openProject}/>}</section>}
+    {!hostId&&<button className="settings-button" aria-haspopup="dialog" onClick={()=>setInvite({host_id:'',name:''})}>{hostControls?uiText('allowOtherDevicesToConnect'):uiText('inviteNewDevice')}</button>}
 
 
     {(!hostId||selected?.state==='online')&&<>
-      <DeviceGit key={'git-'+hostId} api={api} hostId={hostId} zh={zh}/>
-      {!compact&&<WorktreeSettings key={'worktrees-'+hostId} api={api} hostId={hostId} zh={zh}/>}
-      <DeviceExecution key={hostId} api={api} hostId={hostId} zh={zh}/>
+      <DeviceGit key={'git-'+hostId} api={api} hostId={hostId}/>
+      {!compact&&<WorktreeSettings key={'worktrees-'+hostId} api={api} hostId={hostId}/>}
+      <DeviceExecution key={hostId} api={api} hostId={hostId}/>
     </>}
     {error&&<p role="alert" className="settings-error">{error}</p>}
   </div>;

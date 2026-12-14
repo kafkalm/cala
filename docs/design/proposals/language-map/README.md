@@ -10,7 +10,7 @@ The mainland outline uses Natural Earth 1:110m land (public domain):
 
 `desktop/src/ui/worldLand.ts` contains the bundled outline in an equirectangular projection: x = 20 + (longitude + 180) * 640 / 360; y = 24 + (85 - latitude) * 310 / 145. Antarctica is omitted. No online map dependency, political borders, telemetry, or frequency ranking.
 
-Setup-owned strings have seven language variants. Existing shared provider/settings pages retain their current Chinese/English behavior; untranslated catalog keys fall back to English. This change does not claim full application translation coverage for the five added locales.
+Setup, workspace components and Cala’s Electron menus share seven catalogs under `desktop/src/i18n/locales`. The Electron preload forwards the active locale to the main process. The renderer keeps the preference across reloads. User data and messages from external tools retain their original language. Run `npm --prefix desktop test` to check catalog keys, placeholders and inline UI labels.
 
 Verification: `scripts/smoke_workspace_ui.cjs` exercises all seven choices, keyboard activation and Escape, outside dismissal, persisted locale after reload, non-overlapping labels, and viewport bounds in Chromium and Electron against real Core.
 

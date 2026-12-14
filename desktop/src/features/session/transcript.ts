@@ -1,5 +1,7 @@
+import {uiText,currentLocale} from '../../i18n/catalog.cjs';
 import type {Interaction} from './SessionRequest';
-export interface SessionTask {orchestration_id?:string|null;orchestrate?:boolean;id:string;topic_id:string;title:string;prompt?:string;status:string;session:{context_usage?:{used_tokens:number;limit_tokens:number|null;remaining_percent:number|null}|null;id?:string;native_session_id?:string|null;agent:string;model?:string;reasoning_effort?:string|null;active_turn_id?:string;effective_config?:{agent:string;model?:string|null;reasoning_effort?:string|null}|null}}
+export type SessionChoice={agent:string;model?:string|null;reasoning_effort?:string|null;permission_mode?:string;provider_id?:string|null};
+export interface SessionTask {worker_config?:SessionChoice;orchestration_id?:string|null;orchestrate?:boolean;id:string;topic_id:string;title:string;prompt?:string;status:string;session:SessionChoice&{context_usage?:{used_tokens:number;limit_tokens:number|null;remaining_percent:number|null}|null;id?:string;native_session_id?:string|null;model?:string;active_turn_id?:string;effective_config?:SessionChoice|null}}
 export interface SessionEvent {cacheDetail?:boolean;id:number;task_id:string;kind:string;payload:any}
 export interface FilePatch {path:string;diff:string}
 export interface ChatEntry {
@@ -123,9 +125,9 @@ export function transcript(events:SessionEvent[], task:SessionTask):ChatEntry[]{
         }
       }
     }else if(event.kind==='provider.account_switched'){
-      put({id,kind:'activity',title:'ChatGPT',status:'completed',text:`Account switched: ${p.account_name||p.account}`});
+      put({id,kind:'activity',title:'ChatGPT',status:'completed',text:uiText('accountSwitched',{name:p.account_name||p.account})});
     }else if(event.kind==='provider.quota_wait'){
-      put({id:'provider-quota-wait',kind:'activity',title:'ChatGPT',status:'running',text:`Waiting for quota · ${new Date(p.retry_at*1000).toLocaleString()}`});
+      put({id:'provider-quota-wait',kind:'activity',title:'ChatGPT',status:'running',text:uiText('quotaWait',{time:new Date(p.retry_at*1000).toLocaleString(currentLocale())})});
     }else if(event.kind==='provider.quota_resumed'){
       const previous=entries.get('provider-quota-wait');if(previous)put({...previous,status:'completed'});
     }else if(event.kind==='completed'){
@@ -146,5 +148,5 @@ export function transcript(events:SessionEvent[], task:SessionTask):ChatEntry[]{
 }
 export function splitPatch(patch:string):FilePatch[]{
   const sections=patch.split(/(?=^diff --git )/m).filter(Boolean);
-  return sections.map(diff=>({path:diff.match(/^\+\+\+ b\/(.+)$/m)?.[1]||diff.match(/^diff --git a\/.* b\/(.+)$/m)?.[1]||'Changes',diff}));
+  return sections.map(diff=>({path:diff.match(/^\+\+\+ b\/(.+)$/m)?.[1]||diff.match(/^diff --git a\/.* b\/(.+)$/m)?.[1]||uiText('changes'),diff}));
 }

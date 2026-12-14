@@ -1,11 +1,10 @@
+import {uiText} from '../i18n';
 import React from 'react';
 import type {Appearance} from '../useAppearance';
 
 export function BrandThemeToggle({appearance}: {appearance: Appearance}) {
-  const {darkMode, toggleTheme, locale, t} = appearance;
-  const action = locale === 'zh-CN'
-    ? (darkMode ? '日出 · 切换浅色模式' : '日落 · 切换深色模式')
-    : (darkMode ? 'Sunrise · Light mode' : 'Sunset · Dark mode');
+  const {darkMode, toggleTheme, t} = appearance;
+  const action = darkMode ? uiText('sunriseLightMode') : uiText('sunsetDarkMode');
   return <button type="button" className="brand-theme" role="switch" aria-checked={darkMode}
     aria-label={t('darkMode')} title={action}
     onClick={event => {event.stopPropagation(); toggleTheme();}}>

@@ -485,28 +485,6 @@ pre, code, kbd, samp, .font-mono, .session-patch {font-family:ui-monospace,"SF M
 .combined-agent i {font-style:normal;color:var(--text-secondary)}
 .combined-agent-trigger svg {flex:none}
 .combined-agent-trigger[aria-expanded=true] {border-color:var(--action-focus);box-shadow:0 0 0 2px color-mix(in srgb,var(--action-focus) 20%,transparent)}
-.topic-option-row {
-  display:flex;
-  align-items:center;
-  justify-content:space-between;
-  gap:12px;
-  min-height:48px;
-  margin-top:10px;
-  font-size:var(--type-body);
-  cursor:pointer;
-}
-.topic-option-row>span:first-child {flex:none}
-.topic-commander {
-  display:flex;
-  align-items:center;
-  gap:6px;
-  margin-left:auto;
-  min-width:0;
-  color:var(--text-secondary);
-  font-size:var(--type-control);
-}
-.topic-commander svg {flex:none}
-.topic-commander>span {overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .topic-switch {
   display:inline-flex;
   align-items:center;
@@ -557,7 +535,7 @@ pre, code, kbd, samp, .font-mono, .session-patch {font-family:ui-monospace,"SF M
 @keyframes topic-spin {to{transform:rotate(360deg)}}
 @media(prefers-reduced-motion:reduce){.spin{animation:none}}
 @media(prefers-reduced-transparency:reduce){.project-editor.topic-create-dialog,.combined-agent-panel{background:var(--card);backdrop-filter:none}.topic-create-dialog::backdrop{backdrop-filter:none}}
-@media(max-width:540px){.topic-create-fields{padding:20px 20px 0}.topic-destination{gap:12px}.topic-option-row {gap:8px}.topic-commander {font-size:var(--type-meta)}.agent-provider-tabs button span{display:none}}
+@media(max-width:540px){.topic-create-fields{padding:20px 20px 0}.topic-destination{gap:12px}.agent-provider-tabs button span{display:none}}
 
 .topic-create-dialog .topic-intent:focus-visible {outline:0;border-color:var(--action-focus);box-shadow:0 0 0 2px color-mix(in srgb,var(--action-focus) 16%,transparent)}
 
@@ -666,18 +644,21 @@ pre, code, kbd, samp, .font-mono, .session-patch {font-family:ui-monospace,"SF M
 
 .creation-attachments{display:flex;align-items:center;flex-wrap:wrap;gap:8px;margin:12px 0}.creation-attachment{display:flex;align-items:center;gap:8px;max-width:100%;padding:6px 8px;border:1px solid var(--seam);border-radius:8px}.creation-attachment>span{max-width:220px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.creation-attachment button{display:grid;place-items:center;flex:none}
 .topic-compose-field {
-  display:flex;flex-direction:column;align-items:stretch;gap:6px;min-width:0;padding:0 10px 6px;
+  --compose-inset:15px;
+  --attach-padding:8px;
+  display:flex;flex-direction:column;align-items:stretch;gap:6px;min-width:0;
+  padding:0 var(--compose-inset) calc(var(--compose-inset) - var(--attach-padding));
   background:color-mix(in srgb,var(--card) 38%,transparent);border:1px solid var(--seam);border-radius:14px;
 }
 .topic-compose-field:focus-within {border-color:var(--action-focus);box-shadow:0 0 0 2px color-mix(in srgb,var(--action-focus) 16%,transparent)}
 .topic-create-dialog .topic-compose-field .topic-intent,
 .topic-create-dialog .topic-compose-field .topic-intent:focus-visible {
-  height:86px;min-height:64px;padding:12px 5px 0;border:0;border-radius:0;outline:none;box-shadow:none;background:transparent;
+  height:86px;min-height:64px;padding:var(--compose-inset) 0 0;border:0;border-radius:0;outline:none;box-shadow:none;background:transparent;
 }
 .workspace-app[data-theme=dark] .topic-compose-field .topic-intent {background:transparent}
 .topic-attachment-tray {
   display:flex;align-items:center;gap:8px;overflow-x:auto;
-  padding:12px 5px 2px;scrollbar-width:thin;
+  padding:var(--compose-inset) 0 2px;scrollbar-width:thin;
 }
 .topic-attachment-tray:empty {display:none}
 .topic-attachment-tray:not(:empty)+.topic-intent {padding-top:4px}
@@ -706,7 +687,10 @@ pre, code, kbd, samp, .font-mono, .session-patch {font-family:ui-monospace,"SF M
 .topic-compose-field button.topic-attach-button,.topic-attachment-tray .creation-attachment button {
   display:grid;place-items:center;padding:0;color:var(--text-secondary);background:transparent;border:0;
 }
-.topic-compose-field button.topic-attach-button {align-self:flex-start;width:32px;height:32px;border-radius:8px}
+/* Align the paperclip with the text while the hit area grows around it. */
+.topic-compose-field button.topic-attach-button {
+  align-self:flex-start;padding:var(--attach-padding);margin-inline-start:calc(-1 * var(--attach-padding));border-radius:8px;
+}
 .topic-compose-field button.topic-attach-button:hover {background:var(--selected);color:var(--text-main)}
 .topic-attachment-tray .creation-attachment button {
   position:absolute;top:2px;right:2px;width:24px;height:24px;border-radius:50%;color:white;
@@ -715,7 +699,7 @@ pre, code, kbd, samp, .font-mono, .session-patch {font-family:ui-monospace,"SF M
 .topic-attachment-tray .creation-attachment:is(:hover,:focus-within) button {opacity:1}
 @media(hover:none){.topic-attachment-tray .creation-attachment button{opacity:1}}
 .topic-compose-field button:focus-visible {outline:2px solid var(--action-focus);outline-offset:1px}
-@media(pointer:coarse){.topic-compose-field button.topic-attach-button{width:44px;height:44px}}
+@media(pointer:coarse){.topic-compose-field{--attach-padding:14px}}
 
 
 .archive-list{max-height:65vh;overflow:auto}.archive-list .settings-identity{overflow-wrap:anywhere}

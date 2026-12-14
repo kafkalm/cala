@@ -1,3 +1,4 @@
+const {uiText}=require('./src/i18n/catalog.cjs');
 const randomUUID = () => globalThis.crypto.randomUUID();
 
 // Keep the key until the destination confirms the outcome, including across manual retries.
@@ -35,7 +36,7 @@ async function remoteOperation(api, {target, method, payload, key, hostId, file 
     }
     return receipt.result;
   }
-  throw Error('执行结果待确认 · ' + id + '。重试将查询或复用同一操作，不会重复提交。');
+  throw Error(uiText('operationUnknown',{id}));
 }
 
 module.exports = {remoteOperation};

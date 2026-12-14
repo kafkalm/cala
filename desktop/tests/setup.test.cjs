@@ -10,6 +10,7 @@ function fixture(){
  const electron={app:{getPath:()=>'/profile'},ipcMain:{handle:(name,fn)=>handlers[name]=fn},Menu:{getApplicationMenu:()=>menu,setApplicationMenu:()=>{}},MenuItem:class{constructor(options){Object.assign(this,options)}},shell:{openExternal:async url=>calls.push(['open',url])}};
  const run=async(...args)=>{calls.push(['run',...args]);return {stdout:''}};
  const sandbox={module:{exports:{}},process:{platform:'darwin',env:{}},require:name=>{
+  if(name==='./src/i18n/catalog.cjs')return require('../src/i18n/catalog.cjs');
   if(name==='electron')return electron;
   if(name==='node:fs/promises')return {stat:async p=>{if(!files.has(p))throw Error('missing');return{}},writeFile:async p=>files.add(p)};
   if(name==='node:path')return path;

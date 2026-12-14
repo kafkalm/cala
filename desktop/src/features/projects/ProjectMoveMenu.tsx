@@ -18,7 +18,7 @@ export function ProjectMoveMenu({target,groups,current,t,close,move,create,setti
             </Menu.Popup>
           </Menu.Positioner></Menu.Portal>
         </Menu.SubmenuRoot>
-        {radar&&<Menu.Item nativeButton render={<button type="button"/>} onClick={radar}>Radar</Menu.Item>}
+        {radar&&<Menu.Item nativeButton render={<button type="button"/>} onClick={radar}>{t('radarLabel')}</Menu.Item>}
         <Menu.Item nativeButton render={<button type="button"/>} onClick={settings}>{t('projectSettings')}</Menu.Item>
       </Menu.Popup>
     </Menu.Positioner>

@@ -1,3 +1,4 @@
+import {uiText} from '../../i18n';
 import {newId} from '../../ui/newId';
 import React,{useEffect,useRef,useState} from 'react';
 import type {WebviewTag} from 'electron';
@@ -48,7 +49,7 @@ export function SessionBrowser({appearance,onTitle,api,taskId,initialUrl}:{appea
     view.addEventListener('did-start-loading',start);
     view.addEventListener('did-fail-load',fail);
     view.src=destination.url;container.current.appendChild(view);guest.current=view;
-    return()=>{guest.current=null;view.remove();if(destination.previewId)void apiRef.current('closePortPreview',{id:destination.previewId}).catch(e=>console.warn('Preview close failed',e))};
+    return()=>{guest.current=null;view.remove();if(destination.previewId)void apiRef.current('closePortPreview',{id:destination.previewId}).catch(e=>console.warn(uiText('previewCloseFailed'),e))};
   },[native,destination]);
   function navigate(e:React.FormEvent){
     e.preventDefault();if(!guest.current)return;
