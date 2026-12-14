@@ -28,3 +28,5 @@ Electron 和浏览器共用 `src/App.tsx`、组件与构建产物，均连接真
 ## 验证
 
 构建 Core 与前端后运行 `node scripts/smoke_workspace_ui.cjs`，使用隔离的真实 Core、Chromium 和 Electron 验证配对、Setup、真实写入、重载和两端共用数据。脚本不启动 Agent、不调用模型、不进行账号授权。Chromium/Electron 路径目前使用 macOS 安装位置。
+
+[竞赛交互](../docs/design/proposals/topic-arena/race-compact.md)用 `node scripts/smoke_race_ui.cjs` 复测。先在仓库根目录运行 `npm --prefix desktop run build` 和 `cargo build -p cala-core`，并安装 `crates/cala-core/browser` 的依赖和 Chrome。测试使用隔离 Core 和仓库测试 Agent，覆盖桌面、手机、键盘、减少动态效果、跨端采用与隐藏项审批。运行 `python3 scripts/smoke_races.py` 检查工作区隔离、子任务竞赛、冲突和重开。
