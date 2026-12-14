@@ -594,6 +594,7 @@
   "queueAfterThisTurn": "排隊 · 等待本輪結束",
   "expectedAnAbsolutePath": "請輸入絕對路徑",
   "enterAnAbsolutePath": "請輸入絕對路徑",
+  "useExistingDirectory": "請輸入現有資料夾的路徑",
   "fetchBeforeCreatingWorktrees": "建立前 Fetch",
   "worktreeRoot": "Worktree 根目錄",
   "finishSystemSetup": "請在系統視窗完成操作，然後重新偵測。",

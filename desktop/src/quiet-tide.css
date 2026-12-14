@@ -260,13 +260,6 @@
   animation: qt-tide-shimmer 2.1s ease-in-out infinite;
 }
 
-/* Mobile Floating Glass Dock & Tactile Request Action */
-.cala-mobile-dock {
-  backdrop-filter: blur(22px) saturate(1.6);
-  -webkit-backdrop-filter: blur(22px) saturate(1.6);
-  box-shadow: var(--qt-shadow-popover);
-}
-
 .mobile-request-action {
   transition:
     transform 200ms var(--qt-spring),

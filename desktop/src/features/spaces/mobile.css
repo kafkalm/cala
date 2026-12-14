@@ -51,10 +51,13 @@
 .mobile-board-title {flex:none;margin-inline:4px;font-size:var(--type-page);line-height:var(--leading-page);font-weight:650}
 .mobile-topic-project {
   display:flex;align-items:center;gap:7px;min-height:44px;
-  padding-inline:3px calc(2 * var(--topic-action-size) + 8px);
+  padding-inline-end:calc(2 * var(--topic-action-size) + 4px);
   color:var(--text-secondary);font-size:var(--type-control);
 }
-.mobile-topic-project > span:last-child {min-width:0;overflow-wrap:anywhere}
+.mobile-topic-project > span:last-child {
+  min-width:0;overflow-wrap:anywhere;line-height:var(--leading-control);
+  display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;
+}
 [data-mobile=true] .mobile-topic-project + .execution-title {padding-block:3px 8px;min-height:0}
 [data-mobile=true] .mobile-topic-project + .execution-title::before {content:none}
 [data-mobile=true] .mobile-topic-project + .execution-title > svg {top:6px}
@@ -95,11 +98,11 @@
   min-height:48px;padding:10px 13px;border-radius:15px;gap:12px;
   font-size:var(--type-title);line-height:var(--leading-title);
 }
-.choice-menu[data-trigger-style] button>span[aria-hidden] {flex:none;width:18px;text-align:center}
 .choice-menu[data-trigger-style] button[aria-checked=true] {
   background:var(--nav-active);color:var(--wordmark);font-weight:600;
 }
 .choice-menu[data-trigger-style] .choice-menu-check {color:var(--wordmark)}
+.choice-menu[data-trigger-style] .choice-error {padding-inline:13px}
 .choice-menu[data-trigger-style] button:active {background:var(--selected)}
 @media(prefers-reduced-motion:no-preference) {
   .choice-picker[data-trigger-style] .agent-picker-trigger>svg:last-child {transition:rotate .2s ease}
@@ -128,7 +131,7 @@
   box-shadow:inset 0 1px var(--mobile-sheen),var(--mobile-depth);
 }
 .mobile-card {width:100%;text-align:start;border-radius:18px;padding:14px;transition:background .16s,border-color .16s,transform .16s}
-.mobile-card:active {transform:scale(.988)}
+button.mobile-card:active {transform:scale(.988)}
 .mobile-card strong {font-size:.98rem;line-height:1.4;overflow-wrap:anywhere}
 .mobile-project strong {font-size:var(--type-title);font-weight:550}
 .cala-mobile-list .mobile-project {display:grid;grid-template-columns:auto minmax(0,1fr) auto auto;align-items:center;min-height:62px;padding:12px 14px;gap:10px}
@@ -152,13 +155,19 @@
 [data-mobile=true] [data-tone=attention] {color:var(--status-amber);background:var(--status-amber-soft)}
 [data-mobile=true] [data-tone=working] {color:var(--mobile-action-ink);background:var(--mobile-action)}
 .mobile-count {display:inline-flex;align-items:center;justify-content:center;min-width:1.45rem;min-height:1.45rem;padding:0 5px;border-radius:999px;font-size:.74rem;font-weight:650;letter-spacing:0}
-.mobile-request {display:grid;grid-template-columns:minmax(0,1fr) auto;gap:6px 10px;align-items:center;padding-block:12px}
-.mobile-request strong {grid-column:1/-1}
+.mobile-request {display:grid;grid-template: auto 1fr auto / minmax(0,1fr) auto;gap:6px 10px;align-items:center;padding-block:12px}
+.mobile-request strong {grid-column:1/-1;align-self:start;-webkit-line-clamp:3}
 .mobile-request-project {grid-column:1/-1;display:flex;align-items:center;gap:8px;font-size:.75rem;overflow-wrap:anywhere}
 .mobile-project-stats > span {padding:4px 6px}
 .mobile-request-kind {display:flex;align-items:center;gap:6px;font-size:.8rem;overflow-wrap:anywhere;color:var(--text-secondary)}
 .mobile-request-kind svg {color:var(--status-amber)}
 .mobile-request-kind svg,.mobile-request-project svg {flex:none}
+/* Keep the request action and its neighbour in view even for pasted paragraphs. */
+:is(.mobile-project,.mobile-request) strong,.mobile-request-kind span,.mobile-working button span {
+  display:-webkit-box;-webkit-box-orient:vertical;overflow:hidden;overflow-wrap:anywhere;
+}
+.mobile-project strong,.mobile-request-kind span,.mobile-working button span {-webkit-line-clamp:2}
+.mobile-request-project span,.mobile-working small {overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
 /* The whole card opens the request. Keep its trailing cue in the Needs You palette. */
 .mobile-request-action {
   display:flex;align-items:center;gap:4px;min-height:34px;padding:0 10px 0 14px;
@@ -224,12 +233,12 @@
 .mobile-tabs button {
   position:relative;display:grid;place-items:center;align-content:center;gap:2px;
   min-width:44px;min-height:44px;border-radius:999px;
-  color:var(--text-secondary);font-size:var(--type-control);line-height:var(--leading-control);
+  color:var(--text-secondary);font-size:var(--type-control);line-height:var(--leading-control);white-space:nowrap;
 }
 .mobile-tabs button[aria-current=page] {color:var(--text-main);font-weight:600}
 .mobile-tabs button[aria-current=page] svg {stroke-width:2.35}
 @media(prefers-contrast:more), (forced-colors:active) {
-  .mobile-tabs::before {outline:2px solid var(--text-main);outline-offset:-2px}
+  .mobile-tabs::before,.mobile-stages::before {outline:2px solid var(--text-main);outline-offset:-2px}
 }
 .mobile-tabs button>span:first-child {position:relative}
 .mobile-nav-label {display:none}
@@ -257,6 +266,10 @@
     .mobile-tabs::before {transform:translateX(var(--mobile-tab-offset,0px))}
     .mobile-tabs button {min-height:48px}
     .mobile-nav-label {display:block}
+    .mobile-nav-label:lang(ja) {font-size:min(var(--type-control),3.4vw)}
+    @media (width < 350px) {
+      .mobile-nav-label {font-size:var(--type-meta);line-height:var(--leading-meta)}
+    }
     .mobile-tabs .mobile-count {top:-3px;right:-14px}
     .cala-mobile-create,.duo-goto-trigger {width:58px;height:58px;margin:0}
     .duo-goto-trigger {justify-self:end;justify-content:center;padding:0}
@@ -273,23 +286,28 @@
 }
 [data-mobile=true] .board-viewport > :is(.stage-picker,.board-context) {display:none}
 .mobile-stages {display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:3px;padding:3px;border-radius:21px;flex:none}
-[data-mobile=true] .mobile-stages button {
-  --lane:var(--status-cyan);
-  display:flex;align-items:center;justify-content:center;gap:3px 5px;flex-wrap:wrap;min-height:44px;
-  border-radius:17px;font-size:var(--type-control);color:var(--text-secondary);
-  transition:background-color .16s,color .16s,box-shadow .16s;
+.mobile-stages::before,.mobile-stages button:first-child {grid-area:1/1}
+.mobile-stages::before {
+  content:"";pointer-events:none;border-radius:17px;
+  background:var(--card);
 }
-.mobile-stages button[data-stage=HITL] {--lane:var(--status-amber)}
-.mobile-stages button[data-stage=SHIPPED] {--lane:var(--status-green)}
-.mobile-stages button span {
+.mobile-stages:has(button:nth-child(2)[aria-pressed=true])::before {translate:calc(100% + 3px)}
+.mobile-stages:has(button:nth-child(3)[aria-pressed=true])::before {translate:calc(200% + 6px)}
+[data-mobile=true] .mobile-stages button {
+  position:relative;display:flex;align-items:center;justify-content:center;gap:5px;min-height:44px;
+  min-width:0;white-space:nowrap;
+  border-radius:17px;font-size:var(--type-control);color:var(--text-secondary);
+}
+.mobile-stages button .stage-count {
   border-radius:999px;background:var(--selected);min-width:20px;padding:2px 5px;
   font-size:var(--type-meta);font-variant-numeric:tabular-nums;
 }
-.mobile-stages button[aria-pressed=true] {
-  color:var(--lane);font-weight:600;background:color-mix(in oklab,var(--lane) 12%,var(--glass-panel));
-  box-shadow:inset 0 1px var(--edge),inset 0 0 0 1px color-mix(in oklab,var(--lane) 14%,transparent);
+[data-mobile=true] .mobile-stages button[aria-pressed=true] {color:var(--text-main);font-weight:600}
+@media(prefers-reduced-motion:no-preference) {
+  .mobile-stages::before {transition:translate 320ms var(--qt-ease)}
+  .mobile-stages button {transition:color 180ms ease,scale 160ms var(--qt-spring)}
+  .mobile-stages button:active {scale:.95}
 }
-.mobile-stages button[aria-pressed=true] span {background:color-mix(in oklab,var(--lane) 12%,transparent)}
 @container board (width < 556px) {
   /* The single visible column already has its title and count in the stage picker. */
   [data-mobile=true] .stage-heading {position:absolute;width:1px;height:1px;min-height:0;overflow:hidden;clip-path:inset(50%)}
@@ -305,6 +323,32 @@
 [data-mobile=true] .stage-cards {overscroll-behavior-x:auto;min-height:0;padding-bottom:var(--board-clearance);scroll-padding-bottom:var(--board-clearance)}
 [data-mobile=true] .stage-cards :is(button,.board-task-link) {min-height:44px}
 [data-mobile=true] .stage-cards .execution-card-menu button {min-width:44px}
+[data-mobile=true] .project-editor .combined-agent-trigger[aria-expanded=true]:not(:focus-visible) {
+  background:var(--selected);border-color:transparent;box-shadow:none;
+}
+[data-mobile=true] .combined-agent-panel {
+  --model-height:44px;
+  padding:8px;gap:6px;background:var(--card);backdrop-filter:none;
+  .agent-provider-tabs {height:45px}
+  .agent-provider-tabs button span {display:none}
+  .agent-provider-picker .agent-picker-trigger,.agent-model-search {height:44px}
+  .agent-model-search input {font-size:1rem}
+  .agent-access {padding-top:6px}
+  .agent-access button {min-height:44px;font-size:var(--type-control);padding:5px 4px}
+  .agent-access:not(:has(.agent-access-label)) button {min-width:min-content;overflow-wrap:normal}
+  .agent-access-label {padding-bottom:2px}
+  .agent-fallback {min-height:44px;line-height:17px;padding-block:4px}
+  /* On short phones use the creation picker's compact permission rows. */
+  @media (max-height:664px) {
+    .agent-access:has(.agent-access-label) {
+      flex-flow:row wrap;gap:4px;
+      .agent-access-label {flex-basis:100%;padding-bottom:0}
+      button {flex:1;height:auto;flex-direction:column;justify-content:center;gap:4px;white-space:normal}
+      .agent-access-check {display:none}
+      button[aria-pressed=true] {color:var(--mobile-action-ink);background:var(--mobile-action)}
+    }
+  }
+}
 [data-mobile=true] :is(button,summary):focus-visible {outline:2px solid var(--action-focus);outline-offset:-2px}
 [data-mobile=true][data-session=true] :is(.cala-mobile-header,.cala-mobile-list,.board-viewport) {visibility:hidden;pointer-events:none}
 [data-mobile=true][data-session=true] .cala-mobile-header {position:absolute}
@@ -337,13 +381,18 @@
   .session-compose {
     padding:4px 5px 5px;border-radius:26px;backdrop-filter:none;
     textarea {
-      height:auto;min-height:42px;max-height:clamp(66px,22dvh,154px);padding:9px 12px 7px;
-      font-size:16px;line-height:22px;border:0;border-radius:0;background:transparent;box-shadow:none;
+      height:auto;min-height:44px;max-height:calc(clamp(2lh,round(down,22dvh,1lh),7lh) + 20px);padding:0 12px;
+      font-size:16px;line-height:22px;border:0;border-block:10px solid transparent;border-radius:0;background:transparent;box-shadow:none;
     }
     textarea::placeholder {opacity:1}
-    .session-attachments {padding:5px 4px 0;max-height:clamp(50px,14dvh,100px);overflow-y:auto}
+    .session-attachments {margin:5px 4px 0;max-height:94px;@media(height<510px){max-height:44px}}
     .session-attachment {background:var(--selected);border:none;border-radius:12px;padding:0 0 0 10px;gap:6px}
     .session-attachment button {width:44px;height:44px;border-radius:50%}
+    .session-attachments:has(.attachment-thumbnail) {
+      --thumb-size:32px;
+      .session-attachment {padding-left:6px}
+    }
+    .attachment-thumbnail img {border-radius:7px}
   }
   .session-compose-actions {
     display:flex;align-items:center;flex-wrap:wrap;gap:0;margin:0;padding:0;
@@ -379,6 +428,37 @@
 [data-mobile=true] .workspace-settings[data-compact=true] .settings-back {width:auto;min-height:44px;margin:0}
 [data-mobile=true] .workspace-settings[data-compact=true] .settings-content {padding:12px}
 [data-mobile=true] .project-editor {max-height:min(85dvh,calc(var(--mobile-keyboard-height,100dvh) - 24px))}
+[data-mobile=true] .project-sheet:is(.space-editor,.topic-rename,.project-setup) {
+  position:absolute;
+  --sheet-inset:clamp(16px,calc(10vw - 18px),24px);
+  .project-sheet-heading {padding:18px var(--sheet-inset) 0}
+  .project-fields {padding:16px var(--sheet-inset)}
+  footer {padding:12px var(--sheet-inset)}
+}
+[data-mobile=true] .project-sheet .sheet-dismiss {width:44px;height:44px;margin:-7px -7px -7px auto}
+[data-mobile=true] .project-sheet footer button {min-height:44px}
+.workspace-app[data-mobile=true] .space-editor[data-editor=task] {
+  --task-top:max(12px,env(safe-area-inset-top),calc((100% - 476px)/2));
+  max-height:calc(100% - var(--task-top) - var(--bar-bottom));
+  .topic-intent {line-height:22px;height:2lh}
+  .topic-execution {margin-top:14px}
+  .combined-agent-trigger {min-height:44px}
+  @media(width<400px){.combined-agent-label {display:none}}
+}
+@media (width<365px) {
+  [data-mobile=true] .space-editor footer button {padding-inline:9px}
+}
+@media (height<600px) {
+  .workspace-app[data-mobile=true] .space-editor[data-editor=task] {
+    --task-top:max(12px,env(safe-area-inset-top),calc((100% - 376px)/2));
+  }
+  [data-mobile=true] .project-sheet.space-editor {
+    .project-sheet-heading {padding-top:10px}
+    .project-fields {padding-block:10px}
+    .task-destination {margin-bottom:10px}
+    footer {padding-block:8px}
+  }
+}
 [data-mobile=true] :is(.project-editor,.chat-approval,.settings-content) :is(input:not([type=radio],[type=checkbox],[type=file]),textarea) {font-size:16px}
 @media (height < 510px) {
   .cala-mobile-header {min-height:48px;padding-block:0}
@@ -389,11 +469,14 @@
   [data-mobile=true] :is(.mobile-card,.mobile-stages button) {transition:none}
   [data-mobile=true] :is(.mobile-card,.cala-mobile-create):active {transform:none}
 }
-.mobile-pairing {display:grid;place-items:center;padding:max(16px,env(safe-area-inset-top)) max(16px,env(safe-area-inset-right)) max(16px,env(safe-area-inset-bottom)) max(16px,env(safe-area-inset-left));overflow:auto}
+.mobile-pairing {position:relative;display:grid;grid-template-columns:minmax(0,1fr);place-items:center;padding:max(16px,env(safe-area-inset-top)) max(16px,env(safe-area-inset-right)) max(16px,env(safe-area-inset-bottom)) max(16px,env(safe-area-inset-left));overflow:auto}
 .mobile-pairing form {width:min(100%,24rem);padding:20px;display:grid;gap:14px}
 .mobile-pairing h1 {display:flex;align-items:center;gap:8px;font-weight:650}
-.mobile-pairing .settings-button {min-height:44px;justify-content:center}
+.mobile-pairing .settings-primary {min-height:44px;justify-content:center}
+.mobile-pairing .settings-field {min-width:0;font-size:var(--type-body)}
+.mobile-pairing [role=alert] {color:var(--status-amber);overflow-wrap:anywhere}
 .mobile-pairing input {font-size:16px}
+.mobile-pairing .settings-field input:focus-visible {outline:2px solid var(--action-focus);outline-offset:0;border-color:transparent}
 .cala-mobile-header .board-context {margin:0 0 0 auto;padding:0;min-height:0;border:0;background:transparent;box-shadow:none;flex:none}
 .cala-mobile-header .board-context h1 {display:none}
 .mobile-session-heading .session-back:last-of-type {justify-self:end}
@@ -410,13 +493,12 @@
 }
 [data-mobile=true] .topic-create-dialog {
   .project-sheet-heading {padding:18px var(--topic-inset) 6px}
-  .sheet-dismiss {width:44px;height:44px;margin:-7px -7px -7px auto}
   .topic-create-fields {overscroll-behavior:contain;scroll-padding-block:12px;padding:10px var(--topic-inset) var(--topic-gap)}
   .topic-destination {margin-bottom:var(--topic-gap)}
   .topic-destination .choice-picker {display:flex;align-items:center;gap:12px}
   .topic-destination .agent-picker-label {margin:0}
   .topic-destination .agent-picker-trigger {flex:1;min-height:44px}
-  .topic-compose-field .topic-intent {height:clamp(56px,8dvh,76px);min-height:56px}
+  .topic-compose-field .topic-intent {line-height:22px;height:2lh;@media (min-height:800px){height:3lh}}
   .topic-execution {margin-top:var(--topic-gap)}
   .solo-agent .combined-agent-trigger {min-height:44px}
   footer {margin:0;padding:12px var(--topic-inset) 16px}
@@ -424,7 +506,27 @@
 [data-mobile=true][data-keyboard-open] .topic-create-dialog {
   --topic-gap:10px;
   .topic-create-fields {padding-top:4px}
-  .topic-compose-field .topic-intent {height:56px}
+  .topic-compose-field .topic-intent {height:2lh}
+}
+@media (max-height:600px) {
+  .workspace-app[data-mobile=true] .project-editor.topic-create-dialog {
+    --topic-gap:10px;
+    .project-sheet-heading {padding-block:10px 5px}
+    .topic-create-fields {padding-top:4px}
+    footer {padding-block:8px}
+  }
+  /* Keep the line width and caret position when the first attachment arrives. */
+  .workspace-app[data-mobile=true] :is(.space-editor,.topic-create-dialog) .topic-compose-field {
+    --compose-inset:12px;flex-flow:row wrap;align-items:center;gap:2px;padding-block:4px;
+    .topic-attachment-tray {flex-basis:100%;padding-block:6px 0}
+    .creation-attachment {height:66px}
+    .topic-intent {
+      flex:1;min-width:0;margin:0;field-sizing:content;
+      height:auto;min-height:44px;max-height:66px;border-block:11px solid transparent;
+    }
+    .topic-intent::placeholder {font-size:var(--type-title);text-wrap:pretty}
+    button.topic-attach-button {margin:0 calc(-1 * var(--attach-padding)) 0 0}
+  }
 }
 [data-mobile=true] .session-question-option {min-height:44px;align-items:center}
 
@@ -509,14 +611,18 @@
   .mobile-session-heading {grid-template-columns:44px minmax(0,1fr) 44px 44px}
 }
 @container board (width < 352px) {
-  .mobile-stages {grid-template-columns:repeat(3,auto)}
+  [data-mobile=true] .mobile-stages button {gap:3px}
+  .mobile-stages button .stage-count {min-width:18px;padding-inline:4px}
+}
+/* Keep the count off the edge of the selection even with four digits. */
+@container board (width < 20rem) {
+  [data-mobile=true] .mobile-stages button {
+    flex-direction:column;gap:1px;line-height:var(--leading-control);padding-block:2px;
+  }
 }
 /* Keep whole lanes visible after safe-area and navigation insets. */
 @container board (width >= 556px) {
   [data-mobile=true] .stage-column {--stage-inset:4px}
-}
-@container (width < 280px) {
-  [data-mobile=true] .execution-title {font-size:.875rem}
 }
 @container board (556px <= width < 840px) {
   [data-mobile=true] .stage-grid {grid-template-columns:repeat(3,calc((100% - 12px)/2));gap:12px}
@@ -571,7 +677,7 @@
   .session-page[data-compact=true] .session-compose {
     display:flex;flex-wrap:wrap;align-items:center;padding:3px 5px;
     .session-attachments {flex-basis:100%}
-    textarea {order:1;flex:1;min-width:0;padding-inline:6px;max-height:clamp(44px,16dvh,110px)}
+    textarea {order:1;flex:1;min-width:0;padding-inline:6px;max-height:calc(clamp(2lh,round(down,16dvh,1lh),5lh) + 20px)}
     .session-compose-actions {display:contents}
     /* Leave room for five touch targets and a readable draft. */
     .session-model-control {order:2;flex:0 1 auto;max-width:min(180px,calc(100% - 360px))}
@@ -590,10 +696,18 @@
   .execution-add {right:calc(var(--topic-action-size) + 3px)}
 }
 [data-mobile=true] .execution-title {padding-right:0}
-[data-mobile=true] .execution-heading {padding:9px 12px 4px}
+[data-mobile=true] .execution-heading {padding:2px var(--card-inset) 2px}
+[data-mobile=true] .topic-group .board-task-link.execution-task-link[data-direct] {min-height:44px}
+[data-mobile=true] .execution-total:not([data-repeat]) {
+  display:flex;flex-wrap:wrap;align-items:center;gap:6px 12px;
+  .topic-git {flex-basis:100%;margin-bottom:0}
+  .execution-context {min-width:0;flex:1 1 180px}
+  .execution-summary {margin:0 0 0 auto}
+}
+[data-mobile=true] details[open]+.execution-total .execution-summary[data-single=true] {display:none}
 /* Reserve only the first two lines for the actions, then let long titles use the full width. */
 [data-mobile=true] .execution-title {
-  display:block;position:relative;min-height:44px;padding:12px 0 6px 21px;
+  display:block;position:relative;min-height:44px;padding:12px 0 6px var(--task-indent);
 }
 [data-mobile=true] .execution-title::before {
   content:"";float:right;width:calc(2 * var(--topic-action-size) + 4px);height:32px;

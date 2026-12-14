@@ -1,6 +1,7 @@
 import {AgentPicker,type AgentSelection} from '../topics/AgentPicker';
-import {workspaceApi} from '../../api/workspace';
+import {workspaceApi,workspaceError} from '../../api/workspace';
 import {Modal} from '../../ui/Modal';
+import {SubmitButton} from '../../ui/SubmitButton';
 import React, {useRef, useState} from 'react';
 import {FolderOpen, X} from 'lucide-react';
 import type {Appearance} from '../../useAppearance';
@@ -19,7 +20,7 @@ export function ProjectSetup({appearance, onCreate, close}: {
   appearance: Appearance; onCreate: (project: NamedProject) => void | Promise<void>; close: () => void;
 }) {
   const {t, locale} = appearance;
-  const nameInput = useRef<HTMLInputElement>(null);
+  const directoryRow = useRef<HTMLDivElement>(null);
   const [error,setError]=useState('');
   const [saving,setSaving]=useState(false);
   const [name, setName] = useState('');
@@ -28,46 +29,64 @@ export function ProjectSetup({appearance, onCreate, close}: {
   const [icon, setIcon] = useState('📁');
   const [directory, setDirectory] = useState<DirectoryChoice | null>(null);
   const title = name.trim() || directory?.name || '';
+  const pathError=directory&&error.includes('workdir must be absolute')?t('enterAnAbsolutePath')
+    :directory&&/workdir must be a directory|No such file or directory/.test(error)?t('useExistingDirectory'):'';
+  function changeDirectory(choice:DirectoryChoice|null){
+    setDirectory(choice);
+    if(pathError)setError('');
+  }
+  function focusDirectory(){
+    directoryRow.current?.querySelector<HTMLElement>('input,button')?.focus();
+  }
+  React.useLayoutEffect(()=>{if(pathError)focusDirectory()},[pathError]);
   async function chooseDirectory() {
     if (window.calaWorkspace) {
       const choice = await window.calaWorkspace.pickDirectory();
-      if (choice) setDirectory(choice);
+      if (choice) changeDirectory(choice);
       return;
     }
   }
   return <Modal className="project-editor project-setup project-sheet" aria-labelledby="project-title"
-    onClose={close} onClick={e => e.stopPropagation()} >
+    onClose={()=>{if(!saving)close()}} onClick={e => e.stopPropagation()} >
     <form aria-labelledby="project-title" onSubmit={async e => {
       e.preventDefault();
       if (!title || saving) return;
-      setSaving(true);
+      setSaving(true);setError('');
       try { await onCreate({id:crypto.randomUUID(), name:title, icon, workdir:directory?.path ?? null,
          default_agent:selection.agent,default_provider_id:selection.provider_id,default_model:selection.model});
       close();
-      } catch(e){setError(String(e));} finally {setSaving(false);}
+      } catch(e){setError(workspaceError(e));} finally {setSaving(false);}
     }}>
-      {error && <p role="alert">{error}</p>}
       <header className="project-sheet-heading">
         <h1 id="project-title">{t('newProject')}</h1>
-        <button type="button" className="sheet-dismiss" aria-label={t('dismissProject')} onClick={() => close()}><X size={16}/></button>
+        <button type="button" className="sheet-dismiss" aria-label={t('dismissProject')} disabled={saving} onClick={() => close()}><X size={16}/></button>
       </header>
-      <section className="project-fields">
+      <section className="project-fields" inert={saving}>
         <label htmlFor="new-project-name">{t('projectName')}</label>
         <div className="editor-row">
         <EmojiPicker value={icon} onChange={setIcon} locale={locale} t={t} label={t('chooseIcon',{name:title || t('newProject')})}/>
-        <input id="new-project-name" ref={nameInput} maxLength={48} placeholder={directory?.name} value={name} onChange={e => setName(e.target.value)}/></div>
-        <div className="directory-label">{t('workspaceLocation')}</div>
-        <div className="directory-row">
-          <FolderOpen size={17} aria-hidden="true"/>
-          <span className="truncate" title={directory?.path ?? directory?.name}>{directory?.path ?? directory?.name ?? t('managedFolder')}</span>
-          {window.calaWorkspace?<button type="button" onClick={chooseDirectory}>{t('changeFolder')}</button>:<input aria-label={t('workspaceLocation')} value={directory?.path||''} onChange={e=>setDirectory(e.target.value?{name:e.target.value.split('/').filter(Boolean).at(-1)||'',path:e.target.value}:null)}/>}
-          {directory && <button type="button" className="directory-reset" title={t('useDefaultFolder')} aria-label={t('useDefaultFolder')}
-            onClick={() => setDirectory(null)}><X size={14}/></button>}
+        <input id="new-project-name" maxLength={48} placeholder={directory?.name} value={name} onChange={e => setName(e.target.value)}/></div>
+        <div className="directory-label">{t('workspaceLocation')}
+          {pathError&&<span role="alert" id="project-path-error">{pathError}</span>}
         </div>
-        <div className="topic-execution"><AgentPicker value={selection} onChange={setSelection} api={api} label={t('defaultAgent')} hideAccess disabled={saving}/></div>
+        <div className="directory-row" ref={directoryRow}>
+          <FolderOpen size={17} aria-hidden="true"/>
+          {window.calaWorkspace?<><span className="truncate" title={directory?.path ?? directory?.name}>{directory?.path ?? directory?.name ?? t('managedFolder')}</span>
+            <button type="button" onClick={chooseDirectory}>{t('changeFolder')}</button></>
+            :<input aria-label={t('workspaceLocation')} placeholder={t('managedFolder')} value={directory?.path||''}
+              aria-invalid={!!pathError} aria-describedby={pathError?'project-path-error':undefined}
+              onChange={e=>{
+                const path=e.target.value;
+                changeDirectory(path?{name:path.split(/[/\\]/).filter(Boolean).at(-1)||'',path}:null);
+              }}/>}
+          {directory && <button type="button" className="directory-reset" title={t('useDefaultFolder')} aria-label={t('useDefaultFolder')}
+            onClick={()=>{changeDirectory(null);focusDirectory()}}><X size={14}/></button>}
+        </div>
+        <div className="topic-execution"><AgentPicker value={selection} onChange={setSelection} api={api} label={t('defaultAgent')} disabled={saving}/></div>
+        {error&&!pathError&&<p role="alert">{error}</p>}
       </section>
-      <footer><button type="button" onClick={() => close()}>{t('cancelEdit')}</button>
-        <button className="settings-primary" disabled={!title || saving}>{t('createProject')}</button></footer>
+      <footer><button type="button" disabled={saving} onClick={() => close()}>{t('cancelEdit')}</button>
+        <SubmitButton busy={saving} disabled={!title}>{t('createProject')}</SubmitButton></footer>
     </form>
   </Modal>;
 }

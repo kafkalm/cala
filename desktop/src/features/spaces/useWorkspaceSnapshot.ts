@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { workspaceApi } from '../../api/workspace';
+import { workspaceApi, workspaceError } from '../../api/workspace';
 import { nativeMobile } from '../../api/mobileHost';
 import { projectSnapshot, readWorkspace, saveWorkspace } from '../../api/mobileCache';
 import { pollWhileVisible, workspaceReader } from './workspacePolling';
@@ -14,6 +14,7 @@ export function useWorkspaceSnapshot(
   const [snapshot, setSnapshot] = useState<Snapshot>();
   const [lastSync, setLastSync] = useState<number>();
   const [syncError, setSyncError] = useState('');
+  const reportSyncError = (error: unknown) => setSyncError(workspaceError(error));
   const mounted = useRef(false);
   const pairing = nativeMobile?.scope;
   const [reader] = useState(() =>
@@ -41,12 +42,15 @@ export function useWorkspaceSnapshot(
           setLastSync((current) => current ?? cached.snapshot_at);
         })
         .catch(() => {});
-    const stop = pollWhileVisible(reader.poll, (e) => setSyncError(String(e)));
+    const stop = pollWhileVisible(reader.poll, reportSyncError);
     return () => {
       mounted.current = false;
       stop();
     };
   }, [reader, space]);
-  const poll = () => reader.poll().catch((e) => setSyncError(String(e)));
-  return { snapshot, setSnapshot, invalidate: reader.invalidate, refresh: reader.refresh, poll, lastSync, syncError };
+  const poll = () => reader.poll().catch(reportSyncError);
+  // After a confirmed write, a failed snapshot belongs to the connection notice.
+  // The next successful read clears it without replaying the write.
+  const syncAfterWrite = () => reader.refresh().catch(reportSyncError);
+  return { snapshot, setSnapshot, invalidate: reader.invalidate, refresh: reader.refresh, poll, syncAfterWrite, lastSync, syncError };
 }

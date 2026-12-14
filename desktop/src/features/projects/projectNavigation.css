@@ -98,11 +98,9 @@
 }
 .project-count {margin-inline-start:auto}
 .project-attention {flex:none;width:6px;height:6px;border-radius:50%;background:var(--status-amber)}
-.project-row:hover {background:var(--nav-hover)}
-.project-row:is([aria-current=page],[data-current]) {
-  background:var(--nav-current);
-  font-weight:600;
-}
+.project-row:not([aria-current=page],[data-current]):hover {background:var(--nav-hover)}
+.project-row:is([aria-current=page],[data-current]) {font-weight:600}
+.project-row:is([aria-current=page],[data-current])::before {background:var(--nav-current)}
 .project-row[aria-current=page] .project-count {color:var(--text-secondary);font-weight:500}
 .project-row[aria-current=page] .project-symbol {color:var(--text-main)}
 .project-group {

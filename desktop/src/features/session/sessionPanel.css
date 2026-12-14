@@ -109,8 +109,10 @@
   resize:none;
   field-sizing:content;
   min-height:56px;
-  max-height:min(180px,24vh);
-  padding:5px 6px;
+  /* Transparent edges keep the inset when the text itself scrolls. */
+  max-height:calc(round(down,min(11lh,24vh),1lh) + 10px);
+  border-block:5px solid transparent;
+  padding:0 6px;
   width:100%;
   background:transparent;
   color:inherit;

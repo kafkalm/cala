@@ -12,7 +12,8 @@ import React,{useEffect,useRef,useState} from 'react';
 import {ArrowLeft,Link2,Monitor,Layers,FolderOpen,ChevronRight,Search,Mic,SlidersHorizontal,KeyRound} from 'lucide-react';
 import type {Appearance} from '../../useAppearance';
 import type {WorkspaceApi} from '../topics/AgentPicker';
-import {SpaceSettings,type SettingsSpace} from './SpaceSettings';
+import {SpaceSettings} from './SpaceSettings';
+import type {Space} from '../../api/workspace';
 import {ConnectionsPage} from './ConnectionsPage';
 import {DevicesPage} from './DevicesPage';
 import {languageOptions} from '../../ui/LanguageMap';
@@ -54,7 +55,7 @@ function DockIconSetting() {
   </>;
 }
 
-export function WorkspaceSettings({compact,view,setView,appearance,api,space,reload,projects,openProject,openRemoteProject,project,hostId,refresh,connectFeishu,openTopic,back,voiceBack}:{compact?:boolean;voiceBack?:()=>void;view:string;setView:(view:string)=>void;appearance:Appearance;api:WorkspaceApi;space:SettingsSpace;reload:()=>Promise<void>;projects:{id:string;name:string;workdir?:string|null}[];openProject:(id:string)=>void;openRemoteProject:(host:string,project:import('./RemoteConnect').RemoteProject)=>Promise<void>;project?:{id:string;name:string;workdir?:string|null;default_agent?:string;default_provider_id?:string|null;default_model?:string|null;default_worktree?:boolean};hostId:string;refresh:()=>Promise<void>;connectFeishu:(id:string)=>Promise<void>;openTopic:OpenRadarTopic;back:()=>void}){
+export function WorkspaceSettings({compact,view,setView,appearance,api,space,applySpace,projects,openProject,openRemoteProject,project,hostId,refresh,connectFeishu,openTopic,back,voiceBack}:{compact?:boolean;voiceBack?:()=>void;view:string;setView:(view:string)=>void;appearance:Appearance;api:WorkspaceApi;space:Space;applySpace:(value:Space)=>void;projects:{id:string;name:string;workdir?:string|null}[];openProject:(id:string)=>void;openRemoteProject:(host:string,project:import('./RemoteConnect').RemoteProject)=>Promise<void>;project?:{id:string;name:string;workdir?:string|null;default_agent?:string;default_provider_id?:string|null;default_model?:string|null;default_worktree?:boolean};hostId:string;refresh:()=>Promise<void>;connectFeishu:(id:string)=>Promise<void>;openTopic:OpenRadarTopic;back:()=>void}){
   const [inviting,setInviting]=useState(false);
   const [sendMode,setSendMode]=useSendMode();
   const [query,setQuery]=useState('');
@@ -87,9 +88,12 @@ export function WorkspaceSettings({compact,view,setView,appearance,api,space,rel
               </span>};
           })}/>}
         <DockIconSetting/>
-        <ChoicePicker label={appearance.t('language')} value={appearance.locale} onChange={appearance.setLocale} items={languageOptions.map(l=>({value:l.value,label:l.label,icon:l.flag?<img src={l.flag} alt="" width="20" height="15"/>:<span aria-hidden="true" style={{width:20,flexShrink:0}}/>}))} />
+        <ChoicePicker label={appearance.t('language')} value={appearance.locale} onChange={appearance.setLocale}
+          items={languageOptions.map(l=>({value:l.value,label:l.label,icon:l.flag
+            ?<img src={l.flag} alt="" width="20" height="15"/>
+            :<span aria-hidden="true" style={{width:20,flex:'none'}}/>}))} />
         <ChoicePicker label={uiText('sendWhileRunning')} value={sendMode} onChange={setSendMode} items={[{value:'steer',label:uiText('steerSendNow')},{value:'queue',label:uiText('queueAfterThisTurn')}]} />
       </div>
-    </>:current==='SPACE_SETTINGS'?<SpaceSettings key={space.id} {...{space,appearance,api,reload}} openConnections={()=>setView('CONNECTIONS')}/>:(current==='PROJECT_SETTINGS'||current==='PROJECT_RADAR')&&project?<><button className="settings-breadcrumb" onClick={()=>setView('PROJECTS_SETTINGS')}>{uiText('projects')}<ChevronRight size={13}/><span>{project.name}</span></button><ProjectSettings initialTab={current==='PROJECT_RADAR'?'radar':view==='PROJECT_AGENT'?'agent':'general'} radar={<RadarPage settingsOnly openFindings={()=>setView('RADAR')} allowedFeishuIds={space.feishu_connections} {...{api,hostId,project,openTopic}}/>} key={hostId+project.id} {...{project,appearance,api,hostId}} spaceId={space.id} allowedSlackIds={space.slack_connections??null} allowedFeishuIds={space.feishu_connections??null} onSaved={refresh}/></>:current==='DEVICES'?<DevicesPage {...{api,compact}} spaceId={space.id} openProject={openRemoteProject}/>:<ConnectionsPage {...{api,connectFeishu}}/>}
+    </>:current==='SPACE_SETTINGS'?<SpaceSettings key={space.id} {...{space,appearance,api,applySpace}} openConnections={()=>setView('CONNECTIONS')}/>:(current==='PROJECT_SETTINGS'||current==='PROJECT_RADAR')&&project?<><button className="settings-breadcrumb" onClick={()=>setView('PROJECTS_SETTINGS')}>{uiText('projects')}<ChevronRight size={13}/><span>{project.name}</span></button><ProjectSettings initialTab={current==='PROJECT_RADAR'?'radar':view==='PROJECT_AGENT'?'agent':'general'} radar={<RadarPage settingsOnly openFindings={()=>setView('RADAR')} allowedFeishuIds={space.feishu_connections} {...{api,hostId,project,openTopic}}/>} key={hostId+project.id} {...{project,appearance,api,hostId}} spaceId={space.id} allowedSlackIds={space.slack_connections??null} allowedFeishuIds={space.feishu_connections??null} onSaved={refresh}/></>:current==='DEVICES'?<DevicesPage {...{api,compact}} spaceId={space.id} openProject={openRemoteProject}/>:<ConnectionsPage {...{api,connectFeishu}}/>}
   </div></div></section>;
 }

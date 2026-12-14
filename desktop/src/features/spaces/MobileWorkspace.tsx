@@ -18,8 +18,8 @@ function mobileTabs(appearance:Appearance){
 type Project={id:string;icon?:string|null;name:string;attention:number;working:number};
 
 
-export function MobileWorkspaceHeader({tab,appearance,space,spaces,select,project,projects,openProject,back,settings,projectActions,navigation}:{
-  tab:MobileTab;navigation?:React.ReactNode;appearance:Appearance;space:string;spaces:{id:string;name:string;icon?:string}[];select:(id:string)=>void;
+export function MobileWorkspaceHeader({tab,appearance,spacePicker,project,projects,openProject,back,settings,projectActions,navigation}:{
+  tab:MobileTab;navigation?:React.ReactNode;appearance:Appearance;spacePicker:React.ReactNode;
   project?:Project;projects:Project[];openProject:(id:string)=>void;back:()=>void;settings:()=>void;projectActions?:React.ReactNode;
 }){
 
@@ -32,8 +32,7 @@ export function MobileWorkspaceHeader({tab,appearance,space,spaces,select,projec
         items={projects.map(p=>({value:p.id,label:p.name,icon:p.icon?<span aria-hidden="true">{p.icon}</span>:<Folder size={16}/>}))}/>
     </> : <>
       {tab==='board'&&<h1 className="mobile-board-title">{appearance.t('kanban')}</h1>}
-      <ChoicePicker triggerStyle="capsule" hideLabel label={uiText('spaceLabel')} value={space} onChange={select}
-        items={spaces.map(s=>({value:s.id,label:s.name,icon:s.icon?<span aria-hidden="true">{s.icon}</span>:undefined}))}/>
+      {spacePicker}
     </>}
     {projectActions||<button className="mobile-icon mobile-settings" aria-label={uiText('settings')} onClick={settings}><Settings2 size={18}/></button>}
   </header>;
@@ -47,7 +46,7 @@ export function MobileProjects({projects,open,appearance,hidden,loading}:{
     <h1 id="mobile-projects-title">{uiText('projects')}</h1>
     {loading?<p role="status">{appearance.t('spaceLoading')}</p>:projects.length===0?<p>{uiText('noProjectsInThisSpace')}</p>:
       <ul>{projects.map(project=><li key={project.id} data-reading-id={project.id}><button className="mobile-card mobile-project" onClick={()=>open(project.id)}>
-        <span className="mobile-project-icon" aria-hidden="true">{project.icon||<Folder size={19}/>}</span><strong>{project.name}</strong>
+        <span className="mobile-project-icon" aria-hidden="true">{project.icon||<Folder size={19}/>}</span><strong title={project.name}>{project.name}</strong>
         <span className="mobile-project-stats">
           <span data-tone={project.attention?'attention':undefined}><Diamond size={14}/><span className="sr-only">{appearance.t('boardNeedsYou')} </span>{project.attention}</span>
           <span data-tone={project.working?'working':undefined}><Activity size={14}/><span className="sr-only">{appearance.t('boardWorking')} </span>{project.working}</span>
@@ -58,7 +57,7 @@ export function MobileProjects({projects,open,appearance,hidden,loading}:{
 
 type WorkingTask={id:string;topicId:string;title:string;project:string};
 export function MobileAttention({items,open,merges,working,openWorking,appearance,hidden,loading}:{
-  merges?:React.ReactNode;items:PendingTask[];open:(item:PendingTask)=>void;working:WorkingTask[];openWorking:(item:WorkingTask)=>void;
+  merges?:React.ReactNode;items:PendingTask[];open:(item:PendingTask,trigger:HTMLElement)=>void;working:WorkingTask[];openWorking:(item:WorkingTask,trigger:HTMLElement)=>void;
   appearance:Appearance;hidden:boolean;loading:boolean;
 }){
   const {t}=appearance;
@@ -66,17 +65,17 @@ export function MobileAttention({items,open,merges,working,openWorking,appearanc
   return <main className="cala-mobile-list mobile-attention" hidden={hidden} aria-labelledby="mobile-attention-title">
     <h1 id="mobile-attention-title">{t('boardNeedsYou')} <span className="mobile-count" data-tone="attention">{loading?'…':items.length}</span></h1>
     {loading?<p role="status">{t('spaceLoading')}</p>:items.length===0?merges?null:<p>{uiText('youReAllCaughtUp')}</p>:
-      <ul>{items.map(item=><li key={item.key} data-reading-id={item.key}><button className="mobile-card mobile-request" onClick={()=>open(item)}>
-        <span className="mobile-request-project"><Folder size={17}/>{item.project}</span>
-        <strong>{item.title}</strong>
-        <span className="mobile-request-kind"><Diamond size={15}/>{item.requestTitle||t(item.kind)}</span>
+      <ul>{items.map(item=><li key={item.key} data-reading-id={item.key}><button className="mobile-card mobile-request" onClick={e=>open(item,e.currentTarget)}>
+        <span className="mobile-request-project"><Folder size={17}/><span title={item.project}>{item.project}</span></span>
+        <strong title={item.title}>{item.title}</strong>
+        <span className="mobile-request-kind"><Diamond size={15}/><span title={item.requestTitle}>{item.requestTitle||t(item.kind)}</span></span>
         <span className="mobile-request-action">{item.kind==='pendingInput'?uiText('reply'):item.kind==='pendingApproval'?uiText('reviewAction'):uiText('openSession')}<ChevronRight size={16}/></span>
       </button></li>)}</ul>}
     {merges}
     {working.length>0&&<details className="mobile-card mobile-working">
       <summary><Activity size={18}/><strong>{t('boardWorking')}</strong><span className="mobile-count" data-tone="working">{working.length}</span><ChevronRight size={17} aria-hidden="true"/></summary>
-      <ul>{working.map(item=><li key={item.id}><button onClick={()=>openWorking(item)}>
-        <span>{item.title}</span><small>{item.project}</small><ChevronRight size={15} aria-hidden="true"/>
+      <ul>{working.map(item=><li key={item.id}><button onClick={e=>openWorking(item,e.currentTarget)}>
+        <span title={item.title}>{item.title}</span><small title={item.project}>{item.project}</small><ChevronRight size={15} aria-hidden="true"/>
       </button></li>)}</ul>
     </details>}
   </main>;

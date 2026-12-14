@@ -1,5 +1,6 @@
 import english from '../../i18n/locales/en.json';
 import {uiText} from '../../i18n';
+import {workspaceError} from '../../api/workspace';
 import React,{useEffect,useId,useRef,useState} from 'react';
 import {ArrowLeft,ChevronRight,LoaderCircle,Terminal,X} from 'lucide-react';
 import {Switch} from '@base-ui/react/switch';
@@ -8,7 +9,8 @@ import type {WorkspaceApi} from '../topics/AgentPicker';
 export type RemoteProject={id:string;name:string;workdir?:string;space_id:string};
 type Peer={host_id:string;name:string;reverse_connected?:boolean};
 export function pairingError(error:unknown){
- const message=(error instanceof Error?error.message:String(error)).replace(/^Error invoking remote method 'cala:spaces': (?:Error: )?/,'').replace(/^HTTP \d+[: ·]*/,'');
+ const detail=workspaceError(error);
+ const message=detail.replace(/^HTTP \d+[: ·]*/,'')||detail;
  const errors = ['pairingExpired','pairingDigits','pairingSelf','pairingInviteInvalid','pairingUnavailable','pairingThrottled'] as const;
  const key=errors.find(key=>english[key]===message);
  return key?uiText(key):message;

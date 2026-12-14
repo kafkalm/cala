@@ -1,14 +1,15 @@
-import {uiText} from '../../i18n';
 import React, { useRef, useState } from 'react';
-import { X } from 'lucide-react';
+import { Folder, X } from 'lucide-react';
 import type { Appearance } from '../../useAppearance';
-import { workspaceApi as host } from '../../api/workspace';
+import { workspaceApi as host, workspaceError, type Space } from '../../api/workspace';
 import { workspaceRef } from '../../api/workspaceSnapshot';
 import { newId } from '../../ui/newId';
 import type { SessionTask } from '../session/transcript';
-import { CreationAttachments, useCreationAttachments } from '../topics/CreationAttachments';
+import { CreationAttachments } from '../topics/CreationAttachments';
+import { uploadAttachments, type DraftAttachment } from '../../api/attachments';
 import { Modal } from '../../ui/Modal';
-import { AgentPicker, type AgentSelection } from '../topics/AgentPicker';
+import { SubmitButton } from '../../ui/SubmitButton';
+import { AgentPicker, useAgentAccess, type AgentSelection } from '../topics/AgentPicker';
 import { EmojiPicker } from '../projects/EmojiPicker';
 
 type Props = {
@@ -16,9 +17,10 @@ type Props = {
   editor: 'space' | 'task';
   executionHost: string;
   topic: string;
+  destination?: { project: string; title: string };
   initialAgent: AgentSelection;
   close: () => void;
-  openSpace: (id: string) => Promise<void>;
+  openSpace: (space: Space) => void;
   openTask: (created: SessionTask) => void;
 };
 
@@ -27,6 +29,7 @@ export function WorkspaceEditor({
   editor,
   executionHost,
   topic,
+  destination,
   initialAgent,
   close,
   openSpace,
@@ -39,23 +42,24 @@ export function WorkspaceEditor({
     [error, setError] = useState('');
   const [taskAgent, setTaskAgent] = useState(initialAgent);
   const [icon, setIcon] = useState('🏝️');
-  const creationAttachments = useCreationAttachments(host, executionHost);
-  const [creatingStage, setCreatingStage] = useState('');
+  const options = useAgentAccess(host, executionHost, editor === 'task');
+  const [files, setFiles] = useState<DraftAttachment[]>([]);
+  const [uploading, setUploading] = useState(false);
   const taskSubmission = useRef<{ body: string; key: string }>(null);
   async function submit(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault();
-    if (busy) return;
     const name = input.trim();
+    if (busy || !name) return;
     setBusy(true);
     setError('');
     try {
       if (editor === 'space') {
-        const created = await host<{ id: string }>('createSpace', { name, icon });
-        await openSpace(created.id);
+        const created = await host<Space>('createSpace', { name, icon });
+        openSpace(created);
       } else if (editor === 'task') {
-        setCreatingStage(creationAttachments.files.length ? 'upload' : 'create');
-        const attachments = await creationAttachments.upload();
-        setCreatingStage('create');
+        setUploading(files.length > 0);
+        const attachments = await uploadAttachments(host, executionHost, files);
+        setUploading(false);
         const payload = {
           attachments,
           hostId: executionHost,
@@ -74,15 +78,16 @@ export function WorkspaceEditor({
       }
       close();
     } catch (e) {
-      setError(String(e));
+      setError(workspaceError(e));
     } finally {
       setBusy(false);
-      setCreatingStage('');
+      setUploading(false);
     }
   }
   return (
     <Modal
       className="project-editor project-sheet space-editor"
+      data-editor={editor}
       onClose={() => {
         if (!busy) close();
       }}
@@ -113,32 +118,41 @@ export function WorkspaceEditor({
               />
               <input
                 required
-                disabled={busy}
+                readOnly={busy}
                 aria-label={t('spaceName')}
                 placeholder={t('spaceName')}
                 value={input}
-                onChange={(e) => setInput(e.target.value)}
+                onChange={(e) => {setInput(e.target.value);setError('')}}
               />
             </div>
           ) : (
             <>
-              <textarea
-                className="topic-intent"
-                aria-label={t('taskPrompt')}
-                placeholder={t('taskPrompt')}
-                required
-                autoFocus
-                disabled={busy}
-                value={input}
-                onChange={(e) => setInput(e.target.value)}
-              />
+              {destination && <div className="task-destination" title={destination.project+' / '+destination.title}>
+                <Folder size={15} aria-hidden="true"/>
+                <span>{destination.project}</span>
+                <span aria-hidden="true">/</span>
+                <span>{destination.title}</span>
+              </div>}
               <CreationAttachments
-                files={creationAttachments.files}
-                onChange={creationAttachments.setFiles}
+                files={files}
+                onError={setError}
+                onChange={next => {setFiles(next);setError('')}}
                 disabled={busy}
-              />
+              >
+                {pasteImages => <textarea
+                  className="topic-intent"
+                  aria-label={t('taskPrompt')}
+                  placeholder={t('taskPrompt')}
+                  required
+                  readOnly={busy}
+                  value={input}
+                  onPaste={pasteImages}
+                  onChange={(e) => {setInput(e.target.value);setError('')}}
+                />}
+              </CreationAttachments>
               <div className="topic-execution">
                 <AgentPicker
+                  options={options}
                   value={taskAgent}
                   onChange={setTaskAgent}
                   api={host}
@@ -148,19 +162,16 @@ export function WorkspaceEditor({
               </div>
             </>
           )}
-          {error && <p role="alert">{error}</p>}
         </div>
         <footer>
+          {error && <p role="alert">{error}</p>}
           <button type="button" disabled={busy} onClick={() => close()}>
             {t('cancelEdit')}
           </button>
-          <button className="settings-primary" disabled={busy || !input.trim()}>
-            {busy
-              ? creatingStage === 'upload'
-                ? uiText('uploading')
-                : uiText('creating')
-              : t('createSpaceItem')}
-          </button>
+          <SubmitButton busy={busy} disabled={!input.trim()}
+            uploading={editor === 'task' ? uploading : undefined}>
+            {t('createSpaceItem')}
+          </SubmitButton>
         </footer>
       </form>
     </Modal>

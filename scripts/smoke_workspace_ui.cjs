@@ -59,21 +59,41 @@ async function api(route,body,method=body?'POST':'GET'){const r=await fetch(base
  const previousDevices=new Set((await api('/v1/devices')).devices.map(d=>d.id));
  const phoneInvite=await api('/v1/pairing/invites',{local_url:base});
  await phone.goto(base+'/app');
- await phone.locator('form input').fill(phoneInvite.qr_payload.code);
- await phone.locator('form button').click();
+ const pairInput=phone.locator('form input'),pairButton=phone.locator('form button');
+ await pairInput.fill(invitation.qr_payload.code); // Already consumed by the desktop browser.
+ const pairBox=await pairButton.boundingBox();
+ await pairButton.tap();
+ await phone.locator('form [role=alert]').waitFor();
+ assert.equal(await pairInput.inputValue(),invitation.qr_payload.code);
+ assert.deepEqual(await pairButton.boundingBox(),pairBox);
+ await pairInput.fill(phoneInvite.qr_payload.code);
+ assert.equal(await phone.locator('form [role=alert]').count(),0);
+ await pairButton.tap();
  await phone.locator('.space-workspace').waitFor();
  assert.equal(await phone.locator('.setup-page').count(),0);
  assert.equal(await phone.evaluate(()=>localStorage.getItem('cala.setup.complete')),null);
+ await phone.evaluate(()=>localStorage.setItem('cala.workspace.locale','zh-CN'));
  await phone.goto(base+'/app#setup');
  await phone.reload();
  await phone.locator('.space-workspace').waitFor();
  assert.equal(await phone.locator('.setup-page').count(),0);
 
- const space=await page.evaluate(()=>window.calaSpaces('createSpace',{name:'真实链路验收',icon:'🌊'}));
+ // The POST returns a complete Space. Losing a second read must not strand the user in Personal.
+ const switcher=page.locator('.space-switcher .agent-picker-trigger');
+ await switcher.click();
+ await page.locator('.choice-menu .choice-action').click();
+ const spaceEditor=page.locator('.space-editor');
+ await spaceEditor.locator('input').fill('真实链路验收');
+ const blockList=route=>route.request().method()==='GET'?route.abort('failed'):route.continue();
+ await page.route('**/v1/spaces',blockList);
+ await spaceEditor.locator('button[type=submit]').click();
+ await switcher.and(page.locator(':focus')).filter({hasText:'真实链路验收'}).waitFor();
+ await page.unroute('**/v1/spaces',blockList);
+ const space=(await api('/v1/spaces')).find(item=>item.name==='真实链路验收');
+ assert.ok(space);
  fs.mkdirSync(path.join(dir,'project'));
  const project=await page.evaluate(({space,dir})=>window.calaSpaces('project',{space_id:space.id,name:'真实项目',workdir:dir}),{space,dir:path.join(dir,'project')});
  const topic=await page.evaluate(p=>window.calaSpaces('topic',{project_id:p.id,title:'来自浏览器的真实 Topic'}),project);
- await page.evaluate(id=>localStorage.setItem('cala.mobile.'+sessionStorage.getItem('cala.mobile.browserScope')+'.cala.activeSpace',id),space.id);
  await page.reload();await page.getByText('真实链路验收',{exact:true}).first().waitFor();assert.ok((await api('/v1/workspace/spaces/'+space.id+'/snapshot')).topics.some(t=>t.id===topic.id));
  await page.screenshot({path:path.join(dir,'browser.png')});assert.deepEqual(errors,[]);
  electron=await _electron.launch({executablePath:path.join(root,'desktop/node_modules/electron/dist/Electron.app/Contents/MacOS/Electron'),args:[path.join(root,'desktop'),'--user-data-dir='+path.join(dir,'electron')],env:{...process.env,CALA_URL:base,CALA_TOKEN:token}});
@@ -108,12 +128,13 @@ async function api(route,body,method=body?'POST':'GET'){const r=await fetch(base
  await win.getByRole('button',{name:'撤销',exact:true}).click();
  await card.waitFor();
  assert.notEqual((await api('/v1/workspace/spaces/'+space.id+'/snapshot')).topics.find(t=>t.id===topic.id).status,'archived');
- const second=await api('/v1/topics',{project_id:project.id,title:'第二个归档位置'});
+ const second=await api('/v1/topics',{project_id:project.id,title:'第二个归档位置'+'Cala'.repeat(23)});
  const secondCard=win.locator('[id="topic-'+second.id+'"]');
  await secondCard.locator('.topic-more').click();
  await win.getByRole('menuitem',{name:'归档',exact:true}).click();
  const secondReceipt=win.locator('.archive-topic-row').filter({hasText:second.title});
  await secondReceipt.waitFor();
+ assert.ok(await secondReceipt.evaluate(row=>row.scrollWidth<=row.clientWidth+1),'a long title pushed Undo out of its lane');
  assert.equal(await secondReceipt.evaluate(row=>row.previousElementSibling?.id),'topic-'+topic.id);
  await card.locator('.topic-more').click();
  await win.getByRole('menuitem',{name:'归档',exact:true}).click();
@@ -150,6 +171,19 @@ async function api(route,body,method=body?'POST':'GET'){const r=await fetch(base
  const newProject=page.locator('.project-section-heading .new-project-pill');
  assert.equal(await newProject.getAttribute('aria-label'),'新建项目');
  assert.equal((await page.locator('.project-group-add').innerText()).trim(),'新建项目分组');
+ await newProject.click();
+ const setupProject=page.locator('.project-setup');
+ const directoryField=setupProject.locator('.directory-row input');
+ await directoryField.fill('Cala/设计规范/交互文档与录屏及批注文档/十二月复审');
+ await directoryField.press('Enter');
+ await setupProject.getByRole('alert').filter({hasText:'请输入绝对路径'}).waitFor();
+ assert.ok(await directoryField.evaluate(el=>el===document.activeElement&&el.clientWidth>el.parentElement.clientWidth/2));
+ await setupProject.locator('.directory-reset').click();
+ assert.equal(await setupProject.getByRole('alert').count(),0);
+ assert.equal(await directoryField.inputValue(),'');
+ assert.ok(await directoryField.evaluate(el=>el===document.activeElement));
+ await page.keyboard.press('Escape');
+ await setupProject.waitFor({state:'hidden'});
  await page.locator('.board-overflow-trigger').press('Shift+Tab');
  assert.ok(await newTopic.evaluate(button=>{
    const css=getComputedStyle(button),edge=parseFloat(css.outlineWidth)+parseFloat(css.outlineOffset);
@@ -170,19 +204,41 @@ async function api(route,body,method=body?'POST':'GET'){const r=await fetch(base
  }
  await page.keyboard.press('Escape');
  await picker.waitFor({state:'hidden'});
+ const attachments=create.locator('input[type=file]');
+ const notes=Array.from({length:8},(_,i)=>({name:'note-'+i+'.txt',mimeType:'text/plain',buffer:Buffer.from('note '+i)}));
+ await attachments.setInputFiles(notes);
+ const remove=create.locator('.topic-attachment-tray button');
+ await page.waitForFunction(()=>{
+   const tray=document.querySelector('.topic-attachment-tray');
+   return tray.children.length===8&&tray.lastElementChild.getBoundingClientRect().right<=tray.getBoundingClientRect().right+1;
+ });
+ await attachments.setInputFiles(notes[0]);
+ await create.locator('footer').getByRole('alert').waitFor();
+ await remove.last().focus();
+ for(let i=7;i>=0;i--){
+   assert.ok(await remove.nth(i).evaluate(button=>button===document.activeElement));
+   await page.keyboard.press('Enter');
+ }
+ assert.equal(await create.getByRole('alert').count(),0);
+ assert.ok(await create.locator('.topic-attach-button').evaluate(button=>button===document.activeElement));
  await create.locator('textarea').fill('保留这段草稿');
  const started=page.waitForRequest(req=>req.url().endsWith('/v1/topics/start'));
  let release;
  const delayed=new Promise(resolve=>{release=resolve});
  await page.route('**/v1/topics/start',async route=>{await delayed;await route.abort('failed')});
- await create.locator('button[type=submit]').click();
+ const submit=create.locator('button[type=submit]');
+ const readyBox=await submit.boundingBox();
+ await submit.click();
  await started;
  try{
+   assert.equal(await submit.getAttribute('aria-busy'),'true');
+   assert.deepEqual(await submit.boundingBox(),readyBox,'Creation stays under the pointer while Core responds');
+   assert.equal(await submit.evaluate(el=>getComputedStyle(el).opacity),'1');
    await page.keyboard.press('Escape');
    assert.ok(await create.isVisible());
    assert.ok(await create.locator('.sheet-dismiss').isDisabled());
  }finally{release()}
- await create.getByRole('alert').waitFor();
+ await create.locator('footer').getByRole('alert').waitFor();
  assert.equal(await create.locator('textarea').inputValue(),'保留这段草稿');
  await create.locator('.sheet-dismiss').click();
  await page.waitForFunction(()=>document.activeElement?.classList.contains('board-new-topic'));
@@ -192,6 +248,28 @@ async function api(route,body,method=body?'POST':'GET'){const r=await fetch(base
  await page.locator('.settings-navigation').getByRole('button',{name:'项目',exact:true}).click();
  await page.locator('.settings-project-list button').filter({hasText:project.name}).click();
  const projectTabs=page.locator('.project-settings-tabs');
+ const save=page.locator('.project-settings-footer button');
+ const projectPath='/v1/projects/'+project.id;
+ let finishSave,saveCount=0;
+ const gate=new Promise(resolve=>{finishSave=resolve});
+ await page.route('**'+projectPath,async route=>{
+   if(route.request().method()==='PATCH'){saveCount++;await gate}
+   await route.continue();
+ });
+ const saving=page.waitForRequest(req=>req.url().endsWith(projectPath)&&req.method()==='PATCH');
+ const saveBox=await save.boundingBox();
+ await save.press('Enter');
+ try{
+   await saving;
+   assert.equal(await save.getAttribute('aria-busy'),'true');
+   assert.deepEqual(await save.boundingBox(),saveBox);
+   await page.keyboard.press('Enter');
+ }finally{finishSave()}
+ await save.getByText('已保存',{exact:true}).waitFor();
+ assert.equal(saveCount,1);
+ assert.deepEqual(await save.boundingBox(),saveBox);
+ assert.ok(await save.evaluate(button=>button===document.activeElement));
+ await page.unroute('**'+projectPath);
  const tabBounds=await projectTabs.boundingBox();
  await page.getByRole('tab',{name:'Radar',exact:true}).click();
  assert.deepEqual(await projectTabs.boundingBox(),tabBounds,'Radar keeps the project heading and tabs in place');
@@ -227,8 +305,16 @@ async function api(route,body,method=body?'POST':'GET'){const r=await fetch(base
  assert.equal(sourceWrites,2);
  assert.equal((await api(radarPath)).sources.filter(row=>row.target==='Checklist feedback').length,1);
  await dialog.getByRole('button',{name:'关闭',exact:true}).click();
- // A failed device enumeration retries the microphone while the independent model error remains visible.
  await page.locator('.settings-navigation').getByRole('button',{name:'通用',exact:true}).click();
+ const languages=page.locator('.settings-preferences .choice-picker').filter({hasText:'简体中文'}).locator('.agent-picker-trigger');
+ await languages.press('Enter');
+ await page.getByRole('menuitemradio',{name:'繁體中文'}).waitFor();
+ const starts=await page.locator('.choice-menu-label').evaluateAll(nodes=>nodes.map(el=>el.getBoundingClientRect().x));
+ assert.equal(starts.length,7);
+ assert.ok(Math.max(...starts)-Math.min(...starts)<1,'all seven language labels should align');
+ await page.keyboard.press('Escape');
+ await page.locator('.choice-menu').waitFor({state:'hidden'});
+ // A failed device enumeration retries the microphone while the independent model error remains visible.
  await page.route('https://huggingface.co/**',route=>route.abort());
  await page.evaluate(()=>{
    const original=navigator.mediaDevices.enumerateDevices.bind(navigator.mediaDevices);

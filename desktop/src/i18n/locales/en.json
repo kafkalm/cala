@@ -594,6 +594,7 @@
   "queueAfterThisTurn": "Queue · After this turn",
   "expectedAnAbsolutePath": "Expected an absolute path",
   "enterAnAbsolutePath": "Enter an absolute path",
+  "useExistingDirectory": "Use an existing folder",
   "fetchBeforeCreatingWorktrees": "Fetch before creating worktrees",
   "worktreeRoot": "Worktree root",
   "finishSystemSetup": "Finish in the system window, then check again.",

@@ -282,7 +282,7 @@ button.wm-cell:hover {
   font-variant-numeric: tabular-nums;
   border-radius: 99px;
   background: color-mix(in srgb, var(--accent) 12%, transparent);
-  color: var(--accent);
+  color: color-mix(in srgb, var(--accent) 84%, var(--text-main));
 }
 .notification-trigger:hover {background: var(--card);border-color: var(--seam)}
 .notification-trigger[data-popup-open] {

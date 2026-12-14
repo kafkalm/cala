@@ -1,10 +1,13 @@
 import {uiText} from '../../i18n';
+import {workspaceError} from '../../api/workspace';
 import React,{useEffect,useId,useLayoutEffect,useMemo,useRef,useState} from 'react';
 import {Search,Folder,Diamond,Layers,ArrowUpRight,Plus,Settings2,X,CornerDownLeft,LoaderCircle} from 'lucide-react';
+import {defaultRangeExtractor,useVirtualizer,type VirtualItem} from '@tanstack/react-virtual';
 import {Popover} from '@base-ui/react/popover';
 import {scopedKey} from '../../api/mobileCache';
 import {Modal} from '../../ui/Modal';
 import {ChoicePicker} from '../../ui/ChoicePicker';
+import {useSelectionMotion} from '../../ui/useSelectionMotion';
 
 export type Destination={id:string;kind:'project'|'topic'|'task';title:string;projectId:string;context:string;topicId?:string;status?:string;archived?:boolean};
 type Props={
@@ -43,6 +46,19 @@ export function GoTo({compact=false,expanded=compact,initialProject='ALL',onExpa
   const optionKeys=command?actions.map(action=>action.label):results.map(key);
   if(quick)optionKeys.splice(quickIndex,0,'quick');
   const active=Math.max(0,optionKeys.indexOf(activeKey));
+  const resultsList=useSelectionMotion<HTMLDivElement>(expanded?optionKeys[active]||'':'','[aria-selected=true]');
+  const windowed=count>32;
+  const list=useVirtualizer({
+    enabled:windowed,count,getScrollElement:()=>resultsList.current,
+    estimateSize:i=>compact?66:quick&&i===quickIndex?44:54,overscan:5,
+    // Keep aria-activedescendant mounted, including a wrap from the first to the last match.
+    rangeExtractor:range=>{
+      const indices=defaultRangeExtractor(range);
+      if(active<indices[0])indices.unshift(active);
+      if(active>indices[indices.length-1])indices.push(active);
+      return indices;
+    },
+  });
   useLayoutEffect(()=>{if(expanded&&!compact)inputRef.current?.focus({preventScroll:true})},[expanded,compact]);
   useEffect(()=>{setProject(initialProject);setActiveKey('')},[initialProject]);
   useLayoutEffect(()=>{
@@ -69,7 +85,7 @@ export function GoTo({compact=false,expanded=compact,initialProject='ALL',onExpa
     if(!destination){projectControl.current?.querySelector('button')?.click();return}
     starting.current=true;setBusy(true);setError('');
     try{await start(text,destination.id);updateQuery('');close()}
-    catch(e){setError(e instanceof Error?e.message:String(e))}
+    catch(e){setError(workspaceError(e))}
     finally{starting.current=false;setBusy(false)}
   }
   function activate(){
@@ -96,26 +112,49 @@ export function GoTo({compact=false,expanded=compact,initialProject='ALL',onExpa
     aria-activedescendant={expanded&&count?id+'-'+active:undefined} aria-describedby={expanded&&error?id+'-error':undefined}
     readOnly={busy} value={query} placeholder={label} onClick={onExpand} onFocus={onExpand}
     onChange={e=>{updateQuery(e.target.value);onExpand?.()}} onKeyDown={onKeyDown}/>;
-  const quickOption=quick&&<button type="button" tabIndex={-1} role="option" aria-disabled={busy||undefined} aria-selected={active===quickIndex} id={id+'-'+quickIndex} className="goto-result goto-start" onMouseDown={e=>e.preventDefault()} onClick={()=>void startTopic()}>
-    {busy?<LoaderCircle className="status-spin" size={17}/>:<Plus size={17}/>}<span className="goto-action-copy"><strong>{quickLabel}</strong>{quickDetail&&<small title={quickDetail}>{quickDetail}</small>}</span><CornerDownLeft size={15} className="goto-enter"/>
-  </button>;
+  function option(position:number,row?:VirtualItem){
+    const props={
+      type:'button' as const,tabIndex:-1,role:'option',id:id+'-'+position,'aria-selected':active===position,
+      onMouseDown:(event:React.MouseEvent)=>event.preventDefault(),
+      ...(row&&{ref:list.measureElement,'data-index':position,'aria-posinset':position+1,'aria-setsize':count,style:{top:row.start}}),
+    };
+    if(command){
+      const action=actions[position];
+      return <button {...props} key={action.label} className="goto-result" onClick={action.run}>
+        <ArrowUpRight size={18}/><strong>{action.label}</strong><CornerDownLeft className="goto-enter" size={15}/>
+      </button>;
+    }
+    if(quick&&position===quickIndex)return <button {...props} key="quick" aria-disabled={busy||undefined} className="goto-result goto-start" onClick={()=>void startTopic()}>
+      {busy?<LoaderCircle className="status-spin" size={17}/>:<Plus size={17}/>}
+      <span className="goto-action-copy"><strong>{quickLabel}</strong>{quickDetail&&<small title={quickDetail}>{quickDetail}</small>}</span>
+      <CornerDownLeft size={15} className="goto-enter"/>
+    </button>;
+    const item=results[position-Number(quick&&position>quickIndex)];
+    const Icon=item.kind==='project'?Folder:item.kind==='topic'?(compact?Layers:Diamond):ArrowUpRight;
+    const state=status(item.archived?'archived':item.status);
+    return <button {...props} key={key(item)} className="goto-result" aria-disabled={busy||undefined}
+      title={[item.title,item.context,item.status&&state].filter(Boolean).join(' · ')} onClick={()=>{if(!starting.current)choose(item)}}>
+      <Icon size={18}/>
+      <span className="goto-copy">
+        <strong title={item.title}>{item.title}</strong>
+        {(compact||item.kind!=='project'&&item.projectId!==project)&&<small>{compact&&names[item.kind]+' · '}{item.context}</small>}
+      </span>
+      {!compact&&<small className="goto-type">{item.kind==='project'?uiText('project'):item.kind==='task'?uiText('taskLabel'):uiText('topicLabel')}</small>}
+      {compact&&item.status&&<span className="goto-status" data-state={item.archived?'archived':state===uiText('boardDone')?'done':state===uiText('boardNeedsYou')?'attention':'working'}>{state}</span>}
+      <CornerDownLeft className="goto-enter" size={15}/>
+    </button>;
+  }
   const panel=expanded&&<div className="goto-body">
     <div className="goto-scope"><span><Layers size={14}/><span>{space.name}</span></span>{!compact&&<i aria-hidden="true">/</i>}<div ref={projectControl} className="goto-project-control"><ChoicePicker triggerStyle={compact?'capsule':undefined} label={uiText('project')} hideLabel value={project} disabled={busy} finalFocus={compact?undefined:inputRef}
       onChange={value=>{setProject(value);setActiveKey('');setError('')}}
       items={[{value:'ALL',label:uiText('allProjects')},...projects.map(p=>({value:p.id,label:p.name}))]}/></div>
       {compact&&<button className="duo-close" aria-label={uiText('dismissProject')} onClick={close}><X size={18}/></button>}</div>
     {!compact&&!command&&!quick&&<div className="goto-filters" aria-label={uiText('type')}>{Object.entries(names).map(([value,label])=><button key={value} aria-pressed={kind===value} onClick={()=>{setKind(value);setActiveKey('');inputRef.current?.focus()}}>{label}</button>)}</div>}
-    <div className="goto-results" id={id} role="listbox" aria-label={uiText('results')} aria-busy={busy}>
-      {quickIndex===0&&quickOption}
-      {(compact||!term)&&(!quick||results.length>0)&&<p role="presentation" className="goto-section">{command?uiText('actions'):term?uiText('results'):uiText('recent')}</p>}
-      {command?actions.map((a,i)=><button type="button" tabIndex={-1} role="option" aria-selected={active===i} id={id+'-'+i} key={a.label} className="goto-result" onMouseDown={e=>e.preventDefault()} onClick={a.run}><ArrowUpRight size={18}/><strong>{a.label}</strong><CornerDownLeft className="goto-enter" size={15}/></button>):results.map((item,i)=>{
-        const Icon=item.kind==='project'?Folder:item.kind==='topic'?(compact?Layers:Diamond):ArrowUpRight;
-        const position=i+Number(quick&&i>=quickIndex);
-        return <button type="button" tabIndex={-1} role="option" aria-selected={active===position} id={id+'-'+position} key={key(item)} className="goto-result" title={[item.title,item.context,item.status&&status(item.status)].filter(Boolean).join(' · ')} onMouseDown={e=>e.preventDefault()} onClick={()=>{if(!starting.current)choose(item)}}>
-          <Icon size={18}/><span className="goto-copy"><strong title={item.title}>{item.title}</strong>{(compact||item.kind!=='project'&&item.projectId!==project)&&<small>{compact&&names[item.kind]+' · '}{item.context}</small>}</span>{!compact&&<small className="goto-type">{item.kind==='project'?uiText('project'):item.kind==='task'?uiText('taskLabel'):uiText('topicLabel')}</small>}{compact&&item.status&&<span className="goto-status" data-state={item.archived?'archived':status(item.status)===uiText('boardDone')?'done':status(item.status)===uiText('boardNeedsYou')?'attention':'working'}>{status(item.archived?'archived':item.status)}</span>}<CornerDownLeft className="goto-enter" size={15}/>
-        </button>;
-      })}
-      {quickIndex>0&&quickOption}
+    <div ref={resultsList} className="goto-results" id={id} role="listbox" aria-label={uiText('results')} aria-busy={busy}>
+      {!windowed&&(compact||!term)&&(!quick||results.length>0)&&<p role="presentation" className="goto-section">{command?uiText('actions'):term?uiText('results'):uiText('recent')}</p>}
+      {windowed?<div className="goto-window" role="presentation" style={{height:list.getTotalSize()}}>
+        {list.getVirtualItems().map(row=>option(row.index,row))}
+      </div>:optionKeys.map((_,i)=>option(i))}
       {!quick&&!(command?actions:results).length&&<p role="presentation" className="goto-empty">{term?uiText('noResults'):uiText('noRecentVisits')}</p>}
     </div>
     {error&&<p id={id+'-error'} className="goto-error" role="alert">{error}</p>}

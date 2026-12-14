@@ -129,9 +129,11 @@ async function settingsJourney(p,mobile,project,api,electron,dir){
    await p.waitForFunction(n=>document.querySelectorAll('.emoji-grid button').length>n,before);
    const icon=await emojis.nth(3).innerText();
    await emojis.nth(3).click();
+   // Core returns the saved project. A failed list refresh must not invite a duplicate submission.
+   await interrupt(p,electron,false,'/snapshot');
    await form.locator('footer .settings-primary').click();
    const created=p.locator('[data-project-nav]:visible').filter({hasText:'Created in UI'});
-   await created.waitFor();
+   await created.and(p.locator('[aria-current=page]:focus')).waitFor();
    assert.ok((await created.innerText()).includes(icon),'new project should retain its chosen icon');
    await p.locator('.sidebar-user-settings').click();
  }
@@ -148,6 +150,28 @@ async function settingsJourney(p,mobile,project,api,electron,dir){
  assert.equal(await details.getByRole('status').count(),0);
  await button('全部继承').click();
  await nav.getByRole('button',{name:'设备',exact:true}).click();
+ const worktrees=p.locator('.worktree-settings');
+ const rootField=worktrees.locator('#worktree-root');
+ const originalRoot=await rootField.inputValue();
+ await rootField.fill('relative/folder');
+ await rootField.press('Enter');
+ await worktrees.locator('form').getByRole('alert').filter({hasText:labels.enterAnAbsolutePath}).waitFor();
+ assert.equal(await rootField.getAttribute('aria-invalid'),'true');
+ assert.equal(await rootField.inputValue(),'relative/folder');
+ await rootField.press('Escape');
+ assert.equal(await rootField.inputValue(),originalRoot);
+ const fetchToggle=worktrees.getByRole('switch');
+ const beforeFetch=await fetchToggle.isChecked();
+ const confirmFetch=await holdRequest(p,electron,false,'/v1/git/worktrees');
+ await fetchToggle.press('Space');
+ try{
+   await fetchToggle.and(p.locator('[aria-busy=true]:focus')).waitFor();
+   assert.equal(await fetchToggle.isChecked(),beforeFetch);
+   await p.keyboard.press('Space');
+ }finally{await confirmFetch()}
+ await fetchToggle.and(p.locator('[aria-checked="'+!beforeFetch+'"]:focus')).waitFor();
+ await fetchToggle.press('Space');
+ await fetchToggle.and(p.locator('[aria-checked="'+beforeFetch+'"]:focus')).waitFor();
  const sameHost='Checklist dual grant';
  for(let i=0;i<2;i++){
    const invite=await api('/v1/pairing/invites',{local_url:'http://127.0.0.1:43921'});
@@ -267,10 +291,19 @@ async function checkMobileControls(page,action){
 
 module.exports=async function journeys({win,phone,space,project,api,dir,electron}){
  await electron.evaluate(({BrowserWindow})=>BrowserWindow.getAllWindows()[0].setSize(1440,960));
- await phone.evaluate(()=>localStorage.setItem('cala.workspace.locale','zh-CN'));
- await phone.reload();
- await phone.locator('.cala-mobile-header .agent-picker-trigger').click();
- await phone.getByRole('menuitemradio',{name:space.name,exact:false}).click();
+ // The paired phone predates the new Space. It should find it without a reload.
+ const picker=phone.locator('.cala-mobile-header .agent-picker-trigger'),menu=phone.locator('.choice-menu');
+ await picker.tap();
+ const created=menu.getByRole('menuitemradio',{name:space.name});
+ await created.waitFor();
+ const starts=await menu.locator('.choice-menu-label').evaluateAll(els=>els.map(el=>el.offsetLeft));
+ assert.equal(new Set(starts).size,1);
+ await phone.keyboard.press('Escape');
+ await phone.route('**/v1/spaces',route=>route.abort('failed'),{times:1});
+ await picker.tap();
+ await menu.getByRole('alert').waitFor();
+ await created.tap();
+ await picker.filter({hasText:space.name}).waitFor();
  const failures=[];
  for(const [device,p] of [['desktop',win],['mobile',phone]]){
   try{
@@ -322,7 +355,8 @@ module.exports=async function journeys({win,phone,space,project,api,dir,electron
    }
    if(!mobile)await p.locator('[data-project-nav="'+project.id+'"]:visible').click();
    // Core returns topics in creation order. Put the desktop target beyond the initial rows.
-   for(let n=0;n<(mobile?10:40);n++)await api('/v1/topics',{project_id:project.id,title:device+' scroll check '+n});
+   const scrollTopics=[];
+   for(let n=0;n<40;n++)scrollTopics.push(await api('/v1/topics',{project_id:project.id,title:device+' scroll check '+n}));
    const topic=await api('/v1/topics',{project_id:project.id,title:device+' checklist'});
    await api('/v1/topics',{project_id:project.id,title:device+' checklist A'});
    // Insert all source excerpts together while the local Core is polling.
@@ -339,10 +373,17 @@ module.exports=async function journeys({win,phone,space,project,api,dir,electron
    const search=p.getByRole('combobox');
    await search.fill(device+' scroll check');
    const results=p.locator('.goto-results');
-   await results.getByText(device+' scroll check 9',{exact:true}).waitFor();
+   await results.locator('[role=option][aria-setsize="'+(mobile?40:41)+'"]').first().waitFor();
+   assert.ok(await results.getByRole('option').count()<40);
    if(mobile)assert.equal(await results.evaluate(el=>getComputedStyle(el).scrollbarWidth),'none');
    await search.press('ArrowUp');
    await p.waitForFunction(()=>document.querySelector('.goto-results').scrollTop>0);
+   await results.getByText(device+' scroll check 9',{exact:true}).waitFor();
+   assert.ok(await search.evaluate(input=>{
+     const active=document.getElementById(input.getAttribute('aria-activedescendant'));
+     const list=active.closest('.goto-results').getBoundingClientRect(),row=active.getBoundingClientRect();
+     return active.getAttribute('aria-selected')==='true'&&row.top>=list.top-1&&row.bottom<=list.bottom+1;
+   }));
    await search.press('ArrowDown');
    await p.waitForFunction(()=>document.querySelector('.goto-results').scrollTop===0);
    await p.screenshot({path:path.join(dir,device+'-search.png'),animations:'disabled',scale:'css'});
@@ -407,13 +448,32 @@ module.exports=async function journeys({win,phone,space,project,api,dir,electron
        assert.ok(bounds.width>=44&&bounds.height>=44);
      }
    }
-   console.log(device,'Go To');
+   // Fold an ordinary card outside the initial viewport and leave it behind.
+   // Its neighbours may be recycled, but returning must retain the disclosure.
+   const middle=p.locator('[id="topic-'+scrollTopics[23].id+'"]');
+   await middle.scrollIntoViewIfNeeded();
+   await middle.locator('summary').first().click();
+   await middle.locator('details:not([open])').first().waitFor({state:'attached'});
+   await middle.evaluate(row=>row.parentElement.scrollTop=0);
+   await p.waitForFunction(id=>!document.getElementById('topic-'+id).firstElementChild,scrollTopics[24].id);
+   await middle.scrollIntoViewIfNeeded();
+   assert.equal(await middle.locator('details').first().evaluate(el=>el.open),false);
+   await card.scrollIntoViewIfNeeded();
+   console.log(device,'Go To and long board navigation');
    await card.locator('.topic-more').click();
    await p.getByRole('menuitem',{name:'重命名'}).click();
    const rename=p.getByRole('dialog');
    await rename.getByRole('textbox').fill(topic.title+' updated');
+   await interrupt(p,electron,mobile,'/v1/topics/'+topic.id,'','PATCH');
+   await rename.getByRole('textbox').click();
+   const nameY=(await rename.getByRole('textbox').boundingBox()).y;
+   await rename.getByRole('textbox').press('Enter');
+   await rename.getByRole('alert').waitFor();
+   assert.equal(await rename.getByRole('textbox').inputValue(),topic.title+' updated');
+   assert.ok(Math.abs((await rename.getByRole('textbox').boundingBox()).y-nameY)<1);
    await rename.getByRole('button',{name:'保存'}).click();
    await card.getByText(topic.title+' updated',{exact:true}).waitFor();
+   await p.waitForFunction(id=>document.getElementById('topic-'+id).querySelector('.topic-more')===document.activeElement,topic.id);
    await card.locator('.topic-more').click();
    await p.getByRole('menuitem',{name:'关联来源'}).click();
    const sources=p.getByRole('dialog');
@@ -476,13 +536,58 @@ module.exports=async function journeys({win,phone,space,project,api,dir,electron
    console.log(device,'archive restore focus and statistics');
    await card.locator('.execution-add').click();
    const form=p.locator('.space-editor');
-   await form.locator('textarea').fill('multi');
+   await form.locator('.task-destination').getByText(topic.title+' updated',{exact:true}).waitFor();
+   const taskDraft=form.locator('textarea'),originalSize=p.viewportSize();
+   const endOfDraft=()=>taskDraft.evaluate(el=>[el.clientWidth,el.selectionEnd,el.scrollHeight-el.clientHeight-el.scrollTop]);
+   if(mobile)await p.setViewportSize({width:320,height:568});
+   await taskDraft.fill(mobile?'Inspect the attachment list\n'.repeat(29)+'Final line':'multi');
+   await taskDraft.press('End');
+   const beforeFiles=await endOfDraft();
    const files=[1,2].map(n=>({name:'note-'+n+'.txt',mimeType:'text/plain',buffer:Buffer.from('note '+n)}));
-   await form.locator('input[type=file]').setInputFiles(files);
+   const extra=Array.from({length:6},(_,n)=>({...files[0],name:'Release notes '+n+'.md'}));
+   await form.locator('input[type=file]').setInputFiles([...files,...extra]);
+   await p.waitForFunction(()=>{
+     const tray=document.querySelector('.space-editor .topic-attachment-tray');
+     return tray.scrollWidth-tray.clientWidth-tray.scrollLeft<1;
+   });
+   if(mobile){
+     const [width,caret,remaining]=await endOfDraft();
+     assert.equal(width,beforeFiles[0]);
+     assert.equal(caret,beforeFiles[1]);
+     assert.ok(remaining<=2,'Attaching files keeps the last line in view on short screens');
+     await taskDraft.fill('multi');
+     await p.setViewportSize(originalSize);
+   }
+   const captions=form.locator('.attachment-name');
+   assert.deepEqual(await captions.allTextContents(),[...files,...extra].map(file=>file.name));
+   // Revision numbers must fit even when the shared prefix is clipped.
+   assert.ok(await captions.last().evaluate(el=>{
+     const text=el.lastElementChild.firstChild,index=text.textContent.indexOf('5');
+     const range=document.createRange();
+     range.setStart(text,index);range.setEnd(text,index+1);
+     return range.getBoundingClientRect().right<=el.getBoundingClientRect().right;
+   }));
+   if(mobile){
+     const remove=form.locator('.creation-attachment button').nth(4);
+     await remove.focus();
+     await remove.evaluate(button=>button.parentElement.scrollIntoView({inline:'start',block:'nearest',behavior:'instant'}));
+     await p.keyboard.press('Enter');
+     await p.waitForFunction(()=>document.querySelectorAll('.space-editor .creation-attachment').length===7);
+     assert.ok(await remove.evaluate(button=>{
+       const tray=button.closest('.topic-attachment-tray').getBoundingClientRect(),box=button.getBoundingClientRect();
+       return button===document.activeElement&&box.left>=tray.left&&box.right<=tray.right;
+     }),'Removing a file keeps keyboard focus inside the visible tray');
+     await form.locator('input[type=file]').setInputFiles(extra[2]);
+   }
+   const submitTask=form.locator('footer .settings-primary');
+   const taskPlacement=await submitTask.boundingBox();
+   assert.ok(taskPlacement.y+taskPlacement.height<=await p.evaluate(()=>innerHeight));
    await interrupt(p,electron,mobile,'/v1/attachments','note-2.txt');
-   await form.locator('footer .settings-primary').click();
+   await submitTask.click();
    await form.getByRole('alert').waitFor();
    assert.equal(await form.locator('textarea').inputValue(),'multi');
+   assert.equal(await form.locator('.creation-attachment').count(),8);
+   assert.ok(Math.abs((await submitTask.boundingBox()).y-taskPlacement.y)<1);
    await interrupt(p,electron,mobile,'/run','','POST');
    await form.locator('footer .settings-primary').click();
    const session=p.locator('.session-page'),composer=session.locator('textarea').first();
@@ -622,7 +727,7 @@ module.exports=async function journeys({win,phone,space,project,api,dir,electron
    await composer.fill('中文草稿');
    await composer.evaluate(input=>{
      input.dispatchEvent(new CompositionEvent('compositionstart',{bubbles:true}));
-     input.dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',isComposing:true,bubbles:true,cancelable:true}));
+     if(!input.dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',isComposing:true,bubbles:true,cancelable:true})))throw Error('The input method must receive Enter');
      input.dispatchEvent(new CompositionEvent('compositionend',{bubbles:true,data:'稿'}));
      input.dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',bubbles:true,cancelable:true}));
    });
@@ -677,17 +782,49 @@ module.exports=async function journeys({win,phone,space,project,api,dir,electron
    await interrupt(p,electron,mobile,'/reply');
    await session.locator('.chat-send').click();
    await session.getByText('上次发送结果待确认').waitFor();
+   if(mobile)assert.equal(await session.locator('.session-error').innerText(),labels.connectionFailed);
    assert.equal(await composer.inputValue(),'Review interrupted delivery');
    assert.ok(await session.locator('.chat-send').isDisabled());
    await session.getByRole('button',{name:'已核对记录'}).click();
+   await session.locator('.session-error').waitFor({state:'hidden'});
    await composer.fill('Follow up '+device);
-   await session.locator('.chat-send').click();
+   const send=session.locator('.chat-send'),sendBox=await send.boundingBox();
+   const releaseReply=await holdRequest(p,electron,mobile,'/reply');
+   await send.click();
+   try {
+     await session.locator('.chat-send[aria-busy=true] .spin').waitFor();
+     assert.ok(await send.isDisabled());
+     assert.deepEqual(await send.boundingBox(),sendBox,'The active send target stays in place');
+     await composer.fill('Next draft');
+     await session.locator('.session-scroll').focus();
+   } finally {await releaseReply()}
+   await session.locator('.chat-send[aria-busy=false]').waitFor();
+   assert.equal(await composer.inputValue(),'Next draft');
+   assert.ok(await session.locator('.session-scroll').evaluate(el=>el===document.activeElement),'Delivery must not move focus back to the composer');
+   await composer.fill('');
    await session.locator('.session-transcript').getByText('Follow up '+device,{exact:true}).first().waitFor();
    const taskId=execFileSync('sqlite3',[db,"SELECT id FROM tasks WHERE topic_id='"+topic.id+"'"]).toString().trim();
    const seed=(from,to)=>execFileSync('sqlite3',[db,`WITH RECURSIVE seq(i) AS (VALUES(${from}) UNION ALL SELECT i+1 FROM seq WHERE i<${to}) INSERT INTO events(task_id,kind,payload) SELECT '${taskId}','message.steered',json_object('prompt','Reading marker '||i) FROM seq`]);
    seed(1,95);
    const scroll=session.locator('.session-scroll');
    await session.getByText('Reading marker 95',{exact:true}).waitFor();
+   const bottom=()=>scroll.evaluate(el=>el.scrollHeight-el.scrollTop-el.clientHeight);
+   const layout=()=>p.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(()=>resolve()))));
+   const longDraft='Check the translations in the sidebar.\n'.repeat(18);
+   await scroll.evaluate(el=>el.scrollTop=el.scrollHeight);
+   await layout();
+   await composer.fill(longDraft);
+   await layout();
+   assert.ok(Math.abs(await bottom())<=2,'a growing composer hid the latest reply');
+   await composer.fill('');
+   await layout();
+   await scroll.evaluate(el=>el.scrollTop-=42);
+   await layout();
+   const lastRead=await scroll.evaluate(el=>el.scrollTop);
+   await composer.fill(longDraft);
+   await layout();
+   assert.ok(Math.abs(await scroll.evaluate(el=>el.scrollTop)-lastRead)<=2,'typing interrupted reading near the bottom');
+   await composer.fill('');
    const anchor=session.getByText('Reading marker 77',{exact:true});
    await anchor.evaluate(n=>n.scrollIntoView({block:'center'}));
    const offset=()=>anchor.evaluate(n=>n.getBoundingClientRect().top-n.closest('.session-scroll').getBoundingClientRect().top);
@@ -696,10 +833,32 @@ module.exports=async function journeys({win,phone,space,project,api,dir,electron
    await session.getByText('Reading marker 145',{exact:true}).waitFor();
    assert.ok(Math.abs(await offset()-before)<4,'append moved reading anchor: '+before+' -> '+await offset());
    const back=session.locator(mobile?'.mobile-session-heading > .session-back':'.session-toolbar > .session-back').first();
-   const sibling=await api('/v1/tasks',{topic_id:topic.id,title:'Second reading task',prompt:'hello'});
+   const report=['|Project|Locale|Revision|Tests|Started|Finished|Status|',
+     '|---|---|---|---:|---|---|---|',
+     '|North Coast|Français|51d0a9b|100|15:34|16:02|Complete|',
+     '', '```ts', 'const locale = "fr";', '```', '', '> ```txt', '> Rapport', '> ```'].join('\n');
+   const sibling=await api('/v1/tasks',{topic_id:topic.id,title:'Second reading task',prompt:report});
    await back.click();
    await session.waitFor({state:'hidden'});
    await p.locator('[data-board-task="'+sibling.id+'"]:visible').click();
+   const table=session.locator('.chat-user .message-table');
+   await table.waitFor();
+   assert.ok(await table.evaluate(el=>{
+     const cell=el.querySelector('td:nth-child(2)');
+     return cell.offsetHeight<60&&el.closest('.session-scroll').scrollWidth===el.closest('.session-scroll').clientWidth;
+   }),'Markdown cells wrap within a scrollable table, never the conversation');
+   if(mobile){
+     await table.press('ArrowRight',{delay:100});
+     await p.waitForFunction(()=>document.querySelector('.message-table')?.scrollLeft>0);
+   }
+   const copies=session.locator('.message-code-bar [data-copy-code]');
+   for(const copy of [copies.first(),copies.nth(1)]){
+     const size=await copy.boundingBox();
+     if(mobile)assert.ok(size.height>=44);
+     await copy.click();
+     await copy.filter({hasText:labels.copied}).waitFor();
+     assert.equal((await copy.boundingBox()).width,size.width);
+   }
    await back.click();
    await p.locator('[data-board-task="'+taskId+'"]:visible').click();
    await anchor.waitFor();
@@ -724,14 +883,123 @@ module.exports=async function journeys({win,phone,space,project,api,dir,electron
    await session.getByRole('heading',{name:prompt,exact:true}).waitFor();
    assert.equal(execFileSync('sqlite3',[db,"SELECT count(*) FROM topics WHERE title='"+prompt+"'"]).toString().trim(),'1');
    await session.locator('.session-transcript').getByText('Fixture completed',{exact:true}).first().waitFor();
-   await composer.fill('approve');await session.locator('.chat-send').click();
+   await back.click();
+   await session.waitFor({state:'hidden'});
+   const createdCard=p.locator('.execution-card').filter({has:p.locator('.execution-title').getByText(prompt,{exact:true})});
+   const direct=createdCard.locator('.execution-task[data-state=done] [data-direct]');
+   await direct.and(p.locator(':focus')).waitFor();
+   const firstId=await direct.getAttribute('data-board-task');
+   assert.equal(await createdCard.getByText(prompt,{exact:true}).evaluateAll(nodes=>nodes.filter(n=>n.getBoundingClientRect().width>1).length),1);
+   assert.equal(await createdCard.getByRole('button',{name:new RegExp(prompt)}).and(direct).count(),1);
+   const heading=createdCard.locator('summary.execution-heading');
+   await heading.press('Enter');
+   await p.keyboard.press('Tab');
+   assert.ok(!await direct.evaluate(button=>button===document.activeElement),'Tab entered a closing card');
+   await direct.waitFor({state:'hidden'});
+   await heading.press('Enter');
+   await direct.waitFor();
+   if(mobile)await p.route('**/v1/agents',route=>route.abort('failed'),{times:1});
+   await direct.press('Enter');
+   await session.getByRole('heading',{name:prompt,exact:true}).waitFor();
+   if(mobile){
+     await session.locator('.session-model-control .combined-agent-trigger').click();
+     const picker=p.locator('.combined-agent-panel');
+     await picker.getByRole('button',{name:labels.reloadAccessOptions}).waitFor();
+     await picker.getByText('fixture-worker',{exact:true}).waitFor();
+     assert.equal(await picker.getByText(labels.modelListUnavailable).count(),0);
+     await picker.getByRole('button',{name:labels.reloadAccessOptions}).click();
+     await picker.locator('.agent-access button[aria-pressed=true]').waitFor();
+     await p.keyboard.press('Escape');
+   }
+   await composer.fill('Check attachments');
+   // Exercise the shared paste path without writing to the machine's clipboard.
+   const shot=(await composer.screenshot({scale:'css'})).toString('base64');
+   const paste=await composer.evaluate((input,data)=>{
+     const clipboardData=new DataTransfer();
+     const image=new File([Uint8Array.from(atob(data),c=>c.charCodeAt(0))],'draft.png',{type:'image/png'});
+     clipboardData.items.add(image);
+     return input.dispatchEvent(new ClipboardEvent('paste',{bubbles:true,cancelable:true,clipboardData}));
+   },shot);
+   assert.equal(paste,false);
+   await p.waitForFunction(()=>document.querySelector('.session-attachment img')?.naturalWidth>0);
+   assert.equal(await composer.inputValue(),'Check attachments');
+   await session.locator('.session-attachment button').press('Enter');
+   await session.locator('.session-attach:focus').waitFor();
+   await session.locator('.session-compose input[type=file]').setInputFiles(files);
+   const uploads=[];
+   const trackUpload=request=>{
+     if(request.url().endsWith('/v1/attachments'))uploads.push(request.postDataJSON().name);
+   };
+   if(mobile)p.on('request',trackUpload);
+   await interrupt(p,electron,mobile,'/v1/attachments',files[1].name);
+   await send.click();
+   await session.locator('.session-error').waitFor();
+   assert.equal(await session.locator('.session-queue').count(),0);
+   await back.click();
+   await direct.and(p.locator(':focus')).waitFor();
+   await direct.press('Enter');
+   await session.locator('.session-attachment').nth(1).waitFor();
+   assert.equal(await composer.inputValue(),'Check attachments');
+   const finishUpload=await holdRequest(p,electron,mobile,'/reply');
+   try{
+     await send.click();
+     await session.locator('.chat-send[aria-busy=true]').waitFor();
+     await back.click();
+     await direct.and(p.locator(':focus')).waitFor();
+     await direct.press('Enter');
+     await session.locator('.chat-send[aria-busy=true]').waitFor();
+     assert.equal(await session.locator('.session-attachment').count(),2);
+     assert.equal(await session.locator('.session-queue').count(),0);
+     await composer.fill('approve');
+   }finally{await finishUpload()}
+   const sent=session.locator('.chat-user').filter({hasText:'Check attachments'});
+   await sent.locator('.chat-attachments').waitFor();
+   if(mobile){
+     p.off('request',trackUpload);
+     assert.deepEqual(uploads.sort(),[files[0].name,files[1].name,files[1].name],'only retry the failed upload');
+   }
+   assert.deepEqual(await sent.locator('.chat-attachments>span').allTextContents(),files.map(file=>file.name));
+   assert.doesNotMatch(await sent.innerText(),/Cala attachment:/);
+   await session.locator('.chat-send[aria-busy=false]').waitFor();
+   assert.equal(await composer.inputValue(),'approve');
+   assert.equal(await session.locator('.session-attachment,.session-queue').count(),0);
+   await session.locator('.session-send-actions > .chat-stop').waitFor({state:'hidden'});
+   await send.click();
    await session.locator('.session-request').waitFor();
+   await back.click();
+   await session.waitFor({state:'hidden'});
+   const approval=createdCard.locator('.execution-attention[data-board-task="'+firstId+'"]');
+   await approval.and(p.locator(':focus')).waitFor();
+   await approval.click();
+   await session.locator('.session-request:focus-within').waitFor();
    await session.getByRole('button',{name:'停止',exact:true}).click();
    await session.getByRole('button',{name:'继续执行',exact:true}).click();
    await session.getByRole('button',{name:'继续执行',exact:true}).waitFor({state:'detached'});
    await back.click();
-   console.log(device,'slow Topic submission, interrupt and resume');
-  }catch(error){failures.push(error);console.error(device,error.message)}
+   await session.waitFor({state:'hidden'});
+   const createdId=await createdCard.evaluate(el=>el.closest('[data-reading-id]').dataset.readingId);
+   const duplicate=await api('/v1/tasks',{topic_id:createdId,title:prompt,prompt:'Independent task with the same title'});
+   const rows=createdCard.locator('.execution-task-link');
+   await rows.nth(1).waitFor();
+   assert.equal(await createdCard.locator('[data-direct]').count(),0);
+   assert.deepEqual((await rows.evaluateAll(nodes=>nodes.map(el=>el.dataset.boardTask))).sort(),[firstId,duplicate.id].sort());
+   console.log(device,'slow Topic submission, direct request, interrupt, resume and two identical titles');
+   if(!mobile){
+     await rows.nth(1).press('Enter');
+     await session.getByRole('heading',{name:prompt,exact:true}).waitFor();
+     await p.keyboard.press('Meta+k');
+     const destination=device+' scroll check 39';
+     await search.fill(destination);
+     await results.locator('[aria-selected=true]').getByText(destination,{exact:true}).waitFor();
+     await search.press('Enter');
+     await session.waitFor({state:'hidden'});
+     await p.locator('.goto-located:focus').getByText(destination,{exact:true}).waitFor();
+     console.log(device,'Go To from a session keeps focus on the new destination');
+   }
+  }catch(error){
+    failures.push(error);console.error(device,error.message);
+    await p.screenshot({path:path.join(dir,device+'-failure.png'),scale:'css'}).catch(()=>{});
+  }
  }
  if(failures.length)throw new AggregateError(failures,'Workspace journeys failed');
 };

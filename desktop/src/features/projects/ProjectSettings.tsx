@@ -1,11 +1,13 @@
 import {uiText} from '../../i18n';
+import {workspaceError} from '../../api/workspace';
 import React,{useEffect,useId,useRef,useState} from 'react';
 import {Tabs} from '@base-ui/react/tabs';
 import {Switch} from '@base-ui/react/switch';
-import {Check,Laptop,LoaderCircle,RefreshCw} from 'lucide-react';
+import {Laptop,LoaderCircle,RefreshCw} from 'lucide-react';
 import {accountApi,connections,type Account} from '../../api/accounts';
 import {ConnectionIcon} from '../settings/ConnectionIcon';
 import type {Appearance} from '../../useAppearance';
+import {SubmitButton} from '../../ui/SubmitButton';
 import {ChoicePicker} from '../../ui/ChoicePicker';
 import {AgentPicker,type AgentSelection,type WorkspaceApi} from '../topics/AgentPicker';
 
@@ -26,7 +28,7 @@ export function ProjectSettings({project,api,appearance,hostId='',deviceName,onS
   useEffect(()=>setTab(initialTab),[initialTab]);
   const [agent,setAgent]=useState(()=>choice(project.default_agent,project.default_model,project.default_provider_id));
   const [fallback,setFallback]=useState<{account:string|null;auto_switch:boolean}>();
-  useEffect(()=>{let active=true;setFallback(undefined);api<{account:string|null;auto_switch:boolean}>('projectAccount',{hostId,id:project.id}).then(v=>{if(active)setFallback(v)}).catch(e=>{if(active)setError(String(e))});return()=>{active=false}},[api,hostId,project.id]);
+  useEffect(()=>{let active=true;setFallback(undefined);api<{account:string|null;auto_switch:boolean}>('projectAccount',{hostId,id:project.id}).then(v=>{if(active)setFallback(v)}).catch(e=>{if(active)setError(workspaceError(e))});return()=>{active=false}},[api,hostId,project.id]);
   const [commander,setCommander]=useState<Commander|null>();
   const [commanderChoice,setCommanderChoice]=useState(()=>choice('agy'));
   const [commanderError,setCommanderError]=useState('');
@@ -42,7 +44,7 @@ export function ProjectSettings({project,api,appearance,hostId='',deviceName,onS
   useEffect(()=>{
     let current=true;
     setCommander(undefined);setDestinations(undefined);setCommanderError('');setMessageError('');setError('');setSaved(false);setNotice('');
-    api<Commander|null>('orchestrator',{id:project.id,hostId}).then(value=>{if(current){setCommander(value);savedCommander.current=value;setCommanderChoice(choice(value?.agent||'agy',value?.model))}}).catch(e=>{if(current)setCommanderError(String(e))});
+    api<Commander|null>('orchestrator',{id:project.id,hostId}).then(value=>{if(current){setCommander(value);savedCommander.current=value;setCommanderChoice(choice(value?.agent||'agy',value?.model))}}).catch(e=>{if(current)setCommanderError(workspaceError(e))});
     const catalog=hostId?Promise.all([accountApi<Account[]>('accounts'),accountApi<Account[]>('slackAccounts')]).then(([feishu,slack])=>({feishu,slack})):connections();
     const bindings=hostId?accountApi<Binding[]>('remoteChannels',{executor:hostId,project:project.id}):Promise.all([
       accountApi<{bindings:Binding[]}>('feishuBindings'),accountApi<{bindings:Binding[]}>('slackBindings'),accountApi<(Binding&{owner:string})[]>('externalChannels',{project:project.id})
@@ -50,7 +52,7 @@ export function ProjectSettings({project,api,appearance,hostId='',deviceName,onS
     Promise.all([catalog,bindings]).then(([list,rows])=>{if(current){
       const destination=(platform:Platform)=>{const binding=rows.find(b=>b.platform===platform&&b.project_id===project.id&&b.kind==='chat');return {account:binding?.account||'',target:binding?.target||''}};
       const loaded={feishu:destination('feishu'),slack:destination('slack')};setDestinations(loaded);savedDestinations.current=loaded;setAccounts(list);
-    }}).catch(e=>{if(current)setMessageError(String(e))});
+    }}).catch(e=>{if(current)setMessageError(workspaceError(e))});
     return()=>{current=false};
   },[project.id,hostId,retry]);
   const edit=()=>{setSaved(false);setError('');setNotice('')};
@@ -72,11 +74,18 @@ export function ProjectSettings({project,api,appearance,hostId='',deviceName,onS
         }
       }
       await onSaved?.();setSaved(true);
-    }catch(e){setError(String(e))}finally{setSaving(false)}
+    }catch(e){setError(workspaceError(e))}finally{setSaving(false)}
   }
   return <div className="project-settings-page" aria-labelledby={id+'-title'}>
     <header className="project-settings-heading"><h1 id={id+'-title'}>{project.name}</h1></header>
-    <Tabs.Root className="project-settings-tab-content" value={tab} onValueChange={value=>setTab(String(value))}><Tabs.List className="project-settings-tabs" aria-label={uiText('projectSettings')}><Tabs.Tab value="general">{uiText('general')}</Tabs.Tab>{radar&&<Tabs.Tab value="radar">{uiText('radarLabel')}</Tabs.Tab>}<Tabs.Tab value="agent">{uiText('execution')}</Tabs.Tab><Tabs.Tab value="messages">{uiText('channels')}</Tabs.Tab></Tabs.List>
+    <Tabs.Root className="project-settings-tab-content" value={tab} onValueChange={value=>setTab(String(value))}>
+      <Tabs.List className="project-settings-tabs" aria-label={uiText('projectSettings')}>
+        <Tabs.Tab value="general">{uiText('general')}</Tabs.Tab>
+        {radar&&<Tabs.Tab value="radar">{uiText('radarLabel')}</Tabs.Tab>}
+        <Tabs.Tab value="agent">{uiText('execution')}</Tabs.Tab>
+        <Tabs.Tab value="messages">{uiText('channels')}</Tabs.Tab>
+        <Tabs.Indicator className="project-tab-indicator"/>
+      </Tabs.List>
     <form id={id+'-form'} onSubmit={save} hidden={tab==='radar'}>
     <Tabs.Panel value="general">
     <section className="project-settings-section" aria-labelledby={id+'-repository'}>
@@ -87,12 +96,12 @@ export function ProjectSettings({project,api,appearance,hostId='',deviceName,onS
     </Tabs.Panel><Tabs.Panel value="agent">
 
     <section className="project-settings-section">
-      <AgentPicker label={uiText('defaultAgent')} value={agent} onChange={value=>{setAgent(value);edit()}} api={api} hostId={hostId} hideAccess disabled={saving}/>
+      <AgentPicker label={uiText('defaultAgent')} value={agent} onChange={value=>{setAgent(value);edit()}} api={api} hostId={hostId} disabled={saving}/>
     </section>
     {agent.agent==='codex'&&(!agent.provider_id||agent.provider_id==='native-codex'||agent.provider_id.startsWith('account-'))&&<section className="project-settings-section"><label className="project-settings-toggle"><span>{uiText('codexAccountFallback')}</span><Switch.Root className="topic-switch" checked={fallback?.auto_switch||false} disabled={!fallback||saving} onCheckedChange={auto_switch=>{setFallback(v=>v?{...v,auto_switch}:v);edit()}}><Switch.Thumb/></Switch.Root></label></section>}
     <section className="project-settings-section project-commander-section">
       <label className="project-settings-toggle"><span>{appearance.t('commanderRole')}</span><Switch.Root className="topic-switch" name="commander" aria-controls={id+'-commander'} checked={!!commander} disabled={saving||commander===undefined} onCheckedChange={checked=>{setCommander(checked?{agent:commanderChoice.agent,model:commanderChoice.model}:null);edit()}}><Switch.Thumb/></Switch.Root></label>
-      {commander&&<div id={id+'-commander'}><AgentPicker label={appearance.t('commanderAgent')} chooseProvider={false} value={commanderChoice} onChange={value=>{setCommanderChoice(value);edit()}} api={api} hostId={hostId} hideAccess disabled={saving}/></div>}
+      {commander&&<div id={id+'-commander'}><AgentPicker label={appearance.t('commanderAgent')} chooseProvider={false} value={commanderChoice} onChange={value=>{setCommanderChoice(value);edit()}} api={api} hostId={hostId} disabled={saving}/></div>}
       {commander===undefined&&!commanderError&&<span className="project-settings-loading" role="status"><LoaderCircle size={15} className="spin"/>{uiText('loading')}</span>}
       {commanderError&&<div className="project-settings-load-error" role="alert"><span>{appearance.t('commanderLoadError')}</span><button type="button" title={commanderError} onClick={()=>setRetry(x=>x+1)}><RefreshCw size={15}/>{uiText('retry')}</button></div>}
     </section>
@@ -115,6 +124,8 @@ export function ProjectSettings({project,api,appearance,hostId='',deviceName,onS
     </Tabs.Panel></form>{radar&&<Tabs.Panel value="radar" className="project-radar-panel">{radar}</Tabs.Panel>}</Tabs.Root>
     {tab!=='radar'&&notice&&<p className="project-settings-notice" role="status">{notice}</p>}
     {tab!=='radar'&&error&&<p className="project-settings-error" role="alert">{error}</p>}
-    {tab!=='radar'&&<footer className="project-settings-footer"><span role="status">{saved&&<><Check size={16}/>{uiText('saved')}</>}</span><button className="settings-primary" type="submit" form={id+'-form'} disabled={saving}>{saving&&<LoaderCircle size={16} className="spin"/>}{uiText('save')}</button></footer>}
+    {tab!=='radar'&&<footer className="project-settings-footer">
+      <SubmitButton form={id+'-form'} busy={saving} saved={saved}>{uiText('save')}</SubmitButton>
+    </footer>}
   </div>;
 }

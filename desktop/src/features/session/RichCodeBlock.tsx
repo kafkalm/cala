@@ -8,10 +8,34 @@ type Runtime={render:(id:string,source:string,dark:boolean)=>Promise<string>};
 let runtime:Runtime|undefined;
 // The bundled application has no sibling scripts. Initialize only for diagrams.
 function loadMermaid(){return runtime??=(window as unknown as {CalaMermaidLoader:()=>Runtime}).CalaMermaidLoader()}
+// Fenced code and code nested in Markdown quotes share the same button lifecycle.
+const resets=new WeakMap<HTMLButtonElement,number>();
+export async function copyCode(button:HTMLButtonElement,source:string){
+ if(button.ariaBusy==='true')return;
+ window.clearTimeout(resets.get(button));
+ button.ariaBusy='true';
+ let result:'copied'|'copyFailed';
+ try{await navigator.clipboard.writeText(source);result='copied'}
+ catch{result='copyFailed'}
+ const label=button.querySelector('span')!;
+ label.textContent=uiText(result);
+ button.dataset.copyCode=result;
+ button.ariaBusy='false';
+ resets.set(button,window.setTimeout(()=>{
+   label.textContent=uiText('copy');
+   button.dataset.copyCode='';
+ },2000));
+}
 function CodeFrame({source,language,error}:{source:string;language:string;error?:string}){
- const [feedback,setFeedback]=useState('');
- useEffect(()=>{if(!feedback)return;const timer=setTimeout(()=>setFeedback(''),2000);return()=>clearTimeout(timer)},[feedback]);
- return <div className="message-code rich-code"><div className="message-code-bar"><span>{language||'text'}{error&&` · ${uiText('unableToRender')}`}</span><div><button type="button" data-copy-code onClick={async()=>{try{await navigator.clipboard.writeText(source);setFeedback(uiText('copied'))}catch{setFeedback(uiText('copyFailed'))}}}>{uiText('copy')}</button></div><span role="status" className="code-copy-status">{feedback}</span></div><pre tabIndex={0}><code dangerouslySetInnerHTML={{__html:highlightCode(source,language)}}/></pre></div>
+ const title=(language||'text')+(error?' · '+uiText('unableToRender'):'');
+ return <div className="message-code rich-code">
+   <div className="message-code-bar">
+     <span title={title}>{title}</span>
+     <button type="button" data-copy-code="" data-success={uiText('copied')} data-failure={uiText('copyFailed')}
+       aria-live="polite" onClick={e=>void copyCode(e.currentTarget,source)}><span>{uiText('copy')}</span></button>
+   </div>
+   <pre tabIndex={0}><code dangerouslySetInnerHTML={{__html:highlightCode(source,language)}}/></pre>
+ </div>
 }
 function Diagram({source}:{source:string;}){
  const ref=useRef<HTMLDivElement>(null),id=useId().replace(/[^a-zA-Z0-9]/g,''),[svg,setSvg]=useState(''),[error,setError]=useState(''),[dark,setDark]=useState(false);

@@ -23,8 +23,8 @@
   --text-main:var(--ios-label);
   --wordmark:var(--text-main);
   --status-purple:var(--ios-blue);
-  --text-secondary:var(--ios-secondary);
-  --text-muted:var(--ios-tertiary);
+  --text-secondary:color-mix(in srgb,var(--ios-secondary) 62%,var(--text-main));
+  --text-muted:color-mix(in srgb,var(--ios-tertiary) 48%,var(--text-main));
   --text-danger:color-mix(in srgb,var(--ios-red) 64%,var(--text-main));
   --seam:var(--ios-separator);
   --selected:var(--ios-fill);
@@ -120,7 +120,10 @@
   .session-page:has(.session-request) {
     --qt-accent-ring:color-mix(in srgb,var(--text-main) 20%,transparent);
   }
-  .session-page:has(.session-request) .chat-send:enabled,
+  .session-page:has(.session-request) .chat-send:is(:enabled,[aria-busy=true]) {
+    background-color:color-mix(in srgb,var(--text-main) 16%,var(--card));color:var(--text-main);
+  }
+  .chat-send:disabled:not([aria-busy=true]) > svg {opacity:.58}
   .mobile-tools-toggle[aria-pressed=true] {
     background-color:var(--selected);color:var(--text-main);box-shadow:none;border-color:transparent;
   }
@@ -163,7 +166,7 @@
       }
     }
   }
-  :is(.session-request .chat-review-actions button,.chat-send,.chat-run,.markdown-review-primary,.settings-primary,.radar-primary):disabled {
+  :is(.session-request .chat-review-actions button,.chat-send,.chat-run,.markdown-review-primary,.settings-primary,.radar-primary):disabled:not([aria-busy=true]) {
     background-color:var(--selected);color:var(--text-secondary);box-shadow:none;
   }
   :is(.session-request .chat-review-actions button,.chat-send,.chat-run,.markdown-review-primary,.settings-primary,.radar-primary):enabled:active {
@@ -179,11 +182,10 @@
     &>svg:first-of-type {color:var(--ios-orange)}
   }
   .mobile-stages {background:var(--ios-fill);box-shadow:none;border-color:transparent}
-  .mobile-stages button[aria-pressed=true] {
-    color:var(--text-main);background:light-dark(var(--card),var(--ios-surface));
+  .mobile-stages::before {
+    background:light-dark(var(--card),var(--ios-surface));
     box-shadow:0 1px 4px var(--frame-shadow);
   }
-  .mobile-stages button[aria-pressed=true] span {background:var(--selected)}
   .connection-retry {background:var(--action-fill)}
   .connection-symbol {color:var(--action-fill);background:var(--mobile-action)}
   .connection-brand,.connection-panel p {color:var(--text-secondary)}

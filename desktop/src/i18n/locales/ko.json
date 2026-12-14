@@ -594,6 +594,7 @@
   "queueAfterThisTurn": "대기열 · 이번 턴 이후",
   "expectedAnAbsolutePath": "절대 경로가 필요합니다",
   "enterAnAbsolutePath": "절대 경로 입력",
+  "useExistingDirectory": "기존 폴더를 지정하세요",
   "fetchBeforeCreatingWorktrees": "워크트리 생성 전 가져오기",
   "worktreeRoot": "워크트리 루트",
   "finishSystemSetup": "시스템 창에서 작업을 완료한 후 다시 확인하세요.",

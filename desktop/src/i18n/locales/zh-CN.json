@@ -594,6 +594,7 @@
   "queueAfterThisTurn": "排队 · 等待本轮结束",
   "expectedAnAbsolutePath": "请输入绝对路径",
   "enterAnAbsolutePath": "请输入绝对路径",
+  "useExistingDirectory": "请输入已有文件夹的路径",
   "fetchBeforeCreatingWorktrees": "创建前 Fetch",
   "worktreeRoot": "Worktree 根目录",
   "finishSystemSetup": "请在系统窗口完成操作，然后重新检测。",
