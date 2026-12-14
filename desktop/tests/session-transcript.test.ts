@@ -3,6 +3,22 @@ import assert from 'node:assert/strict';
 import {approvalActions,responseReceipt,transcript,type SessionEvent} from '../src/features/session/transcript.ts';
 const task={id:'task',topic_id:'topic',title:'Fix login',prompt:'Fix login',status:'running',session:{agent:'codex'}};
 const events=(frames:any[]):SessionEvent[]=>frames.map((payload,id)=>({id,task_id:'task',kind:'agent.frame',payload}));
+test('only trailing Core attachment references become filenames in user messages',()=>{
+ const first='/Cala data/attachments/'+'a'.repeat(64)+'/简报 [1].txt';
+ const second='D:\\data\\attachments\\'+'b'.repeat(64)+'\\final #2.pdf';
+ const text='Review this example:\nCala attachment: '+first+'\nend of example';
+ const prompt=text+'\nCala attachment: '+first+'\nCala attachment: '+second;
+ const files=[{path:first,name:'简报 [1].txt'},{path:second,name:'final #2.pdf'}];
+ for(const kind of ['started','message.steered','fallback']){
+   const [row]=transcript(kind==='fallback'?[]:[{id:1,kind,task_id:task.id,payload:{prompt}}],{...task,prompt});
+   assert.equal(row.text,text);
+   assert.deepEqual(row.attachments,files);
+ }
+ const literal='Example\nCala attachment: /data/attachments/hash/report.md';
+ assert.equal(transcript([],{...task,prompt:literal})[0].text,literal);
+ const [_,answer]=transcript(events([{method:'item/completed',params:{item:{type:'agentMessage',text:prompt}}}]),task);
+ assert.equal(answer.text,prompt);
+});
 test('approval keeps an exit when Stop or an explicit refusal is missing',()=>{
  const request={kind:'approval' as const,detail:{},actions:['accept','decline','cancel'].map(id=>({id,label:id}))};
  assert.deepEqual(approvalActions(request,true).map(a=>a.id),['accept','decline']);

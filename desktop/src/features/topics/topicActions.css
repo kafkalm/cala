@@ -8,8 +8,8 @@
 [data-mobile=false] .board-context button {min-height:32px;border-radius:8px}
 .board-viewport .board-context button:focus-visible {outline-offset:-2px}
 [data-mobile=false] .board-context h1 {overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
-.board-context button.board-context-menu {color:var(--text-secondary);background:transparent;border:0;box-shadow:none}
-.board-context button.board-context-menu:is(:hover,[data-popup-open]) {background:var(--selected);color:var(--text-main)}
+.board-context .board-context-menu {color:var(--text-secondary);background:transparent;border:0;box-shadow:none}
+.board-context .board-context-menu:is(:hover,[data-popup-open]) {background:var(--selected);color:var(--text-main)}
 .board-context>.board-new-topic{height:32px;display:inline-flex;align-items:center;gap:6px;flex:none;white-space:nowrap;padding-inline:9px 11px;font-size:var(--type-control);font-weight:550}
 .board-context>.board-new-topic+.board-overflow-trigger{margin-inline-start:-6px}
 .board-context .board-context-menu {
@@ -38,3 +38,32 @@
 
 .archive-date{font-size:11px;color:var(--text-secondary);white-space:nowrap;font-variant-numeric:tabular-nums}
 @media(max-width:600px){.archive-topic-row{flex-wrap:wrap}.archive-date{order:4;width:100%;padding-left:25px}}
+
+.stage-cards .archive-receipt {
+  flex-wrap:nowrap;gap:6px;padding:12px 8px 12px 14px;
+  border:1px solid var(--seam);border-radius:var(--topic-radius);
+  background:var(--card);box-shadow:0 1px 3px rgb(27 42 56 / 5%);
+}
+.archive-receipt-copy {
+  flex:1;min-width:0;display:grid;gap:4px;overflow-wrap:anywhere;
+  font-size:var(--type-meta);line-height:var(--leading-meta);color:var(--text-secondary);
+  strong {
+    font-size:var(--type-body);line-height:var(--leading-body);font-weight:550;color:var(--text-main);
+    display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;user-select:text;
+  }
+  [role=alert] {color:var(--status-amber)}
+}
+.archive-receipt .archive-dismiss {
+  flex:none;width:32px;height:32px;display:grid;place-items:center;border-radius:8px;color:var(--text-secondary);
+}
+.archive-dismiss:focus-visible {outline:2px solid var(--action-focus);outline-offset:-2px}
+.archive-undo {position:relative;white-space:nowrap;flex:none}
+:is(.archive-undo,.archive-restore)[aria-busy=true] {cursor:progress}
+.archive-undo[aria-busy=true] span {opacity:0}
+.archive-undo .spin {position:absolute}
+@media(hover:hover){.archive-dismiss:hover{background:var(--selected);color:var(--text-main)}}
+@media(pointer:coarse){
+  .stage-cards .archive-receipt {padding-right:4px;gap:4px}
+  .archive-receipt .archive-dismiss {width:44px;height:44px}
+  .agent-picker-menu.base-popup button[role=menuitem] {min-height:44px}
+}

@@ -594,6 +594,7 @@
   "queueAfterThisTurn": "キュー · ターン終了後",
   "expectedAnAbsolutePath": "絶対パスが必要です",
   "enterAnAbsolutePath": "絶対パスを入力",
+  "useExistingDirectory": "既存のフォルダを指定してください",
   "fetchBeforeCreatingWorktrees": "作業ツリー作成前にフェッチ",
   "worktreeRoot": "作業ツリーのルート",
   "finishSystemSetup": "システムのウィンドウで操作を完了し、再確認してください。",

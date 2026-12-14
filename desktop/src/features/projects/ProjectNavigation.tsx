@@ -12,6 +12,7 @@ import {ProjectMoveMenu, type MenuTarget} from './ProjectMoveMenu';
 import {BrandThemeToggle} from '../../ui/BrandThemeToggle';
 import {CalaWordmark} from '../../ui/CalaWordmark';
 import {SidebarSettings} from '../../ui/SidebarSettings';
+import {useSelectionMotion} from '../../ui/useSelectionMotion';
 
 interface Props {
   spaceId:string;
@@ -64,6 +65,13 @@ export function ProjectNavigation({ openUserSettings,openProjectSettings,openPro
     const project=projectsById.get(id);
     return organization.styles[id]?.icon || (project && 'icon' in project ? project.icon : id === 'INSPIRATION' ? '💡' : '📁');
   }
+  function focusProject(project:string){
+    requestAnimationFrame(()=>{
+      const row=scopes.current?.querySelector<HTMLButtonElement>('[data-project-nav="'+CSS.escape(project)+'"]');
+      row?.scrollIntoView({block:'nearest'});
+      row?.focus({preventScroll:true});
+    });
+  }
   function moveProject(project: string, destination: string, newGroup?: Group, undo = false) {
     const previous = groupOf(project);
     setMenu(null);
@@ -71,10 +79,7 @@ export function ProjectNavigation({ openUserSettings,openProjectSettings,openPro
     const groups = newGroup ? [...organization.groups, newGroup] : organization.groups;
     save({groups, styles:{...organization.styles, [project]:{icon:iconOf(project), group:destination}}});
     if (destination) setOpenGroups(open => ({...open, [destination]:true}));
-    requestAnimationFrame(()=>{
-      const rows=document.querySelectorAll<HTMLButtonElement>('[data-project-nav="'+CSS.escape(project)+'"]');
-      Array.from(rows).find(row=>row.getClientRects().length)?.focus();
-    });
+    focusProject(project);
     const group = groups.find(g => g.id === destination);
     const message = group ? t('movedToGroup', {name:group.name}) : t('movedOut');
     setNotice(undo ? null : {project, previous, message});
@@ -107,6 +112,7 @@ export function ProjectNavigation({ openUserSettings,openProjectSettings,openPro
     {creatingProject && <ProjectSetup appearance={appearance} onCreate={async project => {
       const id=await addProject(project);
       selectScope(id || project.id);
+      focusProject(id || project.id);
     }} close={() => setCreatingProject(false)} />}
     {menu && <ProjectMoveMenu key={menu.project} target={menu} groups={organization.groups}
       radar={openProjectRadar?()=>{openProjectRadar(menu.project);setMenu(null)}:undefined} settings={() => {openProjectSettings(menu.project); setMenu(null);}} current={groupOf(menu.project)} t={t} close={() => setMenu(null)}
@@ -123,6 +129,7 @@ export function ProjectNavigation({ openUserSettings,openProjectSettings,openPro
     </div>}
   </>;
   const showingBoard = activeView === 'KANBAN' || activeView === 'ARCHIVED';
+  const scopes=useSelectionMotion<HTMLElement>(showingBoard?activeScope:'','.project-row:is([aria-current=page],[data-current])');
   const toggleLabel = t(iconRail ? 'expandNavigation' : 'collapseNavigation');
   function selectScope(id: string) {
     setActiveScope(id);
@@ -177,7 +184,7 @@ export function ProjectNavigation({ openUserSettings,openProjectSettings,openPro
       </button>
     </div>
     {spaceNavigation}
-    <nav id="project-scopes" aria-label={t('projects')}>
+    <nav id="project-scopes" ref={scopes} aria-label={t('projects')}>
       <button type="button" className="project-row" aria-current={showingBoard && activeScope === 'ALL' ? 'page' : undefined}
         aria-label={iconRail ? t('allProjects') : undefined} title={t('allProjects')} onClick={() => selectScope('ALL')}>
         <span className="project-symbol" aria-hidden="true"><LayoutGrid size={16}/></span>

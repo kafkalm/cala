@@ -1,4 +1,5 @@
 import {uiText} from '../../i18n';
+import {workspaceError} from '../../api/workspace';
 import {useAgentOperations} from '../../ui/useAgentOperations';
 import {AgentComponentGroup,hasComponentGroup} from '../../ui/AgentComponentGroup';
 import {type AgentInstallation as Installation,AgentUpdate,AgentInstall,installDescription} from '../../ui/InstallInfo';
@@ -34,7 +35,7 @@ function DeviceModels({api,hostId,markDirty}:{api:WorkspaceApi;hostId:string;mar
  const usage=useProviderUsage(api,hostId);
  const markApiDirty=useCallback((value:boolean)=>markDirty('api-source',value),[markDirty]);
  const refresh=useCallback(()=>setRevision(v=>v+1),[]);
- useEffect(()=>{let active=true;setLoading(true);setError('');Promise.all([api<{agents:Installation[]}>('agentInstallations',{hostId}),api<{providers:ModelProvider[]}>('providers',{hostId}),Promise.all(Object.keys(names).map(async agent=>{const r=await api<{selection:Selection|null}>('agentDefault',{hostId,agent});return [agent,r.selection] as const}))]).then(([a,p,d])=>{if(active){setAgents(a.agents);setProviders(p.providers);setDefaults(Object.fromEntries(d))}}).catch(e=>{if(active)setError(String(e))}).finally(()=>{if(active)setLoading(false)});return()=>{active=false}},[api,hostId,revision]);
+ useEffect(()=>{let active=true;setLoading(true);setError('');Promise.all([api<{agents:Installation[]}>('agentInstallations',{hostId}),api<{providers:ModelProvider[]}>('providers',{hostId}),Promise.all(Object.keys(names).map(async agent=>{const r=await api<{selection:Selection|null}>('agentDefault',{hostId,agent});return [agent,r.selection] as const}))]).then(([a,p,d])=>{if(active){setAgents(a.agents);setProviders(p.providers);setDefaults(Object.fromEntries(d))}}).catch(e=>{if(active)setError(workspaceError(e))}).finally(()=>{if(active)setLoading(false)});return()=>{active=false}},[api,hostId,revision]);
  const componentGroup=(a:Installation)=>hasComponentGroup(a)?<AgentComponentGroup api={api} hostId={hostId} agent={a} revision={revision} agentName={names[a.id]||a.id} button="settings-button" onAction={(id,update)=>void install(a.id,update,id)}>
    <span>{uiText('versionsInstallation')}</span>
  </AgentComponentGroup>:null;
@@ -62,21 +63,21 @@ function AgentRow({installation:a,components,revision,update,selection,api,hostI
  async function chooseSource(id:string){
   const previous=draft;change({...draft,provider_id:id,model:undefined,reasoning_effort:undefined});
   if(!previous.model)return;
-  setBusy(true);setError('');try{const catalog=await api<{models:{id:string;reasoning_efforts?:string[]}[]}>('models',{hostId,agent:a.id,provider_id:id});const same=catalog.models.find(m=>m.id===previous.model);if(same)setDraft({...previous,provider_id:id,reasoning_effort:same.reasoning_efforts?.includes(previous.reasoning_effort||'')?previous.reasoning_effort:undefined})}catch(e){setError(String(e))}finally{setBusy(false)}
+  setBusy(true);setError('');try{const catalog=await api<{models:{id:string;reasoning_efforts?:string[]}[]}>('models',{hostId,agent:a.id,provider_id:id});const same=catalog.models.find(m=>m.id===previous.model);if(same)setDraft({...previous,provider_id:id,reasoning_effort:same.reasoning_efforts?.includes(previous.reasoning_effort||'')?previous.reasoning_effort:undefined})}catch(e){setError(workspaceError(e))}finally{setBusy(false)}
  }
- async function save(e:React.FormEvent){e.preventDefault();setBusy(true);setError('');try{const {agent,...s}=draft;const own=s.provider_id?.startsWith('native-')&&!s.model;const r=await api<{selection:Selection|null}>(own?'resetAgentDefault':'saveAgentDefault',{hostId,agent,...s});setDraft({agent:a.id,...(r.selection||{provider_id:native})});onSaved(r.selection);setNotice(uiText('saved'))}catch(e){setError(String(e))}finally{setBusy(false)}}
+ async function save(e:React.FormEvent){e.preventDefault();setBusy(true);setError('');try{const {agent,...s}=draft;const own=s.provider_id?.startsWith('native-')&&!s.model;const r=await api<{selection:Selection|null}>(own?'resetAgentDefault':'saveAgentDefault',{hostId,agent,...s});setDraft({agent:a.id,...(r.selection||{provider_id:native})});onSaved(r.selection);setNotice(uiText('saved'))}catch(e){setError(workspaceError(e))}finally{setBusy(false)}}
  return <form className="am-agent" data-expanded={expanded} aria-label={names[a.id]} onSubmit={save}><div className="am-agent-grid"><button type="button" className="am-agent-name" aria-expanded={expanded} onClick={()=>setExpanded(v=>!v)}><AgentIcon agent={a.id} size={24}/><strong>{names[a.id]}</strong>{expanded?<ChevronDown size={14}/>:<ChevronRight size={14}/>}</button><ChoicePicker label={uiText('modelSource')} hideLabel value={draft.provider_id||native} disabled={busy} onChange={id=>void chooseSource(id)} items={[...(native.startsWith('native-')?[{value:native,label:uiText('cLIConfiguration')}]:[]),...sources.map(p=>({value:p.id,label:p.native_agent?p.name+uiText('plan'):p.name}))]} action={{label:uiText('manageSources'),onClick:manage}}/>
- <div className="am-model"><AgentPicker value={draft} onChange={change} {...{api,hostId}} agents={[a.id]} label={uiText('defaultModel')} hideAccess chooseProvider={false} disabled={busy}/></div></div>
+ <div className="am-model"><AgentPicker value={draft} onChange={change} {...{api,hostId}} agents={[a.id]} label={uiText('defaultModel')} chooseProvider={false} disabled={busy}/></div></div>
  <div className="am-version-status">{components||<AgentUpdate api={api} hostId={hostId} revision={revision} agent={a} className="settings-button" onUpdate={update}/>}</div>
  {a.operation?.error&&<p className="settings-error" role="alert">{a.operation.error}</p>}
- {expanded&&<div className="am-agent-details"><div className="am-detail-line"><span className="am-muted">{a.version||'—'}</span><code title={a.path}>{a.path}</code></div><label className="settings-field">{uiText('executablePath')}<input name="executable" spellCheck={false} value={path} onChange={e=>setPath(e.target.value)}/></label>{path!==savedPath&&<button type="button" className="settings-button" onClick={async()=>{setBusy(true);setError('');try{await api('agentExecutable',{hostId,agent:a.id,path});setSavedPath(path);setNotice(uiText('pathSavedDetectAgainToRefresh'))}catch(e){setError(String(e))}finally{setBusy(false)}}}>{uiText('savePath')}</button>}<footer><button type="button" className="settings-button settings-cancel" onClick={()=>{setDraft(saved);setPath(savedPath);setExpanded(false);setError('')}}>{uiText('cancelEdit')}</button><button type="submit" className="settings-button settings-primary" disabled={busy}>{uiText('saveDefault')}</button></footer></div>}
+ {expanded&&<div className="am-agent-details"><div className="am-detail-line"><span className="am-muted">{a.version||'—'}</span><code title={a.path}>{a.path}</code></div><label className="settings-field">{uiText('executablePath')}<input name="executable" spellCheck={false} value={path} onChange={e=>setPath(e.target.value)}/></label>{path!==savedPath&&<button type="button" className="settings-button" onClick={async()=>{setBusy(true);setError('');try{await api('agentExecutable',{hostId,agent:a.id,path});setSavedPath(path);setNotice(uiText('pathSavedDetectAgainToRefresh'))}catch(e){setError(workspaceError(e))}finally{setBusy(false)}}}>{uiText('savePath')}</button>}<footer><button type="button" className="settings-button settings-cancel" onClick={()=>{setDraft(saved);setPath(savedPath);setExpanded(false);setError('')}}>{uiText('cancelEdit')}</button><button type="submit" className="settings-button settings-primary" disabled={busy}>{uiText('saveDefault')}</button></footer></div>}
  {error&&<p className="settings-error" role="alert">{error}</p>}{notice&&<span className="am-state" role="status">{notice}</span>}
  </form>;
 }
 function InstallRow({agent:a,components,api,hostId,install,refresh}:{agent:Installation;components:React.ReactNode;api:WorkspaceApi;hostId:string;install:()=>void;refresh:()=>void}){
  const [log,setLog]=useState<string|null>(null),[error,setError]=useState(''),[path,setPath]=useState(''),[details,setDetails]=useState(false);
  const running=a.operation?.status==='running';
- async function logs(){try{setLog((await api<{log:string}>('agentInstallLog',{hostId,agent:a.id})).log)}catch(e){setError(String(e))}}
+ async function logs(){try{setLog((await api<{log:string}>('agentInstallLog',{hostId,agent:a.id})).log)}catch(e){setError(workspaceError(e))}}
  const status=a.error?uiText('detectionFailed')
    :a.operation?.status==='failed'?uiText('installationFailed')
    :a.id==='pi'&&a.version&&!a.path?'Pi '+a.version+' · '+installDescription(a)
@@ -90,13 +91,15 @@ function InstallRow({agent:a,components,api,hostId,install,refresh}:{agent:Insta
    </div>
  </div>{components}
  {(a.error||a.operation?.error||error)&&<p className="settings-error" role="alert">{error||a.operation?.error||a.error}</p>}
- {details&&<form className="am-path-form" aria-label={uiText('setExecutablePath')} onSubmit={async e=>{e.preventDefault();setError('');try{await api('agentExecutable',{hostId,agent:a.id,path});refresh()}catch(e){setError(String(e))}}}><label className="settings-field">{uiText('executablePath')}<input name="path" required value={path} onChange={e=>setPath(e.target.value)} spellCheck={false}/></label><button className="settings-button" type="submit">{uiText('detect')}</button><button type="button" className="settings-button" onClick={async()=>{try{await api('agentExecutable',{hostId,agent:a.id,path:''});refresh()}catch(e){setError(String(e))}}}>{uiText('useDetectedPath')}</button></form>}
+ {details&&<form className="am-path-form" aria-label={uiText('setExecutablePath')} onSubmit={async e=>{e.preventDefault();setError('');try{await api('agentExecutable',{hostId,agent:a.id,path});refresh()}catch(e){setError(workspaceError(e))}}}><label className="settings-field">{uiText('executablePath')}<input name="path" required value={path} onChange={e=>setPath(e.target.value)} spellCheck={false}/></label><button className="settings-button" type="submit">{uiText('detect')}</button><button type="button" className="settings-button" onClick={async()=>{try{await api('agentExecutable',{hostId,agent:a.id,path:''});refresh()}catch(e){setError(workspaceError(e))}}}>{uiText('useDetectedPath')}</button></form>}
  {log!==null&&<div className="am-log"><header>{names[a.id]}<button type="button" className="settings-button" onClick={logs}>{uiText('refresh')}</button><button type="button" className="settings-button" onClick={()=>setLog(null)}>{uiText('collapsePanel')}</button></header><pre tabIndex={0}>{log||'…'}</pre></div>}
  </div>;
 }
 type Account={id:string;preferred?:boolean;connection_id?:string;is_default:boolean;name:string;native:{ready:boolean;error?:string;plan?:string;email?:string};login?:string|null};
 export function SubscriptionAccounts({api,hostId,onChange,markDirty,provider,usage}:{usage:UsageReport;api:WorkspaceApi;hostId:string;onChange:()=>void;markDirty:(id:string,v:boolean)=>void;provider:ModelProvider}){
- const [accounts,setAccounts]=useState<Account[]>([]),[auto,setAuto]=useState(false),[expanded,setExpanded]=useState(true),[error,setError]=useState(''),[busy,setBusy]=useState(false),[editing,setEditing]=useState<string|null>(null),[removing,setRemoving]=useState<string|null>(null),[name,setName]=useState(''),[revision,setRevision]=useState(0);
+ const [accounts,setAccounts]=useState<Account[]>([]),[auto,setAuto]=useState(false),[expanded,setExpanded]=useState(true),[error,setError]=useState(''),[editing,setEditing]=useState<string|null>(null),[removing,setRemoving]=useState<string|null>(null),[name,setName]=useState(''),[revision,setRevision]=useState(0);
+ const [pendingChange,setPendingChange]=useState<'account'|'policy'>();
+ const busy=!!pendingChange;
  const agent=provider.native_agent!,title=provider.name,source=provider.source!;
 
  const adding=editing==='new';
@@ -114,20 +117,30 @@ export function SubscriptionAccounts({api,hostId,onChange,markDirty,provider,usa
     pendingIds.current=new Set(rows.filter(a=>!a.native.ready&&a.login==='pending').map(a=>a.id));
     setAccounts(rows);
     if(pendingIds.current.size)timer=setTimeout(read,2000);
-   }catch(e){if(active)setError(String(e))}
+   }catch(e){if(active)setError(workspaceError(e))}
   }
   void read();
-  api<{auto_switch:boolean}>('subscriptionPolicy',{hostId,source}).then(r=>{if(active)setAuto(r.auto_switch)}).catch(e=>{if(active)setError(String(e))});
+  api<{auto_switch:boolean}>('subscriptionPolicy',{hostId,source}).then(r=>{if(active)setAuto(r.auto_switch)}).catch(e=>{if(active)setError(workspaceError(e))});
   return()=>{active=false;clearTimeout(timer)};
  },[api,hostId,source,revision,reloadUsage]);
  const signedIn=accounts.some(a=>a.native.ready);
- async function perform(fn:()=>Promise<unknown>){setBusy(true);setError('');try{await fn();setRevision(v=>v+1)}catch(e){
-  setError(/Provider is in use|Provider selected for next turn/.test(String(e))?uiText('switchAccountFirst'):String(e))
- }finally{setBusy(false)}}
+ async function perform(fn:()=>Promise<unknown>,change:'account'|'policy'='account'){
+  setPendingChange(change);setError('');try{await fn();setRevision(v=>v+1)}catch(e){
+  setError(/Provider is in use|Provider selected for next turn/.test(String(e))?uiText('switchAccountFirst'):workspaceError(e))
+ }finally{setPendingChange(undefined)}}
+ const list=useRef<HTMLDivElement>(null);
  const movedButton=useRef<HTMLButtonElement|null>(null);
+ const positions=useRef(new Map<HTMLElement,number>());
  useLayoutEffect(()=>{
+   if(busy)return;
+   for(const [row,top] of positions.current){
+     for(const animation of row.getAnimations())if(animation.id==='account-order')animation.cancel();
+     const y=top-row.getBoundingClientRect().top;
+     if(y)row.animate([{translate:'0 '+y+'px'},{translate:'0 0'}],{id:'account-order',duration:290,easing:'cubic-bezier(.2,.8,.2,1)'});
+   }
+   positions.current.clear();
    const button=movedButton.current;
-   if(busy||!button)return;
+   if(!button)return;
    movedButton.current=null;
    if(document.activeElement!==document.body&&document.activeElement!==button)return;
    const target=button.disabled?button.parentElement?.querySelector<HTMLButtonElement>('button:not(:disabled)'):button;
@@ -136,8 +149,11 @@ export function SubscriptionAccounts({api,hostId,onChange,markDirty,provider,usa
  async function move(index:number,delta:number,button:HTMLButtonElement|null){
    const next=accounts.slice();
    next.splice(index+delta,0,...next.splice(index,1));
-   await api('reorderSubscriptionAccounts',{hostId,source,ids:next.map(a=>a.id)});
    movedButton.current=button;
+   await api('reorderSubscriptionAccounts',{hostId,source,ids:next.map(a=>a.id)});
+   if(!matchMedia('(prefers-reduced-motion:reduce)').matches){
+     list.current?.querySelectorAll<HTMLElement>('.am-account').forEach(row=>positions.current.set(row,row.getBoundingClientRect().top));
+   }
    setAccounts(next);
  }
  const group=React.useId();
@@ -183,7 +199,9 @@ export function SubscriptionAccounts({api,hostId,onChange,markDirty,provider,usa
   <button type="submit" className="settings-button settings-primary" disabled={busy||(!adding&&(!name.trim()||name.trim()===original))}>{busy&&<LoaderCircle className="spin" size={14}/>}{adding?uiText('add'):uiText('save')}</button></div>
  </form>;
  const [dragged,setDragged]=useState(''),[over,setOver]=useState('');
- const locked=busy||editing!==null||removing!==null;
+ // Core always includes the default account. Ordering a partial list is rejected.
+ const loading=!accounts.length&&!error;
+ const locked=busy||loading||editing!==null||removing!==null;
  const only=accounts.length===1?accounts[0]:undefined;
  const signInOnly=only?.is_default&&!only.native.ready&&!only.native.error&&only.login!=='pending'&&only.login!=='failed';
  const multiple=accounts.length>1;
@@ -193,12 +211,23 @@ export function SubscriptionAccounts({api,hostId,onChange,markDirty,provider,usa
     <AgentIcon agent={agent} size={22}/><strong>{title}{uiText('plan')}</strong>
     {!signInOnly&&(expanded?<ChevronDown size={14}/>:<ChevronRight size={14}/>)}
    </button>
-   {multiple&&<label className="am-switch">{uiText('autoSwitch')}<Switch.Root className="topic-switch" checked={auto} disabled={busy} onCheckedChange={value=>perform(async()=>{await api('saveSubscriptionPolicy',{hostId,source,auto_switch:value});setAuto(value)})}><Switch.Thumb/></Switch.Root></label>}
+   {multiple&&<label className="am-switch">{uiText('autoSwitch')}
+    <Switch.Root className="topic-switch" checked={auto} disabled={pendingChange==='account'}
+      aria-busy={pendingChange==='policy'} readOnly={pendingChange==='policy'}
+      onCheckedChange={value=>perform(async()=>{
+        await api('saveSubscriptionPolicy',{hostId,source,auto_switch:value});
+        setAuto(value);
+      },'policy')}><Switch.Thumb/></Switch.Root>
+   </label>}
    {signedIn&&<button type="button" className="am-icon am-refresh" disabled={usage.loading} aria-label={uiText('refreshQuota')} onClick={reloadUsage}><RefreshCw size={15} className={usage.loading?'spin':''}/></button>}
    {signInOnly&&<button type="button" className="settings-button" disabled={locked} onClick={()=>{setExpanded(true);login(only,false)}}>{uiText('signIn')}</button>}
-   <button type="button" className="settings-button am-add-button" disabled={locked} id={group+'new'} aria-label={uiText('addAccount')} onClick={()=>{setExpanded(true);startEdit()}}><Plus size={15}/><span>{uiText('addAccount')}</span></button>
+   {!accounts.length&&error
+     ?<button type="button" className="settings-button" onClick={()=>{setError('');setRevision(v=>v+1)}}>{uiText('retry')}</button>
+     :<button type="button" className="settings-button am-add-button" disabled={locked} aria-busy={loading} id={group+'new'} aria-label={uiText('addAccount')} onClick={()=>{setExpanded(true);startEdit()}}>
+       {loading?<LoaderCircle className="spin" size={15}/>:<Plus size={15}/>}<span>{uiText('addAccount')}</span>
+     </button>}
   </header>
- {expanded&&<div className="am-accounts" onKeyDown={e=>{if(e.key==='Escape'&&!e.nativeEvent.isComposing&&!busy&&(editing||removing)){e.stopPropagation();finishEdit()}}}>
+ {expanded&&<div ref={list} className="am-accounts" onKeyDown={e=>{if(e.key==='Escape'&&!e.nativeEvent.isComposing&&!busy&&(editing||removing)){e.stopPropagation();finishEdit()}}}>
   {adding&&editor}
   {!signInOnly&&accounts.map((a,index)=>{
    const pending=!a.native.ready&&a.login==='pending';

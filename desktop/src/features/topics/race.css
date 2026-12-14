@@ -19,11 +19,12 @@
 }
 .race-segments>button {flex:1}
 .project-editor .race-info {width:30px;flex:none}
-.race-segments>button[aria-pressed=true] {
-  color:var(--action-fill);background:var(--card);
+.race-segments>button[aria-pressed=true] {color:var(--mobile-action-ink,var(--action-fill))}
+.race-segments>button[aria-pressed=true]::before {
+  background:var(--card);
   box-shadow:0 1px 4px #101a3620,0 0 0 1px var(--qt-border-soft);
 }
-.project-editor .race-info:is(:hover,[aria-expanded=true]),.race-segments button:not(:disabled):hover {color:var(--action-fill)}
+.project-editor .race-info:is(:hover,[aria-expanded=true]),.race-segments button:not(:disabled):hover {color:var(--mobile-action-ink,var(--action-fill))}
 .race-hint {width:min(272px,calc(100vw - 28px));padding:12px 15px;border-radius:13px;border:1px solid var(--seam);background:var(--card);box-shadow:0 6px 22px #08182c22;font-size:var(--type-body);line-height:1.6;color:var(--text-main);text-wrap:pretty}
 .race-loading {display:flex;gap:8px;align-items:center;justify-content:center;min-height:72px;color:var(--text-secondary);font-size:var(--type-body)}
 .race-fields,.race-teams {gap:9px}
@@ -51,10 +52,14 @@
 .race-entry .agent-trigger-model {max-width:100%;overflow:hidden;text-overflow:ellipsis}
 .race-entry .agent-trigger-access {position:relative;white-space:normal;color:var(--text-secondary)}
 .race-entry .agent-trigger-access i {position:absolute;right:100%;width:12px;text-align:center}
-.race-entry .combined-agent-trigger:hover {background:var(--canvas)}
+.race-entry .combined-agent-trigger[aria-expanded=true] {background:var(--selected)}
 .race-entry.is-team .race-remove {position:absolute;right:8px;top:4px}
 .project-editor :is(.race-add,.race-remove) {display:flex;gap:6px;align-items:center;background:transparent;color:var(--text-secondary);font-size:var(--type-body);width:fit-content}
-.project-editor :is(.race-add,.race-remove):hover {background:var(--canvas);color:var(--action-fill)}
+@media(hover:hover){
+  .race-entry .combined-agent-trigger:hover {background:var(--selected)}
+  .project-editor :is(.race-add,.race-remove):hover {background:var(--selected);color:var(--action-fill)}
+}
+.project-editor :is(.race-add,.race-remove):active {background:var(--selected);color:var(--action-fill)}
 .race-source {color:var(--text-secondary);font-size:var(--type-body);margin-bottom:12px;overflow-wrap:anywhere}
 .race-judge {display:flex;align-items:center;gap:12px;font-size:var(--type-body)}
 .race-judge>div {flex:1}
@@ -68,21 +73,26 @@
 .topic-create-dialog form {display:flex;flex-direction:column;min-height:0}
 .topic-create-dialog :is(header,footer) {flex:none}
 .topic-create-dialog .topic-create-fields {min-height:0;overflow-y:auto;scrollbar-width:thin;padding-bottom:14px}
-[data-mobile=false] .project-editor.topic-create-dialog .topic-compose-field .topic-intent {height:68px}
 .topic-create-dialog .race-fields {margin-bottom:-4px}
 /* Keep the two-entry footprint. Only the roster gives up space on short screens. */
-.topic-create-fields:has(.race-fields,.race-loading),
-.topic-execution:has(.race-fields,.race-loading),.race-fields {
-  display:flex;flex-direction:column;min-height:0;
+.topic-create-fields:has(.race-fields),.race-fields {
+  display:flex;flex-direction:column;
 }
+.topic-execution:has(.race-fields) {display:contents}
+.topic-execution:has(.race-fields)>:first-child {margin-top:var(--topic-gap,18px)}
 .topic-create-fields>:not(.topic-execution),
 .topic-execution>.execution-options,.race-fields>:is(.race-add,.race-judge) {flex:none}
+/* Below one row plus actions, scroll the fields instead of collapsing the roster. */
+.race-fields {min-height:100px}
+.race-fields:has(.race-teams) {min-height:164px}
+.race-fields:has(.race-judge) {min-height:150px}
 .race-fields :is(.race-teams,.race-agents) {
   min-height:60px;overflow-y:auto;overscroll-behavior:contain;scrollbar-width:thin;
 }
+.race-fields .race-teams {min-height:126px}
 .race-teams {height:253px}
 .race-agents {height:103px}
-[data-mobile=true] .race-teams {height:294px}
+[data-mobile=true] .race-teams {height:294px;min-height:142px}
 [data-mobile=true] .race-agents {height:111px}
 /* The summary and the session list share their header and letter positions. */
 .race-round {
@@ -109,8 +119,7 @@
   display:flex;align-items:baseline;flex:none;gap:2px;
   font-variant-numeric:tabular-nums;color:var(--text-secondary);
 }
-.race-digits {position:relative;color:var(--race-accent);font-weight:600;overflow:clip}
-.race-digits>span {display:block}
+.race-digits {color:var(--race-accent);font-weight:600}
 .race-model {
   min-width:0;flex:1 1 0;overflow:hidden;
   display:flex;align-items:center;justify-content:flex-end;gap:5px;color:var(--text-secondary);
@@ -118,7 +127,7 @@
 }
 .race-model>span {overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .race-bar .race-model+svg:last-child {margin-inline-start:2px}
-@container (max-width:288px) {
+@container (max-width:290px) {
   .race-model {display:none}
   .race-bar .race-model+svg:last-child {margin-inline-start:auto}
 }
@@ -207,12 +216,6 @@ details[open]+.execution-total[data-repeat] .execution-summary {margin:0 0 0 aut
   .race-mark[data-status=running] .race-arc {animation-play-state:running}
   .race-mark[data-status=completed] .race-arc {transition:stroke-dashoffset 170ms ease-out}
   .race-mark[data-status=completed] .race-check {transition:stroke-dashoffset 200ms 80ms var(--qt-ease),opacity 100ms 80ms}
-  .race-digits[data-from]::before {
-    position:absolute;right:0;content:attr(data-from);
-    animation:race-roll-out 290ms 45ms var(--qt-ease) both;
-  }
-  .race-digits[data-from]>span {animation:race-roll-in 290ms 45ms var(--qt-ease) both}
-  .race-digits[data-down] {--shift:-105%}
   .race-panel>[inert] {animation:race-detail-out 110ms ease-out forwards}
   .race-panel[data-moving] .execution-task-link:hover {background:transparent}
   .race-panel[data-moving]>:not([inert]) :is(.execution-task-meta,.execution-task-head>button:not(.execution-task-link),
@@ -225,8 +228,6 @@ details[open]+.execution-total[data-repeat] .execution-summary {margin:0 0 0 aut
 }
 @keyframes race-model-in {from{opacity:0;translate:0 4px}}
 @keyframes race-orbit {to{rotate:1turn}}
-@keyframes race-roll-in {from{translate:0 var(--shift,105%)}}
-@keyframes race-roll-out {to{translate:0 calc(-1 * var(--shift,105%))}}
 @keyframes race-detail-in {from{opacity:0;translate:0 6px}}
 @keyframes race-detail-out {to{opacity:0;translate:0 -4px}}
 .execution-task-head {display:flex;align-items:center;gap:6px}
@@ -259,23 +260,28 @@ button.race-alert {
 [data-mobile=true] :is(.race-round,.race-session-action) :is(button,.race-bar),
 [data-mobile=true] .race-history summary {min-height:44px}
 @media(max-width:680px){
- .race-segments button {min-height:36px}
  .race-entry.is-team .combined-agent,.project-commander {grid-template-columns:86px minmax(0,1fr)}
  :is(.race-entry.is-team .combined-agent,.project-commander):is(:lang(zh),:lang(ko),:lang(ja)) {grid-template-columns:54px minmax(0,1fr)}
 }
 @media(prefers-reduced-motion:no-preference){
- .race-segments>*,.project-editor .race-info {transition:color .14s,background-color .14s,box-shadow .14s}
+ .race-segments>*,.project-editor .race-info {transition:color .16s}
  .topic-execution>:is(.race-fields,.solo-agent,.is-team) {animation:race-reveal .16s var(--qt-ease)}
 }
 @keyframes race-reveal {from{opacity:0;translate:0 -4px}}
 [data-mobile=true] .topic-create-dialog footer .settings-primary {min-height:44px}
+[data-mobile=true] .race-segments button {min-height:36px}
+[data-mobile=true] .race-segments button::after {content:"";position:absolute;inset:-4px 0}
+[data-mobile=true] .race-toggle label {min-height:44px}
 [data-mobile=true] .race-entry.is-team {padding:12px 14px;gap:4px}
-[data-mobile=true] .execution-options {gap:12px;margin-bottom:var(--topic-gap)}
-[data-mobile=true] .race-toggle {gap:0}
+[data-mobile=true] .execution-options {gap:6px 12px;margin-bottom:var(--topic-gap);flex-wrap:wrap}
+[data-mobile=true] .execution-options .race-segments {flex-basis:min-content}
+[data-mobile=true] .race-toggle {gap:0;margin-inline-start:auto}
 [data-mobile=true] .race-toggle::before {margin-right:12px}
 [data-mobile=true] .race-teams {gap:12px}
-[data-mobile=true] .race-fields {gap:8px}
-[data-mobile=true] .race-info {width:36px;min-height:44px}
+[data-mobile=true] .race-fields {gap:8px;min-height:112px}
+[data-mobile=true] .race-fields:has(.race-teams) {min-height:194px}
+[data-mobile=true] .race-fields:has(.race-judge) {min-height:164px}
+[data-mobile=true] .race-info {width:44px;min-height:44px}
 [data-mobile=true] .race-entry .combined-agent-trigger,
 [data-mobile=true] .project-commander,
 [data-mobile=true] .race-add {min-height:44px}
@@ -286,7 +292,7 @@ button.race-alert {
  [data-mobile=true] .execution-options {gap:6px}
  [data-mobile=true] .race-toggle::before {display:none}
  [data-mobile=true] .race-toggle .topic-switch {margin-left:0}
- [data-mobile=true] .race-toggle .race-info {width:32px}
+ [data-mobile=true] .race-toggle .race-info {width:38px}
  [data-mobile=true] .race-entry.is-team {padding-inline:10px}
  [data-mobile=true] .race-entry.is-team .combined-agent-trigger {padding-inline:2px;gap:4px}
  [data-mobile=true] .project-commander .topic-commander {padding-inline:3px;gap:4px}

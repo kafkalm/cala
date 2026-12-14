@@ -1,6 +1,6 @@
 import {currentLocale,uiText} from '../../i18n';
 import {highlightCode} from './codeHighlight';
-import {RichCodeBlock} from './RichCodeBlock';
+import {copyCode,RichCodeBlock} from './RichCodeBlock';
 import React,{useEffect,useMemo,useRef,useState} from 'react';
 import {marked,Renderer} from 'marked';
 import DOMPurify from 'dompurify';
@@ -11,17 +11,19 @@ export type FileContent={mime:string;text?:string;src?:string};
 export type ContentProps={open:(artifact:SessionArtifact,onError?:(message:string)=>void)=>void;loadFile:(path:string)=>Promise<FileContent>};
 const escape=(s:string)=>s.replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]!));
 function MarkdownProse({text,...props}:ContentProps&{text:string}){
-  const container=useRef<HTMLDivElement>(null),[copied,setCopied]=useState(false);
+  const container=useRef<HTMLDivElement>(null);
   const html=useMemo(()=>{
     const renderer=new Renderer();
-    renderer.code=({text,lang})=>`<div class="message-code"><div class="message-code-bar"><span>${escape(lang||'')}</span><button type="button" data-copy-code>${uiText('copy')}</button></div><pre><code>${highlightCode(text,(lang||'').split(/\s/)[0].toLowerCase())}</code></pre></div>`;
+    const table=renderer.table.bind(renderer);
+    renderer.table=token=>`<div class="message-table" tabindex="0">${table(token)}</div>`;
+    renderer.code=({text,lang})=>`<div class="message-code"><div class="message-code-bar"><span title="${escape(lang||'')}">${escape(lang||'')}</span><button type="button" data-copy-code="" data-success="${escape(uiText('copied'))}" data-failure="${escape(uiText('copyFailed'))}" aria-live="polite"><span>${uiText('copy')}</span></button></div><pre tabindex="0"><code>${highlightCode(text,(lang||'').split(/\s/)[0].toLowerCase())}</code></pre></div>`;
     renderer.image=({href,text})=>`<button type="button" class="markdown-image" data-image="${escape(href)}" aria-label="${escape(text||uiText('image'))}"><img alt="${escape(text)}" ${/^(https?:|data:image\/|blob:)/.test(href)?`src="${escape(href)}"`:`data-file="${escape(href)}"`}/></button>`;
     return DOMPurify.sanitize(marked.parse(text,{async:false,renderer}) as string);
   },[text,currentLocale()]);
   useEffect(()=>{let active=true;for(const img of container.current?.querySelectorAll<HTMLImageElement>('img[data-file]')||[]){void props.loadFile(img.dataset.file!).then(file=>{if(active&&file.src)img.src=file.src}).catch(()=>{if(active)img.alt=uiText('imageUnavailable')})}return()=>{active=false}},[html,props.loadFile]);
-  return <div ref={container} className="chat-markdown tool-markdown" data-copied={copied||undefined} onClick={async e=>{
-    const target=e.target as HTMLElement,copy=target.closest('[data-copy-code]');
-    if(copy){try{await navigator.clipboard.writeText(copy.closest('.message-code')?.querySelector('code')?.textContent||'');copy.textContent=uiText('copied');setCopied(true)}catch{copy.textContent=uiText('copyFailed')}return}
+  return <div ref={container} className="chat-markdown tool-markdown" onClick={e=>{
+    const target=e.target as HTMLElement,copy=target.closest<HTMLButtonElement>('.message-code-bar button[data-copy-code]');
+    if(copy){void copyCode(copy,copy.closest('.message-code')?.querySelector('code')?.textContent||'');return}
     const image=target.closest<HTMLElement>('[data-image]');if(image){const img=image.querySelector('img');props.open({kind:'image',name:img?.alt||uiText('image'),src:img?.getAttribute('src')||undefined,path:img?.dataset.file});return}
     const link=target.closest<HTMLAnchorElement>('a');if(link&&!/^(https?:|mailto:|#)/.test(link.getAttribute('href')||'')){e.preventDefault();props.open({kind:/\.(png|jpg|jpeg|webp|gif)$/i.test(link.getAttribute('href')||'')?'image':'file',name:link.textContent||'',path:link.getAttribute('href')||''})}
   }} dangerouslySetInnerHTML={{__html:html}}/>;
@@ -72,7 +74,13 @@ export function SessionTranscript({entries,agent,anchor,firstRenderedGroup,...pr
   const anchorIndex=anchor?groups.findIndex(g=>(Array.isArray(g)?g[0]:g).id===anchor):-1;
   const firstIndex=firstRenderedGroup?groups.findIndex(g=>(Array.isArray(g)?g[0]:g).id===firstRenderedGroup):-1;
   const count=Math.max(visible,anchorIndex<0?0:groups.length-anchorIndex+1,firstIndex<0?0:groups.length-firstIndex);
-  return <>{groups.length>count&&<div ref={sentinel} className="session-history-sentinel" role="status">{uiText('loadingEarlierMessages')}</div>}{groups.slice(-count).map(entry=><div className="session-entry-anchor" style={{display:'contents'}} data-reading-event={(Array.isArray(entry)?entry[0]:entry).sourceEvent} data-reading-id={(Array.isArray(entry)?entry[0]:entry).id} key={(Array.isArray(entry)?entry[0]:entry).id}>{Array.isArray(entry)?<ActivityGroup key={entry[0].id} entries={entry}/>:entry.kind==='plan'?<div className="session-plan" key={entry.id}><div>{entry.steps?.filter(s=>s.status==='completed').length} / {entry.steps?.length}</div><ol>{entry.steps?.map((s,i)=><li data-status={s.status} key={i}>{s.status==='completed'?<Check size={14}/>:s.status==='in_progress'?<LoaderCircle className="status-spin" size={14}/>:<span className="plan-dot"/>}{s.step}</li>)}</ol></div>:entry.kind==='diff'?<DiffView key={entry.id} files={entry.files||[]} {...props}/>:entry.kind==='image'?<ImageContent key={entry.id} entry={entry} {...props}/>:entry.kind==='browser'?<button key={entry.id} className="session-file" onClick={()=>props.open({kind:'browser',name:entry.title||entry.text,src:entry.text})}><Globe size={16}/><span>{entry.title||entry.text}</span><Maximize2 size={14}/></button>:entry.kind==='file'?<button key={entry.id} className="session-file" onClick={()=>props.open({kind:'file',name:entry.title||entry.path||uiText('fileLabel'),path:entry.path,text:entry.text||undefined})}><FileText size={16}/><span>{entry.title||entry.path}</span><Maximize2 size={14}/></button>:entry.kind==='receipt'?<SessionReceipt key={entry.id} entry={entry}/>:<article className={'chat-message chat-'+entry.kind} key={entry.id}>{entry.kind==='assistant'&&<div className="chat-author"><Icon size={16}/>{agent==='claude'?'Claude Code':agent==='codex'?'Codex':agent}</div>}<Markdown text={entry.text} {...props}/></article>}</div>)}</>;
+  return <>{groups.length>count&&<div ref={sentinel} className="session-history-sentinel" role="status">{uiText('loadingEarlierMessages')}</div>}{groups.slice(-count).map(entry=><div className="session-entry-anchor" style={{display:'contents'}} data-reading-event={(Array.isArray(entry)?entry[0]:entry).sourceEvent} data-reading-id={(Array.isArray(entry)?entry[0]:entry).id} key={(Array.isArray(entry)?entry[0]:entry).id}>{Array.isArray(entry)?<ActivityGroup key={entry[0].id} entries={entry}/>:entry.kind==='plan'?<div className="session-plan" key={entry.id}><div>{entry.steps?.filter(s=>s.status==='completed').length} / {entry.steps?.length}</div><ol>{entry.steps?.map((s,i)=><li data-status={s.status} key={i}>{s.status==='completed'?<Check size={14}/>:s.status==='in_progress'?<LoaderCircle className="status-spin" size={14}/>:<span className="plan-dot"/>}{s.step}</li>)}</ol></div>:entry.kind==='diff'?<DiffView key={entry.id} files={entry.files||[]} {...props}/>:entry.kind==='image'?<ImageContent key={entry.id} entry={entry} {...props}/>:entry.kind==='browser'?<button key={entry.id} className="session-file" onClick={()=>props.open({kind:'browser',name:entry.title||entry.text,src:entry.text})}><Globe size={16}/><span>{entry.title||entry.text}</span><Maximize2 size={14}/></button>:entry.kind==='file'?<button key={entry.id} className="session-file" onClick={()=>props.open({kind:'file',name:entry.title||entry.path||uiText('fileLabel'),path:entry.path,text:entry.text||undefined})}><FileText size={16}/><span>{entry.title||entry.path}</span><Maximize2 size={14}/></button>:entry.kind==='receipt'?<SessionReceipt key={entry.id} entry={entry}/>:<article className={'chat-message chat-'+entry.kind} key={entry.id}>
+    {entry.kind==='assistant'&&<div className="chat-author"><Icon size={16}/>{agent==='claude'?'Claude Code':agent==='codex'?'Codex':agent}</div>}
+    <Markdown text={entry.text} {...props}/>
+    {entry.attachments&&<div className="chat-attachments">{entry.attachments.map(({path,name},index)=>
+      <span key={index} title={path}><FileText size={14}/>{name}</span>
+    )}</div>}
+  </article>}</div>)}</>;
 }
 export function ArtifactView({artifact,...props}:ContentProps&{artifact:SessionArtifact}){
   return artifact.kind==='pdf'?<object className="tool-pdf" data={artifact.src} type="application/pdf" aria-label={artifact.name}><a href={artifact.src} download={artifact.name}>{uiText('downloadPDF')}</a></object>:artifact.kind==='diff'?<DiffView files={artifact.files||[]} full/>:artifact.kind==='image'?<div className="artifact-image"><img src={artifact.src} alt={artifact.name}/><a href={artifact.src} download={artifact.name}>{uiText('downloadOriginal')}</a></div>:artifact.kind==='markdown'?<Markdown text={artifact.text||''} {...props}/>:<pre className="tool-source">{artifact.text}</pre>;

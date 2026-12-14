@@ -1,15 +1,15 @@
-/* Offscreen cards stay addressable by search and keyboard navigation. */
+/* Measure the stable lane. A fresh container per card briefly collapses to
+   its borders in WebKit and pulls the scroll position away from the end. */
+.stage-cards {container-type:inline-size}
 [data-mobile=false] .stage-cards>[data-reading-id] {
   content-visibility:auto;
   contain-intrinsic-block-size:auto 150px;
-  border-radius:var(--topic-radius);
 }
-.stage-cards>[data-reading-id]:empty {height:150px}
+.stage-cards>[data-reading-id] {border-radius:var(--topic-radius)}
 .content-card.execution-card {
   --card-inset:14px;
   --task-indent:22px;
   position:relative;
-  container-type:inline-size;
   background:var(--card);
   border-color:var(--qt-border-soft);
   box-shadow:0 1px 3px rgb(27 42 56 / 5%);
@@ -60,7 +60,12 @@
   background:var(--selected);
   color:var(--text-main);
 }
-.execution-card .topic-more:disabled {cursor:progress;opacity:.5}
+.execution-card .topic-more[aria-busy=true] {cursor:progress;opacity:1;color:var(--wordmark);background:var(--selected)}
+.execution-card:has(> .settings-error) {display:grid;grid-template-columns:minmax(0,1fr)}
+.execution-card>.settings-error {
+  grid-row:2;margin:0 var(--card-inset) 8px calc(var(--card-inset) + var(--task-indent));
+  color:var(--status-amber);font-size:var(--type-control);overflow-wrap:anywhere;
+}
 .execution-card .topic-source-line {margin:0 var(--card-inset) 4px calc(var(--card-inset) + var(--task-indent))}
 .execution-tasks:empty {display:none}
 .execution-tasks {padding:0 8px 12px}
@@ -75,7 +80,8 @@
   background:transparent;
   color:inherit;
 }
-.topic-group .board-task-link.execution-task-link:hover {background:var(--qt-glass-inset)}
+.topic-group .board-task-link.execution-task-link:is(:hover,:focus-visible) {background:var(--qt-glass-inset)}
+.topic-group .board-task-link.execution-task-link:active {background:var(--selected)}
 .topic-group .board-task-link.execution-task-link[aria-current=true] {background:var(--selected);box-shadow:inset 2px 0 var(--action-focus)}
 .execution-task-title {font-size:var(--type-body);font-weight:500;line-height:var(--leading-body)}
 .execution-task-title>svg {margin-top:1px}
@@ -84,7 +90,7 @@
 .execution-task[data-state=done] .execution-task-title>svg {color:var(--status-green)}
 .execution-task[data-state=attention] .execution-task-title>svg {color:var(--status-amber)}
 .execution-task[data-state=issue] .execution-task-title>svg {color:var(--text-danger)}
-.execution-task-meta,.execution-total {
+.execution-task-meta,.execution-total,.topic-group .execution-task-link[data-direct] {
   color:var(--text-muted);
   font-size:var(--type-meta);
   line-height:var(--leading-meta);
@@ -104,6 +110,36 @@
 .execution-effort {margin-left:auto}
 .execution-metrics {display:flex;align-items:center;gap:10px}
 .execution-task-meta>.execution-metrics {margin-inline-start:auto}
+.execution-card[data-shared-title] .execution-tasks {padding-bottom:8px}
+.topic-group .board-task-link.execution-task-link[data-direct] {
+  position:relative;
+  display:flex;
+  flex-wrap:wrap;
+  align-items:center;
+  gap:6px 10px;
+  min-height:36px;
+  padding-inline-end:29px;
+  color:var(--text-secondary);
+  border-radius:9px;
+}
+.execution-task-link[data-direct] .execution-task-title {
+  align-items:center;
+  color:var(--text-main);
+  white-space:nowrap;
+  flex:none;
+}
+.execution-task-link[data-direct] .execution-task-title>svg {margin:0}
+.execution-task-link[data-direct] .execution-agent {
+  padding-inline-start:10px;
+  border-inline-start:1px solid var(--seam);
+  flex:1 1 auto;
+}
+.execution-task-link[data-direct] .execution-metrics {margin-inline-start:auto}
+.execution-task-link[data-direct]>svg {position:absolute;right:6px;color:var(--text-muted)}
+.execution-task-link[data-direct]:is(:hover,:focus-visible)>svg {color:var(--text-main)}
+.execution-task-link[data-direct]:has(.execution-model) .execution-agent {
+  order:1;flex-basis:100%;padding-inline-start:var(--task-indent);border:0;
+}
 .execution-total {
   margin:0 var(--card-inset);
   padding:10px 0;
@@ -121,11 +157,15 @@
 /* A single expanded task already shows its status, elapsed time and usage. */
 .execution-card details[open]+.execution-total .execution-summary[data-single=true] {block-size:0;margin-top:0;opacity:0;visibility:hidden}
 .execution-card button:focus-visible,.execution-heading:focus-visible {outline:2px solid var(--action-focus);outline-offset:-2px}
-@container (max-width:300px) {
+/* The lane includes both 1px card borders. */
+@container (max-width:302px) {
   .execution-task-meta {margin-inline-start:6px}
   .execution-task-meta>.execution-metrics {margin-inline-start:0}
+  .execution-task-link[data-direct] .execution-agent {
+    order:1;flex-basis:100%;padding-inline-start:var(--task-indent);border:0;
+  }
 }
-@container (max-width:245px) {
+@container (max-width:247px) {
   .execution-context {flex-wrap:wrap}
 }
 @media(prefers-reduced-motion:no-preference) {
@@ -133,12 +173,23 @@
   .execution-summary[data-single=true] {
     transition:block-size 210ms var(--qt-ease),margin 210ms var(--qt-ease),opacity 140ms ease,visibility 210ms;
   }
-  .execution-card details::details-content {
-    overflow:clip;
-    transition:block-size 210ms var(--qt-ease),opacity 140ms ease,content-visibility 210ms allow-discrete;
+  @supports (interpolate-size:allow-keywords) {
+    /* WebKit discards the intrinsic height at the start of a native close. */
+    .execution-card>details::details-content {
+      overflow:clip;content-visibility:visible;
+      transition:block-size 270ms var(--qt-ease),opacity 180ms ease;
+    }
+    /* Delay hiding only on collapse. Returning from a session needs focus on the first frame. */
+    .execution-card>details:not([open])::details-content {
+      block-size:0;opacity:0;visibility:hidden;
+      transition:block-size 210ms var(--qt-ease),opacity 130ms ease,visibility 210ms;
+    }
+    /* Tab must skip the task buttons as soon as the disclosure closes. */
+    .execution-card>details:not([open])>:not(summary) {interactivity:inert;pointer-events:none}
   }
-  .execution-card details:not([open])::details-content {block-size:0;opacity:0}
-  .execution-title>svg {transition:rotate 180ms var(--qt-ease),color 120ms ease}
+  .execution-title>svg {transition:rotate 240ms var(--qt-spring),color 120ms ease}
+  .execution-task-link[data-direct]>svg {transition:translate 200ms var(--qt-spring),color 150ms ease}
+  .execution-task-link[data-direct]:is(:hover,:focus-visible)>svg {translate:2px}
   .execution-card button {transition:background-color 120ms ease,color 120ms ease}
   .execution-card :is(.execution-add,.topic-more):active {transform:scale(.94)}
   .execution-task[data-state=working] .execution-task-title>svg {animation:running-orbit 8s linear infinite}

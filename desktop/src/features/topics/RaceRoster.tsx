@@ -1,6 +1,7 @@
 import React,{useId,useLayoutEffect,useRef,useState} from 'react';
 import {ChevronRight,Trophy} from 'lucide-react';
 import {uiText} from '../../i18n';
+import {RollingCount} from '../../ui/RollingCount';
 import {AgentIcon,agentNames} from './AgentPicker';
 import {entryLabel} from './raceDraft';
 import {complete,raceAttention,raceStatus,rosterLayout,type BoardRace} from './raceBoard';
@@ -49,11 +50,8 @@ export function RaceBadge({index,status}:{index:number;status:string}){
 }
 
 function RaceCount({count,total}:{count:number;total:number}){
-  const [reading,setReading]=useState({from:count,to:count});
-  if(reading.to!==count)setReading({from:reading.to,to:count});
   return <span className="race-count" aria-label={count+'/'+total+' '+uiText('progressDone')}>
-    <span className="race-digits" key={count} data-from={reading.from===count?undefined:reading.from}
-      data-down={reading.from>count||undefined}><span>{count}</span></span>/<span>{total}</span>
+    <RollingCount className="race-digits" value={count}/>/<span>{total}</span>
   </span>;
 }
 

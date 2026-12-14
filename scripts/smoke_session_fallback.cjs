@@ -26,6 +26,7 @@ async function main() {
       import React from 'react';
       import {createRoot} from 'react-dom/client';
       import {SessionConfiguration} from './src/features/session/SessionConfiguration';
+      import {useAgentAccess} from './src/features/topics/AgentPicker';
       window.supported=true;
       const selected={agent:'pi',provider_id:'new-provider',permission_mode:'full_access',model:null};
       const api=async(op,args)=>{
@@ -33,15 +34,20 @@ async function main() {
           case 'agents':return {agents:[{id:'pi',defaults:{permission_mode:'full_access'},capabilities:{permission_modes:['full_access'],model_catalog:false}}]};
           case 'providers':return {providers:[{id:'new-provider',name:'New provider'}]};
           case 'sessionConfig':return {selected,can_update:true,account_fallback:window.supported};
-          case 'getTask':return {session:{auto_switch:window.saved?.auto_switch||false}};
           case 'setTaskAccount':window.saved=args;return {};
           default:throw Error(op);
         }
       };
-      createRoot(document.querySelector('main')).render(<SessionConfiguration id="test-task" api={api} locale="en"/>);
+      function Composer(){
+        const options=useAgentAccess(api,'');
+        const [saving,setSaving]=React.useState();
+        return <SessionConfiguration id="test-task" api={api} options={options} autoSwitch={false} visible
+          sending={false} saving={saving} setSaving={setSaving}/>;
+      }
+      createRoot(document.querySelector('main')).render(<Composer/>);
     `},bundle:true,outfile:path.join(dir,'bundle.js')});
     const materials = pathToFileURL(path.join(__dirname, '../desktop/src/materials.css'));
-    writeFileSync(file,`<!doctype html><link rel="stylesheet" href="${materials}"><div class="workspace-app"><main class="session-compose"></main></div><script src="bundle.js"></script>`);
+    writeFileSync(file,`<!doctype html><script>localStorage.setItem('cala.workspace.locale','en')</script><link rel="stylesheet" href="${materials}"><div class="workspace-app"><main class="session-compose"></main></div><script src="bundle.js"></script>`);
     const url = pathToFileURL(file).href;
     browser = await chromium.launch({executablePath:process.env.CHROME_BIN});
     await check(await browser.newPage(),url);

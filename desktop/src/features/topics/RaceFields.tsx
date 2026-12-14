@@ -1,9 +1,10 @@
 import {uiText} from '../../i18n';
 import React,{useRef} from 'react';
 import {Switch} from '@base-ui/react/switch';
+import {useSelectionMotion} from '../../ui/useSelectionMotion';
 import {Popover} from '@base-ui/react/popover';
 import {Info,Plus,X} from 'lucide-react';
-import {AgentPicker,type AgentSelection,type WorkspaceApi} from './AgentPicker';
+import {AgentPicker,type AgentOptions,type AgentSelection,type WorkspaceApi} from './AgentPicker';
 import {entryLabel,type RaceEntry,type RaceKind} from './raceDraft';
 export type {Race} from './raceDraft';
 
@@ -22,9 +23,10 @@ export function RaceInfo({kind}:{kind:RaceKind}){
 
 type ExecutionProps={kind:RaceKind;racing:boolean;busy:boolean;existing:boolean;change:(kind:RaceKind,racing:boolean)=>void};
 export function ExecutionOptions({kind,racing,busy,existing,change}:ExecutionProps){
+ const modes=useSelectionMotion<HTMLDivElement>(kind,'[aria-pressed=true]');
  if(kind==='worker')return null;
  return <div className="execution-options">
-   <div className="race-segments" role="group" aria-label={uiText('executionMode')}>
+   <div ref={modes} className="race-segments" role="group" aria-label={uiText('executionMode')}>
      <button type="button" disabled={busy} aria-pressed={kind==='individual'} onClick={()=>change('individual',racing)}>{uiText('solo')}</button>
      <button type="button" disabled={busy} aria-pressed={kind==='team'} onClick={()=>change('team',racing)}>{uiText('collaborate')}</button>
    </div>
@@ -38,8 +40,8 @@ export function ExecutionOptions({kind,racing,busy,existing,change}:ExecutionPro
  </div>
 }
 
-type Props={kind:RaceKind;entries:RaceEntry[];update:(rows:RaceEntry[])=>void;busy:boolean;api:WorkspaceApi;hostId:string;automatic:boolean;judge:(value:boolean)=>void};
-export function RaceFields({kind,entries,update,busy,api,hostId,automatic,judge}:Props){
+type Props={options:AgentOptions;kind:RaceKind;entries:RaceEntry[];update:(rows:RaceEntry[])=>void;busy:boolean;api:WorkspaceApi;hostId:string;automatic:boolean;judge:(value:boolean)=>void};
+export function RaceFields({options,kind,entries,update,busy,api,hostId,automatic,judge}:Props){
  const team=kind==='team',worker=kind==='worker';
  const roster=useRef<HTMLDivElement>(null);
  function addEntry(){
@@ -47,16 +49,14 @@ export function RaceFields({kind,entries,update,busy,api,hostId,automatic,judge}
    requestAnimationFrame(()=>roster.current?.lastElementChild?.scrollIntoView({block:'nearest'}));
  }
  function removeEntry(index:number){
+   // Move focus before the dialog sees the focused remove button disappear.
+   const next=roster.current?.children[Math.min(index,entries.length-2)];
+   next?.querySelector<HTMLButtonElement>('.combined-agent-trigger')?.focus({preventScroll:true});
    update(entries.filter((_,n)=>n!==index));
-   requestAnimationFrame(()=>{
-     const rows=roster.current?.children;
-     const next=rows?.[Math.min(index,rows.length-1)];
-     next?.querySelector<HTMLButtonElement>('.combined-agent-trigger')?.focus({preventScroll:true});
-   });
  }
  const add=uiText('addEntry',{value:entryLabel(entries.length)});
  const entryName=(i:number)=>(worker?uiText('workerRole'):uiText('agentLabel'))+' '+entryLabel(i);
- const pick=(index:number,key:keyof RaceEntry,label:string)=><AgentPicker label={label} value={entries[index][key]} api={api} hostId={hostId} disabled={busy}
+ const pick=(index:number,key:keyof RaceEntry,label:string)=><AgentPicker options={options} label={label} value={entries[index][key]} api={api} hostId={hostId} disabled={busy}
   onChange={choice=>update(entries.map((entry,i)=>i===index?{...entry,[key]:choice}:entry))}/>;
  return <div className="race-fields">
  <div ref={roster} className={team?'race-teams':'race-agents'}>

@@ -8,7 +8,7 @@ import {RaceBadge} from './RaceRoster';
 import {RaceRound,RaceHistory} from './RaceRound';
 import type {BoardRace} from './raceBoard';
 import type {WorkspaceApi} from './AgentPicker';
-import {Brain,ArrowRight,CheckCircle2,ChevronDown,Circle,CircleDashed,Clock3,Diamond,Laptop,Monitor,Layers,Plus,MessageCircleQuestion,ShieldCheck,TriangleAlert} from 'lucide-react';
+import {Brain,ArrowRight,CheckCircle2,ChevronDown,ChevronRight,Circle,CircleDashed,Clock3,Diamond,Laptop,Monitor,Layers,Plus,MessageCircleQuestion,ShieldCheck,TriangleAlert} from 'lucide-react';
 import {AgentIcon,agentNames,effortLabel} from './AgentPicker';
 import type {SessionTask} from '../session/transcript';
 
@@ -39,6 +39,7 @@ export function TopicExecutionCard({title,project,projectHeading,device,tasks,me
   const repeatCount=rounds?.current.length===1&&rounds.current[0].groups.length===visible.length&&!tasks.length;
   const progress=visible.length>0&&<span className="execution-progress">{done}<span> / {visible.length} {uiText('progressDone')}</span></span>;
   const single=visible.length===1?visible[0]:undefined;
+  const sharedTitle=!rounds&&single?.title===title;
   const sameTotals=single&&single.timing?.elapsed_ms===metrics.timing?.elapsed_ms&&
     single.usage?.total_tokens===metrics.usage?.total_tokens&&single.usage?.complete===metrics.usage?.complete;
   function row(task:ExecutionTask,action?:React.ReactNode,history=false,entry?:number){
@@ -50,31 +51,36 @@ export function TopicExecutionCard({title,project,projectHeading,device,tasks,me
     const label={done:uiText('boardDone'),working:uiText('boardWorking'),attention:uiText('needsYou'),issue:uiText('interrupted'),idle:uiText('ready')}[state];
     const needsAction=state==='attention'||state==='issue';
     const ActionIcon=state==='issue'?TriangleAlert:task.status==='waiting_for_approval'?ShieldCheck:MessageCircleQuestion;
-    const sharedTitle=projectHeading&&single&&needsAction&&task.title===title;
     const actionText=state==='issue'?(task.status==='failed'?uiText('viewFailure'):uiText('viewInterruption')):
       task.attention?.title||(task.status==='waiting_for_approval'?uiText('reviewRequest'):uiText('answerQuestion'));
+    const agentInfo=<span className="execution-agent" title={[agentNames[agent]||agent,model,effort&&effortName].filter(Boolean).join(' · ')}>
+      <AgentIcon agent={agent} size={14}/><span>{agentNames[agent]||agent}</span>
+      {model&&<span className="execution-model" title={model}>{model}</span>}
+      {effort&&<span className="execution-effort" title={uiText('reasoningEffort')}><Brain size={12}/>{effortName}</span>}
+    </span>;
+    const inlineMeta=sharedTitle&&!needsAction&&!task.orchestrate;
     return <div className="execution-task" key={task.id} data-state={state} data-child={task.raceChild||undefined}>
-      <div className="execution-task-head">{!sharedTitle&&<button type="button" className="board-task-link execution-task-link" data-board-task={task.id} aria-label={entry!=null?task.title+' · '+label:undefined} aria-current={activeTask===task.id||undefined} onClick={e=>onTask(task,e.currentTarget)}>
-        <span className="execution-task-title">{entry==null
-          ?<><StateIcon size={14} aria-label={label}/><span>{task.title}</span></>
-          :<><RaceBadge index={entry} status={task.status}/>{task.orchestrate&&<span>· {uiText('commanderRole')}</span>}</>}
-        </span>
-      </button>}{action}</div>
-      {needsAction&&<button type="button" className="execution-attention" data-board-task={sharedTitle?task.id:undefined} onClick={e=>onAttention(task,e.currentTarget)}>
+      {(!sharedTitle||!needsAction)&&<div className="execution-task-head">
+        <button type="button" className="board-task-link execution-task-link" data-direct={sharedTitle||undefined} data-board-task={task.id} aria-label={entry!=null?task.title+' · '+label:undefined} aria-current={activeTask===task.id||undefined} onClick={e=>onTask(task,e.currentTarget)}>
+          <span className="execution-task-title">{entry==null
+            ?<><StateIcon size={14} aria-label={sharedTitle?undefined:label}/>{sharedTitle?<><span className="sr-only">{title}</span>{label}</>:<span>{task.title}</span>}</>
+            :<><RaceBadge index={entry} status={task.status}/>{task.orchestrate&&<span>· {uiText('commanderRole')}</span>}</>}
+          </span>
+          {inlineMeta&&<>{agentInfo}<Metrics value={task}/></>}
+          {sharedTitle&&<ChevronRight size={15}/>}
+        </button>{action}
+      </div>}
+      {needsAction&&<button type="button" className="execution-attention" data-board-task={sharedTitle?task.id:undefined} aria-label={sharedTitle?title+' · '+actionText:undefined} onClick={e=>onAttention(task,e.currentTarget)}>
         <ActionIcon size={15}/><span>{actionText}</span>{state==='attention'&&waiting!=null&&<span className="execution-wait" title={uiText('waitDuration')}>{duration(waiting)}</span>}<ArrowRight size={14}/>
       </button>}
-      <span className="execution-task-meta">
-        <span className="execution-agent" title={[agentNames[agent]||agent,model,effort&&effortName].filter(Boolean).join(' · ')}>
-          <AgentIcon agent={agent} size={14}/><span>{agentNames[agent]||agent}</span>
-          {model&&<span className="execution-model" title={model}>{model}</span>}
-          {effort&&<span className="execution-effort" title={uiText('reasoningEffort')}><Brain size={12}/>{effortName}</span>}
-        </span>
+      {!inlineMeta&&<span className="execution-task-meta">
+        {agentInfo}
         {!history&&task.orchestrate&&workerRace?.(task)}
         <Metrics value={task}/>
-      </span>
+      </span>}
     </div>;
   }
-  return <article className="content-card topic-group execution-card" data-offline={device.state==='offline'||undefined}>
+  return <article className="content-card topic-group execution-card" data-shared-title={sharedTitle||undefined} data-offline={device.state==='offline'||undefined}>
     <button className="execution-add" disabled={blockAdd} aria-label={uiText('addTask')} title={uiText('addTask')} onClick={onAdd}><Plus size={15}/></button>
     {actions}
     <details open>

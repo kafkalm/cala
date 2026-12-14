@@ -1,5 +1,6 @@
 import { capturePosition, restorePosition, type ReadingPosition } from '../../api/mobileReadingPosition';
 import { useLayoutEffect, useRef, type RefObject } from 'react';
+import { focusBoardTask } from '../topics/TopicBoard';
 
 export function useWorkspaceScroll(
   workspace: RefObject<HTMLDivElement | null>,
@@ -29,31 +30,26 @@ export function useWorkspaceScroll(
     returnScroll.current = [];
     const previous = returnFocus.current;
     returnFocus.current = null;
-    if (mobile || !previous) return;
+    if (!previous) return;
     const frame = requestAnimationFrame(() => {
       if (previous.trigger?.getClientRects().length) {
         previous.trigger.focus({ preventScroll: true });
         return;
       }
       if (!previous.task) return;
-      const task = workspace.current?.querySelector<HTMLButtonElement>(
-        '[data-board-task="' + CSS.escape(previous.task) + '"]',
-      );
-      if (!task) {
-        workspace.current
-          ?.querySelector<HTMLButtonElement>('.board-overflow-trigger')
-          ?.focus({ preventScroll: true });
-        return;
+      if (!focusBoardTask(workspace.current, previous.task)) {
+        const fallback = mobile
+          ? '.mobile-stages button[aria-pressed=true],.mobile-tabs button[aria-current=page],.mobile-workspace-menu > .mobile-icon'
+          : '.board-overflow-trigger';
+        Array.from(workspace.current?.querySelectorAll<HTMLButtonElement>(fallback) ?? [])
+          .find(button => button.getClientRects().length)?.focus({ preventScroll: true });
       }
-      const card = task.closest('details');
-      if (card) card.open = true;
-      task.scrollIntoView({ block: 'nearest', inline: 'nearest' });
-      task.focus({ preventScroll: true });
     });
     return () => cancelAnimationFrame(frame);
   }, [activeTask]);
   function clearWorkspaceScroll() {
     returnScroll.current = [];
+    returnFocus.current = null;
   }
   return { rememberWorkspaceScroll, returnFocus, clearWorkspaceScroll };
 }
