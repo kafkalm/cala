@@ -1,5 +1,6 @@
 mod agent_defaults;
 mod agent_install;
+mod card_extensions;
 mod device_info;
 mod federation;
 mod git_tools;
@@ -112,6 +113,7 @@ pub fn router(app: Arc<App>) -> Router {
             "/v1/attachments",
             post(preview::upload).layer(DefaultBodyLimit::max(crate::attachments::BODY_LIMIT)),
         )
+        .merge(card_extensions::routes())
         .merge(email::routes())
         .merge(radar::routes())
         .route(
@@ -339,6 +341,8 @@ pub fn router(app: Arc<App>) -> Router {
                     "/v1/device/codex-accounts/{id}/login",
                     post(accounts::login),
                 )
+                .route("/v1/card-extensions/inspect", post(card_extensions::inspect))
+                .route("/v1/card-extensions/install", post(card_extensions::install))
                 .route("/v1/connectors/slack/accounts", get(slack_accounts))
                 .route(
                     "/v1/connectors/slack/setup",

@@ -2,6 +2,7 @@ mod agents;
 mod api;
 mod attachments;
 mod browser;
+mod card_extensions;
 mod commands;
 mod config;
 mod connectors;
@@ -39,6 +40,7 @@ pub struct App {
     terminals: api::terminal::Terminals,
     devices_revoked: watch::Sender<()>,
     browsers: browser::Browsers,
+    extensions: card_extensions::Extensions,
     slack: connectors::slack::Worker,
     feishu: connectors::feishu::Worker,
     data: PathBuf,

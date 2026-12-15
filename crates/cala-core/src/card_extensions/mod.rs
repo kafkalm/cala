@@ -1,0 +1,323 @@
+//! Card metadata is independent of the Task state machine and delivery queue.
+mod github;
+pub(crate) mod install;
+mod runner;
+use crate::App;
+use anyhow::{ensure, Result};
+use runner::{Manifest, Runner, Slot};
+use serde::{Deserialize, Serialize};
+use serde_json::{json, Value};
+use std::{
+    collections::{HashMap, HashSet},
+    hash::{DefaultHasher, Hash, Hasher},
+    sync::{Arc, Mutex},
+};
+
+const BUILTINS: &[&str] = &[
+    "sources", "git", "progress", "device", "timing", "usage", "agent",
+];
+#[derive(Default)]
+pub(crate) struct Extensions {
+    state: Mutex<State>,
+    pub installer: install::Installer,
+}
+#[derive(Default)]
+struct State {
+    runners: HashMap<Slot, Runner>,
+    details: HashMap<String, Vec<Value>>,
+}
+
+#[derive(Serialize, Deserialize, Clone, PartialEq, Debug)]
+pub(crate) struct Setting {
+    pub id: String,
+    pub enabled: bool,
+}
+fn settings(conn: &rusqlite::Connection) -> Result<HashMap<String, Vec<Setting>>> {
+    let mut st = conn.prepare("SELECT project,entries FROM card_extension_settings")?;
+    let rows = st.query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)))?;
+    let mut map = HashMap::new();
+    for row in rows {
+        let (project, entries) = row?;
+        map.insert(project, serde_json::from_str(&entries)?);
+    }
+    Ok(map)
+}
+fn defaults() -> Vec<Setting> {
+    BUILTINS
+        .iter()
+        .map(|id| Setting {
+            id: id.to_string(),
+            enabled: true,
+        })
+        .collect()
+}
+
+pub(crate) fn catalog(app: &App, project: &str, owner: bool) -> Result<Value> {
+    let conn = app.db.0.lock().unwrap();
+    conn.query_row("SELECT 1 FROM projects WHERE id=?", [project], |_| Ok(()))?;
+    let mut prefs = settings(&conn)?.remove(project).unwrap_or_else(defaults);
+    drop(conn);
+    let mut installed = HashMap::new();
+    for file in std::fs::read_dir(app.data.join("card-extensions"))
+        .into_iter()
+        .flatten()
+        .flatten()
+    {
+        let id = file.file_name().to_string_lossy().to_string();
+        if let Ok(m) = Manifest::read(&app.data, &id) {
+            installed.insert(id, m);
+        }
+    }
+    let mut ids: Vec<_> = installed.keys().cloned().collect();
+    ids.sort();
+    for id in ids {
+        if !prefs.iter().any(|p| p.id == id) {
+            prefs.push(Setting { id, enabled: false });
+        }
+    }
+    let mut entries = vec![];
+    for p in prefs {
+        let mut row = json!(p);
+        if let Some(m) = installed.get(&p.id) {
+            row = m.describe();
+            row["enabled"] = json!(p.enabled);
+            row["locked"] = json!(!owner);
+        } else if !BUILTINS.contains(&p.id.as_str()) {
+            continue;
+        }
+        entries.push(row);
+    }
+    Ok(json!(entries))
+}
+pub(crate) fn save(app: &App, project: &str, entries: Vec<Setting>, owner: bool) -> Result<Value> {
+    let current = catalog(app, project, owner)?;
+    let mut valid: HashMap<_, _> = current
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|p| (p["id"].as_str().unwrap(), p))
+        .collect();
+    let mut origins = HashSet::new();
+    for e in &entries {
+        let old = valid
+            .remove(e.id.as_str())
+            .ok_or_else(|| anyhow::anyhow!("Unknown or duplicate extension"))?;
+        ensure!(
+            old["locked"] != true || old["enabled"] == e.enabled,
+            "Enable extensions on the execution host"
+        );
+        if e.enabled && old["input"] == "source" {
+            for origin in old["origins"].as_array().unwrap() {
+                ensure!(
+                    origins.insert(origin),
+                    "Only one source extension per origin"
+                );
+            }
+        }
+    }
+    ensure!(valid.is_empty(), "Extension catalog changed");
+    let conn = app.db.0.lock().unwrap();
+    conn.execute(
+        "INSERT OR REPLACE INTO card_extension_settings VALUES(?,?)",
+        rusqlite::params![project, serde_json::to_string(&entries)?],
+    )?;
+    let mut state = app.extensions.state.lock().unwrap();
+    let enabled: HashSet<_> = entries
+        .iter()
+        .filter(|e| e.enabled)
+        .map(|e| e.id.as_str())
+        .collect();
+    for ((p, id), runner) in &mut state.runners {
+        if p == project
+            && (!enabled.contains(id.as_str())
+                || (!enabled.contains("sources") && runner.is_source())
+                || (id == "sources" && origins.iter().any(|v| v.as_str() == Some(github::ORIGIN))))
+        {
+            runner.reset()
+        }
+    }
+    Ok(json!({"ok":true}))
+}
+
+impl Extensions {
+    pub fn details(&self, topic: &str) -> Value {
+        json!({"items":self.state.lock().unwrap().details.get(topic).map(Vec::as_slice).unwrap_or_default()})
+    }
+    pub fn retry(&self, project: &str, extension: &str) {
+        if let Some(r) = self
+            .state
+            .lock()
+            .unwrap()
+            .runners
+            .get_mut(&(project.to_owned(), extension.to_owned()))
+        {
+            r.retry()
+        }
+    }
+
+    pub fn project(&self, app: &Arc<App>, board: &mut Value) -> Result<()> {
+        let conn = app.db.0.lock().unwrap();
+        let mut prefs = settings(&conn)?;
+        let pins = conn
+            .prepare("SELECT topic,item FROM card_extension_pins")?
+            .query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)))?
+            .collect::<rusqlite::Result<HashMap<_, _>>>()?;
+        let mut state = self.state.lock().unwrap();
+        drop(conn);
+        let mut projects = board["projects"].take();
+        let mut groups: HashMap<String, Vec<&mut Value>> = HashMap::new();
+        for topic in board["topics"].as_array_mut().unwrap() {
+            groups
+                .entry(topic["project_id"].as_str().unwrap().to_owned())
+                .or_default()
+                .push(topic);
+        }
+        for project in projects.as_array_mut().unwrap() {
+            let id = project["id"].as_str().unwrap().to_owned();
+            let entries = prefs.remove(&id).unwrap_or_else(defaults);
+            let enabled: Vec<_> = entries
+                .iter()
+                .filter(|e| e.enabled)
+                .map(|e| e.id.as_str())
+                .collect();
+            project["card_extensions"] = json!(enabled);
+            let Some(topics) = groups.remove(&id) else {
+                continue;
+            };
+            let mut jobs = vec![];
+            for &key in &enabled {
+                if BUILTINS.contains(&key) {
+                    continue;
+                }
+                let slot = (id.clone(), key.to_owned());
+                let Ok(m) = Manifest::read(&app.data, key) else {
+                    if let Some(r) = state.runners.get_mut(&slot) {
+                        r.reset()
+                    }
+                    continue;
+                };
+                jobs.push((slot, m));
+            }
+            // An explicitly enabled source provider takes over its entire origin.
+            let sources = (id.clone(), "sources".to_owned());
+            if enabled.contains(&"sources")
+                && !jobs.iter().any(|(_, m)| {
+                    m.input == "source" && m.origins.iter().any(|v| v == github::ORIGIN)
+                })
+            {
+                jobs.push((sources, Manifest::github()));
+            } else if let Some(runner) = state.runners.get_mut(&sources) {
+                runner.reset();
+            }
+            for (slot, m) in &jobs {
+                let mut inputs = HashMap::new();
+                for t in topics.iter().filter(|t| t["status"] != "archived") {
+                    if m.input == "topic" {
+                        let (key, input) = m.topic(t);
+                        inputs.insert(key, input);
+                    } else if enabled.contains(&"sources") {
+                        inputs.extend(
+                            t["source_summary"]["groups"]
+                                .as_array()
+                                .into_iter()
+                                .flatten()
+                                .filter_map(|s| m.source(s))
+                                .map(|url| (url.clone(), url)),
+                        );
+                    }
+                }
+                state
+                    .runners
+                    .entry(slot.clone())
+                    .or_default()
+                    .schedule(app, &id, m, inputs);
+            }
+            for t in topics {
+                let topic = t["id"].as_str().unwrap().to_owned();
+                let sources = t["source_summary"]
+                    .as_object_mut()
+                    .unwrap()
+                    .remove("groups");
+                if t["status"] == "archived" {
+                    state.details.remove(&topic);
+                    continue;
+                }
+                let mut items = vec![];
+                if enabled.contains(&"sources") {
+                    for s in sources
+                        .as_ref()
+                        .and_then(Value::as_array)
+                        .into_iter()
+                        .flatten()
+                    {
+                        let mut row = json!({"label":s["label"],"text":""});
+                        for (slot, m) in &jobs {
+                            if m.input != "source" {
+                                continue;
+                            }
+                            if let Some(input) = m.source(s) {
+                                if let Some(value) = state.runners[slot].items(&input, m).pop() {
+                                    row = value
+                                }
+                                break;
+                            }
+                        }
+                        if row["error"].is_string() && row["checked_at"].is_null() {
+                            row["label"] = s["label"].clone();
+                        }
+                        row["provider"] = row["extension"].take();
+                        row["extension"] = json!("sources");
+                        row["key"] = s["id"].clone();
+                        row["url"] = s["open_url"].clone();
+                        row["platform"] = s["platform"].clone();
+                        items.push(row);
+                    }
+                }
+                for (slot, m) in &jobs {
+                    if m.input == "topic" {
+                        items.extend(state.runners[slot].items(&m.topic(t).0, m));
+                    }
+                }
+                let pin = pins.get(&topic);
+                if pin.is_some() {
+                    t["extension_pin"] = json!(pin)
+                }
+                if items.is_empty() {
+                    state.details.remove(&topic);
+                    continue;
+                }
+                let mut counts: HashMap<String, usize> = HashMap::new();
+                let mut candidates = vec![];
+                let mut alerts = 0;
+                for item in &mut items {
+                    let key = json!([item["extension"], item["key"]]).to_string();
+                    item["id"] = json!(key);
+                    let count = counts
+                        .entry(item["extension"].as_str().unwrap().to_owned())
+                        .or_default();
+                    *count += 1;
+                    if item["error"].is_null()
+                        && matches!(item["tone"].as_str(), Some("danger" | "warning"))
+                    {
+                        alerts += 1
+                    }
+                    if *count <= 2 || pin == Some(&key) {
+                        let mut slim = item.clone();
+                        slim.as_object_mut().unwrap().remove("detail");
+                        slim.as_object_mut().unwrap().remove("provider_name");
+                        candidates.push(slim);
+                    }
+                }
+                // Include off-card items in the revision so a change beyond the
+                // first page refreshes open panels without polling all details.
+                let mut revision = DefaultHasher::new();
+                items.hash(&mut revision);
+                t["card_extensions"] = json!({"items":candidates,"total":items.len(),
+                    "alerts":alerts,"revision":format!("{:x}", revision.finish())});
+                state.details.insert(topic, items);
+            }
+        }
+        board["projects"] = projects;
+        Ok(())
+    }
+}

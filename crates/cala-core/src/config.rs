@@ -63,6 +63,7 @@ pub async fn load() -> Result<(Arc<App>, std::fs::File)> {
         terminals: Default::default(),
         devices_revoked: watch::channel(()).0,
         browsers: Default::default(),
+        extensions: Default::default(),
         data,
         token,
         model_catalogs: Default::default(),

@@ -80,6 +80,10 @@ impl Db {
                 PRAGMA user_version=10;",
             )?;
         }
+        tx.execute_batch("CREATE TABLE IF NOT EXISTS card_extension_settings(
+            project TEXT PRIMARY KEY REFERENCES projects(id) ON DELETE CASCADE, entries TEXT NOT NULL);
+            CREATE TABLE IF NOT EXISTS card_extension_pins(
+            topic TEXT PRIMARY KEY REFERENCES topics(id) ON DELETE CASCADE, item TEXT NOT NULL)")?;
         tx.execute_batch("CREATE TABLE IF NOT EXISTS topic_git_base (topic_id TEXT PRIMARY KEY REFERENCES topics(id) ON DELETE CASCADE, oid TEXT NOT NULL)")?;
         tx.execute_batch("CREATE TABLE IF NOT EXISTS revoked_pairing_grants (id TEXT PRIMARY KEY NOT NULL, token_digest BLOB NOT NULL)")?;
         tx.execute_batch("CREATE TABLE IF NOT EXISTS paired_device_hosts (device_id TEXT PRIMARY KEY REFERENCES paired_devices(id) ON DELETE CASCADE, host_id TEXT NOT NULL)")?;
