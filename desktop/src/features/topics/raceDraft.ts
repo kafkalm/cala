@@ -11,6 +11,15 @@ export function entryLabel(index:number):string{
  return prefix+String.fromCharCode(65+index%26);
 }
 
+// Older rounds used the parent Topic title after the entry letter.
+export function taskHeading(task:SessionTask,index?:number,topic?:{title:string;entry_task_id?:string|null}){
+  if(index==null&&(task.title!==topic?.title||workspaceRef(task.id).id!==topic.entry_task_id))return task.title;
+  const prefix=index==null?'':entryLabel(index)+' · ';
+  const stored=task.title.startsWith(prefix)?task.title.slice(prefix.length):task.title;
+  const first=task.prompt?.trim().split('\n',1)[0].trim();
+  return first&&!first.startsWith('Cala attachment: ')?Array.from(first.slice(0,128)).slice(0,64).join(''):stored;
+}
+
 export function entriesFor(agent:AgentSelection,lead:AgentSelection|null,installed:string[]):RaceEntry[]{
   const first=lead??agent;
   const other=installed.find(id=>id!==first.agent);

@@ -136,6 +136,7 @@ async function check() {
   await round.locator('.race-panel[data-moving]').waitFor({state:'detached'});
   assert.equal(await bar.getAttribute('aria-expanded'),'true');
   assert.equal(await round.locator('.execution-task').count(),4);
+  assert.equal(await round.locator('.execution-task-name').first().innerText(),'PDF');
   await shot(round,'expanded');
   await openAndBack(desktop,round.locator('.execution-task-link').nth(2));
   assert.equal(await bar.getAttribute('aria-expanded'),'true');
@@ -146,6 +147,8 @@ async function check() {
   assert.equal(await card(phone).locator('.race-panel').evaluate(el=>el.getAnimations({subtree:true}).length),0);
   await mobileBar.tap();
   await card(phone).locator('.race-cell').nth(1).tap();
+  await phone.locator('.session-page h1 .race-entry-label').filter({hasText:'B'}).waitFor();
+  assert.match(await phone.locator('.session-page h1').innerText(),/PDF/);
   await phone.locator('.session-page .race-choose').filter({hasText:'采用 B'}).tap();
   await round.locator('.race-history').waitFor();
   await phone.locator('.session-page .session-back').first().tap();

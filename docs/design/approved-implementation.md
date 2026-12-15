@@ -9,13 +9,13 @@
 | Duo 底部 Go To | [agy 分层面板](proposals/duo-outer-navigation/go-to-input-agy.png) | 搜索胶囊贴近键盘，结果和新建 Topic 在上方独立卡片。 |
 | 连续侧栏／顶栏、Quiet Tide 材质 | [全局](references/quiet-tide-approved.png) | `materials.css`，背景只承托界面；保留原图标和手写 Cala，界面与聊天正文使用系统默认字体，代码与终端保持等宽 |
 | 三阶段整列玻璃 | [B 版](references/kanban-approved.png) | `TopicBoard.tsx`；浅色海蓝、深色淡靛蓝 Working、暖橙 Needs You、绿色 Done |
-| Topic／Task 卡片 | [卡片](references/topic-cards-approved.png) | 所有 Topic 复用折叠卡片，Task 状态、打开 Session、添加 Task；移除旧 Demo 大卡分支 |
+| Topic／会话卡片 | [卡片](references/topic-cards-approved.png) | 所有 Topic 复用折叠卡片，会话状态、打开会话、新建会话；移除旧 Demo 大卡分支 |
 | 卡片扩展 | [设计与双端实测](proposals/card-extensions/README.md) | 七项内置扩展，可按项目排序和开关。宽卡展示两项，窄卡一项，每张卡可固定一项。 |
 | 扩展安装与预览 | [确认稿](proposals/card-extensions/extension-preview.png) · [桌面实测](proposals/card-extensions/install.png) · [手机实测](proposals/card-extensions/mobile-settings.png) | 支持 GitHub、ZIP 与本地目录。按行显示效果示例，组合预览随开关与排序变化。 |
 | 桌面扩展列表 | [设计稿](proposals/card-extensions/extension-catalog.png) · [列表](proposals/card-extensions/settings.png) · [筛选](proposals/card-extensions/filters.png) | 桌面按来源分组、名称排序，支持搜索与状态筛选。单独调整卡片展示顺序。手机沿用原列表。 |
-| 单任务 Topic | [共用标题](proposals/workspace-polish/single-topic.png) · [双端实测](proposals/workspace-polish/README.md) | 只有一个 Task 且标题与 Topic 相同时，标题可折叠和复制，状态行打开会话，待处理行直达请求。多任务和竞赛保留各自入口。 |
+| 单会话 Topic | [共用标题](proposals/workspace-polish/single-topic.png) · [双端实测](proposals/workspace-polish/README.md) | 只有一个会话且标题与 Topic 相同时，标题可折叠和复制，状态行打开会话，待处理行直达请求。多会话和竞赛保留各自入口。 |
 | 待合入 | [桌面和手机实测](proposals/delivery/README.md) | 按 Topic 共享的 Git 工作目录汇总，执行状态与主干合入状态分别展示。 |
-| Session 普通态 | [普通态](references/session-approved.png) | `SessionPage.tsx`；覆盖而非挤压看板，Topic／Task 标题、气泡、执行记录、审批、输入区 |
+| Session 普通态 | [普通态](references/session-approved.png) | `SessionPage.tsx`；覆盖而非挤压看板，Topic／会话标题、气泡、执行记录、审批、输入区 |
 | 会话正文与输入框 | [确认稿](proposals/workspace-polish/chat-reading.png) · [桌面](proposals/workspace-polish/chat-reading-desktop.png) · [手机](proposals/workspace-polish/chat-reading-mobile.png) · [字号操作](proposals/workspace-polish/chat-size.mp4) | 「设置 → 通用 → 会话字号」提供 13、14、15、16、18、20 px 六档，本机保存。桌面默认 15 px，手机默认 16 px，正文行高为字号的 1.6 倍。输入框跟随正文大小，代码保留等宽字体。 |
 | Session 终端 | [内置终端](proposals/session-tools/terminal.png) | 顶栏终端按钮和 Ctrl + 反引号切换右侧工具面板，＋ 打开独立终端，按 Task 所在设备和工作目录启动。 |
 | 终端配色 | [桌面端实测](references/terminal-themes.png) | 设置 → 通用 → 终端配色。复用语言选择器，默认跟随 Cala，另外提供五套配色。选择保存在本机，切换时保留当前 Shell。 |
@@ -279,3 +279,9 @@ Setup 只配置本机。设置 → 设备 → [添加设备](proposals/device-ac
 ## 2026-12-15 · 会话补全
 
 [已确认的输入区设计](proposals/session-tools/completion.png)。新建 Topic 和会话共用输入补全。创建前从所选设备的项目目录查找，切换项目后重置候选。在草稿中输入 `$` 或 `/` 检索技能，`@` 选任务文件。方向键切换，回车、Tab 或点按只插入，Esc 收起。Codex 回复后按轮次预测下一句，匹配输入开头时以灰字展示余下内容。Tab 或点按接受，未发送草稿留在本地。
+
+## 2026-12-15 · 会话与 Agent
+
+- [Agent 启动偏好](proposals/session-tools/launch.png)。确认后按反馈将默认权限并入现有模型选择器，展开区仅编辑启动参数与环境变量。按执行设备和 Agent 保存，已保存的变量只回传名称。版本号与名称左对齐，检测、更新和安装按钮桌面高 32px，模型与来源选择器高 36px，触控区至少 44px。
+- [会话卡与会话标题](proposals/topic-arena/session-heading.png)。Topic 下展示会话，竞赛分组和普通会话分隔，竞赛字母跟随会话名。看板、搜索、协作、创建与进度均使用 Session ／会话。保留现有「＋」与竞赛入口，Task 仅作内部标识。
+- 新建会话与新建 Topic 共用输入补全，执行设备与项目决定技能和文件的查找范围。

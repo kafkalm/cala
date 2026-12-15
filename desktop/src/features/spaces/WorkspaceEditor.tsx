@@ -5,6 +5,7 @@ import { defaultSpaceIcon, workspaceApi as host, workspaceError, type Space } fr
 import { workspaceRef } from '../../api/workspaceSnapshot';
 import { newId } from '../../ui/newId';
 import type { SessionTask } from '../session/transcript';
+import { ComposerInput } from '../session/ComposerInput';
 import { CreationAttachments } from '../topics/CreationAttachments';
 import { uploadAttachments, type DraftAttachment } from '../../api/attachments';
 import { Modal } from '../../ui/Modal';
@@ -17,7 +18,7 @@ type Props = {
   editor: 'space' | 'task';
   executionHost: string;
   topic: string;
-  destination?: { project: string; title: string };
+  destination?: { id: string; project: string; title: string };
   initialAgent: AgentSelection;
   close: () => void;
   openSpace: (space: Space) => void;
@@ -40,6 +41,7 @@ export function WorkspaceEditor({
   const [input, setInput] = useState(''),
     [busy, setBusy] = useState(false),
     [error, setError] = useState('');
+  const composer = useRef<HTMLTextAreaElement>(null);
   const [taskAgent, setTaskAgent] = useState(initialAgent);
   const [icon, setIcon] = useState(defaultSpaceIcon);
   const options = useAgentAccess(host, executionHost, editor === 'task');
@@ -140,15 +142,11 @@ export function WorkspaceEditor({
                 onChange={next => {setFiles(next);setError('')}}
                 disabled={busy}
               >
-                {pasteImages => <textarea
-                  className="topic-intent"
-                  aria-label={t('taskPrompt')}
-                  placeholder={t('taskPrompt')}
-                  required
-                  readOnly={busy}
-                  value={input}
-                  onPaste={pasteImages}
-                  onChange={(e) => {setInput(e.target.value);setError('')}}
+                {pasteImages => <ComposerInput
+                  composer={composer} api={host} agent={taskAgent.agent}
+                  project={{id:destination?.id??'',hostId:executionHost,providerId:taskAgent.provider_id}}
+                  label={t('taskPrompt')} disabled={busy} draft={input} paste={pasteImages}
+                  setDraft={text=>{setInput(text);setError('')}}
                 />}
               </CreationAttachments>
               <div className="topic-execution">

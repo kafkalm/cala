@@ -4,7 +4,7 @@ const esbuild=require('esbuild');
 const code=esbuild.buildSync({entryPoints:[require('node:path').join(__dirname,'../src/features/topics/raceDraft.ts')],bundle:true,platform:'node',format:'cjs',write:false}).outputFiles[0].text;
 const loaded={exports:{}};
 new Function('module','exports',code)(loaded,loaded.exports);
-const {entriesFor,entryLabel,raceDefaults}=loaded.exports;
+const {entriesFor,entryLabel,taskHeading,raceDefaults}=loaded.exports;
 
 test('race labels match Core from A through T and beyond Z',()=>{
   assert.deepEqual([0,9,19,25,26,51,52,701,702].map(entryLabel),['A','J','T','Z','AA','AZ','BA','ZZ','AAA']);
@@ -36,4 +36,13 @@ test('the last adopted main result determines the next mode and agent on the sam
   assert.equal(team.lead.agent,'claude');
   assert.equal(team.agent.model,'worker');
   assert.equal(raceDefaults(tasks,races,true,'lead').agent.model,'worker');
+});
+
+test('round names reflect the request while distinct ordinary task titles survive',()=>{
+  assert.equal(taskHeading({title:'A · Deploy',prompt:'Check permissions\nDetails'},0),'Check permissions');
+  const topic={title:'Deploy',entry_task_id:'first'};
+  assert.equal(taskHeading({id:'first',title:'Deploy',prompt:'Prepare accounts'},undefined,topic),'Prepare accounts');
+  assert.equal(taskHeading({id:'second',title:'Deploy',prompt:'Different prompt'},undefined,topic),'Deploy');
+  assert.equal(taskHeading({id:'first',title:'Review',prompt:'Details'},undefined,topic),'Review');
+  assert.equal(taskHeading({title:'AA · Earlier'},26),'Earlier');
 });

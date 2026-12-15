@@ -78,7 +78,7 @@ function usePickerData<T>(enabled:boolean,key:string,retry:number,load:()=>Promi
   return result?.key===key?result:{};
 }
 export const effortLabel=(value:string)=>({none:uiText('none'),minimal:uiText('minimal'),low:uiText('low'),medium:uiText('medium'),high:uiText('high'),xhigh:uiText('extraHigh'),max:uiText('max'),ultra:uiText('ultra')}[value]||value);
-export function AgentPicker({value,onChange,api,options,hostId=options?.hostId??'',label=uiText('agentLabel'),disabled=false,busy=false,unified=false,installed=options?.installed,chooseProvider=true,modelCatalog=true,footer}:{footer?:React.ReactNode;value:AgentSelection;onChange:(value:AgentSelection)=>void;api:WorkspaceApi;hostId?:string;label?:string;disabled?:boolean;busy?:boolean;options?:AgentOptions;unified?:boolean;installed?:InstalledAgents;chooseProvider?:boolean;modelCatalog?:boolean}){
+export function AgentPicker({value,onChange,api,options,permissionModes,hostId=options?.hostId??'',label=uiText('agentLabel'),disabled=false,busy=false,unified=false,installed=options?.installed,chooseProvider=true,modelCatalog=true,footer}:{footer?:React.ReactNode;value:AgentSelection;onChange:(value:AgentSelection)=>void;api:WorkspaceApi;hostId?:string;label?:string;disabled?:boolean;busy?:boolean;options?:AgentOptions;permissionModes?:string[];unified?:boolean;installed?:InstalledAgents;chooseProvider?:boolean;modelCatalog?:boolean}){
   const id=useId(),trigger=useRef<HTMLButtonElement>(null),search=useRef<HTMLInputElement>(null);
   const [cascade,setCascade]=useState<string>();
   const [open,setOpen]=useState(false),[query,setQuery]=useState(''),[retry,setRetry]=useState(0);
@@ -97,13 +97,14 @@ export function AgentPicker({value,onChange,api,options,hostId=options?.hostId??
     ()=>api<Catalog>('models',{agent,hostId,provider_id:providerId}));
   const catalog=modelCatalog?data:{status:'unsupported',models:[]};
   const descriptor=options?.agents?.find(a=>a.id===value.agent);
+  const showAccess=!!(options||permissionModes);
   const access=value.permission_mode??descriptor?.defaults.permission_mode;
   const defaultLabel=uiText('default');
 
   function chooseModel(model?:string,effort?:string){
     onChange({...value,model,reasoning_effort:effort});
     setCascade(undefined);
-    if(!options)setOpen(false);
+    if(!showAccess)setOpen(false);
   }
 
   const models=[{id:'',name:defaultLabel},...(catalog?.models||[])].filter(m=>m.name.toLowerCase().includes(query.toLowerCase())||m.id.toLowerCase().includes(query.toLowerCase()));
@@ -117,7 +118,7 @@ export function AgentPicker({value,onChange,api,options,hostId=options?.hostId??
   return <div className="combined-agent"><span id={id+'-label'} className="combined-agent-label">{label}</span>
     <Popover.Root open={open} onOpenChange={value=>{if(value&&busy)return;setOpen(value);setCascade(undefined);if(value)setQuery('')}}><Popover.Trigger ref={trigger} className="combined-agent-trigger" disabled={disabled&&!busy} aria-disabled={disabled||undefined} aria-busy={busy} aria-labelledby={id+'-label '+id+'-value'}>
       {missing?<span id={id+'-value'}>{agents.length?uiText('chooseAgent'):uiText('noInstalledAgentsDetected')}</span>:<>
-      {busy?<LoaderCircle className="spin" size={20}/>:<AgentIcon agent={value.agent}/>}<span id={id+'-value'}><span className="agent-trigger-model"><span className={unified&&value.model?'sr-only':'agent-trigger-name'}>{agentNames[value.agent]||value.agent}<i> · </i></span>{value.model||(!options&&!chooseProvider?label:defaultLabel)}{value.reasoning_effort&&<span className="agent-trigger-effort">{unified?' ':<i> · </i>}{effortLabel(value.reasoning_effort)}</span>}</span>{options&&!unified&&<span className="agent-trigger-access"><i> · </i><span data-permission={access}>{access ? permissionLabel(access) : defaultLabel}</span></span>}</span>{unified&&<span className="agent-permission-icon" data-permission={access} title={access?permissionLabel(access):undefined}><PermissionIcon mode={access}/></span>}</>}<ChevronDown size={15}/>
+      {busy?<LoaderCircle className="spin" size={20}/>:<AgentIcon agent={value.agent}/>}<span id={id+'-value'}><span className="agent-trigger-model"><span className={unified&&value.model?'sr-only':'agent-trigger-name'}>{agentNames[value.agent]||value.agent}<i> · </i></span>{value.model||(!showAccess&&!chooseProvider?label:defaultLabel)}{value.reasoning_effort&&<span className="agent-trigger-effort">{unified?' ':<i> · </i>}{effortLabel(value.reasoning_effort)}</span>}</span>{showAccess&&!unified&&<span className="agent-trigger-access"><i> · </i><span data-permission={access}>{access ? permissionLabel(access) : defaultLabel}</span></span>}</span>{unified&&<span className="agent-permission-icon" data-permission={access} title={access?permissionLabel(access):undefined}><PermissionIcon mode={access}/></span>}</>}<ChevronDown size={15}/>
     </Popover.Trigger>
     <Popover.Portal container={document.querySelector('.workspace-app, .setup-page')}>
     <Popover.Positioner className="base-positioner" sticky sideOffset={7} side={unified?"top":"bottom"}
@@ -128,7 +129,7 @@ export function AgentPicker({value,onChange,api,options,hostId=options?.hostId??
       {!installed?.ids?(installed?.error?<button type="button" title={installed.error} onClick={installed.retry}><RefreshCw size={15}/>{uiText('retry')}</button>:
         <span className="agent-catalog-status" role="status"><LoaderCircle className="spin" size={15}/>{uiText('loading')}</span>):
         !agents.length?<span className="agent-catalog-status" role="status">{uiText('noInstalledAgentsDetected')}</span>:
-        <div className="agent-provider-tabs" role="group" aria-label={uiText('chooseAgent')}
+        !chooseProvider&&agents.length===1?null:<div className="agent-provider-tabs" role="group" aria-label={uiText('chooseAgent')}
         style={{'--agent-count':agents.length,'--agent-index':agentIndex} as React.CSSProperties}>
         {agents.map(agent=>{
           const name=agentNames[agent]||agent;
@@ -184,12 +185,12 @@ export function AgentPicker({value,onChange,api,options,hostId=options?.hostId??
         {error&&<div className="agent-catalog-error" role="alert"><span>{uiText('couldNotLoadModels')}</span><button type="button" onClick={()=>setRetry(x=>x+1)} aria-label={uiText('retry')} title={error}><RefreshCw size={15}/></button></div>}
       </div>
 
-      {options&&<div className="agent-access" aria-label={uiText('access')} aria-busy={!options.agents&&!options.error}>
+      {showAccess&&<div className="agent-access" aria-label={uiText('access')} aria-busy={!permissionModes&&!options?.agents&&!options?.error}>
         {unified&&<span className="agent-access-label">{uiText('permissions')}</span>}
-        {options.error?<button type="button" title={options.error} onClick={options.retry}>
+        {options?.error?<button type="button" title={options.error} onClick={options.retry}>
           <RefreshCw size={15}/><span>{uiText('reloadAccessOptions')}</span>
-        </button>:!options.agents?<LoaderCircle className="spin" role="status" size={16} aria-label={uiText('loading')}/>:
-          descriptor?.capabilities.permission_modes.map(mode=><button type="button" key={mode} data-permission={mode} aria-pressed={access===mode} disabled={disabled} onClick={()=>onChange({...value,permission_mode:mode})}>
+        </button>:!permissionModes&&!options?.agents?<LoaderCircle className="spin" role="status" size={16} aria-label={uiText('loading')}/>:
+          (permissionModes??descriptor?.capabilities.permission_modes)?.map(mode=><button type="button" key={mode} data-permission={mode} aria-pressed={access===mode} disabled={disabled} onClick={()=>onChange({...value,permission_mode:mode})}>
             {unified&&<PermissionIcon mode={mode}/>}<span>{permissionLabel(mode)}</span>
             {unified&&<span className="agent-access-check">{access===mode&&<Check size={16}/>}</span>}
           </button>)}

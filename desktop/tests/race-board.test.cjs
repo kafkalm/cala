@@ -5,7 +5,7 @@ const code=buildSync({entryPoints:[require('node:path').join(__dirname,'../src/f
 const loaded={exports:{}};
 new Function('module','exports',code)(loaded,loaded.exports);
 const {raceBoard,complete,raceAttention,raceStatus,rosterLayout}=loaded.exports;
-const task=(id,parent,status='completed')=>({id:JSON.stringify(['host',id]),orchestration_id:parent,status});
+const task=(id,parent,status='completed')=>({title:id,id:JSON.stringify(['host',id]),orchestration_id:parent,status});
 const main={id:'race',kind:'team',roots:['a','b','c'],decision:null};
 const worker={id:'sub',kind:'worker',roots:['x','y'],commander:'b',decision:null};
 

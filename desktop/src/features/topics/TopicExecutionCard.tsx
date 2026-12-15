@@ -5,6 +5,7 @@ import {duration} from '../../i18n/format';
 export {duration};
 import {uiText} from '../../i18n';
 import React from 'react';
+import {taskHeading} from './raceDraft';
 import {RaceBadge} from './RaceRoster';
 import {RaceRound,RaceHistory} from './RaceRound';
 import type {BoardRace} from './raceBoard';
@@ -23,6 +24,7 @@ export function TopicExecutionCard({title,projectHeading,topic,order=defaultExte
   const single=visible.length===1?visible[0]:undefined;
   const sharedTitle=!rounds&&single?.title===title;
   function row(task:ExecutionTask,action?:React.ReactNode,history=false,entry?:number){
+    const name=taskHeading(task,entry,topic);
     const state=task.status==='completed'?'done':['needs_input','waiting_for_approval'].includes(task.status)?'attention':['failed','interrupted'].includes(task.status)?'issue':task.status==='running'?'working':'idle';
     const StateIcon=state==='done'?CheckCircle2:state==='working'?CircleDashed:state==='attention'||state==='issue'?Diamond:Circle;
     const waiting=task.attention?.since!=null&&snapshotAt!=null?Math.max(0,snapshotAt-task.attention.since):task.timing?.waiting_ms;
@@ -34,10 +36,10 @@ export function TopicExecutionCard({title,projectHeading,topic,order=defaultExte
     const perTask=!single||history;
     return <div className="execution-task" key={task.id} data-state={state} data-child={task.raceChild||undefined}>
       {(!sharedTitle||!needsAction)&&<div className="execution-task-head">
-        <button type="button" className="board-task-link execution-task-link" data-direct={sharedTitle||undefined} data-board-task={task.id} aria-label={entry!=null?task.title+' · '+label:undefined} aria-current={activeTask===task.id||undefined} onClick={e=>onTask(task,e.currentTarget)}>
+        <button type="button" className="board-task-link execution-task-link" data-direct={sharedTitle||undefined} data-board-task={task.id} title={entry==null?name:task.title} aria-label={entry!=null?task.title+' · '+label:undefined} aria-current={activeTask===task.id||undefined} onClick={e=>onTask(task,e.currentTarget)}>
           <span className="execution-task-title">{entry==null
-            ?<><StateIcon size={14} aria-label={sharedTitle?undefined:label}/>{sharedTitle?<><span className="sr-only">{title}</span>{label}</>:<span>{task.title}</span>}</>
-            :<><RaceBadge index={entry} status={task.status}/>{task.orchestrate&&<span>· {uiText('commanderRole')}</span>}</>}
+            ?<><StateIcon size={14} aria-label={sharedTitle?undefined:label}/>{sharedTitle?<><span className="sr-only">{title}</span>{label}</>:<span className="execution-task-name">{name}</span>}</>
+            :<><RaceBadge index={entry} status={task.status}/><span className="execution-task-name">{name}{task.orchestrate&&' · '+uiText('commanderRole')}</span></>}
           </span>
           {sharedTitle&&<ChevronRight size={15}/>}
         </button>{action}

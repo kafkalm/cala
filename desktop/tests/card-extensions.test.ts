@@ -99,7 +99,7 @@ test('catalog groups are alphabetic without reordering the project, including lo
     selectLocale('en');
     assert.deepEqual(
       browseExtensions(rows, '', 'all', 'all').builtin.map((r) => r.id),
-      ['agent', 'timing', 'device', 'git', 'sources', 'progress', 'usage'],
+      ['agent', 'timing', 'device', 'git', 'progress', 'sources', 'usage'],
     );
     assert.deepEqual(
       rows.map((r) => r.id),

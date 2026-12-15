@@ -235,7 +235,7 @@ function writeExtension(id, manifest, script) {
       'Token 用量',
       '关联来源',
       '耗时',
-      '任务进度',
+      '会话进度',
       '执行设备',
       '工单编号',
       '执行报告',

@@ -81,7 +81,10 @@
 }
 .execution-card .topic-source-line {margin:0 var(--card-inset) 4px calc(var(--card-inset) + var(--task-indent))}
 .execution-tasks:empty {display:none}
-.execution-tasks {padding:0 8px 12px}
+.execution-tasks {padding:0 12px 12px}
+.execution-card :is(.race-round,.race-history)~.execution-tasks:not(:empty) {
+  margin:6px 12px 0;padding:8px 0 12px;border-top:1px solid var(--seam);
+}
 .execution-task+.execution-task {margin-top:10px;padding-top:3px;border-top:1px solid var(--qt-hairline)}
 .topic-group .board-task-link.execution-task-link {
   display:block;
@@ -98,7 +101,19 @@
 .topic-group .board-task-link.execution-task-link[aria-current=true] {background:var(--selected);box-shadow:inset 2px 0 var(--action-focus)}
 .execution-task-title {font-size:var(--type-body);font-weight:500;line-height:var(--leading-body)}
 .execution-task-title>svg {margin-top:1px}
-.execution-task-title>span {overflow-wrap:anywhere}
+.execution-task-title {align-items:center}
+.execution-task-name {min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.execution-task-title .race-badge {flex:none}
+.execution-task-title .race-entry-label,.session-page .race-entry-label {
+  display:inline-grid;place-items:center;min-width:20px;padding:0 4px;
+  border-radius:6px;background:var(--selected);color:var(--mobile-action-ink,var(--action-fill));
+  font-size:var(--type-control);font-weight:600;line-height:20px;
+}
+.execution-task:has(.execution-task-meta:not(:empty)) {position:relative;isolation:isolate}
+.execution-task:has(.execution-task-meta:not(:empty)) > .execution-task-head:has(> .execution-task-link:only-child:is(:hover,:focus-visible))::before {
+  content:"";position:absolute;inset:0 0 -5px;z-index:-1;border-radius:9px;background:var(--qt-glass-inset);pointer-events:none;
+}
+.execution-task:has(.execution-task-meta:not(:empty)) .execution-task-head .execution-task-link:only-child:is(:hover,:focus-visible):not([aria-current]) {background:transparent}
 .execution-task[data-state=working] .execution-task-title>svg {color:var(--status-cyan)}
 .execution-task[data-state=done] .execution-task-title>svg {color:var(--status-green)}
 .execution-task[data-state=attention] .execution-task-title>svg {color:var(--status-amber)}

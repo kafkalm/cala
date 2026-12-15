@@ -68,7 +68,7 @@
 .install-info-popup code{display:block;overflow-wrap:anywhere;user-select:text}
 .install-actions{display:inline-flex;gap:3px;align-items:center}
 
-.agent-version-changes{font-variant-numeric:tabular-nums;overflow-wrap:anywhere}.am-version-status{padding:0 0 8px 12px;color:var(--text-secondary);font-size:.75rem}
+.agent-version-changes{font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
 .agent-component-group{container-type:inline-size;flex:1;min-width:0;font-size:.75rem;color:var(--text-main)}
 .agent-group-header{display:flex;align-items:center;gap:12px;min-height:40px}
 .agent-group-header>.install-actions{flex:none;max-width:65%}
@@ -80,7 +80,6 @@
 .setup-row:has(.agent-component-group){align-items:flex-start}
 .setup-row:has(.agent-component-group) .setup-check-slot{height:58px;display:grid;align-items:center}
 .agent-group-trigger:focus-visible{outline-offset:-2px}
-.am-install>.agent-component-group{padding:0 12px}
 .agent-group-summary{margin-left:auto;font-size:.6875rem;color:var(--text-secondary)}
 .agent-group-trigger>svg{transition:transform .16s ease;flex:none}
 .agent-group-trigger[aria-expanded=true]>svg{transform:rotate(90deg)}
@@ -109,8 +108,7 @@
 .setup-row .agent-version-changes,.setup-row .agent-group-version{color:var(--su-ink);text-align:right;font-size:.75rem;line-height:1.4;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
 .setup-row .agent-group-part{grid-template-columns:minmax(7rem,1fr) minmax(0,1.6fr) auto;gap:.75rem}
 .agent-group-summary:empty{display:none}
-.am-version-status{display:flex;align-items:center;gap:.75rem;flex-wrap:wrap}
-.am-version-status>.agent-version-changes,.device-git-row .agent-version-changes{font-size:.75rem;color:var(--text-secondary)}
+.device-git-row .agent-version-changes{font-size:.75rem;color:var(--text-secondary)}
 .agent-component-group .agent-group-header:has([aria-expanded=true])>.group-result{display:none}
 @media(max-width:1050px){.setup-content{padding-inline:1.25rem;--action-width:5.5rem}.setup-row,.setup-row .agent-group-part{gap:.5rem}.setup-row .agent-version-changes{max-width:11.5rem}.setup-name strong{overflow-wrap:anywhere}}
 .setup-row .agent-group-header>.install-actions:has(button){grid-template-columns:minmax(var(--action-width),auto) var(--info-width)}

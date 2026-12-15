@@ -45,7 +45,7 @@ function RaceMark({status}:{status:string}){
 // Both views use the same badge geometry so the actual session label can travel between them.
 export function RaceBadge({index,status}:{index:number;status:string}){
   return <span className="race-badge" data-entry={index}>
-    <RaceMark status={status}/>{entryLabel(index)}
+    <RaceMark status={status}/><span className="race-entry-label">{entryLabel(index)}</span>
   </span>;
 }
 
