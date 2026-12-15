@@ -136,6 +136,7 @@ export function SessionPage({visible,raceAction,sources,navigation,compact,cache
   function setDraft(value:string){setDrafts(old=>({...old,[draftKey]:value}));try{if(value)localStorage.setItem(draftKey,value);else localStorage.removeItem(draftKey)}catch{setError(uiText('draftSaveFailed'))}}
   const page=useRef<HTMLElement>(null),scroller=useRef<HTMLDivElement>(null),stick=useRef(true),composer=useRef<HTMLTextAreaElement>(null);
   const compositionEnd=useRef(-Infinity);
+  const lastSendClick=useRef(-Infinity);
   const [hasEarlier,setHasEarlier]=useState(false);
   const detail=useRef<(id:number)=>Promise<void>>(async()=>{});
   const [hasLater,setHasLater]=useState(false);
@@ -192,8 +193,9 @@ export function SessionPage({visible,raceAction,sources,navigation,compact,cache
   const running=task && ['running','waiting_for_approval','needs_input'].includes(task.status);
   const activeAgent=task.session.agent;
   const action=running?(sendMode==='queue'||!canSteer?'queue':'steer'):'reply';
-  const SendIcon=compact||action==='reply'?ArrowUp:action==='steer'?CornerUpRight:ListPlus;
-  const sendLabel=action==='steer'?uiText('steerAction'):action==='queue'?uiText('queue'):t('chatSend');
+  const hasMessage=!!draft.trim();
+  const showStop=pending==='stop'||(running&&!hasMessage&&pending!=='send');
+  const actionLabel=showStop?t('chatStop'):action==='steer'?uiText('steerAction'):action==='queue'?uiText('queue'):t('chatSend');
   useLayoutEffect(()=>{
     if(!visible)return;
     page.current?.focus({preventScroll:true});
@@ -239,7 +241,7 @@ export function SessionPage({visible,raceAction,sources,navigation,compact,cache
   },[task?.id,hostId,visible]);
   useEffect(()=>{if(stick.current && scroller.current && !hasLater && (!position||restored.current))scroller.current.scrollTop=scroller.current.scrollHeight;},[events,requests,hasLater,position]);
 
-  const canSend=!busy&&!savingConfig&&verified&&!unconfirmed&&!missingAttachments&&!!draft.trim()&&(!running||canSteer!==undefined)&&task.status!=='queued';
+  const canSend=!busy&&!savingConfig&&verified&&!unconfirmed&&!missingAttachments&&hasMessage&&(!running||canSteer!==undefined)&&task.status!=='queued';
   function send(){
     if(!canSend)return;
     setError('');
@@ -361,6 +363,7 @@ export function SessionPage({visible,raceAction,sources,navigation,compact,cache
   const liveReceipts=new Map(requestRows.filter(row=>!row.pending).map(row=>['receipt-'+row.request.id,row]));
   const receipts=new Map(entries.filter(entry=>liveReceipts.has(entry.id)).map(entry=>[entry.id,entry]));
   const status=task?t(task.status==='completed'?'boardDone':['needs_input','waiting_for_approval','failed','interrupted'].includes(task.status)?'boardNeedsYou':task.status==='queued'?'chatReady':'boardWorking'):t('chatReady');
+  const statusBadge=<span className="session-status" data-status={task.status}>{status}</span>;
   const runLabel=task.status==='queued'?t('spaceRun'):
     !inactive&&task.status==='interrupted'?uiText('resume'):
     !inactive&&task.status==='failed'&&!task.session.native_session_id?uiText('retry'):undefined;
@@ -382,17 +385,18 @@ export function SessionPage({visible,raceAction,sources,navigation,compact,cache
           </Menu.Positioner></Menu.Portal>
         </Menu.Root>
         <div className="mobile-session-context"><Folder size={15}/><span title={context}>{context}</span></div>
-        <span className="session-status" data-status={task.status}>{status}</span>
+        {statusBadge}
       </div>:<><div className="session-toolbar">
         <button className="session-back" aria-label={t('chatClose')} title={t('chatClose')} onClick={()=>void leave()}><X size={16}/></button>
         <span className="session-context" title={context}>{context}</span>
         <div className="session-view-actions">
+          {expanded&&statusBadge}
           {!nativeMobile&&<button type="button" className="session-back terminal-toggle" title={uiText('terminal')+' (Ctrl+`)'} aria-label={uiText('terminal')} aria-keyshortcuts="Control+`" aria-pressed={expanded&&toolsOpen&&terminalActive} onClick={showTerminal}><Terminal size={16}/></button>}
           {expanded&&<button className="session-back" aria-label={toolsOpen&&expanded?uiText('hideTools'):uiText('showTools')} title={toolsOpen&&expanded?uiText('hideTools'):uiText('showTools')} aria-pressed={toolsOpen&&expanded} onClick={()=>resizeSession(()=>setToolsOpen(value=>!value))}>{toolsOpen&&expanded?<PanelRightClose size={16}/>:<PanelRight size={16}/>}</button>}
         <button className="session-expand session-back" aria-label={t(expanded?'chatCollapse':'chatExpand')} title={t(expanded?'chatCollapse':'chatExpand')} onClick={()=>resizeSession(()=>setExpanded(value=>!value))}>{expanded?<Minimize2 size={16}/>:<Maximize2 size={16}/>}</button></div>
       </div>
       <h1 className="session-topic-title" title={task.title}>{task.title}</h1>
-      <div className="session-meta"><span className="session-status" data-status={task.status}>{status}</span></div></>}
+      {!expanded&&<div className="session-meta">{statusBadge}</div>}</>}
       {!task.race_state&&<GitStatus git={topic.git} details/>}
       {sources}{delegations}
     </header>
@@ -458,15 +462,18 @@ export function SessionPage({visible,raceAction,sources,navigation,compact,cache
         <ContextWindow compact={compact} key={task.id} usage={contextUsage} id={task.id} api={api} onCompacted={contextCompacted}/>
         <div className="session-send-actions">
           <VoiceInput compact onSetup={openVoiceSettings} deviceId={localStorage.getItem('cala.voice.microphone')||''} key={task.id} disabled={busy||task.status==='queued'} onText={text=>setDraft([draft,text].filter(Boolean).join(' '))}/>
-          {running&&<button type="button" className="chat-stop" disabled={busy||!verified} aria-busy={pending==='stop'}
-            aria-label={t('chatStop')} title={t('chatStop')} onClick={()=>void control('stop')}>
-            {pending==='stop'?<LoaderCircle className="spin" size={16}/>:<Square size={14}/>}
-          </button>}
-          <button className="chat-send" disabled={!canSend} aria-busy={pending==='send'}
-            aria-label={pending==='send'?uiText('sending'):sendLabel} title={sendLabel}
+          <button type={showStop?'button':'submit'} className={showStop?'chat-stop':'chat-send'}
+            disabled={showStop?busy||!verified:!canSend} aria-busy={pending==='stop'||pending==='send'}
+            aria-label={pending==='send'?uiText('sending'):actionLabel} title={actionLabel}
+            onClick={e=>{
+              if(!showStop){lastSendClick.current=e.timeStamp;return}
+              // WebKit reports both taps as single clicks when Queue flips to Stop.
+              if(e.detail===0||(e.detail===1&&e.timeStamp-lastSendClick.current>=300))void control('stop');
+            }}
             onPointerDown={e=>{if(e.pointerType==='touch'&&document.activeElement===composer.current)e.preventDefault()}}>
-            <SendIcon size={compact?20:18}/>
-            {pending==='send'&&<LoaderCircle size={compact?20:18} className="spin"/>}
+            <ArrowUp size={20}/>
+            <Square size={13} fill="currentColor"/>
+            {(pending==='stop'||pending==='send')&&<LoaderCircle size={18} className="spin"/>}
           </button>
         </div>
       </div>

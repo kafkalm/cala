@@ -175,25 +175,32 @@
 .session-context-meter svg {width:21px;height:21px;color:var(--compose-ring)}
 .session-model-control .combined-agent-trigger:hover {background:var(--compose-input)}
 
-/* A consistent primary action, including an unmistakable disabled state. */
-.session-send-actions .chat-send {width:32px;height:32px;border:1px solid transparent;background:var(--button-fill);color:var(--action-ink);box-shadow:0 1px 2px var(--inset-shadow);transition:background-color .12s,transform .16s}
-.session-send-actions .chat-send:disabled:not([aria-busy=true]) {background:var(--selected);color:var(--text-secondary);box-shadow:none;cursor:default}
-.session-send-actions .chat-send:not(:disabled):hover {background:color-mix(in oklab,var(--button-fill) 92%,var(--text-main))}
-.session-send-actions .chat-send {overflow:hidden}
-.session-send-actions .chat-send>svg {grid-area:1/1}
+.session-send-actions > button {
+  flex:none;overflow:hidden;border-radius:50%;border:1px solid transparent;
+  background:var(--selected);color:var(--text-secondary);
+}
+.session-send-actions > .chat-send:is(:enabled,[aria-busy=true]) {
+  background:var(--action-fill);color:var(--action-ink);box-shadow:0 1px 2px var(--inset-shadow);
+}
+.session-send-actions > .chat-stop {color:var(--text-main)}
+.session-send-actions > button:enabled:hover {filter:brightness(.94)}
+.session-send-actions > button > svg {grid-area:1/1}
+.session-send-actions > .chat-send > .lucide-square,
+.session-send-actions > .chat-stop > .lucide-arrow-up,
+.session-send-actions > button[aria-busy=true] > svg:not(.spin) {opacity:0;scale:.5}
 .session-page :is(.chat-run,.chat-send,.chat-stop,.chat-review-actions button)[aria-busy=true] {cursor:progress;opacity:1}
 .session-page :is(.chat-run,.chat-review-actions button)[aria-busy=true] {position:relative;display:inline-flex;align-items:center;justify-content:center}
 .session-page :is(.chat-run,.chat-review-actions button)[aria-busy=true]>svg {position:absolute;color:inherit}
-.session-page :is(.chat-run,.chat-review-actions button)[aria-busy=true]>span,
-.chat-send[aria-busy=true]>svg:first-child {opacity:0}
+.session-page :is(.chat-run,.chat-review-actions button)[aria-busy=true]>span {opacity:0}
 @media(prefers-reduced-motion:no-preference){
-  .session-send-actions .chat-send:not(:disabled):active {transform:scale(.95)}
-  .chat-send>svg:first-child {transition:translate 200ms var(--qt-ease),opacity 130ms ease}
-  .chat-send[aria-busy=true]>svg:first-child {translate:0 -110%}
-  .chat-send>.spin {animation:send-wait 120ms 90ms backwards,topic-spin 1s linear infinite}
+  .session-send-actions > button {transition:background-color .16s, color .16s, transform .14s}
+  .session-send-actions > button:enabled:active {transform:scale(.93)}
+  .session-send-actions > button > svg:not(.spin) {transition:scale .18s var(--qt-ease),opacity .12s,translate .18s var(--qt-ease)}
+  .session-send-actions > .chat-stop > .lucide-arrow-up {translate:0 45%}
+  .session-send-actions > .chat-send[aria-busy=true] > .lucide-arrow-up {translate:0 -110%}
+  .session-send-actions > button > .spin {animation:send-wait 120ms 90ms backwards,topic-spin 1s linear infinite}
 }
 @keyframes send-wait {from{opacity:0;scale:.7}}
-@media(prefers-reduced-motion:reduce){.session-send-actions .chat-send{transition:none}}
 
 .session-compose-actions button.session-context-meter {height:32px;padding:4px;border-radius:7px;transition:background .16s}
 button.session-context-meter:hover,button.session-context-meter[data-popup-open] {background:var(--compose-input)}
