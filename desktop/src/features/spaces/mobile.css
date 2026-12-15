@@ -49,14 +49,8 @@
 }
 .cala-mobile-header .choice-picker {min-width:0}
 .mobile-board-title {flex:none;margin-inline:4px;font-size:var(--type-page);line-height:var(--leading-page);font-weight:650}
-.mobile-topic-project {
-  display:flex;align-items:center;gap:7px;min-height:44px;
-  padding-inline-end:calc(2 * var(--topic-action-size) + 4px);
-  color:var(--text-secondary);font-size:var(--type-control);
-}
-.mobile-topic-project > span:last-child {
-  min-width:0;overflow-wrap:anywhere;line-height:var(--leading-control);
-  display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;
+[data-mobile=true] .mobile-topic-project {
+  margin:11px calc(2 * var(--topic-action-size) - 4px) 7px 0;
 }
 [data-mobile=true] .mobile-topic-project + .execution-title {padding-block:3px 8px;min-height:0}
 [data-mobile=true] .mobile-topic-project + .execution-title::before {content:none}

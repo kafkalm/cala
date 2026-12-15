@@ -26,6 +26,17 @@
   cursor:pointer;
 }
 .execution-heading::-webkit-details-marker {display:none}
+.mobile-topic-project {
+  display:flex;align-items:center;gap:6px;width:fit-content;
+  margin:-1px 60px 7px calc(var(--task-indent) - 8px);
+  padding:3px 8px;border-radius:6px;
+  background:color-mix(in oklab,var(--selected) 70%,transparent);
+  color:var(--text-secondary);font-size:var(--type-control);line-height:16px;font-weight:500;
+}
+.mobile-topic-project > span:last-child {
+  min-width:0;overflow-wrap:anywhere;text-wrap:balance;display:-webkit-box;
+  -webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;
+}
 .execution-title,.execution-task-title {
   display:flex;
   align-items:flex-start;
@@ -36,6 +47,7 @@
   font-size:var(--type-title);
   line-height:var(--leading-title);
 }
+.mobile-topic-project + .execution-title {padding-right:0;text-wrap:balance}
 .execution-title strong {font-weight:600;overflow-wrap:anywhere}
 .execution-title>svg,.execution-task-title>svg {flex:none;color:var(--text-secondary)}
 .execution-title>svg {margin-top:3px}

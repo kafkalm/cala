@@ -48,13 +48,15 @@ export function SpaceSettings({space,appearance,api,applySpace,openConnections}:
   const all=selection.feishu===null&&selection.slack===null;
   const current=all?'allFromUser':'choose';
   const modes=useSelectionMotion<HTMLDivElement>(current,'[aria-pressed=true]');
-  return <><header className="settings-page-heading"><div><h1>{uiText('spaceSettings')}</h1><span>{space.name}</span></div></header>
-    <form className="settings-form" onSubmit={saveDetails} aria-label={uiText('spaceDetails')}>
-      <div className="settings-space-name"><EmojiPicker value={icon} onChange={value=>{setIcon(value);setDetailsError('');setNotice('')}} locale={appearance.locale} t={appearance.t} label={uiText('chooseIconLabel')}/><label className="settings-field">{uiText('spaceName')}<input name="name" required value={name} onChange={e=>{setName(e.target.value);setDetailsError('');setNotice('')}}/></label></div><footer>
-        {detailsError&&<p className="settings-error" role="alert">{detailsError}</p>}
+  return <><header className="settings-page-heading"><h1>{uiText('spaceSettings')}</h1></header>
+    <form className="settings-form space-details" onSubmit={saveDetails} aria-label={uiText('spaceDetails')}>
+      <div className="settings-space-name">
+        <EmojiPicker value={icon} onChange={value=>{setIcon(value);setDetailsError('');setNotice('')}} locale={appearance.locale} t={appearance.t} label={uiText('chooseIconLabel')}/>
+        <label className="settings-field">{uiText('spaceName')}<input name="name" required value={name} onChange={e=>{setName(e.target.value);setDetailsError('');setNotice('')}}/></label>
         <SubmitButton busy={saving==='details'} disabled={busy||!name.trim()}
           saved={notice==='details'&&name.trim()===space.name&&icon===(space.icon||defaultSpaceIcon)}>{uiText('save')}</SubmitButton>
-      </footer>
+      </div>
+      {detailsError&&<p className="settings-error" role="alert">{detailsError}</p>}
     </form>
     <section className="space-connections">
       <h2>{uiText('connections')}</h2>
