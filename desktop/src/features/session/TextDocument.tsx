@@ -7,7 +7,7 @@ import {uiText} from '../../i18n';
 import {workspaceError} from '../../api/workspace';
 import type {WorkspaceApi} from '../topics/AgentPicker';
 import {ArtifactView,type ContentProps} from './SessionContent';
-import {MarkdownAnnotations} from './MarkdownAnnotations';
+import {FileAnnotations} from './FileAnnotations';
 import {SourcePreview} from './SourcePreview';
 import type {SessionArtifact} from './transcript';
 
@@ -31,12 +31,12 @@ function fileBuffer(key:string,text:string,write:(text:string,expected:string)=>
 }
 
 type Props={
-  version?:number;git?:boolean;artifact:SessionArtifact;active:boolean;compact?:boolean;onAnnotate?:(feedback:string)=>void;
+  address?:string;version?:number;git?:boolean;artifact:SessionArtifact;active:boolean;compact?:boolean;onAnnotate?:(feedback:string)=>void;
   api:WorkspaceApi;taskId:string;draftKey:string;contentProps:ContentProps;
   actions:React.ReactNode;statusChanged:(status:SaveStatus)=>void;saved:(value:SessionArtifact)=>void;
 };
 
-export function TextDocument({version,git,artifact,active,compact,onAnnotate,api,taskId,draftKey,actions,statusChanged,saved,contentProps}:Props){
+export function TextDocument({address,version,git,artifact,active,compact,onAnnotate,api,taskId,draftKey,actions,statusChanged,saved,contentProps}:Props){
   const {path,text='',location}=artifact;
   const markdown=artifact.kind==='markdown';
   const writable=Boolean(path&&onAnnotate);
@@ -146,13 +146,12 @@ export function TextDocument({version,git,artifact,active,compact,onAnnotate,api
     </span>}
     {find.bar}
   </>;
-  return <>
-    {markdown?<MarkdownAnnotations active={active} compact={compact} artifact={current} source={mode!=='preview'}
-      toolbar={toolbar} onAddToMessage={onAnnotate}>
-      {preview}
-    </MarkdownAnnotations>:<div className="tool-document-bar">{toolbar}</div>}
+  return <FileAnnotations active={active} compact={compact} path={path||artifact.name} address={address}
+    mode={mode} toolbar={toolbar} find={find.show} onAddToMessage={onAnnotate}>
+    {review=><>
+    {markdown&&<div className="tool-document-scroll" tabIndex={0} hidden={mode!=='preview'}>{preview}</div>}
     {(source||visited)&&<div className="file-code" hidden={!source}>
-      <SourcePreview key={version} artifact={current} active={active&&source} edit={mode==='edit'&&writable} onChange={value=>buffer.change(value)} find={find.source}/>
+      <SourcePreview review={review} key={version} artifact={current} active={active&&source} edit={mode==='edit'&&writable} onChange={value=>buffer.change(value)} find={find.source}/>
     </div>}
     {mode==='diff'&&<div ref={diff} className="file-diff" tabIndex={0}>
       {loading?<LoaderCircle className="status-spin" size={18}/>:diffError?<p role="alert">{diffError}</p>:!patch?<p>{uiText('diffTooLarge')}</p>:
@@ -169,5 +168,6 @@ export function TextDocument({version,git,artifact,active,compact,onAnnotate,api
           </section>
         })}
     </div>}
-  </>;
+    </>}
+  </FileAnnotations>;
 }

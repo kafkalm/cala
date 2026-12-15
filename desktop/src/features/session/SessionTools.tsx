@@ -6,7 +6,7 @@ import type {SaveStatus} from '../../ui/autoSave';
 import {TextDocument,forgetDraft,hasDraft,flushDraft} from './TextDocument';
 import {workspaceError} from '../../api/workspace';
 import {fullPath,type RootInfo} from './fileLinks';
-import {SessionFiles,copyPath} from './SessionFiles';
+import {SessionFiles,copyText} from './SessionFiles';
 import {newId} from '../../ui/newId';
 import type {WorkspaceApi} from '../topics/AgentPicker';
 import React,{useEffect,useRef,useState} from 'react';
@@ -34,7 +34,7 @@ function FileActions({address,reload}:{address:string;reload?:()=>Promise<void>}
     <span className="file-address" title={address} dir="rtl"><bdi dir="ltr">{address}</bdi></span>
     <button type="button" title={copyLabel} aria-label={copyLabel} data-copied={copied} onClick={async()=>{
       setError('');
-      try{await copyPath(address);setCopied(true)}catch{setError(uiText('copyFailed'))}
+      try{await copyText(address);setCopied(true)}catch{setError(uiText('copyFailed'))}
     }}>{copied?<Check size={15}/>:<Copy size={14}/>}</button>
     {reload&&<button type="button" title={uiText('refresh')} aria-label={uiText('refresh')} aria-busy={busy} disabled={busy} onClick={async()=>{
       setBusy(true);setError('');
@@ -51,14 +51,15 @@ function DocumentPanel({artifact,contentProps,active,compact,onAnnotate,fileRoot
 }){
   const [zoom,setZoom]=useState(100);
   const {path,kind}=artifact;
-  const toolbar=path&&kind!=='diff'&&fileRoot
-    ?<FileActions address={fullPath(path,fileRoot)} reload={async()=>{
+  const address=path&&fileRoot?fullPath(path,fileRoot):undefined;
+  const toolbar=address&&kind!=='diff'&&path
+    ?<FileActions address={address} reload={async()=>{
         await flushDraft(editor.draftKey);
         const file=await contentProps.loadFile(path);
         update({...artifact,...file});
       }}/>
     :<span className="file-address" title={artifact.name}>{artifact.name}</span>;
-  if(kind==='markdown'||kind==='file')return <TextDocument {...editor} git={fileRoot?.git} actions={toolbar} artifact={artifact}
+  if(kind==='markdown'||kind==='file')return <TextDocument {...editor} git={fileRoot?.git} actions={toolbar} address={address} artifact={artifact}
     active={active} compact={compact} onAnnotate={onAnnotate} contentProps={contentProps}/>;
   return <>
     {kind!=='diff'&&<div className="tool-document-bar">
@@ -184,9 +185,13 @@ export function SessionTools({rootCache,terminalRequest,onTerminalActive,appeara
         </Dialog.Popup>
       </Dialog.Portal>
     </Dialog.Root>
-    <input ref={file} type="file" accept=".pdf,.md,.markdown,.txt,.json,.js,.ts,.tsx,.css,.html,image/*" hidden onChange={async e=>{
+    <input ref={file} type="file" hidden onChange={async e=>{
       const f=e.currentTarget.files?.[0];e.currentTarget.value='';if(!f)return;
-      try{setError('');if(f.type.startsWith('image/')||f.type==='application/pdf'){const src=await new Promise<string>((resolve,reject)=>{const reader=new FileReader();reader.onload=()=>resolve(String(reader.result));reader.onerror=()=>reject(reader.error);reader.readAsDataURL(f)});openArtifact({kind:f.type==='application/pdf'?'pdf':'image',name:f.name,src})}else openArtifact({kind:/\.(md|markdown)$/i.test(f.name)?'markdown':'file',name:f.name,text:await f.text()})}catch(e){setError(String(e))}
+      try{setError('');if(f.type.startsWith('image/')||f.type==='application/pdf'){const src=await new Promise<string>((resolve,reject)=>{const reader=new FileReader();reader.onload=()=>resolve(String(reader.result));reader.onerror=()=>reject(reader.error);reader.readAsDataURL(f)});openArtifact({kind:f.type==='application/pdf'?'pdf':'image',name:f.name,src})}else{
+        const text=new TextDecoder('utf-8',{fatal:true}).decode(await f.arrayBuffer());
+        if(text.includes('\0'))throw new Error(uiText('binary'));
+        openArtifact({kind:/\.(md|markdown)$/i.test(f.name)?'markdown':'file',name:f.name,text});
+      }}catch(e){setError(String(e))}
     }}/>{error&&<p role="alert" className="tool-error">{error}</p>}
   </aside>;
 }

@@ -14,11 +14,11 @@ type Props = {root?:RootInfo;setRoot:(root:RootInfo)=>void;api:WorkspaceApi; tas
 
 function name(path:string) { return path.split('/').pop() || path; }
 
-export async function copyPath(path:string) {
-  if (navigator.clipboard) await navigator.clipboard.writeText(path);
+export async function copyText(text:string) {
+  if (navigator.clipboard) await navigator.clipboard.writeText(text);
   else {
     const field=document.createElement('textarea');
-    field.value=path;
+    field.value=text;
     document.body.append(field);
     try { field.select(); if (!document.execCommand('copy')) throw new Error(uiText('copyFailed')); }
     finally { field.remove(); }
@@ -32,7 +32,7 @@ function PathMenu({path,onError,children}:{path:string;onError:(error:string)=>v
       <ContextMenu.Positioner className="base-positioner">
         <ContextMenu.Popup className="agent-picker-menu base-popup">
           <ContextMenu.Item nativeButton render={<button type="button"/>} onClick={async()=>{
-            try { await copyPath(path); } catch(e) { onError(String(e)); }
+            try { await copyText(path); } catch(e) { onError(String(e)); }
           }}><Copy size={14}/>{uiText('copyFullPath')}</ContextMenu.Item>
         </ContextMenu.Popup>
       </ContextMenu.Positioner>
