@@ -610,10 +610,34 @@ module.exports=async function journeys({win,phone,space,project,api,dir,electron
    const sendColors=mobile?await session.locator('.chat-send').evaluate(buttonColors):null;
    await session.locator('.chat-send').click();
    await session.locator('.session-request').first().waitFor();
+   const primary=session.locator('.session-send-actions > button');
+   const stop=session.locator('.session-send-actions > .chat-stop');
+   await stop.waitFor();
+   assert.equal(await primary.count(),1);
+   const stopBox=await primary.boundingBox();
+   await composer.fill('   ');
+   await composer.press('Enter');
+   assert.ok(await stop.isEnabled(),'Enter with an empty draft never stops the turn');
+   await composer.fill('补充说明');
+   await session.getByRole('button',{name:labels.queue,exact:true}).waitFor();
+   assert.equal(await primary.count(),1);
+   assert.deepEqual(await primary.boundingBox(),stopBox);
+   await p.waitForFunction(()=>{
+     const button=document.querySelector('.session-send-actions > .chat-send');
+     return button&&parseFloat(getComputedStyle(button).borderRadius)>=button.offsetHeight/2&&
+       getComputedStyle(button.querySelector('.lucide-arrow-up')).opacity==='1'&&
+       getComputedStyle(button.querySelector('.lucide-square')).opacity==='0';
+   });
+   await composer.fill('');
+   await stop.waitFor();
+   await stop.evaluate(async button=>{
+     await Promise.all(button.getAnimations({subtree:true}).map(animation=>animation.finished));
+   });
+   assert.deepEqual(await primary.boundingBox(),stopBox);
    if(!mobile){
      assert.ok((await session.boundingBox()).width>=380);
      await session.locator('.session-model-control').waitFor();
-     const controls=session.locator('.session-attach,.session-model-control,.session-context-meter,.chat-send');
+     const controls=session.locator('.session-attach,.session-model-control,.session-context-meter,.session-send-actions > button');
      const centers=await controls.evaluateAll(nodes=>nodes.map(n=>{const r=n.getBoundingClientRect();return r.top+r.height/2}));
      assert.equal(centers.length,4);
      assert.ok(Math.max(...centers)-Math.min(...centers)<1,'Composer actions should share a single baseline');
@@ -639,10 +663,9 @@ module.exports=async function journeys({win,phone,space,project,api,dir,electron
        const style=getComputedStyle(el);
        return el.clientHeight<=Math.ceil(parseFloat(style.lineHeight))&&style.textOverflow==='ellipsis';
      }),'mobile session titles stay on one line');
-     await session.locator('.chat-send .lucide-arrow-up').waitFor();
      const toolbar=session.locator('.session-compose-actions');
      const controls=await toolbar.locator('button:visible').evaluateAll(buttons=>buttons.map(button=>button.getBoundingClientRect().toJSON()));
-     assert.ok(controls.length>=6&&controls.every(b=>b.width>=44&&b.height>=44&&b.y===controls[0].y),'mobile composer keeps a single row of touch targets');
+     assert.ok(controls.length>=5&&controls.every(b=>b.width>=44&&b.height>=44&&b.y===controls[0].y),'mobile composer keeps a single row of touch targets');
      const inputHeight=await composer.evaluate(el=>el.clientHeight);
      await composer.fill('第一行\n第二行\n第三行');
      assert.ok(await composer.evaluate(el=>el.clientHeight)>inputHeight);
@@ -700,6 +723,12 @@ module.exports=async function journeys({win,phone,space,project,api,dir,electron
    }
    else{await session.locator('.session-expand').click();await session.getByRole('button',{name:'显示工具区'}).click()}
    if(!mobile){
+     assert.ok(await session.locator('.session-topic-title').evaluate(title=>{
+       const header=title.closest('header').getBoundingClientRect(),text=document.createRange();
+       text.selectNodeContents(title);
+       const rect=text.getBoundingClientRect();
+       return Math.abs(rect.left+rect.width/2-header.left-header.width/2)<1;
+     }),'Expanded title is centered across the full header');
      const divider=session.getByRole('separator');
      const start=Number(await divider.getAttribute('aria-valuenow'));
      await divider.press('ArrowRight');
@@ -746,7 +775,9 @@ module.exports=async function journeys({win,phone,space,project,api,dir,electron
    await session.locator('.session-attach').click();
    await (await selectAttachment).setFiles(files[0]);
    await composer.fill('Queued draft');
-   await session.getByRole('button',{name:labels.queue,exact:true}).click();
+   await session.getByRole('button',{name:labels.queue,exact:true}).dblclick({delay:65});
+   await stop.waitFor();
+   assert.equal(await session.locator('.session-request').count(),2,'A double click on Queue must not stop the turn');
    await session.getByRole('button',{name:'撤回排队消息'}).click();
    assert.equal(await composer.inputValue(),'Queued draft');
    await session.locator('.session-attachment').getByText(files[0].name,{exact:true}).waitFor();

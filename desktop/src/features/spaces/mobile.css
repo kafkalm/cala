@@ -416,9 +416,6 @@ button.mobile-card:active {transform:scale(.988)}
   }
   @container session-composer (max-width:308px) {
     .voice-waveform:not([hidden]) {display:none}
-    .session-compose-actions:has(.session-send-actions > .chat-stop) .combined-agent-trigger>span:first-of-type {
-      position:absolute;clip-path:inset(50%);width:1px;height:1px;overflow:hidden;
-    }
   }
 }
 .session-page[data-compact=true][data-tools-open=true] .session-work-area {display:flex;overflow:hidden}
@@ -684,8 +681,7 @@ button.mobile-card:active {transform:scale(.988)}
     .session-model-control {order:2;flex:0 1 auto;max-width:min(180px,calc(100% - 360px))}
     .session-context-meter {order:3}
     .voice-input {order:4}
-    .session-send-actions > .chat-stop {order:5}
-    .session-send-actions > .chat-send {order:6}
+    .session-send-actions > button {order:5}
   }
 }
 
