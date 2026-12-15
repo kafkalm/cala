@@ -11,7 +11,7 @@ import type {NamedProject} from './project';
 type DirectoryChoice = {name:string; path?:string};
 declare global {
   interface Window {
-    calaWorkspace?: {pickDirectory:() => Promise<DirectoryChoice | null>};
+    calaWorkspace?: {pickExtension:(kind:'zip'|'directory')=>Promise<string|null>;pickDirectory:() => Promise<DirectoryChoice | null>};
     showDirectoryPicker?: () => Promise<FileSystemDirectoryHandle>;
   }
 }

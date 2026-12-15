@@ -695,13 +695,6 @@ button.mobile-card:active {transform:scale(.988)}
 [data-mobile=true] .execution-title {padding-right:0}
 [data-mobile=true] .execution-heading {padding:2px var(--card-inset) 2px}
 [data-mobile=true] .topic-group .board-task-link.execution-task-link[data-direct] {min-height:44px}
-[data-mobile=true] .execution-total:not([data-repeat]) {
-  display:flex;flex-wrap:wrap;align-items:center;gap:6px 12px;
-  .topic-git {flex-basis:100%;margin-bottom:0}
-  .execution-context {min-width:0;flex:1 1 180px}
-  .execution-summary {margin:0 0 0 auto}
-}
-[data-mobile=true] details[open]+.execution-total .execution-summary[data-single=true] {display:none}
 /* Reserve only the first two lines for the actions, then let long titles use the full width. */
 [data-mobile=true] .execution-title {
   display:block;position:relative;min-height:44px;padding:12px 0 6px var(--task-indent);
