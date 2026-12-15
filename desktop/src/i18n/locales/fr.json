@@ -24,6 +24,8 @@
   "cardExtensions": "Extensions de carte",
   "cardElapsed": "Durée",
   "cardProgress": "Progression des sessions",
+  "cardExtensionsShort": "Extensions",
+  "cardPinCount": "Épinglés {value}/2",
   "pinCardItem": "Épingler {value}",
   "unpinCardItem": "Détacher {value}",
   "searchCardItems": "Rechercher dans la carte",

@@ -159,8 +159,12 @@ impl Extensions {
         let conn = app.db.0.lock().unwrap();
         let mut prefs = settings(&conn)?;
         let pins = conn
-            .prepare("SELECT topic,item FROM card_extension_pins")?
-            .query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)))?
+            .prepare("SELECT topic,item,second_item FROM card_extension_pins")?
+            .query_map([], |r| {
+                let mut items = vec![r.get::<_, String>(1)?];
+                items.extend(r.get::<_, Option<String>>(2)?);
+                Ok((r.get::<_, String>(0)?, items))
+            })?
             .collect::<rusqlite::Result<HashMap<_, _>>>()?;
         let mut state = self.state.lock().unwrap();
         drop(conn);
@@ -278,9 +282,10 @@ impl Extensions {
                         items.extend(state.runners[slot].items(&m.topic(t).0, m));
                     }
                 }
-                let pin = pins.get(&topic);
-                if pin.is_some() {
-                    t["extension_pin"] = json!(pin)
+                let pinned = pins.get(&topic).map(Vec::as_slice).unwrap_or_default();
+                if let Some(first) = pinned.first() {
+                    t["extension_pin"] = json!(first);
+                    t["extension_pins"] = json!(pinned);
                 }
                 if items.is_empty() {
                     state.details.remove(&topic);
@@ -301,7 +306,7 @@ impl Extensions {
                     {
                         alerts += 1
                     }
-                    if *count <= 2 || pin == Some(&key) {
+                    if *count <= 2 || pinned.contains(&key) {
                         let mut slim = item.clone();
                         slim.as_object_mut().unwrap().remove("detail");
                         slim.as_object_mut().unwrap().remove("provider_name");

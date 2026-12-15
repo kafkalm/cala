@@ -11,7 +11,6 @@ import {
   Monitor,
   Laptop,
   Pin,
-  PinOff,
   Puzzle,
   RefreshCw,
   Search,
@@ -248,7 +247,11 @@ function ItemSummary({ item, topic, expand }: { item: ExtensionItem; topic: Prop
   );
 }
 
-type Write = { id: string } & ({ extension: string } | { item_id: string | null });
+function topicPins(topic: Props['topic']) {
+  return topic.extension_pins ?? (topic.extension_pin ? [topic.extension_pin] : []);
+}
+
+type Write = { id: string } & ({ extension: string } | { item_ids: string[] });
 
 function ExtensionPanel({
   topic,
@@ -293,7 +296,10 @@ function ExtensionPanel({
   const summary = full
     ? { items: full, total: full.length, alerts: full.filter(alarming).length }
     : topic.card_extensions;
-  const { items, total, alerts } = cardItems(order, nativeItems({ topic, tasks }, order), summary);
+  const { items, pinned, total, alerts } = cardItems(order, nativeItems({ topic, tasks }, order), summary, topicPins(topic));
+  const pins = pinned.map((item) => item.id);
+  const pinCount = t('cardPinCount', { value: pins.length });
+  const pinSummary = [pinCount, ...pinned.map((item) => item.label)].join(' · ');
   const query = q.trim().toLocaleLowerCase();
   const filtered = items.filter(
     (i) =>
@@ -324,7 +330,7 @@ function ExtensionPanel({
     try {
       const target = { hostId: ref.hostId, id: ref.id };
       if ('extension' in action) await api('refreshCardExtension', { ...target, extension: action.extension });
-      else await api('pinCardItem', { ...target, item_id: action.item_id });
+      else await api('pinCardItem', { ...target, item_ids: action.item_ids });
       await refresh();
     } catch (e) {
       setFailure({ error: workspaceError(e), action });
@@ -336,19 +342,29 @@ function ExtensionPanel({
   return (
     <>
       <header className="topic-sources-heading">
-        <h2>
-          {t('cardExtensions')} <span>{total}</span>
+        <h2 title={t('cardExtensions')}>
+          {t(sources ? 'cardExtensionsShort' : 'cardExtensions')} <span>{total}</span>
         </h2>
+        {canWrite && (
+          <span className="extension-pin-count" role="status" title={pinSummary} data-full={pins.length === 2}>
+            <Pin size={13} aria-hidden="true" />
+            <span aria-hidden="true">{pins.length}/2</span>
+            <span className="sr-only">{pinSummary}</span>
+          </span>
+        )}
         {sources && (
           <button
             type="button"
+            className="extension-source-link"
+            title={t('linkedSources')}
+            aria-label={t('linkedSources')}
             onClick={() => {
               close();
               onSources();
             }}
           >
             <Link2 size={14} />
-            {t('linkedSources')}
+            <span>{t('linkedSources')}</span>
           </button>
         )}
         <button type="button" aria-label={t('dismissProject')} onClick={close}>
@@ -393,7 +409,9 @@ function ExtensionPanel({
         }}
       >
         {filtered.slice(0, limit).map((item) => {
-          const pinned = topic.extension_pin === item.id;
+          const position = pins.indexOf(item.id) + 1;
+          const atLimit = !position && pins.length === 2;
+          const pinAction = t(position ? 'unpinCardItem' : 'pinCardItem', { value: item.label });
           const label = item.url ? (
             <a href={item.url} target="_blank" rel="noreferrer">
               {item.label}
@@ -402,9 +420,8 @@ function ExtensionPanel({
           ) : (
             item.label
           );
-          const pinning = busy?.id === item.id && 'item_id' in busy;
+          const pinning = busy?.id === item.id && 'item_ids' in busy;
           const retrying = busy?.id === item.id && 'extension' in busy;
-          const PinIcon = pinning ? RefreshCw : pinned ? PinOff : Pin;
           return (
             <div
               key={item.id}
@@ -417,7 +434,7 @@ function ExtensionPanel({
               <div>
                 <div className="extension-pair">
                   <strong>{label}</strong>
-                  <span>{item.text}</span>
+                  <span title={item.text}>{item.text}</span>
                 </div>
                 {item.detail && <small>{item.detail}</small>}
                 {item.error && (
@@ -441,12 +458,24 @@ function ExtensionPanel({
                 <button
                   className="extension-pin"
                   type="button"
-                  aria-pressed={pinned}
-                  aria-disabled={!!busy}
-                  aria-label={t(pinned ? 'unpinCardItem' : 'pinCardItem', { value: item.label })}
-                  onClick={() => mutate({ id: item.id, item_id: pinned ? null : item.id })}
+                  aria-pressed={!!position}
+                  aria-disabled={!!busy || atLimit}
+                  aria-busy={pinning}
+                  aria-label={pinAction}
+                  aria-description={atLimit ? pinSummary : undefined}
+                  title={atLimit ? pinSummary : pinAction}
+                  onClick={() => {
+                    if (atLimit) return;
+                    const item_ids = position ? pins.filter((id) => id !== item.id) : [...pins, item.id];
+                    void mutate({ id: item.id, item_ids });
+                  }}
                 >
-                  <PinIcon size={14} className={pinning ? 'spin' : undefined} />
+                  {pinning ? <RefreshCw size={14} className="spin" /> : (
+                    <span key={position} aria-hidden="true">
+                      <Pin size={14} fill={position ? 'currentColor' : 'none'} />
+                      {position || null}
+                    </span>
+                  )}
                 </button>
               )}
             </div>
@@ -493,7 +522,7 @@ export function ExtensionCounts({ first, second, total, alerts }: ReturnType<typ
 export function CardExtensions(props: Props) {
   const { topic, order } = props;
   const [open, setOpen] = useState<string | null>(null);
-  const summary = cardItems(order, nativeItems(props, order), topic.card_extensions, topic.extension_pin);
+  const summary = cardItems(order, nativeItems(props, order), topic.card_extensions, topicPins(topic));
   if (order === defaultExtensions && topic.source_summary?.primary)
     return (
       <TopicSources topic={topic.id} summary={topic.source_summary} api={props.api} refresh={props.refresh} />

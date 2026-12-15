@@ -24,6 +24,8 @@
   "cardExtensions": "카드 확장",
   "cardElapsed": "경과 시간",
   "cardProgress": "세션 진행률",
+  "cardExtensionsShort": "카드 확장",
+  "cardPinCount": "고정됨 {value}/2",
   "pinCardItem": "{value} 고정",
   "unpinCardItem": "{value} 고정 해제",
   "searchCardItems": "카드 항목 검색",

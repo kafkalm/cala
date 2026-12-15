@@ -60,6 +60,7 @@ async fn workspace(
 }
 #[derive(Deserialize)]
 struct Pin {
+    item_ids: Option<Vec<String>>,
     item_id: Option<String>,
 }
 async fn pin(
@@ -67,11 +68,23 @@ async fn pin(
     Path(id): Path<String>,
     Json(input): Json<Pin>,
 ) -> ApiResult {
+    let items = input
+        .item_ids
+        .unwrap_or_else(|| input.item_id.into_iter().collect());
+    if items.len() > 2
+        || items.iter().any(String::is_empty)
+        || matches!(items.as_slice(), [a,b] if a == b)
+    {
+        return Err(ApiError(
+            StatusCode::BAD_REQUEST,
+            "Expected up to two distinct card item IDs".into(),
+        ));
+    }
     let conn = app.db.0.lock().unwrap();
-    if let Some(item) = input.item_id {
+    if let Some(first) = items.first() {
         conn.execute(
-            "INSERT OR REPLACE INTO card_extension_pins VALUES(?,?)",
-            [id, item],
+            "INSERT OR REPLACE INTO card_extension_pins(topic,item,second_item) VALUES(?,?,?)",
+            rusqlite::params![id, first, items.get(1)],
         )
         .map_err(anyhow::Error::from)?;
     } else {

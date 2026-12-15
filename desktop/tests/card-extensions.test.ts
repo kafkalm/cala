@@ -30,7 +30,7 @@ test('GitHub is searchable as Sources and enriches one localized, pinnable link'
       { ...pr, provider: 'sources', text: 'Merged' },
       { ...issue, provider: 'other', text: 'Open' },
     ];
-    const result = cardItems(['sources'], [], { items, total: 2, alerts: 0 }, pr.id);
+    const result = cardItems(['sources'], [], { items, total: 2, alerts: 0 }, [pr.id]);
     assert.equal(result.first?.text, '已合并');
     assert.equal(result.items[1].text, 'Open');
     assert.equal(items[0].text, 'Merged');
@@ -45,19 +45,32 @@ test('empty and disabled providers take no slots; stable pin precedes project or
   assert.equal(cardItems([], []).total, 0);
   assert.equal(cardItems(['git'], [device]).first, undefined);
   assert.equal(cardItems(order, [device]).first, device);
-  const pin = cardItems(order, [device, git], sources, 'device');
+  const pin = cardItems(order, [device, git], sources, ['device']);
   assert.equal(pin.first, device);
   assert.equal(pin.second, pr);
   assert.equal(pin.total, 23);
   assert.deepEqual(pin.items, [pr, issue, git, device]);
-  assert.equal(cardItems(order, [device, git], sources, 'missing').first, pr);
+  assert.equal(cardItems(order, [device, git], sources, ['missing']).first, pr);
 });
 test('a hidden source can be pinned without exposing all sources in a snapshot', () => {
   const last = row('sources', '21');
-  const pinned = cardItems(['sources'], [], { ...sources, items: [pr, issue, last] }, '21');
+  const pinned = cardItems(['sources'], [], { ...sources, items: [pr, issue, last] }, ['21']);
   assert.equal(pinned.first, last);
   assert.equal(pinned.total, 21);
   assert.equal(pinned.second, undefined);
+});
+test('two pins respect selection order and do not rearrange the detail list', () => {
+  const order = ['sources', 'git', 'device'];
+  const both = cardItems(order, [device, git], sources, ['device', 'git']);
+  assert.equal(both.first, device);
+  assert.equal(both.second, git);
+  assert.deepEqual(both.items, [pr, issue, git, device]);
+  assert.deepEqual(cardItems(order, [git], sources, ['device', 'git']).pinned, [git]);
+  assert.equal(cardItems(order, [git], sources, ['git']).second, pr);
+  const twoSources = cardItems(order, [device], sources, [issue.id, pr.id]);
+  assert.equal(twoSources.first, issue);
+  assert.equal(twoSources.second, pr);
+  assert.equal(twoSources.total, 22);
 });
 test('prefer distinct providers, then a second result from the same provider', () => {
   const tests = row('ci', 'tests'),
