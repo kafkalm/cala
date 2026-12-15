@@ -29,6 +29,7 @@ export type Snapshot = {
     extension_pin?: string;
     card_extensions?: import('../topics/cardExtensionModel').ExtensionSummary;
     prompt?:string;
+    entry_task_id?:string|null;
     orchestrate?:boolean;
     races?:import('../topics/RaceFields').Race[];
     id: string;

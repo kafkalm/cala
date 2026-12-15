@@ -485,7 +485,7 @@ function Board({space,spaces,select,applySpace,refreshSpaces}:{space:Space;space
       setSettingsProject(workspaceKey(hostId,id));setView('PROJECT_AGENT');
     }} initialPrompt={input} appearance={appearance} api={host} projects={projects} initialProject={createProject??workspaceRef(scope==='ALL'?space.inspiration_id:projectId).id} initialHost={executionHost} close={()=>setEditor('')} created={finishTopicCreation}/>}
     {(editor==='space'||editor==='task')&&<WorkspaceEditor {...{appearance,editor,executionHost,topic}}
-      destination={editor==='task'&&selected?{project:projectsById.get(selected.project_id)?.name||'',title:selected.title}:undefined}
+      destination={editor==='task'&&selected?{id:workspaceRef(selected.project_id).id,project:projectsById.get(selected.project_id)?.name||'',title:selected.title}:undefined}
       initialAgent={taskAgent} close={()=>setEditor('')} openTask={startTask}
       openSpace={created=>{applySpace(created);select(created.id)}}/>}
   </div>;

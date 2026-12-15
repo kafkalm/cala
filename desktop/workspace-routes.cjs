@@ -98,6 +98,7 @@ const operations={
     agentVersions:({agent,refresh})=>['/v1/agents/'+segment(agent)+'/versions'+(refresh?'?refresh=true':'')],
     updateAgent:({agent,component})=>['/v1/agents/'+segment(agent)+'/update','POST',component?{component}:{}],
     agentInstallLog:({agent})=>['/v1/agents/'+segment(agent)+'/install/log'],
+    saveAgentLaunch:({agent,...body})=>['/v1/agents/'+segment(agent)+'/launch','PUT',body],
     agentExecutable:({agent,path})=>['/v1/agents/'+segment(agent)+'/executable','PUT',{path}],
     agentDefault:({agent})=>['/v1/agents/'+segment(agent)+'/defaults'],
     saveAgentDefault:({agent,...body})=>['/v1/agents/'+segment(agent)+'/defaults','PUT',body],

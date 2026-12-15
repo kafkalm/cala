@@ -14,6 +14,8 @@ test('every locale has the same keys and interpolation fields', () => {
     const locale = path.basename(file,'.json');
     assert.ok(supportsLocale(locale), locale);
     const messages = require(path.join(dir,file));
+    assert.equal(messages.taskLabel,messages.chatSession,locale);
+    assert.doesNotMatch(Object.values(messages).join(' '),/\btasks?\b|任务|任務|タスク|\btareas?\b|\btâches?\b/i,locale);
     assert.deepEqual(Object.keys(messages).sort(),Object.keys(english).sort(),locale);
     for (const [key,source] of Object.entries(english)) {
       assert.ok(messages[key].trim(),locale+' '+key);

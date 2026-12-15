@@ -28,8 +28,10 @@ import {AttachmentName,AttachmentThumbnail,focusBesideAttachment,pasteImages,use
 import {sessionMotion} from '../../ui/sessionMotion';
 import {responseReceipt,transcript,type SessionTask,type SessionEvent,type ChatEntry} from './transcript';
 
+import {entryLabel,taskHeading,type Race} from '../topics/raceDraft';
+
 type RequestRow={request:SessionRequestData;pending:boolean;receipt?:ChatEntry};
-interface Props {visible:boolean;raceAction?:React.ReactNode;sources?:React.ReactNode;cachedAttention?:string;navigation?:React.ReactNode;compact?:boolean;openVoiceSettings:()=>void;delegations?:React.ReactNode;hostId?:string;attentionVisit?:number;attentionRequest?:string; readingPositions:Map<string,ReadingPosition>; appearance:Appearance; topic:{id:string;title:string;git?:TopicGit}; project:string; task:SessionTask; api:<T>(op:string,args?:unknown)=>Promise<T>; refresh:()=>Promise<void>; close:()=>void}
+interface Props {visible:boolean;raceAction?:React.ReactNode;sources?:React.ReactNode;cachedAttention?:string;navigation?:React.ReactNode;compact?:boolean;openVoiceSettings:()=>void;delegations?:React.ReactNode;hostId?:string;attentionVisit?:number;attentionRequest?:string; readingPositions:Map<string,ReadingPosition>; appearance:Appearance; topic:{id:string;title:string;entry_task_id?:string|null;git?:TopicGit;races?:Race[]}; project:string; task:SessionTask; api:<T>(op:string,args?:unknown)=>Promise<T>; refresh:()=>Promise<void>; close:()=>void}
 export function SessionPage({visible,raceAction,sources,navigation,compact,cachedAttention,openVoiceSettings,appearance,topic,project,task,api,refresh,close,delegations,attentionVisit=0,attentionRequest,hostId='',readingPositions}:Props){
   const {t}=appearance;
   const [sendMode]=useSendMode(),queue=useSessionQueue();
@@ -42,7 +44,10 @@ export function SessionPage({visible,raceAction,sources,navigation,compact,cache
   const [verified,setVerified]=useState(!mobileHostPage);
   const agentOptions=useAgentAccess(api,hostId,verified);
   const canSteer=agentOptions.agents?.some(a=>a.id===task.session.agent&&a.capabilities.steer);
-  const context=topic.title===task.title?project:compact?project+' / '+topic.title:topic.title;
+  const entry=topic.races?.find(r=>r.roots.includes(task.id))?.roots.indexOf(task.id);
+  const taskName=taskHeading(task,entry,topic);
+  const heading=entry==null?taskName:<><span className="race-entry-label">{entryLabel(entry)}</span><span>{taskName}</span></>;
+  const context=entry==null&&topic.title===taskName?project:topic.title;
   const [expanded,setExpanded]=useState(false);
   const [toolsOpen,setToolsOpen]=useState(false);
   const attachmentInput=useRef<HTMLInputElement>(null);
@@ -402,7 +407,7 @@ export function SessionPage({visible,raceAction,sources,navigation,compact,cache
       {compact?<div className="mobile-session-heading">
         {navigation}
         <button className="session-back" aria-label={uiText('back')} onClick={leave}><ChevronLeft size={23}/></button>
-        <h1 title={task.title}>{task.title}</h1>
+        <h1 title={taskName}>{heading}</h1>
         <button className="session-back mobile-tools-toggle" aria-label={toolsOpen?uiText('hideTools'):uiText('showTools')} aria-pressed={toolsOpen} onClick={()=>{setExpanded(true);setToolsOpen(!toolsOpen)}}>{toolsOpen?<PanelRightClose size={20}/>:<PanelRight size={20}/>}</button>
         <Menu.Root>
           <Menu.Trigger className="session-back" aria-label={uiText('sessionActions')}><Ellipsis size={21}/></Menu.Trigger>
@@ -425,7 +430,7 @@ export function SessionPage({visible,raceAction,sources,navigation,compact,cache
           {expanded&&<button className="session-back" aria-label={toolsOpen&&expanded?uiText('hideTools'):uiText('showTools')} title={toolsOpen&&expanded?uiText('hideTools'):uiText('showTools')} aria-pressed={toolsOpen&&expanded} onClick={()=>resizeSession(()=>setToolsOpen(value=>!value))}>{toolsOpen&&expanded?<PanelRightClose size={16}/>:<PanelRight size={16}/>}</button>}
         <button className="session-expand session-back" aria-label={t(expanded?'chatCollapse':'chatExpand')} title={t(expanded?'chatCollapse':'chatExpand')} onClick={()=>resizeSession(()=>setExpanded(value=>!value))}>{expanded?<Minimize2 size={16}/>:<Maximize2 size={16}/>}</button></div>
       </div>
-      <h1 className="session-topic-title" title={task.title}>{task.title}</h1>
+      <h1 className="session-topic-title" title={taskName}>{heading}</h1>
       {!expanded&&<div className="session-meta">{statusBadge}</div>}</>}
       {!task.race_state&&<GitStatus git={topic.git} details/>}
       {sources}{delegations}

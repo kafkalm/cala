@@ -56,7 +56,9 @@ export type InstallationComponent = {
   guide_url?:string;
 };
 
+export type AgentLaunch={arguments:string;environment:string[];permission_mode:string;permission_modes:string[]};
 export type AgentInstallation = AgentPlan & {
+  launch?:AgentLaunch;
   api_sources?:string[];
   native_quota?:boolean;
   installed:boolean;

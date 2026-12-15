@@ -223,6 +223,21 @@ async function settingsJourney(p,mobile,project,api,electron,dir){
  await p.locator('.remote-connect [role=alert]').waitFor();
  await button('关闭').click();
  await nav.getByRole('button',{name:'Agent',exact:true}).click();
+ const agentPanel=p.locator('.agent-models-page .am-panel').first();
+ await agentPanel.locator('.am-agent-grid').first().waitFor();
+ await agentPanel.evaluate(panel=>{
+   const rect=el=>el.getBoundingClientRect();
+   const height=rect(panel.querySelector('.am-section-title button')).height;
+   for(const row of panel.querySelectorAll('.am-agent-grid')){
+     const version=row.querySelector('.agent-version-changes:not(:empty)');
+     if(version&&Math.abs(rect(version).left-rect(row.querySelector('.am-agent-name strong')).left)>1)throw Error('Agent version indent');
+     const source=rect(row.querySelector('.agent-picker-trigger')),model=rect(row.querySelector('.combined-agent-trigger'));
+     if(source.height!==model.height||source.top!==model.top)throw Error('Agent picker alignment');
+   }
+   for(const action of panel.querySelectorAll('.am-version-status button.settings-button,.am-install-row button.settings-button')){
+     if(rect(action).height!==height)throw Error('Inconsistent installation actions');
+   }
+ });
  const plan=p.locator('.am-subscription').filter({has:p.getByRole('button',{name:/ChatGPT|Codex|OpenAI/i})}).first();
 
  for(const name of ['Review A','Review B']){
@@ -567,8 +582,14 @@ module.exports=async function journeys({win,phone,space,project,api,dir,electron
    console.log(device,'archive restore focus and statistics');
    await card.locator('.execution-add').click();
    const form=p.locator('.space-editor');
+   await form.getByRole('heading',{name:'新建会话',exact:true}).waitFor();
    await form.locator('.task-destination').getByText(topic.title+' updated',{exact:true}).waitFor();
    const taskDraft=form.locator('textarea'),originalSize=p.viewportSize();
+   fs.writeFileSync(path.join(dir,'project','session-brief.md'),'Notes');
+   await taskDraft.fill('@session-brief');
+   await form.page().locator('.compose-suggestions [role=option]').first().waitFor();
+   await taskDraft.press('Tab');
+   assert.equal(await taskDraft.inputValue(),'@session-brief.md ');
    const endOfDraft=()=>taskDraft.evaluate(el=>[el.clientWidth,el.selectionEnd,el.scrollHeight-el.clientHeight-el.scrollTop]);
    if(mobile)await p.setViewportSize({width:320,height:568});
    await taskDraft.fill(mobile?'Inspect the attachment list\n'.repeat(29)+'Final line':'multi');

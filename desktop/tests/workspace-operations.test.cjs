@@ -63,3 +63,12 @@ test('topic suggestions use the selected project and executor before a task exis
  assert.ok(calls[1].url.endsWith('/hosts/mini/projects/project/files?search=notes+a'));
  assert.ok(calls.every(call=>!call.body));
 });
+
+test('launch settings retain the target host and masked variables',async()=>{
+ const {run,calls}=bridge();
+ const settings={arguments:'--verbose',permission_mode:'approve_for_me',environment:{LOG_LEVEL:null}};
+ await run('saveAgentLaunch',{hostId:'mini',agent:'agy',...settings});
+ assert.ok(calls[0].url.endsWith('/hosts/mini/agents/agy/launch'));
+ assert.equal(calls[0].method,'PUT');
+ assert.deepEqual(JSON.parse(calls[0].body),settings);
+});

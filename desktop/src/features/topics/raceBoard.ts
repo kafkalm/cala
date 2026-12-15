@@ -1,6 +1,6 @@
 import {workspaceRef} from '../../api/workspaceSnapshot';
 import {uiText} from '../../i18n/catalog.cjs';
-import {entryLabel,latestAdoption,type Race} from './raceDraft';
+import {entryLabel,taskHeading,latestAdoption,type Race} from './raceDraft';
 import type {ExecutionTask} from './TopicExecutionCard';
 
 export const active=(task:ExecutionTask)=>['queued','running','waiting_for_approval','needs_input'].includes(task.status);
@@ -46,7 +46,7 @@ export function raceBoard(tasks:ExecutionTask[],races:Race[]){
    const groups=race.roots.map((id,i)=>{
      const task=byId.get(id);
      if(!task)return [];
-     const title=entryLabel(i)+(race.kind==='team'?' · '+uiText('commanderRole'):'');
+     const title=entryLabel(i)+' · '+taskHeading(task,i)+(race.kind==='team'?' · '+uiText('commanderRole'):'');
      const rows=[{...task,title},...children.get(id)||[]];
      if(id===race.decision&&race.kind!=='worker'){
        if(race===adopted)ordinary.push({...task,title:title+uiText('selectedSuffix')},...rows.slice(1));
