@@ -71,7 +71,7 @@ pub(super) async fn files(
         }
         return Ok(Json(batch(cursor, pending).await));
     }
-    let (root, _, guard) = app.task_directory(&task).await?;
+    let (root, project, guard) = app.task_directory(&task).await?;
     if let Some(mode) = input.mode {
         let query = input
             .q
@@ -107,7 +107,11 @@ pub(super) async fn files(
         };
         return Ok(Json(batch(cursor, pending).await));
     }
-    let root_info = json!({"name": root.file_name().unwrap_or(root.as_os_str()).to_string_lossy(),
+    let label: String = app.db.0.lock().unwrap().query_row(
+        "SELECT p.name FROM projects p JOIN topics t ON t.project_id=p.id JOIN tasks x ON x.topic_id=t.id WHERE x.id=?",
+        [&task], |r|r.get(0)).map_err(anyhow::Error::from)?;
+    let root_info = json!({"name": crate::worktree::names::repository_name(&project, &label),
+        "project_path":project,
         "path": root, "separator": std::path::MAIN_SEPARATOR});
     let entries = tokio::task::spawn_blocking(move || {
         let _guard = guard;

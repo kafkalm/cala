@@ -61,7 +61,8 @@ impl Repository<'_> {
         } = input;
         let id = Uuid::new_v4().to_string();
         let worktree = true;
-        conn.execute("INSERT INTO topics(id,project_id,title,prompt,worktree,orchestrate,worktree_root) SELECT ?,?,?,?,?,?,root FROM worktree_settings",params![id,project,title,prompt,worktree,orchestrate])?;
+        let path = crate::worktree::names::topic_path(conn, project)?;
+        conn.execute("INSERT INTO topics(id,project_id,title,prompt,worktree,orchestrate,worktree_root,worktree_path) SELECT ?,?,?,?,?,?,root,? FROM worktree_settings",params![id,project,title,prompt,worktree,orchestrate,path])?;
         if let Some(source) = source {
             super::sources::capture(conn, &id, source)?;
         }
@@ -98,14 +99,15 @@ impl Repository<'_> {
             return Ok(Some(path.into()));
         }
         Ok(conn.query_row(
-            "SELECT worktree, worktree_root FROM topics WHERE id=?",
+            "SELECT worktree, worktree_root, COALESCE(worktree_path,id) FROM topics WHERE id=?",
             [topic],
             |r| {
                 let root: Option<String> = r.get(1)?;
+                let path: String = r.get(2)?;
                 Ok(r.get::<_, bool>(0)?.then(|| {
                     root.map(std::path::PathBuf::from)
                         .unwrap_or_else(|| data.join("worktrees"))
-                        .join(topic)
+                        .join(path)
                 }))
             },
         )?)

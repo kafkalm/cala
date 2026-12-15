@@ -8,6 +8,7 @@ use tokio::sync::Mutex as AsyncMutex;
 
 mod cleanup;
 mod integration;
+pub(crate) mod names;
 pub use cleanup::run_cleanup;
 
 // Prepare, resident-session reuse and retirement all pass the same per-tree gate.
