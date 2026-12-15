@@ -67,7 +67,7 @@ export function SessionConfiguration({id,api,options,autoSwitch,visible,sending,
       <AgentPicker options={options} busy={saving==='agent'} footer={account} label={uiText('agentLabel')} unified
         value={{agent:value.agent,model:value.model||undefined,provider_id:value.provider_id||undefined,
           permission_mode:value.permission_mode,reasoning_effort:value.reasoning_effort||undefined}}
-        agents={options.agents?.map(p=>p.id)??[value.agent]} modelCatalog={agent?.capabilities.model_catalog}
+        modelCatalog={agent?.capabilities.model_catalog}
         disabled={disabled} api={api} onChange={choice=>save('agent',async()=>{
           const next=agents.find(a=>a.id===choice.agent);
           const permission_mode=choice.agent===value.agent?choice.permission_mode||value.permission_mode:next!.defaults.permission_mode;

@@ -4,18 +4,18 @@ import type {WorkspaceApi} from '../topics/AgentPicker';
 type Row={id:string;quota?:{status:string;email?:string|null;plan?:string|null;observed_at_ms?:number;windows:{window_minutes?:number|null;id:string;label:string;used_percent:number|null;remaining_percent:number|null;resets_at_ms:number|null;status?:string}[]};usage?:{total_tokens:number|null;complete:boolean;cost_usd:number|null;cost_complete:boolean;cost_source:string|null}};
 export type UsageReport=ReturnType<typeof useProviderUsage>;
 type Quota=NonNullable<Row['quota']>;
-export function useProviderUsage(api:WorkspaceApi,hostId:string,enabled=true,includeNative=false){
+export function useProviderUsage(api:WorkspaceApi,hostId:string,source:string,enabled=true){
  const [result,setResult]=useState<{hostId?:string;rows:Row[];error?:string;loading:boolean}>({rows:[],loading:true});
  const [revision,reload]=React.useReducer((v:number)=>v+1,0);
  useEffect(()=>{
   if(!enabled)return;
   let active=true;
   setResult(prev=>({rows:prev.hostId===hostId?prev.rows:[],hostId,loading:true}));
-  api<{providers:Row[]}>('providerUsage',{hostId,includeNative,refresh:revision>0})
+  api<{providers:Row[]}>('providerUsage',{hostId,source,refresh:revision>0})
    .then(r=>{if(active)setResult({hostId,rows:r.providers,loading:false})})
    .catch(e=>{if(active)setResult({rows:[],loading:false,error:String(e)})});
   return()=>{active=false};
- },[api,hostId,revision,enabled,includeNative]);
+ },[api,hostId,revision,enabled,source]);
  return {...result,reload};
 }
 
@@ -42,7 +42,7 @@ function resetLabel(reset:Date){
  return uiText('resetsAt',{value:date,value2:time});
 }
 
-export function NativeQuota({quota}:{quota:Quota;}){
+export function NativeQuota({quota,loading}:{quota:Quota;loading:boolean}){
  const groups=new Map<string,Quota['windows']>();
  for(const w of quota.windows){
   const name=w.window_minutes?w.label.split(' · ')[0]:w.label;
@@ -51,13 +51,13 @@ export function NativeQuota({quota}:{quota:Quota;}){
  }
  return <>{Array.from(groups,([name,windows])=><div className="am-account" key={name}>
   <div className="am-identity"><strong>{name}</strong></div>
-  <AccountQuota quota={{...quota,windows}} loading={false} failed={false} durationOnly/>
+  <AccountQuota quota={{...quota,windows}} loading={loading} failed={false} durationOnly/>
  </div>)}</>;
 }
 
 export function AccountQuota({quota,loading,failed,durationOnly}:{durationOnly?:boolean;quota?:Quota;loading:boolean;failed:boolean}){
  if(!quota?.windows.length)return <span className="am-quota-state" role="status">{loading?uiText('loadingQuota'):failed?uiText('couldNotLoadQuota'):uiText('quotaUnavailable')}</span>;
- return <div className="am-quota" title={quota.observed_at_ms?new Date(quota.observed_at_ms).toLocaleString(currentLocale()):undefined}>
+ return <div className="am-quota" aria-busy={loading} title={quota.observed_at_ms?new Date(quota.observed_at_ms).toLocaleString(currentLocale()):undefined}>
   {quota.windows.map(w=>{
    const label=windowLabel(w);
    const remaining=w.remaining_percent;

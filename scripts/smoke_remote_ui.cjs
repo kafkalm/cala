@@ -16,7 +16,7 @@ async function api(base,route,body,method=body?'POST':'GET'){const r=await fetch
 async function checkDestinations(page,target){
  const space=await api(target,'/v1/spaces',{name:'Other space'});
  await api(target,'/v1/projects',{name:'Outside this space',space_id:space.id});
- await page.locator('.board-new-topic:visible').click();
+ await page.locator('.project-entry:has([aria-current=page]) .project-new-topic:visible').click();
  const dialog=page.locator('.topic-create-dialog');
  const pickers=dialog.locator('.topic-destination .agent-picker-trigger');
  await dialog.locator('textarea').fill('Keep this prompt');

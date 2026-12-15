@@ -1,5 +1,5 @@
 import {uiText} from '../../i18n';
-import {workspaceError,type Space} from '../../api/workspace';
+import {defaultSpaceIcon,workspaceError,type Space} from '../../api/workspace';
 import {connections} from '../../api/accounts';
 import React,{useEffect,useState} from 'react';
 import {ArrowUpRight,LoaderCircle} from 'lucide-react';
@@ -16,7 +16,7 @@ type Selection={feishu:string[]|null;slack:string[]|null};
 const inheritanceModes=['allFromUser','choose'] as const;
 export function SpaceSettings({space,appearance,api,applySpace,openConnections}:{space:Space;appearance:Appearance;api:WorkspaceApi;applySpace:(value:Space)=>void;openConnections:()=>void}){
 
-  const [name,setName]=useState(space.name),[icon,setIcon]=useState(space.icon||'🏝️');
+  const [name,setName]=useState(space.name),[icon,setIcon]=useState(space.icon||defaultSpaceIcon);
   const [rows,setRows]=useState<{feishu:Connection[];slack:Connection[]}>({feishu:[],slack:[]});
   const selection:Selection={feishu:space.feishu_connections??null,slack:space.slack_connections??null};
   const [detailsError,setDetailsError]=useState('');
@@ -53,7 +53,7 @@ export function SpaceSettings({space,appearance,api,applySpace,openConnections}:
       <div className="settings-space-name"><EmojiPicker value={icon} onChange={value=>{setIcon(value);setDetailsError('');setNotice('')}} locale={appearance.locale} t={appearance.t} label={uiText('chooseIconLabel')}/><label className="settings-field">{uiText('spaceName')}<input name="name" required value={name} onChange={e=>{setName(e.target.value);setDetailsError('');setNotice('')}}/></label></div><footer>
         {detailsError&&<p className="settings-error" role="alert">{detailsError}</p>}
         <SubmitButton busy={saving==='details'} disabled={busy||!name.trim()}
-          saved={notice==='details'&&name.trim()===space.name&&icon===(space.icon||'🏝️')}>{uiText('save')}</SubmitButton>
+          saved={notice==='details'&&name.trim()===space.name&&icon===(space.icon||defaultSpaceIcon)}>{uiText('save')}</SubmitButton>
       </footer>
     </form>
     <section className="space-connections">

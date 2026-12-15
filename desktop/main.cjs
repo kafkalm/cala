@@ -44,11 +44,15 @@ app.whenReady().then(() => {
       return iconMode;
     });
   }
+  const lastWorkdir = path.join(app.getPath('userData'), 'last-workdir');
+  let workdir = fs.promises.readFile(lastWorkdir, 'utf8').catch(() => app.getPath('home'));
   ipcMain.handle('cala:pick-workdir', async event => {
     const owner = BrowserWindow.fromWebContents(event.sender);
-    const {canceled, filePaths} = await dialog.showOpenDialog(owner, {properties:['openDirectory']});
+    const {canceled, filePaths} = await dialog.showOpenDialog(owner, {defaultPath:await workdir, properties:['openDirectory']});
     if (canceled || !filePaths.length) return null;
     const directory = filePaths[0];
+    workdir = Promise.resolve(directory);
+    void fs.promises.writeFile(lastWorkdir, directory).catch(error => console.warn(error.message));
     return {name:path.basename(directory) || directory, path:directory};
   });
   const workspace = openWorkspace();

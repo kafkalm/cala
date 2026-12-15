@@ -297,12 +297,12 @@ button.wm-cell:hover {
 }
 @keyframes count-in {from {opacity: .6; transform: translateY(2px)}}
 
-.wm-config-btn {
+.board-icon-button {
   display: inline-grid;
   place-items: center;
   flex: none;
-  width: 30px;
-  height: 30px;
+  width: 36px;
+  height: 36px;
   padding: 0;
   border: 1px solid transparent;
   border-radius: 7px;
@@ -316,22 +316,26 @@ button.wm-cell:hover {
     transform 120ms var(--wm-ease);
 }
 
-.wm-config-btn:hover {
+@media (pointer:coarse) {
+  .board-icon-button {width:44px;height:44px}
+}
+
+.board-icon-button:hover {
   background: var(--wm-cell-hover);
   color: var(--wm-ink);
 }
 
-.wm-config-btn:active {
+.board-icon-button:active {
   transform: scale(0.94);
 }
 
-.wm-config-btn[data-popup-open] {
+.board-icon-button[data-popup-open] {
   background: var(--wm-accent-soft);
   color: var(--wm-accent);
   border-color: color-mix(in oklab, var(--wm-accent) 30%, transparent);
 }
 
-.wm-config-btn:focus-visible {
+.board-icon-button:focus-visible {
   outline: 2px solid var(--wm-accent);
   outline-offset: 1px;
   box-shadow: none;
@@ -685,7 +689,7 @@ button.wm-cell:hover {
 @media (prefers-reduced-motion: reduce) {
   .wm-cell,
   .notification-trigger,
-  .wm-config-btn,
+  .board-icon-button,
   .wm-pending-item,
   .wm-pending-go,
   .wm-switch,
@@ -694,7 +698,7 @@ button.wm-cell:hover {
     transition: none;
   }
   .notification-trigger:active,
-  .wm-config-btn:active,
+  .board-icon-button:active,
   .wm-pending-item:active,
   .wm-pending-item:hover .wm-pending-go,
   .wm-pending-item:focus-visible .wm-pending-go {

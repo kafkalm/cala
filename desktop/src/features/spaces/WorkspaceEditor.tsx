@@ -1,7 +1,7 @@
 import React, { useRef, useState } from 'react';
 import { Folder, X } from 'lucide-react';
 import type { Appearance } from '../../useAppearance';
-import { workspaceApi as host, workspaceError, type Space } from '../../api/workspace';
+import { defaultSpaceIcon, workspaceApi as host, workspaceError, type Space } from '../../api/workspace';
 import { workspaceRef } from '../../api/workspaceSnapshot';
 import { newId } from '../../ui/newId';
 import type { SessionTask } from '../session/transcript';
@@ -41,15 +41,16 @@ export function WorkspaceEditor({
     [busy, setBusy] = useState(false),
     [error, setError] = useState('');
   const [taskAgent, setTaskAgent] = useState(initialAgent);
-  const [icon, setIcon] = useState('🏝️');
+  const [icon, setIcon] = useState(defaultSpaceIcon);
   const options = useAgentAccess(host, executionHost, editor === 'task');
   const [files, setFiles] = useState<DraftAttachment[]>([]);
   const [uploading, setUploading] = useState(false);
+  const missingAgent=editor==='task'&&options.installed.ids&&!options.installed.ids.includes(taskAgent.agent);
   const taskSubmission = useRef<{ body: string; key: string }>(null);
   async function submit(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault();
     const name = input.trim();
-    if (busy || !name) return;
+    if (busy || !name || missingAgent) return;
     setBusy(true);
     setError('');
     try {
@@ -168,7 +169,7 @@ export function WorkspaceEditor({
           <button type="button" disabled={busy} onClick={() => close()}>
             {t('cancelEdit')}
           </button>
-          <SubmitButton busy={busy} disabled={!input.trim()}
+          <SubmitButton busy={busy} disabled={!input.trim()||missingAgent}
             uploading={editor === 'task' ? uploading : undefined}>
             {t('createSpaceItem')}
           </SubmitButton>

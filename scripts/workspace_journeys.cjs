@@ -143,6 +143,14 @@ async function settingsJourney(p,mobile,project,api,electron,dir){
  const nav=p.locator('.settings-navigation');
  await nav.getByRole('button',{name:'Space',exact:true}).click();
  const details=p.getByRole('form',{name:'Space 基本信息'});
+ const spaceIcon=details.locator('.emoji-trigger');
+ const switcherIcon=p.locator('.space-switcher .space-icon');
+ assert.equal(await spaceIcon.innerText(),await switcherIcon.innerText());
+ await spaceIcon.click();
+ const chosen=p.locator('.emoji-grid button').nth(4),symbol=await chosen.innerText();
+ await chosen.click();
+ await details.locator('button[type=submit]').click();
+ await switcherIcon.filter({hasText:symbol}).waitFor();
  await details.locator('input').fill('Unsaved name');
  await button('选择继承').click();
  await p.getByText('连接已更新',{exact:true}).waitFor();
@@ -244,6 +252,8 @@ async function settingsJourney(p,mobile,project,api,electron,dir){
  await row.getByRole('button',{name:/移除.*Review local/}).click();
  await row.waitFor({state:'detached'});
  await nav.getByRole('button',{name:'连接',exact:true}).click();
+ await p.locator('.settings-empty-action').nth(1).waitFor();
+ assert.deepEqual((await p.locator('.settings-empty-action').allInnerTexts()).map(s=>s.trim()),['连接 飞书','连接 Slack']);
  await button('添加连接').click();
  await p.locator('input[name=name]').fill('Review draft');
  await button('取消').click();
@@ -868,7 +878,7 @@ module.exports=async function journeys({win,phone,space,project,api,dir,electron
    await session.locator(mobile?'.mobile-session-heading > .session-back':'.session-toolbar > .session-back').first().click();
    await session.waitFor({state:'hidden'});
    console.log(device,'approvals and follow-up');
-   const createTopic=p.locator(mobile?'.cala-mobile-create:visible':'.board-new-topic:visible');
+   const createTopic=p.locator(mobile?'.cala-mobile-create:visible':'.project-entry:has([aria-current=page]) .project-new-topic:visible');
    await createTopic.click();
    const create=p.locator('.topic-create-dialog');
    const prompt='Slow creation '+device;

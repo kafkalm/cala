@@ -17,6 +17,22 @@ export const permissionLabel=(mode:string)=>({
 export const agentNames:Record<string,string>={codex:'Codex',claude:'Claude',opencode:'OpenCode',agy:'Antigravity',pi:'Pi',dsh:'DeepSeek Harness'};
 type AgentAccess={id:string;defaults:{permission_mode:string};capabilities:{permission_modes:string[];model_catalog:boolean;steer:boolean}};
 
+type InstalledAgents={ids?:string[];error?:string;retry?:()=>void};
+export function useInstalledAgents(api:WorkspaceApi,hostId:string,enabled=true){
+  const [result,setResult]=useState<{host:string;ids?:string[];error?:string}>();
+  const [revision,retry]=React.useReducer((n:number)=>n+1,0);
+  useEffect(()=>{
+    if(!enabled)return;
+    let current=true;
+    setResult(undefined);
+    api<{agents:{id:string;installed:boolean}[]}>('agentInstallations',{hostId,executablesOnly:true})
+      .then(({agents})=>{if(current)setResult({host:hostId,ids:agents.filter(a=>a.installed).map(a=>a.id)})})
+      .catch(error=>{if(current)setResult({host:hostId,error:workspaceError(error)})});
+    return()=>{current=false};
+  },[api,hostId,enabled,revision]);
+  return {...(result?.host===hostId?result:undefined),retry};
+}
+
 // The whole form uses the same agent defaults, including every runner in a race.
 export function useAgentAccess(api:WorkspaceApi,hostId:string,enabled=true){
   const [agents,setAgents]=useState<AgentAccess[]>(),[error,setError]=useState(''),[revision,setRevision]=useState(0);
@@ -29,7 +45,8 @@ export function useAgentAccess(api:WorkspaceApi,hostId:string,enabled=true){
       .catch(e=>{if(current)setError(workspaceError(e))});
     return ()=>{current=false};
   },[api,hostId,enabled,revision]);
-  return {agents,error,retry:()=>setRevision(n=>n+1)};
+  const installed=useInstalledAgents(api,hostId,enabled);
+  return {agents,installed,error,retry:()=>setRevision(n=>n+1)};
 }
 export type AgentOptions=ReturnType<typeof useAgentAccess>;
 
@@ -47,26 +64,30 @@ export function AgentIcon({agent,size=20}:{agent:string;size?:number}){
 export function PermissionIcon({mode}:{mode?:string}){return mode==='approve_for_me'?<ShieldCheck size={16}/>:mode==='full_access'?<ShieldOff size={16}/>:<Shield size={16}/>;}
 type Catalog={status:string;models:{id:string;name:string;resolved_model?:string;reasoning_efforts?:string[];default_reasoning_effort?:string;is_default?:boolean}[]};
 export const effortLabel=(value:string)=>({none:uiText('none'),minimal:uiText('minimal'),low:uiText('low'),medium:uiText('medium'),high:uiText('high'),xhigh:uiText('extraHigh'),max:uiText('max'),ultra:uiText('ultra')}[value]||value);
-export function AgentPicker({value,onChange,api,hostId='',label=uiText('agentLabel'),disabled=false,busy=false,options,unified=false,agents=Object.keys(agentNames),chooseProvider=true,modelCatalog=true,footer}:{footer?:React.ReactNode;value:AgentSelection;onChange:(value:AgentSelection)=>void;api:WorkspaceApi;hostId?:string;label?:string;disabled?:boolean;busy?:boolean;options?:AgentOptions;unified?:boolean;agents?:string[];chooseProvider?:boolean;modelCatalog?:boolean}){
+export function AgentPicker({value,onChange,api,hostId='',label=uiText('agentLabel'),disabled=false,busy=false,options,unified=false,installed=options?.installed,chooseProvider=true,modelCatalog=true,footer}:{footer?:React.ReactNode;value:AgentSelection;onChange:(value:AgentSelection)=>void;api:WorkspaceApi;hostId?:string;label?:string;disabled?:boolean;busy?:boolean;options?:AgentOptions;unified?:boolean;installed?:InstalledAgents;chooseProvider?:boolean;modelCatalog?:boolean}){
   const id=useId(),trigger=useRef<HTMLButtonElement>(null),search=useRef<HTMLInputElement>(null);
   const [cascade,setCascade]=useState<string>();
   const [open,setOpen]=useState(false),[query,setQuery]=useState(''),[catalog,setCatalog]=useState<Catalog>(),[error,setError]=useState(''),[retry,setRetry]=useState(0);
   type ProviderOption={id:string;name:string;builtin?:boolean;kind?:string};
   const [providers,setProviders]=useState<ProviderOption[]>([]),[providerError,setProviderError]=useState('');
+  const agents=installed?.ids??[];
+  const agentIndex=agents.indexOf(value.agent);
+  const available=agentIndex>=0;
+  const missing=installed?.ids&&!available&&!unified;
   const apiRef=useRef(api);apiRef.current=api;
   useEffect(()=>{
-    if(!open||!chooseProvider)return;
+    if(!open||!available||!chooseProvider)return;
     let active=true;
     setProviders([]);setProviderError('');
     apiRef.current<{providers:ProviderOption[]}>('providers',{agent:value.agent,hostId})
       .then(result=>{if(active)setProviders(result.providers.filter(p=>!['native-codex','native-claude'].includes(p.id)||p.id===value.provider_id))})
       .catch(error=>{if(active)setProviderError(workspaceError(error))});
     return ()=>{active=false};
-  },[open,chooseProvider,value.agent,hostId,retry]);
+  },[open,available,chooseProvider,value.agent,hostId,retry]);
   const providerId=value.provider_id||(value.agent==='codex'?'chatgpt-pool':value.agent==='claude'?'claude-pool':undefined);
-  useEffect(()=>{if(!open)return;if(!modelCatalog){setCatalog({status:'unsupported',models:[]});return}let current=true;setCatalog(undefined);setError('');
+  useEffect(()=>{if(!open||!available)return;if(!modelCatalog){setCatalog({status:'unsupported',models:[]});return}let current=true;setCatalog(undefined);setError('');
     api<Catalog>('models',{agent:value.agent,hostId,provider_id:providerId}).then(data=>{if(current)setCatalog(data)}).catch(e=>{if(current)setError(workspaceError(e))});return()=>{current=false};
-  },[open,value.agent,hostId,providerId,retry,modelCatalog]);
+  },[open,available,value.agent,hostId,providerId,retry,modelCatalog]);
   const descriptor=options?.agents?.find(a=>a.id===value.agent);
   const access=value.permission_mode??descriptor?.defaults.permission_mode;
   const defaultLabel=uiText('default');
@@ -79,10 +100,10 @@ export function AgentPicker({value,onChange,api,hostId='',label=uiText('agentLab
     const selected=!query&&list.querySelector<HTMLElement>('[aria-pressed=true]');
     list.scrollTop=selected?selected.offsetTop-(list.clientHeight-selected.offsetHeight)/2:0;
   },[catalog,query,value.model]);
-  const agentIndex=agents.indexOf(value.agent);
   return <div className="combined-agent"><span id={id+'-label'} className="combined-agent-label">{label}</span>
     <Popover.Root open={open} onOpenChange={value=>{if(value&&busy)return;setOpen(value);setCascade(undefined);if(value)setQuery('')}}><Popover.Trigger ref={trigger} className="combined-agent-trigger" disabled={disabled&&!busy} aria-disabled={disabled||undefined} aria-busy={busy} aria-labelledby={id+'-label '+id+'-value'}>
-      {busy?<LoaderCircle className="spin" size={20}/>:<AgentIcon agent={value.agent}/>}<span id={id+'-value'}><span className="agent-trigger-model"><span className="agent-trigger-name">{agentNames[value.agent]||value.agent}<i> · </i></span>{value.model||(!options&&!chooseProvider?label:defaultLabel)}{value.reasoning_effort&&<><i> · </i>{effortLabel(value.reasoning_effort)}</>}</span>{options&&!unified&&<span className="agent-trigger-access"><i> · </i>{access ? permissionLabel(access) : defaultLabel}</span>}</span>{unified&&<span className="agent-permission-icon" title={access?permissionLabel(access):undefined}><PermissionIcon mode={access}/></span>}<ChevronDown size={15}/>
+      {missing?<span id={id+'-value'}>{agents.length?uiText('chooseAgent'):uiText('noInstalledAgentsDetected')}</span>:<>
+      {busy?<LoaderCircle className="spin" size={20}/>:<AgentIcon agent={value.agent}/>}<span id={id+'-value'}><span className="agent-trigger-model"><span className="agent-trigger-name">{agentNames[value.agent]||value.agent}<i> · </i></span>{value.model||(!options&&!chooseProvider?label:defaultLabel)}{value.reasoning_effort&&<><i> · </i>{effortLabel(value.reasoning_effort)}</>}</span>{options&&!unified&&<span className="agent-trigger-access"><i> · </i>{access ? permissionLabel(access) : defaultLabel}</span>}</span>{unified&&<span className="agent-permission-icon" title={access?permissionLabel(access):undefined}><PermissionIcon mode={access}/></span>}</>}<ChevronDown size={15}/>
     </Popover.Trigger>
     <Popover.Portal container={document.querySelector('.workspace-app, .setup-page')}>
     <Popover.Positioner className="base-positioner" sticky sideOffset={7} side={unified?"top":"bottom"}
@@ -90,7 +111,10 @@ export function AgentPicker({value,onChange,api,hostId='',label=uiText('agentLab
       align={unified?"start":"center"} collisionPadding={12}>
     <Popover.Popup className={"combined-agent-panel base-popup"+(unified?" unified-agent-panel":"")} aria-label={label}
       initialFocus={type=>type==='touch'?false:search.current}>
-      <div className="agent-provider-tabs" role="group" aria-label={uiText('chooseAgent')}
+      {!installed?.ids?(installed?.error?<button type="button" title={installed.error} onClick={installed.retry}><RefreshCw size={15}/>{uiText('retry')}</button>:
+        <span className="agent-catalog-status" role="status"><LoaderCircle className="spin" size={15}/>{uiText('loading')}</span>):
+        !agents.length?<span className="agent-catalog-status" role="status">{uiText('noInstalledAgentsDetected')}</span>:
+        <div className="agent-provider-tabs" role="group" aria-label={uiText('chooseAgent')}
         style={{'--agent-count':agents.length,'--agent-index':agentIndex} as React.CSSProperties}>
         {agents.map(agent=>{
           const name=agentNames[agent]||agent;
@@ -99,7 +123,8 @@ export function AgentPicker({value,onChange,api,hostId='',label=uiText('agentLab
             <AgentIcon agent={agent} size={23}/>{unified&&<span>{name}</span>}
           </button>
         })}
-      </div>
+      </div>}
+      {available&&<>
       {chooseProvider&&providers.length>0&&<div className="agent-provider-picker"><ChoicePicker label={uiText('modelAccount')} hideLabel value={providerId||(value.agent==='codex'?'chatgpt-pool':value.agent==='claude'?'claude-pool':'native-'+value.agent)} onChange={id=>{setCascade(undefined);onChange({...value,provider_id:id,model:undefined,reasoning_effort:undefined})}} items={providers.map(p=>({value:p.id,label:`${p.builtin?(agentNames[p.id.slice(7)]||p.id.slice(7))+' · '+uiText('defaultLogin'):p.name} · ${p.kind==='api'?'API':uiText('subscription')}`}))}/></div>}
       {providerError&&<button type="button" onClick={()=>setRetry(n=>n+1)} title={providerError}>{uiText('reloadProviders')}</button>}
       <div className="agent-model-search"><Search size={17}/><input ref={search} aria-label={uiText('searchModels')} placeholder={uiText('searchModelsPlaceholder')} value={query} onChange={e=>{setQuery(e.target.value);setCascade(undefined)}} onKeyDown={e=>{
@@ -153,7 +178,7 @@ export function AgentPicker({value,onChange,api,hostId='',label=uiText('agentLab
             {unified&&<span className="agent-access-check">{access===mode&&<Check size={16}/>}</span>}
           </button>)}
       </div>}
-      {footer}
+      {footer}</>}
     </Popover.Popup></Popover.Positioner></Popover.Portal></Popover.Root>
   </div>;
 }
