@@ -199,6 +199,7 @@ fn native_setup(id: &str) -> Option<crate::agents::AgentKind> {
 pub(super) async fn login(State(app): State<Arc<App>>, Path(id): Path<String>) -> ApiResult {
     if let Some(kind) = native_setup(&id) {
         let command = kind.open_account_setup(&app).await?;
+        app.model_catalogs.invalidate_provider(&id);
         return Ok(Json(json!({"started":true,"interactive_command":command})));
     }
     let account = crate::model_providers::account(&id).ok_or_else(|| {
@@ -402,7 +403,12 @@ pub(super) async fn update(
     Path(id): Path<String>,
     Json(body): Json<Update>,
 ) -> ApiResult {
-    update_at(&app.db, &app.data, id, body, OPENROUTER_KEY_URL).await
+    let rotate = body.api_key.is_some();
+    let item = update_at(&app.db, &app.data, id.clone(), body, OPENROUTER_KEY_URL).await?;
+    if rotate {
+        app.model_catalogs.invalidate_provider(&id);
+    }
+    Ok(item)
 }
 async fn update_at(
     db: &crate::sqlite::Db,
@@ -499,6 +505,7 @@ pub(super) async fn remove(State(app): State<Arc<App>>, Path(id): Path<String>) 
         Err(e) => return Err(anyhow::Error::from(e).into()),
     }
     tx.commit().map_err(anyhow::Error::from)?;
+    app.model_catalogs.invalidate_provider(&id);
     let _ = std::fs::remove_file(app.data.join("model-prices").join(&id));
     Ok(Json(json!({})))
 }

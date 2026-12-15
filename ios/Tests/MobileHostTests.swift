@@ -177,6 +177,15 @@ final class MobileHostTests: XCTestCase {
         XCTAssertEqual(result["status"] as? Int, 200)
         let data = Data(base64Encoded: result["data"] as! String)!
         XCTAssertFalse(data.isEmpty)
+        // The paired app reads the same catalog as clients on the execution host.
+        let path = "/v1/agents/codex/models?provider_id=chatgpt-pool"
+        let direct = try await fixture(path)
+        let reply = try await restored.handle(["op": "request", "path": path, "method": "GET"])
+        XCTAssertEqual(reply["status"] as? Int, 200)
+        let encoded = try XCTUnwrap(reply["data"] as? String)
+        let catalog = try JSONSerialization.jsonObject(with: XCTUnwrap(Data(base64Encoded: encoded)))
+        XCTAssertEqual(catalog as? NSDictionary, direct as NSDictionary)
+        XCTAssertEqual(direct["status"] as? String, "available")
         // Dispatch and complete a real fixture task through the native transport.
         // Let the isolated Core allocate a fresh checkout for the test task.
         let project = try await fixture("/v1/projects", method: "POST", body: ["name": "iOS transport test", "space_id": "personal"])

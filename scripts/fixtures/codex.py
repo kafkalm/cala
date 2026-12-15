@@ -83,6 +83,9 @@ for line in sys.stdin:
         model = 'fixture-lead' if more else 'fixture-worker'
         item = {'model':model,'displayName':model}
         if more:
+            if os.environ.get('CALA_TEST_CATALOG_LOG'):
+                with open(os.environ['CALA_TEST_CATALOG_LOG'], 'a') as log:
+                    print('model/list', file=log)
             item['supportedReasoningEfforts'] = [{'reasoningEffort':level} for level in ('low','medium','high','xhigh')]
         respond(req, {'data':[item], 'nextCursor':'second' if more else None})
     elif method == 'initialized':

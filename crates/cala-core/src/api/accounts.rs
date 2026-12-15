@@ -91,6 +91,7 @@ pub(super) async fn reorder(State(app): State<Arc<App>>, Json(body): Json<Order>
         }
     }
     tx.commit().map_err(anyhow::Error::from)?;
+    app.model_catalogs.invalidate_provider("chatgpt-pool");
     Ok(Json(json!({})))
 }
 #[derive(Deserialize)]

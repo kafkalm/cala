@@ -24,7 +24,9 @@ mod channels;
 mod email;
 mod events;
 mod feishu;
+mod model_catalogs;
 mod model_providers;
+pub(crate) use model_catalogs::ModelCatalogs;
 mod subscriptions;
 pub(crate) use model_providers::UsageCache;
 mod orchestrations;
@@ -47,6 +49,7 @@ use events::*;
 use tasks::*;
 use workspace::*;
 pub(crate) type ApiResult = std::result::Result<Json<Value>, ApiError>;
+#[derive(Clone, Debug)]
 pub(crate) struct ApiError(pub(crate) StatusCode, pub(crate) String);
 impl IntoResponse for ApiError {
     fn into_response(self) -> Response {

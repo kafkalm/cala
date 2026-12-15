@@ -177,7 +177,7 @@ The composer reads two endpoints on the **execution host**.
 {"selected":{"agent":"codex","provider_id":"native-codex","model":"chosen-model-id","permission_mode":"approve_for_me"},"effective":{"agent":"codex","provider_id":"native-codex","model":"previous-model-id","permission_mode":"ask_for_approval"},"pending":true,"activation":"next_turn","can_update":true}
 ```
 
-Populate models from `GET /v1/agents/{agent}/models`. Pass `?provider_id={id}` from `GET /v1/providers?agent={agent}`. Use IDs returned by the catalog. An unavailable catalog, or an agent that returns `unsupported`, offers no discovered choices. A caller that knows a native model ID may supply it explicitly.
+Populate models from `GET /v1/agents/{agent}/models`. Pass `?provider_id={id}` from `GET /v1/providers?agent={agent}`. Use IDs returned by the catalog. Each execution host shares one in-memory catalog per Agent and provider. Concurrent first reads share discovery. Core refreshes previously requested catalogs every five minutes and serves the last usable result during refresh or a transient failure. Changing credentials or the executable invalidates affected entries. An unavailable catalog, or an agent that returns `unsupported`, offers no discovered choices. A caller that knows a native model ID may supply it explicitly.
 
 Model entries also expose `reasoning_efforts` (an array of opaque level IDs), optional `default_reasoning_effort`, `is_default`, and `resolved_model` (an alias target). These come from the provider's model metadata; absent capabilities yield an empty list, never a guessed list. The picker hides reasoning controls when no levels are declared.
 
@@ -590,7 +590,7 @@ Create a named Codex profile with `POST /v1/providers {"kind":"subscription","ag
 | --- | --- |
 | Save OpenRouter | `POST /v1/providers` with `{"kind":"api","source":"openrouter","api_key":"<key>"}`. Optional `name` defaults to OpenRouter. |
 | List providers | `GET /v1/providers` returns `{"providers":[{"id":"…","name":"Work OpenRouter","kind":"api","source":"openrouter","base_url":"https://openrouter.ai/api/v1","agents":["codex","claude"],"actions":["rename","rotate_key","delete"]}]}` |
-| List models | `GET /v1/agents/codex/models?provider_id=ID` or substitute `claude`. This reads the upstream catalog and returns the existing `models:[{id,name}]` shape. Upstream failures return 502. A catalog entry does not guarantee tool support or account entitlement. |
+| List models | `GET /v1/agents/codex/models?provider_id=ID` or substitute `claude`. This returns the execution host’s catalog in the existing `models:[{id,name}]` shape. Upstream API failures return 502 when no usable catalog is cached. A catalog entry does not guarantee tool support or account entitlement. |
 | Set Project default | `PATCH /v1/projects/PROJECT` with `{"default_agent":"codex","default_provider_id":"ID","default_model":"openrouter/auto"}` |
 | Start Topic with defaults | `POST /v1/topics/start` with `{"project_id":"PROJECT","title":"Review the parser"}` |
 | Override in a Session | `PUT /v1/tasks/TASK/session/config` with `{"agent":"claude","provider_id":"ID","model":"openrouter/auto","permission_mode":"ask_for_approval"}` |
