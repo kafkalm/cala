@@ -19,7 +19,6 @@ const operations={
     deviceInfo:()=>['/v1/device/info'],
     radarScanners:()=>['/v1/radar/scanners'],
     updateRadarScanner:({channel,concurrency})=>['/v1/radar/scanners/'+segment(channel),'PATCH',{concurrency}],
-    reorderAccounts:({ids})=>['/v1/device/codex-accounts','PUT',{ids}],
     projectAccount:({id})=>['/v1/projects/'+segment(id)+'/account'],
     setProjectAccount:({id,...body})=>['/v1/projects/'+segment(id)+'/account','POST',body],
     setTaskAccount:({id,...body})=>['/v1/tasks/'+segment(id)+'/account','POST',body],

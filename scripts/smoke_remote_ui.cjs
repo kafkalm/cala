@@ -39,6 +39,14 @@ async function checkDestinations(page,target){
  await api(target,'/v1/projects',{name:'Cala Remote',workdir,space_id:'personal'});
  browser=await chromium.launch({executablePath:'/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',headless:true});
  const page=await desktop(controller,'controller-ui'),errors=[];page.on('pageerror',e=>errors.push(e.message));await page.getByRole('button',{name:'用户设置',exact:true}).click();await page.getByRole('button',{name:'设备',exact:true}).click();
+ const map=page.locator('.ocean-scene'),localNode=map.locator(':scope > .island-node');
+ const center=async locator=>{const box=await locator.boundingBox();return [box.x+box.width/2,box.y+box.height/2]};
+ await localNode.waitFor();
+ const [x,y]=await center(map),[nx,ny]=await center(localNode);
+ assert.ok(Math.abs(x-nx)<1&&Math.abs(y-ny)<1,'The only device is centered');
+ const header=page.locator('.device-page-heading');
+ await header.getByRole('button',{name:'配对码',exact:true}).waitFor();
+ assert.ok(await page.locator('.device-settings .settings-button').evaluateAll(nodes=>nodes.every(node=>getComputedStyle(node).fontWeight==='550')));
  const hostInfo=await api(controller,'/v1/device/info');assert.equal(hostInfo.platform,process.platform==='darwin'?'macos':process.platform);assert.ok(hostInfo.kind);await page.emulateMedia({reducedMotion:'reduce'});assert.equal(await page.locator('.ocean-wave-0').evaluate(el=>getComputedStyle(el).animationName),'none');await page.emulateMedia({reducedMotion:'no-preference'});
  const add=page.getByRole('button',{name:'添加设备',exact:true});await add.click();await page.getByRole('dialog',{name:'添加设备'}).waitFor();
  await page.waitForFunction(()=>document.activeElement?.classList.contains('remote-code-input'));
@@ -156,7 +164,7 @@ async function checkDestinations(page,target){
  await checkDestinations(page,target);
  // New unauthenticated browser pairs with the code displayed by the host.
  const browserCode=await api(target,'/v1/pairing/code',{});const client=await browser.newPage();await client.goto(target+'/mobile');await client.getByLabel(/^(Pairing code|配对码)$/).fill(browserCode.code);await client.getByRole('button',{name:/^(Pair|配对)$/}).click();await client.getByRole('heading',{name:/^(Pair device|配对设备)$/}).waitFor({state:'hidden',timeout:45000});await client.close();
- const win=await desktop(target,'target-ui');await win.getByRole('button',{name:'用户设置',exact:true}).click();await win.getByRole('button',{name:'设备',exact:true}).click();await win.getByRole('button',{name:'允许其他设备连接',exact:true}).click();await win.getByRole('button',{name:'复制配对码',exact:true}).waitFor({timeout:45000});await win.getByRole('button',{name:'复制配对码'}).click();await win.getByRole('button',{name:'已复制'}).waitFor();await win.getByRole('button',{name:'取消配对',exact:true}).click();await win.getByRole('dialog').waitFor({state:'hidden',timeout:45000});assert.equal((await api(target,'/v1/pairing/code')).state,'inactive');
+ const win=await desktop(target,'target-ui');await win.getByRole('button',{name:'用户设置',exact:true}).click();await win.getByRole('button',{name:'设备',exact:true}).click();await win.locator('.device-page-heading').getByRole('button',{name:'配对码',exact:true}).click();await win.getByRole('button',{name:'复制配对码',exact:true}).waitFor({timeout:45000});await win.getByRole('button',{name:'复制配对码'}).click();await win.getByRole('button',{name:'已复制'}).waitFor();await win.getByRole('button',{name:'取消配对',exact:true}).click();await win.getByRole('dialog').waitFor({state:'hidden',timeout:45000});assert.equal((await api(target,'/v1/pairing/code')).state,'inactive');
  await win.getByRole('button',{name:'添加设备',exact:true}).click();await win.screenshot({path:path.join(out,'implemented-desktop-code.png')});await win.getByLabel('配对码',{exact:true}).fill('00000000');await win.getByRole('alert').waitFor({timeout:45000});assert.ok(await win.getByRole('alert').innerText());await win.screenshot({path:path.join(out,'implemented-desktop-error.png')});await win.keyboard.press('Escape');const desktopCode=await api(controller,'/v1/pairing/code',{});await win.getByRole('button',{name:'添加设备',exact:true}).click();await win.getByLabel('配对码',{exact:true}).fill(desktopCode.code);await win.getByRole('dialog').waitFor({state:'hidden',timeout:45000});await win.locator('.device-node[aria-pressed=true]').filter({hasText:'Controller'}).waitFor();await win.getByRole('button',{name:'打开远程文件夹',exact:true}).waitFor();await win.screenshot({path:path.join(out,'implemented-desktop-map.png')});
  const fresh=await desktop(controller,'setup-ui',false);
  await fresh.locator('.setup-main .setup-primary').waitFor();

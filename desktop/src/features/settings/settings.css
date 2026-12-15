@@ -303,7 +303,56 @@ button:is(.settings-button,.settings-primary):focus-visible {outline:2px solid v
 .provider-source-tabs{scrollbar-width:thin}
 .workspace-radar> .radar-page>header h1{font-size:var(--type-page);font-weight:600;letter-spacing:normal;line-height:var(--leading-page)}
 
-.device-invite-result{display:flex;align-items:center;gap:20px;flex-wrap:wrap}.device-invite-result img{border-radius:12px}.device-invite-result>div{display:grid;gap:12px}.device-advanced summary{cursor:pointer;padding:16px 0}.device-advanced h3{margin:24px 0 12px}.scanner-concurrency{width:76px;min-height:36px;padding:6px 10px;border:1px solid var(--seam);border-radius:8px;background:transparent}
+.device-invite-result{display:flex;align-items:center;gap:20px;flex-wrap:wrap}.device-invite-result img{border-radius:12px}.device-invite-result>div{display:grid;gap:12px}
+.settings-list.device-advanced {padding:0;container-type:inline-size;overflow:clip}
+.device-advanced>summary {
+  display:flex;align-items:center;
+  min-height:52px;padding:0 20px;gap:10px;list-style:none;cursor:pointer;border-radius:inherit;
+  font-size:var(--type-body);color:var(--text-main)
+}
+.device-advanced>summary::-webkit-details-marker {display:none}
+.device-advanced>summary>strong {font-size:14px;font-weight:550}
+.device-advanced>summary>svg {color:var(--text-secondary);flex:none}
+.device-advanced>summary>svg:last-child {margin-inline-start:auto}
+.device-advanced[open]>summary {border-end-start-radius:0;border-end-end-radius:0}
+.device-advanced[open]>summary>svg:last-child {rotate:90deg}
+@media(hover:hover) {.device-advanced>summary:hover {background:var(--nav-hover)}}
+.device-advanced>summary:active {background:var(--selected)}
+.device-advanced>summary:focus-visible {outline:2px solid var(--action-focus);outline-offset:-3px}
+.device-options {margin:0 16px;padding-bottom:6px;font-size:var(--type-body)}
+.device-options h3 {
+  padding:15px 4px 4px;border-top:1px solid var(--seam);color:var(--text-secondary);
+  font-size:var(--type-control);line-height:1.5;font-weight:600
+}
+.device-advanced .device-options .settings-row {min-height:46px;gap:10px;padding:8px 4px;flex-wrap:nowrap}
+.device-options .settings-row {scroll-margin-block-end:14px}
+.device-options .settings-identity {overflow-wrap:anywhere}
+.device-options .settings-button {min-height:32px;padding:6px 10px;white-space:nowrap;font-size:var(--type-control)}
+.device-options form .settings-button {width:7.5em;flex:none}
+.device-options .settings-button[data-saved=true] {color:var(--status-green)}
+.scanner-concurrency {
+  width:80px;min-height:32px;padding:5px 8px;border:1px solid var(--seam);border-radius:8px;
+  background:var(--canvas);font-size:inherit;font-variant-numeric:tabular-nums
+}
+.scanner-concurrency:focus-visible {outline:2px solid var(--action-focus);outline-offset:1px}
+@container (max-width:360px) {
+  .device-options {margin-inline:10px}
+  .device-advanced .device-options .settings-row {gap:6px}
+  .device-options .settings-button {padding-inline:7px}
+  .device-advanced>summary {padding-inline:14px}
+  .device-options .scanner-concurrency {width:72px}
+}
+@media(pointer:coarse) {
+  .device-options :is(.settings-button,.scanner-concurrency) {min-height:44px;min-width:44px}
+  .scanner-concurrency {font-size:16px}
+}
+@media(prefers-reduced-motion:no-preference) {
+  .device-advanced>summary {transition:background-color 120ms ease}
+  .device-advanced>summary>svg:last-child {transition:rotate 190ms var(--qt-ease)}
+  .device-advanced[open] .device-options {animation:device-options-in 180ms var(--qt-ease)}
+}
+@keyframes device-options-in {from {opacity:0;transform:translateY(-4px)}}
+
 
 .settings-form.ssh-pair-form{gap:6px}
 .ssh-pair-entry{display:flex;align-items:stretch;gap:8px}
@@ -318,7 +367,14 @@ button:is(.settings-button,.settings-primary):focus-visible {outline:2px solid v
 
 .device-git-row .settings-identity{min-width:0;flex:1}.device-git-row .settings-identity small{overflow-wrap:anywhere}.device-git-row .settings-button{white-space:nowrap;text-decoration:none}.device-git-row a:focus-visible{outline:2px solid #8789ff;outline-offset:3px}
 
-.device-page-heading{flex-wrap:wrap}.device-page-heading h1{white-space:nowrap}.device-page-heading>.settings-row-actions{width:auto;margin-left:auto}
+.device-settings .settings-button {font-weight:550}
+.device-page-heading{flex-wrap:wrap}.device-page-heading h1{white-space:nowrap}.device-page-heading>.settings-row-actions{width:auto;margin-left:auto;justify-content:flex-end}
+[data-mobile=false] .device-page-heading .settings-button{white-space:nowrap}
+.device-settings .settings-section .settings-button {min-height:32px;padding:6px 10px;gap:6px}
+@media(pointer:coarse) {
+  .device-settings .device-page-heading .settings-button,
+  .device-settings .settings-section .settings-button {min-height:44px;min-width:44px}
+}
 
 /* Agent / model pairing uses one host scope and shared account sources. */
 .agent-models-page{container-type:inline-size;max-width:1100px}

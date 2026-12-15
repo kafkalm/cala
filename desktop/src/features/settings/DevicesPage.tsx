@@ -9,7 +9,7 @@ import {DeviceInvite} from './DeviceInvite';
 import {DeviceGit} from './DeviceGit';
 import {DeviceExecution} from './DeviceExecution';
 import React,{useEffect,useState} from 'react';
-import {Monitor,Plus,RefreshCw} from 'lucide-react';
+import {KeyRound,Monitor,Plus,RefreshCw} from 'lucide-react';
 import {type WorkspaceApi} from '../topics/AgentPicker';
 
 type Peer={host_id:string;name:string;state:string};
@@ -36,17 +36,26 @@ export function DevicesPage({api,openProject,spaceId,compact}:{compact?:boolean;
   }
   const relations=Array.from(byHost.values());
   const selected=relations.find(p=>p.host_id===hostId);
-  return <div className="settings-page-content">
-    <header className="settings-page-heading device-page-heading"><h1>{uiText('devices')}</h1>{hostControls&&<div className="settings-row-actions"><button type="button" className="settings-button settings-refresh" disabled={busy} aria-label={uiText('refreshDevices')} onClick={()=>setRevision(v=>v+1)}><RefreshCw size={16}/></button><button type="button" className="settings-button" aria-haspopup="dialog" disabled={busy} onClick={()=>setPairing(v=>!v)}><Plus size={16}/>{uiText('addDevice')}</button></div>}</header>
+  return <div className="settings-page-content device-settings">
+    <header className="settings-page-heading device-page-heading">
+      <h1>{uiText('devices')}</h1>
+      <div className="settings-row-actions">
+        {hostControls&&<button type="button" className="settings-button settings-refresh" disabled={busy}
+          aria-label={uiText('refreshDevices')} onClick={()=>setRevision(v=>v+1)}><RefreshCw size={16}/></button>}
+        {!hostId&&<button type="button" className="settings-button" aria-haspopup="dialog"
+          title={hostControls?uiText('allowOtherDevicesToConnect'):undefined} onClick={()=>setInvite({host_id:'',name:''})}>
+          <KeyRound size={15} aria-hidden="true"/>{uiText(hostControls?'pairingCode':'inviteNewDevice')}
+        </button>}
+        {hostControls&&<button type="button" className="settings-button" aria-haspopup="dialog" disabled={busy}
+          onClick={()=>setPairing(true)}><Plus size={16} aria-hidden="true"/>{uiText('addDevice')}</button>}
+      </div>
+    </header>
     {pairing&&<RemoteConnect api={api} close={()=>setPairing(false)} connected={()=>setRevision(v=>v+1)} onPaired={peer=>{setPeers(rows=>[...rows.filter(row=>row.host_id!==peer.host_id),{...peer,state:'connecting'}]);setHostId(peer.host_id);setPairing(false)}}/>}
     {invite&&<DeviceInvite api={api} close={closeAllow} hostId={invite.host_id} name={invite.name}/>}
     <DeviceMap api={api} peers={relations} selected={hostId} select={setHostId} disabled={busy}/>
     {selected&&<section className="device-selected"><header><div>{island}<h2>{selected.name}</h2></div><div>
       {selected.outgoing&&selected.state==='online'&&<button className="settings-button" aria-haspopup="dialog" disabled={busy} onClick={()=>setInvite(selected)}>{uiText('inviteNewDevice')}</button>}
       {selected.outgoing&&<ConfirmAction key={hostId+'-out'} name={selected.name} label={uiText('unpairFromDevice')} busy={busy} confirm={()=>perform(async()=>{await api('removePeer',{id:hostId,grantId:selected.device_id});setHostId('')})}/>}{selected.grants.length>0&&<ConfirmAction key={hostId+'-in'} name={selected.name} label={uiText('revokeAccess')} busy={busy} confirm={()=>perform(async()=>{for(const id of selected.grants){await api('revokeDevice',{id});setDevices(rows=>rows.filter(device=>device.id!==id))}setHostId('')})}/>}</div></header>{selected.state==='online'&&<DeviceProjects key={hostId} api={api} hostId={hostId} spaceId={spaceId} openProject={openProject}/>}</section>}
-    {!hostId&&<button className="settings-button" aria-haspopup="dialog" onClick={()=>setInvite({host_id:'',name:''})}>{hostControls?uiText('allowOtherDevicesToConnect'):uiText('inviteNewDevice')}</button>}
-
-
     {(!hostId||selected?.state==='online')&&<>
       <DeviceGit key={'git-'+hostId} api={api} hostId={hostId}/>
       {!compact&&<WorktreeSettings key={'worktrees-'+hostId} api={api} hostId={hostId}/>}
