@@ -1,5 +1,7 @@
 import {uiText} from '../../i18n';
 import React,{useEffect,useRef,useState} from 'react';
+import {SourcePreview} from './SourcePreview';
+import type {SessionArtifact} from './transcript';
 import {Dialog} from '@base-ui/react/dialog';
 import {Code,Eye,MessageSquare,MessageSquarePlus,X} from 'lucide-react';
 
@@ -7,14 +9,17 @@ type Passage={text:string;range:Range};
 type Note={id:number;passage:Passage;feedback:string};
 type Editor='list'|{id?:number;passage:Passage};
 
-export function MarkdownAnnotations({active,compact,path,markdown,onAddToMessage,toolbar,children}:{
-  active:boolean;compact?:boolean;path:string;markdown?:string;
-  onAddToMessage:(feedback:string)=>void;toolbar?:React.ReactNode;children:React.ReactNode;
+export function MarkdownAnnotations({active,compact,artifact,onAddToMessage,toolbar,children}:{
+  active:boolean;compact?:boolean;artifact:SessionArtifact;
+  onAddToMessage?:(feedback:string)=>void;toolbar?:React.ReactNode;children:React.ReactNode;
 }){
+  const {text:markdown,path=artifact.name}=artifact;
   const article=useRef<HTMLDivElement>(null);
   const input=useRef<HTMLTextAreaElement>(null);
   const nextId=useRef(1);
-  const [source,setSource]=useState(false);
+  const [source,setSource]=useState(Boolean(artifact.location));
+
+  React.useLayoutEffect(()=>{if(artifact.location)setSource(true)},[artifact.location]);
   const [selection,setSelection]=useState<Passage>();
   const [notes,setNotes]=useState<Note[]>([]);
   const [removed,setRemoved]=useState<Note[]>([]);
@@ -63,13 +68,13 @@ export function MarkdownAnnotations({active,compact,path,markdown,onAddToMessage
       const quote=passage.text.split('\n').map(line=>'> '+line).join('\n');
       return `${i+1}. ${uiText('selectedText')}\n${quote}\n\n${uiText('requestedChange')}${feedback}`;
     });
-    onAddToMessage([`${heading}${uiText('noteSeparator')}${path}`,...items].join('\n\n'));
+    onAddToMessage?.([`${heading}${uiText('noteSeparator')}${path}`,...items].join('\n\n'));
     setNotes([]);setRemoved([]);
     setEditor(undefined);
   }
 
   const editing=editor&&editor!=='list';
-  const actions=active&&!source&&(selection||notes.length>0||removed.length>0)&&<div className="markdown-review-actions" data-compact={compact}>
+  const actions=onAddToMessage&&active&&!source&&(selection||notes.length>0||removed.length>0)&&<div className="markdown-review-actions" data-compact={compact}>
       {(notes.length>0||removed.length>0)&&<button type="button" onClick={()=>setEditor('list')}>
         <MessageSquare size={15}/>{uiText('notes')} · {notes.length}
       </button>}
@@ -81,20 +86,22 @@ export function MarkdownAnnotations({active,compact,path,markdown,onAddToMessage
   return <>
     <div className="tool-document-bar markdown-review-bar">
       {toolbar}
-      <button type="button" aria-pressed={!source} onClick={()=>setSource(false)}><Eye size={14}/>{uiText('preview')}</button>
-      <button type="button" aria-pressed={source} onClick={()=>setSource(true)}><Code size={14}/>{uiText('sourceCode')}</button>
+      <div className="file-modes">
+        <button type="button" title={uiText('preview')} aria-label={uiText('preview')} aria-pressed={!source} onClick={()=>setSource(false)}><Eye size={15}/></button>
+        <button type="button" title={uiText('sourceCode')} aria-label={uiText('sourceCode')} aria-pressed={source} onClick={()=>setSource(true)}><Code size={15}/></button>
+      </div>
       {!compact&&actions}
     </div>
-    <div className="tool-document-scroll">
-      <div ref={article} hidden={source} onClick={event=>{
+    <div className="tool-document-scroll" hidden={source}>
+      <div ref={article} onClick={event=>{
         if(!notes.length||document.getSelection()?.toString().trim()||
           (event.target as Element).closest('a,button'))return;
         const note=notes.find(({passage})=>Array.from(passage.range.getClientRects()).some(rect=>
           event.clientX>=rect.left&&event.clientX<=rect.right&&event.clientY>=rect.top&&event.clientY<=rect.bottom));
         if(note)edit(note.passage,note.id,note.feedback);
       }}>{children}</div>
-      {source&&<pre className="tool-source">{markdown}</pre>}
     </div>
+    {source&&<SourcePreview artifact={artifact} active={active}/>}
     {compact&&actions}
     <Dialog.Root open={active&&Boolean(editor)} onOpenChange={open=>{if(!open)setEditor(undefined)}}>
       <Dialog.Portal container={document.querySelector('.workspace-app')}>

@@ -56,7 +56,7 @@
   }
 }
 .chat-message .message-table {
-  margin:1em 0;border:1px solid var(--seam);border-radius:8px;
+  margin:1em 0;border:1px solid var(--seam);border-radius:12px;overflow-y:hidden;
   table {border-collapse:separate;border-spacing:0}
   :is(th,td) {border:0}
   :is(th,td)+:is(th,td) {border-inline-start:1px solid var(--seam)}
@@ -114,10 +114,13 @@
   display:table;width:max-content;min-width:100%;
   font-size:var(--type-control);line-height:var(--leading-body);
 }
-.chat-message .message-table table {font-size:max(13px,1em - 1px);line-height:1.5}
+.chat-message .message-table table {width:100%;font-size:max(13px,1em - 1px);line-height:1.5}
 .markdown-content .message-table :is(th,td) {
   max-width:min(32ch,66vw);padding:8px 10px;vertical-align:top;
 }
+.chat-message .message-table :is(th,td) {min-width:calc(3em + 22px);word-break:normal;text-wrap:pretty}
+.chat-message .message-table:has(th:nth-child(5)) table {width:max-content}
+.chat-message .message-table :is(th,td):first-child {min-width:calc(6em + 22px)}
 .markdown-content .message-table :is(th,td):not([align]) {text-align:start}
 .markdown-content .message-table th {background:color-mix(in srgb,var(--text-main) 4%,transparent)}
 /* Diagram state classes are opt-in: arbitrary nodes never imply task status. */
@@ -267,7 +270,8 @@ button.session-context-meter:hover,button.session-context-meter[data-popup-open]
 .session-tool-strip .session-tool-tabs {flex:1;min-width:0;overflow-x:auto;scrollbar-width:none;height:34px;padding:0;gap:6px;border:0}
 .tool-tab {display:flex;align-items:center;position:relative;flex:0 0 auto;max-width:220px;min-width:80px;height:32px;padding:0 4px 0 10px;gap:6px;border:1px solid transparent;border-radius:7px;transition:background .15s,border-color .15s}
 .tool-tab[data-active=true] {background:var(--card);border-color:var(--seam);box-shadow:0 1px 3px #24203908,inset 0 1px var(--edge)}
-.tool-tab:hover {background:var(--card)}
+.tool-tab[data-active=false]:hover {background:var(--selected)}
+.tool-tab[data-active=true] [role=tab] {font-weight:550}
 .tool-tab:not([data-active=true]) .tool-tab-close {opacity:0}
 .tool-tab:hover .tool-tab-close,.tool-tab:focus-within .tool-tab-close {opacity:1}
 .tool-tab [role=tab] {min-width:0;flex:1;height:100%;gap:7px}
@@ -307,9 +311,45 @@ button.session-context-meter:hover,button.session-context-meter[data-popup-open]
 .chat-attachments {display:flex;flex-wrap:wrap;gap:6px 12px;margin-top:6px;color:var(--text-secondary);font-size:var(--type-control)}
 .chat-attachments>span {display:flex;align-items:baseline;gap:5px;min-width:0;overflow-wrap:anywhere}
 .chat-attachments svg {align-self:flex-start;flex:none;margin-top:1px}
-.tool-document-bar:has(button[aria-pressed]) {justify-content:flex-start;gap:4px}
-.tool-document-bar:has(button[aria-pressed])>span {display:none}
-.tool-document-bar button {font-size:11px}
+.tool-panel .tool-document-bar {gap:2px;padding:5px 9px 5px 14px;min-height:42px;flex-wrap:wrap}
+.tool-document-bar button {font-size:11px;transition:background .15s,color .15s}
+.tool-document-bar button:focus-visible {outline:2px solid var(--action-focus);outline-offset:-2px}
+.tool-document-bar .file-address {
+  font:12px/1.5 var(--qt-font-mono);min-width:0;margin-inline:6px 0;text-align:left;
+  user-select:text;-webkit-user-select:text;
+}
+.tool-document-bar .file-action-error {flex-basis:100%;color:var(--text-danger);white-space:normal;overflow-wrap:anywhere}
+.tool-document-bar button[data-copied=true] {color:var(--status-green)}
+.file-modes {display:flex;padding:2px;gap:1px;margin-inline-start:5px;border:1px solid var(--seam);border-radius:9px;background:var(--canvas)}
+.file-modes button {height:25px;min-width:30px;padding:3px 7px}
+.file-modes button[aria-pressed=true] {background:var(--selected);box-shadow:inset 0 0 0 1px var(--seam)}
+@media (pointer:coarse) {
+  .tool-document-bar button {height:38px;min-width:38px}
+  .file-modes button {height:34px}
+}
+.file-metadata {
+  display:grid;grid-template-columns:fit-content(32%) minmax(0,1fr);margin:0 0 24px;
+  font-size:13px;line-height:1.55;border-block:1px solid var(--seam);overflow-wrap:anywhere;
+  user-select:text;-webkit-user-select:text;
+}
+.file-metadata :is(dt,dd) {margin:0;padding-block:9px}
+.file-metadata dt {color:var(--text-secondary);font:12px/1.7 var(--qt-font-mono);padding-right:16px}
+.file-metadata dd {white-space:pre-wrap;text-wrap:balance}
+.file-metadata :is(dt,dd):nth-child(n+3) {border-top:1px solid var(--seam)}
+.tool-document-scroll:has(.file-metadata) {padding-top:20px}
+.tool-document-scroll .chat-markdown {font-size:14px;line-height:1.7}
+.chat-markdown a[href] {text-underline-offset:.18em}
+.chat-markdown a[href]:is(:hover,:focus-visible) {color:var(--action-focus)}
+.chat-markdown a[href]:focus-visible {outline:2px solid var(--action-focus);outline-offset:2px}
+.link-positioner {pointer-events:none}
+.link-positioner[data-anchor-hidden] {visibility:hidden}
+.link-address {
+  max-width:min(440px,85vw);max-height:30vh;overflow:hidden;overflow-wrap:anywhere;
+  padding:6px 10px;border:1px solid var(--seam);border-radius:8px;
+  background:var(--card);color:var(--text-main);font:12px/1.5 var(--qt-font-mono);
+}
+.tool-document-scroll .chat-markdown h1 {font-size:21px;line-height:1.4}
+.tool-document-scroll .chat-markdown h2 {font-size:16px;line-height:1.5;margin-block:20px 8px}
 
 /* Allow the model name to yield space before controls have to wrap. */
 @container session-composer (min-width:600px) {

@@ -3,16 +3,27 @@ import React, {useEffect, useRef, useState} from 'react';
 import {useVirtualizer} from '@tanstack/react-virtual';
 import {ChevronRight, FileText, Folder, FolderOpen, RefreshCw, Search, CircleX, FileSearch, Copy, ChevronsRight} from 'lucide-react';
 import {ContextMenu} from '@base-ui/react/context-menu';
+import {fullPath as fileAddress,type RootInfo} from './fileLinks';
 import type {WorkspaceApi} from '../topics/AgentPicker';
 
 type Hit = {line:number; before:string; matched:string; after:string};
 type Entry = {path:string; directory:boolean; hit?:Hit};
-type RootInfo = {name:string; path:string; separator:string};
 type Page = {root?:RootInfo; entries:Entry[]; cursor?:string};
 type Row = {entry:Entry; depth:number};
-type Props = {api:WorkspaceApi; taskId:string;  selected?:string; collapse:()=>void; onRefresh:()=>void; open:(path:string,line?:number)=>void};
+type Props = {root?:RootInfo;setRoot:(root:RootInfo)=>void;api:WorkspaceApi; taskId:string;  selected?:string; collapse:()=>void; onRefresh:()=>void; open:(path:string,line?:number)=>void};
 
 function name(path:string) { return path.split('/').pop() || path; }
+
+export async function copyPath(path:string) {
+  if (navigator.clipboard) await navigator.clipboard.writeText(path);
+  else {
+    const field=document.createElement('textarea');
+    field.value=path;
+    document.body.append(field);
+    try { field.select(); if (!document.execCommand('copy')) throw new Error(uiText('copyFailed')); }
+    finally { field.remove(); }
+  }
+}
 
 function PathMenu({path,onError,children}:{path:string;onError:(error:string)=>void;children:React.ReactElement}) {
   return <ContextMenu.Root>
@@ -21,14 +32,7 @@ function PathMenu({path,onError,children}:{path:string;onError:(error:string)=>v
       <ContextMenu.Positioner className="base-positioner">
         <ContextMenu.Popup className="agent-picker-menu base-popup">
           <ContextMenu.Item nativeButton render={<button type="button"/>} onClick={async()=>{
-            try { if (navigator.clipboard) await navigator.clipboard.writeText(path);
-              else {
-                const field=document.createElement('textarea');
-                field.value=path;
-                document.body.append(field);
-                try { field.select(); if (!document.execCommand('copy')) throw new Error(uiText('copyFailed')); }
-                finally { field.remove(); }
-              } } catch(e) { onError(String(e)); }
+            try { await copyPath(path); } catch(e) { onError(String(e)); }
           }}><Copy size={14}/>{uiText('copyFullPath')}</ContextMenu.Item>
         </ContextMenu.Popup>
       </ContextMenu.Positioner>
@@ -36,10 +40,9 @@ function PathMenu({path,onError,children}:{path:string;onError:(error:string)=>v
   </ContextMenu.Root>;
 }
 
-export function SessionFiles({api,taskId,open,selected,collapse,onRefresh}:Props) {
+export function SessionFiles({root,setRoot,api,taskId,open,selected,collapse,onRefresh}:Props) {
   const call = useRef(api);
   call.current = api;
-  const [root,setRoot] = useState<RootInfo>();
   const [folders,setFolders] = useState<Record<string,Entry[]>>({});
   const [expanded,setExpanded] = useState(new Set<string>());
   const [mode,setMode] = useState<'name'|'content'>('content');
@@ -60,7 +63,7 @@ export function SessionFiles({api,taskId,open,selected,collapse,onRefresh}:Props
     const version = generation.current;
     try {
       const {entries,root} = await call.current<Page>('sessionFiles',{id:taskId,path});
-      if (version === generation.current) { if (root) setRoot(root); setFolders(old=>({...old,[path]:entries})); }
+      if (version === generation.current) { if (root && !path) setRoot(root); setFolders(old=>({...old,[path]:entries})); }
     } catch (e) {
       if (version === generation.current) { paths.current.delete(path); setError(String(e)); }
     }
@@ -146,7 +149,7 @@ export function SessionFiles({api,taskId,open,selected,collapse,onRefresh}:Props
         {list.getVirtualItems().map(item=>{
           const {entry,depth} = rows[item.index];
           const isOpen = expanded.has(entry.path);
-          const fullPath=root ? root.path+(root.path.endsWith(root.separator)?'':root.separator)+entry.path.split('/').join(root.separator) : entry.path;
+          const fullPath=fileAddress(entry.path,root);
           return <PathMenu key={entry.path+':'+(entry.hit?.line??0)} path={fullPath} onError={setError}><button className="files-row" data-selected={entry.path===selected} title={fullPath} aria-expanded={entry.directory?isOpen:undefined}
             onClick={()=>select(entry)} style={{height,transform:'translateY('+item.start+'px)',paddingInlineStart:10+depth*14}}>
             {entry.directory?<><ChevronRight size={13} style={{transform:isOpen?'rotate(90deg)':undefined}}/>{isOpen?<FolderOpen size={15}/>:<Folder size={15}/>}</>:<FileText size={15} style={{marginInlineStart:searching?0:18}}/>}

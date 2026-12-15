@@ -78,8 +78,8 @@
 .session-source .source-hit {background:color-mix(in srgb,var(--action-focus) 12%,transparent);box-shadow:inset 2px 0 var(--action-focus)}
 
 .session-tool-layout {container:tool-layout / inline-size;position:relative;display:flex;flex:1;min-width:0;min-height:0}
-.session-tool-layout .session-tool-strip,.files-heading {height:34px;min-height:34px;padding:2px 7px;border-bottom:1px solid var(--seam)}
-.session-tool-layout .session-tool-tabs {height:29px}
+.session-tool-layout .session-tool-strip,.files-heading {height:40px;min-height:40px;padding:4px 7px;border-bottom:1px solid var(--seam);background:var(--canvas)}
+.session-tool-layout .session-tool-tabs {height:32px}
 .session-explorer {display:flex;flex-direction:column;width:clamp(208px,34%,320px);min-height:0;border-inline-start:1px solid var(--seam);background:var(--canvas)}
 .session-explorer[hidden] {display:none}
 .files-heading,.files-root {display:flex;align-items:center;gap:6px}

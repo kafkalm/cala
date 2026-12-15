@@ -76,16 +76,18 @@ export function SourcePreview({artifact,active}:{artifact:SessionArtifact;active
     const editor=view.current;
     if (!editor || !active || lastTarget.current===artifact) return;
     lastTarget.current=artifact;
-    const number=artifact.line;
+    const number=artifact.location?.line;
     if (!number || number<1 || number>editor.state.doc.lines) {
       editor.dispatch({effects:hitStyle.reconfigure([])});
       return;
     }
     const pos=editor.state.doc.line(number).from;
+    const end=Math.min(artifact.location?.endLine||number,editor.state.doc.lines);
+    const hit=Decoration.line({class:'source-hit'});
+    const lines=[hit.range(pos)];
+    for(let n=number+1;n<=end;n++)lines.push(hit.range(editor.state.doc.line(n).from));
     editor.dispatch({effects:[
-      hitStyle.reconfigure(EditorView.decorations.of(Decoration.set([
-        Decoration.line({class:'source-hit'}).range(pos),
-      ]))),
+      hitStyle.reconfigure(EditorView.decorations.of(Decoration.set(lines))),
       EditorView.scrollIntoView(pos,{y:'center'}),
     ]});
   },[artifact,active]);

@@ -2,31 +2,53 @@ import {currentLocale,uiText} from '../../i18n';
 import {highlightCode} from './codeHighlight';
 import {copyCode,RichCodeBlock} from './RichCodeBlock';
 import React,{useEffect,useMemo,useRef,useState} from 'react';
+import {fileLink,localHref} from './fileLinks';
+import {frontmatter} from './frontmatter';
+import {Tooltip} from '@base-ui/react/tooltip';
 import {marked,Renderer} from 'marked';
 import DOMPurify from 'dompurify';
 import {Check,ChevronDown,Globe,FileText,Image as ImageIcon,LoaderCircle,Maximize2,Terminal,X} from 'lucide-react';
 import {OpenAIIcon,ClaudeIcon} from '../../ui/AgentBrandIcons';
 import type {ChatEntry,FilePatch,SessionArtifact} from './transcript';
 export type FileContent={mime:string;text?:string;src?:string};
-export type ContentProps={open:(artifact:SessionArtifact,onError?:(message:string)=>void)=>void;loadFile:(path:string)=>Promise<FileContent>};
+export type ContentProps={documentPath?:string;open:(artifact:SessionArtifact,onError?:(message:string)=>void)=>void;loadFile:(path:string)=>Promise<FileContent>};
 const escape=(s:string)=>s.replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]!));
 function MarkdownProse({text,...props}:ContentProps&{text:string}){
   const container=useRef<HTMLDivElement>(null);
   const html=useMemo(()=>{
     const renderer=new Renderer();
+    const link=renderer.link.bind(renderer);
+    renderer.link=token=>link({...token,href:localHref(token.href).replace(/^[a-z]:\//i,'/$&')});
     const table=renderer.table.bind(renderer);
     renderer.table=token=>`<div class="message-table" tabindex="0">${table(token)}</div>`;
     renderer.code=({text,lang})=>`<div class="message-code"><div class="message-code-bar"><span title="${escape(lang||'')}">${escape(lang||'')}</span><button type="button" data-copy-code="" data-success="${escape(uiText('copied'))}" data-failure="${escape(uiText('copyFailed'))}" aria-live="polite"><span>${uiText('copy')}</span></button></div><pre tabindex="0"><code>${highlightCode(text,(lang||'').split(/\s/)[0].toLowerCase())}</code></pre></div>`;
-    renderer.image=({href,text})=>`<button type="button" class="markdown-image" data-image="${escape(href)}" aria-label="${escape(text||uiText('image'))}"><img alt="${escape(text)}" ${/^(https?:|data:image\/|blob:)/.test(href)?`src="${escape(href)}"`:`data-file="${escape(href)}"`}/></button>`;
+    renderer.image=({href,text})=>`<button type="button" class="markdown-image" data-image="${escape(href)}" aria-label="${escape(text||uiText('image'))}"><img alt="${escape(text)}" ${/^(https?:|data:image\/|blob:)/.test(href)?`src="${escape(href)}"`:`data-file="${escape(fileLink(href,props.documentPath)?.path||href)}"`}/></button>`;
     return DOMPurify.sanitize(marked.parse(text,{async:false,renderer}) as string);
-  },[text,currentLocale()]);
+  },[text,props.documentPath,currentLocale()]);
+  const [anchor,setAnchor]=useState<HTMLAnchorElement|null>(null);
+  useEffect(()=>setAnchor(null),[html]);
   useEffect(()=>{let active=true;for(const img of container.current?.querySelectorAll<HTMLImageElement>('img[data-file]')||[]){void props.loadFile(img.dataset.file!).then(file=>{if(active&&file.src)img.src=file.src}).catch(()=>{if(active)img.alt=uiText('imageUnavailable')})}return()=>{active=false}},[html,props.loadFile]);
-  return <div ref={container} className="chat-markdown tool-markdown" onClick={e=>{
+  return <><div ref={container} className="chat-markdown tool-markdown"
+    onPointerOver={e=>{if(e.pointerType==='mouse')setAnchor((e.target as Element).closest('a[href]'))}}
+    onPointerOut={()=>setAnchor(null)}
+    onFocus={e=>{setAnchor(e.target.closest('a[href]:focus-visible'))}}
+    onBlur={()=>setAnchor(null)}
+    onClick={e=>{
+    setAnchor(null);
     const target=e.target as HTMLElement,copy=target.closest<HTMLButtonElement>('.message-code-bar button[data-copy-code]');
     if(copy){void copyCode(copy,copy.closest('.message-code')?.querySelector('code')?.textContent||'');return}
     const image=target.closest<HTMLElement>('[data-image]');if(image){const img=image.querySelector('img');props.open({kind:'image',name:img?.alt||uiText('image'),src:img?.getAttribute('src')||undefined,path:img?.dataset.file});return}
-    const link=target.closest<HTMLAnchorElement>('a');if(link&&!/^(https?:|mailto:|#)/.test(link.getAttribute('href')||'')){e.preventDefault();props.open({kind:/\.(png|jpg|jpeg|webp|gif)$/i.test(link.getAttribute('href')||'')?'image':'file',name:link.textContent||'',path:link.getAttribute('href')||''})}
-  }} dangerouslySetInnerHTML={{__html:html}}/>;
+    const link=target.closest<HTMLAnchorElement>('a[href]');
+    const file=link&&fileLink(link.getAttribute('href')!,props.documentPath);
+    if(file){e.preventDefault();props.open({kind:'file',...file})}
+  }} dangerouslySetInnerHTML={{__html:html}}/>
+  {anchor&&<Tooltip.Root open disableHoverablePopup onOpenChange={open=>{if(!open)setAnchor(null)}}>
+    <Tooltip.Portal container={document.querySelector('.workspace-app')}>
+      <Tooltip.Positioner className="base-positioner link-positioner" anchor={anchor} align="start" sideOffset={7} collisionPadding={10}>
+        <Tooltip.Popup className="base-popup link-address">{anchor.getAttribute('href')}</Tooltip.Popup>
+      </Tooltip.Positioner>
+    </Tooltip.Portal>
+  </Tooltip.Root>}</>;
 }
 export function Markdown({text,...props}:ContentProps&{text:string}){
  const blocks=useMemo(()=>{const result:({type:'prose';text:string}|{type:'code';text:string;language:string})[]=[];for(const token of marked.lexer(text)){if(token.type==='code')result.push({type:'code',text:token.text,language:(token.lang||'').split(/\s/)[0].toLowerCase()});else{const last=result.at(-1);if(last?.type==='prose')last.text+=token.raw;else result.push({type:'prose',text:token.raw})}}return result},[text]);
@@ -82,6 +104,14 @@ export function SessionTranscript({entries,agent,anchor,firstRenderedGroup,...pr
     )}</div>}
   </article>}</div>)}</>;
 }
+function MarkdownFile({text,...props}:ContentProps&{text:string}){
+  const header=useMemo(()=>frontmatter(text),[text]);
+  return <>
+    {header&&<dl className="file-metadata">{header.fields.map(({key,value})=>
+      <React.Fragment key={key}><dt>{key}</dt><dd>{value}</dd></React.Fragment>)}</dl>}
+    <Markdown text={header?.body??text} {...props}/>
+  </>;
+}
 export function ArtifactView({artifact,...props}:ContentProps&{artifact:SessionArtifact}){
-  return artifact.kind==='pdf'?<object className="tool-pdf" data={artifact.src} type="application/pdf" aria-label={artifact.name}><a href={artifact.src} download={artifact.name}>{uiText('downloadPDF')}</a></object>:artifact.kind==='diff'?<DiffView files={artifact.files||[]} full/>:artifact.kind==='image'?<div className="artifact-image"><img src={artifact.src} alt={artifact.name}/><a href={artifact.src} download={artifact.name}>{uiText('downloadOriginal')}</a></div>:artifact.kind==='markdown'?<Markdown text={artifact.text||''} {...props}/>:<pre className="tool-source">{artifact.text}</pre>;
+  return artifact.kind==='pdf'?<object className="tool-pdf" data={artifact.src} type="application/pdf" aria-label={artifact.name}><a href={artifact.src} download={artifact.name}>{uiText('downloadPDF')}</a></object>:artifact.kind==='diff'?<DiffView files={artifact.files||[]} full/>:artifact.kind==='image'?<div className="artifact-image"><img src={artifact.src} alt={artifact.name}/><a href={artifact.src} download={artifact.name}>{uiText('downloadOriginal')}</a></div>:artifact.kind==='markdown'?<MarkdownFile text={artifact.text||''} {...props} documentPath={artifact.path}/>:<pre className="tool-source">{artifact.text}</pre>;
 }
