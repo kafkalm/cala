@@ -24,6 +24,8 @@
   "cardExtensions": "卡片扩展",
   "cardElapsed": "耗时",
   "cardProgress": "会话进度",
+  "cardExtensionsShort": "卡片扩展",
+  "cardPinCount": "已固定 {value}/2",
   "pinCardItem": "固定 {value}",
   "unpinCardItem": "取消固定 {value}",
   "searchCardItems": "搜索扩展内容",

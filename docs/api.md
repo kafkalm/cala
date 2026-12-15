@@ -734,12 +734,12 @@ The [extension protocol](design/proposals/card-extensions/protocol.md) covers lo
 | `PUT /v1/projects/{id}/card-extensions` | Replace the full catalog order and toggles with an array of `{id, enabled}`. No executable commands are accepted. Only one enabled source provider per origin. |
 | `GET /v1/topics/{id}/card-extensions` | Return `{items}` for sources and program results from the latest board read. The client combines these with native metadata from the snapshot. |
 | `GET /v1/workspace/topics/{id}/card-extensions?host_id=…` | Read the same items through the connected Core. |
-| `PUT /v1/topics/{id}/card-extensions/pin` | Send `{item_id}` with the opaque item ID or a built-in ID. Send null as the value to clear the pin. |
+| `PUT /v1/topics/{id}/card-extensions/pin` | Send `{item_ids: string[]}` in display order. Accepts up to two distinct, nonempty IDs (built-in or opaque). An empty array clears both. The legacy `{item_id: string | null}` sets one pin or clears both when item_ids is absent. |
 | `POST /v1/topics/{id}/card-extensions/refresh` | Send `{extension}` with the program ID to retry its project cache on the next board read, subject to rate limits. |
 
 The built-in `sources` entry resolves linked GitHub.com pull requests and issues in the background on board reads. Results share the original link, item ID and pin. The executor uses `GH_TOKEN`, `GITHUB_TOKEN` or a signed-in GitHub CLI for checks and reviews, falling back to basic public status without credentials. Successful results are cached for five minutes. An enabled source program for `https://github.com` takes precedence over built-in queries. Disabling `sources` suspends all source lookups.
 
-Snapshots expose ordered enabled IDs in `projects[].card_extensions`, optional `topics[].extension_pin` and optional `topics[].card_extensions` with `{items,total,alerts,revision}`. The opaque revision covers the full result, including hidden items. Counts include only sources and external items. Candidates include the first two items per extension and the pinned item when needed. Details and original evidence are read separately.
+Snapshots expose ordered enabled IDs in `projects[].card_extensions`, optional ordered `topics[].extension_pins` (the first ID is also returned as `extension_pin` for older clients) and optional `topics[].card_extensions` with `{items,total,alerts,revision}`. The opaque revision covers the full result, including hidden items. Counts include only sources and external items. Candidates include the first two items per extension and both pinned items when needed. Details and original evidence are read separately.
 
 ### Topic sources
 

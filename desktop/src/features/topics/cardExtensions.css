@@ -44,8 +44,16 @@
 :is(.extension-entry,.card-extension-item)[data-tone=stale] {--item-color:var(--text-muted)}
 .card-extension-item,.extension-pair>span,.extension-entry>svg {color:var(--item-color,var(--text-secondary))}
 .extension-panel {display:flex;flex-direction:column;max-height:calc(100dvh - 36px);font-size:var(--type-body)}
-.extension-search {margin-top:10px;padding:4px 7px;border-radius:9px;background:var(--pane);color:var(--text-secondary)}
+.extension-search {
+  margin-top:10px;padding:4px 9px;border-radius:9px;background:var(--qt-glass-inset);
+  color:var(--text-secondary);box-shadow:inset 0 0 0 1px var(--seam);gap:6px;
+}
+.extension-search:has(input:focus) {box-shadow:inset 0 0 0 2px var(--action-focus)}
 .extension-search input {font:inherit;flex:1;min-width:0;padding:4px;background:transparent;color:var(--text-main)}
+.extension-panel .extension-search input:focus-visible {outline:none}
+@media(forced-colors:active) {
+  .extension-search:has(input:focus) {outline:2px solid Highlight}
+}
 .extension-search button {flex:none;border-radius:6px;padding:5px;font-size:var(--type-control)}
 .extension-entry {display:flex;align-items:center;gap:10px;padding:10px 0;min-width:0}
 .extension-entry+.extension-entry {border-top:1px solid var(--qt-hairline)}
@@ -60,7 +68,40 @@
   display:inline-grid;place-items:center;flex:none;min-width:28px;min-height:28px;
   border-radius:7px;color:var(--text-secondary);vertical-align:middle;
 }
-.extension-entry .extension-pin[aria-pressed=true] {color:var(--status-cyan)}
+.extension-panel h2 {min-width:0;white-space:nowrap;text-overflow:ellipsis;overflow:hidden}
+.extension-panel .topic-sources-heading {gap:5px}
+.extension-panel .topic-sources-heading h2 span {margin-left:2px}
+.extension-panel .topic-sources-heading button {justify-content:center}
+@media(max-width:370px) {
+  .extension-panel .topic-sources-heading h2 {font-size:var(--type-title,15px)}
+  .extension-panel .topic-sources-heading {gap:2px}
+  .extension-panel .topic-sources-heading button {width:44px}
+  .extension-source-link span {display:none}
+  .extension-panel .extension-pair {flex-wrap:wrap;gap:2px 8px}
+  .extension-panel .extension-pair>span {text-align:start}
+}
+.extension-panel .topic-sources-heading>button {flex:none}
+.extension-pin-count,.extension-pin>span {
+  display:inline-flex;align-items:center;justify-content:center;gap:4px;
+  font-size:var(--type-control);font-weight:600;font-variant-numeric:tabular-nums;
+}
+.extension-pin-count {flex:none;color:var(--text-secondary);padding:4px 6px;border-radius:7px}
+.extension-pin-count[data-full=true],.extension-entry .extension-pin[aria-pressed=true] {
+  color:var(--status-cyan);background:color-mix(in srgb,currentColor 10%,transparent);
+}
+.extension-entry .extension-pin {width:36px;padding:0}
+.extension-pin>span {gap:3px}
+.extension-entry .extension-pin[aria-pressed=true]:hover {background:color-mix(in srgb,currentColor 17%,transparent)}
+.extension-entry .extension-pin[aria-pressed=false][aria-disabled=true]:not([aria-busy=true]) {
+  background:transparent;color:var(--text-secondary);opacity:.4;cursor:default;
+}
+.extension-entry .extension-pin:focus-visible {outline:2px solid var(--action-focus);outline-offset:-2px}
+.extension-entry .extension-pin[aria-busy=true] {cursor:progress}
+@media(prefers-reduced-motion:no-preference) {
+  .extension-pin[aria-pressed=true]>span {animation:extension-pin-in 180ms var(--qt-ease)}
+  .extension-pin:not([aria-disabled=true]):active>span {scale:.9}
+}
+@keyframes extension-pin-in {from {opacity:.4;transform:scale(.8)} to {opacity:1;transform:scale(1)}}
 .extension-setting {display:flex;align-items:center;gap:4px;padding:6px 14px 6px 8px;min-height:46px;position:relative}
 .extension-setting+.extension-setting {border-top:1px solid var(--qt-hairline)}
 /* Keep tab order and drag targets available while skipping offscreen layout. */
@@ -80,7 +121,7 @@
   .extension-expand,.extension-entry button,.extension-setting button:not(.topic-switch) {min-width:44px;min-height:44px}
   .extension-setting {padding:4px 10px 4px 0;gap:0}
   .extension-entry {padding-block:6px;gap:7px}
-  .extension-search input {font-size:16px}
+  .extension-search input {font-size:16px;min-height:36px}
 }
 @media(prefers-reduced-motion:no-preference){
   .extension-expand>svg {transition:transform 140ms ease}

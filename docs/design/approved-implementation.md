@@ -10,7 +10,7 @@
 | 连续侧栏／顶栏、Quiet Tide 材质 | [全局](references/quiet-tide-approved.png) | `materials.css`，背景只承托界面；保留原图标和手写 Cala，界面与聊天正文使用系统默认字体，代码与终端保持等宽 |
 | 三阶段整列玻璃 | [B 版](references/kanban-approved.png) | `TopicBoard.tsx`；浅色海蓝、深色淡靛蓝 Working、暖橙 Needs You、绿色 Done |
 | Topic／会话卡片 | [卡片](references/topic-cards-approved.png) | 所有 Topic 复用折叠卡片，会话状态、打开会话、新建会话；移除旧 Demo 大卡分支 |
-| 卡片扩展 | [设计与双端实测](proposals/card-extensions/README.md) | 七项内置扩展，可按项目排序和开关。宽卡展示两项，窄卡一项，每张卡可固定一项。 |
+| 卡片扩展 | [设计与双端实测](proposals/card-extensions/README.md) | 七项内置扩展，可按项目排序和开关。每张卡可按顺序固定两项。宽卡显示两项，窄卡显示首项，详情显示固定顺序与数量。 |
 | 扩展安装与预览 | [确认稿](proposals/card-extensions/extension-preview.png) · [桌面实测](proposals/card-extensions/install.png) · [手机实测](proposals/card-extensions/mobile-settings.png) | 支持 GitHub、ZIP 与本地目录。按行显示效果示例，组合预览随开关与排序变化。 |
 | 桌面扩展列表 | [设计稿](proposals/card-extensions/extension-catalog.png) · [列表](proposals/card-extensions/settings.png) · [筛选](proposals/card-extensions/filters.png) | 桌面按来源分组、名称排序，支持搜索与状态筛选。单独调整卡片展示顺序。手机沿用原列表。 |
 | 单会话 Topic | [共用标题](proposals/workspace-polish/single-topic.png) · [双端实测](proposals/workspace-polish/README.md) | 只有一个会话且标题与 Topic 相同时，标题可折叠和复制，状态行打开会话，待处理行直达请求。多会话和竞赛保留各自入口。 |

@@ -24,6 +24,8 @@
   "cardExtensions": "卡片擴充功能",
   "cardElapsed": "耗時",
   "cardProgress": "工作階段進度",
+  "cardExtensionsShort": "卡片擴充",
+  "cardPinCount": "已釘選 {value}/2",
   "pinCardItem": "固定 {value}",
   "unpinCardItem": "取消固定 {value}",
   "searchCardItems": "搜尋擴充功能",

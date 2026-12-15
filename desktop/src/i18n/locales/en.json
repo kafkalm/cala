@@ -24,6 +24,8 @@
   "cardExtensions": "Card extensions",
   "cardElapsed": "Elapsed time",
   "cardProgress": "Session progress",
+  "cardExtensionsShort": "Extensions",
+  "cardPinCount": "Pinned {value}/2",
   "pinCardItem": "Pin {value}",
   "unpinCardItem": "Unpin {value}",
   "searchCardItems": "Search card items",

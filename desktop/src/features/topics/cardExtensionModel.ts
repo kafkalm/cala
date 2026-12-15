@@ -112,7 +112,7 @@ export function moveSetting(rows: ExtensionSetting[], from: number, to: number) 
 }
 
 // Keep the detail list stable. Pinning and the two-item limit affect only the summary.
-export function cardItems(order: string[], native: ExtensionItem[], extra?: ExtensionSummary, pin?: string) {
+export function cardItems(order: string[], native: ExtensionItem[], extra?: ExtensionSummary, pins: string[] = []) {
   const groups = new Map<string, ExtensionItem[]>();
   for (const item of [...native, ...(extra?.items ?? [])]) {
     const group = groups.get(item.extension) ?? [];
@@ -120,10 +120,13 @@ export function cardItems(order: string[], native: ExtensionItem[], extra?: Exte
     groups.set(item.extension, group);
   }
   const items = order.flatMap((id) => groups.get(id) ?? []);
-  const first = items.find((i) => i.id === pin) ?? items[0];
+  // Temporarily unavailable items don't reserve a visible slot.
+  const pinned = pins.map((id) => items.find((item) => item.id === id)).filter((item) => item !== undefined);
+  const first = pinned[0] ?? items[0];
   const second =
+    pinned[1] ??
     items.find((i) => i.extension !== first?.extension) ??
     (first?.extension === 'sources' ? undefined : items.find((i) => i !== first));
   const total = items.length + (extra ? extra.total - extra.items.length : 0);
-  return { items, first, second, total, alerts: native.filter(alarming).length + (extra?.alerts ?? 0) };
+  return { items, pinned, first, second, total, alerts: native.filter(alarming).length + (extra?.alerts ?? 0) };
 }

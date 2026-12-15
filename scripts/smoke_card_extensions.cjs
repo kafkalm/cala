@@ -7,8 +7,8 @@ const fs = require('node:fs'),
 const assert = require('node:assert/strict');
 const root = path.resolve(__dirname, '..'),
   dir = fs.mkdtempSync(path.join(os.tmpdir(), 'cala-card-'));
-const token = require('node:crypto').randomUUID(),
-  base = 'http://127.0.0.1:43986';
+const token = require('node:crypto').randomUUID();
+let base;
 const data = path.join(dir, 'core'),
   profile = path.join(dir, 'desktop');
 const repo = path.join(dir, 'project');
@@ -86,16 +86,26 @@ function writeExtension(id, manifest, script) {
       cwd: root,
       env: {
         ...process.env,
-        CALA_LISTEN: '127.0.0.1:43986',
+        CALA_LISTEN: '127.0.0.1:0',
         CALA_DATA_DIR: data,
         CALA_TOKEN: token,
         CALA_DEVICE_NAME: 'Mac mini',
         CALA_CODEX_BIN: path.join(root, 'scripts/fixtures/codex.py'),
         CALA_MOBILE_HTML: path.join(root, 'docs/design/workspace/preview.html'),
       },
-      stdio: ['ignore', 'ignore', 'inherit'],
+      stdio: ['ignore', 'ignore', 'pipe'],
     });
-    await until(() => api('/health').catch(() => false));
+    const lines = require('node:readline').createInterface({ input: core.stderr });
+    for await (const line of lines) {
+      const address = line.match(/listening on (\S+)/);
+      if (address) {
+        base = 'http://' + address[1];
+        break;
+      }
+      console.error(line);
+    }
+    assert.ok(base, 'Core failed to start');
+    await api('/health');
     const project = await api('/v1/projects', { name: '北岸工作室', space_id: 'personal', workdir: repo });
     const create = (title) => api('/v1/topics', { project_id: project.id, title });
     const card = await create('修复 PDF 导出中文字体丢失');
@@ -123,6 +133,15 @@ function writeExtension(id, manifest, script) {
     const defaults = await api(route);
     assert.equal(defaults.filter((p) => p.enabled).length, 7);
     assert.equal((await target()).card_extensions.total, 21);
+    const pinRoute = '/v1/topics/' + card.id + '/card-extensions/pin';
+    await api(pinRoute, { item_id: 'device' }, 'PUT');
+    assert.deepEqual((await target()).extension_pins, ['device']);
+    for (const item_ids of [['device', 'device'], ['device', 'git', 'usage']]) {
+      await assert.rejects(api(pinRoute, { item_ids }, 'PUT'), /two distinct/);
+    }
+    assert.deepEqual((await target()).extension_pins, ['device']);
+    await api(pinRoute, { item_id: null }, 'PUT');
+    assert.equal((await target()).extension_pins, undefined);
     app = await _electron.launch({
       executablePath: require('../desktop/node_modules/electron'),
       args: [path.join(root, 'desktop'), '--user-data-dir=' + profile],
@@ -338,12 +357,30 @@ function writeExtension(id, manifest, script) {
     await until(async () => (await panel.locator('.extension-entry').count()) === 2);
     await panel.locator('input').fill('CAL-21');
     await panel.locator('.extension-pin').click();
-    await until(async () => !!(await target()).extension_pin);
+    await panel.locator('.extension-pin[aria-pressed=true]').waitFor();
+    const firstPin = (await target()).extension_pin;
+    assert.ok(firstPin);
+    await panel.locator('input').fill('CAL-20');
+    await panel.locator('.extension-pin').press('Space');
+    await panel.locator('.extension-pin-count[data-full=true]').waitFor();
+    const pins = (await target()).extension_pins;
+    assert.equal(pins.length, 2);
+    assert.equal(pins[0], firstPin);
+    await panel.locator('input').fill('CAL-2');
+    const row = (n) => panel.locator('.extension-entry').filter({ hasText: new RegExp('CAL-' + n + '\\b') });
+    await row(21).locator('[aria-pressed=true]').waitFor();
+    await row(20).locator('[aria-pressed=true]').waitFor();
+    await row(2).locator('[aria-disabled=true]').waitFor();
+    await row(2).locator('button').press('Enter');
+    assert.deepEqual((await target()).extension_pins, pins);
+    await delay(230);
+    await panel.screenshot({ scale: 'css', path: path.join(dir, 'pin-two.png') });
     await win.keyboard.press('Escape');
     await until(async () =>
       (await desktopCard.locator('.card-extension-item').first().innerText()).includes('CAL-21'),
     );
     await delay(240);
+    assert.match(await desktopCard.locator('.card-extension-item').nth(1).innerText(), /CAL-20/);
     await win.screenshot({ scale: 'css', path: path.join(dir, 'desktop.png') });
     assert.equal((await snapshot()).topics.find((i) => i.id === other.id).extension_pin, undefined);
     await desktopCard.locator('.extension-expand').click();
@@ -391,7 +428,18 @@ function writeExtension(id, manifest, script) {
     await sheet.locator('input').fill('CAL-19');
     await sheet.locator('.extension-entry').filter({ hasText: 'CAL-19' }).waitFor();
     assert.equal(readsDuringPoll, 1);
+    await sheet.locator('input').fill('CAL-2');
+    await sheet.locator('.extension-pin-count[data-full=true]').waitFor();
+    assert.equal(await sheet.locator('.extension-pin[aria-pressed=true]').count(), 2);
+    assert.equal(await sheet.locator('input').evaluate(el => getComputedStyle(el).outlineStyle), 'none');
+    assert.notEqual(await sheet.locator('.extension-search').evaluate(el => getComputedStyle(el).boxShadow), 'none');
+    await sheet.screenshot({ scale: 'css', path: path.join(dir, 'pin-mobile.png') });
     await sheet.locator('input').fill('CAL-21');
+    await sheet.locator('.extension-pin').tap();
+    await sheet.locator('.extension-pin[aria-pressed=false]').waitFor();
+    assert.deepEqual((await target()).extension_pins, [pins[1]]);
+    await until(async () => (await desktopCard.locator('.card-extension-item').first().innerText()).includes('CAL-20'));
+    await sheet.locator('input').fill('CAL-20');
     await sheet.locator('.extension-pin').tap();
     await until(async () => !(await target()).extension_pin);
     await phone.keyboard.press('Escape');
@@ -453,7 +501,7 @@ function writeExtension(id, manifest, script) {
     await win.screenshot({ scale: 'css', path: path.join(dir, 'search-dark.png') });
     assert.deepEqual(errors, []);
     console.log(
-      'PASS · installation, ZIP, local directory, previews, search, filters, manual order, two providers, 21 sources, pin, mobile unpin, disable, approval preserved',
+      'PASS · installation, ZIP, local directory, previews, search, filters, manual order, two providers, 21 sources, ordered pins, mobile unpin, disable, approval preserved',
     );
   } catch (e) {
     console.error(errors);
