@@ -1,4 +1,5 @@
 import {uiText} from '../../i18n';
+import {readCommander,type Commander} from '../../api/projectExecution';
 import {workspaceError} from '../../api/workspace';
 import {workspaceRef} from '../../api/workspaceSnapshot';
 import {scopedKey} from '../../api/mobileCache';
@@ -17,7 +18,6 @@ import type {Appearance} from '../../useAppearance';
 import {AgentPicker,AgentIcon,agentNames,useAgentAccess,type AgentSelection,type WorkspaceApi} from './AgentPicker';
 import type {SessionTask} from '../session/transcript';
 export type TopicProject={id:string;deviceName?:string;icon?:string|null;name:string;default_agent?:string;default_provider_id?:string|null;default_model?:string|null;default_worktree?:boolean};
-type Commander={agent:string;model?:string}|null;
 export type CreatedTopic={race?:string;topic:{id:string;project_id:string;title:string};task:SessionTask};
 export function titleFromPrompt(prompt:string){
   return Array.from(prompt.trim().split(/\n|(?<=[.!?。！？])\s+/)[0]).slice(0,64).join('');
@@ -38,17 +38,17 @@ export function TopicCreateDialog({appearance,api,projects,initialProject,initia
   const draftKey=scopedKey('topicDraft.'+(source?.id||initialProject));
   const [hostId,setHostId]=useState(initialHost),[project,setProject]=useState(initialProject),[prompt,updatePrompt]=useState(()=>initialPrompt||(nativeMobile?.scope?localStorage.getItem(draftKey):'')||'');
   function setPrompt(text:string){updatePrompt(text);if(nativeMobile?.scope)localStorage.setItem(draftKey,text)}
-  const [agent,setAgent]=useState<AgentSelection>({agent:'codex'}),[commander,setCommander]=useState<Commander>(null);
+  const [agent,setAgent]=useState<AgentSelection>({agent:'codex'}),[commander,setCommander]=useState<Commander|null>();
   const [kind,setKind]=useState<RaceKind>(source?.commander?'worker':source?.orchestrate?'team':'individual');
   const [racing,setRacing]=useState(!!source),[automatic,judge]=useState(false);
   const [individuals,setIndividuals]=useState<RaceEntry[]>(),[teams,setTeams]=useState<RaceEntry[]>();
   const options=useAgentAccess(api,hostId);
   const installed=options.installed.ids;
   const team=kind==='team',multi=team&&!racing;
-  const lead=team?source?.lead??commander:null;
+  const lead=source?.lead??(commander&&{agent:commander.agent,model:commander.model??undefined});
   const draft=team?teams:individuals;
-  const entries=draft??entriesFor(agent,lead,installed??[]);
-  const [busy,setBusy]=useState(false),[error,setError]=useState(''),[commanderLoading,setCommanderLoading]=useState(false);
+  const entries=draft??entriesFor(agent,team?lead??null:null,installed??[]);
+  const [busy,setBusy]=useState(false),[error,setError]=useState('');
   const [files,setFiles]=useState(()=>restoreFiles(draftKey));
   function selectFiles(next:DraftAttachment[]){
     setError('');
@@ -79,17 +79,16 @@ export function TopicCreateDialog({appearance,api,projects,initialProject,initia
     if(!selected)return;
     setAgent(source?.agent??{agent:selected.default_agent||'codex',provider_id:selected.default_provider_id||undefined,model:selected.default_model||undefined});
   },[project,hostId,Boolean(selected)]);
-  useEffect(()=>{
-    setCommander(null);
-    if(!selected||paused||source?.lead){setCommanderLoading(false);return}
-    setCommanderLoading(true);
+  useLayoutEffect(()=>{
+    setCommander(undefined);
+    if(!selected||paused||source?.lead)return;
     let current=true;
-    api<Commander>('orchestrator',{id:project,hostId})
+    readCommander(api,hostId,project)
       .then(data=>{if(current)setCommander(data)})
-      .catch(e=>{if(current)setError(workspaceError(e))})
-      .finally(()=>{if(current)setCommanderLoading(false)});
+      .catch(e=>{if(current){setCommander(null);setError(workspaceError(e))}});
     return()=>{current=false};
-  },[project,hostId,Boolean(selected),paused]);
+  },[api,project,hostId,Boolean(selected),paused,source?.lead]);
+  const commanderLoading=!!selected&&!source?.lead&&commander===undefined;
   const preparing=racing&&!draft&&((!installed&&!options.installed.error)||(team&&commanderLoading));
   const fields=useRef<HTMLDivElement>(null),previousHeight=useRef(0),resize=useRef<Animation>(null);
   useLayoutEffect(()=>{
@@ -134,11 +133,11 @@ export function TopicCreateDialog({appearance,api,projects,initialProject,initia
         {preparing?<div className="race-loading" role="status"><LoaderCircle className="spin" size={16}/>{uiText('loading')}</div>:
           racing?<RaceFields {...{kind,entries,busy,api,hostId,automatic,judge,options}} update={team?setTeams:setIndividuals}/>:
           <div className={multi?'race-entry is-team':'solo-agent'}>
-            {multi&&<div className="project-commander">
+            {multi&&<div className="project-commander" aria-busy={commanderLoading}>
               <span>{appearance.t('commanderRole')}</span>
-              {commanderLoading?<LoaderCircle aria-label={uiText('loading')} className="spin" size={16}/>:
+              {commanderLoading?<span className="topic-commander"><LoaderCircle aria-label={uiText('loading')} className="spin" size={16}/></span>:
                 commander?<span className="topic-commander"><AgentIcon agent={commander.agent}/><span>{commanderName}</span></span>:
-                <button type="button" disabled={busy} onClick={()=>configure?.(hostId,project)}>{appearance.t('commanderMissing')}</button>}
+                <button type="button" disabled={busy} onClick={()=>{setError('');configure?.(hostId,project)}}>{appearance.t('commanderMissing')}</button>}
             </div>}
             <AgentPicker options={options} label={multi?appearance.t('workerRole'):uiText('agentLabel')} value={agent} onChange={setAgent} api={api} hostId={hostId} disabled={busy}/>
           </div>}

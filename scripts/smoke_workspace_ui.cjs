@@ -289,6 +289,49 @@ async function api(route,body,method=body?'POST':'GET'){const r=await fetch(base
  await create.locator('.sheet-dismiss').click();
  await page.waitForFunction(()=>document.activeElement?.classList.contains('project-new-topic'));
  await page.unroute('**/v1/topics/start');
+ // Return while the first settings write is still pending, before the commander PUT.
+ {
+   await newTopic.click();
+   await create.locator('textarea').fill('协作草稿');
+   await attachments.setInputFiles(notes[0]);
+   await create.locator('.race-segments button').nth(1).click();
+   await modelTrigger.click();
+   const full=picker.getByRole('button',{name:'完全访问',exact:true});
+   const color=locator=>locator.evaluate(el=>getComputedStyle(el).color);
+   const warning=await color(full.locator('span').first());
+   assert.notEqual(warning,await color(approval.locator('span').first()));
+   await full.click();
+   assert.equal(await color(full.locator('span').first()),warning);
+   await page.keyboard.press('Escape');
+   await picker.waitFor({state:'hidden'});
+   await create.locator('.project-commander button').click();
+   await page.locator('.project-commander-section .topic-switch').click();
+   const path='/v1/projects/'+project.id;
+   let finish;
+   const pending=new Promise(resolve=>{finish=resolve});
+   await page.route('**'+path,async route=>{
+     if(route.request().method()==='PATCH')await pending;
+     await route.continue();
+   });
+   const writing=page.waitForRequest(req=>req.url().endsWith(path)&&req.method()==='PATCH');
+   try{
+     await page.locator('.project-settings-footer button').click();
+     await writing;
+     await page.locator('.settings-back').click();
+     await create.waitFor();
+     assert.equal(await create.locator('.project-commander').getAttribute('aria-busy'),'true');
+     assert.equal(await create.locator('.project-commander button').count(),0);
+     assert.ok(await submit.isDisabled());
+   }finally{finish()}
+   await create.locator('.topic-commander span').waitFor();
+   assert.ok(await submit.isEnabled());
+   assert.equal(await create.locator('textarea').inputValue(),'协作草稿');
+   assert.equal(await remove.count(),1);
+   assert.equal(await color(modelTrigger.locator('[data-permission=full_access]')),warning);
+   await create.locator('.sheet-dismiss').click();
+   await create.waitFor({state:'hidden'});
+   await page.unroute('**'+path);
+ }
  // Interrupt one policy write. Retry must reach Core with the original value.
  await page.locator('.sidebar-user-settings').click();
  await page.locator('.settings-navigation').getByRole('button',{name:'项目',exact:true}).click();

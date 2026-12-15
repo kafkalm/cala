@@ -1,4 +1,5 @@
 import {uiText} from '../../i18n';
+import {readCommander,saveProjectExecution,type Commander} from '../../api/projectExecution';
 import {workspaceError} from '../../api/workspace';
 import React,{useEffect,useId,useRef,useState} from 'react';
 import {Tabs} from '@base-ui/react/tabs';
@@ -12,7 +13,6 @@ import {ChoicePicker} from '../../ui/ChoicePicker';
 import {AgentPicker,useInstalledAgents,type AgentSelection,type WorkspaceApi} from '../topics/AgentPicker';
 
 export type SettingsProject={id:string;name:string;workdir?:string|null;default_agent?:string;default_provider_id?:string|null;default_model?:string|null;default_worktree?:boolean};
-type Commander={agent:string;model?:string|null};
 type Platform='feishu'|'slack';
 type Binding={project_id:string;account:string;kind:string;target:string;platform?:Platform};
 type Destination={account:string;target:string};
@@ -45,7 +45,7 @@ export function ProjectSettings({project,api,appearance,hostId='',deviceName,onS
   useEffect(()=>{
     let current=true;
     setCommander(undefined);setDestinations(undefined);setCommanderError('');setMessageError('');setError('');setSaved(false);setNotice('');
-    api<Commander|null>('orchestrator',{id:project.id,hostId}).then(value=>{if(current){setCommander(value);savedCommander.current=value;setCommanderChoice(choice(value?.agent||'agy',value?.model))}}).catch(e=>{if(current)setCommanderError(workspaceError(e))});
+    readCommander(api,hostId,project.id).then(value=>{if(current){setCommander(value);savedCommander.current=value;setCommanderChoice(choice(value?.agent||'agy',value?.model))}}).catch(e=>{if(current)setCommanderError(workspaceError(e))});
     const catalog=hostId?Promise.all([accountApi<Account[]>('accounts'),accountApi<Account[]>('slackAccounts')]).then(([feishu,slack])=>({feishu,slack})):connections();
     const bindings=hostId?accountApi<Binding[]>('remoteChannels',{executor:hostId,project:project.id}):Promise.all([
       accountApi<{bindings:Binding[]}>('feishuBindings'),accountApi<{bindings:Binding[]}>('slackBindings'),accountApi<(Binding&{owner:string})[]>('externalChannels',{project:project.id})
@@ -60,12 +60,14 @@ export function ProjectSettings({project,api,appearance,hostId='',deviceName,onS
   async function save(e:React.FormEvent){
     e.preventDefault();if(saving)return;if(destinations&&platforms.some(p=>destinations[p].account&&!destinations[p].target.trim())){setTab('messages');setError(uiText('enterTheChatOrChannelID'));return}setSaving(true);setError('');setSaved(false);
     try{
-      await api('projectSettings',{id:project.id,hostId,default_agent:agent.agent,default_provider_id:agent.provider_id,default_model:agent.model||null});
-      if(fallback)await api('setProjectAccount',{hostId,id:project.id,...fallback});
-      if(commander!==undefined){
-        const config=commander?{agent:commanderChoice.agent,model:commanderChoice.model||null}:null;
-        if(JSON.stringify(config)!==JSON.stringify(savedCommander.current)){await api('setOrchestrator',{id:project.id,hostId,config});savedCommander.current=config}
-      }
+      await saveProjectExecution(hostId,project.id,async()=>{
+        await api('projectSettings',{id:project.id,hostId,default_agent:agent.agent,default_provider_id:agent.provider_id,default_model:agent.model||null});
+        if(fallback)await api('setProjectAccount',{hostId,id:project.id,...fallback});
+        if(commander!==undefined){
+          const config=commander?{agent:commanderChoice.agent,model:commanderChoice.model||null}:null;
+          if(JSON.stringify(config)!==JSON.stringify(savedCommander.current)){await api('setOrchestrator',{id:project.id,hostId,config});savedCommander.current=config}
+        }
+      });
       if(destinations){
         for(const platform of platforms){
           const value=destinations[platform],previous=savedDestinations.current?.[platform];
