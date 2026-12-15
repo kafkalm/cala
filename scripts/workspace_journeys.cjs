@@ -884,6 +884,14 @@ module.exports=async function journeys({win,phone,space,project,api,dir,electron
    await p.locator('[data-board-task="'+sibling.id+'"]:visible').click();
    const table=session.locator('.chat-user .message-table');
    await table.waitFor();
+   const reading=await session.locator('.chat-user .chat-markdown').first().evaluate(el=>{
+     const style=getComputedStyle(el);
+     return [style.fontSize,parseFloat(style.lineHeight)/parseFloat(style.fontSize),
+       getComputedStyle(document.querySelector('.session-compose textarea')).fontSize];
+   });
+   assert.equal(reading[0],mobile?'16px':'15px');
+   assert.equal(reading[2],reading[0]);
+   assert.ok(reading[1]>=1.5);
    assert.ok(await table.evaluate(el=>{
      const cell=el.querySelector('td:nth-child(2)');
      return cell.offsetHeight<60&&el.closest('.session-scroll').scrollWidth===el.closest('.session-scroll').clientWidth;

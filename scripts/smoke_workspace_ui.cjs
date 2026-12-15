@@ -144,10 +144,24 @@ async function api(route,body,method=body?'POST':'GET'){const r=await fetch(base
  await card.waitFor();
  await secondReceipt.getByRole('button',{name:'撤销'}).click();
  await secondCard.waitFor();
+ // Text size is a local reading preference, independent of the agent and project.
+ const sizePicker=win.locator('.settings-preferences .choice-picker').filter({hasText:'会话字号'}).locator('.agent-picker-trigger');
+ await win.locator('.sidebar-user-settings').click();
+ assert.equal(await sizePicker.innerText(),'15 px');
+ await sizePicker.press('Enter');
+ const sizes=win.locator('.choice-menu-label');
+ await sizes.first().waitFor();
+ assert.deepEqual(await sizes.evaluateAll(items=>items.map(el=>getComputedStyle(el).fontSize)),['13px','14px','15px','16px','18px','20px']);
+ await win.getByRole('menuitemradio',{name:'20 px',exact:true}).press('Enter');
+ await win.locator('.choice-menu').waitFor({state:'hidden'});
+ await win.reload();
  // Navigate a real delegated task and return to the commander before the board.
  const flow=await api('/v1/orchestrations',{topic_id:topic.id,title:'Checklist commander',prompt:'fixture-managed-approval',commander:{agent:'codex'},worker:{agent:'codex'}});
  await api('/v1/tasks/'+flow.id+'/run',{});
  await win.locator('[data-board-task="'+flow.id+'"]').click();
+ const textSize=element=>element.evaluate(el=>getComputedStyle(el).fontSize);
+ assert.equal(await textSize(win.locator('.session-compose textarea')),'20px');
+ assert.equal(await textSize(win.locator('.chat-user .chat-markdown').first()),'20px');
  await win.locator('.session-delegations summary').click();
  const child=win.locator('.session-delegations button:enabled').first();
  const childTitle=await child.locator('span').innerText();
@@ -158,6 +172,10 @@ async function api(route,body,method=body?'POST':'GET'){const r=await fetch(base
  await win.getByRole('heading',{name:'Checklist commander',exact:true}).waitFor();
  await win.locator('.session-toolbar .session-back').first().click();
  await win.locator('.session-page').waitFor({state:'hidden'});
+ await win.locator('.sidebar-user-settings').click();
+ await sizePicker.click();
+ await win.getByRole('menuitemradio',{name:'15 px',exact:true}).click();
+ await win.locator('.settings-back').click();
  await require('./workspace_journeys.cjs')({win,phone,space,project,api,dir,electron});
  const phoneGrant=(await api('/v1/devices')).devices.find(d=>!previousDevices.has(d.id));
  assert.ok(phoneGrant);

@@ -587,6 +587,7 @@
   "noMatchingProjects": "일치하는 프로젝트 없음",
   "theme": "테마",
   "followSystem": "시스템 설정 따르기",
+  "chatFontSize": "대화 글자 크기",
   "terminalTheme": "터미널 테마",
   "followCala": "Cala 설정 따르기",
   "sendWhileRunning": "실행 중 전송",

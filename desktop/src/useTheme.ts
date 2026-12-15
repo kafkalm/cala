@@ -4,6 +4,17 @@ import { useEffect, useLayoutEffect, useState } from 'react';
 type Scheme = 'light' | 'dark';
 const storageKey = 'cala.workspace.theme';
 const terminalKey = 'cala.workspace.terminalTheme';
+const fontSizeKey = 'cala.workspace.chatFontSize';
+export const chatFontSizes = ['13', '14', '15', '16', '18', '20'] as const;
+type ChatFontSize = typeof chatFontSizes[number];
+
+function savedChatFontSize() {
+  try {
+    const saved = localStorage.getItem(fontSizeKey);
+    return chatFontSizes.find(size => size === saved);
+  } catch { return undefined; }
+}
+
 function savedTerminalTheme(): TerminalTheme {
   try {
     const name = localStorage.getItem(terminalKey);
@@ -22,6 +33,7 @@ function savedScheme(): Scheme | null {
 }
 
 export function useTheme() {
+  const [chatFontSize, setSize] = useState(savedChatFontSize);
   const [terminalTheme, setTerminal] = useState(savedTerminalTheme);
   const [override, setOverride] = useState(savedScheme);
   const [systemDark, setSystemDark] = useState(system.matches);
@@ -30,6 +42,7 @@ export function useTheme() {
   useEffect(() => {
     const syncSystem = () => setSystemDark(system.matches);
     const syncStorage = (event: StorageEvent) => {
+      if (!event.key || event.key === fontSizeKey) setSize(savedChatFontSize());
       if (!event.key || event.key === terminalKey) setTerminal(savedTerminalTheme());
       if (!event.key || event.key === storageKey) setOverride(savedScheme());
     };
@@ -60,6 +73,10 @@ export function useTheme() {
       else localStorage.setItem(terminalKey, name);
     } catch { /* Keep the selection in this window. */ }
   }
+  function setChatFontSize(size: ChatFontSize) {
+    setSize(size);
+    try { localStorage.setItem(fontSizeKey, size); } catch { /* Keep the selection in this window. */ }
+  }
   const toggleTheme = () => setTheme(darkMode ? 'light' : 'dark');
-  return {terminalTheme, setTerminalTheme, darkMode, toggleTheme, themeMode: override ?? 'system' as const, setTheme};
+  return {chatFontSize, setChatFontSize, terminalTheme, setTerminalTheme, darkMode, toggleTheme, themeMode: override ?? 'system' as const, setTheme};
 }

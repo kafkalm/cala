@@ -16,7 +16,7 @@ import {useAgentAccess} from '../topics/AgentPicker';
 import {SessionConfiguration,type ConfigChange} from './SessionConfiguration';
 import {SessionRequest,type SessionRequestData} from './SessionRequest';
 import React,{useCallback,useEffect,useLayoutEffect,useMemo,useRef,useState} from 'react';
-import {ChevronLeft,Ellipsis,Folder,Paperclip,Plus,FileText,X,PanelRight,PanelRightClose,ListPlus,CornerUpRight,ArrowUp,ChevronDown,Square,Terminal,Maximize2,Minimize2,LoaderCircle} from 'lucide-react';
+import {ChevronLeft,Ellipsis,Folder,Plus,FileText,X,PanelRight,PanelRightClose,ListPlus,CornerUpRight,ArrowUp,ChevronDown,Square,Terminal,Maximize2,Minimize2,LoaderCircle} from 'lucide-react';
 import type {Appearance} from '../../useAppearance';
 import {SessionReceipt,SessionTranscript,type FileContent} from './SessionContent';
 import type {FilePatch,SessionArtifact} from './transcript';
@@ -239,7 +239,12 @@ export function SessionPage({visible,raceAction,sources,navigation,compact,cache
     return()=>{cancelled=true;syncSession.current=null;clearTimeout(timer);document.removeEventListener('visibilitychange',poll);window.removeEventListener('online',poll)};
 
   },[task?.id,hostId,visible]);
-  useEffect(()=>{if(stick.current && scroller.current && !hasLater && (!position||restored.current))scroller.current.scrollTop=scroller.current.scrollHeight;},[events,requests,hasLater,position]);
+  // Replacing the initial prompt with Core history can reset WebKit's scroll offset.
+  // Restore the bottom before that layout change is read as a user scroll.
+  useLayoutEffect(()=>{
+    const node=scroller.current;
+    if(node&&stick.current&&!hasLater&&(!position||restored.current))node.scrollTop=node.scrollHeight;
+  },[events,requests,hasLater,position,appearance.chatFontSize]);
 
   const canSend=!busy&&!savingConfig&&verified&&!unconfirmed&&!missingAttachments&&hasMessage&&(!running||canSteer!==undefined)&&task.status!=='queued';
   function send(){
@@ -367,7 +372,7 @@ export function SessionPage({visible,raceAction,sources,navigation,compact,cache
   const runLabel=task.status==='queued'?t('spaceRun'):
     !inactive&&task.status==='interrupted'?uiText('resume'):
     !inactive&&task.status==='failed'&&!task.session.native_session_id?uiText('retry'):undefined;
-  return <section style={visible?undefined:{display:'none'}} ref={page} tabIndex={-1} className="session-page" data-expanded={expanded} data-tools-open={toolsOpen} data-compact={compact} aria-label={t('chatSession')} onKeyDown={e=>{if(e.key==='Escape' && !e.defaultPrevented && !(e.target as Element).closest('.base-popup') && !document.querySelector('[popover]:popover-open')&&!document.querySelector('dialog[open]')&&!document.querySelector('.base-dialog,.base-popup[data-open]')){e.stopPropagation();void leave()}}}>
+  return <section style={{display:visible?undefined:'none','--chat-size':appearance.chatFontSize+'px'} as React.CSSProperties} ref={page} tabIndex={-1} className="session-page" data-expanded={expanded} data-tools-open={toolsOpen} data-compact={compact} aria-label={t('chatSession')} onKeyDown={e=>{if(e.key==='Escape' && !e.defaultPrevented && !(e.target as Element).closest('.base-popup') && !document.querySelector('[popover]:popover-open')&&!document.querySelector('dialog[open]')&&!document.querySelector('.base-dialog,.base-popup[data-open]')){e.stopPropagation();void leave()}}}>
     <header className="session-header">
       {compact?<div className="mobile-session-heading">
         {navigation}
@@ -456,7 +461,7 @@ export function SessionPage({visible,raceAction,sources,navigation,compact,cache
           if(!e.repeat&&Math.abs(e.timeStamp-compositionEnd.current)>=50)void send();
         }}/>
       <div className="session-compose-actions">
-        <button type="button" className="session-attach" disabled={busy||(!missingAttachments&&attachments.length>=8)} aria-label={uiText('attachFiles')} title={uiText('attachFiles')} onClick={()=>attachmentInput.current?.click()}>{compact?<Plus size={22}/>:<Paperclip size={17}/>}</button>
+        <button type="button" className="session-attach" disabled={busy||(!missingAttachments&&attachments.length>=8)} aria-label={uiText('attachFiles')} title={uiText('attachFiles')} onClick={()=>attachmentInput.current?.click()}><Plus size={22}/></button>
         <SessionConfiguration id={task.id} api={api} options={agentOptions} autoSwitch={task.session.auto_switch}
           visible={visible} sending={pending==='send'} saving={savingConfig} setSaving={setSavingConfig}/>
         <ContextWindow compact={compact} key={task.id} usage={contextUsage} id={task.id} api={api} onCompacted={contextCompacted}/>

@@ -587,6 +587,7 @@
   "noMatchingProjects": "No matching projects",
   "theme": "Theme",
   "followSystem": "Follow system",
+  "chatFontSize": "Chat font size",
   "terminalTheme": "Terminal theme",
   "followCala": "Follow Cala",
   "sendWhileRunning": "Send while running",
