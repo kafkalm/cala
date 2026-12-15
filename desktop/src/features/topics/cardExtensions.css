@@ -67,8 +67,6 @@
 button.card-extension-item:hover {background:var(--selected)}
 .execution-tasks:empty {display:none}
 .execution-card details:not(:has(.execution-tasks>*)):not(:has(.race-round,.race-history)) .card-extension-row {margin-bottom:9px}
-[data-mobile=false] .execution-heading .mobile-topic-project {min-height:0;margin:0 0 5px var(--task-indent);padding-right:60px;color:var(--text-muted);font-size:var(--type-meta)}
-[data-mobile=false] .execution-heading .mobile-topic-project+ .execution-title {padding-block:0}
 @media(pointer:coarse),(max-width:650px) {
   .card-extension-item,.extension-expand,.extension-pin,.extension-search button,.extension-setting button:not(.topic-switch) {min-height:44px}
   .extension-expand,.extension-entry button,.extension-setting button:not(.topic-switch) {min-width:44px;min-height:44px}
