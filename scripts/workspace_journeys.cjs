@@ -985,6 +985,25 @@ module.exports=async function journeys({win,phone,space,project,api,dir,electron
      const rect=document.querySelector('.topic-create-dialog')?.getBoundingClientRect();
      return rect&&Math.abs(rect.x+rect.width/2-innerWidth/2)<1&&Math.abs(rect.y+rect.height/2-innerHeight/2)<1;
    });
+   const topicInput=create.locator('textarea');
+   const projectSkill=path.join(dir,'project','.agents','skills','cala-prepare');
+   fs.mkdirSync(projectSkill,{recursive:true});
+   fs.writeFileSync(path.join(projectSkill,'SKILL.md'),'---\nname: cala-prepare\ndescription: Prepare changes\n---\nRead notes');
+   fs.writeFileSync(path.join(dir,'project','cala-brief.md'),'Brief');
+   await topicInput.fill('$cala-prepare');
+   await suggestion.waitFor();
+   await topicInput.press('Escape');
+   await suggestion.waitFor({state:'hidden'});
+   assert.ok(await create.isVisible());
+   await topicInput.fill('/cala-prepare');
+   await suggestion.waitFor();
+   if(mobile)await suggestion.tap();else await topicInput.press('Tab');
+   assert.equal(await topicInput.inputValue(),'$cala-prepare ');
+   await topicInput.fill('Read @cala-brief');
+   await suggestion.waitFor();
+   await topicInput.press('Enter');
+   assert.equal(await topicInput.inputValue(),'Read @cala-brief.md ');
+   await topicInput.fill('');
    if(mobile){
      await create.locator('.combined-agent-trigger').tap();
      const picker=p.locator('.combined-agent-panel');

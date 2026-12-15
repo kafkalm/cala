@@ -7,7 +7,7 @@ import {mobileHistory,scopedKey,readWorkspace,saveWorkspace} from '../../api/mob
 import {mobileHostPage,nativeMobile} from '../../api/mobileHost';
 import {readTaskEvents,cachedTaskEvents} from './eventCache';
 import {Menu} from '@base-ui/react/menu';
-import {SessionInput} from './SessionInput';
+import {ComposerInput} from './ComposerInput';
 import {ContextWindow} from './ContextWindow';
 import {VoiceInput} from './VoiceInput';
 import type {SessionReply} from './transcript';
@@ -477,7 +477,7 @@ export function SessionPage({visible,raceAction,sources,navigation,compact,cache
             setAttachments(list=>list.filter((_,n)=>n!==i));
           }}><X size={13}/></button>
         </div>)}</div>}
-      <SessionInput key={draftKey+':'+activeAgent} composer={composer} api={api} agent={activeAgent} taskId={task.id}
+      <ComposerInput key={draftKey+':'+activeAgent} composer={composer} api={api} agent={activeAgent} taskId={task.id}
         draft={draft} setDraft={setDraft} send={()=>void send()} compact={compact} disabled={task.status==='queued'}
         label={t('chatMessage')} paste={event=>{if(!busy)pasteImages(event,attach)}} turn={predictionTurn}/>
       <div className="session-compose-actions">

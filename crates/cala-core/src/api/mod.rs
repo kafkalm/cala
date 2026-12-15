@@ -203,6 +203,8 @@ pub fn router(app: Arc<App>) -> Router {
             get(orchestrations::assignment),
         )
         .route("/v1/tasks/{id}/changes", get(session_changes::changes))
+        .route("/v1/projects/{id}/skills", get(session_suggestions::project_skills))
+        .route("/v1/projects/{id}/files", get(session_files::project_files))
         .route("/v1/tasks/{id}/skills", get(session_suggestions::skills))
         .route("/v1/tasks/{id}/session/prediction", post(session_suggestions::prediction))
         .route("/v1/tasks/{id}/files", get(session_files::files))

@@ -5,6 +5,7 @@ import {workspaceRef} from '../../api/workspaceSnapshot';
 import {scopedKey} from '../../api/mobileCache';
 import {mobileDeviceToken,nativeMobile} from '../../api/mobileHost';
 import {newId} from '../../ui/newId';
+import {ComposerInput} from '../session/ComposerInput';
 import {CreationAttachments} from './CreationAttachments';
 import {needsFile,uploadAttachments,type DraftAttachment} from '../../api/attachments';
 import {Modal} from '../../ui/Modal';
@@ -116,6 +117,8 @@ export function TopicCreateDialog({appearance,api,projects,initialProject,initia
     if(nativeMobile?.scope)localStorage.setItem(draftKey+'.submission',JSON.stringify(submission.current));
     const result=await api<CreatedTopic>(source?'startRace':'startTopic',{...payload,hostId,idempotencyKey:submission.current.key});if(nativeMobile?.scope){localStorage.removeItem(draftKey);localStorage.removeItem(draftKey+'.files');localStorage.removeItem(draftKey+'.uploaded');localStorage.removeItem(draftKey+'.submission')}close();created(result,hostId)}catch(e){setUploading(false);setError(workspaceError(e))}finally{setBusy(false)}
   }
+  const composer=useRef<HTMLTextAreaElement>(null);
+  const recipient:AgentSelection=(racing?entries[0]?.agent:multi?lead:agent)??agent;
   const startLabel=uiText('startRace');
   const commanderName=commander&&`${agentNames[commander.agent]||commander.agent} · ${commander.model||uiText('default')}`;
   if(paused)return null;
@@ -123,7 +126,10 @@ export function TopicCreateDialog({appearance,api,projects,initialProject,initia
     <form onSubmit={submit}><header className="project-sheet-heading"><h1 id="topic-create-title">{source?(source.commander?appearance.t('workerRace'):startLabel):uiText('newTopic')}</h1>{source&&<RaceInfo kind={kind}/>}<button type="button" className="sheet-dismiss" aria-label={uiText('dismissProject')} disabled={busy} onClick={close}><X size={18}/></button></header>
       <div className="topic-create-fields" ref={fields}>{source?<div className="race-source">{source.title}{source.commander&&source.lead&&<span>{appearance.t('commanderRole')} <AgentIcon agent={source.lead.agent} size={16}/>{agentNames[source.lead.agent]}</span>}</div>:<div className="topic-destination">{!mobileDeviceToken()&&<ChoicePicker label={uiText('device')} value={hostId} onChange={switchHost} disabled={busy} items={[{value:'',label:uiText('thisMac'),icon:<Laptop size={19}/>},...Array.from(hosts,([value,label])=>({value,label,icon:<Monitor size={19}/>}))]}/>}<ChoicePicker label={uiText('project')} value={project} onChange={setProject} disabled={busy||!available.length} items={available.map(p=>({value:p.id,label:p.name,icon:<FolderOpen size={19}/>}))}/></div>}
       <CreationAttachments files={files} onChange={selectFiles} onError={setError} disabled={busy}>
-        {pasteImages=><textarea required aria-label={uiText('whatWouldYouLikeToDo')} placeholder={uiText('topicPromptPlaceholder')} value={prompt} onPaste={pasteImages} onChange={e=>setPrompt(e.target.value)} className="topic-intent" disabled={busy}/>}
+        {pasteImages=><ComposerInput composer={composer} api={api} agent={recipient.agent}
+          project={{id:selected?.id??'',hostId,providerId:recipient.provider_id}}
+          label={uiText('whatWouldYouLikeToDo')} placeholder={uiText('topicPromptPlaceholder')}
+          draft={prompt} setDraft={setPrompt} paste={pasteImages} disabled={busy}/>}
       </CreationAttachments>
       <div className="topic-execution">
         <ExecutionOptions {...{kind,racing,busy}} existing={!!source} change={(next,enabled)=>{

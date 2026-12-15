@@ -10,6 +10,15 @@ pub struct FileInput {
 }
 
 impl App {
+    pub(crate) async fn project_directory(&self, id: &str) -> Result<PathBuf> {
+        let path: String = self.db.0.lock().unwrap().query_row(
+            "SELECT workdir FROM projects WHERE id=?",
+            [id],
+            |row| row.get(0),
+        )?;
+        Ok(tokio::fs::canonicalize(path).await?)
+    }
+
     pub(crate) async fn task_directory(
         &self,
         task: &str,

@@ -179,7 +179,7 @@ pub(super) fn supported(method: &Method, path: &str) -> bool {
                 | [
                     "projects",
                     _,
-                    "account" | "orchestrator" | "card-extensions"
+                    "account" | "orchestrator" | "card-extensions" | "skills" | "files"
                 ]
                 | ["tasks", _]
                 | ["topics", _, "sources" | "card-extensions"]

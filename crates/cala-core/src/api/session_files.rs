@@ -46,8 +46,14 @@ struct Hit {
     after: String,
 }
 
+#[derive(PartialEq)]
+enum Scope {
+    Task(String),
+    Project(String),
+}
+
 struct Pending {
-    task: String,
+    scope: Scope,
     receiver: mpsc::Receiver<Entry>,
     touched: std::time::Instant,
 }
@@ -60,10 +66,28 @@ pub(super) async fn files(
     Path(task): Path<String>,
     Query(input): Query<Input>,
 ) -> ApiResult {
+    browse(&app, Scope::Task(task), input).await
+}
+
+pub(super) async fn project_files(
+    State(app): State<Arc<App>>,
+    Path(project): Path<String>,
+    Query(input): Query<Input>,
+) -> ApiResult {
+    if input.mode == Some(Mode::Content) {
+        return Err(ApiError(
+            StatusCode::BAD_REQUEST,
+            "Expected a file name search".into(),
+        ));
+    }
+    browse(&app, Scope::Project(project), input).await
+}
+
+async fn browse(app: &App, scope: Scope, input: Input) -> ApiResult {
     if let Some(cursor) = input.cursor {
         let pending = {
             let mut searches = SEARCHES.lock().unwrap();
-            ensure_task(searches.get(&cursor), &task)?;
+            ensure_scope(searches.get(&cursor), &scope)?;
             searches.remove(&cursor).unwrap()
         };
         if input.cancel == Some(true) {
@@ -71,7 +95,13 @@ pub(super) async fn files(
         }
         return Ok(Json(batch(cursor, pending).await));
     }
-    let (root, project, guard) = app.task_directory(&task).await?;
+    let (root, project, guard) = match &scope {
+        Scope::Task(task) => {
+            let (root, project, guard) = app.task_directory(task).await?;
+            (root, Some((task, project)), guard)
+        }
+        Scope::Project(id) => (app.project_directory(id).await?, None, None),
+    };
     if let Some(mode) = input.mode {
         let query = input
             .q
@@ -101,18 +131,22 @@ pub(super) async fn files(
             });
         });
         let pending = Pending {
-            task,
+            scope,
             receiver,
             touched: std::time::Instant::now(),
         };
         return Ok(Json(batch(cursor, pending).await));
     }
-    let label: String = app.db.0.lock().unwrap().query_row(
+    let root_info = if let Some((task, project)) = project {
+        let label: String = app.db.0.lock().unwrap().query_row(
         "SELECT p.name FROM projects p JOIN topics t ON t.project_id=p.id JOIN tasks x ON x.topic_id=t.id WHERE x.id=?",
-        [&task], |r|r.get(0)).map_err(anyhow::Error::from)?;
-    let root_info = json!({"name": crate::worktree::names::repository_name(&project, &label),
+        [task], |r|r.get(0)).map_err(anyhow::Error::from)?;
+        json!({"name": crate::worktree::names::repository_name(&project, &label),
         "project_path":project, "git":root.ancestors().any(|p|p.join(".git").exists()),
-        "path": root, "separator": std::path::MAIN_SEPARATOR});
+        "path": root, "separator": std::path::MAIN_SEPARATOR})
+    } else {
+        Value::Null
+    };
     let entries = tokio::task::spawn_blocking(move || {
         let _guard = guard;
         list(&root, &input.path)
@@ -122,8 +156,8 @@ pub(super) async fn files(
     Ok(Json(json!({"entries": entries, "root": root_info})))
 }
 
-fn ensure_task(pending: Option<&Pending>, task: &str) -> anyhow::Result<()> {
-    ensure!(pending.is_some_and(|p| p.task == task), "Search expired");
+fn ensure_scope(pending: Option<&Pending>, scope: &Scope) -> anyhow::Result<()> {
+    ensure!(pending.is_some_and(|p| &p.scope == scope), "Search expired");
     Ok(())
 }
 
