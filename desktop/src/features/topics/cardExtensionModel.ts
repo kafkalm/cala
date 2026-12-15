@@ -1,6 +1,11 @@
 import { currentLocale, uiText as t, type MessageKey } from '../../i18n/catalog.cjs';
 
+export const zones = ['below_title', 'footer'] as const;
+export type Zone = (typeof zones)[number];
+export type ZoneMap = Record<string, Zone>;
 export type ExtensionSetting = {
+  zone?: Zone;
+  default_zone?: Zone;
   id: string;
   name?: string;
   enabled: boolean;
@@ -28,11 +33,15 @@ export type ExtensionItem = {
   error?: string;
   checked_at?: number;
 };
-export type ExtensionSummary = { items: ExtensionItem[]; total: number; alerts: number; revision?: string };
+type ItemCounts = { total: number; alerts: number };
+export type ExtensionSummary = ItemCounts & {
+  items: ExtensionItem[];
+  by_extension?: Record<string, ItemCounts>;
+  revision?: string;
+};
 const titles: Record<string, MessageKey> = {
   sources: 'linkedSources',
   git: 'cardGit',
-  progress: 'cardProgress',
   device: 'executionDevice',
   timing: 'cardElapsed',
   usage: 'tokenUsage',
@@ -105,28 +114,95 @@ export function browseExtensions(
   return groups;
 }
 
-export function moveSetting(rows: ExtensionSetting[], from: number, to: number) {
-  const next = rows.slice();
-  next.splice(to, 0, ...next.splice(from, 1));
+export function defaultZone(id: string): Zone {
+  return ['device', 'timing', 'usage', 'agent'].includes(id) ? 'footer' : 'below_title';
+}
+export const settingZone = (row: ExtensionSetting) => row.zone ?? row.default_zone ?? defaultZone(row.id);
+export const movable = (row: ExtensionSetting) => row.input !== 'source';
+
+// Indices are local to a zone. Keep other entries in their existing relative order.
+export function moveSetting(rows: ExtensionSetting[], id: string, zone: Zone, index: number) {
+  const row = rows.find((r) => r.id === id);
+  if (!row || !movable(row)) return rows;
+  const group = rows.filter((r) => movable(r) && settingZone(r) === zone);
+  if (group.indexOf(row) === index) return rows;
+  const next = rows.filter((r) => r !== row);
+  const rest = group.filter((r) => r !== row);
+  const at = rest[index]
+    ? next.indexOf(rest[index])
+    : rest.length
+      ? next.indexOf(rest[rest.length - 1]) + 1
+      : next.length;
+  const override = zone === (row.default_zone ?? defaultZone(id)) ? undefined : zone;
+  next.splice(at, 0, { ...row, zone: override });
   return next;
 }
 
-// Keep the detail list stable. Pinning and the two-item limit affect only the summary.
-export function cardItems(order: string[], native: ExtensionItem[], extra?: ExtensionSummary, pins: string[] = []) {
+// Prefer one item per extension before filling spare slots.
+function pick(group: ExtensionItem[], capacity: number) {
+  const selected: ExtensionItem[] = [];
+  for (const item of group) {
+    if (selected.length === capacity) break;
+    if (!selected.some((s) => s.extension === item.extension)) selected.push(item);
+  }
+  for (const item of group) {
+    if (selected.length === capacity) break;
+    if (item.extension !== 'sources' && !selected.includes(item)) selected.push(item);
+  }
+  return selected;
+}
+
+function summarize(items: ExtensionItem[], capacity: number, total: number, alerts: number, remote: boolean) {
+  const visible = pick(items, capacity);
+  function overflow(shown: ExtensionItem[]) {
+    return { count: total - shown.length, alert: alerts > shown.filter(alarming).length };
+  }
+  return {
+    items,
+    visible,
+    total,
+    alerts,
+    remote,
+    wide: overflow(visible),
+    narrow: overflow(visible.slice(0, capacity - 1)),
+  };
+}
+
+export function cardItems(
+  order: string[],
+  native: ExtensionItem[],
+  extra?: ExtensionSummary,
+  positions?: ZoneMap,
+) {
   const groups = new Map<string, ExtensionItem[]>();
   for (const item of [...native, ...(extra?.items ?? [])]) {
     const group = groups.get(item.extension) ?? [];
     group.push(localizeSource(item));
     groups.set(item.extension, group);
   }
-  const items = order.flatMap((id) => groups.get(id) ?? []);
-  // Temporarily unavailable items don't reserve a visible slot.
-  const pinned = pins.map((id) => items.find((item) => item.id === id)).filter((item) => item !== undefined);
-  const first = pinned[0] ?? items[0];
-  const second =
-    pinned[1] ??
-    items.find((i) => i.extension !== first?.extension) ??
-    (first?.extension === 'sources' ? undefined : items.find((i) => i !== first));
-  const total = items.length + (extra ? extra.total - extra.items.length : 0);
-  return { items, pinned, first, second, total, alerts: native.filter(alarming).length + (extra?.alerts ?? 0) };
+  const external = new Set(extra?.items.map((item) => item.extension));
+  function zoneItems(zone: Zone, capacity: number) {
+    const items: ExtensionItem[] = [];
+    let total = 0,
+      alerts = 0,
+      remote = false;
+    for (const id of order) {
+      const group = groups.get(id);
+      if (!group) continue;
+      const position = positions && Object.hasOwn(positions, id) ? positions[id] : defaultZone(id);
+      if (position !== zone) continue;
+      items.push(...group);
+      const counts = extra?.by_extension?.[id];
+      total += counts?.total ?? group.length;
+      alerts += counts?.alerts ?? group.filter(alarming).length;
+      if (external.has(id)) remote = true;
+    }
+    // Older hosts only expose aggregate counts and place all external items below the title.
+    if (remote && extra && !extra.by_extension && extra.total > extra.items.length) {
+      total += extra.total - extra.items.length;
+      alerts += extra.alerts - extra.items.filter(alarming).length;
+    }
+    return summarize(items, capacity, total, alerts, remote);
+  }
+  return { below_title: zoneItems('below_title', 2), footer: zoneItems('footer', 3) };
 }

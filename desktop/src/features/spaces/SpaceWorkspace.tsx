@@ -436,7 +436,7 @@ function Board({space,spaces,select,applySpace,refreshSpaces}:{space:Space;space
             return <TopicExecutionCard expansion={raceExpansion.current} rounds={rounds} blockAdd={primary} workerRace={task=>{
               const id=workspaceRef(task.id).id;
               return !current.some(r=>r.commander===id)&&<button className="worker-race" onClick={()=>start(id)}>{t('workerRace')}</button>
-            }} topic={item} order={project?.card_extensions} api={host} refresh={syncAfterWrite} onSources={()=>setSourceTopic(item.id)} actions={<TopicActions onRace={primary?undefined:()=>start()} onArchived={()=>setUndoCards(rows=>[...rows.filter(row=>row.id!==card.id),card])} onSources={()=>setSourceTopic(item.id)} topic={item} api={host} refresh={syncAfterWrite} startable={!cardTasks.length||cardTasks.some(task=>task.status==='queued')}/>} key={card.id} title={card.titleKey?t(card.titleKey):card.title}
+            }} topic={item} order={project?.card_extensions} zones={project?.card_extension_zones} api={host} refresh={syncAfterWrite} actions={<TopicActions onRace={primary?undefined:()=>start()} onArchived={()=>setUndoCards(rows=>[...rows.filter(row=>row.id!==card.id),card])} onSources={()=>setSourceTopic(item.id)} topic={item} api={host} refresh={syncAfterWrite} startable={!cardTasks.length||cardTasks.some(task=>task.status==='queued')}/>} key={card.id} title={card.titleKey?t(card.titleKey):card.title}
               projectHeading={(allBoard||(!mobile&&scope==="ALL"))&&<span className="mobile-topic-project">
                 <span aria-hidden="true">{project?.icon||<Folder size={16}/>}</span>
                 <span title={project?.name||item.project_id}>{project?.name||item.project_id}</span>

@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { Popover } from '@base-ui/react/popover';
+import { Collapsible } from '@base-ui/react/collapsible';
 import {
   Brain,
   GitMerge,
@@ -10,13 +10,10 @@ import {
   ListChecks,
   Monitor,
   Laptop,
-  Pin,
   Puzzle,
   RefreshCw,
   Search,
   TriangleAlert,
-  X,
-  Link2,
   Bot,
 } from 'lucide-react';
 import { uiText as t, currentLocale } from '../../i18n';
@@ -29,16 +26,25 @@ import { SourceIcon } from '../projects/RadarSourceIcon';
 import type { Snapshot } from '../spaces/boardModel';
 import type { ExecutionTask } from './TopicExecutionCard';
 import { AgentIcon, agentNames, effortLabel, type WorkspaceApi } from './AgentPicker';
-import { TopicSources } from './TopicSources';
-import { alarming, cardItems, defaultExtensions, extensionName, type ExtensionItem } from './cardExtensionModel';
+import { SourcePanel } from './TopicSources';
+import {
+  zones as cardZones,
+  alarming,
+  cardItems,
+  defaultExtensions,
+  extensionName,
+  type ExtensionItem,
+  type Zone,
+  type ZoneMap,
+} from './cardExtensionModel';
 
 type Props = {
   topic: Snapshot['topics'][number];
   tasks: ExecutionTask[];
   order: string[];
+  zones?: ZoneMap;
   api: WorkspaceApi;
   refresh: () => Promise<void>;
-  onSources: () => void;
 };
 export type CardContext = {
   topic: Pick<Props['topic'], 'device' | 'timing' | 'usage' | 'git'>;
@@ -64,16 +70,6 @@ const builtins: Record<string, Builtin> = {
           text: git.text,
           detail: topic.git?.oid,
           tone: topic.git?.state === 'merged' ? 'positive' : undefined,
-        };
-    },
-  },
-  progress: {
-    icon: ListChecks,
-    read: ({ tasks }) => {
-      if (tasks.length > 1)
-        return {
-          text:
-            tasks.filter((t) => t.status === 'completed').length + ' / ' + tasks.length + ' ' + t('progressDone'),
         };
     },
   },
@@ -227,7 +223,15 @@ export function ItemContent({ item, topic }: { item: ExtensionItem; topic?: Card
     </>
   );
 }
-function ItemSummary({ item, topic, expand }: { item: ExtensionItem; topic: Props['topic']; expand: () => void }) {
+function ItemSummary({
+  item,
+  topic,
+  expand,
+}: {
+  item: ExtensionItem;
+  topic?: CardContext['topic'];
+  expand: (id: string) => void;
+}) {
   const content = <ItemContent item={item} topic={topic} />;
   const title = [item.label, item.text, item.error && status(item)].filter(Boolean).join(' · ');
   const attrs = {
@@ -241,96 +245,100 @@ function ItemSummary({ item, topic, expand }: { item: ExtensionItem; topic: Prop
       {content}
     </a>
   ) : (
-    <button type="button" {...attrs} onClick={expand}>
+    <button type="button" {...attrs} onClick={() => expand(item.id)}>
       {content}
     </button>
   );
 }
 
-function topicPins(topic: Props['topic']) {
-  return topic.extension_pins ?? (topic.extension_pin ? [topic.extension_pin] : []);
-}
+type Retry = { id: string; extension: string };
 
-type Write = { id: string } & ({ extension: string } | { item_ids: string[] });
+type Summary = ReturnType<typeof cardItems>;
 
-function ExtensionPanel({
-  topic,
-  tasks,
-  order,
-  api,
-  refresh,
-  onSources,
-  close,
-  initial,
-}: Props & { close: () => void; initial: string }) {
-  const ref = workspaceRef(topic.id),
-    canWrite = !mobileHostPage || !ref.hostId;
+function useCardDetails(topic: Props['topic'], api: WorkspaceApi, needed: boolean) {
+  const { id, hostId } = workspaceRef(topic.id);
+  const revision = needed ? topic.card_extensions?.revision : undefined;
   const [details, setDetails] = useState<{ revision: string; items: ExtensionItem[] }>();
-  const [readError, setReadError] = useState('');
-  const [failure, setFailure] = useState<{ error: string; action: Write }>();
-  const [busy, setBusy] = useState<Write>();
-  const [q, setQ] = useState(''),
-    [alertsOnly, setAlertsOnly] = useState(false),
-    [limit, setLimit] = useState(20);
+  const [error, setError] = useState('');
   const [version, reload] = useState(0);
-  const revision = topic.card_extensions?.revision;
   const full = details?.revision === revision ? details?.items : undefined;
   const read = React.useEffectEvent(() =>
-    api<{ items: ExtensionItem[] }>('cardExtensionItems', { id: ref.id, executor: ref.hostId }),
+    api<{ items: ExtensionItem[] }>('cardExtensionItems', { id, executor: hostId }),
   );
   useEffect(() => {
-    setReadError('');
-    if (!revision) return;
+    setError('');
+    if (!revision || full) return;
     let active = true;
     read()
       .then(({ items }) => {
         if (active) setDetails({ revision, items });
       })
       .catch((e) => {
-        if (active) setReadError(workspaceError(e));
+        if (active) setError(workspaceError(e));
       });
     return () => {
       active = false;
     };
-  }, [revision, version, ref.id, ref.hostId]);
-  const summary = full
-    ? { items: full, total: full.length, alerts: full.filter(alarming).length }
-    : topic.card_extensions;
-  const { items, pinned, total, alerts } = cardItems(order, nativeItems({ topic, tasks }, order), summary, topicPins(topic));
-  const pins = pinned.map((item) => item.id);
-  const pinCount = t('cardPinCount', { value: pins.length });
-  const pinSummary = [pinCount, ...pinned.map((item) => item.label)].join(' · ');
+  }, [revision, version, id, hostId, full]);
+  return { full, error, loading: !!revision && !full && !error, reload: () => reload((v) => v + 1) };
+}
+
+function ExtensionList({
+  topic,
+  api,
+  refresh,
+  initial,
+  group,
+  request,
+}: Pick<Props, 'topic' | 'api' | 'refresh'> & {
+  initial: string;
+  group: Summary[Zone];
+  request: ReturnType<typeof useCardDetails>;
+}) {
+  const ref = workspaceRef(topic.id),
+    canWrite = !mobileHostPage || !ref.hostId;
+  const { items, total, alerts, remote } = group;
+  const loading = remote && request.loading;
+  const readError = remote && request.error;
+  const [failure, setFailure] = useState<{ error: string; action: Retry }>();
+  const [busy, setBusy] = useState<Retry>();
+  const [q, setQ] = useState(''),
+    [alertsOnly, setAlertsOnly] = useState(false),
+    [limit, setLimit] = useState(20);
   const query = q.trim().toLocaleLowerCase();
-  const filtered = items.filter(
-    (i) =>
-      (!alertsOnly || alarming(i)) &&
-      [i.label, i.text, i.detail, i.url, i.provider_name, extensionName(i.extension)]
-        .join(' ')
-        .toLocaleLowerCase()
-        .includes(query),
-  );
+  const filtered =
+    !query && !alertsOnly
+      ? items
+      : items.filter(
+          (i) =>
+            (!alertsOnly || alarming(i)) &&
+            [i.label, i.text, i.detail, i.url, i.provider_name, extensionName(i.extension)]
+              .join(' ')
+              .toLocaleLowerCase()
+              .includes(query),
+        );
   // A summary can point past the first 20 rows. Reveal it once without
   // disturbing subsequent scrolling, filtering or background refreshes.
   const target = React.useRef<HTMLDivElement>(null);
   const revealed = React.useRef(false);
   React.useLayoutEffect(() => {
-    if (!initial || revealed.current || (topic.card_extensions && !full)) return;
+    if (!initial || revealed.current || loading || q || alertsOnly) return;
     if (!target.current) {
       const index = items.findIndex((item) => item.id === initial);
       if (index >= limit) setLimit(index + 1);
       return;
     }
     revealed.current = true;
-    target.current.scrollIntoView({ block: 'nearest' });
-  }, [initial, items, limit, full, topic.card_extensions]);
-  async function mutate(action: Write) {
+    const list = target.current.parentElement!;
+    const delta = target.current.getBoundingClientRect().bottom - list.getBoundingClientRect().bottom;
+    if (delta > 0) list.scrollTop += delta;
+  }, [initial, items, limit, loading, q, alertsOnly]);
+  async function retry(action: Retry) {
     if (busy) return;
     setBusy(action);
     setFailure(undefined);
     try {
-      const target = { hostId: ref.hostId, id: ref.id };
-      if ('extension' in action) await api('refreshCardExtension', { ...target, extension: action.extension });
-      else await api('pinCardItem', { ...target, item_ids: action.item_ids });
+      await api('refreshCardExtension', { hostId: ref.hostId, id: ref.id, extension: action.extension });
       await refresh();
     } catch (e) {
       setFailure({ error: workspaceError(e), action });
@@ -338,39 +346,8 @@ function ExtensionPanel({
       setBusy(undefined);
     }
   }
-  const sources = items.some((i) => i.extension === 'sources');
   return (
     <>
-      <header className="topic-sources-heading">
-        <h2 title={t('cardExtensions')}>
-          {t(sources ? 'cardExtensionsShort' : 'cardExtensions')} <span>{total}</span>
-        </h2>
-        {canWrite && (
-          <span className="extension-pin-count" role="status" title={pinSummary} data-full={pins.length === 2}>
-            <Pin size={13} aria-hidden="true" />
-            <span aria-hidden="true">{pins.length}/2</span>
-            <span className="sr-only">{pinSummary}</span>
-          </span>
-        )}
-        {sources && (
-          <button
-            type="button"
-            className="extension-source-link"
-            title={t('linkedSources')}
-            aria-label={t('linkedSources')}
-            onClick={() => {
-              close();
-              onSources();
-            }}
-          >
-            <Link2 size={14} />
-            <span>{t('linkedSources')}</span>
-          </button>
-        )}
-        <button type="button" aria-label={t('dismissProject')} onClick={close}>
-          <X size={16} />
-        </button>
-      </header>
       {(total > 6 || q || alerts > 0 || alertsOnly) && (
         <div className="extension-search">
           <Search size={14} />
@@ -400,7 +377,8 @@ function ExtensionPanel({
         </div>
       )}
       <div
-        className="topic-sources-list"
+        className="extension-list"
+        aria-busy={loading}
         key={q + alertsOnly}
         onScroll={(e) => {
           const el = e.currentTarget;
@@ -409,9 +387,6 @@ function ExtensionPanel({
         }}
       >
         {filtered.slice(0, limit).map((item) => {
-          const position = pins.indexOf(item.id) + 1;
-          const atLimit = !position && pins.length === 2;
-          const pinAction = t(position ? 'unpinCardItem' : 'pinCardItem', { value: item.label });
           const label = item.url ? (
             <a href={item.url} target="_blank" rel="noreferrer">
               {item.label}
@@ -420,8 +395,7 @@ function ExtensionPanel({
           ) : (
             item.label
           );
-          const pinning = busy?.id === item.id && 'item_ids' in busy;
-          const retrying = busy?.id === item.id && 'extension' in busy;
+          const retrying = busy?.id === item.id;
           return (
             <div
               key={item.id}
@@ -436,7 +410,7 @@ function ExtensionPanel({
                   <strong>{label}</strong>
                   <span title={item.text}>{item.text}</span>
                 </div>
-                {item.detail && <small>{item.detail}</small>}
+                {item.detail && item.detail !== item.text && <small>{item.detail}</small>}
                 {item.error && (
                   <small>
                     {status(item)}
@@ -446,7 +420,7 @@ function ExtensionPanel({
                         type="button"
                         disabled={!!busy}
                         aria-label={t('retry')}
-                        onClick={() => mutate({ id: item.id, extension: item.provider || item.extension })}
+                        onClick={() => retry({ id: item.id, extension: item.provider || item.extension })}
                       >
                         <RefreshCw size={14} className={retrying ? 'spin' : undefined} />
                       </button>
@@ -454,34 +428,16 @@ function ExtensionPanel({
                   </small>
                 )}
               </div>
-              {canWrite && (
-                <button
-                  className="extension-pin"
-                  type="button"
-                  aria-pressed={!!position}
-                  aria-disabled={!!busy || atLimit}
-                  aria-busy={pinning}
-                  aria-label={pinAction}
-                  aria-description={atLimit ? pinSummary : undefined}
-                  title={atLimit ? pinSummary : pinAction}
-                  onClick={() => {
-                    if (atLimit) return;
-                    const item_ids = position ? pins.filter((id) => id !== item.id) : [...pins, item.id];
-                    void mutate({ id: item.id, item_ids });
-                  }}
-                >
-                  {pinning ? <RefreshCw size={14} className="spin" /> : (
-                    <span key={position} aria-hidden="true">
-                      <Pin size={14} fill={position ? 'currentColor' : 'none'} />
-                      {position || null}
-                    </span>
-                  )}
-                </button>
-              )}
             </div>
           );
         })}
-        {!filtered.length && <div className="topic-source-empty">{t('noResults')}</div>}
+        {loading && (
+          <div role="status" className="extension-loading">
+            <RefreshCw size={13} className="spin" />
+            {t('loading')}
+          </div>
+        )}
+        {!loading && !readError && !filtered.length && <div className="topic-source-empty">{t('noResults')}</div>}
       </div>
       {(failure || readError) && (
         <div className="topic-source-error" role="alert">
@@ -489,7 +445,7 @@ function ExtensionPanel({
           <button
             type="button"
             aria-label={t('retry')}
-            onClick={() => (failure ? mutate(failure.action) : reload((v) => v + 1))}
+            onClick={() => (failure ? retry(failure.action) : request.reload())}
           >
             <RefreshCw size={14} />
           </button>
@@ -499,61 +455,169 @@ function ExtensionPanel({
   );
 }
 
-export function ExtensionCounts({ first, second, total, alerts }: ReturnType<typeof cardItems>) {
-  if (!first) return null;
-  function count(n: number, alert: boolean) {
-    return (
-      <span className={'extension-count count-' + n}>
-        {alert && <TriangleAlert size={13} />}
-        {total > n ? '+' + (total - n) : ''}
-      </span>
-    );
-  }
-  const hidden = alerts - Number(alarming(first));
+export function Sample({ item, topic }: { item?: ExtensionItem; topic?: CardContext['topic'] }) {
+  if (!item) return null;
+  return (
+    <span
+      className="card-extension-item"
+      data-extension={item.extension}
+      data-tone={item.error ? 'stale' : item.tone}
+      title={item.compact || [item.label, item.text].filter(Boolean).join(' · ')}
+    >
+      <ItemContent item={item} topic={topic} />
+    </span>
+  );
+}
+
+function Counts({ group }: { group: Summary[Zone] }) {
   return (
     <>
-      {count(1, hidden > 0)}
-      {second && count(2, hidden > Number(alarming(second)))}
+      {(['wide', 'narrow'] as const).map((size) => {
+        const { count, alert } = group[size];
+        return (
+          count > 0 && (
+            <span className={'extension-count count-' + size} key={size}>
+              {alert && <TriangleAlert size={13} />}+{count}
+            </span>
+          )
+        );
+      })}
       <ChevronDown size={13} />
     </>
   );
 }
 
-export function CardExtensions(props: Props) {
-  const { topic, order } = props;
-  const [open, setOpen] = useState<string | null>(null);
-  const summary = cardItems(order, nativeItems(props, order), topic.card_extensions, topicPins(topic));
-  if (order === defaultExtensions && topic.source_summary?.primary)
-    return (
-      <TopicSources topic={topic.id} summary={topic.source_summary} api={props.api} refresh={props.refresh} />
-    );
-  const { first, second } = summary;
-  if (!first) return null;
+type RowProps = { zone: Zone; summary: Summary; topic?: CardContext['topic'] };
+
+// Settings mirror the collapsed card without opening links or loading details.
+export function ExtensionRow({ zone, summary, topic }: RowProps) {
+  const group = summary[zone];
+  if (!group.visible.length) return null;
   return (
-    <Popover.Root open={open !== null} onOpenChange={(value) => setOpen(value ? '' : null)}>
-      <div className="card-extension-row" data-pair={!!second}>
-        <ItemSummary item={first} topic={topic} expand={() => setOpen(first.id)} />
-        {second && <ItemSummary item={second} topic={topic} expand={() => setOpen(second.id)} />}
-        <Popover.Trigger className="extension-expand" aria-label={t('cardExtensions')} title={t('cardExtensions')}>
-          <ExtensionCounts {...summary} />
-        </Popover.Trigger>
-      </div>
-      <Popover.Portal container={document.querySelector('.workspace-app')}>
-        <Popover.Positioner
-          className="base-positioner topic-sources-positioner"
-          side="bottom"
-          align="end"
-          sideOffset={6}
-          collisionPadding={12}
-        >
-          <Popover.Popup
-            className="base-popup topic-sources-popup extension-panel"
-            aria-label={t('cardExtensions')}
-          >
-            {open !== null && <ExtensionPanel {...props} initial={open} close={() => setOpen(null)} />}
-          </Popover.Popup>
-        </Popover.Positioner>
-      </Popover.Portal>
-    </Popover.Root>
+    <div className="card-extension-row" data-zone={zone}>
+      {group.visible.map((item) => (
+        <Sample key={item.id} item={item} topic={topic} />
+      ))}
+      <span className="extension-expand">
+        <Counts group={group} />
+      </span>
+    </div>
+  );
+}
+
+function CardZone({
+  zone,
+  group,
+  topic,
+  initial,
+  change,
+  children,
+}: {
+  topic: Props['topic'];
+  zone: Zone;
+  group: Summary[Zone];
+  initial?: string;
+  change: (id?: string) => void;
+  children: React.ReactNode;
+}) {
+  const trigger = React.useRef<HTMLButtonElement>(null);
+  const open = initial !== undefined;
+  const label = t(zone === 'footer' ? 'extensionFooter' : 'extensionBelowTitle');
+  function expand(id: string) {
+    trigger.current?.focus({ preventScroll: true });
+    change(id);
+  }
+  return (
+    <Collapsible.Root
+      className="card-extension-row"
+      data-zone={zone}
+      open={open}
+      onOpenChange={(next) => change(next ? '' : undefined)}
+      onKeyDown={(event) => {
+        if (event.key === 'Escape' && open) {
+          event.preventDefault();
+          event.stopPropagation();
+          trigger.current?.focus({ preventScroll: true });
+          change();
+        }
+      }}
+    >
+      {!open &&
+        group.visible.map((item) => <ItemSummary key={item.id} item={item} topic={topic} expand={expand} />)}
+      <Collapsible.Trigger
+        ref={trigger}
+        className="extension-expand"
+        aria-label={label + ' · ' + t(open ? 'collapse' : 'details')}
+        title={t(open ? 'collapse' : 'details')}
+      >
+        <Counts group={group} />
+      </Collapsible.Trigger>
+      <Collapsible.Panel className="extension-panel">{children}</Collapsible.Panel>
+    </Collapsible.Root>
+  );
+}
+
+export function CardExtensions({ children, ...props }: Props & { children: React.ReactNode }) {
+  const { topic, order, zones, api, refresh } = props;
+  // An empty string opens from the chevron. An item ID reveals the clicked row.
+  const [expanded, setExpanded] = useState<Partial<Record<Zone, string>>>({});
+  const legacy = order === defaultExtensions ? topic.source_summary : undefined;
+  const primary = legacy?.primary;
+  const extra = primary
+    ? {
+        items: [
+          {
+            id: primary.id,
+            extension: 'sources',
+            label: primary.label,
+            text: '',
+            url: primary.open_url && /^https?:\/\//.test(primary.open_url) ? primary.open_url : undefined,
+            platform: primary.platform,
+          },
+        ],
+        total: legacy.target_count,
+        alerts: 0,
+      }
+    : topic.card_extensions;
+  const native = nativeItems(props, order);
+  const summary = cardItems(order, native, extra, zones);
+  const needed = cardZones.some((zone) => expanded[zone] !== undefined && summary[zone].remote);
+  const request = useCardDetails(topic, api, needed);
+  const details = request.full
+    ? cardItems(order, native, { items: request.full, total: request.full.length, alerts: 0 }, zones)
+    : summary;
+  function row(zone: Zone) {
+    const group = summary[zone];
+    if (!group.visible.length) return null;
+    const initial = expanded[zone];
+    return (
+      <CardZone
+        zone={zone}
+        topic={topic}
+        group={group}
+        initial={initial}
+        change={(id) => setExpanded((prev) => ({ ...prev, [zone]: id }))}
+      >
+        {primary && zone === 'below_title' ? (
+          <SourcePanel topic={topic.id} api={api} refresh={refresh} />
+        ) : (
+          <ExtensionList
+            topic={topic}
+            api={api}
+            refresh={refresh}
+            initial={initial ?? ''}
+            group={details[zone]}
+            request={request}
+          />
+        )}
+      </CardZone>
+    );
+  }
+  return (
+    <>
+      {row('below_title')}
+      {children}
+      {row('footer')}
+    </>
   );
 }

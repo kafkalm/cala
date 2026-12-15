@@ -18,7 +18,7 @@ import {ChoicePicker} from '../../ui/ChoicePicker';
 import type {Appearance} from '../../useAppearance';
 import {AgentPicker,AgentIcon,agentNames,useAgentAccess,type AgentSelection,type WorkspaceApi} from './AgentPicker';
 import type {SessionTask} from '../session/transcript';
-export type TopicProject={card_extensions?:string[];id:string;deviceName?:string;icon?:string|null;name:string;default_agent?:string;default_provider_id?:string|null;default_model?:string|null;default_worktree?:boolean};
+export type TopicProject={card_extensions?:string[];card_extension_zones?:import('./cardExtensionModel').ZoneMap;id:string;deviceName?:string;icon?:string|null;name:string;default_agent?:string;default_provider_id?:string|null;default_model?:string|null;default_worktree?:boolean};
 export type CreatedTopic={race?:string;topic:{id:string;project_id:string;title:string};task:SessionTask};
 export function titleFromPrompt(prompt:string){
   return Array.from(prompt.trim().split(/\n|(?<=[.!?。！？])\s+/)[0]).slice(0,64).join('');

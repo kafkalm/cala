@@ -7,7 +7,6 @@ pub(super) fn routes() -> Router<Arc<App>> {
         .route("/v1/projects/{id}/card-extensions", get(settings).put(save))
         .route("/v1/topics/{id}/card-extensions", get(items))
         .route("/v1/workspace/topics/{id}/card-extensions", get(workspace))
-        .route("/v1/topics/{id}/card-extensions/pin", put(pin))
         .route("/v1/topics/{id}/card-extensions/refresh", post(refresh))
 }
 fn owner(app: &App, headers: &HeaderMap) -> bool {
@@ -57,41 +56,6 @@ async fn workspace(
         return topic_sources::forward(&app, &host, &path).await;
     }
     items(State(app), Path(id)).await
-}
-#[derive(Deserialize)]
-struct Pin {
-    item_ids: Option<Vec<String>>,
-    item_id: Option<String>,
-}
-async fn pin(
-    State(app): State<Arc<App>>,
-    Path(id): Path<String>,
-    Json(input): Json<Pin>,
-) -> ApiResult {
-    let items = input
-        .item_ids
-        .unwrap_or_else(|| input.item_id.into_iter().collect());
-    if items.len() > 2
-        || items.iter().any(String::is_empty)
-        || matches!(items.as_slice(), [a,b] if a == b)
-    {
-        return Err(ApiError(
-            StatusCode::BAD_REQUEST,
-            "Expected up to two distinct card item IDs".into(),
-        ));
-    }
-    let conn = app.db.0.lock().unwrap();
-    if let Some(first) = items.first() {
-        conn.execute(
-            "INSERT OR REPLACE INTO card_extension_pins(topic,item,second_item) VALUES(?,?,?)",
-            rusqlite::params![id, first, items.get(1)],
-        )
-        .map_err(anyhow::Error::from)?;
-    } else {
-        conn.execute("DELETE FROM card_extension_pins WHERE topic=?", [id])
-            .map_err(anyhow::Error::from)?;
-    }
-    Ok(Json(json!({"ok":true})))
 }
 #[derive(Deserialize)]
 struct Retry {

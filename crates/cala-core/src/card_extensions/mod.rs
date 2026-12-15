@@ -13,9 +13,7 @@ use std::{
     sync::{Arc, Mutex},
 };
 
-const BUILTINS: &[&str] = &[
-    "sources", "git", "progress", "device", "timing", "usage", "agent",
-];
+const BUILTINS: &[&str] = &["sources", "git", "device", "timing", "usage", "agent"];
 #[derive(Default)]
 pub(crate) struct Extensions {
     state: Mutex<State>,
@@ -27,10 +25,25 @@ struct State {
     details: HashMap<String, Vec<Value>>,
 }
 
+#[derive(Default, Serialize)]
+struct ItemCounts {
+    total: usize,
+    alerts: usize,
+}
+
+#[derive(Serialize, Deserialize, Clone, Copy, PartialEq, Debug)]
+#[serde(rename_all = "snake_case")]
+pub(crate) enum Zone {
+    BelowTitle,
+    Footer,
+}
+
 #[derive(Serialize, Deserialize, Clone, PartialEq, Debug)]
 pub(crate) struct Setting {
     pub id: String,
     pub enabled: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub zone: Option<Zone>,
 }
 fn settings(conn: &rusqlite::Connection) -> Result<HashMap<String, Vec<Setting>>> {
     let mut st = conn.prepare("SELECT project,entries FROM card_extension_settings")?;
@@ -38,7 +51,10 @@ fn settings(conn: &rusqlite::Connection) -> Result<HashMap<String, Vec<Setting>>
     let mut map = HashMap::new();
     for row in rows {
         let (project, entries) = row?;
-        map.insert(project, serde_json::from_str(&entries)?);
+        let mut rows: Vec<Setting> = serde_json::from_str(&entries)?;
+        // Older projects stored the card header progress toggle here.
+        rows.retain(|entry| entry.id != "progress");
+        map.insert(project, rows);
     }
     Ok(map)
 }
@@ -48,6 +64,7 @@ fn defaults() -> Vec<Setting> {
         .map(|id| Setting {
             id: id.to_string(),
             enabled: true,
+            zone: None,
         })
         .collect()
 }
@@ -72,7 +89,11 @@ pub(crate) fn catalog(app: &App, project: &str, owner: bool) -> Result<Value> {
     ids.sort();
     for id in ids {
         if !prefs.iter().any(|p| p.id == id) {
-            prefs.push(Setting { id, enabled: false });
+            prefs.push(Setting {
+                id,
+                enabled: false,
+                zone: None,
+            });
         }
     }
     let mut entries = vec![];
@@ -80,6 +101,9 @@ pub(crate) fn catalog(app: &App, project: &str, owner: bool) -> Result<Value> {
         let mut row = json!(p);
         if let Some(m) = installed.get(&p.id) {
             row = m.describe();
+            if let Some(zone) = p.zone {
+                row["zone"] = json!(zone);
+            }
             row["enabled"] = json!(p.enabled);
             row["locked"] = json!(!owner);
         } else if !BUILTINS.contains(&p.id.as_str()) {
@@ -105,6 +129,10 @@ pub(crate) fn save(app: &App, project: &str, entries: Vec<Setting>, owner: bool)
         ensure!(
             old["locked"] != true || old["enabled"] == e.enabled,
             "Enable extensions on the execution host"
+        );
+        ensure!(
+            e.zone.is_none() || old["input"] != "source",
+            "This extension has no independent placement"
         );
         if e.enabled && old["input"] == "source" {
             for origin in old["origins"].as_array().unwrap() {
@@ -158,14 +186,6 @@ impl Extensions {
     pub fn project(&self, app: &Arc<App>, board: &mut Value) -> Result<()> {
         let conn = app.db.0.lock().unwrap();
         let mut prefs = settings(&conn)?;
-        let pins = conn
-            .prepare("SELECT topic,item,second_item FROM card_extension_pins")?
-            .query_map([], |r| {
-                let mut items = vec![r.get::<_, String>(1)?];
-                items.extend(r.get::<_, Option<String>>(2)?);
-                Ok((r.get::<_, String>(0)?, items))
-            })?
-            .collect::<rusqlite::Result<HashMap<_, _>>>()?;
         let mut state = self.state.lock().unwrap();
         drop(conn);
         let mut projects = board["projects"].take();
@@ -185,11 +205,14 @@ impl Extensions {
                 .map(|e| e.id.as_str())
                 .collect();
             project["card_extensions"] = json!(enabled);
-            let Some(topics) = groups.remove(&id) else {
-                continue;
-            };
+            let topics = groups.remove(&id).unwrap_or_default();
             let mut jobs = vec![];
-            for &key in &enabled {
+            let mut zones = serde_json::Map::new();
+            for entry in entries.iter().filter(|e| e.enabled) {
+                let key = entry.id.as_str();
+                if let Some(zone) = entry.zone {
+                    zones.insert(key.to_owned(), json!(zone));
+                }
                 if BUILTINS.contains(&key) {
                     continue;
                 }
@@ -200,8 +223,15 @@ impl Extensions {
                     }
                     continue;
                 };
+                if let Some(zone) = m
+                    .zone
+                    .filter(|_| entry.zone.is_none() && m.input == "topic")
+                {
+                    zones.insert(key.to_owned(), json!(zone));
+                }
                 jobs.push((slot, m));
             }
+            project["card_extension_zones"] = Value::Object(zones);
             // An explicitly enabled source provider takes over its entire origin.
             let sources = (id.clone(), "sources".to_owned());
             if enabled.contains(&"sources")
@@ -282,16 +312,11 @@ impl Extensions {
                         items.extend(state.runners[slot].items(&m.topic(t).0, m));
                     }
                 }
-                let pinned = pins.get(&topic).map(Vec::as_slice).unwrap_or_default();
-                if let Some(first) = pinned.first() {
-                    t["extension_pin"] = json!(first);
-                    t["extension_pins"] = json!(pinned);
-                }
                 if items.is_empty() {
                     state.details.remove(&topic);
                     continue;
                 }
-                let mut counts: HashMap<String, usize> = HashMap::new();
+                let mut counts: HashMap<String, ItemCounts> = HashMap::new();
                 let mut candidates = vec![];
                 let mut alerts = 0;
                 for item in &mut items {
@@ -300,13 +325,14 @@ impl Extensions {
                     let count = counts
                         .entry(item["extension"].as_str().unwrap().to_owned())
                         .or_default();
-                    *count += 1;
+                    count.total += 1;
                     if item["error"].is_null()
                         && matches!(item["tone"].as_str(), Some("danger" | "warning"))
                     {
-                        alerts += 1
+                        alerts += 1;
+                        count.alerts += 1;
                     }
-                    if *count <= 2 || pinned.contains(&key) {
+                    if count.total <= 3 {
                         let mut slim = item.clone();
                         slim.as_object_mut().unwrap().remove("detail");
                         slim.as_object_mut().unwrap().remove("provider_name");
@@ -318,11 +344,29 @@ impl Extensions {
                 let mut revision = DefaultHasher::new();
                 items.hash(&mut revision);
                 t["card_extensions"] = json!({"items":candidates,"total":items.len(),
-                    "alerts":alerts,"revision":format!("{:x}", revision.finish())});
+                    "alerts":alerts,"by_extension":counts,"revision":format!("{:x}", revision.finish())});
                 state.details.insert(topic, items);
             }
         }
         board["projects"] = projects;
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn legacy_progress_setting_leaves_other_project_preferences_intact() {
+        let conn = rusqlite::Connection::open_in_memory().unwrap();
+        conn.execute_batch(r#"CREATE TABLE card_extension_settings(project TEXT, entries TEXT);
+            INSERT INTO card_extension_settings VALUES('a', '[{"id":"device","enabled":false},{"id":"progress","enabled":false},{"id":"git","enabled":true}]');"#).unwrap();
+        let rows = settings(&conn).unwrap();
+        assert_eq!(
+            json!(rows["a"]),
+            json!([{"id":"device","enabled":false},{"id":"git","enabled":true}])
+        );
+        assert!(defaults().iter().all(|row| row.id != "progress"));
     }
 }

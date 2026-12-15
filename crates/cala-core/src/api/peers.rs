@@ -212,7 +212,6 @@ pub(super) fn supported(method: &Method, path: &str) -> bool {
             parts.as_slice(),
             ["tasks", _, "file"]
                 | ["projects", _, "orchestrator" | "card-extensions"]
-                | ["topics", _, "card-extensions", "pin"]
                 | ["tasks", _, "session", "config"]
                 | ["agents", _, "defaults" | "executable" | "launch"]
                 | ["providers", "chatgpt", "policy"]

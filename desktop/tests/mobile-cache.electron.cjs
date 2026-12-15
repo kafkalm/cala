@@ -8,6 +8,11 @@ const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'cala-cache-regression-'))
 app.setPath('userData', folder)
 async function exercise() {
   const scope = 'test'
+  const board = cache.projectSnapshot({
+    projects: [{ id: 'project', card_extensions: ['device'], card_extension_zones: { device: 'below_title' } }],
+    topics: [], tasks: [],
+  })
+  if (board.projects[0].card_extension_zones?.device !== 'below_title') throw Error('lost card placement')
   await cache.saveWorkspace('board', { title: 'preserved' }, scope)
   const small = (id, task) => ({ task_id: task, id, kind: 'started', payload: { prompt: 'keep' } })
   for (let i = 0; i < 100; i++) await cache.savePage('t' + i, [small(1, 't' + i)], scope)

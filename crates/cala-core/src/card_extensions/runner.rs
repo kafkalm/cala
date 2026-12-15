@@ -15,6 +15,7 @@ pub(super) struct Manifest {
     pub name: String,
     command: Vec<String>,
     pub input: String,
+    pub zone: Option<Zone>,
     #[serde(default)]
     pub fields: Vec<String>,
     #[serde(default)]
@@ -55,7 +56,8 @@ impl Manifest {
     }
     pub fn describe(&self) -> Value {
         json!({"id":self.id,"name":self.name,"input":self.input,"fields":self.fields,"origins":self.origins,
-               "preview":self.preview,"version":self.version,"author":self.author,"enabled":false})
+               "preview":self.preview,"version":self.version,"author":self.author,"enabled":false,
+               "default_zone":self.zone})
     }
     pub fn from_dir(dir: &std::path::Path) -> Result<Self> {
         let m: Self = serde_json::from_slice(
@@ -68,7 +70,7 @@ impl Manifest {
                 && id
                     .bytes()
                     .all(|c| c.is_ascii_alphanumeric() || b"._-".contains(&c))
-                && !matches!(id, "." | "..")
+                && !matches!(id, "." | ".." | "progress")
                 && !BUILTINS.contains(&id),
             "Invalid extension ID"
         );

@@ -3,9 +3,18 @@ import { Switch } from '@base-ui/react/switch';
 import { ChevronDown, ChevronUp, GripVertical } from 'lucide-react';
 import { uiText as t } from '../../i18n';
 import { ExtensionCatalog } from './ExtensionCatalog';
-import { extensionName, moveSetting, type ExtensionSetting } from '../topics/cardExtensionModel';
+import {
+  extensionName,
+  moveSetting,
+  movable,
+  settingZone,
+  zones,
+  type Zone,
+  type ExtensionSetting,
+} from '../topics/cardExtensionModel';
 
-import { ExtensionPreview, Sample, examples } from './ExtensionPreview';
+import { Sample } from '../topics/CardExtensions';
+import { ExtensionPreview, examples } from './ExtensionPreview';
 import type { SettingsProject } from './ProjectSettings';
 type Props = {
   compact?: boolean;
@@ -19,29 +28,35 @@ export function CardExtensionSettings({ compact, project, rows, disabled, change
   const list = useRef<HTMLDivElement>(null);
   const initial = useRef(rows);
   const pointer = useRef(0);
-  const count = useRef(rows.length);
-  React.useEffect(() => {
-    if (compact && rows.length > count.current) {
-      list.current?.lastElementChild?.scrollIntoView({ block: 'nearest' });
-    }
-    count.current = rows.length;
-  }, [compact, rows.length]);
-  function move(from: number, to: number) {
-    if (disabled || from === to || to < 0 || to >= rows.length) return;
-    change(moveSetting(rows, from, to));
+  const groups = {
+    below_title: rows.filter((r) => movable(r) && settingZone(r) === 'below_title'),
+    footer: rows.filter((r) => movable(r) && settingZone(r) === 'footer'),
+  };
+  function move(id: string, zone: Zone, index: number) {
+    if (disabled) return;
+    const next = moveSetting(rows, id, zone, index);
+    if (next !== rows) change(next);
   }
-  function dragTo(from: number, y: number) {
-    const elements = list.current?.children;
-    if (!elements?.length || from < 0) return;
-    const to = Array.from(elements).findIndex((el) => el.getBoundingClientRect().bottom > y);
-    move(from, to < 0 ? elements.length - 1 : to);
-  }
-  const dragAfterScroll = React.useEffectEvent(() => {
-    dragTo(
-      rows.findIndex((row) => row.id === drag),
-      pointer.current,
+  function step(row: ExtensionSetting, index: number, direction: -1 | 1) {
+    const zone = settingZone(row);
+    const to = index + direction;
+    if (to < 0) move(row.id, 'below_title', groups.below_title.length);
+    else if (to >= groups[zone].length) move(row.id, 'footer', 0);
+    else move(row.id, zone, to);
+    requestAnimationFrame(() =>
+      list.current
+        ?.querySelector<HTMLElement>('[data-id="' + CSS.escape(row.id) + '"]')
+        ?.scrollIntoView({ block: 'nearest' }),
     );
-  });
+  }
+  function dragTo(y: number) {
+    if (!drag || !list.current) return;
+    const targets = list.current.querySelectorAll<HTMLElement>('[data-drop]');
+    const el = Array.from(targets).find((node) => node.getBoundingClientRect().bottom > y);
+    if (el) move(drag, el.dataset.drop as Zone, Number(el.dataset.index));
+    else move(drag, 'footer', groups.footer.length);
+  }
+  const dragAfterScroll = React.useEffectEvent(() => dragTo(pointer.current));
   React.useEffect(() => {
     const viewport = list.current?.closest<HTMLElement>('.settings-content');
     if (!drag || !viewport) return;
@@ -63,93 +78,115 @@ export function CardExtensionSettings({ compact, project, rows, disabled, change
   const items = examples(project, rows);
   const preview = <ExtensionPreview project={project} rows={rows} items={items} />;
   function renderList(visible: ExtensionSetting[], reorder: boolean) {
+    function renderRow(row: ExtensionSetting, index = 0) {
+      const canMove = reorder && movable(row);
+      const zone = settingZone(row);
+      const name = row.name || extensionName(row.id);
+      return (
+        <div
+          className="extension-setting"
+          key={row.id}
+          data-id={row.id}
+          data-drop={canMove ? zone : undefined}
+          data-index={canMove ? index : undefined}
+          data-provider={(reorder && row.input === 'source') || undefined}
+          data-moving={drag === row.id || undefined}
+        >
+          {canMove && (
+            <button
+              type="button"
+              className="extension-grip"
+              disabled={disabled}
+              aria-label={t('cardOrder', { value: name })}
+              onKeyDown={(e) => {
+                if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+                  e.preventDefault();
+                  step(row, index, e.key === 'ArrowUp' ? -1 : 1);
+                }
+              }}
+              onPointerDown={(e) => {
+                if (e.button !== 0) return;
+                initial.current = rows;
+                pointer.current = e.clientY;
+                setDrag(row.id);
+                list.current?.setPointerCapture(e.pointerId);
+              }}
+            >
+              <GripVertical size={16} />
+            </button>
+          )}
+          <div className="extension-label" title={[name, row.version, row.author].filter(Boolean).join(' · ')}>
+            <span>{name}</span>
+            {reorder && row.name && <small>{t('extensionCommunity')}</small>}
+          </div>
+          <div className="extension-sample">
+            <Sample item={items.get(row.id)?.[0]} topic={project.cardContext?.topic} />
+          </div>
+          {canMove && (
+            <>
+              <button
+                type="button"
+                aria-label={t('moveUp', { value: name })}
+                disabled={disabled || (zone === 'below_title' && index === 0)}
+                onClick={() => step(row, index, -1)}
+              >
+                <ChevronUp size={15} />
+              </button>
+              <button
+                type="button"
+                aria-label={t('moveDown', { value: name })}
+                disabled={disabled || (zone === 'footer' && index === groups.footer.length - 1)}
+                onClick={() => step(row, index, 1)}
+              >
+                <ChevronDown size={15} />
+              </button>
+            </>
+          )}
+          <Switch.Root
+            className="topic-switch"
+            checked={row.enabled}
+            disabled={disabled || row.locked}
+            aria-label={name}
+            onCheckedChange={(enabled) => change(rows.map((r) => (r === row ? { ...r, enabled } : r)))}
+          >
+            <Switch.Thumb />
+          </Switch.Root>
+        </div>
+      );
+    }
+    const providers = rows.filter((r) => r.input === 'source');
     return (
       <div
         className="project-settings-glass extension-settings"
         data-reorder={reorder}
         ref={reorder ? list : undefined}
+        onPointerMove={(e) => {
+          if (!drag) return;
+          pointer.current = e.clientY;
+          dragTo(e.clientY);
+        }}
+        onPointerCancel={() => {
+          if (drag) change(initial.current);
+          setDrag(undefined);
+        }}
+        onLostPointerCapture={() => setDrag(undefined)}
+        onPointerUp={() => setDrag(undefined)}
       >
-        {visible.map((row, index) => {
-          const name = row.name || extensionName(row.id);
-          return (
-            <div
-              className="extension-setting"
-              key={row.id}
-              data-id={row.id}
-              data-moving={drag === row.id || undefined}
-            >
-              {reorder && (
-                <button
-                  type="button"
-                  className="extension-grip"
-                  disabled={disabled}
-                  aria-label={t('cardOrder', { value: name })}
-                  onKeyDown={(e) => {
-                    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
-                      e.preventDefault();
-                      move(index, index + (e.key === 'ArrowUp' ? -1 : 1));
-                    }
-                  }}
-                  onPointerDown={(e) => {
-                    if (e.button !== 0) return;
-                    initial.current = rows;
-                    pointer.current = e.clientY;
-                    setDrag(row.id);
-                    e.currentTarget.setPointerCapture(e.pointerId);
-                  }}
-                  onPointerMove={(e) => {
-                    if (drag !== row.id || !list.current) return;
-                    pointer.current = e.clientY;
-                    dragTo(index, e.clientY);
-                  }}
-                  onPointerCancel={() => {
-                    change(initial.current);
-                    setDrag(undefined);
-                  }}
-                  onPointerUp={() => setDrag(undefined)}
-                >
-                  <GripVertical size={16} />
-                </button>
-              )}
-              <div className="extension-label" title={[name, row.version, row.author].filter(Boolean).join(' · ')}>
-                <span>{name}</span>
-                {reorder && row.name && <small>{t('extensionCommunity')}</small>}
-              </div>
-              <div className="extension-sample">
-                <Sample item={items.get(row.id)?.[0]} topic={project.cardContext?.topic} />
-              </div>
-              {reorder && (
-                <>
-                  <button
-                    type="button"
-                    aria-label={t('moveUp', { value: name })}
-                    disabled={disabled || !index}
-                    onClick={() => move(index, index - 1)}
-                  >
-                    <ChevronUp size={15} />
-                  </button>
-                  <button
-                    type="button"
-                    aria-label={t('moveDown', { value: name })}
-                    disabled={disabled || index === rows.length - 1}
-                    onClick={() => move(index, index + 1)}
-                  >
-                    <ChevronDown size={15} />
-                  </button>
-                </>
-              )}
-              <Switch.Root
-                className="topic-switch"
-                checked={row.enabled}
-                disabled={disabled || row.locked}
-                aria-label={name}
-                onCheckedChange={(enabled) => change(rows.map((r) => (r === row ? { ...r, enabled } : r)))}
-              >
-                <Switch.Thumb />
-              </Switch.Root>
-            </div>
-          );
-        })}
+        {reorder ? (
+          <>
+            {zones.flatMap((zone) => [
+              <h3 key={'zone-' + zone} className="extension-zone" data-drop={zone} data-index={0}>
+                {t(zone === 'below_title' ? 'extensionBelowTitle' : 'extensionFooter')}
+              </h3>,
+              ...groups[zone].flatMap((row, index) => [
+                renderRow(row, index),
+                ...(row.id === 'sources' ? providers.map(renderRow) : []),
+              ]),
+            ])}
+          </>
+        ) : (
+          visible.map(renderRow)
+        )}
       </div>
     );
   }
