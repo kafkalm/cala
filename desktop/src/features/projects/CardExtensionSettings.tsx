@@ -18,6 +18,7 @@ export function CardExtensionSettings({ compact, project, rows, disabled, change
   const [drag, setDrag] = useState<string>();
   const list = useRef<HTMLDivElement>(null);
   const initial = useRef(rows);
+  const pointer = useRef(0);
   const count = useRef(rows.length);
   React.useEffect(() => {
     if (compact && rows.length > count.current) {
@@ -29,6 +30,36 @@ export function CardExtensionSettings({ compact, project, rows, disabled, change
     if (disabled || from === to || to < 0 || to >= rows.length) return;
     change(moveSetting(rows, from, to));
   }
+  function dragTo(from: number, y: number) {
+    const elements = list.current?.children;
+    if (!elements?.length || from < 0) return;
+    const to = Array.from(elements).findIndex((el) => el.getBoundingClientRect().bottom > y);
+    move(from, to < 0 ? elements.length - 1 : to);
+  }
+  const dragAfterScroll = React.useEffectEvent(() => {
+    dragTo(
+      rows.findIndex((row) => row.id === drag),
+      pointer.current,
+    );
+  });
+  React.useEffect(() => {
+    const viewport = list.current?.closest<HTMLElement>('.settings-content');
+    if (!drag || !viewport) return;
+    const header = list.current?.previousElementSibling;
+    let frame: number;
+    function scroll(container: HTMLElement) {
+      const { top, bottom } = container.getBoundingClientRect();
+      const edge = Math.max(top, header?.getBoundingClientRect().bottom ?? top);
+      const y = pointer.current;
+      const delta = y < edge + 28 ? -9 : y > bottom - 28 ? 9 : 0;
+      const before = container.scrollTop;
+      if (delta) container.scrollTop += delta;
+      if (before !== container.scrollTop) dragAfterScroll();
+      frame = requestAnimationFrame(() => scroll(container));
+    }
+    scroll(viewport);
+    return () => cancelAnimationFrame(frame);
+  }, [drag]);
   const items = examples(project, rows);
   const preview = <ExtensionPreview project={project} rows={rows} items={items} />;
   function renderList(visible: ExtensionSetting[], reorder: boolean) {
@@ -62,14 +93,14 @@ export function CardExtensionSettings({ compact, project, rows, disabled, change
                   onPointerDown={(e) => {
                     if (e.button !== 0) return;
                     initial.current = rows;
+                    pointer.current = e.clientY;
                     setDrag(row.id);
                     e.currentTarget.setPointerCapture(e.pointerId);
                   }}
                   onPointerMove={(e) => {
                     if (drag !== row.id || !list.current) return;
-                    const children = Array.from(list.current.children);
-                    const to = children.findIndex((el) => el.getBoundingClientRect().bottom > e.clientY);
-                    move(index, to < 0 ? children.length - 1 : to);
+                    pointer.current = e.clientY;
+                    dragTo(index, e.clientY);
                   }}
                   onPointerCancel={() => {
                     change(initial.current);

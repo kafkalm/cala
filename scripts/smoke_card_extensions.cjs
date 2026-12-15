@@ -223,7 +223,10 @@ function writeExtension(id, manifest, script) {
     const filter = win.locator('.extension-filter');
     const menu = win.locator('.extension-filter-popup');
     const order = win.locator('.extension-order');
-    const names = () => settings.locator('.extension-label>span').allTextContents();
+    const names = async () => {
+      await win.locator('.extension-catalog[aria-busy=false]').waitFor();
+      return settings.locator('.extension-label>span').allTextContents();
+    };
     const combined = win.locator('.extension-preview-card');
     const originalPreview = await combined.innerText();
     const initialNames = [
@@ -262,6 +265,14 @@ function writeExtension(id, manifest, script) {
     await win.keyboard.press('Escape');
     assert.deepEqual(await names(), ['执行设备']);
     assert.equal(await combined.innerText(), originalPreview);
+    await settings.getByRole('switch', { name: '执行设备' }).press('Space');
+    await until(() => search.evaluate((el) => document.activeElement === el));
+    await win.getByRole('button', { name: '清除筛选' }).click();
+    await settings.getByRole('switch', { name: '执行设备' }).click();
+    await filter.click();
+    await option('Built-in').click();
+    await option('未启用').click();
+    await win.keyboard.press('Escape');
     await order.click();
     assert.equal(await settings.locator('.extension-grip').count(), 9);
     await win.locator('.extension-heading').evaluate((el) => el.scrollIntoView({ block: 'start' }));
@@ -323,6 +334,8 @@ function writeExtension(id, manifest, script) {
     assert.equal(reads().length, before);
     await desktopCard.locator('.extension-expand').click();
     const panel = win.locator('.extension-panel');
+    await panel.locator('input').fill('执行报告');
+    await until(async () => (await panel.locator('.extension-entry').count()) === 2);
     await panel.locator('input').fill('CAL-21');
     await panel.locator('.extension-pin').click();
     await until(async () => !!(await target()).extension_pin);
@@ -362,11 +375,22 @@ function writeExtension(id, manifest, script) {
     assert.equal(await mobileCard.locator('.card-extension-item:visible').count(), 1);
     assert.equal(await mobileCard.locator('.extension-count:visible').innerText(), '+22');
     await phone.screenshot({ path: path.join(dir, 'mobile.png') });
+    let readsDuringPoll = 0;
+    await phone.route('**/topics/' + card.id + '/card-extensions*', async (request) => {
+      if (request.request().method() === 'GET') {
+        readsDuringPoll++;
+        await delay(4000); // Let another real board snapshot arrive before the response.
+      }
+      await request.continue();
+    });
     await mobileCard.locator('.extension-expand').tap();
     const sheet = phone.locator('.extension-panel');
     await sheet.locator('.extension-entry').first().waitFor();
     await delay(240);
     await phone.screenshot({ path: path.join(dir, 'mobile-panel.png') });
+    await sheet.locator('input').fill('CAL-19');
+    await sheet.locator('.extension-entry').filter({ hasText: 'CAL-19' }).waitFor();
+    assert.equal(readsDuringPoll, 1);
     await sheet.locator('input').fill('CAL-21');
     await sheet.locator('.extension-pin').tap();
     await until(async () => !(await target()).extension_pin);
