@@ -21,7 +21,9 @@
 | 终端配色 | [桌面端实测](references/terminal-themes.png) | 设置 → 通用 → 终端配色。复用语言选择器，默认跟随 Cala，另外提供五套配色。选择保存在本机，切换时保留当前 Shell。 |
 | Session 文件复核 | [三栏与改动树](proposals/session-tools/review-tree.png) | 左侧会话、中间工具／文件、右侧目录；改动树独立滚动，绿色新增／红色删除行数固定右对齐。 |
 | Session 展开态 | [展开态](references/session-expanded-approved.png) | 同一 Session 扩至内容区；可调宽度，Electron 原生 WebView、Markdown 文件阅读 |
-| Topic 竞赛 | [独立 / 协作与竞赛开关](proposals/topic-arena/mode-race-v2.md) · [卡片动效](proposals/topic-arena/race-compact.md) | 新建时可开启竞赛，已有 Topic 从更多菜单开始。名单独立滚动，2–3 项默认展开，4 项起显示字母网格。点字母进入会话，列表与会话末尾都可采用。 |
+| 长会话列表 | [会话弹窗](proposals/topic-arena/session-directory.png) | 同级超过四项时，卡内可滚动浏览，底部固定「全部会话」入口。待处理和进行中的会话优先，保留竞赛采用入口。弹窗可检索、筛选并进入子会话或历史竞赛，返回时保留卡内滚动位置。 |
+| Topic 会话层级 | [独立、协作和竞赛](proposals/topic-arena/session-tree.png) | 新建 Topic 同时创建首个会话。卡片「＋」复用创建表单，固定当前 Topic。独立、协作、独立竞赛、协作竞赛按创建顺序排列。团队各自展开，点名称进入会话。已结束的竞赛原位收起，结果不重复列出。 |
+| Topic 竞赛 | [独立 / 协作与竞赛开关](proposals/topic-arena/mode-race-v2.md) · [卡片动效](proposals/topic-arena/race-compact.md) | 新建时可开启竞赛，已有 Topic 可用「＋」或更多菜单开始。名单独立滚动，2–3 项默认展开，4 项起显示字母网格。点字母进入会话，列表与会话末尾都可采用。 |
 | 新建 Topic／多 Agent | [单 Agent](references/topic-create-approved.png)、[多 Agent](references/topic-multi-agent-approved.png) | 单 prompt 自动取标题，Create 调用 start；设备、项目、模型、Worktree、Commander／Worker |
 | 新建 Task | [参考](references/task-create-reference.png) | 单 prompt＋共用 Agent 选择器；真实 Host 创建后 run，进入对应 Session |
 | 新建 Project／Project 设置 | [表单](references/project-forms-approved.png)、[分级设置](concepts/space-project-v2.png) | 新建选择本机目录、Agent／模型／Worktree；完整设置页维护默认配置与消息目标 |

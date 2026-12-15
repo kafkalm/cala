@@ -48,7 +48,7 @@ export type CardContext = {
 type Output = Pick<ExtensionItem, 'text' | 'detail' | 'tone' | 'compact'>;
 type Builtin = { icon: typeof Clock3; read: (ctx: CardContext) => Output | undefined };
 
-function agentDescription(task: ExecutionTask) {
+export function agentDescription(task: ExecutionTask) {
   const { agent, model, reasoning_effort } = task.session.effective_config || task.session;
   const name = agentNames[agent] || agent;
   const effortName = reasoning_effort && effortLabel(reasoning_effort);

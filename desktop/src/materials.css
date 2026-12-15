@@ -698,15 +698,10 @@ button.settings-primary.form-submit[aria-busy=true] {opacity:1;cursor:progress}
   flex:1;min-width:0;margin:0;font-size:var(--type-control);line-height:var(--leading-control);
   color:var(--status-amber);overflow-wrap:anywhere;max-height:4lh;overflow:auto;
 }
-.project-editor.space-editor[data-editor=task] {
-  --task-top:max(16px,calc((100% - 530px)/2));
-  top:var(--task-top);transform:translateX(-50%);max-height:calc(100% - var(--task-top) - 16px);
-  display:flex;flex-direction:column;overflow:hidden;
-}
 .space-editor form {display:flex;flex-direction:column;min-height:0}
 .space-editor :is(header,footer) {flex:none}
 .space-editor .project-fields {overflow-y:auto;overscroll-behavior:contain;scrollbar-width:thin}
-.space-editor .task-destination {
+.task-destination {
   display:flex;align-items:center;gap:8px;min-width:0;margin-bottom:14px;
   font-size:var(--type-body);line-height:var(--leading-body);color:var(--text-secondary);
 }
@@ -715,13 +710,6 @@ button.settings-primary.form-submit[aria-busy=true] {opacity:1;cursor:progress}
 .task-destination span:first-of-type {max-width:38%;flex:none}
 .task-destination span[aria-hidden] {flex:none}
 .task-destination span:last-child {color:var(--text-main)}
-.space-editor .combined-agent {display:flex;align-items:center;gap:14px}
-.space-editor .combined-agent-label {margin:0}
-.space-editor .project-fields .combined-agent-trigger {min-width:0;flex:1;height:auto;min-height:42px;padding-block:6px}
-.space-editor .combined-agent-trigger>span {display:flex;flex-wrap:wrap;column-gap:12px;line-height:var(--leading-body)}
-.space-editor .agent-trigger-model {overflow:hidden;text-overflow:ellipsis}
-.space-editor .agent-trigger-access {position:relative;white-space:normal;color:var(--text-secondary)}
-.space-editor .agent-trigger-access i {position:absolute;right:100%;width:12px;text-align:center}
 .project-sheet.topic-create-dialog footer {padding:16px 24px;background:transparent}
 .project-editor.topic-create-dialog footer button,
 [data-mobile=false] .project-sheet footer .settings-primary {min-width:96px}

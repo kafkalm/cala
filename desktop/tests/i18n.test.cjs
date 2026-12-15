@@ -35,7 +35,7 @@ test('role labels, race actions and round change together without replacing user
       assert.equal(uiText('commanderRole'), commander);
       assert.equal(uiText('workerRole'), worker);
       for(const key of ['addEntry','stopEntry','chooseResult'])assert.ok(uiText(key,{value:'AA'}).includes('AA'));
-      assert.ok(uiText('raceRound',{value:12}).includes('12'));
+      assert.ok(uiText('showRaceEntries',{value:12}).includes('12'));
       assert.ok(uiText('confirmBinding',{target:'T',name:'{target} $&'}).includes('{target} $&'));
     }
   } finally {selectLocale(before)}

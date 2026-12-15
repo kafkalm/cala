@@ -30,7 +30,7 @@ function useRaceActions({round:{race,groups,pending},api,hostId,refresh}:Props){
  }
  function choice(i:number,session=false){
   const id=race.roots[i],label=entryLabel(i),group=groups[i];
-  if(race.decision)return race.decision===id&&<span className="race-chosen">{uiText('selected')+label}</span>;
+  if(race.decision)return session&&race.decision===id&&<span className="race-chosen">{uiText('selected')+label}</span>;
   const stop=group.some(active);
   if(stop?session:!complete(group))return null;
   const text=stop?uiText('stopEntry',{value:label}):uiText('chooseResult',{value:label});
@@ -42,7 +42,7 @@ function useRaceActions({round:{race,groups,pending},api,hostId,refresh}:Props){
    <div><button disabled={!!busy} onClick={()=>setConfirm('')}>{uiText('cancelEdit')}</button>
    <button className="race-choose" disabled={pending||!!busy} onClick={()=>void act(confirm,undefined,true)}>{uiText('confirmSwitch')} · {entryLabel(race.roots.indexOf(confirm))}</button></div>
  </div>;
- const end=!pending&&<button className="race-end" disabled={!!busy} onClick={()=>void act('original')}>{busy==='original'&&<LoaderCircle size={14} className="spin"/>}{uiText('endWithoutChoosing')}</button>;
+ const end=!race.decision&&!pending&&<button className="race-end" disabled={!!busy} onClick={()=>void act('original')}>{busy==='original'&&<LoaderCircle size={14} className="spin"/>}{uiText('endWithoutChoosing')}</button>;
  return {choice,notice,end};
 }
 
@@ -65,25 +65,10 @@ export function RaceRound({row,onAttention,onTask,expansion,...props}:RoundProps
  const label=raceLabel(race.kind)+(race.automatic?' · '+uiText('judgeCommander'):'');
  return <RaceRoster round={props.round} label={label} expansion={expansion} onTask={onTask} onAttention={onAttention}>
    {()=><>
-     <div className="execution-tasks">{groups.map(([root,...children],i)=>root&&<React.Fragment key={root.id}>
-       {row(root,choice(i),false,i)}{notice(race.roots[i])}
-       {children.map(t=>row(t))}
+     <div className="execution-tasks">{groups.map(([root],i)=>root&&<React.Fragment key={root.id}>
+       {row(root,choice(i),!!race.decision&&race.decision!==race.roots[i],i)}{notice(race.roots[i])}
      </React.Fragment>)}</div>
      {notice('original')}{end}
    </>}
  </RaceRoster>;
-}
-
-function RaceRecord({round:{race,groups},number,row}:{round:BoardRace;number:number;row:Row}){
- const [open,setOpen]=useState(false);
- return <details onToggle={event=>setOpen(event.currentTarget.open)}>
-   <summary>{uiText('raceRound',{value:number})} · {race.decision==='original'?uiText('noSelection'):uiText('selected')+entryLabel(race.roots.indexOf(race.decision!))}</summary>
-   {open&&groups.flat().map(task=>row(task,null,true))}
- </details>;
-}
-
-export function RaceHistory({history,row}:{history:BoardRace[];row:Row}){
- return <details className="race-history"><summary>{uiText('raceHistory')} · {history.length}</summary>
-  {history.map((round,i)=><RaceRecord key={round.race.id} round={round} number={i+1} row={row}/>)}
- </details>;
 }

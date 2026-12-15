@@ -98,8 +98,8 @@
 }
 .race-bar {
   display:flex;align-items:center;gap:6px;
-  margin:4px 12px 6px;padding:8px 9px;
-  width:calc(100% - 24px);min-height:34px;
+  margin:1px 0;padding:8px 6px;
+  width:100%;min-height:var(--row-height);
   background:color-mix(in srgb,var(--action-fill) 8%,transparent);
   border-radius:9px;color:var(--race-accent);
   font-size:var(--type-control);line-height:var(--leading-control);
@@ -108,9 +108,13 @@
 .race-bar:hover {background:color-mix(in srgb,var(--race-accent) 13%,transparent)}
 /* The hover preview may disappear between pointerdown and pointerup. */
 .race-bar>* {pointer-events:none}
-.race-bar strong {font-weight:600;overflow-wrap:anywhere}
+.race-bar strong {font-weight:600;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.race-result,.race-letters,.race-bar strong+.race-count:last-of-type {margin-inline-start:auto}
+.race-result {flex:none;font-weight:500}
+.race-letters {display:flex;gap:5px}
+.race-letters span {font-weight:600;padding:1px 5px;border-radius:5px;background:var(--selected)}
 .race-bar svg {flex:none}
-.race-bar>svg:last-child {margin-inline-start:auto}
+.race-bar>svg:last-child {margin-inline-start:2px}
 .race-bar[aria-expanded=true]>svg:last-child {rotate:90deg}
 .race-count {
   display:flex;align-items:baseline;flex:none;gap:2px;
@@ -137,7 +141,7 @@
   position:relative;display:grid;grid-template-columns:repeat(var(--columns),minmax(0,1fr));
   background:var(--race-surface);border-radius:11px;
   box-shadow:inset 0 0 0 1px var(--qt-hairline);
-  margin:0 12px 8px;
+  margin:4px 0;
 }
 .race-grid::before {
   content:'';position:absolute;inset:0 8px;pointer-events:none;
@@ -186,9 +190,8 @@
 .race-arc,.race-check {stroke-dasharray:1;stroke-dashoffset:0}
 .race-mark[data-status=running] .race-arc {stroke-dashoffset:.64}
 .race-mark:not([data-status=completed]) .race-check {stroke-dashoffset:1;opacity:0}
-.race-round .execution-tasks {padding-bottom:4px}
-.race-round .execution-task+.execution-task {margin-top:6px}
-[data-mobile=true] .execution-card:has(.race-round,.race-history) {--text-muted:var(--text-secondary)}
+.execution-tasks>.execution-task {padding-bottom:5px}
+[data-mobile=true] .execution-card:has(.race-round) {--text-muted:var(--text-secondary)}
 @media(prefers-reduced-motion:no-preference) {
   .execution-card .race-bar {transition:transform 160ms var(--qt-ease),background-color 160ms ease}
   .execution-card .race-bar:active {transform:scale(.978)}
@@ -230,7 +233,7 @@
 .race-chosen {color:var(--status-green)}
 button.race-alert {
   --intent:var(--status-amber);
-  margin:0 12px 8px;display:flex;width:calc(100% - 24px);min-height:34px;
+  margin:4px 0;display:flex;width:100%;min-height:var(--row-height);
   color:var(--intent);background:color-mix(in srgb,var(--intent) 10%,var(--card));
 }
 .race-alert:is([data-status=failed],[data-status=interrupted]) {--intent:var(--text-danger)}
@@ -243,11 +246,7 @@ button.race-alert {
 :is(.race-round,.race-session-action) [role=alert] {margin:8px 14px;font-size:var(--type-body);overflow-wrap:anywhere}
 .race-warning>div {display:flex;gap:6px;justify-content:end;margin-top:6px}
 .worker-race {white-space:nowrap;color:var(--action-fill);font-size:var(--type-meta)}
-.race-history {margin:5px 14px;color:var(--text-secondary);font-size:var(--type-control)}
-.race-history summary {cursor:pointer;padding:6px 0}
-.race-history .execution-task {color:var(--text-main)}
-[data-mobile=true] :is(.race-round,.race-session-action) :is(button,.race-bar),
-[data-mobile=true] .race-history summary {min-height:44px}
+[data-mobile=true] :is(.race-round,.race-session-action) :is(button,.race-bar) {min-height:44px}
 @media(max-width:680px){
  .race-entry.is-team .combined-agent,.project-commander {grid-template-columns:86px minmax(0,1fr)}
  :is(.race-entry.is-team .combined-agent,.project-commander):is(:lang(zh),:lang(ko),:lang(ja)) {grid-template-columns:54px minmax(0,1fr)}
@@ -290,5 +289,4 @@ button.race-alert {
  [data-mobile=true] .solo-agent .combined-agent-trigger {height:auto}
  [data-mobile=true] .solo-agent .combined-agent-trigger>span {white-space:normal;overflow-wrap:anywhere}
 }
-.execution-card .execution-task[data-child] {margin-inline-start:18px;border-inline-start:1px solid var(--seam);padding-inline-start:10px}
 .race-source>span {display:flex;align-items:center;gap:7px;margin-top:8px;color:var(--text-main)}

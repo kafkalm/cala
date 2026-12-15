@@ -74,7 +74,7 @@
 .extension-setting button:disabled {opacity:.3}
 .execution-task-meta:empty,.execution-metrics:empty,.execution-task-meta:has(>.execution-metrics:only-child:empty) {display:none}
 .execution-tasks:empty {display:none}
-.execution-card details:not(:has(.execution-tasks>*)):not(:has(.race-round,.race-history)) .card-extension-row {margin-bottom:9px}
+.execution-card details:not(:has(.session-tree>*)) .card-extension-row {margin-bottom:9px}
 @media(pointer:coarse),(max-width:650px) {
   .card-extension-item,.extension-expand,.extension-pin,.extension-search button,.extension-setting button:not(.topic-switch) {min-height:44px}
   .extension-expand,.extension-entry button,.extension-setting button:not(.topic-switch) {min-width:44px;min-height:44px}

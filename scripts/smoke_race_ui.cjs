@@ -24,9 +24,9 @@ let base, electron, browser, desktop, phone;
 const pause = ms => new Promise(resolve => setTimeout(resolve, ms));
 const shot = async (target, name) => target.screenshot({path: path.join(dir, name+'.png'), scale: 'css', timeout: 3000});
 
-async function api(route, body) {
+async function api(route, body, method = body ? 'POST' : 'GET') {
   const response = await fetch(base+'/v1/'+route, {
-    method: body ? 'POST' : 'GET',
+    method,
     headers: {Authorization:'Bearer '+token, 'Content-Type':'application/json'},
     body: JSON.stringify(body),
   });
@@ -102,9 +102,110 @@ async function openAndBack(page, trigger) {
   if (page === desktop) await page.waitForFunction(el=>document.activeElement===el,await trigger.elementHandle());
 }
 
+async function mixedSessions() {
+  await api('projects/inspiration/orchestrator',{agent:'codex',model:'fixture-lead'},'PUT');
+  const {topic}=await api('topics/start',{project_id:'inspiration',title:'优化结算页',prompt:'定位加载瓶颈',agent:'codex'});
+  const card=p=>p.locator('[id="topic-'+topic.id+'"] .execution-card');
+  const dialog=p=>p.locator('.topic-create-dialog');
+  const add=async(p,prompt)=>{
+    await card(p).locator('.execution-add').click();
+    const form=dialog(p);
+    await form.locator('.task-destination').filter({hasText:topic.title}).waitFor();
+    await form.locator('textarea').fill(prompt);
+    assert.equal(await form.locator('.topic-switch').getAttribute('aria-checked'),'false');
+    return form;
+  };
+  async function useFixture(p,form){
+    for(const trigger of await form.locator('.combined-agent-trigger').all()){
+      if((await trigger.innerText()).includes('Codex'))continue;
+      await trigger.click();
+      const picker=p.locator('.combined-agent-panel');
+      await picker.locator('.agent-provider-tabs [aria-label=Codex]').click();
+      await p.keyboard.press('Escape');
+      await picker.waitFor({state:'hidden'});
+    }
+    for(const trigger of await form.locator('.combined-agent-trigger').all())assert.match(await trigger.innerText(),/Codex/);
+  }
+  const team=await add(desktop,'修复首屏加载\nfixture-delegation');
+  await team.locator('.race-segments button').last().click();
+  await team.locator('.combined-agent-trigger').click();
+  const panel=desktop.locator('.combined-agent-panel');
+  await panel.locator('.agent-model-option').filter({hasText:'fixture-worker'}).click();
+  if(await panel.isVisible())await desktop.keyboard.press('Escape');
+  await panel.waitFor({state:'hidden'});
+  await shot(team,'append-team');
+  await team.locator('button[type=submit]').click();
+  await desktop.locator('.session-page .session-back').first().click();
+  const tree=card(desktop).locator('.session-tree');
+  const toggle=tree.locator(':scope > .session-team .session-toggle');
+  await toggle.filter({hasText:'2/2'}).waitFor();
+  await toggle.press('Enter');
+  await openAndBack(desktop,tree.locator('[data-child] .execution-task-link').first());
+  assert.equal(await toggle.getAttribute('aria-expanded'),'true');
+  await toggle.press('Space');
+  await phone.locator('.mobile-stages button[data-stage=SHIPPED]').tap();
+  const soloRace=await add(phone,'对比缓存策略');
+  await soloRace.locator('.topic-switch').tap();
+  await soloRace.locator('.race-agents').waitFor();
+  await useFixture(phone,soloRace);
+  await shot(soloRace,'append-race');
+  await soloRace.locator('button[type=submit]').tap();
+  await tree.locator('.race-choose:enabled').first().click();
+  await tree.locator('.race-round[data-decided]').waitFor();
+  const teamRace=await add(desktop,'验证加载速度');
+  await teamRace.locator('.race-segments button').last().click();
+  await teamRace.locator('.topic-switch').click();
+  await teamRace.locator('.race-teams').waitFor();
+  await useFixture(desktop,teamRace);
+  await teamRace.locator('button[type=submit]').click();
+  await tree.locator('.race-count').filter({hasText:'2/2'}).waitFor();
+  assert.deepEqual(await tree.locator(':scope > *').evaluateAll(nodes=>nodes.map(el=>
+    el.matches('.race-round')?el.hasAttribute('data-decided')?'past':'active':el.matches('.session-team')?'team':'solo'
+  )),['solo','team','past','active']);
+  assert.ok(await card(desktop).locator('.execution-add').isDisabled());
+  const snapshot=await api('snapshot');
+  const races=snapshot.topics.find(t=>t.id===topic.id).races;
+  assert.deepEqual(races.map(r=>r.kind),['individual','team']);
+  assert.equal(snapshot.tasks.filter(t=>t.topic_id===topic.id).length,8);
+  await tree.locator('.race-end').click();
+  await tree.locator('.race-round[data-decided]').nth(1).waitFor();
+  await phone.locator('.mobile-stages button[data-stage=HITL]').tap();
+  console.log('PASS append collaboration, keyboard delegate navigation, mobile solo race, team race and in-place results');
+  for(let i=0;i<28;i++){
+    await api('tasks',{topic_id:topic.id,title:'Review '+i,prompt:'Review change '+i,agent:'codex'});
+  }
+  await tree.locator('.execution-task-link').filter({hasText:'Review 27'}).waitFor();
+  assert.ok(await tree.evaluate(el=>el.scrollHeight>el.clientHeight));
+  const all=card(desktop).locator('.session-directory-trigger');
+  await all.filter({hasText:'36'}).waitFor();
+  const before=await all.boundingBox();
+  const offset=await tree.evaluate(el=>{el.scrollTop=240;return el.scrollTop});
+  assert.ok(offset>0);
+  await tree.locator('.execution-task-link').filter({hasText:'Review 0'}).waitFor({state:'attached'});
+  assert.equal((await all.boundingBox()).y,before.y);
+  await all.click();
+  const directory=desktop.locator('.session-directory');
+  const input=directory.locator('input');
+  await input.fill('定位加载瓶颈');
+  await directory.getByRole('option').filter({hasText:'定位加载瓶颈'}).waitFor();
+  await input.fill('Inspect fixture marker');
+  await directory.getByRole('option').filter({hasText:'修复首屏加载'}).waitFor();
+  await input.press('Enter');
+  await desktop.locator('.session-page .session-back').first().click();
+  await desktop.waitForFunction(el=>document.activeElement===el,await all.elementHandle());
+  await all.click();
+  await input.fill('验证加载速度');
+  await directory.getByRole('option').filter({hasText:'竞赛 · 协作 / B'}).waitFor();
+  await input.press('Escape');
+  await directory.waitFor({state:'hidden'});
+  assert.equal(await tree.evaluate(el=>el.scrollTop),offset);
+  console.log('PASS scrollable card with fixed directory, search within a collapsed team and a decided race, focus return');
+}
+
 async function check() {
   console.log('Screenshots',dir);
   await connect();
+  await mixedSessions();
   const card = await start(4,'PDF','修复 PDF 导出中文字体丢失');
   const round = card(desktop);
   const bar = round.locator('.race-bar');
@@ -150,13 +251,13 @@ async function check() {
   await phone.locator('.session-page h1 .race-entry-label').filter({hasText:'B'}).waitFor();
   assert.match(await phone.locator('.session-page h1').innerText(),/PDF/);
   await phone.locator('.session-page .race-choose').filter({hasText:'采用 B'}).tap();
-  await round.locator('.race-history').waitFor();
+  const decided=round.locator('.race-round[data-decided]');
+  await decided.locator('.race-result').filter({hasText:'B'}).waitFor();
   await phone.locator('.session-page .session-back').first().tap();
   await phone.emulateMedia({reducedMotion:'no-preference'});
-  await round.locator('.race-history > summary').click();
-  assert.equal(await round.locator('.race-history .execution-task-link').count(),0);
-  await round.locator('.race-history details summary').click();
-  await round.locator('.race-history .execution-task-link').first().click();
+  assert.equal(await decided.locator('.execution-task-link').count(),0);
+  await decided.locator('.race-bar').click();
+  await decided.locator('.execution-task-link').first().click();
   await desktop.locator('.session-page').waitFor();
   assert.equal(await desktop.locator('.session-page :is(.race-choose,.session-compose-wrap)').count(),0);
   await desktop.locator('.session-page .session-back').first().click();
