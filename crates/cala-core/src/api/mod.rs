@@ -26,7 +26,7 @@ mod events;
 mod feishu;
 mod model_providers;
 mod subscriptions;
-pub(crate) use model_providers::UsageSnapshot;
+pub(crate) use model_providers::UsageCache;
 mod orchestrations;
 mod pair_code;
 mod pairing;

@@ -336,10 +336,17 @@ with tempfile.TemporaryDirectory(prefix='cala-test-') as tmp:
         project = request('/v1/projects', {'name':'Tools','space_id':sid})
         topic = request('/v1/topics', {'project_id':project['id'],'title':'Build'})
         assert Path(project['workdir']).is_dir()
+        catalog = '/v1/workspace/connections'
+        assert not request(catalog)['feishu']
+        profile = data/'feishu-account.json'
+        profile.write_text('{}')
+        assert [row['id'] for row in request(catalog)['feishu']]==['default']
+        profile.unlink()
         binding = '/v1/connectors/feishu/bindings'
         request(binding, {'kind':'base','space_id':sid,'target':'testBase'})
         request(binding, {'kind':'chat','project_id':project['id'],'target':'oc_space'})
         account = request('/v1/connectors/feishu/accounts', {'name':'Studio Bot'})
+        assert [row['id'] for row in request(catalog)['feishu']]==[account['id']]
         request('/v1/spaces/'+sid, {'name':'工作','feishu_account':account['id']}, method='PATCH')
         assert not request(binding+'?account=default')['bindings']
         assert not request(binding+'?account='+account['id'])['bindings']

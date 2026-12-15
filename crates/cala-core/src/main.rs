@@ -42,7 +42,7 @@ pub struct App {
     slack: connectors::slack::Worker,
     feishu: connectors::feishu::Worker,
     data: PathBuf,
-    provider_usage: tokio::sync::Mutex<Option<api::UsageSnapshot>>,
+    provider_usage: std::sync::Mutex<api::UsageCache>,
     agent_installs: std::sync::Mutex<std::collections::HashMap<String, serde_json::Value>>,
     subscription_logins: std::sync::Mutex<std::collections::HashMap<String, tokio::process::Child>>,
     token: String,
@@ -97,11 +97,7 @@ async fn main() -> Result<()> {
         {
             continue;
         }
-        if connectors::feishu::Worker::directory(&app.data, &account)
-            .join("feishu-account.json")
-            .exists()
-            || (account == "default" && std::env::var_os("CALA_FEISHU_WORKER").is_some())
-        {
+        if connectors::feishu::Worker::configured(&app.data, &account) {
             app.feishu.start(&app.data, &app.token, &account)?;
         }
     }

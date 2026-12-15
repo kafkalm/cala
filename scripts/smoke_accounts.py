@@ -29,7 +29,7 @@ def check(root):
     agy = root/'agy'
     calls = root/'agy-calls'
     sample = root/'agy-usage.json'
-    agy.write_text('#!/bin/sh\n[ "$#" = 2 ] && [ "$1" = usage ] && [ "$2" = --json ] || exit 1\necho query >> "$0-calls"\ncat "$0-usage.json"\n')
+    agy.write_text('#!/bin/sh\nif [ "$1 $2" = "login --status" ]; then echo "Signed in as test@example.com (Google OAuth)"; exit 0; fi\n[ "$#" = 2 ] && [ "$1" = usage ] && [ "$2" = --json ] || exit 1\necho query >> "$0-calls"\ncat "$0-usage.json"\n')
     agy.chmod(0o755)
     core.env['CALA_AGY_BIN'] = str(agy)
     sample.write_text(json.dumps({'status':'SUCCESS','command':{'name':'usage','data':{'groups':[
@@ -71,6 +71,11 @@ def check(root):
             assert len(meter['windows'])==1 and meter['windows'][0]['used_percent']==i
             assert meter['windows'][0]['resets_at_ms']==1800000000000
         agy_meter=quota['native-agy']
+        assert agy_meter['email']=='test@example.com'
+        assert api('/v1/providers/usage?source=native-agy')['providers']==[p for p in reports[0]['providers'] if p['id']=='native-agy']
+        chatgpt=api('/v1/providers/usage?settings=true&source=chatgpt')['providers']
+        assert {p['id'] for p in chatgpt}=={'native-codex',*('account-'+id for id in accounts)}
+        assert not api('/v1/providers/usage?settings=true&source=native-agy')['providers']
         assert agy_meter['status']=='available' and agy_meter['observed_at_ms']>0
         assert [(w['id'],w['window_minutes'],w['used_percent'],w['resets_at_ms']) for w in agy_meter['windows']]==[
             ('daily',300,0,1796083200000),('weekly',10080,75,None)]

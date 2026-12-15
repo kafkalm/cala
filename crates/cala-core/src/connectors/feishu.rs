@@ -158,6 +158,12 @@ impl Worker {
         }
         Ok(())
     }
+    pub fn configured(data: &std::path::Path, account: &str) -> bool {
+        Self::directory(data, account)
+            .join("feishu-account.json")
+            .exists()
+            || (account == "default" && std::env::var_os("CALA_FEISHU_WORKER").is_some())
+    }
     pub fn directory(data: &std::path::Path, account: &str) -> std::path::PathBuf {
         if account == "default" {
             data.to_owned()
