@@ -129,6 +129,8 @@ const operations={
     topic:body=>['/v1/topics','POST',body],
     task:body=>['/v1/tasks','POST',body],
     sessionChanges:({id,path})=>['/v1/tasks/'+segment(id)+'/changes'+(path?'?path='+encodeURIComponent(path):'')],
+    projectSkills:({id,...query})=>['/v1/projects/'+segment(id)+'/skills?'+new URLSearchParams(query)],
+    projectFiles:({id,...query})=>['/v1/projects/'+segment(id)+'/files?'+new URLSearchParams(query)],
     sessionSkills:({id})=>['/v1/tasks/'+segment(id)+'/skills'],
     sessionPrediction:({id,turn})=>['/v1/tasks/'+segment(id)+'/session/prediction','POST',{turn}],
     sessionFiles:({id,...query})=>['/v1/tasks/'+segment(id)+'/files?'+new URLSearchParams(query)],

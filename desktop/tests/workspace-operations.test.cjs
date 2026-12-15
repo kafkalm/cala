@@ -53,3 +53,13 @@ test('renaming and cancelling subscription login target the selected device and 
  assert.equal(calls[1].method,'DELETE');
  assert.ok(calls[1].url.endsWith('/hosts/mini/subscriptions/claude/accounts/work/login'));
 });
+
+test('topic suggestions use the selected project and executor before a task exists',async()=>{
+ const {run,calls}=bridge();
+ const project={id:'project',hostId:'mini'};
+ await run('projectSkills',{...project,agent:'agy',provider_id:'native-agy'});
+ await run('projectFiles',{...project,search:'notes a'});
+ assert.ok(calls[0].url.endsWith('/hosts/mini/projects/project/skills?agent=agy&provider_id=native-agy'));
+ assert.ok(calls[1].url.endsWith('/hosts/mini/projects/project/files?search=notes+a'));
+ assert.ok(calls.every(call=>!call.body));
+});

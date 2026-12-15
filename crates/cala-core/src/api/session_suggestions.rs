@@ -29,12 +29,58 @@ pub(super) async fn skills(State(app): State<Arc<App>>, Path(task): Path<String>
         &session.account,
     );
     let (root, _, guard) = app.task_directory(&task).await?;
+    discover(root, guard, &session.agent, env).await
+}
+
+#[derive(Deserialize)]
+pub(super) struct ProjectSkills {
+    agent: String,
+    provider_id: Option<String>,
+}
+
+pub(super) async fn project_skills(
+    State(app): State<Arc<App>>,
+    Path(project): Path<String>,
+    Query(input): Query<ProjectSkills>,
+) -> ApiResult {
+    let root = app.project_directory(&project).await?;
+    let mut env = Vec::new();
+    if let Some((source, account)) = input
+        .provider_id
+        .as_deref()
+        .and_then(crate::subscriptions::pinned)
+        .filter(|(source, _)| source.native.name() == input.agent)
+    {
+        let exists: bool = app
+            .db
+            .0
+            .lock()
+            .unwrap()
+            .query_row(
+                "SELECT EXISTS(SELECT 1 FROM subscription_accounts WHERE id=?)",
+                [account],
+                |r| r.get(0),
+            )
+            .map_err(anyhow::Error::from)?;
+        if exists {
+            env = (source.env)(&app, account);
+        }
+    }
+    discover(root, None, &input.agent, env).await
+}
+
+async fn discover(
+    root: PathBuf,
+    guard: Option<tokio::sync::OwnedMutexGuard<u64>>,
+    agent: &str,
+    env: Vec<(String, String)>,
+) -> ApiResult {
     let mut dirs = vec![root.join(".agents/skills")];
     let home = std::env::home_dir();
     if let Some(home) = &home {
         dirs.push(home.join(".agents/skills"));
     }
-    let profile = match session.agent.as_str() {
+    let profile = match agent {
         "codex" => Some(("CODEX_HOME", ".codex")),
         "claude" => Some(("CLAUDE_CONFIG_DIR", ".claude")),
         "opencode" => Some(("OPENCODE_CONFIG_DIR", ".config/opencode")),
@@ -44,7 +90,7 @@ pub(super) async fn skills(State(app): State<Arc<App>>, Path(task): Path<String>
     if let Some((key, folder)) = profile {
         dirs.insert(
             1,
-            root.join(match session.agent.as_str() {
+            root.join(match agent {
                 "opencode" => ".opencode",
                 "pi" => ".pi",
                 _ => folder,
@@ -59,7 +105,7 @@ pub(super) async fn skills(State(app): State<Arc<App>>, Path(task): Path<String>
             .or_else(|| home.map(|path| path.join(folder)))
         {
             dirs.push(base.join("skills"));
-            if session.agent == "codex" {
+            if agent == "codex" {
                 dirs.push(base.join("skills/.system"));
             }
         }

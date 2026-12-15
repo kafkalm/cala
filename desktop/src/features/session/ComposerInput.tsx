@@ -6,15 +6,21 @@ import {frontmatter} from './frontmatter';
 import {continuation,insertChoice,skillChoices,tokenAt,type Choice} from './completion';
 import type {WorkspaceApi} from '../topics/AgentPicker';
 
+type ProjectContext={id:string;hostId:string;providerId?:string};
 type Props={
-  composer:React.RefObject<HTMLTextAreaElement|null>;api:WorkspaceApi;taskId:string;agent:string;
-  turn?:string;draft:string;setDraft:(value:string)=>void;send:()=>void;compact?:boolean;
-  disabled:boolean;label:string;paste:React.ClipboardEventHandler<HTMLTextAreaElement>;
-};
+  composer:React.RefObject<HTMLTextAreaElement|null>;api:WorkspaceApi;agent:string;
+  draft:string;setDraft:(value:string)=>void;compact?:boolean;
+  disabled:boolean;label:string;placeholder?:string;paste:React.ClipboardEventHandler<HTMLTextAreaElement>;
+}&(
+  | {taskId:string;turn?:string;send:()=>void;project?:never}
+  | {project:ProjectContext;taskId?:never;turn?:never;send?:never}
+);
 type Files={entries:{path:string;directory:boolean}[];cursor?:string};
 
-async function readSkills(api:WorkspaceApi,id:string){
-  const {headers}=await api<{headers:string[]}>('sessionSkills',{id});
+async function readSkills(api:WorkspaceApi,id:string,agent:string,project?:ProjectContext){
+  const {headers}=await api<{headers:string[]}>(project?'projectSkills':'sessionSkills',project
+    ?{id,hostId:project.hostId,agent,...(project.providerId?{provider_id:project.providerId}:{})}
+    :{id});
   const found=new Map<string,{name:string;detail:string}>();
   for(const header of headers){
     const fields=frontmatter(header)?.fields;
@@ -25,12 +31,16 @@ async function readSkills(api:WorkspaceApi,id:string){
   return [...found.values()];
 }
 
-function useChoices(api:WorkspaceApi,id:string,agent:string,token:ReturnType<typeof tokenAt>){
+function useChoices(api:WorkspaceApi,id:string,agent:string,token:ReturnType<typeof tokenAt>,project?:ProjectContext){
   const call=useRef(api);call.current=api;
   const [reload,retry]=React.useReducer(n=>n+1,0);
   const [error,setError]=useState(false);
   const [skills,setSkills]=useState<Awaited<ReturnType<typeof readSkills>>>();
   const loadedAt=useRef(0);
+  useLayoutEffect(()=>{
+    loadedAt.current=0;
+    setSkills(undefined);
+  },[id,agent,project?.hostId,project?.providerId]);
   const [files,setFiles]=useState<Choice[]>();
   const query=token?.query||'';
   const file=token?.mark==='@';
@@ -38,24 +48,26 @@ function useChoices(api:WorkspaceApi,id:string,agent:string,token:ReturnType<typ
   useLayoutEffect(()=>{
     setError(false);
     setFiles(undefined);
-    if(!lookup)return;
+    if(!lookup||!id)return;
     let stale=false;
     const request=call.current;
     if(lookup==='skills'){
       if(Date.now()-loadedAt.current<30000)return;
-      readSkills(request,id).then(rows=>{
+      readSkills(request,id,agent,project).then(rows=>{
         if(!stale){loadedAt.current=Date.now();setSkills(rows)}
       }).catch(()=>{if(!stale)setError(true)});
       return ()=>{stale=true};
     }
     const q=lookup.slice(1).replace(/^"/,'');
+    const filesOp=project?'projectFiles':'sessionFiles';
+    const target=project?{id,hostId:project.hostId}:{id};
     const timer=setTimeout(async()=>{
       let cursor:string|undefined;
       try{
         const rows:Choice[]=[];
         const search=q&&!q.endsWith('/')?{mode:'name',q}:{path:q.replace(/\/$/,'')};
         do{
-          const page:Files=await request('sessionFiles',cursor?{id,cursor}:{id,...search});
+          const page:Files=await request(filesOp,{...target,...(cursor?{cursor}:search)});
           cursor=page.cursor;
           if(stale)return;
           for(const {path,directory} of page.entries){
@@ -67,15 +79,15 @@ function useChoices(api:WorkspaceApi,id:string,agent:string,token:ReturnType<typ
         }while(cursor&&rows.length<200);
         if(!rows.length)setFiles([]);
       }catch{if(!stale)setError(true)}
-      finally{if(cursor)void request('sessionFiles',{id,cursor,cancel:true}).catch(()=>{})}
+      finally{if(cursor)void request(filesOp,{...target,cursor,cancel:true}).catch(()=>{})}
     },q?120:0);
     return ()=>{stale=true;clearTimeout(timer)};
-  },[id,agent,lookup,reload]);
+  },[id,agent,project?.hostId,project?.providerId,lookup,reload]);
   const choices=useMemo(()=>file?files:skills&&token?skillChoices(skills,query,agent):undefined,[files,skills,query,agent,!!token,file]);
   return {choices,error,retry};
 }
 
-export function SessionInput({composer,api,taskId,agent,turn,draft,setDraft,send,compact,disabled,label,paste}:Props){
+export function ComposerInput({composer,api,taskId,project,agent,turn,draft,setDraft,send,compact,disabled,label,placeholder,paste}:Props){
   const id=useId(),list=useRef<HTMLDivElement>(null);
   const [caret,setCaret]=useState(-1),[dismissed,dismiss]=useState(false),[composing,compose]=useState(false);
   const compositionEnd=useRef(-Infinity),nextCaret=useRef<number|null>(null);
@@ -90,10 +102,10 @@ export function SessionInput({composer,api,taskId,agent,turn,draft,setDraft,send
     }).catch(()=>{}); // Suggestions never interrupt sending.
     return ()=>{stale=true};
   },[taskId,turn]);
-  const active=!dismissed&&!composing&&caret>=0;
+  const active=!disabled&&!dismissed&&!composing&&caret>=0&&!!(project?project.id:taskId);
   const token=active?tokenAt(draft,caret):undefined;
   const ghost=active&&!token&&caret===draft.length&&prediction&&prediction.turn===turn?continuation(draft,prediction.text):'';
-  const {choices,error,retry}=useChoices(api,taskId,agent,token);
+  const {choices,error,retry}=useChoices(api,project?project.id:taskId,agent,token,project);
   const current=error?undefined:choices?.[selected];
   const [limit,setLimit]=useState(40);
   useLayoutEffect(()=>{
@@ -117,32 +129,9 @@ export function SessionInput({composer,api,taskId,agent,turn,draft,setDraft,send
     setDraft(result.value);setCaret(result.caret);select(0);
     dismiss(!choice?.directory);
   }
-  return <>
-    {token&&<Popover.Root open modal={false}>
-      <Popover.Portal container={composer.current?.closest<HTMLElement>('.workspace-app')}>
-        <Popover.Positioner anchor={composer.current?.form} className="compose-positioner" side="top" align="start" sideOffset={8}>
-          <Popover.Popup initialFocus={false} finalFocus={false} className="compose-suggestions" data-compact={compact} id={id} role="listbox" ref={list} aria-label={label}
-            onMouseDown={e=>e.preventDefault()}
-            onScroll={e=>{const el=e.currentTarget;if(el.scrollTop+el.clientHeight>=el.scrollHeight-80&&choices&&choices.length>limit)setLimit(limit+40)}}>
-            {error?<button type="button" tabIndex={-1} onClick={retry}>{uiText('retry')}</button>:
-              !choices?<span role="status"><LoaderCircle size={15}/>{uiText('loading')}</span>:
-              !choices.length?<span role="status">{uiText('noResults')}</span>:
-              choices.slice(0,limit).map((item,i)=>{
-                const Icon=token.mark!=='@'?Sparkles:item.directory?Folder:FileText;
-                return <button type="button" key={item.insert} id={id+'-'+i} role="option" aria-selected={i===selected} tabIndex={-1}
-                  title={[item.name,item.detail].filter(Boolean).join(' · ')}
-                  onMouseMove={()=>select(i)} onClick={()=>accept(item)}>
-                  <Icon size={16}/><b>{token.mark==='@'?'':token.mark}{item.name}</b>
-                  {item.detail&&<small>{item.detail}</small>}{i===selected&&<CornerDownLeft size={14}/>}
-                </button>
-              })}
-          </Popover.Popup>
-        </Popover.Positioner>
-      </Popover.Portal>
-    </Popover.Root>}
-    <div className="compose-field">
-      <textarea ref={composer} disabled={disabled} rows={compact?1:2} aria-label={label} placeholder={label} value={draft}
-        aria-autocomplete="both" aria-describedby={ghost?id+'-next':undefined} aria-controls={token?id:undefined} aria-activedescendant={token&&current?id+'-'+selected:undefined}
+  const field=<textarea ref={composer} disabled={disabled} rows={project?undefined:compact?1:2} className={project?'topic-intent':undefined} required={!!project}
+        aria-label={label} placeholder={placeholder??label} value={draft}
+        aria-autocomplete={project?'list':'both'} aria-describedby={ghost?id+'-next':undefined} aria-controls={token?id:undefined} aria-activedescendant={token&&current?id+'-'+selected:undefined}
         onFocus={e=>{position(e.currentTarget);dismiss(false)}} onBlur={()=>setCaret(-1)}
         onSelect={e=>position(e.currentTarget)} onPaste={paste}
         onCompositionStart={()=>compose(true)} onCompositionEnd={e=>{compositionEnd.current=e.timeStamp;compose(false);position(e.currentTarget)}}
@@ -163,11 +152,36 @@ export function SessionInput({composer,api,taskId,agent,turn,draft,setDraft,send
           if(plain&&((token&&current&&(e.key==='Enter'||e.key==='Tab'))||(ghost&&e.key==='Tab'))){
             e.preventDefault();if(!e.repeat)accept(token?current:undefined);return;
           }
-          if(e.key==='Enter'&&!e.shiftKey){e.preventDefault();if(!e.repeat&&!(token&&!choices&&!error))send()}
-        }}/>
+          if(send&&e.key==='Enter'&&!e.shiftKey){e.preventDefault();if(!e.repeat&&!(token&&!choices&&!error))send()}
+        }}/>;
+  return <>
+    {token&&<Popover.Root open modal={false}>
+      <Popover.Portal container={composer.current?.closest<HTMLElement>('.workspace-app')}>
+        <Popover.Positioner anchor={project?composer.current?.closest<HTMLElement>('.topic-compose-field'):composer.current?.form} className="compose-positioner" side="top" align="start" sideOffset={8}>
+          <Popover.Popup initialFocus={false} finalFocus={false} className="compose-suggestions" data-compact={project?!!composer.current?.closest('[data-mobile=true]'):compact} id={id} role="listbox" ref={list} aria-label={label}
+            onMouseDown={e=>e.preventDefault()}
+            onScroll={e=>{const el=e.currentTarget;if(el.scrollTop+el.clientHeight>=el.scrollHeight-80&&choices&&choices.length>limit)setLimit(limit+40)}}>
+            {error?<button type="button" tabIndex={-1} onClick={retry}>{uiText('retry')}</button>:
+              !choices?<span role="status"><LoaderCircle size={15}/>{uiText('loading')}</span>:
+              !choices.length?<span role="status">{uiText('noResults')}</span>:
+              choices.slice(0,limit).map((item,i)=>{
+                const Icon=token.mark!=='@'?Sparkles:item.directory?Folder:FileText;
+                return <button type="button" key={item.insert} id={id+'-'+i} role="option" aria-selected={i===selected} tabIndex={-1}
+                  title={[item.name,item.detail].filter(Boolean).join(' · ')}
+                  onMouseMove={()=>select(i)} onClick={()=>accept(item)}>
+                  <Icon size={16}/><b>{token.mark==='@'?'':token.mark}{item.name}</b>
+                  {item.detail&&<small>{item.detail}</small>}{i===selected&&<CornerDownLeft size={14}/>}
+                </button>
+              })}
+          </Popover.Popup>
+        </Popover.Positioner>
+      </Popover.Portal>
+    </Popover.Root>}
+    {project?field:<div className="compose-field">
+      {field}
       {ghost&&<div className="compose-ghost">
         <span aria-hidden="true">{draft}</span><span id={id+'-next'} className="compose-tail" onMouseDown={e=>e.preventDefault()} onClick={()=>accept()}>{ghost}<kbd>{compact?'↹':'Tab'}</kbd></span>
       </div>}
-    </div>
+    </div>}
   </>
 }
