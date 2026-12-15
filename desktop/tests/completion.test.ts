@@ -1,0 +1,27 @@
+import assert from 'node:assert/strict';
+import {test} from 'node:test';
+import {tokenAt,continuation,insertChoice,skillChoices} from '../src/features/session/completion.ts';
+
+test('recognize a token at the caret without capturing email, URLs or path separators',()=>{
+  for(const value of ['https://example.org/docs','a@b','src/lib','a$b','@foo bar','你好，普通文本'])
+    assert.equal(tokenAt(value,value.length),undefined);
+  assert.equal(tokenAt('/hello',3),undefined);
+  assert.equal(tokenAt('请用$ui',5)?.query,'ui');
+  assert.equal(tokenAt('@"docs and files/',17)?.query,'"docs and files/');
+  assert.equal(tokenAt('hello\n/审查',9)?.query,'审查');
+});
+
+test('rank names before descriptions and insert an agent-specific skill reference without altering adjacent text',()=>{
+  const candidates=[{name:'api',detail:'Review'},{name:'review-diff',detail:''},{name:'review',detail:'Diff'}];
+  const rows=skillChoices(candidates,'Review','codex');
+  assert.deepEqual(rows.map(r=>r.insert),['$review','$review-diff','$api']);
+  assert.equal(skillChoices(candidates,'review','claude')[0].insert,'/review');
+  assert.deepEqual(insertChoice('请 /rev 文件',tokenAt('请 /rev 文件',6)!,rows[0]),{value:'请 $review 文件',caret:9});
+  assert.deepEqual(insertChoice('@d',tokenAt('@d',2)!,{name:'docs',detail:'',insert:'@docs/',directory:true}),{value:'@docs/',caret:6});
+});
+
+test('ghost text never replaces input or offers an unrelated sentence',()=>{
+  assert.equal(continuation('帮我','帮我检查一下'),'检查一下');
+  assert.equal(continuation('please','Please review'),' review');
+  for(const draft of ['',' ','试试','帮我检查','帮我检查一下'])assert.equal(continuation(draft,'帮我检查'),'');
+});

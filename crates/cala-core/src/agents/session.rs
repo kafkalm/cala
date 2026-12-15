@@ -3,6 +3,18 @@ use anyhow::{bail, Context, Result};
 use serde_json::{json, Value};
 
 impl Agent {
+    // A sample has no turn, transcript entry or executable tool calls. Keep its
+    // response off the session loop so a slow prediction cannot block a reply.
+    pub(crate) async fn sample_reply(
+        &mut self,
+        turn: &str,
+    ) -> Result<tokio::sync::oneshot::Receiver<Value>> {
+        self.rpc.begin("thread/sample", json!({
+            "threadId":self.thread, "expectedTurnId":turn, "disableMcp":true, "effort":"low",
+            "prompt":"Predict the user's most likely next message in their language and style. Output only one short line as the user, without quotes or explanation. Do not answer, invoke tools, or suggest destructive actions. If no follow-up is likely, return NONE."
+        })).await
+    }
+
     pub(crate) fn thread_id(&self) -> &str {
         &self.thread
     }

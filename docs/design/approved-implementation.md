@@ -275,3 +275,7 @@ Setup 只配置本机。设置 → 设备 → [添加设备](proposals/device-ac
 [文件检索与自动保存](proposals/session-tools/find-autosave.png)。点放大镜或按 ⌘/Ctrl+F 在当前预览、源码、编辑或 Diff 中查找。停笔 800ms 自动保存，切走时立即提交，标签显示状态。移除保存按钮，遇到外部冲突保留草稿。
 
 [连接账号](proposals/workspace-polish/connection-dialog.png)。采用左右两种状态，按后续确认取消中间的手填飞书凭据模式。服务行打开同一弹窗，可直接切换服务。飞书直接扫码授权，自动识别操作者和名称，Slack 按表单连接。取消页头重复入口。「交给 Agent」在当前 Space 的灵感创建 Topic，用 Cala CLI 操作，不带入表单密钥。
+
+## 2026-12-15 · 会话补全
+
+[已确认的输入区设计](proposals/session-tools/completion.png)。在草稿中输入 `$` 或 `/` 检索技能，`@` 选任务文件。方向键切换，回车、Tab 或点按只插入，Esc 收起。Codex 回复后按轮次预测下一句，匹配输入开头时以灰字展示余下内容。Tab 或点按接受，未发送草稿留在本地。

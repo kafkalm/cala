@@ -42,6 +42,7 @@ mod radar;
 mod receipts;
 mod session_changes;
 mod session_files;
+mod session_suggestions;
 mod slack_bindings;
 pub(crate) mod tasks;
 mod workspace;
@@ -202,6 +203,8 @@ pub fn router(app: Arc<App>) -> Router {
             get(orchestrations::assignment),
         )
         .route("/v1/tasks/{id}/changes", get(session_changes::changes))
+        .route("/v1/tasks/{id}/skills", get(session_suggestions::skills))
+        .route("/v1/tasks/{id}/session/prediction", post(session_suggestions::prediction))
         .route("/v1/tasks/{id}/files", get(session_files::files))
         .route(
             "/v1/tasks/{id}/file",

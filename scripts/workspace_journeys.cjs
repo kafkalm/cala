@@ -3,6 +3,7 @@ const labels=require('../desktop/src/i18n/locales/zh-CN.json');
 const assert=require('node:assert/strict');
 const {execFileSync}=require('node:child_process');
 const path=require('node:path');
+const fs=require('node:fs');
 
 // Drop exactly one transport request. All successful operations still hit the real Core.
 async function interrupt(p,electron,mobile,pathPart,bodyText='',method=''){
@@ -625,6 +626,30 @@ module.exports=async function journeys({win,phone,space,project,api,dir,electron
    await session.locator('.chat-run').click();
    assert.equal(execFileSync('sqlite3',[db,"SELECT COUNT(*) FROM tasks WHERE topic_id='"+topic.id+"'"]).toString().trim(),'1');
    await session.locator('.session-transcript').getByText('Fixture completed',{exact:true}).first().waitFor();
+   const taskKey=execFileSync('sqlite3',[db,"SELECT id FROM tasks WHERE topic_id='"+topic.id+"'"]).toString().trim();
+   const {root}=await api('/v1/tasks/'+taskKey+'/files?path=');
+   const skill=path.join(root.path,'.agents','skills','cala-review');
+   fs.mkdirSync(skill,{recursive:true});
+   fs.writeFileSync(path.join(skill,'SKILL.md'),'---\nname: cala-review\ndescription: >-\n  Review changes\n---\nCheck the diff.');
+   fs.writeFileSync(path.join(root.path,'cala-notes.md'),'Notes');
+   const suggestion=p.locator('.compose-suggestions [role=option]').first();
+   await composer.fill('$cala-review');
+   await suggestion.waitFor();
+   await composer.press('Escape');
+   await suggestion.waitFor({state:'hidden'});
+   await composer.fill('/cala-review');
+   await suggestion.waitFor();
+   if(mobile)await suggestion.tap();else await composer.press('Enter');
+   assert.equal(await composer.inputValue(),'$cala-review ');
+   await composer.fill('Read @cala-notes');
+   await suggestion.waitFor();
+   await composer.press('Tab');
+   assert.equal(await composer.inputValue(),'Read @cala-notes.md ');
+   await composer.fill('帮我检查');
+   const ghost=session.locator('.compose-tail');
+   await ghost.waitFor();
+   if(mobile)await ghost.tap();else await composer.press('Tab');
+   assert.equal(await composer.inputValue(),'帮我检查这次提交的改动');
    await composer.fill('multi');
    const buttonColors=el=>[getComputedStyle(el).color,getComputedStyle(el).backgroundColor];
    const sendColors=mobile?await session.locator('.chat-send').evaluate(buttonColors):null;

@@ -161,6 +161,12 @@ On Core restart, running tasks automatically open a new turn in their saved agen
 
 Tasks waiting for approval or ordinary blocking user input keep the same pending Cala request IDs and remain idle until answered via the usual respond endpoint. With several requests, the last answer releases the task. Cancel or stop ends the suspended task. A restarted CLI cannot receive an RPC addressed to the old process: the new turn gets the original question or approval scope and the human decision as context. New tool calls use the normal approval policy. A response already being written at the moment of a crash has uncertain delivery and expires. If no pending requests remain in that ambiguous wait, the task is interrupted for manual review.
 
+## Session input suggestions
+
+The shared composer asks the task executor for `GET /v1/tasks/{id}/skills` on `$` or `/`. The `headers` array contains the YAML blocks of local SKILL.md files in project and user skill directories, in that order. The client uses its existing Markdown metadata parser, filters locally, and keeps the list for 30 seconds. `@` reuses the task file listing and name search. Choosing a suggestion inserts a text reference in the draft.
+
+For a visible completed Codex session, `POST /v1/tasks/{id}/session/prediction` takes only `{"turn":"…"}`. The executor shares a single `thread/sample` response for the latest completed live turn. Returns `{"text":"…"}` or `{"text":null}` when unavailable. This can consume model quota. The request uses the existing conversation and a fixed prediction prompt. Draft matching happens on the client. Accepting a suggestion does not submit a turn.
+
 ## Session configuration
 
 The composer reads two endpoints on the **execution host**.
