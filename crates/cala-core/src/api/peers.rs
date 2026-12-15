@@ -214,7 +214,7 @@ pub(super) fn supported(method: &Method, path: &str) -> bool {
                 | ["projects", _, "orchestrator" | "card-extensions"]
                 | ["topics", _, "card-extensions", "pin"]
                 | ["tasks", _, "session", "config"]
-                | ["agents", _, "defaults" | "executable"]
+                | ["agents", _, "defaults" | "executable" | "launch"]
                 | ["providers", "chatgpt", "policy"]
                 | ["providers", "chatgpt", "accounts", "order"]
                 | ["subscriptions", _, "policy"]

@@ -408,15 +408,34 @@ print(json.dumps({'jsonrpc': '2.0', 'id': request['id'], 'result': {'tools': [{'
         print('PASS: live agent switch, approval expiry, portable history, native Codex history injection, restart and idempotency')
         for agent in request('/v1/agents')['agents']:
             modes=agent['capabilities']['permission_modes']
+            if agent['id']=='agy':assert modes==['ask_for_approval','approve_for_me','full_access']
             assert agent['defaults']['permission_mode']==('full_access' if agent['id']=='pi' else 'ask_for_approval')
             for mode in ('ask_for_approval','approve_for_me','full_access'):
-                payload=dict(topic_id=topic_id,title='permission fixture',prompt='hello',agent=agent['id'],permission_mode=mode)
+                payload=dict(topic_id=topic_id,title='permission fixture',prompt='fixture-mode-'+mode if agent['id']=='agy' else 'hello',agent=agent['id'],permission_mode=mode)
                 if mode not in modes:
                     request('/v1/tasks',payload,status=400)
                     continue
                 task=request('/v1/tasks',payload)
                 request('/v1/tasks/'+task['id']+'/run',{})
                 assert wait(task['id'])['session']['effective_config']['permission_mode']==mode
+        launch='/v1/agents/agy/launch'
+        opts=dict(arguments="--test-flag 'two words' $HOME",environment={'TEST_LAUNCH_VALUE':'test private value'},permission_mode='approve_for_me')
+        result=request(launch,opts,method='PUT')
+        assert result['environment']==['TEST_LAUNCH_VALUE'] and 'test private value' not in str(result)
+        for invalid in (dict(arguments="'"),dict(arguments='--dangerously-skip-permissions'),dict(permission_mode='unknown'),dict(environment={'bad key':'x'})):
+            request(launch,{**opts,**invalid},method='PUT',status=400)
+        opts['environment']['TEST_LAUNCH_VALUE']=None
+        assert request(launch,opts,method='PUT')==result
+        assert next(a for a in request('/v1/agents')['agents'] if a['id']=='agy')['defaults']['permission_mode']=='approve_for_me'
+        assert next(a for a in request('/v1/agents/installations')['agents'] if a['id']=='agy')['launch']==result
+        for override in ({},{'permission_mode':'ask_for_approval'}):
+            mode=override.get('permission_mode','approve_for_me')
+            task=request('/v1/tasks',dict(topic_id=topic_id,title='launch',prompt='fixture-mode-'+mode,agent='agy',**override))
+            assert task['permission_mode']==mode
+            request('/v1/tasks/'+task['id']+'/run',{})
+            assert wait(task['id'])['session']['effective_config']['permission_mode']==mode
+        request(launch,dict(arguments='',environment={},permission_mode='ask_for_approval'),method='PUT')
+        print('PASS: launch arguments, masked environment, inherited and explicit AGY approvals')
         route='/v1/agents/pi/defaults'
         assert request(route)['selection'] is None
         request(route,{'provider_id':'native-codex'},method='PUT',status=400)

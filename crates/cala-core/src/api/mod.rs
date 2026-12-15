@@ -273,6 +273,7 @@ pub fn router(app: Arc<App>) -> Router {
         .route("/v1/agents/{id}/versions", get(agent_install::versions))
         .route("/v1/agents/{id}/update", post(agent_install::update))
         .route("/v1/agents/{id}/install/log", get(agent_install::logs))
+        .route("/v1/agents/{id}/launch", put(agent_install::launch))
         .route("/v1/agents/{id}/executable", put(agent_install::configure))
         .route(
             "/v1/agents/{id}/defaults",

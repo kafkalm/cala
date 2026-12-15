@@ -1,5 +1,5 @@
 use super::*;
-use crate::agents::{install, probes::Probe, AgentKind};
+use crate::agents::{install, launch, probes::Probe, AgentKind};
 #[derive(Deserialize)]
 pub(super) struct ListOptions {
     #[serde(default)]
@@ -18,12 +18,15 @@ pub(super) async fn list(
         );
         return Ok(Json(json!({"agents":agents})));
     }
-    let rows = futures_util::future::try_join_all(
+    let mut rows = futures_util::future::try_join_all(
         AgentKind::ALL
             .into_iter()
             .map(|kind| installation(&app, kind, !options.refresh)),
     )
     .await?;
+    for (kind, row) in AgentKind::ALL.into_iter().zip(&mut rows) {
+        row["launch"] = launch::Settings::read(kind)?.view(kind);
+    }
     let db = app.db.0.lock().unwrap();
     let mut stmt = db
         .prepare("SELECT agent,provider_id,model,reasoning_effort FROM agent_defaults")
@@ -68,6 +71,9 @@ async fn installation(app: &App, kind: AgentKind, cached: bool) -> Result<Value>
             Ok(install::detect(app, kind).await)
         })
         .await
+}
+pub(super) async fn launch(Path(id): Path<String>, Json(body): Json<launch::Update>) -> ApiResult {
+    Ok(Json(body.save(AgentKind::parse(&id)?)?))
 }
 pub(super) async fn versions(
     State(app): State<Arc<App>>,
