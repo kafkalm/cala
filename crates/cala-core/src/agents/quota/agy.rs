@@ -1,16 +1,46 @@
 use super::*;
+use std::process::Stdio;
+use tokio::process::Command;
+
 pub(crate) async fn agy_quota() -> Result<Value> {
-    let output = tokio::process::Command::new(crate::agents::AgentKind::Agy.binary())
+    let binary = crate::agents::AgentKind::Agy.binary();
+    let mut usage = Command::new(&binary);
+    usage
         .args(["usage", "--json"])
-        .stdin(std::process::Stdio::null())
-        .stderr(std::process::Stdio::null())
-        .kill_on_drop(true)
-        .output()
-        .await?;
+        .stdin(Stdio::null())
+        .stderr(Stdio::null())
+        .kill_on_drop(true);
+    // Identity is optional. Older clients may only support the usage command.
+    let (output, email) = tokio::join!(usage.output(), login_email(&binary));
+    let output = output?;
     ensure!(output.status.success(), "Antigravity usage query failed");
     let body: Value = serde_json::from_slice(&output.stdout)?;
-    let windows = agy_windows(&body)?;
-    Ok(report("available", Some(now_ms()), windows))
+    let mut quota = report("available", Some(now_ms()), agy_windows(&body)?);
+    quota["email"] = json!(email);
+    Ok(quota)
+}
+
+async fn login_email(binary: &str) -> Option<String> {
+    let mut status = Command::new(binary);
+    status
+        .args(["login", "--status"])
+        .stdin(Stdio::null())
+        .stderr(Stdio::null())
+        .kill_on_drop(true);
+    let output = tokio::time::timeout(Duration::from_secs(3), status.output())
+        .await
+        .ok()?
+        .ok()?;
+    if !output.status.success() {
+        return None;
+    }
+    let text = std::str::from_utf8(&output.stdout).ok()?;
+    let email = text
+        .trim()
+        .strip_prefix("Signed in as ")?
+        .split_whitespace()
+        .next()?;
+    email.contains('@').then(|| email.to_owned())
 }
 
 pub(super) fn agy_windows(body: &Value) -> Result<Vec<Value>> {

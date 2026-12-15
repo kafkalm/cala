@@ -92,15 +92,20 @@ fn catalog(app: &App, agent: Option<&str>) -> Result<Vec<Value>, ApiError> {
 
 const USAGE_TTL: std::time::Duration = std::time::Duration::from_secs(10 * 60);
 
-pub(crate) struct UsageSnapshot {
-    refreshed: tokio::time::Instant,
+#[derive(Default)]
+pub(crate) struct UsageCache {
     catalog: Vec<Value>,
+    entries: std::collections::HashMap<String, Arc<tokio::sync::Mutex<Option<UsageSnapshot>>>>,
+}
+
+struct UsageSnapshot {
+    refreshed: tokio::time::Instant,
     report: Value,
 }
 
 impl UsageSnapshot {
-    fn is_fresh(&self, catalog: &[Value]) -> bool {
-        self.refreshed.elapsed() < USAGE_TTL && self.catalog == catalog
+    fn is_fresh(&self) -> bool {
+        self.refreshed.elapsed() < USAGE_TTL
     }
 }
 
@@ -108,6 +113,7 @@ impl UsageSnapshot {
 #[derive(Deserialize, Default)]
 #[serde(default)]
 pub(super) struct UsageQuery {
+    source: Option<String>,
     settings: bool,
     refresh: bool,
 }
@@ -117,56 +123,74 @@ pub(super) async fn usage(
     Query(query): Query<UsageQuery>,
 ) -> ApiResult {
     use futures_util::{stream, StreamExt};
-    // One refresh per execution host, shared by local and paired clients.
-    let mut cache = app.provider_usage.lock().await;
-    let mut providers = catalog(&app, None)?;
-    if query.settings {
-        providers.retain(|p| {
-            p["kind"] == "api"
-                || p["id"]
-                    .as_str()
-                    .and_then(crate::subscriptions::pinned)
-                    .is_some()
-        });
-    }
-    if let Some(hit) = cache.as_ref() {
-        if !query.refresh && hit.is_fresh(&providers) {
-            return Ok(Json(hit.report.clone()));
+    // Share in-flight reads for each provider without blocking unrelated cards.
+    let providers = catalog(&app, None)?;
+    let requests = {
+        let mut cache = app.provider_usage.lock().unwrap();
+        if cache.catalog != providers {
+            cache.catalog = providers.clone();
+            cache.entries.clear();
         }
-    }
-    let metering = if providers.iter().any(|p| p["kind"] == "api") {
-        app.db.provider_usage()?
-    } else {
-        Default::default()
+        providers
+            .into_iter()
+            .filter_map(|provider| {
+                let id = provider["id"].as_str().unwrap();
+                let source = if provider["kind"] == "api" {
+                    "api"
+                } else if let Some((source, _)) = crate::subscriptions::pinned(id) {
+                    source.id
+                } else if query.settings {
+                    return None;
+                } else {
+                    id
+                };
+                if query
+                    .source
+                    .as_deref()
+                    .is_some_and(|wanted| source != wanted)
+                {
+                    return None;
+                }
+                let entry = cache.entries.entry(id.to_owned()).or_default().clone();
+                Some((provider, entry))
+            })
+            .collect::<Vec<_>>()
     };
+    let metering = tokio::sync::OnceCell::new();
     let host_id: String = app.db.host_id().map_err(anyhow::Error::from)?;
-    let rows = stream::iter(providers.iter().cloned())
-        .map(|mut provider| {
+    let rows = stream::iter(requests)
+        .map(|(mut provider, entry)| {
             let app = &app;
             let metering = &metering;
             async move {
+                let mut cached = entry.lock().await;
+                if let Some(hit) = cached
+                    .as_ref()
+                    .filter(|hit| !query.refresh && hit.is_fresh())
+                {
+                    return Ok::<_, anyhow::Error>(hit.report.clone());
+                }
                 let id = provider["id"].as_str().unwrap();
                 if provider["kind"] == "subscription" {
                     provider["quota"] = crate::agents::quota::subscription_quota(app, id).await;
                 } else {
                     provider["usage"] = metering
+                        .get_or_try_init(|| async { app.db.provider_usage() })
+                        .await?
                         .get(id)
                         .cloned()
                         .unwrap_or_else(crate::queries::cards::empty_provider_usage);
                 }
-                provider
+                *cached = Some(UsageSnapshot {
+                    refreshed: tokio::time::Instant::now(),
+                    report: provider.clone(),
+                });
+                Ok(provider)
             }
         })
-        .buffered(4)
-        .collect::<Vec<_>>()
-        .await;
-    let report = json!({"host_id":host_id,"providers":rows});
-    *cache = Some(UsageSnapshot {
-        refreshed: tokio::time::Instant::now(),
-        catalog: providers,
-        report: report.clone(),
-    });
-    Ok(Json(report))
+        .buffered(4);
+    let rows = futures_util::TryStreamExt::try_collect::<Vec<_>>(rows).await?;
+    Ok(Json(json!({"host_id":host_id,"providers":rows})))
 }
 fn native_setup(id: &str) -> Option<crate::agents::AgentKind> {
     let kind = crate::agents::AgentKind::parse(id.strip_prefix("native-")?).ok()?;
@@ -496,13 +520,12 @@ mod tests {
     async fn shared_usage_snapshot_expires_at_ten_minutes() {
         let snapshot = UsageSnapshot {
             refreshed: tokio::time::Instant::now(),
-            catalog: vec![],
             report: Value::Null,
         };
         tokio::time::advance(std::time::Duration::from_secs(599)).await;
-        assert!(snapshot.is_fresh(&[]));
+        assert!(snapshot.is_fresh());
         tokio::time::advance(std::time::Duration::from_secs(1)).await;
-        assert!(!snapshot.is_fresh(&[]));
+        assert!(!snapshot.is_fresh());
     }
 
     #[test]
