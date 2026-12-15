@@ -170,71 +170,32 @@ impl Repository<'_> {
         worker: &AgentChoice,
         data: &std::path::Path,
     ) -> Result<crate::task::Task> {
-        let (topic, default, commander) = tx.query_row(
-            "SELECT t.id,t.project_id,t.title,t.prompt,t.worktree,t.orchestrate,t.entry_task_id,
-                    p.default_provider,o.provider,o.model,p.default_model,st.status,st.archived_at
-             FROM topics t JOIN topic_states st ON st.id=t.id JOIN projects p ON p.id=t.project_id
-             LEFT JOIN project_orchestrators o ON o.project_id=p.id WHERE t.id=?",
+        let (title, prompt, collaborate, entry, default) = tx.query_row(
+            "SELECT t.title,t.prompt,t.orchestrate,t.entry_task_id,p.default_provider,p.default_model
+             FROM topics t JOIN projects p ON p.id=t.project_id WHERE t.id=?",
             [id],
             |r| {
-                let topic = Topic {
-                    id: r.get(0)?,
-                    project_id: r.get(1)?,
-                    title: r.get(2)?,
-                    prompt: r.get(3)?,
-                    worktree: r.get(4)?,
-                    orchestrate: r.get(5)?,
-                    entry_task_id: r.get(6)?,
-                    status: r.get(11)?,
-                    archived_at: r.get(12)?,
-                };
-                let provider: Option<String> = r.get(8)?;
-                let model = r.get(9)?;
                 Ok((
-                    topic,
-                    (r.get(7)?, r.get(10)?),
-                    provider.map(|provider| crate::project::Orchestrator {
-                        agent: provider,
-                        model,
-                    }),
+                    r.get::<_, String>(0)?,
+                    r.get::<_, Option<String>>(1)?,
+                    r.get(2)?,
+                    r.get::<_, Option<String>>(3)?,
+                    (r.get(4)?, r.get(5)?),
                 ))
             },
         )?;
-        if let Some(task) = topic.entry_task_id {
+        if let Some(task) = entry {
             return Tasks::task_on(tx, &task);
         }
         let path = Self::worktree_on(tx, id, data)?;
         let worker = worker.spec(
             &default,
             id,
-            &topic.title,
-            topic.prompt.as_deref().unwrap_or(&topic.title),
+            &title,
+            prompt.as_deref().unwrap_or(&title),
             path.as_deref(),
         )?;
-        let task = if topic.orchestrate {
-            let commander = commander.ok_or_else(|| {
-                anyhow::anyhow!("Configure a Project orchestrator before running this Topic")
-            })?;
-            let provider = crate::agents::AgentKind::parse(&commander.agent)?;
-            let root = crate::task::repository::NewTask {
-                inherit_model: commander.model.is_none(),
-                agent: provider.name(),
-                model: commander.model.as_deref(),
-                reasoning_effort: None,
-                permission_mode: provider.default_mode(),
-                provider_id: None,
-                ..worker
-            };
-            let task = root.insert(tx)?;
-            let (connection, model, effort) = worker.resolved(tx)?;
-            tx.execute(
-                "INSERT INTO orchestration_roots(task_id,provider,model,permission_mode,connection_id,reasoning_effort) VALUES(?,?,?,?,?,?)",
-                params![task, worker.agent, model, worker.permission_mode,connection,effort],
-            )?;
-            task
-        } else {
-            worker.insert(tx)?
-        };
+        let task = worker.insert_session(tx, collaborate)?;
         tx.execute(
             "UPDATE topics SET entry_task_id=? WHERE id=?",
             params![task, id],

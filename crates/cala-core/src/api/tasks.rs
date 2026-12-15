@@ -4,6 +4,8 @@ use super::*;
 pub(super) struct NewTask {
     #[serde(default)]
     attachments: Vec<crate::attachments::Attachment>,
+    #[serde(default)]
+    collaborate: bool,
     topic_id: String,
     title: String,
     prompt: String,
@@ -48,7 +50,8 @@ pub(super) async fn task(
         spec.reasoning_effort,
     )
     .await?;
-    Ok(Json(json!(app.db.tasks().create(&spec, key)?)))
+    let task = app.db.tasks().create(&spec, key, body.collaborate)?;
+    Ok(Json(json!(task)))
 }
 pub(super) async fn config(State(app): State<Arc<App>>, Path(id): Path<String>) -> ApiResult {
     Ok(Json(app.db.tasks().configuration(&id, None)?))

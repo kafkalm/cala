@@ -15,11 +15,11 @@ agent = dict(agent="codex", model="fixture-lead")
 worker = dict(agent="codex", model="fixture-worker")
 
 
-def call(path, body=None, key=None, expected=200):
+def call(path, body=None, key=None, expected=200, method=None):
     headers = {"Authorization": "Bearer " + token, "Content-Type": "application/json"}
     if key:
         headers["Idempotency-Key"] = key
-    req = urllib.request.Request(base + "/v1/" + path, headers=headers,
+    req = urllib.request.Request(base + "/v1/" + path, headers=headers, method=method,
                                  data=json.dumps(body).encode() if body is not None else None)
     try:
         response = urllib.request.urlopen(req, timeout=20)
@@ -143,6 +143,18 @@ def run():
     plain_id = plain["topic"]["id"]
     wait_done(plain_id)
     original = checkout(plain["task"]["id"])
+    call("projects/inspiration/orchestrator", agent, method="PUT")
+    append = dict(topic_id=plain_id, title="Team", prompt="fixture-delegation",
+                  collaborate=True, **worker)
+    key = str(uuid.uuid4())
+    team = call("tasks", append, key)
+    assert call("tasks", append, key)["id"] == team["id"]
+    assert team["orchestrate"] and team["worker_config"]["model"] == worker["model"]
+    assert team["session"]["model"] == agent["model"] and checkout(team["id"]) == original
+    call("tasks/" + team["id"] + "/run", {})
+    wait_done(plain_id)
+    assert len(call("orchestrations/" + team["id"])["dispatched_task_ids"]) == 2
+    assert not call("tasks/" + plain["task"]["id"])["orchestrate"]
     (original / "draft").write_text("uncommitted")
     race = fork("individual", plain_id)
     first, second = finished(race)

@@ -24,7 +24,7 @@ Host-only management routes return 403 for a valid paired device and 401 for mis
 | POST | `/v1/topics/start` | Default create-and-start operation. Same fields as topic creation plus optional agent/model/permission_mode. Returns `{topic, task}`. |
 | POST | `/v1/topics/{id}/run` | `{}` or `{agent?, provider_id?, model?, permission_mode?}`. Starts the entry Task and returns it. |
 | GET | `/v1/agents/{agent}/models` | Discover selectable models on this execution host. |
-| POST | `/v1/tasks` | `{topic_id, title, prompt, agent?, provider_id?, model?, permission_mode?}`; agent defaults to the Project default; see Session configuration below for permission mode, provider_id and model |
+| POST | `/v1/tasks` | `{topic_id, title, prompt, collaborate?, agent?, provider_id?, model?, permission_mode?}`; collaborate=true uses the project commander with this worker for this session only. The agent defaults to the Project default; see Session configuration below for permission mode, provider_id and model |
 | GET | `/v1/tasks/{id}` | Task and Session; `session.active_turn_id` is null when idle/starting |
 | POST | `/v1/tasks/{id}/run` | Start queued task; retry failed/interrupted task only if no native session ID exists |
 | POST | `/v1/tasks/{id}/reply` | `{prompt}`; start next turn when idle, steer current turn when active |

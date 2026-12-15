@@ -1,5 +1,4 @@
 mod account_setup;
-pub(crate) mod probes;
 pub(crate) mod accounts;
 mod acp;
 pub(crate) mod adapters;
@@ -7,6 +6,7 @@ mod claude;
 pub(crate) mod install;
 pub(crate) mod launch;
 pub(crate) mod output_rate;
+pub(crate) mod probes;
 mod session;
 pub(crate) mod versions;
 pub(crate) use claude::model_api_sample;
@@ -390,9 +390,21 @@ mod tests {
     #[ignore = "Requires a locally authenticated agy ACP installation"]
     async fn agy_switches_native_mode_without_sending_a_prompt() {
         let mut agent = Agent::spawn(
-            AgentKind::Agy, "approve_for_me", "/tmp", None, None, None, None, vec![], None,
-        ).unwrap();
-        agent.open_thread("approve_for_me", None, None).await.unwrap();
+            AgentKind::Agy,
+            "approve_for_me",
+            "/tmp",
+            None,
+            None,
+            None,
+            None,
+            vec![],
+            None,
+        )
+        .unwrap();
+        agent
+            .open_thread("approve_for_me", None, None)
+            .await
+            .unwrap();
         // Simulate the mode returned when resuming an Auto session in Ask mode.
         let mut result = json!({"configOptions":[{"id":"mode","currentValue":"auto"}]});
         agent.set_agy_mode(&mut result, "default").await.unwrap();
