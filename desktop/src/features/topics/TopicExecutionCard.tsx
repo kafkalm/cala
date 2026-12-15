@@ -1,16 +1,19 @@
 import type {Snapshot} from '../spaces/boardModel';
-import {CardExtensions,TaskMetadata} from './CardExtensions';
+import {agentDescription,CardExtensions,TaskMetadata} from './CardExtensions';
 import {defaultExtensions} from './cardExtensionModel';
 import {duration} from '../../i18n/format';
 export {duration};
 import {uiText} from '../../i18n';
-import React from 'react';
+import React,{useState} from 'react';
+import {SessionDirectory} from './SessionDirectory';
 import {taskHeading} from './raceDraft';
 import {RaceBadge} from './RaceRoster';
-import {RaceRound,RaceHistory} from './RaceRound';
-import type {BoardRace} from './raceBoard';
+import {RaceRound} from './RaceRound';
+import {nodeKey,orderSessions,raceAttention,sessionTree,type BoardRace,type SessionNode} from './raceBoard';
+import {workspaceRef} from '../../api/workspaceSnapshot';
+import {Collapsible} from '@base-ui/react/collapsible';
 import type {WorkspaceApi} from './AgentPicker';
-import {ArrowRight,CheckCircle2,ChevronDown,ChevronRight,Circle,CircleDashed,Diamond,Plus,MessageCircleQuestion,ShieldCheck,TriangleAlert} from 'lucide-react';
+import {ArrowRight,CheckCircle2,ChevronDown,ChevronRight,Circle,CircleDashed,Diamond,Plus,MessageCircleQuestion,ShieldCheck,TriangleAlert,UsersRound} from 'lucide-react';
 import type {SessionTask} from '../session/transcript';
 
 export type ExecutionMetrics={
@@ -19,11 +22,57 @@ export type ExecutionMetrics={
 };
 export type ExecutionDevice={name:string;state?:string;stale?:boolean;device_type?:string};
 export type ExecutionTask=SessionTask&ExecutionMetrics&{worktree?:string|null;raceChild?:boolean;attention?:{title:string;kind?:string;request_id?:string;since?:number}|null};
-export function TopicExecutionCard({title,projectHeading,topic,order=defaultExtensions,api,refresh,tasks,activeTask,onTask,onAdd,onAttention,snapshotAt,actions,onSources,workerRace,blockAdd,rounds}:{rounds?:{expansion:Map<string,boolean>;current:BoardRace[];history:BoardRace[];api:WorkspaceApi;hostId:string;refresh:()=>Promise<void>};title:string;projectHeading?:React.ReactNode;topic:Snapshot['topics'][number];order?:string[];api:WorkspaceApi;refresh:()=>Promise<void>;tasks:ExecutionTask[];activeTask:string;onTask:(task:ExecutionTask,trigger:HTMLElement)=>void;onAdd:()=>void;onAttention:(task:ExecutionTask,trigger:HTMLElement)=>void;snapshotAt?:number;actions?:React.ReactNode;onSources:()=>void;workerRace?:(t:ExecutionTask)=>React.ReactNode;blockAdd?:boolean}){
-  const visible=rounds?[...tasks,...rounds.current.flatMap(r=>r.groups.flat())]:tasks;
+function SessionList({nodes,branches,render}:{nodes:SessionNode[];branches:Map<string,SessionNode[]>;render:(node:SessionNode)=>React.ReactNode}){
+  const [held,hold]=useState<string[]>();
+  const sorted=orderSessions(nodes,branches);
+  // Keep rows under the pointer or keyboard stable while the snapshot updates.
+  let rows=sorted;
+  if(held){
+    const remaining=new Map(sorted.map(node=>[nodeKey(node),node]));
+    rows=[];
+    for(const key of held){
+      const node=remaining.get(key);
+      if(node)rows.push(node);
+      remaining.delete(key);
+    }
+    rows.push(...remaining.values());
+  }
+  function edges(el:HTMLElement){
+    el.toggleAttribute('data-more-above',el.scrollTop>2);
+    el.toggleAttribute('data-more-below',el.scrollHeight-el.clientHeight-el.scrollTop>2);
+  }
+  const observe=React.useCallback((el:HTMLDivElement|null)=>{
+    if(!el)return;
+    const observer=new ResizeObserver(()=>edges(el));
+    observer.observe(el);
+    edges(el);
+    return ()=>observer.disconnect();
+  },[nodes.length]);
+  function pin(){if(!held)hold(rows.map(nodeKey))}
+  function release(el:HTMLElement){
+    if(!el.scrollTop&&!el.matches(':hover,:focus-within'))hold(undefined);
+  }
+  return <div ref={observe} className="session-tree" data-scroll
+    onMouseEnter={pin} onMouseLeave={e=>release(e.currentTarget)}
+    onFocus={pin} onBlur={e=>{if(!e.currentTarget.contains(e.relatedTarget)&&!e.currentTarget.scrollTop)hold(undefined)}}
+    onScroll={e=>{edges(e.currentTarget);if(e.currentTarget.scrollTop)pin();else release(e.currentTarget)}}>
+    {rows.map(render)}
+  </div>;
+}
+
+export function TopicExecutionCard({title,projectHeading,topic,order=defaultExtensions,api,refresh,tasks,activeTask,onTask,onAdd,onAttention,snapshotAt,actions,onSources,workerRace,blockAdd,rounds,expansion}:{expansion:Map<string,boolean>;rounds?:{ordinary:ExecutionTask[];current:BoardRace[];history:BoardRace[]};title:string;projectHeading?:React.ReactNode;topic:Snapshot['topics'][number];order?:string[];api:WorkspaceApi;refresh:()=>Promise<void>;tasks:ExecutionTask[];activeTask:string;onTask:(task:ExecutionTask,trigger:HTMLElement)=>void;onAdd:()=>void;onAttention:(task:ExecutionTask,trigger:HTMLElement)=>void;snapshotAt?:number;actions:React.ReactNode;onSources:()=>void;workerRace?:(t:ExecutionTask)=>React.ReactNode;blockAdd?:boolean}){
+  const visible=rounds?[...rounds.ordinary,...rounds.current.flatMap(r=>r.groups.flat())]:tasks;
   const single=visible.length===1?visible[0]:undefined;
-  const sharedTitle=!rounds&&single?.title===title;
-  function row(task:ExecutionTask,action?:React.ReactNode,history=false,entry?:number){
+  const sharedTitle=!rounds&&!single?.orchestrate&&single?.title===title;
+  const races=rounds?[...rounds.current,...rounds.history]:[];
+  const {top,branches,large}=sessionTree(tasks,races);
+  function renderNode(node:SessionNode,child=false,history=false):React.ReactNode{
+    if('task' in node)return row(node.task,null,history,undefined,child);
+    const {round}=node;
+    return <RaceRound key={round.race.id+(round.race.decision?':done':'')} api={api} hostId={workspaceRef(topic.id).hostId}
+      refresh={refresh} expansion={expansion} round={round} row={row} onTask={onTask} onAttention={onAttention}/>;
+  }
+  function row(task:ExecutionTask,action?:React.ReactNode,history=false,entry?:number,child=false):React.ReactNode{
     const name=taskHeading(task,entry,topic);
     const state=task.status==='completed'?'done':['needs_input','waiting_for_approval'].includes(task.status)?'attention':['failed','interrupted'].includes(task.status)?'issue':task.status==='running'?'working':'idle';
     const StateIcon=state==='done'?CheckCircle2:state==='working'?CircleDashed:state==='attention'||state==='issue'?Diamond:Circle;
@@ -33,25 +82,51 @@ export function TopicExecutionCard({title,projectHeading,topic,order=defaultExte
     const ActionIcon=state==='issue'?TriangleAlert:task.status==='waiting_for_approval'?ShieldCheck:MessageCircleQuestion;
     const actionText=state==='issue'?(task.status==='failed'?uiText('viewFailure'):uiText('viewInterruption')):
       task.attention?.title||(task.status==='waiting_for_approval'?uiText('reviewRequest'):uiText('answerQuestion'));
-    const perTask=!single||history;
-    return <div className="execution-task" key={task.id} data-state={state} data-child={task.raceChild||undefined}>
-      {(!sharedTitle||!needsAction)&&<div className="execution-task-head">
-        <button type="button" className="board-task-link execution-task-link" data-direct={sharedTitle||undefined} data-board-task={task.id} title={entry==null?name:task.title} aria-label={entry!=null?task.title+' · '+label:undefined} aria-current={activeTask===task.id||undefined} onClick={e=>onTask(task,e.currentTarget)}>
-          <span className="execution-task-title">{entry==null
-            ?<><StateIcon size={14} aria-label={sharedTitle?undefined:label}/>{sharedTitle?<><span className="sr-only">{title}</span>{label}</>:<span className="execution-task-name">{name}</span>}</>
-            :<><RaceBadge index={entry} status={task.status}/><span className="execution-task-name">{name}{task.orchestrate&&' · '+uiText('commanderRole')}</span></>}
-          </span>
-          {sharedTitle&&<ChevronRight size={15}/>}
-        </button>{action}
-      </div>}
-      {needsAction&&<button type="button" className="execution-attention" data-board-task={sharedTitle?task.id:undefined} aria-label={sharedTitle?title+' · '+actionText:undefined} onClick={e=>onAttention(task,e.currentTarget)}>
-        <ActionIcon size={15}/><span>{actionText}</span>{state==='attention'&&waiting!=null&&<span className="execution-wait" title={uiText('waitDuration')}>{duration(waiting)}</span>}<ArrowRight size={14}/>
-      </button>}
-      {(perTask||task.orchestrate)&&<span className="execution-task-meta">
-        {perTask&&<TaskMetadata task={task} order={order}/>}
-        {!history&&task.orchestrate&&workerRace?.(task)}
-      </span>}
+    const team=branches.get(workspaceRef(task.id).id);
+    const agent=agentDescription(task);
+    const titleText=entry==null?name:task.title;
+    const link=<button type="button" className="board-task-link execution-task-link" data-direct={sharedTitle||undefined} data-board-task={task.id} title={titleText} aria-label={entry!=null?task.title+' · '+label:undefined} aria-current={activeTask===task.id||undefined} onClick={e=>onTask(task,e.currentTarget)}>
+      <span className="execution-task-title">
+        {entry!=null?<RaceBadge index={entry} status={task.status}/>:team?<UsersRound size={15} aria-label={uiText('collaborate')+' · '+label}/>:<StateIcon size={14} aria-label={sharedTitle?undefined:label}/>}
+        {sharedTitle?<><span className="sr-only">{title}</span>{label}</>:<span className="execution-task-name">{name}</span>}
+        {!sharedTitle&&!team&&!child&&entry==null&&!(large&&needsAction)&&order.includes('agent')&&<span className="session-agent" title={agent.title}>{agent.name}</span>}
+      </span>
+      {sharedTitle&&<ChevronRight size={15}/>}
+    </button>;
+    const inline=large&&needsAction&&!team&&entry==null&&!child;
+    const attention=needsAction&&!inline&&<button type="button" className="execution-attention" data-board-task={sharedTitle?task.id:undefined} aria-label={sharedTitle?title+' · '+actionText:undefined} onClick={e=>onAttention(task,e.currentTarget)}>
+      <ActionIcon size={15}/><span>{actionText}</span>{state==='attention'&&waiting!=null&&<span className="execution-wait" title={uiText('waitDuration')}>{duration(waiting)}</span>}<ArrowRight size={14}/>
+    </button>;
+    const metadata=entry!=null&&<span className="execution-task-meta"><TaskMetadata task={task} order={order}/></span>;
+    if(!team)return <div className="execution-task" key={task.id} data-state={state} data-child={child||undefined}>
+      {(!sharedTitle||!needsAction)&&<div className="execution-task-head">{link}
+        {inline&&<button className="session-request-link" title={actionText} aria-label={name+' · '+actionText} onClick={e=>onAttention(task,e.currentTarget)}>
+          <span>{state==='issue'?label:task.status==='waiting_for_approval'?uiText('pendingApproval'):uiText('pendingInput')}</span>
+        </button>}{action}</div>}
+      {attention}{metadata}
     </div>;
+    const workers=team.flatMap(node=>'task' in node?[node.task]:node.round.race.decision?[]:node.round.groups.flat());
+    const pending=history?undefined:raceAttention(workers);
+    const completed=workers.filter(t=>t.status==='completed').length;
+    return <Collapsible.Root className="execution-task session-team" key={task.id} data-state={state}
+      defaultOpen={expansion.get(task.id)??false} onOpenChange={open=>{expansion.set(task.id,open)}}>
+      <div className="execution-task-head">
+        {link}
+        <Collapsible.Trigger className="session-toggle" aria-label={uiText('teamTasks')+' · '+titleText}>
+          {!!workers.length&&<span>{completed}/{workers.length}</span>}<ChevronRight size={15}/>
+        </Collapsible.Trigger>
+        {action}
+      </div>
+      {attention}{metadata}
+      {pending&&<button className="execution-attention session-pending" onClick={e=>onAttention(pending,e.currentTarget)}>
+        <Diamond size={14}/><span>{pending.attention?.title||pending.title}</span><ArrowRight size={14}/>
+      </button>}
+      <Collapsible.Panel className="session-branch">
+        {entry==null&&<span className="execution-task-meta"><TaskMetadata task={task} order={order}/></span>}
+        <div className="session-children">{orderSessions(team,branches).map(node=>renderNode(node,true,history))}</div>
+        {!history&&task.race_state!=='inactive'&&workerRace?.(task)}
+      </Collapsible.Panel>
+    </Collapsible.Root>;
   }
   return <article className="content-card topic-group execution-card" data-shared-title={sharedTitle||undefined} data-offline={topic.device?.state==='offline'||undefined}>
     <button className="execution-add" disabled={blockAdd} aria-label={uiText('addTask')} title={uiText('addTask')} onClick={onAdd}><Plus size={15}/></button>
@@ -65,9 +140,9 @@ export function TopicExecutionCard({title,projectHeading,topic,order=defaultExte
         <span className="execution-title"><ChevronDown size={14}/><strong title={title}>{title}</strong></span>
       </summary>
       <CardExtensions topic={topic} tasks={visible} order={order} api={api} refresh={refresh} onSources={onSources}/>
-      {rounds?.current.map(round=><RaceRound key={round.race.id} {...rounds} round={round} row={row} onTask={onTask} onAttention={onAttention}/>)}
-      {rounds&&rounds.history.length>0&&<RaceHistory history={rounds.history} row={row}/>}
-      <div className="execution-tasks">{tasks.map(task=>row(task))}</div>
+      {large?<SessionList nodes={top} branches={branches} render={node=>renderNode(node)}/>:
+        <div className="session-tree">{top.map(node=>renderNode(node))}</div>}
+      {large&&<SessionDirectory {...{title,topic,tasks,races,onTask,onAttention}}/>}
     </details>
   </article>;
 }

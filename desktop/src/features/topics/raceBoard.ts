@@ -59,3 +59,63 @@ export function raceBoard(tasks:ExecutionTask[],races:Race[]){
  }
  return {ordinary,current,history};
 }
+
+export type SessionNode={task:ExecutionTask}|{round:BoardRace};
+
+// Use the first contestant's position for a round, even after adoption.
+// A worker race belongs to its commander, never to the adjacent team.
+export function sessionTree(tasks:ExecutionTask[],rounds:BoardRace[]){
+  const roots=new Map(rounds.flatMap(round=>round.race.roots.map(id=>[id,round] as const)));
+  const placed=new Set<BoardRace>();
+  const top:SessionNode[]=[];
+  const branches=new Map<string,SessionNode[]>();
+  for(const task of tasks){
+    if(task.orchestrate)branches.set(workspaceRef(task.id).id,[]);
+  }
+  for(const task of tasks){
+    const round=roots.get(workspaceRef(task.id).id);
+    if(round&&placed.has(round))continue;
+    if(round)placed.add(round);
+    const parent=round?round.race.commander:task.orchestrate?null:task.orchestration_id;
+    const list=parent?branches.get(parent)??top:top;
+    list.push(round?{round}:{task});
+  }
+  const large=top.length>4||Array.from(branches.values()).some(nodes=>nodes.length>4);
+  return {top,branches,large};
+}
+
+export function sessionState(task:ExecutionTask){
+  if(task.race_state==='inactive')return 'done';
+  if(['needs_input','waiting_for_approval','failed','interrupted'].includes(task.status))return 'attention';
+  return active(task)?'working':'done';
+}
+
+export function sessionRank(task:ExecutionTask){
+  const state=sessionState(task);
+  if(state==='attention')return task.status==='waiting_for_approval'||task.status==='needs_input'?0:1;
+  return state==='working'?(task.status==='running'?2:3):4;
+}
+
+export const nodeKey=(node:SessionNode)=>'task' in node?node.task.id:node.round.race.id;
+
+// A team inherits its most urgent child's position. Keep live race controls in view.
+export function orderSessions(nodes:SessionNode[],branches:Map<string,SessionNode[]>){
+  if(nodes.length<=4)return nodes;
+  function rank(node:SessionNode):number{
+    if('round' in node){
+      const {race,groups}=node.round;
+      if(!race.decision)return -1;
+      const winner=groups[race.roots.indexOf(race.decision)]?.[0];
+      return winner?rank({task:winner}):4;
+    }
+    const {task}=node;
+    let value=sessionRank(task);
+    if(task.orchestrate){
+      for(const child of branches.get(workspaceRef(task.id).id)??[])value=Math.min(value,rank(child));
+    }
+    return value;
+  }
+  const sorted=nodes.map((node,index)=>({node,index,rank:rank(node)}))
+    .sort((a,b)=>a.rank-b.rank||b.index-a.index);
+  return sorted.map(item=>item.node);
+}

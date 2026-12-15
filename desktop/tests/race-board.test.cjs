@@ -4,7 +4,7 @@ const {buildSync}=require('esbuild');
 const code=buildSync({entryPoints:[require('node:path').join(__dirname,'../src/features/topics/raceBoard.ts')],bundle:true,platform:'node',format:'cjs',write:false}).outputFiles[0].text;
 const loaded={exports:{}};
 new Function('module','exports',code)(loaded,loaded.exports);
-const {raceBoard,complete,raceAttention,raceStatus,rosterLayout}=loaded.exports;
+const {raceBoard,sessionTree,orderSessions,nodeKey,complete,raceAttention,raceStatus,rosterLayout}=loaded.exports;
 const task=(id,parent,status='completed')=>({title:id,id:JSON.stringify(['host',id]),orchestration_id:parent,status});
 const main={id:'race',kind:'team',roots:['a','b','c'],decision:null};
 const worker={id:'sub',kind:'worker',roots:['x','y'],commander:'b',decision:null};
@@ -74,4 +74,28 @@ test('only the current adoption stays on the card across repeated rounds, unless
   assert.equal(raceBoard(tasks,rounds).history.length,3);
   tasks[1].status='needs_input';
   assert.deepEqual(visible(),[tasks[1].id,tasks[4].id]);
+});
+
+test('mixed sessions preserve creation order and attach delegates and worker races only to their commander',()=>{
+  const solo={id:'solo',kind:'individual',roots:['i','j'],decision:'i'};
+  const lead=id=>({...task(id,id),orchestrate:true});
+  const tasks=[task('first'),lead('team'),task('i'),task('j'),lead('a'),lead('b'),lead('c'),
+    task('1','team'),task('2','a'),task('x','b'),task('3','b'),task('y','b')];
+  const {current,history}=raceBoard(tasks,[solo,main,worker]);
+  const {top,branches}=sessionTree(tasks,[...current,...history]);
+  const names=list=>list.map(item=>item.round?.race.id??item.task.title);
+  assert.deepEqual(names(top),['first','team','solo','race']);
+  assert.deepEqual(names(branches.get('team')),['1']);
+  assert.deepEqual(names(branches.get('a')),['2']);
+  assert.deepEqual(names(branches.get('b')),['sub','3']);
+  assert.deepEqual(names(branches.get('c')),[]);
+});
+
+test('a large card promotes delegated requests and live sessions without hiding the active race',()=>{
+  const lead={...task('team','team'),orchestrate:true};
+  const tasks=[lead,task('running',null,'running'),task('a'),task('b'),task('c'),
+    task('queued',null,'queued'),task('recent'),task('request','team','waiting_for_approval')];
+  const {top,branches}=sessionTree(tasks,raceBoard(tasks,[main]).current);
+  assert.deepEqual(orderSessions(top,branches).map(nodeKey),['race',lead.id,tasks[1].id,tasks[5].id,tasks[6].id]);
+  assert.deepEqual(orderSessions(top.slice(0,4),branches),top.slice(0,4));
 });

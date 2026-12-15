@@ -18,7 +18,6 @@ import {SessionMessaging} from '../session/SessionMessaging';
 import React,{Activity,useCallback,useEffect,useLayoutEffect,useMemo,useRef,useState} from 'react';
 import {WorkspaceSettings} from '../settings/WorkspaceSettings';
 import {WorkspaceEditor} from './WorkspaceEditor';
-import type {AgentSelection} from '../topics/AgentPicker';
 import {Settings2,Folder,Search,Unplug,RefreshCw} from 'lucide-react';
 import {sessionMotion} from '../../ui/sessionMotion';
 import {SessionDelegations} from '../session/SessionDelegations';
@@ -110,7 +109,7 @@ function Board({space,spaces,select,applySpace,refreshSpaces}:{space:Space;space
   const {t}=appearance;
   const [settingsProject,setSettingsProject]=useState('');
   const [goTo,setGoTo]=useState(false);
-  const [locationVisit,setLocationVisit]=useState<{id:string}>();
+  const [locationVisit,setLocationVisit]=useState<{id:string;race?:string}>();
   const located=locationVisit?.id;
   const [createProject,setCreateProject]=useState<string>();
   const {scope,setScope,topic,setTopic,activeTask,setActiveTask,mobileTab,setMobileTab,mobileProject,setMobileProject,lane,setLane}=useWorkspaceRoute(space.id);
@@ -122,7 +121,6 @@ function Board({space,spaces,select,applySpace,refreshSpaces}:{space:Space;space
   const [error,setError]=useState('');
   const [editor,setEditor]=useState<''|'task'|'space'|'topic'>('');
   const [input,setInput]=useState('');
-  const [taskAgent,setTaskAgent]=useState<AgentSelection>({agent:'codex'});
   const {snapshot,setSnapshot,invalidate,refresh,poll,syncAfterWrite,syncError,lastSync}=useWorkspaceSnapshot(space.id,setMobileProject,setActiveTask);
   const {rememberWorkspaceScroll,returnFocus,clearWorkspaceScroll}=useWorkspaceScroll(workspace,mobile,activeTask);
   const relatedHistory=useRef<string[]>([]);
@@ -173,6 +171,7 @@ function Board({space,spaces,select,applySpace,refreshSpaces}:{space:Space;space
     // A poll started before creation must not close the new session while run is pending.
     invalidate();
     setSnapshot(current=>current&&({...current,tasks:[...current.tasks.filter(task=>task.id!==createdKey),{...created,id:createdKey,topic_id:topic}]}));
+    setAttentionRequest(undefined);setAttentionVisit(0);
     setActiveTask(createdKey);
     try{
       await host('run',{id:created.id,hostId:executionHost});
@@ -217,7 +216,7 @@ function Board({space,spaces,select,applySpace,refreshSpaces}:{space:Space;space
   function finishTopicCreation(result:CreatedTopic,hostId:string){
     const project=workspaceKey(hostId,result.topic.project_id),topicId=workspaceKey(hostId,result.topic.id);
     if(result.race){
-      setScope(project);setView('KANBAN');setTopic(topicId);setActiveTask('');setLocationVisit({id:topicId});
+      setScope(project);setView('KANBAN');setTopic(topicId);setActiveTask('');setLocationVisit({id:topicId,race:result.race});
       if(mobile){setMobileTab('projects');setMobileProject(project);setLane('EXECUTING')}
       void syncAfterWrite();return;
     }
@@ -327,7 +326,8 @@ function Board({space,spaces,select,applySpace,refreshSpaces}:{space:Space;space
     setActiveTask('');setLocationVisit({id:item.kind==='task'?item.topicId!:item.id});
   }
   // A newly started race enters the board with the next Core snapshot.
-  const locationReady=!!located&&topicsById.has(located);
+  const locatedTopic=located?topicsById.get(located):undefined;
+  const locationReady=!!locatedTopic&&(!locationVisit?.race||!!locatedTopic.races?.some(r=>r.id===locationVisit.race));
   useLayoutEffect(()=>{
     if(!locationVisit||!locationReady)return;
     const target=topicsById.get(locationVisit.id);
@@ -433,7 +433,7 @@ function Board({space,spaces,select,applySpace,refreshSpaces}:{space:Space;space
             };
             const rounds=races.length?raceBoard(cardTasks,races):undefined;
             const visible=rounds?.ordinary??cardTasks;
-            return <TopicExecutionCard rounds={rounds&&{...rounds,expansion:raceExpansion.current,api:host,hostId:ref.hostId,refresh}} blockAdd={primary} workerRace={task=>{
+            return <TopicExecutionCard expansion={raceExpansion.current} rounds={rounds} blockAdd={primary} workerRace={task=>{
               const id=workspaceRef(task.id).id;
               return !current.some(r=>r.commander===id)&&<button className="worker-race" onClick={()=>start(id)}>{t('workerRace')}</button>
             }} topic={item} order={project?.card_extensions} api={host} refresh={syncAfterWrite} onSources={()=>setSourceTopic(item.id)} actions={<TopicActions onRace={primary?undefined:()=>start()} onArchived={()=>setUndoCards(rows=>[...rows.filter(row=>row.id!==card.id),card])} onSources={()=>setSourceTopic(item.id)} topic={item} api={host} refresh={syncAfterWrite} startable={!cardTasks.length||cardTasks.some(task=>task.status==='queued')}/>} key={card.id} title={card.titleKey?t(card.titleKey):card.title}
@@ -441,8 +441,8 @@ function Board({space,spaces,select,applySpace,refreshSpaces}:{space:Space;space
                 <span aria-hidden="true">{project?.icon||<Folder size={16}/>}</span>
                 <span title={project?.name||item.project_id}>{project?.name||item.project_id}</span>
               </span>}
-              tasks={visible} activeTask={activeTask} snapshotAt={item.snapshot_at??snapshot.snapshot_at}
-              onAttention={(task,trigger)=>openTask(card.id,task.id,true,task.attention?.request_id,trigger)} onTask={(task,trigger)=>openTask(card.id,task.id,false,undefined,trigger)} onAdd={()=>{setExecutionHost(workspaceRef(card.id).hostId);setTopic(card.id);setTaskAgent({agent:project?.default_agent||'codex',provider_id:project?.default_provider_id||undefined,model:project?.default_model||undefined});edit('task')}}/>;
+              tasks={cardTasks} activeTask={activeTask} snapshotAt={item.snapshot_at??snapshot.snapshot_at}
+              onAttention={(task,trigger)=>openTask(card.id,task.id,true,task.attention?.request_id,trigger)} onTask={(task,trigger)=>openTask(card.id,task.id,false,undefined,trigger)} onAdd={()=>{setExecutionHost(workspaceRef(card.id).hostId);setTopic(card.id);edit('task')}}/>;
           }}/>}
         </Activity>
         {/* Hiding an Activity tears down effects, including live terminal sockets. */}
@@ -481,12 +481,12 @@ function Board({space,spaces,select,applySpace,refreshSpaces}:{space:Space;space
     </div>
     {mobile&&goTo&&<GoTo {...goToProps} compact close={()=>{setGoTo(false);requestAnimationFrame(()=>workspace.current?.querySelector<HTMLButtonElement>('.duo-goto-trigger')?.focus())}}/>}
     {raceSource&&<TopicCreateDialog source={raceSource} initialPrompt={raceSource.prompt} appearance={appearance} api={host} projects={projects} initialProject={raceSource.project} initialHost={raceSource.hostId} close={()=>setRaceSource(undefined)} created={finishTopicCreation}/>}
-    {editor==='topic'&&<TopicCreateDialog paused={view!=='KANBAN'} configure={(hostId,id)=>{
+    {(editor==='topic'||(editor==='task'&&selected))&&<TopicCreateDialog
+      destination={editor==='task'&&selected?{id:workspaceRef(selected.id).id,title:selected.title,start:startTask}:undefined}
+      paused={view!=='KANBAN'} configure={(hostId,id)=>{
       setSettingsProject(workspaceKey(hostId,id));setView('PROJECT_AGENT');
-    }} initialPrompt={input} appearance={appearance} api={host} projects={projects} initialProject={createProject??workspaceRef(scope==='ALL'?space.inspiration_id:projectId).id} initialHost={executionHost} close={()=>setEditor('')} created={finishTopicCreation}/>}
-    {(editor==='space'||editor==='task')&&<WorkspaceEditor {...{appearance,editor,executionHost,topic}}
-      destination={editor==='task'&&selected?{id:workspaceRef(selected.project_id).id,project:projectsById.get(selected.project_id)?.name||'',title:selected.title}:undefined}
-      initialAgent={taskAgent} close={()=>setEditor('')} openTask={startTask}
+    }} initialPrompt={input} appearance={appearance} api={host} projects={projects} initialProject={editor==='task'&&selected?workspaceRef(selected.project_id).id:createProject??workspaceRef(scope==='ALL'?space.inspiration_id:projectId).id} initialHost={executionHost} close={()=>setEditor('')} created={finishTopicCreation}/>}
+    {editor==='space'&&<WorkspaceEditor appearance={appearance} close={()=>setEditor('')}
       openSpace={created=>{applySpace(created);select(created.id)}}/>}
   </div>;
 }

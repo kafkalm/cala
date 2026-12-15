@@ -17,7 +17,7 @@ type Props={
   children:()=>React.ReactNode;
 };
 
-function statusText(status:string){
+export function statusText(status:string){
   switch(status){
     case 'waiting_for_approval':return uiText('pendingApproval');
     case 'needs_input':return uiText('pendingInput');
@@ -64,8 +64,8 @@ function measure(panel:HTMLElement,columns:number){
   return {height:bounds.height,points};
 }
 
-function useRacePanel(id:string,count:number,expansion:Map<string,boolean>){
-  const [expanded,setExpanded]=useState(()=>expansion.get(id)??count<=3);
+function useRacePanel(id:string,count:number,expansion:Map<string,boolean>,decided:boolean){
+  const [expanded,setExpanded]=useState(()=>expansion.get(id)??(!decided&&count<=3));
   const [moving,setMoving]=useState(false);
   const panel=useRef<HTMLDivElement>(null);
   const bar=useRef<HTMLButtonElement>(null);
@@ -114,18 +114,22 @@ function useRacePanel(id:string,count:number,expansion:Map<string,boolean>){
 
 export function RaceRoster({round:{race,groups},label,expansion,onTask,onAttention,children}:Props){
   const total=groups.length;
-  const {expanded,moving,bar,panel,toggle,columns,visible,more}=useRacePanel(race.id,total,expansion);
+  const {expanded,moving,bar,panel,toggle,columns,visible,more}=useRacePanel(race.id+(race.decision?':done':''),total,expansion,!!race.decision);
   const panelId=useId();
   const [highlight,setHighlight]=useState<number>();
   const hovered=highlight==null?undefined:groups[highlight]?.[0]?.session;
   const config=hovered?.effective_config??hovered;
-  const attention=groups.map(raceAttention);
+  const attention=groups.map((group,i)=>!race.decision||race.roots[i]===race.decision?raceAttention(group):undefined);
   const alert=attention.find(t=>t?.status==='needs_input'||t?.status==='waiting_for_approval')??attention.find(Boolean);
-  const showGrid=total>3;
-  return <div className="race-round" data-expanded={expanded}>
+  const showGrid=total>3&&!race.decision;
+  const result=race.decision==='original'?uiText('noSelection'):race.decision?uiText('selected')+entryLabel(race.roots.indexOf(race.decision)):null;
+  return <div className="race-round" data-decided={!!race.decision||undefined} data-expanded={expanded}>
     <button type="button" className="race-bar" ref={bar} aria-expanded={expanded} aria-controls={panelId}
       onClick={()=>{setHighlight(undefined);toggle()}}>
-      <Trophy size={14}/><strong>{label}</strong><RaceCount count={groups.filter(complete).length} total={total}/>
+      <Trophy size={14}/><strong>{label}</strong>
+      {result?<span className="race-result">{result}</span>:!expanded&&!showGrid?
+        <span className="race-letters">{groups.map((_,i)=><span key={i}>{entryLabel(i)}</span>)}</span>:
+        <RaceCount count={groups.filter(complete).length} total={total}/>}
       {!expanded&&showGrid&&config&&<span className="race-model" key={highlight} aria-hidden="true">
         <AgentIcon agent={config.agent} size={13}/><span>{config.model||agentNames[config.agent]||config.agent}</span>
       </span>}

@@ -427,25 +427,13 @@ button.mobile-card:active {transform:scale(.988)}
 }
 [data-mobile=true] .project-sheet .sheet-dismiss {width:44px;height:44px;margin:-7px -7px -7px auto}
 [data-mobile=true] .project-sheet footer button {min-height:44px}
-.workspace-app[data-mobile=true] .space-editor[data-editor=task] {
-  --task-top:max(12px,env(safe-area-inset-top),calc((100% - 476px)/2));
-  max-height:calc(100% - var(--task-top) - var(--bar-bottom));
-  .topic-intent {line-height:22px;height:2lh}
-  .topic-execution {margin-top:14px}
-  .combined-agent-trigger {min-height:44px}
-  @media(width<400px){.combined-agent-label {display:none}}
-}
 @media (width<365px) {
   [data-mobile=true] .space-editor footer button {padding-inline:9px}
 }
 @media (height<600px) {
-  .workspace-app[data-mobile=true] .space-editor[data-editor=task] {
-    --task-top:max(12px,env(safe-area-inset-top),calc((100% - 376px)/2));
-  }
   [data-mobile=true] .project-sheet.space-editor {
     .project-sheet-heading {padding-top:10px}
     .project-fields {padding-block:10px}
-    .task-destination {margin-bottom:10px}
     footer {padding-block:8px}
   }
 }

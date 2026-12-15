@@ -588,7 +588,7 @@ module.exports=async function journeys({win,phone,space,project,api,dir,electron
    await p.locator('.token-back').click();
    console.log(device,'archive restore focus and statistics');
    await card.locator('.execution-add').click();
-   const form=p.locator('.space-editor');
+   const form=p.locator('.topic-create-dialog');
    await form.getByRole('heading',{name:'新建会话',exact:true}).waitFor();
    await form.locator('.task-destination').getByText(topic.title+' updated',{exact:true}).waitFor();
    const taskDraft=form.locator('textarea'),originalSize=p.viewportSize();
@@ -606,7 +606,7 @@ module.exports=async function journeys({win,phone,space,project,api,dir,electron
    const extra=Array.from({length:6},(_,n)=>({...files[0],name:'Release notes '+n+'.md'}));
    await form.locator('input[type=file]').setInputFiles([...files,...extra]);
    await p.waitForFunction(()=>{
-     const tray=document.querySelector('.space-editor .topic-attachment-tray');
+     const tray=document.querySelector('.topic-create-dialog .topic-attachment-tray');
      return tray.scrollWidth-tray.clientWidth-tray.scrollLeft<1;
    });
    if(mobile){
@@ -631,7 +631,7 @@ module.exports=async function journeys({win,phone,space,project,api,dir,electron
      await remove.focus();
      await remove.evaluate(button=>button.parentElement.scrollIntoView({inline:'start',block:'nearest',behavior:'instant'}));
      await p.keyboard.press('Enter');
-     await p.waitForFunction(()=>document.querySelectorAll('.space-editor .creation-attachment').length===7);
+     await p.waitForFunction(()=>document.querySelectorAll('.topic-create-dialog .creation-attachment').length===7);
      assert.ok(await remove.evaluate(button=>{
        const tray=button.closest('.topic-attachment-tray').getBoundingClientRect(),box=button.getBoundingClientRect();
        return button===document.activeElement&&box.left>=tray.left&&box.right<=tray.right;

@@ -34,9 +34,9 @@ function restoreFiles(key:string):DraftAttachment[]{
   }
   return [...uploaded,...names.map(name=>({name}))];
 }
-export function TopicCreateDialog({appearance,api,projects,initialProject,initialHost='',initialPrompt='',source,paused=false,configure,close,created}:{paused?:boolean;configure?:(host:string,project:string)=>void;source?:RaceSource;appearance:Appearance;api:WorkspaceApi;projects:TopicProject[];initialProject:string;initialHost?:string;initialPrompt?:string;close:()=>void;created:(result:CreatedTopic,hostId:string)=>void}){
+export function TopicCreateDialog({appearance,api,projects,initialProject,initialHost='',initialPrompt='',source,destination,paused=false,configure,close,created}:{paused?:boolean;configure?:(host:string,project:string)=>void;source?:RaceSource;destination?:{id:string;title:string;start:(task:SessionTask)=>void};appearance:Appearance;api:WorkspaceApi;projects:TopicProject[];initialProject:string;initialHost?:string;initialPrompt?:string;close:()=>void;created:(result:CreatedTopic,hostId:string)=>void}){
 
-  const draftKey=scopedKey('topicDraft.'+(source?.id||initialProject));
+  const draftKey=scopedKey(destination?'sessionDraft.'+initialHost+'.'+destination.id:'topicDraft.'+(source?.id||initialProject));
   const [hostId,setHostId]=useState(initialHost),[project,setProject]=useState(initialProject),[prompt,updatePrompt]=useState(()=>initialPrompt||(nativeMobile?.scope?localStorage.getItem(draftKey):'')||'');
   function setPrompt(text:string){updatePrompt(text);if(nativeMobile?.scope)localStorage.setItem(draftKey,text)}
   const [agent,setAgent]=useState<AgentSelection>({agent:'codex'}),[commander,setCommander]=useState<Commander|null>();
@@ -113,9 +113,21 @@ export function TopicCreateDialog({appearance,api,projects,initialProject,initia
     try{setUploading(files.some(item=>item.file));const uploaded=await uploadAttachments(api,hostId,files);
     setUploading(false);if(nativeMobile?.scope)localStorage.setItem(draftKey+'.uploaded',JSON.stringify(uploaded));
     const race={kind,contestants:entries.map(({agent,worker})=>team?{agent,worker}:{agent}),commander:source?.commander,automatic};
-    const payload={attachments:uploaded,prompt:text,...(source?{id:source.id}:{project_id:project,title}),...(racing?{race}:{orchestrate:multi,...agent})};const encoded=JSON.stringify({hostId,...payload});if(submission.current?.body!==encoded)submission.current={body:encoded,key:newId()};
+    const topicId=source?.id??destination?.id;
+    const payload={attachments:uploaded,prompt:text,
+      ...(topicId?(racing?{id:topicId}:{topic_id:topicId,title}):{project_id:project,title}),
+      ...(racing?{race}:destination?{...agent,collaborate:multi}:{...agent,orchestrate:multi})};
+    const encoded=JSON.stringify({hostId,...payload});
+    if(submission.current?.body!==encoded)submission.current={body:encoded,key:newId()};
     if(nativeMobile?.scope)localStorage.setItem(draftKey+'.submission',JSON.stringify(submission.current));
-    const result=await api<CreatedTopic>(source?'startRace':'startTopic',{...payload,hostId,idempotencyKey:submission.current.key});if(nativeMobile?.scope){localStorage.removeItem(draftKey);localStorage.removeItem(draftKey+'.files');localStorage.removeItem(draftKey+'.uploaded');localStorage.removeItem(draftKey+'.submission')}close();created(result,hostId)}catch(e){setUploading(false);setError(workspaceError(e))}finally{setBusy(false)}
+    const args={...payload,hostId,idempotencyKey:submission.current.key};
+    if(destination&&!racing)destination.start(await api<SessionTask>('task',args));
+    else created(await api<CreatedTopic>(topicId?'startRace':'startTopic',args),hostId);
+    if(nativeMobile?.scope){
+      for(const suffix of ['','.files','.uploaded','.submission'])localStorage.removeItem(draftKey+suffix);
+    }
+    close();
+    }catch(e){setUploading(false);setError(workspaceError(e))}finally{setBusy(false)}
   }
   const composer=useRef<HTMLTextAreaElement>(null);
   const recipient:AgentSelection=(racing?entries[0]?.agent:multi?lead:agent)??agent;
@@ -123,8 +135,12 @@ export function TopicCreateDialog({appearance,api,projects,initialProject,initia
   const commanderName=commander&&`${agentNames[commander.agent]||commander.agent} · ${commander.model||uiText('default')}`;
   if(paused)return null;
   return <Modal className="project-editor project-sheet topic-create-dialog" aria-labelledby="topic-create-title" onClose={()=>{if(!busy)close()}}>
-    <form onSubmit={submit}><header className="project-sheet-heading"><h1 id="topic-create-title">{source?(source.commander?appearance.t('workerRace'):startLabel):uiText('newTopic')}</h1>{source&&<RaceInfo kind={kind}/>}<button type="button" className="sheet-dismiss" aria-label={uiText('dismissProject')} disabled={busy} onClick={close}><X size={18}/></button></header>
-      <div className="topic-create-fields" ref={fields}>{source?<div className="race-source">{source.title}{source.commander&&source.lead&&<span>{appearance.t('commanderRole')} <AgentIcon agent={source.lead.agent} size={16}/>{agentNames[source.lead.agent]}</span>}</div>:<div className="topic-destination">{!mobileDeviceToken()&&<ChoicePicker label={uiText('device')} value={hostId} onChange={switchHost} disabled={busy} items={[{value:'',label:uiText('thisMac'),icon:<Laptop size={19}/>},...Array.from(hosts,([value,label])=>({value,label,icon:<Monitor size={19}/>}))]}/>}<ChoicePicker label={uiText('project')} value={project} onChange={setProject} disabled={busy||!available.length} items={available.map(p=>({value:p.id,label:p.name,icon:<FolderOpen size={19}/>}))}/></div>}
+    <form onSubmit={submit}><header className="project-sheet-heading"><h1 id="topic-create-title">{source?(source.commander?appearance.t('workerRace'):startLabel):uiText(destination?'addTask':'newTopic')}</h1>{source&&<RaceInfo kind={kind}/>}<button type="button" className="sheet-dismiss" aria-label={uiText('dismissProject')} disabled={busy} onClick={close}><X size={18}/></button></header>
+      <div className="topic-create-fields" ref={fields}>
+        {destination?<div className="task-destination" title={selected?.name+' / '+destination.title}>
+          <FolderOpen size={15} aria-hidden="true"/>
+          <span>{selected?.name}</span><span aria-hidden="true">/</span><span>{destination.title}</span>
+        </div>:source?<div className="race-source">{source.title}{source.commander&&source.lead&&<span>{appearance.t('commanderRole')} <AgentIcon agent={source.lead.agent} size={16}/>{agentNames[source.lead.agent]}</span>}</div>:<div className="topic-destination">{!mobileDeviceToken()&&<ChoicePicker label={uiText('device')} value={hostId} onChange={switchHost} disabled={busy} items={[{value:'',label:uiText('thisMac'),icon:<Laptop size={19}/>},...Array.from(hosts,([value,label])=>({value,label,icon:<Monitor size={19}/>}))]}/>}<ChoicePicker label={uiText('project')} value={project} onChange={setProject} disabled={busy||!available.length} items={available.map(p=>({value:p.id,label:p.name,icon:<FolderOpen size={19}/>}))}/></div>}
       <CreationAttachments files={files} onChange={selectFiles} onError={setError} disabled={busy}>
         {pasteImages=><ComposerInput composer={composer} api={api} agent={recipient.agent}
           project={{id:selected?.id??'',hostId,providerId:recipient.provider_id}}
