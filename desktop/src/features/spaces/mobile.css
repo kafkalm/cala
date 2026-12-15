@@ -383,7 +383,7 @@ button.mobile-card:active {transform:scale(.988)}
     padding:4px 5px 5px;border-radius:26px;backdrop-filter:none;
     textarea {
       height:auto;min-height:44px;max-height:calc(clamp(2lh,round(down,22dvh,1lh),7lh) + 20px);padding:0 12px;
-      font-size:16px;line-height:22px;border:0;border-block:10px solid transparent;border-radius:0;background:transparent;box-shadow:none;
+      font-size:var(--chat-size);line-height:1.5;border:0;border-block:10px solid transparent;border-radius:0;background:transparent;box-shadow:none;
     }
     textarea::placeholder {opacity:1}
     .session-attachments {margin:5px 4px 0;max-height:94px;@media(height<510px){max-height:44px}}
@@ -405,7 +405,7 @@ button.mobile-card:active {transform:scale(.988)}
     .session-context-meter {padding:0 4px;gap:4px;justify-content:center}
     .session-context-meter[data-context-level=unknown] span {display:none}
     .session-context-meter svg {width:19px;height:19px}
-    .voice-input {margin-left:auto;gap:0}
+    .voice-input {gap:0}
   }
   .chat-review-actions button {border-radius:999px}
   @container session-composer (max-width:420px) {

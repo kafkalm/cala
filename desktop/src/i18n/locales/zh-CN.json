@@ -587,6 +587,7 @@
   "noMatchingProjects": "没有匹配的项目",
   "theme": "主题",
   "followSystem": "跟随系统",
+  "chatFontSize": "会话字号",
   "terminalTheme": "终端配色",
   "followCala": "跟随 Cala",
   "sendWhileRunning": "运行中发送",

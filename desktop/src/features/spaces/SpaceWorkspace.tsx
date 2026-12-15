@@ -105,14 +105,14 @@ export function SpaceWorkspace(){
 }
 
 function Board({space,spaces,select,applySpace,refreshSpaces}:{space:Space;spaces:Space[];refreshSpaces:ChoiceRefresh;select:(id:string)=>void;applySpace:(value:Space)=>void}){
-  const appearance=useAppearance();
+  const {mobile,ref:workspace}=useMobileLayout();
+  const appearance=useAppearance(mobile);
   const {t}=appearance;
   const [settingsProject,setSettingsProject]=useState('');
   const [goTo,setGoTo]=useState(false);
   const [locationVisit,setLocationVisit]=useState<{id:string}>();
   const located=locationVisit?.id;
   const [createProject,setCreateProject]=useState<string>();
-  const {mobile,ref:workspace}=useMobileLayout();
   const {scope,setScope,topic,setTopic,activeTask,setActiveTask,mobileTab,setMobileTab,mobileProject,setMobileProject,lane,setLane}=useWorkspaceRoute(space.id);
   const [view,setView]=useState('KANBAN'),[expanded,setExpanded]=useState(true);
   // Cards remount when completion moves a Topic to a different lane.

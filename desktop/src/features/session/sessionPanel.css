@@ -1,5 +1,6 @@
 /* The board keeps its width and reading position when a session opens. */
 .session-page {
+  --chat-width:46rem;
   position:absolute;
   inset:0 0 0 auto;
   width:min(100%,clamp(380px,32vw,500px));
@@ -66,8 +67,8 @@
 .session-conversation-label {padding:16px 16px 0;font-size:11px;color:var(--text-secondary);flex:none}
 .session-requests {display:contents}
 .session-scroll {flex:1;overflow:auto;min-height:0;scrollbar-width:thin;overscroll-behavior:contain}
-.session-transcript {max-width:720px;margin:0 auto;padding:20px 16px;display:flex;flex-direction:column;gap:18px}
-.chat-message {font-size:var(--type-body);min-width:0;overflow-wrap:anywhere;line-height:var(--leading-body)}
+.session-transcript {max-width:720px;margin:0 auto;padding:20px 12px;display:flex;flex-direction:column;gap:22px}
+.chat-message {font-size:var(--chat-size);min-width:0;overflow-wrap:anywhere;line-height:1.6}
 .chat-message p {white-space:pre-wrap}
 .chat-user {align-self:flex-end;max-width:94%;border-radius:12px 12px 4px 12px;background:var(--selected);padding:9px 13px}
 .chat-assistant {padding:0}
@@ -92,35 +93,42 @@
 .chat-approval label {display:flex;flex-direction:column;gap:8px;padding:0 12px 12px}
 .chat-approval input {min-width:0;background:var(--canvas);border:1px solid var(--seam);border-radius:8px;padding:8px}
 .session-compose-wrap {width:100%;margin:0 auto;padding:8px 12px 12px;flex:none}
-.session-compose,.session-error {max-width:672px;margin:0 auto}
+.session-compose,.session-error {max-width:var(--chat-width);margin:0 auto}
 .session-compose {
   --compose-input:var(--selected);
   --compose-line:var(--seam);
   --compose-ring:var(--action-focus);
   container:session-composer / inline-size;
-  padding:8px;
+  --compose-shadow:0 2px 5px var(--inset-shadow),0 6px 24px var(--inset-shadow);
+  padding:9px;
   background:var(--card);
   border:1px solid var(--seam);
-  border-radius:14px;
-  box-shadow:0 2px 8px var(--inset-shadow);
+  border-radius:22px;
+  box-shadow:var(--compose-shadow);
 }
-.session-compose:focus-within {border-color:var(--action-focus);box-shadow:0 0 0 3px var(--qt-accent-soft)}
+.session-compose:focus-within {
+  border-color:color-mix(in srgb,var(--action-focus) 55%,var(--seam));
+  box-shadow:0 0 0 2px var(--qt-accent-soft),var(--compose-shadow);
+}
+@media(prefers-reduced-motion:no-preference) {
+  .session-compose {transition:border-color .16s,box-shadow .16s}
+}
 .session-compose textarea {
   display:block;
   resize:none;
   field-sizing:content;
-  min-height:56px;
+  min-height:46px;
   /* Transparent edges keep the inset when the text itself scrolls. */
   max-height:calc(round(down,min(11lh,24vh),1lh) + 10px);
   border-block:5px solid transparent;
-  padding:0 6px;
+  padding:0 4px;
   width:100%;
   background:transparent;
   color:inherit;
   font:inherit;
-  font-size:var(--type-body);
+  font-size:var(--chat-size);
   outline:none;
-  line-height:var(--leading-body);
+  line-height:1.5;
 }
 .session-compose textarea::placeholder {color:var(--text-muted)}
 .chat-provider {display:flex;align-items:center;flex-wrap:wrap;gap:6px;font-size:11px;color:var(--text-secondary);min-width:0}
@@ -169,7 +177,7 @@
 .session-page[data-expanded=true][data-tools-open=true] .session-tools {display:flex}
 .session-page[data-expanded=true] .session-conversation-label {max-width:none;margin:0;padding:14px 20px;border-bottom:1px solid var(--seam);height:46px}
 .session-page[data-expanded=true] .session-scroll {scrollbar-gutter:stable both-edges}
-.session-page[data-expanded=true] .session-transcript {width:calc(100% - 32px);max-width:672px;padding:24px 0}
+.session-page[data-expanded=true] .session-transcript {width:calc(100% - 32px);max-width:var(--chat-width);padding:24px 0}
 .session-page[data-expanded=true] .session-compose-wrap {padding:12px 16px 16px}
 .session-divider {position:relative;cursor:col-resize;touch-action:none;-webkit-user-select:none;user-select:none;background:var(--canvas);border-inline:1px solid var(--seam)}
 .session-divider::after {content:'';position:absolute;left:1px;right:1px;top:45%;height:36px;border-radius:4px;background:var(--text-secondary);opacity:.3}

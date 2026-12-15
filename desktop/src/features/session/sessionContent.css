@@ -37,6 +37,32 @@
 [data-mobile=true] .message-code-bar button {min-height:44px}
 .chat-markdown .message-code pre {margin:0;padding:12px;border:0;border-radius:0;white-space:pre;overflow-wrap:normal;background:transparent}
 .chat-markdown .message-code code {color:var(--text-main)}
+
+/* Reading scale stays within chat, independent of file previews and controls. */
+.chat-message :is(.markdown-content,.chat-markdown) {font-size:inherit;line-height:inherit}
+.chat-message .chat-markdown {
+  :is(h1,h2,h3,h4,h5,h6) {line-height:1.4;margin:1.35em 0 .6em;font-weight:600}
+  h1 {font-size:1.4em}
+  h2 {font-size:1.2em}
+  h3 {font-size:1.07em}
+  :is(p,ol,ul,blockquote) {margin:.9em 0}
+  :is(ul,ol) {padding-inline-start:1.5em}
+  li+li {margin-top:.4em}
+  li>:is(ol,ul,p) {margin:.35em 0}
+  >:first-child {margin-top:0}
+  >:last-child {margin-bottom:0}
+  :not(pre)>code {
+    font-size:.92em;background:var(--selected);padding:.1em .34em;border-radius:5px;
+  }
+}
+.chat-message .message-table {
+  margin:1em 0;border:1px solid var(--seam);border-radius:8px;
+  table {border-collapse:separate;border-spacing:0}
+  :is(th,td) {border:0}
+  :is(th,td)+:is(th,td) {border-inline-start:1px solid var(--seam)}
+  tbody td {border-block-start:1px solid var(--seam)}
+}
+.chat-message .message-code pre {font-size:max(12px,.92em);line-height:1.55}
 .markdown-image {display:block;max-width:100%;cursor:zoom-in}.markdown-image img {border-radius:8px}
 .activity-group {margin:0}.activity-group>summary {display:flex;align-items:center;gap:8px;padding:10px 12px;font-size:11px;list-style:none;cursor:pointer}
 .activity-group>summary>span {flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
@@ -88,6 +114,7 @@
   display:table;width:max-content;min-width:100%;
   font-size:var(--type-control);line-height:var(--leading-body);
 }
+.chat-message .message-table table {font-size:max(13px,1em - 1px);line-height:1.5}
 .markdown-content .message-table :is(th,td) {
   max-width:min(32ch,66vw);padding:8px 10px;vertical-align:top;
 }
@@ -130,7 +157,7 @@
 .session-request .request-source {margin:4px 12px 10px;color:var(--text-secondary);font-size:11px}
 .session-request .request-source summary {cursor:pointer}
 .session-request .request-source pre {overflow-wrap:anywhere;white-space:pre-wrap}
-.session-queue {display:grid;gap:6px;max-width:672px;max-height:180px;overflow-y:auto;margin:0 auto 8px;font-size:var(--type-meta)}
+.session-queue {display:grid;gap:6px;max-width:var(--chat-width);max-height:180px;overflow-y:auto;margin:0 auto 8px;font-size:var(--type-meta)}
 .session-queue>div {display:flex;align-items:center;gap:8px;padding:8px 10px;border:1px solid var(--seam);border-radius:9px;background:var(--card)}
 .session-queue span {flex:1;min-width:0;white-space:pre-wrap;overflow-wrap:anywhere;max-height:100px;overflow:auto}
 .session-queue small {display:block;color:var(--status-amber)}
@@ -151,11 +178,12 @@
 .session-send-actions {display:contents}
 .session-compose-actions .session-model-control {display:flex;align-items:center;min-width:0;gap:4px;flex:0 1 auto;max-width:280px}
 .session-model-control .combined-agent {flex:1;min-width:0}
-.session-model-control .combined-agent-trigger {width:auto;max-width:100%;height:32px;font-size:var(--type-control);padding:4px 6px;gap:5px}
+.session-model-control .combined-agent-trigger {width:auto;max-width:100%;height:32px;font-size:var(--type-body);padding:4px 6px;gap:7px}
+.session-model-control .agent-trigger-effort {color:var(--text-secondary)}
 .session-model-control .combined-agent-trigger svg {flex-shrink:0}
 .session-model-control .combined-agent-trigger>.agent-permission-icon {display:flex;flex:none;overflow:visible}
-.session-compose-actions .session-context-meter {flex:none;font-variant-numeric:tabular-nums}
-.session-compose-actions .voice-input {flex:none;margin-left:auto}
+.session-compose-actions .session-context-meter {flex:none;margin-left:auto;font-variant-numeric:tabular-nums}
+.session-compose-actions .voice-input {flex:none}
 .session-configuration>.session-error {order:1;flex-basis:100%;overflow-wrap:anywhere;font-size:var(--type-meta)}
 .session-configuration:has(.combined-agent-trigger[aria-expanded=true])>.session-error[data-inline=true] {display:none}
 .agent-fallback [role=alert] {
@@ -286,6 +314,8 @@ button.session-context-meter:hover,button.session-context-meter[data-popup-open]
 /* Allow the model name to yield space before controls have to wrap. */
 @container session-composer (min-width:600px) {
   .session-compose-actions {gap:8px}
+  .session-attach {position:relative;color:var(--text-main)}
+  .session-attach::after {content:"";position:absolute;right:-4px;width:1px;height:16px;background:var(--seam)}
 }
 @container session-composer (max-width:599px) {
   .session-compose-actions .session-model-control {flex:1 1 74px}

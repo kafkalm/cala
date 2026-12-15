@@ -587,6 +587,7 @@
   "noMatchingProjects": "該当するプロジェクトなし",
   "theme": "テーマ",
   "followSystem": "システムに合わせる",
+  "chatFontSize": "チャットの文字サイズ",
   "terminalTheme": "ターミナルのテーマ",
   "followCala": "Cala に合わせる",
   "sendWhileRunning": "実行中の送信",

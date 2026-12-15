@@ -587,6 +587,7 @@
   "noMatchingProjects": "Aucun projet correspondant",
   "theme": "Thème",
   "followSystem": "Suivre le système",
+  "chatFontSize": "Taille du texte du chat",
   "terminalTheme": "Thème du terminal",
   "followCala": "Suivre Cala",
   "sendWhileRunning": "Envoi pendant l’exécution",

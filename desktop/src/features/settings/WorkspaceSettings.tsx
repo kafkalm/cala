@@ -1,5 +1,6 @@
 import {uiText} from '../../i18n';
 import {nativeMobile} from '../../api/mobileHost';
+import {chatFontSizes} from '../../useTheme';
 import {presets,terminalColors,type TerminalTheme} from '../session/terminalThemes';
 import {DeviceInvite} from './DeviceInvite';
 import {AgentModelsSettings} from './AgentModelsSettings';
@@ -79,6 +80,8 @@ export function WorkspaceSettings({compact,view,setView,appearance,api,space,app
           <div className="settings-theme-preview"><div><h2>{uiText('theme')}</h2><span>{appearance.darkMode?uiText('dark'):uiText('light')}</span></div><ThemeSwitch appearance={appearance}/></div>
           <label className="settings-theme-system"><span>{uiText('followSystem')}</span><Switch.Root className="topic-switch" checked={appearance.themeMode==='system'} onCheckedChange={checked=>appearance.setTheme(checked?'system':appearance.darkMode?'dark':'light')}><Switch.Thumb/></Switch.Root></label>
         </section>
+        <ChoicePicker label={uiText('chatFontSize')} value={appearance.chatFontSize} onChange={appearance.setChatFontSize}
+          items={chatFontSizes.map(size=>({value:size,label:size+' px',labelStyle:{fontSize:size+'px'}}))}/>
         {!nativeMobile&&<ChoicePicker label={uiText('terminalTheme')} value={appearance.terminalTheme} onChange={appearance.setTerminalTheme}
           items={(['auto',...Object.keys(presets)] as TerminalTheme[]).map(value=>{
             const colors=terminalColors(value,appearance.darkMode);
