@@ -209,7 +209,11 @@ async function api(route,body,method=body?'POST':'GET'){const r=await fetch(base
  const create=page.locator('.topic-create-dialog');
  await page.waitForFunction(()=>document.activeElement?.classList.contains('topic-intent'));
  assert.ok(await create.locator('.topic-destination').evaluate(el=>el.firstElementChild.clientWidth===el.clientWidth));
- await create.locator('.combined-agent-trigger').click();
+ let modelReads=0;
+ const countModels=request=>{if(request.url().includes('/agents/codex/models'))modelReads++};
+ page.on('request',countModels);
+ const modelTrigger=create.locator('.combined-agent-trigger');
+ await modelTrigger.click();
  const picker=page.locator('.combined-agent-panel');
  await picker.locator('.agent-provider-picker').waitFor();
  const installed=await api('/v1/agents/installations?executables_only=true');
@@ -221,6 +225,24 @@ async function api(route,body,method=body?'POST':'GET'){const r=await fetch(base
   assert.equal(await field.count(),1);
   assert.ok(await field.evaluate(el=>el.clientWidth>0&&el.scrollWidth<=el.clientWidth+1));
  }
+ const lead=picker.locator('.agent-model-option').filter({hasText:'fixture-lead'});
+ await lead.waitFor();
+ await page.keyboard.press('Escape');
+ await picker.waitFor({state:'hidden'});
+ await modelTrigger.press('Enter');
+ await lead.press('ArrowRight');
+ await page.getByRole('menuitemradio',{name:'高',exact:true}).press('Enter');
+ await page.locator('.agent-effort-menu').waitFor({state:'hidden'});
+ assert.ok(await picker.isVisible(),'Choosing effort keeps permissions available');
+ assert.equal(await lead.getAttribute('aria-pressed'),'true');
+ const approval=picker.getByRole('button',{name:'代我审批',exact:true});
+ await approval.click();
+ assert.equal(await approval.getAttribute('aria-pressed'),'true');
+ assert.match(await modelTrigger.innerText(),/fixture-lead.*高.*代我审批/s);
+ await picker.locator('.agent-model-option').filter({hasText:'fixture-worker'}).click();
+ assert.equal(await approval.getAttribute('aria-pressed'),'true');
+ assert.equal(modelReads,1,'Reopening the picker reuses the model list');
+ page.off('request',countModels);
  await page.keyboard.press('Escape');
  await picker.waitFor({state:'hidden'});
  const attachments=create.locator('input[type=file]');

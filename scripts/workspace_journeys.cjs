@@ -881,6 +881,25 @@ module.exports=async function journeys({win,phone,space,project,api,dir,electron
    const createTopic=p.locator(mobile?'.cala-mobile-create:visible':'.project-entry:has([aria-current=page]) .project-new-topic:visible');
    await createTopic.click();
    const create=p.locator('.topic-create-dialog');
+   await p.waitForFunction(()=>{
+     const rect=document.querySelector('.topic-create-dialog')?.getBoundingClientRect();
+     return rect&&Math.abs(rect.x+rect.width/2-innerWidth/2)<1&&Math.abs(rect.y+rect.height/2-innerHeight/2)<1;
+   });
+   if(mobile){
+     await create.locator('.combined-agent-trigger').tap();
+     const picker=p.locator('.combined-agent-panel');
+     await picker.locator('.agent-model-option').filter({hasText:'fixture-lead'}).tap();
+     const effort=p.locator('.agent-effort-menu');
+     await effort.waitFor();
+     assert.ok(await effort.evaluate(menu=>{
+       const rect=menu.getBoundingClientRect();
+       return rect.left>=0&&rect.right<=innerWidth&&rect.top>=0&&rect.bottom<=innerHeight;
+     }),'Touch users can reach every effort level');
+     await p.keyboard.press('Escape');
+     await effort.waitFor({state:'hidden'});
+     await p.keyboard.press('Escape');
+     await picker.waitFor({state:'hidden'});
+   }
    const prompt='Slow creation '+device;
    await create.locator('textarea').fill(prompt);
    const releaseCreation=await holdRequest(p,electron,mobile,'/v1/topics/start');

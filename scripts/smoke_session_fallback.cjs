@@ -31,6 +31,7 @@ async function main() {
       const selected={agent:'pi',provider_id:'new-provider',permission_mode:'full_access',model:null};
       const api=async(op,args)=>{
         switch(op){
+          case 'agentInstallations':return {agents:[{id:'pi',installed:true}]};
           case 'agents':return {agents:[{id:'pi',defaults:{permission_mode:'full_access'},capabilities:{permission_modes:['full_access'],model_catalog:false}}]};
           case 'providers':return {providers:[{id:'new-provider',name:'New provider'}]};
           case 'sessionConfig':return {selected,can_update:true,account_fallback:window.supported};

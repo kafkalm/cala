@@ -1,3 +1,4 @@
+import {invalidatePicker} from './pickerCache';
 import {mobileHost} from './mobileHost';
 import {uiText} from '../i18n';
 import type {WorkspaceApi} from '../features/topics/AgentPicker';
@@ -6,7 +7,11 @@ export type Space={
   id:string;name:string;icon?:string;inspiration_id:string;feishu_account:string;
   feishu_connections?:string[]|null;slack_connections?:string[]|null;
 };
-export const workspaceApi:WorkspaceApi=(action,args)=>window.calaSpaces?window.calaSpaces(action,args):mobileHost(action,args);
+export const workspaceApi:WorkspaceApi=async <T>(action:string,args?:unknown)=>{
+  const result=await (window.calaSpaces??mobileHost)<T>(action,args);
+  invalidatePicker(action);
+  return result;
+};
 
 // Keep Core's error detail, but hide IPC and fetch diagnostics from inline alerts.
 export function workspaceError(error:unknown){

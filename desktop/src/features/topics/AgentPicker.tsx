@@ -1,4 +1,6 @@
 import {uiText} from '../../i18n';
+import {mobileStorageScope} from '../../api/mobileHost';
+import {pickerModels,pickerProviders,type PickerCache,type ProviderOption} from '../../api/pickerCache';
 import {workspaceError} from '../../api/workspace';
 import {ChoicePicker} from '../../ui/ChoicePicker';
 import {Menu} from '@base-ui/react/menu';
@@ -46,7 +48,7 @@ export function useAgentAccess(api:WorkspaceApi,hostId:string,enabled=true){
     return ()=>{current=false};
   },[api,hostId,enabled,revision]);
   const installed=useInstalledAgents(api,hostId,enabled);
-  return {agents,installed,error,retry:()=>setRevision(n=>n+1)};
+  return {hostId,agents,installed,error,retry:()=>setRevision(n=>n+1)};
 }
 export type AgentOptions=ReturnType<typeof useAgentAccess>;
 
@@ -62,35 +64,48 @@ export function AgentIcon({agent,size=20}:{agent:string;size?:number}){
   return <svg aria-hidden="true" width={size} height={size} viewBox="0 0 240 300"><path d="M180 240H60V120H180V240Z" fill="#77717d"/><path d="M180 60H60V240H180V60ZM240 300H0V0H240V300Z" fill="currentColor"/></svg>;
 }
 export function PermissionIcon({mode}:{mode?:string}){return mode==='approve_for_me'?<ShieldCheck size={16}/>:mode==='full_access'?<ShieldOff size={16}/>:<Shield size={16}/>;}
-type Catalog={status:string;models:{id:string;name:string;resolved_model?:string;reasoning_efforts?:string[];default_reasoning_effort?:string;is_default?:boolean}[]};
+function usePickerData<T>(enabled:boolean,key:string,retry:number,cache:PickerCache<T>,load:()=>Promise<T>){
+  const [result,setResult]=useState<{data?:T;error?:string}>({});
+  const loader=React.useEffectEvent(load);
+  useLayoutEffect(()=>{
+    if(!enabled)return;
+    const entry=cache.read(key,loader);
+    setResult({data:entry.value});
+    if(entry.value)return;
+    let active=true;
+    entry.request.then(data=>{if(active)setResult({data})},error=>{if(active)setResult({error:workspaceError(error)})});
+    return()=>{active=false};
+  },[enabled,key,retry,cache]);
+  return result;
+}
 export const effortLabel=(value:string)=>({none:uiText('none'),minimal:uiText('minimal'),low:uiText('low'),medium:uiText('medium'),high:uiText('high'),xhigh:uiText('extraHigh'),max:uiText('max'),ultra:uiText('ultra')}[value]||value);
-export function AgentPicker({value,onChange,api,hostId='',label=uiText('agentLabel'),disabled=false,busy=false,options,unified=false,installed=options?.installed,chooseProvider=true,modelCatalog=true,footer}:{footer?:React.ReactNode;value:AgentSelection;onChange:(value:AgentSelection)=>void;api:WorkspaceApi;hostId?:string;label?:string;disabled?:boolean;busy?:boolean;options?:AgentOptions;unified?:boolean;installed?:InstalledAgents;chooseProvider?:boolean;modelCatalog?:boolean}){
+export function AgentPicker({value,onChange,api,options,hostId=options?.hostId??'',label=uiText('agentLabel'),disabled=false,busy=false,unified=false,installed=options?.installed,chooseProvider=true,modelCatalog=true,footer}:{footer?:React.ReactNode;value:AgentSelection;onChange:(value:AgentSelection)=>void;api:WorkspaceApi;hostId?:string;label?:string;disabled?:boolean;busy?:boolean;options?:AgentOptions;unified?:boolean;installed?:InstalledAgents;chooseProvider?:boolean;modelCatalog?:boolean}){
   const id=useId(),trigger=useRef<HTMLButtonElement>(null),search=useRef<HTMLInputElement>(null);
   const [cascade,setCascade]=useState<string>();
-  const [open,setOpen]=useState(false),[query,setQuery]=useState(''),[catalog,setCatalog]=useState<Catalog>(),[error,setError]=useState(''),[retry,setRetry]=useState(0);
-  type ProviderOption={id:string;name:string;builtin?:boolean;kind?:string};
-  const [providers,setProviders]=useState<ProviderOption[]>([]),[providerError,setProviderError]=useState('');
+  const [open,setOpen]=useState(false),[query,setQuery]=useState(''),[retry,setRetry]=useState(0);
   const agents=installed?.ids??[];
   const agentIndex=agents.indexOf(value.agent);
   const available=agentIndex>=0;
   const missing=installed?.ids&&!available&&!unified;
-  const apiRef=useRef(api);apiRef.current=api;
-  useEffect(()=>{
-    if(!open||!available||!chooseProvider)return;
-    let active=true;
-    setProviders([]);setProviderError('');
-    apiRef.current<{providers:ProviderOption[]}>('providers',{agent:value.agent,hostId})
-      .then(result=>{if(active)setProviders(result.providers.filter(p=>!['native-codex','native-claude'].includes(p.id)||p.id===value.provider_id))})
-      .catch(error=>{if(active)setProviderError(workspaceError(error))});
-    return ()=>{active=false};
-  },[open,available,chooseProvider,value.agent,hostId,retry]);
-  const providerId=value.provider_id||(value.agent==='codex'?'chatgpt-pool':value.agent==='claude'?'claude-pool':undefined);
-  useEffect(()=>{if(!open||!available)return;if(!modelCatalog){setCatalog({status:'unsupported',models:[]});return}let current=true;setCatalog(undefined);setError('');
-    api<Catalog>('models',{agent:value.agent,hostId,provider_id:providerId}).then(data=>{if(current)setCatalog(data)}).catch(e=>{if(current)setError(workspaceError(e))});return()=>{current=false};
-  },[open,available,value.agent,hostId,providerId,retry,modelCatalog]);
+  const agent=value.agent,scope=open?mobileStorageScope():'';
+  const providerId=value.provider_id||(agent==='codex'?'chatgpt-pool':agent==='claude'?'claude-pool':undefined);
+  const {data:accounts,error:providerError}=usePickerData(open&&available&&chooseProvider,
+    JSON.stringify([scope,hostId,agent]),retry,pickerProviders,
+    async()=> (await api<{providers:ProviderOption[]}>('providers',{agent,hostId})).providers);
+  const providers=accounts?.filter(p=>!['native-codex','native-claude'].includes(p.id)||p.id===value.provider_id)??[];
+  const {data,error}=usePickerData(open&&available&&modelCatalog,
+    JSON.stringify([scope,hostId,agent,providerId]),retry,pickerModels,
+    ()=>api('models',{agent,hostId,provider_id:providerId}));
+  const catalog=modelCatalog?data:{status:'unsupported',models:[]};
   const descriptor=options?.agents?.find(a=>a.id===value.agent);
   const access=value.permission_mode??descriptor?.defaults.permission_mode;
   const defaultLabel=uiText('default');
+
+  function chooseModel(model?:string,effort?:string){
+    onChange({...value,model,reasoning_effort:effort});
+    setCascade(undefined);
+    if(!options)setOpen(false);
+  }
 
   const models=[{id:'',name:defaultLabel},...(catalog?.models||[])].filter(m=>m.name.toLowerCase().includes(query.toLowerCase())||m.id.toLowerCase().includes(query.toLowerCase()));
   const modelList=useRef<HTMLDivElement>(null);
@@ -99,7 +114,7 @@ export function AgentPicker({value,onChange,api,hostId='',label=uiText('agentLab
     if(!list)return;
     const selected=!query&&list.querySelector<HTMLElement>('[aria-pressed=true]');
     list.scrollTop=selected?selected.offsetTop-(list.clientHeight-selected.offsetHeight)/2:0;
-  },[catalog,query,value.model]);
+  },[open,catalog,query]);
   return <div className="combined-agent"><span id={id+'-label'} className="combined-agent-label">{label}</span>
     <Popover.Root open={open} onOpenChange={value=>{if(value&&busy)return;setOpen(value);setCascade(undefined);if(value)setQuery('')}}><Popover.Trigger ref={trigger} className="combined-agent-trigger" disabled={disabled&&!busy} aria-disabled={disabled||undefined} aria-busy={busy} aria-labelledby={id+'-label '+id+'-value'}>
       {missing?<span id={id+'-value'}>{agents.length?uiText('chooseAgent'):uiText('noInstalledAgentsDetected')}</span>:<>
@@ -125,7 +140,7 @@ export function AgentPicker({value,onChange,api,hostId='',label=uiText('agentLab
         })}
       </div>}
       {available&&<>
-      {chooseProvider&&providers.length>0&&<div className="agent-provider-picker"><ChoicePicker label={uiText('modelAccount')} hideLabel value={providerId||(value.agent==='codex'?'chatgpt-pool':value.agent==='claude'?'claude-pool':'native-'+value.agent)} onChange={id=>{setCascade(undefined);onChange({...value,provider_id:id,model:undefined,reasoning_effort:undefined})}} items={providers.map(p=>({value:p.id,label:`${p.builtin?(agentNames[p.id.slice(7)]||p.id.slice(7))+' · '+uiText('defaultLogin'):p.name} · ${p.kind==='api'?'API':uiText('subscription')}`}))}/></div>}
+      {chooseProvider&&providers.length>0&&<div className="agent-provider-picker"><ChoicePicker label={uiText('modelAccount')} hideLabel value={providerId||'native-'+agent} onChange={id=>{setCascade(undefined);onChange({...value,provider_id:id,model:undefined,reasoning_effort:undefined})}} items={providers.map(p=>({value:p.id,label:`${p.builtin?(agentNames[p.id.slice(7)]||p.id.slice(7))+' · '+uiText('defaultLogin'):p.name} · ${p.kind==='api'?'API':uiText('subscription')}`}))}/></div>}
       {providerError&&<button type="button" onClick={()=>setRetry(n=>n+1)} title={providerError}>{uiText('reloadProviders')}</button>}
       <div className="agent-model-search"><Search size={17}/><input ref={search} aria-label={uiText('searchModels')} placeholder={uiText('searchModelsPlaceholder')} value={query} onChange={e=>{setQuery(e.target.value);setCascade(undefined)}} onKeyDown={e=>{
         if(e.nativeEvent.isComposing||e.key!=='ArrowDown')return;
@@ -147,15 +162,17 @@ export function AgentPicker({value,onChange,api,hostId='',label=uiText('agentLab
           const info=catalog?.models.find(m=>model.id?m.id===model.id:m.is_default);
           const levels=info?.reasoning_efforts||[];
           const selected=(value.model||'')===model.id;
-          if(!levels.length)return <button type="button" className="agent-model-option" key={model.id} disabled={disabled} aria-pressed={selected} onMouseEnter={()=>setCascade(undefined)} onClick={()=>{onChange({...value,model:model.id||undefined,reasoning_effort:undefined});setOpen(false)}}><span>{model.name}</span>{selected&&<Check size={16}/>}</button>;
+          if(!levels.length)return <button type="button" className="agent-model-option" key={model.id} disabled={disabled} aria-pressed={selected} onMouseEnter={()=>setCascade(undefined)} onClick={()=>chooseModel(model.id||undefined)}><span>{model.name}</span>{selected&&<Check size={16}/>}</button>;
           return <Menu.Root key={model.id} modal={false} open={cascade===model.id} onOpenChange={next=>setCascade(current=>next?model.id:current===model.id?undefined:current)}>
             <Menu.Trigger openOnHover delay={120} closeDelay={180} className="agent-model-option" disabled={disabled} aria-pressed={selected} onKeyDown={event=>{if(event.key==='ArrowRight'){event.preventDefault();setCascade(model.id)}}}>
               <span>{model.name}</span>{selected&&<small>{value.reasoning_effort?effortLabel(value.reasoning_effort):defaultLabel}</small>}<ChevronRight size={14}/>
             </Menu.Trigger>
-            <Menu.Portal container={document.querySelector('.workspace-app, .setup-page')}><Menu.Positioner className="base-positioner" side="right" align="start" sideOffset={5} collisionPadding={10}>
+            <Menu.Portal container={document.querySelector('.workspace-app, .setup-page')}><Menu.Positioner className="base-positioner" side="right" align="start" sideOffset={5} collisionPadding={10}
+              collisionAvoidance={{fallbackAxisSide:'start'}}
+              alignOffset={({side,align,anchor,positioner})=>(side==='top'||side==='bottom')&&align==='start'?anchor.width-positioner.width:0}>
               <Menu.Popup className="agent-effort-menu choice-menu base-popup" aria-label={model.name+' · '+uiText('reasoningEffort')} onKeyDown={event=>{if(event.key==='ArrowLeft'){event.preventDefault();setCascade(undefined)}}}>
                 <div className="agent-effort-heading">{uiText('reasoningEffort')}</div>
-                <Menu.RadioGroup value={selected?(value.reasoning_effort||''):'__unselected'} onValueChange={effort=>{onChange({...value,model:model.id||(effort?info!.id:undefined),reasoning_effort:effort||undefined});setCascade(undefined);setOpen(false)}}>
+                <Menu.RadioGroup value={selected?(value.reasoning_effort||''):'__unselected'} onValueChange={effort=>chooseModel(model.id||(effort?info?.id:undefined),effort||undefined)}>
                   {['',...levels].map(effort=><Menu.RadioItem key={effort} nativeButton render={<button type="button"/>} value={effort} closeOnClick><span className="choice-menu-label">{effort?effortLabel(effort):defaultLabel}</span><span className="choice-menu-check"><Menu.RadioItemIndicator><Check size={15}/></Menu.RadioItemIndicator></span></Menu.RadioItem>)}
                 </Menu.RadioGroup>
               </Menu.Popup>
