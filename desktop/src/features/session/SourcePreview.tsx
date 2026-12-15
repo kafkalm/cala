@@ -1,6 +1,7 @@
 import React, {useLayoutEffect, useRef} from 'react';
 import {Compartment, EditorState, type Extension} from '@codemirror/state';
-import {Decoration, EditorView, lineNumbers} from '@codemirror/view';
+import {defaultKeymap,history,historyKeymap} from '@codemirror/commands';
+import {Decoration, EditorView, keymap, lineNumbers} from '@codemirror/view';
 import {StreamLanguage, syntaxHighlighting} from '@codemirror/language';
 import {classHighlighter} from '@lezer/highlight';
 import {javascript} from '@codemirror/lang-javascript';
@@ -51,33 +52,71 @@ register('yaml yml', StreamLanguage.define(yaml));
 register('xml svg plist', StreamLanguage.define(xml));
 register('dockerfile', StreamLanguage.define(dockerFile));
 
+// CodeMirror injects unlayered styles. Override them through its own theme.
+const fileTheme=EditorView.theme({
+  '&.cm-focused':{outline:'none'},
+  '.cm-scroller':{overflow:'auto',fontFamily:'var(--qt-font-mono)',lineHeight:'1.65',tabSize:'4'},
+  '.cm-content':{padding:'12px 0',caretColor:'var(--wordmark)',userSelect:'text','-webkit-user-select':'text',boxShadow:'none'},
+  '.cm-line':{paddingInline:'12px 14px'},
+  '.cm-gutters':{backgroundColor:'var(--canvas)',borderRight:'1px solid var(--seam)',color:'var(--text-secondary)'},
+  '.cm-lineNumbers .cm-gutterElement':{minWidth:'3.5ch',padding:'0 9px 0 10px',fontVariantNumeric:'tabular-nums'},
+});
 const hitStyle = new Compartment();
-export function SourcePreview({artifact,active}:{artifact:SessionArtifact;active:boolean}) {
+const access = new Compartment();
+function permissions(edit:boolean){
+  return [EditorState.readOnly.of(!edit),EditorView.editable.of(edit),
+    EditorView.contentAttributes.of({'aria-readonly':String(!edit)})];
+}
+export function SourcePreview({artifact,active,edit=false,onChange}:{
+  artifact:SessionArtifact;active:boolean;edit?:boolean;onChange?:(text:string)=>void;
+}) {
+  const change=useRef(onChange);
+  change.current=onChange;
   const parent = useRef<HTMLDivElement>(null);
   const view = useRef<EditorView>(null);
-  const lastTarget = useRef<SessionArtifact>(null);
   const {text='',name} = artifact;
+  const displayed=useRef(text);
   useLayoutEffect(()=>{
     const suffix = name.toLowerCase().split('.').pop() || '';
     const editor = new EditorView({
       parent:parent.current!,
       state:EditorState.create({doc:text,extensions:[
-        EditorState.readOnly.of(true), EditorView.editable.of(false),
-        EditorView.contentAttributes.of({tabindex:'0','aria-label':name,'aria-readonly':'true'}),
-        lineNumbers(), EditorView.lineWrapping, syntaxHighlighting(classHighlighter),
+        access.of(permissions(edit)),history(),keymap.of([...defaultKeymap,...historyKeymap]),
+        EditorView.updateListener.of(update=>{
+          if(update.docChanged){
+            displayed.current=update.state.sliceDoc();
+            change.current?.(displayed.current);
+          }
+        }),
+        text.includes('\r\n')?EditorState.lineSeparator.of('\r\n'):[],
+        EditorView.contentAttributes.of({tabindex:'0','aria-label':name,spellcheck:'false'}),
+        fileTheme, lineNumbers(), EditorView.lineWrapping, syntaxHighlighting(classHighlighter),
         Object.hasOwn(modes,suffix) ? modes[suffix] : [], hitStyle.of([]),
       ]}),
     });
+    displayed.current=text;
     view.current=editor;
-    lastTarget.current=null;
     return ()=>{editor.destroy();view.current=null};
-  },[text,name]);
+  },[name]);
   useLayoutEffect(()=>{
     const editor=view.current;
-    if (!editor || !active || lastTarget.current===artifact) return;
-    lastTarget.current=artifact;
+    if(!editor||displayed.current===text)return;
+    const listener=change.current;
+    change.current=undefined;
+    editor.dispatch({changes:{from:0,to:editor.state.doc.length,insert:text}});
+    change.current=listener;
+  },[text]);
+  useLayoutEffect(()=>{
+    const editor=view.current;
+    if(!editor)return;
+    editor.dispatch({effects:access.reconfigure(permissions(edit))});
+    if(active&&edit)editor.focus();
+  },[edit,active]);
+  useLayoutEffect(()=>{
+    const editor=view.current;
+    if (!editor || !active) return;
     const number=artifact.location?.line;
-    if (!number || number<1 || number>editor.state.doc.lines) {
+    if (edit || !number || number<1 || number>editor.state.doc.lines) {
       editor.dispatch({effects:hitStyle.reconfigure([])});
       return;
     }
@@ -86,10 +125,10 @@ export function SourcePreview({artifact,active}:{artifact:SessionArtifact;active
     const hit=Decoration.line({class:'source-hit'});
     const lines=[hit.range(pos)];
     for(let n=number+1;n<=end;n++)lines.push(hit.range(editor.state.doc.line(n).from));
-    editor.dispatch({effects:[
+    editor.dispatch({selection:{anchor:pos},effects:[
       hitStyle.reconfigure(EditorView.decorations.of(Decoration.set(lines))),
       EditorView.scrollIntoView(pos,{y:'center'}),
     ]});
-  },[artifact,active]);
+  },[artifact.location,active,edit]);
   return <div className="session-source" ref={parent}/>;
 }

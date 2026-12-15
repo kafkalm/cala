@@ -28,7 +28,7 @@ impl Worktrees {
         *pin = Arc::downgrade(&handle);
         handle
     }
-    fn gate(&self, tree: &Path) -> Arc<AsyncMutex<u64>> {
+    pub(crate) fn gate(&self, tree: &Path) -> Arc<AsyncMutex<u64>> {
         let mut gates = self.gates.lock().unwrap();
         if let Some(gate) = gates.get(tree).and_then(Weak::upgrade) {
             return gate;

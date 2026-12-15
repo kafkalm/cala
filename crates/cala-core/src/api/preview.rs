@@ -66,3 +66,119 @@ pub(super) async fn read_browser(
             .await?,
     ))
 }
+
+pub(super) const EDIT_LIMIT: usize = 40 * 1024 * 1024;
+
+#[derive(Deserialize)]
+pub(super) struct Edit {
+    path: String,
+    expected: String,
+    text: String,
+}
+
+pub(super) async fn save(
+    State(app): State<Arc<App>>,
+    Path(task): Path<String>,
+    Json(edit): Json<Edit>,
+) -> ApiResult {
+    let (root, _, guard) = app.task_directory(&task).await?;
+    let _guard = match guard {
+        Some(lock) => lock,
+        None => app.worktrees.gate(&root).lock_owned().await,
+    };
+    if app.db.tasks().get_task(&task)?.race_state.as_deref() == Some("inactive") {
+        return Err(ApiError(
+            StatusCode::FORBIDDEN,
+            "Inactive Race checkout".into(),
+        ));
+    }
+    let saved = tokio::task::spawn_blocking(move || replace_text(&root, edit))
+        .await
+        .map_err(anyhow::Error::from)??;
+    if !saved {
+        return Err(ApiError(StatusCode::CONFLICT, "file_changed".into()));
+    }
+    Ok(Json(json!({"saved":true})))
+}
+
+fn replace_text(root: &std::path::Path, edit: Edit) -> Result<bool> {
+    use anyhow::ensure;
+    use std::{fs, io::Write, path::Component};
+    let relative = std::path::Path::new(&edit.path);
+    ensure!(
+        relative
+            .components()
+            .all(|part| matches!(part, Component::Normal(_))),
+        "Invalid file path"
+    );
+    let path = root.join(relative).canonicalize()?;
+    ensure!(
+        !path
+            .strip_prefix(root)?
+            .components()
+            .any(|p| p.as_os_str().eq_ignore_ascii_case(".git")),
+        "Cannot edit Git metadata"
+    );
+    let meta = fs::metadata(&path)?;
+    const LIMIT: u64 = 16 * 1024 * 1024;
+    ensure!(
+        meta.is_file() && meta.len() <= LIMIT && !meta.permissions().readonly(),
+        "Expected writable text file"
+    );
+    ensure!(
+        !edit.text.contains('\0') && !edit.expected.contains('\0'),
+        "Expected text"
+    );
+    let original = fs::read_to_string(&path)?;
+    let bom = original.starts_with('\u{feff}');
+    let current = original.strip_prefix('\u{feff}').unwrap_or(&original);
+    if current == edit.text {
+        return Ok(true);
+    }
+    if current != edit.expected {
+        return Ok(false);
+    }
+    ensure!(
+        edit.text.len() as u64 + if bom { 3 } else { 0 } <= LIMIT,
+        "File exceeds preview limit"
+    );
+    let mut tmp = tempfile::NamedTempFile::new_in(path.parent().unwrap())?;
+    if bom {
+        tmp.write_all(b"\xef\xbb\xbf")?;
+    }
+    tmp.write_all(edit.text.as_bytes())?;
+    tmp.as_file().set_permissions(meta.permissions())?;
+    tmp.as_file().sync_all()?;
+    if fs::read(&path)? != original.as_bytes() {
+        return Ok(false);
+    }
+    tmp.persist(path)?;
+    Ok(true)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn edit_checks_original_and_preserves_text_format() -> Result<()> {
+        let dir = tempfile::tempdir()?;
+        let root = dir.path().canonicalize()?;
+        let path = root.join("notes.md");
+        std::fs::write(&path, "\u{feff}first\r\n")?;
+        let edit = |name: &str, text: &str| Edit {
+            path: name.into(),
+            expected: "first\r\n".into(),
+            text: text.into(),
+        };
+        assert!(replace_text(&root, edit("notes.md", "新行\r\n"))?);
+        assert!(replace_text(&root, edit("notes.md", "新行\r\n"))?);
+        assert!(!replace_text(&root, edit("notes.md", "stale"))?);
+        assert_eq!(std::fs::read_to_string(path)?, "\u{feff}新行\r\n");
+        assert!(replace_text(&root, edit("../other", "outside")).is_err());
+        assert!(replace_text(&root, edit("notes.md", "binary\0")).is_err());
+        std::fs::write(root.join(".git"), "first\r\n")?;
+        assert!(replace_text(&root, edit(".git", "metadata")).is_err());
+        Ok(())
+    }
+}

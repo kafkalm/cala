@@ -106,7 +106,6 @@
   .session-compose {
     --compose-input:var(--selected);--compose-line:var(--seam);--compose-ring:var(--text-secondary);
     background:var(--card);border-color:var(--nav-edge);box-shadow:none;
-    &:focus-within {border-color:var(--seam);box-shadow:none}
     textarea:focus-visible {outline:none;box-shadow:none}
     button:focus-visible {outline:2px solid var(--text-secondary);outline-offset:-2px;box-shadow:none}
     .session-attach,.voice-input > .chat-stop {background:transparent;color:var(--text-main);border:0;box-shadow:none}

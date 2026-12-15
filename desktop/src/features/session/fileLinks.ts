@@ -1,4 +1,4 @@
-export type RootInfo = {name:string;path:string;project_path?:string;separator:string};
+export type RootInfo = {name:string;git?:boolean;path:string;project_path?:string;separator:string};
 
 // Map a local file URL before Markdown sanitization. Remote schemes stay URLs.
 export function localHref(href:string) {

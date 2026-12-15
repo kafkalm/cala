@@ -21,6 +21,7 @@ import type {Appearance} from '../../useAppearance';
 import {SessionReceipt,SessionTranscript,type FileContent} from './SessionContent';
 import type {FilePatch,SessionArtifact} from './transcript';
 import {absolute,workspacePath,type RootInfo} from './fileLinks';
+import {SessionImageDialog,type ChatImage} from './SessionImageDialog';
 import {SessionTools} from './SessionTools';
 import {AttachmentName,AttachmentThumbnail,focusBesideAttachment,pasteImages,useAttachmentTray} from '../../ui/AttachmentTray';
 import {sessionMotion} from '../../ui/sessionMotion';
@@ -84,27 +85,35 @@ export function SessionPage({visible,raceAction,sources,navigation,compact,cache
     return ()=>window.removeEventListener('keydown',shortcut,true);
   },[expanded,toolsOpen,terminalActive,compact,visible]);
   const hideTools=()=>resizeSession(()=>setToolsOpen(false));
+  const [picture,setPicture]=useState<ChatImage>();
   const [artifact,setArtifact]=useState<SessionArtifact>();
   const apiRef=useRef(api);apiRef.current=api;
-  const [fileRoot,setFileRoot]=useState<RootInfo>();
-  const loadFile=useCallback((path:string)=>apiRef.current<FileContent>('sessionFile',{id:task.id,path}),[task.id]);
+  const fileRoot=useRef<RootInfo|null>(null);
+  const loadFile=useCallback(async(path:string)=>{
+    // Inline images and clicked links resolve against the same executor checkout.
+    if(absolute(path)){
+      fileRoot.current??=(await apiRef.current<{root:RootInfo}>('sessionFiles',{id:task.id,path:''})).root;
+      path=workspacePath(path,fileRoot.current);
+    }
+    const file=await apiRef.current<FileContent>('sessionFile',{id:task.id,path});
+    return {...file,path};
+  },[task.id]);
   const openRequest=useRef(0);
   useEffect(()=>()=>{openRequest.current++},[]);
-  async function openArtifact(value:SessionArtifact,onError:(message:string)=>void=setError){
+  async function openArtifact(value:SessionArtifact,onError:(message:string)=>void=setError,fromChat=false){
+    const trigger=document.activeElement;
     const request=++openRequest.current;
     try{
       if(value.path&&value.kind==='diff'&&!value.files){
         value={...value,files:[await api<FilePatch>('sessionChanges',{id:task.id,path:value.path})]};
       }else if(value.path&&!value.src&&value.text===undefined&&value.kind!=='diff'){
-        let path=value.path;
-        if(absolute(path)){
-          const root=fileRoot??(await api<{root:RootInfo}>('sessionFiles',{id:task.id,path:''})).root;
-          path=workspacePath(path,root);
-          if(!fileRoot)setFileRoot(root);
-        }
-        const file=await loadFile(path);value={...value,path,...file,kind:file.mime.startsWith('image/')?'image':file.mime.includes('markdown')?'markdown':file.mime.includes('application/pdf')?'pdf':'file'};
+        const file=await loadFile(value.path);value={...value,...file,kind:file.mime.startsWith('image/')?'image':file.mime.includes('markdown')?'markdown':file.mime.includes('application/pdf')?'pdf':'file'};
       }else if(value.kind==='file'&&/\.md$/i.test(value.name))value={...value,kind:'markdown'};
       if(request!==openRequest.current)return;
+      if(fromChat&&value.kind==='image'&&value.src){
+        setPicture({src:value.src,name:value.name,trigger});
+        return;
+      }
       resizeSession(()=>{if(request!==openRequest.current)return;setArtifact({...value});setExpanded(true);setToolsOpen(true)});
     }catch(e){if(request===openRequest.current)onError(workspaceError(e))}
   }
@@ -426,7 +435,7 @@ export function SessionPage({visible,raceAction,sources,navigation,compact,cache
       for(const row of events)if(row.cacheDetail&&transcript([row],task).some(entry=>groupIds.has(entry.id)))void detail.current(row.id).catch(err=>setError(workspaceError(err)));
     }}>
       {hasEarlier&&<button type="button" className="session-history-sentinel" onClick={()=>void earlier.current().catch(e=>setError(workspaceError(e)))}>{uiText('earlierMessages')}</button>}
-      <SessionTranscript anchor={position?.id} firstRenderedGroup={historyStart.current} entries={receipts.size?entries.filter(entry=>!receipts.has(entry.id)):entries} agent={activeAgent} {...contentProps}/>
+      <SessionTranscript anchor={position?.id} firstRenderedGroup={historyStart.current} entries={receipts.size?entries.filter(entry=>!receipts.has(entry.id)):entries} agent={activeAgent} loadFile={loadFile} open={(item,onError)=>openArtifact(item,onError,true)}/>
       {!hasLater&&verified&&raceAction}
       {hasLater&&<button type="button" className="session-history-sentinel" onClick={()=>void later.current().catch(e=>setError(workspaceError(e)))}>{uiText('newerMessages')}</button>}
       {runLabel&&<button className="chat-run" disabled={busy||!verified} aria-busy={pending==='run'||pending==='resume'}
@@ -497,12 +506,13 @@ export function SessionPage({visible,raceAction,sources,navigation,compact,cache
       onPointerMove={e=>{if(e.currentTarget.hasPointerCapture(e.pointerId)&&splitArea.current)resize(dragStart.current.split+(e.clientX-dragStart.current.x)/splitArea.current.clientWidth*100)}}
       onPointerUp={e=>{if(e.currentTarget.hasPointerCapture(e.pointerId))e.currentTarget.releasePointerCapture(e.pointerId)}} onLostPointerCapture={()=>setDragging(false)}
       onDoubleClick={()=>resize(compact?58:34)} onKeyDown={e=>{if(e.key==='ArrowLeft'||e.key==='ArrowRight'){e.preventDefault();resize(split+(e.key==='ArrowRight'?2:-2))}else if(e.key==='Home'||e.key==='End'){e.preventDefault();resize(e.key==='Home'?30:65)}}}/>
-    <SessionTools fileRoot={fileRoot} setFileRoot={setFileRoot} terminalRequest={terminalRequest} onTerminalActive={setTerminalActive} api={api} taskId={task.id} artifact={artifact} contentProps={contentProps} appearance={appearance} onEmpty={()=>resizeSession(()=>{setToolsOpen(false);requestAnimationFrame(()=>scroller.current?.focus({preventScroll:true}))})}
+    <SessionTools rootCache={fileRoot} terminalRequest={terminalRequest} onTerminalActive={setTerminalActive} api={api} taskId={task.id} artifact={artifact} contentProps={contentProps} appearance={appearance} onEmpty={()=>resizeSession(()=>{setToolsOpen(false);requestAnimationFrame(()=>scroller.current?.focus({preventScroll:true}))})}
       visible={visible&&expanded&&toolsOpen} changeVersion={task.status+':'+latestDiff} compact={compact} onAnnotate={inactive?undefined:feedback=>{
         setDraft([draft,feedback].filter(Boolean).join('\n\n'));
         if(compact)hideTools();
         requestAnimationFrame(()=>{if(!compact)composer.current?.focus({preventScroll:true})});
       }}/>
     </div>
+    {visible&&picture&&<SessionImageDialog image={picture} closed={()=>setPicture(undefined)}/>}
   </section>;
 }

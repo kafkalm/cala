@@ -10,6 +10,7 @@ use std::{
 #[derive(Deserialize)]
 pub(super) struct Input {
     path: Option<String>,
+    head: Option<bool>,
 }
 
 pub(super) async fn changes(
@@ -21,6 +22,9 @@ pub(super) async fn changes(
     use rusqlite::OptionalExtension;
     let race_base = app.db.0.lock().unwrap().query_row("SELECT r.base FROM races r JOIN race_tasks rt ON rt.race=r.id WHERE rt.id=? AND r.decision IS NULL",[&task],|row|row.get::<_,String>(0)).optional().map_err(anyhow::Error::from)?;
     let result = tokio::task::spawn_blocking(move || {
+        if input.head == Some(true) {
+            return head_text(&root, input.path.as_deref().context("Missing path")?);
+        }
         let base = if let Some(base) = race_base {
             base
         } else if guard.is_some() {
@@ -87,6 +91,31 @@ fn patch(root: &FsPath, args: &[&str]) -> anyhow::Result<String> {
         "Git diff failed: {status}"
     );
     Ok(String::from_utf8_lossy(&bytes).into_owned())
+}
+
+// Use the blob id from ls-tree so a file name is never interpreted as a revision.
+fn head_text(root: &FsPath, path: &str) -> anyhow::Result<Value> {
+    ensure!(
+        !path.is_empty()
+            && FsPath::new(path)
+                .components()
+                .all(|c| matches!(c, Component::Normal(_))),
+        "Invalid file path"
+    );
+    let entry = git(root, &["ls-tree", "-l", "-z", "HEAD", "--", path])?;
+    if entry.is_empty() {
+        return Ok(json!({"text":""}));
+    }
+    let mut fields = entry.split('\t').next().unwrap().split_whitespace();
+    ensure!(fields.nth(1) == Some("blob"), "Expected a file");
+    let oid = fields.next().context("Missing blob")?;
+    ensure!(
+        fields.next().context("Missing size")?.parse::<u64>()? <= FILE_LIMIT,
+        "File exceeds preview limit"
+    );
+    let text = git(root, &["cat-file", "blob", oid])?;
+    ensure!(!text.contains('\0'), "Expected text");
+    Ok(json!({"text":text.strip_prefix('\u{feff}').unwrap_or(&text)}))
 }
 
 fn review(root: &FsPath, base: &str, path: Option<&str>) -> anyhow::Result<Value> {
@@ -274,6 +303,9 @@ mod tests {
         std::fs::write(root.join("new notes.txt"), "one\ntwo")?;
         std::fs::write(root.join("binary.dat"), b"\0\n")?;
         std::fs::write(repo.path().join("outside"), "modified")?;
+        assert_eq!(head_text(&root, "old.txt")?["text"], "one\ntwo\n");
+        assert_eq!(head_text(&root, "new notes.txt")?["text"], "");
+        assert!(head_text(&root, "../outside").is_err());
         let result = review(&root, "HEAD", None)?;
         let files = result["entries"].as_array().unwrap();
         assert_eq!(files.len(), 3);

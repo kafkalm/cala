@@ -62,14 +62,8 @@
   --syntax-keyword:#c4a2ec; --syntax-string:#93c8a7;
   --syntax-name:#8ec5ed; --syntax-number:#e7b183;
 }
-.session-source .cm-editor {height:100%;font-size:var(--type-body)}
-.session-source .cm-editor.cm-focused {outline:0}
-.session-source:has(.cm-content:focus-visible) {box-shadow:inset 0 0 0 1px var(--action-focus)}
-.session-source .cm-scroller {overflow:auto;font-family:var(--qt-font-mono);line-height:1.65;tab-size:4}
-.session-source .cm-content {padding:12px 0;user-select:text;-webkit-user-select:text;box-shadow:none}
-.session-source .cm-line {padding-inline:12px 14px}
-.session-source .cm-gutters {background:var(--canvas);border-right:1px solid var(--seam);color:var(--text-secondary);user-select:none}
-.session-source .cm-lineNumbers .cm-gutterElement {min-width:3.5ch;padding:0 9px 0 10px;font-variant-numeric:tabular-nums}
+.session-source .cm-editor {height:100%;font-size:max(13px,var(--type-body))}
+[data-mobile=true] .session-source .cm-editor {font-size:16px}
 .session-source .tok-keyword,.session-source .tok-meta {color:var(--syntax-keyword)}
 .session-source :is(.tok-string,.tok-string2,.tok-inserted) {color:var(--syntax-string)}
 .session-source :is(.tok-definition,.tok-typeName,.tok-className,.tok-propertyName,.tok-tagName,.tok-labelName) {color:var(--syntax-name)}
