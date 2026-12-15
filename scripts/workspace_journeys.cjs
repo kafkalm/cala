@@ -228,7 +228,14 @@ async function settingsJourney(p,mobile,project,api,electron,dir){
  await agentPanel.evaluate(panel=>{
    const rect=el=>el.getBoundingClientRect();
    const height=rect(panel.querySelector('.am-section-title button')).height;
+   let statusColumn;
    for(const row of panel.querySelectorAll('.am-agent-grid')){
+     const status=row.querySelector(':is(.am-version-status,.agent-group-header)>.install-actions>:first-child');
+     if(status&&status.getClientRects().length){
+       const box=rect(status);
+       statusColumn??=box;
+       if(Math.abs(box.left-statusColumn.left)>1||Math.abs(box.right-statusColumn.right)>1)throw Error('Agent status column');
+     }
      const version=row.querySelector('.agent-version-changes:not(:empty)');
      if(version&&Math.abs(rect(version).left-rect(row.querySelector('.am-agent-name strong')).left)>1)throw Error('Agent version indent');
      const source=rect(row.querySelector('.agent-picker-trigger')),model=rect(row.querySelector('.combined-agent-trigger'));
