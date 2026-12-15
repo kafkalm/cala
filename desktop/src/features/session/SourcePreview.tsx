@@ -20,6 +20,7 @@ import {toml} from '@codemirror/legacy-modes/mode/toml';
 import {yaml} from '@codemirror/legacy-modes/mode/yaml';
 import {xml} from '@codemirror/legacy-modes/mode/xml';
 import {dockerFile} from '@codemirror/legacy-modes/mode/dockerfile';
+import type {SourceFind} from './FileFind';
 import type {SessionArtifact} from './transcript';
 
 const modes:Record<string,Extension> = {};
@@ -61,14 +62,15 @@ const fileTheme=EditorView.theme({
   '.cm-gutters':{backgroundColor:'var(--canvas)',borderRight:'1px solid var(--seam)',color:'var(--text-secondary)'},
   '.cm-lineNumbers .cm-gutterElement':{minWidth:'3.5ch',padding:'0 9px 0 10px',fontVariantNumeric:'tabular-nums'},
 });
+const searchStyle=new Compartment();
 const hitStyle = new Compartment();
 const access = new Compartment();
 function permissions(edit:boolean){
   return [EditorState.readOnly.of(!edit),EditorView.editable.of(edit),
     EditorView.contentAttributes.of({'aria-readonly':String(!edit)})];
 }
-export function SourcePreview({artifact,active,edit=false,onChange}:{
-  artifact:SessionArtifact;active:boolean;edit?:boolean;onChange?:(text:string)=>void;
+export function SourcePreview({artifact,active,edit=false,onChange,find}:{
+  artifact:SessionArtifact;active:boolean;edit?:boolean;find?:SourceFind;onChange?:(text:string)=>void;
 }) {
   const change=useRef(onChange);
   change.current=onChange;
@@ -91,7 +93,7 @@ export function SourcePreview({artifact,active,edit=false,onChange}:{
         text.includes('\r\n')?EditorState.lineSeparator.of('\r\n'):[],
         EditorView.contentAttributes.of({tabindex:'0','aria-label':name,spellcheck:'false'}),
         fileTheme, lineNumbers(), EditorView.lineWrapping, syntaxHighlighting(classHighlighter),
-        Object.hasOwn(modes,suffix) ? modes[suffix] : [], hitStyle.of([]),
+        Object.hasOwn(modes,suffix) ? modes[suffix] : [], hitStyle.of([]),searchStyle.of([]),
       ]}),
     });
     displayed.current=text;
@@ -130,5 +132,32 @@ export function SourcePreview({artifact,active,edit=false,onChange}:{
       EditorView.scrollIntoView(pos,{y:'center'}),
     ]});
   },[artifact.location,active,edit]);
+  useLayoutEffect(()=>{
+    const editor=view.current;
+    if(!editor||!active)return;
+    if(!find?.positions.length){
+      editor.dispatch({effects:searchStyle.reconfigure([])});
+      return;
+    }
+    const {positions,index,length}=find;
+    const paint=EditorView.decorations.of(view=>{
+      const {from,to}=view.viewport;
+      let lo=0,hi=positions.length;
+      while(lo<hi){
+        const mid=(lo+hi)>>>1;
+        if(positions[mid]+length<=from)lo=mid+1;else hi=mid;
+      }
+      const marks=[];
+      for(let i=lo;i<positions.length&&positions[i]<to;i++){
+        const start=positions[i];
+        if(start+length<=view.state.doc.length)
+          marks.push(Decoration.mark({class:i===index?'file-find-current':'file-find-match'}).range(start,start+length));
+      }
+      return Decoration.set(marks);
+    });
+    const effects=[searchStyle.reconfigure(paint)];
+    if(!editor.hasFocus)effects.push(EditorView.scrollIntoView(positions[index],{y:'center'}));
+    editor.dispatch({effects});
+  },[active,find]);
   return <div className="session-source" ref={parent}/>;
 }

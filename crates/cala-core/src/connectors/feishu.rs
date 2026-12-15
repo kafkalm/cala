@@ -82,7 +82,7 @@ impl Db {
 #[derive(Default)]
 pub(crate) struct Worker {
     pub url: std::sync::OnceLock<String>,
-    process: std::sync::Mutex<std::collections::HashMap<String, (tokio::process::Child, bool)>>,
+    process: std::sync::Mutex<std::collections::HashMap<String, (super::Process, bool)>>,
 }
 impl Worker {
     pub fn start(&self, data: &std::path::Path, token: &str, account: &str) -> Result<()> {
@@ -95,13 +95,47 @@ impl Worker {
         account: &str,
         history: bool,
     ) -> Result<()> {
+        self.launch(data, token, account, history, false)
+    }
+    pub fn start_draft(&self, data: &std::path::Path, token: &str, id: &str) -> Result<()> {
+        ensure!(!Self::configured(data, id), "Account is already configured");
+        self.launch(data, token, id, false, true)
+    }
+    pub async fn cancel_draft(&self, data: &std::path::Path, id: &str) -> Result<()> {
+        let job = {
+            let mut slot = self.process.lock().unwrap();
+            if Self::configured(data, id) {
+                return Ok(());
+            }
+            slot.remove(id)
+        };
+        if let Some((mut child, _)) = job {
+            if let Some(mut running) = child.child.take() {
+                running.kill().await?;
+            }
+            let dir = Self::directory(data, id);
+            let _ = std::fs::remove_file(dir.join("feishu-status.json"));
+            if id != "default" {
+                let _ = std::fs::remove_dir(dir);
+            }
+        }
+        Ok(())
+    }
+    fn launch(
+        &self,
+        data: &std::path::Path,
+        token: &str,
+        account: &str,
+        history: bool,
+        draft: bool,
+    ) -> Result<()> {
         let mut slot = self.process.lock().unwrap();
         if let Some((child, history_setup)) = slot.get_mut(account) {
-            if child.try_wait()?.is_none() {
+            if child.running()? {
                 if !history || *history_setup {
                     return Ok(());
                 }
-                child.start_kill()?;
+                child.child.as_mut().unwrap().start_kill()?;
             }
         }
         let data = Self::directory(data, account);
@@ -125,26 +159,42 @@ impl Worker {
                 r#"{"phase":"external"}"#
             },
         )?;
-        slot.insert(
-            account.to_owned(),
-            (
-                tokio::process::Command::new("node")
-                    .arg(script)
-                    .env("CALA_DATA_DIR", &data)
-                    .env("CALA_FEISHU_ACCOUNT", account)
-                    .env("CALA_FEISHU_RADAR", if history { "1" } else { "0" })
-                    .env("CALA_URL", self.url.get().unwrap())
-                    .env("CALA_TOKEN", token)
-                    .kill_on_drop(true)
-                    .spawn()?,
-                history,
-            ),
-        );
+        let mut command = tokio::process::Command::new("node");
+        command
+            .arg(script)
+            .env("CALA_DATA_DIR", &data)
+            .env("CALA_FEISHU_ACCOUNT", account)
+            .env("CALA_FEISHU_DRAFT", if draft { "1" } else { "0" })
+            .env("CALA_FEISHU_RADAR", if history { "1" } else { "0" })
+            .env("CALA_URL", self.url.get().unwrap())
+            .env("CALA_TOKEN", token)
+            .kill_on_drop(true);
+        let mut process = super::Process::new(command);
+        let started = process.start();
+        slot.insert(account.to_owned(), (process, history));
+        started?;
         let disabled = data.join("feishu.disabled");
         if disabled.exists() {
             std::fs::remove_file(disabled)?
         }
         Ok(())
+    }
+    pub fn supervise(&self, root: &std::path::Path) {
+        for (id, (process, _)) in self.process.lock().unwrap().iter_mut() {
+            process.supervise(
+                || {
+                    Self::configured(root, id)
+                        && !Self::directory(root, id).join("feishu.disabled").exists()
+                },
+                || {
+                    let dir = Self::directory(root, id);
+                    if dir.join("feishu-account.json").exists() {
+                        std::fs::write(dir.join("feishu-status.json"), r#"{"phase":"starting"}"#)?;
+                    }
+                    Ok(())
+                },
+            );
+        }
     }
     pub fn stop(&self, data: &std::path::Path, account: &str) -> Result<()> {
         let mut slot = self.process.lock().unwrap();
@@ -152,8 +202,8 @@ impl Worker {
         std::fs::create_dir_all(&dir)?;
         std::fs::write(dir.join("feishu.disabled"), [])?;
         if let Some((mut child, _)) = slot.remove(account) {
-            if child.try_wait()?.is_none() {
-                child.start_kill()?
+            if child.running()? {
+                child.child.as_mut().unwrap().start_kill()?
             }
         }
         Ok(())
@@ -175,14 +225,15 @@ impl Worker {
         use serde_json::json;
         let mut slot = self.process.lock().unwrap();
         let Some((child, _)) = slot.get_mut(account) else {
-            return Ok(json!({"phase":"idle"}));
+            return Ok(json!({"phase":"idle","enabled":false}));
         };
-        let state: serde_json::Value = serde_json::from_slice(&std::fs::read(
+        let mut state: serde_json::Value = serde_json::from_slice(&std::fs::read(
             Self::directory(data, account).join("feishu-status.json"),
         )?)?;
-        if child.try_wait()?.is_some() && state["phase"] != "error" {
+        state["enabled"] = json!(true);
+        if !child.running()? && state["phase"] != "error" {
             return Ok(
-                json!({"phase":"error","message":"连接器已退出，请检查 Host 上的 Node.js 与飞书 SDK 安装并重试"}),
+                json!({"phase":"error","enabled":true,"message":"连接器已退出，请检查 Host 上的 Node.js 与飞书 SDK 安装并重试"}),
             );
         }
         Ok(state)

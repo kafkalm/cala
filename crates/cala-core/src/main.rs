@@ -44,6 +44,7 @@ pub struct App {
     slack: connectors::slack::Worker,
     feishu: connectors::feishu::Worker,
     data: PathBuf,
+    agent_probes: agents::probes::Probes,
     model_catalogs: api::ModelCatalogs,
     provider_usage: std::sync::Mutex<api::UsageCache>,
     agent_installs: std::sync::Mutex<std::collections::HashMap<String, serde_json::Value>>,
@@ -101,13 +102,19 @@ async fn main() -> Result<()> {
             continue;
         }
         if connectors::feishu::Worker::configured(&app.data, &account) {
-            app.feishu.start(&app.data, &app.token, &account)?;
+            if let Err(err) = app.feishu.start(&app.data, &app.token, &account) {
+                eprintln!("Feishu connector: {err}");
+            }
         }
     }
     for (id, dir) in connectors::slack::Worker::accounts(&app.data)? {
         if !dir.join("slack.disabled").exists() {
-            app.slack
-                .start(&id, &dir, app.feishu.url.get().unwrap(), &app.token)?;
+            if let Err(err) = app
+                .slack
+                .start(&id, &dir, app.feishu.url.get().unwrap(), &app.token)
+            {
+                eprintln!("Slack connector: {err}");
+            }
         }
     }
     eprintln!(
@@ -116,6 +123,7 @@ async fn main() -> Result<()> {
         app.data.display()
     );
     commands::resume_running(&app)?;
+    tokio::spawn(connectors::supervise(app.clone()));
     tokio::spawn(worktree::run_cleanup(app.clone()));
     tokio::spawn(radar::run(app.clone()));
     tokio::spawn(orchestration::run(app.clone()));

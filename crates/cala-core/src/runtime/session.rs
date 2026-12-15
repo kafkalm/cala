@@ -190,6 +190,23 @@ async fn serve(
     };
     let commander = task_data.orchestrate;
     let bridge = crate::worker_tool::Bridge::start(app.clone(), task.clone(), commander).await?;
+    let mut env = crate::subscriptions::session_env(
+        &app,
+        kind,
+        task_data.session.provider_id.as_deref(),
+        &native_account,
+    );
+    // The desktop bundle ships cala next to Core, outside the login shell's PATH.
+    if let Some(bin) = std::env::current_exe()?.parent() {
+        if bin.join(format!("cala{}", std::env::consts::EXE_SUFFIX)).is_file() {
+            let path = std::env::var_os("PATH").unwrap_or_default();
+            let dirs = std::iter::once(bin.to_owned()).chain(std::env::split_paths(&path));
+            if let Ok(path) = std::env::join_paths(dirs) {
+                env.push(("PATH".into(), path.to_string_lossy().into_owned()));
+            }
+        }
+    }
+    env.push(("CALA_URL".into(), app.feishu.url.get().unwrap().clone()));
     let mut rpc = Agent::spawn(
         kind,
         &task_data.permission_mode,
@@ -198,12 +215,7 @@ async fn serve(
         model,
         task_data.session.reasoning_effort.as_deref(),
         Some(bridge.config.clone()),
-        crate::subscriptions::session_env(
-            &app,
-            kind,
-            task_data.session.provider_id.as_deref(),
-            &native_account,
-        ),
+        env,
         service.as_ref(),
     )?;
     let opened = crate::task::config::Config::current(&task_data);

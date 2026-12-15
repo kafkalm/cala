@@ -8,6 +8,7 @@ const diagramBundle=await build({entryPoints:['src/features/session/mermaidRunti
 
 const bundle = await build({
   charset: 'utf8',
+  loader: {'.png':'dataurl'},
   stdin: {
     contents: "import React from 'react'; import {createRoot} from 'react-dom/client'; import App from './src/App'; createRoot(document.getElementById('root')).render(React.createElement(App));",
     resolveDir: process.cwd()

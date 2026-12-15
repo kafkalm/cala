@@ -2,7 +2,8 @@ import {uiText} from '../../i18n';
 import {SessionTerminal} from './SessionTerminal';
 import {nativeMobile} from '../../api/mobileHost';
 import {SessionChanges} from './SessionChanges';
-import {TextDocument,forgetDraft,hasDraft} from './TextDocument';
+import type {SaveStatus} from '../../ui/autoSave';
+import {TextDocument,forgetDraft,hasDraft,flushDraft} from './TextDocument';
 import {workspaceError} from '../../api/workspace';
 import {fullPath,type RootInfo} from './fileLinks';
 import {SessionFiles,copyPath} from './SessionFiles';
@@ -11,14 +12,14 @@ import type {WorkspaceApi} from '../topics/AgentPicker';
 import React,{useEffect,useRef,useState} from 'react';
 import {Tabs} from '@base-ui/react/tabs';
 import {Menu} from '@base-ui/react/menu';
-import {Check,Copy,RefreshCw,Terminal,Globe,FileText,FolderOpen,Plus,X,Image as ImageIcon,Minus,PanelRightOpen} from 'lucide-react';
+import {Check,LoaderCircle,Copy,RefreshCw,Terminal,Globe,FileText,FolderOpen,Plus,X,Image as ImageIcon,Minus,PanelRightOpen} from 'lucide-react';
 import {ArtifactView,type ContentProps} from './SessionContent';
 import type {SessionArtifact} from './transcript';
 import {SessionBrowser} from './SessionBrowser';
 import {Dialog} from '@base-ui/react/dialog';
 import type {Appearance} from '../../useAppearance';
 
-type ToolTab={id:string;dirty?:boolean;version?:number;terminal?:number;name:string;artifact?:SessionArtifact};
+type ToolTab={id:string;status?:SaveStatus;version?:number;terminal?:number;name:string;artifact?:SessionArtifact};
 function FileActions({address,reload}:{address:string;reload?:()=>Promise<void>}){
   const [copied,setCopied]=useState(false);
   const [busy,setBusy]=useState(false);
@@ -45,13 +46,14 @@ function FileActions({address,reload}:{address:string;reload?:()=>Promise<void>}
 
 function DocumentPanel({artifact,contentProps,active,compact,onAnnotate,fileRoot,update,editor}:{
   artifact:SessionArtifact;contentProps:ContentProps;active:boolean;compact?:boolean;onAnnotate?:(feedback:string)=>void;
-  editor:Pick<React.ComponentProps<typeof TextDocument>,'api'|'taskId'|'draftKey'|'dirtyChanged'|'saved'|'version'>;
+  editor:Pick<React.ComponentProps<typeof TextDocument>,'api'|'taskId'|'draftKey'|'statusChanged'|'saved'|'version'>;
   fileRoot?:RootInfo;update:(next:SessionArtifact)=>void;
 }){
   const [zoom,setZoom]=useState(100);
   const {path,kind}=artifact;
   const toolbar=path&&kind!=='diff'&&fileRoot
     ?<FileActions address={fullPath(path,fileRoot)} reload={async()=>{
+        await flushDraft(editor.draftKey);
         const file=await contentProps.loadFile(path);
         update({...artifact,...file});
       }}/>
@@ -95,17 +97,25 @@ export function SessionTools({rootCache,terminalRequest,onTerminalActive,appeara
   function openArtifact(value:SessionArtifact){
     const id=(value.kind==='diff'?'diff:':'file:')+(value.path||value.src||value.name);
     if(layout.current && layout.current.clientWidth<550) setFilesOpen(false);
-    const tab={id,name:value.name,artifact:value,dirty:hasDraft(keyFor(id))};
+    const tab={id,name:value.name,artifact:value,status:hasDraft(keyFor(id))?'pending' as const:undefined};
     setTabs(list=>list.some(item=>item.id===id)?list.map(item=>item.id===id?{...item,...tab}:item):[...list,tab]);setActive(id);
   }
   useEffect(()=>{if(artifact)openArtifact(artifact)},[artifact]);
   useEffect(()=>{root.current?.querySelector('[role=tab][aria-selected=true]')?.scrollIntoView({block:'nearest',inline:'nearest'})},[active]);
-  function close(id:string){guard(id,()=>{
-    const index=tabs.findIndex(tab=>tab.id===id),next=tabs.filter(tab=>tab.id!==id);
-    setTabs(next);if(active===id)setActive(next[Math.min(index,next.length-1)]?.id??null);
-    if(!next.length){onEmpty();return}
-    requestAnimationFrame(()=>root.current?.querySelector<HTMLButtonElement>('[role=tab][aria-selected=true]')?.focus());
-  })}
+  const currentTabs=useRef({tabs,active});
+  currentTabs.current={tabs,active};
+  async function close(id:string){
+    const write=flushDraft(keyFor(id));
+    if(write)await write;
+    if(!currentTabs.current.tabs.some(item=>item.id===id))return;
+    guard(id,()=>{
+      const {tabs,active}=currentTabs.current;
+      const index=tabs.findIndex(tab=>tab.id===id),next=tabs.filter(tab=>tab.id!==id);
+      setTabs(next);if(active===id)setActive(next[Math.min(index,next.length-1)]?.id??null);
+      if(!next.length){onEmpty();return}
+      requestAnimationFrame(()=>root.current?.querySelector<HTMLButtonElement>('[role=tab][aria-selected=true]')?.focus());
+    });
+  }
   const terminalCount=useRef(0);
   function addTerminal(){
     const terminal=++terminalCount.current,id=newId();
@@ -127,8 +137,8 @@ export function SessionTools({rootCache,terminalRequest,onTerminalActive,appeara
       <div className="session-tool-strip">
         <Tabs.List className="session-tool-tabs" aria-label={t('toolsWorkspace')}>
 
-          {tabs.map(tab=><div className="tool-tab" key={tab.id} data-dirty={tab.dirty} data-active={active===tab.id}>
-            <Tabs.Tab value={tab.id} title={tab.name} aria-label={tab.dirty?tab.name+" *":undefined} onKeyDown={e=>{if(e.key==='Delete'){e.preventDefault();close(tab.id)}}}>{tab.terminal?<Terminal size={15}/>:(!tab.artifact||tab.artifact.kind==='browser')?<Globe size={15}/>:tab.artifact.kind==='image'?<ImageIcon size={15}/>:<FileText size={15}/>}<span>{tab.name}</span></Tabs.Tab>
+          {tabs.map(tab=><div className="tool-tab" key={tab.id} data-dirty={tab.status==='pending'||tab.status==='error'} data-active={active===tab.id}>
+            <Tabs.Tab value={tab.id} title={tab.name} aria-label={tab.status==='pending'||tab.status==='error'?tab.name+" *":undefined} onKeyDown={e=>{if(e.key==='Delete'){e.preventDefault();close(tab.id)}}}>{tab.terminal?<Terminal size={15}/>:(!tab.artifact||tab.artifact.kind==='browser')?<Globe size={15}/>:tab.artifact.kind==='image'?<ImageIcon size={15}/>:tab.status==='saving'?<LoaderCircle className="status-spin" aria-label={uiText('saving')} size={15}/>:tab.status==='saved'?<Check className="file-saved" aria-label={uiText('saved')} size={15}/>:<FileText size={15}/>}<span>{tab.name}</span></Tabs.Tab>
             <button className="tool-tab-close" type="button" tabIndex={active===tab.id?0:-1} aria-label={uiText('close')+tab.name} onClick={()=>close(tab.id)}><X size={13}/></button>
           </div>)}
         </Tabs.List>
@@ -144,12 +154,12 @@ export function SessionTools({rootCache,terminalRequest,onTerminalActive,appeara
       {tabs.map(tab=><Tabs.Panel key={tab.id} value={tab.id} keepMounted className="tool-panel">{tab.terminal?<SessionTerminal scheme={appearance.terminalTheme} api={api} taskId={taskId} active={visible&&active===tab.id} dark={appearance.darkMode}/>:tab.artifact&&tab.artifact.kind!=='browser'?<DocumentPanel
           fileRoot={fileRoot} artifact={tab.artifact} contentProps={contentProps}
           active={visible&&active===tab.id} compact={compact} onAnnotate={onAnnotate}
-          update={next=>guard(tab.id,()=>setTabs(list=>list.map(item=>item.artifact===tab.artifact?
-            {...item,dirty:false,artifact:next,version:(item.version??0)+1}:item)))}
+          update={next=>guard(tab.id,()=>setTabs(list=>list.map(item=>item.id===tab.id?
+            {...item,status:undefined,artifact:next,version:(item.version??0)+1}:item)))}
           editor={{api,taskId,version:tab.version,draftKey:keyFor(tab.id),
-            dirtyChanged:dirty=>setTabs(list=>list.map(item=>item.id===tab.id?{...item,dirty}:item)),
+            statusChanged:status=>setTabs(list=>list.map(item=>item.id===tab.id?{...item,status}:item)),
             saved:next=>{
-              setTabs(list=>list.map(item=>item.id===tab.id?{...item,dirty:false,artifact:next}:item));
+              setTabs(list=>list.map(item=>item.id===tab.id?{...item,artifact:next}:item));
               setRefreshCount(n=>n+1);
             }
           }}/>:<SessionBrowser api={api} taskId={taskId} initialUrl={tab.artifact?.src} appearance={appearance} onTitle={name=>setTabs(list=>list.map(item=>item.id===tab.id&&item.name!==name?{...item,name}:item))}/>}</Tabs.Panel>)}

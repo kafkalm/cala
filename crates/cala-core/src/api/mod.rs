@@ -424,7 +424,13 @@ async fn slack_accounts(State(app): State<Arc<App>>) -> ApiResult {
             &std::fs::read(dir.join("slack-installation.json")).map_err(anyhow::Error::from)?,
         )
         .map_err(anyhow::Error::from)?;
-        list.push(json!({"id":id,"name":if config.name.is_empty() {"Slack"} else {&config.name},"status":app.slack.status(&dir)?}));
+        let status = app.slack.status(&dir)?;
+        let name = if config.name.is_empty() {
+            status["name"].as_str().unwrap_or("Slack")
+        } else {
+            &config.name
+        };
+        list.push(json!({"id":id,"name":name,"status":status}));
     }
     Ok(Json(json!(list)))
 }

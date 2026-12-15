@@ -10,6 +10,13 @@ use std::{
 struct Route(&'static str, &'static str, &'static str);
 
 const ROUTES: &[Route] = &[
+    Route("connector list", "GET", "/v1/connection-catalog"),
+    Route("connector status", "GET", "/v1/connectors/{service}/setup"),
+    Route(
+        "connector connect",
+        "POST",
+        "/v1/connectors/{service}/setup",
+    ),
     Route("radar scanners", "GET", "/v1/radar/scanners"),
     Route("radar concurrency", "PATCH", "/v1/radar/scanners/{channel}"),
     Route("email connect", "POST", "/v1/connectors/email/accounts"),
@@ -150,6 +157,9 @@ fn help() {
   topic restore TOPIC           Restore a Topic to the board
   topic start PROJECT TITLE     Save a Topic and start its first Task
   task read TASK [CURSOR]       Read the task conversation
+  connector list                List local connector accounts
+  connector status SERVICE [ID]   Inspect a Feishu or Slack connection
+  connector connect SERVICE [ID]  Start or reconnect an account
   agent list                    List supported agents
   provider add <openrouter|openai|anthropic> [NAME] [--project ID]  Connect with a hidden API key prompt
   provider usage                Subscription quotas and API token spend
@@ -255,6 +265,14 @@ async fn main() -> Result<()> {
     let mut query = None;
     match words.as_slice() {
         ["peer", "ssh", target] => normalized[2] = json!({"target":target}).to_string(),
+        ["connector", "connect" | "status", "feishu"] => {}
+        ["connector", "connect" | "status", "slack" | "feishu", id] => {
+            normalized.truncate(3);
+            query = Some(("account", *id));
+        }
+        ["connector", "connect" | "status", ..] => {
+            bail!("Expected feishu or slack and an account ID")
+        }
         ["provider", "usage"] => view = "usage",
         ["provider", "list", "--agent", agent] => {
             normalized.truncate(2);
@@ -456,6 +474,16 @@ async fn main() -> Result<()> {
         return Ok(());
     }
     let mut res = client.request(method, &path, body.as_ref(), key).await?;
+    if matches!(words.as_slice(), ["connector", "connect" | "status", ..]) {
+        let mut state: Value = res.json().await?;
+        if let Some(fields) = state.as_object_mut() {
+            // Keep the authorization matrix in Settings, out of agent transcripts.
+            fields.remove("qr");
+            fields.remove("size");
+        }
+        println!("{state}");
+        return Ok(());
+    }
     if !view.is_empty() {
         let data: Value = res.json().await?;
         if machine {

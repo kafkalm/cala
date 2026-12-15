@@ -1,9 +1,11 @@
 use super::*;
-use crate::agents::{install, AgentKind};
+use crate::agents::{install, probes::Probe, AgentKind};
 #[derive(Deserialize)]
 pub(super) struct ListOptions {
     #[serde(default)]
     executables_only: bool,
+    #[serde(default)]
+    pub(super) refresh: bool,
 }
 pub(super) async fn list(
     State(app): State<Arc<App>>,
@@ -16,13 +18,30 @@ pub(super) async fn list(
         );
         return Ok(Json(json!({"agents":agents})));
     }
-    let rows = futures_util::future::join_all(
+    let rows = futures_util::future::try_join_all(
         AgentKind::ALL
             .into_iter()
-            .map(|kind| install::detect(&app, kind)),
+            .map(|kind| installation(&app, kind, !options.refresh)),
     )
-    .await;
-    Ok(Json(json!({"agents":rows})))
+    .await?;
+    let db = app.db.0.lock().unwrap();
+    let mut stmt = db
+        .prepare("SELECT agent,provider_id,model,reasoning_effort FROM agent_defaults")
+        .map_err(anyhow::Error::from)?;
+    let defaults = stmt
+        .query_map([], |row| {
+            Ok((
+                row.get::<_, String>(0)?,
+                json!({
+                    "provider_id":row.get::<_,String>(1)?,
+                    "model":row.get::<_,Option<String>>(2)?,
+                    "reasoning_effort":row.get::<_,Option<String>>(3)?
+                }),
+            ))
+        })
+        .and_then(|rows| rows.collect::<rusqlite::Result<serde_json::Map<String, Value>>>())
+        .map_err(anyhow::Error::from)?;
+    Ok(Json(json!({"agents":rows,"defaults":defaults})))
 }
 #[derive(Deserialize)]
 pub(super) struct Target {
@@ -43,10 +62,30 @@ pub(super) async fn start(
         .await?,
     ))
 }
-pub(super) async fn versions(State(app): State<Arc<App>>, Path(id): Path<String>) -> ApiResult {
-    Ok(Json(
-        crate::agents::versions::check(&app, AgentKind::parse(&id)?).await?,
-    ))
+async fn installation(app: &App, kind: AgentKind, cached: bool) -> Result<Value> {
+    app.agent_probes
+        .read(kind, Probe::Installation, cached, async {
+            Ok(install::detect(app, kind).await)
+        })
+        .await
+}
+pub(super) async fn versions(
+    State(app): State<Arc<App>>,
+    Path(id): Path<String>,
+    Query(options): Query<ListOptions>,
+) -> ApiResult {
+    let kind = AgentKind::parse(&id)?;
+    let row = installation(&app, kind, true).await?;
+    let versions = app
+        .agent_probes
+        .read(
+            kind,
+            Probe::Versions,
+            !options.refresh,
+            crate::agents::versions::check(kind, &row),
+        )
+        .await?;
+    Ok(Json(versions))
 }
 pub(super) async fn update(
     State(app): State<Arc<App>>,
@@ -79,6 +118,7 @@ pub(super) async fn configure(
 ) -> ApiResult {
     let kind = AgentKind::parse(&id)?;
     install::set_path(kind, &body.path).await?;
+    app.agent_probes.invalidate(kind);
     app.model_catalogs.invalidate_agent(kind);
     Ok(Json(install::detect(&app, kind).await))
 }

@@ -1,6 +1,7 @@
 import {dataDir as data} from '../shared/data-dir.js';
 import bolt from '@slack/bolt';
 import {mkdirSync} from 'node:fs';
+import {atomic} from '../feishu/setup-state.js';
 import {join} from 'node:path';
 import {clients} from '../feishu/client.js';
 import {openState} from '../feishu/state.js';
@@ -56,4 +57,5 @@ async function poll(){
   setTimeout(poll,2500);
 }
 await app.start();
+atomic(join(data,'slack-identity.json'),{pid:process.pid,name:identity.team||identity.user||identity.team_id});
 poll();

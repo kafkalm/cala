@@ -1,5 +1,7 @@
-import React,{useEffect,useLayoutEffect,useMemo,useRef,useState} from 'react';
-import {ArrowDown,ArrowUp,Check,Code,Eye,GitCompare,LoaderCircle,Pencil,Save} from 'lucide-react';
+import React,{useEffect,useLayoutEffect,useMemo,useRef,useState,useSyncExternalStore} from 'react';
+import {ArrowDown,ArrowUp,Code,Eye,GitCompare,LoaderCircle,Pencil} from 'lucide-react';
+import {AutoSave,type SaveStatus} from '../../ui/autoSave';
+import {useFileFind} from './FileFind';
 import {structuredPatch} from 'diff';
 import {uiText} from '../../i18n';
 import {workspaceError} from '../../api/workspace';
@@ -10,79 +12,76 @@ import {SourcePreview} from './SourcePreview';
 import type {SessionArtifact} from './transcript';
 
 type Mode='preview'|'source'|'edit'|'diff';
-type Draft={text:string;expected:string};
-// Returning to a session in the same window must not lose an unsaved edit.
-const drafts=new Map<string,Draft>();
+// Keep in-flight edits and conflicts across session switches.
+const drafts=new Map<string,AutoSave<string>>();
 export function forgetDraft(key:string){drafts.delete(key)}
 export function hasDraft(key:string){return drafts.has(key)}
+export function flushDraft(key:string){return drafts.get(key)?.flush()}
+
+function fileBuffer(key:string,text:string,write:(text:string,expected:string)=>Promise<void>){
+  const existing=drafts.get(key);
+  if(existing)return existing;
+  const buffer=new AutoSave(text,write);
+  buffer.subscribe(()=>{
+    const {status}=buffer.snapshot();
+    if(status==='idle'||status==='saved')forgetDraft(key);
+    else drafts.set(key,buffer);
+  });
+  return buffer;
+}
 
 type Props={
   version?:number;git?:boolean;artifact:SessionArtifact;active:boolean;compact?:boolean;onAnnotate?:(feedback:string)=>void;
   api:WorkspaceApi;taskId:string;draftKey:string;contentProps:ContentProps;
-  actions:React.ReactNode;dirtyChanged:(dirty:boolean)=>void;saved:(value:SessionArtifact)=>void;
+  actions:React.ReactNode;statusChanged:(status:SaveStatus)=>void;saved:(value:SessionArtifact)=>void;
 };
 
-export function TextDocument({version,git,artifact,active,compact,onAnnotate,api,taskId,draftKey,actions,dirtyChanged,saved,contentProps}:Props){
+export function TextDocument({version,git,artifact,active,compact,onAnnotate,api,taskId,draftKey,actions,statusChanged,saved,contentProps}:Props){
   const {path,text='',location}=artifact;
   const markdown=artifact.kind==='markdown';
   const writable=Boolean(path&&onAnnotate);
-  const [draft,setDraft]=useState(()=>drafts.get(draftKey));
-  const [mode,setMode]=useState<Mode>(()=>draft&&writable?'edit':markdown&&!location?'preview':'source');
-  const [saving,setSaving]=useState(false);
+  const buffer=useMemo(()=>fileBuffer(draftKey,text,async(value,expected)=>{
+    await api('saveSessionFile',{id:taskId,path,text:value,expected});
+  }),[draftKey,version,text]);
+  const {value:body,status,error}=useSyncExternalStore(buffer.subscribe,buffer.snapshot);
   const [success,setSuccess]=useState(false);
-  const [error,setError]=useState('');
+  const [mode,setMode]=useState<Mode>(()=>hasDraft(draftKey)&&writable?'edit':markdown&&!location?'preview':'source');
   const [diffError,setDiffError]=useState('');
   const [head,setHead]=useState<string>();
   const [loading,setLoading]=useState(false);
   const [revision,setRevision]=useState(0);
   const diff=useRef<HTMLDivElement>(null);
-  const body=draft?.text??text;
   const current=useMemo(()=>({...artifact,text:body}),[artifact,body]);
   const source=mode==='edit'||mode==='source';
   const [visited,setVisited]=useState(source);
-  // A confirmed refresh resets the buffer and undo history, not the selected view.
-  useLayoutEffect(()=>{
-    if(version){setDraft(undefined);setError('');setSuccess(false)}
-  },[version]);
   useLayoutEffect(()=>{if(location)setMode(m=>m==='edit'?m:'source')},[location]);
   useLayoutEffect(()=>{if(source)setVisited(true)},[source]);
+  useLayoutEffect(()=>{
+    if(status==='saved'){setSuccess(true);saved(current)}
+    else if(status!=='idle')setSuccess(false);
+    statusChanged(status==='idle'&&success?'saved':status);
+  },[status,success]);
   useEffect(()=>{
     if(!success)return;
-    const timer=window.setTimeout(()=>setSuccess(false),1600);
-    return ()=>window.clearTimeout(timer);
+    const timer=setTimeout(()=>setSuccess(false),1500);
+    return ()=>clearTimeout(timer);
   },[success]);
-  function change(value:string){
-    if(!writable||saving)return;
-    const expected=draft?.expected??text;
-    const next=value===expected?undefined:{text:value,expected};
-    if(next)drafts.set(draftKey,next);else forgetDraft(draftKey);
-    if(!next)setError('');
-    setDraft(next);
-    if(Boolean(draft)!==Boolean(next))dirtyChanged(Boolean(next));
-    setSuccess(false);
-  }
-  async function save(){
-    if(!draft||!writable||saving)return;
-    setSaving(true);setError('');
-    try{
-      await api('saveSessionFile',{id:taskId,path,...draft});
-      if(drafts.get(draftKey)===draft){
-        forgetDraft(draftKey);setDraft(undefined);saved(current);setSuccess(true);
-      }
-    }catch(e){
-      setError(String(e).includes('file_changed')?uiText('fileConflict'):workspaceError(e));
-    }finally{setSaving(false)}
-  }
+  useEffect(()=>{
+    if(!active||!writable||mode!=='edit')return;
+    const flush=()=>{void buffer.flush()};
+    window.addEventListener('blur',flush);
+    return ()=>{window.removeEventListener('blur',flush);flush()};
+  },[active,writable,mode,buffer]);
   useEffect(()=>{
     if(!active||!writable)return;
     const shortcut=(e:KeyboardEvent)=>{
       if(!document.querySelector('.file-discard')&&(e.metaKey||e.ctrlKey)&&e.key.toLowerCase()==='s'&&!e.altKey){
-        e.preventDefault();void save();
+        e.preventDefault();void buffer.flush(true);
       }
     };
     window.addEventListener('keydown',shortcut);
     return ()=>window.removeEventListener('keydown',shortcut);
-  });
+  },[active,writable,buffer]);
   useEffect(()=>{
     if(mode!=='diff'||!path||!active)return;
     let stale=false;
@@ -123,6 +122,8 @@ export function TextDocument({version,git,artifact,active,compact,onAnnotate,api
   const previewFile=mode==='preview'?current:artifact;
   const preview=useMemo(()=>markdown?<ArtifactView artifact={previewFile} {...contentProps}/>:null,
     [markdown,previewFile,contentProps]);
+  const find=useFileFind(active,mode,body,patch);
+  const conflict=String(error).includes('file_changed');
   const toolbar=<>
     {actions}
     {mode==='diff'&&hunks.length>0&&<div className="file-diff-controls">
@@ -138,12 +139,12 @@ export function TextDocument({version,git,artifact,active,compact,onAnnotate,api
       {writable&&toggle('edit',uiText('edit'),Pencil)}
       {path&&git!==false&&toggle('diff',uiText('uncommittedChanges'),GitCompare)}
     </div>
-    {writable&&<button type="button" className="file-save" aria-label={uiText('save')}
-      data-saved={success} title={uiText(success?'saved':'save')} disabled={!draft||saving} aria-busy={saving} onClick={save}>
-      {saving?<LoaderCircle className="status-spin" size={15}/>:success?<Check size={15}/>:<Save size={15}/>}
-      <span>{uiText(success?'saved':'save')}</span>
-    </button>}
-    {error&&<span role="alert" className="file-action-error">{error}</span>}
+    {find.trigger}
+    {status==='error'&&<span role="alert" className="file-action-error">
+      {conflict?uiText('fileConflict'):workspaceError(error)}
+      {!conflict&&writable&&<button onClick={()=>void buffer.flush(true)}>{uiText('retry')}</button>}
+    </span>}
+    {find.bar}
   </>;
   return <>
     {markdown?<MarkdownAnnotations active={active} compact={compact} artifact={current} source={mode!=='preview'}
@@ -151,7 +152,7 @@ export function TextDocument({version,git,artifact,active,compact,onAnnotate,api
       {preview}
     </MarkdownAnnotations>:<div className="tool-document-bar">{toolbar}</div>}
     {(source||visited)&&<div className="file-code" hidden={!source}>
-      <SourcePreview key={version} artifact={current} active={active&&source} edit={mode==='edit'&&writable&&!saving} onChange={change}/>
+      <SourcePreview key={version} artifact={current} active={active&&source} edit={mode==='edit'&&writable} onChange={value=>buffer.change(value)} find={find.source}/>
     </div>}
     {mode==='diff'&&<div ref={diff} className="file-diff" tabIndex={0}>
       {loading?<LoaderCircle className="status-spin" size={18}/>:diffError?<p role="alert">{diffError}</p>:!patch?<p>{uiText('diffTooLarge')}</p>:

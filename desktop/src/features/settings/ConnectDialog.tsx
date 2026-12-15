@@ -1,0 +1,113 @@
+import React,{useEffect,useId,useState} from 'react';
+import {Bot,Check,LoaderCircle,RefreshCw,X} from 'lucide-react';
+import {uiText} from '../../i18n';
+import {workspaceError} from '../../api/workspace';
+import {ChoicePicker} from '../../ui/ChoicePicker';
+import {Modal} from '../../ui/Modal';
+import {newId} from '../../ui/newId';
+import type {WorkspaceApi} from '../topics/AgentPicker';
+import {ConnectionIcon} from './ConnectionIcon';
+
+export type Service='feishu'|'slack';
+type ScanState={phase:string;message?:string;qr?:string;size?:number;expires?:number};
+type Props={
+  api:WorkspaceApi;initial:Service;account?:string;first:boolean;close:()=>void;
+  delegateConnection:(service:string)=>Promise<void>;
+  connectSlack:(id:string)=>Promise<void>;
+};
+function Code({size=0,qr=''}:ScanState){
+  if(size<21||size>177||qr.length!==size*size)return null;
+  let path='';
+  for(let i=0;i<qr.length;i++)if(qr[i]==='1')path+='M'+i%size+' '+Math.floor(i/size)+'h1v1h-1z';
+  return <svg role="img" aria-label={uiText('feishuQr')} viewBox={'-4 -4 '+(size+8)+' '+(size+8)} shapeRendering="crispEdges">
+    <path d={path} fill="black"/>
+  </svg>;
+}
+
+function FeishuScan({api,account,first,close}:Pick<Props,'api'|'account'|'first'|'close'>){
+  const [revision,retry]=React.useReducer(n=>n+1,0);
+  const [state,setState]=useState<ScanState>({phase:'starting'});
+  const done=React.useRef(close);
+  done.current=close;
+  useEffect(()=>{
+    let stopped=false,timer:ReturnType<typeof setTimeout>;
+    const args={id:account||(first?'default':newId()),draft:!account};
+    setState({phase:'starting'});
+    const start=api<ScanState>('startFeishu',args);
+    async function read(request:Promise<ScanState>){
+      try{
+        const row=await request;
+        if(stopped)return;
+        setState(row);
+        if(row.phase==='connected')timer=setTimeout(()=>done.current(),650);
+        else if(!['error','external','idle'].includes(row.phase))
+          timer=setTimeout(()=>void read(api('feishuStatus',args)),900);
+      }catch(e){if(!stopped)setState({phase:'error',message:workspaceError(e)})}
+    }
+    void read(start);
+    return ()=>{
+      stopped=true;
+      clearTimeout(timer);
+      // A late POST must finish before cancellation. Core keeps granted accounts running.
+      if(args.draft)void start.then(()=>api('stopFeishu',args)).catch(()=>{});
+    };
+  },[api,account,first,revision]);
+  const {phase}=state;
+  const failed=phase==='error'||phase==='idle';
+  const labels={starting:'feishuStarting',scan:'feishuScan',configure:'feishuConfigure',connecting:'feishuConnecting',connected:'connected',external:'feishuExternal'} as const;
+  return <div className="connector-scan">
+    {phase==='scan'?<Code {...state}/>:phase==='connected'?<Check size={28}/>:!failed&&phase!=='external'&&<LoaderCircle className="status-spin" size={24}/>}
+    <span role={failed?'alert':'status'}>{failed?state.message||uiText('connectionFailed'):uiText(labels[phase as keyof typeof labels]||'connectingLabel')}</span>
+    {failed&&<button type="button" className="settings-button" onClick={retry}><RefreshCw size={14}/>{uiText('retry')}</button>}
+  </div>;
+}
+
+export function ConnectDialog({api,initial,account,first,close,delegateConnection,connectSlack}:Props){
+  const [service,setService]=useState(initial);
+  const [busy,setBusy]=useState<'agent'|'slack'>();
+  const [error,setError]=useState('');
+  const [id]=useState(newId);
+  const title=useId(),slack=service==='slack';
+  async function run(action:'agent'|'slack',work:()=>Promise<void>){
+    if(busy)return;
+    setBusy(action);setError('');
+    try{await work()}catch(e){setError(workspaceError(e))}finally{setBusy(undefined)}
+  }
+  function submit(event:React.FormEvent<HTMLFormElement>){
+    event.preventDefault();
+    if(!slack)return;
+    const fields=new FormData(event.currentTarget);
+    void run('slack',async()=>{
+      await api('configureSlack',{id,...Object.fromEntries(fields)});
+      await connectSlack(id);
+    });
+  }
+  return <Modal className="connector-dialog" aria-labelledby={title} onClose={()=>{if(!busy)close()}}>
+    <header><h2 id={title}>{uiText(account?'nativeFeishu':'connectAccount')}</h2>
+      <button type="button" className="remote-close" disabled={!!busy} aria-label={uiText('close')} onClick={close}><X size={18}/></button>
+    </header>
+    <form className="settings-form" onSubmit={submit}>
+      {!account&&<ChoicePicker label={uiText('service')} value={service} disabled={!!busy}
+        onChange={v=>{setService(v);setError('')}} items={[
+          {value:'feishu',label:uiText('feishu'),icon:<ConnectionIcon kind="feishu"/>},
+          {value:'slack',label:'Slack',icon:<ConnectionIcon kind="slack"/>}
+        ]}/>}
+      {!slack&&<FeishuScan {...{api,account,first,close}}/>}
+      {!account&&<fieldset disabled={!slack||!!busy} hidden={!slack}>
+        {([['app_token',uiText('appToken')],['bot_token',uiText('botToken')],['owner_id',uiText('memberID')]] as const).map(([key,label])=>
+          <label className="settings-field" key={key}>{label}<input name={key} type={key==='owner_id'?'text':'password'} required spellCheck={false} autoComplete="off"/></label>)}
+      </fieldset>}
+      {error&&<span role="alert" className="settings-error">{error}</span>}
+      <footer>
+        {!account&&<button className="settings-button delegate-connection" type="button" disabled={!!busy}
+          onClick={()=>void run('agent',()=>delegateConnection(slack?'Slack':uiText('feishu')))}>
+          {busy==='agent'?<LoaderCircle size={16} className="status-spin"/>:<Bot size={16}/>}{uiText('delegateConnection')}
+        </button>}
+        <button className="settings-button settings-cancel" type="button" disabled={!!busy} onClick={close}>{uiText(slack?'cancelEdit':'close')}</button>
+        {slack&&<button className="settings-button settings-primary" type="submit" disabled={!!busy}>
+          {busy==='slack'&&<LoaderCircle size={14} className="status-spin"/>}{uiText('connect')}
+        </button>}
+      </footer>
+    </form>
+  </Modal>;
+}

@@ -41,6 +41,14 @@ export async function configure(data,env,register=registerApp,apiFor=e=>clients(
     if(!r.client_id||!r.client_secret||!r.user_info?.open_id)throw Error('飞书未返回完整的应用或扫码用户身份');
     account={FEISHU_APP_ID:r.client_id,FEISHU_APP_SECRET:r.client_secret,FEISHU_OWNER_OPEN_ID:r.user_info.open_id};
     atomic(file,account);
+    if(env.CALA_FEISHU_DRAFT==='1'){
+      const {cala}=clients({...env,...account},data);
+      const feishu=apiFor({...env,...account});
+      // Keep the created app recoverable even if tenant approval is still pending.
+      const info=await feishu('/bot/v3/info').catch(()=>null);
+      const name=info?.bot?.app_name || info?.bot?.name || account.FEISHU_APP_ID;
+      await cala('/v1/connectors/feishu/accounts',{draft:env.CALA_FEISHU_ACCOUNT,name});
+    }
   }
   progress(data,{phase:'configure'});
   const api=apiFor({...env,...account});

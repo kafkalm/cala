@@ -152,15 +152,18 @@ pub(super) async fn save(State(app): State<Arc<App>>, Json(ch): Json<Channel>) -
 pub(super) async fn catalog(State(app): State<Arc<App>>) -> ApiResult {
     let Json(mut f) = super::feishu::accounts(State(app.clone())).await?;
     // The seeded ID is also used by Space bindings. Only omit the unused slot from discovery.
-    if !crate::connectors::feishu::Worker::configured(&app.data, "default")
-        && app
-            .feishu
-            .status(&app.data, "default")
-            .is_ok_and(|s| s["phase"] == "idle")
-    {
+    if !crate::connectors::feishu::Worker::configured(&app.data, "default") {
         f.as_array_mut()
             .unwrap()
             .retain(|row| row["id"] != "default");
+    }
+    // Only publish connection status to the catalog, never the authorization QR.
+    for row in f.as_array_mut().unwrap() {
+        let id = row["id"].as_str().unwrap();
+        if let Ok(status) = app.feishu.status(&app.data, id) {
+            row["phase"] = status["phase"].clone();
+            row["enabled"] = status["enabled"].clone();
+        }
     }
     let Json(s) = super::slack_accounts(State(app.clone())).await?;
     let owner: String = app.db.host_id().map_err(anyhow::Error::from)?;

@@ -5,6 +5,7 @@ pub(super) struct Filter {
     #[serde(default)]
     radar: bool,
     account: Option<String>,
+    draft: Option<String>,
 }
 pub(super) async fn list(State(app): State<Arc<App>>, Query(filter): Query<Filter>) -> ApiResult {
     Ok(Json(
@@ -25,6 +26,7 @@ pub(super) async fn remove(
 
 #[derive(Deserialize)]
 pub(super) struct AccountName {
+    draft: Option<String>,
     name: String,
 }
 pub(super) async fn accounts(State(app): State<Arc<App>>) -> ApiResult {
@@ -41,22 +43,41 @@ pub(super) async fn accounts(State(app): State<Arc<App>>) -> ApiResult {
         .map_err(anyhow::Error::from)?;
     Ok(Json(json!(rows)))
 }
+fn draft_account(id: &str) -> Result<String> {
+    if id == "default" {
+        return Ok(id.to_owned());
+    }
+    Ok(uuid::Uuid::parse_str(id)?.to_string())
+}
 pub(super) async fn add_account(
     State(app): State<Arc<App>>,
     Json(body): Json<AccountName>,
 ) -> ApiResult {
     let name = body.name.trim();
     required(name)?;
-    let id = uuid::Uuid::new_v4().to_string();
+    // A new scan only becomes a selectable account after Feishu grants credentials.
+    let id = match body.draft.as_deref() {
+        Some(id) => draft_account(id)?,
+        None => uuid::Uuid::new_v4().to_string(),
+    };
+    if body.draft.is_some() && !crate::connectors::feishu::Worker::configured(&app.data, &id) {
+        return Err(ApiError(
+            StatusCode::BAD_REQUEST,
+            "Authorization pending".into(),
+        ));
+    }
     app.db
         .0
         .lock()
         .unwrap()
-        .execute("INSERT INTO feishu_accounts VALUES (?1,?2)", [&id, name])
+        .execute("INSERT INTO feishu_accounts VALUES (?1,?2) ON CONFLICT(id) DO UPDATE SET name=excluded.name", [&id, name])
         .map_err(anyhow::Error::from)?;
     Ok(Json(json!({"id":id,"name":name})))
 }
 fn selected(app: &App, filter: Filter) -> Result<String> {
+    if let Some(draft) = filter.draft {
+        return draft_account(&draft);
+    }
     let id = filter.account.unwrap_or_else(|| "default".into());
     Ok(app.db.0.lock().unwrap().query_row(
         "SELECT id FROM feishu_accounts WHERE id=?",
@@ -68,6 +89,11 @@ pub(super) async fn connect(
     State(app): State<Arc<App>>,
     Query(filter): Query<Filter>,
 ) -> ApiResult {
+    if let Some(draft) = filter.draft {
+        let id = draft_account(&draft)?;
+        app.feishu.start_draft(&app.data, &app.token, &id)?;
+        return Ok(Json(app.feishu.status(&app.data, &id)?));
+    }
     let history = filter.radar;
     let id = selected(&app, filter)?;
     app.feishu
@@ -81,6 +107,12 @@ pub(super) async fn status(State(app): State<Arc<App>>, Query(filter): Query<Fil
 }
 
 pub(super) async fn stop(State(app): State<Arc<App>>, Query(filter): Query<Filter>) -> ApiResult {
+    if let Some(draft) = filter.draft {
+        app.feishu
+            .cancel_draft(&app.data, &draft_account(&draft)?)
+            .await?;
+        return Ok(Json(json!({"phase":"idle"})));
+    }
     let id = selected(&app, filter)?;
     app.feishu.stop(&app.data, &id)?;
     Ok(Json(app.feishu.status(&app.data, &id)?))

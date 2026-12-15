@@ -200,6 +200,7 @@ pub async fn install(
         }
         jobs.insert(kind.name().into(), operation.clone());
     }
+    app.agent_probes.invalidate(kind);
     let host = app.clone();
     tokio::spawn(async move {
         let result = run(
@@ -224,6 +225,7 @@ pub async fn install(
             .lock()
             .unwrap()
             .insert(kind.name().into(), status);
+        host.agent_probes.invalidate(kind);
     });
     Ok(operation)
 }

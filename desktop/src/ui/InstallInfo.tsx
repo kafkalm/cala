@@ -83,7 +83,7 @@ export function useVersions(api:WorkspaceApi,hostId:string,agent:AgentInstallati
     if(!installed)setFinishing(false);
     if(agent.operation?.status!=='complete')setVersions(undefined);
     setFailed(false);
-    if(installed)void api<{components:ComponentVersion[]}>('agentVersions',{hostId,agent:agent.id})
+    if(installed)void api<{components:ComponentVersion[]}>('agentVersions',{hostId,agent:agent.id,refresh:!!(revision||retry)})
       .then(data=>{if(active)setVersions(data.components)})
       .catch(()=>{if(active){setVersions(undefined);setFailed(true)}})
       .finally(()=>{if(active)setFinishing(false)});
