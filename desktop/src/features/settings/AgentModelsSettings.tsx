@@ -23,7 +23,7 @@ export function AgentModelsSettings({api}:{api:WorkspaceApi;}){
  useEffect(()=>{if(mobileDeviceToken())return;let active=true;const read=()=>api<{peers:Peer[]}>('peers').then(r=>{if(active){setPeers(r.peers);setPeerError('')}}).catch(e=>{if(active)setPeerError(String(e))});void read();const timer=setInterval(read,15000);return()=>{active=false;clearInterval(timer)}},[api]);
  const online=!hostId||peers.some(p=>p.host_id===hostId&&p.state==='online');
  function switchHost(id:string){if(dirty.current.size){setPending(id);return}setHostId(id)}
- return <div className="settings-page-content agent-models-page"><header className="settings-page-heading"><h1>{uiText('agentsModels')}</h1>{!mobileDeviceToken()&&<ChoicePicker label={uiText('executionDevice')} hideLabel value={hostId} onChange={switchHost} items={[{value:'',label:uiText('thisDevice'),icon:<Monitor size={16}/>},...peers.map(p=>({value:p.host_id,label:p.name+(p.state==='online'?'':uiText('offline')),icon:<Monitor size={16}/>}))]}/>}</header>
+ return <div className="settings-page-content agent-models-page"><header className="settings-page-heading"><h1>{uiText('agentsLabel')}</h1>{!mobileDeviceToken()&&<ChoicePicker label={uiText('executionDevice')} hideLabel value={hostId} onChange={switchHost} items={[{value:'',label:uiText('thisDevice'),icon:<Monitor size={16}/>},...peers.map(p=>({value:p.host_id,label:p.name+(p.state==='online'?'':uiText('offline')),icon:<Monitor size={16}/>}))]}/>}</header>
  {peerError&&<p className="settings-error" role="alert">{peerError}</p>}
  {online?<DeviceModels key={hostId} {...{api,hostId,markDirty}}/>:<div className="settings-empty" role="status">{uiText('deviceOffline')}</div>}
  <Dialog.Root open={pending!==null} onOpenChange={open=>{if(!open)setPending(null)}}><Dialog.Portal container={document.querySelector('.workspace-app')}><Dialog.Backdrop className="am-backdrop"/><Dialog.Popup className="am-confirm"><Dialog.Title>{uiText('discardUnsavedChanges')}</Dialog.Title><div className="settings-row-actions"><Dialog.Close className="settings-button">{uiText('keepEditing')}</Dialog.Close><button type="button" className="settings-button settings-primary" onClick={()=>{dirty.current.clear();setHostId(pending!);setPending(null)}}>{uiText('discardSwitch')}</button></div></Dialog.Popup></Dialog.Portal></Dialog.Root>
@@ -35,19 +35,44 @@ function DeviceModels({api,hostId,markDirty}:{api:WorkspaceApi;hostId:string;mar
  const usage=useProviderUsage(api,hostId,'api');
  const markApiDirty=useCallback((value:boolean)=>markDirty('api-source',value),[markDirty]);
  const refresh=useCallback(()=>setRevision(v=>v+1),[]);
- useEffect(()=>{let active=true;setLoading(true);setError('');Promise.all([api<{agents:Installation[]}>('agentInstallations',{hostId}),api<{providers:ModelProvider[]}>('providers',{hostId}),Promise.all(Object.keys(names).map(async agent=>{const r=await api<{selection:Selection|null}>('agentDefault',{hostId,agent});return [agent,r.selection] as const}))]).then(([a,p,d])=>{if(active){setAgents(a.agents);setProviders(p.providers);setDefaults(Object.fromEntries(d))}}).catch(e=>{if(active)setError(workspaceError(e))}).finally(()=>{if(active)setLoading(false)});return()=>{active=false}},[api,hostId,revision]);
- const componentGroup=(a:Installation)=>hasComponentGroup(a)?<AgentComponentGroup api={api} hostId={hostId} agent={a} revision={revision} agentName={names[a.id]||a.id} button="settings-button" onAction={(id,update)=>void install(a.id,update,id)}>
+ const [versionRevision,setVersionRevision]=useState(0);
+ const [catalogRevision,reloadCatalog]=React.useReducer(n=>n+1,0);
+ const [catalogError,setCatalogError]=useState('');
+ useEffect(()=>{
+   let active=true;
+   setCatalogError('');
+   api<{providers:ModelProvider[]}>('providers',{hostId}).then(result=>{
+     if(active)setProviders(result.providers);
+   }).catch(e=>{if(active)setCatalogError(workspaceError(e))});
+   return ()=>{active=false};
+ },[api,hostId,catalogRevision,revision]);
+ useEffect(()=>{
+   let active=true;
+   setLoading(true);setError('');
+   async function read(){
+     const result=await api<{agents:Installation[];defaults?:Record<string,Selection|null>}>('agentInstallations',{hostId,refresh:revision>0});
+     // Older paired executors return defaults one agent at a time.
+     const values=result.defaults??Object.fromEntries(await Promise.all(result.agents.filter(a=>a.installed).map(async({id:agent})=>{
+       const r=await api<{selection:Selection|null}>('agentDefault',{hostId,agent});
+       return [agent,r.selection] as const;
+     })));
+     if(active){setDefaults(values);setAgents(result.agents);setVersionRevision(revision)}
+   }
+   void read().catch(e=>{if(active)setError(workspaceError(e))}).finally(()=>{if(active)setLoading(false)});
+   return ()=>{active=false};
+ },[api,hostId,revision]);
+ const componentGroup=(a:Installation)=>hasComponentGroup(a)?<AgentComponentGroup api={api} hostId={hostId} agent={a} revision={versionRevision} agentName={names[a.id]||a.id} button="settings-button" onAction={(id,update)=>void install(a.id,update,id)}>
    <span>{uiText('versionsInstallation')}</span>
  </AgentComponentGroup>:null;
  const manage=()=>document.getElementById('model-sources')?.scrollIntoView({behavior:matchMedia('(prefers-reduced-motion: reduce)').matches?'instant':'smooth',block:'start'});
- return <><section className="am-panel"><header className="am-section-title"><h2><Layers size={20}/>{uiText('agentsLabel')}</h2><button type="button" className="settings-button" disabled={loading} onClick={refresh}><RefreshCw size={14}/>{uiText('detectAgain')}</button></header>
+ return <><section className="am-panel"><header className="am-section-title"><h2><Layers size={20}/>{uiText('versionsInstallation')}</h2><button type="button" className="settings-button" disabled={loading} onClick={refresh}><RefreshCw size={14} className={loading?'spin':undefined}/>{uiText('detectAgain')}</button></header>
  {loading&&!agents.length?<p role="status" className="am-state">{uiText('detecting')}</p>:<>
  <div className="am-column-head"><strong>{uiText('installed')}</strong><span>{uiText('modelSource')}</span><span>{uiText('defaultModel')}</span></div>
  {!agents.some(a=>a.installed)&&!loading&&!error&&<p className="am-state">{uiText('noInstalledAgentsDetected')}</p>}
- {agents.filter(a=>a.installed).map(a=><AgentRow key={a.id} installation={a} components={componentGroup(a)} revision={revision} update={()=>void install(a.id,true)} selection={defaults[a.id]} {...{api,hostId,providers,markDirty,manage}} onSaved={s=>setDefaults(d=>({...d,[a.id]:s}))}/>)}
+ {agents.filter(a=>a.installed).map(a=><AgentRow key={a.id} installation={a} components={componentGroup(a)} revision={versionRevision} update={()=>void install(a.id,true)} selection={defaults[a.id]} {...{api,hostId,providers,markDirty,manage}} onSaved={s=>setDefaults(d=>({...d,[a.id]:s}))}/>)}
  {agents.some(a=>!a.installed)&&<><h3 className="am-available-title">{uiText('availableToInstall')}</h3>{agents.filter(a=>!a.installed).map(a=><InstallRow key={a.id} {...{api,hostId}} agent={a} components={componentGroup(a)} install={()=>install(a.id)} refresh={refresh}/>)}</>}
  </>}{(error||pollError)&&<p className="settings-error" role="alert">{error||pollError}</p>}
- </section><section id="model-sources" className="am-panel"><header className="am-section-title"><h2><Layers size={20}/>{uiText('modelSources')}</h2></header>{providers.filter(p=>p.native_agent&&p.source).map(provider=><SubscriptionAccounts key={provider.id} {...{api,hostId,markDirty,provider}} onChange={refresh}/>)}<ProvidersPage {...{api,hostId,usage}} onChanged={refresh} onDirty={markApiDirty}/></section></>;
+ </section><section id="model-sources" className="am-panel"><header className="am-section-title"><h2><Layers size={20}/>{uiText('modelSources')}</h2></header>{catalogError&&<p role="alert" className="settings-error">{catalogError}</p>}{providers.filter(p=>p.native_agent&&p.source).map(provider=><SubscriptionAccounts key={provider.id} {...{api,hostId,markDirty,provider}} onChange={reloadCatalog} detection={revision}/>)}<ProvidersPage {...{api,hostId,usage,providers}} onChanged={reloadCatalog} onDirty={markApiDirty}/></section></>;
 }
 function AgentRow({installation:a,components,revision,update,selection,api,hostId,providers,markDirty,onSaved,manage}:{installation:Installation;components:React.ReactNode;revision:number;update:()=>void;selection?:Selection|null;api:WorkspaceApi;hostId:string;providers:ModelProvider[];markDirty:(id:string,value:boolean)=>void;onSaved:(s:Selection|null)=>void;manage:()=>void}){
  const native=providers.find(p=>p.native_agent===a.id)?.id||'native-'+a.id;
@@ -96,7 +121,7 @@ function InstallRow({agent:a,components,api,hostId,install,refresh}:{agent:Insta
  </div>;
 }
 type Account={id:string;preferred?:boolean;connection_id?:string;is_default:boolean;name:string;native:{ready:boolean;error?:string;plan?:string;email?:string};login?:string|null};
-export function SubscriptionAccounts({api,hostId,onChange,markDirty,provider,enabled=true}:{enabled?:boolean;api:WorkspaceApi;hostId:string;onChange:()=>void;markDirty:(id:string,v:boolean)=>void;provider:ModelProvider}){
+export function SubscriptionAccounts({api,hostId,onChange,markDirty,provider,enabled=true,detection=0}:{enabled?:boolean;detection?:number;api:WorkspaceApi;hostId:string;onChange:()=>void;markDirty:(id:string,v:boolean)=>void;provider:ModelProvider}){
  const [accounts,setAccounts]=useState<Account[]>([]),[auto,setAuto]=useState(false),[expanded,setExpanded]=useState(true),[error,setError]=useState(''),[editing,setEditing]=useState<string|null>(null),[removing,setRemoving]=useState<string|null>(null),[name,setName]=useState(''),[revision,setRevision]=useState(0);
  const [pendingChange,setPendingChange]=useState<'account'|'policy'>();
  const busy=!!pendingChange;
@@ -110,10 +135,11 @@ export function SubscriptionAccounts({api,hostId,onChange,markDirty,provider,ena
  const reloadUsage=usage.reload;
  const pendingIds=useRef(new Set<string>());
  useEffect(()=>{
+  if(!enabled)return;
   let active=true,timer:ReturnType<typeof setTimeout>;
   async function read(){
    try{
-    const {accounts:rows}=await api<{accounts:Account[]}>('subscriptionAccounts',{hostId,source});
+    const {accounts:rows}=await api<{accounts:Account[]}>('subscriptionAccounts',{hostId,source,refresh:!!(revision||detection||pendingIds.current.size)});
     if(!active)return;
     if(rows.some(a=>a.native.ready&&pendingIds.current.has(a.id)))reloadUsage();
     pendingIds.current=new Set(rows.filter(a=>!a.native.ready&&a.login==='pending').map(a=>a.id));
@@ -124,7 +150,7 @@ export function SubscriptionAccounts({api,hostId,onChange,markDirty,provider,ena
   void read();
   api<{auto_switch:boolean}>('subscriptionPolicy',{hostId,source}).then(r=>{if(active)setAuto(r.auto_switch)}).catch(e=>{if(active)setError(workspaceError(e))});
   return()=>{active=false;clearTimeout(timer)};
- },[api,hostId,source,revision,reloadUsage]);
+ },[api,hostId,source,revision,reloadUsage,enabled,detection]);
 
  async function perform(fn:()=>Promise<unknown>,change:'account'|'policy'='account'){
   setPendingChange(change);setError('');try{await fn();setRevision(v=>v+1)}catch(e){

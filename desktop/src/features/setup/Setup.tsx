@@ -34,11 +34,11 @@ export function Setup({initial,complete}:{initial:SetupStatus;complete:()=>void}
  const title=useRef<HTMLHeadingElement>(null),alive=useRef(true),checking=useRef(false);
  useEffect(()=>{alive.current=true;return()=>{alive.current=false}},[]);
  useEffect(()=>{title.current?.focus();setNotice('')},[step]);
- const inspect=useCallback(async()=>{
+ const inspect=useCallback(async(refresh=false)=>{
   if(checking.current)return;checking.current=true;
   setLoading(true);setError('');
   try{
-   {const [g,a,p]=await Promise.allSettled([api<{installed:boolean;platform:string;version?:string}>('gitStatus'),api<{agents:Agent[]}>('agentInstallations'),api<{providers:ModelProvider[]}>('providers')]);if(alive.current){if(g.status==='fulfilled')setGit(g.value);if(a.status==='fulfilled')setAgents(a.value.agents);if(p.status==='fulfilled')setProviders(p.value.providers);const failed=[g,a,p].find(r=>r.status==='rejected');if(failed?.status==='rejected')setError(String(failed.reason));}}
+   {const [g,a,p]=await Promise.allSettled([api<{installed:boolean;platform:string;version?:string}>('gitStatus'),api<{agents:Agent[]}>('agentInstallations',{refresh}),api<{providers:ModelProvider[]}>('providers')]);if(alive.current){if(g.status==='fulfilled')setGit(g.value);if(a.status==='fulfilled'){setAgents(a.value.agents);if(refresh)setVersionCheck(n=>n+1)}if(p.status==='fulfilled')setProviders(p.value.providers);const failed=[g,a,p].find(r=>r.status==='rejected');if(failed?.status==='rejected')setError(String(failed.reason));}}
    const s=await setupStatus();if(alive.current)setNative(s);
   }catch(e){if(alive.current)setError(String(e))}finally{checking.current=false;if(alive.current)setLoading(false)}
  },[initial.local]);
@@ -62,7 +62,7 @@ export function Setup({initial,complete}:{initial:SetupStatus;complete:()=>void}
     <div className="setup-aside-footer"><ThemeSwitch appearance={appearance}/><LanguageMap appearance={appearance}/></div>
    </aside>
    <section className="setup-main" aria-labelledby="setup-title">
-    <header><div><h1 id="setup-title" ref={title} tabIndex={-1}>{steps[step]}</h1></div>{step!==1&&<button className="setup-icon-button" disabled={loading} onClick={()=>{setVersionCheck(n=>n+1);void inspect()}} aria-label={uiText('checkAgain')} title={uiText('checkAgain')}><RefreshCw size={17} className={loading?'setup-spin':''}/></button>}</header>
+    <header><div><h1 id="setup-title" ref={title} tabIndex={-1}>{steps[step]}</h1></div>{step!==1&&<button className="setup-icon-button" disabled={loading} onClick={()=>void inspect(true)} aria-label={uiText('checkAgain')} title={uiText('checkAgain')}><RefreshCw size={17} className={loading?'setup-spin':''}/></button>}</header>
     <div className="setup-content">
     {step===0?<>
      <h2>{uiText('tools')}</h2>
@@ -83,7 +83,7 @@ export function Setup({initial,complete}:{initial:SetupStatus;complete:()=>void}
       <span className="setup-tool-icon"><AgentIcon agent={a.id}/></span><div className="setup-name"><strong>{agentName(a.id)}</strong><small>{installDescription(a)||link(a.guide_url,sources[a.id]||a.id)}</small></div>
       {a.installed
         ? <AgentUpdate api={api} revision={versionCheck} agent={a} className="setup-button" onUpdate={()=>void install(a.id,true)}/>
-        : <span className="install-actions"><AgentInstall agent={a} className="setup-button" checking={loading} refresh={inspect} install={()=>void install(a.id)}/></span>}
+        : <span className="install-actions"><AgentInstall agent={a} className="setup-button" checking={loading} refresh={()=>void inspect(true)} install={()=>void install(a.id)}/></span>}
       </>}
      </div>{a.operation?.error&&<p className="setup-row-error">{a.operation.error}</p>}</div>)}
      {loading&&!agents.length&&<p role="status">{uiText('checkingLocalTools')}</p>}
@@ -101,7 +101,7 @@ export function Setup({initial,complete}:{initial:SetupStatus;complete:()=>void}
     })}
     {apiSources.length>0&&<ProvidersPage sources={apiSources} usage={usage} api={api} hostId=""/>}
     {!loading&&!installed.length&&!error&&<button className="setup-back" onClick={()=>setStep(0)}><ArrowLeft size={15}/>{uiText('installAnAgent')}</button>}</div>
-    {(error||pollError)&&<div className="setup-error" role="alert">{error||pollError}<button onClick={()=>void inspect()}>{uiText('checkAgain')}</button></div>}
+    {(error||pollError)&&<div className="setup-error" role="alert">{error||pollError}<button onClick={()=>void inspect(true)}>{uiText('checkAgain')}</button></div>}
     {notice&&<p className="setup-notice" role="status">{notice}</p>}
     </div>
     <footer>{step>0&&<button className="setup-back" onClick={()=>setStep(step-1)}><ArrowLeft size={15}/>{uiText('previousStep')}</button>}<button className="setup-primary" disabled={busy==='complete'} onClick={()=>step<steps.length-1?setStep(step+1):void finish()}>{step<steps.length-1?uiText('continue'):uiText('enterWorkspace')}<ArrowRight size={16}/></button></footer>

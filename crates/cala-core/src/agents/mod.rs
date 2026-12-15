@@ -1,4 +1,5 @@
 mod account_setup;
+pub(crate) mod probes;
 pub(crate) mod accounts;
 mod acp;
 pub(crate) mod adapters;

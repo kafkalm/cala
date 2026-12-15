@@ -1,6 +1,5 @@
 use super::adapters::Distribution;
-use super::{install, AgentKind};
-use crate::App;
+use super::AgentKind;
 use anyhow::{Context, Result};
 use reqwest::Client;
 use semver::Version;
@@ -39,13 +38,12 @@ pub(super) fn comparison(name: &str, current: &Version, latest: &Version) -> Val
            "available":latest.cmp_precedence(current).is_gt()})
 }
 
-pub async fn check(app: &App, kind: AgentKind) -> Result<Value> {
-    let row = install::detect(app, kind).await;
+pub async fn check(kind: AgentKind, row: &Value) -> Result<Value> {
     let client = Client::builder().timeout(Duration::from_secs(5)).build()?;
     let (latest, deferred) = match kind.adapter().distribution {
         Distribution::Cli(latest) => (latest, false),
         Distribution::Deferred(latest) => (latest, true),
-        Distribution::Components { check, .. } => return check(&client, &row).await,
+        Distribution::Components { check, .. } => return check(&client, row).await,
     };
     let path = Path::new(row["path"].as_str().context("Executable missing")?);
     let current = if deferred {

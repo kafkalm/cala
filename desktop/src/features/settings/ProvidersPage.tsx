@@ -6,7 +6,7 @@ import {Plus,KeyRound} from 'lucide-react';
 import {ChoicePicker} from '../../ui/ChoicePicker';
 import type {WorkspaceApi} from '../topics/AgentPicker';
 export type ModelProvider={id:string;name:string;kind:string;builtin?:boolean;source?:string;native_agent?:string;agents:string[];actions:string[]};
-export function ProvidersPage({api,hostId,onChanged,onDirty,usage,sources}:{sources?:string[];usage:UsageReport;api:WorkspaceApi;hostId:string;onChanged?:()=>void;onDirty?:(dirty:boolean)=>void}){
+export function ProvidersPage({api,hostId,onChanged,onDirty,usage,sources,providers}:{providers?:ModelProvider[];sources?:string[];usage:UsageReport;api:WorkspaceApi;hostId:string;onChanged?:()=>void;onDirty?:(dirty:boolean)=>void}){
 
 
   const [presets,setPresets]=useState<{id:string;name:string}[]>([]);
@@ -15,7 +15,7 @@ export function ProvidersPage({api,hostId,onChanged,onDirty,usage,sources}:{sour
   const [actionError,setActionError]=useState('');
   const [editing,setEditing]=useState<ModelProvider|null|undefined>(),[source,setSource]=useState('openai'),[name,setName]=useState(''),[key,setKey]=useState('');
   useEffect(()=>{onDirty?.(editing!==undefined);return()=>onDirty?.(false)},[editing,onDirty]);
-  useEffect(()=>{let active=true;setLoading(true);setError('');void api<{providers:ModelProvider[]}>('providers',{hostId}).then(r=>{if(active)setItems(r.providers)}).catch(e=>{if(active)setError(String(e))}).finally(()=>{if(active)setLoading(false)});return()=>{active=false}},[api,hostId,revision]);
+  useEffect(()=>{if(providers){setLoading(false);return}let active=true;setLoading(true);setError('');void api<{providers:ModelProvider[]}>('providers',{hostId}).then(r=>{if(active)setItems(r.providers)}).catch(e=>{if(active)setError(String(e))}).finally(()=>{if(active)setLoading(false)});return()=>{active=false}},[api,hostId,revision,providers]);
   useEffect(()=>{setEditing(undefined);setKey('')},[hostId]);
   async function perform(action:()=>Promise<unknown>){setBusy(true);setActionError('');try{await action();usage.reload();setRevision(v=>v+1);onChanged?.()}catch(e){setActionError(String(e))}finally{setBusy(false)}}
   function edit(item:ModelProvider|null){setActionError('');setEditing(item);setName(item?.name||'');setKey('');setSource(item?.source||sources?.[0]||'openai')}
@@ -24,7 +24,7 @@ export function ProvidersPage({api,hostId,onChanged,onDirty,usage,sources}:{sour
     else await api('createProvider',{hostId,kind:'api',source,api_key:key,...(name.trim()?{name:name.trim()}:{})});
     setKey('');setEditing(undefined);
   })}
-  const visibleItems=items.filter(item=>item.kind==='api'&&(!sources||sources.includes(item.source||'')));
+  const visibleItems=(providers??items).filter(item=>item.kind==='api'&&(!sources||sources.includes(item.source||'')));
   return <section className="settings-section providers-section"><header className="settings-section-heading"><h3>API</h3><button type="button" className="settings-button" onClick={()=>edit(null)}><Plus size={15}/>{uiText('addAPI')}</button></header>
     {editing!==undefined&&<form className="settings-form" aria-label={uiText('aPIConnection')} onSubmit={save}>
       {!editing&&<ChoicePicker label={uiText('connection')} value={source} onChange={setSource} items={presets.filter(p=>!sources||sources.includes(p.id)).map(p=>({value:p.id,label:p.name}))}/>}

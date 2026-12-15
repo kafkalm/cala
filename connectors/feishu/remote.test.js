@@ -9,6 +9,7 @@ import {fileURLToPath} from 'node:url';
 import {once} from 'node:events';
 import {clients} from './client.js';
 import {Chat} from './chat.js';
+import {configure} from './onboarding.js';
 import {Base} from './base.js';
 import {openState} from './state.js';
 import {syncBindings} from '../shared/sync.js';
@@ -22,7 +23,7 @@ async function start(t){
   const exited=once(proc,'exit');
   t.after(async()=>{proc.kill();await exited;await rm(dir,{recursive:true,force:true})});
   env.CALA_URL=await coreAddress(proc);
-  return {...clients(env,dir),url:env.CALA_URL};
+  return {...clients(env,dir),url:env.CALA_URL,dir,env};
 }
 
 for(const platform of ['feishu','slack'])test(platform+' routes draft, duplicate start and approval to the paired Core',async t=>{
@@ -99,9 +100,11 @@ test('a task created on the execution host publishes to a selected connection on
     return (await from.cala('/v1/peers',{name,device_name:'Test',qr_payload})).host_id;
   };
   const ownerId=await pair(executor,owner,'Mini'),host=await pair(owner,executor,'Book');
+  const added=await owner.cala('/v1/connectors/feishu/accounts',{name:'Review'});
   const catalog=await executor.cala('/v1/hosts/'+ownerId+'/connection-catalog');
   assert.equal(catalog.host_id,ownerId);
-  const account=catalog.feishu[0].id, connection=ownerId+'/'+account;
+  assert.deepEqual(catalog.feishu.map(row=>row.id),[added.id]);
+  const account=added.id, connection=ownerId+'/'+account;
   const space=await executor.cala('/v1/spaces',{name:'Work'});
   const project=await executor.cala('/v1/projects',{space_id:space.id,name:'Mobile'});
   await executor.cala('/v1/connector-channels',{host:'',project:project.id,space:space.id,platform:'feishu',account:connection,target:'oc_fixture'});
@@ -116,7 +119,9 @@ test('a task created on the execution host publishes to a selected connection on
   const ref=state.get('card:oc_fixture:topic:'+host+':'+topic.id);
   assert.ok(ref?.id);
   assert.equal(state.get('message:'+ref.id).host,host);
-  await owner.cala('/v1/connectors/feishu/bindings',{project_id:'inspiration',kind:'chat',target:'oc_fixture'});
+  // Personal starts with only the default account selected.
+  await owner.cala('/v1/spaces/personal',{connections:{feishu:[account]}},'PATCH');
+  await owner.cala('/v1/connectors/feishu/bindings',{account,project_id:'inspiration',kind:'chat',target:'oc_fixture'});
   await assert.rejects(chat.input('oc_fixture','new topic',null,'ambiguous'),/多个项目/);
   await executor.cala('/v1/topics',{project_id:project.id,title:'Should stay private'});
   const count=n;
@@ -130,4 +135,35 @@ test('a task created on the execution host publishes to a selected connection on
   assert.equal((await chat.remoteChannels()).length,1);
   await executor.cala('/v1/spaces/'+space.id,{connections:{feishu:[]}},'PATCH');
   await assert.rejects(chat.input('oc_fixture','continue',ref.id,'after-unbind'),/失效/);
+});
+
+test('first granted scan can bind Personal, cancelled scans and other accounts leave its scope alone',async t=>{
+  const {env,dir,cala}=await start(t);
+  const accounts='/v1/connectors/feishu/accounts';
+  const setup='/v1/connectors/feishu/setup?draft=default';
+  const visible=async()=> (await cala('/v1/connection-catalog')).feishu;
+  assert.deepEqual(await visible(),[]);
+  await cala(setup,{});
+  await cala(setup,undefined,'DELETE');
+  assert.deepEqual(await visible(),[]);
+  await assert.rejects(cala(accounts,{draft:'default',name:'Unconfirmed'}),/Authorization pending/);
+
+  // Only the external grant and Feishu metadata are fixtures. Use Core for enrollment and binding.
+  const grant=async()=>({client_id:'cli_local',client_secret:'test-secret',user_info:{open_id:'ou_owner'}});
+  const apiFor=()=>async path=>{
+    if(path==='/bot/v3/info')return {bot:{app_name:'Design team'}};
+    throw Error('Approval pending');
+  };
+  await assert.rejects(configure(dir,{...env,CALA_FEISHU_DRAFT:'1',CALA_FEISHU_ACCOUNT:'default'},grant,apiFor),/Approval pending/);
+  const [first]=await visible();
+  assert.equal(first.id,'default');
+  assert.equal(first.name,'Design team');
+  const project=await cala('/v1/projects',{name:'Design',space_id:'personal'});
+  const binding={account:first.id,kind:'chat',project_id:project.id,target:'oc_design'};
+  await cala('/v1/connectors/feishu/bindings',binding);
+  const second=await cala(accounts,{name:'Other'});
+  await assert.rejects(cala('/v1/connectors/feishu/bindings',{...binding,target:'oc_other',account:second.id}));
+  assert.equal((await cala('/v1/connectors/feishu/bindings?account=default')).bindings[0].target,'oc_design');
+  await cala(setup,undefined,'DELETE');
+  assert.equal((await visible()).length,2);
 });

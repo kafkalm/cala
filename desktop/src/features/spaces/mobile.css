@@ -50,8 +50,8 @@
 .cala-mobile-header .choice-picker {min-width:0}
 .mobile-board-title {flex:none;margin-inline:4px;font-size:var(--type-page);line-height:var(--leading-page);font-weight:650}
 [data-mobile=true] .mobile-topic-project {
-  margin:11px 0 7px;
-  max-width:calc(100% - 2 * var(--topic-action-size) + 4px);
+  margin-block:11px 7px;
+  max-width:calc(100% - 2 * var(--topic-action-size) + 11px);
 }
 .choice-picker[data-trigger-style] .agent-picker-trigger {
   position:relative;isolation:isolate;min-height:44px;max-width:100%;gap:7px;padding-inline:12px;

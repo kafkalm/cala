@@ -27,14 +27,14 @@
 }
 .execution-heading::-webkit-details-marker {display:none}
 .mobile-topic-project {
-  display:flex;align-items:center;gap:6px;width:fit-content;
-  --label-inset:calc(var(--task-indent) - 8px);
-  margin:-1px 0 7px var(--label-inset);
-  max-width:calc(100% - var(--label-inset) - 60px);
-  padding:3px 8px;border-radius:6px;
+  display:flex;align-items:center;width:fit-content;
+  margin:-1px 0 7px -7px;
+  max-width:calc(100% - 53px);
+  padding:3px 7px;border-radius:6px;gap:8px;
   background:color-mix(in oklab,var(--selected) 70%,transparent);
   color:var(--text-secondary);font-size:var(--type-control);line-height:16px;font-weight:500;
 }
+.mobile-topic-project > span:first-child {display:grid;place-items:center;flex:0 0 14px;width:14px}
 .mobile-topic-project > span:last-child,.execution-title > strong {
   min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;
 }

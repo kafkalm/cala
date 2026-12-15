@@ -364,6 +364,8 @@ async function api(route,body,method=body?'POST':'GET'){const r=await fetch(base
    await route.continue();
  });
  const saving=page.waitForRequest(req=>req.url().endsWith(projectPath)&&req.method()==='PATCH');
+ await save.focus();
+ await save.scrollIntoViewIfNeeded();
  const saveBox=await save.boundingBox();
  await save.press('Enter');
  try{
@@ -377,6 +379,7 @@ async function api(route,body,method=body?'POST':'GET'){const r=await fetch(base
  assert.deepEqual(await save.boundingBox(),saveBox);
  assert.ok(await save.evaluate(button=>button===document.activeElement));
  await page.unroute('**'+projectPath);
+ await projectTabs.evaluate(node=>node.closest('.settings-content').scrollTo({top:0,behavior:'instant'}));
  const tabBounds=await projectTabs.boundingBox();
  await page.getByRole('tab',{name:'Radar',exact:true}).click();
  assert.deepEqual(await projectTabs.boundingBox(),tabBounds,'Radar keeps the project heading and tabs in place');

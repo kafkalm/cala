@@ -414,19 +414,27 @@ button.session-context-meter:hover,button.session-context-meter[data-popup-open]
   background:var(--status-amber,#cc851a);box-shadow:0 0 0 2px var(--card);pointer-events:none
 }
 .file-code:not([hidden]) {display:flex;flex-direction:column;flex:1;min-width:0;min-height:0}
-.tool-document-bar .file-save {margin-left:5px;font-size:12px;min-width:74px}
-@container file-pane (max-width:620px) {
-  .tool-document-bar .file-save {min-width:32px}
-  .tool-document-bar .file-save span {display:none}
-}
-.tool-document-bar .file-save[data-saved=true] {color:var(--status-green);background:color-mix(in srgb,var(--status-green) 10%,transparent);opacity:1}
+.file-saved {color:var(--status-green)}
 @media (prefers-reduced-motion:no-preference) {
-  .file-save[data-saved=true] svg,.tool-tab[data-dirty=true]::before {animation:file-mark-in .18s ease-out}
+  .file-saved,.tool-tab[data-dirty=true]::before {animation:file-mark-in .18s ease-out}
 }
 @keyframes file-mark-in {from {transform:scale(.65);opacity:0}}
-.tool-document-bar .file-save:enabled {background:var(--wordmark);color:var(--card)}
-.tool-document-bar .file-save:enabled:hover {opacity:.88}
-.tool-document-bar .file-save:disabled {color:var(--text-secondary)}
+.tool-document-bar .file-find-trigger[aria-expanded=true] {background:var(--selected);color:var(--wordmark)}
+.tool-document-bar .file-find {
+  order:5;flex:1 0 100%;min-width:0;margin-block:4px 2px;height:34px;gap:3px;padding-inline:9px 2px;
+}
+.file-find input {margin-left:4px}
+.file-find output {font-size:12px;font-variant-numeric:tabular-nums}
+.tool-document-bar .file-find button {height:28px;padding:0;min-width:28px}
+.file-find button:disabled {opacity:.4;cursor:default}
+.file-find-match,::highlight(cala-file-match) {background-color:rgb(236 174 46 / 32%)}
+.file-find-current,::highlight(cala-file-current) {background-color:#ffb445;color:#241703}
+.tool-document-bar .file-action-error button {display:inline-flex;text-decoration:underline}
+@media(pointer:coarse) {
+  .tool-document-bar .file-find {height:48px}
+  .tool-document-bar .file-find button {height:44px;min-width:44px}
+  .file-find input {font-size:16px}
+}
 .file-discard h2 {font-size:15px;margin:4px}
 .file-discard footer button:last-child {color:var(--text-danger)}
 .file-diff-controls {display:flex;align-items:center;gap:4px;font-size:12px;font-variant-numeric:tabular-nums;padding:0 5px}
@@ -443,7 +451,7 @@ button.session-context-meter:hover,button.session-context-meter[data-popup-open]
 @container file-pane (max-width:490px) {
   .tool-document-bar:has(.file-modes) .file-address {flex-basis:calc(100% - 106px);margin:0}
   .tool-document-bar .file-modes {margin-left:0}
-  .tool-document-bar .file-save {margin-left:auto;order:2}
+  .tool-document-bar .file-find-trigger {margin-left:auto;order:2}
   .tool-document-bar .file-diff-controls {order:1;margin-left:auto}
   .tool-document-bar .file-action-error {order:3}
 }

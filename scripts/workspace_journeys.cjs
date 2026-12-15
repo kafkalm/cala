@@ -205,14 +205,15 @@ async function settingsJourney(p,mobile,project,api,electron,dir){
  await advanced.focus();
  await advanced.press('Space');
  const scanner=p.locator('form').filter({has:p.locator('input[name=concurrency]')}).first();
- await scanner.locator('input').fill('2');
+ const value=(await scanner.locator('input').inputValue())==='2'?'3':'2';
+ await scanner.locator('input').fill(value);
  await advanced.press('Enter');
  await scanner.waitFor({state:'hidden'});
  await advanced.click();
- assert.equal(await scanner.locator('input').inputValue(),'2');
+ assert.equal(await scanner.locator('input').inputValue(),value);
  const column=await scanner.locator('input').evaluate(el=>el.getBoundingClientRect().left);
- await scanner.getByRole('button',{name:'保存'}).click();
- await scanner.getByRole('button',{name:'已保存'}).waitFor();
+ assert.equal(await scanner.getByRole('button',{name:'保存'}).count(),0);
+ await scanner.locator('.scanner-saved').waitFor();
  assert.equal(await scanner.locator('input').evaluate(el=>el.getBoundingClientRect().left),column);
  await button('添加设备').click();
  await button('通过 SSH 连接').click();
@@ -220,7 +221,7 @@ async function settingsJourney(p,mobile,project,api,electron,dir){
  await p.locator('.remote-form .settings-primary').click();
  await p.locator('.remote-connect [role=alert]').waitFor();
  await button('关闭').click();
- await nav.getByRole('button',{name:'Agent 与模型'}).click();
+ await nav.getByRole('button',{name:'Agent',exact:true}).click();
  const plan=p.locator('.am-subscription').filter({has:p.getByRole('button',{name:/ChatGPT|Codex|OpenAI/i})}).first();
 
  for(const name of ['Review A','Review B']){
@@ -263,24 +264,34 @@ async function settingsJourney(p,mobile,project,api,electron,dir){
  await nav.getByRole('button',{name:'连接',exact:true}).click();
  await p.locator('.settings-empty-action').nth(1).waitFor();
  assert.deepEqual((await p.locator('.settings-empty-action').allInnerTexts()).map(s=>s.trim()),['连接 飞书','连接 Slack']);
- await button('添加连接').click();
- await p.locator('input[name=name]').fill('Review draft');
- await button('取消').click();
- await p.locator('input[name=name]').waitFor({state:'detached'});
+ assert.equal(await button('添加连接').count(),0);
+ await interrupt(p,electron,false,'/v1/connectors/feishu/setup?draft=','','POST');
+ await button('连接 飞书').click();
+ const dialog=p.locator('.connector-dialog');
+ await dialog.getByRole('alert').waitFor();
+ assert.equal(await dialog.locator('input[name=name]').count(),0);
+ await dialog.locator('.agent-picker-trigger').click();
+ await p.getByRole('menuitemradio',{name:'Slack'}).click();
+ await dialog.locator('input[name=owner_id]').fill('Review draft');
+ await p.keyboard.press('Escape');
+ await dialog.waitFor({state:'detached'});
  await button('连接 Slack').click();
- const slack=p.locator('form.settings-form');
- for(const [field,value] of Object.entries({name:'Review Slack',app_token:'xapp-review',bot_token:'xoxb-review',owner_id:'UREVIEW'})){
+ const slack=dialog.locator('form.settings-form');
+ for(const [field,value] of Object.entries({app_token:'xapp-review',bot_token:'xoxb-review',owner_id:'UREVIEW'})){
    await slack.locator('input[name='+field+']').fill(value);
  }
  const start='/v1/connectors/slack/setup?account=';
  await interrupt(p,electron,false,start,'','POST');
  await slack.locator('button[type=submit]').click();
- const connection=p.locator('.settings-row').filter({hasText:'Review Slack'});
+ const connection=p.locator('.settings-row').filter({hasText:'Slack'});
  await connection.getByRole('alert').waitFor();
  await interrupt(p,electron,false,start,'','POST');
  await connection.getByRole('button',{name:'连接',exact:true}).click();
  await connection.getByRole('alert').waitFor();
  assert.equal(await connection.count(),1);
+ await button('连接 Slack').click();
+ await slack.locator('input[name=app_token]').waitFor();
+ await button('取消').click();
  await interrupt(p,electron,false,'/v1/connectors/feishu/setup','','POST');
  const opening=electron.waitForEvent('window');
  await electron.evaluate(({Menu,BrowserWindow})=>{

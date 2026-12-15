@@ -237,14 +237,14 @@ function Board({space,spaces,select,applySpace,refreshSpaces}:{space:Space;space
     },'open');
     void syncAfterWrite();
   }
-  async function quickCreate(prompt:string,projectKey:string){
+  async function quickCreate(prompt:string,projectKey:string,title=titleFromPrompt(prompt)){
     const project=projectsById.get(projectKey);
     if(!project)return;
     const {id,hostId}=workspaceRef(projectKey);
     if(quickSubmission.current?.project!==projectKey||quickSubmission.current.prompt!==prompt)
       quickSubmission.current={project:projectKey,prompt,key:newId()};
     const result=await host<CreatedTopic>('startTopic',{
-      hostId,project_id:id,title:titleFromPrompt(prompt),prompt,
+      hostId,project_id:id,title,prompt,
       agent:project.default_agent,provider_id:project.default_provider_id??undefined,model:project.default_model??undefined,
       idempotencyKey:quickSubmission.current.key,
     });
@@ -406,7 +406,7 @@ function Board({space,spaces,select,applySpace,refreshSpaces}:{space:Space;space
         </div>}
         {view==='RADAR'&&<div className="workspace-radar"><button className="settings-button" onClick={()=>setView('KANBAN')}>{uiText('backToBoard')}</button>{settingsProjectData&&<RadarPage key={settingsProject} api={host} hostId={settingsTarget.hostId} project={settingsProjectData} allowedFeishuIds={space.feishu_connections} openSettings={()=>setView('PROJECT_RADAR')} openTopic={openSettingsTopic}/>}</div>}
         {view==='TOKEN_STATISTICS'&&<TokenStatistics api={host} space={space.id} scope={scope==='ALL'?'ALL':projectId} projects={projects.map(p=>({...p,deviceName:p.deviceName||index.deviceNames.get(p.id)}))} onScope={id=>mobile?openMobileProject(id):setScope(id===space.inspiration_id?'INSPIRATION':id)} back={closeStatistics}/>}
-        {view!=='KANBAN'&&view!=='RADAR'&&view!=='ARCHIVED'&&view!=='TOKEN_STATISTICS'&&<WorkspaceSettings openRemoteProject={async(hostId,project)=>{await refresh();showProject(workspaceKey(hostId,project.id))}} compact={mobile} voiceBack={selectedTask?()=>setView('KANBAN'):undefined} projects={projects} openProject={id=>{setSettingsProject(id);setView('PROJECT_SETTINGS')}} view={view} setView={setView} appearance={appearance} api={host} space={space} applySpace={applySpace} project={settingsProjectData} hostId={settingsTarget.hostId} refresh={refresh} connectFeishu={async id=>{await (window as any).calaFeishu.connect(id)}} openTopic={openSettingsTopic} back={()=>setView('KANBAN')}/>}
+        {view!=='KANBAN'&&view!=='RADAR'&&view!=='ARCHIVED'&&view!=='TOKEN_STATISTICS'&&<WorkspaceSettings openRemoteProject={async(hostId,project)=>{await refresh();showProject(workspaceKey(hostId,project.id))}} compact={mobile} voiceBack={selectedTask?()=>setView('KANBAN'):undefined} projects={projects} openProject={id=>{setSettingsProject(id);setView('PROJECT_SETTINGS')}} view={view} setView={setView} appearance={appearance} api={host} space={space} applySpace={applySpace} project={settingsProjectData} hostId={settingsTarget.hostId} refresh={refresh} delegateConnection={service=>quickCreate(uiText('connectorPrompt',{service}),space.inspiration_id,uiText('connect')+' '+service)} openTopic={openSettingsTopic} back={()=>setView('KANBAN')}/>}
         {view==='ARCHIVED'&&<TopicArchive key={scope} topics={topics.filter(item=>item.status==='archived'&&(scope==='ALL'||item.project_id===projectId))} projects={projects} name={scope==='ALL'?t('allProjects'):projectsById.get(projectId)?.name||t('inspiration')} all={scope==='ALL'} api={host} refresh={refresh} back={()=>setView('KANBAN')}/>}
         <Activity mode={view==='KANBAN'?'visible':'hidden'}>
           {mobile&&<>

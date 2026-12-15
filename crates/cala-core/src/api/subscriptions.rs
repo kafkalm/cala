@@ -1,6 +1,6 @@
 //! Login and account status come from the native CLI.
 use super::*;
-use crate::agents::{accounts, AgentKind};
+use crate::agents::{accounts, probes::Probe, AgentKind};
 use rusqlite::params;
 
 fn kind(source: &str) -> Result<AgentKind, ApiError> {
@@ -13,7 +13,12 @@ fn kind(source: &str) -> Result<AgentKind, ApiError> {
             )
         })
 }
-pub(super) async fn list(State(app): State<Arc<App>>, Path(source): Path<String>) -> ApiResult {
+pub(super) async fn list(
+    State(app): State<Arc<App>>,
+    Path(source): Path<String>,
+    Query(options): Query<super::agent_install::ListOptions>,
+) -> ApiResult {
+    use futures_util::{stream, StreamExt};
     let spec = crate::subscriptions::source(&source)
         .ok_or_else(|| ApiError(StatusCode::BAD_REQUEST, "Unknown subscription".into()))?;
     let rows = {
@@ -31,24 +36,41 @@ pub(super) async fn list(State(app): State<Arc<App>>, Path(source): Path<String>
             .map_err(anyhow::Error::from)?;
         rows
     };
-    let mut result = Vec::new();
-    for (id, name) in rows {
-        let native = match accounts::native_status(&app, spec, &id).await {
-            Ok(s) => s,
-            Err(e) => json!({"ready":false,"error":e.to_string()}),
-        };
-        let login = {
-            let mut jobs = app.subscription_logins.lock().unwrap();
-            jobs.get_mut(&id).map(|p| match p.try_wait() {
-                Ok(None) => "pending",
-                Ok(Some(s)) if s.success() => "complete",
-                _ => "failed",
+    let app = &app;
+    let source = &source;
+    let mut result: Vec<_> = stream::iter(rows)
+        .map(|(id, name)| async move {
+            let login = {
+                let mut jobs = app.subscription_logins.lock().unwrap();
+                jobs.get_mut(&id).map(|p| match p.try_wait() {
+                    Ok(None) => "pending",
+                    Ok(Some(s)) if s.success() => "complete",
+                    _ => "failed",
+                })
+            };
+            let status = accounts::native_status(app, spec, &id);
+            let native = if login == Some("pending") {
+                status.await
+            } else {
+                app.agent_probes
+                    .read(
+                        spec.native,
+                        Probe::Account(id.clone()),
+                        !options.refresh,
+                        status,
+                    )
+                    .await
+            }
+            .unwrap_or_else(|e| json!({"ready":false,"error":e.to_string()}));
+            let connection_id = crate::model_providers::account_connection(source, &id);
+            json!({
+                "id":id, "connection_id":connection_id, "is_default":id==spec.default_account,
+                "name":name, "native":native, "login":login
             })
-        };
-
-        let connection_id = crate::model_providers::account_connection(&source, &id);
-        result.push(json!({"id":id,"connection_id":connection_id,"is_default":id==spec.default_account,"name":name,"native":native,"login":login}));
-    }
+        })
+        .buffered(4)
+        .collect()
+        .await;
     let mut ready = result
         .iter_mut()
         .filter(|row| row["native"]["ready"] == true);
@@ -212,6 +234,8 @@ pub(super) async fn remove(
     }
     super::model_providers::delete_connection(&tx, &spec.account_connection(&id))?;
     app.subscription_logins.lock().unwrap().remove(&id);
+    app.agent_probes
+        .remove(spec.native, Probe::Account(id.clone()));
     // Keep CLI history and unrelated files in the profile.
     if let Some((_, dir)) = (spec.env)(&app, &id)
         .into_iter()
@@ -253,6 +277,8 @@ pub(super) async fn cancel_login(
     Path((source, id)): Path<(String, String)>,
 ) -> ApiResult {
     check_account(&app, &source, &id)?;
+    app.agent_probes
+        .remove(kind(&source)?, Probe::Account(id.clone()));
     let child = app.subscription_logins.lock().unwrap().remove(&id);
     if let Some(mut child) = child {
         child.kill().await.map_err(anyhow::Error::from)?;
@@ -289,6 +315,8 @@ pub(super) async fn login(
     // External browser tabs can close without notifying the CLI.
     let pid = child.id();
     jobs.insert(id.clone(), child);
+    app.agent_probes
+        .remove(spec.native, Probe::Account(id.clone()));
     app.model_catalogs.invalidate_agent(spec.native);
     let app = Arc::downgrade(&app);
     tokio::spawn(async move {

@@ -4,10 +4,10 @@ use std::{
     path::{Path, PathBuf},
     sync::Mutex,
 };
-use tokio::process::{Child, Command};
+use tokio::process::Command;
 
 #[derive(Default)]
-pub(crate) struct Worker(Mutex<HashMap<PathBuf, Child>>);
+pub(crate) struct Worker(Mutex<HashMap<PathBuf, super::Process>>);
 impl Worker {
     pub fn directory(root: &Path, id: &str) -> Result<PathBuf> {
         if id == "default" {
@@ -52,10 +52,11 @@ impl Worker {
         let mut workers = self.0.lock().unwrap();
         if let Some(child) = workers.get_mut(data) {
             ensure!(
-                child.try_wait()?.is_some(),
+                !child.running()?,
                 "Stop the Slack connector before replacing its installation"
             );
         }
+        workers.remove(data);
         std::fs::create_dir_all(data)?;
         let path = data.join(format!("slack-{}.tmp", uuid::Uuid::new_v4()));
         let mut options = std::fs::OpenOptions::new();
@@ -84,12 +85,28 @@ impl Worker {
     pub fn status(&self, data: &Path) -> Result<serde_json::Value> {
         let mut workers = self.0.lock().unwrap();
         let running = match workers.get_mut(data) {
-            Some(child) => child.try_wait()?.is_none(),
+            Some(child) => child.running()?,
             None => false,
         };
-        Ok(
-            serde_json::json!({"configured":Self::configured(data),"enabled":Self::configured(data) && !data.join("slack.disabled").exists(),"running":running}),
-        )
+        let pid = workers.get(data).and_then(|p| p.child.as_ref()?.id());
+        let identity = std::fs::read(data.join("slack-identity.json"))
+            .ok()
+            .and_then(|bytes| serde_json::from_slice::<serde_json::Value>(&bytes).ok());
+        let ready = running
+            && identity
+                .as_ref()
+                .is_some_and(|row| row["pid"] == serde_json::json!(pid));
+        let configured = Self::configured(data);
+        let mut status = serde_json::json!({
+            "configured":configured,"enabled":configured && !data.join("slack.disabled").exists(),"running":running
+        });
+        if running {
+            status["ready"] = ready.into()
+        }
+        if let Some(row) = identity {
+            status["name"] = row["name"].clone()
+        }
+        Ok(status)
     }
     pub fn start(&self, account: &str, data: &Path, url: &str, token: &str) -> Result<()> {
         ensure!(
@@ -98,39 +115,48 @@ impl Worker {
         );
         let mut workers = self.0.lock().unwrap();
         if let Some(child) = workers.get_mut(data) {
-            if child.try_wait()?.is_none() {
+            if child.running()? {
                 return Ok(());
             }
         }
         let script = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../connectors/slack/index.js");
         let installation: Installation =
             serde_json::from_slice(&std::fs::read(data.join("slack-installation.json"))?)?;
-        workers.insert(
-            data.to_owned(),
-            Command::new("node")
-                .arg(script)
-                .env("CALA_SLACK_ACCOUNT", account)
-                .env("SLACK_APP_TOKEN", installation.app_token)
-                .env("SLACK_BOT_TOKEN", installation.bot_token)
-                .env("SLACK_OWNER_ID", installation.owner_id)
-                .env("CALA_URL", url)
-                .env("CALA_TOKEN", token)
-                .env("CALA_DATA_DIR", data)
-                .kill_on_drop(true)
-                .spawn()?,
-        );
+        let mut command = Command::new("node");
+        command
+            .arg(script)
+            .env("CALA_SLACK_ACCOUNT", account)
+            .env("SLACK_APP_TOKEN", installation.app_token)
+            .env("SLACK_BOT_TOKEN", installation.bot_token)
+            .env("SLACK_OWNER_ID", installation.owner_id)
+            .env("CALA_URL", url)
+            .env("CALA_TOKEN", token)
+            .env("CALA_DATA_DIR", data)
+            .kill_on_drop(true);
+        let mut process = super::Process::new(command);
+        let started = process.start();
+        workers.insert(data.to_owned(), process);
+        started?;
         let disabled = data.join("slack.disabled");
         if disabled.exists() {
             std::fs::remove_file(disabled)?
         }
         Ok(())
     }
+    pub fn supervise(&self) {
+        for (dir, process) in self.0.lock().unwrap().iter_mut() {
+            process.supervise(
+                || Self::configured(dir) && !dir.join("slack.disabled").exists(),
+                || Ok(()),
+            );
+        }
+    }
     pub fn stop(&self, data: &Path) -> Result<()> {
         let mut workers = self.0.lock().unwrap();
         std::fs::write(data.join("slack.disabled"), [])?;
         if let Some(mut child) = workers.remove(data) {
-            if child.try_wait()?.is_none() {
-                child.start_kill()?
+            if child.running()? {
+                child.child.as_mut().unwrap().start_kill()?
             }
         }
         Ok(())
