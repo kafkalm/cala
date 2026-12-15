@@ -34,12 +34,17 @@ impl Repository<'_> {
             reasoning_effort: None,
             worktree: None,
         };
-        self.create(&spec, None)
+        self.create(&spec, None, false)
     }
-    pub fn create(&self, spec: &NewTask<'_>, key: Option<&str>) -> Result<super::Task> {
+    pub fn create(
+        &self,
+        spec: &NewTask<'_>,
+        key: Option<&str>,
+        collaborate: bool,
+    ) -> Result<super::Task> {
         let mut c = self.0.lock().unwrap();
         let tx = c.transaction()?;
-        let id = spec.insert(&tx)?;
+        let id = spec.insert_session(&tx, collaborate)?;
         let task = Self::task_on(&tx, &id)?;
         if let Some(key) = key {
             Self::record_creation(&tx, key, &task)?;
@@ -331,6 +336,42 @@ pub(crate) struct NewTask<'a> {
     pub worktree: Option<&'a std::path::Path>,
 }
 impl NewTask<'_> {
+    // A Topic's first session and later sessions use the same project commander.
+    pub fn insert_session(
+        &self,
+        tx: &rusqlite::Transaction<'_>,
+        collaborate: bool,
+    ) -> Result<String> {
+        if !collaborate {
+            return self.insert(tx);
+        }
+        let (agent, model) = tx
+            .query_row(
+                "SELECT o.provider,o.model FROM project_orchestrators o
+                 JOIN topics t ON t.project_id=o.project_id WHERE t.id=?",
+                [self.topic],
+                |r| Ok((r.get::<_, String>(0)?, r.get::<_, Option<String>>(1)?)),
+            )
+            .context("Configure a Project orchestrator before running this Topic")?;
+        let provider = crate::agents::AgentKind::parse(&agent)?;
+        let root = NewTask {
+            inherit_model: model.is_none(),
+            agent: provider.name(),
+            model: model.as_deref(),
+            reasoning_effort: None,
+            permission_mode: provider.default_mode(),
+            provider_id: None,
+            ..*self
+        };
+        let task = root.insert(tx)?;
+        let (connection, model, effort) = self.resolved(tx)?;
+        tx.execute(
+            "INSERT INTO orchestration_roots(task_id,provider,model,permission_mode,connection_id,reasoning_effort) VALUES(?,?,?,?,?,?)",
+            params![task, self.agent, model, self.permission_mode, connection, effort],
+        )?;
+        Ok(task)
+    }
+
     pub fn resolved(
         &self,
         tx: &rusqlite::Transaction<'_>,

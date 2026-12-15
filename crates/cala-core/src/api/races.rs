@@ -209,8 +209,14 @@ pub(super) async fn start(
         )?;
         let mut jobs = vec![];
         let prompt = input.prompt.as_deref().unwrap_or(&input.title);
-        let task_name: String = prompt.trim().lines().next().unwrap_or(&input.title)
-            .chars().take(64).collect();
+        let task_name: String = prompt
+            .trim()
+            .lines()
+            .next()
+            .unwrap_or(&input.title)
+            .chars()
+            .take(64)
+            .collect();
         for (i, c) in race.contestants.iter().enumerate() {
             let tree = &forks.trees[i];
             let title = format!("{} · {}", entry_label(i), task_name);
