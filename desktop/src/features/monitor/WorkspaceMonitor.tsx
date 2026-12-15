@@ -235,7 +235,7 @@ export function WorkspaceMonitor({
 
       <Popover.Root>
         <Popover.Trigger
-          className="wm-config-btn"
+          className="board-icon-button wm-config-btn"
           title={t('monitorConfigure')}
           aria-label={t('monitorConfigure')}
         >

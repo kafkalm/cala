@@ -1,9 +1,9 @@
-import {AgentPicker,type AgentSelection} from '../topics/AgentPicker';
+import {AgentPicker,useInstalledAgents,type AgentSelection} from '../topics/AgentPicker';
 import {workspaceApi,workspaceError} from '../../api/workspace';
 import {Modal} from '../../ui/Modal';
 import {SubmitButton} from '../../ui/SubmitButton';
 import React, {useRef, useState} from 'react';
-import {FolderOpen, X} from 'lucide-react';
+import {FolderOpen, LoaderCircle, X} from 'lucide-react';
 import type {Appearance} from '../../useAppearance';
 import {EmojiPicker} from './EmojiPicker';
 import type {NamedProject} from './project';
@@ -25,8 +25,13 @@ export function ProjectSetup({appearance, onCreate, close}: {
   const [saving,setSaving]=useState(false);
   const [name, setName] = useState('');
   const [selection,setSelection]=useState<AgentSelection>({agent:'codex'});
-  const api=<T,>(op:string,args?:unknown)=>workspaceApi<T>(op,args);
+  const installed=useInstalledAgents(workspaceApi,'');
+  React.useEffect(()=>{
+    const ids=installed.ids;
+    if(ids?.length&&!ids.includes(selection.agent))setSelection({agent:ids[0]});
+  },[installed.ids,selection.agent]);
   const [icon, setIcon] = useState('📁');
+  const [choosing,setChoosing]=useState(false);
   const [directory, setDirectory] = useState<DirectoryChoice | null>(null);
   const title = name.trim() || directory?.name || '';
   const pathError=directory&&error.includes('workdir must be absolute')?t('enterAnAbsolutePath')
@@ -40,17 +45,23 @@ export function ProjectSetup({appearance, onCreate, close}: {
   }
   React.useLayoutEffect(()=>{if(pathError)focusDirectory()},[pathError]);
   async function chooseDirectory() {
-    if (window.calaWorkspace) {
+    if (choosing || !window.calaWorkspace) return;
+    setChoosing(true);
+    setError('');
+    try {
       const choice = await window.calaWorkspace.pickDirectory();
       if (choice) changeDirectory(choice);
-      return;
+    } catch (error) {
+      setError(workspaceError(error));
+    } finally {
+      setChoosing(false);
     }
   }
   return <Modal className="project-editor project-setup project-sheet" aria-labelledby="project-title"
     onClose={()=>{if(!saving)close()}} onClick={e => e.stopPropagation()} >
     <form aria-labelledby="project-title" onSubmit={async e => {
       e.preventDefault();
-      if (!title || saving) return;
+      if (!title || saving || choosing) return;
       setSaving(true);setError('');
       try { await onCreate({id:crypto.randomUUID(), name:title, icon, workdir:directory?.path ?? null,
          default_agent:selection.agent,default_provider_id:selection.provider_id,default_model:selection.model});
@@ -72,21 +83,23 @@ export function ProjectSetup({appearance, onCreate, close}: {
         <div className="directory-row" ref={directoryRow}>
           <FolderOpen size={17} aria-hidden="true"/>
           {window.calaWorkspace?<><span className="truncate" title={directory?.path ?? directory?.name}>{directory?.path ?? directory?.name ?? t('managedFolder')}</span>
-            <button type="button" onClick={chooseDirectory}>{t('changeFolder')}</button></>
+            <button type="button" className="directory-change" aria-busy={choosing} aria-disabled={choosing} onClick={chooseDirectory}>
+              <span>{t('changeFolder')}</span>{choosing&&<LoaderCircle aria-hidden="true" size={16} className="spin"/>}
+            </button></>
             :<input aria-label={t('workspaceLocation')} placeholder={t('managedFolder')} value={directory?.path||''}
               aria-invalid={!!pathError} aria-describedby={pathError?'project-path-error':undefined}
               onChange={e=>{
                 const path=e.target.value;
                 changeDirectory(path?{name:path.split(/[/\\]/).filter(Boolean).at(-1)||'',path}:null);
               }}/>}
-          {directory && <button type="button" className="directory-reset" title={t('useDefaultFolder')} aria-label={t('useDefaultFolder')}
+          {directory && <button type="button" className="directory-reset" disabled={choosing} title={t('useDefaultFolder')} aria-label={t('useDefaultFolder')}
             onClick={()=>{changeDirectory(null);focusDirectory()}}><X size={14}/></button>}
         </div>
-        <div className="topic-execution"><AgentPicker value={selection} onChange={setSelection} api={api} label={t('defaultAgent')} disabled={saving}/></div>
+        <div className="topic-execution"><AgentPicker value={selection} onChange={setSelection} api={workspaceApi} installed={installed} label={t('defaultAgent')} disabled={saving}/></div>
         {error&&!pathError&&<p role="alert">{error}</p>}
       </section>
       <footer><button type="button" disabled={saving} onClick={() => close()}>{t('cancelEdit')}</button>
-        <SubmitButton busy={saving} disabled={!title}>{t('createProject')}</SubmitButton></footer>
+        <SubmitButton busy={saving} disabled={!title||choosing}>{t('createProject')}</SubmitButton></footer>
     </form>
   </Modal>;
 }

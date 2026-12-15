@@ -9,7 +9,7 @@ import {ConnectionIcon} from '../settings/ConnectionIcon';
 import type {Appearance} from '../../useAppearance';
 import {SubmitButton} from '../../ui/SubmitButton';
 import {ChoicePicker} from '../../ui/ChoicePicker';
-import {AgentPicker,type AgentSelection,type WorkspaceApi} from '../topics/AgentPicker';
+import {AgentPicker,useInstalledAgents,type AgentSelection,type WorkspaceApi} from '../topics/AgentPicker';
 
 export type SettingsProject={id:string;name:string;workdir?:string|null;default_agent?:string;default_provider_id?:string|null;default_model?:string|null;default_worktree?:boolean};
 type Commander={agent:string;model?:string|null};
@@ -24,6 +24,7 @@ export function ProjectSettings({project,api,appearance,hostId='',deviceName,onS
   onSaved?:()=>void|Promise<void>;allowedFeishuIds?:string[]|null;allowedSlackIds?:string[]|null;spaceId?:string;radar?:React.ReactNode;initialTab?:string;
 }){
   const id=useId();
+  const installed=useInstalledAgents(api,hostId);
   const [tab,setTab]=useState(initialTab);
   useEffect(()=>setTab(initialTab),[initialTab]);
   const [agent,setAgent]=useState(()=>choice(project.default_agent,project.default_model,project.default_provider_id));
@@ -96,12 +97,12 @@ export function ProjectSettings({project,api,appearance,hostId='',deviceName,onS
     </Tabs.Panel><Tabs.Panel value="agent">
 
     <section className="project-settings-section">
-      <AgentPicker label={uiText('defaultAgent')} value={agent} onChange={value=>{setAgent(value);edit()}} api={api} hostId={hostId} disabled={saving}/>
+      <AgentPicker installed={installed} label={uiText('defaultAgent')} value={agent} onChange={value=>{setAgent(value);edit()}} api={api} hostId={hostId} disabled={saving}/>
     </section>
     {agent.agent==='codex'&&(!agent.provider_id||agent.provider_id==='native-codex'||agent.provider_id.startsWith('account-'))&&<section className="project-settings-section"><label className="project-settings-toggle"><span>{uiText('codexAccountFallback')}</span><Switch.Root className="topic-switch" checked={fallback?.auto_switch||false} disabled={!fallback||saving} onCheckedChange={auto_switch=>{setFallback(v=>v?{...v,auto_switch}:v);edit()}}><Switch.Thumb/></Switch.Root></label></section>}
     <section className="project-settings-section project-commander-section">
-      <label className="project-settings-toggle"><span>{appearance.t('commanderRole')}</span><Switch.Root className="topic-switch" name="commander" aria-controls={id+'-commander'} checked={!!commander} disabled={saving||commander===undefined} onCheckedChange={checked=>{setCommander(checked?{agent:commanderChoice.agent,model:commanderChoice.model}:null);edit()}}><Switch.Thumb/></Switch.Root></label>
-      {commander&&<div id={id+'-commander'}><AgentPicker label={appearance.t('commanderAgent')} chooseProvider={false} value={commanderChoice} onChange={value=>{setCommanderChoice(value);edit()}} api={api} hostId={hostId} disabled={saving}/></div>}
+      <label className="project-settings-toggle"><span>{appearance.t('commanderRole')}</span><Switch.Root className="topic-switch" name="commander" aria-controls={id+'-commander'} checked={!!commander} disabled={saving||commander===undefined} onCheckedChange={checked=>{const next=checked&&installed.ids?.length&&!installed.ids.includes(commanderChoice.agent)?choice(installed.ids[0]):commanderChoice;setCommanderChoice(next);setCommander(checked?next:null);edit()}}><Switch.Thumb/></Switch.Root></label>
+      {commander&&<div id={id+'-commander'}><AgentPicker installed={installed} label={appearance.t('commanderAgent')} chooseProvider={false} value={commanderChoice} onChange={value=>{setCommanderChoice(value);edit()}} api={api} hostId={hostId} disabled={saving}/></div>}
       {commander===undefined&&!commanderError&&<span className="project-settings-loading" role="status"><LoaderCircle size={15} className="spin"/>{uiText('loading')}</span>}
       {commanderError&&<div className="project-settings-load-error" role="alert"><span>{appearance.t('commanderLoadError')}</span><button type="button" title={commanderError} onClick={()=>setRetry(x=>x+1)}><RefreshCw size={15}/>{uiText('retry')}</button></div>}
     </section>

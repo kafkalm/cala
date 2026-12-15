@@ -10,7 +10,7 @@ import {Switch} from '@base-ui/react/switch';
 import {ChevronUp,ChevronDown,ChevronRight,Layers,LoaderCircle,Monitor,Pencil,Plus,RefreshCw,Tag,Trash2} from 'lucide-react';
 import {ChoicePicker} from '../../ui/ChoicePicker';
 import {AgentIcon,AgentPicker,agentNames,type AgentSelection,type WorkspaceApi} from '../topics/AgentPicker';
-import {AccountQuota,useProviderUsage,type UsageReport} from './ProviderUsage';
+import {AccountQuota,useProviderUsage} from './ProviderUsage';
 import {ProvidersPage,type ModelProvider} from './ProvidersPage';
 
 type Selection={provider_id:string;model?:string;reasoning_effort?:string};
@@ -32,7 +32,7 @@ export function AgentModelsSettings({api}:{api:WorkspaceApi;}){
 function DeviceModels({api,hostId,markDirty}:{api:WorkspaceApi;hostId:string;markDirty:(id:string,value:boolean)=>void}){
  const {agents,setAgents,install,pollError}=useAgentOperations(api,hostId);
  const [providers,setProviders]=useState<ModelProvider[]>([]),[defaults,setDefaults]=useState<Record<string,Selection|null>>({}),[loading,setLoading]=useState(true),[error,setError]=useState(''),[revision,setRevision]=useState(0);
- const usage=useProviderUsage(api,hostId);
+ const usage=useProviderUsage(api,hostId,'api');
  const markApiDirty=useCallback((value:boolean)=>markDirty('api-source',value),[markDirty]);
  const refresh=useCallback(()=>setRevision(v=>v+1),[]);
  useEffect(()=>{let active=true;setLoading(true);setError('');Promise.all([api<{agents:Installation[]}>('agentInstallations',{hostId}),api<{providers:ModelProvider[]}>('providers',{hostId}),Promise.all(Object.keys(names).map(async agent=>{const r=await api<{selection:Selection|null}>('agentDefault',{hostId,agent});return [agent,r.selection] as const}))]).then(([a,p,d])=>{if(active){setAgents(a.agents);setProviders(p.providers);setDefaults(Object.fromEntries(d))}}).catch(e=>{if(active)setError(workspaceError(e))}).finally(()=>{if(active)setLoading(false)});return()=>{active=false}},[api,hostId,revision]);
@@ -47,7 +47,7 @@ function DeviceModels({api,hostId,markDirty}:{api:WorkspaceApi;hostId:string;mar
  {agents.filter(a=>a.installed).map(a=><AgentRow key={a.id} installation={a} components={componentGroup(a)} revision={revision} update={()=>void install(a.id,true)} selection={defaults[a.id]} {...{api,hostId,providers,markDirty,manage}} onSaved={s=>setDefaults(d=>({...d,[a.id]:s}))}/>)}
  {agents.some(a=>!a.installed)&&<><h3 className="am-available-title">{uiText('availableToInstall')}</h3>{agents.filter(a=>!a.installed).map(a=><InstallRow key={a.id} {...{api,hostId}} agent={a} components={componentGroup(a)} install={()=>install(a.id)} refresh={refresh}/>)}</>}
  </>}{(error||pollError)&&<p className="settings-error" role="alert">{error||pollError}</p>}
- </section><section id="model-sources" className="am-panel"><header className="am-section-title"><h2><Layers size={20}/>{uiText('modelSources')}</h2></header>{providers.filter(p=>p.native_agent&&p.source).map(provider=><SubscriptionAccounts key={provider.id} {...{api,hostId,markDirty,provider,usage}} onChange={refresh}/>)}<ProvidersPage {...{api,hostId,usage}} onChanged={refresh} onDirty={markApiDirty}/></section></>;
+ </section><section id="model-sources" className="am-panel"><header className="am-section-title"><h2><Layers size={20}/>{uiText('modelSources')}</h2></header>{providers.filter(p=>p.native_agent&&p.source).map(provider=><SubscriptionAccounts key={provider.id} {...{api,hostId,markDirty,provider}} onChange={refresh}/>)}<ProvidersPage {...{api,hostId,usage}} onChanged={refresh} onDirty={markApiDirty}/></section></>;
 }
 function AgentRow({installation:a,components,revision,update,selection,api,hostId,providers,markDirty,onSaved,manage}:{installation:Installation;components:React.ReactNode;revision:number;update:()=>void;selection?:Selection|null;api:WorkspaceApi;hostId:string;providers:ModelProvider[];markDirty:(id:string,value:boolean)=>void;onSaved:(s:Selection|null)=>void;manage:()=>void}){
  const native=providers.find(p=>p.native_agent===a.id)?.id||'native-'+a.id;
@@ -67,7 +67,7 @@ function AgentRow({installation:a,components,revision,update,selection,api,hostI
  }
  async function save(e:React.FormEvent){e.preventDefault();setBusy(true);setError('');try{const {agent,...s}=draft;const own=s.provider_id?.startsWith('native-')&&!s.model;const r=await api<{selection:Selection|null}>(own?'resetAgentDefault':'saveAgentDefault',{hostId,agent,...s});setDraft({agent:a.id,...(r.selection||{provider_id:native})});onSaved(r.selection);setNotice(uiText('saved'))}catch(e){setError(workspaceError(e))}finally{setBusy(false)}}
  return <form className="am-agent" data-expanded={expanded} aria-label={names[a.id]} onSubmit={save}><div className="am-agent-grid"><button type="button" className="am-agent-name" aria-expanded={expanded} onClick={()=>setExpanded(v=>!v)}><AgentIcon agent={a.id} size={24}/><strong>{names[a.id]}</strong>{expanded?<ChevronDown size={14}/>:<ChevronRight size={14}/>}</button><ChoicePicker label={uiText('modelSource')} hideLabel value={draft.provider_id||native} disabled={busy} onChange={id=>void chooseSource(id)} items={[...(native.startsWith('native-')?[{value:native,label:uiText('cLIConfiguration')}]:[]),...sources.map(p=>({value:p.id,label:p.native_agent?p.name+uiText('plan'):p.name}))]} action={{label:uiText('manageSources'),onClick:manage}}/>
- <div className="am-model"><AgentPicker value={draft} onChange={change} {...{api,hostId}} agents={[a.id]} label={uiText('defaultModel')} chooseProvider={false} disabled={busy}/></div></div>
+ <div className="am-model"><AgentPicker value={draft} onChange={change} {...{api,hostId}} installed={{ids:[a.id]}} label={uiText('defaultModel')} chooseProvider={false} disabled={busy}/></div></div>
  <div className="am-version-status">{components||<AgentUpdate api={api} hostId={hostId} revision={revision} agent={a} className="settings-button" onUpdate={update}/>}</div>
  {a.operation?.error&&<p className="settings-error" role="alert">{a.operation.error}</p>}
  {expanded&&<div className="am-agent-details"><div className="am-detail-line"><span className="am-muted">{a.version||'—'}</span><code title={a.path}>{a.path}</code></div><label className="settings-field">{uiText('executablePath')}<input name="executable" spellCheck={false} value={path} onChange={e=>setPath(e.target.value)}/></label>{path!==savedPath&&<button type="button" className="settings-button" onClick={async()=>{setBusy(true);setError('');try{await api('agentExecutable',{hostId,agent:a.id,path});setSavedPath(path);setNotice(uiText('pathSavedDetectAgainToRefresh'))}catch(e){setError(workspaceError(e))}finally{setBusy(false)}}}>{uiText('savePath')}</button>}<footer><button type="button" className="settings-button settings-cancel" onClick={()=>{setDraft(saved);setPath(savedPath);setExpanded(false);setError('')}}>{uiText('cancelEdit')}</button><button type="submit" className="settings-button settings-primary" disabled={busy}>{uiText('saveDefault')}</button></footer></div>}
@@ -96,7 +96,7 @@ function InstallRow({agent:a,components,api,hostId,install,refresh}:{agent:Insta
  </div>;
 }
 type Account={id:string;preferred?:boolean;connection_id?:string;is_default:boolean;name:string;native:{ready:boolean;error?:string;plan?:string;email?:string};login?:string|null};
-export function SubscriptionAccounts({api,hostId,onChange,markDirty,provider,usage}:{usage:UsageReport;api:WorkspaceApi;hostId:string;onChange:()=>void;markDirty:(id:string,v:boolean)=>void;provider:ModelProvider}){
+export function SubscriptionAccounts({api,hostId,onChange,markDirty,provider,enabled=true}:{enabled?:boolean;api:WorkspaceApi;hostId:string;onChange:()=>void;markDirty:(id:string,v:boolean)=>void;provider:ModelProvider}){
  const [accounts,setAccounts]=useState<Account[]>([]),[auto,setAuto]=useState(false),[expanded,setExpanded]=useState(true),[error,setError]=useState(''),[editing,setEditing]=useState<string|null>(null),[removing,setRemoving]=useState<string|null>(null),[name,setName]=useState(''),[revision,setRevision]=useState(0);
  const [pendingChange,setPendingChange]=useState<'account'|'policy'>();
  const busy=!!pendingChange;
@@ -105,6 +105,8 @@ export function SubscriptionAccounts({api,hostId,onChange,markDirty,provider,usa
  const adding=editing==='new';
  const original=accounts.find(a=>a.id===editing)?.name??'';
  useEffect(()=>{markDirty('account-'+source,editing!==null&&name!==original);return()=>markDirty('account-'+source,false)},[editing,name,original,markDirty,source]);
+ const signedIn=accounts.some(a=>a.native.ready);
+ const usage=useProviderUsage(api,hostId,source,enabled&&signedIn);
  const reloadUsage=usage.reload;
  const pendingIds=useRef(new Set<string>());
  useEffect(()=>{
@@ -123,7 +125,7 @@ export function SubscriptionAccounts({api,hostId,onChange,markDirty,provider,usa
   api<{auto_switch:boolean}>('subscriptionPolicy',{hostId,source}).then(r=>{if(active)setAuto(r.auto_switch)}).catch(e=>{if(active)setError(workspaceError(e))});
   return()=>{active=false;clearTimeout(timer)};
  },[api,hostId,source,revision,reloadUsage]);
- const signedIn=accounts.some(a=>a.native.ready);
+
  async function perform(fn:()=>Promise<unknown>,change:'account'|'policy'='account'){
   setPendingChange(change);setError('');try{await fn();setRevision(v=>v+1)}catch(e){
   setError(/Provider is in use|Provider selected for next turn/.test(String(e))?uiText('switchAccountFirst'):workspaceError(e))
@@ -219,7 +221,7 @@ export function SubscriptionAccounts({api,hostId,onChange,markDirty,provider,usa
         setAuto(value);
       },'policy')}><Switch.Thumb/></Switch.Root>
    </label>}
-   {signedIn&&<button type="button" className="am-icon am-refresh" disabled={usage.loading} aria-label={uiText('refreshQuota')} onClick={reloadUsage}><RefreshCw size={15} className={usage.loading?'spin':''}/></button>}
+   {signedIn&&<button type="button" className="am-icon am-refresh" disabled={usage.loading} aria-busy={usage.loading} aria-label={uiText('refreshQuota')} onClick={reloadUsage}><RefreshCw size={15} className={usage.loading?'spin':''}/></button>}
    {signInOnly&&<button type="button" className="settings-button" disabled={locked} onClick={()=>{setExpanded(true);login(only,false)}}>{uiText('signIn')}</button>}
    {!accounts.length&&error
      ?<button type="button" className="settings-button" onClick={()=>{setError('');setRevision(v=>v+1)}}>{uiText('retry')}</button>

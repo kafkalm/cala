@@ -1,6 +1,7 @@
 import {mobileHost} from './mobileHost';
 import {uiText} from '../i18n';
 import type {WorkspaceApi} from '../features/topics/AgentPicker';
+export const defaultSpaceIcon='🏝️';
 export type Space={
   id:string;name:string;icon?:string;inspiration_id:string;feishu_account:string;
   feishu_connections?:string[]|null;slack_connections?:string[]|null;

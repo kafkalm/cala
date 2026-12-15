@@ -167,7 +167,7 @@ async function api(route,body,method=body?'POST':'GET'){const r=await fetch(base
  await phone.close();
  // A delayed, interrupted creation keeps its draft and cannot steal navigation.
  await page.locator('[data-project-nav="'+project.id+'"]:visible').first().click();
- const newTopic=page.locator('.board-new-topic');
+ const newTopic=page.locator('.project-entry:has([aria-current=page]) .project-new-topic');
  const newProject=page.locator('.project-section-heading .new-project-pill');
  assert.equal(await newProject.getAttribute('aria-label'),'新建项目');
  assert.equal((await page.locator('.project-group-add').innerText()).trim(),'新建项目分组');
@@ -184,12 +184,27 @@ async function api(route,body,method=body?'POST':'GET'){const r=await fetch(base
  assert.ok(await directoryField.evaluate(el=>el===document.activeElement));
  await page.keyboard.press('Escape');
  await setupProject.waitFor({state:'hidden'});
+ const boardCreate=page.locator('.board-new-topic');
  await page.locator('.board-overflow-trigger').press('Shift+Tab');
+ assert.ok(await boardCreate.evaluate(button=>{
+   const plus=button.getBoundingClientRect(),more=button.nextElementSibling.getBoundingClientRect();
+   const icon=button.querySelector('svg').getBoundingClientRect();
+   const metric=button.parentElement.querySelector('.wm-config-btn');
+   const css=getComputedStyle(button);
+   return button.matches(':focus-visible')&&!button.textContent&&plus.width===plus.height&&
+     css.backgroundColor===getComputedStyle(metric).backgroundColor&&css.boxShadow==='none'&&
+     more.width===plus.width&&more.left-plus.right>=6&&Math.abs(icon.x+icon.width/2-plus.x-plus.width/2)<1;
+ }));
+ await boardCreate.press('Enter');
+ await page.locator('.topic-create-dialog').waitFor();
+ await page.keyboard.press('Escape');
+ await page.locator('.topic-create-dialog').waitFor({state:'hidden'});
+ await page.locator('.project-entry:has([aria-current=page]) button[aria-haspopup=menu]').press('Tab');
  assert.ok(await newTopic.evaluate(button=>{
    const css=getComputedStyle(button),edge=parseFloat(css.outlineWidth)+parseFloat(css.outlineOffset);
    return button.matches(':focus-visible')&&parseFloat(css.outlineWidth)>0&&
-     button.getBoundingClientRect().top-edge>=button.closest('.board-viewport').getBoundingClientRect().top;
- }),'The new Topic focus ring is visible inside the scrolling board');
+     button.getBoundingClientRect().top-edge>=button.closest('#project-scopes').getBoundingClientRect().top;
+ }),'The new Topic focus ring is visible inside the scrolling sidebar');
  await newTopic.press('Enter');
  const create=page.locator('.topic-create-dialog');
  await page.waitForFunction(()=>document.activeElement?.classList.contains('topic-intent'));
@@ -197,6 +212,10 @@ async function api(route,body,method=body?'POST':'GET'){const r=await fetch(base
  await create.locator('.combined-agent-trigger').click();
  const picker=page.locator('.combined-agent-panel');
  await picker.locator('.agent-provider-picker').waitFor();
+ const installed=await api('/v1/agents/installations?executables_only=true');
+ const agentTitles={codex:'Codex',claude:'Claude',opencode:'OpenCode',agy:'Antigravity',pi:'Pi',dsh:'DeepSeek Harness'};
+ assert.deepEqual(await picker.locator('.agent-provider-tabs button').evaluateAll(rows=>rows.map(row=>row.title)),
+   installed.agents.filter(row=>row.installed).map(row=>agentTitles[row.id]));
  for(const selector of ['.agent-provider-picker','.agent-model-search']){
   const field=picker.locator(selector);
   assert.equal(await field.count(),1);
@@ -241,7 +260,7 @@ async function api(route,body,method=body?'POST':'GET'){const r=await fetch(base
  await create.locator('footer').getByRole('alert').waitFor();
  assert.equal(await create.locator('textarea').inputValue(),'保留这段草稿');
  await create.locator('.sheet-dismiss').click();
- await page.waitForFunction(()=>document.activeElement?.classList.contains('board-new-topic'));
+ await page.waitForFunction(()=>document.activeElement?.classList.contains('project-new-topic'));
  await page.unroute('**/v1/topics/start');
  // Interrupt one policy write. Retry must reach Core with the original value.
  await page.locator('.sidebar-user-settings').click();

@@ -11,7 +11,7 @@ function installFeishuMenu() {
     const base = process.env.CALA_URL || 'http://127.0.0.1:4318';
     const token = await hostToken();
     // Pairing and remote requests have their own Core-side route and handshake deadlines.
-    const coreSetsDeadline = file || route.startsWith('/v1/hosts/') || ((route === '/v1/peers' || route === '/v1/peers/ssh') && method === 'POST');
+    const coreSetsDeadline = file || route.startsWith('/v1/providers/usage?') || route.startsWith('/v1/hosts/') || ((route === '/v1/peers' || route === '/v1/peers/ssh') && method === 'POST');
     const res = await fetch(base+route,{
       method, redirect:'error',signal:coreSetsDeadline?undefined:AbortSignal.timeout(15000),
       headers:{Authorization:'Bearer '+token,'Content-Type':'application/json',...(idempotencyKey?{'Idempotency-Key':idempotencyKey}:{})},

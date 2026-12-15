@@ -42,13 +42,13 @@ export function TopicCreateDialog({appearance,api,projects,initialProject,initia
   const [kind,setKind]=useState<RaceKind>(source?.commander?'worker':source?.orchestrate?'team':'individual');
   const [racing,setRacing]=useState(!!source),[automatic,judge]=useState(false);
   const [individuals,setIndividuals]=useState<RaceEntry[]>(),[teams,setTeams]=useState<RaceEntry[]>();
-  const [installed,setInstalled]=useState<string[]>();
+  const options=useAgentAccess(api,hostId);
+  const installed=options.installed.ids;
   const team=kind==='team',multi=team&&!racing;
   const lead=team?source?.lead??commander:null;
   const draft=team?teams:individuals;
   const entries=draft??entriesFor(agent,lead,installed??[]);
   const [busy,setBusy]=useState(false),[error,setError]=useState(''),[commanderLoading,setCommanderLoading]=useState(false);
-  const options=useAgentAccess(api,hostId);
   const [files,setFiles]=useState(()=>restoreFiles(draftKey));
   function selectFiles(next:DraftAttachment[]){
     setError('');
@@ -90,16 +90,7 @@ export function TopicCreateDialog({appearance,api,projects,initialProject,initia
       .finally(()=>{if(current)setCommanderLoading(false)});
     return()=>{current=false};
   },[project,hostId,Boolean(selected),paused]);
-  useEffect(()=>setInstalled(undefined),[hostId]);
-  useEffect(()=>{
-    if(!racing||installed)return;
-    let current=true;
-    api<{agents:{id:string;installed:boolean}[]}>('agentInstallations',{hostId,executablesOnly:true})
-      .then(({agents})=>{if(current)setInstalled(agents.filter(a=>a.installed).map(a=>a.id))})
-      .catch(()=>{if(current)setInstalled([])});
-    return()=>{current=false};
-  },[hostId,racing,installed]);
-  const preparing=racing&&!draft&&(!installed||(team&&commanderLoading));
+  const preparing=racing&&!draft&&((!installed&&!options.installed.error)||(team&&commanderLoading));
   const fields=useRef<HTMLDivElement>(null),previousHeight=useRef(0),resize=useRef<Animation>(null);
   useLayoutEffect(()=>{
     const panel=fields.current;
@@ -115,7 +106,8 @@ export function TopicCreateDialog({appearance,api,projects,initialProject,initia
     });
   },[kind,racing,preparing]);
   const [uploading,setUploading]=useState(false);
-  const blocked=busy||preparing||(multi&&!commander)||!selected||files.some(needsFile)||!prompt.trim();
+  const missingAgent=installed&&(racing?entries.some(entry=>!installed.includes(entry.agent.agent)||(team&&!installed.includes(entry.worker.agent))):!installed.includes(agent.agent));
+  const blocked=busy||preparing||missingAgent||(multi&&!commander)||!selected||files.some(needsFile)||!prompt.trim();
   async function submit(e:React.FormEvent){e.preventDefault();if(blocked)return;setBusy(true);setError('');
     const text=prompt.trim(),title=titleFromPrompt(text);
     try{setUploading(files.some(item=>item.file));const uploaded=await uploadAttachments(api,hostId,files);

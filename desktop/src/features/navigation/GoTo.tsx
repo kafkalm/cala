@@ -1,5 +1,5 @@
 import {uiText} from '../../i18n';
-import {workspaceError} from '../../api/workspace';
+import {defaultSpaceIcon,workspaceError} from '../../api/workspace';
 import React,{useEffect,useId,useLayoutEffect,useMemo,useRef,useState} from 'react';
 import {Search,Folder,Diamond,Layers,ArrowUpRight,Plus,Settings2,X,CornerDownLeft,LoaderCircle} from 'lucide-react';
 import {defaultRangeExtractor,useVirtualizer,type VirtualItem} from '@tanstack/react-virtual';
@@ -12,7 +12,7 @@ import {useSelectionMotion} from '../../ui/useSelectionMotion';
 export type Destination={id:string;kind:'project'|'topic'|'task';title:string;projectId:string;context:string;topicId?:string;status?:string;archived?:boolean};
 type Props={
   compact?:boolean; expanded?:boolean; initialProject?:string; onExpand?:()=>void;
-  space:{id:string;name:string}; projects:{id:string;name:string}[]; items:Destination[];
+  space:{id:string;name:string;icon?:string}; projects:{id:string;name:string}[]; items:Destination[];
    close:()=>void; open:(item:Destination)=>void; create:(query:string,project:string)=>void;
   start?:(query:string,project:string)=>Promise<void>; settings:()=>void; unavailable:boolean;
 };
@@ -145,7 +145,7 @@ export function GoTo({compact=false,expanded=compact,initialProject='ALL',onExpa
     </button>;
   }
   const panel=expanded&&<div className="goto-body">
-    <div className="goto-scope"><span><Layers size={14}/><span>{space.name}</span></span>{!compact&&<i aria-hidden="true">/</i>}<div ref={projectControl} className="goto-project-control"><ChoicePicker triggerStyle={compact?'capsule':undefined} label={uiText('project')} hideLabel value={project} disabled={busy} finalFocus={compact?undefined:inputRef}
+    <div className="goto-scope"><span><span aria-hidden="true" className="space-icon">{space.icon||defaultSpaceIcon}</span><span>{space.name}</span></span>{!compact&&<i aria-hidden="true">/</i>}<div ref={projectControl} className="goto-project-control"><ChoicePicker triggerStyle={compact?'capsule':undefined} label={uiText('project')} hideLabel value={project} disabled={busy} finalFocus={compact?undefined:inputRef}
       onChange={value=>{setProject(value);setActiveKey('');setError('')}}
       items={[{value:'ALL',label:uiText('allProjects')},...projects.map(p=>({value:p.id,label:p.name}))]}/></div>
       {compact&&<button className="duo-close" aria-label={uiText('dismissProject')} onClick={close}><X size={18}/></button>}</div>

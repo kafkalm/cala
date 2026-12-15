@@ -19,7 +19,7 @@ import React,{Activity,useCallback,useEffect,useLayoutEffect,useMemo,useRef,useS
 import {WorkspaceSettings} from '../settings/WorkspaceSettings';
 import {WorkspaceEditor} from './WorkspaceEditor';
 import type {AgentSelection} from '../topics/AgentPicker';
-import {Settings2,Folder,Layers,Search,Unplug,RefreshCw} from 'lucide-react';
+import {Settings2,Folder,Search,Unplug,RefreshCw} from 'lucide-react';
 import {sessionMotion} from '../../ui/sessionMotion';
 import {SessionDelegations} from '../session/SessionDelegations';
 import {SessionPage} from '../session/SessionPage';
@@ -38,7 +38,7 @@ import {ChoicePicker,type ChoiceRefresh} from '../../ui/ChoicePicker';
 import {useAppearance} from '../../useAppearance';
 import {ProjectNavigation} from '../projects/ProjectNavigation';
 import type {NamedProject} from '../projects/project';
-import {workspaceApi,workspaceError,type Space} from '../../api/workspace';
+import {defaultSpaceIcon,workspaceApi,workspaceError,type Space} from '../../api/workspace';
 import {newId} from '../../ui/newId';
 import {MobileAttention,MobileCreate,MobileDock,MobileNavigation,MobileProjects,MobileWorkspaceHeader,useMobileLayout,type MobileTab} from './MobileWorkspace';
 
@@ -369,7 +369,7 @@ function Board({space,spaces,select,applySpace,refreshSpaces}:{space:Space;space
   }
   const spacePicker=<ChoicePicker label={uiText('spaceLabel')} hideLabel value={space.id} onChange={select}
     triggerStyle={mobile?'capsule':undefined} refresh={refreshSpaces}
-    items={spaces.map(s=>({value:s.id,label:s.name,icon:s.icon?<span aria-hidden="true" className="space-icon">{s.icon}</span>:<Layers size={17}/>}))}
+    items={spaces.map(s=>({value:s.id,label:s.name,icon:<span aria-hidden="true" className="space-icon">{s.icon||defaultSpaceIcon}</span>}))}
     action={mobile?undefined:{label:t('newSpace'),onClick:()=>edit('space')}}/>;
   const goToProps={
     space,projects,items:destinations,unavailable:Boolean(snapshot?.unavailable?.length),
@@ -386,7 +386,7 @@ function Board({space,spaces,select,applySpace,refreshSpaces}:{space:Space;space
         project={boardProject} projects={mobileProjects} openProject={openMobileProject} back={()=>setMobileProject('')}
         settings={()=>setView('GENERAL_SETTINGS')} projectActions={showBoard&&<BoardContext name={boardProject?.name||t('allProjects')} onArchive={openArchive} onStatistics={openStatistics}/>}/>}
       {!mobile&&<>
-      <ProjectNavigation spaceNavigation={<div className="space-switcher">
+      <ProjectNavigation createTopic={id=>goToProps.create('',id)} spaceNavigation={<div className="space-switcher">
         {spacePicker}
         <button aria-label={t('spaceSettings')} title={t('spaceSettings')} onClick={()=>setView('SPACE_SETTINGS')}><Settings2 size={16}/></button>
       </div>} spaceId={space.id} appearance={appearance} counts={counts} total={cards.length} inspirationId={space.inspiration_id}

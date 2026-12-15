@@ -16,6 +16,7 @@ import {useSelectionMotion} from '../../ui/useSelectionMotion';
 
 interface Props {
   spaceId:string;
+  createTopic:(id:string)=>void;
   openProjectSettings:(id:string)=>void;
   openProjectRadar?:(id:string)=>void;
   openUserSettings?:()=>void;
@@ -34,7 +35,7 @@ interface Props {
   addProject: (project: NamedProject) => void | Promise<string>;
 }
 
-export function ProjectNavigation({ openUserSettings,openProjectSettings,openProjectRadar,spaceId, spaceNavigation, appearance, counts, total, inspirationId, activeScope, setActiveScope, activeView, setActiveView, iconRail, onCollapse, projects, addProject }: Props) {
+export function ProjectNavigation({ createTopic,openUserSettings,openProjectSettings,openProjectRadar,spaceId, spaceNavigation, appearance, counts, total, inspirationId, activeScope, setActiveScope, activeView, setActiveView, iconRail, onCollapse, projects, addProject }: Props) {
   const {t} = appearance;
   const {organization, save} = useProjectOrganization(spaceId);
   const [creatingProject, setCreatingProject] = React.useState(false);
@@ -140,6 +141,11 @@ export function ProjectNavigation({ openUserSettings,openProjectSettings,openPro
     return <ProjectNavigationItem key={project.id} project={project} icon={iconOf(project.id)}
       count={count?.total ?? 0} attention={count?.attention ? t('boardNeedsYou') + ' · ' + count.attention : undefined}
       compact={iconRail} selected={showingBoard && activeScope === project.id}
+      create={()=>createTopic(project.id==='INSPIRATION'?inspirationId:project.id)}
+      menuOpen={menu?.project===project.id} openMenu={source=>{
+        const box=source.getBoundingClientRect();
+        setMenu({project:project.id,x:box.left,y:box.bottom+4,source});
+      }}
       actions={{...projectActions(project.id), onClick:() => selectScope(project.id)}}/>;
   }
   function projectGroup(group: Group) {

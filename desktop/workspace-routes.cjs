@@ -49,7 +49,7 @@ const operations={
     saveFeishuBinding:body=>['/v1/connectors/feishu/bindings','POST',body],
     removeFeishuBinding:({id,kind})=>['/v1/connectors/feishu/bindings/'+segment(id)+'/'+segment(kind),'DELETE'],
     deviceSnapshot:()=>['/v1/snapshot'],
-    providerUsage:({refresh=false,includeNative=false}={})=>['/v1/providers/usage?settings='+!includeNative+(refresh?'&refresh=true':'')],
+    providerUsage:({refresh=false,source,includeNative=false}={})=>['/v1/providers/usage?settings='+!(includeNative||source?.startsWith('native-'))+(source?'&source='+segment(source):'')+(refresh?'&refresh=true':'')],
     providers:({agent})=>['/v1/providers'+(agent?'?agent='+segment(agent):'')],
     createProvider:body=>['/v1/providers','POST',body],
     updateProvider:({id,...body})=>['/v1/providers/'+segment(id),'PATCH',body],
