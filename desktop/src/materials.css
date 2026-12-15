@@ -775,6 +775,11 @@ button.settings-primary.form-submit[aria-busy=true] {opacity:1;cursor:progress}
 .unified-agent-panel .agent-access button[aria-pressed=true],.unified-agent-panel .agent-model-option[aria-pressed=true] {background:var(--selected);color:inherit;box-shadow:none}
 .unified-agent-panel .agent-access button:hover,.unified-agent-panel .agent-model-option:hover {background:var(--selected)}
 .agent-access-check {margin-left:auto;width:16px;display:grid;place-items:center;flex:none}
+.combined-agent-trigger [data-permission="full_access"],
+.combined-agent-panel .agent-access [data-permission="full_access"] > :is(span, svg) {
+  color: var(--text-danger);
+}
+
 .tool-pdf{display:block;width:100%;height:100%;min-height:480px;border:0}
 
 .topic-compose-field {

@@ -117,7 +117,7 @@ export function AgentPicker({value,onChange,api,options,hostId=options?.hostId??
   return <div className="combined-agent"><span id={id+'-label'} className="combined-agent-label">{label}</span>
     <Popover.Root open={open} onOpenChange={value=>{if(value&&busy)return;setOpen(value);setCascade(undefined);if(value)setQuery('')}}><Popover.Trigger ref={trigger} className="combined-agent-trigger" disabled={disabled&&!busy} aria-disabled={disabled||undefined} aria-busy={busy} aria-labelledby={id+'-label '+id+'-value'}>
       {missing?<span id={id+'-value'}>{agents.length?uiText('chooseAgent'):uiText('noInstalledAgentsDetected')}</span>:<>
-      {busy?<LoaderCircle className="spin" size={20}/>:<AgentIcon agent={value.agent}/>}<span id={id+'-value'}><span className="agent-trigger-model"><span className="agent-trigger-name">{agentNames[value.agent]||value.agent}<i> · </i></span>{value.model||(!options&&!chooseProvider?label:defaultLabel)}{value.reasoning_effort&&<><i> · </i>{effortLabel(value.reasoning_effort)}</>}</span>{options&&!unified&&<span className="agent-trigger-access"><i> · </i>{access ? permissionLabel(access) : defaultLabel}</span>}</span>{unified&&<span className="agent-permission-icon" title={access?permissionLabel(access):undefined}><PermissionIcon mode={access}/></span>}</>}<ChevronDown size={15}/>
+      {busy?<LoaderCircle className="spin" size={20}/>:<AgentIcon agent={value.agent}/>}<span id={id+'-value'}><span className="agent-trigger-model"><span className="agent-trigger-name">{agentNames[value.agent]||value.agent}<i> · </i></span>{value.model||(!options&&!chooseProvider?label:defaultLabel)}{value.reasoning_effort&&<><i> · </i>{effortLabel(value.reasoning_effort)}</>}</span>{options&&!unified&&<span className="agent-trigger-access"><i> · </i><span data-permission={access}>{access ? permissionLabel(access) : defaultLabel}</span></span>}</span>{unified&&<span className="agent-permission-icon" data-permission={access} title={access?permissionLabel(access):undefined}><PermissionIcon mode={access}/></span>}</>}<ChevronDown size={15}/>
     </Popover.Trigger>
     <Popover.Portal container={document.querySelector('.workspace-app, .setup-page')}>
     <Popover.Positioner className="base-positioner" sticky sideOffset={7} side={unified?"top":"bottom"}
@@ -189,7 +189,7 @@ export function AgentPicker({value,onChange,api,options,hostId=options?.hostId??
         {options.error?<button type="button" title={options.error} onClick={options.retry}>
           <RefreshCw size={15}/><span>{uiText('reloadAccessOptions')}</span>
         </button>:!options.agents?<LoaderCircle className="spin" role="status" size={16} aria-label={uiText('loading')}/>:
-          descriptor?.capabilities.permission_modes.map(mode=><button type="button" key={mode} aria-pressed={access===mode} disabled={disabled} onClick={()=>onChange({...value,permission_mode:mode})}>
+          descriptor?.capabilities.permission_modes.map(mode=><button type="button" key={mode} data-permission={mode} aria-pressed={access===mode} disabled={disabled} onClick={()=>onChange({...value,permission_mode:mode})}>
             {unified&&<PermissionIcon mode={mode}/>}<span>{permissionLabel(mode)}</span>
             {unified&&<span className="agent-access-check">{access===mode&&<Check size={16}/>}</span>}
           </button>)}
