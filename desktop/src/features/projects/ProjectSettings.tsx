@@ -29,6 +29,8 @@ export function ProjectSettings({compact,project,api,appearance,hostId='',device
   const id=useId();
   const [installing,setInstalling]=useState(false);
   const [extensions,setExtensions]=useState<ExtensionSetting[]>();
+  // Older execution hosts require the complete catalog on save.
+  const legacyProgress=useRef<ExtensionSetting | undefined>(undefined);
   const [extensionsDirty,setExtensionsDirty]=useState(false);
   const [extensionError,setExtensionError]=useState('');
   const [loadRevision,reload]=useState(0);
@@ -36,7 +38,9 @@ export function ProjectSettings({compact,project,api,appearance,hostId='',device
     let current=true;
     setExtensions(undefined);setExtensionsDirty(false);setExtensionError('');
     api<ExtensionSetting[]>('cardExtensionSettings',{id:project.id,hostId}).then(rows=>{
-      if(current)setExtensions(rows);
+      if(!current)return;
+      legacyProgress.current=rows.find(row=>row.id==='progress');
+      setExtensions(rows.filter(row=>row.id!=='progress'));
     }).catch(e=>{if(current)setExtensionError(workspaceError(e))});
     return ()=>{current=false};
   },[project.id,hostId,loadRevision]);
@@ -93,7 +97,8 @@ export function ProjectSettings({compact,project,api,appearance,hostId='',device
         }
       }
       if(extensionsDirty&&extensions){
-        await api('saveCardExtensions',{id:project.id,hostId,entries:extensions.map(({id,enabled})=>({id,enabled}))});
+        const rows=legacyProgress.current?[...extensions,legacyProgress.current]:extensions;
+        await api('saveCardExtensions',{id:project.id,hostId,entries:rows.map(({id,enabled,zone})=>({id,enabled,zone}))});
         setExtensionsDirty(false);
       }
       await onSaved?.();setSaved(true);

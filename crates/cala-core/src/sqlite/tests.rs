@@ -8,43 +8,6 @@ fn task(db: &Db, project: &str) -> String {
         .id
 }
 #[test]
-fn old_card_pin_survives_upgrade_and_reopen() {
-    let temp = tempfile::tempdir().unwrap();
-    let path = temp.path().join("db");
-    let db = Db::open(&path, temp.path()).unwrap();
-    let id = db.topics().topic("inspiration", "pins").unwrap().id;
-    {
-        let conn = db.0.lock().unwrap();
-        conn.execute_batch("DROP TABLE card_extension_pins;
-            CREATE TABLE card_extension_pins(topic TEXT PRIMARY KEY REFERENCES topics(id) ON DELETE CASCADE, item TEXT NOT NULL)").unwrap();
-        conn.execute("INSERT INTO card_extension_pins VALUES(?, 'device')", [&id])
-            .unwrap();
-    }
-    drop(db);
-    let db = Db::open(&path, temp.path()).unwrap();
-    let pins = |db: &Db| -> (String, Option<String>) {
-        db.0.lock()
-            .unwrap()
-            .query_row(
-                "SELECT item,second_item FROM card_extension_pins WHERE topic=?",
-                [&id],
-                |r| Ok((r.get(0)?, r.get(1)?)),
-            )
-            .unwrap()
-    };
-    assert_eq!(pins(&db), ("device".into(), None));
-    db.0.lock()
-        .unwrap()
-        .execute("UPDATE card_extension_pins SET second_item='timing'", [])
-        .unwrap();
-    drop(db);
-    assert_eq!(
-        pins(&Db::open(&path, temp.path()).unwrap()),
-        ("device".into(), Some("timing".into()))
-    );
-}
-
-#[test]
 fn hierarchy_and_recovery_preserve_session() {
     let temp = tempfile::tempdir().unwrap();
     let path = temp.path().join("db");

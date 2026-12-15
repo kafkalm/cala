@@ -6,6 +6,8 @@ import {
   defaultExtensions,
   cardItems,
   moveSetting,
+  settingZone,
+  type ExtensionSetting,
   alarming,
   type ExtensionItem,
 } from '../src/features/topics/cardExtensionModel.ts';
@@ -18,7 +20,7 @@ const device = row('device'),
   pr = row('sources', 'pr'),
   issue = row('sources', 'issue');
 const sources = { items: [pr, issue], total: 21, alerts: 0 };
-test('GitHub is searchable as Sources and enriches one localized, pinnable link', () => {
+test('GitHub is searchable as Sources and enriches one localized link', () => {
   const locale = currentLocale();
   try {
     selectLocale('zh-CN');
@@ -30,65 +32,92 @@ test('GitHub is searchable as Sources and enriches one localized, pinnable link'
       { ...pr, provider: 'sources', text: 'Merged' },
       { ...issue, provider: 'other', text: 'Open' },
     ];
-    const result = cardItems(['sources'], [], { items, total: 2, alerts: 0 }, [pr.id]);
-    assert.equal(result.first?.text, '已合并');
-    assert.equal(result.items[1].text, 'Open');
+    const result = cardItems(['sources'], [], { items, total: 2, alerts: 0 });
+    assert.equal(result.below_title.visible[0]?.text, '已合并');
+    assert.equal(result.below_title.items[1].text, 'Open');
     assert.equal(items[0].text, 'Merged');
-    assert.equal(result.total, 2);
-    assert.equal(result.second, undefined);
+    assert.equal(result.below_title.total, 2);
+    assert.equal(result.below_title.visible.length, 1);
   } finally {
     selectLocale(locale);
   }
 });
-test('empty and disabled providers take no slots; stable pin precedes project order', () => {
-  const order = ['sources', 'git', 'device'];
-  assert.equal(cardItems([], []).total, 0);
-  assert.equal(cardItems(['git'], [device]).first, undefined);
-  assert.equal(cardItems(order, [device]).first, device);
-  const pin = cardItems(order, [device, git], sources, ['device']);
-  assert.equal(pin.first, device);
-  assert.equal(pin.second, pr);
-  assert.equal(pin.total, 23);
-  assert.deepEqual(pin.items, [pr, issue, git, device]);
-  assert.equal(cardItems(order, [device, git], sources, ['missing']).first, pr);
+test('the catalog excludes progress and empty zones disappear', () => {
+  assert.deepEqual(defaultExtensions, ['sources', 'git', 'device', 'timing', 'usage', 'agent']);
+  assert.equal(cardItems([], []).below_title.total, 0);
+  const result = cardItems(['device'], [git, device]);
+  assert.deepEqual(result.below_title.visible, []);
+  assert.deepEqual(result.footer.visible, [device]);
+  assert.equal(result.footer.total, 1);
+  assert.equal(result.footer.wide.count, 0);
 });
-test('a hidden source can be pinned without exposing all sources in a snapshot', () => {
-  const last = row('sources', '21');
-  const pinned = cardItems(['sources'], [], { ...sources, items: [pr, issue, last] }, ['21']);
-  assert.equal(pinned.first, last);
-  assert.equal(pinned.total, 21);
-  assert.equal(pinned.second, undefined);
+test('only the project order and zones determine the summary and detail order', () => {
+  const order = ['git', 'sources', 'timing', 'device'];
+  const result = cardItems(order, [device, git, row('timing')], sources);
+  assert.deepEqual(result.below_title.visible, [git, pr]);
+  assert.deepEqual(result.footer.visible, [row('timing'), device]);
+  assert.deepEqual(result.below_title.items, [git, pr, issue]);
+  assert.equal(result.below_title.total, 22);
+  assert.equal(result.below_title.wide.count, 20);
+  assert.equal(result.below_title.narrow.count, 21);
 });
-test('two pins respect selection order and do not rearrange the detail list', () => {
-  const order = ['sources', 'git', 'device'];
-  const both = cardItems(order, [device, git], sources, ['device', 'git']);
-  assert.equal(both.first, device);
-  assert.equal(both.second, git);
-  assert.deepEqual(both.items, [pr, issue, git, device]);
-  assert.deepEqual(cardItems(order, [git], sources, ['device', 'git']).pinned, [git]);
-  assert.equal(cardItems(order, [git], sources, ['git']).second, pr);
-  const twoSources = cardItems(order, [device], sources, [issue.id, pr.id]);
-  assert.equal(twoSources.first, issue);
-  assert.equal(twoSources.second, pr);
-  assert.equal(twoSources.total, 22);
+test('each zone counts its own hidden items and alerts', () => {
+  const ci = row('ci');
+  const usage = { ...row('usage'), tone: 'danger' };
+  const result = cardItems(
+    ['sources', 'git', 'device', 'timing', 'usage', 'agent', 'ci'],
+    [pr, git, device, row('timing'), usage, row('agent'), ci],
+  );
+  assert.deepEqual(result.below_title.visible, [pr, git]);
+  assert.deepEqual(result.footer.visible, [device, row('timing'), usage]);
+  assert.deepEqual(result.below_title.wide, { count: 1, alert: false });
+  assert.deepEqual(result.below_title.narrow, { count: 2, alert: false });
+  assert.deepEqual(result.footer.wide, { count: 1, alert: false });
+  assert.deepEqual(result.footer.narrow, { count: 2, alert: true });
+  assert.equal(alarming({ ...usage, error: 'temporary' }), false);
 });
-test('prefer distinct providers, then a second result from the same provider', () => {
+test('off-card results follow project placement even when split across zones', () => {
+  const extra = {
+    items: [pr, issue, row('ci', 'job')],
+    total: 28,
+    alerts: 3,
+    by_extension: { sources: { total: 21, alerts: 3 }, ci: { total: 7, alerts: 0 } },
+  };
+  const result = cardItems(['sources', 'ci', 'device'], [device], extra, { sources: 'footer' });
+  assert.deepEqual(result.below_title.wide, { count: 6, alert: false });
+  assert.deepEqual(result.footer.wide, { count: 20, alert: true });
+  assert.equal(result.footer.total, 22);
+  assert.equal(result.below_title.total, 7);
+});
+test('prefer distinct extensions and fill remaining footer slots from the same provider', () => {
   const tests = row('ci', 'tests'),
-    coverage = row('ci', 'coverage');
-  const ci = { items: [tests, coverage], total: 2, alerts: 0 };
-  assert.equal(cardItems(['ci', 'device'], [device], ci).second, device);
-  assert.equal(cardItems(['ci'], [], ci).second, coverage);
-  assert.equal(alarming({ ...tests, tone: 'danger', error: 'temporary' }), false);
-  assert.equal(alarming({ ...tests, tone: 'danger' }), true);
+    coverage = row('ci', 'coverage'),
+    build = row('ci', 'build');
+  const ci = { items: [tests, coverage, build], total: 3, alerts: 0 };
+  const positions = { ci: 'footer' } as const;
+  assert.deepEqual(cardItems(['ci', 'device'], [device], ci, positions).footer.visible, [tests, device, coverage]);
+  assert.deepEqual(cardItems(['ci'], [], ci, positions).footer.visible, [tests, coverage, build]);
+  assert.deepEqual(cardItems(['ci'], [], ci).below_title.visible, [tests, coverage]);
 });
-test('reordering preserves disabled entries and does not mutate the saved list', () => {
-  const before = [
+test('moving across zones preserves disabled entries and restores the declared default on return', () => {
+  const before: ExtensionSetting[] = [
+    { id: 'sources', enabled: true },
+    { id: 'test.provider', enabled: true, input: 'source' },
     { id: 'git', enabled: false },
+    { id: 'budget', enabled: true, default_zone: 'footer' },
     { id: 'device', enabled: true },
-    { id: 'usage', enabled: true },
   ];
-  assert.deepEqual(moveSetting(before, 2, 0), [before[2], before[0], before[1]]);
-  assert.equal(before[0].id, 'git');
+  const moved = moveSetting(before, 'budget', 'below_title', 0);
+  assert.equal(moved[0].id, 'budget');
+  assert.equal(settingZone(moved[0]), 'below_title');
+  assert.equal(settingZone(before[3]), 'footer');
+  assert.equal(moved[3].enabled, false);
+  assert.equal(moveSetting(before, 'test.provider', 'footer', 0), before);
+  const back = moveSetting(moved, 'budget', 'footer', 1);
+  assert.equal(back.at(-1)?.zone, undefined);
+  assert.equal(settingZone(back.at(-1)!), 'footer');
+  const empty = moveSetting([{ id: 'git', enabled: true }], 'git', 'footer', 0);
+  assert.equal(empty[0].zone, 'footer');
 });
 
 test('catalog groups are alphabetic without reordering the project, including localized names', () => {
@@ -103,7 +132,7 @@ test('catalog groups are alphabetic without reordering the project, including lo
     const groups = browseExtensions(rows, '', 'all', 'all');
     assert.deepEqual(
       groups.builtin.map((r) => r.id),
-      ['agent', 'git', 'usage', 'sources', 'timing', 'progress', 'device'],
+      ['agent', 'git', 'usage', 'sources', 'timing', 'device'],
     );
     assert.deepEqual(
       groups.community.map((r) => r.id),
@@ -112,7 +141,7 @@ test('catalog groups are alphabetic without reordering the project, including lo
     selectLocale('en');
     assert.deepEqual(
       browseExtensions(rows, '', 'all', 'all').builtin.map((r) => r.id),
-      ['agent', 'timing', 'device', 'git', 'progress', 'sources', 'usage'],
+      ['agent', 'timing', 'device', 'git', 'sources', 'usage'],
     );
     assert.deepEqual(
       rows.map((r) => r.id),

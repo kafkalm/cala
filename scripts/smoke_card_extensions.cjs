@@ -54,6 +54,7 @@ function writeExtension(id, manifest, script) {
         author: 'North Labs',
         version: '1.2.0',
         input: 'topic',
+        zone: 'footer',
         fields: ['status'],
         preview: [
           { label: '状态', text: '工作中' },
@@ -121,7 +122,16 @@ function writeExtension(id, manifest, script) {
       title: '更新结算页的深色外观与间距',
       prompt: 'approve',
     });
-    await api('/v1/topics/start', { project_id: project.id, title: '同步设计规范', prompt: 'hello' });
+    const multi = await api('/v1/topics/start', {
+      project_id: project.id,
+      title: '同步设计规范并核对桌面与移动端的字号、间距和深色模式',
+      prompt: '核对深色模式下的间距',
+    });
+    await api('/v1/tasks', { topic_id: multi.topic.id, title: '统一移动端与桌面端的字号和行高', prompt: 'hello' });
+    await api('/v1/topics/' + multi.topic.id + '/sources', {
+      url: 'https://docs.example.org/design',
+      label: '设计规范',
+    });
     for (let i = 1; i <= 21; i++)
       await api('/v1/topics/' + card.id + '/sources', {
         url: 'https://issues.example.org/' + i,
@@ -131,17 +141,15 @@ function writeExtension(id, manifest, script) {
     const target = async () => (await snapshot()).topics.find((i) => i.id === card.id);
     const route = '/v1/projects/' + project.id + '/card-extensions';
     const defaults = await api(route);
-    assert.equal(defaults.filter((p) => p.enabled).length, 7);
+    assert.equal(defaults.filter((p) => p.enabled).length, 6);
+    await api(
+      route,
+      defaults.map(({ id, enabled }) => ({ id, enabled })),
+      'PUT',
+    );
+    assert.ok(!defaults.some(({ id }) => id === 'progress'));
     assert.equal((await target()).card_extensions.total, 21);
-    const pinRoute = '/v1/topics/' + card.id + '/card-extensions/pin';
-    await api(pinRoute, { item_id: 'device' }, 'PUT');
-    assert.deepEqual((await target()).extension_pins, ['device']);
-    for (const item_ids of [['device', 'device'], ['device', 'git', 'usage']]) {
-      await assert.rejects(api(pinRoute, { item_ids }, 'PUT'), /two distinct/);
-    }
-    assert.deepEqual((await target()).extension_pins, ['device']);
-    await api(pinRoute, { item_id: null }, 'PUT');
-    assert.equal((await target()).extension_pins, undefined);
+    assert.ok(!(await snapshot()).projects.find((p) => p.id === project.id).card_extensions.includes('progress'));
     app = await _electron.launch({
       executablePath: require('../desktop/node_modules/electron'),
       args: [path.join(root, 'desktop'), '--user-data-dir=' + profile],
@@ -152,16 +160,21 @@ function writeExtension(id, manifest, script) {
     win.on('pageerror', (e) => errors.push(e.message));
     await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setSize(1440, 940));
     await win.evaluate(() => localStorage.setItem('cala.workspace.locale', 'zh-CN'));
+    await win.emulateMedia({ colorScheme: 'light' });
     await win.reload();
     const desktopCard = win.locator('#topic-' + card.id);
-    await desktopCard.locator('.extension-expand').waitFor();
+    const above = '[data-zone=below_title] .extension-expand';
+    const below = '[data-zone=footer] .extension-expand';
+    await desktopCard.locator(above).waitFor();
+    assert.equal((await target()).card_extensions.by_extension.sources.total, 21);
+    assert.equal(await desktopCard.locator(above + ' .extension-count:visible').innerText(), '+20');
     if (github) {
       const linked = win.locator('#topic-' + other.id);
       const link = linked.locator('a[data-extension=sources]');
       await link.filter({ hasText: 'PR #1 · 已合并' }).waitFor({ timeout: 35000 });
       assert.equal(await link.getAttribute('href'), pull);
       await linked.screenshot({ scale: 'css', path: path.join(dir, 'github.png') });
-      await linked.locator('.extension-expand').click();
+      await linked.locator(above).click();
       const sources = win.locator('.extension-panel .extension-entry[data-extension=sources]');
       await sources.filter({ hasText: '已关闭' }).waitFor();
       assert.equal(await sources.count(), 2);
@@ -173,8 +186,76 @@ function writeExtension(id, manifest, script) {
       console.log('PASS · live GitHub PR and Issue on two original source links');
     }
     await until(async () => (await snapshot()).requests.length === 1);
+    const multiCard = win.locator('#topic-' + multi.topic.id);
+    await multiCard.locator('.card-task-progress').filter({ hasText: '1/2' }).waitFor();
+    await multiCard.locator('[data-zone=footer]').waitFor();
+    assert.equal(await multiCard.locator('.card-extension-row').count(), 2);
+    assert.equal(await multiCard.locator('.extension-expand').count(), 2);
+    assert.equal(await multiCard.locator('[data-extension=progress]').count(), 0);
+    assert.equal(await desktopCard.locator('.card-task-progress').count(), 0);
     await delay(320);
+    await multiCard.screenshot({ scale: 'css', path: path.join(dir, 'zones.png') });
     await win.screenshot({ scale: 'css', path: path.join(dir, 'builtins.png') });
+    const checkFolded = async (page, topic, original, alternate) => {
+      await page.emulateMedia({ colorScheme: alternate, reducedMotion: 'reduce' });
+      await delay(300);
+      await topic.screenshot({ scale: 'css', path: path.join(dir, 'zones-' + alternate + '.png') });
+      const heading = topic.locator('.execution-heading');
+      await heading.click();
+      assert.equal(await topic.locator('.card-extension-row:visible').count(), 0);
+      assert.equal(await heading.locator('.card-task-progress:visible').count(), 1);
+      await topic.screenshot({ scale: 'css', path: path.join(dir, 'folded-' + alternate + '.png') });
+      await heading.click();
+      assert.equal(await topic.locator('.card-extension-row:visible').count(), 2);
+      await page.emulateMedia({ colorScheme: original, reducedMotion: 'no-preference' });
+    };
+    await checkFolded(win, multiCard, 'light', 'dark');
+    const checkSourceMenu = async (page, topic) => {
+      await topic.locator('.topic-more').click();
+      await page.getByRole('menuitem', { name: '关联来源', exact: true }).click();
+      const dialog = page.locator('.topic-sources-dialog');
+      await dialog.locator('.topic-source-entry').first().waitFor();
+      await dialog.locator('.topic-sources-close').click();
+      await dialog.waitFor({ state: 'hidden' });
+    };
+    await checkSourceMenu(win, multiCard);
+    const checkInline = async (page, topic, suffix) => {
+      const top = topic.locator('[data-zone=below_title] .extension-panel');
+      const bottom = topic.locator('[data-zone=footer] .extension-panel');
+      const sessions = topic.locator('.session-tree').first();
+      const offset = () =>
+        sessions.evaluate(
+          (el) => el.getBoundingClientRect().top - el.closest('article').getBoundingClientRect().top,
+        );
+      const initialOffset = await offset();
+      await topic.locator(above).click();
+      await top.locator('[data-extension=sources]').waitFor();
+      await delay(270);
+      assert.ok((await offset()) > initialOffset);
+      assert.equal(await top.locator('[data-extension=timing]').count(), 0);
+      assert.equal(await top.getByRole('button', { name: '关联来源' }).count(), 0);
+      assert.equal(await page.locator('[role=dialog]:visible,.topic-sources-popup:visible').count(), 0);
+      await topic.screenshot({ scale: 'css', path: path.join(dir, 'inline-title' + suffix + '.png') });
+      await topic.locator(below).click();
+      await bottom.locator('[data-extension=timing]').waitFor();
+      assert.equal(await bottom.locator('[data-extension=sources]').count(), 0);
+      assert.equal(await topic.locator('.extension-panel:visible').count(), 2);
+      await delay(270);
+      await topic.screenshot({ scale: 'css', path: path.join(dir, 'details' + suffix + '.png') });
+      await topic.locator(above).click();
+      await top.waitFor({ state: 'hidden' });
+      assert.equal(await bottom.isVisible(), true);
+      await topic.screenshot({ scale: 'css', path: path.join(dir, 'inline-footer' + suffix + '.png') });
+      await topic.locator(below).press('Escape');
+      await bottom.waitFor({ state: 'hidden' });
+      assert.equal(await topic.locator(below).getAttribute('aria-expanded'), 'false');
+      assert.equal(await topic.locator(below).evaluate((el) => el === document.activeElement), true);
+      for (const key of ['Enter', 'Space', 'Enter']) await topic.locator(below).press(key);
+      await bottom.locator('[data-extension=timing]').waitFor();
+      await topic.locator(below).click();
+      await bottom.waitFor({ state: 'hidden' });
+    };
+    await checkInline(win, multiCard, '');
     await desktopCard.locator('button.card-extension-item').first().click();
     const device = win.locator('.extension-panel [data-extension=device]');
     await device.waitFor();
@@ -228,7 +309,15 @@ function writeExtension(id, manifest, script) {
       );
     }
     const prefs = await api(route);
-    assert.equal(prefs.length, 9);
+    assert.equal(prefs.length, 8);
+    await assert.rejects(
+      api(
+        route,
+        prefs.map((row) => (row.input === 'source' ? { ...row, zone: 'footer' } : row)),
+        'PUT',
+      ),
+      /no independent placement/,
+    );
     assert.equal(
       await settings.getByRole('switch', { name: '执行设备', exact: true }).getAttribute('aria-checked'),
       'false',
@@ -254,7 +343,6 @@ function writeExtension(id, manifest, script) {
       'Token 用量',
       '关联来源',
       '耗时',
-      '会话进度',
       '执行设备',
       '工单编号',
       '执行报告',
@@ -293,10 +381,14 @@ function writeExtension(id, manifest, script) {
     await option('未启用').click();
     await win.keyboard.press('Escape');
     await order.click();
-    assert.equal(await settings.locator('.extension-grip').count(), 9);
+    assert.equal(await settings.locator('.extension-grip').count(), 7);
     await win.locator('.extension-heading').evaluate((el) => el.scrollIntoView({ block: 'start' }));
     await delay(200);
     const grip = (name) => settings.getByRole('button', { name: '调整 ' + name + ' 的顺序' });
+    assert.equal(await settings.locator('[data-id="test.report"]').getAttribute('data-drop'), 'footer');
+    assert.equal(await settings.locator('[data-id=progress]').count(), 0);
+    assert.equal(await settings.locator('[data-id="test.source"] .extension-grip').count(), 0);
+    await grip('执行报告').scrollIntoViewIfNeeded();
     const start = await grip('执行报告').boundingBox(),
       end = await grip('关联来源').boundingBox();
     await win.mouse.move(start.x + 10, start.y + 10);
@@ -304,7 +396,16 @@ function writeExtension(id, manifest, script) {
     await win.mouse.move(end.x + 10, end.y + 10, { steps: 15 });
     await win.mouse.up();
     await delay(220);
-    assert.match(await settings.locator('.extension-setting').first().innerText(), /执行报告/);
+    assert.match(
+      await settings.locator('.extension-setting[data-drop=below_title]').first().innerText(),
+      /执行报告/,
+    );
+    assert.equal(await combined.locator('[data-zone=below_title] [data-extension="test.report"]').count(), 1);
+    await grip('Git 合入状态').press('ArrowDown');
+    assert.equal(await settings.locator('[data-id=git]').getAttribute('data-drop'), 'footer');
+    await grip('Git 合入状态').press('ArrowUp');
+    assert.equal(await settings.locator('[data-id=git]').getAttribute('data-drop'), 'below_title');
+    await win.screenshot({ scale: 'css', path: path.join(dir, 'reorder.png') });
     assert.match(await win.locator('.extension-preview-card .card-extension-item').first().innerText(), /工作中/);
     assert.ok(!fs.existsSync(path.join(dir, 'test.report/reads')));
     await win.locator('.extension-heading').evaluate((el) => el.scrollIntoView({ block: 'start' }));
@@ -345,45 +446,42 @@ function writeExtension(id, manifest, script) {
       for (const target of batch) assert.deepEqual(Object.keys(target).sort(), ['id', 'status']);
     }
     const saved = await api(route);
+    assert.equal(saved.find((p) => p.id === 'test.report').zone, 'below_title');
+    assert.equal(
+      (await snapshot()).projects.find((p) => p.id === project.id).card_extension_zones['test.report'],
+      'below_title',
+    );
     const before = reads().length;
+    const useDefault = saved.map(({ id, enabled }) => ({ id, enabled }));
+    await api(route, useDefault, 'PUT');
+    assert.equal(
+      (await snapshot()).projects.find((p) => p.id === project.id).card_extension_zones['test.report'],
+      'footer',
+    );
     await api(route, [...saved].reverse(), 'PUT');
     assert.equal((await target()).card_extensions.total, 23);
     await api(route, saved, 'PUT');
     assert.equal((await target()).card_extensions.total, 23);
     assert.equal(reads().length, before);
-    await desktopCard.locator('.extension-expand').click();
+    await desktopCard.locator(above).click();
     const panel = win.locator('.extension-panel');
     await panel.locator('input').fill('执行报告');
     await until(async () => (await panel.locator('.extension-entry').count()) === 2);
     await panel.locator('input').fill('CAL-21');
-    await panel.locator('.extension-pin').click();
-    await panel.locator('.extension-pin[aria-pressed=true]').waitFor();
-    const firstPin = (await target()).extension_pin;
-    assert.ok(firstPin);
-    await panel.locator('input').fill('CAL-20');
-    await panel.locator('.extension-pin').press('Space');
-    await panel.locator('.extension-pin-count[data-full=true]').waitFor();
-    const pins = (await target()).extension_pins;
-    assert.equal(pins.length, 2);
-    assert.equal(pins[0], firstPin);
-    await panel.locator('input').fill('CAL-2');
-    const row = (n) => panel.locator('.extension-entry').filter({ hasText: new RegExp('CAL-' + n + '\\b') });
-    await row(21).locator('[aria-pressed=true]').waitFor();
-    await row(20).locator('[aria-pressed=true]').waitFor();
-    await row(2).locator('[aria-disabled=true]').waitFor();
-    await row(2).locator('button').press('Enter');
-    assert.deepEqual((await target()).extension_pins, pins);
-    await delay(230);
-    await panel.screenshot({ scale: 'css', path: path.join(dir, 'pin-two.png') });
-    await win.keyboard.press('Escape');
-    await until(async () =>
-      (await desktopCard.locator('.card-extension-item').first().innerText()).includes('CAL-21'),
+    await panel.locator('.extension-entry').filter({ hasText: 'CAL-21' }).waitFor();
+    await panel.locator('input').fill('no such ticket');
+    await panel.locator('.topic-source-empty').waitFor();
+    assert.equal(
+      await panel
+        .locator('.extension-pin, .extension-pin-count, [data-extension=progress], [role=switch]')
+        .count(),
+      0,
     );
-    await delay(240);
-    assert.match(await desktopCard.locator('.card-extension-item').nth(1).innerText(), /CAL-20/);
+    await win.keyboard.press('Escape');
+    await panel.waitFor({ state: 'hidden' });
+    assert.match(await desktopCard.locator('.card-extension-item').first().innerText(), /状态/);
     await win.screenshot({ scale: 'css', path: path.join(dir, 'desktop.png') });
-    assert.equal((await snapshot()).topics.find((i) => i.id === other.id).extension_pin, undefined);
-    await desktopCard.locator('.extension-expand').click();
+    await desktopCard.locator(above).click();
     await panel.locator('.extension-entry').first().waitFor();
     await delay(250);
     await win.screenshot({ scale: 'css', path: path.join(dir, 'expanded.png') });
@@ -392,12 +490,16 @@ function writeExtension(id, manifest, script) {
       executablePath: '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
       headless: true,
     });
-    phone = await browser.newPage({ viewport: { width: 390, height: 844 }, locale: 'zh-CN', hasTouch: true });
+    phone = await browser.newPage({
+      viewport: { width: 390, height: 844 },
+      locale: 'zh-CN',
+      hasTouch: true,
+      colorScheme: 'dark',
+    });
     phone.setDefaultTimeout(9000);
     phone.on('pageerror', (e) => errors.push(e.message));
     await phone.addInitScript(() => {
       localStorage.setItem('cala.workspace.locale', 'zh-CN');
-      localStorage.setItem('cala.workspace.theme', 'dark');
     });
     const invite = await api('/v1/pairing/invites', { local_url: base });
     await phone.goto(base + '/mobile');
@@ -406,46 +508,71 @@ function writeExtension(id, manifest, script) {
     await phone.getByRole('button', { name: '看板', exact: true }).first().click();
     const mobileCard = phone.locator('#topic-' + card.id);
     await phone.locator('.mobile-stages [data-stage=EXECUTING]').click();
-    await mobileCard.locator('.extension-expand').waitFor();
+    await mobileCard.locator(above).waitFor();
     await delay(320);
-    assert.match(await mobileCard.locator('.card-extension-item').first().innerText(), /CAL-21/);
+    assert.match(await mobileCard.locator('.card-extension-item').first().innerText(), /状态/);
     assert.equal(await mobileCard.locator('.card-extension-item:visible').count(), 1);
     assert.equal(await mobileCard.locator('.extension-count:visible').innerText(), '+22');
     await phone.screenshot({ path: path.join(dir, 'mobile.png') });
+    const narrow = phone.locator('#topic-' + multi.topic.id);
+    assert.equal(await narrow.locator('.card-task-progress').count(), 1);
+    assert.equal(await narrow.locator('[data-zone=below_title] .card-extension-item:visible').count(), 1);
+    assert.equal(await narrow.locator('[data-zone=footer] .card-extension-item:visible').count(), 2);
+    assert.equal(await narrow.locator('.extension-expand').count(), 2);
+    await narrow.screenshot({ path: path.join(dir, 'zones-mobile.png') });
+    await checkFolded(phone, narrow, 'dark', 'light');
+    await checkSourceMenu(phone, mobileCard);
+    await checkInline(phone, narrow, '-mobile');
+    await phone.emulateMedia({ reducedMotion: 'reduce', colorScheme: 'dark' });
     let readsDuringPoll = 0;
+    let failFirst = true;
     await phone.route('**/topics/' + card.id + '/card-extensions*', async (request) => {
       if (request.request().method() === 'GET') {
+        if (failFirst) {
+          failFirst = false;
+          await request.abort('failed');
+          return;
+        }
         readsDuringPoll++;
         await delay(4000); // Let another real board snapshot arrive before the response.
       }
       await request.continue();
     });
-    await mobileCard.locator('.extension-expand').tap();
+    await mobileCard.locator(above).tap();
     const sheet = phone.locator('.extension-panel');
     await sheet.locator('.extension-entry').first().waitFor();
-    await delay(240);
-    await phone.screenshot({ path: path.join(dir, 'mobile-panel.png') });
+    await sheet.locator('[role=alert]').waitFor();
     await sheet.locator('input').fill('CAL-19');
+    await sheet.locator('[role=alert] button').tap();
+    await sheet.locator('.extension-loading').waitFor();
+    await mobileCard.screenshot({ path: path.join(dir, 'mobile-loading.png') });
+    assert.equal(await sheet.getByRole('button', { name: '关联来源' }).count(), 0);
+    await delay(240);
+    await sheet.locator('.extension-loading').waitFor({ state: 'hidden' });
+    assert.equal(await sheet.locator('input').inputValue(), 'CAL-19');
     await sheet.locator('.extension-entry').filter({ hasText: 'CAL-19' }).waitFor();
+    await sheet.locator('input').fill('');
+    await sheet.locator('.extension-list').evaluate((el) => (el.scrollTop = el.scrollHeight));
+    await sheet.locator('.extension-entry').filter({ hasText: 'CAL-21' }).waitFor();
+    await sheet.locator('.extension-list').evaluate((el) => (el.scrollTop = 0));
+    await mobileCard.screenshot({ path: path.join(dir, 'mobile-panel.png') });
     assert.equal(readsDuringPoll, 1);
     await sheet.locator('input').fill('CAL-2');
-    await sheet.locator('.extension-pin-count[data-full=true]').waitFor();
-    assert.equal(await sheet.locator('.extension-pin[aria-pressed=true]').count(), 2);
-    assert.equal(await sheet.locator('input').evaluate(el => getComputedStyle(el).outlineStyle), 'none');
-    assert.notEqual(await sheet.locator('.extension-search').evaluate(el => getComputedStyle(el).boxShadow), 'none');
-    await sheet.screenshot({ scale: 'css', path: path.join(dir, 'pin-mobile.png') });
-    await sheet.locator('input').fill('CAL-21');
-    await sheet.locator('.extension-pin').tap();
-    await sheet.locator('.extension-pin[aria-pressed=false]').waitFor();
-    assert.deepEqual((await target()).extension_pins, [pins[1]]);
-    await until(async () => (await desktopCard.locator('.card-extension-item').first().innerText()).includes('CAL-20'));
-    await sheet.locator('input').fill('CAL-20');
-    await sheet.locator('.extension-pin').tap();
-    await until(async () => !(await target()).extension_pin);
+    assert.equal(
+      await sheet
+        .locator('.extension-pin, .extension-pin-count, [data-extension=progress], [role=switch]')
+        .count(),
+      0,
+    );
+    assert.equal(await sheet.locator('input').evaluate((el) => getComputedStyle(el).outlineStyle), 'none');
+    assert.notEqual(
+      await sheet.locator('.extension-search').evaluate((el) => getComputedStyle(el).boxShadow),
+      'none',
+    );
     await phone.keyboard.press('Escape');
     if (github) {
       await sheet.waitFor({ state: 'hidden' });
-      await phone.locator('#topic-' + other.id + ' .extension-expand').tap();
+      await phone.locator('#topic-' + other.id + ' ' + above).tap();
       const sources = sheet.locator('.extension-entry[data-extension=sources]');
       await sources.filter({ hasText: '已合并' }).waitFor();
       await sources.filter({ hasText: '已关闭' }).waitFor();
@@ -461,8 +588,10 @@ function writeExtension(id, manifest, script) {
     await delay(260);
     await phone.screenshot({ path: path.join(dir, 'mobile-settings.png') });
     assert.equal(await phone.locator('.extension-heading button,.extension-tools').count(), 0);
-    assert.equal(await phone.locator('.extension-grip').count(), 9);
-    assert.equal(await phone.locator('.extension-preview .card-extension-item:visible').count(), 1);
+    assert.equal(await phone.locator('.extension-grip').count(), 7);
+    assert.equal(await phone.locator('.extension-preview .card-extension-item:visible').count(), 3);
+    assert.equal(await phone.locator('[data-id="test.report"]').getAttribute('data-drop'), 'below_title');
+    assert.equal(await phone.locator('[data-id=progress]').count(), 0);
     assert.ok(await phone.getByRole('switch', { name: '执行报告', exact: true }).isDisabled());
     await api(
       route,
@@ -470,6 +599,9 @@ function writeExtension(id, manifest, script) {
       'PUT',
     );
     await until(async () => !(await desktopCard.locator('.card-extension-row').count()));
+    await until(async () => !(await multiCard.locator('.card-extension-row').count()));
+    assert.equal(await multiCard.locator('.card-task-progress:visible').count(), 1);
+    assert.equal(await multiCard.locator('.extension-expand').count(), 0);
     assert.equal((await target()).source_summary.target_count, 21);
     assert.equal((await snapshot()).requests.length, 1);
     // Search the whole catalog before scrolling, then reveal a second batch.
@@ -501,7 +633,7 @@ function writeExtension(id, manifest, script) {
     await win.screenshot({ scale: 'css', path: path.join(dir, 'search-dark.png') });
     assert.deepEqual(errors, []);
     console.log(
-      'PASS · installation, ZIP, local directory, previews, search, filters, manual order, two providers, 21 sources, ordered pins, mobile unpin, disable, approval preserved',
+      'PASS · installation, ZIP, local directory, previews, search, filters, manual order, independent inline zones, two providers, 21 sources, project-only settings, progress without extensions, approval preserved',
     );
   } catch (e) {
     console.error(errors);

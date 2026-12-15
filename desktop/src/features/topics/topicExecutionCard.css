@@ -25,6 +25,14 @@
   list-style:none;
   cursor:pointer;
 }
+.card-task-progress {display:inline-flex;align-items:center;gap:5px;white-space:nowrap;color:var(--text-secondary);
+  font-size:var(--type-control);line-height:var(--leading-control);font-variant-numeric:tabular-nums}
+.execution-heading>.card-task-progress {position:absolute;top:9px;right:73px;height:28px}
+.card-task-progress+.mobile-topic-project {max-width:calc(100% - 119px)}
+.card-task-progress+.execution-title {padding-right:126px}
+[data-mobile=true] .execution-heading>.card-task-progress {top:2px;right:98px;height:44px}
+[data-mobile=true] .card-task-progress+.mobile-topic-project {max-width:calc(100% - 152px)}
+[data-mobile=true] .execution-heading .card-task-progress+.execution-title {padding-right:155px}
 .execution-heading::-webkit-details-marker {display:none}
 .mobile-topic-project {
   display:flex;align-items:center;width:fit-content;

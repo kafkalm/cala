@@ -3,12 +3,13 @@ import { ChevronDown, Folder } from 'lucide-react';
 import { uiText as t } from '../../i18n';
 import { duration, compactNumber } from '../../i18n/format';
 import { agentNames } from '../topics/AgentPicker';
-import { ExtensionCounts, ItemContent, nativeItems, type CardContext } from '../topics/CardExtensions';
+import { ExtensionRow, nativeItems, type CardContext } from '../topics/CardExtensions';
 import {
   cardItems,
   defaultExtensions,
   extensionName,
   localizeSource,
+  settingZone,
   type ExtensionSetting,
   type ExtensionItem,
 } from '../topics/cardExtensionModel';
@@ -23,7 +24,6 @@ export function examples(project: SettingsProject, rows: ExtensionSetting[]) {
   const text: Record<string, string> = {
     sources: 'PR #284 · ' + t('githubMerged'),
     git: t('gitMerged'),
-    progress: '3 / 5 ' + t('progressDone'),
     device: t('thisMac'),
     timing: duration(720000),
     usage: compactNumber(42800),
@@ -76,19 +76,6 @@ export function examples(project: SettingsProject, rows: ExtensionSetting[]) {
   return map;
 }
 
-export function Sample({ item, topic }: { item?: ExtensionItem; topic?: PreviewContext['topic'] }) {
-  if (!item) return null;
-  return (
-    <span
-      className="card-extension-item"
-      data-tone={item.error ? 'stale' : item.tone}
-      title={item.compact || [item.label, item.text].filter(Boolean).join(' · ')}
-    >
-      <ItemContent item={item} topic={topic} />
-    </span>
-  );
-}
-
 export function ExtensionPreview({
   project,
   rows,
@@ -113,8 +100,8 @@ export function ExtensionPreview({
     }
     return items.get(id) ?? [];
   });
-  const summary = cardItems(order, combined);
-  const { first, second } = summary;
+  const positions = Object.fromEntries(enabled.map((row) => [row.id, settingZone(row)]));
+  const summary = cardItems(order, combined, undefined, positions);
   return (
     <div className="extension-preview">
       <span>{t('extensionPreview')}</span>
@@ -129,15 +116,8 @@ export function ExtensionPreview({
           <ChevronDown size={14} />
           <strong>{topic?.title || t('newTopic')}</strong>
         </div>
-        {first && (
-          <div className="card-extension-row" data-pair={!!second}>
-            <Sample item={first} topic={topic} />
-            <Sample item={second} topic={topic} />
-            <span className="extension-expand">
-              <ExtensionCounts {...summary} />
-            </span>
-          </div>
-        )}
+        <ExtensionRow zone="below_title" summary={summary} topic={topic} />
+        <ExtensionRow zone="footer" summary={summary} topic={topic} />
       </div>
     </div>
   );

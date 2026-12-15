@@ -30,8 +30,8 @@ function SourceQuote({text}:{text:string;}){
  return <><blockquote ref={quote} data-expanded={expanded}>{text}</blockquote>{(overflow||expanded)&&<button className="topic-source-text-action" type="button" aria-expanded={expanded} onClick={()=>setExpanded(v=>!v)}>{expanded?uiText('collapse'):uiText('readMore')}</button>}</>;
 }
 
-function SourcePanel({topic,api,refresh,close}:Props&{close:()=>void}){
- const ref=workspaceRef(topic),canEdit=!mobileHostPage||!ref.hostId;
+export function SourcePanel({topic,api,refresh,close}:Props&{close?:()=>void}){
+ const ref=workspaceRef(topic),canEdit=close&&(!mobileHostPage||!ref.hostId);
  const [target,setTarget]=useState<TopicSource|null>(null),[revision,setRevision]=useState(0),[items,setItems]=useState<TopicSource[]>([]),[counts,setCounts]=useState({targets:0,evidence:0}),[busy,setBusy]=useState(false),[error,setError]=useState(''),[more,setMore]=useState(false),[adding,setAdding]=useState(false),[url,setUrl]=useState(''),[saving,setSaving]=useState(false);
  const [mutationError,setMutationError]=useState('');
  const request=useRef({generation:0,offset:0,loading:false,more:true}),apiRef=useRef(api);apiRef.current=api;
@@ -47,7 +47,7 @@ function SourcePanel({topic,api,refresh,close}:Props&{close:()=>void}){
  },[topic,target?.id,revision]);
  async function mutate(op:string,args:object){setSaving(true);setMutationError('');try{await api(op,{id:ref.id,hostId:ref.hostId,...args});setAdding(false);setUrl('');setTarget(null);setRevision(n=>n+1);await refresh()}catch(e){setMutationError(String(e))}finally{setSaving(false)}}
 
- return <><header className="topic-sources-heading">{target&&<button type="button" onClick={()=>setTarget(null)} aria-label={uiText('backToSources')}><ArrowLeft size={16}/></button>}<h2>{target?uiText('originalFeedback'):uiText('linkedSources')} {!target&&<span>{counts.targets}</span>}</h2>{canEdit&&!target&&<button type="button" onClick={()=>setAdding(v=>!v)} aria-expanded={adding}><Plus size={14}/>{uiText('add')}</button>}<button className="topic-sources-close" type="button" onClick={close} aria-label={uiText('dismissProject')}><X size={16}/></button></header>
+ return <>{(close||target)&&<header className="topic-sources-heading">{target&&<button type="button" onClick={()=>setTarget(null)} aria-label={uiText('backToSources')}><ArrowLeft size={16}/></button>}<h2>{target?uiText('originalFeedback'):uiText('linkedSources')} {!target&&<span>{counts.targets}</span>}</h2>{canEdit&&!target&&<button type="button" onClick={()=>setAdding(v=>!v)} aria-expanded={adding}><Plus size={14}/>{uiText('add')}</button>}{close&&<button className="topic-sources-close" type="button" onClick={close} aria-label={uiText('dismissProject')}><X size={16}/></button>}</header>}
  {adding&&<form className="topic-source-form" onSubmit={e=>{e.preventDefault();void mutate('addTopicSource',{url:url.trim()})}}><label htmlFor="topic-source-url">{uiText('sourceLink')}</label><div><input id="topic-source-url" autoFocus required type="url" value={url} onChange={e=>setUrl(e.target.value)} placeholder="https://…" disabled={saving}/><button type="submit" disabled={saving}>{uiText('add')}</button></div></form>}
  <div className="topic-sources-list" aria-busy={busy} onScroll={e=>{const el=e.currentTarget;if(el.scrollHeight-el.scrollTop-el.clientHeight<100)loadRef.current()}}>
  {items.map(source=><article className="topic-source-entry" key={source.item_id}><SourceIcon kind={source.platform}/><div className="topic-source-content"><div className="topic-source-heading">{http(source.open_url)?<a href={http(source.open_url)} target="_blank" rel="noreferrer" title={source.label}><span>{source.label}</span><ArrowUpRight size={15}/></a>:<strong title={source.label}>{source.label}</strong>}</div>

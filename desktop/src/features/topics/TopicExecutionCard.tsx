@@ -13,7 +13,7 @@ import {nodeKey,orderSessions,raceAttention,sessionTree,type BoardRace,type Sess
 import {workspaceRef} from '../../api/workspaceSnapshot';
 import {Collapsible} from '@base-ui/react/collapsible';
 import type {WorkspaceApi} from './AgentPicker';
-import {ArrowRight,CheckCircle2,ChevronDown,ChevronRight,Circle,CircleDashed,Diamond,Plus,MessageCircleQuestion,ShieldCheck,TriangleAlert,UsersRound} from 'lucide-react';
+import {ListChecks,ArrowRight,CheckCircle2,ChevronDown,ChevronRight,Circle,CircleDashed,Diamond,Plus,MessageCircleQuestion,ShieldCheck,TriangleAlert,UsersRound} from 'lucide-react';
 import type {SessionTask} from '../session/transcript';
 
 export type ExecutionMetrics={
@@ -60,8 +60,9 @@ function SessionList({nodes,branches,render}:{nodes:SessionNode[];branches:Map<s
   </div>;
 }
 
-export function TopicExecutionCard({title,projectHeading,topic,order=defaultExtensions,api,refresh,tasks,activeTask,onTask,onAdd,onAttention,snapshotAt,actions,onSources,workerRace,blockAdd,rounds,expansion}:{expansion:Map<string,boolean>;rounds?:{ordinary:ExecutionTask[];current:BoardRace[];history:BoardRace[]};title:string;projectHeading?:React.ReactNode;topic:Snapshot['topics'][number];order?:string[];api:WorkspaceApi;refresh:()=>Promise<void>;tasks:ExecutionTask[];activeTask:string;onTask:(task:ExecutionTask,trigger:HTMLElement)=>void;onAdd:()=>void;onAttention:(task:ExecutionTask,trigger:HTMLElement)=>void;snapshotAt?:number;actions:React.ReactNode;onSources:()=>void;workerRace?:(t:ExecutionTask)=>React.ReactNode;blockAdd?:boolean}){
+export function TopicExecutionCard({title,projectHeading,topic,order=defaultExtensions,zones,api,refresh,tasks,activeTask,onTask,onAdd,onAttention,snapshotAt,actions,workerRace,blockAdd,rounds,expansion}:{expansion:Map<string,boolean>;rounds?:{ordinary:ExecutionTask[];current:BoardRace[];history:BoardRace[]};title:string;projectHeading?:React.ReactNode;topic:Snapshot['topics'][number];order?:string[];zones?:import('./cardExtensionModel').ZoneMap;api:WorkspaceApi;refresh:()=>Promise<void>;tasks:ExecutionTask[];activeTask:string;onTask:(task:ExecutionTask,trigger:HTMLElement)=>void;onAdd:()=>void;onAttention:(task:ExecutionTask,trigger:HTMLElement)=>void;snapshotAt?:number;actions:React.ReactNode;workerRace?:(t:ExecutionTask)=>React.ReactNode;blockAdd?:boolean}){
   const visible=rounds?[...rounds.ordinary,...rounds.current.flatMap(r=>r.groups.flat())]:tasks;
+  const progress=visible.length>1?visible.filter(task=>task.status==='completed').length+'/'+visible.length:null;
   const single=visible.length===1?visible[0]:undefined;
   const sharedTitle=!rounds&&!single?.orchestrate&&single?.title===title;
   const races=rounds?[...rounds.current,...rounds.history]:[];
@@ -136,13 +137,17 @@ export function TopicExecutionCard({title,projectHeading,topic,order=defaultExte
         const selection=window.getSelection();
         if(event.detail>0&&selection?.type==='Range'&&event.currentTarget.contains(selection.anchorNode))event.preventDefault();
       }}>
+        {progress&&<span className="card-task-progress" title={progress+' '+uiText('progressDone')}>
+          <ListChecks size={14} aria-hidden="true"/>{progress}
+        </span>}
         {projectHeading}
         <span className="execution-title"><ChevronDown size={14}/><strong title={title}>{title}</strong></span>
       </summary>
-      <CardExtensions topic={topic} tasks={visible} order={order} api={api} refresh={refresh} onSources={onSources}/>
-      {large?<SessionList nodes={top} branches={branches} render={node=>renderNode(node)}/>:
-        <div className="session-tree">{top.map(node=>renderNode(node))}</div>}
-      {large&&<SessionDirectory {...{title,topic,tasks,races,onTask,onAttention}}/>}
+      <CardExtensions topic={topic} tasks={visible} order={order} zones={zones} api={api} refresh={refresh}>
+        {large?<SessionList nodes={top} branches={branches} render={node=>renderNode(node)}/>:
+          <div className="session-tree">{top.map(node=>renderNode(node))}</div>}
+        {large&&<SessionDirectory {...{title,topic,tasks,races,onTask,onAttention}}/>}
+      </CardExtensions>
     </details>
   </article>;
 }
