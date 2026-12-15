@@ -212,7 +212,10 @@ pub async fn install(
         )
         .await;
         let status = match result {
-            Ok(()) => json!({"status":"complete","stage":stage,"component":component}),
+            Ok(()) => {
+                host.model_catalogs.invalidate_agent(kind);
+                json!({"status":"complete","stage":stage,"component":component})
+            }
             Err(e) => {
                 json!({"status":"failed","stage":stage,"component":component,"error":e.to_string()})
             }

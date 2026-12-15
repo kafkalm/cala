@@ -79,5 +79,6 @@ pub(super) async fn configure(
 ) -> ApiResult {
     let kind = AgentKind::parse(&id)?;
     install::set_path(kind, &body.path).await?;
+    app.model_catalogs.invalidate_agent(kind);
     Ok(Json(install::detect(&app, kind).await))
 }

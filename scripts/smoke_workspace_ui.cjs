@@ -2,7 +2,8 @@
 const {chromium,_electron,devices}=require('../crates/cala-core/browser/node_modules/playwright-core');
 const {spawn}=require('node:child_process');const fs=require('node:fs');const os=require('node:os');const path=require('node:path');const assert=require('node:assert/strict');
 const root=path.resolve(__dirname,'..'),dir=fs.mkdtempSync(path.join(os.tmpdir(),'cala-real-ui-')),base='http://127.0.0.1:43921',token='cala-real-ui-test-token-0000000000';
-const core=spawn(path.join(root,'target/debug/cala-core'),[],{cwd:root,env:{...process.env,CALA_LISTEN:'127.0.0.1:43921',CALA_DATA_DIR:path.join(dir,'core'),CALA_TOKEN:token,CALA_CODEX_BIN:path.join(root,'scripts/fixtures/codex.py')},stdio:['ignore','ignore','inherit']});
+const catalogLog=path.join(dir,'catalog.log');
+const core=spawn(path.join(root,'target/debug/cala-core'),[],{cwd:root,env:{...process.env,CALA_LISTEN:'127.0.0.1:43921',CALA_DATA_DIR:path.join(dir,'core'),CALA_TOKEN:token,CALA_TEST_CATALOG_LOG:catalogLog,CALA_CODEX_BIN:path.join(root,'scripts/fixtures/codex.py')},stdio:['ignore','ignore','inherit']});
 async function api(route,body,method=body?'POST':'GET'){const r=await fetch(base+route,{method,headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'},body:body?JSON.stringify(body):undefined});const data=await r.json();assert.ok(r.ok,JSON.stringify(data));return data}
 (async()=>{let browser,electron;try{
  for(let i=0;i<100;i++){try{const r=await fetch(base+'/app');if(r.ok)break}catch{}await new Promise(r=>setTimeout(r,100))}
@@ -227,6 +228,8 @@ async function api(route,body,method=body?'POST':'GET'){const r=await fetch(base
  }
  const lead=picker.locator('.agent-model-option').filter({hasText:'fixture-lead'});
  await lead.waitFor();
+ // Earlier task launches also check account availability via the CLI.
+ const discoveries=fs.readFileSync(catalogLog,'utf8');
  await page.keyboard.press('Escape');
  await picker.waitFor({state:'hidden'});
  await modelTrigger.press('Enter');
@@ -241,7 +244,9 @@ async function api(route,body,method=body?'POST':'GET'){const r=await fetch(base
  assert.match(await modelTrigger.innerText(),/fixture-lead.*高.*代我审批/s);
  await picker.locator('.agent-model-option').filter({hasText:'fixture-worker'}).click();
  assert.equal(await approval.getAttribute('aria-pressed'),'true');
- assert.equal(modelReads,1,'Reopening the picker reuses the model list');
+ assert.equal(modelReads,2,'The picker uses the same Core route on each open');
+ await api('/v1/agents/codex/models?provider_id=chatgpt-pool');
+ assert.equal(fs.readFileSync(catalogLog,'utf8'),discoveries,'Reopening and another client reuse the first catalog');
  page.off('request',countModels);
  await page.keyboard.press('Escape');
  await picker.waitFor({state:'hidden'});

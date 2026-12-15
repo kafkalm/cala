@@ -65,6 +65,7 @@ pub async fn load() -> Result<(Arc<App>, std::fs::File)> {
         browsers: Default::default(),
         data,
         token,
+        model_catalogs: Default::default(),
         provider_usage: Default::default(),
         agent_installs: Default::default(),
         subscription_logins: Default::default(),

@@ -329,45 +329,7 @@ pub(super) async fn models(
         .provider_id
         .unwrap_or_else(|| format!("native-{name}"));
     crate::model_providers::validate(&app.db.0.lock().unwrap(), &id, &name)?;
-    if let Some(s) = crate::subscriptions::pool(&id) {
-        let catalog = crate::agents::accounts::first_available(&app, s.id, None, None)
-            .await?
-            .1;
-        return Ok(Json(catalog));
-    }
-    if !crate::model_providers::native(&id) {
-        let service = crate::model_providers::Service::load(&app, &id, provider)?;
-        return Ok(Json(
-            service
-                .models(provider, &app.data, &id)
-                .await
-                .map_err(|e| ApiError(StatusCode::BAD_GATEWAY, e.to_string()))?,
-        ));
-    }
-    let env = if let Some((source, account)) = crate::subscriptions::pinned(&id) {
-        (source.env)(&app, account)
-    } else {
-        Vec::new()
-    };
-    let catalog = tokio::time::timeout(
-        std::time::Duration::from_secs(10),
-        crate::agents::models::list_with_env(provider, &app.data, &env, false),
-    )
-    .await;
-    let catalog = catalog
-        .map_err(|_| {
-            ApiError(
-                StatusCode::GATEWAY_TIMEOUT,
-                "Model discovery timed out".into(),
-            )
-        })?
-        .map_err(|e| {
-            ApiError(
-                StatusCode::SERVICE_UNAVAILABLE,
-                format!("Model discovery unavailable: {e}"),
-            )
-        })?;
-    Ok(Json(catalog))
+    app.model_catalogs.get(&app, provider, id).await
 }
 
 pub(super) async fn validate_effort(

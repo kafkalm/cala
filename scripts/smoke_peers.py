@@ -58,6 +58,8 @@ class Core:
 
 def exercise(tmp, stack):
     book, mini = Core(tmp, 'book'), Core(tmp, 'mini')
+    log = tmp/'remote-catalog.log'
+    mini.env['CALA_TEST_CATALOG_LOG'] = str(log)
     for core in (book, mini):
         # Native subscription discovery stays inside the temporary fixture environment.
         core.env.update(CALA_AGY_BIN=str(tmp/'missing-agy'), CALA_CLAUDE_BIN=str(tmp/'missing-claude'),
@@ -202,8 +204,11 @@ def exercise(tmp, stack):
     assert usage['host_id'] == peer['host_id']
     assert {row['id'] for row in usage['providers']} >= {'native-codex','native-claude'}
     assert all('quota' in row and 'usage' not in row for row in usage['providers'] if row['kind']=='subscription')
+    before = log.read_text() if log.exists() else ''
     models = book.request(prefix+'/agents/codex/models')
     assert models['status']=='available' and models['models']
+    assert mini.request('/v1/agents/codex/models?provider_id=native-codex') == models
+    assert log.read_text() == before + 'model/list\n', 'Remote and direct requests share discovery on Mini'
     entry = book.request(prefix+'/topics/'+topic['id']+'/run', {}, str(uuid.uuid4()))
     assert entry['topic_id']==topic['id']
     assert entry['id']==book.request(prefix+'/topics/'+topic['id']+'/run', {}, str(uuid.uuid4()))['id']

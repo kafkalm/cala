@@ -42,6 +42,7 @@ pub struct App {
     slack: connectors::slack::Worker,
     feishu: connectors::feishu::Worker,
     data: PathBuf,
+    model_catalogs: api::ModelCatalogs,
     provider_usage: std::sync::Mutex<api::UsageCache>,
     agent_installs: std::sync::Mutex<std::collections::HashMap<String, serde_json::Value>>,
     subscription_logins: std::sync::Mutex<std::collections::HashMap<String, tokio::process::Child>>,

@@ -1,6 +1,4 @@
 import {uiText} from '../../i18n';
-import {mobileStorageScope} from '../../api/mobileHost';
-import {pickerModels,pickerProviders,type PickerCache,type ProviderOption} from '../../api/pickerCache';
 import {workspaceError} from '../../api/workspace';
 import {ChoicePicker} from '../../ui/ChoicePicker';
 import {Menu} from '@base-ui/react/menu';
@@ -64,19 +62,20 @@ export function AgentIcon({agent,size=20}:{agent:string;size?:number}){
   return <svg aria-hidden="true" width={size} height={size} viewBox="0 0 240 300"><path d="M180 240H60V120H180V240Z" fill="#77717d"/><path d="M180 60H60V240H180V60ZM240 300H0V0H240V300Z" fill="currentColor"/></svg>;
 }
 export function PermissionIcon({mode}:{mode?:string}){return mode==='approve_for_me'?<ShieldCheck size={16}/>:mode==='full_access'?<ShieldOff size={16}/>:<Shield size={16}/>;}
-function usePickerData<T>(enabled:boolean,key:string,retry:number,cache:PickerCache<T>,load:()=>Promise<T>){
-  const [result,setResult]=useState<{data?:T;error?:string}>({});
-  const loader=React.useEffectEvent(load);
-  useLayoutEffect(()=>{
+type Catalog={status:string;models:{id:string;name:string;resolved_model?:string;reasoning_efforts?:string[];default_reasoning_effort?:string;is_default?:boolean}[]};
+type ProviderOption={id:string;name:string;builtin?:boolean;kind?:string};
+
+function usePickerData<T>(enabled:boolean,key:string,retry:number,load:()=>Promise<T>):{data?:T;error?:string}{
+  const [result,setResult]=useState<{key:string;data?:T;error?:string}>();
+  const request=React.useEffectEvent(load);
+  useEffect(()=>{
     if(!enabled)return;
-    const entry=cache.read(key,loader);
-    setResult({data:entry.value});
-    if(entry.value)return;
     let active=true;
-    entry.request.then(data=>{if(active)setResult({data})},error=>{if(active)setResult({error:workspaceError(error)})});
+    setResult(last=>last?.error?undefined:last);
+    request().then(data=>{if(active)setResult({key,data})},error=>{if(active)setResult({key,error:workspaceError(error)})});
     return()=>{active=false};
-  },[enabled,key,retry,cache]);
-  return result;
+  },[enabled,key,retry]);
+  return result?.key===key?result:{};
 }
 export const effortLabel=(value:string)=>({none:uiText('none'),minimal:uiText('minimal'),low:uiText('low'),medium:uiText('medium'),high:uiText('high'),xhigh:uiText('extraHigh'),max:uiText('max'),ultra:uiText('ultra')}[value]||value);
 export function AgentPicker({value,onChange,api,options,hostId=options?.hostId??'',label=uiText('agentLabel'),disabled=false,busy=false,unified=false,installed=options?.installed,chooseProvider=true,modelCatalog=true,footer}:{footer?:React.ReactNode;value:AgentSelection;onChange:(value:AgentSelection)=>void;api:WorkspaceApi;hostId?:string;label?:string;disabled?:boolean;busy?:boolean;options?:AgentOptions;unified?:boolean;installed?:InstalledAgents;chooseProvider?:boolean;modelCatalog?:boolean}){
@@ -87,15 +86,15 @@ export function AgentPicker({value,onChange,api,options,hostId=options?.hostId??
   const agentIndex=agents.indexOf(value.agent);
   const available=agentIndex>=0;
   const missing=installed?.ids&&!available&&!unified;
-  const agent=value.agent,scope=open?mobileStorageScope():'';
+  const agent=value.agent;
   const providerId=value.provider_id||(agent==='codex'?'chatgpt-pool':agent==='claude'?'claude-pool':undefined);
   const {data:accounts,error:providerError}=usePickerData(open&&available&&chooseProvider,
-    JSON.stringify([scope,hostId,agent]),retry,pickerProviders,
+    JSON.stringify([hostId,agent]),retry,
     async()=> (await api<{providers:ProviderOption[]}>('providers',{agent,hostId})).providers);
   const providers=accounts?.filter(p=>!['native-codex','native-claude'].includes(p.id)||p.id===value.provider_id)??[];
   const {data,error}=usePickerData(open&&available&&modelCatalog,
-    JSON.stringify([scope,hostId,agent,providerId]),retry,pickerModels,
-    ()=>api('models',{agent,hostId,provider_id:providerId}));
+    JSON.stringify([hostId,agent,providerId]),retry,
+    ()=>api<Catalog>('models',{agent,hostId,provider_id:providerId}));
   const catalog=modelCatalog?data:{status:'unsupported',models:[]};
   const descriptor=options?.agents?.find(a=>a.id===value.agent);
   const access=value.permission_mode??descriptor?.defaults.permission_mode;
@@ -114,7 +113,7 @@ export function AgentPicker({value,onChange,api,options,hostId=options?.hostId??
     if(!list)return;
     const selected=!query&&list.querySelector<HTMLElement>('[aria-pressed=true]');
     list.scrollTop=selected?selected.offsetTop-(list.clientHeight-selected.offsetHeight)/2:0;
-  },[open,catalog,query]);
+  },[open,!!catalog,agent,providerId,query]);
   return <div className="combined-agent"><span id={id+'-label'} className="combined-agent-label">{label}</span>
     <Popover.Root open={open} onOpenChange={value=>{if(value&&busy)return;setOpen(value);setCascade(undefined);if(value)setQuery('')}}><Popover.Trigger ref={trigger} className="combined-agent-trigger" disabled={disabled&&!busy} aria-disabled={disabled||undefined} aria-busy={busy} aria-labelledby={id+'-label '+id+'-value'}>
       {missing?<span id={id+'-value'}>{agents.length?uiText('chooseAgent'):uiText('noInstalledAgentsDetected')}</span>:<>

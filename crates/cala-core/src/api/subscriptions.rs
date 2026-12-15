@@ -81,7 +81,7 @@ pub(super) async fn reorder(
     Path(source): Path<String>,
     Json(body): Json<Order>,
 ) -> ApiResult {
-    kind(&source)?;
+    let agent = kind(&source)?;
     let mut c = app.db.0.lock().unwrap();
     let tx = c.transaction().map_err(anyhow::Error::from)?;
     let count: usize = tx
@@ -117,6 +117,7 @@ pub(super) async fn reorder(
         }
     }
     tx.commit().map_err(anyhow::Error::from)?;
+    app.model_catalogs.invalidate_agent(agent);
     Ok(Json(json!({})))
 }
 pub(super) async fn policy(State(app): State<Arc<App>>, Path(source): Path<String>) -> ApiResult {
@@ -224,6 +225,7 @@ pub(super) async fn remove(
         }
     }
     tx.commit().map_err(anyhow::Error::from)?;
+    app.model_catalogs.invalidate_agent(spec.native);
     Ok(Json(json!({})))
 }
 
@@ -287,6 +289,7 @@ pub(super) async fn login(
     // External browser tabs can close without notifying the CLI.
     let pid = child.id();
     jobs.insert(id.clone(), child);
+    app.model_catalogs.invalidate_agent(spec.native);
     let app = Arc::downgrade(&app);
     tokio::spawn(async move {
         tokio::time::sleep(std::time::Duration::from_secs(300)).await;
