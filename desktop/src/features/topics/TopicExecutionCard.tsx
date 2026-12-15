@@ -60,7 +60,7 @@ export function TopicExecutionCard({title,projectHeading,topic,order=defaultExte
         if(event.detail>0&&selection?.type==='Range'&&event.currentTarget.contains(selection.anchorNode))event.preventDefault();
       }}>
         {projectHeading}
-        <span className="execution-title"><ChevronDown size={14}/><strong>{title}</strong></span>
+        <span className="execution-title"><ChevronDown size={14}/><strong title={title}>{title}</strong></span>
       </summary>
       <CardExtensions topic={topic} tasks={visible} order={order} api={api} refresh={refresh} onSources={onSources}/>
       {rounds?.current.map(round=><RaceRound key={round.race.id} {...rounds} round={round} row={row} onTask={onTask} onAttention={onAttention}/>)}
