@@ -20,6 +20,7 @@ import {toml} from '@codemirror/legacy-modes/mode/toml';
 import {yaml} from '@codemirror/legacy-modes/mode/yaml';
 import {xml} from '@codemirror/legacy-modes/mode/xml';
 import {dockerFile} from '@codemirror/legacy-modes/mode/dockerfile';
+import type {SourceReview} from './FileAnnotations';
 import type {SourceFind} from './FileFind';
 import type {SessionArtifact} from './transcript';
 
@@ -65,17 +66,21 @@ const fileTheme=EditorView.theme({
 const searchStyle=new Compartment();
 const hitStyle = new Compartment();
 const access = new Compartment();
+const annotations = new Compartment();
+
 function permissions(edit:boolean){
   return [EditorState.readOnly.of(!edit),EditorView.editable.of(edit),
     EditorView.contentAttributes.of({'aria-readonly':String(!edit)})];
 }
-export function SourcePreview({artifact,active,edit=false,onChange,find}:{
-  artifact:SessionArtifact;active:boolean;edit?:boolean;find?:SourceFind;onChange?:(text:string)=>void;
+export function SourcePreview({artifact,active,edit=false,onChange,find,review}:{
+  review:SourceReview;artifact:SessionArtifact;active:boolean;edit?:boolean;find?:SourceFind;onChange?:(text:string)=>void;
 }) {
   const change=useRef(onChange);
   change.current=onChange;
   const parent = useRef<HTMLDivElement>(null);
-  const view = useRef<EditorView>(null);
+  const {view,notes}=review;
+  const latest=useRef(review);
+  latest.current=review;
   const {text='',name} = artifact;
   const displayed=useRef(text);
   useLayoutEffect(()=>{
@@ -83,12 +88,14 @@ export function SourcePreview({artifact,active,edit=false,onChange,find}:{
     const editor = new EditorView({
       parent:parent.current!,
       state:EditorState.create({doc:text,extensions:[
-        access.of(permissions(edit)),history(),keymap.of([...defaultKeymap,...historyKeymap]),
+        access.of(permissions(edit)),annotations.of([]),history(),keymap.of([...defaultKeymap,...historyKeymap]),
         EditorView.updateListener.of(update=>{
           if(update.docChanged){
+            latest.current.remap(update.changes);
             displayed.current=update.state.sliceDoc();
             change.current?.(displayed.current);
           }
+          if(update.selectionSet||update.docChanged)latest.current.onSelect?.(update.view);
         }),
         text.includes('\r\n')?EditorState.lineSeparator.of('\r\n'):[],
         EditorView.contentAttributes.of({tabindex:'0','aria-label':name,spellcheck:'false'}),
@@ -100,6 +107,15 @@ export function SourcePreview({artifact,active,edit=false,onChange,find}:{
     view.current=editor;
     return ()=>{editor.destroy();view.current=null};
   },[name]);
+  useLayoutEffect(()=>{
+    const editor=view.current;
+    if(!editor)return;
+    const marks=notes.flatMap(({id,passage:p})=>{
+      if(!('from' in p)||p.from>=p.to||p.to>editor.state.doc.length||editor.state.sliceDoc(p.from,p.to)!==p.text)return [];
+      return [Decoration.mark({class:'file-note',attributes:{'data-file-note':String(id)}}).range(p.from,p.to)];
+    });
+    editor.dispatch({effects:annotations.reconfigure(EditorView.decorations.of(Decoration.set(marks,true)))});
+  },[notes,name]);
   useLayoutEffect(()=>{
     const editor=view.current;
     if(!editor||displayed.current===text)return;

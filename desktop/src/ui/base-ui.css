@@ -1001,7 +1001,7 @@ button.session-context-meter:focus-visible {
 }
 
 /* ==========================================================================
-   4. Base UI Dialog (Modal.tsx + MarkdownAnnotations.tsx)
+   4. Base UI Dialog (Modal.tsx + FileAnnotations.tsx)
    ========================================================================== */
 
 .base-dialog-backdrop {

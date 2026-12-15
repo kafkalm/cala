@@ -4,14 +4,8 @@
   text-decoration-color: #bd8426;
 }
 .markdown-review-actions {
-  display: flex;
-  justify-content: flex-end;
-  gap: 6px;
-  margin-inline-start: auto;
-}
-.tool-document-bar:has(.markdown-review-actions) {flex-wrap:wrap}
-.markdown-review-actions[data-compact=true] {
-  flex: none;
+  display:flex;
+  flex:none;
   margin: 0;
   padding: 8px 12px;
   border-top: 1px solid var(--seam);
@@ -28,8 +22,8 @@
   color: var(--wordmark);
   white-space: nowrap;
 }
-.markdown-review-actions[data-compact=true] button {min-height:44px}
-.markdown-review-actions[data-compact=true] .markdown-review-primary {flex:1}
+.markdown-review-actions button {min-height:44px}
+.markdown-review-actions .markdown-review-primary {flex:1}
 .markdown-review-dialog button:hover, .markdown-review-actions button:hover {background:var(--selected)}
 .markdown-review-actions button.markdown-review-primary, .markdown-review-dialog button.markdown-review-primary {
   background: var(--wordmark);
@@ -96,3 +90,26 @@
 .markdown-review-list section+section {border-top:1px solid var(--seam);padding-top:10px;margin-top:8px}
 .markdown-review-list p {white-space:pre-wrap;overflow-wrap:anywhere}
 .markdown-review-list section>div {display:flex;justify-content:flex-end;margin-top:4px}
+.file-review-body {display:flex;flex-direction:column;flex:1;min-height:0;min-width:0}
+.file-review-body .tool-document-scroll:focus-visible {outline:2px solid var(--action-focus);outline-offset:-2px}
+.file-note {
+  background-color:color-mix(in oklab,#f9ba48 36%,transparent);
+  text-decoration:underline #bd8426;
+}
+[aria-readonly=true] .file-note {cursor:pointer}
+.file-context-menu.agent-picker-menu.base-popup {
+  width:max-content;max-width:calc(100vw - 16px);max-height:var(--available-height);
+}
+.agent-picker-menu.file-context-menu button {
+  padding:6px 10px;min-height:32px;font-size:var(--type-body);border-radius:7px;
+}
+.agent-picker-menu.file-context-menu button[data-highlighted] {
+  outline:none;background:color-mix(in oklab,var(--action-focus) 16%,var(--card));color:var(--text-main);
+}
+.file-context-menu [role=separator] {height:1px;margin:4px 7px;background:var(--seam)}
+.file-context-menu kbd {margin-left:12px;font:inherit;font-size:12px;color:var(--text-secondary)}
+.file-context-menu [data-highlighted] kbd {color:inherit}
+.tool-document-bar .file-notes {font-variant-numeric:tabular-nums}
+@container file-pane (max-width:490px) {
+  .tool-document-bar .file-notes {order:2}
+}

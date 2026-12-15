@@ -104,5 +104,5 @@ export function useFileFind(active:boolean,mode:string,text:string,patch?:unknow
     <button type="button" disabled={!count} aria-label={uiText('nextMatch')} onClick={()=>move(1)}><ArrowDown size={15}/></button>
     <button type="button" aria-label={uiText('close')+label} onClick={close}><X size={15}/></button>
   </div>;
-  return {source,trigger,bar};
+  return {source,trigger,bar,show};
 }

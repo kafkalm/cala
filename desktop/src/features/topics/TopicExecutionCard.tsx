@@ -4,6 +4,7 @@ import {defaultExtensions} from './cardExtensionModel';
 import {duration} from '../../i18n/format';
 export {duration};
 import {uiText} from '../../i18n';
+import {useTextSelectionGesture} from '../../ui/useTextSelectionGesture';
 import React,{useState} from 'react';
 import {SessionDirectory} from './SessionDirectory';
 import {taskHeading} from './raceDraft';
@@ -61,6 +62,7 @@ function SessionList({nodes,branches,render}:{nodes:SessionNode[];branches:Map<s
 }
 
 export function TopicExecutionCard({title,projectHeading,topic,order=defaultExtensions,zones,api,refresh,tasks,activeTask,onTask,onAdd,onAttention,snapshotAt,actions,workerRace,blockAdd,rounds,expansion}:{expansion:Map<string,boolean>;rounds?:{ordinary:ExecutionTask[];current:BoardRace[];history:BoardRace[]};title:string;projectHeading?:React.ReactNode;topic:Snapshot['topics'][number];order?:string[];zones?:import('./cardExtensionModel').ZoneMap;api:WorkspaceApi;refresh:()=>Promise<void>;tasks:ExecutionTask[];activeTask:string;onTask:(task:ExecutionTask,trigger:HTMLElement)=>void;onAdd:()=>void;onAttention:(task:ExecutionTask,trigger:HTMLElement)=>void;snapshotAt?:number;actions:React.ReactNode;workerRace?:(t:ExecutionTask)=>React.ReactNode;blockAdd?:boolean}){
+  const titleSelection=useTextSelectionGesture();
   const visible=rounds?[...rounds.ordinary,...rounds.current.flatMap(r=>r.groups.flat())]:tasks;
   const progress=visible.length>1?visible.filter(task=>task.status==='completed').length+'/'+visible.length:null;
   const single=visible.length===1?visible[0]:undefined;
@@ -133,10 +135,8 @@ export function TopicExecutionCard({title,projectHeading,topic,order=defaultExte
     <button className="execution-add" disabled={blockAdd} aria-label={uiText('addTask')} title={uiText('addTask')} onClick={onAdd}><Plus size={15}/></button>
     {actions}
     <details open>
-      <summary className="execution-heading" onClick={event=>{
-        const selection=window.getSelection();
-        if(event.detail>0&&selection?.type==='Range'&&event.currentTarget.contains(selection.anchorNode))event.preventDefault();
-      }}>
+      <summary className="execution-heading" onPointerDown={titleSelection.onPointerDown}
+        onClick={event=>{if(titleSelection.didSelectText(event))event.preventDefault()}}>
         {progress&&<span className="card-task-progress" title={progress+' '+uiText('progressDone')}>
           <ListChecks size={14} aria-hidden="true"/>{progress}
         </span>}

@@ -115,14 +115,23 @@ async function api(route,body,method=body?'POST':'GET'){const r=await fetch(base
   assert.equal(add.y,more.y);
   assert.ok(add.x+add.width<=more.x);
   assert.equal(await boardCard.locator('.execution-progress').count(),0,'no empty 0/0 progress');
-  const box=await title.boundingBox();
-  await surface.mouse.move(box.x+2,box.y+box.height/2);
-  await surface.mouse.down();
-  await surface.mouse.move(box.x+box.width-2,box.y+box.height/2,{steps:8});
-  await surface.mouse.up();
-  assert.ok(await surface.evaluate(()=>getSelection().toString().length>0));
-  assert.equal(await boardCard.locator('details').first().evaluate(el=>el.open),true);
-  await surface.evaluate(()=>getSelection().removeAllRanges());
+  const isOpen=()=>boardCard.locator('details').first().evaluate(el=>el.open);
+  const arrow=boardCard.locator('.execution-title > svg');
+  for(const open of [true,false]){
+   const box=await title.boundingBox();
+   await surface.mouse.move(box.x+2,box.y+box.height/2);
+   await surface.mouse.down();
+   await surface.mouse.move(box.x+box.width-2,box.y+box.height/2,{steps:8});
+   await surface.mouse.up();
+   assert.ok(await surface.evaluate(()=>getSelection().toString().length>0));
+   assert.equal(await isOpen(),open,'dragging the title should only select text');
+   await arrow.click();
+   assert.equal(await isOpen(),!open,'a previous selection must not block the arrow');
+   await arrow.click();
+   assert.equal(await isOpen(),open);
+   await title.click();
+   assert.equal(await isOpen(),!open,'clicking selected text should toggle the card');
+  }
  }
  await card.locator('.topic-more').click();
  await win.getByRole('menuitem',{name:'归档',exact:true}).click();
