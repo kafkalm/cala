@@ -50,11 +50,9 @@
 .cala-mobile-header .choice-picker {min-width:0}
 .mobile-board-title {flex:none;margin-inline:4px;font-size:var(--type-page);line-height:var(--leading-page);font-weight:650}
 [data-mobile=true] .mobile-topic-project {
-  margin:11px calc(2 * var(--topic-action-size) - 4px) 7px 0;
+  margin:11px 0 7px;
+  max-width:calc(100% - 2 * var(--topic-action-size) + 4px);
 }
-[data-mobile=true] .mobile-topic-project + .execution-title {padding-block:3px 8px;min-height:0}
-[data-mobile=true] .mobile-topic-project + .execution-title::before {content:none}
-[data-mobile=true] .mobile-topic-project + .execution-title > svg {top:6px}
 .choice-picker[data-trigger-style] .agent-picker-trigger {
   position:relative;isolation:isolate;min-height:44px;max-width:100%;gap:7px;padding-inline:12px;
   color:var(--wordmark);font-size:var(--type-title);line-height:var(--leading-title);
@@ -686,17 +684,12 @@ button.mobile-card:active {transform:scale(.988)}
   :is(.execution-add,.topic-more) {width:var(--topic-action-size);height:var(--topic-action-size);top:2px;right:3px}
   .execution-add {right:calc(var(--topic-action-size) + 3px)}
 }
-[data-mobile=true] .execution-title {padding-right:0}
 [data-mobile=true] .execution-heading {padding:2px var(--card-inset) 2px}
 [data-mobile=true] .topic-group .board-task-link.execution-task-link[data-direct] {min-height:44px}
-/* Reserve only the first two lines for the actions, then let long titles use the full width. */
 [data-mobile=true] .execution-title {
-  display:block;position:relative;min-height:44px;padding:12px 0 6px var(--task-indent);
+  min-height:44px;padding:12px calc(2 * var(--topic-action-size) + 4px) 6px 0;
 }
-[data-mobile=true] .execution-title::before {
-  content:"";float:right;width:calc(2 * var(--topic-action-size) + 4px);height:32px;
-}
-[data-mobile=true] .execution-title>svg {position:absolute;left:0;top:15px;margin:0}
+[data-mobile=true] .mobile-topic-project + .execution-title {padding:3px 0 8px;min-height:0}
 /* Long titles remain readable by scrolling the header, without displacing the composer. */
 .session-page[data-compact=true] .session-header {max-height:40%;overflow-y:auto;flex-shrink:0}
 

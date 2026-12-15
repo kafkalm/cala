@@ -266,6 +266,6 @@ Setup 只配置本机。设置 → 设备 → [添加设备](proposals/device-ac
 
 ## 2026-12-15 · 看板项目标签与 Space 名称
 
-[项目标签定稿（左）](proposals/workspace-polish/topic-project.png)。跨项目看板在标题上方用 12px 中等字重的浅底标签标出项目，底色只包住图标和名称。标题保持 15px，可完整选中。单项目看板保留原样。
+[项目标签定稿（左）](proposals/workspace-polish/topic-project.png)。跨项目看板在标题上方用 12px 中等字重的浅底标签标出项目，底色只包住图标和名称。标题保持 15px。按后续确认，项目名和 Topic 标题各占一行，超出显示省略号，悬停显示完整文字，标题保留选中复制。单项目看板只显示标题。
 
-Space 设置按用户标注仅在名称输入框显示当前名称，图标、名称框和保存按钮同排，宽度不足时保存按钮换到下方靠右。
+[Space 设置定稿](proposals/workspace-polish/space-name.png)。名称仅在输入框显示，清空时显示本地化的名称占位符，图标、名称框和保存按钮同排，宽度不足时保存按钮换到下方靠右。

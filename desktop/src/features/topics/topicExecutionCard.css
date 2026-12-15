@@ -28,14 +28,15 @@
 .execution-heading::-webkit-details-marker {display:none}
 .mobile-topic-project {
   display:flex;align-items:center;gap:6px;width:fit-content;
-  margin:-1px 60px 7px calc(var(--task-indent) - 8px);
+  --label-inset:calc(var(--task-indent) - 8px);
+  margin:-1px 0 7px var(--label-inset);
+  max-width:calc(100% - var(--label-inset) - 60px);
   padding:3px 8px;border-radius:6px;
   background:color-mix(in oklab,var(--selected) 70%,transparent);
   color:var(--text-secondary);font-size:var(--type-control);line-height:16px;font-weight:500;
 }
-.mobile-topic-project > span:last-child {
-  min-width:0;overflow-wrap:anywhere;text-wrap:balance;display:-webkit-box;
-  -webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;
+.mobile-topic-project > span:last-child,.execution-title > strong {
+  min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;
 }
 .execution-title,.execution-task-title {
   display:flex;
@@ -47,8 +48,8 @@
   font-size:var(--type-title);
   line-height:var(--leading-title);
 }
-.mobile-topic-project + .execution-title {padding-right:0;text-wrap:balance}
-.execution-title strong {font-weight:600;overflow-wrap:anywhere}
+.mobile-topic-project + .execution-title {padding-right:0}
+.execution-title strong {font-weight:600}
 .execution-title>svg,.execution-task-title>svg {flex:none;color:var(--text-secondary)}
 .execution-title>svg {margin-top:3px}
 .execution-heading:hover .execution-title>svg {color:var(--text-main)}

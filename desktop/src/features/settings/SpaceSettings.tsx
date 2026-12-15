@@ -52,7 +52,7 @@ export function SpaceSettings({space,appearance,api,applySpace,openConnections}:
     <form className="settings-form space-details" onSubmit={saveDetails} aria-label={uiText('spaceDetails')}>
       <div className="settings-space-name">
         <EmojiPicker value={icon} onChange={value=>{setIcon(value);setDetailsError('');setNotice('')}} locale={appearance.locale} t={appearance.t} label={uiText('chooseIconLabel')}/>
-        <label className="settings-field">{uiText('spaceName')}<input name="name" required value={name} onChange={e=>{setName(e.target.value);setDetailsError('');setNotice('')}}/></label>
+        <div className="settings-field"><input name="name" aria-label={uiText('spaceName')} placeholder={uiText('spaceName')} required value={name} onChange={e=>{setName(e.target.value);setDetailsError('');setNotice('')}}/></div>
         <SubmitButton busy={saving==='details'} disabled={busy||!name.trim()}
           saved={notice==='details'&&name.trim()===space.name&&icon===(space.icon||defaultSpaceIcon)}>{uiText('save')}</SubmitButton>
       </div>

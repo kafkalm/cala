@@ -1,6 +1,6 @@
 /* The stage is already the card's size container. Keep both counts in sync with the visible items. */
 .card-extension-row {
-  display:flex;align-items:center;gap:10px;
+  display:flex;align-items:center;gap:9px;
   margin:0 var(--card-inset) 5px calc(var(--card-inset) + var(--task-indent));
   font-size:var(--type-control);line-height:16px;color:var(--text-secondary);font-variant-numeric:tabular-nums;
 }
@@ -8,13 +8,22 @@
   display:inline-flex;align-items:center;min-width:0;gap:5px;
 }
 .card-extension-item {min-height:28px;border-radius:6px;white-space:nowrap}
-.card-extension-item+.card-extension-item::before {content:"";height:12px;border-left:1px solid var(--seam);margin-right:5px}
+.card-extension-row>.card-extension-item {position:relative;padding-inline:6px}
+.card-extension-row>.card-extension-item:first-child {margin-left:-6px}
+.card-extension-item+.card-extension-item::before {
+  content:"";position:absolute;left:-5px;top:calc(50% - 6px);
+  height:12px;border-left:1px solid var(--seam);pointer-events:none;
+}
+.card-extension-row>:is(a,button).card-extension-item:is(:hover,:focus-visible,:active) {background:var(--selected)}
+@media(prefers-reduced-motion:no-preference) {
+  .card-extension-row>:is(a,button) {transition:background-color 120ms ease}
+}
 .card-extension-item svg,.extension-entry>svg {flex:none}
 .card-extension-row .radar-source-icon,.extension-entry .radar-source-icon,
 :is(.card-extension-row,.extension-entry) .radar-source-icon svg {flex:none;width:14px;height:14px}
 .card-extension-item>span:not(.radar-source-icon) {overflow:hidden;text-overflow:ellipsis}
-.card-extension-item[href]:hover,.extension-pair a:hover {text-decoration:underline;text-underline-offset:3px}
-.extension-expand {justify-content:center;margin-left:auto;flex:none;gap:3px;padding:0 5px;min-height:28px;min-width:28px;border-radius:7px}
+.extension-pair a:hover {text-decoration:underline;text-underline-offset:3px}
+.extension-expand {justify-content:center;margin-left:auto;flex:none;gap:3px;padding:0 6px;min-height:28px;min-width:28px;border-radius:6px}
 .extension-expand:is(:hover,[data-popup-open]),.extension-panel button:hover,.extension-setting button:not(.topic-switch):enabled:hover,
 .extension-panel button[aria-pressed=true] {background:var(--selected);color:var(--text-main)}
 .extension-expand[data-popup-open]>svg {transform:rotate(180deg)}
@@ -64,7 +73,6 @@
 .extension-setting[data-moving] .extension-grip {cursor:grabbing}
 .extension-setting button:disabled {opacity:.3}
 .execution-task-meta:empty,.execution-metrics:empty,.execution-task-meta:has(>.execution-metrics:only-child:empty) {display:none}
-button.card-extension-item:hover {background:var(--selected)}
 .execution-tasks:empty {display:none}
 .execution-card details:not(:has(.execution-tasks>*)):not(:has(.race-round,.race-history)) .card-extension-row {margin-bottom:9px}
 @media(pointer:coarse),(max-width:650px) {
