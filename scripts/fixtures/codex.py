@@ -81,7 +81,10 @@ for line in sys.stdin:
     elif method == 'model/list':
         more = not params.get('cursor')
         model = 'fixture-lead' if more else 'fixture-worker'
-        respond(req, {'data':[{'model':model,'displayName':model}], 'nextCursor':'second' if more else None})
+        item = {'model':model,'displayName':model}
+        if more:
+            item['supportedReasoningEfforts'] = [{'reasoningEffort':level} for level in ('low','medium','high','xhigh')]
+        respond(req, {'data':[item], 'nextCursor':'second' if more else None})
     elif method == 'initialized':
         pass
     elif method in ('thread/start', 'thread/resume'):

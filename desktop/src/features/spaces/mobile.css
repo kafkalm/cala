@@ -326,6 +326,7 @@ button.mobile-card:active {transform:scale(.988)}
 [data-mobile=true] .project-editor .combined-agent-trigger[aria-expanded=true]:not(:focus-visible) {
   background:var(--selected);border-color:transparent;box-shadow:none;
 }
+[data-mobile=true] .agent-effort-menu [role=menuitemradio] {min-height:44px;font-size:var(--type-control)}
 [data-mobile=true] .combined-agent-panel {
   --model-height:44px;
   padding:8px;gap:6px;background:var(--card);backdrop-filter:none;
@@ -484,11 +485,11 @@ button.mobile-card:active {transform:scale(.988)}
 [data-mobile=true] .settings-navigation h2 {padding:0}
 /* Keep the submit control inside the visible workspace while only the fields scroll. */
 .workspace-app[data-mobile=true] .project-editor.topic-create-dialog {
-  --topic-top:max(12px,env(safe-area-inset-top),calc((100% - 580px)/4),calc((100% - 760px)/2));
+  --topic-margin:max(var(--bar-bottom),env(safe-area-inset-top,0px));
   --topic-inset:20px;
   --topic-gap:16px;
   background-color:var(--canvas);backdrop-filter:none;position:absolute;
-  max-height:calc(100% - var(--topic-top) - var(--bar-bottom));
+  max-height:calc(100% - 2 * var(--topic-margin));
   @media(max-width:365px){--topic-inset:16px}
 }
 [data-mobile=true] .topic-create-dialog {
