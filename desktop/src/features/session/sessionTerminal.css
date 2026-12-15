@@ -1,4 +1,3 @@
-.session-tool-strip:has(.lucide-terminal) .session-tool-tabs{background:transparent}
 .session-terminal{display:flex;flex:1;min-height:0;min-width:0;flex-direction:column}
 .terminal-context,.terminal-status{display:flex;align-items:center;gap:8px;min-height:34px;flex:none;padding:6px 14px;background:var(--selected);color:var(--text-secondary);font-size:var(--type-control)}
 .terminal-context svg,.terminal-status :is(svg,button){flex:none}

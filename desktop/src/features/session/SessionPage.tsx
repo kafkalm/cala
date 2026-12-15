@@ -20,6 +20,7 @@ import {ChevronLeft,Ellipsis,Folder,Plus,FileText,X,PanelRight,PanelRightClose,L
 import type {Appearance} from '../../useAppearance';
 import {SessionReceipt,SessionTranscript,type FileContent} from './SessionContent';
 import type {FilePatch,SessionArtifact} from './transcript';
+import {absolute,workspacePath,type RootInfo} from './fileLinks';
 import {SessionTools} from './SessionTools';
 import {AttachmentName,AttachmentThumbnail,focusBesideAttachment,pasteImages,useAttachmentTray} from '../../ui/AttachmentTray';
 import {sessionMotion} from '../../ui/sessionMotion';
@@ -85,6 +86,7 @@ export function SessionPage({visible,raceAction,sources,navigation,compact,cache
   const hideTools=()=>resizeSession(()=>setToolsOpen(false));
   const [artifact,setArtifact]=useState<SessionArtifact>();
   const apiRef=useRef(api);apiRef.current=api;
+  const [fileRoot,setFileRoot]=useState<RootInfo>();
   const loadFile=useCallback((path:string)=>apiRef.current<FileContent>('sessionFile',{id:task.id,path}),[task.id]);
   const openRequest=useRef(0);
   useEffect(()=>()=>{openRequest.current++},[]);
@@ -94,7 +96,13 @@ export function SessionPage({visible,raceAction,sources,navigation,compact,cache
       if(value.path&&value.kind==='diff'&&!value.files){
         value={...value,files:[await api<FilePatch>('sessionChanges',{id:task.id,path:value.path})]};
       }else if(value.path&&!value.src&&value.text===undefined&&value.kind!=='diff'){
-        const file=await loadFile(value.path);value={...value,...file,kind:file.mime.startsWith('image/')?'image':file.mime.includes('markdown')?'markdown':file.mime.includes('application/pdf')?'pdf':'file'};
+        let path=value.path;
+        if(absolute(path)){
+          const root=fileRoot??(await api<{root:RootInfo}>('sessionFiles',{id:task.id,path:''})).root;
+          path=workspacePath(path,root);
+          if(!fileRoot)setFileRoot(root);
+        }
+        const file=await loadFile(path);value={...value,path,...file,kind:file.mime.startsWith('image/')?'image':file.mime.includes('markdown')?'markdown':file.mime.includes('application/pdf')?'pdf':'file'};
       }else if(value.kind==='file'&&/\.md$/i.test(value.name))value={...value,kind:'markdown'};
       if(request!==openRequest.current)return;
       resizeSession(()=>{if(request!==openRequest.current)return;setArtifact({...value});setExpanded(true);setToolsOpen(true)});
@@ -489,7 +497,7 @@ export function SessionPage({visible,raceAction,sources,navigation,compact,cache
       onPointerMove={e=>{if(e.currentTarget.hasPointerCapture(e.pointerId)&&splitArea.current)resize(dragStart.current.split+(e.clientX-dragStart.current.x)/splitArea.current.clientWidth*100)}}
       onPointerUp={e=>{if(e.currentTarget.hasPointerCapture(e.pointerId))e.currentTarget.releasePointerCapture(e.pointerId)}} onLostPointerCapture={()=>setDragging(false)}
       onDoubleClick={()=>resize(compact?58:34)} onKeyDown={e=>{if(e.key==='ArrowLeft'||e.key==='ArrowRight'){e.preventDefault();resize(split+(e.key==='ArrowRight'?2:-2))}else if(e.key==='Home'||e.key==='End'){e.preventDefault();resize(e.key==='Home'?30:65)}}}/>
-    <SessionTools terminalRequest={terminalRequest} onTerminalActive={setTerminalActive} api={api} taskId={task.id} artifact={artifact} contentProps={contentProps} appearance={appearance} onEmpty={()=>resizeSession(()=>{setToolsOpen(false);requestAnimationFrame(()=>scroller.current?.focus({preventScroll:true}))})}
+    <SessionTools fileRoot={fileRoot} setFileRoot={setFileRoot} terminalRequest={terminalRequest} onTerminalActive={setTerminalActive} api={api} taskId={task.id} artifact={artifact} contentProps={contentProps} appearance={appearance} onEmpty={()=>resizeSession(()=>{setToolsOpen(false);requestAnimationFrame(()=>scroller.current?.focus({preventScroll:true}))})}
       visible={visible&&expanded&&toolsOpen} changeVersion={task.status+':'+latestDiff} compact={compact} onAnnotate={inactive?undefined:feedback=>{
         setDraft([draft,feedback].filter(Boolean).join('\n\n'));
         if(compact)hideTools();

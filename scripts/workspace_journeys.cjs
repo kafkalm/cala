@@ -894,7 +894,7 @@ module.exports=async function journeys({win,phone,space,project,api,dir,electron
    assert.ok(reading[1]>=1.5);
    assert.ok(await table.evaluate(el=>{
      const cell=el.querySelector('td:nth-child(2)');
-     return cell.offsetHeight<60&&el.closest('.session-scroll').scrollWidth===el.closest('.session-scroll').clientWidth;
+     return getComputedStyle(el).borderRadius==='12px'&&cell.offsetHeight<60&&el.closest('.session-scroll').scrollWidth===el.closest('.session-scroll').clientWidth;
    }),'Markdown cells wrap within a scrollable table, never the conversation');
    if(mobile){
      await table.press('ArrowRight',{delay:100});

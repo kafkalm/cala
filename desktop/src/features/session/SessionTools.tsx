@@ -3,13 +3,15 @@ import {SessionTerminal} from './SessionTerminal';
 import {nativeMobile} from '../../api/mobileHost';
 import {SessionChanges} from './SessionChanges';
 import {SourcePreview} from './SourcePreview';
-import {SessionFiles} from './SessionFiles';
+import {workspaceError} from '../../api/workspace';
+import {fullPath,type RootInfo} from './fileLinks';
+import {SessionFiles,copyPath} from './SessionFiles';
 import {newId} from '../../ui/newId';
 import type {WorkspaceApi} from '../topics/AgentPicker';
 import React,{useEffect,useRef,useState} from 'react';
 import {Tabs} from '@base-ui/react/tabs';
 import {Menu} from '@base-ui/react/menu';
-import {Terminal,Globe,FileText,FolderOpen,Plus,X,Image as ImageIcon,Minus,PanelRightOpen} from 'lucide-react';
+import {Check,Copy,RefreshCw,Terminal,Globe,FileText,FolderOpen,Plus,X,Image as ImageIcon,Minus,PanelRightOpen} from 'lucide-react';
 import {ArtifactView,type ContentProps} from './SessionContent';
 import type {SessionArtifact} from './transcript';
 import {SessionBrowser} from './SessionBrowser';
@@ -17,24 +19,59 @@ import {MarkdownAnnotations} from './MarkdownAnnotations';
 import type {Appearance} from '../../useAppearance';
 
 type ToolTab={id:string;terminal?:number;name:string;artifact?:SessionArtifact};
-function DocumentPanel({artifact,contentProps,active,compact,onAnnotate}:{
+function FileActions({address,reload}:{address:string;reload?:()=>Promise<void>}){
+  const [copied,setCopied]=useState(false);
+  const [busy,setBusy]=useState(false);
+  const [error,setError]=useState('');
+  useEffect(()=>{
+    if(!copied)return;
+    const timeout=window.setTimeout(()=>setCopied(false),1600);
+    return ()=>window.clearTimeout(timeout);
+  },[copied]);
+  const copyLabel=uiText(copied?'copied':'copyFullPath');
+  return <>
+    <span className="file-address" title={address} dir="rtl"><bdi dir="ltr">{address}</bdi></span>
+    <button type="button" title={copyLabel} aria-label={copyLabel} data-copied={copied} onClick={async()=>{
+      setError('');
+      try{await copyPath(address);setCopied(true)}catch{setError(uiText('copyFailed'))}
+    }}>{copied?<Check size={15}/>:<Copy size={14}/>}</button>
+    {reload&&<button type="button" title={uiText('refresh')} aria-label={uiText('refresh')} aria-busy={busy} disabled={busy} onClick={async()=>{
+      setBusy(true);setError('');
+      try{await reload()}catch(e){setError(workspaceError(e))}finally{setBusy(false)}
+    }}><RefreshCw size={15} className={busy?'status-spin':''}/></button>}
+    {error&&<span className="file-action-error" role="alert">{error}</span>}
+  </>;
+}
+
+function DocumentPanel({artifact,contentProps,active,compact,onAnnotate,fileRoot,update}:{
   artifact:SessionArtifact;contentProps:ContentProps;active:boolean;compact?:boolean;onAnnotate?:(feedback:string)=>void;
+  fileRoot?:RootInfo;update:(next:SessionArtifact)=>void;
 }){
   const [zoom,setZoom]=useState(100);
-
-  if(artifact.kind==='file' || (artifact.line && artifact.text!==undefined))
-    return <SourcePreview artifact={artifact} active={active}/>;
-  if(artifact.kind==='markdown'&&onAnnotate)return <MarkdownAnnotations active={active} compact={compact} path={artifact.path||artifact.name}
-    markdown={artifact.text} onAddToMessage={onAnnotate}><ArtifactView artifact={artifact} {...contentProps}/></MarkdownAnnotations>;
+  const {path,kind}=artifact;
+  const toolbar=path&&kind!=='diff'&&fileRoot
+    ?<FileActions address={fullPath(path,fileRoot)} reload={async()=>{
+        const file=await contentProps.loadFile(path);
+        update({...artifact,...file});
+      }}/>
+    :<span className="file-address" title={artifact.name}>{artifact.name}</span>;
+  if(kind==='markdown')return <MarkdownAnnotations active={active} compact={compact} artifact={artifact}
+    toolbar={toolbar} onAddToMessage={onAnnotate}><ArtifactView artifact={artifact} {...contentProps}/></MarkdownAnnotations>;
   return <>
-  {artifact.kind==='image'&&<div className="tool-document-bar"><span/>
-    <button aria-label={uiText('zoomOut')} disabled={zoom<=25} onClick={()=>setZoom(v=>v-25)}><Minus size={14}/></button>
-    <button onClick={()=>setZoom(100)} aria-label={uiText('resetZoom')}>{zoom}%</button>
-    <button aria-label={uiText('zoomIn')} disabled={zoom>=300} onClick={()=>setZoom(v=>v+25)}><Plus size={14}/></button>
-  </div>}
-  <div className="tool-document-scroll">{artifact.kind==='image'?<img className="tool-image" style={{width:zoom+'%',maxWidth:'none'}} src={artifact.src} alt={artifact.name}/>:<ArtifactView artifact={artifact} {...contentProps}/>}</div></>;
+    {kind!=='diff'&&<div className="tool-document-bar">
+      {toolbar}
+      {kind==='image'&&<>
+        <button aria-label={uiText('zoomOut')} disabled={zoom<=25} onClick={()=>setZoom(v=>v-25)}><Minus size={14}/></button>
+        <button onClick={()=>setZoom(100)} aria-label={uiText('resetZoom')}>{zoom}%</button>
+        <button aria-label={uiText('zoomIn')} disabled={zoom>=300} onClick={()=>setZoom(v=>v+25)}><Plus size={14}/></button>
+      </>}
+    </div>}
+    {kind==='file'?<SourcePreview artifact={artifact} active={active}/>:
+      <div className="tool-document-scroll">{kind==='image'?<img className="tool-image" style={{width:zoom+'%',maxWidth:'none'}} src={artifact.src} alt={artifact.name}/>:<ArtifactView artifact={artifact} {...contentProps}/>}</div>}
+  </>;
 }
-export function SessionTools({terminalRequest,onTerminalActive,appearance,artifact,contentProps,api,taskId,visible,compact,onAnnotate,changeVersion,onEmpty}:{
+export function SessionTools({fileRoot,setFileRoot,terminalRequest,onTerminalActive,appearance,artifact,contentProps,api,taskId,visible,compact,onAnnotate,changeVersion,onEmpty}:{
+  fileRoot?:RootInfo;setFileRoot:(root:RootInfo)=>void;
   terminalRequest:number;onTerminalActive:(active:boolean)=>void;
   api:WorkspaceApi;taskId:string;artifact?:SessionArtifact;contentProps:ContentProps;appearance:Appearance;
   onEmpty:()=>void;changeVersion:string;visible:boolean;compact?:boolean;onAnnotate?:(feedback:string)=>void;
@@ -46,7 +83,7 @@ export function SessionTools({terminalRequest,onTerminalActive,appearance,artifa
   const selected=tabs.find(tab=>tab.id===active)?.artifact;
   const [filesOpen,setFilesOpen]=useState(true);
   const layout=useRef<HTMLDivElement>(null);
-  useEffect(()=>{if(visible && filesOpen) setFilesVisited(true)},[visible,filesOpen]);
+  useEffect(()=>{if(visible && (filesOpen||artifact?.path)) setFilesVisited(true)},[visible,filesOpen,artifact?.path]);
   function openArtifact(value:SessionArtifact){
     const id=(value.kind==='diff'?'diff:':'file:')+(value.path||value.src||value.name);
     if(layout.current && layout.current.clientWidth<550) setFilesOpen(false);
@@ -96,11 +133,11 @@ export function SessionTools({terminalRequest,onTerminalActive,appearance,artifa
         </Menu.Root>
         {!filesOpen&&<button className="tool-add" title={uiText('showExplorer')} aria-label={uiText('showExplorer')} onClick={()=>setFilesOpen(true)}><PanelRightOpen size={15}/></button>}
       </div>
-      {tabs.map(tab=><Tabs.Panel key={tab.id} value={tab.id} keepMounted className="tool-panel">{tab.terminal?<SessionTerminal scheme={appearance.terminalTheme} api={api} taskId={taskId} active={visible&&active===tab.id} dark={appearance.darkMode}/>:tab.artifact&&tab.artifact.kind!=='browser'?<DocumentPanel artifact={tab.artifact} contentProps={contentProps} active={visible&&active===tab.id} compact={compact} onAnnotate={onAnnotate}/>:<SessionBrowser api={api} taskId={taskId} initialUrl={tab.artifact?.src} appearance={appearance} onTitle={name=>setTabs(list=>list.map(item=>item.id===tab.id&&item.name!==name?{...item,name}:item))}/>}</Tabs.Panel>)}
+      {tabs.map(tab=><Tabs.Panel key={tab.id} value={tab.id} keepMounted className="tool-panel">{tab.terminal?<SessionTerminal scheme={appearance.terminalTheme} api={api} taskId={taskId} active={visible&&active===tab.id} dark={appearance.darkMode}/>:tab.artifact&&tab.artifact.kind!=='browser'?<DocumentPanel fileRoot={fileRoot} update={next=>setTabs(list=>list.map(item=>item.artifact===tab.artifact?{...item,artifact:next}:item))} artifact={tab.artifact} contentProps={contentProps} active={visible&&active===tab.id} compact={compact} onAnnotate={onAnnotate}/>:<SessionBrowser api={api} taskId={taskId} initialUrl={tab.artifact?.src} appearance={appearance} onTitle={name=>setTabs(list=>list.map(item=>item.id===tab.id&&item.name!==name?{...item,name}:item))}/>}</Tabs.Panel>)}
     </Tabs.Root>
     <div className="session-explorer" hidden={!filesOpen}>
-      {filesVisited && <SessionFiles api={api} taskId={taskId} selected={selected?.path} onRefresh={()=>setRefreshCount(n=>n+1)}
-        collapse={()=>setFilesOpen(false)} open={(path,line)=>{setError('');contentProps.open({kind:'file',name:path.split('/').pop()||path,path,line},setError)}}/>}
+      {filesVisited && <SessionFiles root={fileRoot} setRoot={setFileRoot} api={api} taskId={taskId} selected={selected?.path} onRefresh={()=>setRefreshCount(n=>n+1)}
+        collapse={()=>setFilesOpen(false)} open={(path,line)=>{setError('');contentProps.open({kind:'file',name:path.split('/').pop()||path,path,location:line?{line}:undefined},setError)}}/>}
       {filesVisited && <SessionChanges api={api} taskId={taskId} visible={visible&&filesOpen}
         revision={changeVersion+':'+refreshCount} selected={selected?.kind==='diff'?selected.path:undefined}
         open={path=>{setError('');contentProps.open({kind:'diff',name:(path.split('/').pop()||path)+' · Diff',path},setError)}}/>}
