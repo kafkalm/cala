@@ -32,6 +32,48 @@ pub fn response(method: &str, params: &Value, response: &Value) -> Result<Value>
 }
 
 impl super::Agent {
+    // Resuming an ACP session can restore its previous approval mode.
+    pub(super) async fn set_agy_mode(&mut self, result: &mut Value, mode: &str) -> Result<()> {
+        fn current(result: &Value) -> Option<&str> {
+            result["configOptions"]
+                .as_array()?
+                .iter()
+                .find(|item| item["id"] == "mode")?["currentValue"]
+                .as_str()
+        }
+        match current(result) {
+            Some(active) if active == mode => return Ok(()),
+            None if mode == "default" && result["modes"].is_null() => return Ok(()),
+            None if result["modes"]["currentModeId"] == mode => return Ok(()),
+            None if result["modes"]["availableModes"]
+                .as_array()
+                .is_some_and(|items| items.iter().any(|item| item["id"] == mode)) =>
+            {
+                self.rpc
+                    .request(
+                        "session/set_mode",
+                        json!({"sessionId":self.thread,"modeId":mode}),
+                    )
+                    .await?;
+                return Ok(());
+            }
+            None => anyhow::bail!("Antigravity does not offer {mode} approval mode"),
+            _ => {}
+        }
+        *result = self
+            .rpc
+            .request(
+                "session/set_config_option",
+                json!({"sessionId":self.thread,"configId":"mode","value":mode}),
+            )
+            .await?;
+        anyhow::ensure!(
+            current(result) == Some(mode),
+            "Antigravity did not confirm {mode} mode"
+        );
+        Ok(())
+    }
+
     pub(super) fn acp_event(&mut self, frame: Value) -> Option<Value> {
         let params = &frame["params"];
         if params.get("sessionId").is_some_and(|id| id != &self.thread) {

@@ -5,7 +5,7 @@ use anyhow::{Context, Result};
 use serde_json::{json, Value};
 use std::path::{Path, PathBuf};
 
-fn directory(kind: AgentKind) -> PathBuf {
+pub(super) fn directory(kind: AgentKind) -> PathBuf {
     cala_core::data_dir()
         .expect("Host data directory")
         .join("agents")

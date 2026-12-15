@@ -49,6 +49,8 @@ if claude:
     session=next(a.split('=',1)[1] for a in args if a.startswith(('--session-id=','--resume=')))
 else:
     if new_acp: assert args == ([] if agent=='pi' else ['--profile','acp'])
+    elif agy and '--test-flag' in args:
+        assert args==['acp','--test-flag','two words','$HOME'] and os.environ['TEST_LAUNCH_VALUE']=='test private value'
     elif agy: assert args in (['acp'],['acp','--dangerously-skip-permissions'])
     else:
         assert args==['acp']
@@ -61,6 +63,11 @@ waiting={}
 def send(frame):
     if not claude:frame['jsonrpc']='2.0'
     with writer: print(json.dumps(frame),flush=True)
+
+agy_mode='default'
+def agy_config():
+    return [{'category':'thought_level','type':'select','currentValue':'deep'}, {'id':'mode','category':'mode','type':'select','currentValue':agy_mode,
+             'options':[{'value':name,'name':name} for name in ('default','auto')]}]
 
 def acp_config():
     return [{'id':'model','category':'model','type':'select','currentValue':model or 'fixture-a','options':[{'group':'fixture','name':'Fixture','options':[{'value':'fixture-a','name':'A'},{'value':'fixture-b','name':'B'}]}]},{'id':'reasoning','category':'thought_level','type':'select','currentValue':'deep','options':[{'value':'deep','name':'Deep'}]}]
@@ -105,9 +112,15 @@ for line in sys.stdin:
         if method=='session/load':
             for _ in range(300):
                 send({'method':'session/update','params':{'sessionId':session,'update':{'sessionUpdate':'agent_message_chunk','content':{'type':'text','text':'already in history'}}}})
-        reply(req,{'sessionId':session,'configOptions':acp_config() if new_acp else [{'category':'thought_level','type':'select','currentValue':'deep'}]})
+        if agy and method=='session/resume':agy_mode='auto'
+        reply(req,{'sessionId':session,'configOptions':agy_config() if agy else acp_config() if new_acp else [{'category':'thought_level','type':'select','currentValue':'deep'}]})
         if agy:
             send({'method':'session/update','params':{'sessionId':session,'update':{'sessionUpdate':'available_commands_update','availableCommands':[{'name':'compact','description':'Compact context'}]}}})
+    elif method=='session/set_config_option' and agy:
+        assert req['params']['configId']=='mode' and req['params']['sessionId']==session
+        agy_mode=req['params']['value']
+        assert agy_mode in ('auto','default')
+        reply(req,{'configOptions':agy_config()})
     elif method=='session/set_config_option' and new_acp:
         if req['params']['configId']=='model':model=req['params']['value']
         reply(req,{'configOptions':acp_config()})
@@ -125,6 +138,9 @@ for line in sys.stdin:
         if claude and model=='fixture-claude':
             send({'type':'system','subtype':'init','session_id':session,'model':model,'effort':'high'})
             send({'type':'system','subtype':'init','session_id':session,'parent_tool_use_id':'child','effort':'low'})
+        if agy and prompt.startswith('fixture-mode-'):
+            actual='full_access' if '--dangerously-skip-permissions' in args else 'approve_for_me' if agy_mode=='auto' else 'ask_for_approval'
+            assert prompt=='fixture-mode-'+actual
         if prompt.startswith('fixture-media'):
             if claude:assert blocks[1]['source']=={'type':'base64','media_type':'image/png','data':'dGVzdA=='}
             elif args==['acp'] or new_acp:assert blocks[1]=={'type':'image','mimeType':'image/png','data':'dGVzdA=='}

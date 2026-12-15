@@ -23,7 +23,7 @@ Example task body:
 
 ## Adding an adapter
 
-Register the module in [agents/adapters/mod.rs](../crates/cala-core/src/agents/adapters/mod.rs). The adapter owns executable discovery metadata, installation and updates, permission modes, launch arguments, model discovery, API compatibility, metering and optional native quota. The first permission mode is the default. Reuse the ACP transport for ACP v1 clients.
+Register the module in [agents/adapters/mod.rs](../crates/cala-core/src/agents/adapters/mod.rs). The adapter owns executable discovery metadata, installation and updates, permission modes, launch arguments, model discovery, API compatibility, metering and optional native quota. The first mode is the initial default. The executor stores per-Agent overrides in `agents/{agent}/launch.json`, alongside launch arguments and environment values. The API only returns the variable names. Radar keeps the initial permission mode. Reuse the ACP transport for ACP v1 clients.
 
 [Subscription sources](../crates/cala-core/src/subscriptions.rs) own managed profiles, identity, credentials, quota and failover. A CLI with its own login can expose models and quota without implementing managed accounts. Setup uses the installation report and provider catalog to decide which controls to show.
 
@@ -33,8 +33,8 @@ Core maps the Session’s `permission_mode` to the selected Agent when starting 
 
 | Mode | Codex sandbox / policy / reviewer | Claude | OpenCode | Antigravity |
 | --- | --- | --- | --- | --- |
-| `ask_for_approval` | workspace-write / on-request / user | default | ask | default ACP rules |
-| `approve_for_me` | workspace-write / on-request / auto_review | auto | unsupported | unsupported |
+| `ask_for_approval` | workspace-write / on-request / user | default | ask | ACP `default` |
+| `approve_for_me` | workspace-write / on-request / auto_review | auto | unsupported | ACP `auto` |
 | `full_access` | danger-full-access / never / user | bypassPermissions | allow | `--dangerously-skip-permissions` |
 
 Adapters translate native questions and permission requests to Cala interactions. See the [Session API](api.md) for answer payloads.

@@ -5,6 +5,7 @@ mod acp;
 pub(crate) mod adapters;
 mod claude;
 pub(crate) mod install;
+pub(crate) mod launch;
 pub(crate) mod output_rate;
 mod session;
 pub(crate) mod versions;
@@ -58,7 +59,9 @@ impl AgentKind {
         self.adapter().id
     }
     pub fn default_mode(self) -> &'static str {
-        self.permission_modes()[0]
+        launch::Settings::read(self)
+            .map(|s| s.mode(self))
+            .unwrap_or(self.permission_modes()[0])
     }
     pub fn permission_modes(self) -> &'static [&'static str] {
         self.adapter().modes
@@ -158,6 +161,10 @@ impl Agent {
             env: &mut env,
             servers: &mcp_servers,
         })?;
+        let launch = launch::Settings::read(kind)?;
+        args.extend(launch.args(kind)?);
+        // The selected account and adapter protocol take precedence over custom variables.
+        env.splice(0..0, launch.environment);
         if let Some(service) = service {
             service.configure(kind, &mut args, &mut env)?;
         }
@@ -220,6 +227,10 @@ impl Agent {
                     if resume {payload["sessionId"]=params["threadId"].clone();}
                     let mut result=self.rpc.request(method,payload).await?;
                     self.thread=if resume {params["threadId"].as_str().context("Missing saved session")?.into()}else{result["sessionId"].as_str().context("Missing ACP session ID")?.into()};
+                    if self.kind==AgentKind::Agy && params["approvalPolicy"]!="never" {
+                        let mode=if params["approvalsReviewer"]=="auto_review" {"auto"} else {"default"};
+                        self.set_agy_mode(&mut result, mode).await?;
+                    }
                     if let Some(model)=params["model"].as_str() {
                         let option=result["configOptions"].as_array().and_then(|options|options.iter().find(|o|o["category"]=="model")).and_then(|o|o["id"].as_str());
                         if let Some(key)=option {
@@ -374,6 +385,19 @@ pub fn response(method: &str, params: &Value, response: &Value) -> Result<Value>
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    #[ignore = "Requires a locally authenticated agy ACP installation"]
+    async fn agy_switches_native_mode_without_sending_a_prompt() {
+        let mut agent = Agent::spawn(
+            AgentKind::Agy, "approve_for_me", "/tmp", None, None, None, None, vec![], None,
+        ).unwrap();
+        agent.open_thread("approve_for_me", None, None).await.unwrap();
+        // Simulate the mode returned when resuming an Auto session in Ask mode.
+        let mut result = json!({"configOptions":[{"id":"mode","currentValue":"auto"}]});
+        agent.set_agy_mode(&mut result, "default").await.unwrap();
+        agent.terminate().await.unwrap();
+    }
 
     #[tokio::test]
     #[ignore = "Requires a locally authenticated agy ACP installation"]

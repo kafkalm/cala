@@ -8,7 +8,7 @@ pub(super) const ADAPTER: Adapter = Adapter {
     id: "agy",
     command: "agy",
     protocol: Protocol::Acp,
-    modes: &["ask_for_approval", "full_access"],
+    modes: &["ask_for_approval", "approve_for_me", "full_access"],
     api_sources: &[],
     compact: true,
     handoff_on_model_change: true,

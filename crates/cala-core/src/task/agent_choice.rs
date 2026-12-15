@@ -30,7 +30,7 @@ impl AgentChoice {
         let access = self
             .permission_mode
             .as_deref()
-            .unwrap_or(provider.default_mode());
+            .unwrap_or_else(|| provider.default_mode());
         provider.validate_mode(access)?;
         if let Some(Some(model)) = &self.model {
             anyhow::ensure!(
