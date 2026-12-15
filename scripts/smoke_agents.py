@@ -148,8 +148,8 @@ print(json.dumps({'jsonrpc': '2.0', 'id': request['id'], 'result': {'tools': [{'
         config_topic=request('/v1/topics',{'project_id':project['id'],'title':'Session config','worktree':False})
         native_default=request('/v1/tasks',{'topic_id':config_topic['id'],'title':'native default','prompt':'hello','model':None})
         assert native_default['session']['model'] is None
-        shared=Path(tmp).resolve()/'data'/'worktrees'/direct['id']
-        assert not shared.exists()
+        trees=Path(tmp).resolve()/'data'/'worktrees'/'repo'
+        assert not trees.exists()
         run='/v1/topics/'+direct['id']+'/run'
         from concurrent.futures import ThreadPoolExecutor
         with ThreadPoolExecutor(2) as pool:
@@ -164,10 +164,14 @@ print(json.dumps({'jsonrpc': '2.0', 'id': request['id'], 'result': {'tools': [{'
         assert request(defaults,{'default_agent':'claude'},method='PATCH')['default_model'] is None
         request(defaults,{'default_agent':'codex','default_model':'fixture-lead'},method='PATCH')
         assert request(defaults,{'default_model':None},method='PATCH')['default_model'] is None
-        assert Path(second['worktree'])==Path(first['worktree'])==shared
+        shared=Path(first['worktree'])
+        assert Path(second['worktree'])==shared and shared.parent==trees and shared.name.isalpha()
         request('/v1/tasks/'+second['id']+'/run',{})
         wait(first['id'])
         wait(second['id'])
+        info=request('/v1/tasks/'+first['id']+'/files')['root']
+        assert info['name']=='repo' and Path(info['path'])==shared/'src'
+        assert Path(info['project_path'])==sub.resolve()
         path='/v1/tasks/'+second['id']
         request(path+'/reply',{'prompt':'fixture-reroute'})
         rerouted=wait(second['id'])['session']['effective_config']
@@ -317,7 +321,7 @@ print(json.dumps({'jsonrpc': '2.0', 'id': request['id'], 'result': {'tools': [{'
         if retained.exists():
             log.seek(0)
             raise AssertionError((git('-C',str(retained),'status','--porcelain','--ignored'),git('-C',str(retained),'reflog','show','-1','--format=%H','HEAD'),log.read().decode()[-1800:]))
-        assert git('rev-parse','cala/'+idle['topic']['id'])==tip
+        assert git('rev-parse','cala/'+retained.name)==tip
         preview=urllib.request.Request(base+'/v1/tasks/'+saved['id']+'/file?path=artifact.txt',headers={'Authorization':f'Bearer {TOKEN}'})
         with urllib.request.urlopen(preview,timeout=5) as file:
             assert file.read()==b'keep this commit'

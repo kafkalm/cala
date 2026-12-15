@@ -107,10 +107,12 @@ pub(super) async fn start(
             tasks::validate_choice(app, w).await?
         }
     }
-    let (project,custom,fetch):(String,Option<String>,bool)=app.db.0.lock().unwrap().query_row("SELECT p.workdir,g.root,g.fetch_before_create FROM projects p CROSS JOIN worktree_settings g WHERE p.id=?", [&input.project_id],|r|Ok((r.get(0)?,r.get(1)?,r.get(2)?))).map_err(anyhow::Error::from)?;
+    let (project,label,custom,fetch):(String,String,Option<String>,bool)=app.db.0.lock().unwrap().query_row("SELECT p.workdir,p.name,g.root,g.fetch_before_create FROM projects p CROSS JOIN worktree_settings g WHERE p.id=?", [&input.project_id],|r|Ok((r.get(0)?,r.get(1)?,r.get(2)?,r.get(3)?))).map_err(anyhow::Error::from)?;
     let mut root = custom
         .map(PathBuf::from)
         .unwrap_or_else(|| app.data.join("worktrees"));
+    let folder = crate::worktree::names::folder(std::path::Path::new(&project), &label);
+    root.push(&folder);
     let mut source = None;
     if let Some(topic) = existing {
         let current = if let Some(parent) = &race.commander {
@@ -127,6 +129,16 @@ pub(super) async fn start(
         };
         if let Some(tree) = current {
             root = tree.parent().context("Invalid checkout")?.into();
+            // Old checkouts lived directly under the configured root.
+            let name = tree.file_name().unwrap().to_string_lossy();
+            if Uuid::parse_str(&name).is_ok()
+                || name
+                    .strip_prefix("race-")
+                    .and_then(|s| s.get(..36))
+                    .is_some_and(|s| Uuid::parse_str(s).is_ok())
+            {
+                root.push(&folder);
+            }
             let started: bool = app
                 .db
                 .0

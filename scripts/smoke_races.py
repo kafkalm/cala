@@ -63,6 +63,8 @@ def run():
         config = call("tasks/" + root)["worker_config"]
         assert (config["agent"], config["model"]) == ("codex", "fixture-worker")
     assert left != right
+    assert left.parent == right.parent and left.name.startswith("race-")
+    assert left.name.rsplit("-",1)[0] == right.name.rsplit("-",1)[0]
     flows = call("orchestrations?topic_id=" + topic)
     assert len(flows) == 2
     for flow in flows:
@@ -145,6 +147,7 @@ def run():
     race = fork("individual", plain_id)
     first, second = finished(race)
     assert len({original, checkout(first), checkout(second)}) == 3
+    assert original.parent == checkout(first).parent == checkout(second).parent
     assert (checkout(first) / "draft").read_text() == "uncommitted"
     (checkout(second) / "draft").write_text("revision")
     call("races/" + race + "/adopt", dict(task_id=second))

@@ -71,8 +71,23 @@ impl Forks {
             published: false,
         };
         std::fs::create_dir_all(root)?;
+        let branches = git(
+            &result.project,
+            &[
+                "for-each-ref",
+                "--format=%(refname:short)",
+                "refs/heads/cala",
+            ],
+        )?;
+        let group = crate::worktree::names::candidates()
+            .find(|word| {
+                let prefix = format!("cala/race-{word}-");
+                !branches.lines().any(|branch| branch.starts_with(&prefix))
+                    && !root.join(format!("race-{word}-1")).exists()
+            })
+            .unwrap();
         for i in 0..count {
-            let name = format!("race-{id}-{i}");
+            let name = format!("race-{group}-{}", i + 1);
             let tree = root.join(&name);
             git(
                 &result.project,

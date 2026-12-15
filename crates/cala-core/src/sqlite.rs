@@ -41,7 +41,7 @@ impl Db {
                 INSERT INTO space_projects(project_id,space_id) VALUES ('inspiration','personal');
                 PRAGMA user_version=1;")?;
         }
-        ensure!(version <= 9, "Unsupported Cala database schema");
+        ensure!(version <= 10, "Unsupported Cala database schema");
         if version < 2 {
             tx.execute_batch("ALTER TABLE task_execution ADD COLUMN reasoning_effort TEXT; ALTER TABLE orchestration_roots ADD COLUMN reasoning_effort TEXT; PRAGMA user_version=2;")?;
         }
@@ -72,6 +72,11 @@ impl Db {
                 CREATE TABLE worktree_settings(singleton INTEGER PRIMARY KEY CHECK(singleton=1), root TEXT, fetch_before_create INTEGER NOT NULL);
                 INSERT INTO worktree_settings VALUES(1,NULL,0);
                 PRAGMA user_version=9;")?;
+        }
+        if version < 10 {
+            tx.execute_batch("ALTER TABLE topics ADD COLUMN worktree_path TEXT COLLATE NOCASE;
+                CREATE UNIQUE INDEX topic_worktree_path ON topics(worktree_path);
+                PRAGMA user_version=10;")?;
         }
         tx.execute_batch("CREATE TABLE IF NOT EXISTS topic_git_base (topic_id TEXT PRIMARY KEY REFERENCES topics(id) ON DELETE CASCADE, oid TEXT NOT NULL)")?;
         tx.execute_batch("CREATE TABLE IF NOT EXISTS revoked_pairing_grants (id TEXT PRIMARY KEY NOT NULL, token_digest BLOB NOT NULL)")?;

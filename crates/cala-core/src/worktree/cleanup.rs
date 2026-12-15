@@ -1,6 +1,6 @@
 use super::{branch, git, Worktrees};
 use crate::{sqlite::Db, App};
-use anyhow::{Context, Result};
+use anyhow::Result;
 use rusqlite::OptionalExtension;
 use std::{
     path::{Path, PathBuf},
@@ -19,19 +19,13 @@ fn candidate(db: &Db, id: &str, cutoff: i64) -> Result<Option<String>> {
         AND o.worktree_activity_at <= ?2",rusqlite::params![id,cutoff],|r|r.get(0)).optional()?)
 }
 
-async fn collect(db: &Db, worktrees: &Worktrees, tree: &Path, cutoff: i64) -> Result<bool> {
-    let id = tree
-        .file_name()
-        .and_then(|s| s.to_str())
-        .context("Invalid Topic worktree name")?;
-    let race_topic: Option<String> = if id.starts_with("race-") {
-        db.0.lock().unwrap().query_row(
-            "SELECT r.topic FROM racers x JOIN races r ON r.id=x.race WHERE x.tree=? AND r.decision IS NOT NULL",
-            [tree.to_string_lossy()],|row|row.get(0)).optional()?
-    } else {
-        None
-    };
-    let id = race_topic.as_deref().unwrap_or(id);
+async fn collect(
+    db: &Db,
+    worktrees: &Worktrees,
+    id: &str,
+    tree: &Path,
+    cutoff: i64,
+) -> Result<bool> {
     let Some(project) = candidate(db, id, cutoff)? else {
         return Ok(false);
     };
@@ -131,28 +125,36 @@ async fn sweep(db: &Db, worktrees: &Worktrees, root: PathBuf, cutoff: i64) -> Re
     let paths = {
         let conn = db.0.lock().unwrap();
         let mut stmt = conn.prepare(
-            "SELECT id,worktree_root FROM topics WHERE worktree AND worktree_activity_at <= ?",
+            "SELECT id,worktree_root,COALESCE(worktree_path,id) FROM topics WHERE worktree AND worktree_activity_at <= ?",
         )?;
         let rows = stmt.query_map([cutoff], |r| {
             let custom: Option<String> = r.get(1)?;
-            Ok(custom
-                .map(PathBuf::from)
-                .unwrap_or_else(|| root.clone())
-                .join(r.get::<_, String>(0)?))
+            Ok((
+                r.get::<_, String>(0)?,
+                custom
+                    .map(PathBuf::from)
+                    .unwrap_or_else(|| root.clone())
+                    .join(r.get::<_, String>(2)?),
+            ))
         })?;
         let mut paths = rows.collect::<rusqlite::Result<Vec<_>>>()?;
-        let mut races=conn.prepare("SELECT x.tree FROM racers x JOIN races r ON x.race=r.id JOIN topics t ON t.id=r.topic WHERE r.decision IS NOT NULL AND t.worktree_activity_at<=?")?;
-        for path in races.query_map([cutoff], |r| r.get::<_, String>(0))? {
-            paths.push(PathBuf::from(path?));
+        let mut races=conn.prepare("SELECT r.topic,x.tree FROM racers x JOIN races r ON x.race=r.id JOIN topics t ON t.id=r.topic WHERE r.decision IS NOT NULL AND t.worktree_activity_at<=?")?;
+        for path in races.query_map([cutoff], |r| {
+            Ok((
+                r.get::<_, String>(0)?,
+                PathBuf::from(r.get::<_, String>(1)?),
+            ))
+        })? {
+            paths.push(path?);
         }
         paths
     };
-    for path in paths {
+    for (id, path) in paths {
         if tokio::fs::symlink_metadata(&path)
             .await
             .is_ok_and(|m| m.is_dir())
         {
-            if let Err(e) = collect(db, worktrees, &path, cutoff).await {
+            if let Err(e) = collect(db, worktrees, &id, &path, cutoff).await {
                 eprintln!("Worktree cleanup {}: {e}", path.display());
             }
         }
@@ -217,7 +219,7 @@ mod tests {
             .unwrap()
             .execute("UPDATE worktree_settings SET root=NULL", [])?;
         let tree = db.topics().worktree(&topic.id, dir.path())?.unwrap();
-        assert_eq!(tree, custom.join(&topic.id));
+        assert_eq!(tree.parent().unwrap(), custom.join("repo"));
         let trees = Worktrees::default();
         let repo_s = repo.to_str().unwrap();
         let (_, opened) = trees.prepare(repo_s, &tree, false).await?;
@@ -229,7 +231,7 @@ mod tests {
             .finish(&task.id, "completed", serde_json::json!({}))?;
         let now = SystemTime::now().duration_since(UNIX_EPOCH)?.as_millis() as i64;
         let later = now + DAY_MS;
-        assert!(!collect(&db, &trees, &tree, now - 7 * DAY_MS).await?);
+        assert!(!collect(&db, &trees, &topic.id, &tree, now - 7 * DAY_MS).await?);
         db.0.lock().unwrap().execute(
             "UPDATE topics SET worktree_activity_at=1 WHERE id=?",
             [&topic.id],
@@ -238,10 +240,10 @@ mod tests {
         fs::write(tree.join("tracked"), "topic")?;
         git(&tree, &["commit", "-am", "topic change"]).await?;
         let tip = git(&tree, &["rev-parse", "HEAD"]).await?;
-        assert!(!collect(&db, &trees, &tree, now - 7 * DAY_MS).await?);
+        assert!(!collect(&db, &trees, &topic.id, &tree, now - 7 * DAY_MS).await?);
         for file in ["private.txt", "untracked.txt", "tracked"] {
             fs::write(tree.join(file), "local")?;
-            assert!(!collect(&db, &trees, &tree, later).await?);
+            assert!(!collect(&db, &trees, &topic.id, &tree, later).await?);
             assert_eq!(fs::read_to_string(tree.join(file))?, "local");
             if file == "tracked" {
                 git(&tree, &["restore", file]).await?;
@@ -254,6 +256,7 @@ mod tests {
             !collect(
                 &db,
                 &trees,
+                &topic.id,
                 &tree,
                 archived["archived_at"].as_i64().unwrap() - 1
             )
@@ -262,12 +265,12 @@ mod tests {
         let first = trees.pin_terminal(&tree);
         let second = trees.pin_terminal(&tree);
         drop(first);
-        assert!(!collect(&db, &trees, &tree, later).await?);
+        assert!(!collect(&db, &trees, &topic.id, &tree, later).await?);
         drop(second);
         // Queue cleanup behind the checkout lock, then let a Task claim the directory.
         let gate = trees.gate(&tree);
         let lock = gate.lock().await;
-        let cleanup = collect(&db, &trees, &tree, later);
+        let cleanup = collect(&db, &trees, &topic.id, &tree, later);
         tokio::pin!(cleanup);
         tokio::select! {biased; r=&mut cleanup=>panic!("unexpected early collection: {r:?}"),_=tokio::task::yield_now()=>{}}
         db.tasks().bind_native_session(&task.id, "thread")?;
@@ -279,22 +282,22 @@ mod tests {
                 "UPDATE tasks SET status=? WHERE id=?",
                 rusqlite::params![status, task.id],
             )?;
-            assert!(!collect(&db, &trees, &tree, later).await?);
+            assert!(!collect(&db, &trees, &topic.id, &tree, later).await?);
         }
         db.0.lock()
             .unwrap()
             .execute("UPDATE tasks SET status='completed' WHERE id=?", [&task.id])?;
         // A user lock and an unfinished Git operation each prevent retirement.
         git(&repo, &["worktree", "lock", tree.to_str().unwrap()]).await?;
-        assert!(!collect(&db, &trees, &tree, later).await?);
+        assert!(!collect(&db, &trees, &topic.id, &tree, later).await?);
         git(&repo, &["worktree", "unlock", tree.to_str().unwrap()]).await?;
         let gitdir = PathBuf::from(git(&tree, &["rev-parse", "--absolute-git-dir"]).await?);
         fs::write(gitdir.join("MERGE_HEAD"), &tip)?;
-        assert!(!collect(&db, &trees, &tree, later).await?);
+        assert!(!collect(&db, &trees, &topic.id, &tree, later).await?);
         fs::remove_file(gitdir.join("MERGE_HEAD"))?;
         fs::write(tree.join("tracked"), "staged")?;
         git(&tree, &["add", "tracked"]).await?;
-        assert!(!collect(&db, &trees, &tree, later).await?);
+        assert!(!collect(&db, &trees, &topic.id, &tree, later).await?);
         git(&tree, &["restore", "--staged", "--worktree", "tracked"]).await?;
         git(&tree, &["switch", "-c", "manual"]).await?;
         assert!(opened.retired().await.is_err());
@@ -303,7 +306,7 @@ mod tests {
         git(&tree, &["switch", "--detach"]).await?;
         assert!(opened.retired().await.is_err());
         assert!(trees.prepare(repo_s, &tree, false).await.is_err());
-        assert!(!collect(&db, &trees, &tree, later).await?);
+        assert!(!collect(&db, &trees, &topic.id, &tree, later).await?);
         git(&tree, &["switch", &branch(&tree)?]).await?;
         sweep(&db, &trees, dir.path().join("worktrees"), later).await?;
         assert!(!tree.exists());
