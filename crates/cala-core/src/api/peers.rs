@@ -12,6 +12,13 @@ use axum::{
 pub(super) fn routes(app: Arc<App>) -> Router<Arc<App>> {
     Router::new()
         .route(
+            "/v1/hosts/{id}/tasks/{task}/file",
+            get(forward_file)
+                .post(forward_file)
+                .put(forward_file)
+                .layer(DefaultBodyLimit::max(super::preview::EDIT_LIMIT)),
+        )
+        .route(
             "/v1/hosts/{id}/attachments",
             post(forward_upload).layer(axum::extract::DefaultBodyLimit::max(
                 crate::attachments::BODY_LIMIT,
@@ -199,7 +206,8 @@ pub(super) fn supported(method: &Method, path: &str) -> bool {
         ),
         Method::PUT => matches!(
             parts.as_slice(),
-            ["projects", _, "orchestrator"]
+            ["tasks", _, "file"]
+                | ["projects", _, "orchestrator"]
                 | ["tasks", _, "session", "config"]
                 | ["agents", _, "defaults" | "executable"]
                 | ["providers", "chatgpt", "policy"]
@@ -261,6 +269,25 @@ pub(super) fn supported(method: &Method, path: &str) -> bool {
         ),
         _ => false,
     }
+}
+
+async fn forward_file(
+    state: State<Arc<App>>,
+    Path((id, task)): Path<(String, String)>,
+    uri: OriginalUri,
+    method: Method,
+    headers: HeaderMap,
+    body: Bytes,
+) -> Result<Response, ApiError> {
+    forward(
+        state,
+        Path((id, format!("tasks/{task}/file"))),
+        uri,
+        method,
+        headers,
+        body,
+    )
+    .await
 }
 
 async fn forward_upload(

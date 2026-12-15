@@ -107,6 +107,8 @@ pub(super) async fn record(
         body,
         if parts.uri.path() == "/v1/attachments" {
             crate::attachments::BODY_LIMIT
+        } else if parts.method == axum::http::Method::PUT && parts.uri.path().ends_with("/file") {
+            super::preview::EDIT_LIMIT
         } else {
             128 * 1024
         },

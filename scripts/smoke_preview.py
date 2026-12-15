@@ -65,7 +65,13 @@ with tempfile.TemporaryDirectory() as temp, http.server.ThreadingHTTPServer(('12
         assert state=='completed',request('/v1/events?after=0')
         assert request(route+'/file?path=docs/plan.md').startswith(b'# Plan')
         assert request(route+'/file?path=docs/pic.png')==b'test-image'
+        edit=dict(path='docs/plan.md',expected=(project/'docs/plan.md').read_text(),text='# Updated')
+        assert request(route+'/file',edit,'PUT')['saved']
+        request(route+'/file',dict(edit,text='stale'),'PUT',409)
+        assert request(route+'/file?path=docs/plan.md')==b'# Updated'
         for path in ['link.md','../private.md']:
+            request(route+'/file',dict(edit,path=path,expected='outside'),'PUT',400)
+            assert outside.read_text()=='outside'
             request(route+'/file',{'path':path},status=400)
         events=request('/v1/events?after=0')['events']
         assert {'file.opened','browser.opened'} <= {e['kind'] for e in events}

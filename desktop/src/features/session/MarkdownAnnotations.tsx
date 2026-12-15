@@ -1,25 +1,21 @@
 import {uiText} from '../../i18n';
 import React,{useEffect,useRef,useState} from 'react';
-import {SourcePreview} from './SourcePreview';
 import type {SessionArtifact} from './transcript';
 import {Dialog} from '@base-ui/react/dialog';
-import {Code,Eye,MessageSquare,MessageSquarePlus,X} from 'lucide-react';
+import {MessageSquare,MessageSquarePlus,X} from 'lucide-react';
 
 type Passage={text:string;range:Range};
 type Note={id:number;passage:Passage;feedback:string};
 type Editor='list'|{id?:number;passage:Passage};
 
-export function MarkdownAnnotations({active,compact,artifact,onAddToMessage,toolbar,children}:{
-  active:boolean;compact?:boolean;artifact:SessionArtifact;
+export function MarkdownAnnotations({active,compact,artifact,onAddToMessage,toolbar,source,children}:{
+  active:boolean;compact?:boolean;artifact:SessionArtifact;source:boolean;
   onAddToMessage?:(feedback:string)=>void;toolbar?:React.ReactNode;children:React.ReactNode;
 }){
   const {text:markdown,path=artifact.name}=artifact;
   const article=useRef<HTMLDivElement>(null);
   const input=useRef<HTMLTextAreaElement>(null);
   const nextId=useRef(1);
-  const [source,setSource]=useState(Boolean(artifact.location));
-
-  React.useLayoutEffect(()=>{if(artifact.location)setSource(true)},[artifact.location]);
   const [selection,setSelection]=useState<Passage>();
   const [notes,setNotes]=useState<Note[]>([]);
   const [removed,setRemoved]=useState<Note[]>([]);
@@ -86,10 +82,6 @@ export function MarkdownAnnotations({active,compact,artifact,onAddToMessage,tool
   return <>
     <div className="tool-document-bar markdown-review-bar">
       {toolbar}
-      <div className="file-modes">
-        <button type="button" title={uiText('preview')} aria-label={uiText('preview')} aria-pressed={!source} onClick={()=>setSource(false)}><Eye size={15}/></button>
-        <button type="button" title={uiText('sourceCode')} aria-label={uiText('sourceCode')} aria-pressed={source} onClick={()=>setSource(true)}><Code size={15}/></button>
-      </div>
       {!compact&&actions}
     </div>
     <div className="tool-document-scroll" hidden={source}>
@@ -101,7 +93,6 @@ export function MarkdownAnnotations({active,compact,artifact,onAddToMessage,tool
         if(note)edit(note.passage,note.id,note.feedback);
       }}>{children}</div>
     </div>
-    {source&&<SourcePreview artifact={artifact} active={active}/>}
     {compact&&actions}
     <Dialog.Root open={active&&Boolean(editor)} onOpenChange={open=>{if(!open)setEditor(undefined)}}>
       <Dialog.Portal container={document.querySelector('.workspace-app')}>

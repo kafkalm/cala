@@ -19,6 +19,17 @@ test('Pi component actions keep the selected host and package', async () => {
   assert.deepEqual(calls.map(call=>JSON.parse(call.body)),[{component:'openma-pi-acp'},{component:'pi'}]);
 });
 
+test('file edits and HEAD use the same executor and literal path',async()=>{
+  const {run,calls}=bridge();
+  const file={hostId:'mini',id:'test',path:'docs/a #1.md'};
+  await run('sessionHead',file);
+  await run('saveSessionFile',{...file,text:'new',expected:'old'});
+  assert.ok(calls[0].url.endsWith('/v1/hosts/mini/tasks/test/changes?head=true&path=docs%2Fa%20%231.md'));
+  assert.ok(calls[1].url.endsWith('/v1/hosts/mini/tasks/test/file'));
+  assert.equal(calls[1].method,'PUT');
+  assert.deepEqual(JSON.parse(calls[1].body),{path:file.path,text:'new',expected:'old'});
+});
+
 test('Git version checks and updates target the selected execution device', async () => {
   const {run,calls}=bridge();
   await run('gitVersions',{hostId:'mini'});

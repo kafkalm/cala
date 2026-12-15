@@ -122,6 +122,8 @@ const operations={
     task:body=>['/v1/tasks','POST',body],
     sessionChanges:({id,path})=>['/v1/tasks/'+segment(id)+'/changes'+(path?'?path='+encodeURIComponent(path):'')],
     sessionFiles:({id,...query})=>['/v1/tasks/'+segment(id)+'/files?'+new URLSearchParams(query)],
+    sessionHead:({id,path})=>['/v1/tasks/'+segment(id)+'/changes?head=true&path='+encodeURIComponent(path)],
+    saveSessionFile:({id,path,text,expected})=>['/v1/tasks/'+segment(id)+'/file','PUT',{path,text,expected}],
     sessionFile:({id,path})=>['/v1/tasks/'+segment(id)+'/file?path='+encodeURIComponent(path)],
     events:({after=0,task_id,before,tail})=>['/v1/events?'+new URLSearchParams({after:String(after),...(task_id?{task_id}:{}),...(before?{before:String(before)}:{}),...(tail?{tail:'true'}:{})})],
     requests:({id})=>['/v1/tasks/'+segment(id)+'/requests'],

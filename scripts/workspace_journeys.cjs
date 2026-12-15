@@ -874,10 +874,11 @@ module.exports=async function journeys({win,phone,space,project,api,dir,electron
    await session.getByText('Reading marker 145',{exact:true}).waitFor();
    assert.ok(Math.abs(await offset()-before)<4,'append moved reading anchor: '+before+' -> '+await offset());
    const back=session.locator(mobile?'.mobile-session-heading > .session-back':'.session-toolbar > .session-back').first();
+   const picture=await p.locator('.session-compose:visible').screenshot({scale:'css'});
    const report=['|Project|Locale|Revision|Tests|Started|Finished|Status|',
      '|---|---|---|---:|---|---|---|',
      '|North Coast|Français|51d0a9b|100|15:34|16:02|Complete|',
-     '', '```ts', 'const locale = "fr";', '```', '', '> ```txt', '> Rapport', '> ```'].join('\n');
+     '', '```ts', 'const locale = "fr";', '```', '', '> ```txt', '> Rapport', '> ```','','![composer.png](data:image/png;base64,'+picture.toString('base64')+')'].join('\n');
    const sibling=await api('/v1/tasks',{topic_id:topic.id,title:'Second reading task',prompt:report});
    await back.click();
    await session.waitFor({state:'hidden'});
@@ -900,6 +901,21 @@ module.exports=async function journeys({win,phone,space,project,api,dir,electron
      await table.press('ArrowRight',{delay:100});
      await p.waitForFunction(()=>document.querySelector('.message-table')?.scrollLeft>0);
    }
+   const thumb=session.locator('.chat-user .markdown-image');
+   await thumb.locator('img').evaluate(img=>img.decode());
+   await thumb.evaluate(el=>el.scrollIntoView({block:'center',behavior:'instant'}));
+   await layout();
+   const chatState=()=>session.evaluate(el=>[el.dataset.expanded,el.dataset.toolsOpen,el.querySelector('.session-scroll').scrollTop]);
+   const beforePreview=await chatState();
+   await thumb.click();
+   const viewer=p.locator('.session-picture');
+   await viewer.locator('img').evaluate(img=>img.decode());
+   await viewer.getByRole('button',{name:labels.zoomIn}).click();
+   await viewer.getByText('125%').waitFor();
+   if(mobile)await viewer.getByRole('button',{name:labels.dismissProject}).tap();
+   else await p.keyboard.press('Escape');
+   await viewer.waitFor({state:'hidden'});
+   assert.deepEqual(await chatState(),beforePreview,'The image dialog must preserve the conversation and file tabs');
    const copies=session.locator('.message-code-bar [data-copy-code]');
    for(const copy of [copies.first(),copies.nth(1)]){
      const size=await copy.boundingBox();

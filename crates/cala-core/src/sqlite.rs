@@ -74,9 +74,11 @@ impl Db {
                 PRAGMA user_version=9;")?;
         }
         if version < 10 {
-            tx.execute_batch("ALTER TABLE topics ADD COLUMN worktree_path TEXT COLLATE NOCASE;
+            tx.execute_batch(
+                "ALTER TABLE topics ADD COLUMN worktree_path TEXT COLLATE NOCASE;
                 CREATE UNIQUE INDEX topic_worktree_path ON topics(worktree_path);
-                PRAGMA user_version=10;")?;
+                PRAGMA user_version=10;",
+            )?;
         }
         tx.execute_batch("CREATE TABLE IF NOT EXISTS topic_git_base (topic_id TEXT PRIMARY KEY REFERENCES topics(id) ON DELETE CASCADE, oid TEXT NOT NULL)")?;
         tx.execute_batch("CREATE TABLE IF NOT EXISTS revoked_pairing_grants (id TEXT PRIMARY KEY NOT NULL, token_digest BLOB NOT NULL)")?;

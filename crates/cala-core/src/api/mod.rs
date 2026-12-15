@@ -203,7 +203,7 @@ pub fn router(app: Arc<App>) -> Router {
         .route("/v1/tasks/{id}/files", get(session_files::files))
         .route(
             "/v1/tasks/{id}/file",
-            get(preview::file).post(preview::open_file),
+            get(preview::file).post(preview::open_file).merge(put(preview::save).layer(DefaultBodyLimit::max(preview::EDIT_LIMIT))),
         )
         .route(
             "/v1/tasks/{id}/browser/{action}",

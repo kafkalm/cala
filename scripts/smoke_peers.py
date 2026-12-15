@@ -100,7 +100,7 @@ def exercise(tmp, stack):
             else:
                 self.wfile.write(body)
 
-        do_POST = do_DELETE = do_GET = relay
+        do_PUT = do_POST = do_DELETE = do_GET = relay
 
         def log_message(self, *args):
             pass
@@ -230,6 +230,13 @@ def exercise(tmp, stack):
     task_workdir=Path(book.request(path)['worktree'])
     (task_workdir/'remote-report.pdf').write_bytes(b'%PDF-test')
     assert book.request(path+'/file?path=remote-report.pdf')==b'%PDF-test'
+    note = task_workdir/'review.md'
+    note.write_text('original')
+    edit = dict(path='review.md',expected='original',text='draft'*30000)
+    assert book.request(path+'/changes?head=true&path=review.md')['text']==''
+    assert book.request(path+'/file',edit,str(uuid.uuid4()),method='PUT')['saved']
+    book.request(path+'/file',dict(edit,text='stale'),str(uuid.uuid4()),409,method='PUT')
+    assert note.read_text()==edit['text']
     slow_pdf = b'%PDF'+bytes(9*1024)
     (task_workdir/'slow-preview.pdf').write_bytes(slow_pdf)
     assert book.request(path+'/file?path=slow-preview.pdf') == slow_pdf

@@ -66,7 +66,7 @@
 .session-view-actions .session-status {margin-right:12px}
 .session-conversation-label {padding:16px 16px 0;font-size:11px;color:var(--text-secondary);flex:none}
 .session-requests {display:contents}
-.session-scroll {flex:1;overflow:auto;min-height:0;scrollbar-width:thin;overscroll-behavior:contain}
+.session-scroll {outline:none;flex:1;overflow:auto;min-height:0;scrollbar-width:thin;overscroll-behavior:contain}
 .session-transcript {max-width:720px;margin:0 auto;padding:20px 12px;display:flex;flex-direction:column;gap:22px}
 .chat-message {font-size:var(--chat-size);min-width:0;overflow-wrap:anywhere;line-height:1.6}
 .chat-message p {white-space:pre-wrap}
@@ -99,19 +99,11 @@
   --compose-line:var(--seam);
   --compose-ring:var(--action-focus);
   container:session-composer / inline-size;
-  --compose-shadow:0 2px 5px var(--inset-shadow),0 6px 24px var(--inset-shadow);
   padding:9px;
   background:var(--card);
   border:1px solid var(--seam);
   border-radius:22px;
-  box-shadow:var(--compose-shadow);
-}
-.session-compose:focus-within {
-  border-color:color-mix(in srgb,var(--action-focus) 55%,var(--seam));
-  box-shadow:0 0 0 2px var(--qt-accent-soft),var(--compose-shadow);
-}
-@media(prefers-reduced-motion:no-preference) {
-  .session-compose {transition:border-color .16s,box-shadow .16s}
+  box-shadow:0 2px 5px var(--inset-shadow),0 6px 24px var(--inset-shadow);
 }
 .session-compose textarea {
   display:block;

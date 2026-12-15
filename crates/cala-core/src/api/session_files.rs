@@ -111,7 +111,7 @@ pub(super) async fn files(
         "SELECT p.name FROM projects p JOIN topics t ON t.project_id=p.id JOIN tasks x ON x.topic_id=t.id WHERE x.id=?",
         [&task], |r|r.get(0)).map_err(anyhow::Error::from)?;
     let root_info = json!({"name": crate::worktree::names::repository_name(&project, &label),
-        "project_path":project,
+        "project_path":project, "git":root.ancestors().any(|p|p.join(".git").exists()),
         "path": root, "separator": std::path::MAIN_SEPARATOR});
     let entries = tokio::task::spawn_blocking(move || {
         let _guard = guard;

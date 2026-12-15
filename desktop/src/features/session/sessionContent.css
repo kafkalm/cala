@@ -369,3 +369,93 @@ button.session-context-meter:hover,button.session-context-meter[data-popup-open]
   .session-compose-actions button.session-context-meter {font-size:0;gap:0}
   .session-model-control .combined-agent-trigger>svg:last-child {display:none}
 }
+
+/* Keep the conversation and inspector at their current width while viewing an image. */
+.workspace-app .image-backdrop {background:rgb(13 19 30 / 38%);backdrop-filter:blur(2px)}
+.session-picture {
+  position:fixed;z-index:101;inset:50% auto auto 50%;transform:translate(-50%,-50%);
+  max-width:calc(100vw - 24px);min-width:min(340px,100vw - 24px);width:max-content;padding-inline:10px;
+  color:var(--text-main);background:var(--card);border:1px solid var(--edge);border-radius:16px;
+  box-shadow:0 18px 60px var(--frame-shadow);outline:none;overflow:hidden;
+}
+.session-picture header {display:flex;margin-inline:-10px;align-items:center;gap:2px;padding:6px 8px 6px 16px;border-bottom:1px solid var(--seam)}
+.session-picture header>svg {flex:none;color:var(--text-secondary)}
+.session-picture h2 {flex:1;min-width:0;width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:14px;font-weight:600;margin:0 8px}
+.session-picture button {
+  display:grid;place-items:center;min-width:34px;height:34px;border-radius:8px;
+  font-size:13px;font-variant-numeric:tabular-nums;color:var(--text-secondary);
+}
+.session-picture button:nth-of-type(2) {width:48px}
+.session-picture button:last-child {margin-left:10px;position:relative}
+.session-picture button:last-child:before {content:'';position:absolute;left:-6px;height:16px;border-left:1px solid var(--seam)}
+.session-picture button:disabled {opacity:.4}
+.session-picture button:enabled:is(:hover,:active) {background:var(--selected);color:var(--wordmark)}
+.session-picture :focus-visible {outline:2px solid var(--action-focus);outline-offset:-2px}
+.session-picture p {padding:28px;text-align:center;font-size:14px}
+.picture-viewport {
+  display:flex;margin:10px auto;overflow:auto;overscroll-behavior:contain;scrollbar-width:thin;border-radius:8px;
+  width:min(var(--picture-width,320px),1120px,100vw - 46px,(100dvh - 112px)*var(--picture-ratio,1));
+}
+.picture-viewport img {display:block;flex:none;max-width:none;height:auto;align-self:flex-start;margin:auto}
+.picture-viewport[aria-busy=true] {height:120px;background:var(--selected)}
+@media(pointer:coarse) {
+  .session-picture button {min-width:44px;height:44px}
+  .session-picture header {padding:3px 4px 3px 12px;gap:0}
+  .session-picture button:last-child {margin-left:4px}
+  .session-picture button:last-child:before {left:-2px}
+}
+@media(max-width:350px) {
+  .session-picture header>svg {display:none}
+  .session-picture h2 {margin-left:0}
+}
+
+.tool-tab[data-dirty=true]::before {
+  content:'';position:absolute;top:6px;left:20px;width:7px;height:7px;border-radius:50%;
+  background:var(--status-amber,#cc851a);box-shadow:0 0 0 2px var(--card);pointer-events:none
+}
+.file-code:not([hidden]) {display:flex;flex-direction:column;flex:1;min-width:0;min-height:0}
+.tool-document-bar .file-save {margin-left:5px;font-size:12px;min-width:74px}
+@container file-pane (max-width:620px) {
+  .tool-document-bar .file-save {min-width:32px}
+  .tool-document-bar .file-save span {display:none}
+}
+.tool-document-bar .file-save[data-saved=true] {color:var(--status-green);background:color-mix(in srgb,var(--status-green) 10%,transparent);opacity:1}
+@media (prefers-reduced-motion:no-preference) {
+  .file-save[data-saved=true] svg,.tool-tab[data-dirty=true]::before {animation:file-mark-in .18s ease-out}
+}
+@keyframes file-mark-in {from {transform:scale(.65);opacity:0}}
+.tool-document-bar .file-save:enabled {background:var(--wordmark);color:var(--card)}
+.tool-document-bar .file-save:enabled:hover {opacity:.88}
+.tool-document-bar .file-save:disabled {color:var(--text-secondary)}
+.file-discard h2 {font-size:15px;margin:4px}
+.file-discard footer button:last-child {color:var(--text-danger)}
+.file-diff-controls {display:flex;align-items:center;gap:4px;font-size:12px;font-variant-numeric:tabular-nums;padding:0 5px}
+.file-diff-controls button {padding-inline:4px}
+.file-diff {flex:1;min-width:0;overflow:auto;position:relative;font:13px/1.7 var(--qt-font-mono);background:var(--canvas);user-select:text;-webkit-user-select:text}
+.file-diff>p,.file-diff>svg {margin:18px;color:var(--text-secondary);font:13px/1.6 var(--qt-font-sans)}
+.file-diff section {min-width:max-content}
+.file-hunk {padding:4px 12px;color:var(--text-secondary);background:var(--selected);user-select:none}
+.file-diff .patch-line {white-space:pre;line-height:1.75;tab-size:4}
+.file-diff .patch-line>i {width:6ch}
+.file-diff .patch-line[data-kind=add] {background:color-mix(in srgb,var(--status-green) 13%,transparent)}
+.file-diff .patch-line[data-kind=remove] {background:color-mix(in srgb,var(--text-danger) 12%,transparent)}
+.tool-tabs-root {container:file-pane / inline-size}
+@container file-pane (max-width:490px) {
+  .tool-document-bar:has(.file-modes) .file-address {flex-basis:calc(100% - 106px);margin:0}
+  .tool-document-bar .file-modes {margin-left:0}
+  .tool-document-bar .file-save {margin-left:auto;order:2}
+  .tool-document-bar .file-diff-controls {order:1;margin-left:auto}
+  .tool-document-bar .file-action-error {order:3}
+}
+@container file-pane (max-width:395px) {
+  .file-diff-controls:has(button) span {display:none}
+}
+@container file-pane (max-width:355px) {
+  .tool-document-bar:has(.file-diff-controls) .file-address {flex-basis:calc(100% - 206px)}
+  .tool-document-bar .file-diff-controls {order:-1;margin-left:0;padding:0;gap:0}
+}
+.file-diff .patch-line>span {display:flex}
+.file-diff .patch-line b {width:2ch;user-select:none}
+.file-diff .patch-line[data-kind=add] b {color:var(--status-green)}
+.file-diff .patch-line[data-kind=remove] b {color:var(--text-danger)}
+.file-diff section[data-current=true] .file-hunk {box-shadow:inset 3px 0 var(--action-focus);color:var(--wordmark)}
