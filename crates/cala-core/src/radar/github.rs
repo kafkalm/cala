@@ -44,6 +44,12 @@ struct Entry {
 
 type Item = (String, String, Option<String>);
 
+pub(crate) fn token() -> Option<String> {
+    ["GH_TOKEN", "GITHUB_TOKEN"]
+        .iter()
+        .find_map(|key| std::env::var(key).ok().filter(|v| !v.is_empty()))
+}
+
 // Each saved window drains issue/PR openings, then conversation comments.
 pub(super) async fn poll(
     client: &Client,
@@ -79,19 +85,22 @@ pub(super) async fn poll(
     let mut request = client
         .get(url)
         .header("Accept", "application/vnd.github+json");
-    if let Some(token) = ["GH_TOKEN", "GITHUB_TOKEN"]
-        .iter()
-        .find_map(|key| std::env::var(key).ok().filter(|v| !v.is_empty()))
-    {
+    if let Some(token) = token() {
         request = request.bearer_auth(token);
     }
     let response = request.send().await?;
+    if let Some(retry) = rate_limit(&response) {
+        return Err(RateLimit(retry).into());
+    }
+    let rows: Vec<Entry> = response.error_for_status()?.json().await?;
+    Ok(batch(rows, feed, page, since, end))
+}
+
+pub(crate) fn rate_limit(response: &reqwest::Response) -> Option<i64> {
     let headers = response.headers();
     let header = |name| headers.get(name).and_then(|v| v.to_str().ok());
     if matches!(response.status().as_u16(), 403 | 429) {
-        let now = std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)?
-            .as_secs() as i64;
+        let now = Utc::now().timestamp();
         let delay = header("retry-after").and_then(|v| v.parse::<i64>().ok());
         let exhausted = header("x-ratelimit-remaining") == Some("0");
         if delay.is_some() || exhausted || response.status().as_u16() == 429 {
@@ -99,11 +108,10 @@ pub(super) async fn poll(
                 .map(|s| now.saturating_add(s))
                 .or_else(|| header("x-ratelimit-reset").and_then(|v| v.parse().ok()))
                 .unwrap_or(now + 120);
-            return Err(RateLimit(retry.max(now + 1)).into());
+            return Some(retry.max(now + 1));
         }
     }
-    let rows: Vec<Entry> = response.error_for_status()?.json().await?;
-    Ok(batch(rows, feed, page, since, end))
+    None
 }
 
 fn batch(

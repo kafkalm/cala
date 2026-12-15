@@ -188,15 +188,7 @@
 .race-mark:not([data-status=completed]) .race-check {stroke-dashoffset:1;opacity:0}
 .race-round .execution-tasks {padding-bottom:4px}
 .race-round .execution-task+.execution-task {margin-top:6px}
-/* Keep the task count when the Topic itself is closed. */
-details[open]+.execution-total[data-repeat] {display:flex;flex-wrap:wrap;align-items:center;gap:6px 12px}
-details[open]+.execution-total[data-repeat] .topic-git {flex-basis:100%;margin-bottom:0}
-details[open]+.execution-total[data-repeat] .execution-context {min-width:0;flex:1 1 180px}
-details[open]+.execution-total[data-repeat] .execution-progress {display:none}
-details[open]+.execution-total[data-repeat] .execution-summary {margin:0 0 0 auto}
 [data-mobile=true] .execution-card:has(.race-round,.race-history) {--text-muted:var(--text-secondary)}
-[data-mobile=true] details[open]+.execution-total[data-repeat] .execution-context {order:1;flex-basis:100px;justify-content:flex-end}
-[data-mobile=true] details[open]+.execution-total[data-repeat] .execution-summary {margin:0}
 @media(prefers-reduced-motion:no-preference) {
   .execution-card .race-bar {transition:transform 160ms var(--qt-ease),background-color 160ms ease}
   .execution-card .race-bar:active {transform:scale(.978)}

@@ -25,10 +25,6 @@ pub(super) async fn workspace(
     Query(q): Query<SourceQuery>,
 ) -> ApiResult {
     if let Some(host) = q.host_id.as_deref().filter(|s| !s.is_empty()) {
-        let peer = app
-            .peers
-            .get(host)
-            .ok_or_else(|| ApiError(StatusCode::NOT_FOUND, "Unknown execution host".into()))?;
         let mut route = url::Url::parse("http://local/v1/topics/").unwrap();
         route
             .path_segments_mut()
@@ -43,33 +39,40 @@ pub(super) async fn workspace(
             route.query_pairs_mut().append_pair("target", &target);
         }
         let path = format!("{}?{}", route.path(), route.query().unwrap_or(""));
-        let (status, body, _) = app
-            .peers
-            .forward(&peer, Method::GET, &path, Bytes::new(), None)
-            .await
-            .map_err(|e| match e {
-                crate::peers::Failure::Offline => ApiError(
-                    StatusCode::SERVICE_UNAVAILABLE,
-                    "Source device is offline".into(),
-                ),
-                crate::peers::Failure::Unauthorized => {
-                    ApiError(StatusCode::UNAUTHORIZED, "Reconnect source device".into())
-                }
-                crate::peers::Failure::Unknown => {
-                    ApiError(StatusCode::NOT_FOUND, "Unknown source device".into())
-                }
-            })?;
-        if !status.is_success() {
-            return Err(ApiError(
-                status,
-                "Could not read sources on this device".into(),
-            ));
-        }
-        return Ok(Json(
-            serde_json::from_slice(&body).map_err(anyhow::Error::from)?,
-        ));
+        return forward(&app, host, &path).await;
     }
     list(State(app), Path(id), Query(q)).await
+}
+pub(super) async fn forward(app: &App, host: &str, path: &str) -> ApiResult {
+    let peer = app
+        .peers
+        .get(host)
+        .ok_or_else(|| ApiError(StatusCode::NOT_FOUND, "Unknown execution host".into()))?;
+    let (status, body, _) = app
+        .peers
+        .forward(&peer, Method::GET, path, Bytes::new(), None)
+        .await
+        .map_err(|e| match e {
+            crate::peers::Failure::Offline => ApiError(
+                StatusCode::SERVICE_UNAVAILABLE,
+                "Source device is offline".into(),
+            ),
+            crate::peers::Failure::Unauthorized => {
+                ApiError(StatusCode::UNAUTHORIZED, "Reconnect source device".into())
+            }
+            crate::peers::Failure::Unknown => {
+                ApiError(StatusCode::NOT_FOUND, "Unknown source device".into())
+            }
+        })?;
+    if !status.is_success() {
+        return Err(ApiError(
+            status,
+            "Could not read sources on this device".into(),
+        ));
+    }
+    Ok(Json(
+        serde_json::from_slice(&body).map_err(anyhow::Error::from)?,
+    ))
 }
 #[derive(Deserialize)]
 pub(super) struct Link {

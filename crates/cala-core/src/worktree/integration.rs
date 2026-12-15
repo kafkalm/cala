@@ -109,7 +109,9 @@ impl App {
                 }
             });
         }
+        drop(cache);
         board["topics"] = rows;
+        self.extensions.project(self, &mut board)?;
         Ok(board)
     }
 }

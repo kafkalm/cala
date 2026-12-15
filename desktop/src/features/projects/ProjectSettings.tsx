@@ -1,10 +1,13 @@
+import {InstallCardExtension} from './InstallCardExtension';
+import {CardExtensionSettings} from './CardExtensionSettings';
+import type {ExtensionSetting} from '../topics/cardExtensionModel';
 import {uiText} from '../../i18n';
 import {readCommander,saveProjectExecution,type Commander} from '../../api/projectExecution';
 import {workspaceError} from '../../api/workspace';
 import React,{useEffect,useId,useRef,useState} from 'react';
 import {Tabs} from '@base-ui/react/tabs';
 import {Switch} from '@base-ui/react/switch';
-import {Laptop,LoaderCircle,RefreshCw} from 'lucide-react';
+import {Laptop,LoaderCircle,Plus,RefreshCw} from 'lucide-react';
 import {accountApi,connections,type Account} from '../../api/accounts';
 import {ConnectionIcon} from '../settings/ConnectionIcon';
 import type {Appearance} from '../../useAppearance';
@@ -12,18 +15,31 @@ import {SubmitButton} from '../../ui/SubmitButton';
 import {ChoicePicker} from '../../ui/ChoicePicker';
 import {AgentPicker,useInstalledAgents,type AgentSelection,type WorkspaceApi} from '../topics/AgentPicker';
 
-export type SettingsProject={id:string;name:string;workdir?:string|null;default_agent?:string;default_provider_id?:string|null;default_model?:string|null;default_worktree?:boolean};
+export type SettingsProject={cardContext?:import('./ExtensionPreview').PreviewContext;id:string;name:string;workdir?:string|null;default_agent?:string;default_provider_id?:string|null;default_model?:string|null;default_worktree?:boolean};
 type Platform='feishu'|'slack';
 type Binding={project_id:string;account:string;kind:string;target:string;platform?:Platform};
 type Destination={account:string;target:string};
 const platforms:Platform[]=['feishu','slack'];
 const choice=(agent='codex',model?:string|null,provider?:string|null):AgentSelection=>({agent,provider_id:provider||undefined,model:model||undefined});
 
-export function ProjectSettings({project,api,appearance,hostId='',deviceName,onSaved,allowedFeishuIds,allowedSlackIds,spaceId='',radar,initialTab='general'}:{
-  project:SettingsProject;api:WorkspaceApi;appearance:Appearance;hostId?:string;deviceName?:string;
+export function ProjectSettings({compact,project,api,appearance,hostId='',deviceName,onSaved,allowedFeishuIds,allowedSlackIds,spaceId='',radar,initialTab='general'}:{
+  compact?:boolean;project:SettingsProject;api:WorkspaceApi;appearance:Appearance;hostId?:string;deviceName?:string;
   onSaved?:()=>void|Promise<void>;allowedFeishuIds?:string[]|null;allowedSlackIds?:string[]|null;spaceId?:string;radar?:React.ReactNode;initialTab?:string;
 }){
   const id=useId();
+  const [installing,setInstalling]=useState(false);
+  const [extensions,setExtensions]=useState<ExtensionSetting[]>();
+  const [extensionsDirty,setExtensionsDirty]=useState(false);
+  const [extensionError,setExtensionError]=useState('');
+  const [loadRevision,reload]=useState(0);
+  useEffect(()=>{
+    let current=true;
+    setExtensions(undefined);setExtensionsDirty(false);setExtensionError('');
+    api<ExtensionSetting[]>('cardExtensionSettings',{id:project.id,hostId}).then(rows=>{
+      if(current)setExtensions(rows);
+    }).catch(e=>{if(current)setExtensionError(workspaceError(e))});
+    return ()=>{current=false};
+  },[project.id,hostId,loadRevision]);
   const installed=useInstalledAgents(api,hostId);
   const [tab,setTab]=useState(initialTab);
   useEffect(()=>setTab(initialTab),[initialTab]);
@@ -76,6 +92,10 @@ export function ProjectSettings({project,api,appearance,hostId='',deviceName,onS
           if(savedDestinations.current)savedDestinations.current={...savedDestinations.current,[platform]:value};
         }
       }
+      if(extensionsDirty&&extensions){
+        await api('saveCardExtensions',{id:project.id,hostId,entries:extensions.map(({id,enabled})=>({id,enabled}))});
+        setExtensionsDirty(false);
+      }
       await onSaved?.();setSaved(true);
     }catch(e){setError(workspaceError(e))}finally{setSaving(false)}
   }
@@ -95,6 +115,19 @@ export function ProjectSettings({project,api,appearance,hostId='',deviceName,onS
       <h2 id={id+'-repository'}>{uiText('repository')}</h2>
       <div className="project-settings-glass"><div className="project-repository-row"><Laptop size={21}/><span>{deviceName||(hostId?uiText('remoteDevice'):uiText('thisMac'))}</span><code title={project.workdir||''}>{project.workdir||uiText('noRepositoryLinked')}</code></div>
 </div>
+    </section>
+    <section className="project-settings-section">
+      <div className="extension-heading"><h2>{uiText('cardExtensions')}</h2>
+        {!hostId&&window.calaWorkspace&&<button type="button" disabled={!extensions||saving} onClick={()=>setInstalling(true)}>
+          <Plus size={15}/>{uiText('extensionInstall')}</button>}
+      </div>
+      {installing&&<InstallCardExtension api={api} project={project} close={()=>setInstalling(false)} installed={entry=>{
+        setExtensions(rows=>[...(rows||[]).filter(row=>row.id!==entry.id),entry]);
+        setInstalling(false);
+      }}/>}
+      {extensions?<CardExtensionSettings compact={compact} project={project} rows={extensions} disabled={saving} change={rows=>{setExtensions(rows);setExtensionsDirty(true);edit()}}/>:
+        extensionError?<div className="project-settings-load-error" role="alert">{extensionError}<button type="button" onClick={()=>reload(v=>v+1)}>{uiText('retry')}</button></div>:
+        <LoaderCircle size={16} className="spin"/>}
     </section>
     </Tabs.Panel><Tabs.Panel value="agent">
 

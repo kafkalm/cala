@@ -7,7 +7,7 @@ type Queue = ReturnType<typeof mergeQueue>;
 type Row = Queue['pending'][number];
 type Props = { queue: Queue; open: (item: Row) => void };
 
-export function GitStatus({ git, details = false }: { git?: TopicGit; details?: boolean }) {
+export function gitPresentation(git?:TopicGit) {
   if (!git || git.state === 'checking') return null;
   const branch = git.local ? t('localBranch', {branch: git.target ?? ''}) : git.target ?? '';
   const [Icon, text] = (
@@ -19,6 +19,12 @@ export function GitStatus({ git, details = false }: { git?: TopicGit; details?: 
       unknown: [CircleHelp, t('gitUnknown')],
     } as const
   )[git.state];
+  return {Icon,text};
+}
+export function GitStatus({ git, details = false }: { git?: TopicGit; details?: boolean }) {
+  const presentation=gitPresentation(git);
+  if(!git||!presentation)return null;
+  const {Icon,text}=presentation;
   return (
     <span className="topic-git" data-git={git.state} title={text}>
       <Icon size={14} aria-hidden="true" />

@@ -1,0 +1,10 @@
+{
+  "api_version": 1,
+  "id": "example.budget",
+  "name": "用量预算",
+  "version": "1.0.0",
+  "preview": [{"label":"用量预算","text":"已用 72%"}],
+  "input": "topic",
+  "fields": ["usage"],
+  "command": ["node", "resolve.mjs"]
+}
