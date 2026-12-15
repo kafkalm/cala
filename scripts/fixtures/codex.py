@@ -88,6 +88,9 @@ for line in sys.stdin:
                     print('model/list', file=log)
             item['supportedReasoningEfforts'] = [{'reasoningEffort':level} for level in ('low','medium','high','xhigh')]
         respond(req, {'data':[item], 'nextCursor':'second' if more else None})
+    elif method == 'thread/sample':
+        assert params['threadId'] == thread and params['disableMcp'] and params['expectedTurnId']
+        respond(req, {'sourceTurnId':params['expectedTurnId'], 'text':'帮我检查这次提交的改动'})
     elif method == 'initialized':
         pass
     elif method in ('thread/start', 'thread/resume'):

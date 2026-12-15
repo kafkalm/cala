@@ -4,6 +4,7 @@ use crate::{
     App,
 };
 use anyhow::{anyhow, bail, Context, Result};
+use futures_util::future::{BoxFuture, FutureExt, Shared};
 use serde_json::{json, Value};
 use std::{
     collections::HashMap,
@@ -14,6 +15,7 @@ use tokio::sync::{mpsc, oneshot, watch};
 
 pub type Sessions = Mutex<HashMap<String, mpsc::Sender<Control>>>;
 pub enum Action {
+    Predict(String),
     Compact(String),
     Start(String),
     Switch(crate::task::handoff::Switch),
@@ -36,7 +38,51 @@ struct Pending {
     method: String,
     params: Value,
 }
+struct Prediction {
+    turn: String,
+    result: Option<Shared<BoxFuture<'static, Value>>>,
+}
+
+impl Prediction {
+    // Reopening the same turn or pairing another device shares even a pending sample.
+    async fn request(&mut self, agent: &mut Agent) -> Shared<BoxFuture<'static, Value>> {
+        if let Some(result) = &self.result {
+            return result.clone();
+        }
+        let turn = self.turn.clone();
+        let response = agent.sample_reply(&turn).await.ok();
+        let result = async move {
+            let Some(rx) = response else {
+                return Value::Null;
+            };
+            let Ok(Ok(frame)) = tokio::time::timeout(Duration::from_secs(15), rx).await else {
+                return Value::Null;
+            };
+            let sample = &frame["result"];
+            if sample["sourceTurnId"] != turn {
+                return Value::Null;
+            }
+            match sample["text"].as_str().map(str::trim) {
+                Some(text)
+                    if !text.is_empty()
+                        && text != "NONE"
+                        && text.lines().count() == 1
+                        && text.chars().count() <= 160 =>
+                {
+                    json!(text)
+                }
+                _ => Value::Null,
+            }
+        }
+        .boxed()
+        .shared();
+        self.result = Some(result.clone());
+        result
+    }
+}
+
 struct Session {
+    prediction: Option<Prediction>,
     app: Arc<App>,
     task: String,
     rpc: Agent,
@@ -198,7 +244,10 @@ async fn serve(
     );
     // The desktop bundle ships cala next to Core, outside the login shell's PATH.
     if let Some(bin) = std::env::current_exe()?.parent() {
-        if bin.join(format!("cala{}", std::env::consts::EXE_SUFFIX)).is_file() {
+        if bin
+            .join(format!("cala{}", std::env::consts::EXE_SUFFIX))
+            .is_file()
+        {
             let path = std::env::var_os("PATH").unwrap_or_default();
             let dirs = std::iter::once(bin.to_owned()).chain(std::env::split_paths(&path));
             if let Ok(path) = std::env::join_paths(dirs) {
@@ -240,6 +289,7 @@ async fn serve(
         json!({"thread_id":thread,"agent":kind.name(),"model":model,"cwd":cwd,"configuration":effective,"capabilities":rpc.capabilities()}),
     )?;
     let mut session = Session {
+        prediction: None,
         app,
         task,
         rpc,
@@ -302,6 +352,16 @@ async fn serve(
             control=rx.recv()=> {
                 let control=control.context("Session command channel closed")?;
                 if matches!(control.action,Action::Start(_) | Action::Switch(_)){exhausted.clear();}
+                if let Action::Predict(turn) = control.action {
+                    let Some(reply) = control.reply else { continue };
+                    if let Some(sample) = session.prediction.as_mut().filter(|p| p.turn == turn) {
+                        let result = sample.request(&mut session.rpc).await;
+                        tokio::spawn(async move { let _ = reply.send(Ok(result.await)); });
+                    } else {
+                        let _ = reply.send(Ok(Value::Null));
+                    }
+                    continue;
+                }
                 let is_start=matches!(control.action,Action::Start(_));
                 let result=match control.action {
                     Action::Switch(change)=>{
@@ -464,7 +524,7 @@ impl Session {
     }
     async fn control(&mut self, action: Action) -> Result<Value> {
         match action {
-            Action::Switch(_) => unreachable!("Handled by runtime supervisor"),
+            Action::Switch(_) | Action::Predict(_) => unreachable!("Handled by runtime supervisor"),
             Action::Start(prompt) => {
                 if self.turn.is_some() {
                     return Err(client("A turn is already active"));
@@ -497,12 +557,14 @@ impl Session {
                     json!({"thread_id":self.thread,"turn_id":turn,"agent":self.thread_config["agent"],"provider_id":self.thread_config["provider_id"],"model":self.thread_config["model"]}),
                 )?;
                 self.rate_meter = meter;
+                self.prediction = None;
                 self.turn = Some(turn);
                 self.summary.clear();
                 self.started = Some(Instant::now());
                 Ok(result)
             }
             Action::Compact(id) => {
+                self.prediction = None;
                 let timeout = Duration::from_secs(self.app.timeout);
                 let result = tokio::time::timeout(timeout, self.compact())
                     .await
@@ -741,6 +803,12 @@ impl Session {
                 status,
                 json!({"turn":params["turn"],"summary":self.summary}),
             )?;
+            if self.rpc.kind == AgentKind::Codex && status == "completed" {
+                self.prediction = self
+                    .turn
+                    .take()
+                    .map(|turn| Prediction { turn, result: None });
+            }
             self.turn = None;
             self.pending.clear();
             self.started = None;

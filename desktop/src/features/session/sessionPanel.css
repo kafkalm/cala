@@ -3,7 +3,7 @@
   --chat-width:46rem;
   position:absolute;
   inset:0 0 0 auto;
-  width:min(100%,clamp(380px,32vw,500px));
+  width:min(100%,clamp(380px,round(nearest,32vw,1px),500px));
   z-index:30;
   display:flex;
   flex-direction:column;
@@ -105,7 +105,8 @@
   border-radius:22px;
   box-shadow:0 2px 5px var(--inset-shadow),0 6px 24px var(--inset-shadow);
 }
-.session-compose textarea {
+.compose-field {position:relative;min-width:0}
+.session-compose :is(textarea,.compose-ghost) {
   display:block;
   resize:none;
   field-sizing:content;
@@ -207,3 +208,38 @@
 .tool-error {padding:8px 12px;font-size:11px;color:var(--status-amber)}
 
 .tool-address button:disabled {opacity:.35;pointer-events:none}
+.compose-field:has(.compose-ghost) {display:grid;grid-template-columns:minmax(0,1fr)}
+.compose-field :is(textarea,.compose-ghost) {grid-area:1/1}
+.session-compose .compose-ghost {
+  position:relative;overflow:hidden;white-space:pre-wrap;
+  overflow-wrap:anywhere;pointer-events:none;color:var(--text-muted);
+}
+.compose-ghost span:first-child {visibility:hidden}
+.compose-tail {pointer-events:auto;cursor:pointer}
+.compose-suggestions [role=status] svg {animation:compose-spin .8s linear infinite}
+@keyframes compose-spin {to {transform:rotate(1turn)}}
+.compose-ghost kbd {
+  display:inline-block;margin-inline-start:6px;vertical-align:2px;padding:0 4px;
+  font:500 11px/16px system-ui;border:1px solid var(--seam);border-radius:5px;color:var(--text-secondary)
+}
+.compose-positioner {z-index:105;width:min(var(--anchor-width),var(--available-width),480px)}
+.compose-suggestions {
+  padding:5px;max-height:min(calc(round(down,36dvh,var(--suggestion-height,38px)) + 12px),var(--suggestion-max,240px),var(--available-height));overflow-y:auto;overscroll-behavior:contain;
+  background:var(--card);color:var(--text-main);border:1px solid var(--seam);border-radius:16px;
+  box-shadow:0 2px 6px var(--inset-shadow),0 10px 30px var(--inset-shadow);
+  animation:compose-show 130ms ease-out;
+}
+.compose-suggestions :is(button,span) {
+  display:flex;align-items:center;gap:9px;width:100%;min-height:38px;
+  padding:6px 10px;border-radius:11px;font-size:13px;color:var(--text-secondary);text-align:start;
+}
+.compose-suggestions button[aria-selected=true] {background:var(--selected)}
+.compose-suggestions svg {flex:none}
+.compose-suggestions b,.compose-suggestions small {min-width:0;text-overflow:ellipsis;overflow:hidden;white-space:nowrap}
+.compose-suggestions b {color:var(--text-main);font-weight:500;flex-shrink:0;max-width:calc(100% - 54px)}
+.compose-suggestions small {font-size:12px}
+.compose-suggestions [role=option] svg:last-child {margin-left:auto}
+.compose-suggestions[data-compact=true] {--suggestion-height:44px;--suggestion-max:232px}
+.compose-suggestions[data-compact=true] :is(button,span) {min-height:44px;font-size:14px}
+@keyframes compose-show {from {opacity:0;transform:translateY(4px)}}
+@media(prefers-reduced-motion:reduce){.compose-suggestions,.compose-suggestions [role=status] svg {animation:none}}

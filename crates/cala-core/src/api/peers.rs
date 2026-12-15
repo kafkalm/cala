@@ -187,7 +187,7 @@ pub(super) fn supported(method: &Method, path: &str) -> bool {
                 | [
                     "tasks",
                     _,
-                    "requests" | "file" | "files" | "changes" | "switch-agent"
+                    "requests" | "file" | "files" | "skills" | "changes" | "switch-agent"
                 ]
                 | ["tasks", _, "browser", "snapshot" | "screenshot"]
                 | ["tasks", _, "session", "history" | "config" | "compact"]
@@ -234,7 +234,7 @@ pub(super) fn supported(method: &Method, path: &str) -> bool {
             parts.as_slice(),
             ["providers"]
                 | ["projects"]
-                | ["tasks", _, "session", "compact"]
+                | ["tasks", _, "session", "compact" | "prediction"]
                 | ["providers", _, "login"]
                 | ["subscriptions", _, "accounts"]
                 | ["subscriptions", _, "accounts", _, "login"]

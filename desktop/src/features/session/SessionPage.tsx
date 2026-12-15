@@ -7,6 +7,7 @@ import {mobileHistory,scopedKey,readWorkspace,saveWorkspace} from '../../api/mob
 import {mobileHostPage,nativeMobile} from '../../api/mobileHost';
 import {readTaskEvents,cachedTaskEvents} from './eventCache';
 import {Menu} from '@base-ui/react/menu';
+import {SessionInput} from './SessionInput';
 import {ContextWindow} from './ContextWindow';
 import {VoiceInput} from './VoiceInput';
 import type {SessionReply} from './transcript';
@@ -152,7 +153,6 @@ export function SessionPage({visible,raceAction,sources,navigation,compact,cache
   const draft=drafts[draftKey] ?? localStorage.getItem(draftKey) ?? '';
   function setDraft(value:string){setDrafts(old=>({...old,[draftKey]:value}));try{if(value)localStorage.setItem(draftKey,value);else localStorage.removeItem(draftKey)}catch{setError(uiText('draftSaveFailed'))}}
   const page=useRef<HTMLElement>(null),scroller=useRef<HTMLDivElement>(null),stick=useRef(true),composer=useRef<HTMLTextAreaElement>(null);
-  const compositionEnd=useRef(-Infinity);
   const lastSendClick=useRef(-Infinity);
   const [hasEarlier,setHasEarlier]=useState(false);
   const detail=useRef<(id:number)=>Promise<void>>(async()=>{});
@@ -380,6 +380,14 @@ export function SessionPage({visible,raceAction,sources,navigation,compact,cache
     (answer||target).focus({preventScroll:true});
   },[attentionVisit,attentionRequest,requestRows,events,compact,task.status]);
   function leave(){if(compact&&toolsOpen){setToolsOpen(false);return}close()}
+  const predictionTurn=useMemo(()=>{
+    if(!visible||hasLater||activeAgent!=='codex'||task.status!=='completed'||task.race_state||task.orchestration_id)return;
+    for(let i=events.length-1;i>=0;i--){
+      const event=events[i];
+      if(event.kind==='completed')return event.payload.turn?.id as string|undefined;
+      if(['turn.started','session.ready','session.compact'].includes(event.kind))return;
+    }
+  },[visible,hasLater,activeAgent,task.status,task.race_state,task.orchestration_id,events]);
   const entries=useMemo(()=>transcript(events,task),[events,task.id,task.prompt,appearance.locale]);
   const latestDiff=entries.filter(entry=>entry.kind==='diff').at(-1)?.sourceEvent??0;
   const liveReceipts=new Map(requestRows.filter(row=>!row.pending).map(row=>['receipt-'+row.request.id,row]));
@@ -469,14 +477,9 @@ export function SessionPage({visible,raceAction,sources,navigation,compact,cache
             setAttachments(list=>list.filter((_,n)=>n!==i));
           }}><X size={13}/></button>
         </div>)}</div>}
-      <textarea ref={composer} disabled={task.status==='queued'} rows={compact?1:2} aria-label={t('chatMessage')} placeholder={t('chatMessage')} value={draft}
-        onPaste={event=>{if(!busy)pasteImages(event,attach)}}
-        onCompositionEnd={e=>{compositionEnd.current=e.timeStamp}} onChange={e=>setDraft(e.target.value)}
-        onKeyDown={e=>{
-          if(e.key!=='Enter'||e.shiftKey||e.nativeEvent.isComposing||e.nativeEvent.keyCode===229)return;
-          e.preventDefault();
-          if(!e.repeat&&Math.abs(e.timeStamp-compositionEnd.current)>=50)void send();
-        }}/>
+      <SessionInput key={draftKey+':'+activeAgent} composer={composer} api={api} agent={activeAgent} taskId={task.id}
+        draft={draft} setDraft={setDraft} send={()=>void send()} compact={compact} disabled={task.status==='queued'}
+        label={t('chatMessage')} paste={event=>{if(!busy)pasteImages(event,attach)}} turn={predictionTurn}/>
       <div className="session-compose-actions">
         <button type="button" className="session-attach" disabled={busy||(!missingAttachments&&attachments.length>=8)} aria-label={uiText('attachFiles')} title={uiText('attachFiles')} onClick={()=>attachmentInput.current?.click()}><Plus size={22}/></button>
         <SessionConfiguration id={task.id} api={api} options={agentOptions} autoSwitch={task.session.auto_switch}

@@ -373,7 +373,7 @@ button.mobile-card:active {transform:scale(.988)}
 .session-page[data-compact=true] {
   .session-compose {
     padding:4px 5px 5px;border-radius:26px;backdrop-filter:none;
-    textarea {
+    :is(textarea,.compose-ghost) {
       height:auto;min-height:44px;max-height:calc(clamp(2lh,round(down,22dvh,1lh),7lh) + 20px);padding:0 12px;
       font-size:var(--chat-size);line-height:1.5;border:0;border-block:10px solid transparent;border-radius:0;background:transparent;box-shadow:none;
     }
@@ -667,7 +667,8 @@ button.mobile-card:active {transform:scale(.988)}
   .session-page[data-compact=true] .session-compose {
     display:flex;flex-wrap:wrap;align-items:center;padding:3px 5px;
     .session-attachments {flex-basis:100%}
-    textarea {order:1;flex:1;min-width:0;padding-inline:6px;max-height:calc(clamp(2lh,round(down,16dvh,1lh),5lh) + 20px)}
+    .compose-field {order:1;flex:1;min-width:0}
+    :is(textarea,.compose-ghost) {padding-inline:6px;max-height:calc(clamp(2lh,round(down,16dvh,1lh),5lh) + 20px)}
     .session-compose-actions {display:contents}
     /* Leave room for five touch targets and a readable draft. */
     .session-model-control {order:2;flex:0 1 auto;max-width:min(180px,calc(100% - 360px))}
