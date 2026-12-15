@@ -52,7 +52,12 @@ export function ExtensionCatalog({ rows, preview, renderList }: Props) {
   const more = useRef<HTMLDivElement>(null);
   const previous = useRef(rows.length);
   const reveal = useRef<string>('');
-  const { builtin, community } = browseExtensions(rows, query, source, state);
+  const deferred = React.useDeferredValue(query);
+  const search = query && rows.length > pageSize ? deferred : query;
+  const { builtin, community } = React.useMemo(
+    () => browseExtensions(rows, search, source, state),
+    [rows, search, source, state],
+  );
   const filters = Number(source !== 'all') + Number(state !== 'all');
   const hasMore = !ordering && limit < community.length;
   // When filtering a scrolled page, reserve just the remaining viewport below
@@ -117,7 +122,21 @@ export function ExtensionCatalog({ rows, preview, renderList }: Props) {
   });
 
   return (
-    <div className="extension-catalog" ref={catalog}>
+    <div
+      className="extension-catalog"
+      aria-busy={search !== query}
+      ref={catalog}
+      onClickCapture={(event) => {
+        if (ordering || state === 'all') return;
+        const row = (event.target as HTMLElement).closest('.topic-switch')?.closest('.extension-setting');
+        if (!row) return;
+        const adjacent = row.nextElementSibling || row.previousElementSibling;
+        const next = adjacent?.querySelector<HTMLButtonElement>('.topic-switch:enabled') || input.current;
+        requestAnimationFrame(() => {
+          if (!row.isConnected && document.activeElement === document.body) next?.focus();
+        });
+      }}
+    >
       <div className="extension-catalog-header">
         {preview}
         <div className="extension-tools">

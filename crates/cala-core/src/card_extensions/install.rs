@@ -163,16 +163,33 @@ fn asset(release: &Value) -> Result<&str> {
             .as_str()
             .context("Missing source archive");
     }
+    let mut generic = zips.iter().filter(|a| {
+        let name = a["name"].as_str().unwrap();
+        !name.starts_with("cala-extension-")
+            && !name.split(['-', '_', '.']).any(|part| {
+                matches!(
+                    part.to_ascii_lowercase().as_str(),
+                    "linux"
+                        | "macos"
+                        | "darwin"
+                        | "windows"
+                        | "win32"
+                        | "win64"
+                        | "freebsd"
+                        | "x86"
+                        | "x64"
+                        | "amd64"
+                        | "aarch64"
+                        | "arm64"
+                )
+            })
+    });
     zips.iter()
         .find(|a| a["name"] == target)
         .or_else(|| zips.iter().find(|a| a["name"] == "cala-extension.zip"))
         .or_else(|| {
-            (zips.len() == 1
-                && !zips[0]["name"]
-                    .as_str()
-                    .unwrap()
-                    .starts_with("cala-extension-"))
-            .then(|| &zips[0])
+            let first = generic.next()?;
+            generic.next().is_none().then_some(first)
         })
         .and_then(|a| a["browser_download_url"].as_str())
         .context("No compatible ZIP in GitHub release")
@@ -282,6 +299,14 @@ mod tests {
         );
         assert_eq!(asset(&json!({"assets":[{"name":"cala-extension.zip","browser_download_url":"all"},{"name":target,"browser_download_url":"native"}]})).unwrap(),"native");
         assert!(asset(&json!({"assets":[{"name":"cala-extension-foreign-arch.zip","browser_download_url":"wrong"}]})).is_err());
+        let other = json!({"name":"plugin-windows-x86_64.zip","browser_download_url":"wrong"});
+        assert!(asset(&json!({"assets":[other]})).is_err());
+        let generic = json!({"name":"plugin.zip","browser_download_url":"portable"});
+        assert_eq!(
+            asset(&json!({"assets":[other,generic]})).unwrap(),
+            "portable"
+        );
+        assert!(asset(&json!({"assets":[generic, generic]})).is_err());
         let tmp = tempfile::tempdir().unwrap();
         assert!(Package::unpack(tmp.path(), Cursor::new(zip_bytes("../extension.json"))).is_err());
     }

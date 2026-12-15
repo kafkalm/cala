@@ -3,7 +3,7 @@ import { ChevronDown, Folder } from 'lucide-react';
 import { uiText as t } from '../../i18n';
 import { duration, compactNumber } from '../../i18n/format';
 import { agentNames } from '../topics/AgentPicker';
-import { ItemContent, nativeItems, type CardContext } from '../topics/CardExtensions';
+import { ExtensionCounts, ItemContent, nativeItems, type CardContext } from '../topics/CardExtensions';
 import {
   cardItems,
   defaultExtensions,
@@ -113,7 +113,8 @@ export function ExtensionPreview({
     }
     return items.get(id) ?? [];
   });
-  const { first, second, total } = cardItems(order, combined);
+  const summary = cardItems(order, combined);
+  const { first, second } = summary;
   return (
     <div className="extension-preview">
       <span>{t('extensionPreview')}</span>
@@ -133,9 +134,7 @@ export function ExtensionPreview({
             <Sample item={first} topic={topic} />
             <Sample item={second} topic={topic} />
             <span className="extension-expand">
-              {total > 1 && <span className="extension-count count-1">+{total - 1}</span>}
-              {second && total > 2 && <span className="extension-count count-2">+{total - 2}</span>}
-              <ChevronDown size={13} />
+              <ExtensionCounts {...summary} />
             </span>
           </div>
         )}

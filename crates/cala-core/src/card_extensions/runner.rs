@@ -226,11 +226,16 @@ pub(super) type Slot = (String, String);
 pub(super) struct Runner {
     manifest: Option<Manifest>,
     cache: HashMap<Value, Cached>,
+    pending: Vec<(Value, Value)>,
     running: bool,
     generation: u64,
     blocked: Option<Instant>,
 }
 impl Runner {
+    pub fn is_source(&self) -> bool {
+        self.manifest.as_ref().is_some_and(|m| m.input == "source")
+    }
+
     pub fn reset(&mut self) {
         *self = Self {
             generation: self.generation + 1,
@@ -242,6 +247,90 @@ impl Runner {
             entry.due = Some(Instant::now());
         }
     }
+    fn queue(&mut self, targets: HashMap<Value, Value>) {
+        self.cache.retain(|k, _| targets.contains_key(k));
+        if self.running {
+            // A later snapshot can archive a topic or unlink a source mid-batch.
+            self.pending.retain(|(key, _)| targets.contains_key(key));
+            return;
+        }
+        if self.blocked.is_some_and(|d| d > Instant::now()) {
+            return;
+        }
+        self.pending = targets
+            .into_iter()
+            .filter(|(key, input)| {
+                self.cache.get(key).is_none_or(|c| {
+                    c.due.is_some_and(|d| d <= Instant::now())
+                        || (c.error.is_none()
+                            && c.input != *input
+                            && c.sampled.elapsed() >= Duration::from_secs(10))
+                })
+            })
+            .collect();
+    }
+
+    fn next_batch(&mut self) -> Vec<(Value, Value)> {
+        if self.blocked.is_some_and(|d| d > Instant::now()) {
+            self.pending.clear();
+        }
+        self.running = !self.pending.is_empty();
+        self.pending
+            .split_off(self.pending.len().saturating_sub(20))
+    }
+
+    fn apply_batch(
+        &mut self,
+        m: &Manifest,
+        batch: Vec<(Value, Value)>,
+        result: Option<Vec<Value>>,
+    ) {
+        let mut rows = result.unwrap_or_else(|| vec![json!({"error":"temporary"}); batch.len()]);
+        for ((key, input), row) in batch.into_iter().zip(&mut rows) {
+            let entry = self.cache.entry(key).or_insert_with(|| Cached {
+                sampled: Instant::now(),
+                input: Value::Null,
+                items: vec![],
+                error: None,
+                due: None,
+                checked: None,
+            });
+            entry.sampled = Instant::now();
+            entry.input = input;
+            let after = |s: u64| Instant::now().checked_add(Duration::from_secs(s.max(1)));
+            entry.error = row["error"].as_str().map(str::to_string);
+            if let Some(error) = entry.error.as_deref() {
+                entry.due = if error == "auth" {
+                    None
+                } else {
+                    after(row["retry_after_s"].as_u64().unwrap_or(60))
+                };
+                if error == "rate_limited" {
+                    self.blocked = entry.due
+                }
+            } else {
+                entry.checked = Some(chrono::Utc::now().timestamp_millis() as u64);
+                entry.items = row["items"]
+                    .as_array_mut()
+                    .map(std::mem::take)
+                    .unwrap_or_default();
+                for item in &mut entry.items {
+                    item.as_object_mut().unwrap().retain(|key, _| {
+                        matches!(
+                            key.as_str(),
+                            "key" | "label" | "text" | "compact" | "detail" | "tone" | "url"
+                        )
+                    });
+                }
+                entry.due = if row["skip"] == true {
+                    None
+                } else {
+                    m.refresh_seconds.and_then(after)
+                };
+            }
+        }
+    }
+
     pub fn schedule(
         &mut self,
         app: &Arc<App>,
@@ -253,32 +342,18 @@ impl Runner {
             self.reset();
             self.manifest = Some(m.clone())
         }
-        self.cache.retain(|k, _| targets.contains_key(k));
-        if self.running || self.blocked.is_some_and(|d| d > Instant::now()) {
+        self.queue(targets);
+        if self.running || self.pending.is_empty() {
             return;
         }
-        let due: Vec<_> = targets
-            .into_iter()
-            .filter(|(key, input)| {
-                self.cache.get(key).is_none_or(|c| {
-                    c.due.is_some_and(|d| d <= Instant::now())
-                        || (c.error.is_none()
-                            && c.input != *input
-                            && c.sampled.elapsed() >= Duration::from_secs(10))
-                })
-            })
-            .collect();
-        if due.is_empty() {
-            return;
-        }
-        self.running = true;
+        let mut batch = self.next_batch();
         let generation = self.generation;
         let app = app.clone();
         let slot = (project.to_owned(), m.id.clone());
         let m = m.clone();
         tokio::spawn(async move {
             let dir = app.data.join("card-extensions").join(&m.id);
-            for batch in due.chunks(20) {
+            loop {
                 let inputs: Vec<_> = batch.iter().map(|(_, input)| input.clone()).collect();
                 let result =
                     tokio::time::timeout(Duration::from_secs(30), m.run(&dir, &slot.0, &inputs))
@@ -293,68 +368,11 @@ impl Runner {
                 else {
                     return;
                 };
-                let mut rows =
-                    result.unwrap_or_else(|| vec![json!({"error":"temporary"}); batch.len()]);
-                for ((key, input), row) in batch.iter().zip(&mut rows) {
-                    let entry = runner.cache.entry(key.clone()).or_insert_with(|| Cached {
-                        sampled: Instant::now(),
-                        input: Value::Null,
-                        items: vec![],
-                        error: None,
-                        due: None,
-                        checked: None,
-                    });
-                    entry.sampled = Instant::now();
-                    entry.input = input.clone();
-                    let after = |s: u64| Instant::now().checked_add(Duration::from_secs(s.max(1)));
-                    entry.error = row["error"].as_str().map(str::to_string);
-                    if let Some(error) = entry.error.as_deref() {
-                        entry.due = if error == "auth" {
-                            None
-                        } else {
-                            after(row["retry_after_s"].as_u64().unwrap_or(60))
-                        };
-                        if error == "rate_limited" {
-                            runner.blocked = entry.due
-                        }
-                    } else {
-                        entry.checked = Some(chrono::Utc::now().timestamp_millis() as u64);
-                        entry.items = row["items"]
-                            .as_array_mut()
-                            .map(std::mem::take)
-                            .unwrap_or_default();
-                        for item in &mut entry.items {
-                            item.as_object_mut().unwrap().retain(|key, _| {
-                                matches!(
-                                    key.as_str(),
-                                    "key"
-                                        | "label"
-                                        | "text"
-                                        | "compact"
-                                        | "detail"
-                                        | "tone"
-                                        | "url"
-                                )
-                            });
-                        }
-                        entry.due = if row["skip"] == true {
-                            None
-                        } else {
-                            m.refresh_seconds.and_then(after)
-                        };
-                    }
+                runner.apply_batch(&m, batch, result);
+                batch = runner.next_batch();
+                if batch.is_empty() {
+                    return;
                 }
-                if runner.blocked.is_some_and(|d| d > Instant::now()) {
-                    break;
-                }
-            }
-            let mut state = app.extensions.state.lock().unwrap();
-            if let Some(r) = state
-                .runners
-                .get_mut(&slot)
-                .filter(|r| r.generation == generation)
-            {
-                r.running = false
             }
         });
     }
@@ -369,6 +387,7 @@ impl Runner {
         }
         for item in &mut items {
             item["extension"] = json!(manifest.id);
+            item["provider_name"] = json!(manifest.name);
             item["error"] = json!(entry.error);
             item["checked_at"] = json!(entry.checked);
             if !item["url"]
@@ -391,6 +410,39 @@ mod tests {
             "input":"topic","fields":["git","timing"],"origins":["https://example.org"]
         }))
         .unwrap()
+    }
+
+    #[test]
+    fn pending_work_follows_the_latest_snapshot() {
+        let mut r = Runner::default();
+        r.queue((0..42).map(|n| (json!(n), json!(n))).collect());
+        let batch = r.next_batch();
+        assert_eq!(batch.len(), 20);
+        let keep = r.pending[0].clone();
+        r.queue(HashMap::from([keep.clone()]));
+        r.apply_batch(&manifest(), batch, None);
+        assert_eq!(r.next_batch(), vec![keep]);
+        r.reset();
+        assert!(r.next_batch().is_empty());
+        assert!(r.cache.is_empty());
+    }
+
+    #[test]
+    fn rate_limit_keeps_the_previous_result_and_holds_the_queue() {
+        let mut r = Runner::default();
+        let m = manifest();
+        let key = json!("a");
+        let batch = vec![(key.clone(), key.clone())];
+        let ok = json!({"items":[{"key":"test","label":"Test","text":"OK"}]});
+        r.apply_batch(&m, batch.clone(), Some(vec![ok]));
+        let error = json!({"error":"rate_limited","retry_after_s":60});
+        r.apply_batch(&m, batch, Some(vec![error]));
+        let item = &r.items(&key, &m)[0];
+        assert_eq!(item["error"], "rate_limited");
+        assert_eq!(item["text"], "OK");
+        r.retry();
+        r.queue(HashMap::from([(key.clone(), key)]));
+        assert!(r.next_batch().is_empty());
     }
 
     #[test]

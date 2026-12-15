@@ -9,6 +9,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::{
     collections::{HashMap, HashSet},
+    hash::{DefaultHasher, Hash, Hasher},
     sync::{Arc, Mutex},
 };
 
@@ -121,8 +122,17 @@ pub(crate) fn save(app: &App, project: &str, entries: Vec<Setting>, owner: bool)
         rusqlite::params![project, serde_json::to_string(&entries)?],
     )?;
     let mut state = app.extensions.state.lock().unwrap();
+    let enabled: HashSet<_> = entries
+        .iter()
+        .filter(|e| e.enabled)
+        .map(|e| e.id.as_str())
+        .collect();
     for ((p, id), runner) in &mut state.runners {
-        if p == project && !entries.iter().any(|e| e.enabled && &e.id == id) {
+        if p == project
+            && (!enabled.contains(id.as_str())
+                || (!enabled.contains("sources") && runner.is_source())
+                || (id == "sources" && origins.iter().any(|v| v.as_str() == Some(github::ORIGIN))))
+        {
             runner.reset()
         }
     }
@@ -294,11 +304,16 @@ impl Extensions {
                     if *count <= 2 || pin == Some(&key) {
                         let mut slim = item.clone();
                         slim.as_object_mut().unwrap().remove("detail");
+                        slim.as_object_mut().unwrap().remove("provider_name");
                         candidates.push(slim);
                     }
                 }
-                t["card_extensions"] =
-                    json!({"items":candidates,"total":items.len(),"alerts":alerts});
+                // Include off-card items in the revision so a change beyond the
+                // first page refreshes open panels without polling all details.
+                let mut revision = DefaultHasher::new();
+                items.hash(&mut revision);
+                t["card_extensions"] = json!({"items":candidates,"total":items.len(),
+                    "alerts":alerts,"revision":format!("{:x}", revision.finish())});
                 state.details.insert(topic, items);
             }
         }

@@ -24,10 +24,11 @@ export type ExtensionItem = {
   platform?: string;
   tone?: string;
   provider?: string;
+  provider_name?: string;
   error?: string;
   checked_at?: number;
 };
-export type ExtensionSummary = { items: ExtensionItem[]; total: number; alerts: number };
+export type ExtensionSummary = { items: ExtensionItem[]; total: number; alerts: number; revision?: string };
 const titles: Record<string, MessageKey> = {
   sources: 'linkedSources',
   git: 'cardGit',

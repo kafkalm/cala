@@ -723,7 +723,7 @@ The [extension protocol](design/proposals/card-extensions/protocol.md) covers lo
 
 The built-in `sources` entry resolves linked GitHub.com pull requests and issues in the background on board reads. Results share the original link, item ID and pin. The executor uses `GH_TOKEN`, `GITHUB_TOKEN` or a signed-in GitHub CLI for checks and reviews, falling back to basic public status without credentials. Successful results are cached for five minutes. An enabled source program for `https://github.com` takes precedence over built-in queries. Disabling `sources` suspends all source lookups.
 
-Snapshots expose ordered enabled IDs in `projects[].card_extensions`, optional `topics[].extension_pin` and optional `topics[].card_extensions` with `{items,total,alerts}`. The latter counts only sources and external items. Candidates include the first two items per extension and the pinned item when needed. Details and original evidence are read separately.
+Snapshots expose ordered enabled IDs in `projects[].card_extensions`, optional `topics[].extension_pin` and optional `topics[].card_extensions` with `{items,total,alerts,revision}`. The opaque revision covers the full result, including hidden items. Counts include only sources and external items. Candidates include the first two items per extension and the pinned item when needed. Details and original evidence are read separately.
 
 ### Topic sources
 

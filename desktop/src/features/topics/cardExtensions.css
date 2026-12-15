@@ -43,7 +43,7 @@
 .extension-entry>div {min-width:0;flex:1;overflow-wrap:anywhere}
 .extension-pair {display:flex;align-items:baseline;justify-content:space-between;gap:8px}
 .extension-pair strong {font-weight:500;min-width:0}
-.extension-pair a {display:inline;user-select:text}
+.extension-pair a {display:inline}
 .extension-pair a svg {display:inline;margin-left:4px;vertical-align:-2px}
 .extension-pair>span {text-align:right;min-width:0;font-variant-numeric:tabular-nums}
 .extension-entry small {display:block;color:var(--text-secondary);font-size:var(--type-control);margin-top:3px;line-height:1.45}
@@ -54,6 +54,10 @@
 .extension-entry .extension-pin[aria-pressed=true] {color:var(--status-cyan)}
 .extension-setting {display:flex;align-items:center;gap:4px;padding:6px 14px 6px 8px;min-height:46px;position:relative}
 .extension-setting+.extension-setting {border-top:1px solid var(--qt-hairline)}
+/* Keep tab order and drag targets available while skipping offscreen layout. */
+.extension-setting:nth-child(n+41),.extension-entry:nth-child(n+21) {
+  content-visibility:auto;contain-intrinsic-block-size:auto 44px;
+}
 .extension-setting .topic-switch {flex:none;margin-left:12px}
 .extension-setting .extension-grip {cursor:grab;touch-action:none}
 .extension-setting[data-moving] {background:var(--selected);border-radius:10px;z-index:1}
@@ -119,7 +123,7 @@ button.card-extension-item:hover {background:var(--selected)}
   border:1px solid var(--seam);border-radius:16px;background:var(--glass-panel);backdrop-filter:blur(32px);
   box-shadow:0 18px 64px -18px var(--frame-shadow);color:var(--text-main);font-size:var(--type-body);padding:20px}
 .extension-install header {margin-bottom:14px}
-.extension-install h2 {font-size:18px;font-weight:600}
+.extension-install h2 {font-size:var(--type-page);line-height:var(--leading-page);font-weight:600}
 .extension-install header button {width:28px;height:28px;justify-content:center;border-radius:8px;color:var(--text-secondary)}
 .extension-install [role=tablist] {display:flex;gap:3px;padding:3px;background:var(--selected);border-radius:9px;margin-bottom:14px}
 .extension-install [role=tab] {flex:1;justify-content:center;min-height:30px;border-radius:7px;font-size:var(--type-control)}
