@@ -1,0 +1,450 @@
+// Real local host, desktop and paired web client. The extension only reads supplied topic fields.
+const { chromium, _electron } = require('../crates/cala-core/browser/node_modules/playwright-core');
+const { spawn } = require('node:child_process');
+const fs = require('node:fs'),
+  path = require('node:path'),
+  os = require('node:os');
+const assert = require('node:assert/strict');
+const root = path.resolve(__dirname, '..'),
+  dir = fs.mkdtempSync(path.join(os.tmpdir(), 'cala-card-'));
+const token = require('node:crypto').randomUUID(),
+  base = 'http://127.0.0.1:43986';
+const data = path.join(dir, 'core'),
+  profile = path.join(dir, 'desktop');
+const repo = path.join(dir, 'project');
+const delay = (ms) => new Promise((r) => setTimeout(r, ms));
+async function api(route, body, method = body ? 'POST' : 'GET') {
+  const res = await fetch(base + route, {
+    method,
+    headers: { Authorization: 'Bearer ' + token, 'Content-Type': 'application/json' },
+    body: body ? JSON.stringify(body) : undefined,
+  });
+  const text = await res.text();
+  assert.ok(res.ok, route + ': ' + text);
+  return JSON.parse(text);
+}
+async function until(fn) {
+  for (let i = 0; i < 100; i++) {
+    if (await fn()) return;
+    await delay(120);
+  }
+  throw Error('Timed out: ' + fn);
+}
+function writeExtension(id, manifest, script) {
+  const folder = path.join(dir, id);
+  fs.mkdirSync(folder, { recursive: true });
+  fs.writeFileSync(
+    path.join(folder, 'extension.json'),
+    JSON.stringify({ api_version: 1, id, command: [process.execPath, 'read.cjs'], ...manifest }),
+  );
+  fs.writeFileSync(path.join(folder, 'read.cjs'), script);
+}
+(async () => {
+  let app, browser, win, phone, core;
+  const errors = [];
+  console.log(dir);
+  try {
+    fs.mkdirSync(repo);
+    fs.mkdirSync(profile);
+    fs.writeFileSync(path.join(profile, 'setup-complete-v1'), '');
+    writeExtension(
+      'test.report',
+      {
+        name: '执行报告',
+        author: 'North Labs',
+        version: '1.2.0',
+        input: 'topic',
+        fields: ['status'],
+        preview: [
+          { label: '状态', text: '工作中' },
+          { label: '报告', text: '生成中' },
+        ],
+      },
+      `
+      const fs=require('node:fs'),{targets}=JSON.parse(fs.readFileSync(0,'utf8'));
+      fs.appendFileSync('reads',JSON.stringify(targets)+'\\n');
+      console.log(JSON.stringify({results:targets.map(({id,status})=>({id,items:[
+        {key:'state',label:'状态',text:status},{key:'report',label:'报告',text:status.toUpperCase()}
+      ]}))}));`,
+    );
+    writeExtension(
+      'test.source',
+      {
+        name: '工单编号',
+        input: 'source',
+        preview: [{ label: 'CAL-21', text: '工单', link: true }],
+        origins: ['https://issues.example.org'],
+      },
+      `
+      const {targets}=JSON.parse(require('node:fs').readFileSync(0,'utf8'));
+      console.log(JSON.stringify({results:targets.map(({id,url})=>({id,items:[
+        {key:'source',label:'CAL-'+new URL(url).pathname.slice(1),text:'工单'}
+      ]}))}));`,
+    );
+    require('node:child_process').execFileSync('zip', ['-qr', 'source.zip', 'test.source'], { cwd: dir });
+    core = spawn(path.join(root, 'target/debug/cala-core'), [], {
+      cwd: root,
+      env: {
+        ...process.env,
+        CALA_LISTEN: '127.0.0.1:43986',
+        CALA_DATA_DIR: data,
+        CALA_TOKEN: token,
+        CALA_DEVICE_NAME: 'Mac mini',
+        CALA_CODEX_BIN: path.join(root, 'scripts/fixtures/codex.py'),
+        CALA_MOBILE_HTML: path.join(root, 'docs/design/workspace/preview.html'),
+      },
+      stdio: ['ignore', 'ignore', 'inherit'],
+    });
+    await until(() => api('/health').catch(() => false));
+    const project = await api('/v1/projects', { name: '北岸工作室', space_id: 'personal', workdir: repo });
+    const create = (title) => api('/v1/topics', { project_id: project.id, title });
+    const card = await create('修复 PDF 导出中文字体丢失');
+    const other = await create('优化移动端搜索');
+    const github = process.argv.includes('--github');
+    const pull = 'https://github.com/cli/cli/pull/1#discussion';
+    if (github) {
+      for (const url of [pull, 'https://github.com/cli/cli/issues/15353'])
+        await api('/v1/topics/' + other.id + '/sources', { url });
+    }
+    await api('/v1/topics/start', {
+      project_id: project.id,
+      title: '更新结算页的深色外观与间距',
+      prompt: 'approve',
+    });
+    await api('/v1/topics/start', { project_id: project.id, title: '同步设计规范', prompt: 'hello' });
+    for (let i = 1; i <= 21; i++)
+      await api('/v1/topics/' + card.id + '/sources', {
+        url: 'https://issues.example.org/' + i,
+        label: '移动端工单 ' + i,
+      });
+    const snapshot = () => api('/v1/workspace/spaces/personal/snapshot');
+    const target = async () => (await snapshot()).topics.find((i) => i.id === card.id);
+    const route = '/v1/projects/' + project.id + '/card-extensions';
+    const defaults = await api(route);
+    assert.equal(defaults.filter((p) => p.enabled).length, 7);
+    assert.equal((await target()).card_extensions.total, 21);
+    app = await _electron.launch({
+      executablePath: require('../desktop/node_modules/electron'),
+      args: [path.join(root, 'desktop'), '--user-data-dir=' + profile],
+      env: { ...process.env, CALA_URL: base, CALA_TOKEN: token },
+    });
+    win = await app.firstWindow();
+    win.setDefaultTimeout(9000);
+    win.on('pageerror', (e) => errors.push(e.message));
+    await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setSize(1440, 940));
+    await win.evaluate(() => localStorage.setItem('cala.workspace.locale', 'zh-CN'));
+    await win.reload();
+    const desktopCard = win.locator('#topic-' + card.id);
+    await desktopCard.locator('.extension-expand').waitFor();
+    if (github) {
+      const linked = win.locator('#topic-' + other.id);
+      const link = linked.locator('a[data-extension=sources]');
+      await link.filter({ hasText: 'PR #1 · 已合并' }).waitFor({ timeout: 35000 });
+      assert.equal(await link.getAttribute('href'), pull);
+      await linked.screenshot({ scale: 'css', path: path.join(dir, 'github.png') });
+      await linked.locator('.extension-expand').click();
+      const sources = win.locator('.extension-panel .extension-entry[data-extension=sources]');
+      await sources.filter({ hasText: '已关闭' }).waitFor();
+      assert.equal(await sources.count(), 2);
+      assert.match(await sources.nth(1).innerText(), /Issue #15353/);
+      await delay(280);
+      await win.locator('.extension-panel').screenshot({ scale: 'css', path: path.join(dir, 'github-panel.png') });
+      await win.keyboard.press('Escape');
+      await win.locator('.extension-panel').waitFor({ state: 'hidden' });
+      console.log('PASS · live GitHub PR and Issue on two original source links');
+    }
+    await until(async () => (await snapshot()).requests.length === 1);
+    await delay(320);
+    await win.screenshot({ scale: 'css', path: path.join(dir, 'builtins.png') });
+    await desktopCard.locator('button.card-extension-item').first().click();
+    const device = win.locator('.extension-panel [data-extension=device]');
+    await device.waitFor();
+    await until(() =>
+      device.evaluate((el) => {
+        const list = el.parentElement.getBoundingClientRect(),
+          row = el.getBoundingClientRect();
+        return row.top >= list.top - 1 && row.bottom <= list.bottom + 1;
+      }),
+    );
+    await win.keyboard.press('Escape');
+    await win.locator('.extension-panel').waitFor({ state: 'hidden' });
+    await win.locator('[data-project-nav="' + project.id + '"]:visible').press('Shift+F10');
+    await win.getByRole('menuitem', { name: '项目设置' }).click();
+    const settings = win.locator('.extension-settings');
+    // Supply the system file picker selection, leaving installation to the real host.
+    await app.evaluate(
+      ({ dialog }, files) => {
+        dialog.showOpenDialog = async (_, options) => ({
+          canceled: false,
+          filePaths: [options.properties.includes('openFile') ? files.zip : files.directory],
+        });
+      },
+      { zip: path.join(dir, 'source.zip'), directory: path.join(dir, 'test.report') },
+    );
+    const installButton = win.locator('.extension-heading button');
+    const modal = win.locator('.extension-install');
+    await installButton.click();
+    await modal.locator('input').fill('bad repo');
+    await modal.getByRole('button', { name: '预览', exact: true }).click();
+    await modal.locator('[role=alert]').waitFor();
+    await modal.getByRole('button', { name: '取消', exact: true }).click();
+    await settings.getByRole('switch', { name: '执行设备', exact: true }).click();
+    for (const [tab, name] of [
+      ['本地目录', '执行报告'],
+      ['ZIP 文件', '工单编号'],
+    ]) {
+      await installButton.click();
+      await modal.getByRole('tab', { name: tab }).click();
+      await modal.locator('.extension-file').click();
+      await modal.locator('.extension-preview-card').waitFor();
+      assert.match(await modal.locator('.extension-package').innerText(), new RegExp(name));
+      await delay(250);
+      await win.screenshot({ scale: 'css', path: path.join(dir, tab === '本地目录' ? 'install.png' : 'zip.png') });
+      assert.ok(!(await api(route)).some((p) => p.name === name));
+      await modal.getByRole('button', { name: '安装', exact: true }).click();
+      await modal.waitFor({ state: 'hidden' });
+      assert.equal(
+        await settings.getByRole('switch', { name, exact: true }).getAttribute('aria-checked'),
+        'false',
+      );
+    }
+    const prefs = await api(route);
+    assert.equal(prefs.length, 9);
+    assert.equal(
+      await settings.getByRole('switch', { name: '执行设备', exact: true }).getAttribute('aria-checked'),
+      'false',
+    );
+    assert.ok(fs.lstatSync(path.join(data, 'card-extensions/test.report')).isSymbolicLink());
+    assert.ok(!fs.existsSync(path.join(dir, 'test.report/reads')));
+    for (const name of ['执行报告', '工单编号']) {
+      await settings.getByRole('switch', { name, exact: true }).click();
+    }
+    const search = win.getByRole('searchbox', { name: '搜索扩展' });
+    const filter = win.locator('.extension-filter');
+    const menu = win.locator('.extension-filter-popup');
+    const order = win.locator('.extension-order');
+    const names = () => settings.locator('.extension-label>span').allTextContents();
+    const combined = win.locator('.extension-preview-card');
+    const originalPreview = await combined.innerText();
+    const initialNames = [
+      'Agent 与模型',
+      'Git 合入状态',
+      'Token 用量',
+      '关联来源',
+      '耗时',
+      '任务进度',
+      '执行设备',
+      '工单编号',
+      '执行报告',
+    ];
+    assert.deepEqual(await names(), initialNames);
+    await search.fill('NORTH labs');
+    await search.press('Enter');
+    assert.deepEqual(await names(), ['执行报告']);
+    assert.ok((await api(route)).every((r) => r.id !== 'test.report' || !r.enabled));
+    await search.fill('example.org');
+    assert.deepEqual(await names(), ['工单编号']);
+    await search.fill('github');
+    assert.deepEqual(await names(), ['关联来源']);
+    await search.fill('git');
+    assert.deepEqual(await names(), ['Git 合入状态', '关联来源']);
+    await filter.click();
+    const option = (name) => menu.getByRole('menuitemradio', { name, exact: true });
+    await option('Community').click();
+    await option('已启用').click();
+    await win.keyboard.press('Escape');
+    assert.equal(await settings.count(), 0);
+    await win.getByRole('button', { name: '清除筛选' }).click();
+    assert.deepEqual(await names(), initialNames);
+    await filter.click();
+    await option('Built-in').click();
+    await option('未启用').click();
+    await win.keyboard.press('Escape');
+    assert.deepEqual(await names(), ['执行设备']);
+    assert.equal(await combined.innerText(), originalPreview);
+    await order.click();
+    assert.equal(await settings.locator('.extension-grip').count(), 9);
+    await win.locator('.extension-heading').evaluate((el) => el.scrollIntoView({ block: 'start' }));
+    await delay(200);
+    const grip = (name) => settings.getByRole('button', { name: '调整 ' + name + ' 的顺序' });
+    const start = await grip('执行报告').boundingBox(),
+      end = await grip('关联来源').boundingBox();
+    await win.mouse.move(start.x + 10, start.y + 10);
+    await win.mouse.down();
+    await win.mouse.move(end.x + 10, end.y + 10, { steps: 15 });
+    await win.mouse.up();
+    await delay(220);
+    assert.match(await settings.locator('.extension-setting').first().innerText(), /执行报告/);
+    assert.match(await win.locator('.extension-preview-card .card-extension-item').first().innerText(), /工作中/);
+    assert.ok(!fs.existsSync(path.join(dir, 'test.report/reads')));
+    await win.locator('.extension-heading').evaluate((el) => el.scrollIntoView({ block: 'start' }));
+    await order.click();
+    assert.deepEqual(await names(), ['执行设备']);
+    await search.fill('no matching extension');
+    await win.getByRole('button', { name: '清除筛选' }).click();
+    assert.deepEqual(await names(), initialNames);
+    await win.locator('.extension-heading').evaluate((el) => el.scrollIntoView({ block: 'start' }));
+    await win.mouse.move(260, 400);
+    await delay(240);
+    await win.screenshot({ scale: 'css', path: path.join(dir, 'settings.png') });
+    const anchorY = (await filter.boundingBox()).y;
+    await filter.click();
+    await option('Community').click();
+    assert.ok(Math.abs((await filter.boundingBox()).y - anchorY) < 2, 'Filter anchor jumped');
+    await option('已启用').click();
+    await delay(220);
+    await win.screenshot({ scale: 'css', path: path.join(dir, 'filters.png') });
+    await win.keyboard.press('Escape');
+    assert.deepEqual(await names(), ['工单编号', '执行报告']);
+    await win.locator('.project-settings-footer button').click();
+    await until(async () => (await api(route))[0].id === 'test.report');
+    await win.locator('.settings-back').click();
+    await until(async () => (await target()).card_extensions?.total === 23);
+    await desktopCard
+      .getByText(/CAL-1 ·/)
+      .first()
+      .waitFor();
+    const reads = () =>
+      fs
+        .readFileSync(path.join(data, 'card-extensions/test.report/reads'), 'utf8')
+        .trim()
+        .split('\n')
+        .map((line) => JSON.parse(line));
+    for (const batch of reads()) {
+      assert.equal(batch.length, new Set(batch.map((t) => t.status)).size);
+      for (const target of batch) assert.deepEqual(Object.keys(target).sort(), ['id', 'status']);
+    }
+    const saved = await api(route);
+    const before = reads().length;
+    await api(route, [...saved].reverse(), 'PUT');
+    assert.equal((await target()).card_extensions.total, 23);
+    await api(route, saved, 'PUT');
+    assert.equal((await target()).card_extensions.total, 23);
+    assert.equal(reads().length, before);
+    await desktopCard.locator('.extension-expand').click();
+    const panel = win.locator('.extension-panel');
+    await panel.locator('input').fill('CAL-21');
+    await panel.locator('.extension-pin').click();
+    await until(async () => !!(await target()).extension_pin);
+    await win.keyboard.press('Escape');
+    await until(async () =>
+      (await desktopCard.locator('.card-extension-item').first().innerText()).includes('CAL-21'),
+    );
+    await delay(240);
+    await win.screenshot({ scale: 'css', path: path.join(dir, 'desktop.png') });
+    assert.equal((await snapshot()).topics.find((i) => i.id === other.id).extension_pin, undefined);
+    await desktopCard.locator('.extension-expand').click();
+    await panel.locator('.extension-entry').first().waitFor();
+    await delay(250);
+    await win.screenshot({ scale: 'css', path: path.join(dir, 'expanded.png') });
+    await win.keyboard.press('Escape');
+    browser = await chromium.launch({
+      executablePath: '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
+      headless: true,
+    });
+    phone = await browser.newPage({ viewport: { width: 390, height: 844 }, locale: 'zh-CN', hasTouch: true });
+    phone.setDefaultTimeout(9000);
+    phone.on('pageerror', (e) => errors.push(e.message));
+    await phone.addInitScript(() => {
+      localStorage.setItem('cala.workspace.locale', 'zh-CN');
+      localStorage.setItem('cala.workspace.theme', 'dark');
+    });
+    const invite = await api('/v1/pairing/invites', { local_url: base });
+    await phone.goto(base + '/mobile');
+    await phone.getByLabel('配对码', { exact: true }).fill(invite.qr_payload.code);
+    await phone.getByRole('button', { name: '配对', exact: true }).click();
+    await phone.getByRole('button', { name: '看板', exact: true }).first().click();
+    const mobileCard = phone.locator('#topic-' + card.id);
+    await phone.locator('.mobile-stages [data-stage=EXECUTING]').click();
+    await mobileCard.locator('.extension-expand').waitFor();
+    await delay(320);
+    assert.match(await mobileCard.locator('.card-extension-item').first().innerText(), /CAL-21/);
+    assert.equal(await mobileCard.locator('.card-extension-item:visible').count(), 1);
+    assert.equal(await mobileCard.locator('.extension-count:visible').innerText(), '+22');
+    await phone.screenshot({ path: path.join(dir, 'mobile.png') });
+    await mobileCard.locator('.extension-expand').tap();
+    const sheet = phone.locator('.extension-panel');
+    await sheet.locator('.extension-entry').first().waitFor();
+    await delay(240);
+    await phone.screenshot({ path: path.join(dir, 'mobile-panel.png') });
+    await sheet.locator('input').fill('CAL-21');
+    await sheet.locator('.extension-pin').tap();
+    await until(async () => !(await target()).extension_pin);
+    await phone.keyboard.press('Escape');
+    if (github) {
+      await sheet.waitFor({ state: 'hidden' });
+      await phone.locator('#topic-' + other.id + ' .extension-expand').tap();
+      const sources = sheet.locator('.extension-entry[data-extension=sources]');
+      await sources.filter({ hasText: '已合并' }).waitFor();
+      await sources.filter({ hasText: '已关闭' }).waitFor();
+      assert.equal(await sources.count(), 2);
+      await phone.keyboard.press('Escape');
+    }
+    await phone.locator('.cala-mobile-dock button[title="项目"]').click();
+    await phone.locator('.mobile-settings:visible').click();
+    await phone.getByRole('button', { name: '项目设置', exact: true }).click();
+    await phone.locator('.settings-project-list button').filter({ hasText: '北岸工作室' }).click();
+    await phone.locator('.extension-preview-card').waitFor();
+    await phone.locator('.extension-heading').evaluate((el) => el.scrollIntoView({ block: 'start' }));
+    await delay(260);
+    await phone.screenshot({ path: path.join(dir, 'mobile-settings.png') });
+    assert.equal(await phone.locator('.extension-heading button,.extension-tools').count(), 0);
+    assert.equal(await phone.locator('.extension-grip').count(), 9);
+    assert.equal(await phone.locator('.extension-preview .card-extension-item:visible').count(), 1);
+    assert.ok(await phone.getByRole('switch', { name: '执行报告', exact: true }).isDisabled());
+    await api(
+      route,
+      prefs.map(({ id }) => ({ id, enabled: false })),
+      'PUT',
+    );
+    await until(async () => !(await desktopCard.locator('.card-extension-row').count()));
+    assert.equal((await target()).source_summary.target_count, 21);
+    assert.equal((await snapshot()).requests.length, 1);
+    // Search the whole catalog before scrolling, then reveal a second batch.
+    for (let index = 1; index <= 56; index++) {
+      const id = 'test.check.' + index;
+      writeExtension(id, { name: 'Check ' + index, input: 'topic', author: 'Studio', fields: ['git'] }, '');
+      fs.renameSync(path.join(dir, id), path.join(data, 'card-extensions', id));
+    }
+    await win.evaluate(() => localStorage.setItem('cala.workspace.theme', 'dark'));
+    await win.reload();
+    await win.locator('[data-project-nav="' + project.id + '"]:visible').press('Shift+F10');
+    await win.getByRole('menuitem', { name: '项目设置' }).click();
+    await search.fill('check 56');
+    assert.deepEqual(await names(), ['Check 56']);
+    await search.fill('studio');
+    assert.equal((await names()).length, 40);
+    await settings.locator('.extension-setting').last().scrollIntoViewIfNeeded();
+    await until(async () => (await names()).length === 56);
+    await search.fill('check 56');
+    await win.getByRole('switch', { name: 'Check 56', exact: true }).click();
+    await filter.click();
+    await option('已启用').click();
+    await win.keyboard.press('Escape');
+    assert.deepEqual(await names(), ['Check 56']);
+    await delay(180);
+    const groupHeader = await win.locator('.extension-catalog h3').boundingBox();
+    const controls = await win.locator('.extension-tools').boundingBox();
+    assert.ok(groupHeader.y > controls.y + controls.height);
+    await win.screenshot({ scale: 'css', path: path.join(dir, 'search-dark.png') });
+    assert.deepEqual(errors, []);
+    console.log(
+      'PASS · installation, ZIP, local directory, previews, search, filters, manual order, two providers, 21 sources, pin, mobile unpin, disable, approval preserved',
+    );
+  } catch (e) {
+    console.error(errors);
+    for (const [p, name] of [
+      [win, 'desktop'],
+      [phone, 'mobile'],
+    ])
+      if (p) await p.screenshot({ scale: 'css', path: path.join(dir, name + '-error.png') }).catch(() => {});
+    throw e;
+  } finally {
+    await browser?.close();
+    await app?.close();
+    core?.kill();
+  }
+})().catch((e) => {
+  console.error(e);
+  process.exitCode = 1;
+});

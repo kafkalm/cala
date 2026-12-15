@@ -169,9 +169,13 @@ pub(super) fn supported(method: &Method, path: &str) -> bool {
                 | ["agents", _, "versions"]
                 | ["subscriptions", _, "accounts" | "policy"]
                 | ["providers", "chatgpt", "policy"]
-                | ["projects", _, "account" | "orchestrator"]
+                | [
+                    "projects",
+                    _,
+                    "account" | "orchestrator" | "card-extensions"
+                ]
                 | ["tasks", _]
-                | ["topics", _, "sources"]
+                | ["topics", _, "sources" | "card-extensions"]
                 | ["races", _]
                 | [
                     "tasks",
@@ -199,7 +203,8 @@ pub(super) fn supported(method: &Method, path: &str) -> bool {
         ),
         Method::PUT => matches!(
             parts.as_slice(),
-            ["projects", _, "orchestrator"]
+            ["projects", _, "orchestrator" | "card-extensions"]
+                | ["topics", _, "card-extensions", "pin"]
                 | ["tasks", _, "session", "config"]
                 | ["agents", _, "defaults" | "executable"]
                 | ["providers", "chatgpt", "policy"]
@@ -234,6 +239,7 @@ pub(super) fn supported(method: &Method, path: &str) -> bool {
                 | ["connectors", "email", "accounts"]
                 | ["topics"]
                 | ["topics", _, "sources"]
+                | ["topics", _, "card-extensions", "refresh"]
                 | ["projects", _, "radar", "sources" | "start" | "stop"]
                 | ["projects", _, "radar", "channels", _, _, "remove"]
                 | ["projects", _, "radar", "sources", _, "messages"]

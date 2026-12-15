@@ -706,6 +706,25 @@ Monitor and activity accept optional `project_id` and `host_id`; a project witho
 
 Agent/model attribution uses the execution's persisted `turn.started` / `session.ready` history and model reroute events, not today's settings. Cumulative counters are differenced before grouping; duplicate samples are not added again. Old records without attribution appear under `Unknown`. Missing executors make grouped coverage partial. No schema migration or new service is required.
 
+### Card extensions
+
+The [extension protocol](design/proposals/card-extensions/protocol.md) covers local programs, input fields and examples. Built-in extensions use the same ordering, visibility and pinning rules. Task operations and approvals remain available when all extensions are disabled.
+
+| Endpoint | Behavior |
+| --- | --- |
+| `POST /v1/card-extensions/inspect` | Host only. Send `{kind,value}` with `github` and a public repo, or `zip` / `directory` and an absolute path on the host. Returns public manifest fields, preview examples and a temporary ticket. No program is run. |
+| `POST /v1/card-extensions/install` | Host only. Send `{ticket}` within 15 minutes to install the inspected package or link a development folder. Returns the new entry disabled. An existing ID is never replaced. |
+| `GET /v1/projects/{id}/card-extensions` | Ordered catalog of built-ins and locally installed programs. Programs default to disabled. A locked entry can be reordered but its enabled state must be changed on the host. |
+| `PUT /v1/projects/{id}/card-extensions` | Replace the full catalog order and toggles with an array of `{id, enabled}`. No executable commands are accepted. Only one enabled source provider per origin. |
+| `GET /v1/topics/{id}/card-extensions` | Return `{items}` for sources and program results from the latest board read. The client combines these with native metadata from the snapshot. |
+| `GET /v1/workspace/topics/{id}/card-extensions?host_id=…` | Read the same items through the connected Core. |
+| `PUT /v1/topics/{id}/card-extensions/pin` | Send `{item_id}` with the opaque item ID or a built-in ID. Send null as the value to clear the pin. |
+| `POST /v1/topics/{id}/card-extensions/refresh` | Send `{extension}` with the program ID to retry its project cache on the next board read, subject to rate limits. |
+
+The built-in `sources` entry resolves linked GitHub.com pull requests and issues in the background on board reads. Results share the original link, item ID and pin. The executor uses `GH_TOKEN`, `GITHUB_TOKEN` or a signed-in GitHub CLI for checks and reviews, falling back to basic public status without credentials. Successful results are cached for five minutes. An enabled source program for `https://github.com` takes precedence over built-in queries. Disabling `sources` suspends all source lookups.
+
+Snapshots expose ordered enabled IDs in `projects[].card_extensions`, optional `topics[].extension_pin` and optional `topics[].card_extensions` with `{items,total,alerts}`. The latter counts only sources and external items. Candidates include the first two items per extension and the pinned item when needed. Details and original evidence are read separately.
+
 ### Topic sources
 
 Board/workspace snapshots include `topics[].source_summary`: `primary`, `target_count`, `evidence_count`, and up to three `platforms`. This projection contains metadata only, never full evidence bodies. Topics without sources have `primary:null` and no source row in the UI.

@@ -55,6 +55,13 @@ app.whenReady().then(() => {
     void fs.promises.writeFile(lastWorkdir, directory).catch(error => console.warn(error.message));
     return {name:path.basename(directory) || directory, path:directory};
   });
+  ipcMain.handle('cala:pick-extension', async (event, kind) => {
+    const options = kind === 'zip'
+      ? {properties:['openFile'], filters:[{name:'ZIP',extensions:['zip']}]}
+      : {properties:['openDirectory']};
+    const {canceled,filePaths} = await dialog.showOpenDialog(BrowserWindow.fromWebContents(event.sender),options);
+    return canceled ? null : filePaths[0];
+  });
   const workspace = openWorkspace();
   const feishu=require('./feishu-menu.cjs').installFeishuMenu();
   const setup=require('./setup.cjs').registerSetup();

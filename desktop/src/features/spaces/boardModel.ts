@@ -26,6 +26,8 @@ export type Snapshot = {
   topics: {
     git?: TopicGit;
     source_summary?: SourceSummary;
+    extension_pin?: string;
+    card_extensions?: import('../topics/cardExtensionModel').ExtensionSummary;
     prompt?:string;
     orchestrate?:boolean;
     races?:import('../topics/RaceFields').Race[];

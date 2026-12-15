@@ -724,7 +724,6 @@ button.wm-cell:hover {
 .topic-git svg,.topic-git code {flex:none}
 .topic-git>span {white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .topic-git code {font:11px ui-monospace,monospace;color:var(--text-secondary);user-select:text}
-.execution-total>.topic-git {display:flex;margin-bottom:6px}
 .session-header>.topic-git {grid-column:1/-1;margin-inline:4px}
 .mobile-session-heading+.topic-git {margin:3px 0 0 10px}
 .merge-pop {width:min(396px,calc(100vw - 16px))}

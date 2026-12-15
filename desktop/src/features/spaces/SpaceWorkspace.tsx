@@ -355,7 +355,9 @@ function Board({space,spaces,select,applySpace,refreshSpaces}:{space:Space;space
   },[space.feishu_account]);
   const settingsTarget=workspaceRef(settingsProject);
   const settingsItem=projectsById.get(settingsProject);
-  const settingsProjectData=settingsItem?{...settingsItem,id:settingsTarget.id}:undefined;
+  const exampleTopic=settingsItem&&snapshot?.topics.find(t=>t.project_id===settingsItem.id&&t.status!=='archived');
+  const settingsProjectData=settingsItem?{...settingsItem,id:settingsTarget.id,
+    cardContext:exampleTopic?{topic:exampleTopic,tasks:snapshot!.tasks.filter(task=>task.topic_id===exampleTopic.id)}:undefined}:undefined;
   async function openSettingsTopic(id:string,stillSelected:()=>boolean){
     await refresh();
     if(!stillSelected())return;
@@ -434,12 +436,11 @@ function Board({space,spaces,select,applySpace,refreshSpaces}:{space:Space;space
             return <TopicExecutionCard rounds={rounds&&{...rounds,expansion:raceExpansion.current,api:host,hostId:ref.hostId,refresh}} blockAdd={primary} workerRace={task=>{
               const id=workspaceRef(task.id).id;
               return !current.some(r=>r.commander===id)&&<button className="worker-race" onClick={()=>start(id)}>{t('workerRace')}</button>
-            }} sources={<TopicSources topic={item.id} summary={item.source_summary} api={host} refresh={refresh}/>} actions={<TopicActions onRace={primary?undefined:()=>start()} onArchived={()=>setUndoCards(rows=>[...rows.filter(row=>row.id!==card.id),card])} onSources={()=>setSourceTopic(item.id)} topic={item} api={host} refresh={syncAfterWrite} startable={!cardTasks.length||cardTasks.some(task=>task.status==='queued')}/>} key={card.id} title={card.titleKey?t(card.titleKey):card.title} project={mobile?undefined:project?.name||item.project_id}
-              projectHeading={allBoard&&<span className="mobile-topic-project">
+            }} topic={item} order={project?.card_extensions} api={host} refresh={syncAfterWrite} onSources={()=>setSourceTopic(item.id)} actions={<TopicActions onRace={primary?undefined:()=>start()} onArchived={()=>setUndoCards(rows=>[...rows.filter(row=>row.id!==card.id),card])} onSources={()=>setSourceTopic(item.id)} topic={item} api={host} refresh={syncAfterWrite} startable={!cardTasks.length||cardTasks.some(task=>task.status==='queued')}/>} key={card.id} title={card.titleKey?t(card.titleKey):card.title}
+              projectHeading={(allBoard||(!mobile&&scope==="ALL"))&&<span className="mobile-topic-project">
                 <span aria-hidden="true">{project?.icon||<Folder size={16}/>}</span>
                 <span title={project?.name||item.project_id}>{project?.name||item.project_id}</span>
               </span>}
-              device={item.device||{name:executionHost||uiText('thisDevice')}} metrics={item}
               tasks={visible} activeTask={activeTask} snapshotAt={item.snapshot_at??snapshot.snapshot_at}
               onAttention={(task,trigger)=>openTask(card.id,task.id,true,task.attention?.request_id,trigger)} onTask={(task,trigger)=>openTask(card.id,task.id,false,undefined,trigger)} onAdd={()=>{setExecutionHost(workspaceRef(card.id).hostId);setTopic(card.id);setTaskAgent({agent:project?.default_agent||'codex',provider_id:project?.default_provider_id||undefined,model:project?.default_model||undefined});edit('task')}}/>;
           }}/>}

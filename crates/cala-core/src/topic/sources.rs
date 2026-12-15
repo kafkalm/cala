@@ -67,10 +67,16 @@ pub fn summaries(c: &Connection, board: &mut Value) -> Result<()> {
             s["evidence_count"] = json!(
                 s["evidence_count"].as_u64().unwrap() + v["evidence_count"].as_u64().unwrap()
             );
+            // Reuse this grouped read for extensions. The host removes the full list
+            // before sending a board and retains only the compact candidates.
+            if s["groups"].is_null() {
+                s["groups"] = json!([]);
+            }
             let platforms = s["platforms"].as_array_mut().unwrap();
             if !platforms.contains(&v["platform"]) && platforms.len() < 3 {
                 platforms.push(v["platform"].clone());
             }
+            s["groups"].as_array_mut().unwrap().push(v);
         }
     }
     for t in board["topics"].as_array_mut().unwrap() {
@@ -169,7 +175,14 @@ pub fn add(c: &Connection, topic: &str, input: &str, title: Option<&str>) -> Res
         return Ok(json!({"ok":true}));
     }
     let id = uuid::Uuid::new_v4().to_string();
-    c.execute("INSERT INTO topic_links(id,topic_id,platform,label,url,target_key) VALUES(?,?,?,?,?,?) ON CONFLICT(topic_id,target_key) DO NOTHING",params![id,topic,platform,name,url,key])?;
+    // Keep the user's order even when several links arrive in one millisecond.
+    c.execute(
+        "INSERT INTO topic_links(id,topic_id,platform,label,url,target_key,added_at)
+         VALUES(?1,?2,?3,?4,?5,?6,max(cast(unixepoch('subsec')*1000 as integer),
+            coalesce((SELECT max(added_at)+1 FROM topic_links WHERE topic_id=?2),0)))
+         ON CONFLICT(topic_id,target_key) DO NOTHING",
+        params![id, topic, platform, name, url, key],
+    )?;
     Ok(json!({"ok":true}))
 }
 pub fn remove(c: &Connection, topic: &str, id: &str) -> Result<Value> {
