@@ -1,4 +1,5 @@
 import {uiText} from '../../i18n';
+import {DesktopPermissions,useDesktopPermissions} from './DesktopPermissions';
 import {DesktopDriver,GitUpdate} from '../settings/DeviceGit';
 import {useAgentOperations} from '../../ui/useAgentOperations';
 import {AgentComponentGroup,hasComponentGroup} from '../../ui/AgentComponentGroup';
@@ -7,7 +8,7 @@ import React,{useCallback,useEffect,useRef,useState} from 'react';
 import {Tabs} from '@base-ui/react/tabs';
 import {ConnectorInstall,useConnectorInstallations} from '../settings/ConnectorInstall';
 import {Checkbox} from '@base-ui/react/checkbox';
-import {ArrowLeft,ArrowRight,Check,ExternalLink,GitBranch,Monitor,MousePointer2,Layers,RefreshCw,LoaderCircle} from 'lucide-react';
+import {ArrowLeft,ArrowRight,Check,ExternalLink,GitBranch,RefreshCw,LoaderCircle} from 'lucide-react';
 import {AgentIcon,agentNames} from '../topics/AgentPicker';
 import {AccountQuota,NativeQuota,useProviderUsage} from '../settings/ProviderUsage';
 import {SubscriptionAccounts} from '../settings/AgentModelsSettings';
@@ -28,6 +29,9 @@ export function Setup({initial,complete}:{initial:SetupStatus;complete:()=>void}
 
  const {agents,setAgents,install,pollError}=useAgentOperations(api);
  const [step,setStep]=useState(0),[git,setGit]=useState<{installed:boolean;platform:string;version?:string}>(),[selected,setSelected]=useState<string[]>([]),[loading,setLoading]=useState(false),[error,setError]=useState(''),[notice,setNotice]=useState(''),[busy,setBusy]=useState(''),[native,setNative]=useState(initial);
+ const permissionStep=step===2&&native.platform==='darwin';
+ const permissions=useDesktopPermissions(permissionStep,native.driver);
+ const refreshing=permissionStep?permissions.checking:loading;
  const installed=agents.filter(a=>a.installed);
  const usage=useProviderUsage(api,'','api',step===1&&installed.length>0);
  const apiSources=[...new Set(installed.flatMap(agent=>agent.api_sources??[]))];
@@ -45,11 +49,11 @@ export function Setup({initial,complete}:{initial:SetupStatus;complete:()=>void}
   }catch(e){if(alive.current)setError(String(e))}finally{checking.current=false;if(alive.current)setLoading(false)}
  },[initial.local]);
  useEffect(()=>{void inspect()},[inspect]);
- useEffect(()=>{const refresh=()=>void inspect();window.addEventListener('focus',refresh);return()=>window.removeEventListener('focus',refresh)},[inspect]);
+ useEffect(()=>{if(permissionStep)return;const refresh=()=>void inspect();window.addEventListener('focus',refresh);return()=>window.removeEventListener('focus',refresh)},[inspect,permissionStep]);
  async function act(action:string){
   setError('');setNotice('');
   setBusy(action);
-  try{await setupAction(action);if(alive.current){await inspect();if(action==='install-git'||action==='grant')setNotice(uiText('finishSystemSetup'));}}
+  try{await setupAction(action);if(alive.current){await inspect();if(action==='install-git')setNotice(uiText('finishSystemSetup'));}}
   catch(e){if(alive.current)setError(String(e))}finally{if(alive.current)setBusy('')}
  }
  const pending=agents.filter(a=>selected.includes(a.id)&&!a.installed&&a.installable&&a.operation?.status!=='running');
@@ -79,7 +83,7 @@ export function Setup({initial,complete}:{initial:SetupStatus;complete:()=>void}
      {step===0&&<Tabs.List className="setup-tabs" aria-label={steps[0]}>
        {tabs.map((label,index)=><Tabs.Tab key={index} value={index}>{label}{index===2&&<small>{uiText('optional')}</small>}</Tabs.Tab>)}
        <Tabs.Indicator/>
-     </Tabs.List>}{step!==1&&<button className="setup-icon-button" disabled={loading} onClick={()=>void inspect(true)} aria-label={uiText('checkAgain')} title={uiText('checkAgain')}><RefreshCw size={17} className={loading?'setup-spin':''}/></button>}</header>
+     </Tabs.List>}{step!==1&&<button className="setup-icon-button" disabled={refreshing} onClick={()=>permissionStep?permissions.refresh():void inspect(true)} aria-label={uiText('checkAgain')} title={uiText('checkAgain')}><RefreshCw size={17} className={refreshing?'setup-spin':''}/></button>}</header>
     <div className="setup-content">
     {step===0?<>
      <Tabs.Panel value={0} keepMounted>
@@ -111,11 +115,8 @@ export function Setup({initial,complete}:{initial:SetupStatus;complete:()=>void}
        <ConnectorInstall service="feishu" state={connectors} setup/>
        <ConnectorInstall service="slack" state={connectors} setup/>
      </Tabs.Panel>
-    </>:step===2?<>
-     <div className="setup-permission-intro"><Monitor size={22}/><span>{uiText('letAgentsSeeYourScreenAndUse')}</span></div>
-     {[...(native.driver?[{id:'grant',label:'cua-driver',icon:<Layers size={21}/>,status:uiText('desktopControl'),action:uiText('configurePermissions')}]:[]),{id:'screen',label:uiText('screenRecording'),icon:<Monitor size={21}/>,status:uiText('checkInSystemSettings'),action:uiText('openSettings')},{id:'accessibility',label:uiText('accessibility'),icon:<MousePointer2 size={21}/>,status:uiText('checkInSystemSettings'),action:uiText('openSettings')}].map(row=><div className="setup-row setup-permission" key={row.id}><span className="setup-tool-icon">{row.icon}</span><div className="setup-name"><strong>{row.label}</strong><small>{row.status}</small></div><button className="setup-button" disabled={!!busy||native.platform!=='darwin'} onClick={()=>void act(row.id)}>{busy===row.id?<LoaderCircle size={14} className="setup-spin"/>:null}{busy===row.id?uiText('working'):row.action}</button></div>)}
-     {native.platform!=='darwin'&&<p>{uiText('workspaceAvailable')}</p>}
-    </>:null}
+    </>:permissionStep?<DesktopPermissions permissions={permissions} installed={native.driver}/>
+      :step===2?<p>{uiText('workspaceAvailable')}</p>:null}
     <div className="setup-providers" hidden={step!==1}>{installed.map(agent=>{
       const plan=providers.find(p=>p.native_agent===agent.id&&p.source);
       if(plan)return <SubscriptionAccounts enabled={step===1} key={plan.id} api={api} hostId="" onChange={noChange} markDirty={noChange} provider={plan}/>;

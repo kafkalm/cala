@@ -2,7 +2,7 @@ import { useLanguage } from './i18n';
 import { useTheme } from './useTheme';
 
 export function useAppearance(mobile = false) {
-  const { locale, setLocale, t } = useLanguage();
+  const { locale, selectedLocale, setLocale, t } = useLanguage();
   const {chatFontSize, setChatFontSize, terminalTheme, setTerminalTheme, darkMode, toggleTheme, themeMode, setTheme} = useTheme();
   const glassChromeStyle = darkMode
     ? {
@@ -49,7 +49,7 @@ export function useAppearance(mobile = false) {
   const scopeName = (id: string) => scopeNames[id] ?? id;
   return {
     chatFontSize: chatFontSize ?? (mobile ? '16' : '15'), setChatFontSize,
-    terminalTheme, setTerminalTheme, darkMode, toggleTheme, themeMode, setTheme, locale, setLocale, t, scopeName,
+    terminalTheme, setTerminalTheme, darkMode, toggleTheme, themeMode, setTheme, locale, selectedLocale, setLocale, t, scopeName,
     glassChromeStyle, glassDrawerStyle, textMain, textMuted, textDim, borderHairline
   };
 }

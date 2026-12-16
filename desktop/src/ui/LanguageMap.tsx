@@ -1,6 +1,6 @@
 import React from 'react';
 import {Menu} from '@base-ui/react/menu';
-import {Check,ChevronUp,Globe2} from 'lucide-react';
+import {Check,ChevronUp,Languages} from 'lucide-react';
 import type {Appearance} from '../useAppearance';
 import {languageFlags} from './languageFlags';
 import {worldLand} from './worldLand';
@@ -17,10 +17,14 @@ export const languageOptions:{value:Locale;label:string;flag?:string;point?:[num
 ];
 
 export function LanguageMap({appearance}:{appearance:Appearance}){
- const {locale,setLocale,t,darkMode}=appearance;
+ const {locale,selectedLocale,setLocale,t,darkMode}=appearance;
+ const active=languageOptions.find(l=>l.value===locale)!;
  return <Menu.Root>
   <Menu.Trigger className="language-map-trigger" aria-label={t('language')}>
-   <Globe2 size={16} aria-hidden="true"/><span lang={locale}>{languageOptions.find(l=>l.value===locale)?.label}</span><ChevronUp size={12} aria-hidden="true"/>
+   {selectedLocale&&active.flag
+    ?<img className="language-map-flag" src={active.flag} alt="" width="20" height="15"/>
+    :<Languages size={16} aria-hidden="true"/>}
+   <span lang={locale}>{active.label}</span><ChevronUp size={12} aria-hidden="true"/>
   </Menu.Trigger>
   <Menu.Portal container={document.querySelector('.setup-page, .workspace-app')}>
    <Menu.Positioner className="language-map-positioner" side="top" align="start" sideOffset={14} collisionPadding={20}>

@@ -8,11 +8,18 @@ async function api(route,body,method=body?'POST':'GET'){const r=await fetch(base
 (async()=>{let browser,electron;try{
  for(let i=0;i<100;i++){try{const r=await fetch(base+'/app');if(r.ok)break}catch{}await new Promise(r=>setTimeout(r,100))}
  const invitation=await api('/v1/pairing/invites',{local_url:base});
- browser=await chromium.launch({executablePath:'/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',headless:true});const page=await browser.newPage({viewport:{width:1180,height:860}}),errors=[];page.on('pageerror',e=>errors.push(e.message));
- await page.addInitScript(()=>{if(!localStorage.getItem('cala.workspace.locale'))localStorage.setItem('cala.workspace.locale','zh-CN');localStorage.setItem('cala.preview.workspace.v4',JSON.stringify({spaces:[{id:'fake',name:'SHOULD NOT APPEAR'}]}))});
+ browser=await chromium.launch({executablePath:'/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',headless:true});const page=await browser.newPage({locale:'zh-CN',viewport:{width:1180,height:860}}),errors=[];page.on('pageerror',e=>errors.push(e.message));
+ await page.addInitScript(()=>{localStorage.setItem('cala.preview.workspace.v4',JSON.stringify({spaces:[{id:'fake',name:'SHOULD NOT APPEAR'}]}))});
  await page.goto(base+'/app');await page.getByRole('heading',{name:'配对设备'}).waitFor();assert.equal(await page.getByText('SHOULD NOT APPEAR').count(),0);
  await page.getByLabel('配对码',{exact:true}).fill(invitation.qr_payload.code);await page.getByRole('button',{name:'配对',exact:true}).click();
  await page.getByRole('tab',{name:'Agent',exact:true,selected:true}).waitFor();await page.waitForFunction(()=>document.querySelectorAll('.setup-agent').length===6);assert.equal(await page.locator('.setup-error').count(),0);
+ const language=page.locator('.language-map-trigger');
+ await language.locator('svg:first-child').waitFor();
+ const initialWidth=(await language.boundingBox()).width;
+ await language.click();
+ await page.getByRole('menuitemradio',{name:'简体中文',exact:true}).click();
+ await language.locator('img').waitFor();
+ assert.equal((await language.boundingBox()).width,initialWidth);
  const glass=[];
  for(const colorScheme of ['light','dark']){
   await page.emulateMedia({colorScheme});
@@ -42,7 +49,12 @@ async function api(route,body,method=body?'POST':'GET'){const r=await fetch(base
   await trigger.press('ArrowDown');await p.getByRole('menuitemradio').first().waitFor();await p.waitForFunction(()=>document.activeElement?.getAttribute('role')==='menuitemradio');await p.keyboard.press('End');await p.keyboard.press('Enter');
   await p.waitForFunction(()=>document.documentElement.lang==='zh-TW');
   for(const [label,locale,title] of [['한국어','ko','환경 설정'],['日本語','ja','環境設定'],['Español','es','Entorno'],['Français','fr','Environnement'],['English','en','Environment'],['繁體中文','zh-TW','環境設定'],['简体中文','zh-CN','环境配置']]){
-   await trigger.click();await p.getByRole('menuitemradio',{name:label,exact:true}).click();await p.getByRole('heading',{name:title,exact:true}).waitFor();assert.equal(await p.evaluate(()=>localStorage.getItem('cala.workspace.locale')),locale);
+   await trigger.click();
+   const option=p.getByRole('menuitemradio',{name:label,exact:true});
+   const flag=await option.evaluate(el=>el.querySelector('img')?.src);
+   await option.click();await p.getByRole('heading',{name:title,exact:true}).waitFor();
+   assert.equal(await p.evaluate(()=>localStorage.getItem('cala.workspace.locale')),locale);
+   assert.equal(await trigger.evaluate(el=>el.querySelector('img')?.src),flag);
   }
   await p.locator('.theme-switch').click();await trigger.click();await p.getByRole('menuitemradio').first().waitFor();await p.waitForFunction(()=>getComputedStyle(document.querySelector('.language-map-popup')).opacity==='1');await p.screenshot({path:path.join(dir,prefix+'-map-light.png')});const outside=await p.getByRole('tablist').boundingBox();await p.mouse.click(outside.x+5,outside.y+5);await p.waitForFunction(()=>document.querySelector('.language-map-trigger')?.getAttribute('aria-expanded')==='false');
  }
@@ -117,7 +129,22 @@ async function api(route,body,method=body?'POST':'GET'){const r=await fetch(base
    await win.locator('.setup-primary').click();
    await win.getByRole('tab',{name,selected:true}).waitFor();
  }
- await win.locator('.setup-primary').click();await win.getByRole('heading',{name:'账号与 API',exact:true}).waitFor();await win.getByRole('button',{name:'继续',exact:true}).click();await win.getByRole('button',{name:'进入工作区'}).click();await win.getByText('真实链路验收',{exact:true}).first().waitFor();
+ await win.locator('.setup-primary').click();await win.getByRole('heading',{name:'账号与 API',exact:true}).waitFor();await win.getByRole('button',{name:'继续',exact:true}).click();
+ if(process.platform==='darwin'){
+   await win.getByRole('heading',{name:'桌面权限'}).waitFor();
+   const permissions=await win.evaluate(()=>window.calaSetup('permission-status'));
+   const rows=win.locator('.setup-permission');
+   await rows.filter({hasText:'麦克风'}).waitFor();
+   await win.waitForFunction(()=>!document.querySelector('.setup-permission .setup-spin'));
+   assert.equal(await rows.count(),permissions.driver?2:1);
+   const microphone=rows.filter({hasText:'麦克风'});
+   const labels={'not-determined':'请求授权',granted:'已授权',denied:'打开设置',restricted:'受系统限制',unknown:'打开设置'};
+   await microphone.getByText(labels[permissions.microphone],{exact:true}).waitFor();
+   await win.getByRole('button',{name:'重新检测',exact:true}).click();
+   await win.waitForFunction(()=>!document.querySelector('.setup-icon-button:disabled'));
+   await win.screenshot({path:path.join(dir,'setup-permissions.png')});
+ }
+ await win.getByRole('button',{name:'进入工作区'}).click();await win.getByText('真实链路验收',{exact:true}).first().waitFor();
  const desktopSnapshot=await win.evaluate(id=>window.calaSpaces('snapshot',{id}),space.id);assert.ok(desktopSnapshot.topics.some(t=>t.id===topic.id));await win.screenshot({path:path.join(dir,'desktop.png')});
  const card=win.locator('[id="topic-'+topic.id+'"]');
  for(const surface of [page,win]){
