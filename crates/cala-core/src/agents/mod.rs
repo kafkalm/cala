@@ -168,7 +168,7 @@ impl Agent {
         if let Some(service) = service {
             service.configure(kind, &mut args, &mut env)?;
         }
-        let rpc = Rpc::spawn(&binary, cwd, &args, &env, kind.protocol())?;
+        let rpc = Rpc::spawn(&binary, cwd, &args, &env, kind)?;
         Ok(Self {
             kind,
             rpc,

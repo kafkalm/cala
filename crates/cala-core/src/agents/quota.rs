@@ -1,5 +1,5 @@
 //! Subscription meters reported by the provider. No inference or new turn is needed.
-use super::stdio::{Protocol, Rpc};
+use super::stdio::Rpc;
 use crate::App;
 use anyhow::{ensure, Context, Result};
 use serde_json::{json, Value};

@@ -38,7 +38,71 @@ pub(super) fn binary(kind: AgentKind) -> String {
     if managed.is_file() {
         return managed.to_string_lossy().into();
     }
+    if kind == AgentKind::Pi {
+        if let Some(path) = nvm_executable(fallback) {
+            return path.to_string_lossy().into_owned();
+        }
+    }
     fallback.into()
+}
+
+// GUI launches often skip nvm's shell initialization. Never source user shell
+// scripts or change the PATH of Core and unrelated processes.
+pub(super) fn nvm_executable(name: &str) -> Option<PathBuf> {
+    let root = std::env::var_os("NVM_DIR")
+        .filter(|p| !p.is_empty())
+        .map(PathBuf::from)
+        .or_else(|| std::env::var_os("HOME").map(|p| PathBuf::from(p).join(".nvm")))?;
+    find_nvm(&root, name)
+}
+
+fn find_nvm(root: &Path, name: &str) -> Option<PathBuf> {
+    let dirs = std::fs::read_dir(root.join("versions/node")).ok()?;
+    // NVM also writes aliases such as default -> lts/* -> lts/krypton -> v24.x.
+    let mut alias = String::from("default");
+    let mut seen = std::collections::HashSet::new();
+    while (alias == "default" || alias.starts_with("lts/")) && seen.insert(alias.clone()) {
+        let Ok(next) = std::fs::read_to_string(root.join("alias").join(&alias)) else {
+            break;
+        };
+        alias = next.trim().to_owned();
+    }
+    let preferred = alias.trim().trim_start_matches('v');
+    dirs.flatten()
+        .filter_map(|dir| {
+            let version =
+                semver::Version::parse(dir.file_name().to_str()?.strip_prefix('v')?).ok()?;
+            let bin = dir.path().join("bin").join(name);
+            if !executable(&bin) {
+                return None;
+            }
+            let default = version
+                .to_string()
+                .strip_prefix(preferred)
+                .is_some_and(|rest| rest.is_empty() || rest.starts_with('.'));
+            Some(((default, version), bin))
+        })
+        .max_by_key(|(key, _)| key.clone())
+        .map(|(_, path)| path)
+}
+
+// npm launchers use /usr/bin/env node, even when called by absolute path.
+pub(super) fn node_path(command: &mut tokio::process::Command, bin: &Path) {
+    let Some(dir) = bin.parent().filter(|dir| executable(&dir.join("node"))) else {
+        return;
+    };
+    let current = command
+        .as_std()
+        .get_envs()
+        .find(|(k, _)| *k == "PATH")
+        .and_then(|(_, v)| v.map(ToOwned::to_owned))
+        .or_else(|| std::env::var_os("PATH"))
+        .unwrap_or_default();
+    let dirs =
+        std::iter::once(dir.to_owned()).chain(std::env::split_paths(&current).filter(|p| p != dir));
+    if let Ok(path) = std::env::join_paths(dirs) {
+        command.env("PATH", path);
+    }
 }
 pub(super) fn executable(path: &Path) -> bool {
     if !path.is_file() {
@@ -121,12 +185,11 @@ pub(super) async fn probe_version(probe: Option<&str>) -> (Option<String>, Optio
     let mut version = None;
     let mut error = None;
     if let Some(probe) = &probe {
+        let mut command = tokio::process::Command::new(probe);
+        node_path(&mut command, Path::new(probe));
         let result = tokio::time::timeout(
             std::time::Duration::from_secs(5),
-            tokio::process::Command::new(probe)
-                .arg("--version")
-                .kill_on_drop(true)
-                .output(),
+            command.arg("--version").kill_on_drop(true).output(),
         )
         .await;
         match result {
@@ -268,6 +331,7 @@ async fn run(
                 let prefix = path
                     .and_then(|p| npm_prefix(Path::new(p), package))
                     .context("Global npm package not found")?;
+                node_path(&mut process, &prefix.join("bin/npm"));
                 process.env("npm_config_prefix", prefix);
             }
             process
@@ -326,6 +390,39 @@ pub async fn set_path(kind: AgentKind, path: &str) -> Result<()> {
 #[cfg(all(test, unix))]
 mod tests {
     use super::*;
+
+    #[test]
+    fn nvm_prefers_default_then_newest_version_containing_the_tool() -> Result<()> {
+        let dir = tempfile::tempdir()?;
+        let root = dir.path();
+        for version in ["v20.9.0", "v20.10.0", "v22.1.0", "v24.0.0"] {
+            let bin = root.join("versions/node").join(version).join("bin");
+            std::fs::create_dir_all(&bin)?;
+            if version != "v24.0.0" {
+                std::os::unix::fs::symlink("/bin/sh", bin.join("pi"))?;
+            }
+        }
+        assert_eq!(
+            find_nvm(root, "pi"),
+            Some(root.join("versions/node/v22.1.0/bin/pi"))
+        );
+        std::fs::create_dir(root.join("alias"))?;
+        std::fs::write(root.join("alias/default"), "v20\n")?;
+        assert_eq!(
+            find_nvm(root, "pi"),
+            Some(root.join("versions/node/v20.10.0/bin/pi"))
+        );
+        std::fs::create_dir(root.join("alias/lts"))?;
+        std::fs::write(root.join("alias/default"), "lts/*\n")?;
+        std::fs::write(root.join("alias/lts/*"), "lts/iron\n")?;
+        std::fs::write(root.join("alias/lts/iron"), "v20.9.0\n")?;
+        assert_eq!(
+            find_nvm(root, "pi"),
+            Some(root.join("versions/node/v20.9.0/bin/pi"))
+        );
+        assert!(find_nvm(root, "openma-pi-acp").is_none());
+        Ok(())
+    }
 
     #[test]
     fn deepseek_installs_and_updates_the_same_package() -> Result<()> {
