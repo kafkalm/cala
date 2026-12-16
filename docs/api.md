@@ -451,6 +451,8 @@ App 用本机管理 token 访问以下接口。配对是单向授权，每台远
 
 ## Project Radar
 
+Each project in a board snapshot includes `radar_pending`, the unfiltered Radar Review count for that project. Each finding with no linked Topic and no archive flag counts once, regardless of how many reports it contains.
+
 Each Project has one Radar. All its sources share one analysis queue. The default is manual review. Enabling automatic starts applies to newly classified findings. Existing pending or archived findings keep their disposition.
 
 | Method | Path under `/v1/projects/{project}/radar` | Input or result |

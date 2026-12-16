@@ -88,8 +88,14 @@ async function settingsJourney(p,mobile,project,api,electron,dir){
    await p.waitForFunction(id=>document.activeElement?.dataset.projectNav===id,project.id);
    assert.equal(await navProject.evaluate(el=>el.closest('.project-group')===null),true);
    const db=path.join(dir,'core','cala.sqlite');
+   const radar=p.locator('.board-radar:visible');
+   assert.equal(await radar.getAttribute('aria-label'),'Radar');
+   assert.equal(await radar.innerText(),'');
+   const iconBefore=await radar.locator('svg').boundingBox();
    execFileSync('sqlite3',[db,`WITH RECURSIVE n(i) AS (VALUES(1) UNION ALL SELECT i+1 FROM n WHERE i<85)
      INSERT INTO radar_findings(id,project,title,kind,auto_start) SELECT 'review-'||i,'${project.id}','Review finding '||i,'issue',0 FROM n`]);
+   await radar.getByText('85',{exact:true}).waitFor();
+   assert.deepEqual(await radar.locator('svg').boundingBox(),iconBefore);
    await navProject.press('Shift+F10');
    await p.getByRole('menuitem',{name:'Radar',exact:true}).click();
    const findings=p.locator('.radar-list-pane .radar-scroll');
@@ -119,6 +125,7 @@ async function settingsJourney(p,mobile,project,api,electron,dir){
    await findings.getByText('Review finding 32',{exact:true}).click();
    await p.locator('.radar-detail').getByRole('button',{name:'启动 Topic',exact:true}).click();
    await p.locator('.goto-located').filter({hasText:'Review finding 32'}).waitFor();
+   await radar.getByText('84',{exact:true}).waitFor();
    console.log('desktop Radar archive, restore and open Topic on second page');
    await p.locator('.new-project-pill').click();
    const form=p.locator('.project-setup');

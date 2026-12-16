@@ -9,9 +9,10 @@ app.setPath('userData', folder)
 async function exercise() {
   const scope = 'test'
   const board = cache.projectSnapshot({
-    projects: [{ id: 'project', card_extensions: ['device'], card_extension_zones: { device: 'below_title' } }],
+    projects: [{ id: 'project', radar_pending: 4, card_extensions: ['device'], card_extension_zones: { device: 'below_title' } }],
     topics: [], tasks: [],
   })
+  if (board.projects[0].radar_pending !== 4) throw Error('lost Radar review count')
   if (board.projects[0].card_extension_zones?.device !== 'below_title') throw Error('lost card placement')
   await cache.saveWorkspace('board', { title: 'preserved' }, scope)
   const small = (id, task) => ({ task_id: task, id, kind: 'started', payload: { prompt: 'keep' } })

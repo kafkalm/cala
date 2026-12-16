@@ -22,7 +22,7 @@ export type Snapshot = {
   requests?: (SessionRequestData & { task_id: string; status: string })[];
   unavailable?: { host_id: string; name: string; state: string }[];
   snapshot_at?: number;
-  projects: TopicProject[];
+  projects: (TopicProject & { radar_pending?: number })[];
   topics: {
     git?: TopicGit;
     source_summary?: SourceSummary;

@@ -217,8 +217,9 @@ async function api(route,body,method=body?'POST':'GET'){const r=await fetch(base
  await setupProject.waitFor({state:'hidden'});
  const boardCreate=page.locator('.board-new-topic');
  const radarShortcut=page.locator('.board-radar:visible');
- assert.equal(await radarShortcut.getAttribute('aria-label'),'Radar');
- assert.equal(await radarShortcut.innerText(),'');
+ await radarShortcut.getByText('84',{exact:true}).waitFor();
+ assert.equal(await radarShortcut.getAttribute('aria-label'),'Radar · 待处理 84');
+ assert.equal(await radarShortcut.getAttribute('title'),'Radar · 待处理 84');
  assert.ok(await radarShortcut.evaluate(button=>{
    const plus=getComputedStyle(button.parentElement.querySelector('.board-new-topic'));
    const radar=getComputedStyle(button);

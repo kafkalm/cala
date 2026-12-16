@@ -3,6 +3,20 @@
 /* Project-scoped board history shares the board's content boundary. */
 .board-context{display:flex;align-items:center;gap:12px;min-height:44px;flex-shrink:0;padding:0 8px 10px}
 .board-context h1{margin:0;min-width:0;overflow-wrap:anywhere;font-size:var(--type-page);color:inherit;font-weight:600;letter-spacing:normal;line-height:var(--leading-page)}
+.board-radar {position:relative}
+.board-radar-count {
+  position:absolute;top:calc(50% - 17px);left:calc(50% + 4px);
+  display:grid;place-items:center;min-width:15px;height:15px;padding-inline:3px;border-radius:99px;
+  font-size:10px;line-height:1;font-weight:650;font-variant-numeric:tabular-nums;
+  color:#fff;background:#06717a;box-shadow:0 0 0 1.5px var(--canvas);
+}
+[data-mobile=true] .board-radar-count {
+  top:calc(50% - 20px);left:calc(50% + 10px);translate:-42% 0;
+}
+[data-theme=dark] .board-radar-count {background:#a6eeea;color:#073239}
+@media(prefers-reduced-motion:no-preference){
+  .board-radar-count {animation:count-in 160ms var(--qt-ease)}
+}
 .board-context>h1+.board-overflow-trigger{margin-inline-start:auto}
 [data-mobile=false] .board-viewport .board-context {container:board-heading / inline-size;min-height:46px;padding:0 6px 12px;gap:8px}
 [data-mobile=false] .board-context button {min-height:32px;border-radius:8px}
