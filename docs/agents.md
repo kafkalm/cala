@@ -67,11 +67,17 @@ At each Codex or Claude start/resume, Cala Core looks for an executable absolute
 When found, it adds the stdio MCP server `cua-driver mcp` alongside Cala's tools.
 The driver operates on the Core host. A running CLI picks it up on its next launch.
 
-On first launch on a local Mac, the desktop app offers to install the upstream
-standalone Driver (0.64.4) and opens its native permission guide. Enable
-Accessibility and Screen Recording for CuaDriver. Reopen the guide from the
-桌面操作 menu. For a remote Core, configure Driver on the machine running Core.
-[Driver documentation](https://cua.ai/docs/cua-driver/quickstart)
+For a local Mac, install the standalone driver (0.64.4) in Setup → Environment →
+Tools. In Desktop permissions, choose Configure for CuaDriver to open its
+native guide. Enable Accessibility and Screen Recording for CuaDriver in
+macOS. Setup checks each grant during the guide and when the window regains
+focus. The guide may take a test screenshot to verify access.
+For a remote Core, configure the driver on the machine running Core.
+[Driver permission troubleshooting](https://cua.ai/docs/cua-driver/guides/troubleshoot)
+
+Microphone permission belongs to the Mac running the desktop client. It is
+optional and independent of CuaDriver. You can request it during Setup or
+when using voice input.
 
 ## Native Session context
 

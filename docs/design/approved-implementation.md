@@ -198,7 +198,13 @@ Devices reuses the approved settings list row for Git availability on the select
 
 ## 2026-12-16 · 环境配置
 
-沿用[连接器设计稿](proposals/startup-guide/connector-tabs.png)，按确认时的调整将第一步拆为「Agent」「工具」「连接器」三个标签，默认打开 Agent。「继续」依次前进，从连接器进入「账号与 API」。「上一步」按相反顺序返回。连接器可跳过，名称旁的 ⓘ 展示用途，也可以稍后在「设置 → 连接」安装。
+沿用[连接器设计稿](proposals/startup-guide/connector-tabs.png)，按确认时的调整将第一步拆为「Agent」「工具」「连接器」三个标签，默认打开 Agent。「继续」依次前进，从连接器进入「账号与 API」。「上一步」按相反顺序返回。连接器标签右侧用[右图的浅色小胶囊](proposals/startup-guide/optional-badge.png)标明「可选」。连接器可跳过，名称旁的 ⓘ 展示用途，也可以稍后在「设置 → 连接」安装。
+
+## 2026-12-16 · 桌面权限
+
+[已安装时的授权方案（右图）](proposals/startup-guide/permissions.png) · [未安装时实测](proposals/startup-guide/microphone.png) · [深色实测](proposals/startup-guide/microphone-dark.png)
+
+macOS 桌面版单独请求麦克风权限。仅在直连本机 Core 且已安装 CuaDriver 时显示「桌面操作」。按后续确认，未安装时隐藏该行，安装入口保留在「环境配置 → 工具」。配置权限时调用 CuaDriver 的原生引导，辅助功能与屏幕录制分别回读。所有授权都可跳过。
 
 ## Setup language map
 

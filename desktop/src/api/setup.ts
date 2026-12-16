@@ -1,8 +1,14 @@
 import {uiText} from '../i18n';
 import {workspaceApi} from './workspace';
 export type SetupStatus={complete:boolean;platform:string;local:boolean;driver:boolean;systemActions?:boolean};
+export type PermissionStatus={
+ microphone:'not-determined'|'granted'|'denied'|'restricted'|'unknown';
+ driver?:{accessibility?:boolean;screen?:boolean;captureFailed?:boolean};
+};
 export type DriverStatus={installed:boolean;current?:string;target:string;available?:boolean};
 declare global {interface Window {calaSetup?:{
+ (action:'permission-status'):Promise<PermissionStatus|undefined>;
+ (action:'microphone-status'):Promise<PermissionStatus['microphone']|undefined>;
  (action:'driver-status'):Promise<DriverStatus|undefined>;
  (action:string):Promise<SetupStatus|void>;
 };}}

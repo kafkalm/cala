@@ -16,6 +16,8 @@ Verification: `scripts/smoke_workspace_ui.cjs` exercises all seven choices, keyb
 
 Flags: [flag-icons](https://github.com/lipis/flag-icons), MIT; six flag SVGs are bundled as data URLs in `languageFlags.ts`, with the license beside them. SVGs avoid OS-dependent emoji rendering.
 
-Traditional Chinese has no icon in either Setup or settings. An empty leading slot aligns its text directly under Simplified Chinese; only the first row displays a flag.
+The Setup trigger shows a translation icon until a language is explicitly selected. It then reuses the selected flag across launches. Previously saved locales count as selections.
+
+Traditional Chinese keeps the translation icon on the trigger and has no flag in either menu. An empty leading slot aligns its text directly under Simplified Chinese; only the first row displays a flag.
 
 The two Chinese script choices form an aligned pair, Traditional directly beneath Simplified. Traditional Chinese has no separate geographic coordinate, pin, or leader line.
