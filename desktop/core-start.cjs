@@ -27,7 +27,8 @@ async function startCore() {
   const binary = existsSync(debug) ? debug : path.join(root, 'target/release/cala-core');
   const child = spawn(binary, [], {
     cwd:root, detached:true, stdio:['ignore', log, log],
-    env:{...process.env, CALA_LISTEN:url.host, CALA_DATA_DIR:data}
+    env:{...process.env, CALA_LISTEN:url.host, CALA_DATA_DIR:data,
+      CALA_CONNECTOR_ELECTRON:process.execPath}
   });
   closeSync(log);
   let failure;

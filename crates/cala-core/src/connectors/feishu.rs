@@ -123,7 +123,7 @@ impl Worker {
     }
     fn launch(
         &self,
-        data: &std::path::Path,
+        root: &std::path::Path,
         token: &str,
         account: &str,
         history: bool,
@@ -138,30 +138,28 @@ impl Worker {
                 child.child.as_mut().unwrap().start_kill()?;
             }
         }
-        let data = Self::directory(data, account);
+        let data = Self::directory(root, account);
         std::fs::create_dir_all(&data)?;
-        let managed = account != "default"
-            || std::env::var_os("CALA_FEISHU_WORKER").is_none()
-            || data.join("feishu-account.json").exists();
-        let script = if managed {
-            std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-                .join("../../connectors/feishu/onboarding.js")
+        let external = std::env::var_os("CALA_FEISHU_WORKER")
+            .filter(|_| account == "default" && !data.join("feishu-account.json").exists());
+        let mut command = if let Some(script) = &external {
+            ensure!(std::path::Path::new(script).is_file(), "未找到飞书连接器");
+            let mut command = tokio::process::Command::new("node");
+            command.arg(script);
+            command
         } else {
-            std::env::var_os("CALA_FEISHU_WORKER").unwrap().into()
+            super::install::command(root, "feishu")?
         };
-        ensure!(script.is_file(), "未找到飞书连接器");
         let status = data.join("feishu-status.json");
         std::fs::write(
             status,
-            if managed {
+            if external.is_none() {
                 r#"{"phase":"starting"}"#
             } else {
                 r#"{"phase":"external"}"#
             },
         )?;
-        let mut command = tokio::process::Command::new("node");
         command
-            .arg(script)
             .env("CALA_DATA_DIR", &data)
             .env("CALA_FEISHU_ACCOUNT", account)
             .env("CALA_FEISHU_DRAFT", if draft { "1" } else { "0" })
@@ -233,7 +231,7 @@ impl Worker {
         state["enabled"] = json!(true);
         if !child.running()? && state["phase"] != "error" {
             return Ok(
-                json!({"phase":"error","enabled":true,"message":"连接器已退出，请检查 Host 上的 Node.js 与飞书 SDK 安装并重试"}),
+                json!({"phase":"error","enabled":true,"message":"飞书连接器已退出，请重试或查看 Host 日志"}),
             );
         }
         Ok(state)

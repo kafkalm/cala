@@ -104,6 +104,8 @@ pub fn router(app: Arc<App>) -> Router {
         .route("/app", application.clone())
         .route("/mobile", application);
     Router::new()
+        .route("/v1/connectors/installations",get(connector_installations))
+        .route("/v1/connectors/{service}/install",post(install_connector))
         .route(
             "/v1/connectors/feishu/setup",
             get(feishu::status)
@@ -410,6 +412,15 @@ impl From<crate::commands::CommandError> for ApiError {
     }
 }
 
+async fn connector_installations(State(app): State<Arc<App>>) -> ApiResult {
+    Ok(Json(crate::connectors::install::status(&app.data).await))
+}
+async fn install_connector(State(app): State<Arc<App>>, Path(service): Path<String>) -> ApiResult {
+    Ok(Json(
+        crate::connectors::install::install(&app.data, &service).await?,
+    ))
+}
+
 #[derive(Deserialize)]
 struct SlackAccount {
     account: Option<String>,
@@ -452,7 +463,7 @@ async fn slack_start(
 ) -> ApiResult {
     app.slack.start(
         account.account.as_deref().unwrap_or("default"),
-        &account.directory(&app)?,
+        &app.data,
         app.feishu.url.get().unwrap(),
         &app.token,
     )?;

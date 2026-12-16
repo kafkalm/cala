@@ -1,12 +1,14 @@
 # 在 Cala 接入飞书
 
-在运行 cala-core 的同一台机器上安装 Node.js 22.13 或更新版本。每个飞书账号对应一个企业自建应用和一位操作用户。机器人通过飞书官方 Node SDK 发起出站长连接。
+在 Setup 的「连接器」或「设置 → 连接」中安装飞书扩展。扩展包含官方 SDK 和二维码库。也可在托管机上运行 `cala connector install feishu`。安装和扫码授权是两个独立操作。
+
+每个飞书账号对应一个企业自建应用和一位操作用户。机器人通过飞书官方 SDK 发起出站长连接。
 
 ## 在 App 扫码连接
 
 在设置的连接页点击「连接飞书」，也可以从桌面菜单「飞书 → 连接飞书」打开。用飞书扫描 Cala 显示的二维码，在手机上确认创建应用和授权。Host 自动保存该应用的身份、配置长连接并核对线上订阅；App 显示「已连接」后，将机器人加入项目群。若租户需要管理员批准，批准后重新点连接，Host 会接着配置已创建的应用。Base 文件本身仍需给机器人编辑权限。
 
-开发运行时在仓库根目录执行 `npm ci --prefix connectors/feishu` 和 `cargo run -p cala-core`，另启 `npm start --prefix desktop`。桌面可通过原有 CALA_URL / CALA_TOKEN 连接远程 Host，扫码凭据只保存在 Host 数据目录（Unix 文件权限 0600）。重启 Host 后会自动启动已配对的连接器。原有显式配置 CALA_FEISHU_WORKER 的部署可沿用。
+桌面可通过 CALA_URL / CALA_TOKEN 连接远程 Host，扫码凭据只保存在 Host 数据目录（Unix 文件权限 0600）。重启 Host 后会自动启动已配对的连接器。原有显式配置 CALA_FEISHU_WORKER 的部署可沿用。
 
 ## 群内使用
 
@@ -19,6 +21,8 @@
 Connector 建立 Cala Topics、Cala Tasks 两张关联表及项目看板，回填现有项目数据。看板可在飞书中按「阶段」分组。授权用户新增有标题的 Topic 行或改标题会同步到 Cala。CLI 状态由 Cala 写入。当前入站依赖飞书投递记录事件，未投递的离线编辑尚无全量冲突对账。请保留托管字段与关联记录。表格错误可在 Host 终端看到。解除绑定停止后续同步，已有群消息和表格数据保留。
 
 ## 验证
+
+维护连接器时，参照[连接器构建步骤](../design/connector-execution.md#维护连接器)更新 Core 内置的脚本。
 
 先 `cargo build --locked`，再从仓库根目录运行 `npm test --prefix connectors/feishu`。测试使用真实 Cala Core、测试 CLI 和模拟飞书接口。真实租户需验证进群事件、卡片回传、文件事件和文档权限。[飞书应用 SDK](https://github.com/larksuite/node-sdk)
 

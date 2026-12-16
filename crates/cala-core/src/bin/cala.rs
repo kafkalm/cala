@@ -10,6 +10,16 @@ use std::{
 struct Route(&'static str, &'static str, &'static str);
 
 const ROUTES: &[Route] = &[
+    Route(
+        "connector installations",
+        "GET",
+        "/v1/connectors/installations",
+    ),
+    Route(
+        "connector install",
+        "POST",
+        "/v1/connectors/{service}/install",
+    ),
     Route("connector list", "GET", "/v1/connection-catalog"),
     Route("connector status", "GET", "/v1/connectors/{service}/setup"),
     Route(
@@ -157,6 +167,8 @@ fn help() {
   topic restore TOPIC           Restore a Topic to the board
   topic start PROJECT TITLE     Save a Topic and start its first Task
   task read TASK [CURSOR]       Read the task conversation
+  connector installations       Check optional connector extensions
+  connector install SERVICE     Install feishu or slack on this Core
   connector list                List local connector accounts
   connector status SERVICE [ID]   Inspect a Feishu or Slack connection
   connector connect SERVICE [ID]  Start or reconnect an account

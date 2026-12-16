@@ -109,9 +109,9 @@ async fn main() -> Result<()> {
     }
     for (id, dir) in connectors::slack::Worker::accounts(&app.data)? {
         if !dir.join("slack.disabled").exists() {
-            if let Err(err) = app
-                .slack
-                .start(&id, &dir, app.feishu.url.get().unwrap(), &app.token)
+            if let Err(err) =
+                app.slack
+                    .start(&id, &app.data, app.feishu.url.get().unwrap(), &app.token)
             {
                 eprintln!("Slack connector: {err}");
             }
