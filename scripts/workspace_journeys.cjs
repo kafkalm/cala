@@ -292,6 +292,8 @@ async function settingsJourney(p,mobile,project,api,electron,dir){
  await row.getByRole('button',{name:'移除',exact:true}).click();
  await row.getByRole('button',{name:/移除.*Review local/}).click();
  await row.waitFor({state:'detached'});
+ await api('/v1/connectors/feishu/install',{});
+ await api('/v1/connectors/slack/install',{});
  await nav.getByRole('button',{name:'连接',exact:true}).click();
  await p.locator('.settings-empty-action').nth(1).waitFor();
  assert.deepEqual((await p.locator('.settings-empty-action').allInnerTexts()).map(s=>s.trim()),['连接 飞书','连接 Slack']);

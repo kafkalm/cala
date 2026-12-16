@@ -12,6 +12,7 @@ function fixture(){
  const sandbox={module:{exports:{}},process:{platform:'darwin',env:{}},require:name=>{
   if(name==='./src/i18n/catalog.cjs')return require('../src/i18n/catalog.cjs');
   if(name==='electron')return electron;
+  if(name==='./core-start.cjs')return {ensureCore:async()=>{}};
   if(name==='node:fs/promises')return {stat:async p=>{if(!files.has(p))throw Error('missing');return{}},writeFile:async p=>files.add(p)};
   if(name==='node:path')return path;
   if(name==='node:child_process')return {execFile:run};

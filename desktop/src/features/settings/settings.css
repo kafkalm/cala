@@ -803,6 +803,8 @@ button:is(.settings-button,.settings-primary):focus-visible {outline:2px solid v
 .connector-scan svg[role=img]{background:white;width:184px;max-width:100%;border-radius:10px}
 .connector-dialog [role=alert]{color:var(--text-danger);overflow-wrap:anywhere}
 .connector-dialog .settings-error{margin:0 20px}
+.connector-dialog .connector-install{margin:0 20px;padding:0;min-height:40px}
+.connector-dialog .connector-name{font-size:var(--type-body)}
 @media(prefers-reduced-motion:no-preference){
   .connector-dialog,.connector-dialog :is(fieldset,.connector-scan,.connector-scan svg[role=img]){animation:connector-reveal 160ms ease-out}
   @keyframes connector-reveal{from{opacity:0;translate:0 5px}}

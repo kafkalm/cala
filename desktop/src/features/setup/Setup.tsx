@@ -4,6 +4,8 @@ import {useAgentOperations} from '../../ui/useAgentOperations';
 import {AgentComponentGroup,hasComponentGroup} from '../../ui/AgentComponentGroup';
 import {type AgentInstallation as Agent,AgentUpdate,AgentInstall,InstallInfo,installDescription} from '../../ui/InstallInfo';
 import React,{useCallback,useEffect,useRef,useState} from 'react';
+import {Tabs} from '@base-ui/react/tabs';
+import {ConnectorInstall,useConnectorInstallations} from '../settings/ConnectorInstall';
 import {Checkbox} from '@base-ui/react/checkbox';
 import {ArrowLeft,ArrowRight,Check,ExternalLink,GitBranch,Monitor,MousePointer2,Layers,RefreshCw,LoaderCircle} from 'lucide-react';
 import {AgentIcon,agentNames} from '../topics/AgentPicker';
@@ -51,7 +53,17 @@ export function Setup({initial,complete}:{initial:SetupStatus;complete:()=>void}
   catch(e){if(alive.current)setError(String(e))}finally{if(alive.current)setBusy('')}
  }
  const pending=agents.filter(a=>selected.includes(a.id)&&!a.installed&&a.installable&&a.operation?.status!=='running');
- const steps=[uiText('toolsAgents'),uiText('accountsAPI'),...(native.systemActions?[uiText('desktopPermissions')]:[])];
+ const [tab,setTab]=useState(0);
+ const tabs=[uiText('agentLabel'),uiText('tools'),uiText('connectors')];
+ const connectors=useConnectorInstallations(api,versionCheck);
+ const steps=[uiText('setupEnvironment'),uiText('accountsAPI'),...(native.systemActions?[uiText('desktopPermissions')]:[])];
+ function move(direction:1|-1){
+  const next=tab+direction;
+  if(step===0&&next>=0&&next<tabs.length){setTab(next);return}
+  if(step===1&&direction===-1)setTab(tabs.length-1);
+  if(step+direction===steps.length)void finish();
+  else setStep(step+direction);
+ }
  const link=(url:string,label:string)=><a href={url} target="_blank" rel="noreferrer">{label}<ExternalLink size={12}/></a>;
  async function finish(){setBusy('complete');try{await setupAction('complete');complete()}catch(e){setError(String(e));setBusy('')}}
  return <main className="setup-page" data-theme={darkMode?'dark':'light'}>
@@ -61,18 +73,16 @@ export function Setup({initial,complete}:{initial:SetupStatus;complete:()=>void}
     <nav className="setup-steps" aria-label={uiText('setupProgress')}>{steps.map((label,i)=><button key={label} type="button" aria-current={step===i?'step':undefined} onClick={()=>setStep(i)}><span className="setup-step-number">{step>i?<Check size={15}/>:i+1}</span><span>{label}{i===2&&<small>{uiText('optional')}</small>}</span></button>)}</nav>
     <div className="setup-aside-footer"><ThemeSwitch appearance={appearance}/><LanguageMap appearance={appearance}/></div>
    </aside>
-   <section className="setup-main" aria-labelledby="setup-title">
-    <header><div><h1 id="setup-title" ref={title} tabIndex={-1}>{steps[step]}</h1></div>{step!==1&&<button className="setup-icon-button" disabled={loading} onClick={()=>void inspect(true)} aria-label={uiText('checkAgain')} title={uiText('checkAgain')}><RefreshCw size={17} className={loading?'setup-spin':''}/></button>}</header>
+   <Tabs.Root render={<section/>} className="setup-main" aria-labelledby="setup-title" value={tab} onValueChange={value=>setTab(Number(value))}>
+    <header>
+     <h1 className={step===0?'sr-only':undefined} id="setup-title" ref={title} tabIndex={-1}>{steps[step]}</h1>
+     {step===0&&<Tabs.List className="setup-tabs" aria-label={steps[0]}>
+       {tabs.map((label,index)=><Tabs.Tab key={index} value={index}>{label}{index===2&&<small>{uiText('optional')}</small>}</Tabs.Tab>)}
+       <Tabs.Indicator/>
+     </Tabs.List>}{step!==1&&<button className="setup-icon-button" disabled={loading} onClick={()=>void inspect(true)} aria-label={uiText('checkAgain')} title={uiText('checkAgain')}><RefreshCw size={17} className={loading?'setup-spin':''}/></button>}</header>
     <div className="setup-content">
     {step===0?<>
-     <h2>{uiText('tools')}</h2>
-     <div className="setup-row setup-tool">
-       <span className="setup-check-slot"/><span className="setup-tool-icon"><GitBranch size={22}/></span>
-       <div className="setup-name"><strong>Git</strong><small>{uiText('versionControl')}</small></div>
-       {git?.installed&&<GitUpdate key={versionCheck} api={api} current={git.version} className="setup-button"/>}
-       {git&&!git.installed&&<span className="install-actions">{native.systemActions&&native.local?<button className="setup-button" disabled={!!busy} onClick={()=>void act('install-git')}>{uiText('install')}<ExternalLink size={13}/></button>:link('https://git-scm.com/install/',uiText('install'))}<InstallInfo>{native.systemActions&&native.local&&native.platform==='darwin'?<>{uiText('installGitThroughAppleCommandLineTools')}<code>xcode-select --install</code></>:uiText('openTheOfficialGitInstallationGuide')}</InstallInfo></span>}</div>
-     {native.systemActions&&native.local&&native.platform==='darwin'&&<DesktopDriver revision={versionCheck} setup onInstalled={()=>setNative(s=>({...s,driver:true}))}/>}
-     <div className="setup-section-heading"><h2>{uiText('agentLabel')}</h2>{pending.length>0&&<span className="install-actions"><button className="setup-button" onClick={()=>{void Promise.allSettled(pending.map(a=>install(a.id)));setSelected([])}}>{uiText('installSelected')} ({pending.length})</button><InstallInfo>{pending.map(agent=><code key={agent.id}>{agent.install_command||agent.id}</code>)}</InstallInfo></span>}</div>
+     <Tabs.Panel value={0} keepMounted>
      <div className="setup-agent-list">
      {agents.map(a=><div className="setup-agent" key={a.id}><div className="setup-row">
       <div className="setup-check-slot">{!a.installed&&a.installable&&<Checkbox.Root className="setup-checkbox" checked={selected.includes(a.id)} disabled={a.operation?.status==='running'} onCheckedChange={checked=>setSelected(ids=>checked?[...ids,a.id]:ids.filter(id=>id!==a.id))} aria-label={uiText('select')+(agentNames[a.id]||a.id)}><Checkbox.Indicator><Check size={12}/></Checkbox.Indicator></Checkbox.Root>}</div>
@@ -88,6 +98,19 @@ export function Setup({initial,complete}:{initial:SetupStatus;complete:()=>void}
      </div>{a.operation?.error&&<p className="setup-row-error">{a.operation.error}</p>}</div>)}
      {loading&&!agents.length&&<p role="status">{uiText('checkingLocalTools')}</p>}
      </div>
+     </Tabs.Panel>
+     <Tabs.Panel value={1} keepMounted>
+     <div className="setup-row setup-tool">
+       <span className="setup-check-slot"/><span className="setup-tool-icon"><GitBranch size={22}/></span>
+       <div className="setup-name"><strong>Git</strong><small>{uiText('versionControl')}</small></div>
+       {git?.installed&&<GitUpdate key={versionCheck} api={api} current={git.version} className="setup-button"/>}
+       {git&&!git.installed&&<span className="install-actions">{native.systemActions&&native.local?<button className="setup-button" disabled={!!busy} onClick={()=>void act('install-git')}>{uiText('install')}<ExternalLink size={13}/></button>:link('https://git-scm.com/install/',uiText('install'))}<InstallInfo>{native.systemActions&&native.local&&native.platform==='darwin'?<>{uiText('installGitThroughAppleCommandLineTools')}<code>xcode-select --install</code></>:uiText('openTheOfficialGitInstallationGuide')}</InstallInfo></span>}</div>
+     {native.systemActions&&native.local&&native.platform==='darwin'&&<DesktopDriver revision={versionCheck} setup onInstalled={()=>setNative(s=>({...s,driver:true}))}/>}
+     </Tabs.Panel>
+     <Tabs.Panel value={2} keepMounted>
+       <ConnectorInstall service="feishu" state={connectors} setup/>
+       <ConnectorInstall service="slack" state={connectors} setup/>
+     </Tabs.Panel>
     </>:step===2?<>
      <div className="setup-permission-intro"><Monitor size={22}/><span>{uiText('letAgentsSeeYourScreenAndUse')}</span></div>
      {[...(native.driver?[{id:'grant',label:'cua-driver',icon:<Layers size={21}/>,status:uiText('desktopControl'),action:uiText('configurePermissions')}]:[]),{id:'screen',label:uiText('screenRecording'),icon:<Monitor size={21}/>,status:uiText('checkInSystemSettings'),action:uiText('openSettings')},{id:'accessibility',label:uiText('accessibility'),icon:<MousePointer2 size={21}/>,status:uiText('checkInSystemSettings'),action:uiText('openSettings')}].map(row=><div className="setup-row setup-permission" key={row.id}><span className="setup-tool-icon">{row.icon}</span><div className="setup-name"><strong>{row.label}</strong><small>{row.status}</small></div><button className="setup-button" disabled={!!busy||native.platform!=='darwin'} onClick={()=>void act(row.id)}>{busy===row.id?<LoaderCircle size={14} className="setup-spin"/>:null}{busy===row.id?uiText('working'):row.action}</button></div>)}
@@ -100,12 +123,16 @@ export function Setup({initial,complete}:{initial:SetupStatus;complete:()=>void}
       return native?.actions.includes('login')&&<NativeAccount key={native.id} agent={agent.id} provider={native.id} hasQuota={!!agent.native_quota} enabled={step===1}/>;
     })}
     {apiSources.length>0&&<ProvidersPage sources={apiSources} usage={usage} api={api} hostId=""/>}
-    {!loading&&!installed.length&&!error&&<button className="setup-back" onClick={()=>setStep(0)}><ArrowLeft size={15}/>{uiText('installAnAgent')}</button>}</div>
+    {!loading&&!installed.length&&!error&&<button className="setup-back" onClick={()=>{setTab(0);setStep(0)}}><ArrowLeft size={15}/>{uiText('installAnAgent')}</button>}</div>
     {(error||pollError)&&<div className="setup-error" role="alert">{error||pollError}<button onClick={()=>void inspect(true)}>{uiText('checkAgain')}</button></div>}
     {notice&&<p className="setup-notice" role="status">{notice}</p>}
     </div>
-    <footer>{step>0&&<button className="setup-back" onClick={()=>setStep(step-1)}><ArrowLeft size={15}/>{uiText('previousStep')}</button>}<button className="setup-primary" disabled={busy==='complete'} onClick={()=>step<steps.length-1?setStep(step+1):void finish()}>{step<steps.length-1?uiText('continue'):uiText('enterWorkspace')}<ArrowRight size={16}/></button></footer>
-   </section>
+    <footer>
+     {(step>0||tab>0)&&<button className="setup-back" onClick={()=>move(-1)}><ArrowLeft size={15}/>{uiText('previousStep')}</button>}
+     {step===0&&tab===0&&pending.length>0&&<span className="install-actions"><button className="setup-button" onClick={()=>{void Promise.allSettled(pending.map(a=>install(a.id)));setSelected([])}}>{uiText('installSelected')} ({pending.length})</button><InstallInfo>{pending.map(agent=><code key={agent.id}>{agent.install_command||agent.id}</code>)}</InstallInfo></span>}
+     <button className="setup-primary" disabled={busy==='complete'} onClick={()=>move(1)}>{step<steps.length-1?uiText('continue'):uiText('enterWorkspace')}<ArrowRight size={16}/></button>
+    </footer>
+   </Tabs.Root>
   </div>
  </main>;
 }

@@ -12,7 +12,7 @@ async function api(route,body,method=body?'POST':'GET'){const r=await fetch(base
  await page.addInitScript(()=>{if(!localStorage.getItem('cala.workspace.locale'))localStorage.setItem('cala.workspace.locale','zh-CN');localStorage.setItem('cala.preview.workspace.v4',JSON.stringify({spaces:[{id:'fake',name:'SHOULD NOT APPEAR'}]}))});
  await page.goto(base+'/app');await page.getByRole('heading',{name:'配对设备'}).waitFor();assert.equal(await page.getByText('SHOULD NOT APPEAR').count(),0);
  await page.getByLabel('配对码',{exact:true}).fill(invitation.qr_payload.code);await page.getByRole('button',{name:'配对',exact:true}).click();
- await page.getByRole('heading',{name:'工具与 Agent'}).waitFor();await page.waitForFunction(()=>document.querySelectorAll('.setup-agent').length===6);assert.equal(await page.locator('.setup-error').count(),0);
+ await page.getByRole('tab',{name:'Agent',exact:true,selected:true}).waitFor();await page.waitForFunction(()=>document.querySelectorAll('.setup-agent').length===6);assert.equal(await page.locator('.setup-error').count(),0);
  const glass=[];
  for(const colorScheme of ['light','dark']){
   await page.emulateMedia({colorScheme});
@@ -26,7 +26,7 @@ async function api(route,body,method=body?'POST':'GET'){const r=await fetch(base
  assert.notEqual(glass[0][0],'none');
  assert.deepEqual(glass[1],glass[0]);
  const theme=page.locator('.setup-aside-footer .theme-switch');await theme.click();assert.equal(await theme.getAttribute('aria-checked'),'false');assert.equal(await page.evaluate(()=>localStorage.getItem('cala.workspace.theme')),'light');
- await theme.press('Space');assert.equal(await theme.getAttribute('aria-checked'),'true');await page.reload();await page.getByRole('heading',{name:'工具与 Agent'}).waitFor();assert.equal(await page.locator('.setup-page').getAttribute('data-theme'),'dark');await page.screenshot({path:path.join(dir,'setup-theme.png')});
+ await theme.press('Space');assert.equal(await theme.getAttribute('aria-checked'),'true');await page.reload();await page.getByRole('tab',{name:'Agent',exact:true,selected:true}).waitFor();assert.equal(await page.locator('.setup-page').getAttribute('data-theme'),'dark');await page.screenshot({path:path.join(dir,'setup-theme.png')});
 
 
  // The map uses real persisted preferences and accessible single-choice menu semantics.
@@ -41,15 +41,26 @@ async function api(route,body,method=body?'POST':'GET'){const r=await fetch(base
   await p.keyboard.press('Escape');await p.waitForFunction(()=>document.activeElement?.classList.contains('language-map-trigger'));
   await trigger.press('ArrowDown');await p.getByRole('menuitemradio').first().waitFor();await p.waitForFunction(()=>document.activeElement?.getAttribute('role')==='menuitemradio');await p.keyboard.press('End');await p.keyboard.press('Enter');
   await p.waitForFunction(()=>document.documentElement.lang==='zh-TW');
-  for(const [label,locale,title] of [['한국어','ko','도구 및 Agent'],['日本語','ja','ツールと Agent'],['Español','es','Herramientas y Agent'],['Français','fr','Outils et Agent'],['English','en','Tools & agents'],['繁體中文','zh-TW','工具與 Agent'],['简体中文','zh-CN','工具与 Agent']]){
+  for(const [label,locale,title] of [['한국어','ko','환경 설정'],['日本語','ja','環境設定'],['Español','es','Entorno'],['Français','fr','Environnement'],['English','en','Environment'],['繁體中文','zh-TW','環境設定'],['简体中文','zh-CN','环境配置']]){
    await trigger.click();await p.getByRole('menuitemradio',{name:label,exact:true}).click();await p.getByRole('heading',{name:title,exact:true}).waitFor();assert.equal(await p.evaluate(()=>localStorage.getItem('cala.workspace.locale')),locale);
   }
-  await p.locator('.theme-switch').click();await trigger.click();await p.getByRole('menuitemradio').first().waitFor();await p.waitForFunction(()=>getComputedStyle(document.querySelector('.language-map-popup')).opacity==='1');await p.screenshot({path:path.join(dir,prefix+'-map-light.png')});const outside=await p.getByRole('heading').first().boundingBox();await p.mouse.click(outside.x+5,outside.y+5);await p.waitForFunction(()=>document.querySelector('.language-map-trigger')?.getAttribute('aria-expanded')==='false');
+  await p.locator('.theme-switch').click();await trigger.click();await p.getByRole('menuitemradio').first().waitFor();await p.waitForFunction(()=>getComputedStyle(document.querySelector('.language-map-popup')).opacity==='1');await p.screenshot({path:path.join(dir,prefix+'-map-light.png')});const outside=await p.getByRole('tablist').boundingBox();await p.mouse.click(outside.x+5,outside.y+5);await p.waitForFunction(()=>document.querySelector('.language-map-trigger')?.getAttribute('aria-expanded')==='false');
  }
  await mapCheck(page,'browser');
- await page.locator('.language-map-trigger').click();await page.getByRole('menuitemradio',{name:'日本語',exact:true}).click();await page.reload();await page.getByRole('heading',{name:'ツールと Agent'}).waitFor();await page.locator('.language-map-trigger').click();await page.getByRole('menuitemradio',{name:'简体中文',exact:true}).click();
+ await page.locator('.language-map-trigger').click();await page.getByRole('menuitemradio',{name:'日本語',exact:true}).click();await page.reload();await page.getByRole('heading',{name:'環境設定'}).waitFor();await page.locator('.language-map-trigger').click();await page.getByRole('menuitemradio',{name:'简体中文',exact:true}).click();
 
- await page.getByRole('button',{name:'继续',exact:true}).click();await page.getByRole('heading',{name:'账号与 API',exact:true}).waitFor();assert.equal(await page.locator('.setup-providers .combined-agent-trigger').count(),0);await page.getByRole('button',{name:'添加 API'}).click();await page.getByRole('button',{name:/连接/}).click();await page.getByRole('menuitemradio',{name:/OpenRouter/}).click();await page.getByLabel('名称',{exact:true}).fill('Test connection');await page.getByRole('button',{name:'取消',exact:true}).click();await page.getByRole('button',{name:'进入工作区'}).click();
+ const advance=page.locator('.setup-primary');
+ assert.deepEqual(await page.locator('.setup-tabs button').allTextContents(),['Agent','工具','连接器可选']);
+ await advance.click();await page.getByRole('tab',{name:'工具',exact:true,selected:true}).waitFor();
+ await advance.click();await page.getByRole('tab',{name:/连接器/,selected:true}).waitFor();
+ await page.locator('.connector-install .install-info-trigger').first().hover();
+ await page.locator('.connector-info-popup').waitFor();await page.keyboard.press('Escape');
+ await advance.click();await page.getByRole('heading',{name:'账号与 API',exact:true}).waitFor();
+ await page.locator('.setup-main>footer .setup-back').click();
+ await page.getByRole('tab',{name:/连接器/,selected:true}).waitFor();
+ assert.deepEqual(await api('/v1/connectors/installations'),{feishu:false,slack:false});
+ await advance.click();await page.getByRole('heading',{name:'账号与 API',exact:true}).waitFor();
+ assert.equal(await page.locator('.setup-providers .combined-agent-trigger').count(),0);await page.getByRole('button',{name:'添加 API'}).click();await page.getByRole('button',{name:/连接/}).click();await page.getByRole('menuitemradio',{name:/OpenRouter/}).click();await page.getByLabel('名称',{exact:true}).fill('Test connection');await page.getByRole('button',{name:'取消',exact:true}).click();await page.getByRole('button',{name:'进入工作区'}).click();
  // A paired browser can visit device settings without losing its session.
  await page.locator('.sidebar-user-settings').click();
  await page.locator('.settings-navigation').getByRole('button',{name:'设备',exact:true}).click();
@@ -101,7 +112,12 @@ async function api(route,body,method=body?'POST':'GET'){const r=await fetch(base
  await page.reload();await page.getByText('真实链路验收',{exact:true}).first().waitFor();assert.ok((await api('/v1/workspace/spaces/'+space.id+'/snapshot')).topics.some(t=>t.id===topic.id));
  await page.screenshot({path:path.join(dir,'browser.png')});assert.deepEqual(errors,[]);
  electron=await _electron.launch({executablePath:path.join(root,'desktop/node_modules/electron/dist/Electron.app/Contents/MacOS/Electron'),args:[path.join(root,'desktop'),'--user-data-dir='+path.join(dir,'electron')],env:{...process.env,CALA_URL:base,CALA_TOKEN:token}});
- const win=await electron.firstWindow();await win.waitForLoadState('domcontentloaded');await win.evaluate(id=>{localStorage.setItem('cala.workspace.locale','zh-CN');localStorage.setItem('cala.activeSpace',id)},space.id);await win.reload();await win.getByRole('heading',{name:'工具与 Agent'}).waitFor();await win.locator('.setup-aside-footer .theme-switch').click();const savedTheme=await win.evaluate(()=>localStorage.getItem('cala.workspace.theme'));assert.equal(await win.locator('.setup-page').getAttribute('data-theme'),savedTheme);await mapCheck(win,'desktop');await win.getByRole('button',{name:'继续',exact:true}).click();await win.getByRole('heading',{name:'账号与 API',exact:true}).waitFor();await win.getByRole('button',{name:'继续',exact:true}).click();await win.getByRole('button',{name:'进入工作区'}).click();await win.getByText('真实链路验收',{exact:true}).first().waitFor();
+ const win=await electron.firstWindow();await win.waitForLoadState('domcontentloaded');await win.evaluate(id=>{localStorage.setItem('cala.workspace.locale','zh-CN');localStorage.setItem('cala.activeSpace',id)},space.id);await win.reload();await win.getByRole('tab',{name:'Agent',exact:true,selected:true}).waitFor();await win.locator('.setup-aside-footer .theme-switch').click();const savedTheme=await win.evaluate(()=>localStorage.getItem('cala.workspace.theme'));assert.equal(await win.locator('.setup-page').getAttribute('data-theme'),savedTheme);await mapCheck(win,'desktop');
+ for(const name of ['工具','连接器']){
+   await win.locator('.setup-primary').click();
+   await win.getByRole('tab',{name,selected:true}).waitFor();
+ }
+ await win.locator('.setup-primary').click();await win.getByRole('heading',{name:'账号与 API',exact:true}).waitFor();await win.getByRole('button',{name:'继续',exact:true}).click();await win.getByRole('button',{name:'进入工作区'}).click();await win.getByText('真实链路验收',{exact:true}).first().waitFor();
  const desktopSnapshot=await win.evaluate(id=>window.calaSpaces('snapshot',{id}),space.id);assert.ok(desktopSnapshot.topics.some(t=>t.id===topic.id));await win.screenshot({path:path.join(dir,'desktop.png')});
  const card=win.locator('[id="topic-'+topic.id+'"]');
  for(const surface of [page,win]){

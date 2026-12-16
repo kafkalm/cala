@@ -11,7 +11,12 @@ function registerSetup(){
  const local=['localhost','127.0.0.1','[::1]'].includes(new URL(process.env.CALA_URL||'http://127.0.0.1:4318').hostname);
  let installing;
  ipcMain.handle('cala:setup',async(_event,action)=>{
-  if(action==='status')return {complete:await fs.stat(marker).then(()=>true,()=>false),platform:process.platform,local,driver:!!await findDriver()};
+  if(action==='status'){
+   const complete=await fs.stat(marker).then(()=>true,()=>false);
+   // First-run Setup queries Core before the workspace loads its spaces.
+   if(!complete&&local)await require('./core-start.cjs').ensureCore();
+   return {complete,platform:process.platform,local,driver:!!await findDriver()};
+  }
   if(action==='complete'){await fs.writeFile(marker,'');return;}
   if(action==='driver-status'){
    if(!local||process.platform!=='darwin')return;
