@@ -9,7 +9,7 @@ import time
 from pathlib import Path
 
 sys.dont_write_bytecode = True
-from delegation import check_driver, exercise, radar_decision
+from delegation import exercise, radar_decision
 server=None
 agent=os.path.basename(sys.argv[0])
 agy=agent=='agy'
@@ -42,7 +42,7 @@ if claude:
         assert os.environ['ANTHROPIC_AUTH_TOKEN'] == 'fixture-router-secret'
         assert os.environ['ANTHROPIC_API_KEY'] == ''
     servers=json.loads(args[args.index("--mcp-config")+1])["mcpServers"] if "--mcp-config" in args else {}
-    check_driver(servers)
+    assert set(servers) <= {'cala'}
     server=servers.get("cala")
     assert args[args.index('--permission-mode')+1] in ('default','auto','bypassPermissions')
     assert '--permission-prompt-tool' in args and 'stdio' in args
@@ -107,7 +107,9 @@ for line in sys.stdin:
             reply(req,{'protocolVersion':1,'agentCapabilities':{'promptCapabilities':{'image':args==['acp'] or new_acp},'sessionCapabilities':{'resume':{}} if agy or new_acp else {},'loadSession':not (agy or new_acp) and os.environ.get('CALA_TEST_NO_LOAD')!='1'},'authMethods':[]})
     elif method in ('session/new','session/load','session/resume'):
         if agy or new_acp: assert method!='session/load'
-        server=next(iter(req['params']['mcpServers']),None)
+        servers=req['params']['mcpServers']
+        assert not servers or [item['name'] for item in servers]==['cala']
+        server=next(iter(servers),None)
         session=req['params'].get('sessionId',str(uuid.uuid4()))
         if method=='session/load':
             for _ in range(300):
@@ -162,6 +164,10 @@ for line in sys.stdin:
             if claude:
                 send({'type':'system','subtype':'compact_boundary','session_id':session,'compact_metadata':{'trigger':'manual'}})
             finish(text='Compacted')
+            continue
+        if prompt.startswith('fixture-desktop-'):
+            exercise(server, desktop=prompt)
+            finish(text='Desktop verified')
             continue
         if prompt=='context sample':
             finish(context=True)

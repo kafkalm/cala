@@ -1,7 +1,9 @@
-// A commander gets a private stdio MCP server. The relay only forwards bytes;
+// Each task gets a private stdio MCP server. The relay only forwards bytes;
 // task ownership, execution and results remain in the host.
+mod computer_use;
 use crate::App;
 use anyhow::{ensure, Context, Result};
+use computer_use::Desktop;
 use serde_json::{json, Value};
 use std::{sync::Arc, time::Duration};
 use tokio::{
@@ -65,6 +67,7 @@ async fn connection(
         lines.next_line().await?.as_ref() == Some(&key),
         "Invalid capability"
     );
+    let desktop = Desktop::detect().map(Arc::new);
     let mut calls = JoinSet::new();
     loop {
         tokio::select! {
@@ -74,7 +77,8 @@ async fn connection(
                 if let Some(id) = frame.get("id").cloned() {
                     let app = app.clone();
                     let task = task.clone();
-                    calls.spawn(async move { respond(&app,&task,id,&frame,commander).await });
+                    let desktop = desktop.clone();
+                    calls.spawn(async move { respond(&app,&task,id,&frame,commander,desktop.as_deref()).await });
                 }
             },
             Some(response) = calls.join_next() => {
@@ -84,7 +88,14 @@ async fn connection(
     }
 }
 
-async fn respond(app: &Arc<App>, task: &str, id: Value, frame: &Value, commander: bool) -> Value {
+async fn respond(
+    app: &Arc<App>,
+    task: &str,
+    id: Value,
+    frame: &Value,
+    commander: bool,
+    desktop: Option<&Desktop>,
+) -> Value {
     let params = &frame["params"];
     let result = match frame["method"].as_str() {
         Some("initialize") => {
@@ -111,6 +122,12 @@ async fn respond(app: &Arc<App>, task: &str, id: Value, frame: &Value, commander
                 tools.extend([create, rework]);
                 tools.push(json!({"name":"race_workers","description":"Only when requested, race multiple workers independently on the same assignment. Review returned entries, then call choose_race.","inputSchema":{"type":"object","properties":{"request_id":{"type":"string"},"instructions":{"type":"string"},"agents":{"type":"array","minItems":2,"items":{"type":"object","properties":{"agent":{"type":"string"},"model":{"type":"string"}},"required":["agent"],"additionalProperties":false}}},"required":["request_id","instructions","agents"],"additionalProperties":false}}));
                 tools.push(json!({"name":"choose_race","description":"Apply a completed worker's changes to your workspace, or use original to keep the current implementation.","inputSchema":{"type":"object","properties":{"race_id":{"type":"string"},"task_id":{"type":"string"}},"required":["race_id","task_id"],"additionalProperties":false}}));
+            }
+            if let Some(desktop) = desktop {
+                match desktop.tools().await {
+                    Ok(extra) => tools.extend(extra),
+                    Err(error) => eprintln!("CuaDriver tools unavailable: {error:#}"),
+                }
             }
             json!({"tools":tools})
         }
@@ -184,6 +201,21 @@ async fn respond(app: &Arc<App>, task: &str, id: Value, frame: &Value, commander
                 Ok(value) => json!({"content":[{"type":"text","text":value.to_string()}]}),
                 Err(error) => {
                     json!({"isError":true,"content":[{"type":"text","text":error.to_string()}]})
+                }
+            }
+        }
+        Some("tools/call")
+            if params["name"]
+                .as_str()
+                .is_some_and(|n| n.starts_with(computer_use::PREFIX)) =>
+        {
+            let Some(desktop) = desktop else {
+                return json!({"jsonrpc":"2.0","id":id,"error":{"code":-32601,"message":"Unknown desktop tool"}});
+            };
+            match desktop.call(params).await {
+                Ok(result) => result,
+                Err(error) => {
+                    json!({"isError":true,"content":[{"type":"text","text":format!("CuaDriver: {error:#}")}]})
                 }
             }
         }

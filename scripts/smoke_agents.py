@@ -106,15 +106,7 @@ with tempfile.TemporaryDirectory(prefix='cala-test-') as tmp:
         env['CALA_'+agent.upper()+'_BIN']=str(binary)
     env.update(CALA_AGY_BIN=str(agy),CALA_CLAUDE_BIN=peer,CALA_OPENCODE_BIN=peer)
     driver = Path(tmp) / 'cua-driver fixture'
-    driver.write_text("""#!/usr/bin/env python3
-import json, sys
-assert sys.argv[1:] == ['mcp']
-request = json.loads(sys.stdin.readline())
-assert request['method'] == 'tools/list'
-print(json.dumps({'jsonrpc': '2.0', 'id': request['id'], 'result': {'tools': [{'name': 'list_apps'}]}}))
-""")
-    driver.chmod(0o755)
-    env.update(CALA_CUA_DRIVER_BIN=str(driver), CALA_TEST_DRIVER=str(driver))
+    env['CALA_CUA_DRIVER_BIN'] = str(driver)
     def create(provider,prompt):
         value=request('/v1/tasks',{'topic_id':topic_id,'title':prompt,'prompt':prompt,'agent':provider})
         assert value['session']['agent']==provider
@@ -361,6 +353,20 @@ print(json.dumps({'jsonrpc': '2.0', 'id': request['id'], 'result': {'tools': [{'
             assert [m['id'] for m in catalog['models']]==['fixture-a','fixture-b']
             assert all(m['reasoning_efforts']==['deep'] for m in catalog['models'])
         topic_id=request('/v1/topics',{'project_id':'inspiration','title':'Adapters'})['id']
+        # A single Cala server across all transports, with optional desktop tools.
+        wait(create('codex', 'fixture-desktop-absent'))
+        driver.write_text('#!/bin/sh\nexit 1\n')
+        driver.chmod(0o755)
+        wait(create('agy', 'fixture-desktop-absent'))
+        driver.write_text((ROOT/'scripts/fixtures/cua_driver.py').read_text())
+        for agent in caps:
+            wait(create(agent['id'], 'fixture-desktop-installed'))
+            trace = driver.with_suffix('.calls')
+            assert trace.read_text().splitlines() == ['denied', 'Cala', 'exit', 'retry'], agent
+            trace.unlink()
+        driver.unlink()
+        wait(create('claude', 'fixture-desktop-absent'))
+        print('PASS: Cala MCP desktop discovery, forwarding and recovery across six adapters')
         for agent in ('codex','claude','opencode','agy'):
             context_task=create(agent,'context sample')
             session=wait(context_task)['session']

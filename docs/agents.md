@@ -62,10 +62,16 @@ Real initialize handshakes also passed for Claude Code 2.1.126 and OpenCode 1.2.
 
 ### Computer Use
 
-At each Codex or Claude start/resume, Cala Core looks for an executable absolute
-`CALA_CUA_DRIVER_BIN`, or by default `~/.local/bin/cua-driver` and then PATH.
-When found, it adds the stdio MCP server `cua-driver mcp` alongside Cala's tools.
-The driver operates on the Core host. A running CLI picks it up on its next launch.
+Core provides one `cala` MCP server to Codex, Claude Code, and ACP agents.
+On each connection, Core checks the executable path in `CALA_CUA_DRIVER_BIN`.
+If unset, it looks in `~/.local/bin` and then PATH on the Core host.
+When available, Core starts `cua-driver mcp` privately and exposes its tools
+with a `desktop_` prefix (for example, `desktop_list_apps`). The driver controls
+the Core host. A new MCP connection picks up an installation or removal.
+
+If the driver is missing or discovery fails, Cala still lists its built-in tools.
+A failed desktop action is never replayed automatically. The next explicit call
+can reconnect to the driver.
 
 For a local Mac, install the standalone driver (0.64.4) in Setup → Environment →
 Tools. In Desktop permissions, choose Configure for CuaDriver to open its

@@ -68,7 +68,7 @@ pub(super) const ADAPTER: Adapter = Adapter {
             resume,
             effort: reasoning_effort,
             model,
-            servers: mcp_servers,
+            worker_tool,
             ..
         } = ctx;
         let mut args = vec![
@@ -101,17 +101,16 @@ pub(super) const ADAPTER: Adapter = Adapter {
         if let Some(model) = model {
             args.extend(["--model".into(), model.into()]);
         }
-        if mcp_servers.is_empty() {
+        if let Some(tool) = worker_tool {
+            args.extend([
+                "--mcp-config".into(),
+                json!({"mcpServers":{"cala":tool}}).to_string(),
+            ]);
+        } else {
             args.extend([
                 "--tools".into(),
                 String::new(),
                 "--strict-mcp-config".into(),
-            ]);
-        }
-        if !mcp_servers.is_empty() {
-            args.extend([
-                "--mcp-config".into(),
-                json!({"mcpServers":mcp_servers}).to_string(),
             ]);
         }
         Ok(args)

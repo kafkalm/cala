@@ -11,7 +11,6 @@ mod session;
 pub(crate) mod versions;
 pub(crate) use claude::model_api_sample;
 mod codex;
-mod computer_use;
 use crate::model_providers;
 pub(crate) mod models;
 pub(crate) mod quota;
@@ -113,7 +112,6 @@ pub struct Agent {
     image_prompt: bool,
     manual_compact: bool,
     worker_tool: Option<Value>,
-    mcp_servers: serde_json::Map<String, Value>,
     prompt: Option<oneshot::Receiver<Value>>,
     queue: VecDeque<Value>,
     summary: String,
@@ -137,21 +135,6 @@ impl Agent {
             .map(str::to_owned)
             .unwrap_or_else(|| Uuid::new_v4().to_string());
 
-        let mut mcp_servers = serde_json::Map::new();
-        if kind.protocol() != Protocol::Acp {
-            if let Some(mut tool) = worker_tool.clone() {
-                if kind.protocol() == Protocol::Codex {
-                    tool["tool_timeout_sec"] = json!(86400);
-                }
-                mcp_servers.insert("cala".into(), tool);
-            }
-            if let Some(driver) = worker_tool.as_ref().and_then(|_| computer_use::driver()) {
-                mcp_servers.insert(
-                    "cua-driver".into(),
-                    json!({"command":driver,"args":["mcp"]}),
-                );
-            }
-        }
         let mut args = (kind.adapter().launch)(adapters::Launch {
             mode: permission_mode,
             thread: &thread,
@@ -159,7 +142,7 @@ impl Agent {
             model,
             effort: reasoning_effort,
             env: &mut env,
-            servers: &mcp_servers,
+            worker_tool: worker_tool.as_ref(),
         })?;
         let launch = launch::Settings::read(kind)?;
         args.extend(launch.args(kind)?);
@@ -180,7 +163,6 @@ impl Agent {
             image_prompt: false,
             manual_compact: kind.protocol() == Protocol::Codex,
             worker_tool,
-            mcp_servers,
             prompt: None,
             queue: VecDeque::new(),
             summary: String::new(),
@@ -201,9 +183,10 @@ impl Agent {
     }
     pub async fn request(&mut self, method: &str, mut params: Value) -> Result<Value> {
         if self.kind.protocol() == Protocol::Codex {
-            if matches!(method, "thread/start" | "thread/resume") && !self.mcp_servers.is_empty() {
-                for (name, server) in &self.mcp_servers {
-                    params["config"]["mcp_servers"][name] = server.clone();
+            if matches!(method, "thread/start" | "thread/resume") {
+                if let Some(mut tool) = self.worker_tool.clone() {
+                    tool["tool_timeout_sec"] = json!(86400);
+                    params["config"]["mcp_servers"]["cala"] = tool;
                 }
             }
             return self.rpc.request(method, params).await;
