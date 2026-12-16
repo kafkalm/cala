@@ -45,7 +45,18 @@ pub(crate) struct Setting {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub zone: Option<Zone>,
 }
-fn settings(conn: &rusqlite::Connection) -> Result<HashMap<String, Vec<Setting>>> {
+struct Settings {
+    global: Vec<Setting>,
+    projects: HashMap<String, Vec<Setting>>,
+}
+
+fn settings(conn: &rusqlite::Connection) -> Result<Settings> {
+    use rusqlite::OptionalExtension;
+    let global: Option<String> = conn
+        .query_row("SELECT entries FROM card_extension_defaults", [], |r| {
+            r.get(0)
+        })
+        .optional()?;
     let mut st = conn.prepare("SELECT project,entries FROM card_extension_settings")?;
     let rows = st.query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)))?;
     let mut map = HashMap::new();
@@ -56,7 +67,34 @@ fn settings(conn: &rusqlite::Connection) -> Result<HashMap<String, Vec<Setting>>
         rows.retain(|entry| entry.id != "progress");
         map.insert(project, rows);
     }
-    Ok(map)
+    Ok(Settings {
+        global: global
+            .as_deref()
+            .map(serde_json::from_str)
+            .transpose()?
+            .unwrap_or_else(defaults),
+        projects: map,
+    })
+}
+
+fn write_settings(
+    conn: &rusqlite::Connection,
+    project: Option<&str>,
+    entries: &[Setting],
+) -> Result<()> {
+    let data = serde_json::to_string(entries)?;
+    if let Some(id) = project {
+        conn.execute(
+            "INSERT OR REPLACE INTO card_extension_settings VALUES(?,?)",
+            (id, data),
+        )?;
+    } else {
+        conn.execute(
+            "INSERT OR REPLACE INTO card_extension_defaults VALUES(1,?)",
+            [data],
+        )?;
+    }
+    Ok(())
 }
 fn defaults() -> Vec<Setting> {
     BUILTINS
@@ -69,10 +107,20 @@ fn defaults() -> Vec<Setting> {
         .collect()
 }
 
-pub(crate) fn catalog(app: &App, project: &str, owner: bool) -> Result<Value> {
+pub(crate) fn catalog(
+    app: &App,
+    project: Option<&str>,
+    owner: bool,
+    include_defaults: bool,
+) -> Result<Value> {
     let conn = app.db.0.lock().unwrap();
-    conn.query_row("SELECT 1 FROM projects WHERE id=?", [project], |_| Ok(()))?;
-    let mut prefs = settings(&conn)?.remove(project).unwrap_or_else(defaults);
+    let mut prefs = settings(&conn)?;
+    let custom = if let Some(id) = project {
+        conn.query_row("SELECT 1 FROM projects WHERE id=?", [id], |_| Ok(()))?;
+        prefs.projects.remove(id)
+    } else {
+        None
+    };
     drop(conn);
     let mut installed = HashMap::new();
     for file in std::fs::read_dir(app.data.join("card-extensions"))
@@ -85,6 +133,18 @@ pub(crate) fn catalog(app: &App, project: &str, owner: bool) -> Result<Value> {
             installed.insert(id, m);
         }
     }
+    let describe = |rows| describe_catalog(rows, &installed, owner);
+    if include_defaults {
+        return Ok(json!({"defaults":describe(prefs.global), "custom":custom.map(describe)}));
+    }
+    Ok(describe(custom.unwrap_or(prefs.global)))
+}
+
+fn describe_catalog(
+    mut prefs: Vec<Setting>,
+    installed: &HashMap<String, Manifest>,
+    owner: bool,
+) -> Value {
     let mut ids: Vec<_> = installed.keys().cloned().collect();
     ids.sort();
     for id in ids {
@@ -111,10 +171,20 @@ pub(crate) fn catalog(app: &App, project: &str, owner: bool) -> Result<Value> {
         }
         entries.push(row);
     }
-    Ok(json!(entries))
+    Value::Array(entries)
 }
-pub(crate) fn save(app: &App, project: &str, entries: Vec<Setting>, owner: bool) -> Result<Value> {
-    let current = catalog(app, project, owner)?;
+pub(crate) fn save(
+    app: &App,
+    project: Option<&str>,
+    entries: Option<Vec<Setting>>,
+    owner: bool,
+) -> Result<Value> {
+    let current = catalog(app, project, owner, false)?;
+    let reset = entries.is_none();
+    let entries = match entries {
+        Some(rows) => rows,
+        None => serde_json::from_value(catalog(app, None, owner, false)?)?,
+    };
     let mut valid: HashMap<_, _> = current
         .as_array()
         .unwrap()
@@ -145,10 +215,16 @@ pub(crate) fn save(app: &App, project: &str, entries: Vec<Setting>, owner: bool)
     }
     ensure!(valid.is_empty(), "Extension catalog changed");
     let conn = app.db.0.lock().unwrap();
-    conn.execute(
-        "INSERT OR REPLACE INTO card_extension_settings VALUES(?,?)",
-        rusqlite::params![project, serde_json::to_string(&entries)?],
-    )?;
+    if let (Some(id), true) = (project, reset) {
+        conn.execute("DELETE FROM card_extension_settings WHERE project=?", [id])?;
+    } else {
+        write_settings(&conn, project, &entries)?;
+    }
+    let overrides = if project.is_none() {
+        Some(settings(&conn)?.projects)
+    } else {
+        None
+    };
     let mut state = app.extensions.state.lock().unwrap();
     let enabled: HashSet<_> = entries
         .iter()
@@ -156,7 +232,11 @@ pub(crate) fn save(app: &App, project: &str, entries: Vec<Setting>, owner: bool)
         .map(|e| e.id.as_str())
         .collect();
     for ((p, id), runner) in &mut state.runners {
-        if p == project
+        let affected = match &overrides {
+            Some(custom) => !custom.contains_key(p),
+            None => Some(p.as_str()) == project,
+        };
+        if affected
             && (!enabled.contains(id.as_str())
                 || (!enabled.contains("sources") && runner.is_source())
                 || (id == "sources" && origins.iter().any(|v| v.as_str() == Some(github::ORIGIN))))
@@ -185,7 +265,7 @@ impl Extensions {
 
     pub fn project(&self, app: &Arc<App>, board: &mut Value) -> Result<()> {
         let conn = app.db.0.lock().unwrap();
-        let mut prefs = settings(&conn)?;
+        let prefs = settings(&conn)?;
         let mut state = self.state.lock().unwrap();
         drop(conn);
         let mut projects = board["projects"].take();
@@ -198,7 +278,7 @@ impl Extensions {
         }
         for project in projects.as_array_mut().unwrap() {
             let id = project["id"].as_str().unwrap().to_owned();
-            let entries = prefs.remove(&id).unwrap_or_else(defaults);
+            let entries = prefs.projects.get(&id).unwrap_or(&prefs.global);
             let enabled: Vec<_> = entries
                 .iter()
                 .filter(|e| e.enabled)
@@ -360,11 +440,12 @@ mod tests {
     #[test]
     fn legacy_progress_setting_leaves_other_project_preferences_intact() {
         let conn = rusqlite::Connection::open_in_memory().unwrap();
-        conn.execute_batch(r#"CREATE TABLE card_extension_settings(project TEXT, entries TEXT);
+        conn.execute_batch(r#"CREATE TABLE card_extension_defaults(singleton INTEGER PRIMARY KEY, entries TEXT);
+            CREATE TABLE card_extension_settings(project TEXT, entries TEXT);
             INSERT INTO card_extension_settings VALUES('a', '[{"id":"device","enabled":false},{"id":"progress","enabled":false},{"id":"git","enabled":true}]');"#).unwrap();
         let rows = settings(&conn).unwrap();
         assert_eq!(
-            json!(rows["a"]),
+            json!(rows.projects["a"]),
             json!([{"id":"device","enabled":false},{"id":"git","enabled":true}])
         );
         assert!(defaults().iter().all(|row| row.id != "progress"));

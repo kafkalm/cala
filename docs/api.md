@@ -724,14 +724,18 @@ Agent/model attribution uses the execution's persisted `turn.started` / `session
 
 ### Card extensions
 
-The [extension protocol](design/proposals/card-extensions/protocol.md) covers local programs, input fields and examples. The project controls visibility, placement and order for all cards. Multi-session progress, task operations and approvals remain available when all extensions are disabled.
+The [extension protocol](design/proposals/card-extensions/protocol.md) covers local programs, input fields and examples. Each Core defines the default visibility, placement and order across its projects. An explicit project catalog replaces those defaults until reset. Multi-session progress, task operations and approvals remain available when all extensions are disabled.
 
 | Endpoint | Behavior |
 | --- | --- |
 | `POST /v1/card-extensions/inspect` | Host only. Send `{kind,value}` with `github` and a public repo, or `zip` / `directory` and an absolute path on the host. Returns public manifest fields, preview examples and a temporary ticket. No program is run. |
 | `POST /v1/card-extensions/install` | Host only. Send `{ticket}` within 15 minutes to install the inspected package or link a development folder. Returns the new entry disabled. An existing ID is never replaced. |
-| `GET /v1/projects/{id}/card-extensions` | Ordered catalog of built-ins and locally installed programs. Programs default to disabled. Topic manifests can declare a default `zone` (returned as `default_zone`). A locked entry can be reordered but its enabled state must be changed on the host. |
-| `PUT /v1/projects/{id}/card-extensions` | Replace the full catalog order and toggles with an array of `{id, enabled, zone?}`. Set `zone` to `below_title` or `footer`. Omit it to use the default. Source providers follow the placement of `sources`. No executable commands are accepted. Only one enabled source provider per origin. |
+| `GET /v1/card-extensions/defaults` | Read the Core defaults, initially all six built-ins enabled and programs disabled. |
+| `PUT /v1/card-extensions/defaults` | Save the same full array as the project PUT. Changes apply to all inheriting projects, including new ones. |
+| `GET /v1/projects/{id}/card-extensions?include_defaults=true` | Return `{defaults,custom}`. A null `custom` means the project follows the Core defaults. |
+| `DELETE /v1/projects/{id}/card-extensions` | Remove the override and follow the Core defaults. Only the host can reset when doing so changes a locked program's enabled state. |
+| `GET /v1/projects/{id}/card-extensions` | Effective ordered catalog of built-ins and locally installed programs. Programs default to disabled. Topic manifests can declare a default `zone` (returned as `default_zone`). A locked entry can be reordered but its enabled state must be changed on the host. |
+| `PUT /v1/projects/{id}/card-extensions` | Override the full catalog order and toggles with an array of `{id, enabled, zone?}`. Set `zone` to `below_title` or `footer`. Omit it to use the default. Source providers follow the placement of `sources`. No executable commands are accepted. Only one enabled source provider per origin. |
 | `GET /v1/topics/{id}/card-extensions` | Return `{items}` for sources and program results from the latest board read. The client combines these with native metadata from the snapshot. |
 | `GET /v1/workspace/topics/{id}/card-extensions?host_id=…` | Read the same items through the connected Core. |
 | `POST /v1/topics/{id}/card-extensions/refresh` | Send `{extension}` with the program ID to retry its project cache on the next board read, subject to rate limits. |

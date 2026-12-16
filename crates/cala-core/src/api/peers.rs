@@ -171,6 +171,7 @@ pub(super) fn supported(method: &Method, path: &str) -> bool {
                 | ["device", "info"]
                 | ["agents", _, "models" | "defaults"]
                 | ["agents", "installations"]
+                | ["card-extensions", "defaults"]
                 | ["agents", _, "install", "log"]
                 | ["git", "versions"]
                 | ["agents", _, "versions"]
@@ -204,6 +205,7 @@ pub(super) fn supported(method: &Method, path: &str) -> bool {
                 | ["subscriptions", _, "accounts", _, "login"]
                 | ["providers", _]
                 | ["agents", _, "defaults"]
+                | ["projects", _, "card-extensions"]
                 | ["tasks", _, "browser"]
                 | ["topics", _, "archive"]
                 | ["topics", _, "sources", _]
@@ -212,6 +214,7 @@ pub(super) fn supported(method: &Method, path: &str) -> bool {
             parts.as_slice(),
             ["tasks", _, "file"]
                 | ["projects", _, "orchestrator" | "card-extensions"]
+                | ["card-extensions", "defaults"]
                 | ["tasks", _, "session", "config"]
                 | ["agents", _, "defaults" | "executable" | "launch"]
                 | ["providers", "chatgpt", "policy"]

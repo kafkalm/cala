@@ -271,6 +271,45 @@ function writeExtension(id, manifest, script) {
     await win.locator('[data-project-nav="' + project.id + '"]:visible').press('Shift+F10');
     await win.getByRole('menuitem', { name: '项目设置' }).click();
     const settings = win.locator('.extension-settings');
+    const follow = win.getByRole('button', { name: '跟随全局', exact: true });
+    const customize = win.getByRole('button', { name: '自定义', exact: true });
+    const save = win.locator('.project-settings-footer button');
+    const globalRoute = '/v1/card-extensions/defaults';
+    const fromGlobal = async () => (await api(route + '?include_defaults=true')).custom === null;
+    await win.locator('.extension-mode').waitFor();
+    assert.equal(await customize.getAttribute('aria-pressed'), 'true');
+    await win.locator('.extension-heading .settings-link').click();
+    await win.getByRole('switch', { name: '执行设备', exact: true }).click();
+    await save.click();
+    await until(async () => !(await api(globalRoute)).find(row => row.id === 'device').enabled);
+    assert.ok((await api(route)).find(row => row.id === 'device').enabled);
+    assert.ok(!(await api('/v1/projects/inspiration/card-extensions')).find(row => row.id === 'device').enabled);
+    await win.locator('.settings-breadcrumb').click();
+    await follow.click();
+    await save.click();
+    await until(fromGlobal);
+    assert.ok(!(await snapshot()).projects.find(row => row.id === project.id).card_extensions.includes('device'));
+    await delay(300);
+    await win.screenshot({ scale: 'css', path: path.join(dir, 'inherit.png') });
+    await win.locator('.settings-navigation').getByRole('button', { name: '通用', exact: true }).click();
+    await win.getByRole('button', { name: '卡片扩展', exact: true }).click();
+    await win.getByRole('switch', { name: '执行设备', exact: true }).click();
+    await save.click();
+    await until(async () => (await api(route)).find(row => row.id === 'device').enabled);
+    await delay(300);
+    await win.screenshot({ scale: 'css', path: path.join(dir, 'global.png') });
+    await win.locator('.settings-navigation').getByRole('button', { name: 'Space', exact: true }).click();
+    const choose = win.locator('.space-connections .settings-segment button').last();
+    await choose.click();
+    await win.locator('.space-connections button[aria-pressed=true]').filter({hasText:'选择继承'}).waitFor();
+    assert.equal(await win.locator('.space-connections .settings-status').count(), 0);
+    await win.locator('.settings-back').click();
+    await win.locator('[data-project-nav="' + project.id + '"]:visible').press('Shift+F10');
+    await win.getByRole('menuitem', { name: '项目设置' }).click();
+    await follow.waitFor();
+    assert.equal(await follow.getAttribute('aria-pressed'), 'true');
+    await customize.click();
+    console.log('PASS · global defaults, existing override, reset, subsequent changes and connection feedback');
     // Supply the system file picker selection, leaving installation to the real host.
     await app.evaluate(
       ({ dialog }, files) => {
@@ -281,7 +320,7 @@ function writeExtension(id, manifest, script) {
       },
       { zip: path.join(dir, 'source.zip'), directory: path.join(dir, 'test.report') },
     );
-    const installButton = win.locator('.extension-heading button');
+    const installButton = win.locator('.extension-add');
     const modal = win.locator('.extension-install');
     await installButton.click();
     await modal.locator('input').fill('bad repo');
@@ -503,8 +542,8 @@ function writeExtension(id, manifest, script) {
     });
     const invite = await api('/v1/pairing/invites', { local_url: base });
     await phone.goto(base + '/mobile');
+    await phone.locator('.intro-connect').tap();
     await phone.getByLabel('配对码', { exact: true }).fill(invite.qr_payload.code);
-    await phone.getByRole('button', { name: '配对', exact: true }).click();
     await phone.getByRole('button', { name: '看板', exact: true }).first().click();
     const mobileCard = phone.locator('#topic-' + card.id);
     await phone.locator('.mobile-stages [data-stage=EXECUTING]').click();
@@ -581,13 +620,22 @@ function writeExtension(id, manifest, script) {
     }
     await phone.locator('.cala-mobile-dock button[title="项目"]').click();
     await phone.locator('.mobile-settings:visible').click();
+    await phone.getByRole('button', { name: '卡片扩展', exact: true }).tap();
+    const tokenSwitch = phone.getByRole('switch', { name: 'Token 用量', exact: true });
+    await tokenSwitch.tap();
+    await phone.locator('.project-settings-footer button').tap();
+    await until(async () => !(await api(globalRoute)).find(row => row.id === 'usage').enabled);
+    assert.ok((await api(route)).find(row => row.id === 'usage').enabled);
+    await phone.locator('.settings-breadcrumb').scrollIntoViewIfNeeded();
+    await phone.screenshot({ path: path.join(dir, 'global-mobile.png') });
+    await phone.locator('.settings-breadcrumb').tap();
     await phone.getByRole('button', { name: '项目设置', exact: true }).click();
     await phone.locator('.settings-project-list button').filter({ hasText: '北岸工作室' }).click();
     await phone.locator('.extension-preview-card').waitFor();
     await phone.locator('.extension-heading').evaluate((el) => el.scrollIntoView({ block: 'start' }));
     await delay(260);
     await phone.screenshot({ path: path.join(dir, 'mobile-settings.png') });
-    assert.equal(await phone.locator('.extension-heading button,.extension-tools').count(), 0);
+    assert.equal(await phone.locator('.extension-add,.extension-tools').count(), 0);
     assert.equal(await phone.locator('.extension-grip').count(), 7);
     assert.equal(await phone.locator('.extension-preview .card-extension-item:visible').count(), 3);
     assert.equal(await phone.locator('[data-id="test.report"]').getAttribute('data-drop'), 'below_title');
@@ -633,7 +681,7 @@ function writeExtension(id, manifest, script) {
     await win.screenshot({ scale: 'css', path: path.join(dir, 'search-dark.png') });
     assert.deepEqual(errors, []);
     console.log(
-      'PASS · installation, ZIP, local directory, previews, search, filters, manual order, independent inline zones, two providers, 21 sources, project-only settings, progress without extensions, approval preserved',
+      'PASS · installation, ZIP, local directory, previews, search, filters, manual order, independent inline zones, two providers, 21 sources, global defaults and project overrides, progress without extensions, approval preserved',
     );
   } catch (e) {
     console.error(errors);

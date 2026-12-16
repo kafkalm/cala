@@ -20,28 +20,27 @@ export function SpaceSettings({space,appearance,api,applySpace,openConnections}:
   const [rows,setRows]=useState<{feishu:Connection[];slack:Connection[]}>({feishu:[],slack:[]});
   const selection:Selection={feishu:space.feishu_connections??null,slack:space.slack_connections??null};
   const [detailsError,setDetailsError]=useState('');
-  const [error,setError]=useState(''),[notice,setNotice]=useState(''),[saving,setSaving]=useState<string>(),[loading,setLoading]=useState(true);
+  const [error,setError]=useState(''),[saved,setSaved]=useState(false),[saving,setSaving]=useState<string>(),[loading,setLoading]=useState(true);
   useEffect(()=>{let current=true;connections().then(({feishu,slack})=>{if(current)setRows({feishu,slack})}).catch(e=>{if(current)setError(workspaceError(e))}).finally(()=>{if(current)setLoading(false)});return()=>{current=false}},[space.id]);
   const busy=!!saving;
   async function saveConnections(next:Selection,control:string){
     if(busy)return;
-    setSaving(control);setError('');setNotice('');
+    setSaving(control);setError('');
     try{
       await api('updateSpace',{id:space.id,connections:next});
       applySpace({...space,feishu_connections:next.feishu,slack_connections:next.slack});
-      setNotice('connections');
     }catch(e){setError(workspaceError(e))}
     finally{setSaving(undefined)}
   }
   async function saveDetails(event:React.FormEvent){
     event.preventDefault();
     if(busy||!name.trim())return;
-    setSaving('details');setDetailsError('');setNotice('');
+    setSaving('details');setDetailsError('');setSaved(false);
     const details={id:space.id,name:name.trim(),icon};
     try{
       await api('updateSpace',details);
       applySpace({...space,...details});
-      setNotice('details');
+      setSaved(true);
     }catch(e){setDetailsError(workspaceError(e))}
     finally{setSaving(undefined)}
   }
@@ -51,10 +50,10 @@ export function SpaceSettings({space,appearance,api,applySpace,openConnections}:
   return <><header className="settings-page-heading"><h1>{uiText('spaceSettings')}</h1></header>
     <form className="settings-form space-details" onSubmit={saveDetails} aria-label={uiText('spaceDetails')}>
       <div className="settings-space-name">
-        <EmojiPicker value={icon} onChange={value=>{setIcon(value);setDetailsError('');setNotice('')}} locale={appearance.locale} t={appearance.t} label={uiText('chooseIconLabel')}/>
-        <div className="settings-field"><input name="name" aria-label={uiText('spaceName')} placeholder={uiText('spaceName')} required value={name} onChange={e=>{setName(e.target.value);setDetailsError('');setNotice('')}}/></div>
+        <EmojiPicker value={icon} onChange={value=>{setIcon(value);setDetailsError('');setSaved(false)}} locale={appearance.locale} t={appearance.t} label={uiText('chooseIconLabel')}/>
+        <div className="settings-field"><input name="name" aria-label={uiText('spaceName')} placeholder={uiText('spaceName')} required value={name} onChange={e=>{setName(e.target.value);setDetailsError('');setSaved(false)}}/></div>
         <SubmitButton busy={saving==='details'} disabled={busy||!name.trim()}
-          saved={notice==='details'&&name.trim()===space.name&&icon===(space.icon||defaultSpaceIcon)}>{uiText('save')}</SubmitButton>
+          saved={saved&&name.trim()===space.name&&icon===(space.icon||defaultSpaceIcon)}>{uiText('save')}</SubmitButton>
       </div>
       {detailsError&&<p className="settings-error" role="alert">{detailsError}</p>}
     </form>
@@ -96,7 +95,6 @@ export function SpaceSettings({space,appearance,api,applySpace,openConnections}:
           </div>
         </section>
       )}
-      {notice==='connections'&&<p className="settings-status" role="status">{uiText('connectionsUpdated')}</p>}
       {error&&<p className="settings-error" role="alert">{error}</p>}
     </section>
   </>;

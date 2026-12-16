@@ -409,9 +409,8 @@ async function api(route,body,method=body?'POST':'GET'){const r=await fetch(base
  assert.equal((await api(radarPath)).auto_start,!before.auto_start);
  assert.equal(writes,2);
  // Retrying source creation keeps the original target and commits a single row.
- await page.locator('.radar-sources-trigger').click();
+ await page.locator('.radar-add').click();
  const dialog=page.locator('.radar-sources-sheet');
- await dialog.getByRole('button',{name:'添加',exact:true}).click();
  await dialog.getByRole('button',{name:'推送',exact:true}).click();
  await dialog.locator('input[name=target]').fill('Checklist feedback');
  let sourceWrites=0;
@@ -423,10 +422,10 @@ async function api(route,body,method=body?'POST':'GET'){const r=await fetch(base
  await dialog.getByRole('alert').waitFor();
  assert.equal(await dialog.locator('input[name=target]').inputValue(),'Checklist feedback');
  await dialog.getByRole('button',{name:'重试添加来源'}).click();
- await dialog.getByText('Checklist feedback',{exact:true}).waitFor();
+ await page.locator('.radar-source-identity').getByText('Checklist feedback',{exact:true}).waitFor();
  assert.equal(sourceWrites,2);
  assert.equal((await api(radarPath)).sources.filter(row=>row.target==='Checklist feedback').length,1);
- await dialog.getByRole('button',{name:'关闭',exact:true}).click();
+ await dialog.waitFor({state:'hidden'});
  await page.locator('.settings-navigation').getByRole('button',{name:'通用',exact:true}).click();
  const languages=page.locator('.settings-preferences .choice-picker').filter({hasText:'简体中文'}).locator('.agent-picker-trigger');
  await languages.press('Enter');

@@ -161,20 +161,23 @@
   font-variant-numeric:tabular-nums;
 }
 .execution-task-meta {
-  display:flex;
+  display:grid;
   align-items:center;
-  flex-wrap:wrap;
-  gap:6px 12px;
+  grid-template-columns:minmax(0,1fr);
+  gap:5px 12px;
   margin:2px 6px 0 calc(6px + var(--task-indent));
 }
 .execution-task-meta:empty,.execution-metrics:empty {display:none}
-.execution-agent {display:flex;align-items:center;gap:5px;min-width:0;flex:1 1 170px}
+.execution-agent {display:flex;align-items:center;gap:5px;min-width:0}
 .execution-agent>svg,.execution-agent>span:not(.execution-model) {flex:none}
 .execution-model {min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;border-left:1px solid var(--seam);padding-left:6px}
 .execution-effort,.execution-metrics>span {display:inline-flex;align-items:center;gap:4px;white-space:nowrap}
 .execution-effort {margin-left:auto}
 .execution-metrics {display:flex;align-items:center;gap:10px}
-.execution-task-meta>.execution-metrics {margin-inline-start:auto}
+/* Use the lane width so a missing token count never moves just one timer. */
+@container (min-width:530px) {
+  .execution-task-meta:has(>.execution-agent + .execution-metrics:not(:empty)) {grid-template-columns:minmax(0,1fr) minmax(144px,max-content)}
+}
 .topic-group .board-task-link.execution-task-link[data-direct] {
   position:relative;
   display:flex;
@@ -199,7 +202,6 @@
 /* The lane includes both 1px card borders. */
 @container (max-width:302px) {
   .execution-task-meta {margin-inline-start:6px}
-  .execution-task-meta>.execution-metrics {margin-inline-start:0}
 }
 @media(prefers-reduced-motion:no-preference) {
   .execution-card {interpolate-size:allow-keywords}
