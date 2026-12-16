@@ -1,6 +1,6 @@
 import {uiText as t} from '../../i18n';
 import React from 'react';
-import { ArrowUpFromLine, ChevronDown, GitBranch, GitMerge, PenLine, CircleHelp } from 'lucide-react';
+import { ArrowUpFromLine, ChevronDown, GitBranch, GitMerge, ChevronRight, PenLine, CircleHelp } from 'lucide-react';
 import type { mergeQueue, TopicGit } from '../spaces/boardModel';
 
 type Queue = ReturnType<typeof mergeQueue>;
@@ -24,7 +24,8 @@ export function gitPresentation(git?:TopicGit) {
 export function GitStatus({ git, details = false }: { git?: TopicGit; details?: boolean }) {
   const presentation=gitPresentation(git);
   if(!git||!presentation)return null;
-  const {Icon,text}=presentation;
+  const {Icon}=presentation;
+  const text=details&&git.state==='dirty'?t('codeUncommitted'):presentation.text;
   return (
     <span className="topic-git" data-git={git.state} title={text}>
       <Icon size={14} aria-hidden="true" />
@@ -62,14 +63,11 @@ export function MergeList({ queue, open, compact = false }: Props & { compact?: 
       </button>
     ));
   }
-  return (
+  const content = (
     <div className="merge-list">
-      <div className="wm-pop-head">
-        <h2>
-          {t('pendingMerge')} · {t('allProjects')}
-        </h2>
-        {compact && <span className="wm-pop-count">{mergeCount(queue)}</span>}
-      </div>
+      {!compact && <div className="wm-pop-head">
+        <h2>{t('pendingMerge')} · {t('allProjects')}</h2>
+      </div>}
       {rows(queue.pending)}
       {queue.checking && <p role="status">{t('gitChecking')}</p>}
       {!queue.pending.length && !queue.checking && !queue.uncertain.length && (
@@ -87,4 +85,12 @@ export function MergeList({ queue, open, compact = false }: Props & { compact?: 
       )}
     </div>
   );
+  return compact ? (
+    <details className="mobile-card mobile-merges">
+      <summary><GitMerge size={18}/><strong>{t('pendingMerge')}</strong>
+        <span className="mobile-count">{mergeCount(queue)}</span><ChevronRight size={17}/>
+      </summary>
+      {content}
+    </details>
+  ) : content;
 }

@@ -3,15 +3,12 @@ import {Setup} from './features/setup/Setup';
 import {setupStatus,type SetupStatus} from './api/setup';
 import {SpaceWorkspace} from './features/spaces/SpaceWorkspace';
 import {MobilePairing} from './features/spaces/MobilePairing';
-import {mobileDeviceToken,mobileHost,mobileHostPage} from './api/mobileHost';
+import {mobileDeviceToken,mobileHost,mobileClient} from './api/mobileHost';
 
 const needsConnection=!window.calaSpaces;
 if(needsConnection)window.calaSpaces=mobileHost;
 // Setup configures a desktop workspace. Paired mobile clients open the workspace directly.
-const mobileBrowser=/Mobi|Android|iPad/i.test(navigator.userAgent)
-  || (navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1)
-  || new URLSearchParams(location.search).get('layout')==='mobile';
-const desktopSetup=!mobileHostPage&&(!needsConnection||!mobileBrowser);
+const desktopSetup=!mobileClient;
 
 export default function App() {
   const [setup,setSetup]=useState<SetupStatus|null>(null);

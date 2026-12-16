@@ -1,10 +1,12 @@
+import {mobileClient} from '../../api/mobileHost';
+import {Menu} from '@base-ui/react/menu';
 import {currentLocale,uiText} from '../../i18n';
 import React,{useEffect,useRef,useState} from 'react';
 import {Button} from '@base-ui/react/button';
 import {Tooltip} from '@base-ui/react/tooltip';
 import {Switch} from '@base-ui/react/switch';
 import {Tabs} from '@base-ui/react/tabs';
-import {Info,Plus,Radio,ExternalLink,Pause,Play,Search,X,ArrowLeft,RefreshCw,Archive,ArrowUpRight,Mail,Webhook,MessageCircle,LoaderCircle} from 'lucide-react';
+import {Ellipsis,Info,Plus,Radio,ExternalLink,Pause,Play,Search,X,ArrowLeft,RefreshCw,Archive,ArrowUpRight,Mail,Webhook,MessageCircle,LoaderCircle} from 'lucide-react';
 import type {WorkspaceApi} from '../topics/AgentPicker';
 import {RadarSourcesDialog,RadarSourceList,type SourceDialog} from './RadarSourcesDialog';
 import {SourceIcon} from './RadarSourceIcon';
@@ -79,7 +81,10 @@ export function RadarPage({api,hostId,project,openTopic,allowedFeishuIds,setting
  }
  const perform=(op:string,args:Record<string,unknown>,retry=false)=>{void action(op,args,retry).catch(()=>{})};
 
- return <section className="radar-page" aria-label={project.name+' '+uiText('radarLabel')}>
+ const feedback=<RadarBrowser refresh={()=>setRevision(n=>n+1)} {...{revision,api,hostId,project,filter,q,query,setQuery,setFilter,selected,setSelected,busy,openTopic,action}}/>;
+ const runLabel=uiText(radar?.running?'pauseRadar':'resumeRadar');
+ const toggleRun=()=>perform('radarRun',{running:!radar?.running});
+ return <section className="radar-page" data-feedback-only={mobileClient} aria-label={project.name+' '+uiText('radarLabel')}>
  <header className="radar-controls radar-control-row">
      <div className="radar-control-state">
        {back&&<Button className="radar-icon-button radar-back" onClick={back} aria-label={uiText('backToBoard')}><ArrowLeft size={18}/></Button>}
@@ -87,16 +92,31 @@ export function RadarPage({api,hostId,project,openTopic,allowedFeishuIds,setting
      </div>
      <div className="radar-control-actions">
        <span className="radar-running" data-running={radar?.running} role="status"><i/>{radar?radar.running?uiText('running'):uiText('paused'):'—'}</span>
-       <Button className="settings-button" disabled={busy||!radar} aria-label={radar?.running?uiText('pauseRadar'):uiText('resumeRadar')} onClick={()=>perform('radarRun',{running:!radar?.running})}>
+       {mobileClient?<Menu.Root>
+         <Menu.Trigger className="board-icon-button" disabled={busy||!radar} aria-label={uiText('actions')}>
+           {pendingOp==='radarRun'?<LoaderCircle className="radar-spin" size={17}/>:<Ellipsis size={20}/>}
+         </Menu.Trigger>
+         <Menu.Portal container={document.querySelector('.workspace-app')}>
+           <Menu.Positioner className="base-positioner" align="end" sideOffset={6}>
+             <Menu.Popup className="agent-picker-menu base-popup">
+               <Menu.Item nativeButton render={<button type="button"/>} onClick={toggleRun}>
+                 {radar?.running?<Pause size={16}/>:<Play size={16}/>}{runLabel}
+               </Menu.Item>
+             </Menu.Popup>
+           </Menu.Positioner>
+         </Menu.Portal>
+       </Menu.Root>:<>
+       <Button className="settings-button" disabled={busy||!radar} aria-label={runLabel} onClick={toggleRun}>
          {pendingOp==='radarRun'?<LoaderCircle size={15} className="radar-spin"/>:radar?.running?<Pause size={15}/>:<Play size={15}/>}<span>{radar?.running?uiText('pauseAction'):uiText('resume')}</span>
        </Button>
        <Button className="settings-button radar-add" aria-haspopup="dialog" onClick={()=>setDialog({page:'add'})}><Plus size={16}/>{uiText('addSource')}</Button>
+       </>}
      </div>
  </header>
  {writeError&&<p className="radar-error" role="alert">{writeError}{retrySetting&&<Button disabled={busy} onClick={()=>perform(retrySetting.op,retrySetting.args,true)}>{uiText('retry')}</Button>}</p>}
  {archived&&<div className="radar-control-row radar-undo"><span title={archived.title}>{archived.title}</span><Button className="radar-labeled-button" disabled={busy} onClick={()=>perform('radarFinding',{id:archived.id,action:'restore'})}>{uiText('undoArchive')}</Button></div>}
  {error&&<div className="radar-error" role="alert">{error}<Button onClick={()=>setRevision(n=>n+1)}>{uiText('retry')}</Button></div>}
- <Tabs.Root className="radar-workspace" value={panel} onValueChange={v=>{if(settingsOnly&&v==='feedback')openFindings?.();else setPanel(String(v))}}>
+ {mobileClient?feedback:<Tabs.Root className="radar-workspace" value={panel} onValueChange={v=>{if(settingsOnly&&v==='feedback')openFindings?.();else setPanel(String(v))}}>
    <div className="radar-navigation">
      <Tabs.List className="radar-switch">
        <Tabs.Tab value="feedback">{uiText('feedback')}{settingsOnly&&<ArrowUpRight size={14}/>}</Tabs.Tab>
@@ -112,9 +132,9 @@ export function RadarPage({api,hostId,project,openTopic,allowedFeishuIds,setting
        </Switch.Root>
      </div>
    </div>
-   <Tabs.Panel value="feedback"><RadarBrowser refresh={()=>setRevision(n=>n+1)} {...{revision,api,hostId,project,filter,q,query,setQuery,setFilter,selected,setSelected,busy,openTopic,action}}/></Tabs.Panel>
+   <Tabs.Panel value="feedback">{feedback}</Tabs.Panel>
    <Tabs.Panel value="sources"><RadarSourceList {...{radar,busy}} query={sourceQuery} search={setSourceQuery} open={setDialog} toggle={(id,enabled)=>perform('radarToggle',{id,enabled})}/></Tabs.Panel>
- </Tabs.Root>
+ </Tabs.Root>}
  {dialog&&<RadarSourcesDialog {...{api,hostId,radar,allowedFeishuIds,dialog}} project={project.id} refresh={()=>{
     if(dialog.page==='add'){setPanel('sources');setSourceQuery('')}
     setRevision(n=>n+1);

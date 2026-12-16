@@ -4,26 +4,24 @@ import {useAgentOperations} from '../../ui/useAgentOperations';
 import {AgentComponentGroup,hasComponentGroup} from '../../ui/AgentComponentGroup';
 import {type AgentLaunch,type AgentInstallation as Installation,AgentUpdate,AgentInstall,installDescription} from '../../ui/InstallInfo';
 import React,{useCallback,useEffect,useLayoutEffect,useRef,useState} from 'react';
-import {mobileDeviceToken} from '../../api/mobileHost';
+import {useDevicePicker} from './DevicePicker';
 import {Dialog} from '@base-ui/react/dialog';
 import {Switch} from '@base-ui/react/switch';
-import {CircleMinus,Eye,EyeOff,ChevronUp,ChevronDown,ChevronRight,Layers,LoaderCircle,Monitor,Pencil,Plus,RefreshCw,Tag,Trash2} from 'lucide-react';
+import {CircleMinus,Eye,EyeOff,ChevronUp,ChevronDown,ChevronRight,Layers,LoaderCircle,Pencil,Plus,RefreshCw,Tag,Trash2} from 'lucide-react';
 import {ChoicePicker} from '../../ui/ChoicePicker';
 import {AgentIcon,AgentPicker,agentNames,type AgentSelection,type WorkspaceApi} from '../topics/AgentPicker';
 import {AccountQuota,useProviderUsage} from './ProviderUsage';
 import {ProvidersPage,type ModelProvider} from './ProvidersPage';
 
 type Selection={provider_id:string;model?:string;reasoning_effort?:string};
-type Peer={host_id:string;name:string;state:string};
 const names:Record<string,string>={...agentNames,claude:'Claude Code',dsh:'DSH'};
 export function AgentModelsSettings({api}:{api:WorkspaceApi;}){
- const [hostId,setHostId]=useState(''),[peers,setPeers]=useState<Peer[]>([]),[peerError,setPeerError]=useState(''),[pending,setPending]=useState<string|null>(null);
+ const [hostId,setHostId]=useState(''),[pending,setPending]=useState<string|null>(null);
  const dirty=useRef(new Set<string>());
  const markDirty=useCallback((id:string,value:boolean)=>{if(value)dirty.current.add(id);else dirty.current.delete(id)},[]);
- useEffect(()=>{if(mobileDeviceToken())return;let active=true;const read=()=>api<{peers:Peer[]}>('peers').then(r=>{if(active){setPeers(r.peers);setPeerError('')}}).catch(e=>{if(active)setPeerError(String(e))});void read();const timer=setInterval(read,15000);return()=>{active=false;clearInterval(timer)}},[api]);
- const online=!hostId||peers.some(p=>p.host_id===hostId&&p.state==='online');
+ const {online,peerError,picker}=useDevicePicker(api,hostId,switchHost);
  function switchHost(id:string){if(dirty.current.size){setPending(id);return}setHostId(id)}
- return <div className="settings-page-content agent-models-page"><header className="settings-page-heading"><h1>{uiText('agentsLabel')}</h1>{!mobileDeviceToken()&&<ChoicePicker label={uiText('executionDevice')} hideLabel value={hostId} onChange={switchHost} items={[{value:'',label:uiText('thisDevice'),icon:<Monitor size={16}/>},...peers.map(p=>({value:p.host_id,label:p.name+(p.state==='online'?'':uiText('offline')),icon:<Monitor size={16}/>}))]}/>}</header>
+ return <div className="settings-page-content agent-models-page"><header className="settings-page-heading"><h1>{uiText('agentsLabel')}</h1>{picker}</header>
  {peerError&&<p className="settings-error" role="alert">{peerError}</p>}
  {online?<DeviceModels key={hostId} {...{api,hostId,markDirty}}/>:<div className="settings-empty" role="status">{uiText('deviceOffline')}</div>}
  <Dialog.Root open={pending!==null} onOpenChange={open=>{if(!open)setPending(null)}}><Dialog.Portal container={document.querySelector('.workspace-app')}><Dialog.Backdrop className="am-backdrop"/><Dialog.Popup className="am-confirm"><Dialog.Title>{uiText('discardUnsavedChanges')}</Dialog.Title><div className="settings-row-actions"><Dialog.Close className="settings-button">{uiText('keepEditing')}</Dialog.Close><button type="button" className="settings-button settings-primary" onClick={()=>{dirty.current.clear();setHostId(pending!);setPending(null)}}>{uiText('discardSwitch')}</button></div></Dialog.Popup></Dialog.Portal></Dialog.Root>

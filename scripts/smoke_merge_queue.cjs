@@ -118,7 +118,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
     }
     const more = await api(base, '/v1/tasks', {
       topic_id: tasks[0].topic_id,
-      title: '验证快捷键和长标题下终端窗口的布局',
+      title: '回顾开发过程，整理 seller_data_harness 的代码变更并检查测试覆盖情况',
       prompt: 'hello',
     });
     await api(base, '/v1/tasks/' + more.id + '/run', {});
@@ -155,9 +155,9 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
     });
     const invitation = await api(controller, '/v1/pairing/invites', { local_url: controller });
     await phone.goto(controller + '/mobile');
+    await phone.locator('.intro-connect').tap();
     await phone.getByLabel('配对码', { exact: true }).fill(invitation.qr_payload.code);
-    await phone.getByRole('button', { name: '配对', exact: true }).click();
-    await phone.locator('.merge-row').first().waitFor({ timeout: 8000 });
+    await phone.locator('.mobile-merges > summary').waitFor({ timeout: 8000 });
     const bell = win.getByRole('button', { name: '需要你 1', exact: true });
     await bell.waitFor();
     await win.locator('.board-context .wm-monitor').waitFor();
@@ -216,6 +216,8 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
     await win.locator('.merge-pop').waitFor({ state: 'hidden' });
     await win.getByRole('button', { name: '待合入 2', exact: true }).click();
     await win.locator('.merge-pop summary').click();
+    assert.equal(await phone.locator('.merge-row:visible').count(), 0);
+    await phone.locator('.mobile-merges > summary').click();
     await phone.locator('.merge-list summary').click();
     for (const page of [win, phone]) {
       assert.equal(await page.locator('.merge-row:visible').count(), 3);
@@ -230,8 +232,40 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
       await p.locator('.session-header [data-git=pending]').waitFor({ timeout: 5000 });
       await p.getByRole('heading', { name: more.title, exact: true }).waitFor({ timeout: 3500 });
       await sleep(350);
+      const meta = p.locator('.session-header .session-meta');
+      assert.equal(await meta.evaluate(el => el.scrollWidth > el.clientWidth), false);
+      const title = p.locator('.session-title-text');
+      assert.ok(await title.evaluate(el => el.scrollWidth > el.clientWidth && el.clientHeight <= Math.ceil(parseFloat(getComputedStyle(el).lineHeight))));
+      if (p === win) {
+        const box = await win.locator('.session-page:visible').boundingBox();
+        const clip = {...box, height: 210};
+        const capture = name => win.screenshot({path: path.join(dir, name + '.png'), clip, scale: 'css', animations: 'disabled'});
+        await capture('title-default');
+        const before = await meta.boundingBox();
+        await title.hover();
+        const tip = win.locator('.session-title-tip');
+        await tip.waitFor();
+        assert.equal(await tip.innerText(), more.title);
+        assert.deepEqual(await meta.boundingBox(), before);
+        await capture('title-hover');
+        await win.mouse.move(0, 0);
+        await tip.waitFor({state: 'detached'});
+      }
       await p.screenshot({ path: path.join(dir, p === win ? 'session.png' : 'mobile-session.png') });
     }
+    await phone.locator('.session-page').getByText(/请直接连接运行该会话的设备/).waitFor();
+    assert.equal(await phone.locator('.session-compose').count(), 0);
+    assert.equal(await phone.getByText(/HTTP 403/).count(), 0);
+    await phone.locator('.session-meta .topic-git code').waitFor();
+    await phone.setViewportSize({ width: 320, height: 568 });
+    await phone.locator('.session-meta .topic-git code').waitFor({state:'hidden'});
+    await phone.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+    assert.ok(await phone.locator('.mobile-session-heading').evaluate(el => el.scrollWidth <= el.clientWidth));
+    const back = await phone.locator('.mobile-session-heading .session-back').first().boundingBox();
+    assert.ok(back.x < 44);
+    assert.equal(await phone.locator('.session-meta .topic-git>span').evaluate(el => el.scrollWidth > el.clientWidth), false);
+    await phone.screenshot({path: path.join(dir, 'mobile-session-small.png'), animations:'disabled'});
+    await phone.setViewportSize({ width: 390, height: 844 });
     // Two more projects bring the total to 20 sessions. Clean sessions do not affect the count.
     for (const name of ['Website', 'SDK']) {
       const workdir = path.join(dir, name);
@@ -268,7 +302,27 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
     await win.getByRole('button', { name: '待合入 3', exact: true }).click({ timeout: 25000 });
     await win.locator('.merge-row').filter({ hasText: other.title }).click();
     await win.locator('.session-header [data-git=dirty]').waitFor();
-    await win.getByRole('heading', { name: other.title, exact: true }).waitFor();
+    await win.locator('.session-context').filter({ hasText: other.title }).waitFor();
+    await win.getByRole('heading', { name: 'hello', exact: true }).waitFor();
+    const panel = win.locator('.session-page:visible');
+    await panel.locator('.chat-assistant .chat-markdown').first().waitFor();
+    await panel.locator('.session-status[data-status=completed]').waitFor();
+    assert.equal(await panel.locator('.session-title-text').getAttribute('tabindex'), null);
+    const box = await panel.boundingBox();
+    await win.screenshot({path: path.join(dir, 'session-status.png'), scale: 'css',
+      clip: {...box, height: Math.min(box.height, 264)}, animations: 'disabled'});
+    const positions = await panel.evaluate(el => {
+      const rect = selector => el.querySelector(selector).getBoundingClientRect();
+      const middle = selector => rect(selector).top + rect(selector).height / 2;
+      return {
+        centers: ['.session-topic-title', '.session-status', '.topic-git'].map(middle),
+        left: ['.session-topic-title', '.chat-author', '.chat-assistant .chat-markdown'].map(s => rect(s).left - rect('.session-header').left),
+        right: ['.topic-git', '.chat-user'].map(s => rect('.session-header').right - rect(s).right)
+      };
+    });
+    assert.ok(Math.max(...positions.centers) - Math.min(...positions.centers) < 1, JSON.stringify(positions));
+    assert.deepEqual(positions.left, [20, 20, 20]);
+    assert.deepEqual(positions.right, [20, 20]);
     // The last approval clears only the bell, even when opened from another session.
     await bell.click();
     await win.locator('.wm-pending-item').click();
@@ -294,7 +348,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
     });
     await phone.evaluate(() => localStorage.setItem('cala.workspace.theme', 'light'));
     await phone.reload();
-    await phone.locator('.mobile-attention .merge-list').waitFor();
+    await phone.locator('.mobile-attention .mobile-merges > summary').waitFor();
     assert.equal(await phone.locator('.mobile-request').count(), 0);
     await phone.screenshot({ path: path.join(dir, 'phone-light.png') });
     console.log('PASS');

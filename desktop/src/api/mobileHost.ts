@@ -8,6 +8,10 @@ type NativeReply={scope?:string;status:number;mime:string;data:string};
 type NativeMobile={paired:boolean;scope:string;call:(body:Record<string,unknown>)=>Promise<NativeReply>};
 export const nativeMobile=(window as Window & {calaMobile?:NativeMobile}).calaMobile;
 export const mobileHostPage=Boolean(nativeMobile)||location.pathname==='/mobile';
+// Client capabilities stay the same when a phone unfolds or a desktop window narrows.
+export const mobileClient=mobileHostPage||new URLSearchParams(location.search).get('layout')==='mobile'
+  ||(!window.calaSpaces&&(/Mobi|Android|iPad/i.test(navigator.userAgent)
+    ||(navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1)));
 const tokenKey='cala.mobile.deviceToken';
 export const mobileDeviceToken=()=>nativeMobile?(nativeMobile.paired?'native':null):sessionStorage.getItem(tokenKey);
 const browserScopeKey='cala.mobile.browserScope';
@@ -29,7 +33,7 @@ async function request(path:string,method='GET',body?:unknown,key?:string){
   const response=nativeMobile?await nativeMobile.call({op:'request',path,method,body,key}).then(reply=>new Response(
     reply.status===204?null:Uint8Array.from(atob(reply.data),c=>c.charCodeAt(0)),{status:reply.status,headers:{'Content-Type':reply.mime}}
   )):await fetch(path,{
-    method,redirect:'error',cache:'no-store',signal:/^\/v1\/connectors\/[^/]+\/install$/.test(path)?undefined:AbortSignal.timeout(path==='/v1/peers/ssh'?180000:/^\/v1\/(peers\/code|pairing\/code)/.test(path)?60000:15000),
+    method,redirect:'error',cache:'no-store',signal:/^\/v1\/extensions\//.test(path)?undefined:AbortSignal.timeout(path==='/v1/peers/ssh'?180000:/^\/v1\/(peers\/code|pairing\/code)/.test(path)?60000:15000),
     headers:{...(token?{Authorization:'Bearer '+token}:{}),...(key?{'Idempotency-Key':key}:{}),...(body===undefined?{}:{'Content-Type':'application/json'})},
     body:body===undefined?undefined:JSON.stringify(body),
   });

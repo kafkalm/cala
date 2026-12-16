@@ -152,6 +152,7 @@ final class WorkspaceTests: XCTestCase {
         }
         try tap("项目")
         try tap("设置")
+        try tap("高级")
         try tap("邀请新设备")
         let copy = app.buttons["复制配对码"].firstMatch
         guard copy.waitForExistence(timeout: 10) else { return XCTFail(app.debugDescription) }

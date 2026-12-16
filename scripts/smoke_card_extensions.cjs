@@ -620,27 +620,15 @@ function writeExtension(id, manifest, script) {
     }
     await phone.locator('.cala-mobile-dock button[title="项目"]').click();
     await phone.locator('.mobile-settings:visible').click();
-    await phone.getByRole('button', { name: '卡片扩展', exact: true }).tap();
-    const tokenSwitch = phone.getByRole('switch', { name: 'Token 用量', exact: true });
-    await tokenSwitch.tap();
-    await phone.locator('.project-settings-footer button').tap();
-    await until(async () => !(await api(globalRoute)).find(row => row.id === 'usage').enabled);
+    await phone.locator('.settings-advanced > summary').tap();
+    assert.equal(await phone.getByRole('button', { name: '卡片扩展', exact: true }).count(), 0);
+    await phone.locator('.settings-advanced').getByRole('button', { name: '项目', exact: true }).tap();
+    await phone.locator('.settings-project-search input').fill('北岸工作室');
+    const summary = phone.locator('.settings-project-list .project-summary').filter({ hasText: '北岸工作室' });
+    await summary.waitFor();
+    assert.equal(await phone.locator('.settings-project-list button,.project-settings-tabs,.extension-grip,.extension-add').count(), 0);
     assert.ok((await api(route)).find(row => row.id === 'usage').enabled);
-    await phone.locator('.settings-breadcrumb').scrollIntoViewIfNeeded();
-    await phone.screenshot({ path: path.join(dir, 'global-mobile.png') });
-    await phone.locator('.settings-breadcrumb').tap();
-    await phone.getByRole('button', { name: '项目设置', exact: true }).click();
-    await phone.locator('.settings-project-list button').filter({ hasText: '北岸工作室' }).click();
-    await phone.locator('.extension-preview-card').waitFor();
-    await phone.locator('.extension-heading').evaluate((el) => el.scrollIntoView({ block: 'start' }));
-    await delay(260);
     await phone.screenshot({ path: path.join(dir, 'mobile-settings.png') });
-    assert.equal(await phone.locator('.extension-add,.extension-tools').count(), 0);
-    assert.equal(await phone.locator('.extension-grip').count(), 7);
-    assert.equal(await phone.locator('.extension-preview .card-extension-item:visible').count(), 3);
-    assert.equal(await phone.locator('[data-id="test.report"]').getAttribute('data-drop'), 'below_title');
-    assert.equal(await phone.locator('[data-id=progress]').count(), 0);
-    assert.ok(await phone.getByRole('switch', { name: '执行报告', exact: true }).isDisabled());
     await api(
       route,
       prefs.map(({ id }) => ({ id, enabled: false })),

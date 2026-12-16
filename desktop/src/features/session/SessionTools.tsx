@@ -1,6 +1,6 @@
 import {uiText} from '../../i18n';
 import {SessionTerminal} from './SessionTerminal';
-import {nativeMobile} from '../../api/mobileHost';
+import {mobileClient} from '../../api/mobileHost';
 import {SessionChanges} from './SessionChanges';
 import type {SaveStatus} from '../../ui/autoSave';
 import {TextDocument,forgetDraft,hasDraft,flushDraft} from './TextDocument';
@@ -143,13 +143,14 @@ export function SessionTools({rootCache,terminalRequest,onTerminalActive,appeara
             <button className="tool-tab-close" type="button" tabIndex={active===tab.id?0:-1} aria-label={uiText('close')+tab.name} onClick={()=>close(tab.id)}><X size={13}/></button>
           </div>)}
         </Tabs.List>
+        {mobileClient?<button className="tool-add" type="button" onClick={openFile} aria-label={uiText('toolsOpenFile')}><FolderOpen size={17}/></button>:
         <Menu.Root><Menu.Trigger className="tool-add" aria-label={uiText('newToolTab')}><Plus size={16}/></Menu.Trigger>
           <Menu.Portal container={document.querySelector('.workspace-app')}><Menu.Positioner className="base-positioner" align="end" sideOffset={6}><Menu.Popup className="agent-picker-menu base-popup tool-add-menu">
-            {!nativeMobile&&<Menu.Item nativeButton render={<button type="button"/>} onClick={addTerminal}><Terminal size={16}/>{uiText('terminal')}</Menu.Item>}
+            <Menu.Item nativeButton render={<button type="button"/>} onClick={addTerminal}><Terminal size={16}/>{uiText('terminal')}</Menu.Item>
             <Menu.Item nativeButton render={<button type="button"/>} onClick={browser}><Globe size={16}/>{uiText('newBrowserTab')}</Menu.Item>
             <Menu.Item nativeButton render={<button type="button"/>} onClick={openFile}><FolderOpen size={16}/>{t('toolsOpenFile')}</Menu.Item>
           </Menu.Popup></Menu.Positioner></Menu.Portal>
-        </Menu.Root>
+        </Menu.Root>}
         {!filesOpen&&<button className="tool-add" title={uiText('showExplorer')} aria-label={uiText('showExplorer')} onClick={()=>setFilesOpen(true)}><PanelRightOpen size={15}/></button>}
       </div>
       {tabs.map(tab=><Tabs.Panel key={tab.id} value={tab.id} keepMounted className="tool-panel">{tab.terminal?<SessionTerminal scheme={appearance.terminalTheme} api={api} taskId={taskId} active={visible&&active===tab.id} dark={appearance.darkMode}/>:tab.artifact&&tab.artifact.kind!=='browser'?<DocumentPanel

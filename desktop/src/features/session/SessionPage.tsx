@@ -4,9 +4,10 @@ import {uiText} from '../../i18n';
 import {workspaceError} from '../../api/workspace';
 import {capturePosition,rememberPosition,restorePosition,savedPosition,type ReadingPosition} from '../../api/mobileReadingPosition';
 import {mobileHistory,scopedKey,readWorkspace,saveWorkspace} from '../../api/mobileCache';
-import {mobileHostPage,nativeMobile} from '../../api/mobileHost';
+import {mobileClient,mobileDeviceToken,mobileHostPage,nativeMobile} from '../../api/mobileHost';
 import {readTaskEvents,cachedTaskEvents} from './eventCache';
 import {Menu} from '@base-ui/react/menu';
+import {Tooltip} from '@base-ui/react/tooltip';
 import {ComposerInput} from './ComposerInput';
 import {ContextWindow} from './ContextWindow';
 import {VoiceInput} from './VoiceInput';
@@ -30,6 +31,29 @@ import {responseReceipt,transcript,type SessionTask,type SessionEvent,type ChatE
 
 import {entryLabel,taskHeading,type Race} from '../topics/raceDraft';
 
+function SessionTitle({name}:{name:string}){
+  const text=useRef<HTMLSpanElement>(null);
+  const [clipped,setClipped]=useState(false);
+  useLayoutEffect(()=>{
+    const el=text.current!;
+    const measure=()=>setClipped(el.scrollWidth>el.clientWidth);
+    measure();
+    const observer=new ResizeObserver(measure);
+    observer.observe(el);
+    return ()=>observer.disconnect();
+  },[name]);
+
+  return <Tooltip.Root disabled={!clipped}>
+    <Tooltip.Trigger render={<span ref={text}/>} className="session-title-text" data-clipped={clipped||undefined}
+      tabIndex={clipped?0:undefined} delay={240}>{name}</Tooltip.Trigger>
+    {clipped&&<Tooltip.Portal container={document.querySelector('.workspace-app')}>
+      <Tooltip.Positioner className="base-positioner" side="bottom" align="start" sideOffset={7} collisionPadding={12}>
+        <Tooltip.Popup className="base-popup session-title-tip">{name}</Tooltip.Popup>
+      </Tooltip.Positioner>
+    </Tooltip.Portal>}
+  </Tooltip.Root>;
+}
+
 type RequestRow={request:SessionRequestData;pending:boolean;receipt?:ChatEntry};
 interface Props {visible:boolean;raceAction?:React.ReactNode;sources?:React.ReactNode;cachedAttention?:string;navigation?:React.ReactNode;compact?:boolean;openVoiceSettings:()=>void;delegations?:React.ReactNode;hostId?:string;attentionVisit?:number;attentionRequest?:string; readingPositions:Map<string,ReadingPosition>; appearance:Appearance; topic:{id:string;title:string;entry_task_id?:string|null;git?:TopicGit;races?:Race[]}; project:string; task:SessionTask; api:<T>(op:string,args?:unknown)=>Promise<T>; refresh:()=>Promise<void>; close:()=>void}
 export function SessionPage({visible,raceAction,sources,navigation,compact,cachedAttention,openVoiceSettings,appearance,topic,project,task,api,refresh,close,delegations,attentionVisit=0,attentionRequest,hostId='',readingPositions}:Props){
@@ -37,16 +61,18 @@ export function SessionPage({visible,raceAction,sources,navigation,compact,cache
   const [sendMode]=useSendMode(),queue=useSessionQueue();
   const {deliveries,draftFiles}=queue;
   const queued=queue.messages.filter(m=>m.task===task.id&&m.hostId===hostId);
+  // A paired phone can see the workspace snapshot, but cannot proxy via a second Core.
+  const snapshotOnly=Boolean(mobileClient&&hostId&&mobileDeviceToken());
   const [contextRevision,setContextRevision]=useState(0);
   const contextCompacted=useCallback(()=>{setContextUsage(null);setContextRevision(n=>n+1)},[]);
   const [contextUsage,setContextUsage]=useState<SessionTask['session']['context_usage']>(null);
-  useEffect(()=>{if(!visible)return;let active=true;setContextUsage(null);const read=()=>api<SessionTask>('getTask',{id:task.id}).then(r=>{if(active)setContextUsage(r.session.context_usage)}).catch(()=>{if(active)setContextUsage(null)});void read();const timer=setInterval(read,10000);return()=>{active=false;clearInterval(timer)}},[api,task.id,contextRevision,visible]);
-  const [verified,setVerified]=useState(!mobileHostPage);
+  useEffect(()=>{if(!visible||snapshotOnly)return;let active=true;setContextUsage(null);const read=()=>api<SessionTask>('getTask',{id:task.id}).then(r=>{if(active)setContextUsage(r.session.context_usage)}).catch(()=>{if(active)setContextUsage(null)});void read();const timer=setInterval(read,10000);return()=>{active=false;clearInterval(timer)}},[api,task.id,contextRevision,visible,snapshotOnly]);
+  const [verified,setVerified]=useState(!mobileHostPage&&!snapshotOnly);
   const agentOptions=useAgentAccess(api,hostId,verified);
   const canSteer=agentOptions.agents?.some(a=>a.id===task.session.agent&&a.capabilities.steer);
   const entry=topic.races?.find(r=>r.roots.includes(task.id))?.roots.indexOf(task.id);
   const taskName=taskHeading(task,entry,topic);
-  const heading=entry==null?taskName:<><span className="race-entry-label">{entryLabel(entry)}</span><span>{taskName}</span></>;
+  const heading=<>{entry!=null&&<span className="race-entry-label">{entryLabel(entry)}</span>}<SessionTitle name={taskName}/></>;
   const context=entry==null&&topic.title===taskName?project:topic.title;
   const [expanded,setExpanded]=useState(false);
   const [toolsOpen,setToolsOpen]=useState(false);
@@ -81,7 +107,7 @@ export function SessionPage({visible,raceAction,sources,navigation,compact,cache
     resizeSession(()=>{setExpanded(true);setToolsOpen(true);setTerminalRequest(n=>n+1)});
   };
   useEffect(()=>{
-    if(!visible||nativeMobile)return;
+    if(!visible||mobileClient)return;
     function shortcut(event:KeyboardEvent){
       if(event.code!=='Backquote'||!event.ctrlKey||event.altKey||event.metaKey||event.isComposing||document.querySelector('.base-dialog'))return;
       event.preventDefault();event.stopPropagation();
@@ -225,7 +251,7 @@ export function SessionPage({visible,raceAction,sources,navigation,compact,cache
   useLayoutEffect(()=>{if(!visible)return;const board=document.querySelector<HTMLElement>('.board-viewport');if(board)board.inert=Boolean(compact||expanded);return()=>{if(board)board.inert=false}},[compact,expanded,visible]);
   const syncSession=useRef<()=>void>(null);
   useEffect(()=>{
-    if(!visible||!task)return;
+    if(!visible||!task||snapshotOnly)return;
     let cancelled=false,timer:ReturnType<typeof setTimeout>;
     const pairing=nativeMobile?.scope;
     const requestsKey='requests.'+task.id;
@@ -260,7 +286,7 @@ export function SessionPage({visible,raceAction,sources,navigation,compact,cache
     document.addEventListener('visibilitychange',poll);window.addEventListener('online',poll);
     return()=>{cancelled=true;syncSession.current=null;clearTimeout(timer);document.removeEventListener('visibilitychange',poll);window.removeEventListener('online',poll)};
 
-  },[task?.id,hostId,visible]);
+  },[task?.id,hostId,visible,snapshotOnly]);
   // Replacing the initial prompt with Core history can reset WebKit's scroll offset.
   // Restore the bottom before that layout change is read as a user scroll.
   useLayoutEffect(()=>{
@@ -397,8 +423,11 @@ export function SessionPage({visible,raceAction,sources,navigation,compact,cache
   const latestDiff=entries.filter(entry=>entry.kind==='diff').at(-1)?.sourceEvent??0;
   const liveReceipts=new Map(requestRows.filter(row=>!row.pending).map(row=>['receipt-'+row.request.id,row]));
   const receipts=new Map(entries.filter(entry=>liveReceipts.has(entry.id)).map(entry=>[entry.id,entry]));
-  const status=task?t(task.status==='completed'?'boardDone':['needs_input','waiting_for_approval','failed','interrupted'].includes(task.status)?'boardNeedsYou':task.status==='queued'?'chatReady':'boardWorking'):t('chatReady');
-  const statusBadge=<span className="session-status" data-status={task.status}>{status}</span>;
+  const status=task.status==='completed'?uiText('sessionCompleted'):t(['needs_input','waiting_for_approval','failed','interrupted'].includes(task.status)?'boardNeedsYou':task.status==='queued'?'chatReady':'boardWorking');
+  const sessionMeta=<div className="session-meta">
+    <span className="session-status" data-status={task.status} title={status}><span>{status}</span></span>
+    {!task.race_state&&<GitStatus git={topic.git} details/>}
+  </div>;
   const runLabel=task.status==='queued'?t('spaceRun'):
     !inactive&&task.status==='interrupted'?uiText('resume'):
     !inactive&&task.status==='failed'&&!task.session.native_session_id?uiText('retry'):undefined;
@@ -407,33 +436,31 @@ export function SessionPage({visible,raceAction,sources,navigation,compact,cache
       {compact?<div className="mobile-session-heading">
         {navigation}
         <button className="session-back" aria-label={uiText('back')} onClick={leave}><ChevronLeft size={23}/></button>
-        <h1 title={taskName}>{heading}</h1>
-        <button className="session-back mobile-tools-toggle" aria-label={toolsOpen?uiText('hideTools'):uiText('showTools')} aria-pressed={toolsOpen} onClick={()=>{setExpanded(true);setToolsOpen(!toolsOpen)}}>{toolsOpen?<PanelRightClose size={20}/>:<PanelRight size={20}/>}</button>
-        <Menu.Root>
+        <h1>{heading}</h1>
+        {!snapshotOnly&&<Menu.Root>
           <Menu.Trigger className="session-back" aria-label={uiText('sessionActions')}><Ellipsis size={21}/></Menu.Trigger>
           <Menu.Portal container={document.querySelector('.workspace-app')}><Menu.Positioner className="base-positioner" align="end" sideOffset={6}>
             <Menu.Popup className="base-popup agent-picker-menu">
-              {!nativeMobile&&<Menu.Item nativeButton render={<button type="button"/>} onClick={showTerminal}><Terminal size={16}/>{uiText('terminal')}</Menu.Item>}
+              {!mobileClient&&<Menu.Item nativeButton render={<button type="button"/>} onClick={showTerminal}><Terminal size={16}/>{uiText('terminal')}</Menu.Item>}
               <Menu.Item nativeButton render={<button type="button"/>} onClick={()=>{setExpanded(true);setToolsOpen(!toolsOpen)}}>{toolsOpen?uiText('backToChat'):uiText('openTools')}</Menu.Item>
               {running&&<Menu.Item nativeButton render={<button type="button"/>} disabled={busy||!verified} onClick={()=>void control('stop')}>{t('chatStop')}</Menu.Item>}
             </Menu.Popup>
           </Menu.Positioner></Menu.Portal>
-        </Menu.Root>
+        </Menu.Root>}
         <div className="mobile-session-context"><Folder size={15}/><span title={context}>{context}</span></div>
-        {statusBadge}
+        {sessionMeta}
       </div>:<><div className="session-toolbar">
         <button className="session-back" aria-label={t('chatClose')} title={t('chatClose')} onClick={()=>void leave()}><X size={16}/></button>
         <span className="session-context" title={context}>{context}</span>
         <div className="session-view-actions">
-          {expanded&&statusBadge}
-          {!nativeMobile&&<button type="button" className="session-back terminal-toggle" title={uiText('terminal')+' (Ctrl+`)'} aria-label={uiText('terminal')} aria-keyshortcuts="Control+`" aria-pressed={expanded&&toolsOpen&&terminalActive} onClick={showTerminal}><Terminal size={16}/></button>}
+          {expanded&&sessionMeta}
+          {!mobileClient&&<button type="button" className="session-back terminal-toggle" title={uiText('terminal')+' (Ctrl+`)'} aria-label={uiText('terminal')} aria-keyshortcuts="Control+`" aria-pressed={expanded&&toolsOpen&&terminalActive} onClick={showTerminal}><Terminal size={16}/></button>}
           {expanded&&<button className="session-back" aria-label={toolsOpen&&expanded?uiText('hideTools'):uiText('showTools')} title={toolsOpen&&expanded?uiText('hideTools'):uiText('showTools')} aria-pressed={toolsOpen&&expanded} onClick={()=>resizeSession(()=>setToolsOpen(value=>!value))}>{toolsOpen&&expanded?<PanelRightClose size={16}/>:<PanelRight size={16}/>}</button>}
         <button className="session-expand session-back" aria-label={t(expanded?'chatCollapse':'chatExpand')} title={t(expanded?'chatCollapse':'chatExpand')} onClick={()=>resizeSession(()=>setExpanded(value=>!value))}>{expanded?<Minimize2 size={16}/>:<Maximize2 size={16}/>}</button></div>
       </div>
-      <h1 className="session-topic-title" title={taskName}>{heading}</h1>
-      {!expanded&&<div className="session-meta">{statusBadge}</div>}</>}
-      {!task.race_state&&<GitStatus git={topic.git} details/>}
-      {sources}{delegations}
+      <h1 className="session-topic-title">{heading}</h1>
+      {!expanded&&sessionMeta}</>}
+      {!snapshotOnly&&sources}{delegations}
     </header>
     <div ref={splitArea} className="session-work-area" data-dragging={dragging} style={{'--chat-split':split+'%'} as React.CSSProperties}><div className="session-chat-pane">
 
@@ -451,7 +478,8 @@ export function SessionPage({visible,raceAction,sources,navigation,compact,cache
       <SessionTranscript anchor={position?.id} firstRenderedGroup={historyStart.current} entries={receipts.size?entries.filter(entry=>!receipts.has(entry.id)):entries} agent={activeAgent} loadFile={loadFile} open={(item,onError)=>openArtifact(item,onError,true)}/>
       {!hasLater&&verified&&raceAction}
       {hasLater&&<button type="button" className="session-history-sentinel" onClick={()=>void later.current().catch(e=>setError(workspaceError(e)))}>{uiText('newerMessages')}</button>}
-      {runLabel&&<button className="chat-run" disabled={busy||!verified} aria-busy={pending==='run'||pending==='resume'}
+      {snapshotOnly&&<p role="status" className="session-error">{uiText('connectSessionHost')}</p>}
+      {!snapshotOnly&&runLabel&&<button className="chat-run" disabled={busy||!verified} aria-busy={pending==='run'||pending==='resume'}
         onClick={()=>void control(task.status==='interrupted'?'resume':'run')}>
         <span>{runLabel}</span>
         {(pending==='run'||pending==='resume')&&<LoaderCircle className="spin" size={16}/>}
@@ -465,7 +493,7 @@ export function SessionPage({visible,raceAction,sources,navigation,compact,cache
         return <div key={request.id} data-reading-id={id} data-request-id={request.id}><SessionReceipt entry={receipt} live/></div>;
       })}</div>
     </div></div>
-    {!inactive&&<div className="session-compose-wrap">{unconfirmed&&!busy&&<div role="status" className="session-queue">{uiText('previousDeliveryIsUnconfirmed')}<button type="button" disabled={!verified} onClick={event=>{
+    {!snapshotOnly&&!inactive&&<div className="session-compose-wrap">{unconfirmed&&!busy&&<div role="status" className="session-queue">{uiText('previousDeliveryIsUnconfirmed')}<button type="button" disabled={!verified} onClick={event=>{
       recordDelivery(false);setError('');
       if(!compact||event.detail===0)composer.current?.focus({preventScroll:true});
     }}>{uiText('iCheckedTheConversation')}</button></div>}{queued.length>0&&<div className="session-queue" aria-label={uiText('queue')}>{queued.map(m=><div key={m.id}><ListPlus size={14}/><span>{m.prompt}{m.state==='sending'&&<small role="status">{uiText('sending')}</small>}{m.error&&<small role="alert">{m.error}</small>}</span><button type="button" disabled={m.state==='sending'||busy||attachments.length+(m.attachments?.length||0)>8} aria-label={uiText('restoreQueuedMessage')} onClick={()=>{setDraft([draft,m.prompt].filter(Boolean).join('\n'));setAttachments(list=>[...list,...(m.attachments||[])]);queue.remove(m.id)}}><CornerUpRight size={14}/></button></div>)}</div>}{(error||readError)&&<p className="session-error" role="alert">{error||readError}</p>}<form className="session-compose" onSubmit={e=>{e.preventDefault();void send()}}>

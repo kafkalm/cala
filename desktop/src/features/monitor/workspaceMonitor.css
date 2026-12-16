@@ -727,8 +727,6 @@ button.wm-cell:hover {
 .topic-git svg,.topic-git code {flex:none}
 .topic-git>span {white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .topic-git code {font:11px ui-monospace,monospace;color:var(--text-secondary);user-select:text}
-.session-header>.topic-git {grid-column:1/-1;margin-inline:4px}
-.mobile-session-heading+.topic-git {margin:3px 0 0 10px}
 .merge-pop {width:min(396px,calc(100vw - 16px))}
 .merge-list>p {color:var(--text-secondary);font-size:var(--type-body);padding:12px 8px;text-align:center}
 .merge-row {
@@ -743,6 +741,6 @@ button.wm-cell:hover {
 .merge-list summary {display:flex;align-items:center;justify-content:space-between;cursor:pointer;list-style:none;padding:9px 8px;font-size:var(--type-control);color:var(--text-secondary);border-radius:8px}
 .merge-list summary::-webkit-details-marker {display:none}
 .merge-list details[open] summary svg {transform:rotate(180deg)}
-.mobile-attention>.merge-list {margin-top:12px;padding:12px 8px;border-radius:16px;background:var(--card)}
+.mobile-merges>.merge-list {padding-bottom:8px}
 .mobile-attention .merge-row b {font-size:var(--type-body)}
 .mobile-attention .merge-list summary {min-height:44px}

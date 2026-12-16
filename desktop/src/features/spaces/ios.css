@@ -122,9 +122,6 @@
     background-color:color-mix(in srgb,var(--text-main) 16%,var(--card));color:var(--text-main);
   }
   .chat-send:disabled:not([aria-busy=true]) > .lucide-arrow-up {opacity:.58}
-  .mobile-tools-toggle[aria-pressed=true] {
-    background-color:var(--selected);color:var(--text-main);box-shadow:none;border-color:transparent;
-  }
   .session-send-actions > .chat-stop:enabled,.voice-input > .chat-stop[aria-pressed=true] {color:var(--text-danger)}
   .session-status[data-status=running] {color:var(--mobile-action-ink);background:var(--mobile-action)}
   .session-status[data-status=completed] {color:var(--status-green);background:color-mix(in srgb,var(--ios-green) 12%,var(--card))}

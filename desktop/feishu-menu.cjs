@@ -11,7 +11,7 @@ function installFeishuMenu() {
     const base = process.env.CALA_URL || 'http://127.0.0.1:4318';
     const token = await hostToken();
     // Pairing and remote requests have their own Core-side route and handshake deadlines.
-    const coreSetsDeadline = file || /^\/v1\/connectors\/[^/]+\/install$/.test(route) || route.startsWith('/v1/providers/usage?') || route.startsWith('/v1/hosts/') || ((route === '/v1/peers' || route === '/v1/peers/ssh') && method === 'POST');
+    const coreSetsDeadline = file || /^\/v1\/extensions\//.test(route) || route.startsWith('/v1/providers/usage?') || route.startsWith('/v1/hosts/') || ((route === '/v1/peers' || route === '/v1/peers/ssh') && method === 'POST');
     const res = await fetch(base+route,{
       method, redirect:'error',signal:coreSetsDeadline?undefined:AbortSignal.timeout(15000),
       headers:{Authorization:'Bearer '+token,'Content-Type':'application/json',...(idempotencyKey?{'Idempotency-Key':idempotencyKey}:{})},
@@ -43,11 +43,9 @@ function installFeishuMenu() {
       Menu.buildFromTemplate(items).popup({window:win});
     }catch(e){dialog.showErrorBox(uiText('coreUnavailable'),e.message)}
   }
-  const {MenuItem,ipcMain,BrowserWindow}=require('electron');
-  const {connect}=require('./feishu-connect.cjs');
+  const {MenuItem,ipcMain}=require('electron');
   const preview=require('node:url').pathToFileURL(path.resolve(__dirname,'../docs/design/workspace/preview.html')).href;
   const segment=value=>encodeURIComponent(value);
-  const accountRoute='/v1/connectors/feishu/accounts';
   const {operations}=require('./workspace-routes.cjs');
   ipcMain.handle('cala:spaces',async(event,op,args)=>{
     if(event.senderFrame!==event.sender.mainFrame || event.senderFrame.url!==preview || (!Object.hasOwn(operations,op)&&op!=='connectGmail'&&op!=='sshAliases'))throw Error(uiText('unsupportedOperation',{name:op}));
@@ -64,10 +62,6 @@ function installFeishuMenu() {
     }
     if(op==='portPreview')return api(target,method,payload);
     return require('./remote-operation.cjs').remoteOperation(api,{target,method,payload,key:idempotencyKey,hostId,file:op==='sessionFile'});
-  });
-  ipcMain.handle('cala:feishu:connect',(event,account='default')=>{
-    if(event.senderFrame!==event.sender.mainFrame || event.senderFrame.url!==preview)return;
-    return connect(BrowserWindow.fromWebContents(event.sender),(route,...args)=>api(route+'?account='+encodeURIComponent(account),...args),account);
   });
   const item=new MenuItem({label:uiText('feishu'),submenu:[
     {label:uiText('nativeFeishu')+'…',click:(_,win)=>win?.webContents.send('cala:connect-current')},

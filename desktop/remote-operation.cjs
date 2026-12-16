@@ -7,7 +7,12 @@ const pending = new Map();
 async function remoteOperation(api, {target, method, payload, key, hostId, file = false}) {
   if (!hostId || method === 'GET') return api(target, method, payload, key, file);
 
-  const fingerprint = JSON.stringify([target, method, payload]);
+  // A pending operation may outlive the settings dialog. Keep credentials out of the retry map.
+  let fingerprint = JSON.stringify([target, method, payload]);
+  if (method === 'PUT' && target.includes('/connectors/slack/setup')) {
+    const hash = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(fingerprint));
+    fingerprint = new Uint8Array(hash).join('.');
+  }
   const id = key || pending.get(fingerprint) || randomUUID();
   pending.set(fingerprint, id);
   try {

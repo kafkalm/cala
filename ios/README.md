@@ -2,6 +2,8 @@
 
 原生 iOS 安装包，内含与 Electron/Web 共用的界面。Swift 管理 Scene 生命周期、主机连接和钥匙串；WKWebView 从包内加载 HTML，不打开 Safari，不依赖预览服务器。
 
+手机 Web 和 iOS 的入口、能力差异与桌面专属操作见[手机端功能表](../docs/mobile-features.md)。
+
 ## 构建与安装
 
 需要 Xcode 27.2、已安装的 iOS Simulator runtime，以及 `desktop/node_modules`。在仓库根目录执行：
