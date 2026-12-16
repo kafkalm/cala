@@ -42,10 +42,12 @@ export function useRadarPages<T extends {cursor:number}>(api:WorkspaceApi,op:str
    const previous=state.current;
    const refreshCount=previous.key===key?previous.loaded:0;
    state.current={key,loading:false,cursor:undefined,more:true,loaded:refreshCount,refreshCount};
-   if(!refreshCount){setItems([]);setCounts({});setMore(true)}
+   if(!refreshCount){setItems([]);setMore(true)}
    void load();
    return()=>{state.current={...state.current}};
  },[key,revision,load]);
  const ready=loadedKey===key;
- return {items:ready?items:[],counts:ready?counts:{},busy:!ready&&!error||busy,error,more,load,ready};
+ // The totals belong to the search, regardless of the selected status.
+ const sameSearch=ready||!!loadedKey&&JSON.parse(loadedKey).q===JSON.parse(key).q;
+ return {items:ready?items:[],counts:sameSearch?counts:{},busy:!ready&&!error||busy,error,more,load,ready};
 }

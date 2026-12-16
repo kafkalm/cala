@@ -67,10 +67,11 @@
 .choice-picker[data-trigger-style=title] .agent-picker-trigger {
   font-size:var(--type-section);line-height:var(--leading-section);font-weight:600;padding-inline:8px;
 }
+.cala-mobile-header .choice-picker[data-trigger-style=title] .agent-picker-trigger>span {padding-block-end:2px}
 .choice-picker[data-trigger-style=title] .agent-picker-trigger:not(:active,[aria-expanded=true])::before {opacity:0}
 .choice-picker[data-trigger-style] .agent-picker-trigger>svg:last-child {color:currentColor}
 .choice-picker[data-trigger-style] .agent-picker-trigger[aria-expanded=true]>svg:last-child {rotate:180deg}
-.cala-mobile-header .board-context .board-context-menu,
+.cala-mobile-header .board-context .board-icon-button,
 .cala-mobile-header .mobile-icon {
   width:44px;height:44px;min-height:44px;color:var(--wordmark);border:0;border-radius:50%;
 }
@@ -726,12 +727,11 @@ button.mobile-card:active {transform:scale(.988)}
 :root[data-tabletop] [data-mobile=true][data-keyboard-open] .session-chat-pane {--bar-bottom:4px}
 .mobile-projects-heading{display:flex;align-items:center;justify-content:space-between;margin-bottom:10px;gap:8px}
 .mobile-projects-heading h1{margin:0}
-.mobile-projects-heading .statistics-nav,.board-context .board-radar{
+.mobile-projects-heading .statistics-nav{
  gap:6px;flex:none;min-height:44px;font-size:var(--type-control);font-weight:550;padding:0 10px;
 }
 
 @media(max-width:360px){
  .cala-mobile-header .board-context{gap:4px}
- .cala-mobile-header .board-radar{padding:0 6px;gap:4px}
  .cala-mobile-header{column-gap:4px}
 }

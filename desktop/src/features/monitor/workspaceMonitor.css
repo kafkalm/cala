@@ -41,6 +41,9 @@
 .wm-cell[data-kind="monitorUsage"] .wm-label {order: -1}
 .wm-cell[data-kind="monitorUsage"] .wm-glyph {order: -2}
 
+/* The dial's arc sits below the centre of its viewBox. Match the readings to the other glyphs. */
+.wm-cell-body, .wm-label, .wm-dial-svg {translate: 0 -1px}
+
 .wm-cell {
   position: relative;
   display: inline-flex;

@@ -66,7 +66,7 @@ export function TopicActions({topic,api,refresh,startable,onRace,onSources,onArc
 }
 export function BoardContext({name,onArchive,onCreate,onStatistics,onRadar,monitor}:{onRadar?:()=>void;monitor?:React.ReactNode;name:string;onArchive:()=>void;onCreate?:()=>void;onStatistics?:()=>void}){
  return <header className="board-context"><h1 title={name}>{name}</h1>
-   {onRadar&&<button className="settings-button board-radar" onClick={onRadar}><Radar size={16}/>{uiText('radarLabel')}</button>}
+   {onRadar&&<button type="button" className="board-icon-button board-radar" aria-label={uiText('radarLabel')} title={uiText('radarLabel')} onClick={onRadar}><Radar size={18} aria-hidden="true"/></button>}
    {monitor}
    {onCreate&&<button type="button" className="board-icon-button board-new-topic" aria-label={uiText('newTopic')} title={uiText('newTopic')} aria-haspopup="dialog" onClick={onCreate}><Plus size={18} aria-hidden="true"/></button>}
    <Menu.Root><Menu.Trigger className="board-icon-button board-context-menu board-overflow-trigger" aria-label={uiText('boardMenu')}><MoreHorizontal size={18}/></Menu.Trigger><Menu.Portal container={document.querySelector('.workspace-app')}><Menu.Positioner className="base-positioner" align="end" sideOffset={6}><Menu.Popup className="agent-picker-menu base-popup">{onStatistics&&<Menu.Item nativeButton render={<button type="button"/>} onClick={onStatistics}><ChartNoAxesColumn size={16}/>{uiText('tokenStatistics')}</Menu.Item>}<Menu.Item nativeButton render={<button type="button"/>} onClick={onArchive}><Archive size={16}/>{uiText('archived')}</Menu.Item></Menu.Popup></Menu.Positioner></Menu.Portal></Menu.Root></header>;
