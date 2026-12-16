@@ -2,7 +2,7 @@ import test from 'node:test';
 import {coreAddress} from '../shared/test-core.js';
 import assert from 'node:assert/strict';
 import {spawn} from 'node:child_process';
-import {mkdtemp,rm} from 'node:fs/promises';
+import {mkdtemp,readFile,rm,writeFile} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {fileURLToPath} from 'node:url';
@@ -15,16 +15,36 @@ import {openState} from './state.js';
 import {syncBindings} from '../shared/sync.js';
 import {SlackChat} from '../slack/channel.js';
 
-async function start(t){
+async function start(t,overrides={}){
   const root=fileURLToPath(new URL('../../',import.meta.url));
   const dir=await mkdtemp(join(tmpdir(),'cala-route-'));
   const env={...process.env,CALA_DATA_DIR:dir,CALA_LISTEN:'127.0.0.1:0',CALA_TOKEN:crypto.randomUUID(),CALA_CODEX_BIN:join(root,'scripts/fixtures/codex.py')};
-  const proc=spawn(join(root,'target/debug/cala-core'),[],{env,stdio:['ignore','ignore','pipe']});
+  const proc=spawn(join(root,'target/debug/cala-core'),[],{env:{...env,...overrides},stdio:['ignore','ignore','pipe']});
   const exited=once(proc,'exit');
   t.after(async()=>{proc.kill();await exited;await rm(dir,{recursive:true,force:true})});
   env.CALA_URL=await coreAddress(proc);
   return {...clients(env,dir),url:env.CALA_URL,dir,env};
 }
+
+test('Core installs only the selected connector without npm or node on PATH',async t=>{
+  const {dir,cala}=await start(t,{PATH:'',CALA_CONNECTOR_ELECTRON:process.execPath,NODE_PATH:''});
+  // Stop at credential validation before making any requests to Feishu.
+  await writeFile(join(dir,'feishu-account.json'),JSON.stringify({FEISHU_TENANT_KEY:'test',FEISHU_APP_ID:''}));
+  const list='/v1/connectors/installations', install='/v1/connectors/feishu/install';
+  assert.deepEqual(await cala(list),{feishu:false,slack:false});
+  await assert.rejects(cala('/v1/connectors/unknown/install',{}),/Unknown connector/);
+  await assert.rejects(cala('/v1/connectors/feishu/setup',{}),/Install the feishu/);
+  assert.deepEqual(await cala(install,{}),{feishu:true,slack:false});
+  assert.deepEqual(await cala(list),{feishu:true,slack:false});
+  const setup='/v1/connectors/feishu/setup';
+  let status=await cala(setup,{});
+  for(let i=0;i<100 && status.phase==='starting';i++){
+    await new Promise(resolve=>setTimeout(resolve,30));
+    status=await cala(setup);
+  }
+  assert.equal(status.message,'Missing FEISHU_APP_ID');
+  assert.deepEqual(await readFile(join(dir,'extensions/connectors/feishu-worker.mjs')),await readFile(new URL('../dist/feishu-worker.mjs',import.meta.url)));
+});
 
 for(const platform of ['feishu','slack'])test(platform+' routes draft, duplicate start and approval to the paired Core',async t=>{
   const home=await start(t),executor=await start(t);
@@ -139,6 +159,7 @@ test('a task created on the execution host publishes to a selected connection on
 
 test('first granted scan can bind Personal, cancelled scans and other accounts leave its scope alone',async t=>{
   const {env,dir,cala}=await start(t);
+  await cala('/v1/connectors/feishu/install',{});
   const accounts='/v1/connectors/feishu/accounts';
   const setup='/v1/connectors/feishu/setup?draft=default';
   const visible=async()=> (await cala('/v1/connection-catalog')).feishu;

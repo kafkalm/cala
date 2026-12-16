@@ -29,7 +29,7 @@ async function request(path:string,method='GET',body?:unknown,key?:string){
   const response=nativeMobile?await nativeMobile.call({op:'request',path,method,body,key}).then(reply=>new Response(
     reply.status===204?null:Uint8Array.from(atob(reply.data),c=>c.charCodeAt(0)),{status:reply.status,headers:{'Content-Type':reply.mime}}
   )):await fetch(path,{
-    method,redirect:'error',cache:'no-store',signal:AbortSignal.timeout(path==='/v1/peers/ssh'?180000:/^\/v1\/(peers\/code|pairing\/code)/.test(path)?60000:15000),
+    method,redirect:'error',cache:'no-store',signal:/^\/v1\/connectors\/[^/]+\/install$/.test(path)?undefined:AbortSignal.timeout(path==='/v1/peers/ssh'?180000:/^\/v1\/(peers\/code|pairing\/code)/.test(path)?60000:15000),
     headers:{...(token?{Authorization:'Bearer '+token}:{}),...(key?{'Idempotency-Key':key}:{}),...(body===undefined?{}:{'Content-Type':'application/json'})},
     body:body===undefined?undefined:JSON.stringify(body),
   });

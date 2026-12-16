@@ -1,9 +1,23 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import {spawnSync} from 'node:child_process';
+import {copyFile,mkdtemp,rm} from 'node:fs/promises';
+import {tmpdir} from 'node:os';
+import {join} from 'node:path';
 import {SlackChat} from './channel.js';
 import {card,button} from '../feishu/cards.js';
 import {openState} from '../feishu/state.js';
 import bolt from '@slack/bolt';
+
+test('bundled Slack worker loads Bolt outside the checkout before requiring credentials',async t=>{
+  const dir=await mkdtemp(join(tmpdir(),'cala-slack-'));
+  t.after(()=>rm(dir,{recursive:true,force:true}));
+  const worker=join(dir,'slack-worker.mjs');
+  await copyFile(new URL('../dist/slack-worker.mjs',import.meta.url),worker);
+  const result=spawnSync(process.execPath,[worker],{cwd:dir,env:{PATH:'',CALA_DATA_DIR:dir},encoding:'utf8'});
+  assert.equal(result.status,1);
+  assert.match(result.stderr.slice(-1500),/Error: Configure SLACK_BOT_TOKEN/);
+});
 
 test('native Slack buttons round trip, existing card is updated and replies are channel-scoped',async()=>{
   assert.equal(typeof bolt.App,'function');

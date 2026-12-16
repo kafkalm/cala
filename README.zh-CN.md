@@ -22,13 +22,13 @@ Cala 是一个桌面工作台，直接使用本机已登录的 Codex、Claude Co
 
 要连接浏览器，请在 Core 启动后打开它的 `/app` 页面，输入桌面端生成的配对码。
 
-用于真实项目需要 macOS 或 Linux、稳定版 Rust、Node.js 22.12 或更高版本，以及至少一个已登录的 CLI。在仓库根目录的第一个终端启动 Core。
+从源码运行需要 macOS 或 Linux、稳定版 Rust、Node.js 22.12 或更高版本，以及至少一个已登录的 CLI。在仓库根目录构建 Core。
 
 ```bash
-cargo run --locked -p cala-core
+cargo build --locked -p cala-core
 ```
 
-在第二个终端安装依赖并启动桌面端。
+安装依赖并启动桌面端。桌面端会连接已有的 Core，或在本机自动启动 Core。关闭窗口后 Core 仍会运行。
 
 ```bash
 npm --prefix desktop ci

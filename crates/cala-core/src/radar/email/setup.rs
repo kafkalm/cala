@@ -107,14 +107,17 @@ dns.resolveSrv('_imaps._tcp.' + process.argv[1]).then(rows => {
 }).catch(() => {});"#;
     let output = timeout(
         Duration::from_secs(2),
-        Command::new("node")
-            .args(["-e", query, "--", domain])
-            .env_clear()
-            .env("PATH", std::env::var_os("PATH").unwrap_or_default())
-            .kill_on_drop(true)
-            .stdin(Stdio::null())
-            .stderr(Stdio::null())
-            .output(),
+        Command::new(crate::connectors::install::node(
+            &cala_core::data_dir().ok()?,
+        ))
+        .args(["-e", query, "--", domain])
+        .env_clear()
+        .env("ELECTRON_RUN_AS_NODE", "1")
+        .env("PATH", std::env::var_os("PATH").unwrap_or_default())
+        .kill_on_drop(true)
+        .stdin(Stdio::null())
+        .stderr(Stdio::null())
+        .output(),
     )
     .await
     .ok()?

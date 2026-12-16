@@ -4,7 +4,6 @@ use std::{
     path::{Path, PathBuf},
     sync::Mutex,
 };
-use tokio::process::Command;
 
 #[derive(Default)]
 pub(crate) struct Worker(Mutex<HashMap<PathBuf, super::Process>>);
@@ -108,34 +107,33 @@ impl Worker {
         }
         Ok(status)
     }
-    pub fn start(&self, account: &str, data: &Path, url: &str, token: &str) -> Result<()> {
+    pub fn start(&self, account: &str, root: &Path, url: &str, token: &str) -> Result<()> {
+        let data = Self::directory(root, account)?;
         ensure!(
-            Self::configured(data),
+            Self::configured(&data),
             "Configure Slack credentials on this host"
         );
         let mut workers = self.0.lock().unwrap();
-        if let Some(child) = workers.get_mut(data) {
+        if let Some(child) = workers.get_mut(&data) {
             if child.running()? {
                 return Ok(());
             }
         }
-        let script = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../connectors/slack/index.js");
         let installation: Installation =
             serde_json::from_slice(&std::fs::read(data.join("slack-installation.json"))?)?;
-        let mut command = Command::new("node");
+        let mut command = super::install::command(root, "slack")?;
         command
-            .arg(script)
             .env("CALA_SLACK_ACCOUNT", account)
             .env("SLACK_APP_TOKEN", installation.app_token)
             .env("SLACK_BOT_TOKEN", installation.bot_token)
             .env("SLACK_OWNER_ID", installation.owner_id)
             .env("CALA_URL", url)
             .env("CALA_TOKEN", token)
-            .env("CALA_DATA_DIR", data)
+            .env("CALA_DATA_DIR", &data)
             .kill_on_drop(true);
         let mut process = super::Process::new(command);
         let started = process.start();
-        workers.insert(data.to_owned(), process);
+        workers.insert(data.clone(), process);
         started?;
         let disabled = data.join("slack.disabled");
         if disabled.exists() {

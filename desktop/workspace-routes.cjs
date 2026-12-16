@@ -28,6 +28,8 @@ const operations={
     spaces:()=>['/v1/spaces'], accounts:()=>[accountRoute],
     codexAccounts:()=>['/v1/codex-accounts'],
     connectionCatalog:()=>['/v1/connection-catalog'],
+    connectorInstallations:()=>['/v1/connectors/installations'],
+    installConnector:({service})=>['/v1/connectors/'+segment(service)+'/install','POST',{}],
     externalChannels:({project})=>['/v1/external-channels?project='+segment(project)],
     remoteChannels:({executor,project})=>['/v1/connector-channels?host='+segment(executor)+'&project='+segment(project)],
     channelDestination:body=>['/v1/connector-channels','POST',body],
