@@ -8,7 +8,7 @@ import time
 import uuid
 from pathlib import Path
 sys.dont_write_bytecode = True
-from delegation import check_driver, exercise, radar_decision
+from delegation import exercise, radar_decision
 
 if sys.argv[1:] == ['-c', 'cli_auth_credentials_store="file"', 'login']:
     (Path(os.environ['CODEX_HOME'])/'auth.json').write_text('{}')
@@ -98,7 +98,7 @@ for line in sys.stdin:
         assert params['approvalPolicy'] == ('never' if params['sandbox']=='danger-full-access' else 'on-request')
         assert params['approvalsReviewer'] in ('user','auto_review')
         servers=params.get('config',{}).get('mcp_servers',{})
-        check_driver(servers)
+        assert set(servers) <= {'cala'}
         server=servers.get('cala')
         model = params.get('model')
         thread = params.get('threadId', str(uuid.uuid4()))
@@ -150,6 +150,10 @@ for line in sys.stdin:
             assert image['type']=='localImage'
             with open(image['path'],'rb') as handle:
                 assert handle.read()==b'fixture-pixels'*15000
+        if prompt.startswith('fixture-desktop-'):
+            exercise(server, desktop=prompt)
+            complete(turn, text='Desktop verified')
+            continue
         if prompt.startswith('fixture-preview '):
             exercise(server, preview_url=prompt.split(' ',1)[1])
             complete(turn,text='Preview verified')
