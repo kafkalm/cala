@@ -23,6 +23,7 @@ final class NoRedirect: NSObject, URLSessionTaskDelegate {
 @MainActor
 final class MobileHost {
     private var record: PairingRecord?
+    private let pairServices: [URL]
     private var endpoint: URL?
     private var cellular = false
     private let monitor = NWPathMonitor()
@@ -36,7 +37,8 @@ final class MobileHost {
         return (try? JSONEncoder().encode([record.hostID, record.deviceID]).base64EncodedString()) ?? ""
     }
 
-    init() {
+    init(pairService: URL? = ProcessInfo.processInfo.environment["CALA_PAIR_URL"].flatMap(URL.init(string:))) {
+        pairServices = pairService.map { [$0] } ?? [URL(string: "https://cala.now")!, URL(string: "https://cala.net.cn")!]
         var query = key
         query[kSecReturnData as String] = true
         var data: CFTypeRef?
@@ -113,7 +115,7 @@ final class MobileHost {
     private func origin(_ text: String, remote: Bool = false) throws -> URL {
         guard let url = URL(string: text), let parts = URLComponents(url: url, resolvingAgainstBaseURL: false),
               parts.host != nil, parts.user == nil, parts.password == nil,
-              remote ? parts.scheme == "https" : ["http", "https"].contains(parts.scheme ?? "") else { throw HostError.message("配对邀请中的地址无效") }
+              remote ? parts.scheme == "https" : ["http", "https"].contains(parts.scheme ?? "") else { throw HostError.message("Invalid or expired pairing invite") }
         return url
     }
 
@@ -121,7 +123,10 @@ final class MobileHost {
         let local: URL, remote: URL?, expected: String?, code: String
         if let object = try? JSONSerialization.jsonObject(with: Data(text.utf8)) as? [String: Any] {
             let payload = object["qr_payload"] as? [String: Any] ?? object
-            guard payload["version"] as? Int == 1, let url = payload["local_url"] as? String, let value = payload["code"] as? String, let hostID = payload["host_id"] as? String else { throw HostError.message("请粘贴桌面端的配对邀请") }
+            // Version 2 adds a relay offer alongside the same LAN and HTTPS endpoints.
+            guard let version = payload["version"] as? Int, [1, 2].contains(version),
+                  let url = payload["local_url"] as? String, let value = payload["code"] as? String,
+                  let hostID = payload["host_id"] as? String else { throw HostError.message("Invalid or expired pairing invite") }
             local = try origin(url)
             remote = try (payload["remote_url"] as? String).map { try origin($0, remote: true) }
             code = value; expected = hostID
@@ -133,19 +138,40 @@ final class MobileHost {
             remote = try fields.first(where: { $0.name == "remote_url" })?.value.map { try origin($0, remote: true) }
             expected = fields.first(where: { $0.name == "host_id" })?.value
             code = value
-        } else { throw HostError.message("请粘贴桌面端的配对邀请或手机链接") }
+        } else { throw HostError.message("Enter an eight-digit code") }
         return (local, remote, expected, code)
     }
 
+    private func resolveInvitation(_ text: String) async throws -> (URL, URL?, String?, String) {
+        let digits = text.filter { !$0.isWhitespace && $0 != "-" && $0 != "–" }
+        guard digits.utf8.count == 8, digits.utf8.allSatisfy({ (48...57).contains($0) }) else {
+            return try parseInvitation(text)
+        }
+        // Only lookup is repeatable. The host consumes the underlying invitation once.
+        for service in pairServices {
+            try Task.checkCancellation()
+            guard let (data, response) = try? await send(service, path: "/v1/pair/resolve",
+                                                         method: "POST", body: ["code": digits], timeout: 5) else { continue }
+            switch response.statusCode {
+            case 200: return try parseInvitation(String(decoding: data, as: UTF8.self))
+            case 404: throw HostError.message("Code expired or not found")
+            case 429: throw HostError.message("Too many attempts. Try again in a minute.")
+            default: continue
+            }
+        }
+        throw HostError.message("Cala Pair is unavailable. Try again.")
+    }
+
     private func pair(_ text: String, name: String) async throws {
-        let (local, remote, expected, code) = try parseInvitation(text)
+        let (local, remote, expected, code) = try await resolveInvitation(text)
         var selected: (URL, String)?
         for url in (cellular ? [remote, local] : [local, remote]).compactMap({ $0 }) {
             if let id = try? await identity(url), expected == nil || id == expected { selected = (url, id); break }
         }
-        guard let (url, id) = selected else { throw HostError.message("无法连接邀请中的 Cala 主机") }
+        guard let (url, id) = selected else { throw HostError.message("Cannot reach the computer. Check your network.") }
         let (data, response) = try await send(url, path: "/v1/pairing/claim", method: "POST", body: ["code": code, "device_name": name])
-        guard response.statusCode == 200, let result = try JSONSerialization.jsonObject(with: data) as? [String: Any], let token = result["token"] as? String, let deviceID = result["device_id"] as? String else { throw HostError.message("配对失败，请重新生成邀请") }
+        if response.statusCode == 401 { throw HostError.message("Invalid or expired pairing invite") }
+        guard response.statusCode == 200, let result = try JSONSerialization.jsonObject(with: data) as? [String: Any], let token = result["token"] as? String, let deviceID = result["device_id"] as? String else { throw HostError.message("Connection failed") }
         try save(PairingRecord(hostID: id, localURL: local, remoteURL: remote, deviceID: deviceID, token: token))
         endpoint = url
     }

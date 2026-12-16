@@ -1,27 +1,34 @@
-import {uiText} from '../../i18n';
 import React,{useState} from 'react';
-import {useMobileLayout} from './MobileWorkspace';
 import {Smartphone} from 'lucide-react';
+import {uiText} from '../../i18n';
+import {useMobileLayout} from './MobileWorkspace';
 import {CalaWordmark} from '../../ui/CalaWordmark';
 import {SubmitButton} from '../../ui/SubmitButton';
 import {pairingError} from '../settings/RemoteConnect';
-import {nativeMobile,pairMobile} from '../../api/mobileHost';
+import {pairMobile} from '../../api/mobileHost';
 import {useAppearance} from '../../useAppearance';
+import {PhonePairing} from './onboarding/PhonePairing';
 
 let inviteCode=new URLSearchParams(location.hash.slice(1)).get('code')||'';
 if(inviteCode)history.replaceState(null,'',location.pathname);
 
-export function MobilePairing({connected}:{connected:()=>void}){
+export function MobilePairing({connected}:{connected:(animate?:boolean)=>void}){
   const {ref,mobile}=useMobileLayout();
   const appearance=useAppearance();
-  const label=nativeMobile?uiText('pairingInvitation'):uiText('pairingCode');
+  const label=uiText('pairingCode');
   const [code,setCode]=useState(inviteCode),[busy,setBusy]=useState(false),[error,setError]=useState('');
-  return <main ref={ref} data-mobile={mobile} className="workspace-app mobile-pairing" data-theme={appearance.darkMode?'dark':'light'}>
+  const intro=mobile&&!inviteCode;
+  async function pair(value:string){
+    await pairMobile(value,/iPhone/i.test(navigator.userAgent)?'iPhone':uiText('toolsBrowser'));
+    inviteCode='';
+  }
+  return <main ref={ref} data-mobile={mobile} className={'workspace-app '+(intro?'mobile-intro':'mobile-pairing')} data-theme={appearance.darkMode?'dark':'light'}>
+    {intro?<PhonePairing container={ref} pair={pair} connected={connected}/>:
     <form className="mobile-card settings-form" onSubmit={async e=>{
       e.preventDefault();
       if(busy||!code.trim())return;
       setBusy(true);setError('');
-      try{await pairMobile(code.trim(),/iPhone/i.test(navigator.userAgent)?'iPhone':uiText('toolsBrowser'));inviteCode='';connected()}
+      try{await pair(code.trim());connected()}
       catch(e){setError(pairingError(e))}finally{setBusy(false)}
     }}>
       {!mobile&&<CalaWordmark/>}
@@ -33,6 +40,6 @@ export function MobilePairing({connected}:{connected:()=>void}){
           onChange={e=>{setCode(e.target.value);setError('')}}/>
       </label>
       <SubmitButton busy={busy} progress={uiText('pairing')} disabled={!code.trim()}>{uiText('pair')}</SubmitButton>
-    </form>
+    </form>}
   </main>;
 }

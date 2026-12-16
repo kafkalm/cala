@@ -8,7 +8,9 @@
   <key>CFBundlePackageType</key><string>APPL</string>
   <key>CFBundleShortVersionString</key><string>$(MARKETING_VERSION)</string>
   <key>CFBundleVersion</key><string>$(CURRENT_PROJECT_VERSION)</string>
-  <key>UILaunchScreen</key><dict/>
+  <key>UILaunchScreen</key><dict>
+    <key>UIColorName</key><string>CalaPaper</string>
+  </dict>
   <key>UIApplicationSceneManifest</key><dict>
     <key>UIApplicationSupportsMultipleScenes</key><false/>
     <key>UISceneConfigurations</key><dict/>

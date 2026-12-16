@@ -75,8 +75,8 @@ async function connect() {
   phone = await browser.newPage({...devices['iPhone 13'], deviceScaleFactor:1});
   const invite = await api('pairing/invites', {local_url:base});
   await phone.goto(base+'/app');
+  await phone.locator('.intro-connect').tap();
   await phone.locator('form input').fill(invite.qr_payload.code);
-  await phone.locator('form button').click();
   await phone.locator('.space-workspace').waitFor();
   await openWorkspace(phone, 'dark');
 }

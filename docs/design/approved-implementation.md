@@ -1,9 +1,10 @@
 # 已确认设计与当前实现
 
-更新：2026-12-15。桌面加载与 Web 预览使用同一份构建；入口为 `workspace/preview.html`。
+更新于 2026-12-16。桌面与 Web 共用构建入口 `workspace/preview.html`。
 
 | 页面／组件 | 定稿 | 实现 |
 | --- | --- | --- |
+| 手机首次连接 | [三幕引导与配对面板](proposals/mobile-pairing/README.md) | 在任意一幕点「连接电脑」，输入或粘贴 8 位码后自动连接。已有配对直接进入工作区。桌面 Setup 保持原样。 |
 | 工作区明暗配色 | [实际界面对照](workspace/workspace-palettes.jpg) | 浅色采用泻湖按钮和潮汐澄雾背景，深色采用静潮。桌面与 Web 共用主题。 |
 | 桌面顶部 ⌘K | [搜索与创建](proposals/desktop-core-flow/04-command-search-create.png) | 精确匹配优先打开；新诉求在当前项目创建 Topic。 |
 | Duo 底部 Go To | [agy 分层面板](proposals/duo-outer-navigation/go-to-input-agy.png) | 搜索胶囊贴近键盘，结果和新建 Topic 在上方独立卡片。 |

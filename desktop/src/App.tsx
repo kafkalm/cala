@@ -15,7 +15,7 @@ const desktopSetup=!mobileHostPage&&(!needsConnection||!mobileBrowser);
 
 export default function App() {
   const [setup,setSetup]=useState<SetupStatus|null>(null);
-  const [connected,setConnected]=useState(()=>!needsConnection||Boolean(mobileDeviceToken()));
+  const [connected,setConnected]=useState<boolean|'opening'>(()=>!needsConnection||Boolean(mobileDeviceToken()));
   const [checking,setChecking]=useState(connected&&desktopSetup);
   const [error,setError]=useState('');
   useEffect(()=>{
@@ -32,9 +32,16 @@ export default function App() {
     window.addEventListener('cala:mobile-unpaired',unpaired);
     return ()=>window.removeEventListener('cala:mobile-unpaired',unpaired);
   },[]);
-  if(!connected)return <MobilePairing connected={()=>setConnected(true)}/>;
+  // Load the workspace behind the phone's confirmation instead of flashing a second spinner.
+  useEffect(()=>{
+    if(connected!=='opening')return;
+    const timer=setTimeout(()=>setConnected(true),670);
+    return ()=>clearTimeout(timer);
+  },[connected]);
+  const pairing=connected!==true&&<MobilePairing connected={animate=>setConnected(animate&&!desktopSetup?'opening':true)}/>;
+  if(!connected)return pairing;
   if(error)return <main className="setup-page"><p role="alert">{error}</p><button onClick={()=>location.reload()}>↻</button></main>;
   if(checking)return <div className="setup-page" role="status">Cala</div>;
   if(setup)return <Setup initial={setup} complete={()=>{setSetup(null);if(location.hash==='#setup')history.replaceState(null,'',location.pathname+location.search)}}/>;
-  return <SpaceWorkspace/>;
+  return <>{pairing}<SpaceWorkspace/></>;
 }

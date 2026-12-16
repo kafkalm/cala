@@ -18,21 +18,25 @@ final class WorkspaceTests: XCTestCase {
         return try JSONSerialization.jsonObject(with: data) as! [String: Any]
     }
 
+    private func paste(_ text: String, into field: XCUIElement, app: XCUIApplication) throws {
+        UIPasteboard.general.setItems([["public.utf8-plain-text": text]],
+                                     options: [.localOnly: true, .expirationDate: Date().addingTimeInterval(30)])
+        let middle = field.coordinate(withNormalizedOffset: CGVector(dx: 0.58, dy: 0.5))
+        middle.press(forDuration: 0.8)
+        let paste = app.descendants(matching: .any).matching(NSPredicate(format: "label IN %@", ["粘贴", "Paste"])).firstMatch
+        guard paste.waitForExistence(timeout: 4) else { return XCTFail(app.debugDescription) }
+        paste.tap()
+    }
+
     private func pairIfNeeded(_ app: XCUIApplication) async throws {
-        let field = app.textFields["配对邀请"].firstMatch
-        guard field.waitForExistence(timeout: 5) else { return }
+        let connect = app.webViews.descendants(matching: .any)["连接电脑"].firstMatch
+        guard connect.waitForExistence(timeout: 5) else { return }
+        connect.tap()
+        let field = app.textFields["配对码"].firstMatch
+        guard field.waitForExistence(timeout: 5) else { return XCTFail(app.debugDescription) }
         let invite = try await fixture("/v1/pairing/invites", body: [:])
         let code = try XCTUnwrap((invite["qr_payload"] as? [String: Any])?["code"] as? String)
-        field.tap()
-        // On first launch the keyboard can appear after XCTest has already typed the entire link.
-        let keyboard = app.keyboards.firstMatch
-        _ = keyboard.waitForExistence(timeout: 5)
-        field.typeText(fixtureOrigin + "/mobile#code=" + code)
-        let pair = app.buttons["配对"].firstMatch
-        if keyboard.exists {
-            XCTAssertLessThanOrEqual(pair.frame.maxY, keyboard.frame.minY + 2)
-        }
-        pair.tap()
+        try paste(fixtureOrigin + "/mobile#code=" + code, into: field, app: app)
         XCTAssertTrue(field.waitForNonExistence(timeout: 8))
     }
 
@@ -54,6 +58,85 @@ final class WorkspaceTests: XCTestCase {
         XCTAssertTrue(board && loaded, "Updated bundle must retain offline board and project list")
     }
 
+    func testFirstConnectionWithCode() async throws {
+        continueAfterFailure = false
+        guard ProcessInfo.processInfo.environment["CALA_UI_FIXTURE_ORIGIN"] == "http://127.0.0.1:5165" else {
+            throw XCTSkip("Start the isolated Core and local Cala Pair")
+        }
+        let app = XCUIApplication()
+        app.launchArguments = ["-AppleLanguages", "(zh-Hans)", "-AppleLocale", "zh_CN"]
+        app.launchEnvironment["CALA_PAIR_URL"] = "http://127.0.0.1:8799"
+        XCUIDevice.shared.orientation = .portrait
+        app.launch()
+        func capture(_ name: String) {
+            let shot = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+            shot.name = name
+            shot.lifetime = .keepAlways
+            add(shot)
+        }
+        let connect = app.webViews.descendants(matching: .any)["连接电脑"].firstMatch
+        guard connect.waitForExistence(timeout: 10) else { return XCTFail(app.debugDescription) }
+        XCTAssertFalse(app.buttons["粘贴配对码"].firstMatch.exists)
+        capture("First launch")
+        app.buttons["需要你"].firstMatch.tap()
+        XCTAssertTrue(app.staticTexts["在一处回复提问、处理审批。"].firstMatch.waitForExistence(timeout: 3))
+        capture("Review")
+        app.webViews.firstMatch.swipeLeft()
+        XCTAssertTrue(app.staticTexts["随手派发"].firstMatch.waitForExistence(timeout: 3))
+        capture("Dispatch")
+        connect.tap()
+        let input = app.textFields["配对码"].firstMatch
+        guard input.waitForExistence(timeout: 5) else { return XCTFail(app.debugDescription) }
+        let keyboard = app.keyboards.firstMatch
+        guard keyboard.waitForExistence(timeout: 3) else {
+            capture("Missing keyboard")
+            return XCTFail(app.debugDescription)
+        }
+        XCTAssertLessThanOrEqual(input.frame.maxY, keyboard.frame.minY)
+        func enterDigits(_ text: String) {
+            for digit in text { keyboard.keys[String(digit)].tap() }
+        }
+        enterDigits("078")
+        capture("Enter code")
+        input.coordinate(withNormalizedOffset: CGVector(dx: 0.18, dy: 0.5)).tap()
+        enterDigits("5")
+        XCTAssertEqual(input.value as? String, "058")
+        app.buttons["关闭"].firstMatch.tap()
+        guard input.waitForNonExistence(timeout: 3) else {
+            capture("Close failed")
+            return XCTFail(app.debugDescription)
+        }
+        connect.tap()
+        XCTAssertTrue(input.waitForExistence(timeout: 3))
+        XCTAssertEqual(input.value as? String, "058")
+        // An unreachable computer is retryable. An expired code needs a new value.
+        try paste("http://127.0.0.1:0/mobile#code=offline", into: input, app: app)
+        let offline = app.staticTexts["无法连接电脑，请检查网络"].firstMatch
+        XCTAssertTrue(offline.waitForExistence(timeout: 5), app.debugDescription)
+        XCTAssertTrue(app.buttons["重试"].firstMatch.exists)
+        capture("Offline")
+        let issued = try await fixture("/v1/pairing/code", body: [:])
+        let code = try XCTUnwrap(issued["code"] as? String)
+        try paste("0000 – 0000", into: input, app: app)
+        XCTAssertTrue(app.staticTexts["配对码已过期或不存在"].firstMatch.waitForExistence(timeout: 5), app.debugDescription)
+        XCTAssertEqual(input.value as? String, "00000000")
+        capture("Bad code")
+        XCTAssertTrue(keyboard.waitForExistence(timeout: 3), app.debugDescription)
+        enterDigits(code)
+        capture("After last digit")
+        XCTAssertTrue(input.waitForNonExistence(timeout: 2))
+        XCTAssertTrue(keyboard.waitForNonExistence(timeout: 2))
+        let project = app.buttons["项目"].firstMatch
+        guard project.waitForExistence(timeout: 10) else { return XCTFail(app.debugDescription) }
+        capture("Connected")
+        app.terminate()
+        app.launch()
+        XCTAssertTrue(project.waitForExistence(timeout: 10), app.debugDescription)
+        XCTAssertFalse(input.exists)
+        XCTAssertFalse(connect.exists)
+        capture("Reopened")
+    }
+
     func testInviteFromPhone() async throws {
         guard !(ProcessInfo.processInfo.environment["CALA_UI_FIXTURE_ORIGIN"] ?? "").isEmpty else {
             throw XCTSkip("Requires an isolated Core configured for local Cala Pair")
@@ -61,14 +144,7 @@ final class WorkspaceTests: XCTestCase {
         let app = XCUIApplication()
         app.launchArguments = ["-AppleLanguages", "(zh-Hans)", "-AppleLocale", "zh_CN"]
         app.launch()
-        let field = app.textFields.firstMatch
-        if field.waitForExistence(timeout: 5) {
-            let invite = try await fixture("/v1/pairing/invites", body: [:])
-            let code = try XCTUnwrap((invite["qr_payload"] as? [String: Any])?["code"] as? String)
-            field.tap()
-            field.typeText(fixtureOrigin + "/mobile#code=" + code + "\n")
-            if field.waitForNonExistence(timeout: 3) == false { app.buttons["配对"].tap() }
-        }
+        try await pairIfNeeded(app)
         func tap(_ name: String) throws {
             let button = app.webViews.descendants(matching: .any)[name].firstMatch
             guard button.waitForExistence(timeout: 6) else { XCTFail(app.debugDescription); return }

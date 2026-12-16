@@ -16,7 +16,9 @@ bash ios/Scripts/build-simulator.sh <simulator-udid>
 
 ## 配对
 
-从桌面端复制配对邀请 JSON 或手机链接，粘贴到 App 的「配对邀请」。App 直接访问现有 Core API，凭据只保存于钥匙串；不需要 Core 提供 `/mobile` 页面。桌面生成的邀请 JSON 和新版手机链接均保留 local_url、remote_url 和 host_id，连接前校验主机身份。旧手机链接只包含一个地址，因此不提供双线路切换。
+首次使用，在电脑的「设置 → 设备 → 配对码」生成 8 位码。在 iPhone [引导页](../docs/design/proposals/mobile-pairing/README.md) 点「连接电脑」，输入或长按粘贴，填满后自动连接。App 通过 [Cala Pair](../docs/remote-pairing.md) 解析短码，核对主机身份后向主机兑换凭据并存入钥匙串。后续打开直接进入工作区。
+
+手机需能直接访问主机的局域网或 HTTPS 地址。App 也接受原有的邀请 JSON 和手机链接。v2 邀请可使用其中的直连地址，原生端不处理 Relay 握手。旧手机链接只包含一个地址时无法在两条线路间切换。
 
 网络变化和返回前台时重新选择连接地址；失效凭据返回配对页。网络错误保留凭据，不自动重放可能已执行的写请求。外部链接由系统浏览器打开，原生桥接仅接受包内主页面消息。
 
@@ -40,4 +42,11 @@ xcodebuild -project ios/Cala.xcodeproj -scheme Cala \
 
 键盘模式在 Device Hub → Device → Keyboard 中切换。验收结果与当前限制见 [ACCEPTANCE.md](ACCEPTANCE.md)，连接层测试不能替代屏幕交互验收。
 
-已配对邀请测试 `CalaUITests/WorkspaceTests/testInviteFromPhone` 使用本地 Cala Pair。先按 [Pair 验收](../docs/remote-pairing.md) 启动本地 Worker，再用 `CALA_PAIR_URL=http://127.0.0.1:8799 node ios/Scripts/run-ios-fixture.cjs` 启动测试主机，给 xcodebuild 传入 `CALA_UI_FIXTURE_ORIGIN=http://127.0.0.1:5165`。测试在设置里邀请、复制、取消并核对主机状态。
+短码测试使用本地 Cala Pair。先按 [Pair 验收](../docs/remote-pairing.md) 启动本地 Worker，再用 `CALA_PAIR_URL=http://127.0.0.1:8799 node ios/Scripts/run-ios-fixture.cjs` 启动测试主机。在上面的 xcodebuild 命令中加入以下参数，依次检验一次性兑换、输错重试、重启和已配对手机邀请新设备。
+
+```sh
+CALA_UI_FIXTURE_ORIGIN=http://127.0.0.1:5165 -parallel-testing-enabled NO \
+  -only-testing:CalaTests/MobileHostTests/testShortCodeRegistrationAndReplay \
+  -only-testing:CalaUITests/WorkspaceTests/testFirstConnectionWithCode \
+  -only-testing:CalaUITests/WorkspaceTests/testInviteFromPhone
+```
