@@ -194,6 +194,10 @@ Devices reuses the approved settings list row for Git availability on the select
 
 2026-12-11 · Agent 与模型只保留官方 CLI 订阅登录和 API 直连。ChatGPT 订阅仅用于 Codex，Claude 订阅仅用于 Claude Code。两者都支持 OpenRouter API。
 
+## 2026-12-16 · 环境配置
+
+沿用[连接器设计稿](proposals/startup-guide/connector-tabs.png)，按确认时的调整将第一步拆为「Agent」「工具」「连接器」三个标签，默认打开 Agent。「继续」依次前进，从连接器进入「账号与 API」。「上一步」按相反顺序返回。连接器可跳过，名称旁的 ⓘ 展示用途，也可以稍后在「设置 → 连接」安装。
+
 ## Setup language map
 
 - Approved [seven-language map concept](proposals/language-map/approved.png): no frequent-language row; fixed geographic markers with native language names, flags, and leader lines.

@@ -1,7 +1,8 @@
 import {uiText} from '../../i18n';
 import React,{useEffect,useState} from 'react';
 import {Plus,RefreshCw,Monitor} from 'lucide-react';
-import {ConnectDialog,type Service} from './ConnectDialog';
+import {ConnectDialog} from './ConnectDialog';
+import {ConnectorInstall,type Service,useConnectorInstallations} from './ConnectorInstall';
 import type {WorkspaceApi} from '../topics/AgentPicker';
 import {ConnectionIcon} from './ConnectionIcon';
 
@@ -13,6 +14,8 @@ export function ConnectionsPage({api,delegateConnection}:{api:WorkspaceApi;deleg
   const [dialog,setDialog]=useState<{initial:Service;account?:string}>();
   const [busy,setBusy]=useState(false),[loading,setLoading]=useState(true),[error,setError]=useState('');
   const [revision,setRevision]=useState(0);
+  const connectors=useConnectorInstallations(api);
+  const needsSlack=connectors.installed?.slack===false&&slack.some(row=>!row.hostId);
   useEffect(()=>{let active=true;setLoading(true);setError('');
     void (async()=>{
       try{
@@ -40,29 +43,30 @@ export function ConnectionsPage({api,delegateConnection}:{api:WorkspaceApi;deleg
     await perform(()=>connectRow(id,()=>api('startSlack',{id})));
   }
   useEffect(()=>{
-    const waiting=slack.some(row=>!row.hostId&&row.status?.enabled&&row.status.ready!==true)||
+    const waiting=(!needsSlack&&slack.some(row=>!row.hostId&&row.status?.enabled&&row.status.ready!==true))||
       feishu.some(row=>!row.hostId&&row.enabled&&row.phase!=='connected'&&row.phase!=='external');
     if(!waiting||dialog||loading||error)return;
     const timer=setTimeout(()=>setRevision(v=>v+1),2000);
     return ()=>clearTimeout(timer);
-  },[slack,feishu,dialog,loading,error]);
+  },[slack,feishu,dialog,loading,error,needsSlack]);
   return <div className="settings-page-content">
-    <header className="settings-page-heading"><h1>{uiText('connections')}</h1><div className="settings-row-actions"><button type="button" className="settings-button settings-refresh" aria-label={uiText('refreshConnections')} disabled={loading||busy} onClick={()=>setRevision(v=>v+1)}><RefreshCw size={16}/></button></div></header>
-    {dialog&&<ConnectDialog first={!feishu.some(row=>!row.hostId&&row.id==='default')} {...{api,delegateConnection,close,connectSlack}} {...dialog}/>}
+    <header className="settings-page-heading"><h1>{uiText('connections')}</h1><div className="settings-row-actions"><button type="button" className="settings-button settings-refresh" aria-label={uiText('refreshConnections')} disabled={loading||busy} onClick={()=>{setRevision(v=>v+1);connectors.recheck()}}><RefreshCw size={16}/></button></div></header>
+    {dialog&&<ConnectDialog first={!feishu.some(row=>!row.hostId&&row.id==='default')} {...{api,connectors,delegateConnection,close,connectSlack}} {...dialog}/>}
     {loading&&!slack.length&&!feishu.length&&<p role="status" className="settings-status">{uiText('loading')}</p>}
     {(['feishu','slack'] as const).map(service=><section className="settings-section" key={service}>
       <h2>{service==='feishu'?uiText('feishu'):'Slack'}</h2><div className="settings-list">
+        {service==='slack'&&needsSlack&&<ConnectorInstall service="slack" state={connectors}/>}
         {(service==='feishu'?feishu:slack).map(row=>{
           const feishuRow=service==='feishu';
           const connected=feishuRow?row.phase==='connected':row.status?.running&&row.status.ready!==false;
           const connecting=feishuRow?['starting','connecting','configure','scan'].includes(row.phase||''):row.status?.running&&!connected;
-          const enabled=feishuRow?row.enabled:row.status?.enabled;
+          const enabled=feishuRow?row.enabled:row.status?.running&&row.status.enabled;
           const unknown=feishuRow?!row.phase||row.phase==='unknown':row.status?.running===undefined;
           const status=connected?'connected':unknown?'unknown':connecting?'connectingLabel':row.phase==='error'||enabled?'connectionFailed':'notConnectedLabel';
           const toggle=()=>void perform(()=>connectRow(row.id,()=>api(feishuRow?'stopFeishu':enabled?'stopSlack':'startSlack',{id:row.id})));
           return <div className="settings-row" key={`${row.hostId||'local'}/${row.id}`}><ConnectionIcon kind={service}/><div className="settings-identity"><strong>{row.name}</strong><small><Monitor size={13}/>{row.deviceName||uiText('thisDevice')}</small></div>
             <div className="settings-row-actions">{!row.hostId&&rowError?.id===row.id&&<span role="alert" className="settings-error">{rowError.message}</span>}<span className="settings-status" data-state={connected?'connected':'idle'}>{uiText(status)}</span>
-              {!row.hostId&&<>
+              {!row.hostId&&(feishuRow||!needsSlack)&&<>
                 {enabled&&<button className="settings-button" type="button" disabled={busy} onClick={toggle}>{uiText('disconnect')}</button>}
                 {(!enabled||row.phase==='scan')&&<button className="settings-button" type="button" disabled={busy} onClick={feishuRow?()=>setDialog({initial:service,account:row.id}):toggle}>{uiText('connect')}</button>}
               </>}</div></div>;

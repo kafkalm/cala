@@ -357,7 +357,10 @@ function Board({space,spaces,select,applySpace,refreshSpaces}:{space:Space;space
     node.focus({preventScroll:true});
   },[locationVisit,locationReady]);
   async function connect(account=space.feishu_account) {
-    try {await (window as unknown as {calaFeishu:{connect:(id:string)=>Promise<void>}}).calaFeishu.connect(account);}
+    try {
+      const installed=await host<{feishu:boolean}>('connectorInstallations');
+      if(!installed.feishu){setView('CONNECTIONS');return}
+      await (window as unknown as {calaFeishu:{connect:(id:string)=>Promise<void>}}).calaFeishu.connect(account);}
     catch(e){setError(workspaceError(e));}
   }
   useEffect(()=>{

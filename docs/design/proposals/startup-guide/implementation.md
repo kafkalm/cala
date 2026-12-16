@@ -4,7 +4,9 @@
 
 - Desktop and browser use the same React page and real Core APIs. An unpaired browser first connects to Core; there are no preview branches or demo records.
 - Setup opens on first use in Electron and desktop browsers and can be reopened from the desktop menu or `/app#setup`. The iOS app and phone browsers open the workspace directly after pairing, including when following a Setup link. Desktop completion is stored under Electron userData; browser completion uses the existing browser preference store.
-- Steps: tools and Agent → model sources → desktop permissions when supported. Installation and permissions are optional; each step can be selected directly.
+- Setup starts with Environment, followed by Accounts & API and desktop permissions when supported. Installation and permissions are optional; each step can be selected directly.
+- The [approved connector layout](connector-tabs.png) splits Tools and Agent into separate tabs per review. Continue visits Agent → Tools → Connectors before advancing to Accounts & API. Back reverses the sequence. Tab changes preserve selections.
+- Feishu and Slack have individual install actions and an info popover. Skipping downloads nothing. Settings → Connections offers the same action before QR or credential entry.
 - Git and Agent availability comes from Core. Agent installation uses its managed official installer. On local macOS, Git installation opens Apple Command Line Tools. Other hosts expose the official Git download page.
 - Provider forms reuse the existing subscription/API components. Real authentication is only initiated by the user.
 - Desktop component installation, permission requests and system settings are separate explicit actions. Startup itself does not prompt for permissions.

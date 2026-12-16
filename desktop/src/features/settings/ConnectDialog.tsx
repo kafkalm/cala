@@ -8,9 +8,10 @@ import {newId} from '../../ui/newId';
 import type {WorkspaceApi} from '../topics/AgentPicker';
 import {ConnectionIcon} from './ConnectionIcon';
 
-export type Service='feishu'|'slack';
+import {ConnectorInstall,type Service,type useConnectorInstallations} from './ConnectorInstall';
 type ScanState={phase:string;message?:string;qr?:string;size?:number;expires?:number};
 type Props={
+  connectors:ReturnType<typeof useConnectorInstallations>;
   api:WorkspaceApi;initial:Service;account?:string;first:boolean;close:()=>void;
   delegateConnection:(service:string)=>Promise<void>;
   connectSlack:(id:string)=>Promise<void>;
@@ -62,8 +63,9 @@ function FeishuScan({api,account,first,close}:Pick<Props,'api'|'account'|'first'
   </div>;
 }
 
-export function ConnectDialog({api,initial,account,first,close,delegateConnection,connectSlack}:Props){
+export function ConnectDialog({api,connectors,initial,account,first,close,delegateConnection,connectSlack}:Props){
   const [service,setService]=useState(initial);
+  const ready=connectors.installed?.[service];
   const [busy,setBusy]=useState<'agent'|'slack'>();
   const [error,setError]=useState('');
   const [id]=useState(newId);
@@ -75,7 +77,7 @@ export function ConnectDialog({api,initial,account,first,close,delegateConnectio
   }
   function submit(event:React.FormEvent<HTMLFormElement>){
     event.preventDefault();
-    if(!slack)return;
+    if(!slack||!ready)return;
     const fields=new FormData(event.currentTarget);
     void run('slack',async()=>{
       await api('configureSlack',{id,...Object.fromEntries(fields)});
@@ -92,8 +94,9 @@ export function ConnectDialog({api,initial,account,first,close,delegateConnectio
           {value:'feishu',label:uiText('feishu'),icon:<ConnectionIcon kind="feishu"/>},
           {value:'slack',label:'Slack',icon:<ConnectionIcon kind="slack"/>}
         ]}/>}
-      {!slack&&<FeishuScan {...{api,account,first,close}}/>}
-      {!account&&<fieldset disabled={!slack||!!busy} hidden={!slack}>
+      {!ready&&<ConnectorInstall key={service} service={service} state={connectors}/>}
+      {ready&&!slack&&<FeishuScan {...{api,account,first,close}}/>}
+      {!account&&<fieldset disabled={!ready||!slack||!!busy} hidden={!ready||!slack}>
         {([['app_token',uiText('appToken')],['bot_token',uiText('botToken')],['owner_id',uiText('memberID')]] as const).map(([key,label])=>
           <label className="settings-field" key={key}>{label}<input name={key} type={key==='owner_id'?'text':'password'} required spellCheck={false} autoComplete="off"/></label>)}
       </fieldset>}
@@ -104,7 +107,7 @@ export function ConnectDialog({api,initial,account,first,close,delegateConnectio
           {busy==='agent'?<LoaderCircle size={16} className="status-spin"/>:<Bot size={16}/>}{uiText('delegateConnection')}
         </button>}
         <button className="settings-button settings-cancel" type="button" disabled={!!busy} onClick={close}>{uiText(slack?'cancelEdit':'close')}</button>
-        {slack&&<button className="settings-button settings-primary" type="submit" disabled={!!busy}>
+        {ready&&slack&&<button className="settings-button settings-primary" type="submit" disabled={!!busy}>
           {busy==='slack'&&<LoaderCircle size={14} className="status-spin"/>}{uiText('connect')}
         </button>}
       </footer>
