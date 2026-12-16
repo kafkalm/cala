@@ -4,9 +4,9 @@ import {Button} from '@base-ui/react/button';
 import {ToggleGroup} from '@base-ui/react/toggle-group';
 import {Toggle} from '@base-ui/react/toggle';
 import {Tabs} from '@base-ui/react/tabs';
-import {Plus,Radio,ExternalLink,Pause,Play,Search,X,SlidersHorizontal,ArrowLeft,RefreshCw,Archive,ArrowUpRight,Mail,Webhook,MessageCircle,LoaderCircle} from 'lucide-react';
+import {Plus,Radio,ExternalLink,Pause,Play,Search,X,ArrowLeft,RefreshCw,Archive,ArrowUpRight,Mail,Webhook,MessageCircle,LoaderCircle} from 'lucide-react';
 import type {WorkspaceApi} from '../topics/AgentPicker';
-import {RadarSourcesDialog} from './RadarSourcesDialog';
+import {RadarSourcesDialog,RadarSourceList,type SourceDialog} from './RadarSourcesDialog';
 import {SourceIcon} from './RadarSourceIcon';
 import {RadarVirtualList} from './RadarVirtualList';
 import {useRadarPages,useDebounced,type Finding,type Evidence,type Radar} from './radarData';
@@ -20,15 +20,15 @@ function ago(ms:number|undefined){
 }
 function statusName(status:string){return ({pending:uiText('review'),working:uiText('boardWorking'),needs_you:uiText('boardNeedsYou'),done:uiText('boardDone'),archived:uiText('archived')} as Record<string,string>)[status]||status}
 export type OpenRadarTopic=(id:string,stillSelected:()=>boolean)=>Promise<void>;
-export function RadarPage({api,hostId,project,openTopic,allowedFeishuIds,settingsOnly=false,openFindings,openSettings}:{api:WorkspaceApi;hostId:string;project:{id:string;name:string};openTopic:OpenRadarTopic;allowedFeishuIds?:string[]|null;settingsOnly?:boolean;openFindings?:()=>void;openSettings?:()=>void}){
+export function RadarPage({api,hostId,project,openTopic,allowedFeishuIds,settingsOnly=false,openFindings,back}:{api:WorkspaceApi;hostId:string;project:{id:string;name:string};openTopic:OpenRadarTopic;allowedFeishuIds?:string[]|null;settingsOnly?:boolean;openFindings?:()=>void;back?:()=>void}){
 
- const [radar,setRadar]=useState<Radar>(),[error,setError]=useState(''),[busy,setBusy]=useState(false),[sources,setSources]=useState(false),[filter,setFilter]=useState('pending'),[query,setQuery]=useState(''),[revision,setRevision]=useState(0),[selected,setSelected]=useState<Finding|null>(null);
+ const [radar,setRadar]=useState<Radar>(),[error,setError]=useState(''),[busy,setBusy]=useState(false),[panel,setPanel]=useState(settingsOnly?'sources':'feedback'),[dialog,setDialog]=useState<SourceDialog>(),[sourceQuery,setSourceQuery]=useState(''),[filter,setFilter]=useState('pending'),[query,setQuery]=useState(''),[revision,setRevision]=useState(0),[selected,setSelected]=useState<Finding|null>(null);
  const [retrySetting,setRetrySetting]=useState<{op:string;args:Record<string,unknown>}>();
  const [writeError,setWriteError]=useState('');
  const [archived,setArchived]=useState<Finding|null>(null);
  const q=useDebounced(query),ref=useRef(api);ref.current=api;
  useEffect(()=>{setSelected(null)},[q,filter]);
- useEffect(()=>{if(!settingsOnly)return;let active=true;async function load(){try{const r=await ref.current<Radar>('radar',{hostId,project:project.id});if(active){setRadar(r);setError('')}}catch(e){if(active)setError(String(e))}}void load();const timer=setInterval(()=>{if(!document.hidden)void load()},15000);return()=>{active=false;clearInterval(timer)}},[settingsOnly,hostId,project.id,revision]);
+ useEffect(()=>{let active=true;async function load(){try{const r=await ref.current<Radar>('radar',{hostId,project:project.id});if(active){setRadar(r);setError('')}}catch(e){if(active)setError(String(e))}}void load();const timer=setInterval(()=>{if(!document.hidden)void load()},15000);return()=>{active=false;clearInterval(timer)}},[hostId,project.id,revision]);
  async function action(op:string,args:Record<string,unknown>,retry=false){
    setBusy(true);setWriteError('');setRetrySetting(undefined);
    const target={hostId,project:project.id};
@@ -54,15 +54,38 @@ export function RadarPage({api,hostId,project,openTopic,allowedFeishuIds,setting
  const perform=(op:string,args:Record<string,unknown>,retry=false)=>{void action(op,args,retry).catch(()=>{})};
 
  return <section className="radar-page" aria-label={project.name+' '+uiText('radarLabel')}>
- {settingsOnly?<header className="radar-controls">
- <div className="radar-control-row"><div className="radar-control-state"><strong>{uiText('radarLabel')}</strong><span className="radar-running" data-running={radar?.running} role="status"><i/>{radar?radar.running?uiText('running'):uiText('paused'):'—'}</span></div><div className="radar-control-actions"><Button className="radar-labeled-button" disabled={busy||!radar} onClick={()=>perform('radarRun',{running:!radar?.running})}>{radar?.running?<Pause size={15}/>:<Play size={15}/>}<span>{radar?.running?uiText('pauseRadar'):uiText('resumeRadar')}</span></Button><Button className="radar-sources-trigger" onClick={()=>setSources(true)}><SlidersHorizontal size={16}/>{uiText('sources')}<span>{radar?.sources.length??'—'}</span></Button></div></div>
+ <header className="radar-controls">
+   <div className="radar-control-row">
+     <div className="radar-control-state">
+       {back&&<Button className="radar-icon-button radar-back" onClick={back} aria-label={uiText('backToBoard')}><ArrowLeft size={18}/></Button>}
+       {settingsOnly?<strong>{uiText('radarLabel')}</strong>:<h1 title={project.name}><span>{project.name}</span> · {uiText('radarLabel')}</h1>}
+       <span className="radar-running" data-running={radar?.running} role="status"><i/>{radar?radar.running?uiText('running'):uiText('paused'):'—'}</span>
+     </div>
+     <div className="radar-control-actions">
+       <Button className="settings-button" disabled={busy||!radar} aria-label={radar?.running?uiText('pauseRadar'):uiText('resumeRadar')} onClick={()=>perform('radarRun',{running:!radar?.running})}>
+         {radar?.running?<Pause size={15}/>:<Play size={15}/>}<span>{radar?.running?uiText('pauseAction'):uiText('resumeRadar')}</span>
+       </Button>
+       <Button className="settings-button radar-add" aria-haspopup="dialog" onClick={()=>setDialog({page:'add'})}><Plus size={16}/>{uiText('addSource')}</Button>
+     </div>
+   </div>
  <div className="radar-control-row radar-policy"><span>{uiText('newFindings')}</span><ToggleGroup className="radar-segment" aria-label={uiText('newFindings')} value={[radar?.auto_start?'auto':'manual']} disabled={busy||!radar} onValueChange={v=>{if(v.length)perform('radarPolicy',{auto_start:v[0]==='auto'})}}><Toggle value="manual">{uiText('startTopicsManually')}</Toggle><Toggle value="auto">{uiText('startTopicsAutomatically')}</Toggle></ToggleGroup></div>
- </header>:<header className="radar-control-row"><h1>{project.name} · {uiText('radarLabel')}</h1><Button className="radar-labeled-button" onClick={openSettings}><SlidersHorizontal size={16}/>{uiText('settings')}</Button></header>}
+ </header>
  {writeError&&<p className="radar-error" role="alert">{writeError}{retrySetting&&<Button disabled={busy} onClick={()=>perform(retrySetting.op,retrySetting.args,true)}>{uiText('retry')}</Button>}</p>}
  {archived&&<div className="radar-control-row radar-undo"><span title={archived.title}>{archived.title}</span><Button className="radar-labeled-button" disabled={busy} onClick={()=>perform('radarFinding',{id:archived.id,action:'restore'})}>{uiText('undoArchive')}</Button></div>}
  {error&&<div className="radar-error" role="alert">{error}<Button onClick={()=>setRevision(n=>n+1)}>{uiText('retry')}</Button></div>}
- {settingsOnly?<Button className="radar-labeled-button" onClick={openFindings}><Radio size={16}/>{uiText('openRadar')}<ArrowUpRight size={16}/></Button>:<RadarBrowser refresh={()=>setRevision(n=>n+1)} {...{revision,api,hostId,project,filter,q,query,setQuery,setFilter,selected,setSelected,busy,openTopic,action}}/>}
- {sources&&<RadarSourcesDialog {...{api,hostId,radar,allowedFeishuIds}} project={project.id} refresh={()=>setRevision(n=>n+1)} close={()=>setSources(false)}/>}
+ <Tabs.Root className="radar-workspace" value={panel} onValueChange={v=>{if(settingsOnly&&v==='feedback')openFindings?.();else setPanel(String(v))}}>
+   <Tabs.List className="radar-switch">
+     <Tabs.Tab value="feedback">{uiText('feedback')}{settingsOnly&&<ArrowUpRight size={14}/>}</Tabs.Tab>
+     <Tabs.Tab value="sources">{uiText('sources')} <span>{radar?.sources.length??'—'}</span></Tabs.Tab>
+     <Tabs.Indicator/>
+   </Tabs.List>
+   <Tabs.Panel value="feedback"><RadarBrowser refresh={()=>setRevision(n=>n+1)} {...{revision,api,hostId,project,filter,q,query,setQuery,setFilter,selected,setSelected,busy,openTopic,action}}/></Tabs.Panel>
+   <Tabs.Panel value="sources"><RadarSourceList {...{radar,busy}} query={sourceQuery} search={setSourceQuery} open={setDialog} toggle={(id,enabled)=>perform('radarToggle',{id,enabled})}/></Tabs.Panel>
+ </Tabs.Root>
+ {dialog&&<RadarSourcesDialog {...{api,hostId,radar,allowedFeishuIds,dialog}} project={project.id} refresh={()=>{
+    if(dialog.page==='add'){setPanel('sources');setSourceQuery('')}
+    setRevision(n=>n+1);
+ }} close={()=>setDialog(undefined)}/>}
  </section>;
 }
 type BrowserProps={refresh:()=>void;revision:number;api:WorkspaceApi;hostId:string;project:{id:string;name:string};filter:string;q:string;query:string;setQuery:(s:string)=>void;setFilter:(s:string)=>void;selected:Finding|null;setSelected:(f:Finding|null)=>void;busy:boolean;openTopic:OpenRadarTopic;action:(op:string,args:Record<string,unknown>)=>Promise<any>};

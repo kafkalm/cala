@@ -238,6 +238,20 @@ async function check() {
   assert.equal(await bar.getAttribute('aria-expanded'),'true');
   assert.equal(await round.locator('.execution-task').count(),4);
   assert.equal(await round.locator('.execution-task-name').first().innerText(),'PDF');
+  const raceId=(await api('snapshot')).topics.find(t=>t.title==='修复 PDF 导出中文字体丢失').races[0].roots[0];
+  await api('tasks/'+raceId+'/reply',{prompt:'context sample',expected_idle:true});
+  await round.locator('.execution-metrics').first().locator('span').nth(1).waitFor();
+  await bar.filter({hasText:'4/4'}).waitFor();
+  async function checkMetrics(target) {
+    const rows=await target.locator('.execution-task-meta').evaluateAll(nodes=>nodes.map(el=>{
+      const agent=el.querySelector('.execution-agent').getBoundingClientRect();
+      const metrics=el.querySelector('.execution-metrics').getBoundingClientRect();
+      return [metrics.y-agent.y,el.querySelectorAll('.execution-metrics>span').length];
+    }));
+    assert.deepEqual(rows.map(r=>r[1]),[2,1,1,1]);
+    assert.ok(rows.every(([offset])=>Math.abs(offset-rows[0][0])<1));
+  }
+  await checkMetrics(round);
   await shot(round,'expanded');
   await openAndBack(desktop,round.locator('.execution-task-link').nth(2));
   assert.equal(await bar.getAttribute('aria-expanded'),'true');
@@ -246,6 +260,9 @@ async function check() {
   const mobileBar = card(phone).locator('.race-bar');
   await mobileBar.tap();
   assert.equal(await card(phone).locator('.race-panel').evaluate(el=>el.getAnimations({subtree:true}).length),0);
+  await card(phone).locator('.execution-metrics').first().locator('span').nth(1).waitFor();
+  await checkMetrics(card(phone));
+  await shot(card(phone),'metrics-mobile');
   await mobileBar.tap();
   await card(phone).locator('.race-cell').nth(1).tap();
   await phone.locator('.session-page h1 .race-entry-label').filter({hasText:'B'}).waitFor();
@@ -253,6 +270,8 @@ async function check() {
   await phone.locator('.session-page .race-choose').filter({hasText:'采用 B'}).tap();
   const decided=round.locator('.race-round[data-decided]');
   await decided.locator('.race-result').filter({hasText:'B'}).waitFor();
+  await phone.locator('.race-chosen[role=status]').filter({hasText:'已采用 B'}).waitFor();
+  await shot(phone,'adopted');
   await phone.locator('.session-page .session-back').first().tap();
   await phone.emulateMedia({reducedMotion:'no-preference'});
   assert.equal(await decided.locator('.execution-task-link').count(),0);

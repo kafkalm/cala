@@ -4,7 +4,14 @@ use axum::http::HeaderMap;
 
 pub(super) fn routes() -> Router<Arc<App>> {
     Router::new()
-        .route("/v1/projects/{id}/card-extensions", get(settings).put(save))
+        .route(
+            "/v1/projects/{id}/card-extensions",
+            get(settings).put(save).delete(reset),
+        )
+        .route(
+            "/v1/card-extensions/defaults",
+            get(defaults).put(save_defaults),
+        )
         .route("/v1/topics/{id}/card-extensions", get(items))
         .route("/v1/workspace/topics/{id}/card-extensions", get(workspace))
         .route("/v1/topics/{id}/card-extensions/refresh", post(refresh))
@@ -16,12 +23,56 @@ fn owner(app: &App, headers: &HeaderMap) -> bool {
         .and_then(|s| s.strip_prefix("Bearer "))
         == Some(&app.token)
 }
-async fn settings(
+async fn defaults(State(app): State<Arc<App>>, headers: HeaderMap) -> ApiResult {
+    Ok(Json(cards::catalog(
+        &app,
+        None,
+        owner(&app, &headers),
+        false,
+    )?))
+}
+async fn save_defaults(
+    State(app): State<Arc<App>>,
+    headers: HeaderMap,
+    Json(entries): Json<Vec<Setting>>,
+) -> ApiResult {
+    Ok(Json(cards::save(
+        &app,
+        None,
+        Some(entries),
+        owner(&app, &headers),
+    )?))
+}
+async fn reset(
     State(app): State<Arc<App>>,
     Path(id): Path<String>,
     headers: HeaderMap,
 ) -> ApiResult {
-    Ok(Json(cards::catalog(&app, &id, owner(&app, &headers))?))
+    Ok(Json(cards::save(
+        &app,
+        Some(&id),
+        None,
+        owner(&app, &headers),
+    )?))
+}
+
+#[derive(Deserialize)]
+struct SettingsQuery {
+    #[serde(default)]
+    include_defaults: bool,
+}
+async fn settings(
+    Query(query): Query<SettingsQuery>,
+    State(app): State<Arc<App>>,
+    Path(id): Path<String>,
+    headers: HeaderMap,
+) -> ApiResult {
+    Ok(Json(cards::catalog(
+        &app,
+        Some(&id),
+        owner(&app, &headers),
+        query.include_defaults,
+    )?))
 }
 async fn save(
     State(app): State<Arc<App>>,
@@ -31,8 +82,8 @@ async fn save(
 ) -> ApiResult {
     Ok(Json(cards::save(
         &app,
-        &id,
-        entries,
+        Some(&id),
+        Some(entries),
         owner(&app, &headers),
     )?))
 }

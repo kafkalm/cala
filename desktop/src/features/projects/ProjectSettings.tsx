@@ -1,5 +1,4 @@
-import {InstallCardExtension} from './InstallCardExtension';
-import {CardExtensionSettings} from './CardExtensionSettings';
+import {ExtensionDefaults,ExtensionEditor,ExtensionMode,settingsEntries} from './ExtensionDefaults';
 import type {ExtensionSetting} from '../topics/cardExtensionModel';
 import {uiText} from '../../i18n';
 import {readCommander,saveProjectExecution,type Commander} from '../../api/projectExecution';
@@ -7,7 +6,7 @@ import {workspaceError} from '../../api/workspace';
 import React,{useEffect,useId,useRef,useState} from 'react';
 import {Tabs} from '@base-ui/react/tabs';
 import {Switch} from '@base-ui/react/switch';
-import {Laptop,LoaderCircle,Plus,RefreshCw} from 'lucide-react';
+import {Laptop,LoaderCircle,ChevronRight,RefreshCw} from 'lucide-react';
 import {accountApi,connections,type Account} from '../../api/accounts';
 import {ConnectionIcon} from '../settings/ConnectionIcon';
 import type {Appearance} from '../../useAppearance';
@@ -22,12 +21,14 @@ type Destination={account:string;target:string};
 const platforms:Platform[]=['feishu','slack'];
 const choice=(agent='codex',model?:string|null,provider?:string|null):AgentSelection=>({agent,provider_id:provider||undefined,model:model||undefined});
 
-export function ProjectSettings({compact,project,api,appearance,hostId='',deviceName,onSaved,allowedFeishuIds,allowedSlackIds,spaceId='',radar,initialTab='general'}:{
-  compact?:boolean;project:SettingsProject;api:WorkspaceApi;appearance:Appearance;hostId?:string;deviceName?:string;
+export function ProjectSettings({back,compact,project,api,appearance,hostId='',deviceName,onSaved,allowedFeishuIds,allowedSlackIds,spaceId='',radar,initialTab='general'}:{
+  back:()=>void;compact?:boolean;project:SettingsProject;api:WorkspaceApi;appearance:Appearance;hostId?:string;deviceName?:string;
   onSaved?:()=>void|Promise<void>;allowedFeishuIds?:string[]|null;allowedSlackIds?:string[]|null;spaceId?:string;radar?:React.ReactNode;initialTab?:string;
 }){
   const id=useId();
-  const [installing,setInstalling]=useState(false);
+  const [editingDefaults,setEditingDefaults]=useState(false);
+  const [defaults,setDefaults]=useState<ExtensionSetting[]>();
+  const [inherit,setInherit]=useState(false);
   const [extensions,setExtensions]=useState<ExtensionSetting[]>();
   // Older execution hosts require the complete catalog on save.
   const legacyProgress=useRef<ExtensionSetting | undefined>(undefined);
@@ -37,8 +38,15 @@ export function ProjectSettings({compact,project,api,appearance,hostId='',device
   useEffect(()=>{
     let current=true;
     setExtensions(undefined);setExtensionsDirty(false);setExtensionError('');
-    api<ExtensionSetting[]>('cardExtensionSettings',{id:project.id,hostId}).then(rows=>{
+    api<ExtensionSetting[]|{defaults:ExtensionSetting[];custom:ExtensionSetting[]|null}>('cardExtensionSettings',{id:project.id,hostId}).then(data=>{
       if(!current)return;
+      if(!Array.isArray(data)){
+        setDefaults(data.defaults);
+        setInherit(data.custom===null);
+        setExtensions(data.custom??data.defaults);
+        return;
+      }
+      const rows=data;
       legacyProgress.current=rows.find(row=>row.id==='progress');
       setExtensions(rows.filter(row=>row.id!=='progress'));
     }).catch(e=>{if(current)setExtensionError(workspaceError(e))});
@@ -57,14 +65,14 @@ export function ProjectSettings({compact,project,api,appearance,hostId='',device
   const savedDestinations=useRef<Record<Platform,Destination>|undefined>(undefined);
   const [accounts,setAccounts]=useState<Record<Platform,Account[]>>({feishu:[],slack:[]});
   const [messageError,setMessageError]=useState(''),[retry,setRetry]=useState(0);
-  const [saving,setSaving]=useState(false),[error,setError]=useState(''),[saved,setSaved]=useState(false),[notice,setNotice]=useState('');
+  const [saving,setSaving]=useState(false),[error,setError]=useState(''),[saved,setSaved]=useState(false);
   const savedCommander=useRef<Commander|null>(null);
   useEffect(()=>{
     setAgent(choice(project.default_agent,project.default_model,project.default_provider_id));
   },[project.id,hostId]);
   useEffect(()=>{
     let current=true;
-    setCommander(undefined);setDestinations(undefined);setCommanderError('');setMessageError('');setError('');setSaved(false);setNotice('');
+    setCommander(undefined);setDestinations(undefined);setCommanderError('');setMessageError('');setError('');setSaved(false);
     readCommander(api,hostId,project.id).then(value=>{if(current){setCommander(value);savedCommander.current=value;setCommanderChoice(choice(value?.agent||'agy',value?.model))}}).catch(e=>{if(current)setCommanderError(workspaceError(e))});
     const catalog=hostId?Promise.all([accountApi<Account[]>('accounts'),accountApi<Account[]>('slackAccounts')]).then(([feishu,slack])=>({feishu,slack})):connections();
     const bindings=hostId?accountApi<Binding[]>('remoteChannels',{executor:hostId,project:project.id}):Promise.all([
@@ -76,7 +84,7 @@ export function ProjectSettings({compact,project,api,appearance,hostId='',device
     }}).catch(e=>{if(current)setMessageError(workspaceError(e))});
     return()=>{current=false};
   },[project.id,hostId,retry]);
-  const edit=()=>{setSaved(false);setError('');setNotice('')};
+  const edit=()=>{setSaved(false);setError('')};
   async function save(e:React.FormEvent){
     e.preventDefault();if(saving)return;if(destinations&&platforms.some(p=>destinations[p].account&&!destinations[p].target.trim())){setTab('messages');setError(uiText('enterTheChatOrChannelID'));return}setSaving(true);setError('');setSaved(false);
     try{
@@ -98,13 +106,27 @@ export function ProjectSettings({compact,project,api,appearance,hostId='',device
       }
       if(extensionsDirty&&extensions){
         const rows=legacyProgress.current?[...extensions,legacyProgress.current]:extensions;
-        await api('saveCardExtensions',{id:project.id,hostId,entries:rows.map(({id,enabled,zone})=>({id,enabled,zone}))});
+        if(inherit){
+          await api('resetCardExtensions',{id:project.id,hostId});
+          setExtensions(defaults);
+        }else await api('saveCardExtensions',{id:project.id,hostId,entries:settingsEntries(rows)});
         setExtensionsDirty(false);
       }
       await onSaved?.();setSaved(true);
     }catch(e){setError(workspaceError(e))}finally{setSaving(false)}
   }
-  return <div className="project-settings-page" aria-labelledby={id+'-title'}>
+  function installedExtension(entry:ExtensionSetting){
+    setExtensions(rows=>rows&&[...rows,entry]);
+    setDefaults(rows=>rows&&[...rows,entry]);
+  }
+  if(editingDefaults)return <ExtensionDefaults {...{api,hostId,compact,project}} parent={project.name}
+    back={()=>setEditingDefaults(false)} onInstalled={installedExtension} onSaved={async rows=>{
+      setDefaults(rows);
+      if(inherit&&!extensionsDirty)setExtensions(rows);
+      await onSaved?.();
+    }}/>;
+  return <><button className="settings-breadcrumb" onClick={back}>{uiText('projects')}<ChevronRight size={13}/><span>{project.name}</span></button>
+  <div className="project-settings-page" aria-labelledby={id+'-title'}>
     <header className="project-settings-heading"><h1 id={id+'-title'}>{project.name}</h1></header>
     <Tabs.Root className="project-settings-tab-content" value={tab} onValueChange={value=>setTab(String(value))}>
       <Tabs.List className="project-settings-tabs" aria-label={uiText('projectSettings')}>
@@ -121,19 +143,14 @@ export function ProjectSettings({compact,project,api,appearance,hostId='',device
       <div className="project-settings-glass"><div className="project-repository-row"><Laptop size={21}/><span>{deviceName||(hostId?uiText('remoteDevice'):uiText('thisMac'))}</span><code title={project.workdir||''}>{project.workdir||uiText('noRepositoryLinked')}</code></div>
 </div>
     </section>
-    <section className="project-settings-section">
-      <div className="extension-heading"><h2>{uiText('cardExtensions')}</h2>
-        {!hostId&&window.calaWorkspace&&<button type="button" disabled={!extensions||saving} onClick={()=>setInstalling(true)}>
-          <Plus size={15}/>{uiText('extensionInstall')}</button>}
-      </div>
-      {installing&&<InstallCardExtension api={api} project={project} close={()=>setInstalling(false)} installed={entry=>{
-        setExtensions(rows=>[...(rows||[]).filter(row=>row.id!==entry.id),entry]);
-        setInstalling(false);
-      }}/>}
-      {extensions?<CardExtensionSettings compact={compact} project={project} rows={extensions} disabled={saving} change={rows=>{setExtensions(rows);setExtensionsDirty(true);edit()}}/>:
-        extensionError?<div className="project-settings-load-error" role="alert">{extensionError}<button type="button" onClick={()=>reload(v=>v+1)}>{uiText('retry')}</button></div>:
-        <LoaderCircle size={16} className="spin"/>}
-    </section>
+    {extensions?<ExtensionEditor {...{api,hostId,compact,project,saving}} rows={inherit&&defaults?defaults:extensions}
+      inherited={inherit} installed={installedExtension} openDefaults={defaults?()=>setEditingDefaults(true):undefined}
+      mode={defaults?<ExtensionMode inherit={inherit} disabled={saving} change={next=>{
+        setInherit(next);setExtensionsDirty(true);edit();
+      }}/>:null}
+      change={rows=>{setExtensions(rows);setExtensionsDirty(true);edit()}}/>:
+      extensionError?<div className="project-settings-load-error" role="alert">{extensionError}<button type="button" onClick={()=>reload(v=>v+1)}>{uiText('retry')}</button></div>:
+      <LoaderCircle size={16} className="spin"/>}
     </Tabs.Panel><Tabs.Panel value="agent">
 
     <section className="project-settings-section">
@@ -163,10 +180,9 @@ export function ProjectSettings({compact,project,api,appearance,hostId='',device
       {messageError&&<div className="project-settings-load-error" role="alert"><span>{uiText('couldNotLoadMessageDestinations')}</span><button type="button" title={messageError} onClick={()=>setRetry(x=>x+1)}><RefreshCw size={15}/>{uiText('retry')}</button></div>}
     </section>
     </Tabs.Panel></form>{radar&&<Tabs.Panel value="radar" className="project-radar-panel">{radar}</Tabs.Panel>}</Tabs.Root>
-    {tab!=='radar'&&notice&&<p className="project-settings-notice" role="status">{notice}</p>}
     {tab!=='radar'&&error&&<p className="project-settings-error" role="alert">{error}</p>}
     {tab!=='radar'&&<footer className="project-settings-footer">
       <SubmitButton form={id+'-form'} busy={saving} saved={saved}>{uiText('save')}</SubmitButton>
     </footer>}
-  </div>;
+  </div></>;
 }

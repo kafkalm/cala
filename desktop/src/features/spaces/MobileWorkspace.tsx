@@ -1,7 +1,7 @@
 import {uiText} from '../../i18n';
 import React from 'react';
 import {mobileHostPage,nativeMobile} from '../../api/mobileHost';
-import {Activity, Bell, Columns3, ChevronLeft, ChevronRight, Diamond, Folder, Plus, Settings2, Menu, X} from 'lucide-react';
+import {ChartNoAxesColumn,Activity, Bell, Columns3, ChevronLeft, ChevronRight, Diamond, Folder, Plus, Settings2, Menu, X} from 'lucide-react';
 import {Modal} from '../../ui/Modal';
 import {ChoicePicker} from '../../ui/ChoicePicker';
 import type {Appearance} from '../../useAppearance';
@@ -38,12 +38,15 @@ export function MobileWorkspaceHeader({tab,appearance,spacePicker,project,projec
   </header>;
 }
 
-export function MobileProjects({projects,open,appearance,hidden,loading}:{
+export function MobileProjects({projects,open,appearance,hidden,loading,openStatistics}:{
+  openStatistics:()=>void;
   projects:Project[];open:(id:string)=>void;appearance:Appearance;hidden:boolean;loading:boolean;
 }){
 
   return <main className="cala-mobile-list mobile-projects" hidden={hidden} aria-labelledby="mobile-projects-title">
-    <h1 id="mobile-projects-title">{uiText('projects')}</h1>
+    <header className="mobile-projects-heading"><h1 id="mobile-projects-title">{uiText('projects')}</h1>
+      <button className="settings-button statistics-nav" onClick={openStatistics}><ChartNoAxesColumn size={16}/>{uiText('tokenStatistics')}</button>
+    </header>
     {loading?<p role="status">{appearance.t('spaceLoading')}</p>:projects.length===0?<p>{uiText('noProjectsInThisSpace')}</p>:
       <ul>{projects.map(project=><li key={project.id} data-reading-id={project.id}><button className="mobile-card mobile-project" onClick={()=>open(project.id)}>
         <span className="mobile-project-icon" aria-hidden="true">{project.icon||<Folder size={19}/>}</span><strong title={project.name}>{project.name}</strong>

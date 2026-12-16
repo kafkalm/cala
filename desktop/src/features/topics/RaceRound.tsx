@@ -1,5 +1,5 @@
 import React,{useState} from 'react';
-import {LoaderCircle} from 'lucide-react';
+import {LoaderCircle,Trophy} from 'lucide-react';
 import {RaceRoster} from './RaceRoster';
 import {workspaceRef} from '../../api/workspaceSnapshot';
 import {uiText} from '../../i18n';
@@ -30,7 +30,7 @@ function useRaceActions({round:{race,groups,pending},api,hostId,refresh}:Props){
  }
  function choice(i:number,session=false){
   const id=race.roots[i],label=entryLabel(i),group=groups[i];
-  if(race.decision)return session&&race.decision===id&&<span className="race-chosen">{uiText('selected')+label}</span>;
+  if(race.decision)return session&&race.decision===id&&<span className="race-chosen" role="status"><Trophy size={14} aria-hidden="true"/>{uiText('selected')+label}</span>;
   const stop=group.some(active);
   if(stop?session:!complete(group))return null;
   const text=stop?uiText('stopEntry',{value:label}):uiText('chooseResult',{value:label});

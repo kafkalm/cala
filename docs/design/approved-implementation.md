@@ -5,13 +5,13 @@
 | 页面／组件 | 定稿 | 实现 |
 | --- | --- | --- |
 | 手机首次连接 | [三幕引导与配对面板](proposals/mobile-pairing/README.md) | 在任意一幕点「连接电脑」，输入或粘贴 8 位码后自动连接。已有配对直接进入工作区。桌面 Setup 保持原样。 |
-| 工作区明暗配色 | [实际界面对照](workspace/workspace-palettes.jpg) | 浅色采用泻湖按钮和潮汐澄雾背景，深色采用静潮。桌面与 Web 共用主题。 |
+| 工作区明暗配色 | [桌面色板](../../desktop/src/materials.css) · [按钮样式](../../desktop/src/features/settings/settings.css) · [移动端色板](mobile-palette.md) | 桌面打开页面或表单用中性表面 `settings-button`，确认提交用 `settings-primary`（浅色 `#445666`，深色 `#c2c9d5`），取消用 `settings-cancel`。选中状态可用主题强调色。手机按移动端语义色渲染。 |
 | 桌面顶部 ⌘K | [搜索与创建](proposals/desktop-core-flow/04-command-search-create.png) | 精确匹配优先打开；新诉求在当前项目创建 Topic。 |
 | Duo 底部 Go To | [agy 分层面板](proposals/duo-outer-navigation/go-to-input-agy.png) | 搜索胶囊贴近键盘，结果和新建 Topic 在上方独立卡片。 |
 | 连续侧栏／顶栏、Quiet Tide 材质 | [全局](references/quiet-tide-approved.png) | `materials.css`，背景只承托界面；保留原图标和手写 Cala，界面与聊天正文使用系统默认字体，代码与终端保持等宽 |
 | 三阶段整列玻璃 | [B 版](references/kanban-approved.png) | `TopicBoard.tsx`；浅色海蓝、深色淡靛蓝 Working、暖橙 Needs You、绿色 Done |
 | Topic／会话卡片 | [卡片](references/topic-cards-approved.png) | 所有 Topic 复用折叠卡片，会话状态、打开会话、新建会话；移除旧 Demo 大卡分支 |
-| 卡片扩展 | [设计与双端实测](proposals/card-extensions/README.md) | [卡片](proposals/card-extensions/zones.png) · [展开设计稿](proposals/card-extensions/inline-design.png) · [展开实测](proposals/card-extensions/details.png) · [设置](proposals/card-extensions/reorder.png)。多会话进度由卡片顶部独立显示。六项内置扩展，标题下方和底部各自计数、原位展开。启用、排序和跨区调整统一在项目设置中完成。 |
+| 卡片扩展 | [设计与双端实测](proposals/card-extensions/README.md) | [卡片](proposals/card-extensions/zones.png) · [展开设计稿](proposals/card-extensions/inline-design.png) · [展开实测](proposals/card-extensions/details.png) · [设置](proposals/card-extensions/reorder.png)。多会话进度由卡片顶部独立显示。六项内置扩展，标题下方和底部各自计数、原位展开。[全局默认与项目继承](proposals/card-extensions/global-defaults.png)。设置 → 通用 → 卡片扩展统一控制开关、排序和区域。项目可单独自定义。 |
 | 扩展安装与预览 | [确认稿](proposals/card-extensions/extension-preview.png) · [桌面实测](proposals/card-extensions/install.png) · [手机实测](proposals/card-extensions/mobile-settings.png) | 支持 GitHub、ZIP 与本地目录。按行显示效果示例，组合预览随开关与排序变化。 |
 | 桌面扩展列表 | [设计稿](proposals/card-extensions/extension-catalog.png) · [列表](proposals/card-extensions/settings.png) · [筛选](proposals/card-extensions/filters.png) | 桌面按来源分组、名称排序，支持搜索与状态筛选。单独调整卡片展示顺序。手机直接展示分区列表。 |
 | 单会话 Topic | [共用标题](proposals/workspace-polish/single-topic.png) · [双端实测](proposals/workspace-polish/README.md) | 只有一个会话且标题与 Topic 相同时，标题可折叠和复制，状态行打开会话，待处理行直达请求。多会话和竞赛保留各自入口。 |
@@ -24,7 +24,7 @@
 | Session 展开态 | [展开态](references/session-expanded-approved.png) | 同一 Session 扩至内容区；可调宽度，Electron 原生 WebView、Markdown 文件阅读 |
 | 长会话列表 | [会话弹窗](proposals/topic-arena/session-directory.png) | 同级超过四项时，卡内可滚动浏览，底部固定「全部会话」入口。待处理和进行中的会话优先，保留竞赛采用入口。弹窗可检索、筛选并进入子会话或历史竞赛，返回时保留卡内滚动位置。 |
 | Topic 会话层级 | [独立、协作和竞赛](proposals/topic-arena/session-tree.png) | 新建 Topic 同时创建首个会话。卡片「＋」复用创建表单，固定当前 Topic。独立、协作、独立竞赛、协作竞赛按创建顺序排列。团队各自展开，点名称进入会话。已结束的竞赛原位收起，结果不重复列出。 |
-| Topic 竞赛 | [独立 / 协作与竞赛开关](proposals/topic-arena/mode-race-v2.md) · [卡片动效](proposals/topic-arena/race-compact.md) | 新建时可开启竞赛，已有 Topic 可用「＋」或更多菜单开始。名单独立滚动，2–3 项默认展开，4 项起显示字母网格。点字母进入会话，列表与会话末尾都可采用。 |
+| Topic 竞赛 | [独立 / 协作与竞赛开关](proposals/topic-arena/mode-race-v2.md) · [卡片动效](proposals/topic-arena/race-compact.md) | 新建时可开启竞赛，已有 Topic 可用「＋」或更多菜单开始。名单独立滚动，2–3 项默认展开，4 项起显示字母网格。点字母进入会话，列表与会话末尾都可采用。[逐项耗时对齐](proposals/topic-arena/race-metrics.png) · [会话结果标记](proposals/topic-arena/race-adopted.png)。 |
 | 新建 Topic／多 Agent | [单 Agent](references/topic-create-approved.png)、[多 Agent](references/topic-multi-agent-approved.png) | 单 prompt 自动取标题，Create 调用 start；设备、项目、模型、Worktree、Commander／Worker |
 | 新建 Task | [参考](references/task-create-reference.png) | 单 prompt＋共用 Agent 选择器；真实 Host 创建后 run，进入对应 Session |
 | 新建 Project／Project 设置 | [表单](references/project-forms-approved.png)、[分级设置](concepts/space-project-v2.png) | 新建选择本机目录、Agent／模型／Worktree；完整设置页维护默认配置与消息目标 |
@@ -64,12 +64,12 @@ Radar 验收：Web 预览验证关键词检索、双列表跨页自动加载、�
 
 - Settings always exposes Projects; project context menus locate the same settings page. General / Agent / Notifications share one form state. Radar is a separate workspace page with an entry in project settings and the project context menu.
 - Board and Session use React Activity to preserve UI state when settings are open.
-- Radar sources use one Base UI dialog: searchable list, platform chooser, platform-specific form, source detail and removal confirmation. Back preserves the current form; saved mailbox selection and new connection are separate states. Add returns directly to the list.
+- 2026-12-16 更新后，来源列表和搜索在 Radar 页内。添加来源时，平台和对应表单共用一个弹窗。保存后显示来源列表，失败保留输入。
 - Shared Web and desktop verification: settings navigation, project tabs, Host save; source add, pause, detail and remove. Live Google/IMAP account authorization remains dependent on user credentials and was not performed.
 
 ### Radar 操作语义（2026-12-01）
 
-已采用 [操作区设计稿](proposals/settings-radar/05-radar-controls.png)：Radar 运行状态、暂停/恢复及来源位于第一行；新发现的问题使用手动/自动启动 Topic 选项。刷新列表位于反馈搜索旁，仅重读已有数据，不触发 Scanner。保持现有五个状态分类。桌面/Web 共用组件与构建，Web 已验证暂停、恢复、刷新、模式切换。
+2026-12-16 按[项目 Radar 动线](proposals/settings-radar/06-project-radar.png)更新[操作区](proposals/settings-radar/05-radar-controls.png)。从项目看板点击 Radar，直接查看反馈、管理来源、暂停或恢复采集、切换手动与自动启动 Topic。添加来源默认选中 GitHub，其他平台点击一次即可切换。反馈保留五个状态分类，刷新只读取已有数据。
 
 ## 2026-12-01 · Provider usage, native context, and voice input
 
@@ -91,7 +91,7 @@ Approved organization follows input → work organization → execution → deli
 - General owns appearance, language, send mode, and Voice input entry.
 - Resources: Connections (messaging accounts), Devices (pairing and access), Providers (execution-host-scoped subscription/API connections).
 - Workspace: Space and Projects. Project tabs: General, Radar, Execution, Channels. Worktree, default Agent/Provider/model and Commander belong to Execution.
-- Radar settings contains collection controls and policy. Feedback browsing is a separate work view, reachable through the project Radar action or Open Radar; Settings returns to that project's Radar configuration.
+- 项目设置与看板共用 Radar 控件。设置默认展示来源，点击反馈可进入项目 Radar 工作页。
 - Provider source tabs filter accounts without conflating Agent executors with model connections. Credentials remain device-owned; device selection scopes all provider requests.
 
 ## 2026-12-02 · Backend contract gap adaptation
@@ -150,13 +150,15 @@ Validation: TypeScript and shared Web/desktop build pass. Web verified project a
 
 ## 2026-12-07 · Token Statistics
 
-User selected the original [blue-violet annual heatmap](proposals/token-statistics/concept-v1.png), not the Token Islands alternative. Shared desktop/Web implementation opens from the top Token metric or the board menu; preserves the board, follows Project scope, and provides year navigation, keyboard-operable day selection, daily table, and per-executor daily contributions. Unknown/partial buckets have a pattern distinct from zero; future days are disabled. The chart alone scrolls in narrow windows and reveals the selected date. Uses existing Base UI menus/tooltips and Quiet Tide materials.
+2026-12-16 采用[统计页主体](proposals/token-statistics/statistics.png)与[新版项目和日期筛选](proposals/token-statistics/filters.png)，保留[原热力图](proposals/token-statistics/concept-v1.png)。桌面侧栏与手机项目页直接进入。看板指标和菜单仍可用。进入时沿用当前项目，时间默认今年。项目和日期只改变本页统计，返回保留看板范围。
 
-Data comes from the new batch `token-activity` query. Each Host replays relevant event histories once; the shared Core federation module selects/deduplicates executors and reduces native results. Snapshot, monitor, connection catalog and activity consumers no longer implement their own device fanout. The paired mobile bridge reads the same multi-device aggregate through its connected Core's read-only workspace endpoints. Demo readings live exclusively in the preview adapter.
+Data comes from the new batch `token-activity` query. Each Host replays relevant event histories once; the shared Core federation module selects/deduplicates executors and reduces native results. Snapshot, monitor, connection catalog and activity consumers no longer implement their own device fanout. The paired mobile bridge reads the same multi-device aggregate through its connected Core's read-only workspace endpoints.
 
 Validation: TypeScript and shared builds; Core regression suite (57 passed, one authenticated agy test intentionally ignored); 19 desktop data/bridge tests including leap-year/DST boundaries, duplicate hosts, unknown counts and remote Project scope. Real Electron with two isolated paired Core processes rendered 3,000 + 5,000 = 8,000 tokens; stopping the second Host rendered 3,000 with Partial and an unavailable device. Empty historical year verified. Web verified year switching, keyboard navigation, daily table, light/dark, 390px narrow layout, error → retry → loading → empty recovery. Screenshots: `workspace/token-statistics-desktop.png`, `workspace/token-statistics-partial-desktop.png`, and `workspace/token-statistics-web.png`.
 
-Token Statistics supports No grouping / Agent / Model using the existing Base UI choice menu. A semantic breakdown table shows yearly and selected-day usage while the calendar retains the total. Execution history determines attribution; unknown labels remain visible. Table scroll regions are keyboard accessible, with sticky headers and row labels.
+概览、Agent、模型通过分段按钮切换。按执行历史汇总所选范围和单日用量，分组不改变趋势总数。详见[统计设计](proposals/token-statistics/design.md)。
+
+2026-12-16 用隔离 Core、Electron 及配对 Chrome 验证项目搜索、快捷与自定义日期、取消、键盘导航、分组、断网重试、Radar 运行与启动策略、推送来源添加与暂停。覆盖浅色与深色、320px 与 390px 移动视口。未连接外部服务授权。
 
 ## 2026-12-07 · 默认 Worktree
 

@@ -80,6 +80,10 @@ impl Db {
                 PRAGMA user_version=10;",
             )?;
         }
+        tx.execute_batch(
+            "CREATE TABLE IF NOT EXISTS card_extension_defaults(
+            singleton INTEGER PRIMARY KEY CHECK(singleton=1), entries TEXT NOT NULL)",
+        )?;
         tx.execute_batch("CREATE TABLE IF NOT EXISTS card_extension_settings(
             project TEXT PRIMARY KEY REFERENCES projects(id) ON DELETE CASCADE, entries TEXT NOT NULL)")?;
         tx.execute_batch("CREATE TABLE IF NOT EXISTS topic_git_base (topic_id TEXT PRIMARY KEY REFERENCES topics(id) ON DELETE CASCADE, oid TEXT NOT NULL)")?;

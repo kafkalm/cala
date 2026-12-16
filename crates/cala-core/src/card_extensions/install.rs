@@ -125,16 +125,18 @@ impl Installer {
         // Removing a folder manually can leave enabled project preferences behind.
         // Never activate a new package just because it reuses an old ID.
         let tx = conn.unchecked_transaction()?;
-        for (project, mut entries) in settings(&tx)? {
+        let prefs = settings(&tx)?;
+        let projects = prefs
+            .projects
+            .into_iter()
+            .map(|(id, rows)| (Some(id), rows));
+        for (project, mut entries) in projects.chain([(None, prefs.global)]) {
             if let Some(setting) = entries
                 .iter_mut()
                 .find(|e| e.id == p.manifest.id && e.enabled)
             {
                 setting.enabled = false;
-                tx.execute(
-                    "UPDATE card_extension_settings SET entries=? WHERE project=?",
-                    rusqlite::params![serde_json::to_string(&entries)?, project],
-                )?;
+                write_settings(&tx, project.as_deref(), &entries)?;
             }
         }
         p.package.publish(&root.join(&p.manifest.id))?;
@@ -273,13 +275,19 @@ mod tests {
         assert!(!root.path().join("card-extensions").exists());
         fs::remove_file(&path)?;
         let conn = rusqlite::Connection::open_in_memory()?;
-        conn.execute_batch("CREATE TABLE card_extension_settings(project TEXT,entries TEXT)")?;
+        conn.execute_batch("CREATE TABLE card_extension_defaults(singleton INTEGER PRIMARY KEY, entries TEXT); CREATE TABLE card_extension_settings(project TEXT PRIMARY KEY,entries TEXT)")?;
         conn.execute(
             "INSERT INTO card_extension_settings VALUES('project',?)",
             [r#"[{"id":"test.budget","enabled":true}]"#],
         )?;
+        conn.execute(
+            "INSERT INTO card_extension_defaults SELECT 1,entries FROM card_extension_settings",
+            [],
+        )?;
         installer.install(root.path(), ticket, &conn)?;
-        assert!(!settings(&conn)?["project"][0].enabled);
+        let prefs = settings(&conn)?;
+        assert!(!prefs.projects["project"][0].enabled);
+        assert!(!prefs.global[0].enabled);
         assert!(installer.install(root.path(), ticket, &conn).is_err());
         assert!(Manifest::read(root.path(), "test.budget").is_ok());
         fs::write(&path, zip_bytes("extension.json"))?;

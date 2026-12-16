@@ -230,7 +230,11 @@
  color:var(--text-secondary);background:transparent;
 }
 .race-choose,.race-warning .race-choose {color:var(--action-fill);background:color-mix(in srgb,var(--action-fill) 10%,transparent)}
-.race-chosen {color:var(--status-green)}
+.race-chosen {
+ color:var(--status-green);background:color-mix(in srgb,currentColor 9%,transparent);
+ box-shadow:inset 0 0 0 1px color-mix(in srgb,currentColor 16%,transparent);
+ border-radius:999px;min-height:28px;gap:6px;font-weight:600;
+}
 button.race-alert {
   --intent:var(--status-amber);
   margin:4px 0;display:flex;width:100%;min-height:var(--row-height);

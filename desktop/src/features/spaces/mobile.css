@@ -724,3 +724,14 @@ button.mobile-card:active {transform:scale(.988)}
   }
 }
 :root[data-tabletop] [data-mobile=true][data-keyboard-open] .session-chat-pane {--bar-bottom:4px}
+.mobile-projects-heading{display:flex;align-items:center;justify-content:space-between;margin-bottom:10px;gap:8px}
+.mobile-projects-heading h1{margin:0}
+.mobile-projects-heading .statistics-nav,.board-context .board-radar{
+ gap:6px;flex:none;min-height:44px;font-size:var(--type-control);font-weight:550;padding:0 10px;
+}
+
+@media(max-width:360px){
+ .cala-mobile-header .board-context{gap:4px}
+ .cala-mobile-header .board-radar{padding:0 6px;gap:4px}
+ .cala-mobile-header{column-gap:4px}
+}
