@@ -263,3 +263,37 @@
 .compose-suggestions[data-compact=true] :is(button,span) {min-height:44px;font-size:14px}
 @keyframes compose-show {from {opacity:0;transform:translateY(4px)}}
 @media(prefers-reduced-motion:reduce){.compose-suggestions,.compose-suggestions [role=status] svg {animation:none}}
+
+/* Side questions share the tools column, but keep their own split and scroll. */
+.session-page[data-parallel=true] .session-work-area {
+  display:grid;grid-template-columns:minmax(300px,var(--chat-split)) 6px minmax(260px,1fr);
+}
+.session-page[data-parallel=true] .session-divider {display:block}
+.session-work-area>.session-chat-pane[hidden] {display:none}
+.side-chat:not([hidden]) {
+  display:flex;flex-direction:column;min-height:0;min-width:0;flex:1;
+  background:color-mix(in srgb,var(--canvas) 46%,transparent);
+}
+.side-chat .session-compose-actions {justify-content:flex-end}
+.side-heading {display:flex;align-items:center;gap:8px;flex:none;height:46px;padding:0 20px;font-size:var(--type-body)}
+.side-heading strong {flex:1;font-weight:600}
+.side-heading button:last-child {margin-right:-8px}
+.side-heading>svg,.side-thinking {color:var(--text-secondary)}
+.side-heading+.session-scroll>.session-transcript {padding-top:8px}
+.side-switch {display:flex;align-items:center;gap:6px;padding:6px 0 6px 8px;border-bottom:1px solid var(--seam)}
+.side-switch>div {flex:1;min-width:0}
+.side-switch [role=tablist] {display:flex;background:var(--selected);border-radius:12px;padding:3px}
+.side-switch [role=tab] {
+  display:flex;align-items:center;justify-content:center;gap:6px;min-width:0;min-height:38px;flex:1;
+  border-radius:9px;color:var(--text-secondary);font-size:var(--type-body);font-weight:500;
+}
+.side-switch [role=tab][aria-selected=true] {
+  color:var(--text-main);background:var(--card);font-weight:600;box-shadow:0 1px 4px var(--frame-shadow);
+}
+.workspace-app[data-theme=dark] .side-switch [role=tab][aria-selected=true] {
+  background:color-mix(in srgb,var(--text-main) 17%,var(--card));
+}
+.side-switch .session-back {width:44px;height:44px}
+@media(prefers-reduced-motion:no-preference){
+  .side-switch [role=tab] {transition:color .16s,background-color .16s,box-shadow .16s}
+}

@@ -19,6 +19,17 @@ test('Pi component actions keep the selected host and package', async () => {
   assert.deepEqual(calls.map(call=>JSON.parse(call.body)),[{component:'openma-pi-acp'},{component:'pi'}]);
 });
 
+test('side questions and stop use an independent request on the session executor',async()=>{
+  const {run,calls}=bridge();
+  const key={hostId:'mini',id:'task',request:'question'};
+  const input={prompt:'why?',history:[['one','two']]};
+  await run('sideAsk',{...key,...input});
+  await run('sideStatus',key);
+  await run('sideStop',key);
+  assert.ok(calls.every(c=>c.url.endsWith('/v1/hosts/mini/tasks/task/session/side/question')));
+  assert.deepEqual(calls.map(c=>c.method),['POST','GET','DELETE']);
+  assert.deepEqual(JSON.parse(calls[0].body),input);
+});
 test('file edits and HEAD use the same executor and literal path',async()=>{
   const {run,calls}=bridge();
   const file={hostId:'mini',id:'test',path:'docs/a #1.md'};

@@ -196,6 +196,14 @@ impl Repository<'_> {
         let Some(before) = switch else {
             return Ok(None);
         };
+        Self::context_before(&c, id, before).map(Some)
+    }
+
+    pub(crate) fn side_context(&self, id: &str) -> Result<Vec<Value>> {
+        Self::context_before(&self.0.lock().unwrap(), id, i64::MAX)
+    }
+
+    fn context_before(c: &Connection, id: &str, before: i64) -> Result<Vec<Value>> {
         let goal: String =
             c.query_row("SELECT prompt FROM tasks WHERE id=?", [id], |r| r.get(0))?;
         let mut q = c.prepare(&format!("{HISTORY} AND id<?2 ORDER BY id DESC"))?;
@@ -232,7 +240,7 @@ impl Repository<'_> {
         }
         selected.push(json!({"role":"user","text":goal_excerpt}));
         selected.reverse();
-        Ok(Some(selected))
+        Ok(selected)
     }
     pub fn history(&self, id: &str, after: i64, limit: usize) -> Result<Value> {
         let c = self.0.lock().unwrap();

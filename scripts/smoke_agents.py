@@ -233,6 +233,14 @@ with tempfile.TemporaryDirectory(prefix='cala-test-') as tmp:
             assert 'task_id' in request(children_api+'/rework',{'request_id':'missing','instructions':'Revise'},status=422)
             assert 'task_id' in request(children_api, revision,status=422)
             lead=request('/v1/tasks/'+state['commander_task_id'])
+            side='/v1/tasks/'+lead['id']+'/session/side/24592438-e7b6-4f03-b2ab-a18c44aaf99e'
+            request(side,{'prompt':'explain','history':[]})
+            for _ in range(80):
+                side_reply=request(side)
+                if not side_reply.get('running'): break
+                time.sleep(.02)
+            assert side_reply=={'text':'Side: explain'},(provider,side_reply)
+            request(side,method='DELETE')
             tree=Path(worker_task['worktree'])
             assert tree == Path(lead['worktree']) and tree not in trees
             assert worker_task['session']['id']!=lead['session']['id']

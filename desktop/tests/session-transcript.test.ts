@@ -3,6 +3,14 @@ import assert from 'node:assert/strict';
 import {approvalActions,responseReceipt,transcript,type SessionEvent} from '../src/features/session/transcript.ts';
 const task={id:'task',topic_id:'topic',title:'Fix login',prompt:'Fix login',status:'running',session:{agent:'codex'}};
 const events=(frames:any[]):SessionEvent[]=>frames.map((payload,id)=>({id,task_id:'task',kind:'agent.frame',payload}));
+test('user messages retain their individual Core send times and original Markdown',()=>{
+ const times=['2026-12-16T13:07:00.230Z','2026-12-16T13:08:20.401Z'];
+ const prompt='**Fix**\n\n`login`';
+ const rows=transcript(['started','message.steered'].map((kind,id)=>({id,task_id:task.id,kind,payload:{prompt},created_at:times[id]})),task);
+ assert.deepEqual(rows.map(row=>row.sentAt),times);
+ assert.deepEqual(rows.map(row=>row.text),[prompt,prompt]);
+ assert.equal(transcript([],task)[0].sentAt,undefined);
+});
 test('only trailing Core attachment references become filenames in user messages',()=>{
  const first='/Cala data/attachments/'+'a'.repeat(64)+'/简报 [1].txt';
  const second='D:\\data\\attachments\\'+'b'.repeat(64)+'\\final #2.pdf';

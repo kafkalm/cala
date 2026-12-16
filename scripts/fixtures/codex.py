@@ -100,6 +100,7 @@ for line in sys.stdin:
         servers=params.get('config',{}).get('mcp_servers',{})
         assert set(servers) <= {'cala'}
         server=servers.get('cala')
+        standalone = not server and params.get('ephemeral') and params['sandbox']=='read-only'
         model = params.get('model')
         thread = params.get('threadId', str(uuid.uuid4()))
         respond(req, {'thread': {'id': thread, 'turns':[]}, 'model':model, 'reasoningEffort':'xhigh', 'approvalPolicy':params['approvalPolicy'],
@@ -137,6 +138,21 @@ for line in sys.stdin:
             assert '"decision":"decline"' in prompt and '"decision":"accept"' in prompt
         if prompt.startswith('Cala host restarted.') and 'Original turn request:\nquestion' in prompt:
             assert 'Human response to item/tool/requestUserInput' in prompt and 'Blue' in prompt
+        if prompt.startswith('Answer only the side question'):
+            assert standalone
+            data = json.loads(prompt.split('\n\n', 1)[1])
+            assert data['main'][0]['role'] == 'user'
+            if data['question'] == 'hold':
+                continue
+            if data['question'] == 'fail':
+                complete(turn, 'failed')
+            elif data['question'] == 'recall':
+                assert data['main'][0]['text'] == 'hello'
+                assert data['main'][-1]['text'] == 'hold'
+                complete(turn, text=data['side'][-1][1])
+            else:
+                complete(turn, text='Side: '+data['question'])
+            continue
         if prompt.startswith('Triage product feedback'):
             assert not server
             complete(turn,text=radar_decision(prompt,model,'codex'))

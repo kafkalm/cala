@@ -1,4 +1,25 @@
 /* Rich session content shares the workspace's material and status palette. */
+.chat-user {position:relative;margin-bottom:6px;outline:none}
+.message-actions {
+  position:absolute;top:100%;right:0;height:28px;display:flex;align-items:center;gap:4px;
+  white-space:nowrap;font-size:var(--type-control);font-variant-numeric:tabular-nums;
+  color:var(--text-secondary);opacity:0;pointer-events:none;user-select:none;-webkit-user-select:none;
+}
+.message-actions button {display:grid;place-items:center;width:28px;height:100%;border-radius:8px}
+.message-actions button:is(:hover,:focus-visible) {background:var(--selected);color:var(--text-main)}
+.chat-user:hover .message-actions,.message-actions:has(:focus-visible),.message-actions:not([data-state=copy]) {opacity:1;pointer-events:auto}
+.message-actions[data-state=copied] button {color:var(--status-green)}
+.message-actions [role=alert] {color:var(--status-amber)}
+@media (hover:none), (pointer:coarse) {
+  .chat-user {margin-bottom:32px}
+  .message-actions {height:44px;gap:0}
+  .message-actions button {width:44px}
+  .chat-user:focus-within .message-actions {opacity:1;pointer-events:auto}
+}
+@media (prefers-reduced-motion:no-preference) {
+  .message-actions {transition:opacity 120ms ease}
+  .message-actions[data-state=copied] svg {animation:copy-state .18s var(--qt-ease)}
+}
 .chat-markdown {width:100%;max-width:none;margin:0;font-size:var(--type-body);line-height:var(--leading-body)}
 .chat-markdown>:first-child {margin-top:0}.chat-markdown>:last-child {margin-bottom:0}
 .chat-markdown h1 {font-size:18px;margin:16px 0 10px}.chat-markdown h2 {font-size:15px;margin:16px 0 8px;border:0;padding:0}

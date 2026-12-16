@@ -8,6 +8,8 @@ import {mobileClient,mobileDeviceToken,mobileHostPage,nativeMobile} from '../../
 import {readTaskEvents,cachedTaskEvents} from './eventCache';
 import {Menu} from '@base-ui/react/menu';
 import {Tooltip} from '@base-ui/react/tooltip';
+import {ChatSwitch,SideChat,useSideChat} from './SideChat';
+import {sideQuestion} from './completion';
 import {ComposerInput} from './ComposerInput';
 import {ContextWindow} from './ContextWindow';
 import {VoiceInput} from './VoiceInput';
@@ -18,7 +20,7 @@ import {useAgentAccess} from '../topics/AgentPicker';
 import {SessionConfiguration,type ConfigChange} from './SessionConfiguration';
 import {SessionRequest,type SessionRequestData} from './SessionRequest';
 import React,{useCallback,useEffect,useLayoutEffect,useMemo,useRef,useState} from 'react';
-import {ChevronLeft,Ellipsis,Folder,Plus,FileText,X,PanelRight,PanelRightClose,ListPlus,CornerUpRight,ArrowUp,ChevronDown,Square,Terminal,Maximize2,Minimize2,LoaderCircle} from 'lucide-react';
+import {GitBranch,MessageSquare,ChevronLeft,Ellipsis,Folder,Plus,FileText,X,PanelRight,PanelRightClose,ListPlus,CornerUpRight,ArrowUp,ChevronDown,Square,Terminal,Maximize2,Minimize2,LoaderCircle} from 'lucide-react';
 import type {Appearance} from '../../useAppearance';
 import {SessionReceipt,SessionTranscript,type FileContent} from './SessionContent';
 import type {FilePatch,SessionArtifact} from './transcript';
@@ -76,6 +78,12 @@ export function SessionPage({visible,raceAction,sources,navigation,compact,cache
   const context=entry==null&&topic.title===taskName?project:topic.title;
   const [expanded,setExpanded]=useState(false);
   const [toolsOpen,setToolsOpen]=useState(false);
+  const chat=useSideChat(api,task.id);
+  const [side,setSide]=useState<'closed'|'main'|'side'>('closed');
+  const [narrow,setNarrow]=useState(false);
+  const switches=side!=='closed'&&(compact||narrow)&&!toolsOpen;
+  const showingSide=side==='side'&&!toolsOpen;
+  const parallel=showingSide&&!switches&&expanded;
   const attachmentInput=useRef<HTMLInputElement>(null);
   const deliveryName='delivery.'+(hostId?JSON.stringify([hostId,task.id]):task.id);
   const deliveryKey=scopedKey(deliveryName);
@@ -150,7 +158,9 @@ export function SessionPage({visible,raceAction,sources,navigation,compact,cache
     }catch(e){if(request===openRequest.current)onError(workspaceError(e))}
   }
   const contentProps={open:openArtifact,loadFile};
-  const [split,setSplit]=useState(compact?58:34),[dragging,setDragging]=useState(false);
+  const [toolSplit,setToolSplit]=useState(compact?58:34),[sideSplit,setSideSplit]=useState(56);
+  const [dragging,setDragging]=useState(false);
+  const split=parallel?sideSplit:toolSplit,setSplit=parallel?setSideSplit:setToolSplit;
   const splitArea=useRef<HTMLDivElement>(null);
   const dragStart=useRef({x:0,split:42});
   const resize=(value:number)=>setSplit(Math.min(65,Math.max(30,value)));
@@ -184,6 +194,15 @@ export function SessionPage({visible,raceAction,sources,navigation,compact,cache
   const draft=drafts[draftKey] ?? localStorage.getItem(draftKey) ?? '';
   function setDraft(value:string){setDrafts(old=>({...old,[draftKey]:value}));try{if(value)localStorage.setItem(draftKey,value);else localStorage.removeItem(draftKey)}catch{setError(uiText('draftSaveFailed'))}}
   const page=useRef<HTMLElement>(null),scroller=useRef<HTMLDivElement>(null),stick=useRef(true),composer=useRef<HTMLTextAreaElement>(null);
+  useLayoutEffect(()=>{
+    const node=page.current;
+    if(!node||compact||side==='closed')return;
+    const measure=()=>setNarrow(node.clientWidth<720);
+    measure();
+    const observer=new ResizeObserver(measure);
+    observer.observe(node);
+    return ()=>observer.disconnect();
+  },[compact,side==='closed']);
   const lastSendClick=useRef(-Infinity);
   const [hasEarlier,setHasEarlier]=useState(false);
   const detail=useRef<(id:number)=>Promise<void>>(async()=>{});
@@ -236,14 +255,15 @@ export function SessionPage({visible,raceAction,sources,navigation,compact,cache
     const saved=resizeReading.current;
     resizeReading.current=undefined;
     if(saved&&scroller.current)restorePosition(scroller.current,saved);
-  },[expanded,toolsOpen]);
+  },[expanded,toolsOpen,side]);
   const inactive=task.race_state==='inactive';
   const running=task && ['running','waiting_for_approval','needs_input'].includes(task.status);
   const activeAgent=task.session.agent;
   const action=running?(sendMode==='queue'||!canSteer?'queue':'steer'):'reply';
   const hasMessage=!!draft.trim();
   const showStop=pending==='stop'||(running&&!hasMessage&&pending!=='send');
-  const actionLabel=showStop?t('chatStop'):action==='steer'?uiText('steerAction'):action==='queue'?uiText('queue'):t('chatSend');
+  const question=sideQuestion(draft);
+  const actionLabel=question!==undefined?uiText('sideChat'):showStop?t('chatStop'):action==='steer'?uiText('steerAction'):action==='queue'?uiText('queue'):t('chatSend');
   useLayoutEffect(()=>{
     if(!visible)return;
     page.current?.focus({preventScroll:true});
@@ -294,9 +314,27 @@ export function SessionPage({visible,raceAction,sources,navigation,compact,cache
     if(node&&stick.current&&!hasLater&&(!position||restored.current))node.scrollTop=node.scrollHeight;
   },[events,requests,hasLater,position,appearance.chatFontSize]);
 
-  const canSend=!busy&&!savingConfig&&verified&&!unconfirmed&&!missingAttachments&&hasMessage&&(!running||canSteer!==undefined)&&task.status!=='queued';
+  const canSend=!busy&&!savingConfig&&verified&&hasMessage&&task.status!=='queued'&&
+    (question!==undefined?(!question||!chat.pending):!unconfirmed&&!missingAttachments&&(!running||canSteer!==undefined));
+  function showSide(){
+    resizeSession(()=>{setExpanded(true);setToolsOpen(false);setSide('side')});
+  }
+  function startSide(prompt=''){
+    if(!canSend)return;
+    if(attachments.length){setError(uiText('sideAttachments'));return}
+    setError('');setDraft('');showSide();
+    if(prompt)void chat.ask(prompt,true);
+  }
+  function returnToMain(clear=false){
+    if(clear)chat.clear();
+    resizeSession(()=>{
+      setSide(clear?'closed':'main');
+      if(!compact)requestAnimationFrame(()=>composer.current?.focus({preventScroll:true}));
+    });
+  }
   function send(){
     if(!canSend)return;
+    if(question!==undefined){startSide(question);return}
     setError('');
     if(!compact)composer.current?.focus({preventScroll:true});
     // Render the receipt immediately, but wait for Core's current turn before
@@ -410,7 +448,7 @@ export function SessionPage({visible,raceAction,sources,navigation,compact,cache
     const answer=compact?null:target.querySelector<HTMLInputElement>('input:not(:disabled)');
     (answer||target).focus({preventScroll:true});
   },[attentionVisit,attentionRequest,requestRows,events,compact,task.status]);
-  function leave(){if(compact&&toolsOpen){setToolsOpen(false);return}close()}
+  function leave(){if(compact&&toolsOpen){setToolsOpen(false);return}if(showingSide){returnToMain();return}close()}
   const predictionTurn=useMemo(()=>{
     if(!visible||hasLater||activeAgent!=='codex'||task.status!=='completed'||task.race_state||task.orchestration_id)return;
     for(let i=events.length-1;i>=0;i--){
@@ -431,7 +469,7 @@ export function SessionPage({visible,raceAction,sources,navigation,compact,cache
   const runLabel=task.status==='queued'?t('spaceRun'):
     !inactive&&task.status==='interrupted'?uiText('resume'):
     !inactive&&task.status==='failed'&&!task.session.native_session_id?uiText('retry'):undefined;
-  return <section style={{display:visible?undefined:'none','--chat-size':appearance.chatFontSize+'px'} as React.CSSProperties} ref={page} tabIndex={-1} className="session-page" data-expanded={expanded} data-tools-open={toolsOpen} data-compact={compact} aria-label={t('chatSession')} onKeyDown={e=>{if(e.key==='Escape' && !e.defaultPrevented && !(e.target as Element).closest('.base-popup') && !document.querySelector('[popover]:popover-open')&&!document.querySelector('dialog[open]')&&!document.querySelector('.base-dialog,.base-popup[data-open]')){e.stopPropagation();void leave()}}}>
+  return <section style={{display:visible?undefined:'none','--chat-size':appearance.chatFontSize+'px'} as React.CSSProperties} ref={page} tabIndex={-1} className="session-page" data-expanded={expanded} data-tools-open={toolsOpen} data-parallel={parallel} data-compact={compact} aria-label={t('chatSession')} onKeyDown={e=>{if(e.key==='Escape' && !e.defaultPrevented && !(e.target as Element).closest('.base-popup') && !document.querySelector('[popover]:popover-open')&&!document.querySelector('dialog[open]')&&!document.querySelector('.base-dialog,.base-popup[data-open]')){e.stopPropagation();void leave()}}}>
     <header className="session-header">
       {compact?<div className="mobile-session-heading">
         {navigation}
@@ -450,19 +488,22 @@ export function SessionPage({visible,raceAction,sources,navigation,compact,cache
         <div className="mobile-session-context"><Folder size={15}/><span title={context}>{context}</span></div>
         {sessionMeta}
       </div>:<><div className="session-toolbar">
-        <button className="session-back" aria-label={t('chatClose')} title={t('chatClose')} onClick={()=>void leave()}><X size={16}/></button>
+        <button className="session-back" aria-label={t('chatClose')} title={t('chatClose')} onClick={close}><X size={16}/></button>
         <span className="session-context" title={context}>{context}</span>
         <div className="session-view-actions">
           {expanded&&sessionMeta}
+          {side!=='closed'&&!showingSide&&!switches&&<button className="session-back" aria-label={uiText('sideChat')} title={uiText('sideChat')} onClick={showSide}><GitBranch size={16}/></button>}
           {!mobileClient&&<button type="button" className="session-back terminal-toggle" title={uiText('terminal')+' (Ctrl+`)'} aria-label={uiText('terminal')} aria-keyshortcuts="Control+`" aria-pressed={expanded&&toolsOpen&&terminalActive} onClick={showTerminal}><Terminal size={16}/></button>}
           {expanded&&<button className="session-back" aria-label={toolsOpen&&expanded?uiText('hideTools'):uiText('showTools')} title={toolsOpen&&expanded?uiText('hideTools'):uiText('showTools')} aria-pressed={toolsOpen&&expanded} onClick={()=>resizeSession(()=>setToolsOpen(value=>!value))}>{toolsOpen&&expanded?<PanelRightClose size={16}/>:<PanelRight size={16}/>}</button>}
-        <button className="session-expand session-back" aria-label={t(expanded?'chatCollapse':'chatExpand')} title={t(expanded?'chatCollapse':'chatExpand')} onClick={()=>resizeSession(()=>setExpanded(value=>!value))}>{expanded?<Minimize2 size={16}/>:<Maximize2 size={16}/>}</button></div>
+        <button className="session-expand session-back" aria-label={t(expanded?'chatCollapse':'chatExpand')} title={t(expanded?'chatCollapse':'chatExpand')} onClick={()=>resizeSession(()=>{if(expanded&&side==='side')setSide('main');setExpanded(value=>!value)})}>{expanded?<Minimize2 size={16}/>:<Maximize2 size={16}/>}</button></div>
       </div>
       <h1 className="session-topic-title">{heading}</h1>
       {!expanded&&sessionMeta}</>}
       {!snapshotOnly&&sources}{delegations}
     </header>
-    <div ref={splitArea} className="session-work-area" data-dragging={dragging} style={{'--chat-split':split+'%'} as React.CSSProperties}><div className="session-chat-pane">
+    {switches&&<ChatSwitch side={showingSide} select={value=>setSide(value?'side':'main')} close={()=>returnToMain(true)}/>}
+    <div ref={splitArea} className="session-work-area" data-dragging={dragging} style={{'--chat-split':split+'%'} as React.CSSProperties}><div className="session-chat-pane" hidden={switches&&showingSide}>
+    {parallel&&<header className="side-heading"><MessageSquare size={16}/><strong>{uiText('mainChat')}</strong></header>}
 
     <div ref={scroller} tabIndex={-1} className="session-scroll" onTouchMove={()=>{restored.current=true}} onWheel={()=>{restored.current=true}} onScroll={e=>{const el=e.currentTarget;if(el.clientWidth!==dimensions.current.width||el.clientHeight!==dimensions.current.height)return;if(el.scrollTop<120)void earlier.current().catch(e=>setError(workspaceError(e)));stick.current=el.scrollHeight-el.scrollTop-el.clientHeight<=2&&!hasLater;
       historyStart.current=stick.current?undefined:el.querySelector<HTMLElement>('.session-entry-anchor')?.dataset.readingId;
@@ -511,7 +552,7 @@ export function SessionPage({visible,raceAction,sources,navigation,compact,cache
           }}><X size={13}/></button>
         </div>)}</div>}
       <ComposerInput key={draftKey+':'+activeAgent} composer={composer} api={api} agent={activeAgent} taskId={task.id}
-        draft={draft} setDraft={setDraft} send={()=>void send()} compact={compact} disabled={task.status==='queued'}
+        draft={draft} setDraft={setDraft} send={()=>void send()} openSide={()=>startSide()} compact={compact} disabled={task.status==='queued'}
         label={t('chatMessage')} paste={event=>{if(!busy)pasteImages(event,attach)}} turn={predictionTurn}/>
       <div className="session-compose-actions">
         <button type="button" className="session-attach" disabled={busy||(!missingAttachments&&attachments.length>=8)} aria-label={uiText('attachFiles')} title={uiText('attachFiles')} onClick={()=>attachmentInput.current?.click()}><Plus size={22}/></button>
@@ -537,11 +578,13 @@ export function SessionPage({visible,raceAction,sources,navigation,compact,cache
       </div>
     </form></div>}
     </div>
-    <div className="session-divider" role="separator" aria-orientation="vertical" aria-label={t('toolsResize')} aria-valuemin={30} aria-valuemax={65} aria-valuenow={split} tabIndex={expanded&&toolsOpen?0:-1}
+    <div className="session-divider" role="separator" aria-orientation="vertical" aria-label={t('toolsResize')} aria-valuemin={30} aria-valuemax={65} aria-valuenow={split} tabIndex={parallel||expanded&&toolsOpen?0:-1}
       onPointerDown={e=>{if(e.button!==0)return;dragStart.current={x:e.clientX,split};e.currentTarget.setPointerCapture(e.pointerId);setDragging(true)}}
       onPointerMove={e=>{if(e.currentTarget.hasPointerCapture(e.pointerId)&&splitArea.current)resize(dragStart.current.split+(e.clientX-dragStart.current.x)/splitArea.current.clientWidth*100)}}
       onPointerUp={e=>{if(e.currentTarget.hasPointerCapture(e.pointerId))e.currentTarget.releasePointerCapture(e.pointerId)}} onLostPointerCapture={()=>setDragging(false)}
-      onDoubleClick={()=>resize(compact?58:34)} onKeyDown={e=>{if(e.key==='ArrowLeft'||e.key==='ArrowRight'){e.preventDefault();resize(split+(e.key==='ArrowRight'?2:-2))}else if(e.key==='Home'||e.key==='End'){e.preventDefault();resize(e.key==='Home'?30:65)}}}/>
+      onDoubleClick={()=>resize(parallel?56:compact?58:34)} onKeyDown={e=>{if(e.key==='ArrowLeft'||e.key==='ArrowRight'){e.preventDefault();resize(split+(e.key==='ArrowRight'?2:-2))}else if(e.key==='Home'||e.key==='End'){e.preventDefault();resize(e.key==='Home'?30:65)}}}/>
+    {side!=='closed'&&<SideChat chat={chat} agent={activeAgent} visible={visible&&showingSide} parallel={parallel}
+      collapse={()=>returnToMain()} close={()=>returnToMain(true)} {...contentProps}/>}
     <SessionTools rootCache={fileRoot} terminalRequest={terminalRequest} onTerminalActive={setTerminalActive} api={api} taskId={task.id} artifact={artifact} contentProps={contentProps} appearance={appearance} onEmpty={()=>resizeSession(()=>{setToolsOpen(false);requestAnimationFrame(()=>scroller.current?.focus({preventScroll:true}))})}
       visible={visible&&expanded&&toolsOpen} changeVersion={task.status+':'+latestDiff} compact={compact} onAnnotate={inactive?undefined:feedback=>{
         setDraft([draft,feedback].filter(Boolean).join('\n\n'));

@@ -148,6 +148,24 @@ with tempfile.TemporaryDirectory(prefix='cala-test-') as tmp:
         request('/v1/tasks/'+t+'/run', {}, status=409)
         request('/v1/tasks/'+t+'/reply', {'prompt':'hold'})
         turn_id=active(t)
+        side='/v1/tasks/'+t+'/session/side/780f0822-ec3a-43ec-9ba3-fbc13d06cc68'
+        def ask_side(prompt,history):
+            assert request(side,{'prompt':prompt,'history':history})=={'accepted':True}
+            for _ in range(60):
+                result=request(side)
+                if not result.get('running'):
+                    request(side,method='DELETE')
+                    return result
+                time.sleep(.01)
+            raise AssertionError('Side chat did not finish')
+        assert ask_side('explain',[])=={'text':'Side: explain'}
+        assert ask_side('recall',[['explain','Side: explain']])=={'text':'Side: explain'}
+        assert 'error' in ask_side('fail',[])
+        request(side,{'prompt':'hold','history':[]})
+        request(side,method='DELETE')
+        request(side,status=404)
+        assert active(t)==turn_id
+        assert 'Side: explain' not in json.dumps(request('/v1/events?task_id='+t))
         request('/v1/tasks/'+t+'/steer', {'prompt':'wrong','expected_turn_id':'old'}, status=409)
         request('/v1/tasks/'+t+'/steer', {'prompt':'new direction','expected_turn_id':turn_id})
         assert wait(t)['session']==identity

@@ -1,6 +1,16 @@
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
-import {tokenAt,continuation,insertChoice,skillChoices} from '../src/features/session/completion.ts';
+import {tokenAt,continuation,insertChoice,skillChoices,sideChoice,sideQuestion} from '../src/features/session/completion.ts';
+
+test('side only intercepts a leading command, independently of the agent skill syntax',()=>{
+  assert.equal(sideQuestion('/side'),'');
+  assert.equal(sideQuestion(' /side  为什么？\n再举个例子 '),'为什么？\n再举个例子');
+  for(const text of ['/sider','/side/test','/side.md','mention /side','$side']) {
+    assert.equal(sideQuestion(text),undefined);
+    assert.equal(sideChoice(tokenAt(text,text.length),'Side chat'),undefined);
+  }
+  for(const text of ['/','/si','/side'])assert.equal(sideChoice(tokenAt(text,text.length),'Side chat')?.insert,'/side');
+});
 
 test('recognize a token at the caret without capturing email, URLs or path separators',()=>{
   for(const value of ['https://example.org/docs','a@b','src/lib','a$b','@foo bar','你好，普通文本'])

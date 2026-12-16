@@ -111,6 +111,7 @@ pub(super) const ADAPTER: Adapter = Adapter {
                 "--tools".into(),
                 String::new(),
                 "--strict-mcp-config".into(),
+                "--no-session-persistence".into(),
             ]);
         }
         Ok(args)
