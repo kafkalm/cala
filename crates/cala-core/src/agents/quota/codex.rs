@@ -16,7 +16,7 @@ pub(crate) async fn codex_quota(app: &App, account: &str) -> Result<Value> {
         app.data.to_str().context("Invalid data path")?,
         &args,
         &env,
-        Protocol::Codex,
+        crate::agents::AgentKind::Codex,
     )?;
     rpc.request(
         "initialize",

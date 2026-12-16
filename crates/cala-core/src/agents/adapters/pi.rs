@@ -54,10 +54,49 @@ fn pi_executable(adapter: Option<&Path>) -> Option<PathBuf> {
             executable(&bin).then_some(bin)
         });
     }
-    locate("pi").or_else(|| {
-        let sibling = adapter?.parent()?.join("pi");
-        executable(&sibling).then_some(sibling)
-    })
+    locate("pi")
+        .or_else(|| {
+            let sibling = adapter?.parent()?.join("pi");
+            executable(&sibling).then_some(sibling)
+        })
+        .or_else(|| install::nvm_executable("pi"))
+}
+
+impl AgentKind {
+    pub(crate) fn executables_installed(self) -> bool {
+        let Some(path) = locate(&self.binary()) else {
+            return false;
+        };
+        self != Self::Pi || pi_executable(Some(&path)).is_some()
+    }
+
+    pub(in crate::agents) fn configure_pi(
+        self,
+        command: &mut tokio::process::Command,
+        binary: &Path,
+    ) {
+        if self != Self::Pi {
+            return;
+        }
+        install::node_path(command, binary);
+        if let Some(pi) = pi_executable(Some(binary)) {
+            install::node_path(command, &pi);
+            // A separately installed adapter can resolve a different SDK from its own prefix.
+            if std::env::var_os("PI_ACP_PI_PACKAGE_DIR").is_none()
+                && !command
+                    .as_std()
+                    .get_envs()
+                    .any(|(k, _)| k == "PI_ACP_PI_PACKAGE_DIR")
+            {
+                if let Some(prefix) = npm_prefix(&pi, "@earendil-works/pi-coding-agent") {
+                    command.env(
+                        "PI_ACP_PI_PACKAGE_DIR",
+                        prefix.join("lib/node_modules/@earendil-works/pi-coding-agent"),
+                    );
+                }
+            }
+        }
+    }
 }
 
 fn pi_components(pi: Option<&str>, adapter: Option<&Path>, version: Option<&str>) -> Value {

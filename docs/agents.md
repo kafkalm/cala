@@ -95,6 +95,8 @@ npm install -g @earendil-works/pi-coding-agent@1.5.2 @openma/pi-acp@0.1.9
 
 Select Pi's default connection to use credentials configured through Pi itself. Cala launches `openma-pi-acp` (override with `CALA_PI_BIN`). It shares Pi's native settings and sessions. Pi exposes only `full_access`: the adapter does not impose native-tool approval gates. Extension permission requests can still be answered through ACP.
 
+Core checks `PI_ACP_PI_PACKAGE_DIR` first when set. Otherwise it looks for Pi on PATH, in `~/.local/bin`, beside the adapter, then in `$NVM_DIR/versions/node/*/bin` (by default `~/.nvm/versions/node/*/bin`). The adapter also supports this NVM fallback. Core prefers the configured default Node version, then the newest installation containing the requested command. An npm update uses the detected package's own prefix. Updates start when the user selects Update.
+
 DeepSeek Harness uses its official [ACP profile](https://github.com/deepseek-ai/deepseek-harness/tree/master/packages/acp/acp): install `@deepseek-ai/dsh@0.2.2-rc.5`, configure credentials in DSH, then Cala launches `dsh --profile acp` (override with `CALA_DSH_BIN`). Cala exposes `ask_for_approval` and forwards DSH's permission requests; it does not change DSH profile policy or advertise a bypass mode it cannot set.
 
 Both adapters receive the same task-scoped Cala MCP tools, including commander delegation. Models and thinking levels come from ACP configuration options (including provider-grouped model lists). Completion is the outstanding ACP `session/prompt` response, not a streamed message or a tool completion. Native session IDs are retained for resume; errors and cancellation remain distinct from success.

@@ -16,7 +16,28 @@ p=bindir/'opencode';p.write_text('#!/bin/sh\\necho fixture-1.0\\n');p.chmod(0o75
     with socket.socket() as s:s.bind(('127.0.0.1',0));port=s.getsockname()[1]
     token='isolated-settings-test-token-00000000';base=f'http://127.0.0.1:{port}'
     env={**os.environ,'CALA_DATA_DIR':str(data),'CALA_TOKEN':token,'CALA_LISTEN':f'127.0.0.1:{port}','PATH':str(bins)+':/usr/bin:/bin'}
-    for kind in ['CODEX','CLAUDE','PI','DSH','AGY']:env[f'CALA_{kind}_BIN']=str(bins/'missing')
+    # No node or Pi in the host PATH. Only the npm shim in Pi's prefix may handle the update.
+    env.update(HOME=tmp, NVM_DIR=str(root/'nvm home'))
+    for key in ['PI_ACP_PI_PACKAGE_DIR','CALA_PI_BIN']:env.pop(key,None)
+    prefix=Path(env['NVM_DIR'])/'versions/node/v24.2.0'
+    sdk=prefix/'lib/node_modules/@earendil-works/pi-coding-agent'
+    sdk.mkdir(parents=True);(prefix/'bin').mkdir()
+    (prefix/'bin/node').symlink_to('/bin/sh')
+    (sdk/'cli.js').write_text('#!/usr/bin/env node\necho 1.10.0\n')
+    (sdk/'cli.js').chmod(0o755)
+    (prefix/'bin/pi').symlink_to(sdk/'cli.js')
+    updater=prefix/'bin/npm'
+    updater.write_text('''#!/usr/bin/env node
+set -e
+test "$npm_config_prefix/bin/npm" = "$0"
+test "$*" = "install -g @earendil-works/pi-coding-agent@^1"
+echo "NVM prefix verified"
+''')
+    updater.chmod(0o755)
+    adapter=bins/'openma-pi-acp'
+    adapter.write_text('#!/bin/sh\nexit 0\n');adapter.chmod(0o755)
+    (bins/'package.json').write_text(json.dumps({'name':'@openma/pi-acp','version':'0.1.9'}))
+    for kind in ['CODEX','CLAUDE','DSH','AGY']:env[f'CALA_{kind}_BIN']=str(bins/'missing')
     env.pop('CALA_OPENCODE_BIN',None)
     def req(path,body=None,method=None,status=200):
         q=urllib.request.Request(base+path,data=json.dumps(body).encode() if body is not None else None,method=method,headers={'Authorization':'Bearer '+token,'Content-Type':'application/json'})
@@ -35,6 +56,16 @@ p=bindir/'opencode';p.write_text('#!/bin/sh\\necho fixture-1.0\\n');p.chmod(0o75
         assert native=={'native-agy','native-pi','native-opencode','native-dsh'},native
         assert {id for id,row in by_id.items() if row['native_quota']}=={'agy','opencode'}
         assert by_id['pi']['api_sources']==[]
+        assert by_id['pi']['installed'] and by_id['pi']['version']=='1.10.0',by_id['pi']
+        assert by_id['pi']['components']['openma-pi-acp']['version']=='0.1.9'
+        assert req('/v1/agents/pi/update',{'component':'pi'})['status']=='running'
+        for _ in range(40):
+            row=next(a for a in req('/v1/agents/installations')['agents'] if a['id']=='pi')
+            if row['operation']['status']!='running':break
+            time.sleep(.1)
+        assert row['operation']['status']=='complete',row
+        assert 'NVM prefix verified' in req('/v1/agents/pi/install/log')['log']
+        print('PASS: Pi detection and component update with NVM missing from PATH')
         assert set(by_id['claude']['api_sources'])=={'anthropic','openrouter'}
         assert set(by_id['codex']['api_sources'])=={'openai','openrouter'}
         start=time.time();assert req('/v1/agents/opencode/install',{})['status']=='running';assert time.time()-start<2

@@ -13,9 +13,8 @@ pub(super) async fn list(
 ) -> ApiResult {
     // Race defaults only need a second CLI. Avoid launching every CLI to read its version.
     if options.executables_only {
-        let agents = AgentKind::ALL.map(
-            |kind| json!({"id":kind.name(),"installed":install::locate(&kind.binary()).is_some()}),
-        );
+        let agents = AgentKind::ALL
+            .map(|kind| json!({"id":kind.name(),"installed":kind.executables_installed()}));
         return Ok(Json(json!({"agents":agents})));
     }
     let mut rows = futures_util::future::try_join_all(

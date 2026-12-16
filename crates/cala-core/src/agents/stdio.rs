@@ -38,8 +38,9 @@ impl Rpc {
         workdir: &str,
         args: &[String],
         env: &[(String, String)],
-        protocol: Protocol,
+        kind: super::AgentKind,
     ) -> Result<Self> {
+        let protocol = kind.protocol();
         let mut command = Command::new(binary);
         command
             .args(args)
@@ -49,6 +50,7 @@ impl Rpc {
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())
             .kill_on_drop(true);
+        kind.configure_pi(&mut command, binary.as_ref());
         #[cfg(unix)]
         command.process_group(0);
         let mut child = command.spawn().context("Could not start Agent process")?;

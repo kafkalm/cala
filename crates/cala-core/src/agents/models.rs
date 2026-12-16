@@ -34,7 +34,7 @@ pub(crate) async fn list_with_env(
         dir.to_str().context("Invalid data path")?,
         &args,
         env,
-        protocol,
+        provider,
     )?;
     let mut models = Vec::new();
     if protocol == Protocol::Codex {
