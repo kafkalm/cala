@@ -2783,10 +2783,13 @@ button.session-context-meter:hover,button.session-context-meter[data-popup-open]
   font-size:10px;line-height:1;font-weight:650;font-variant-numeric:tabular-nums;
   color:#fff;background:#06717a;box-shadow:0 0 0 1.5px var(--canvas);
 }
-[data-mobile=true] .board-radar-count {
-  top:calc(50% - 20px);left:calc(50% + 10px);translate:-42% 0;
-}
 [data-theme=dark] .board-radar-count {background:#a6eeea;color:#073239}
+[data-mobile=true] .board-radar-count {
+  top:calc(50% - 20px);left:calc(50% + 12px);translate:-50% 0;
+  display:block;width:max-content;min-width:16px;height:auto;padding-block:4px;
+  text-align:center;text-box:trim-both cap alphabetic;
+  background:light-dark(#d3e5e6,#233f42);color:light-dark(#214f54,#b3dada);
+}
 @media(prefers-reduced-motion:no-preference){
   .board-radar-count {animation:count-in 160ms var(--qt-ease)}
 }
