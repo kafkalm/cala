@@ -2,13 +2,14 @@ import {mobileClient} from '../../api/mobileHost';
 import {currentLocale,uiText} from '../../i18n';
 import {highlightCode} from './codeHighlight';
 import {copyCode,RichCodeBlock} from './RichCodeBlock';
+import {copyText} from './SessionFiles';
 import React,{useEffect,useMemo,useRef,useState} from 'react';
 import {fileLink,localHref} from './fileLinks';
 import {frontmatter} from './frontmatter';
 import {Tooltip} from '@base-ui/react/tooltip';
 import {marked,Renderer} from 'marked';
 import DOMPurify from 'dompurify';
-import {Check,ChevronDown,Globe,ExternalLink,FileText,Image as ImageIcon,LoaderCircle,Maximize2,Terminal,X} from 'lucide-react';
+import {Check,ChevronDown,Copy,Globe,ExternalLink,FileText,Image as ImageIcon,LoaderCircle,Maximize2,Terminal,X} from 'lucide-react';
 import {OpenAIIcon,ClaudeIcon} from '../../ui/AgentBrandIcons';
 import type {ChatEntry,FilePatch,SessionArtifact} from './transcript';
 export type FileContent={mime:string;text?:string;src?:string};
@@ -98,6 +99,32 @@ function BrowserEntry({entry,open}:{entry:ChatEntry;open:ContentProps['open']}){
   return <button className="session-file" onClick={()=>open({kind:'browser',name,src:entry.text})}>{label}<Maximize2 size={14}/></button>;
 }
 
+function MessageActions({text,sentAt}:{text:string;sentAt?:string}){
+  const [state,setState]=useState<'copy'|'pending'|'copied'|'copyFailed'>('copy');
+  const locale=currentLocale();
+  const time=useMemo(()=>{
+    if(!sentAt)return;
+    const date=new Date(sentAt);
+    return <time dateTime={sentAt} title={date.toLocaleString(locale)}>{date.toLocaleTimeString(locale,{hour:'numeric',minute:'2-digit'})}</time>;
+  },[sentAt,locale]);
+  useEffect(()=>{
+    if(state!=='copied'&&state!=='copyFailed')return;
+    const timer=setTimeout(()=>setState('copy'),2000);
+    return ()=>clearTimeout(timer);
+  },[state]);
+  const label=uiText(state==='pending'?'copy':state==='copyFailed'?'copyFailedRetry':state);
+  const Icon=state==='pending'?LoaderCircle:state==='copied'?Check:Copy;
+  return <div className="message-actions" data-state={state}>
+    {state==='copyFailed'?<span role="alert">{uiText('copyFailed')}</span>:time}
+    {text&&<button type="button" title={label} aria-label={label}
+      aria-busy={state==='pending'} onClick={async()=>{
+        if(state==='pending')return;
+        setState('pending');
+        try{await copyText(text);setState('copied')}catch{setState('copyFailed')}
+      }}><Icon size={14} className={state==='pending'?'status-spin':undefined}/></button>}
+  </div>;
+}
+
 export function SessionTranscript({entries,agent,anchor,firstRenderedGroup,...props}:ContentProps&{entries:ChatEntry[];agent:string;anchor?:string;firstRenderedGroup?:string}){
   const [visible,setVisible]=useState(40),sentinel=useRef<HTMLDivElement>(null);
   useEffect(()=>{const node=sentinel.current;if(!node)return;const scroller=node.closest<HTMLElement>('.session-scroll');const observer=new IntersectionObserver(entries=>{if(!entries.some(e=>e.isIntersecting))return;const parent=scroller||node.parentElement;const before=parent?.scrollHeight||0,top=parent?.scrollTop||0;setVisible(n=>n+40);requestAnimationFrame(()=>{if(parent)parent.scrollTop=top+parent.scrollHeight-before})},{root:scroller,rootMargin:'120px'});observer.observe(node);return()=>observer.disconnect()},[visible,entries.length]);
@@ -106,12 +133,13 @@ export function SessionTranscript({entries,agent,anchor,firstRenderedGroup,...pr
   const anchorIndex=anchor?groups.findIndex(g=>(Array.isArray(g)?g[0]:g).id===anchor):-1;
   const firstIndex=firstRenderedGroup?groups.findIndex(g=>(Array.isArray(g)?g[0]:g).id===firstRenderedGroup):-1;
   const count=Math.max(visible,anchorIndex<0?0:groups.length-anchorIndex+1,firstIndex<0?0:groups.length-firstIndex);
-  return <>{groups.length>count&&<div ref={sentinel} className="session-history-sentinel" role="status">{uiText('loadingEarlierMessages')}</div>}{groups.slice(-count).map(entry=><div className="session-entry-anchor" style={{display:'contents'}} data-reading-event={(Array.isArray(entry)?entry[0]:entry).sourceEvent} data-reading-id={(Array.isArray(entry)?entry[0]:entry).id} key={(Array.isArray(entry)?entry[0]:entry).id}>{Array.isArray(entry)?<ActivityGroup key={entry[0].id} entries={entry}/>:entry.kind==='plan'?<div className="session-plan" key={entry.id}><div>{entry.steps?.filter(s=>s.status==='completed').length} / {entry.steps?.length}</div><ol>{entry.steps?.map((s,i)=><li data-status={s.status} key={i}>{s.status==='completed'?<Check size={14}/>:s.status==='in_progress'?<LoaderCircle className="status-spin" size={14}/>:<span className="plan-dot"/>}{s.step}</li>)}</ol></div>:entry.kind==='diff'?<DiffView key={entry.id} files={entry.files||[]} {...props}/>:entry.kind==='image'?<ImageContent key={entry.id} entry={entry} {...props}/>:entry.kind==='browser'?<BrowserEntry entry={entry} open={props.open}/>:entry.kind==='file'?<button key={entry.id} className="session-file" onClick={()=>props.open({kind:'file',name:entry.title||entry.path||uiText('fileLabel'),path:entry.path,text:entry.text||undefined})}><FileText size={16}/><span>{entry.title||entry.path}</span><Maximize2 size={14}/></button>:entry.kind==='receipt'?<SessionReceipt key={entry.id} entry={entry}/>:<article className={'chat-message chat-'+entry.kind} key={entry.id}>
+  return <>{groups.length>count&&<div ref={sentinel} className="session-history-sentinel" role="status">{uiText('loadingEarlierMessages')}</div>}{groups.slice(-count).map(entry=><div className="session-entry-anchor" style={{display:'contents'}} data-reading-event={(Array.isArray(entry)?entry[0]:entry).sourceEvent} data-reading-id={(Array.isArray(entry)?entry[0]:entry).id} key={(Array.isArray(entry)?entry[0]:entry).id}>{Array.isArray(entry)?<ActivityGroup key={entry[0].id} entries={entry}/>:entry.kind==='plan'?<div className="session-plan" key={entry.id}><div>{entry.steps?.filter(s=>s.status==='completed').length} / {entry.steps?.length}</div><ol>{entry.steps?.map((s,i)=><li data-status={s.status} key={i}>{s.status==='completed'?<Check size={14}/>:s.status==='in_progress'?<LoaderCircle className="status-spin" size={14}/>:<span className="plan-dot"/>}{s.step}</li>)}</ol></div>:entry.kind==='diff'?<DiffView key={entry.id} files={entry.files||[]} {...props}/>:entry.kind==='image'?<ImageContent key={entry.id} entry={entry} {...props}/>:entry.kind==='browser'?<BrowserEntry entry={entry} open={props.open}/>:entry.kind==='file'?<button key={entry.id} className="session-file" onClick={()=>props.open({kind:'file',name:entry.title||entry.path||uiText('fileLabel'),path:entry.path,text:entry.text||undefined})}><FileText size={16}/><span>{entry.title||entry.path}</span><Maximize2 size={14}/></button>:entry.kind==='receipt'?<SessionReceipt key={entry.id} entry={entry}/>:<article tabIndex={entry.kind==='user'?-1:undefined} className={'chat-message chat-'+entry.kind} key={entry.id}>
     {entry.kind==='assistant'&&<div className="chat-author"><Icon size={16}/>{agent==='claude'?'Claude Code':agent==='codex'?'Codex':agent}</div>}
     <Markdown text={entry.text} {...props}/>
     {entry.attachments&&<div className="chat-attachments">{entry.attachments.map(({path,name},index)=>
       <span key={index} title={path}><FileText size={14}/>{name}</span>
     )}</div>}
+    {entry.kind==='user'&&<MessageActions text={entry.text} sentAt={entry.sentAt}/>}
   </article>}</div>)}</>;
 }
 function MarkdownFile({text,...props}:ContentProps&{text:string}){

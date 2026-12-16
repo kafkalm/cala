@@ -78,6 +78,7 @@ pub async fn load() -> Result<(Arc<App>, std::fs::File)> {
         shutdown,
         topic_start: Default::default(),
         sessions: Default::default(),
+        side_chats: Default::default(),
         worktrees,
         worktree_retention_days: std::env::var("CALA_WORKTREE_RETENTION_DAYS")
             .unwrap_or_else(|_| "7".into())

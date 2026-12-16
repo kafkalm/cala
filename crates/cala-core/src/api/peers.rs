@@ -147,6 +147,9 @@ pub(super) fn supported(method: &Method, path: &str) -> bool {
     }) {
         return false;
     }
+    if matches!(parts.as_slice(), ["tasks", _, "session", "side", _]) {
+        return matches!(*method, Method::GET | Method::POST | Method::DELETE);
+    }
     if path == "pairing/code" {
         return matches!(*method, Method::GET | Method::POST | Method::DELETE);
     }

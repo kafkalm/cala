@@ -172,6 +172,13 @@ for line in sys.stdin:
         if prompt=='context sample':
             finish(context=True)
             continue
+        if prompt.startswith('Answer only the side question'):
+            assert not server and model=='fixture-lead'
+            if claude:
+                assert '--no-session-persistence' in args and args[args.index('--tools')+1]==''
+            data=json.loads(prompt.split('\n\n',1)[1])
+            finish(text='Side: '+data['question'])
+            continue
         if prompt.startswith('Triage product feedback'):
             assert not server
             finish(text=radar_decision(prompt,model,'claude' if claude else ('agy' if agy else 'opencode')))

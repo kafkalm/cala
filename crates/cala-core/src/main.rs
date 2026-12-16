@@ -56,6 +56,7 @@ pub struct App {
     shutdown: watch::Sender<bool>,
     topic_start: std::sync::Mutex<()>,
     sessions: crate::runtime::Sessions,
+    side_chats: api::side_chat::Questions,
     worktrees: worktree::Worktrees,
     worktree_retention_days: std::num::NonZeroU32,
 }

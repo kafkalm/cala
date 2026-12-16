@@ -13,6 +13,16 @@ export function continuation(draft:string,prediction:string){
 }
 
 export type Choice={name:string;detail:string;insert:string;directory?:boolean};
+// Only an initial, standalone /side is a command. Empty text opens the pane.
+export function sideQuestion(draft:string){
+  const message=draft.trim();
+  if(/^\/side(?:\s|$)/.test(message))return message.slice(5).trim();
+}
+
+export function sideChoice(token:ReturnType<typeof tokenAt>,label:string):Choice|undefined{
+  if(token?.mark==='/'&&token.start===0&&'side'.startsWith(token.query))
+    return {name:'side',detail:label,insert:'/side'};
+}
 export function skillChoices(skills:{name:string;detail:string}[],query:string,agent:string):Choice[]{
   const q=query.toLowerCase();
   const rank=(skill:typeof skills[number])=>{

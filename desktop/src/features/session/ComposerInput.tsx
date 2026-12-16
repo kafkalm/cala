@@ -1,9 +1,9 @@
 import React,{useEffect,useId,useLayoutEffect,useMemo,useRef,useState} from 'react';
 import {Popover} from '@base-ui/react/popover';
-import {CornerDownLeft,FileText,Folder,LoaderCircle,Sparkles} from 'lucide-react';
+import {CornerDownLeft,FileText,Folder,GitBranch,LoaderCircle,Sparkles} from 'lucide-react';
 import {uiText} from '../../i18n';
 import {frontmatter} from './frontmatter';
-import {continuation,insertChoice,skillChoices,tokenAt,type Choice} from './completion';
+import {continuation,insertChoice,sideChoice,skillChoices,tokenAt,type Choice} from './completion';
 import type {WorkspaceApi} from '../topics/AgentPicker';
 
 type ProjectContext={id:string;hostId:string;providerId?:string};
@@ -12,8 +12,8 @@ type Props={
   draft:string;setDraft:(value:string)=>void;compact?:boolean;
   disabled:boolean;label:string;placeholder?:string;paste:React.ClipboardEventHandler<HTMLTextAreaElement>;
 }&(
-  | {taskId:string;turn?:string;send:()=>void;project?:never}
-  | {project:ProjectContext;taskId?:never;turn?:never;send?:never}
+  | {taskId:string;turn?:string;send:()=>void;openSide:()=>void;project?:never}
+  | {project:ProjectContext;taskId?:never;turn?:never;send?:never;openSide?:never}
 );
 type Files={entries:{path:string;directory:boolean}[];cursor?:string};
 
@@ -87,7 +87,7 @@ function useChoices(api:WorkspaceApi,id:string,agent:string,token:ReturnType<typ
   return {choices,error,retry};
 }
 
-export function ComposerInput({composer,api,taskId,project,agent,turn,draft,setDraft,send,compact,disabled,label,placeholder,paste}:Props){
+export function ComposerInput({composer,api,taskId,project,agent,turn,draft,setDraft,send,openSide,compact,disabled,label,placeholder,paste}:Props){
   const id=useId(),list=useRef<HTMLDivElement>(null);
   const [caret,setCaret]=useState(-1),[dismissed,dismiss]=useState(false),[composing,compose]=useState(false);
   const compositionEnd=useRef(-Infinity),nextCaret=useRef<number|null>(null);
@@ -105,7 +105,10 @@ export function ComposerInput({composer,api,taskId,project,agent,turn,draft,setD
   const active=!disabled&&!dismissed&&!composing&&caret>=0&&!!(project?project.id:taskId);
   const token=active?tokenAt(draft,caret):undefined;
   const ghost=active&&!token&&caret===draft.length&&prediction&&prediction.turn===turn?continuation(draft,prediction.text):'';
-  const {choices,error,retry}=useChoices(api,project?project.id:taskId,agent,token,project);
+  const lookup=useChoices(api,project?project.id:taskId,agent,token,project);
+  const side=openSide&&sideChoice(token,uiText('sideChat'));
+  const choices=side?[side,...(lookup.choices||[]).filter(item=>item.insert!=='/side')]:lookup.choices;
+  const error=!side&&lookup.error,retry=lookup.retry;
   const current=error?undefined:choices?.[selected];
   const [limit,setLimit]=useState(40);
   useLayoutEffect(()=>{
@@ -124,6 +127,7 @@ export function ComposerInput({composer,api,taskId,project,agent,turn,draft,setD
     setCaret(field===document.activeElement&&field.selectionStart===field.selectionEnd?field.selectionEnd:-1);
   }
   function accept(choice?:Choice){
+    if(side&&choice===side&&token?.end===draft.length){dismiss(true);openSide?.();return}
     const result=choice&&token?insertChoice(draft,token,choice):{value:draft+ghost,caret:draft.length+ghost.length};
     nextCaret.current=result.caret;
     setDraft(result.value);setCaret(result.caret);select(0);
@@ -165,7 +169,7 @@ export function ComposerInput({composer,api,taskId,project,agent,turn,draft,setD
               !choices?<span role="status"><LoaderCircle size={15}/>{uiText('loading')}</span>:
               !choices.length?<span role="status">{uiText('noResults')}</span>:
               choices.slice(0,limit).map((item,i)=>{
-                const Icon=token.mark!=='@'?Sparkles:item.directory?Folder:FileText;
+                const Icon=item===side?GitBranch:token.mark!=='@'?Sparkles:item.directory?Folder:FileText;
                 return <button type="button" key={item.insert} id={id+'-'+i} role="option" aria-selected={i===selected} tabIndex={-1}
                   title={[item.name,item.detail].filter(Boolean).join(' · ')}
                   onMouseMove={()=>select(i)} onClick={()=>accept(item)}>

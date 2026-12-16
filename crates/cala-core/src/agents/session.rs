@@ -148,3 +148,49 @@ impl Agent {
         Ok(false)
     }
 }
+
+impl Agent {
+    // Standalone questions (Radar and side chat) have no worker bridge or Task lifecycle.
+    pub(crate) async fn ask(&mut self, model: Option<&str>, prompt: &str) -> Result<String> {
+        self.request("initialize",json!({"clientInfo":{"name":"cala","version":env!("CARGO_PKG_VERSION")},"capabilities":{"experimentalApi":true}})).await?;
+        self.send(json!({"method":"initialized"})).await?;
+        let mut options = json!({"cwd":self.cwd,"sandbox":"read-only","approvalPolicy":"on-request","approvalsReviewer":"user","ephemeral":true});
+        if let Some(model) = model {
+            options["model"] = model.into();
+        }
+        let thread = self.request("thread/start", options).await?["thread"]["id"]
+            .as_str()
+            .context("Missing thread")?
+            .to_owned();
+        let turn = self.request("turn/start",json!({"threadId":thread,"input":[{"type":"text","text":prompt,"text_elements":[]}]})).await?["turn"]["id"].as_str().context("Missing turn")?.to_owned();
+        let mut answer = String::new();
+        loop {
+            let frame = self.next().await?;
+            anyhow::ensure!(
+                frame.get("id").is_none(),
+                "Agent requested interactive input"
+            );
+            let p = &frame["params"];
+            if p["threadId"] != thread {
+                continue;
+            }
+            match frame["method"].as_str() {
+                Some("item/completed")
+                    if p["turnId"] == turn && p["item"]["type"] == "agentMessage" =>
+                {
+                    answer = p["item"]["text"].as_str().unwrap_or_default().to_owned();
+                }
+                Some("turn/completed") if p["turn"]["id"] == turn => {
+                    anyhow::ensure!(
+                        p["turn"]["status"] == "completed",
+                        "Agent turn failed: {}",
+                        p["turn"]["error"]
+                    );
+                    anyhow::ensure!(!answer.trim().is_empty(), "Agent returned no text");
+                    return Ok(answer);
+                }
+                _ => {}
+            }
+        }
+    }
+}

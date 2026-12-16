@@ -2,9 +2,10 @@ import {uiText,currentLocale} from '../../i18n/catalog.cjs';
 import type {Interaction} from './SessionRequest';
 export type SessionChoice={agent:string;model?:string|null;reasoning_effort?:string|null;permission_mode?:string;provider_id?:string|null};
 export interface SessionTask {race_state?:'candidate'|'inactive';worker_config?:SessionChoice;orchestration_id?:string|null;orchestrate?:boolean;id:string;topic_id:string;title:string;prompt?:string;status:string;session:SessionChoice&{auto_switch?:boolean;context_usage?:{used_tokens:number;limit_tokens:number|null;remaining_percent:number|null}|null;id?:string;native_session_id?:string|null;model?:string;active_turn_id?:string;effective_config?:SessionChoice|null}}
-export interface SessionEvent {cacheDetail?:boolean;id:number;task_id:string;kind:string;payload:any}
+export interface SessionEvent {cacheDetail?:boolean;id:number;task_id:string;kind:string;payload:any;created_at?:string}
 export interface FilePatch {path:string;diff:string}
 export interface ChatEntry {
+  sentAt?:string;
   attachments?:{path:string;name:string}[];
   sourceEvent?:number;id:string;kind:'user'|'assistant'|'activity'|'image'|'file'|'diff'|'plan'|'receipt'|'browser';text:string;title?:string;
   status?:string;src?:string;path?:string;files?:FilePatch[];steps?:{step:string;status:string}[];
@@ -82,7 +83,7 @@ export function transcript(events:SessionEvent[], task:SessionTask):ChatEntry[]{
     sourceEvent=event.id;
     const p=event.payload||{},id=String(event.id);
     if(event.kind==='started'||event.kind==='message.steered'){
-      if(p.prompt)put(userMessage(id,p.prompt));
+      if(p.prompt)put({...userMessage(id,p.prompt),sentAt:event.created_at});
     }else if(event.kind==='request.pending'){requests.set(p.id,p)}
     else if(event.kind==='request.answered'){
       put({id:'receipt-'+p.id,kind:'receipt',...responseReceipt(requests.get(p.id)?.interaction,p.reply)});
