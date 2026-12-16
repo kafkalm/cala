@@ -154,7 +154,8 @@ async function settingsJourney(p,mobile,project,api,electron,dir){
  await switcherIcon.filter({hasText:symbol}).waitFor();
  await details.locator('input').fill('Unsaved name');
  await button('选择继承').click();
- await p.getByText('连接已更新',{exact:true}).waitFor();
+ await p.getByRole('button',{name:labels.choose,pressed:true}).waitFor();
+ assert.equal(await p.getByText('连接已更新',{exact:true}).count(),0);
  assert.equal(await details.locator('input').inputValue(),'Unsaved name');
  assert.equal(await details.getByRole('status').count(),0);
  await button('全部继承').click();

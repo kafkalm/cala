@@ -69,7 +69,7 @@ Radar 验收：Web 预览验证关键词检索、双列表跨页自动加载、�
 
 ### Radar 操作语义（2026-12-01）
 
-2026-12-16 按[项目 Radar 动线](proposals/settings-radar/06-project-radar.png)更新[操作区](proposals/settings-radar/05-radar-controls.png)。从项目看板点击 Radar，直接查看反馈、管理来源、暂停或恢复采集、切换手动与自动启动 Topic。添加来源默认选中 GitHub，其他平台点击一次即可切换。反馈保留五个状态分类，刷新只读取已有数据。
+2026-12-16 按[项目 Radar 动线](proposals/settings-radar/06-project-radar.png)更新[操作区](proposals/settings-radar/05-radar-controls.png)。按[工具栏设计稿](proposals/settings-radar/07-radar-toolbar.png)对齐标题与图标，运行状态紧邻暂停操作。自动启动开关位于反馈与来源标签旁，悬停、聚焦或轻触说明图标可查看生效范围。桌面筛选与搜索同行，手机筛选可横向滚动。从项目看板点击 Radar 图标，直接查看反馈、管理来源、暂停或恢复采集、切换手动与自动启动 Topic。添加来源默认选中 GitHub，其他平台点击一次即可切换。反馈保留五个状态分类，刷新只读取已有数据。
 
 ## 2026-12-01 · Provider usage, native context, and voice input
 

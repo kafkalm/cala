@@ -216,6 +216,14 @@ async function api(route,body,method=body?'POST':'GET'){const r=await fetch(base
  await page.keyboard.press('Escape');
  await setupProject.waitFor({state:'hidden'});
  const boardCreate=page.locator('.board-new-topic');
+ const radarShortcut=page.locator('.board-radar:visible');
+ assert.equal(await radarShortcut.getAttribute('aria-label'),'Radar');
+ assert.equal(await radarShortcut.innerText(),'');
+ assert.ok(await radarShortcut.evaluate(button=>{
+   const plus=getComputedStyle(button.parentElement.querySelector('.board-new-topic'));
+   const radar=getComputedStyle(button);
+   return ['color','backgroundColor','borderColor','boxShadow','width','height'].every(key=>radar[key]===plus[key]);
+ }));
  await page.locator('.board-overflow-trigger').press('Shift+Tab');
  assert.ok(await boardCreate.evaluate(button=>{
    const plus=button.getBoundingClientRect(),more=button.nextElementSibling.getBoundingClientRect();
@@ -402,10 +410,14 @@ async function api(route,body,method=body?'POST':'GET'){const r=await fetch(base
    if(route.request().method()==='PATCH'&&++writes===1)return route.abort('failed');
    return route.continue();
  });
- await page.locator('.radar-policy button[aria-pressed=false]').click();
+ const autoStart=page.locator('.radar-policy [role=switch]');
+ await page.locator('.radar-policy-help').hover();
+ await page.locator('.radar-policy-hint').waitFor();
+ assert.equal(await autoStart.getAttribute('aria-checked'),String(before.auto_start));
+ await autoStart.click();
  await page.locator('.radar-error').getByRole('button',{name:'重试'}).click();
  await page.waitForFunction(()=>!document.querySelector('.radar-error'));
- await page.waitForFunction(v=>document.querySelector('.radar-policy [value="'+v+'"]')?.getAttribute('aria-pressed')==='true'||document.querySelector('.radar-policy button[aria-pressed=true]')?.textContent?.includes(v==='auto'?'自动':'手动'),before.auto_start?'manual':'auto');
+ await page.waitForFunction(checked=>document.querySelector('.radar-policy [role=switch]')?.getAttribute('aria-checked')===String(checked),!before.auto_start);
  assert.equal((await api(radarPath)).auto_start,!before.auto_start);
  assert.equal(writes,2);
  // Retrying source creation keeps the original target and commits a single row.
