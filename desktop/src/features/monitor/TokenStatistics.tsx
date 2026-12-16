@@ -1,7 +1,7 @@
 import {currentLocale,uiText} from '../../i18n';
 import React,{useEffect,useMemo,useRef,useState} from 'react';
 import {Tooltip} from '@base-ui/react/tooltip';
-import {ArrowLeft,CalendarDays,Check,Grid3X3,List,MessageSquare,Monitor,RefreshCw} from 'lucide-react';
+import {ArrowLeft,ChevronRight,CalendarDays,Check,Grid3X3,List,MessageSquare,Monitor,RefreshCw} from 'lucide-react';
 import {ToggleGroup} from '@base-ui/react/toggle-group';
 import {Toggle} from '@base-ui/react/toggle';
 import {AgentIcon,agentNames,type WorkspaceApi} from '../topics/AgentPicker';
@@ -80,6 +80,7 @@ export function TokenStatistics({api,space,initialScope,projects,mobile,back}:{
     event.preventDefault();setFocused(Number(next.dataset.day));next.focus();next.scrollIntoView({block:'nearest',inline:'nearest'});
   }
   const noActivity=!loading&&complete&&total===0;
+  const Breakdown=mobile?'details':React.Fragment;
   return <main className="token-page">
     <header className="token-heading">
       <button className="settings-button token-back" onClick={back} aria-label={uiText('backToBoard')}><ArrowLeft size={18}/></button>
@@ -129,6 +130,8 @@ export function TokenStatistics({api,space,initialScope,projects,mobile,back}:{
             <span><MessageSquare size={15}/>{devices?.some(d=>d.report)?day?.turns:'—'} {uiText('turnsUnit')}</span>
             <span className={day?.complete?'token-complete':'token-incomplete'}>{day?.complete&&<Check size={14}/>} {loading?'—':status(Boolean(day?.complete))}</span>
           </div>
+          <Breakdown>
+          {mobile&&<summary>{uiText('tokenBreakdown')}<ChevronRight size={16}/></summary>}
           <ToggleGroup className="token-segment token-grouping" value={[groupBy]} aria-label={uiText('groupBy')}
             onValueChange={v=>{if(v.length)setGroupBy(v[0] as GroupBy)}}>
             <Toggle value="none">{uiText('overview')}</Toggle><Toggle value="agent">{uiText('agentLabel')}</Toggle><Toggle value="model">{uiText('modelLabel')}</Toggle>
@@ -158,6 +161,7 @@ export function TokenStatistics({api,space,initialScope,projects,mobile,back}:{
             return <div className="token-device" key={device.id}><Monitor size={14}/><span>{device.name||uiText('thisDevice')}</span><strong>{number(reading?.total_tokens??null)}</strong><small>{device.error?uiText('unavailable'):status(Boolean(reading?.complete))}</small></div>;
           })}</div>}
           </>}
+          </Breakdown>
         </section>
       </section>
       {unavailable>0&&<div className="token-unavailable" role="status"><span>{unavailable} {uiText('unavailableDevices')}</span><button className="settings-button" disabled={refreshing} onClick={()=>setRevision(value=>value+1)}>{uiText('retry')}</button></div>}

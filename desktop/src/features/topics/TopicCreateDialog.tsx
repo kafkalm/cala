@@ -3,7 +3,7 @@ import {readCommander,type Commander} from '../../api/projectExecution';
 import {workspaceError} from '../../api/workspace';
 import {workspaceRef} from '../../api/workspaceSnapshot';
 import {scopedKey} from '../../api/mobileCache';
-import {mobileDeviceToken,nativeMobile} from '../../api/mobileHost';
+import {mobileClient,mobileDeviceToken,nativeMobile} from '../../api/mobileHost';
 import {newId} from '../../ui/newId';
 import {ComposerInput} from '../session/ComposerInput';
 import {CreationAttachments} from './CreationAttachments';
@@ -11,8 +11,8 @@ import {needsFile,uploadAttachments,type DraftAttachment} from '../../api/attach
 import {Modal} from '../../ui/Modal';
 import {SubmitButton} from '../../ui/SubmitButton';
 import React,{useEffect,useLayoutEffect,useRef,useState} from 'react';
-import {FolderOpen,Laptop,Monitor,X,LoaderCircle} from 'lucide-react';
-import {ExecutionOptions,RaceFields,RaceInfo,type RaceSource} from './RaceFields';
+import {ChevronRight,FolderOpen,Laptop,Monitor,X,LoaderCircle} from 'lucide-react';
+import {ExecutionOptions,RaceFields,RaceInfo,raceLabel,type RaceSource} from './RaceFields';
 import {entriesFor,type RaceEntry,type RaceKind} from './raceDraft';
 import {ChoicePicker} from '../../ui/ChoicePicker';
 import type {Appearance} from '../../useAppearance';
@@ -134,6 +134,10 @@ export function TopicCreateDialog({appearance,api,projects,initialProject,initia
   const startLabel=uiText('startRace');
   const commanderName=commander&&`${agentNames[commander.agent]||commander.agent} · ${commander.model||uiText('default')}`;
   if(paused)return null;
+  const execution=<ExecutionOptions {...{kind,racing,busy}} existing={!!source} change={(next,enabled)=>{
+    if(kind!==next||racing!==enabled)previousHeight.current=fields.current!.offsetHeight;
+    setKind(next);setRacing(enabled);setError('');
+  }}/>;
   return <Modal className="project-editor project-sheet topic-create-dialog" aria-labelledby="topic-create-title" onClose={()=>{if(!busy)close()}}>
     <form onSubmit={submit}><header className="project-sheet-heading"><h1 id="topic-create-title">{source?(source.commander?appearance.t('workerRace'):startLabel):uiText(destination?'addTask':'newTopic')}</h1>{source&&<RaceInfo kind={kind}/>}<button type="button" className="sheet-dismiss" aria-label={uiText('dismissProject')} disabled={busy} onClick={close}><X size={18}/></button></header>
       <div className="topic-create-fields" ref={fields}>
@@ -148,10 +152,10 @@ export function TopicCreateDialog({appearance,api,projects,initialProject,initia
           draft={prompt} setDraft={setPrompt} paste={pasteImages} disabled={busy}/>}
       </CreationAttachments>
       <div className="topic-execution">
-        <ExecutionOptions {...{kind,racing,busy}} existing={!!source} change={(next,enabled)=>{
-          if(kind!==next||racing!==enabled)previousHeight.current=fields.current!.offsetHeight;
-          setKind(next);setRacing(enabled);setError('');
-        }}/>
+        {mobileClient&&!source?<details className="mobile-disclosure">
+          <summary>{uiText('executionMode')}<span>{racing?raceLabel(kind):uiText(multi?'collaborate':'solo')}</span><ChevronRight size={16}/></summary>
+          {execution}
+        </details>:execution}
         {preparing?<div className="race-loading" role="status"><LoaderCircle className="spin" size={16}/>{uiText('loading')}</div>:
           racing?<RaceFields {...{kind,entries,busy,api,hostId,automatic,judge,options}} update={team?setTeams:setIndividuals}/>:
           <div className={multi?'race-entry is-team':'solo-agent'}>
@@ -159,7 +163,8 @@ export function TopicCreateDialog({appearance,api,projects,initialProject,initia
               <span>{appearance.t('commanderRole')}</span>
               {commanderLoading?<span className="topic-commander"><LoaderCircle aria-label={uiText('loading')} className="spin" size={16}/></span>:
                 commander?<span className="topic-commander"><AgentIcon agent={commander.agent}/><span>{commanderName}</span></span>:
-                <button type="button" disabled={busy} onClick={()=>{setError('');configure?.(hostId,project)}}>{appearance.t('commanderMissing')}</button>}
+                configure?<button type="button" disabled={busy} onClick={()=>{setError('');configure(hostId,project)}}>{appearance.t('commanderMissing')}</button>:
+                <span>{uiText('unavailable')}</span>}
             </div>}
             <AgentPicker options={options} label={multi?appearance.t('workerRole'):uiText('agentLabel')} value={agent} onChange={setAgent} api={api} hostId={hostId} disabled={busy}/>
           </div>}

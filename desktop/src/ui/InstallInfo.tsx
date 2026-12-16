@@ -113,14 +113,14 @@ export function Latest(){
   return <span className="install-latest" role="status"><Check size={13} aria-hidden="true"/>{uiText('upToDate')}</span>;
 }
 
-type VersionProps={current?:string;latest?:string;command?:string;checking?:boolean;stage?:string;className:string;onUpdate:()=>void};
-export function VersionAction({current,latest,command,checking,stage,className,onUpdate}:VersionProps){
+type VersionProps={canUpdate?:boolean;disabled?:boolean;current?:string;latest?:string;command?:string;checking?:boolean;stage?:string;className:string;onUpdate:()=>void};
+export function VersionAction({disabled,current,latest,command,canUpdate=!!command,checking,stage,className,onUpdate}:VersionProps){
   return <>
     <span className="agent-version-changes">{current}{latest&&' → '+latest}</span>
     <span className="install-actions">
       {stage?<InstallProgress stage={stage}/>:checking?<small role="status">{uiText('checking')}</small>
-        :!latest?<Latest/>:command?<><button type="button" className={className} onClick={onUpdate}>{uiText('update')}</button>
-          <InstallInfo label={uiText('updateDetails')}><code>{command}</code></InstallInfo></>
+        :!latest?<Latest/>:canUpdate?<><button type="button" className={className} disabled={disabled} onClick={onUpdate}>{uiText('update')}</button>
+          {command&&<InstallInfo label={uiText('updateDetails')}><code>{command}</code></InstallInfo>}</>
         :<small>{uiText('systemManaged')}</small>}
     </span>
   </>;

@@ -106,6 +106,7 @@
 [data-mobile=true] :is(.radar-back,.radar-refresh){width:44px;min-height:44px}
 [data-mobile=true] .radar-search-row .radar-search{height:44px}
 [data-mobile=true] .radar-tabs button{min-height:44px;padding-inline:9px}
+@media (width < 360px){[data-mobile=true] .radar-tabs button{padding-inline:5px}}
 [data-mobile=true] .radar-tabs button[data-active]{background:var(--selected)}
 [data-mobile=true] .radar-running{min-height:44px}
 .radar-navigation,.radar-policy,.radar-policy-help{display:flex;align-items:center;flex:none}
@@ -170,3 +171,12 @@
 .radar-target-input>span{padding-left:12px}
 .radar-source-form .radar-target-input:focus-within{outline:2px solid var(--action-focus);outline-offset:1px}
 .radar-source-form .radar-target-input input:focus{outline:none;box-shadow:none}
+
+.radar-page[data-feedback-only=true] {
+ .radar-controls{flex-wrap:nowrap;gap:8px}
+ .radar-control-actions{width:auto;gap:4px}
+ .radar-control-state{flex:1;gap:6px}
+ .radar-back,.board-icon-button{flex:none;width:44px;height:44px}
+ .radar-running{border:0;padding:0;font-size:var(--type-control)}
+ .radar-control-state h1{padding:0}
+}

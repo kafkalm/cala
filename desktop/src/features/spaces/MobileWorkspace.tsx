@@ -1,6 +1,6 @@
 import {uiText} from '../../i18n';
 import React from 'react';
-import {mobileHostPage,nativeMobile} from '../../api/mobileHost';
+import {mobileClient,nativeMobile} from '../../api/mobileHost';
 import {ChartNoAxesColumn,Activity, Bell, Columns3, ChevronLeft, ChevronRight, Diamond, Folder, Plus, Settings2, Menu, X} from 'lucide-react';
 import {Modal} from '../../ui/Modal';
 import {ChoicePicker} from '../../ui/ChoicePicker';
@@ -169,5 +169,5 @@ export function useMobileLayout(){
 // Input method never decides how much content fits. CSS expands this shell with available width.
 const mobileQuery='(width < 1100px)';
 function isMobileLayout(){
-  return mobileHostPage||new URLSearchParams(location.search).get('layout')==='mobile'||window.matchMedia(mobileQuery).matches;
+  return mobileClient||window.matchMedia(mobileQuery).matches;
 }

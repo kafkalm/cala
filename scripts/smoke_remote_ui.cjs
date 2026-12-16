@@ -114,6 +114,7 @@ async function checkDestinations(page,target){
  await phone.locator('.mobile-intro').waitFor({state:'detached'});
  await phone.locator('.cala-mobile-dock button[title="项目"]').click();
  await phone.locator('.mobile-settings:visible').click();
+ await phone.locator('.settings-advanced > summary').tap();
  const invite=phone.getByRole('button',{name:'邀请新设备'});
  await invite.click();
  await phone.getByRole('button',{name:'复制配对码'}).waitFor();

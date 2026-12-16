@@ -43,4 +43,4 @@ T3 Code is the reference for the desktop client. Cala uses TypeScript, React and
 
 The first milestone is a runnable desktop client in a normal laptop window. Acceptance follows one path: connect to a host, open or create a Topic, start a Task, read its result or outstanding request, then reply in the same Session. All Projects and individual projects share the same Kanban layout. Both Simplified Chinese and English are supported.
 
-Finish this desktop loop before designing tablet, compact desktop or phone layouts as separate milestones. Future mobile clients use React Native and Expo. The shared desktop screen currently uses local sample cards. Host integration is a pending milestone within this same workspace.
+Phone Web and the native [iOS app](../ios/README.md) share the React workspace and connect to a paired Core. The [mobile feature matrix](mobile-features.md) tracks entry points, platform differences and desktop-only operations.

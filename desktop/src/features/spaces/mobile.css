@@ -352,7 +352,7 @@ button.mobile-card:active {transform:scale(.988)}
 }
 .session-page[data-compact=true] :is(.session-header,.session-compose-wrap) {background:transparent;border:0}
 .session-page[data-compact=true] .session-header {display:block;padding:7px 4px 8px}
-.mobile-session-heading {display:grid;grid-template-columns:44px minmax(0,1fr) 44px 44px;gap:3px 5px;align-items:center}
+.mobile-session-heading {display:grid;grid-template-columns:44px minmax(0,1fr) auto 44px;gap:3px 5px;align-items:center}
 .mobile-session-heading h1 {
   min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;
   font-size:var(--type-title);font-weight:600;letter-spacing:-.02em;line-height:var(--leading-title);
@@ -361,7 +361,8 @@ button.mobile-card:active {transform:scale(.988)}
 .mobile-session-context {display:flex;align-items:center;gap:7px;min-width:0;padding-inline-start:8px;color:var(--text-secondary);font-size:.72rem}
 .mobile-session-context svg {flex:none}
 .mobile-session-context span {white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.mobile-session-heading .session-status {justify-self:end;white-space:nowrap;padding:4px 8px;border-radius:999px;background:var(--selected);font-size:.7rem}
+.mobile-session-heading .session-meta {justify-self:end;max-width:66cqi;margin-right:8px}
+.mobile-session-heading .session-meta :is(.session-status,.topic-git) {font-size:var(--type-meta);padding:3px 6px}
 .session-page[data-compact=true] .session-scroll {scrollbar-gutter:auto}
 .session-page[data-compact=true] .session-transcript {gap:12px;width:100%;max-width:44rem;padding:12px 4px}
 .session-page[data-compact=true] :is(.chat-user,.chat-assistant,.chat-approval,.chat-activity) {
@@ -458,7 +459,6 @@ button.mobile-card:active {transform:scale(.988)}
 .mobile-pairing .settings-field input:focus-visible {outline:2px solid var(--action-focus);outline-offset:0;border-color:transparent}
 .cala-mobile-header .board-context {margin:0 0 0 auto;padding:0;min-height:0;border:0;background:transparent;box-shadow:none;flex:none}
 .cala-mobile-header .board-context h1 {display:none}
-.mobile-session-heading .session-back:last-of-type {justify-self:end}
 [data-mobile=true] .topic-destination:has(> :only-child) {grid-template-columns:1fr}
 [data-mobile=true] .settings-navigation h2 {padding:0}
 /* Keep the submit control inside the visible workspace while only the fields scroll. */
@@ -509,12 +509,12 @@ button.mobile-card:active {transform:scale(.988)}
 }
 [data-mobile=true] .session-question-option {min-height:44px;align-items:center}
 
-.mobile-working {margin-top:9px;padding:4px 12px}
-.mobile-working summary {display:flex;align-items:center;gap:8px;min-height:44px;cursor:pointer;list-style:none}
-.mobile-working summary::-webkit-details-marker {display:none}
-.mobile-working summary strong {font-size:.84rem}
-.mobile-working summary svg:last-child {margin-inline-start:auto}
-.mobile-working[open] summary svg:last-child {transform:rotate(90deg)}
+:is(.mobile-working,.mobile-merges) {margin-top:9px;padding:4px 12px}
+:is(.mobile-working,.mobile-merges)>summary {display:flex;align-items:center;gap:8px;min-height:44px;cursor:pointer;list-style:none}
+:is(.mobile-working,.mobile-merges)>summary::-webkit-details-marker {display:none}
+:is(.mobile-working,.mobile-merges)>summary strong {font-size:.84rem}
+:is(.mobile-working,.mobile-merges)>summary svg:last-child {margin-inline-start:auto}
+:is(.mobile-working,.mobile-merges)[open]>summary svg:last-child {transform:rotate(90deg)}
 .mobile-working ul {gap:0}
 .mobile-working li {border-top:1px solid var(--seam)}
 .mobile-working button {display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:2px 8px;width:100%;padding:7px 0;min-height:44px;text-align:start;font-size:.8rem;overflow-wrap:anywhere}
@@ -545,7 +545,7 @@ button.mobile-card:active {transform:scale(.988)}
   }
   .workspace-layout:has(> .cala-mobile-create) .cala-mobile-header {padding-inline-end:60px}
   .session-page[data-compact=true] .session-header {padding:8px 4px}
-  .mobile-session-heading {grid-template-columns:44px 44px minmax(0,1fr) 44px 44px;gap:4px 8px}
+  .mobile-session-heading {grid-template-columns:44px 44px minmax(0,1fr) auto 44px;gap:4px 8px}
   .mobile-session-heading h1 {font-size:var(--type-section);font-weight:600;letter-spacing:normal;line-height:var(--leading-section)}
   .session-page[data-compact=true] .session-transcript {padding:20px 12px;max-width:48rem}
   .session-page[data-compact=true] .session-compose-wrap {padding:8px 12px;max-width:48rem;width:100%}
@@ -587,7 +587,7 @@ button.mobile-card:active {transform:scale(.988)}
   [data-mobile=true] .cala-mobile-dock,
   [data-mobile=true][data-session=true] .cala-mobile-dock {display:flex}
   .mobile-workspace-menu {display:none}
-  .mobile-session-heading {grid-template-columns:44px minmax(0,1fr) 44px 44px}
+  .mobile-session-heading {grid-template-columns:44px minmax(0,1fr) auto 44px}
 }
 @container board (width < 352px) {
   [data-mobile=true] .mobile-stages button {gap:3px}
@@ -610,6 +610,9 @@ button.mobile-card:active {transform:scale(.988)}
   [data-mobile=true] .stage-grid {grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}
   [data-mobile=true] .mobile-stages {display:none}
 }
+@container adaptive-session (width < 350px) {
+  .mobile-session-heading .topic-git code {display:none}
+}
 @container adaptive-session (width >= 800px) {
   .session-page[data-compact=true][data-tools-open=true] .session-work-area {
     display:grid;grid-template-columns:minmax(390px,var(--chat-split)) 12px minmax(280px,1fr);
@@ -621,15 +624,14 @@ button.mobile-card:active {transform:scale(.988)}
 }
 
 /* Explicit areas also override the desktop expanded-header placement. */
-.session-page[data-compact=true] .mobile-session-heading {grid-template-areas:"back title tools more" "context context status status"}
+.session-page[data-compact=true] .mobile-session-heading {grid-template-areas:"back title title more" "context context status status"}
 .session-page[data-compact=true] .mobile-session-heading > .session-back:first-of-type {grid-area:back}
 .session-page[data-compact=true] .mobile-session-heading > h1 {grid-area:title}
-.session-page[data-compact=true] .mobile-session-heading > .mobile-tools-toggle {grid-area:tools}
-.session-page[data-compact=true] .mobile-session-heading > .session-back:last-of-type {grid-area:more}
+.session-page[data-compact=true] .mobile-session-heading > h1 + .session-back {grid-area:more;justify-self:end}
 .session-page[data-compact=true] .mobile-session-heading > .mobile-session-context {grid-area:context}
-.session-page[data-compact=true] .mobile-session-heading > .session-status {grid-area:status}
+.session-page[data-compact=true] .mobile-session-heading > .session-meta {grid-area:status}
 @media (640px <= width < 940px) and (height >= 510px) {
-  .session-page[data-compact=true] .mobile-session-heading {grid-template-areas:"nav back title tools more" "context context context status status"}
+  .session-page[data-compact=true] .mobile-session-heading {grid-template-areas:"nav back title title more" "context context context status status"}
   .session-page[data-compact=true] .mobile-session-heading > .mobile-workspace-menu {grid-area:nav}
 }
 
@@ -637,7 +639,7 @@ button.mobile-card:active {transform:scale(.988)}
 @media (orientation:landscape) {
   .session-page[data-compact=true] {
     .mobile-session-heading {
-      grid-template:"back title status tools more" auto "back context status tools more" auto / 44px minmax(0,1fr) auto 44px 44px;
+      grid-template:"back title status more" auto "back context status more" auto / 44px minmax(0,1fr) auto 44px;
       row-gap:0;
     }
     .mobile-session-context {padding:0;gap:5px}
@@ -648,7 +650,7 @@ button.mobile-card:active {transform:scale(.988)}
   }
   @media (640px <= width < 940px) and (height >= 510px) {
     .session-page[data-compact=true] .mobile-session-heading {
-      grid-template:"nav back title status tools more" auto "nav back context status tools more" auto / 44px 44px minmax(0,1fr) auto 44px 44px;
+      grid-template:"nav back title status more" auto "nav back context status more" auto / 44px 44px minmax(0,1fr) auto 44px;
     }
   }
 }
@@ -691,7 +693,7 @@ button.mobile-card:active {transform:scale(.988)}
 :root[data-tabletop] [data-software-keyboard] .session-page[data-compact=true] {
   @media (640px <= width < 940px) and (height >= 510px) {
     .mobile-session-heading {
-      grid-template:"nav back title status tools more" auto "nav back context status tools more" auto / 44px 44px minmax(0,1fr) auto 44px 44px;
+      grid-template:"nav back title status more" auto "nav back context status more" auto / 44px 44px minmax(0,1fr) auto 44px;
       row-gap:0;
     }
     .mobile-session-context {padding:0;gap:5px}
@@ -735,3 +737,18 @@ button.mobile-card:active {transform:scale(.988)}
  .cala-mobile-header .board-context{gap:4px}
  .cala-mobile-header{column-gap:4px}
 }
+
+:is(.mobile-disclosure,.token-day-detail>details)>summary {
+ display:flex;align-items:center;gap:8px;min-height:44px;cursor:pointer;list-style:none;
+ color:var(--text-main);font-size:var(--type-body);font-weight:550;
+}
+:is(.mobile-disclosure,.token-day-detail>details)>summary::-webkit-details-marker{display:none}
+:is(.mobile-disclosure,.token-day-detail>details)>summary svg{flex:none;color:var(--text-secondary)}
+.mobile-disclosure>summary span,.token-day-detail>details>summary svg{margin-inline-start:auto}
+.mobile-disclosure>summary span{color:var(--text-secondary);font-weight:400}
+:is(.mobile-disclosure,.token-day-detail>details)[open]>summary svg{transform:rotate(90deg)}
+@media(prefers-reduced-motion:no-preference){
+ :is(.mobile-disclosure,.token-day-detail>details)>summary svg{transition:transform .15s ease}
+}
+.topic-execution>.mobile-disclosure{flex:none}
+.token-day-detail:has(>details) .token-day-line{margin-bottom:0}

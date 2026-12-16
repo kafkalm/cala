@@ -147,7 +147,43 @@ async function settingsJourney(p,mobile,project,api,electron,dir){
  }
  await p.getByRole('button',{name:/运行中发送/}).click();
  await p.getByRole('menuitemradio',{name:labels.queueAfterThisTurn}).click();
- if(mobile){await p.locator('.settings-back').click();return}
+ if(mobile){
+   const settings=p.locator('.settings-preferences');
+   assert.equal(await settings.getByText(labels.terminalTheme).count(),0);
+   assert.equal(await settings.getByText(labels.cardExtensions).count(),0);
+   const advanced=settings.locator('.settings-advanced');
+   assert.equal(await advanced.evaluate(el=>el.open),false);
+   await p.screenshot({path:path.join(dir,'mobile-preferences.png'),animations:'disabled',scale:'css'});
+   await advanced.locator('summary').tap();
+   await p.screenshot({path:path.join(dir,'mobile-preferences-expanded.png'),animations:'disabled',scale:'css'});
+   await advanced.getByRole('button',{name:labels.connections,exact:true}).tap();
+   const connections=p.locator('.connections-page');
+   await connections.locator('.connector-card .settings-identity').first().waitFor();
+   const extensions=await api('/v1/extensions');
+   for(const [i,service] of ['feishu','slack'].entries()){
+     const card=connections.locator('.connector-card').nth(i);
+     await card.getByText(extensions[service].current,{exact:true}).waitFor();
+     assert.equal(await card.locator('.connector-remove,.connector-toggle,.settings-empty-action,.install-actions button').count(),0);
+   }
+   const size=p.viewportSize();
+   for(const width of [320,1180]){
+     await p.setViewportSize({width,height:size.height});
+     assert.ok(await connections.evaluate(el=>el.scrollWidth<=el.clientWidth));
+     assert.equal(await connections.locator('.connector-remove,.connector-toggle,.settings-empty-action,.install-actions button').count(),0);
+   }
+   await p.setViewportSize(size);
+   await connections.locator('.settings-refresh').tap();
+   await p.screenshot({path:path.join(dir,'mobile-connection-status.png'),animations:'disabled',scale:'css'});
+   await p.locator('.settings-back').click();
+   await advanced.getByRole('button',{name:labels.projects,exact:true}).click();
+   const list=p.locator('.settings-project-list');
+   await p.locator('.settings-project-search input').fill(project.name);
+   await list.locator('.project-summary').filter({hasText:project.name}).first().waitFor();
+   assert.equal(await list.locator('button').count(),0);
+   await p.locator('.settings-back').click();
+   await p.locator('.settings-back').click();
+   return;
+ }
  const nav=p.locator('.settings-navigation');
  await nav.getByRole('button',{name:'Space',exact:true}).click();
  const details=p.getByRole('form',{name:'Space 基本信息'});
@@ -326,15 +362,31 @@ async function settingsJourney(p,mobile,project,api,electron,dir){
  await slack.locator('input[name=app_token]').waitFor();
  await button('取消').click();
  await interrupt(p,electron,false,'/v1/connectors/feishu/setup','','POST');
- const opening=electron.waitForEvent('window');
  await electron.evaluate(({Menu,BrowserWindow})=>{
    const item=Menu.getApplicationMenu().items.find(item=>item.label==='飞书').submenu.items.find(item=>item.label==='连接飞书…');
    item.click(undefined,BrowserWindow.getAllWindows()[0]);
  });
- const popup=await opening;
- await popup.getByRole('heading',{name:'连接飞书'}).waitFor();
- await popup.getByRole('status').filter({hasText:'关闭窗口后可重新连接'}).waitFor();
- await popup.close();
+ await dialog.getByRole('heading',{name:'连接飞书'}).waitFor();
+ await dialog.getByRole('alert').waitFor();
+ await p.keyboard.press('Escape');
+ await dialog.waitFor({state:'detached'});
+ await connection.getByRole('button',{name:'连接',exact:true}).waitFor();
+ const service=p.locator('.connections-page .settings-section').filter({hasText:'Slack'});
+ await button('卸载飞书连接器').waitFor();
+ const uninstall=service.getByRole('button',{name:'卸载 Slack 连接器',exact:true});
+ const confirm=p.locator('.connector-confirm');
+ const before=await connection.boundingBox();
+ await uninstall.click();
+ await confirm.getByRole('heading',{name:'卸载 Slack 连接器',exact:true}).waitFor();
+ assert.deepEqual(await connection.boundingBox(),before);
+ await p.keyboard.press('Escape');
+ await confirm.waitFor({state:'detached'});
+ await uninstall.click();
+ await confirm.getByRole('button',{name:'卸载',exact:true}).click();
+ await service.getByRole('button',{name:'安装',exact:true}).waitFor();
+ assert.equal(await connection.count(),1);
+ assert.equal(await connection.getByRole('button').count(),0);
+ await service.getByRole('button',{name:'安装',exact:true}).click();
  await connection.getByRole('button',{name:'连接',exact:true}).waitFor();
  await p.locator('.settings-back').click();
  console.log('desktop Space drafts, device settings, SSH failure, account order, source remove/cancel and connection draft');
@@ -472,6 +524,25 @@ module.exports=async function journeys({win,phone,space,project,api,dir,electron
    },topic.id);
    if(mobile){
      await checkMobileControls(p,'.cala-mobile-create');
+     const radar=p.locator('.board-radar:visible');
+     await radar.click();
+     const feedback=p.locator('.radar-page');
+     await feedback.locator('.radar-list-pane').getByText('Review finding 85',{exact:true}).waitFor();
+     assert.equal(await feedback.locator('.radar-navigation,.radar-add,.radar-policy,.radar-source-list').count(),0);
+     await p.screenshot({path:path.join(dir,'mobile-radar.png'),animations:'disabled',scale:'css'});
+     const state=feedback.locator('.radar-running');
+     const previousSize=p.viewportSize();
+     await p.setViewportSize({width:320,height:568});
+     await p.screenshot({path:path.join(dir,'mobile-radar-small.png'),animations:'disabled',scale:'css'});
+     assert.ok(await feedback.locator('.radar-controls').evaluate(el=>el.scrollWidth<=el.clientWidth));
+     await p.setViewportSize(previousSize);
+     const wasRunning=(await state.getAttribute('data-running'))==='true';
+     for(const running of [!wasRunning,wasRunning]){
+       await feedback.getByRole('button',{name:labels.actions,exact:true}).tap();
+       await p.getByRole('menuitem',{name:running?labels.resumeRadar:labels.pauseRadar}).tap();
+       await feedback.locator('.radar-running[data-running="'+running+'"]').waitFor();
+     }
+     await feedback.locator('.radar-back').tap();
      const stages=p.locator('.mobile-stages button');
      assert.equal(await stages.count(),3);
      const grid=p.locator('.stage-grid'),phoneSize=p.viewportSize();
@@ -576,6 +647,12 @@ module.exports=async function journeys({win,phone,space,project,api,dir,electron
    await p.locator('.token-presets').getByText('去年',{exact:true}).click();
    await p.locator('.token-range .settings-primary').click();
    await p.locator('.token-day:enabled').first().click();
+   if(mobile){
+     assert.equal(await p.locator('.token-grouping').isVisible(),false);
+     await p.locator('.token-day-detail summary').tap();
+     await p.locator('.token-day-detail').scrollIntoViewIfNeeded();
+     await p.screenshot({path:path.join(dir,'mobile-token-detail.png'),animations:'disabled',scale:'css'});
+   }
    await p.locator('.token-grouping').getByText('Agent',{exact:true}).click();
    await p.locator('.token-group-table').waitFor();
    await p.locator('.token-content[aria-busy=false]').waitFor();
@@ -796,7 +873,11 @@ module.exports=async function journeys({win,phone,space,project,api,dir,electron
        }
      }
      await session.locator('.session-attachment button').click();
-     await session.locator('.mobile-tools-toggle').click();
+     await p.keyboard.press('Control+Backquote');
+     assert.equal(await session.locator('.session-tools:visible').count(),0);
+     await session.getByRole('button',{name:labels.sessionActions}).click();
+     assert.equal(await p.getByRole('menuitem',{name:labels.terminal,exact:true}).count(),0);
+     await p.getByRole('menuitem',{name:labels.openTools,exact:true}).click();
      for(const [width,height] of [[951,585],[669,867],[951,585],[466,678]]){
        await p.setViewportSize({width,height});
        assert.equal(await composer.isVisible(),width>height,'wide tools share the session');
@@ -820,11 +901,23 @@ module.exports=async function journeys({win,phone,space,project,api,dir,electron
      await divider.press('ArrowLeft');
    }
    const tools=session.locator('.session-tools');
-   if(mobile)await tools.getByRole('button',{name:'收起目录'}).click();
-   await tools.getByRole('button',{name:'新建工具标签',exact:true}).click();
-   const choose=p.waitForEvent('filechooser');
-   await p.locator('.tool-add-menu [role=menuitem]').last().click();
-   await (await choose).setFiles({name:'review.md',mimeType:'text/markdown',buffer:Buffer.from('# Reading\n\nA passage for review.')});
+   if(mobile){
+     assert.equal(await tools.getByRole('button',{name:labels.newToolTab}).count(),0);
+     await tools.locator('.files-row').filter({hasText:'cala-notes.md'}).first().click();
+     await tools.locator('.tool-document-bar').waitFor();
+     assert.equal(await tools.getByRole('button',{name:labels.edit,exact:true}).count(),0);
+     await p.screenshot({path:path.join(dir,'mobile-review.png'),animations:'disabled',scale:'css'});
+   }
+   async function chooseDocument(){
+     if(!mobile)await tools.getByRole('button',{name:'新建工具标签',exact:true}).click();
+     const picker=p.waitForEvent('filechooser');
+     if(mobile)await tools.getByRole('button',{name:labels.toolsOpenFile,exact:true}).click();
+     else await p.locator('.tool-add-menu [role=menuitem]').last().click();
+     return picker;
+   }
+   const choose=await chooseDocument();
+   await choose.setFiles({name:'review.md',mimeType:'text/markdown',buffer:Buffer.from('# Reading\n\nA passage for review.')});
+   if(mobile)await tools.locator('.tool-tab').filter({hasText:'cala-notes.md'}).locator('.tool-tab-close').click();
    const passage=tools.getByText('A passage for review.',{exact:true});
    const addNote=async target=>{
      assert.equal(await tools.locator('.tool-document-bar').getByRole('button',{name:'添加批注'}).count(),0);
@@ -858,17 +951,11 @@ module.exports=async function journeys({win,phone,space,project,api,dir,electron
    await button('移除').click();await button('撤销移除').click();
    await p.getByText('Keep this note.',{exact:true}).waitFor();
    await p.locator('.markdown-review-close').click();
-   await tools.getByRole('button',{name:'新建工具标签',exact:true}).click();
-   const codeFile=p.waitForEvent('filechooser');
-   await p.locator('.tool-add-menu [role=menuitem]').last().click();
-   await (await codeFile).setFiles({name:'retry.ts',mimeType:'text/plain',buffer:Buffer.from('const delay = 1000;')});
+   const codeFile=await chooseDocument();
+   await codeFile.setFiles({name:'retry.ts',mimeType:'text/plain',buffer:Buffer.from('const delay = 1000;')});
    const codeLine=tools.locator('.cm-content:visible .cm-line').first();
-   await codeLine.hover();
-   const bounds=await codeLine.boundingBox();
-   await p.mouse.move(bounds.x+12,bounds.y+10);
-   await p.mouse.down();
-   await p.mouse.move(bounds.x+102,bounds.y+10,{steps:8});
-   await p.mouse.up();
+   await codeLine.filter({hasText:'const delay'}).waitFor();
+   await codeLine.dblclick({position:{x:12,y:10}});
    await addNote(codeLine);
    assert.match(await p.locator('.markdown-review-dialog blockquote').innerText(),/^const/);
    await p.getByRole('textbox',{name:'修改意见'}).fill('Increase delay');
@@ -880,10 +967,8 @@ module.exports=async function journeys({win,phone,space,project,api,dir,electron
    await tools.locator('.tool-tab[data-active=true] .tool-tab-close').click();
    await passage.waitFor();
    await tools.locator('.tool-document-bar:visible .file-notes').waitFor();
-   await tools.getByRole('button',{name:'新建工具标签',exact:true}).click();
-   const imageFile=p.waitForEvent('filechooser');
-   await p.locator('.tool-add-menu [role=menuitem]').last().click();
-   await (await imageFile).setFiles({name:'dot.png',mimeType:'image/png',buffer:Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/akcAAAAASUVORK5CYII=','base64')});
+   const imageFile=await chooseDocument();
+   await imageFile.setFiles({name:'dot.png',mimeType:'image/png',buffer:Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/akcAAAAASUVORK5CYII=','base64')});
    await tools.getByRole('button',{name:'放大图片'}).click();
    await tools.getByRole('button',{name:'重置缩放'}).click();
    await tools.locator('.tool-tab[data-active=true] .tool-tab-close').click();
@@ -1088,6 +1173,15 @@ module.exports=async function journeys({win,phone,space,project,api,dir,electron
    assert.equal(await topicInput.inputValue(),'Read @cala-brief.md ');
    await topicInput.fill('');
    if(mobile){
+     const mode=create.locator('.mobile-disclosure > summary');
+     assert.equal(await create.locator('.execution-options').isVisible(),false);
+     await p.screenshot({path:path.join(dir,'mobile-new-topic.png'),animations:'disabled',scale:'css'});
+     await mode.tap();
+     await create.getByRole('switch',{name:labels.race,exact:true}).click();
+     await create.locator('.race-fields').waitFor();
+     await p.screenshot({path:path.join(dir,'mobile-new-race.png'),animations:'disabled',scale:'css'});
+     await create.getByRole('switch',{name:labels.race,exact:true}).click();
+     await mode.tap();
      await create.locator('.combined-agent-trigger').tap();
      const picker=p.locator('.combined-agent-panel');
      await picker.locator('.agent-model-option').filter({hasText:'fixture-lead'}).tap();

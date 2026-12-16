@@ -8,13 +8,13 @@ import {newId} from '../../ui/newId';
 import type {WorkspaceApi} from '../topics/AgentPicker';
 import {ConnectionIcon} from './ConnectionIcon';
 
-import {ConnectorInstall,type Service,type useConnectorInstallations} from './ConnectorInstall';
+import {ConnectorInstall,type Service,useConnectorInstallations} from './ConnectorInstall';
 type ScanState={phase:string;message?:string;qr?:string;size?:number;expires?:number};
 type Props={
   connectors:ReturnType<typeof useConnectorInstallations>;
   api:WorkspaceApi;initial:Service;account?:string;first:boolean;close:()=>void;
-  delegateConnection:(service:string)=>Promise<void>;
-  connectSlack:(id:string)=>Promise<void>;
+  delegateConnection?:(service:string)=>Promise<void>;
+  connectSlack?:(id:string)=>Promise<void>;
 };
 function Code({size=0,qr=''}:ScanState){
   if(size<21||size>177||qr.length!==size*size)return null;
@@ -34,11 +34,20 @@ function FeishuScan({api,account,first,close}:Pick<Props,'api'|'account'|'first'
     let stopped=false,timer:ReturnType<typeof setTimeout>;
     const args={id:account||(first?'default':newId()),draft:!account};
     setState({phase:'starting'});
-    const start=api<ScanState>('startFeishu',args);
-    async function read(request:Promise<ScanState>){
+    async function begin(){
+      // The desktop menu can target the seeded account before its first grant.
+      if(account==='default'&&first){
+        const catalog=await api<{feishu:{id:string}[]}>('connectionCatalog');
+        args.draft=!catalog.feishu.some(row=>row.id===account);
+      }
+      if(stopped)return;
+      return api<ScanState>('startFeishu',args);
+    }
+    const start=begin();
+    async function read(request:Promise<ScanState|undefined>){
       try{
         const row=await request;
-        if(stopped)return;
+        if(stopped||!row)return;
         setState(row);
         if(row.phase==='connected')timer=setTimeout(()=>done.current(),650);
         else if(!['error','external','idle'].includes(row.phase))
@@ -50,7 +59,7 @@ function FeishuScan({api,account,first,close}:Pick<Props,'api'|'account'|'first'
       stopped=true;
       clearTimeout(timer);
       // A late POST must finish before cancellation. Core keeps granted accounts running.
-      if(args.draft)void start.then(()=>api('stopFeishu',args)).catch(()=>{});
+      void start.then(row=>{if(row&&args.draft)return api('stopFeishu',args)}).catch(()=>{});
     };
   },[api,account,first,revision]);
   const {phase}=state;
@@ -65,7 +74,7 @@ function FeishuScan({api,account,first,close}:Pick<Props,'api'|'account'|'first'
 
 export function ConnectDialog({api,connectors,initial,account,first,close,delegateConnection,connectSlack}:Props){
   const [service,setService]=useState(initial);
-  const ready=connectors.installed?.[service];
+  const ready=connectors.extensions?.[service].ready;
   const [busy,setBusy]=useState<'agent'|'slack'>();
   const [error,setError]=useState('');
   const [id]=useState(newId);
@@ -77,7 +86,7 @@ export function ConnectDialog({api,connectors,initial,account,first,close,delega
   }
   function submit(event:React.FormEvent<HTMLFormElement>){
     event.preventDefault();
-    if(!slack||!ready)return;
+    if(!slack||!ready||!connectSlack)return;
     const fields=new FormData(event.currentTarget);
     void run('slack',async()=>{
       await api('configureSlack',{id,...Object.fromEntries(fields)});
@@ -89,7 +98,7 @@ export function ConnectDialog({api,connectors,initial,account,first,close,delega
       <button type="button" className="remote-close" disabled={!!busy} aria-label={uiText('close')} onClick={close}><X size={18}/></button>
     </header>
     <form className="settings-form" onSubmit={submit}>
-      {!account&&<ChoicePicker label={uiText('service')} value={service} disabled={!!busy}
+      {!account&&connectSlack&&<ChoicePicker label={uiText('service')} value={service} disabled={!!busy}
         onChange={v=>{setService(v);setError('')}} items={[
           {value:'feishu',label:uiText('feishu'),icon:<ConnectionIcon kind="feishu"/>},
           {value:'slack',label:'Slack',icon:<ConnectionIcon kind="slack"/>}
@@ -102,7 +111,7 @@ export function ConnectDialog({api,connectors,initial,account,first,close,delega
       </fieldset>}
       {error&&<span role="alert" className="settings-error">{error}</span>}
       <footer>
-        {!account&&<button className="settings-button delegate-connection" type="button" disabled={!!busy}
+        {!account&&delegateConnection&&<button className="settings-button delegate-connection" type="button" disabled={!!busy}
           onClick={()=>void run('agent',()=>delegateConnection(slack?'Slack':uiText('feishu')))}>
           {busy==='agent'?<LoaderCircle size={16} className="status-spin"/>:<Bot size={16}/>}{uiText('delegateConnection')}
         </button>}
@@ -113,4 +122,12 @@ export function ConnectDialog({api,connectors,initial,account,first,close,delega
       </footer>
     </form>
   </Modal>;
+}
+
+export function FeishuMenuDialog({api,account,close}:Pick<Props,'api'|'account'|'close'>){
+  const connectors=useConnectorInstallations(api);
+  return <ConnectDialog {...{api,connectors,account}} first initial="feishu" close={()=>{
+    close();
+    window.dispatchEvent(new Event('cala-feishu-menu-closed'));
+  }}/>;
 }

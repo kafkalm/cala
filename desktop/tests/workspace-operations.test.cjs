@@ -1,6 +1,6 @@
 const {test}=require('node:test');const assert=require('node:assert/strict');const fs=require('node:fs'),path=require('node:path'),vm=require('node:vm');
 function bridge(){const handlers={},calls=[];const electron={Menu:{getApplicationMenu:()=>({append(){}}),setApplicationMenu(){}},MenuItem:class{},ipcMain:{handle:(name,fn)=>handlers[name]=fn}};
- const context={module:{exports:{}},__dirname:path.resolve(__dirname,'..'),Buffer,AbortSignal,URLSearchParams,fetch:async(url,options)=>{calls.push({url,...options});if(url.includes('/file?'))return new Response('%PDF-test',{headers:{'content-type':'application/pdf'}});return Response.json({id:'preview',url:'http://127.0.0.1:4000/.cala/open/ticket'})},require:id=>id==='electron'?electron:id==='./src/i18n/catalog.cjs'?require('../src/i18n/catalog.cjs'):id==='./workspace-routes.cjs'?require('../workspace-routes.cjs'):id==='./host-token.cjs'?{hostToken:async()=> 'test-only'}:id==='./feishu-connect.cjs'?{}:id==='./remote-operation.cjs'?require('../remote-operation.cjs'):require(id),process:{env:{}}};
+ const context={module:{exports:{}},__dirname:path.resolve(__dirname,'..'),Buffer,AbortSignal,URLSearchParams,fetch:async(url,options)=>{calls.push({url,...options});if(url.includes('/file?'))return new Response('%PDF-test',{headers:{'content-type':'application/pdf'}});return Response.json({id:'preview',url:'http://127.0.0.1:4000/.cala/open/ticket'})},require:id=>id==='electron'?electron:id==='./src/i18n/catalog.cjs'?require('../src/i18n/catalog.cjs'):id==='./workspace-routes.cjs'?require('../workspace-routes.cjs'):id==='./host-token.cjs'?{hostToken:async()=> 'test-only'}:id==='./remote-operation.cjs'?require('../remote-operation.cjs'):require(id),process:{env:{}}};
  vm.runInNewContext(fs.readFileSync(path.join(__dirname,'../feishu-menu.cjs'),'utf8'),context);context.module.exports.installFeishuMenu();
  const frame={url:require('node:url').pathToFileURL(path.resolve(__dirname,'../../docs/design/workspace/preview.html')).href};return {calls,run:(op,args)=>handlers['cala:spaces']({senderFrame:frame,sender:{mainFrame:frame}},op,args)};
 }
@@ -71,4 +71,19 @@ test('launch settings retain the target host and masked variables',async()=>{
  assert.ok(calls[0].url.endsWith('/hosts/mini/agents/agy/launch'));
  assert.equal(calls[0].method,'PUT');
  assert.deepEqual(JSON.parse(calls[0].body),settings);
+});
+test('connection management keeps each operation on the selected Core',async()=>{
+ const {run,calls}=bridge();
+ for(const [op,args] of [
+   ['extensions'],['installExtension',{service:'feishu'}],['updateExtension',{service:'slack'}],
+   ['uninstallExtension',{service:'feishu'}],['connectionCatalog'],['startFeishu',{id:'default',draft:true}],
+   ['stopFeishu',{id:'default',draft:true}],['configureSlack',{id:'a',owner_id:'user'}],
+ ])await run(op,{hostId:'linux',...args});
+ assert.deepEqual(calls.map(c=>[c.method,new URL(c.url).pathname+new URL(c.url).search]),[
+   ['GET','/v1/hosts/linux/extensions'],['POST','/v1/hosts/linux/extensions/feishu/install'],
+   ['POST','/v1/hosts/linux/extensions/slack/update'],['DELETE','/v1/hosts/linux/extensions/feishu'],
+   ['GET','/v1/hosts/linux/connection-catalog'],['POST','/v1/hosts/linux/connectors/feishu/setup?draft=default'],
+   ['DELETE','/v1/hosts/linux/connectors/feishu/setup?draft=default'],['PUT','/v1/hosts/linux/connectors/slack/setup?account=a'],
+ ]);
+ assert.deepEqual(JSON.parse(calls.at(-1).body),{owner_id:'user'});
 });

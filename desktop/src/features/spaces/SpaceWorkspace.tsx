@@ -1,3 +1,4 @@
+import {FeishuMenuDialog} from '../settings/ConnectDialog';
 import {currentLocale,uiText} from '../../i18n';
 import {RaceSessionAction} from '../topics/RaceRound';
 import {raceBoard} from '../topics/raceBoard';
@@ -7,7 +8,7 @@ import {useWorkspaceScroll} from './useWorkspaceScroll';
 import {useWorkspaceRoute} from './useWorkspaceRoute';
 import {TopicSources,TopicSourcesDialog} from '../topics/TopicSources';
 import {rememberPosition,restorePosition,savedPosition,type ReadingPosition} from '../../api/mobileReadingPosition';
-import {nativeMobile} from '../../api/mobileHost';
+import {mobileClient,nativeMobile} from '../../api/mobileHost';
 import {readWorkspace,saveWorkspace,scopedKey} from '../../api/mobileCache';
 import {GoTo,type Destination} from '../navigation/GoTo';
 import {TopicActions,TopicArchive,BoardContext,ArchiveReceipt} from '../topics/TopicActions';
@@ -356,15 +357,9 @@ function Board({space,spaces,select,applySpace,refreshSpaces}:{space:Space;space
     node.scrollIntoView({block:'center',behavior:smooth?'smooth':'instant'});
     node.focus({preventScroll:true});
   },[locationVisit,locationReady]);
-  async function connect(account=space.feishu_account) {
-    try {
-      const installed=await host<{feishu:boolean}>('connectorInstallations');
-      if(!installed.feishu){setView('CONNECTIONS');return}
-      await (window as unknown as {calaFeishu:{connect:(id:string)=>Promise<void>}}).calaFeishu.connect(account);}
-    catch(e){setError(workspaceError(e));}
-  }
+  const [menuAccount,setMenuAccount]=useState('');
   useEffect(()=>{
-    const open=()=>{void connect()};
+    const open=()=>setMenuAccount(space.feishu_account||'default');
     window.addEventListener('cala-connect-current',open);
     return ()=>window.removeEventListener('cala-connect-current',open);
   },[space.feishu_account]);
@@ -400,6 +395,7 @@ function Board({space,spaces,select,applySpace,refreshSpaces}:{space:Space;space
     },
   };
   return <div ref={workspace} data-mobile={mobile} data-session={Boolean(selectedTask&&view==='KANBAN')} data-theme={appearance.darkMode?'dark':'light'} className={'workspace-app space-workspace relative flex flex-col overflow-hidden '+appearance.textMain}>
+    {menuAccount&&<FeishuMenuDialog api={host} account={menuAccount} close={()=>setMenuAccount('')}/>}
     {sourceTopic&&<TopicSourcesDialog topic={sourceTopic} api={host} refresh={refresh} close={()=>setSourceTopic(null)}/>}
     <div className="workspace-layout" data-expanded={expanded}>
       {mobile&&view==='KANBAN'&&<MobileWorkspaceHeader tab={mobileTab} navigation={mobileNavigation} appearance={appearance} spacePicker={spacePicker}
@@ -501,7 +497,7 @@ function Board({space,spaces,select,applySpace,refreshSpaces}:{space:Space;space
     {raceSource&&<TopicCreateDialog source={raceSource} initialPrompt={raceSource.prompt} appearance={appearance} api={host} projects={projects} initialProject={raceSource.project} initialHost={raceSource.hostId} close={()=>setRaceSource(undefined)} created={finishTopicCreation}/>}
     {(editor==='topic'||(editor==='task'&&selected))&&<TopicCreateDialog
       destination={editor==='task'&&selected?{id:workspaceRef(selected.id).id,title:selected.title,start:startTask}:undefined}
-      paused={view!=='KANBAN'} configure={(hostId,id)=>{
+      paused={view!=='KANBAN'} configure={mobileClient?undefined:(hostId,id)=>{
       setSettingsProject(workspaceKey(hostId,id));setView('PROJECT_AGENT');
     }} initialPrompt={input} appearance={appearance} api={host} projects={projects} initialProject={editor==='task'&&selected?workspaceRef(selected.project_id).id:createProject??workspaceRef(scope==='ALL'?space.inspiration_id:projectId).id} initialHost={executionHost} close={()=>setEditor('')} created={finishTopicCreation}/>}
     {editor==='space'&&<WorkspaceEditor appearance={appearance} close={()=>setEditor('')}

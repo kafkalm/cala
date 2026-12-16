@@ -383,6 +383,8 @@ Mac mini 上的 cala-core 是配对和设备凭据的唯一签发方。已有 Ho
 
 ### 手机浏览器工作区
 
+手机入口及平台差异见[手机端功能表](mobile-features.md)。移动端精简仅调整共享前端的功能入口，不改变已有的 Core 路由与授权。
+
 原生 iOS App 位于 [`ios/`](../ios/README.md)，内置同一份界面，通过原生 URLSession 访问以下 Core API，Token 保存于钥匙串。
 
 Core 默认在同源 `/mobile` 提供编译时内置的工作区。开发时可设置 `CALA_MOBILE_HTML` 指向其他共享前端构建。Electron 和演示预览使用同一份前端构建。
@@ -481,11 +483,23 @@ Use `cala radar stop PROJECT` and `cala radar start PROJECT` to pause and resume
 
 Use `cala radar feishu add PROJECT` to monitor the Project's bound Feishu group using the account that owns the binding. Use `cala radar feishu add PROJECT oc_CHAT_ID` to add another group, `cala radar feishu list PROJECT` to list groups, and `cala radar feishu remove PROJECT oc_CHAT_ID` to stop monitoring one. The API equivalent is `POST /v1/projects/{project}/radar/sources` with `{"kind":"feishu"}` or explicit `target` and optional `account`. Repeating the call reuses the same source.
 
-Feishu and Slack are optional, per-Core connector extensions. `GET /v1/connectors/installations` returns `{"feishu":false,"slack":false}` on a clean host. `POST /v1/connectors/{service}/install` accepts `feishu` or `slack` and returns the same status after installing the selected worker and, if needed, a shared Node runtime. Installation does not create an account or authorize a service. The CLI equivalents are `cala connector installations` and `cala connector install SERVICE`.
+Feishu and Slack are optional extensions on the Core hosting the accounts. Setup targets the directly connected Core. Desktop Settings and the CLI can also target a paired Core using the host proxy or `cala --host ID …`. The host owns the installation, Node runtime, processes, credentials and account catalog.
+
+| Core API | CLI |
+| --- | --- |
+| `GET /v1/extensions` | `cala extension list` |
+| `POST /v1/extensions/{service}/install` | `cala extension install feishu` |
+| `POST /v1/extensions/{service}/update` | `cala extension update slack` |
+| `POST /v1/extensions/update` | `cala extension update` |
+| `DELETE /v1/extensions/{service}` | `cala extension uninstall slack` |
+
+All return a map keyed by `feishu` and `slack` with `installed`, `ready`, `external`, `current` (null for unversioned or missing packages), and `latest` (compatible with this Core release). Updating all skips absent and externally managed extensions. Uninstall stops the service and retains accounts, bindings and shared Node. After reinstall, reconnect the account explicitly. The legacy installations and install routes under `/v1/connectors` return readiness booleans.
+
+`GET /v1/connection-catalog` lists accounts on the selected Core. Space and Project pickers use the federated catalog. Slack setup takes host or paired Core credentials. Browser and phone pairings can manage extensions on their directly connected Core, but cannot submit Slack credentials.
 
 In Settings the first Feishu scan uses `POST /v1/connectors/feishu/setup?draft=default`. Additional scans use a fresh UUID in `draft`. Poll GET on the same path. DELETE cancels an ungranted scan. The connector registers the returned identity with Core after authorization. The connection catalog exposes phase and enabled status without the QR matrix. Existing accounts use `?account=ID` for POST (connect), GET (status) or DELETE (disable). Slack reports `ready` when running and gets its display name from the authenticated workspace. Explicit names take precedence.
 
-`cala connector list`, `cala connector status SERVICE ID` and `cala connector connect SERVICE ID` operate on local accounts. For Feishu, omitting ID uses the default account. Authorize in Settings. Core supervises enabled workers and retries failed processes with exponential backoff from one to sixty seconds. Manual disconnect persists until explicitly re-enabled.
+`cala connector list`, `cala connector status SERVICE ID` and `cala connector connect SERVICE ID` operate on accounts on the selected Core. Omitting ID uses the default account. Authorize in Settings. Core supervises enabled workers and retries failed processes with exponential backoff from one to sixty seconds. Manual disconnect persists until explicitly re-enabled.
 
 For managed Feishu apps, request group history via `POST /v1/connectors/feishu/setup?account=ACCOUNT&radar=true` on the connector host. Use the existing setup status endpoint for QR authorization. This upgrades the same app and requests tenant scopes `im:message:readonly` and `im:message.group_msg`. Tenant approval and membership in the target group are required. The ordinary chat setup still requests mention-only access. External workers manage their own permissions. The Project Radar and Feishu account must both be enabled for polling.
 

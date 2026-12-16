@@ -1,3 +1,4 @@
+import {mobileClient} from '../../api/mobileHost';
 import React,{useEffect,useLayoutEffect,useMemo,useRef,useState,useSyncExternalStore} from 'react';
 import {ArrowDown,ArrowUp,Code,Eye,GitCompare,LoaderCircle,Pencil} from 'lucide-react';
 import {AutoSave,type SaveStatus} from '../../ui/autoSave';
@@ -39,7 +40,7 @@ type Props={
 export function TextDocument({address,version,git,artifact,active,compact,onAnnotate,api,taskId,draftKey,actions,statusChanged,saved,contentProps}:Props){
   const {path,text='',location}=artifact;
   const markdown=artifact.kind==='markdown';
-  const writable=Boolean(path&&onAnnotate);
+  const writable=!mobileClient&&Boolean(path&&onAnnotate);
   const buffer=useMemo(()=>fileBuffer(draftKey,text,async(value,expected)=>{
     await api('saveSessionFile',{id:taskId,path,text:value,expected});
   }),[draftKey,version,text]);
