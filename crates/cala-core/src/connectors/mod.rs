@@ -1,5 +1,4 @@
 pub(crate) mod feishu;
-pub(crate) mod install;
 pub(crate) mod slack;
 
 use crate::App;

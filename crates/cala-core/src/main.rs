@@ -7,6 +7,7 @@ mod commands;
 mod config;
 mod connectors;
 mod delegation;
+mod extensions;
 mod model_providers;
 mod orchestration;
 mod peers;
@@ -41,6 +42,7 @@ pub struct App {
     devices_revoked: watch::Sender<()>,
     browsers: browser::Browsers,
     extensions: card_extensions::Extensions,
+    extension_changes: tokio::sync::Mutex<()>,
     slack: connectors::slack::Worker,
     feishu: connectors::feishu::Worker,
     data: PathBuf,

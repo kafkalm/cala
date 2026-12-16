@@ -45,6 +45,35 @@ pub(super) async fn host_only(
     next.run(req).await
 }
 
+// The general auth layer has already checked the grant. A browser pairing
+// cannot configure Slack credentials or proxy through another Core.
+pub(super) async fn host_or_peer(
+    State(app): State<Arc<App>>,
+    req: Request<axum::body::Body>,
+    next: Next,
+) -> Response {
+    let Some(token) = bearer(&req) else {
+        return unauthorized();
+    };
+    if token != app.token {
+        let peer=app.db.0.lock().unwrap().query_row(
+            "SELECT EXISTS(SELECT 1 FROM paired_devices d JOIN paired_device_hosts h ON h.device_id=d.id WHERE d.token_digest=?)",
+            [digest(token)],|row|row.get::<_,bool>(0));
+        match peer {
+            Ok(true) => (),
+            Ok(false) => {
+                return ApiError(
+                    StatusCode::FORBIDDEN,
+                    "Manage Slack on its Core or a paired Core".into(),
+                )
+                .into_response()
+            }
+            Err(e) => return db_error(e).into_response(),
+        }
+    }
+    next.run(req).await
+}
+
 pub(super) fn digest(secret: &str) -> [u8; 32] {
     Sha256::digest(secret.as_bytes()).into()
 }

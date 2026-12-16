@@ -2,7 +2,7 @@ import test from 'node:test';
 import {coreAddress} from '../shared/test-core.js';
 import assert from 'node:assert/strict';
 import {spawn} from 'node:child_process';
-import {mkdtemp,readFile,rm,writeFile} from 'node:fs/promises';
+import {mkdir,symlink,mkdtemp,readFile,rm,writeFile} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {fileURLToPath} from 'node:url';
@@ -27,7 +27,12 @@ async function start(t,overrides={}){
 }
 
 test('Core installs only the selected connector without npm or node on PATH',async t=>{
-  const {dir,cala}=await start(t,{PATH:'',CALA_CONNECTOR_ELECTRON:process.execPath,NODE_PATH:''});
+  const dirForNode=await mkdtemp(join(tmpdir(),'cala-runtime-'));
+  t.after(()=>rm(dirForNode,{recursive:true,force:true}));
+  const bin=join(dirForNode,'nvm/versions/node',process.version,'bin');
+  await mkdir(bin,{recursive:true});
+  await symlink(process.execPath,join(bin,'node'));
+  const {dir,cala}=await start(t,{PATH:'',NODE_PATH:'',NVM_DIR:join(dirForNode,'nvm')});
   // Stop at credential validation before making any requests to Feishu.
   await writeFile(join(dir,'feishu-account.json'),JSON.stringify({FEISHU_TENANT_KEY:'test',FEISHU_APP_ID:''}));
   const list='/v1/connectors/installations', install='/v1/connectors/feishu/install';
