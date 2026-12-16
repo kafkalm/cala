@@ -8,7 +8,7 @@ const diagramBundle=await build({entryPoints:['src/features/session/mermaidRunti
 
 const bundle = await build({
   charset: 'utf8',
-  loader: {'.png':'dataurl'},
+  loader: {'.png':'dataurl','.webp':'dataurl'},
   stdin: {
     contents: "import React from 'react'; import {createRoot} from 'react-dom/client'; import App from './src/App'; createRoot(document.getElementById('root')).render(React.createElement(App));",
     resolveDir: process.cwd()
@@ -30,6 +30,7 @@ const sheets = [
   'features/topics/topicExecutionCard', 'features/topics/sessionDirectory', 'features/spaces/mobile', 'features/navigation/goTo',
   'quiet-tide', 'features/topics/approval', 'features/monitor/tokenStatistics',
   'features/topics/topicSources', 'features/topics/cardExtensions', 'features/topics/race', 'features/setup/setup', 'ui/language-map', 'features/monitor/workspaceMonitor', 'features/spaces/ios',
+  'features/spaces/onboarding/pairing',
 ];
 const workspaceCss = (await Promise.all(sheets.map(name=>readFile('src/'+name+'.css','utf8')))).join('\n');
 const cove = '../docs/design/proposals/startup-guide/cove-styles';

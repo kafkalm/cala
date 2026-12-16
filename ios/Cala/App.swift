@@ -39,7 +39,7 @@ final class WorkspaceController: UIViewController, WKNavigationDelegate, WKScrip
         webView.isInspectable = true
         #endif
         webView.isOpaque = false
-        webView.backgroundColor = .systemGroupedBackground
+        webView.backgroundColor = UIColor(named: "CalaPaper")
         registerForTraitChanges([UITraitAccessibilityContrast.self]) { (self: WorkspaceController, _: UITraitCollection) in
             self.webView.evaluateJavaScript(self.paletteScript)
         }
@@ -171,8 +171,16 @@ final class WorkspaceController: UIViewController, WKNavigationDelegate, WKScrip
         guard message.frameInfo.isMainFrame, message.frameInfo.request.url?.standardizedFileURL == page.standardizedFileURL,
               let body = message.body as? [String: Any] else { replyHandler(nil, "Unavailable"); return }
         Task { @MainActor in
-            do { replyHandler(try await host.handle(body), nil) }
-            catch { replyHandler(nil, error.localizedDescription) }
+            do {
+                // After a network response, JS focus alone moves the caret without reopening the keyboard.
+                if body["op"] as? String == "focusInput", let id = body["id"] as? String {
+                    _ = try await webView.callAsyncJavaScript("document.getElementById(id)?.focus({preventScroll:true})",
+                                                            arguments: ["id": id], in: nil, in: .page)
+                    replyHandler(nil, nil)
+                } else {
+                    replyHandler(try await host.handle(body), nil)
+                }
+            } catch { replyHandler(nil, error.localizedDescription) }
         }
     }
 

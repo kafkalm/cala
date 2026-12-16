@@ -51,6 +51,57 @@ final class MobileHostTests: XCTestCase {
         XCTAssertEqual(legacy.3, "old")
     }
 
+    func testInvitationWithRelayAlsoHasDirectAddresses() throws {
+        let text = #"{"qr_payload":{"version":2,"host_id":"cala","local_url":"http://mac.local:4318","remote_url":"https://mac.example","code":"invite","relay":{}}}"#
+        let invite = try MobileHost().parseInvitation(text)
+        XCTAssertEqual(invite.0.host, "mac.local")
+        XCTAssertEqual(invite.1?.host, "mac.example")
+        XCTAssertEqual(invite.2, "cala")
+        XCTAssertEqual(invite.3, "invite")
+    }
+
+    func testShortCodeRegistrationAndReplay() async throws {
+        let pair = URL(string: "http://127.0.0.1:8799")!
+        guard (try? await URLSession.shared.data(from: pair.appending(path: "v1/pair/health"))) != nil,
+              (try? await fixture("/health")) != nil else {
+            throw XCTSkip("Start local Cala Pair and the isolated iOS fixture")
+        }
+        let issued = try await fixture("/v1/pairing/code", method: "POST", body: [:])
+        let code = try XCTUnwrap(issued["code"] as? String)
+        XCTAssertEqual(code.count, 8)
+        let input = ["op": "pair", "invitation": "\(code.prefix(4)) – \(code.suffix(4))", "deviceName": "Short code test"]
+        let offline = MobileHost(pairService: URL(string: "http://127.0.0.1:0")!)
+        let previous = offline.cacheScope
+        do {
+            _ = try await offline.handle(input)
+            XCTFail("Discovery is offline")
+        } catch {
+            XCTAssertEqual(error.localizedDescription, "Cala Pair is unavailable. Try again.")
+        }
+        XCTAssertEqual(offline.cacheScope, previous)
+        let host = MobileHost(pairService: pair)
+        _ = try await host.handle(input)
+        let restored = MobileHost()
+        let response = try await restored.handle(["op": "request", "path": "/v1/spaces"])
+        XCTAssertEqual(response["status"] as? Int, 200)
+        let status = try await fixture("/v1/pairing/code")
+        XCTAssertEqual(status["state"] as? String, "paired")
+        XCTAssertEqual(status["paired_name"] as? String, "Short code test")
+        do {
+            _ = try await host.handle(input)
+            XCTFail("An invitation can be claimed only once")
+        } catch {
+            XCTAssertTrue(["Invalid or expired pairing invite", "Code expired or not found"].contains(error.localizedDescription))
+        }
+        XCTAssertEqual(host.cacheScope, restored.cacheScope)
+        let devices = try await fixture("/v1/devices")
+        let rows = try XCTUnwrap(devices["devices"] as? [[String: Any]])
+        let id = try XCTUnwrap(rows.first { $0["name"] as? String == "Short code test" }?["id"] as? String)
+        _ = try await fixture("/v1/devices/\(id)", method: "DELETE")
+        _ = try await restored.handle(["op": "request", "path": "/v1/spaces"])
+        XCTAssertFalse(MobileHost().paired)
+    }
+
     private func checkRestoredAttachments(projectID: String) async throws {
         let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.first as? UIWindowScene)
         let window = UIWindow(windowScene: scene)

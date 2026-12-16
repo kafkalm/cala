@@ -60,16 +60,18 @@ async function api(route,body,method=body?'POST':'GET'){const r=await fetch(base
  const previousDevices=new Set((await api('/v1/devices')).devices.map(d=>d.id));
  const phoneInvite=await api('/v1/pairing/invites',{local_url:base});
  await phone.goto(base+'/app');
- const pairInput=phone.locator('form input'),pairButton=phone.locator('form button');
+ await phone.locator('.intro-connect').tap();
+ const pairInput=phone.locator('form input');
+ await phone.locator('.pair-sheet').evaluate(el=>Promise.all(el.getAnimations().map(a=>a.finished)));
+ const pairBox=await pairInput.boundingBox();
  await pairInput.fill(invitation.qr_payload.code); // Already consumed by the desktop browser.
- const pairBox=await pairButton.boundingBox();
- await pairButton.tap();
  await phone.locator('form [role=alert]').waitFor();
- assert.equal(await pairInput.inputValue(),invitation.qr_payload.code);
- assert.deepEqual(await pairButton.boundingBox(),pairBox);
+ assert.equal(await pairInput.inputValue(),'');
+ await phone.locator('.pair-invitation').waitFor();
+ assert.deepEqual(await pairInput.boundingBox(),pairBox);
  await pairInput.fill(phoneInvite.qr_payload.code);
  assert.equal(await phone.locator('form [role=alert]').count(),0);
- await pairButton.tap();
+ await phone.locator('.mobile-intro').waitFor({state:'detached'});
  await phone.locator('.space-workspace').waitFor();
  assert.equal(await phone.locator('.setup-page').count(),0);
  assert.equal(await phone.evaluate(()=>localStorage.getItem('cala.setup.complete')),null);
@@ -80,6 +82,7 @@ async function api(route,body,method=body?'POST':'GET'){const r=await fetch(base
  assert.equal(await phone.locator('.setup-page').count(),0);
 
  // The POST returns a complete Space. Losing a second read must not strand the user in Personal.
+ await page.bringToFront();
  const switcher=page.locator('.space-switcher .agent-picker-trigger');
  await switcher.click();
  await page.locator('.choice-menu .choice-action').click();
@@ -190,7 +193,7 @@ async function api(route,body,method=body?'POST':'GET'){const r=await fetch(base
  assert.ok(phoneGrant);
  await api('/v1/devices/'+phoneGrant.id,undefined,'DELETE');
  await phone.reload();
- await phone.getByRole('heading',{name:'配对设备',exact:true}).waitFor();
+ await phone.locator('.intro-connect').waitFor();
  assert.equal(await phone.evaluate(()=>sessionStorage.getItem('cala.mobile.deviceToken')),null);
  await phone.close();
  // A delayed, interrupted creation keeps its draft and cannot steal navigation.

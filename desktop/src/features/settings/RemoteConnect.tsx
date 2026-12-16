@@ -11,7 +11,7 @@ type Peer={host_id:string;name:string;reverse_connected?:boolean};
 export function pairingError(error:unknown){
  const detail=workspaceError(error);
  const message=detail.replace(/^HTTP \d+[: ·]*/,'')||detail;
- const errors = ['pairingExpired','pairingDigits','pairingSelf','pairingInviteInvalid','pairingUnavailable','pairingThrottled'] as const;
+ const errors = ['pairingExpired','pairingDigits','pairingSelf','pairingInviteInvalid','pairingComputerUnavailable','pairingUnavailable','pairingThrottled','connectionFailed'] as const;
  const key=errors.find(key=>english[key]===message);
  return key?uiText(key):message;
 }
