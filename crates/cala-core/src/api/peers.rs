@@ -153,17 +153,20 @@ pub(super) fn supported(method: &Method, path: &str) -> bool {
     match *method {
         Method::GET => matches!(
             parts.as_slice(),
-            ["git"
-                | "snapshot"
-                | "orchestrations"
-                | "events"
-                | "providers"
-                | "provider-presets"
-                | "spaces"
-                | "agents"
-                | "codex-accounts"
-                | "connection-catalog"
-                | "external-channels"]
+            ["extensions"]
+                | ["connectors", "installations"]
+                | ["connectors", "feishu" | "slack", "setup"]
+                | ["git"
+                    | "snapshot"
+                    | "orchestrations"
+                    | "events"
+                    | "providers"
+                    | "provider-presets"
+                    | "spaces"
+                    | "agents"
+                    | "codex-accounts"
+                    | "connection-catalog"
+                    | "external-channels"]
                 | ["connectors", "gmail", "accounts" | "labels" | "preview"]
                 | ["connectors", "email", "accounts" | "discover" | "folders"]
                 | ["spaces", _, "snapshot" | "monitor" | "token-activity"]
@@ -201,7 +204,9 @@ pub(super) fn supported(method: &Method, path: &str) -> bool {
         ),
         Method::DELETE => matches!(
             parts.as_slice(),
-            ["subscriptions", _, "accounts", _]
+            ["extensions", "feishu" | "slack"]
+                | ["connectors", "feishu" | "slack", "setup"]
+                | ["subscriptions", _, "accounts", _]
                 | ["subscriptions", _, "accounts", _, "login"]
                 | ["providers", _]
                 | ["agents", _, "defaults"]
@@ -212,7 +217,8 @@ pub(super) fn supported(method: &Method, path: &str) -> bool {
         ),
         Method::PUT => matches!(
             parts.as_slice(),
-            ["tasks", _, "file"]
+            ["connectors", "slack", "setup"]
+                | ["tasks", _, "file"]
                 | ["projects", _, "orchestrator" | "card-extensions"]
                 | ["card-extensions", "defaults"]
                 | ["tasks", _, "session", "config"]
@@ -234,7 +240,10 @@ pub(super) fn supported(method: &Method, path: &str) -> bool {
         ),
         Method::POST => matches!(
             parts.as_slice(),
-            ["providers"]
+            ["extensions", "update"]
+                | ["extensions", "feishu" | "slack", "install" | "update"]
+                | ["connectors", "feishu" | "slack", "install" | "setup"]
+                | ["providers"]
                 | ["projects"]
                 | ["tasks", _, "session", "compact" | "prediction"]
                 | ["providers", _, "login"]
@@ -340,10 +349,43 @@ async fn forward(
         route.push('?');
         route.push_str(query);
     }
-    let result = app
+    let request = app
         .peers
-        .forward(&peer, method, &route, body, key.as_deref())
-        .await;
+        .forward(&peer, method, &route, body, key.as_deref());
+    // A first install may download Node. The destination completes a reserved
+    // operation even if the original request ends. Never replay the write.
+    let result = if let Some(key) = key.as_ref().filter(|_| path.starts_with("extensions/")) {
+        use std::time::Duration;
+        match tokio::time::timeout(Duration::from_secs(30), request).await {
+            Ok(result) => result,
+            Err(_) => {
+                let receipt = format!("/v1/operations/{key}");
+                loop {
+                    let Ok((StatusCode::OK, bytes, _)) = app
+                        .peers
+                        .forward(&peer, Method::GET, &receipt, Bytes::new(), None)
+                        .await
+                    else {
+                        break Err(Failure::Unknown);
+                    };
+                    let value: Value = serde_json::from_slice(&bytes).map_err(internal)?;
+                    match value["state"].as_str() {
+                        Some("finished") => {
+                            let status = StatusCode::from_u16(
+                                value["status"].as_u64().unwrap_or(500) as u16,
+                            )
+                            .map_err(internal)?;
+                            return Ok((status, Json(value["result"].clone())).into_response());
+                        }
+                        Some("pending") => tokio::time::sleep(Duration::from_secs(1)).await,
+                        _ => break Err(Failure::Unknown),
+                    }
+                }
+            }
+        }
+    } else {
+        request.await
+    };
     Ok(match result {
         Ok((status, bytes, mime)) => (
             status,

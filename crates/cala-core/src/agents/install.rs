@@ -48,7 +48,7 @@ pub(super) fn binary(kind: AgentKind) -> String {
 
 // GUI launches often skip nvm's shell initialization. Never source user shell
 // scripts or change the PATH of Core and unrelated processes.
-pub(super) fn nvm_executable(name: &str) -> Option<PathBuf> {
+pub(crate) fn nvm_executable(name: &str) -> Option<PathBuf> {
     let root = std::env::var_os("NVM_DIR")
         .filter(|p| !p.is_empty())
         .map(PathBuf::from)

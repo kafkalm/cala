@@ -10,6 +10,18 @@ use std::{
 struct Route(&'static str, &'static str, &'static str);
 
 const ROUTES: &[Route] = &[
+    Route("extension list", "GET", "/v1/extensions"),
+    Route(
+        "extension install",
+        "POST",
+        "/v1/extensions/{service}/install",
+    ),
+    Route(
+        "extension update",
+        "POST",
+        "/v1/extensions/{service}/update",
+    ),
+    Route("extension uninstall", "DELETE", "/v1/extensions/{service}"),
     Route(
         "connector installations",
         "GET",
@@ -167,6 +179,10 @@ fn help() {
   topic restore TOPIC           Restore a Topic to the board
   topic start PROJECT TITLE     Save a Topic and start its first Task
   task read TASK [CURSOR]       Read the task conversation
+  extension list                Show extensions on the selected Core
+  extension install SERVICE     Install feishu or slack
+  extension update [SERVICE]    Update one or all installed extensions
+  extension uninstall SERVICE   Stop the extension and retain account data
   connector installations       Check optional connector extensions
   connector install SERVICE     Install feishu or slack on this Core
   connector list                List local connector accounts
@@ -276,8 +292,11 @@ async fn main() -> Result<()> {
     let mut view = "";
     let mut query = None;
     match words.as_slice() {
+        ["extension", "update"] => {
+            normalized = vec!["api".into(), "POST".into(), "/v1/extensions/update".into()]
+        }
         ["peer", "ssh", target] => normalized[2] = json!({"target":target}).to_string(),
-        ["connector", "connect" | "status", "feishu"] => {}
+        ["connector", "connect" | "status", "feishu" | "slack"] => {}
         ["connector", "connect" | "status", "slack" | "feishu", id] => {
             normalized.truncate(3);
             query = Some(("account", *id));

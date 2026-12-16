@@ -141,14 +141,14 @@ impl Worker {
         let data = Self::directory(root, account);
         std::fs::create_dir_all(&data)?;
         let external = std::env::var_os("CALA_FEISHU_WORKER")
-            .filter(|_| account == "default" && !data.join("feishu-account.json").exists());
+            .filter(|_| crate::extensions::external(root, account));
         let mut command = if let Some(script) = &external {
             ensure!(std::path::Path::new(script).is_file(), "未找到飞书连接器");
-            let mut command = tokio::process::Command::new("node");
+            let mut command = tokio::process::Command::new(crate::extensions::node(root));
             command.arg(script);
             command
         } else {
-            super::install::command(root, "feishu")?
+            crate::extensions::command(root, "feishu")?
         };
         let status = data.join("feishu-status.json");
         std::fs::write(
@@ -176,6 +176,15 @@ impl Worker {
             std::fs::remove_file(disabled)?
         }
         Ok(())
+    }
+    pub fn managed_accounts(&self, root: &std::path::Path) -> Vec<String> {
+        self.process
+            .lock()
+            .unwrap()
+            .keys()
+            .filter(|id| !crate::extensions::external(root, id))
+            .cloned()
+            .collect()
     }
     pub fn supervise(&self, root: &std::path::Path) {
         for (id, (process, _)) in self.process.lock().unwrap().iter_mut() {

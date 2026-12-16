@@ -89,16 +89,23 @@ pub(super) async fn connect(
     State(app): State<Arc<App>>,
     Query(filter): Query<Filter>,
 ) -> ApiResult {
-    if let Some(draft) = filter.draft {
+    let id = if let Some(draft) = filter.draft {
         let id = draft_account(&draft)?;
         app.feishu.start_draft(&app.data, &app.token, &id)?;
-        return Ok(Json(app.feishu.status(&app.data, &id)?));
+        id
+    } else {
+        let history = filter.radar;
+        let id = selected(&app, filter)?;
+        app.feishu
+            .start_with_history(&app.data, &app.token, &id, history)?;
+        id
+    };
+    // The QR is ephemeral. Only GET returns it, never a persisted write receipt.
+    let status = app.feishu.status(&app.data, &id)?;
+    if status["phase"] == "scan" {
+        return Ok(Json(json!({"phase":"starting"})));
     }
-    let history = filter.radar;
-    let id = selected(&app, filter)?;
-    app.feishu
-        .start_with_history(&app.data, &app.token, &id, history)?;
-    Ok(Json(app.feishu.status(&app.data, &id)?))
+    Ok(Json(status))
 }
 pub(super) async fn status(State(app): State<Arc<App>>, Query(filter): Query<Filter>) -> ApiResult {
     Ok(Json(

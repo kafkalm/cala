@@ -121,7 +121,7 @@ impl Worker {
         }
         let installation: Installation =
             serde_json::from_slice(&std::fs::read(data.join("slack-installation.json"))?)?;
-        let mut command = super::install::command(root, "slack")?;
+        let mut command = crate::extensions::command(root, "slack")?;
         command
             .env("CALA_SLACK_ACCOUNT", account)
             .env("SLACK_APP_TOKEN", installation.app_token)

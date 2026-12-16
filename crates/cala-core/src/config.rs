@@ -64,6 +64,7 @@ pub async fn load() -> Result<(Arc<App>, std::fs::File)> {
         devices_revoked: watch::channel(()).0,
         browsers: Default::default(),
         extensions: Default::default(),
+        extension_changes: Default::default(),
         data,
         token,
         agent_probes: Default::default(),

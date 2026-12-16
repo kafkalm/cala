@@ -6,6 +6,7 @@ mod federation;
 mod git_tools;
 pub(crate) mod terminal;
 mod topic_sources;
+use crate::extensions::{self, Action as ExtensionAction};
 use crate::runtime::Action;
 use crate::App;
 use anyhow::Result;
@@ -104,8 +105,17 @@ pub fn router(app: Arc<App>) -> Router {
         .route("/app", application.clone())
         .route("/mobile", application);
     Router::new()
+        .route("/v1/extensions", get(extension_list))
+        .route("/v1/extensions/{service}/install",post(extension_install))
+        .route("/v1/extensions/{service}/update",post(extension_update))
+        .route("/v1/extensions/update",post(extension_update_all))
+        .route("/v1/extensions/{service}",axum::routing::delete(extension_uninstall))
         .route("/v1/connectors/installations",get(connector_installations))
         .route("/v1/connectors/{service}/install",post(install_connector))
+        .route("/v1/connectors/slack/setup",
+            get(slack_status).put(slack_configure).post(slack_start).delete(slack_stop)
+            .route_layer(middleware::from_fn_with_state(app.clone(), pairing::host_or_peer)))
+
         .route(
             "/v1/connectors/feishu/setup",
             get(feishu::status)
@@ -352,13 +362,6 @@ pub fn router(app: Arc<App>) -> Router {
                 .route("/v1/card-extensions/inspect", post(card_extensions::inspect))
                 .route("/v1/card-extensions/install", post(card_extensions::install))
                 .route("/v1/connectors/slack/accounts", get(slack_accounts))
-                .route(
-                    "/v1/connectors/slack/setup",
-                    get(slack_status)
-                        .put(slack_configure)
-                        .post(slack_start)
-                        .delete(slack_stop),
-                )
                 .route_layer(middleware::from_fn_with_state(
                     app.clone(),
                     pairing::host_only,
@@ -412,13 +415,40 @@ impl From<crate::commands::CommandError> for ApiError {
     }
 }
 
-async fn connector_installations(State(app): State<Arc<App>>) -> ApiResult {
-    Ok(Json(crate::connectors::install::status(&app.data).await))
+async fn extension_list(State(app): State<Arc<App>>) -> ApiResult {
+    Ok(Json(extensions::status(&app.data).await))
 }
-async fn install_connector(State(app): State<Arc<App>>, Path(service): Path<String>) -> ApiResult {
+async fn extension_install(State(app): State<Arc<App>>, Path(service): Path<String>) -> ApiResult {
     Ok(Json(
-        crate::connectors::install::install(&app.data, &service).await?,
+        extensions::change(&app, Some(&service), ExtensionAction::Install).await?,
     ))
+}
+async fn extension_update(State(app): State<Arc<App>>, Path(service): Path<String>) -> ApiResult {
+    Ok(Json(
+        extensions::change(&app, Some(&service), ExtensionAction::Update).await?,
+    ))
+}
+async fn extension_update_all(State(app): State<Arc<App>>) -> ApiResult {
+    Ok(Json(
+        extensions::change(&app, None, ExtensionAction::Update).await?,
+    ))
+}
+async fn extension_uninstall(
+    State(app): State<Arc<App>>,
+    Path(service): Path<String>,
+) -> ApiResult {
+    Ok(Json(
+        extensions::change(&app, Some(&service), ExtensionAction::Uninstall).await?,
+    ))
+}
+// Compatibility for clients predating the extension API.
+async fn connector_installations(state: State<Arc<App>>) -> ApiResult {
+    Ok(Json(extensions::legacy(extension_list(state).await?.0)))
+}
+async fn install_connector(state: State<Arc<App>>, service: Path<String>) -> ApiResult {
+    Ok(Json(extensions::legacy(
+        extension_install(state, service).await?.0,
+    )))
 }
 
 #[derive(Deserialize)]
