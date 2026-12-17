@@ -1,6 +1,7 @@
 import React,{useEffect,useId,useLayoutEffect,useMemo,useRef,useState} from 'react';
 import {Popover} from '@base-ui/react/popover';
 import {CornerDownLeft,FileText,Folder,GitBranch,LoaderCircle,Sparkles} from 'lucide-react';
+import {mobileClient} from '../../api/mobileHost';
 import {uiText} from '../../i18n';
 import {frontmatter} from './frontmatter';
 import {continuation,insertChoice,sideChoice,skillChoices,tokenAt,type Choice} from './completion';
@@ -147,6 +148,7 @@ export function ComposerInput({composer,api,taskId,project,agent,turn,draft,setD
             e.preventDefault();e.stopPropagation();dismiss(true);return;
           }
           if(e.key==='Enter'&&Math.abs(e.timeStamp-compositionEnd.current)<50){e.preventDefault();return}
+          if(mobileClient&&plain&&e.key==='Enter')return;
           if(plain&&token&&error&&e.key==='Enter'){e.preventDefault();if(!e.repeat)retry();return}
           if(plain&&token&&choices?.length&&['ArrowDown','ArrowUp'].includes(e.key)){
             e.preventDefault();
@@ -174,7 +176,7 @@ export function ComposerInput({composer,api,taskId,project,agent,turn,draft,setD
                   title={[item.name,item.detail].filter(Boolean).join(' · ')}
                   onMouseMove={()=>select(i)} onClick={()=>accept(item)}>
                   <Icon size={16}/><b>{token.mark==='@'?'':token.mark}{item.name}</b>
-                  {item.detail&&<small>{item.detail}</small>}{i===selected&&<CornerDownLeft size={14}/>}
+                  {item.detail&&<small>{item.detail}</small>}{!mobileClient&&i===selected&&<CornerDownLeft size={14}/>}
                 </button>
               })}
           </Popover.Popup>
@@ -184,7 +186,7 @@ export function ComposerInput({composer,api,taskId,project,agent,turn,draft,setD
     {project?field:<div className="compose-field">
       {field}
       {ghost&&<div className="compose-ghost">
-        <span aria-hidden="true">{draft}</span><span id={id+'-next'} className="compose-tail" onMouseDown={e=>e.preventDefault()} onClick={()=>accept()}>{ghost}<kbd>{compact?'↹':'Tab'}</kbd></span>
+        <span aria-hidden="true">{draft}</span><span id={id+'-next'} className="compose-tail" onMouseDown={e=>e.preventDefault()} onClick={()=>accept()}>{ghost}{!mobileClient&&<kbd>{compact?'↹':'Tab'}</kbd>}</span>
       </div>}
     </div>}
   </>

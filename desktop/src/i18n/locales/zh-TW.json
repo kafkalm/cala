@@ -445,6 +445,7 @@
   "expandDiff": "展開對比",
   "changes": "程式碼變更",
   "noPatchSuppliedByThisEvent": "此事件未提供差異內容",
+  "workedFor": "耗時 {duration}",
   "sessionActivity": "執行過程",
   "toolCall": "執行工具",
   "requestClosed": "請求已關閉",

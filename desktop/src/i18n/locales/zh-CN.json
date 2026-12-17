@@ -445,6 +445,7 @@
   "expandDiff": "展开对比",
   "changes": "代码变更",
   "noPatchSuppliedByThisEvent": "此事件未提供差异内容",
+  "workedFor": "用时 {duration}",
   "sessionActivity": "执行过程",
   "toolCall": "执行工具",
   "requestClosed": "请求已关闭",

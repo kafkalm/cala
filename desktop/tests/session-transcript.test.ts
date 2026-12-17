@@ -1,8 +1,63 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {approvalActions,responseReceipt,transcript,type SessionEvent} from '../src/features/session/transcript.ts';
+import {conversationTurns,approvalActions,responseReceipt,transcript,type SessionEvent} from '../src/features/session/transcript.ts';
 const task={id:'task',topic_id:'topic',title:'Fix login',prompt:'Fix login',status:'running',session:{agent:'codex'}};
 const events=(frames:any[]):SessionEvent[]=>frames.map((payload,id)=>({id,task_id:'task',kind:'agent.frame',payload}));
+const timed=(seconds:number,kind:string,payload={}):SessionEvent=>({
+ id:seconds,task_id:task.id,kind,payload,created_at:new Date(seconds*1000).toISOString(),
+});
+test('only the final reply gets active time, excluding overlapping approvals and retaining work before steering',()=>{
+ const rows=transcript([
+   timed(0,'started',{prompt:'Fix login'}),timed(1,'turn.started'),
+   timed(2,'agent.frame',{method:'item/completed',params:{item:{type:'agentMessage',text:'Checking…'}}}),
+   timed(3,'request.pending',{id:'a'}),timed(5,'request.pending',{id:'b'}),
+   timed(10,'request.answered',{id:'a'}),timed(21,'request.expired',{id:'b'}),
+   timed(22,'request.pending',{id:'c',interaction:{blocking:false}}),
+   timed(36,'message.steered',{prompt:'Check logout too'}),
+   timed(119,'agent.frame',{method:'item/completed',params:{item:{type:'agentMessage',text:'Done'}}}),
+   timed(120,'completed',{summary:'Done'}),
+   timed(150,'started',{prompt:'Retry'}),timed(151,'completed',{summary:'Done'}),
+ ],task).filter(row=>row.kind==='assistant');
+ assert.deepEqual(rows.map(row=>row.execution?.workedMs),[102000,1000]);
+ assert.equal(rows[0].sentAt,new Date(119000).toISOString());
+ assert.deepEqual(rows[0].execution?.steps.map(s=>s.kind),['assistant','receipt']);
+ assert.deepEqual(rows[1].execution?.steps,[]);
+});
+test('the disclosure folds one completed turn in order and keeps its files in the chat',()=>{
+ const item=(time:number,id:string,type:string,fields:object)=>timed(time,'agent.frame',{
+   method:'item/completed',params:{turnId:'t',item:{id,type,...fields}},
+ });
+ const live=[
+   timed(0,'started',{prompt:'Check login'}),
+   item(1,'progress','agentMessage',{text:'Reading tests'}),
+   timed(2,'agent.frame',{method:'item/started',params:{turnId:'t',item:{id:'a',type:'commandExecution',command:'npm test'}}}),
+   timed(3,'message.steered',{prompt:'Also check logout'}),
+   item(4,'a','commandExecution',{command:'npm test',aggregatedOutput:'FAIL',exitCode:1}),
+   timed(5,'file.opened',{path:'report.md'}),
+   item(6,'b','commandExecution',{command:'npm test',aggregatedOutput:'PASS'}),
+   item(7,'answer','agentMessage',{text:'Done'}),
+ ];
+ assert.equal(transcript(live,task).filter(r=>r.kind==='activity').length,2);
+ const rows=transcript([...live,timed(8,'completed',{summary:'Done'})],task);
+ assert.deepEqual(rows.map(r=>r.kind),['user','user','file','assistant']);
+ const execution=rows.at(-1)!.execution!;
+ assert.equal(execution.startedAt,live[0].created_at);
+ assert.equal(execution.finishedAt,new Date(8000).toISOString());
+ assert.deepEqual(execution.steps.map(s=>s.text),['Reading tests','FAIL','','PASS']);
+ assert.equal(execution.steps[1].status,'failed');
+ assert.equal(execution.steps[1].sourceEvent,4);
+ assert.deepEqual(conversationTurns(rows).map(t=>t.answer),['','Done']);
+});
+test('incomplete history and interrupted runs do not lend timestamps to another reply',()=>{
+ const rows=transcript([
+   timed(1,'completed',{summary:'Partial history'}),
+   timed(2,'started',{prompt:'Fix login'}),timed(4,'request.pending',{id:'a'}),timed(10,'interrupted'),
+   timed(11,'turn.started'),timed(15,'completed',{summary:'Fixed'}),
+   timed(16,'started',{prompt:'Verify'}),timed(18,'failed'),
+   timed(20,'completed',{summary:'No start'}),
+ ],task).filter(row=>row.kind==='assistant');
+ assert.deepEqual(rows.map(row=>row.execution?.workedMs),[undefined,4000,undefined]);
+});
 test('user messages retain their individual Core send times and original Markdown',()=>{
  const times=['2026-12-16T13:07:00.230Z','2026-12-16T13:08:20.401Z'];
  const prompt='**Fix**\n\n`login`';
@@ -10,6 +65,23 @@ test('user messages retain their individual Core send times and original Markdow
  assert.deepEqual(rows.map(row=>row.sentAt),times);
  assert.deepEqual(rows.map(row=>row.text),[prompt,prompt]);
  assert.equal(transcript([],task)[0].sentAt,undefined);
+});
+test('turn navigation pairs each prompt with its last reply, including partial history and steering',()=>{
+ const items=conversationTurns([
+   {id:'0',kind:'assistant',text:'End of an earlier turn'},
+   {id:'1',kind:'user',text:'Check this'},
+   {id:'2',kind:'assistant',text:'Looking'},
+   {id:'3',kind:'activity',text:'Tool output'},
+   {id:'4',kind:'assistant',text:'Done'},
+   {id:'5',kind:'user',text:'Check this'},
+   {id:'6',kind:'user',text:'',attachments:[{name:'log.txt',path:'/tmp/log.txt'}]},
+   {id:'7',kind:'assistant',text:'Reading…'},
+ ]);
+ assert.deepEqual(items,[
+   {id:'1',question:'Check this',answer:'Done'},
+   {id:'5',question:'Check this',answer:''},
+   {id:'6',question:'log.txt',answer:'Reading…'},
+ ]);
 });
 test('only trailing Core attachment references become filenames in user messages',()=>{
  const first='/Cala data/attachments/'+'a'.repeat(64)+'/简报 [1].txt';

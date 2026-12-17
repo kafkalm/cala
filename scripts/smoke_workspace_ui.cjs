@@ -206,7 +206,7 @@ async function api(route,body,method=body?'POST':'GET'){const r=await fetch(base
  await sizePicker.press('Enter');
  const sizes=win.locator('.choice-menu-label');
  await sizes.first().waitFor();
- assert.deepEqual(await sizes.evaluateAll(items=>items.map(el=>getComputedStyle(el).fontSize)),['13px','14px','15px','16px','18px','20px']);
+ assert.deepEqual(await sizes.evaluateAll(items=>items.map(el=>getComputedStyle(el).fontSize)),['13px','14px','15px','16px','17px','18px','20px']);
  await win.getByRole('menuitemradio',{name:'20 px',exact:true}).press('Enter');
  await win.locator('.choice-menu').waitFor({state:'hidden'});
  await win.reload();

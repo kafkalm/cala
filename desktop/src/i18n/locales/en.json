@@ -445,6 +445,7 @@
   "expandDiff": "Expand diff",
   "changes": "Changes",
   "noPatchSuppliedByThisEvent": "No patch supplied by this event",
+  "workedFor": "Worked for {duration}",
   "sessionActivity": "Activity",
   "toolCall": "Tool call",
   "requestClosed": "Request closed",

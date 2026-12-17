@@ -445,6 +445,7 @@
   "expandDiff": "Développer les différences",
   "changes": "Modifications",
   "noPatchSuppliedByThisEvent": "Cet événement ne contient aucun correctif",
+  "workedFor": "Durée de travail {duration}",
   "sessionActivity": "Activité",
   "toolCall": "Appel d’outil",
   "requestClosed": "Demande close",

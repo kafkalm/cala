@@ -445,6 +445,18 @@ final class WorkspaceTests: XCTestCase {
         review.tap()
         let composer = app.textViews["输入消息…"]
         XCTAssertTrue(composer.waitForExistence(timeout: 10))
+        // The title repeats the prompt above its bubble.
+        let message = app.webViews.staticTexts.matching(identifier: "approve").element(boundBy: 1)
+        XCTAssertTrue(message.waitForExistence(timeout: 5))
+        let copy = app.descendants(matching: .any).matching(NSPredicate(format: "label IN %@", ["复制", "Copy"])).firstMatch
+        XCTAssertFalse(copy.exists)
+        message.press(forDuration: 0.9)
+        XCTAssertTrue(copy.waitForExistence(timeout: 5), app.debugDescription)
+        let selection = XCTAttachment(screenshot: app.screenshot())
+        selection.name = "Session prompt copy"
+        selection.lifetime = .keepAlways
+        add(selection)
+        copy.tap()
         composer.tap()
         composer.typeText("Duo draft survives rotation")
         XCTAssertTrue(app.keyboards.firstMatch.exists)
@@ -473,6 +485,22 @@ final class WorkspaceTests: XCTestCase {
         XCTAssertTrue(allow.waitForExistence(timeout: 10))
         allow.tap()
         XCTAssertTrue(app.staticTexts["Answered approve"].firstMatch.waitForExistence(timeout: 10), app.debugDescription)
+        let duration = app.webViews.buttons.matching(NSPredicate(format: "label CONTAINS %@", "用时")).firstMatch
+        XCTAssertTrue(duration.waitForExistence(timeout: 5), app.debugDescription)
+        duration.tap()
+        let started = app.webViews.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", "开始")).firstMatch
+        XCTAssertTrue(started.waitForExistence(timeout: 5), app.debugDescription)
+        duration.tap()
+        XCTAssertTrue(started.waitForNonExistence(timeout: 5))
+        let reply = app.staticTexts["Answered approve"].firstMatch
+        reply.press(forDuration: 0.9)
+        let nativeCopy = app.menuItems.matching(NSPredicate(format: "label IN %@", ["复制", "Copy"])).firstMatch
+        XCTAssertTrue(nativeCopy.waitForExistence(timeout: 5), app.debugDescription)
+        let range = XCTAttachment(screenshot: app.screenshot())
+        range.name = "Session native selection"
+        range.lifetime = .keepAlways
+        add(range)
+        nativeCopy.tap()
         let session = XCTAttachment(screenshot: app.screenshot()); session.name = "Cala native Session"; session.lifetime = .keepAlways; add(session)
         app.terminate()
         app.launch()
@@ -488,7 +516,7 @@ final class WorkspaceTests: XCTestCase {
         projectRow.tap()
         XCTAssertTrue(app.buttons["新建 Topic"].waitForExistence(timeout: 10))
         app.buttons["新建 Topic"].tap()
-        let intent = app.textViews["任务描述"]
+        let intent = app.textViews["你想做什么？"]
         XCTAssertTrue(intent.waitForExistence(timeout: 10))
         intent.tap()
         intent.typeText("question")
