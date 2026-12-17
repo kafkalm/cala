@@ -1103,7 +1103,7 @@ module.exports=async function journeys({win,phone,space,project,api,dir,electron
      return [style.fontSize,parseFloat(style.lineHeight)/parseFloat(style.fontSize),
        getComputedStyle(document.querySelector('.session-compose textarea')).fontSize];
    });
-   assert.equal(reading[0],mobile?'16px':'15px');
+   assert.equal(reading[0],mobile?'17px':'15px');
    assert.equal(reading[2],reading[0]);
    assert.ok(reading[1]>=1.5);
    assert.ok(await table.evaluate(el=>{

@@ -132,6 +132,13 @@ for line in sys.stdin:
         turn = f'turn-{turn_counter}'
         respond(req, {'turn': {'id':turn, 'status':'inProgress', 'items':[]}})
         event('turn/started', {'threadId':thread, 'turn':{'id':turn,'status':'inProgress','items':[]}})
+        if prompt == '检查断线重连后消息是否重复发送。':
+            for item in [
+                {'id':'progress','type':'agentMessage','text':'先检查重连逻辑，再运行相关测试。'},
+                {'id':'read','type':'commandExecution','command':'rg reconnect src','aggregatedOutput':'src/session.ts:42: reconnect()','exitCode':0},
+                {'id':'test','type':'commandExecution','command':'npm test -- reconnect','aggregatedOutput':'PASS reconnect','exitCode':0},
+            ]:
+                event('item/completed', {'threadId':thread,'turnId':turn,'item':item})
         if prompt.startswith('Cala host restarted.') and 'Original turn request:\nmulti' in prompt:
             assert 'Human response to item/commandExecution/requestApproval' in prompt
             assert 'Human response to item/fileChange/requestApproval' in prompt

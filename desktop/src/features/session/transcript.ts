@@ -6,9 +6,24 @@ export interface SessionEvent {cacheDetail?:boolean;id:number;task_id:string;kin
 export interface FilePatch {path:string;diff:string}
 export interface ChatEntry {
   sentAt?:string;
+  execution?:{workedMs:number;startedAt:string;finishedAt:string;steps:ChatEntry[]};
   attachments?:{path:string;name:string}[];
   sourceEvent?:number;id:string;kind:'user'|'assistant'|'activity'|'image'|'file'|'diff'|'plan'|'receipt'|'browser';text:string;title?:string;
   status?:string;src?:string;path?:string;files?:FilePatch[];steps?:{step:string;status:string}[];
+}
+
+export function conversationTurns(entries:ChatEntry[]){
+  const turns:{id:string;question:string;answer:string}[]=[];
+  for(const entry of entries){
+    if(entry.kind==='user'){
+      const question=entry.text.trim()||entry.attachments?.map(file=>file.name).join(', ')||'';
+      turns.push({id:entry.id,question,answer:''});
+    }else if(entry.kind==='assistant'&&entry.text.trim()&&turns.length){
+      // Prefer the final response over progress messages and tool output.
+      turns.at(-1)!.answer=entry.text;
+    }
+  }
+  return turns;
 }
 export type SessionArtifact = {kind:'image'|'diff'|'markdown'|'file'|'pdf'|'browser';name:string;location?:{line:number;endLine?:number};src?:string;text?:string;path?:string;files?:FilePatch[]};
 
@@ -69,9 +84,17 @@ function userMessage(id:string,text:string):ChatEntry{
 export function transcript(events:SessionEvent[], task:SessionTask):ChatEntry[]{
   // Updating an existing key preserves the row's position during streaming.
   const entries=new Map<string,ChatEntry>(),requests=new Map<string,any>();
-  let sourceEvent:number|undefined;
+  const blocking=(request:any)=>request.blocking!==0&&request.interaction?.blocking!==false;
+  let source:SessionEvent;
+  let startedAt:string|undefined,waitingSince:number|undefined,waitedMs=0;
+  const turnRows=new Map<string,ChatEntry>();
+  let lastReply:ChatEntry|undefined;
   function put(entry:ChatEntry){
-    entries.set(entry.id,{...entries.get(entry.id),...entry,sourceEvent});
+    if(entry.kind==='user'||entry.kind==='assistant')entry.sentAt=source.created_at;
+    const row={...entries.get(entry.id),...entry,sourceEvent:source.id};
+    entries.set(entry.id,row);
+    if(startedAt&&entry.kind!=='user')turnRows.set(entry.id,row);
+    if(entry.kind==='assistant'&&entry.text)lastReply=row;
   }
   function append(id:string,text:string,kind:'assistant'|'activity'='assistant'){const old=entries.get(id);put({id,kind,text:(old?.text||'')+text})}
   function content(blocks:any[],key:string){for(const [i,b] of (blocks||[]).entries()){
@@ -80,13 +103,24 @@ export function transcript(events:SessionEvent[], task:SessionTask):ChatEntry[]{
   }}
   for(const event of events){
     if(event.task_id!==task.id)continue;
-    sourceEvent=event.id;
+    source=event;
     const p=event.payload||{},id=String(event.id);
+    if(event.kind==='started'||event.kind==='turn.started'||event.kind==='session.agent_switched'){
+      // Core starts the clock before provider startup. Steering stays in the same turn.
+      startedAt??=event.created_at;
+    }
     if(event.kind==='started'||event.kind==='message.steered'){
-      if(p.prompt)put({...userMessage(id,p.prompt),sentAt:event.created_at});
-    }else if(event.kind==='request.pending'){requests.set(p.id,p)}
-    else if(event.kind==='request.answered'){
-      put({id:'receipt-'+p.id,kind:'receipt',...responseReceipt(requests.get(p.id)?.interaction,p.reply)});
+      if(p.prompt)put(userMessage(id,p.prompt));
+    }else if(event.kind==='request.pending'){
+      requests.set(p.id,p);
+      if(blocking(p))waitingSince??=Date.parse(event.created_at||'');
+    }else if(event.kind==='request.answered'||event.kind==='request.expired'){
+      if(event.kind==='request.answered')put({id:'receipt-'+p.id,kind:'receipt',...responseReceipt(requests.get(p.id)?.interaction,p.reply)});
+      requests.delete(p.id);
+      if(waitingSince!==undefined&&![...requests.values()].some(blocking)){
+        waitedMs+=Date.parse(event.created_at||'')-waitingSince;
+        waitingSince=undefined;
+      }
     }else if(event.kind==='browser.opened'){
       put({id,kind:'browser',text:p.url,title:p.title||p.url});
     }else if(event.kind==='file.opened'){
@@ -118,7 +152,9 @@ export function transcript(events:SessionEvent[], task:SessionTask):ChatEntry[]{
         if(frame.type==='stream_event'){
           const e=frame.event||{};if(e.delta?.type==='text_delta')append('claude-stream-'+turn,e.delta.text);
         }else if(frame.type==='assistant'){
-          entries.delete('claude-stream-'+turn);
+          const stream='claude-stream-'+turn;
+          entries.delete(stream);
+          if(lastReply?.id===stream)lastReply=undefined;
           const text=blocks.filter((b:any)=>b.type==='text').map((b:any)=>b.text).join('\n');if(text)put({id:message,kind:'assistant',text});
           content(blocks,message);
           for(const b of blocks.filter((b:any)=>b.type==='tool_use')){
@@ -148,16 +184,28 @@ export function transcript(events:SessionEvent[], task:SessionTask):ChatEntry[]{
       put({id:'provider-quota-wait',kind:'activity',title:'ChatGPT',status:'running',text:uiText('quotaWait',{time:new Date(p.retry_at*1000).toLocaleString(currentLocale())})});
     }else if(event.kind==='provider.quota_resumed'){
       const previous=entries.get('provider-quota-wait');if(previous)put({...previous,status:'completed'});
-    }else if(event.kind==='completed'){
-      for(const entry of entries.values())if(entry.status==='running')entry.status='completed';
-      if(p.summary){
-        let seen=false;
-        for(const row of entries.values())if(row.kind==='assistant'&&row.text===p.summary){seen=true;break}
-        if(!seen)put({id,kind:'assistant',text:p.summary});
-      }
-    }else if(['failed','interrupted'].includes(event.kind)){
+    }else if(['completed','failed','interrupted'].includes(event.kind)){
       for(const entry of entries.values())if(entry.status==='running')entry.status=event.kind;
-      put({id,kind:'activity',title:event.kind,status:event.kind,text:p.error||p.reason||''});
+      if(event.kind==='completed'){
+        if(p.summary&&p.summary!==lastReply?.text)put({id,kind:'assistant',text:p.summary});
+        if(lastReply&&startedAt&&event.created_at){
+          const workedMs=(waitingSince??Date.parse(event.created_at))-Date.parse(startedAt)-waitedMs;
+          if(workedMs>=0){
+            // A final frame can replace a temporary stream or individual file changes.
+            const steps=[...turnRows.values()].filter(row=>row!==lastReply&&entries.has(row.id));
+            lastReply.execution={workedMs,startedAt,finishedAt:event.created_at,steps};
+            for(const step of steps){
+              if(step.kind==='activity'||step.kind==='assistant')entries.delete(step.id);
+            }
+          }
+        }
+      }else put({id,kind:'activity',title:event.kind,status:event.kind,text:p.error||p.reason||''});
+      turnRows.clear();
+      startedAt=undefined;
+      waitingSince=undefined;
+      lastReply=undefined;
+      waitedMs=0;
+      requests.clear();
     }
   }
   const rows=Array.from(entries.values());

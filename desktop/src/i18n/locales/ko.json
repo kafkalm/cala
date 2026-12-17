@@ -445,6 +445,7 @@
   "expandDiff": "변경 사항 펼치기",
   "changes": "변경 사항",
   "noPatchSuppliedByThisEvent": "이 이벤트에 패치가 없습니다",
+  "workedFor": "작업 시간 {duration}",
   "sessionActivity": "활동",
   "toolCall": "도구 호출",
   "requestClosed": "요청 종료됨",

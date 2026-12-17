@@ -1,10 +1,13 @@
 # 已确认设计与当前实现
 
-更新于 2026-12-16。桌面与 Web 共用构建入口 `workspace/preview.html`。
+更新于 2026-12-17。桌面与 Web 共用构建入口 `workspace/preview.html`。
 
 | 页面／组件 | 定稿 | 实现 |
 | --- | --- | --- |
-| Session 侧边聊天与消息操作 | [桌面并排、手机切换](proposals/session-side/README.md) | 在已有会话输入 `/side` 或 `/side 问题`。主聊天和侧边聊天独立输入、停止、滚动。悬停或轻点用户消息显示发送时间和复制按钮。 |
+| 手机会话正文 | [浅色](proposals/session-turns/mobile-chat.png) · [深色](proposals/session-turns/mobile-chat-dark.png) | 手机端用户气泡右对齐，最大宽度为正文区的 76%，上下内边距 8 px，左右 14 px。长按调出[复制菜单](proposals/session-turns/mobile-copy.png)。Agent 正文靠左，无气泡，长按可用[系统选区](proposals/session-turns/mobile-selection.png)，底部常驻整条复制。 |
+| 本轮执行过程 | [桌面展开](proposals/session-turns/desktop-process.png) · [手机收起](proposals/session-turns/mobile-closed.png) · [手机展开](proposals/session-turns/mobile-process.png) | 点击最终回复上方的「用时」查看起止时间、过程消息、工具和审批记录。点击命令可展开输出。每轮独立开合。执行中、失败和中断的记录直接保留在聊天里。 |
+| Session 轮次跳转 | [桌面预览](proposals/session-turns/desktop.png) · [桌面跳转后](proposals/session-turns/desktop-chat.png) · [手机实测](proposals/session-turns/mobile.png) | 主聊天从第 2 条用户消息起显示右侧短线，每条对应一次提问或追加指令。悬停或按住预览问题和本轮最后一条回复，点按定位。方向键、Home、End 选择，回车跳转，Esc 收起预览。手机原生端随历史分页补充轮次。 |
+| Session 侧边聊天与消息操作 | [桌面并排、手机切换](proposals/session-side/README.md) | 在已有会话输入 `/side` 或 `/side 问题`。主聊天和侧边聊天独立输入、停止、滚动。手机也可从「⋯」进入。两端消息下方显示本地时间，跨日显示日期。主聊天在最终回复的 Agent 名称旁显示本轮用时，扣除等待审批和答复的时间。 |
 | 手机工作区 | [手机端功能表](../mobile-features.md) | 手机优先处理任务与反馈。会话工具从「⋯」进入，支持审阅和批注。设置里的「高级」收纳设备邀请、连接状态、项目查询和语音。项目与扩展配置保留在桌面。 |
 | 桌面连接器扩展 | [设备和版本管理](proposals/workspace-polish/connector-extensions.png) | 每个服务一张卡，复用 Agent 设备选择、版本及更新控件。右侧垃圾桶悬停和确认框均标明「卸载飞书连接器」或「卸载 Slack 连接器」。保留账号与绑定。 |
 | 手机首次连接 | [三幕引导与配对面板](proposals/mobile-pairing/README.md) | 在任意一幕点「连接电脑」，输入或粘贴 8 位码后自动连接。已有配对直接进入工作区。桌面 Setup 保持原样。 |
@@ -20,7 +23,7 @@
 | 单会话 Topic | [共用标题](proposals/workspace-polish/single-topic.png) · [双端实测](proposals/workspace-polish/README.md) | 只有一个会话且标题与 Topic 相同时，标题可折叠和复制，状态行打开会话，待处理行直达请求。多会话和竞赛保留各自入口。 |
 | 待合入 | [桌面和手机实测](proposals/delivery/README.md) | 按 Topic 共享的 Git 工作目录汇总，执行状态与主干合入状态分别展示。 |
 | Session 普通态 | [普通态](references/session-approved.png) · [标题 B 版](proposals/delivery/session-status.png) | 会话侧栏覆盖看板。标题右侧并排显示会话和 Git 状态。标题、Agent 图标与正文距左边 20px，用户气泡距右边 20px。 |
-| 会话正文与输入框 | [确认稿](proposals/workspace-polish/chat-reading.png) · [桌面](proposals/workspace-polish/chat-reading-desktop.png) · [手机](proposals/workspace-polish/chat-reading-mobile.png) · [字号操作](proposals/workspace-polish/chat-size.mp4) | 「设置 → 通用 → 会话字号」提供 13、14、15、16、18、20 px 六档，本机保存。桌面默认 15 px，手机默认 16 px，正文行高为字号的 1.6 倍。输入框跟随正文大小，代码保留等宽字体。 |
+| 会话正文与输入框 | [确认稿](proposals/workspace-polish/chat-reading.png) · [桌面](proposals/workspace-polish/chat-reading-desktop.png) · [手机](proposals/session-turns/mobile-chat.png) · [字号操作](proposals/workspace-polish/chat-size.mp4) | 「设置 → 通用 → 会话字号」提供 13、14、15、16、17、18、20 px 七档，本机保存。桌面默认 15 px、1.6 倍行高，手机默认 17 px、1.5 倍行高。输入框跟随正文大小，代码保留等宽字体。 |
 | Session 终端 | [内置终端](proposals/session-tools/terminal.png) | 顶栏终端按钮和 Ctrl + 反引号切换右侧工具面板，＋ 打开独立终端，按 Task 所在设备和工作目录启动。 |
 | 终端配色 | [桌面端实测](references/terminal-themes.png) | 设置 → 通用 → 终端配色。复用语言选择器，默认跟随 Cala，另外提供五套配色。选择保存在本机，切换时保留当前 Shell。 |
 | Session 文件复核 | [三栏与改动树](proposals/session-tools/review-tree.png) | 左侧会话、中间工具／文件、右侧目录；改动树独立滚动，绿色新增／红色删除行数固定右对齐。 |

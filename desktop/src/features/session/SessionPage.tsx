@@ -8,6 +8,8 @@ import {mobileClient,mobileDeviceToken,mobileHostPage,nativeMobile} from '../../
 import {readTaskEvents,cachedTaskEvents} from './eventCache';
 import {Menu} from '@base-ui/react/menu';
 import {Tooltip} from '@base-ui/react/tooltip';
+import {flushSync} from 'react-dom';
+import {TurnNavigator} from './TurnNavigator';
 import {ChatSwitch,SideChat,useSideChat} from './SideChat';
 import {sideQuestion} from './completion';
 import {ComposerInput} from './ComposerInput';
@@ -240,6 +242,23 @@ export function SessionPage({visible,raceAction,sources,navigation,compact,cache
   },[compact,positionKey]);
   const restored=useRef(false);
   const historyStart=useRef<string>(undefined);
+  const [jumpAnchor,setJumpAnchor]=useState<string>();
+  function jumpToTurn(id:string){
+    const node=scroller.current!;
+    restored.current=true;
+    stick.current=false;
+    const selector='[data-reading-id="'+CSS.escape(id)+'"] > .chat-user';
+    let target=node.querySelector<HTMLElement>(selector);
+    if(!target){
+      flushSync(()=>setJumpAnchor(id));
+      target=node.querySelector<HTMLElement>(selector)!;
+    }
+    node.scrollTop+=target.getBoundingClientRect().top-node.getBoundingClientRect().top-16;
+    stick.current=node.scrollHeight-node.scrollTop-node.clientHeight<=2&&!hasLater;
+    if(!matchMedia('(prefers-reduced-motion: reduce)').matches){
+      target.animate([{boxShadow:'0 0 0 2px var(--action-focus)'},{boxShadow:'0 0 0 2px transparent'}],{duration:650,easing:'ease-out'});
+    }
+  }
   useLayoutEffect(()=>{
     const node=scroller.current;
     if(restored.current||!position||!node||(!events.length))return;
@@ -479,6 +498,7 @@ export function SessionPage({visible,raceAction,sources,navigation,compact,cache
           <Menu.Trigger className="session-back" aria-label={uiText('sessionActions')}><Ellipsis size={21}/></Menu.Trigger>
           <Menu.Portal container={document.querySelector('.workspace-app')}><Menu.Positioner className="base-positioner" align="end" sideOffset={6}>
             <Menu.Popup className="base-popup agent-picker-menu">
+              {mobileClient&&side==='closed'&&!inactive&&task.status!=='queued'&&<Menu.Item nativeButton render={<button type="button"/>} onClick={showSide}><GitBranch size={16}/>{uiText('sideChat')}</Menu.Item>}
               {!mobileClient&&<Menu.Item nativeButton render={<button type="button"/>} onClick={showTerminal}><Terminal size={16}/>{uiText('terminal')}</Menu.Item>}
               <Menu.Item nativeButton render={<button type="button"/>} onClick={()=>{setExpanded(true);setToolsOpen(!toolsOpen)}}>{toolsOpen?uiText('backToChat'):uiText('openTools')}</Menu.Item>
               {running&&<Menu.Item nativeButton render={<button type="button"/>} disabled={busy||!verified} onClick={()=>void control('stop')}>{t('chatStop')}</Menu.Item>}
@@ -505,18 +525,33 @@ export function SessionPage({visible,raceAction,sources,navigation,compact,cache
     <div ref={splitArea} className="session-work-area" data-dragging={dragging} style={{'--chat-split':split+'%'} as React.CSSProperties}><div className="session-chat-pane" hidden={switches&&showingSide}>
     {parallel&&<header className="side-heading"><MessageSquare size={16}/><strong>{uiText('mainChat')}</strong></header>}
 
+    <div className="session-reading">
     <div ref={scroller} tabIndex={-1} className="session-scroll" onTouchMove={()=>{restored.current=true}} onWheel={()=>{restored.current=true}} onScroll={e=>{const el=e.currentTarget;if(el.clientWidth!==dimensions.current.width||el.clientHeight!==dimensions.current.height)return;if(el.scrollTop<120)void earlier.current().catch(e=>setError(workspaceError(e)));stick.current=el.scrollHeight-el.scrollTop-el.clientHeight<=2&&!hasLater;
       historyStart.current=stick.current?undefined:el.querySelector<HTMLElement>('.session-entry-anchor')?.dataset.readingId;
       if(compact&&(!position||restored.current))readingAnchor.current=rememberPosition(el,positionKey,stick.current)}}><div className="session-transcript" onClickCapture={e=>{
       const target=e.target as HTMLElement;
       if(!target.closest('summary,button'))return;
-      const id=target.closest<HTMLElement>('[data-reading-id]')?.dataset.readingId;
+      const step=target.closest<HTMLDetailsElement>('details[data-event-entry]');
+      const duration=target.closest('.chat-duration');
+      if(duration||step){
+        // Pause bottom-follow before a refresh can race the disclosure's layout.
+        const node=scroller.current!;
+        stick.current=false;
+        if(step?.open||duration?.getAttribute('aria-expanded')==='true'){
+          requestAnimationFrame(()=>{stick.current=node.scrollHeight-node.scrollTop-node.clientHeight<=2&&!hasLater});
+          return;
+        }
+        if(duration)return;
+      }
+      const id=step?.dataset.eventEntry??target.closest<HTMLElement>('[data-reading-id]')?.dataset.readingId;
       if(!id)return;
-      const groupIds=new Set([id,...Array.from(target.closest('.activity-group')?.querySelectorAll<HTMLElement>('[data-event-entry]')||[],n=>n.dataset.eventEntry)]);
-      for(const row of events)if(row.cacheDetail&&transcript([row],task).some(entry=>groupIds.has(entry.id)))void detail.current(row.id).catch(err=>setError(workspaceError(err)));
+      const groupIds=new Set([id]);
+      if(!step)target.closest('.activity-group')?.querySelectorAll<HTMLElement>('[data-event-entry]').forEach(n=>groupIds.add(n.dataset.eventEntry!));
+      const source=Number(step?.dataset.sourceEvent);
+      for(const row of events)if(row.cacheDetail&&(row.id===source||transcript([row],task).some(entry=>groupIds.has(entry.id))))void detail.current(row.id).catch(err=>setError(workspaceError(err)));
     }}>
       {hasEarlier&&<button type="button" className="session-history-sentinel" onClick={()=>void earlier.current().catch(e=>setError(workspaceError(e)))}>{uiText('earlierMessages')}</button>}
-      <SessionTranscript anchor={position?.id} firstRenderedGroup={historyStart.current} entries={receipts.size?entries.filter(entry=>!receipts.has(entry.id)):entries} agent={activeAgent} loadFile={loadFile} open={(item,onError)=>openArtifact(item,onError,true)}/>
+      <SessionTranscript anchor={jumpAnchor??position?.id} firstRenderedGroup={historyStart.current} entries={receipts.size?entries.filter(entry=>!receipts.has(entry.id)):entries} agent={activeAgent} loadFile={loadFile} open={(item,onError)=>openArtifact(item,onError,true)}/>
       {!hasLater&&verified&&raceAction}
       {hasLater&&<button type="button" className="session-history-sentinel" onClick={()=>void later.current().catch(e=>setError(workspaceError(e)))}>{uiText('newerMessages')}</button>}
       {snapshotOnly&&<p role="status" className="session-error">{uiText('connectSessionHost')}</p>}
@@ -534,6 +569,8 @@ export function SessionPage({visible,raceAction,sources,navigation,compact,cache
         return <div key={request.id} data-reading-id={id} data-request-id={request.id}><SessionReceipt entry={receipt} live/></div>;
       })}</div>
     </div></div>
+    <TurnNavigator entries={entries} scroller={scroller} jump={jumpToTurn}/>
+    </div>
     {!snapshotOnly&&!inactive&&<div className="session-compose-wrap">{unconfirmed&&!busy&&<div role="status" className="session-queue">{uiText('previousDeliveryIsUnconfirmed')}<button type="button" disabled={!verified} onClick={event=>{
       recordDelivery(false);setError('');
       if(!compact||event.detail===0)composer.current?.focus({preventScroll:true});

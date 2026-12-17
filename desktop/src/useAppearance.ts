@@ -48,7 +48,7 @@ export function useAppearance(mobile = false) {
   };
   const scopeName = (id: string) => scopeNames[id] ?? id;
   return {
-    chatFontSize: chatFontSize ?? (mobile ? '16' : '15'), setChatFontSize,
+    chatFontSize: chatFontSize ?? (mobile ? '17' : '15'), setChatFontSize,
     terminalTheme, setTerminalTheme, darkMode, toggleTheme, themeMode, setTheme, locale, selectedLocale, setLocale, t, scopeName,
     glassChromeStyle, glassDrawerStyle, textMain, textMuted, textDim, borderHairline
   };

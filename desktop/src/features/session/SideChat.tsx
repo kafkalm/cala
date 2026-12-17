@@ -2,6 +2,7 @@ import React,{useEffect,useLayoutEffect,useRef,useState} from 'react';
 import {Tabs} from '@base-ui/react/tabs';
 import {ArrowUp,GitBranch,LoaderCircle,MessageSquare,Minus,Square,X} from 'lucide-react';
 import {uiText} from '../../i18n';
+import {mobileClient} from '../../api/mobileHost';
 import {newId} from '../../ui/newId';
 import {workspaceError} from '../../api/workspace';
 import type {WorkspaceApi} from '../topics/AgentPicker';
@@ -9,7 +10,7 @@ import {SessionTranscript,type ContentProps} from './SessionContent';
 import type {ChatEntry} from './transcript';
 
 type Answer={running:true}|{text:string}|{error:string};
-type SideTurn={question:string;sentAt:string;answer?:string};
+type SideTurn={question:string;sentAt:string;answer?:string;answeredAt?:string};
 
 export function useSideChat(api:WorkspaceApi,id:string){
   const [turns,setTurns]=useState<SideTurn[]>([]);
@@ -38,7 +39,7 @@ export function useSideChat(api:WorkspaceApi,id:string){
         if(current.current!==request)return;
         if('error' in response)throw Error(response.error);
         if('text' in response){
-          setTurns([...turns,{...question,answer:response.text}]);
+          setTurns([...turns,{...question,answer:response.text,answeredAt:new Date().toISOString()}]);
           return;
         }
         await new Promise(resolve=>setTimeout(resolve,600));
@@ -94,15 +95,15 @@ export function SideChat({chat,agent,visible,parallel,collapse,close,...props}:P
     const node=scroll.current;
     if(node&&visible&&(pending||stick.current))node.scrollTop=node.scrollHeight;
   },[turns,visible]);
-  const entries:ChatEntry[]=turns.flatMap(({question,sentAt,answer},i)=>{
+  const entries:ChatEntry[]=turns.flatMap(({question,sentAt,answer,answeredAt},i)=>{
     const row:ChatEntry={id:'q'+i,kind:'user',text:question,sentAt};
-    return answer?[row,{id:'a'+i,kind:'assistant',text:answer}]:[row];
+    return answer?[row,{id:'a'+i,kind:'assistant',text:answer,sentAt:answeredAt}]:[row];
   });
   function submit(){
     if(!pending){
       stick.current=true;
       void ask(draft);
-      field.current?.focus({preventScroll:true});
+      if(!mobileClient)field.current?.focus({preventScroll:true});
     }
   }
   return <aside className="side-chat" aria-label={uiText('sideChat')} hidden={!visible}>
@@ -128,7 +129,7 @@ export function SideChat({chat,agent,visible,parallel,collapse,close,...props}:P
           onCompositionEnd={e=>{lastComposition.current=e.timeStamp}}
           onKeyDown={e=>{
             if(e.nativeEvent.isComposing||e.nativeEvent.keyCode===229){e.stopPropagation();return}
-            if(e.key==='Enter'&&!e.shiftKey){
+            if(e.key==='Enter'&&!e.shiftKey&&(!mobileClient||e.ctrlKey||e.metaKey)){
               e.preventDefault();
               if(!e.repeat&&e.timeStamp-lastComposition.current>50)submit();
             }
@@ -137,7 +138,8 @@ export function SideChat({chat,agent,visible,parallel,collapse,close,...props}:P
           <div className="session-send-actions">
             <button type={pending?'button':'submit'} className={pending?'chat-stop':'chat-send'}
               disabled={!pending&&!draft.trim()} aria-label={uiText(pending?'chatStop':'chatSend')}
-              onClick={pending?e=>{e.preventDefault();stop();field.current?.focus()}:undefined}>
+              onPointerDown={e=>{if(e.pointerType==='touch'&&document.activeElement===field.current)e.preventDefault()}}
+              onClick={pending?e=>{e.preventDefault();stop();if(!mobileClient)field.current?.focus()}:undefined}>
               <ArrowUp size={20}/><Square size={13} fill="currentColor"/>
             </button>
           </div>

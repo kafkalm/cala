@@ -445,6 +445,7 @@
   "expandDiff": "差分を展開",
   "changes": "変更",
   "noPatchSuppliedByThisEvent": "このイベントに差分はありません",
+  "workedFor": "所要時間 {duration}",
   "sessionActivity": "アクティビティ",
   "toolCall": "ツール呼び出し",
   "requestClosed": "要求終了",

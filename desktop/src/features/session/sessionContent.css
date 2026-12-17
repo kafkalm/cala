@@ -1,23 +1,67 @@
 /* Rich session content shares the workspace's material and status palette. */
-.chat-user {position:relative;margin-bottom:6px;outline:none}
-.message-actions {
-  position:absolute;top:100%;right:0;height:28px;display:flex;align-items:center;gap:4px;
-  white-space:nowrap;font-size:var(--type-control);font-variant-numeric:tabular-nums;
-  color:var(--text-secondary);opacity:0;pointer-events:none;user-select:none;-webkit-user-select:none;
+.chat-duration {
+  display:inline-flex;align-items:center;gap:3px;position:relative;
+  color:inherit;font:inherit;font-weight:400;font-variant-numeric:tabular-nums;
+  cursor:pointer;border-radius:5px;
 }
-.message-actions button {display:grid;place-items:center;width:28px;height:100%;border-radius:8px}
-.message-actions button:is(:hover,:focus-visible) {background:var(--selected);color:var(--text-main)}
-.chat-user:hover .message-actions,.message-actions:has(:focus-visible),.message-actions:not([data-state=copy]) {opacity:1;pointer-events:auto}
-.message-actions[data-state=copied] button {color:var(--status-green)}
-.message-actions [role=alert] {color:var(--status-amber)}
-@media (hover:none), (pointer:coarse) {
-  .chat-user {margin-bottom:32px}
-  .message-actions {height:44px;gap:0}
-  .message-actions button {width:44px}
-  .chat-user:focus-within .message-actions {opacity:1;pointer-events:auto}
+.chat-duration::before {content:'·';margin-right:5px}
+.chat-duration::after {content:'';position:absolute;inset:50% -6px auto;height:30px;translate:0 -50%}
+.chat-duration:not([aria-expanded=true]) svg {transform:rotate(-90deg)}
+.chat-duration:is(:active,:focus-visible,[aria-expanded=true]) {color:var(--text-main)}
+@media (hover:hover) {
+  .chat-duration:hover,.activity-step summary:hover {color:var(--text-main)}
+}
+.turn-process {
+  margin:0 0 14px 7px;padding-left:16px;border-left:1px solid var(--seam);
+  font-size:var(--type-control);line-height:1.55;color:var(--text-secondary);
+}
+.turn-times,.turn-artifact {display:flex;gap:6px;align-items:center;padding:4px 0}
+.turn-times {flex-wrap:wrap;font-variant-numeric:tabular-nums;font-size:var(--type-meta)}
+.turn-artifact svg {flex:none}
+.turn-progress {padding:6px 0;color:var(--text-main)}
+.turn-process .session-receipt {padding:6px 0;border:0;background:none}
+.turn-process .session-receipt small {display:inline;margin-left:6px}
+.turn-process .activity-step {border:none;margin:0;padding:0}
+.turn-process .activity-step :is(summary,div) {font-size:inherit}
+.turn-process .activity-step pre {font-size:var(--type-control);line-height:1.5;background:var(--pane)}
+@media (pointer:coarse) {
+  .turn-execution .chat-author {font-size:var(--type-control);min-height:24px}
+  .chat-duration::after {height:44px}
+  .turn-process .activity-step summary {min-height:44px}
 }
 @media (prefers-reduced-motion:no-preference) {
-  .message-actions {transition:opacity 120ms ease}
+  .chat-duration svg,.activity-step summary svg:last-child {transition:transform .15s var(--qt-ease)}
+  .turn-process[data-open] {animation:copy-state .16s var(--qt-ease)}
+}
+.chat-user {position:relative;margin-bottom:6px;outline:none}
+.message-actions {
+  display:flex;align-items:center;gap:4px;height:28px;white-space:nowrap;
+  font-size:var(--type-meta);line-height:1;font-variant-numeric:tabular-nums;
+  color:var(--text-secondary);user-select:none;-webkit-user-select:none;
+}
+.chat-user .message-actions {position:absolute;top:100%;right:0}
+.message-actions button {display:grid;place-items:center;width:28px;height:100%;border-radius:8px}
+.message-actions button:is(:active,:focus-visible) {background:var(--selected);color:var(--text-main)}
+.chat-assistant .message-actions {margin:3px 0 -4px -5px}
+.message-actions[data-state=copied] :is(button,[role=status]) {color:var(--status-green)}
+.message-actions [role=alert] {color:var(--status-amber)}
+@media (hover:hover) {
+  .chat-user:not(:hover) .message-actions[data-state=copy] button:not(:focus-visible) {opacity:0;pointer-events:none}
+  .message-actions button:hover {background:var(--selected);color:var(--text-main)}
+}
+@media (hover:none), (pointer:coarse) {
+  .chat-user {margin-bottom:32px}
+  .message-actions {height:44px;gap:0;font-size:var(--type-control)}
+  .message-actions button {width:44px}
+  .chat-assistant .message-actions {margin:0 0 -10px -12px}
+}
+.chat-user[data-long-press] {margin-bottom:16px}
+.session-entry-anchor:has(+ .session-entry-anchor > .chat-assistant) > .chat-user[data-long-press] {margin-bottom:4px}
+.chat-user[data-long-press] .message-actions {height:20px;font-size:var(--type-meta)}
+.chat-user[data-long-press] .chat-markdown {user-select:none;-webkit-user-select:none}
+.message-menu.agent-picker-menu {min-width:124px}
+@media (prefers-reduced-motion:no-preference) {
+  .message-actions button {transition:opacity 120ms ease}
   .message-actions[data-state=copied] svg {animation:copy-state .18s var(--qt-ease)}
 }
 .chat-markdown {width:100%;max-width:none;margin:0;font-size:var(--type-body);line-height:var(--leading-body)}
@@ -90,7 +134,12 @@
 .activity-group>summary small {color:var(--text-secondary)}
 .activity-group:not([open])>summary>svg:first-child,.diff-file:not([open])>summary>svg:first-child {transform:rotate(-90deg)}
 .activity-timeline {padding:0 12px 8px}.activity-step {margin:0 0 0 6px;padding:0 0 0 14px;border-left:1px solid var(--seam)}
-.activity-step summary {display:flex;align-items:center;gap:8px;list-style:none;font-size:11px;padding:9px 0;cursor:pointer;overflow-wrap:anywhere}
+.activity-step>:is(summary,div) {display:flex;align-items:center;gap:8px;list-style:none;font-size:11px;padding:9px 0;overflow-wrap:anywhere}
+.activity-step summary {cursor:pointer}
+.activity-step summary::-webkit-details-marker {display:none}
+.activity-step summary svg:last-child {margin-left:auto}
+.activity-step:not([open]) summary svg:last-child {transform:rotate(-90deg)}
+.activity-step[data-failed] svg:first-child {color:var(--status-amber)}
 .activity-step svg {flex:none;color:var(--text-secondary)}
 .activity-step pre {font-size:10px;margin:0 0 8px;padding:10px;max-height:220px;overflow:auto;white-space:pre;background:var(--card);border-radius:6px}
 .activity-step .status-spin,.status-spin {color:#7979ef}

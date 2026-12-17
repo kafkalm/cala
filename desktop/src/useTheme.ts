@@ -5,7 +5,7 @@ type Scheme = 'light' | 'dark';
 const storageKey = 'cala.workspace.theme';
 const terminalKey = 'cala.workspace.terminalTheme';
 const fontSizeKey = 'cala.workspace.chatFontSize';
-export const chatFontSizes = ['13', '14', '15', '16', '18', '20'] as const;
+export const chatFontSizes = ['13', '14', '15', '16', '17', '18', '20'] as const;
 type ChatFontSize = typeof chatFontSizes[number];
 
 function savedChatFontSize() {

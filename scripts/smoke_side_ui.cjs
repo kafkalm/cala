@@ -86,36 +86,88 @@ async function check(page,task,prompt,theme){
   const main=page.locator('.session-chat-pane');
   const input=main.locator('.session-compose textarea');
   const side=page.locator('.side-chat'),field=side.locator('textarea');
+  const sendSide=()=>mobile?side.locator('.chat-send').tap():field.press('Enter');
+  const sendMain=()=>mobile?main.locator('.chat-send').tap():input.press('Enter');
   const button=page.locator('[data-board-task="'+task+'"]').first();
   await button.click();
+  const marks=main.locator('.turn-navigator button');
   const user=main.locator('.chat-user').first();
   const actions=user.locator('.message-actions');
   const time=actions.locator('time');
   await time.waitFor({state:'attached'});
   const events=(await api('events?task_id='+task)).events;
   assert.equal(await time.getAttribute('datetime'),events.find(e=>e.kind==='started').created_at);
-  assert.equal(await actions.evaluate(el=>getComputedStyle(el).opacity),'0');
-  const y=(await user.boundingBox()).y;
-  if(mobile)await user.tap();else await user.hover();
-  await page.waitForFunction(()=>getComputedStyle(document.querySelector('.message-actions')).opacity==='1');
-  assert.equal((await user.boundingBox()).y,y);
+  const reply=main.locator('.chat-assistant').first();
+  const footer=reply.locator('.message-actions');
+  await footer.locator('time').waitFor();
+  const duration=reply.locator('.chat-duration');
+  await duration.waitFor();
+  assert.equal(await footer.locator('time').getAttribute('datetime'),events.findLast(e=>e.payload.params?.item?.type==='agentMessage').created_at);
+  for(const row of [actions,footer])assert.equal(await row.evaluate(el=>getComputedStyle(el).opacity),'1');
+  await page.waitForFunction(()=>!document.querySelector('[data-session-motion]'));
+  await user.scrollIntoViewIfNeeded();
   await shot(page,(mobile?'phone-time-':'desktop-time-')+theme);
+  const toggle=()=>mobile?duration.tap():duration.press('Enter');
+  const processPanel=reply.locator('.turn-process');
+  assert.equal(await duration.getAttribute('aria-expanded'),'false');
+  assert.equal(await main.locator('.activity-group').count(),0);
+  const before=(await duration.boundingBox()).y;
+  await toggle();
+  await processPanel.waitFor();
+  assert.equal(await duration.getAttribute('aria-expanded'),'true');
+  assert.deepEqual(await processPanel.locator('time').evaluateAll(nodes=>nodes.map(n=>n.dateTime)),
+    events.filter(e=>['started','completed'].includes(e.kind)).slice(0,2).map(e=>e.created_at));
+  const commands=processPanel.locator('summary');
+  if(!prompt.includes('**')){
+    assert.deepEqual(await commands.allTextContents(),['rg reconnect src','npm test -- reconnect']);
+    if(mobile)await commands.last().tap();else await commands.last().click();
+    await processPanel.getByText('PASS reconnect').waitFor();
+    await pause(1700); // A background refresh must not pull the open disclosure offscreen.
+    assert.ok(Math.abs((await duration.boundingBox()).y-before)<2);
+  }else assert.equal(await commands.count(),0);
+  await shot(page,(mobile?'phone-process-':'desktop-process-')+theme);
+  await toggle();
+  await processPanel.waitFor({state:'hidden'});
+  assert.equal(await duration.getAttribute('aria-expanded'),'false');
   if(mobile){
+    assert.equal(await actions.locator('button').count(),0);
+    assert.equal(await reply.locator('.chat-markdown').evaluate(el=>getComputedStyle(el).userSelect),'text');
+    assert.equal(await user.evaluate(el=>el.parentElement.nextElementSibling.firstElementChild.getBoundingClientRect().top-el.getBoundingClientRect().bottom),16);
     await page.context().grantPermissions(['clipboard-read','clipboard-write'],{origin:base});
-    await actions.locator('button').tap();
-    await actions.locator('.lucide-check').waitFor();
+    const client=await page.context().newCDPSession(page);
+    const box=await user.boundingBox();
+    await client.send('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[{x:box.x+box.width/2,y:box.y+box.height/2}]});
+    const copy=page.locator('.message-menu [role=menuitem]');
+    await copy.waitFor();
+    await client.send('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]});
+    await client.detach();
+    await pause(180);
+    await shot(page,'phone-copy-'+theme);
+    await copy.tap();
+    await actions.getByRole('status').waitFor();
     assert.equal(await page.evaluate(()=>navigator.clipboard.readText()),prompt);
-    await input.fill('/side 为什么会重复发送？');
-    await main.locator('.chat-send').tap();
-  }else{
-    await actions.locator('button').hover();
-    assert.equal(await actions.evaluate(el=>getComputedStyle(el).opacity),'1');
-    await input.fill('/si');
-    await page.locator('.compose-suggestions [aria-selected=true]').filter({hasText:'/side'}).waitFor();
+    await footer.locator('button').tap();
+    await footer.locator('.lucide-check').waitFor();
+    assert.equal(await page.evaluate(()=>navigator.clipboard.readText()),'Fixture completed');
+    await input.fill('保留草稿');
     await input.press('Enter');
-    await field.waitFor();
+    assert.equal(await input.inputValue(),'保留草稿\n');
+    await page.getByRole('button',{name:'会话操作'}).tap();
+    await page.getByRole('menuitem',{name:'侧边聊天'}).tap();
     await field.fill('为什么会重复发送？');
     await field.press('Enter');
+    assert.equal(await field.inputValue(),'为什么会重复发送？\n');
+    await sendSide();
+  }else{
+    await user.hover();
+    await actions.locator('button').click();
+    await actions.locator('.lucide-check').waitFor();
+    await input.fill('/si');
+    await page.locator('.compose-suggestions [aria-selected=true]').filter({hasText:'/side'}).waitFor();
+    await sendMain();
+    await field.waitFor();
+    await field.fill('为什么会重复发送？');
+    await sendSide();
   }
   await side.locator('.chat-assistant').filter({hasText:'为什么会重复发送？'}).waitFor();
   const tabs=page.locator('.side-switch [role=tab]');
@@ -129,7 +181,7 @@ async function check(page,task,prompt,theme){
     const left=await main.boundingBox(),right=await side.boundingBox();
     assert.ok(left.x+left.width<=right.x);
   }
-  assert.equal(await input.inputValue(),'');
+  assert.equal(await input.inputValue(),mobile?'保留草稿\n':'');
   await input.fill('再测一下弱网环境');
   if(mobile)await tabs.last().tap();
   assert.equal(await field.inputValue(),'怎么验证？');
@@ -143,15 +195,15 @@ async function check(page,task,prompt,theme){
     await side.waitFor();
     assert.equal(await field.inputValue(),'怎么验证？');
   }
-  await field.press('Enter');
+  await sendSide();
   await side.locator('.chat-assistant').nth(1).waitFor();
   await field.fill('hold');
-  await field.press('Enter');
+  await sendSide();
   await field.fill('下一句');
   await side.locator('.chat-stop').click();
   assert.equal(await field.inputValue(),'hold\n\n下一句');
   await field.fill('fail');
-  await field.press('Enter');
+  await sendSide();
   await side.locator('[role=alert]').waitFor();
   assert.equal(await field.inputValue(),'fail');
   if(!mobile){
@@ -166,15 +218,31 @@ async function check(page,task,prompt,theme){
   assert.equal(await input.inputValue(),'再测一下弱网环境');
   assert.equal((await api('tasks/'+task)).status,'running');
   assert.ok(!JSON.stringify((await api('events?task_id='+task)).events).includes('为什么会重复发送'));
-  await input.press('Enter');
+  await sendMain();
   await main.locator('.chat-assistant').filter({hasText:'Steered: 再测一下弱网环境'}).waitFor();
+  await marks.nth(2).waitFor();
+  assert.equal(await marks.count(),3);
+  if(mobile)await marks.first().tap();
+  else{
+    await marks.first().hover();
+    await page.locator('.turn-preview').filter({hasText:prompt}).waitFor();
+    await marks.first().click();
+  }
+  await marks.first().and(main.locator('[aria-current]')).waitFor();
+  await marks.first().press('End');
+  await page.locator('.turn-preview').filter({hasText:'Steered: 再测一下弱网环境'}).waitFor();
+  await page.keyboard.press('Escape');
+  await page.locator('.turn-preview').waitFor({state:'hidden'});
+  assert.ok(await main.isVisible());
+  await page.keyboard.press('Enter');
+  await marks.last().and(main.locator('[aria-current]')).waitFor();
   await page.emulateMedia({reducedMotion:'reduce'});
   await input.fill('/side');
-  await input.press('Enter');
+  await sendMain();
   await field.waitFor();
   assert.equal(await side.locator('.chat-user').count(),0);
   await field.fill('检查这段非常长的多行问题\n'.repeat(22));
-  await field.press('Enter');
+  await sendSide();
   await side.locator('.chat-assistant').waitFor();
   assert.equal(await side.evaluate(el=>el.scrollWidth<=el.clientWidth),true);
 }

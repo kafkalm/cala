@@ -364,13 +364,25 @@ button.mobile-card:active {transform:scale(.988)}
 .mobile-session-heading .session-meta {justify-self:end;max-width:66cqi;margin-right:8px}
 .mobile-session-heading .session-meta :is(.session-status,.topic-git) {font-size:var(--type-meta);padding:3px 6px}
 .session-page[data-compact=true] .session-scroll {scrollbar-gutter:auto}
+.session-page[data-compact=true] .session-reading:has(.turn-navigator) .session-transcript {padding-right:30px}
 .session-page[data-compact=true] .session-transcript {gap:12px;width:100%;max-width:44rem;padding:12px 4px}
-.session-page[data-compact=true] :is(.chat-user,.chat-assistant,.chat-approval,.chat-activity) {
+.session-page[data-compact=true] :is(.chat-user,.chat-approval,.chat-activity) {
   border:1px solid var(--edge);border-radius:14px;background:var(--glass-panel);box-shadow:0 4px 12px var(--inset-shadow);
 }
-.session-page[data-compact=true] :is(.chat-user,.chat-assistant,.chat-approval) {padding:12px}
+.session-page[data-compact=true] .chat-approval {padding:12px}
+.session-page[data-compact=true] .chat-message {line-height:1.5;font-variant-numeric:normal}
+.session-page[data-compact=true] .chat-user {max-width:76%;padding:8px 14px;border-radius:18px}
+.session-page[data-compact=true] .chat-author {font-size:min(var(--chat-size),var(--type-title));font-weight:400}
+.session-page[data-compact=true] .message-actions {font-size:var(--type-body)}
+.session-page[data-compact=true] .chat-message .chat-markdown {
+  ul {padding-inline-start:1.25em}
+  li+li {margin-top:.15em}
+}
+.session-page[data-compact=true] .chat-assistant {padding:0 0 8px 4px}
 .session-page[data-compact=true] .chat-activity {padding-inline:10px;margin-top:0}
-.session-page[data-compact=true] :is(.chat-approval button,.chat-activity summary,.chat-run) {min-height:44px}
+.session-page[data-compact=true] :is(.chat-approval button,.chat-activity summary,.chat-run,.session-file,.side-switch [role=tab]) {min-height:44px}
+.session-page[data-compact=true] .session-queue>div {padding-block:0}
+.session-page[data-compact=true] .session-queue>div button {min-width:44px;min-height:44px;display:grid;place-items:center}
 .session-page[data-compact=true] .session-compose-wrap {width:min(100%,44rem);margin-inline:auto;padding:4px}
 .session-page[data-compact=true] {
   .session-compose {
@@ -715,7 +727,7 @@ button.mobile-card:active {transform:scale(.988)}
     grid-template-columns:minmax(0,1fr);
     grid-template-rows:calc(100% - var(--bottom-edge) + var(--fold-start)) calc(var(--fold-end) - var(--fold-start)) minmax(0,1fr) auto;
   }
-  .session-scroll {grid-row:1}
+  .session-reading {grid-row:1}
   .session-requests:has(.session-request) {
     position:absolute;grid-row:3/4;inset:0;overflow-y:auto;overscroll-behavior:contain;
     display:flex;flex-direction:column;gap:12px;padding:12px;

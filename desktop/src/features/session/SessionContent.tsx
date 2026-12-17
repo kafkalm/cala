@@ -1,11 +1,15 @@
+import {flushSync} from 'react-dom';
 import {mobileClient} from '../../api/mobileHost';
 import {currentLocale,uiText} from '../../i18n';
+import {duration} from '../../i18n/format';
 import {highlightCode} from './codeHighlight';
 import {copyCode,RichCodeBlock} from './RichCodeBlock';
 import {copyText} from './SessionFiles';
 import React,{useEffect,useMemo,useRef,useState} from 'react';
 import {fileLink,localHref} from './fileLinks';
 import {frontmatter} from './frontmatter';
+import {Collapsible} from '@base-ui/react/collapsible';
+import {ContextMenu} from '@base-ui/react/context-menu';
 import {Tooltip} from '@base-ui/react/tooltip';
 import {marked,Renderer} from 'marked';
 import DOMPurify from 'dompurify';
@@ -74,10 +78,21 @@ function ImageContent({entry,...props}:ContentProps&{entry:ChatEntry}){
   useEffect(()=>{setSrc(entry.src);setError('');if(entry.src||!entry.path)return;let active=true;props.loadFile(entry.path).then(f=>{if(active)setSrc(f.src)}).catch(e=>{if(active)setError(String(e))});return()=>{active=false}},[entry.src,entry.path,props.loadFile]);
   return <figure className="session-image"><button disabled={!src} onClick={()=>props.open({kind:'image',name:entry.title||entry.path||uiText('image'),src,path:entry.path})}>{src?<img src={src} alt={entry.text||entry.title||''} onError={()=>setError(uiText('imageUnavailable'))}/>:<ImageIcon size={24}/>}</button><figcaption><span>{entry.title||entry.path||uiText('image')}</span><Maximize2 size={13}/></figcaption>{error&&<p role="alert">{error}</p>}</figure>
 }
+function ActivityStep({entry}:{entry:ChatEntry}){
+  const running=entry.status==='running',failed=entry.status==='failed'||entry.status==='interrupted';
+  const Status=running?LoaderCircle:failed?X:Check;
+  const label=<><Status size={14} className={running?'status-spin':undefined}/><span>{entry.title||uiText('toolCall')}</span></>;
+  if(!entry.text&&!running)return <div className="activity-step" data-failed={failed||undefined}><div>{label}</div></div>;
+  return <details className="activity-step" data-event-entry={entry.id} data-source-event={entry.sourceEvent}
+    data-failed={failed||undefined} open={running||failed||undefined}>
+    <summary>{label}<ChevronDown size={14}/></summary>
+    {entry.text&&<pre>{entry.text}</pre>}
+  </details>;
+}
 function ActivityGroup({entries}:{entries:ChatEntry[];}){
   const active=entries.find(e=>e.status==='running'),failed=entries.some(e=>['failed','interrupted'].includes(e.status||''));
   const [manual,setManual]=useState<boolean>();
-  return <details className="chat-activity activity-group" data-failed={failed||undefined} open={manual??Boolean(active||failed)}><summary onClick={e=>{e.preventDefault();setManual(!(manual??Boolean(active||failed)))}}><ChevronDown size={14}/>{active?<LoaderCircle className="status-spin" size={14}/>:<Terminal size={14}/>}<span>{active?.title||uiText('sessionActivity')}</span><small>{entries.length}</small></summary><div className="activity-timeline">{entries.map(e=><details className="activity-step" data-event-entry={e.id} key={e.id} open={e.status==='running'||e.status==='failed'||undefined}><summary>{e.status==='running'?<LoaderCircle className="status-spin" size={14}/>:e.status==='failed'||e.status==='interrupted'?<X size={14}/>:<Check size={14}/>}<span>{e.title|| uiText('toolCall')}</span></summary>{e.text&&<pre>{e.text}</pre>}</details>)}</div></details>;
+  return <details className="chat-activity activity-group" data-failed={failed||undefined} open={manual??Boolean(active||failed)}><summary onClick={e=>{e.preventDefault();setManual(!(manual??Boolean(active||failed)))}}><ChevronDown size={14}/>{active?<LoaderCircle className="status-spin" size={14}/>:<Terminal size={14}/>}<span>{active?.title||uiText('sessionActivity')}</span><small>{entries.length}</small></summary><div className="activity-timeline">{entries.map(e=><ActivityStep key={e.id} entry={e}/>)}</div></details>;
 }
 export function SessionReceipt({entry,live=false}:{entry:ChatEntry;live?:boolean}){
   const label=entry.status==='unavailable'?uiText('requestClosed'):
@@ -99,13 +114,46 @@ function BrowserEntry({entry,open}:{entry:ChatEntry;open:ContentProps['open']}){
   return <button className="session-file" onClick={()=>open({kind:'browser',name,src:entry.text})}>{label}<Maximize2 size={14}/></button>;
 }
 
-function MessageActions({text,sentAt}:{text:string;sentAt?:string}){
+function TurnExecution({execution,children,...props}:ContentProps&{execution:NonNullable<ChatEntry['execution']>;children:React.ReactNode}){
+  const {workedMs,startedAt,finishedAt,steps}=execution;
+  const label=uiText('workedFor',{duration:workedMs<1000?'<'+duration(1000):duration(workedMs)});
+  const clock=(at:string)=><time dateTime={at}>{new Date(at).toLocaleTimeString(currentLocale())}</time>;
+  return <Collapsible.Root className="turn-execution">
+    <div className="chat-author">
+      {children}
+      <Collapsible.Trigger className="chat-duration" aria-label={label+' · '+uiText('sessionActivity')}>
+        {label}<ChevronDown size={14}/>
+      </Collapsible.Trigger>
+    </div>
+    <Collapsible.Panel className="turn-process">
+      <div className="turn-times">{uiText('start')} {clock(startedAt)}<span>→</span>{uiText('boardDone')} {clock(finishedAt)}</div>
+      {steps.map(step=>{
+        if(step.kind==='activity')return <ActivityStep key={step.id} entry={step}/>;
+        if(step.kind==='assistant')return <div key={step.id} className="turn-progress"><Markdown text={step.text} {...props}/></div>;
+        if(step.kind==='receipt')return <SessionReceipt key={step.id} entry={step}/>;
+        const title=step.kind==='plan'?step.steps?.map(item=>item.step).join(' · '):
+          step.kind==='diff'?step.files?.map(file=>file.path).join(', ')||uiText('changes'):step.title||step.text;
+        return title?<div key={step.id} className="turn-artifact"><FileText size={14}/>{title}</div>:null;
+      })}
+    </Collapsible.Panel>
+  </Collapsible.Root>;
+}
+
+function ChatMessage({entry,children}:{entry:ChatEntry;children:React.ReactNode}){
+  const {text,sentAt}=entry;
+  const user=entry.kind==='user';
+  const longPress=user&&mobileClient;
   const [state,setState]=useState<'copy'|'pending'|'copied'|'copyFailed'>('copy');
   const locale=currentLocale();
   const time=useMemo(()=>{
     if(!sentAt)return;
-    const date=new Date(sentAt);
-    return <time dateTime={sentAt} title={date.toLocaleString(locale)}>{date.toLocaleTimeString(locale,{hour:'numeric',minute:'2-digit'})}</time>;
+    const date=new Date(sentAt),now=new Date();
+    const earlier=date.toDateString()!==now.toDateString();
+    const stamp=date.toLocaleString(locale,{
+      year:date.getFullYear()!==now.getFullYear()?'numeric':undefined,
+      month:earlier?'short':undefined,day:earlier?'numeric':undefined,hour:'numeric',minute:'2-digit',
+    });
+    return <time dateTime={sentAt} title={date.toLocaleString(locale)}>{stamp}</time>;
   },[sentAt,locale]);
   useEffect(()=>{
     if(state!=='copied'&&state!=='copyFailed')return;
@@ -114,33 +162,68 @@ function MessageActions({text,sentAt}:{text:string;sentAt?:string}){
   },[state]);
   const label=uiText(state==='pending'?'copy':state==='copyFailed'?'copyFailedRetry':state);
   const Icon=state==='pending'?LoaderCircle:state==='copied'?Check:Copy;
-  return <div className="message-actions" data-state={state}>
-    {state==='copyFailed'?<span role="alert">{uiText('copyFailed')}</span>:time}
-    {text&&<button type="button" title={label} aria-label={label}
-      aria-busy={state==='pending'} onClick={async()=>{
-        if(state==='pending')return;
-        setState('pending');
-        try{await copyText(text);setState('copied')}catch{setState('copyFailed')}
-      }}><Icon size={14} className={state==='pending'?'status-spin':undefined}/></button>}
-  </div>;
+  async function copy(){
+    if(state==='pending')return;
+    setState('pending');
+    try{await copyText(text);setState('copied')}catch{setState('copyFailed')}
+  }
+  const message=<article tabIndex={user&&!mobileClient?-1:undefined}
+    className={'chat-message chat-'+entry.kind} data-long-press={longPress||undefined}>
+    {children}
+    {(time||text)&&<div className="message-actions" data-state={state}>
+      {text&&!longPress&&<button type="button" title={label} aria-label={label} aria-busy={state==='pending'} onClick={copy}>
+        <Icon size={user?14:17} className={state==='pending'?'status-spin':undefined}/>
+      </button>}
+      {state==='copyFailed'?<span role="alert">{uiText('copyFailed')}</span>:
+        longPress&&state!=='copy'?<span role="status">{state==='pending'?<LoaderCircle size={13} className="status-spin"/>:label}</span>:time}
+    </div>}
+  </article>;
+  if(!longPress||!text)return message;
+  return <ContextMenu.Root>
+    <ContextMenu.Trigger render={message}/>
+    <ContextMenu.Portal container={document.querySelector('.workspace-app')}>
+      <ContextMenu.Positioner className="base-positioner">
+        <ContextMenu.Popup className="base-popup agent-picker-menu message-menu">
+          <ContextMenu.Item nativeButton render={<button type="button"/>} onClick={copy}>
+            <Copy size={16}/>{uiText('copy')}
+          </ContextMenu.Item>
+        </ContextMenu.Popup>
+      </ContextMenu.Positioner>
+    </ContextMenu.Portal>
+  </ContextMenu.Root>;
 }
 
 export function SessionTranscript({entries,agent,anchor,firstRenderedGroup,...props}:ContentProps&{entries:ChatEntry[];agent:string;anchor?:string;firstRenderedGroup?:string}){
   const [visible,setVisible]=useState(40),sentinel=useRef<HTMLDivElement>(null);
-  useEffect(()=>{const node=sentinel.current;if(!node)return;const scroller=node.closest<HTMLElement>('.session-scroll');const observer=new IntersectionObserver(entries=>{if(!entries.some(e=>e.isIntersecting))return;const parent=scroller||node.parentElement;const before=parent?.scrollHeight||0,top=parent?.scrollTop||0;setVisible(n=>n+40);requestAnimationFrame(()=>{if(parent)parent.scrollTop=top+parent.scrollHeight-before})},{root:scroller,rootMargin:'120px'});observer.observe(node);return()=>observer.disconnect()},[visible,entries.length]);
   const Icon=agent==='claude'?ClaudeIcon:OpenAIIcon;
+  const author=<><Icon size={16}/>{agent==='claude'?'Claude Code':agent==='codex'?'Codex':agent}</>;
   const groups:(ChatEntry|ChatEntry[])[]=[];for(const entry of entries){const last=groups.at(-1);if(entry.kind==='activity'){if(Array.isArray(last))last.push(entry);else groups.push([entry])}else groups.push(entry)}
   const anchorIndex=anchor?groups.findIndex(g=>(Array.isArray(g)?g[0]:g).id===anchor):-1;
   const firstIndex=firstRenderedGroup?groups.findIndex(g=>(Array.isArray(g)?g[0]:g).id===firstRenderedGroup):-1;
-  const count=Math.max(visible,anchorIndex<0?0:groups.length-anchorIndex+1,firstIndex<0?0:groups.length-firstIndex);
-  return <>{groups.length>count&&<div ref={sentinel} className="session-history-sentinel" role="status">{uiText('loadingEarlierMessages')}</div>}{groups.slice(-count).map(entry=><div className="session-entry-anchor" style={{display:'contents'}} data-reading-event={(Array.isArray(entry)?entry[0]:entry).sourceEvent} data-reading-id={(Array.isArray(entry)?entry[0]:entry).id} key={(Array.isArray(entry)?entry[0]:entry).id}>{Array.isArray(entry)?<ActivityGroup key={entry[0].id} entries={entry}/>:entry.kind==='plan'?<div className="session-plan" key={entry.id}><div>{entry.steps?.filter(s=>s.status==='completed').length} / {entry.steps?.length}</div><ol>{entry.steps?.map((s,i)=><li data-status={s.status} key={i}>{s.status==='completed'?<Check size={14}/>:s.status==='in_progress'?<LoaderCircle className="status-spin" size={14}/>:<span className="plan-dot"/>}{s.step}</li>)}</ol></div>:entry.kind==='diff'?<DiffView key={entry.id} files={entry.files||[]} {...props}/>:entry.kind==='image'?<ImageContent key={entry.id} entry={entry} {...props}/>:entry.kind==='browser'?<BrowserEntry entry={entry} open={props.open}/>:entry.kind==='file'?<button key={entry.id} className="session-file" onClick={()=>props.open({kind:'file',name:entry.title||entry.path||uiText('fileLabel'),path:entry.path,text:entry.text||undefined})}><FileText size={16}/><span>{entry.title||entry.path}</span><Maximize2 size={14}/></button>:entry.kind==='receipt'?<SessionReceipt key={entry.id} entry={entry}/>:<article tabIndex={entry.kind==='user'?-1:undefined} className={'chat-message chat-'+entry.kind} key={entry.id}>
-    {entry.kind==='assistant'&&<div className="chat-author"><Icon size={16}/>{agent==='claude'?'Claude Code':agent==='codex'?'Codex':agent}</div>}
+  // Leave context above a jump so it doesn't immediately trigger another page.
+  const count=Math.max(visible,anchorIndex<0?0:groups.length-anchorIndex+8,firstIndex<0?0:groups.length-firstIndex);
+  useEffect(()=>{
+    const node=sentinel.current;
+    const scroller=node?.closest<HTMLElement>('.session-scroll');
+    if(!node||!scroller)return;
+    const observer=new IntersectionObserver(records=>{
+      if(!records.some(e=>e.isIntersecting))return;
+      const before=scroller.scrollHeight,top=scroller.scrollTop;
+      flushSync(()=>setVisible(count+40));
+      scroller.scrollTop=top+scroller.scrollHeight-before;
+    },{root:scroller,rootMargin:'120px'});
+    observer.observe(node);
+    return ()=>observer.disconnect();
+  },[count,groups.length]);
+  return <>{groups.length>count&&<div ref={sentinel} className="session-history-sentinel" role="status">{uiText('loadingEarlierMessages')}</div>}{groups.slice(-count).map(entry=><div className="session-entry-anchor" style={{display:'contents'}} data-reading-event={(Array.isArray(entry)?entry[0]:entry).sourceEvent} data-reading-id={(Array.isArray(entry)?entry[0]:entry).id} key={(Array.isArray(entry)?entry[0]:entry).id}>{Array.isArray(entry)?<ActivityGroup key={entry[0].id} entries={entry}/>:entry.kind==='plan'?<div className="session-plan" key={entry.id}><div>{entry.steps?.filter(s=>s.status==='completed').length} / {entry.steps?.length}</div><ol>{entry.steps?.map((s,i)=><li data-status={s.status} key={i}>{s.status==='completed'?<Check size={14}/>:s.status==='in_progress'?<LoaderCircle className="status-spin" size={14}/>:<span className="plan-dot"/>}{s.step}</li>)}</ol></div>:entry.kind==='diff'?<DiffView key={entry.id} files={entry.files||[]} {...props}/>:entry.kind==='image'?<ImageContent key={entry.id} entry={entry} {...props}/>:entry.kind==='browser'?<BrowserEntry entry={entry} open={props.open}/>:entry.kind==='file'?<button key={entry.id} className="session-file" onClick={()=>props.open({kind:'file',name:entry.title||entry.path||uiText('fileLabel'),path:entry.path,text:entry.text||undefined})}><FileText size={16}/><span>{entry.title||entry.path}</span><Maximize2 size={14}/></button>:entry.kind==='receipt'?<SessionReceipt key={entry.id} entry={entry}/>:<ChatMessage entry={entry} key={entry.id}>
+    {entry.kind==='assistant'&&(entry.execution
+      ?<TurnExecution execution={entry.execution} {...props}>{author}</TurnExecution>
+      :<div className="chat-author">{author}</div>)}
     <Markdown text={entry.text} {...props}/>
     {entry.attachments&&<div className="chat-attachments">{entry.attachments.map(({path,name},index)=>
       <span key={index} title={path}><FileText size={14}/>{name}</span>
     )}</div>}
-    {entry.kind==='user'&&<MessageActions text={entry.text} sentAt={entry.sentAt}/>}
-  </article>}</div>)}</>;
+  </ChatMessage>}</div>)}</>;
 }
 function MarkdownFile({text,...props}:ContentProps&{text:string}){
   const header=useMemo(()=>frontmatter(text),[text]);
