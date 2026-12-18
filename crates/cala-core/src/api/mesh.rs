@@ -419,6 +419,7 @@ fn allowed(method: &Method, path: &str, bot: bool) -> bool {
         Method::GET => matches!(
             p.as_slice(),
             ["agents" | "providers" | "provider-presets" | "connection-catalog"]
+                | ["providers", "usage"]
                 | ["agents", "installations"]
                 | ["agents", _, "models" | "defaults"]
                 | ["workspace", "activity"]

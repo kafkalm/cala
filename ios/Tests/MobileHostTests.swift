@@ -140,8 +140,8 @@ final class MobileHostTests: XCTestCase {
         _ = try await web.evaluateJavaScript("\(activityRow).click()")
         try await wait("document.querySelector('.session-request')")
         _ = try await web.evaluateJavaScript("document.querySelector('.session-back').click()")
-        try await wait("document.querySelector('.mobile-tabs button:last-child')")
-        _ = try await web.evaluateJavaScript("document.querySelector('.mobile-tabs button:last-child').click()")
+        try await wait("document.querySelector('.mobile-tabs [data-tab=projects]')")
+        _ = try await web.evaluateJavaScript("document.querySelector('.mobile-tabs [data-tab=projects]').click()")
         if shortCode {
             func tap(_ selector: String) async throws {
                 let element = "document.querySelector('\(selector)')"
@@ -383,7 +383,7 @@ final class MobileHostTests: XCTestCase {
         // A new Topic must keep the same eight slots and file order across a WebView reload.
         _ = try await web.evaluateJavaScript("document.querySelector('.session-back').click()")
         try await wait("!document.querySelector('.session-page')")
-        _ = try await web.evaluateJavaScript("document.querySelector('.mobile-tabs button:last-child').click()")
+        _ = try await web.evaluateJavaScript("document.querySelector('.mobile-tabs [data-tab=projects]').click()")
         let project = "document.querySelector('[data-reading-id=\"\(projectID)\"] .mobile-project')"
         try await wait(project)
         _ = try await web.evaluateJavaScript("\(project).click()")

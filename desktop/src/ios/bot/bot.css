@@ -1,10 +1,4 @@
 /* The conversation is a page. Only its tools slide over it. */
-.cala-mobile-header .bot-entrypoint {
-  margin-inline-start: auto;
-}
-.cala-mobile-header .bot-entrypoint + :is(.board-context, .mobile-settings) {
-  margin-inline-start: 0;
-}
 .workspace-layout[data-bot='full'] > .cala-mobile-header {
   display: none;
 }

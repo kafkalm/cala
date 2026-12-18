@@ -4,6 +4,9 @@
 
 | 页面／组件 | 定稿 | 实现 |
 | --- | --- | --- |
+| iOS 用量 | [项目页和 Duo](proposals/token-statistics/ios/README.md) | 顶栏图标打开执行设备的账号额度和当前项目范围的 Token 统计。Cala Bot 随操作栏布局。 |
+| 桌面侧栏用量 | [额度和 Token 统计](proposals/token-statistics/sidebar-usage.md) | 默认展示最多三个账号，点击额度条查看全部或管理订阅。底部仅保留 Token 统计和设置图标。 |
+| 桌面语音输入 | [模型列表](proposals/voice-input/model-list.md) | Mac 系统语言、四个 Whisper 档位、自动检测及行内安装。 |
 | 设备配对 | [初稿](proposals/remote-by-default/pair-concept.png) · [桌面邀请](proposals/remote-by-default/pair-invite.png) · [互控确认](proposals/remote-by-default/pair-confirm.png) · [iOS 邀请](proposals/remote-by-default/pair-ios.png) · [ⓘ 控制方向动图](proposals/remote-by-default/pair-info.gif) | 2026-12-18 更新。新邀请默认选中 Cala Mesh，可切换到单向操控。电脑输码后先核对双方和控制方向。已直接加入 Mesh 的手机可以请原配对电脑生成两种邀请。 |
 | 手机会话正文 | [浅色](proposals/session-turns/mobile-chat.png) · [深色](proposals/session-turns/mobile-chat-dark.png) | 手机端用户气泡右对齐，最大宽度为正文区的 76%，上下内边距 8 px，左右 14 px。长按调出[复制菜单](proposals/session-turns/mobile-copy.png)。Agent 正文靠左，无气泡，长按可用[系统选区](proposals/session-turns/mobile-selection.png)，底部常驻整条复制。 |
 | 本轮执行过程 | [桌面展开](proposals/session-turns/desktop-process.png) · [手机收起](proposals/session-turns/mobile-closed.png) · [手机展开](proposals/session-turns/mobile-process.png) | 点击最终回复上方的「用时」查看起止时间、过程消息、工具和审批记录。点击命令可展开输出。每轮独立开合。执行中、失败和中断的记录直接保留在聊天里。 |
@@ -13,7 +16,7 @@
 | 桌面连接器扩展 | [设备和版本管理](proposals/workspace-polish/connector-extensions.png) | 每个服务一张卡，复用 Agent 设备选择、版本及更新控件。右侧垃圾桶悬停和确认框均标明「卸载飞书连接器」或「卸载 Slack 连接器」。保留账号与绑定。 |
 | 手机首次连接 | [三幕引导与配对面板](proposals/mobile-pairing/README.md) | 在任意一幕点「连接电脑」，输入或粘贴 8 位码后自动连接。已有配对直接进入工作区。桌面 Setup 保持原样。 |
 | 工作区明暗配色 | [桌面色板](../../desktop/src/desktop/palette.css) · [按钮样式](../../desktop/src/shared/settings/settings.css) · [移动端色板](mobile-palette.md) | 桌面打开页面或表单用中性表面 `settings-button`，确认提交用 `settings-primary`（浅色 `#445666`，深色 `#c2c9d5`），取消用 `settings-cancel`。选中状态可用主题强调色。手机按移动端语义色渲染。 |
-| Cala Bot | [黑羽海鹦](proposals/cala-bot/01-entry/puffin/README.md) · [唤起与双聊](proposals/cala-bot/02-activation/README.md) · [多任务并行](proposals/cala-bot/03-parallel/README.md) · [iOS 实测](proposals/cala-bot/04-ios/README.md) | [当前实现与截图](proposals/cala-bot/implementation/README.md) · 顶栏进入同一条对话。进度在原处更新，结果按到达顺序交付。支持双聊、语音、记忆、历史决策、交付物和定时任务。CLI 操作 Core，客户端执行导航、设置和授权，A2UI 负责提问与确认。 |
+| Cala Bot | [黑羽海鹦](proposals/cala-bot/01-entry/puffin/README.md) · [唤起与双聊](proposals/cala-bot/02-activation/README.md) · [多任务并行](proposals/cala-bot/03-parallel/README.md) · [iOS 实测](proposals/cala-bot/04-ios/README.md) | [当前实现与截图](proposals/cala-bot/implementation/README.md) · 桌面从顶栏进入对话，iOS 从底部或侧边操作栏进入。进度在原处更新，结果按到达顺序交付。支持双聊、语音、记忆、历史决策、交付物和定时任务。CLI 操作 Core，客户端执行导航、设置和授权，A2UI 负责提问与确认。 |
 | 桌面顶部 ⌘K | [搜索与创建](proposals/desktop-core-flow/04-command-search-create.png) | 精确匹配优先打开；新诉求在当前项目创建 Topic。 |
 | Duo 底部 Go To | [agy 分层面板](proposals/duo-outer-navigation/go-to-input-agy.png) | 搜索胶囊贴近键盘，结果和新建 Topic 在上方独立卡片。 |
 | 连续侧栏／顶栏、Quiet Tide 材质 | [全局](references/quiet-tide-approved.png) | `materials.css`，背景只承托界面；保留原图标和手写 Cala，界面与聊天正文使用系统默认字体，代码与终端保持等宽 |
@@ -161,7 +164,7 @@ Validation: TypeScript and shared Web/desktop build pass. Web verified project a
 
 ## 2026-12-07 · Token Statistics
 
-2026-12-16 采用[统计页主体](proposals/token-statistics/statistics.png)与[新版项目和日期筛选](proposals/token-statistics/filters.png)，保留[原热力图](proposals/token-statistics/concept-v1.png)。桌面侧栏与手机项目页直接进入。看板指标和菜单仍可用。进入时沿用当前项目，时间默认今年。项目和日期只改变本页统计，返回保留看板范围。
+2026-12-16 采用[统计页主体](proposals/token-statistics/statistics.png)与[新版项目和日期筛选](proposals/token-statistics/filters.png)，保留[原热力图](proposals/token-statistics/concept-v1.png)。桌面从侧栏进入，iOS 点顶栏的用量图标，再点 Token 统计。看板指标和菜单仍可用。进入时沿用当前项目，时间默认今年。项目和日期只改变本页统计，返回保留看板范围。
 
 Data comes from the new batch `token-activity` query. Each Host replays relevant event histories once; the shared Core federation module selects/deduplicates executors and reduces native results. Snapshot, monitor, connection catalog and activity consumers no longer implement their own device fanout. The paired mobile bridge reads the same multi-device aggregate through its connected Core's read-only workspace endpoints.
 
@@ -250,7 +253,7 @@ Setup 只配置本机。设置 → 设备 → [添加设备](proposals/device-ac
 
 [确认稿](proposals/duo-outer-navigation/space-kanban.png) · [Duo 模拟器实测](proposals/duo-outer-navigation/space-kanban-duo.png)
 
-- 手机导航顺序为「需要你」「看板」「项目」。Duo 外屏使用右侧导航，普通竖屏使用底部导航，抽屉提供同样的入口。
+- 手机导航顺序为「需要你」「看板」「项目」「搜索」。进入单项目后第四格切换为创建。普通手机竖屏用底栏，[Duo 内外屏](proposals/token-statistics/ios/README.md)用侧栏，Cala Bot 独立于胶囊。
 - 「看板」汇总当前 Space 所有项目的未归档 Topic。初次进入优先展示有内容的「需要你」，其次为「工作中」「已完成」。窄屏可横滑或点按切列，宽屏并排。卡片显示项目图标与名称，同名的单个待处理任务可直接点橙色操作进入会话。
 - 跨项目看板保留 Go To，单项目看板保留新建 Topic 按钮。两者复用同一份工作区快照和看板组件。
 - [移动端色板与会话实测](mobile-palette.md)统一「需要你」、看板和会话里的审批与问答配色。

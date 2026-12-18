@@ -18,6 +18,10 @@ export function meshTarget(host: string) {
   return current?.targets.some((t) => t.host_id === host && t.available) ?? false;
 }
 export const entryName = () => current?.name;
+export const meshDevices = () => [
+  {host_id: '', name: entryName() || uiText('executionDevice'), available: current?.available !== false},
+  ...(current?.targets ?? []),
+];
 export function ownerOf(ref?: string) {
   const pos = ref?.indexOf('~') ?? -1;
   return pos > 0 ? ref!.slice(0, pos) : '';

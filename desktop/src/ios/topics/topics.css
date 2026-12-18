@@ -2,9 +2,6 @@
   display:flex;flex-direction:column;gap:10px;width:100%;height:100%;
   padding:6px 4px 0;overflow:hidden;
 }
-.ios-app .workspace-layout:has(> .duo-goto-trigger) .board-viewport {
-  --board-clearance:var(--list-clearance);--board-fade:var(--nav-fade);
-}
 .ios-app .board-viewport > .board-context {display:none}
 .mobile-stages {display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:3px;padding:3px;border-radius:21px;flex:none}
 .mobile-stages::before,.mobile-stages button:first-child {grid-area:1/1}

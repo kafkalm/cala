@@ -406,13 +406,28 @@ async function checkBoardIcons(page){
 
 async function checkMobileControls(page,action){
  const tabs=page.locator('.mobile-tabs');
- const [dock,control]=await Promise.all([tabs.boundingBox(),page.locator(action).boundingBox()]);
- assert.ok(dock&&control,'both navigation and action should be visible');
- assert.ok(dock.x+dock.width<=control.x||control.x+control.width<=dock.x||
-           dock.y+dock.height<=control.y||control.y+control.height<=dock.y,'action overlaps navigation');
- for(const button of [...await tabs.locator('button').all(),page.locator(action)]){
-   const {width,height}=await button.boundingBox();
-   assert.ok(width>=44&&height>=44,'mobile touch target is too small');
+ const [dock,control,bot]=await Promise.all([tabs.boundingBox(),page.locator(action).boundingBox(),
+   page.locator('.cala-mobile-dock .bot-trigger').boundingBox()]);
+ assert.ok(dock&&control&&bot,'navigation, action and Cala Bot should be visible');
+ assert.equal(await tabs.locator('button:last-child'+action).count(),1,'the action occupies the fourth slot');
+ if(dock.width>dock.height){
+   assert.ok(control.x+control.width<=dock.x+dock.width && dock.x+dock.width<bot.x);
+   assert.ok(Math.abs(dock.y+dock.height/2-bot.y-bot.height/2)<1);
+ }else{
+   assert.ok(control.y+control.height<=dock.y+dock.height && bot.y+bot.height<dock.y);
+   assert.ok(Math.abs(dock.x+dock.width/2-bot.x-bot.width/2)<1);
+   const [usage,settings]=await Promise.all([page.locator('.mobile-usage-trigger').boundingBox(),
+     page.getByRole('button',{name:'设置',exact:true}).boundingBox()]);
+   const gap=settings.x-usage.x-usage.width;
+   assert.ok(gap>=0&&gap<=12&&Math.abs(settings.y-usage.y)<1,'Settings sits next to usage in the Duo header');
+   assert.ok(settings.width>=44&&settings.height>=44);
+ }
+ const buttons=await tabs.locator('[data-tab]').all();
+ const boxes=[...await Promise.all(buttons.map(button=>button.boundingBox())),control,bot];
+ for(const [i,b] of boxes.entries()){
+   assert.ok(b.width>=44&&b.height>=44,'mobile touch target is too small');
+   for(const other of boxes.slice(0,i))assert.ok(b.x+b.width<=other.x||other.x+other.width<=b.x||
+           b.y+b.height<=other.y||other.y+other.height<=b.y,'mobile controls overlap');
  }
 }
 
@@ -442,23 +457,17 @@ module.exports=async function journeys({win,phone,space,project,api,dir,electron
      const icon=p.locator('.mobile-project').filter({hasText:'Created in UI'}).locator('.mobile-project-icon');
      await icon.waitFor();
      const portrait=p.viewportSize();
-     for(const [width,height] of [[382,618],[594,368],[466,678],[678,466],[382,618]]){
+     for(const [width,height] of [[382,618],[594,368],[466,678],[678,466],[669,867],[951,585],[382,618]]){
        await p.setViewportSize({width,height});
        await checkMobileControls(p,'.duo-goto-trigger');
        assert.equal(await p.locator('.cala-wordmark,.brand-theme').count(),0);
-       const search=await p.locator('.duo-goto-trigger').boundingBox();
        const rail=await p.locator('.mobile-tabs').boundingBox();
        const card=await p.locator('.mobile-project').first().boundingBox();
-       assert.ok(rail.x>search.x+search.width,'Duo navigation should sit to the right of Go To');
        assert.ok(Math.abs(rail.y+rail.height/2-height/2)<1,'Duo tabs should center vertically');
-       const settings=await p.getByRole('button',{name:'设置',exact:true}).boundingBox();
-       assert.ok(Math.abs(settings.x+settings.width/2-rail.x-rail.width/2)<1,'Settings should align with the rail');
-       assert.ok(settings.y>=rail.y+rail.height||settings.y+settings.height<=rail.y,'Settings overlaps the tabs');
-       assert.equal(search.x,card.x);
        const second=await p.locator('.mobile-project').nth(1).boundingBox();
-       assert.equal(second.y===card.y,width>height,'landscape fits two projects per row');
+       assert.equal(second.y===card.y,width>height||width>=640,'roomy views fit multiple projects per row');
        const last=second.y===card.y?second:card;
-       assert.ok(Math.abs(search.x+search.width-last.x-last.width)<1,'Go To spans the full project row');
+       assert.ok(last.x+last.width<rail.x,'project cards should clear the rail');
      }
      await p.setViewportSize(portrait);
      await checkMobileControls(p,'.duo-goto-trigger');

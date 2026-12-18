@@ -172,6 +172,9 @@ def main():
         host = directory["targets"][0]["host_id"]
         remote = "/v1/workspace/v2/hosts/" + host
         guest.request(remote + "/snapshot", expected=403)
+        guest.request(remote + "/providers/usage", expected=403)
+        assert p.request(remote + "/providers/usage?settings=false")["host_id"] == host
+        p.request(remote + "/providers/usage", {}, key=key(), expected=403)
         p.request("/v1/hosts/" + host + "/snapshot", expected=403)
         p.request(remote + "/devices", expected=403)
         p.request(remote + "/pairing/code", expected=403)

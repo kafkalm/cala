@@ -77,13 +77,11 @@ final class WorkspaceController: UIViewController, WKNavigationDelegate, WKScrip
         let inset = left ? view.safeAreaInsets.left : view.safeAreaInsets.right
         // Reserve room for the 54 pt controls and their margins.
         guard inset >= 74 else { return "" }
-        // The tabs are centered. Compact boards also have a create button at the bottom.
-        let expanded = view.bounds.width >= 940
-        // Short windows put settings above the tabs to clear the create button.
-        let halfTabs: CGFloat = 75 // Three 44 pt buttons, gaps, padding and rim.
-        let auxiliary: CGFloat = 44 + 10
-        let top = view.bounds.midY - halfTabs - (!expanded && view.bounds.height < 450 ? auxiliary : 0)
-        let bottom = expanded ? view.bounds.midY + halfTabs + auxiliary : view.bounds.maxY - max(12, view.safeAreaInsets.bottom)
+        // Four centered buttons, with Cala Bot above.
+        let halfTabs: CGFloat = 99 // 4 × 44 pt, three 4 pt gaps, padding and rim.
+        let compact = view.bounds.height < 450
+        let top = view.bounds.midY - halfTabs - (compact ? 48 : 64)
+        let bottom = view.bounds.midY + halfTabs
         let strip = CGRect(x: left ? 0 : view.bounds.width - inset,
                            y: top, width: inset, height: bottom - top)
         guard !view.reservedRegions(kind: .occlusion).contains(where: { $0.frame.intersects(strip) }) else { return "" }
