@@ -144,6 +144,10 @@ button:is(.settings-button,.settings-primary):focus-visible {outline:2px solid v
 .voice-settings .voice-input>.voice-test-button{width:auto;min-width:76px;height:34px;min-height:34px;padding:0 16px;border-radius:17px}.workspace-app[data-theme=dark] .voice-ready{color:#91c6ac}
 .providers-section>.settings-section-heading h3{display:none}
 .providers-section>.settings-section-heading{justify-content:flex-end}
+.providers-section .settings-form{gap:16px}
+.providers-section .settings-form>.agent-picker{margin:0;min-width:0}
+.providers-section .agent-picker-label,.providers-section .settings-field{font-size:var(--type-body);font-weight:500}
+.providers-section .settings-form :is(.agent-picker-trigger,input){height:42px;padding:0 13px;border-radius:10px;font-size:var(--type-body);font-weight:400}
 .provider-source-tabs{display:flex;gap:4px;overflow-x:auto;padding:5px;border:1px solid var(--seam);border-radius:12px;background:var(--pane);margin-bottom:18px}
 .provider-source-tabs button{display:flex;align-items:center;justify-content:center;gap:7px;padding:9px 12px;min-height:38px;white-space:nowrap;flex:none;border-radius:8px;font-size:var(--type-control);line-height:var(--leading-control)}
 .provider-source-tabs button:not([data-active]):hover {background:var(--selected)}

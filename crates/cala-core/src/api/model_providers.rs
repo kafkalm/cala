@@ -1,5 +1,5 @@
 use super::*;
-use crate::model_providers::{key_path, save_key};
+use crate::model_providers::{custom_base, custom_protocol, key_path, save_key, valid_endpoint};
 use rusqlite::{params, OptionalExtension};
 
 #[derive(Deserialize)]
@@ -11,6 +11,8 @@ pub(super) enum Create {
     },
     Api {
         source: String,
+        protocol: Option<String>,
+        base_url: Option<String>,
         name: Option<String>,
         project_id: Option<String>,
         api_key: String,
@@ -21,6 +23,7 @@ pub(super) enum Create {
 pub(super) struct Update {
     name: Option<String>,
     api_key: Option<String>,
+    base_url: Option<String>,
 }
 fn metadata(r: &rusqlite::Row<'_>) -> rusqlite::Result<Value> {
     let id: String = r.get(0)?;
@@ -50,12 +53,17 @@ fn metadata(r: &rusqlite::Row<'_>) -> rusqlite::Result<Value> {
         }
         _ => {
             let base: String = r.get(3)?;
-            if crate::model_providers::endpoint(&adapter) != Some(base.as_str()) {
+            if !valid_endpoint(&adapter, &base) {
                 item["agents"] = json!([]);
                 return Ok(item);
             }
             item["kind"] = json!("api");
-            item["source"] = json!(adapter);
+            if let Some(protocol) = custom_protocol(&adapter) {
+                item["source"] = json!("custom");
+                item["protocol"] = json!(protocol);
+            } else {
+                item["source"] = json!(adapter);
+            }
             item["base_url"] = json!(base);
             item["actions"] = json!(["rename", "rotate_key", "delete"]);
         }
@@ -297,13 +305,15 @@ async fn create_at(
     body: Create,
     key_url: &str,
 ) -> ApiResult {
-    let (source, name, project_id, api_key) = match body {
+    let (source, protocol, base_url, name, project_id, api_key) = match body {
         Create::Api {
             source,
+            protocol,
+            base_url,
             name,
             project_id,
             api_key,
-        } => (source, name, project_id, api_key),
+        } => (source, protocol, base_url, name, project_id, api_key),
         Create::Subscription { agent, name } => {
             let source = crate::subscriptions::SOURCES
                 .iter()
@@ -336,19 +346,27 @@ async fn create_at(
             return Ok(Json(item));
         }
     };
-    let adapter = source.as_str();
-    let base = crate::model_providers::endpoint(adapter).ok_or_else(|| {
-        ApiError(
-            StatusCode::BAD_REQUEST,
-            "Expected openai, anthropic or openrouter".into(),
-        )
-    })?;
-    let default_name = match adapter {
-        "openrouter" => "OpenRouter",
-        "openai" => "OpenAI API",
-        _ => "Anthropic API",
+    let (adapter, base, default_name) = if source == "custom" {
+        let adapter = custom_adapter(protocol.as_deref())?;
+        let (base, host) = custom_base(base_url.as_deref().unwrap_or_default(), adapter)?;
+        (adapter, base, host)
+    } else {
+        if protocol.is_some() || base_url.is_some() {
+            return Err(ApiError(
+                StatusCode::UNPROCESSABLE_ENTITY,
+                "Only custom APIs accept protocol and base_url".into(),
+            ));
+        }
+        let base = crate::model_providers::endpoint(&source)
+            .ok_or_else(|| ApiError(StatusCode::BAD_REQUEST, "Unknown API source".into()))?;
+        let default_name = match source.as_str() {
+            "openrouter" => "OpenRouter",
+            "openai" => "OpenAI API",
+            _ => "Anthropic API",
+        };
+        (source.as_str(), base.to_owned(), default_name.to_owned())
     };
-    let name = name.as_deref().unwrap_or(default_name).trim();
+    let name = name.as_deref().unwrap_or(&default_name).trim();
     required(name)?;
     let key = api_key.trim();
     if adapter == "openrouter" {
@@ -461,16 +479,35 @@ async fn update_at(
             StatusCode::NOT_FOUND,
             "Unknown model provider".into(),
         ))?;
+    let base = if let Some(raw) = body.base_url {
+        let adapter = custom_adapter(item["protocol"].as_str())?;
+        let (base, _) = custom_base(&raw, adapter)?;
+        // Never forward a stored key to a replacement gateway.
+        if item["base_url"] != base && key.is_none() {
+            return Err(ApiError(
+                StatusCode::BAD_REQUEST,
+                "Enter an API key for the new Base URL".into(),
+            ));
+        }
+        Some(base)
+    } else {
+        None
+    };
     if let Some(key) = key {
         save_key(dir, &id, key)?;
     }
-    if let Some(name) = body.name {
+    if body.name.is_some() || base.is_some() {
         c.execute(
-            "UPDATE model_connections SET name=? WHERE id=?",
-            params![name, id],
+            "UPDATE model_connections SET name=COALESCE(?,name),base_url=COALESCE(?,base_url) WHERE id=?",
+            params![body.name, base, id],
         )
         .map_err(anyhow::Error::from)?;
-        item["name"] = json!(name);
+        if let Some(name) = body.name {
+            item["name"] = json!(name);
+        }
+        if let Some(base) = base {
+            item["base_url"] = json!(base);
+        }
     }
     Ok(Json(item))
 }
@@ -510,11 +547,23 @@ pub(super) async fn remove(State(app): State<Arc<App>>, Path(id): Path<String>) 
     Ok(Json(json!({})))
 }
 
+fn custom_adapter(protocol: Option<&str>) -> Result<&'static str, ApiError> {
+    match protocol {
+        Some("openai-responses") => Ok("custom-openai"),
+        Some("messages") => Ok("custom-anthropic"),
+        _ => Err(ApiError(
+            StatusCode::BAD_REQUEST,
+            "Expected openai-responses or messages".into(),
+        )),
+    }
+}
+
 pub(super) async fn sources() -> ApiResult {
     Ok(Json(json!([
         {"id":"openrouter","name":"OpenRouter","auth":"api_key","protocol":"openai-responses"},
         {"id":"openai","name":"OpenAI API","auth":"api_key","protocol":"openai-responses"},
-        {"id":"anthropic","name":"Anthropic API","auth":"api_key","protocol":"messages"}
+        {"id":"anthropic","name":"Anthropic API","auth":"api_key","protocol":"messages"},
+        {"id":"custom","name":"Other","auth":"api_key","protocols":["openai-responses","messages"]}
     ])))
 }
 
@@ -555,6 +604,122 @@ mod tests {
         }
     }
     #[tokio::test]
+    async fn custom_connections_use_the_selected_protocol_and_gateway() {
+        use crate::{agents::AgentKind, model_providers::Service};
+        let dir = tempfile::tempdir().unwrap();
+        let db = crate::sqlite::Db::open(&dir.path().join("db"), dir.path()).unwrap();
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let root = format!("http://{}/gateway", listener.local_addr().unwrap());
+        let server = tokio::spawn(async move {
+            let router = Router::new().route(
+                "/gateway/v1/models",
+                get(|h: HeaderMap| async move {
+                    let model = if h.contains_key("authorization") {
+                        assert_eq!(h["authorization"], "Bearer test-secret");
+                        "responses-model"
+                    } else {
+                        assert_eq!(h["x-api-key"], "test-secret");
+                        assert_eq!(h["anthropic-version"], "2023-06-01");
+                        "messages-model"
+                    };
+                    Json(json!({"data":[{"id":model}]}))
+                }),
+            );
+            axum::serve(listener, router).await.unwrap();
+        });
+        for (protocol, agent, model, base) in [
+            (
+                "openai-responses",
+                AgentKind::Codex,
+                "responses-model",
+                format!("{root}/v1"),
+            ),
+            (
+                "messages",
+                AgentKind::Claude,
+                "messages-model",
+                root.clone(),
+            ),
+        ] {
+            let body = serde_json::from_value(json!({
+                "kind":"api", "source":"custom", "protocol":protocol,
+                "base_url":format!("{root}/v1/"), "api_key":"test-secret"
+            }))
+            .unwrap();
+            let item = create_at(&db, dir.path(), body, "").await.unwrap().0;
+            assert_eq!(item["name"], "127.0.0.1");
+            assert_eq!(item["agents"], json!([agent.name()]));
+            assert_eq!(item["protocol"], protocol);
+            assert_eq!(item["base_url"], base);
+            assert!(!item.to_string().contains("test-secret"));
+            let id = item["id"].as_str().unwrap();
+            let adapter =
+                db.0.lock()
+                    .unwrap()
+                    .query_row(
+                        "SELECT adapter FROM model_connections WHERE id=?",
+                        [id],
+                        |r| r.get(0),
+                    )
+                    .unwrap();
+            let service = Service {
+                adapter,
+                base: base.clone(),
+                key: std::fs::read_to_string(key_path(dir.path(), id)).unwrap(),
+            };
+            let catalog = service.models(agent, dir.path(), id).await.unwrap();
+            assert_eq!(catalog["models"][0]["id"], model);
+            let (mut args, mut env) = (vec![], vec![]);
+            service.configure(agent, &mut args, &mut env).unwrap();
+            if agent == AgentKind::Codex {
+                assert!(args.contains(&format!("model_providers.cala_api.base_url=\"{base}\"")));
+                assert!(env.contains(&("CALA_MODEL_API_KEY".into(), service.key)));
+            } else {
+                assert!(env.contains(&("ANTHROPIC_BASE_URL".into(), base)));
+                assert!(env.contains(&("ANTHROPIC_API_KEY".into(), service.key)));
+            }
+            let change = |api_key| Update {
+                name: None,
+                base_url: Some("https://other.example".into()),
+                api_key,
+            };
+            assert!(update_at(&db, dir.path(), id.into(), change(None), "")
+                .await
+                .is_err());
+            let edited = update_at(
+                &db,
+                dir.path(),
+                id.into(),
+                change(Some("new-key".into())),
+                "",
+            )
+            .await
+            .unwrap()
+            .0;
+            assert_eq!(edited["base_url"], "https://other.example");
+            assert_eq!(
+                std::fs::read_to_string(key_path(dir.path(), id)).unwrap(),
+                "new-key"
+            );
+        }
+        server.abort();
+    }
+
+    #[test]
+    fn invalid_custom_endpoints_are_rejected() {
+        for raw in [
+            "",
+            "ftp://host",
+            "https://secret@host",
+            "https://host/?key=secret",
+            "https://host/#fragment",
+        ] {
+            assert!(custom_base(raw, "custom-openai").is_err());
+        }
+        assert!(custom_adapter(Some("chat-completions")).is_err());
+    }
+
+    #[tokio::test]
     async fn verifies_before_create_and_rotation() {
         async fn upstream(headers: HeaderMap) -> (StatusCode, Json<Value>) {
             match headers["authorization"].to_str().unwrap() {
@@ -583,6 +748,8 @@ mod tests {
         let db = crate::sqlite::Db::open(&dir.join("db"), dir).unwrap();
         let create = |key: &str| Create::Api {
             source: "openrouter".into(),
+            protocol: None,
+            base_url: None,
             name: None,
             project_id: Some("inspiration".into()),
             api_key: key.into(),
@@ -623,6 +790,7 @@ mod tests {
                 .unwrap();
         assert_eq!(bound, id);
         let update = |key: &str| Update {
+            base_url: None,
             name: Some("New name".into()),
             api_key: Some(key.into()),
         };

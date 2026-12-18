@@ -667,7 +667,7 @@ Providers belong to the execution host. Settings manages them. For a picker, cal
 | kind | User setup | Further fields |
 | --- | --- | --- |
 | `subscription` | Use a CLI login. A built-in default is available for each Agent. Additional named profiles support Codex and Claude Code. | Responses include `builtin`. A managed profile exposes `login` in `actions`. |
-| `api` | Supply an API key. | Set `source` to `openai`, `anthropic` or `openrouter`. The service URL is fixed. |
+| `api` | Supply an API key. | `openai`, `anthropic` and `openrouter` use fixed endpoints. Use `custom` for a compatible gateway. |
 
 The kind identifies the access path. A default login can exist before sign-in, and a key can belong to a prepaid plan. Neither is proof of a billing entitlement.
 
@@ -683,6 +683,7 @@ Create a named Codex profile with `POST /v1/providers {"kind":"subscription","ag
 
 | Operation | Request |
 | --- | --- |
+| Save a custom API | `POST /v1/providers` with `{"kind":"api","source":"custom","protocol":"openai-responses","base_url":"https://gateway.example/v1","api_key":"<key>"}`. Omit `name` to use the hostname. |
 | Save OpenRouter | `POST /v1/providers` with `{"kind":"api","source":"openrouter","api_key":"<key>"}`. Optional `name` defaults to OpenRouter. |
 | List providers | `GET /v1/providers` returns `{"providers":[{"id":"…","name":"Work OpenRouter","kind":"api","source":"openrouter","base_url":"https://openrouter.ai/api/v1","agents":["codex","claude"],"actions":["rename","rotate_key","delete"]}]}` |
 | List models | `GET /v1/agents/codex/models?provider_id=ID` or substitute `claude`. This returns the execution host’s catalog in the existing `models:[{id,name}]` shape. Upstream API failures return 502 when no usable catalog is cached. A catalog entry does not guarantee tool support or account entitlement. |
@@ -691,6 +692,8 @@ Create a named Codex profile with `POST /v1/providers {"kind":"subscription","ag
 | Override in a Session | `PUT /v1/tasks/TASK/session/config` with `{"agent":"claude","provider_id":"ID","model":"openrouter/auto","permission_mode":"ask_for_approval"}` |
 | Rename or rotate key | `PATCH /v1/providers/ID` with `name` or `api_key`. Running turns retain their credentials; a new turn reloads a rotated key. |
 | Delete | `DELETE /v1/providers/ID`. Returns 409 while selected by a Project, Session, pending configuration or worker template. |
+
+**Custom gateways.** In Setup or Settings, select Add API → Other. Use an HTTP(S) base URL without credentials, query or fragment. Codex uses `openai-responses` with Bearer authentication, appending `/responses` and using `/models` for discovery. Claude Code uses `messages` with an API key, appending `/v1/messages` and using `/v1/models`. A trailing `/v1` is removed for Claude. Chat Completions alone is insufficient. Saving checks the URL locally. If discovery is unavailable, enter the model ID in the model picker. Changing `base_url` via PATCH requires a new `api_key` in the same request. The protocol stays fixed.
 
 **OpenRouter setup.** From a terminal run `cala provider add openrouter`, paste the key into the hidden prompt, and press Enter. A custom name is optional. Use `cala --host HOST provider add openrouter` to save on a paired executor. In scripts the same command accepts one raw key line from stdin. The Core verifies new and replacement keys with [OpenRouter’s current key endpoint](https://openrouter.ai/docs/api/api-reference/api-keys/get-current-api-key) before writing. This makes no model request. A rejected or management key returns 422, rate limiting returns 429, timeout returns 504, and an unavailable or malformed upstream returns 502. A failed check leaves the previous connection and key intact. Success confirms the credential at that moment; model entitlement and available credit are separate. Renaming an existing connection works offline.
 

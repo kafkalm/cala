@@ -295,7 +295,7 @@ impl Db {
             .and_then(|p| Path::new(p).parent())
             .map(Path::to_owned);
         let providers = {
-            let mut q=c.prepare("SELECT id,adapter FROM model_connections WHERE adapter IN ('responses','anthropic','openrouter')")?;
+            let mut q=c.prepare("SELECT id,adapter FROM model_connections WHERE adapter IN ('responses','openai','anthropic','openrouter','custom-openai','custom-anthropic')")?;
             let rows = q.query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)))?;
             rows.collect::<rusqlite::Result<Vec<_>>>()?
         };
