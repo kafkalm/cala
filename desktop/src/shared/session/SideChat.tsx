@@ -21,9 +21,8 @@ export function useSideChat(api:WorkspaceApi,id:string){
   function restore(prompt:string){
     setDraft(value=>[prompt,value].filter(Boolean).join('\n\n'));
   }
-  async function ask(value:string,fromMain=false){
-    const prompt=value.trim();
-    if(!prompt||current.current)return;
+  async function ask(prompt:string,fromMain=false){
+    if(!prompt.trim()||current.current)return;
     const request=newId(),key={id,request};
     current.current=request;
     const question={question:prompt,sentAt:new Date().toISOString()};

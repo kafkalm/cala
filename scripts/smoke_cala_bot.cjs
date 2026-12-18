@@ -230,7 +230,7 @@ async function panel(p) {
     await win.getByText('已核对界面结果 applied').first().waitFor();
     await win.keyboard.press('Escape');
     await phone.keyboard.press('Escape');
-    await phone.locator('.bot-chat-scroll').waitFor();
+    await phone.locator('.ios-bot-panel').waitFor({ state: 'detached' });
     await phone.keyboard.press('Escape');
     await phone.locator('.bot-sheet').waitFor({ state: 'hidden' });
     await panel(phone);

@@ -2,6 +2,7 @@ import { useLayoutEffect, useRef } from 'react';
 import { X, GitBranch, Terminal, Maximize2, Minimize2, PanelRight, PanelRightClose } from 'lucide-react';
 import { capturePosition, restorePosition, type ReadingPosition } from '../../ui/readingPosition';
 import { useSession, SessionFrame, type SessionProps } from '../../shared/session/SessionFrame';
+import { SessionProcesses } from './SessionProcesses';
 import { SessionTerminal } from './SessionTerminal';
 import { workspaceKey } from '../../api/workspaceSnapshot';
 import { uiText } from '../../i18n';
@@ -103,6 +104,17 @@ export function SessionPage({ paired, onTools, closeBot, ...props }: Props) {
               <GitBranch size={16} />
             </button>
           )}
+          <SessionProcesses
+            key={workspaceKey(hostId || '', task.id)}
+            api={props.api}
+            id={task.id}
+            visible={visible && !props.obscured}
+            preview={'calaBrowser' in window
+              ? (port) => session.openArtifact({ kind: 'browser', name: 'localhost:' + port, src: 'http://localhost:' + port })
+              : !hostId && ['localhost', '127.0.0.1', '[::1]'].includes(location.hostname)
+                ? (port) => window.open('http://localhost:' + port, '_blank', 'noopener,noreferrer')
+                : undefined}
+          />
           <button
             type="button"
             className="session-back terminal-toggle"

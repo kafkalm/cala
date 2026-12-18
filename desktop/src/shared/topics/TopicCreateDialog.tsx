@@ -108,12 +108,12 @@ export function TopicCreateDialog({foldExecution,multiline,appearance,api,projec
   const missingAgent=installed&&(racing?entries.some(entry=>!installed.includes(entry.agent.agent)||(team&&!installed.includes(entry.worker.agent))):!installed.includes(agent.agent));
   const blocked=busy||preparing||missingAgent||(multi&&!commander)||!selected||files.some(needsFile)||!prompt.trim();
   async function submit(e:React.FormEvent){e.preventDefault();if(blocked)return;setBusy(true);setError('');
-    const text=prompt.trim(),title=titleFromPrompt(text);
+    const title=titleFromPrompt(prompt);
     try{setUploading(files.some(item=>item.file));const uploaded=await uploadAttachments(api,hostId,files);
     setUploading(false);offlineDrafts()?.setItem(draftKey+'.uploaded',JSON.stringify(uploaded));
     const race={kind,contestants:entries.map(({agent,worker})=>team?{agent,worker}:{agent}),commander:source?.commander,automatic};
     const topicId=source?.id??destination?.id;
-    const payload={attachments:uploaded,prompt:text,
+    const payload={attachments:uploaded,prompt,
       ...(topicId?(racing?{id:topicId}:{topic_id:topicId,title}):{project_id:project,title}),
       ...(racing?{race}:destination?{...agent,collaborate:multi}:{...agent,orchestrate:multi})};
     const encoded=JSON.stringify({hostId,...payload});

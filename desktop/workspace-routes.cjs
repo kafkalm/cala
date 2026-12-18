@@ -149,6 +149,8 @@ const operations={
     models:({agent,provider_id})=>['/v1/agents/'+segment(agent)+'/models'+(provider_id?'?provider_id='+segment(provider_id):'')],
     compactStatus:({id})=>['/v1/tasks/'+segment(id)+'/session/compact'],
     compactSession:({id})=>['/v1/tasks/'+segment(id)+'/session/compact','POST'],
+    sessionProcesses:({id})=>['/v1/tasks/'+segment(id)+'/session/processes'],
+    stopSessionProcess:({id,pid,target,tree,force})=>['/v1/tasks/'+segment(id)+'/session/processes/stop','POST',{pid,target,tree,force}],
     sessionConfig:({id})=>['/v1/tasks/'+segment(id)+'/session/config'],
     updateSessionConfig:({id,...config})=>['/v1/tasks/'+segment(id)+'/session/config','PUT',config],
     orchestrator:({id})=>['/v1/projects/'+segment(id)+'/orchestrator'],

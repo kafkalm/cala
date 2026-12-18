@@ -679,7 +679,7 @@ export function useSession(
     };
   }, [delivery]);
   async function deliver() {
-    const prompt = draft.trim();
+    const prompt = draft;
     try {
       const uploaded = await uploadAttachments(api, hostId || '', attachments);
       if (!samePairing()) return;
@@ -1252,6 +1252,7 @@ export function useSession(
     toolsOpen,
     setToolsOpen,
     hideTools,
+    openArtifact,
     terminalActive,
     showTerminal,
     taskName,

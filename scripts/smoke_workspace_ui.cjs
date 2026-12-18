@@ -75,6 +75,11 @@ async function api(route,body,method=body?'POST':'GET'){const r=await fetch(base
  assert.equal(await page.locator('.setup-providers .combined-agent-trigger').count(),0);await page.getByRole('button',{name:'添加 API'}).click();await page.getByRole('button',{name:/连接/}).click();await page.getByRole('menuitemradio',{name:/OpenRouter/}).click();await page.getByLabel('名称',{exact:true}).fill('Test connection');await page.getByRole('button',{name:'取消',exact:true}).click();await page.getByRole('button',{name:'进入工作区'}).click();
  // A paired browser can visit device settings without losing its session.
  await page.locator('.sidebar-user-settings').click();
+ await page.locator('.settings-navigation').waitFor();
+ await page.locator('.bot-trigger').click();
+ await page.locator('.bot-sheet[data-mode=full]').waitFor();
+ await page.locator('.sidebar-user-settings').click();
+ await page.locator('.bot-sheet').waitFor({state:'hidden'});
  await page.locator('.settings-navigation').getByRole('button',{name:'设备',exact:true}).click();
  await page.getByRole('button',{name:'邀请新设备',exact:true}).waitFor();
  await page.locator('.device-git-row[aria-busy=false]').getByText('Git',{exact:true}).waitFor();
@@ -235,6 +240,16 @@ async function api(route,body,method=body?'POST':'GET'){const r=await fetch(base
  const textSize=element=>element.evaluate(el=>getComputedStyle(el).fontSize);
  assert.equal(await textSize(win.locator('.session-compose textarea')),'20px');
  assert.equal(await textSize(win.locator('.chat-user .chat-markdown').first()),'20px');
+ const monitor=win.locator('.process-toggle');
+ await monitor.click();
+ const processes=win.locator('.process-popup');
+ const tree=(await api('/v1/tasks/'+flow.id+'/session/processes')).processes;
+ const rootPid=processes.getByText(String(tree[0].pid),{exact:true});
+ await rootPid.waitFor();
+ assert.equal(await processes.locator('.process-row').filter({has:rootPid}).locator('.process-stop').count(),0);
+ await win.keyboard.press('Escape');
+ await processes.waitFor({state:'hidden'});
+ await monitor.waitFor();
  await win.locator('.session-delegations summary').click();
  const child=win.locator('.session-delegations button:enabled').first();
  const childTitle=await child.locator('span').innerText();
