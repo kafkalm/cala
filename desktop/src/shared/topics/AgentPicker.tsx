@@ -63,7 +63,7 @@ export function AgentIcon({agent,size=20}:{agent:string;size?:number}){
 }
 export function PermissionIcon({mode}:{mode?:string}){return mode==='approve_for_me'?<ShieldCheck size={16}/>:mode==='full_access'?<ShieldOff size={16}/>:<Shield size={16}/>;}
 type Catalog={status:string;models:{id:string;name:string;resolved_model?:string;reasoning_efforts?:string[];default_reasoning_effort?:string;is_default?:boolean}[]};
-type ProviderOption={id:string;name:string;builtin?:boolean;kind?:string};
+type ProviderOption={id:string;source?:string;name:string;builtin?:boolean;kind?:string};
 
 function usePickerData<T>(enabled:boolean,key:string,retry:number,load:()=>Promise<T>):{data?:T;error?:string}{
   const [result,setResult]=useState<{key:string;data?:T;error?:string}>();
@@ -78,7 +78,7 @@ function usePickerData<T>(enabled:boolean,key:string,retry:number,load:()=>Promi
   return result?.key===key?result:{};
 }
 export const effortLabel=(value:string)=>({none:uiText('none'),minimal:uiText('minimal'),low:uiText('low'),medium:uiText('medium'),high:uiText('high'),xhigh:uiText('extraHigh'),max:uiText('max'),ultra:uiText('ultra')}[value]||value);
-export function AgentPicker({value,onChange,api,options,permissionModes,hostId=options?.hostId??'',label=uiText('agentLabel'),disabled=false,busy=false,unified=false,installed=options?.installed,chooseProvider=true,modelCatalog=true,footer}:{footer?:React.ReactNode;value:AgentSelection;onChange:(value:AgentSelection)=>void;api:WorkspaceApi;hostId?:string;label?:string;disabled?:boolean;busy?:boolean;options?:AgentOptions;permissionModes?:string[];unified?:boolean;installed?:InstalledAgents;chooseProvider?:boolean;modelCatalog?:boolean}){
+export function AgentPicker({value,onChange,api,options,permissionModes,hostId=options?.hostId??'',label=uiText('agentLabel'),disabled=false,busy=false,unified=false,installed=options?.installed,chooseProvider=true,providerSource,modelCatalog=true,footer}:{footer?:React.ReactNode;value:AgentSelection;onChange:(value:AgentSelection)=>void;api:WorkspaceApi;hostId?:string;label?:string;disabled?:boolean;busy?:boolean;options?:AgentOptions;permissionModes?:string[];unified?:boolean;installed?:InstalledAgents;chooseProvider?:boolean;providerSource?:string;modelCatalog?:boolean}){
   const id=useId(),trigger=useRef<HTMLButtonElement>(null),search=useRef<HTMLInputElement>(null);
   const [cascade,setCascade]=useState<string>();
   const [open,setOpen]=useState(false),[query,setQuery]=useState(''),[retry,setRetry]=useState(0);
@@ -108,6 +108,11 @@ export function AgentPicker({value,onChange,api,options,permissionModes,hostId=o
   }
 
   const models=[{id:'',name:defaultLabel},...(catalog?.models||[])].filter(m=>m.name.toLowerCase().includes(query.toLowerCase())||m.id.toLowerCase().includes(query.toLowerCase()));
+  const custom=(providerSource??providers.find(p=>p.id===providerId)?.source)==='custom';
+  const manualId=custom?query.trim():'';
+  if(manualId&&!models.some(m=>m.id===manualId||m.name===manualId)){
+    models.push({id:manualId,name:uiText('useModelId',{id:manualId})});
+  }
   const modelList=useRef<HTMLDivElement>(null);
   useLayoutEffect(()=>{
     const list=modelList.current;
@@ -140,10 +145,14 @@ export function AgentPicker({value,onChange,api,options,permissionModes,hostId=o
         })}
       </div>}
       {available&&<>
-      {chooseProvider&&providers.length>0&&<div className="agent-provider-picker"><ChoicePicker label={uiText('modelAccount')} hideLabel value={providerId||'native-'+agent} onChange={id=>{setCascade(undefined);onChange({...value,provider_id:id,model:undefined,reasoning_effort:undefined})}} items={providers.map(p=>({value:p.id,label:`${p.builtin?(agentNames[p.id.slice(7)]||p.id.slice(7))+' · '+uiText('defaultLogin'):p.name} · ${p.kind==='api'?'API':uiText('subscription')}`}))}/></div>}
+      {chooseProvider&&providers.length>0&&<div className="agent-provider-picker"><ChoicePicker label={uiText('modelAccount')} hideLabel value={providerId||'native-'+agent} onChange={id=>{setQuery('');setCascade(undefined);onChange({...value,provider_id:id,model:undefined,reasoning_effort:undefined})}} items={providers.map(p=>({value:p.id,label:`${p.builtin?(agentNames[p.id.slice(7)]||p.id.slice(7))+' · '+uiText('defaultLogin'):p.name} · ${p.kind==='api'?'API':uiText('subscription')}`}))}/></div>}
       {providerError&&<button type="button" onClick={()=>setRetry(n=>n+1)} title={providerError}>{uiText('reloadProviders')}</button>}
-      <div className="agent-model-search"><Search size={17}/><input ref={search} aria-label={uiText('searchModels')} placeholder={uiText('searchModelsPlaceholder')} value={query} onChange={e=>{setQuery(e.target.value);setCascade(undefined)}} onKeyDown={e=>{
-        if(e.nativeEvent.isComposing||e.key!=='ArrowDown')return;
+      <div className="agent-model-search"><Search size={17}/><input ref={search} aria-label={uiText('searchModels')} placeholder={uiText(custom?'customModelSearch':'searchModelsPlaceholder')} value={query} onChange={e=>{setQuery(e.target.value);setCascade(undefined)}} onKeyDown={e=>{
+        if(e.nativeEvent.isComposing)return;
+        if(e.key==='Enter'&&manualId&&!disabled){
+          e.preventDefault();chooseModel(models.find(m=>m.id===manualId||m.name===manualId)?.id);return;
+        }
+        if(e.key!=='ArrowDown')return;
         e.preventDefault();
         modelList.current?.querySelector<HTMLButtonElement>('.agent-model-option')?.focus();
       }}/></div>

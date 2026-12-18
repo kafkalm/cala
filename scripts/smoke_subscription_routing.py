@@ -83,7 +83,7 @@ with tempfile.TemporaryDirectory(prefix='cala-subscription-routing-') as tmp:
         core.request('/v1/subscriptions/claude/accounts/order',{'ids':all_ids['chatgpt']+['claude-default']},method='PUT',expected=400)
         core.request('/v1/providers/native-codex/subscription',expected=404)
         core.request('/v1/providers/native-codex/subscription',{},expected=404)
-        assert {p['id'] for p in core.request('/v1/provider-presets')}=={'openrouter','openai','anthropic'}
+        assert {p['id'] for p in core.request('/v1/provider-presets')}=={'openrouter','openai','anthropic','custom'}
         for provider in ['chatgpt-pool','native-codex','account-'+all_ids['chatgpt'][0]]:
             core.request('/v1/agents/pi/models?provider_id='+provider,expected=400)
             core.request('/v1/tasks',{'topic_id':topic['id'],'title':'Invalid pairing','prompt':'test','agent':'pi','provider_id':provider},expected=400)

@@ -6,7 +6,11 @@ import React,{useEffect,useState} from 'react';
 import {Plus,KeyRound} from 'lucide-react';
 import {ChoicePicker} from '../../ui/ChoicePicker';
 
-export type ModelProvider={id:string;name:string;kind:string;builtin?:boolean;source?:string;native_agent?:string;agents:string[];actions:string[]};
+export type ModelProvider={id:string;name:string;kind:string;builtin?:boolean;source?:string;protocol?:string;base_url?:string;native_agent?:string;agents:string[];actions:string[]};
+const protocols=[
+  {value:'openai-responses',source:'openai',labelKey:'responsesProtocol'},
+  {value:'messages',source:'anthropic',labelKey:'messagesProtocol'},
+] as const;
 export function ProvidersPage({api,hostId,onChanged,onDirty,usage,sources,providers}:{providers?:ModelProvider[];sources?:string[];usage:UsageReport;api:WorkspaceApi;hostId:string;onChanged?:()=>void;onDirty?:(dirty:boolean)=>void}){
 
 
@@ -15,29 +19,46 @@ export function ProvidersPage({api,hostId,onChanged,onDirty,usage,sources,provid
   const [items,setItems]=useState<ModelProvider[]>([]),[revision,setRevision]=useState(0),[loading,setLoading]=useState(true),[busy,setBusy]=useState(false),[error,setError]=useState('');
   const [actionError,setActionError]=useState('');
   const [editing,setEditing]=useState<ModelProvider|null|undefined>(),[source,setSource]=useState('openai'),[name,setName]=useState(''),[key,setKey]=useState('');
+  const [baseUrl,setBaseUrl]=useState(''),[protocol,setProtocol]=useState('');
+  const available=protocols.filter(p=>!sources||sources.includes(p.source)).map(p=>({value:p.value,label:uiText(p.labelKey)}));
+  const custom=source==='custom';
+  const addressChanged=custom&&!!editing&&baseUrl.trim()!==editing.base_url;
   useEffect(()=>{onDirty?.(editing!==undefined);return()=>onDirty?.(false)},[editing,onDirty]);
   useEffect(()=>{if(providers){setLoading(false);return}let active=true;setLoading(true);setError('');void api<{providers:ModelProvider[]}>('providers',{hostId}).then(r=>{if(active)setItems(r.providers)}).catch(e=>{if(active)setError(String(e))}).finally(()=>{if(active)setLoading(false)});return()=>{active=false}},[api,hostId,revision,providers]);
   useEffect(()=>{setEditing(undefined);setKey('')},[hostId]);
   async function perform(action:()=>Promise<unknown>){setBusy(true);setActionError('');try{await action();usage.reload();setRevision(v=>v+1);onChanged?.()}catch(e){setActionError(String(e))}finally{setBusy(false)}}
-  function edit(item:ModelProvider|null){setActionError('');setEditing(item);setName(item?.name||'');setKey('');setSource(item?.source||sources?.[0]||'openai')}
+  function edit(item:ModelProvider|null){
+    setActionError('');setEditing(item);setName(item?.name||'');setKey('');setSource(item?.source||sources?.[0]||'openai');
+    setProtocol(item?.protocol||available[0]?.value);setBaseUrl(item?.source==='custom'?item.base_url||'':'');
+  }
   async function save(e:React.FormEvent){e.preventDefault();await perform(async()=>{
-    if(editing)await api('updateProvider',{hostId,id:editing.id,...(editing.actions.includes('rename')?{name:name.trim()}:{}),...(key?{api_key:key}:{})});
-    else await api('createProvider',{hostId,kind:'api',source,api_key:key,...(name.trim()?{name:name.trim()}:{})});
+    if(editing)await api('updateProvider',{hostId,id:editing.id,...(editing.actions.includes('rename')?{name:name.trim()}:{}),...(key?{api_key:key}:{}),...(addressChanged?{base_url:baseUrl.trim()}:{})});
+    else await api('createProvider',{hostId,kind:'api',source,api_key:key,...(name.trim()?{name:name.trim()}:{}),...(custom?{protocol,base_url:baseUrl.trim()}:{})});
     setKey('');setEditing(undefined);
   })}
-  const visibleItems=(providers??items).filter(item=>item.kind==='api'&&(!sources||sources.includes(item.source||'')));
+  const visibleItems=(providers??items).filter(item=>item.kind==='api'&&(!sources||(
+    item.source==='custom'?available.some(p=>p.value===item.protocol):sources.includes(item.source||''))));
+  const choices=presets.filter(p=>p.id==='custom'?available.length>0:!sources||sources.includes(p.id))
+    .map(p=>({value:p.id,label:p.id==='custom'?uiText('other'):p.name}));
   return <section className="settings-section providers-section"><header className="settings-section-heading"><h3>API</h3><button type="button" className="settings-button" onClick={()=>edit(null)}><Plus size={15}/>{uiText('addAPI')}</button></header>
     {editing!==undefined&&<form className="settings-form" aria-label={uiText('aPIConnection')} onSubmit={save}>
-      {!editing&&<ChoicePicker label={uiText('connection')} value={source} onChange={setSource} items={presets.filter(p=>!sources||sources.includes(p.id)).map(p=>({value:p.id,label:p.name}))}/>}
+      {!editing&&<ChoicePicker label={uiText('connection')} value={source} disabled={busy} onChange={id=>{setSource(id);setActionError('')}} items={choices}/>}
+      {custom&&<>
+        <ChoicePicker label={uiText('apiProtocol')} value={protocol} disabled={!!editing||busy||available.length===1} onChange={setProtocol} items={available}/>
+        <label className="settings-field">{uiText('apiBaseUrl')}<input name="base_url" type="url" autoComplete="off" spellCheck={false} required value={baseUrl}
+          placeholder={protocol==='messages'?'https://api.example.com':'https://api.example.com/v1'}
+          onChange={e=>setBaseUrl(e.target.value)}/></label>
+      </>}
       {(!editing||editing.actions.includes('rename'))&&<label className="settings-field">{uiText('spaceName')}<input name="name" autoFocus value={name} onChange={e=>setName(e.target.value)} required={!!editing}/></label>}
-      {(!editing||editing?.actions.includes('rotate_key'))&&<label className="settings-field">{uiText('aPIKey')}<input name="api_key" type="password" autoComplete="new-password" required={!editing} value={key} onChange={e=>setKey(e.target.value)}/></label>}
+      {(!editing||editing?.actions.includes('rotate_key'))&&<label className="settings-field">{uiText('aPIKey')}<input name="api_key" type="password" autoComplete="new-password" required={!editing||addressChanged} value={key} onChange={e=>setKey(e.target.value)}/></label>}
       <div className="settings-row-actions"><button type="button" className="settings-button settings-cancel" onClick={()=>{setEditing(undefined);setKey('')}}>{uiText('cancelEdit')}</button><button type="submit" className="settings-button settings-primary" disabled={busy}>{busy?uiText('saving'):uiText('save')}</button></div>
+      {actionError&&<p className="settings-error" role="alert">{actionError}</p>}
     </form>}
     {loading?<span role="status">{uiText('loading')}</span>:<div className="settings-list provider-account-list">{visibleItems.map(item=><div className="settings-row" key={item.id}><KeyRound size={24}/><div className="settings-identity"><strong>{item.name.replace(/^(codex|claude|opencode|agy) · /,'')}</strong><small>API · {item.agents.join(' / ')}</small><ProviderUsage row={usage.rows.find(r=>r.id===item.id)}/></div><div className="settings-row-actions">
       {(item.actions.includes('rename')||item.actions.includes('rotate_key'))&&<button type="button" disabled={busy} className="settings-button" onClick={()=>edit(item)}>{uiText('edit')}</button>}
       {item.actions.includes('delete')&&<ConfirmAction key={hostId+item.id} name={item.name} label={uiText('remove')} busy={busy} confirm={async()=>{setBusy(true);try{await api('deleteProvider',{hostId,id:item.id});setItems(rows=>rows.filter(row=>row.id!==item.id));usage.reload();setRevision(v=>v+1);onChanged?.()}finally{setBusy(false)}}}/>}
     </div></div>)}</div>}
     {!loading&&!error&&visibleItems.length===0&&<p className="settings-empty">{uiText('noAPIConnections')}</p>}
-    {actionError&&<p className="settings-error" role="alert">{actionError}</p>}{visibleItems.length>0&&usage.error&&<p className="settings-error" role="alert">{uiText('usageUnavailable')}</p>}{error&&<p className="settings-error" role="alert">{error}<button type="button" className="settings-button" onClick={()=>setRevision(v=>v+1)}>{uiText('retry')}</button></p>}
+    {visibleItems.length>0&&usage.error&&<p className="settings-error" role="alert">{uiText('usageUnavailable')}</p>}{error&&<p className="settings-error" role="alert">{error}<button type="button" className="settings-button" onClick={()=>setRevision(v=>v+1)}>{uiText('retry')}</button></p>}
   </section>;
 }

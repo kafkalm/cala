@@ -91,8 +91,46 @@ pub(crate) fn endpoint(adapter: &str) -> Option<&'static str> {
         _ => None,
     }
 }
+pub(crate) fn custom_protocol(adapter: &str) -> Option<&'static str> {
+    match adapter {
+        "custom-openai" => Some("openai-responses"),
+        "custom-anthropic" => Some("messages"),
+        _ => None,
+    }
+}
+pub(crate) fn custom_base(raw: &str, adapter: &str) -> Result<(String, String)> {
+    let raw = raw.trim();
+    let url = url::Url::parse(raw).context("Invalid Base URL")?;
+    ensure!(
+        matches!(url.scheme(), "http" | "https")
+            && url.has_host()
+            && raw.contains("://")
+            && !raw.contains(char::is_whitespace)
+            && url.username().is_empty()
+            && url.password().is_none()
+            && url.query().is_none()
+            && url.fragment().is_none(),
+        "Expected an HTTP(S) Base URL without credentials, query or fragment"
+    );
+    let base = url.as_str().trim_end_matches('/');
+    // Claude Code appends /v1/messages itself.
+    let base = if adapter == "custom-anthropic" {
+        base.strip_suffix("/v1").unwrap_or(base)
+    } else {
+        base
+    };
+    Ok((
+        base.to_owned(),
+        url.host_str().context("Missing API host")?.to_owned(),
+    ))
+}
+pub(crate) fn valid_endpoint(adapter: &str, base: &str) -> bool {
+    endpoint(adapter) == Some(base)
+        || (custom_protocol(adapter).is_some() && custom_base(base, adapter).is_ok())
+}
 pub(crate) fn supports(adapter: &str, agent: &str) -> bool {
-    AgentKind::parse(agent).is_ok_and(|kind| kind.adapter().api_sources.contains(&adapter))
+    let source = adapter.strip_prefix("custom-").unwrap_or(adapter);
+    AgentKind::parse(agent).is_ok_and(|kind| kind.adapter().api_sources.contains(&source))
 }
 fn connection_supports(c: &Connection, id: &str, agent: &str) -> Result<bool> {
     let (adapter, base): (String, String) = c
@@ -103,10 +141,7 @@ fn connection_supports(c: &Connection, id: &str, agent: &str) -> Result<bool> {
         )
         .optional()?
         .context("Unknown model provider")?;
-    Ok(
-        compatible(id, &adapter, agent)
-            && (native(id) || endpoint(&adapter) == Some(base.as_str())),
-    )
+    Ok(compatible(id, &adapter, agent) && (native(id) || valid_endpoint(&adapter, &base)))
 }
 pub(crate) fn validate(c: &Connection, id: &str, agent: &str) -> Result<()> {
     ensure!(
@@ -157,7 +192,7 @@ impl Service {
             .optional()?
             .context("Unknown model provider")?;
         ensure!(
-            supports(&adapter, agent.name()) && endpoint(&adapter) == Some(base.as_str()),
+            supports(&adapter, agent.name()) && valid_endpoint(&adapter, &base),
             "Model provider does not support this Agent"
         );
         Ok(Self {
@@ -234,7 +269,7 @@ impl Service {
             .timeout(std::time::Duration::from_secs(10))
             .redirect(reqwest::redirect::Policy::none())
             .build()?;
-        let anthropic = self.adapter == "anthropic";
+        let anthropic = matches!(self.adapter.as_str(), "anthropic" | "custom-anthropic");
         let path = if anthropic { "v1/models" } else { "models" };
         let mut models = Vec::new();
         let mut prices = serde_json::Map::new();

@@ -133,7 +133,7 @@ function AgentRow({installation:a,components,revision,update,selection,api,hostI
  return <form className="am-agent" data-expanded={expanded} aria-label={names[a.id]} onSubmit={save}><div className="am-agent-grid"><button type="button" className="am-agent-name" aria-expanded={expanded} onClick={()=>setExpanded(v=>!v)}><AgentIcon agent={a.id} size={24}/><strong>{names[a.id]}</strong><ChevronRight size={14}/></button>
  {components||<div className="am-version-status"><AgentUpdate api={api} hostId={hostId} revision={revision} agent={a} className="settings-button" onUpdate={update}/></div>}
  <ChoicePicker label={uiText('modelSource')} hideLabel value={draft.provider_id||native} disabled={busy} onChange={id=>void chooseSource(id)} items={[...(native.startsWith('native-')?[{value:native,label:uiText('cLIConfiguration')}]:[]),...sources.map(p=>({value:p.id,label:p.native_agent?p.name+uiText('plan'):p.name}))]} action={{label:uiText('manageSources'),onClick:manage}}/>
- <div className="am-model"><AgentPicker value={draft} onChange={change} {...{api,hostId}} installed={{ids:[a.id]}} permissionModes={a.launch?.permission_modes} label={uiText('defaultModel')} chooseProvider={false} disabled={busy}/></div>
+ <div className="am-model"><AgentPicker value={draft} onChange={change} {...{api,hostId}} installed={{ids:[a.id]}} permissionModes={a.launch?.permission_modes} label={uiText('defaultModel')} chooseProvider={false} providerSource={sources.find(p=>p.id===draft.provider_id)?.source} disabled={busy}/></div>
 </div>
  {a.operation?.error&&<p className="settings-error" role="alert">{a.operation.error}</p>}
  {expanded&&<div className="am-agent-details">
