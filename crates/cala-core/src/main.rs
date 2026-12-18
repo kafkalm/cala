@@ -85,6 +85,7 @@ async fn serve() -> Result<()> {
     }
     let _ = tokio_rustls::rustls::crypto::ring::default_provider().install_default();
     let (app, lock) = config::load().await?;
+    tokio::spawn(api::device_info::warm());
     let router = api::router(app.clone());
     let addr = std::env::var("CALA_LISTEN").unwrap_or_else(|_| "127.0.0.1:4318".into());
     let listener = tokio::net::TcpListener::bind(&addr).await?;
@@ -147,6 +148,7 @@ async fn serve() -> Result<()> {
     tokio::spawn(connectors::supervise(app.clone()));
     tokio::spawn(worktree::run_cleanup(app.clone()));
     tokio::spawn(radar::run(app.clone()));
+    tokio::spawn(api::mesh_memory::run(app.clone()));
     tokio::spawn(api::bot::schedules::run(app.clone()));
     tokio::spawn(orchestration::run(app.clone()));
     axum::serve(listener, router)

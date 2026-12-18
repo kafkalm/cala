@@ -2,7 +2,7 @@ mod agent_defaults;
 mod agent_install;
 pub(crate) mod bot;
 mod card_extensions;
-mod device_info;
+pub(crate) mod device_info;
 mod federation;
 mod git_tools;
 pub(crate) mod terminal;
@@ -36,6 +36,8 @@ mod orchestrations;
 mod pair_code;
 mod pairing;
 pub(crate) use pairing::enable_lan as restore_pairing_access;
+mod mesh;
+pub(crate) mod mesh_memory;
 mod peers;
 pub(crate) mod ports;
 mod preview;
@@ -126,6 +128,7 @@ pub fn router(app: Arc<App>) -> Router {
             post(preview::upload).layer(DefaultBodyLimit::max(crate::attachments::BODY_LIMIT)),
         )
         .merge(bot::routes())
+        .merge(mesh::routes())
         .merge(card_extensions::routes())
         .merge(email::routes())
         .merge(radar::routes())
@@ -372,6 +375,7 @@ pub fn router(app: Arc<App>) -> Router {
                     pairing::host_only,
                 )),
         )
+        .merge(mesh::management(app.clone()))
         .merge(peers::routes(app.clone()))
         .merge(pairing::routes(app.clone()))
         .merge(pair_code::routes(app.clone()))
@@ -403,7 +407,10 @@ async fn auth(
         return unauthorized();
     };
     if token.starts_with("bot-") && token != app.token {
-        let Some(turn) = bot::authorized(&app, token, req.method(), req.uri().path()) else {
+        let Some(path) = mesh::bot_path(req.method(), req.uri().path()) else {
+            return unauthorized();
+        };
+        let Some(turn) = bot::authorized(&app, token, req.method(), &path) else {
             return unauthorized();
         };
         req.extensions_mut().insert(turn);
@@ -425,6 +432,9 @@ async fn auth(
             Ok(false) => return unauthorized(),
             Err(err) => return err.into_response(),
         }
+    }
+    if let Err(e) = mesh::authenticate(&app, &mut req) {
+        return e.into_response();
     }
     next.run(req).await
 }

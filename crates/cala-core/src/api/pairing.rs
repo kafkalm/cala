@@ -212,8 +212,12 @@ enum InviteRequest {
 #[serde(deny_unknown_fields)]
 struct Empty {}
 
-async fn invite(State(app): State<Arc<App>>, Json(input): Json<InviteRequest>) -> ApiResult {
-    issue(&app, input)
+async fn invite(
+    State(app): State<Arc<App>>,
+    Query(mode): Query<mesh::Mode>,
+    Json(input): Json<InviteRequest>,
+) -> ApiResult {
+    mesh::mark_invite(&app, issue(&app, input)?, mode.mesh, None)
 }
 
 pub(super) fn new_invite(app: &Arc<App>) -> ApiResult {
@@ -334,6 +338,10 @@ fn consume(app: &App, code: &str, name: &str, host_id: Option<&str>) -> ApiResul
     }
     let mut conn = app.db.0.lock().unwrap();
     let tx = conn.transaction().map_err(db_error)?;
+    let personal = mesh::invitation(&tx, digest(code))?;
+    if personal.as_ref().is_some_and(Option::is_some) && host_id.is_some() {
+        return Err(mesh::denied());
+    }
     let consumed = tx
         .execute(
             "DELETE FROM pairing_invites WHERE digest=?1 AND expires_at > unixepoch()",
@@ -365,14 +373,23 @@ fn consume(app: &App, code: &str, name: &str, host_id: Option<&str>) -> ApiResul
         )
         .map_err(db_error)?;
     }
+    let mut result = json!({"device_id":id,"token":token});
+    if let Some(subject) = personal {
+        let root = mesh::identity(&tx)?;
+        let origin = read_host(&tx)?.host_id;
+        let subject = subject.unwrap_or_else(|| format!("{origin}.{id}"));
+        mesh::allow(&tx, &id, &subject)?;
+        result["mesh_id"] = json!(root);
+        result["subject"] = json!(subject);
+    }
     tx.commit().map_err(db_error)?;
-    Ok(Json(json!({"device_id":id,"token":token})))
+    Ok(Json(result))
 }
 
 async fn devices(State(app): State<Arc<App>>) -> ApiResult {
     let conn = app.db.0.lock().unwrap();
     let mut stmt = conn
-        .prepare("SELECT d.id,d.name,d.paired_at,h.host_id FROM paired_devices d LEFT JOIN paired_device_hosts h ON h.device_id=d.id ORDER BY d.paired_at,d.id")
+        .prepare("SELECT d.id,d.name,d.paired_at,h.host_id,EXISTS(SELECT 1 FROM mesh_grants WHERE device=d.id) FROM paired_devices d LEFT JOIN paired_device_hosts h ON h.device_id=d.id ORDER BY d.paired_at,d.id")
         .map_err(db_error)?;
     let devices = stmt
         .query_map([], |row| {
@@ -380,7 +397,7 @@ async fn devices(State(app): State<Arc<App>>) -> ApiResult {
                 "id": row.get::<_, String>(0)?,
                 "name": row.get::<_, String>(1)?,
                 "paired_at": row.get::<_, i64>(2)?,
-                "host_id": row.get::<_, Option<String>>(3)?
+                "host_id": row.get::<_, Option<String>>(3)?, "mesh":row.get::<_,bool>(4)?
             }))
         })
         .map_err(db_error)?
@@ -427,19 +444,26 @@ async fn grant_status(
 }
 
 async fn revoke(State(app): State<Arc<App>>, Path(id): Path<String>) -> ApiResult {
-    let mut conn = app.db.0.lock().unwrap();
-    let tx = conn.transaction().map_err(db_error)?;
-    let removed = tx.execute(
+    let subject = {
+        let mut conn = app.db.0.lock().unwrap();
+        let tx = conn.transaction().map_err(db_error)?;
+        let subject = mesh::revoke_subject(&tx, &id)?;
+        let removed = tx.execute(
         "INSERT INTO revoked_pairing_grants(id,token_digest) SELECT id,token_digest FROM paired_devices WHERE id=?1",
         [&id],
     ).map_err(db_error)?;
-    if removed == 0 {
-        return Err(ApiError(StatusCode::NOT_FOUND, "Unknown device".into()));
-    }
-    tx.execute("DELETE FROM paired_devices WHERE id=?1", [&id])
-        .map_err(db_error)?;
-    tx.commit().map_err(db_error)?;
+        if removed == 0 {
+            return Err(ApiError(StatusCode::NOT_FOUND, "Unknown device".into()));
+        }
+        tx.execute("DELETE FROM paired_devices WHERE id=?1", [&id])
+            .map_err(db_error)?;
+        tx.commit().map_err(db_error)?;
+        subject
+    };
     app.devices_revoked.send_replace(());
+    if let Some(subject) = subject {
+        mesh::announce_revocation(&app, &subject).await;
+    }
     Ok(Json(json!({"id":id})))
 }
 

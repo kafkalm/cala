@@ -133,6 +133,14 @@ pub(super) async fn record(
         )
     })?;
     let mut hash = Sha256::new();
+    if let Some(actor) = parts.extensions.get::<mesh::Actor>() {
+        if !actor.device.is_empty() || actor.flow.is_some() {
+            hash.update(actor.subject.as_bytes());
+        }
+        if let Some(flow) = &actor.flow {
+            hash.update(flow.as_bytes());
+        }
+    }
     hash.update(parts.uri.to_string());
     hash.update([0]);
     match serde_json::from_slice::<Value>(&body) {

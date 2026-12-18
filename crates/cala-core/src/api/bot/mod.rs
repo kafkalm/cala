@@ -2,6 +2,7 @@ mod agent;
 mod attention;
 pub(super) use attention::public_question;
 mod capabilities;
+pub(super) use capabilities::permitted;
 mod client;
 pub(crate) use client::Frontend;
 mod memory;
@@ -219,8 +220,17 @@ fn agent_settings(tx: &Connection, b: &Value) -> Result<Value> {
     Ok(settings)
 }
 
-fn enqueue(app: &Arc<App>, headers: &HeaderMap, b: &Value) -> Result<Value> {
-    let signature = b.to_string();
+fn enqueue(
+    app: &Arc<App>,
+    headers: &HeaderMap,
+    b: &Value,
+    actor: Option<&super::mesh::Actor>,
+) -> Result<Value> {
+    let mut intent = b.clone();
+    if let Some(obj) = intent.as_object_mut() {
+        obj.remove("client");
+    }
+    let signature = intent.to_string();
     let text = b["text"].as_str().context("Missing message")?.trim();
     super::required(text)?;
     let id = request_id(headers, b)?;
@@ -234,7 +244,13 @@ fn enqueue(app: &Arc<App>, headers: &HeaderMap, b: &Value) -> Result<Value> {
         )
         .optional()?
     {
-        ensure!(old == signature, "Operation ID already used");
+        // Earlier versions signed the complete JSON, including client context.
+        if old != signature {
+            ensure!(
+                old == serde_json::to_string(b)?,
+                "Operation ID already used"
+            );
+        }
         return Ok(json!({"flow":flow,"id":id}));
     }
     client::validate_context(&b["client"])?;
@@ -292,6 +308,8 @@ fn enqueue(app: &Arc<App>, headers: &HeaderMap, b: &Value) -> Result<Value> {
                 |r| r.get::<_, i64>(0),
             )?
             .into();
+    } else if b["flow"].is_string() && b.get("space").is_none() {
+        context = json!({"retryFrom":null});
     } else {
         let since: i64 = tx.query_row(
             "SELECT coalesce(max(rowid),0) FROM bot_operations WHERE flow=?",
@@ -309,6 +327,12 @@ fn enqueue(app: &Arc<App>, headers: &HeaderMap, b: &Value) -> Result<Value> {
         }
     }
     tx.execute("UPDATE bot_flows SET settings=json_set(json_patch(settings,?),'$.client',json(?)) WHERE id=?", params![context.to_string(),b["client"].to_string(),flow])?;
+    if let Some(actor) = actor {
+        tx.execute(
+            "INSERT OR IGNORE INTO mesh_flows VALUES(?,?,?)",
+            params![flow, actor.device, actor.subject],
+        )?;
+    }
     let reference = b["reference"]
         .as_str()
         .map(|key| {
@@ -330,9 +354,15 @@ fn enqueue(app: &Arc<App>, headers: &HeaderMap, b: &Value) -> Result<Value> {
 async fn send(
     State(app): State<Arc<App>>,
     headers: HeaderMap,
+    actor: Option<axum::Extension<super::mesh::Actor>>,
     Json(body): Json<Value>,
 ) -> ApiResult {
-    Ok(Json(enqueue(&app, &headers, &body)?))
+    Ok(Json(enqueue(
+        &app,
+        &headers,
+        &body,
+        actor.as_ref().map(|v| &v.0),
+    )?))
 }
 
 // A decision links to the first actual topic created in its continuation.

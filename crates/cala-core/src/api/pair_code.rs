@@ -8,6 +8,7 @@ static GENERATE: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 
 pub(super) fn routes(app: Arc<App>) -> Router<Arc<App>> {
     Router::new()
+        .route("/v1/peers/code/preview", post(preview))
         .route("/v1/peers/code", post(connect))
         .route_layer(middleware::from_fn_with_state(
             app.clone(),
@@ -99,18 +100,59 @@ fn saved(app: &App) -> Result<Option<Value>, ApiError> {
         .map_err(internal)?;
     Ok(data.and_then(|s| serde_json::from_str(&s).ok()))
 }
-async fn status(State(app): State<Arc<App>>) -> ApiResult {
+type Caller = Option<axum::Extension<mesh::Actor>>;
+
+// Only the owner and controllers paired directly to this Core can invite members.
+// A peer, a forwarded request, or a grant introduced by another Core cannot.
+fn can_invite(app: &App, caller: &Caller) -> Result<bool, ApiError> {
+    let Some(axum::Extension(actor)) = caller else {
+        return Ok(false);
+    };
+    if actor.peer || actor.delegated || actor.flow.is_some() {
+        return Ok(false);
+    }
+    let host = peers::own_host(app)?;
+    Ok(actor.device.is_empty()
+        || actor
+            .subject
+            .split_once('.')
+            .is_some_and(|(issuer, _)| issuer == host))
+}
+
+async fn status(State(app): State<Arc<App>>, caller: Caller) -> ApiResult {
+    let can_mesh = can_invite(&app, &caller)?;
+    let mut row = current(&app, can_mesh)?;
+    row["can_mesh"] = json!(can_mesh);
+    Ok(Json(row))
+}
+
+fn current(app: &App, can_mesh: bool) -> Result<Value, ApiError> {
     use rusqlite::OptionalExtension;
     let conn = app.db.0.lock().unwrap();
-    let row=conn.query_row(
-        "SELECT data, EXISTS(SELECT 1 FROM pairing_invites i WHERE i.digest=s.digest AND i.expires_at>unixepoch()), unixepoch() FROM pairing_short_code s WHERE singleton=1",
-        [], |r|Ok((r.get::<_,String>(0)?,r.get::<_,bool>(1)?,r.get::<_,i64>(2)?))
-    ).optional().map_err(internal)?;
+    let row = conn
+        .query_row(
+            "SELECT data, EXISTS(
+             SELECT 1 FROM pairing_invites i WHERE i.digest=s.digest AND i.expires_at>unixepoch()
+         ), unixepoch() FROM pairing_short_code s WHERE singleton=1",
+            [],
+            |r| {
+                Ok((
+                    r.get::<_, String>(0)?,
+                    r.get::<_, bool>(1)?,
+                    r.get::<_, i64>(2)?,
+                ))
+            },
+        )
+        .optional()
+        .map_err(internal)?;
     let Some((data, active, now)) = row else {
-        return Ok(Json(json!({"state":"inactive"})));
+        return Ok(json!({"state":"inactive"}));
     };
     let row: Value = serde_json::from_str(&data)
         .map_err(|e| ApiError(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+    if active && row["mesh"] == true && !can_mesh {
+        return Err(mesh::denied());
+    }
     let mut result = public(&row);
     if !active {
         result["paired_name"] = row["paired_name"].clone();
@@ -120,10 +162,17 @@ async fn status(State(app): State<Arc<App>>) -> ApiResult {
             "expired"
         });
     }
-    Ok(Json(result))
+    Ok(result)
 }
 fn public(row: &Value) -> Value {
-    json!({"host_name":row["host_name"],"code":row["code"],"expires_at":row["expires_at"],"state":"active"})
+    json!({
+        "mesh": row["mesh"] == true,
+        "kind": device_info::kind(),
+        "host_name": row["host_name"],
+        "code": row["code"],
+        "expires_at": row["expires_at"],
+        "state": "active",
+    })
 }
 pub(super) fn device_name() -> String {
     (std::env::var("CALA_DEVICE_NAME")
@@ -143,21 +192,38 @@ pub(super) fn device_name() -> String {
     .take(32)
     .collect()
 }
-async fn create(State(app): State<Arc<App>>) -> ApiResult {
+async fn create(
+    State(app): State<Arc<App>>,
+    Query(mode): Query<mesh::Mode>,
+    caller: Caller,
+) -> ApiResult {
     let _lock = GENERATE.lock().await;
-    // Concurrent inviters share the current single-use code for this host.
-    let Json(current) = status(State(app.clone())).await?;
-    if current["state"] == "active" {
+    let can_mesh = can_invite(&app, &caller)?;
+    if mode.mesh && !can_mesh {
+        return Err(mesh::denied());
+    }
+    let current = current(&app, can_mesh)?;
+    if current["state"] == "active" && current["mesh"] == mode.mesh {
         return Ok(Json(current));
     }
     if let Some(old) = saved(&app)? {
         revoke_local(&app)?;
         let _ = exchange(reqwest::Method::DELETE, "codes", old).await;
     }
-    let Json(invitation) = pairing::new_invite(&app)?;
+    let Json(mut invitation) =
+        mesh::mark_invite(&app, pairing::new_invite(&app)?, mode.mesh, None)?;
+    // Cala Pair forwards the payload unchanged. Only the issuing Core grants access.
+    invitation["qr_payload"]["mesh"] = json!(mode.mesh);
+    invitation["qr_payload"]["kind"] = json!(device_info::kind());
     let owner = Uuid::new_v4().simple().to_string();
     let name = device_name();
-    let result=exchange(reqwest::Method::POST,"codes",json!({"owner":owner,"name":name.chars().take(80).collect::<String>(),"expires_at":invitation["expires_at"],"qr_payload":invitation["qr_payload"]})).await;
+    let payload = json!({
+        "owner": owner,
+        "name": name.chars().take(80).collect::<String>(),
+        "expires_at": invitation["expires_at"],
+        "qr_payload": invitation["qr_payload"],
+    });
+    let result = exchange(reqwest::Method::POST, "codes", payload).await;
     let digest = pairing::digest(invitation["qr_payload"]["code"].as_str().unwrap());
     let mut row = match result {
         Ok(row) => row,
@@ -171,6 +237,7 @@ async fn create(State(app): State<Arc<App>>) -> ApiResult {
             return Err(e);
         }
     };
+    row["mesh"] = json!(mode.mesh);
     row["host_name"] = json!(name);
     row["owner"] = json!(owner);
     app.db
@@ -188,8 +255,9 @@ fn revoke_local(app: &App) -> Result<(), ApiError> {
     app.db.0.lock().unwrap().execute_batch("DELETE FROM pairing_invites WHERE digest IN (SELECT digest FROM pairing_short_code); DELETE FROM pairing_short_code;").map_err(internal)?;
     Ok(())
 }
-async fn cancel(State(app): State<Arc<App>>) -> ApiResult {
+async fn cancel(State(app): State<Arc<App>>, caller: Caller) -> ApiResult {
     let _lock = GENERATE.lock().await;
+    current(&app, can_invite(&app, &caller)?)?;
     if let Some(row) = saved(&app)? {
         revoke_local(&app)?;
         let _ = exchange(reqwest::Method::DELETE, "codes", row).await;
@@ -201,6 +269,9 @@ struct Input {
     code: String,
     #[serde(default)]
     allow_control: bool,
+    #[serde(default)]
+    mesh: bool,
+    expected_host: Option<String>,
 }
 async fn resolve(code: &str) -> Result<Value, ApiError> {
     let code: String = code
@@ -215,8 +286,38 @@ async fn resolve(code: &str) -> Result<Value, ApiError> {
     }
     exchange(reqwest::Method::POST, "resolve", json!({"code":code})).await
 }
+// Resolving a code never consumes it or creates a grant in either direction.
+async fn preview(State(app): State<Arc<App>>, Json(input): Json<Input>) -> ApiResult {
+    let row = resolve(&input.code).await?;
+    let offer = &row["qr_payload"];
+    if offer["host_id"] == peers::own_host(&app)? {
+        return Err(ApiError(
+            StatusCode::BAD_REQUEST,
+            "Cannot pair host with itself".into(),
+        ));
+    }
+    Ok(Json(json!({
+        "host_id":offer["host_id"], "name":row["name"], "kind":offer["kind"],
+        "mesh":offer["mesh"] == true, "local_name":device_name(), "local_kind":device_info::kind()
+    })))
+}
+
 async fn connect(State(app): State<Arc<App>>, Json(input): Json<Input>) -> ApiResult {
     let row = resolve(&input.code).await?;
+    // Pin the confirmation to the machine and mode shown, even if the short code was reissued.
+    let allow_control = if let Some(expected) = &input.expected_host {
+        let offer = &row["qr_payload"];
+        if offer["host_id"] != expected.as_str() || (offer["mesh"] == true) != input.mesh {
+            return Err(ApiError(
+                StatusCode::CONFLICT,
+                "Invalid or expired pairing invite".into(),
+            ));
+        }
+        input.mesh
+    } else {
+        // Older callers provide the return permission explicitly.
+        input.allow_control
+    };
     let invitation = serde_json::from_value(row["qr_payload"].clone())
         .map_err(|e| ApiError(StatusCode::BAD_GATEWAY, e.to_string()))?;
     peers::pair_with_permission(
@@ -226,7 +327,8 @@ async fn connect(State(app): State<Arc<App>>, Json(input): Json<Input>) -> ApiRe
             name: row["name"].as_str().unwrap_or("Cala computer").into(),
             device_name: device_name(),
         }),
-        input.allow_control,
+        allow_control,
+        input.mesh,
     )
     .await
 }

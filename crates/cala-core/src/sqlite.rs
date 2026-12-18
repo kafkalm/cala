@@ -41,7 +41,7 @@ impl Db {
                 INSERT INTO space_projects(project_id,space_id) VALUES ('inspiration','personal');
                 PRAGMA user_version=1;")?;
         }
-        ensure!(version <= 13, "Unsupported Cala database schema");
+        ensure!(version <= 14, "Unsupported Cala database schema");
         if version < 2 {
             tx.execute_batch("ALTER TABLE task_execution ADD COLUMN reasoning_effort TEXT; ALTER TABLE orchestration_roots ADD COLUMN reasoning_effort TEXT; PRAGMA user_version=2;")?;
         }
@@ -140,6 +140,9 @@ impl Db {
         if version < 13 {
             tx.execute_batch(include_str!("api/bot/jobs.sql"))?;
             tx.execute_batch("PRAGMA user_version=13;")?;
+        }
+        if version < 14 {
+            tx.execute_batch(include_str!("api/mesh.sql"))?;
         }
         // A stopped process cannot own a live turn. Never replay its writes.
         tx.execute_batch("UPDATE bot_items SET pending=0,answer=json_object('id',id,'flow',flow,'status','interrupted')

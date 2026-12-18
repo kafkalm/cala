@@ -104,6 +104,13 @@ impl CoreClient {
         body: Option<&Value>,
         key: Option<Uuid>,
     ) -> Result<Response> {
+        let scoped;
+        let path = if self.is_bot() && path.starts_with("/v1/hosts/") {
+            scoped = path.replacen("/v1/hosts/", "/v1/workspace/v2/hosts/", 1);
+            scoped.as_str()
+        } else {
+            path
+        };
         let url = self.base.join(path)?;
         ensure!(
             path.starts_with('/') && url.origin() == self.base.origin(),
