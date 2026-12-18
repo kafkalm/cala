@@ -407,13 +407,13 @@ App 调用**浏览设备本机的 Core**，用本机管理凭据开关预览。�
 
 ## 设备配对
 
-Mac mini 上的 cala-core 是配对和设备凭据的唯一签发方。已有 Host Bearer Token 继续可用。设备属于这个单用户 Host，可切换其所有 Space。
+每台电脑的 Cala Core 独立签发本机的配对邀请和设备凭据。Cala Pair 分配临时短码。已有 Host Bearer Token 继续可用。设备可以切换已授权主机上的所有 Space。
 
 | API | 凭据 | 用途 |
 | --- | --- | --- |
 | `PUT /v1/pairing/endpoints` | Host | 保存本机地址和可选远程入口，跨重启保留 |
 | `GET /v1/pairing/endpoints` | Host 或设备 | 读取 `{host_id,local_url,remote_url}`；首次配置前两个 URL 均为 null |
-| `GET/POST/DELETE /v1/pairing/code` | Host 或设备 | 查询、获取或取消当前主机的 8 位一次性配对码。POST 复用未过期的有效码，返回 `state,code,expires_at,host_name`。GET 成功配对后返回 `state: paired` 和 `paired_name`。桌面可通过 `/v1/hosts/{id}/pairing/code` 访问已连接主机，写请求携带 Idempotency-Key。 |
+| `GET/POST/DELETE /v1/pairing/code` | Host 或设备 | 查询、获取或取消当前主机的 8 位一次性配对码。桌面本机默认用 `POST ?mesh=true` 发起 Cala Mesh 邀请，省略参数保持单向兼容。相同模式复用有效码，切换模式使旧码失效。返回 `state,code,expires_at,host_name,kind,mesh`。GET 另返回 `can_mesh`，表示能否管理 Mesh 邀请。仅本机和直接配对到本机的 Mesh 控制端具备该权限。普通配对、对等电脑、经引荐取得的凭据不能查看、更换或撤销有效的 Mesh 邀请。GET 成功配对后返回 `state: paired` 和 `paired_name`。桌面可通过 `/v1/hosts/{id}/pairing/code` 访问已连接主机，写请求携带 Idempotency-Key。 |
 | `POST /v1/pairing/invites` | Host | 传 `{}` 使用已保存的地址；未配置返回 409。显式传入的地址仅对本次邀请生效 |
 | `GET /v1/pairing/host` | 无 | 返回 `{"host_id":"…"}`，用于辨认地址对应的主机 |
 | `POST /v1/pairing/claim` | 一次性码 | 兑换设备 Token |
@@ -458,10 +458,12 @@ iOS 使用配对时取得的局域网或 HTTPS 地址访问主机，网络变化
 
 ### 多主机通信
 
-App 用本机管理 token 访问以下接口。配对是单向授权，每台远端 Core 均须支持 peer protocol 2。用执行机已有的 `POST /v1/pairing/invites` 获取邀请。
+App 用本机管理 token 访问以下接口。每个方向单独签发凭据。默认 Cala Mesh 配对确认后交换两个方向的授权。每台远端 Core 均须支持 peer protocol 2。用执行机已有的 `POST /v1/pairing/invites` 获取邀请。
 
 | 本机接口 | 用途 |
 | --- | --- |
+| `POST /v1/peers/code/preview` | 提交 `{code}`，返回 `host_id,name,kind,local_name,local_kind,mesh`，不消费邀请，不建立授权。 |
+| `POST /v1/peers/code` | 确认时提交 `{code,expected_host,mesh}`。Core 再次解析并核对主机和模式，变化时返回 409。Mesh 下附带一次性回邀，检查返回值 `reverse_connected` 判断是否互控。未带 `expected_host` 的旧请求沿用显式 `allow_control`。 |
 | `POST /v1/peers` | 提交 `{"qr_payload":{…},"name":"Mac mini","device_name":"MacBook"}`。返回 `host_id`、设备名、连通状态和当前路径。 |
 | `GET /v1/peers` | 返回 `peers[]`。状态为 connecting、online、offline 或 unauthorized，已连接的路径为 lan 或 tunnel。 |
 | `DELETE /v1/peers/{host_id}` | 界面传入 `?grant_id=…` 以限定本次配对。清除本机出站授权、凭据和缓存，同一事务登记待注销记录。后台通过原配对路径按授权 ID 注销，离线或重启后继续重试。反向授权独立。 |
@@ -884,6 +886,6 @@ Native rotation follows an explicit quota rejection and failed turn. It starts t
 
 ## Device appearance metadata
 
-`GET /v1/device/info` returns `{platform, kind, model}` for the execution host. `platform` is the Core OS, `kind` is `laptop | mini | desktop | server | generic`, and `model` is a hardware name or null. The authenticated proxy `/v1/hosts/{host_id}/device/info` exposes the same metadata for a paired Core. The shared desktop/Web operation is `deviceInfo`.
+`GET /v1/device/info` returns `{platform, kind, model}` for the execution host. `platform` is the Core OS, `kind` is `laptop | mini | desktop | server | generic`, and `model` is a hardware name or null. Board snapshots carry the same hardware category in `device.kind` on the board and its Topics. It can be absent or null while detection is pending or on older hosts. `device.device_type` continues to identify the OS. The authenticated proxy `/v1/hosts/{host_id}/device/info` exposes the same metadata for a paired Core. The shared desktop/Web operation is `deviceInfo`.
 
 Core detects once per process: macOS uses the hardware model name, Linux uses DMI product/chassis data, and Windows uses CIM model/chassis data. The response excludes serial numbers and hardware identifiers. OS alone never implies a chassis: unknown or unsupported hardware uses `generic`; older Core versions without this route also receive the generic frontend illustration. Windows/Linux detection is covered by classification tests; actual platform probing was verified on macOS only.

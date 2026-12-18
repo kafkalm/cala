@@ -2,13 +2,15 @@
 
 ## 使用动线
 
-- 已配对的手机：设置 → 邀请新设备。已配对的电脑：设置 → 设备 → 选择在线的远端电脑 → 邀请新设备。弹窗标题标明目标主机。新设备使用自己的凭据，以后无需邀请方在线。
-- 同一主机同时只显示一个有效码。关闭窗口可重新查看，取消配对会让所有设备上的当前码失效。成功后可点「继续邀请」。
-
-- 控制端：设置 → 设备 → 添加设备 → 输入或直接粘贴 8 位配对码 → 自动连接并选中新设备 → 打开项目。若需要双向控制，在填完配对码前打开「允许对方操控本机」。
+- 已加入 Cala Mesh 的 iPhone 打开「设置 → 高级 → 邀请新设备」。默认使用 Cala Mesh，也可以切换到单向操控。手机向最初配对的电脑请求配对码，这台电脑需要在线。单向配对的手机只能邀请其他设备单向操控这台电脑。
+- 已配对的电脑打开「设置 → 设备」，选择在线的远端电脑后点「邀请新设备」。代其他电脑邀请只提供单向操控。弹窗标题标明目标电脑。新设备单独领取自己的凭据，之后无需发起邀请的手机或电脑在线。
+- 邀请权限跟随直接配对的 Mesh 控制端。用 Mesh 码直接配对的浏览器与 iPhone 权限相同。单向配对的设备不能查看、替换或取消有效的 Mesh 码。
+- 同一主机同时只显示一个有效码。重新打开弹窗会沿用当前码和对应模式。关闭窗口可重新查看，取消配对会让所有设备上的当前码失效。成功后可点「继续邀请」。
+- 在电脑「设置 → 设备 → 配对码」选择 **Cala Mesh**（默认）或 **单向操控**。点 ⓘ 可查看控制方向动图和 Cala Bot 历史的共享范围。切换模式会让原码失效，已有配对保持原权限。
+- 另一台电脑打开「设置 → 设备 → 添加设备」，输入或粘贴 8 位配对码。核对电脑名称、箭头方向和共享范围，再点「配对并互相操控」或「连接」。若只建立了一个方向，界面会提示结果。单向模式下，输码的设备可以操控显示配对码的电脑。
 - SSH：添加设备 → 通过 SSH 连接 → 输入 SSH 别名或 `user@host` → 打开项目。
 - 首次启动只配置本机。进入工作区后，从设置 → 设备添加远程电脑。
-- 在电脑「设置 → 设备 → 配对码」打开「允许其他设备连接」。配对码 5 分钟内有效，可以复制或取消。手机点「连接电脑」，输入或长按粘贴 8 位码。
+- 配对码 5 分钟内有效。iPhone 点「连接电脑」，输入或粘贴 8 位码后自动连接。手机只作为控制端。选用 Cala Mesh 后，手机可以访问已授权的其他电脑。
 - 连接完成后可以选择当前 Space 中的远程项目，或输入远程目录创建项目。
 
 短码替代之前的“邀请 JSON”入口。原始邀请 API 保留，兼容已有客户端。
@@ -33,7 +35,7 @@ Worker 配置：[wrangler.jsonc](../infra/cloudflare/wrangler.jsonc)。国内配
 
 1. Core 创建原有一次性邀请，将临时邀请和设备名登记到 Cala Pair。
 2. Pair 使用密码学随机数分配 8 位数字码，保留前导零；登记请求可按 owner 重试。
-3. 输入短码后，控制端通过 Pair 取回邀请，复用既有主机身份验证与连接路径。
+3. 电脑输完短码会预览邀请。确认后，本机 Core 再次从 Pair 取回邀请，核对主机与模式。加入 Cala Mesh 时，本机还会附带仅用于对方回连的一次性邀请。iOS 直接兑换短码，无需回连。
 4. 目标 Core 在 SQLite 事务中一次性消费邀请，签发设备凭证。Pair 不保存设备长期凭证。
 5. 查询本身不消耗短码，目标暂时离线时可以重试。成功后原始邀请已不可再次消费。
 6. 取消时立即删除 Core 的授权邀请，并尝试删除 Pair 记录。Pair 记录最多存在 5 分钟，alarm 清理过期记录。每个客户端 IP 每分钟最多 30 次注册/解析/删除请求。
@@ -48,7 +50,8 @@ Worker 配置：[wrangler.jsonc](../infra/cloudflare/wrangler.jsonc)。国内配
 | Worker `POST /v1/pair/resolve` | 解析短码 |
 | Worker `DELETE /v1/pair/codes` | 用 owner 撤销记录 |
 | Worker `GET /v1/pair/health` | 可达性探测 |
-| Core `GET/POST/DELETE /v1/pairing/code` | 查询、生成、取消目标主机的短码，Host 和所有已配对设备均可用 |
+| Core `GET/POST/DELETE /v1/pairing/code` | 查询、生成、取消目标主机的短码。仅本机和直接配对的 Mesh 控制端可以管理 Mesh 邀请，GET 返回 `can_mesh` |
+| Core `POST /v1/peers/code/preview` | 核对目标电脑、设备类型和控制方向，需管理凭证，不消耗短码 |
 | Core `POST /v1/peers/code` | 以短码连接另一个 Core；需管理凭证 |
 | Core `POST /v1/pairing/code/claim` | 浏览器兑换当前页面所属 Core 的短码；不能配对第三方主机 |
 
@@ -83,4 +86,4 @@ node scripts/smoke_remote_ui.cjs
 python scripts/smoke_ssh.py
 ```
 
-截图： [添加设备](design/proposals/remote-flow/implemented-web-code.png) · [SSH](design/proposals/remote-flow/implemented-web-ssh.png) · [打开项目](design/proposals/remote-flow/implemented-web-projects.png) · [目标端](design/proposals/remote-flow/implemented-desktop-allow.png) · [窄窗](design/proposals/remote-flow/implemented-web-narrow.png)。
+[桌面邀请](design/proposals/remote-by-default/pair-invite.png) · [控制方向动图](design/proposals/remote-by-default/pair-info.gif) · [互控确认](design/proposals/remote-by-default/pair-confirm.png) · [iPhone 邀请](design/proposals/remote-by-default/pair-ios.png) · [iPhone 首次配对说明](design/proposals/remote-by-default/pair-info-ios.png) · [SSH](design/proposals/remote-flow/implemented-web-ssh.png) · [打开项目](design/proposals/remote-flow/implemented-web-projects.png)

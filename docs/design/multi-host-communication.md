@@ -1,5 +1,7 @@
 # Cala 多主机通信 · 第一版设计草案
 
+> [Cala Mesh 与 Cala Bot](proposals/remote-by-default/README.md) 包含组网选路、跨设备续聊和离线恢复的图解。以下保留第一版设计。
+
 每台设备运行自己的 Core。App 只访问本机 Core，本机 Core 同时是执行主机和其他已配对主机的客户端。关闭 MacBook 不影响 Mac mini、Mac mini 2 或 Linux 上的 Task。
 
 ## 连接与归属

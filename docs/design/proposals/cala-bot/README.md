@@ -2,6 +2,8 @@
 
 [当前能力、接口与实测记录](implementation/README.md) · [桌面概览](implementation/overview.png) · [桌面并行对话实测截图](implementation/parallel.png) · [Agent 如何展示组件](a2ui.md)
 
+**[跨设备使用与实测](../remote-by-default/implementation.md)**　[常驻系统 Topic 的桌面与 iOS 改稿](../remote-by-default/bot-topic.md) · [组网与架构图](../remote-by-default/README.md) · [统一时间线、跨端续聊和记忆同步](../remote-by-default/bot.md)
+
 **2026-12-17 · [顶栏入口](01-entry/README.md)暂用[黑羽海鹦（Puffin）](01-entry/puffin/README.md)。** 桌面和手机共用这一形象。
 
 ![海鹦在浅色与深色外观下的桌面和手机按钮](01-entry/puffin/entry.png)
