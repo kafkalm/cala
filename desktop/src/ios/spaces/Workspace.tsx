@@ -29,7 +29,7 @@ import { CalaBot, BotTrigger } from '../bot/CalaBot';
 
 export function IOSWorkspace(props: WorkspaceProps) {
   const { space } = props;
-  const appearance = useAppearance('16');
+  const appearance = useAppearance('17');
   const { t } = appearance;
   const [botOpen, setBotOpen] = useState(false);
   const route = useMobileRoute(space.id);
