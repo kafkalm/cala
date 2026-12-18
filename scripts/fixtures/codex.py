@@ -147,6 +147,17 @@ for line in sys.stdin:
         turn = f'turn-{turn_counter}'
         respond(req, {'turn': {'id':turn, 'status':'inProgress', 'items':[]}})
         event('turn/started', {'threadId':thread, 'turn':{'id':turn,'status':'inProgress','items':[]}})
+        if prompt == '切换网络，看看任务怎么发送':
+            html = Path(__file__).with_name('visualize.html').read_text()
+            complete(turn, text='手机优先直连 **Mac mini**，连不上时尝试中转。\n\n```visualize 任务路径\n'+html+'```\n\n两条线路都不可用时，草稿留在手机上。')
+            continue
+        if prompt == 'fixture-visual-reference':
+            root = Path(os.environ['CALA_TEST_VISUAL_DIR']) / thread
+            root.mkdir(parents=True, exist_ok=True)
+            file = root / 'network.html'
+            file.write_text(Path(__file__).with_name('visualize.html').read_text())
+            complete(turn, text='路径\n\uE200visualize\uE202'+json.dumps(dict(path=str(file),mode='wide'))+'\uE201\n结束')
+            continue
         if prompt == '检查断线重连后消息是否重复发送。':
             for item in [
                 {'id':'progress','type':'agentMessage','text':'先检查重连逻辑，再运行相关测试。'},

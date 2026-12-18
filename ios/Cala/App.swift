@@ -185,6 +185,10 @@ final class WorkspaceController: UIViewController, WKNavigationDelegate, WKScrip
 
     func webView(_ webView: WKWebView, decidePolicyFor action: WKNavigationAction, decisionHandler: @escaping (WKNavigationActionPolicy) -> Void) {
         guard let url = action.request.url else { decisionHandler(.cancel); return }
+        if action.targetFrame?.isMainFrame == false {
+            decisionHandler(url.absoluteString == "about:srcdoc" ? .allow : .cancel)
+            return
+        }
         if url.standardizedFileURL == page.standardizedFileURL { decisionHandler(.allow); return }
         if action.navigationType == .linkActivated, ["https", "http", "mailto"].contains(url.scheme ?? "") {
             UIApplication.shared.open(url)

@@ -8,6 +8,7 @@ exports.openIOS = async function openIOS(page, origin) {
   const url = origin + '/index.html';
   await page.route(url, (route) => route.fulfill({ path: resource, contentType: 'text/html' }));
   await page.addInitScript(() => {
+    if (window !== window.top) return; // WKUserScript is main-frame only.
     const key = 'ios.test.pair';
     const paired = () => JSON.parse(sessionStorage.getItem(key) || 'null');
     window.calaMobile = {

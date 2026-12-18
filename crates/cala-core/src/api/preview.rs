@@ -13,7 +13,27 @@ pub(super) async fn file(
     Path(task): Path<String>,
     Query(input): Query<FileInput>,
 ) -> Result<Response, ApiError> {
-    let (bytes, mime) = app.preview_file(&task, &input.path).await?;
+    let path = std::path::Path::new(&input.path);
+    let (bytes, mime) = if path.is_absolute() {
+        let session = app.db.tasks().get_task(&task)?.session;
+        let home = crate::subscriptions::chatgpt::home(&app, &session.account)
+            .map(PathBuf::from)
+            .or_else(|| std::env::var_os("CODEX_HOME").map(PathBuf::from))
+            .or_else(|| std::env::home_dir().map(|p| p.join(".codex")));
+        let thread = session
+            .native_session_id
+            .filter(|_| session.agent == "codex");
+        let (Some(home), Some(thread)) = (home, thread) else {
+            return Err(ApiError(
+                StatusCode::BAD_REQUEST,
+                "Expected a workspace-relative path".into(),
+            ));
+        };
+        let bytes = codex_visual(&home, &thread, path).await?;
+        (bytes, "text/plain; charset=utf-8")
+    } else {
+        app.preview_file(&task, &input.path).await?
+    };
     Ok((
         [
             ("content-type", mime),
@@ -23,6 +43,35 @@ pub(super) async fn file(
         bytes,
     )
         .into_response())
+}
+
+// Only GET may read Codex's own response fragments outside the checkout.
+// A reference is scoped to the native thread on this executor.
+async fn codex_visual(
+    home: &std::path::Path,
+    thread: &str,
+    path: &std::path::Path,
+) -> Result<Vec<u8>> {
+    use anyhow::ensure;
+    use tokio::io::AsyncReadExt;
+    let root = home.join("visualizations");
+    ensure!(path.starts_with(&root), "Expected a Codex visualization");
+    let root = tokio::fs::canonicalize(root).await?;
+    let path = tokio::fs::canonicalize(path).await?;
+    ensure!(
+        path.starts_with(root)
+            && path.parent().and_then(|p| p.file_name()) == Some(thread.as_ref())
+            && path
+                .extension()
+                .is_some_and(|ext| ext.eq_ignore_ascii_case("html")),
+        "Expected a visualization for this thread"
+    );
+    let file = tokio::fs::File::open(path).await?;
+    let mut html = String::new();
+    const LIMIT: u64 = 1024 * 1024;
+    file.take(LIMIT + 1).read_to_string(&mut html).await?;
+    ensure!(html.len() as u64 <= LIMIT, "Visualization exceeds 1 MiB");
+    Ok(html.into_bytes())
 }
 pub(super) async fn action(
     State(app): State<Arc<App>>,
@@ -159,6 +208,26 @@ fn replace_text(root: &std::path::Path, edit: Edit) -> Result<bool> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn visualization_is_limited_to_thread_html() -> Result<()> {
+        let home = tempfile::tempdir()?;
+        let dir = home.path().join("visualizations/2026/12/18/thread");
+        std::fs::create_dir_all(&dir)?;
+        let file = dir.join("flow.html");
+        std::fs::write(&file, "<svg/>")?;
+        assert_eq!(codex_visual(home.path(), "thread", &file).await?, b"<svg/>");
+        assert!(codex_visual(home.path(), "other", &file).await.is_err());
+        let text = dir.join("notes.txt");
+        std::fs::write(&text, "notes")?;
+        assert!(codex_visual(home.path(), "thread", &text).await.is_err());
+        let outside = home.path().join("thread");
+        std::fs::create_dir(&outside)?;
+        std::fs::write(outside.join("flow.html"), "outside")?;
+        let escaped = dir.join("../../../../../thread/flow.html");
+        assert!(codex_visual(home.path(), "thread", &escaped).await.is_err());
+        Ok(())
+    }
 
     #[test]
     fn edit_checks_original_and_preserves_text_format() -> Result<()> {

@@ -16,6 +16,8 @@ const core = spawn(path.join(root, 'target/debug/cala-core'), [], {
     CALA_LISTEN: '127.0.0.1:0',
     CALA_DATA_DIR: path.join(dir, 'core'),
     CALA_TOKEN: token,
+    CODEX_HOME: path.join(dir,'codex'),
+    CALA_TEST_VISUAL_DIR: path.join(dir,'codex','visualizations','2026','12','18'),
     CALA_CODEX_BIN: path.join(root, 'scripts/fixtures/codex.py'),
   },
   stdio: ['ignore', 'ignore', 'pipe'],
@@ -85,6 +87,30 @@ async function connect() {
   await phone.locator('form input').fill(JSON.stringify(invite.qr_payload));
   await phone.locator('.space-workspace').waitFor();
   await openWorkspace(phone, 'dark');
+}
+
+async function checkVisual(page,theme){
+  await openWorkspace(page,theme);
+  const prompt=page===phone?'切换网络，看看任务怎么发送':'fixture-visual-reference';
+  const {task}=await api('topics/start',{project_id:'inspiration',title:'网络路径',prompt,agent:'codex'});
+  for(let i=0;i<100&&(await api('tasks/'+task.id)).status!=='completed';i++)await pause(50);
+  await api('tasks/'+task.id+'/reply',{prompt:'hold'});
+  await page.locator('[data-board-task="'+task.id+'"]').first().click();
+  if(page===desktop)await page.locator('.session-expand').click();
+  const frame=page.frameLocator('.session-visual iframe');
+  const result=frame.locator('output');
+  const toggle=id=>page===phone?frame.locator(id).tap():frame.locator(id).click();
+  assert.match(await result.textContent(),/草稿/);
+  await toggle('#relay');
+  assert.match(await result.textContent(),/转发/);
+  await toggle('#direct');
+  assert.match(await result.textContent(),/直发/);
+  await toggle('#direct');
+  assert.match(await result.textContent(),/转发/);
+  assert.equal(await result.evaluate(()=>{
+    try {void parent.document;return false} catch {return document.documentElement.scrollWidth<=innerWidth}
+  }),true);
+  await shot(page,'visual-'+theme);
 }
 
 async function check(page,task,prompt,theme){
@@ -267,6 +293,7 @@ async function check(page,task,prompt,theme){
         await api('tasks/'+task.id+'/reply',{prompt:'hold'});
         await check(page,task.id,prompt,theme);
       }
+      await checkVisual(page,themes[0]);
     }
     console.log('PASS: timestamp, copy, side chat, draft retention, failure, stop and main steering');
   }catch(e){

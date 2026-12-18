@@ -1,0 +1,58 @@
+/* Inside the isolated document, match the session scale and the Codex fragment palette. */
+:root {
+  color-scheme:light dark;
+  --font-size-base:1rem;
+  --background:light-dark(#fff,#1c1d21);
+  --foreground:light-dark(#202226,#f2f3f5);
+  --muted-foreground:light-dark(#656970,#b5b8bf);
+  --card:light-dark(#f7f8fa,#282a30);
+  --card-foreground:var(--foreground);
+  --muted:light-dark(#eeeff1,#33353b);
+  --secondary:var(--muted);
+  --secondary-foreground:var(--foreground);
+  --popover:var(--background);
+  --popover-foreground:var(--foreground);
+  --border:light-dark(#dcdfe3,#494b51);
+  --input:var(--border);
+  --primary:var(--foreground);
+  --primary-foreground:var(--background);
+  --accent:light-dark(#e3edff,#223858);
+  --accent-foreground:var(--foreground);
+  --blue:light-dark(#2766d6,#78aaff);
+  --orange:light-dark(#e47629,#ffa05f);
+  --green:light-dark(#178153,#5fd29d);
+  --red:light-dark(#ce3935,#ff7b74);
+  --purple:light-dark(#8052c5,#bd9af8);
+  --yellow:light-dark(#b08609,#fcd562);
+  --destructive:var(--red);
+  --ring:var(--blue);
+  --viz-series-1:var(--blue); --viz-series-2:var(--orange); --viz-series-3:var(--green);
+  --viz-series-4:var(--purple); --viz-series-5:var(--red); --viz-series-6:var(--yellow);
+  font:14px/1.5 system-ui,sans-serif;color:var(--foreground);accent-color:var(--blue);
+  -webkit-text-size-adjust:100%;
+}
+* {box-sizing:border-box}
+body {display:flow-root;margin:0;overflow-wrap:anywhere}
+h1,h2,h3,h4,p {margin:0}
+img,svg,canvas {max-width:100%}
+button,select,textarea,input {font:inherit;color:inherit}
+button,select,label,input[type=checkbox],input[type=range] {cursor:pointer;touch-action:manipulation}
+button,label {user-select:none;-webkit-user-select:none}
+.text-muted {color:var(--muted-foreground)}
+.text-small {font-size:.86em}
+.viz-grid {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,12em),1fr));gap:1em}
+.card,.btn,.form-control,.form-select {background:var(--card);border:1px solid var(--border);border-radius:9px;padding:.35em .75em}
+.card {padding:1em}
+.btn-primary,.btn[aria-pressed=true],.btn.is-selected {background:var(--primary);color:var(--primary-foreground)}
+.form-check {display:inline-flex;align-items:center;gap:.45em;min-height:32px;vertical-align:middle}
+.form-switch input[type=checkbox] {
+  appearance:none;margin:0;width:2.35em;height:1.4em;flex:none;border-radius:2em;
+  background:light-dark(#dedfe3,#53565e);padding:.14em;
+}
+.form-switch input[type=checkbox]:checked {background:var(--blue)}
+.form-switch input::before {content:"";display:block;background:white;width:1.12em;height:1.12em;border-radius:50%;box-shadow:0 1px 3px #0002}
+.form-switch input:checked::before {transform:translateX(.95em)}
+@media (pointer:coarse) {.form-check,.btn {min-height:44px}}
+@media (prefers-reduced-motion:no-preference) {
+  .form-switch input,.form-switch input::before {transition:background .16s,transform .16s}
+}

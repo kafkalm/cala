@@ -1,0 +1,33 @@
+<style>
+.controls{display:flex;flex-wrap:wrap;gap:0 1em}
+svg{display:block;width:100%;margin:12px 0}
+path,rect{stroke:currentColor;fill:none;stroke-width:1.5}
+text{fill:var(--foreground);text-anchor:middle;font-size:13px}
+g{color:var(--muted-foreground);opacity:.45}
+g.active{color:var(--blue);opacity:1}
+.active rect{fill:var(--accent)}
+output{color:var(--blue);font-weight:500}
+</style>
+<div class="controls">
+<label class="form-check form-switch"><input type="checkbox" id="direct">手机直连</label>
+<label class="form-check form-switch"><input type="checkbox" id="relay">MacBook 中转</label>
+</div>
+<svg viewBox="0 0 340 122" role="img" aria-label="任务路径">
+<g id="short"><path d="M 76 54 Q 170 -30 264 54 m -9 0 h9 v-9"/></g>
+<g id="long"><path d="M 76 72 L 124 96 m -10 -1 10 1 -5 -10 M 216 96 L 264 72 m -10 0 10 0 -5 10"/>
+<rect x="126" y="80" width="88" height="36" rx="8"/><text x="170" y="103">MacBook</text></g>
+<rect x="3" y="45" width="72" height="36" rx="8"/><text x="39" y="68">iPhone</text>
+<rect x="265" y="45" width="72" height="36" rx="8"/><text x="301" y="68">Mac mini</text>
+</svg>
+<output></output>
+<script>
+function update(){
+ const direct=document.querySelector('#direct').checked;
+ const relay=document.querySelector('#relay').checked;
+ document.querySelector('#short').classList.toggle('active',direct);
+ document.querySelector('#long').classList.toggle('active',!direct&&relay);
+ document.querySelector('output').textContent=direct?'iPhone 直发':relay?'通过 MacBook 转发':'暂无可用线路，保留草稿';
+}
+document.addEventListener('change',update);
+update();
+</script>

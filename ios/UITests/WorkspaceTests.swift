@@ -509,6 +509,38 @@ final class WorkspaceTests: XCTestCase {
         print("CALA_SCROLL_RETURN label=\(label) before=\(y) after=\(after)")
     }
 
+    func testInteractiveSessionReply() async throws {
+        continueAfterFailure = false
+        let title = "Session " + UUID().uuidString.prefix(6)
+        let project = try await fixture("/v1/projects", body: ["name": title, "space_id": "personal"])
+        let started = try await fixture("/v1/topics/start", body: ["project_id": project["id"]!, "title": title, "prompt": "approve"])
+        let task = try XCTUnwrap((started["task"] as? [String: Any])?["id"] as? String)
+        let app = XCUIApplication()
+        try await openWorkspace(app)
+        let attention = app.buttons["需要你"].firstMatch
+        if attention.waitForExistence(timeout: 5) { attention.tap() }
+        let row = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", title)).firstMatch
+        XCTAssertTrue(row.waitForExistence(timeout: 10), app.debugDescription)
+        revealRow(row, in: app)
+        row.tap()
+        let allow = app.buttons["Allow once"].firstMatch
+        XCTAssertTrue(allow.waitForExistence(timeout: 10))
+        allow.tap()
+        XCTAssertTrue(app.staticTexts["Answered approve"].firstMatch.waitForExistence(timeout: 10))
+        _ = try await fixture("/v1/tasks/\(task)/reply", body: ["prompt": "切换网络，看看任务怎么发送"])
+        let direct = app.switches["手机直连"].firstMatch
+        XCTAssertTrue(direct.waitForExistence(timeout: 15), app.debugDescription)
+        // XCTest cannot compute a hit point for switches inside a WKWebView subframe.
+        let origin = app.coordinate(withNormalizedOffset: .zero)
+        origin.withOffset(CGVector(dx: direct.frame.minX + 18, dy: direct.frame.midY)).tap()
+        let result = app.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH %@", "iPhone 直发")).firstMatch
+        XCTAssertTrue(result.waitForExistence(timeout: 5), app.debugDescription)
+        let shot = XCTAttachment(screenshot: app.screenshot())
+        shot.name = "Session visualization"
+        shot.lifetime = .keepAlways
+        add(shot)
+    }
+
     func testPairAndOpenWorkspace() async throws {
         continueAfterFailure = false
         let projectName = "Cala UI " + String(UUID().uuidString.prefix(6))

@@ -214,6 +214,7 @@ mod tests {
             assert_eq!(section.contains("cala bot attention"), role == "bot");
             assert_eq!(section.contains("client_settings"), role == "bot");
             assert_eq!(section.contains("cala task read --limit"), role != "bot");
+            assert_eq!(section.contains("`visualize`"), role != "bot");
             assert_eq!(section.contains("cala task read TASK"), role == "bot");
             assert_eq!(section.contains("cala connector status"), role != "bot");
         }

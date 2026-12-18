@@ -1,6 +1,7 @@
 import React,{useLayoutEffect,useMemo,useRef,useState} from 'react';
 import {Tooltip} from '@base-ui/react/tooltip';
 import {uiText} from '../../i18n';
+import {answerPreview} from './messageBlocks';
 import {conversationTurns,type ChatEntry} from './transcript';
 
 type Props={
@@ -92,7 +93,7 @@ export function TurnNavigator({entries,scroller,jump}:Props){
         <Tooltip.Positioner className="base-positioner turn-positioner" anchor={preview} side="left" sideOffset={5} collisionPadding={8}>
           <Tooltip.Popup className="base-popup turn-preview">
             <div>{turn.question}</div>
-            {turn.answer&&<div>{turn.answer}</div>}
+            {turn.answer&&<div>{answerPreview(turn.answer)}</div>}
           </Tooltip.Popup>
         </Tooltip.Positioner>
       </Tooltip.Portal>
