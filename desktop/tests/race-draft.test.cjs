@@ -1,7 +1,7 @@
 const {test}=require('node:test');
 const assert=require('node:assert/strict');
 const esbuild=require('esbuild');
-const code=esbuild.buildSync({entryPoints:[require('node:path').join(__dirname,'../src/features/topics/raceDraft.ts')],bundle:true,platform:'node',format:'cjs',write:false}).outputFiles[0].text;
+const code=esbuild.buildSync({entryPoints:[require('node:path').join(__dirname,'../src/shared/topics/raceDraft.ts')],bundle:true,platform:'node',format:'cjs',write:false}).outputFiles[0].text;
 const loaded={exports:{}};
 new Function('module','exports',code)(loaded,loaded.exports);
 const {entriesFor,entryLabel,taskHeading,raceDefaults}=loaded.exports;

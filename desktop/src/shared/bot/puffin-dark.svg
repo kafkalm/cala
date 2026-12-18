@@ -1,0 +1,58 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="128" height="128" viewBox="0 0 128 128" role="img" aria-label="Cala Bot · Puffin">
+  <defs>
+    <radialGradient id="pf-black" cx=".6" cy=".53" r=".65">
+      <stop offset="0" stop-color="#0c0d11"/>
+      <stop offset=".83" stop-color="#131418"/>
+      <stop offset="1" stop-color="#25262b"/>
+    </radialGradient>
+    <linearGradient id="pf-tuft" x1=".19" y1=".19" x2=".44" y2=".78">
+      <stop stop-color="#737579"/>
+      <stop offset=".42" stop-color="#393a40"/>
+      <stop offset=".78" stop-color="#1a1b20"/>
+      <stop offset="1" stop-color="#101116"/>
+    </linearGradient>
+    <linearGradient id="pf-flick" x1=".36" y1="0" x2=".64" y2="1">
+      <stop stop-color="#37383e"/><stop offset="1" stop-color="#0b0c10"/>
+    </linearGradient>
+    <radialGradient id="pf-ivory" cx=".51" cy=".27" r=".76">
+      <stop stop-color="#ffffff"/><stop offset=".7" stop-color="#fffaf5"/><stop offset="1" stop-color="#f9f4ee"/>
+    </radialGradient>
+    <linearGradient id="pf-gold" x1=".36" x2=".64" y1="0" y2="1">
+      <stop stop-color="#ffd043"/><stop offset="1" stop-color="#ffab03"/>
+    </linearGradient>
+    <linearGradient id="pf-orange" x1=".23" x2=".38" y1="0" y2="1">
+      <stop stop-color="#ff9924"/><stop offset="1" stop-color="#ff670b"/>
+    </linearGradient>
+    <linearGradient id="pf-green" x1=".84" x2=".21" y1=".16" y2=".81">
+      <stop stop-color="#40d6c6"/><stop offset="1" stop-color="#12c7b9"/>
+    </linearGradient>
+    <linearGradient id="pf-wave" x1=".22" x2=".6" y1="0" y2="1">
+      <stop stop-color="#58d8e3"/><stop offset="1" stop-color="#88e1f5"/>
+    </linearGradient>
+    <linearGradient id="pf-tail" x1="0" x2=".86" y1=".53" y2=".23">
+      <stop stop-color="#00afaa"/><stop offset="1" stop-color="#14cbbb"/>
+    </linearGradient>
+    <path id="pf-silhouette" d="M14 73C14 49 31 28 56 21C72 16.7 79 11.8 73.8 4C84.1 5.9 91.9 17.6 82.8 29.6Q90.6 25.6 92.5 20.2Q96.1 28.3 89.6 34.2C103.3 42.9 112 57.2 112 73C112 95.1 91.2 110 63 110C34.8 110 14 95.6 14 73Z"/>
+  </defs>
+  <g id="kerchief">
+    <path fill="url(#pf-wave)" d="M28.5 100.7C37 118.9 55.4 130.3 72.1 119.1L86.4 108.4L88 95L32 92Z"/>
+    <path fill="url(#pf-green)" d="M28.5 100.7C41.2 117.6 60.3 123.3 85.8 108.7L88 95L32 92Z"/>
+  </g>
+  <linearGradient id="pf-rim" x1="0" y1="0" x2="0" y2="1"><stop stop-color="#c4c9cf" stop-opacity=".72"/><stop offset=".64" stop-color="#bdc7d2" stop-opacity=".59"/><stop offset="1" stop-color="#bdc7d2" stop-opacity="0"/></linearGradient>
+  <use href="#pf-silhouette" stroke="url(#pf-rim)" stroke-width="4.8" stroke-linejoin="round"/>
+  <use href="#pf-silhouette" fill="url(#pf-black)"/>
+  <path fill="url(#pf-flick)" d="M69.3 35C82.6 32 90.4 25.4 92.5 20.2Q96.1 28.3 89.6 34.2Q82.1 37.8 69.3 35Z"/>
+  <path fill="url(#pf-tuft)" d="M14 73C14 49 31 28 56 21C72 16.7 79 11.8 73.8 4C84.1 5.9 91.9 17.6 82.8 29.6C77.5 36.4 66.6 36.4 56.3 36.8C32.2 37.8 18 58.5 14 73Z"/>
+  <path fill="url(#pf-ivory)" d="M18.4 72.2C18.4 58 29.7 45 43.6 45C53.1 45 59.1 51.7 61 59.5Q63 58.6 65 59.5C66.9 51.7 72.9 45 82.4 45C96.3 45 107.6 58 107.6 72.2C107.6 90.9 88.9 105.7 63 105.7C37.1 105.7 18.4 90.9 18.4 72.2Z"/>
+  <g id="eyes">
+    <g fill="#0d1016"><ellipse cx="41.3" cy="68" rx="5.05" ry="6.45"/><ellipse cx="84.7" cy="68" rx="5.05" ry="6.45"/></g>
+    <g fill="#fff"><circle cx="42.75" cy="65.42" r="1.63"/><circle cx="86.15" cy="65.42" r="1.63"/></g>
+  </g>
+  <path fill="url(#pf-gold)" d="M63.25 61C57.5 63.15 50.75 71.9 49.1 78.2C51.7 85.35 57.6 91.7 63.25 94.35Z"/>
+  <path fill="url(#pf-orange)" d="M63 61C68.75 63.15 75.25 71.9 76.9 78.2C74.3 85.35 68.65 91.7 63 94.35Z"/>
+  <g id="knot">
+    <path fill="url(#pf-tail)" d="M84 107Q94 92 111.2 99.3Q102.8 113.3 86 109Z"/>
+    <path fill="url(#pf-tail)" d="M83.2 107.3Q102.4 105.6 105.7 124Q88.2 124.9 83.2 110Z"/>
+    <circle fill="url(#pf-wave)" cx="83.6" cy="108.5" r="5.55"/>
+  </g>
+</svg>

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
-import {tokenAt,continuation,insertChoice,skillChoices,sideChoice,sideQuestion} from '../src/features/session/completion.ts';
+import {tokenAt,continuation,insertChoice,skillChoices,sideChoice,sideQuestion} from '../src/shared/session/completion.ts';
 
 test('side only intercepts a leading command, independently of the agent skill syntax',()=>{
   assert.equal(sideQuestion('/side'),'');

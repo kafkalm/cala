@@ -91,17 +91,29 @@ pub(super) async fn record(
     req: Request<Body>,
     next: Next,
 ) -> Result<Response, ApiError> {
-    if !req.headers().contains_key("idempotency-key")
-        || req.method() == axum::http::Method::GET
-        || !peers::supported(
-            req.method(),
-            req.uri().path().strip_prefix("/v1/").unwrap_or(""),
-        )
+    let turn = req.extensions().get::<bot::BotTurn>().cloned();
+    let path = req.uri().path();
+    let schedule_write = req.method() == axum::http::Method::POST
+        && (path == "/v1/bot/schedules"
+            || (path.starts_with("/v1/bot/schedules/") && path.ends_with("/run")));
+    if req.method() == axum::http::Method::GET
+        || (turn.is_none()
+            && (!req.headers().contains_key("idempotency-key")
+                || (!schedule_write
+                    && !peers::supported(
+                        req.method(),
+                        req.uri().path().strip_prefix("/v1/").unwrap_or(""),
+                    ))))
     {
         return Ok(next.run(req).await);
     }
     let id = key(req.headers())?;
     let (mut parts, body) = req.into_parts();
+    let creates_bot_object = turn.is_some()
+        && matches!(
+            parts.uri.path(),
+            "/v1/projects" | "/v1/topics" | "/v1/topics/start" | "/v1/tasks" | "/v1/bot/files"
+        );
     parts.extensions.insert(OperationId(id.clone()));
     let body = to_bytes(
         body,
@@ -132,15 +144,58 @@ pub(super) async fn record(
         .chain_update(hash.finalize())
         .finalize();
     {
-        let conn = app.db.0.lock().unwrap();
+        let mut db = app.db.0.lock().unwrap();
+        let conn = db.transaction().map_err(peers::internal)?;
         if let Some((stored, status, body)) = read(&conn, &id).map_err(peers::internal)? {
-            if stored != digest.as_slice() {
+            let same_owner = if let Some(turn) = &turn {
+                conn.query_row(
+                    "SELECT EXISTS(SELECT 1 FROM bot_operations WHERE id=? AND flow=?)",
+                    params![id, turn.flow],
+                    |r| r.get::<_, bool>(0),
+                )
+                .map_err(peers::internal)?
+            } else {
+                true
+            };
+            if !same_owner || stored != digest.as_slice() {
                 return Err(ApiError(
                     StatusCode::CONFLICT,
                     "Operation ID already used for a different request".into(),
                 ));
             }
             return Ok(result(&id, status, body));
+        }
+        if let Some(turn) = turn {
+            let method = parts.method.as_str();
+            let path = parts.uri.path();
+            // A new model turn may generate a different operation UUID on
+            // Retry. Reuse an identical committed write in this failed job,
+            // including its original ID when the outcome is still unknown.
+            if path != "/v1/bot/progress" {
+                let previous=conn.query_row(
+                    "SELECT o.id,p.status,p.result FROM bot_flows f JOIN bot_operations o ON f.id=o.flow
+                     JOIN peer_operations p ON p.id=o.id WHERE f.id=?1 AND p.fingerprint=?2
+                     AND o.rowid>json_extract(f.settings,'$.retryFrom') AND (p.status IS NULL OR p.status=0 OR p.status BETWEEN 200 AND 299)
+                     ORDER BY o.rowid DESC LIMIT 1",
+                    params![turn.flow,digest.as_slice()],|r|Ok((r.get::<_,String>(0)?,r.get(1)?,r.get(2)?))
+                ).optional().map_err(peers::internal)?;
+                if let Some((key, status, data)) = previous {
+                    return Ok(result(&key, status, data));
+                }
+            }
+            if turn.needs_review(&conn, method, path, &body, &format!("{digest:x}"))? {
+                conn.commit().map_err(peers::internal)?;
+                return Err(ApiError(StatusCode::PRECONDITION_REQUIRED,
+                    "Cala will present this change for confirmation. End this turn now. Only after approval repeat the identical request.".into()));
+            }
+            let reason = parts
+                .headers
+                .get("x-cala-reason")
+                .and_then(|s| base64::decode(s.as_bytes()).ok())
+                .and_then(|b| String::from_utf8(b).ok())
+                .map(|s| s.chars().take(320).collect::<String>());
+            conn.execute("INSERT INTO bot_operations(id,flow,method,path,reason) VALUES(?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET flow=excluded.flow,reason=excluded.reason",
+                params![id,turn.flow,method,path,reason]).map_err(peers::internal)?;
         }
         conn.execute(
             "INSERT INTO peer_operations(id,fingerprint,creates_task) VALUES(?,?,?)",
@@ -152,6 +207,7 @@ pub(super) async fn record(
             ],
         )
         .map_err(peers::internal)?;
+        conn.commit().map_err(peers::internal)?;
     }
     // Finish and persist the original result even if the caller loses its connection.
     tokio::spawn(async move {
@@ -169,6 +225,9 @@ pub(super) async fn record(
                 params![parts.status.as_u16(), bytes.as_ref(), id],
             )
             .map_err(peers::internal)?;
+        if creates_bot_object {
+            bot::job_changed(&app);
+        }
         Ok(Response::from_parts(parts, Body::from(bytes)))
     })
     .await

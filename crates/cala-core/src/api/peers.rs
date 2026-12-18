@@ -197,6 +197,7 @@ pub(super) fn supported(method: &Method, path: &str) -> bool {
                     "requests" | "file" | "files" | "skills" | "changes" | "switch-agent"
                 ]
                 | ["tasks", _, "browser", "snapshot" | "screenshot"]
+                | ["tasks", _, "delegations", _]
                 | ["tasks", _, "session", "history" | "config" | "compact"]
                 | ["radar", "scanners"]
                 | ["projects", _, "radar"]
@@ -274,6 +275,8 @@ pub(super) fn supported(method: &Method, path: &str) -> bool {
                     "start" | "archive" | "restore"
                 ]
                 | ["topics", "start"]
+                | ["tasks", _, "dispatches" | "races"]
+                | ["tasks", _, "dispatches", "rework"]
                 | ["topics", _, "races"]
                 | ["races", _, "adopt"]
                 | ["topics", _, "run" | "archive"]

@@ -102,4 +102,4 @@
 
 ### 项目依据
 
-[工作区快照与配对 API](../../../api.md) · [当前 Space 快照投影](../../../../crates/cala-core/src/queries/board.rs) · [现有增量事件缓存](../../../../desktop/src/features/session/eventCache.ts) · [显式消息队列](../../../../desktop/src/features/session/SessionMessaging.tsx) · [iOS 配对与选路](../../../../ios/Cala/MobileHost.swift)
+[工作区快照与配对 API](../../../api.md) · [当前 Space 快照投影](../../../../crates/cala-core/src/queries/board.rs) · [现有增量事件缓存](../../../../desktop/src/shared/session/eventCache.ts) · [显式消息队列](../../../../desktop/src/shared/session/SessionMessaging.tsx) · [iOS 配对与选路](../../../../ios/Cala/MobileHost.swift)

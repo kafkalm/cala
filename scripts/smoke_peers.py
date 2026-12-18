@@ -321,6 +321,32 @@ def exercise(tmp, stack):
     assert book.request(prefix+query) == mini.request('/v1'+query)
     assert any(f['id']==flow['id'] for f in book.request(prefix+query))
     assert book.request(prefix+'/orchestrations?topic_id=other') == []
+
+    # A terminal targets a commander on the other device. Polls must retain
+    # that device, including after a retry and across both types of receipt.
+    def remote(*args):
+        result = cli(*device, '--json', *args)
+        assert result.returncode == 0, (args, result.stdout, result.stderr)
+        return json.loads(result.stdout)
+
+    remote_topic = mini.request('/v1/topics', {'project_id':'inspiration','title':'Remote coordination'})
+    commander = mini.request('/v1/orchestrations', dict(topic_id=remote_topic['id'],title='Commander',
+        prompt='fixture-cli-hold', commander={'agent':'codex'},worker={'agent':'codex'}))['id']
+    remote('task','run',commander)
+    target = ['--commander',commander]
+    assign = ['task','dispatch',*target,'--request','review','--wait','Check details']
+    done = remote(*assign)
+    assert done['status']=='completed' and done['commander_task_id']==commander
+    assert remote(*assign) == remote('task','result','review',*target) == done
+    updated = remote('task','rework',done['task_id'],*target,'--request','update','--wait','Check again')
+    assert updated['session_id']==done['session_id']
+    race = remote('race','start',*target,'--request','variants','--agent','codex','--agent','codex',
+                  '--wait','Consider two solutions')
+    assert len(race['entries'])==2 and remote('race','get',race['race_id'])==race
+    assert remote('race','choose',race['race_id'],'original')['decision']=='original'
+    remote('task','interrupt',commander)
+    print('PASS: remote CLI dispatch, retry, result, rework, race and selection')
+
     profile = book.request(prefix+'/providers', dict(kind='subscription',agent='codex',name='Remote'),str(uuid.uuid4()))
     assert 'login' in profile['actions']
     login = prefix+'/providers/'+profile['id']+'/login'

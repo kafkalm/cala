@@ -235,27 +235,14 @@ async fn serve(
         task_data.session.account.clone()
     };
     let commander = task_data.orchestrate;
-    let bridge = crate::worker_tool::Bridge::start(app.clone(), task.clone(), commander).await?;
+    let bridge = crate::agent_mcp::Bridge::preview(app.clone(), task.clone()).await?;
     let mut env = crate::subscriptions::session_env(
         &app,
         kind,
         task_data.session.provider_id.as_deref(),
         &native_account,
     );
-    // The desktop bundle ships cala next to Core, outside the login shell's PATH.
-    if let Some(bin) = std::env::current_exe()?.parent() {
-        if bin
-            .join(format!("cala{}", std::env::consts::EXE_SUFFIX))
-            .is_file()
-        {
-            let path = std::env::var_os("PATH").unwrap_or_default();
-            let dirs = std::iter::once(bin.to_owned()).chain(std::env::split_paths(&path));
-            if let Ok(path) = std::env::join_paths(dirs) {
-                env.push(("PATH".into(), path.to_string_lossy().into_owned()));
-            }
-        }
-    }
-    env.push(("CALA_URL".into(), app.feishu.url.get().unwrap().clone()));
+    let _cli = crate::agent_cli::task(&app, &mut env, &task_data)?;
     let mut rpc = Agent::spawn(
         kind,
         &task_data.permission_mode,
@@ -263,7 +250,7 @@ async fn serve(
         provider.as_deref(),
         model,
         task_data.session.reasoning_effort.as_deref(),
-        Some(bridge.config.clone()),
+        Some(crate::agents::Tools::Preview(bridge.config.clone())),
         env,
         service.as_ref(),
     )?;
@@ -507,7 +494,7 @@ impl Session {
         self.quota_limited = false;
         let mut input = prompt;
         if let Some(records) = self.app.db.tasks().handoff(&self.task)? {
-            let guide="Earlier session history follows. Use read_session_history for omitted records. Check the workspace before repeating interrupted actions.";
+            let guide="Earlier session history follows. Use `cala task read` for omitted records. Check the workspace before repeating interrupted actions.";
             if self.rpc.inject_history(guide, &records).await? {
                 self.app.db.tasks().history_injected(&self.task)?;
             } else {
@@ -518,7 +505,7 @@ impl Session {
             }
         }
         if commander {
-            input=format!("Act as commander. Use create_task for independent assignments in this Topic. Use rework_task with the original task_id for revisions. Review worker results before reporting completion.\n\n{input}");
+            input=format!("Act as commander. Use `cala task dispatch --wait` for independent assignments in this Topic. Use `cala task rework` with the original task ID for revisions. Review worker results before reporting completion.\n\n{input}");
         }
         self.control(Action::Start(input)).await
     }

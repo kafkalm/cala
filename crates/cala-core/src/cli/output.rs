@@ -1,0 +1,318 @@
+use serde_json::Value;
+
+pub fn show(command: &str, data: &Value, machine: bool, host: Option<&str>, path: &str) {
+    if machine || data.get("operation_id").is_some() {
+        println!("{data}");
+        return;
+    }
+    match command {
+        "bot file" => println!("{}", text(data, "text")),
+        "bot schedules" => {
+            for row in rows(data, "items") {
+                println!(
+                    "{}  {}  {} {}  {}",
+                    text(row, "id"),
+                    text(row, "name"),
+                    text(row, "time"),
+                    text(row, "zone"),
+                    if row["enabled"] == true {
+                        "enabled"
+                    } else {
+                        "paused"
+                    }
+                );
+            }
+        }
+        "bot runs" => {
+            for row in rows(data, "items") {
+                println!("{}  {}  {}", text(row, "id"), row["at"], text(row, "state"));
+            }
+        }
+        "bot files" => {
+            for row in rows(data, "items") {
+                println!(
+                    "{}  {}  v{}  {}",
+                    text(row, "id"),
+                    text(row, "name"),
+                    row["version"],
+                    text(row, "projectName")
+                );
+            }
+        }
+        "bot jobs" => {
+            for row in rows(data, "items") {
+                println!(
+                    "{}  {}  {}  {}",
+                    text(row, "id"),
+                    text(row, "state"),
+                    text(row, "title"),
+                    text(&row["progress"], "step")
+                );
+            }
+        }
+        "task read" => {
+            for row in rows(data, "entries") {
+                println!("{}  {}", text(row, "role"), text(row, "text"));
+            }
+            if let Some(cursor) = data["next_after"].as_i64() {
+                let id = path
+                    .split("/tasks/")
+                    .nth(1)
+                    .unwrap()
+                    .split('/')
+                    .next()
+                    .unwrap();
+                let target = host.map(|id| format!(" --host {id}")).unwrap_or_default();
+                println!("Next page: cala{target} task read {id} --after {cursor}");
+            }
+        }
+        "project list" | "topic list" | "task list" => {
+            let items = data.as_array().unwrap();
+            if items.is_empty() {
+                println!("No {}s", command.split_whitespace().next().unwrap());
+            }
+            for item in items {
+                if command == "project list" {
+                    println!("{}  {}", text(item, "id"), text(item, "name"));
+                } else {
+                    println!(
+                        "{}  {}  {}",
+                        text(item, "id"),
+                        text(item, "title"),
+                        text(item, "status")
+                    );
+                }
+            }
+        }
+        "topic start" => println!(
+            "Topic  {}  {}\nTask   {}  {}",
+            text(&data["topic"], "id"),
+            text(&data["topic"], "title"),
+            text(&data["task"], "id"),
+            text(&data["task"], "status")
+        ),
+        "provider usage" => print_provider_usage(data),
+        "task dispatch" | "task rework" | "task result" => {
+            println!(
+                "{}  {}  {}",
+                text(data, "request_id"),
+                text(data, "task_id"),
+                text(data, "status")
+            );
+            if let Some(summary) = data["result"]["summary"].as_str() {
+                println!("{summary}")
+            }
+            if let Some(error) = data["result"]["error"].as_str() {
+                println!("{error}")
+            }
+        }
+        "race get" | "race start" => {
+            println!("Race  {}", text(data, "race_id"));
+            for entry in rows(data, "entries") {
+                println!(
+                    "{}  {}  {}",
+                    text(entry, "id"),
+                    text(entry, "status"),
+                    text(entry, "summary")
+                );
+            }
+            if let Some(decision) = data["decision"].as_str() {
+                println!("Selected  {decision}")
+            }
+        }
+        "race choose" if data["decision"].is_string() => {
+            println!("Selected  {}", text(data, "decision"))
+        }
+        "bot capabilities" => {
+            if let Some(groups) = data["groups"].as_array() {
+                for group in groups {
+                    println!("{}", group.as_str().unwrap_or_default());
+                }
+            } else {
+                for route in rows(data, "routes") {
+                    println!(
+                        "{:6} {}  {}",
+                        text(route, "method"),
+                        text(route, "path"),
+                        text(route, "input")
+                    );
+                }
+            }
+        }
+        "memory list" | "bot activity" | "bot operations" | "bot attention" => {
+            if command == "bot attention" {
+                println!(
+                    "{} items, {} need your input",
+                    data["total"], data["requires_user"]
+                );
+            }
+            for item in rows(data, "items") {
+                match command {
+                    "memory list" => println!(
+                        "{}  {}  {}  {}",
+                        item["revision"],
+                        text(item, "scope"),
+                        text(item, "key"),
+                        text(item, "value")
+                    ),
+                    "bot attention" => println!(
+                        "{}  {}  {}  {}",
+                        text(item, "kind"),
+                        text(item, "project_name"),
+                        text(item, "topic_title"),
+                        text(item, "task")
+                    ),
+                    "bot operations" => println!(
+                        "{}  {}  {}  {}  {}",
+                        text(item, "id"),
+                        text(item, "method"),
+                        text(item, "path"),
+                        text(item, "state"),
+                        text(item, "reason")
+                    ),
+                    _ => println!(
+                        "{}  {}  {}",
+                        text(item, "id"),
+                        text(item, "kind"),
+                        text(item, "text")
+                    ),
+                }
+            }
+            if let Some(cursor) = data["next"].as_i64() {
+                println!("Next page: --before {cursor}")
+            }
+            if let Some(unavailable) = data["unavailable"].as_array().filter(|v| !v.is_empty()) {
+                println!("Unavailable: {}", Value::Array(unavailable.clone()));
+            }
+        }
+        "board" if host.is_some() => board(data),
+        "board" => {
+            for device in rows(data, "hosts") {
+                let peer = &device["peer"];
+                println!(
+                    "{}  {}  {}",
+                    text(peer, "host_id"),
+                    text(peer, "name"),
+                    if device["stale"] == true {
+                        "(cached)"
+                    } else {
+                        ""
+                    }
+                );
+                if device["snapshot"].is_null() {
+                    println!("  Snapshot unavailable");
+                } else {
+                    board(&device["snapshot"]);
+                }
+            }
+        }
+        _ => println!("{data}"),
+    }
+}
+
+fn text<'a>(obj: &'a Value, field: &str) -> &'a str {
+    obj[field].as_str().unwrap_or("")
+}
+fn rows<'a>(obj: &'a Value, field: &str) -> &'a [Value] {
+    obj[field].as_array().map(Vec::as_slice).unwrap_or_default()
+}
+
+fn print_provider_usage(data: &Value) {
+    for account in rows(data, "providers") {
+        let name = text(account, "name");
+        if account["kind"] == "api" {
+            let usage = &account["usage"];
+            let tokens = usage["total_tokens"]
+                .as_u64()
+                .map(|n| n.to_string())
+                .unwrap_or_else(|| "—".into());
+            let cost = usage["cost_usd"]
+                .as_f64()
+                .map(|n| format!("${n:.4}"))
+                .unwrap_or_else(|| "—".into());
+            println!(
+                "{name}  {tokens} tokens{}  {cost}{}  {}",
+                if usage["complete"] == false {
+                    " (partial)"
+                } else {
+                    ""
+                },
+                if usage["cost_complete"] == false {
+                    " (partial)"
+                } else {
+                    ""
+                },
+                text(usage, "cost_source")
+            );
+            continue;
+        }
+        let quota = &account["quota"];
+        println!(
+            "{name} ({})  {}",
+            rows(account, "agents")
+                .first()
+                .and_then(Value::as_str)
+                .unwrap_or(""),
+            text(quota, "status")
+        );
+        for window in rows(quota, "windows") {
+            let period = match window["window_minutes"].as_u64() {
+                Some(n) if n > 0 && n % 1440 == 0 => format!(" ({}d)", n / 1440),
+                Some(n) if n > 0 && n % 60 == 0 => format!(" ({}h)", n / 60),
+                Some(n) if n > 0 => format!(" ({n}m)"),
+                _ => String::new(),
+            };
+            let remaining = window["used_percent"]
+                .as_f64()
+                .map(|n| format!("{:.1}% left", (100.0 - n).max(0.0)));
+            let reset = window["resets_at_ms"]
+                .as_i64()
+                .and_then(chrono::DateTime::from_timestamp_millis)
+                .map(|time| format!("  resets {}", time.format("%Y-%m-%d %H:%M UTC")))
+                .unwrap_or_default();
+            println!(
+                "  {}{period}  {}{reset}",
+                text(window, "label"),
+                remaining
+                    .as_deref()
+                    .unwrap_or_else(|| text(window, "status"))
+            );
+        }
+    }
+}
+
+fn board(snapshot: &Value) {
+    use std::collections::{BTreeMap, HashMap};
+    let topics: HashMap<_, _> = rows(snapshot, "topics")
+        .iter()
+        .map(|t| (text(t, "id"), text(t, "project_id")))
+        .collect();
+    let mut progress: HashMap<&str, BTreeMap<&str, usize>> = HashMap::new();
+    for task in rows(snapshot, "tasks") {
+        if let Some(project) = topics.get(text(task, "topic_id")) {
+            *progress
+                .entry(project)
+                .or_default()
+                .entry(text(task, "status"))
+                .or_default() += 1;
+        }
+    }
+    for project in rows(snapshot, "projects") {
+        let id = text(project, "id");
+        let stages = progress
+            .get(id)
+            .map(|counts| {
+                counts
+                    .iter()
+                    .map(|(s, n)| format!("{n} {s}"))
+                    .collect::<Vec<_>>()
+                    .join(", ")
+            })
+            .unwrap_or_else(|| "No tasks".into());
+        println!(
+            "  {} / {}  [{id}]  {stages}",
+            text(project, "space_name"),
+            text(project, "name")
+        );
+    }
+}

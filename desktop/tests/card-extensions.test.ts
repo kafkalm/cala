@@ -10,7 +10,7 @@ import {
   type ExtensionSetting,
   alarming,
   type ExtensionItem,
-} from '../src/features/topics/cardExtensionModel.ts';
+} from '../src/shared/topics/cardExtensionModel.ts';
 
 function row(extension: string, id = extension): ExtensionItem {
   return { extension, id, label: id, text: 'ok' };

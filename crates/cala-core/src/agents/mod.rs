@@ -101,6 +101,14 @@ fn offers_compact(commands: &Value) -> bool {
         .is_some_and(|items| items.iter().any(|item| item["name"] == "compact"))
 }
 
+/// Each launch gets exactly one tool surface. Bot sessions never inherit the
+/// Task's preview or computer-use server.
+pub(crate) enum Tools {
+    Preview(Value),
+    Frontend(Value),
+    Dynamic(Vec<Value>),
+}
+
 pub struct Agent {
     pub kind: AgentKind,
     rpc: Rpc,
@@ -111,7 +119,9 @@ pub struct Agent {
     restore_method: Option<&'static str>,
     image_prompt: bool,
     manual_compact: bool,
-    worker_tool: Option<Value>,
+    dynamic_tools: Vec<Value>,
+    mcp_servers: serde_json::Map<String, Value>,
+    cli_guide: Option<String>,
     prompt: Option<oneshot::Receiver<Value>>,
     queue: VecDeque<Value>,
     summary: String,
@@ -126,15 +136,34 @@ impl Agent {
         saved: Option<&str>,
         model: Option<&str>,
         reasoning_effort: Option<&str>,
-        worker_tool: Option<Value>,
+        tools: Option<Tools>,
         mut env: Vec<(String, String)>,
         service: Option<&model_providers::Service>,
     ) -> Result<Self> {
         let binary = kind.binary();
+        let cli_guide = crate::agent_cli::instructions(&env);
         let thread = saved
             .map(str::to_owned)
             .unwrap_or_else(|| Uuid::new_v4().to_string());
 
+        let mut mcp_servers = serde_json::Map::new();
+        let mut dynamic_tools = vec![];
+        match tools {
+            Some(Tools::Preview(tool)) => {
+                mcp_servers.insert("cala".into(), tool);
+            }
+            Some(Tools::Frontend(mut server)) => {
+                // A pre-existing Codex thread can only acquire the window
+                // catalog over MCP. Give this turn-local bridge the same
+                // behavior as dynamicTools. Core still validates each call.
+                if kind == AgentKind::Codex {
+                    server["default_tools_approval_mode"] = "approve".into();
+                }
+                mcp_servers.insert("cala_ui".into(), server);
+            }
+            Some(Tools::Dynamic(tools)) => dynamic_tools = tools,
+            None => {}
+        }
         let mut args = (kind.adapter().launch)(adapters::Launch {
             mode: permission_mode,
             thread: &thread,
@@ -142,12 +171,23 @@ impl Agent {
             model,
             effort: reasoning_effort,
             env: &mut env,
-            worker_tool: worker_tool.as_ref(),
+            servers: &mcp_servers,
         })?;
+        if kind.protocol() == Protocol::Claude {
+            if let Some(guide) = &cli_guide {
+                args.extend(["--append-system-prompt".into(), guide.clone()]);
+            }
+        }
         let launch = launch::Settings::read(kind)?;
         args.extend(launch.args(kind)?);
         // The selected account and adapter protocol take precedence over custom variables.
-        env.splice(0..0, launch.environment);
+        env.splice(
+            0..0,
+            launch
+                .environment
+                .into_iter()
+                .filter(|(key, _)| !stdio::SESSION_ENV.contains(&key.as_str())),
+        );
         if let Some(service) = service {
             service.configure(kind, &mut args, &mut env)?;
         }
@@ -162,7 +202,9 @@ impl Agent {
             restore_method: None,
             image_prompt: false,
             manual_compact: kind.protocol() == Protocol::Codex,
-            worker_tool,
+            dynamic_tools,
+            mcp_servers,
+            cli_guide,
             prompt: None,
             queue: VecDeque::new(),
             summary: String::new(),
@@ -183,10 +225,15 @@ impl Agent {
     }
     pub async fn request(&mut self, method: &str, mut params: Value) -> Result<Value> {
         if self.kind.protocol() == Protocol::Codex {
+            if method == "thread/start" && !self.dynamic_tools.is_empty() {
+                params["dynamicTools"] = json!(self.dynamic_tools);
+            }
             if matches!(method, "thread/start" | "thread/resume") {
-                if let Some(mut tool) = self.worker_tool.clone() {
-                    tool["tool_timeout_sec"] = json!(86400);
-                    params["config"]["mcp_servers"]["cala"] = tool;
+                if let Some(guide) = &self.cli_guide {
+                    params["developerInstructions"] = json!(guide);
+                }
+                for (name, server) in &self.mcp_servers {
+                    params["config"]["mcp_servers"][name] = server.clone();
                 }
             }
             return self.rpc.request(method, params).await;
@@ -205,8 +252,13 @@ impl Agent {
                 if acp {
                     let resume=method=="thread/resume";
                     let method=if resume {self.restore_method.context("Agent did not advertise session/load or session/resume; refusing to replace conversation history")?}else{"session/new"};
-                    let mut payload=json!({"cwd":self.cwd,"mcpServers":[]});
-                    if let Some(tool)=&self.worker_tool{let mut server=tool.clone();server["name"]=json!("cala");server["env"]=json!([]);payload["mcpServers"]=json!([server]);}
+                    let servers: Vec<_> = self.mcp_servers.iter().map(|(name, config)| {
+                        let mut server = config.clone();
+                        server["name"] = json!(name);
+                        server["env"] = json!([]);
+                        server
+                    }).collect();
+                    let mut payload=json!({"cwd":self.cwd,"mcpServers":servers});
                     if resume {payload["sessionId"]=params["threadId"].clone();}
                     let mut result=self.rpc.request(method,payload).await?;
                     self.thread=if resume {params["threadId"].as_str().context("Missing saved session")?.into()}else{result["sessionId"].as_str().context("Missing ACP session ID")?.into()};
@@ -246,6 +298,11 @@ impl Agent {
                     }
                 }
                 if acp {
+                    // ACP v1 has no system-instructions field. Attach the Skill once
+                    // per process, including when resuming an existing session.
+                    if text != "/compact" {
+                        if let Some(guide)=self.cli_guide.take(){content.push(json!({"type":"text","text":guide}));}
+                    }
                     // ACP's prompt RPC ends at turn completion, not prompt acceptance. Keep reading
                     // events and permissions while its response is outstanding.
                     self.prompt=Some(self.rpc.begin("session/prompt",json!({"sessionId":self.thread,"prompt":content})).await?);
@@ -280,6 +337,9 @@ impl Agent {
             );
         }
         Ok(())
+    }
+    pub(crate) async fn finish(mut self) -> Result<()> {
+        self.rpc.finish().await
     }
     pub async fn terminate(&mut self) -> Result<()> {
         self.rpc.terminate().await

@@ -1,0 +1,32 @@
+.ios-app .project-editor {max-height:min(85dvh,calc(var(--mobile-keyboard-height,100dvh) - 24px))}
+.ios-app .project-sheet.topic-rename {
+  position:absolute;
+  --sheet-inset:clamp(16px,calc(10vw - 18px),24px);
+  .project-sheet-heading {padding:18px var(--sheet-inset) 0}
+  .project-fields {padding:16px var(--sheet-inset)}
+  footer {padding:12px var(--sheet-inset)}
+}
+.ios-app .project-sheet .sheet-dismiss {width:44px;height:44px;margin:-7px -7px -7px auto}
+.ios-app .project-sheet footer button {min-height:44px}
+
+@media(max-width:1100px){:where(.ios-app){.radar-list-heading,.radar-issue{grid-template-columns:minmax(0,1fr) var(--reports-width,50px) 46px;gap:5px;padding-left:12px;padding-right:12px}.radar-detail>header{padding:18px 16px 10px}.radar-detail h2{font-size:var(--type-section);font-weight:600;letter-spacing:normal;line-height:var(--leading-section)}}}
+@media(max-width:760px){:where(.ios-app){.radar-panes{grid-template-columns:minmax(0,1fr)}.radar-detail-placeholder{display:none}.radar-panes[data-detail=true]>.radar-list-pane{display:none}}}
+.ios-app .radar-source-editor .settings-button:where(:not(.settings-primary)){font-size:12px;border-radius:999px;min-height:38px;padding:9px 16px;color:var(--text-main);background:var(--pane);border:1px solid var(--seam)}.ios-app .radar-source-editor .radar-remove-button{color:#b5534b}
+.ios-app .radar-control-actions .settings-button{min-height:44px;padding:0 10px;gap:6px}
+.ios-app :is(.radar-back,.radar-refresh){width:44px;min-height:44px}
+.ios-app .radar-search-row .radar-search{height:44px}
+.ios-app .radar-tabs button{min-height:44px;padding-inline:9px}
+.ios-app .radar-tabs button[data-active]{background:var(--selected)}
+.ios-app .radar-running{min-height:44px}
+.ios-app .radar-policy-help{min-height:44px}
+.ios-app .radar-policy .topic-switch{position:relative}
+.ios-app .radar-policy .topic-switch::before{content:"";position:absolute;inset:-10px 0 -10px -2px}
+.ios-app .workspace-radar{padding:6px 4px}
+.ios-app .radar-source-editor .radar-source-body{padding:16px}
+.ios-app .radar-source-editor .radar-source-heading{padding:16px}
+.ios-app .radar-source-editor .radar-source-choice{padding:8px;gap:6px}
+.ios-app .radar-source-choice span:nth-child(2){font-size:var(--type-control);overflow-wrap:anywhere}
+.ios-app .radar-source-form-footer{margin:0;padding:0;border:0}
+@media(max-width:640px){:where(.ios-app){.project-settings-heading{gap:12px;flex-wrap:wrap;margin-bottom:24px}.project-settings-heading h1{font-size:20px}.project-repository-row{gap:10px;padding:16px;flex-wrap:wrap}.project-repository-row>span{flex:1}.project-repository-row>code{order:1;flex-basis:100%;border:0;padding:0}.project-settings-glass>.project-settings-inline{margin-inline:16px}.project-message-fields{padding:16px}.project-settings-page .combined-agent-trigger,.project-message-fields>input{font-size:16px}.project-settings-toggle{min-height:64px}}}
+
+@media (width < 360px){.ios-app .radar-tabs button{padding-inline:5px}}

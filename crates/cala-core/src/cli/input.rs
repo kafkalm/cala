@@ -1,0 +1,343 @@
+use super::catalog::{id, ROUTES};
+use anyhow::{bail, ensure, Context, Result};
+use clap::ArgMatches;
+use reqwest::Method;
+use serde_json::{json, Value};
+use std::{
+    env,
+    io::{self, IsTerminal, Read},
+};
+
+pub struct Request {
+    pub method: Method,
+    pub path: String,
+    pub body: Option<Value>,
+}
+
+fn input(raw: &str) -> Result<String> {
+    if raw != "-" {
+        return Ok(raw.into());
+    }
+    let mut text = String::new();
+    io::stdin().read_to_string(&mut text)?;
+    Ok(text)
+}
+
+fn data(raw: &str) -> Result<Value> {
+    serde_json::from_str(&input(raw)?).context("Expected JSON or - for stdin")
+}
+
+fn provider(args: &ArgMatches) -> Result<Value> {
+    let source = args.get_one::<String>("SOURCE").unwrap().as_str();
+    let name = args.get_one::<String>("NAME");
+    let project = args.get_one::<String>("project");
+    if !matches!(source, "openrouter" | "openai" | "anthropic") {
+        ensure!(
+            name.is_none() && project.is_none(),
+            "Pass provider settings in the JSON body"
+        );
+        return data(source);
+    }
+    let key = if io::stdin().is_terminal() {
+        rpassword::prompt_password("API key: ")?
+    } else {
+        let mut line = String::new();
+        io::stdin().read_line(&mut line)?;
+        line
+    };
+    ensure!(!key.trim().is_empty(), "Enter an API key");
+    Ok(json!({"kind":"api","source":source,"api_key":key.trim(),"name":name,"project_id":project}))
+}
+
+pub fn context() -> Value {
+    let mut result = json!({});
+    for field in [
+        "role",
+        "task_id",
+        "session_id",
+        "topic_id",
+        "project_id",
+        "space_id",
+        "flow_id",
+    ] {
+        if let Ok(value) = env::var(format!("CALA_{}", field.to_uppercase())) {
+            if !value.is_empty() {
+                result[field] = value.into();
+            }
+        }
+    }
+    result
+}
+
+pub fn prepare(name: &str, args: &ArgMatches, ctx: &Value) -> Result<Request> {
+    let get = |key| args.get_one::<String>(key).map(String::as_str);
+    let required = |key| get(key).unwrap();
+    let number = |key| args.get_one::<u64>(key).copied();
+    if name == "api" {
+        return Ok(Request {
+            method: Method::from_bytes(required("METHOD").to_uppercase().as_bytes())?,
+            path: required("PATH").to_owned(),
+            body: get("JSON").map(data).transpose()?,
+        });
+    }
+    let &(_, method, template, _) = ROUTES
+        .iter()
+        .find(|r| r.0 == name)
+        .context("Unknown Core command")?;
+    let template = if name == "extension update" && get("service").is_none() {
+        "/v1/extensions/update"
+    } else {
+        template
+    };
+    let mut path = String::new();
+    for segment in template.split('/').skip(1) {
+        path.push('/');
+        if let Some(field) = segment.strip_prefix('{').and_then(|v| v.strip_suffix('}')) {
+            let value = match field {
+                "task" => get("task")
+                    .or_else(|| ctx["task_id"].as_str())
+                    .context("Specify a task ID outside a Cala session")?,
+                "commander" => get("commander")
+                    .or_else(|| {
+                        ctx["task_id"]
+                            .as_str()
+                            .filter(|_| ctx["role"] == "commander")
+                    })
+                    .context("Use a Commander session or specify --commander ID")?,
+                _ => required(field),
+            };
+            path.push_str(&id(value).map_err(anyhow::Error::msg)?)
+        } else {
+            path.push_str(segment);
+        }
+    }
+    let mut query = url::form_urlencoded::Serializer::new(String::new());
+    let mut param = |field: &str, value: Option<&str>| {
+        if let Some(v) = value {
+            query.append_pair(field, v);
+        }
+    };
+    let mut body = None;
+    match name {
+        "peer ssh" => body = Some(json!({"target":required("TARGET")})),
+        "connector connect" | "connector status" => {
+            let service = required("service");
+            ensure!(
+                matches!(service, "feishu" | "slack"),
+                "Expected feishu or slack"
+            );
+            param("account", get("ACCOUNT"));
+        }
+        "connector install" => body = get("EXTRA").map(data).transpose()?,
+        "provider list" => param("agent", get("agent")),
+        "models" | "agent models" => param("provider_id", get("provider")),
+        "provider add" => body = Some(provider(args)?),
+        "radar concurrency" => body = Some(json!({"concurrency":args.get_one::<u16>("N")})),
+        "radar github add" => body = Some(json!({"kind":"github","target":required("REPO")})),
+        "radar feishu add" => body = Some(json!({"kind":"feishu","target":get("CHAT")})),
+        "radar email add" => {
+            body = Some(
+                json!({"kind":"email","account":required("ACCOUNT"),"target":get("FOLDER").unwrap_or("INBOX")}),
+            )
+        }
+        "radar start" => {
+            if let Some(finding) = get("EXTRA") {
+                path = format!(
+                    "/v1/projects/{}/radar/findings/{}/start",
+                    required("project"),
+                    id(finding).map_err(anyhow::Error::msg)?
+                );
+            }
+        }
+        "board" if args.contains_id("host") => path = "/v1/snapshot".into(),
+        "project list" => {
+            if let Some(space) = get("space") {
+                path = format!("/v1/spaces/{space}/snapshot")
+            }
+        }
+        "project create" => {
+            let name = required("NAME");
+            body = Some(if name == "-" || name.trim_start().starts_with('{') {
+                ensure!(
+                    get("workdir").is_none() && get("space").is_none(),
+                    "Pass project settings in the JSON body"
+                );
+                data(name)?
+            } else {
+                json!({"name":name,"space_id":get("space").or_else(||ctx["space_id"].as_str()),"workdir":get("workdir")})
+            });
+        }
+        "topic create" | "topic start" => {
+            let project = required("PROJECT");
+            body = Some(if let Some(title) = get("TITLE") {
+                json!({"project_id":id(project).map_err(anyhow::Error::msg)?,"title":title,"prompt":get("prompt").map(input).transpose()?})
+            } else {
+                ensure!(
+                    project == "-" || project.trim_start().starts_with('{'),
+                    "Expected PROJECT TITLE, JSON or -"
+                );
+                data(project)?
+            });
+        }
+        "task create" => {
+            let topic = required("TOPIC");
+            body = Some(if let Some(title) = get("TITLE") {
+                let prompt = get("prompt")
+                    .map(input)
+                    .transpose()?
+                    .unwrap_or_else(|| title.into());
+                json!({"topic_id":id(topic).map_err(anyhow::Error::msg)?,"title":title,"prompt":prompt})
+            } else {
+                ensure!(
+                    topic == "-" || topic.trim_start().starts_with('{'),
+                    "Expected TOPIC TITLE, JSON or -"
+                );
+                data(topic)?
+            });
+        }
+        "task send" => {
+            let mut message = json!({"prompt":input(required("TEXT"))?});
+            if args.get_flag("if-idle") {
+                message["expected_idle"] = true.into();
+            }
+            body = Some(message);
+        }
+        "race get" => param("summary", Some("true")),
+        "task read" => {
+            let after = number("after").or_else(|| number("CURSOR"));
+            param("after", after.map(|v| v.to_string()).as_deref());
+            param("limit", number("limit").map(|v| v.to_string()).as_deref());
+        }
+        "task dispatch" | "task rework" | "race start" => {
+            let request = get("request").map(str::to_owned).unwrap_or_else(|| {
+                args.get_one::<uuid::Uuid>("key")
+                    .copied()
+                    .unwrap_or_else(uuid::Uuid::new_v4)
+                    .to_string()
+            });
+            let mut job = json!({"request_id":request,"instructions":input(required("TEXT"))?});
+            if name == "task rework" {
+                job["task_id"] = required("WORKER").into();
+            }
+            if name == "race start" {
+                let mut agents = Vec::new();
+                for value in args.get_many::<String>("agent").unwrap() {
+                    let (kind, model) = value
+                        .split_once(':')
+                        .map_or((value.as_str(), None), |(k, m)| (k, Some(m)));
+                    ensure!(
+                        !kind.is_empty() && model != Some(""),
+                        "Expected AGENT or AGENT:MODEL"
+                    );
+                    let mut choice = json!({"agent":kind});
+                    if let Some(m) = model {
+                        choice["model"] = m.into()
+                    }
+                    agents.push(choice);
+                }
+                ensure!(agents.len() >= 2, "Use --agent at least twice");
+                job["agents"] = agents.into();
+            }
+            body = Some(job);
+        }
+        "race choose" => {
+            body = Some(json!({"task_id":required("WINNER"),"confirm":args.get_flag("confirm")}))
+        }
+        "changes" => param("after", Some(&number("CURSOR").unwrap_or(0).to_string())),
+        "bot capabilities" => param("group", get("GROUP")),
+        "bot schedules" | "bot runs" => {
+            if name == "bot schedules" {
+                param("q", get("query"));
+            }
+            param("before", number("before").map(|v| v.to_string()).as_deref());
+            param("limit", number("limit").map(|v| v.to_string()).as_deref());
+        }
+        "bot file" => param("text", Some("true")),
+        "bot deliver" => {
+            body = Some(
+                json!({"name":required("NAME"),"text":get("text").map(input).transpose()?,"task":get("task"),"path":get("path"),"previous":get("previous")}),
+            )
+        }
+        "bot progress" => {
+            body = Some(
+                json!({"title":required("TITLE"),"step":required("STEP"),"completed":number("completed"),"total":number("total"),"next":args.get_many::<String>("next").into_iter().flatten().collect::<Vec<_>>() }),
+            )
+        }
+        "bot delegate" => {
+            body = Some(json!({"title":required("TITLE"),"prompt":input(required("PROMPT"))?}))
+        }
+        "bot stop" | "bot forward" => body = Some(json!({})),
+        "bot wait" => param("until", get("until")),
+        "bot operations" => {
+            param(
+                "flow",
+                Some(
+                    get("FLOW")
+                        .or_else(|| ctx["flow_id"].as_str())
+                        .context("Specify a flow ID outside Cala Bot")?,
+                ),
+            );
+            param("before", number("before").map(|v| v.to_string()).as_deref());
+        }
+        "bot watch" => {
+            body = Some(
+                json!({"topic":required("TOPIC"),"enabled":!args.get_flag("stop"),"read":args.get_flag("read")}),
+            )
+        }
+        "bot attention" => {
+            param(
+                "space",
+                Some(
+                    get("space")
+                        .or_else(|| ctx["space_id"].as_str())
+                        .unwrap_or("personal"),
+                ),
+            );
+            param("project", get("project"));
+        }
+        "bot activity" | "bot files" | "memory list" => {
+            param("q", get("query"));
+            param("project", get("project"));
+            param("before", number("before").map(|v| v.to_string()).as_deref());
+            param("limit", number("limit").map(|v| v.to_string()).as_deref());
+            if name == "bot activity" {
+                param("tab", get("tab"));
+                param("flow", get("flow"));
+            } else if name == "bot files" {
+                param("series", get("series"));
+                param("type", get("type"));
+            } else {
+                param("space", get("space"));
+            }
+        }
+        "memory set" => {
+            let (scope, owner) = if let Some(p) = get("project") {
+                ("project", p)
+            } else if let Some(s) = get("space") {
+                ("space", s)
+            } else {
+                ("global", "")
+            };
+            body = Some(
+                json!({"scope":scope,"owner":owner,"key":required("KEY"),"value":input(required("VALUE"))?,"kind":required("kind"),"expected":number("expected")}),
+            );
+        }
+        _ if args.try_contains_id("JSON").unwrap_or(false) => {
+            body = get("JSON").map(data).transpose()?
+        }
+        _ => {}
+    }
+    let query = query.finish();
+    if !query.is_empty() {
+        path.push('?');
+        path.push_str(&query);
+    }
+    if name == "memory forget" && required("revision").parse::<u64>().is_err() {
+        bail!("Expected a numeric revision")
+    }
+    Ok(Request {
+        method: Method::from_bytes(method.as_bytes())?,
+        path,
+        body,
+    })
+}

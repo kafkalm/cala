@@ -1,0 +1,532 @@
+/* The conversation is a page. Only its tools slide over it. */
+.cala-mobile-header .bot-entrypoint {
+  margin-inline-start: auto;
+}
+.cala-mobile-header .bot-entrypoint + :is(.board-context, .mobile-settings) {
+  margin-inline-start: 0;
+}
+.workspace-layout[data-bot='full'] > .cala-mobile-header {
+  display: none;
+}
+.ios-app {
+  --bot-paper: var(--ios-background);
+  --bot-panel: light-dark(var(--ios-background), var(--ios-card));
+  --bot-group: light-dark(var(--ios-card), var(--ios-surface));
+  --bot-accent: var(--ios-blue);
+  --bot-blue: var(--ios-blue);
+  --bot-tint: var(--accent-tint);
+  --bot-focus: color-mix(in srgb, var(--ios-blue) 12%, var(--ios-card));
+  --bot-bubble: var(--ios-card);
+  --bot-paper-stripe: transparent;
+  --bot-rim: light-dark(#00000010, #ffffff12);
+  --bot-depth: 0 2px 10px light-dark(#15152e06, #00000015), 0 0 0 0.5px var(--bot-rim);
+}
+.ios-bot {
+  z-index: 54;
+  margin-inline: -12px;
+  --bot-gutter: 14px;
+}
+.ios-bot-nav {
+  display: flex;
+  align-items: center;
+  padding: 6px 16px 12px;
+  gap: 12px;
+  width: min(100%, 48rem);
+  margin-inline: auto;
+}
+.ios-bot-nav h1 {
+  font-size: 21px;
+  font-weight: 680;
+  letter-spacing: -0.5px;
+  white-space: nowrap;
+}
+.ios-bot-nav nav {
+  display: flex;
+  gap: 2px;
+  padding-inline: 4px;
+  margin-left: auto;
+}
+.ios-bot-nav button,
+.ios-bot-bar button {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
+  color: var(--text-main);
+}
+.ios-bot-nav > button,
+.ios-bot-nav nav,
+.ios-bot-bar button {
+  border-radius: 24px;
+  background: var(--nav-surface), var(--nav-tint);
+  backdrop-filter: var(--nav-filter);
+  box-shadow: var(--nav-depth);
+}
+.ios-bot-nav button:active,
+.ios-bot-bar button:active,
+.ios-bot .bot-first button:active {
+  background: var(--ios-fill);
+}
+.ios-bot .bot-hello {
+  padding: 0;
+  transform: translateY(20px);
+}
+.ios-bot .bot-hello .bot-mark {
+  max-height: 27dvh;
+}
+.ios-bot .bot-composer-wrap {
+  padding: 6px 0;
+}
+.ios-bot .bot-composer-wrap .bot-first {
+  gap: 12px;
+  margin: 0 auto 16px;
+  width: min(100% - 20px, 440px);
+}
+.ios-bot .bot-first button {
+  flex: 1 1 max-content;
+  justify-content: center;
+  min-height: 44px;
+  padding-inline: 11px;
+  font-size: 16px;
+  line-height: 1.3;
+  font-weight: 520;
+  gap: 8px;
+  white-space: nowrap;
+  background: var(--card);
+  color: var(--text-main);
+  border: 0;
+  box-shadow: var(--bot-depth);
+  border-radius: 99px;
+}
+.ios-bot .bot-first button svg:first-child {
+  width: 19px;
+  height: 19px;
+  color: inherit;
+}
+.ios-bot .bot-first button span {
+  flex: none;
+}
+.ios-app[data-keyboard-open] .bot-first {
+  display: none;
+}
+.ios-bot .bot-compose.session-compose {
+  padding: 5px 8px;
+  border-radius: 25px;
+  background: var(--card);
+  border: 0;
+  box-shadow: var(--bot-depth);
+}
+.ios-bot .bot-compose.session-compose textarea {
+  min-height: 42px;
+  max-height: clamp(44px, 22dvh, 7lh);
+  padding: 7px 8px;
+  font-size: max(17px, var(--chat-size));
+  line-height: 1.5;
+  background: transparent;
+  border: 0;
+  box-shadow: none;
+}
+.ios-bot .bot-compose-bar {
+  margin: 0;
+  padding-left: 6px;
+  gap: 6px;
+  min-height: 44px;
+}
+.ios-bot .bot-author {
+  color: var(--text-main);
+  font-size: 15px;
+  font-weight: 490;
+  gap: 7px;
+}
+.ios-bot .session-send-actions {
+  gap: 2px;
+}
+.ios-bot .session-send-actions button {
+  display: grid;
+  place-items: center;
+  min-width: 44px;
+  height: 44px;
+  border-radius: 50%;
+}
+.ios-bot .session-send-actions .chat-send {
+  border: 4px solid var(--card);
+  background: var(--ios-blue);
+  color: #fff;
+}
+.ios-bot .session-send-actions .chat-send:disabled {
+  background: var(--ios-fill);
+  color: var(--ios-secondary);
+}
+.ios-bot .voice-input button svg {
+  width: 19px;
+  height: 19px;
+}
+.ios-bot .bot-transcript {
+  padding-inline: 4px;
+  line-height: 1.48;
+}
+.ios-bot .bot-bubble,
+.ios-bot .bot-file-inline,
+.ios-bot .bot-work .bot-chip {
+  border: 0;
+  border-radius: 20px;
+  box-shadow: var(--bot-depth);
+  background: var(--card);
+}
+.ios-bot .bot-bubble {
+  padding-block: 10px;
+}
+.ios-bot .bot-file-inline {
+  width: 100%;
+  padding: 11px;
+  gap: 12px;
+  font-size: 16px;
+  border-radius: 17px;
+}
+.ios-bot .bot-file-inline .bot-preview {
+  width: 31%;
+  height: 68px;
+  border: 1px solid var(--bot-rim);
+  background: var(--canvas);
+}
+.ios-bot .bot-file-inline small {
+  font-size: 14px;
+}
+.ios-bot .bot-response-actions {
+  opacity: 1;
+  position: static;
+  align-self: end;
+  margin-top: -8px;
+}
+.ios-bot .bot-response-actions button {
+  height: 44px;
+  width: 44px;
+}
+.ios-bot[data-single] .bot-work .bot-chip {
+  min-height: 46px;
+  height: auto;
+  padding: 7px 12px;
+  font-size: 14px;
+  gap: 9px;
+}
+.ios-bot[data-single] .bot-chip strong {
+  font-size: 15px;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  white-space: normal;
+  text-align: start;
+  overflow-wrap: anywhere;
+}
+/* The expanded task and VoiceOver retain the step name alongside the count. */
+.ios-app .bot-step-label {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  clip-path: inset(50%);
+  overflow: hidden;
+}
+.ios-bot .bot-job-actions button,
+.ios-bot .bot-more {
+  min-height: 44px;
+}
+.ios-bot[data-single] .bot-approval {
+  border-radius: 19px;
+  padding: 12px 16px;
+  gap: 9px;
+}
+.ios-bot .bot-approval :is(small, strong) {
+  font-size: 16px;
+}
+.ios-bot .bot-approval .bot-primary {
+  min-height: 44px;
+  border-radius: 22px;
+  padding-inline: 16px;
+  font-size: 16px;
+  color: var(--status-amber);
+  background: color-mix(in srgb, var(--ios-orange) 16%, var(--card));
+}
+.ios-bot .bot-approval .bot-primary:active {
+  background: color-mix(in srgb, var(--ios-orange) 26%, var(--card));
+}
+.ios-bot .bot-approval small {
+  font-weight: 610;
+}
+.ios-bot .bot-approval strong {
+  font-weight: 470;
+}
+.ios-bot .bot-approval :is(small, button) svg {
+  width: 19px;
+  height: 19px;
+}
+
+/* The viewport follows the keyboard. Keep the grabber out of the scrolling content. */
+.ios-bot-shade,
+.ios-bot-viewport {
+  position: absolute;
+  inset: 0;
+  z-index: 90;
+}
+.ios-bot-shade {
+  background: rgb(0 0 0 / 25%);
+  opacity: calc(1 - var(--drawer-swipe-progress, 0));
+}
+.ios-bot-viewport {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: end;
+  pointer-events: none;
+  overflow: hidden;
+  padding-top: max(env(safe-area-inset-top), 12px);
+}
+.ios-bot-panel {
+  flex: none;
+  pointer-events: auto;
+  width: min(100%, 36rem);
+  height: min(82dvh, 100%, 900px);
+  padding-bottom: env(safe-area-inset-bottom);
+  border-radius: 32px 32px 0 0;
+  color: var(--text-main);
+  background: var(--bot-panel);
+  box-shadow: 0 -1px 18px #1112260a;
+  transform: translateY(var(--drawer-swipe-movement-y, 0px));
+  outline: none;
+  animation: none;
+}
+.ios-app[data-keyboard-open] .ios-bot-panel {
+  padding-bottom: 0;
+}
+.ios-bot-handle {
+  flex: none;
+  width: 42px;
+  height: 5px;
+  margin: 10px auto 5px;
+  border-radius: 5px;
+  background: var(--ios-tertiary);
+}
+.ios-bot-bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 50px;
+  padding: 0 16px 6px 22px;
+  flex: none;
+}
+.ios-bot-bar h2 {
+  flex: 1;
+  font-weight: 690;
+  font-size: 26px;
+  letter-spacing: -0.5px;
+  line-height: 1.25;
+}
+.ios-bot-bar button {
+  color: var(--text-secondary);
+}
+.ios-bot-bar .ios-bot-back {
+  margin-left: -6px;
+}
+.ios-bot-bar .ios-bot-back + h2 {
+  font-size: 21px;
+  margin-left: 3px;
+}
+.ios-bot-panel .bot-tool-scroll {
+  padding: 10px 20px 14px;
+  font-size: 16px;
+}
+.ios-bot-panel .bot-tool-scroll :is(input, textarea) {
+  font-size: 16px;
+}
+.ios-bot-panel
+  .bot-tool-scroll
+  :is(.bot-line, .bot-record, .bot-search, .bot-secondary, .bot-primary, .combined-agent-trigger, .bot-icon) {
+  min-height: 44px;
+}
+.ios-bot-panel .bot-tool-scroll .bot-icon {
+  min-width: 44px;
+  color: var(--text-main);
+}
+.ios-bot-panel .bot-collection-head {
+  top: -10px;
+}
+.ios-bot-panel .bot-collection-head .bot-choice {
+  min-height: 44px;
+  font-size: 14px;
+}
+.ios-bot-panel .bot-search {
+  border-radius: 14px;
+  border-color: transparent;
+  background: var(--bot-group);
+}
+.ios-bot-panel .bot-tool-scroll :is(.bot-tab, .bot-tabs button, .bot-toggle, .bot-filters button) {
+  min-height: 44px;
+}
+.ios-bot-panel .bot-tool-scroll .bot-tiles .bot-filename {
+  font-size: 15px;
+}
+.ios-bot-panel .bot-tool-scroll .bot-file small {
+  font-size: 13px;
+}
+.ios-bot-panel .bot-tool-scroll .bot-file:active {
+  background: var(--selected);
+}
+.ios-bot-panel
+  :is(
+    .bot-collection-head > .bot-section-heading,
+    .bot-settings > h2,
+    .bot-tool-scroll > .bot-section-heading:first-child > h2
+  ) {
+  display: none;
+}
+.ios-bot-panel .bot-pulse > .bot-section + .bot-section {
+  border: 0;
+  padding: 0;
+  margin-top: 14px;
+}
+.ios-bot-panel .bot-pulse .bot-overview-title {
+  height: 44px;
+  padding-inline: 3px;
+  gap: 3px;
+}
+.ios-bot-panel .bot-overview-title > [data-pane] {
+  font-size: 19px;
+  gap: 4px;
+}
+.ios-bot-panel .bot-overview-title > [data-pane] svg {
+  margin-left: auto;
+}
+.ios-bot-panel .bot-overview-title > [data-pane] small + svg {
+  margin-left: 0;
+}
+.ios-bot-panel .bot-overview-title .bot-icon {
+  margin-right: -12px;
+}
+.ios-bot-panel .bot-overview-title .bot-icon svg {
+  width: 22px;
+  height: 22px;
+  color: inherit;
+}
+.ios-bot-panel .bot-overview-title small {
+  font-size: 15px;
+}
+.ios-bot-panel .bot-pulse .bot-overview-title + div:not(:empty) {
+  margin: 0;
+}
+.ios-bot-panel .bot-pulse :is(.bot-activity-rows, .bot-tiles, .bot-plan-rows):not(:empty) {
+  overflow: hidden;
+  background: var(--bot-group);
+  border-radius: 19px;
+}
+.ios-bot-panel .bot-pulse .bot-line {
+  position: relative;
+  gap: 9px;
+  font-size: 16px;
+  line-height: 1.4;
+  height: max(48px, 3rem);
+  border-radius: 0;
+  padding-inline: 16px 12px;
+  box-shadow: none;
+}
+.ios-bot-panel .bot-pulse .bot-line:active {
+  background: var(--ios-fill);
+}
+.ios-bot-panel .bot-pulse .bot-line + .bot-line::before {
+  position: absolute;
+  content: '';
+  top: 0;
+  inset-inline: 48px 12px;
+  height: 0.5px;
+  background: var(--ios-separator);
+}
+.ios-bot-panel .bot-line small,
+.ios-bot-panel .bot-record {
+  font-size: 15px;
+}
+.ios-bot-panel .bot-line > svg:first-child {
+  width: 21px;
+  height: 21px;
+}
+.ios-bot-panel .bot-line > span {
+  font-weight: 520;
+  margin-left: 2px;
+}
+.ios-bot-panel .bot-line[data-state='running'] small {
+  color: var(--text-secondary);
+}
+.ios-bot-panel .bot-pulse .bot-tiles {
+  padding: 14px 15px;
+  gap: 14px;
+}
+.ios-bot-panel .bot-tile > .bot-preview {
+  aspect-ratio: 1.27;
+  max-height: 102px;
+  background: var(--ios-surface);
+  border: 1px solid var(--bot-rim);
+  border-radius: 9px;
+}
+.ios-bot-panel .bot-tile .bot-paper {
+  inset: 0;
+  background: var(--bot-group);
+  padding: 9cqw;
+}
+.ios-bot-panel .bot-tile .bot-paper span {
+  color: var(--text-secondary);
+  font-size: 5.5cqw;
+}
+.ios-bot-panel .bot-tile .bot-paper span[data-heading='true'] {
+  color: var(--text-main);
+  font-size: 7.75cqw;
+}
+.ios-bot-panel .bot-pulse .bot-tile {
+  font-size: 15px;
+  line-height: 21px;
+  gap: 6px;
+}
+.ios-bot-panel .bot-pulse .bot-tile small {
+  display: none;
+}
+.ios-bot-panel .bot-pulse .bot-filename {
+  justify-content: center;
+  font-weight: 510;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .ios-bot-shade {
+    transition: opacity 240ms var(--qt-ease);
+  }
+  .ios-bot-shade:is([data-starting-style], [data-ending-style]) {
+    opacity: 0;
+  }
+  .ios-bot-panel {
+    transition: transform calc(330ms * var(--drawer-swipe-strength, 1)) var(--qt-ease);
+  }
+  .ios-bot-panel:is([data-starting-style], [data-ending-style]) {
+    transform: translateY(100%);
+  }
+  .ios-bot-panel[data-ending-style] {
+    transition-duration: 210ms;
+  }
+  .ios-bot-panel[data-swiping],
+  .ios-bot-shade[data-swiping] {
+    transition: none;
+  }
+}
+@media (height<510px) {
+  .ios-bot-nav {
+    padding-block: 0 4px;
+  }
+  .ios-bot .bot-composer-wrap {
+    padding-block: 2px;
+  }
+  .ios-bot .bot-hello {
+    transform: none;
+  }
+  .ios-bot-panel {
+    height: 100%;
+  }
+  .ios-bot-panel .bot-tool-scroll {
+    padding-top: 0;
+  }
+}

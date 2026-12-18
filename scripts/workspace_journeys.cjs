@@ -203,6 +203,8 @@ async function settingsJourney(p,mobile,project,api,electron,dir){
  assert.equal(await details.getByRole('status').count(),0);
  await button('全部继承').click();
  await nav.getByRole('button',{name:'设备',exact:true}).click();
+ await p.locator('.device-git-row[aria-busy=false]').getByText('Git',{exact:true}).waitFor();
+ if(process.platform==='darwin')await p.getByText('cua-driver',{exact:true}).waitFor();
  const worktrees=p.locator('.worktree-settings');
  const rootField=worktrees.locator('#worktree-root');
  const originalRoot=await rootField.inputValue();
@@ -392,6 +394,16 @@ async function settingsJourney(p,mobile,project,api,electron,dir){
  console.log('desktop Space drafts, device settings, SSH failure, account order, source remove/cancel and connection draft');
 }
 
+async function checkBoardIcons(page){
+ const buttons=page.locator('.board-context .board-icon-button:visible');
+ await buttons.first().waitFor();
+ const offCenter=await buttons.evaluateAll(rows=>rows.filter(button=>{
+   const box=button.getBoundingClientRect(),icon=button.querySelector('svg').getBoundingClientRect();
+   return Math.abs(box.x+box.width/2-icon.x-icon.width/2)>1||Math.abs(box.y+box.height/2-icon.y-icon.height/2)>1;
+ }).map(button=>button.getAttribute('aria-label')));
+ assert.deepEqual(offCenter,[],'board icons should stay centered inside their buttons');
+}
+
 async function checkMobileControls(page,action){
  const tabs=page.locator('.mobile-tabs');
  const [dock,control]=await Promise.all([tabs.boundingBox(),page.locator(action).boundingBox()]);
@@ -460,10 +472,11 @@ module.exports=async function journeys({win,phone,space,project,api,dir,electron
      await checkMobileControls(p,'.duo-goto-trigger');
      assert.equal(await tabs.locator('[aria-current=page]').getAttribute('aria-label'),'看板');
      await p.locator('.mobile-stages [data-stage=EXECUTING]').click();
-     const source=p.locator('[id="topic-'+sample.id+'"] .mobile-topic-project');
+     const source=p.locator('[id="topic-'+sample.id+'"] .topic-project');
      await source.waitFor();
      assert.ok((await source.innerText()).includes(other.icon));
-     await p.locator('.mobile-topic-project').filter({hasText:project.name}).first().waitFor();
+     await p.locator('.topic-project').filter({hasText:project.name}).first().waitFor();
+     await checkBoardIcons(p);
      await p.screenshot({path:path.join(dir,'mobile-kanban.png'),animations:'disabled',scale:'css'});
      await tabs.getByRole('button',{name:'项目',exact:true}).click();
      await icon.waitFor();
@@ -516,6 +529,7 @@ module.exports=async function journeys({win,phone,space,project,api,dir,electron
    if(!mobile)assert.ok(await card.evaluate(row=>row.getBoundingClientRect().top>=row.closest('.stage-cards').getBoundingClientRect().bottom));
    await search.press('Enter');
    await card.locator('.execution-title').waitFor();
+   await checkBoardIcons(p);
    if(!mobile)await p.waitForFunction(id=>{
      const row=document.getElementById('topic-'+id);
      const viewport=row.closest('.stage-cards').getBoundingClientRect();
@@ -769,7 +783,8 @@ module.exports=async function journeys({win,phone,space,project,api,dir,electron
    await composer.fill('multi');
    const buttonColors=el=>[getComputedStyle(el).color,getComputedStyle(el).backgroundColor];
    const sendColors=mobile?await session.locator('.chat-send').evaluate(buttonColors):null;
-   await session.locator('.chat-send').click();
+   // Use a tap so WebKit keeps the keyboard open while Send turns into Stop.
+   if(mobile)await session.locator('.chat-send').tap();else await session.locator('.chat-send').click();
    await session.locator('.session-request').first().waitFor();
    const primary=session.locator('.session-send-actions > button');
    const stop=session.locator('.session-send-actions > .chat-stop');
@@ -1081,6 +1096,11 @@ module.exports=async function journeys({win,phone,space,project,api,dir,electron
    await composer.fill('');
    const anchor=session.getByText('Reading marker 77',{exact:true});
    await anchor.evaluate(n=>n.scrollIntoView({block:'center'}));
+   await layout();
+   assert.ok(await anchor.evaluate(n=>{
+     const row=n.getBoundingClientRect(),area=n.closest('.session-scroll').getBoundingClientRect();
+     return row.top>=area.top&&row.bottom<=area.bottom;
+   }),'resizing the composer must not undo a scroll to an earlier message');
    const offset=()=>anchor.evaluate(n=>n.getBoundingClientRect().top-n.closest('.session-scroll').getBoundingClientRect().top);
    const before=await offset();
    seed(96,145);
@@ -1118,7 +1138,13 @@ module.exports=async function journeys({win,phone,space,project,api,dir,electron
    await thumb.locator('img').evaluate(img=>img.decode());
    await thumb.evaluate(el=>el.scrollIntoView({block:'center',behavior:'instant'}));
    await layout();
-   const chatState=()=>session.evaluate(el=>[el.dataset.expanded,el.dataset.toolsOpen,el.querySelector('.session-scroll').scrollTop]);
+   // Git metadata can finish loading above the transcript while the viewer is open.
+   // Its height changes scrollTop, but the visible image must stay in place.
+   const chatState=()=>thumb.evaluate(image=>{
+     const {expanded,toolsOpen}=image.closest('.session-page').dataset;
+     const {x,y}=image.getBoundingClientRect();
+     return {expanded,toolsOpen,x,y};
+   });
    const beforePreview=await chatState();
    await thumb.click();
    const viewer=p.locator('.session-picture');
@@ -1151,7 +1177,9 @@ module.exports=async function journeys({win,phone,space,project,api,dir,electron
    const create=p.locator('.topic-create-dialog');
    await p.waitForFunction(()=>{
      const rect=document.querySelector('.topic-create-dialog')?.getBoundingClientRect();
-     return rect&&Math.abs(rect.x+rect.width/2-innerWidth/2)<1&&Math.abs(rect.y+rect.height/2-innerHeight/2)<1;
+     // The iOS keyboard and its accessory bar reduce the visible workspace.
+     const area=document.querySelector('.workspace-app').getBoundingClientRect();
+     return rect&&Math.abs(rect.x+rect.width/2-innerWidth/2)<1&&Math.abs(rect.y+rect.height/2-area.top-area.height/2)<1;
    });
    const topicInput=create.locator('textarea');
    const projectSkill=path.join(dir,'project','.agents','skills','cala-prepare');

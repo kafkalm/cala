@@ -1,7 +1,7 @@
 const {test}=require('node:test');
 const assert=require('node:assert/strict');
 const {buildSync}=require('esbuild');
-const code=buildSync({entryPoints:[require('node:path').join(__dirname,'../src/features/topics/raceBoard.ts')],bundle:true,platform:'node',format:'cjs',write:false}).outputFiles[0].text;
+const code=buildSync({entryPoints:[require('node:path').join(__dirname,'../src/shared/topics/raceBoard.ts')],bundle:true,platform:'node',format:'cjs',write:false}).outputFiles[0].text;
 const loaded={exports:{}};
 new Function('module','exports',code)(loaded,loaded.exports);
 const {raceBoard,sessionTree,orderSessions,nodeKey,complete,raceAttention,raceStatus,rosterLayout}=loaded.exports;

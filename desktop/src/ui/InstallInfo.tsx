@@ -1,6 +1,7 @@
+import type {WorkspaceApi} from '../api/workspace';
 import {uiText} from '../i18n';
 import React,{useEffect,useState} from 'react';
-import type {WorkspaceApi} from '../features/topics/AgentPicker';
+
 import {Popover} from '@base-ui/react/popover';
 import {Check,ExternalLink,Info,LoaderCircle} from 'lucide-react';
 
@@ -97,7 +98,7 @@ export function useVersions(api:WorkspaceApi,hostId:string,agent:AgentInstallati
 export function InstallProgress({stage}:{stage?:string;}) {
   return <span className="install-progress" role="status">
     {stage==='installing'?uiText('installing'):uiText('updating')}
-    <LoaderCircle size={14} className="setup-spin" aria-hidden="true"/>
+    <LoaderCircle size={14} className="progress-spin" aria-hidden="true"/>
   </span>;
 }
 

@@ -1,0 +1,345 @@
+mod agent;
+mod attention;
+pub(super) use attention::public_question;
+mod capabilities;
+mod client;
+pub(crate) use client::Frontend;
+mod memory;
+mod operations;
+mod review;
+pub(super) use operations::BotTurn;
+mod express;
+mod history;
+mod jobs;
+mod wait;
+pub(super) use jobs::changed as job_changed;
+mod files;
+pub(crate) mod schedules;
+mod surface;
+use super::{ApiResult, App};
+use anyhow::{bail, ensure, Context, Result};
+use axum::{
+    extract::{Query, State},
+    http::{HeaderMap, Method},
+    routing::{get, post},
+    Json, Router,
+};
+use rusqlite::{params, Connection, OptionalExtension};
+use serde_json::{json, Value};
+use std::sync::Arc;
+use uuid::Uuid;
+
+pub(super) fn routes() -> Router<Arc<App>> {
+    Router::new()
+        .route("/v1/bot/send", post(send))
+        .route("/v1/bot/jobs", get(jobs::list))
+        .route("/v1/bot/jobs/{id}/wait", get(wait::wait))
+        .route("/v1/bot/updates", get(jobs::updates))
+        .route("/v1/bot/jobs/{id}/stop", post(jobs::stop))
+        .route("/v1/bot/jobs/{id}/forward", post(jobs::forward))
+        .route("/v1/bot/delegate", post(jobs::delegate))
+        .route("/v1/bot/progress", post(jobs::progress))
+        .route("/v1/bot/files", get(files::list).post(files::deliver))
+        .route("/v1/bot/files/{id}", get(files::open))
+        .route(
+            "/v1/bot/schedules",
+            get(schedules::list).post(schedules::save),
+        )
+        .route("/v1/bot/schedules/next", get(schedules::preview))
+        .route(
+            "/v1/bot/schedules/{id}",
+            get(schedules::get).delete(schedules::remove),
+        )
+        .route("/v1/bot/schedules/{id}/run", post(schedules::run_now))
+        .route("/v1/bot/schedules/{id}/runs", get(schedules::runs))
+        .route("/v1/bot/attention", get(attention::list))
+        .route("/v1/bot/capabilities", get(capabilities::list))
+        .route("/v1/bot/operations", get(operations::list))
+        .route("/v1/bot/memory", get(memory::list).put(memory::put))
+        .route(
+            "/v1/bot/memory/{revision}",
+            axum::routing::delete(memory::forget),
+        )
+        .route("/v1/bot/client-actions", get(client::pending))
+        .route("/v1/bot/client-actions/{id}", post(client::complete))
+        .route("/v1/bot/actions", post(action))
+        .route(
+            "/v1/bot/watches",
+            post(history::watch).get(history::watches),
+        )
+        .route("/v1/workspace/activity", get(history::list))
+}
+
+// The only credential exported to the external process is scoped to one live turn.
+pub(super) fn authorized(app: &App, token: &str, method: &Method, path: &str) -> Option<BotTurn> {
+    operations::authorize(&app.db.0.lock().unwrap(), token, method, path)
+}
+
+fn uuid() -> String {
+    Uuid::new_v4().to_string()
+}
+fn request_id(headers: &HeaderMap, body: &Value) -> Result<String> {
+    let id = body["id"]
+        .as_str()
+        .or_else(|| headers.get("idempotency-key")?.to_str().ok());
+    Ok(id
+        .map(Uuid::parse_str)
+        .transpose()?
+        .unwrap_or_else(Uuid::new_v4)
+        .to_string())
+}
+
+fn receipt(db: &Connection, id: &str) -> Result<Value> {
+    let (pending, answer, kind, flow): (bool, Option<String>, String, Option<String>) = db
+        .query_row(
+            "SELECT pending,answer,kind,flow FROM bot_items WHERE id=?",
+            [id],
+            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)),
+        )?;
+    let answer: Option<Value> = answer.as_deref().map(serde_json::from_str).transpose()?;
+    let status = if pending {
+        "pending"
+    } else if answer.is_some() {
+        "answered"
+    } else if kind == "ask" {
+        "cancelled"
+    } else {
+        "shown"
+    };
+    Ok(
+        json!({"surfaceId":id,"questionId":if kind=="ask"{Some(id)}else{None},"status":status,"answer":answer,"flow":flow}),
+    )
+}
+
+fn answer(app: &Arc<App>, body: &Value) -> Result<Value> {
+    let a = &body["action"];
+    let id = a["surfaceId"].as_str().context("Missing surfaceId")?;
+    ensure!(
+        body["version"] == "1.0"
+            && a["sourceComponentId"] == "ask"
+            && a["context"]["questionId"] == id,
+        "Invalid answer binding"
+    );
+    let mut db = app.db.0.lock().unwrap();
+    let tx = db.transaction()?;
+    let (flow, pending, data): (Option<String>, bool, String) = tx.query_row(
+        "SELECT flow,pending,data FROM bot_items WHERE id=? AND kind='ask'",
+        [id],
+        |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+    )?;
+    if !pending {
+        return receipt(&tx, id);
+    }
+    let cancel = a["name"] == "cancel";
+    let mut resume = None;
+    if cancel {
+        tx.execute("UPDATE bot_items SET pending=0 WHERE id=?", [id])?;
+    } else {
+        ensure!(a["name"] == "answer", "Unknown action");
+        let surface: Value = serde_json::from_str(&data)?;
+        let form = &surface["createSurface"]["dataModel"]["question"]["interaction"];
+        let context = &a["context"];
+        let reply = if let Some(reply) = context.get("reply") {
+            reply.clone()
+        } else {
+            json!({"kind":"question","answers":[{"question_id":form["questions"][0]["id"],"option_ids":context["selected"]}]})
+        };
+        let labels = crate::agents::interaction::validate_answers(form, &reply)?
+            .concat()
+            .join(" · ");
+        tx.execute(
+            "UPDATE bot_items SET answer=?,pending=0,decision=1,text=text||' → '||? WHERE id=?",
+            params![reply.to_string(), labels, id],
+        )?;
+    }
+    if let Some(flow) = flow {
+        if cancel {
+            jobs::discard(&tx, &flow)?;
+            tx.execute("UPDATE bot_flows SET state='stopped' WHERE id=?", [flow])?;
+        } else {
+            if tx.query_row("SELECT signature IS NOT NULL AND json_extract(answer,'$.answers[0].option_ids[0]')='decline' FROM bot_items WHERE id=?",[id],|r|r.get::<_,bool>(0))? {
+                jobs::discard(&tx,&flow)?;
+                tx.execute("UPDATE bot_flows SET state='idle' WHERE id=?",[flow])?;
+                let result=receipt(&tx,id)?;
+                tx.commit()?;
+                jobs::changed(app);
+                return Ok(result)
+            }
+            // A reply can come from a different device or a headless caller.
+            // Never inherit the window which originally asked this question.
+            client::validate_context(&body["client"])?;
+            tx.execute(
+                "UPDATE bot_flows SET state='running',settings=json_set(settings,'$.client',json(?)) WHERE id=?",
+                params![body["client"].to_string(), flow],
+            )?;
+            resume = Some(flow);
+        }
+    }
+    let result = receipt(&tx, id)?;
+    tx.commit()?;
+    jobs::changed(app);
+    if let Some(flow) = resume {
+        agent::start(app.clone(), flow);
+    }
+    Ok(result)
+}
+
+async fn action(State(app): State<Arc<App>>, Json(body): Json<Value>) -> ApiResult {
+    Ok(Json(answer(&app, &body)?))
+}
+
+fn agent_settings(tx: &Connection, b: &Value) -> Result<Value> {
+    let agent = b["agent"].as_str().unwrap_or("codex");
+    let mut settings = json!({"agent":agent,"provider_id":b["provider_id"],"model":b["model"],"reasoning_effort":b["reasoning_effort"],"space":b["space"],"project":b["project"],"reference":b["reference"]});
+    if b["provider_id"].is_null() {
+        if let Some((provider, model, effort)) = tx
+            .query_row(
+                "SELECT provider_id,model,reasoning_effort FROM agent_defaults WHERE agent=?",
+                [agent],
+                |r| {
+                    Ok((
+                        r.get::<_, String>(0)?,
+                        r.get::<_, Option<String>>(1)?,
+                        r.get::<_, Option<String>>(2)?,
+                    ))
+                },
+            )
+            .optional()?
+        {
+            settings["provider_id"] = provider.into();
+            if settings["model"].is_null() {
+                settings["model"] = model.into();
+            }
+            if settings["reasoning_effort"].is_null() {
+                settings["reasoning_effort"] = effort.into();
+            }
+        }
+    }
+    crate::agents::AgentKind::parse(agent)?;
+    Ok(settings)
+}
+
+fn enqueue(app: &Arc<App>, headers: &HeaderMap, b: &Value) -> Result<Value> {
+    let signature = b.to_string();
+    let text = b["text"].as_str().context("Missing message")?.trim();
+    super::required(text)?;
+    let id = request_id(headers, b)?;
+    let mut db = app.db.0.lock().unwrap();
+    let tx = db.transaction()?;
+    if let Some((flow, old)) = tx
+        .query_row(
+            "SELECT flow,signature FROM bot_items WHERE id=? AND kind='user'",
+            [&id],
+            |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)),
+        )
+        .optional()?
+    {
+        ensure!(old == signature, "Operation ID already used");
+        return Ok(json!({"flow":flow,"id":id}));
+    }
+    client::validate_context(&b["client"])?;
+    let retry = b["retryOf"].as_i64();
+    ensure!(
+        retry.is_none() || b["flow"].is_string(),
+        "A retry needs its original job"
+    );
+    let flow = if let Some(flow) = b["flow"].as_str() {
+        let state: String =
+            tx.query_row("SELECT state FROM bot_flows WHERE id=?", [flow], |r| {
+                r.get(0)
+            })?;
+        if let Some(seq) = retry {
+            let latest: i64 =
+                tx.query_row("SELECT max(seq) FROM bot_items WHERE flow=?", [flow], |r| {
+                    r.get(0)
+                })?;
+            ensure!(
+                latest == seq && matches!(state.as_str(), "interrupted" | "error"),
+                "This job has already moved on"
+            );
+        }
+        if state == "running" {
+            tx.execute("INSERT INTO bot_items(id,flow,kind,text,signature,data) VALUES(?,?,'user',?,?,json_object('dispatch','queued'))",params![id,flow,text,signature])?;
+            tx.commit()?;
+            jobs::changed(app);
+            return Ok(json!({"flow":flow,"id":id}));
+        }
+        ensure!(
+            matches!(state.as_str(), "idle" | "error" | "interrupted" | "stopped"),
+            "Answer the pending question first"
+        );
+        tx.execute(
+            "UPDATE bot_flows SET state='running',progress=NULL WHERE id=?",
+            [flow],
+        )?;
+        flow.to_owned()
+    } else {
+        let settings = agent_settings(&tx, b)?;
+        tx.execute(
+            "INSERT INTO bot_flows(id,settings,state) VALUES(?,?,'running')",
+            params![id, settings.to_string()],
+        )?;
+        id.clone()
+    };
+    // A retry keeps the original targets and committed work, even if the
+    // user is now looking at another project. New requests start a fresh scope.
+    let mut context = json!({});
+    if retry.is_some() {
+        context["retryFrom"] = tx
+            .query_row(
+                "SELECT coalesce(json_extract(settings,'$.since'),0) FROM bot_flows WHERE id=?",
+                [&flow],
+                |r| r.get::<_, i64>(0),
+            )?
+            .into();
+    } else {
+        let since: i64 = tx.query_row(
+            "SELECT coalesce(max(rowid),0) FROM bot_operations WHERE flow=?",
+            [&flow],
+            |r| r.get(0),
+        )?;
+        context = json!({"host":b["host"],"zone":b["zone"],"since":since,"retryFrom":null});
+        for key in ["space", "project", "reference"] {
+            if let Some(value) = b.get(key) {
+                context[key] = value.clone()
+            }
+        }
+        if b.get("space").is_some() && b.get("project").is_none() {
+            context["project"] = Value::Null;
+        }
+    }
+    tx.execute("UPDATE bot_flows SET settings=json_set(json_patch(settings,?),'$.client',json(?)) WHERE id=?", params![context.to_string(),b["client"].to_string(),flow])?;
+    let reference = b["reference"]
+        .as_str()
+        .map(|key| {
+            tx.query_row("SELECT text FROM bot_items WHERE id=?", [key], |r| {
+                r.get::<_, String>(0)
+            })
+        })
+        .transpose()?;
+    let meta = json!({"reference":b["reference"],"name":reference,"voice":b["voice"]==true,"retryOf":retry});
+    tx.execute("INSERT INTO bot_items(id,flow,kind,text,signature,data,project)
+        SELECT ?,?,'user',?,?,?,CASE WHEN coalesce(json_extract(settings,'$.host'),'')='' THEN json_extract(settings,'$.project') END FROM bot_flows WHERE id=?",
+        params![id,flow,text,signature,meta.to_string(),flow])?;
+    tx.commit()?;
+    agent::start(app.clone(), flow.clone());
+    jobs::changed(app);
+    Ok(json!({"flow":flow,"id":id}))
+}
+
+async fn send(
+    State(app): State<Arc<App>>,
+    headers: HeaderMap,
+    Json(body): Json<Value>,
+) -> ApiResult {
+    Ok(Json(enqueue(&app, &headers, &body)?))
+}
+
+// A decision links to the first actual topic created in its continuation.
+pub(super) fn link_decision(app: &App, flow: &str, topic: &str) {
+    if let Err(e)=app.db.0.lock().unwrap().execute("UPDATE bot_items SET topic=?1,project=(SELECT project_id FROM topics WHERE id=?1),task=(SELECT entry_task_id FROM topics WHERE id=?1)
+        WHERE seq=(SELECT max(seq) FROM bot_items WHERE flow=?2 AND kind IN ('ask','user'))
+        AND decision AND topic IS NULL",rusqlite::params![topic,flow]){
+        eprintln!("Cala Bot history: {e}");
+    }
+}

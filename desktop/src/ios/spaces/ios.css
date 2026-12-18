@@ -1,0 +1,183 @@
+/* Values of --ios-* come from the current UIKit palette in Cala/App.swift. */
+:root .workspace-app.ios-app[data-theme] {
+  --canvas:var(--ios-background);
+  --pane:var(--ios-card);
+  --control-surface:var(--ios-card);
+  --nav-hover:var(--ios-fill);
+  --card:var(--ios-card);
+  --board-bed:var(--canvas);
+  --glass-panel:var(--card);
+  --text-main:var(--ios-label);
+  --wordmark:var(--text-main);
+  --status-purple:var(--ios-blue);
+  --text-secondary:color-mix(in srgb,var(--ios-secondary) 62%,var(--text-main));
+  --text-muted:color-mix(in srgb,var(--ios-tertiary) 48%,var(--text-main));
+  --text-danger:color-mix(in srgb,var(--ios-red) 64%,var(--text-main));
+  --seam:var(--ios-separator);
+  --edge:var(--ios-separator);
+  --glass-tint:var(--ios-fill);
+  --inset-shadow:var(--ios-fill);
+  --selected:var(--ios-fill);
+  --action-fill:var(--ios-blue);
+  --action-focus:var(--ios-blue);
+  --action-ink:white;
+  --status-cyan:var(--ios-blue);
+  --status-amber:color-mix(in srgb,var(--ios-orange) 54%,var(--text-main));
+  --status-amber-soft:color-mix(in srgb,var(--ios-orange) 12%,var(--card));
+  --status-green:color-mix(in srgb,var(--ios-green) 52%,var(--text-main));
+  --accent-tint:color-mix(in srgb,var(--action-fill) 12%,var(--card));
+  --accent-ink:color-mix(in srgb,var(--action-fill) 62%,var(--text-main));
+  --mobile-glass:var(--card);
+  --mobile-depth:none;
+  --mobile-rim:light-dark(#ffffffc0,#ffffff1c);
+  --mobile-sheen:light-dark(#ffffff80,#ffffff10);
+  --nav-active:var(--ios-fill);
+  --nav-edge:light-dark(#00000012,#ffffff17);
+  --frame-shadow:light-dark(#00000026,#00000070);
+  --qt-glass-bg:var(--card);
+  --qt-glass-cluster:var(--ios-surface);
+  --qt-glass-elevated:var(--card);
+  background:var(--canvas);
+  color:var(--text-main);
+  &[data-theme=light] {color-scheme:light}
+  &[data-theme=dark] {color-scheme:dark}
+  /* A clear center lets the list show through. Reflections stay at the curved edges. */
+  --nav-tint:color-mix(in srgb,var(--card) 28%,transparent);
+  --nav-shine:light-dark(#ffffffdb,#ffffff40);
+  --nav-filter:blur(12px) saturate(165%);
+  --nav-fade:linear-gradient(black calc(100% - 64px),#0009 calc(100% - 36px),transparent);
+  --nav-surface:
+    linear-gradient(165deg,var(--nav-shine),transparent 36%),
+    linear-gradient(350deg,light-dark(#ffffffa6,#ffffff14),transparent 42%),
+    linear-gradient(180deg,transparent 40%,light-dark(#00000008,#ffffff08));
+  --nav-depth:
+    inset 0 1px 1px light-dark(white,#ffffff59),inset 0 -1px 1px var(--nav-shine),
+    inset 1px 0 2px var(--mobile-rim),inset -1px 0 2px var(--mobile-rim),
+    inset 0 -3px 7px light-dark(#0000000c,#00000038),
+    0 0 0 .5px var(--nav-edge),0 3px 6px -3px var(--nav-edge),0 9px 22px -8px var(--frame-shadow);
+  --mobile-popover:color-mix(in srgb,var(--card) 76%,transparent);
+  .cala-mobile-header .choice-picker[data-trigger-style] .agent-picker-trigger::before {
+    background:var(--nav-surface),var(--nav-tint);
+    backdrop-filter:var(--nav-filter);box-shadow:var(--nav-depth);
+  }
+  .mobile-tabs::before {box-shadow:inset 0 1px 1px var(--mobile-rim),0 1px 2px var(--nav-edge)}
+  @supports not ((backdrop-filter:blur(1px)) or (-webkit-backdrop-filter:blur(1px))) {
+    --nav-tint:var(--card);--mobile-popover:var(--card);
+  }
+  @media (prefers-reduced-transparency:reduce), (prefers-contrast:more) {
+    --nav-filter:none;
+    --nav-surface:none;
+    --nav-depth:0 0 0 1px var(--seam);
+    --nav-tint:var(--card);
+    --nav-shine:transparent;
+    --mobile-popover:var(--card);
+  }
+  @media (prefers-contrast:more) {
+    --accent-ink:var(--text-main);
+    --status-amber:var(--text-main);
+    --status-green:var(--text-main);
+    --text-danger:var(--text-main);
+  }
+  .workspace-layout,.workspace-body,.stage-column {
+    background:var(--canvas);box-shadow:none;border-color:transparent;
+  }
+  .stage-column[data-stage] .content-card.execution-card,
+  .mobile-card,.settings-list,.settings-theme,.token-panel,.connection-panel,.project-editor.topic-create-dialog {
+    background:var(--card);border-color:transparent;box-shadow:none;
+  }
+  .settings-navigation {background:transparent}
+  .topic-switch[aria-checked=true] {background:var(--ios-green)}
+  /* Use one accent per decision. A pending request takes priority over the composer. */
+  :is(.settings-primary,.chat-run,.chat-send,.markdown-review-primary,.radar-primary) {
+    color:var(--accent-ink);background:var(--accent-tint);
+    border-radius:999px;border-color:transparent;box-shadow:none;
+  }
+  .session-compose {
+    --compose-input:var(--selected);--compose-line:var(--seam);--compose-ring:var(--text-secondary);
+    background:var(--card);border-color:var(--nav-edge);box-shadow:none;
+    textarea:focus-visible {outline:none;box-shadow:none}
+    button:focus-visible {outline:2px solid var(--text-secondary);outline-offset:-2px;box-shadow:none}
+    .session-attach,.voice-input > .chat-stop {background:transparent;color:var(--text-main);border:0;box-shadow:none}
+    .session-send-actions > .chat-stop {background-color:var(--selected);box-shadow:none}
+    :is(.session-attach,.combined-agent-trigger,.voice-input > .chat-stop,.session-context-meter):is(:active,[aria-expanded=true]) {
+      background:var(--selected);border-color:transparent;box-shadow:none;
+    }
+    .session-attach:disabled,.voice-input > .chat-stop:disabled {color:var(--text-secondary)}
+  }
+  .session-page:has(.session-request) {
+    --qt-accent-ring:color-mix(in srgb,var(--text-main) 20%,transparent);
+  }
+  .session-page:has(.session-request) .chat-send:is(:enabled,[aria-busy=true]) {
+    background-color:color-mix(in srgb,var(--text-main) 16%,var(--card));color:var(--text-main);
+  }
+  .chat-send:disabled:not([aria-busy=true]) > .lucide-arrow-up {opacity:.58}
+  .session-send-actions > .chat-stop:enabled,.voice-input > .chat-stop[aria-pressed=true] {color:var(--text-danger)}
+  .session-status[data-status=running] {color:var(--accent-ink);background:var(--accent-tint)}
+  .session-status[data-status=completed] {color:var(--status-green);background:color-mix(in srgb,var(--ios-green) 12%,var(--card))}
+  .session-status[data-status=failed] {color:var(--text-danger);background:color-mix(in srgb,var(--ios-red) 12%,var(--card))}
+  .session-status:is([data-status=needs_input],[data-status=waiting_for_approval],[data-status=interrupted]),
+  .session-request .chat-review-actions button:is([data-decision=accept],[type=submit]) {
+    color:var(--status-amber);background:var(--status-amber-soft);
+  }
+  .session-request {
+    --action-focus:var(--status-amber);
+    --qt-accent-ring:transparent;
+    border-color:color-mix(in srgb,var(--ios-orange) 32%,var(--card));
+    box-shadow:none;
+    &::before {content:none}
+    &:focus:not(:focus-visible) {outline:none}
+    input {accent-color:var(--status-amber);caret-color:var(--status-amber)}
+    &:focus-visible,:is(input,button):focus-visible {outline:2px solid var(--action-focus);outline-offset:1px}
+    input:focus-visible {border-color:transparent}
+    .chat-review-actions {
+      padding:12px 0 0;gap:10px;border-top-color:var(--nav-edge);
+      display:grid;grid-template-columns:repeat(2,minmax(0,1fr));
+      button:last-child:nth-child(odd) {grid-column:1/-1}
+      &:has(button[value^="decision:"],button[value^="suggestion:"]) {grid-template-columns:minmax(0,1fr)}
+    }
+    .chat-review-actions button {
+      position:relative;min-width:44px;min-height:44px;white-space:normal;overflow-wrap:anywhere;
+      color:var(--text-main);background:transparent;border:1px solid var(--nav-edge);box-shadow:none;
+      padding:9px 10px;font-size:.875rem;line-height:1.25;font-weight:550;
+      &:is([data-decision=accept],[type=submit]) {font-weight:650;border-color:transparent}
+      &:is([data-decision=decline],[data-decision=reject_always],[data-decision=deny]) {--action-focus:var(--text-danger)}
+      &:is([data-decision=decline],[data-decision=reject_always],[data-decision=deny]):enabled {color:var(--text-danger);border-color:color-mix(in srgb,var(--text-danger) 24%,transparent)}
+      &:enabled:hover:not(:active) {transform:none}
+      &[aria-busy=true]:disabled {
+        opacity:1;color:var(--action-focus);
+        span {opacity:0}
+        .status-spin {position:absolute;color:inherit}
+      }
+    }
+  }
+  :is(.session-request .chat-review-actions button,.chat-send,.chat-run,.markdown-review-primary,.settings-primary,.radar-primary):disabled:not([aria-busy=true]) {
+    background-color:var(--selected);color:var(--text-secondary);box-shadow:none;
+  }
+  :is(.session-request .chat-review-actions button,.chat-send,.chat-run,.markdown-review-primary,.settings-primary,.radar-primary):enabled:active {
+    background-color:color-mix(in srgb,currentColor 17%,var(--card));
+  }
+  .session-compose .session-send-actions > :is(.chat-send,.chat-stop) {
+    border:4px solid transparent;background-clip:padding-box;
+  }
+  .execution-task[data-state=attention] .execution-attention {
+    color:var(--status-amber);background:var(--status-amber-soft);
+    box-shadow:inset 2px 0 var(--ios-orange);border-color:transparent;
+    &::before,&::after {content:none}
+    &>svg:first-of-type {color:var(--ios-orange)}
+  }
+  .mobile-stages {background:var(--ios-fill);box-shadow:none;border-color:transparent}
+  .mobile-stages::before {
+    background:light-dark(var(--card),var(--ios-surface));
+    box-shadow:0 1px 4px var(--frame-shadow);
+  }
+  .connection-retry {background:var(--action-fill)}
+  .connection-symbol {color:var(--action-fill);background:var(--accent-tint)}
+  .connection-panel p {color:var(--text-secondary)}
+  .token-page {
+    --token-0:var(--ios-fill);
+    --token-1:color-mix(in srgb,var(--ios-blue) 24%,var(--card));
+    --token-2:color-mix(in srgb,var(--ios-blue) 48%,var(--card));
+    --token-3:color-mix(in srgb,var(--ios-blue) 72%,var(--card));
+    --token-4:var(--ios-blue);
+  }
+}

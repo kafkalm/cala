@@ -77,32 +77,50 @@ async function api(route,body,method=body?'POST':'GET'){const r=await fetch(base
  await page.locator('.sidebar-user-settings').click();
  await page.locator('.settings-navigation').getByRole('button',{name:'设备',exact:true}).click();
  await page.getByRole('button',{name:'邀请新设备',exact:true}).waitFor();
+ await page.locator('.device-git-row[aria-busy=false]').getByText('Git',{exact:true}).waitFor();
+ assert.equal(await page.getByText('cua-driver',{exact:true}).count(),0);
  assert.equal(await page.getByRole('button',{name:'添加设备',exact:true}).count(),0);
  await page.locator('.settings-back').click();
+ // /app owns the desktop workspace even below the old layout breakpoints.
+ await page.setViewportSize({width:640,height:800});
+ await page.locator('.space-workspace.desktop-app #project-nav').waitFor();
+ assert.deepEqual(await page.locator('head style[data-ui]').evaluateAll(rows=>rows.map(row=>row.dataset.ui)),['desktop']);
+ assert.equal(await page.locator('.stage-column:visible').count(),3);
+ assert.equal(await page.locator('.cala-mobile-dock').count(),0);
+ await page.setViewportSize({width:1180,height:860});
  const phone=await browser.newPage(devices['iPhone 13']);
  const previousDevices=new Set((await api('/v1/devices')).devices.map(d=>d.id));
  const phoneInvite=await api('/v1/pairing/invites',{local_url:base});
+ // The entry point also wins over the user agent and touch capabilities.
  await phone.goto(base+'/app');
+ await phone.locator('.pairing-screen.desktop-app').waitFor();
+ assert.equal((await page.request.get(base + '/mobile')).status(), 404);
+ await require('./fixtures/ios.cjs').openIOS(phone, base);
  await phone.locator('.intro-connect').tap();
  const pairInput=phone.locator('form input');
  await phone.locator('.pair-sheet').evaluate(el=>Promise.all(el.getAnimations().map(a=>a.finished)));
  const pairBox=await pairInput.boundingBox();
- await pairInput.fill(invitation.qr_payload.code); // Already consumed by the desktop browser.
+ await pairInput.fill(JSON.stringify(invitation.qr_payload)); // Already consumed by the desktop browser.
  await phone.locator('form [role=alert]').waitFor();
  assert.equal(await pairInput.inputValue(),'');
  await phone.locator('.pair-invitation').waitFor();
  assert.deepEqual(await pairInput.boundingBox(),pairBox);
- await pairInput.fill(phoneInvite.qr_payload.code);
+ await pairInput.fill(JSON.stringify(phoneInvite.qr_payload));
  assert.equal(await phone.locator('form [role=alert]').count(),0);
  await phone.locator('.mobile-intro').waitFor({state:'detached'});
  await phone.locator('.space-workspace').waitFor();
  assert.equal(await phone.locator('.setup-page').count(),0);
  assert.equal(await phone.evaluate(()=>localStorage.getItem('cala.setup.complete')),null);
  await phone.evaluate(()=>localStorage.setItem('cala.workspace.locale','zh-CN'));
- await phone.goto(base+'/app#setup');
+ await phone.evaluate(() => { location.hash = 'setup'; });
  await phone.reload();
  await phone.locator('.space-workspace').waitFor();
  assert.equal(await phone.locator('.setup-page').count(),0);
+ await phone.setViewportSize({width:1180,height:860});
+ await phone.locator('.space-workspace.ios-app .cala-mobile-dock').waitFor();
+ assert.deepEqual(await phone.locator('head style[data-ui]').evaluateAll(rows=>rows.map(row=>row.dataset.ui)),['ios']);
+ assert.equal(await phone.locator('#project-nav').count(),0);
+ await phone.setViewportSize(devices['iPhone 13'].viewport);
 
  // The POST returns a complete Space. Losing a second read must not strand the user in Personal.
  await page.bringToFront();
@@ -237,7 +255,7 @@ async function api(route,body,method=body?'POST':'GET'){const r=await fetch(base
  await api('/v1/devices/'+phoneGrant.id,undefined,'DELETE');
  await phone.reload();
  await phone.locator('.intro-connect').waitFor();
- assert.equal(await phone.evaluate(()=>sessionStorage.getItem('cala.mobile.deviceToken')),null);
+ assert.equal(await phone.evaluate(()=>sessionStorage.getItem('ios.test.pair')),null);
  await phone.close();
  // A delayed, interrupted creation keeps its draft and cannot steal navigation.
  await page.locator('[data-project-nav="'+project.id+'"]:visible').first().click();

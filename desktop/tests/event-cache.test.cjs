@@ -1,6 +1,6 @@
 const {test}=require('node:test');const assert=require('node:assert/strict');
 const esbuild=require('esbuild');
-function cache(){const code=esbuild.buildSync({entryPoints:[require('node:path').join(__dirname,'../src/features/session/eventCache.ts')],bundle:true,platform:'node',format:'cjs',write:false}).outputFiles[0].text;const m={exports:{}};new Function('module','exports',code)(m,m.exports);return m.exports}
+function cache(){const code=esbuild.buildSync({entryPoints:[require('node:path').join(__dirname,'../src/shared/session/eventCache.ts')],bundle:true,platform:'node',format:'cjs',write:false}).outputFiles[0].text;const m={exports:{}};new Function('module','exports',code)(m,m.exports);return m.exports}
 test('task switches reuse cursor and rich events, executor caches are isolated',async()=>{
  const {readTaskEvents}=cache(),calls=[];const rows=[{id:1,task_id:'a',kind:'file.opened',payload:{path:'report.pdf'}},{id:2,task_id:'b',kind:'browser.opened',payload:{url:'http://localhost:3000'}}];
  const api=async(_,args)=>{calls.push(args.after);return {events:rows.filter(e=>e.id>args.after),next_cursor:2}};

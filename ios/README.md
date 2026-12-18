@@ -1,6 +1,6 @@
 # Cala iOS
 
-原生 iOS 安装包，内含与 Electron/Web 共用的界面。Swift 管理 Scene 生命周期、主机连接和钥匙串；WKWebView 从包内加载 HTML，不打开 Safari，不依赖预览服务器。
+[iOS 页面](../desktop/src/ios/App.tsx)独立构建。Swift 管理应用生命周期、系统配色、主机连接和钥匙串。WKWebView 从包内加载 HTML，桌面端与 iOS 共用业务逻辑和通用组件。
 
 手机 Web 和 iOS 的入口、能力差异与桌面专属操作见[手机端功能表](../docs/mobile-features.md)。
 
@@ -12,15 +12,15 @@
 bash ios/Scripts/build-simulator.sh <simulator-udid>
 ```
 
-也可打开 `ios/Cala.xcodeproj`，选择 Cala scheme 和模拟器后 Run。构建会重建共享桌面/Web 界面并复制到 App，产物位于 `ios/build/Build/Products/Debug-iphonesimulator/Cala.app`。不要设置 `CODE_SIGNING_ALLOWED=NO`：模拟器钥匙串需要本地签名，无需 Apple 开发者账号。
+也可打开 `ios/Cala.xcodeproj`，选择 Cala scheme 和模拟器后 Run。构建脚本运行 `node build.mjs ios`，直接生成 `ios/Resources/index.html`。产物位于 `ios/build/Build/Products/Debug-iphonesimulator/Cala.app`。不要设置 `CODE_SIGNING_ALLOWED=NO`：模拟器钥匙串需要本地签名，无需 Apple 开发者账号。
 
-`project.yml` 是工程配置源；修改它后执行 `cd ios && xcodegen generate`。生成的 Xcode 工程一同保存；日常构建不要求安装 XcodeGen。
+`project.yml` 是工程配置源。修改后先在仓库根目录执行 `npm --prefix desktop run build:ios`，让 XcodeGen 能收集 `Resources/index.html`，再执行 `cd ios && xcodegen generate`。生成的 Xcode 工程一同保存。日常构建直接打开已有工程即可。
 
 ## 配对
 
 首次使用，在电脑的「设置 → 设备 → 配对码」生成 8 位码。在 iPhone [引导页](../docs/design/proposals/mobile-pairing/README.md) 点「连接电脑」，输入或长按粘贴，填满后自动连接。App 通过 [Cala Pair](../docs/remote-pairing.md) 解析短码，核对主机身份后向主机兑换凭据并存入钥匙串。后续打开直接进入工作区。
 
-手机需能直接访问主机的局域网或 HTTPS 地址。App 也接受原有的邀请 JSON 和手机链接。v2 邀请可使用其中的直连地址，原生端不处理 Relay 握手。旧手机链接只包含一个地址时无法在两条线路间切换。
+手机需能直接访问主机的局域网或 HTTPS 地址。配对输入框也接受粘贴原有的邀请 JSON 和手机链接。v2 邀请可使用其中的直连地址，原生端不处理 Relay 握手。旧手机链接只包含一个地址时无法在两条线路间切换。
 
 网络变化和返回前台时重新选择连接地址；失效凭据返回配对页。网络错误保留凭据，不自动重放可能已执行的写请求。外部链接由系统浏览器打开，原生桥接仅接受包内主页面消息。
 

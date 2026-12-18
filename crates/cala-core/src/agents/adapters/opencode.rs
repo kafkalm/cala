@@ -58,11 +58,19 @@ pub(super) const ADAPTER: Adapter = Adapter {
             } else {
                 json!({})
             };
-        config["permission"] = json!(if permission_mode == "full_access" {
-            "allow"
+        config["permission"] = if env
+            .iter()
+            .any(|(name, value)| name == "CALA_ROLE" && value == "bot")
+        {
+            json!({"*":"deny","bash":{"*":"deny","cala":"allow","cala *":"allow"}})
+        } else if permission_mode == "full_access" {
+            json!("allow")
         } else {
-            "ask"
-        });
+            json!("ask")
+        };
+        if ctx.servers.contains_key("cala_ui") {
+            config["permission"]["cala_ui_*"] = json!("allow");
+        }
         env.push(("OPENCODE_CONFIG_CONTENT".into(), config.to_string()));
         Ok(vec!["acp".into()])
     },

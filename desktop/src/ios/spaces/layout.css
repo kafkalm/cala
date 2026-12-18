@@ -1,0 +1,30 @@
+:where(.ios-app) {
+  @media (max-width:44rem) {
+    .workspace-body > main:not(.board-viewport,.cala-mobile-list) {padding:.8rem}
+    main input,form input,form label {min-width:0}
+    main .grid > *,main .flex > input {min-width:0}
+    form > .flex {flex-wrap:wrap;gap:.5rem}
+    .workspace-body main button {min-height:2.25rem}
+  }
+}
+.ios-app .project-sheet footer button:first-of-type:where(:not(.settings-primary)) {border:1px solid var(--seam);background:var(--card)}
+@media(max-width:540px){:where(.ios-app){.topic-create-fields{padding:20px 20px 0}.topic-destination{gap:12px}.agent-provider-tabs button span{display:none}}}
+@media(max-width:700px){.ios-app .stage-heading{margin-bottom:12px}}
+.mobile-request-action {
+  transition:
+    transform 200ms var(--qt-spring),
+    box-shadow 220ms var(--qt-ease),
+    background-color 220ms var(--qt-ease);
+}
+
+.mobile-request-action:active {
+  transform: scale(0.985);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .mobile-request,
+.mobile-request-kind svg {
+    animation: none !important;
+    transition: none !important;
+  }
+}

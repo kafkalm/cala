@@ -245,19 +245,44 @@ pub(super) struct Respond {
 pub(super) async fn respond(
     State(app): State<Arc<App>>,
     Path((id, request)): Path<(String, String)>,
+    bot: Option<axum::Extension<bot::BotTurn>>,
+    operation: Option<axum::Extension<super::receipts::OperationId>>,
     Json(body): Json<Respond>,
 ) -> ApiResult {
-    Ok(Json(
-        command(
-            &app,
-            &id,
-            Action::Respond {
-                request,
-                response: body.response,
-            },
-        )
-        .await?,
-    ))
+    if bot.is_some() {
+        let pending = app.db.tasks().requests(&id)?;
+        let public = pending.iter().any(|r| {
+            r["id"] == request
+                && r["status"] == "pending"
+                && bot::public_question(&r["interaction"])
+        });
+        if !public || body.response["kind"] != "question" {
+            return Err(ApiError(
+                StatusCode::FORBIDDEN,
+                "Only pending public questions can be delegated".into(),
+            ));
+        }
+    }
+    let result = command(
+        &app,
+        &id,
+        Action::Respond {
+            request: request.clone(),
+            response: body.response,
+        },
+    )
+    .await?;
+    if let (Some(turn), Some(op)) = (bot, operation) {
+        // A delegated reply is evidence of what the Bot did, not a new user preference.
+        if let Err(e) = app.db.0.lock().unwrap().execute(
+            "UPDATE bot_items SET data=json_set(data,'$.actor','bot','$.operation',?,'$.flow',?)
+             WHERE task=? AND kind='request.answered' AND json_extract(data,'$.id')=?",
+            rusqlite::params![op.0 .0, turn.flow, id, request],
+        ) {
+            eprintln!("Delegated answer attribution: {e}");
+        }
+    }
+    Ok(Json(result))
 }
 
 #[derive(Deserialize)]

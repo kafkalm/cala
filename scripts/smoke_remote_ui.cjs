@@ -11,7 +11,7 @@ async function desktop(base,name,setup=true){
  await app.evaluate(({BrowserWindow})=>BrowserWindow.getAllWindows()[0].setSize(1440,960));
  const p=await app.firstWindow();await p.waitForLoadState('domcontentloaded');await p.evaluate(()=>localStorage.setItem('cala.workspace.locale','zh-CN'));await p.reload();p.setDefaultTimeout(10000);return p;
 }
-async function start(name,port){const base='http://127.0.0.1:'+port;const child=spawn(path.join(root,'target/debug/cala-core'),[],{cwd:root,env:{...process.env,CALA_LISTEN:'127.0.0.1:'+port,CALA_DATA_DIR:path.join(dir,name),CALA_TOKEN:token,CALA_PAIR_URL:process.env.CALA_PAIR_URL||'https://cala.now',CALA_DEVICE_NAME:name,CALA_MOBILE_HTML:path.join(root,'docs/design/workspace/preview.html')},stdio:['ignore','ignore','inherit']});children.push(child);for(let i=0;i<100;i++){try{if((await fetch(base+'/app')).ok)return base}catch{}await new Promise(r=>setTimeout(r,100))}throw Error('Core unavailable')}
+async function start(name,port){const base='http://127.0.0.1:'+port;const child=spawn(path.join(root,'target/debug/cala-core'),[],{cwd:root,env:{...process.env,CALA_LISTEN:'127.0.0.1:'+port,CALA_DATA_DIR:path.join(dir,name),CALA_TOKEN:token,CALA_PAIR_URL:process.env.CALA_PAIR_URL||'https://cala.now',CALA_DEVICE_NAME:name,CALA_APP_HTML:path.join(root,'docs/design/workspace/preview.html')},stdio:['ignore','ignore','inherit']});children.push(child);for(let i=0;i<100;i++){try{if((await fetch(base+'/app')).ok)return base}catch{}await new Promise(r=>setTimeout(r,100))}throw Error('Core unavailable')}
 async function api(base,route,body,method=body?'POST':'GET'){const r=await fetch(base+route,{method,headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'},body:body===undefined?undefined:JSON.stringify(body)});const data=await r.json();assert.ok(r.ok,JSON.stringify(data));return data}
 async function checkDestinations(page,target){
  const space=await api(target,'/v1/spaces',{name:'Other space'});
@@ -75,7 +75,7 @@ async function checkDestinations(page,target){
  await page.keyboard.press('Escape');await page.getByRole('dialog').waitFor({state:'hidden'});await page.waitForFunction(()=>document.activeElement?.textContent?.trim()==='添加设备');await add.click();
  const phone=await browser.newPage({viewport:{width:390,height:844},locale:'zh-CN',hasTouch:true});
  phone.setDefaultTimeout(12000);
- await phone.goto(target+'/mobile');
+ await require('./fixtures/ios.cjs').openIOS(phone, target);
  await phone.evaluate(()=>{localStorage.setItem('cala.workspace.locale','zh-CN');localStorage.setItem('cala.workspace.theme','light')});
  await phone.reload();
  const initial=await api(target,'/v1/pairing/code',{});
@@ -197,10 +197,11 @@ async function checkDestinations(page,target){
  // New unauthenticated browser pairs with the code displayed by the host.
  const browserCode=await api(target,'/v1/pairing/code',{});
  const client=await browser.newPage();
- await client.goto(target+'/mobile');
- await client.getByRole('button',{name:/^(Connect computer|连接电脑)$/}).click();
+ await client.goto(target+'/app');
  await client.getByLabel(/^(Pairing code|配对码)$/).fill(browserCode.code);
- await client.locator('.workspace-layout').waitFor({timeout:45000});
+ await client.locator('.pairing-card button[type=submit]').click();
+ await client.locator('.setup-page .setup-main').first().waitFor({timeout:45000});
+ assert.equal(await client.locator('.ios-app').count(),0);
  await client.close();
  const win=await desktop(target,'target-ui');await win.getByRole('button',{name:'用户设置',exact:true}).click();await win.getByRole('button',{name:'设备',exact:true}).click();await win.locator('.device-page-heading').getByRole('button',{name:'配对码',exact:true}).click();await win.getByRole('button',{name:'复制配对码',exact:true}).waitFor({timeout:45000});await win.getByRole('button',{name:'复制配对码'}).click();await win.getByRole('button',{name:'已复制'}).waitFor();await win.getByRole('button',{name:'取消配对',exact:true}).click();await win.getByRole('dialog').waitFor({state:'hidden',timeout:45000});assert.equal((await api(target,'/v1/pairing/code')).state,'inactive');
  await win.getByRole('button',{name:'添加设备',exact:true}).click();await win.screenshot({path:path.join(out,'implemented-desktop-code.png')});await win.getByLabel('配对码',{exact:true}).fill('00000000');await win.getByRole('alert').waitFor({timeout:45000});assert.ok(await win.getByRole('alert').innerText());await win.screenshot({path:path.join(out,'implemented-desktop-error.png')});await win.keyboard.press('Escape');const desktopCode=await api(controller,'/v1/pairing/code',{});await win.getByRole('button',{name:'添加设备',exact:true}).click();await win.getByLabel('配对码',{exact:true}).fill(desktopCode.code);await win.getByRole('dialog').waitFor({state:'hidden',timeout:45000});await win.locator('.device-node[aria-pressed=true]').filter({hasText:'Controller'}).waitFor();await win.getByRole('button',{name:'打开远程文件夹',exact:true}).waitFor();await win.screenshot({path:path.join(out,'implemented-desktop-map.png')});

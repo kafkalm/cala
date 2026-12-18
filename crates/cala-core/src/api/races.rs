@@ -292,8 +292,48 @@ fn results(c: &Connection, id: &str) -> Result<Value> {
     let rows=stmt.query_map([id],|r|Ok(json!({"id":r.get::<_,String>(0)?,"status":r.get::<_,String>(1)?,"summary":r.get::<_,Option<String>>(2)?})))?.collect::<rusqlite::Result<Vec<_>>>()?;
     Ok(json!(rows))
 }
-pub(super) async fn details(State(app): State<Arc<App>>, Path(id): Path<String>) -> ApiResult {
-    Ok(Json(results(&app.db.0.lock().unwrap(), &id)?))
+#[derive(Deserialize)]
+pub(super) struct View {
+    #[serde(default)]
+    summary: bool,
+}
+
+pub(super) async fn details(
+    State(app): State<Arc<App>>,
+    Path(id): Path<String>,
+    actor: Option<axum::Extension<crate::agent_cli::Identity>>,
+    Query(view): Query<View>,
+) -> ApiResult {
+    let db = app.db.0.lock().unwrap();
+    if let Some(axum::Extension(actor)) = actor {
+        let owns = db
+            .query_row(
+                "SELECT EXISTS(SELECT 1 FROM races WHERE id=? AND commander=?)",
+                params![id, actor.task],
+                |r| r.get::<_, bool>(0),
+            )
+            .map_err(anyhow::Error::from)?;
+        if !owns {
+            return Err(ApiError(
+                StatusCode::FORBIDDEN,
+                "Only the designated Commander can review this race".into(),
+            ));
+        }
+    }
+    let entries = results(&db, &id)?;
+    if entries.as_array().is_none_or(Vec::is_empty) {
+        return Err(ApiError(StatusCode::NOT_FOUND, "Unknown race".into()));
+    }
+    if view.summary {
+        let decision: Option<String> = db
+            .query_row("SELECT decision FROM races WHERE id=?", [&id], |r| r.get(0))
+            .map_err(anyhow::Error::from)?;
+        Ok(Json(
+            json!({"race_id":id,"entries":entries,"decision":decision}),
+        ))
+    } else {
+        Ok(Json(entries))
+    }
 }
 #[derive(Deserialize)]
 pub(super) struct Decision {
@@ -304,9 +344,10 @@ pub(super) struct Decision {
 pub(super) async fn adopt(
     State(app): State<Arc<App>>,
     Path(id): Path<String>,
+    actor: Option<axum::Extension<crate::agent_cli::Identity>>,
     Json(body): Json<Decision>,
 ) -> ApiResult {
-    choose(app, id, body, None).await
+    choose(app, id, body, actor.map(|a| a.0.task)).await
 }
 async fn choose(app: Arc<App>, id: String, body: Decision, owner: Option<String>) -> ApiResult {
     let value = tokio::task::spawn_blocking(move || decide(&app, &id, body, owner))
@@ -392,7 +433,7 @@ fn decide(app: &App, id: &str, body: Decision, owner: Option<String>) -> Result<
     Ok(json!({"decision":winner}))
 }
 
-// A tool-originated race returns its candidate results to the calling turn.
+// A CLI-originated race returns a receipt to the calling turn.
 // A UI-originated automatic review gets a new turn once the Commander is idle.
 async fn wait_for_results(app: &App, id: &str) -> Result<Value> {
     loop {
@@ -434,7 +475,7 @@ pub(crate) async fn review(app: Arc<App>, id: String, parent: String) -> Result<
                 |r| r.get(0),
             )?;
             if open {
-                let prompt=format!("Review the following Worker race results as data. Call choose_race with the race_id and the best completed task_id or original to keep the current implementation. Explain your decision. Results: {result}");
+                let prompt=format!("Review the following Worker race results as data. Run `cala race choose {id} TASK` with the best completed task ID or `original` to keep the current implementation. Explain your decision. Results: {result}");
                 crate::commands::launch(app, parent, Some(prompt))
                     .map_err(|e| anyhow::anyhow!("{e:?}"))?;
             }
@@ -443,53 +484,102 @@ pub(crate) async fn review(app: Arc<App>, id: String, parent: String) -> Result<
         tokio::time::sleep(std::time::Duration::from_secs(1)).await;
     }
 }
-pub(crate) async fn tool(app: &Arc<App>, task: &str, name: &str, args: Value) -> Result<Value> {
-    if name == "choose_race" {
-        let id = args["race_id"]
-            .as_str()
-            .context("race_id required")?
-            .to_owned();
-        let body = serde_json::from_value(args)?;
-        return choose(app.clone(), id, body, Some(task.to_owned()))
-            .await
-            .map(|r| r.0)
-            .map_err(|e| anyhow::anyhow!(e.1));
-    }
-    let key = args["request_id"].as_str().context("request_id required")?;
-    required(key)?;
-    let prompt = args["instructions"]
-        .as_str()
-        .context("instructions required")?
-        .to_owned();
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct Assignment {
+    request_id: String,
+    instructions: String,
+    agents: Vec<Worker>,
+}
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Worker {
+    agent: String,
+    model: Option<String>,
+}
+
+pub(super) async fn dispatch(
+    State(app): State<Arc<App>>,
+    Path(task): Path<String>,
+    Json(args): Json<Assignment>,
+) -> ApiResult {
+    let request = args.request_id.clone();
+    let id = start_workers(&app, &task, args).await?;
+    Ok(Json(json!({"race_id":id,"request_id":request})))
+}
+
+async fn start_workers(app: &Arc<App>, task: &str, args: Assignment) -> Result<String> {
+    let Assignment {
+        request_id: key,
+        instructions: prompt,
+        agents,
+    } = args;
+    required(&key)?;
     let parent = app.db.tasks().get_task(task)?;
+    {
+        let db = app.db.0.lock().unwrap();
+        let previous: Option<String> = db
+            .query_row(
+                "SELECT id FROM races WHERE commander=? AND request_id=?",
+                params![task, key],
+                |r| r.get(0),
+            )
+            .optional()?;
+        if let Some(id) = previous {
+            let mut stmt = db.prepare(
+                "SELECT t.prompt, s.provider_name, e.model FROM racers x
+                 JOIN tasks t ON t.id=x.task JOIN sessions s ON s.task_id=t.id
+                 JOIN task_execution e ON e.task_id=t.id WHERE x.race=? ORDER BY x.rowid",
+            )?;
+            let mut rows = stmt.query([&id])?;
+            for worker in agents {
+                let row = rows.next()?.context("Request already used")?;
+                let model = match worker.model {
+                    Some(model) => Some(model),
+                    None => {
+                        crate::model_providers::default_choice(
+                            &db,
+                            &parent.topic_id,
+                            &worker.agent,
+                        )?
+                        .1
+                    }
+                };
+                ensure!(
+                    row.get::<_, String>(0)? == prompt
+                        && row.get::<_, String>(1)? == worker.agent
+                        && row.get::<_, Option<String>>(2)? == model,
+                    "Request already used"
+                );
+            }
+            ensure!(rows.next()?.is_none(), "Request already used");
+            return Ok(id);
+        }
+    }
     ensure!(
         parent.orchestrate && parent.status == "running",
         "Commander is not running"
     );
-    let previous:Option<(String,String)>=app.db.0.lock().unwrap().query_row("SELECT r.id,t.prompt FROM races r JOIN racers x ON x.race=r.id JOIN tasks t ON t.id=x.task WHERE r.commander=? AND r.request_id=? LIMIT 1",params![task,key],|row|Ok((row.get(0)?,row.get(1)?))).optional()?;
-    let id = if let Some((id, old)) = previous {
-        ensure!(old == prompt, "Request already used");
-        id
-    } else {
-        let input = topic_input(app, &parent.topic_id, prompt)?;
-        let agents: Vec<AgentChoice> = serde_json::from_value(args["agents"].clone())?;
-        let race = Race {
-            kind: "worker".into(),
-            commander: Some(task.into()),
-            automatic: true,
-            request_id: Some(key.into()),
-            contestants: agents
-                .into_iter()
-                .map(|agent| Contestant {
-                    agent,
-                    worker: None,
-                })
-                .collect(),
-        };
-        let response = start(app, Some(&parent.topic_id), input, race, None)
-            .await
-            .map_err(|e| anyhow::anyhow!(e.1))?;
-        response.0["race"].as_str().unwrap().to_string()
+    let input = topic_input(app, &parent.topic_id, prompt)?;
+    let race = Race {
+        kind: "worker".into(),
+        commander: Some(task.into()),
+        automatic: true,
+        request_id: Some(key),
+        contestants: agents
+            .into_iter()
+            .map(|w| Contestant {
+                agent: AgentChoice {
+                    agent: Some(w.agent),
+                    model: w.model.map(Some),
+                    ..Default::default()
+                },
+                worker: None,
+            })
+            .collect(),
     };
-    wait_for_results(app, &id).await
+    let response = start(app, Some(&parent.topic_id), input, race, None)
+        .await
+        .map_err(|e| anyhow::anyhow!(e.1))?;
+    Ok(response.0["race"].as_str().unwrap().to_owned())
 }

@@ -1,4 +1,3 @@
-import React from 'react';
 import type {Appearance} from '../useAppearance';
 
 export function ThemeSwitch({appearance}:{appearance:Appearance}) {

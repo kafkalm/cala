@@ -1,0 +1,29 @@
+# Cala Bot 02 设计参考
+
+使用内置 imagegen 探索边缘亮起和并排聊天。以下是两张概念图的原提示词。[评审图](../README.md)使用 Cala 已选的海鹦矢量稿、字标、图标和实际尺寸重新排版。概念图只用于选择构图，具体文案、选中状态、数字和按钮以评审图为准。
+
+## 并排聊天
+
+[概念图](together.png)　[评审图](../together.png)
+
+生成时依次参考侧栏初稿、[现有 Session 输入区](../../../workspace-polish/chat-reading-desktop.png)、带动态栏的工作区初稿。
+
+```text
+Use case ui-mockup. Design ONE pixel-sharp 1440 by 900 16:10 Chinese macOS screenshot of Cala in light mode, a beautiful integrated developer productivity app. It is a split conversation view after the personal assistant has opened a project's chat. Use the attached references as the actual UI kit. PLEASE EXACTLY PRESERVE the top app strip (height 60 with Cala handwriting logo, Go To input, black puffin + Cala Bot button, and the existing counters) and entire original left project navigator (width 259) from reference 1. Left navigator stays open, project Tide highlighted. Keep overall real app density and contrast. Right-hand content area below global top bar consists of precisely TWO side-by-side conversations, no board visible!
+MAIN AREA x259 to 971 (about 710 px). Existing regular Topic conversation, near-white, header close, project Tide, centered title '验证码重发', working state, terminal and tools icons. Small right aligned pale blue user message '先给一版验证码重发的交互方案。' Left Codex answer with Codex knot glyph and text, concise solution '验证码重发' followed by a restrained regular table 状态 / 按钮文案, rows 倒计时 / 60 秒后可重发, 计时结束 / 重新发送, 发送失败 / 重试. Answer is normal typographic content like reference 2. Bottom actual native Cala composer from reference 2, has draft '把倒计时改成 30 秒。', clear active teal focus ring, lower row plus, Codex · 默认, mic, filled teal circle with white up-arrow.
+RIGHT SIDE x971 to 1432 is the slim Cala Bot area from reference 1, soft seafoam crest at the top, header Cala Bot and small search, files, calendar, expand and close icons. Keep the penguin-like PUFFIN design in the first reference faithfully. Chat shows previous tiny login screen delivery card based on thumbnail in ref 3 then today's command '在 Tide 新建「验证码重发」，给我方案并打开会话。' Thoughtful bot answer beside the puffin '已创建并打开「验证码重发」。' followed by a simple receipt with small check, link and project. The lower right composer holds another draft '把这个 Topic 加到明早的简报。' with a little puffin icon, recipient label 'Cala Bot', mic and filled teal send button. BOTH composers bottom aligned and same white rounded 104px-high structure. IDENTICAL send controls in both columns, same tiny circular teal background 32px, white 20px UP ARROW icon and mic next to each, same baseline exactly. Both drafts present but only main topic input has focus.
+No copied empty parts of board. No new conversation button, no sessions list, no extra floating tool panel, no generic cards, no marketing text, no labels above the window, no frame. Straight-on realistic Cala app screenshot with lovely craftsmanship in typography, faithfully rendered small Chinese characters. Use all available pixels.
+```
+
+## 语音唤起
+
+[概念图](voice.png)　[评审图](../listening.png)　[动效](../voice.mp4)
+
+生成时依次参考[深色 Radar](../../implementation/native-radar.png)、[海鹦入口](../../01-entry/puffin/entry.png)和 Cala 浅色看板。
+
+```text
+Use case: ui-mockup. One immersive exact-on desktop software design still, 16:10 landscape 1440×900. First reference is the REAL dark Cala desktop window (use exact colors, layout, compact typography, sidebar, brand and search, no Radar content). Second is the SELECTED puffin icon as it normally appears in the toolbar (right half dark). Third is structure for three-column board only; extend it down and render it dark. Design THE MOMENT CALA IS LISTENING during voice activation. Full-bleed single screenshot, not a collage. No exterior or mockup, all four edges visible in the image.
+The distinctive interaction is living light tucked into the WHOLE inside perimeter of the window while I speak. Apple Intelligence Siri-like atmospheric rim light interpreted through Cala's bioluminescent coast at sunset. Very bright slender pearlescent line on the four outermost edges of the software with smoothly rounded corners. Light spills 18–45 pixels inward, some stretches get much brighter than others, as if one gentle wave of color is in flight. Turquoise sea-glass springing from the Bot at the top, flowing to cerulean, soft lilac, a little pink apricot on the lower right, turquoise again at the bottom. Make it beautifully luminous, slightly irregular and refracted like an aurora, no hard bands. The glow is IN THE OUTER WINDOW EDGE only. Center remains perfectly legible and crisp.
+At x~62%, in the 60px top app bar, immediately right of the search field is the ONLY other illuminated thing: the small rounded-rectangle Cala Bot button itself has a matching fine teal light edge and a local halo. Inside the button exactly the supplied little BLACK PUFFIN face, white face, orange beak, teal scarf from image 2, beside a small aqua live audio waveform of six rounded vertical bars and a tiny cancel X, instead of the label. No hovering character, no other mic, no overlay, no orb. No color effects on the other toolbar buttons. No hand or pointer or annotations or headings added to the canvas.
+Keep Cala's low-key dark graphite board in sharp focus. Top left handwritten Cala island logo. Search '前往或开始会话…' and ⌘K. Top right '待合入 2' '需要你 2'. Sidebar Personal, 所有项目, 灵感, Token 统计, 新建项目分组, 项目, Cala, Orbit, Tide, 设置 at bottom. Main '所有项目' area, three subtle tinted charcoal columns '需要你' '工作中' '已完成'. Very faithfully spaced, a couple of realistic compact task cards in each column with thin subdued borders, real Chinese titles like PDF 导出, 订单回归, 移动端适配, 登录页, 会话终端, Codex, Mac mini. Flat desktop software, modest type, lots of air under content. It is vital that nothing covers this board. No giant type, no callout, no welcome, no black vignette, no sparkles, no robots, no stars other than small original Cala logo. This is a quiet premium Mac software interface.
+```

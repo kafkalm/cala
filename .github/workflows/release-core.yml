@@ -45,7 +45,10 @@ jobs:
         run: |
           mkdir -p target/debug
           cp target/release/cala-core target/debug/cala-core
+          cp target/release/cala target/debug/cala
           python3 scripts/smoke.py
+          python3 scripts/smoke_cli.py
+          python3 scripts/smoke_bot_core.py
       - name: Package
         env:
           ASSET: ${{ matrix.asset }}

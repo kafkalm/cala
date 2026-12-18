@@ -15,20 +15,30 @@ fetch() {
     }
 }
 fetch SHA256SUMS 20
-expected=$(awk -v asset="$ASSET" '$2 == asset { print $1 }' "$stage/SHA256SUMS")
-if [ "${#expected}" != 64 ]; then
-    echo "Invalid or missing SHA256SUMS entry for $ASSET" >&2
-    exit 1
+download_binary() {
+    expected=$(awk -v asset="$1" '$2 == asset { print $1 }' "$stage/SHA256SUMS")
+    if [ "${#expected}" != 64 ]; then
+        echo "Invalid or missing SHA256SUMS entry for $1" >&2
+        exit 1
+    fi
+    fetch "$1" 120
+    if command -v sha256sum >/dev/null; then
+        digest=$(sha256sum < "$stage/$1")
+    else
+        digest=$(shasum -a 256 < "$stage/$1")
+    fi
+    if [ "${digest%% *}" != "$expected" ]; then
+        echo "Checksum mismatch for $1" >&2
+        exit 1
+    fi
+    chmod 700 "$stage/$1"
+}
+
+download_binary "$ASSET"
+# Older releases shipped only Core. Stage both files before publishing Core.
+cli="cala-cli-${ASSET#cala-core-}"
+if awk -v asset="$cli" '$2 == asset { found=1 } END { exit !found }' "$stage/SHA256SUMS"; then
+    download_binary "$cli"
+    mv "$stage/$cli" "$dir/cala"
 fi
-fetch "$ASSET" 120
-if command -v sha256sum >/dev/null; then
-    digest=$(sha256sum < "$stage/$ASSET")
-else
-    digest=$(shasum -a 256 < "$stage/$ASSET")
-fi
-if [ "${digest%% *}" != "$expected" ]; then
-    echo "Checksum mismatch for $ASSET" >&2
-    exit 1
-fi
-chmod 700 "$stage/$ASSET"
 mv "$stage/$ASSET" "$dir/cala-core"

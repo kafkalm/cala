@@ -1,7 +1,54 @@
-"""Simulate an orchestrator invoking the configured stdio MCP tool."""
+"""Protocol fixtures call the real injected CLI. Preview actions use stdio MCP."""
 import json
 import subprocess
+import shutil
 import os
+
+
+
+def cli(*args, body=None, reject=False):
+    result = subprocess.run(['cala', '--json', *args], input=json.dumps(body) if body is not None else '',
+                            text=True, capture_output=True, timeout=20)
+    assert (result.returncode != 0) == reject, (args, result.stdout, result.stderr)
+    if reject:
+        return result.stderr
+    return json.loads(result.stdout)
+
+
+def verify_session():
+    # Run from the native peer's cwd without passing any URL, key or executable.
+    from concurrent.futures import ThreadPoolExecutor
+    from pathlib import Path
+    ctx = cli('context')
+    assert ctx['role'] == 'task' and ctx['session_id']
+    assert 'CALA_TOKEN' not in os.environ and 'CALA_URL' not in os.environ
+    assert os.path.samefile(os.environ['CALA_CLI_TEST_BINARY'], shutil.which('cala'))
+    assert cli('task','get')['id'] == ctx['task_id']
+    assert cli('connector','status','slack','default')['configured'] is False
+    assert '403' in cli('api','PUT','/v1/connectors/slack/setup','{}',reject=True)
+    assert '403' in cli('api','POST','/v1/tasks/'+ctx['task_id']+'/dispatches','{}',reject=True)
+    assert '403' in cli('api','GET','/v1/snapshot',reject=True)
+    assert '403' in cli('task','read','foreign-task',reject=True)
+    with ThreadPoolExecutor(4) as threads:
+        pages = list(threads.map(lambda _:cli('task','read','--limit','1'),range(4)))
+        assert all(p['entries'][0]['text']=='fixture-cli-session' for p in pages)
+    with Path(os.environ['CALA_CLI_TEST_TRACE']).open('a') as f:
+        print(json.dumps(dict(**ctx, directory=os.environ['CALA_CLI_DIR'])), file=f)
+    return 'CLI verified'
+
+
+def check_skill(text):
+    role = os.getenv('CALA_ROLE')
+    if not role:
+        assert 'Cala Skill' not in text
+        return
+    assert f'Cala Skill ({role})' in text and 'cala skill' in text, text
+    if role == 'commander':
+        assert 'cala task dispatch' in text and 'cala race choose' in text
+    if role == 'bot':
+        assert 'cala bot attention' in text
+    else:
+        assert 'cala task read' in text
 
 
 def exercise(server, approval=False, preview_url=None, race=False, desktop=None):
@@ -17,19 +64,9 @@ def exercise(server, approval=False, preview_url=None, race=False, desktop=None)
             assert response['id'] == sequence, response
             return response['result']
 
-        def assign(tool, key, text, **target):
-            args = dict(request_id=key, instructions=text)
-            args.update(target)
-            result = rpc('tools/call', dict(name=tool, arguments=args))
-            assert not result.get('isError'), result
-            return json.loads(result['content'][0]['text'])
-
         try:
             assert 'tools' in rpc('initialize', dict(protocolVersion='2025-06-18'))['capabilities']
             schemas = {tool['name']: tool['inputSchema'] for tool in rpc('tools/list', {})['tools']}
-            assert 'read_session_history' in schemas
-            page=rpc('tools/call',{'name':'read_session_history','arguments':{'limit':1}})
-            assert json.loads(page['content'][0]['text'])['entries'][0]['role']=='user'
             if desktop:
                 assert 'create_task' not in schemas and 'browser_open' in schemas
                 names = {name for name in schemas if name.startswith('desktop_')}
@@ -49,10 +86,23 @@ def exercise(server, approval=False, preview_url=None, race=False, desktop=None)
                 assert result['structuredContent'] == {'app': 'Cala'}
                 assert result['content'] == [{'type':'image', 'mimeType':'image/png', 'data':'dGVzdA=='}]
                 assert apps('exit')['isError']
-                assert not rpc('tools/call', {'name':'read_session_history','arguments':{}}).get('isError')
+                assert 'browser_open' in {t['name'] for t in rpc('tools/list', {})['tools']}
                 assert apps('retry')['structuredContent']['app'] == 'retry'
                 assert 'desktop_list_apps' in {t['name'] for t in rpc('tools/list', {})['tools']}
                 return
+            preview={'open_file','browser_open','browser_snapshot','browser_click','browser_fill','browser_screenshot'}
+            assert {k for k in schemas if not k.startswith('desktop_')}==preview
+            for old in ('read_session_history','create_task','rework_task','race_workers','choose_race','cala'):
+                peer.stdin.write(json.dumps(dict(jsonrpc='2.0',id=old,method='tools/call',
+                    params={'name':old,'arguments':{}}))+'\n')
+                peer.stdin.flush()
+                assert json.loads(peer.stdout.readline())['error']['code'] == -32601
+            ctx = cli('context')
+            assert ctx['role'] == ('task' if preview_url else 'commander'), ctx
+            assert ctx['task_id'] and ctx['topic_id'] and ctx['space_id'] and ctx['project_id']
+            assert 'cala task dispatch' in cli('skill')['content']
+            assert cli('task','read','--limit','1')['entries'][0]['role'] == 'user'
+            assert '403' in cli('task','read','another-task',reject=True)
             if preview_url:
                 assert 'create_task' not in schemas and 'rework_task' not in schemas
                 def call(tool, **args):
@@ -66,35 +116,43 @@ def exercise(server, approval=False, preview_url=None, race=False, desktop=None)
                 assert 'Saved Cala' in call('browser_snapshot')['text']
                 assert call('browser_screenshot')['type']=='image'
                 return
-            assert {n for n in schemas if not n.startswith('desktop_')} == {'create_task','rework_task','race_workers','choose_race','read_session_history','open_file','browser_open','browser_snapshot','browser_click','browser_fill','browser_screenshot'}
-            assert 'task_id' not in schemas['create_task']['properties']
-            assert 'task_id' in schemas['rework_task']['required']
-            base = dict(request_id='invalid', instructions='Revise')
-            for tool, args in [('rework_task', base), ('rework_task', dict(base, task_id=None)),
-                               ('rework_task', dict(base, task_id='')), ('create_task', dict(base, task_id='child'))]:
-                assert rpc('tools/call', dict(name=tool, arguments=args))['isError']
+            assert '403' in cli('task','dispatch','--commander','another-task','No',reject=True)
             if race:
-                entries = assign('race_workers', 'race', 'Write fixture marker',
-                                 agents=[{'agent':'codex', 'model':'fixture-worker'}] * 2)
+                assert '403' in cli('race','get','foreign-race',reject=True)
+                command = ['race','start','--request','race','--agent','codex:fixture-worker',
+                           '--agent','codex:fixture-worker','--wait','Write fixture marker']
+                entries = cli(*command)
                 assert len(entries['entries']) == 2
+                race_id = entries['race_id']
+                assert cli('race','get',race_id) == entries
+                assert cli(*command) == entries
+                assert 'already used' in cli(*command[:-1], 'Different prompt', reject=True)
+                changed = command.copy()
+                changed[5] = 'codex:different-model'
+                assert 'already used' in cli(*changed, reject=True)
+                changed[5] = 'codex'
+                assert 'already used' in cli(*changed, reject=True)
                 winner = entries['entries'][1]['id']
-                selected = rpc('tools/call', dict(name='choose_race', arguments={
-                    'race_id': entries['race_id'], 'task_id': winner}))
-                assert json.loads(selected['content'][0]['text'])['decision'] == winner
+                assert cli('race','choose',race_id,winner)['decision'] == winner
+                assert cli('race','get',race_id,'--wait')['decision'] == winner
                 assert open('worker-marker').read() == 'initial'
                 return
             if approval:
-                assign('create_task', 'approval', 'approve')
+                cli('task','dispatch','--request','approval','--wait','approve')
                 return
-            first = assign('create_task', 'write', 'Write fixture marker')
-            assert first['status'] == 'completed'
+            command = ['task','dispatch','--request','write','Write fixture marker']
+            receipt = cli(*command)
+            first = cli('task','result','write','--wait')
+            assert first['status'] == 'completed' and first['task_id'] == receipt['task_id']
             assert 'Worker wrote marker' in first['result']['summary']
-            assert assign('create_task', 'write', 'Write fixture marker') == first
-            revised = assign('rework_task', 'revise', 'Revise fixture marker', task_id=first['task_id'])
+            assert cli(*command,'--wait') == first
+            assert 'already used' in cli(*command[:-1],'Different assignment',reject=True)
+            rework = ['task','rework',first['task_id'],'--request','revise','--wait','Revise fixture marker']
+            revised = cli(*rework)
             assert revised['task_id'] == first['task_id'] and revised['session_id'] == first['session_id']
             assert revised['result']['summary'] == 'Marker revised'
-            assert assign('rework_task', 'revise', 'Revise fixture marker', task_id=first['task_id']) == revised
-            other = assign('create_task', 'inspect', 'Inspect fixture marker')
+            assert cli(*rework) == revised
+            other = cli('task','dispatch','--request','inspect','--wait','Inspect fixture marker')
             assert other['task_id'] != first['task_id'] and other['result']['summary'] == 'Verified marker'
         finally:
             peer.stdin.close()

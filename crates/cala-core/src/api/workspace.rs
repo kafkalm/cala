@@ -160,6 +160,7 @@ impl StartTopic {
 pub(super) async fn start_topic(
     State(app): State<Arc<App>>,
     operation: Option<axum::Extension<super::receipts::OperationId>>,
+    turn: Option<axum::Extension<bot::BotTurn>>,
     Json(mut body): Json<StartTopic>,
 ) -> ApiResult {
     let race = body.race.take();
@@ -167,12 +168,17 @@ pub(super) async fn start_topic(
     super::tasks::validate_choice(&app, &agent).await?;
     validate_topic(&app, &topic).await?;
     let key = operation.as_ref().map(|axum::Extension(id)| id.0.as_str());
-    if let Some(race) = race {
-        return super::races::start(&app, None, topic, race, key).await;
+    let created = if let Some(race) = race {
+        super::races::start(&app, None, topic, race, key).await?
+    } else {
+        Json(crate::commands::start_topic(&app, &topic, &agent, key)?)
+    };
+    if let Some(axum::Extension(turn)) = turn {
+        if let Some(id) = created.0["topic"]["id"].as_str() {
+            bot::link_decision(&app, &turn.flow, id);
+        }
     }
-    Ok(Json(crate::commands::start_topic(
-        &app, &topic, &agent, key,
-    )?))
+    Ok(created)
 }
 
 fn archive_state(app: &App, id: &str, archived: bool) -> ApiResult {

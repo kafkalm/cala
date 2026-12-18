@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
-import {fileLink,workspacePath,fullPath} from '../src/features/session/fileLinks.ts';
-import {frontmatter} from '../src/features/session/frontmatter.ts';
+import {fileLink,workspacePath,fullPath} from '../src/shared/session/fileLinks.ts';
+import {frontmatter} from '../src/shared/session/frontmatter.ts';
 
 test('line targets and file names are separate, even for escaped # or Unicode',()=>{
   assert.deepEqual(fileLink('../src/%E6%B5%8B%20%23+1.ts#L42-L45','docs/INDEX.md'),

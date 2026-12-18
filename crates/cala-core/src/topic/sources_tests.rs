@@ -123,6 +123,7 @@ fn v3_upgrade_preserves_existing_topics() -> Result<()> {
     let path = dir.path().join("db");
     let db = Db::open(&path, dir.path())?;
     let topic = db.topics().topic("inspiration", "Existing")?;
+    db.rewind_bot_jobs()?;
     db.0.lock().unwrap().execute_batch("DROP VIEW topic_source_groups; DROP VIEW topic_source_items; DROP TABLE topic_links; DROP INDEX topic_worktree_path; ALTER TABLE topics DROP COLUMN worktree_path; ALTER TABLE topics DROP COLUMN worktree_root; DROP TABLE worktree_settings; ALTER TABLE projects DROP COLUMN icon; PRAGMA user_version=3;")?;
     drop(db);
     let db = Db::open(&path, dir.path())?;

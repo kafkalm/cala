@@ -1,13 +1,31 @@
 # Cala 前端
 
-Electron 和浏览器共用 `src/App.tsx`、组件与构建产物，均连接真实 Core。禁止维护预览专属页面、假数据或模拟操作。
+前端只有桌面和 iOS 两套 UI。Electron 和浏览器的 `/app` 共用桌面页面，窗口宽度和浏览器设备类型不影响入口。iOS App 从安装包加载自己的页面。两端都连接真实 Core。
+
+## 页面归属
+
+| 目录 | 职责 |
+| --- | --- |
+| `src/desktop/` | 桌面页面和布局、侧栏、快捷键、窗口操作、Setup |
+| `src/ios/` | iOS 页面和布局、底部导航、手势、软键盘、首次配对 |
+| `src/shared/` | 按业务划分的状态、操作和复用组件，如消息流、审批卡、搜索结果 |
+| `src/ui/` | 通用控件和交互基础能力 |
+| `src/api/` | Core 通信、配对凭证、离线数据和宿主能力 |
+
+新增页面时，在各端目录内组合通用组件，页面样式放在同一目录。两端需要不同工具栏或交互时，由各自的页面传入组件和回调。共用层不接收客户端类型，也不根据窗口宽度切换页面。连接权限和系统能力由 `api` 提供，例如已配对的桌面浏览器也受设备令牌权限限制。
+
+`build.mjs` 分别以 `src/desktop/App.tsx` 和 `src/ios/App.tsx` 为入口，只打包当前平台的页面、样式和共用依赖。iOS 语义色由 UIKit 提供。`calaMobile` 是原生桥的名字，`cala.mobile.*` 是已有配对和缓存的存储键。保留这些名称可延续老版本的连接与草稿。
+
+- `npm --prefix desktop run typecheck` 检查整个前端，再分别检查桌面和 iOS 入口，确保两端都能独立通过类型检查。
+- `npm --prefix desktop test` 检查页面依赖方向、平台判断和样式边界。
 
 ## 运行
 
-- `npm --prefix desktop run build`：生成共用页面（当前产物路径为 `docs/design/workspace/preview.html`）。
-- `npm --prefix desktop start`：启动 Electron，通过 IPC 连接 Core。
-- 启动 Core 后打开 `http://127.0.0.1:4318/app`：浏览器使用设备邀请码连接同一个 Core。手机入口 `/mobile` 复用同一页面。
-- 未连接时显示连接入口；请求失败时显示错误，不回退到示例数据。不要通过 `file://` 打开页面代替连接 Core。
+- `npm --prefix desktop run build` 分别构建桌面和 iOS。
+- `npm --prefix desktop run build:desktop` 生成 Electron 和 Core 共用的 `docs/design/workspace/preview.html`。
+- `npm --prefix desktop run build:ios` 生成 Xcode 使用的 `ios/Resources/index.html`。参见 [iOS 构建与配对](../ios/README.md)。
+- `npm --prefix desktop start` 启动 Electron，通过 IPC 连接 Core。
+- 在浏览器打开 `http://127.0.0.1:4318/app`，用设备配对码连接 Core。
 
 ## 共用实现
 
@@ -15,18 +33,18 @@ Electron 和浏览器共用 `src/App.tsx`、组件与构建产物，均连接真
 - `remote-operation.cjs`：两端共用的远端操作标识与结果确认。
 - `src/api/workspace.ts`：组件的数据入口；IPC 与 HTTP 只负责传输。
 - `src/api/setup.ts`：本机系统能力适配。系统目录选择、权限申请和 Electron webview 按实际能力启用。
-- `src/features/setup`：工具、模型来源及桌面权限引导；不含演示状态。
+- `src/desktop/setup`：工具、模型来源及桌面权限引导；不含演示状态。
 
-页面使用已确认的 Quiet Tide 材质与等宽字体，只有 Cala 字标使用手写体。Session 记录、审批、统计与关联来源均来自 Core，草稿和界面偏好可保存在客户端。
+桌面沿用 Quiet Tide 材质，iOS 使用系统分组底色和语义色。Session 记录、审批、统计与关联来源均来自 Core，草稿和界面偏好可保存在客户端。
 
 ## 界面语言
 
 组件用 `appearance.t` 或 `uiText`，桌面主进程从 `src/i18n/catalog.cjs` 读取同一套词条。新增文案放入 `src/i18n/locales` 下的七份词典，包含提示、错误和无障碍标签。动态值用命名占位符，保留用户内容、模型名称与外部工具原文。
 
-`npm --prefix desktop test` 校验词条、占位符和界面内的文案。修改后先构建前端，再执行 `cargo build -p cala-core`，让 Core 内嵌最新的共用页面。
+`npm --prefix desktop test` 校验词条、占位符和界面内的文案。修改后先构建前端，再执行 `cargo build -p cala-core`，让 Core 内嵌最新的桌面页面。
 
 ## 验证
 
-构建 Core 与前端后运行 `node scripts/smoke_workspace_ui.cjs`，使用隔离的真实 Core、Chromium 和 Electron 验证配对、Setup、真实写入、重载和两端共用数据。脚本不启动 Agent、不调用模型、不进行账号授权。Chromium/Electron 路径目前使用 macOS 安装位置。
+构建前端与 Core 后运行 `node scripts/smoke_workspace_ui.cjs`。脚本通过 Electron、桌面浏览器和载入 iOS 构建产物的测试宿主验证真实读写和跨端数据。测试宿主只替代 WKWebView 的原生接口，不提供页面或业务数据。iOS 的触控、导航、配色、软键盘与缓存恢复由 [CalaUITests](../ios/UITests/WorkspaceTests.swift) 在模拟器上验证。
 
 [竞赛交互](../docs/design/proposals/topic-arena/race-compact.md)用 `node scripts/smoke_race_ui.cjs` 复测。先在仓库根目录运行 `npm --prefix desktop run build` 和 `cargo build -p cala-core`，并安装 `crates/cala-core/browser` 的依赖和 Chrome。测试使用隔离 Core 和仓库测试 Agent，覆盖桌面、手机、键盘、减少动态效果、跨端采用与隐藏项审批。运行 `python3 scripts/smoke_races.py` 检查工作区隔离、子任务竞赛、冲突和重开。

@@ -102,7 +102,7 @@ Project 默认 Agent 为 `codex`。新 Topic 默认请求 Worktree，无需开�
 - 快照中 `topic.races` 按创建顺序返回。指挥任务的 `worker_config` 提供预设执行配置，即使尚未分派任务也可用于下一轮。
 - 快照的 `task.race_state` 为 `candidate` 时，任务在独立候选工作区执行。为 `inactive` 时，会话仅供回看。普通任务和已采用的顶层工作区省略此字段。候选工作区和历史记录不提供 Topic 的 Git 状态。
 - `GET /v1/races/{id}` 返回各方结果。向 `POST /v1/races/{id}/adopt` 提交 `{task_id}` 可采用结果，传 `"original"` 可保留原方案。收到 `changed: true` 后由用户确认再传 `confirm: true`。
-- 顶层每项独占一个 Git worktree，协作时指挥和所属执行任务共享该项的 worktree。确认采用后，Core 将后续任务指向选中的工作区。子任务竞赛的采用会把改动应用到指挥工作区，发生冲突时保留原文件。指挥可通过 `race_workers` 发起子任务竞赛，再调用 `choose_race` 选择结果。
+- 顶层每项独占一个 Git worktree，协作时指挥和所属执行任务共享该项的 worktree。确认采用后，Core 将后续任务指向选中的工作区。子任务竞赛的采用会把改动应用到指挥工作区，发生冲突时保留原文件。指挥通过 `cala race start` 发起子任务竞赛，用 `cala race get` 评审，再用 `cala race choose` 选择结果。
 
 ## Commander and worker
 
@@ -121,11 +121,17 @@ Every assignment creates a peer Task directly in the commander's Topic, sharing 
 | --- | --- |
 | `GET /v1/orchestrations/{id}` | Commander status in `phase`, ordered `dispatched_task_ids`, result on completion |
 | `GET /v1/orchestrations?topic_id=<id>` | Orchestrations for the Topic |
-| `POST /v1/tasks/{id}/dispatches` | MCP `create_task` equivalent. Body: `{"request_id":"fix","instructions":"Fix the import"}` |
-| `POST /v1/tasks/{id}/dispatches/rework` | MCP `rework_task` equivalent. Body: `{"request_id":"test","task_id":"<worker>","instructions":"Cover the empty-file case"}` |
+| `POST /v1/tasks/{id}/dispatches` | `cala task dispatch --request fix "Fix the import"` sends `{"request_id":"fix","instructions":"Fix the import"}` |
+| `POST /v1/tasks/{id}/dispatches/rework` | `cala task rework WORKER --request test "Cover the empty-file case"` sends `{"request_id":"test","task_id":"<worker>","instructions":"Cover the empty-file case"}` |
 | `GET /v1/tasks/{id}/delegations/{request_id}` | Receipt with `request_id, commander_task_id, task_id, session_id, status, result` |
 
-HTTP returns the receipt immediately. MCP waits for its terminal result. Replaying an identical request returns the original receipt. A conflicting key, unknown rework target, target from another dispatch, or busy target returns 409. Stopping the commander leaves dispatched Tasks individually controllable.
+HTTP and the [CLI](cli.md) return a receipt immediately. Add `--wait` to wait for a terminal result. A local timeout stops waiting and leaves the assignment running. Resume with `cala task result REQUEST --wait`. Replaying an identical request returns the original receipt. A conflicting key, unknown rework target, target from another dispatch, or busy target returns 409. Stopping the commander leaves dispatched Tasks individually controllable.
+
+### Worker races
+
+`POST /v1/tasks/{id}/races` starts competing workers for a running Commander. The body includes `request_id`, `instructions` and at least two `agents`, each with an `agent` and optional `model`. The response contains `race_id` and `request_id`. Reuse the request ID only for the same assignment and ordered candidates.
+
+Use `GET /v1/races/{id}?summary=true` for `{race_id, entries, decision}`. The default GET retains the entry array. `POST /v1/races/{id}/adopt` takes `{"task_id":"<winner>"}` or `{"task_id":"original"}`. A Commander can inspect its own races and can select a winner only when automatic selection is enabled. The same routes are available under a paired host’s prefix.
 
 ## Switching the Agent
 
@@ -139,9 +145,40 @@ The async receipt contains `task_id, request_id, agent, status`. Poll `GET /v1/t
 
 Processing a switch terminates the former CLI, expires its outstanding approvals and records `session.agent_switched`. The new native ID appears in `session.ready`; the logical Session ID stays stable. Ordinary replies continue the current native conversation. Switching back opens a fresh conversation with the accumulated history. A failed launch leaves a recoverable Task; use `/run` if the native ID is null, otherwise `/reply`. Core restart preserves the selected agent, history and switch receipts.
 
-The handoff includes the original goal, chronologically ordered recent messages and activity within a byte budget, and the full new request. Compatible Codex versions receive native history items. Other adapters receive attributed text. Reasoning and attachments are excluded. Agents can fetch older records through the Task-scoped MCP tool `read_session_history`.
+The handoff includes the original goal, chronologically ordered recent messages and activity within a byte budget, and the full new request. Compatible Codex versions receive native history items. Other adapters receive attributed text. Reasoning and attachments are excluded. Agents can fetch older records with `cala task read --after CURSOR --limit 30` in their own session.
 
 `GET /v1/tasks/{id}/session/history?after=0&limit=30` returns `{entries,next_after}`. Entries carry `event_id,role,text,agent`; pass the returned cursor to continue. The limit accepts 1–100. The raw event stream remains available for UI rendering and diagnostics.
+
+## Cala Bot
+
+See the [Bot API](design/proposals/cala-bot/implementation/README.md#实际接口) for memory, operations, attention, watches and activity. Window operations and human decisions use separate lifecycles.
+
+| Method | Route | Purpose |
+| --- | --- | --- |
+| POST | `/v1/bot/send` | Send a message with UUID `id`, `text`, optional `flow`, workspace context and optional `client`. Reusing the same ID and payload returns the existing flow. |
+| GET | `/v1/workspace/activity?tab=chat` | Read one timeline across jobs. Order by `seq`. Page with `before` or `after`, or load an `anchor` entry by ID. The live page includes `active`, `jobs` and `version`. Use `track` for earlier active job IDs. |
+| GET | `/v1/bot/updates?after=N` | Wait up to six seconds for the local revision to change. Reload the tail after reconnecting. Revisions are transient, sequence numbers are durable. |
+| GET | `/v1/bot/jobs` | Return unfinished flows with their title, step, counters, parent, project, schedule and latest result ID. |
+| POST | `/v1/bot/progress`, `/v1/bot/delegate` | A Bot turn reports `title`, `step`, optional `completed` and `total`, and optional upcoming steps in `next`. A root turn can instead start an independent child with `title` and `prompt`. |
+| GET | `/v1/bot/jobs/{id}/wait?until=project` | Wait up to 12 seconds for `project`, `topic`, `task`, `file` or `done`. Check `ready` and `objects` from Core receipts. Reissue only while `pending`. A Bot can wait on earlier jobs in its space and host. |
+| POST | `/v1/bot/jobs/{id}/forward`, `/v1/bot/jobs/{id}/stop` | Forward the caller's own message once to the named live job, or stop the named job alone. A stopping job stays visible until its process exits. |
+| POST, GET | `/v1/bot/files` | Deliver `name` and either `text` or a Task ID in `task` and its relative `path`. Pass `previous` to revise the latest version. Filter by `q`, `project`, MIME prefix `type`, or `series` for all versions. |
+| GET | `/v1/bot/files/{id}` | Retrieve one immutable delivery, including base64 `data`, or use `?text=true` for a text file. |
+| GET, POST | `/v1/bot/schedules` | List or save a schedule. Create with `name`, `prompt`, IANA `zone`, `time` in HH:MM and `days` from 1 (Monday) to 7. Edit with `id`, the previous `updated` value and changed fields. Set `enabled` to pause or resume. |
+| GET | `/v1/bot/schedules/next` | Preview the next instant with query parameters `days=1,2,3,4,5`, `time` and `zone`. |
+| GET, DELETE | `/v1/bot/schedules/{id}` | Read or remove a schedule. Runs and files survive removal. |
+| POST, GET | `/v1/bot/schedules/{id}/run`, `/v1/bot/schedules/{id}/runs` | POST starts one headless run. GET lists run state and result references including delegated work. Reuse the same `Idempotency-Key` to retry a save or manual run. |
+| GET | `/v1/bot/client-actions?client_id=UUID&wait=true` | Read `{items,active}` for this window. An active, empty queue waits up to five seconds. Omit `wait` for an immediate response. |
+| POST | `/v1/bot/client-actions/{id}` | Return `client_id`, `status` and the actual outcome. Use `applied` with `actual`, `failed` with `error`, or `cancelled`. The first valid receipt settles the pending tool. Ordinary operations expire after 30 seconds. A connection dialog uses the remaining turn budget. |
+| POST | `/v1/bot/actions` | Submit an A2UI `answer` or `cancel` and the answering window's optional `client`. Only the first valid answer resumes the thread. |
+
+The sending window assigns an optional `client.origin` and increasing `client.order` before collecting device capabilities. Core returns these values with the pending window action and omits them from the model prompt. The window drops delayed navigation if the user has moved on. When two jobs target the same window or setting out of order, the newer instruction wins. Different settings remain independent.
+
+Each message without `flow` starts independently. Targeting a running flow queues a correction. The sending client sees `queued`, `next`, `delivered` or `unsent` on the original message. A delivered input acknowledges transport only. Results appear in arrival order and progress updates leave the timeline in place. Answer a question with `/v1/bot/actions`. Approvals for an existing Task use its own request ID in the Session.
+
+To retry a failed or interrupted job, pass its `flow` and `retryOf` set to the last observed job sequence (`latest`). Core rejects stale retries. The original targets and previous operation receipts are retained. An identical write within the failed request reuses the recorded result even if the Agent supplies a fresh operation UUID. Verify changed parameters against current state before writing.
+
+The [window adapter](../desktop/src/shared/bot/useBotClient.tsx) sends its UUID, navigation origin, current view, supported destinations, setting choices and connection types. Core scopes each tool to that turn. A headless caller omits `client`. Reopening history cannot repeat a window operation.
 
 ## Session and turn lifecycle
 
@@ -288,7 +325,7 @@ Interactive zsh sessions load the bundled [zsh-syntax-highlighting 0.8.0](https:
 
 ## Task previews
 
-Every Agent Session gets the same preview MCP tools as the HTTP client, scoped to its own Task. Commander Sessions additionally receive the child-task tools.
+Task sessions receive these preview MCP tools scoped to their own Task. Session history, assignments and races use the [injected CLI](cli.md).
 
 | MCP tool | HTTP endpoint under `/v1/tasks/{task}` | Arguments |
 | --- | --- | --- |
@@ -395,17 +432,15 @@ Mac mini 上的 cala-core 是配对和设备凭据的唯一签发方。已有 Ho
 3. 重连后继续使用原来的事件游标 `GET /v1/events?after=…`，并刷新快照。发起过的写请求如果响应丢失，先读回状态再决定是否重试，避免重复建 Task。
 4. 对已保存过主机配置的设备，可在已认证连接上重新读取 endpoints 并更新本地缓存。若新旧两个入口都已失效，需要重新扫码获取新地址。
 
-### 手机浏览器工作区
+### 桌面 Web 与 iOS 工作区
 
-手机入口及平台差异见[手机端功能表](mobile-features.md)。移动端精简仅调整共享前端的功能入口，不改变已有的 Core 路由与授权。
+Core 通过 `GET /app` 提供 Electron 使用的桌面页面。开发时可设置 `CALA_APP_HTML` 指向桌面构建产物。窗口宽度、触控能力和 User Agent 均不改变页面。参见 [iOS 功能表](mobile-features.md)。
 
-原生 iOS App 位于 [`ios/`](../ios/README.md)，内置同一份界面，通过原生 URLSession 访问以下 Core API，Token 保存于钥匙串。
-
-Core 默认在同源 `/mobile` 提供编译时内置的工作区。开发时可设置 `CALA_MOBILE_HTML` 指向其他共享前端构建。Electron 和演示预览使用同一份前端构建。
+[原生 iOS App](../ios/README.md)独立打包 iOS 页面，通过原生 URLSession 访问配对的 Core，凭据保存在钥匙串。
 
 在桌面「设置 → 设备 → 配对码」生成 8 位码。iOS 调用 [Cala Pair](remote-pairing.md) 的 `POST /v1/pair/resolve` 取回邀请，核对主机身份后调用目标主机的 `POST /v1/pairing/claim`。浏览器通过同源的 `POST /v1/pairing/code/claim` 兑换短码，仅可配对当前页面所属的主机。旧链接中的邀请码仍通过 `POST /v1/pairing/claim` 兑换，页面打开后移除链接片段。浏览器凭据保存在该标签页的会话存储中，同一标签页重新加载可继续使用。可在桌面撤销设备访问。
 
-手机工作区访问配对的执行机及其 Spaces。局域网使用已配置的可达地址。公网链接使用能把 `/mobile` 和对应 `/v1/*` 请求转发到该 Core 的已有 HTTPS 入口。仅提供加密配对通道的托管 Tunnel 不转发浏览器工作区。局域网和公网地址分别配对和保存会话，浏览器当前不在两条线路间自动切换。
+iOS 使用配对时取得的局域网或 HTTPS 地址访问主机，网络变化时重新选择线路。桌面 Web 的 HTTPS 入口需将 `/app` 和 `/v1/*` 转发到同一个 Core。浏览器凭据按来源隔离。
 
 ### Mac mini 与 Cloudflare Tunnel
 

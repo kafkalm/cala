@@ -1,6 +1,6 @@
 # 移动端色板
 
-适用于手机浏览器、iOS 和 Duo 展开屏。原生应用从 UIKit 读取当前设备的浅色和深色语义色，手机浏览器用同一组角色的回退色。桌面沿用已有主题。
+移动端指 iOS App，包括 Duo 的不同屏幕形态。应用从 UIKit 读取设备的浅色和深色语义色。桌面版单独维护配色。
 
 | 用途 | 浅色基色 | 深色基色 | 使用范围 |
 | --- | --- | --- | --- |
@@ -13,7 +13,7 @@
 
 ## 按钮和状态
 
-| Duo 模拟器 · 浅色审批 | 手机浏览器 · 深色审批 | 手机浏览器 · 深色问答 |
+| Duo 模拟器 · 浅色审批 | 历史验证 · 深色审批 | 历史验证 · 深色问答 |
 | --- | --- | --- |
 | ![浅色审批](proposals/duo-outer-navigation/session-approval-light.png) | ![深色审批](proposals/duo-outer-navigation/session-approval-dark.png) | ![深色问答](proposals/duo-outer-navigation/session-question-dark.png) |
 
@@ -25,11 +25,11 @@
 - [会话输入区](proposals/duo-outer-navigation/session-composer-attachments.png)使用单层卡片，文字随输入向上扩展。附件、模型和上下文靠左，语音、停止和发送靠右。小屏优先收起模型的附加信息，完整选项仍能从模型菜单查看。
 - 移动端发送按钮统一用向上箭头。无障碍名称保留当前操作的含义，区分发送、补充指令和排队。
 - 附件、工具和麦克风保留中性图标，停止只将图标着红。所有状态保留文字或形状提示。开启增强对比度时，用系统正文色保证可读性。
-- 颜色统一维护在 [移动端 CSS](../../desktop/src/features/spaces/ios.css)，原生颜色由 [UIKit](../../ios/Cala/App.swift) 提供。
+- 颜色统一维护在 [移动端 CSS](../../desktop/src/ios/spaces/ios.css)，原生颜色由 [UIKit](../../ios/Cala/App.swift) 提供。
 
 ## 授权范围
 
-手机浏览器连接隔离 Core，使用仓库里的协议测试程序。选项由本次请求决定。
+以下历史截图来自连接隔离 Core 的协议测试。选项由本次请求决定。
 
 | [Claude 项目规则](proposals/duo-outer-navigation/session-approval-claude.png) | [ACP 记住选择](proposals/duo-outer-navigation/session-approval-acp.png) | [Codex 本轮与会话](proposals/duo-outer-navigation/session-approval-codex.png) |
 | --- | --- | --- |
@@ -38,4 +38,4 @@
 ## 设计参考
 
 - [ChatGPT 内嵌卡片指南](https://developers.openai.com/plugins/concepts/ui-guidelines)与[官方示例](https://developers.openai.com/images/apps-sdk/inline_card_layout.png)建议集中突出一个主操作。Cala 用浅暖橙填充标出允许。
-- [T3 Code 移动端审批组件](https://github.com/pingdotgg/t3code/blob/38bf07b48706076ac2138b0cb508312acc2feb15/apps/mobile/src/features/threads/PendingApprovalCard.tsx)按操作区分主次和拒绝，按钮逐行占满宽度。Cala 常见审批只有两个选择，横向并排可以给命令详情留出更多空间。
+- [T3 Code 移动端审批组件](https://github.com/pingdotgg/t3code/blob/38bf07b48706076ac2138b0cb508312acc2feb15/apps/mobile/src/shared/threads/PendingApprovalCard.tsx)按操作区分主次和拒绝，按钮逐行占满宽度。Cala 常见审批只有两个选择，横向并排可以给命令详情留出更多空间。

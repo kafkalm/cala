@@ -9,7 +9,8 @@ import time
 from pathlib import Path
 
 sys.dont_write_bytecode = True
-from delegation import exercise, radar_decision
+from delegation import check_skill, exercise, radar_decision
+skill_checked = False
 server=None
 agent=os.path.basename(sys.argv[0])
 agy=agent=='agy'
@@ -42,8 +43,13 @@ if claude:
         assert os.environ['ANTHROPIC_AUTH_TOKEN'] == 'fixture-router-secret'
         assert os.environ['ANTHROPIC_API_KEY'] == ''
     servers=json.loads(args[args.index("--mcp-config")+1])["mcpServers"] if "--mcp-config" in args else {}
-    assert set(servers) <= {'cala'}
+    assert set(servers) <= {'cala','cala_ui'}
+    check_skill(args[args.index('--append-system-prompt')+1] if '--append-system-prompt' in args else '')
     server=servers.get("cala")
+    frontend=servers.get("cala_ui")
+    if frontend:
+        assert os.getenv('CALA_ROLE') == 'bot' and set(servers)=={'cala_ui'}
+        assert 'mcp__cala_ui__*' in args and '--strict-mcp-config' in args
     assert args[args.index('--permission-mode')+1] in ('default','auto','bypassPermissions')
     assert '--permission-prompt-tool' in args and 'stdio' in args
     session=next(a.split('=',1)[1] for a in args if a.startswith(('--session-id=','--resume=')))
@@ -54,7 +60,10 @@ else:
     elif agy: assert args in (['acp'],['acp','--dangerously-skip-permissions'])
     else:
         assert args==['acp']
-        assert json.loads(os.environ['OPENCODE_CONFIG_CONTENT'])['permission'] in ('ask','allow')
+        permission=json.loads(os.environ['OPENCODE_CONFIG_CONTENT'])['permission']
+        if os.getenv('CALA_ROLE') == 'bot':
+            assert permission['bash'] == {'*':'deny','cala':'allow','cala *':'allow'}
+        else:assert permission in ('ask','allow')
     session=None
 writer=threading.Lock()
 active=None
@@ -107,9 +116,13 @@ for line in sys.stdin:
             reply(req,{'protocolVersion':1,'agentCapabilities':{'promptCapabilities':{'image':args==['acp'] or new_acp},'sessionCapabilities':{'resume':{}} if agy or new_acp else {},'loadSession':not (agy or new_acp) and os.environ.get('CALA_TEST_NO_LOAD')!='1'},'authMethods':[]})
     elif method in ('session/new','session/load','session/resume'):
         if agy or new_acp: assert method!='session/load'
-        servers=req['params']['mcpServers']
-        assert not servers or [item['name'] for item in servers]==['cala']
-        server=next(iter(servers),None)
+        servers={s['name']:s for s in req['params']['mcpServers']}
+        server=servers.get('cala')
+        frontend=servers.get('cala_ui')
+        if frontend:
+            assert os.getenv('CALA_ROLE')=='bot' and set(servers)=={'cala_ui'}
+            assert frontend['env']==[]
+            if not new_acp and not agy: assert permission['cala_ui_*']=='allow'
         session=req['params'].get('sessionId',str(uuid.uuid4()))
         if method=='session/load':
             for _ in range(300):
@@ -137,6 +150,9 @@ for line in sys.stdin:
             prompt=blocks[0]['text']
         else:
             blocks=[] if claude else req['params']['prompt']
+        if not claude and not skill_checked and prompt!='/compact':
+            check_skill(blocks.pop()['text'] if os.getenv('CALA_ROLE') else '')
+            skill_checked = True
         if claude and model=='fixture-claude':
             send({'type':'system','subtype':'init','session_id':session,'model':model,'effort':'high'})
             send({'type':'system','subtype':'init','session_id':session,'parent_tool_use_id':'child','effort':'low'})
@@ -179,6 +195,28 @@ for line in sys.stdin:
             data=json.loads(prompt.split('\n\n',1)[1])
             finish(text='Side: '+data['question'])
             continue
+        if prompt == 'fixture-cli-session':
+            from delegation import verify_session
+            finish(text=verify_session())
+            continue
+        if prompt.startswith('You are Cala Bot,'):
+            assert not server
+            if agy:
+                checks = [('run_command', dict(CommandLine='cala --json project list'), 'selected'),
+                          ('run_command', dict(CommandLine='cala context && echo second'), 'cancelled'),
+                          ('call_mcp_tool', dict(ServerName='cala_ui', ToolName='client_settings'),
+                           'selected' if frontend else 'cancelled'),
+                          ('call_mcp_tool', dict(ServerName='cala', ToolName='client_settings'), 'cancelled')]
+                for name,raw,expected in checks:
+                    tool=dict(name=name,kind='execute',rawInput=raw,args=raw)
+                    send(dict(id='cli',method='session/request_permission',params=dict(sessionId=session,toolCall=tool,
+                        options=[dict(optionId='always',kind='allow_always'),dict(optionId='once',kind='allow_once')])))
+                    reply_to_cli=json.loads(next(sys.stdin))
+                    outcome=reply_to_cli['result']['outcome']
+                    assert outcome['outcome']==expected and outcome.get('optionId')==('once' if expected=='selected' else None)
+            from bot import with_frontend
+            finish(text=with_frontend(session,prompt,frontend))
+            continue
         if prompt.startswith('Triage product feedback'):
             assert not server
             finish(text=radar_decision(prompt,model,'claude' if claude else ('agy' if agy else 'opencode')))
@@ -189,7 +227,7 @@ for line in sys.stdin:
             finish(text='Verified by commander')
             continue
         if prompt.endswith('Current request:\nreview handoff fixture'):
-            assert '"text":"approve"' in prompt and 'read_session_history' in prompt
+            assert '"text":"approve"' in prompt and 'cala task read' in prompt
             assert '--resume=' not in ' '.join(args)
         if prompt=='crash':sys.exit(7)
         if prompt=='failed':finish(failed=True)
@@ -223,3 +261,7 @@ for line in sys.stdin:
         assert outcome['outcome']=='cancelled' or outcome['optionId'] in ('allow','deny','always')
         finish(cancel=outcome['outcome']=='cancelled')
     else:raise AssertionError(req)
+
+if claude and os.getenv('CALA_ROLE') == 'bot' and os.getenv('CALA_TEST_BOT_THREAD'):
+    # Claude writes the transcript after the final result when stdin closes.
+    Path(os.environ['CALA_TEST_BOT_THREAD']).with_suffix('.flushed').touch()

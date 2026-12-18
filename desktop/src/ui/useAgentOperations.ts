@@ -1,5 +1,6 @@
+import type {WorkspaceApi} from '../api/workspace';
 import {useEffect,useRef,useState} from 'react';
-import type {WorkspaceApi} from '../features/topics/AgentPicker';
+
 import type {AgentInstallation} from './InstallInfo';
 
 type Operation = NonNullable<AgentInstallation['operation']>;

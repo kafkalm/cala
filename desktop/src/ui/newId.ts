@@ -1,4 +1,4 @@
-// The paired mobile client can also open on a trusted HTTP LAN.
+// Desktop Web can run on an HTTP LAN where randomUUID is unavailable.
 export function newId(){
   if(crypto.randomUUID)return crypto.randomUUID();
   const bytes=crypto.getRandomValues(new Uint8Array(16));

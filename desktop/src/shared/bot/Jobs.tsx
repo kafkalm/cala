@@ -1,0 +1,213 @@
+import { useState } from 'react';
+import {
+  ArrowDown,
+  Check,
+  ChevronDown,
+  ChevronRight,
+  Circle,
+  CircleAlert,
+  CircleCheck,
+  CircleStop,
+  LoaderCircle,
+  MessageCircleQuestion,
+  Reply,
+  ShieldQuestion,
+} from 'lucide-react';
+import { uiText as t } from '../../i18n';
+import { workspaceApi as api } from '../../api/workspace';
+import { type Controls, type Job, step, stepParts, title } from './model';
+
+export function JobStep({ job }: { job: Job }) {
+  const [label, count] = stepParts(job);
+  if (!count) return label;
+  return (
+    <>
+      <span className="bot-step-label">{label} </span>
+      {count}
+    </>
+  );
+}
+
+export function StateIcon({ job }: { job: Job }) {
+  if (job.request?.kind === 'pendingApproval') return <ShieldQuestion size={16} />;
+  if (job.state === 'running' || job.state === 'stopping') {
+    const value = job.progress;
+    const fraction = value?.total ? (value.completed || 0) / value.total : undefined;
+    return (
+      <svg
+        aria-hidden
+        className={'bot-ring' + (fraction === undefined ? ' spin' : '')}
+        viewBox="0 0 18 18"
+        width={17}
+        height={17}
+        fill="none"
+        stroke="currentColor"
+        strokeWidth={1.85}
+      >
+        <circle cx={9} cy={9} r={7.2} opacity={0.17} />
+        <circle
+          cx={9}
+          cy={9}
+          r={7.2}
+          transform="rotate(-90 9 9)"
+          pathLength={100}
+          strokeDasharray={(fraction ?? 0.72) * 100 + ' 100'}
+          strokeLinecap="round"
+        />
+      </svg>
+    );
+  }
+  const Icon =
+    job.state === 'waiting'
+      ? MessageCircleQuestion
+      : job.state === 'idle'
+        ? CircleCheck
+        : job.state === 'stopped'
+          ? CircleStop
+          : CircleAlert;
+  return <Icon size={16} />;
+}
+
+function Work({
+  job,
+  expanded,
+  toggle,
+  controls,
+}: {
+  job: Job;
+  expanded: boolean;
+  toggle: () => void;
+  controls: Controls;
+}) {
+  const { selection, nav, jobs } = controls;
+  const [stopping, setStopping] = useState(false);
+  const selected = selection?.flow === job.id;
+  const label = title(job, jobs);
+  const p = job.progress;
+  const running = job.state === 'running';
+  const destination = !running && job.state !== 'stopping' && job.state !== 'stopped' ? job.result : undefined;
+  const show = expanded && (running || job.state === 'stopping');
+  async function stop() {
+    setStopping(true);
+    try {
+      await api('botStop', { id: job.id });
+      nav.refresh();
+    } catch (e) {
+      nav.error(e);
+    } finally {
+      setStopping(false);
+    }
+  }
+  return (
+    <div className="bot-work" data-job={job.id} data-state={job.state}>
+      <button
+        type="button"
+        className="bot-chip"
+        aria-expanded={running ? show : undefined}
+        aria-disabled={!running && !destination}
+        title={label + ' · ' + step(job)}
+        onClick={() => (destination ? nav.jump(destination) : running && toggle())}
+      >
+        <StateIcon job={job} />
+        <strong>{label}</strong>
+        <span>
+          <JobStep job={job} />
+        </span>
+        {destination ? (
+          <ArrowDown size={14} />
+        ) : running ? (
+          show ? (
+            <ChevronDown size={14} />
+          ) : (
+            <ChevronRight size={14} />
+          )
+        ) : null}
+      </button>
+      {(running || job.state === 'stopping') && (
+        <div className="bot-expand" data-open={show} inert={!show} aria-hidden={!show}>
+          <div>
+            <div className="bot-steps">
+              <ol>
+                {p?.past.map((item, i) => (
+                  <li key={i}>
+                    <CircleCheck size={15} />
+                    {item}
+                  </li>
+                ))}
+                <li aria-current="step">
+                  <StateIcon job={job} />
+                  <b>{p?.step || step(job)}</b>
+                  {p?.total ? (
+                    <em>
+                      {p.completed} / {p.total}
+                    </em>
+                  ) : null}
+                </li>
+                {p?.next.map((item, i) => (
+                  <li key={i}>
+                    <Circle size={14} />
+                    {item}
+                  </li>
+                ))}
+              </ol>
+              <div className="bot-job-actions">
+                <button
+                  type="button"
+                  aria-pressed={selected}
+                  disabled={!running}
+                  onClick={() => nav.quote({ flow: job.id, name: label })}
+                >
+                  {selected ? <Check size={15} /> : <Reply size={15} />}
+                  {selected ? t('botQuoted') : t('botAdd')}
+                </button>
+                <button type="button" disabled={stopping || !running} onClick={stop}>
+                  {stopping ? <LoaderCircle className="spin" size={14} /> : <CircleStop size={15} />}
+                  {t('stop')}
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+export function Jobs({
+  items,
+  expanded,
+  setExpanded,
+  controls,
+}: {
+  items: Job[];
+  expanded?: string;
+  setExpanded: (id?: string) => void;
+  controls: Controls;
+}) {
+  const visible = items.slice(0, 3);
+  if (expanded && !visible.some((j) => j.id === expanded)) {
+    const target = items.find((j) => j.id === expanded);
+    if (target) visible[2] = target;
+  }
+  return (
+    <div className="bot-work-list">
+      {visible.map((job) => (
+        <Work
+          key={job.id}
+          job={job}
+          controls={controls}
+          expanded={expanded === job.id}
+          toggle={() => setExpanded(expanded === job.id ? undefined : job.id)}
+        />
+      ))}
+      {items.length > 3 && (
+        <button
+          className="bot-more"
+          onClick={() => controls.nav.open('jobs', 'all', items[0].parent || items[0].id)}
+        >
+          {t('botAllJobs', { count: items.length })}
+        </button>
+      )}
+    </div>
+  );
+}

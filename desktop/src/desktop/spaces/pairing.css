@@ -1,0 +1,9 @@
+.pairing-card {width:100%;text-align:start;border-radius:18px;padding:14px;transition:background .16s,border-color .16s,transform .16s}
+.pairing-screen {position:relative;display:grid;grid-template-columns:minmax(0,1fr);place-items:center;padding:max(16px,env(safe-area-inset-top)) max(16px,env(safe-area-inset-right)) max(16px,env(safe-area-inset-bottom)) max(16px,env(safe-area-inset-left));overflow:auto}
+.pairing-screen form {width:min(100%,24rem);padding:20px;display:grid;gap:14px}
+.pairing-screen h1 {display:flex;align-items:center;gap:8px;font-weight:650}
+.pairing-screen .settings-primary {min-height:44px;justify-content:center}
+.pairing-screen .settings-field {min-width:0;font-size:var(--type-body)}
+.pairing-screen [role=alert] {color:var(--status-amber);overflow-wrap:anywhere}
+.pairing-screen input {font-size:16px}
+.pairing-screen .settings-field input:focus-visible {outline:2px solid var(--action-focus);outline-offset:0;border-color:transparent}

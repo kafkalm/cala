@@ -104,6 +104,7 @@ mod tests {
         let tmp = tempfile::tempdir()?;
         let path = tmp.path().join("db");
         let db = Db::open(&path, tmp.path())?;
+        db.rewind_bot_jobs()?;
         db.0.lock().unwrap().execute_batch(
             "DROP INDEX topic_worktree_path;
             ALTER TABLE topics DROP COLUMN worktree_path;

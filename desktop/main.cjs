@@ -1,5 +1,5 @@
 const {uiText,selectLocale}=require('./src/i18n/catalog.cjs');
-const {app, BrowserWindow, dialog, ipcMain} = require('electron');
+const {app, BrowserWindow, dialog, ipcMain, globalShortcut, systemPreferences} = require('electron');
 const path = require('node:path');
 
 const fs = require('node:fs');
@@ -8,6 +8,7 @@ const icons = {
   dark: path.join(__dirname, 'assets/cala.png')
 };
 let iconMode = 'light';
+let currentWorkspace;
 
 function openWorkspace() {
   const window = new BrowserWindow({
@@ -27,6 +28,7 @@ function openWorkspace() {
     });
   });
   window.loadFile(path.join(__dirname, '../docs/design/workspace/preview.html'));
+  currentWorkspace=window;
   return window;
 }
 app.whenReady().then(() => {
@@ -63,6 +65,22 @@ app.whenReady().then(() => {
     return canceled ? null : filePaths[0];
   });
   const workspace = openWorkspace();
+  const voiceKey='CommandOrControl+Shift+K';
+  const registered=globalShortcut.register(voiceKey,()=>{
+    const existing=currentWorkspace&&!currentWorkspace.isDestroyed();
+    const win=existing?currentWorkspace:openWorkspace();
+    if(win.isMinimized())win.restore();
+    if(process.platform==='darwin')app.show();
+    win.show();
+    win.focus();
+    const start=()=>{if(!win.isDestroyed())win.webContents.send('cala:bot-voice')};
+    if(win.webContents.isLoadingMainFrame())win.webContents.once('did-finish-load',start);
+    else start();
+  });
+  ipcMain.handle('cala:bot-shortcut',()=>registered);
+  ipcMain.handle('cala:microphone-ready',()=>
+    !['darwin','win32'].includes(process.platform) || systemPreferences.getMediaAccessStatus('microphone')==='granted');
+  app.on('will-quit',()=>{if(registered)globalShortcut.unregister(voiceKey)});
   const feishu=require('./feishu-menu.cjs').installFeishuMenu();
   const setup=require('./setup.cjs').registerSetup();
   ipcMain.on('cala:locale',(event,locale)=>{

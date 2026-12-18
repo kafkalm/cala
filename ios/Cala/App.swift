@@ -153,7 +153,6 @@ final class WorkspaceController: UIViewController, WKNavigationDelegate, WKScrip
         let scripts = webView.configuration.userContentController
         scripts.removeAllUserScripts()
         let bootstrap = """
-        document.documentElement.dataset.ios = "";
         \(paletteScript);
         window.calaMobile={paired:\(host.paired),scope:"\(host.cacheScope)",call:body=>window.webkit.messageHandlers.cala.postMessage(body)};
         """

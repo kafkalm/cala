@@ -5,9 +5,11 @@
   "main": "main.cjs",
   "scripts": {
     "build": "node build.mjs",
-    "typecheck": "tsc --noEmit",
+    "build:desktop": "node build.mjs desktop",
+    "build:ios": "node build.mjs ios",
+    "typecheck": "tsc --noEmit && tsc -p tsconfig.desktop.json && tsc -p tsconfig.ios.json",
     "test": "node --experimental-strip-types --test tests/*.test.cjs tests/*.test.ts",
-    "start": "npm run build && electron ."
+    "start": "npm run build:desktop && electron ."
   },
   "dependencies": {
     "@base-ui/react": "^1.9.0",

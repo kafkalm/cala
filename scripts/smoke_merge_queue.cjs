@@ -40,7 +40,7 @@ async function start(name, port) {
       CALA_DATA_DIR: path.join(dir, name),
       CALA_TOKEN: token,
       CALA_DEVICE_NAME: name,
-      CALA_MOBILE_HTML: path.join(root, 'docs/design/workspace/preview.html'),
+      CALA_APP_HTML: path.join(root, 'docs/design/workspace/preview.html'),
     },
     stdio: ['ignore', 'ignore', 'inherit'],
   });
@@ -154,9 +154,9 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
       if (!localStorage.getItem('cala.workspace.theme')) localStorage.setItem('cala.workspace.theme', 'dark');
     });
     const invitation = await api(controller, '/v1/pairing/invites', { local_url: controller });
-    await phone.goto(controller + '/mobile');
+    await require('./fixtures/ios.cjs').openIOS(phone, controller);
     await phone.locator('.intro-connect').tap();
-    await phone.getByLabel('配对码', { exact: true }).fill(invitation.qr_payload.code);
+    await phone.locator('form input').fill(JSON.stringify(invitation.qr_payload));
     await phone.locator('.mobile-merges > summary').waitFor({ timeout: 8000 });
     const bell = win.getByRole('button', { name: '需要你 1', exact: true });
     await bell.waitFor();
@@ -348,6 +348,8 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
     });
     await phone.evaluate(() => localStorage.setItem('cala.workspace.theme', 'light'));
     await phone.reload();
+    // The iOS host restores the open session on relaunch.
+    await phone.locator('.session-page .session-back').first().tap();
     await phone.locator('.mobile-attention .mobile-merges > summary').waitFor();
     assert.equal(await phone.locator('.mobile-request').count(), 0);
     await phone.screenshot({ path: path.join(dir, 'phone-light.png') });

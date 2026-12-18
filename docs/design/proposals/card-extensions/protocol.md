@@ -132,4 +132,4 @@ Core 按清单的参数数组启动程序，工作目录为该扩展目录。不
 - **故障**　无效 JSON、超时或异常退出只影响该批。缺失、重复或格式错误的结果只影响对应目标。限流遵守恢复时间，授权失败等登录后手动重试。
 - **分发**　[快照](../../../../crates/cala-core/src/queries/board.rs) 不等待外部进程。来源和外部程序按扩展各提供前三项、总数和异常数。客户端从现有 Topic 和 Task 数据计算其他内置项，统一按项目顺序展示。两区独立展开，共用同一版本的详情请求，在各自区域内筛选和分段渲染。旧版 Core 的来源也在原位置展开。
 
-[Core 接口](../../../api.md#card-extensions) · [调度实现](../../../../crates/cala-core/src/card_extensions/runner.rs) · [卡片实现](../../../../desktop/src/features/topics/CardExtensions.tsx)
+[Core 接口](../../../api.md#card-extensions) · [调度实现](../../../../crates/cala-core/src/card_extensions/runner.rs) · [卡片实现](../../../../desktop/src/shared/topics/CardExtensions.tsx)

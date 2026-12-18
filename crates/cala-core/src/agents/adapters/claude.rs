@@ -68,7 +68,8 @@ pub(super) const ADAPTER: Adapter = Adapter {
             resume,
             effort: reasoning_effort,
             model,
-            worker_tool,
+            servers: mcp_servers,
+            env,
             ..
         } = ctx;
         let mut args = vec![
@@ -101,17 +102,34 @@ pub(super) const ADAPTER: Adapter = Adapter {
         if let Some(model) = model {
             args.extend(["--model".into(), model.into()]);
         }
-        if let Some(tool) = worker_tool {
+        if env
+            .iter()
+            .any(|(name, value)| name == "CALA_ROLE" && value == "bot")
+        {
+            // Bot has no interactive Shell permission panel. Scope its native tool
+            // to the session CLI. Core still handles user confirmation on writes.
             args.extend([
-                "--mcp-config".into(),
-                json!({"mcpServers":{"cala":tool}}).to_string(),
+                "--tools".into(),
+                "Bash".into(),
+                "--allowedTools".into(),
+                "Bash(cala:*)".into(),
+                "--strict-mcp-config".into(),
             ]);
-        } else {
+            if mcp_servers.contains_key("cala_ui") {
+                args.extend(["--allowedTools".into(), "mcp__cala_ui__*".into()]);
+            }
+        } else if mcp_servers.is_empty() {
             args.extend([
                 "--tools".into(),
                 String::new(),
                 "--strict-mcp-config".into(),
                 "--no-session-persistence".into(),
+            ]);
+        }
+        if !mcp_servers.is_empty() {
+            args.extend([
+                "--mcp-config".into(),
+                json!({"mcpServers":mcp_servers}).to_string(),
             ]);
         }
         Ok(args)

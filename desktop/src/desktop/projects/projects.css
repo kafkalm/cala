@@ -1,0 +1,28 @@
+.directory-label {display:flex;align-items:baseline;justify-content:space-between;flex-wrap:wrap;gap:4px 10px;margin-top:20px}
+.project-sheet .directory-row input {height:100%;padding:0;border:0;outline:0;box-shadow:none;background:transparent}
+.directory-row input::placeholder {color:var(--text-secondary)}
+.project-sheet .directory-row:has([aria-invalid=true]) {border-color:var(--status-amber);box-shadow:0 0 0 3px color-mix(in oklab,var(--status-amber) 13%,transparent)}
+.directory-row {display:flex;align-items:center;gap:10px;min-height:42px;padding:4px 10px 4px 12px;border:1px solid var(--seam);border-radius:.5rem;font-size:.82rem}
+.directory-row svg {color:var(--text-secondary);flex:none}
+.directory-row button {margin-inline-start:auto;background:transparent;color:var(--wordmark);font-size:.78rem}
+.directory-row button {flex-shrink:0}
+.directory-row .directory-change {display:grid;place-items:center;min-height:32px;min-width:44px;padding:0 8px;border-radius:8px}
+.directory-change>* {grid-area:1/1}
+.directory-change[aria-busy=true] {background:var(--selected);cursor:progress}
+.directory-change[aria-busy=true] span {opacity:0}
+.directory-row .directory-reset {margin-inline-start:0}
+.space-editor .project-fields label {display:flex;flex-direction:column;gap:8px;margin:0}
+.space-editor .project-fields label+label {margin-top:20px}
+.space-editor input {width:100%;min-width:0;height:42px;padding:0 12px;border:1px solid var(--seam);border-radius:8px;background:var(--card);font:inherit;font-size:.85rem;color:inherit}
+.space-editor .project-fields [role=alert] {margin:12px 0 0}
+
+.space-editor .project-fields input {flex:none}
+.space-editor .editor-row input {flex:1;width:0}
+.space-editor .agent-picker + label {margin-top:20px}
+.project-sheet .editor-row input {flex:1;width:0}
+.project-sheet .editor-row {margin:0}
+.space-editor form {display:flex;flex-direction:column;min-height:0}
+.space-editor :is(header,footer) {flex:none}
+.space-editor .project-fields {overflow-y:auto;overscroll-behavior:contain;scrollbar-width:thin}
+
+.desktop-app .radar-control-actions .settings-button{min-height:32px;padding:6px 10px;gap:6px}

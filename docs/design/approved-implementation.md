@@ -1,6 +1,6 @@
 # 已确认设计与当前实现
 
-更新于 2026-12-17。桌面与 Web 共用构建入口 `workspace/preview.html`。
+更新于 2026-12-18。Electron 和桌面 Web 共用 `workspace/preview.html`。移动端指 iOS App，独立构建 `ios/Resources/index.html`。
 
 | 页面／组件 | 定稿 | 实现 |
 | --- | --- | --- |
@@ -11,7 +11,8 @@
 | 手机工作区 | [手机端功能表](../mobile-features.md) | 手机优先处理任务与反馈。会话工具从「⋯」进入，支持审阅和批注。设置里的「高级」收纳设备邀请、连接状态、项目查询和语音。项目与扩展配置保留在桌面。 |
 | 桌面连接器扩展 | [设备和版本管理](proposals/workspace-polish/connector-extensions.png) | 每个服务一张卡，复用 Agent 设备选择、版本及更新控件。右侧垃圾桶悬停和确认框均标明「卸载飞书连接器」或「卸载 Slack 连接器」。保留账号与绑定。 |
 | 手机首次连接 | [三幕引导与配对面板](proposals/mobile-pairing/README.md) | 在任意一幕点「连接电脑」，输入或粘贴 8 位码后自动连接。已有配对直接进入工作区。桌面 Setup 保持原样。 |
-| 工作区明暗配色 | [桌面色板](../../desktop/src/materials.css) · [按钮样式](../../desktop/src/features/settings/settings.css) · [移动端色板](mobile-palette.md) | 桌面打开页面或表单用中性表面 `settings-button`，确认提交用 `settings-primary`（浅色 `#445666`，深色 `#c2c9d5`），取消用 `settings-cancel`。选中状态可用主题强调色。手机按移动端语义色渲染。 |
+| 工作区明暗配色 | [桌面色板](../../desktop/src/desktop/palette.css) · [按钮样式](../../desktop/src/shared/settings/settings.css) · [移动端色板](mobile-palette.md) | 桌面打开页面或表单用中性表面 `settings-button`，确认提交用 `settings-primary`（浅色 `#445666`，深色 `#c2c9d5`），取消用 `settings-cancel`。选中状态可用主题强调色。手机按移动端语义色渲染。 |
+| Cala Bot | [黑羽海鹦](proposals/cala-bot/01-entry/puffin/README.md) · [唤起与双聊](proposals/cala-bot/02-activation/README.md) · [多任务并行](proposals/cala-bot/03-parallel/README.md) · [iOS 实测](proposals/cala-bot/04-ios/README.md) | [当前实现与截图](proposals/cala-bot/implementation/README.md) · 顶栏进入同一条对话。进度在原处更新，结果按到达顺序交付。支持双聊、语音、记忆、历史决策、交付物和定时任务。CLI 操作 Core，客户端执行导航、设置和授权，A2UI 负责提问与确认。 |
 | 桌面顶部 ⌘K | [搜索与创建](proposals/desktop-core-flow/04-command-search-create.png) | 精确匹配优先打开；新诉求在当前项目创建 Topic。 |
 | Duo 底部 Go To | [agy 分层面板](proposals/duo-outer-navigation/go-to-input-agy.png) | 搜索胶囊贴近键盘，结果和新建 Topic 在上方独立卡片。 |
 | 连续侧栏／顶栏、Quiet Tide 材质 | [全局](references/quiet-tide-approved.png) | `materials.css`，背景只承托界面；保留原图标和手写 Cala，界面与聊天正文使用系统默认字体，代码与终端保持等宽 |
@@ -124,7 +125,7 @@ Validation: TypeScript and shared Web/desktop build pass. Web verified project a
 - 底部保留 Needs You 和 Projects。Needs You 汇总当前 Space 的待处理请求，直接定位对应 Session 中的请求。Working 可展开查看进行中的任务。
 - Projects 先列出项目及 Needs You / Working 的 Topic 数量。进入项目后切换三个阶段，点标题快速换项目，返回保留列表滚动。设置从列表右上角进入；项目归档在看板菜单中。
 - 手机 Session 铺满页面，复用对话、审批、补充消息、停止及恢复操作。每个 Task 对应一个 Session，Context 数字表示已用百分比。
-- Web 演示参数为 `workspace/preview.html?layout=mobile`。连接真实 Core 使用[手机配对入口](../api.md#手机浏览器工作区)。手机、桌面与演示共用前端构建。
+- Electron 与 `/app` 使用桌面构建，缩放窗口保留项目栏和三列看板。移动端指 [iOS App](../../ios/README.md)，独立构建与验收，使用 UIKit 配色和 iOS 导航。参见 [iOS 管家](proposals/cala-bot/04-ios/README.md)。
 - 视口按 [WebKit 公布的 iPhone Duo Safari 尺寸](https://webkit.org/blog/18486/webkit-features-for-safari-27-1/#viewport-sizes)验收。外屏 382×580–618 及 594×368–406，内屏 669×867–902 及 951×585–620，并覆盖分屏窗口 385×571–609。尺寸均为 CSS 像素。
 
 **Web 与折叠布局**：Chrome 用 WebKit 公布的视口验证内外屏、横竖屏和分屏尺寸，并覆盖 320px。验证触摸操作、项目快切、浅深色、模拟安全区与 272px 键盘可视区、改尺寸时保留会话及草稿、返回保留项目列表滚动。

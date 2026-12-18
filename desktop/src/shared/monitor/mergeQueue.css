@@ -1,0 +1,100 @@
+/* Shared Git status, merge list and notification counts. */
+.workspace-app {
+  --wm-ease: var(--qt-ease);
+  --wm-cell-hover: var(--nav-hover, var(--selected));
+  --wm-divider: var(--seam);
+  --wm-track: color-mix(in srgb, currentColor 22%, transparent);
+  --wm-ink: var(--text-main);
+  --wm-muted: var(--text-secondary);
+  --wm-faint: var(--text-muted, var(--text-secondary));
+  --wm-accent: var(--status-cyan);
+  --wm-accent-soft: var(--qt-accent-soft);
+  --wm-green: var(--status-green);
+  --wm-amber: var(--status-amber);
+  --wm-amber-well: color-mix(in srgb, var(--status-amber) 10%, transparent);
+  --wm-switch-track: color-mix(in srgb, var(--text-main) 20%, transparent);
+  --wm-switch-thumb: #fff;
+}
+
+.wm-pop-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 4px 6px 10px;
+  margin-bottom: 6px;
+  border-bottom: 1px solid var(--wm-divider);
+}
+
+.wm-pop-head h2 {
+  margin: 0;
+  font-size: var(--type-body);
+  font-weight: 600;
+  line-height: 1.2;
+  color: var(--wm-ink);
+}
+
+.wm-pop-count {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 22px;
+  height: 20px;
+  padding: 0 7px;
+  border-radius: 999px;
+  background: var(--wm-cell-hover);
+  color: var(--wm-muted);
+  font-size: 11px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.wm-pending-copy {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.wm-pending-copy b {
+  display: block;
+  font-size: var(--type-body);
+  font-weight: 550;
+  line-height: 1.3;
+  color: var(--wm-ink);
+  overflow-wrap: anywhere;
+}
+
+.wm-pending-copy small {
+  display: block;
+  font-size: var(--type-meta);
+  line-height: 1.25;
+  color: var(--wm-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* Git belongs to the shared Topic checkout, independent of Task progress. */
+.topic-git {
+  display:inline-flex;align-items:center;gap:5px;min-width:0;max-width:100%;
+  font-size:var(--type-control);font-weight:550;line-height:18px;color:var(--status-amber);
+}
+.topic-git[data-git=merged] {color:var(--status-green)}
+.topic-git[data-git=unknown] {color:var(--text-secondary)}
+.topic-git svg,.topic-git code {flex:none}
+.topic-git>span {white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.topic-git code {font:11px ui-monospace,monospace;color:var(--text-secondary);user-select:text}
+.merge-list>p {color:var(--text-secondary);font-size:var(--type-body);padding:12px 8px;text-align:center}
+.merge-row {
+  display:grid;grid-template-columns:minmax(0,1fr) fit-content(48%);align-items:center;
+  width:100%;min-height:52px;gap:12px;text-align:start;cursor:pointer;padding:9px 8px;border-radius:10px;
+}
+.wm-pending-copy b {display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.merge-row:hover,.merge-list summary:hover {background:var(--nav-hover)}
+.merge-row:active {background:var(--selected)}
+.merge-row:focus-visible,.merge-list summary:focus-visible {outline:2px solid var(--wm-accent);outline-offset:-2px}
+.merge-list details {margin-top:6px;border-top:1px solid var(--seam);padding-top:4px}
+.merge-list summary {display:flex;align-items:center;justify-content:space-between;cursor:pointer;list-style:none;padding:9px 8px;font-size:var(--type-control);color:var(--text-secondary);border-radius:8px}
+.merge-list summary::-webkit-details-marker {display:none}
+.merge-list details[open] summary svg {transform:rotate(180deg)}

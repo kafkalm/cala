@@ -1,0 +1,576 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:cala:workspace:v1",
+  "catalogId": "urn:cala:workspace:v1",
+  "protocolVersion": "1.0",
+  "title": "Cala workspace · Design proposal",
+  "components": {
+    "Column": {
+      "type": "object",
+      "properties": {
+        "id": { "$ref": "https://a2ui.org/specification/v1_0/common_types.json#/$defs/ComponentId" },
+        "component": { "const": "Column" },
+        "children": { "$ref": "https://a2ui.org/specification/v1_0/common_types.json#/$defs/ChildList" }
+      },
+      "required": [ "id", "component", "children" ],
+      "additionalProperties": false
+    },
+    "Row": {
+      "type": "object",
+      "properties": {
+        "id": { "$ref": "https://a2ui.org/specification/v1_0/common_types.json#/$defs/ComponentId" },
+        "component": { "const": "Row" },
+        "children": { "$ref": "https://a2ui.org/specification/v1_0/common_types.json#/$defs/ChildList" }
+      },
+      "required": [ "id", "component", "children" ],
+      "additionalProperties": false
+    },
+    "Text": {
+      "type": "object",
+      "properties": {
+        "id": { "$ref": "https://a2ui.org/specification/v1_0/common_types.json#/$defs/ComponentId" },
+        "component": { "const": "Text" },
+        "text": { "$ref": "https://a2ui.org/specification/v1_0/common_types.json#/$defs/DynamicString" },
+        "variant": {
+          "type": "string",
+          "enum": [
+            "body",
+            "heading",
+            "meta"
+          ]
+        }
+      },
+      "required": [ "id", "component", "text" ],
+      "additionalProperties": false
+    },
+    "Button": {
+      "type": "object",
+      "properties": {
+        "id": { "$ref": "https://a2ui.org/specification/v1_0/common_types.json#/$defs/ComponentId" },
+        "component": { "const": "Button" },
+        "label": { "$ref": "https://a2ui.org/specification/v1_0/common_types.json#/$defs/DynamicString" },
+        "action": {
+          "allOf": [
+            { "$ref": "https://a2ui.org/specification/v1_0/common_types.json#/$defs/Action" },
+            {
+              "type": "object",
+              "required": [ "event" ],
+              "properties": {
+                "event": {
+                  "type": "object",
+                  "properties": {
+                    "name": {
+                      "enum": [
+                        "retry",
+                        "verify",
+                        "openRecord",
+                        "reveal",
+                        "clear",
+                        "read",
+                        "back",
+                        "nextPage",
+                        "close"
+                      ]
+                    }
+                  }
+                }
+              }
+            }
+          ]
+        },
+        "busy": { "$ref": "https://a2ui.org/specification/v1_0/common_types.json#/$defs/DataBinding" },
+        "requiresValue": { "$ref": "https://a2ui.org/specification/v1_0/common_types.json#/$defs/DataBinding" }
+      },
+      "required": [ "id", "component", "label", "action" ],
+      "additionalProperties": false
+    },
+    "CommandInput": {
+      "type": "object",
+      "properties": {
+        "id": { "$ref": "https://a2ui.org/specification/v1_0/common_types.json#/$defs/ComponentId" },
+        "component": { "const": "CommandInput" },
+        "mode": {
+          "type": "string",
+          "enum": [
+            "quick",
+            "chat",
+            "continue"
+          ]
+        },
+        "value": { "$ref": "https://a2ui.org/specification/v1_0/common_types.json#/$defs/DataBinding" },
+        "action": {
+          "allOf": [
+            { "$ref": "https://a2ui.org/specification/v1_0/common_types.json#/$defs/Action" },
+            {
+              "type": "object",
+              "required": [ "event" ],
+              "properties": {
+                "event": {
+                  "type": "object",
+                  "properties": {
+                    "name": {
+                      "enum": [
+                        "command"
+                      ]
+                    }
+                  }
+                }
+              }
+            }
+          ]
+        },
+        "contextRef": {
+          "type": "string",
+          "minLength": 1
+        }
+      },
+      "required": [ "id", "component", "mode", "value", "action" ],
+      "additionalProperties": false
+    },
+    "HistoryFilter": {
+      "type": "object",
+      "properties": {
+        "id": { "$ref": "https://a2ui.org/specification/v1_0/common_types.json#/$defs/ComponentId" },
+        "component": { "const": "HistoryFilter" },
+        "value": { "$ref": "https://a2ui.org/specification/v1_0/common_types.json#/$defs/DataBinding" },
+        "query": { "$ref": "https://a2ui.org/specification/v1_0/common_types.json#/$defs/DataBinding" },
+        "action": {
+          "allOf": [
+            { "$ref": "https://a2ui.org/specification/v1_0/common_types.json#/$defs/Action" },
+            {
+              "type": "object",
+              "required": [ "event" ],
+              "properties": {
+                "event": {
+                  "type": "object",
+                  "properties": {
+                    "name": {
+                      "enum": [
+                        "filter"
+                      ]
+                    }
+                  }
+                }
+              }
+            }
+          ]
+        }
+      },
+      "required": [ "id", "component", "value", "query", "action" ],
+      "additionalProperties": false
+    },
+    "ActivityList": {
+      "type": "object",
+      "properties": {
+        "id": { "$ref": "https://a2ui.org/specification/v1_0/common_types.json#/$defs/ComponentId" },
+        "component": { "const": "ActivityList" },
+        "items": { "$ref": "https://a2ui.org/specification/v1_0/common_types.json#/$defs/DataBinding" },
+        "action": {
+          "allOf": [
+            { "$ref": "https://a2ui.org/specification/v1_0/common_types.json#/$defs/Action" },
+            {
+              "type": "object",
+              "required": [ "event" ],
+              "properties": {
+                "event": {
+                  "type": "object",
+                  "properties": {
+                    "name": {
+                      "enum": [
+                        "openRecord"
+                      ]
+                    }
+                  }
+                }
+              }
+            }
+          ]
+        },
+        "cursor": { "$ref": "https://a2ui.org/specification/v1_0/common_types.json#/$defs/DataBinding" }
+      },
+      "required": [ "id", "component", "items", "action" ],
+      "additionalProperties": false
+    },
+    "DecisionCard": {
+      "type": "object",
+      "properties": {
+        "id": { "$ref": "https://a2ui.org/specification/v1_0/common_types.json#/$defs/ComponentId" },
+        "component": { "const": "DecisionCard" },
+        "record": { "$ref": "https://a2ui.org/specification/v1_0/common_types.json#/$defs/DataBinding" },
+        "action": {
+          "allOf": [
+            { "$ref": "https://a2ui.org/specification/v1_0/common_types.json#/$defs/Action" },
+            {
+              "type": "object",
+              "required": [ "event" ],
+              "properties": {
+                "event": {
+                  "type": "object",
+                  "properties": {
+                    "name": {
+                      "enum": [
+                        "openRecord"
+                      ]
+                    }
+                  }
+                }
+              }
+            }
+          ]
+        }
+      },
+      "required": [ "id", "component", "record", "action" ],
+      "additionalProperties": false
+    },
+    "DecisionDetail": {
+      "type": "object",
+      "properties": {
+        "id": { "$ref": "https://a2ui.org/specification/v1_0/common_types.json#/$defs/ComponentId" },
+        "component": { "const": "DecisionDetail" },
+        "record": { "$ref": "https://a2ui.org/specification/v1_0/common_types.json#/$defs/DataBinding" },
+        "action": {
+          "allOf": [
+            { "$ref": "https://a2ui.org/specification/v1_0/common_types.json#/$defs/Action" },
+            {
+              "type": "object",
+              "required": [ "event" ],
+              "properties": {
+                "event": {
+                  "type": "object",
+                  "properties": {
+                    "name": {
+                      "enum": [
+                        "reveal"
+                      ]
+                    }
+                  }
+                }
+              }
+            }
+          ]
+        }
+      },
+      "required": [ "id", "component", "record", "action" ],
+      "additionalProperties": false
+    },
+    "RequestForm": {
+      "type": "object",
+      "properties": {
+        "id": { "$ref": "https://a2ui.org/specification/v1_0/common_types.json#/$defs/ComponentId" },
+        "component": { "const": "RequestForm" },
+        "request": { "$ref": "https://a2ui.org/specification/v1_0/common_types.json#/$defs/DataBinding" },
+        "selection": { "$ref": "https://a2ui.org/specification/v1_0/common_types.json#/$defs/DataBinding" },
+        "action": {
+          "allOf": [
+            { "$ref": "https://a2ui.org/specification/v1_0/common_types.json#/$defs/Action" },
+            {
+              "type": "object",
+              "required": [ "event" ],
+              "properties": {
+                "event": {
+                  "type": "object",
+                  "properties": {
+                    "name": {
+                      "enum": [
+                        "answer"
+                      ]
+                    }
+                  }
+                }
+              }
+            }
+          ]
+        }
+      },
+      "required": [ "id", "component", "request", "selection", "action" ],
+      "additionalProperties": false
+    },
+    "TaskProgress": {
+      "type": "object",
+      "properties": {
+        "id": { "$ref": "https://a2ui.org/specification/v1_0/common_types.json#/$defs/ComponentId" },
+        "component": { "const": "TaskProgress" },
+        "task": { "$ref": "https://a2ui.org/specification/v1_0/common_types.json#/$defs/DataBinding" },
+        "action": {
+          "allOf": [
+            { "$ref": "https://a2ui.org/specification/v1_0/common_types.json#/$defs/Action" },
+            {
+              "type": "object",
+              "required": [ "event" ],
+              "properties": {
+                "event": {
+                  "type": "object",
+                  "properties": {
+                    "name": {
+                      "enum": [
+                        "reveal"
+                      ]
+                    }
+                  }
+                }
+              }
+            }
+          ]
+        }
+      },
+      "required": [ "id", "component", "task", "action" ],
+      "additionalProperties": false
+    },
+    "TopicCard": {
+      "type": "object",
+      "properties": {
+        "id": { "$ref": "https://a2ui.org/specification/v1_0/common_types.json#/$defs/ComponentId" },
+        "component": { "const": "TopicCard" },
+        "topic": { "$ref": "https://a2ui.org/specification/v1_0/common_types.json#/$defs/DataBinding" },
+        "action": {
+          "allOf": [
+            { "$ref": "https://a2ui.org/specification/v1_0/common_types.json#/$defs/Action" },
+            {
+              "type": "object",
+              "required": [ "event" ],
+              "properties": {
+                "event": {
+                  "type": "object",
+                  "properties": {
+                    "name": {
+                      "enum": [
+                        "reveal"
+                      ]
+                    }
+                  }
+                }
+              }
+            }
+          ]
+        }
+      },
+      "required": [ "id", "component", "topic", "action" ],
+      "additionalProperties": false
+    },
+    "ProjectPicker": {
+      "type": "object",
+      "properties": {
+        "id": { "$ref": "https://a2ui.org/specification/v1_0/common_types.json#/$defs/ComponentId" },
+        "component": { "const": "ProjectPicker" },
+        "items": { "$ref": "https://a2ui.org/specification/v1_0/common_types.json#/$defs/DataBinding" },
+        "action": {
+          "allOf": [
+            { "$ref": "https://a2ui.org/specification/v1_0/common_types.json#/$defs/Action" },
+            {
+              "type": "object",
+              "required": [ "event" ],
+              "properties": {
+                "event": {
+                  "type": "object",
+                  "properties": {
+                    "name": {
+                      "enum": [
+                        "pickProject"
+                      ]
+                    }
+                  }
+                }
+              }
+            }
+          ]
+        }
+      },
+      "required": [ "id", "component", "items", "action" ],
+      "additionalProperties": false
+    },
+    "ReminderSelect": {
+      "type": "object",
+      "properties": {
+        "id": { "$ref": "https://a2ui.org/specification/v1_0/common_types.json#/$defs/ComponentId" },
+        "component": { "const": "ReminderSelect" },
+        "targetRef": {
+          "type": "string",
+          "minLength": 1
+        },
+        "value": { "$ref": "https://a2ui.org/specification/v1_0/common_types.json#/$defs/DataBinding" },
+        "action": {
+          "allOf": [
+            { "$ref": "https://a2ui.org/specification/v1_0/common_types.json#/$defs/Action" },
+            {
+              "type": "object",
+              "required": [ "event" ],
+              "properties": {
+                "event": {
+                  "type": "object",
+                  "properties": {
+                    "name": {
+                      "enum": [
+                        "watch"
+                      ]
+                    }
+                  }
+                }
+              }
+            }
+          ]
+        }
+      },
+      "required": [ "id", "component", "targetRef", "value", "action" ],
+      "additionalProperties": false
+    },
+    "OperationRow": {
+      "type": "object",
+      "properties": {
+        "id": { "$ref": "https://a2ui.org/specification/v1_0/common_types.json#/$defs/ComponentId" },
+        "component": { "const": "OperationRow" },
+        "step": { "$ref": "https://a2ui.org/specification/v1_0/common_types.json#/$defs/DataBinding" },
+        "action": {
+          "allOf": [
+            { "$ref": "https://a2ui.org/specification/v1_0/common_types.json#/$defs/Action" },
+            {
+              "type": "object",
+              "required": [ "event" ],
+              "properties": {
+                "event": {
+                  "type": "object",
+                  "properties": {
+                    "name": {
+                      "enum": [
+                        "inspect",
+                        "retry",
+                        "verify",
+                        "reveal"
+                      ]
+                    }
+                  }
+                }
+              }
+            }
+          ]
+        }
+      },
+      "required": [ "id", "component", "step", "action" ],
+      "additionalProperties": false
+    },
+    "ObjectLink": {
+      "type": "object",
+      "properties": {
+        "id": { "$ref": "https://a2ui.org/specification/v1_0/common_types.json#/$defs/ComponentId" },
+        "component": { "const": "ObjectLink" },
+        "targetRef": {
+          "type": "string",
+          "minLength": 1
+        },
+        "label": { "$ref": "https://a2ui.org/specification/v1_0/common_types.json#/$defs/DynamicString" },
+        "action": {
+          "allOf": [
+            { "$ref": "https://a2ui.org/specification/v1_0/common_types.json#/$defs/Action" },
+            {
+              "type": "object",
+              "required": [ "event" ],
+              "properties": {
+                "event": {
+                  "type": "object",
+                  "properties": {
+                    "name": {
+                      "enum": [
+                        "reveal"
+                      ]
+                    }
+                  }
+                }
+              }
+            }
+          ]
+        }
+      },
+      "required": [ "id", "component", "targetRef", "label", "action" ],
+      "additionalProperties": false
+    },
+    "Feedback": {
+      "type": "object",
+      "properties": {
+        "id": { "$ref": "https://a2ui.org/specification/v1_0/common_types.json#/$defs/ComponentId" },
+        "component": { "const": "Feedback" },
+        "state": {
+          "type": "string",
+          "enum": [
+            "loading",
+            "empty",
+            "error",
+            "stale",
+            "unsupported"
+          ]
+        },
+        "text": { "$ref": "https://a2ui.org/specification/v1_0/common_types.json#/$defs/DynamicString" },
+        "action": {
+          "allOf": [
+            { "$ref": "https://a2ui.org/specification/v1_0/common_types.json#/$defs/Action" },
+            {
+              "type": "object",
+              "required": [ "event" ],
+              "properties": {
+                "event": {
+                  "type": "object",
+                  "properties": {
+                    "name": {
+                      "enum": [
+                        "retry",
+                        "verify",
+                        "clear",
+                        "reveal"
+                      ]
+                    }
+                  }
+                }
+              }
+            }
+          ]
+        }
+      },
+      "required": [ "id", "component", "state", "text" ],
+      "additionalProperties": false
+    }
+  },
+  "functions": {
+    "reveal": {
+      "type": "object",
+      "properties": {
+        "@call": { "const": "reveal" },
+        "args": {
+          "type": "object",
+          "properties": {
+            "targetRef": {
+              "type": "string",
+              "minLength": 1
+            }
+          },
+          "required": [ "targetRef" ],
+          "additionalProperties": false
+        }
+      },
+      "required": [ "@call", "args" ],
+      "returnType": "object",
+      "allowedCallers": "agentOnly"
+    }
+  },
+  "$defs": {
+    "anyComponent": {
+      "oneOf": [
+        { "$ref": "#/components/Column" },
+        { "$ref": "#/components/Row" },
+        { "$ref": "#/components/Text" },
+        { "$ref": "#/components/Button" },
+        { "$ref": "#/components/CommandInput" },
+        { "$ref": "#/components/HistoryFilter" },
+        { "$ref": "#/components/ActivityList" },
+        { "$ref": "#/components/DecisionCard" },
+        { "$ref": "#/components/DecisionDetail" },
+        { "$ref": "#/components/RequestForm" },
+        { "$ref": "#/components/TaskProgress" },
+        { "$ref": "#/components/TopicCard" },
+        { "$ref": "#/components/ProjectPicker" },
+        { "$ref": "#/components/ReminderSelect" },
+        { "$ref": "#/components/OperationRow" },
+        { "$ref": "#/components/ObjectLink" },
+        { "$ref": "#/components/Feedback" }
+      ]
+    },
+    "anyFunction": { "$ref": "#/functions/reveal" }
+  }
+}
