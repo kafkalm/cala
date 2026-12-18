@@ -1,3 +1,4 @@
+import { VoiceModels } from './VoiceModels';
 import { dockIcon, filePicker, type DockIconMode } from '../../api/host';
 import React, { useState, useEffect } from 'react';
 import { ArrowLeft, SlidersHorizontal, Link2, Monitor, KeyRound, Layers, FolderOpen } from 'lucide-react';
@@ -95,7 +96,7 @@ export function WorkspaceSettings(props: SettingsProps) {
         ))}
       </nav>
       <ExtensionViews value={extensionViews}>
-        <SettingsContent {...props} appOptions={<DockIconSetting />} deviceTools={DeviceTools} />
+        <SettingsContent {...props} voiceModels={VoiceModels} appOptions={<DockIconSetting />} deviceTools={DeviceTools} />
       </ExtensionViews>
     </section>
   );

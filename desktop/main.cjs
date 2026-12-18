@@ -33,6 +33,20 @@ function openWorkspace() {
 }
 app.whenReady().then(() => {
   if (process.platform === 'darwin') {
+    const speech = path.join(__dirname, 'dist/cala-speech');
+    ipcMain.handle('cala:apple-speech', (_event, locale, samples) => {
+      if (!fs.existsSync(speech)) return [];
+      return new Promise((resolve, reject) => {
+        const child = require('node:child_process').execFile(speech, locale ? [locale] : [],
+          {timeout: 60000}, (error, output) => {
+            if (error) return reject(error);
+            if (locale) return resolve(output.trim());
+            try { resolve(JSON.parse(output)); } catch (e) { reject(e); }
+          });
+        child.stdin.on('error', reject);
+        child.stdin.end(samples);
+      });
+    });
     const darkPreference = path.join(app.getPath('userData'), 'dark-dock-icon');
     iconMode = fs.existsSync(darkPreference) ? 'dark' : 'light';
     app.dock.setIcon(icons[iconMode]);

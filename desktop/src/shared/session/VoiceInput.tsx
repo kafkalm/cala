@@ -1,6 +1,6 @@
 import { uiText } from '../../i18n';
 import React, { useEffect, useRef, useState } from 'react';
-import { speechInstalled, speechWorker } from './speechResources';
+import { selectedSpeech, speechInstalled, speechWorker, whisperLanguage } from './speechResources';
 import { Mic, Square, LoaderCircle, X } from 'lucide-react';
 declare global {
   interface Window {
@@ -51,6 +51,7 @@ export function VoiceInput({
   const generation = useRef(0),
     meter = useRef<AudioContext | undefined>(undefined),
     frame = useRef(0);
+  const activeModel = useRef('');
   const worker = useRef<Worker | undefined>(undefined),
     recorder = useRef<MediaRecorder | undefined>(undefined),
     stream = useRef<MediaStream | undefined>(undefined),
@@ -173,8 +174,15 @@ export function VoiceInput({
           source.connect(offline.destination);
           source.start();
           const pcm = (await offline.startRendering()).getChannelData(0);
-          if (alive.current && attempt === generation.current)
-            worker.current?.postMessage({ kind: 'transcribe', audio: pcm }, [pcm.buffer]);
+          if (!alive.current || attempt !== generation.current) return;
+          const model = activeModel.current;
+          if (model.startsWith('apple:')) {
+            const samples = Int16Array.from(pcm, n => Math.round(Math.max(-1, Math.min(1, n)) * 32767));
+            const result = await window.calaAppleSpeech!.transcribe(model.slice(6), samples);
+            if (alive.current && attempt === generation.current) complete(result);
+          } else {
+            worker.current?.postMessage({ kind: 'transcribe', model, language: whisperLanguage(), audio: pcm }, [pcm.buffer]);
+          }
         } catch (e) {
           if (alive.current && attempt === generation.current) {
             setError(
@@ -205,19 +213,30 @@ export function VoiceInput({
       }
     }
   }
+  function complete(result: string) {
+    if (result.trim()) text.current(result.trim());
+    else if (handsFree) onCancel?.();
+    setState('idle');
+  }
   async function start() {
     setError('');
     const attempt = ++generation.current;
     setState('loading');
     try {
-      const installed = await speechInstalled();
+      const model = await selectedSpeech();
+      const installed = await speechInstalled(model);
       if (!alive.current || attempt !== generation.current) return;
       if (!installed) {
         setState('idle');
         onSetup();
         return;
       }
-      if (worker.current) {
+      if (activeModel.current !== model) {
+        worker.current?.terminate();
+        worker.current = undefined;
+        activeModel.current = model;
+      }
+      if (worker.current || model.startsWith('apple:')) {
         void record();
         return;
       }
@@ -226,11 +245,7 @@ export function VoiceInput({
       w.onmessage = ({ data }) => {
         if (!alive.current || worker.current !== w) return;
         if (data.kind === 'ready') void record();
-        if (data.kind === 'result') {
-          if (data.text?.trim()) text.current(data.text.trim());
-          else if (handsFree) onCancel?.();
-          setState('idle');
-        }
+        if (data.kind === 'result') complete(data.text);
         if (data.kind === 'error') {
           setError(
             data.message === 'speechMissing' ||
@@ -250,7 +265,7 @@ export function VoiceInput({
         w.terminate();
         worker.current = undefined;
       };
-      w.postMessage({ kind: 'load' });
+      w.postMessage({ kind: 'load', model });
     } catch (e) {
       setError(
         e instanceof DOMException && e.name === 'NotAllowedError'
