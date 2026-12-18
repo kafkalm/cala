@@ -92,7 +92,7 @@ function writeExtension(id, manifest, script) {
         CALA_TOKEN: token,
         CALA_DEVICE_NAME: 'Mac mini',
         CALA_CODEX_BIN: path.join(root, 'scripts/fixtures/codex.py'),
-        CALA_MOBILE_HTML: path.join(root, 'docs/design/workspace/preview.html'),
+        CALA_APP_HTML: path.join(root, 'docs/design/workspace/preview.html'),
       },
       stdio: ['ignore', 'ignore', 'pipe'],
     });
@@ -541,9 +541,9 @@ function writeExtension(id, manifest, script) {
       localStorage.setItem('cala.workspace.locale', 'zh-CN');
     });
     const invite = await api('/v1/pairing/invites', { local_url: base });
-    await phone.goto(base + '/mobile');
+    await require('./fixtures/ios.cjs').openIOS(phone, base);
     await phone.locator('.intro-connect').tap();
-    await phone.getByLabel('配对码', { exact: true }).fill(invite.qr_payload.code);
+    await phone.getByLabel('配对码', { exact: true }).fill(JSON.stringify(invite.qr_payload));
     await phone.getByRole('button', { name: '看板', exact: true }).first().click();
     const mobileCard = phone.locator('#topic-' + card.id);
     await phone.locator('.mobile-stages [data-stage=EXECUTING]').click();

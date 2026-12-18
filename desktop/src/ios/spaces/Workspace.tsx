@@ -1,0 +1,299 @@
+import { useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { useKeyboard } from '../useKeyboard';
+import { Search, GitMerge, ChevronRight } from 'lucide-react';
+import { uiText } from '../../i18n';
+import { offlineScope } from '../../api/offline';
+import { mergeCount, MergeList } from '../../shared/monitor/MergeQueue';
+import { runningTasks, boardLane } from '../../shared/spaces/boardModel';
+import { useMobileRoute, listScroll, useListPositions } from './useMobileRoute';
+import {
+  MobileAttention,
+  MobileCreate,
+  MobileDock,
+  MobileNavigation,
+  MobileProjects,
+  MobileWorkspaceHeader,
+  type MobileTab,
+} from './WorkspaceTabs';
+import { ChoicePicker } from '../../ui/ChoicePicker';
+import { useAppearance } from '../../useAppearance';
+import { useWorkspace } from '../../shared/spaces/useWorkspace';
+import type { WorkspaceProps } from '../../shared/spaces/SpaceWorkspace';
+import { BoardContext } from '../../shared/topics/TopicActions';
+import { TopicBoard } from '../topics/TopicBoard';
+import { GoTo } from '../navigation/GoTo';
+import { SessionPage } from '../session/SessionPage';
+import { WorkspaceSettings } from '../settings/WorkspaceSettings';
+import { TokenStatistics } from '../monitor/TokenStatistics';
+import { CalaBot, BotTrigger } from '../bot/CalaBot';
+
+export function IOSWorkspace(props: WorkspaceProps) {
+  const { space } = props;
+  const appearance = useAppearance('16');
+  const { t } = appearance;
+  const [botOpen, setBotOpen] = useState(false);
+  const route = useMobileRoute(space.id);
+  const {
+    mobileTab,
+    setMobileTab,
+    mobileProject,
+    setMobileProject,
+    lane,
+    setLane,
+    scope,
+    activeTask,
+    setActiveTask,
+  } = route;
+  const returningTopic = useRef('');
+  const allBoard = mobileTab === 'board';
+  function enterProject(id: string) {
+    setMobileProject(id === 'ALL' ? '' : id);
+    setMobileTab(id === 'ALL' ? 'board' : 'projects');
+  }
+  const {
+    workspace,
+    view,
+    setView,
+    ready,
+    index,
+    selectedTask,
+    spacePicker,
+    goTo,
+    setGoTo,
+    goToProps,
+    botProps,
+    body,
+    board,
+    settings,
+    statistics,
+    session,
+    dialogs,
+    openRadar,
+    openStatistics,
+    openArchive,
+    showProject,
+    queue,
+    openMerge,
+    pending,
+    openPending,
+    openTask,
+    clearWorkspaceScroll,
+    newTopic,
+  } = useWorkspace(props, appearance, {
+    feedbackOnly: true,
+    foldExecution: true,
+    multiline: true,
+    route,
+    scroll: listScroll,
+    projectTrigger: '.cala-mobile-header [data-trigger-style=title] button',
+    reveal: () => setBotOpen(false),
+    currentProject: (projects) =>
+      mobileTab === 'projects' ? projects.find((p) => p.id === mobileProject)?.id : undefined,
+    reconcileProjects: (projects) => setMobileProject((id) => (id && !projects.some((p) => p.id === id) ? '' : id)),
+    enterProject,
+    selectLane: setLane,
+    selectProject(id, projects) {
+      enterProject(id);
+      const projectsInScope = id === 'ALL' ? projects : projects.filter((project) => project.id === id);
+      setLane(
+        projectsInScope.some((p) => p.attention)
+          ? 'HITL'
+          : projectsInScope.some((p) => p.working)
+            ? 'EXECUTING'
+            : projectsInScope.some((p) => p.total)
+              ? 'SHIPPED'
+              : 'HITL',
+      );
+    },
+    returnToTopic(selected) {
+      if (!showBoard) return;
+      returningTopic.current = selected.id;
+      if (selected.status !== 'archived') setLane(boardLane[selected.status]);
+    },
+  });
+  useKeyboard(workspace);
+  useListPositions(workspace, space.id, ready, route);
+  useLayoutEffect(() => setBotOpen(false), [view, scope, activeTask]);
+  const { projectSummaries, topicsById } = index;
+  const working = useMemo(() => runningTasks(index), [index]);
+  const boardProject =
+    mobileTab === 'projects' ? projectSummaries.find((project) => project.id === mobileProject) : undefined;
+  const showBoard = allBoard || Boolean(boardProject);
+  // A Topic may move columns while the session is open. Follow it once on return.
+  useLayoutEffect(() => {
+    if (!returningTopic.current) return;
+    const item = topicsById.get(returningTopic.current);
+    returningTopic.current = '';
+    if (item && (allBoard || item.project_id === mobileProject) && item.status !== 'archived')
+      setLane(boardLane[item.status]);
+  }, [topicsById, mobileProject, allBoard]);
+  function selectMobileTab(tab: MobileTab) {
+    clearWorkspaceScroll();
+    if (tab === 'board' && !allBoard) {
+      showProject('ALL');
+      return;
+    }
+    setActiveTask('');
+    setMobileTab(tab);
+    setMobileProject('');
+    setView('KANBAN');
+  }
+  const mobileNavigation = (
+    <MobileNavigation
+      tab={mobileTab}
+      select={selectMobileTab}
+      settings={() => setView('GENERAL_SETTINGS')}
+      appearance={appearance}
+    />
+  );
+
+  const picker = <ChoicePicker {...spacePicker} triggerStyle="capsule" />;
+  const content = (
+    <>
+      <MobileAttention
+        merges={
+          queue.pending.length || queue.uncertain.length || queue.merged.length || queue.checking ? (
+            <details className="mobile-card mobile-merges">
+              <summary>
+                <GitMerge size={18} />
+                <strong>{uiText('pendingMerge')}</strong>
+                <span className="mobile-count">{mergeCount(queue)}</span>
+                <ChevronRight size={17} />
+              </summary>
+              <MergeList compact queue={queue} open={openMerge} />
+            </details>
+          ) : null
+        }
+        items={pending}
+        open={openPending}
+        working={working}
+        openWorking={(item, trigger) => openTask(item.topicId, item.id, false, undefined, trigger)}
+        appearance={appearance}
+        hidden={mobileTab !== 'attention'}
+        loading={!ready}
+      />
+      <MobileProjects
+        openStatistics={openStatistics}
+        projects={projectSummaries}
+        open={showProject}
+        appearance={appearance}
+        hidden={mobileTab !== 'projects' || showBoard}
+        loading={!ready}
+      />
+
+      {ready && showBoard && (
+        <TopicBoard
+          {...board}
+          inert={!!selectedTask}
+          lane={lane}
+          selectLane={(id) => {
+            returningTopic.current = '';
+            setLane(id);
+          }}
+        />
+      )}
+    </>
+  );
+  return (
+    <div
+      ref={workspace}
+      data-session={Boolean(selectedTask && view === 'KANBAN')}
+      data-theme={appearance.darkMode ? 'dark' : 'light'}
+      className="workspace-app ios-app space-workspace relative flex flex-col overflow-hidden"
+    >
+      {dialogs}
+      <div className="workspace-layout mobile-layout" data-bot={botOpen ? 'full' : undefined}>
+        {view === 'KANBAN' && (
+          <MobileWorkspaceHeader
+            bot={<BotTrigger open={botOpen} change={setBotOpen} />}
+            tab={mobileTab}
+            navigation={mobileNavigation}
+            appearance={appearance}
+            spacePicker={picker}
+            project={boardProject}
+            projects={projectSummaries}
+            openProject={showProject}
+            back={() => setMobileProject('')}
+            settings={() => setView('GENERAL_SETTINGS')}
+            projectActions={
+              showBoard && (
+                <BoardContext
+                  radarPending={boardProject?.radar_pending}
+                  onRadar={boardProject ? () => openRadar(boardProject.id) : undefined}
+                  name={boardProject?.name || t('allProjects')}
+                  onArchive={openArchive}
+                  onStatistics={openStatistics}
+                />
+              )
+            }
+          />
+        )}
+
+        {body({
+          obscured: botOpen,
+          statisticsPage: <TokenStatistics {...statistics} />,
+          settingsPage: <WorkspaceSettings {...settings} />,
+          children: content,
+          sessionPage: session && (
+            <SessionPage
+              {...session}
+              key={activeTask}
+              navigation={mobileNavigation}
+              obscured={botOpen}
+              cachedAttention={
+                offlineScope()
+                  ? pending.find(
+                      (p) =>
+                        p.id === activeTask &&
+                        (!session.attentionRequest || p.requestId === session.attentionRequest),
+                    )?.requestTitle
+                  : undefined
+              }
+            />
+          ),
+        })}
+        <CalaBot
+          {...botProps}
+          container={workspace}
+          open={botOpen}
+          change={setBotOpen}
+          voiceSettings={() => {
+            setBotOpen(false);
+            botProps.voiceSettings();
+          }}
+        />
+        {view === 'KANBAN' && !botOpen && (
+          <>
+            {!boardProject && !selectedTask && (
+              <button className="duo-goto-trigger" aria-label={uiText('goTo')} onClick={() => setGoTo(true)}>
+                <Search size={18} />
+                <span>{uiText('goTo')}</span>
+              </button>
+            )}
+            {boardProject && !selectedTask && (
+              <MobileCreate label={t('newTopic')} onClick={() => newTopic(boardProject.id)} />
+            )}
+            <MobileDock
+              tab={mobileTab}
+              select={selectMobileTab}
+              count={pending.length}
+              appearance={appearance}
+              settings={() => setView('GENERAL_SETTINGS')}
+            />
+          </>
+        )}
+      </div>
+      {goTo && (
+        <GoTo
+          {...goToProps}
+          close={() => {
+            setGoTo(false);
+            requestAnimationFrame(() =>
+              workspace.current?.querySelector<HTMLButtonElement>('.duo-goto-trigger')?.focus(),
+            );
+          }}
+        />
+      )}
+    </div>
+  );
+}

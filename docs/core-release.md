@@ -9,9 +9,9 @@ Headless Cala Core binaries for SSH execution hosts. This release does not inclu
 | `cala-core-linux-aarch64` | Linux, ARM64 |
 | `cala-core-linux-x86_64` | Linux, x64 |
 
-Linux binaries are built on Ubuntu 22.04 and require glibc 2.35+ and OpenSSL 3. macOS binaries are built on macOS 15. Each Core binary is built and smoke-tested on its native architecture. `SHA256SUMS` covers all four binaries and the optional downloads.
+Linux binaries are built on Ubuntu 22.04 and require glibc 2.35+ and OpenSSL 3. macOS binaries are built on macOS 15. Each Core binary is built and smoke-tested on its native architecture. Each platform also ships a matching `cala-cli-<os>-<arch>` for terminals and Cala-launched agents. `SHA256SUMS` covers both binaries for every platform and the optional downloads.
 
-The SSH installer selects the binary for the host, verifies its checksum, installs it into `~/.cala/bin/cala-core`, and starts Core as the SSH user. The downloaded version matches the connecting Core's version.
+On a new host the SSH installer verifies the Core and CLI checksums, installs `cala-core` and `cala` in `~/.cala/bin`, then starts Core as the SSH user. Existing installations are left in place. For a manual upgrade, place the matching CLI next to Core and name it `cala`. If only the current Core is installed, it provides the same CLI through a temporary `cala` link for each agent process. That fallback does not install a command in the user's shell. The downloaded version matches the connecting Core's version.
 
 Release base URL:
 
@@ -39,4 +39,4 @@ Browser automation requires its own runtime files and dependencies.
 
 ## Publishing
 
-Push a `v<VERSION>` tag matching `workspace.package.version` in `Cargo.toml`. The Core release workflow builds and tests all four assets, then creates a draft release. Publish it after checking the artifacts. Draft assets are not available to anonymous SSH hosts.
+Push a `v<VERSION>` tag matching `workspace.package.version` in `Cargo.toml`. The Core release workflow builds and tests all four platform pairs, then creates a draft release. Publish it after checking the artifacts. Draft assets are not available to anonymous SSH hosts.

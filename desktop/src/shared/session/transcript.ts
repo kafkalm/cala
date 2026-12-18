@@ -1,0 +1,218 @@
+import {uiText,currentLocale} from '../../i18n/catalog.cjs';
+import type {Interaction} from './SessionRequest';
+export type SessionChoice={agent:string;model?:string|null;reasoning_effort?:string|null;permission_mode?:string;provider_id?:string|null};
+export interface SessionTask {race_state?:'candidate'|'inactive';worker_config?:SessionChoice;orchestration_id?:string|null;orchestrate?:boolean;id:string;topic_id:string;title:string;prompt?:string;status:string;session:SessionChoice&{auto_switch?:boolean;context_usage?:{used_tokens:number;limit_tokens:number|null;remaining_percent:number|null}|null;id?:string;native_session_id?:string|null;model?:string;active_turn_id?:string;effective_config?:SessionChoice|null}}
+export interface SessionEvent {cacheDetail?:boolean;id:number;task_id:string;kind:string;payload:any;created_at?:string}
+export interface FilePatch {path:string;diff:string}
+export interface ChatEntry {
+  sentAt?:string;
+  execution?:{workedMs:number;startedAt:string;finishedAt:string;steps:ChatEntry[]};
+  attachments?:{path:string;name:string}[];
+  sourceEvent?:number;id:string;kind:'user'|'assistant'|'activity'|'image'|'file'|'diff'|'plan'|'receipt'|'browser';text:string;title?:string;
+  status?:string;src?:string;path?:string;files?:FilePatch[];steps?:{step:string;status:string}[];
+}
+
+export function conversationTurns(entries:ChatEntry[]){
+  const turns:{id:string;question:string;answer:string}[]=[];
+  for(const entry of entries){
+    if(entry.kind==='user'){
+      const question=entry.text.trim()||entry.attachments?.map(file=>file.name).join(', ')||'';
+      turns.push({id:entry.id,question,answer:''});
+    }else if(entry.kind==='assistant'&&entry.text.trim()&&turns.length){
+      // Prefer the final response over progress messages and tool output.
+      turns.at(-1)!.answer=entry.text;
+    }
+  }
+  return turns;
+}
+export type SessionArtifact = {kind:'image'|'diff'|'markdown'|'file'|'pdf'|'browser';name:string;location?:{line:number;endLine?:number};src?:string;text?:string;path?:string;files?:FilePatch[]};
+
+export type SessionReply =
+  | {kind:'approval';action_id:string}
+  | {kind:'question';answers:{question_id:string;option_ids?:string[];text?:string}[]};
+
+// ACP option IDs are opaque. Use the provider's option kind for presentation only.
+export function approvalActions(request:Extract<Interaction,{kind:'approval'}>,separateStop:boolean){
+  const detail=request.detail as {options?:{optionId:string;kind:string}[];availableDecisions?:unknown[]}|null;
+  const actions=request.actions.map(action=>{
+    const kind=action.id.startsWith('option:')&&Array.isArray(detail?.options)
+      ?detail.options.find(option=>'option:'+option.optionId===action.id)?.kind:undefined;
+    const decision=kind==='allow_once'?'accept':kind==='reject_once'?'decline':kind||action.effect||action.id;
+    return {...action,decision};
+  });
+  // Only the adapter's extra Cancel duplicates Stop. Respect an explicit provider decision list.
+  return separateStop&&!Array.isArray(detail?.availableDecisions)&&actions.some(action=>action.decision==='decline')
+    ?actions.filter(action=>action.id!=='cancel'):actions;
+}
+
+export function responseReceipt(interaction:Interaction|undefined,reply:SessionReply|null){
+  if(reply?.kind==='approval' && interaction?.kind==='approval'){
+    const choice=approvalActions(interaction,false).find(action=>action.id===reply.action_id);
+    const status=choice?.decision==='cancel'?'cancelled':
+      choice?.decision==='decline'||choice?.decision==='reject_always'||choice?.decision==='deny'?'declined':
+      choice?.decision==='accept'||choice?.decision==='acceptForSession'||choice?.decision==='allow_always'||choice?.decision==='allow'?'allowed':'answered';
+    return {status,text:choice?.label||''};
+  }
+  if(reply?.kind==='question' && interaction?.kind==='question'){
+    const text=reply.answers.map(answer=>{
+      const question=interaction.questions.find(q=>q.id===answer.question_id);
+      const labels=answer.option_ids?.map(id=>question?.options.find(option=>option.id===id)?.label);
+      return [...(labels||[]),answer.text].filter(Boolean).join(', ');
+    }).filter(Boolean).join(' · ');
+    return {status:'answered',text};
+  }
+  return {status:'answered',text:''};
+}
+
+// Core appends one executor path per attachment. Only format the trailing
+// references so quoted examples and Agent output remain ordinary Markdown.
+function userMessage(id:string,text:string):ChatEntry{
+  const entry:ChatEntry={id,kind:'user',text};
+  if(!text.includes('\nCala attachment: '))return entry;
+  const lines=text.split('\n');
+  const files=[];
+  while(lines.length>1){
+    const match=lines.at(-1)!.match(/^Cala attachment: (.*[/\\]attachments[/\\][a-f0-9]{64}[/\\]([^/\\]+))$/i);
+    if(!match)break;
+    files.push({path:match[1],name:match[2]});
+    lines.pop();
+  }
+  return files.length?{...entry,text:lines.join('\n'),attachments:files.reverse()}:entry;
+}
+
+// Provider events update stable entries rather than appending every streaming chunk.
+export function transcript(events:SessionEvent[], task:SessionTask):ChatEntry[]{
+  // Updating an existing key preserves the row's position during streaming.
+  const entries=new Map<string,ChatEntry>(),requests=new Map<string,any>();
+  const blocking=(request:any)=>request.blocking!==0&&request.interaction?.blocking!==false;
+  let source:SessionEvent;
+  let startedAt:string|undefined,waitingSince:number|undefined,waitedMs=0;
+  const turnRows=new Map<string,ChatEntry>();
+  let lastReply:ChatEntry|undefined;
+  function put(entry:ChatEntry){
+    if(entry.kind==='user'||entry.kind==='assistant')entry.sentAt=source.created_at;
+    const row={...entries.get(entry.id),...entry,sourceEvent:source.id};
+    entries.set(entry.id,row);
+    if(startedAt&&entry.kind!=='user')turnRows.set(entry.id,row);
+    if(entry.kind==='assistant'&&entry.text)lastReply=row;
+  }
+  function append(id:string,text:string,kind:'assistant'|'activity'='assistant'){const old=entries.get(id);put({id,kind,text:(old?.text||'')+text})}
+  function content(blocks:any[],key:string){for(const [i,b] of (blocks||[]).entries()){
+    if(b.type==='image'||b.type==='image_url'){const src=b.source?.data?`data:${b.source.media_type};base64,${b.source.data}`:b.data?`data:${b.mimeType||'image/png'};base64,${b.data}`:b.url||b.image_url?.url||b.source?.url;put({id:key+'-image-'+i,kind:'image',text:b.alt||'',src,title:b.name||'image',path:b.path})}
+    if(b.type==='resource'&&b.resource){const r=b.resource;put({id:key+'-file-'+i,kind:r.mimeType?.startsWith('image/')?'image':'file',text:r.text||'',title:r.uri?.split('/').at(-1),src:r.blob?`data:${r.mimeType};base64,${r.blob}`:undefined,path:r.uri?.replace(/^file:\/\//,'')})}
+  }}
+  for(const event of events){
+    if(event.task_id!==task.id)continue;
+    source=event;
+    const p=event.payload||{},id=String(event.id);
+    if(event.kind==='started'||event.kind==='turn.started'||event.kind==='session.agent_switched'){
+      // Core starts the clock before provider startup. Steering stays in the same turn.
+      startedAt??=event.created_at;
+    }
+    if(event.kind==='started'||event.kind==='message.steered'){
+      if(p.prompt)put(userMessage(id,p.prompt));
+    }else if(event.kind==='request.pending'){
+      requests.set(p.id,p);
+      if(blocking(p))waitingSince??=Date.parse(event.created_at||'');
+    }else if(event.kind==='request.answered'||event.kind==='request.expired'){
+      if(event.kind==='request.answered')put({id:'receipt-'+p.id,kind:'receipt',...responseReceipt(requests.get(p.id)?.interaction,p.reply)});
+      requests.delete(p.id);
+      if(waitingSince!==undefined&&![...requests.values()].some(blocking)){
+        waitedMs+=Date.parse(event.created_at||'')-waitingSince;
+        waitingSince=undefined;
+      }
+    }else if(event.kind==='browser.opened'){
+      put({id,kind:'browser',text:p.url,title:p.title||p.url});
+    }else if(event.kind==='file.opened'){
+      put({id,kind:p.mime_type?.startsWith('image/')?'image':'file',text:'',path:p.path,title:p.path?.split('/').at(-1)});
+    }else if(event.kind==='agent.frame'){
+      const params=p.params||{},item=params.item,method=p.method||'',turn=params.turnId||'turn';
+      const key=turn+'-'+(item?.id||params.itemId||id);
+      if(method==='item/agentMessage/delta')append('message-'+key,params.delta||'');
+      else if(method==='item/commandExecution/outputDelta')append('tool-'+key,params.delta||'','activity');
+      else if(method==='turn/plan/updated')put({id:'plan-'+turn,kind:'plan',text:params.explanation||'',steps:params.plan||[]});
+      else if(method==='turn/diff/updated'){
+        for(const row of entries.values()){
+          if(row.kind==='diff'&&row.id.startsWith('tool-'+turn+'-'))entries.delete(row.id);
+        }
+        put({id:'diff-'+turn,kind:'diff',text:'',files:splitPatch(params.diff||'')});
+      }
+      else if((method==='item/started'||method==='item/completed')&&item){
+        const done=method==='item/completed';
+        if(item.type==='agentMessage')put({id:'message-'+key,kind:'assistant',text:item.text||''});
+        else if(item.type==='fileChange'&&!entries.has('diff-'+turn))put({id:'tool-'+key,kind:'diff',text:'',files:(item.changes||[]).map((c:any)=>({path:c.path,diff:c.diff||''}))});
+        else if(item.type==='imageGeneration')put({id:'image-'+key,kind:'image',text:'',src:item.result?`data:image/png;base64,${item.result}`:undefined,path:item.path||item.outputPath,title:(item.path||item.outputPath)?.split('/').at(-1)||'image.png'});
+        else if(!['userMessage','fileChange'].includes(item.type)){
+          const previous=entries.get('tool-'+key);
+          put({id:'tool-'+key,kind:'activity',title:item.command||item.tool||item.query||item.type,text:item.aggregatedOutput??item.result?.content?.filter((b:any)=>b.type==='text').map((b:any)=>b.text).join('\n')??previous?.text??'',status:item.status==='failed'||item.exitCode>0?'failed':done?'completed':'running'});
+          content(item.result?.content,'tool-'+key);
+        }
+      }else if(method==='claude/event'){
+        const frame=params.event||{},blocks=frame.message?.content||[],message='claude-'+turn+'-'+(frame.message?.id||'message');
+        if(frame.type==='stream_event'){
+          const e=frame.event||{};if(e.delta?.type==='text_delta')append('claude-stream-'+turn,e.delta.text);
+        }else if(frame.type==='assistant'){
+          const stream='claude-stream-'+turn;
+          entries.delete(stream);
+          if(lastReply?.id===stream)lastReply=undefined;
+          const text=blocks.filter((b:any)=>b.type==='text').map((b:any)=>b.text).join('\n');if(text)put({id:message,kind:'assistant',text});
+          content(blocks,message);
+          for(const b of blocks.filter((b:any)=>b.type==='tool_use')){
+            const input=b.input||{};
+            if(b.name==='TodoWrite')put({id:'plan-'+turn,kind:'plan',text:'',steps:(input.todos||[]).map((s:any)=>({step:s.content,status:s.status}))});
+            else if(['Edit','Write','MultiEdit'].includes(b.name)){
+              const edits=input.edits||[input];put({id:b.id,kind:'diff',text:'',files:[{path:input.file_path||'',diff:edits.map((e:any)=>(e.old_string?e.old_string.split('\n').map((l:string)=>'-'+l).join('\n')+'\n':'')+(e.new_string??e.content??'').split('\n').map((l:string)=>'+'+l).join('\n')).join('\n')}]});
+            }else put({id:b.id,kind:'activity',title:input.command||input.file_path||input.query||b.name,text:'',status:'running'});
+          }
+        }else if(frame.type==='user')for(const b of blocks.filter((b:any)=>b.type==='tool_result')){
+          const old=entries.get(b.tool_use_id);if(old?.kind==='activity')put({...old,text:typeof b.content==='string'?b.content:(b.content||[]).filter((c:any)=>c.type==='text').map((c:any)=>c.text).join('\n'),status:b.is_error?'failed':'completed'});
+          if(Array.isArray(b.content))content(b.content,b.tool_use_id);
+        }
+      }else if(method==='acp/event'){
+        const u=params.event?.params?.update||{};
+        if(u.sessionUpdate==='agent_message_chunk'){if(u.content?.text)append('acp-message-'+turn,u.content.text);content([u.content].filter(Boolean),'acp-'+id)}
+        else if(u.sessionUpdate==='plan')put({id:'plan-'+turn,kind:'plan',text:'',steps:(u.entries||[]).map((s:any)=>({step:s.content,status:s.status}))});
+        else if(['tool_call','tool_call_update'].includes(u.sessionUpdate)){
+          const old=entries.get(u.toolCallId);put({id:u.toolCallId,kind:'activity',title:u.title||old?.title,text:(u.content||[]).filter((b:any)=>b.type==='content'&&b.content?.text).map((b:any)=>b.content.text).join('\n')||old?.text||'',status:['pending','in_progress'].includes(u.status)?'running':u.status||old?.status||'running'});
+          content((u.content||[]).filter((b:any)=>b.type==='content').map((b:any)=>b.content),u.toolCallId);
+          const diffs=(u.content||[]).filter((b:any)=>b.type==='diff');if(diffs.length)put({id:u.toolCallId+'-diff',kind:'diff',text:'',files:diffs.map((b:any)=>({path:b.path,diff:(b.oldText||'').split('\n').map((l:string)=>'-'+l).join('\n')+'\n'+(b.newText||'').split('\n').map((l:string)=>'+'+l).join('\n')}))});
+        }
+      }
+    }else if(event.kind==='provider.account_switched'){
+      put({id,kind:'activity',title:'ChatGPT',status:'completed',text:uiText('accountSwitched',{name:p.account_name||p.account})});
+    }else if(event.kind==='provider.quota_wait'){
+      put({id:'provider-quota-wait',kind:'activity',title:'ChatGPT',status:'running',text:uiText('quotaWait',{time:new Date(p.retry_at*1000).toLocaleString(currentLocale())})});
+    }else if(event.kind==='provider.quota_resumed'){
+      const previous=entries.get('provider-quota-wait');if(previous)put({...previous,status:'completed'});
+    }else if(['completed','failed','interrupted'].includes(event.kind)){
+      for(const entry of entries.values())if(entry.status==='running')entry.status=event.kind;
+      if(event.kind==='completed'){
+        if(p.summary&&p.summary!==lastReply?.text)put({id,kind:'assistant',text:p.summary});
+        if(lastReply&&startedAt&&event.created_at){
+          const workedMs=(waitingSince??Date.parse(event.created_at))-Date.parse(startedAt)-waitedMs;
+          if(workedMs>=0){
+            // A final frame can replace a temporary stream or individual file changes.
+            const steps=[...turnRows.values()].filter(row=>row!==lastReply&&entries.has(row.id));
+            lastReply.execution={workedMs,startedAt,finishedAt:event.created_at,steps};
+            for(const step of steps){
+              if(step.kind==='activity'||step.kind==='assistant')entries.delete(step.id);
+            }
+          }
+        }
+      }else put({id,kind:'activity',title:event.kind,status:event.kind,text:p.error||p.reason||''});
+      turnRows.clear();
+      startedAt=undefined;
+      waitingSince=undefined;
+      lastReply=undefined;
+      waitedMs=0;
+      requests.clear();
+    }
+  }
+  const rows=Array.from(entries.values());
+  if(task.prompt&&!rows.some(e=>e.kind==='user'))rows.unshift(userMessage('prompt',task.prompt));
+  return rows;
+}
+export function splitPatch(patch:string):FilePatch[]{
+  const sections=patch.split(/(?=^diff --git )/m).filter(Boolean);
+  return sections.map(diff=>({path:diff.match(/^\+\+\+ b\/(.+)$/m)?.[1]||diff.match(/^diff --git a\/.* b\/(.+)$/m)?.[1]||uiText('changes'),diff}));
+}

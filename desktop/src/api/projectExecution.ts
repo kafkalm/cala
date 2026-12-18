@@ -1,4 +1,4 @@
-import type {WorkspaceApi} from '../features/topics/AgentPicker';
+import type {WorkspaceApi} from './workspace';
 import {workspaceKey} from './workspaceSnapshot';
 
 export type Commander={agent:string;model?:string|null};

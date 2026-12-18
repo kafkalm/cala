@@ -1,0 +1,25 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" width="32" height="32" role="img" aria-label="Cala Bot">
+  <defs>
+    <linearGradient id="crest" x1="4" y1="18" x2="25" y2="5" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#12baa3"/><stop offset=".53" stop-color="#13cdad"/><stop offset="1" stop-color="#28ae80"/>
+    </linearGradient>
+    <linearGradient id="fold" x1="13" y1="6" x2="10" y2="24" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#008276"/><stop offset=".44" stop-color="#0baa8b"/><stop offset="1" stop-color="#39cba6"/>
+    </linearGradient>
+    <linearGradient id="aqua" x1="7" y1="8" x2="22" y2="30" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#0dbba4"/><stop offset=".62" stop-color="#54e3cd"/><stop offset="1" stop-color="#22c1d3"/>
+    </linearGradient>
+    <linearGradient id="reef" x1="13" y1="23.5" x2="27" y2="21" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#00a899"/><stop offset=".59" stop-color="#5ed1a4"/><stop offset="1" stop-color="#ffe19d"/>
+    </linearGradient>
+    <radialGradient id="sun" cx=".32" cy=".25" r=".8">
+      <stop stop-color="#fff7c2"/><stop offset=".49" stop-color="#ffda76"/><stop offset="1" stop-color="#ffaf36"/>
+    </radialGradient>
+  </defs>
+  <path fill="url(#crest)" d="M3 18C2 9.6 8.55 2 16.9 2c5.22 0 9.16 2.68 11.56 6.72l-2.75 3.03C22.2 8.5 15.5 8.15 11.94 12.4 9.3 15.56 10.6 22 16.15 23.27L14.9 26.5 5.1 23Z"/>
+  <path fill="url(#fold)" d="M26.24 10.88c-1.29-1.53-3.68-3.24-7.03-3.24-6.5 0-11.22 4.63-11.22 10.03 0 5.19 4.19 8.48 9.02 8.48l.12-2.83c-3.94 0-7.03-3.05-7.03-7.05 0-4.12 3.14-7.21 7.47-7.21 2.31 0 4.13.94 5.99 2.49Z"/>
+  <path fill="url(#reef)" d="M9.44 16.45c.16 6.41 4.92 10.43 11.04 10.43 2.95 0 5.58-1.09 7.7-3.09 1.31-1.99-.76-4.68-3.06-4.68-2.55 0-3.57 3.92-8.14 3.92-3.88 0-6.94-2.88-6.94-6.89Z"/>
+  <path fill="url(#aqua)" d="M10.29 3.69C5.58 6.14 2.8 10.65 2.8 16.14 2.8 23.98 9.14 30 16.98 30c4.98 0 9.09-2.5 11.2-6.21-2.4 1.38-5.08 2.09-8.64 2.09C10.99 25.88 6.05 21.35 6.05 14.18c0-4.42 1.65-7.91 4.24-10.49Z"/>
+  <path fill="#fff" opacity=".32" d="M6.07 14.63c.27 6.66 5.09 10.95 13.52 10.95 3.2 0 6.17-.58 8.59-1.79-2.45 1.56-5.37 2.4-8.72 2.4-8.4 0-13.34-4.6-13.39-11.56Z"/>
+  <circle cx="25.42" cy="9.91" r="3.36" fill="url(#sun)"/>
+</svg>

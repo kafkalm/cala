@@ -1,5 +1,5 @@
 import {uiText} from '../i18n';
-import React,{useRef,useState} from 'react';
+import {useRef,useState} from 'react';
 
 export function ConfirmAction({label,name,busy,confirm}:{
   label:string;name:string;busy:boolean;confirm:()=>Promise<void>;

@@ -1,4 +1,3 @@
-import React from 'react';
 import {Menu} from '@base-ui/react/menu';
 import {Check,ChevronUp,Languages} from 'lucide-react';
 import type {Appearance} from '../useAppearance';

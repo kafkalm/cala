@@ -25,8 +25,8 @@ async function main() {
     buildSync({stdin:{resolveDir:path.resolve(__dirname,'../desktop'),loader:'tsx',contents:`
       import React from 'react';
       import {createRoot} from 'react-dom/client';
-      import {SessionConfiguration} from './src/features/session/SessionConfiguration';
-      import {useAgentAccess} from './src/features/topics/AgentPicker';
+      import {SessionConfiguration} from './src/shared/session/SessionConfiguration';
+      import {useAgentAccess} from './src/shared/topics/AgentPicker';
       window.supported=true;
       const selected={agent:'pi',provider_id:'new-provider',permission_mode:'full_access',model:null};
       const api=async(op,args)=>{

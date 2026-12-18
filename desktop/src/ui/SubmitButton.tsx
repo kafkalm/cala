@@ -1,4 +1,3 @@
-import React from 'react';
 import {Check,LoaderCircle} from 'lucide-react';
 import {uiText} from '../i18n';
 

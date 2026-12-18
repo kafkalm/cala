@@ -1,3 +1,5 @@
+mod agent_cli;
+mod agent_mcp;
 mod agents;
 mod api;
 mod attachments;
@@ -22,10 +24,10 @@ mod sqlite;
 mod subscriptions;
 mod task;
 mod topic;
-mod worker_tool;
 mod worktree;
 use crate::sqlite::Db;
 use anyhow::{Context, Result};
+use std::process::ExitCode;
 use std::{
     fs::{self, OpenOptions},
     path::PathBuf,
@@ -57,13 +59,29 @@ pub struct App {
     topic_start: std::sync::Mutex<()>,
     sessions: crate::runtime::Sessions,
     side_chats: api::side_chat::Questions,
+    cli_sessions: agent_cli::Sessions,
+    bot_updates: tokio::sync::Notify,
+    bot_revision: watch::Sender<u64>,
     worktrees: worktree::Worktrees,
     worktree_retention_days: std::num::NonZeroU32,
 }
+fn main() -> Result<ExitCode> {
+    // Core-only SSH installations expose the same CLI via a session-local link.
+    if std::env::args_os().next().is_some_and(|arg| {
+        std::path::Path::new(&arg)
+            .file_stem()
+            .is_some_and(|s| s == "cala")
+    }) {
+        return Ok(cala_core::cli_main());
+    }
+    serve()?;
+    Ok(ExitCode::SUCCESS)
+}
+
 #[tokio::main]
-async fn main() -> Result<()> {
-    if std::env::args().nth(1).as_deref() == Some("worker-mcp") {
-        return worker_tool::relay().await;
+async fn serve() -> Result<()> {
+    if std::env::args().nth(1).as_deref() == Some("agent-mcp") {
+        return agent_mcp::relay().await;
     }
     let _ = tokio_rustls::rustls::crypto::ring::default_provider().install_default();
     let (app, lock) = config::load().await?;
@@ -129,6 +147,7 @@ async fn main() -> Result<()> {
     tokio::spawn(connectors::supervise(app.clone()));
     tokio::spawn(worktree::run_cleanup(app.clone()));
     tokio::spawn(radar::run(app.clone()));
+    tokio::spawn(api::bot::schedules::run(app.clone()));
     tokio::spawn(orchestration::run(app.clone()));
     axum::serve(listener, router)
         .with_graceful_shutdown(async move {

@@ -196,6 +196,37 @@ pub fn decode(method: &str, p: &Value, reply: &Value) -> Result<Value> {
             .context("Unknown approval action");
     }
     let form = view(method, p);
+    let answers = validate_answers(&form, reply)?;
+    let mut result = Map::new();
+    for ((native, q), values) in questions(method, p)
+        .iter()
+        .zip(list(&form["questions"]))
+        .zip(answers)
+    {
+        let (key, value) = if method == "claude/question" {
+            (
+                &native["question"],
+                if q["mode"] == "multiple" {
+                    json!(values)
+                } else {
+                    json!(values[0])
+                },
+            )
+        } else {
+            (&native["id"], json!({"answers":values}))
+        };
+        if result
+            .insert(key.as_str().context("Missing question key")?.into(), value)
+            .is_some()
+        {
+            bail!("Duplicate provider question key")
+        }
+    }
+    Ok(json!({"answers":result}))
+}
+
+pub(crate) fn validate_answers<'a>(form: &'a Value, reply: &'a Value) -> Result<Vec<Vec<&'a str>>> {
+    let kind = reply.get("kind").context("Missing response kind")?;
     ensure!(kind == &form["kind"], "Incorrect response kind");
     let answers = reply["answers"]
         .as_array()
@@ -205,8 +236,8 @@ pub fn decode(method: &str, p: &Value, reply: &Value) -> Result<Value> {
         !qs.is_empty() && qs.len() == answers.len(),
         "Answer every question exactly once"
     );
-    let mut result = Map::new();
-    for ((native, q), i) in questions(method, p).iter().zip(qs).zip(0..) {
+    let mut result = Vec::new();
+    for (i, q) in qs.iter().enumerate() {
         let a = answers
             .iter()
             .find(|a| a["question_id"] == q["id"])
@@ -239,26 +270,9 @@ pub fn decode(method: &str, p: &Value, reply: &Value) -> Result<Value> {
             "Invalid answer count for question {}",
             i + 1
         );
-        let (key, value) = if method == "claude/question" {
-            (
-                &native["question"],
-                if q["mode"] == "multiple" {
-                    json!(values)
-                } else {
-                    json!(values[0])
-                },
-            )
-        } else {
-            (&native["id"], json!({"answers":values}))
-        };
-        if result
-            .insert(key.as_str().context("Missing question key")?.into(), value)
-            .is_some()
-        {
-            bail!("Duplicate provider question key")
-        }
+        result.push(values);
     }
-    Ok(json!({"answers":result}))
+    Ok(result)
 }
 
 pub(crate) fn supported(method: &str) -> bool {

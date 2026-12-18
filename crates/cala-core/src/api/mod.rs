@@ -1,5 +1,6 @@
 mod agent_defaults;
 mod agent_install;
+pub(crate) mod bot;
 mod card_extensions;
 mod device_info;
 mod federation;
@@ -74,11 +75,11 @@ fn required(s: &str) -> Result<()> {
 }
 
 pub fn router(app: Arc<App>) -> Router {
-    let mobile_html = std::env::var_os("CALA_MOBILE_HTML")
+    let app_html = std::env::var_os("CALA_APP_HTML")
         .filter(|path| !path.is_empty())
         .map(PathBuf::from);
     let application = get(move || {
-        let path = mobile_html.clone();
+        let path = app_html.clone();
         async move {
             let headers = [
                 ("content-type", "text/html; charset=utf-8"),
@@ -102,9 +103,6 @@ pub fn router(app: Arc<App>) -> Router {
             }
         }
     });
-    let mobile = Router::new()
-        .route("/app", application.clone())
-        .route("/mobile", application);
     Router::new()
         .route("/v1/extensions", get(extension_list))
         .route("/v1/extensions/{service}/install",post(extension_install))
@@ -127,6 +125,7 @@ pub fn router(app: Arc<App>) -> Router {
             "/v1/attachments",
             post(preview::upload).layer(DefaultBodyLimit::max(crate::attachments::BODY_LIMIT)),
         )
+        .merge(bot::routes())
         .merge(card_extensions::routes())
         .merge(email::routes())
         .merge(radar::routes())
@@ -312,6 +311,7 @@ pub fn router(app: Arc<App>) -> Router {
             axum::routing::patch(workspace::settings),
         )
         .route("/v1/topics/{id}/races", post(races::start_existing))
+        .route("/v1/tasks/{id}/races", post(races::dispatch))
         .route("/v1/races/{id}", get(races::details))
         .route("/v1/races/{id}/adopt", post(races::adopt))
         .route("/v1/topics/start", post(workspace::start_topic))
@@ -376,7 +376,7 @@ pub fn router(app: Arc<App>) -> Router {
         .merge(pairing::routes(app.clone()))
         .merge(pair_code::routes(app.clone()))
         .route("/v1/terminal/{ticket}", get(terminal::connect))
-        .merge(mobile)
+        .route("/app", application)
         .layer(DefaultBodyLimit::max(128 * 1024))
         .with_state(app)
 }
@@ -394,11 +394,32 @@ fn unauthorized() -> Response {
     )
     .into_response()
 }
-async fn auth(State(app): State<Arc<App>>, req: Request<axum::body::Body>, next: Next) -> Response {
+async fn auth(
+    State(app): State<Arc<App>>,
+    mut req: Request<axum::body::Body>,
+    next: Next,
+) -> Response {
     let Some(token) = bearer(&req) else {
         return unauthorized();
     };
-    if token != app.token {
+    if token.starts_with("bot-") && token != app.token {
+        let Some(turn) = bot::authorized(&app, token, req.method(), req.uri().path()) else {
+            return unauthorized();
+        };
+        req.extensions_mut().insert(turn);
+    } else if token.starts_with("session-") && token != app.token {
+        let Some(identity) = app.cli_sessions.lock().unwrap().get(token).cloned() else {
+            return unauthorized();
+        };
+        if !identity.permits(req.method(), req.uri().path()) {
+            return ApiError(
+                StatusCode::FORBIDDEN,
+                "Command outside the current Cala session".into(),
+            )
+            .into_response();
+        }
+        req.extensions_mut().insert(identity);
+    } else if token != app.token {
         match pairing::authorized_device(&app.db, token) {
             Ok(true) => (),
             Ok(false) => return unauthorized(),

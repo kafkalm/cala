@@ -269,6 +269,17 @@ with tempfile.TemporaryDirectory(prefix='cala-test-') as tmp:
             if waiting_id and request('/v1/tasks/'+waiting_id)['status']=='waiting_for_approval':break
             time.sleep(.05)
         assert pending(waiting_id)
+        # A CLI timeout must leave the worker and its approval intact. Follow
+        # the printed recovery command from a terminal without session context.
+        check = ['task','result','approval','--commander',managed['id']]
+        terminal = dict(env,CALA_URL=base)
+        timed_out = subprocess.run([ROOT/'target/debug/cala','--json',*check,'--wait','--timeout','1'],
+                                   env=terminal,capture_output=True,text=True,timeout=5)
+        assert timed_out.returncode == 1 and not timed_out.stdout, timed_out
+        assert 'cala '+' '.join(check) in json.loads(timed_out.stderr)['error'], timed_out
+        receipt = json.loads(subprocess.check_output([ROOT/'target/debug/cala','--json',*check],
+                                                      env=terminal,timeout=5))
+        assert receipt['task_id']==waiting_id and pending(waiting_id), receipt
         route='/v1/orchestrations/'+managed['id']
         current=request(route)
         assert current['phase']=='running' and current['dispatched_task_ids']==[waiting_id]

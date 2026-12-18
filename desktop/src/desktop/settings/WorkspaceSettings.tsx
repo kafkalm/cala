@@ -1,0 +1,102 @@
+import { dockIcon, filePicker, type DockIconMode } from '../../api/host';
+import React, { useState, useEffect } from 'react';
+import { ArrowLeft, SlidersHorizontal, Link2, Monitor, KeyRound, Layers, FolderOpen } from 'lucide-react';
+import { uiText } from '../../i18n';
+import { ChoicePicker } from '../../ui/ChoicePicker';
+import { SettingsContent, settingsPage, type SettingsProps } from '../../shared/settings/SettingsContent';
+import { ExtensionViews } from '../../shared/projects/CardExtensionSettings';
+import { ExtensionCatalog } from './ExtensionCatalog';
+import { InstallCardExtension } from './InstallCardExtension';
+import { DeviceTools } from './DeviceTools';
+
+const extensionViews = { Layout: ExtensionCatalog, Install: filePicker && InstallCardExtension };
+
+function DockIconSetting() {
+  const [mode, setMode] = useState<DockIconMode>();
+  const [failed, setFailed] = useState(false);
+  useEffect(() => {
+    dockIcon?.().then(setMode, () => setFailed(true));
+  }, []);
+  if (!dockIcon) return null;
+
+  async function select(value: DockIconMode) {
+    try {
+      setMode(await dockIcon!(value));
+      setFailed(false);
+    } catch {
+      setFailed(true);
+    }
+  }
+  return (
+    <>
+      <ChoicePicker
+        label={uiText('dockIcon')}
+        value={mode}
+        onChange={select}
+        items={(['light', 'dark'] as const).map((value) => ({
+          value,
+          label: value === 'light' ? uiText('light') : uiText('dark'),
+          icon: (
+            <img
+              src={
+                value === 'light' ? '../../../desktop/assets/cala-light.png' : '../../../desktop/assets/cala.png'
+              }
+              alt=""
+              width="28"
+              height="28"
+            />
+          ),
+        }))}
+      />
+      {failed && <span role="alert">{uiText('couldNotUpdateTheDockIconTry')}</span>}
+    </>
+  );
+}
+
+export function WorkspaceSettings(props: SettingsProps) {
+  const { view, setView, back } = props;
+  const current = settingsPage(view);
+  const links = [
+    { id: 'GENERAL_SETTINGS', name: uiText('general'), Icon: SlidersHorizontal },
+    { id: 'CONNECTIONS', name: uiText('connections'), Icon: Link2 },
+    { id: 'DEVICES', name: uiText('devices'), Icon: Monitor },
+    { id: 'PROVIDERS', name: uiText('agentsLabel'), Icon: KeyRound },
+    { id: 'SPACE_SETTINGS', name: uiText('spaceLabel'), Icon: Layers },
+    { id: 'PROJECTS_SETTINGS', name: uiText('projects'), Icon: FolderOpen },
+  ];
+
+  return (
+    <section className="workspace-settings">
+      <nav className="settings-navigation" aria-label={uiText('settingsNavigation')}>
+        <button className="settings-back" onClick={back}>
+          <ArrowLeft size={16} />
+          {uiText('backToBoard')}
+        </button>
+        <h2>{uiText('settings')}</h2>
+        {links.map(({ id, name, Icon }) => (
+          <React.Fragment key={id}>
+            {id === 'CONNECTIONS' && <span className="settings-nav-group">{uiText('resources')}</span>}
+            {id === 'SPACE_SETTINGS' && <span className="settings-nav-group">{uiText('workspace')}</span>}
+            <button
+              key={id}
+              aria-current={
+                current === id ||
+                (id === 'GENERAL_SETTINGS' && (current === 'VOICE_SETTINGS' || current === 'CARD_EXTENSIONS')) ||
+                (id === 'PROJECTS_SETTINGS' && (current === 'PROJECT_SETTINGS' || current === 'PROJECT_RADAR'))
+                  ? 'page'
+                  : undefined
+              }
+              onClick={() => setView(id)}
+            >
+              <Icon size={17} />
+              {name}
+            </button>
+          </React.Fragment>
+        ))}
+      </nav>
+      <ExtensionViews value={extensionViews}>
+        <SettingsContent {...props} appOptions={<DockIconSetting />} deviceTools={DeviceTools} />
+      </ExtensionViews>
+    </section>
+  );
+}

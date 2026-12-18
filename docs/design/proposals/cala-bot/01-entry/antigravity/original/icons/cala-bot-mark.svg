@@ -1,0 +1,131 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" fill="none" role="img" aria-label="Cala Bot — Cove Kingfisher">
+  <defs>
+    <!-- Primary seafoam-to-cerulean plumage gradient (exact island.svg DNA) -->
+    <linearGradient id="kf-crown" x1="34" y1="16" x2="88" y2="96" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#30d2be"/>
+      <stop offset="55%" stop-color="#38d2bf"/>
+      <stop offset="100%" stop-color="#4cb5d6"/>
+    </linearGradient>
+
+    <!-- Deeper coastal cerulean folded wing -->
+    <linearGradient id="kf-wing" x1="20" y1="54" x2="66" y2="106" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#29abc6"/>
+      <stop offset="100%" stop-color="#48c7d4"/>
+    </linearGradient>
+
+    <!-- Warm terracotta-apricot breast (echoes Cala's warm amber accent) -->
+    <linearGradient id="kf-breast" x1="70" y1="60" x2="88" y2="108" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#f8c287"/>
+      <stop offset="52%" stop-color="#ea9552"/>
+      <stop offset="100%" stop-color="#cf7333"/>
+    </linearGradient>
+
+    <!-- Luminous sea-shell cream throat -->
+    <linearGradient id="kf-cheek" x1="68" y1="52" x2="94" y2="74" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#ffffff"/>
+      <stop offset="100%" stop-color="#edf7f7"/>
+    </linearGradient>
+
+    <!-- Poised harbor-slate beak -->
+    <linearGradient id="kf-beak-top" x1="87" y1="44" x2="118" y2="52" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#2c4758"/>
+      <stop offset="100%" stop-color="#192d3a"/>
+    </linearGradient>
+    <linearGradient id="kf-beak-bot" x1="87" y1="53" x2="114" y2="57" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#e3914f"/>
+      <stop offset="48%" stop-color="#3e596a"/>
+      <stop offset="100%" stop-color="#1b303d"/>
+    </linearGradient>
+
+    <!-- Signature Cala shoreline wave cradle -->
+    <linearGradient id="kf-wave-1" x1="16" y1="100" x2="112" y2="108" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#aff2d2"/>
+      <stop offset="100%" stop-color="#5ad9e6"/>
+    </linearGradient>
+    <linearGradient id="kf-wave-2" x1="16" y1="106" x2="112" y2="114" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#87dff3"/>
+      <stop offset="100%" stop-color="#abe7fb"/>
+    </linearGradient>
+
+    <!-- Smooth sculpted kingfisher silhouette with breezy swept crest -->
+    <clipPath id="kf-body-clip">
+      <path d="M58 19
+        C75 18 89 29 93 45
+        C96 57 96 71 91 84
+        C86 96 74 105 56 105
+        C35 105 22 92 21 72
+        C20 58 24 47 30 39
+        C23 41 17 41 13.5 39.5
+        C19 33.5 26 30 33 29.5
+        C27 26.5 22 23 19.5 19.5
+        C29 19 39 21 46 24
+        C50 20.5 54 19.2 58 19 Z"/>
+    </clipPath>
+  </defs>
+
+  <!-- Subtle poised tail tip peeking at lower-left -->
+  <path d="M27 83 C18 90 12 97 10 103 C18 103 28 100 37 94 Z" fill="#299cb8"/>
+
+  <!-- Graceful poised beak (slightly smiling curve) -->
+  <path d="M87 52.5 C97 53 107 52.2 114.5 51.5 C106 57 96 60 86.5 59.5 Z" fill="url(#kf-beak-bot)"/>
+  <path d="M86 44 C97 44.6 109.5 47 118 50.8 C109.5 53 97.5 53.8 86.5 53.4 Z" fill="url(#kf-beak-top)"/>
+  <!-- Sunlit ridge highlight along upper beak -->
+  <path d="M90 46.5 C98 47.2 106.5 48.6 113.5 50.3" stroke="#85abbd" stroke-opacity="0.58" stroke-width="1.4" stroke-linecap="round"/>
+
+  <!-- Main Kingfisher Silhouette -->
+  <path d="M58 19
+    C75 18 89 29 93 45
+    C96 57 96 71 91 84
+    C86 96 74 105 56 105
+    C35 105 22 92 21 72
+    C20 58 24 47 30 39
+    C23 41 17 41 13.5 39.5
+    C19 33.5 26 30 33 29.5
+    C27 26.5 22 23 19.5 19.5
+    C29 19 39 21 46 24
+    C50 20.5 54 19.2 58 19 Z" fill="url(#kf-crown)"/>
+
+  <!-- Layered interior plumage clipped to silhouette -->
+  <g clip-path="url(#kf-body-clip)">
+    <!-- Warm terracotta-apricot breast -->
+    <path d="M49 65
+      C61 59 80 58 98 61
+      L98 110 L44 110
+      C44 91 44 74 49 65 Z" fill="url(#kf-breast)"/>
+
+    <!-- Organic teardrop sea-shell cream throat collar (flows softly from under beak down to cheek) -->
+    <path d="M61 60.5
+      C67 56.5 79 53.5 96 54.5
+      L96 67
+      C85 70.5 72 72.5 62.5 68.5
+      C58 66.5 58 62.5 61 60.5 Z" fill="url(#kf-cheek)"/>
+
+    <!-- Warm apricot ear-tuft / cheek blush tucked harmoniously behind the eye -->
+    <path d="M53 54.5 C58 51.5 66 52 70 55.5 C67 60.5 59 62 53.5 59.5 C50.5 58.2 50.5 56 53 54.5 Z" fill="#f3a668"/>
+
+    <!-- Sculpted cerulean folded wing -->
+    <path d="M21 55
+      C36 52.5 53 59.5 61 73
+      C66 82 64 95 54 103
+      C38 106 23 95 19 76 Z" fill="url(#kf-wing)"/>
+
+    <!-- Delicate seafoam feather glints on wing & crown -->
+    <path d="M29 66 C40 65.5 50 71 55.5 80" stroke="#aff2d2" stroke-opacity="0.72" stroke-width="2.6" stroke-linecap="round"/>
+    <path d="M26 76 C36 76 45.5 81 50.5 89" stroke="#87dff3" stroke-opacity="0.74" stroke-width="2.4" stroke-linecap="round"/>
+    <path d="M41 26.5 C53 23 67 24.5 78 31.5" stroke="#aff2d2" stroke-opacity="0.58" stroke-width="2.4" stroke-linecap="round"/>
+  </g>
+
+  <!-- Living, soulful, expressive eye -->
+  <circle cx="75" cy="45.5" r="7.4" fill="#132533"/>
+  <!-- Soft teal iris luminescence -->
+  <path d="M71 48.8 A5.2 5.2 0 0 0 79.1 48.5" stroke="#5ad9e6" stroke-opacity="0.58" stroke-width="1.8" stroke-linecap="round"/>
+  <!-- Crisp living catchlights -->
+  <circle cx="77.5" cy="42.8" r="2.6" fill="#ffffff"/>
+  <circle cx="72.2" cy="48.2" r="1.15" fill="#d9fbf5"/>
+  <!-- Gentle subtle smiling cheek-tuck (matches crown teal softly so no harsh white notch) -->
+  <path d="M68.2 52.3 Q75 49.8 81.8 52" stroke="#3ac9be" stroke-width="2.2" stroke-linecap="round"/>
+
+  <!-- Signature Cala layered cove shoreline cradling the base -->
+  <path d="M16 104 Q44 95 66 101 Q89 107 112 98 C108 107 92 114 64 114 C36 114 21 109 16 104 Z" fill="url(#kf-wave-1)"/>
+  <path d="M22 108.5 Q47 101.5 67 106.5 Q88 111.5 107 104.5 C101 112.5 86 117 64 117 C42 117 28 113.5 22 108.5 Z" fill="url(#kf-wave-2)"/>
+</svg>

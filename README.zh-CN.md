@@ -18,9 +18,15 @@ Cala 是一个桌面工作台，直接使用本机已登录的 Codex、Claude Co
 
 你也可以配对其他执行机。把任务留在家里 Mac mini 上继续跑，出门用笔记本随时看进度、点授权。关掉 Cala 窗口不会中断任务，只要执行机和 Core 保持在线，任务就能继续运行。
 
+## Cala Bot
+
+点顶栏的海鹦，或在桌面按 **⇧⌘K**（Windows 和 Linux 用 **Ctrl+Shift+K**）。试着先发「整理本周的改动」，再发「打开结账项目的 Radar」。两件事可以同时进行。进度在原消息下更新，结果按完成顺序回到同一条对话。
+
+点任务名可以单独补充要求或停止。打开 Topic 时，管家可以留在侧栏，审批仍在原会话里完成。点右上角的设置可以管理记忆和选择 Agent。打开概览可找回文件、查看决策和安排定时任务。定时任务由运行中的 Core 执行。
+
 ## 快速上手
 
-要连接浏览器，请在 Core 启动后打开它的 `/app` 页面，输入桌面端生成的配对码。
+桌面浏览器打开 Core 的 `/app`，iPhone 打开 [Cala iOS App](ios/README.md)。首次连接时，输入桌面端生成的配对码。
 
 从源码运行需要 macOS 或 Linux、稳定版 Rust、Node.js 22.12 或更高版本，以及至少一个已登录的 CLI。在仓库根目录构建 Core。
 
@@ -37,6 +43,7 @@ npm --prefix desktop start
 
 ## 文档
 
+- [Cala CLI 与内置 Skill](docs/cli.md)
 - [Agent 配置](docs/agents.md)
 - [飞书接入](docs/connectors/feishu-setup.md)
 - [API 文档](docs/api.md)

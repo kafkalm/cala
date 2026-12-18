@@ -1,0 +1,120 @@
+import {useId,useLayoutEffect,useMemo,useRef,useState} from 'react';
+import {useVirtualizer,defaultRangeExtractor} from '@tanstack/react-virtual';
+import {ChevronRight,Circle,CircleDashed,CheckCircle2,Diamond,List,Search,X} from 'lucide-react';
+import {currentLocale,uiText} from '../../i18n';
+import {Modal} from '../../ui/Modal';
+import {workspaceRef} from '../../api/workspaceSnapshot';
+import {useSelectionMotion} from '../../ui/useSelectionMotion';
+import {agentDescription} from './CardExtensions';
+import {entryLabel,taskHeading} from './raceDraft';
+import {raceLabel} from './RaceFields';
+import {statusText} from './RaceRoster';
+import {sessionRank,sessionState,type BoardRace} from './raceBoard';
+import type {ExecutionTask} from './TopicExecutionCard';
+
+type Open=(task:ExecutionTask,trigger:HTMLElement)=>void;
+type Props={title:string;topic:{title:string;entry_task_id?:string|null};tasks:ExecutionTask[];races:BoardRace[];onTask:Open;onAttention:Open};
+
+export function SessionDirectory(props:Props){
+  const [open,setOpen]=useState(false);
+  const trigger=useRef<HTMLButtonElement>(null);
+  return <>
+    <button ref={trigger} className="session-directory-trigger" aria-haspopup="dialog" onClick={()=>setOpen(true)}>
+      <List size={15}/>{uiText('allSessions')} <span>{props.tasks.length}</span><ChevronRight size={15}/>
+    </button>
+    {open&&<Modal className="session-directory" finalFocus={trigger} aria-label={props.title} onClose={()=>setOpen(false)}>
+      <SessionResults {...props} close={()=>setOpen(false)} select={task=>{
+        const openSession=sessionState(task)==='attention'?props.onAttention:props.onTask;
+        setOpen(false);
+        openSession(task,trigger.current!);
+      }}/>
+    </Modal>}
+  </>;
+}
+
+function directoryRows(topic:Props['topic'],tasks:ExecutionTask[],races:BoardRace[]){
+  const parents=new Map(tasks.filter(t=>t.orchestrate).map(t=>[workspaceRef(t.id).id,t.title]));
+  const contestants=new Map<string,{path:string;index?:number}>();
+  for(const {race,groups} of races){
+    groups.forEach((group,i)=>{
+      const path=raceLabel(race.kind)+' / '+entryLabel(i);
+      group.forEach((t,n)=>contestants.set(t.id,{path,index:n===0?i:undefined}));
+    });
+  }
+  return tasks.map((task,i)=>{
+    const race=contestants.get(task.id);
+    const parent=!task.orchestrate&&task.orchestration_id?parents.get(task.orchestration_id):undefined;
+    const context=[race?.path,parent||(!race&&task.orchestrate?uiText('collaborate'):''),task.session.model].filter(Boolean).join(' · ');
+    const name=taskHeading(task,race?.index,topic);
+    const agent=agentDescription(task);
+    const text=[name,context,agent.title,task.title].join(' ').toLocaleLowerCase();
+    return {task,name,context,agent,text,i,state:sessionState(task),rank:sessionRank(task)};
+  }).sort((a,b)=>a.rank-b.rank||b.i-a.i);
+}
+
+function SessionResults({title,topic,tasks,races,close,select}:Pick<Props,'title'|'topic'|'tasks'|'races'>&{close:()=>void;select:(task:ExecutionTask)=>void}){
+  const [query,setQuery]=useState(''),[filter,setFilter]=useState('all'),[selected,setSelected]=useState('');
+  const input=useRef<HTMLInputElement>(null),list=useRef<HTMLDivElement>(null),id=useId();
+  const tabs=useSelectionMotion<HTMLDivElement>(filter,'[aria-pressed=true]');
+  const locale=currentLocale();
+  const rows=useMemo(()=>directoryRows(topic,tasks,races),[topic,tasks,races,locale]);
+  const term=query.trim().toLocaleLowerCase();
+  const matches=term?rows.filter(row=>row.text.includes(term)):rows;
+  const results=filter==='all'?matches:matches.filter(row=>row.state===filter);
+  const active=Math.max(0,results.findIndex(row=>row.task.id===selected));
+  const virtual=useVirtualizer({
+    count:results.length,getScrollElement:()=>list.current,estimateSize:()=>54,overscan:5,
+    getItemKey:i=>results[i].task.id,
+    rangeExtractor:range=>{
+      const indices=defaultRangeExtractor(range);
+      if(active<indices[0])indices.unshift(active);
+      if(active>indices[indices.length-1])indices.push(active);
+      return indices;
+    }
+  });
+  useLayoutEffect(()=>{list.current?.scrollTo({top:0})},[query,filter]);
+  function move(index:number){
+    if(!results.length)return;
+    const next=(index+results.length)%results.length;
+    setSelected(results[next].task.id);
+    virtual.scrollToIndex(next,{align:'auto'});
+  }
+  return <>
+    <header><h2 title={title}>{title}</h2><button onClick={close} aria-label={uiText('dismissProject')}><X size={17}/></button></header>
+    <label className="directory-search"><Search size={16}/>
+      <input ref={input} aria-label={uiText('searchSessions')} placeholder={uiText('searchSessions')} value={query}
+        role="combobox" aria-expanded="true" aria-controls={id} aria-autocomplete="list"
+        aria-activedescendant={results.length?id+'-'+active:undefined}
+        onChange={e=>{setQuery(e.target.value);setSelected('')}}
+        onKeyDown={e=>{
+          if(e.nativeEvent.isComposing)return;
+          if(e.key==='ArrowDown'||e.key==='ArrowUp'){e.preventDefault();move(active+(e.key==='ArrowDown'?1:-1))}
+          if(e.key==='Enter'&&results[active]){e.preventDefault();select(results[active].task)}
+        }}/>
+      {query&&<button aria-label={uiText('clearSearch')} onClick={()=>{setQuery('');setSelected('');input.current?.focus()}}><X size={14}/></button>}
+    </label>
+    <div className="directory-tabs" ref={tabs}>
+      {([['all','all'],['attention','sessionsAttention'],['working','sessionsWorking']] as const).map(([key,label])=>
+        <button key={key} aria-pressed={filter===key} onClick={()=>{
+          setFilter(key);setSelected('');
+          if(matchMedia('(pointer:fine)').matches)input.current?.focus();
+        }}>{uiText(label)} <span>{key==='all'?matches.length:matches.filter(row=>row.state===key).length}</span></button>)}
+    </div>
+    <div className="directory-results" ref={list} role="listbox" id={id} aria-label={uiText('allSessions')}>
+      <div style={{height:virtual.getTotalSize(),position:'relative'}}>
+        {virtual.getVirtualItems().map(({index,start})=>{
+          const {task,name,agent,context,state}=results[index];
+          const Icon=state==='attention'?Diamond:task.status==='completed'?CheckCircle2:task.status==='running'?CircleDashed:Circle;
+          return <button key={task.id} id={id+'-'+index} role="option" aria-selected={index===active}
+            data-state={state} data-status={task.status} style={{transform:'translateY('+start+'px)'}}
+            title={[name,context,agent.title,statusText(task.status)].filter(Boolean).join(' · ')}
+            tabIndex={-1} onClick={()=>select(task)}>
+            <Icon size={15}/><span><strong>{name}</strong>{context&&<small>{context}</small>}</span>
+            <span>{state==='attention'?statusText(task.status):agent.name}</span>
+          </button>;
+        })}
+      </div>
+    </div>
+    {!results.length&&<p role="status">{uiText('noResults')}</p>}
+  </>;
+}

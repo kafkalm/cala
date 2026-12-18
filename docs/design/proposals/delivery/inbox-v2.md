@@ -53,6 +53,6 @@
 
 先验证两件事。打开顶部一次能找到所有待收尾项；点入一个 Session 能判断哪版已进主干、后来是否又改。可后置历史检索扩展和手动留待处理。
 
-复用 [现有 API](../../../api.md)、[桌面待处理](../../../../desktop/src/features/monitor/WorkspaceMonitor.tsx)、[手机需要你](../../../../desktop/src/features/spaces/MobileWorkspace.tsx) 和 [Session](../../../../desktop/src/features/session/SessionPage.tsx)。需新增跨设备已读位置、带轮次关联的 Git 核验记录、Space 范围的聚合与历史查询。现有 completed、SHIPPED 和空 Diff 均不足以证明合入。
+复用 [现有 API](../../../api.md)、[桌面待处理](../../../../desktop/src/desktop/monitor/WorkspaceMonitor.tsx)、[手机需要你](../../../../desktop/src/ios/spaces/WorkspaceTabs.tsx) 和 [Session](../../../../desktop/src/shared/session/SessionFrame.tsx)。需新增跨设备已读位置、带轮次关联的 Git 核验记录、Space 范围的聚合与历史查询。现有 completed、SHIPPED 和空 Diff 均不足以证明合入。
 
 验收用例：3 个项目、2 台执行机、20 个 Session。3 个 Session 共用一份未合入代码，另一个项目有 1 份未提交代码，剩余为进行中、已合入和普通回复。预期计数为 2。手机读完仍为 2。外部合入第一份后变 1，继续追问仍为 1，做出实质修改并停下后恢复为 2。断线期间不虚报清零。

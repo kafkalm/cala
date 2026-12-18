@@ -64,9 +64,9 @@ pub(super) async fn ask(
 ) -> ApiResult {
     required(&input.prompt)?;
     let mut questions = app.side_chats.lock().unwrap();
-    if !questions.contains_key(&key) {
+    if let std::collections::hash_map::Entry::Vacant(entry) = questions.entry(key) {
         let host = app.clone();
-        let id = key.clone();
+        let id = entry.key().clone();
         let handle = tokio::spawn(async move {
             let result = tokio::time::timeout(
                 Duration::from_secs(host.timeout),
@@ -84,13 +84,10 @@ pub(super) async fn ask(
             tokio::time::sleep(Duration::from_secs(300)).await;
             host.side_chats.lock().unwrap().remove(&id);
         });
-        questions.insert(
-            key,
-            Question {
-                handle: handle.abort_handle(),
-                result: json!({"running":true}),
-            },
-        );
+        entry.insert(Question {
+            handle: handle.abort_handle(),
+            result: json!({"running":true}),
+        });
     }
     Ok(Json(json!({"accepted":true})))
 }

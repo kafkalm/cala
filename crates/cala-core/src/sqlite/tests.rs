@@ -1,5 +1,36 @@
 use super::*;
 use serde_json::json;
+
+impl Db {
+    // Tests that emulate older schemas must also rewind the v13 ALTERs.
+    pub(crate) fn rewind_bot_jobs(&self) -> Result<()> {
+        self.0.lock().unwrap().execute_batch("DROP TABLE bot_schedules; DROP TABLE bot_files;
+            DROP INDEX bot_children; DROP INDEX bot_schedule_runs; DROP INDEX bot_in_progress; DROP INDEX bot_chat;
+            ALTER TABLE bot_flows DROP COLUMN parent; ALTER TABLE bot_flows DROP COLUMN title;
+            ALTER TABLE bot_flows DROP COLUMN progress; ALTER TABLE bot_flows DROP COLUMN schedule;
+            PRAGMA user_version=12;")?;
+        Ok(())
+    }
+}
+
+#[test]
+fn bot_upgrade_preserves_history_questions_and_memory() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let path = dir.path().join("db");
+    let db = Db::open(&path, dir.path())?;
+    db.rewind_bot_jobs()?;
+    db.0.lock().unwrap().execute_batch("INSERT INTO bot_flows VALUES('a','{}','thread','waiting',NULL);
+        INSERT INTO bot_items(id,flow,kind,text) VALUES('a','a','user','Login');
+        INSERT INTO bot_items(id,flow,kind,text,pending) VALUES('q','a','ask','Confirm?',1);
+        INSERT INTO bot_memory(scope,owner,key,kind,value,flow) VALUES('global','','color','preference','teal','a');")?;
+    drop(db);
+    let db = Db::open(&path, dir.path())?;
+    let db = db.0.lock().unwrap();
+    assert_eq!(db.query_row("SELECT count(*) FROM bot_flows f JOIN bot_items i ON i.flow=f.id
+        JOIN bot_memory m ON m.flow=f.id WHERE f.thread='thread' AND f.state='waiting' AND i.pending=1 AND m.value='teal'
+        AND f.parent IS NULL AND EXISTS(SELECT 1 FROM bot_items WHERE id=f.id AND text='Login')",[],|r|r.get::<_,i64>(0))?,1);
+    Ok(())
+}
 fn task(db: &Db, project: &str) -> String {
     let topic = db.topics().topic(project, "topic").unwrap();
     db.tasks()
@@ -248,6 +279,7 @@ fn version_one_upgrade_preserves_existing_tasks() {
     let path = temp.path().join("db");
     let db = Db::open(&path, temp.path()).unwrap();
     let id = task(&db, "inspiration");
+    db.rewind_bot_jobs().unwrap();
     db.0.lock().unwrap().execute_batch("ALTER TABLE task_execution DROP COLUMN reasoning_effort; ALTER TABLE orchestration_roots DROP COLUMN reasoning_effort; DROP INDEX topic_worktree_path; ALTER TABLE topics DROP COLUMN worktree_path; ALTER TABLE topics DROP COLUMN worktree_root; DROP TABLE worktree_settings; ALTER TABLE projects DROP COLUMN icon; PRAGMA user_version=1;").unwrap();
     drop(db);
     let db = Db::open(&path, temp.path()).unwrap();
@@ -267,6 +299,7 @@ fn default_worktrees_upgrade_preserves_existing_topic_directories() {
     let path = temp.path().join("db");
     let db = Db::open(&path, temp.path()).unwrap();
     let topic = db.topics().topic("inspiration", "legacy").unwrap();
+    db.rewind_bot_jobs().unwrap();
     let task = db
         .tasks()
         .task(&topic.id, "Existing", "Work", "ask_for_approval")

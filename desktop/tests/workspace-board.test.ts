@@ -4,10 +4,11 @@ import {
   indexBoard,
   mergeQueue,
   boardView,
+  runningTasks,
   searchDestinations,
   type Snapshot,
-} from '../src/features/spaces/boardModel.ts';
-import { workspaceReader, pollWhileVisible } from '../src/features/spaces/workspacePolling.ts';
+} from '../src/shared/spaces/boardModel.ts';
+import { workspaceReader, pollWhileVisible } from '../src/shared/spaces/workspacePolling.ts';
 
 function fixture() {
   return indexBoard({
@@ -34,12 +35,12 @@ test('archived topics stay searchable and undo preserves position without affect
   assert.deepEqual(index.counts.get('a'), { total: 2, working: 1, attention: 1 });
   assert.deepEqual(index.counts.get('b'), { total: 1, working: 0, attention: 0 });
   const undo = { ...index.cards[0], title: 'Two', id: 'two' };
-  const view = boardView(index, 'a', [undo], false, []);
+  const view = boardView(index, 'a', [undo], []);
   assert.deepEqual(
     view.visibleBoardRows.map((card) => card.id),
     ['one', 'two', 'three'],
   );
-  assert.equal(boardView(index, 'b', [undo], false, []).receipts.length, 0);
+  assert.equal(boardView(index, 'b', [undo], []).receipts.length, 0);
   assert.deepEqual(
     searchDestinations(index, 'Space')
       .filter((item) => item.archived)
@@ -48,7 +49,7 @@ test('archived topics stay searchable and undo preserves position without affect
   );
 });
 test('mobile attention spans projects and shows each pending approval once', () => {
-  const view = boardView(fixture(), 'b', [], true, [
+  const view = boardView(fixture(), 'b', [], [
     {
       id: 'request',
       task_id: 'ask',
@@ -61,7 +62,7 @@ test('mobile attention spans projects and shows each pending approval once', () 
     ['Confirm'],
   );
   assert.deepEqual(
-    view.mobileWorking.map((item) => item.id),
+    runningTasks(fixture()).map((item) => item.id),
     ['first', 'second'],
   );
 });
@@ -143,16 +144,40 @@ test('background polling pauses, resumes immediately and stops on unmount', asyn
 test('race history stays searchable without creating alerts or replacing the adopted checkout', () => {
   const index = indexBoard({
     projects: fixture().projects,
-    topics: [{ id: 'race', project_id: 'a', title: 'Race', status: 'done', git: {state: 'dirty'} }],
+    topics: [{ id: 'race', project_id: 'a', title: 'Race', status: 'done', git: { state: 'dirty' } }],
     tasks: [
-      {id: 'old', topic_id: 'race', status: 'completed', title: 'Prior', worktree:'/old', timing:{finished_at:300}},
-      {id: 'winner', topic_id: 'race', status: 'completed', title: 'A', worktree:'/chosen', timing:{finished_at:200}},
-      {id: 'loser', topic_id: 'race', status: 'interrupted', title: 'B', worktree:'/unused', race_state: 'inactive'},
+      {
+        id: 'old',
+        topic_id: 'race',
+        status: 'completed',
+        title: 'Prior',
+        worktree: '/old',
+        timing: { finished_at: 300 },
+      },
+      {
+        id: 'winner',
+        topic_id: 'race',
+        status: 'completed',
+        title: 'A',
+        worktree: '/chosen',
+        timing: { finished_at: 200 },
+      },
+      {
+        id: 'loser',
+        topic_id: 'race',
+        status: 'interrupted',
+        title: 'B',
+        worktree: '/unused',
+        race_state: 'inactive',
+      },
     ],
   } as Snapshot);
-  assert.equal(boardView(index, 'a', [], false, []).pending.length, 0);
-  assert.deepEqual(mergeQueue(index).pending.map(item => item.taskId), ['winner']);
-  assert.ok(searchDestinations(index, 'Space').some(item => item.id === 'loser'));
+  assert.equal(boardView(index, 'a', [], []).pending.length, 0);
+  assert.deepEqual(
+    mergeQueue(index).pending.map((item) => item.taskId),
+    ['winner'],
+  );
+  assert.ok(searchDestinations(index, 'Space').some((item) => item.id === 'loser'));
 });
 test('merge queue counts shared checkouts once, across projects, after execution finishes', () => {
   const states = [
@@ -217,22 +242,20 @@ test('notifications share the Space across projects and preserve per-host reques
     status: 'pending',
     interaction: { kind: 'approval', detail: { reason: id } },
   })) as Snapshot['requests'];
-  for (const mobile of [true, false]) {
-    const view = boardView(index, 'b', [], mobile, requests);
-    assert.deepEqual(
-      view.filteredCards.map((card) => card.id),
-      ['four'],
-    );
-    assert.deepEqual(
-      view.pending.map((item) => [item.id, item.requestId]),
-      [
-        ['ask', '1'],
-        ['ask', '2'],
-        [remote, '1'],
-        ['failed', undefined],
-      ],
-    );
-    assert.equal(new Set(view.pending.map((item) => item.key)).size, 4);
-    assert.deepEqual(view.pending, boardView(index, 'ALL', [], mobile, requests).pending);
-  }
+  const view = boardView(index, 'b', [], requests);
+  assert.deepEqual(
+    view.filteredCards.map((card) => card.id),
+    ['four'],
+  );
+  assert.deepEqual(
+    view.pending.map((item) => [item.id, item.requestId]),
+    [
+      ['ask', '1'],
+      ['ask', '2'],
+      [remote, '1'],
+      ['failed', undefined],
+    ],
+  );
+  assert.equal(new Set(view.pending.map((item) => item.key)).size, 4);
+  assert.deepEqual(view.pending, boardView(index, 'ALL', [], requests).pending);
 });

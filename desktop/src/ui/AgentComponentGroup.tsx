@@ -1,8 +1,9 @@
+import type {WorkspaceApi} from '../api/workspace';
 import {uiText} from '../i18n';
 import React,{useRef} from 'react';
 import {Collapsible} from '@base-ui/react/collapsible';
 import {ChevronRight} from 'lucide-react';
-import type {WorkspaceApi} from '../features/topics/AgentPicker';
+
 import {InstallInfo,InstallProgress,Latest,useVersions,type AgentInstallation} from './InstallInfo';
 
 type GroupedAgent = AgentInstallation & {components:NonNullable<AgentInstallation['components']>};

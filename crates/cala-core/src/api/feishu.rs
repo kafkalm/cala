@@ -85,8 +85,20 @@ fn selected(app: &App, filter: Filter) -> Result<String> {
         |r| r.get(0),
     )?)
 }
+fn setup_status(app: &App, id: &str, bot: bool) -> ApiResult {
+    let mut value = app.feishu.status(&app.data, id)?;
+    if bot {
+        // QR data stays in the original connection dialog, even for raw CLI API calls.
+        if let Some(state) = value.as_object_mut() {
+            state.retain(|key, _| matches!(key.as_str(), "phase" | "enabled"))
+        }
+    }
+    Ok(Json(value))
+}
+
 pub(super) async fn connect(
     State(app): State<Arc<App>>,
+    bot: Option<axum::Extension<bot::BotTurn>>,
     Query(filter): Query<Filter>,
 ) -> ApiResult {
     let id = if let Some(draft) = filter.draft {
@@ -101,16 +113,18 @@ pub(super) async fn connect(
         id
     };
     // The QR is ephemeral. Only GET returns it, never a persisted write receipt.
-    let status = app.feishu.status(&app.data, &id)?;
+    let Json(status) = setup_status(&app, &id, bot.is_some())?;
     if status["phase"] == "scan" {
         return Ok(Json(json!({"phase":"starting"})));
     }
     Ok(Json(status))
 }
-pub(super) async fn status(State(app): State<Arc<App>>, Query(filter): Query<Filter>) -> ApiResult {
-    Ok(Json(
-        app.feishu.status(&app.data, &selected(&app, filter)?)?,
-    ))
+pub(super) async fn status(
+    State(app): State<Arc<App>>,
+    bot: Option<axum::Extension<bot::BotTurn>>,
+    Query(filter): Query<Filter>,
+) -> ApiResult {
+    setup_status(&app, &selected(&app, filter)?, bot.is_some())
 }
 
 pub(super) async fn stop(State(app): State<Arc<App>>, Query(filter): Query<Filter>) -> ApiResult {

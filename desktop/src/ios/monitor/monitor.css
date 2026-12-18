@@ -1,0 +1,18 @@
+.token-sheet{position:fixed;z-index:101;bottom:0;left:0;max-width:100%;width:100%;max-height:90dvh;border-radius:22px 22px 0 0;padding:10px 16px calc(16px + env(safe-area-inset-bottom))}
+.token-sheet:before{display:block;content:'';width:42px;height:4px;border-radius:4px;background:var(--seam);margin:0 auto 18px}
+.token-sheet .token-range{display:flex;flex-direction:column;gap:12px}
+.token-sheet .token-presets{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));border:none;padding:0;gap:4px}
+.token-sheet .token-presets button{min-width:0;white-space:normal;justify-content:center;padding:6px 4px;font-size:var(--type-control);gap:4px;background-color:var(--board-bed)}
+.token-sheet .token-presets button:last-child{display:none}
+.token-sheet .token-presets button[aria-pressed=true]{background:var(--selected)}
+.token-sheet .token-month,.token-sheet .token-project-search{width:100%}
+.token-sheet .token-month button{min-height:40px}
+.token-sheet .token-range footer button{min-height:44px}
+.token-sheet .token-range footer{flex-wrap:wrap}
+.token-sheet .token-project-search input{font-size:16px}
+.token-sheet .token-options{min-height:35vh}
+.token-sheet .token-options button{border-bottom:1px solid var(--seam);border-radius:0;min-height:52px}
+@media(max-width:650px){:where(.ios-app){.token-page{padding:14px 12px 30px}}}
+.mobile-merges>.merge-list {padding-bottom:8px}
+.mobile-attention .merge-row b {font-size:var(--type-body)}
+.mobile-attention .merge-list summary {min-height:44px}

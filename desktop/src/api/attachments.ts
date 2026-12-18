@@ -1,5 +1,4 @@
-import type { WorkspaceApi } from '../features/topics/AgentPicker';
-
+import type {WorkspaceApi} from './workspace';
 export type DraftAttachment = { name: string; file?: File; id?: string };
 type Reference = { id: string; name: string };
 

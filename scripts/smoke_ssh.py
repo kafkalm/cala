@@ -38,12 +38,14 @@ async def exercise(tmp, source):
     os_name = {'Darwin': 'macos', 'Linux': 'linux'}[platform.system()]
     arch = {'arm64': 'aarch64', 'aarch64': 'aarch64', 'x86_64': 'x86_64'}[platform.machine()]
     asset = f'cala-core-{os_name}-{arch}'
+    cli_asset = f'cala-cli-{os_name}-{arch}'
     version = tomllib.loads((ROOT/'Cargo.toml').read_text())['workspace']['package']['version']
     release = tmp/'releases'/f'v{version}'
     release.mkdir(parents=True)
     binary = ROOT/'target/debug/cala-core'
     if source == "available":
         shutil.copyfile(binary, release/asset)
+        shutil.copyfile(binary.with_name('cala'), release/cli_asset)
     downloads = []
     uploads = []
     class Releases(SimpleHTTPRequestHandler):
@@ -72,8 +74,11 @@ async def exercise(tmp, source):
             return False
 
     async def run_remote(session):
+        installed = home/'.cala/bin'/('cala' if source == 'available' else 'cala-core')
         proc = await asyncio.create_subprocess_exec('/bin/sh', '-c', session.command.replace('127.0.0.1:4318', f'127.0.0.1:{remote_port}'),
-            env={**({'CALA_SSH_RELEASE_BASE_URL': f'http://127.0.0.1:{http.server_port}'} if source else {}), 'HOME': str(home), 'PATH': '/usr/bin:/bin', 'CALA_CODEX_BIN': str(ROOT/'scripts/fixtures/codex.py')},
+            env={**({'CALA_SSH_RELEASE_BASE_URL': f'http://127.0.0.1:{http.server_port}'} if source else {}),
+                 'HOME': str(home), 'PATH': '/usr/bin:/bin', 'CALA_CODEX_BIN': str(ROOT/'scripts/fixtures/codex.py'),
+                 'CALA_CLI_TEST_BINARY': str(installed), 'CALA_CLI_TEST_TRACE': str(home/'trace')},
             stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE,
             stderr=asyncio.subprocess.PIPE, start_new_session=True)
         groups.append(proc.pid)
@@ -123,7 +128,14 @@ async def exercise(tmp, source):
                 assert not (home/'.cala/bin/cala-core').exists() and not uploads
             with binary.open('rb') as stream:
                 digest = hashlib.file_digest(stream, 'sha256').hexdigest()
-            (release/'SHA256SUMS').write_text(f'{digest}  {asset}\n')
+            manifest = f'{digest}  {asset}\n'
+            (release/'SHA256SUMS').write_text(manifest + '0'*64 + f'  {cli_asset}\n')
+            rejected = await request('/v1/peers/ssh', {'target':'fixture'}, None, 400)
+            assert 'Checksum mismatch for ' + cli_asset in rejected['error'], rejected
+            assert not (home/'.cala/bin/cala-core').exists() and not (home/'.cala/bin/cala').exists()
+            with (release/cli_asset).open('rb') as stream:
+                cli_digest = hashlib.file_digest(stream, 'sha256').hexdigest()
+            (release/'SHA256SUMS').write_text(manifest + f'{cli_digest}  {cli_asset}\n')
             downloads.clear()
         else:
             rejected = await request('/v1/peers/ssh', {'target':'fixture'}, None, 400)
@@ -137,7 +149,8 @@ async def exercise(tmp, source):
         assert (home/'.cala/bin/cala-core').is_file()
         expected = [f'/v{version}/SHA256SUMS'] if source else []
         if source == "available":
-            expected.append(f'/v{version}/{asset}')
+            expected.extend([f'/v{version}/{asset}', f'/v{version}/{cli_asset}'])
+            assert os.access(home/'.cala/bin/cala', os.X_OK)
         assert downloads == expected, downloads
         assert not uploads, uploads
         host = peer['host_id']
@@ -168,6 +181,17 @@ async def exercise(tmp, source):
                 break
             await asyncio.sleep(.1)
         assert (await request(path))['status'] == 'completed'
+        # Even an offline Core-only executor must inject a functional CLI.
+        probe = await request(prefix+'/tasks', {'topic_id':topic['id'],'title':'CLI','prompt':'fixture-cli-session'}, str(uuid.uuid4()))
+        probe_path = prefix+'/tasks/'+probe['id']
+        await request(probe_path+'/run', {}, str(uuid.uuid4()))
+        for _ in range(100):
+            state = await request(probe_path)
+            if state['status'] not in ('queued','running'):
+                break
+            await asyncio.sleep(.1)
+        assert state['status'] == 'completed' and probe['id'] in (home/'trace').read_text(), state
+        assert (home/'.cala/bin/cala').is_file() == (source == 'available')
         again = await request('/v1/peers/ssh', {'target':'fixture'})
         assert downloads == expected and not uploads
         assert again['device_id'] == peer['device_id']

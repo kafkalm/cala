@@ -1,4 +1,3 @@
-import React from 'react';
 
 export function CalaWordmark() {
   return <svg className="cala-wordmark" viewBox="0 0 50 32" role="img" aria-label="Cala" fill="currentColor">

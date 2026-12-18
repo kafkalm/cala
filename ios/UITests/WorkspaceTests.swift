@@ -18,6 +18,30 @@ final class WorkspaceTests: XCTestCase {
         return try JSONSerialization.jsonObject(with: data) as! [String: Any]
     }
 
+    // XCTest can tap the floating search control through a partially visible row.
+    private func revealRow(_ row: XCUIElement, in app: XCUIApplication) {
+        let web = app.webViews.firstMatch
+        let search = app.buttons["前往…"].firstMatch
+        let limit = search.exists && row.frame.maxX > search.frame.minX ? search.frame.minY : web.frame.maxY
+        let header = app.webViews.buttons["Cala Bot"].firstMatch
+        let top = header.exists ? header.frame.maxY : web.frame.minY
+        func distance(_ frame: CGRect) -> CGFloat {
+            max(top - frame.minY, frame.maxY - limit)
+        }
+        var frame = row.frame
+        while distance(frame) > 0 {
+            let speed: XCUIGestureVelocity = distance(frame) > 2 * web.frame.height ? .default : .slow
+            if frame.minY < top { web.swipeDown(velocity: speed) }
+            else { web.swipeUp(velocity: speed) }
+            let next = row.frame
+            if distance(next) >= distance(frame) { break }
+            frame = next
+        }
+        XCTAssertGreaterThanOrEqual(row.frame.minY, top)
+        XCTAssertLessThanOrEqual(row.frame.maxY, limit)
+        XCTAssertTrue(row.isHittable)
+    }
+
     private func paste(_ text: String, into field: XCUIElement, app: XCUIApplication) throws {
         UIPasteboard.general.setItems([["public.utf8-plain-text": text]],
                                      options: [.localOnly: true, .expirationDate: Date().addingTimeInterval(30)])
@@ -26,6 +50,20 @@ final class WorkspaceTests: XCTestCase {
         let paste = app.descendants(matching: .any).matching(NSPredicate(format: "label IN %@", ["粘贴", "Paste"])).firstMatch
         guard paste.waitForExistence(timeout: 4) else { return XCTFail(app.debugDescription) }
         paste.tap()
+    }
+
+    // The app restores the last Topic on relaunch. Start navigation tests at the
+    // workspace while leaving tests of relaunch and offline restoration untouched.
+    private func openWorkspace(_ app: XCUIApplication) async throws {
+        app.launch()
+        try await pairIfNeeded(app)
+        let buttons = app.webViews.buttons
+        let navigation = buttons.matching(NSPredicate(format: "label IN %@", ["返回", "返回项目", "前往…"])).firstMatch
+        guard navigation.waitForExistence(timeout: 10) else { return XCTFail(app.debugDescription) }
+        let back = buttons["返回"].firstMatch
+        if back.exists { back.tap() }
+        let project = buttons["返回项目"].firstMatch
+        if project.exists { project.tap() }
     }
 
     private func pairIfNeeded(_ app: XCUIApplication) async throws {
@@ -143,8 +181,7 @@ final class WorkspaceTests: XCTestCase {
         }
         let app = XCUIApplication()
         app.launchArguments = ["-AppleLanguages", "(zh-Hans)", "-AppleLocale", "zh_CN"]
-        app.launch()
-        try await pairIfNeeded(app)
+        try await openWorkspace(app)
         func tap(_ name: String) throws {
             let button = app.webViews.descendants(matching: .any)[name].firstMatch
             guard button.waitForExistence(timeout: 6) else { XCTFail(app.debugDescription); return }
@@ -166,11 +203,88 @@ final class WorkspaceTests: XCTestCase {
         XCTAssertEqual(cancelled["state"] as? String, "inactive")
     }
 
+    func testBotOverviewNavigation() async throws {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchArguments = ["-AppleLanguages", "(zh-Hans)", "-AppleLocale", "zh_CN"]
+        XCUIDevice.shared.orientation = .portrait
+        try await openWorkspace(app)
+
+        let buttons = app.webViews.buttons
+        let bot = buttons["Cala Bot"].firstMatch
+        XCTAssertTrue(bot.waitForExistence(timeout: 10), app.debugDescription)
+        bot.tap()
+        let composer = app.textViews["发消息给 Cala Bot…"].firstMatch
+        XCTAssertTrue(composer.waitForExistence(timeout: 5), app.debugDescription)
+        func capture(_ name: String) {
+            let shot = XCTAttachment(screenshot: app.screenshot())
+            shot.name = name
+            shot.lifetime = .keepAlways
+            add(shot)
+        }
+        let overview = app.webViews.descendants(matching: .any)["概览"].firstMatch
+        XCTAssertTrue(overview.waitForExistence(timeout: 3), app.debugDescription)
+        capture("Cala Bot chat")
+        composer.tap()
+        let tutorial = app.keyboards.buttons["Continue"].firstMatch
+        if tutorial.exists { tutorial.tap() }
+        composer.typeText("iOS draft")
+        XCTAssertEqual(composer.value as? String, "iOS draft")
+        if app.keyboards.firstMatch.exists {
+            XCTAssertLessThanOrEqual(composer.frame.maxY, app.keyboards.firstMatch.frame.minY)
+        }
+        capture("Cala Bot keyboard")
+        overview.tap()
+        let files = buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "交付物")).firstMatch
+        XCTAssertTrue(files.waitForExistence(timeout: 5), app.debugDescription)
+        let back = buttons.matching(identifier: "返回")
+        let close = buttons["关闭"].firstMatch
+        XCTAssertTrue(close.exists, app.debugDescription)
+        XCTAssertEqual(back.count, 0)
+        capture("Cala Bot overview")
+        files.tap()
+        XCTAssertTrue(files.waitForNonExistence(timeout: 3))
+        XCTAssertEqual(back.count, 1)
+        capture("Cala Bot files")
+        back.firstMatch.tap()
+        XCTAssertTrue(files.waitForExistence(timeout: 3))
+        for group in ["动态", "定时任务"] {
+            let section = buttons.matching(NSPredicate(format: "label BEGINSWITH %@", group)).firstMatch
+            XCTAssertTrue(section.isHittable)
+            section.tap()
+            XCTAssertTrue(files.waitForNonExistence(timeout: 3))
+            XCTAssertEqual(back.count, 1)
+            capture("Cala Bot " + group)
+            back.firstMatch.tap()
+            XCTAssertTrue(files.waitForExistence(timeout: 3))
+        }
+        close.tap()
+        XCTAssertTrue(files.waitForNonExistence(timeout: 3))
+        XCTAssertTrue(composer.waitForExistence(timeout: 3))
+        XCTAssertEqual(composer.value as? String, "iOS draft")
+        composer.coordinate(withNormalizedOffset: CGVector(dx: 0.9, dy: 0.5)).tap()
+        composer.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: 9))
+        XCTAssertEqual(composer.value as? String, composer.placeholderValue)
+        overview.tap()
+        XCTAssertTrue(files.waitForExistence(timeout: 3), app.debugDescription)
+        let handle = close.coordinate(withNormalizedOffset: CGVector(dx: -3, dy: 0))
+        handle.press(forDuration: 0.12, thenDragTo: handle.withOffset(CGVector(dx: 0, dy: 460)))
+        XCTAssertTrue(files.waitForNonExistence(timeout: 3), app.debugDescription)
+        XCTAssertEqual(back.count, 1)
+        let settings = app.webViews.descendants(matching: .any)["设置"].firstMatch
+        settings.tap()
+        XCTAssertTrue(close.waitForExistence(timeout: 3))
+        capture("Cala Bot settings")
+        close.tap()
+        XCTAssertTrue(close.waitForNonExistence(timeout: 3))
+        back.firstMatch.tap()
+        XCTAssertTrue(bot.waitForExistence(timeout: 3))
+    }
+
     func testMobileProjectNavigation() async throws {
         let app = XCUIApplication()
         XCUIDevice.shared.orientation = .portrait
-        app.launch()
-        try await pairIfNeeded(app)
+        try await openWorkspace(app)
         func capture(_ name: String) {
             let image = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
             image.name = name
@@ -187,8 +301,6 @@ final class WorkspaceTests: XCTestCase {
             tab.tap()
         }
         let search = app.buttons["前往…"].firstMatch
-        if app.buttons["返回"].firstMatch.exists { app.buttons["返回"].firstMatch.tap() }
-        if app.buttons["返回项目"].firstMatch.waitForExistence(timeout: 2) { app.buttons["返回项目"].firstMatch.tap() }
         guard search.waitForExistence(timeout: 15) else { return XCTFail(app.debugDescription) }
         selectTab("需要你")
         XCTAssertTrue(search.isHittable)
@@ -201,6 +313,7 @@ final class WorkspaceTests: XCTestCase {
             XCTAssertTrue(projects.isHittable)
             XCTAssertFalse(search.frame.intersects(projects.frame))
         }
+        revealRow(row, in: app)
         capture("Projects")
         row.tap()
         let picker = app.webViews.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH %@", "切换项目 ")).firstMatch
@@ -252,15 +365,8 @@ final class WorkspaceTests: XCTestCase {
 
     func testFloatingGoToWithKeyboard() async throws {
         let app = XCUIApplication()
-        app.launch()
-        try await pairIfNeeded(app)
+        try await openWorkspace(app)
         let trigger = app.buttons["前往…"]
-        if !trigger.waitForExistence(timeout: 2) {
-            let back = app.buttons["返回"].firstMatch
-            if back.waitForExistence(timeout: 10) { back.tap() }
-            let projects = app.buttons["返回项目"].firstMatch
-            if projects.exists { projects.tap() }
-        }
         XCTAssertTrue(trigger.waitForExistence(timeout: 8), app.debugDescription)
         trigger.tap()
         let field = app.webViews.descendants(matching: .any).matching(NSPredicate(format: "elementType == %d OR elementType == %d", XCUIElement.ElementType.comboBox.rawValue, XCUIElement.ElementType.textField.rawValue)).firstMatch
@@ -281,7 +387,7 @@ final class WorkspaceTests: XCTestCase {
         field.typeText("Cache")
         XCTAssertTrue(create.waitForExistence(timeout: 5))
         create.tap()
-        let description = app.textViews["任务描述"].firstMatch
+        let description = app.textViews["你想做什么？"].firstMatch
         guard description.waitForExistence(timeout: 5) else { return XCTFail(app.debugDescription) }
         XCTAssertEqual(description.value as? String, "Cache")
     }
@@ -296,17 +402,12 @@ final class WorkspaceTests: XCTestCase {
         let project = try await fixture("/v1/projects", body: ["name": "Cache fixture project", "space_id": "personal"])
         let started = try await fixture("/v1/topics/start", body: ["project_id": project["id"]!, "title": title, "prompt": "approve"])
         let app = XCUIApplication()
-        app.launch()
-        try await pairIfNeeded(app)
+        try await openWorkspace(app)
         let row = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", title)).firstMatch
-        do {
-            let back = app.buttons["返回"].firstMatch
-            if back.exists { back.tap() }
-            let nav = app.buttons["工作区导航"].firstMatch
-            if nav.exists { nav.tap() }
-            let attention = app.buttons["需要你"].firstMatch
-            if attention.exists { attention.tap() }
-        }
+        let nav = app.buttons["工作区导航"].firstMatch
+        if nav.exists { nav.tap() }
+        let attention = app.buttons["需要你"].firstMatch
+        if attention.exists { attention.tap() }
         XCTAssertTrue(row.waitForExistence(timeout: 20),app.debugDescription)
         row.tap()
         let allow = app.buttons["Allow once"]
@@ -355,12 +456,7 @@ final class WorkspaceTests: XCTestCase {
         }
         let app = XCUIApplication()
         XCUIDevice.shared.orientation = .portrait
-        app.launch()
-        try await pairIfNeeded(app)
-        let sessionBack = app.buttons["返回"].firstMatch
-        if sessionBack.waitForExistence(timeout: 3) { sessionBack.tap() }
-        let boardBack = app.buttons["返回项目"].firstMatch
-        if boardBack.exists { boardBack.tap() }
+        try await openWorkspace(app)
         let projects = app.buttons["项目"].firstMatch
         XCTAssertTrue(projects.waitForExistence(timeout: 15))
         projects.tap()
@@ -421,12 +517,7 @@ final class WorkspaceTests: XCTestCase {
         _ = try await fixture("/v1/topics/start", body: ["project_id": project["id"]!, "title": title, "prompt": "approve"])
         let app = XCUIApplication()
         XCUIDevice.shared.orientation = .portrait
-        app.launch()
-        try await pairIfNeeded(app)
-        let sessionBack = app.buttons["返回"].firstMatch
-        if sessionBack.waitForExistence(timeout: 2) { sessionBack.tap() }
-        let boardBack = app.buttons["返回项目"].firstMatch
-        if boardBack.exists { boardBack.tap() }
+        try await openWorkspace(app)
         let needsYou = app.buttons["需要你"].firstMatch
         if needsYou.waitForExistence(timeout: 5) { needsYou.tap() }
         XCTAssertTrue(app.staticTexts["需要你"].firstMatch.waitForExistence(timeout: 15), app.debugDescription)
@@ -436,12 +527,7 @@ final class WorkspaceTests: XCTestCase {
         add(screenshot)
         let review = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", title)).firstMatch
         XCTAssertTrue(review.exists)
-        // XCTest can hit the floating search field through a partially visible row.
-        let inbox = app.webViews.firstMatch
-        for _ in 0..<12 where review.frame.maxY > inbox.frame.maxY - 80 {
-            inbox.swipeUp(velocity: .slow)
-        }
-        XCTAssertTrue(review.isHittable)
+        revealRow(review, in: app)
         review.tap()
         let composer = app.textViews["输入消息…"]
         XCTAssertTrue(composer.waitForExistence(timeout: 10))
@@ -510,9 +596,7 @@ final class WorkspaceTests: XCTestCase {
         app.buttons["项目"].firstMatch.tap()
         let projectRow = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", projectName)).firstMatch
         XCTAssertTrue(projectRow.waitForExistence(timeout: 10))
-        for _ in 0..<12 where projectRow.frame.maxY > app.webViews.firstMatch.frame.maxY - 80 {
-            app.webViews.firstMatch.swipeUp()
-        }
+        revealRow(projectRow, in: app)
         projectRow.tap()
         XCTAssertTrue(app.buttons["新建 Topic"].waitForExistence(timeout: 10))
         app.buttons["新建 Topic"].tap()

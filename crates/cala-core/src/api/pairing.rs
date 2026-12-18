@@ -55,7 +55,13 @@ pub(super) async fn host_or_peer(
     let Some(token) = bearer(&req) else {
         return unauthorized();
     };
-    if token != app.token {
+    // auth has already restricted local agent sessions to status and reconnect.
+    if token != app.token
+        && req
+            .extensions()
+            .get::<crate::agent_cli::Identity>()
+            .is_none()
+    {
         let peer=app.db.0.lock().unwrap().query_row(
             "SELECT EXISTS(SELECT 1 FROM paired_devices d JOIN paired_device_hosts h ON h.device_id=d.id WHERE d.token_digest=?)",
             [digest(token)],|row|row.get::<_,bool>(0));

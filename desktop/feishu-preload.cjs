@@ -3,6 +3,20 @@ ipcRenderer.on('cala:connect-current',()=>window.dispatchEvent(new Event('cala-c
 contextBridge.exposeInMainWorld('calaWorkspace', {pickExtension: kind => ipcRenderer.invoke('cala:pick-extension',kind),pickDirectory: () => ipcRenderer.invoke('cala:pick-workdir')});
 
 contextBridge.exposeInMainWorld('calaSpaces',(op,args)=>ipcRenderer.invoke('cala:spaces',op,args));
+// The first keystroke can reopen a closed Mac window before its Board mounts.
+let voiceListener, requestedAt=0;
+ipcRenderer.on('cala:bot-voice',()=>{
+  if(voiceListener)voiceListener();
+  else requestedAt=Date.now();
+});
+contextBridge.exposeInMainWorld('calaBotShortcut',callback=>{
+  voiceListener=callback;
+  if(Date.now()-requestedAt<5000&&document.hasFocus())callback();
+  requestedAt=0;
+  return ()=>{if(voiceListener===callback)voiceListener=undefined};
+});
+contextBridge.exposeInMainWorld('calaMicrophoneReady',()=>ipcRenderer.invoke('cala:microphone-ready'));
+contextBridge.exposeInMainWorld('calaBotShortcutAvailable',()=>ipcRenderer.invoke('cala:bot-shortcut'));
 
 contextBridge.exposeInMainWorld('calaBrowser',true);
 

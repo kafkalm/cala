@@ -41,7 +41,7 @@ impl Db {
                 INSERT INTO space_projects(project_id,space_id) VALUES ('inspiration','personal');
                 PRAGMA user_version=1;")?;
         }
-        ensure!(version <= 10, "Unsupported Cala database schema");
+        ensure!(version <= 13, "Unsupported Cala database schema");
         if version < 2 {
             tx.execute_batch("ALTER TABLE task_execution ADD COLUMN reasoning_effort TEXT; ALTER TABLE orchestration_roots ADD COLUMN reasoning_effort TEXT; PRAGMA user_version=2;")?;
         }
@@ -129,6 +129,27 @@ impl Db {
         }
         tx.execute_batch("CREATE INDEX IF NOT EXISTS session_compact_by_task ON events(task_id,id) WHERE kind='session.compact'")?;
         tx.execute_batch(include_str!("api/races.sql"))?;
+        if version < 11 {
+            tx.execute_batch(include_str!("api/bot/history.sql"))?;
+            tx.execute_batch("PRAGMA user_version=11;")?;
+        }
+        if version < 12 {
+            tx.execute_batch(include_str!("api/bot/memory.sql"))?;
+            tx.execute_batch("PRAGMA user_version=12;")?;
+        }
+        if version < 13 {
+            tx.execute_batch(include_str!("api/bot/jobs.sql"))?;
+            tx.execute_batch("PRAGMA user_version=13;")?;
+        }
+        // A stopped process cannot own a live turn. Never replay its writes.
+        tx.execute_batch("UPDATE bot_items SET pending=0,answer=json_object('id',id,'flow',flow,'status','interrupted')
+            WHERE pending AND kind='client';
+            UPDATE bot_flows SET state='stopped',token=NULL WHERE state='stopping';
+            UPDATE bot_items SET data=json_set(data,'$.dispatch','unsent')
+              WHERE kind IN ('user','relay') AND json_extract(data,'$.dispatch') IN ('queued','next')
+              AND flow IN (SELECT id FROM bot_flows WHERE state!='waiting');
+            UPDATE bot_flows SET state='interrupted' WHERE state='waiting' AND NOT EXISTS(SELECT 1 FROM bot_items WHERE flow=bot_flows.id AND pending);
+            UPDATE bot_flows SET settings=json_remove(settings,'$.review'),state=CASE WHEN EXISTS(SELECT 1 FROM bot_items WHERE flow=bot_flows.id AND pending) THEN 'waiting' ELSE 'interrupted' END, token=NULL WHERE state='running';")?;
         tx.commit()?;
         conn.execute_batch("PRAGMA journal_mode=WAL")?;
         Ok(Self(

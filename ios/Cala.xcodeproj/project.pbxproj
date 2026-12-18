@@ -145,7 +145,7 @@
 			isa = PBXNativeTarget;
 			buildConfigurationList = 6DB11D44B3BF1417AB223FF2 /* Build configuration list for PBXNativeTarget "Cala" */;
 			buildPhases = (
-				0E86ED40513E9EA5C87DC86B /* Bundle shared Cala interface */,
+				5960EA04D0FEAE00568B0E4F /* Bundle Cala iOS interface */,
 				AF9718880563FEAEF8D3355E /* Sources */,
 				CAB96F9BEF7AF2BD6B423974 /* Resources */,
 			);
@@ -208,7 +208,7 @@
 /* End PBXResourcesBuildPhase section */
 
 /* Begin PBXShellScriptBuildPhase section */
-		0E86ED40513E9EA5C87DC86B /* Bundle shared Cala interface */ = {
+		5960EA04D0FEAE00568B0E4F /* Bundle Cala iOS interface */ = {
 			isa = PBXShellScriptBuildPhase;
 			alwaysOutOfDate = 1;
 			buildActionMask = 2147483647;
@@ -218,7 +218,7 @@
 			);
 			inputPaths = (
 			);
-			name = "Bundle shared Cala interface";
+			name = "Bundle Cala iOS interface";
 			outputFileListPaths = (
 			);
 			outputPaths = (
@@ -226,7 +226,7 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 			shellPath = /bin/sh;
-			shellScript = "cd \"$SRCROOT/../desktop\" && node build.mjs && cp ../docs/design/workspace/preview.html \"$SRCROOT/Resources/index.html\"";
+			shellScript = "cd \"$SRCROOT/../desktop\" && node build.mjs ios";
 		};
 /* End PBXShellScriptBuildPhase section */
 

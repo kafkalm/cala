@@ -9,15 +9,27 @@ use std::{
 };
 use tokio::{
     io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader},
-    process::{Child, ChildStdin, Command},
+    process::{Child, Command},
     sync::{mpsc, oneshot},
     task::JoinHandle,
 };
 
+pub(super) const SESSION_ENV: &[&str] = &[
+    "CALA_TOKEN",
+    "CALA_URL",
+    "CALA_CLI_DIR",
+    "CALA_ROLE",
+    "CALA_TASK_ID",
+    "CALA_TOPIC_ID",
+    "CALA_SESSION_ID",
+    "CALA_PROJECT_ID",
+    "CALA_SPACE_ID",
+    "CALA_FLOW_ID",
+];
+
 type Waiters = Arc<Mutex<HashMap<u64, oneshot::Sender<Value>>>>;
 pub struct Rpc {
     child: Child,
-    input: ChildStdin,
     pub events: mpsc::Receiver<Result<Value>>,
     waiters: Waiters,
     loading: Arc<Mutex<Option<(u64, String)>>>,
@@ -42,6 +54,11 @@ impl Rpc {
     ) -> Result<Self> {
         let protocol = kind.protocol();
         let mut command = Command::new(binary);
+        // Child agents must never inherit the Core administrator's token or
+        // another session's scope. Attach only this launch's explicit context.
+        for name in SESSION_ENV {
+            command.env_remove(name);
+        }
         command
             .args(args)
             .envs(env.iter().cloned())
@@ -51,10 +68,16 @@ impl Rpc {
             .stderr(Stdio::piped())
             .kill_on_drop(true);
         kind.configure_pi(&mut command, binary.as_ref());
+        if let Some((_, dir)) = env.iter().find(|(key, _)| key == "CALA_CLI_DIR") {
+            super::install::prepend_path(&mut command, dir.as_ref());
+        }
+        #[cfg(not(unix))]
+        if env.iter().any(|(key, _)| key == "CALA_ROLE") {
+            super::install::prepend_path(&mut command, std::env::current_exe()?.parent().unwrap());
+        }
         #[cfg(unix)]
         command.process_group(0);
         let mut child = command.spawn().context("Could not start Agent process")?;
-        let input = child.stdin.take().context("Missing stdin")?;
         let output = child.stdout.take().context("Missing stdout")?;
         let errors = child.stderr.take().context("Missing stderr")?;
         // Drain all stderr without retaining unbounded logs or blocking the process.
@@ -131,7 +154,6 @@ impl Rpc {
         });
         Ok(Self {
             child,
-            input,
             events,
             waiters,
             loading,
@@ -140,6 +162,19 @@ impl Rpc {
             reader,
             stderr,
         })
+    }
+    pub(super) async fn finish(&mut self) -> Result<()> {
+        // Claude can emit its final result before persisting the conversation.
+        // Child::wait closes stdin, allowing the stream-json process to flush.
+        if self.protocol == Protocol::Claude {
+            if let Ok(status) =
+                tokio::time::timeout(Duration::from_secs(3), self.child.wait()).await
+            {
+                status?;
+                return Ok(());
+            }
+        }
+        self.terminate().await
     }
     pub async fn terminate(&mut self) -> Result<()> {
         #[cfg(unix)]
@@ -158,9 +193,10 @@ impl Rpc {
         }
         let mut bytes = serde_json::to_vec(&value)?;
         bytes.push(b'\n');
+        let input = self.child.stdin.as_mut().context("Missing stdin")?;
         tokio::time::timeout(Duration::from_secs(10), async {
-            self.input.write_all(&bytes).await?;
-            self.input.flush().await
+            input.write_all(&bytes).await?;
+            input.flush().await
         })
         .await
         .context("Agent write timed out; delivery is uncertain")??;

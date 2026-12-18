@@ -1,0 +1,201 @@
+.project-rail .theme-switch {width:2.85rem;height:1.55rem}
+.project-rail .theme-switch .cove-sun {translate:3px 0}
+.project-rail .theme-switch .cove-moon {translate:-4px 0}
+.settings-nav-group{font-size:10px;color:var(--text-secondary);padding:18px 12px 4px;letter-spacing:.06em}
+.worktree-settings .settings-row{justify-content:space-between;flex-wrap:nowrap;min-height:68px;gap:12px;font-size:var(--type-body)}
+.worktree-settings form.settings-row{display:grid;grid-template-columns:calc(38% - 12px) minmax(0,1fr) auto;row-gap:6px}
+.worktree-settings form:not(:has(button)) .settings-field{grid-column:2/-1}
+.worktree-settings form .settings-error{grid-column:2/-1;margin:0;color:var(--status-amber)}
+.worktree-settings .settings-field{flex:1;min-width:0;margin:0}
+.worktree-settings input{width:100%;min-width:0;text-overflow:ellipsis}
+.worktree-settings input:focus{text-overflow:clip;outline:0;border-color:var(--action-focus);box-shadow:0 0 0 3px var(--qt-accent-soft)}
+.worktree-settings input[aria-invalid=true]{border-color:var(--status-amber);box-shadow:0 0 0 3px color-mix(in oklab,var(--status-amber) 13%,transparent)}
+.worktree-settings label.settings-row{cursor:pointer}
+.am-native-account{display:flex;align-items:center;gap:10px;padding:10px 16px;border-top:1px solid var(--seam);font-size:13px}
+.am-native-account strong{flex:none}
+.am-native-account .am-quota-state{text-align:start;font-size:12px}
+
+/* Catalog order is independent of the project's draggable display order. */
+.extension-catalog {container-type:inline-size}
+.extension-catalog-header {padding-bottom:10px}
+@media(min-height:620px){
+  .extension-catalog-header {position:sticky;top:0;z-index:2;backdrop-filter:blur(24px)}
+  .extension-catalog .extension-setting {scroll-margin-top:234px}
+}
+.extension-tools,.extension-query,.extension-tools button,.extension-no-matches,.extension-catalog h3 {
+  display:flex;align-items:center;gap:8px;
+}
+.extension-tools {font-size:var(--type-body);color:var(--text-secondary)}
+.extension-tools>strong {flex:1;font-weight:500;color:var(--text-main)}
+.extension-query,.extension-tools>button {
+  border:1px solid var(--seam);background:var(--card);border-radius:9px;height:36px;padding:0 12px;
+}
+.extension-tools>button {white-space:nowrap;color:var(--text-main);justify-content:center}
+.extension-tools>button:is(:hover,[data-popup-open]),.extension-tools .extension-filter[data-active] {
+  background:var(--selected);
+}
+.extension-tools .extension-order[aria-pressed=true] {background:var(--action-fill);color:var(--action-ink)}
+.extension-tools .extension-filter b {border-radius:9px;padding:0 5px;line-height:17px;font-size:11px;font-weight:600;background:var(--action-fill);color:var(--action-ink)}
+.extension-query {flex:1;min-width:0;padding-right:4px}
+.extension-query input {min-width:0;flex:1;height:100%;background:transparent;outline:0;color:var(--text-main);font:inherit}
+.project-settings-page .extension-query input:focus-visible {outline:none}
+.extension-query input::-webkit-search-cancel-button{display:none}
+.extension-query button {width:26px;height:26px;justify-content:center;border-radius:6px}
+.extension-query button:hover{background:var(--selected)}
+.extension-query:focus-within,.extension-tools>button:focus-visible {outline:2px solid var(--action-focus);outline-offset:1px}
+.extension-catalog h3 {margin:4px 4px 8px;font-size:var(--type-control);font-weight:500;color:var(--text-secondary)}
+.extension-catalog h3 span {font-weight:400;font-variant-numeric:tabular-nums;color:var(--text-muted)}
+.extension-catalog section+section {margin-top:16px}
+.extension-catalog .extension-settings[data-reorder=false] .extension-setting {padding-inline-start:16px}
+.extension-no-matches {justify-content:center;min-height:90px;color:var(--text-secondary);font-size:var(--type-body)}
+.extension-no-matches button {padding:6px 8px;border-radius:7px;background:var(--selected);color:var(--text-main)}
+.agent-picker-menu.choice-menu.extension-filter-popup {min-width:184px;max-height:var(--available-height)}
+.extension-filter-title{font-size:var(--type-meta);color:var(--text-secondary);padding:6px 10px 4px}
+.extension-filter-popup [role=group]+[role=group]{border-top:1px solid var(--seam);padding-top:4px;margin-top:4px}
+.extension-filter-popup button svg {color:var(--action-fill)}
+@container(max-width:490px){
+  .extension-tools>button {padding:0 9px}
+  .extension-filter>span {display:none}
+}
+
+.desktop-app :where(.settings-page-heading) .settings-button {
+  min-height:32px;
+  padding:6px 10px;
+  gap:6px;
+  font-size:var(--type-control);
+  font-weight:550;
+}
+.desktop-app .settings-button:where(:not(.settings-primary,.settings-destructive,.settings-cancel)) {
+  background:var(--button-surface);
+  color:var(--text-main);
+  border-color:var(--seam);
+  box-shadow:0 1px 2px var(--inset-shadow);
+  &:where(:hover:not(:disabled),[aria-expanded=true]) {
+    background:color-mix(in srgb,var(--text-main) 6%,var(--button-surface));
+    border-color:color-mix(in srgb,var(--text-main) 19%,transparent);
+  }
+  &:where(:active:not(:disabled)) {
+    background:color-mix(in srgb,var(--text-main) 11%,var(--button-surface));
+    box-shadow:none;
+  }
+}
+.desktop-app .settings-cancel {
+  color:var(--text-secondary);
+  background:transparent;
+  border-color:transparent;
+  box-shadow:none;
+  &:enabled:hover {background:var(--nav-hover);color:var(--text-main)}
+  &:enabled:active {background:var(--nav-current)}
+}
+.desktop-app .settings-primary {border-radius:8px}
+@media(prefers-reduced-motion:no-preference) {
+  .desktop-app :is(.settings-button,.settings-primary) {
+    transition:background-color 120ms ease,border-color 120ms ease,box-shadow 120ms ease;
+  }
+}
+.desktop-app .workspace-settings {
+  .settings-navigation {padding:12px;gap:3px;border-color:var(--qt-border-soft);scrollbar-width:thin}
+  .settings-back {margin-bottom:10px}
+  .settings-navigation h2 {padding:8px 10px 12px}
+  .settings-navigation button {
+    gap:10px;
+    padding:8px 10px;
+    min-height:36px;
+    border-radius:8px;
+    font-size:var(--type-body);
+    line-height:var(--leading-body);
+  }
+  .settings-navigation button>svg {flex:none;color:var(--text-secondary)}
+  .settings-navigation button[aria-current=page]>svg {color:var(--text-main)}
+  .settings-navigation button:hover:not([aria-current=page]) {background:var(--nav-hover);color:var(--text-main)}
+  .settings-nav-group {padding:20px 10px 6px;font-size:var(--type-meta);letter-spacing:normal}
+  .settings-content {padding:26px clamp(24px,3.5vw,52px) 44px}
+  .settings-content-inner:has(>.settings-preferences) {max-width:720px}
+  .settings-content-inner:has(>.project-settings-page) {max-width:860px}
+  .settings-page-heading {margin-bottom:22px}
+  .settings-page-heading .settings-row-actions {gap:8px}
+  .settings-page-heading .settings-refresh {width:32px;padding:0}
+  .settings-section {margin-block:22px}
+  .settings-list,.settings-project-list,.settings-theme,.settings-preferences>.settings-project-item {
+    border:1px solid var(--qt-border-soft);
+    border-radius:12px;
+    background:var(--card);
+    box-shadow:0 1px 3px var(--inset-shadow);
+    backdrop-filter:none;
+  }
+  .settings-row {min-height:68px;padding-block:12px}
+  .settings-project-item {
+    min-width:0;
+    min-height:50px;
+    padding:12px 16px;
+    gap:10px;
+    font-size:var(--type-body);
+  }
+  .settings-project-item>svg {flex:none;color:var(--text-secondary)}
+  .settings-project-item strong {overflow:hidden;white-space:nowrap;text-overflow:ellipsis;font-size:var(--type-body)}
+  .settings-project-item:focus-visible {outline-offset:-3px}
+  .settings-project-search {padding:9px 12px;border-radius:9px;margin-bottom:14px}
+  .settings-project-search:focus-within {outline:none;box-shadow:0 0 0 3px var(--qt-accent-soft);border-color:var(--action-focus)}
+  .settings-preferences {max-width:none;gap:12px;grid-template-columns:minmax(0,1fr)}
+  .settings-preferences>.settings-project-item:hover {background:color-mix(in srgb,var(--text-main) 6%,var(--card))}
+  .settings-theme {padding-inline:16px}
+  .settings-theme-preview {padding:14px 0}
+  .settings-theme-preview h2 {font-size:var(--type-body);margin-bottom:2px;line-height:var(--leading-body)}
+  .settings-theme-system {padding:12px 0;border-color:var(--qt-hairline)}
+  .settings-preferences>.choice-picker {
+    display:grid;
+    grid-template-columns:minmax(0,1fr) minmax(220px,48%);
+    align-items:center;
+    gap:16px;
+    margin:0;
+    min-height:48px;
+    padding-inline:16px 0;
+  }
+  .settings-preferences .agent-picker-label {margin:0;font-size:var(--type-body);font-weight:500}
+  .settings-preferences .agent-picker-trigger {height:38px;min-width:0;border-radius:9px}
+  .settings-preferences .agent-picker-trigger>img {flex:none}
+  .settings-preferences .agent-picker-trigger>img[width="28"] {width:23px;height:23px}
+}
+.desktop-app .device-page-heading .settings-button{white-space:nowrap}
+
+.extension-install header,.extension-package,.extension-install footer,.extension-install button,.extension-install dd {
+  display:flex;align-items:center;gap:8px;
+}
+.extension-install header {justify-content:space-between}
+.extension-install footer button,.extension-install input,.extension-install .extension-file {
+  min-height:34px;border:1px solid var(--seam);border-radius:9px;padding:0 12px;background:var(--card);font-size:var(--type-body);
+}
+.extension-install button:enabled:hover {background:var(--selected)}
+.extension-file span {
+  white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0;
+}
+.extension-package>span {background:var(--selected);color:var(--text-secondary);font-size:var(--type-meta);padding:3px 6px;border-radius:6px}
+.extension-install {position:fixed;top:50%;left:50%;transform:translate(-50%,-50%);z-index:102;outline:none;
+  width:min(408px,calc(100vw - 24px));max-height:calc(100dvh - 32px);overflow:auto;overscroll-behavior:contain;
+  border:1px solid var(--seam);border-radius:16px;background:var(--glass-panel);backdrop-filter:blur(32px);
+  box-shadow:0 18px 64px -18px var(--frame-shadow);color:var(--text-main);font-size:var(--type-body);padding:20px}
+.extension-install header {margin-bottom:14px}
+.extension-install h2 {font-size:var(--type-page);line-height:var(--leading-page);font-weight:600}
+.extension-install header button {width:28px;height:28px;justify-content:center;border-radius:8px;color:var(--text-secondary)}
+.extension-install [role=tablist] {display:flex;gap:3px;padding:3px;background:var(--selected);border-radius:9px;margin-bottom:14px}
+.extension-install [role=tab] {flex:1;justify-content:center;min-height:30px;border-radius:7px;font-size:var(--type-control)}
+.extension-install [role=tab][aria-selected=true] {background:var(--card);box-shadow:0 1px 4px var(--inset-shadow);font-weight:500}
+.extension-install input,.extension-install .extension-file {min-height:40px;width:100%;outline:none;color:inherit}
+.extension-install .extension-file svg {flex:none}
+.extension-install input:focus,.extension-install button:focus-visible {outline:2px solid var(--action-focus);outline-offset:1px}
+.extension-package {margin:20px 0 12px;gap:10px;overflow-wrap:anywhere}
+.extension-package>div {min-width:0;flex:1}
+.extension-package>span {max-width:36%}
+.extension-package strong {font-weight:600;font-size:var(--type-title)}
+.extension-package small {display:block;margin-top:3px;color:var(--text-secondary);font-size:var(--type-control)}
+.extension-install .extension-preview {padding:0;background:none}
+.extension-install .extension-preview>span {position:static;display:block;margin-bottom:6px}
+.extension-install dl {display:grid;grid-template-columns:auto 1fr;gap:10px 20px;margin:16px 0}
+.extension-install dt {color:var(--text-secondary)}
+.extension-install dd {min-width:0;overflow-wrap:anywhere}
+.extension-install footer {margin-top:20px;padding-top:14px;border-top:1px solid var(--seam);justify-content:flex-end}
+.extension-install footer button {justify-content:center;min-width:72px}
+.extension-install footer button:last-child {color:var(--action-ink);background:var(--action-fill);border-color:transparent}
+.extension-install footer button:enabled:last-child:hover {filter:brightness(1.06)}
+.extension-install button:disabled {opacity:.5}
+.extension-install [role=alert] {color:var(--text-danger);margin-top:12px;overflow-wrap:anywhere}

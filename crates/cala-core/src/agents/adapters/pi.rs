@@ -23,7 +23,16 @@ pub(super) const ADAPTER: Adapter = Adapter {
         detect: |path| Box::pin(detect(path)),
         check: |client, row| Box::pin(check(client, row)),
     },
-    launch: |_| Ok(vec![]),
+    launch: |ctx| {
+        if ctx
+            .env
+            .iter()
+            .any(|(key, value)| key == "CALA_ROLE" && value == "bot")
+        {
+            ctx.env.push(("PI_ACP_QUIET_STARTUP".into(), "1".into()));
+        }
+        Ok(vec![])
+    },
 };
 use super::install::{executable, locate, npm_prefix};
 use super::versions::{comparison, metadata, npm, version};

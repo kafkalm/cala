@@ -1,6 +1,6 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {conversationTurns,approvalActions,responseReceipt,transcript,type SessionEvent} from '../src/features/session/transcript.ts';
+import {conversationTurns,approvalActions,responseReceipt,transcript,type SessionEvent} from '../src/shared/session/transcript.ts';
 const task={id:'task',topic_id:'topic',title:'Fix login',prompt:'Fix login',status:'running',session:{agent:'codex'}};
 const events=(frames:any[]):SessionEvent[]=>frames.map((payload,id)=>({id,task_id:'task',kind:'agent.frame',payload}));
 const timed=(seconds:number,kind:string,payload={}):SessionEvent=>({

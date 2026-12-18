@@ -1,0 +1,95 @@
+//! A follow-up can use a newly committed object while the creator is still
+//! working. Only IDs from successful Core receipts can satisfy a dependency.
+use super::*;
+use axum::extract::{Extension, Path};
+use serde::Deserialize;
+use tokio::time::{Duration, Instant};
+
+// Used both here and in the schedule history. The root may have finished
+// its short reply while its delegated work is still pending.
+pub(super) const STATE: &str = "(SELECT part.state FROM bot_flows part
+ WHERE part.id=f.id OR part.parent=f.id
+ ORDER BY CASE part.state WHEN 'waiting' THEN 0 WHEN 'running' THEN 1 WHEN 'stopping' THEN 2
+ WHEN 'error' THEN 3 WHEN 'interrupted' THEN 4 WHEN 'stopped' THEN 5 ELSE 6 END LIMIT 1)";
+
+#[derive(Deserialize)]
+pub(super) struct Wait {
+    until: Option<String>,
+}
+
+fn read(db: &Connection, source: Option<&BotTurn>, id: &str, until: &str) -> Result<Value> {
+    ensure!(
+        matches!(until, "done" | "project" | "topic" | "task" | "file"),
+        "Expected done, project, topic, task or file"
+    );
+    let state:String=db.query_row(&format!("SELECT {STATE} FROM bot_flows f JOIN bot_items b ON b.id=f.id
+      WHERE f.id=?1 AND (?2 IS NULL OR EXISTS (SELECT 1 FROM bot_flows me JOIN bot_items m ON m.id=me.id
+       WHERE me.id=?2 AND m.seq>b.seq AND me.parent IS NOT f.id
+       AND json_extract(me.settings,'$.space') IS json_extract(f.settings,'$.space')
+       AND json_extract(me.settings,'$.host') IS json_extract(f.settings,'$.host')))"),
+       params![id,source.map(|s|&s.flow)],|r|r.get(0)).optional()?.context("Choose an earlier job in this space")?;
+    let mut stmt = db.prepare(
+        "SELECT o.path,p.result FROM bot_operations o
+      JOIN peer_operations p ON p.id=o.id JOIN bot_flows part ON part.id=o.flow
+      WHERE (part.id=?1 OR part.parent=?1) AND o.method='POST' AND p.status BETWEEN 200 AND 299
+      AND o.path IN ('/v1/projects','/v1/topics','/v1/topics/start','/v1/tasks','/v1/bot/files')
+      ORDER BY o.rowid",
+    )?;
+    let mut rows = stmt.query([id])?;
+    let mut objects = Vec::new();
+    let mut ready = until == "done" && state == "idle";
+    let mut add = |kind: &str, value: &Value| {
+        if let Some(id) = value["id"].as_str() {
+            objects.push(
+                json!({"kind":kind,"id":id,"name":value.get("name").or_else(||value.get("title"))}),
+            );
+            ready |= until == kind;
+        }
+    };
+    while let Some(row) = rows.next()? {
+        let v: Value = serde_json::from_slice(row.get_ref(1)?.as_blob()?)?;
+        match row.get_ref(0)?.as_str()? {
+            "/v1/projects" => add("project", &v),
+            "/v1/topics" => add("topic", &v),
+            "/v1/tasks" => add("task", &v),
+            "/v1/bot/files" => add("file", &v),
+            "/v1/topics/start" => {
+                add("topic", &v["topic"]);
+                add("task", &v["task"]);
+            }
+            _ => {}
+        }
+    }
+    Ok(
+        json!({"flow":id,"state":state,"ready":ready,"pending":!ready&&state=="running","objects":objects}),
+    )
+}
+
+pub(super) async fn wait(
+    State(app): State<Arc<App>>,
+    Path(id): Path<String>,
+    Query(filter): Query<Wait>,
+    source: Option<Extension<BotTurn>>,
+) -> ApiResult {
+    let until = filter.until.as_deref().unwrap_or("done");
+    let mut signal = app.bot_revision.subscribe();
+    let mut shutdown = app.shutdown.subscribe();
+    let deadline = Instant::now() + Duration::from_secs(12);
+    loop {
+        signal.borrow_and_update();
+        let result = read(
+            &app.db.0.lock().unwrap(),
+            source.as_ref().map(|s| &s.0),
+            &id,
+            until,
+        )?;
+        if result["pending"] != true {
+            return Ok(Json(result));
+        }
+        tokio::select! {
+            _=signal.changed()=>{},
+            _=shutdown.changed()=>return Ok(Json(result)),
+            _=tokio::time::sleep_until(deadline)=>return Ok(Json(result)),
+        }
+    }
+}

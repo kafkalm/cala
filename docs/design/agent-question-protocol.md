@@ -11,7 +11,7 @@
 | Claude | can_use_tool 中的 AskUserQuestion 被标成 claude/question。题目仍在 params.input.questions，回答按原题面取键，adapter 写回 updatedInput.answers。[Claude adapter](../../crates/cala-core/src/agents/claude.rs) |
 | Codex | item/tool/requestUserInput 用 params.questions。按原生 question ID 提交，每题包含 answers 数组。[Codex adapter](../../crates/cala-core/src/agents/codex.rs) |
 | ACP | 当前 Cala 将 session/request_permission 映射为审批，以 optionId 回传。其他回调标为 unsupported。当前适配器只接受一次性授权选项和取消。[ACP adapter](../../crates/cala-core/src/agents/acp.rs) |
-| 桌面 / Web | Request 只读 params.questions，Claude 提问会显示成审批。datalist 只收一个值，也没有显示选项说明或掩码输入。[SessionPage](../../desktop/src/features/session/SessionPage.tsx) |
+| 桌面 / Web | Request 只读 params.questions，Claude 提问会显示成审批。datalist 只收一个值，也没有显示选项说明或掩码输入。[SessionPage](../../desktop/src/shared/session/SessionFrame.tsx) |
 | 飞书 | 已自行识别两种路径，单题拼原生回答，多题要求用户手输 answers JSON。同一协议差异已经维护了两次。[飞书卡片](../../connectors/feishu/cards.js) |
 
 ## 三个项目的源码链路

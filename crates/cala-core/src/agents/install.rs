@@ -91,6 +91,10 @@ pub(super) fn node_path(command: &mut tokio::process::Command, bin: &Path) {
     let Some(dir) = bin.parent().filter(|dir| executable(&dir.join("node"))) else {
         return;
     };
+    prepend_path(command, dir);
+}
+
+pub(super) fn prepend_path(command: &mut tokio::process::Command, dir: &Path) {
     let current = command
         .as_std()
         .get_envs()

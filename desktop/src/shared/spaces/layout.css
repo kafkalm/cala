@@ -1,0 +1,10 @@
+.workspace-app {height:100vh;height:100dvh;width:100%}
+.workspace-body, .workspace-body > main {min-height:0;min-width:0}
+.board-viewport {flex:1;container:board / inline-size;overflow:auto}
+.stage-grid {display:grid}
+.stage-column {min-height:0}
+.stage-column h3,.stage-column code {overflow-wrap:anywhere}
+.workspace-layout {
+  position:relative; display:grid; flex:1; min-height:0;
+}
+.workspace-body {grid-area:body}

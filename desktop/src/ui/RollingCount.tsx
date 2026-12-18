@@ -1,4 +1,4 @@
-import React,{useState} from 'react';
+import {useState} from 'react';
 
 // Only the number changes. The enclosing tab or progress control keeps its focus.
 export function RollingCount({value,className}:{value:number;className:string}){

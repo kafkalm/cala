@@ -1,7 +1,7 @@
 const {test}=require('node:test');
 const assert=require('node:assert/strict');
 const esbuild=require('esbuild');
-const code=esbuild.buildSync({entryPoints:[require('node:path').join(__dirname,'../src/features/monitor/tokenActivity.ts')],bundle:true,platform:'node',format:'cjs',write:false}).outputFiles[0].text;
+const code=esbuild.buildSync({entryPoints:[require('node:path').join(__dirname,'../src/shared/monitor/tokenActivity.ts')],bundle:true,platform:'node',format:'cjs',write:false}).outputFiles[0].text;
 const mod={exports:{}};new Function('module','exports',code)(mod,mod.exports);
 const {dayBoundaries,presetPeriod,readTokenActivity}=mod.exports;
 const yearBoundaries=year=>dayBoundaries(+new Date(year,0,1),+new Date(year,11,31));

@@ -1,0 +1,309 @@
+"""Bot integration via a real local Core and CLI. Only the model is a fixture."""
+import json
+import base64
+import os
+from pathlib import Path
+import socket
+import sqlite3
+import subprocess
+import tempfile
+import time
+import urllib.error
+import urllib.request
+import uuid
+
+ROOT = Path(__file__).resolve().parents[1]
+
+
+def wait(read):
+    for _ in range(160):
+        result = read()
+        if result:
+            return result
+        time.sleep(.05)
+    raise AssertionError('timeout waiting for ' + repr(read))
+
+
+with tempfile.TemporaryDirectory(prefix='cala-steward-') as tmp:
+    with socket.socket() as sock:
+        sock.bind(('127.0.0.1', 0))
+        port = sock.getsockname()[1]
+    base = f'http://127.0.0.1:{port}'
+    env = dict(os.environ, CALA_DATA_DIR=tmp, CALA_TOKEN=str(uuid.uuid4()),
+               CALA_LISTEN=f'127.0.0.1:{port}', CALA_CODEX_BIN=str(ROOT/'scripts/fixtures/codex.py'),
+               CALA_TEST_BOT_THREAD=str(Path(tmp)/'thread'))
+
+    agents=('codex','claude','opencode','agy','pi','dsh')
+    for name in agents[1:]:
+        launcher=Path(tmp)/name
+        launcher.symlink_to(ROOT/'scripts/fixtures/other_agent.py')
+        env['CALA_'+name.upper()+'_BIN']=str(launcher)
+
+    def api(path, body=None, method=None, status=200, operation=None):
+        req = urllib.request.Request(base+'/v1/'+path,
+                                     data=None if body is None else json.dumps(body).encode(),
+                                     headers={'Authorization': 'Bearer '+env['CALA_TOKEN'],
+                                              'Content-Type': 'application/json'}, method=method)
+        if operation:
+            req.add_header('Idempotency-Key',operation)
+        try:
+            response = urllib.request.urlopen(req, timeout=8)
+        except urllib.error.HTTPError as err:
+            response = err
+        with response:
+            payload = response.read()
+            assert response.status == status, (path, response.status, payload)
+            return json.loads(payload)
+
+    def start():
+        def ready():
+            try:
+                return api('spaces')
+            except urllib.error.URLError:
+                return False
+        p = subprocess.Popen([str(ROOT/'target/debug/cala-core')],env=env)
+        wait(ready)
+        return p
+
+    def send(text, project='inspiration', **kwargs):
+        data = dict(text=text, id=str(uuid.uuid4()), space='personal',project=project,**kwargs)
+        result = api('bot/send', data)
+        assert api('bot/send', data) == result
+        return result['flow']
+
+    def finished(flow, expected):
+        def latest():
+            row = api('workspace/activity?flow='+flow)['items'][0]
+            return row if row['state']!='running' else None
+        row = wait(latest)
+        assert row['text']==expected, row
+
+    process = start()
+    try:
+        for name in agents:
+            finished(send('fixture-cli',agent=name,provider_id='native-'+name),'CLI verified')
+            if name=='claude':
+                assert (Path(tmp)/'thread.flushed').exists()
+        print('PASS: injected Bot CLI across ' + ', '.join(agents))
+        flow = send('记住偏好')
+        finished(flow, 'stored')
+        writes = api('bot/operations?flow='+flow)['items']
+        assert len(writes)==1 and writes[0]['reason']=='explicit preference' and writes[0]['status']==200
+        assert 'ocean blue' not in str(writes)
+        process.terminate()
+        process.wait(timeout=8)
+        process = start()
+        finished(send('回忆偏好'), 'recall ok')
+        finished(send('隔离检查',None), 'recall ok')
+        saved = api('bot/memory?project=inspiration&q=color')['items'][0]
+        assert saved['flow']==flow and saved['value']=='ocean blue'
+        change = dict(scope='project',owner='inspiration',key='color',value='green',kind='preference')
+        api('bot/memory', change, 'PUT', 400)
+        new = api('bot/memory',dict(change,expected=saved['revision']),'PUT')
+        assert not api('bot/memory/'+str(saved['revision']),method='DELETE')['forgotten']
+        assert api('bot/memory/'+str(new['revision']),method='DELETE')['forgotten']
+        finished(send('隔离检查'), 'recall ok')
+
+        # Native question, approval and private request, all outstanding at the same time.
+        topic = api('topics',dict(project_id='inspiration',title='Login'))['id']
+        for kind in ('question','approve','secret'):
+            task = api('tasks',dict(topic_id=topic,title=kind,prompt=kind))
+            api('tasks/'+task['id']+'/run',{})
+        attention = 'bot/attention?space=personal'
+        wait(lambda: api(attention)['total']==3)
+        flow = send('处理需要我')
+        finished(flow, 'one answered')
+        assert sorted(i['kind'] for i in api(attention)['items'])==['approval','private']
+        writes=api('bot/operations?flow='+flow)['items']
+        assert sorted(x['status'] for x in writes)==[200,403,403]
+        decision=api('workspace/activity?tab=decisions&project=inspiration')['items'][0]['data']
+        assert decision['actor']=='bot' and decision['flow']==flow
+        assert decision['operation']==next(x['id'] for x in writes if x['status']==200)
+        client = dict(id=str(uuid.uuid4()),settings=dict(theme=dict(current='light',options=['light','dark'])))
+        queue = 'bot/client-actions?client_id='
+        for choice in ['decline', 'approve']:
+            flow = send('配置审核',client=client)
+            def pending_review():
+                rows = api('workspace/activity?flow='+flow+'&tab=pending')['items']
+                return rows[0] if rows else None
+            request = wait(pending_review)
+            assert api('bot/watches')['pending']==1
+            assert not any(t['title']=='Reviewed' for t in api('snapshot')['tasks'])
+            action = {'version':'1.0','action':dict(surfaceId=request['id'], sourceComponentId='ask',
+                      name='answer',context=dict(questionId=request['id'],selected=[choice]))}
+            assert api('bot/actions',action)==api('bot/actions',action)
+            if choice=='approve':
+                # This headless answer must not restore the original device.
+                finished(flow,'confirmed once')
+                assert api(queue+client['id'])=={'items':[],'active':False}
+                assert len([t for t in api('snapshot')['tasks'] if t['title']=='Reviewed'])==1
+            else:
+                assert not api('bot/operations?flow='+flow)['items']
+        finished(send('修改设置'), 'settings ok')
+        assert api('git/worktrees')['fetch_before_create']
+        assert api('projects/inspiration/radar')['auto_start']
+
+        flow = send('设置深色',client=client)
+        item = api(queue+client['id']+'&wait=true')['items'][0]
+        assert api('bot/watches')['pending']==0
+        assert api(queue+str(uuid.uuid4()))['items']==[]
+        route = 'bot/client-actions/'+item['id']
+        ack = dict(client_id=client['id'],status='applied',actual='dark')
+        api(route,dict(ack,client_id=str(uuid.uuid4())),status=400)
+        api(route,dict(ack,actual='light'),status=400)
+        assert api(queue+client['id'])['items']==[item]
+        assert api(route,ack)==api(route,ack)
+        finished(flow,'已核对界面结果 applied')
+        assert not api(queue+client['id'])['items']
+        # A new turn can come from another device. Codex restores the definitions,
+        # but settings, the active window and completion must come from this turn.
+        mobile=dict(id=str(uuid.uuid4()),settings=dict(theme=dict(current='dark',options=['dark','light'])))
+        assert send('设置浅色',client=mobile,flow=flow)==flow
+        item=wait(lambda: api(queue+mobile['id'])['items'])[0]
+        assert not api(queue+client['id'])['items']
+        api('bot/client-actions/'+item['id'],dict(client_id=mobile['id'],status='applied',actual='light'))
+        finished(flow,'已核对界面结果 applied')
+        finished(send('无窗口',flow=flow),'no tools')
+        finished(send('仅输出文本',client=client),'<client>{"action":"set","key":"theme","value":"dark"}</client>')
+        assert not api(queue+client['id'])['items']
+        # In one model turn, inspect choices, reject invalid arguments, change
+        # theme, read it back, execute CLI, navigate and see the actual project.
+        for name in agents:
+            flow=send('连续操作',agent=name,provider_id='native-'+name,client=dict(client,views=['kanban','radar']))
+            for action,actual in [('set','dark'),('navigate',dict(view='radar',project='inspiration'))]:
+                item=wait(lambda: api(queue+client['id'])['items'])[0]
+                assert item['flow']==flow and item['effect']['action']==action, item
+                current=api('workspace/activity?flow='+flow)['items'][0]
+                assert current['state']=='running' and current['pending'],current
+                route='bot/client-actions/'+item['id']
+                reply=dict(ack,actual=actual)
+                receipt=api(route,reply)
+                assert receipt==api(route,reply) and receipt['actual']==actual
+            finished(flow,'已核对界面结果 applied')
+            assert [i['kind'] for i in api('workspace/activity?flow='+flow)['items']]==['show','client','client','user']
+        print('PASS: same-turn Frontend Tools and CLI across '+', '.join(agents))
+        flow=send('更改管家',client=dict(client,agent_selection=True))
+        item=wait(lambda: api(queue+client['id'])['items'])[0]
+        route='bot/client-actions/'+item['id']
+        api(route,dict(ack,actual=dict(agent='codex')),status=400)
+        api(route,dict(ack,actual=dict(agent='codex',model='fixture-worker')))
+        finished(flow,'next agent saved')
+        # A dropped process cannot leave an executable command behind.
+        flow=send('设置深色',client=client)
+        item=wait(lambda: api(queue+client['id'])['items'])[0]
+        process.kill()
+        process.wait(timeout=8)
+        process=start()
+        assert api(queue+client['id'])=={'items':[],'active':False}
+        assert api('bot/client-actions/'+item['id'],ack)['status']=='interrupted'
+        assert api('workspace/activity?flow='+flow)['items'][0]['state']=='interrupted'
+        # A thread originally created without any client can later use one.
+        flow=send('无窗口')
+        finished(flow,'no tools')
+        send('设置深色',client=client,flow=flow)
+        item=wait(lambda: api(queue+client['id'])['items'])[0]
+        api('bot/client-actions/'+item['id'],dict(client_id=client['id'],status='failed',error='User changed devices'))
+        finished(flow,'已核对界面结果 failed')
+        # A navigation receipt alone cannot claim an external account was connected.
+        flow = send('连接飞书', client=dict(client, connections=['feishu']))
+        item = wait(lambda: api(queue+client['id'])['items'])[0]
+        result = api('bot/client-actions/'+item['id'],dict(ack,actual='connected'))
+        assert result['status']=='failed', result
+        finished(flow,'已核对界面结果 failed')
+        flow = send('连接飞书', client=dict(client, connections=['feishu']))
+        item = api(queue+client['id']+'&wait=true')['items'][0]
+        route='bot/client-actions/'+item['id']
+        cancelled=api(route,dict(client_id=client['id'],status='cancelled'))
+        assert cancelled['status']=='cancelled' and api(route,dict(ack,actual='connected'))==cancelled
+        wait(lambda: not api(queue+client['id']+'&wait=true')['active'])
+        rows=api('workspace/activity?flow='+flow)['items']
+        assert rows[0]['state']=='idle' and [r['kind'] for r in rows]==['client','user'],rows
+        print('PASS: CLI, scoped memory, restart, correction, forget, delegated questions, approval boundaries, settings and client receipts')
+
+        def job(flow):
+            return next(j for j in api('workspace/activity?tab=chat&flow='+flow)['jobs'] if j['id']==flow)
+        a=send('fixture-hold')
+        wait(lambda: job(a)['progress'])
+        finished(send('fixture-cli'), 'CLI verified')
+        assert job(a)['state']=='running' and job(a)['progress']['completed']==6
+        send('只列已合入的改动',flow=a)
+        finished(a,'Steered: 只列已合入的改动')
+        assert api('workspace/activity?flow='+a)['items'][1]['data']['dispatch']=='delivered'
+        split=send('fixture-split')
+        finished(split,'已分配两项工作。')
+        children=api('workspace/activity?tab=chat&flow='+split)['jobs']
+        assert len(children)==3 and children[0]['split']
+        left,right=children[1]['id'],children[2]['id']
+        finished(right,'CLI verified')
+        wait(lambda: job(left)['progress'])
+        finished(send('fixture-forward'),'已转交')
+        finished(left,'Steered: fixture-forward')
+        held=send('fixture-hold')
+        other=send('fixture-hold')
+        wait(lambda: job(held)['progress'] and job(other)['progress'])
+        assert api('bot/jobs/'+held+'/stop',{})['state']=='stopping'
+        wait(lambda: job(held)['state']=='stopped')
+        assert job(other)['state']=='running'
+        api('bot/jobs/'+other+'/stop',{})
+        wait(lambda: job(other)['state']=='stopped')
+        no_steer=send('fixture-later',agent='claude')
+        wait(lambda: job(no_steer)['progress'])
+        send('fixture-next',flow=no_steer)
+        finished(no_steer,'next completed')
+        assert [r['text'] for r in api('workspace/activity?flow='+no_steer)['items'] if r['kind']=='show']==['next completed','first completed']
+        print('PASS: concurrent messages, delegation, progress, steering, per-job cancellation and non-steering continuation')
+        failed=send('保存草稿并导出说明')
+        wait(lambda:job(failed)['state']=='error')
+        seq=job(failed)['latest']
+        # A new turn intentionally repeats the same write with a *new* key.
+        # The previous draft must survive and its ID must be returned.
+        send('重试未完成的导出',project=None,flow=failed,retryOf=seq)
+        finished(failed,'导出成功')
+        assert sum(t['title']=='重试保留的草稿' for t in api('snapshot')['topics'])==1
+        api('bot/send',dict(id=str(uuid.uuid4()),flow=failed,text='stale retry',retryOf=seq),status=400)
+        print('PASS: partial retry reuses committed writes and rejects stale retries')
+        delivered=send('fixture-files')
+        finished(delivered,'周报已更新')
+        files=api('bot/files?project=inspiration&type=text/markdown&q=Tide')['items']
+        assert len(files)==1 and files[0]['version']==2 and files[0]['flow']==delivered,files
+        versions=api('bot/files?series='+files[0]['series'])['items']
+        assert [v['version'] for v in versions]==[2,1]
+        assert base64.b64decode(api('bot/files/'+versions[1]['id'])['data']).decode()=='## 初稿'
+        finished(send('fixture-schedule',client=client),'已保存')
+        schedule=api('bot/schedules')['items'][0]
+        assert schedule['enabled']==False and schedule['project']=='inspiration'
+        key=schedule['id']
+        operation=str(uuid.uuid4())
+        run=api('bot/schedules/'+key+'/run',{},operation=operation)['flow']
+        finished(run,'简报已交付')
+        assert api('bot/schedules/'+key+'/run',{},operation=operation)['flow']==run
+        assert len(api('bot/schedules/'+key+'/runs')['items'])==1
+        assert api('bot/schedules/'+key+'/runs')['items'][0]['file']==api('bot/files')['items'][0]['id']
+        saved=api('bot/schedules',dict(id=key,time='10:30',updated=schedule['updated']))
+        assert api('bot/schedules/next?days=1,2,3,4,5&zone=Asia/Shanghai&time=10:30')['next']==saved['next']
+        api('bot/schedules',dict(id=key,time='13:00',updated=schedule['updated']),status=400)
+        process.terminate()
+        process.wait(timeout=8)
+        # Emulate a host that was offline at the scheduled time. Only the
+        # temporary acceptance database is touched, while Core is stopped.
+        with sqlite3.connect(Path(tmp)/'cala.sqlite') as db:
+            db.execute('UPDATE bot_schedules SET enabled=1,next_at=1 WHERE id=?',(key,))
+        process=start()
+        assert api('bot/schedules/'+key)['time']=='10:30'
+        wait(lambda:len(api('bot/schedules/'+key+'/runs')['items'])==2)
+        automatic=api('bot/schedules/'+key+'/runs')['items'][0]
+        finished(automatic['id'],'简报已交付')
+        assert api('bot/schedules/'+key)['next']>time.time()*1000
+        assert api('bot/jobs/'+automatic['id']+'/wait?until=file')['objects'][0]['name']=='简报.md'
+        assert api('bot/jobs/'+automatic['id']+'/wait')['ready']
+        api('bot/jobs/'+automatic['id']+'/wait?until=unknown',status=400)
+        assert len(api('bot/schedules/'+key+'/runs')['items'])==2
+        assert api('bot/schedules/'+key,method='DELETE')['removed']
+        assert api('bot/files/'+files[0]['id']+'?text=true')['text'].endswith('6 项。')
+        print('PASS: versioned files, headless scheduled runs, edit conflicts, time zones and durable results')
+    finally:
+        process.terminate()
+        process.wait(timeout=8)
+        error = Path(tmp)/'thread.error'
+        if error.exists():
+            print(error.read_text())

@@ -52,7 +52,7 @@ async function exercise() {
         : list.filter((e) => e.id > q.after).slice(0, 100)
     return { events: batch, task_id: 'timeline', next_cursor: batch.at(-1)?.id || q.after || 0 }
   }
-  let history = cache.mobileHistory(
+  let history = cache.offlineHistory(
     'timeline',
     api,
     (rows) => (seen = rows),
@@ -62,7 +62,7 @@ async function exercise() {
   await history.earlier()
   await history.earlier()
   if (seen.length !== 215) throw Error('backfill')
-  history = cache.mobileHistory(
+  history = cache.offlineHistory(
     'timeline',
     api,
     (rows) => (seen = rows),
@@ -76,7 +76,7 @@ async function exercise() {
   if (seen.length !== 815 || seen.some((r, i) => r.id !== i + 1)) throw Error('gap after relaunch')
   const afterReconnect = seen.length
   let newer = false
-  const middle = cache.mobileHistory('timeline', api, rows => {seen = rows}, () => true,
+  const middle = cache.offlineHistory('timeline', api, rows => {seen = rows}, () => true,
     () => {}, 300, value => {newer = value})
   await middle.hydrate()
   if (seen.length !== 200 || !newer || seen[0].id !== 201) throw Error('unbounded anchor restore')
@@ -94,7 +94,7 @@ async function exercise() {
     const batch = partialRows.filter(row => row.id < query.before).slice(-100)
     return {events:batch, task_id:'partial', next_cursor:batch.at(-1)?.id || 0}
   }
-  const partial = cache.mobileHistory('partial', partialApi, rows => {seen = rows}, () => true,
+  const partial = cache.offlineHistory('partial', partialApi, rows => {seen = rows}, () => true,
     value => {older = value})
   await partial.hydrate()
   await partial.earlier()
@@ -108,7 +108,7 @@ async function exercise() {
     const page = await api(op, query)
     return {...page, task_id:uncached, events:page.events.map(row => ({...row,task_id:uncached}))}
   }
-  const restore = cache.mobileHistory(uncached, remoteOnly, rows => {seen = rows}, () => true,
+  const restore = cache.offlineHistory(uncached, remoteOnly, rows => {seen = rows}, () => true,
     () => {}, 300, value => {newer = value})
   await restore.hydrate()
   await restore.refresh()
@@ -119,7 +119,7 @@ async function exercise() {
     const page = legacyRows.filter((row) => row.id > (query.after || 0)).slice(0, 500)
     return { events: page, next_cursor: page.at(-1)?.id || query.after || 0 }
   }
-  const old = cache.mobileHistory(
+  const old = cache.offlineHistory(
     'old-task',
     legacyApi,
     (rows) => {
@@ -141,7 +141,7 @@ app
     const win = new BrowserWindow({ show: false })
     await win.loadFile(file)
     const script = buildSync({
-      entryPoints: [path.join(__dirname, '../src/api/mobileCache.ts')],
+      entryPoints: [path.join(__dirname, '../src/api/offline.ts')],
       bundle: true,
       write: false,
       format: 'iife',
@@ -151,24 +151,29 @@ app
       "window.calaMobile={scope:'test',paired:true};" + script + ';(' + exercise.toString() + ')()',
     )
     const hostScript = buildSync({
-      entryPoints:[path.join(__dirname,'../src/api/mobileHost.ts')], bundle:true, write:false,
+      entryPoints:[path.join(__dirname,'../src/api/host.ts')], bundle:true, write:false,
       format:'iife', globalName:'host'
     }).outputFiles[0].text
     await win.webContents.executeJavaScript(`(async () => {
       delete window.calaMobile
-      const location={pathname:'/mobile'}
+      const location={pathname:'/app'}
       let device='one'
       const fetch=async path => path==='/v1/pairing/claim'
         ? Response.json({token:device,device_id:device}) : Response.json({}, {status:401})
       ${hostScript}
-      await host.pairMobile('code','iPhone')
-      const first=host.mobileStorageScope(), key='cala.mobile.'+first+'.queue'
+      if(!host.canManageDevices()||!host.canEditTopicSources('peer'))throw Error('host lost administration')
+      await host.pairDevice('code','Browser')
+      if(host.canManageDevices()||host.canEditTopicSources('peer')||!host.canEditTopicSources(''))
+        throw Error('paired desktop browser has incorrect permissions')
+      const first=host.pairedStorageScope(), key='cala.mobile.'+first+'.queue'
       localStorage.setItem(key,'sensitive queued reply')
-      await host.mobileHost('spaces').catch(()=>{})
-      if(localStorage.getItem(key)||host.mobileStorageScope())throw Error('revoked browser queue survives')
+      await host.pairedHost('spaces').catch(()=>{})
+      if(localStorage.getItem(key)||host.pairedStorageScope())throw Error('revoked browser queue survives')
       device='two'
-      await host.pairMobile('code','iPhone')
-      if(!host.mobileStorageScope()||host.mobileStorageScope()===first)throw Error('browser scope reused')
+      await host.pairDevice('code','Browser')
+      if(host.canManageDevices()||host.canEditTopicSources('peer')||!host.canEditTopicSources(''))
+        throw Error('re-paired browser has incorrect permissions')
+      if(!host.pairedStorageScope()||host.pairedStorageScope()===first)throw Error('browser scope reused')
     })()`)
     console.log(stats)
     win.destroy()

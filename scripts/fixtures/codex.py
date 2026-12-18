@@ -8,7 +8,7 @@ import time
 import uuid
 from pathlib import Path
 sys.dont_write_bytecode = True
-from delegation import exercise, radar_decision
+from delegation import check_skill, cli, exercise, radar_decision
 
 if sys.argv[1:] == ['-c', 'cli_auth_credentials_store="file"', 'login']:
     (Path(os.environ['CODEX_HOME'])/'auth.json').write_text('{}')
@@ -98,11 +98,26 @@ for line in sys.stdin:
         assert params['approvalPolicy'] == ('never' if params['sandbox']=='danger-full-access' else 'on-request')
         assert params['approvalsReviewer'] in ('user','auto_review')
         servers=params.get('config',{}).get('mcp_servers',{})
-        assert set(servers) <= {'cala'}
+        assert set(servers) <= {'cala','cala_ui'}
+        check_skill(params.get('developerInstructions',''))
         server=servers.get('cala')
         standalone = not server and params.get('ephemeral') and params['sandbox']=='read-only'
         model = params.get('model')
         thread = params.get('threadId', str(uuid.uuid4()))
+        if os.getenv('CALA_ROLE') == 'bot':
+            assert not server and 'cua-driver' not in servers
+            saved_tools = Path(os.environ['CALA_TEST_BOT_THREAD']).with_name(thread+'.tools')
+            if method == 'thread/start':
+                dynamic = params.get('dynamicTools', [])
+                assert all(t['type']=='function' and t['name'].startswith('client_') for t in dynamic)
+                saved_tools.write_text(json.dumps(dynamic))
+            else:
+                assert 'dynamicTools' not in params
+                dynamic = json.loads(saved_tools.read_text())
+                if 'cala_ui' in servers:
+                    assert not dynamic and servers['cala_ui']['default_tools_approval_mode'] == 'approve'
+        else:
+            assert 'dynamicTools' not in params and 'cala_ui' not in servers
         respond(req, {'thread': {'id': thread, 'turns':[]}, 'model':model, 'reasoningEffort':'xhigh', 'approvalPolicy':params['approvalPolicy'],
                       'approvalsReviewer':params['approvalsReviewer'], 'sandbox':{'type':{'read-only':'readOnly','workspace-write':'workspaceWrite','danger-full-access':'dangerFullAccess'}[params['sandbox']]}})
         event('fixture/runtime', {'pid':os.getpid(), 'resumed':method=='thread/resume'})
@@ -160,6 +175,60 @@ for line in sys.stdin:
             else:
                 complete(turn, text='Side: '+data['question'])
             continue
+        if prompt == 'fixture-cli-session':
+            from delegation import verify_session
+            complete(turn,text=verify_session())
+            continue
+        if prompt.startswith('You are Cala Bot,'):
+            assert server is None
+            from bot import run_bot, with_frontend
+            if '\nUser: 统计本周的回归次数。' in prompt:
+                continue
+            if '\nUser: fixture-hold' in prompt:
+                cli('bot','progress','Tide 周报','核对合入状态','--completed','6','--total','9','--next','导出 PDF')
+                continue
+            if '\nUser: 把 Tide 本周的改动整理成一页周报。' in prompt:
+                cli('bot','progress','Tide 周报','已找到本周的 9 项改动')
+                cli('bot','progress','Tide 周报','核对合入状态','--completed','6','--total','9','--next','整理周报')
+                continue
+            if '\nUser: 检查发布项 ' in prompt:
+                text=prompt.split('\nUser: ')[-1].splitlines()[0]
+                cli('bot','progress',text,'核对依赖','--completed','3','--total','13')
+                continue
+            if '\nUser: 创建 Beacon 项目并准备初始化' in prompt:
+                cli('bot','progress','Beacon 初始化','创建项目')
+                for _ in range(80):
+                    if any(j['title']=='定位 Radar' for j in cli('bot','jobs')['items']):
+                        break
+                    time.sleep(.08)
+                else:
+                    raise AssertionError('Expected a concurrent request')
+                time.sleep(.2)
+                cli('project','create','Beacon','--space','personal')
+                cli('bot','progress','Beacon 初始化','初始化工作区')
+                continue
+            def frontend_call(tool, arguments):
+                call_id=str(uuid.uuid4())
+                request=dict(threadId=thread,turnId=turn,callId=call_id,tool=tool,arguments=arguments)
+                send(dict(id=call_id,method='item/tool/call',params=request))
+                line=next(sys.stdin,None)
+                if line is None:  # Core was killed with this tool still pending.
+                    raise SystemExit(0)
+                reply=json.loads(line)
+                assert reply['id']==call_id and 'result' in reply,reply
+                item=reply['result']['contentItems'][0]
+                assert item['type']=='inputText'
+                return reply['result']['success'],item['text']
+            try:
+                if servers.get('cala_ui'):
+                    complete(turn, text=with_frontend(thread,prompt,servers['cala_ui']))
+                else:
+                    complete(turn, text=run_bot(thread,prompt,dynamic,frontend_call if dynamic else None))
+            except Exception:
+                import traceback
+                Path(os.environ['CALA_TEST_BOT_THREAD']+'.error').write_text(traceback.format_exc())
+                raise
+            continue
         if prompt.startswith('Triage product feedback'):
             assert not server
             complete(turn,text=radar_decision(prompt,model,'codex'))
@@ -181,6 +250,9 @@ for line in sys.stdin:
             exercise(server, preview_url=prompt.split(' ',1)[1])
             complete(turn,text='Preview verified')
             continue
+        if prompt.startswith('Act as commander') and prompt.endswith('fixture-cli-hold'):
+            # A terminal will dispatch work through the paired executor.
+            continue
         if server and 'fixture-race-tool' in prompt:
             exercise(server, race=True)
             complete(turn,text='Race selected')
@@ -191,6 +263,11 @@ for line in sys.stdin:
             continue
         if prompt=='Write fixture marker':
             assert model=='fixture-worker' and server
+            if os.getenv('CALA_ROLE') == 'worker':
+                ctx = cli('context')
+                assert ctx['role'] == 'worker'
+                assert '403' in cli('task','dispatch','--commander',ctx['task_id'],'No',reject=True)
+                assert cli('task','read')['entries']
             with open('worker-marker','w') as f:f.write('initial')
             complete(turn,text='Worker wrote marker')
             continue
@@ -220,8 +297,8 @@ for line in sys.stdin:
         if prompt == 'malformed':
             print('not json', flush=True)
             continue
-        if prompt in ('approve', 'file', 'question', 'secret', 'multi', 'permissions', 'resolved'):
-            kinds = ['command','file'] if prompt == 'multi' else [prompt]
+        if prompt in ('approve', 'file', 'question', 'secret', 'multi', 'permissions', 'resolved','订单回归'):
+            kinds = ['command','file'] if prompt == 'multi' else ['approve'] if prompt=='订单回归' else [prompt]
             for index,kind in enumerate(kinds):
                 request_method = {'approve':'item/commandExecution/requestApproval','command':'item/commandExecution/requestApproval','file':'item/fileChange/requestApproval','secret':'item/tool/requestUserInput','question':'item/tool/requestUserInput','permissions':'item/permissions/requestApproval','resolved':'item/commandExecution/requestApproval'}[kind]
                 rid = 901 if kind in ('approve','command') else 'request-'+kind
@@ -232,6 +309,8 @@ for line in sys.stdin:
                     details.update(permissions={'network':{'enabled':True}},cwd=os.getcwd())
                 elif kind == 'file':
                     details['reason']='Apply fixture patch'
+                elif prompt=='订单回归':
+                    details.update(command='cala task read',cwd=os.getcwd(),reason='允许回归脚本读取测试数据吗？')
                 else:
                     details.update(command='echo fixture', cwd=os.getcwd(), reason='Fixture approval')
                 waiting[rid] = (turn, kind)
@@ -254,6 +333,12 @@ for line in sys.stdin:
             continue
         assert params['threadId'] == thread
         respond(req, {'turnId':turn})
+        if '\nUser: 把 Tide 本周的改动整理成一页周报。' in prompt:
+            assert '单独列出来' in params['input'][0]['text']
+            cli('bot','progress','Tide 周报','已整理改动','--completed','9','--total','9')
+            cli('bot','deliver','Tide 周报.md','--text','# Tide 周报\n本周合入 6 项，另有 3 项待评审。\n\n## 待评审\n- 验证码重发\n- 登录动效\n- 深色模式')
+            complete(turn,text='本周共 9 项改动，6 项已合入，3 项待评审。待评审的三项已经单独列出。')
+            continue
         complete(turn,text='Steered: '+params['input'][0]['text'])
     elif method == 'turn/interrupt':
         assert params['turnId'] == turn

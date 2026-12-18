@@ -18,9 +18,15 @@ Say you open a Checkout topic with a webhook fix in Claude Code, a cart layout p
 
 You can also pair additional execution machines. Leave tasks running on a Mac mini at home, check in from your laptop, and close the Cala window whenever you want. Work keeps running as long as Core and the execution machine stay online.
 
+## Cala Bot
+
+Click the puffin in the top bar or press **Shift+Command+K** on desktop (**Ctrl+Shift+K** on Windows and Linux). Ask for a weekly summary, then ask to open Radar for Checkout. Both requests can run at once. Progress stays under each request and results arrive in the same chat as they finish.
+
+Click a task name to add instructions or stop just that task. Keep the Bot in the sidebar while you work in a topic and review approvals in the original session. Use Settings in the upper right to manage memory or choose an agent. Open Overview to find tasks, deliveries and schedules. Scheduled work runs on Core while it is online.
+
 ## Quick start
 
-To connect a browser, open `/app` on your running Core and enter a pairing code from the desktop app.
+Open `/app` on a running Core for the desktop workspace. On iPhone, open the [Cala iOS app](ios/README.md). Enter a pairing code from the desktop app.
 
 To use your own projects, you need macOS or Linux, stable Rust, Node.js 22.12 or newer, and at least one signed-in CLI. From the repository root, build Core once.
 
@@ -37,6 +43,7 @@ npm --prefix desktop start
 
 ## Docs
 
+- [Cala CLI and built-in agent skill](docs/cli.md)
 - [Agent setup](docs/agents.md)
 - [Feishu connector](docs/connectors/feishu-setup.md)
 - [API reference](docs/api.md)

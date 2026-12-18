@@ -1,0 +1,48 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" width="128" height="128" role="img" aria-label="Cala Bot · 章鱼">
+  <defs>
+    <linearGradient id="oc-dome" x1=".14" x2=".86" y1=".08" y2=".94">
+      <stop stop-color="#ffd47c"/>
+      <stop offset=".32" stop-color="#ff9c50"/>
+      <stop offset=".7" stop-color="#fa7644"/>
+      <stop offset="1" stop-color="#ef4b37"/>
+    </linearGradient>
+    <linearGradient id="oc-back" x1=".76" x2=".35" y1=".16" y2="1">
+      <stop stop-color="#ca3022"/>
+      <stop offset=".45" stop-color="#ff763d"/>
+      <stop offset="1" stop-color="#e93d30"/>
+    </linearGradient>
+    <linearGradient id="oc-arm" x1=".4" x2=".58" y1=".13" y2="1">
+      <stop stop-color="#d33525"/>
+      <stop offset=".41" stop-color="#ff813b"/>
+      <stop offset="1" stop-color="#f44b32"/>
+    </linearGradient>
+    <linearGradient id="oc-curl" x1=".24" x2=".65" y1=".08" y2="1">
+      <stop stop-color="#ffae53"/>
+      <stop offset=".42" stop-color="#ff783c"/>
+      <stop offset="1" stop-color="#ed4134"/>
+    </linearGradient>
+    <linearGradient id="oc-inner" x1=".19" x2=".96" y1=".5" y2=".52">
+      <stop stop-color="#ffbf83"/>
+      <stop offset="1" stop-color="#ff6f48"/>
+    </linearGradient>
+    <linearGradient id="oc-silk" x1=".18" x2=".82" y1="0" y2=".8">
+      <stop stop-color="#34e5cc"/>
+      <stop offset="1" stop-color="#00bfae"/>
+    </linearGradient>
+  </defs>
+  <path fill="#d52f29" d="M44 76H92L87 100C83 117 52 120 48 100Z"/>
+  <path fill="url(#oc-back)" d="M33 80C28 90 15 91 17 104C19 115 33 116 43 109L55 85ZM95 67C106 84 124 84 122 101C120 116 103 117 91 107Z"/>
+  <path fill="url(#oc-arm)" d="M43 78C51 96 31 99 39 113C46 125 65 119 68 102C71 120 91 125 97 113C104 99 87 98 92 78Z"/>
+  <path fill="url(#oc-curl)" d="M46 81C42 95 34 100 22 95C10 90 1 77 4 63C6 54 13 47 20 48C24 48.6 25 54 21.5 56.6C10 65 24 85 37 72L42 73Z"/>
+  <path fill="url(#oc-inner)" d="M21.5 56.6C10 65 24 85 37 72L41 77C37 85 23 85 16 77C9 68 11 56.5 18 55.5Q20.5 55 21.5 56.6Z"/>
+  <path fill="url(#oc-dome)" d="M31 49C31 27 50 9 72 9C96 9 114 28 114 49C114 72 96 84 68 84C43 84 31 70 31 49Z"/>
+  <g fill="#201b1d">
+    <ellipse cx="52" cy="50" rx="5.6" ry="7.55"/>
+    <ellipse cx="86.5" cy="50" rx="5.6" ry="7.55"/>
+    <path d="M62 58C62.5 57.3 63.2 57.5 64.3 58.3C67 60.5 71.8 60.5 74.7 58C76 56.8 77.6 57.8 76.8 59.4C74 64.6 65.7 64.8 62.3 59.9Q61.5 58.7 62 58Z"/>
+  </g>
+  <g fill="#fffaf0"><circle cx="53.4" cy="46.8" r="1.72"/><circle cx="87.9" cy="46.8" r="1.72"/></g>
+  <path fill="#72e5f5" d="M38.3 71.3C53 82 72 83 91 77Q89 81 86 84C62 103 43 92 38.3 71.3Z"/>
+  <path fill="url(#oc-silk)" d="M38.3 71.3C51 81 72 82 90 76L90 80C69 91 46 88 37 72ZM91 78Q103 61 118 70Q109 85 91 80C103 80 111 87 112 98C98 101 90 91 88 81Z"/>
+  <circle cx="91" cy="79" r="5.5" fill="#81edf4"/>
+</svg>

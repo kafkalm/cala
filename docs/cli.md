@@ -1,0 +1,93 @@
+# Cala CLI
+
+终端、脚本和 Cala 启动的 Agent 使用同一套 `cala` 命令。Core 决定权限与业务结果，CLI 负责输入、等待与输出，[Skill](../skills/cala/SKILL.md) 提供按角色裁剪的使用指引。
+
+```mermaid
+flowchart LR
+  C[Core 启动或恢复会话] -->|临时 PATH、身份、目标、Skill| A[Agent]
+  A -->|原生 Shell| CLI[cala]
+  T[终端或脚本] --> CLI
+  CLI -->|同一套 HTTP 路由| S[执行机 Core]
+  A -->|MCP| P[文件和浏览器预览]
+  A <-->|Frontend Tools| U[客户端导航、设置和授权]
+  A <-->|A2UI| Q[问题与决策]
+```
+
+## 从哪里开始
+
+| 目的 | 命令 |
+| --- | --- |
+| 查看当前角色与目标 | `cala context` |
+| 查看内置指引 | `cala skill` |
+| 逐层查看用法 | `cala --help` → `cala task --help` → `cala task dispatch --help` |
+| 回看会话 | `cala task read --limit 20`，下一页用 `--after CURSOR` |
+| 定位项目与进度 | `cala project list` → `cala topic list PROJECT` → `cala task list TOPIC` |
+| 保存草稿 | `cala topic create PROJECT '登录页'` |
+| 创建并立即执行 | `cala topic start PROJECT '登录页' --prompt '核对登录流程'` |
+| 查待办和历史决定 | `cala bot attention`、`cala bot activity --tab decisions` |
+| 查项目记忆 | `cala memory list --project PROJECT` |
+| 查询 Bot 可用操作 | `cala bot capabilities` → `cala bot capabilities settings` |
+| 查看并行进度 | `cala bot jobs` |
+| 等上个委托创建项目 | `cala --json bot wait FLOW --until project` |
+| 交付物与版本 | `cala bot files`、`cala bot files --series ID`、`cala bot file ID` |
+| 定时任务和运行记录 | `cala bot schedules`、`cala bot runs ID` |
+| 查看命令与 API 的对应关系 | `cala help api` |
+| 调用其他 Core 接口 | `cala api METHOD /v1/… [JSON\|-]` |
+
+大写名称表示要替换的参数。`--json` 让标准输出可解析。错误写入标准错误并返回非零退出码。HTTP 错误包含 `status`、`body`，带操作键时还会返回 `operation_id`。复杂参数可用内联 JSON。长文本和 JSON 可用 `-` 从标准输入读取。
+
+在管家委托里，Agent 用 `cala bot progress TITLE STEP` 报告进度。只有知道真实总数时才传 `--completed N --total N`。同一句话里的独立工作用 `cala bot delegate TITLE PROMPT` 启动，补充要求用 `cala bot forward FLOW` 转交一次，明确要求停止时用 `cala bot stop FLOW`。依赖另一项的结果时，`wait` 支持 `project`、`topic`、`task`、`file`、`done`，按 `ready` 和 `objects` 取已创建对象的 ID。仅当 `pending` 为真时继续等待。
+
+用 `cala bot deliver NAME --text -` 从标准输入交付文本，或用 `--task TASK --path PATH` 保存工作目录下的文件。修订需传 `--previous FILE_ID`。`cala bot schedule --help` 给出创建和暂停示例。窗口导航、外观和授权由发起设备提供的 Frontend Tools 执行。
+
+```sh
+cala --json project create Tide --space personal
+cala --json topic start - <<'JSON'
+{"project_id":"PROJECT","title":"登录页","prompt":"检查空密码、取消和重试","agent":"codex"}
+JSON
+```
+
+独立终端默认连 `http://127.0.0.1:4318`，从 `CALA_DATA_DIR` 或 `~/.cala` 读取本机凭据。可用 `CALA_URL` 和 `CALA_TOKEN` 选择其他 Core。独立终端需显式传 Task ID 或 `--commander ID`。终端使用 `--host ID` 访问已配对执行机时，命令不会沿用本地会话目标。凭据管理和跨主机代理仍由主机控制。
+
+## 指挥与执行
+
+```sh
+cala task dispatch --request inspect --wait '检查导入逻辑，给出复现步骤'
+cala task result inspect
+cala task rework WORKER --request retry --wait '加上空文件用例'
+cala race start --request alternatives --agent codex --agent claude --wait '实现同一个修复'
+cala race get RACE
+cala race choose RACE WORKER
+```
+
+- `task create` 创建普通任务。Commander 用 `task dispatch` 按执行配置派工，`task rework` 继续同一个 Worker 和 Session。竞赛用多个 `--agent AGENT[:MODEL]`，候选各有独立工作区。指挥只能为自己的自动评选竞赛选结果。保留原方案用 `race choose RACE original`。
+- 默认提交后返回回执。加 `--wait` 等到结束，`--timeout 30` 限制本次等待。超时、关终端都不会取消已提交的任务。按报错中的命令查询原回执，或用 `task result REQUEST --wait`、`race get RACE --wait` 继续等待。审批和私密问题留在原会话。
+- `--request ID` 标识一次派工、返工或竞赛。同一指挥重试时复用原编号和内容，下一次独立委派用新编号。未提供时 CLI 取 `--key` 的值或生成 UUID。
+- `--key UUID` 是一个 HTTP 写操作的幂等键。Bot 的每步写入应附带稳定的键和 `--reason '操作依据'`。结果不明时查 `cala operation get UUID`。HTTP 428 表示等待用户确认，只有批准后才能重发原请求。受理和执行完成分开判断。
+
+## 自动注入
+
+| 进程 | 自动获得的范围 |
+| --- | --- |
+| Task、Worker | 当前 Task、Session、Topic、项目、空间。读自身会话，支持现有连接向导 |
+| Commander | 额外提供派工、返工、查委派和发起竞赛的指引。Core 检查指挥和竞赛归属 |
+| Cala Bot | 当前委托、空间和可选项目。按 [Bot 能力表](../crates/cala-core/src/api/bot/capabilities.rs) 操作工作区，保留确认与决策记录 |
+| 模型探测、登录、后台只读分析 | 不注入交互会话身份 |
+
+[启动器](../crates/cala-core/src/agent_cli.rs)在启动、恢复和更换 Agent 时为进程绑定身份。Codex 用线程指令，Claude Code 用追加系统提示，OpenCode、Antigravity、Pi 和 DSH 用 ACP 的首条业务消息。常驻进程的普通后续轮次不重复注入。完整 Skill 编译进程序，无需改项目文件、全局 Agent 配置或 Shell 配置。
+
+macOS、Linux 使用[进程专属命名管道](../crates/cala-core/src/session_pipe.rs)传输 HTTP 请求，复用原 Core 路由和授权。这样命令可在限制网络的 Shell 内执行，子进程也不需主机管理员令牌。进程结束后通道失效。临时 PATH 指向同版本的 `cala`。若执行机只部署了当前 `cala-core`，临时链接会进入同一份 CLI 实现。
+
+## 迁移与验证
+
+原生客户端验证后，历史读取、派工、返工、发起竞赛和选择结果统一走 CLI，已移除重复的 MCP 工具及 Bot 命令转发工具。Task 的文件和浏览器预览保留 MCP。Bot 的[前端工具](design/proposals/cala-bot/implementation/README.md#frontend-tools)由宿主注入，直接回传执行结果。需要人决定时使用 A2UI 表单。
+
+| 验证层 | 范围 |
+| --- | --- |
+| 可重复的集成测试 | [CLI](../scripts/smoke_cli.py)、[会话](../scripts/smoke_agents.py)、[竞赛](../scripts/smoke_races.py)、[Bot](../scripts/smoke_bot_core.py)。六种适配器使用本地协议测试进程，实际启动 Core 和 CLI |
+| [原生 Bot 验收](../scripts/smoke_bot_native.py) | `python3 scripts/smoke_bot_native.py codex claude opencode pi dsh agy`。可只传已安装的客户端。使用隔离目录和本地模型响应，核对 Skill、CLI、工具发现、执行回执和跨窗口恢复 |
+| 原生客户端实测 | macOS 下的 Codex、Claude Code、OpenCode、Pi、DSH 使用本地模型响应，各验证 Task 读历史、Commander 派工并收取结果、Bot 列项目。移除旧工具后，调试版与发布版各复验 15 组 |
+| Antigravity 实测 | 经授权，在空白项目中用已登录的 `agy acp` 单次验证 `cala --json context` 和 `cala --json task read --limit 1`。移除旧工具后用隔离配置和本地模型响应实测 Bot 列项目与前端工具 |
+| 部署与界面 | [SSH](../scripts/smoke_ssh.py) 覆盖双二进制和离线 Core 单文件部署。[双机测试](../scripts/smoke_peers.py) 覆盖指定主机派工、重试、返工、竞赛与选择。[跨端测试](../scripts/smoke_cala_bot.cjs) 连接实际 Core、Electron 和手机视口 |
+
+在仓库根目录运行 `cargo build --locked --bins`，再依次运行上表中的 Python 集成测试。CLI、会话、竞赛与 Bot 的协议测试无需模型账号。[发布工作流](../.github/workflows/release-core.yml) 使用优化构建的两个二进制重新跑 CLI 和 Bot 测试。

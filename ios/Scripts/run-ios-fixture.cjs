@@ -7,7 +7,7 @@ const networkTest=process.env.CALA_CACHE_NETWORK_TEST==='1';
 const listen='127.0.0.1:'+(networkTest?'5168':'5165');
 const origin='http://'+listen, pairingOrigin=networkTest?'http://127.0.0.1:5166':origin;
 const token='cala-mobile-fixture-only-1234567890';
-const env={...process.env,CALA_LISTEN:listen,CALA_URL:origin,CALA_TOKEN:token,CALA_DATA_DIR:folder,CALA_CODEX_BIN:root+'/scripts/fixtures/codex.py',CALA_MOBILE_HTML:root+'/docs/design/workspace/preview.html'};
+const env={...process.env,CALA_LISTEN:listen,CALA_URL:origin,CALA_TOKEN:token,CALA_DATA_DIR:folder,CALA_CODEX_BIN:root+'/scripts/fixtures/codex.py'};
 delete env.ELECTRON_RUN_AS_NODE;
 async function api(path,method='GET',body){
   const r=await fetch(origin+path,{method,headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'},body:body&&JSON.stringify(body)});

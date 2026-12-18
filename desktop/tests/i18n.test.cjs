@@ -15,7 +15,12 @@ test('every locale has the same keys and interpolation fields', () => {
     assert.ok(supportsLocale(locale), locale);
     const messages = require(path.join(dir,file));
     assert.equal(messages.taskLabel,messages.chatSession,locale);
-    assert.doesNotMatch(Object.values(messages).join(' '),/\btasks?\b|任务|任務|タスク|\btareas?\b|\btâches?\b/i,locale);
+    // A Topic's Task is always labelled Session. The steward's independent
+    // jobs and recurring tasks have no Topic or Session of their own.
+    const jobLabels=new Set(['botCurrent','botDeliveredToJob','botEditSchedule','botFindJob','botNewSchedule','botPrompt','botSchedules']);
+    for(const [key,value] of Object.entries(messages)){
+      if(!jobLabels.has(key))assert.doesNotMatch(value,/\btasks?\b|任务|任務|タスク|\btareas?\b|\btâches?\b/i,locale+' '+key);
+    }
     assert.deepEqual(Object.keys(messages).sort(),Object.keys(english).sort(),locale);
     for (const [key,source] of Object.entries(english)) {
       assert.ok(messages[key].trim(),locale+' '+key);
@@ -43,7 +48,7 @@ test('role labels, race actions and round change together without replacing user
 
 test('UI copy lives in the catalogs, including buttons and accessible labels', () => {
   // Product names, protocol examples, keyboard shortcuts and data identifiers.
-  const literals = new Set(['Cala','⌘K','𝕏','API','API ·','Git','Slack','Whisper Base','cua-driver',
+  const literals = new Set(['Cala','Cala Bot','⌘K','𝕏','API','API ·','Git','Slack','Whisper Base','cua-driver',
     'oc_…','r/','https://…','https://','http://192.168.1.10:4318','user@host','/home/user/project',
     'xcode-select --install','tokenMetrics','workMetrics','pending']);
   const errors = [];

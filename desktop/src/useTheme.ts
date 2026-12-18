@@ -1,4 +1,4 @@
-import {presets,type TerminalTheme} from './features/session/terminalThemes';
+import {presets,type TerminalTheme} from './shared/session/terminalThemes';
 import { useEffect, useLayoutEffect, useState } from 'react';
 
 type Scheme = 'light' | 'dark';

@@ -1,0 +1,908 @@
+import { currentLocale, uiText } from '../../i18n';
+import { RaceSessionAction } from '../topics/RaceRound';
+import { raceBoard } from '../topics/raceBoard';
+import { raceDefaults } from '../topics/raceDraft';
+import type { RaceSource } from '../topics/RaceFields';
+import { useWorkspaceScroll } from './useWorkspaceScroll';
+import type { useWorkspaceRoute } from './useWorkspaceRoute';
+import { TopicSources, TopicSourcesDialog } from '../topics/TopicSources';
+import type { ReadingPosition } from '../../ui/readingPosition';
+import { useBotClient, type Setting } from '../bot/useBotClient';
+import type { Destination } from '../navigation/useGoTo';
+import { TopicActions, TopicArchive, ArchiveReceipt } from '../topics/TopicActions';
+import { RadarPage } from '../projects/RadarPage';
+import { workspaceKey, workspaceRef } from '../../api/workspaceSnapshot';
+import { TopicExecutionCard } from '../topics/TopicExecutionCard';
+import React, { Activity, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import type { SettingsProps } from '../settings/SettingsContent';
+import { Folder } from 'lucide-react';
+import { sessionMotion } from '../../ui/sessionMotion';
+import { SessionDelegations } from '../session/SessionDelegations';
+import type { SessionProps } from '../session/SessionFrame';
+import type { SessionTask } from '../session/transcript';
+import { TopicCreateDialog, titleFromPrompt, type CreatedTopic } from '../topics/TopicCreateDialog';
+import type { Topic as BoardCard } from '../topics/topic';
+import {
+  type PendingTask,
+  mergeQueue,
+  indexBoard,
+  boardView,
+  type Snapshot,
+  boardLane,
+  searchDestinations,
+} from './boardModel';
+import { useWorkspaceSnapshot } from './useWorkspaceSnapshot';
+import type { Appearance } from '../../useAppearance';
+import type { NamedProject } from '../projects/project';
+import { defaultSpaceIcon, workspaceApi as host, workspaceError } from '../../api/workspace';
+import { newId } from '../../ui/newId';
+import type { BotTarget } from '../bot/Surface';
+
+import type { WorkspaceProps } from './SpaceWorkspace';
+
+type Navigation = {
+  canConfigureProject?: boolean;
+  feedbackOnly?: boolean;
+  foldExecution?: boolean;
+  multiline?: boolean;
+  route: ReturnType<typeof useWorkspaceRoute>;
+  scroll: Parameters<typeof useWorkspaceScroll>[1];
+  projectTrigger: string;
+  currentProject?: (projects: ReturnType<typeof indexBoard>['projectSummaries']) => string | undefined;
+  reconcileProjects?: (projects: Snapshot['projects']) => void;
+  enterProject?: (id: string) => void;
+  selectProject?: (id: string, projects: ReturnType<typeof indexBoard>['projectSummaries']) => void;
+  selectLane?: (lane: string) => void;
+  returnToTopic?: (topic: Snapshot['topics'][number]) => void;
+  reveal: () => void;
+  clientSettings?: Record<string, Setting>;
+};
+export function useWorkspace(
+  { space, spaces, select, applySpace, refreshSpaces, botDestination }: WorkspaceProps,
+  appearance: Appearance,
+  nav: Navigation,
+) {
+  const workspace = useRef<HTMLDivElement>(null);
+  const { scope, setScope, topic, setTopic, activeTask, setActiveTask } = nav.route;
+  const { reveal: alongside } = nav;
+  const [view, setView] = useState('KANBAN');
+  const { t } = appearance;
+  const [settingsProject, setSettingsProject] = useState('');
+  const [goTo, setGoTo] = useState(false);
+  const [locationVisit, setLocationVisit] = useState<{ id: string; race?: string }>();
+  const located = locationVisit?.id;
+  const [createProject, setCreateProject] = useState<string>();
+  // Cards remount when completion moves a Topic to a different lane.
+  const raceExpansion = useRef(new Map<string, boolean>());
+  const [raceSource, setRaceSource] = useState<RaceSource & { project: string; hostId: string }>();
+  const [sourceTopic, setSourceTopic] = useState<string | null>(null);
+  const [error, setError] = useState('');
+  const [editor, setEditor] = useState<'' | 'task' | 'topic'>('');
+  const [input, setInput] = useState('');
+  const { snapshot, setSnapshot, invalidate, refresh, poll, syncAfterWrite, syncError, lastSync } =
+    useWorkspaceSnapshot(space.id, nav.reconcileProjects, setActiveTask);
+  const { rememberWorkspaceScroll, returnFocus, clearWorkspaceScroll } = useWorkspaceScroll(
+    workspace,
+    nav.scroll,
+    activeTask,
+  );
+  const relatedHistory = useRef<string[]>([]);
+  const sessionReading = useRef(new Map<string, ReadingPosition>());
+  const quickSubmission = useRef<{ project: string; prompt: string; key: string }>(null);
+  const [attentionVisit, setAttentionVisit] = useState(0);
+  const [attentionRequest, setAttentionRequest] = useState<string>();
+  const [executionHost, setExecutionHost] = useState(() => workspaceRef(topic).hostId);
+  const ready = Boolean(snapshot);
+  function edit(mode: 'task' | 'topic', value = '') {
+    rememberWorkspaceScroll();
+    setCreateProject(undefined);
+    setInput(value);
+    setError('');
+    setEditor(mode);
+  }
+  async function startTask(created: SessionTask) {
+    const createdKey = workspaceKey(executionHost, created.id);
+    returnFocus.current = { task: createdKey };
+    // A poll started before creation must not close the new session while run is pending.
+    invalidate();
+    setSnapshot(
+      (current) =>
+        current && {
+          ...current,
+          tasks: [
+            ...current.tasks.filter((task) => task.id !== createdKey),
+            { ...created, id: createdKey, topic_id: topic },
+          ],
+        },
+    );
+    setAttentionRequest(undefined);
+    setAttentionVisit(0);
+    setActiveTask(createdKey);
+    try {
+      await host('run', { id: created.id, hostId: executionHost });
+      await syncAfterWrite();
+    } catch (e) {
+      setError(workspaceError(e));
+    }
+  }
+  const index = useMemo(
+    () =>
+      indexBoard(
+        snapshot && {
+          ...snapshot,
+          projects: snapshot.projects.map((p) =>
+            p.id === space.inspiration_id ? { ...p, name: t('inspiration') } : p,
+          ),
+        },
+      ),
+    [snapshot, space.inspiration_id, appearance.locale],
+  );
+  const { projects, topics, topicsById, projectsById, tasksByTopic, projectSummaries } = index;
+  const queue = useMemo(() => mergeQueue(index), [index]);
+  function openMerge(item: { topicId: string; taskId: string }, trigger?: HTMLElement) {
+    setView('KANBAN');
+    openTask(item.topicId, item.taskId, false, undefined, trigger);
+  }
+  const sessionApi = useCallback(
+    async <T,>(op: string, args?: unknown) => {
+      const result = await host<T>(op, { ...(args as object), hostId: executionHost });
+      if (op === 'run') setError('');
+      return result;
+    },
+    [executionHost],
+  );
+  const selected = topicsById.get(topic);
+  const task = index.tasksById.get(activeTask);
+  const selectedTask = selected && task?.topic_id === selected.id ? task : undefined;
+  function sessionRaceAction() {
+    if (!selectedTask || !selected?.races?.length) return null;
+    const board = raceBoard(tasksByTopic.get(selected.id) || [], selected.races);
+    for (const round of [...board.current, ...board.history]) {
+      const index = round.groups.findIndex((group) => group.some((t) => t.id === selectedTask.id));
+      if (index >= 0)
+        return (
+          <RaceSessionAction
+            key={round.race.id}
+            round={round}
+            index={index}
+            hostId={executionHost}
+            api={host}
+            refresh={refresh}
+          />
+        );
+    }
+  }
+  function openTask(topicId: string, taskId: string, attention = false, requestId?: string, trigger?: HTMLElement) {
+    relatedHistory.current = [];
+    rememberWorkspaceScroll();
+    returnFocus.current = { trigger, task: taskId };
+    sessionMotion(() => {
+      setTopic(topicId);
+      setExecutionHost(workspaceRef(topicId).hostId);
+      setActiveTask(taskId);
+      setAttentionRequest(requestId);
+      setAttentionVisit((n) => (attention ? n + 1 : 0));
+    }, 'open');
+  }
+  const projectId = scope === 'INSPIRATION' ? space.inspiration_id : scope;
+  function finishTopicCreation(result: CreatedTopic, hostId: string) {
+    const project = workspaceKey(hostId, result.topic.project_id),
+      topicId = workspaceKey(hostId, result.topic.id);
+    if (result.race) {
+      setScope(project);
+      setView('KANBAN');
+      setTopic(topicId);
+      setActiveTask('');
+      setLocationVisit({ id: topicId, race: result.race });
+      nav.enterProject?.(project);
+      nav.selectLane?.('EXECUTING');
+      void syncAfterWrite();
+      return;
+    }
+    const taskId = workspaceKey(hostId, result.task.id);
+    if (project === projectId) rememberWorkspaceScroll();
+    else clearWorkspaceScroll();
+    returnFocus.current = { task: taskId };
+    sessionMotion(() => {
+      setSnapshot(
+        (current) =>
+          current && {
+            ...current,
+            topics: current.topics.some((t) => t.id === topicId)
+              ? current.topics
+              : [...current.topics, { ...result.topic, id: topicId, project_id: project, status: 'working' }],
+            tasks: current.tasks.some((t) => t.id === taskId)
+              ? current.tasks
+              : [...current.tasks, { ...result.task, id: taskId, topic_id: topicId }],
+          },
+      );
+      setExecutionHost(hostId);
+      setTopic(topicId);
+      setActiveTask(taskId);
+      setScope(project);
+      setView('KANBAN');
+      setAttentionRequest(undefined);
+      setAttentionVisit(0);
+      nav.enterProject?.(project);
+      nav.selectLane?.('EXECUTING');
+    }, 'open');
+    void syncAfterWrite();
+  }
+  async function quickCreate(prompt: string, projectKey: string, title = titleFromPrompt(prompt)) {
+    const project = projectsById.get(projectKey);
+    if (!project) return;
+    const { id, hostId } = workspaceRef(projectKey);
+    if (quickSubmission.current?.project !== projectKey || quickSubmission.current.prompt !== prompt)
+      quickSubmission.current = { project: projectKey, prompt, key: newId() };
+    const result = await host<CreatedTopic>('startTopic', {
+      hostId,
+      project_id: id,
+      title,
+      prompt,
+      agent: project.default_agent,
+      provider_id: project.default_provider_id ?? undefined,
+      model: project.default_model ?? undefined,
+      idempotencyKey: quickSubmission.current.key,
+    });
+    quickSubmission.current = null;
+    finishTopicCreation(result, hostId);
+  }
+  function showProject(id: string) {
+    clearWorkspaceScroll();
+    setLocationVisit(undefined);
+    nav.selectProject?.(id, projectSummaries);
+    setScope(id);
+    setTopic('');
+    setActiveTask('');
+    setView((current) => (current === 'ARCHIVED' || current === 'TOKEN_STATISTICS' ? current : 'KANBAN'));
+  }
+  async function addProject(p: NamedProject) {
+    const saved = await host<NamedProject>('project', {
+      space_id: space.id,
+      name: p.name,
+      icon: p.icon,
+      workdir: p.workdir,
+      default_agent: p.default_agent,
+      default_provider_id: p.default_provider_id,
+      default_model: p.default_model || null,
+    });
+    setSnapshot((current) =>
+      current && !current.projects.some((project) => project.id === saved.id)
+        ? { ...current, projects: [...current.projects, saved] }
+        : current,
+    );
+    void syncAfterWrite();
+    return saved.id;
+  }
+  const [undoCards, setUndoCards] = useState<BoardCard[]>([]);
+  const { filteredCards, receipts, visibleBoardRows, pending } = useMemo(
+    () => boardView(index, projectId, undoCards, snapshot?.requests),
+    [index, projectId, undoCards, snapshot?.requests],
+  );
+  useEffect(() => setUndoCards([]), [projectId, view]);
+  function openPending(item: PendingTask, trigger?: HTMLElement) {
+    setView('KANBAN');
+    openTask(item.topicId, item.id, true, item.requestId, trigger);
+  }
+  const statisticsFocus = useRef('');
+  function openRadar(id: string) {
+    rememberWorkspaceScroll();
+    setSettingsProject(id === 'INSPIRATION' ? space.inspiration_id : id);
+    setView('RADAR');
+  }
+  function openStatistics() {
+    statisticsFocus.current = document.activeElement?.matches('.statistics-nav')
+      ? '.statistics-nav'
+      : document.activeElement?.matches('.wm-cell')
+        ? '.wm-cell[data-kind=monitorUsage]'
+        : '.board-overflow-trigger';
+    rememberWorkspaceScroll();
+    setView('TOKEN_STATISTICS');
+  }
+  function backToBoard(selector: string) {
+    setView('KANBAN');
+    requestAnimationFrame(() =>
+      workspace.current?.querySelector<HTMLButtonElement>(selector)?.focus({ preventScroll: true }),
+    );
+  }
+  function openArchive() {
+    setActiveTask('');
+    setView('ARCHIVED');
+  }
+  const destinations = useMemo(
+    () => (goTo ? searchDestinations(index, space.name) : []),
+    [goTo, index, space.name],
+  );
+  function visit(item: Destination, requestId?: string) {
+    setGoTo(false);
+    setView(item.archived ? 'ARCHIVED' : 'KANBAN');
+    if (item.kind === 'project') {
+      showProject(item.projectId);
+      requestAnimationFrame(() => workspace.current?.querySelector<HTMLButtonElement>(nav.projectTrigger)?.focus());
+      return;
+    }
+    // A new search destination supersedes the point we left when opening the old session.
+    clearWorkspaceScroll();
+    setScope(item.projectId);
+    nav.enterProject?.(item.projectId);
+    if (item.kind === 'task' && !item.archived) {
+      setLocationVisit(undefined);
+      openTask(item.topicId!, item.id, !!requestId, requestId);
+      return;
+    }
+    setActiveTask('');
+    setLocationVisit({ id: item.kind === 'task' ? item.topicId! : item.id });
+  }
+  // A newly started race enters the board with the next Core snapshot.
+  const locatedTopic = located ? topicsById.get(located) : undefined;
+  const locationReady =
+    !!locatedTopic && (!locationVisit?.race || !!locatedTopic.races?.some((r) => r.id === locationVisit.race));
+  useLayoutEffect(() => {
+    if (!locationVisit || !locationReady) return;
+    const target = topicsById.get(locationVisit.id);
+    if (target?.status === 'archived' && view !== 'ARCHIVED') {
+      setView('ARCHIVED');
+      setLocationVisit({ id: target.id });
+      return;
+    }
+    if (target && target.status !== 'archived') nav.selectLane?.(boardLane[target.status]);
+    const node = document.getElementById((view === 'ARCHIVED' ? 'archive-' : 'topic-') + locationVisit.id);
+    if (!node) return;
+    const details = node.querySelector('details');
+    if (details) details.open = true;
+    // Distant rows acquire their actual height as they enter the viewport.
+    // Jump directly there so intermediate layout changes cannot interrupt a long scroll.
+    const nearby = Math.abs(node.getBoundingClientRect().top - window.innerHeight / 2) < window.innerHeight;
+    const smooth = nearby && !matchMedia('(prefers-reduced-motion: reduce)').matches;
+    node.scrollIntoView({ block: 'center', behavior: smooth ? 'smooth' : 'instant' });
+    node.focus({ preventScroll: true });
+  }, [locationVisit, locationReady]);
+  const globalCards = view === 'CARD_EXTENSIONS';
+  const exampleTopic =
+    globalCards || !!settingsProject
+      ? snapshot?.topics.find(
+          (t) =>
+            t.status !== 'archived' &&
+            (globalCards ? !workspaceRef(t.project_id).hostId : t.project_id === settingsProject),
+        )
+      : undefined;
+  const settingsKey = globalCards ? exampleTopic?.project_id || space.inspiration_id : settingsProject;
+  const settingsTarget = workspaceRef(settingsKey);
+  const settingsItem = projectsById.get(settingsKey);
+  const settingsProjectData = settingsItem
+    ? {
+        ...settingsItem,
+        id: settingsTarget.id,
+        cardContext: exampleTopic
+          ? { topic: exampleTopic, tasks: snapshot!.tasks.filter((task) => task.topic_id === exampleTopic.id) }
+          : undefined,
+      }
+    : undefined;
+  async function openSettingsTopic(id: string, stillSelected: () => boolean) {
+    await refresh();
+    if (!stillSelected()) return;
+    const key = workspaceKey(settingsTarget.hostId, id);
+    nav.enterProject?.(settingsProject);
+    setLocationVisit({ id: key });
+    setScope(settingsProject);
+    setView('KANBAN');
+    setTopic(key);
+    setActiveTask('');
+  }
+
+  const spacePicker = {
+    label: uiText('spaceLabel'),
+    hideLabel: true,
+    value: space.id,
+    onChange: select,
+    refresh: refreshSpaces,
+    items: spaces.map((s) => ({
+      value: s.id,
+      label: s.name,
+      icon: (
+        <span aria-hidden="true" className="space-icon">
+          {s.icon || defaultSpaceIcon}
+        </span>
+      ),
+    })),
+  };
+  function revealBotTarget(target: BotTarget) {
+    if (target.space && target.space !== space.id) {
+      if (!spaces.some((s) => s.id === target.space)) return false;
+      botDestination.current = target;
+      alongside();
+      select(target.space);
+      return true;
+    }
+    const nativeId = target.taskId || target.topicId || target.projectId;
+    const kind = target.taskId ? 'task' : target.topicId ? 'topic' : 'project';
+    const destination = searchDestinations(index, space.name).find((d) => d.kind === kind && d.id === nativeId);
+    if (!destination) {
+      if (!nativeId) return false;
+      botDestination.current = target;
+      void refresh().catch((err) => {
+        botDestination.current = undefined;
+        setError(workspaceError(err));
+      });
+      alongside();
+      return true;
+    }
+    alongside();
+    visit(destination, target.requestId);
+    return true;
+  }
+  useEffect(() => {
+    const target = botDestination.current;
+    if (!target || !snapshot || (target.space && target.space !== space.id)) return;
+    botDestination.current = undefined;
+    const destination = searchDestinations(index, space.name).find(
+      (d) => d.id === (target.taskId || target.topicId || target.projectId),
+    );
+    if (destination) {
+      alongside();
+      visit(destination, target.requestId);
+    } else setError(uiText('botMissing'));
+  }, [snapshot]);
+  const goToProps = {
+    space,
+    projects,
+    items: destinations,
+    unavailable: Boolean(snapshot?.unavailable?.length),
+    open: visit,
+    settings: () => {
+      setGoTo(false);
+      setView('GENERAL_SETTINGS');
+    },
+    create: (query: string, project: string) => {
+      setGoTo(false);
+      setView('KANBAN');
+      edit('topic', query);
+      setCreateProject(project === 'ALL' ? '' : workspaceRef(project).id);
+      setExecutionHost(project === 'ALL' ? '' : workspaceRef(project).hostId);
+    },
+  };
+
+  const currentProject = nav.currentProject
+    ? nav.currentProject(projectSummaries)
+    : scope === 'ALL'
+      ? undefined
+      : projectId;
+  const botProject =
+    editor === 'topic'
+      ? createProject
+      : ['RADAR', 'PROJECT_SETTINGS', 'PROJECT_AGENT', 'PROJECT_RADAR'].includes(view)
+        ? settingsProject
+        : selectedTask
+          ? selected?.project_id
+          : currentProject;
+  const delegateConnection = (service: string) =>
+    quickCreate(uiText('connectorPrompt', { service }), space.inspiration_id, uiText('connect') + ' ' + service);
+  const client = useBotClient(
+    {
+      appearance,
+      space: space.id,
+      ready,
+      view: editor === 'topic' ? 'new_topic' : view.toLowerCase(),
+      project: botProject,
+      topic: selectedTask ? topic : undefined,
+      task: selectedTask?.id,
+      located,
+      request: attentionRequest,
+      reveal: revealBotTarget,
+      hasProject: (id) => projectsById.has(id),
+      delegate: delegateConnection,
+      switchSpace: (id) => {
+        if (!spaces.some((s) => s.id === id)) return false;
+        select(id);
+        return true;
+      },
+      refresh: async () => {
+        await syncAfterWrite();
+        void refreshSpaces.onOpen();
+      },
+      navigate: (destination, project) => {
+        if (project && !projectsById.has(project)) throw Error(t('botMissing'));
+        alongside();
+        if (destination === 'radar' && project) {
+          openRadar(project);
+          return;
+        }
+        if (destination === 'new_topic' && project) {
+          goToProps.create('', project);
+          return;
+        }
+        if (['project_settings', 'project_agent', 'project_radar'].includes(destination) && project)
+          setSettingsProject(project);
+        if (destination === 'kanban' || destination === 'archived' || destination === 'token_statistics') {
+          if (project || destination === 'kanban') showProject(project || 'ALL');
+        }
+        if (destination === 'token_statistics') {
+          openStatistics();
+          return;
+        }
+        if (destination === 'archived') {
+          openArchive();
+          return;
+        }
+        setView(destination.toUpperCase());
+      },
+    },
+    nav.clientSettings,
+  );
+  const board = {
+    located,
+    selected: topic,
+    appearance,
+    cards: visibleBoardRows,
+    receipts: new Map(
+      receipts.map((card) => [
+        card.id,
+        <ArchiveReceipt
+          key={card.id}
+          title={card.title || ''}
+          restore={async () => {
+            const ref = workspaceRef(card.id);
+            await host('archiveTopic', { id: ref.id, hostId: ref.hostId, archived: false });
+            await refresh();
+            requestAnimationFrame(() =>
+              document.getElementById('topic-' + card.id)?.focus({ preventScroll: true }),
+            );
+          }}
+          dismiss={() => setUndoCards((rows) => rows.filter((row) => row.id !== card.id))}
+        />,
+      ]),
+    ),
+    renderCard: (card: BoardCard) => {
+      const item = topicsById.get(card.id)!;
+      const project = projectsById.get(item.project_id);
+      const cardTasks = tasksByTopic.get(card.id) || [];
+      const ref = workspaceRef(item.id);
+      const races = item.races || [],
+        current = races.filter((r) => !r.decision);
+      const primary = current.some((r) => !r.commander);
+      const start = (commander?: string) => {
+        setRaceSource({
+          ...ref,
+          title: item.title,
+          project: workspaceRef(item.project_id).id,
+          prompt: commander ? '' : item.prompt || item.title,
+          commander,
+          ...raceDefaults(commander ? cardTasks : visible, races, item.orchestrate, commander),
+        });
+      };
+      const rounds = races.length ? raceBoard(cardTasks, races) : undefined;
+      const visible = rounds?.ordinary ?? cardTasks;
+      return (
+        <TopicExecutionCard
+          expansion={raceExpansion.current}
+          rounds={rounds}
+          blockAdd={primary}
+          workerRace={(task) => {
+            const id = workspaceRef(task.id).id;
+            return (
+              !current.some((r) => r.commander === id) && (
+                <button className="worker-race" onClick={() => start(id)}>
+                  {t('workerRace')}
+                </button>
+              )
+            );
+          }}
+          topic={item}
+          order={project?.card_extensions}
+          zones={project?.card_extension_zones}
+          api={host}
+          refresh={syncAfterWrite}
+          actions={
+            <TopicActions
+              onRace={primary ? undefined : () => start()}
+              onArchived={() => setUndoCards((rows) => [...rows.filter((row) => row.id !== card.id), card])}
+              onSources={() => setSourceTopic(item.id)}
+              topic={item}
+              api={host}
+              refresh={syncAfterWrite}
+              startable={!cardTasks.length || cardTasks.some((task) => task.status === 'queued')}
+            />
+          }
+          key={card.id}
+          title={card.titleKey ? t(card.titleKey) : card.title}
+          projectHeading={
+            scope === 'ALL' && (
+              <span className="topic-project">
+                <span aria-hidden="true">{project?.icon || <Folder size={16} />}</span>
+                <span title={project?.name || item.project_id}>{project?.name || item.project_id}</span>
+              </span>
+            )
+          }
+          tasks={cardTasks}
+          activeTask={activeTask}
+          snapshotAt={item.snapshot_at ?? snapshot?.snapshot_at}
+          onAttention={(task, trigger) => openTask(card.id, task.id, true, task.attention?.request_id, trigger)}
+          onTask={(task, trigger) => openTask(card.id, task.id, false, undefined, trigger)}
+          onAdd={() => {
+            setExecutionHost(workspaceRef(card.id).hostId);
+            setTopic(card.id);
+            edit('task');
+          }}
+        />
+      );
+    },
+  };
+
+  const settings = {
+    openRemoteProject: async (hostId, project) => {
+      await refresh();
+      showProject(workspaceKey(hostId, project.id));
+    },
+    voiceBack: selectedTask ? () => setView('KANBAN') : undefined,
+    projects,
+    openProject: (id) => {
+      setSettingsProject(id);
+      setView('PROJECT_SETTINGS');
+    },
+    view,
+    setView,
+    appearance,
+    api: host,
+    space,
+    applySpace,
+    project: settingsProjectData,
+    hostId: settingsTarget.hostId,
+    refresh,
+    delegateConnection,
+    openTopic: openSettingsTopic,
+    back: () => setView('KANBAN'),
+  } satisfies SettingsProps;
+  const statistics = {
+    api: host,
+    space: space.id,
+    initialScope: currentProject || 'ALL',
+    projects: projects.map((p) => ({ ...p, deviceName: p.deviceName || index.deviceNames.get(p.id) })),
+    back: () => backToBoard(statisticsFocus.current),
+  };
+  const session =
+    selected && selectedTask
+      ? ({
+          raceAction: sessionRaceAction(),
+          visible: view === 'KANBAN',
+          sources: (
+            <TopicSources topic={selected.id} summary={selected.source_summary} api={host} refresh={refresh} />
+          ),
+          openVoiceSettings: () => setView('VOICE_SETTINGS'),
+          appearance,
+          topic: { ...selected, id: workspaceRef(selected.id).id },
+          project: projectsById.get(selected.project_id)?.name || selected.project_id,
+          hostId: executionHost,
+          task: {
+            ...selectedTask,
+            id: workspaceRef(selectedTask.id).id,
+            topic_id: workspaceRef(selectedTask.topic_id).id,
+          },
+          attentionVisit,
+          attentionRequest,
+          api: sessionApi,
+          refresh: syncAfterWrite,
+          readingPositions: sessionReading.current,
+          delegations: (
+            <SessionDelegations
+              current={selectedTask}
+              tasks={tasksByTopic.get(selected.id) || []}
+              openTask={(id) => {
+                const path = relatedHistory.current.at(-1) === activeTask ? relatedHistory.current : [activeTask];
+                const index = path.indexOf(id);
+                relatedHistory.current = index < 0 ? [...path, id] : path.slice(0, index + 1);
+                setAttentionRequest(undefined);
+                setAttentionVisit(0);
+                setActiveTask(id);
+              }}
+            />
+          ),
+          close: () => {
+            const path = relatedHistory.current;
+            if (path.length > 1 && path.at(-1) === activeTask) {
+              path.pop();
+              setActiveTask(path.at(-1)!);
+            } else {
+              relatedHistory.current = [];
+              sessionMotion(() => {
+                nav.returnToTopic?.(selected);
+                void poll();
+                setActiveTask('');
+              }, 'close');
+            }
+          },
+        } satisfies SessionProps)
+      : undefined;
+  function body({
+    obscured,
+    statisticsPage,
+    settingsPage,
+    children,
+    sessionPage,
+  }: {
+    obscured: boolean;
+    statisticsPage: React.ReactNode;
+    settingsPage: React.ReactNode;
+    children: React.ReactNode;
+    sessionPage?: React.ReactNode;
+  }) {
+    return (
+      <div className="workspace-body relative z-10 flex overflow-hidden" inert={obscured}>
+        {((!editor && (error || syncError)) || Boolean(snapshot?.unavailable?.length)) && (
+          <div className="workspace-host-notice" role="status">
+            {!editor && (error || syncError) && (
+              <p>
+                {!error && lastSync
+                  ? uiText('hostOfflineLastSynced') + new Date(lastSync).toLocaleString(currentLocale())
+                  : error || syncError}
+              </p>
+            )}
+            {snapshot?.unavailable?.map((peer) => (
+              <div key={peer.host_id}>
+                {peer.name} · {peer.state}
+              </div>
+            ))}
+          </div>
+        )}
+        {view === 'RADAR' && (
+          <div className="workspace-radar">
+            {settingsProjectData ? (
+              <RadarPage
+                feedbackOnly={nav.feedbackOnly}
+                key={settingsProject}
+                api={host}
+                hostId={settingsTarget.hostId}
+                project={settingsProjectData}
+                allowedFeishuIds={space.feishu_connections}
+                back={() => {
+                  backToBoard('.board-radar');
+                  void syncAfterWrite();
+                }}
+                openTopic={openSettingsTopic}
+              />
+            ) : (
+              <button className="settings-button" onClick={() => setView('KANBAN')}>
+                {uiText('backToBoard')}
+              </button>
+            )}
+          </div>
+        )}
+
+        {view === 'TOKEN_STATISTICS' && statisticsPage}
+        {view !== 'KANBAN' &&
+          view !== 'RADAR' &&
+          view !== 'ARCHIVED' &&
+          view !== 'TOKEN_STATISTICS' &&
+          settingsPage}
+        {view === 'ARCHIVED' && (
+          <TopicArchive
+            key={scope}
+            topics={topics.filter(
+              (item) => item.status === 'archived' && (scope === 'ALL' || item.project_id === projectId),
+            )}
+            projects={projects}
+            name={scope === 'ALL' ? t('allProjects') : projectsById.get(projectId)?.name || t('inspiration')}
+            all={scope === 'ALL'}
+            api={host}
+            refresh={refresh}
+            back={() => setView('KANBAN')}
+          />
+        )}
+
+        <Activity mode={view === 'KANBAN' ? 'visible' : 'hidden'}>{children}</Activity>
+        {/* Hiding an Activity tears down effects, including live terminal sockets. */}
+        {sessionPage}
+      </div>
+    );
+  }
+  const dialogs = (
+    <>
+      {client.dialog}
+      {sourceTopic && (
+        <TopicSourcesDialog topic={sourceTopic} api={host} refresh={refresh} close={() => setSourceTopic(null)} />
+      )}
+      {raceSource && (
+        <TopicCreateDialog
+          foldExecution={nav.foldExecution}
+          multiline={nav.multiline}
+          source={raceSource}
+          initialPrompt={raceSource.prompt}
+          appearance={appearance}
+          api={host}
+          projects={projects}
+          initialProject={raceSource.project}
+          initialHost={raceSource.hostId}
+          close={() => setRaceSource(undefined)}
+          created={finishTopicCreation}
+        />
+      )}
+      {(editor === 'topic' || (editor === 'task' && selected)) && (
+        <TopicCreateDialog
+          foldExecution={nav.foldExecution}
+          multiline={nav.multiline}
+          destination={
+            editor === 'task' && selected
+              ? { id: workspaceRef(selected.id).id, title: selected.title, start: startTask }
+              : undefined
+          }
+          paused={view !== 'KANBAN'}
+          configure={
+            !nav.canConfigureProject
+              ? undefined
+              : (hostId, id) => {
+                  setSettingsProject(workspaceKey(hostId, id));
+                  setView('PROJECT_AGENT');
+                }
+          }
+          initialPrompt={input}
+          appearance={appearance}
+          api={host}
+          projects={projects}
+          initialProject={
+            editor === 'task' && selected
+              ? workspaceRef(selected.project_id).id
+              : (createProject ?? workspaceRef(scope === 'ALL' ? space.inspiration_id : projectId).id)
+          }
+          initialHost={executionHost}
+          close={() => setEditor('')}
+          created={finishTopicCreation}
+        />
+      )}
+    </>
+  );
+  const botProps = {
+    space: space.id,
+    pending,
+    chatFontSize: appearance.chatFontSize,
+    projects: projects.filter((p) => !workspaceRef(p.id).hostId),
+    client,
+    project: botProject ? workspaceRef(botProject).id : undefined,
+    host: botProject ? workspaceRef(botProject).hostId : undefined,
+    reveal: revealBotTarget,
+    voiceSettings: () => setView('VOICE_SETTINGS'),
+  };
+  return {
+    workspace,
+    view,
+    setView,
+    setError,
+    editor,
+    ready,
+    scope,
+    activeTask,
+    projectId,
+    index,
+    selectedTask,
+    spacePicker,
+    goTo,
+    setGoTo,
+    goToProps,
+    quickCreate,
+    botProps,
+    body,
+    board,
+    settings,
+    statistics,
+    session,
+    dialogs,
+    openRadar,
+    openStatistics,
+    openArchive,
+    showProject,
+    addProject,
+    queue,
+    openMerge,
+    pending,
+    openPending,
+    openTask,
+    filteredCards,
+    clearWorkspaceScroll,
+    newTopic: (id: string) => {
+      setExecutionHost(workspaceRef(id).hostId);
+      edit('topic');
+    },
+    projectSettings: (id: string) => {
+      setSettingsProject(id === 'INSPIRATION' ? space.inspiration_id : id);
+      setView('PROJECT_SETTINGS');
+    },
+  };
+}

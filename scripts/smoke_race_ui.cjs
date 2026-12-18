@@ -74,9 +74,9 @@ async function connect() {
   browser = await chromium.launch({channel:'chrome'});
   phone = await browser.newPage({...devices['iPhone 13'], deviceScaleFactor:1});
   const invite = await api('pairing/invites', {local_url:base});
-  await phone.goto(base+'/app');
+  await require('./fixtures/ios.cjs').openIOS(phone, base);
   await phone.locator('.intro-connect').tap();
-  await phone.locator('form input').fill(invite.qr_payload.code);
+  await phone.locator('form input').fill(JSON.stringify(invite.qr_payload));
   await phone.locator('.space-workspace').waitFor();
   await openWorkspace(phone, 'dark');
 }

@@ -1,0 +1,150 @@
+#!/usr/bin/env python3
+"""CLI contract and injection under all supported process protocols. No provider calls."""
+import json
+import os
+from pathlib import Path
+import subprocess
+import tempfile
+import time
+import uuid
+
+ROOT = Path(__file__).resolve().parents[1]
+BIN = ROOT / 'target/debug'
+AGENTS = ('codex','claude','opencode','agy','pi','dsh')
+
+
+def run(*args, stdin='', fail=False, environ=None):
+    p = subprocess.run([BIN/'cala', *args], env=environ or env, cwd=work,
+                       input=stdin, capture_output=True, text=True, timeout=12)
+    assert (p.returncode != 0) == fail, (args, p.returncode, p.stdout, p.stderr)
+    assert 'panicked' not in p.stderr
+    return p.stderr if fail else p.stdout
+
+
+def cli(*args, **kwargs):
+    return json.loads(run('--json', *args, **kwargs))
+
+
+def start():
+    core = subprocess.Popen([BIN/'cala-core'], env=env, cwd=work, stderr=subprocess.PIPE, text=True)
+    line = core.stderr.readline()
+    assert 'Cala host listening on' in line, line
+    env['CALA_URL'] = 'http://' + line.split()[4]
+    return core
+
+
+def wait(task):
+    for _ in range(160):
+        result = cli('task','get',task)
+        if result['status'] == 'completed':
+            return result
+        assert result['status'] in ('running','queued'), (result,cli('task','read',task))
+        time.sleep(.05)
+    raise AssertionError('task did not complete')
+
+
+def trace():
+    return [json.loads(line) for line in Path(env['CALA_CLI_TEST_TRACE']).read_text().splitlines()]
+
+
+with tempfile.TemporaryDirectory(prefix='cala-cli-') as tmp:
+    work = Path(tmp)
+    env = {k:v for k,v in os.environ.items() if not k.startswith('CALA_')}
+    env.update(CALA_DATA_DIR=str(work/'data'),CALA_LISTEN='127.0.0.1:0',
+               CALA_TOKEN=str(uuid.uuid4()),CALA_CLI_TEST_BINARY=str(BIN/'cala'),
+               CALA_CLI_TEST_TRACE=str(work/'trace'),OPENCODE_AUTH_CONTENT='{}')
+    # A stale binary on the system PATH must never win over the Core's sibling.
+    shadow = work/'cala'
+    shadow.write_text('#!/bin/sh\nexit 99\n')
+    shadow.chmod(0o755)
+    env['PATH']=tmp+os.pathsep+env['PATH']
+    for agent in AGENTS:
+        link=work/agent
+        link.symlink_to(ROOT/'scripts/fixtures'/('codex.py' if agent=='codex' else 'other_agent.py'))
+        env['CALA_'+agent.upper()+'_BIN']=str(link)
+
+    assert 'dispatch' in run('task','--help')
+    assert 'task dispatch' in run('help','api')
+    assert 'agent models' in run('help','api')
+    assert cli('context') == {}
+    assert cli('skill')['content'] == (ROOT/'skills/cala/SKILL.md').read_text()
+    assert 'error' in cli('task','read','--limit','0',fail=True)
+    assert 'task ID' in cli('task','read',fail=True)['error']
+    assert 'Commander' in cli('task','dispatch','text',fail=True)['error']
+    assert 'error' in cli('race','start','--agent','codex','text',fail=True)
+    assert 'error' in cli('memory','list','--space','one','--project','two',fail=True)
+    assert 'error' in cli('--host',str(uuid.uuid4()),'task','read',fail=True,
+                          environ=dict(env,CALA_TASK_ID='not-a-remote-id'))
+    print('PASS: offline help, skill and invalid arguments')
+
+    core=start()
+    try:
+        project=cli('project','create','Tide','--space','personal')['id']
+        assert any(p['id']==project for p in cli('project','list','--space','personal'))
+        draft=cli('topic','create',project,'Login','--prompt','-',stdin='line 1\nline 2')
+        assert draft['prompt']=='line 1\nline 2' and not draft.get('entry_task_id')
+        assert draft['id'] in run('topic','list',project)
+        task=cli('task','create',draft['id'],'Code review','--prompt','check code')
+        assert task['status']=='queued' and task['id'] in run('task','list',draft['id'])
+        assert cli('api','GET','/v1/tasks/'+task['id'])==cli('task','get',task['id'])
+        assert cli('agent','models','codex')==cli('models','codex')
+        assert cli('peer','list')==cli('peers')
+        missing=cli('task','get','absent',fail=True)
+        assert missing['status']==404 and missing['body']['error']
+        op=str(uuid.uuid4())
+        first=cli('task','create',draft['id'],'First','--key',op)
+        assert first==cli('--key',op,'task','create',draft['id'],'First')
+        rejected=cli('--key',op,'task','create',draft['id'],'Different',fail=True)
+        assert rejected['status']==409 and rejected['operation_id']==op
+        assert cli('operation','get',op)['state']=='finished'
+        groups=cli('bot','capabilities')['groups']
+        group_help=run('bot','capabilities','--help')
+        assert 'tasks' in groups and all(group in group_help for group in groups)
+        assert 'total' in cli('bot','attention')
+        assert cli('bot','activity','--limit','3').get('items') is not None
+        original=cli('memory','set','theme','deep blue','--project',project)
+        rev=str(original['revision'])
+        assert 'deep blue' in run('memory','list','--project',project,'--query','theme')
+        assert 'error' in cli('memory','set','theme','green','--project',project,fail=True)
+        new=cli('memory','set','theme','green','--project',project,'--expected',rev)
+        assert not cli('memory','forget',rev)['forgotten']
+        assert cli('memory','forget',str(new['revision']))['forgotten']
+        print('PASS: workspace, creation, aliases, activity, memory revisions')
+
+        tasks={}
+        for agent in AGENTS:
+            spec=dict(project_id='inspiration',title=agent,prompt='fixture-cli-session',
+                      provider_id='native-'+agent,agent=agent)
+            launched=cli('topic','start','-',stdin=json.dumps(spec))
+            ident=launched['task']['id']
+            tasks[agent]=ident
+            result=wait(ident)
+            ctx=trace()[-1]
+            assert ctx['task_id']==ident and ctx['topic_id']==launched['topic']['id']
+            assert ctx['session_id']==result['session']['id']
+            assert ctx['project_id']=='inspiration' and ctx['space_id']=='personal'
+            page=cli('task','read',ident,'--limit','1')
+            cursor=str(page['next_after'])
+            assert cursor.isnumeric(), page
+            assert cli('task','read',ident,'--after',cursor)==cli('session','read',ident,cursor)
+            assert 'CLI verified' in run('task','read',ident)
+        print('PASS: actual CLI on PATH, concurrent requests, scoped identity and history across '+', '.join(AGENTS))
+
+        old=trace()
+        core.terminate()
+        core.wait(timeout=8)
+        for item in old:
+            expired=dict(env,CALA_CLI_DIR=item['directory'],CALA_ROLE='task',CALA_TASK_ID=item['task_id'])
+            assert 'error' in cli('task','read',environ=expired,fail=True)
+        core=start()
+        for index,(agent,ident) in enumerate(tasks.items()):
+            cli('task','send',ident,'fixture-cli-session','--if-idle')
+            result=wait(ident)
+            ctx=trace()[-1]
+            assert ctx['session_id']==old[index]['session_id']==result['session']['id']
+            assert ctx['directory']!=old[index]['directory']
+        print('PASS: expired handles rejected and CLI reinjected after Core restart')
+    finally:
+        if core.poll() is None:
+            core.terminate()
+            core.wait(timeout=8)

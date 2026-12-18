@@ -38,7 +38,7 @@ pub(crate) struct Launch<'a> {
     pub model: Option<&'a str>,
     pub effort: Option<&'a str>,
     pub env: &'a mut Vec<(String, String)>,
-    pub worker_tool: Option<&'a Value>,
+    pub servers: &'a serde_json::Map<String, Value>,
 }
 #[derive(Clone, Copy, PartialEq)]
 pub(crate) enum Meter {

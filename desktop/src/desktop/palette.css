@@ -1,0 +1,84 @@
+/* Lagoon and Quiet Tide desktop palette. */
+:root {
+  --action-fill:#06717a;
+  --action-ink:#f8fdfd;
+  --action-focus:#1c989e;
+  --text-main:#172630;
+  --text-secondary:#506675;
+  --text-muted:#7c898d;
+  --text-danger:#A83530;
+  --canvas:#F3F7FA;
+  --board-bed:rgba(236, 244, 248, 0.58);
+  --glass-panel:rgba(255, 255, 255, 0.94);
+  --pane:rgba(255, 255, 255, 0.78);
+  --edge:rgba(255, 255, 255, 0.94);
+  --seam:rgba(24, 54, 72, 0.16);
+  --card:rgba(255, 255, 255, 0.90);
+  --selected:rgba(22, 116, 148, 0.10);
+  --status-cyan:#167494;
+  --status-green:#1D6E4F;
+  --status-amber:#b04c13;
+  --status-amber-soft:#FFF6E8;
+  --wordmark:var(--text-main);
+  --status-purple:var(--status-cyan);
+  --glass-tint:var(--selected);
+  --frame-lilac:rgb(89 189 217 / 18%);
+  --frame-blue:rgb(162 214 238 / 16%);
+  --frame-rose:rgb(114 216 198 / 14%);
+  --frame-film:transparent;
+  --frame-shadow:rgb(20 24 40 / 22%);
+  --inset-shadow:rgb(20 24 40 / 4%);
+}
+[data-theme=dark] {
+  --action-fill:#7d88e6;
+  --action-ink:#0e101f;
+  --action-focus:#929def;
+  --text-main:#eaebef;
+  --text-secondary:#afb0ba;
+  --text-muted:#81828c;
+  --text-danger:#f69b94;
+  --canvas:#16161e;
+  --board-bed:color-mix(in oklab,#16161e 45%,transparent);
+  --glass-panel:#2c2d37;
+  --pane:rgb(34 35 45 / 66%);
+  --edge:rgb(255 255 255 / 7%);
+  --seam:#3c3c46;
+  --card:#24242d;
+  --selected:rgb(203 204 219 / 10%);
+  --status-cyan:#9fabf7;
+  --status-green:#84d2a5;
+  --status-amber:#f4b768;
+  --status-amber-soft:#3d2d1d;
+  --wordmark:var(--text-main);
+  --status-purple:var(--status-cyan);
+  --glass-tint:var(--selected);
+  --frame-lilac:rgb(73 69 124 / 30%);
+  --frame-blue:rgb(46 80 114 / 24%);
+  --frame-rose:rgb(94 60 70 / 12%);
+  --frame-film:transparent;
+  --frame-shadow:rgb(0 0 0 / 55%);
+  --inset-shadow:rgb(0 0 0 / 20%);
+}
+.workspace-layout {
+  isolation:isolate;
+  background:var(--pane);
+  box-shadow:inset 0 1px var(--edge);
+}
+/* A single frosted sheet joins the sidebar and toolbar without a corner seam. */
+.workspace-layout::before {
+  content:"";position:absolute;inset:0;z-index:-2;pointer-events:none;
+  background:radial-gradient(ellipse 250px 60% at -40px 48%,var(--frame-blue),transparent 90%),radial-gradient(ellipse 230px 240px at 90px 92%,var(--frame-rose),transparent),radial-gradient(ellipse 65% 115px at 60% -15px,var(--frame-lilac),transparent),radial-gradient(ellipse 280px 330px at 60px 60px,var(--frame-lilac),transparent),var(--canvas);
+}
+.workspace-layout::after {
+  content:"";position:absolute;inset:0;z-index:-1;pointer-events:none;
+  background:linear-gradient(115deg in oklab,color-mix(in oklab,var(--edge) 38%,transparent),transparent 28%,var(--frame-film) 75%),var(--frame-film);
+  backdrop-filter:blur(16px) saturate(115%);
+  box-shadow:inset 1px 1px 0 var(--edge),inset -1px 0 0 color-mix(in oklab,var(--edge) 40%,transparent);
+}
+@media (prefers-reduced-transparency:reduce) {
+  .workspace-layout {background:var(--canvas);backdrop-filter:none}
+}
+@supports not (backdrop-filter:blur(1px)) {
+  .workspace-layout {background:var(--canvas)}
+}
+@media(prefers-reduced-transparency:reduce){.workspace-layout::before{display:none}.workspace-layout::after{backdrop-filter:none;background:var(--canvas)}}

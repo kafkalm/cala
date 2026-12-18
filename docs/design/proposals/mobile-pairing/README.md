@@ -23,6 +23,6 @@
 
 参考 [VISIO](https://x.com/turingou/status/2131619679534010583) 和 [Hayabuild](https://x.com/turingou/status/2131681384272142726) 的开场节奏。沿用 Cala 手写字标和浅色、深色纸面，用一条潮线串起电脑、待处理卡片和纸飞机。
 
-[共享组件](../../../../desktop/src/features/spaces/onboarding/)采用离线渲染的 WebP 图层和 SVG 路径。装饰图层独立于输入和连接状态。桌面 Setup 保持原样。
+[iOS 配对组件](../../../../desktop/src/ios/spaces/onboarding/)采用离线渲染的 WebP 图层和 SVG 路径。装饰图层独立于输入和连接状态。桌面 Setup 保持原样。
 
 [模拟器验收记录](../../../../ios/ACCEPTANCE.md) · [本地复测](../../../../ios/README.md)
