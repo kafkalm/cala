@@ -120,7 +120,12 @@ fn owner(db: &Connection, bot: Option<Extension<BotTurn>>) -> Result<Option<Valu
     Ok(Some(serde_json::from_str(&raw)?))
 }
 
-fn upsert(app: &App, bot: Option<Extension<BotTurn>>, input: &Value) -> Result<Value> {
+fn upsert(
+    app: &App,
+    bot: Option<Extension<BotTurn>>,
+    input: &Value,
+    actor: Option<Extension<crate::api::mesh::Actor>>,
+) -> Result<Value> {
     let mut db = app.db.0.lock().unwrap();
     let tx = db.transaction()?;
     let sender = owner(&tx, bot)?;
@@ -192,6 +197,12 @@ fn upsert(app: &App, bot: Option<Extension<BotTurn>>, input: &Value) -> Result<V
         name=excluded.name,prompt=excluded.prompt,zone=excluded.zone,time=excluded.time,days=excluded.days,
         settings=excluded.settings,enabled=excluded.enabled,next_at=excluded.next_at,updated_at=max(bot_schedules.updated_at+1,excluded.updated_at)",
         params![id,name,prompt,zone,time,serde_json::to_string(&days)?,settings.to_string(),enabled,due,stamp])?;
+    if let Some(Extension(actor)) = actor {
+        tx.execute(
+            "INSERT OR IGNORE INTO mesh_schedules VALUES(?,?,?)",
+            params![id, actor.device, actor.subject],
+        )?;
+    }
     let saved = lookup(&tx, &id)?;
     tx.commit()?;
     jobs::changed(app);
@@ -200,9 +211,10 @@ fn upsert(app: &App, bot: Option<Extension<BotTurn>>, input: &Value) -> Result<V
 pub(super) async fn save(
     State(app): State<Arc<App>>,
     bot: Option<Extension<BotTurn>>,
+    actor: Option<Extension<crate::api::mesh::Actor>>,
     Json(input): Json<Value>,
 ) -> ApiResult {
-    Ok(Json(upsert(&app, bot, &input)?))
+    Ok(Json(upsert(&app, bot, &input, actor)?))
 }
 pub(super) async fn remove(
     State(app): State<Arc<App>>,
@@ -252,6 +264,10 @@ fn launch(
     tx.execute(
         "INSERT INTO bot_flows(id,settings,state,title,schedule)
         SELECT ?,settings,'running',name,id FROM bot_schedules WHERE id=?",
+        params![flow, id],
+    )?;
+    tx.execute(
+        "INSERT INTO mesh_flows SELECT ?,device,subject FROM mesh_schedules WHERE schedule=?",
         params![flow, id],
     )?;
     tx.execute("INSERT INTO bot_items(id,flow,kind,text,data,project)

@@ -279,6 +279,7 @@ fn merge_snapshot(hosts: &[HostRead], space: &str) -> Value {
             t["hostId"] = json!(owner);
             t["snapshot_at"] = data["snapshot_at"].clone();
             let mut device = host.peer.clone();
+            device["kind"] = data["device"]["kind"].clone();
             device["stale"] = json!(host.stale);
             t["device"] = device;
             result["topics"].as_array_mut().unwrap().push(t);
@@ -444,8 +445,102 @@ pub(super) struct ActivityQuery {
     #[serde(default)]
     group_by: GroupBy,
 }
-pub(super) async fn snapshot(State(app): State<Arc<App>>, Path(space): Path<String>) -> ApiResult {
-    let hosts = collect(app, Read::Snapshot(Some(space.clone())), None).await?;
+// Keep the original workspace keys when an introduced phone bypasses its entry.
+pub(super) async fn direct_snapshot(
+    State(app): State<Arc<App>>,
+    Path(space): Path<String>,
+) -> ApiResult {
+    let board = app.board_snapshot(Some(&space))?;
+    let mut peer = board["device"].clone();
+    peer["path"] = json!("direct");
+    let at = board["snapshot_at"].clone();
+    let mut result = merge_snapshot(
+        &[HostRead {
+            peer,
+            data: Some(board),
+            stale: false,
+            error: None,
+        }],
+        &space,
+    );
+    result["snapshot_at"] = at;
+    Ok(Json(result))
+}
+
+pub(super) async fn snapshot(
+    State(app): State<Arc<App>>,
+    Path(space): Path<String>,
+    guest: Option<axum::Extension<mesh::Guest>>,
+    actor: Option<axum::Extension<mesh::Actor>>,
+) -> ApiResult {
+    let local = app.db.host_id().map_err(pairing::db_error)?;
+    // A personal client's remote reads must carry its own subject, including
+    // after the target revoked just this phone. The admin cache has wider scope.
+    let scoped = actor.as_ref().is_some_and(|a| !a.device.is_empty());
+    let owner = (guest.is_some() || scoped).then_some(local.as_str());
+    let mut hosts = collect(app.clone(), Read::Snapshot(Some(space.clone())), owner).await?;
+    if let Some(axum::Extension(actor)) = actor {
+        let mut via = app.peers.via.lock().unwrap().clone();
+        if scoped {
+            for peer in app.peers.all() {
+                let mut info = peer.info();
+                info.as_object_mut().unwrap().remove("device_id");
+                via.insert(info["host_id"].as_str().unwrap().to_owned(), info);
+            }
+        }
+        let mut reads = JoinSet::new();
+        for (target, info) in via {
+            if hosts.iter().any(|h| h.id() == target) {
+                continue;
+            }
+            let relay = info["via"].as_str();
+            let Some(peer) = app.peers.get(relay.unwrap_or(&target)) else {
+                continue;
+            };
+            let path = if relay.is_some() {
+                format!("/v1/workspace/v2/hosts/{target}/snapshot")
+            } else {
+                "/v1/mesh/board".into()
+            };
+            let app = app.clone();
+            let subject = actor.subject.clone();
+            reads.spawn(async move {
+                let data = match tokio::time::timeout(
+                    std::time::Duration::from_millis(750),
+                    app.peers.forward_as(
+                        &peer,
+                        Method::GET,
+                        &path,
+                        Bytes::new(),
+                        None,
+                        Some(&subject),
+                    ),
+                )
+                .await
+                {
+                    Ok(Ok((
+                        StatusCode::FORBIDDEN | StatusCode::NOT_FOUND | StatusCode::UNAUTHORIZED,
+                        _,
+                        _,
+                    ))) => return None,
+                    Ok(Ok((StatusCode::OK, body, _))) => serde_json::from_slice::<Value>(&body)
+                        .ok()
+                        .filter(|v| v["device"]["host_id"] == target),
+                    _ => None,
+                };
+                Some(HostRead {
+                    peer: info,
+                    stale: data.is_none(),
+                    data,
+                    error: None,
+                })
+            });
+        }
+        while let Some(row) = reads.join_next().await {
+            hosts.extend(row.map_err(anyhow::Error::from)?)
+        }
+        hosts.sort_by(|a, b| b.local().cmp(&a.local()).then_with(|| a.id().cmp(b.id())));
+    }
     Ok(Json(merge_snapshot(&hosts, &space)))
 }
 pub(super) async fn raw_snapshot(State(app): State<Arc<App>>) -> ApiResult {

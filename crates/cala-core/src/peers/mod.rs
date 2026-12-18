@@ -122,6 +122,8 @@ pub(crate) struct Peers {
     client: Client,
     db: Arc<Mutex<Connection>>,
     entries: Mutex<HashMap<String, Arc<Peer>>>,
+    // Volatile next hops, never credentials or proof of access.
+    pub(crate) via: Mutex<HashMap<String, Value>>,
     network: watch::Receiver<Network>,
     pairing: tokio::sync::Mutex<()>,
 }
@@ -182,6 +184,7 @@ impl Peers {
             db: Arc::new(Mutex::new(db)),
             network: network::monitor(),
             entries: Mutex::default(),
+            via: Mutex::default(),
             pairing: Default::default(),
         });
         for profile in profiles {
@@ -334,6 +337,7 @@ impl Peers {
         struct Claimed {
             #[serde(default)]
             reverse_connected: bool,
+            mesh_id: Option<String>,
             token: String,
             device_id: String,
         }
@@ -348,6 +352,9 @@ impl Peers {
             None
         };
         let mut info = self.attach(profile).info();
+        if let Some(mesh) = credentials.mesh_id {
+            info["mesh_id"] = json!(mesh);
+        }
         if reverse.is_some() {
             info["reverse_connected"] = json!(credentials.reverse_connected);
         }
@@ -492,12 +499,27 @@ impl Peers {
         body: Bytes,
         key: Option<&str>,
     ) -> Result<(StatusCode, Bytes, axum::http::HeaderValue), Failure> {
+        self.forward_as(peer, method, route, body, key, None).await
+    }
+
+    pub async fn forward_as(
+        &self,
+        peer: &Peer,
+        method: Method,
+        route: &str,
+        body: Bytes,
+        key: Option<&str>,
+        actor: Option<&str>,
+    ) -> Result<(StatusCode, Bytes, axum::http::HeaderValue), Failure> {
         let mut previous = None;
         loop {
             let lease = peer.lease(previous).await?;
             let mut req = peer.request(&self.client, lease, method.clone(), route)?;
             if method != Method::GET {
                 req = req.timeout(Duration::from_secs(50));
+            }
+            if let Some(actor) = actor {
+                req = req.header("cala-mesh-actor", actor);
             }
             if let Some(key) = key {
                 req = req.header("idempotency-key", key);
@@ -582,7 +604,10 @@ impl Peers {
             .transpose()?;
         let info = peer.info();
         if let Some(board) = snapshot.as_mut() {
-            let device = json!({"host_id":info["host_id"],"name":info["name"],"state":info["state"],"device_type":board["device"]["device_type"]});
+            let device = json!({
+                "host_id": info["host_id"], "name": info["name"], "state": info["state"],
+                "device_type": board["device"]["device_type"], "kind": board["device"]["kind"]
+            });
             board["device"] = device.clone();
             if let Some(topics) = board["topics"].as_array_mut() {
                 for topic in topics {

@@ -30,7 +30,35 @@ pub(super) fn rows(db: &Connection, visible: Option<&Value>) -> Result<Vec<Value
     while let Some(r) = cursor.next()? {
         let s = |i| r.get::<_, Option<String>>(i);
         let progress: Option<Value> = s(4)?.as_deref().map(serde_json::from_str).transpose()?;
-        jobs.push(json!({"id":s(0)?,"parent":s(1)?,"state":s(2)?,"title":s(3)?,"progress":progress,
+        let mut tasks = Vec::new();
+        let mut links = db.prepare_cached(
+            "SELECT o.path,p.result FROM bot_operations o JOIN peer_operations p ON p.id=o.id
+             WHERE o.flow=? AND o.method='POST' AND p.status BETWEEN 200 AND 299
+             AND (o.path IN ('/v1/topics/start','/v1/tasks')
+                 OR o.path LIKE '/v1/workspace/v2/hosts/%/topics/start'
+                 OR o.path LIKE '/v1/workspace/v2/hosts/%/tasks') ORDER BY o.rowid",
+        )?;
+        let mut rows = links.query([s(0)?])?;
+        while let Some(row) = rows.next()? {
+            let path: String = row.get(0)?;
+            let host = path
+                .strip_prefix("/v1/workspace/v2/hosts/")
+                .and_then(|p| p.split('/').next());
+            let result: Vec<u8> = row.get(1)?;
+            let data: Value = serde_json::from_slice(&result)?;
+            // topic start returns a Topic + Task. Task creation returns the Task directly.
+            let task = data.get("task").unwrap_or(&data);
+            if let Some(id) = task["id"].as_str() {
+                let topic = &data["topic"];
+                tasks.push(json!({
+                    "host": host, "id": id,
+                    "title": topic.get("title").unwrap_or(&task["title"]),
+                    "topic": topic.get("id").unwrap_or(&task["topic_id"]),
+                    "project": topic["project_id"]
+                }));
+            }
+        }
+        jobs.push(json!({"tasks":tasks,"id":s(0)?,"parent":s(1)?,"state":s(2)?,"title":s(3)?,"progress":progress,
         "at":r.get::<_,i64>(5)?,"seq":r.get::<_,i64>(6)?,"project":s(7)?,"projectName":s(8)?,
         "schedule":s(9)?,"result":s(10)?,"latest":r.get::<_,i64>(11)?,"forward":s(12)?,"split":r.get::<_,bool>(13)?,
         "anchor":s(14)?,"delivered":r.get::<_,bool>(15)?}));

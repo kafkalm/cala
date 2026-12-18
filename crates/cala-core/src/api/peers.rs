@@ -63,12 +63,13 @@ pub(super) struct Pair {
 }
 
 pub(super) async fn pair(State(app): State<Arc<App>>, Json(input): Json<Pair>) -> ApiResult {
-    pair_with_permission(State(app), Json(input), false).await
+    pair_with_permission(State(app), Json(input), false, false).await
 }
 pub(super) async fn pair_with_permission(
     State(app): State<Arc<App>>,
     Json(input): Json<Pair>,
     allow_control: bool,
+    mesh: bool,
 ) -> ApiResult {
     let own = own_host(&app)?;
     if own == input.qr_payload.host_id {
@@ -77,8 +78,22 @@ pub(super) async fn pair_with_permission(
             "Cannot pair host with itself".into(),
         ));
     }
+    // A reverse claim can initialize this node's identity before the original
+    // claim returns. A new member adopts the inviter's established Mesh.
+    let joining = !app
+        .db
+        .0
+        .lock()
+        .unwrap()
+        .query_row("SELECT EXISTS(SELECT 1 FROM mesh_identity)", [], |r| {
+            r.get::<_, bool>(0)
+        })
+        .map_err(internal)?;
     let reverse = if allow_control {
-        Some(pairing::new_invite(&app)?.0["qr_payload"].clone())
+        Some(
+            mesh::mark_invite(&app, pairing::new_invite(&app)?, mesh, None)?.0["qr_payload"]
+                .clone(),
+        )
     } else {
         None
     };
@@ -104,7 +119,13 @@ pub(super) async fn pair_with_permission(
             )
             .map_err(internal)?;
     }
-    Ok(Json(result?))
+    let info = result?;
+    if let Some(mesh) = info["mesh_id"].as_str().filter(|_| joining) {
+        let c = app.db.0.lock().unwrap();
+        c.execute("INSERT OR REPLACE INTO mesh_identity VALUES(1,?)", [mesh])
+            .map_err(internal)?;
+    }
+    Ok(Json(info))
 }
 pub(super) fn own_host(app: &App) -> Result<String, ApiError> {
     app.db.host_id().map_err(internal)

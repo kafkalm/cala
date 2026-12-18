@@ -180,7 +180,7 @@ fn matches_route(template: &str, path: &str) -> bool {
     parts.next().is_none()
 }
 
-pub(super) fn permitted(method: &Method, path: &str) -> bool {
+pub(in crate::api) fn permitted(method: &Method, path: &str) -> bool {
     GROUPS
         .iter()
         .flat_map(|(_, rules)| rules.iter())

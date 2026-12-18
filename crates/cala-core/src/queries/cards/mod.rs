@@ -260,7 +260,10 @@ pub(super) fn project(c: &Connection, cache: &mut CardCache, board: &mut Value) 
 }
 
 pub(crate) fn device(host: String) -> Value {
-    json!({"host_id":host,"name":device_name(),"device_type":std::env::consts::OS,"state":"online"})
+    json!({
+        "host_id": host, "name": device_name(), "state": "online",
+        "device_type": std::env::consts::OS, "kind": crate::api::device_info::kind()
+    })
 }
 
 fn device_name() -> &'static str {

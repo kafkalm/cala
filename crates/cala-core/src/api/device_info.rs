@@ -12,6 +12,15 @@ struct DeviceInfo {
 // Hardware is stable for the lifetime of this Core; don't probe on every map refresh.
 static INFO: OnceCell<DeviceInfo> = OnceCell::const_new();
 
+pub(crate) async fn warm() {
+    INFO.get_or_init(detect).await;
+}
+
+// The first board can render while the OS is still identifying this machine.
+pub(crate) fn kind() -> Option<&'static str> {
+    INFO.get().map(|info| info.kind)
+}
+
 pub(super) async fn get() -> Json<Value> {
     Json(json!(INFO.get_or_init(detect).await))
 }

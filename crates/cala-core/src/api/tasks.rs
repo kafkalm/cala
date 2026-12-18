@@ -247,9 +247,13 @@ pub(super) async fn respond(
     Path((id, request)): Path<(String, String)>,
     bot: Option<axum::Extension<bot::BotTurn>>,
     operation: Option<axum::Extension<super::receipts::OperationId>>,
+    actor: Option<axum::Extension<mesh::Actor>>,
     Json(body): Json<Respond>,
 ) -> ApiResult {
-    if bot.is_some() {
+    let flow = bot
+        .map(|v| v.0.flow)
+        .or_else(|| actor.and_then(|v| v.0.flow));
+    if flow.is_some() {
         let pending = app.db.tasks().requests(&id)?;
         let public = pending.iter().any(|r| {
             r["id"] == request
@@ -272,12 +276,12 @@ pub(super) async fn respond(
         },
     )
     .await?;
-    if let (Some(turn), Some(op)) = (bot, operation) {
+    if let (Some(flow), Some(op)) = (flow, operation) {
         // A delegated reply is evidence of what the Bot did, not a new user preference.
         if let Err(e) = app.db.0.lock().unwrap().execute(
             "UPDATE bot_items SET data=json_set(data,'$.actor','bot','$.operation',?,'$.flow',?)
              WHERE task=? AND kind='request.answered' AND json_extract(data,'$.id')=?",
-            rusqlite::params![op.0 .0, turn.flow, id, request],
+            rusqlite::params![op.0 .0, flow, id, request],
         ) {
             eprintln!("Delegated answer attribution: {e}");
         }

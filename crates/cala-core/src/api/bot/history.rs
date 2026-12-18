@@ -12,6 +12,7 @@ pub(super) struct Filter {
     anchor: Option<String>,
     after: Option<i64>,
     track: Option<String>,
+    changes: Option<i64>,
 }
 
 fn page(db: &Connection, f: Filter) -> Result<Value> {
@@ -92,9 +93,47 @@ fn page(db: &Connection, f: Filter) -> Result<Value> {
 
 pub(super) async fn list(State(app): State<Arc<App>>, Query(filter): Query<Filter>) -> ApiResult {
     let version = *app.bot_revision.borrow();
-    let mut result = page(&app.db.0.lock().unwrap(), filter)?;
+    let db = app.db.0.lock().unwrap();
+    let changes = filter.changes;
+    Ok(Json(changes_page(&db, filter, changes, version)?))
+}
+fn changes_page(
+    db: &Connection,
+    filter: Filter,
+    changes: Option<i64>,
+    version: u64,
+) -> Result<Value> {
+    let mut result = page(db, filter)?;
+    let high: i64 = db.query_row(
+        "SELECT coalesce(max(revision),0) FROM bot_changes",
+        [],
+        |r| r.get(0),
+    )?;
+    result["watermark"] = json!(high);
+    if let Some(from) = changes {
+        let mut stmt = db.prepare(
+            "SELECT c.revision, c.item, b.flow, b.seq
+             FROM bot_changes c LEFT JOIN bot_items b ON c.item = b.id
+             WHERE c.revision > ? ORDER BY c.revision LIMIT 201",
+        )?;
+        let mut changed = stmt
+            .query_map([from], |r| {
+                Ok(json!({
+                    "revision": r.get::<_, i64>(0)?,
+                    "id": r.get::<_, String>(1)?,
+                    "flow": r.get::<_, Option<String>>(2)?,
+                    "seq": r.get::<_, Option<i64>>(3)?,
+                }))
+            })?
+            .collect::<rusqlite::Result<Vec<_>>>()?;
+        if changed.len() > 200 {
+            changed.pop();
+            result["watermark"] = changed[199]["revision"].clone();
+        }
+        result["changes"] = Value::Array(changed);
+    }
     result["version"] = version.into();
-    Ok(Json(result))
+    Ok(result)
 }
 
 fn following(db: &Connection) -> Result<Value> {
@@ -172,6 +211,7 @@ mod tests {
             tab: Some(tab.into()),
             after: None,
             track: None,
+            changes: None,
             anchor: None,
             q: None,
             before: None,
@@ -199,6 +239,7 @@ mod tests {
             tab: None,
             after: None,
             track: None,
+            changes: None,
             anchor: None,
             q: Some("login".into()),
             before,

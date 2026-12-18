@@ -1,6 +1,7 @@
 //! Durable preferences and facts are independent of the selected agent's thread.
 //! Only the active scope chain is recalled. History stays a separate source of evidence.
 use super::*;
+use crate::api::mesh_memory;
 use axum::{extract::Path, Extension};
 use serde::Deserialize;
 
@@ -73,7 +74,10 @@ fn store(db: &mut Connection, entry: &Entry, flow: Option<&str>) -> Result<Value
         )
         .optional()?;
     if let Some((rev, kind, text)) = &old {
-        if kind == &entry.kind && text == value {
+        if kind == &entry.kind
+            && text == value
+            && (entry.scope != "global" || !mesh_memory::conflict(&tx, key)?)
+        {
             return Ok(json!({"revision":rev,"changed":false}));
         }
     }
@@ -83,6 +87,9 @@ fn store(db: &mut Connection, entry: &Entry, flow: Option<&str>) -> Result<Value
     );
     let revision = tx.query_row("INSERT OR REPLACE INTO bot_memory(scope,owner,key,kind,value,flow) VALUES(?,?,?,?,?,?) RETURNING revision",
         params![entry.scope,owner,key,entry.kind,value,flow],|r| r.get::<_,i64>(0))?;
+    if entry.scope == "global" {
+        mesh_memory::record(&tx, key, Some((&entry.kind, value)))?;
+    }
     tx.commit()?;
     Ok(json!({"revision":revision,"changed":true}))
 }
@@ -101,13 +108,7 @@ pub(super) async fn put(
 }
 
 pub(super) async fn forget(State(app): State<Arc<App>>, Path(revision): Path<i64>) -> ApiResult {
-    let changed = app
-        .db
-        .0
-        .lock()
-        .unwrap()
-        .execute("DELETE FROM bot_memory WHERE revision=?", [revision])
-        .map_err(anyhow::Error::from)?;
+    let changed = mesh_memory::forget(&mut app.db.0.lock().unwrap(), revision)?;
     if changed == 1 {
         jobs::changed(&app)
     }
@@ -139,7 +140,7 @@ fn find(db: &Connection, f: &Filter, recall: bool) -> Result<Value> {
     // each key before applying the size limit, so a global default cannot leak through.
     let mut stmt=db.prepare("WITH visible AS (
         SELECT *, CASE scope WHEN 'project' THEN 2 WHEN 'space' THEN 1 ELSE 0 END AS priority
-        FROM bot_memory WHERE (scope='global' AND owner='') OR (scope='space' AND owner=?1) OR (scope='project' AND owner=?2)
+        FROM bot_memory WHERE (scope='global' AND owner='' AND (NOT ?4 OR NOT EXISTS(SELECT 1 FROM mesh_memory m WHERE m.key=bot_memory.key AND m.conflict))) OR (scope='space' AND owner=?1) OR (scope='project' AND owner=?2)
     ), ranked AS (
         SELECT *,row_number() OVER (PARTITION BY key ORDER BY priority DESC) AS n FROM visible
     )
@@ -156,6 +157,16 @@ fn find(db: &Connection, f: &Filter, recall: bool) -> Result<Value> {
         }
         Ok(item)
     })?.collect::<rusqlite::Result<Vec<_>>>()?;
+    if !recall {
+        for item in &mut items {
+            if item["scope"] == "global" {
+                let key = item["key"].as_str().unwrap();
+                if mesh_memory::conflict(db, key)? {
+                    item["choices"] = mesh_memory::choices(db, key)?;
+                }
+            }
+        }
+    }
     let next = if items.len() > limit {
         items.pop();
         Some(items[limit - 1]["revision"].clone())
