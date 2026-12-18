@@ -2,6 +2,8 @@ import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { ArrowUp, LoaderCircle, Reply, X } from 'lucide-react';
 import { uiText as t } from '../../i18n';
 import { workspaceApi as api, workspaceError } from '../../api/workspace';
+import { offlineDrafts } from '../../api/offline';
+import { offlineOwner } from '../../api/mesh';
 import { newId } from '../../ui/newId';
 import { VoiceInput } from '../session/VoiceInput';
 import { Conversation, Suggestions, type Destination } from './Conversation';
@@ -25,7 +27,7 @@ import {
 type Draft = { text: string; quote?: Quote; retryOf?: number };
 type Submission = { source: Draft; voice: boolean; body?: Record<string, unknown>; error: string };
 function readDraft(): Draft {
-  const value = sessionStorage.getItem(draftKey());
+  const value = (offlineDrafts()??sessionStorage).getItem(draftKey());
   return value ? JSON.parse(value) : { text: '' };
 }
 
@@ -66,8 +68,8 @@ export function useBot(
   const chat = !!mode && (options.layout !== 'stack' || !shown);
   const issue = (err: unknown) => setError(workspaceError(err));
   useEffect(() => {
-    if (draft.text || draft.quote) sessionStorage.setItem(draftKey(), JSON.stringify(draft));
-    else sessionStorage.removeItem(draftKey());
+    if (draft.text || draft.quote) (offlineDrafts()??sessionStorage).setItem(draftKey(), JSON.stringify(draft));
+    else (offlineDrafts()??sessionStorage).removeItem(draftKey());
   }, [draft]);
   useEffect(() => {
     const update = () => setAgent(readAgent());
@@ -158,7 +160,7 @@ export function useBot(
     const entries = new Map(timeline.entries.map((item) => [item.id, item]));
     return timeline.jobs.map((job) => {
       const entry = job.state === 'idle' && job.result && entries.get(job.result);
-      const request = entry && pendingLink(entry, workspace.pending);
+      const request = job.state==='idle' && (workspace.pending.find(p=>job.tasks?.some(task=>task.id===p.id)) || (entry && pendingLink(entry, workspace.pending)));
       return request ? { ...job, request, state: 'waiting' as const } : job;
     });
   }, [timeline.entries, timeline.jobs, workspace.pending]);
@@ -426,7 +428,7 @@ export function BotConversation({
                   }}
                 >
                   <Reply size={14} />
-                  <span>{draft.quote.name}</span>
+                  <span>{draft.quote.name}{offlineOwner(draft.quote.flow) && ' · '+offlineOwner(draft.quote.flow)+' '+t('offline')}</span>
                   <X size={14} />
                 </button>
               )}
@@ -448,7 +450,7 @@ export function BotConversation({
                   title={t('botSend')}
                   className="chat-send"
                   aria-busy={submitting}
-                  disabled={!draft.text.trim()}
+                  disabled={!draft.text.trim() || !!offlineOwner(draft.quote?.flow)}
                   onPointerDown={(e) => {
                     if (document.activeElement === input.current) e.preventDefault();
                   }}

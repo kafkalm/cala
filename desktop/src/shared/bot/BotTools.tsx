@@ -1,5 +1,11 @@
 import { useState, type ReactNode } from 'react';
-import { CalendarClock, ChevronLeft, ChevronRight, MessageCircleQuestion, ShieldQuestion } from 'lucide-react';
+import {
+  CalendarClock,
+  ChevronLeft,
+  ChevronRight,
+  MessageCircleQuestion,
+  ShieldQuestion,
+} from 'lucide-react';
 import { uiText as t } from '../../i18n';
 import {
   type Controls,
@@ -12,9 +18,8 @@ import {
   type Schedule,
   stamp,
   step,
-  title,
 } from './model';
-import { JobStep, StateIcon } from './Jobs';
+import { DeviceLabel, JobStep, StateIcon } from './Jobs';
 import { Deliveries, FileCard, FileDetail } from './Deliveries';
 import { NewSchedule, ScheduleDetail, ScheduleForm, Schedules } from './Schedules';
 import { ActivityEntry, Recent, SearchRecords } from './History';
@@ -23,15 +28,53 @@ import { Choice, CollectionHeader, End, LoadMore, SearchBox, useList } from './l
 import type { PendingTask } from '../spaces/boardModel';
 import { useOverviewRows } from './useOverviewRows';
 
+type ActivityItem = Job | PendingTask;
+
+function activityContext(item: ActivityItem, workspace: Controls['workspace']) {
+  if ('topicId' in item) return item;
+  if (item.request) return item.request;
+  // A Flow can start work on several hosts. Only label a single executor.
+  if (item.tasks && item.tasks.length > 1) return { project: item.projectName, device: undefined };
+  const task = item.tasks?.[0];
+  const { project, device } = workspace.taskContext(task, item.project);
+  return {
+    project: project ?? item.projectName,
+    device: device ?? (!task && item.ownerName ? { name: item.ownerName } : undefined),
+  };
+}
+
+function ActivityLabel({
+  label,
+  project,
+  device,
+}: {
+  label: string;
+  project?: string;
+  device?: PendingTask['device'];
+}) {
+  return (
+    <span className="bot-activity-label">
+      <span className="bot-activity-title">{label}</span>
+      {(project || device?.name) && (
+        <span className="bot-activity-meta">
+          {project && <span className="bot-activity-project">{project}</span>}
+          {project && device?.name && <span aria-hidden="true">·</span>}
+          {device?.name && <DeviceLabel device={device} />}
+        </span>
+      )}
+    </span>
+  );
+}
+
 function JobRow({ job, controls }: { job: Job; controls: Controls }) {
-  const { nav, active } = controls;
-  const label = title(job, active);
+  const { nav, workspace } = controls;
+  const { project, device } = activityContext(job, workspace);
   return (
     <button
       type="button"
       className="bot-line bot-job"
       data-state={job.state}
-      title={label + ' · ' + step(job)}
+      title={[job.title, project, device?.name, step(job)].filter(Boolean).join(' · ')}
       onClick={() =>
         !['running', 'stopping', 'stopped'].includes(job.state) && job.result
           ? nav.jump(job.result)
@@ -39,7 +82,7 @@ function JobRow({ job, controls }: { job: Job; controls: Controls }) {
       }
     >
       <StateIcon job={job} />
-      <span>{label}</span>
+      <ActivityLabel label={job.title} project={project} device={device} />
       <small>
         <JobStep job={job} />
       </small>
@@ -47,7 +90,6 @@ function JobRow({ job, controls }: { job: Job; controls: Controls }) {
     </button>
   );
 }
-type ActivityItem = Job | PendingTask;
 
 function activity({ workspace, active, jobs }: Controls, group?: string): ActivityItem[] {
   if (group)
@@ -63,17 +105,19 @@ function activity({ workspace, active, jobs }: Controls, group?: string): Activi
 
 function ActivityRow({ item, controls }: { item: ActivityItem; controls: Controls }) {
   if (!('topicId' in item)) return <JobRow job={item} controls={controls} />;
+  const label = item.topicTitle || item.title;
+  const detail = [label, item.project, item.device?.name, item.requestTitle || item.title];
   return (
     <button
       className="bot-line bot-job"
       data-state="waiting"
-      title={item.requestTitle || item.title}
-      onClick={() => controls.nav.reveal({ topicId: item.topicId, taskId: item.id, requestId: item.requestId })}
+      title={detail.filter(Boolean).join(' · ')}
+      onClick={() =>
+        controls.nav.reveal({ topicId: item.topicId, taskId: item.id, requestId: item.requestId })
+      }
     >
       {item.kind === 'pendingApproval' ? <ShieldQuestion size={16} /> : <MessageCircleQuestion size={16} />}
-      <span>
-        {item.project} · {item.topicTitle}
-      </span>
+      <ActivityLabel label={label} project={item.project} device={item.device} />
       <small>{t(item.kind)}</small>
       <ChevronRight size={13} />
     </button>
@@ -91,11 +135,12 @@ function Current({ controls }: { controls: Controls }) {
   const items = source.filter((item) => {
     if (state && state !== status(item)) return false;
     if (!term) return true;
+    const { project, device } = activityContext(item, controls.workspace);
     const fields =
       'topicId' in item
-        ? [item.title, item.project, item.topicTitle, item.requestTitle]
-        : [item.title, item.projectName, item.progress?.step];
-    return fields.join(' ').toLocaleLowerCase().includes(term);
+        ? [item.topicTitle, item.requestTitle]
+        : [item.projectName, item.progress?.step, ...(item.tasks ?? []).map((task) => task.name)];
+    return [item.title, project, device?.name, ...fields].join(' ').toLocaleLowerCase().includes(term);
   });
   return (
     <>
@@ -203,7 +248,12 @@ function Pulse({ controls, shortcuts }: Pick<Props, 'controls' | 'shortcuts'>) {
         {!!files.items.length && (
           <div className="bot-tiles">
             {files.items.map((file) => (
-              <FileCard key={file.id} file={file} tile open={() => nav.inspect({ kind: 'file', id: file.id })} />
+              <FileCard
+                key={file.id}
+                file={file}
+                tile
+                open={() => nav.inspect({ kind: 'file', id: file.id })}
+              />
             ))}
           </div>
         )}
@@ -289,7 +339,9 @@ export function BotTools({ controls, shortcuts, pane, filter, setFilter, details
           {detail.kind === 'entry' && <ActivityEntry controls={controls} entry={detail.entry} />}
           {detail.kind === 'file' && <FileDetail id={detail.id} nav={nav} />}
           {detail.kind === 'schedule' && <ScheduleDetail id={detail.id} controls={controls} back={back} />}
-          {detail.kind === 'editor' && <ScheduleForm item={detail.schedule} controls={controls} back={back} />}
+          {detail.kind === 'editor' && (
+            <ScheduleForm item={detail.schedule} controls={controls} back={back} />
+          )}
         </div>
       ))}
     </aside>

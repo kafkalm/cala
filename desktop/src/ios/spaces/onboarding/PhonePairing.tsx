@@ -5,6 +5,7 @@ import {ArrowRight,Check,ChevronRight,Monitor,X} from 'lucide-react';
 import {focusPairingInput,pairDevice} from '../../../api/host';
 import {uiText} from '../../../i18n';
 import {CalaWordmark} from '../../../ui/CalaWordmark';
+import {MeshInfo} from '../../../shared/settings/PairingMode';
 import {PairingCodeCells,pairingError} from '../../../shared/settings/RemoteConnect';
 import {Illustration,Introduction} from './Introduction';
 
@@ -113,6 +114,7 @@ export function PhonePairing({container,connected}:Props){
           if((e.target as Element).closest('button'))e.preventDefault();
         }}>
           <div className="pair-heading">
+            <MeshInfo/>
             <Drawer.Title>{uiText('enterPairingCode')}</Drawer.Title>
             <Drawer.Close aria-label={uiText('dismissProject')}><X size={17}/></Drawer.Close>
           </div>

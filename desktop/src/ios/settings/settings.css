@@ -64,3 +64,8 @@
 .connector-heading[data-read-only] .install-actions {flex:1;min-width:0}
 .connector-heading[data-read-only] .install-actions>small {text-align:end;padding:0}
 .settings-preferences:has(.settings-advanced) .settings-theme{margin-top:0}
+
+.ios-app .remote-connect .mesh-info {width:44px;height:44px}
+.ios-app .pair-mode-summary {min-height:52px}
+.ios-app .pair-modes .mesh-info {margin-inline-end:-6px}
+.ios-app .mesh-help {padding-inline:16px;font-size:clamp(14px,4.25vw,15px)}

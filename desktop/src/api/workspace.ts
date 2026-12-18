@@ -1,3 +1,4 @@
+import { withMesh } from './mesh';
 import { pairedHost, deviceToken } from './host';
 import { uiText } from '../i18n';
 export type WorkspaceApi = <T>(action: string, args?: unknown) => Promise<T>;
@@ -20,7 +21,7 @@ export const needsConnection = !window.calaSpaces;
 export function connectedToCore() {
   return !needsConnection || Boolean(deviceToken());
 }
-export const workspaceApi: WorkspaceApi = window.calaSpaces ?? pairedHost;
+export const workspaceApi: WorkspaceApi = withMesh(window.calaSpaces ?? pairedHost);
 if (needsConnection) window.calaSpaces = workspaceApi;
 
 // Keep Core's error detail, but hide IPC and fetch diagnostics from inline alerts.

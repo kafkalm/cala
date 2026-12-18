@@ -29,6 +29,7 @@ type Surface = {
   dataModel: { question?: SessionRequestData; submit?: string };
 };
 export type Entry = {
+  owner?: string;
   id: string;
   seq: number;
   at: number;

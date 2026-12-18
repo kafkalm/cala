@@ -23,7 +23,7 @@ export function useList<T extends Row>(route: string, filter: Filter, revision =
   const busy = useRef(false);
   const dirty = useRef(false);
   const fetch = useCallback(
-    async (before?: number) => {
+    async (before?: number | string) => {
       const n = ++ticket.current;
       busy.current = true;
       setError('');
@@ -33,6 +33,7 @@ export function useList<T extends Row>(route: string, filter: Filter, revision =
         // has already loaded. Use each endpoint's own cursor, including offsets.
         while (!before && n === ticket.current && data.next && data.items.length < size.current) {
           const tail = await api<Page<T>>(route, { ...filter, before: data.next });
+          if(tail.next===data.next) break;
           data.items.push(...tail.items);
           data.next = tail.next;
         }
@@ -93,7 +94,7 @@ export function useList<T extends Row>(route: string, filter: Filter, revision =
   };
 }
 
-export function LoadMore({ next, more }: { next: number; more: () => void }) {
+export function LoadMore({ next, more }: { next: number|string; more: () => void }) {
   const end = useRef<HTMLButtonElement>(null);
   const load = useRef(more);
   load.current = more;

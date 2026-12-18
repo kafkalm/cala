@@ -4,6 +4,7 @@ import {readCommander,type Commander} from '../../api/projectExecution';
 import {workspaceError} from '../../api/workspace';
 import {workspaceRef} from '../../api/workspaceSnapshot';
 import {scopedKey,offlineDrafts} from '../../api/offline';
+import {meshTarget,entryName} from '../../api/mesh';
 import {canManageDevices} from '../../api/host';
 import {newId} from '../../ui/newId';
 import {ComposerInput} from '../session/ComposerInput';
@@ -36,7 +37,7 @@ function restoreFiles(key:string):DraftAttachment[]{
 }
 export function TopicCreateDialog({foldExecution,multiline,appearance,api,projects,initialProject,initialHost='',initialPrompt='',source,destination,paused=false,configure,close,created}:{foldExecution?:boolean;multiline?:boolean;paused?:boolean;configure?:(host:string,project:string)=>void;source?:RaceSource;destination?:{id:string;title:string;start:(task:SessionTask)=>void};appearance:Appearance;api:WorkspaceApi;projects:TopicProject[];initialProject:string;initialHost?:string;initialPrompt?:string;close:()=>void;created:(result:CreatedTopic,hostId:string)=>void}){
 
-  const draftKey=scopedKey(destination?'sessionDraft.'+initialHost+'.'+destination.id:'topicDraft.'+(source?.id||initialProject));
+  const draftKey=scopedKey(destination?'sessionDraft.'+initialHost+'.'+destination.id:'topicDraft.'+initialHost+'.'+(source?.id||initialProject));
   const [hostId,setHostId]=useState(initialHost),[project,setProject]=useState(initialProject),[prompt,updatePrompt]=useState(()=>initialPrompt||offlineDrafts()?.getItem(draftKey)||'');
   function setPrompt(text:string){updatePrompt(text);offlineDrafts()?.setItem(draftKey,text)}
   const [agent,setAgent]=useState<AgentSelection>({agent:'codex'}),[commander,setCommander]=useState<Commander|null>();
@@ -63,7 +64,7 @@ export function TopicCreateDialog({foldExecution,multiline,appearance,api,projec
   const available:TopicProject[]=[];
   for(const item of projects){
     const ref=workspaceRef(item.id);
-    if(ref.hostId)hosts.set(ref.hostId,item.deviceName||ref.hostId);
+    if(ref.hostId&&(canManageDevices()||meshTarget(ref.hostId)))hosts.set(ref.hostId,item.deviceName||ref.hostId);
     if(ref.hostId===hostId)available.push({...item,id:ref.id});
   }
   const selected=available.find(item=>item.id===project);
@@ -140,7 +141,7 @@ export function TopicCreateDialog({foldExecution,multiline,appearance,api,projec
         {destination?<div className="task-destination" title={selected?.name+' / '+destination.title}>
           <FolderOpen size={15} aria-hidden="true"/>
           <span>{selected?.name}</span><span aria-hidden="true">/</span><span>{destination.title}</span>
-        </div>:source?<div className="race-source">{source.title}{source.commander&&source.lead&&<span>{appearance.t('commanderRole')} <AgentIcon agent={source.lead.agent} size={16}/>{agentNames[source.lead.agent]}</span>}</div>:<div className="topic-destination">{canManageDevices()&&<ChoicePicker label={uiText('device')} value={hostId} onChange={switchHost} disabled={busy} items={[{value:'',label:uiText('thisMac'),icon:<Laptop size={19}/>},...Array.from(hosts,([value,label])=>({value,label,icon:<Monitor size={19}/>}))]}/>}<ChoicePicker label={uiText('project')} value={project} onChange={setProject} disabled={busy||!available.length} items={available.map(p=>({value:p.id,label:p.name,icon:<FolderOpen size={19}/>}))}/></div>}
+        </div>:source?<div className="race-source">{source.title}{source.commander&&source.lead&&<span>{appearance.t('commanderRole')} <AgentIcon agent={source.lead.agent} size={16}/>{agentNames[source.lead.agent]}</span>}</div>:<div className="topic-destination">{(canManageDevices()||hosts.size>0)&&<ChoicePicker label={uiText('device')} value={hostId} onChange={switchHost} disabled={busy} items={[{value:'',label:canManageDevices()?uiText('thisMac'):entryName()||uiText('device'),icon:<Laptop size={19}/>},...Array.from(hosts,([value,label])=>({value,label,icon:<Monitor size={19}/>}))]}/>}<ChoicePicker label={uiText('project')} value={project} onChange={setProject} disabled={busy||!available.length} items={available.map(p=>({value:p.id,label:p.name,icon:<FolderOpen size={19}/>}))}/></div>}
       <CreationAttachments files={files} onChange={selectFiles} onError={setError} disabled={busy}>
         {pasteImages=><ComposerInput multiline={multiline} composer={composer} api={api} agent={recipient.agent}
           project={{id:selected?.id??'',hostId,providerId:recipient.provider_id}}

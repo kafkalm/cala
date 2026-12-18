@@ -163,6 +163,9 @@
 .pair-heading {position:relative;display:grid;place-items:center;min-height:52px;text-align:center;padding-inline:32px}
 .pair-heading h2 {font-size:1.3125rem;line-height:1.25;font-weight:600;text-wrap:balance}
 .pair-heading button {position:absolute;right:-8px;top:50%;transform:translateY(-50%);display:grid;place-items:center;width:44px;height:44px}
+.pair-heading button.mesh-info {left:-8px;right:auto;color:var(--intro-mark);background:none}
+.pair-heading .mesh-info[aria-expanded=true]::before {opacity:.12}
+.pair-heading .mesh-info svg {width:19px;height:19px}
 .pair-heading button::before,.pair-heading button svg {grid-area:1 / 1}
 .pair-heading button::before {content:'';width:29px;height:29px;border-radius:100%;background:var(--intro-ink);opacity:.085}
 .pair-heading button:active::before {opacity:.17}

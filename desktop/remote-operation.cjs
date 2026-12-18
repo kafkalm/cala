@@ -30,7 +30,7 @@ async function remoteOperation(api, {target, method, payload, key, hostId, file 
 
   let receipt;
   try {
-    receipt = await api('/v1/hosts/' + encodeURIComponent(hostId) + '/operations/' + id);
+    receipt = await api((target.startsWith('/v1/workspace/v2/') ? '/v1/workspace/v2/hosts/' : '/v1/hosts/') + encodeURIComponent(hostId) + '/operations/' + id);
   } catch (error) {
     if (error.status && error.status !== 404 && error.status < 500) throw error;
   }

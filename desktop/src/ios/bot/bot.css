@@ -452,6 +452,24 @@
   font-weight: 520;
   margin-left: 2px;
 }
+.ios-bot-panel .bot-tool-scroll .bot-job {
+  gap: 11px;
+  height: max(72px, 4.5rem);
+}
+.ios-bot-panel .bot-job[data-state='waiting'] > small {
+  padding: 4px 10px;
+  font-size: 13px;
+  line-height: 18px;
+}
+.ios-bot-panel .bot-job > .bot-activity-label {
+  margin-left: 0;
+  font-size: 16px;
+  line-height: 21px;
+}
+.ios-bot-panel .bot-activity-meta {
+  font-size: 13px;
+  line-height: 17px;
+}
 .ios-bot-panel .bot-line[data-state='running'] small {
   color: var(--text-secondary);
 }
@@ -530,3 +548,5 @@
     padding-top: 0;
   }
 }
+
+.ios-app .bot-linked-task{min-height:44px;border-radius:22px}

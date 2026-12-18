@@ -69,13 +69,13 @@ export function indexBoard(snapshot?: Snapshot) {
     else tasksByTopic.set(task.topic_id, [task]);
   }
   const topicsById = new Map<string, Snapshot['topics'][number]>();
-  const deviceNames = new Map<string, string | undefined>();
+  const projectDevices = new Map<string, ExecutionDevice>();
   const projectsById = new Map(projects.map((item) => [item.id, item]));
   const cards: BoardCard[] = [];
   const counts = new Map<string, { total: number; working: number; attention: number }>();
   for (const item of topics) {
     topicsById.set(item.id, item);
-    if (!deviceNames.has(item.project_id)) deviceNames.set(item.project_id, item.device?.name);
+    if (item.device && !projectDevices.has(item.project_id)) projectDevices.set(item.project_id, item.device);
     if (item.status === 'archived') continue;
     const project = item.project_id;
     const count = counts.get(project) ?? { total: 0, working: 0, attention: 0 };
@@ -101,7 +101,7 @@ export function indexBoard(snapshot?: Snapshot) {
   return {
     projects,
     topics,
-    deviceNames,
+    projectDevices,
     tasksByTopic,
     topicsById,
     projectsById,

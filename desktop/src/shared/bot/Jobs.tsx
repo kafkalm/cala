@@ -16,6 +16,28 @@ import {
 import { uiText as t } from '../../i18n';
 import { workspaceApi as api } from '../../api/workspace';
 import { type Controls, type Job, step, stepParts, title } from './model';
+import type { ExecutionDevice } from '../topics/TopicExecutionCard';
+import { DeviceIcon } from '../settings/DeviceIcon';
+
+export function DeviceLabel({ device }: { device: ExecutionDevice }) {
+  return (
+    <span className="bot-task-device">
+      <DeviceIcon kind={device.kind} size={14} />
+      <span>{device.name}</span>
+    </span>
+  );
+}
+
+function TaskLabel({ device, label }: { device?: ExecutionDevice; label: string }) {
+  if (!device?.name) return <span>{label}</span>;
+  return (
+    <span className="bot-task-label">
+      <DeviceLabel device={device} />
+      <span aria-hidden="true">·</span>
+      <span>{label}</span>
+    </span>
+  );
+}
 
 export function JobStep({ job }: { job: Job }) {
   const [label, count] = stepParts(job);
@@ -100,7 +122,7 @@ function Work({
   }
   return (
     <div className="bot-work" data-job={job.id} data-state={job.state}>
-      <button
+      {(!job.tasks?.length || (job.state!=='idle' && !job.request)) && <button
         type="button"
         className="bot-chip"
         aria-expanded={running ? show : undefined}
@@ -122,7 +144,25 @@ function Work({
             <ChevronRight size={14} />
           )
         ) : null}
-      </button>
+      </button>}
+      {job.tasks?.map((task) => {
+        const pending = controls.workspace.pending.find((p) => p.id === task.id);
+        const { device } = controls.workspace.taskContext(task);
+        return (
+          <button
+            key={task.id}
+            type="button"
+            className="bot-linked-task"
+            title={[device?.name, task.title].filter(Boolean).join(' · ')}
+            data-pending={!!pending}
+            onClick={() => nav.reveal({ taskId: task.id, requestId: pending?.requestId })}
+          >
+            <TaskLabel device={device} label={task.title} />
+            <b>{pending?.kind === 'pendingApproval' ? t('botApprove') : t('openSession')}</b>
+            <ChevronRight size={14} />
+          </button>
+        );
+      })}
       {(running || job.state === 'stopping') && (
         <div className="bot-expand" data-open={show} inert={!show} aria-hidden={!show}>
           <div>
