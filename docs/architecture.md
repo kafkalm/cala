@@ -23,7 +23,9 @@ Official apps / messaging channels (planned)
 - `api/` handles HTTP. `commands.rs` submits work to resident sessions. `main.rs` and `config.rs` assemble the server.
 - `runtime/session.rs` drives a session actor and its execution deadline. `agents/` translates CLI protocols, validates approvals and manages stdio transport.
 
-The Task's logical Session ID, provider thread ID, active turn ID and approval request IDs are separate. The Session actor retains one CLI process between turns. Different Tasks in isolated directories can run concurrently. No shared cross-task process is required in this first implementation.
+The Task's logical Session ID, provider thread ID, active turn ID and approval request IDs are separate. Each ordinary Session owns its CLI exclusively, even when several Tasks share one worktree. A quiet, resumable Session can release the CLI and keep its command queue. The next turn restores its native thread. Only Cala Bot can lend a compatible idle process to another flow.
+
+[`processes.rs`](../crates/cala-core/src/processes.rs) registers executor-local Agent, side chat and terminal roots for their lifetimes. The desktop monitor and idle checks share a process table. Only a fresh scan can authorize retirement. See [process ownership, safeguards and benchmarks](session-processes.md).
 
 ## Protocol
 
