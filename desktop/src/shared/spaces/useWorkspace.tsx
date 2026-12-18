@@ -48,6 +48,7 @@ type Navigation = {
   route: ReturnType<typeof useWorkspaceRoute>;
   scroll: Parameters<typeof useWorkspaceScroll>[1];
   projectTrigger: string;
+  onNavigate?: () => void;
   currentProject?: (projects: ReturnType<typeof indexBoard>['projectSummaries']) => string | undefined;
   reconcileProjects?: (projects: Snapshot['projects']) => void;
   enterProject?: (id: string) => void;
@@ -65,7 +66,11 @@ export function useWorkspace(
   const workspace = useRef<HTMLDivElement>(null);
   const { scope, setScope, topic, setTopic, activeTask, setActiveTask } = nav.route;
   const { reveal: alongside } = nav;
-  const [view, setView] = useState('KANBAN');
+  const [view, setCurrentView] = useState('KANBAN');
+  function setView(next: React.SetStateAction<string>) {
+    nav.onNavigate?.();
+    setCurrentView(next);
+  }
   const { t } = appearance;
   const [settingsProject, setSettingsProject] = useState('');
   const [goTo, setGoTo] = useState(false);

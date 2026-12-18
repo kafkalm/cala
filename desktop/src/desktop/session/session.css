@@ -47,3 +47,48 @@
   width:clamp(100%,100cqi - 60px,1024px);
   margin-inline-start:min(0px,max(50% - 50cqi + 30px,50% - 512px));
 }
+
+.process-toggle[data-popup-open] {background:var(--selected);color:var(--status-cyan)}
+.process-popup {
+  --surface:color-mix(in srgb,var(--card) 92%,var(--canvas));
+  width:min(532px,calc(100vw - 24px));padding:0 16px 10px;background:var(--surface);
+  color:var(--text-main);border:1px solid var(--seam);border-radius:16px;
+  backdrop-filter:blur(24px);display:flex;flex-direction:column;isolation:isolate;
+}
+.process-arrow {width:12px;height:12px;pointer-events:none;rotate:45deg;background:var(--surface)}
+.process-arrow[data-side=bottom] {top:-6px;border-left:1px solid var(--seam);border-top:1px solid var(--seam)}
+.process-arrow[data-side=top] {bottom:-6px;border-bottom:1px solid var(--seam);border-right:1px solid var(--seam)}
+.process-heading {display:flex;align-items:center;justify-content:space-between;gap:8px;padding:15px 2px 13px;border-bottom:1px solid var(--qt-hairline)}
+.process-heading h2 {font:600 var(--type-section)/var(--leading-section) var(--qt-font-sans)}
+.process-heading span,.process-notice {font-size:var(--type-control);color:var(--text-secondary)}
+.process-heading span {white-space:nowrap}
+.process-notice {display:grid;place-items:center;min-height:84px;padding:10px 0;overflow-wrap:anywhere}
+.process-notice[role=alert] {color:var(--text-danger)}
+.process-table {display:flex;min-height:0;flex-direction:column}
+.process-scroll {max-height:min(360px,50vh);min-height:0;overflow:auto;overscroll-behavior:contain;scrollbar-width:thin}
+.process-grid {display:grid;grid-template-columns:minmax(0,1fr) 60px 68px 78px 34px;align-items:center;text-align:right;padding:0 4px}
+.process-columns {height:31px;flex:none;color:var(--text-secondary);font-size:var(--type-control);font-weight:500;border-bottom:1px solid var(--qt-hairline)}
+.process-columns span:first-child {text-align:left}
+.process-row {position:absolute;inset:0 0 auto;height:36px;font-size:var(--type-body);font-variant-numeric:tabular-nums}
+.process-row+.process-row {border-top:1px solid color-mix(in srgb,var(--seam) 55%,transparent)}
+.process-name {display:flex;align-items:center;position:relative;min-width:0;text-align:left}
+.process-name i {position:absolute;top:0;margin-left:-9px;width:16px;height:15px;border-left:1px solid var(--seam);border-bottom:1px solid var(--seam);border-bottom-left-radius:3px}
+.process-name > :is(button,span) {display:flex;align-items:center;gap:6px;min-width:0;height:30px;padding:0 4px 0 0;border-radius:6px;color:inherit}
+.process-name span {padding-left:20px}
+.process-name i+span {padding-left:13px}
+.process-name button:hover {background:var(--selected)}
+.process-name svg {flex:none;color:var(--text-secondary)}
+.process-name bdi {white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.process-ports {display:flex;flex:none;max-width:55%;overflow:auto;scrollbar-width:none;gap:4px;margin-left:4px}
+.process-ports button {border-radius:6px;padding:3px 6px;font:500 var(--type-control)/1.3 var(--qt-font-sans);color:var(--status-cyan);background:color-mix(in srgb,currentColor 9%,transparent)}
+.process-ports button:disabled {color:var(--text-secondary)}
+.process-row[data-selected] {background:var(--selected);border-radius:6px}
+.process-stop {display:inline-grid;place-items:center;vertical-align:middle;width:26px;height:26px;color:var(--text-secondary);border-radius:7px}
+.process-stop:disabled {opacity:.35}
+.process-actions {display:flex;align-items:center;gap:6px;flex:none;min-height:44px;padding:9px 2px 0;border-top:1px solid var(--qt-hairline);font-size:var(--type-control)}
+.process-actions bdi {white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-weight:500}
+.process-actions span {margin-right:auto;color:var(--text-secondary);overflow-wrap:anywhere}
+.process-actions button {flex:none;min-height:30px;padding:4px 8px;border-radius:7px}
+.process-actions button:hover {background:var(--selected)}
+.process-actions[role=alert] span,.process-actions .process-danger {color:var(--text-danger)}
+.process-stop:enabled:hover,.process-actions .process-danger:hover {color:var(--text-danger);background:color-mix(in srgb,currentColor 10%,transparent)}

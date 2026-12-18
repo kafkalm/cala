@@ -179,8 +179,8 @@ export function useBot(
     go({ id: '' });
   }
   async function send(source: Draft, voice = false) {
-    const text = source.text.trim();
-    if (!text || inFlight.current.has(source)) return;
+    const text = source.text;
+    if (!text.trim() || inFlight.current.has(source)) return;
     inFlight.current.add(source);
     const previous = failed.find((item) => item.source === source);
     let body = previous?.body;

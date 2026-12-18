@@ -29,6 +29,10 @@ export function DesktopWorkspace(props: WorkspaceProps) {
   const { t } = appearance;
   const route = useWorkspaceRoute();
   const [bot, setBot] = useState<BotMode>();
+  // A sidebar click can select the same page that's already behind the Bot.
+  function showWorkspace() {
+    setBot((mode) => (mode === 'full' ? undefined : mode));
+  }
   const [voice, setVoice] = useState(0);
   const [toolsTask, setToolsTask] = useState('');
   const [creatingSpace, setCreatingSpace] = useState(false);
@@ -73,6 +77,7 @@ export function DesktopWorkspace(props: WorkspaceProps) {
     canConfigureProject: true,
     projectTrigger: '#project-scopes .project-row:is([aria-current=page],[data-current])',
     clientSettings: { bot_dictation: dictation },
+    onNavigate: showWorkspace,
     reveal: () => setBot('side'),
   });
   const { counts, cards, projects, projectsById } = index;
@@ -88,10 +93,7 @@ export function DesktopWorkspace(props: WorkspaceProps) {
     window.addEventListener('cala-connect-current', connect);
     return () => window.removeEventListener('cala-connect-current', connect);
   }, [space.feishu_account]);
-  // Keep the left navigation live when the steward fills the work area.
-  useLayoutEffect(() => {
-    if (bot === 'full') setBot(undefined);
-  }, [view, scope, activeTask]);
+  useLayoutEffect(showWorkspace, [scope, activeTask]);
   useEffect(() => {
     function speak() {
       if (creatingSpace || editor || document.querySelector('[aria-modal=true],[role=dialog]')) return;
