@@ -8,11 +8,7 @@ import { DeviceInvite } from '../../shared/settings/DeviceInvite';
 function GeneralActions({ setView, api }: Pick<SettingsProps, 'setView' | 'api'>) {
   const [inviting, setInviting] = useState(false);
   return (
-    <details className="mobile-disclosure settings-advanced">
-      <summary>
-        {uiText('advanced')}
-        <ChevronRight size={16} />
-      </summary>
+    <>
       <button className="settings-project-item" aria-haspopup="dialog" onClick={() => setInviting(true)}>
         <Monitor size={18} />
         <span>{uiText('inviteNewDevice')}</span>
@@ -34,11 +30,12 @@ function GeneralActions({ setView, api }: Pick<SettingsProps, 'setView' | 'api'>
         <ChevronRight size={16} />
       </button>
       {inviting && <DeviceInvite api={api} close={() => setInviting(false)} />}
-    </details>
+    </>
   );
 }
 
 export function WorkspaceSettings(props: SettingsProps) {
+  const [advanced, setAdvanced] = useState(false);
   const current = settingsPage(props.view);
   const back =
     current === 'VOICE_SETTINGS' && props.voiceBack
@@ -71,7 +68,19 @@ export function WorkspaceSettings(props: SettingsProps) {
             </span>
           </div>
         )}
-        advancedActions={<GeneralActions setView={props.setView} api={props.api} />}
+        advancedActions={
+          <details
+            className="mobile-disclosure settings-advanced"
+            open={advanced}
+            onToggle={(event) => setAdvanced(event.currentTarget.open)}
+          >
+            <summary>
+              {uiText('advanced')}
+              <ChevronRight size={16} />
+            </summary>
+            <GeneralActions setView={props.setView} api={props.api} />
+          </details>
+        }
       />
     </section>
   );

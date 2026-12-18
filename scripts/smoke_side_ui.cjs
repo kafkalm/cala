@@ -45,6 +45,12 @@ async function openWorkspace(page, theme) {
   if (page === desktop) {
     await page.getByText('灵感', {exact:true}).first().click();
   } else {
+    // iOS restores the last open session when reloading to change theme.
+    const back = page.locator('.mobile-session-heading .session-back').first();
+    if (await back.isVisible()) {
+      await back.tap();
+      await back.waitFor({state:'hidden'});
+    }
     if (!await page.locator('.cala-mobile-create').count()) {
       await page.getByText('项目', {exact:true}).last().click();
       await page.locator('.mobile-project').first().click();
