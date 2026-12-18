@@ -2,7 +2,7 @@ import type {WorkspaceApi} from '../../api/workspace';
 import {uiText} from '../../i18n';
 import React,{useEffect,useRef,useState} from 'react';
 
-import {DeviceIllustration,deviceModel,type DeviceInfo} from './DeviceIsland';
+import {FiberDots,DeviceIllustration,deviceModel,type DeviceInfo} from './DeviceIsland';
 export type MapPeer={host_id:string;device_id?:string;name:string;state:string;outgoing:boolean;grants:string[]};
 function permissionLabel(peer:MapPeer){
  if(peer.outgoing && peer.grants.length)return uiText('mutualControl');
@@ -10,14 +10,6 @@ function permissionLabel(peer:MapPeer){
  return uiText('canControlThisComputer');
 }
 type Point={x:number;y:number};
-// Tail to head, in SVG pixels at the map's actual display size.
-const fiberDots = [
- {x:-20.5,r:.85,color:'#4071da',opacity:.58},
- {x:-15.5,r:1.1,color:'#438fe1',opacity:.72},
- {x:-10.5,r:1.4,color:'#36add0',opacity:.85},
- {x:-5.5,r:1.75,color:'#1fb5be',opacity:.95},
- {x:0,r:2.15,color:'#11a9ae',opacity:1},
-];
 function DeviceRoute({origin,peer,compact}:{origin:Point;peer:Point&MapPeer;compact:boolean}){
  const side=peer.x<origin.x?-1:1;
  const start={x:origin.x+(compact?side:1)*36,y:origin.y};
@@ -37,7 +29,7 @@ function DeviceRoute({origin,peer,compact}:{origin:Point;peer:Point&MapPeer;comp
   };
   return <g className="route-pulse" data-direction={incoming?'incoming':'outgoing'} style={style}>
    <g transform={incoming?'scale(-1 1)':undefined}>
-    {fiberDots.map(dot=><circle key={dot.x} cx={dot.x} r={dot.r} fill={dot.color} opacity={dot.opacity}/>)}
+    <FiberDots/>
    </g>
   </g>;
  }

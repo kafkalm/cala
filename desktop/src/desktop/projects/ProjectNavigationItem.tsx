@@ -5,7 +5,7 @@ import {Folder, Lightbulb, MoreHorizontal, Plus} from 'lucide-react';
 import type {Project} from '../../shared/projects/project';
 
 type Props = {
-  project: Pick<Project, 'id' | 'name'>;
+  project: Pick<Project, 'id' | 'name'> & {hostId?:string;deviceName?:string};
   icon: string;
   count: number;
   attention?: string;
@@ -18,18 +18,19 @@ type Props = {
 };
 
 export function ProjectNavigationItem({project, icon, count, attention, iconRail, selected, actions, create, menuOpen, openMenu}: Props) {
+  const name = project.hostId && project.deviceName ? project.name+' · '+project.deviceName : project.name;
   const symbol = project.id === 'INSPIRATION' && icon === '💡'
     ? <Lightbulb size={16}/>
     : icon === '📁' ? <Folder size={16}/> : icon;
   const row = <button type="button" className="project-row" data-project-nav={project.id} {...actions}
-    title={project.name} aria-label={iconRail ? project.name : undefined} aria-current={selected ? 'page' : undefined}>
+    title={name} aria-label={iconRail ? name : undefined} aria-current={selected ? 'page' : undefined}>
     <span className="project-symbol" aria-hidden="true">{symbol}</span>
-    {!iconRail && <span className="project-name">{project.name}</span>}
+    {!iconRail && <span className="project-name">{name}</span>}
     {attention && <span className="project-attention" title={attention} role="img" aria-label={attention}/>}
     {!iconRail && <span className="project-count">{count}</span>}
   </button>;
   if(iconRail)return row;
-  const label=uiText('newTopic')+' · '+project.name;
+  const label=uiText('newTopic')+' · '+name;
   return <div className="project-entry">
     {row}
     <div className="project-entry-actions">

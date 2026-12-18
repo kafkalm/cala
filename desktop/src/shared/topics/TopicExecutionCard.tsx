@@ -1,5 +1,6 @@
 import type {WorkspaceApi} from '../../api/workspace';
 import type {Snapshot} from '../spaces/boardModel';
+import type {DeviceInfo} from '../settings/DeviceIsland';
 import {agentDescription,CardExtensions,TaskMetadata} from './CardExtensions';
 import {defaultExtensions} from './cardExtensionModel';
 import {duration} from '../../i18n/format';
@@ -22,7 +23,7 @@ export type ExecutionMetrics={
   timing?:{finished_at?:number|null;elapsed_ms?:number|null;running_ms?:number|null;waiting_ms?:number|null;waiting_since?:number|null};
   usage?:{input_tokens?:number|null;output_tokens?:number|null;cached_input_tokens?:number|null;total_tokens?:number|null;complete?:boolean};
 };
-export type ExecutionDevice={name:string;state?:string;stale?:boolean;device_type?:string};
+export type ExecutionDevice={name:string;state?:string;stale?:boolean;device_type?:string;kind?:DeviceInfo['kind']|null};
 export type ExecutionTask=SessionTask&ExecutionMetrics&{worktree?:string|null;raceChild?:boolean;attention?:{title:string;kind?:string;request_id?:string;since?:number}|null};
 function SessionList({nodes,branches,render}:{nodes:SessionNode[];branches:Map<string,SessionNode[]>;render:(node:SessionNode)=>React.ReactNode}){
   const [held,hold]=useState<string[]>();

@@ -469,7 +469,7 @@ export function useWorkspace(
       : projectId;
   const botProject =
     editor === 'topic'
-      ? createProject
+      ? (createProject ? workspaceKey(executionHost,createProject) : undefined)
       : ['RADAR', 'PROJECT_SETTINGS', 'PROJECT_AGENT', 'PROJECT_RADAR'].includes(view)
         ? settingsProject
         : selectedTask
@@ -656,7 +656,7 @@ export function useWorkspace(
     api: host,
     space: space.id,
     initialScope: currentProject || 'ALL',
-    projects: projects.map((p) => ({ ...p, deviceName: p.deviceName || index.deviceNames.get(p.id) })),
+    projects: projects.map((p) => ({ ...p, deviceName: p.deviceName || index.projectDevices.get(p.id)?.name })),
     back: () => backToBoard(statisticsFocus.current),
   };
   const session =
@@ -852,8 +852,17 @@ export function useWorkspace(
   const botProps = {
     space: space.id,
     pending,
+    taskContext(task?: { id: string; name?: string }, projectId?: string) {
+      const session = task && index.tasksById.get(task.id);
+      const topic = session && topicsById.get(session.topic_id);
+      const id = task ? topic?.project_id : projectId;
+      const project = id ? projectsById.get(id) : undefined;
+      const name = task?.name || project?.deviceName;
+      const device = topic?.device ?? (id ? index.projectDevices.get(id) : undefined);
+      return { project: project?.name, device: device ?? (name ? { name } : undefined) };
+    },
     chatFontSize: appearance.chatFontSize,
-    projects: projects.filter((p) => !workspaceRef(p.id).hostId),
+    projects: projects.map(p=>({...p,name:p.deviceName && workspaceRef(p.id).hostId?p.name+' · '+p.deviceName:p.name})),
     client,
     project: botProject ? workspaceRef(botProject).id : undefined,
     host: botProject ? workspaceRef(botProject).hostId : undefined,
@@ -897,8 +906,10 @@ export function useWorkspace(
     filteredCards,
     clearWorkspaceScroll,
     newTopic: (id: string) => {
-      setExecutionHost(workspaceRef(id).hostId);
+      const selected=workspaceRef(id);
+      setExecutionHost(selected.hostId);
       edit('topic');
+      setCreateProject(selected.id);
     },
     projectSettings: (id: string) => {
       setSettingsProject(id === 'INSPIRATION' ? space.inspiration_id : id);

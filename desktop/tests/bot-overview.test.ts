@@ -15,7 +15,7 @@ test('overview allocates the measured space left after headings and three file p
 });
 
 test('whenever both sections fit, the overview uses every available whole row without overflowing', () => {
-  for (const [job, plan] of [[44, 39], [48, 44], [47.5, 41.25]]) {
+  for (const [job, plan] of [[64, 39], [72, 48], [47.5, 41.25]]) {
     for (let h = job + plan; h < 1400; h++) {
       const { activity, schedules } = fitRows(h, 1000, 1000, job, plan);
       const free = h - activity * job - schedules * plan;

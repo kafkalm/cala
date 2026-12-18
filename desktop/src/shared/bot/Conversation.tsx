@@ -262,6 +262,7 @@ export function Conversation({ empty, timeline, controls, visible, destination, 
           j.state === 'waiting' || j.state === 'error' || j.state === 'interrupted' ? [j, ...items] : items,
         );
       else if (
+        j.tasks?.length ||
         j.request ||
         j.progress ||
         j.state === 'running' ||
@@ -447,7 +448,7 @@ export function Conversation({ empty, timeline, controls, visible, destination, 
   const summary =
     active.length > 0 && offscreen && (!nav.pane || (nav.pane !== 'pulse' && nav.pane !== 'jobs'));
   const unread =
-    seen > 0 ? entries.filter((e) => e.seq > seen && !['user', 'client'].includes(e.kind)).length : 0;
+    seen > 0 ? entries.filter((e) => e.at > seen && !['user', 'client'].includes(e.kind)).length : 0;
   const last = active[0];
   return (
     <>

@@ -425,3 +425,5 @@ button.mobile-card:active {transform:scale(.988)}
 }
 .topic-execution>.mobile-disclosure{flex:none}
 .token-day-detail:has(>details) .token-day-line{margin-bottom:0}
+
+.mobile-project strong small {display:block;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;color:var(--text-secondary);font-size:13px;font-weight:400;margin-top:2px}

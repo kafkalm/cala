@@ -133,10 +133,10 @@ async function requestValue(path: string, method = 'GET', payload?: unknown, key
   return response.status === 204 ? {} : response.json();
 }
 export const pairedHost: WorkspaceApi = async <T>(op: string, args?: unknown) => {
-  const { hostId = '', idempotencyKey, ...body } = (args ?? {}) as Args;
+  const { hostId = '', idempotencyKey, meshRoute: _meshRoute, ...body } = (args ?? {}) as Args;
   if (!Object.hasOwn(routes, op)) throw Error(uiText('unsupportedOperation', { name: op }));
   const [path, method = 'GET', payload] = routes[op](body);
-  const target = hostId && op !== 'closePortPreview' ? '/v1/hosts/' + segment(hostId) + path.slice(3) : path;
+  const target = hostId && op !== 'closePortPreview' ? '/v1/workspace/v2/hosts/' + segment(hostId) + path.slice(3) : path;
   if (op === 'terminalTicket' || op === 'portPreview' || op === 'closePortPreview')
     return requestValue(target, method, payload) as Promise<T>;
   return remoteOperation(requestValue, {

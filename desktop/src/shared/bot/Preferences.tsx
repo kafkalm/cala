@@ -42,17 +42,20 @@ type Memory = {
   kind: string;
   value: string;
   flow?: string;
+  choices?: [string, string][];
+  source?: string;
 };
 function MemoryItem({ m, owner, nav }: { m: Memory; owner: string; nav: Navigation }) {
   const [draft, set] = useState(m.value);
   const [action, act] = useState<'edit' | 'delete'>();
   const [busy, wait] = useState(false);
-  async function update() {
+  async function update(selected?: [string,string]) {
     wait(true);
     try {
       const { revision, scope, owner, key, kind } = m;
-      if (action === 'delete') await api('botForget', { revision });
-      else await api('botRemember', { expected: revision, scope, owner, key, kind, value: draft.trim() });
+      if (action === 'delete') await api('botForget', { revision, source:m.source });
+      else await api('botRemember', { expected: revision, scope, owner, key, source:m.source,
+        kind:selected?.[0] ?? kind, value:selected?.[1] ?? draft.trim() });
       act(undefined);
       nav.refresh();
     } catch (e) {
@@ -69,6 +72,13 @@ function MemoryItem({ m, owner, nav }: { m: Memory; owner: string; nav: Navigati
       </div>
       {action === 'edit' ? (
         <textarea aria-label={m.key} value={draft} maxLength={600} rows={4} onChange={(e) => set(e.target.value)} />
+      ) : m.choices ? (
+        <div className="bot-links">
+          {m.choices.map(choice=><button key={JSON.stringify(choice)} disabled={busy}
+            className="bot-secondary" onClick={()=>void update(choice)}>
+            <Check size={14}/>{choice[1]}
+          </button>)}
+        </div>
       ) : (
         <p className="bot-prose">{m.value}</p>
       )}
@@ -86,7 +96,7 @@ function MemoryItem({ m, owner, nav }: { m: Memory; owner: string; nav: Navigati
           <button
             className={'bot-secondary' + (action === 'delete' ? ' bot-remove' : '')}
             disabled={busy || !draft.trim()}
-            onClick={update}
+            onClick={()=>void update()}
           >
             {busy ? <LoaderCircle size={14} className="spin" /> : <Check size={14} />}
             {action === 'delete' ? t('botForget') : t('save')}

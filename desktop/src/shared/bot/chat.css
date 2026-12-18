@@ -139,3 +139,16 @@
  .bot-jumps button{animation:bot-enter .18s var(--qt-ease)}
  .bot-chip{transition:color .2s,background-color .2s,border-color .2s}
 }
+.bot-linked-task+.bot-linked-task,.bot-chip+.bot-linked-task{margin-top:6px}
+.bot-linked-task{display:flex;align-items:center;gap:8px;max-width:100%;min-height:36px;padding:6px 10px;border:1px solid var(--line);border-radius:12px;color:inherit;background:var(--card);font:inherit;text-align:left;cursor:pointer}
+.bot-linked-task>span,.bot-task-label>span,.bot-task-device>span{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.bot-task-label,.bot-task-device{display:flex;align-items:center;gap:5px;min-width:0}
+.bot-task-device{gap:4px;color:var(--text-secondary)}
+.bot-linked-task .bot-task-device{flex:none;max-width:min(9em,32vw);font-size:.93em;font-weight:500}
+.bot-task-device svg{flex:none;width:1.1em;height:1.1em}
+.bot-task-label>span[aria-hidden]{flex:none;color:var(--text-secondary)}
+.bot-linked-task b,.bot-linked-task svg{flex:none}
+.bot-linked-task b{font-size:.75rem;font-weight:500;color:var(--accent)}
+.bot-linked-task[data-pending=true] b{color:var(--status-amber)}
+.bot-linked-task:hover{background:var(--bot-focus)}
+.bot-linked-task:active{opacity:.7}

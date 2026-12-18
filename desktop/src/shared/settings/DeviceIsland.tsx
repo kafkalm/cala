@@ -1,7 +1,18 @@
 import {useId} from 'react';
 export type DeviceInfo={platform:string;kind:'laptop'|'mini'|'desktop'|'server'|'generic';model?:string|null};
 export function deviceModel(info?:DeviceInfo){return info?.model||({macos:'Mac',windows:'Windows',linux:'Linux'}[info?.platform||'']||'')}
-export function DeviceGlyph({kind='generic',model}:{kind?:DeviceInfo['kind'];model?:string|null}){
+// Tail to head, in SVG pixels at the map's actual display size.
+const fiberDots = [
+ {x:-20.5,r:.85,color:'#4071da',opacity:.58},
+ {x:-15.5,r:1.1,color:'#438fe1',opacity:.72},
+ {x:-10.5,r:1.4,color:'#36add0',opacity:.85},
+ {x:-5.5,r:1.75,color:'#1fb5be',opacity:.95},
+ {x:0,r:2.15,color:'#11a9ae',opacity:1},
+];
+export function FiberDots(){
+ return <>{fiberDots.map(dot=><circle key={dot.x} cx={dot.x} r={dot.r} fill={dot.color} opacity={dot.opacity}/>)}</>;
+}
+export function DeviceGlyph({kind='generic',model}:{kind?:DeviceInfo['kind']|'phone';model?:string|null}){
  const id=useId(),paint=(name:string)=>`url(#${id}-${name})`;
  const studio=/mac\s?studio/i.test(model||'');
  const compact=kind==='mini'||studio;
@@ -13,8 +24,14 @@ export function DeviceGlyph({kind='generic',model}:{kind?:DeviceInfo['kind'];mod
    <linearGradient id={`${id}-screen`} x2="1" y2="1"><stop stopColor="#d1e3f2"/><stop offset=".5" stopColor="#aebcde"/><stop offset="1" stopColor="#777fa7"/></linearGradient>
    <radialGradient id={`${id}-shadow`}><stop stopColor="#202735" stopOpacity=".2"/><stop offset="1" stopColor="#202735" stopOpacity="0"/></radialGradient>
   </defs>
-  <ellipse cx="80" cy="104" rx="51" ry="7" fill={paint('shadow')}/>
-  {compact?<>
+  <ellipse cx="80" cy="104" rx={kind==='phone'?24:51} ry="7" fill={paint('shadow')}/>
+  {kind==='phone'?<>
+   <rect x="58" y="15" width="44" height="89" rx="10" fill={paint('dark')} stroke={paint('metal')} strokeWidth="2"/>
+   <rect x="61" y="18" width="38" height="83" rx="7" fill={paint('screen')}/>
+   <path d="M61 80L99 42V94Q99 101 92 101H68Q61 101 61 94Z" fill="#dce2f8" opacity=".3"/>
+   <rect x="73" y="20" width="14" height="4" rx="2" fill="#252b35"/>
+   <path d="M73 98H87" stroke="white" strokeWidth="1.5"/>
+  </>:compact?<>
    <path d="M47 96H113L109 102Q80 107 51 102Z" fill="#32363d"/>
    <path d={studio?'M35 52H125V92Q125 101 113 101H47Q35 101 35 92Z':'M39 68H121V91Q121 100 110 100H50Q39 100 39 91Z'} fill={paint('metal')} stroke="#a6adb7" strokeWidth=".6"/>
    <path d={studio?'M35 52L43 34Q45 30 54 30H106Q115 30 117 34L125 52Q125 59 113 59H47Q35 59 35 52Z':'M39 68L46 48Q48 43 57 43H103Q112 43 114 48L121 68Q121 74 110 74H50Q39 74 39 68Z'} fill={paint('top')} stroke="#e4e8ed" strokeWidth=".7"/>

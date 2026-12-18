@@ -1,5 +1,6 @@
 import React, { useState, useRef } from 'react';
 import { Menu } from '@base-ui/react/menu';
+import { meshTarget } from '../../api/mesh';
 import { deviceToken } from '../../api/host';
 import { GitBranch, ChevronLeft, Ellipsis, Folder, Gauge } from 'lucide-react';
 import { rememberPosition, restorePosition, savedPosition } from '../../ui/readingPosition';
@@ -19,7 +20,7 @@ export function SessionPage({ navigation, ...props }: SessionProps & { navigatio
   const key = 'reading.' + workspaceKey(props.hostId || '', task.id);
   const [initialPosition] = useState(() => (attentionVisit ? undefined : savedPosition(key)));
   const readingAnchor = useRef(initialPosition);
-  const snapshotOnly = Boolean(props.hostId && deviceToken());
+  const snapshotOnly = Boolean(props.hostId && deviceToken() && !meshTarget(props.hostId));
   const session = useSession(props, {
     snapshotOnly,
     externalLinks: true,

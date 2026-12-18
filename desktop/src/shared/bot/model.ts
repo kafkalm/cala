@@ -13,6 +13,10 @@ export type BotProps = {
   project?: string;
   projects: { id: string; name: string }[];
   pending: PendingTask[];
+  taskContext: (task?: { id: string; name?: string }, projectId?: string) => {
+    project?: string;
+    device?: PendingTask['device'];
+  };
   host?: string;
   voiceSettings: () => void;
   reveal: (target: BotTarget) => boolean;
@@ -20,6 +24,9 @@ export type BotProps = {
 export type Workspace = BotProps & { mode?: BotMode; preferences?: React.ReactNode };
 export type State = 'running' | 'waiting' | 'stopping' | 'stopped' | 'error' | 'interrupted' | 'idle';
 export type Job = {
+  owner?: string;
+  ownerName?: string;
+  tasks?: { id: string; host?: string; name?: string; title: string }[];
   id: string;
   parent?: string;
   title: string;
@@ -89,8 +96,12 @@ export type Navigation = {
   refresh: () => void;
   error: (err: unknown) => void;
 };
-export type Page<T> = { items: T[]; next?: number };
-export type ChatPage = Page<Entry> & { active?: Job[]; jobs: Job[]; version: number };
+export type Page<T> = { items: T[]; next?: number | string };
+export type ChatPage = Page<Entry> & {
+  sources?:string[];
+  watermarks?:Record<string,number>;
+  changes?: {id:string;flow?:string;seq?:number}[];
+  active?: Job[]; jobs: Job[]; version: number };
 export type Controls = {
   workspace: Workspace;
   nav: Navigation;

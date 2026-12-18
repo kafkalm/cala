@@ -23,15 +23,23 @@
 .bot-record svg,.bot-line svg,.bot-back,.bot-operation small{color:var(--text-secondary)}
 .bot-tool-scroll .bot-line>:is(span,small),.bot-record :is(strong,small),.bot-file small,.bot-filename span,.bot-choice>span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .bot-tool-scroll .bot-line>small{flex:none;max-width:48%;text-align:right}
-.bot-tool-scroll .bot-job{height:44px;gap:7px}
-.bot-job>span{color:var(--text-main);margin-left:4px;font-weight:550}
+.bot-tool-scroll .bot-job{height:64px}
+.bot-job>svg:first-child{width:18px;height:18px}
+.bot-tool-scroll .bot-job[data-state=waiting]>small{padding:3px 9px;border-radius:999px;background:var(--status-amber-soft);color:var(--status-amber);line-height:16px;font-weight:550;text-align:center}
+.bot-activity-label{display:flex;flex-direction:column;gap:4px;line-height:18px}
+.bot-activity-title,.bot-activity-project{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.bot-activity-meta{display:flex;align-items:center;gap:6px;color:var(--text-secondary);font-size:12px;line-height:16px;font-weight:450}
+.bot-activity-meta .bot-task-device{flex:none;max-width:100%}
+.bot-activity-project~.bot-task-device{max-width:56%}
+.bot-activity-meta svg{flex:none}
+.bot-job>span{color:var(--text-main);font-weight:550}
 .bot-job>span,.bot-job small,.bot-line>span:first-of-type,.bot-line small{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .bot-job small,.bot-line small{max-width:48%}
-.bot-job small,.bot-job svg:first-child{color:inherit}
+.bot-job small,.bot-job>svg:first-child{color:inherit}
 .bot-job[data-state=running]{color:var(--bot-blue)}
-.bot-job>svg:last-child{margin-left:-3px}
-.bot-tool-scroll [data-state=idle] svg:first-child{color:var(--status-green)}
-.bot-tool-scroll [data-state=error] svg:first-child,.bot-operation[data-state=failed],.bot-tools [role=alert]{color:var(--text-danger)}
+.bot-job>svg:last-child{width:14px;height:14px;margin-inline-start:-4px}
+.bot-tool-scroll [data-state=idle]>svg:first-child{color:var(--status-green)}
+.bot-tool-scroll [data-state=error]>svg:first-child,.bot-operation[data-state=failed],.bot-tools [role=alert]{color:var(--text-danger)}
 .bot-tool-scroll .bot-back{width:max-content;max-width:100%;margin:0 0 15px -3px;gap:5px;min-height:25px}
 .bot-empty,.bot-loading{font-size:13px;padding:34px 0;text-align:center;color:var(--text-secondary);display:grid;place-items:center;gap:9px}
 .bot-tool-scroll:has(>.bot-pulse){display:flex;flex-direction:column}
@@ -143,7 +151,7 @@
 .bot-details section>div>:first-child{width:17px;flex:none}
 .bot-details section>div small{display:block}
 .bot-details [data-picked=true]{font-weight:600;color:var(--status-green)}
-.bot-tool-scroll .bot-line>svg:last-child:not(:first-child),.bot-record>svg:last-child{margin-inline-start:auto}
+.bot-tool-scroll .bot-line:not(.bot-job)>svg:last-child:not(:first-child),.bot-record>svg:last-child{margin-inline-start:auto}
 @media(prefers-reduced-motion:no-preference){
  .bot-tool-scroll{animation:bot-enter .16s var(--qt-ease)}
 }

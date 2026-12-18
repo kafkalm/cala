@@ -480,6 +480,90 @@ button:is(.settings-button,.settings-primary):focus-visible {outline:2px solid v
 .remote-connect .settings-error{overflow-wrap:anywhere;margin:16px 0 0}
 .remote-connect button:disabled{cursor:default;opacity:.5}
 
+
+/* The code issuer selects the scope. The joining computer confirms the direction. */
+.pair-modes,.pair-mode,.pair-mode button,.pair-mode-summary,.mesh-info,.pair-scope {
+  display:flex;align-items:center;justify-content:center;
+}
+.pair-modes {
+  isolation:isolate;gap:4px;padding:4px;margin-bottom:22px;border-radius:13px;
+  background:color-mix(in srgb,var(--text-main) 6%,transparent);
+}
+.pair-mode {
+  position:relative;flex:1;min-width:0;min-height:38px;
+  border-radius:10px;color:var(--text-secondary);font-weight:550;font-size:14px;
+}
+.pair-mode::before,.pair-mode>button[aria-pressed]::after {
+  content:"";position:absolute;inset:0;border-radius:inherit;
+}
+.pair-mode::before {z-index:-1;transform-origin:left top}
+.pair-mode[data-selected=true] {color:var(--accent-ink,var(--action-fill))}
+.pair-mode[data-selected=true]::before {background:var(--card);box-shadow:0 1px 4px #1028341c,0 0 0 1px var(--qt-border-soft)}
+.pair-mode>button[aria-pressed] {padding:6px 0;gap:6px;line-height:20px;border-radius:inherit;cursor:pointer}
+.pair-mode>button[aria-pressed=false] svg {visibility:hidden}
+.pair-mode:last-child>button {padding-inline-end:20px}
+@container (max-width:300px) {
+  .pair-mode>button[aria-pressed] svg {display:none}
+  .pair-mode>button[aria-pressed] {padding-inline:0;font-size:13px}
+  .pair-mode:first-child {padding-inline-start:7px}
+}
+.pair-mode>button[aria-pressed] svg {flex:none;stroke-width:2.5}
+.pair-mode:has(>button[aria-pressed]:focus-visible) {outline:2px solid var(--action-fill);outline-offset:1px}
+.pair-mode>button[aria-pressed]:focus-visible {outline:none}
+.pair-mode:has(>button[aria-pressed]:enabled:hover) {color:var(--accent-ink,var(--action-fill))}
+.pair-mode-summary {gap:4px;min-height:46px;font-weight:550;font-size:14px;color:var(--text-secondary);margin-bottom:22px}
+.mesh-info {position:relative;flex:none;width:32px;height:32px;border-radius:50%;color:inherit;cursor:pointer}
+.mesh-info:is(:hover,[aria-expanded=true]) {background:color-mix(in srgb,currentColor 8%,transparent)}
+.mesh-help {
+  width:min(338px,calc(100vw - 28px));padding:15px 18px;overflow:auto;
+  border:1px solid var(--seam);border-radius:15px;background:var(--card);
+  color:var(--text-main);font-size:14px;line-height:1.45;box-shadow:0 6px 24px #0c223320;
+}
+.mesh-help p {margin:0;color:var(--text-secondary);white-space:pre-line;text-wrap:pretty}
+.mesh-help:lang(zh) p {text-wrap:balance}
+.mesh-help strong {display:block;font-size:var(--type-title);font-weight:600}
+.mesh-help p+strong {margin-top:12px;padding-top:12px;border-top:1px solid var(--seam)}
+.pair-flow {display:block;width:min(100%,260px);margin:5px auto 8px;overflow:visible;color:light-dark(#087e86,#62ded3)}
+.pair-link {stroke:currentColor;stroke-opacity:.46;stroke-width:1.5;fill:none}
+.pair-signal,.pair-arrival {opacity:0}
+.pair-arrival {transform-box:fill-box;transform-origin:center}
+@media (prefers-reduced-motion:no-preference) {
+  .pair-signal {animation:mesh-signal-travel 3.6s linear infinite}
+  .pair-arrival {animation:mesh-signal-arrival 3.6s ease-out infinite}
+}
+@keyframes mesh-signal-travel {
+  0% {offset-distance:0%;opacity:0}
+  6%,22% {opacity:1}
+  28%,100% {offset-distance:100%;opacity:0}
+}
+@keyframes mesh-signal-arrival {
+  0%,22% {opacity:0;transform:scale(.68)}
+  28% {opacity:.4}
+  40%,100% {opacity:0;transform:scale(1.35)}
+}
+.remote-control-option .mesh-info {margin-inline:-10px -7px}
+.device-selected .remote-control-option {cursor:default}
+.remote-simple-heading:has(.mesh-info) {align-items:center;gap:8px}
+.remote-simple-heading:has(.mesh-info) h2 {flex:initial;margin:0}
+.remote-simple-heading .mesh-info {margin-inline-end:auto;color:var(--text-secondary)}
+.pair-direction {
+  display:grid;grid-template-columns:minmax(0,1fr) auto minmax(0,1fr);
+  align-items:start;text-align:center;gap:8px;padding:6px 0 24px;
+}
+.pair-direction>div {display:grid;justify-items:center;gap:6px}
+.pair-direction svg {stroke-width:1.4}
+.pair-direction>svg {margin-top:10px;color:var(--accent-ink,var(--action-fill));stroke-width:1.8}
+.pair-direction strong {font-size:16px;line-height:22px;font-weight:600;overflow-wrap:anywhere;text-wrap:balance}
+.pair-direction span {background:var(--selected);color:var(--text-secondary);padding:2px 8px;font-size:12px;line-height:17px;border-radius:99px}
+.pair-scope {border:1px solid var(--seam);border-radius:12px;gap:8px;padding:12px 14px;font-size:14px;line-height:20px;color:var(--text-secondary)}
+.pair-scope svg {flex:none}
+.pair-scope span {flex:none}
+.pair-scope strong {margin-inline-start:auto;overflow-wrap:anywhere;text-align:right;font-weight:500;color:var(--text-main)}
+.remote-actions.pair-confirm {grid-template-columns:1fr 2fr;margin-top:24px}
+.pair-confirm .settings-button {min-height:44px;justify-content:center;border-radius:12px;font-size:14px;white-space:normal}
+.pair-confirm .settings-primary {--button-fill:var(--action-fill)}
+.pair-confirm .remote-progress {color:inherit}
+
 /* Remote: compact pairing dialog and a shared, device-neutral connection map. */
 .remote-simple-heading{gap:16px;margin-bottom:24px;align-items:flex-start}
 .remote-simple-heading h2{margin:2px 0 0;flex:1}

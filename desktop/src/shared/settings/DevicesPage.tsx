@@ -1,6 +1,8 @@
 import type {WorkspaceApi} from '../../api/workspace';
 import {uiText} from '../../i18n';
 import {canManageDevices} from '../../api/host';
+import { Switch } from '@base-ui/react/switch';
+import {MeshInfo} from './PairingMode';
 import {ConfirmAction} from '../../ui/ConfirmAction';
 import {DeviceMap,type MapPeer} from './DeviceMap';
 import {DeviceProjects} from './DeviceProjects';
@@ -13,7 +15,7 @@ import {KeyRound,Monitor,Plus,RefreshCw} from 'lucide-react';
 
 
 type Peer={host_id:string;name:string;state:string};
-type Device={id:string;name:string;host_id?:string|null};
+type Device={mesh?:boolean;id:string;name:string;host_id?:string|null};
 export function DevicesPage({api,openProject,spaceId,tools:Tools}:{tools:React.ComponentType<DeviceToolsProps>;api:WorkspaceApi;openProject:(host:string,project:RemoteProject)=>Promise<void>;spaceId:string}) {
 
   const hostControls=canManageDevices();
@@ -54,6 +56,12 @@ export function DevicesPage({api,openProject,spaceId,tools:Tools}:{tools:React.C
     {invite&&<DeviceInvite api={api} close={closeAllow} hostId={invite.host_id} name={invite.name}/>}
     <DeviceMap api={api} peers={relations} selected={hostId} select={setHostId} disabled={busy}/>
     {selected&&<section className="device-selected"><header><div>{island}<h2>{selected.name}</h2></div><div>
+      {selected.grants.length>0&&<div className="remote-control-option">{uiText('calaMesh')}<MeshInfo/><Switch.Root aria-label={uiText('calaMesh')} className="topic-switch" checked={selected.grants.every(id=>devices.some(d=>d.id===id&&d.mesh))} disabled={busy} onCheckedChange={mesh=>void perform(async()=>{
+        for(const id of selected.grants){
+          await api('meshGrant',{id,mesh});
+          setDevices(rows=>rows.map(d=>d.id===id?{...d,mesh}:d));
+        }
+      }).catch(e=>setError(String(e)))}><Switch.Thumb/></Switch.Root></div>}
       {selected.outgoing&&selected.state==='online'&&<button className="settings-button" aria-haspopup="dialog" disabled={busy} onClick={()=>setInvite(selected)}>{uiText('inviteNewDevice')}</button>}
       {selected.outgoing&&<ConfirmAction key={hostId+'-out'} name={selected.name} label={uiText('unpairFromDevice')} busy={busy} confirm={()=>perform(async()=>{await api('removePeer',{id:hostId,grantId:selected.device_id});setHostId('')})}/>}{selected.grants.length>0&&<ConfirmAction key={hostId+'-in'} name={selected.name} label={uiText('revokeAccess')} busy={busy} confirm={()=>perform(async()=>{for(const id of selected.grants){await api('revokeDevice',{id});setDevices(rows=>rows.filter(device=>device.id!==id))}setHostId('')})}/>}</div></header>{selected.state==='online'&&<DeviceProjects key={hostId} api={api} hostId={hostId} spaceId={spaceId} openProject={openProject}/>}</section>}
     {(!hostId||selected?.state==='online')&&<>

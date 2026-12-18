@@ -27,7 +27,7 @@ function mobileTabs(appearance: Appearance) {
     { id: 'projects', label: uiText('projects'), Icon: Folder },
   ] as const;
 }
-type Project = { id: string; icon?: string | null; name: string; attention: number; working: number };
+type Project = { hostId?: string; deviceName?: string; id: string; icon?: string | null; name: string; attention: number; working: number };
 
 export function MobileWorkspaceHeader({
   tab,
@@ -133,7 +133,10 @@ export function MobileProjects({
                 <span className="mobile-project-icon" aria-hidden="true">
                   {project.icon || <Folder size={19} />}
                 </span>
-                <strong title={project.name}>{project.name}</strong>
+                <strong title={project.name}>
+                  {project.name}
+                  {project.hostId && project.deviceName && <small>{project.deviceName}</small>}
+                </strong>
                 <span className="mobile-project-stats">
                   <span data-tone={project.attention ? 'attention' : undefined}>
                     <Diamond size={14} />

@@ -10,6 +10,7 @@
 		471A723592E4D4B8098B4660 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 5E513E624BCAE7D072DDA4E6 /* Assets.xcassets */; };
 		4A60DE525609B9864A6F3745 /* MobileHostTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6BCAAAFA27FD7962697E04C5 /* MobileHostTests.swift */; };
 		548A34573955A4E9EC449C4B /* MobileHost.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2D281CE3B2F97874B96D7227 /* MobileHost.swift */; };
+		713F9A8D39ACC5282F5EEB91 /* MeshChannel.swift in Sources */ = {isa = PBXBuildFile; fileRef = B78604237675AD2D1862E367 /* MeshChannel.swift */; };
 		7988D99DF227FB5BC88C906B /* App.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7A749FD4AC99DA1983638215 /* App.swift */; };
 		F26E9D854874E5A1C5EA757F /* index.html in Resources */ = {isa = PBXBuildFile; fileRef = 09864D30E52180DE18012D96 /* index.html */; };
 		FB8E7954E8C4F0C595AFBEF1 /* WorkspaceTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 328AF8531D2D1D47EB2CB7FE /* WorkspaceTests.swift */; };
@@ -40,6 +41,7 @@
 		5E513E624BCAE7D072DDA4E6 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
 		6BCAAAFA27FD7962697E04C5 /* MobileHostTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MobileHostTests.swift; sourceTree = "<group>"; };
 		7A749FD4AC99DA1983638215 /* App.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = App.swift; sourceTree = "<group>"; };
+		B78604237675AD2D1862E367 /* MeshChannel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MeshChannel.swift; sourceTree = "<group>"; };
 		DDE9026B2294472C2BF7A2F9 /* CalaTests.xctest */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.cfbundle; path = CalaTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 		E55D93CB180C6C04D6196C44 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist; path = Info.plist; sourceTree = "<group>"; };
 		FD2AE10B735FABBDDE9EF6A6 /* CalaUITests.xctest */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.cfbundle; path = CalaUITests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
@@ -97,6 +99,7 @@
 			children = (
 				7A749FD4AC99DA1983638215 /* App.swift */,
 				E55D93CB180C6C04D6196C44 /* Info.plist */,
+				B78604237675AD2D1862E367 /* MeshChannel.swift */,
 				2D281CE3B2F97874B96D7227 /* MobileHost.swift */,
 			);
 			path = Cala;
@@ -252,6 +255,7 @@
 			buildActionMask = 2147483647;
 			files = (
 				7988D99DF227FB5BC88C906B /* App.swift in Sources */,
+				713F9A8D39ACC5282F5EEB91 /* MeshChannel.swift in Sources */,
 				548A34573955A4E9EC449C4B /* MobileHost.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;

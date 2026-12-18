@@ -216,7 +216,8 @@ export function useSession(
   const deliveryKey = scopedKey(deliveryName);
   const samePairing = () => deliveryKey === scopedKey(deliveryName);
   const [delivery, setDelivery] = useState(() => deliveries.get(deliveryKey));
-  const attachmentKey = scopedKey('attachments.' + task.id);
+  const cacheTask = hostId ? JSON.stringify([hostId, task.id]) : task.id;
+  const attachmentKey = scopedKey('attachments.' + cacheTask);
   const [attachments, setAttachments] = useState<DraftAttachment[]>(
     () => draftFiles.get(deliveryKey) ?? JSON.parse(offlineDrafts()?.getItem(attachmentKey) || '[]'),
   );
@@ -505,7 +506,7 @@ export function useSession(
     let cancelled = false,
       timer: ReturnType<typeof setTimeout>;
     const pairing = offlineScope();
-    const requestsKey = 'requests.' + task.id;
+    const requestsKey = 'requests.' + cacheTask;
     let gotRequests = false;
     if (pairing)
       void readWorkspace<SessionRequestData[]>(requestsKey)
@@ -522,6 +523,7 @@ export function useSession(
           setHasEarlier,
           position?.bottom ? undefined : position?.event,
           setHasLater,
+          cacheTask,
         )
       : undefined;
     detail.current = history?.detail || (async () => {});

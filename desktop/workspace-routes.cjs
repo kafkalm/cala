@@ -1,7 +1,10 @@
 const segment=encodeURIComponent;
 const accountRoute='/v1/connectors/feishu/accounts';
 const operations={
-    botClientActions:({client_id})=>['/v1/bot/client-actions?client_id='+segment(client_id)+'&wait=true'],
+    directSnapshot:({id})=>['/v1/mesh/spaces/'+segment(id)+'/snapshot'],
+    mesh:()=>['/v1/workspace/v2'],
+    meshGrant:({id,mesh})=>['/v1/devices/'+segment(id)+'/mesh','PUT',{mesh}],
+    botClientActions:({client_id,wait=true})=>['/v1/bot/client-actions?client_id='+segment(client_id)+'&wait='+wait],
     botClientResult:({id,...body})=>['/v1/bot/client-actions/'+segment(id),'POST',body],
     botSend:body=>['/v1/bot/send','POST',body],
     botUpdates:({after})=>['/v1/bot/updates?after='+segment(after)],
@@ -30,8 +33,9 @@ const operations={
     pairingEndpoints:()=>['/v1/pairing/endpoints'],
     savePairingEndpoints:body=>['/v1/pairing/endpoints','PUT',body],
     pairingCode:()=>['/v1/pairing/code'],
-    createPairingCode:()=>['/v1/pairing/code','POST',{}],
+    createPairingCode:({mesh}={})=>['/v1/pairing/code'+(mesh?'?mesh=true':''),'POST',{}],
     cancelPairingCode:()=>['/v1/pairing/code','DELETE'],
+    previewPairCode:body=>['/v1/peers/code/preview','POST',body],
     pairCode:body=>['/v1/peers/code','POST',body],
     pairingInvite:()=>['/v1/pairing/invites','POST',{}],
     worktreeSettings:()=>['/v1/git/worktrees'],

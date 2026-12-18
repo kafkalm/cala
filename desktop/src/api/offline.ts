@@ -263,7 +263,7 @@ export function projectSnapshot(s: RecordData) {
   return {
     snapshot_at: Date.now(),
     projects: s.projects.map((p: RecordData) =>
-      pick(p, ['id', 'name', 'icon', 'space_id', 'default_agent', 'radar_pending', 'card_extensions', 'card_extension_zones']),
+      pick(p, ['id', 'name', 'icon', 'hostId', 'deviceName', 'space_id', 'default_agent', 'radar_pending', 'card_extensions', 'card_extension_zones']),
     ),
     topics: s.topics.map((t: RecordData) =>
       pick(t, ['id', 'title', 'project_id', 'status', 'git', 'races', 'orchestrate', 'device', 'timing', 'usage']),
@@ -297,7 +297,8 @@ export function offlineHistory(
   alive: () => boolean,
   hasEarlier: (value: boolean) => void = () => {},
   anchorEvent?: number,
-  hasLater: (value: boolean) => void = () => {}) {
+  hasLater: (value: boolean) => void = () => {},
+  cacheKey = task) {
   const scope = offlineScope()
   const rows = new Map<number, SessionEvent>()
   let cursor = 0,
@@ -316,7 +317,7 @@ export function offlineHistory(
     if (!alive()) return
     if (display) merge(matching)
     await savePage(
-      task,
+      cacheKey,
       matching,
       scope,
       saveCursor ? { cursor: batch.next_cursor, before, older, legacy } : undefined).catch(() => {})
@@ -325,14 +326,14 @@ export function offlineHistory(
     async hydrate() {
       const [saved, checkpoint] = await Promise.all([
         (anchorEvent ? Promise.all([
-          cachedWindow(task, anchorEvent + 1),
-          cachedWindow(task, anchorEvent, true),
-        ]).then(pages => pages.flat()) : cachedWindow(task)).catch(() => []),
+          cachedWindow(cacheKey, anchorEvent + 1),
+          cachedWindow(cacheKey, anchorEvent, true),
+        ]).then(pages => pages.flat()) : cachedWindow(cacheKey)).catch(() => []),
         readWorkspace<{ cursor: number; legacy: boolean; before: number; older: boolean }>(
-          'history.' + task).catch(() => undefined),
+          'history.' + cacheKey).catch(() => undefined),
       ])
       if (!alive() || !saved.length) return
-      void touchSession(task, scope).catch(() => {})
+      void touchSession(cacheKey, scope).catch(() => {})
       merge(saved)
       if (anchorEvent && !saved.some(row => row.id === anchorEvent)) return
       if (checkpoint) {
@@ -385,7 +386,7 @@ export function offlineHistory(
       while (more && alive()) {
         const batch = await api<Batch>('events', { task_id: task, after: cursor })
         if (batch.reset) {
-          await clearHistory(task, scope)
+          await clearHistory(cacheKey, scope)
           if (!alive()) return
           laterBoundary = undefined
           hasLater(false)
@@ -424,7 +425,7 @@ export function offlineHistory(
           hasLater(false)
         }
       } catch (error) {
-        const local = await cachedWindow(task, boundary, true).catch(() => [])
+        const local = await cachedWindow(cacheKey, boundary, true).catch(() => [])
         if (!alive() || laterBoundary !== boundary) return
         if (!local.length) throw error
         merge(local)
@@ -435,7 +436,7 @@ export function offlineHistory(
       if (!older || !alive()) return
       older = false
       const boundary = before
-      const local = await cachedWindow(task, boundary).catch(() => [])
+      const local = await cachedWindow(cacheKey, boundary).catch(() => [])
       if (!alive()) return
       merge(local)
       if (legacy) {
@@ -451,7 +452,7 @@ export function offlineHistory(
         older = batch.events.length === 100
         hasEarlier(older)
         if (alive())
-          await saveWorkspace('history.' + task, { cursor, legacy, before, older }, scope).catch(() => {})
+          await saveWorkspace('history.' + cacheKey, { cursor, legacy, before, older }, scope).catch(() => {})
       } catch (error) {
         if (local.length) {
           before = local[0].id
