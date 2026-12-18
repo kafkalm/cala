@@ -337,6 +337,8 @@ module.exports = async ({ win, app, api, shot, panel, base, pause, errors, chrom
   await all.click();
   const jobs = win.locator('.bot-tools .bot-job');
   assert.equal(await jobs.count(), 20);
+  assert.equal(await jobs.locator('.bot-activity-project').filter({ hasText: project.name }).count(), 20);
+  assert.equal(await jobs.locator('.bot-task-device svg').count(), 20);
   await shot(win, 'many');
   await win.locator('.bot-tools .bot-search input').fill('撤销');
   assert.equal(await jobs.count(), 1);
