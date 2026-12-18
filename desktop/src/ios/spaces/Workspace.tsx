@@ -24,6 +24,7 @@ import { TopicBoard } from '../topics/TopicBoard';
 import { GoTo } from '../navigation/GoTo';
 import { SessionPage } from '../session/SessionPage';
 import { WorkspaceSettings } from '../settings/WorkspaceSettings';
+import { Usage } from '../monitor/Usage';
 import { TokenStatistics } from '../monitor/TokenStatistics';
 import { CalaBot, BotTrigger } from '../bot/CalaBot';
 
@@ -33,17 +34,8 @@ export function IOSWorkspace(props: WorkspaceProps) {
   const { t } = appearance;
   const [botOpen, setBotOpen] = useState(false);
   const route = useMobileRoute(space.id);
-  const {
-    mobileTab,
-    setMobileTab,
-    mobileProject,
-    setMobileProject,
-    lane,
-    setLane,
-    scope,
-    activeTask,
-    setActiveTask,
-  } = route;
+  const { mobileTab, setMobileTab, mobileProject, setMobileProject, lane, setLane, scope, activeTask, setActiveTask } =
+    route;
   const returningTopic = useRef('');
   const allBoard = mobileTab === 'board';
   function enterProject(id: string) {
@@ -113,6 +105,16 @@ export function IOSWorkspace(props: WorkspaceProps) {
   });
   useKeyboard(workspace);
   useListPositions(workspace, space.id, ready, route);
+  const [layout, setLayout] = useState('');
+  useLayoutEffect(() => {
+    const root = workspace.current;
+    if (!root) return;
+    const update = () => setLayout(getComputedStyle(root).getPropertyValue('--workspace-layout').trim());
+    update();
+    const observer = new ResizeObserver(update);
+    observer.observe(root);
+    return () => observer.disconnect();
+  }, [workspace]);
   useLayoutEffect(() => setBotOpen(false), [view, scope, activeTask]);
   const { projectSummaries, topicsById } = index;
   const working = useMemo(() => runningTasks(index), [index]);
@@ -173,7 +175,6 @@ export function IOSWorkspace(props: WorkspaceProps) {
         loading={!ready}
       />
       <MobileProjects
-        openStatistics={openStatistics}
         projects={projectSummaries}
         open={showProject}
         appearance={appearance}
@@ -202,12 +203,19 @@ export function IOSWorkspace(props: WorkspaceProps) {
       className="workspace-app ios-app space-workspace relative flex flex-col overflow-hidden"
     >
       {dialogs}
-      <div className="workspace-layout mobile-layout" data-bot={botOpen ? 'full' : undefined}>
+      <div className="workspace-layout mobile-layout" data-bot={botOpen ? 'full' : undefined} data-search={goTo || undefined}>
         {view === 'KANBAN' && (
           <MobileWorkspaceHeader
-            bot={<BotTrigger open={botOpen} change={setBotOpen} />}
+            usage={
+              <Usage
+                container={workspace}
+                popover={layout === 'wide'}
+                key={statistics.initialScope}
+                {...statistics}
+                openStatistics={openStatistics}
+              />
+            }
             tab={mobileTab}
-            navigation={mobileNavigation}
             appearance={appearance}
             spacePicker={picker}
             project={boardProject}
@@ -244,8 +252,7 @@ export function IOSWorkspace(props: WorkspaceProps) {
                 offlineScope()
                   ? pending.find(
                       (p) =>
-                        p.id === activeTask &&
-                        (!session.attentionRequest || p.requestId === session.attentionRequest),
+                        p.id === activeTask && (!session.attentionRequest || p.requestId === session.attentionRequest),
                     )?.requestTitle
                   : undefined
               }
@@ -263,24 +270,24 @@ export function IOSWorkspace(props: WorkspaceProps) {
           }}
         />
         {view === 'KANBAN' && !botOpen && (
-          <>
-            {!boardProject && !selectedTask && (
-              <button className="duo-goto-trigger" aria-label={uiText('goTo')} onClick={() => setGoTo(true)}>
-                <Search size={18} />
-                <span>{uiText('goTo')}</span>
-              </button>
-            )}
-            {boardProject && !selectedTask && (
-              <MobileCreate label={t('newTopic')} onClick={() => newTopic(boardProject.id)} />
-            )}
-            <MobileDock
-              tab={mobileTab}
-              select={selectMobileTab}
-              count={pending.length}
-              appearance={appearance}
-              settings={() => setView('GENERAL_SETTINGS')}
-            />
-          </>
+          <MobileDock
+            action={
+              !selectedTask &&
+              (boardProject ? (
+                <MobileCreate label={t('newTopic')} onClick={() => newTopic(boardProject.id)} />
+              ) : (
+                <button className="duo-goto-trigger" aria-label={uiText('goTo')} onClick={() => setGoTo(true)}>
+                  <Search size={22} />
+                  <span className="mobile-nav-label">{uiText('search')}</span>
+                </button>
+              ))
+            }
+            bot={<BotTrigger open={botOpen} change={setBotOpen} />}
+            tab={mobileTab}
+            select={selectMobileTab}
+            count={pending.length}
+            appearance={appearance}
+          />
         )}
       </div>
       {goTo && (

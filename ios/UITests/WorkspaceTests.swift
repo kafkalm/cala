@@ -18,12 +18,24 @@ final class WorkspaceTests: XCTestCase {
         return try JSONSerialization.jsonObject(with: data) as! [String: Any]
     }
 
-    // XCTest can tap the floating search control through a partially visible row.
+    private func usageTrigger(in app: XCUIApplication) -> XCUIElement {
+        app.webViews.descendants(matching: .any)
+            .matching(NSPredicate(format: "label BEGINSWITH %@", "用量")).firstMatch
+    }
+
+    // XCTest can tap a floating control through a partially visible row.
     private func revealRow(_ row: XCUIElement, in app: XCUIApplication) {
         let web = app.webViews.firstMatch
         let search = app.buttons["前往…"].firstMatch
-        let limit = search.exists && row.frame.maxX > search.frame.minX ? search.frame.minY : web.frame.maxY
-        let header = app.webViews.buttons["Cala Bot"].firstMatch
+        let bot = app.webViews.buttons["Cala Bot"].firstMatch
+        var limit = web.frame.maxY
+        for control in [search, bot] where control.exists {
+            let frame = control.frame
+            if frame.minY > web.frame.midY && row.frame.maxX > frame.minX && row.frame.minX < frame.maxX {
+                limit = min(limit, frame.minY)
+            }
+        }
+        let header = usageTrigger(in: app)
         let top = header.exists ? header.frame.maxY : web.frame.minY
         func distance(_ frame: CGRect) -> CGFloat {
             max(top - frame.minY, frame.maxY - limit)
@@ -203,6 +215,40 @@ final class WorkspaceTests: XCTestCase {
         XCTAssertEqual(cancelled["state"] as? String, "inactive")
     }
 
+    func testUsageAndBotNavigation() async throws {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchArguments = ["-AppleLanguages", "(zh-Hans)", "-AppleLocale", "zh_CN"]
+        try await openWorkspace(app)
+        let buttons = app.webViews.buttons
+        let usage = usageTrigger(in: app)
+        let bot = buttons["Cala Bot"].firstMatch
+        func capture(_ name: String) {
+            let shot = XCTAttachment(screenshot: app.screenshot())
+            shot.name = name
+            shot.lifetime = .keepAlways
+            add(shot)
+        }
+        XCTAssertTrue(usage.waitForExistence(timeout: 8), app.debugDescription)
+        XCTAssertTrue(bot.isHittable)
+        capture("Usage entry")
+        usage.tap()
+        let statistics = buttons["Token 统计"].firstMatch
+        XCTAssertTrue(statistics.waitForExistence(timeout: 5))
+        let refresh = buttons["刷新额度"].firstMatch
+        XCTAssertTrue(refresh.waitForExistence(timeout: 5))
+        XCTAssertTrue(refresh.isHittable)
+        capture("Usage panel")
+        refresh.tap()
+        statistics.tap()
+        let back = buttons["返回看板"].firstMatch
+        XCTAssertTrue(back.waitForExistence(timeout: 5))
+        back.tap()
+        XCTAssertTrue(usage.waitForExistence(timeout: 5))
+        bot.tap()
+        XCTAssertTrue(app.textViews["发消息给 Cala Bot…"].firstMatch.waitForExistence(timeout: 5))
+    }
+
     func testBotOverviewNavigation() async throws {
         continueAfterFailure = false
         let app = XCUIApplication()
@@ -315,6 +361,16 @@ final class WorkspaceTests: XCTestCase {
         }
         revealRow(row, in: app)
         capture("Projects")
+        let usage = usageTrigger(in: app)
+        let settings = app.webViews.buttons["设置"].firstMatch
+        XCTAssertTrue(settings.isHittable)
+        XCTAssertEqual(settings.frame.midY, usage.frame.midY, accuracy: 1)
+        XCTAssertTrue((0...12).contains(settings.frame.minX - usage.frame.maxX))
+        settings.tap()
+        let back = app.webViews.buttons["返回"].firstMatch
+        XCTAssertTrue(back.waitForExistence(timeout: 5))
+        back.tap()
+        XCTAssertTrue(row.waitForExistence(timeout: 5))
         row.tap()
         let picker = app.webViews.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH %@", "切换项目 ")).firstMatch
         guard picker.waitForExistence(timeout: 8) else { return XCTFail(app.debugDescription) }

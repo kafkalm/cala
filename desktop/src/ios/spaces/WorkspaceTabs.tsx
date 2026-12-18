@@ -1,7 +1,6 @@
 import { uiText } from '../../i18n';
 import React from 'react';
 import {
-  ChartNoAxesColumn,
   Activity,
   Bell,
   Columns3,
@@ -27,7 +26,15 @@ function mobileTabs(appearance: Appearance) {
     { id: 'projects', label: uiText('projects'), Icon: Folder },
   ] as const;
 }
-type Project = { hostId?: string; deviceName?: string; id: string; icon?: string | null; name: string; attention: number; working: number };
+type Project = {
+  hostId?: string;
+  deviceName?: string;
+  id: string;
+  icon?: string | null;
+  name: string;
+  attention: number;
+  working: number;
+};
 
 export function MobileWorkspaceHeader({
   tab,
@@ -39,11 +46,9 @@ export function MobileWorkspaceHeader({
   back,
   settings,
   projectActions,
-  navigation,
-  bot,
+  usage,
 }: {
   tab: MobileTab;
-  navigation?: React.ReactNode;
   appearance: Appearance;
   spacePicker: React.ReactNode;
   project?: Project;
@@ -51,12 +56,11 @@ export function MobileWorkspaceHeader({
   openProject: (id: string) => void;
   back: () => void;
   settings: () => void;
-  bot?: React.ReactNode;
+  usage: React.ReactNode;
   projectActions?: React.ReactNode;
 }) {
   return (
     <header className="cala-mobile-header">
-      {navigation}
       {project ? (
         <>
           <h1 className="sr-only">{project.name}</h1>
@@ -82,12 +86,11 @@ export function MobileWorkspaceHeader({
           {spacePicker}
         </>
       )}
-      {bot}
-      {projectActions || (
-        <button className="mobile-icon mobile-settings" aria-label={uiText('settings')} onClick={settings}>
-          <Settings2 size={18} />
-        </button>
-      )}
+      {projectActions}
+      {usage}
+      <button className="mobile-icon mobile-settings" aria-label={uiText('settings')} onClick={settings}>
+        <Settings2 size={18} />
+      </button>
     </header>
   );
 }
@@ -98,9 +101,7 @@ export function MobileProjects({
   appearance,
   hidden,
   loading,
-  openStatistics,
 }: {
-  openStatistics: () => void;
   projects: Project[];
   open: (id: string) => void;
   appearance: Appearance;
@@ -114,13 +115,7 @@ export function MobileProjects({
       hidden={hidden}
       aria-labelledby="mobile-projects-title"
     >
-      <header className="mobile-projects-heading">
-        <h1 id="mobile-projects-title">{uiText('projects')}</h1>
-        <button className="settings-button statistics-nav" onClick={openStatistics}>
-          <ChartNoAxesColumn size={16} />
-          {uiText('tokenStatistics')}
-        </button>
-      </header>
+      <h1 id="mobile-projects-title">{uiText('projects')}</h1>
       {loading ? (
         <p role="status">{appearance.t('spaceLoading')}</p>
       ) : projects.length === 0 ? (
@@ -256,17 +251,19 @@ export function MobileAttention({
 }
 
 export function MobileDock({
+  bot,
+  action,
   tab,
   select,
   count,
   appearance,
-  settings,
 }: {
   tab: MobileTab;
   select: (tab: MobileTab) => void;
   count: number;
+  bot: React.ReactNode;
+  action: React.ReactNode;
   appearance: Appearance;
-  settings: () => void;
 }) {
   return (
     <nav className="cala-mobile-dock" aria-label={uiText('workspaceTitle')}>
@@ -274,6 +271,7 @@ export function MobileDock({
         {mobileTabs(appearance).map(({ id, label, Icon }) => (
           <button
             key={id}
+            data-tab={id}
             aria-label={label}
             title={label}
             aria-current={tab === id ? 'page' : undefined}
@@ -286,15 +284,9 @@ export function MobileDock({
             <span className="mobile-nav-label">{label}</span>
           </button>
         ))}
+        {action}
       </div>
-      <button
-        className="mobile-rail-settings"
-        aria-label={uiText('settings')}
-        title={uiText('settings')}
-        onClick={settings}
-      >
-        <Settings2 size={19} />
-      </button>
+      {bot}
     </nav>
   );
 }
@@ -334,11 +326,7 @@ export function MobileNavigation({
           </header>
           <nav>
             {mobileTabs(appearance).map(({ id, label, Icon }) => (
-              <button
-                key={id}
-                aria-current={tab === id ? 'page' : undefined}
-                onClick={() => visit(() => select(id))}
-              >
+              <button key={id} aria-current={tab === id ? 'page' : undefined} onClick={() => visit(() => select(id))}>
                 <Icon size={20} />
                 {label}
               </button>
@@ -358,6 +346,7 @@ export function MobileCreate({ label, onClick }: { label: string; onClick: () =>
   return (
     <button className="cala-mobile-create" aria-label={label} onClick={onClick}>
       <Plus size={25} aria-hidden="true" />
+      <span className="mobile-nav-label">{uiText('create')}</span>
     </button>
   );
 }
