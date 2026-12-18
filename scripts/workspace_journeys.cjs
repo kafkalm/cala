@@ -1197,7 +1197,7 @@ module.exports=async function journeys({win,phone,space,project,api,dir,electron
    assert.equal(await topicInput.inputValue(),'$cala-prepare ');
    await topicInput.fill('Read @cala-brief');
    await suggestion.waitFor();
-   await topicInput.press('Enter');
+   if(mobile)await suggestion.tap();else await topicInput.press('Enter');
    assert.equal(await topicInput.inputValue(),'Read @cala-brief.md ');
    await topicInput.fill('');
    if(mobile){
