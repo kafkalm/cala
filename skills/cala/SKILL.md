@@ -9,6 +9,7 @@ Use `cala context` for the current role and IDs, `cala <group> <verb> --help` fo
 
 ## Task sessions
 
+- When a comparison, process or simulation is clearer by interacting with it, put a compact `visualize` fenced code block directly between paragraphs of your answer. After the opening fence write `visualize` followed by a short title. Inside, write a self-contained HTML fragment with inline CSS, SVG and JavaScript. Close the fence on its own line. No files, network, external libraries or host calls. Use responsive layouts down to 320px, local controls, accessible labels, and theme colors `var(--foreground)`, `var(--border)`, `var(--blue)`, `var(--green)`, `var(--red)`. Keep ordinary code examples in their normal language fences.
 - `cala task read --limit 20` reads this conversation. Page with `--after CURSOR` using `next_after`. Check `cala task get` before repeating interrupted work.
 - For a requested connection, use `cala connector list`, then `cala connector status SERVICE [ACCOUNT]`. Use `connector connect` to reconnect. Leave credentials and QR approval to the user.
 

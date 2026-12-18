@@ -20,7 +20,7 @@ test('desktop and iOS each build a single UI without importing pages through sha
       write: false,
       metafile: true,
       packages: 'external',
-      loader: { '.png': 'dataurl', '.webp': 'dataurl', '.svg': 'dataurl' },
+      loader: { '.css': 'text', '.png': 'dataurl', '.webp': 'dataurl', '.svg': 'dataurl' },
     }).metafile;
     assert.ok(inputs[directory + 'App.tsx']);
     for (const [file, module] of Object.entries(inputs)) {

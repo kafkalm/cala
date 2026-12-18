@@ -42,3 +42,8 @@
   padding-right:0;width:calc(100% - 60px);
 }
 @media (pointer:fine) { .desktop-app .markdown-review-actions {display:none} }
+.desktop-app .session-page[data-expanded=true] .session-scroll:has(.session-visual[data-wide]) {container-type:inline-size}
+.desktop-app .session-page[data-expanded=true] .session-visual[data-wide] {
+  width:clamp(100%,100cqi - 60px,1024px);
+  margin-inline-start:min(0px,max(50% - 50cqi + 30px,50% - 512px));
+}

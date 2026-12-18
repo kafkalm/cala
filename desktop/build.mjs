@@ -107,7 +107,7 @@ async function desktopStyles() {
 async function render(ui, css, output) {
   const bundle = await build({
     charset: 'utf8',
-    loader: { '.png': 'dataurl', '.webp': 'dataurl', '.svg': 'dataurl' },
+    loader: { '.css': 'text', '.png': 'dataurl', '.webp': 'dataurl', '.svg': 'dataurl' },
     stdin: {
       contents: `
         import React from 'react';

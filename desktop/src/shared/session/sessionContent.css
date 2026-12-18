@@ -529,3 +529,10 @@ button.session-context-meter:hover,button.session-context-meter[data-popup-open]
 .file-diff .patch-line[data-kind=add] b {color:var(--status-green)}
 .file-diff .patch-line[data-kind=remove] b {color:var(--text-danger)}
 .file-diff section[data-current=true] .file-hunk {box-shadow:inset 3px 0 var(--action-focus);color:var(--wordmark)}
+
+.session-visual {margin:.9em 0;min-width:0}
+.session-visual iframe {display:block;width:100%;height:48px;border:none;font:inherit;background:transparent}
+.session-visual :is([role=status],[role=alert]) {
+  display:flex;align-items:center;gap:8px;min-height:44px;color:var(--text-secondary);font-size:var(--type-control);
+}
+.session-visual button {color:var(--action-focus);min-height:44px;flex:none}

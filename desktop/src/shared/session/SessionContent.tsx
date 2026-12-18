@@ -6,6 +6,8 @@ import {copyCode,RichCodeBlock} from './RichCodeBlock';
 import {copyText} from './SessionFiles';
 import React,{useEffect,useMemo,useRef,useState} from 'react';
 import {fileLink,localHref} from './fileLinks';
+import {messageBlocks} from './messageBlocks';
+import {Visualization} from './Visualization';
 import {frontmatter} from './frontmatter';
 import {Collapsible} from '@base-ui/react/collapsible';
 import {ContextMenu} from '@base-ui/react/context-menu';
@@ -55,9 +57,13 @@ function MarkdownProse({text,...props}:ContentProps&{text:string}){
     </Tooltip.Portal>
   </Tooltip.Root>}</>;
 }
-export function Markdown({text,...props}:ContentProps&{text:string}){
- const blocks=useMemo(()=>{const result:({type:'prose';text:string}|{type:'code';text:string;language:string})[]=[];for(const token of marked.lexer(text)){if(token.type==='code')result.push({type:'code',text:token.text,language:(token.lang||'').split(/\s/)[0].toLowerCase()});else{const last=result.at(-1);if(last?.type==='prose')last.text+=token.raw;else result.push({type:'prose',text:token.raw})}}return result},[text]);
- return <div className="markdown-content">{blocks.map((block,i)=>block.type==='code'?<RichCodeBlock key={i} source={block.text} language={block.language} {...props}/>:<MarkdownProse key={i} text={block.text} {...props}/>)}</div>
+export function Markdown({text,assistant,...props}:ContentProps&{text:string;assistant?:boolean}){
+ const blocks=useMemo(()=>messageBlocks(text,assistant),[text,assistant]);
+ return <div className="markdown-content">{blocks.map((block,i)=>{
+   if(block.type==='visual')return <Visualization key={i+('path' in block?block.path:'')} block={block} loadFile={props.loadFile}/>;
+   if(block.type==='code')return <RichCodeBlock key={i} source={block.text} language={block.language} {...props}/>;
+   return <MarkdownProse key={i} text={block.text} {...props}/>;
+ })}</div>
 }
 export function DiffView({files,full=false,open}: {files:FilePatch[];full?:boolean;open?:(a:SessionArtifact)=>void;}){
   const count=(sign:string)=>files.reduce((sum,f)=>sum+f.diff.split(/^@@ [^\n]*\n/m).slice(1).reduce((total,hunk)=>total+hunk.split('\n').filter(line=>line.startsWith(sign)).length,0),0);
@@ -128,7 +134,7 @@ function TurnExecution({execution,children,...props}:ContentProps&{execution:Non
       <div className="turn-times">{uiText('start')} {clock(startedAt)}<span>→</span>{uiText('boardDone')} {clock(finishedAt)}</div>
       {steps.map(step=>{
         if(step.kind==='activity')return <ActivityStep key={step.id} entry={step}/>;
-        if(step.kind==='assistant')return <div key={step.id} className="turn-progress"><Markdown text={step.text} {...props}/></div>;
+        if(step.kind==='assistant')return <div key={step.id} className="turn-progress"><Markdown assistant text={step.text} {...props}/></div>;
         if(step.kind==='receipt')return <SessionReceipt key={step.id} entry={step}/>;
         const title=step.kind==='plan'?step.steps?.map(item=>item.step).join(' · '):
           step.kind==='diff'?step.files?.map(file=>file.path).join(', ')||uiText('changes'):step.title||step.text;
@@ -218,7 +224,7 @@ export function SessionTranscript({entries,agent,anchor,firstRenderedGroup,...pr
     {entry.kind==='assistant'&&(entry.execution
       ?<TurnExecution execution={entry.execution} {...props}>{author}</TurnExecution>
       :<div className="chat-author">{author}</div>)}
-    <Markdown text={entry.text} {...props}/>
+    <Markdown assistant={entry.kind==='assistant'} text={entry.text} {...props}/>
     {entry.attachments&&<div className="chat-attachments">{entry.attachments.map(({path,name},index)=>
       <span key={index} title={path}><FileText size={14}/>{name}</span>
     )}</div>}
