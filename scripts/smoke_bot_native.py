@@ -69,6 +69,19 @@ class Model(http.server.BaseHTTPRequestHandler):
             payload['type'] = event
         self.wfile.write((header + 'data: ' + json.dumps(payload) + '\n\n').encode())
 
+    def model_request(self, body):
+        if not self.server.requests:
+            self.server.first = time.monotonic()
+            messages = body.get('input', body.get('messages', body.get('contents', [])))
+            self.server.user = str([m for m in messages if m.get('role') == 'user'])
+            self.server.instructions = str([
+                body.get('system'), body.get('systemInstruction'), body.get('instructions'),
+                *[m for m in messages if m.get('role') in ('system', 'developer')],
+            ])
+        self.server.requests.append(str(body))
+        if len(self.server.requests) <= 5:
+            return call(self.server.agent, body, self.server.color)
+
     def do_POST(self):
         data = self.rfile.read(int(self.headers['Content-Length']))
         if self.headers.get('Content-Encoding') == 'zstd':
@@ -76,10 +89,8 @@ class Model(http.server.BaseHTTPRequestHandler):
         body = json.loads(data)
         # Some clients separately request titles and summaries.
         action, text = None, 'Title'
-        if body.get('tools') and 'You are Cala Bot,' in str(body):
-            self.server.requests.append(str(body))
-            if len(self.server.requests) <= 5:
-                action = call(self.server.agent, body, self.server.color)
+        if body.get('tools') and 'Cala Skill (' in str(body):
+            action = self.model_request(body)
             text = 'FRONTEND_OK'
         self.send_response(200)
         self.send_header('Content-Type', 'text/event-stream')
@@ -172,12 +183,14 @@ requires_openai_auth=false
                    OPENCODE_DISABLE_DEFAULT_PLUGINS='true')
         local = dict(npm='@ai-sdk/openai-compatible', name='Local', options=dict(apiKey='local-only', baseURL=url+'/v1'),
                      models={'cala-test': {'name': 'Cala test'}})
+        save('.config/opencode/AGENTS.md','Existing global instructions.')
         save('.config/opencode/opencode.json', dict(enabled_providers=['localtest'],
              model='localtest/cala-test', provider=dict(localtest=local)))
     elif agent == 'pi':
         env.update(PI_CODING_AGENT_DIR=str(home / 'pi'), PI_OFFLINE='1')
         local = dict(api='openai-completions', apiKey='local-only', baseUrl=url+'/v1',
                      models=[dict(id='cala-test', contextWindow=100000, maxTokens=1024)])
+        save('pi/AGENTS.md','Existing global instructions.')
         save('pi/models.json', dict(providers=dict(localtest=local)))
         save('pi/settings.json', dict(defaultProvider='localtest', defaultModel='cala-test'))
     elif agent == 'dsh':
@@ -193,10 +206,11 @@ def exercise(agent, home, model):
     model.agent = agent
     threading.Thread(target=model.serve_forever, daemon=True).start()
     env = environment(agent, home, f'http://127.0.0.1:{model.server_port}')
+    env['CALA_SESSION_IDLE_SECS'] = '2'
     core = subprocess.Popen([ROOT / 'target/debug/cala-core'], env=env, cwd=home, stderr=subprocess.PIPE, text=True)
 
     def api(path, body=None):
-        req = urllib.request.Request(base + '/v1/' + path, data=json.dumps(body).encode() if body else None,
+        req = urllib.request.Request(base + '/v1/' + path, data=json.dumps(body).encode() if body is not None else None,
                 headers={'Authorization': 'Bearer ' + env['CALA_TOKEN'], 'Content-Type': 'application/json'})
         with urllib.request.urlopen(req, timeout=8) as response:
             return json.load(response)
@@ -205,12 +219,88 @@ def exercise(agent, home, model):
         line = core.stderr.readline()
         assert 'listening on ' in line, line
         base = 'http://' + line.split('listening on ')[1].split()[0]
+        # Exercise real provider serialization in a project, including a
+        # second turn on the resident session. Never write project instructions.
+        project = api('projects', dict(name='Native'))
+        root = Path(project['workdir'])
+        (root/'AGENTS.md').write_text('Existing project instructions.')
+        topic = api('topics', dict(project_id=project['id'],title='Native',worktree=False))
+        def opens():
+            cursor, count = 0, 0
+            while True:
+                page = api('events?task_id='+task_a+'&after='+str(cursor))
+                if not page['events']:
+                    return count
+                count += sum(e['kind']=='session.ready' and e['task_id']==task_a for e in page['events'])
+                cursor = page['next_cursor']
+
+        timings=[]
+        for index,prompt in enumerate(('First ordinary turn','Follow-up ordinary turn','Unrelated task','Back to original','After idle')):
+            if index==4:
+                before=opens()
+                time.sleep(2.6)
+            model.color,model.requests=None,[]
+            start=time.monotonic()
+            if index in (0,2):
+                task = api('tasks', dict(topic_id=topic['id'], title='Plain', prompt=prompt, agent=agent,
+                                         provider_id='native-'+agent))
+                route = 'tasks/'+task['id']
+                if index==0:
+                    original=route
+                    task_a=task['id']
+                api(route+'/run', {})
+            else:
+                route=original
+                api(route+'/reply', dict(prompt=prompt))
+            deadline = time.monotonic()+45
+            while time.monotonic()<deadline:
+                result=api(route)
+                if result['status']!='running':break
+                time.sleep(.05)
+            assert result['status']=='completed' and model.requests, (agent,result['status'])
+            assert 'Cala Skill (task)' in model.instructions and 'Cala Skill (' not in model.user and prompt in model.user, agent
+            timings.append(round((model.first-start)*1000))
+            if index==2:
+                assert 'First ordinary turn' not in model.user, agent
+            if index==0:
+                thread_a=result['session']['native_session_id']
+            if index==4:
+                assert opens()==before+1, (agent,'idle process did not retire')
+                assert result['session']['native_session_id']==thread_a
+            if index in (3,4):
+                assert 'Unrelated task' not in model.user and 'First ordinary turn' in model.user, (agent,model.user[-350:])
+            if agent in ('opencode','pi'):
+                assert 'Existing global instructions.' in model.instructions
+            assert (root/'AGENTS.md').read_text()=='Existing project instructions.'
+        print(f'PASS {agent} · ordinary A → A → B → A → idle resume, ms',timings,flush=True)
         flow = None
         turns = ['dark', 'light']
         if agent == 'codex':
             # A thread started without dynamic tools can acquire its first
             # window via a namespaced MCP tool on resume.
             turns += [None, 'dark']
+        client = dict(id=str(uuid.uuid4()), settings=dict(theme=dict(current='light', options=['light','dark','system'])),
+                      views=['kanban','radar'], connections=['feishu'], agent_selection=True, reveal=True)
+        for phase, count in [('independent', 4), ('continued', 3)]:
+            timings = []
+            for index in range(count):
+                model.color, model.requests = None, []
+                prompt = f'Hello {phase} {index}'
+                data = dict(id=str(uuid.uuid4()), text=prompt, agent=agent, client=client,
+                            provider_id='native-'+agent, space='personal')
+                if phase == 'continued':
+                    data['flow'] = test
+                start = time.monotonic()
+                test = api('bot/send', data)['flow']
+                while time.monotonic() < start+45:
+                    latest = api('workspace/activity?flow=' + test)['items'][0]
+                    if latest['state'] != 'running':
+                        break
+                    time.sleep(.02)
+                assert latest['state']=='idle' and model.requests and prompt in model.user, (agent,latest)
+                assert 'Cala Skill (bot)' in model.instructions and 'Cala Skill (' not in model.user
+                timings.append(round((model.first-start)*1000))
+            print(f'{agent} Bot {phase} → first local model request, ms',timings,flush=True)
         for color in turns:
             model.color, model.requests = color, []
             if color is None:
@@ -244,6 +334,12 @@ def exercise(agent, home, model):
                     assert receipt['status'] == 'applied'
             latest = api('workspace/activity?flow=' + flow)['items'][0]
             assert latest['state'] == 'idle' and 'FRONTEND_OK' in latest['text'] and action_id, (agent, latest['text'])
+            assert f'Switch Cala to {color} mode.' in model.user, agent
+            for marker in ('You are Cala Bot,', 'Cala Skill (bot)'):
+                assert marker in model.instructions and marker not in model.user, (agent, marker)
+            # Saved Codex threads retain their initial developer instructions.
+            # On resume, the latest window state must still reach the model.
+            assert f'"theme":"{previous}"' in model.requests[0], (agent, previous)
             assert any('Cala Skill (bot)' in r and 'call_cli_'+color in r and cli_field in r for r in model.requests), agent
             assert any(action_id in r and 'applied' in r and color in r for r in model.requests), agent
         print(f'PASS {agent} · injected Skill and CLI, tool discovery, receipt, resume on another window', flush=True)

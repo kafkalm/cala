@@ -1,0 +1,338 @@
+//! Executor-local ownership. A registered root lives only as long as its
+//! session, side question or PTY. Never infer ownership from a shared cwd.
+mod control;
+mod identity;
+mod ports;
+use anyhow::{ensure, Context, Result};
+pub use control::Stop;
+use serde::Serialize;
+use std::{
+    collections::{BTreeMap, HashMap, HashSet},
+    path::Path,
+    sync::{Arc, Mutex},
+    time::{Duration, Instant},
+};
+use tokio::process::Command;
+
+#[derive(Clone, Copy, Serialize, PartialEq, Eq, PartialOrd, Ord, Hash)]
+#[serde(rename_all = "lowercase")]
+pub enum Kind {
+    Agent,
+    Side,
+    Terminal,
+}
+
+type Roots = Arc<Mutex<BTreeMap<u32, (String, Kind, Instant, Option<u64>)>>>;
+
+#[derive(Default)]
+pub struct Processes {
+    roots: Roots,
+    keys: std::collections::hash_map::RandomState,
+    snapshot: tokio::sync::Mutex<Option<(Instant, Arc<Table>)>>,
+}
+
+pub struct Registration(Roots, u32, Instant);
+impl Drop for Registration {
+    fn drop(&mut self) {
+        let mut roots = self.0.lock().unwrap();
+        if roots.get(&self.1).is_some_and(|root| root.2 == self.2) {
+            roots.remove(&self.1);
+        }
+    }
+}
+
+#[derive(Serialize)]
+pub struct Process {
+    pid: u32,
+    parent: Option<u32>,
+    #[serde(skip)]
+    observed_parent: u32,
+    kind: Kind,
+    name: String,
+    rss_kib: u64,
+    cpu: f32,
+    ports: Vec<u16>,
+    stop: Option<String>,
+    tree: Option<String>,
+    count: usize,
+    #[serde(skip)]
+    identity: Option<identity::Identity>,
+}
+
+impl Processes {
+    pub fn register(&self, task: &str, kind: Kind, pid: u32) -> Registration {
+        let started = Instant::now();
+        let born = identity::inspect(pid).map(|x| x.born);
+        self.roots
+            .lock()
+            .unwrap()
+            .insert(pid, (task.to_owned(), kind, started, born));
+        Registration(self.roots.clone(), pid, started)
+    }
+
+    // Coalesce concurrent readers. A retirement requires a scan *started*
+    // after its idle deadline, even if a monitor has just populated the cache.
+    async fn read(&self, since: Instant, coalesce_idle: bool) -> Result<Arc<Table>> {
+        let mut cache = self.snapshot.lock().await;
+        if let Some((at, table)) = cache.as_ref() {
+            if *at >= since && at.elapsed() < Duration::from_millis(500) {
+                return Ok(table.clone());
+            }
+        }
+        if coalesce_idle {
+            // Let other sessions expiring on the same tick join this sweep.
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+        let at = Instant::now();
+        let output = tokio::time::timeout(
+            Duration::from_secs(2),
+            Command::new("/bin/ps")
+                .env("LC_ALL", "C")
+                .args(["-axww", "-o", "pid=,ppid=,pgid=,rss=,%cpu=,comm="])
+                .kill_on_drop(true)
+                .output(),
+        )
+        .await??;
+        ensure!(output.status.success(), "Process inspection failed");
+        let table = Arc::new(Table::parse(&String::from_utf8_lossy(&output.stdout))?);
+        *cache = Some((at, table.clone()));
+        Ok(table)
+    }
+
+    pub async fn list(&self, task: &str) -> Result<Vec<Process>> {
+        let mut rows = self.sample(task, false).await?;
+        ports::attach(&mut rows).await;
+        Ok(rows)
+    }
+
+    async fn sample(&self, task: &str, fresh: bool) -> Result<Vec<Process>> {
+        let mut roots: Vec<_> = self
+            .roots
+            .lock()
+            .unwrap()
+            .iter()
+            .filter(|(_, (owner, ..))| owner == task)
+            .map(|(&pid, (_, kind, started, born))| (*kind, pid, *started, *born))
+            .collect();
+        // A new Agent or terminal may already be running while the previous
+        // scan (e.g. the retirement of its predecessor) is still cached.
+        let Some(since) = roots.iter().map(|r| r.2).max() else {
+            return Ok(vec![]);
+        };
+        roots.sort_unstable();
+        let table = self
+            .read(if fresh { Instant::now() } else { since }, false)
+            .await?;
+
+        let mut rows = Vec::new();
+        for (kind, pid, started, born) in roots {
+            let mut tree = table.tree(pid, kind);
+            self.controls(task, started, born, &mut tree);
+            if self
+                .roots
+                .lock()
+                .unwrap()
+                .get(&pid)
+                .is_some_and(|(owner, role, at, _)| {
+                    owner == task && *role == kind && started == *at
+                })
+            {
+                rows.extend(tree);
+            }
+        }
+        Ok(rows)
+    }
+
+    pub async fn can_release(&self, pid: u32) -> bool {
+        let Ok(table) = self.read(Instant::now(), true).await else {
+            return false;
+        };
+        let Ok(exe) = std::env::current_exe() else {
+            return false;
+        };
+        table.only_relay(pid, &exe)
+    }
+}
+
+struct Row {
+    parent: u32,
+    group: u32,
+    name: String,
+    rss_kib: u64,
+    cpu: f32,
+}
+
+#[derive(Default)]
+struct Table {
+    rows: HashMap<u32, Row>,
+    children: HashMap<u32, Vec<u32>>,
+    groups: HashMap<u32, Vec<u32>>,
+}
+impl Table {
+    fn parse(output: &str) -> Result<Self> {
+        let mut table = Self::default();
+        for line in output.lines() {
+            let mut rest = line;
+            let mut field = || -> Result<&str> {
+                let (value, tail) = rest
+                    .trim_start()
+                    .split_once(char::is_whitespace)
+                    .context("Incomplete process row")?;
+                rest = tail;
+                Ok(value)
+            };
+            let pid = field()?.parse()?;
+            let parent = field()?.parse()?;
+            let group = field()?.parse()?;
+            let rss_kib = field()?.parse()?;
+            let cpu = field()?.parse()?;
+            let name = Path::new(rest.trim_start())
+                .file_name()
+                .context("Missing process name")?
+                .to_string_lossy()
+                .into_owned();
+            table.rows.insert(
+                pid,
+                Row {
+                    parent,
+                    group,
+                    name,
+                    rss_kib,
+                    cpu,
+                },
+            );
+            table.children.entry(parent).or_default().push(pid);
+            table.groups.entry(group).or_default().push(pid);
+        }
+        Ok(table)
+    }
+
+    fn tree(&self, root: u32, kind: Kind) -> Vec<Process> {
+        let mut rows = Vec::new();
+        let Some(first) = self.rows.get(&root) else {
+            return rows;
+        };
+        let mut stack = Vec::new();
+        // A shell can exit first. Retain reparented members of the dedicated
+        // group as well as descendants that created their own process group.
+        if first.group == root {
+            for &pid in self.groups[&root].iter().rev() {
+                let parent = self.rows[&pid].parent;
+                if self.rows.get(&parent).is_none_or(|p| p.group != root) {
+                    stack.push((pid, Some(root)));
+                }
+            }
+        }
+        stack.push((root, None));
+        let mut seen = HashSet::new();
+        while let Some((pid, parent)) = stack.pop() {
+            if !seen.insert(pid) {
+                continue;
+            }
+            let row = &self.rows[&pid];
+            rows.push(Process {
+                pid,
+                parent,
+                observed_parent: row.parent,
+                kind,
+                name: row.name.clone(),
+                rss_kib: row.rss_kib,
+                cpu: row.cpu,
+                ports: vec![],
+                stop: None,
+                tree: None,
+                count: 1,
+                identity: None,
+            });
+            if let Some(children) = self.children.get(&pid) {
+                stack.extend(children.iter().rev().map(|&child| (child, Some(pid))));
+            }
+        }
+        rows
+    }
+
+    fn only_relay(&self, pid: u32, exe: &Path) -> bool {
+        let tree = self.tree(pid, Kind::Agent);
+        !tree.is_empty()
+            && tree.iter().skip(1).all(|p| {
+                self.rows[&p.pid].parent == pid && Some(p.name.as_ref()) == exe.file_name()
+            })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn groups_and_descendants_are_distinct_from_other_sessions() {
+        let table = Table::parse(
+            "10 1 10 70 0.1 /bin/codex
+            11 10 11 20 1.0 /an app/cala-core
+            12 11 12 30 0.0 /bin/sh
+            13 12 13 40 132.8 /bin/node
+            15 14 10 90 0.0 /bin/child
+            14 1 10 10 0.0 /bin/detached
+            20 1 20 1 0.2 /bin/codex
+            21 20 20 1 0.1 /test/cala-core",
+        )
+        .unwrap();
+        let tree = table.tree(10, Kind::Agent);
+        assert_eq!(
+            tree.iter().map(|p| (p.pid, p.parent)).collect::<Vec<_>>(),
+            [
+                (10, None),
+                (11, Some(10)),
+                (12, Some(11)),
+                (13, Some(12)),
+                (14, Some(10)),
+                (15, Some(14))
+            ]
+        );
+        assert_eq!(tree[1].name, "cala-core");
+        assert_eq!(tree[3].cpu, 132.8);
+        let exe = Path::new("/test/cala-core");
+        assert!(!table.only_relay(10, exe));
+        assert!(table.only_relay(20, exe));
+        assert!(!table.only_relay(999, exe));
+        assert!(Table::parse("10 1 10 4 0.0 app\n11 10").is_err());
+    }
+
+    #[test]
+    fn a_descendant_under_a_relay_or_a_reparented_process_keeps_the_agent_alive() {
+        for extra in ["12 11 12 1 0.0 node", "12 1 10 1 0.0 dev server"] {
+            let table = Table::parse(&format!(
+                "10 1 10 1 0.0 agent\n11 10 11 1 0.0 cala-core\n{extra}"
+            ))
+            .unwrap();
+            assert!(!table.only_relay(10, Path::new("cala-core")));
+        }
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn simultaneous_expirations_share_a_fresh_scan_and_drop_unregisters() {
+        let registry = Processes::default();
+        let pid = std::process::id();
+        let guard = registry.register("A", Kind::Agent, pid);
+        let old = registry.read(Instant::now(), false).await.unwrap();
+        let scans =
+            futures_util::future::join_all((0..64).map(|_| registry.read(Instant::now(), true)))
+                .await;
+        let new = scans[0].as_ref().unwrap();
+        assert!(!Arc::ptr_eq(&old, new));
+        assert!(scans
+            .iter()
+            .all(|scan| Arc::ptr_eq(new, scan.as_ref().unwrap())));
+        assert_eq!(registry.list("A").await.unwrap()[0].pid, pid);
+        assert!(registry.list("B").await.unwrap().is_empty());
+        drop(guard);
+        assert!(registry.list("A").await.unwrap().is_empty());
+        let _new = registry.register("A", Kind::Agent, pid);
+        assert_eq!(registry.list("A").await.unwrap()[0].pid, pid);
+        assert!(!Arc::ptr_eq(
+            new,
+            &registry.snapshot.lock().await.as_ref().unwrap().1
+        ));
+    }
+}

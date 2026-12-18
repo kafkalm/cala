@@ -85,8 +85,23 @@ async fn run(
     let (command, args) = command(matches);
     let name = command.as_str();
     let host = matches.get_one::<String>("host").map(String::as_str);
+    // Pin the command and its arguments to one lease, including long waits.
+    #[cfg(unix)]
+    let (pipe, scope) = match env::var_os("CALA_CLI_DIR") {
+        Some(dir) => match std::fs::read_link(&dir) {
+            Ok(target) => {
+                let fields = serde_json::from_slice(&std::fs::read(target.join("context.json"))?)?;
+                (Some(target), fields)
+            }
+            Err(e) if e.kind() == io::ErrorKind::InvalidInput => (Some(dir.into()), Value::Null),
+            Err(e) => return Err(e.into()),
+        },
+        None => (None, Value::Null),
+    };
+    #[cfg(not(unix))]
+    let scope = Value::Null;
     let ctx = if host.is_none() {
-        input::context()
+        input::context(&scope)
     } else {
         json!({})
     };
@@ -116,6 +131,10 @@ async fn run(
     let path = host_path(host, &path)?;
     let mut key = matches.get_one::<uuid::Uuid>("key").copied();
     let mut client = CoreClient::from_env()?;
+    #[cfg(unix)]
+    {
+        client.pipe = pipe;
+    }
     if let Some(reason) = matches.get_one::<String>("reason") {
         client = client.with_reason(reason)
     }

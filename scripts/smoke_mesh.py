@@ -42,7 +42,7 @@ def setup(tmp, stack):
         shutil.copy(ROOT / "scripts/fixtures" / name, tmp / name)
     (tmp / "bot.py").write_text("""import json,subprocess,uuid
 def run_bot(thread,prompt,*args):
-    text=prompt.split("User: ")[-1].strip()
+    text=prompt.strip()
     if text.startswith("新增会话 "):
         _, host, topic = text.split()
         task = subprocess.check_output(["cala","--json","--host",host,"--key",str(uuid.uuid4()),"--reason","user request","task","create",topic,"Extra session"],text=True)
@@ -198,6 +198,11 @@ def main():
         assert first == p.request(remote + "/topics/start", prompt, k)
         task = first["task"]["id"]
         wait(lambda: p.request(remote + "/tasks/" + task + "/requests")["requests"])
+        info = "/tasks/" + task + "/session/processes"
+        roots = p.request(remote + info)["processes"]
+        assert roots[0]["kind"] == "agent" and roots[0]["pid"] == b.request("/v1" + info)["processes"][0]["pid"]
+        assert roots[0]["stop"] is None
+        p.request(remote + info + "/stop", dict(pid=roots[0]["pid"], target="invalid", tree=False), key(), expected=409)
         assert not a.request("/v1/snapshot")["tasks"]
         assert len(b.request("/v1/snapshot")["tasks"]) == 1
         print("direct task + receipt + permissions ok", flush=True)

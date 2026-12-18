@@ -74,9 +74,29 @@ cala race choose RACE WORKER
 | Cala Bot | 当前委托、空间和可选项目。按 [Bot 能力表](../crates/cala-core/src/api/bot/capabilities.rs) 操作工作区，保留确认与决策记录 |
 | 模型探测、登录、后台只读分析 | 不注入交互会话身份 |
 
-[启动器](../crates/cala-core/src/agent_cli.rs)在启动、恢复和更换 Agent 时为进程绑定身份。Codex 用线程指令，Claude Code 用追加系统提示，OpenCode、Antigravity、Pi 和 DSH 用 ACP 的首条业务消息。常驻进程的普通后续轮次不重复注入。完整 Skill 编译进程序，无需改项目文件、全局 Agent 配置或 Shell 配置。
+[启动器](../crates/cala-core/src/agent_cli.rs)按身份选取内置 Skill。普通会话、Commander、Worker、Bot 和侧聊共用[指令传递逻辑](../crates/cala-core/src/agents/instructions.rs)。用户正文保留原文和首尾空白。角色说明、交接历史、重启决策和侧聊背景不写入正文。附件仍按原协议提供文件路径和图片。
 
-macOS、Linux 使用[进程专属命名管道](../crates/cala-core/src/session_pipe.rs)传输 HTTP 请求，复用原 Core 路由和授权。这样命令可在限制网络的 Shell 内执行，子进程也不需主机管理员令牌。进程结束后通道失效。临时 PATH 指向同版本的 `cala`。若执行机只部署了当前 `cala-core`，临时链接会进入同一份 CLI 实现。
+| 客户端 | 指令和上下文 |
+| --- | --- |
+| Codex | `developerInstructions` 提供角色说明。`additionalContext` 把窗口、记忆和引用等分别标为 `untrusted`。交接时优先用 `thread/inject_items` 保留真实的用户和助手角色 |
+| Claude Code | `--append-system-prompt` |
+| Antigravity | ACP 协商 `_meta.antigravity.systemPrompt.append`。Bot 每轮刷新独立委托目录下的窗口数据 |
+| OpenCode、Pi | 临时配置目录保留原有指令，分别使用 `AGENTS.md` 和 `AGENTS.override.md`。Bot 的窗口数据放入独立委托目录，项目内文件不变 |
+| DSH | 进程专用的 `--patch` 注册系统指令段，每次组装时读取当前会话的数据 |
+
+[普通会话](../crates/cala-core/src/runtime/session.rs)各自独占一个 Agent 进程。同一 Topic 下的两个 Session 也各用一个进程。切换页面或打开其他会话时保留原进程，续聊直接复用。切换 Agent、账号、运行配置或重启 Core 时，按客户端能力恢复原生会话或交接历史。
+
+普通会话在 macOS、Linux 默认[空闲 10 分钟后释放进程](../crates/cala-core/src/runtime/idle.rs)。Core 保留会话记录与命令队列，下一条消息或手动压缩按原生会话 ID 恢复。等待审批、仍有已知后台任务或检测到额外子进程时保留进程。客户端不支持恢复、无法检查进程或运行在 Windows 上时保持常驻。可通过 `CALA_SESSION_IDLE_SECS` 调整秒数，设为 `0` 关闭普通会话的自动回收。执行超时由 `CALA_RUN_TIMEOUT_SECS` 单独控制。
+
+只有 [Cala Bot](../crates/cala-core/src/agents/idle.rs) 使用进程池。每个运行中的委托独占进程。成功结束后，每种客户端最多保留一个空闲进程，120 秒后释放。取消、失败、执行超时后直接丢弃进程。复用前核对启动配置、工作目录、权限、账号环境和工具列表。
+
+| Bot 客户端 | 复用方式 |
+| --- | --- |
+| Codex | 独立委托新建线程，续聊按原线程 ID 恢复 |
+| Claude Code | 一个 stream-json 进程绑定一段对话。同一委托且系统指令与工具配置不变时复用，配置变化时等待记录写完再恢复 |
+| ACP | 独立委托使用 `session/new`，按协商结果使用 `session/close`、`session/resume` 或 `session/load`。未声明关闭能力的进程最多开 16 次会话 |
+
+macOS、Linux 使用[会话专属命名管道](../crates/cala-core/src/session_pipe.rs)传输 HTTP 请求，复用原 Core 路由和授权。普通会话固定绑定自己的 CLI 身份与预览工具。Bot 每轮发送重新绑定 CLI 身份与 MCP 目标。已启动的 CLI 命令固定使用原通道。Windows 仅 Codex Bot 支持跨委托复用。临时 PATH 指向同版本的 `cala`。若执行机只部署了当前 `cala-core`，临时链接会进入同一份 CLI 实现。
 
 ## 迁移与验证
 
@@ -85,7 +105,7 @@ macOS、Linux 使用[进程专属命名管道](../crates/cala-core/src/session_p
 | 验证层 | 范围 |
 | --- | --- |
 | 可重复的集成测试 | [CLI](../scripts/smoke_cli.py)、[会话](../scripts/smoke_agents.py)、[竞赛](../scripts/smoke_races.py)、[Bot](../scripts/smoke_bot_core.py)。六种适配器使用本地协议测试进程，实际启动 Core 和 CLI |
-| [原生 Bot 验收](../scripts/smoke_bot_native.py) | `python3 scripts/smoke_bot_native.py codex claude opencode pi dsh agy`。可只传已安装的客户端。使用隔离目录和本地模型响应，核对 Skill、CLI、工具发现、执行回执和跨窗口恢复 |
+| [原生会话验收](../scripts/smoke_bot_native.py) | `python3 scripts/smoke_bot_native.py codex claude opencode pi dsh agy`。可只传已安装的客户端。使用隔离目录和本地模型响应，核对普通会话 A → A → B → A、空闲回收后原生恢复、消息角色、Bot 工具回执和跨窗口恢复。分别测量独立委托和续聊到首次本地模型请求的耗时 |
 | 原生客户端实测 | macOS 下的 Codex、Claude Code、OpenCode、Pi、DSH 使用本地模型响应，各验证 Task 读历史、Commander 派工并收取结果、Bot 列项目。移除旧工具后，调试版与发布版各复验 15 组 |
 | Antigravity 实测 | 经授权，在空白项目中用已登录的 `agy acp` 单次验证 `cala --json context` 和 `cala --json task read --limit 1`。移除旧工具后用隔离配置和本地模型响应实测 Bot 列项目与前端工具 |
 | 部署与界面 | [SSH](../scripts/smoke_ssh.py) 覆盖双二进制和离线 Core 单文件部署。[双机测试](../scripts/smoke_peers.py) 覆盖指定主机派工、重试、返工、竞赛与选择。[跨端测试](../scripts/smoke_cala_bot.cjs) 连接实际 Core、Electron 和手机视口 |

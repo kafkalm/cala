@@ -49,7 +49,7 @@ fn provider(args: &ArgMatches) -> Result<Value> {
     Ok(json!({"kind":"api","source":source,"api_key":key.trim(),"name":name,"project_id":project}))
 }
 
-pub fn context() -> Value {
+pub fn context(scope: &Value) -> Value {
     let mut result = json!({});
     for field in [
         "role",
@@ -60,7 +60,12 @@ pub fn context() -> Value {
         "space_id",
         "flow_id",
     ] {
-        if let Ok(value) = env::var(format!("CALA_{}", field.to_uppercase())) {
+        let key = format!("CALA_{}", field.to_uppercase());
+        if let Some(value) = scope[&key]
+            .as_str()
+            .map(str::to_owned)
+            .or_else(|| env::var(&key).ok())
+        {
             if !value.is_empty() {
                 result[field] = value.into();
             }

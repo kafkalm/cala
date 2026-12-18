@@ -231,7 +231,7 @@ fn enqueue(
         obj.remove("client");
     }
     let signature = intent.to_string();
-    let text = b["text"].as_str().context("Missing message")?.trim();
+    let text = b["text"].as_str().context("Missing message")?;
     super::required(text)?;
     let id = request_id(headers, b)?;
     let mut db = app.db.0.lock().unwrap();

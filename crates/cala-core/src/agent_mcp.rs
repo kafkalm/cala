@@ -4,7 +4,7 @@ use crate::App;
 use anyhow::{ensure, Context, Result};
 use computer_use::Desktop;
 use serde_json::{json, Value};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex, Weak};
 use tokio::{
     io::{AsyncBufReadExt, AsyncWriteExt, BufReader},
     net::{TcpListener, TcpStream},
@@ -13,11 +13,11 @@ use tokio::{
 
 enum Target {
     Preview(String),
-    Frontend(Arc<crate::api::bot::Frontend>),
+    Frontend(Mutex<Weak<crate::api::bot::Frontend>>),
 }
 
 struct Server {
-    app: Arc<App>,
+    app: Weak<App>,
     target: Target,
     schemas: Vec<Value>,
 }
@@ -25,6 +25,7 @@ struct Server {
 pub struct Bridge {
     pub config: Value,
     listener: JoinHandle<()>,
+    server: Arc<Server>,
 }
 impl Drop for Bridge {
     fn drop(&mut self) {
@@ -32,9 +33,21 @@ impl Drop for Bridge {
     }
 }
 impl Bridge {
+    // Some clients retain the MCP transport across session/close. Keep its
+    // endpoint, but never retain a turn token after the frontend drops.
+    pub fn bind(&self, other: &Self) {
+        if let (Target::Frontend(current), Target::Frontend(next)) =
+            (&self.server.target, &other.server.target)
+        {
+            *current.lock().unwrap() = next.lock().unwrap().clone();
+        }
+    }
+    pub fn schemas(&self) -> &[Value] {
+        &self.server.schemas
+    }
     pub async fn preview(app: Arc<App>, task: String) -> Result<Self> {
         Self::start(Server {
-            app,
+            app: Arc::downgrade(&app),
             target: Target::Preview(task),
             schemas: crate::preview::schemas(),
         })
@@ -42,14 +55,15 @@ impl Bridge {
     }
     pub async fn frontend(app: Arc<App>, tools: Arc<crate::api::bot::Frontend>) -> Result<Self> {
         Self::start(Server {
-            app,
+            app: Arc::downgrade(&app),
             schemas: tools.schemas.clone(),
-            target: Target::Frontend(tools),
+            target: Target::Frontend(Mutex::new(Arc::downgrade(&tools))),
         })
         .await
     }
     async fn start(server: Server) -> Result<Self> {
         let server = Arc::new(server);
+        let binding = server.clone();
         let socket = TcpListener::bind(("127.0.0.1", 0)).await?;
         let port = socket.local_addr()?.port();
         let key = uuid::Uuid::new_v4().to_string();
@@ -64,7 +78,11 @@ impl Bridge {
                 }
             }
         });
-        Ok(Self { config, listener })
+        Ok(Self {
+            config,
+            listener,
+            server: binding,
+        })
     }
 }
 pub async fn relay() -> Result<()> {
@@ -88,7 +106,7 @@ async fn connection(stream: TcpStream, server: Arc<Server>, key: String) -> Resu
         lines.next_line().await?.as_ref() == Some(&key),
         "Invalid capability"
     );
-    let desktop = match server.target {
+    let desktop = match &server.target {
         Target::Preview(_) => Desktop::detect().map(Arc::new),
         Target::Frontend(_) => None,
     };
@@ -154,10 +172,17 @@ async fn respond(server: &Server, id: Value, frame: &Value, desktop: Option<&Des
                 .get("arguments")
                 .cloned()
                 .unwrap_or_else(|| json!({}));
-            let result = match &server.target {
-                Target::Preview(task) => server.app.preview_tool(task, name, args).await,
-                Target::Frontend(tools) => tools.call(&server.app, name, args).await,
-            };
+            let result = async {
+                let app = server.app.upgrade().context("Core stopped")?;
+                match &server.target {
+                    Target::Preview(task) => app.preview_tool(task, name, args).await,
+                    Target::Frontend(window) => {
+                        let tools = window.lock().unwrap().upgrade().context("No active turn")?;
+                        tools.call(&app, name, args).await
+                    }
+                }
+            }
+            .await;
             match result {
                 Ok(image) if image["type"] == "image" => json!({"content":[image]}),
                 Ok(value) => json!({"content":[{"type":"text","text":value.to_string()}]}),

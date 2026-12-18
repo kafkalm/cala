@@ -247,6 +247,8 @@ pub fn router(app: Arc<App>) -> Router {
             get(accounts::project).post(accounts::save_project),
         )
         .route("/v1/tasks/{id}/account", post(accounts::save_task))
+        .route("/v1/tasks/{id}/session/processes", get(tasks::processes))
+        .route("/v1/tasks/{id}/session/processes/stop",post(tasks::stop_process))
         .route(
             "/v1/tasks/{id}/session/config",
             get(tasks::config).put(tasks::set_config),

@@ -14,6 +14,7 @@ mod model_providers;
 mod orchestration;
 mod peers;
 mod preview;
+mod processes;
 mod project;
 mod queries;
 mod radar;
@@ -55,12 +56,15 @@ pub struct App {
     subscription_logins: std::sync::Mutex<std::collections::HashMap<String, tokio::process::Child>>,
     token: String,
     timeout: u64,
+    session_idle_secs: u64,
     shutdown: watch::Sender<bool>,
     topic_start: std::sync::Mutex<()>,
+    processes: processes::Processes,
     sessions: crate::runtime::Sessions,
     side_chats: api::side_chat::Questions,
     cli_sessions: agent_cli::Sessions,
     bot_updates: tokio::sync::Notify,
+    bot_processes: agents::BotProcessPool,
     bot_revision: watch::Sender<u64>,
     worktrees: worktree::Worktrees,
     worktree_retention_days: std::num::NonZeroU32,

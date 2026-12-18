@@ -27,7 +27,7 @@ async function host(name,env={}) {
   assert.ok(base,'Core failed to start');
   async function api(route,body) {
     const response = await fetch(base+route,{method:body?'POST':'GET',
-      headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'},body:JSON.stringify(body)});
+      headers:{Authorization:'Bearer '+token,'Content-Type':'application/json',...(route.endsWith('/processes/stop')?{'Idempotency-Key':crypto.randomUUID()}:{})},body:JSON.stringify(body)});
     const data = await response.json();
     assert.ok(response.ok,JSON.stringify(data));
     return data;
@@ -106,6 +106,57 @@ async function checkZsh(shell) {
   console.log('PASS zsh startup, live ANSI styles, invalid input, existing plugin');
 }
 
+async function checkControls(client, prefix, item, session, shell, live, other) {
+  const path = id => prefix+'/tasks/'+id+'/session/processes';
+  const stop = (row, tree=false, force, id=item.id) => client.api(path(id)+'/stop',{
+    pid:row.pid,target:tree?row.tree:row.stop,tree,force
+  });
+  const agent=live.find(row=>row.kind==='agent'&&row.parent===null);
+  assert.equal(agent.stop,null);
+  assert.equal(shell.stop,null);
+  const sleep=live.find(row=>row.parent===shell.pid&&row.name==='sleep');
+  assert.ok(sleep.stop,JSON.stringify(live));
+  await assert.rejects(stop({...sleep,pid:agent.pid}),/Process changed/);
+  await assert.rejects(stop(sleep,false,undefined,other.id),/Process changed/);
+  await assert.rejects(stop(sleep,false,'fake'),/Process changed/);
+  assert.equal((await client.api(path(item.id))).processes.find(r=>r.pid===sleep.pid).stop,sleep.stop);
+  session.ws.send(Buffer.from([3]));
+  session.ws.send(Buffer.from('echo $MARK-ctrlc\r'));
+  await until(()=>session.text.includes('live-ctrlc'),session);
+  await assert.rejects(stop(sleep),/Process changed/);
+
+  async function snapshot(match) {
+    let rows;
+    for(let i=0;i<30;i++) {
+      rows=(await client.api(path(item.id))).processes;
+      const result=match(rows);
+      if(result)return result;
+      await delay(100);
+    }
+    throw Error(JSON.stringify(rows));
+  }
+  session.ws.send(Buffer.from("sh -c 'sleep 30 & sleep 30 & sleep 30 & wait'\r"));
+  const tree=await snapshot(rows=>rows.find(r=>r.parent===shell.pid&&r.count===4&&r.tree));
+  const child=await snapshot(rows=>rows.find(r=>r.parent===tree.pid&&r.name==='sleep'));
+  assert.equal((await stop(child)).force,null);
+  await assert.rejects(stop(tree,true),/Process changed/);
+  const smaller=await snapshot(rows=>rows.find(r=>r.pid===tree.pid&&r.count===3&&r.tree));
+  assert.equal((await stop(smaller,true)).force,null);
+  session.ws.send(Buffer.from(`sh -c 'trap "" TERM; exec sleep 30'\r`));
+  const stubborn=await snapshot(rows=>rows.find(r=>r.parent===shell.pid&&r.name==='sleep'));
+  const {force}=await stop(stubborn);
+  assert.ok(force);
+  assert.equal((await stop(stubborn,false,force)).force,null);
+  session.ws.send(Buffer.from(`python3 -c 'import socket,time; s=socket.socket(); s.bind(("127.0.0.1",0)); s.listen(); print("port",s.getsockname()[1],flush=True); time.sleep(20)'\r`));
+  await until(()=>/port [0-9]+/.test(session.text), session);
+  const port=Number(session.text.match(/port ([0-9]+)/)[1]);
+  const listener=await snapshot(rows=>rows.find(r=>r.parent===shell.pid&&r.ports.includes(port)));
+  assert.equal((await stop(listener)).force,null);
+  const after=(await client.api(path(item.id))).processes;
+  assert.ok([shell,agent].every(root=>after.some(r=>r.pid===root.pid)));
+  console.log('PASS protected roots, wrong session, stale PID/tree, single, subtree, explicit force, listener');
+}
+
 async function main() {
   const zsh=['/bin/zsh','/usr/bin/zsh'].find(fs.existsSync);
   if(zsh)await checkZsh(zsh);
@@ -113,7 +164,7 @@ async function main() {
   const invite=await b.api('/v1/pairing/invites',{local_url:b.base});
   const peer=await a.api('/v1/peers',{qr_payload:invite.qr_payload,device_name:'local',name:'executor'});
   for(const [target,prefix] of [[a,'/v1'],[b,'/v1/hosts/'+peer.host_id]]){
-    const item=await task(target);
+    const item=await task(target),other=await task(target);
     console.log("opening",prefix);
     const route=prefix+'/tasks/'+item.id+'/terminal';
     assert.equal((await fetch(a.base+route,{method:'POST'})).status,401);
@@ -123,10 +174,13 @@ async function main() {
     one.ws.send(JSON.stringify({resize:{rows:33,cols:99}}));
     one.ws.send(Buffer.from("export MARK=live; stty size; pwd; printf '中文\\n'; sleep 30\r"));
     await until(()=>one.text.includes('33 99')&&one.text.includes(one.cwd),one);
-    one.ws.send(Buffer.from([3]));
-    one.ws.send(Buffer.from('echo $MARK-ctrlc\r'));
-    await until(()=>one.text.includes('live-ctrlc'),one);
-    console.log("interrupt OK");
+    const processes=()=>a.api(prefix+'/tasks/'+item.id+'/session/processes');
+    const live=(await processes()).processes;
+    const shell=live.find(row=>row.kind==='terminal'&&row.parent===null);
+    assert.ok(shell && live.some(row=>row.parent===shell.pid&&row.name==='sleep'), JSON.stringify(live));
+    assert.ok(live.some(row=>row.kind==='agent'&&row.parent===null));
+    assert.ok(live.every(row=>row.rss_kib>=0&&row.cpu>=0&&!row.name.includes('/')));
+    await checkControls(a,prefix,item,one,shell,live,other);
     const closed=once(one.ws,'close',{signal:AbortSignal.timeout(5000)});one.ws.close();await closed;
     const two=await open(a,route,one);
     assert.equal(two.id,one.id);
@@ -134,6 +188,7 @@ async function main() {
     await until(()=>two.text.includes('live-resumed')&&'exit' in two,two);
     const dead=await open(a,route,two);
     assert.equal(dead.expired,true);
+    assert.ok((await processes()).processes.every(row=>row.kind!=='terminal'));
     const fresh=await open(a,route);
     const done=once(fresh.ws,'close',{signal:AbortSignal.timeout(5000)});
     fresh.ws.send(Buffer.from("seq 1 150000; echo $((3+4))-finished\r"));

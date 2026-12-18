@@ -202,6 +202,17 @@ async fn dispatch(State(view): State<Arc<View>>, req: Request<Body>) -> Response
         ),
     }
 }
+async fn connect_local(port: u16) -> std::io::Result<TcpStream> {
+    use std::net::{Ipv6Addr, SocketAddr};
+    TcpStream::connect(
+        &[
+            SocketAddr::from((Ipv4Addr::LOCALHOST, port)),
+            SocketAddr::from((Ipv6Addr::LOCALHOST, port)),
+        ][..],
+    )
+    .await
+}
+
 // The outer upgrade is authenticated by the normal Core API middleware. Its payload
 // contains the inner HTTP exchange, including any development-server WebSocket upgrade.
 pub(super) async fn executor(
@@ -216,14 +227,12 @@ pub(super) async fn executor(
             "Expected WebSocket handshake".into(),
         )
     })?;
-    let tcp = TcpStream::connect((Ipv4Addr::LOCALHOST, port))
-        .await
-        .map_err(|_| {
-            ApiError(
-                StatusCode::BAD_GATEWAY,
-                "Development port unavailable".into(),
-            )
-        })?;
+    let tcp = connect_local(port).await.map_err(|_| {
+        ApiError(
+            StatusCode::BAD_GATEWAY,
+            "Development port unavailable".into(),
+        )
+    })?;
     let mut shutdown = app.shutdown.subscribe();
     let mut revocations = app.devices_revoked.subscribe();
     let device_token = bearer(&req)
@@ -329,7 +338,7 @@ async fn proxy(mut req: Request<Body>, preview: &View) -> Result<Response> {
                 .await?,
         )
     } else {
-        Box::new(TcpStream::connect((Ipv4Addr::LOCALHOST, port)).await?)
+        Box::new(connect_local(port).await?)
     };
     let mut closing = preview.closed.clone();
     let (mut sender, conn) = http1::handshake(TokioIo::new(tcp)).await?;

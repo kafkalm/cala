@@ -69,17 +69,23 @@ pub async fn load() -> Result<(Arc<App>, std::fs::File)> {
         token,
         cli_sessions: Default::default(),
         bot_updates: Default::default(),
+        bot_processes: Default::default(),
         bot_revision: tokio::sync::watch::channel(1).0,
         agent_probes: Default::default(),
         model_catalogs: Default::default(),
         provider_usage: Default::default(),
         agent_installs: Default::default(),
         subscription_logins: Default::default(),
+        session_idle_secs: std::env::var("CALA_SESSION_IDLE_SECS")
+            .unwrap_or_else(|_| "600".into())
+            .parse()
+            .context("CALA_SESSION_IDLE_SECS must be a non-negative integer")?,
         timeout: std::env::var("CALA_RUN_TIMEOUT_SECS")
             .unwrap_or_else(|_| "1800".into())
             .parse()?,
         shutdown,
         topic_start: Default::default(),
+        processes: Default::default(),
         sessions: Default::default(),
         side_chats: Default::default(),
         worktrees,

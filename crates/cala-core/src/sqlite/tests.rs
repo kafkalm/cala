@@ -61,10 +61,8 @@ fn hierarchy_and_recovery_preserve_session() {
     let recovered = db.tasks().get_task(&id).unwrap();
     assert_eq!(recovered.status, "running");
     assert_eq!(recovered.session.id, session);
-    assert_eq!(
-        db.tasks().recovery_work(&id).unwrap().3.as_deref(),
-        Some("original")
-    );
+    let ((_, _, _, native_session), _) = db.tasks().recovery_work(&id).unwrap();
+    assert_eq!(native_session.as_deref(), Some("original"));
     assert_eq!(db.tasks().get_task(&id).unwrap().session.id, session);
 }
 #[test]

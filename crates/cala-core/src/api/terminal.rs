@@ -359,6 +359,14 @@ async fn attach(app: &App, task: Uuid, owner: Owner, mut socket: Socket) -> Resu
             return Ok(());
         }
     };
+    let _process = shell
+        .child
+        .as_ref()
+        .and_then(|child| child.process_id())
+        .map(|pid| {
+            app.processes
+                .register(&task.to_string(), crate::processes::Kind::Terminal, pid)
+        });
     let (sender, mut reconnect) = mpsc::channel(1);
     let _registered = Registration(&app.terminals, (owner, task, id));
     app.terminals
