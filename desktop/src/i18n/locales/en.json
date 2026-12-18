@@ -750,6 +750,8 @@
   "unpairFromDevice": "Unpair from device",
   "revokeAccess": "Revoke access",
   "weekly": "Weekly",
+  "manageSubscriptions": "Manage subscriptions",
+  "accountQuota": "Account quotas",
   "quotaHours": "{value}h",
   "today": "today",
   "resetsAt": "Resets {value} at {value2}",

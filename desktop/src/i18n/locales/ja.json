@@ -750,6 +750,8 @@
   "unpairFromDevice": "ペアリングを解除",
   "revokeAccess": "アクセスを取り消す",
   "weekly": "週間",
+  "manageSubscriptions": "サブスクリプションを管理",
+  "accountQuota": "アカウントの利用枠",
   "quotaHours": "{value} 時間",
   "today": "今日",
   "resetsAt": "{value} {value2} にリセット",

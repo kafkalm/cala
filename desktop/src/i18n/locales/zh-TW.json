@@ -750,6 +750,8 @@
   "unpairFromDevice": "解除對這台裝置的配對",
   "revokeAccess": "撤銷對方訪問",
   "weekly": "每周",
+  "manageSubscriptions": "管理訂閱",
+  "accountQuota": "帳號額度",
   "quotaHours": "{value} 小時",
   "today": "今天",
   "resetsAt": "{value} {value2} 重置",

@@ -1,23 +1,41 @@
+import {agentNames} from '../topics/AgentPicker';
 import type {WorkspaceApi} from '../../api/workspace';
 import {currentLocale,uiText} from '../../i18n';
 import React,{useEffect,useState} from 'react';
 
-type Row={id:string;quota?:{status:string;email?:string|null;plan?:string|null;observed_at_ms?:number;windows:{window_minutes?:number|null;id:string;label:string;used_percent:number|null;remaining_percent:number|null;resets_at_ms:number|null;status?:string}[]};usage?:{total_tokens:number|null;complete:boolean;cost_usd:number|null;cost_complete:boolean;cost_source:string|null}};
+type Row={id:string;name:string;agents:string[];builtin?:boolean;quota?:{status:string;email?:string|null;plan?:string|null;observed_at_ms?:number;windows:{window_minutes?:number|null;id:string;label:string;used_percent:number|null;remaining_percent:number|null;resets_at_ms:number|null;status?:string}[]};usage?:{total_tokens:number|null;complete:boolean;cost_usd:number|null;cost_complete:boolean;cost_source:string|null}};
 export type UsageReport=ReturnType<typeof useProviderUsage>;
 type Quota=NonNullable<Row['quota']>;
-export function useProviderUsage(api:WorkspaceApi,hostId:string,source:string,enabled=true){
+export function useProviderUsage(api:WorkspaceApi,hostId:string,source:string,enabled=true,includeNative=false){
  const [result,setResult]=useState<{hostId?:string;rows:Row[];error?:string;loading:boolean}>({rows:[],loading:true});
  const [revision,reload]=React.useReducer((v:number)=>v+1,0);
  useEffect(()=>{
   if(!enabled)return;
   let active=true;
   setResult(prev=>({rows:prev.hostId===hostId?prev.rows:[],hostId,loading:true}));
-  api<{providers:Row[]}>('providerUsage',{hostId,source,refresh:revision>0})
+  const read=(refresh:boolean)=>api<{providers:Row[]}>('providerUsage',{hostId,source,includeNative,refresh})
    .then(r=>{if(active)setResult({hostId,rows:r.providers,loading:false})})
-   .catch(e=>{if(active)setResult({rows:[],loading:false,error:String(e)})});
-  return()=>{active=false};
- },[api,hostId,revision,enabled,source]);
+   .catch(e=>{if(active)setResult({hostId,rows:[],loading:false,error:String(e)})});
+  void read(revision>0);
+  const timer=includeNative?setInterval(()=>{if(!document.hidden)void read(false)},600000):undefined;
+  return()=>{active=false;clearInterval(timer)};
+ },[api,hostId,revision,enabled,source,includeNative]);
  return {...result,reload};
+}
+
+export function quotaAccounts(rows:Row[]){
+  return rows.flatMap(row=>{
+    const q=row.quota;
+    if(!q||q.status==='unsupported'||(row.builtin&&!q.windows.length&&!q.email))return [];
+    const agent=row.agents[0];
+    const name=row.builtin?agentNames[agent]:row.name;
+    const known=q.windows.filter(w=>w.remaining_percent!==null)
+      .sort((a,b)=>a.remaining_percent!-b.remaining_percent!);
+    const fiveHour=known.find(w=>w.window_minutes===300);
+    const weekly=known.find(w=>w.window_minutes===10080);
+    const periods=fiveHour&&weekly?[fiveHour,weekly]:known.slice(0,1);
+    return [{id:row.id,agent,name,q,periods,left:known[0]?.remaining_percent}];
+  }).sort((a,b)=>(a.left??Infinity)-(b.left??Infinity));
 }
 
 function windowDuration(w:Quota['windows'][number]){
@@ -25,7 +43,7 @@ function windowDuration(w:Quota['windows'][number]){
  return minutes===10080?uiText('weekly'):minutes&&minutes%60===0?(uiText('quotaHours',{value:minutes/60})):minutes?new Intl.NumberFormat(currentLocale(),{style:'unit',unit:'minute'}).format(minutes):'';
 }
 
-function windowLabel(w:Quota['windows'][number]){
+export function windowLabel(w:Quota['windows'][number]){
  const duration=windowDuration(w);
  const group=w.id.split('/')[0];
  if(!duration)return w.label;
@@ -35,12 +53,18 @@ function windowLabel(w:Quota['windows'][number]){
 }
 
 
-function resetLabel(reset:Date){
+export function resetLabel(reset:Date){
  const today=reset.toDateString()===new Date().toDateString();
  const locale=currentLocale();
  const time=reset.toLocaleTimeString(locale,{hour:locale.startsWith('zh')?'2-digit':'numeric',minute:'2-digit'});
  const date=today?uiText('today'):reset.toLocaleDateString(locale,{month:locale.startsWith('zh')?'long':'short',day:'numeric'});
  return uiText('resetsAt',{value:date,value2:time});
+}
+
+export function PlanBadge({plan}:{plan?:string|null}){
+ const label=plan?.replace(/^(ChatGPT|Claude) /i,'').replace(/[_-]/g,' ').replace(/\b[a-z]/g,c=>c.toUpperCase());
+ if(!label)return null;
+ return <span className="am-plan" data-tier={label.split(' ')[0].toLowerCase()}>{label}</span>;
 }
 
 export function NativeQuota({quota,loading}:{quota:Quota;loading:boolean}){

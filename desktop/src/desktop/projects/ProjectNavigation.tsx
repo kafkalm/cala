@@ -1,8 +1,7 @@
-import {uiText} from '../../i18n';
 import React from 'react';
 import {ProjectSetup} from './ProjectSetup';
 import {Collapsible} from '@base-ui/react/collapsible';
-import {ChartNoAxesColumn,LayoutGrid, ChevronDown, Plus, FolderOpen, Folder, PanelLeftOpen, PanelLeftClose} from 'lucide-react';
+import {LayoutGrid, ChevronDown, Plus, FolderOpen, Folder, PanelLeftOpen, PanelLeftClose} from 'lucide-react';
 import { CreateNavigationDialog, useProjectOrganization, type Group } from './ProjectGroups';
 import type { Project, NamedProject } from '../../shared/projects/project';
 import type { Appearance } from '../../useAppearance';
@@ -199,11 +198,6 @@ export function ProjectNavigation({ createTopic,openUserSettings,openProjectSett
         {!iconRail && <><span className="project-name">{t('allProjects')}</span><span className="project-count">{total}</span></>}
       </button>
       {!groupOf(inspiration.id) && projectItem(inspiration)}
-      <button type="button" className="project-row statistics-nav" aria-current={activeView==='TOKEN_STATISTICS'?'page':undefined}
-        title={uiText('tokenStatistics')} aria-label={uiText('tokenStatistics')} onClick={openStatistics}>
-        <span className="project-symbol" aria-hidden="true"><ChartNoAxesColumn size={16}/></span>
-        {!iconRail&&<span className="project-name">{uiText('tokenStatistics')}</span>}
-      </button>
       {organization.groups.map(projectGroup)}
       {!iconRail && <>
         <button type="button" aria-haspopup="dialog" className="project-row project-group-add" onClick={() => setCreateFor('')}>
@@ -218,7 +212,12 @@ export function ProjectNavigation({ createTopic,openUserSettings,openProjectSett
       {projects.filter(p => !groupOf(p.id)).map(projectItem)}
     </nav>
     {overlays}
-    <SidebarSettings appearance={appearance} openSettings={openUserSettings} iconRail={iconRail}
-      selected={!showingBoard && activeView !== 'RADAR' && activeView !== 'TOKEN_STATISTICS'}/>
+    <SidebarSettings space={spaceId} scope={activeScope==='INSPIRATION'?inspirationId:activeScope} view={activeView}
+      name={activeScope==='ALL'?t('allProjects'):projectsById.get(activeScope)?.name||t('inspiration')}
+      openSettings={openUserSettings} openStatistics={openStatistics} manage={()=>{
+        if(activeView==='SUBSCRIPTIONS')document.getElementById('model-sources')?.scrollIntoView({block:'start'});
+        else setActiveView('SUBSCRIPTIONS');
+      }}
+      settingsSelected={!showingBoard && activeView !== 'RADAR' && activeView !== 'TOKEN_STATISTICS'}/>
   </aside>;
 }

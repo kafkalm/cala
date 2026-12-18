@@ -750,6 +750,8 @@
   "unpairFromDevice": "Dissocier l’appareil",
   "revokeAccess": "Révoquer l’accès",
   "weekly": "Hebdomadaire",
+  "manageSubscriptions": "Gérer les abonnements",
+  "accountQuota": "Quotas des comptes",
   "quotaHours": "{value} h",
   "today": "aujourd’hui",
   "resetsAt": "Réinitialisation {value} à {value2}",
