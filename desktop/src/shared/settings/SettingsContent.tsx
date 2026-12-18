@@ -54,6 +54,7 @@ export function settingsPage(view: string) {
 }
 
 type Slots = {
+  voiceModels?: React.ComponentProps<typeof VoiceSettings>['Models'];
   readOnlyConnections?: boolean;
   advancedActions?: React.ReactNode;
   projectSummary?: (p: SettingsProps['projects'][number]) => React.ReactNode;
@@ -61,6 +62,7 @@ type Slots = {
   deviceTools: React.ComponentProps<typeof DevicesPage>['tools'];
 };
 export function SettingsContent({
+  voiceModels,
   readOnlyConnections,
   advancedActions,
   projectSummary,
@@ -104,7 +106,7 @@ export function SettingsContent({
         ) : current === 'PROVIDERS' ? (
           <AgentModelsSettings api={api} />
         ) : current === 'VOICE_SETTINGS' ? (
-          <VoiceSettings back={voiceBack || (() => setView('GENERAL_SETTINGS'))} />
+          <VoiceSettings Models={voiceModels} back={voiceBack || (() => setView('GENERAL_SETTINGS'))} />
         ) : current === 'PROJECTS_SETTINGS' ? (
           <>
             <header className="settings-page-heading">

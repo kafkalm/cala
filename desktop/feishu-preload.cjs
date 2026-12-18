@@ -24,6 +24,10 @@ contextBridge.exposeInMainWorld('calaSetup',action=>ipcRenderer.invoke('cala:set
 ipcRenderer.on('cala:open-setup',()=>window.dispatchEvent(new Event('cala-open-setup')));
 
 if (process.platform === 'darwin') {
+  contextBridge.exposeInMainWorld('calaAppleSpeech', {
+    locales: () => ipcRenderer.invoke('cala:apple-speech'),
+    transcribe: (locale, samples) => ipcRenderer.invoke('cala:apple-speech',locale,samples)
+  });
   contextBridge.exposeInMainWorld('calaDockIcon', mode => ipcRenderer.invoke('cala:dock-icon', mode));
 }
 

@@ -199,3 +199,30 @@
 .extension-install footer button:enabled:last-child:hover {filter:brightness(1.06)}
 .extension-install button:disabled {opacity:.5}
 .extension-install [role=alert] {color:var(--text-danger);margin-top:12px;overflow-wrap:anywhere}
+
+.speech-list {container-type:inline-size}
+.speech-table {background:var(--pane);border:1px solid var(--qt-border-soft);border-radius:12px;overflow:hidden;color:var(--text-secondary);font-size:var(--type-control)}
+.speech-head,.speech-option {display:grid;grid-template-columns:minmax(0,1.4fr) minmax(0,1fr) minmax(72px,.6fr) 76px;align-items:center;gap:8px;padding:7px 16px}
+.speech-head {min-height:34px}
+.speech-option {min-height:45px;border-top:1px solid var(--seam)}
+.speech-option[data-active=true] {background:color-mix(in oklab,#249885 7%,transparent)}
+.speech-option strong {font-size:var(--type-body);font-weight:550;color:var(--text-main)}
+.speech-table :is(.speech-head,.speech-option)>:nth-child(3) {text-align:right;font-variant-numeric:tabular-nums}
+.speech-option>:nth-child(4) {justify-self:end}
+.speech-option progress {width:100%;height:5px;accent-color:var(--action-fill)}
+.speech-language {display:flex;align-items:center;justify-content:space-between;gap:10px;border-top:1px solid var(--seam);padding:8px 16px;color:var(--text-main);font-size:var(--type-body)}
+.speech-language .choice-picker {min-width:0;max-width:65%}
+.speech-language .agent-picker-trigger {max-width:100%;min-height:28px;height:28px;padding:0 6px;font-size:var(--type-control)}
+.speech-option .speech-action {min-width:58px;min-height:28px;padding:3px 10px;border:1px solid var(--qt-border-soft);border-radius:8px;color:var(--text-main);font-weight:500}
+.speech-option .speech-action:hover:not(:disabled) {background:var(--selected)}
+.speech-option .speech-action:active {background:var(--qt-accent-soft)}
+.speech-option small {grid-column:1/-1;color:var(--text-danger);font-size:var(--type-control)}
+.voice-settings .voice-microphone {margin-top:22px;padding-top:0;border:0}
+.voice-settings .voice-microphone h2 {margin-top:20px}
+.voice-settings .voice-test-row {padding:8px 14px;min-height:52px}
+@container (max-width:520px) {
+  .speech-head,.speech-option {grid-template-columns:minmax(0,1fr) 78px 70px;gap:3px 6px;padding-inline:10px}
+  .speech-head>:nth-child(2) {display:none}
+  .speech-option>:nth-child(2) {grid-column:1;grid-row:2}
+  .speech-option>:nth-child(3),.speech-option>:nth-child(4) {grid-row:1/3}
+}
