@@ -17,6 +17,208 @@ final class MobileHostTests: XCTestCase {
         return (try JSONSerialization.jsonObject(with: data) as? [String: Any]) ?? [:]
     }
 
+    // Use smoke_mesh.py --ios. Add --pair and run Cala Pair locally to test eight-digit onboarding.
+    func testMesh() async throws {
+        func control(_ path: String) async throws -> String {
+            var r = URLRequest(url: URL(string: "http://127.0.0.1:5176/" + path)!)
+            r.httpMethod = "POST"
+            let (data, _) = try await URLSession.shared.data(for: r)
+            return String(decoding: data, as: UTF8.self)
+        }
+        guard let offer = try? await control("invite") else { throw XCTSkip("Run the Mesh fixture") }
+        let shortCode = offer.count == 8 && offer.allSatisfy(\.isNumber)
+        let useIntro = shortCode && !MobileHost().paired
+        let pairURL = URL(string: "http://127.0.0.1:8799")!
+        if !useIntro {
+            _ = try await MobileHost(pairService: pairURL).handle(["op":"pair", "invitation":offer])
+        }
+        let previousPairURL = ProcessInfo.processInfo.environment["CALA_PAIR_URL"]
+        setenv("CALA_PAIR_URL", pairURL.absoluteString, 1)
+        defer {
+            if let previousPairURL { setenv("CALA_PAIR_URL", previousPairURL, 1) } else { unsetenv("CALA_PAIR_URL") }
+        }
+        let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.first as? UIWindowScene)
+        let window = UIWindow(windowScene: scene)
+        let controller = WorkspaceController()
+        window.rootViewController = controller
+        window.makeKeyAndVisible()
+        defer { window.isHidden = true }
+        let web = try XCTUnwrap(controller.view as? WKWebView)
+        func wait(_ expr: String) async throws {
+            for _ in 0..<120 {
+                if (try? await web.evaluateJavaScript("Boolean(\(expr))")) as? Bool == true { return }
+                try await Task.sleep(for: .milliseconds(100))
+            }
+            let page = try? await web.evaluateJavaScript("document.body.innerText.slice(0,300)")
+            XCTFail("Waiting for \(expr) on \(page ?? "")")
+            throw NSError(domain:"CalaMesh", code:1)
+        }
+        if useIntro {
+            try await wait("document.querySelector('.intro-connect')")
+            _ = try await web.evaluateJavaScript("document.querySelector('.intro-connect').click()")
+            try await wait("document.querySelector('.pair-heading .mesh-info')")
+            _ = try await web.evaluateJavaScript("document.querySelector('.pair-heading .mesh-info').click()")
+            try await wait("document.querySelector('.mesh-help')?.innerText.includes('Cala Mesh')")
+            try await wait("document.querySelectorAll('.mesh-help .pair-flow').length === 2")
+            try await wait("""
+                matchMedia('(prefers-reduced-motion: reduce)').matches || (() => {
+                    const flow = document.querySelector('.pair-flow:last-of-type')
+                    const pulse = flow.querySelector('.pair-signal')
+                    const link = flow.querySelector('.pair-link').getBoundingClientRect()
+                    const dot = pulse.querySelector('circle:last-child').getBoundingClientRect()
+                    const progress = (dot.x + dot.width / 2 - link.x) / link.width
+                    return progress > 0.35 && progress < 0.7 && Number(getComputedStyle(pulse).opacity) > 0.9
+                })()
+                """)
+            let help = XCTAttachment(image: try await web.takeSnapshot(configuration:nil))
+            help.name = "iOS pairing info"; help.lifetime = .keepAlways; add(help)
+            _ = try await web.evaluateJavaScript("document.querySelector('.pair-heading .mesh-info').click()")
+            try await wait("!document.querySelector('.mesh-help')")
+            _ = try await web.evaluateJavaScript("""
+                (() => {
+                  const field=document.querySelector('.pair-sheet input')
+                  Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(field,'\(offer)')
+                  field.dispatchEvent(new Event('input',{bubbles:true}))
+                })()
+                """)
+            try await wait("document.querySelector('.bot-trigger')")
+        }
+        let primary = MobileHost()
+        func call(_ host: MobileHost, _ path: String, _ body: [String: Any]? = nil,
+                  key: String = UUID().uuidString) async throws -> [String: Any] {
+            var req: [String: Any] = ["op":"request","path":path]
+            if let body { req["method"]="POST"; req["body"]=body; req["key"]=key }
+            let result = try await host.handle(req)
+            let bytes = try XCTUnwrap(Data(base64Encoded: result["data"] as! String))
+            XCTAssertEqual(result["status"] as? Int, 200, "\(path) \(String(decoding: bytes, as: UTF8.self).prefix(200))")
+            return try JSONSerialization.jsonObject(with: bytes) as? [String: Any] ?? [:]
+        }
+        let listing = try await call(primary, "/v1/workspace/v2")
+        let targets = try XCTUnwrap(listing["targets"] as? [[String: Any]])
+        let id = try XCTUnwrap(targets.first?["host_id"] as? String)
+        let route = "/v1/workspace/v2/hosts/" + id
+        let key = UUID().uuidString
+        let input = ["project_id":"inspiration","prompt":"approve","title":"iOS \(key.prefix(6))"]
+        let created = try await call(primary, route + "/topics/start", input, key:key)
+        let task = try XCTUnwrap((created["task"] as? [String: Any])?["id"] as? String)
+        let message = "预发布环境 · \(key.prefix(6))"
+        _ = try await call(primary, route + "/bot/send", ["id":UUID().uuidString,"text":message,
+             "space":"personal","agent":"codex","provider_id":"native-codex"])
+        func sendMessage(_ follow: String) async throws {
+            try await wait("document.querySelector('.bot-compose textarea')")
+            _ = try await web.evaluateJavaScript("""
+              (() => {
+                const field=document.querySelector('.bot-compose textarea')
+                Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype,'value').set.call(field,'\(follow)')
+                field.dispatchEvent(new Event('input',{bubbles:true}))
+              })()
+              """)
+            try await wait("document.querySelector('.bot-compose .chat-send:enabled')")
+            _ = try await web.evaluateJavaScript("document.querySelector('.bot-compose .chat-send').click()")
+            try await wait("document.querySelector('.bot-chat-scroll')?.innerText.includes('\(follow)')")
+        }
+        try await wait("document.querySelector('.bot-trigger')")
+        _ = try await web.evaluateJavaScript("document.querySelector('.bot-trigger').click()")
+        try await wait("document.querySelector('.bot-sheet')?.innerText.includes('\(message)')")
+        let linked = "document.querySelectorAll('.bot-linked-task[data-pending=true]')"
+        let previous = try await web.evaluateJavaScript(linked + ".length") as? Int ?? 0
+        try await sendMessage("让 Mac mini 跑回归测试")
+        try await wait("\(linked).length > \(previous) && Array.from(\(linked)).some(item=>item.innerText.includes('Mac mini'))")
+        try await wait("document.querySelector('.bot-chat-scroll')?.innerText.includes('已在 Mac mini 上启动回归测试')")
+        _ = try await web.evaluateJavaScript("document.querySelector('.bot-compose textarea').blur()")
+        try await Task.sleep(for: .milliseconds(400))
+        let image = XCTAttachment(image: try await web.takeSnapshot(configuration:nil))
+        image.name = "iOS Mesh Bot"; image.lifetime = .keepAlways; add(image)
+        _ = try await web.evaluateJavaScript("document.querySelector('.ios-bot-nav [data-pane=pulse]').click()")
+        let activityRow = "Array.from(document.querySelectorAll('.bot-activity-rows .bot-job')).find(row=>row.textContent.includes('Mesh regression'))"
+        try await wait("\(activityRow)?.querySelector('.bot-task-device svg')")
+        try await wait("\(activityRow)?.querySelector('.bot-activity-title')?.textContent === 'Mesh regression'")
+        try await wait("\(activityRow)?.querySelector('.bot-activity-meta')?.textContent === 'Inspiration·Mac mini'")
+        try await Task.sleep(for: .milliseconds(400))
+        let overview = XCTAttachment(image: try await web.takeSnapshot(configuration: nil))
+        overview.name = "iOS Mesh Activity"; overview.lifetime = .keepAlways; add(overview)
+        _ = try await web.evaluateJavaScript("\(activityRow).click()")
+        try await wait("document.querySelector('.session-request')")
+        _ = try await web.evaluateJavaScript("document.querySelector('.session-back').click()")
+        try await wait("document.querySelector('.mobile-tabs button:last-child')")
+        _ = try await web.evaluateJavaScript("document.querySelector('.mobile-tabs button:last-child').click()")
+        if shortCode {
+            func tap(_ selector: String) async throws {
+                let element = "document.querySelector('\(selector)')"
+                try await wait(element)
+                _ = try await web.evaluateJavaScript("\(element).click()")
+            }
+            try await tap(".mobile-settings")
+            try await tap(".settings-advanced > summary")
+            try await tap(".settings-advanced button[aria-haspopup=dialog]")
+            let codeCells = "document.querySelectorAll('.remote-code-display .pairing-code-cell').length === 8"
+            try await wait(codeCells)
+            let selected = "document.querySelector('.pair-mode button[aria-pressed=true]')?.innerText"
+            try await wait("\(selected) === 'Cala Mesh'")
+            try await Task.sleep(for: .milliseconds(320))
+            let sheet = XCTAttachment(image: try await web.takeSnapshot(configuration:nil))
+            sheet.name = "iOS invite"; sheet.lifetime = .keepAlways; add(sheet)
+            try await tap(".pair-mode:last-child button")
+            try await wait("\(codeCells) && \(selected) !== 'Cala Mesh'")
+            let single = try await call(primary, "/v1/pairing/code")
+            XCTAssertEqual(single["mesh"] as? Bool, false)
+            try await tap(".remote-connect .remote-actions button:last-child")
+            try await wait("!document.querySelector('.remote-connect')")
+            try await tap(".settings-navigation .settings-back")
+        }
+        let project = "Array.from(document.querySelectorAll('.mobile-project')).find(p=>p.innerText.includes('Mac mini'))"
+        try await wait(project)
+        _ = try await web.evaluateJavaScript("\(project).click()")
+        try await wait("document.querySelector('.cala-mobile-create')")
+        _ = try await web.evaluateJavaScript("document.querySelector('.cala-mobile-create').click()")
+        try await wait("document.querySelector('.topic-create-dialog .topic-destination')?.innerText.includes('Mac mini')")
+        let title = "Run \(key.prefix(8))"
+        _ = try await web.evaluateJavaScript("""
+          (() => {
+            const field=document.querySelector('.topic-create-dialog textarea')
+            Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype,'value').set.call(field,'\(title)')
+            field.dispatchEvent(new Event('input',{bubbles:true}))
+          })()
+          """)
+        try await wait("document.querySelector('.topic-create-dialog .form-submit:enabled')")
+        _ = try await web.evaluateJavaScript("document.querySelector('.topic-create-dialog .form-submit').click()")
+        try await wait("!document.querySelector('.topic-create-dialog')")
+        let board = try await call(primary,route + "/snapshot")
+        XCTAssertTrue((board["topics"] as? [[String:Any]])?.contains { $0["title"] as? String == title } == true)
+        _ = try await web.evaluateJavaScript("document.querySelector('.session-back')?.click()")
+        _ = try await control("disconnect")
+        let restored = MobileHost()
+        XCTAssertEqual(restored.cacheScope, primary.cacheScope)
+        let directory = try await call(restored,"/v1/workspace/v2")
+        XCTAssertEqual(directory["available"] as? Bool, false)
+        let replay = try await call(restored, route + "/topics/start", input, key:key)
+        XCTAssertEqual((replay["task"] as? [String: Any])?["id"] as? String, task)
+        let read = try await call(restored, route + "/tasks/\(task)/requests")
+        let req = try XCTUnwrap((read["requests"] as? [[String: Any]])?.first)
+        let interaction = try XCTUnwrap(req["interaction"] as? [String: Any])
+        let action = try XCTUnwrap((interaction["actions"] as? [[String: Any]])?.first?["id"] as? String)
+        _ = try await call(restored, route + "/tasks/\(task)/requests/\(req["id"]!)/respond",
+                           ["response":["kind":"approval","action_id":action]])
+        var status = ""
+        for _ in 0..<60 {
+            status = try await call(restored, route+"/tasks/"+task)["status"] as? String ?? ""
+            if status == "completed" { break }
+            try await Task.sleep(for: .milliseconds(100))
+        }
+        XCTAssertEqual(status,"completed")
+        _ = try await web.evaluateJavaScript("window.previousDocument=true")
+        controller.webViewWebContentProcessDidTerminate(web)
+        try await wait("!window.previousDocument && document.querySelector('.bot-trigger')")
+        _ = try await web.evaluateJavaScript("document.querySelector('.bot-trigger').click()")
+        try await wait("document.querySelector('.bot-sheet')?.innerText.includes('\(message)')")
+        let follow = "Follow \(key.prefix(6))"
+        try await sendMessage(follow)
+        let activity = try await call(restored,route + "/workspace/activity?tab=chat")
+        let rows = try XCTUnwrap(activity["items"] as? [[String: Any]])
+        XCTAssertEqual(rows.filter { $0["text"] as? String == follow }.count,1)
+        _ = try await control("restore")
+    }
+
     func testWebContentRecoveryReloadsWorkspace() async throws {
         let controller = WorkspaceController()
         let web = try XCTUnwrap(controller.view as? WKWebView)

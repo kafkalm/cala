@@ -1,0 +1,360 @@
+"""Local Core + actual paired grants, with a deterministic Agent at the CLI boundary."""
+
+import json
+import shutil
+import subprocess
+import sys
+import tempfile
+import time
+import uuid
+from contextlib import ExitStack
+from copy import copy
+from pathlib import Path
+from smoke_peers import Core, ROOT
+
+
+def key():
+    return str(uuid.uuid4())
+
+
+def invite(core, personal=True):
+    return core.request("/v1/pairing/invites" + ("?mesh=true" if personal else ""), {})["qr_payload"]
+
+
+def device(core, offer):
+    grant = core.request("/v1/pairing/claim", {"device_name": "iPhone", "code": offer["code"]})
+    client = copy(core)
+    client.token = grant["token"]
+    client.grant = grant["device_id"]
+    return client
+
+
+def wait(fn):
+    for _ in range(160):
+        if value := fn():
+            return value
+        time.sleep(0.075)
+    raise AssertionError("Timed out waiting for Core")
+
+
+def setup(tmp, stack):
+    for name in ["codex.py", "delegation.py"]:
+        shutil.copy(ROOT / "scripts/fixtures" / name, tmp / name)
+    (tmp / "bot.py").write_text("""import json,subprocess,uuid
+def run_bot(thread,prompt,*args):
+    text=prompt.split("User: ")[-1].strip()
+    if text.startswith("新增会话 "):
+        _, host, topic = text.split()
+        task = subprocess.check_output(["cala","--json","--host",host,"--key",str(uuid.uuid4()),"--reason","user request","task","create",topic,"Extra session"],text=True)
+        assert json.loads(task)["id"]
+        return "已新建会话。"
+    if text=="让 Mac mini 跑回归测试":
+        board=json.loads(subprocess.check_output(["cala","--json","api","GET","/v1/workspace/spaces/personal/snapshot"],text=True))
+        host=next(p["hostId"] for p in board["projects"] if p.get("deviceName")=="Mac mini" and p.get("hostId"))
+        data=subprocess.check_output(["cala","--json","--host",host,"--key",str(uuid.uuid4()),"--reason","user request","topic","start","inspiration","Mesh regression","--prompt","approve"],text=True)
+        assert json.loads(data)["task"]["id"]
+        return "已在 Mac mini 上启动回归测试。"
+    if text=="环境" and "option_ids" not in prompt:
+        return '<a2ui>root = Question("哪个环境？", ["预发布","线上"])</a2ui>'
+    return "已记录"
+with_frontend=run_bot
+""")
+    a, b = Core(tmp, "book"), Core(tmp, "mini")
+    for c, name in [(a, "MacBook"), (b, "Mac mini")]:
+        c.env.update(
+            HOME=str(tmp),
+            CALA_DEVICE_NAME=name,
+            CALA_CODEX_BIN=str(tmp / "codex.py"),
+            CALA_AGY_BIN=str(tmp / "missing-agy"),
+            CALA_CLAUDE_BIN=str(tmp / "missing-claude"),
+            CODEX_HOME=str(tmp / "codex"),
+            CLAUDE_CONFIG_DIR=str(tmp / "claude"),
+            CALA_TEST_BOT_THREAD=str(tmp / name),
+            OPENCODE_AUTH_CONTENT="{}",
+        )
+        if "--pair" in sys.argv:
+            c.env["CALA_PAIR_URL"] = "http://127.0.0.1:8799"
+        if "--relay" in sys.argv:
+            from smoke_relay import Relay
+
+            relay = Relay()
+            stack.callback(relay.stop)
+            c.env.update(relay.host_env)
+        stack.callback(c.stop)
+        c.start()
+        c.request("/v1/pairing/endpoints", {"local_url": f"http://127.0.0.1:{c.port}"}, method="PUT")
+    if "--pair" in sys.argv:
+        offer = a.request("/v1/pairing/code?mesh=true", {})
+        assert offer["mesh"] and len(offer["code"]) == 8
+        preview = b.request("/v1/peers/code/preview", {"code": offer["code"]})
+        assert preview["name"] == "MacBook" and preview["local_name"] == "Mac mini" and preview["mesh"]
+        assert "qr_payload" not in preview and "code" not in preview
+        assert not a.request("/v1/devices")["devices"]
+        pair = dict(code=offer["code"], expected_host=preview["host_id"], mesh=True)
+        b.request("/v1/peers/code", {**pair, "expected_host": "wrong"}, expected=409)
+        b.request("/v1/peers/code", {**pair, "mesh": False}, expected=409)
+        connected = b.request("/v1/peers/code", pair)
+        assert connected["reverse_connected"]
+        assert a.request("/v1/workspace/v2")["mesh_id"] == b.request("/v1/workspace/v2")["mesh_id"]
+        print("personal short code plus reverse grant ok", flush=True)
+        return a, b
+    for origin, target, name in [(a, b, "Mac mini"), (b, a, "MacBook")]:
+        origin.request(
+            "/v1/peers",
+            dict(qr_payload=invite(target), device_name=origin.env["CALA_DEVICE_NAME"], name=name),
+        )
+    return a, b
+
+
+def ios_fixture(a, b):
+    """Loopback switch for MobileHostTests.testMesh. No administrative token leaves the fixture."""
+    from http.server import BaseHTTPRequestHandler, HTTPServer
+
+    class Switch(BaseHTTPRequestHandler):
+        def do_POST(self):
+            if self.path == "/invite":
+                if a.process.poll() is not None:
+                    a.start()
+                if "--pair" in sys.argv:
+                    result = a.request("/v1/pairing/code?mesh=true", {})["code"]
+                else:
+                    result = invite(a)
+                if "--relay" in sys.argv and "--pair" not in sys.argv:
+                    assert result["version"] == 2
+                    result["local_url"] = "http://127.0.0.1:1"
+            elif self.path == "/disconnect":
+                a.stop()
+                result = {}
+            elif self.path == "/restore":
+                a.start()
+                result = {}
+            else:
+                self.send_error(404)
+                return
+            self.send_response(200)
+            self.end_headers()
+            self.wfile.write((result if isinstance(result, str) else json.dumps(result)).encode())
+
+    with HTTPServer(("127.0.0.1", 5176), Switch) as switch:
+        print("Cala Mesh iOS fixture ready", flush=True)
+        switch.timeout = 1
+        while not (Path(a.env["CALA_DATA_DIR"]).parent / "stop").exists():
+            switch.handle_request()
+
+
+def main():
+    with tempfile.TemporaryDirectory(prefix="cala-mesh-") as home, ExitStack() as stack:
+        a, b = setup(Path(home), stack)
+        if "--ios" in sys.argv:
+            print("fixture", home, flush=True)
+            return ios_fixture(a, b)
+        p = device(a, invite(a))
+        guest = device(a, invite(a, False))
+        if "--pair" in sys.argv:
+            api = "/v1/pairing/code"
+            assert p.request(api)["can_mesh"] and not guest.request(api)["can_mesh"]
+            guest.request(api + "?mesh=true", {}, expected=403)
+            new = p.request(api + "?mesh=true", {})
+            assert new["mesh"] and a.request(api)["code"] == new["code"]
+            guest.request(api, expected=403)
+            guest.request(api, {}, expected=403)
+            guest.request(api, method="DELETE", expected=403)
+            assert p.request(api)["code"] == new["code"]
+            grant = a.request(api + "/claim", {"code": new["code"]})
+            joined = copy(a)
+            joined.token = grant["token"]
+            assert joined.request("/v1/workspace/v2")["mesh_id"] == p.request("/v1/workspace/v2")["mesh_id"]
+            assert p.request(api)["state"] == "paired"
+            a.request("/v1/devices/" + grant["device_id"], method="DELETE")
+            print("phone invitation and guest isolation ok", flush=True)
+        directory = p.request("/v1/workspace/v2")
+        assert [target["name"] for target in directory["targets"]] == ["Mac mini"]
+        host = directory["targets"][0]["host_id"]
+        remote = "/v1/workspace/v2/hosts/" + host
+        guest.request(remote + "/snapshot", expected=403)
+        p.request("/v1/hosts/" + host + "/snapshot", expected=403)
+        p.request(remote + "/devices", expected=403)
+        p.request(remote + "/pairing/code", expected=403)
+        p.request(remote + "/workspace/v2", expected=403)
+        p.request(remote + "/agents")
+        assert len(guest.request("/v1/workspace/spaces/personal/snapshot")["projects"]) == 1
+        guest.request("/v1/workspace/activity?tab=chat", expected=403)
+        p.request(remote + "/mesh/memory", expected=403)
+        membership = "/v1/devices/" + guest.grant + "/mesh"
+        a.request(membership, dict(mesh=True), method="PUT")
+        guest.request(remote + "/agents")
+        a.request(membership, dict(mesh=False), method="PUT")
+        guest.request(remote + "/agents", expected=403)
+        a.request(membership, dict(mesh=True), method="PUT")
+        guest.request(remote + "/agents")
+        a.request(membership, dict(mesh=False), method="PUT")
+        prompt = dict(
+            project_id="inspiration",
+            title="登录回归 · 验证离线恢复后重新打开会话时的审批状态",
+            prompt="approve",
+        )
+        k = key()
+        first = p.request(remote + "/topics/start", prompt, k)
+        assert first == p.request(remote + "/topics/start", prompt, k)
+        task = first["task"]["id"]
+        wait(lambda: p.request(remote + "/tasks/" + task + "/requests")["requests"])
+        assert not a.request("/v1/snapshot")["tasks"]
+        assert len(b.request("/v1/snapshot")["tasks"]) == 1
+        print("direct task + receipt + permissions ok", flush=True)
+        intro = p.request(remote + "/mesh/introduce", {}, key())["qr_payload"]
+        direct = device(b, intro)
+        assert direct.request("/v1/operations/" + k)["state"] == "finished"
+
+        def chat():
+            return p.request(remote + "/workspace/activity?tab=chat")
+
+        def send(text):
+            return dict(id=key(), text=text, space="personal", agent="codex", provider_id="native-codex")
+
+        flow = p.request(remote + "/bot/send", send("环境"), key())["flow"]
+        ask = wait(lambda: next((i for i in chat()["items"] if i["pending"]), None))
+        after = chat()["watermark"]
+        act = {
+            "version": "1.0",
+            "action": dict(
+                surfaceId=ask["id"],
+                sourceComponentId="ask",
+                name="answer",
+                context=dict(questionId=ask["id"], selected=["预发布"]),
+            ),
+        }
+        p.request(remote + "/bot/actions", act, key())
+        assert any(
+            i["id"] == ask["id"]
+            for i in direct.request("/v1/workspace/activity?tab=chat&changes=" + str(after))["changes"]
+        )
+        wait(lambda: any(i["kind"] == "show" and i["flow"] == flow for i in chat()["items"]))
+        print("follow-up and durable changes ok", flush=True)
+        user = p.request("/v1/bot/send", send("让 Mac mini 跑回归测试"))
+
+        def operation():
+            error = Path(home) / "MacBook.error"
+            if error.exists():
+                raise AssertionError(error.read_text())
+            return next(
+                (
+                    j
+                    for j in a.request("/v1/workspace/activity?tab=chat")["jobs"]
+                    if j["id"] == user["flow"] and j["tasks"]
+                ),
+                None,
+            )
+
+        job = wait(operation)
+        assert job["tasks"][0]["host"] == host and len(b.request("/v1/snapshot")["tasks"]) == 2
+        print("real Bot CLI to mini ok", flush=True)
+        if "--ui" in sys.argv:
+            kind = b.request("/v1/device/info")["kind"]
+            for client in (a, p):
+                board = client.request("/v1/workspace/spaces/personal/snapshot")
+                assert all(
+                    topic["device"]["kind"] == kind
+                    for topic in board["topics"]
+                    if topic["hostId"] == host
+                )
+            subprocess.run(
+                ["node", "scripts/smoke_mesh_ui.cjs"],
+                check=True,
+                env=dict(
+                    a.env,
+                    CALA_URL=f"http://127.0.0.1:{a.port}",
+                    CALA_MESH_TARGET=host,
+                    CALA_MESH_INVITE=json.dumps(invite(a)),
+                    CALA_MESH_HOME=home,
+                ),
+            )
+        user = p.request("/v1/bot/send", send("新增会话 " + host + " " + first["topic"]["id"]))
+        extra = wait(operation)["tasks"][0]
+        assert extra["host"] == host and extra["topic"] == first["topic"]["id"]
+        assert b.request("/v1/tasks/" + extra["id"])["title"] == "Extra session"
+        print("existing remote Topic + linked session ok", flush=True)
+
+        # Linux joins Book only. Mini discovers it via Book and keeps all IDs native on the wire.
+        def join(i):
+            node = Core(Path(home), "linux" + str(i))
+            stack.callback(node.stop)
+            node.env.update(
+                HOME=home, CALA_DEVICE_NAME="Linux " + str(i), CALA_CODEX_BIN=a.env["CALA_CODEX_BIN"]
+            )
+            node.start()
+            node.request(
+                "/v1/pairing/endpoints", {"local_url": f"http://127.0.0.1:{node.port}"}, method="PUT"
+            )
+            for origin, target in [(node, a), (a, node)]:
+                origin.request(
+                    "/v1/peers",
+                    dict(
+                        qr_payload=invite(target),
+                        device_name=origin.env["CALA_DEVICE_NAME"],
+                        name=target.env["CALA_DEVICE_NAME"],
+                    ),
+                )
+            return node
+
+        nodes = [join(i) for i in range(18 if "--scale" in sys.argv else 1)]
+        links = b.request("/v1/workspace/v2")["targets"]
+        assert len(links) == len(nodes) + 1, links
+        linux = next(t for t in links if t["name"] == "Linux 0")
+        assert linux["via"] == directory["host_id"]
+        dest = "/v1/workspace/v2/hosts/" + linux["host_id"]
+        samples = []
+        for _ in range(12 if "--scale" in sys.argv else 1):
+            started = time.monotonic()
+            snapshot = b.request("/v1/workspace/spaces/personal/snapshot")
+            samples.append(round((time.monotonic() - started) * 1000, 1))
+            assert len({i["id"] for i in snapshot["projects"]}) == len(nodes) + 2, snapshot["devices"]
+        print(len(nodes) + 2, "cores, board ms", samples, flush=True)
+        third = b.request(dest + "/topics/start", dict(prompt, title="Linux only"), key())
+        assert len(nodes[0].request("/v1/snapshot")["tasks"]) == 1
+        assert not a.request("/v1/snapshot")["tasks"]
+        b.request(dest + "/devices", expected=403)
+        b.request(dest + "/workspace/v2", expected=403)
+        for node in nodes:
+            node.stop()
+        print("partial mesh single relay ok", flush=True)
+
+        def memory(core):
+            return core.request("/v1/bot/memory")["items"]
+
+        def remember(core, value, revision=0):
+            return core.request(
+                "/v1/bot/memory",
+                dict(scope="global", key="回复语言", kind="preference", value=value, expected=revision),
+                method="PUT",
+            )["revision"]
+
+        def synced(predicate):
+            for _ in range(65):
+                if result := predicate():
+                    return result
+                time.sleep(0.2)
+            raise AssertionError("Memory did not converge")
+
+        rev = remember(a, "中文")
+        remote_memory = synced(lambda: memory(b))[0]
+        assert remote_memory["value"] == "中文"
+        a.stop()
+        remember(b, "英文", remote_memory["revision"])
+        assert direct.request("/v1/tasks/" + task)
+        a.start()
+        remember(a, "双语", rev)
+        conflict = synced(lambda: next((m for m in memory(a) if m.get("choices")), None))
+        assert sorted(x[1] for x in conflict["choices"]) == sorted(["双语", "英文"])
+        resolved = remember(a, "双语", conflict["revision"])
+        synced(lambda: memory(b)[0]["value"] == "双语" and not memory(b)[0].get("choices"))
+        a.request("/v1/bot/memory/" + str(resolved), method="DELETE")
+        synced(lambda: not memory(b))
+        print("replication, offline conflict, resolution and deletion ok", flush=True)
+        a.request("/v1/devices/" + p.grant, method="DELETE")
+        p.request("/v1/workspace/v2", expected=401)
+        direct.request("/v1/snapshot", expected=401)
+        print("failover and revocation ok")
+
+
+if __name__ == "__main__":
+    main()
