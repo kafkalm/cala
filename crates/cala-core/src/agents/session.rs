@@ -3,6 +3,22 @@ use anyhow::{bail, Context, Result};
 use serde_json::{json, Value};
 
 impl Agent {
+    pub(crate) fn can_park(&self) -> bool {
+        cfg!(unix) && (self.kind.protocol() != Protocol::Acp || self.restore_method.is_some())
+    }
+
+    pub(crate) fn pid(&self) -> u32 {
+        self.rpc.pid().expect("newly spawned agent")
+    }
+
+    pub(crate) fn quiet(&self) -> bool {
+        self.rpc.quiet()
+    }
+
+    pub(crate) async fn retire(&mut self) {
+        self.rpc.close_idle().await;
+    }
+
     // A sample has no turn, transcript entry or executable tool calls. Keep its
     // response off the session loop so a slow prediction cannot block a reply.
     pub(crate) async fn sample_reply(
@@ -33,9 +49,15 @@ impl Agent {
         model: Option<&str>,
     ) -> Result<Value> {
         let cwd = self.cwd.clone();
-        self.request("initialize",json!({"clientInfo":{"name":"cala","version":env!("CARGO_PKG_VERSION")},"capabilities":{"experimentalApi":true}})).await?;
-        self.send(json!({"method":"initialized"})).await?;
-
+        if !self.initialized {
+            self.request("initialize",json!({"clientInfo":{"name":"cala","version":env!("CARGO_PKG_VERSION")},"capabilities":{"experimentalApi":true}})).await?;
+            self.send(json!({"method":"initialized"})).await?;
+            self.initialized = true;
+        }
+        if self.kind == super::AgentKind::Claude && self.sessions_opened > 0 {
+            return Ok(json!({"thread":{"id":self.thread}}));
+        }
+        self.sessions_opened += 1;
         let (sandbox, policy, reviewer) = match mode {
             "full_access" => ("danger-full-access", "never", "user"),
             "approve_for_me" => ("workspace-write", "on-request", "auto_review"),
@@ -48,26 +70,24 @@ impl Agent {
         }
         if self.kind.protocol() == Protocol::Codex {
             let mut cursor = None::<String>;
-            let default_effort = loop {
+            let mut effort = self.reasoning_effort.clone();
+            while effort.is_none() {
                 let catalog = self.request("model/list", json!({"cursor":cursor})).await?;
                 if let Some(selected) = catalog["data"].as_array().and_then(|models| {
                     models
                         .iter()
                         .find(|m| model.map_or(m["isDefault"] == true, |id| m["model"] == id))
                 }) {
-                    break selected["defaultReasoningEffort"]
+                    effort = selected["defaultReasoningEffort"]
                         .as_str()
                         .map(str::to_owned);
+                    break;
                 }
                 let Some(next) = catalog["nextCursor"].as_str() else {
-                    break None;
+                    break;
                 };
                 cursor = Some(next.to_owned());
-            };
-            let effort = self
-                .reasoning_effort
-                .as_deref()
-                .or(default_effort.as_deref());
+            }
             if let Some(effort) = effort {
                 params["config"] = json!({"model_reasoning_effort":effort});
             }
@@ -114,23 +134,21 @@ impl Agent {
         }
         Ok(result)
     }
-    pub(crate) async fn inject_history(&mut self, guide: &str, records: &[Value]) -> Result<bool> {
-        if self.kind.protocol() == Protocol::Codex {
-            let mut items = vec![
-                json!({"type":"message","role":"user","content":[{"type":"input_text","text":guide}]}),
-            ];
-            for record in records {
-                let assistant = matches!(
-                    record["role"].as_str(),
-                    Some("assistant" | "assistant_delta")
-                );
-                let text = if assistant || record["role"] == "user" {
-                    record["text"].clone()
-                } else {
-                    json!(record.to_string())
-                };
-                items.push(json!({"type":"message","role":if assistant{"assistant"}else{"user"},"content":[{"type":if assistant{"output_text"}else{"input_text"},"text":text}]}));
+    pub(crate) async fn inject_history(&mut self, records: &[Value]) -> Result<bool> {
+        let mut items = Vec::new();
+        let mut context = Vec::new();
+        for record in records {
+            let assistant = matches!(
+                record["role"].as_str(),
+                Some("assistant" | "assistant_delta")
+            );
+            if assistant || record["role"] == "user" {
+                items.push(json!({"type":"message","role":if assistant{"assistant"}else{"user"},"content":[{"type":if assistant{"output_text"}else{"input_text"},"text":record["text"]}]}));
+            } else {
+                context.push(record);
             }
+        }
+        if !items.is_empty() {
             match self
                 .request(
                     "thread/inject_items",
@@ -139,12 +157,16 @@ impl Agent {
                 .await
             {
                 Ok(_) => {
+                    if !context.is_empty() {
+                        self.instructions.data["history"] = json!(context);
+                    }
                     return Ok(true);
                 }
                 Err(error) if error.downcast_ref::<RpcRejected>().is_some() => {}
                 Err(error) => return Err(error),
             }
         }
+        self.instructions.data["history"] = json!(records);
         Ok(false)
     }
 }

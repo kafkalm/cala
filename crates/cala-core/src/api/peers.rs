@@ -219,7 +219,12 @@ pub(super) fn supported(method: &Method, path: &str) -> bool {
                 ]
                 | ["tasks", _, "browser", "snapshot" | "screenshot"]
                 | ["tasks", _, "delegations", _]
-                | ["tasks", _, "session", "history" | "config" | "compact"]
+                | [
+                    "tasks",
+                    _,
+                    "session",
+                    "history" | "config" | "compact" | "processes"
+                ]
                 | ["radar", "scanners"]
                 | ["projects", _, "radar"]
                 | ["projects", _, "radar", "channels", _]
@@ -271,6 +276,7 @@ pub(super) fn supported(method: &Method, path: &str) -> bool {
                 | ["providers"]
                 | ["projects"]
                 | ["tasks", _, "session", "compact" | "prediction"]
+                | ["tasks", _, "session", "processes", "stop"]
                 | ["providers", _, "login"]
                 | ["subscriptions", _, "accounts"]
                 | ["subscriptions", _, "accounts", _, "login"]

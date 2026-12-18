@@ -606,10 +606,38 @@ with tempfile.TemporaryDirectory(prefix='cala-test-') as tmp:
         print('PASS: model connections, executor secrets, Project defaults, Codex/Claude launch and Session handoff')
         # Resume must fail visibly when an ACP peer does not advertise history loading.
         stop()
-        env['CALA_TEST_NO_LOAD']='1'
+        env.update(CALA_TEST_NO_LOAD='1', CALA_SESSION_IDLE_SECS='1')
         start()
         tid=create('opencode','hello')
         original=wait(tid)['session']
+        protected=create('codex','fixture-background')
+        wait(protected)
+        approval=create('codex','approve')
+        wait(approval,'waiting_for_approval')
+        approval_id=pending(approval)[0]['id']
+        idle=create('codex','hello')
+        saved=wait(idle)['session']
+        def processes(worker):
+            return request('/v1/tasks/'+worker+'/session/processes')['processes']
+        tree=processes(protected)
+        assert len(tree)==2 and tree[1]['parent']==tree[0]['pid'],tree
+        for _ in range(6):
+            time.sleep(.25)
+            assert [r['pid'] for r in processes(protected)]==[r['pid'] for r in tree]
+            processes(idle)
+        assert not processes(idle) and len(processes(approval))==1
+        assert processes(approval)[0]['pid']!=tree[0]['pid']
+        answer(approval,approval_id,{'kind':'approval','action_id':'accept'})
+        wait(approval)
+        for worker in (tid,protected,idle):
+            request('/v1/tasks/'+worker+'/reply',{'prompt':'continue'})
+            wait(worker)
+        assert wait(idle)['session']['native_session_id']==saved['native_session_id']
+        with sqlite3.connect(data/'cala.sqlite') as c:
+            for worker in (tid,protected,approval,idle):
+                count,=c.execute("SELECT count(*) FROM events WHERE task_id=? AND kind='session.ready'", (worker,)).fetchone()
+                assert count==(2 if worker==idle else 1), (worker,count)
+        print('PASS: idle release preserves native history, live subprocesses, approvals and non-resumable sessions')
         stop(); start()
         request('/v1/tasks/'+tid+'/reply',{'prompt':'continue'})
         recovered=wait(tid,'failed')['session']
@@ -629,11 +657,15 @@ with tempfile.TemporaryDirectory(prefix='cala-test-') as tmp:
             tid=create(agent,'context sample')
             assert wait(tid)['session']['context_usage']
             assert request(compact_path(tid))['can_compact']
+            time.sleep(1.5)  # The first command after idle can be manual compaction.
             submit(tid)
             assert compact_done(tid)['status']=='succeeded'
             assert wait(tid)['session']['context_usage'] is None
             request('/v1/tasks/'+tid+'/reply',{'prompt':'context sample'})
             assert wait(tid)['session']['context_usage']
+        stop()
+        del env['CALA_SESSION_IDLE_SECS']
+        start()
         tid=create('opencode','hello')
         wait(tid)
         assert submit(tid,409)['error']=='unsupported'

@@ -53,6 +53,25 @@ pub(super) async fn task(
     let task = app.db.tasks().create(&spec, key, body.collaborate)?;
     Ok(Json(json!(task)))
 }
+pub(super) async fn processes(State(app): State<Arc<App>>, Path(id): Path<String>) -> ApiResult {
+    app.db.tasks().get_task(&id).map_err(task_query_error)?;
+    Ok(Json(json!({"processes":app.processes.list(&id).await?})))
+}
+
+pub(super) async fn stop_process(
+    State(app): State<Arc<App>>,
+    Path(id): Path<String>,
+    Json(request): Json<crate::processes::Stop>,
+) -> ApiResult {
+    app.db.tasks().get_task(&id).map_err(task_query_error)?;
+    let force = app
+        .processes
+        .stop(&id, request)
+        .await
+        .map_err(|err| ApiError(StatusCode::CONFLICT, err.to_string()))?;
+    Ok(Json(json!({"force":force})))
+}
+
 pub(super) async fn config(State(app): State<Arc<App>>, Path(id): Path<String>) -> ApiResult {
     Ok(Json(app.db.tasks().configuration(&id, None)?))
 }

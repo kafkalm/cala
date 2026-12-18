@@ -6,10 +6,10 @@ from pathlib import Path
 from delegation import cli as run
 
 
-def with_frontend(thread, prompt, server):
+def with_frontend(thread, prompt, data, server):
     """The stdio server has window tools only, even if Task previews are enabled."""
     if not server:
-        return run_bot(thread, prompt)
+        return run_bot(thread, prompt, data)
     with subprocess.Popen([server['command'], *server['args']], stdin=subprocess.PIPE,
                           stdout=subprocess.PIPE, text=True) as peer:
         sequence = 0
@@ -28,68 +28,69 @@ def with_frontend(thread, prompt, server):
             def call(tool, args):
                 response = rpc('tools/call', dict(name=tool, arguments=args))
                 return not response.get('isError'), response['content'][0]['text']
-            return run_bot(thread, prompt, tools, call)
+            return run_bot(thread, prompt, data, tools, call)
         finally:
             peer.stdin.close()
 
 
-def run_bot(thread, prompt, tools=(), call=None):
+def run_bot(thread, prompt, data, tools=(), call=None):
     def cli(argv, body=None, reject=False, **kwargs):
         options = [part for k,v in kwargs.items() for part in ('--'+k, v)]
         return run(*options, *argv, body=body, reject=reject)
 
     ctx = cli(['context'])
     assert ctx['role'] == 'bot' and ctx['flow_id'] and 'task_id' not in ctx
-    # Historical replies (including literal markup) are data, never live commands.
-    if '\nRecent chat: ' in prompt:
-        before, rest = prompt.split('\nRecent chat: ', 1)
-        recent, prompt = rest.split('\nUser: ', 1)
-        assert isinstance(json.loads(recent), list)
-        prompt = before+'\nUser: '+prompt
-    if 'User: fixture-cli' in prompt:
+    context = data['context']
+    assert ctx['flow_id'] == context['flow']
+    recent = data.get('recent', [])
+    assert isinstance(recent, list)
+    question = data.get('question', '')
+    if prompt == '  原样发送\nUser: 这也是原文  ':
+        return 'verbatim'
+    if 'fixture-cli' in prompt:
         assert cli(['bot','capabilities','workspace'])['routes']
         assert cli(['project','list'])
         return 'CLI verified'
-    if '\nUser: fixture-split' in prompt:
+    if 'fixture-split' in prompt:
         cli(['bot','delegate','Tide 周报','fixture-hold'])
         cli(['bot','delegate','查找登录页','fixture-cli'])
         return '已分配两项工作。'
-    if '\nUser: 整理周报，再找一下登录说明。' in prompt:
+    if '整理周报，再找一下登录说明。' in prompt:
         cli(['bot','delegate','Tide 周报','把 Tide 本周的改动整理成一页周报。'])
         cli(['bot','delegate','登录说明','帮我找一下最新的登录说明。'])
         return '我会把已合入和待评审的改动分开列。'
-    if '\nUser: 帮我找一下最新的登录说明。' in prompt:
+    if '帮我找一下最新的登录说明。' in prompt:
         cli(['bot','progress','登录说明','查找历史交付'])
         cli(['bot','deliver','登录说明.md','--text','# 登录说明\n\n使用邮箱验证码登录。\n\n- 验证码有效期为十分钟\n- 一分钟后可重新发送'])
         return '找到了，最新版用邮箱验证码登录。'
-    if '\nUser: 顺便帮我看下订单回归。' in prompt:
+    if '顺便帮我看下订单回归。' in prompt:
         cli(['bot','progress','订单回归','核对测试环境'])
         return '<a2ui>Column([Question("这次回归用哪个环境？", ["预发布环境","本地环境"]), Button("继续")])</a2ui>'
-    if '\nUser: 顺便看下 Orbit 的订单回归。' in prompt:
+    if '顺便看下 Orbit 的订单回归。' in prompt:
         cli(['bot','progress','Orbit 订单回归','检查运行状态'])
         pending=cli(['bot','attention','--space','personal'])['items']
         item=next(j for j in pending if j['kind']=='approval')
         return '<a2ui>ObjectLink(taskId="'+item['task']+'",requestId="'+item['request']+'")</a2ui>'
-    if '\nUser: 记住，周报按项目分组。' in prompt:
+    if '记住，周报按项目分组。' in prompt:
         cli(['memory','set','周报格式','按项目分组','--space','personal'])
         return '记住了，周报会按项目分组。'
-    if '\nUser: 并行检查五个发布项。' in prompt:
+    if '并行检查五个发布项。' in prompt:
         for name in ('桌面登录','移动端登录','验证码重发','账号关联','设备授权'):
             cli(['bot','delegate',name,'检查发布项 '+name])
         return '正在分别检查五个发布项。'
-    if '\nUser: 这次回归用哪个环境？' in prompt:
+    if '这次回归用哪个环境？' in question:
         assert '"option_ids":["预发布环境"]' in prompt
         return '已选择预发布环境。'
-    if '\nUser: 更新登录说明。' in prompt:
+    if '更新登录说明。' in prompt:
         file=cli(['bot','files','--query','登录说明'])['items'][0]
         cli(['bot','deliver',file['name'],'--text','# 登录说明\n\n重发间隔已改为 30 秒。','--previous',file['id']])
         return '已更新重发间隔。'
-    if '\nUser: 看一下引用的是哪一版？' in prompt:
-        ref=json.loads(prompt.split('\nReferenced activity: ')[1].splitlines()[0])
+    if '看一下引用的是哪一版？' in prompt:
+        ref=data['reference']
         item=json.loads(ref['question'])
         assert item['version']==1 and '一分钟后' in cli(['bot','file',item['id']])['text']
         return '这是第一版。'
-    if '\nUser: 稍后打开登录页会话' in prompt or '\nUser: 稍后打开订单回归会话' in prompt:
+    if '稍后打开登录页会话' in prompt or '稍后打开订单回归会话' in prompt:
         import time
         title='订单回归' if '稍后打开订单回归会话' in prompt else '登录页'
         topic=next(t for t in cli(['snapshot'])['topics'] if t['title']==title)
@@ -98,19 +99,18 @@ def run_bot(thread, prompt, tools=(), call=None):
         ok,response=call('client_reveal',dict(topic=topic['id']))
         assert not ok and json.loads(response)['status']=='failed'
         return '已保留当前页面。'
-    if '\nUser: fixture-forward' in prompt:
+    if 'fixture-forward' in prompt:
         target=next(j for j in cli(['bot','jobs'])['items'] if j['title']=='Tide 周报' and j['state']=='running')
         assert cli(['bot','forward',target['id']])['status']=='queued'
         return '已转交'
-    if '\nUser: fixture-later' in prompt:
+    if 'fixture-later' in prompt:
         import time
         cli(['bot','progress','Brief','Review'])
         time.sleep(.8)
         return 'first completed'
-    if '\nUser: fixture-next' in prompt:
+    if 'fixture-next' in prompt:
         return 'next completed'
-    if '\nUser: 保存草稿并导出说明' in prompt or '\nUser: 重试未完成的导出' in prompt:
-        context=json.loads(prompt.split('\nContext: ')[1].splitlines()[0])
+    if '保存草稿并导出说明' in prompt or '重试未完成的导出' in prompt:
         assert context['project']=='inspiration'
         topic=cli(['topic','create','inspiration','重试保留的草稿'])
         if 'recovery' not in context:
@@ -120,7 +120,7 @@ def run_bot(thread, prompt, tools=(), call=None):
         assert cli(['operation','get',receipt['id']])['result']['id']==topic['id']
         cli(['bot','deliver','导出说明.md','--text','# 导出说明'])
         return '导出成功'
-    if '\nUser: fixture-files' in prompt:
+    if 'fixture-files' in prompt:
         name = 'Tide 周报.md'
         first = cli(['bot','deliver',name,'--text','## 初稿'])
         second = cli(['bot','deliver',name,'--text','## 周报\n已合入 6 项。','--previous',first['id']])
@@ -129,23 +129,21 @@ def run_bot(thread, prompt, tools=(), call=None):
         assert cli(['bot','files','--series',first['id']])['items'][0]['id']==second['id']
         cli(['bot','deliver',name,'--text','conflict','--previous',first['id']],reject=True)
         return '周报已更新'
-    if '\nUser: fixture-schedule' in prompt:
+    if 'fixture-schedule' in prompt:
         schedule = cli(['bot','schedule','-'],body=dict(name='工作日简报',prompt='fixture-brief',zone='Asia/Shanghai',
                                                        time='09:30',days=[1,2,3,4,5],enabled=False))
         assert schedule['id']==cli(['bot','schedules'])['items'][0]['id']
         return '已保存'
-    if '\nUser: fixture-brief' in prompt:
-        context=json.loads(prompt.split('\nContext: ')[1].splitlines()[0])
+    if 'fixture-brief' in prompt:
         assert context['schedule'] and not context.get('client') and not tools
         cli(['bot','schedule','-'],body=dict(id=context['schedule'],enabled=True),reject=True)
         cli(['bot','deliver','简报.md','--text','# 今天\n已整理。'])
         return '简报已交付'
-    if '\nUser: 分别导出所有发行记录' in prompt:
+    if '分别导出所有发行记录' in prompt:
         for i in range(1,67):
             cli(['bot','deliver',f'版本 {i:02d} 发布记录.md','--text',f'# 版本 {i:02d}\n\n发布记录'])
         return '已交付 66 份发布记录。'
     state = Path(os.environ['CALA_TEST_BOT_THREAD'])
-    context = json.loads(prompt.split('\nContext: ')[1].splitlines()[0])
     assert '<client>' not in prompt and 'Client result:' not in prompt
     catalog = {tool['name']: tool['inputSchema'] for tool in tools}
     if context.get('client'):
@@ -159,7 +157,7 @@ def run_bot(thread, prompt, tools=(), call=None):
         receipt = json.loads(raw)
         assert ok == (receipt.get('status','applied') == 'applied'), receipt
         return receipt
-    if 'User: 设置深色' in prompt or 'User: 设置浅色' in prompt or 'User: 连续操作' in prompt:
+    if '设置深色' in prompt or '设置浅色' in prompt or '连续操作' in prompt:
         initial = result('client_settings',key='theme')
         assert initial['current'] == context['client']['settings']['theme']
         assert 'dark' in initial['options']
@@ -172,20 +170,20 @@ def run_bot(thread, prompt, tools=(), call=None):
             assert receipt['actual'] == value
             assert result('client_settings',key='theme')['current']==value
             assert cli(['context'])['flow_id']==receipt['flow']
-        if 'User: 连续操作' in prompt:
+        if '连续操作' in prompt:
             assert 'radar' in catalog['client_navigate']['properties']['view']['enum']
             assert not call('client_navigate',dict(view='radar'))[0]
             assert not call('client_navigate',dict(view='unknown'))[0]
             receipt = result('client_navigate',view='radar',project='inspiration')
             assert receipt['actual']==dict(view='radar',project='inspiration')
         return '已核对界面结果 ' + receipt['status']
-    if 'User: 打开 Tide Radar' in prompt:
+    if '打开 Tide Radar' in prompt:
         project = next(p for p in cli(['snapshot'])['projects'] if p['name']=='Tide')
         receipt=result('client_navigate', view='radar', project=project['id'])
         assert receipt['actual']==dict(view='radar',project=project['id'])
         return '已核对界面结果 ' + receipt['status']
-    if '\nUser: 打开它的 Radar' in prompt:
-        source=next(j['flow'] for j in json.loads(recent) if j['text']=='创建 Beacon 项目并准备初始化')
+    if '打开它的 Radar' in prompt:
+        source=next(j['flow'] for j in recent if j['text']=='创建 Beacon 项目并准备初始化')
         cli(['bot','progress','定位 Radar','等待项目创建'])
         cli(['bot','wait',ctx['flow_id']],reject=True)
         data=cli(['bot','wait',source,'--until','project'])
@@ -195,19 +193,19 @@ def run_bot(thread, prompt, tools=(), call=None):
         receipt=result('client_navigate',view='radar',project=project['id'])
         assert receipt['actual']==dict(view='radar',project=project['id'])
         return '已打开 Beacon 的 Radar。'
-    if 'User: 新建 Harbor' in prompt:
+    if '新建 Harbor' in prompt:
         project = cli(['project','create','Harbor','--space','personal'])
         receipt = result('client_navigate', view='radar', project=project['id'])
         assert receipt['actual']==dict(view='radar',project=project['id'])
         return 'Harbor Radar opened'
-    if 'User: 打开登录页会话' in prompt:
+    if '打开登录页会话' in prompt:
         snapshot = cli(['snapshot'])
         topic = next(t for t in snapshot['topics'] if t['title']=='登录页')
         task = next(t for t in snapshot['tasks'] if t['topic_id']==topic['id'])
         receipt = result('client_reveal', task=task['id'])
         assert receipt['actual']['task']==task['id'] and receipt['actual']['topic']==topic['id']
         return 'Login session opened'
-    if 'User: 连接飞书' in prompt:
+    if '连接飞书' in prompt:
         cli(['connector','installations'])
         receipt=result('client_connect', service='feishu')
         if receipt['status']=='cancelled':
@@ -216,20 +214,20 @@ def run_bot(thread, prompt, tools=(), call=None):
             # A cancelled turn must never leave another question pending.
             return '<a2ui>Question("Retry?", ["Yes","No"])</a2ui>'
         return '已核对界面结果 ' + receipt['status']
-    if 'User: 更改管家' in prompt:
+    if '更改管家' in prompt:
         receipt=result('client_bot_agent',agent='codex',model='fixture-worker')
         assert receipt['actual']==dict(agent='codex',model='fixture-worker')
         return 'next agent saved'
-    if 'User: 仅输出文本' in prompt:
+    if '仅输出文本' in prompt:
         return '<client>{"action":"set","key":"theme","value":"dark"}</client>'
-    if 'User: 按项目列出本周的进度。' in prompt:
+    if '按项目列出本周的进度。' in prompt:
         return '**本周进度**\n\n- Tide 已合入 6 项\n- Orbit 已完成回归\n\n用 `cala project list` 查详情。\n\n[查看说明](https://example.com/guide)'
-    if 'User: 无窗口' in prompt:
+    if '无窗口' in prompt:
         assert not context.get('client')
         if call:
             assert not call('client_settings',dict(key='theme',value='dark'))[0]
         return 'no tools'
-    if 'User: 记住偏好' in prompt:
+    if '记住偏好' in prompt:
         import uuid
         key = str(uuid.uuid4())
         body = dict(scope='project',owner='inspiration',key='color',value='ocean blue',kind='preference')
@@ -238,11 +236,11 @@ def run_bot(thread, prompt, tools=(), call=None):
         assert cli(['api','PUT','/v1/bot/memory','-'], body, key=key)==result
         assert cli(['operation','get',key])['state']=='finished'
         return 'stored'
-    if 'User: 回忆偏好' in prompt or 'User: 隔离检查' in prompt:
-        recall=json.loads(prompt.split('\nRecall: ')[1].splitlines()[0])
-        assert ('ocean blue' in str(recall))==('User: 回忆偏好' in prompt), recall
+    if '回忆偏好' in prompt or '隔离检查' in prompt:
+        recall=data.get('recall', {})
+        assert ('ocean blue' in str(recall))==('回忆偏好' in prompt), recall
         return 'recall ok'
-    if 'User: 处理需要我' in prompt:
+    if '处理需要我' in prompt:
         group=cli(['bot','capabilities','tasks'])
         assert any('respond' in r['path'] for r in group['routes'])
         attention=cli(['bot','attention','--space','personal'])
@@ -258,10 +256,10 @@ def run_bot(thread, prompt, tools=(), call=None):
                 assert '403' in result, result
         assert cli(['api','GET','/v1/bot/attention?space=personal'])['total']==2
         return 'one answered'
-    if 'User: 配置审核' in prompt or 'User: Apply this change?' in prompt:
+    if '配置审核' in prompt or 'Apply this change?' in question:
         topic = next(t for t in cli(['snapshot'])['topics'] if t['title']=='Login')
         body = dict(topic_id=topic['id'],title='Reviewed',prompt='question',permission_mode='ask_for_approval')
-        if 'User: 配置审核' in prompt:
+        if '配置审核' in prompt:
             assert '428' in cli(['task','create','-'],body,reject=True)
             if call:
                 assert not call('client_settings',dict(key='theme',value='dark'))[0]
@@ -271,31 +269,31 @@ def run_bot(thread, prompt, tools=(), call=None):
             assert not call('client_settings',dict(key='theme',value='dark'))[0]
         assert cli(['task','create','-'],body)['title']=='Reviewed'
         return 'confirmed once'
-    if 'User: 修改设置' in prompt:
+    if '修改设置' in prompt:
         assert cli(['api','PATCH','/v1/git/worktrees','-'],dict(fetch_before_create=True))['fetch_before_create']
         assert cli(['api','PATCH','/v1/projects/inspiration/radar','-'],dict(auto_start=True))['auto_start']
         assert cli(['project','set','inspiration','-'],dict(default_model='fixture-worker'))['default_model']=='fixture-worker'
         assert '401' in cli(['api','GET','/v1/pairing/code'],reject=True)
         return 'settings ok'
-    if 'User: 新建 Tide' in prompt:
+    if '新建 Tide' in prompt:
         state.write_text(thread)
         cli(['snapshot'])
         cli(['project','create','Tide','--space','personal'])
         return '<a2ui>root = Column([TopicPreview("Tide / 登录页"), Question("首版用哪种登录方式？", ["邮箱验证码","手机验证码"]), Button("开始执行")])</a2ui>'
-    if 'User: 首版用哪种登录方式' in prompt:
+    if '首版用哪种登录方式' in question:
         assert thread == state.read_text()
         assert '"option_ids":["邮箱验证码"]' in prompt
         project = next(p for p in cli(['snapshot'])['projects'] if p['name']=='Tide')
         result = cli(['topic','start',project['id'],'登录页','--prompt','做邮箱验证码登录页'])
         topic = result['topic']['id']
         return f'<a2ui>root = Column([Text("已创建登录页"),TopicCard("{topic}")])</a2ui>'
-    if 'User: 错误恢复' in prompt:
+    if '错误恢复' in prompt:
         return '<a2ui>UnknownComponent("bad")</a2ui>'
-    if 'User: 去登录页' in prompt:
+    if '去登录页' in prompt:
         topic=next(t for t in cli(['snapshot'])['topics'] if t['title']=='登录页')
         receipt=result('client_reveal',topic=topic['id'])
         assert receipt['actual']['topic']==topic['id']
         return '已核对界面结果 ' + receipt['status']
-    if 'User: 多项' in prompt:
+    if '多项' in prompt:
         return '<a2ui>Column([ProjectPicker("项目"),AgentPicker("Agent"),Question("范围", ["登录","注册"], mode="multiple"),Question("标题",mode="text"),Button("提交")])</a2ui>'
     return '<a2ui>Text("已收到")</a2ui>'

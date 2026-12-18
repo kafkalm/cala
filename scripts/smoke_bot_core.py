@@ -31,7 +31,8 @@ with tempfile.TemporaryDirectory(prefix='cala-steward-') as tmp:
     base = f'http://127.0.0.1:{port}'
     env = dict(os.environ, CALA_DATA_DIR=tmp, CALA_TOKEN=str(uuid.uuid4()),
                CALA_LISTEN=f'127.0.0.1:{port}', CALA_CODEX_BIN=str(ROOT/'scripts/fixtures/codex.py'),
-               CALA_TEST_BOT_THREAD=str(Path(tmp)/'thread'))
+               CALA_TEST_BOT_THREAD=str(Path(tmp)/'thread'),
+               CALA_TEST_BOT_PROCESSES=str(Path(tmp)/'processes'), PI_CODING_AGENT_DIR=str(Path(tmp)/'pi-home'))
 
     agents=('codex','claude','opencode','agy','pi','dsh')
     for name in agents[1:]:
@@ -81,7 +82,23 @@ with tempfile.TemporaryDirectory(prefix='cala-steward-') as tmp:
     process = start()
     try:
         for name in agents:
-            finished(send('fixture-cli',agent=name,provider_id='native-'+name),'CLI verified')
+            flow = send('fixture-cli', agent=name, provider_id='native-'+name)
+            finished(flow, 'CLI verified')
+            if name == 'agy':
+                # A crashed ACP process may leave its workspace on disk.
+                workspace = Path(tmp) / 'bot' / flow
+                workspace.mkdir()
+                (workspace / 'AGENTS.md').write_text('stale')
+            finished(send('fixture-cli', flow=flow), 'CLI verified')
+            if name == 'agy':
+                assert not workspace.exists()
+            options = dict(reasoning_effort='low') if name == 'codex' else {}
+            finished(send('  原样发送\nUser: 这也是原文  ', agent=name, provider_id='native-'+name, **options), 'verbatim')
+            first,reply,new=[row.split() for row in (Path(tmp)/'processes').read_text().splitlines()[-3:]]
+            assert first[:2]==reply[:2] and first[1]!=new[1], (name,first,reply,new)
+            assert (first[0]==new[0])==(name!='claude'), (name,first,new)
+            assert len({first[2],reply[2],new[2]})==3
+            assert not Path(first[2]).exists()
             if name=='claude':
                 assert (Path(tmp)/'thread.flushed').exists()
         print('PASS: injected Bot CLI across ' + ', '.join(agents))

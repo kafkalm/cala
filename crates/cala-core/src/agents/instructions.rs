@@ -1,0 +1,169 @@
+//! A session's role and its contextual data never become user input.
+use super::AgentKind;
+use anyhow::{Context, Result};
+use serde_json::{json, Value};
+use std::{fs, path::PathBuf};
+use tempfile::TempDir;
+
+#[derive(Default)]
+pub(crate) struct Instructions {
+    pub guide: String,
+    pub data: Value,
+}
+
+impl Instructions {
+    pub fn new(guide: impl Into<String>, data: Value) -> Self {
+        Self {
+            guide: guide.into(),
+            data,
+        }
+    }
+
+    // Stable source IDs let Codex update window state independently of
+    // memory. An empty map explicitly clears the last turn's context set.
+    pub(super) fn attach(&mut self, params: &mut Value) {
+        let mut entries = serde_json::Map::new();
+        if let Value::Object(data) = self.data.take() {
+            for (key, value) in data {
+                let name = format!("cala_{key}");
+                entries.insert(
+                    name.clone(),
+                    json!({"kind":"untrusted","name":name,"value":value.to_string()}),
+                );
+            }
+        }
+        params["additionalContext"] = entries.into();
+    }
+
+    pub(super) fn refresh_dsh(&self, profile: &TempDir) -> Result<()> {
+        fs::write(
+            profile.path().join("instructions.txt"),
+            format!("{}\nCala data: {}", self.guide, self.data),
+        )?;
+        Ok(())
+    }
+
+    pub(super) fn configure(
+        &mut self,
+        kind: AgentKind,
+        args: &mut Vec<String>,
+        env: &mut Vec<(String, String)>,
+    ) -> Result<Option<TempDir>> {
+        if kind == AgentKind::Codex {
+            return Ok(None);
+        }
+        if !self.data.is_null() {
+            self.guide
+                .push_str(&format!("\nCala data: {}", self.data.take()));
+        }
+        if self.guide.is_empty() {
+            return Ok(None);
+        }
+        let guide = &self.guide;
+        match kind {
+            AgentKind::Claude => args.extend(["--append-system-prompt".into(), guide.clone()]),
+            AgentKind::Dsh => {
+                let dir = tempfile::tempdir()?;
+                let file = dir.path().join("instructions.yml");
+                // DSH exposes AGENTS.md as a user message. A section provider
+                // reads the active lease's data at assembly time instead.
+                let plugin = dir.path().join("instructions.mjs");
+                fs::write(
+                    &plugin,
+                    r#"import { readFileSync } from 'node:fs'
+export const inject = ['systemPrompt']
+export function apply(ctx) {
+  ctx.systemPrompt.section({
+    name: 'cala', order: 900, interpolate: false,
+    text: () => readFileSync(new URL('./instructions.txt', import.meta.url), 'utf8')
+  })
+}
+"#,
+                )?;
+                fs::write(dir.path().join("instructions.txt"), guide)?;
+                fs::write(
+                    &file,
+                    json!([{"insert":[{"id":"cala","name":plugin}]}]).to_string(),
+                )?;
+                args.extend(["--patch".into(), file.to_string_lossy().into_owned()]);
+                return Ok(Some(dir));
+            }
+            AgentKind::OpenCode | AgentKind::Pi => return profile(kind, env, guide).map(Some),
+            AgentKind::Agy | AgentKind::Codex => {} // Native session-open fields.
+        }
+        Ok(None)
+    }
+}
+
+// Both ACP adapters load global context from a profile. Keep the project's
+// AGENTS.md untouched and link the account, extensions and persistent sessions.
+fn profile(kind: AgentKind, env: &mut Vec<(String, String)>, guide: &str) -> Result<TempDir> {
+    let setting = |key: &str| {
+        env.iter()
+            .rev()
+            .find(|(k, _)| k == key)
+            .map(|(_, v)| PathBuf::from(v))
+            .or_else(|| std::env::var_os(key).map(PathBuf::from))
+    };
+    let home = || std::env::home_dir().context("Missing home directory");
+    let (key, source, names): (_, _, &[&str]) = if kind == AgentKind::Pi {
+        let key = "PI_CODING_AGENT_DIR";
+        let source = setting(key).unwrap_or(home()?.join(".pi/agent"));
+        fs::create_dir_all(source.join("sessions"))?;
+        (
+            key,
+            source,
+            &[
+                "AGENTS.override.md",
+                "AGENTS.md",
+                "AGENTS.MD",
+                "CLAUDE.md",
+                "CLAUDE.MD",
+            ],
+        )
+    } else {
+        let key = "OPENCODE_CONFIG_DIR";
+        let config = setting("XDG_CONFIG_HOME").unwrap_or(home()?.join(".config"));
+        (
+            key,
+            setting(key).unwrap_or(config.join("opencode")),
+            &["AGENTS.md"],
+        )
+    };
+    let dir = tempfile::tempdir()?;
+    let context = names[0];
+    let mut text = String::new();
+    if let Some(path) = names
+        .iter()
+        .map(|name| source.join(name))
+        .find(|p| p.is_file())
+    {
+        text = fs::read_to_string(path)?;
+        text.push_str("\n\n");
+    }
+    text.push_str(guide);
+    fs::write(dir.path().join(context), text)?;
+    if source.is_dir() {
+        for entry in fs::read_dir(source.canonicalize()?)? {
+            let entry = entry?;
+            if entry
+                .file_name()
+                .to_string_lossy()
+                .eq_ignore_ascii_case(context)
+            {
+                continue;
+            }
+            let dest = dir.path().join(entry.file_name());
+            #[cfg(unix)]
+            std::os::unix::fs::symlink(entry.path(), dest)?;
+            #[cfg(windows)]
+            if entry.path().is_dir() {
+                std::os::windows::fs::symlink_dir(entry.path(), dest)?;
+            } else {
+                std::os::windows::fs::symlink_file(entry.path(), dest)?;
+            }
+        }
+    }
+    env.push((key.into(), dir.path().to_string_lossy().into_owned()));
+    Ok(dir)
+}

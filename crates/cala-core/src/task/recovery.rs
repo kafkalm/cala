@@ -13,7 +13,7 @@ impl Repository<'_> {
 
     // Rebuild a turn from its durable intent. No second scheduling claim: orchestration
     // and delegation have already claimed this very task.
-    pub fn recovery_work(&self, id: &str) -> Result<Work> {
+    pub fn recovery_work(&self, id: &str) -> Result<(Work, Value)> {
         let conn = self.0.lock().unwrap();
         let (cwd, goal, access, provider): Work = conn.query_row(
             "SELECT p.workdir,t.prompt,t.permission_mode,s.provider_id FROM tasks t
@@ -34,9 +34,9 @@ impl Repository<'_> {
         let (since, prompt) = intent.unwrap_or_default();
         let prompt = prompt.unwrap_or(goal);
         if provider.is_none() {
-            return Ok((cwd, prompt, access, provider));
+            return Ok(((cwd, prompt, access, provider), Value::Null));
         }
-        let mut message = format!("Cala host restarted. Continue the unfinished turn in this session. Check existing work and tool results before repeating any action. Original turn request:\n{prompt}");
+        let mut responses = Vec::new();
         let mut stmt = conn.prepare(
             "SELECT r.method,r.params,r.response FROM events e JOIN requests r ON r.id=json_extract(e.payload,'$.id')
              WHERE e.task_id=? AND e.id>? AND e.kind='request.pending' AND r.status='answered' ORDER BY e.id")?;
@@ -49,14 +49,17 @@ impl Repository<'_> {
         })?;
         for decision in decisions {
             let (method, fields, answer) = decision?;
-            if answer == r#"{"redacted":true}"# {
-                message.push_str("\nThe previous question included sensitive input. Ask the user again if it is still needed.");
-                continue;
+            let response: Value = serde_json::from_str(&answer)?;
+            if response["redacted"] == true {
+                responses.push(json!({"redacted":true}));
+            } else {
+                responses.push(json!({"method":method,"params":serde_json::from_str::<Value>(&fields)?,"answer":response}));
             }
-            message.push_str(&format!("\nHuman response to {method} {fields}: {answer}"));
         }
-        message.push_str("\nHonor the recorded answers. Never treat them as permission for a different operation. Use the normal approval mechanism for new tool calls.");
-        Ok((cwd, message, access, provider))
+        Ok((
+            (cwd, prompt, access, provider),
+            json!({"recovery":{"hostRestarted":true,"responses":responses}}),
+        ))
     }
 
     // The old stdio channel no longer exists. Record the human decision on its

@@ -387,7 +387,12 @@ fn allowed(method: &Method, path: &str, bot: bool) -> bool {
                     _,
                     "requests" | "changes" | "skills" | "files" | "file"
                 ]
-                | ["tasks", _, "session", "history" | "compact" | "config"]
+                | [
+                    "tasks",
+                    _,
+                    "session",
+                    "history" | "compact" | "config" | "processes"
+                ]
                 | ["topics", _, "sources"]
                 | ["projects", _, "files" | "skills" | "orchestrator"]
         ),
@@ -402,6 +407,7 @@ fn allowed(method: &Method, path: &str, bot: bool) -> bool {
                     "run" | "reply" | "steer" | "interrupt" | "resume"
                 ]
                 | ["tasks", _, "session", "compact"]
+                | ["tasks", _, "session", "processes", "stop"]
                 | ["tasks", _, "requests", _, "respond"]
         ),
         _ => false,

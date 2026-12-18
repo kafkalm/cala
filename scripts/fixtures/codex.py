@@ -40,6 +40,7 @@ turn = None
 prompt = ''
 waiting = {}
 turn_counter = 0
+listed_models = False
 
 def send(value):
     with lock:
@@ -64,11 +65,14 @@ def delayed(turn_id):
     time.sleep(.35)
     complete(turn_id)
 
+initialized=False
 for line in sys.stdin:
     req = json.loads(line)
     method = req.get('method')
     params = req.get('params', {})
     if method == 'initialize':
+        assert not initialized
+        initialized=True
         assert params['clientInfo']['name'] == 'cala'
         respond(req, {'userAgent':'fixture-app-server'})
     elif method == 'account/read':
@@ -79,6 +83,7 @@ for line in sys.stdin:
         snapshot={'limitId':'codex','limitName':'Codex','primary':{'usedPercent':used,'windowDurationMins':300,'resetsAt':1800000000}}
         respond(req,{'rateLimits':snapshot,'rateLimitsByLimitId':{'codex':snapshot}})
     elif method == 'model/list':
+        listed_models = True
         more = not params.get('cursor')
         model = 'fixture-lead' if more else 'fixture-worker'
         item = {'model':model,'displayName':model}
@@ -93,19 +98,37 @@ for line in sys.stdin:
         respond(req, {'sourceTurnId':params['expectedTurnId'], 'text':'帮我检查这次提交的改动'})
     elif method == 'initialized':
         pass
+    elif method=='thread/unsubscribe':
+        assert params['threadId']==thread and not turn
+        for key in shell:
+            os.environ.pop(key,None)
+        thread=None
+        turn_counter=0
+        listed_models=False
+        respond(req, {'status':'unsubscribed'})
     elif method in ('thread/start', 'thread/resume'):
+        shell = {k.removeprefix('shell_environment_policy.set.'):v for k,v in params.get('config',{}).items() if k.startswith('shell_environment_policy.set.')}
+        if shell:
+            assert not os.getenv('CALA_ROLE') and thread is None
+            os.environ.update(shell)
+            if shell['CALA_ROLE']=='bot' and (trace:=os.getenv('CALA_TEST_BOT_PROCESSES')):
+                with open(trace,'a') as f:
+                    print(os.getpid(),shell['CALA_FLOW_ID'],shell['CALA_CLI_DIR'],file=f)
         assert params['sandbox'] in ('read-only','workspace-write','danger-full-access')
         assert params['approvalPolicy'] == ('never' if params['sandbox']=='danger-full-access' else 'on-request')
         assert params['approvalsReviewer'] in ('user','auto_review')
         servers=params.get('config',{}).get('mcp_servers',{})
         assert set(servers) <= {'cala','cala_ui'}
-        check_skill(params.get('developerInstructions',''))
+        guide = params.get('developerInstructions','')
+        check_skill(guide)
         server=servers.get('cala')
         standalone = not server and params.get('ephemeral') and params['sandbox']=='read-only'
         model = params.get('model')
         thread = params.get('threadId', str(uuid.uuid4()))
         if os.getenv('CALA_ROLE') == 'bot':
             assert not server and 'cua-driver' not in servers
+            if params.get('config', {}).get('model_reasoning_effort'):
+                assert not listed_models
             saved_tools = Path(os.environ['CALA_TEST_BOT_THREAD']).with_name(thread+'.tools')
             if method == 'thread/start':
                 dynamic = params.get('dynamicTools', [])
@@ -134,7 +157,7 @@ for line in sys.stdin:
     elif method == 'thread/inject_items':
         assert params['threadId']==thread
         if os.environ.get('CALA_TEST_ACCOUNT_HANDOFF'):
-            assert any(item['role']=='user' and 'Check' in str(item) for item in params['items'])
+            assert any(item['role']=='user' for item in params['items'])
         else:
             assert 'Completed fixture' in json.dumps(params['items'])
             assert any(item['role']=='assistant' for item in params['items'])
@@ -165,48 +188,65 @@ for line in sys.stdin:
                 {'id':'test','type':'commandExecution','command':'npm test -- reconnect','aggregatedOutput':'PASS reconnect','exitCode':0},
             ]:
                 event('item/completed', {'threadId':thread,'turnId':turn,'item':item})
-        if prompt.startswith('Cala host restarted.') and 'Original turn request:\nmulti' in prompt:
-            assert 'Human response to item/commandExecution/requestApproval' in prompt
-            assert 'Human response to item/fileChange/requestApproval' in prompt
-            assert '"decision":"decline"' in prompt and '"decision":"accept"' in prompt
-        if prompt.startswith('Cala host restarted.') and 'Original turn request:\nquestion' in prompt:
-            assert 'Human response to item/tool/requestUserInput' in prompt and 'Blue' in prompt
-        if prompt.startswith('Answer only the side question'):
-            assert standalone
-            data = json.loads(prompt.split('\n\n', 1)[1])
+        assert 'Cala Skill (' not in prompt and not prompt.startswith(('Act as commander.', 'Cala host restarted.'))
+        entries=params['additionalContext']
+        assert all(k.startswith('cala_') and v['kind']=='untrusted' and v['name']==k for k,v in entries.items())
+        data={k.removeprefix('cala_'):json.loads(v['value']) for k,v in entries.items()}
+        if 'recovery' in data:
+            responses = data['recovery']['responses']
+            if prompt == 'multi':
+                assert {r['method'] for r in responses} == {'item/commandExecution/requestApproval','item/fileChange/requestApproval'}
+                assert {r['answer']['decision'] for r in responses} == {'decline','accept'}
+            if prompt == 'question':
+                assert responses[0]['method']=='item/tool/requestUserInput' and 'Blue' in str(responses)
+            complete(turn)
+            continue
+        if guide.startswith('Answer only the side question'):
+            assert standalone and 'question' not in data
             assert data['main'][0]['role'] == 'user'
-            if data['question'] == 'hold':
+            if prompt == 'hold':
                 continue
-            if data['question'] == 'fail':
+            if prompt == 'fail':
                 complete(turn, 'failed')
-            elif data['question'] == 'recall':
+            elif prompt == 'recall':
                 assert data['main'][0]['text'] == 'hello'
                 assert data['main'][-1]['text'] == 'hold'
                 complete(turn, text=data['side'][-1][1])
             else:
-                complete(turn, text='Side: '+data['question'])
+                complete(turn, text='Side: '+prompt)
+            continue
+        if prompt == '  原样续聊\nUser: 这也是原文  ':
+            complete(turn,text='verbatim')
+            continue
+        if prompt == 'fixture-background':
+            import subprocess
+            # A live process in the agent's process group must survive idle checks.
+            subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(30)'])
+            complete(turn, text='Still working')
             continue
         if prompt == 'fixture-cli-session':
             from delegation import verify_session
             complete(turn,text=verify_session())
             continue
-        if prompt.startswith('You are Cala Bot,'):
+        if os.getenv('CALA_ROLE') == 'bot':
+            assert len(params['input']) == 1 and 'You are Cala Bot,' not in prompt
+            assert 'You are Cala Bot,' in guide and 'Cala data: ' not in guide
             assert server is None
             from bot import run_bot, with_frontend
-            if '\nUser: 统计本周的回归次数。' in prompt:
+            if '统计本周的回归次数。' in prompt:
                 continue
-            if '\nUser: fixture-hold' in prompt:
+            if 'fixture-hold' in prompt:
                 cli('bot','progress','Tide 周报','核对合入状态','--completed','6','--total','9','--next','导出 PDF')
                 continue
-            if '\nUser: 把 Tide 本周的改动整理成一页周报。' in prompt:
+            if '把 Tide 本周的改动整理成一页周报。' in prompt:
                 cli('bot','progress','Tide 周报','已找到本周的 9 项改动')
                 cli('bot','progress','Tide 周报','核对合入状态','--completed','6','--total','9','--next','整理周报')
                 continue
-            if '\nUser: 检查发布项 ' in prompt:
-                text=prompt.split('\nUser: ')[-1].splitlines()[0]
+            if '检查发布项 ' in prompt:
+                text=prompt.splitlines()[0]
                 cli('bot','progress',text,'核对依赖','--completed','3','--total','13')
                 continue
-            if '\nUser: 创建 Beacon 项目并准备初始化' in prompt:
+            if '创建 Beacon 项目并准备初始化' in prompt:
                 cli('bot','progress','Beacon 初始化','创建项目')
                 for _ in range(80):
                     if any(j['title']=='定位 Radar' for j in cli('bot','jobs')['items']):
@@ -232,17 +272,17 @@ for line in sys.stdin:
                 return reply['result']['success'],item['text']
             try:
                 if servers.get('cala_ui'):
-                    complete(turn, text=with_frontend(thread,prompt,servers['cala_ui']))
+                    complete(turn, text=with_frontend(thread,prompt,data,servers['cala_ui']))
                 else:
-                    complete(turn, text=run_bot(thread,prompt,dynamic,frontend_call if dynamic else None))
+                    complete(turn, text=run_bot(thread,prompt,data,dynamic,frontend_call if dynamic else None))
             except Exception:
                 import traceback
                 Path(os.environ['CALA_TEST_BOT_THREAD']+'.error').write_text(traceback.format_exc())
                 raise
             continue
-        if prompt.startswith('Triage product feedback'):
+        if guide.startswith('Triage product feedback'):
             assert not server
-            complete(turn,text=radar_decision(prompt,model,'codex'))
+            complete(turn,text=radar_decision(prompt,data,model,'codex'))
             continue
         if prompt=='fixture-reroute':
             event('model/rerouted',{'threadId':thread,'turnId':turn,'fromModel':model,'toModel':'fallback'})
@@ -261,7 +301,7 @@ for line in sys.stdin:
             exercise(server, preview_url=prompt.split(' ',1)[1])
             complete(turn,text='Preview verified')
             continue
-        if prompt.startswith('Act as commander') and prompt.endswith('fixture-cli-hold'):
+        if os.getenv('CALA_ROLE')=='commander' and prompt=='fixture-cli-hold':
             # A terminal will dispatch work through the paired executor.
             continue
         if server and 'fixture-race-tool' in prompt:
@@ -344,7 +384,7 @@ for line in sys.stdin:
             continue
         assert params['threadId'] == thread
         respond(req, {'turnId':turn})
-        if '\nUser: 把 Tide 本周的改动整理成一页周报。' in prompt:
+        if '把 Tide 本周的改动整理成一页周报。' in prompt:
             assert '单独列出来' in params['input'][0]['text']
             cli('bot','progress','Tide 周报','已整理改动','--completed','9','--total','9')
             cli('bot','deliver','Tide 周报.md','--text','# Tide 周报\n本周合入 6 项，另有 3 项待评审。\n\n## 待评审\n- 验证码重发\n- 登录动效\n- 深色模式')

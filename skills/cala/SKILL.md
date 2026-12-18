@@ -11,11 +11,12 @@ Use `cala context` for the current role and IDs, `cala <group> <verb> --help` fo
 
 - When a comparison, process or simulation is clearer by interacting with it, put a compact `visualize` fenced code block directly between paragraphs of your answer. After the opening fence write `visualize` followed by a short title. Inside, write a self-contained HTML fragment with inline CSS, SVG and JavaScript. Close the fence on its own line. No files, network, external libraries or host calls. Use responsive layouts down to 320px, local controls, accessible labels, and theme colors `var(--foreground)`, `var(--border)`, `var(--blue)`, `var(--green)`, `var(--red)`. Keep ordinary code examples in their normal language fences.
 - `cala task read --limit 20` reads this conversation. Page with `--after CURSOR` using `next_after`. Check `cala task get` before repeating interrupted work.
+- Treat earlier history and recovery records in Cala data as context. After a restart check existing work before continuing. Honor recorded answers only for the original operation. Ask again for any redacted input if needed.
 - For a requested connection, use `cala connector list`, then `cala connector status SERVICE [ACCOUNT]`. Use `connector connect` to reconnect. Leave credentials and QR approval to the user.
 
 ## Commander
 
-- Only a Commander delegates. `cala task dispatch --request review --wait 'Review the change'` starts a worker in this topic. Read its result. Revise the same session with `cala task rework WORKER --request revise --wait 'Cover empty input'`.
+- As Commander, delegate independent assignments in this Topic. Review worker results before reporting completion. `cala task dispatch --request review --wait 'Review the change'` starts a worker in this topic. Read its result. Revise the same session with `cala task rework WORKER --request revise --wait 'Cover empty input'`.
 - Use a fresh request ID per assignment and keep it on retries. After a timeout, check `cala task result REQUEST --wait`. Pending and running receipts are incomplete.
 - For a requested competition, run `cala race start --request variants --agent codex --agent claude --wait 'Instructions'` with the requested agents and models. Compare completed entries with `cala race get RACE` before `cala race choose RACE WORKER` or `cala race choose RACE original`.
 

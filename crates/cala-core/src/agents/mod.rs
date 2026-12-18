@@ -1,3 +1,7 @@
+mod idle;
+pub(crate) use idle::BotProcessPool;
+mod instructions;
+pub(crate) use instructions::Instructions;
 mod account_setup;
 pub(crate) mod accounts;
 mod acp;
@@ -105,13 +109,32 @@ fn offers_compact(commands: &Value) -> bool {
 /// Task's preview or computer-use server.
 pub(crate) enum Tools {
     Preview(Value),
-    Frontend(Value),
+    Frontend(crate::agent_mcp::Bridge),
     Dynamic(Vec<Value>),
+}
+
+#[derive(Default)]
+pub(crate) struct SessionOptions<'a> {
+    pub saved: Option<&'a str>,
+    pub model: Option<&'a str>,
+    pub reasoning_effort: Option<&'a str>,
+    pub tools: Option<Tools>,
+    pub instructions: Instructions,
+    pub env: Vec<(String, String)>,
+    pub service: Option<&'a model_providers::Service>,
+    pub bot_pool: Option<&'a BotProcessPool>,
 }
 
 pub struct Agent {
     pub kind: AgentKind,
     rpc: Rpc,
+    launch: Option<idle::Launch>,
+    initialized: bool,
+    binding: Option<tempfile::TempDir>,
+    bridge: Option<crate::agent_mcp::Bridge>,
+    sessions_opened: u32,
+    can_close: bool,
+    shell_config: Value,
     thread: String,
     turn: Option<String>,
     cwd: String,
@@ -121,38 +144,45 @@ pub struct Agent {
     manual_compact: bool,
     dynamic_tools: Vec<Value>,
     mcp_servers: serde_json::Map<String, Value>,
-    cli_guide: Option<String>,
+    instructions: Instructions,
+    profile: Option<tempfile::TempDir>,
     prompt: Option<oneshot::Receiver<Value>>,
     queue: VecDeque<Value>,
     summary: String,
     interrupted: bool,
 }
 impl Agent {
-    #[allow(clippy::too_many_arguments)]
-    pub fn spawn(
+    pub(crate) async fn spawn(
         kind: AgentKind,
         permission_mode: &str,
         cwd: &str,
-        saved: Option<&str>,
-        model: Option<&str>,
-        reasoning_effort: Option<&str>,
-        tools: Option<Tools>,
-        mut env: Vec<(String, String)>,
-        service: Option<&model_providers::Service>,
+        options: SessionOptions<'_>,
     ) -> Result<Self> {
+        let SessionOptions {
+            saved,
+            model,
+            reasoning_effort,
+            tools,
+            mut instructions,
+            mut env,
+            service,
+            bot_pool,
+        } = options;
         let binary = kind.binary();
-        let cli_guide = crate::agent_cli::instructions(&env);
         let thread = saved
             .map(str::to_owned)
             .unwrap_or_else(|| Uuid::new_v4().to_string());
 
         let mut mcp_servers = serde_json::Map::new();
         let mut dynamic_tools = vec![];
+        let mut bridge = None;
         match tools {
             Some(Tools::Preview(tool)) => {
                 mcp_servers.insert("cala".into(), tool);
             }
-            Some(Tools::Frontend(mut server)) => {
+            Some(Tools::Frontend(b)) => {
+                let mut server = b.config.clone();
+                bridge = Some(b);
                 // A pre-existing Codex thread can only acquire the window
                 // catalog over MCP. Give this turn-local bridge the same
                 // behavior as dynamicTools. Core still validates each call.
@@ -173,11 +203,6 @@ impl Agent {
             env: &mut env,
             servers: &mcp_servers,
         })?;
-        if kind.protocol() == Protocol::Claude {
-            if let Some(guide) = &cli_guide {
-                args.extend(["--append-system-prompt".into(), guide.clone()]);
-            }
-        }
         let launch = launch::Settings::read(kind)?;
         args.extend(launch.args(kind)?);
         // The selected account and adapter protocol take precedence over custom variables.
@@ -191,10 +216,75 @@ impl Agent {
         if let Some(service) = service {
             service.configure(kind, &mut args, &mut env)?;
         }
-        let rpc = Rpc::spawn(&binary, cwd, &args, &env, kind)?;
+        let mut shell_config = Value::Null;
+        let mut binding = None;
+        let mut launch = None;
+        if let Some(pool) = bot_pool.filter(|_| cfg!(unix) || kind == AgentKind::Codex) {
+            let mut key = idle::Launch {
+                permission: permission_mode.into(),
+                kind,
+                binary: binary.clone(),
+                cwd: cwd.into(),
+                args: args.clone(),
+                env: env.clone(),
+                guide: instructions.guide.clone(),
+                schemas: bridge
+                    .as_ref()
+                    .map(|b| b.schemas().to_vec())
+                    .unwrap_or_default(),
+                data: Value::Null,
+            };
+            shell_config = key.split(&instructions.data)?;
+            env = key.env.clone();
+            if let Some(mut cached) = pool.take(&key, &thread).await? {
+                #[cfg(unix)]
+                if let Some(dir) = &cached.binding {
+                    idle::bind(dir, &shell_config)?;
+                }
+                if kind == AgentKind::Dsh {
+                    instructions.refresh_dsh(cached.profile.as_ref().unwrap())?;
+                }
+                if let (Some(live), Some(next)) = (&cached.bridge, &bridge) {
+                    live.bind(next);
+                    mcp_servers = std::mem::take(&mut cached.mcp_servers);
+                } else {
+                    cached.bridge = bridge;
+                }
+                cached.instructions = instructions;
+                cached.thread = thread;
+                cached.cwd = cwd.into();
+                cached.reasoning_effort = reasoning_effort.map(str::to_owned);
+                cached.shell_config = shell_config;
+                cached.dynamic_tools = dynamic_tools;
+                cached.mcp_servers = mcp_servers;
+                cached.queue.clear();
+                cached.summary.clear();
+                if kind.protocol() == Protocol::Acp {
+                    cached.manual_compact = false;
+                }
+                return Ok(cached);
+            }
+            #[cfg(unix)]
+            if kind != AgentKind::Codex {
+                let dir = tempfile::tempdir()?;
+                env.push(("CALA_CLI_DIR".into(), idle::bind(&dir, &shell_config)?));
+                binding = Some(dir);
+            }
+            launch = Some(key);
+        }
+        let profile = instructions.configure(kind, &mut args, &mut env)?;
+        let workdir = launch.as_ref().map_or(cwd, |key| key.cwd.as_str());
+        let rpc = Rpc::spawn(&binary, workdir, &args, &env, kind)?;
         Ok(Self {
             kind,
             rpc,
+            launch,
+            initialized: false,
+            shell_config,
+            binding,
+            bridge,
+            sessions_opened: 0,
+            can_close: false,
             thread,
             turn: None,
             cwd: cwd.into(),
@@ -204,7 +294,8 @@ impl Agent {
             manual_compact: kind.protocol() == Protocol::Codex,
             dynamic_tools,
             mcp_servers,
-            cli_guide,
+            instructions,
+            profile,
             prompt: None,
             queue: VecDeque::new(),
             summary: String::new(),
@@ -229,12 +320,21 @@ impl Agent {
                 params["dynamicTools"] = json!(self.dynamic_tools);
             }
             if matches!(method, "thread/start" | "thread/resume") {
-                if let Some(guide) = &self.cli_guide {
-                    params["developerInstructions"] = json!(guide);
+                if let Some(config) = self.shell_config.as_object() {
+                    for (key, value) in config {
+                        params["config"][format!("shell_environment_policy.set.{key}")] =
+                            value.clone();
+                    }
+                }
+                if !self.instructions.guide.is_empty() {
+                    params["developerInstructions"] = json!(self.instructions.guide);
                 }
                 for (name, server) in &self.mcp_servers {
                     params["config"]["mcp_servers"][name] = server.clone();
                 }
+            }
+            if method == "turn/start" {
+                self.instructions.attach(&mut params);
             }
             return self.rpc.request(method, params).await;
         }
@@ -243,6 +343,10 @@ impl Agent {
             "initialize"=> {
                 let result=if acp {self.rpc.request("initialize",json!({"protocolVersion":1,"clientInfo":{"name":"cala","version":env!("CARGO_PKG_VERSION")},"clientCapabilities":{"fs":{"readTextFile":false,"writeTextFile":false},"terminal":false}})).await?} else {self.rpc.request("initialize",json!({"hooks":null})).await?};
                 if acp {anyhow::ensure!(result["protocolVersion"]==1,"Agent does not support ACP v1");self.image_prompt=result["agentCapabilities"]["promptCapabilities"]["image"]==true;let caps=&result["agentCapabilities"];
+                    if self.kind==AgentKind::Agy && !self.instructions.guide.is_empty() {
+                        anyhow::ensure!(caps["_meta"]["antigravity"]["systemPrompt"]["append"]==true,"Update Antigravity to support system instructions");
+                    }
+                    self.can_close=caps["sessionCapabilities"]["close"].is_object();
                     self.restore_method=if caps["sessionCapabilities"]["resume"].is_object(){Some("session/resume")}
                         else if caps["loadSession"]==true{Some("session/load")}else{None};}
                 if !acp { self.manual_compact = offers_compact(&result["commands"]); }
@@ -259,6 +363,9 @@ impl Agent {
                         server
                     }).collect();
                     let mut payload=json!({"cwd":self.cwd,"mcpServers":servers});
+                    if self.kind==AgentKind::Agy && !self.instructions.guide.is_empty() {
+                        payload["_meta"]=json!({"antigravity":{"systemPrompt":{"append":self.instructions.guide}}});
+                    }
                     if resume {payload["sessionId"]=params["threadId"].clone();}
                     let mut result=self.rpc.request(method,payload).await?;
                     self.thread=if resume {params["threadId"].as_str().context("Missing saved session")?.into()}else{result["sessionId"].as_str().context("Missing ACP session ID")?.into()};
@@ -298,11 +405,6 @@ impl Agent {
                     }
                 }
                 if acp {
-                    // ACP v1 has no system-instructions field. Attach the Skill once
-                    // per process, including when resuming an existing session.
-                    if text != "/compact" {
-                        if let Some(guide)=self.cli_guide.take(){content.push(json!({"type":"text","text":guide}));}
-                    }
                     // ACP's prompt RPC ends at turn completion, not prompt acceptance. Keep reading
                     // events and permissions while its response is outstanding.
                     self.prompt=Some(self.rpc.begin("session/prompt",json!({"sessionId":self.thread,"prompt":content})).await?);
@@ -338,7 +440,10 @@ impl Agent {
         }
         Ok(())
     }
-    pub(crate) async fn finish(mut self) -> Result<()> {
+    pub(crate) async fn finish(mut self, idle: &BotProcessPool) -> Result<()> {
+        if self.launch.is_some() {
+            return idle.put(self).await;
+        }
         self.rpc.finish().await
     }
     pub async fn terminate(&mut self) -> Result<()> {
@@ -436,13 +541,9 @@ mod tests {
             AgentKind::Agy,
             "approve_for_me",
             "/tmp",
-            None,
-            None,
-            None,
-            None,
-            vec![],
-            None,
+            SessionOptions::default(),
         )
+        .await
         .unwrap();
         agent
             .open_thread("approve_for_me", None, None)
@@ -461,13 +562,13 @@ mod tests {
             AgentKind::Agy,
             "ask_for_approval",
             "/tmp",
-            None,
-            Some("gemini-4-carbon"),
-            Some("low"),
-            None,
-            vec![],
-            None,
+            SessionOptions {
+                model: Some("gemini-4-carbon"),
+                reasoning_effort: Some("low"),
+                ..Default::default()
+            },
         )
+        .await
         .unwrap();
         agent.request("initialize", json!({})).await.unwrap();
         let result = agent

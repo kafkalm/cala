@@ -128,21 +128,39 @@ with tempfile.TemporaryDirectory(prefix='cala-cli-') as tmp:
             assert cursor.isnumeric(), page
             assert cli('task','read',ident,'--after',cursor)==cli('session','read',ident,cursor)
             assert 'CLI verified' in run('task','read',ident)
-        print('PASS: actual CLI on PATH, concurrent requests, scoped identity and history across '+', '.join(AGENTS))
+            cli('task','send',ident,'  原样续聊\nUser: 这也是原文  ','--if-idle')
+            wait(ident)
+            assert 'verbatim' in run('task','read',ident)
+            spec.pop('project_id')
+            other=cli('api','POST','/v1/tasks',json.dumps(dict(spec,topic_id=ctx['topic_id'])))['id']
+            cli('api','POST','/v1/tasks/'+other+'/run','{}')
+            wait(other)
+            fresh=trace()[-1]
+            assert fresh['task_id']==other and fresh['session_id']!=ctx['session_id']
+            # Both Tasks are idle in the same Topic with identical launch settings.
+            assert ctx['pid']!=fresh['pid'] and ctx['directory']!=fresh['directory'], (agent,ctx,fresh)
+            cli('task','send',ident,'fixture-cli-session','--if-idle')
+            wait(ident)
+            assert trace()[-1]==ctx, (agent,ctx,trace()[-1])
+            cli('task','send',other,'fixture-cli-session','--if-idle')
+            wait(other)
+            assert trace()[-1]==fresh, (agent,fresh,trace()[-1])
+        print('PASS: dedicated processes and CLI identity across A → B → A → B for '+', '.join(AGENTS))
 
         old=trace()
+        before_restart={item['task_id']:item for item in old}
         core.terminate()
         core.wait(timeout=8)
         for item in old:
             expired=dict(env,CALA_CLI_DIR=item['directory'],CALA_ROLE='task',CALA_TASK_ID=item['task_id'])
             assert 'error' in cli('task','read',environ=expired,fail=True)
         core=start()
-        for index,(agent,ident) in enumerate(tasks.items()):
+        for ident in tasks.values():
             cli('task','send',ident,'fixture-cli-session','--if-idle')
             result=wait(ident)
             ctx=trace()[-1]
-            assert ctx['session_id']==old[index]['session_id']==result['session']['id']
-            assert ctx['directory']!=old[index]['directory']
+            assert ctx['session_id']==before_restart[ident]['session_id']==result['session']['id']
+            assert ctx['directory']!=before_restart[ident]['directory']
         print('PASS: expired handles rejected and CLI reinjected after Core restart')
     finally:
         if core.poll() is None:

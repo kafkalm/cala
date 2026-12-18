@@ -1,6 +1,6 @@
 use crate::runtime::{Action, Control};
 use crate::App;
-use serde_json::json;
+use serde_json::{json, Value};
 use std::sync::Arc;
 use tokio::sync::{mpsc, oneshot};
 #[derive(Debug)]
@@ -135,7 +135,7 @@ pub(crate) fn enqueue_start(
     let sender = sessions
         .get(id)
         .cloned()
-        .unwrap_or_else(|| spawn_session(app, sessions, id, work, app.shutdown.subscribe()));
+        .unwrap_or_else(|| spawn_session(app, sessions, id, work, Value::Null));
     if sender
         .try_send(Control {
             action: Action::Start(message),
@@ -218,9 +218,9 @@ fn resume_one(
     sessions: &mut std::collections::HashMap<String, mpsc::Sender<Control>>,
     id: &str,
 ) -> anyhow::Result<()> {
-    let work = app.db.tasks().recovery_work(id)?;
+    let (work, recovery) = app.db.tasks().recovery_work(id)?;
     let prompt = work.1.clone();
-    let sender = spawn_session(app, sessions, id, work, app.shutdown.subscribe());
+    let sender = spawn_session(app, sessions, id, work, recovery);
     sender
         .try_send(Control {
             action: Action::Start(prompt),
@@ -235,7 +235,7 @@ fn spawn_session(
     sessions: &mut std::collections::HashMap<String, mpsc::Sender<Control>>,
     id: &str,
     work: crate::task::handoff::Work,
-    shutdown: tokio::sync::watch::Receiver<bool>,
+    recovery: Value,
 ) -> mpsc::Sender<Control> {
     let (tx, rx) = mpsc::channel(32);
     sessions.insert(id.to_owned(), tx.clone());
@@ -244,7 +244,8 @@ fn spawn_session(
         id.to_owned(),
         work,
         rx,
-        shutdown,
+        app.shutdown.subscribe(),
+        recovery,
     ));
     tx
 }
@@ -286,7 +287,7 @@ fn switch_account_or_agent(
         } else {
             let work = tasks.apply_switch(id, &change)?;
             let prompt = work.1.clone();
-            spawn_session(app, &mut sessions, id, work, shutdown)
+            spawn_session(app, &mut sessions, id, work, Value::Null)
                 .try_send(Control {
                     action: Action::Start(prompt),
                     reply: None,

@@ -163,6 +163,19 @@ impl Rpc {
             stderr,
         })
     }
+    pub(super) fn pid(&self) -> Option<u32> {
+        self.child.id()
+    }
+
+    pub(super) fn quiet(&self) -> bool {
+        self.events.is_empty() && self.waiters.lock().unwrap().is_empty()
+    }
+
+    pub(super) async fn close_idle(&mut self) {
+        // EOF lets the client flush its native history before a queued resume.
+        let _ = tokio::time::timeout(Duration::from_secs(3), self.child.wait()).await;
+    }
+
     pub(super) async fn finish(&mut self) -> Result<()> {
         // Claude can emit its final result before persisting the conversation.
         // Child::wait closes stdin, allowing the stream-json process to flush.

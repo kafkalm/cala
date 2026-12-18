@@ -33,7 +33,7 @@ def verify_session():
         pages = list(threads.map(lambda _:cli('task','read','--limit','1'),range(4)))
         assert all(p['entries'][0]['text']=='fixture-cli-session' for p in pages)
     with Path(os.environ['CALA_CLI_TEST_TRACE']).open('a') as f:
-        print(json.dumps(dict(**ctx, directory=os.environ['CALA_CLI_DIR'])), file=f)
+        print(json.dumps(dict(**ctx, pid=os.getpid(), directory=str(Path(os.environ['CALA_CLI_DIR']).resolve()))), file=f)
     return 'CLI verified'
 
 
@@ -158,10 +158,9 @@ def exercise(server, approval=False, preview_url=None, race=False, desktop=None)
             peer.stdin.close()
 
 
-def radar_decision(prompt, model, provider):
+def radar_decision(text, context, model, provider):
     assert model == 'radar-'+provider, (model, provider)
-    context = json.loads(prompt.split('\n\n', 1)[1])
-    text = context['report']
+    assert 'report' not in context
     if trace := os.getenv('CALA_TEST_RADAR_TRACE'):
         with open(trace, 'a') as calls:
             print(json.dumps({'report':text,'count':len(context['existing'])}), file=calls)

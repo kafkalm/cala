@@ -105,17 +105,27 @@ pub async fn run(
     work: (String, String, String, Option<String>),
     mut rx: mpsc::Receiver<Control>,
     mut shutdown: watch::Receiver<bool>,
+    mut recovery: Value,
 ) {
     let result: Result<()> = tokio::select! {
         result = async {
+            let project = work.0.clone();
             let mut work = work;
             let mut initial = None;
             let mut exhausted=HashMap::new();
             loop {
-                work = match serve(app.clone(), task.clone(), work, &mut rx, initial.take(), &mut exhausted).await {
-                    Ok(next)=>next, Err(error)=>break Err(error)
-                };
-                initial = Some(work.1.clone());
+                match serve(app.clone(), task.clone(), work, &mut rx, initial.take(), recovery.take(), &mut exhausted).await? {
+                    Some(mut next) => {
+                        initial = Some(Action::Start(std::mem::take(&mut next.1)));
+                        work = next;
+                    }
+                    None => {
+                        exhausted.clear();
+                        let (next, action) = super::idle::wake(&app, &task, &project, &mut rx).await?;
+                        initial = Some(action);
+                        work = next;
+                    }
+                }
             }
 
         } => result,
@@ -153,9 +163,10 @@ async fn serve(
     task: String,
     (cwd, _, sandbox, provider): (String, String, String, Option<String>),
     rx: &mut mpsc::Receiver<Control>,
-    initial: Option<String>,
+    initial: Option<Action>,
+    mut data: Value,
     exhausted: &mut HashMap<String, Option<i64>>,
-) -> Result<crate::task::handoff::Work> {
+) -> Result<Option<crate::task::handoff::Work>> {
     let task_data = app.db.tasks().get_task(&task)?;
     let kind = AgentKind::parse(&task_data.session.agent)?;
     if let Some(id) = task_data.session.provider_id.as_deref() {
@@ -243,17 +254,33 @@ async fn serve(
         &native_account,
     );
     let _cli = crate::agent_cli::task(&app, &mut env, &task_data)?;
+    let mut history = app.db.tasks().handoff(&task)?;
+    if kind != AgentKind::Codex {
+        if let Some(records) = history.take() {
+            data["history"] = records.into();
+        }
+    }
+    let guide = crate::agent_cli::instructions(&env).context("Missing Cala session skill")?;
     let mut rpc = Agent::spawn(
         kind,
         &task_data.permission_mode,
         &cwd,
-        provider.as_deref(),
-        model,
-        task_data.session.reasoning_effort.as_deref(),
-        Some(crate::agents::Tools::Preview(bridge.config.clone())),
-        env,
-        service.as_ref(),
-    )?;
+        crate::agents::SessionOptions {
+            saved: provider.as_deref(),
+            model,
+            reasoning_effort: task_data.session.reasoning_effort.as_deref(),
+            tools: Some(crate::agents::Tools::Preview(bridge.config.clone())),
+            instructions: crate::agents::Instructions::new(guide, data),
+            env,
+            service: service.as_ref(),
+            ..Default::default()
+        },
+    )
+    .await?;
+    let pid = rpc.pid();
+    let _process = app
+        .processes
+        .register(&task, crate::processes::Kind::Agent, pid);
     let opened = crate::task::config::Config::current(&task_data);
     let result = rpc
         .open_thread(&sandbox, provider.as_deref(), model)
@@ -266,6 +293,11 @@ async fn serve(
         json!(crate::agents::reported::label(&result["reasoningEffort"])
             .or(task_data.session.reasoning_effort.as_deref()));
     app.db.tasks().bind_native_session(&task, &thread)?;
+    if let Some(records) = history {
+        if rpc.inject_history(&records).await? {
+            app.db.tasks().history_injected(&task)?;
+        }
+    }
     app.db.0.lock().unwrap().execute(
         "UPDATE sessions SET effective_config=? WHERE task_id=?",
         rusqlite::params![effective.to_string(), task],
@@ -307,31 +339,38 @@ async fn serve(
                 .is_some_and(|e| (s.quota_error)(&e.0))
         })
     };
-    if let Some(prompt) = initial {
-        if let Err(error) = session.start(prompt, commander).await {
+    // Automatic retries keep track of exhausted accounts across launches.
+    if let Some(action) = initial {
+        if let Err(error) = session.control(action).await {
             if service.is_some() || !quota_rejection(&error) {
                 return Err(error);
             }
             if let Some(work) = session.usage_limit(exhausted).await? {
-                return Ok(work);
+                return Ok(Some(work));
             }
         }
     }
+    let timeout = Duration::from_secs(session.app.session_idle_secs);
+    let can_park = !timeout.is_zero() && session.rpc.can_park();
+    let mut background = super::idle::Background::default();
     let mut tick = tokio::time::interval(Duration::from_millis(200));
+    tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
     loop {
         tokio::select! {
             frame=session.rpc.next()=> {
                 let frame=frame?;
+                if can_park { background.observe(&session.thread,&frame); }
                 if let Some(source)=native_source {
                     let (limited,reset)=(source.quota_frame)(&frame);
                     session.quota_limited |= limited;
                     if reset.is_some(){session.reset_at=reset;}
                 }
                 let turn=&frame["params"]["turn"];
-                let limited=service.is_none() && frame["method"]=="turn/completed" && frame["params"]["threadId"]==session.thread && session.turn.is_some() && turn["id"].as_str()==session.turn.as_deref() && turn["status"]=="failed" && session.quota_limited;
+                let terminal=frame["method"]=="turn/completed" && frame["params"]["threadId"]==session.thread && session.turn.is_some() && turn["id"].as_str()==session.turn.as_deref();
+                let limited=service.is_none() && terminal && turn["status"]=="failed" && session.quota_limited;
                 if limited {
                     session.app.db.tasks().event(&session.task,"agent.frame",frame.clone())?;
-                    if let Some(work)=session.usage_limit(exhausted).await?{return Ok(work)}
+                    if let Some(work)=session.usage_limit(exhausted).await?{return Ok(Some(work))}
                     continue;
                 }
                 session.frame(frame).await?;
@@ -353,7 +392,7 @@ async fn serve(
                 let result=match control.action {
                     Action::Switch(change)=>{
                         session.rpc.terminate().await?;
-                        return session.app.db.tasks().apply_switch(&session.task,&change);
+                        return session.app.db.tasks().apply_switch(&session.task,&change).map(Some);
                     }
                     Action::Start(prompt)=>{
                         let current=session.app.db.tasks().get_task(&session.task)?;
@@ -361,15 +400,15 @@ async fn serve(
                         if retired || crate::task::config::Config::current(&current)!=opened || current.session.native_session_id.as_deref()!=Some(&session.thread)
                             || current.session.provider_id.as_deref().filter(|id| !crate::model_providers::native(id)).map(|id|crate::model_providers::Service::load(&session.app,id,kind)).transpose()? != service {
                             session.rpc.terminate().await?;
-                            return Ok((project_dir.clone(),prompt,current.permission_mode,current.session.native_session_id));
+                            return Ok(Some((project_dir.clone(),prompt,current.permission_mode,current.session.native_session_id)));
                         }
-                        session.start(prompt,commander).await
+                        session.start(prompt).await
                     },
                     action=>session.control(action).await,
                 };
                 if is_start && service.is_none() && result.as_ref().is_err_and(quota_rejection){
                     if let Some(reply)=control.reply{let _=reply.send(Ok(json!({"limited":true})));}
-                    if let Some(work)=session.usage_limit(exhausted).await?{return Ok(work)}
+                    if let Some(work)=session.usage_limit(exhausted).await?{return Ok(Some(work))}
                     continue;
                 }
                 // A provider rejection is definitive; transport errors are ambiguous and end the runtime.
@@ -380,10 +419,21 @@ async fn serve(
                 if let Some(reply)=control.reply { let _=reply.send(result); }
                 if let Some(error)=fatal { bail!(error); }
             },
-            _=tick.tick()=> {
+            // Silence must last a full interval. Any event or control above restarts it.
+            safe=async {
+                tokio::time::sleep(timeout).await;
+                session.app.processes.can_release(pid).await
+            }, if can_park && session.turn.is_none() &&
+                session.pending.is_empty() && !session.quota_limited && !background.active() => {
+                if safe && session.rpc.quiet() && rx.is_empty() {
+                    session.rpc.retire().await;
+                    return Ok(None);
+                }
+            }
+            _=tick.tick(), if session.started.is_some() && !session.pending.values().any(|p|p.params["isBlocking"]!=false)=> {
                 // Human review time is not execution time. Reset the budget after the last answer.
                 if commander && session.started.is_some() && session.app.db.awaiting_worker(&session.task)? {session.started=Some(Instant::now());}
-                if !session.pending.values().any(|p|p.params["isBlocking"]!=false) && session.started.is_some_and(|at|at.elapsed().as_secs()>=session.app.timeout) { bail!("Execution timed out"); }
+                if session.started.is_some_and(|at|at.elapsed().as_secs()>=session.app.timeout) { bail!("Execution timed out"); }
             }
         }
     }
@@ -394,6 +444,21 @@ impl Session {
             self.turn.is_none() && self.pending.is_empty(),
             "Session is busy"
         );
+        // After idle resume ACP advertises slash commands asynchronously.
+        // Keep consuming events under the existing compaction timeout.
+        if self.rpc.kind.protocol() == crate::agents::stdio::Protocol::Acp
+            && self.rpc.capabilities()["manual_compact"] != true
+        {
+            loop {
+                let frame = self.rpc.next().await?;
+                let commands = frame["params"]["event"]["params"]["update"]["sessionUpdate"]
+                    == "available_commands_update";
+                self.frame(frame).await?;
+                if commands {
+                    break;
+                }
+            }
+        }
         self.rpc.begin_compact(&self.thread).await?;
         let mut turn = None;
         let mut cleared = false;
@@ -490,24 +555,9 @@ impl Session {
         Ok(None)
     }
 
-    async fn start(&mut self, prompt: String, commander: bool) -> Result<Value> {
+    async fn start(&mut self, prompt: String) -> Result<Value> {
         self.quota_limited = false;
-        let mut input = prompt;
-        if let Some(records) = self.app.db.tasks().handoff(&self.task)? {
-            let guide="Earlier session history follows. Use `cala task read` for omitted records. Check the workspace before repeating interrupted actions.";
-            if self.rpc.inject_history(guide, &records).await? {
-                self.app.db.tasks().history_injected(&self.task)?;
-            } else {
-                input = format!(
-                    "{guide}\n{}\n\nCurrent request:\n{input}",
-                    serde_json::to_string(&records)?
-                );
-            }
-        }
-        if commander {
-            input=format!("Act as commander. Use `cala task dispatch --wait` for independent assignments in this Topic. Use `cala task rework` with the original task ID for revisions. Review worker results before reporting completion.\n\n{input}");
-        }
-        self.control(Action::Start(input)).await
+        self.control(Action::Start(prompt)).await
     }
     async fn control(&mut self, action: Action) -> Result<Value> {
         match action {
