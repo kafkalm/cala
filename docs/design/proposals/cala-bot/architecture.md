@@ -4,7 +4,9 @@
 
 已对照 `origin/main` 的 `2a6ee7e` 复核。[评审结论](main-review.md)列出相对 `8cb4ad0` 的差异。现有能力附源码链接，其余为拟议设计。沿用 Rust Core、SQLite、现有 Agent 连接和同一份工作区前端。无需新服务。
 
-**实施更新**　当前可运行路径与范围见[实现记录](implementation/README.md)。下文的多机聚合、布局重排和全量回执仍属提案。
+**实施更新**　当前可运行路径与范围见[实现记录](implementation/README.md)。多机聚合、跨端对话和回执的最新范围见 [Cala Mesh 实现记录](../remote-by-default/implementation.md)。
+
+> [Cala Mesh 设计](../remote-by-default/bot.md) 将同一用户在个人网络中授权共享的对话汇入统一时间线。下文的单机历史隔离仍适用于独立 Core、普通配对与未共享的记录。
 
 ## 1　职责
 

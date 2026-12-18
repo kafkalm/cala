@@ -4,6 +4,7 @@
 
 | 页面／组件 | 定稿 | 实现 |
 | --- | --- | --- |
+| 设备配对 | [初稿](proposals/remote-by-default/pair-concept.png) · [桌面邀请](proposals/remote-by-default/pair-invite.png) · [互控确认](proposals/remote-by-default/pair-confirm.png) · [iOS 邀请](proposals/remote-by-default/pair-ios.png) · [ⓘ 控制方向动图](proposals/remote-by-default/pair-info.gif) | 2026-12-18 更新。新邀请默认选中 Cala Mesh，可切换到单向操控。电脑输码后先核对双方和控制方向。已直接加入 Mesh 的手机可以请原配对电脑生成两种邀请。 |
 | 手机会话正文 | [浅色](proposals/session-turns/mobile-chat.png) · [深色](proposals/session-turns/mobile-chat-dark.png) | 手机端用户气泡右对齐，最大宽度为正文区的 76%，上下内边距 8 px，左右 14 px。长按调出[复制菜单](proposals/session-turns/mobile-copy.png)。Agent 正文靠左，无气泡，长按可用[系统选区](proposals/session-turns/mobile-selection.png)，底部常驻整条复制。 |
 | 本轮执行过程 | [桌面展开](proposals/session-turns/desktop-process.png) · [手机收起](proposals/session-turns/mobile-closed.png) · [手机展开](proposals/session-turns/mobile-process.png) | 点击最终回复上方的「用时」查看起止时间、过程消息、工具和审批记录。点击命令可展开输出。每轮独立开合。执行中、失败和中断的记录直接保留在聊天里。 |
 | Session 轮次跳转 | [桌面预览](proposals/session-turns/desktop.png) · [桌面跳转后](proposals/session-turns/desktop-chat.png) · [手机实测](proposals/session-turns/mobile.png) | 主聊天从第 2 条用户消息起显示右侧短线，每条对应一次提问或追加指令。悬停或按住预览问题和本轮最后一条回复，点按定位。方向键、Home、End 选择，回车跳转，Esc 收起预览。手机原生端随历史分页补充轮次。 |
@@ -266,7 +267,7 @@ Setup 只配置本机。设置 → 设备 → [添加设备](proposals/device-ac
 
 ## 2026-12-14 · 已配对设备邀请新设备
 
-[设计与实测图](proposals/remote-invite/README.md)。手机从设置直接邀请，电脑选中在线远端后邀请。所有已配对设备共用目标主机当前的一次性配对码，无额外授权开关。
+[设计与实测图](proposals/remote-invite/README.md)。手机从设置直接邀请，电脑选中在线远端后邀请。2026-12-18 起，查看、切换和取消邀请的权限以[当前配对流程](../remote-pairing.md)为准。
 
 ## 2026-12-15 · 桌面项目行
 
