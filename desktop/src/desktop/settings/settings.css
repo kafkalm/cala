@@ -11,6 +11,9 @@
 .worktree-settings input:focus{text-overflow:clip;outline:0;border-color:var(--action-focus);box-shadow:0 0 0 3px var(--qt-accent-soft)}
 .worktree-settings input[aria-invalid=true]{border-color:var(--status-amber);box-shadow:0 0 0 3px color-mix(in oklab,var(--status-amber) 13%,transparent)}
 .worktree-settings label.settings-row{cursor:pointer}
+/* Reserve the visible area while subscription rows load below the Agent list. */
+.settings-content:has(#model-sources[data-subscriptions]) {container-type:size}
+#model-sources[data-subscriptions] {min-block-size:100cqh;scroll-margin-block-start:24px}
 .am-native-account{display:flex;align-items:center;gap:10px;padding:10px 16px;border-top:1px solid var(--seam);font-size:13px}
 .am-native-account strong{flex:none}
 .am-native-account .am-quota-state{text-align:start;font-size:12px}

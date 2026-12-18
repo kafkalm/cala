@@ -50,6 +50,7 @@ export type SettingsProps = {
 };
 
 export function settingsPage(view: string) {
+  if (view === 'SUBSCRIPTIONS') return 'PROVIDERS';
   return view === 'PROJECT_AGENT' ? 'PROJECT_SETTINGS' : view === 'CONNECTORS' ? 'CONNECTIONS' : view;
 }
 
@@ -104,7 +105,7 @@ export function SettingsContent({
             onSaved={refresh}
           />
         ) : current === 'PROVIDERS' ? (
-          <AgentModelsSettings api={api} />
+          <AgentModelsSettings api={api} subscriptionsHost={view === 'SUBSCRIPTIONS' ? hostId : undefined} />
         ) : current === 'VOICE_SETTINGS' ? (
           <VoiceSettings Models={voiceModels} back={voiceBack || (() => setView('GENERAL_SETTINGS'))} />
         ) : current === 'PROJECTS_SETTINGS' ? (

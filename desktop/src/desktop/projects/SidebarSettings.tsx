@@ -1,17 +1,105 @@
-import {uiText} from '../../i18n';
-import {Settings2} from 'lucide-react';
-import type {Appearance} from '../../useAppearance';
+import {Popover} from '@base-ui/react/popover';
+import {Tooltip} from '@base-ui/react/tooltip';
+import {ChartNoAxesColumn, ChevronRight, RefreshCw, Settings} from 'lucide-react';
+import {workspaceApi} from '../../api/workspace';
+import {workspaceRef} from '../../api/workspaceSnapshot';
+import {currentLocale, uiText} from '../../i18n';
+import {useTokenBrief} from '../../shared/monitor/useTokenBrief';
+import {AccountQuota, PlanBadge, quotaAccounts, useProviderUsage, windowLabel} from '../../shared/settings/ProviderUsage';
+import {AgentIcon} from '../../shared/topics/AgentPicker';
+import {TooltipButton} from '../../ui/TooltipButton';
 
-type Props = {appearance: Appearance; openSettings?: () => void; iconRail: boolean; selected: boolean};
+function Quotas({hostId,manage}:{hostId:string;manage:()=>void}){
+  const {rows,loading,error,reload}=useProviderUsage(workspaceApi,hostId,'',true,true);
+  const accounts=quotaAccounts(rows);
+  const meters=accounts.filter(item=>item.periods.length);
+  const visible=meters.slice(0,3);
+  const showPeriods=visible.some(item=>item.periods.length>1);
+  if(!accounts.length&&!error)return null;
+  return <Popover.Root>
+    <Popover.Trigger className="quota-summary" aria-label={uiText('accountQuota')}>
+      <span>{uiText(meters.length?'remainingQuota':'accountQuota')}
+        {meters.length>3?<span>+{meters.length-3}</span>:<ChevronRight size={13}/>}
+      </span>
+      {visible.map(({id,agent,name,q,periods})=>
+        <span key={id} className="quota-meter" title={[[name,q.plan,q.email].filter(Boolean).join(' · '),
+          ...periods.map(w=>windowLabel(w)+' · '+w.remaining_percent+'%')].join('\n')}>
+          <AgentIcon agent={agent} size={15}/>
+          <span className="quota-identity"><span>{name}</span><PlanBadge plan={q.plan}/></span>
+          {periods.map(w=>{
+            const left=w.remaining_percent!;
+            return <span key={w.id} className="quota-period">
+              {showPeriods&&<small>{w.window_minutes===300?'5h':w.window_minutes===10080?'7d':''}</small>}
+              <i data-level={left===0?'empty':left<=20?'low':undefined}><b style={{width:left+'%'}}/></i>
+              <span>{left}%</span>
+            </span>;
+          })}
+        </span>)}
+    </Popover.Trigger>
+    <Popover.Portal container={document.querySelector<HTMLElement>('.workspace-app')}>
+      <Popover.Positioner className="base-positioner" side="top" align="start" sideOffset={8} collisionPadding={12}>
+        <Popover.Popup className="base-popup sidebar-usage sidebar-quota" aria-label={uiText('accountQuota')}>
+          <header>
+            <strong>{uiText('accountQuota')}</strong>
+            <button type="button" aria-label={uiText('refreshQuota')} disabled={loading} onClick={reload}>
+              <RefreshCw size={15} className={loading?'spin':undefined}/>
+            </button>
+          </header>
+          <div className="sidebar-accounts" aria-busy={loading}>
+            {accounts.map(({id,agent,name,q})=>
+              <section key={id}>
+                <strong><AgentIcon agent={agent} size={16}/>{name}<PlanBadge plan={q.plan}/></strong>
+                {q.email&&<small>{q.email}</small>}
+                <AccountQuota quota={q} loading={loading} failed={q.status==='unavailable'}/>
+              </section>)}
+            {!accounts.length&&<p role="status">{uiText(loading?'loadingQuota':error?'couldNotLoadQuota':'noQuotaData')}</p>}
+          </div>
+          <Popover.Close className="quota-manage" onClick={manage}>
+            {uiText('manageSubscriptions')}<ChevronRight size={15}/>
+          </Popover.Close>
+        </Popover.Popup>
+      </Popover.Positioner>
+    </Popover.Portal>
+  </Popover.Root>;
+}
 
-export function SidebarSettings({appearance, openSettings, iconRail, selected}: Props) {
-  if (!openSettings) return null;
-  const label = uiText('userSettings');
+function TokenBrief({space,scope,name}:{space:string;scope:string;name:string}){
+  const {days,peak,total,today}=useTokenBrief(workspaceApi,space,scope);
+  const weekday=new Intl.DateTimeFormat(currentLocale(),{weekday:'narrow'});
+  return <>
+    <header><strong>{name}</strong><span>{uiText('tokenUnit')}</span></header>
+    {!today?<p role="status">{uiText(days?'statisticsUnavailable':'loading')}</p>:<>
+      <div className="sidebar-totals">
+        <span>{uiText('today')}<b>{today.total_tokens?.toLocaleString(currentLocale())??'—'}</b></span>
+        <span>{uiText('lastSevenDays')}<b>{total?.toLocaleString(currentLocale())??'—'}</b></span>
+      </div>
+      <div className="sidebar-week" hidden={!peak}>{days?.map(day=><div key={day.from_ms}>
+        {day.total_tokens===null?'—':<i style={{height:day.total_tokens?Math.max(2,day.total_tokens/peak*46):0}}/>}
+        <span>{weekday.format(day.from_ms)}</span>
+      </div>)}</div>
+      {days?.some(day=>!day.complete)&&<small>{uiText('partialUsage')}</small>}
+    </>}
+  </>;
+}
+
+type Props={manage:()=>void;space:string;scope:string;name:string;openStatistics:()=>void;openSettings?:()=>void;view:string;settingsSelected:boolean};
+export function SidebarSettings({manage,space,scope,name,openStatistics,openSettings,view,settingsSelected}:Props){
+  const hostId=scope==='ALL'?'':workspaceRef(scope).hostId;
+  const container=document.querySelector<HTMLElement>('.workspace-app');
   return <div className="sidebar-controls">
-    <button type="button" className="sidebar-user-settings project-row" aria-label={label} title={label}
-      aria-current={selected ? 'page' : undefined} onClick={openSettings}>
-      <span className="project-symbol"><Settings2 size={16}/></span>
-      {!iconRail && appearance.t('settings')}
-    </button>
+    <Quotas key={hostId} hostId={hostId} manage={manage}/>
+    <Tooltip.Root>
+      <Tooltip.Trigger type="button" className="project-row statistics-nav" aria-current={view==='TOKEN_STATISTICS'?'page':undefined}
+        aria-label={uiText('tokenStatistics')} onClick={openStatistics} delay={220}><ChartNoAxesColumn size={18}/></Tooltip.Trigger>
+      <Tooltip.Portal container={container}>
+        <Tooltip.Positioner className="base-positioner" side="top" sideOffset={8} collisionPadding={12}>
+          <Tooltip.Popup className="base-popup sidebar-usage" role="tooltip">
+            <TokenBrief key={JSON.stringify([space,scope])} {...{space,scope,name}}/>
+          </Tooltip.Popup>
+        </Tooltip.Positioner>
+      </Tooltip.Portal>
+    </Tooltip.Root>
+    {openSettings&&<TooltipButton className="sidebar-user-settings project-row" label={uiText('userSettings')}
+      aria-current={settingsSelected?'page':undefined} onClick={openSettings} side="top"><Settings size={17}/></TooltipButton>}
   </div>;
 }

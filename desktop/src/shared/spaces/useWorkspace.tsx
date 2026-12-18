@@ -296,7 +296,7 @@ export function useWorkspace(
     setView('RADAR');
   }
   function openStatistics() {
-    statisticsFocus.current = document.activeElement?.matches('.statistics-nav')
+    statisticsFocus.current = document.querySelector('.statistics-nav:is(:focus,[aria-expanded=true])')
       ? '.statistics-nav'
       : document.activeElement?.matches('.wm-cell')
         ? '.wm-cell[data-kind=monitorUsage]'
@@ -651,7 +651,7 @@ export function useWorkspace(
     space,
     applySpace,
     project: settingsProjectData,
-    hostId: settingsTarget.hostId,
+    hostId: view === 'SUBSCRIPTIONS' ? workspaceRef(projectId).hostId : settingsTarget.hostId,
     refresh,
     delegateConnection,
     openTopic: openSettingsTopic,

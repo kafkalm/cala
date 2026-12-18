@@ -11,24 +11,27 @@ import {Switch} from '@base-ui/react/switch';
 import {CircleMinus,Eye,EyeOff,ChevronUp,ChevronDown,ChevronRight,Layers,LoaderCircle,Pencil,Plus,RefreshCw,Tag,Trash2} from 'lucide-react';
 import {ChoicePicker} from '../../ui/ChoicePicker';
 import {AgentIcon,AgentPicker,agentNames,type AgentSelection} from '../topics/AgentPicker';
-import {AccountQuota,useProviderUsage} from './ProviderUsage';
+import {AccountQuota,PlanBadge,useProviderUsage} from './ProviderUsage';
 import {ProvidersPage,type ModelProvider} from './ProvidersPage';
 
 type Selection={provider_id:string;model?:string;reasoning_effort?:string};
 const names:Record<string,string>={...agentNames,claude:'Claude Code',dsh:'DSH'};
-export function AgentModelsSettings({api}:{api:WorkspaceApi;}){
- const [hostId,setHostId]=useState(''),[pending,setPending]=useState<string|null>(null);
+export function AgentModelsSettings({api,subscriptionsHost}:{api:WorkspaceApi;subscriptionsHost?:string}){
+ const [hostId,setHostId]=useState(subscriptionsHost??''),[pending,setPending]=useState<string|null>(null);
  const dirty=useRef(new Set<string>());
  const markDirty=useCallback((id:string,value:boolean)=>{if(value)dirty.current.add(id);else dirty.current.delete(id)},[]);
  const {online,peerError,picker}=useDevicePicker(api,hostId,switchHost);
+ useEffect(()=>{
+   if(subscriptionsHost!==undefined&&subscriptionsHost!==hostId)switchHost(subscriptionsHost);
+ },[subscriptionsHost]);
  function switchHost(id:string){if(dirty.current.size){setPending(id);return}setHostId(id)}
  return <div className="settings-page-content agent-models-page"><header className="settings-page-heading"><h1>{uiText('agentsLabel')}</h1>{picker}</header>
  {peerError&&<p className="settings-error" role="alert">{peerError}</p>}
- {online?<DeviceModels key={hostId} {...{api,hostId,markDirty}}/>:<div className="settings-empty" role="status">{uiText('deviceOffline')}</div>}
+ {online?<DeviceModels key={hostId} showSources={subscriptionsHost===hostId} {...{api,hostId,markDirty}}/>:<div className="settings-empty" role="status">{uiText('deviceOffline')}</div>}
  <Dialog.Root open={pending!==null} onOpenChange={open=>{if(!open)setPending(null)}}><Dialog.Portal container={document.querySelector('.workspace-app')}><Dialog.Backdrop className="am-backdrop"/><Dialog.Popup className="am-confirm"><Dialog.Title>{uiText('discardUnsavedChanges')}</Dialog.Title><div className="settings-row-actions"><Dialog.Close className="settings-button">{uiText('keepEditing')}</Dialog.Close><button type="button" className="settings-button settings-primary" onClick={()=>{dirty.current.clear();setHostId(pending!);setPending(null)}}>{uiText('discardSwitch')}</button></div></Dialog.Popup></Dialog.Portal></Dialog.Root>
  </div>;
 }
-function DeviceModels({api,hostId,markDirty}:{api:WorkspaceApi;hostId:string;markDirty:(id:string,value:boolean)=>void}){
+function DeviceModels({api,hostId,markDirty,showSources}:{showSources:boolean;api:WorkspaceApi;hostId:string;markDirty:(id:string,value:boolean)=>void}){
  const {agents,setAgents,install,pollError}=useAgentOperations(api,hostId);
  const [providers,setProviders]=useState<ModelProvider[]>([]),[defaults,setDefaults]=useState<Record<string,Selection|null>>({}),[loading,setLoading]=useState(true),[error,setError]=useState(''),[revision,setRevision]=useState(0);
  const usage=useProviderUsage(api,hostId,'api');
@@ -63,6 +66,15 @@ function DeviceModels({api,hostId,markDirty}:{api:WorkspaceApi;hostId:string;mar
  const componentGroup=(a:Installation)=>hasComponentGroup(a)?<AgentComponentGroup api={api} hostId={hostId} agent={a} revision={versionRevision} agentName={names[a.id]||a.id} button="settings-button" onAction={(id,update)=>void install(a.id,update,id)}>
    <span title={uiText('versionsInstallation')}>{a.installed&&a.version?<><span className="sr-only">{uiText('versionsInstallation')} · </span>{a.version}</>:uiText('versionsInstallation')}</span>
  </AgentComponentGroup>:null;
+ const opened=useRef(false);
+ useLayoutEffect(()=>{
+   if(!showSources){opened.current=false;return}
+   if(opened.current||loading)return;
+   opened.current=true;
+   const sources=document.getElementById('model-sources');
+   sources?.focus({preventScroll:true});
+   sources?.scrollIntoView({block:'start'});
+ },[showSources,loading]);
  const manage=()=>document.getElementById('model-sources')?.scrollIntoView({behavior:matchMedia('(prefers-reduced-motion: reduce)').matches?'instant':'smooth',block:'start'});
  return <><section className="am-panel"><header className="am-section-title"><h2><Layers size={20}/>{uiText('versionsInstallation')}</h2><button type="button" className="settings-button" disabled={loading} aria-busy={loading} onClick={refresh}><RefreshCw size={14} className={loading?'spin':undefined}/>{uiText('detectAgain')}</button></header>
  {loading&&!agents.length?<p role="status" className="am-state">{uiText('detecting')}</p>:<>
@@ -74,7 +86,7 @@ function DeviceModels({api,hostId,markDirty}:{api:WorkspaceApi;hostId:string;mar
  }}/>)}
  {agents.some(a=>!a.installed)&&<><h3 className="am-available-title">{uiText('availableToInstall')}</h3>{agents.filter(a=>!a.installed).map(a=><InstallRow key={a.id} {...{api,hostId}} agent={a} components={componentGroup(a)} install={()=>install(a.id)} refresh={refresh}/>)}</>}
  </>}{(error||pollError)&&<p className="settings-error" role="alert">{error||pollError}</p>}
- </section><section id="model-sources" className="am-panel"><header className="am-section-title"><h2><Layers size={20}/>{uiText('modelSources')}</h2></header>{catalogError&&<p role="alert" className="settings-error">{catalogError}</p>}{providers.filter(p=>p.native_agent&&p.source).map(provider=><SubscriptionAccounts key={provider.id} {...{api,hostId,markDirty,provider}} onChange={reloadCatalog} detection={revision}/>)}<ProvidersPage {...{api,hostId,usage,providers}} onChanged={reloadCatalog} onDirty={markApiDirty}/></section></>;
+ </section><section id="model-sources" data-subscriptions={showSources||undefined} tabIndex={-1} className="am-panel"><header className="am-section-title"><h2><Layers size={20}/>{uiText('modelSources')}</h2></header>{catalogError&&<p role="alert" className="settings-error">{catalogError}</p>}{providers.filter(p=>p.native_agent&&p.source).map(provider=><SubscriptionAccounts key={provider.id} {...{api,hostId,markDirty,provider}} onChange={reloadCatalog} detection={revision}/>)}<ProvidersPage {...{api,hostId,usage,providers}} onChanged={reloadCatalog} onDirty={markApiDirty}/></section></>;
 }
 type Variable={id:number;key:string;value:string|null;visible?:boolean};
 const variables=(launch?:AgentLaunch):Variable[]=>launch?.environment.map((key,id)=>({key,id,value:null}))??[];
@@ -338,7 +350,6 @@ export function SubscriptionAccounts({api,hostId,onChange,markDirty,provider,ena
    const label=a.is_default?uiText('defaultAccount'):a.name;
    const quota=a.native.ready?usage.rows.find(r=>r.id===a.connection_id)?.quota:undefined;
    const email=a.native.ready&&(a.native.email||quota?.email);
-   const plan=a.native.ready&&(a.native.plan||quota?.plan)?.replace(/^(ChatGPT|Claude) /i,'').replace(/[_-]/g,' ').replace(/\b[a-z]/g,c=>c.toUpperCase());
    const from=accounts.findIndex(row=>row.id===dragged);
    return <div key={a.id} className="am-account" data-signed={a.native.ready} data-drop={over===a.id&&dragged!==a.id?(from<index?'after':'before'):undefined}
     draggable={!locked&&accounts.length>1}
@@ -349,7 +360,7 @@ export function SubscriptionAccounts({api,hostId,onChange,markDirty,provider,ena
     {multiple&&<div className="am-order"><button type="button" disabled={locked||index===0} aria-label={uiText('moveUp',{value:a.name})} onClick={event=>{const button=event.currentTarget;void perform(()=>move(index,-1,button))}}><ChevronUp size={16}/></button><button type="button" disabled={locked||index===accounts.length-1} aria-label={uiText('moveDown',{value:a.name})} onClick={event=>{const button=event.currentTarget;void perform(()=>move(index,1,button))}}><ChevronDown size={16}/></button></div>}
     {editing===a.id?editor:<>
      <div className="am-identity"><div className="am-account-name"><strong>{label}</strong>
-      {plan&&<span className="am-plan" data-tier={plan.split(' ')[0].toLowerCase()}>{plan}</span>}
+      {a.native.ready&&<PlanBadge plan={a.native.plan||quota?.plan}/>}
       {a.preferred&&<small className="am-badge">{uiText('preferred')}</small>}
       </div>{email&&<span className="am-email" title={email}>{email}</span>}
      </div>
