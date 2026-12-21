@@ -1,3 +1,4 @@
+import TokenStackGlyph from '@assets/desktop/monitor/token-stack.inline.svg';
 import {compactNumber,rateNumber} from '../../i18n/format';
 import {uiText} from '../../i18n';
 import {Popover} from '@base-ui/react/popover';
@@ -43,15 +44,6 @@ function formatMetric(kind: Metric, value: number | null): string {
   if (value === null) return '—';
   if (kind === 'monitorRate' && value < 1000) return rateNumber(value);
   return compactNumber(value);
-}
-
-function TokenStackGlyph() {
-  return (
-    <svg className="wm-token-svg" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.25" strokeLinejoin="round" strokeLinecap="round" aria-hidden="true">
-      <path d="M2 5 8 2l6 3-6 3Z" fill="currentColor" fillOpacity=".08" />
-      <path d="m2 8 6 3 6-3M2 11l6 3 6-3" />
-    </svg>
-  );
 }
 
 function RateDialGlyph({value}: {value: number | null}) {

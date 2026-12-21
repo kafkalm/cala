@@ -1,5 +1,5 @@
-import light from './puffin.svg';
-import dark from './puffin-dark.svg';
+import light from '@assets/shared/bot/puffin.svg';
+import dark from '@assets/shared/bot/puffin-dark.svg';
 
 export function Puffin({ size = 32 }: { size?: number }) {
   return (

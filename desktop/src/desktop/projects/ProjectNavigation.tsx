@@ -10,7 +10,7 @@ import { ProjectNavigationItem } from './ProjectNavigationItem';
 import {ProjectMoveMenu, type MenuTarget} from './ProjectMoveMenu';
 
 import {BrandThemeToggle} from './BrandThemeToggle';
-import {CalaWordmark} from '../../ui/CalaWordmark';
+import CalaWordmark from '@assets/shared/brand/cala-wordmark.inline.svg';
 import {SidebarSettings} from './SidebarSettings';
 import {useSelectionMotion} from '../../ui/useSelectionMotion';
 

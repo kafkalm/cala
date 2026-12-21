@@ -1,3 +1,5 @@
+import lightDockIcon from '@assets/desktop/cala-macos-light.svg';
+import darkDockIcon from '@assets/desktop/cala-macos.svg';
 import { VoiceModels } from './VoiceModels';
 import { dockIcon, filePicker, type DockIconMode } from '../../api/host';
 import React, { useState, useEffect } from 'react';
@@ -39,9 +41,7 @@ function DockIconSetting() {
           label: value === 'light' ? uiText('light') : uiText('dark'),
           icon: (
             <img
-              src={
-                value === 'light' ? '../../../desktop/assets/cala-light.png' : '../../../desktop/assets/cala.png'
-              }
+              src={value === 'light' ? lightDockIcon : darkDockIcon}
               alt=""
               width="28"
               height="28"

@@ -1,4 +1,4 @@
-<img src="desktop/assets/cala.png" width="48" height="48" alt="Cala" />
+<img src="assets/desktop/cala.png" width="48" height="48" alt="Cala" />
 
 # Cala
 

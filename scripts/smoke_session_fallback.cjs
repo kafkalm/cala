@@ -1,6 +1,7 @@
 // Render the real composer with a provider ID the UI has never seen.
 const { chromium, _electron } = require(require.resolve('playwright-core', { paths: [__dirname + '/../crates/cala-core/browser'] }));
-const { buildSync } = require('../desktop/node_modules/esbuild');
+const { build } = require('../desktop/node_modules/esbuild');
+const assetBuild = require('../desktop/asset-build.cjs');
 const { mkdtempSync, writeFileSync, rmSync } = require('node:fs');
 const { tmpdir } = require('node:os');
 const path = require('node:path');
@@ -22,7 +23,7 @@ async function main() {
   let browser, electron;
   try {
     const file = path.join(dir, 'fixture.html');
-    buildSync({stdin:{resolveDir:path.resolve(__dirname,'../desktop'),loader:'tsx',contents:`
+    await build({...assetBuild,stdin:{resolveDir:path.resolve(__dirname,'../desktop'),loader:'tsx',contents:`
       import React from 'react';
       import {createRoot} from 'react-dom/client';
       import {SessionConfiguration} from './src/shared/session/SessionConfiguration';

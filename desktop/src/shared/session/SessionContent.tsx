@@ -15,7 +15,8 @@ import {Tooltip} from '@base-ui/react/tooltip';
 import {marked,Renderer} from 'marked';
 import DOMPurify from 'dompurify';
 import {Check,ChevronDown,Copy,Globe,ExternalLink,FileText,Image as ImageIcon,LoaderCircle,Maximize2,Terminal,X} from 'lucide-react';
-import {OpenAIIcon,ClaudeIcon} from '../../ui/AgentBrandIcons';
+import ClaudeIcon from '@assets/shared/agents/claude.inline.svg';
+import OpenAIIcon from '@assets/shared/agents/openai.inline.svg';
 import type {ChatEntry,FilePatch,SessionArtifact} from './transcript';
 export type FileContent={mime:string;text?:string;src?:string};
 export type ContentProps={readOnlyFiles?:boolean;externalLinks?:boolean;holdToCopy?:boolean;documentPath?:string;open:(artifact:SessionArtifact,onError?:(message:string)=>void)=>void;loadFile:(path:string)=>Promise<FileContent>};
@@ -201,7 +202,7 @@ function ChatMessage({entry,children,holdToCopy}:{holdToCopy?:boolean;entry:Chat
 export function SessionTranscript({entries,agent,anchor,firstRenderedGroup,...props}:ContentProps&{entries:ChatEntry[];agent:string;anchor?:string;firstRenderedGroup?:string}){
   const [visible,setVisible]=useState(40),sentinel=useRef<HTMLDivElement>(null);
   const Icon=agent==='claude'?ClaudeIcon:OpenAIIcon;
-  const author=<><Icon size={16}/>{agent==='claude'?'Claude Code':agent==='codex'?'Codex':agent}</>;
+  const author=<><Icon aria-hidden width={16} height={16}/>{agent==='claude'?'Claude Code':agent==='codex'?'Codex':agent}</>;
   const groups:(ChatEntry|ChatEntry[])[]=[];for(const entry of entries){const last=groups.at(-1);if(entry.kind==='activity'){if(Array.isArray(last))last.push(entry);else groups.push([entry])}else groups.push(entry)}
   const anchorIndex=anchor?groups.findIndex(g=>(Array.isArray(g)?g[0]:g).id===anchor):-1;
   const firstIndex=firstRenderedGroup?groups.findIndex(g=>(Array.isArray(g)?g[0]:g).id===firstRenderedGroup):-1;

@@ -12,7 +12,7 @@
 - On macOS, [desktop permissions](permissions.png) are optional. The final flow supersedes the left illustration. Without a local CuaDriver installation, only the microphone row appears ([light](microphone.png), [dark](microphone-dark.png)). Install CuaDriver under Tools.
 - Configure launches `cua-driver permissions grant`. Setup reads `permissions status --json` on entry, on focus, during the guide and on completion. A missing answer or a result attributed to the caller cannot confirm CuaDriver access.
 - Microphone access uses [Electron system preferences](https://www.electronjs.org/docs/latest/api/system-preferences). The first request opens the macOS prompt. After denial the button opens the Microphone pane. The app checks for changes in the background and on return. No startup prompt or recording is needed.
-- Setup uses the approved desktop two-column layout with a shared cove panorama behind both columns. The theme control switches between the [daytime cove](cove-styles/12-jelly-sea-panorama.png) and [moonlit cove](cove-styles/12-jelly-sea-night.jpg), including when following the system theme.
+- Setup uses the approved desktop two-column layout with a shared cove panorama behind both columns. The theme control switches between the [daytime cove](../../../../assets/desktop/setup/cove-day.png) and [moonlit cove](../../../../assets/desktop/setup/cove-night.jpg), including when following the system theme.
 - The [language map](../language-map/README.md) has seven locale choices. Setup-owned text is translated; shared Provider forms retain their existing Chinese/English behavior. There is no separate narrow Setup layout.
 
 ## Verification

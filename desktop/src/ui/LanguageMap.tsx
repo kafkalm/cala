@@ -1,17 +1,22 @@
 import {Menu} from '@base-ui/react/menu';
 import {Check,ChevronUp,Languages} from 'lucide-react';
 import type {Appearance} from '../useAppearance';
-import {languageFlags} from './languageFlags';
-import {worldLand} from './worldLand';
+import cn from '@assets/shared/flags/cn.svg';
+import es from '@assets/shared/flags/es.svg';
+import fr from '@assets/shared/flags/fr.svg';
+import jp from '@assets/shared/flags/jp.svg';
+import kr from '@assets/shared/flags/kr.svg';
+import us from '@assets/shared/flags/us.svg';
+import WorldLand from '@assets/shared/maps/world.inline.svg';
 import type {Locale} from '../i18n';
 
 export const languageOptions:{value:Locale;label:string;flag?:string;point?:[number,number];labelPoint:[number,number]}[]=[
- {value:'en',label:'English',flag:languageFlags.us,point:[164,124],labelPoint:[78,76]},
- {value:'fr',label:'Français',flag:languageFlags.fr,point:[344,108],labelPoint:[297,52]},
- {value:'es',label:'Español',flag:languageFlags.es,point:[334,121],labelPoint:[255,177]},
- {value:'ko',label:'한국어',flag:languageFlags.kr,point:[566,127],labelPoint:[512,54]},
- {value:'ja',label:'日本語',flag:languageFlags.jp,point:[585,127],labelPoint:[548,107]},
- {value:'zh-CN',label:'简体中文',flag:languageFlags.cn,point:[536,137],labelPoint:[477,199]},
+ {value:'en',label:'English',flag:us,point:[164,124],labelPoint:[78,76]},
+ {value:'fr',label:'Français',flag:fr,point:[344,108],labelPoint:[297,52]},
+ {value:'es',label:'Español',flag:es,point:[334,121],labelPoint:[255,177]},
+ {value:'ko',label:'한국어',flag:kr,point:[566,127],labelPoint:[512,54]},
+ {value:'ja',label:'日本語',flag:jp,point:[585,127],labelPoint:[548,107]},
+ {value:'zh-CN',label:'简体中文',flag:cn,point:[536,137],labelPoint:[477,199]},
  {value:'zh-TW',label:'繁體中文',labelPoint:[477,231]},
 ];
 
@@ -29,7 +34,7 @@ export function LanguageMap({appearance}:{appearance:Appearance}){
    <Menu.Positioner className="language-map-positioner" side="top" align="start" sideOffset={14} collisionPadding={20}>
     <Menu.Popup className="language-map-popup" data-theme={darkMode?'dark':'light'} aria-label={t('language')}>
      <svg className="language-map-land" viewBox="0 0 680 370" aria-hidden="true">
-      <path d={worldLand}/>
+      <WorldLand/>
       {languageOptions.map(l=>l.point&&<g key={l.value} data-selected={l.value===locale||undefined}>
        <path className="language-map-line" d={`M${l.point.join(',')} L${l.labelPoint[0]+12},${l.labelPoint[1]+16}`}/>
        <circle className="language-map-dot" cx={l.point[0]} cy={l.point[1]} r="3"/>

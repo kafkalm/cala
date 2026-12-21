@@ -1,0 +1,122 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 160 126">
+  <g stroke-linejoin="round" stroke-linecap="round">
+    <defs>
+      <linearGradient id="metal" x1="0" y1="0" x2="1" y2="0">
+        <stop stop-color="#9ca2ab">
+</stop>
+        <stop offset=".15" stop-color="#e4e7eb">
+</stop>
+        <stop offset=".5" stop-color="#c8cdd3">
+</stop>
+        <stop offset=".85" stop-color="#e1e5e9">
+</stop>
+        <stop offset="1" stop-color="#9ca3ad">
+</stop>
+      </linearGradient>
+      <linearGradient id="screen" x2="1" y2="1">
+        <stop stop-color="#d1e3f2">
+</stop>
+        <stop offset=".5" stop-color="#aebcde">
+</stop>
+        <stop offset="1" stop-color="#777fa7">
+</stop>
+      </linearGradient>
+      <radialGradient id="shadow">
+        <stop stop-color="#202735" stop-opacity=".2">
+</stop>
+        <stop offset="1" stop-color="#202735" stop-opacity="0">
+</stop>
+      </radialGradient>
+    </defs>
+    <ellipse cx="80" cy="104" rx="51" ry="7" fill="url(#shadow)">
+</ellipse>
+    <rect x="39" y="32" width="82" height="53" rx="4" fill="#303640" stroke="#a5acb7" stroke-width="1">
+</rect>
+    <rect x="42" y="35" width="76" height="46" rx="1.5" fill="url(#screen)">
+</rect>
+    <path d="M42 79L118 42V81H42Z" fill="#dce2f8" opacity=".28">
+</path>
+    <path d="M75 35H85V38H75Z" fill="#303640">
+</path>
+    <path d="M39 85H121L132 99Q133 103 125 104H35Q27 103 28 99Z" fill="url(#metal)" stroke="#9aa2ad" stroke-width=".7">
+</path>
+    <path d="M44 87H116L123 96H37Z" fill="#515865">
+</path>
+    <g stroke="#b5bbc5" stroke-width=".55">
+      <path d="M45 89h4.6">
+</path>
+      <path d="M51.4 89h4.6">
+</path>
+      <path d="M57.8 89h4.6">
+</path>
+      <path d="M64.2 89h4.6">
+</path>
+      <path d="M70.6 89h4.6">
+</path>
+      <path d="M77 89h4.6">
+</path>
+      <path d="M83.4 89h4.6">
+</path>
+      <path d="M89.80000000000001 89h4.6">
+</path>
+      <path d="M96.2 89h4.6">
+</path>
+      <path d="M102.6 89h4.6">
+</path>
+      <path d="M109 89h4.6">
+</path>
+    </g>
+    <g stroke="#b5bbc5" stroke-width=".55">
+      <path d="M43.7 91.3h4.6">
+</path>
+      <path d="M50.1 91.3h4.6">
+</path>
+      <path d="M56.5 91.3h4.6">
+</path>
+      <path d="M62.900000000000006 91.3h4.6">
+</path>
+      <path d="M69.3 91.3h4.6">
+</path>
+      <path d="M75.7 91.3h4.6">
+</path>
+      <path d="M82.10000000000001 91.3h4.6">
+</path>
+      <path d="M88.50000000000001 91.3h4.6">
+</path>
+      <path d="M94.9 91.3h4.6">
+</path>
+      <path d="M101.3 91.3h4.6">
+</path>
+      <path d="M107.7 91.3h4.6">
+</path>
+    </g>
+    <g stroke="#b5bbc5" stroke-width=".55">
+      <path d="M42.4 93.6h4.6">
+</path>
+      <path d="M48.8 93.6h4.6">
+</path>
+      <path d="M55.199999999999996 93.6h4.6">
+</path>
+      <path d="M61.6 93.6h4.6">
+</path>
+      <path d="M68 93.6h4.6">
+</path>
+      <path d="M74.4 93.6h4.6">
+</path>
+      <path d="M80.80000000000001 93.6h4.6">
+</path>
+      <path d="M87.20000000000002 93.6h4.6">
+</path>
+      <path d="M93.60000000000001 93.6h4.6">
+</path>
+      <path d="M100 93.6h4.6">
+</path>
+      <path d="M106.4 93.6h4.6">
+</path>
+    </g>
+    <path d="M68 97H92L94 101H66Z" fill="#c5cbd4" stroke="#9ca5b2" stroke-width=".5">
+</path>
+    <path d="M31 102H129" stroke="#eef0f4" stroke-width=".6">
+</path>
+  </g>
+</svg>

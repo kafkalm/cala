@@ -4,7 +4,7 @@ import {Drawer} from '@base-ui/react/drawer';
 import {ArrowRight,Check,ChevronRight,Monitor,X} from 'lucide-react';
 import {focusPairingInput,pairDevice} from '../../../api/host';
 import {uiText} from '../../../i18n';
-import {CalaWordmark} from '../../../ui/CalaWordmark';
+import CalaWordmark from '@assets/shared/brand/cala-wordmark.inline.svg';
 import {MeshInfo} from '../../../shared/settings/PairingMode';
 import {PairingCodeCells,pairingError} from '../../../shared/settings/RemoteConnect';
 import {Illustration,Introduction} from './Introduction';

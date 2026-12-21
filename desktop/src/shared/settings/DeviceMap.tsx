@@ -1,3 +1,4 @@
+import Waves from '@assets/shared/devices/waves.inline.svg';
 import type {WorkspaceApi} from '../../api/workspace';
 import {uiText} from '../../i18n';
 import React,{useEffect,useRef,useState} from 'react';
@@ -52,7 +53,7 @@ export function DeviceMap({api,peers,selected,select,disabled}:{api:WorkspaceApi
  const destinations=peers.map((peer,index)=>{return {...peer,x:compact?width*(columns===2?(index%2===0?.25:.75):.5):width*(columns===2?(index%2===0?.57:.84):.76),y:compact?223+Math.floor(index/columns)*172:(Math.floor(index/columns)+.5)*(height-24)/Math.max(1,rows)-12+(columns===2&&index%2?18:0)}});
  function state(value:string){return value==='online'?uiText('connected'):value==='offline'?uiText('offlineLabel'):value==='unauthorized'?uiText('pairAgain'):uiText('connecting')}
  return <div ref={container} className="device-map ocean-map" role="group" aria-label={uiText('deviceConnections')}>
-  <div className="ocean-background" aria-hidden="true">{[0,1].map(layer=><svg key={layer} className={'ocean-wave ocean-wave-'+layer} viewBox="0 0 1200 400" preserveAspectRatio="none"><path className="ocean-waterline" d="M0 70Q150 8 300 70T600 70T900 70T1200 70M0 88Q150 26 300 88T600 88T900 88T1200 88M0 304Q150 248 300 304T600 304T900 304T1200 304"/><path className="ocean-waterwash" d="M0 304Q150 248 300 304T600 304T900 304T1200 304V400H0Z"/></svg>)}</div>
+  <div className="ocean-background" aria-hidden="true">{[0,1].map(layer=><Waves key={layer} className={'ocean-wave ocean-wave-'+layer}/>)}</div>
   <div className="ocean-scroll"><div className="ocean-scene" style={{height}}>
    <svg className="ocean-routes" width={width} height={height} aria-hidden="true">{destinations.map(peer=><DeviceRoute key={peer.host_id} origin={origin} peer={peer} compact={compact}/>)}</svg>
    <button type="button" className="device-node island-node" style={peers.length?{left:origin.x,top:origin.y-62}:{left:'50%',top:'50%',translate:'0 -50%'}} aria-pressed={!selected} disabled={disabled} onClick={()=>select('')}><DeviceIllustration info={info['']}/><strong>{uiText('thisDevice')}</strong><small>{deviceModel(info[''])||'Cala'}</small></button>

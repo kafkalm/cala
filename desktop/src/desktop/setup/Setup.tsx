@@ -16,7 +16,7 @@ import {NativeAccount,SubscriptionAccounts} from '../../shared/settings/AgentMod
 import {ProvidersPage,type ModelProvider} from '../../shared/settings/ProvidersPage';
 import {LanguageMap} from '../../ui/LanguageMap';
 import {ThemeSwitch} from '../../ui/ThemeSwitch';
-import {CalaWordmark} from '../../ui/CalaWordmark';
+import CalaWordmark from '@assets/shared/brand/cala-wordmark.inline.svg';
 import {useAppearance} from '../../useAppearance';
 import {workspaceApi} from '../../api/workspace';
 import {setupStatus,setupAction,type SetupStatus} from '../../api/setup';

@@ -1,0 +1,42 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 160 126">
+  <g stroke-linejoin="round" stroke-linecap="round">
+    <defs>
+      <linearGradient id="metal" x1="0" y1="0" x2="1" y2="0">
+        <stop stop-color="#9ca2ab">
+</stop>
+        <stop offset=".15" stop-color="#e4e7eb">
+</stop>
+        <stop offset=".5" stop-color="#c8cdd3">
+</stop>
+        <stop offset=".85" stop-color="#e1e5e9">
+</stop>
+        <stop offset="1" stop-color="#9ca3ad">
+</stop>
+      </linearGradient>
+      <linearGradient id="screen" x2="1" y2="1">
+        <stop stop-color="#d1e3f2">
+</stop>
+        <stop offset=".5" stop-color="#aebcde">
+</stop>
+        <stop offset="1" stop-color="#777fa7">
+</stop>
+      </linearGradient>
+      <radialGradient id="shadow">
+        <stop stop-color="#202735" stop-opacity=".2">
+</stop>
+        <stop offset="1" stop-color="#202735" stop-opacity="0">
+</stop>
+      </radialGradient>
+    </defs>
+    <ellipse cx="80" cy="104" rx="51" ry="7" fill="url(#shadow)">
+</ellipse>
+    <path d="M72 87V99H94V102H61V99H76V87Z" fill="url(#metal)">
+</path>
+    <rect x="35" y="38" width="83" height="50" rx="3" fill="#303640" stroke="#8e98a6" stroke-width=".7">
+</rect>
+    <rect x="38" y="41" width="77" height="43" rx="1" fill="url(#screen)">
+</rect>
+    <path d="M38 81L115 49V84H38Z" fill="#e0e6ff" opacity=".22">
+</path>
+  </g>
+</svg>

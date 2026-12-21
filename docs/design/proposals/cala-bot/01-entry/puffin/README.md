@@ -8,7 +8,7 @@
 
 ![黑羽海鹦在浅色和深色顶栏、手机和各操作状态中的位置](pf-align.png)
 
-[双倍分辨率](pf-align@2x.png)　[桌面实测](../../implementation/first.png)　[16 到 64 px 对照](puffin-proof.png)　[透明原画](portrait.png)　[浅色矢量稿](puffin.svg)　[深色矢量稿](puffin-dark.svg)
+[双倍分辨率](pf-align@2x.png)　[桌面实测](../../implementation/first.png)　[16 到 64 px 对照](puffin-proof.png)　[透明原画](portrait.png)　[浅色矢量稿](../../../../../../assets/shared/bot/puffin.svg)　[深色矢量稿](../../../../../../assets/shared/bot/puffin-dark.svg)
 
 从 [C 的三种画法](../mascot/puffin-comparison.png) 中保留黑色双羽冠、明亮的橙喙和海色领巾。深色背景给羽冠一圈浅边，沿脸侧逐渐淡出。
 

@@ -1,0 +1,4 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 400" preserveAspectRatio="none">
+  <path class="ocean-waterline" d="M0 70Q150 8 300 70T600 70T900 70T1200 70M0 88Q150 26 300 88T600 88T900 88T1200 88M0 304Q150 248 300 304T600 304T900 304T1200 304" />
+  <path class="ocean-waterwash" d="M0 304Q150 248 300 304T600 304T900 304T1200 304V400H0Z" />
+</svg>

@@ -4,8 +4,8 @@ const path = require('node:path');
 
 const fs = require('node:fs');
 const icons = {
-  light: path.join(__dirname, 'assets/cala-light.png'),
-  dark: path.join(__dirname, 'assets/cala.png')
+  light: path.join(__dirname, '../assets/desktop/cala-light.png'),
+  dark: path.join(__dirname, '../assets/desktop/cala.png')
 };
 let iconMode = 'light';
 let currentWorkspace;

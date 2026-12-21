@@ -1,4 +1,4 @@
-import { CalaWordmark } from '../../ui/CalaWordmark';
+import CalaWordmark from '@assets/shared/brand/cala-wordmark.inline.svg';
 import { useAppearance } from '../../useAppearance';
 import { useState } from 'react';
 import { Smartphone } from 'lucide-react';

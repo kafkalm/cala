@@ -1,3 +1,4 @@
+import assetBuild from './asset-build.cjs';
 import { spawnSync } from 'node:child_process';
 import { build } from 'esbuild';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
@@ -82,7 +83,7 @@ const iosSheets = [
   'ios/spaces/ios',
   'ios/spaces/onboarding/pairing',
 ];
-const cove = '../docs/design/proposals/startup-guide/cove-styles';
+const assets = '../assets';
 async function readStyles(sheets) {
   const contents = await Promise.all(sheets.map((name) => readFile('src/' + name + '.css', 'utf8')));
   return contents.join('\n');
@@ -90,15 +91,15 @@ async function readStyles(sheets) {
 
 const [sharedCss, brand] = await Promise.all([
   readStyles(sharedSheets),
-  readFile('../docs/design/brand/cala-island-semicircle.svg', 'base64'),
+  readFile(`${assets}/shared/brand/cala-island-semicircle.svg`, 'base64'),
 ]);
 
 async function desktopStyles() {
   const [terminalCss, css, day, night] = await Promise.all([
     readFile('node_modules/@xterm/xterm/css/xterm.css', 'utf8'),
     readStyles(desktopSheets),
-    readFile(`${cove}/12-jelly-sea-panorama.png`, 'base64'),
-    readFile(`${cove}/12-jelly-sea-night.jpg`, 'base64'),
+    readFile(`${assets}/desktop/setup/cove-day.png`, 'base64'),
+    readFile(`${assets}/desktop/setup/cove-night.jpg`, 'base64'),
   ]);
   return `${terminalCss}\n${css}
 .setup-layout{background-image:url("data:image/png;base64,${day}")}
@@ -108,7 +109,7 @@ async function desktopStyles() {
 async function render(ui, css, output) {
   const bundle = await build({
     charset: 'utf8',
-    loader: { '.css': 'text', '.png': 'dataurl', '.webp': 'dataurl', '.svg': 'dataurl' },
+    ...assetBuild,
     stdin: {
       contents: `
         import React from 'react';
@@ -134,7 +135,7 @@ async function render(ui, css, output) {
   ).replaceAll('</script', '<\\/script');
   const brandUrl = 'data:image/svg+xml;base64,' + brand;
   const html =
-    `<!doctype html><html lang="en"><meta charset="utf-8"><meta name="color-scheme" content="light dark"><script>try { const theme = localStorage.getItem('cala.workspace.theme'); if (theme === 'dark' || theme === 'light') document.querySelector('meta[name="color-scheme"]').content = theme; } catch {}</script><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><link rel="icon" type="image/svg+xml" href="../brand/cala-island-semicircle.svg"><title>Cala · Workbench</title><style data-ui="${ui}">:root { color-scheme: light dark } :root:has(meta[name="color-scheme"][content="dark"]) { color-scheme: dark } :root:has(meta[name="color-scheme"][content="light"]) { color-scheme: light }@layer base, workspace;
+    `<!doctype html><html lang="en"><meta charset="utf-8"><meta name="color-scheme" content="light dark"><script>try { const theme = localStorage.getItem('cala.workspace.theme'); if (theme === 'dark' || theme === 'light') document.querySelector('meta[name="color-scheme"]').content = theme; } catch {}</script><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><link rel="icon" type="image/svg+xml" href="${brandUrl}"><title>Cala · Workbench</title><style data-ui="${ui}">:root { color-scheme: light dark } :root:has(meta[name="color-scheme"][content="dark"]) { color-scheme: dark } :root:has(meta[name="color-scheme"][content="light"]) { color-scheme: light }@layer base, workspace;
 @layer base {
 ${styles.css}
 }
@@ -142,7 +143,7 @@ ${styles.css}
 ${sharedCss}
 ${css}
 } </style>
-<div id="root"></div><script>${script}</script></html>`.replaceAll('../brand/cala-island-semicircle.svg', brandUrl);
+<div id="root"></div><script>${script}</script></html>`;
   await writeFile(output, html);
 }
 

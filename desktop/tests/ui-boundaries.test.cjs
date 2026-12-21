@@ -2,28 +2,34 @@ const assert = require('node:assert/strict');
 const { existsSync, readFileSync, readdirSync } = require('node:fs');
 const path = require('node:path');
 const test = require('node:test');
-const { buildSync } = require('esbuild');
+const { build } = require('esbuild');
+const assetBuild = require('../asset-build.cjs');
 const postcss = require('postcss');
 
 const root = path.resolve(__dirname, '..');
 const src = path.join(root, 'src');
 
-test('desktop and iOS each build a single UI without importing pages through shared code', () => {
+test('desktop and iOS each build a single UI without importing pages through shared code', async () => {
   assert.equal(existsSync(path.join(src, 'App.tsx')), false);
   assert.equal(existsSync(path.join(src, 'mobile')), false);
   for (const ui of ['desktop', 'ios']) {
     const directory = 'src/' + ui + '/';
-    const { inputs } = buildSync({
+    const { inputs } = (await build({
       absWorkingDir: root,
       entryPoints: [directory + 'App.tsx'],
       bundle: true,
       write: false,
       metafile: true,
       packages: 'external',
-      loader: { '.css': 'text', '.png': 'dataurl', '.webp': 'dataurl', '.svg': 'dataurl' },
-    }).metafile;
+      ...assetBuild,
+    })).metafile;
     assert.ok(inputs[directory + 'App.tsx']);
+    assert.ok(inputs['../assets/shared/bot/puffin.svg']);
+    assert.ok(inputs['../assets/shared/agents/openai.inline.svg']);
     for (const [file, module] of Object.entries(inputs)) {
+      if (file.startsWith('../assets/')) {
+        assert.ok(file.startsWith('../assets/shared/') || file.startsWith('../assets/' + ui + '/'), ui + ' bundles ' + file);
+      }
       if (ui === 'ios') {
         for (const item of module.imports) assert.doesNotMatch(item.path, /^@xterm\//, file);
       }

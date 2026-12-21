@@ -1,11 +1,12 @@
+import island from '@assets/shared/brand/cala-island-semicircle.svg';
 import {useEffect,useId,useRef,useState} from 'react';
 import {uiText} from '../../../i18n';
-import notebook from './notebook.webp';
-import phone from './phone.webp';
-import back from './back.webp';
-import middle from './middle.webp';
-import front from './front.webp';
-import plane from './plane.webp';
+import notebook from '@assets/ios/onboarding/notebook.webp';
+import phone from '@assets/ios/onboarding/phone.webp';
+import back from '@assets/ios/onboarding/back.webp';
+import middle from '@assets/ios/onboarding/middle.webp';
+import front from '@assets/ios/onboarding/front.webp';
+import plane from '@assets/ios/onboarding/plane.webp';
 
 const chapters=[
   {heading:'mobileWorkbench',detail:'mobileWorkbenchDetail',line:'M-10 338 C100 374 164 249 288 300 C328 316 361 341 412 338'},
@@ -30,7 +31,7 @@ export function Illustration({page=0,link=false}:{page?:number;link?:boolean}){
       <ellipse cx="297" cy="376" rx="35" ry="8"/>
       <image className="intro-notebook" href={notebook} x="75" y="223" width="198" height="166"/>
       {/* Project the original island onto the same 56 × 56 plane as the silver screen mark. */}
-      {link&&<image className="intro-island" href="../brand/cala-island-semicircle.svg#transparent"
+      {link&&<image className="intro-island" href={island + '#transparent'}
         width="56" height="56" transform="matrix(.8294 -.2537 .1783 .96455 119.84 270.15)"/>}
       <image className="intro-phone" href={phone} x="267" y="267" width="60" height="96"/>
       {link&&<path className="intro-signal" pathLength="100" d="M164 293 Q226 280 287 300"/>}
