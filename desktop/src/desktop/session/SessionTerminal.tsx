@@ -8,7 +8,7 @@ import {FitAddon} from '@xterm/addon-fit';
 import {WebglAddon} from '@xterm/addon-webgl';
 
 
-type Props={api:WorkspaceApi;taskId:string;active:boolean;scheme:TerminalTheme;dark:boolean;};
+type Props={api:WorkspaceApi;taskId?:string;active:boolean;scheme:TerminalTheme;dark:boolean;};
 type Info={id:string;device:string;shell:string;cwd:string};
 type Phase='connecting'|'ready'|'offline'|'ended';
 export function SessionTerminal({api,taskId,active,scheme,dark}:Props){

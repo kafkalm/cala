@@ -89,8 +89,9 @@
 
 .workspace-radar {container-type:inline-size}
 .radar-control-state{min-width:0}
-.radar-control-state h1{display:flex;align-items:baseline;gap:.25em;min-width:0;white-space:nowrap;padding-block-end:4px}
-.radar-control-state h1 span{overflow:hidden;text-overflow:ellipsis}
+.radar-control-state h1{display:flex;align-items:center;gap:8px;white-space:nowrap}
+.radar-control-state h1 svg{color:var(--text-secondary)}
+.radar-control-state .project-label{font-size:var(--type-body)}
 .radar-back,.radar-refresh,.radar-source-row .radar-icon-button:last-child{background:none;box-shadow:none;border-color:transparent}
 .radar-back,.radar-refresh{color:var(--text-secondary);width:36px;min-height:36px}
 .radar-back{margin-left:-8px}
@@ -134,7 +135,7 @@
  .radar-control-actions .settings-button{flex:none}
  .radar-search-row{gap:6px}
  .radar-control-state{gap:8px;max-width:100%}
- .workspace-radar>.radar-page>header .radar-control-state h1{font-size:var(--type-section);padding-block-end:2px}
+ .workspace-radar>.radar-page>header .radar-control-state h1{font-size:var(--type-section)}
  .radar-policy{justify-content:space-between;min-height:50px}
  .radar-policy-help{flex:0 1 auto;text-align:start}
  .radar-policy-help svg{flex:none}
@@ -158,5 +159,4 @@
  .radar-control-state{flex:1;gap:6px}
  .radar-back,.board-icon-button{flex:none;width:44px;height:44px}
  .radar-running{border:0;padding:0;font-size:var(--type-control)}
- .radar-control-state h1{padding:0}
 }

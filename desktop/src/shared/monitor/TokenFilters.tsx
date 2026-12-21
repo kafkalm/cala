@@ -1,5 +1,5 @@
 import React, { useRef, useState } from 'react';
-import { CalendarDays, Check, ChevronDown, ChevronLeft, ChevronRight, Folder, Search } from 'lucide-react';
+import { CalendarDays, Check, ChevronDown, ChevronLeft, ChevronRight, Folder, LayoutGrid, Search } from 'lucide-react';
 import { currentLocale, uiText } from '../../i18n';
 import { workspaceRef } from '../../api/workspaceSnapshot';
 import { presets, presetPeriod, shiftDay, type Period } from './tokenActivity';
@@ -79,7 +79,7 @@ function ProjectSearch({ projects, scope, onScope }: Pick<FilterProps, 'projects
       >
         {rows.map((p) => (
           <button key={p.id} aria-pressed={scope === p.id} onClick={() => onScope(p.id)}>
-            <Folder size={16} />
+            {p.id === 'ALL' ? <LayoutGrid size={16} /> : <Folder size={16} />}
             <span>
               {p.name}
               {p.device && <small>{p.device}</small>}
@@ -265,7 +265,7 @@ export function TokenFilters({
       <Filter
         label={uiText('project')}
         value={current ? current.name + (duplicate && device ? ' · ' + device : '') : uiText('allProjects')}
-        icon={<Folder size={16} />}
+        icon={current ? <Folder size={16} /> : <LayoutGrid size={16} />}
       >
         {(close) => (
           <ProjectSearch

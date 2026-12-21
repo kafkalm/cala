@@ -469,7 +469,7 @@ async function panel(p) {
       .first()
       .waitFor();
     await command('打开登录页会话', 'Login session opened');
-    await win.locator('.workspace-app[data-session=true]').waitFor();
+    await win.locator('.session-page').waitFor();
     await command('更改管家', 'next agent saved');
     assert.deepEqual(await win.evaluate(() => JSON.parse(localStorage.getItem('bot.agent'))), {
       agent: 'codex',

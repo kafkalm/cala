@@ -11,7 +11,9 @@ import {
 } from 'lucide-react';
 import type { Appearance } from '../../useAppearance';
 import type { mergeQueue, PendingTask } from '../../shared/spaces/boardModel';
-import { mergeCount, MergeList } from '../../shared/monitor/MergeQueue';
+import { mergeCount, MergeList, NotificationContext } from '../../shared/monitor/MergeQueue';
+import { ProjectLabel } from '../../ui/ProjectLabel';
+import { TooltipButton } from '../../ui/TooltipButton';
 
 type Queue = ReturnType<typeof mergeQueue>;
 const panels = ['merge', 'attention'] as const;
@@ -56,6 +58,8 @@ export function WorkspaceNotifications({
         const isMerge = kind === 'merge';
         const label = isMerge ? t('pendingMerge') : t('boardNeedsYou');
         const count = loading ? '…' : isMerge ? mergeCount(queue) : pending.length;
+        const description = label + ' ' + (count === '?' ? t('gitUnknown') : count);
+        const capped = typeof count === 'number' && count > 99;
         const Icon = isMerge ? GitMerge : Bell;
         return (
           <Popover.Root
@@ -66,16 +70,17 @@ export function WorkspaceNotifications({
               setPanel((current) => (shown ? kind : current === kind ? undefined : current));
             }}
           >
-            <Popover.Trigger
-              ref={isMerge ? merge : attention}
+            <TooltipButton
+              render={<Popover.Trigger ref={isMerge ? merge : attention} />}
+              label={capped || count === '?' ? description : label}
+              disabled={!!panel}
               className="notification-trigger"
               data-panel={kind}
-              aria-label={label + ' ' + (count === '?' ? t('gitUnknown') : count)}
+              aria-label={description}
             >
-              <Icon size={17} strokeWidth={1.75} aria-hidden="true" />
-              <span>{label}</span>
-              {count !== 0 && <strong key={count}>{count}</strong>}
-            </Popover.Trigger>
+              <Icon size={19} strokeWidth={1.75} aria-hidden="true" />
+              {count !== 0 && <strong key={count}>{capped ? '99+' : count}</strong>}
+            </TooltipButton>
             <Popover.Portal container={document.querySelector('.workspace-app')}>
               <Popover.Positioner className="base-positioner" align="end" sideOffset={8} collisionPadding={8}>
                 <Popover.Popup
@@ -83,6 +88,10 @@ export function WorkspaceNotifications({
                   aria-label={label}
                   finalFocus={() => !navigating.current}
                 >
+                  <div className="wm-pop-head">
+                    <h2><Icon size={16} aria-hidden="true" />{label}</h2>
+                    <ProjectLabel />
+                  </div>
                   {loading ? (
                     <div className="wm-pending-empty" role="status">
                       {t('spaceLoading')}
@@ -118,24 +127,11 @@ function AttentionList({
   const { t } = appearance;
   return (
     <>
-      <div className="wm-pop-head">
-        <h2>
-          {t('boardNeedsYou')} · {t('allProjects')}
-        </h2>
-      </div>
       {pending.length ? (
         <div className="wm-pending-items">
           {pending.map((item) => {
             const RequestIcon = requestIcons[item.kind];
             const title = item.requestTitle || item.title;
-            const context = [
-              item.project,
-              item.topicTitle !== title && item.topicTitle,
-              item.device?.name,
-              item.device?.stale && t('cached'),
-            ]
-              .filter(Boolean)
-              .join(' · ');
             return (
               <button type="button" className="wm-pending-item" key={item.key} onClick={() => open(item)}>
                 <span className="wm-pending-icon">
@@ -143,7 +139,11 @@ function AttentionList({
                 </span>
                 <span className="wm-pending-copy">
                   <b title={title}>{title}</b>
-                  <small title={context}>{context}</small>
+                  <NotificationContext
+                    project={item.project}
+                    topic={item.topicTitle !== title ? item.topicTitle : undefined}
+                    device={item.device}
+                  />
                 </span>
                 <em className="wm-pending-tag">{t(item.kind)}</em>
                 <ChevronRight size={14} className="wm-pending-go" aria-hidden="true" />

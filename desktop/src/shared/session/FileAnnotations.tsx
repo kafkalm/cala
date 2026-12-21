@@ -129,7 +129,7 @@ export function FileAnnotations({active,path,address,onAddToMessage,toolbar,mode
       {toolbar}
       {canAnnotate&&(notes.length>0||removed.length>0)&&
         <button type="button" className="file-notes" title={uiText('reviewNotes')} onClick={()=>setEditor('list')}>
-          <MessageSquare size={15}/>{uiText('notes')} · {notes.length}
+          <MessageSquare size={15}/>{uiText('notes')}<span className="item-count">{notes.length}</span>
         </button>}
       {error&&<span className="file-action-error" role="alert">{error}</span>}
     </div>

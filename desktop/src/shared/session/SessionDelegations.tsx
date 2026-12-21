@@ -1,3 +1,4 @@
+import {ChevronDown, UsersRound} from 'lucide-react';
 import {uiText,type MessageKey} from '../../i18n';
 import type {SessionTask} from './transcript';
 
@@ -14,10 +15,10 @@ export function SessionDelegations({tasks,current,openTask}:{
   const workers=team.filter(task=>!task.orchestrate);
   if(!workers.length)return null;
   return <details className="session-delegations">
-    <summary>{uiText('teamTasks')} · {workers.length}</summary>
+    <summary><UsersRound size={15} aria-hidden="true"/>{uiText('teamTasks')}<span className="item-count">{workers.length}</span><ChevronDown size={14} aria-hidden="true"/></summary>
     {[...team.filter(task=>task.orchestrate),...workers].map(task=><button key={task.id} type="button"
       aria-current={task.id===current.id||undefined} disabled={task.id===current.id} onClick={()=>openTask(task.id)}>
-      <span>{task.orchestrate?uiText('commanderRole')+' · ':''}{task.title}</span><small>{statusLabels[task.status]?uiText(statusLabels[task.status]):task.status}</small>
+      <span>{task.orchestrate&&<small>{uiText('commanderRole')}</small>}{task.title}</span><small>{statusLabels[task.status]?uiText(statusLabels[task.status]):task.status}</small>
     </button>)}
   </details>;
 }

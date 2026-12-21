@@ -3,6 +3,7 @@ import { workspaceApi } from '../../api/workspace';
 import { WorkspaceEditor } from './WorkspaceEditor';
 import { dictation } from '../bot/ShortcutSetting';
 import { useState, useLayoutEffect, useEffect } from 'react';
+import { Tooltip } from '@base-ui/react/tooltip';
 import { Settings2 } from 'lucide-react';
 import { useWorkspaceRoute } from '../../shared/spaces/useWorkspaceRoute';
 import { ProjectNavigation } from '../projects/ProjectNavigation';
@@ -10,7 +11,8 @@ import { WorkspaceNotifications } from '../monitor/WorkspaceNotifications';
 import { WorkspaceMonitor } from '../monitor/WorkspaceMonitor';
 import type { BotMode } from '../../shared/bot/model';
 import { ChoicePicker } from '../../ui/ChoicePicker';
-import { useAppearance } from '../../useAppearance';
+import { GlobalTools, useGlobalTools } from './GlobalTools';
+import { useAppearance, type Appearance } from '../../useAppearance';
 import { useWorkspace } from '../../shared/spaces/useWorkspace';
 import type { WorkspaceProps } from '../../shared/spaces/SpaceWorkspace';
 import { BoardContext } from '../../shared/topics/TopicActions';
@@ -24,13 +26,31 @@ import { CalaBot, BotTrigger } from '../bot/CalaBot';
 const boardScroll = { selector: '.stage-cards,.stage-grid', fallback: '.board-overflow-trigger' };
 
 export function DesktopWorkspace(props: WorkspaceProps) {
-  const { space } = props;
   const appearance = useAppearance();
+  const tools = useGlobalTools();
+  return (
+    <div
+      data-theme={appearance.darkMode ? 'dark' : 'light'}
+      className="workspace-app desktop-app space-workspace relative flex flex-col overflow-hidden"
+    >
+      <div className="workspace-layout" data-tools={tools.open || undefined}>
+        <DesktopSpace key={props.space.id} {...props} appearance={appearance} tools={tools} />
+        {tools.started && <GlobalTools tools={tools} appearance={appearance} />}
+      </div>
+    </div>
+  );
+}
+
+function DesktopSpace(
+  props: WorkspaceProps & { appearance: Appearance; tools: ReturnType<typeof useGlobalTools> },
+) {
+  const { space, appearance, tools } = props;
   const { t } = appearance;
   const route = useWorkspaceRoute();
   const [bot, setBot] = useState<BotMode>();
   // A sidebar click can select the same page that's already behind the Bot.
   function showWorkspace() {
+    tools.hide();
     setBot((mode) => (mode === 'full' ? undefined : mode));
   }
   const [voice, setVoice] = useState(0);
@@ -78,12 +98,12 @@ export function DesktopWorkspace(props: WorkspaceProps) {
     projectTrigger: '#project-scopes .project-row:is([aria-current=page],[data-current])',
     clientSettings: { bot_dictation: dictation },
     onNavigate: showWorkspace,
-    reveal: () => setBot('side'),
+    reveal: () => changeBot('side'),
   });
   const { counts, cards, projects, projectsById } = index;
   const paired = bot === 'side';
   const toolsPriority = paired && !!toolsTask && toolsTask === activeTask && view === 'KANBAN';
-  const botMode = toolsPriority ? undefined : bot;
+  const botMode = toolsPriority || tools.open ? undefined : bot;
   useEffect(() => {
     if (bot === 'side' && toolsTask && toolsTask !== activeTask) setBot(undefined);
   }, [toolsTask, activeTask]);
@@ -98,9 +118,16 @@ export function DesktopWorkspace(props: WorkspaceProps) {
     return () => window.removeEventListener('cala-connect-current', connect);
   }, [space.feishu_account]);
   useLayoutEffect(showWorkspace, [scope, activeTask]);
+  const inSession = Boolean(selectedTask && view === 'KANBAN');
+  const obscured = tools.open || botMode === 'full';
+  function changeBot(mode: BotMode | undefined) {
+    if (mode) tools.hide();
+    setBot(mode);
+  }
   useEffect(() => {
     function speak() {
       if (creatingSpace || editor || document.querySelector('[aria-modal=true],[role=dialog]')) return;
+      tools.hide();
       setGoTo(false);
       setVoice((n) => n + 1);
     }
@@ -128,7 +155,9 @@ export function DesktopWorkspace(props: WorkspaceProps) {
         return;
       }
       e.preventDefault();
-      workspace.current?.querySelector<HTMLInputElement>('.goto-command input')?.focus({ preventScroll: true });
+      workspace.current
+        ?.querySelector<HTMLInputElement>('.goto-command input')
+        ?.focus({ preventScroll: true });
       setGoTo(true);
     };
     window.addEventListener('keydown', shortcut);
@@ -165,12 +194,7 @@ export function DesktopWorkspace(props: WorkspaceProps) {
     <p>{t('spaceLoading')}</p>
   );
   return (
-    <div
-      ref={workspace}
-      data-session={Boolean(selectedTask && view === 'KANBAN')}
-      data-theme={appearance.darkMode ? 'dark' : 'light'}
-      className="workspace-app desktop-app space-workspace relative flex flex-col overflow-hidden"
-    >
+    <div ref={workspace} className="desktop-space" data-expanded={expanded} data-bot={botMode}>
       {dialogs}
       {creatingSpace && (
         <WorkspaceEditor
@@ -185,55 +209,54 @@ export function DesktopWorkspace(props: WorkspaceProps) {
       {menuAccount && (
         <FeishuMenuDialog api={workspaceApi} account={menuAccount} close={() => setMenuAccount('')} />
       )}
-      <div className="workspace-layout" data-expanded={expanded} data-bot={botMode}>
-        <ProjectNavigation
-          createTopic={(id) => goToProps.create('', id)}
-          spaceNavigation={
-            <div className="space-switcher">
-              <ChoicePicker
-                {...spacePicker}
-                action={{ label: t('newSpace'), onClick: () => setCreatingSpace(true) }}
-              />
-              <button
-                aria-label={t('spaceSettings')}
-                title={t('spaceSettings')}
-                onClick={() => setView('SPACE_SETTINGS')}
-              >
-                <Settings2 size={16} />
-              </button>
-            </div>
-          }
-          spaceId={space.id}
-          appearance={appearance}
-          counts={counts}
-          total={cards.length}
-          inspirationId={space.inspiration_id}
-          activeScope={scope === space.inspiration_id ? 'INSPIRATION' : scope}
-          setActiveScope={showProject}
-          activeView={view}
-          setActiveView={setView}
-          iconRail={!expanded}
-          onCollapse={() => setExpanded((value) => !value)}
-          openUserSettings={() => setView('GENERAL_SETTINGS')}
-          openProjectRadar={openRadar}
-          openStatistics={openStatistics}
-          openProjectSettings={projectSettings}
-          projects={projects
-            .filter((p) => p.id !== space.inspiration_id)
-            .map((p) => ({ ...p, icon: p.icon || '📁' }))}
-          addProject={addProject}
-        />
-        <div className="workspace-toolbar relative z-20">
-          <header className="liquid-pane workspace-header h-12 px-4 flex items-center gap-3">
-            <GoTo
-              {...goToProps}
-              expanded={goTo}
-              initialProject={scope === 'ALL' ? 'ALL' : projectId}
-              onExpand={() => setGoTo(true)}
-              close={() => setGoTo(false)}
-              start={quickCreate}
+      <ProjectNavigation
+        createTopic={(id) => goToProps.create('', id)}
+        spaceNavigation={
+          <div className="space-switcher">
+            <ChoicePicker
+              {...spacePicker}
+              action={{ label: t('newSpace'), onClick: () => setCreatingSpace(true) }}
             />
-            <BotTrigger mode={botMode} change={setBot} />
+            <button
+              aria-label={t('spaceSettings')}
+              title={t('spaceSettings')}
+              onClick={() => setView('SPACE_SETTINGS')}
+            >
+              <Settings2 size={16} />
+            </button>
+          </div>
+        }
+        spaceId={space.id}
+        appearance={appearance}
+        counts={counts}
+        total={cards.length}
+        inspirationId={space.inspiration_id}
+        activeScope={scope === space.inspiration_id ? 'INSPIRATION' : scope}
+        setActiveScope={showProject}
+        activeView={tools.open ? 'TOOLS' : view}
+        setActiveView={setView}
+        iconRail={!expanded}
+        onCollapse={() => setExpanded((value) => !value)}
+        openUserSettings={() => setView('GENERAL_SETTINGS')}
+        openProjectRadar={openRadar}
+        openStatistics={openStatistics}
+        openProjectSettings={projectSettings}
+        projects={projects
+          .filter((p) => p.id !== space.inspiration_id)
+          .map((p) => ({ ...p, icon: p.icon || '📁' }))}
+        addProject={addProject}
+      />
+      <div className="workspace-toolbar relative z-20">
+        <header className="liquid-pane workspace-header">
+          <GoTo
+            {...goToProps}
+            expanded={goTo}
+            initialProject={scope === 'ALL' ? 'ALL' : projectId}
+            onExpand={() => setGoTo(true)}
+            close={() => setGoTo(false)}
+            start={quickCreate}
+          />
+          <Tooltip.Provider delay={280}>
             <WorkspaceNotifications
               appearance={appearance}
               queue={queue}
@@ -242,35 +265,37 @@ export function DesktopWorkspace(props: WorkspaceProps) {
               openPending={openPending}
               loading={!ready}
             />
-          </header>
-        </div>
-        {body({
-          obscured: botMode === 'full',
-          statisticsPage: <TokenStatistics {...statistics} />,
-          settingsPage: <WorkspaceSettings {...settings} />,
-          children: content,
-          sessionPage: session && (
-            <SessionPage
-              {...session}
-              key={activeTask}
-              paired={paired}
-              onTools={setToolsTask}
-              closeBot={() => setBot(undefined)}
-              obscured={botMode === 'full'}
-            />
-          ),
-        })}
-        <CalaBot
-          {...botProps}
-          mode={botMode}
-          change={setBot}
-          voice={voice}
-          voiceSettings={() => {
-            setBot(undefined);
-            botProps.voiceSettings();
-          }}
-        />
+            <BotTrigger mode={botMode} change={changeBot} />
+            {tools.trigger(!inSession || obscured)}
+          </Tooltip.Provider>
+        </header>
       </div>
+      {body({
+        obscured,
+        statisticsPage: <TokenStatistics {...statistics} />,
+        settingsPage: <WorkspaceSettings {...settings} />,
+        children: content,
+        sessionPage: session && (
+          <SessionPage
+            {...session}
+            key={activeTask}
+            paired={paired}
+            onTools={setToolsTask}
+            closeBot={() => setBot(undefined)}
+            obscured={obscured}
+          />
+        ),
+      })}
+      <CalaBot
+        {...botProps}
+        mode={botMode}
+        change={changeBot}
+        voice={voice}
+        voiceSettings={() => {
+          setBot(undefined);
+          botProps.voiceSettings();
+        }}
+      />
     </div>
   );
 }

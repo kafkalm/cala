@@ -21,39 +21,31 @@
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  padding: 4px 6px 10px;
+  padding: 5px 8px 12px;
   margin-bottom: 6px;
   border-bottom: 1px solid var(--wm-divider);
 }
 
 .wm-pop-head h2 {
+  display: flex;
+  align-items: center;
+  gap: 7px;
   margin: 0;
   font-size: var(--type-body);
   font-weight: 600;
-  line-height: 1.2;
+  line-height: var(--leading-body);
   color: var(--wm-ink);
 }
 
-.wm-pop-count {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  min-width: 22px;
-  height: 20px;
-  padding: 0 7px;
-  border-radius: 999px;
-  background: var(--wm-cell-hover);
-  color: var(--wm-muted);
-  font-size: 11px;
-  font-weight: 600;
-  font-variant-numeric: tabular-nums;
-}
+.wm-pop-head h2 svg {flex: none;color: var(--wm-accent)}
+.wm-pending-pop .wm-pop-head h2 svg {color: var(--wm-amber)}
+.wm-pop-head .project-label {font-size: var(--type-control);line-height: var(--leading-control)}
 
 .wm-pending-copy {
   min-width: 0;
   display: flex;
   flex-direction: column;
-  gap: 3px;
+  gap: 5px;
 }
 
 .wm-pending-copy b {
@@ -66,14 +58,17 @@
 }
 
 .wm-pending-copy small {
-  display: block;
+  display: flex;
+  align-items: center;
+  gap: 10px;
   font-size: var(--type-meta);
-  line-height: 1.25;
+  line-height: var(--leading-meta);
   color: var(--wm-muted);
   white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
 }
+.wm-pending-copy small > span {display:inline-flex;align-items:center;gap:4px;min-width:0}
+.wm-pending-copy small svg {flex:none}
+.wm-pending-copy small bdi {overflow:hidden;text-overflow:ellipsis}
 
 /* Git belongs to the shared Topic checkout, independent of Task progress. */
 .topic-git {
@@ -95,6 +90,8 @@
 .merge-row:active {background:var(--selected)}
 .merge-row:focus-visible,.merge-list summary:focus-visible {outline:2px solid var(--wm-accent);outline-offset:-2px}
 .merge-list details {margin-top:6px;border-top:1px solid var(--seam);padding-top:4px}
-.merge-list summary {display:flex;align-items:center;justify-content:space-between;cursor:pointer;list-style:none;padding:9px 8px;font-size:var(--type-control);color:var(--text-secondary);border-radius:8px}
+.merge-list summary {display:flex;align-items:center;gap:7px;cursor:pointer;list-style:none;padding:9px 8px;font-size:var(--type-control);color:var(--text-secondary);border-radius:8px}
 .merge-list summary::-webkit-details-marker {display:none}
-.merge-list details[open] summary svg {transform:rotate(180deg)}
+.merge-list summary svg:first-child {color:var(--wm-green)}
+.merge-list summary svg:last-child {margin-inline-start:auto}
+.merge-list details[open] summary svg:last-child {transform:rotate(180deg)}

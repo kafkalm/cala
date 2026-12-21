@@ -18,7 +18,123 @@ import {SessionBrowser} from './SessionBrowser';
 import {Dialog} from '@base-ui/react/dialog';
 import type {Appearance} from '../../useAppearance';
 
-type ToolTab={id:string;status?:SaveStatus;version?:number;terminal?:number;name:string;artifact?:SessionArtifact};
+type ToolTab = {
+  id: string;
+  status?: SaveStatus;
+  version?: number;
+  terminal?: number;
+  name: string;
+  artifact?: SessionArtifact;
+};
+function tabIcon(tab: ToolTab) {
+  if (tab.terminal) return <Terminal size={15} />;
+  if (!tab.artifact || tab.artifact.kind === 'browser') return <Globe size={15} />;
+  if (tab.artifact.kind === 'image') return <ImageIcon size={15} />;
+  if (tab.status === 'saving')
+    return <LoaderCircle className="status-spin" aria-label={uiText('saving')} size={15} />;
+  if (tab.status === 'saved') return <Check className="file-saved" aria-label={uiText('saved')} size={15} />;
+  return <FileText size={15} />;
+}
+
+export function ToolTabList({
+  label,
+  tabs,
+  active,
+  close,
+  visible,
+}: {
+  label: string;
+  tabs: ToolTab[];
+  active: string | null;
+  close: (id: string) => void;
+  visible: boolean;
+}) {
+  const selected = useRef<HTMLDivElement>(null);
+  const title = tabs.find((tab) => tab.id === active)?.name;
+  React.useLayoutEffect(() => {
+    if (visible) selected.current?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+  }, [active, visible, title]);
+  return (
+    <Tabs.List className="session-tool-tabs" aria-label={label}>
+      {tabs.map((tab) => {
+        const dirty = tab.status === 'pending' || tab.status === 'error';
+        const current = active === tab.id;
+        return (
+          <div
+            className="tool-tab"
+            key={tab.id}
+            ref={current ? selected : null}
+            data-dirty={dirty}
+            data-active={current}
+          >
+            <Tabs.Tab
+              value={tab.id}
+              title={tab.name}
+              aria-label={dirty ? tab.name + ' *' : undefined}
+              onKeyDown={(e) => {
+                if (e.key === 'Delete') {
+                  e.preventDefault();
+                  close(tab.id);
+                }
+              }}
+            >
+              {tabIcon(tab)}
+              <span>{tab.name}</span>
+            </Tabs.Tab>
+            <button
+              className="tool-tab-close"
+              type="button"
+              tabIndex={current ? 0 : -1}
+              aria-label={uiText('close') + tab.name}
+              onClick={() => close(tab.id)}
+            >
+              <X size={13} />
+            </button>
+          </div>
+        );
+      })}
+    </Tabs.List>
+  );
+}
+
+export function NewToolMenu({
+  terminal,
+  browser,
+  openFile,
+}: {
+  terminal: () => void;
+  browser: () => void;
+  openFile?: () => void;
+}) {
+  return (
+    <Menu.Root>
+      <Menu.Trigger className="tool-add" aria-label={uiText('newToolTab')}>
+        <Plus size={16} />
+      </Menu.Trigger>
+      <Menu.Portal container={document.querySelector('.workspace-app')}>
+        <Menu.Positioner className="base-positioner" align="end" sideOffset={6}>
+          <Menu.Popup className="agent-picker-menu base-popup tool-add-menu">
+            <Menu.Item nativeButton render={<button type="button" />} onClick={terminal}>
+              <Terminal size={16} />
+              {uiText('terminal')}
+            </Menu.Item>
+            <Menu.Item nativeButton render={<button type="button" />} onClick={browser}>
+              <Globe size={16} />
+              {uiText(openFile ? 'newBrowserTab' : 'toolsBrowser')}
+            </Menu.Item>
+            {openFile && (
+              <Menu.Item nativeButton render={<button type="button" />} onClick={openFile}>
+                <FolderOpen size={16} />
+                {uiText('toolsOpenFile')}
+              </Menu.Item>
+            )}
+          </Menu.Popup>
+        </Menu.Positioner>
+      </Menu.Portal>
+    </Menu.Root>
+  );
+}
+
 function FileActions({address,reload}:{address:string;reload?:()=>Promise<void>}){
   const [copied,setCopied]=useState(false);
   const [busy,setBusy]=useState(false);
@@ -102,7 +218,6 @@ export function SessionTools({rootCache,renderTerminal,terminalRequest,onTermina
     setTabs(list=>list.some(item=>item.id===id)?list.map(item=>item.id===id?{...item,...tab}:item):[...list,tab]);setActive(id);
   }
   useEffect(()=>{if(artifact)openArtifact(artifact)},[artifact]);
-  useEffect(()=>{root.current?.querySelector('[role=tab][aria-selected=true]')?.scrollIntoView({block:'nearest',inline:'nearest'})},[active]);
   const currentTabs=useRef({tabs,active});
   currentTabs.current={tabs,active};
   async function close(id:string){
@@ -136,21 +251,9 @@ export function SessionTools({rootCache,renderTerminal,terminalRequest,onTermina
     <div className="session-tool-layout" ref={layout} data-files-open={filesOpen}>
     <Tabs.Root ref={root} value={active} onValueChange={value=>setActive(value as string|null)} className="tool-tabs-root">
       <div className="session-tool-strip">
-        <Tabs.List className="session-tool-tabs" aria-label={t('toolsWorkspace')}>
-
-          {tabs.map(tab=><div className="tool-tab" key={tab.id} data-dirty={tab.status==='pending'||tab.status==='error'} data-active={active===tab.id}>
-            <Tabs.Tab value={tab.id} title={tab.name} aria-label={tab.status==='pending'||tab.status==='error'?tab.name+" *":undefined} onKeyDown={e=>{if(e.key==='Delete'){e.preventDefault();close(tab.id)}}}>{tab.terminal?<Terminal size={15}/>:(!tab.artifact||tab.artifact.kind==='browser')?<Globe size={15}/>:tab.artifact.kind==='image'?<ImageIcon size={15}/>:tab.status==='saving'?<LoaderCircle className="status-spin" aria-label={uiText('saving')} size={15}/>:tab.status==='saved'?<Check className="file-saved" aria-label={uiText('saved')} size={15}/>:<FileText size={15}/>}<span>{tab.name}</span></Tabs.Tab>
-            <button className="tool-tab-close" type="button" tabIndex={active===tab.id?0:-1} aria-label={uiText('close')+tab.name} onClick={()=>close(tab.id)}><X size={13}/></button>
-          </div>)}
-        </Tabs.List>
+        <ToolTabList visible={visible} label={t('toolsWorkspace')} tabs={tabs} active={active} close={close}/>
         {!renderTerminal?<button className="tool-add" type="button" onClick={openFile} aria-label={uiText('toolsOpenFile')}><FolderOpen size={17}/></button>:
-        <Menu.Root><Menu.Trigger className="tool-add" aria-label={uiText('newToolTab')}><Plus size={16}/></Menu.Trigger>
-          <Menu.Portal container={document.querySelector('.workspace-app')}><Menu.Positioner className="base-positioner" align="end" sideOffset={6}><Menu.Popup className="agent-picker-menu base-popup tool-add-menu">
-            <Menu.Item nativeButton render={<button type="button"/>} onClick={addTerminal}><Terminal size={16}/>{uiText('terminal')}</Menu.Item>
-            <Menu.Item nativeButton render={<button type="button"/>} onClick={browser}><Globe size={16}/>{uiText('newBrowserTab')}</Menu.Item>
-            <Menu.Item nativeButton render={<button type="button"/>} onClick={openFile}><FolderOpen size={16}/>{t('toolsOpenFile')}</Menu.Item>
-          </Menu.Popup></Menu.Positioner></Menu.Portal>
-        </Menu.Root>}
+        <NewToolMenu terminal={addTerminal} browser={browser} openFile={openFile}/>}
         {!filesOpen&&<button className="tool-add" title={uiText('showExplorer')} aria-label={uiText('showExplorer')} onClick={()=>setFilesOpen(true)}><PanelRightOpen size={15}/></button>}
       </div>
       {tabs.map(tab=><Tabs.Panel key={tab.id} value={tab.id} keepMounted className="tool-panel">{tab.terminal?renderTerminal?.(visible&&active===tab.id):tab.artifact&&tab.artifact.kind!=='browser'?<DocumentPanel

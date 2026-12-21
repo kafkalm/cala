@@ -218,6 +218,6 @@ export function ProjectNavigation({ createTopic,openUserSettings,openProjectSett
         if(activeView==='SUBSCRIPTIONS')document.getElementById('model-sources')?.scrollIntoView({block:'start'});
         else setActiveView('SUBSCRIPTIONS');
       }}
-      settingsSelected={!showingBoard && activeView !== 'RADAR' && activeView !== 'TOKEN_STATISTICS'}/>
+      settingsSelected={!showingBoard && activeView !== 'TOOLS' && activeView !== 'RADAR' && activeView !== 'TOKEN_STATISTICS'}/>
   </aside>;
 }

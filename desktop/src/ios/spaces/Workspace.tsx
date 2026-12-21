@@ -29,6 +29,10 @@ import { TokenStatistics } from '../monitor/TokenStatistics';
 import { CalaBot, BotTrigger } from '../bot/CalaBot';
 
 export function IOSWorkspace(props: WorkspaceProps) {
+  return <IOSSpace key={props.space.id} {...props} />;
+}
+
+function IOSSpace(props: WorkspaceProps) {
   const { space } = props;
   const appearance = useAppearance('17');
   const { t } = appearance;
@@ -162,7 +166,7 @@ export function IOSWorkspace(props: WorkspaceProps) {
                 <span className="mobile-count">{mergeCount(queue)}</span>
                 <ChevronRight size={17} />
               </summary>
-              <MergeList compact queue={queue} open={openMerge} />
+              <MergeList queue={queue} open={openMerge} />
             </details>
           ) : null
         }

@@ -103,6 +103,9 @@
 .bot-preview img{width:100%;height:100%;object-fit:cover;min-width:0;min-height:0}
 .bot-file>span:last-of-type{min-width:0;flex:1}
 .bot-file small{display:block;margin-top:2px}
+.bot-sheet small.bot-metadata{display:flex;align-items:center;gap:4px 9px;flex-wrap:wrap}
+.bot-sheet :is(.bot-record,.bot-file) small.bot-metadata{flex-wrap:nowrap}
+.bot-metadata>span{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .bot-file>svg{color:var(--text-secondary)}
 .bot-filename{display:flex;max-width:100%;min-width:0;font-weight:600;white-space:nowrap}
 .bot-file.bot-tile{flex-direction:column;width:100%;align-items:stretch;gap:7px;padding:0;font-size:13px}

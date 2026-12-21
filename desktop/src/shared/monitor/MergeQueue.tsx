@@ -1,6 +1,8 @@
 import {uiText as t} from '../../i18n';
-import { ArrowUpFromLine, ChevronDown, GitBranch, GitMerge, PenLine, CircleHelp } from 'lucide-react';
+import { ArrowUpFromLine, ChevronDown, GitBranch, GitMerge, PenLine, CircleHelp, Layers } from 'lucide-react';
 import type { mergeQueue, TopicGit } from '../spaces/boardModel';
+import { ProjectLabel } from '../../ui/ProjectLabel';
+import { DeviceIcon } from '../settings/DeviceIcon';
 
 type Queue = ReturnType<typeof mergeQueue>;
 type Row = Queue['pending'][number];
@@ -40,7 +42,28 @@ export function mergeCount(queue: Queue) {
   return queue.uncertain.length ? '?' : 0;
 }
 
-export function MergeList({ queue, open, compact = false }: Props & { compact?: boolean }) {
+export function NotificationContext({ project, topic, device }: {
+  project?: string;
+  topic?: string;
+  device?: Row['device'];
+}) {
+  if (!project && !topic && !device) return null;
+  return (
+    <small>
+      {project && <ProjectLabel name={project} />}
+      {topic && <span title={topic}><Layers size={12} aria-hidden="true" /><bdi>{topic}</bdi></span>}
+      {device && (
+        <span title={device.name}>
+          <DeviceIcon kind={device.kind} size={13} />
+          <bdi>{device.name}</bdi>
+          {device.stale && <span>{t('cached')}</span>}
+        </span>
+      )}
+    </small>
+  );
+}
+
+export function MergeList({ queue, open }: Props) {
   function rows(items: Row[]) {
     return items.map((item) => (
       <button
@@ -52,11 +75,7 @@ export function MergeList({ queue, open, compact = false }: Props & { compact?: 
       >
         <span className="wm-pending-copy">
           <b title={item.title}>{item.title}</b>
-          <small>
-            {[item.project, item.device?.name, item.device?.stale ? t('cached') : null]
-              .filter(Boolean)
-              .join(' · ')}
-          </small>
+          <NotificationContext project={item.project} device={item.device} />
         </span>
         <GitStatus git={item.git} />
       </button>
@@ -64,9 +83,6 @@ export function MergeList({ queue, open, compact = false }: Props & { compact?: 
   }
   return (
     <div className="merge-list">
-      {!compact && <div className="wm-pop-head">
-        <h2>{t('pendingMerge')} · {t('allProjects')}</h2>
-      </div>}
       {rows(queue.pending)}
       {queue.checking && <p role="status">{t('gitChecking')}</p>}
       {!queue.pending.length && !queue.checking && !queue.uncertain.length && (
@@ -76,8 +92,10 @@ export function MergeList({ queue, open, compact = false }: Props & { compact?: 
       {!!queue.merged.length && (
         <details>
           <summary>
-            {t('gitMerged')} · {queue.merged.length}
-            <ChevronDown size={14} />
+            <GitMerge size={14} aria-hidden="true" />
+            {t('gitMerged')}
+            <span className="item-count">{queue.merged.length}</span>
+            <ChevronDown size={14} aria-hidden="true" />
           </summary>
           {rows(queue.merged)}
         </details>

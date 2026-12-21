@@ -58,7 +58,12 @@ button:is(.settings-button,.settings-primary):focus-visible {outline:2px solid v
 .radar-finding a{display:inline-flex;gap:6px;align-items:center}
 .workspace-host-notice{position:absolute;bottom:12px;left:16px;max-width:calc(100% - 32px);overflow-wrap:anywhere;z-index:5;padding:8px 12px;border:1px solid #a88b5933;border-radius:10px;background:var(--card);font-size:12px}
 .session-delegations{padding:12px 20px;border-bottom:1px solid #8883;font-size:12px}
-.session-delegations summary{cursor:pointer}
+.session-delegations summary{display:flex;align-items:center;gap:7px;cursor:pointer;list-style:none}
+.session-delegations summary::-webkit-details-marker{display:none}
+.session-delegations summary svg:last-child{margin-inline-start:auto}
+.session-delegations[open] summary svg:last-child{transform:rotate(180deg)}
+.session-delegations button span{overflow-wrap:anywhere}
+.session-delegations button span small{display:inline-block;border-radius:5px;background:var(--selected);padding:2px 5px;margin-inline-end:6px;color:var(--text-secondary)}
 .session-delegations button{display:flex;justify-content:space-between;gap:16px;width:100%;padding:10px 0;text-align:start}
 .session-delegations button[aria-current=true]{font-weight:700}
 .settings-project-search{display:flex;align-items:center;gap:10px;max-width:440px;border:1px solid var(--seam);border-radius:12px;padding:10px 14px;background:var(--pane);margin-bottom:24px;color:var(--text-secondary)}

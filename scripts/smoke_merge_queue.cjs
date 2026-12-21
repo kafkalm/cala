@@ -190,8 +190,19 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
     });
     await apps[0].evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setSize(1440, 960));
     await win.waitForFunction(() => innerWidth === 1440);
+    // Notifications still include the other project's items while this board is empty.
+    await bell.hover();
+    const hint = win.getByRole('tooltip', { name: '需要你', exact: true });
+    await hint.waitFor();
     await bell.click();
     await win.locator('.wm-pending-item').waitFor();
+    await hint.waitFor({ state: 'hidden' });
+    const assertScope = async (popup, title) => {
+      assert.equal(await popup.locator('.wm-pop-head h2').innerText(), title);
+      assert.equal(await popup.locator('.wm-pop-head .project-label').innerText(), '全部项目');
+      assert.equal(await popup.locator('.wm-pending-copy .project-label').first().innerText(), 'Cala');
+    };
+    await assertScope(win.locator('.wm-pending-pop'), '需要你');
     await sleep(320);
     await win.screenshot({
       path: path.join(dir, 'attention.png'),
@@ -199,6 +210,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
     });
     await win.getByRole('button', { name: '待合入 2', exact: true }).click();
     await win.locator('.merge-pop').waitFor();
+    await assertScope(win.locator('.merge-pop'), '待合入');
     await bell.click();
     await win.locator('.wm-pending-item').click();
     await win.locator('.session-request').waitFor();

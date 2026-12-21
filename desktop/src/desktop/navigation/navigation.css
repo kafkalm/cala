@@ -6,7 +6,7 @@
 .goto-action-copy strong{flex:0 0 auto}
 .goto-action-copy small{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 
-.goto-command{display:flex;flex:1 1 460px;align-items:center;gap:10px;min-width:0;max-width:560px;padding:0 11px;border:1px solid var(--seam)}
+.goto-command{display:flex;flex:1 1 460px;align-items:center;gap:10px;min-width:0;max-width:600px;padding:0 11px;border:1px solid var(--seam)}
 .goto-command>svg{flex:none}
 .workspace-header .goto-command:focus-within>svg{color:var(--wordmark)}
 @media(prefers-reduced-motion:no-preference){

@@ -126,7 +126,7 @@ export function SpaceWorkspace({ className, brand, board: Board, spaceTrigger }:
   const refreshSpaces = { onOpen: load, loading, error: error ? uiText('connectionFailed') : '' };
   return (
     <SessionMessaging api={host}>
-      <Board key={space.id} {...{ space, spaces, select, applySpace, refreshSpaces, botDestination }} />
+      <Board {...{ space, spaces, select, applySpace, refreshSpaces, botDestination }} />
     </SessionMessaging>
   );
 }

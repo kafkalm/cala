@@ -140,7 +140,6 @@ type Interaction = {
 };
 export function useSession(
   {
-    obscured,
     visible,
     raceAction,
     sources,
@@ -257,25 +256,6 @@ export function useSession(
       setTerminalRequest((n) => n + 1);
     });
   };
-  useEffect(() => {
-    if (!visible || !interaction.renderTerminal || obscured) return;
-    function shortcut(event: KeyboardEvent) {
-      if (
-        event.code !== 'Backquote' ||
-        !event.ctrlKey ||
-        event.altKey ||
-        event.metaKey ||
-        event.isComposing ||
-        document.querySelector('.base-dialog')
-      )
-        return;
-      event.preventDefault();
-      event.stopPropagation();
-      if (!event.repeat) showTerminal();
-    }
-    window.addEventListener('keydown', shortcut, true);
-    return () => window.removeEventListener('keydown', shortcut, true);
-  }, [expanded, toolsOpen, terminalActive, visible, obscured]);
   const hideTools = () => resizeSession(() => setToolsOpen(false));
   const [picture, setPicture] = useState<ChatImage>();
   const [artifact, setArtifact] = useState<SessionArtifact>();

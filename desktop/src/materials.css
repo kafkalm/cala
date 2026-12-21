@@ -372,6 +372,18 @@ button.settings-primary.form-submit[aria-busy=true] {opacity:1;cursor:progress}
 .project-editor.base-dialog{position:fixed;top:50%;left:50%;margin:0;transform:translate(-50%,-50%);z-index:101;overscroll-behavior:contain;outline:none}
 .base-positioner{z-index:110;outline:none;max-width:calc(100vw - 16px)}
 .base-popup{position:relative;inset:auto;position-area:none;margin:0;max-height:var(--available-height);outline:none}
+.project-label {
+  display:inline-flex;align-items:center;gap:.35em;min-width:0;max-width:100%;
+  color:var(--text-secondary);font-weight:450;vertical-align:middle;
+}
+.project-label>svg {flex:none}
+.project-label>bdi {white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.item-count {
+  display:inline-flex;align-items:center;justify-content:center;flex:none;
+  min-width:22px;height:20px;padding:0 6px;border-radius:999px;
+  background:var(--nav-hover,var(--selected));color:var(--text-secondary);
+  font-size:var(--type-meta);font-weight:600;font-variant-numeric:tabular-nums;
+}
 .base-tooltip {
   pointer-events:none;max-width:min(320px,80vw);overflow-wrap:anywhere;padding:6px 10px;border-radius:8px;
   background:var(--pane);color:var(--text-main);border:1px solid var(--seam);font-size:var(--type-control);

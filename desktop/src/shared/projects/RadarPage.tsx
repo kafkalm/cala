@@ -1,3 +1,4 @@
+import { ProjectLabel } from '../../ui/ProjectLabel';
 import {Menu} from '@base-ui/react/menu';
 import type {WorkspaceApi} from '../../api/workspace';
 import {currentLocale,uiText} from '../../i18n';
@@ -6,7 +7,7 @@ import {Button} from '@base-ui/react/button';
 import {Tooltip} from '@base-ui/react/tooltip';
 import {Switch} from '@base-ui/react/switch';
 import {Tabs} from '@base-ui/react/tabs';
-import {Ellipsis,Info,Plus,Radio,ExternalLink,Pause,Play,Search,X,ArrowLeft,RefreshCw,Archive,ArrowUpRight,LoaderCircle} from 'lucide-react';
+import {Ellipsis,Info,Plus,Radio,Radar as RadarIcon,ExternalLink,Pause,Play,Search,X,ArrowLeft,RefreshCw,Archive,ArrowUpRight,LoaderCircle} from 'lucide-react';
 import {RadarSourcesDialog,RadarSourceList,type SourceDialog} from './RadarSourcesDialog';
 import {SourceIcon} from './RadarSourceIcon';
 import {RadarVirtualList} from './RadarVirtualList';
@@ -87,7 +88,7 @@ export function RadarPage({feedbackOnly=false,api,hostId,project,openTopic,allow
  <header className="radar-controls radar-control-row">
      <div className="radar-control-state">
        {back&&<Button className="radar-icon-button radar-back" onClick={back} aria-label={uiText('backToBoard')}><ArrowLeft size={18}/></Button>}
-       {settingsOnly?<strong>{uiText('radarLabel')}</strong>:<h1 title={project.name}><span>{project.name}</span> · {uiText('radarLabel')}</h1>}
+       {settingsOnly?<strong>{uiText('radarLabel')}</strong>:<><h1><RadarIcon size={19} aria-hidden="true"/>{uiText('radarLabel')}</h1><ProjectLabel name={project.name}/></>}
      </div>
      <div className="radar-control-actions">
        <span className="radar-running" data-running={radar?.running} role="status"><i/>{radar?radar.running?uiText('running'):uiText('paused'):'—'}</span>

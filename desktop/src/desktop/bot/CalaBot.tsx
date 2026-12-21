@@ -1,4 +1,5 @@
 import { Tooltip } from '@base-ui/react/tooltip';
+import PuffinOutline from '@assets/desktop/bot/puffin.inline.svg';
 import {
   Activity, ChevronLeft, ChevronRight, Clock, Folder, Layers, Maximize2, PanelRight, Search, Settings, X,
 } from 'lucide-react';
@@ -109,18 +110,16 @@ export function BotTrigger({ mode, change }: Display) {
   const mac = /Mac/.test(navigator.platform);
   return (
     <span className="bot-entrypoint">
-      <button
-        type="button"
+      <TooltipButton
         aria-label="Cala Bot"
         className="bot-trigger"
         aria-expanded={!!mode}
         aria-keyshortcuts={mac ? 'Meta+Shift+K' : 'Control+Shift+K'}
-        title={'Cala Bot  ' + (mac ? '⇧⌘K' : 'Ctrl+Shift+K')}
+        label={'Cala Bot  ' + (mac ? '⇧⌘K' : 'Ctrl+Shift+K')}
         onClick={() => change(mode === 'full' ? undefined : 'full')}
       >
-        <Puffin size={28} />
-        <span>Cala Bot</span>
-      </button>
+        {mode ? <Puffin size={28} /> : <PuffinOutline width={19} height={19} aria-hidden="true" />}
+      </TooltipButton>
       <span className="bot-voice-slot" />
     </span>
   );

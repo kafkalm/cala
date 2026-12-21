@@ -17,7 +17,7 @@
 | 桌面连接器扩展 | [设备和安装管理](proposals/workspace-polish/connector-extensions.png) | 每个服务一张卡，复用 Agent 设备选择。内置连接器随 Cala 发布，设置中隐藏版本和更新入口。右侧垃圾桶悬停和确认框均标明「卸载飞书 / Lark 连接器」或「卸载 Slack 连接器」。保留账号与绑定。 |
 | 手机首次连接 | [三幕引导与配对面板](proposals/mobile-pairing/README.md) | 在任意一幕点「连接电脑」，输入或粘贴 8 位码后自动连接。已有配对直接进入工作区。桌面 Setup 保持原样。 |
 | 工作区明暗配色 | [桌面色板](../../desktop/src/desktop/palette.css) · [按钮样式](../../desktop/src/shared/settings/settings.css) · [移动端色板](mobile-palette.md) | 桌面打开页面或表单用中性表面 `settings-button`，确认提交用 `settings-primary`（浅色 `#445666`，深色 `#c2c9d5`），取消用 `settings-cancel`。选中状态可用主题强调色。手机按移动端语义色渲染。 |
-| Cala Bot | [黑羽海鹦](proposals/cala-bot/01-entry/puffin/README.md) · [唤起与双聊](proposals/cala-bot/02-activation/README.md) · [多任务并行](proposals/cala-bot/03-parallel/README.md) · [iOS 实测](proposals/cala-bot/04-ios/README.md) | [当前实现与截图](proposals/cala-bot/implementation/README.md) · 桌面从顶栏进入对话，iOS 从底部或侧边操作栏进入。进度在原处更新，结果按到达顺序交付。支持双聊、语音、记忆、历史决策、交付物和定时任务。CLI 操作 Core，客户端执行导航、设置和授权，A2UI 负责提问与确认。 |
+| Cala Bot | [黑羽海鹦](proposals/cala-bot/01-entry/puffin/README.md) · [唤起与双聊](proposals/cala-bot/02-activation/README.md) · [多任务并行](proposals/cala-bot/03-parallel/README.md) · [iOS 实测](proposals/cala-bot/04-ios/README.md) | [当前实现与截图](proposals/cala-bot/implementation/README.md) · 桌面顶栏默认用单色线框海鹦，打开对话或侧栏后显示彩色海鹦。iOS 从底部或侧边操作栏进入。进度在原处更新，结果按到达顺序交付。支持双聊、语音、记忆、历史决策、交付物和定时任务。CLI 操作 Core，客户端执行导航、设置和授权，A2UI 负责提问与确认。 |
 | 桌面顶部 ⌘K | [搜索与创建](proposals/desktop-core-flow/04-command-search-create.png) | 精确匹配优先打开；新诉求在当前项目创建 Topic。 |
 | Duo 底部 Go To | [agy 分层面板](proposals/duo-outer-navigation/go-to-input-agy.png) | 搜索胶囊贴近键盘，结果和新建 Topic 在上方独立卡片。 |
 | 连续侧栏／顶栏、Quiet Tide 材质 | [全局](references/quiet-tide-approved.png) | `materials.css`，背景只承托界面；保留原图标和手写 Cala，界面与聊天正文使用系统默认字体，代码与终端保持等宽 |
@@ -31,7 +31,8 @@
 | Session 普通态 | [普通态](references/session-approved.png) · [标题 B 版](proposals/delivery/session-status.png) | 会话侧栏覆盖看板。标题右侧并排显示会话和 Git 状态。标题、Agent 图标与正文距左边 20px，用户气泡距右边 20px。 |
 | 会话正文与输入框 | [确认稿](proposals/workspace-polish/chat-reading.png) · [桌面](proposals/workspace-polish/chat-reading-desktop.png) · [手机](proposals/session-turns/mobile-chat.png) · [字号操作](proposals/workspace-polish/chat-size.mp4) | 「设置 → 通用 → 会话字号」提供 13、14、15、16、17、18、20 px 七档，本机保存。桌面默认 15 px、1.6 倍行高，手机默认 17 px、1.5 倍行高。输入框跟随正文大小，代码保留等宽字体。 |
 | 桌面 Session 进程 | [确认稿](proposals/session-processes/desktop.png) · [浮层](proposals/session-processes/panel-light.png) · [Electron](proposals/session-processes/light.png) · [桌面 Web](proposals/session-processes/dark.png) | 会话顶栏点击终端左侧的波形按钮。按 Agent、侧边聊天、终端展示可折叠进程树、PID、CPU、RSS 和端口预览。行尾 × 打开[结束确认](proposals/session-processes/confirm.png)，单进程和子树分开选择，强制结束需再次确认。每两秒刷新，关闭或进入后台后停止。[接口与验收](../session-processes.md) |
-| Session 终端 | [内置终端](proposals/session-tools/terminal.png) | 顶栏终端按钮和 Ctrl + 反引号切换右侧工具面板，＋ 打开独立终端，按 Task 所在设备和工作目录启动。 |
+| 全局工具 | [内置终端](proposals/session-tools/terminal.png) | 点击桌面顶栏最右侧的工具图标，工具栏展开后占满主区域。首次打开在 Core 用户主目录启动终端，＋ 可添加终端或浏览器。收起、切换项目或 Space 保留标签、选中项、Shell 和网页，关闭标签释放对应实例。 |
+| Session 终端 | [内置终端](proposals/session-tools/terminal.png) | 会话顶栏终端按钮和 Ctrl + 反引号切换右侧工具面板，＋ 打开独立终端，按 Task 所在设备和工作目录启动。会话外快捷键切换全局工具。 |
 | 终端配色 | [桌面端实测](references/terminal-themes.png) | 设置 → 通用 → 终端配色。复用语言选择器，默认跟随 Cala，另外提供五套配色。选择保存在本机，切换时保留当前 Shell。 |
 | Session 文件复核 | [三栏与改动树](proposals/session-tools/review-tree.png) | 左侧会话、中间工具／文件、右侧目录；改动树独立滚动，绿色新增／红色删除行数固定右对齐。 |
 | Session 展开态 | [展开态](references/session-expanded-approved.png) | 同一 Session 扩至内容区；可调宽度，Electron 原生 WebView、Markdown 文件阅读 |
@@ -44,7 +45,7 @@
 | User 连接／Device | [定稿](references/user-device-approved.png) | `ConnectionsPage.tsx`、`DevicesPage.tsx`；分组玻璃列表、状态和实际配置操作 |
 | SSH 执行机 | [设备页 SSH 表单](references/device-ssh.png) | 设备 → 配对设备 → SSH；选择主机别名或直接输入地址。 |
 | Space 设置 | [定稿](concepts/space-project-v2.png) | 独立设置页面，名称／图标、全部或部分继承连接；无默认 Agent |
-| 桌面通知与看板指标 | [设计与双端实测](proposals/monitor-notifications/README.md) | 顶栏「待合入」和「需要你」汇总当前 Space 各项目和执行机。看板标题旁的指标跟随项目筛选，滑杆只控制指标。 |
+| 桌面通知与看板指标 | [设计与双端实测](proposals/monitor-notifications/README.md) | 采用[方案 A](proposals/monitor-notifications/scope-comparison.png) 左上图。合并图标和铃铛分别表示「待合入」和「需要你」。弹层左侧显示图标和标题，右侧固定显示「全部项目」，汇总当前 Space 内各项目和执行机。零条时隐藏角标，超过 99 条时显示 99+，悬停可查看完整数量。看板标题旁的指标跟随项目筛选，滑杆只控制指标。 |
 | 分组／表情 | 之前通过的功能设计 | 共用玻璃弹窗／Base UI 浮层，保留拖动和右键分组、表情搜索 |
 
 ## Radar（2026-12-01 确认并实现）
@@ -58,7 +59,7 @@
 - 不实现设计草图中的无操作装饰、重复辅助说明、草稿或 Create and Start 按钮。
 - 实际字段与状态使用已有 API。模型列表由当前设备提供，不照抄概念稿中的模型名称。
 - 概念稿中的计时器、示例文件、Token 数值是示例内容，不能伪装成真实任务产物／遥测。没有数据时保留空值；真实内容在 Session 展示。
-- Web 演示数据与 Host 分离。浏览器预览不能提供 Electron 原生浏览器，会明确显示桌面端限制。
+- 全局工具在 Electron 中使用原生 WebView，桌面 Web 以沙箱 iframe 打开允许嵌入的网页，地址栏支持在独立标签页打开。会话内的端口预览仍使用原生浏览器。
 
 ## 验证
 

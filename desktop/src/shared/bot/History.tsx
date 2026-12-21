@@ -14,6 +14,7 @@ import { uiText as t } from '../../i18n';
 import { literal } from '../../ui/textMatches';
 import { workspaceApi as api } from '../../api/workspace';
 import { DecisionDetails, decision, type Entry } from './Surface';
+import { ProjectLabel } from '../../ui/ProjectLabel';
 import { type Controls, type Navigation, stamp, target } from './model';
 import { End, SearchBox, useList } from './lists';
 function caption(e: Entry) {
@@ -95,8 +96,11 @@ export function ActivityEntry({ entry, query, controls: { nav, revision } }: { e
   const original = entry.data?.actor === 'bot' ? 'Cala Bot' : entry.decision ? t('botYou') : caption(entry);
   return (
     <>
-      <small>
-        {[entry.projectName, entry.topicTitle, original, stamp(entry.at)].filter(Boolean).join(' · ')}
+      <small className="bot-metadata">
+        {entry.projectName && <ProjectLabel name={entry.projectName} />}
+        {entry.topicTitle && <span>{entry.topicTitle}</span>}
+        <span>{original}</span>
+        <span>{stamp(entry.at)}</span>
       </small>
       <DecisionDetails entry={entry} />
       <div className="bot-links">
@@ -182,7 +186,11 @@ function Record({ entry: e, nav, short, query }: { entry: Entry; nav: Navigation
               {choice && <small>{choice}</small>}
             </>
           )}
-          <small>{[caption(e), e.projectName, stamp(e.at)].filter(Boolean).join(' · ')}</small>
+          <small className="bot-metadata">
+            <span>{caption(e)}</span>
+            {e.projectName && <ProjectLabel name={e.projectName} />}
+            <span>{stamp(e.at)}</span>
+          </small>
         </span>
       )}
       {short ? <small>{stamp(e.at)}</small> : <ChevronRight size={14} />}

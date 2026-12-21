@@ -1,8 +1,9 @@
 import { useLayoutEffect, useRef } from 'react';
-import { X, GitBranch, Terminal, Maximize2, Minimize2, PanelRight, PanelRightClose } from 'lucide-react';
+import { X, GitBranch, Maximize2, Minimize2, PanelRight, PanelRightClose } from 'lucide-react';
 import { capturePosition, restorePosition, type ReadingPosition } from '../../ui/readingPosition';
 import { useSession, SessionFrame, type SessionProps } from '../../shared/session/SessionFrame';
 import { SessionProcesses } from './SessionProcesses';
+import { TerminalToggle } from './TerminalToggle';
 import { SessionTerminal } from './SessionTerminal';
 import { workspaceKey } from '../../api/workspaceSnapshot';
 import { uiText } from '../../i18n';
@@ -115,17 +116,11 @@ export function SessionPage({ paired, onTools, closeBot, ...props }: Props) {
                 ? (port) => window.open('http://localhost:' + port, '_blank', 'noopener,noreferrer')
                 : undefined}
           />
-          <button
-            type="button"
-            className="session-back terminal-toggle"
-            title={uiText('terminal') + ' (Ctrl+`)'}
-            aria-label={uiText('terminal')}
-            aria-keyshortcuts="Control+`"
-            aria-pressed={expanded && toolsOpen && terminalActive}
-            onClick={showTerminal}
-          >
-            <Terminal size={16} />
-          </button>
+          <TerminalToggle
+            enabled={visible && !props.obscured}
+            pressed={expanded && toolsOpen && terminalActive}
+            toggle={showTerminal}
+          />
           {expanded && (
             <button
               className="session-back"

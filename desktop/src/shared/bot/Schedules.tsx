@@ -6,7 +6,6 @@ import {
   CircleAlert,
   CircleCheck,
   FileText,
-  Layers,
   LoaderCircle,
   Pencil,
   Play,
@@ -19,6 +18,7 @@ import { workspaceApi as api, workspaceError } from '../../api/workspace';
 import { type Controls, type Navigation, type Schedule, type State, status, stamp, timeZone } from './model';
 import { Choice, CollectionHeader, End, SearchBox, useList } from './lists';
 import { TooltipButton } from '../../ui/TooltipButton';
+import { ProjectLabel } from '../../ui/ProjectLabel';
 
 const week = [1, 2, 3, 4, 5, 6, 7];
 const weekdays = week.slice(0, 5);
@@ -114,9 +114,9 @@ export function Schedules({ controls: { nav, revision } }: { controls: Controls 
                   <CalendarClock size={17} />
                   <span>
                     <strong>{item.name}</strong>
-                    <small>
-                      {item.projectName || t('allProjects')} ·{' '}
-                      {enabled ? stamp(item.next, item.zone) : frequency(item.days) + ' ' + item.time}
+                    <small className="bot-metadata">
+                      <ProjectLabel name={item.projectName} />
+                      <span>{enabled ? stamp(item.next, item.zone) : frequency(item.days) + ' ' + item.time}</span>
                     </small>
                   </span>
                 </button>
@@ -206,8 +206,7 @@ export function ScheduleDetail({ id, controls, back }: { id: string; controls: C
           <small>{item.zone}</small>
         </div>
         <div className="bot-line">
-          <Layers size={16} />
-          {item.projectName || t('allProjects')}
+          <ProjectLabel name={item.projectName} />
         </div>
         <p className="bot-prose">{item.prompt}</p>
         <div className="bot-links">

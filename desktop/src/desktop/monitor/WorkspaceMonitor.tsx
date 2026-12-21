@@ -237,7 +237,7 @@ export function WorkspaceMonitor({
           <Popover.Positioner className="base-positioner" align="end" sideOffset={8} collisionPadding={8}>
             <Popover.Popup className="wm-popover wm-config-pop base-popup" aria-label={t('monitorConfigure')}>
               <div className="wm-pop-head">
-                <h2>{t('toolbarMetrics')}</h2>
+                <h2><SlidersHorizontal size={16} aria-hidden="true" />{t('toolbarMetrics')}</h2>
                 <Popover.Close className="wm-pop-close" aria-label={t('closeMetrics')}>
                   <X size={14} strokeWidth={1.8} aria-hidden="true" />
                 </Popover.Close>

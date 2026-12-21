@@ -5,7 +5,6 @@
 .desktop-app .board-context h1 {overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
 .desktop-app .board-viewport .board-context h1 {padding-block-end:4px}
 .desktop-app .topic-archive-page>.board-context {max-width:1100px;margin:auto;padding:0 8px 16px}
-.desktop-app .topic-archive-page h1 {display:flex;align-items:baseline;gap:10px;flex:1;white-space:nowrap}
 .desktop-app .stage-cards>[data-reading-id] {
   content-visibility:auto;
   contain-intrinsic-block-size:auto 150px;

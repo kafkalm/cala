@@ -12,6 +12,7 @@ import {
   Reply,
 } from 'lucide-react';
 import { BotMarkdown } from './BotMarkdown';
+import { ProjectLabel } from '../../ui/ProjectLabel';
 import { uiText as t } from '../../i18n';
 import { workspaceApi as api, workspaceError } from '../../api/workspace';
 import { type Controls, type Delivery, type Navigation, day, stamp, time } from './model';
@@ -98,11 +99,13 @@ export function FileCard({
   open,
   tile = false,
   row = false,
+  showProject = true,
 }: {
   file: Delivery;
   open: () => void;
   tile?: boolean;
   row?: boolean;
+  showProject?: boolean;
 }) {
   return (
     <button
@@ -113,9 +116,10 @@ export function FileCard({
       <Preview file={file} />
       <span>
         <FileName name={file.name} />
-        <small>
-          {file.projectName || t('allProjects')} · {tile || row ? time(file.at) : size(file.bytes)}
-          {file.version > 1 && ' · v' + file.version}
+        <small className="bot-metadata">
+          {showProject && <ProjectLabel name={file.projectName} />}
+          <span>{tile || row ? time(file.at) : size(file.bytes)}</span>
+          {file.version > 1 && <span>{versionLabel(file.version)}</span>}
         </small>
       </span>
       {!tile && <ChevronRight size={14} />}
@@ -173,6 +177,7 @@ export function Deliveries({ controls: { nav, workspace, revision } }: { control
               <FileCard
                 key={file.id}
                 file={file}
+                showProject={!project}
                 tile={!i}
                 row={!!i}
                 open={() => nav.inspect({ kind: 'file', id: file.id })}
@@ -207,8 +212,10 @@ function Content({ file, nav }: { file: Delivery; nav: Navigation }) {
   return (
     <div className="bot-file-detail">
       <h2>{file.name}</h2>
-      <small>
-        {file.projectName || t('allProjects')} · {stamp(file.at)} · {size(file.bytes)}
+      <small className="bot-metadata">
+        <ProjectLabel name={file.projectName} />
+        <span>{stamp(file.at)}</span>
+        <span>{size(file.bytes)}</span>
       </small>
       <div className="bot-file-view">
         {file.mime.startsWith('image/') && link ? (

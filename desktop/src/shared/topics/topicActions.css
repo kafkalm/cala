@@ -73,8 +73,9 @@
 .archive-search input{min-width:0;flex:1;border:0;background:transparent;padding:9px 0;color:var(--text-main);outline:none;font-size:var(--type-body)}
 .archive-search:focus-within{border-color:var(--action-focus);box-shadow:0 0 0 3px var(--qt-accent-soft)}
 .archive-search input:focus-visible {outline:none}
-.topic-archive-page h1 span:first-child {overflow:hidden;text-overflow:ellipsis}
-.topic-archive-page h1 span[aria-hidden] {color:var(--text-muted);font-weight:400}
+.topic-archive-page h1 {display:flex;align-items:center;gap:8px;white-space:nowrap}
+.topic-archive-page h1 svg {flex:none;color:var(--text-secondary)}
+.topic-archive-page .board-context>.project-label {margin-inline-start:auto;font-size:var(--type-body)}
 .archive-results{margin-top:20px}
 .archive-topic-row{display:flex;align-items:center;gap:12px;padding:16px 8px;border-bottom:1px solid var(--seam);content-visibility:auto;contain-intrinsic-size:auto 72px}
 .archive-topic-row>svg{flex-shrink:0;color:var(--text-secondary)}
