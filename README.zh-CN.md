@@ -45,5 +45,5 @@ npm --prefix desktop start
 
 - [Cala CLI 与内置 Skill](docs/cli.md)
 - [Agent 配置](docs/agents.md)
-- [飞书接入](docs/connectors/feishu-setup.md)
+- [飞书和 Lark 接入](docs/connectors/feishu-setup.md)
 - [API 文档](docs/api.md)

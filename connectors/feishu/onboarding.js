@@ -26,20 +26,29 @@ export async function configure(data,env,register=registerApp,apiFor=e=>clients(
   const addons={preset:false,scopes,events:{items:{tenant:subscriptions}},callbacks:{items:['card.action.trigger']}};
   const file=join(data,'feishu-account.json');
   let account=read(file);
+  const brand=account?.FEISHU_BRAND || env.FEISHU_BRAND || 'feishu';
+  const lark=brand==='lark';
+  const name=lark?'Lark':'飞书';
   const authorize=async(existing)=>{
-    const result=await register({source:'cala',addons,...(existing?{appId:existing}:{createOnly:true,appPreset:{name:'Cala',desc:'在飞书中管理 Cala 项目和 Agent 任务'}}),
+    let switched=false;
+    const result=await register({source:'cala',addons,
+      domain:lark?'accounts.larksuite.com':'accounts.feishu.cn',
+      onStatusChange:({status})=>{if(status==='domain_switched')switched=true},
+      ...(existing?{appId:existing}:{createOnly:true,appPreset:{name:'Cala',desc:lark?'Manage Cala projects and agent tasks in Lark':'在飞书中管理 Cala 项目和 Agent 任务'}}),
       onQRCodeReady:({url,expireIn})=>{
         const modules=QRCode.create(url,{errorCorrectionLevel:'M'}).modules;
         progress(data,{phase:'scan',qr:Array.from(modules.data).join(''),size:modules.size,expires:Date.now()+expireIn*1000});
       }});
+    const tenantBrand=result.user_info?.tenant_brand || (switched?'lark':brand);
+    if(tenantBrand!==brand)throw Error('请使用'+name+'账号扫码授权');
     if(existing && result.client_id!==existing)throw Error('授权应用与已保存的应用不一致');
     return result;
   };
   if(account?.FEISHU_TENANT_KEY && (!radar || account.radar_history_granted))return account;
   if(!account){
     const r=await authorize();
-    if(!r.client_id||!r.client_secret||!r.user_info?.open_id)throw Error('飞书未返回完整的应用或扫码用户身份');
-    account={FEISHU_APP_ID:r.client_id,FEISHU_APP_SECRET:r.client_secret,FEISHU_OWNER_OPEN_ID:r.user_info.open_id};
+    if(!r.client_id||!r.client_secret||!r.user_info?.open_id)throw Error(name+'未返回完整的应用或扫码用户身份');
+    account={FEISHU_BRAND:brand,FEISHU_APP_ID:r.client_id,FEISHU_APP_SECRET:r.client_secret,FEISHU_OWNER_OPEN_ID:r.user_info.open_id};
     atomic(file,account);
     if(env.CALA_FEISHU_DRAFT==='1'){
       const {cala}=clients({...env,...account},data);
@@ -61,7 +70,7 @@ export async function configure(data,env,register=registerApp,apiFor=e=>clients(
   if((await missing()).length){
     await authorize(account.FEISHU_APP_ID);
     progress(data,{phase:'configure'});
-    if((await missing()).length)throw Error('飞书尚未授予全部权限；请等待租户授权后重试。');
+    if((await missing()).length)throw Error(name+'尚未授予全部权限；请等待租户授权后重试。');
   }
   const app=await readApp();
   if(!subscribed(app)){
@@ -81,10 +90,10 @@ export async function configure(data,env,register=registerApp,apiFor=e=>clients(
     }
     let ready=false;
     for(let i=0;i<8&&!ready;i++){await wait(1500);ready=Boolean(subscribed(await readApp()))}
-    if(!ready)throw Error('飞书尚未确认已发布的长连接订阅。请稍后重试，将继续使用本次创建的应用。');
+    if(!ready)throw Error(name+'尚未确认已发布的长连接订阅。请稍后重试，将继续使用本次创建的应用。');
   }
   const tenant=(await api('/tenant/v2/tenant/query')).tenant?.tenant_key;
-  if(!tenant)throw Error('飞书未返回租户身份');
+  if(!tenant)throw Error(name+'未返回租户身份');
   account.FEISHU_TENANT_KEY=tenant;
   if(radar)account.radar_history_granted=true;
   atomic(file,account);
@@ -96,7 +105,7 @@ if(process.argv[1]&&import.meta.url===pathToFileURL(process.argv[1]).href){
     process.env.CALA_FEISHU_MANAGED='1';
     await import('./index.js');
   }catch(err){
-    const message=err.code==='access_denied'?'已取消授权':err.code==='expired_token'?'二维码已过期，请重新连接':String(err.description||err.message||'飞书连接失败');
+    const message=err.code==='access_denied'?'已取消授权':err.code==='expired_token'?'二维码已过期，请重新连接':String(err.description||err.message||'连接失败');
     progress(data,{phase:'error',message:message.slice(0,400)});
     process.exitCode=1;
   }

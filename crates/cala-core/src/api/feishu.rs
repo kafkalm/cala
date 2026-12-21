@@ -1,5 +1,5 @@
 use super::*;
-use crate::connectors::feishu::Binding;
+use crate::connectors::feishu::{brand, draft_account, Binding, Worker};
 #[derive(Deserialize)]
 pub(super) struct Filter {
     #[serde(default)]
@@ -36,18 +36,13 @@ pub(super) async fn accounts(State(app): State<Arc<App>>) -> ApiResult {
         .map_err(anyhow::Error::from)?;
     let rows = q
         .query_map([], |r| {
-            Ok(json!({"id":r.get::<_,String>(0)?,"name":r.get::<_,String>(1)?}))
+            let id: String = r.get(0)?;
+            Ok(json!({"id":id,"brand":brand(&id),"name":r.get::<_,String>(1)?}))
         })
         .map_err(anyhow::Error::from)?
         .collect::<rusqlite::Result<Vec<_>>>()
         .map_err(anyhow::Error::from)?;
     Ok(Json(json!(rows)))
-}
-fn draft_account(id: &str) -> Result<String> {
-    if id == "default" {
-        return Ok(id.to_owned());
-    }
-    Ok(uuid::Uuid::parse_str(id)?.to_string())
 }
 pub(super) async fn add_account(
     State(app): State<Arc<App>>,
@@ -66,12 +61,25 @@ pub(super) async fn add_account(
             "Authorization pending".into(),
         ));
     }
-    app.db
-        .0
-        .lock()
-        .unwrap()
-        .execute("INSERT INTO feishu_accounts VALUES (?1,?2) ON CONFLICT(id) DO UPDATE SET name=excluded.name", [&id, name])
+    let mut conn = app.db.0.lock().unwrap();
+    let tx = conn.transaction().map_err(anyhow::Error::from)?;
+    let inserted = tx
+        .execute(
+            "INSERT OR IGNORE INTO feishu_accounts VALUES (?1,?2)",
+            [&id, name],
+        )
         .map_err(anyhow::Error::from)?;
+    if inserted == 0 {
+        tx.execute(
+            "UPDATE feishu_accounts SET name=?2 WHERE id=?1",
+            [&id, name],
+        )
+        .map_err(anyhow::Error::from)?;
+    } else if id == "lark" && !Worker::configured(&app.data, "default") {
+        // Personal is seeded with just the first slot. Preserve custom selections.
+        tx.execute("UPDATE spaces SET feishu_connections=json_array('default','lark') WHERE id='personal' AND feishu_connections=json_array('default')",[]).map_err(anyhow::Error::from)?;
+    }
+    tx.commit().map_err(anyhow::Error::from)?;
     Ok(Json(json!({"id":id,"name":name})))
 }
 fn selected(app: &App, filter: Filter) -> Result<String> {
@@ -88,7 +96,7 @@ fn selected(app: &App, filter: Filter) -> Result<String> {
 fn setup_status(app: &App, id: &str, bot: bool) -> ApiResult {
     let mut value = app.feishu.status(&app.data, id)?;
     if bot {
-        // QR data stays in the original connection dialog, even for raw CLI API calls.
+        // QR data stays in native client controls, even for raw CLI API calls.
         if let Some(state) = value.as_object_mut() {
             state.retain(|key, _| matches!(key.as_str(), "phase" | "enabled"))
         }
@@ -101,17 +109,19 @@ pub(super) async fn connect(
     bot: Option<axum::Extension<bot::BotTurn>>,
     Query(filter): Query<Filter>,
 ) -> ApiResult {
-    let id = if let Some(draft) = filter.draft {
-        let id = draft_account(&draft)?;
+    let draft = filter.draft.is_some();
+    let history = filter.radar;
+    let id = selected(&app, filter)?;
+    if brand(&id) == "lark" && !extensions::supports_lark(&app.data) {
+        extensions::change(&app, Some("feishu"), ExtensionAction::Update).await?;
+    }
+    // A retry after the grant was saved resumes the same app.
+    if draft && !Worker::configured(&app.data, &id) {
         app.feishu.start_draft(&app.data, &app.token, &id)?;
-        id
     } else {
-        let history = filter.radar;
-        let id = selected(&app, filter)?;
         app.feishu
             .start_with_history(&app.data, &app.token, &id, history)?;
-        id
-    };
+    }
     // The QR is ephemeral. Only GET returns it, never a persisted write receipt.
     let Json(status) = setup_status(&app, &id, bot.is_some())?;
     if status["phase"] == "scan" {

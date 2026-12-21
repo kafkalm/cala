@@ -227,6 +227,18 @@ with tempfile.TemporaryDirectory(prefix='cala-steward-') as tmp:
         result = api('bot/client-actions/'+item['id'],dict(ack,actual='connected'))
         assert result['status']=='failed', result
         finished(flow,'已核对界面结果 failed')
+        flow = send('连接 Lark', client=dict(client, connections=['feishu','lark']))
+        item = wait(lambda: api(queue+client['id'])['items'])[0]
+        assert item['effect']['service']=='lark' and item['effect']['draft']=='lark'
+        result = api('bot/client-actions/'+item['id'],dict(ack,actual='connected'))
+        assert result['status']=='failed', result
+        finished(flow,'已核对界面结果 failed')
+        flow = send('连接 Slack', client=dict(client, connections=['feishu','slack']))
+        item = wait(lambda: api(queue+client['id'])['items'])[0]
+        assert item['effect']['service']=='slack' and uuid.UUID(item['effect']['draft'])
+        result = api('bot/client-actions/'+item['id'],dict(ack,actual='connected'))
+        assert result['status']=='failed', result
+        finished(flow,'已核对界面结果 failed')
         flow = send('连接飞书', client=dict(client, connections=['feishu']))
         item = api(queue+client['id']+'&wait=true')['items'][0]
         route='bot/client-actions/'+item['id']

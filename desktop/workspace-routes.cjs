@@ -65,6 +65,7 @@ const operations={
     feishuBindings:()=>['/v1/connectors/feishu/bindings'],
     slackBindings:()=>['/v1/connectors/slack/bindings'],
     slackAccounts:()=>['/v1/connectors/slack/accounts'],
+    slackStatus:({id})=>['/v1/connectors/slack/setup?account='+segment(id)],
     startSlack:({id})=>['/v1/connectors/slack/setup?account='+segment(id),'POST',{}],
     stopSlack:({id})=>['/v1/connectors/slack/setup?account='+segment(id),'DELETE'],
     peers:()=>['/v1/peers'],

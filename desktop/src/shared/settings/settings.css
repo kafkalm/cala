@@ -673,8 +673,7 @@ button:is(.settings-button,.settings-primary):focus-visible {outline:2px solid v
 .connector-dialog>header{justify-content:space-between;border-bottom:1px solid var(--seam)}
 .connector-dialog h2{font-size:var(--type-section);font-weight:600}
 .connector-dialog .settings-form{display:grid;gap:16px;padding-top:18px}
-.connector-dialog .settings-form footer{flex-wrap:wrap;margin:0;border-top:1px solid var(--seam)}
-.connector-dialog .delegate-connection{margin-right:auto}
+.connector-dialog .settings-form footer{flex-wrap:wrap;justify-content:flex-end;margin:0;border-top:1px solid var(--seam)}
 .connector-dialog fieldset:not([hidden]){display:grid;gap:14px;padding:4px 0 6px;min-width:0}
 .connector-dialog :is(.settings-field,.choice-picker){margin:0 20px;display:grid;grid-template-columns:100px minmax(0,1fr);align-items:center;gap:8px;font-size:var(--type-body);font-weight:500}
 .connector-dialog .agent-picker-label{font:inherit;color:inherit}
@@ -683,7 +682,7 @@ button:is(.settings-button,.settings-primary):focus-visible {outline:2px solid v
 .connector-dialog .settings-connection-icon,.choice-menu .settings-connection-icon{display:grid;place-items:center;flex:0 0 20px;width:20px;height:20px}
 .settings-connection-icon :is(img,svg){width:100%;height:100%;object-fit:contain}
 .connector-scan{min-height:218px;padding:0 20px;display:flex;align-items:center;justify-content:center;flex-direction:column;gap:12px;color:var(--text-secondary);font-size:var(--type-body);text-align:center;overflow-wrap:anywhere}
-.connector-scan svg[role=img]{background:white;width:184px;max-width:100%;border-radius:10px}
+.connector-scan svg[role=img]{background:white;max-width:100%;border-radius:10px}
 .connector-dialog [role=alert]{color:var(--text-danger);overflow-wrap:anywhere}
 .connector-dialog .settings-error{margin:0 20px}
 .connector-dialog .connector-install{margin:0 20px;padding:0;min-height:40px}

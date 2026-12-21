@@ -38,7 +38,8 @@ export class Chat extends Conversation {
   async attachBase(address,space_id){
       const url=new URL(address);
       const token=url.pathname.match(/^\/base\/([a-zA-Z0-9]+)\/?$/)?.[1];
-      if(!token||!url.hostname.endsWith('.feishu.cn'))throw Error('请使用独立 Base 的飞书链接');
+      const lark=this.feishu.brand==='lark';
+      if(!token||!url.hostname.endsWith(lark?'.larksuite.com':'.feishu.cn'))throw Error('请使用'+(lark?' Lark ':'飞书')+'的独立 Base 链接');
       await this.cala(bindings,{kind:'base',space_id,target:token});
   }
 }

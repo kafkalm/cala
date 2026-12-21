@@ -99,6 +99,13 @@ pub fn prepare(name: &str, args: &ArgMatches, ctx: &Value) -> Result<Request> {
         path.push('/');
         if let Some(field) = segment.strip_prefix('{').and_then(|v| v.strip_suffix('}')) {
             let value = match field {
+                "service" if required("service") == "lark" => {
+                    ensure!(
+                        name != "extension uninstall",
+                        "Lark shares the Feishu extension. Uninstall feishu to remove both."
+                    );
+                    "feishu"
+                }
                 "task" => get("task")
                     .or_else(|| ctx["task_id"].as_str())
                     .context("Specify a task ID outside a Cala session")?,
@@ -128,10 +135,29 @@ pub fn prepare(name: &str, args: &ArgMatches, ctx: &Value) -> Result<Request> {
         "connector connect" | "connector status" => {
             let service = required("service");
             ensure!(
-                matches!(service, "feishu" | "slack"),
-                "Expected feishu or slack"
+                matches!(service, "feishu" | "lark" | "slack"),
+                "Expected feishu, lark or slack"
             );
-            param("account", get("ACCOUNT"));
+            if service == "lark" {
+                match get("ACCOUNT") {
+                    None | Some("default") => param("draft", Some("lark")),
+                    Some(id) => {
+                        ensure!(
+                            id == "lark" || id.starts_with("lark-"),
+                            "Expected a Lark account"
+                        );
+                        param("account", Some(id));
+                    }
+                }
+            } else {
+                ensure!(
+                    service != "feishu"
+                        || !get("ACCOUNT")
+                            .is_some_and(|id| id == "lark" || id.starts_with("lark-")),
+                    "Expected a Feishu account"
+                );
+                param("account", get("ACCOUNT"));
+            }
         }
         "connector install" => body = get("EXTRA").map(data).transpose()?,
         "provider list" => param("agent", get("agent")),

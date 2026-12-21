@@ -134,3 +134,21 @@ fn v3_upgrade_preserves_existing_topics() -> Result<()> {
     );
     Ok(())
 }
+
+#[test]
+fn lark_group_links_open_in_lark() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let db = Db::open(&dir.path().join("db"), dir.path())?;
+    let input: NewTopic = serde_json::from_value(
+        json!({"project_id":"inspiration","title":"Lark","source":{"platform":"feishu","account":"lark","target":"oc_team","external_id":"om_msg","excerpt":"Feedback"}}),
+    )?;
+    let topic = db.topics().draft(&input)?;
+    let c = db.0.lock().unwrap();
+    let item = &list(&c, &topic.id, 0, None)?["items"][0];
+    assert_eq!(item["platform"], "lark");
+    assert_eq!(
+        item["fallback_url"],
+        "https://applink.larksuite.com/client/chat/open?openChatId=oc_team"
+    );
+    Ok(())
+}

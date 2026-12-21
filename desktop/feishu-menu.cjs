@@ -24,18 +24,28 @@ function installFeishuMenu() {
   }
   async function manage(win) {
     try{
-      const [snap,{bindings},spaces]=await Promise.all([api('/v1/snapshot'),api('/v1/connectors/feishu/bindings'),api('/v1/spaces')]);
+      const [snap,{bindings},spaces,{feishu}]=await Promise.all([api('/v1/snapshot'),api('/v1/connectors/feishu/bindings'),api('/v1/spaces'),api('/v1/connection-catalog')]);
       const items=[...spaces.map(s=>({...s,kind:'base'})),...snap.projects.map(p=>({...p,kind:'chat',name:spaces.find(s=>s.id===p.space_id)?.name+' / '+p.name}))].map(p=>({label:p.name,submenu:[p.kind].flatMap(kind=>{
         const binding=bindings.find(b=>b.kind===kind&&(kind==='base'?b.space_id:b.project_id)===p.id);
         const label=kind==='chat'?uiText('projectGroup'):uiText('feishuBase');
-        const run=fn=>async()=>{try{await fn()}catch(e){dialog.showErrorBox(uiText('nativeFeishu'),e.message)}};
+        const run=fn=>async()=>{try{await fn()}catch(e){dialog.showErrorBox(uiText('feishuAndLark'),e.message)}};
         const entries=[{label:uiText('bindFromClipboard',{target:label}),click:run(async()=>{
           const value=clipboard.readText().trim();
-          const target=kind==='chat'?value:value.match(/^https:\/\/[\w-]+\.feishu\.cn\/base\/([a-zA-Z0-9]+)(?:[?#/].*)?$/)?.[1];
+          const target=kind==='chat'?value:value.match(/^https:\/\/[\w-]+\.(?:feishu\.cn|larksuite\.com)\/base\/([a-zA-Z0-9]+)(?:[?#/].*)?$/)?.[1];
           if(!target || (kind==='chat'&&!/^oc_[a-zA-Z0-9]+$/.test(target)))
             throw Error(kind==='chat'?uiText('copyGroupId'):uiText('copyBase'));
+          const space=kind==='base'?p:spaces.find(s=>s.id===p.space_id);
+          const brand=kind==='base'?(value.includes('.larksuite.com/base/')?'lark':'feishu'):null;
+          const choices=feishu.filter(a=>(!brand||(a.brand||'feishu')===brand)&&(!space?.feishu_connections||space.feishu_connections.includes(a.id)));
+          if(!choices.length)throw Error(uiText('noConnectionEnabledInThisSpace'));
+          let account=choices[0].id;
+          if(choices.length>1){
+            const {response}=await dialog.showMessageBox(win,{message:uiText('connection'),buttons:[uiText('cancelEdit'),...choices.map(a=>(a.brand==='lark'?'Lark':uiText('feishu'))+' · '+a.name)],cancelId:0});
+            if(!response)return;
+            account=choices[response-1].id;
+          }
           const {response}=await dialog.showMessageBox(win,{message:uiText('confirmBinding',{name:p.name,target:label}),detail:target,buttons:[uiText('cancelEdit'),uiText('bindTarget')],cancelId:0});
-          if(response===1)await api('/v1/connectors/feishu/bindings','POST',{[kind==='base'?'space_id':'project_id']:p.id,kind,target});
+          if(response===1)await api('/v1/connectors/feishu/bindings','POST',{[kind==='base'?'space_id':'project_id']:p.id,kind,target,account});
         })}];
         if(binding)entries.push({label:uiText('unlinkTarget',{target:label}),click:run(()=>api('/v1/connectors/feishu/bindings/'+encodeURIComponent(p.id)+'/'+kind,'DELETE'))});
         return entries;
@@ -63,16 +73,19 @@ function installFeishuMenu() {
     if(op==='portPreview')return api(target,method,payload);
     return require('./remote-operation.cjs').remoteOperation(api,{target,method,payload,key:idempotencyKey,hostId,file:op==='sessionFile'});
   });
-  const item=new MenuItem({label:uiText('feishu'),submenu:[
-    {label:uiText('nativeFeishu')+'…',click:(_,win)=>win?.webContents.send('cala:connect-current')},
+  const connectLabel=brand=>uiText('nativeFeishu',{brand})+'…';
+  const item=new MenuItem({label:uiText('feishuAndLark'),submenu:[
+    {label:connectLabel(uiText('feishu')),click:(_,win)=>win?.webContents.send('cala:connect-current','feishu')},
+    {label:connectLabel('Lark'),click:(_,win)=>win?.webContents.send('cala:connect-current','lark')},
     {label:uiText('manageBindings'),click:(_,win)=>manage(win)}
   ]});
   menu.append(item);
   Menu.setApplicationMenu(menu);
   return ()=>{
-    item.label=uiText('feishu');
-    item.submenu.items[0].label=uiText('nativeFeishu')+'…';
-    item.submenu.items[1].label=uiText('manageBindings');
+    item.label=uiText('feishuAndLark');
+    item.submenu.items[0].label=connectLabel(uiText('feishu'));
+    item.submenu.items[1].label=connectLabel('Lark');
+    item.submenu.items[2].label=uiText('manageBindings');
   };
 }
 module.exports={installFeishuMenu};

@@ -19,7 +19,7 @@ function ScannerRow({api,hostId,channel,concurrency}:Props&Scanner){
   useEffect(()=>()=>{void save.flush()},[save]);
   return <form className="settings-row" onSubmit={e=>{e.preventDefault();void save.flush(true)}}>
     <label className="settings-identity" htmlFor={'scanner-'+channel}>
-      {channel==='feishu'?uiText('feishu'):channelNames[channel]??channel}
+      {channel==='feishu'?uiText('feishuAndLark'):channelNames[channel]??channel}
     </label>
     {status==='error'&&<span role="alert">{workspaceError(error)} <button type="submit">{uiText('retry')}</button></span>}
     {!invalid&&status==='saving'&&<LoaderCircle size={15} className="status-spin" aria-label={uiText('saving')}/>}

@@ -152,3 +152,16 @@
 .bot-linked-task[data-pending=true] b{color:var(--status-amber)}
 .bot-linked-task:hover{background:var(--bot-focus)}
 .bot-linked-task:active{opacity:.7}
+
+.bot-connection{display:grid;justify-items:center;gap:12px;width:min(100%,340px);padding:16px 16px 0;background:var(--card);border:1px solid var(--bot-line);border-radius:14px;font-size:var(--type-body)}
+.bot-connection:has(.connector-scan){width:min(100%,268px)}
+.bot-connection .connector-scan{min-height:0;padding:0}
+.bot-connection [role=status]{display:flex;gap:7px;align-items:center;color:var(--text-secondary)}
+.bot-connection [role=alert]{color:var(--text-danger)}
+.bot-connection .bot-cancel{border-top:1px solid var(--seam);width:100%;min-height:38px;color:var(--text-secondary)}
+.bot-connection .bot-cancel:hover{color:var(--text-main)}
+.bot-connection :is(form,fieldset,.settings-field){width:100%;min-width:0;display:grid;gap:12px}
+.bot-connection .settings-field{gap:4px;font-weight:500}
+.bot-connection input{min-width:0;width:100%;border:1px solid var(--seam);background:var(--pane);border-radius:9px;height:36px;padding:0 10px;font-weight:400;user-select:text}
+.bot-connection input:focus-visible{outline:2px solid var(--bot-accent);outline-offset:1px}
+.bot-connection .bot-primary{justify-content:center}

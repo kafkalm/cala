@@ -18,6 +18,7 @@ for(const name of ['FEISHU_APP_ID','FEISHU_APP_SECRET','FEISHU_TENANT_KEY','FEIS
 mkdirSync(data,{recursive:true});
 const state=openState(join(data,'feishu-'+encodeURIComponent(env.FEISHU_APP_ID)+'.sqlite'));
 const {feishu,cala:host}=clients(env,data);
+const lark=feishu.brand==='lark';
 const account=env.CALA_FEISHU_ACCOUNT || 'default';
 async function cala(path,body,method,key){
   if(path==='/v1/connectors/feishu/bindings' && !body)path+='?account='+encodeURIComponent(account);
@@ -30,7 +31,7 @@ const chat=new Chat(cala,feishu,state,env.FEISHU_APP_ID),base=new Base(feishu,ca
 chat.connection={platform:'feishu',account};
 const owner=env.FEISHU_OWNER_OPEN_ID;
 const bot=(await feishu('/bot/v3/info')).bot?.open_id;
-if(!bot)throw Error('无法获取飞书机器人 open_id');
+if(!bot)throw Error('无法获取机器人 open_id');
 const dispatcher=events(env,owner,bot,state);
 async function drain(){
   for(let i=0;i<30;i++){
@@ -54,7 +55,7 @@ async function drain(){
       state.mark(item.id,'done');
     }catch(err){
       state.mark(item.id,'uncertain');
-      console.error('Feishu input',item.id,err.message);
+      console.error(feishu.brand,'input',item.id,err.message);
       if(group)await chat.show(group,'error:'+item.id,card('请检查操作结果',err.message));
     }
   }
@@ -64,10 +65,10 @@ async function poll(){
     await drain();
     const {bindings}=await cala('/v1/connectors/feishu/bindings');
     await syncBindings(chat,base,bindings,await cala('/v1/snapshot'));
-  }catch(err){console.error('Feishu worker',err.message)}
+  }catch(err){console.error(feishu.brand,'worker',err.message)}
   setTimeout(poll,2500);
 }
 const report=env.CALA_FEISHU_MANAGED==='1'?(await import('./setup-state.js')).progress:()=>{};
-const ws=new Lark.WSClient({onReady:()=>report(data,{phase:'connected'}),onReconnecting:()=>report(data,{phase:'connecting'}),onReconnected:()=>report(data,{phase:'connected'}),onError:()=>{report(data,{phase:'error',message:'飞书长连接失败，请重试'});if(env.CALA_FEISHU_MANAGED==='1')process.exit(1)},appId:env.FEISHU_APP_ID,appSecret:env.FEISHU_APP_SECRET,domain:Lark.Domain.Feishu});
+const ws=new Lark.WSClient({onReady:()=>report(data,{phase:'connected'}),onReconnecting:()=>report(data,{phase:'connecting'}),onReconnected:()=>report(data,{phase:'connected'}),onError:()=>{report(data,{phase:'error',message:'长连接失败，请重试'});if(env.CALA_FEISHU_MANAGED==='1')process.exit(1)},appId:env.FEISHU_APP_ID,appSecret:env.FEISHU_APP_SECRET,domain:lark?Lark.Domain.Lark:Lark.Domain.Feishu});
 await ws.start({eventDispatcher:dispatcher});
 poll();

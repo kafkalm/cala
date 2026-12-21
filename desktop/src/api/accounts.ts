@@ -1,5 +1,9 @@
+import {uiText} from '../i18n';
 import {workspaceApi} from './workspace';
-export type Account={id:string;name:string;ready?:boolean;status?:{running:boolean}};
+export type Account={brand?:'feishu'|'lark';id:string;name:string;ready?:boolean;status?:{running:boolean}};
+export function accountName(row:Pick<Account,'name'|'brand'>){
+  return row.brand?(row.brand==='lark'?'Lark':uiText('feishu'))+' · '+row.name:row.name;
+}
 export function accountApi<T>(op:string,args?:unknown):Promise<T>{
   return workspaceApi<T>(op,args);
 }

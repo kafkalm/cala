@@ -13,25 +13,42 @@ fn label(platform: &str, fallback: &str, url: Option<&str>) -> String {
             }
         }
     }
+    if platform == "lark" && fallback.starts_with("oc_") {
+        return "Lark 群聊".into();
+    }
     if platform == "feishu" && fallback.starts_with("oc_") {
         return "飞书群聊".into();
     }
     fallback.into()
 }
 fn item(r: &rusqlite::Row<'_>) -> rusqlite::Result<Value> {
-    let platform: String = r.get(2)?;
+    let key: String = r.get(0)?;
+    let mut platform: String = r.get(2)?;
+    // Both the connector and Radar store [platform, account, chat, message].
+    if platform == "feishu" && key.starts_with('[') {
+        if let Ok(parts) = serde_json::from_str::<Vec<String>>(&key) {
+            if let Some(account) = parts.get(1) {
+                platform = crate::connectors::feishu::brand(account).into();
+            }
+        }
+    }
     let name: String = r.get(3)?;
     let url: Option<String> = r.get(4)?;
     let item_id: String = r.get(1)?;
-    let fallback = if platform == "feishu" && name.starts_with("oc_") {
-        let mut u = url::Url::parse("https://applink.feishu.cn/client/chat/open").unwrap();
+    let fallback = if matches!(platform.as_str(), "feishu" | "lark") && name.starts_with("oc_") {
+        let mut u = url::Url::parse(if platform == "lark" {
+            "https://applink.larksuite.com/client/chat/open"
+        } else {
+            "https://applink.feishu.cn/client/chat/open"
+        })
+        .unwrap();
         u.query_pairs_mut().append_pair("openChatId", &name);
         Some(u.to_string())
     } else {
         None
     };
     Ok(
-        json!({"id":r.get::<_,String>(0)?,"item_id":item_id,"platform":platform,"label":label(&platform,&name,url.as_deref()),"open_url":url.filter(|u|matches!(url::Url::parse(u).ok().map(|u|u.scheme().to_owned()).as_deref(),Some("https"|"http"))),"fallback_url":fallback,"added_at":r.get::<_,i64>(5)?,"evidence_count":r.get::<_,i64>(6)?,"manual_id":if r.get::<_,bool>(7)? { item_id.strip_prefix("link:") } else { None }}),
+        json!({"id":key,"item_id":item_id,"platform":platform,"label":label(&platform,&name,url.as_deref()),"open_url":url.filter(|u|matches!(url::Url::parse(u).ok().map(|u|u.scheme().to_owned()).as_deref(),Some("https"|"http"))),"fallback_url":fallback,"added_at":r.get::<_,i64>(5)?,"evidence_count":r.get::<_,i64>(6)?,"manual_id":if r.get::<_,bool>(7)? { item_id.strip_prefix("link:") } else { None }}),
     )
 }
 const SELECT: &str = "SELECT g.target_key,i.item_id,i.platform,i.label,i.url,i.added_at,g.evidence_count,i.removable FROM topic_source_groups g JOIN topic_source_items i ON i.topic_id=g.topic_id AND i.item_id=substr(g.position,21)";
@@ -137,7 +154,9 @@ pub fn add(c: &Connection, topic: &str, input: &str, title: Option<&str>) -> Res
     let host = u.host_str().unwrap().to_owned();
     let platform = if host == "github.com" {
         "github"
-    } else if host == "applink.feishu.cn" || host == "applink.larksuite.com" {
+    } else if host == "applink.larksuite.com" {
+        "lark"
+    } else if host == "applink.feishu.cn" {
         "feishu"
     } else if host.ends_with(".slack.com") {
         "slack"
@@ -160,6 +179,7 @@ pub fn add(c: &Connection, topic: &str, input: &str, title: Option<&str>) -> Res
     let key = format!("url:{u}");
     let fallback = match platform {
         "feishu" => "飞书消息",
+        "lark" => "Lark 消息",
         "slack" => "Slack 消息",
         _ => &host,
     };

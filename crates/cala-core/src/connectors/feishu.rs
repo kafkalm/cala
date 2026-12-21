@@ -3,6 +3,25 @@ use anyhow::{ensure, Result};
 use rusqlite::params;
 use serde::{Deserialize, Serialize};
 
+// Keep existing IDs and bindings intact. Lark has a separate first slot
+// and namespaced UUIDs so a draft already identifies its authorization host.
+pub(crate) fn brand(account: &str) -> &'static str {
+    if account == "lark" || account.starts_with("lark-") {
+        "lark"
+    } else {
+        "feishu"
+    }
+}
+pub(crate) fn draft_account(id: &str) -> Result<String> {
+    if matches!(id, "default" | "lark") {
+        return Ok(id.to_owned());
+    }
+    if let Some(uuid) = id.strip_prefix("lark-") {
+        return Ok(format!("lark-{}", uuid::Uuid::parse_str(uuid)?));
+    }
+    Ok(uuid::Uuid::parse_str(id)?.to_string())
+}
+
 #[derive(Serialize, Deserialize)]
 pub(crate) struct Binding {
     #[serde(default)]
@@ -140,6 +159,12 @@ impl Worker {
         }
         let data = Self::directory(root, account);
         std::fs::create_dir_all(&data)?;
+        if brand(account) == "lark" {
+            ensure!(
+                crate::extensions::supports_lark(root),
+                "Update the connector for Lark"
+            );
+        }
         let external = std::env::var_os("CALA_FEISHU_WORKER")
             .filter(|_| crate::extensions::external(root, account));
         let mut command = if let Some(script) = &external {
@@ -162,6 +187,7 @@ impl Worker {
         command
             .env("CALA_DATA_DIR", &data)
             .env("CALA_FEISHU_ACCOUNT", account)
+            .env("FEISHU_BRAND", brand(account))
             .env("CALA_FEISHU_DRAFT", if draft { "1" } else { "0" })
             .env("CALA_FEISHU_RADAR", if history { "1" } else { "0" })
             .env("CALA_URL", self.url.get().unwrap())
@@ -240,7 +266,7 @@ impl Worker {
         state["enabled"] = json!(true);
         if !child.running()? && state["phase"] != "error" {
             return Ok(
-                json!({"phase":"error","enabled":true,"message":"飞书连接器已退出，请重试或查看 Host 日志"}),
+                json!({"phase":"error","enabled":true,"message":"连接器已退出，请重试或查看 Host 日志"}),
             );
         }
         Ok(state)

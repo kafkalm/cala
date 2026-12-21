@@ -8,7 +8,7 @@ import React,{useEffect,useId,useRef,useState} from 'react';
 import {Tabs} from '@base-ui/react/tabs';
 import {Switch} from '@base-ui/react/switch';
 import {Laptop,LoaderCircle,ChevronRight,RefreshCw} from 'lucide-react';
-import {accountApi,connections,type Account} from '../../api/accounts';
+import {accountApi,accountName,connections,type Account} from '../../api/accounts';
 import {ConnectionIcon} from '../settings/ConnectionIcon';
 import type {Appearance} from '../../useAppearance';
 import {SubmitButton} from '../../ui/SubmitButton';
@@ -168,10 +168,10 @@ export function ProjectSettings({back,project,api,appearance,hostId='',deviceNam
     <section className="project-settings-section" aria-label={uiText('notifications')}>
       {destinations&&platforms.map(platform=>{
         const allowed=platform==='feishu'?allowedFeishuIds:allowedSlackIds;
-        const accountItems=accounts[platform].filter(a=>!allowed||allowed.includes(a.id)).map(a=>({value:a.id,label:a.name}));
+        const accountItems=accounts[platform].filter(a=>!allowed||allowed.includes(a.id)).map(a=>({value:a.id,label:accountName(a)}));
         const value=destinations[platform];
         return <div className="project-settings-glass project-message-fields" key={platform}>
-          <div className="project-message-brand"><ConnectionIcon kind={platform}/><span>{platform==='feishu'?uiText('feishu'):'Slack'}</span></div>
+          <div className="project-message-brand"><ConnectionIcon kind={platform}/><span>{platform==='feishu'?uiText('feishuAndLark'):'Slack'}</span></div>
           <ChoicePicker label={uiText('connection')} value={value.account} items={[{value:'',label:uiText('notConnected')},...accountItems]} onChange={account=>{setDestinations({...destinations,[platform]:{account,target:''}});edit()}} disabled={saving}/>
           {value.account&&<><label className="project-chat-field" htmlFor={id+'-'+platform}>{platform==='feishu'?uiText('chatID'):uiText('channelID')}</label><input id={id+'-'+platform} name={platform+'Target'} placeholder={platform==='feishu'?'oc_…':'C…'} value={value.target} required maxLength={128} disabled={saving} onChange={e=>{setDestinations({...destinations,[platform]:{...value,target:e.target.value}});edit()}} autoCapitalize="none" autoCorrect="off" spellCheck={false}/></>}
           {accountItems.length===0&&<span className="project-settings-loading">{uiText('noConnectionEnabledInThisSpace')}</span>}

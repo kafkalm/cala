@@ -1,32 +1,33 @@
+import {accountName} from '../../api/accounts';
 import React,{useCallback,useEffect,useState} from 'react';
 import {Plus,RefreshCw} from 'lucide-react';
 import {uiText} from '../../i18n';
 import {canManageDevices} from '../../api/host';
 import {workspaceError} from '../../api/workspace';
 import {ConnectDialog} from './ConnectDialog';
-import {ConnectorInstall,type Service,useConnectorInstallations} from './ConnectorInstall';
+import {ConnectorInstall,type Service,type Provider,providerName,useConnectorInstallations} from './ConnectorInstall';
 import {useDevicePicker} from './DevicePicker';
 import type {WorkspaceApi} from '../../api/workspace';
 
-type Connection={id:string;name:string;status?:{running?:boolean;ready?:boolean;enabled?:boolean};phase?:string;enabled?:boolean};
+type Connection={brand?:'feishu'|'lark';id:string;name:string;status?:{running?:boolean;ready?:boolean;enabled?:boolean};phase?:string;enabled?:boolean};
 type Catalog=Record<Service,Connection[]>;
-type Props={readOnly?:boolean;api:WorkspaceApi;delegateConnection:(id:string)=>Promise<void>};
+type Props={readOnly?:boolean;api:WorkspaceApi};
 
-export function ConnectionsPage({api,delegateConnection,readOnly}:Props){
+export function ConnectionsPage({api,readOnly}:Props){
   const [hostId,setHostId]=useState('');
   const {online,peerError,picker}=useDevicePicker(api,hostId,setHostId);
   const scoped=useCallback<WorkspaceApi>((op,args)=>api(op,{...args as object,hostId}),[api,hostId]);
   return <div className="settings-page-content connections-page agent-models-page">
-    {online?<DeviceConnections key={hostId} api={scoped} {...{hostId,picker,delegateConnection,readOnly}}/>:
+    {online?<DeviceConnections key={hostId} api={scoped} {...{hostId,picker,readOnly}}/>:
       <><header className="settings-page-heading"><h1>{uiText('connections')}</h1>{picker}</header>
         <div className="settings-empty" role="status">{uiText('deviceOffline')}</div></>}
     {peerError&&<p className="settings-error" role="alert">{peerError}</p>}
   </div>;
 }
 
-function DeviceConnections({api,hostId,picker,delegateConnection,readOnly}:Props&{hostId:string;picker:React.ReactNode}){
+function DeviceConnections({api,hostId,picker,readOnly}:Props&{hostId:string;picker:React.ReactNode}){
   const [catalog,setCatalog]=useState<Catalog>();
-  const [dialog,setDialog]=useState<{initial:Service;account?:string}>();
+  const [dialog,setDialog]=useState<{initial:Provider;account?:string}>();
   const [busy,setBusy]=useState(false),[loading,setLoading]=useState(true),[error,setError]=useState('');
   const [revision,setRevision]=useState(0);
   const [rowError,setRowError]=useState<{key:string;message:string}>();
@@ -34,8 +35,8 @@ function DeviceConnections({api,hostId,picker,delegateConnection,readOnly}:Props
   const {extensions,operations,recheck}=connectors;
   useEffect(()=>{
     if(hostId)return;
-    window.addEventListener('cala-feishu-menu-closed',recheck);
-    return ()=>window.removeEventListener('cala-feishu-menu-closed',recheck);
+    window.addEventListener('cala-connectors-changed',recheck);
+    return ()=>window.removeEventListener('cala-connectors-changed',recheck);
   },[hostId,recheck]);
   useEffect(()=>{setRowError(undefined)},[extensions]);
   const canConfigureSlack=canManageDevices();
@@ -75,8 +76,8 @@ function DeviceConnections({api,hostId,picker,delegateConnection,readOnly}:Props
           disabled={loading||busy} onClick={recheck}><RefreshCw size={16} className={loading?'status-spin':''}/></button>
       </div>
     </header>
-    {!readOnly&&dialog&&<ConnectDialog first={!catalog?.feishu.some(row=>row.id==='default')} {...{api,connectors,close}}
-      delegateConnection={hostId?undefined:delegateConnection} connectSlack={canConfigureSlack?connectSlack:undefined} {...dialog}/>}
+    {!readOnly&&dialog&&<ConnectDialog accounts={catalog?.feishu} {...{api,connectors,close}}
+      connectSlack={canConfigureSlack?connectSlack:undefined} {...dialog}/>}
     {(['feishu','slack'] as const).map(service=>{
       const feishu=service==='feishu',rows=catalog?.[service]??[];
       const usable=!readOnly&&extensions?.[service].ready&&(feishu||canConfigureSlack);
@@ -94,20 +95,21 @@ function DeviceConnections({api,hostId,picker,delegateConnection,readOnly}:Props
           const toggle=()=>void perform(service,row.id,feishu?'stopFeishu':enabled?'stopSlack':'startSlack');
           return <div className="settings-row" key={row.id}>
             <div className="settings-identity">
-              <strong>{row.name}</strong>
+              <strong>{accountName(row)}</strong>
               <span className="settings-status" data-state={connected?'connected':'idle'}>{uiText(status)}</span>
             </div>
             {usable&&<div className="settings-row-actions">
               {enabled&&<button className="connector-toggle" type="button" disabled={disabled} onClick={toggle}>{uiText('disconnect')}</button>}
               {(!enabled||row.phase==='scan')&&<button className="connector-toggle" type="button" disabled={disabled}
-                onClick={feishu?()=>setDialog({initial:service,account:row.id}):toggle}>{uiText('connect')}</button>}
+                onClick={feishu?()=>setDialog({initial:row.brand??'feishu',account:row.id}):toggle}>{uiText('connect')}</button>}
             </div>}
             {rowError?.key===service+'/'+row.id&&<span role="alert" className="settings-error">{rowError.message}</span>}
           </div>;
         })}
-        {usable&&catalog&&<button type="button" className="settings-empty-action" disabled={disabled} onClick={()=>setDialog({initial:service})}>
-          <Plus size={16}/>{uiText('connect')} {feishu?uiText('feishu'):'Slack'}
-        </button>}
+        {usable&&catalog&&(feishu&&!extensions.feishu.external?(['feishu','lark'] as const):[service]).map(initial=>
+          <button key={initial} type="button" className="settings-empty-action" disabled={disabled} onClick={()=>setDialog({initial})}>
+            <Plus size={16}/>{uiText('connect')} {providerName(initial)}
+          </button>)}
       </section>;
     })}
     {error&&<p className="settings-error" role="alert">{error}</p>}

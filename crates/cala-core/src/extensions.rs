@@ -47,6 +47,18 @@ pub fn external(root: &Path, account: &str) -> bool {
         && !root.join("feishu-account.json").exists()
 }
 
+pub fn supports_lark(root: &Path) -> bool {
+    use std::io::BufRead;
+    let Ok(file) = fs::File::open(directory(root).join("feishu-worker.mjs")) else {
+        return false;
+    };
+    std::io::BufReader::new(file)
+        .lines()
+        .take(3)
+        .map_while(Result::ok)
+        .any(|line| line == "// Supports Lark")
+}
+
 pub fn command(root: &Path, service: &str) -> Result<Command> {
     let script = directory(root).join(format!("{service}-worker.mjs"));
     ensure!(script.is_file(), "Install the {service} connector in Setup");

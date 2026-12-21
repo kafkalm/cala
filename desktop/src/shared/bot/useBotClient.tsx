@@ -1,7 +1,7 @@
 import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
 import { workspaceApi as api, workspaceError } from '../../api/workspace';
-import { dockIcon, supportsTerminal } from '../../api/host';
+import { canManageDevices, dockIcon, supportsTerminal } from '../../api/host';
 import { scopedKey } from '../../api/offline';
 import { newId } from '../../ui/newId';
 import { languageOptions } from '../../ui/LanguageMap';
@@ -9,8 +9,7 @@ import type { Appearance } from '../../useAppearance';
 import { chatFontSizes } from '../../useTheme';
 import { presets, type TerminalTheme } from '../session/terminalThemes';
 import { useSendMode } from '../session/SessionMessaging';
-import { ConnectDialog } from '../settings/ConnectDialog';
-import { useConnectorInstallations } from '../settings/ConnectorInstall';
+import type { Provider } from '../settings/ConnectorInstall';
 import type { BotTarget } from './Surface';
 
 const views = [
@@ -38,12 +37,13 @@ type Effect =
   | { action: 'set'; key: string; value: Choice }
   | { action: 'navigate'; view: View; project?: string }
   | { action: 'reveal'; project: string; topic?: string; task?: string; request?: string }
-  | { action: 'connect'; service: 'feishu'; account?: string; draft?: string };
-type Command = { origin?: string; order?: number; id: string; space?: string; effect: Effect };
+  | { action: 'connect'; service: Provider; account?: string; draft?: string };
+type Command = { hostId?: string; origin?: string; order?: number; id: string; space?: string; effect: Effect };
 type Receipt =
   { status: 'applied'; actual: unknown } | { status: 'failed'; error: string } | { status: 'cancelled' };
-type Connection = {
+export type Connection = {
   id: string;
+  hostId?: string;
   effect: Extract<Effect, { action: 'connect' }>;
   finish: (result: Receipt) => void;
 };
@@ -62,31 +62,7 @@ type Workspace = {
   reveal: (target: BotTarget) => boolean;
   hasProject: (id: string) => boolean;
   refresh: () => Promise<void>;
-  delegate: (service: string) => Promise<void>;
 };
-
-function ConnectionDialog({ request, delegate }: { request: Connection; delegate: Workspace['delegate'] }) {
-  const connectors = useConnectorInstallations(api);
-  const { account, draft } = request.effect;
-  const close = () => request.finish({ status: 'cancelled' });
-  return (
-    <ConnectDialog
-      api={api}
-      connectors={connectors}
-      initial="feishu"
-      account={account || undefined}
-      first={false}
-      draftId={draft}
-      close={close}
-      connected={() => request.finish({ status: 'applied', actual: 'connected' })}
-      delegateConnection={delegate}
-      connectSlack={async (id) => {
-        await api('startSlack', { id });
-        close();
-      }}
-    />
-  );
-}
 
 // A tab owns its effects even when a panel closes or navigation replaces the Board.
 const windowKey = 'cala.bot.window';
@@ -127,7 +103,7 @@ async function microphones() {
 export function useBotClient(workspace: Workspace, extraSettings?:Record<string,Setting>) {
   const { appearance: a } = workspace;
   const [sendMode, setSendMode] = useSendMode();
-  const [connection, setConnection] = useState<Connection>();
+  const [connections, setConnections] = useState<Connection[]>([]);
   const [revision, wake] = React.useReducer((n) => n + 1, 0);
   const settings: Record<string, Setting> = {
     ...extraSettings,
@@ -186,7 +162,7 @@ export function useBotClient(workspace: Workspace, extraSettings?:Record<string,
       settings: catalog,
       reveal: true,
       agent_selection: true,
-      connections: ['feishu'],
+      connections: canManageDevices() ? ['feishu', 'lark', 'slack'] : ['feishu', 'lark'],
     };
   }
 
@@ -235,20 +211,19 @@ export function useBotClient(workspace: Workspace, extraSettings?:Record<string,
     });
   }
 
-  async function execute(effect: Effect, from?: string, id = ''): Promise<Receipt> {
+  async function execute(effect: Effect, from?: string, id = '', hostId?: string): Promise<Receipt> {
     const { workspace: w, settings } = current.current;
     if (effect.action === 'connect') {
-      if (effect.service !== 'feishu') throw Error('Unsupported connection');
-      return new Promise((resolve) =>
-        setConnection({
-          id,
-          effect,
-          finish: (result) => {
-            setConnection(undefined);
-            resolve(result);
+      return new Promise((resolve) => {
+        const request: Connection = {
+          id, effect, hostId,
+          finish(receipt) {
+            setConnections((items) => items.filter((c) => c.id !== id));
+            resolve(receipt);
           },
-        }),
-      );
+        };
+        setConnections((pending) => [...pending, request]);
+      });
     }
     if (effect.action === 'reveal') return reveal(effect);
     if (effect.action === 'navigate') {
@@ -309,13 +284,14 @@ export function useBotClient(workspace: Workspace, extraSettings?:Record<string,
         });
         if (!active || document.hidden) return;
         const w = current.current.workspace;
-        // Serialize operations that compete for one window. An authorization
-        // dialog or a delayed navigation cannot hold up unrelated settings.
+        // Inline connections belong to their own messages and never move the window.
         const occupied = new Set<string>();
         for (const next of page.items) {
           const effect = next.effect;
-          const moving = ['navigate', 'reveal', 'connect'].includes(effect.action);
-          const slot = moving ? 'window' : effect.action === 'set' ? effect.key : effect.action;
+          const moving = ['navigate', 'reveal'].includes(effect.action);
+          const slot = effect.action === 'connect' ? next.id
+            : effect.action === 'set' ? effect.key
+            : moving ? 'window' : effect.action;
           if (occupied.has(slot)) continue;
           occupied.add(slot);
           let action = applying.current.get(next.id);
@@ -336,8 +312,8 @@ export function useBotClient(workspace: Workspace, extraSettings?:Record<string,
               if (w.switchSpace(next.space)) return;
               pending = Promise.resolve({ status: 'failed', error: 'Destination unavailable' });
             } else {
-              if (next.order) latest.set(slot, next.order);
-              pending = execute(effect, next.origin, next.id).catch((e) => ({
+              if (next.order && effect.action !== 'connect') latest.set(slot, next.order);
+              pending = execute(effect, next.origin, next.id, next.hostId).catch((e) => ({
                 status: 'failed',
                 error: workspaceError(e),
               }));
@@ -353,17 +329,21 @@ export function useBotClient(workspace: Workspace, extraSettings?:Record<string,
             await api('botClientResult', { id: next.id, client_id: clientId, ...action.receipt });
             if (!active) return;
             applying.current.delete(next.id);
+            if (effect.action === 'connect') {
+              window.dispatchEvent(new Event('cala-connectors-changed'));
+            }
           }
         }
         for (const id of applying.current.keys()) {
           if (!page.items.some((item) => item.id === id)) {
             applying.current.delete(id);
-            setConnection((c) => (c?.id === id ? undefined : c));
+            setConnections((items) => items.filter((c) => c.id !== id));
           }
         }
-        if (active && (page.active || page.items.length))
-          timer = setTimeout(check, page.items.length ? 60 : 100);
-        else if (active && revision) void current.current.workspace.refresh();
+        if (active && (page.active || page.items.length)) {
+          const awaitingInput = page.items.length && page.items.every((item) => item.effect.action === 'connect');
+          timer = setTimeout(check, awaitingInput ? 500 : page.items.length ? 60 : 100);
+        } else if (active && revision) void current.current.workspace.refresh();
       } catch {
         if (active) timer = setTimeout(check, 3000);
       } finally {
@@ -386,7 +366,7 @@ export function useBotClient(workspace: Workspace, extraSettings?:Record<string,
       if (!destination) throw Error('Unknown view');
       await execute({ action: 'navigate', view: destination, project }, origin);
     },
-    dialog: connection ? <ConnectionDialog request={connection} delegate={workspace.delegate} /> : null,
+    connections,
   };
 }
 export type BotClient = ReturnType<typeof useBotClient>;

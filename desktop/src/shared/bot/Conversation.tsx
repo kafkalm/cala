@@ -20,6 +20,7 @@ import { workspaceApi as api } from '../../api/workspace';
 import { BotSurface, decision, type Entry } from './Surface';
 import { type Controls, type Delivery, type Job, stamp, target, title } from './model';
 import { BotMarkdown } from './BotMarkdown';
+import { BotConnection } from './BotConnection';
 import { Puffin } from './Puffin';
 import { Jobs, JobStep, StateIcon } from './Jobs';
 import { FileCard } from './Deliveries';
@@ -48,6 +49,9 @@ function ClientReceipt({
   controls: Controls;
 }) {
   const status = e.answer && 'status' in e.answer ? e.answer.status : undefined;
+  const service = e.data?.action === 'connect' && e.data.service;
+  const connection = e.pending && service && client.connections.find((request) => request.id === e.id);
+  if (connection) return <BotConnection request={connection} />;
   const canOpen = e.data?.action === 'reveal' && e.project;
   const view = e.data?.action === 'navigate' ? e.data.view : undefined;
   const value = e.data?.value;
@@ -55,7 +59,9 @@ function ClientReceipt({
     e.data?.key === 'theme' && (value === 'dark' || value === 'light' || value === 'system')
       ? t('theme') + ' · ' + t(value === 'system' ? 'followSystem' : value)
       : null;
+  const connector = service === 'feishu' ? t('feishu') : service === 'lark' ? 'Lark' : service === 'slack' ? 'Slack' : '';
   const name =
+    (connector && (status === 'applied' ? connector + ' · ' + t('connected') : connector)) ||
     theme ||
     (canOpen
       ? [e.projectName, e.topicTitle].filter(Boolean).join(' · ')
@@ -76,6 +82,7 @@ function ClientReceipt({
               : t('botFailed')}
         </small>
       )}
+      {service && e.answer && 'error' in e.answer && e.answer.error && <small>{e.answer.error}</small>}
       {canOpen && !e.pending && (
         <button className="bot-link" onClick={() => nav.reveal({ ...target(e), requestId: e.data?.request })}>
           {e.task ? t('openSession') : t('botOpen')}

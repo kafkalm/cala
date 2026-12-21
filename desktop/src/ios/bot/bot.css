@@ -546,3 +546,6 @@
 }
 
 .ios-app .bot-linked-task{min-height:44px;border-radius:22px}
+
+.ios-bot .bot-connection{background:var(--bot-group);font-size:16px}
+.ios-bot .bot-connection :is(button,input){min-height:44px;font-size:16px}

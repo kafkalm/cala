@@ -83,6 +83,7 @@ function qualify(row: Args, src: Node, home: string) {
     task.name =
       executor === home ? current?.name : current?.targets.find((t) => t.host_id === executor)?.name;
   }
+  if (row.effect?.action === 'connect') row.hostId = host;
   if (row.effect?.action === 'reveal' || row.effect?.action === 'navigate') {
     for (const k of ['project', 'topic', 'task']) if (row.effect[k]) row.effect[k] = key(row.effect[k]);
   }

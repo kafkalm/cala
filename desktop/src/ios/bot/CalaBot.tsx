@@ -1,3 +1,4 @@
+import { useEffect } from 'react';
 import { Drawer } from '@base-ui/react/drawer';
 import { ChevronLeft, Layers, Search, Settings, X } from 'lucide-react';
 import { uiText as t } from '../../i18n';
@@ -105,6 +106,11 @@ export function CalaBot({ open, change, container, ...props }: BotProps & Displa
     { ...props, mode: open ? 'full' : undefined },
     { layout: 'overlay', close: () => change(false) },
   );
+  const pending = props.client.connections.length;
+  useEffect(() => {
+    // Make room for the full code without interrupting a new message.
+    if (open && pending && !bot.input.current?.value) bot.input.current?.blur();
+  }, [open, pending, bot.input]);
   return (
     <section
       ref={bot.sheet}

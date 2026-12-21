@@ -169,3 +169,60 @@ test('shared request cards answer multiple questions without provider JSON',asyn
   assert.doesNotMatch(JSON.stringify(approval(r)),/Channels/);
   assert.throws(()=>answerText(r,'secret'),/私密/);
 });
+
+test('Lark grant and additional permissions stay on Lark after restart',async()=>{
+  const {configure}=await import('./onboarding.js');
+  const {readFile}=await import('node:fs/promises');
+  const dir=await mkdtemp(join(tmpdir(),'cala-lark-'));
+  let manifest;
+  const register=async opts=>{
+    assert.equal(opts.domain,'accounts.larksuite.com');
+    manifest=opts.addons;
+    opts.onStatusChange({status:'domain_switched'});
+    return {client_id:'cli_lark',client_secret:'test',user_info:{open_id:'ou_owner',tenant_brand:'lark'}};
+  };
+  const apiFor=env=>{
+    assert.equal(env.FEISHU_BRAND,'lark');
+    return async path=>{
+      if(path==='/application/v6/scopes')return {scopes:Object.entries(manifest.scopes).flatMap(([scope_type,items])=>items.map(scope_name=>({scope_name,scope_type,grant_status:1})))};
+      if(path.includes('/applications/'))return {app:{online_version_id:'v1',event:{subscription_type:'websocket',subscribed_events:manifest.events.items.tenant},callback:{callback_type:'websocket',subscribed_callbacks:manifest.callbacks.items}}};
+      if(path.includes('/tenant/query'))return {tenant:{tenant_key:'lark-tenant'}};
+      assert.fail(path);
+    };
+  };
+  try{
+    await assert.rejects(configure(dir,{FEISHU_BRAND:'lark'},async()=>({user_info:{tenant_brand:'feishu'}}),apiFor),/Lark/);
+    await assert.rejects(readFile(join(dir,'feishu-account.json')),{code:'ENOENT'});
+    await assert.rejects(configure(dir,{},async opts=>{
+      opts.onStatusChange({status:'domain_switched'});
+      return {user_info:{open_id:'ou_owner'}};
+    },apiFor),/飞书/);
+    const account=await configure(dir,{FEISHU_BRAND:'lark'},register,apiFor);
+    assert.equal(account.FEISHU_TENANT_KEY,'lark-tenant');
+    assert.deepEqual(await configure(dir,{},assert.fail,apiFor),account);
+    const upgraded=await configure(dir,{CALA_FEISHU_RADAR:'1'},async opts=>{
+      assert.equal(opts.appId,'cli_lark');
+      return register(opts);
+    },apiFor);
+    assert.equal(upgraded.radar_history_granted,true);
+  }finally{await rm(dir,{recursive:true,force:true})}
+});
+
+test('Feishu and Lark route tokens, messages, attachments and Base URLs independently',async t=>{
+  const requests=[];
+  t.mock.method(globalThis,'fetch',async url=>{
+    requests.push(url);
+    if(url.includes('/resources/'))return new Response('file');
+    return Response.json({tenant_access_token:'test',expire:3600,data:{}});
+  });
+  for(const [brand,domain,other] of [['lark','larksuite.com','feishu.cn'],['feishu','feishu.cn','larksuite.com']]){
+    const {feishu}=clients({CALA_TOKEN:'fixture',FEISHU_BRAND:brand});
+    await feishu('/im/v1/messages',{});
+    await feishu.resource({message:'msg',key:'file',type:'file'});
+    const base='https://open.'+domain+'/open-apis';
+    assert.deepEqual(requests.splice(0),[base+'/auth/v3/tenant_access_token/internal',base+'/im/v1/messages',base+'/im/v1/messages/msg/resources/file?type=file']);
+    const chat=new Chat(async (_path,body)=>assert.equal(body.target,'Abc123'),feishu,openState(':memory:'));
+    await chat.attachBase('https://team.'+domain+'/base/Abc123?table=team','personal');
+    await assert.rejects(chat.attachBase('https://team.'+other+'/base/Abc123','personal'),/Base/);
+  }
+});

@@ -344,12 +344,13 @@ async function settingsJourney(p,mobile,project,api,electron,dir){
  await api('/v1/connectors/slack/install',{});
  await nav.getByRole('button',{name:'连接',exact:true}).click();
  await p.locator('.settings-empty-action').nth(1).waitFor();
- assert.deepEqual((await p.locator('.settings-empty-action').allInnerTexts()).map(s=>s.trim()),['连接 飞书','连接 Slack']);
+ assert.deepEqual((await p.locator('.settings-empty-action').allInnerTexts()).map(s=>s.trim()),['连接 飞书','连接 Lark','连接 Slack']);
  assert.equal(await button('添加连接').count(),0);
  await interrupt(p,electron,false,'/v1/connectors/feishu/setup?draft=','','POST');
  await button('连接 飞书').click();
  const dialog=p.locator('.connector-dialog');
  await dialog.getByRole('alert').waitFor();
+ assert.equal(await dialog.locator('footer button').count(),1);
  assert.equal(await dialog.locator('input[name=name]').count(),0);
  await dialog.locator('.agent-picker-trigger').click();
  await p.getByRole('menuitemradio',{name:'Slack'}).click();
@@ -375,7 +376,7 @@ async function settingsJourney(p,mobile,project,api,electron,dir){
  await button('取消').click();
  await interrupt(p,electron,false,'/v1/connectors/feishu/setup','','POST');
  await electron.evaluate(({Menu,BrowserWindow})=>{
-   const item=Menu.getApplicationMenu().items.find(item=>item.label==='飞书').submenu.items.find(item=>item.label==='连接飞书…');
+   const item=Menu.getApplicationMenu().items.find(item=>item.label==='飞书 / Lark').submenu.items.find(item=>item.label==='连接飞书…');
    item.click(undefined,BrowserWindow.getAllWindows()[0]);
  });
  await dialog.getByRole('heading',{name:'连接飞书'}).waitFor();
@@ -384,7 +385,7 @@ async function settingsJourney(p,mobile,project,api,electron,dir){
  await dialog.waitFor({state:'detached'});
  await connection.getByRole('button',{name:'连接',exact:true}).waitFor();
  const service=p.locator('.connections-page .settings-section').filter({hasText:'Slack'});
- await button('卸载飞书连接器').waitFor();
+ await button('卸载飞书 / Lark 连接器').waitFor();
  const uninstall=service.getByRole('button',{name:'卸载 Slack 连接器',exact:true});
  const confirm=p.locator('.connector-confirm');
  const before=await connection.boundingBox();

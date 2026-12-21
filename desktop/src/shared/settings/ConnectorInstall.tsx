@@ -9,6 +9,9 @@ import {InstallProgress,VersionAction} from '../../ui/InstallInfo';
 import type {WorkspaceApi} from '../../api/workspace';
 
 export type Service='feishu'|'slack';
+export type Provider=Service|'lark';
+export function extensionFor(provider:Provider):Service{return provider==='lark'?'feishu':provider}
+export function providerName(provider:Provider){return provider==='feishu'?uiText('feishu'):provider==='lark'?'Lark':'Slack'}
 type Extensions=Record<Service,{installed:boolean;ready:boolean;external:boolean;current:string|null;latest:string}>;
 type Action='install'|'update'|'uninstall';
 
@@ -98,7 +101,7 @@ export function ConnectorInstall({service,state,setup=false,manage=false,readOnl
   const installButton=React.useRef<HTMLButtonElement>(null);
   const {action,error}=state.operations[service]??{};
   const ext=state.extensions?.[service];
-  const name=service==='feishu'?uiText('feishu'):'Slack';
+  const name=service==='feishu'?uiText('feishuAndLark'):'Slack';
   const button=setup?'setup-button':'settings-button';
   const removable=!readOnly&&manage&&ext?.installed&&!ext.external;
   const title=<><ConnectionIcon kind={service}/><strong>{name}</strong></>;

@@ -1,7 +1,7 @@
 import type {WorkspaceApi} from '../../api/workspace';
 import {uiText} from '../../i18n';
 import {defaultSpaceIcon,workspaceError,type Space} from '../../api/workspace';
-import {connections} from '../../api/accounts';
+import {accountName,connections} from '../../api/accounts';
 import React,{useEffect,useState} from 'react';
 import {ArrowUpRight,LoaderCircle} from 'lucide-react';
 import {Switch} from '@base-ui/react/switch';
@@ -75,15 +75,15 @@ export function SpaceSettings({space,appearance,api,applySpace,openConnections}:
       </div>
       {loading?<p role="status">{uiText('loading')}</p>:(['feishu','slack'] as const).map(kind=>
         <section className="settings-section" key={kind}>
-          <h2>{kind==='feishu'?uiText('feishu'):'Slack'}</h2>
+          <h2>{kind==='feishu'?uiText('feishuAndLark'):'Slack'}</h2>
           <div className="settings-list">
             {rows[kind].map(row=>{
               const key=kind+'-'+row.id;
               const ids=selection[kind]??rows[kind].map(r=>r.id);
               return <div className="settings-row" key={row.id}>
                 <ConnectionIcon kind={kind}/>
-                <div className="settings-identity"><strong>{row.name}</strong><small>{uiText('fromUser')}</small></div>
-                <Switch.Root className="topic-switch" aria-label={row.name} checked={ids.includes(row.id)}
+                <div className="settings-identity"><strong>{accountName(row)}</strong><small>{uiText('fromUser')}</small></div>
+                <Switch.Root className="topic-switch" aria-label={accountName(row)} checked={ids.includes(row.id)}
                   disabled={all} readOnly={busy} aria-busy={saving===key}
                   onCheckedChange={checked=>void saveConnections({...selection,
                     [kind]:checked?[...ids,row.id]:ids.filter(id=>id!==row.id)

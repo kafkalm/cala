@@ -13,6 +13,7 @@ const token = crypto.randomUUID(),
 const env = {
   ...process.env,
   CALA_LISTEN: listen,
+  CALA_EXTENSION_SOURCE_DIR: path.join(dir, 'extensions'),
   CALA_DATA_DIR: path.join(dir, 'core'),
   CALA_TOKEN: token,
   CALA_APP_HTML: path.join(root, 'docs/design/workspace/preview.html'),
@@ -271,48 +272,56 @@ async function panel(p) {
     await win.locator('.workspace-radar .radar-workspace').waitFor();
     await win.locator('.bot-sheet[data-mode=side]').waitFor();
     await win.keyboard.press('Meta+Shift+k');
+    // No extension installed. Failed installation stays in chat and retries in place.
     await input.fill('连接飞书');
     await input.press('Enter');
-    await win.locator('.connector-dialog').waitFor();
-    await win.locator('.connector-dialog .remote-close').click();
-    await win.locator('.connector-dialog').waitFor({ state: 'detached' });
-    const openActions = async () => (await api('workspace/activity?tab=pending')).items;
-    for (let i = 0; i < 30 && (await openActions()).length; i++) await pause(100);
-    assert.deepEqual(await openActions(), []);
-    // Exercise real scan polling, cancellation and receipt verification offline.
-    const connectors = path.join(env.CALA_DATA_DIR, 'extensions', 'connectors');
+    const inline = win.locator('.bot-transcript .bot-connection');
+    await inline.locator('[role=alert]').waitFor();
+    assert.equal(await win.locator('.connector-dialog').count(), 0);
+    const connectors = env.CALA_EXTENSION_SOURCE_DIR;
+    const { size, data } = require('../desktop/node_modules/qrcode').create('cala-test-grant', {version:19}).modules;
     fs.mkdirSync(connectors, { recursive: true });
     fs.writeFileSync(
       path.join(connectors, 'feishu-worker.mjs'),
-      `
+      `// Cala extension 0.1.0
+// Supports Lark
       import fs from 'node:fs';
       import path from 'node:path';
+      const brand=process.env.FEISHU_BRAND;
+      const draft=process.env.CALA_FEISHU_ACCOUNT;
+      if(brand!==(draft.startsWith('lark')?'lark':'feishu')) throw Error('Incorrect brand');
       const file = name => path.join(process.env.CALA_DATA_DIR, name);
-      const write = phase => fs.writeFileSync(file('feishu-status.json'), JSON.stringify({phase}));
-      if(process.env.CALA_FEISHU_DRAFT !== '1') throw Error('Expected a draft');
-      write('configure');
+      const write = phase => fs.writeFileSync(file('feishu-status.json'), JSON.stringify(
+        phase === 'scan' ? {phase, size:${size}, qr:'${data.join('')}'} : {phase}));
+      if(process.env.CALA_FEISHU_DRAFT !== '1' && !fs.existsSync(file('feishu-account.json'))) throw Error('Expected a draft');
+      write(fs.existsSync(file('feishu-account.json')) ? 'connected' : 'scan');
       const poll = setInterval(() => {
         if (!fs.existsSync(file('test-grant'))) return;
         clearInterval(poll);
-        fs.writeFileSync(file('feishu-account.json'), '{}');
+        fs.writeFileSync(file('feishu-account.json'), JSON.stringify({FEISHU_BRAND:brand}));
         write('connected');
         setInterval(()=>{}, 1000);
       }, 80);
     `,
     );
     for (const cancel of [true, false]) {
-      await win.keyboard.press('Meta+Shift+k');
-      await input.fill('连接飞书');
-      await input.press('Enter');
-      await win.locator('.connector-dialog .connector-scan').waitFor();
+      if (cancel) await inline.locator('.bot-link').click();
+      else {
+        await input.fill('连接飞书');
+        await input.press('Enter');
+      }
+      await inline.locator('svg[role=img]').waitFor();
       const phase = async () => (await api('connectors/feishu/setup?draft=default')).phase;
-      for (let i = 0; i < 50 && (await phase()) !== 'configure'; i++) await pause(100);
-      assert.equal(await phase(), 'configure');
+      assert.equal(await phase(), 'scan');
       const pending = (await api('workspace/activity?tab=pending')).items[0];
       assert.equal(pending.data.draft, 'default');
-      if (cancel) await win.locator('.connector-dialog .remote-close').click();
-      else fs.writeFileSync(path.join(env.CALA_DATA_DIR, 'test-grant'), '');
-      await win.locator('.connector-dialog').waitFor({ state: 'detached' });
+      assert.ok(!JSON.stringify(pending).includes(data.join('')));
+      assert.equal(await phone.locator('.bot-connection').count(), 0);
+      if (cancel) {
+        await shot(win, 'bot-scan');
+        await inline.locator('.bot-cancel').click();
+      } else fs.writeFileSync(path.join(env.CALA_DATA_DIR, 'test-grant'), '');
+      await inline.waitFor({ state: 'detached' });
       const entries = async () => (await api('workspace/activity?flow=' + pending.flow)).items;
       for (let i = 0; i < 60 && (await entries())[0].state !== 'idle'; i++) await pause(100);
       const items = await entries();
@@ -322,6 +331,98 @@ async function panel(p) {
       );
       assert.equal(await phase(), cancel ? 'idle' : 'connected');
       if (!cancel) assert.equal(items[0].text, '已核对界面结果 applied');
+      if (cancel) {
+        const browser = await web.newPage({ locale: 'zh-CN', viewport: { width: 1440, height: 900 } });
+        browser.setDefaultTimeout(8000);
+        browser.on('pageerror', (e) => errors.push(e.message));
+        const pair = await api('pairing/invites', { local_url: base });
+        await browser.addInitScript(() => localStorage.setItem('cala.setup.complete', '1'));
+        await browser.goto(base + '/app');
+        await browser.getByLabel('配对码', { exact: true }).fill(pair.qr_payload.code);
+        await browser.getByRole('button', { name: '配对', exact: true }).click();
+        await panel(browser);
+        for (const [page, name] of [[browser, 'web'], [phone, 'ios']]) {
+          await page.locator('.bot-compose textarea').fill('连接 Lark');
+          await page.locator('.bot-compose .chat-send').click();
+          const card = page.locator('.bot-transcript .bot-connection');
+          await card.getByRole('img', { name: /Lark/ }).waitFor();
+          assert.equal((await api('connectors/feishu/setup?draft=lark')).phase, 'scan');
+          assert.equal(await inline.count(), 0);
+          await shot(page, name + '-lark-scan');
+          await card.locator('.bot-cancel').click();
+          await card.waitFor({ state: 'detached' });
+          for (let i = 0; i < 60 && (await api('workspace/activity?tab=pending')).items.length; i++) await pause(100);
+          assert.equal((await api('connectors/feishu/setup?draft=lark')).phase, 'idle');
+        }
+        await browser.locator('.bot-trigger').click();
+        await browser.locator('.sidebar-user-settings').click();
+        await browser.locator('.settings-navigation').getByRole('button', { name: '连接', exact: true }).click();
+        await browser.getByRole('button', { name: '连接 Lark', exact: true }).waitFor();
+        await shot(browser, 'connections-lark');
+        await browser.getByRole('button', { name: '连接 Lark', exact: true }).click();
+        await browser.locator('.connector-dialog').getByRole('img', {name:/Lark/}).waitFor();
+        await browser.locator('.connector-dialog .remote-close').click();
+        await browser.getByRole('button', { name: '连接 飞书', exact: true }).click();
+        const settingsDialog = browser.locator('.connector-dialog');
+        await settingsDialog.locator('svg[role=img]').waitFor();
+        assert.equal(await settingsDialog.locator('footer button').count(), 1);
+        await settingsDialog.locator('.remote-close').click();
+        for (let i = 0; i < 30 && (await phase()) !== 'idle'; i++) await pause(100);
+        await browser.close();
+      }
+    }
+    // Upgrade an installed pre-Lark worker, then grant Lark alongside live Feishu.
+    const installed = path.join(env.CALA_DATA_DIR, 'extensions/connectors/feishu-worker.mjs');
+    fs.writeFileSync(installed, '// old worker');
+    await input.fill('连接 Lark');
+    await input.press('Enter');
+    await inline.getByRole('img', {name:/Lark/}).waitFor();
+    assert.equal((await api('connectors/feishu/setup?account=default')).phase, 'connected');
+    // Preserve native pixel density for QR verification on Retina displays.
+    await win.screenshot({path:path.join(dir,'bot-lark-scan.png')});
+    fs.writeFileSync(path.join(env.CALA_DATA_DIR, 'feishu-accounts/lark/test-grant'), '');
+    await win.locator('.bot-receipt[data-state=applied]').filter({ hasText: 'Lark' }).waitFor();
+    await api('connectors/feishu/accounts', {draft:'lark',name:'Cala'});
+    const extra = 'lark-' + crypto.randomUUID();
+    await api('connectors/feishu/setup?draft=' + extra, {});
+    await fetch(base+'/v1/connectors/feishu/setup?draft='+extra, {method:'DELETE',headers:{Authorization:'Bearer '+token}});
+    assert.equal((await api('connectors/feishu/setup?draft='+extra)).phase,'idle');
+    const accounts = (await api('connection-catalog')).feishu;
+    assert.deepEqual(accounts.map(a=>[a.brand,a.phase]), [['feishu','connected'],['lark','connected']]);
+    await input.fill('连接 Lark');
+    await input.press('Enter');
+    await win.locator('.bot-receipt[data-state=applied]').filter({ hasText: 'Lark' }).nth(1).waitFor();
+    assert.equal((await api('connection-catalog')).feishu.length,2);
+    fs.writeFileSync(path.join(connectors, 'slack-worker.mjs'), `
+      import fs from 'node:fs';
+      import path from 'node:path';
+      if (process.env.SLACK_APP_TOKEN === 'invalid-test') process.exit(1);
+      fs.writeFileSync(path.join(process.env.CALA_DATA_DIR, 'slack-identity.json'), JSON.stringify({pid: process.pid}));
+      setInterval(()=>{}, 1000);
+    `);
+    await input.fill('连接 Slack');
+    await input.press('Enter');
+    await inline.locator('[name=app_token]').fill('invalid-test');
+    await inline.locator('[name=bot_token]').fill('xoxb-private-test');
+    await inline.locator('[name=owner_id]').fill('UREVIEW');
+    await inline.locator('[type=submit]').click();
+    await inline.locator('[role=alert]').waitFor();
+    assert.equal(await inline.locator('[name=bot_token]').inputValue(), 'xoxb-private-test');
+    await inline.locator('[name=app_token]').fill('xapp-private-test');
+    await shot(win, 'bot-slack');
+    await inline.locator('[type=submit]').click();
+    await win.locator('.bot-receipt[data-state=applied]').filter({ hasText: 'Slack' }).waitFor();
+    assert.ok(!JSON.stringify(await api('workspace/activity?tab=chat')).includes('private-test'));
+    await input.fill('连接 Slack');
+    await input.press('Enter');
+    await win.locator('.bot-receipt[data-state=applied]').filter({ hasText: 'Slack' }).nth(1).waitFor();
+    assert.equal((await api('connection-catalog')).slack.length, 1);
+    // Wait for the final agent reply as well as the client receipt before
+    // initiating the next keyboard shortcut.
+    for (let i=0;i<60;i++) {
+      const last=(await api('workspace/activity?tab=chat')).items[0];
+      if(last.kind==='show' && last.state==='idle' && last.text==='已核对界面结果 applied') break;
+      await pause(100);
     }
     // The project is created in the same turn. Navigation must synchronize
     // the board before checking the active project and reporting success.
@@ -354,7 +455,7 @@ async function panel(p) {
     });
     assert.deepEqual(errors, []);
     console.log(
-      'PASS: shortcuts, CLI, A2UI, invalid/late answers, restart, paired phone, resumed thread, history, watch, compound form, navigation, focus, recovery, desktop + mobile settings, Radar, Feishu, same-turn creation, session targeting and Agent selection',
+      'PASS: shortcuts, CLI, A2UI, invalid/late answers, restart, paired phone, resumed thread, history, watch, compound form, navigation, focus, recovery, desktop + mobile settings, Radar, inline Feishu + Lark + Slack, same-turn creation, session targeting and Agent selection',
     );
   } catch (err) {
     for (const [p, n] of [

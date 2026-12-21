@@ -205,6 +205,12 @@ def run_bot(thread, prompt, data, tools=(), call=None):
         receipt = result('client_reveal', task=task['id'])
         assert receipt['actual']['task']==task['id'] and receipt['actual']['topic']==topic['id']
         return 'Login session opened'
+    if '连接 Slack' in prompt:
+        receipt = result('client_connect', service='slack')
+        return '已核对界面结果 ' + receipt['status']
+    if '连接 Lark' in prompt:
+        receipt=result('client_connect', service='lark')
+        return '已核对界面结果 ' + receipt['status']
     if '连接飞书' in prompt:
         cli(['connector','installations'])
         receipt=result('client_connect', service='feishu')

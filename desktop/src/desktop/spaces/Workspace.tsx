@@ -89,7 +89,11 @@ export function DesktopWorkspace(props: WorkspaceProps) {
   }, [toolsTask, activeTask]);
   const [menuAccount, setMenuAccount] = useState('');
   useEffect(() => {
-    const connect = () => setMenuAccount(space.feishu_account || 'default');
+    const connect = (event: Event) => {
+      const lark = (event as CustomEvent).detail === 'lark';
+      const current = space.feishu_account || 'default';
+      setMenuAccount(current.startsWith('lark') === lark ? current : lark ? 'lark' : 'default');
+    };
     window.addEventListener('cala-connect-current', connect);
     return () => window.removeEventListener('cala-connect-current', connect);
   }, [space.feishu_account]);

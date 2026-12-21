@@ -232,8 +232,13 @@ async fn fetch_feishu(app: &App, c: &Client, s: &Source) -> Result<(Vec<Item>, O
     } else {
         anyhow::bail!("Connect Feishu account first")
     };
-    let token:Value=c.post("https://open.feishu.cn/open-apis/auth/v3/tenant_access_token/internal").json(&json!({"app_id":string(&credentials,"FEISHU_APP_ID")?,"app_secret":string(&credentials,"FEISHU_APP_SECRET")?})).send().await?.error_for_status()?.json().await?;
-    let mut url = url::Url::parse("https://open.feishu.cn/open-apis/im/v1/messages")?;
+    let origin = if crate::connectors::feishu::brand(&s.account) == "lark" {
+        "https://open.larksuite.com"
+    } else {
+        "https://open.feishu.cn"
+    };
+    let token:Value=c.post(format!("{origin}/open-apis/auth/v3/tenant_access_token/internal")).json(&json!({"app_id":string(&credentials,"FEISHU_APP_ID")?,"app_secret":string(&credentials,"FEISHU_APP_SECRET")?})).send().await?.error_for_status()?.json().await?;
+    let mut url = url::Url::parse(&format!("{origin}/open-apis/im/v1/messages"))?;
     url.query_pairs_mut().extend_pairs([
         ("container_id_type", "chat"),
         ("container_id", &s.target),

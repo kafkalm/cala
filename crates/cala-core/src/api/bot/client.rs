@@ -112,22 +112,47 @@ fn save(
         draft,
     } = &mut action
     {
+        ensure!(
+            matches!(service.as_str(), "feishu" | "lark" | "slack"),
+            "Unknown service"
+        );
         if draft.is_some() {
             ensure!(
-                service == "feishu" && draft.as_deref() == Some("new") && account.is_none(),
+                draft.as_deref() == Some("new") && account.is_none(),
                 "Expected draft=new or an existing account"
             );
-            *draft = Some(uuid())
+            *draft = Some(if service == "lark" {
+                format!("lark-{}", uuid())
+            } else {
+                uuid()
+            })
         }
         if draft.is_none() {
-            let id = account.get_or_insert_with(|| "default".into());
+            let first = if service == "lark" { "lark" } else { "default" };
+            if service == "lark" && account.as_deref() == Some("default") {
+                *account = None;
+            }
+            let id = account.get_or_insert_with(|| first.into());
             // The initial default row exists before the user has ever scanned.
             // Keep that scan cancellable like the one in Connections.
-            if service == "feishu"
-                && id == "default"
-                && !crate::connectors::feishu::Worker::configured(data, id)
-            {
-                *draft = account.take();
+            if id == first {
+                if service != "slack" && !crate::connectors::feishu::Worker::configured(data, id) {
+                    *draft = account.take();
+                } else if service == "slack" && !crate::connectors::slack::Worker::configured(data)
+                {
+                    // Settings stores Slack accounts under UUIDs. Reuse a sole
+                    // installation without asking for its tokens again.
+                    match crate::connectors::slack::Worker::accounts(data)?.as_slice() {
+                        [] => {
+                            *account = None;
+                            *draft = Some(uuid());
+                        }
+                        [(only, _)] => *account = Some(only.clone()),
+                        _ => bail!(
+                            "Choose a Slack account from the connection catalog or use draft=new"
+                        ),
+                    }
+                }
             }
         }
     }
@@ -217,10 +242,18 @@ fn save(
                 "Invalid connection"
             );
             if let Some(id) = draft.as_deref().or(account.as_deref()) {
-                ensure!(
-                    id == "default" || Uuid::parse_str(id).is_ok(),
-                    "Invalid account"
-                );
+                if service == "slack" {
+                    ensure!(
+                        id == "default" || Uuid::parse_str(id).is_ok(),
+                        "Invalid account"
+                    );
+                } else {
+                    crate::connectors::feishu::draft_account(id)?;
+                    ensure!(
+                        crate::connectors::feishu::brand(id) == service,
+                        "Account belongs to another service"
+                    );
+                }
             }
             (service.clone(), None)
         }
@@ -383,16 +416,21 @@ fn resolve(app: &App, id: &str, body: ResultBody) -> Result<Value> {
                     body.actual == Some(json!("connected")),
                     "Authorization incomplete"
                 );
-                if service == "feishu" {
-                    let id = account.or(draft).unwrap_or_else(|| "default".into());
-                    if app.feishu.status(&app.data, &id)?["phase"] != "connected" {
-                        // Authorization can expire between the last UI poll and this receipt.
-                        receipt["status"] = "failed".into();
-                        receipt["error"] = "Feishu authorization incomplete".into();
+                let id = account.or(draft).context("Missing connection account")?;
+                // Authorization can expire between the last UI poll and this receipt.
+                let connected = match service.as_str() {
+                    "feishu" | "lark" => app.feishu.status(&app.data, &id)?["phase"] == "connected",
+                    "slack" => {
+                        let dir = crate::connectors::slack::Worker::directory(&app.data, &id)?;
+                        app.slack.status(&dir)?["ready"] == true
                     }
-                }
-                if receipt["status"] == "applied" {
+                    _ => false,
+                };
+                if connected {
                     receipt["actual"] = "connected".into();
+                } else {
+                    receipt["status"] = "failed".into();
+                    receipt["error"] = format!("{service} authorization incomplete").into();
                 }
             }
         },

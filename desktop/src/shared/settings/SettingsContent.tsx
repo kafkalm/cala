@@ -44,7 +44,6 @@ export type SettingsProps = {
   };
   hostId: string;
   refresh: () => Promise<void>;
-  delegateConnection: (service: string) => Promise<void>;
   openTopic: OpenRadarTopic;
   back: () => void;
 };
@@ -81,7 +80,6 @@ export function SettingsContent({
   project,
   hostId,
   refresh,
-  delegateConnection,
   openTopic,
   voiceBack,
 }: SettingsProps & Slots) {
@@ -275,7 +273,7 @@ export function SettingsContent({
         ) : current === 'DEVICES' ? (
           <DevicesPage api={api} tools={deviceTools} spaceId={space.id} openProject={openRemoteProject} />
         ) : (
-          <ConnectionsPage readOnly={readOnlyConnections} {...{ api, delegateConnection }} />
+          <ConnectionsPage readOnly={readOnlyConnections} api={api} />
         )}
       </div>
     </div>

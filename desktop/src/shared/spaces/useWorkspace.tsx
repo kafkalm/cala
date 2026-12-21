@@ -480,8 +480,6 @@ export function useWorkspace(
         : selectedTask
           ? selected?.project_id
           : currentProject;
-  const delegateConnection = (service: string) =>
-    quickCreate(uiText('connectorPrompt', { service }), space.inspiration_id, uiText('connect') + ' ' + service);
   const client = useBotClient(
     {
       appearance,
@@ -495,7 +493,6 @@ export function useWorkspace(
       request: attentionRequest,
       reveal: revealBotTarget,
       hasProject: (id) => projectsById.has(id),
-      delegate: delegateConnection,
       switchSpace: (id) => {
         if (!spaces.some((s) => s.id === id)) return false;
         select(id);
@@ -653,7 +650,6 @@ export function useWorkspace(
     project: settingsProjectData,
     hostId: view === 'SUBSCRIPTIONS' ? workspaceRef(projectId).hostId : settingsTarget.hostId,
     refresh,
-    delegateConnection,
     openTopic: openSettingsTopic,
     back: () => setView('KANBAN'),
   } satisfies SettingsProps;
@@ -801,7 +797,6 @@ export function useWorkspace(
   }
   const dialogs = (
     <>
-      {client.dialog}
       {sourceTopic && (
         <TopicSourcesDialog topic={sourceTopic} api={host} refresh={refresh} close={() => setSourceTopic(null)} />
       )}

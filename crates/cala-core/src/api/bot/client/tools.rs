@@ -40,7 +40,7 @@ impl Frontend {
             }
             if !c.connections.is_empty() {
                 schemas.push(schema("client_connect",
-                    "Open interactive authorization. Reuse account ID or omit for default. Use draft=new only for an additional account. Never collect credentials.",
+                    "Connect inside this conversation. Installation, private input, authorization and verification are handled here. Use lark for Lark (international) and feishu for 飞书 (China). Reuse a matching account ID or omit for that service’s default. Use draft=new only for an additional account. Never send the user to Settings or collect credentials.",
                     json!({"service":{"type":"string","enum":c.connections},"account":{"type":"string"},"draft":{"type":"string","enum":["new"]}}), &["service"]));
             }
             if c.agent_selection {
@@ -107,7 +107,11 @@ impl Frontend {
             save(&db, &app.data, &flow, &id, effect, &client)?;
             flow
         };
-        app.bot_updates.notify_waiters();
+        if interactive {
+            jobs::changed(app);
+        } else {
+            app.bot_updates.notify_waiters();
+        }
         // Navigation and settings take seconds. A closed tab should not
         // block the entire Agent turn. Interactive authorization can use the
         // remaining turn budget so the user has time to scan.
