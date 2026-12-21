@@ -24,6 +24,9 @@ pub(super) async fn list(
     )
     .await?;
     for (kind, row) in AgentKind::ALL.into_iter().zip(&mut rows) {
+        if options.refresh {
+            app.model_catalogs.invalidate_agent(kind);
+        }
         row["launch"] = launch::Settings::read(kind)?.view(kind);
     }
     let db = app.db.0.lock().unwrap();

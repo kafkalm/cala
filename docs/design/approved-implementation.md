@@ -196,6 +196,10 @@ Core 统一投影 Radar 与直接群聊来源，按目标合并反馈；展开�
 Devices reuses the approved settings list row for Git availability on the selected execution host. Missing Git exposes the platform-specific official installation guide and Check again. Desktop and Web share DeviceGit; preview data is explicitly labelled Demo status. No installer is executed. Verified against an isolated Core without Git, then after adding Git to its PATH, plus Web wide/narrow and light/dark layouts. Existing sessions keep their original directory; new tasks use Worktrees once Git is available.
 
 
+## 桌面 Agent 按模型选择
+
+[设置总览](proposals/agent-models/overview.png) · [模型与推理强度](proposals/agent-models/models.png)。合并执行机上各账号和兼容 API 的模型。选择推理强度后，只计算支持这个组合的来源。沿用 AgentPicker 的模型搜索、推理强度与权限菜单。右侧管理自动切换和备用 API，更多菜单保留启动参数和环境变量。示意图中的账号、模型和版本以执行机返回为准。
+
 ## 2026-12-08 · Agent 与模型
 
 用户授权实现[统一设置页第二版](proposals/agent-models-unified-v2.png)。设备作用域覆盖安装、默认搭配与来源账号；已安装／可安装分组、安装日志、订阅账号排序、自动切换和默认保存使用桌面与 Web 共用组件。原生搭配保留直连。设计与接口差异记录在[方案](proposals/agent-models-unified.md)和 API Contract。桌面双 Host 与 Web 浅色／深色／窄窗检查通过，安装与默认配置、账号池切换及取消等待测试通过；真实订阅验收仍待 Cala 授权。[实际桌面截图](proposals/agent-models-implemented-desktop.png)。

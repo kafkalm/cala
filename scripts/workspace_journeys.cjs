@@ -269,30 +269,32 @@ async function settingsJourney(p,mobile,project,api,electron,dir){
  await p.locator('.remote-connect [role=alert]').waitFor();
  await button('关闭').click();
  await nav.getByRole('button',{name:'Agent',exact:true}).click();
- const agentPanel=p.locator('.agent-models-page .am-panel').first();
- await agentPanel.locator('.am-agent-grid').first().waitFor();
+ const agentPanel=p.locator('.agent-models-page .am-installed');
+ await agentPanel.locator('.am-row').first().waitFor();
  await agentPanel.evaluate(panel=>{
    const rect=el=>el.getBoundingClientRect();
-   const height=rect(panel.querySelector('.am-section-title button')).height;
-   let statusColumn;
-   for(const row of panel.querySelectorAll('.am-agent-grid')){
-     const status=row.querySelector(':is(.am-version-status,.agent-group-header)>.install-actions>:first-child');
-     if(status&&status.getClientRects().length){
-       const box=rect(status);
-       statusColumn??=box;
-       if(Math.abs(box.left-statusColumn.left)>1||Math.abs(box.right-statusColumn.right)>1)throw Error('Agent status column');
-     }
+   let column;
+   for(const row of panel.querySelectorAll('.am-row')){
      const version=row.querySelector('.agent-version-changes:not(:empty)');
-     if(version&&Math.abs(rect(version).left-rect(row.querySelector('.am-agent-name strong')).left)>1)throw Error('Agent version indent');
-     const source=rect(row.querySelector('.agent-picker-trigger')),model=rect(row.querySelector('.combined-agent-trigger'));
-     if(source.height!==model.height||source.top!==model.top)throw Error('Agent picker alignment');
-   }
-   for(const action of panel.querySelectorAll('.am-version-status button.settings-button,.am-install-row button.settings-button')){
-     if(rect(action).height!==height)throw Error('Inconsistent installation actions');
+     if(version&&Math.abs(rect(version).left-rect(row.querySelector('.am-brand strong')).left)>1)throw Error('Agent version indent');
+     const model=rect(row.querySelector('.combined-agent-trigger'));
+     column??=model.left;
+     if(Math.abs(model.left-column)>1)throw Error('Model column alignment');
+     const route=row.querySelector('.am-route-trigger');
+     if(route&&Math.abs(rect(route).left-model.left)>10&&rect(route).top!==model.top)throw Error('Agent picker alignment');
    }
  });
+ const codex=agentPanel.locator('.am-agent[aria-label=Codex]');
+ await codex.locator('.combined-agent-trigger').click();
+ const menu=p.locator('.combined-agent-panel');
+ await menu.locator('.agent-model-search input').fill('fixture-lead');
+ await menu.locator('.agent-model-option').filter({hasText:'fixture-lead'}).press('ArrowRight');
+ await p.getByRole('menuitemradio',{name:'高',exact:true}).click();
+ await p.keyboard.press('Escape');
+ await codex.locator('.settings-cancel').click();
  const plan=p.locator('.am-subscription').filter({has:p.getByRole('button',{name:/ChatGPT|Codex|OpenAI/i})}).first();
 
+ if(await plan.locator('.am-source-title').getAttribute('aria-expanded')==='false')await plan.locator('.am-source-title').click();
  for(const name of ['Review A','Review B']){
    await plan.locator('.am-add-button').click();
    await plan.locator('input[name=name]').fill(name);
@@ -318,13 +320,14 @@ async function settingsJourney(p,mobile,project,api,electron,dir){
  await renamed.getByRole('button',{name:'删除 · Review Studio'}).click();
  await renamed.waitFor({state:'detached'});
  const providers=p.locator('.providers-section');
- await providers.getByRole('button',{name:'添加 API'}).click();
+ await p.locator('#model-sources').getByRole('button',{name:'添加 API'}).click();
  await providers.getByRole('button',{name:/连接/}).click();
  await p.getByRole('menuitemradio',{name:'Anthropic API'}).click();
  await providers.locator('input[name=name]').fill('Review local');
  await providers.locator('input[name=api_key]').fill('fixture-only');
  await providers.getByRole('button',{name:'保存'}).click();
  const row=providers.locator('.settings-row').filter({hasText:'Review local'});
+ await row.locator('.am-source-title').click();
  await row.getByRole('button',{name:'移除'}).click();
  await row.getByRole('button',{name:'取消'}).press('Escape');
  await row.getByRole('button',{name:'移除',exact:true}).click();

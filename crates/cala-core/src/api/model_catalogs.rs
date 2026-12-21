@@ -17,7 +17,7 @@ type Catalog = watch::Receiver<Option<ApiResult>>;
 pub(crate) struct ModelCatalogs(Mutex<HashMap<Key, Catalog>>);
 
 impl ModelCatalogs {
-    pub(super) async fn get(&self, app: &Arc<App>, agent: AgentKind, id: String) -> ApiResult {
+    pub(crate) async fn get(&self, app: &Arc<App>, agent: AgentKind, id: String) -> ApiResult {
         let host = Arc::downgrade(app);
         let connection = id.clone();
         let mut catalog = self
@@ -148,21 +148,41 @@ fn prioritize_verified(
 
 async fn discover(app: &App, provider: AgentKind, id: &str) -> ApiResult {
     if let Some(s) = crate::subscriptions::pool(id) {
-        let catalog = crate::agents::accounts::first_available(app, s.id, None, None)
-            .await?
-            .1;
+        let catalog = crate::agents::accounts::pool_catalog(app, s).await?;
         return Ok(Json(catalog));
     }
     if !crate::model_providers::native(id) {
         let service = crate::model_providers::Service::load(app, id, provider)?;
-        return Ok(Json(service.models(&app.data).await.map_err(|e| {
+        let mut catalog = service.models(&app.data).await.map_err(|e| {
             let status = e
                 .downcast_ref::<reqwest::Error>()
                 .and_then(|e| e.status())
                 .filter(|s| matches!(*s, StatusCode::UNAUTHORIZED | StatusCode::FORBIDDEN))
                 .unwrap_or(StatusCode::BAD_GATEWAY);
             ApiError(status, e.to_string())
-        })?));
+        })?;
+        // Preserve the exact wire ID, even when a router namespaces the same model.
+        for item in catalog["models"].as_array_mut().into_iter().flatten() {
+            let Some(id) = item["id"].as_str() else {
+                continue;
+            };
+            let key = match provider {
+                AgentKind::Codex => id.strip_prefix("openai/").filter(|v| v.starts_with("gpt-")),
+                AgentKind::Claude => id
+                    .strip_prefix("anthropic/")
+                    .filter(|v| v.starts_with("claude-")),
+                _ => None,
+            };
+            if let Some(key) = key {
+                item["match_id"] = if provider == AgentKind::Claude {
+                    key.replace('.', "-")
+                } else {
+                    key.to_owned()
+                }
+                .into();
+            }
+        }
+        return Ok(Json(catalog));
     }
     let env = if let Some((source, account)) = crate::subscriptions::pinned(id) {
         (source.env)(app, account)

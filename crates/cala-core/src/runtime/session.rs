@@ -224,18 +224,24 @@ async fn serve(
         .and_then(crate::subscriptions::pool);
     let native_account = if let Some(source) = subscription {
         let account = if provider.is_some() {
-            crate::agents::accounts::catalog(&app, source, &task_data.session.account, model)
-                .await?;
+            crate::agents::accounts::catalog(
+                &app,
+                source,
+                &task_data.session.account,
+                model,
+                task_data.session.reasoning_effort.as_deref(),
+            )
+            .await?;
             task_data.session.account.clone()
         } else {
             crate::agents::accounts::first_available(
                 &app,
                 source.id,
                 model,
+                task_data.session.reasoning_effort.as_deref(),
                 Some(&task_data.session.account),
             )
             .await?
-            .0
         };
         app.db.0.lock().unwrap().execute(
             "UPDATE task_accounts SET account=? WHERE task_id=?",

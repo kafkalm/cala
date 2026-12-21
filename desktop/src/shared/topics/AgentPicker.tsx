@@ -62,7 +62,11 @@ export function AgentIcon({agent,size=20}:{agent:string;size?:number}){
   return <svg aria-hidden="true" width={size} height={size} viewBox="0 0 240 300"><path d="M180 240H60V120H180V240Z" fill="#77717d"/><path d="M180 60H60V240H180V60ZM240 300H0V0H240V300Z" fill="currentColor"/></svg>;
 }
 export function PermissionIcon({mode}:{mode?:string}){return mode==='approve_for_me'?<ShieldCheck size={16}/>:mode==='full_access'?<ShieldOff size={16}/>:<Shield size={16}/>;}
-type Catalog={status:string;models:{id:string;name:string;resolved_model?:string;reasoning_efforts?:string[];default_reasoning_effort?:string;is_default?:boolean}[]};
+type PickerModel={
+  id:string;name:string;is_default?:boolean;reasoning_efforts?:string[];
+  aliases?:string[];detail?:string;effortDetails?:Record<string,string>;
+};
+type Catalog={status:string;models:PickerModel[];customProviders?:{id:string;name:string}[]};
 type ProviderOption={id:string;source?:string;name:string;builtin?:boolean;kind?:string};
 
 function usePickerData<T>(enabled:boolean,key:string,retry:number,load:()=>Promise<T>):{data?:T;error?:string}{
@@ -78,7 +82,7 @@ function usePickerData<T>(enabled:boolean,key:string,retry:number,load:()=>Promi
   return result?.key===key?result:{};
 }
 export const effortLabel=(value:string)=>({none:uiText('none'),minimal:uiText('minimal'),low:uiText('low'),medium:uiText('medium'),high:uiText('high'),xhigh:uiText('extraHigh'),max:uiText('max'),ultra:uiText('ultra')}[value]||value);
-export function AgentPicker({value,onChange,api,options,permissionModes,hostId=options?.hostId??'',label=uiText('agentLabel'),disabled=false,busy=false,unified=false,installed=options?.installed,chooseProvider=true,providerSource,modelCatalog=true,footer}:{footer?:React.ReactNode;value:AgentSelection;onChange:(value:AgentSelection)=>void;api:WorkspaceApi;hostId?:string;label?:string;disabled?:boolean;busy?:boolean;options?:AgentOptions;permissionModes?:string[];unified?:boolean;installed?:InstalledAgents;chooseProvider?:boolean;providerSource?:string;modelCatalog?:boolean}){
+export function AgentPicker({value,onChange,api,options,permissionModes,hostId=options?.hostId??'',label=uiText('agentLabel'),disabled=false,busy=false,unified=false,installed=options?.installed,chooseProvider=true,providerSource,modelCatalog=true,triggerContent,footer}:{triggerContent?:React.ReactNode;footer?:React.ReactNode;value:AgentSelection;onChange:(value:AgentSelection)=>void;api:WorkspaceApi;hostId?:string;label?:string;disabled?:boolean;busy?:boolean;options?:AgentOptions;permissionModes?:string[];unified?:boolean;installed?:InstalledAgents;chooseProvider?:boolean;providerSource?:string;modelCatalog?:boolean|Catalog}){
   const id=useId(),trigger=useRef<HTMLButtonElement>(null),search=useRef<HTMLInputElement>(null);
   const [cascade,setCascade]=useState<string>();
   const [open,setOpen]=useState(false),[query,setQuery]=useState(''),[retry,setRetry]=useState(0);
@@ -92,38 +96,44 @@ export function AgentPicker({value,onChange,api,options,permissionModes,hostId=o
     JSON.stringify([hostId,agent]),retry,
     async()=> (await api<{providers:ProviderOption[]}>('providers',{agent,hostId})).providers);
   const providers=accounts?.filter(p=>!['native-codex','native-claude'].includes(p.id)||p.id===value.provider_id)??[];
-  const {data,error}=usePickerData(open&&available&&modelCatalog,
+  const {data,error}=usePickerData(open&&available&&modelCatalog===true,
     JSON.stringify([hostId,agent,providerId]),retry,
     ()=>api<Catalog>('models',{agent,hostId,provider_id:providerId}));
-  const catalog=modelCatalog?data:{status:'unsupported',models:[]};
+  const catalog=typeof modelCatalog==='object'?modelCatalog:modelCatalog?data:{status:'unsupported',models:[]};
+  const loading=!error&&(!catalog||catalog.status==='loading');
   const descriptor=options?.agents?.find(a=>a.id===value.agent);
   const showAccess=!!(options||permissionModes);
   const access=value.permission_mode??descriptor?.defaults.permission_mode;
   const defaultLabel=uiText('default');
 
-  function chooseModel(model?:string,effort?:string){
-    onChange({...value,model,reasoning_effort:effort});
+  function chooseModel(model?:string,effort?:string,provider_id=value.provider_id){
+    onChange({...value,provider_id,model,reasoning_effort:effort});
     setCascade(undefined);
     if(!showAccess)setOpen(false);
   }
 
-  const models=[{id:'',name:defaultLabel},...(catalog?.models||[])].filter(m=>m.name.toLowerCase().includes(query.toLowerCase())||m.id.toLowerCase().includes(query.toLowerCase()));
+  const term=query.trim().toLowerCase();
+  const models:PickerModel[]=[{id:'',name:defaultLabel},...(catalog?.models??[])];
+  const filtered:(PickerModel & {manualProvider?:string})[]=models.filter(m=>!term||[m.name,m.id,...(m.aliases??[])].some(v=>v.toLowerCase().includes(term)));
   const custom=(providerSource??providers.find(p=>p.id===providerId)?.source)==='custom';
-  const manualId=custom?query.trim():'';
-  if(manualId&&!models.some(m=>m.id===manualId||m.name===manualId)){
-    models.push({id:manualId,name:uiText('useModelId',{id:manualId})});
+  const manualSources=catalog?.customProviders??(custom?[{id:providerId,name:''}]:[]);
+  const manualId=manualSources.length?query.trim():'';
+  const exact=manualId?filtered.find(m=>m.id===manualId||m.name===manualId||m.aliases?.includes(manualId)):undefined;
+  if(manualId&&!exact){
+    for(const p of manualSources)filtered.push({id:manualId,name:uiText('useModelId',{id:manualId}),manualProvider:p.id,detail:p.name});
   }
+  const defaultModel=catalog?.models.find(m=>m.is_default);
   const modelList=useRef<HTMLDivElement>(null);
   useLayoutEffect(()=>{
     const list=modelList.current;
     if(!list)return;
     const selected=!query&&list.querySelector<HTMLElement>('[aria-pressed=true]');
     list.scrollTop=selected?selected.offsetTop-(list.clientHeight-selected.offsetHeight)/2:0;
-  },[open,!!catalog,agent,providerId,query]);
+  },[open,loading,agent,providerId,query]);
   return <div className="combined-agent"><span id={id+'-label'} className="combined-agent-label">{label}</span>
     <Popover.Root open={open} onOpenChange={value=>{if(value&&busy)return;setOpen(value);setCascade(undefined);if(value)setQuery('')}}><Popover.Trigger ref={trigger} className="combined-agent-trigger" disabled={disabled&&!busy} aria-disabled={disabled||undefined} aria-busy={busy} aria-labelledby={id+'-label '+id+'-value'}>
-      {missing?<span id={id+'-value'}>{agents.length?uiText('chooseAgent'):uiText('noInstalledAgentsDetected')}</span>:<>
-      {busy?<LoaderCircle className="spin" size={20}/>:<AgentIcon agent={value.agent}/>}<span id={id+'-value'}><span className="agent-trigger-model"><span className={unified&&value.model?'sr-only':'agent-trigger-name'}>{agentNames[value.agent]||value.agent}<i> · </i></span>{value.model||(!showAccess&&!chooseProvider?label:defaultLabel)}{value.reasoning_effort&&<span className="agent-trigger-effort">{unified?' ':<i> · </i>}{effortLabel(value.reasoning_effort)}</span>}</span>{showAccess&&!unified&&<span className="agent-trigger-access"><i> · </i><span data-permission={access}>{access ? permissionLabel(access) : defaultLabel}</span></span>}</span>{unified&&<span className="agent-permission-icon" data-permission={access} title={access?permissionLabel(access):undefined}><PermissionIcon mode={access}/></span>}</>}<ChevronDown size={15}/>
+      {triggerContent?<span id={id+'-value'}>{triggerContent}</span>:missing?<span id={id+'-value'}>{agents.length?uiText('chooseAgent'):uiText('noInstalledAgentsDetected')}</span>:<>
+      {busy?<LoaderCircle className="spin" size={20}/>:<AgentIcon agent={value.agent}/>}<span id={id+'-value'}><span className="agent-trigger-model"><span className={unified&&value.model?'sr-only':'agent-trigger-name'}>{agentNames[value.agent]||value.agent}<i> · </i></span>{value.model||(!showAccess&&!chooseProvider?label:defaultLabel)}{value.reasoning_effort&&<span className="agent-trigger-effort">{unified?' ':<i> · </i>}{effortLabel(value.reasoning_effort)}</span>}</span>{showAccess&&!unified&&<span className="agent-trigger-access"><i> · </i><span data-permission={access}>{access ? permissionLabel(access) : defaultLabel}</span></span>}</span>{unified&&<span className="agent-permission-icon" data-permission={access} title={access?permissionLabel(access):undefined}><PermissionIcon mode={access}/></span>}</>}{!triggerContent&&<ChevronDown size={15}/>}
     </Popover.Trigger>
     <Popover.Portal container={document.querySelector('.workspace-app, .setup-page')}>
     <Popover.Positioner className="base-positioner" sticky sideOffset={7} side={unified?"top":"bottom"}
@@ -147,16 +157,19 @@ export function AgentPicker({value,onChange,api,options,permissionModes,hostId=o
       {available&&<>
       {chooseProvider&&providers.length>0&&<div className="agent-provider-picker"><ChoicePicker label={uiText('modelAccount')} hideLabel value={providerId||'native-'+agent} onChange={id=>{setQuery('');setCascade(undefined);onChange({...value,provider_id:id,model:undefined,reasoning_effort:undefined})}} items={providers.map(p=>({value:p.id,label:`${p.builtin?(agentNames[p.id.slice(7)]||p.id.slice(7))+' · '+uiText('defaultLogin'):p.name} · ${p.kind==='api'?'API':uiText('subscription')}`}))}/></div>}
       {providerError&&<button type="button" onClick={()=>setRetry(n=>n+1)} title={providerError}>{uiText('reloadProviders')}</button>}
-      <div className="agent-model-search"><Search size={17}/><input ref={search} aria-label={uiText('searchModels')} placeholder={uiText(custom?'customModelSearch':'searchModelsPlaceholder')} value={query} onChange={e=>{setQuery(e.target.value);setCascade(undefined)}} onKeyDown={e=>{
+      <div className="agent-model-search"><Search size={17}/><input ref={search} aria-label={uiText('searchModels')} placeholder={uiText(manualSources.length?'customModelSearch':'searchModelsPlaceholder')} value={query} onChange={e=>{setQuery(e.target.value);setCascade(undefined)}} onKeyDown={e=>{
         if(e.nativeEvent.isComposing)return;
         if(e.key==='Enter'&&manualId&&!disabled){
-          e.preventDefault();chooseModel(models.find(m=>m.id===manualId||m.name===manualId)?.id);return;
+          e.preventDefault();
+          if(exact)chooseModel(exact.id||undefined);
+          else if(manualSources.length===1)chooseModel(manualId,undefined,manualSources[0].id);
+          return;
         }
         if(e.key!=='ArrowDown')return;
         e.preventDefault();
         modelList.current?.querySelector<HTMLButtonElement>('.agent-model-option')?.focus();
       }}/></div>
-      <div ref={modelList} className="agent-model-list" role="group" aria-label={uiText('models')} aria-busy={!catalog&&!error}
+      <div ref={modelList} className="agent-model-list" role="group" aria-label={uiText('models')} aria-busy={loading}
         style={{'--model-rows':Math.min(6,Math.max(3,1+(catalog?.models.length||0)))} as React.CSSProperties}
         onKeyDown={e=>{
           if((e.target as HTMLElement).closest('.agent-effort-menu')||!['ArrowDown','ArrowUp','Home','End'].includes(e.key))return;
@@ -167,14 +180,15 @@ export function AgentPicker({value,onChange,api,options,permissionModes,hostId=o
           if(e.key==='ArrowUp'&&!index){search.current?.focus();return}
           list[e.key==='Home'?0:e.key==='End'?list.length-1:e.key==='ArrowDown'?(index+1)%list.length:index-1].focus();
         }}>
-        {models.map(model=>{
-          const info=catalog?.models.find(m=>model.id?m.id===model.id:m.is_default);
+        {filtered.map(model=>{
+          const info=model.id?model:defaultModel;
+          const detail=model.detail&&<small className="agent-model-detail" title={model.detail}>{model.detail}</small>;
           const levels=info?.reasoning_efforts||[];
-          const selected=(value.model||'')===model.id;
-          if(!levels.length)return <button type="button" className="agent-model-option" key={model.id} disabled={disabled} aria-pressed={selected} onMouseEnter={()=>setCascade(undefined)} onClick={()=>chooseModel(model.id||undefined)}><span>{model.name}</span>{selected&&<Check size={16}/>}</button>;
+          const selected=(value.model||'')===model.id&&(!model.manualProvider||model.manualProvider===providerId);
+          if(!levels.length)return <button type="button" className="agent-model-option" key={model.manualProvider??model.id} disabled={disabled} aria-pressed={selected} onMouseEnter={()=>setCascade(undefined)} onClick={()=>chooseModel(model.id||undefined,undefined,model.manualProvider)}><span>{model.name}</span>{detail}{selected&&<Check size={16}/>}</button>;
           return <Menu.Root key={model.id} modal={false} open={cascade===model.id} onOpenChange={next=>setCascade(current=>next?model.id:current===model.id?undefined:current)}>
             <Menu.Trigger openOnHover delay={120} closeDelay={180} className="agent-model-option" disabled={disabled} aria-pressed={selected} onKeyDown={event=>{if(event.key==='ArrowRight'){event.preventDefault();setCascade(model.id)}}}>
-              <span>{model.name}</span>{selected&&<small>{value.reasoning_effort?effortLabel(value.reasoning_effort):defaultLabel}</small>}<ChevronRight size={14}/>
+              <span>{model.name}</span>{detail}{selected&&<small>{value.reasoning_effort?effortLabel(value.reasoning_effort):defaultLabel}</small>}<ChevronRight size={14}/>
             </Menu.Trigger>
             <Menu.Portal container={document.querySelector('.workspace-app, .setup-page')}><Menu.Positioner className="base-positioner" side="right" align="start" sideOffset={5} collisionPadding={10}
               collisionAvoidance={{fallbackAxisSide:'start'}}
@@ -182,15 +196,15 @@ export function AgentPicker({value,onChange,api,options,permissionModes,hostId=o
               <Menu.Popup className="agent-effort-menu choice-menu base-popup" aria-label={model.name+' · '+uiText('reasoningEffort')} onKeyDown={event=>{if(event.key==='ArrowLeft'){event.preventDefault();setCascade(undefined)}}}>
                 <div className="agent-effort-heading">{uiText('reasoningEffort')}</div>
                 <Menu.RadioGroup value={selected?(value.reasoning_effort||''):'__unselected'} onValueChange={effort=>chooseModel(model.id||(effort?info?.id:undefined),effort||undefined)}>
-                  {['',...levels].map(effort=><Menu.RadioItem key={effort} nativeButton render={<button type="button"/>} value={effort} closeOnClick><span className="choice-menu-label">{effort?effortLabel(effort):defaultLabel}</span><span className="choice-menu-check"><Menu.RadioItemIndicator><Check size={15}/></Menu.RadioItemIndicator></span></Menu.RadioItem>)}
+                  {['',...levels].map(effort=><Menu.RadioItem key={effort} nativeButton render={<button type="button"/>} value={effort} closeOnClick><span className="choice-menu-label">{effort?effortLabel(effort):defaultLabel}{info?.effortDetails?.[effort]&&' · '+info.effortDetails[effort]}</span><span className="choice-menu-check"><Menu.RadioItemIndicator><Check size={15}/></Menu.RadioItemIndicator></span></Menu.RadioItem>)}
                 </Menu.RadioGroup>
               </Menu.Popup>
             </Menu.Positioner></Menu.Portal>
           </Menu.Root>;
         })}
-        {!catalog&&!error&&<span className="agent-catalog-status" role="status"><LoaderCircle className="spin" size={15}/>{uiText('loadingModels')}</span>}
+        {loading&&<span className="agent-catalog-status" role="status"><LoaderCircle className="spin" size={15}/>{uiText('loadingModels')}</span>}
         {catalog?.status==='unsupported'&&<span className="agent-catalog-status">{uiText('modelListUnavailable')}</span>}
-        {catalog&&models.length===0&&<span className="agent-catalog-status">{uiText('noMatchingModels')}</span>}
+        {catalog&&!loading&&filtered.length===0&&<span className="agent-catalog-status">{uiText('noMatchingModels')}</span>}
         {error&&<div className="agent-catalog-error" role="alert"><span>{uiText('couldNotLoadModels')}</span><button type="button" onClick={()=>setRetry(x=>x+1)} aria-label={uiText('retry')} title={error}><RefreshCw size={15}/></button></div>}
       </div>
 

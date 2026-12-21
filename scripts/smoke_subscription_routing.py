@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Real Core and native CLI fixtures. No subscription credentials or model billing used."""
-import json, sqlite3, tempfile, time
+import json, sqlite3, tempfile, time, threading
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from smoke_peers import Core, ROOT
 
@@ -14,9 +15,53 @@ def wait(core, task, state='completed'):
         time.sleep(.05)
     raise AssertionError(result)
 
+class Models(BaseHTTPRequestHandler):
+    def do_GET(self):
+        assert self.path=='/v1/models' and self.headers['Authorization']=='Bearer fixture-router-secret'
+        self.send_response(200)
+        self.end_headers()
+        self.wfile.write(json.dumps({'data':[{'id':'fixture-lead','reasoning_efforts':['high']}]}).encode())
+
+def exercise_model_routing(core,topic,base,accounts,profiles):
+    (profiles/accounts[0]/'fixture-basic').touch()
+    core.request(base+'/accounts/order',{'ids':accounts+['default']},method='PUT')
+    catalog=core.request('/v1/agents/codex/models?provider_id=chatgpt-pool')
+    models={m['id']:m for m in catalog['models']}
+    assert set(models)=={'fixture-lead','fixture-worker','basic-only'}
+    assert [a['id'] for a in models['fixture-worker']['accounts']]==[accounts[1]]
+    assert 'high' in models['fixture-lead']['reasoning_efforts']
+    assert models['fixture-lead']['accounts'][0]['reasoning_efforts']==['low']
+    def run(effort,expected='completed'):
+        task=core.request('/v1/tasks',{'topic_id':topic,'title':'By effort','prompt':'test','agent':'codex',
+            'provider_id':'chatgpt-pool','model':'fixture-lead','reasoning_effort':effort})
+        core.request('/v1/tasks/'+task['id']+'/run',{})
+        session=wait(core,task['id'],expected)['session']
+        with sqlite3.connect(profiles.parent/'cala.sqlite') as conn:
+            session['account']=conn.execute('SELECT account FROM task_accounts WHERE task_id=?',(task['id'],)).fetchone()[0]
+        assert session['reasoning_effort']==effort,session
+        return session
+    assert run('high')['account']==accounts[1]
+    provider=core.request('/v1/providers',{'kind':'api','source':'custom','protocol':'openai-responses',
+        'base_url':core.env['CALA_TEST_API_BASE'],'api_key':'fixture-router-secret'})['id']
+    (profiles/accounts[1]/'fixture-limited').touch()
+    # Even with quota on the first account, high cannot use it or an unapproved API.
+    run('high','interrupted')
+    policy={'auto_switch':True,'api_fallbacks':[provider]}
+    assert core.request(base+'/policy',policy,method='PUT')==policy
+    switched=run('high')
+    assert switched['provider_id']==provider and switched['model']=='fixture-lead',switched
+    (profiles/accounts[0]/'fixture-limited').touch()
+    run('low','interrupted')
+    core.request(base+'/policy',{'auto_switch':True,'api_fallbacks':[]},method='PUT')
+    for account in accounts:(profiles/account/'fixture-limited').unlink()
+    print('PASS: merged catalog, effort-aware account filtering, opt-in API fallback, no downgrade')
+
 with tempfile.TemporaryDirectory(prefix='cala-subscription-routing-') as tmp:
     root=Path(tmp); (root/'work').mkdir(); core=Core(root,'host')
     core.env.update(CALA_TEST_ACCOUNT_ISOLATION='1',CALA_TEST_ACCOUNT_HANDOFF='1',CALA_CLAUDE_BIN=str(ROOT/'scripts/fixtures/other_agent.py'),CODEX_HOME=str(root/'default-codex'),CLAUDE_CONFIG_DIR=str(root/'default-claude'),CALA_RUN_TIMEOUT_SECS='10')
+    server=ThreadingHTTPServer(('127.0.0.1',0),Models)
+    threading.Thread(target=server.serve_forever,daemon=True).start()
+    core.env['CALA_TEST_API_BASE']=f'http://127.0.0.1:{server.server_port}/v1'
     core.start()
     try:
         data=root/'host'; db=data/'cala.sqlite'
@@ -42,6 +87,7 @@ with tempfile.TemporaryDirectory(prefix='cala-subscription-routing-') as tmp:
             core.request('/v1/agents/'+agent+'/defaults',{'provider_id':source+'-pool','model':model},method='PUT')
             catalog=core.request('/v1/agents/'+agent+'/models?provider_id='+source+'-pool')
             assert any(m['id']==model for m in catalog['models']),catalog
+            if agent=='codex':exercise_model_routing(core,topic['id'],base,ids,data/folder)
             (data/folder/ids[0]/'fixture-limited').write_text('yes')
             task=core.request('/v1/tasks',{'topic_id':topic['id'],'title':source,'prompt':'continue work','agent':agent})
             assert task['session']['provider_id']==source+'-pool' and task['session']['auto_switch'],task
@@ -93,4 +139,4 @@ with tempfile.TemporaryDirectory(prefix='cala-subscription-routing-') as tmp:
         core.stop();core.start()
         assert core.request('/v1/subscriptions/claude/accounts')['accounts'][0]['id']==all_ids['claude'][0]
         print('PASS: source isolation, native-only subscriptions and restart persistence')
-    finally:core.stop()
+    finally:core.stop();server.shutdown();server.server_close()

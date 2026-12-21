@@ -22,12 +22,13 @@ args = ['app-server', '--listen', 'stdio://']
 # Native subscription routing may override a user-configured API backend.
 if 'model_provider="openai"' in sys.argv:
     at=sys.argv.index('model_provider="openai"');assert sys.argv[at-1]=='-c';del sys.argv[at-1:at+1]
-if os.environ.get('CALA_TEST_ACCOUNT_ISOLATION'):
+if os.environ.get('CALA_TEST_ACCOUNT_ISOLATION') and 'model_provider="cala_api"' not in sys.argv:
     assert not os.environ.get('CALA_CODEX_GATEWAY_URL') and not os.environ.get('CALA_MODEL_API_KEY')
 
 if 'model_provider="cala_api"' in sys.argv:
     assert os.environ['CALA_MODEL_API_KEY'] == 'fixture-router-secret'
-    assert 'model_providers.cala_api.base_url="https://openrouter.ai/api/v1"' in sys.argv
+    base = os.environ.get('CALA_TEST_API_BASE','https://openrouter.ai/api/v1')
+    assert f'model_providers.cala_api.base_url="{base}"' in sys.argv
     assert 'model_providers.cala_api.env_key="CALA_MODEL_API_KEY"' in sys.argv
     assert 'model_providers.cala_api.wire_api="responses"' in sys.argv
     assert os.environ['CALA_MODEL_API_KEY'] not in str(sys.argv)
@@ -92,6 +93,9 @@ for line in sys.stdin:
                 with open(os.environ['CALA_TEST_CATALOG_LOG'], 'a') as log:
                     print('model/list', file=log)
             item['supportedReasoningEfforts'] = [{'reasoningEffort':level} for level in ('low','medium','high','xhigh')]
+        if (Path(os.environ.get('CODEX_HOME','/nonexistent'))/'fixture-basic').exists():
+            if more: item['supportedReasoningEfforts']=[{'reasoningEffort':'low'}]
+            else: item={'model':'basic-only','displayName':'Basic only'}
         respond(req, {'data':[item], 'nextCursor':'second' if more else None})
     elif method == 'thread/sample':
         assert params['threadId'] == thread and params['disableMcp'] and params['expectedTurnId']

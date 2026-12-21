@@ -1,4 +1,7 @@
 {
+  "modelAccountCount": "{count} 个账号",
+  "modelApiCount": "{count} 个 API",
+  "apiFallbacks": "备用 API",
   "botAsk": "发消息给 Cala Bot…",
   "botHistory": "聊天记录",
   "botDecision": "决策",

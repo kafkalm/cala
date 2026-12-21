@@ -1,4 +1,7 @@
 {
+  "modelAccountCount": "{count} アカウント",
+  "modelApiCount": "{count} API",
+  "apiFallbacks": "予備の API",
   "botAsk": "Cala Bot にメッセージ…",
   "botHistory": "チャット履歴",
   "botDecision": "決定",

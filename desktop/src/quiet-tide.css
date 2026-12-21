@@ -187,7 +187,8 @@
 .connection-details pre {user-select:text;white-space:pre-wrap;overflow-wrap:anywhere;max-height:160px;overflow:auto;margin-top:12px;padding:12px;border-radius:8px;background:#78839a0d;line-height:1.65}
 @media(prefers-reduced-motion:no-preference) {.connection-panel[aria-busy=true] .connection-symbol svg{animation:running-orbit 2s linear infinite}}
 
- .agent-model-option small {flex:none;color:var(--text-secondary);font-size:11px}
+.agent-model-option .agent-model-detail{min-width:0;max-width:45%;flex:0 1 auto;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+.agent-model-option small {flex:none;color:var(--text-secondary);font-size:11px}
 .agent-model-option[data-popup-open] {background:var(--selected)}
 .agent-effort-menu {width:176px;max-width:calc(100vw - 20px);max-height:var(--available-height);overflow:auto;padding:6px;border:1px solid var(--seam);border-radius:12px;background:var(--card);color:var(--text-main)}
 .agent-effort-heading {padding:6px 9px 8px;font-size:11px;color:var(--text-secondary)}

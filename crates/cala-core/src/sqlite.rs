@@ -91,7 +91,11 @@ impl Db {
         tx.execute_batch("CREATE TABLE IF NOT EXISTS paired_device_hosts (device_id TEXT PRIMARY KEY REFERENCES paired_devices(id) ON DELETE CASCADE, host_id TEXT NOT NULL)")?;
         tx.execute_batch("CREATE TABLE IF NOT EXISTS pairing_short_code (singleton INTEGER PRIMARY KEY CHECK(singleton=1), data TEXT NOT NULL, digest BLOB NOT NULL)")?;
         tx.execute_batch(
-            "CREATE TABLE IF NOT EXISTS model_successes(
+            "CREATE TABLE IF NOT EXISTS source_api_fallbacks(
+            source TEXT NOT NULL REFERENCES source_policies(id),
+            connection_id TEXT NOT NULL REFERENCES model_connections(id) ON DELETE CASCADE,
+            priority INTEGER NOT NULL, PRIMARY KEY(source,connection_id));
+            CREATE TABLE IF NOT EXISTS model_successes(
             connection_id TEXT NOT NULL REFERENCES model_connections(id) ON DELETE CASCADE,
             agent TEXT NOT NULL, model TEXT NOT NULL,
             PRIMARY KEY(connection_id, agent, model)) WITHOUT ROWID",

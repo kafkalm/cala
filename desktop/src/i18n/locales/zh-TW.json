@@ -1,4 +1,7 @@
 {
+  "modelAccountCount": "{count} 個帳號",
+  "modelApiCount": "{count} 個 API",
+  "apiFallbacks": "備用 API",
   "botAsk": "傳訊息給 Cala Bot…",
   "botHistory": "聊天記錄",
   "botDecision": "決策",

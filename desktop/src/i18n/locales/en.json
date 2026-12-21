@@ -1,4 +1,7 @@
 {
+  "modelAccountCount": "{count} accounts",
+  "modelApiCount": "{count} APIs",
+  "apiFallbacks": "Backup APIs",
   "botAsk": "Message Cala Bot…",
   "botHistory": "Chat history",
   "botDecision": "Decisions",

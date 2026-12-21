@@ -144,38 +144,58 @@ pub(super) async fn reorder(
 }
 pub(super) async fn policy(State(app): State<Arc<App>>, Path(source): Path<String>) -> ApiResult {
     kind(&source)?;
-    let enabled: bool = app
-        .db
-        .0
-        .lock()
-        .unwrap()
+    let c = app.db.0.lock().unwrap();
+    let enabled: bool = c
         .query_row(
             "SELECT auto_switch FROM source_policies WHERE id=?",
-            [source],
+            [&source],
             |r| r.get(0),
         )
         .map_err(anyhow::Error::from)?;
-    Ok(Json(json!({"auto_switch":enabled})))
+    let apis = accounts::api_fallbacks(&c, &source).map_err(anyhow::Error::from)?;
+    Ok(Json(json!({"auto_switch":enabled,"api_fallbacks":apis})))
 }
 #[derive(Deserialize)]
 pub(super) struct Policy {
     auto_switch: bool,
+    api_fallbacks: Option<Vec<String>>,
 }
 pub(super) async fn save_policy(
     State(app): State<Arc<App>>,
     Path(source): Path<String>,
     Json(body): Json<Policy>,
 ) -> ApiResult {
-    kind(&source)?;
-    app.db
-        .0
-        .lock()
-        .unwrap()
-        .execute(
+    let agent = kind(&source)?;
+    {
+        let mut c = app.db.0.lock().unwrap();
+        let tx = c.transaction().map_err(anyhow::Error::from)?;
+        if let Some(ids) = body.api_fallbacks {
+            tx.execute("DELETE FROM source_api_fallbacks WHERE source=?", [&source])
+                .map_err(anyhow::Error::from)?;
+            for (priority, id) in ids.iter().enumerate() {
+                if ids[..priority].contains(id)
+                    || crate::model_providers::native(id)
+                    || crate::model_providers::validate(&tx, id, agent.name()).is_err()
+                {
+                    return Err(ApiError(
+                        StatusCode::BAD_REQUEST,
+                        "Expected a compatible API provider".into(),
+                    ));
+                }
+                tx.execute(
+                    "INSERT INTO source_api_fallbacks VALUES(?,?,?)",
+                    params![source, id, priority],
+                )
+                .map_err(anyhow::Error::from)?;
+            }
+        }
+        tx.execute(
             "UPDATE source_policies SET auto_switch=? WHERE id=?",
             params![body.auto_switch, source],
         )
         .map_err(anyhow::Error::from)?;
+        tx.commit().map_err(anyhow::Error::from)?;
+    }
     policy(State(app), Path(source)).await
 }
 pub(super) async fn rename(

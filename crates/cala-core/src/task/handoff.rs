@@ -100,7 +100,7 @@ impl Repository<'_> {
             [id],
         )?;
         ensure!(tx.execute("UPDATE session_switches SET state='prepared' WHERE task_id=? AND request_id=? AND state='pending'",params![id,change.request_id])?==1,"Switch is no longer pending");
-        let (mut id_for_turn, model, effort) = match &change.provider_id {
+        let (mut id_for_turn, model, mut effort) = match &change.provider_id {
             Some(id) => (id.clone(), change.model.clone(), None),
             None if change.agent == task.session.agent => (
                 task.session
@@ -130,11 +130,11 @@ impl Repository<'_> {
         if change.request_id.starts_with("account-fallback-")
             || change.request_id.starts_with("quota-reset-")
         {
-            if let Some(pool) = task
-                .session
-                .provider_id
-                .as_deref()
-                .filter(|id| crate::model_providers::pool_source(id).is_some())
+            effort = task.session.reasoning_effort.clone();
+            if let Some(pool) =
+                task.session.provider_id.as_deref().filter(|id| {
+                    account.is_some() && crate::model_providers::pool_source(id).is_some()
+                })
             {
                 id_for_turn = pool.into();
             }

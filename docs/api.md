@@ -887,13 +887,15 @@ Schema v7 migrates `codex_accounts` to `subscription_accounts(id,name,priority,s
 | Add named account | `POST /v1/subscriptions/{source}/accounts` with `{name}` |
 | Official CLI login | `POST /v1/subscriptions/{source}/accounts/{id}/login` |
 | Reorder source accounts | `PUT /v1/subscriptions/{source}/accounts/order` with complete `{ids}` |
-| Read/write source policy | `GET/PUT /v1/subscriptions/{source}/policy` with `{auto_switch}` |
+| Read/write source policy | `GET/PUT /v1/subscriptions/{source}/policy` with `{auto_switch, api_fallbacks?: string[]}` |
 
 These routes support remote Host forwarding. Account rows contain `id`, `connection_id`, `is_default`, `name`, `native` and `login`.
 
 Managed native Codex profiles use `CODEX_HOME=<data>/codex-accounts/{id}` and CLI file credentials. The default account retains its existing credential store. Claude profiles use `CLAUDE_CONFIG_DIR=<data>/claude-accounts/{id}` with `claude auth login/status`; credentials and renewal stay with Claude Code, including Keychain handling. Default Claude uses the existing CLI directory. See [official multi-account authentication](https://code.claude.com/docs/en/authentication#log-in-with-multiple-accounts). Cala does not extract Claude tokens. Missing native login never silently falls back to API billing.
 
-Native rotation follows an explicit quota rejection and failed turn. It starts the next signed-in, model-compatible account in a fresh session with the same worktree and bounded Cala history. This is history handoff, not lossless native-session migration. Source selection remains unchanged. When all accounts are exhausted, advertised reset times produce persistent quota waiting, including Claude, with Host restart recovery. No reset time means interruption. Arbitrary execution/authentication errors do not rotate accounts.
+For a subscription pool, `GET /v1/agents/{agent}/models?provider_id={pool}` merges signed-in catalogs by model ID in account priority order. Each model includes the union of `reasoning_efforts` and `accounts: [{id, reasoning_efforts}]`. Only accounts advertising the requested model and explicit effort qualify. A namespaced API entry may return a `match_id` for comparing with the subscription model. The original `id` is used in API requests.
+
+After an explicit quota rejection, a pooled Task with automatic switching enabled tries the other compatible accounts in order, then the first matching API in the source's current `api_fallbacks`. This list defaults to empty. Omit it on PUT to retain the list, or send an empty array to clear it. Every listed connection must support the source's Agent. A switch starts a new session with bounded Cala history in the same worktree and preserves the requested reasoning effort. A switch to an API records that concrete connection and its model ID. Direct API sessions do not rotate. If no route qualifies, an advertised reset time allows persistent quota waiting, otherwise the Task is interrupted. Authentication and general execution errors do not trigger rotation.
 
 `GET /v1/provider-presets` lists direct API connections. API billing is separate from CLI subscriptions.
 

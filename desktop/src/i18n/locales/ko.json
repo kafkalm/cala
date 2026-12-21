@@ -1,4 +1,7 @@
 {
+  "modelAccountCount": "계정 {count}개",
+  "modelApiCount": "API {count}개",
+  "apiFallbacks": "예비 API",
   "botAsk": "Cala Bot에게 메시지 보내기…",
   "botHistory": "대화 기록",
   "botDecision": "결정",

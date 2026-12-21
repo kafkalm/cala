@@ -200,9 +200,14 @@ async fn run(app: &Arc<App>, flow: &str) -> Result<String> {
             .map(|_| "openrouter/auto")
     });
     let account = if let Some(source) = provider.and_then(crate::model_providers::pool_source) {
-        crate::agents::accounts::first_available(app, source, model, None)
-            .await?
-            .0
+        crate::agents::accounts::first_available(
+            app,
+            source,
+            model,
+            settings["reasoning_effort"].as_str(),
+            None,
+        )
+        .await?
     } else {
         provider
             .and_then(crate::model_providers::account)
