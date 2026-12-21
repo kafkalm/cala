@@ -56,7 +56,9 @@ async fn answer(app: &App, task: &str, input: Ask) -> Result<String> {
     let _process = app
         .processes
         .register(task, crate::processes::Kind::Side, agent.pid());
-    agent.ask(model, &input.prompt).await
+    let answer = agent.ask(model, &input.prompt).await?;
+    agent.record_api_success(app, service.as_ref(), model);
+    Ok(answer)
 }
 
 // Keep only in-flight questions and a short-lived result. A remote operation

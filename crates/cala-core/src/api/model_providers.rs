@@ -495,6 +495,8 @@ async fn update_at(
     };
     if let Some(key) = key {
         save_key(dir, &id, key)?;
+        c.execute("DELETE FROM model_successes WHERE connection_id=?", [&id])
+            .map_err(anyhow::Error::from)?;
     }
     if body.name.is_some() || base.is_some() {
         c.execute(
@@ -622,7 +624,16 @@ mod tests {
                         assert_eq!(h["anthropic-version"], "2023-06-01");
                         "messages-model"
                     };
-                    Json(json!({"data":[{"id":model}]}))
+                    Json(json!({"data":[
+                        {"id":model},
+                        {"id":"speech/whisper-1"},
+                        {"id":"text-embedding-3-small"},
+                        {"id":"no-tools","capabilities":{"tools":false}},
+                        {"id":"images","architecture":{"output_modalities":["image"]}},
+                        {"id":"chat-only","supported_endpoints":["/v1/chat/completions"]},
+                        {"id":"anthropic/claude","supported_endpoints":["/v1/responses"],"supported_parameters":["tools"]},
+                        {"id":"gateway/gpt","supported_endpoint_types":["anthropic"],"supports_function_calling":true}
+                    ]}))
                 }),
             );
             axum::serve(listener, router).await.unwrap();
@@ -653,24 +664,18 @@ mod tests {
             assert_eq!(item["base_url"], base);
             assert!(!item.to_string().contains("test-secret"));
             let id = item["id"].as_str().unwrap();
-            let adapter =
-                db.0.lock()
-                    .unwrap()
-                    .query_row(
-                        "SELECT adapter FROM model_connections WHERE id=?",
-                        [id],
-                        |r| r.get(0),
-                    )
-                    .unwrap();
-            let service = Service {
-                adapter,
-                base: base.clone(),
-                key: std::fs::read_to_string(key_path(dir.path(), id)).unwrap(),
-            };
-            let catalog = service.models(agent, dir.path(), id).await.unwrap();
+            let service = Service::load_at(&db.0.lock().unwrap(), dir.path(), id, agent).unwrap();
+            let catalog = service.models(dir.path()).await.unwrap();
+            assert_eq!(catalog["models"].as_array().unwrap().len(), 2);
             assert_eq!(catalog["models"][0]["id"], model);
+            let expected = if agent == AgentKind::Codex {
+                "anthropic/claude"
+            } else {
+                "gateway/gpt"
+            };
+            assert_eq!(catalog["models"][1]["id"], expected);
             let (mut args, mut env) = (vec![], vec![]);
-            service.configure(agent, &mut args, &mut env).unwrap();
+            service.configure(&mut args, &mut env).unwrap();
             if agent == AgentKind::Codex {
                 assert!(args.contains(&format!("model_providers.cala_api.base_url=\"{base}\"")));
                 assert!(env.contains(&("CALA_MODEL_API_KEY".into(), service.key)));
@@ -683,6 +688,13 @@ mod tests {
                 base_url: Some("https://other.example".into()),
                 api_key,
             };
+            db.0.lock()
+                .unwrap()
+                .execute(
+                    "INSERT INTO model_successes VALUES(?,?,?)",
+                    [id, agent.name(), model],
+                )
+                .unwrap();
             assert!(update_at(&db, dir.path(), id.into(), change(None), "")
                 .await
                 .is_err());
@@ -697,6 +709,16 @@ mod tests {
             .unwrap()
             .0;
             assert_eq!(edited["base_url"], "https://other.example");
+            assert!(!db
+                .0
+                .lock()
+                .unwrap()
+                .query_row(
+                    "SELECT EXISTS(SELECT 1 FROM model_successes WHERE connection_id=?)",
+                    [id],
+                    |r| r.get::<_, bool>(0)
+                )
+                .unwrap());
             assert_eq!(
                 std::fs::read_to_string(key_path(dir.path(), id)).unwrap(),
                 "new-key"

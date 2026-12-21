@@ -1,4 +1,5 @@
 //! Credentials and endpoints belong to the executor. Only IDs enter Task history.
+mod catalog;
 use crate::agents::AgentKind;
 use crate::App;
 use anyhow::{bail, ensure, Context, Result};
@@ -8,6 +9,8 @@ use std::{fs, io::Write, path::Path};
 
 #[derive(PartialEq)]
 pub(crate) struct Service {
+    id: String,
+    agent: AgentKind,
     pub adapter: String,
     pub base: String,
     pub(crate) key: String,
@@ -183,6 +186,9 @@ pub(crate) fn save_key(dir: &Path, id: &str, key: &str) -> Result<()> {
 impl Service {
     pub fn load(app: &App, id: &str, agent: AgentKind) -> Result<Self> {
         let c = app.db.0.lock().unwrap();
+        Self::load_at(&c, &app.data, id, agent)
+    }
+    pub(crate) fn load_at(c: &Connection, dir: &Path, id: &str, agent: AgentKind) -> Result<Self> {
         let (adapter, base): (String, String) = c
             .query_row(
                 "SELECT adapter,base_url FROM model_connections WHERE id=?",
@@ -196,19 +202,35 @@ impl Service {
             "Model provider does not support this Agent"
         );
         Ok(Self {
+            id: id.to_owned(),
+            agent,
             adapter,
             base,
-            key: fs::read_to_string(key_path(&app.data, id))
-                .context("Cannot read model provider key")?,
+            key: fs::read_to_string(key_path(dir, id)).context("Cannot read model provider key")?,
         })
     }
-    pub fn configure(
-        &self,
-        agent: AgentKind,
-        args: &mut Vec<String>,
-        env: &mut Vec<(String, String)>,
-    ) -> Result<()> {
-        match agent.protocol() {
+    pub(crate) fn record_success(&self, app: &App, model: Option<&str>) {
+        let Some(model) = model.filter(|m| !m.is_empty()) else {
+            return;
+        };
+        let c = app.db.0.lock().unwrap();
+        // A completed turn may belong to a gateway or key replaced while it ran.
+        if Self::load_at(&c, &app.data, &self.id, self.agent)
+            .as_ref()
+            .ok()
+            != Some(self)
+        {
+            return;
+        }
+        if let Err(e) = c.execute(
+            "INSERT OR IGNORE INTO model_successes(connection_id,agent,model) VALUES (?,?,?)",
+            [self.id.as_str(), self.agent.name(), model],
+        ) {
+            eprintln!("Could not record model compatibility: {e}");
+        }
+    }
+    pub fn configure(&self, args: &mut Vec<String>, env: &mut Vec<(String, String)>) -> Result<()> {
+        match self.agent.protocol() {
             crate::agents::stdio::Protocol::Codex => {
                 let base = serde_json::to_string(&self.base)?;
                 for option in [
@@ -264,13 +286,21 @@ impl Service {
         }
         Ok(())
     }
-    pub async fn models(&self, agent: AgentKind, dir: &Path, id: &str) -> Result<Value> {
+    pub async fn models(&self, dir: &Path) -> Result<Value> {
         let client = reqwest::Client::builder()
             .timeout(std::time::Duration::from_secs(10))
             .redirect(reqwest::redirect::Policy::none())
             .build()?;
         let anthropic = matches!(self.adapter.as_str(), "anthropic" | "custom-anthropic");
-        let path = if anthropic { "v1/models" } else { "models" };
+        let path = match self.adapter.as_str() {
+            "openrouter" => match self.agent {
+                AgentKind::Codex => "models/user?client=codex",
+                AgentKind::Claude => "models/user?client=claude_code",
+                _ => bail!("Unsupported OpenRouter agent"),
+            },
+            _ if anthropic => "v1/models",
+            _ => "models",
+        };
         let mut models = Vec::new();
         let mut prices = serde_json::Map::new();
         let mut after = None::<String>;
@@ -297,7 +327,9 @@ impl Service {
                         prices.insert(id.to_owned(), json!({"input":pricing.get("prompt"),"output":pricing.get("completion"),"cached":pricing.get("input_cache_read")}));
                     }
                 }
-                models.push(json!({"id":id,"name":row["name"].as_str().or(row["display_name"].as_str()).unwrap_or(id),"reasoning_efforts":crate::agents::models::efforts(row)}));
+                if let Some(model) = catalog::entry(row, id, self.agent) {
+                    models.push(model);
+                }
             }
             if !anthropic || page["has_more"] != true {
                 break;
@@ -306,10 +338,10 @@ impl Service {
             ensure!(seen.insert(cursor.to_owned()), "Repeated model cursor");
             after = Some(cursor.to_owned());
         }
-        if let Err(e) = save_prices(dir, id, &prices) {
-            eprintln!("Could not cache model pricing for {id}: {e}");
+        if let Err(e) = save_prices(dir, &self.id, &prices) {
+            eprintln!("Could not cache model pricing for {}: {e}", self.id);
         }
-        Ok(json!({"agent":agent.name(),"status":"available","models":models}))
+        Ok(json!({"agent":self.agent.name(),"status":"available","models":models}))
     }
 }
 

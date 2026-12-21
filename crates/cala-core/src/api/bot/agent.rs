@@ -365,6 +365,7 @@ async fn run(app: &Arc<App>, flow: &str) -> Result<String> {
     };
     let result = tokio::time::timeout(Duration::from_secs(app.timeout), execute).await;
     if matches!(&result, Ok(Ok(_))) {
+        agent.record_api_success(app, service.as_ref(), model);
         agent.finish(&app.bot_processes).await?;
     } else {
         agent.terminate().await?;

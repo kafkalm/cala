@@ -78,6 +78,7 @@ async fn decide(
     .await;
     agent.terminate().await?;
     let answer = result.context("Radar Agent timed out")??;
+    agent.record_api_success(app, service.as_ref(), model.as_deref());
     let text = answer.trim();
     let json = text
         .strip_prefix("```json")

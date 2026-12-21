@@ -367,6 +367,9 @@ async fn serve(
                 }
                 let turn=&frame["params"]["turn"];
                 let terminal=frame["method"]=="turn/completed" && frame["params"]["threadId"]==session.thread && session.turn.is_some() && turn["id"].as_str()==session.turn.as_deref();
+                if terminal && turn["status"]=="completed" {
+                    session.rpc.record_api_success(&session.app, service.as_ref(), model.or(session.selected_model.as_deref()));
+                }
                 let limited=service.is_none() && terminal && turn["status"]=="failed" && session.quota_limited;
                 if limited {
                     session.app.db.tasks().event(&session.task,"agent.frame",frame.clone())?;

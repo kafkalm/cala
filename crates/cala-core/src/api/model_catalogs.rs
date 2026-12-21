@@ -2,7 +2,7 @@
 use super::{ApiError, ApiResult, App, Json, StatusCode};
 use crate::agents::AgentKind;
 use std::{
-    collections::HashMap,
+    collections::{HashMap, HashSet},
     future::Future,
     sync::{Arc, Mutex},
     time::Duration,
@@ -19,17 +19,25 @@ pub(crate) struct ModelCatalogs(Mutex<HashMap<Key, Catalog>>);
 impl ModelCatalogs {
     pub(super) async fn get(&self, app: &Arc<App>, agent: AgentKind, id: String) -> ApiResult {
         let host = Arc::downgrade(app);
-        self.read((agent.name(), id.clone()), move || {
-            let app = host.upgrade();
-            let id = id.clone();
-            async move {
-                let app = app.ok_or_else(|| {
-                    ApiError(StatusCode::SERVICE_UNAVAILABLE, "Core stopped".into())
-                })?;
-                discover(&app, agent, &id).await
-            }
-        })
-        .await
+        let connection = id.clone();
+        let mut catalog = self
+            .read((agent.name(), id.clone()), move || {
+                let app = host.upgrade();
+                let id = connection.clone();
+                async move {
+                    let app = app.ok_or_else(|| {
+                        ApiError(StatusCode::SERVICE_UNAVAILABLE, "Core stopped".into())
+                    })?;
+                    discover(&app, agent, &id).await
+                }
+            })
+            .await?;
+        if !crate::model_providers::native(&id) {
+            // Apply after cloning the shared catalog so a successful turn shows up immediately.
+            let c = app.db.0.lock().unwrap();
+            prioritize_verified(&c, &id, agent, &mut catalog.0)?;
+        }
+        Ok(catalog)
     }
 
     async fn read<F, Fut>(&self, key: Key, load: F) -> ApiResult
@@ -44,8 +52,9 @@ impl ModelCatalogs {
                 reader.clone()
             } else {
                 let (writer, reader) = watch::channel(None);
+                let api = !crate::model_providers::native(&key.1);
                 entries.insert(key, reader.clone());
-                tokio::spawn(refresh(writer, load));
+                tokio::spawn(refresh(writer, load, api));
                 reader
             }
         };
@@ -77,6 +86,7 @@ impl ModelCatalogs {
 async fn refresh<F: Future<Output = ApiResult>>(
     writer: watch::Sender<Option<ApiResult>>,
     load: impl Fn() -> F,
+    api: bool,
 ) {
     loop {
         let result = tokio::select! {
@@ -85,12 +95,20 @@ async fn refresh<F: Future<Output = ApiResult>>(
         };
         let available = result.as_ref().is_ok_and(|Json(data)| {
             data["status"] == "available"
-                && data["models"].as_array().is_some_and(|v| !v.is_empty())
+                && data["models"]
+                    .as_array()
+                    .is_some_and(|v| api || !v.is_empty())
         });
         if available {
             writer.send_replace(Some(result));
+        } else if let Err(ApiError(StatusCode::UNAUTHORIZED | StatusCode::FORBIDDEN, message)) =
+            result
+        {
+            // A gateway credential failure must not invalidate the client's pairing with Core.
+            writer.send_replace(Some(Err(ApiError(StatusCode::BAD_GATEWAY, message))));
+            return;
         } else if writer.borrow().is_none() {
-            // Only a cold read surfaces the error. A failed refresh keeps the last good list.
+            // Keep the last list on transient errors, never after access is revoked.
             writer.send_replace(Some(result));
             return;
         }
@@ -99,6 +117,33 @@ async fn refresh<F: Future<Output = ApiResult>>(
             _ = tokio::time::sleep(REFRESH) => {}
         }
     }
+}
+
+fn prioritize_verified(
+    c: &rusqlite::Connection,
+    id: &str,
+    agent: AgentKind,
+    data: &mut serde_json::Value,
+) -> anyhow::Result<()> {
+    let mut query =
+        c.prepare_cached("SELECT model FROM model_successes WHERE connection_id=? AND agent=?")?;
+    let successes = query
+        .query_map([id, agent.name()], |row| row.get(0))?
+        .collect::<rusqlite::Result<HashSet<String>>>()?;
+    if !successes.is_empty() {
+        if let Some(models) = data["models"].as_array_mut() {
+            for model in models.iter_mut() {
+                if model["id"]
+                    .as_str()
+                    .is_some_and(|id| successes.contains(id))
+                {
+                    model["verified"] = true.into();
+                }
+            }
+            models.sort_by_key(|m| m["verified"] != true);
+        }
+    }
+    Ok(())
 }
 
 async fn discover(app: &App, provider: AgentKind, id: &str) -> ApiResult {
@@ -110,12 +155,14 @@ async fn discover(app: &App, provider: AgentKind, id: &str) -> ApiResult {
     }
     if !crate::model_providers::native(id) {
         let service = crate::model_providers::Service::load(app, id, provider)?;
-        return Ok(Json(
-            service
-                .models(provider, &app.data, id)
-                .await
-                .map_err(|e| ApiError(StatusCode::BAD_GATEWAY, e.to_string()))?,
-        ));
+        return Ok(Json(service.models(&app.data).await.map_err(|e| {
+            let status = e
+                .downcast_ref::<reqwest::Error>()
+                .and_then(|e| e.status())
+                .filter(|s| matches!(*s, StatusCode::UNAUTHORIZED | StatusCode::FORBIDDEN))
+                .unwrap_or(StatusCode::BAD_GATEWAY);
+            ApiError(status, e.to_string())
+        })?));
     }
     let env = if let Some((source, account)) = crate::subscriptions::pinned(id) {
         (source.env)(app, account)
@@ -151,6 +198,51 @@ mod tests {
 
     fn catalog(id: &str) -> ApiResult {
         Ok(Json(json!({"status":"available","models":[{"id":id}]})))
+    }
+
+    #[test]
+    fn success_is_scoped_and_cannot_restore_a_removed_model() {
+        let dir = tempfile::tempdir().unwrap();
+        let db = crate::sqlite::Db::open(&dir.path().join("db"), dir.path()).unwrap();
+        let c = db.0.lock().unwrap();
+        c.execute_batch("INSERT INTO model_connections VALUES('a','A','openrouter',''),('b','B','openrouter','');
+            INSERT INTO model_successes VALUES('a','codex','last'),('a','codex','gone'),('a','claude','second'),('b','codex','first');").unwrap();
+        let mut data = json!({"models":[{"id":"first"},{"id":"second"},{"id":"last"}]});
+        prioritize_verified(&c, "a", AgentKind::Codex, &mut data).unwrap();
+        assert_eq!(
+            data["models"],
+            json!([{"id":"last","verified":true},{"id":"first"},{"id":"second"}])
+        );
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn api_refresh_drops_stale_models_on_empty_lists_and_revocation() {
+        let cache = ModelCatalogs::default();
+        let key = ("codex", "api".to_owned());
+        let calls = Arc::new(AtomicUsize::new(0));
+        let read = || {
+            let calls = calls.clone();
+            cache.read(key.clone(), move || {
+                let n = calls.fetch_add(1, SeqCst);
+                async move {
+                    match n {
+                        0 | 2 => catalog("one"),
+                        1 => Ok(Json(json!({"status":"available","models":[]}))),
+                        3 => Err(ApiError(StatusCode::FORBIDDEN, "denied".into())),
+                        _ => catalog("two"),
+                    }
+                }
+            })
+        };
+        for expected in [1, 0, 1] {
+            assert_eq!(
+                read().await.unwrap().0["models"].as_array().unwrap().len(),
+                expected
+            );
+            tokio::time::advance(REFRESH).await;
+            tokio::task::yield_now().await;
+        }
+        assert_eq!(read().await.unwrap().0["models"][0]["id"], "two");
     }
 
     #[tokio::test(start_paused = true)]
@@ -196,7 +288,7 @@ mod tests {
     #[tokio::test]
     async fn cold_errors_retry_and_catalogs_are_isolated_by_agent_and_provider() {
         let cache = ModelCatalogs::default();
-        let key = ("codex", "api".to_owned());
+        let key = ("codex", "native-codex".to_owned());
         let failed = cache
             .read(key.clone(), || async {
                 Err(ApiError(StatusCode::BAD_GATEWAY, "offline".into()))

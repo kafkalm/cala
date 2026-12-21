@@ -90,6 +90,12 @@ impl Db {
         tx.execute_batch("CREATE TABLE IF NOT EXISTS revoked_pairing_grants (id TEXT PRIMARY KEY NOT NULL, token_digest BLOB NOT NULL)")?;
         tx.execute_batch("CREATE TABLE IF NOT EXISTS paired_device_hosts (device_id TEXT PRIMARY KEY REFERENCES paired_devices(id) ON DELETE CASCADE, host_id TEXT NOT NULL)")?;
         tx.execute_batch("CREATE TABLE IF NOT EXISTS pairing_short_code (singleton INTEGER PRIMARY KEY CHECK(singleton=1), data TEXT NOT NULL, digest BLOB NOT NULL)")?;
+        tx.execute_batch(
+            "CREATE TABLE IF NOT EXISTS model_successes(
+            connection_id TEXT NOT NULL REFERENCES model_connections(id) ON DELETE CASCADE,
+            agent TEXT NOT NULL, model TEXT NOT NULL,
+            PRIMARY KEY(connection_id, agent, model)) WITHOUT ROWID",
+        )?;
         tx.execute_batch("CREATE TABLE IF NOT EXISTS subscription_types(source TEXT PRIMARY KEY, pool TEXT NOT NULL, agent TEXT NOT NULL, default_account TEXT NOT NULL, prefix TEXT NOT NULL);
             DROP TRIGGER IF EXISTS register_subscription_provider;
             CREATE TRIGGER register_subscription_provider AFTER INSERT ON subscription_accounts BEGIN

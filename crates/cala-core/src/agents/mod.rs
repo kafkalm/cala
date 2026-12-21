@@ -137,6 +137,7 @@ pub struct Agent {
     shell_config: Value,
     thread: String,
     turn: Option<String>,
+    rerouted_model: Option<String>,
     cwd: String,
     reasoning_effort: Option<String>,
     restore_method: Option<&'static str>,
@@ -214,7 +215,7 @@ impl Agent {
                 .filter(|(key, _)| !stdio::SESSION_ENV.contains(&key.as_str())),
         );
         if let Some(service) = service {
-            service.configure(kind, &mut args, &mut env)?;
+            service.configure(&mut args, &mut env)?;
         }
         let mut shell_config = Value::Null;
         let mut binding = None;
@@ -287,6 +288,7 @@ impl Agent {
             can_close: false,
             thread,
             turn: None,
+            rerouted_model: None,
             cwd: cwd.into(),
             reasoning_effort: reasoning_effort.map(str::to_owned),
             restore_method: None,
@@ -314,6 +316,16 @@ impl Agent {
         }
         value
     }
+    pub(crate) fn record_api_success(
+        &self,
+        app: &crate::App,
+        service: Option<&model_providers::Service>,
+        model: Option<&str>,
+    ) {
+        if let Some(service) = service {
+            service.record_success(app, self.rerouted_model.as_deref().or(model));
+        }
+    }
     pub async fn request(&mut self, method: &str, mut params: Value) -> Result<Value> {
         if self.kind.protocol() == Protocol::Codex {
             if method == "thread/start" && !self.dynamic_tools.is_empty() {
@@ -335,6 +347,10 @@ impl Agent {
             }
             if method == "turn/start" {
                 self.instructions.attach(&mut params);
+                let result = self.rpc.request(method, params).await?;
+                self.turn = result["turn"]["id"].as_str().map(str::to_owned);
+                self.rerouted_model = None;
+                return Ok(result);
             }
             return self.rpc.request(method, params).await;
         }
@@ -482,7 +498,23 @@ impl Agent {
             return Ok(event);
         }
         if self.kind.protocol() == Protocol::Codex {
-            return self.rpc.events.recv().await.context("Agent disconnected")?;
+            let frame = self
+                .rpc
+                .events
+                .recv()
+                .await
+                .context("Agent disconnected")??;
+            if frame["method"] == "model/rerouted" {
+                if let Some((Some(model), _)) = reported::update(
+                    self.kind,
+                    "model/rerouted",
+                    &frame["params"],
+                    self.turn.as_deref(),
+                ) {
+                    self.rerouted_model = Some(model.to_owned());
+                }
+            }
+            return Ok(frame);
         }
         loop {
             let frame = if let Some(prompt) = self.prompt.as_mut() {

@@ -569,6 +569,10 @@ with tempfile.TemporaryDirectory(prefix='cala-test-') as tmp:
         meter=router_usage()
         assert meter['total_tokens']==50000 and meter['cost_usd'] is None, meter
         assert not meter['cost_complete']
+        rerouted = request('/v1/tasks', {'topic_id':topic['topic']['id'], 'title':'API reroute',
+                                         'prompt':'fixture-reroute', 'provider_id':rid, 'model':'requested'})
+        request('/v1/tasks/'+rerouted['id']+'/run',{})
+        assert wait(rerouted['id'])['session']['effective_config']['model']=='fallback'
         service_config={'agent':'claude','model':'fixture/router','provider_id':rid,'permission_mode':'ask_for_approval'}
         config_path='/v1/tasks/'+tid+'/session/config'
         result=request(config_path,service_config,method='PUT')
@@ -578,6 +582,9 @@ with tempfile.TemporaryDirectory(prefix='cala-test-') as tmp:
         switched=wait(tid)['session']
         assert switched['id']==current['id'] and switched['effective_config']['agent']=='claude'
         assert switched['effective_config']['provider_id']==rid and switched['effective_config']['reasoning_effort'] is None
+        with sqlite3.connect(data/'cala.sqlite') as db:
+            used = db.execute('SELECT agent,model FROM model_successes WHERE connection_id=?',(rid,))
+            assert set(used) == {('codex','openrouter/auto'),('codex','fallback'),('claude','fixture/router')}
         selected=request(config_path,{'agent':'claude','model':'second-model','permission_mode':'ask_for_approval'},method='PUT')['selected']
         assert selected['provider_id']==rid
         assert key not in json.dumps(request('/v1/snapshot'))
