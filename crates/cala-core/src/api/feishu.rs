@@ -8,9 +8,16 @@ pub(super) struct Filter {
     draft: Option<String>,
 }
 pub(super) async fn list(State(app): State<Arc<App>>, Query(filter): Query<Filter>) -> ApiResult {
-    Ok(Json(
-        json!({"bindings":app.db.feishu_bindings(filter.account.as_deref())?}),
-    ))
+    let mut result = json!({"bindings":app.db.feishu_bindings(filter.account.as_deref())?});
+    // Deliver settings refresh requests on the worker's existing local poll.
+    let requested = app
+        .feishu
+        .profile_requested_at
+        .load(std::sync::atomic::Ordering::Relaxed);
+    if filter.account.is_some() && requested > 0 {
+        result["profile_requested_at"] = json!(requested);
+    }
+    Ok(Json(result))
 }
 pub(super) async fn bind(State(app): State<Arc<App>>, Json(binding): Json<Binding>) -> ApiResult {
     app.db.bind_feishu(&binding)?;
@@ -30,19 +37,39 @@ pub(super) struct AccountName {
     name: String,
 }
 pub(super) async fn accounts(State(app): State<Arc<App>>) -> ApiResult {
-    let c = app.db.0.lock().unwrap();
-    let mut q = c
-        .prepare("SELECT id,name FROM feishu_accounts ORDER BY rowid")
-        .map_err(anyhow::Error::from)?;
-    let rows = q
-        .query_map([], |r| {
-            let id: String = r.get(0)?;
-            Ok(json!({"id":id,"brand":brand(&id),"name":r.get::<_,String>(1)?}))
+    Ok(Json(Value::Array(account_rows(&app, None)?)))
+}
+pub(super) fn account_rows(app: &App, requested: Option<i64>) -> Result<Vec<Value>> {
+    let accounts = {
+        let c = app.db.0.lock().unwrap();
+        let mut q = c.prepare("SELECT id,name FROM feishu_accounts ORDER BY rowid")?;
+        let rows = q.query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)))?;
+        rows.collect::<rusqlite::Result<Vec<_>>>()?
+    };
+    Ok(accounts
+        .into_iter()
+        .map(|(id, fallback)| {
+            let file = Worker::directory(&app.data, &id).join("feishu-profile.json");
+            let profile: Value = std::fs::read(file)
+                .ok()
+                .and_then(|bytes| serde_json::from_slice(&bytes).ok())
+                .unwrap_or_default();
+            let name = profile["name"].as_str().unwrap_or(&fallback);
+            let mut row = json!({"id":id,"brand":brand(&id),"name":name});
+            if let Some(url) = profile["avatar_url"]
+                .as_str()
+                .filter(|url| url.starts_with("https://"))
+            {
+                row["avatar_url"] = json!(url);
+            }
+            if requested
+                .is_some_and(|at| at >= profile["refresh_after"].as_i64().unwrap_or_default())
+            {
+                row["profile_pending"] = json!(true);
+            }
+            row
         })
-        .map_err(anyhow::Error::from)?
-        .collect::<rusqlite::Result<Vec<_>>>()
-        .map_err(anyhow::Error::from)?;
-    Ok(Json(json!(rows)))
+        .collect())
 }
 pub(super) async fn add_account(
     State(app): State<Arc<App>>,

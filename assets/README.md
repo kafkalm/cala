@@ -25,6 +25,7 @@ import OpenAIIcon from '@assets/shared/agents/openai.inline.svg';
 ## 来源
 
 - OpenAI、Claude 和 OpenCode 标志改编自 [Orca](https://github.com/stablyai/orca) 的 provider-icons.tsx，见 [MIT 许可](shared/agents/orca-LICENSE)。
-- [Antigravity](https://antigravity.google/favicon.svg) 标志沿用原项目调整后的可视区域。飞书使用其站点图标。
+- [Antigravity](https://antigravity.google/favicon.svg) 标志沿用原项目调整后的可视区域。
+- 飞书和 Lark 共用 [Lark 官方透明图标](https://p16-hera-overseas.larksuitecdn.com/tos-mya-i-lojyj5t9n9/9b87226605154fb7b8141a9c94de22e9.png~tplv-lojyj5t9n9-origin.image)。
 - 国旗来自 [flag-icons](https://github.com/lipis/flag-icons)，见 [MIT 许可](shared/flags/LICENSE)。
 - 地图轮廓使用 [Natural Earth](https://www.naturalearthdata.com/about/terms-of-use/) 的公有领域数据，投影方式见[语言地图设计](../docs/design/proposals/language-map/README.md)。

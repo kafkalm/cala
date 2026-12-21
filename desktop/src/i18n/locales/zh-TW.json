@@ -682,6 +682,7 @@
   "autoSwitch": "自動切換",
   "refreshQuota": "重新整理額度",
   "signIn": "登入",
+  "addRobot": "新增機器人",
   "addAccount": "新增帳號",
   "defaultAccount": "預設帳號",
   "moveUp": "上移 {value}",

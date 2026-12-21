@@ -1,17 +1,40 @@
-import {accountName} from '../../api/accounts';
 import React,{useCallback,useEffect,useState} from 'react';
-import {Plus,RefreshCw} from 'lucide-react';
+import {ChevronDown,LoaderCircle,Plus,RefreshCw} from 'lucide-react';
+import {Collapsible} from '@base-ui/react/collapsible';
+import {Menu} from '@base-ui/react/menu';
 import {uiText} from '../../i18n';
 import {canManageDevices} from '../../api/host';
 import {workspaceError} from '../../api/workspace';
+import {AccountLabel,ConnectionIcon} from './ConnectionIcon';
 import {ConnectDialog} from './ConnectDialog';
 import {ConnectorInstall,type Service,type Provider,providerName,useConnectorInstallations} from './ConnectorInstall';
 import {useDevicePicker} from './DevicePicker';
 import type {WorkspaceApi} from '../../api/workspace';
 
-type Connection={brand?:'feishu'|'lark';id:string;name:string;status?:{running?:boolean;ready?:boolean;enabled?:boolean};phase?:string;enabled?:boolean};
+type Connection={brand?:'feishu'|'lark';id:string;name:string;avatar_url?:string;profile_pending?:boolean;status?:{running?:boolean;ready?:boolean;enabled?:boolean};phase?:string;enabled?:boolean};
 type Catalog=Record<Service,Connection[]>;
 type Props={readOnly?:boolean;api:WorkspaceApi};
+const feishuBrands=['feishu','lark'] as const;
+
+function AddBot({service,disabled,add}:{service:Service;disabled:boolean;add:(provider:Provider)=>void}){
+  const label=uiText('addRobot');
+  const content=<><Plus size={15}/><span>{label}</span></>;
+  const props={className:'settings-button am-add-button',disabled,'aria-label':label};
+  if(service==='slack')return <button type="button" {...props} onClick={()=>add('slack')}>{content}</button>;
+  return <Menu.Root>
+    <Menu.Trigger {...props}>{content}<ChevronDown size={14}/></Menu.Trigger>
+    <Menu.Portal container={document.querySelector('.workspace-app')}>
+      <Menu.Positioner className="base-positioner" align="end" sideOffset={6} collisionPadding={8}>
+        <Menu.Popup className="agent-picker-menu choice-menu base-popup connector-brands" aria-label={label}>
+          {feishuBrands.map(provider=>
+            <Menu.Item key={provider} nativeButton render={<button type="button"/>} onClick={()=>add(provider)}>
+              <ConnectionIcon kind={service}/>{providerName(provider)}
+            </Menu.Item>)}
+        </Menu.Popup>
+      </Menu.Positioner>
+    </Menu.Portal>
+  </Menu.Root>;
+}
 
 export function ConnectionsPage({api,readOnly}:Props){
   const [hostId,setHostId]=useState('');
@@ -28,7 +51,8 @@ export function ConnectionsPage({api,readOnly}:Props){
 function DeviceConnections({api,hostId,picker,readOnly}:Props&{hostId:string;picker:React.ReactNode}){
   const [catalog,setCatalog]=useState<Catalog>();
   const [dialog,setDialog]=useState<{initial:Provider;account?:string}>();
-  const [busy,setBusy]=useState(false),[loading,setLoading]=useState(true),[error,setError]=useState('');
+  const [expanded,setExpanded]=useState({feishu:true,slack:true});
+  const [busy,setBusy]=useState(''),[loading,setLoading]=useState(true),[error,setError]=useState('');
   const [revision,setRevision]=useState(0);
   const [rowError,setRowError]=useState<{key:string;message:string}>();
   const connectors=useConnectorInstallations(api);
@@ -43,22 +67,34 @@ function DeviceConnections({api,hostId,picker,readOnly}:Props&{hostId:string;pic
   const refresh=()=>setRevision(v=>v+1);
   useEffect(()=>{
     if(!extensions&&!connectors.failed)return;
-    let active=true;
+    let active=true,timer:ReturnType<typeof setTimeout>;
     setLoading(true);setError('');
-    void api<Catalog>('connectionCatalog').then(result=>{
-      if(active)setCatalog(result);
-    },e=>{if(active)setError(workspaceError(e))}).finally(()=>{if(active)setLoading(false)});
-    return ()=>{active=false};
+    async function read(attempt=0){
+      try{
+        const result=await api<Catalog>('connectionCatalog',{profiles:true});
+        if(!active)return;
+        setCatalog(result);
+        if(attempt<5&&result.feishu.some(row=>row.profile_pending))
+          timer=setTimeout(()=>void read(attempt+1),Math.min(1000*2**attempt,6000));
+      }catch(e){if(active&&!attempt)setError(workspaceError(e))}
+      finally{if(active&&!attempt)setLoading(false)}
+    }
+    void read();
+    return ()=>{active=false;clearTimeout(timer)};
   },[api,revision,extensions,connectors.failed]);
   async function perform(service:Service,id:string,op:string){
-    setBusy(true);setRowError(undefined);
+    setBusy(service+'/'+id);setRowError(undefined);
     try{await api(op,{id});refresh()}
     catch(e){setRowError({key:service+'/'+id,message:workspaceError(e)})}
-    finally{setBusy(false)}
+    finally{setBusy('')}
   }
   function close(){setDialog(undefined);refresh()}
-  async function connectSlack(id:string){
+  function showAccounts(service:Service){
+    setExpanded(prev=>({...prev,[service]:true}));
     close();
+  }
+  async function connectSlack(id:string){
+    showAccounts('slack');
     await perform('slack',id,'startSlack');
   }
   useEffect(()=>{
@@ -73,44 +109,55 @@ function DeviceConnections({api,hostId,picker,readOnly}:Props&{hostId:string;pic
     <header className="settings-page-heading"><h1>{uiText('connections')}</h1>
       <div className="settings-row-actions">{picker}
         <button type="button" className="settings-button settings-refresh" aria-label={uiText('refreshConnections')}
-          disabled={loading||busy} onClick={recheck}><RefreshCw size={16} className={loading?'status-spin':''}/></button>
+          disabled={loading||!!busy} onClick={recheck}><RefreshCw size={16} className={loading?'status-spin':''}/></button>
       </div>
     </header>
     {!readOnly&&dialog&&<ConnectDialog accounts={catalog?.feishu} {...{api,connectors,close}}
-      connectSlack={canConfigureSlack?connectSlack:undefined} {...dialog}/>}
+      connected={()=>showAccounts('feishu')} connectSlack={canConfigureSlack?connectSlack:undefined} {...dialog}/>}
     {(['feishu','slack'] as const).map(service=>{
       const feishu=service==='feishu',rows=catalog?.[service]??[];
       const usable=!readOnly&&extensions?.[service].ready&&(feishu||canConfigureSlack);
-      const disabled=busy||!!operations[service]?.action;
-      return <section className="settings-section settings-list connector-card" key={service}>
-        <ConnectorInstall service={service} state={connectors} manage readOnly={readOnly}/>
+      const disabled=!!busy||!!operations[service]?.action;
+      function renderAccount(row:Connection){
+        const pending=busy===service+'/'+row.id;
+        const connected=feishu?row.phase==='connected':row.status?.running&&row.status.ready!==false;
+        const connecting=feishu?['starting','connecting','configure','scan'].includes(row.phase||''):row.status?.running&&!connected;
+        const enabled=feishu?row.enabled:row.status?.running&&row.status.enabled;
+        const unknown=feishu?!row.phase||row.phase==='unknown':row.status?.running===undefined;
+        const status=connected?'connected':unknown?'unknown':connecting?'connectingLabel':row.phase==='error'||enabled?'connectionFailed':'notConnectedLabel';
+        const toggle=()=>void perform(service,row.id,feishu?'stopFeishu':enabled?'stopSlack':'startSlack');
+        return <div className="settings-row" key={row.id}>
+          <div className="settings-identity">
+            <strong>{row.avatar_url&&<img key={row.avatar_url} className="connector-avatar" alt="" src={row.avatar_url} loading="lazy"
+              referrerPolicy="no-referrer" onError={e=>{e.currentTarget.hidden=true}}/>}<AccountLabel account={{name:row.name}}/></strong>
+            <span className="settings-status" aria-busy={pending} data-state={!pending&&connected?'connected':'idle'}>{pending?<LoaderCircle size={14} className="status-spin"/>:uiText(status)}</span>
+          </div>
+          {usable&&<div className="settings-row-actions">
+            {enabled&&<button className="settings-button connector-toggle" type="button" disabled={disabled} onClick={toggle}>{uiText('disconnect')}</button>}
+            {(!enabled||row.phase==='scan')&&<button className="settings-button connector-toggle" type="button" disabled={disabled}
+              onClick={feishu?()=>setDialog({initial:row.brand??'feishu',account:row.id}):toggle}>{uiText('connect')}</button>}
+          </div>}
+          {rowError?.key===service+'/'+row.id&&<span role="alert" className="settings-error">{rowError.message}</span>}
+        </div>;
+      }
+      return <Collapsible.Root render={<section/>} className="settings-section settings-list connector-card" key={service}
+        open={!!readOnly||expanded[service]} onOpenChange={open=>setExpanded(prev=>({...prev,[service]:open}))}>
+        <ConnectorInstall service={service} state={connectors} manage readOnly={readOnly} count={rows.length}>
+          {usable&&catalog&&!extensions[service].external&&
+            <AddBot service={service} disabled={disabled} add={initial=>setDialog({initial})}/>}
+        </ConnectorInstall>
         {readOnly&&catalog&&!rows.length&&extensions?.[service].ready&&
           <div className="settings-row"><span className="settings-status">{uiText('notConnectedLabel')}</span></div>}
-        {rows.map(row=>{
-          const connected=feishu?row.phase==='connected':row.status?.running&&row.status.ready!==false;
-          const connecting=feishu?['starting','connecting','configure','scan'].includes(row.phase||''):row.status?.running&&!connected;
-          const enabled=feishu?row.enabled:row.status?.running&&row.status.enabled;
-          const unknown=feishu?!row.phase||row.phase==='unknown':row.status?.running===undefined;
-          const status=connected?'connected':unknown?'unknown':connecting?'connectingLabel':row.phase==='error'||enabled?'connectionFailed':'notConnectedLabel';
-          const toggle=()=>void perform(service,row.id,feishu?'stopFeishu':enabled?'stopSlack':'startSlack');
-          return <div className="settings-row" key={row.id}>
-            <div className="settings-identity">
-              <strong>{accountName(row)}</strong>
-              <span className="settings-status" data-state={connected?'connected':'idle'}>{uiText(status)}</span>
-            </div>
-            {usable&&<div className="settings-row-actions">
-              {enabled&&<button className="connector-toggle" type="button" disabled={disabled} onClick={toggle}>{uiText('disconnect')}</button>}
-              {(!enabled||row.phase==='scan')&&<button className="connector-toggle" type="button" disabled={disabled}
-                onClick={feishu?()=>setDialog({initial:row.brand??'feishu',account:row.id}):toggle}>{uiText('connect')}</button>}
-            </div>}
-            {rowError?.key===service+'/'+row.id&&<span role="alert" className="settings-error">{rowError.message}</span>}
-          </div>;
-        })}
-        {usable&&catalog&&(feishu&&!extensions.feishu.external?(['feishu','lark'] as const):[service]).map(initial=>
-          <button key={initial} type="button" className="settings-empty-action" disabled={disabled} onClick={()=>setDialog({initial})}>
-            <Plus size={16}/>{uiText('connect')} {providerName(initial)}
-          </button>)}
-      </section>;
+        {rows.length>0&&<Collapsible.Panel className="connector-accounts">
+          {feishu?feishuBrands.map(brand=>{
+            const accounts=rows.filter(row=>(row.brand??'feishu')===brand);
+            return accounts.length>0&&<section key={brand} className="connector-group">
+              <h3>{providerName(brand)}</h3>
+              {accounts.map(renderAccount)}
+            </section>;
+          }):rows.map(renderAccount)}
+        </Collapsible.Panel>}
+      </Collapsible.Root>;
     })}
     {error&&<p className="settings-error" role="alert">{error}</p>}
   </>;

@@ -14,7 +14,7 @@
 | Session 轮次跳转 | [桌面预览](proposals/session-turns/desktop.png) · [桌面跳转后](proposals/session-turns/desktop-chat.png) · [手机实测](proposals/session-turns/mobile.png) | 主聊天从第 2 条用户消息起显示右侧短线，每条对应一次提问或追加指令。悬停或按住预览问题和本轮最后一条回复，点按定位。方向键、Home、End 选择，回车跳转，Esc 收起预览。手机原生端随历史分页补充轮次。 |
 | Session 侧边聊天与消息操作 | [桌面并排、手机切换](proposals/session-side/README.md) | 在已有会话输入 `/side` 或 `/side 问题`。主聊天和侧边聊天独立输入、停止、滚动。手机也可从「⋯」进入。两端消息下方显示本地时间，跨日显示日期。主聊天在最终回复的 Agent 名称旁显示本轮用时，扣除等待审批和答复的时间。 |
 | 手机工作区 | [手机端功能表](../mobile-features.md) | 手机优先处理任务与反馈。会话工具从「⋯」进入，支持审阅和批注。设置里的「高级」收纳设备邀请、连接状态、项目查询和语音。项目与扩展配置保留在桌面。 |
-| 桌面连接器扩展 | [设备和版本管理](proposals/workspace-polish/connector-extensions.png) | 每个服务一张卡，复用 Agent 设备选择、版本及更新控件。右侧垃圾桶悬停和确认框均标明「卸载飞书 / Lark 连接器」或「卸载 Slack 连接器」。保留账号与绑定。 |
+| 桌面连接器扩展 | [设备和安装管理](proposals/workspace-polish/connector-extensions.png) | 每个服务一张卡，复用 Agent 设备选择。内置连接器随 Cala 发布，设置中隐藏版本和更新入口。右侧垃圾桶悬停和确认框均标明「卸载飞书 / Lark 连接器」或「卸载 Slack 连接器」。保留账号与绑定。 |
 | 手机首次连接 | [三幕引导与配对面板](proposals/mobile-pairing/README.md) | 在任意一幕点「连接电脑」，输入或粘贴 8 位码后自动连接。已有配对直接进入工作区。桌面 Setup 保持原样。 |
 | 工作区明暗配色 | [桌面色板](../../desktop/src/desktop/palette.css) · [按钮样式](../../desktop/src/shared/settings/settings.css) · [移动端色板](mobile-palette.md) | 桌面打开页面或表单用中性表面 `settings-button`，确认提交用 `settings-primary`（浅色 `#445666`，深色 `#c2c9d5`），取消用 `settings-cancel`。选中状态可用主题强调色。手机按移动端语义色渲染。 |
 | Cala Bot | [黑羽海鹦](proposals/cala-bot/01-entry/puffin/README.md) · [唤起与双聊](proposals/cala-bot/02-activation/README.md) · [多任务并行](proposals/cala-bot/03-parallel/README.md) · [iOS 实测](proposals/cala-bot/04-ios/README.md) | [当前实现与截图](proposals/cala-bot/implementation/README.md) · 桌面从顶栏进入对话，iOS 从底部或侧边操作栏进入。进度在原处更新，结果按到达顺序交付。支持双聊、语音、记忆、历史决策、交付物和定时任务。CLI 操作 Core，客户端执行导航、设置和授权，A2UI 负责提问与确认。 |
@@ -312,7 +312,9 @@ Setup 只配置本机。设置 → 设备 → [添加设备](proposals/device-ac
 
 [文件检索与自动保存](proposals/session-tools/find-autosave.png)。点放大镜或按 ⌘/Ctrl+F 在当前预览、源码、编辑或 Diff 中查找。停笔 800ms 自动保存，切走时立即提交，标签显示状态。移除保存按钮，遇到外部冲突保留草稿。
 
-[连接账号](proposals/workspace-polish/connection-dialog.png)。采用左右两种状态，按后续确认取消中间的手填飞书凭据模式。服务行打开同一弹窗，可直接切换服务。飞书与 Lark 共用扩展，各自提供连接入口，按平台扫码授权，自动识别操作者和名称，Slack 按表单连接。设置弹窗只保留直接连接。用户也可直接向 Cala Bot 发起连接，在同一会话完成授权和核验，不创建 Topic。
+[连接账号](proposals/workspace-polish/connection-dialog.png)。沿用订阅账号的分组标题，右侧放「＋ 添加机器人」。列表只显示已有机器人、连接状态和断开或重连操作。飞书与 Lark 共用扩展，选择平台后打开扫码弹窗，自动识别操作者和名称。Slack 直接打开凭据表单。用户也可直接向 Cala Bot 发起连接，在同一会话完成授权和核验，不创建 Topic。
+
+连接设置中的机器人分组（[桌面](proposals/workspace-polish/connector-groups-desktop.png) · [iOS](proposals/workspace-polish/connector-groups-ios.png)）。飞书与 Lark 共用卡片顶部的透明图标。只显示有账号的平台，平台名用同色小标题，右侧接细分割线。组内头像和名称分别对齐，不重复平台图标或胶囊。Slack 直接列出机器人。
 
 ## 2026-12-15 · 会话补全
 

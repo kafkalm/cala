@@ -682,6 +682,7 @@
   "autoSwitch": "Bascule automatique",
   "refreshQuota": "Actualiser le quota",
   "signIn": "Se connecter",
+  "addRobot": "Ajouter un bot",
   "addAccount": "Ajouter un compte",
   "defaultAccount": "Compte par défaut",
   "moveUp": "Monter {value}",

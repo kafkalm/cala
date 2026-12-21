@@ -304,6 +304,7 @@ async function panel(p) {
       }, 80);
     `,
     );
+    let browser;
     for (const cancel of [true, false]) {
       if (cancel) await inline.locator('.bot-link').click();
       else {
@@ -330,9 +331,15 @@ async function panel(p) {
         cancel ? 'cancelled' : 'applied',
       );
       assert.equal(await phase(), cancel ? 'idle' : 'connected');
-      if (!cancel) assert.equal(items[0].text, '已核对界面结果 applied');
+      if (!cancel) {
+        assert.equal(items[0].text, '已核对界面结果 applied');
+        await browser.locator('.connections-page .settings-refresh').click();
+        const titles = browser.locator('.connector-group h3');
+        await titles.first().waitFor();
+        assert.deepEqual(await titles.allTextContents(), ['飞书']);
+      }
       if (cancel) {
-        const browser = await web.newPage({ locale: 'zh-CN', viewport: { width: 1440, height: 900 } });
+        browser = await web.newPage({ locale: 'zh-CN', viewport: { width: 1440, height: 900 } });
         browser.setDefaultTimeout(8000);
         browser.on('pageerror', (e) => errors.push(e.message));
         const pair = await api('pairing/invites', { local_url: base });
@@ -357,18 +364,23 @@ async function panel(p) {
         await browser.locator('.bot-trigger').click();
         await browser.locator('.sidebar-user-settings').click();
         await browser.locator('.settings-navigation').getByRole('button', { name: '连接', exact: true }).click();
-        await browser.getByRole('button', { name: '连接 Lark', exact: true }).waitFor();
+        const addBot = browser.locator('.connector-heading').getByRole('button', { name: '添加机器人', exact: true });
+        await addBot.waitFor();
+        assert.equal(await browser.locator('.connector-group').count(), 0);
+        await addBot.click();
+        await browser.getByRole('menuitem', { name: 'Lark', exact: true }).waitFor();
+        assert.equal(await browser.locator('.connector-dialog').count(), 0);
         await shot(browser, 'connections-lark');
-        await browser.getByRole('button', { name: '连接 Lark', exact: true }).click();
+        await browser.getByRole('menuitem', { name: 'Lark', exact: true }).click();
         await browser.locator('.connector-dialog').getByRole('img', {name:/Lark/}).waitFor();
         await browser.locator('.connector-dialog .remote-close').click();
-        await browser.getByRole('button', { name: '连接 飞书', exact: true }).click();
+        await addBot.click();
+        await browser.getByRole('menuitem', { name: '飞书', exact: true }).click();
         const settingsDialog = browser.locator('.connector-dialog');
         await settingsDialog.locator('svg[role=img]').waitFor();
         assert.equal(await settingsDialog.locator('footer button').count(), 1);
         await settingsDialog.locator('.remote-close').click();
         for (let i = 0; i < 30 && (await phase()) !== 'idle'; i++) await pause(100);
-        await browser.close();
       }
     }
     // Upgrade an installed pre-Lark worker, then grant Lark alongside live Feishu.
@@ -389,6 +401,16 @@ async function panel(p) {
     assert.equal((await api('connectors/feishu/setup?draft='+extra)).phase,'idle');
     const accounts = (await api('connection-catalog')).feishu;
     assert.deepEqual(accounts.map(a=>[a.brand,a.phase]), [['feishu','connected'],['lark','connected']]);
+    await browser.locator('.connections-page .settings-refresh').click();
+    const groups = browser.locator('.connector-group');
+    await groups.nth(1).waitFor();
+    assert.deepEqual(await groups.locator('h3').allTextContents(), ['飞书','Lark']);
+    assert.equal(await groups.locator('.connector-brand-badge,.settings-connection-icon').count(), 0);
+    const names = groups.locator('.connection-name');
+    assert.deepEqual(await names.allTextContents(), accounts.map(a=>a.name));
+    const offsets = await names.evaluateAll(nodes=>nodes.map(node=>node.getBoundingClientRect().left));
+    assert.equal(offsets[0],offsets[1]);
+    await browser.close();
     await input.fill('连接 Lark');
     await input.press('Enter');
     await win.locator('.bot-receipt[data-state=applied]').filter({ hasText: 'Lark' }).nth(1).waitFor();

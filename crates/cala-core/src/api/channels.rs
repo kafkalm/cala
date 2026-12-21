@@ -149,18 +149,36 @@ pub(super) async fn save(State(app): State<Arc<App>>, Json(ch): Json<Channel>) -
     Ok(Json(json!({})))
 }
 
-pub(super) async fn catalog(State(app): State<Arc<App>>) -> ApiResult {
-    let Json(mut f) = super::feishu::accounts(State(app.clone())).await?;
+#[derive(Default, Deserialize)]
+pub(super) struct CatalogQuery {
+    #[serde(default)]
+    profiles: bool,
+}
+pub(super) async fn catalog(
+    State(app): State<Arc<App>>,
+    Query(query): Query<CatalogQuery>,
+) -> ApiResult {
+    let requested = query
+        .profiles
+        .then(|| jiff::Timestamp::now().as_millisecond());
+    if let Some(at) = requested {
+        app.feishu
+            .profile_requested_at
+            .store(at, std::sync::atomic::Ordering::Relaxed);
+    }
+    let mut f = super::feishu::account_rows(&app, requested)?;
     // The seeded ID is also used by Space bindings. Only omit the unused slot from discovery.
     if !crate::connectors::feishu::Worker::configured(&app.data, "default") {
-        f.as_array_mut()
-            .unwrap()
-            .retain(|row| row["id"] != "default");
+        f.retain(|row| row["id"] != "default");
     }
     // Only publish connection status to the catalog, never the authorization QR.
-    for row in f.as_array_mut().unwrap() {
+    for row in &mut f {
         let id = row["id"].as_str().unwrap();
-        if let Ok(status) = app.feishu.status(&app.data, id) {
+        let status = app.feishu.status(&app.data, id).unwrap_or_default();
+        if status["profiles"] != true {
+            row.as_object_mut().unwrap().remove("profile_pending");
+        }
+        if !status.is_null() {
             row["phase"] = status["phase"].clone();
             row["enabled"] = status["enabled"].clone();
         }

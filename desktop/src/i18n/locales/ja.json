@@ -682,6 +682,7 @@
   "autoSwitch": "自動切り替え",
   "refreshQuota": "利用枠を更新",
   "signIn": "ログイン",
+  "addRobot": "ボットを追加",
   "addAccount": "アカウントを追加",
   "defaultAccount": "既定のアカウント",
   "moveUp": "上へ移動 · {value}",

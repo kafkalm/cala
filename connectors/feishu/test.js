@@ -87,7 +87,7 @@ test('Space Base includes its projects, preserves edited project and imports int
 test('official SDK routes owner-only events and repeated deliveries enter the inbox once',async()=>{
   const {events}=await import('./events.js');
   const state=openState(':memory:');
-  const dispatcher=events({FEISHU_TENANT_KEY:'tenant',FEISHU_APP_ID:'app'},'owner','bot',state);
+  const dispatcher=events({FEISHU_TENANT_KEY:'tenant',FEISHU_APP_ID:'app'},'owner',{id:'bot'},state);
   const event={sender:{sender_id:{open_id:'other'}},message:{message_id:'m',message_type:'text',chat_type:'group',mentions:[{id:{open_id:'bot'}}]}};
   const wire={schema:'2.0',header:{event_id:'evt',event_type:'im.message.receive_v1',tenant_key:'tenant',app_id:'app'},event};
   const deliver=()=>dispatcher.invoke(wire,{needCheck:false});
@@ -95,6 +95,15 @@ test('official SDK routes owner-only events and repeated deliveries enter the in
   event.sender.sender_id.open_id='owner';
   await deliver();await deliver();assert.equal(state.next().id,'message:evt');
   state.mark('message:evt','done');assert.equal(state.next(),undefined);
+  // A first mention can arrive while the initial identity request is still pending.
+  const identity=Promise.withResolvers();
+  const cold=events({FEISHU_TENANT_KEY:'tenant',FEISHU_APP_ID:'app'},'owner',{identified:identity.promise},state);
+  const early={...wire,header:{...wire.header,event_id:'early'}};
+  await cold.invoke(early,{needCheck:false});
+  assert.equal(state.next(),undefined);
+  identity.resolve('bot');
+  await Promise.resolve();
+  assert.equal(state.next().id,'message:early');
 });
 
 test('QR setup provisions the manifest, keeps credentials on Host, resumes same application',async()=>{

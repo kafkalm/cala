@@ -682,6 +682,7 @@
   "autoSwitch": "自动切换",
   "refreshQuota": "刷新额度",
   "signIn": "登录",
+  "addRobot": "添加机器人",
   "addAccount": "添加账号",
   "defaultAccount": "默认账号",
   "moveUp": "上移 {value}",

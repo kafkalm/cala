@@ -3,7 +3,6 @@ import React,{useEffect,useId,useState} from 'react';
 import {Check,LoaderCircle,RefreshCw,X} from 'lucide-react';
 import {uiText} from '../../i18n';
 import {workspaceError} from '../../api/workspace';
-import {ChoicePicker} from '../../ui/ChoicePicker';
 import {Modal} from '../../ui/Modal';
 import {newId} from '../../ui/newId';
 
@@ -14,6 +13,7 @@ type ScanState={phase:string;message?:string;qr?:string;size?:number;expires?:nu
 type Props={
   connectors:ReturnType<typeof useConnectorInstallations>;
   api:WorkspaceApi;initial:Provider;account?:string;accounts?:{id:string}[];close:()=>void;
+  connected?:()=>void;
   connectSlack?:(id:string)=>Promise<void>;
 };
 function Code({size=0,qr='',brand}:ScanState&{brand:string}){
@@ -31,6 +31,7 @@ function Code({size=0,qr='',brand}:ScanState&{brand:string}){
 export function FeishuScan({api,account,accounts,service,close,draftId}:Pick<Props,'api'|'account'|'accounts'|'close'>&{service:'feishu'|'lark';draftId?:string}){
   const brand=providerName(service);
   const slot=service==='lark'?'lark':'default';
+  const fromMenu=account===slot&&!accounts;
   const [id]=useState(()=>{
     if(account)return account;
     if(draftId)return draftId;
@@ -51,7 +52,7 @@ export function FeishuScan({api,account,accounts,service,close,draftId}:Pick<Pro
         if(!['idle','error'].includes(status.phase))return status;
       }
       // The desktop menu can target the seeded account before its first grant.
-      if(account===slot&&!accounts){
+      if(fromMenu){
         const catalog=await api<{feishu:{id:string}[]}>('connectionCatalog');
         args.draft=!catalog.feishu.some(row=>row.id===account);
       }
@@ -76,7 +77,7 @@ export function FeishuScan({api,account,accounts,service,close,draftId}:Pick<Pro
       // A late POST must finish before cancellation. Core keeps granted accounts running.
       void start.then(row=>{if(row&&args.draft)return api('stopFeishu',args)}).catch(()=>{});
     };
-  },[api,account,accounts,slot,id,draftId,revision]);
+  },[api,account,fromMenu,id,draftId,revision]);
   const {phase}=state;
   const failed=phase==='error'||phase==='idle';
   const labels={starting:'feishuStarting',scan:'feishuScan',configure:'feishuConfigure',connecting:'feishuConnecting',connected:'connected',external:'feishuExternal'} as const;
@@ -92,8 +93,7 @@ export function SlackFields(){
     <label className="settings-field" key={key}>{label}<input name={key} type={key==='owner_id'?'text':'password'} required spellCheck={false} autoComplete="off"/></label>)}</>;
 }
 
-export function ConnectDialog({api,connectors,initial,account,accounts,close,connectSlack}:Props){
-  const [service,setService]=useState(initial);
+export function ConnectDialog({api,connectors,initial:service,account,accounts,close,connected=close,connectSlack}:Props){
   const extension=extensionFor(service);
   const ready=connectors.extensions?.[extension].ready;
   const [busy,setBusy]=useState(false);
@@ -110,20 +110,14 @@ export function ConnectDialog({api,connectors,initial,account,accounts,close,con
       await connectSlack(id);
     }catch(e){setError(workspaceError(e))}finally{setBusy(false)}
   }
-  return <Modal className="connector-dialog" aria-labelledby={title} onClose={()=>{if(!busy)close()}}>
-    <header><h2 id={title}>{uiText(account?'nativeFeishu':'connectAccount',{brand:providerName(service)})}</h2>
+  return <Modal className="connector-dialog provider-dialog" aria-labelledby={title} onClose={()=>{if(!busy)close()}}>
+    <header><h2 id={title}><ConnectionIcon kind={extension}/>{uiText('nativeFeishu',{brand:providerName(service)})}</h2>
       <button type="button" className="remote-close" disabled={busy} aria-label={uiText('close')} onClick={close}><X size={18}/></button>
     </header>
     <form className="settings-form" onSubmit={submit}>
-      {!account&&connectSlack&&<ChoicePicker label={uiText('service')} value={service} disabled={busy}
-        onChange={v=>{setService(v);setError('')}} items={[
-          {value:'feishu',label:uiText('feishu'),icon:<ConnectionIcon kind="feishu"/>},
-          {value:'lark',label:providerName('lark'),icon:<ConnectionIcon kind="feishu"/>},
-          {value:'slack',label:'Slack',icon:<ConnectionIcon kind="slack"/>}
-        ]}/>}
       {!ready&&<ConnectorInstall key={extension} service={extension} state={connectors}/>}
-      {ready&&!slack&&<FeishuScan key={service} {...{api,account,accounts,service,close}}/>}
-      {!account&&<fieldset disabled={!ready||!slack||busy} hidden={!ready||!slack}>
+      {ready&&!slack&&<FeishuScan {...{api,account,accounts,service}} close={connected}/>}
+      {ready&&slack&&<fieldset disabled={busy}>
         <SlackFields/>
       </fieldset>}
       {error&&<span role="alert" className="settings-error">{error}</span>}

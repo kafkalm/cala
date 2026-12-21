@@ -682,6 +682,7 @@
   "autoSwitch": "자동 전환",
   "refreshQuota": "할당량 새로고침",
   "signIn": "로그인",
+  "addRobot": "봇 추가",
   "addAccount": "계정 추가",
   "defaultAccount": "기본 계정",
   "moveUp": "위로 이동 · {value}",

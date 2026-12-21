@@ -1,19 +1,20 @@
 import React,{useEffect,useState} from 'react';
-import {Check,Download,Info,LoaderCircle,Trash2} from 'lucide-react';
+import {Collapsible} from '@base-ui/react/collapsible';
+import {Check,ChevronRight,Download,Info,LoaderCircle,Trash2} from 'lucide-react';
 import {Popover} from '@base-ui/react/popover';
 import {uiText} from '../../i18n';
 import {ConnectionIcon} from './ConnectionIcon';
 import {workspaceError} from '../../api/workspace';
 import {Tooltip} from '@base-ui/react/tooltip';
-import {InstallProgress,VersionAction} from '../../ui/InstallInfo';
+import {InstallProgress} from '../../ui/InstallInfo';
 import type {WorkspaceApi} from '../../api/workspace';
 
 export type Service='feishu'|'slack';
 export type Provider=Service|'lark';
 export function extensionFor(provider:Provider):Service{return provider==='lark'?'feishu':provider}
 export function providerName(provider:Provider){return provider==='feishu'?uiText('feishu'):provider==='lark'?'Lark':'Slack'}
-type Extensions=Record<Service,{installed:boolean;ready:boolean;external:boolean;current:string|null;latest:string}>;
-type Action='install'|'update'|'uninstall';
+type Extensions=Record<Service,{installed:boolean;ready:boolean;external:boolean}>;
+type Action='install'|'uninstall';
 
 export function useConnectorInstallations(api:WorkspaceApi,revision=0){
   const [extensions,setExtensions]=useState<Extensions>();
@@ -96,8 +97,8 @@ function UninstallConnector({service,busy,confirm}:{service:Service;busy:boolean
   </Popover.Root>;
 }
 
-type Props={service:Service;state:ReturnType<typeof useConnectorInstallations>;setup?:boolean;manage?:boolean;readOnly?:boolean};
-export function ConnectorInstall({service,state,setup=false,manage=false,readOnly=false}:Props){
+type Props={service:Service;state:ReturnType<typeof useConnectorInstallations>;setup?:boolean;manage?:boolean;readOnly?:boolean;count?:number;children?:React.ReactNode};
+export function ConnectorInstall({service,state,setup=false,manage=false,readOnly=false,count=0,children}:Props){
   const installButton=React.useRef<HTMLButtonElement>(null);
   const {action,error}=state.operations[service]??{};
   const ext=state.extensions?.[service];
@@ -109,17 +110,16 @@ export function ConnectorInstall({service,state,setup=false,manage=false,readOnl
     <div data-read-only={readOnly||undefined} className={manage?'connector-heading':setup?'setup-row setup-tool connector-install':'settings-row connector-install'}>
       {setup&&<ConnectionIcon kind={service}/>}
       <div className="connector-name">
-        {manage?<h2>{title}</h2>
+        {manage?<h2>{count>0&&!readOnly?
+          <Collapsible.Trigger className="am-source-title">{title}<ChevronRight size={14}/><small className="am-muted">{count}</small></Collapsible.Trigger>
+          :title}</h2>
           :setup?<strong>{name}</strong>:uiText('connectors')}
         <ConnectorInfo service={service}/>
       </div>
       {readOnly?<span className="install-actions"><small role="status">
         {state.failed?uiText('unknown'):!ext?uiText('checking'):ext.external?uiText('systemManaged'):
-          ext.ready?ext.current||uiText('installed'):uiText('notInstalled')}
-      </small></span>:removable&&ext.ready&&!state.failed?
-        <VersionAction current={ext.current??uiText('unknown')} latest={ext.current===ext.latest?undefined:ext.latest}
-          canUpdate disabled={action==='uninstall'} className={button} stage={action==='update'?'updating':undefined}
-          onUpdate={()=>void state.change(service,'update')}/>:
+          ext.ready?uiText('installed'):uiText('notInstalled')}
+      </small></span>:(!removable||!ext.ready||state.failed)&&
         <span className="install-actions">
           {action==='install'?<InstallProgress stage="installing"/>:state.failed?<button type="button" className={button} onClick={state.recheck}>{uiText('retryCheck')}</button>
             :!ext?<small role="status">{uiText('checking')}</small>
@@ -127,6 +127,7 @@ export function ConnectorInstall({service,state,setup=false,manage=false,readOnl
             :ext.ready?<span className="install-latest" role="status"><Check size={13}/>{uiText('installed')}</span>
             :<button ref={installButton} className={button} type="button" disabled={!!action} onClick={()=>void state.change(service,'install')}><Download size={14}/>{uiText(error?'retry':'install')}</button>}
         </span>}
+      {children}
       {removable&&<UninstallConnector service={service} busy={!!action} confirm={async()=>{
         await state.change(service,'uninstall');
         requestAnimationFrame(()=>installButton.current?.focus());

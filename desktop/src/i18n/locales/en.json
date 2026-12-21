@@ -682,6 +682,7 @@
   "autoSwitch": "Auto switch",
   "refreshQuota": "Refresh quota",
   "signIn": "Sign in",
+  "addRobot": "Add bot",
   "addAccount": "Add account",
   "defaultAccount": "Default account",
   "moveUp": "Move up {value}",

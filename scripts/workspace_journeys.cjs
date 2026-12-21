@@ -162,14 +162,15 @@ async function settingsJourney(p,mobile,project,api,electron,dir){
    const extensions=await api('/v1/extensions');
    for(const [i,service] of ['feishu','slack'].entries()){
      const card=connections.locator('.connector-card').nth(i);
-     await card.getByText(extensions[service].current,{exact:true}).waitFor();
-     assert.equal(await card.locator('.connector-remove,.connector-toggle,.settings-empty-action,.install-actions button').count(),0);
+     await card.getByText(labels.installed,{exact:true}).waitFor();
+     assert.equal(await card.getByText(extensions[service].current,{exact:true}).count(),0);
+     assert.equal(await card.locator('.connector-remove,.connector-toggle,.am-add-button,.am-source-title,.install-actions button').count(),0);
    }
    const size=p.viewportSize();
    for(const width of [320,1180]){
      await p.setViewportSize({width,height:size.height});
      assert.ok(await connections.evaluate(el=>el.scrollWidth<=el.clientWidth));
-     assert.equal(await connections.locator('.connector-remove,.connector-toggle,.settings-empty-action,.install-actions button').count(),0);
+     assert.equal(await connections.locator('.connector-remove,.connector-toggle,.am-add-button,.am-source-title,.install-actions button').count(),0);
    }
    await p.setViewportSize(size);
    await connections.locator('.settings-refresh').tap();
@@ -343,21 +344,25 @@ async function settingsJourney(p,mobile,project,api,electron,dir){
  await api('/v1/connectors/feishu/install',{});
  await api('/v1/connectors/slack/install',{});
  await nav.getByRole('button',{name:'连接',exact:true}).click();
- await p.locator('.settings-empty-action').nth(1).waitFor();
- assert.deepEqual((await p.locator('.settings-empty-action').allInnerTexts()).map(s=>s.trim()),['连接 飞书','连接 Lark','连接 Slack']);
+ const addBots=p.locator('.connector-heading').getByRole('button',{name:'添加机器人',exact:true});
+ await addBots.nth(1).waitFor();
+ assert.equal(await addBots.count(),2);
+ assert.equal(await p.locator('.connector-accounts .am-add-button,.connector-heading .install-actions,.connector-heading .agent-version-changes').count(),0);
  assert.equal(await button('添加连接').count(),0);
  await interrupt(p,electron,false,'/v1/connectors/feishu/setup?draft=','','POST');
- await button('连接 飞书').click();
+ await addBots.first().click();
+ await p.getByRole('menuitem',{name:'飞书',exact:true}).click();
  const dialog=p.locator('.connector-dialog');
  await dialog.getByRole('alert').waitFor();
  assert.equal(await dialog.locator('footer button').count(),1);
  assert.equal(await dialog.locator('input[name=name]').count(),0);
- await dialog.locator('.agent-picker-trigger').click();
- await p.getByRole('menuitemradio',{name:'Slack'}).click();
+ await p.keyboard.press('Escape');
+ await dialog.waitFor({state:'detached'});
+ await addBots.nth(1).click();
  await dialog.locator('input[name=owner_id]').fill('Review draft');
  await p.keyboard.press('Escape');
  await dialog.waitFor({state:'detached'});
- await button('连接 Slack').click();
+ await addBots.nth(1).click();
  const slack=dialog.locator('form.settings-form');
  for(const [field,value] of Object.entries({app_token:'xapp-review',bot_token:'xoxb-review',owner_id:'UREVIEW'})){
    await slack.locator('input[name='+field+']').fill(value);
@@ -371,9 +376,15 @@ async function settingsJourney(p,mobile,project,api,electron,dir){
  await connection.getByRole('button',{name:'连接',exact:true}).click();
  await connection.getByRole('alert').waitFor();
  assert.equal(await connection.count(),1);
- await button('连接 Slack').click();
+ const slackTitle=p.locator('.connector-heading .am-source-title').filter({hasText:'Slack'});
+ await slackTitle.click();
+ await connection.waitFor({state:'hidden'});
+ await addBots.nth(1).click();
  await slack.locator('input[name=app_token]').waitFor();
  await button('取消').click();
+ await dialog.waitFor({state:'detached'});
+ assert.equal(await slackTitle.getAttribute('aria-expanded'),'false');
+ await slackTitle.click();
  await interrupt(p,electron,false,'/v1/connectors/feishu/setup','','POST');
  await electron.evaluate(({Menu,BrowserWindow})=>{
    const item=Menu.getApplicationMenu().items.find(item=>item.label==='飞书 / Lark').submenu.items.find(item=>item.label==='连接飞书…');

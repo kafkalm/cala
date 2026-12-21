@@ -10,6 +10,7 @@ import {once} from 'node:events';
 import {clients} from './client.js';
 import {Chat} from './chat.js';
 import {configure} from './onboarding.js';
+import {botProfile,profileInterval} from './profile.js';
 import {Base} from './base.js';
 import {openState} from './state.js';
 import {syncBindings} from '../shared/sync.js';
@@ -176,14 +177,31 @@ test('first granted scan can bind Personal, cancelled scans and other accounts l
 
   // Only the external grant and Feishu metadata are fixtures. Use Core for enrollment and binding.
   const grant=async()=>({client_id:'cli_local',client_secret:'test-secret',user_info:{open_id:'ou_owner'}});
+  let finish,calls=0;
+  const waiting=new Promise(resolve=>{finish=resolve});
   const apiFor=()=>async path=>{
-    if(path==='/bot/v3/info')return {bot:{app_name:'Design team'}};
+    if(path==='/bot/v3/info'){calls++;return waiting}
     throw Error('Approval pending');
   };
   await assert.rejects(configure(dir,{...env,CALA_FEISHU_DRAFT:'1',CALA_FEISHU_ACCOUNT:'default'},grant,apiFor),/Approval pending/);
+  const profile=botProfile(dir,'cli_local',apiFor());
+  const background=profile.refresh();
+  assert.equal((await visible())[0].name,'Cala');
+  const settings='/v1/connection-catalog?profiles=true';
+  await Promise.all(Array.from({length:8},()=>cala(settings)));
+  const request=await cala('/v1/connectors/feishu/bindings?account=default');
+  assert.ok(request.profile_requested_at>0);
+  assert.equal(profile.refresh(request.profile_requested_at),background);
+  finish({bot:{open_id:'ou_bot',app_name:'Design team',avatar_url:'https://example.org/team.png'}});
+  await background;
   const [first]=await visible();
   assert.equal(first.id,'default');
   assert.equal(first.name,'Design team');
+  assert.equal(first.avatar_url,'https://example.org/team.png');
+  assert.equal(first.open_id,undefined);
+  assert.equal(first.refresh_after,undefined);
+  await profile.refresh();
+  assert.equal(calls,1);
   const project=await cala('/v1/projects',{name:'Design',space_id:'personal'});
   const binding={account:first.id,kind:'chat',project_id:project.id,target:'oc_design'};
   await cala('/v1/connectors/feishu/bindings',binding);
@@ -192,4 +210,45 @@ test('first granted scan can bind Personal, cancelled scans and other accounts l
   assert.equal((await cala('/v1/connectors/feishu/bindings?account=default')).bindings[0].target,'oc_design');
   await cala(setup,undefined,'DELETE');
   assert.equal((await visible()).length,2);
+});
+
+test('each bot shares a cooldown across settings, reconnects and worker restarts',async t=>{
+  const {dir,cala}=await start(t);
+  const lark=join(dir,'feishu-accounts','lark');
+  await mkdir(lark,{recursive:true});
+  await writeFile(join(lark,'feishu-account.json'),'{}');
+  await cala('/v1/connectors/feishu/accounts',{draft:'lark',name:'Cala'});
+  const visible=async()=> (await cala('/v1/connection-catalog')).feishu[0];
+  let calls=0;
+  const fetchProfile=async path=>{
+    assert.equal(path,'/bot/v3/info');
+    if(++calls===3)throw Error('timeout');
+    return {bot:{open_id:'ou_bot',app_name:'Studio '+calls,avatar_url:'https://example.org/'+calls}};
+  };
+  t.mock.timers.enable({apis:['Date'],now:Date.now()});
+  const profile=botProfile(lark,'app',fetchProfile);
+  await profile.refresh();
+  assert.equal((await visible()).name,'Studio 1');
+  t.mock.timers.tick(profileInterval-1);
+  for(let i=0;i<20;i++)await profile.refresh();
+  assert.equal(calls,1);
+  t.mock.timers.tick(1);
+  const requested=Date.now();
+  await Promise.all([profile.refresh(requested),profile.refresh(),profile.refresh()]);
+  assert.equal(calls,2);
+  const renamed=await visible();
+  assert.equal(renamed.name,'Studio 2');
+  assert.equal(renamed.avatar_url,'https://example.org/2');
+  t.mock.timers.tick(profileInterval);
+  await profile.refresh(requested); // Replaying a previous settings request is a no-op.
+  assert.equal(calls,2);
+  await profile.refresh();
+  await profile.refresh();
+  assert.equal(calls,3);
+  assert.deepEqual(await visible(),renamed);
+  const {botProfile:restart}=await import('./profile.js?restart');
+  const restored=restart(lark,'app',fetchProfile);
+  await restored.refresh();
+  assert.equal(restored.id,'ou_bot');
+  assert.equal(calls,3);
 });

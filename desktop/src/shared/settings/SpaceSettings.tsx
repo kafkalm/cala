@@ -1,24 +1,24 @@
 import type {WorkspaceApi} from '../../api/workspace';
 import {uiText} from '../../i18n';
 import {defaultSpaceIcon,workspaceError,type Space} from '../../api/workspace';
-import {accountName,connections} from '../../api/accounts';
+import {connections,type Account} from '../../api/accounts';
 import React,{useEffect,useState} from 'react';
 import {ArrowUpRight,LoaderCircle} from 'lucide-react';
 import {Switch} from '@base-ui/react/switch';
 import {useSelectionMotion} from '../../ui/useSelectionMotion';
 import type {Appearance} from '../../useAppearance';
 
-import {ConnectionIcon} from './ConnectionIcon';
+import {AccountLabel,ConnectionIcon} from './ConnectionIcon';
 import {SubmitButton} from '../../ui/SubmitButton';
 import {EmojiPicker} from '../projects/EmojiPicker';
 
-type Connection={id:string;name:string};
 type Selection={feishu:string[]|null;slack:string[]|null};
 const inheritanceModes=['allFromUser','choose'] as const;
 export function SpaceSettings({space,appearance,api,applySpace,openConnections}:{space:Space;appearance:Appearance;api:WorkspaceApi;applySpace:(value:Space)=>void;openConnections:()=>void}){
 
   const [name,setName]=useState(space.name),[icon,setIcon]=useState(space.icon||defaultSpaceIcon);
-  const [rows,setRows]=useState<{feishu:Connection[];slack:Connection[]}>({feishu:[],slack:[]});
+  const [rows,setRows]=useState<{feishu:Account[];slack:Account[]}>({feishu:[],slack:[]});
+  const labelPrefix=React.useId();
   const selection:Selection={feishu:space.feishu_connections??null,slack:space.slack_connections??null};
   const [detailsError,setDetailsError]=useState('');
   const [error,setError]=useState(''),[saved,setSaved]=useState(false),[saving,setSaving]=useState<string>(),[loading,setLoading]=useState(true);
@@ -82,8 +82,8 @@ export function SpaceSettings({space,appearance,api,applySpace,openConnections}:
               const ids=selection[kind]??rows[kind].map(r=>r.id);
               return <div className="settings-row" key={row.id}>
                 <ConnectionIcon kind={kind}/>
-                <div className="settings-identity"><strong>{accountName(row)}</strong><small>{uiText('fromUser')}</small></div>
-                <Switch.Root className="topic-switch" aria-label={accountName(row)} checked={ids.includes(row.id)}
+                <div className="settings-identity"><strong id={labelPrefix+key}><AccountLabel account={row}/></strong><small>{uiText('fromUser')}</small></div>
+                <Switch.Root className="topic-switch" aria-labelledby={labelPrefix+key} checked={ids.includes(row.id)}
                   disabled={all} readOnly={busy} aria-busy={saving===key}
                   onCheckedChange={checked=>void saveConnections({...selection,
                     [kind]:checked?[...ids,row.id]:ids.filter(id=>id!==row.id)

@@ -50,13 +50,15 @@ flowchart TD
 
 每个安装只在选定的托管机上配凭据并启动。执行机通过 Core 配对获得远程授权。需要换托管机时先停旧 worker，再在新机器配置安装、执行设备和群绑定。已有卡片关联与游标保存在原安装的 SQLite 中；全新配置会重新投影卡片。各 Core 之间没有主节点选举。
 
-飞书和 Slack 是按需安装的扩展。只在托管账号的 Core 上通过 Setup、设置中的连接页或 `cala extension install feishu`、`cala extension install slack` 安装。两者均可跳过。桌面和浏览器调用相同的 Core API。手机 Web 和 iOS 仅在「设置 → 高级 → 连接」查看直连 Core 的版本和账号状态。Setup 只配置直连 Core，桌面「设置 → 连接」和 CLI 的 `--host` 可选已配对的托管设备。Core 优先复用已有的专用 Node 或主机上支持 SQLite 的 Node.js。缺少运行时时，首次安装扩展会下载一份专用 Node，两个扩展共用。脚本和运行时存放在 Core 数据目录的 `extensions/connectors` 下，账号凭据仍在原位置。
+飞书 / Lark 和 Slack 是按需安装的扩展。只在托管账号的 Core 上通过 Setup、设置中的连接页或 `cala extension install feishu`、`cala extension install slack` 安装。两者均可跳过。桌面和浏览器调用相同的 Core API。iOS 仅在「设置 → 高级 → 连接」查看直连 Core 的安装和账号状态。Setup 只配置直连 Core，桌面「设置 → 连接」和 CLI 的 `--host` 可选已配对的托管设备。Core 优先复用已有的专用 Node 或主机上支持 SQLite 的 Node.js。缺少运行时时，首次安装扩展会下载一份专用 Node，两个扩展共用。脚本和运行时存放在 Core 数据目录的 `extensions/connectors` 下，账号凭据仍在原位置。
 
 - [飞书](../connectors/feishu-setup.md)首次扫码使用 `POST /v1/connectors/feishu/setup?draft=default`，已有账号通过 `POST /v1/connectors/feishu/setup?account=…` 恢复连接。用账号路径的 DELETE 停用，重启后仍停用。
 - Slack 根据 [manifest](../../connectors/slack/manifest.json) 安装到自己的 workspace，创建带 `connections:write` 的 app-level token，并准备 bot token 与所有者的 Slack user ID。用托管机管理 token 调用 `PUT /v1/connectors/slack/setup`，JSON 包含 `app_token`、`bot_token`、`owner_id`。再用 POST 启动。GET 返回配置及进程状态，DELETE 停用。凭据保存在对应账号目录中的 slack-installation.json。其他账号用 `?account=UUID` 选择。[Slack Socket Mode 文档](https://docs.slack.dev/tools/bolt-js/concepts/socket-mode/)
 - 托管机重启时恢复已启用的 worker。托管机离线时，其他执行机仍可运行，等待人类的请求继续保留。两边没有可达网络时，远程操作需要等连接恢复。
 
 ## 维护连接器
+
+飞书和 Lark 的机器人资料由托管机上的连接器异步获取。授权、启动、重连和打开连接设置页共用同一个请求与缓存。每个机器人独立计时，间隔统一由 [profileInterval](../../connectors/feishu/profile.js) 定义，默认 5 分钟。设置页读取本地资料，刷新意图随已有的绑定查询交给连接器。资料获取失败时保留上次结果，账号 ID 和绑定不变。
 
 修改脚本、共享模块或 SDK 依赖后，在已安装桌面端依赖的仓库根目录运行以下命令。将 `connectors/dist` 下更新的脚本与源码一起提交。CI 会检查构建产物是否同步。
 

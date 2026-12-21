@@ -97,14 +97,15 @@ test('launch settings retain the target host and masked variables',async()=>{
 test('connection management keeps each operation on the selected Core',async()=>{
  const {run,calls}=bridge();
  for(const [op,args] of [
-   ['extensions'],['installExtension',{service:'feishu'}],['updateExtension',{service:'slack'}],
-   ['uninstallExtension',{service:'feishu'}],['connectionCatalog'],['startFeishu',{id:'default',draft:true}],
+   ['extensions'],['installExtension',{service:'feishu'}],
+   ['uninstallExtension',{service:'feishu'}],['connectionCatalog'],['connectionCatalog',{profiles:true}],['startFeishu',{id:'default',draft:true}],
    ['stopFeishu',{id:'default',draft:true}],['configureSlack',{id:'a',owner_id:'user'}],
  ])await run(op,{hostId:'linux',...args});
  assert.deepEqual(calls.map(c=>[c.method,new URL(c.url).pathname+new URL(c.url).search]),[
    ['GET','/v1/hosts/linux/extensions'],['POST','/v1/hosts/linux/extensions/feishu/install'],
-   ['POST','/v1/hosts/linux/extensions/slack/update'],['DELETE','/v1/hosts/linux/extensions/feishu'],
-   ['GET','/v1/hosts/linux/connection-catalog'],['POST','/v1/hosts/linux/connectors/feishu/setup?draft=default'],
+   ['DELETE','/v1/hosts/linux/extensions/feishu'],
+   ['GET','/v1/hosts/linux/connection-catalog'],['GET','/v1/hosts/linux/connection-catalog?profiles=true'],
+   ['POST','/v1/hosts/linux/connectors/feishu/setup?draft=default'],
    ['DELETE','/v1/hosts/linux/connectors/feishu/setup?draft=default'],['PUT','/v1/hosts/linux/connectors/slack/setup?account=a'],
  ]);
  assert.deepEqual(JSON.parse(calls.at(-1).body),{owner_id:'user'});

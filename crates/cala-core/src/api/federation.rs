@@ -70,7 +70,7 @@ impl Read {
         Ok(match self {
             Self::Snapshot(_) => snapshot,
             Self::Catalog => {
-                super::channels::catalog(State(app))
+                super::channels::catalog(State(app), Query(Default::default()))
                     .await
                     .map_err(|e| anyhow::anyhow!(e.1))?
                     .0

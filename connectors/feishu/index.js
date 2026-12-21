@@ -5,6 +5,7 @@ import * as Lark from '@larksuiteoapi/node-sdk';
 import {mkdirSync} from 'node:fs';
 import {join} from 'node:path';
 import {clients} from './client.js';
+import {botProfile} from './profile.js';
 import {openState} from './state.js';
 import {Chat} from './chat.js';
 import {messageInput,quotedResources} from './message-input.js';
@@ -30,9 +31,9 @@ async function cala(path,body,method,key){
 const chat=new Chat(cala,feishu,state,env.FEISHU_APP_ID),base=new Base(feishu,cala,state,env.FEISHU_APP_ID);
 chat.connection={platform:'feishu',account};
 const owner=env.FEISHU_OWNER_OPEN_ID;
-const bot=(await feishu('/bot/v3/info')).bot?.open_id;
-if(!bot)throw Error('无法获取机器人 open_id');
-const dispatcher=events(env,owner,bot,state);
+const profile=botProfile(data,env.FEISHU_APP_ID,feishu);
+void profile.refresh();
+const dispatcher=events(env,owner,profile,state);
 async function drain(){
   for(let i=0;i<30;i++){
     const item=state.next();if(!item)return;
@@ -46,7 +47,7 @@ async function drain(){
         const b=bindings.find(b=>b.kind==='base'&&b.target===e.file_token);
         if(b)await base.edited(b,e);
       }else if(kind==='message'){
-        const {text,resources}=messageInput(e.message,bot);
+        const {text,resources}=messageInput(e.message,profile.id);
         if(e.message.parent_id && !resources.length && !state.get('message:'+e.message.parent_id)){
           resources.push(...await quotedResources(e.message,owner,feishu));
         }
@@ -63,12 +64,20 @@ async function drain(){
 async function poll(){
   try{
     await drain();
-    const {bindings}=await cala('/v1/connectors/feishu/bindings');
+    const {bindings,profile_requested_at}=await cala('/v1/connectors/feishu/bindings');
+    // A cold worker needs its own ID for group mentions. Once known, only
+    // an explicit refresh request or a new connection can trigger a lookup.
+    if(!profile.id)void profile.refresh();
+    else if(profile_requested_at)void profile.refresh(profile_requested_at);
     await syncBindings(chat,base,bindings,await cala('/v1/snapshot'));
   }catch(err){console.error(feishu.brand,'worker',err.message)}
   setTimeout(poll,2500);
 }
 const report=env.CALA_FEISHU_MANAGED==='1'?(await import('./setup-state.js')).progress:()=>{};
-const ws=new Lark.WSClient({onReady:()=>report(data,{phase:'connected'}),onReconnecting:()=>report(data,{phase:'connecting'}),onReconnected:()=>report(data,{phase:'connected'}),onError:()=>{report(data,{phase:'error',message:'长连接失败，请重试'});if(env.CALA_FEISHU_MANAGED==='1')process.exit(1)},appId:env.FEISHU_APP_ID,appSecret:env.FEISHU_APP_SECRET,domain:lark?Lark.Domain.Lark:Lark.Domain.Feishu});
+function connected(){
+  report(data,{phase:'connected',profiles:true});
+  void profile.refresh();
+}
+const ws=new Lark.WSClient({onReady:connected,onReconnecting:()=>report(data,{phase:'connecting'}),onReconnected:connected,onError:()=>{report(data,{phase:'error',message:'长连接失败，请重试'});if(env.CALA_FEISHU_MANAGED==='1')process.exit(1)},appId:env.FEISHU_APP_ID,appSecret:env.FEISHU_APP_SECRET,domain:lark?Lark.Domain.Lark:Lark.Domain.Feishu});
 await ws.start({eventDispatcher:dispatcher});
 poll();

@@ -101,6 +101,7 @@ impl Db {
 #[derive(Default)]
 pub(crate) struct Worker {
     pub url: std::sync::OnceLock<String>,
+    pub profile_requested_at: std::sync::atomic::AtomicI64,
     process: std::sync::Mutex<std::collections::HashMap<String, (super::Process, bool)>>,
 }
 impl Worker {

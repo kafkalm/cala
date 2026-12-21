@@ -7,6 +7,7 @@ import {setTimeout as wait} from 'node:timers/promises';
 import {registerApp} from '@larksuiteoapi/node-sdk';
 import QRCode from 'qrcode';
 import {clients} from './client.js';
+import {botProfile} from './profile.js';
 
 const subscriptions=['im.chat.member.bot.added_v1','im.message.receive_v1','drive.file.bitable_record_changed_v1'];
 const basicScopes={
@@ -54,9 +55,8 @@ export async function configure(data,env,register=registerApp,apiFor=e=>clients(
       const {cala}=clients({...env,...account},data);
       const feishu=apiFor({...env,...account});
       // Keep the created app recoverable even if tenant approval is still pending.
-      const info=await feishu('/bot/v3/info').catch(()=>null);
-      const name=info?.bot?.app_name || info?.bot?.name || account.FEISHU_APP_ID;
-      await cala('/v1/connectors/feishu/accounts',{draft:env.CALA_FEISHU_ACCOUNT,name});
+      void botProfile(data,account.FEISHU_APP_ID,feishu).refresh();
+      await cala('/v1/connectors/feishu/accounts',{draft:env.CALA_FEISHU_ACCOUNT,name:'Cala'});
     }
   }
   progress(data,{phase:'configure'});

@@ -682,6 +682,7 @@
   "autoSwitch": "Cambio automático",
   "refreshQuota": "Actualizar cuota",
   "signIn": "Iniciar sesión",
+  "addRobot": "Añadir bot",
   "addAccount": "Añadir cuenta",
   "defaultAccount": "Cuenta predeterminada",
   "moveUp": "Subir {value}",

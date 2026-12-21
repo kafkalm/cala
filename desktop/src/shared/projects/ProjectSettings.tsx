@@ -8,8 +8,8 @@ import React,{useEffect,useId,useRef,useState} from 'react';
 import {Tabs} from '@base-ui/react/tabs';
 import {Switch} from '@base-ui/react/switch';
 import {Laptop,LoaderCircle,ChevronRight,RefreshCw} from 'lucide-react';
-import {accountApi,accountName,connections,type Account} from '../../api/accounts';
-import {ConnectionIcon} from '../settings/ConnectionIcon';
+import {accountApi,connections,type Account} from '../../api/accounts';
+import {accountChoice,ConnectionIcon} from '../settings/ConnectionIcon';
 import type {Appearance} from '../../useAppearance';
 import {SubmitButton} from '../../ui/SubmitButton';
 import {ChoicePicker} from '../../ui/ChoicePicker';
@@ -168,7 +168,7 @@ export function ProjectSettings({back,project,api,appearance,hostId='',deviceNam
     <section className="project-settings-section" aria-label={uiText('notifications')}>
       {destinations&&platforms.map(platform=>{
         const allowed=platform==='feishu'?allowedFeishuIds:allowedSlackIds;
-        const accountItems=accounts[platform].filter(a=>!allowed||allowed.includes(a.id)).map(a=>({value:a.id,label:accountName(a)}));
+        const accountItems=accounts[platform].filter(a=>!allowed||allowed.includes(a.id)).map(accountChoice);
         const value=destinations[platform];
         return <div className="project-settings-glass project-message-fields" key={platform}>
           <div className="project-message-brand"><ConnectionIcon kind={platform}/><span>{platform==='feishu'?uiText('feishuAndLark'):'Slack'}</span></div>
