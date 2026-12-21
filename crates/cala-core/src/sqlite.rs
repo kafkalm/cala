@@ -150,6 +150,9 @@ impl Db {
         if version < 14 {
             tx.execute_batch(include_str!("api/mesh.sql"))?;
         }
+        tx.execute_batch("CREATE TABLE IF NOT EXISTS bot_homes (
+            scope TEXT PRIMARY KEY, flow TEXT NOT NULL UNIQUE REFERENCES bot_flows(id) ON DELETE CASCADE
+        )")?;
         // A stopped process cannot own a live turn. Never replay its writes.
         tx.execute_batch("UPDATE bot_items SET pending=0,answer=json_object('id',id,'flow',flow,'status','interrupted')
             WHERE pending AND kind='client';

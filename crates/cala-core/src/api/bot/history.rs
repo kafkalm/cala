@@ -77,7 +77,8 @@ fn page(db: &Connection, f: Filter) -> Result<Value> {
         let ids = Value::Array(
             items
                 .iter()
-                .filter_map(|i| i["flow"].as_str())
+                .flat_map(|i| [i["flow"].as_str(), i["id"].as_str()])
+                .flatten()
                 .chain(f.flow.as_deref())
                 .chain(f.track.as_deref().into_iter().flat_map(|s| s.split(',')))
                 .map(Value::from)

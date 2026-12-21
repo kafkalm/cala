@@ -55,7 +55,7 @@
 .bot-overview-title>[data-pane=schedules]>svg:last-child{margin-left:32px}
 .bot-pulse .bot-overview-title .bot-icon{position:absolute;right:20px;margin:0;min-width:30px;height:30px}
 .bot-pulse .bot-overview-title+div:not(:empty){margin-top:2px}
-.bot-pulse .bot-job{height:52px}
+.bot-pulse .bot-job:not(:has(.bot-activity-meta)){height:52px}
 .bot-pulse>.bot-section+.bot-section{margin-top:0;padding-top:0;border:0}
 .bot-pulse>.bot-section:has(>div:not(:empty))+.bot-section,
 .bot-pulse>.bot-section+.bot-first{

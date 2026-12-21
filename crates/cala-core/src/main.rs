@@ -65,6 +65,8 @@ pub struct App {
     cli_sessions: agent_cli::Sessions,
     bot_updates: tokio::sync::Notify,
     bot_processes: agents::BotProcessPool,
+    bot_home_processes: agents::BotProcessPool,
+    bot_streams: api::bot::Streams,
     bot_revision: watch::Sender<u64>,
     worktrees: worktree::Worktrees,
     worktree_retention_days: std::num::NonZeroU32,

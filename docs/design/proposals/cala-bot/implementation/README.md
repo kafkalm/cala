@@ -4,7 +4,13 @@
 
 ```mermaid
 flowchart LR
-    A[管家会话] <-->|指令与结果| B[用户选择的 Agent]
+    A[主会话] <-->|恢复原生线程| B[用户选择的 Agent]
+    B -->|委托| J[独立后台任务]
+    J -->|进度和结果| T[Core 时间线]
+    B -->|流式正文| DRAFT[内存中的回复]
+    DRAFT --> P[Mesh 订阅]
+    T --> P
+    P --> W[桌面和 iOS]
     B -->|原生 Shell| C[cala CLI] --> D[Core 业务接口]
     A <-->|按范围读写| M[(记忆与历史)]
     B <-->|Frontend Tools| A
@@ -71,8 +77,8 @@ Windows 和 Linux 使用 Ctrl 替代 ⌘。全局注册冲突时可以在工作�
 
 | 场景 | 谁负责 |
 | --- | --- |
-| 先发 A 再发 B | [Core](../../../../../crates/cala-core/src/api/bot/mod.rs) 为每个未指定目标的委托独立启动 Agent。共用一个时间线，线程、令牌、窗口和待答表单分别绑定 |
-| 一句话做两件事 | Agent 决定拆分，用 [CLI](../../../../cli.md) 分配独立子任务。父任务可以先回复。子任务分别汇报进度和结果 |
+| 先发 A 再发 B | [Core](../../../../../crates/cala-core/src/api/bot/mod.rs) 在同一调用方、Space、执行机和 Agent 配置下复用空闲主会话。A 尚在运行或等回答时，B 单独执行。显式引用仍发给原任务 |
+| 一句话做两件事 | Agent 决定拆分，用 [CLI](../../../../cli.md) 分配独立子任务。主会话交办后即可回复。后台委托独立执行、汇报和取消，始终关联发起委托的消息。下一轮主会话通过上下文通道接收新增结果 |
 | 等上一项创建项目 | 通过 [wait](../../../../../crates/cala-core/src/api/bot/wait.rs) 等待成功写入的回执。拿到真实 ID 就能打开 Radar，无须等其他步骤完成 |
 | 只改周报 | 明确引用直接绑定目标。自然语言由 Agent 结合最近对话和活动任务识别，必要时提问。Codex 尝试当前轮追加，其他协议和无法追加的请求等原线程下一轮 |
 | 只停一项 | [任务控制](../../../../../crates/cala-core/src/api/bot/jobs.rs) 撤销当轮令牌并终止对应进程。保留已经写入的对象和回执。重启后显示中断，用户决定是否继续 |
@@ -128,7 +134,8 @@ sequenceDiagram
 - [Agent 适配](../../../../../crates/cala-core/src/api/bot/agent.rs)通过[会话启动器](../../../../../crates/cala-core/src/agent_cli.rs)获得命令路径、当轮身份和内置 Skill。Agent 直接在原生 Shell 运行 `cala --json`。写入用 `--key` 和 `--reason` 关联操作与依据。手机无需安装 CLI。
 - [Express 解析](../../../../../crates/cala-core/src/api/bot/express.rs)处理最终回复中的单个 `<a2ui>` 块。[组件编译](../../../../../crates/cala-core/src/api/bot/surface.rs)按 Cala 目录生成 v1.0 消息。普通回复走 Text。项目和 Agent 来自当前数据，表单复用 SessionRequest。历史中的链接只在点击时定位。
 - [Core 接口](../../../../../crates/cala-core/src/api/bot/mod.rs)在事务内核对问题和选项，只有第一个有效答复能启动续办。取消不续办。已有 Task 的公开问题沿用 Session 回答协议。审批和私密输入留在原会话。
-- [历史](../../../../../crates/cala-core/src/api/bot/history.sql)与本机业务变更同事务记录。包括项目与 Topic 的创建、改名、归档和恢复，Task 的重要状态和公开问答，竞赛结果、跟进与管家会话。迁移到 SQLite v11 时回填已有 Session 事件，忽略私密问答。跨主机历史、全量审计、系统推送仍属后续范围。
+- [历史](../../../../../crates/cala-core/src/api/bot/history.sql)与本机业务变更同事务记录。包括项目与 Topic 的创建、改名、归档和恢复，Task 的重要状态和公开问答，竞赛结果、跟进与管家会话。迁移到 SQLite v11 时回填已有 Session 事件，忽略私密问答。Mesh 按来源合并各主机的历史。
+- [流式回复](../../../../../crates/cala-core/src/api/bot/stream.rs)通过现有鉴权链路按主机订阅。首段可立即发送，后续约每 40 毫秒合并一次。客户端收到连续更新时追加文字，错过更新时以快照恢复。完成时展示验证过的完整结果。订阅只在会话可见时续接，不涉及系统通知。
 - [桌面入口](../../../../../desktop/src/desktop/bot/CalaBot.tsx)与[手机入口](../../../../../desktop/src/ios/bot/CalaBot.tsx)分别负责布局和导航，共用[会话组件](../../../../../desktop/src/shared/bot/BotSheet.tsx)和[组件渲染](../../../../../desktop/src/shared/bot/Surface.tsx)。导航只在发起指令的活动窗口自动执行。关窗不删除问题，重启不重放中断的写入。
 
 ## 实际接口

@@ -235,6 +235,21 @@ for line in sys.stdin:
             from bot import run_bot, with_frontend
             if '统计本周的回归次数。' in prompt:
                 continue
+            if prompt in ('fixture-stream', 'fixture-stream-stop', '手机发起'):
+                for part in ['正在整理', '结果。<a2', 'ui>root = Text("完成")</a2ui>']:
+                    event('item/agentMessage/delta',dict(threadId=thread,turnId=turn,delta=part))
+                    time.sleep(.12)
+                if prompt != 'fixture-stream-stop':
+                    time.sleep(1.4)
+                    complete(turn, text='正在整理结果。<a2ui>root = Text("完成")</a2ui>')
+                continue
+            if prompt in ('fixture-home', 'fixture-home-follow'):
+                assert data['context']['home']
+                if prompt == 'fixture-home-follow':
+                    assert 'recent' not in data
+                    assert any(b['text']=='CLI verified' for b in data['background'])
+                complete(turn,text=thread)
+                continue
             if 'fixture-hold' in prompt:
                 cli('bot','progress','Tide 周报','核对合入状态','--completed','6','--total','9','--next','导出 PDF')
                 continue

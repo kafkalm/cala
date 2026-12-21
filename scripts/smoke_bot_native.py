@@ -281,7 +281,7 @@ def exercise(agent, home, model):
             turns += [None, 'dark']
         client = dict(id=str(uuid.uuid4()), settings=dict(theme=dict(current='light', options=['light','dark','system'])),
                       views=['kanban','radar'], connections=['feishu'], agent_selection=True, reveal=True)
-        for phase, count in [('independent', 4), ('continued', 3)]:
+        for phase, count in [('independent', 4), ('continued', 3), ('home', 4)]:
             timings = []
             for index in range(count):
                 model.color, model.requests = None, []
@@ -290,8 +290,14 @@ def exercise(agent, home, model):
                             provider_id='native-'+agent, space='personal')
                 if phase == 'continued':
                     data['flow'] = test
+                if phase == 'home':
+                    data['home'] = True
                 start = time.monotonic()
                 test = api('bot/send', data)['flow']
+                if phase == 'home':
+                    if index == 0:
+                        foreground = test
+                    assert test == foreground, (agent, test, foreground)
                 while time.monotonic() < start+45:
                     latest = api('workspace/activity?flow=' + test)['items'][0]
                     if latest['state'] != 'running':

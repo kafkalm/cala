@@ -157,9 +157,9 @@ See the [Bot API](design/proposals/cala-bot/implementation/README.md#实际接�
 
 | Method | Route | Purpose |
 | --- | --- | --- |
-| POST | `/v1/bot/send` | Send a message with UUID `id`, `text`, optional `flow`, workspace context and optional `client`. Reusing the same ID and payload returns the existing flow. |
+| POST | `/v1/bot/send` | Send a message with UUID `id`, `text`, optional `home: true` or explicit `flow`, workspace context and optional `client`. Reusing the same ID and payload returns the existing flow. |
 | GET | `/v1/workspace/activity?tab=chat` | Read one timeline across jobs. Order by `seq`. Page with `before` or `after`, or load an `anchor` entry by ID. The live page includes `active`, `jobs` and `version`. Use `track` for earlier active job IDs. |
-| GET | `/v1/bot/updates?after=N` | Wait up to six seconds for the local revision to change. Reload the tail after reconnecting. Revisions are transient, sequence numbers are durable. |
+| GET | `/v1/bot/updates?after=N&stream=S` | Wait up to six seconds for a job change or assistant text. Omit `stream` for job changes only. Each Core owns its own cursors. |
 | GET | `/v1/bot/jobs` | Return unfinished flows with their title, step, counters, parent, project, schedule and latest result ID. |
 | POST | `/v1/bot/progress`, `/v1/bot/delegate` | A Bot turn reports `title`, `step`, optional `completed` and `total`, and optional upcoming steps in `next`. A root turn can instead start an independent child with `title` and `prompt`. |
 | GET | `/v1/bot/jobs/{id}/wait?until=project` | Wait up to 12 seconds for `project`, `topic`, `task`, `file` or `done`. Check `ready` and `objects` from Core receipts. Reissue only while `pending`. A Bot can wait on earlier jobs in its space and host. |
@@ -176,7 +176,11 @@ See the [Bot API](design/proposals/cala-bot/implementation/README.md#实际接�
 
 The sending window assigns an optional `client.origin` and increasing `client.order` before collecting device capabilities. Core returns these values with the pending window action and omits them from the model prompt. The window drops delayed navigation if the user has moved on. When two jobs target the same window or setting out of order, the newer instruction wins. Different settings remain independent.
 
-Each message without `flow` starts independently. Targeting a running flow queues a correction. The sending client sees `queued`, `next`, `delivered` or `unsent` on the original message. A delivered input acknowledges transport only. Results appear in arrival order and progress updates leave the timeline in place. Answer a question with `/v1/bot/actions`. Approvals for an existing Task use its own request ID in the Session.
+Desktop and iOS send `home: true` for unquoted chat. Core resumes the idle foreground thread for the same caller, space, executor, agent, provider, model and reasoning effort. A new request while it is busy or waiting runs independently. Stopped, failed, interrupted or non-resumable threads give way to a new home on the next unquoted request. Explicit `flow` takes precedence. Omitting both fields starts independent work. The response contains a unique message `id` and a potentially shared `flow`. Delegates keep their own thread and the initiating message as `anchor`.
+
+Subscribe with the activity page's `version` as `after` and start `stream` at zero. Pass both returned cursors on the next request. On a changed `version`, reconcile the durable tail. For an `append` event add `text` to that `flow`. A `replies` map replaces the host's entire draft set, including an empty map on removal. Missed revisions automatically return a snapshot. Drafts exclude Express markup and never enter history or offline storage. Use the same route through `/v1/workspace/v2/hosts/{host}/bot/updates` for a paired Core.
+
+Targeting a running flow queues a correction. The sending client sees `queued`, `next`, `delivered` or `unsent` on the original message. A delivered input acknowledges transport only. Results appear in arrival order and progress updates leave the timeline in place. Answer a question with `/v1/bot/actions`. Approvals for an existing Task use its own request ID in the Session.
 
 To retry a failed or interrupted job, pass its `flow` and `retryOf` set to the last observed job sequence (`latest`). Core rejects stale retries. The original targets and previous operation receipts are retained. An identical write within the failed request reuses the recorded result even if the Agent supplies a fresh operation UUID. Verify changed parameters against current state before writing.
 

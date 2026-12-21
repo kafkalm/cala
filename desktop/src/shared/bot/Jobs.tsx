@@ -243,7 +243,7 @@ export function Jobs({
       {items.length > 3 && (
         <button
           className="bot-more"
-          onClick={() => controls.nav.open('jobs', items[0].parent || items[0].id)}
+          onClick={() => controls.nav.open('jobs', items[0].anchor)}
         >
           {t('botAllJobs', { count: items.length })}
         </button>

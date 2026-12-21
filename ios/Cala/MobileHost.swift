@@ -360,8 +360,13 @@ final class MobileHost {
             // Losing the entry Core must not cancel active reads/writes to other Cores.
             if let endpoint { channels[endpoint] = nil }
             endpoint = nil
-            if path == "/v1/workspace/v2", !(record.peers ?? []).isEmpty {
-                return try await offlineDirectory(record)
+            // A direct grant may have been saved by another window since this
+            // bridge opened. Use it for both the directory and subsequent calls.
+            if path == "/v1/workspace/v2", let current = savedPairing(),
+               current.deviceID == record.deviceID, current.hostID == record.hostID,
+               !(current.peers ?? []).isEmpty {
+                self.record = current
+                return try await offlineDirectory(current)
             }
             throw error
         }

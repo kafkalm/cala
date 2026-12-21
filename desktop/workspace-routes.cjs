@@ -7,7 +7,7 @@ const operations={
     botClientActions:({client_id,wait=true})=>['/v1/bot/client-actions?client_id='+segment(client_id)+'&wait='+wait],
     botClientResult:({id,...body})=>['/v1/bot/client-actions/'+segment(id),'POST',body],
     botSend:body=>['/v1/bot/send','POST',body],
-    botUpdates:({after})=>['/v1/bot/updates?after='+segment(after)],
+    botUpdates:filter=>['/v1/bot/updates?'+new URLSearchParams(filter)],
     botJobs:()=>['/v1/bot/jobs'],
     botStop:({id})=>['/v1/bot/jobs/'+segment(id)+'/stop','POST',{}],
     botFiles:filter=>['/v1/bot/files?'+new URLSearchParams(filter)],

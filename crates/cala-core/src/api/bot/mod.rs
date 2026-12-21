@@ -16,6 +16,8 @@ mod wait;
 pub(super) use jobs::changed as job_changed;
 mod files;
 pub(crate) mod schedules;
+mod stream;
+pub(crate) use stream::Streams;
 mod surface;
 use super::{ApiResult, App};
 use anyhow::{bail, ensure, Context, Result};
@@ -35,7 +37,7 @@ pub(super) fn routes() -> Router<Arc<App>> {
         .route("/v1/bot/send", post(send))
         .route("/v1/bot/jobs", get(jobs::list))
         .route("/v1/bot/jobs/{id}/wait", get(wait::wait))
-        .route("/v1/bot/updates", get(jobs::updates))
+        .route("/v1/bot/updates", get(stream::updates))
         .route("/v1/bot/jobs/{id}/stop", post(jobs::stop))
         .route("/v1/bot/jobs/{id}/forward", post(jobs::forward))
         .route("/v1/bot/delegate", post(jobs::delegate))
@@ -220,6 +222,60 @@ fn agent_settings(tx: &Connection, b: &Value) -> Result<Value> {
     Ok(settings)
 }
 
+// Resolve and claim the foreground thread in the same transaction as its
+// user item. Never steer an unrelated turn or take over a pending decision.
+fn begin_job(
+    tx: &Connection,
+    b: &Value,
+    id: &str,
+    actor: Option<&super::mesh::Actor>,
+) -> Result<String> {
+    let settings = agent_settings(tx, b)?;
+    let home = b["home"] == true;
+    let mut scope = None;
+    if home {
+        // A Mesh grant belongs to the original caller, including while its
+        // children outlive this turn. Never reuse it for a different caller.
+        let key = json!([
+            actor.map(|a| (&a.device, &a.subject)),
+            settings["space"],
+            b["host"],
+            settings["agent"],
+            settings["provider_id"],
+            settings["model"],
+            settings["reasoning_effort"]
+        ])
+        .to_string();
+        let current = tx
+            .query_row(
+                "SELECT flow,state FROM bot_homes JOIN bot_flows ON id=flow WHERE scope=?",
+                [&key],
+                |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)),
+            )
+            .optional()?;
+        match current {
+            Some((flow, state)) if state == "idle" => {
+                tx.execute(
+                    "UPDATE bot_flows SET state='running',progress=NULL,title=NULL WHERE id=?",
+                    [&flow],
+                )?;
+                return Ok(flow);
+            }
+            Some((_, state)) if matches!(state.as_str(), "running" | "waiting" | "stopping") => {}
+            _ => scope = Some(key),
+        }
+    }
+    tx.execute(
+        "INSERT INTO bot_flows(id,settings,state) VALUES(?,?,'running')",
+        params![id, settings.to_string()],
+    )?;
+    if let Some(key) = scope {
+        tx.execute("INSERT INTO bot_homes(scope,flow) VALUES(?,?) ON CONFLICT(scope) DO UPDATE SET flow=excluded.flow",
+            params![key,id])?;
+    }
+    Ok(id.to_owned())
+}
+
 fn enqueue(
     app: &Arc<App>,
     headers: &HeaderMap,
@@ -290,12 +346,7 @@ fn enqueue(
         )?;
         flow.to_owned()
     } else {
-        let settings = agent_settings(&tx, b)?;
-        tx.execute(
-            "INSERT INTO bot_flows(id,settings,state) VALUES(?,?,'running')",
-            params![id, settings.to_string()],
-        )?;
-        id.clone()
+        begin_job(&tx, b, &id, actor)?
     };
     // A retry keeps the original targets and committed work, even if the
     // user is now looking at another project. New requests start a fresh scope.
@@ -318,12 +369,12 @@ fn enqueue(
         )?;
         context = json!({"host":b["host"],"zone":b["zone"],"since":since,"retryFrom":null});
         for key in ["space", "project", "reference"] {
-            if let Some(value) = b.get(key) {
-                context[key] = value.clone()
+            if b.get(key).is_some()
+                || b["home"] == true
+                || (key == "project" && b.get("space").is_some())
+            {
+                context[key] = b[key].clone();
             }
-        }
-        if b.get("space").is_some() && b.get("project").is_none() {
-            context["project"] = Value::Null;
         }
     }
     tx.execute("UPDATE bot_flows SET settings=json_set(json_patch(settings,?),'$.client',json(?)) WHERE id=?", params![context.to_string(),b["client"].to_string(),flow])?;
@@ -341,7 +392,7 @@ fn enqueue(
             })
         })
         .transpose()?;
-    let meta = json!({"reference":b["reference"],"name":reference,"voice":b["voice"]==true,"retryOf":retry});
+    let meta = json!({"home":b["home"]==true,"reference":b["reference"],"name":reference,"voice":b["voice"]==true,"retryOf":retry});
     tx.execute("INSERT INTO bot_items(id,flow,kind,text,signature,data,project)
         SELECT ?,?,'user',?,?,?,CASE WHEN coalesce(json_extract(settings,'$.host'),'')='' THEN json_extract(settings,'$.project') END FROM bot_flows WHERE id=?",
         params![id,flow,text,signature,meta.to_string(),flow])?;

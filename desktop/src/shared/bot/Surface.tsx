@@ -60,6 +60,7 @@ export type Entry = {
     name?: string;
     schedule?: string;
     voice?: boolean;
+    home?: boolean;
     action?: string;
     key?: string;
     value?: string | boolean;

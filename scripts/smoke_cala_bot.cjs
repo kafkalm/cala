@@ -101,6 +101,14 @@ async function panel(p) {
       assert.deepEqual(errors, []);
       return;
     }
+    // Exercise the typing fallback deterministically. The voice scenario
+    // separately covers the shortcut with microphone access granted.
+    await win.evaluate(() => {
+      const query = navigator.permissions.query.bind(navigator.permissions);
+      Object.defineProperty(navigator.permissions, 'query', {
+        value: (permission) => permission.name === 'microphone' ? Promise.resolve({ state: 'denied' }) : query(permission),
+      });
+    });
     await win.keyboard.press('Meta+k');
     await win.locator('.goto-command input:focus').waitFor();
     assert.ok(!(await win.locator('.bot-sheet').isVisible()));

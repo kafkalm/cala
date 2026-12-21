@@ -92,7 +92,7 @@ function JobRow({ job, controls }: { job: Job; controls: Controls }) {
 function activity({ workspace, active, jobs }: Controls, group?: string): ActivityItem[] {
   if (group)
     return jobs.filter(
-      (j) => j.parent === group || (j.id === group && ['waiting', 'error', 'interrupted'].includes(j.state)),
+      (j) => j.anchor === group && (j.parent || ['waiting', 'error', 'interrupted'].includes(j.state)),
     );
   return [
     ...active.filter((j) => j.state === 'waiting'),

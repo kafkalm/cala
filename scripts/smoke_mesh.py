@@ -238,6 +238,26 @@ def main():
         )
         wait(lambda: any(i["kind"] == "show" and i["flow"] == flow for i in chat()["items"]))
         print("follow-up and durable changes ok", flush=True)
+        streamed = p.request(remote + "/bot/send", send("fixture-stream"), key())["flow"]
+        version, cursor, text = chat()["version"], 0, ""
+        for _ in range(10):
+            signal = p.request(remote + f"/bot/updates?after={version}&stream={cursor}")
+            version, cursor = signal["version"], signal["stream"]
+            if "append" in signal:
+                assert signal["append"]["flow"] == streamed
+                text += signal["append"]["text"]
+            else:
+                text = signal.get("replies", {}).get(streamed, "")
+            assert "<" not in text, signal
+            if text == "正在整理结果。":
+                break
+        else:
+            raise AssertionError("missing remote draft")
+        assert any(j["id"] == streamed for j in chat()["active"])
+        assert direct.request("/v1/bot/updates?after=0&stream=0")["replies"][streamed] == text
+        wait(lambda: any(i["kind"] == "show" and i["flow"] == streamed for i in chat()["items"]))
+        assert streamed not in p.request(remote + f"/bot/updates?after=0&stream={cursor}")["replies"]
+        print("remote event wakeup, live draft and final handoff ok", flush=True)
         user = p.request("/v1/bot/send", send("让 Mac mini 跑回归测试"))
 
         def operation():

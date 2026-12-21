@@ -25,6 +25,10 @@ Official apps / messaging channels (planned)
 
 The Task's logical Session ID, provider thread ID, active turn ID and approval request IDs are separate. Each ordinary Session owns its CLI exclusively, even when several Tasks share one worktree. A quiet, resumable Session can release the CLI and keep its command queue. The next turn restores its native thread. Only Cala Bot can lend a compatible idle process to another flow.
 
+Cala Bot keeps the foreground conversation and background work in separate process pools. The SQLite home mapping survives Core restarts. Each turn receives fresh CLI credentials and window context. Delegates own separate threads, can finish out of order and stay anchored to the original user message. The next foreground turn gets a bounded summary of new delegated output through the context channel.
+
+Each Core publishes job revisions and transient assistant text on separate watch channels. Desktop and iOS subscribe per available Mesh host through authenticated long polls. Text wakes only stream subscribers. A reader that skips revisions receives a new draft snapshot. Only the completed, validated reply enters the timeline.
+
 [`processes.rs`](../crates/cala-core/src/processes.rs) registers executor-local Agent, side chat and terminal roots for their lifetimes. The desktop monitor and idle checks share a process table. Only a fresh scan can authorize retirement. See [process ownership, safeguards and benchmarks](session-processes.md).
 
 ## Protocol

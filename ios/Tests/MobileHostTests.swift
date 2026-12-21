@@ -120,6 +120,10 @@ final class MobileHostTests: XCTestCase {
         try await wait("document.querySelector('.bot-trigger')")
         _ = try await web.evaluateJavaScript("document.querySelector('.bot-trigger').click()")
         try await wait("document.querySelector('.bot-sheet')?.innerText.includes('\(message)')")
+        _ = try await call(primary, route + "/bot/send", ["id":UUID().uuidString,"text":"fixture-stream",
+             "space":"personal","agent":"codex","provider_id":"native-codex"])
+        try await wait("document.querySelector('[data-stream]')?.innerText.includes('正在整理结果。')")
+        try await wait("!document.querySelector('[data-stream]') && document.querySelector('.bot-chat-scroll')?.innerText.includes('完成')")
         let linked = "document.querySelectorAll('.bot-linked-task[data-pending=true]')"
         let previous = try await web.evaluateJavaScript(linked + ".length") as? Int ?? 0
         try await sendMessage("让 Mac mini 跑回归测试")

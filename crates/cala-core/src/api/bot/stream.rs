@@ -1,0 +1,153 @@
+//! Transient assistant text. A slow or reconnecting reader can skip any
+//! number of revisions and still reconstruct the current drafts.
+use super::*;
+use std::{collections::HashMap, time::Duration};
+use tokio::sync::watch;
+
+#[derive(Default)]
+struct Snapshot {
+    revision: u64,
+    replies: HashMap<String, String>,
+    // Retain only the offset of the last contiguous append. Readers that
+    // miss a frame receive the full current drafts, without a replay queue.
+    append: Option<(String, usize)>,
+}
+
+impl Snapshot {
+    fn response(&self, cursor: u64, result: &mut Value) {
+        result["stream"] = self.revision.into();
+        if cursor == self.revision {
+            return;
+        }
+        if let Some((flow, start)) = self
+            .append
+            .as_ref()
+            .filter(|_| cursor.checked_add(1) == Some(self.revision))
+        {
+            result["append"] = json!({"flow":flow,"text":&self.replies[flow][*start..]});
+        } else {
+            result["replies"] = json!(self.replies);
+        }
+    }
+}
+
+pub(crate) struct Streams(watch::Sender<Snapshot>);
+
+impl Default for Streams {
+    fn default() -> Self {
+        Self(watch::channel(Snapshot::default()).0)
+    }
+}
+
+// An Express surface can span many provider frames. Only the final, validated
+// surface enters the transcript, including when the opening tag is split.
+fn prose(text: &str) -> &str {
+    const TAG: &str = "<a2ui>";
+    if let Some((prefix, _)) = text.split_once(TAG) {
+        return prefix;
+    }
+    match text.rfind('<') {
+        Some(i) if TAG.starts_with(&text[i..]) => &text[..i],
+        _ => text,
+    }
+}
+
+impl Streams {
+    pub(super) fn publish(&self, flow: &str, text: &str) {
+        let text = prose(text);
+        self.0.send_if_modified(|state| {
+            let previous = state.replies.get(flow).map_or("", String::as_str);
+            if previous == text {
+                return false;
+            }
+            state.append = if !previous.is_empty() && text.starts_with(previous) {
+                Some((flow.to_owned(), previous.len()))
+            } else {
+                None
+            };
+            if text.is_empty() {
+                state.replies.remove(flow);
+            } else if let Some((_, start)) = &state.append {
+                state
+                    .replies
+                    .get_mut(flow)
+                    .unwrap()
+                    .push_str(&text[*start..]);
+            } else {
+                state.replies.insert(flow.to_owned(), text.to_owned());
+            }
+            state.revision += 1;
+            true
+        });
+    }
+}
+
+#[derive(serde::Deserialize)]
+pub(super) struct Version {
+    after: u64,
+    stream: Option<u64>,
+}
+
+pub(super) async fn updates(State(app): State<Arc<App>>, Query(v): Query<Version>) -> ApiResult {
+    let mut jobs = app.bot_revision.subscribe();
+    let mut drafts = app.bot_streams.0.subscribe();
+    let mut shutdown = app.shutdown.subscribe();
+    let current = drafts.borrow_and_update().revision;
+    if *jobs.borrow_and_update() == v.after && v.stream.is_none_or(|s| s == current) {
+        tokio::select! {
+            _=jobs.changed()=>{},
+            _=drafts.changed(), if v.stream.is_some()=>{},
+            _=shutdown.changed()=>{},
+            _=tokio::time::sleep(Duration::from_secs(6))=>{}
+        }
+    }
+    let mut result = json!({"version":*jobs.borrow()});
+    if let Some(cursor) = v.stream {
+        drafts.borrow().response(cursor, &mut result);
+    }
+    Ok(Json(result))
+}
+
+#[cfg(test)]
+#[test]
+fn never_publish_surface_source_or_partial_tags() {
+    let streams = Streams::default();
+    for chunk in [
+        "你好<",
+        "你好<a2",
+        "你好<a2ui>root =",
+        "你好<a2ui>root = Column([])</a2ui>",
+    ] {
+        streams.publish("a", chunk);
+    }
+    assert_eq!(streams.0.borrow().revision, 1);
+    assert_eq!(streams.0.borrow().replies["a"], "你好");
+    streams.publish("b", "1 < 2");
+    streams.publish("a", "");
+    assert_eq!(
+        streams.0.borrow().replies,
+        HashMap::from([("b".into(), "1 < 2".into())])
+    );
+}
+
+#[cfg(test)]
+#[test]
+fn contiguous_readers_get_the_suffix_and_late_readers_resynchronize() {
+    let streams = Streams::default();
+    streams.publish("a", "第");
+    streams.publish("a", "第一段");
+    let read = |cursor| {
+        let mut result = json!({});
+        streams.0.borrow().response(cursor, &mut result);
+        result
+    };
+    assert_eq!(
+        read(1),
+        json!({"stream":2,"append":{"flow":"a","text":"一段"}})
+    );
+    assert_eq!(read(0), json!({"stream":2,"replies":{"a":"第一段"}}));
+    streams.publish("a", "新回复");
+    assert_eq!(read(2), json!({"stream":3,"replies":{"a":"新回复"}}));
+    streams.publish("a", "");
+    assert_eq!(read(3), json!({"stream":4,"replies":{}}));
+}

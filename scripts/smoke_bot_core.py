@@ -299,6 +299,72 @@ with tempfile.TemporaryDirectory(prefix='cala-steward-') as tmp:
         saved=api('bot/schedules',dict(id=key,time='10:30',updated=schedule['updated']))
         assert api('bot/schedules/next?days=1,2,3,4,5&zone=Asia/Shanghai&time=10:30')['next']==saved['next']
         api('bot/schedules',dict(id=key,time='13:00',updated=schedule['updated']),status=400)
+        home=send('fixture-home',home=True)
+        wait(lambda: job(home)['state']=='idle')
+        thread=api('workspace/activity?flow='+home)['items'][0]['text']
+        assert send('fixture-split',home=True)==home
+        finished(home,'已分配两项工作。')
+        anchor=job(home)['anchor']
+        assert anchor!=home
+        children=[j for j in api('workspace/activity?tab=chat&flow='+home)['jobs'] if j['parent']==home]
+        assert len(children)==2 and all(j['anchor']==anchor for j in children),children
+        held,done=[j['id'] for j in children]
+        wait(lambda: job(held)['progress'])
+        finished(done,'CLI verified')
+        assert send('fixture-home-follow',home=True)==home
+        finished(home,thread)
+        assert job(held)['state']=='running' and job(held)['anchor']==anchor
+        assert not job(home)['split'] and job(home)['anchor']!=anchor
+        api('bot/jobs/'+held+'/stop',{})
+        wait(lambda: job(held)['state']=='stopped')
+        trace=[line.split() for line in (Path(tmp)/'processes').read_text().splitlines()]
+        foreground={pid for pid,f,_ in trace if f==home}
+        assert len(foreground)==1 and foreground.isdisjoint(pid for pid,f,_ in trace if f in (held,done))
+        # A new unquoted send while the foreground is busy must run on its
+        # own thread. Only an explicit correction should steer the original.
+        assert send('fixture-hold',home=True)==home
+        wait(lambda: job(home)['progress'])
+        independent=send('fixture-cli',home=True)
+        assert independent!=home
+        finished(independent,'CLI verified')
+        assert job(home)['state']=='running'
+        send('继续',flow=home)
+        finished(home,'Steered: 继续')
+        assert send('fixture-home-follow',home=True)==home
+        finished(home,thread)
+        assert api('bot/jobs/'+home+'/wait')['ready']
+        print('PASS: persistent home, independent delegate PIDs, original anchors and background results')
+
+        def stream(flow):
+            version=api('workspace/activity?tab=chat')['version']
+            cursor,text=0,''
+            for _ in range(12):
+                update=api(f'bot/updates?after={version}&stream={cursor}')
+                version,cursor=update['version'],update['stream']
+                if 'append' in update:
+                    assert update['append']['flow']==flow
+                    text+=update['append']['text']
+                else:
+                    text=update.get('replies',{}).get(flow,'')
+                assert '<' not in text,update
+                if text=='正在整理结果。':
+                    return cursor
+            raise AssertionError('missing streamed response')
+        assert send('fixture-stream',home=True)==home
+        stream(home)
+        assert job(home)['state']=='running'
+        assert api('workspace/activity?flow='+home)['items'][0]['kind']=='user'
+        wait(lambda: job(home)['state']=='idle')
+        rows=api('workspace/activity?flow='+home)['items']
+        assert rows[0]['kind']=='show' and rows[1]['kind']=='user' and '完成' in rows[0]['text'],rows[0]
+        other=send('fixture-stream-stop')
+        cursor=stream(other)
+        api('bot/jobs/'+other+'/stop',{})
+        wait(lambda: job(other)['state']=='stopped')
+        assert other not in api(f'bot/updates?after=0&stream={cursor}')['replies']
+        assert [i['kind'] for i in api('workspace/activity?flow='+other)['items']]==['user']
+        print('PASS: ephemeral stream, split surface, one durable reply and cancellation cleanup')
+
         process.terminate()
         process.wait(timeout=8)
         # Emulate a host that was offline at the scheduled time. Only the
@@ -306,6 +372,8 @@ with tempfile.TemporaryDirectory(prefix='cala-steward-') as tmp:
         with sqlite3.connect(Path(tmp)/'cala.sqlite') as db:
             db.execute('UPDATE bot_schedules SET enabled=1,next_at=1 WHERE id=?',(key,))
         process=start()
+        assert send('fixture-home',home=True)==home
+        finished(home,thread)
         assert api('bot/schedules/'+key)['time']=='10:30'
         wait(lambda:len(api('bot/schedules/'+key+'/runs')['items'])==2)
         automatic=api('bot/schedules/'+key+'/runs')['items'][0]

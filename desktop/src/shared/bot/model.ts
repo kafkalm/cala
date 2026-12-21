@@ -102,6 +102,7 @@ export type Navigation = {
 export type Page<T> = { items: T[]; next?: number | string };
 export type ChatPage = Page<Entry> & {
   sources?:string[];
+  versions?: Record<string, number>;
   watermarks?:Record<string,number>;
   changes?: {id:string;flow?:string;seq?:number}[];
   active?: Job[]; jobs: Job[]; version: number };

@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import {
   ArrowDown,
   ArrowLeft,
@@ -19,6 +19,7 @@ import { renderedMatches } from '../../ui/textMatches';
 import { workspaceApi as api } from '../../api/workspace';
 import { BotSurface, decision, type Entry } from './Surface';
 import { type Controls, type Delivery, type Job, stamp, target, title } from './model';
+import { BotMarkdown } from './BotMarkdown';
 import { Puffin } from './Puffin';
 import { Jobs, JobStep, StateIcon } from './Jobs';
 import { FileCard } from './Deliveries';
@@ -164,7 +165,7 @@ function Result({
 
 function Request({ entry: e, job, controls }: { entry: Entry; job?: Job; controls: Controls }) {
   const { nav, jobs } = controls;
-  const ref = e.data?.forward ?? (job && e.id !== job.id ? job.id : undefined);
+  const ref = e.data?.forward ?? (job && !e.data?.home && e.id !== job.id ? job.id : undefined);
   const parent = ref ? jobs.find((j) => j.id === ref) : undefined;
   const dispatch = e.data?.dispatch;
   return (
@@ -224,6 +225,33 @@ export function Suggestions({ start }: { start: (text: string) => void }) {
   );
 }
 
+function LiveReplies({ timeline, controls }: Pick<Props, 'timeline' | 'controls'>) {
+  const { replies } = timeline;
+  const drafts = useSyncExternalStore(replies.subscribe, replies.read);
+  const { jobs, nav } = controls;
+  return Object.entries(drafts).map(([flow, text]) => {
+    const job = jobs.find((j) => j.id === flow);
+    if (job?.state !== 'running') return null;
+    const compact = !job.parent && timeline.entries.at(-1)?.flow === flow;
+    return (
+      <article key={flow} data-stream={flow} className="bot-entry" data-kind="show" data-compact={compact}>
+        <div className="bot-response">
+          {!compact && <Puffin />}
+          <div className="bot-result">
+            {!compact && (
+              <button className="bot-source" onClick={() => nav.jump(job.anchor, job.id)}>
+                <Reply size={14} />
+                {title(job, jobs)}
+              </button>
+            )}
+            <BotMarkdown text={text} />
+          </div>
+        </div>
+      </article>
+    );
+  });
+}
+
 type Position = { id: string; top: number };
 export function Conversation({ empty, timeline, controls, visible, destination, latest, edit, retry }: Props) {
   const { nav, jobs, active } = controls;
@@ -241,8 +269,10 @@ export function Conversation({ empty, timeline, controls, visible, destination, 
   const index = useMemo(() => {
     const byId = new Map(jobs.map((j) => [j.id, j]));
     const children = new Map<string, Job[]>();
-    for (const j of byId.values()) if (j.parent) children.set(j.parent, [...(children.get(j.parent) ?? []), j]);
-    const work = new Map<string, Job[]>();
+    for (const j of byId.values()) {
+      if (j.parent) children.set(j.anchor, [...(children.get(j.anchor) ?? []), j]);
+    }
+    const work = new Map(children);
     const replies = new Set<string>();
     const lastUser = new Map<string, string>();
     let latestUser = '';
@@ -255,8 +285,8 @@ export function Conversation({ empty, timeline, controls, visible, destination, 
     }
     for (const [id, last] of lastUser) {
       const j = byId.get(id)!;
-      if (j.forward) continue;
-      const items = children.get(id) ?? [];
+      if (j.forward || (!j.parent && j.anchor !== last)) continue;
+      const items = children.get(last) ?? [];
       if (j.split && items.length)
         work.set(
           last,
@@ -286,7 +316,7 @@ export function Conversation({ empty, timeline, controls, visible, destination, 
         e.flow &&
         prev?.flow === e.flow &&
         prev.kind === 'user' &&
-        byId.get(e.flow)?.split &&
+        children.has(prev.id) &&
         !plans.has(prev.id) &&
         work.has(prev.id) &&
         e.at - prev.at < 60000
@@ -597,6 +627,7 @@ export function Conversation({ empty, timeline, controls, visible, destination, 
                 </article>
               );
             })}
+            {!reading && visible && <LiveReplies timeline={timeline} controls={controls} />}
           </div>
         </div>
         <div className="bot-jumps">

@@ -11,18 +11,24 @@ pub(in crate::api) fn changed(app: &App) {
 
 pub(super) fn rows(db: &Connection, visible: Option<&Value>) -> Result<Vec<Value>> {
     let clause = if visible.is_some() {
-        "WHERE f.id IN (SELECT value FROM json_each(?1)) OR f.parent IN (SELECT value FROM json_each(?1))"
+        "WHERE f.id IN (SELECT value FROM json_each(?1)) OR (f.parent IN (SELECT value FROM json_each(?1))
+            AND coalesce(json_extract(b.data,'$.anchor'),f.parent) IN (SELECT value FROM json_each(?1)))"
     } else {
         "WHERE f.state IN ('running','waiting','stopping') AND ?1 IS NULL"
     };
-    let sql = format!("SELECT f.id, f.parent, f.state, coalesce(f.title,substr(b.text,1,60)),
-        f.progress,b.at,b.seq, json_extract(f.settings,'$.project'), p.name, f.schedule,
+    let sql = format!("SELECT f.id, f.parent, f.state, coalesce(f.title,substr(coalesce(u.text,b.text),1,60)),
+        f.progress,coalesce(u.at,b.at),coalesce(u.seq,b.seq), json_extract(f.settings,'$.project'), p.name, f.schedule,
         (SELECT id FROM bot_items WHERE flow=f.id AND kind IN ('show','ask','file','error') ORDER BY seq DESC LIMIT 1),
         (SELECT seq FROM bot_items WHERE flow=f.id ORDER BY seq DESC LIMIT 1),
-        json_extract(b.data,'$.forward'), EXISTS(SELECT 1 FROM bot_flows c WHERE c.parent=f.id),
-        coalesce(f.parent,(SELECT id FROM bot_items WHERE flow=f.id AND kind='user' AND json_extract(data,'$.dispatch') IS NULL ORDER BY seq DESC LIMIT 1), f.id),
-        EXISTS(SELECT 1 FROM bot_items WHERE flow=f.id AND kind='file' AND seq>coalesce((SELECT max(seq) FROM bot_items WHERE flow=f.id AND kind='user' AND json_extract(data,'$.dispatch') IS NULL),b.seq))
+        json_extract(coalesce(u.data,b.data),'$.forward'),
+        EXISTS(SELECT 1 FROM bot_flows c JOIN bot_items cb ON cb.id=c.id WHERE c.parent=f.id
+            AND coalesce(json_extract(cb.data,'$.anchor'),c.parent)=coalesce(u.id,f.id)),
+        coalesce(json_extract(b.data,'$.anchor'),f.parent,u.id,f.id),
+        EXISTS(SELECT 1 FROM bot_items WHERE flow=f.id AND kind='file' AND seq>coalesce(u.seq,b.seq)),
+        coalesce(json_extract(f.settings,'$.since'),0)
         FROM bot_flows f JOIN bot_items b ON b.id=f.id
+        LEFT JOIN bot_items u ON u.seq=(SELECT max(seq) FROM bot_items WHERE flow=f.id AND kind='user'
+            AND (json_extract(data,'$.dispatch') IS NULL OR json_extract(data,'$.forward') IS NOT NULL))
         LEFT JOIN projects p ON p.id=json_extract(f.settings,'$.project') {clause} ORDER BY b.seq");
     let mut stmt = db.prepare(&sql)?;
     let mut cursor = stmt.query([visible.map(Value::to_string)])?;
@@ -33,12 +39,12 @@ pub(super) fn rows(db: &Connection, visible: Option<&Value>) -> Result<Vec<Value
         let mut tasks = Vec::new();
         let mut links = db.prepare_cached(
             "SELECT o.path,p.result FROM bot_operations o JOIN peer_operations p ON p.id=o.id
-             WHERE o.flow=? AND o.method='POST' AND p.status BETWEEN 200 AND 299
+             WHERE o.flow=? AND o.rowid>? AND o.method='POST' AND p.status BETWEEN 200 AND 299
              AND (o.path IN ('/v1/topics/start','/v1/tasks')
                  OR o.path LIKE '/v1/workspace/v2/hosts/%/topics/start'
                  OR o.path LIKE '/v1/workspace/v2/hosts/%/tasks') ORDER BY o.rowid",
         )?;
-        let mut rows = links.query([s(0)?])?;
+        let mut rows = links.query(params![s(0)?, r.get::<_, i64>(16)?])?;
         while let Some(row) = rows.next()? {
             let path: String = row.get(0)?;
             let host = path
@@ -68,25 +74,6 @@ pub(super) fn rows(db: &Connection, visible: Option<&Value>) -> Result<Vec<Value
 
 pub(super) async fn list(State(app): State<Arc<App>>) -> ApiResult {
     Ok(Json(json!({"items":rows(&app.db.0.lock().unwrap(),None)?})))
-}
-
-// Long polling makes progress changes visible even when no new chat item was appended.
-#[derive(Deserialize)]
-pub(super) struct Version {
-    after: u64,
-}
-pub(super) async fn updates(State(app): State<Arc<App>>, Query(v): Query<Version>) -> ApiResult {
-    let mut watch = app.bot_revision.subscribe();
-    let mut shutdown = app.shutdown.subscribe();
-    if *watch.borrow_and_update() == v.after {
-        tokio::select! {
-            _=watch.changed()=>{},
-            _=shutdown.changed()=>{},
-            _=tokio::time::sleep(std::time::Duration::from_secs(6))=>{}
-        }
-    }
-    let version = *watch.borrow();
-    Ok(Json(json!({"version":version})))
 }
 
 #[derive(Deserialize)]
@@ -176,8 +163,10 @@ fn spawn_child(app: &App, parent: &str, assignment: Assignment) -> Result<String
         SELECT ?1,json_remove(settings,'$.native_tools','$.review','$.since','$.retryFrom'),'running',id,?2,schedule FROM bot_flows
         WHERE id=?3 AND parent IS NULL AND state='running' AND token IS NOT NULL",params![id,name,parent])?==1,"Only a running root can delegate");
     tx.execute(
-        "INSERT INTO bot_items(id,flow,kind,text) VALUES(?1,?1,'assignment',?2)",
-        params![id, assignment.prompt],
+        "INSERT INTO bot_items(id,flow,kind,text,data) VALUES(?1,?1,'assignment',?2,
+            json_object('anchor',(SELECT id FROM bot_items WHERE flow=?3 AND kind='user'
+            AND json_extract(data,'$.dispatch') IS NULL ORDER BY seq DESC LIMIT 1)))",
+        params![id, assignment.prompt, parent],
     )?;
     tx.commit()?;
     Ok(id)
@@ -201,8 +190,9 @@ fn redirect(app: &App, source: &str, target: &str) -> Result<Value> {
     let tx = db.transaction()?;
     let (id, text): (String, String) = tx
         .query_row(
-            "SELECT b.id,b.text FROM bot_items b JOIN bot_flows s ON s.id=b.id
-        JOIN bot_flows t ON t.id=?2 WHERE b.id=?1 AND b.kind='user' AND s.parent IS NULL
+            "SELECT b.id,b.text FROM bot_items b JOIN bot_flows s ON s.id=b.flow
+        JOIN bot_flows t ON t.id=?2 WHERE b.seq=(SELECT max(seq) FROM bot_items WHERE flow=?1 AND kind='user'
+            AND (json_extract(data,'$.dispatch') IS NULL OR json_extract(data,'$.forward') IS NOT NULL)) AND s.parent IS NULL
         AND s.state='running' AND t.state='running' AND s.schedule IS NULL
         AND json_extract(s.settings,'$.space') IS json_extract(t.settings,'$.space')
         AND json_extract(b.data,'$.forward') IS NULL",
@@ -287,12 +277,34 @@ pub(super) fn mark(db: &Connection, id: &str, state: &str) -> Result<()> {
     Ok(())
 }
 
-pub(super) fn recent(db: &Connection, flow: &str, space: Option<&str>) -> Result<Value> {
+// A fresh root gets a short bootstrap. A resumed home already knows its own
+// transcript, but not the results of delegates and concurrent requests that
+// arrived after the previous send. Neither path rewrites the user's input.
+pub(super) fn recent(
+    db: &Connection,
+    flow: &str,
+    space: Option<&str>,
+    resumed: bool,
+) -> Result<Value> {
+    let first: i64 = db.query_row("SELECT seq FROM bot_items WHERE id=?", [flow], |r| r.get(0))?;
+    let (after, before) = if resumed {
+        let previous = db.query_row(
+            "SELECT seq FROM bot_items WHERE flow=? AND kind='user' AND json_extract(data,'$.dispatch') IS NULL
+             ORDER BY seq DESC LIMIT 1 OFFSET 1", [flow], |r|r.get(0)
+        ).optional()?.unwrap_or(first);
+        (previous, i64::MAX)
+    } else {
+        (0, first)
+    };
     let mut stmt=db.prepare("SELECT b.flow,b.kind,substr(b.text,1,320),coalesce(f.title,substr(first.text,1,60)),f.state
         FROM bot_items b JOIN bot_flows f ON f.id=b.flow JOIN bot_items first ON first.id=b.flow
-        WHERE b.flow!=?1 AND b.kind IN ('user','show','file') AND b.seq<(SELECT seq FROM bot_items WHERE id=?1)
+        WHERE b.flow!=?1 AND b.seq>?3 AND b.seq<?4
+        AND (b.kind IN ('user','show','file') OR (f.parent=?1 AND b.kind IN ('ask','error')))
         AND json_extract(f.settings,'$.space') IS ?2 ORDER BY b.seq DESC LIMIT 10")?;
-    let mut items=stmt.query_map(params![flow,space],|r|Ok(json!({"flow":r.get::<_,String>(0)?,"kind":r.get::<_,String>(1)?,"text":r.get::<_,String>(2)?,"job":r.get::<_,String>(3)?,"state":r.get::<_,String>(4)?})))?.collect::<rusqlite::Result<Vec<_>>>()?;
+    let mut items=stmt.query_map(params![flow,space,after,before],|r|Ok(json!({
+        "flow":r.get::<_,String>(0)?, "kind":r.get::<_,String>(1)?, "text":r.get::<_,String>(2)?,
+        "job":r.get::<_,String>(3)?, "state":r.get::<_,String>(4)?
+    })))?.collect::<rusqlite::Result<Vec<_>>>()?;
     items.reverse();
     Ok(items.into())
 }

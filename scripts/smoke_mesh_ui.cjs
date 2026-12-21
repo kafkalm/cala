@@ -117,6 +117,14 @@ async function exercise() {
     await phone.locator('.bot-compose textarea').fill('手机发起');
     await phone.locator('.bot-compose .chat-send').tap();
     await win.locator('.bot-sheet').getByText('手机发起', { exact: true }).first().waitFor();
+    for (const view of [win, phone]) {
+      const draft = view.locator('[data-stream]').filter({ hasText: '正在整理结果。' });
+      await draft.waitFor();
+      assert.ok(!(await draft.innerText()).includes('<a2'));
+      await view.screenshot({ path: path.join(images, view === win ? 'stream-desktop.png' : 'stream-ios.png'), scale: 'css' });
+    }
+    await win.locator('[data-stream]').waitFor({ state: 'hidden' });
+    await phone.locator('[data-stream]').waitFor({ state: 'hidden' });
     await win.locator('.bot-compose textarea').fill('桌面回复');
     await win.locator('.bot-compose textarea').press('Enter');
     await phone.locator('.bot-sheet').getByText('桌面回复', { exact: true }).first().waitFor();

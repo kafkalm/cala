@@ -27,10 +27,44 @@ type Conversation = {
 };
 const empty: Conversation = { entries: [], jobs: [], active: [], version: 0, loaded: false };
 
+type Signal = {
+  version: number;
+  stream?: number;
+  replies?: Record<string, string>;
+  append?: { flow: string; text: string };
+};
+
+// Only the live reply component subscribes. Markdown chunks never rebuild the
+// durable timeline, scroll index or offline cache.
+function liveReplies() {
+  let snapshot: Record<string, string> = {};
+  const listeners = new Set<() => void>();
+  return {
+    read: () => snapshot,
+    subscribe(listener: () => void) {
+      listeners.add(listener);
+      return () => { listeners.delete(listener); };
+    },
+    update(source: string, { replies, append }: Pick<Signal, 'replies' | 'append'>) {
+      const key = (flow: string) => source ? source + '~' + flow : flow;
+      if (append) {
+        const id = key(append.flow);
+        snapshot = { ...snapshot, [id]: snapshot[id] + append.text };
+      } else {
+        const next = Object.fromEntries(Object.entries(snapshot).filter(([id]) => ownerOf(id) !== source));
+        for (const [flow, text] of Object.entries(replies ?? {})) next[key(flow)] = text;
+        snapshot = next;
+      }
+      for (const listener of listeners) listener();
+    },
+  };
+}
+
 // The ordinary tail stays live during an excursion into older history.
 // Older pages can be read in both directions without scanning intervening years.
 export function useConversation(visible: boolean) {
   const [tail, setTail] = useState(empty);
+  const [replies] = useState(liveReplies);
   const [past, setPast] = useState<Conversation & { after?: number | string; source?: string }>();
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
@@ -61,7 +95,8 @@ export function useConversation(visible: boolean) {
       } else before = entries[0].seq;
     }
     const flows = new Set(entries.map((e) => e.flow));
-    const jobs = tail.jobs.filter((j) => flows.has(j.id));
+    const anchors = new Set(entries.map((e) => e.id));
+    const jobs = tail.jobs.filter((j) => flows.has(j.id) || anchors.has(j.anchor));
     void saveWorkspace('bot.chat', { ...tail, entries, jobs, before }, pairing).catch(() => {});
   }, [pairing, tail]);
   const current = useRef(tail);
@@ -74,7 +109,6 @@ export function useConversation(visible: boolean) {
     if (!visible) return;
     let alive = true,
       fetching = false,
-      waiting = false,
       dirty = false;
     let timer: ReturnType<typeof setTimeout>;
     function schedule(delay = 0) {
@@ -83,18 +117,39 @@ export function useConversation(visible: boolean) {
       if (fetching) dirty = true;
       else timer = setTimeout(update, delay);
     }
-    // At most one long poll per visible chat, including during an answer or
-    // a rapid series of local sends. A local refresh can still run at once.
-    async function watch(version: number) {
-      if (waiting) return;
-      waiting = true;
+    // Each Core owns its own revision. A quiet or unreachable peer must
+    // never delay the first chunk from another host.
+    const waiting = new Set<string>();
+    const cursors = new Map<string, number>();
+    let versions: Record<string, number> = {};
+    async function watch(source: string) {
+      if (waiting.has(source)) return;
+      waiting.add(source);
       try {
-        const signal = await api<{ version: number }>('botUpdates', { after: version });
-        schedule(signal.version === version ? 250 : 55);
+        while (alive && !document.hidden && source in versions) {
+          const after = versions[source];
+          const stream = cursors.get(source) ?? 0;
+          const signal = await api<Signal>('botUpdates', { ...(source ? { source } : {}), after, stream });
+          if (!alive || !(source in versions)) return;
+          if (stream !== (cursors.get(source) ?? 0)) continue;
+          if (signal.version !== versions[source]) {
+            // Keep the last draft visible until its durable replacement arrives.
+            schedule();
+            return;
+          }
+          if (signal.stream != null && signal.stream !== stream) {
+            cursors.set(source, signal.stream);
+            replies.update(source, signal);
+          } else {
+            // Heartbeat or older Core. Reconcile missed changes and membership.
+            schedule(150);
+            return;
+          }
+        }
       } catch {
         schedule(1400);
       } finally {
-        waiting = false;
+        waiting.delete(source);
       }
     }
     async function update() {
@@ -181,7 +236,14 @@ export function useConversation(visible: boolean) {
           (p) => p && { ...p, jobs: merge(p.jobs, jobs), entries: p.entries.filter(keep).map(reconcile) },
         );
         setError('');
-        void watch(latest.version);
+        versions = latest.versions ?? { '': latest.version };
+        for (const source of cursors.keys()) {
+          if (source in versions) continue;
+          cursors.delete(source);
+          replies.update(source, {});
+        }
+        for (const source of Object.keys(versions)) void watch(source);
+        if (!Object.keys(versions).length) timer = setTimeout(update, 2400);
       } catch (e) {
         if (!alive) return;
         setError(workspaceError(e));
@@ -197,10 +259,11 @@ export function useConversation(visible: boolean) {
     void update();
     return () => {
       alive = false;
+      for (const source of cursors.keys()) replies.update(source, {});
       clearTimeout(timer);
       document.removeEventListener('visibilitychange', resume);
     };
-  }, [visible]);
+  }, [visible, pairing, replies]);
 
   function latest() {
     excursion.current++;
@@ -272,6 +335,7 @@ export function useConversation(visible: boolean) {
   }
   return {
     entries: (past ?? tail).entries,
+    replies,
     jobs: (past ?? tail).jobs,
     active: tail.active.filter(isActive),
     loaded: tail.loaded,

@@ -163,12 +163,6 @@ async function bot(api: WorkspaceApi, d: Directory, op: string, args: Args) {
     if (!target) target = d.available === false && !input.project ? sources[0]?.host_id : local;
     if (input.id) input.idempotencyKey = input.id;
   }
-  if (op === 'botUpdates') {
-    if (!d.targets.length) return api(op, input);
-    // Single visible workspace timer; no long poll per paired device.
-    await new Promise((resolve) => setTimeout(resolve, 1400));
-    return { version: input.after };
-  }
   if (target || !lists.has(op)) {
     const source = sources.find((s) => s.host_id === (target || local));
     if (!source) throw Error(uiText('connectionFailed'));
@@ -252,6 +246,7 @@ async function bot(api: WorkspaceApi, d: Directory, op: string, args: Args) {
     jobs: good.flatMap((p) => p.jobs ?? []),
     active: good.flatMap((p) => p.active ?? []),
     version: good.reduce((v, p) => v + (p.version || 0), 0),
+    versions: Object.fromEntries(good.map((p) => [p.owner, p.version])),
     watermarks: Object.fromEntries(good.map((p) => [p.owner, p.watermark])),
     changes: good.flatMap((p) => p.changes ?? []),
     sources: [local, ...d.targets.map((t) => t.host_id)],

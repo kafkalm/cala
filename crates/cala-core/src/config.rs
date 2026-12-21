@@ -70,6 +70,8 @@ pub async fn load() -> Result<(Arc<App>, std::fs::File)> {
         cli_sessions: Default::default(),
         bot_updates: Default::default(),
         bot_processes: Default::default(),
+        bot_home_processes: Default::default(),
+        bot_streams: Default::default(),
         bot_revision: tokio::sync::watch::channel(1).0,
         agent_probes: Default::default(),
         model_catalogs: Default::default(),
