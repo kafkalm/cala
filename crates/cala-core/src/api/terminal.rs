@@ -22,9 +22,9 @@ use uuid::Uuid;
 
 type Socket = WebSocketStream<TokioIo<hyper::upgrade::Upgraded>>;
 type Owner = [u8; 32];
-type SessionKey = (Owner, Uuid, Uuid);
+type SessionKey = (Owner, Option<Uuid>, Uuid);
 struct Ticket {
-    task: Uuid,
+    task: Option<Uuid>,
     host: Option<String>,
     owner: Owner,
     expires: Instant,
@@ -35,7 +35,7 @@ pub(crate) struct Terminals {
     sessions: Mutex<HashMap<SessionKey, mpsc::Sender<(Socket, Hello)>>>,
 }
 
-fn issue(app: &App, task: Uuid, host: Option<String>, req: &Request<Body>) -> ApiResult {
+fn issue(app: &App, task: Option<Uuid>, host: Option<String>, req: &Request<Body>) -> ApiResult {
     let id = Uuid::new_v4();
     let now = Instant::now();
     let mut tickets = app.terminals.tickets.lock().unwrap();
@@ -52,20 +52,24 @@ fn issue(app: &App, task: Uuid, host: Option<String>, req: &Request<Body>) -> Ap
     Ok(Json(json!({"path":format!("/v1/terminal/{id}")})))
 }
 
+pub(super) async fn home_ticket(State(app): State<Arc<App>>, req: Request<Body>) -> ApiResult {
+    issue(&app, None, None, &req)
+}
+
 pub(super) async fn ticket(
     State(app): State<Arc<App>>,
     Path(task): Path<Uuid>,
     req: Request<Body>,
 ) -> ApiResult {
     app.db.tasks().get_task(&task.to_string())?;
-    issue(&app, task, None, &req)
+    issue(&app, Some(task), None, &req)
 }
 pub(super) async fn remote_ticket(
     State(app): State<Arc<App>>,
     Path((host, task)): Path<(String, Uuid)>,
     req: Request<Body>,
 ) -> ApiResult {
-    issue(&app, task, Some(host), &req)
+    issue(&app, Some(task), Some(host), &req)
 }
 
 pub(super) async fn connect(
@@ -93,7 +97,7 @@ pub(super) async fn executor(
     upgrade(
         app,
         Ticket {
-            task,
+            task: Some(task),
             host: None,
             owner,
             expires: Instant::now(),
@@ -114,10 +118,10 @@ fn upgrade(app: Arc<App>, ticket: Ticket, mut req: Request<Body>) -> Result<Resp
         if *shutdown.borrow() {
             return;
         }
-        if let Some(host) = ticket.host {
+        if let (Some(host), Some(task)) = (ticket.host, ticket.task) {
             tokio::select! {
                 _=shutdown.changed()=>{},
-                result=proxy(&app,&host,ticket.task,&mut socket)=>if let Err(err)=result {
+                result=proxy(&app,&host,task,&mut socket)=>if let Err(err)=result {
                     let _=socket.send(event(json!({"error":err.to_string()}))).await;
                 }
             }
@@ -305,7 +309,11 @@ fn spawn(cwd: PathBuf, size: PtySize, id: Uuid, pin: Option<Arc<()>>) -> Result<
     })
 }
 
-async fn start(app: &App, task: Uuid, size: PtySize, id: Uuid) -> Result<Shell> {
+async fn start(app: &App, task: Option<Uuid>, size: PtySize, id: Uuid) -> Result<Shell> {
+    let Some(task) = task else {
+        let cwd = std::env::home_dir().context("Missing home directory")?;
+        return tokio::task::spawn_blocking(move || spawn(cwd, size, id, None)).await?;
+    };
     let task = task.to_string();
     let (cwd, _, guard) = app.task_directory(&task).await?;
     let pin = app
@@ -325,7 +333,7 @@ impl Drop for Registration<'_> {
     }
 }
 
-async fn attach(app: &App, task: Uuid, owner: Owner, mut socket: Socket) -> Result<()> {
+async fn attach(app: &App, task: Option<Uuid>, owner: Owner, mut socket: Socket) -> Result<()> {
     let Some(Ok(Message::Text(text))) =
         tokio::time::timeout(Duration::from_secs(15), socket.next()).await?
     else {
@@ -363,7 +371,8 @@ async fn attach(app: &App, task: Uuid, owner: Owner, mut socket: Socket) -> Resu
         .child
         .as_ref()
         .and_then(|child| child.process_id())
-        .map(|pid| {
+        .zip(task)
+        .map(|(pid, task)| {
             app.processes
                 .register(&task.to_string(), crate::processes::Kind::Terminal, pid)
         });

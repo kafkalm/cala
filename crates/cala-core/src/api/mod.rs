@@ -340,6 +340,7 @@ pub fn router(app: Arc<App>) -> Router {
         )
         .route("/v1/tasks/{id}/session/history", get(tasks::history))
         .route("/v1/tasks/{id}/preview-stream/{port}", get(ports::executor))
+        .route("/v1/terminal", post(terminal::home_ticket))
         .route("/v1/tasks/{id}/terminal", post(terminal::ticket).get(terminal::executor))
         .route("/v1/tasks/{id}/run", post(start))
         .route("/v1/tasks/{id}/reply", post(reply))

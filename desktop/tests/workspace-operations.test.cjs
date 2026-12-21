@@ -123,3 +123,8 @@ test('process snapshots are read on the task executor', async () => {
     ['POST','/v1/hosts/mini/tasks/task/session/processes/stop'],
   ]);
 });
+test('terminal tickets select home or task without creating a session', () => {
+  const {terminalTicket} = require('../workspace-routes.cjs').operations;
+  assert.deepEqual(terminalTicket({}), ['/v1/terminal','POST',{}]);
+  assert.deepEqual(terminalTicket({id:'task'}), ['/v1/tasks/task/terminal','POST',{}]);
+});

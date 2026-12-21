@@ -161,6 +161,16 @@ async function main() {
   const zsh=['/bin/zsh','/usr/bin/zsh'].find(fs.existsSync);
   if(zsh)await checkZsh(zsh);
   const a=await host('local'),b=await host('executor');
+  const home=await open(a,'/v1/terminal');
+  assert.equal(home.cwd,os.homedir());
+  home.ws.send(Buffer.from('export MARK=standalone; pwd\r'));
+  await until(()=>home.text.includes(home.cwd),home);
+  const disconnected=once(home.ws,'close',{signal:AbortSignal.timeout(5000)});
+  home.ws.close();await disconnected;
+  const resumed=await open(a,'/v1/terminal',home);
+  resumed.ws.send(Buffer.from('echo $MARK-resumed; exit 0\r'));
+  await until(()=>resumed.text.includes('standalone-resumed')&&'exit' in resumed,resumed);
+  console.log('PASS standalone terminal without projects, home directory and resume');
   const invite=await b.api('/v1/pairing/invites',{local_url:b.base});
   const peer=await a.api('/v1/peers',{qr_payload:invite.qr_payload,device_name:'local',name:'executor'});
   for(const [target,prefix] of [[a,'/v1'],[b,'/v1/hosts/'+peer.host_id]]){
