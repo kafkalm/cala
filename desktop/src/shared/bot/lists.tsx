@@ -128,8 +128,8 @@ export function End<T>({ list, empty = t('botEmpty') }: { list: Results<T>; empt
         <LoaderCircle className="spin" size={17} />
       </div>
     );
-  if (!list.items.length) return <p className="bot-empty">{empty}</p>;
-  return list.next ? <LoadMore next={list.next} more={list.more} /> : null;
+  if (list.next) return <LoadMore next={list.next} more={list.more} />;
+  return list.items.length ? null : <p className="bot-empty">{empty}</p>;
 }
 
 export function CollectionHeader({

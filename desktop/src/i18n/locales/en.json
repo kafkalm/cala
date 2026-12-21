@@ -1,11 +1,11 @@
 {
   "botAsk": "Message Cala Bot…",
-  "botHistory": "History",
+  "botHistory": "Chat history",
   "botDecision": "Decisions",
   "botFollow": "Following",
   "botWatch": "Follow Topic",
   "botUnwatch": "Unfollow",
-  "botSearch": "Search history",
+  "botSearch": "Search chat history",
   "botSend": "Send",
   "botContinue": "Continue from here…",
   "botOpen": "Go to source",

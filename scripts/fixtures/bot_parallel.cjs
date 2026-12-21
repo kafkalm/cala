@@ -55,6 +55,15 @@ module.exports = async ({ win, app, api, shot, panel, base, pause, errors, chrom
   const icons = toolbar.getByRole('button');
   const positions = () => icons.evaluateAll((buttons) => buttons.map((el) => el.getBoundingClientRect().x));
   const initialPositions = await positions();
+  const checkSidebar = async () => {
+    const [header, tools] = await bot.evaluate((sheet) =>
+      ['.bot-heading nav', '.bot-tools'].map((selector) => sheet.querySelector(selector).getBoundingClientRect().toJSON()),
+    );
+    assert.equal(header.x, tools.x);
+    assert.equal(header.width, tools.width);
+    assert.equal(header.y + header.height, tools.y);
+  };
+  await checkSidebar();
   assert.equal((await toolbar.textContent()).trim(), '');
   assert.deepEqual(
     await toolbar.locator('[data-pane]').evaluateAll((els) => els.map((el) => el.dataset.pane)),
@@ -68,11 +77,16 @@ module.exports = async ({ win, app, api, shot, panel, base, pause, errors, chrom
   await win.getByRole('tooltip').waitFor({ state: 'hidden' });
   assert.ok(await bot.isVisible(), 'dismissing a label keeps the conversation open');
   assert.equal(await bot.locator('.bot-pulse .bot-first button').count(), 2);
+  await tab('pulse').click();
+  await bot.locator('.bot-tools').waitFor({ state: 'hidden' });
+  assert.deepEqual(await positions(), initialPositions, 'closing the overview keeps the toolbar in place');
+  await tab('pulse').click();
   await resize(1024);
   assert.equal(await win.locator('.space-workspace.desktop-app').count(), 1);
   assert.equal(await bot.getAttribute('data-single'), 'false');
   assert.ok(await win.locator('#project-nav').isVisible());
   assert.ok(await bot.locator('.bot-pulse').isVisible());
+  await checkSidebar();
   assert.ok(await input.isVisible());
   await resize(1440);
   await tab('settings').click();

@@ -10,6 +10,8 @@
   --bot-blue: var(--ios-blue);
   --bot-tint: var(--accent-tint);
   --bot-focus: color-mix(in srgb, var(--ios-blue) 12%, var(--ios-card));
+  --bot-match: light-dark(#ffed8a, #ffd458);
+  --bot-match-ink: #302407;
   --bot-bubble: var(--ios-card);
   --bot-paper-stripe: transparent;
   --bot-rim: light-dark(#00000010, #ffffff12);
@@ -354,7 +356,7 @@
   border-color: transparent;
   background: var(--bot-group);
 }
-.ios-bot-panel .bot-tool-scroll :is(.bot-tab, .bot-tabs button, .bot-toggle, .bot-filters button) {
+.ios-bot-panel .bot-tool-scroll :is(.bot-toggle, .bot-filters button) {
   min-height: 44px;
 }
 .ios-bot-panel .bot-tool-scroll .bot-tiles .bot-filename {

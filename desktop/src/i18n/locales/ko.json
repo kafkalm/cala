@@ -1,11 +1,11 @@
 {
   "botAsk": "Cala Bot에게 메시지 보내기…",
-  "botHistory": "기록",
+  "botHistory": "대화 기록",
   "botDecision": "결정",
   "botFollow": "팔로잉",
   "botWatch": "Topic 팔로우",
   "botUnwatch": "팔로우 취소",
-  "botSearch": "기록 검색",
+  "botSearch": "대화 기록 검색",
   "botSend": "보내기",
   "botContinue": "이어서 진행…",
   "botOpen": "원본 열기",

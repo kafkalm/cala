@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useLayoutEffect, useState } from 'react';
 import {
   ArrowUpRight,
   Bell,
@@ -11,14 +11,16 @@ import {
   Reply,
 } from 'lucide-react';
 import { uiText as t } from '../../i18n';
+import { literal } from '../../ui/textMatches';
 import { workspaceApi as api } from '../../api/workspace';
 import { DecisionDetails, decision, type Entry } from './Surface';
-import { type Controls, type Navigation, type HistoryFilter, stamp, target } from './model';
+import { type Controls, type Navigation, stamp, target } from './model';
 import { End, SearchBox, useList } from './lists';
 function caption(e: Entry) {
   return (
     (
       {
+        user: t('botYou'),
         project: t('newProject'),
         topic: t('createTopic'),
         rename: t('botRename'),
@@ -70,7 +72,7 @@ function Operations({ flow, revision }: { flow: string; revision: number }) {
   );
 }
 
-export function ActivityEntry({ entry, controls: { nav, revision } }: { entry: Entry; controls: Controls }) {
+export function ActivityEntry({ entry, query, controls: { nav, revision } }: { entry: Entry; query?: string; controls: Controls }) {
   const [watching, set] = useState(entry.watching);
   const [busy, wait] = useState(false);
   useEffect(() => {
@@ -99,7 +101,7 @@ export function ActivityEntry({ entry, controls: { nav, revision } }: { entry: E
       <DecisionDetails entry={entry} />
       <div className="bot-links">
         {source && (
-          <button className="bot-secondary" onClick={() => nav.jump(entry.id)}>
+          <button className="bot-secondary" onClick={() => nav.jump(entry.id, undefined, query)}>
             <History size={15} />
             {t('botOriginal')}
           </button>
@@ -135,17 +137,36 @@ export function ActivityEntry({ entry, controls: { nav, revision } }: { entry: E
   );
 }
 
-function Record({ entry: e, nav, short }: { entry: Entry; nav: Navigation; short?: boolean }) {
+function Excerpt({ text, query }: { text: string; query: string }) {
+  const pattern = literal(query);
+  const first = text.search(pattern);
+  if (first < 0) return text;
+  // Keep the first hit near the start even when the two-line preview is narrow.
+  const prefix = Array.from(text.slice(Math.max(0, first - 48), first));
+  const start = prefix.length > 24
+    ? '…' + prefix.slice(-12).join('').replace(/^.{0,3}?[，。、,.;；:：·]\s*|^\s+/u, '')
+    : prefix.join('');
+  const snippet = start + text.slice(first, first + query.length + 96);
+  const parts = [];
+  let pos = 0;
+  for (const hit of snippet.matchAll(pattern)) {
+    parts.push(snippet.slice(pos, hit.index), <mark key={hit.index}>{hit[0]}</mark>);
+    pos = hit.index + hit[0].length;
+  }
+  return <>{parts}{snippet.slice(pos)}</>;
+}
+
+function Record({ entry: e, nav, short, query }: { entry: Entry; nav: Navigation; short?: boolean; query?: string }) {
   const { title, choice } = decision(e);
-  const Icon = e.decision ? BookmarkCheck : e.watching ? Bell : e.data?.schedule ? CalendarClock : History;
+  const Icon = short ? (e.decision ? BookmarkCheck : Bell) : e.data?.schedule ? CalendarClock : History;
   return (
     <button
       type="button"
       className={short ? 'bot-line' : 'bot-record'}
       data-unread={e.unread}
       onClick={() => {
-        if (!short && !e.decision && e.flow) nav.jump(e.id);
-        else nav.inspect({ kind: 'entry', entry: e });
+        if (!short && !e.decision && e.flow) nav.jump(e.id, undefined, query);
+        else nav.inspect({ kind: 'entry', entry: e, query });
       }}
     >
       <Icon size={16} />
@@ -153,8 +174,14 @@ function Record({ entry: e, nav, short }: { entry: Entry; nav: Navigation; short
         <span>{choice ? title + ' · ' + choice : title}</span>
       ) : (
         <span>
-          <strong>{title}</strong>
-          {choice && <small>{choice}</small>}
+          {query ? (
+            <strong className="bot-excerpt"><Excerpt text={e.text} query={query} /></strong>
+          ) : (
+            <>
+              <strong>{title}</strong>
+              {choice && <small>{choice}</small>}
+            </>
+          )}
           <small>{[caption(e), e.projectName, stamp(e.at)].filter(Boolean).join(' · ')}</small>
         </span>
       )}
@@ -174,12 +201,7 @@ export function Recent({
   if (!data.items.length) return null;
   return (
     <section className="bot-section">
-      <h3>
-        <button onClick={() => nav.open('search', tab)}>
-          {tab === 'following' ? t('botFollow') : t('botRecentDecisions')}
-          <ChevronRight size={15} />
-        </button>
-      </h3>
+      <h3>{tab === 'following' ? t('botFollow') : t('botRecentDecisions')}</h3>
       {data.items.map((item) => (
         <Record key={item.id} entry={item} nav={nav} short />
       ))}
@@ -187,32 +209,27 @@ export function Recent({
   );
 }
 
-export function SearchRecords({
-  controls: { nav, revision },
-  filter,
-  setFilter,
-}: {
-  controls: Controls;
-  filter: HistoryFilter;
-  setFilter: (tab: HistoryFilter) => void;
-}) {
+export function SearchRecords({ controls: { nav, revision }, single }: { controls: Controls; single: boolean }) {
   const [q, set] = useState('');
-  const list = useList<Entry>('botActivity', { q, tab: filter }, revision);
-  const tabs: HistoryFilter[] = ['all', 'decisions', 'following'];
+  const list = useList<Entry>('botActivity', { tab: 'chat', q }, revision);
+  // The timeline includes receipts and notices. Core also matches project names and raw payloads.
+  const query = q.trim().toLowerCase();
+  // In split view the original stays highlighted until the search changes or closes.
+  useLayoutEffect(() => {
+    if (!single) return () => { CSS.highlights?.delete('cala-bot-match'); };
+  }, [query, single]);
+  const messages = list.items.filter(
+    (e) => ['user', 'ask', 'show'].includes(e.kind) && e.text.toLowerCase().includes(query),
+  );
   return (
     <>
-      <SearchBox q={q} set={set} placeholder={t('botSearch')} />
-      <div className="bot-tabs">
-        {tabs.map((tab) => (
-          <button key={tab} aria-pressed={filter === tab} onClick={() => setFilter(tab)}>
-            {tab === 'all' ? t('all') : tab === 'following' ? t('botFollow') : t('botDecision')}
-          </button>
-        ))}
+      <div className="bot-collection-head">
+        <SearchBox q={q} set={set} placeholder={t('botSearch')} />
       </div>
-      {list.items.map((item) => (
-        <Record key={item.id} nav={nav} entry={item} />
+      {messages.map((item) => (
+        <Record key={item.id} nav={nav} entry={item} query={query} />
       ))}
-      <End list={list} />
+      <End list={{ ...list, items: messages }} />
     </>
   );
 }

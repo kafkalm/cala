@@ -1,11 +1,11 @@
 {
   "botAsk": "傳訊息給 Cala Bot…",
-  "botHistory": "歷史紀錄",
+  "botHistory": "聊天記錄",
   "botDecision": "決策",
   "botFollow": "追蹤",
   "botWatch": "追蹤此 Topic",
   "botUnwatch": "停止追蹤",
-  "botSearch": "搜尋紀錄",
+  "botSearch": "搜尋聊天記錄",
   "botSend": "傳送",
   "botContinue": "接著處理…",
   "botOpen": "開啟來源",

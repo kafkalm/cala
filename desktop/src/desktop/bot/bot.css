@@ -2,12 +2,12 @@
 .workspace-layout {
   --bot-paper:#f9fbfd;
   --bot-paper-stripe:#158a80;
-  --bot-panel:#f4f8fb;
+  --bot-panel:#f1f6fa;
   --bot-tint:#e1f3f2;
   --bot-accent:#006d69;
-  --bot-wave:#d9f6f5;
-  --bot-crest:#ebf7fa;
   --bot-focus:#ccefee;
+  --bot-match:#ffed8a;
+  --bot-match-ink:#302407;
   --bot-blue:#097baa;
   --bot-bubble:#e7f1f6;
 }
@@ -16,13 +16,11 @@
   --bot-panel:#1e2129;
   --bot-tint:#163736;
   --bot-accent:#6ae4d2;
-  --bot-wave:#133c42;
-  --bot-crest:#202c37;
   --bot-focus:#224c4b;
+  --bot-match:#ffd458;
   --bot-blue:#74c8ef;
   --bot-bubble:#293744;
 }
-.bot-tide{position:absolute;z-index:-1;top:0;left:0;width:100%;height:93px;mask-image:linear-gradient(black,transparent 94%);pointer-events:none}
 .bot-sheet{border-radius:18px;margin:0 8px 8px 0;--bot-gutter:32px}
 .bot-hello .bot-mark::before,.bot-hello .bot-mark::after{content:"";position:absolute;bottom:-5px;left:50%;translate:-50% 0;border-radius:50%}
 .bot-hello .bot-mark::before{width:128px;height:15px;border:1px solid var(--qt-accent-soft)}
@@ -31,12 +29,44 @@
 .bot-hello button{display:flex;align-items:center;max-width:100%;gap:6px;padding:6px 8px;border-radius:9px;font-size:13px;line-height:18px;color:var(--text-secondary)}
 .bot-hello button span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .bot-hello button svg:last-child{margin-left:-3px}
-.bot-heading{display:flex;align-items:center;justify-content:space-between;min-width:0;min-height:70px;padding:0 15px 2px 20px;gap:6px;flex:none}
+.bot-heading{position:relative;display:flex;align-items:center;min-width:0;min-height:66px;gap:6px;flex:none}
 .bot-heading nav{display:flex;align-items:center;gap:3px;min-width:0}
 .bot-heading i{height:16px;width:1px;background:var(--qt-border-soft);margin:0 6px}
 .bot-heading .bot-title{margin:0 auto 0 0;min-width:0;color:var(--text-main);letter-spacing:-.45px;font-size:19px;padding:0 4px;font-weight:650;white-space:nowrap}
 .bot-sheet[data-single=true] .bot-title{font-size:17px}
 .bot-heading button{cursor:pointer;flex:none;-webkit-app-region:no-drag}
+.bot-sheet[data-mode=full] .bot-title{margin-left:20px}
+.bot-sheet[data-mode=full] .bot-heading nav{
+  position:relative;align-self:stretch;flex:none;width:var(--bot-tools-width);
+  padding:0 11px;border-left:1px solid transparent;gap:5px;
+}
+.bot-sheet[data-mode=full] .bot-heading i{margin:0 auto;background:none}
+.bot-sheet:has(.bot-tools) .bot-heading nav{background:var(--bot-panel);border-color:var(--qt-border-soft)}
+.bot-sheet[data-mode=side]:has(.bot-tools) .bot-heading{background:var(--bot-panel)}
+.bot-sheet[data-mode=full]:has(.bot-tools) .bot-heading nav::after,
+.bot-sheet[data-mode=side]:has(.bot-tools) .bot-heading::after{
+  content:"";position:absolute;inset:auto 20px 0;height:1px;background:var(--qt-border-soft);
+}
+.bot-tool-scroll:has(>.bot-pulse){padding:12px 20px 24px}
+.bot-pulse .bot-overview-title{position:relative;height:42px}
+.bot-pulse .bot-overview-title>[data-pane]{gap:10px;font-size:14px;font-weight:590}
+.bot-overview-title>[data-pane]>span{margin-right:auto;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.bot-pulse .bot-overview-title small{margin-left:0;white-space:nowrap}
+.bot-overview-title>[data-pane=schedules]>svg:last-child{margin-left:32px}
+.bot-pulse .bot-overview-title .bot-icon{position:absolute;right:20px;margin:0;min-width:30px;height:30px}
+.bot-pulse .bot-overview-title+div:not(:empty){margin-top:2px}
+.bot-pulse .bot-job{height:52px}
+.bot-pulse>.bot-section+.bot-section{margin-top:0;padding-top:0;border:0}
+.bot-pulse>.bot-section:has(>div:not(:empty))+.bot-section,
+.bot-pulse>.bot-section+.bot-first{
+  margin-top:12px;padding-top:10px;border-top:1px solid var(--qt-border-soft);
+}
+.bot-pulse .bot-first h3{color:var(--text-secondary);font-size:12px;font-weight:550;margin:5px 0 4px}
+.bot-pulse .bot-first button{font-weight:500;min-height:41px}
+.bot-pulse .bot-first button svg:first-child{width:17px;height:17px}
+@media (hover:hover){
+  .bot-pulse .bot-overview-title .bot-icon:hover{background:var(--selected);color:var(--bot-accent)}
+}
 .workspace-header .bot-trigger{height:36px;min-width:110px;padding:0 11px 0 8px;border:1px solid var(--qt-border-soft);border-radius:10px;font-weight:600;font-size:13px;white-space:nowrap;background:var(--control-surface);color:var(--text-main)}
 .workspace-header .bot-trigger:is(:hover,[aria-expanded=true]){border-color:color-mix(in srgb,#0bcec7 62%,transparent);background:linear-gradient(color-mix(in srgb,#4bead4 8%,var(--card)),color-mix(in srgb,#4bead4 21%,var(--card)))}
 /* The bright rim is mounted only while MediaRecorder owns a live stream. */

@@ -17,7 +17,6 @@ import {
   timeZone,
   type Controls,
   type Detail,
-  type HistoryFilter,
   type Navigation,
   type Pane,
   type Quote,
@@ -54,7 +53,6 @@ export function useBot(
   const [error, setError] = useState('');
   const [pane, setPane] = useState<Pane | undefined>('pulse');
   const [details, setDetails] = useState<Detail[]>([]);
-  const [filter, setFilter] = useState<HistoryFilter>('all');
   const [group, setGroup] = useState<string>();
   const [auxiliary, setAuxiliary] = useState(false);
   const [destination, go] = useState<Destination>();
@@ -97,9 +95,8 @@ export function useBot(
       document.querySelector<HTMLButtonElement>('.bot-trigger')?.focus({ preventScroll: true }),
     );
   }
-  function open(next: Pane, tab: HistoryFilter = 'all', parent?: string) {
+  function open(next: Pane, parent?: string) {
     setPane(next);
-    setFilter(tab);
     setGroup(parent);
     setAuxiliary(true);
     setDetails([]);
@@ -130,11 +127,11 @@ export function useBot(
       } else setDetails((prev) => [...prev, detail]);
       setAuxiliary(true);
     },
-    async jump(id, expand) {
+    async jump(id, expand, query) {
       try {
         await timeline.locate(id);
         if (single) setAuxiliary(false);
-        go({ id, expand });
+        go({ id, expand, query });
       } catch (e) {
         issue(e);
       }
@@ -259,8 +256,6 @@ export function useBot(
       controls={controls}
       shortcuts={overlay ? undefined : shortcuts}
       pane={panel}
-      filter={filter}
-      setFilter={setFilter}
       details={details}
       back={back}
       single={single}

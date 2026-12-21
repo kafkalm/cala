@@ -11,9 +11,7 @@ import {
   type Controls,
   type Delivery,
   type Detail,
-  type HistoryFilter,
   type Job,
-  type Navigation,
   type Pane,
   type Schedule,
   stamp,
@@ -194,12 +192,12 @@ function Current({ controls }: { controls: Controls }) {
 }
 
 function OverviewTitle({
-  nav,
+  controls: { nav, workspace },
   pane,
   title,
   more,
 }: {
-  nav: Navigation;
+  controls: Controls;
   pane: 'jobs' | 'files' | 'schedules';
   title: string;
   more?: string;
@@ -207,7 +205,8 @@ function OverviewTitle({
   return (
     <h3 className="bot-overview-title">
       <button type="button" data-pane={pane} onClick={() => nav.open(pane)}>
-        {title}
+        {workspace.overviewIcons?.[pane]}
+        <span>{title}</span>
         {more && <small>{more}</small>}
         <ChevronRight size={15} />
       </button>
@@ -226,7 +225,7 @@ function Pulse({ controls, shortcuts }: Pick<Props, 'controls' | 'shortcuts'>) {
     <div className="bot-pulse" ref={shown.overview}>
       <section className="bot-section">
         <OverviewTitle
-          nav={nav}
+          controls={controls}
           pane="jobs"
           title={t('botPulse')}
           more={rows.length > shown.activity ? t('botAllJobs', { count: rows.length }) : undefined}
@@ -239,7 +238,7 @@ function Pulse({ controls, shortcuts }: Pick<Props, 'controls' | 'shortcuts'>) {
       </section>
       <section className="bot-section" aria-busy={files.loading}>
         <OverviewTitle
-          nav={nav}
+          controls={controls}
           pane="files"
           title={t('botFiles')}
           more={files.next ? t('botViewAll') : undefined}
@@ -260,7 +259,7 @@ function Pulse({ controls, shortcuts }: Pick<Props, 'controls' | 'shortcuts'>) {
       </section>
       <section className="bot-section" aria-busy={plans.loading}>
         <OverviewTitle
-          nav={nav}
+          controls={controls}
           pane="schedules"
           title={t('botSchedules')}
           more={plans.next || plans.items.length > shown.schedules ? t('botViewAll') : undefined}
@@ -292,8 +291,6 @@ type Props = {
   controls: Controls;
   shortcuts?: ReactNode;
   pane: Pane;
-  filter: HistoryFilter;
-  setFilter: (tab: HistoryFilter) => void;
   details: Detail[];
   back: () => void;
   single: boolean;
@@ -309,7 +306,7 @@ export function paneTitle(pane: Pane) {
     settings: t('settings'),
   }[pane];
 }
-export function BotTools({ controls, shortcuts, pane, filter, setFilter, details, back, single }: Props) {
+export function BotTools({ controls, shortcuts, pane, details, back, single }: Props) {
   const { nav } = controls;
   return (
     <aside className="bot-tools" aria-label={paneTitle(pane)}>
@@ -322,7 +319,7 @@ export function BotTools({ controls, shortcuts, pane, filter, setFilter, details
         )}
         {pane === 'pulse' && <Pulse controls={controls} shortcuts={shortcuts} />}
         {pane === 'jobs' && <Current controls={controls} />}
-        {pane === 'search' && <SearchRecords controls={controls} filter={filter} setFilter={setFilter} />}
+        {pane === 'search' && <SearchRecords controls={controls} single={single} />}
         {pane === 'files' && <Deliveries controls={controls} />}
         {pane === 'schedules' && <Schedules controls={controls} />}
         {pane === 'settings' && <Preferences controls={controls} />}
@@ -336,7 +333,7 @@ export function BotTools({ controls, shortcuts, pane, filter, setFilter, details
               {i ? t('back') : paneTitle(pane)}
             </button>
           )}
-          {detail.kind === 'entry' && <ActivityEntry controls={controls} entry={detail.entry} />}
+          {detail.kind === 'entry' && <ActivityEntry controls={controls} entry={detail.entry} query={detail.query} />}
           {detail.kind === 'file' && <FileDetail id={detail.id} nav={nav} />}
           {detail.kind === 'schedule' && <ScheduleDetail id={detail.id} controls={controls} back={back} />}
           {detail.kind === 'editor' && (

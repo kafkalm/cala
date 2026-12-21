@@ -1,4 +1,5 @@
-.bot-tools{position:relative;flex:none;width:min(378px,37%);min-width:308px;background:var(--bot-panel);border-left:1px solid var(--qt-border-soft);overflow:hidden}
+.bot-sheet{--bot-tools-width:clamp(308px,37%,378px)}
+.bot-tools{position:relative;flex:none;width:var(--bot-tools-width);background:var(--bot-panel);border-left:1px solid var(--qt-border-soft);overflow:hidden}
 .bot-sheet[data-single=true] .bot-tools{flex:1;width:100%;min-width:0;border:0}
 .bot-tool-scroll{position:absolute;inset:0;overflow:auto;overscroll-behavior:contain;padding:16px 21px 32px;font-size:13px;scrollbar-width:thin;scrollbar-color:var(--seam) transparent;background:var(--bot-panel)}
 .bot-tool-scroll[inert]{visibility:hidden}
@@ -9,7 +10,7 @@
 .bot-tool-scroll h3{margin:0 0 10px}
 .bot-tool-scroll h3 svg{color:var(--text-secondary)}
 .bot-tool-scroll small,.bot-file small{font-size:12px;color:var(--text-secondary);line-height:1.5}
-.bot-section-heading,.bot-schedule,.bot-memory-actions,.bot-links,.bot-line,.bot-record,.bot-back,.bot-file,.bot-day,.bot-search,.bot-filters,.bot-choice,.bot-days,.bot-tabs,.bot-primary,.bot-secondary,.bot-toggle,.bot-details :is(p,section>div){display:flex;align-items:center;gap:8px;min-width:0}
+.bot-section-heading,.bot-schedule,.bot-memory-actions,.bot-links,.bot-line,.bot-record,.bot-back,.bot-file,.bot-day,.bot-search,.bot-filters,.bot-choice,.bot-days,.bot-primary,.bot-secondary,.bot-toggle,.bot-details :is(p,section>div){display:flex;align-items:center;gap:8px;min-width:0}
 .bot-section-heading{justify-content:space-between;min-height:30px;margin-bottom:12px}
 .bot-section+.bot-section,.bot-section-heading+.bot-section,.bot-next+.bot-section,.bot-section+.bot-links{border-top:1px solid var(--qt-hairline);padding-top:16px;margin-top:20px}
 .bot-section .bot-section-heading{margin-bottom:8px}
@@ -22,6 +23,14 @@
 .bot-record [data-picked=true],.bot-tool-scroll [data-unread=true] strong{color:var(--bot-accent)}
 .bot-record svg,.bot-line svg,.bot-back,.bot-operation small{color:var(--text-secondary)}
 .bot-tool-scroll .bot-line>:is(span,small),.bot-record :is(strong,small),.bot-file small,.bot-filename span,.bot-choice>span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.bot-record .bot-excerpt{
+  display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;
+  white-space:normal;line-height:1.55;overflow-wrap:anywhere;
+}
+.bot-excerpt mark,.bot-sheet ::highlight(cala-bot-match){
+  color:var(--bot-match-ink,var(--text-main));background-color:var(--bot-match);
+}
+.bot-excerpt mark{border-radius:3px;padding:1px;font-weight:650;word-break:keep-all}
 .bot-tool-scroll .bot-line>small{flex:none;max-width:48%;text-align:right}
 .bot-tool-scroll .bot-job{height:64px}
 .bot-job>svg:first-child{width:18px;height:18px}
@@ -64,15 +73,13 @@
 .bot-search:focus-within,.bot-choice:focus-within,.bot-tools textarea:focus,.bot-editor input:focus{border-color:var(--action-focus);box-shadow:0 0 0 2px var(--qt-accent-soft);outline:0}
 .bot-search svg,.bot-search input::placeholder{color:var(--text-secondary)}
 .bot-search input{width:100%;min-width:0;border:none;background:transparent;outline:0;box-shadow:none}
-.bot-filters,.bot-tabs{margin:9px 0 16px;min-height:36px;padding-bottom:9px;border-bottom:1px solid var(--qt-hairline)}
+.bot-filters{margin:9px 0 16px;min-height:36px;padding-bottom:9px;border-bottom:1px solid var(--qt-hairline)}
 .bot-choice{color:var(--text-secondary);cursor:pointer;max-width:100%;justify-content:space-between}
 .bot-choice select{position:absolute;inset:0;opacity:0;cursor:pointer;width:100%}
 .bot-filters .bot-choice,.bot-section-heading .bot-choice{padding:3px 1px;background:none;border:0;height:28px;max-width:49%;font-size:12px}
 .bot-section-heading .bot-choice{max-width:61%}
 .bot-filters .bot-choice+.bot-choice{margin-left:11px}
-.bot-tabs{gap:3px}
-.bot-tabs button{padding:6px 11px;border-radius:8px;color:var(--text-secondary);font-weight:540;white-space:nowrap}
-.bot-tabs button[aria-pressed=true],.bot-days button[aria-pressed=true]{background:var(--bot-tint);color:var(--bot-accent)}
+.bot-days button[aria-pressed=true]{background:var(--bot-tint);color:var(--bot-accent)}
 .bot-primary,.bot-secondary,.bot-sheet a.bot-secondary{display:inline-flex;justify-content:center;padding:7px 13px;border-radius:10px;font-weight:570;font-size:13px;line-height:1.5;min-height:36px}
 .bot-sheet .bot-primary{background:var(--action-fill);color:var(--action-ink);border:1px solid transparent}
 .bot-primary:disabled,.bot-secondary:disabled{opacity:.55}

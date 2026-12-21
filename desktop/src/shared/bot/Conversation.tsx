@@ -15,6 +15,7 @@ import {
   ScanSearch,
 } from 'lucide-react';
 import { uiText as t } from '../../i18n';
+import { renderedMatches } from '../../ui/textMatches';
 import { workspaceApi as api } from '../../api/workspace';
 import { BotSurface, decision, type Entry } from './Surface';
 import { type Controls, type Delivery, type Job, stamp, target, title } from './model';
@@ -23,7 +24,7 @@ import { Jobs, JobStep, StateIcon } from './Jobs';
 import { FileCard } from './Deliveries';
 import type { Timeline } from './useConversation';
 
-export type Destination = { id: string; expand?: string };
+export type Destination = { id: string; expand?: string; query?: string };
 type Props = {
   empty: React.ReactNode;
   controls: Controls;
@@ -407,6 +408,31 @@ export function Conversation({ empty, timeline, controls, visible, destination, 
     offscreen,
     timeline.newest,
   ]);
+  useLayoutEffect(() => {
+    if (!visible || !destination?.query) return;
+    const row = find(destination.id);
+    const scroller = list.current;
+    if (!row || !scroller) return;
+    const body = row.querySelector<HTMLElement>('.bot-bubble, .bot-result') ?? row;
+    const hits = renderedMatches(body, destination.query, '.bot-source, .bot-response-actions');
+    if (!hits.length) return;
+    const hit = hits[0].getBoundingClientRect();
+    const viewport = scroller.getBoundingClientRect();
+    if (hit.bottom > viewport.bottom - 32 || hit.top < viewport.top) {
+      scroller.scrollTop += hit.top - viewport.top - viewport.height / 3;
+      locate();
+    }
+    if (!CSS.highlights) return;
+    const highlight = new Highlight();
+    for (const range of hits) highlight.add(range);
+    CSS.highlights.set('cala-bot-match', highlight);
+    const clear = () => CSS.highlights.delete('cala-bot-match');
+    const timer = nav.pane === 'search' ? undefined : setTimeout(clear, 4500);
+    return () => {
+      clearTimeout(timer);
+      clear();
+    };
+  }, [destination, visible]);
   useEffect(() => {
     if (!visible || !list.current) return;
     const el = list.current;

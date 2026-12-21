@@ -1,11 +1,11 @@
 {
   "botAsk": "Cala Bot にメッセージ…",
-  "botHistory": "履歴",
+  "botHistory": "チャット履歴",
   "botDecision": "決定",
   "botFollow": "フォロー中",
   "botWatch": "Topic をフォロー",
   "botUnwatch": "フォロー解除",
-  "botSearch": "履歴を検索",
+  "botSearch": "チャット履歴を検索",
   "botSend": "送信",
   "botContinue": "この続きから…",
   "botOpen": "元の場所を開く",

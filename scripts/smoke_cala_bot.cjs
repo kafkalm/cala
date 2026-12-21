@@ -170,24 +170,35 @@ async function panel(p) {
     await win.locator('.bot-settings [role=switch]').click();
     assert.equal(await win.evaluate(() => localStorage.getItem('bot.voice')), 'off');
     await win.locator('[data-pane=search]').click();
-    await win.locator('.bot-tabs button').nth(1).click();
-    await win.locator('.bot-record').filter({ hasText: '邮箱验证码' }).click();
+    const search = win.getByPlaceholder('搜索聊天记录');
+    const hits = win.locator('.bot-tools .bot-record');
+    await hits.filter({ hasText: '已创建登录页' }).waitFor();
+    assert.equal(await win.locator('.bot-tabs').count(), 0);
+    assert.equal(await hits.count(), 3, 'only the user message, question and reply belong to chat');
+    await shot(win, 'chat-history');
+    await search.fill('新建 tide');
+    await hits.filter({ hasText: '已创建登录页' }).waitFor({ state: 'detached' });
+    await hits.filter({ hasText: '新建 Tide' }).waitFor();
+    assert.equal(await hits.count(), 1);
+    assert.equal(await hits.locator('mark').innerText(), '新建 Tide');
+    await hits.click();
+    await win.waitForFunction(() =>
+      Array.from(CSS.highlights.get('cala-bot-match') ?? []).some((range) => range.toString() === '新建 Tide'),
+    );
+    await search.fill('createSurface');
+    await win.locator('.bot-tools .bot-empty').waitFor();
+    assert.equal(await win.evaluate(() => CSS.highlights.has('cala-bot-match')), false);
+    await search.fill('邮箱验证码');
+    await hits.filter({ hasText: '邮箱验证码' }).click();
     await shot(win, 'decision');
     assert.equal(await win.locator('[data-picked=true]').innerText(), '邮箱验证码');
-    await win.keyboard.press('Escape');
-    await win.locator('.bot-tabs button').first().click();
-    await win
-      .locator('.bot-record')
-      .filter({ hasText: '登录页' })
-      .filter({ hasText: '创建 Topic' })
-      .first()
-      .click();
     await win.getByRole('button', { name: '跟进此 Topic' }).click();
     await win.getByRole('button', { name: '停止跟进' }).waitFor();
     assert.equal((await api('bot/watches')).watches.length, 1);
     await win.keyboard.press('Escape');
-    await win.locator('.bot-tabs button').nth(2).click();
-    await win.locator('.bot-record').first().waitFor();
+    await search.fill('');
+    await hits.filter({ hasText: '已创建登录页' }).waitFor();
+    assert.equal(await hits.count(), 3, 'following a Topic does not add a chat message');
     await input.fill('多项');
     await input.press('Enter');
     await win.locator('.bot-request').waitFor();
@@ -210,9 +221,17 @@ async function panel(p) {
     await win.locator('.bot-sheet[data-mode=side]').waitFor();
     await win.locator('[id="topic-' + snapshot.topics.find((t) => t.title === '登录页').id + '"]').waitFor();
     await phone.locator('[data-pane=search]').tap();
-    await phone.locator('.bot-tabs button').nth(1).tap();
-    await phone.locator('.bot-record').first().waitFor();
-    await shot(phone, 'phone-decisions');
+    const phoneSearch = phone.getByPlaceholder('搜索聊天记录');
+    await phoneSearch.fill('登录');
+    const phoneHits = phone.locator('.bot-record');
+    await phoneHits.filter({ hasText: '去登录页' }).waitFor();
+    assert.equal(await phoneHits.getByText('登录页', { exact: true }).count(), 0);
+    await phoneSearch.fill('已创建登录页');
+    await phoneHits.filter({ hasText: '去登录页' }).waitFor({ state: 'detached' });
+    await phoneHits.filter({ hasText: '已创建登录页' }).waitFor();
+    assert.equal(await phoneHits.filter({ hasText: '已创建登录页' }).locator('mark').innerText(), '已创建登录页');
+    assert.equal(await phone.locator('.bot-tabs').count(), 0);
+    await shot(phone, 'phone-chat-search');
     await win.keyboard.press('Meta+Shift+k');
     await input.fill('错误恢复');
     await input.press('Enter');

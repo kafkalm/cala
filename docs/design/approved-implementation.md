@@ -1,9 +1,10 @@
 # 已确认设计与当前实现
 
-更新于 2026-12-18。Electron 和桌面 Web 共用 `workspace/preview.html`。移动端指 iOS App，独立构建 `ios/Resources/index.html`。
+更新于 2026-12-19。Electron 和桌面 Web 共用 `workspace/preview.html`。移动端指 iOS App，独立构建 `ios/Resources/index.html`。
 
 | 页面／组件 | 定稿 | 实现 |
 | --- | --- | --- |
+| Cala Bot 桌面右栏 | [浅色初始状态](proposals/cala-bot/05-sidebar/light.png) · [深色任务概览](proposals/cala-bot/05-sidebar/dark.png) | 顶部使用纯色。右栏底色与分隔线延伸到工具栏，收起概览时按钮保持原位。 |
 | iOS 用量 | [项目页和 Duo](proposals/token-statistics/ios/README.md) | 顶栏图标打开执行设备的账号额度和当前项目范围的 Token 统计。Cala Bot 随操作栏布局。 |
 | 桌面侧栏用量 | [额度和 Token 统计](proposals/token-statistics/sidebar-usage.md) | 默认展示最多三个账号，点击额度条查看全部或管理订阅。底部仅保留 Token 统计和设置图标。 |
 | 桌面语音输入 | [模型列表](proposals/voice-input/model-list.md) | Mac 系统语言、四个 Whisper 档位、自动检测及行内安装。 |

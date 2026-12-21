@@ -21,7 +21,11 @@ export type BotProps = {
   voiceSettings: () => void;
   reveal: (target: BotTarget) => boolean;
 };
-export type Workspace = BotProps & { mode?: BotMode; preferences?: React.ReactNode };
+export type Workspace = BotProps & {
+  mode?: BotMode;
+  preferences?: React.ReactNode;
+  overviewIcons?: Record<'jobs' | 'files' | 'schedules', React.ReactNode>;
+};
 export type State = 'running' | 'waiting' | 'stopping' | 'stopped' | 'error' | 'interrupted' | 'idle';
 export type Job = {
   owner?: string;
@@ -77,19 +81,18 @@ export type Schedule = {
   busy: boolean;
 };
 export type Quote = { name: string; flow?: string; reference?: string };
-export type HistoryFilter = 'all' | 'decisions' | 'following';
 export type Pane = 'pulse' | 'files' | 'schedules' | 'search' | 'settings' | 'memory' | 'jobs';
 export type Detail =
   | { kind: 'file'; id: string }
   | { kind: 'schedule'; id: string }
   | { kind: 'editor'; schedule?: Schedule }
-  | { kind: 'entry'; entry: Entry };
+  | { kind: 'entry'; entry: Entry; query?: string };
 export type Navigation = {
   pane?: Pane;
   group?: string;
-  open: (pane: Pane, filter?: HistoryFilter, group?: string) => void;
+  open: (pane: Pane, group?: string) => void;
   inspect: (detail: Detail) => void;
-  jump: (id: string, expand?: string) => void;
+  jump: (id: string, expand?: string, query?: string) => void;
   latest: () => void;
   quote: (item: Quote) => void;
   reveal: (target: BotTarget) => void;

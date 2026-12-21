@@ -1,5 +1,7 @@
 import { Tooltip } from '@base-ui/react/tooltip';
-import { ChevronLeft, ChevronRight, Layers, Maximize2, PanelRight, Search, Settings, X } from 'lucide-react';
+import {
+  Activity, ChevronLeft, ChevronRight, Clock, Folder, Layers, Maximize2, PanelRight, Search, Settings, X,
+} from 'lucide-react';
 import { uiText as t } from '../../i18n';
 import { TooltipButton } from '../../ui/TooltipButton';
 import { Puffin } from '../../shared/bot/Puffin';
@@ -8,6 +10,13 @@ import { AgentIcon, agentNames } from '../../shared/topics/AgentPicker';
 import type { BotProps, BotMode, Pane, Controls } from '../../shared/bot/model';
 import { BotVoice } from './BotVoice';
 import { ShortcutSetting } from './ShortcutSetting';
+
+const overviewIcons = {
+  jobs: <Activity size={17} />,
+  files: <Folder size={17} />,
+  schedules: <Clock size={17} />,
+};
+
 function BotHeader({
   pane,
   toggle,
@@ -66,11 +75,6 @@ function BotSheet({ bot, header, children }: { bot: Bot; header: React.ReactNode
       data-mode={mode}
       data-single={single}
     >
-      <svg className="bot-tide" aria-hidden viewBox="0 0 1173 80" preserveAspectRatio="none">
-        <path d="M0 4 C240 6 300 66 604 37 S1005 27 1173 2 V80 H0Z" fill="var(--bot-wave)" />
-        <path d="M0 3 C310 61 368 -12 715 24 S1000 22 1173 10 V80 H0Z" fill="var(--bot-crest)" />
-      </svg>
-
       {header}
       <div className="bot-body">
         {children}
@@ -125,7 +129,7 @@ export function BotTrigger({ mode, change }: Display) {
 export function CalaBot({ mode, change, voice, ...props }: BotProps & Display & { voice: number }) {
   const side = mode === 'side';
   const bot = useBot(
-    { ...props, mode, preferences: <ShortcutSetting /> },
+    { ...props, mode, preferences: <ShortcutSetting />, overviewIcons },
     {
       layout: side ? 'stack' : 'split',
       close: () => change(undefined),

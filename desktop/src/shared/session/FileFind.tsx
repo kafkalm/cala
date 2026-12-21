@@ -1,29 +1,9 @@
+import {literal, renderedMatches} from '../../ui/textMatches';
 import {useEffect,useLayoutEffect,useMemo,useRef,useState} from 'react';
 import {ArrowDown,ArrowUp,Search,X} from 'lucide-react';
 import {uiText} from '../../i18n';
 
 export type SourceFind={positions:number[];length:number;index:number};
-
-function literal(query:string){
-  return new RegExp(query.replace(/[.*+?^$()|[\]\\]/g,'\\$&'),'giu');
-}
-
-// Use ranges rather than changing the rendered Markdown or its annotation anchors.
-function renderedMatches(root:HTMLElement,query:string){
-  const walker=document.createTreeWalker(root,NodeFilter.SHOW_TEXT);
-  const matches:Range[]=[];
-  const pattern=literal(query);
-  for(let node=walker.nextNode();node;node=walker.nextNode()){
-    if(node.parentElement?.closest('button,.file-hunk,.patch-line>i,.patch-line b,.message-code-bar'))continue;
-    for(const hit of (node.nodeValue||'').matchAll(pattern)){
-      const range=new Range();
-      range.setStart(node,hit.index);
-      range.setEnd(node,hit.index+hit[0].length);
-      matches.push(range);
-    }
-  }
-  return matches;
-}
 
 export function useFileFind(active:boolean,mode:string,text:string,patch?:unknown){
   const [open,setOpen]=useState(false);
@@ -42,7 +22,7 @@ export function useFileFind(active:boolean,mode:string,text:string,patch?:unknow
   useLayoutEffect(()=>{
     const panel=button.current?.closest('.tool-panel');
     const root=panel?.querySelector<HTMLElement>(mode==='diff'?'.file-diff':'.tool-document-scroll');
-    setRanges(!code&&term&&root?renderedMatches(root,term):[]);
+    setRanges(!code&&term&&root?renderedMatches(root,term,'button,.file-hunk,.patch-line>i,.patch-line b,.message-code-bar'):[]);
   },[code,mode,term,patch,text]);
   const count=code?positions.length:ranges.length;
   const current=Math.min(index,Math.max(0,count-1));
