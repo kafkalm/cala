@@ -77,21 +77,44 @@ pub(super) async fn list(
     if let (Some(first), Some(_)) = (ready.next(), ready.next()) {
         first["preferred"] = json!(true);
     }
+    if options.refresh && spec.terminal() {
+        app.model_catalogs.invalidate_agent(spec.native);
+    }
     Ok(Json(json!({"accounts":result})))
 }
 #[derive(Deserialize)]
 pub(super) struct Name {
     name: String,
+    login_id: Option<String>,
 }
 pub(super) async fn add(
     State(app): State<Arc<App>>,
     Path(source): Path<String>,
     Json(body): Json<Name>,
 ) -> ApiResult {
-    kind(&source)?;
+    let agent = kind(&source)?;
     required(body.name.trim())?;
-    let id = uuid::Uuid::new_v4().to_string();
+    let is_draft = body.login_id.is_some();
+    let id = if let Some(id) = body.login_id {
+        let spec = draft(&app, &source, &id)?;
+        if accounts::native_status(&app, spec, &id).await?["ready"] != true {
+            return Err(ApiError(
+                StatusCode::CONFLICT,
+                "Finish account login first".into(),
+            ));
+        }
+        id
+    } else {
+        uuid::Uuid::new_v4().to_string()
+    };
+    let mut drafts = app.subscription_drafts.lock().unwrap();
+    if is_draft && drafts.get(&id).copied() != Some(source.as_str()) {
+        return Err(expired());
+    }
     app.db.0.lock().unwrap().execute("INSERT INTO subscription_accounts(id,name,priority,source) SELECT ?1,?2,COALESCE(MAX(priority),-1)+1,?3 FROM subscription_accounts WHERE source=?3",params![id,body.name.trim(),source]).map_err(anyhow::Error::from)?;
+    drafts.remove(&id);
+    app.subscription_logins.lock().unwrap().remove(&id);
+    app.model_catalogs.invalidate_agent(agent);
     Ok(Json(json!({"id":id})))
 }
 #[derive(Deserialize)]
@@ -256,12 +279,18 @@ pub(super) async fn remove(
     app.subscription_logins.lock().unwrap().remove(&id);
     app.agent_probes
         .remove(spec.native, Probe::Account(id.clone()));
-    // Keep CLI history and unrelated files in the profile.
+    // Retain history when the CLI stores credentials in a separate file.
     if let Some((_, dir)) = (spec.env)(&app, &id)
         .into_iter()
         .find(|(key, _)| key == spec.profile_key)
     {
-        match std::fs::remove_file(PathBuf::from(dir).join(spec.credential_file)) {
+        let result = if spec.credential_file.is_empty() {
+            // This profile directory is unique to the deleted Cala account.
+            std::fs::remove_dir_all(dir)
+        } else {
+            std::fs::remove_file(PathBuf::from(dir).join(spec.credential_file))
+        };
+        match result {
             Err(e) if e.kind() != std::io::ErrorKind::NotFound => {
                 return Err(anyhow::Error::from(e).into())
             }
@@ -292,10 +321,76 @@ fn check_account(app: &App, source: &str, id: &str) -> Result<(), ApiError> {
     Ok(())
 }
 
+// Keep the CLI profile at its final path (some stores bind login to that path).
+// It is not an account or a routing candidate until the user saves the form.
+fn expired() -> ApiError {
+    ApiError(StatusCode::NOT_FOUND, "Login expired".into())
+}
+fn draft(
+    app: &App,
+    source: &str,
+    id: &str,
+) -> Result<&'static crate::subscriptions::Source, ApiError> {
+    if app.subscription_drafts.lock().unwrap().get(id).copied() != Some(source) {
+        return Err(expired());
+    }
+    crate::subscriptions::source(source).ok_or_else(expired)
+}
+fn discard(app: &App, spec: &crate::subscriptions::Source, id: &str) -> anyhow::Result<bool> {
+    let mut drafts = app.subscription_drafts.lock().unwrap();
+    if drafts.get(id).copied() != Some(spec.id) {
+        return Ok(false);
+    }
+    app.subscription_logins.lock().unwrap().remove(id);
+    if let Some((_, dir)) = (spec.env)(app, id)
+        .iter()
+        .find(|(k, _)| k == spec.profile_key)
+    {
+        if std::path::Path::new(dir).exists() {
+            std::fs::remove_dir_all(dir)?;
+        }
+    }
+    drafts.remove(id);
+    Ok(true)
+}
+pub(super) async fn login_status(
+    State(app): State<Arc<App>>,
+    Path((source, id)): Path<(String, String)>,
+) -> ApiResult {
+    let spec = draft(&app, &source, &id)?;
+    let running = spec.terminal()
+        || app
+            .subscription_logins
+            .lock()
+            .unwrap()
+            .get_mut(&id)
+            .is_some_and(|p| matches!(p.try_wait(), Ok(None)));
+    let mut native = accounts::native_status(&app, spec, &id).await?;
+    let failed = !running && native["ready"] != true;
+    if spec.native == AgentKind::Codex && native["ready"] == true {
+        // login status confirms authorization, but only account/read identifies the user.
+        if let Ok(Ok((_, account))) = tokio::time::timeout(
+            std::time::Duration::from_secs(3),
+            crate::agents::quota::codex_identity(&app, &id),
+        )
+        .await
+        {
+            native["email"] = account["email"].clone();
+            native["plan"] = account["planType"].clone();
+        }
+    }
+    Ok(Json(json!({"native":native,"failed":failed})))
+}
+
 pub(super) async fn cancel_login(
     State(app): State<Arc<App>>,
     Path((source, id)): Path<(String, String)>,
 ) -> ApiResult {
+    if let Some(spec) = crate::subscriptions::source(&source) {
+        if discard(&app, spec, &id)? {
+            return Ok(Json(json!({})));
+        }
+    }
     check_account(&app, &source, &id)?;
     app.agent_probes
         .remove(kind(&source)?, Probe::Account(id.clone()));
@@ -310,7 +405,56 @@ pub(super) async fn login(
     State(app): State<Arc<App>>,
     Path((source, id)): Path<(String, String)>,
 ) -> ApiResult {
-    check_account(&app, &source, &id)?;
+    let spec = crate::subscriptions::source(&source).ok_or_else(|| {
+        ApiError(
+            StatusCode::BAD_REQUEST,
+            "Unknown subscription source".into(),
+        )
+    })?;
+    if id != "new" {
+        check_account(&app, &source, &id)?;
+        return start_login(&app, spec, id).await;
+    }
+    let id = uuid::Uuid::new_v4().to_string();
+    app.subscription_drafts
+        .lock()
+        .unwrap()
+        .insert(id.clone(), spec.id);
+    let mut result = match start_login(&app, spec, id.clone()).await {
+        Ok(result) => result,
+        Err(e) => {
+            discard(&app, spec, &id)?;
+            return Err(e);
+        }
+    };
+    result.0["login_id"] = json!(id);
+    let weak = Arc::downgrade(&app);
+    tokio::spawn(async move {
+        tokio::time::sleep(std::time::Duration::from_secs(900)).await;
+        if let Some(app) = weak.upgrade() {
+            let _ = discard(&app, spec, &id);
+        }
+    });
+    Ok(result)
+}
+async fn start_login(
+    app: &Arc<App>,
+    spec: &'static crate::subscriptions::Source,
+    id: String,
+) -> ApiResult {
+    let env = (spec.env)(&app, &id);
+    if let Some((_, path)) = env.iter().find(|(key, _)| key == spec.profile_key) {
+        std::fs::create_dir_all(path).map_err(anyhow::Error::from)?;
+    }
+    let crate::subscriptions::Login::Child { command, .. } = spec.login else {
+        let interactive = spec.native.open_account_setup(&app, &env).await?;
+        app.agent_probes
+            .remove(spec.native, Probe::Account(id.clone()));
+        app.model_catalogs.invalidate_agent(spec.native);
+        return Ok(Json(
+            json!({"started":true,"terminal":true,"interactive_command":interactive}),
+        ));
+    };
     let mut jobs = app.subscription_logins.lock().unwrap();
     if jobs
         .get_mut(&id)
@@ -318,12 +462,7 @@ pub(super) async fn login(
     {
         return Ok(Json(json!({"started":true})));
     }
-    let spec = crate::subscriptions::source(&source).unwrap();
-    let env = (spec.env)(&app, &id);
-    if let Some((_, path)) = env.iter().find(|(key, _)| key == spec.profile_key) {
-        std::fs::create_dir_all(path).map_err(anyhow::Error::from)?;
-    }
-    let mut cmd = (spec.command)(&app, &id, true);
+    let mut cmd = command(&app, &id, true);
     cmd.envs(env);
     let child = cmd
         .stdin(std::process::Stdio::null())
@@ -338,7 +477,7 @@ pub(super) async fn login(
     app.agent_probes
         .remove(spec.native, Probe::Account(id.clone()));
     app.model_catalogs.invalidate_agent(spec.native);
-    let app = Arc::downgrade(&app);
+    let app = Arc::downgrade(app);
     tokio::spawn(async move {
         tokio::time::sleep(std::time::Duration::from_secs(300)).await;
         if let Some(app) = app.upgrade() {

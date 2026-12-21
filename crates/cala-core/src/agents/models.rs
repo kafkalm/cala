@@ -19,7 +19,7 @@ pub(crate) async fn list_with_env(
     let mut args = match provider.adapter().catalog {
         Catalog::Rpc(args) => args.iter().map(|s| s.to_string()).collect::<Vec<_>>(),
         Catalog::Command(query) => {
-            let models = query(&bin, dir).await?;
+            let models = query(&bin, dir, env).await?;
             return Ok(json!({"agent":provider.name(),"status":"available","models":models}));
         }
     };
@@ -69,10 +69,7 @@ pub(crate) async fn list_with_env(
             cursor = Some(next.to_owned());
         }
     } else if protocol == Protocol::Acp {
-        rpc.request("initialize", json!({"protocolVersion":1,"clientInfo":{"name":"cala","version":env!("CARGO_PKG_VERSION")},"clientCapabilities":{}})).await?;
-        let session = rpc
-            .request("session/new", json!({"cwd":dir,"mcpServers":[]}))
-            .await?;
+        let session = acp_session(&mut rpc, dir).await?;
         let options = session["configOptions"]
             .as_array()
             .context("Missing ACP configuration")?;
@@ -193,5 +190,38 @@ mod tests {
             ),
             vec!["low"]
         );
+    }
+}
+
+async fn acp_session(rpc: &mut Rpc, dir: &Path) -> Result<Value> {
+    rpc.request("initialize", json!({"protocolVersion":1,"clientInfo":{"name":"cala","version":env!("CARGO_PKG_VERSION")},"clientCapabilities":{}})).await?;
+    rpc.request("session/new", json!({"cwd":dir,"mcpServers":[]}))
+        .await
+}
+pub(crate) async fn acp_ready(
+    kind: AgentKind,
+    dir: &Path,
+    env: &[(String, String)],
+) -> Result<bool> {
+    let super::adapters::Catalog::Rpc(args) = kind.adapter().catalog else {
+        unreachable!()
+    };
+    let args = args.iter().map(|v| v.to_string()).collect::<Vec<_>>();
+    let mut rpc = Rpc::spawn(
+        &kind.binary(),
+        dir.to_str().context("Invalid data path")?,
+        &args,
+        env,
+        kind,
+    )?;
+    match acp_session(&mut rpc, dir).await {
+        Ok(_) => Ok(true),
+        Err(e)
+            if e.downcast_ref::<super::stdio::RpcRejected>()
+                .is_some_and(|r| r.0["code"] == -32000) =>
+        {
+            Ok(false)
+        }
+        Err(e) => Err(e),
     }
 }

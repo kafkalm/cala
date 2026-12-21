@@ -40,6 +40,9 @@ fn metadata(r: &rusqlite::Row<'_>) -> rusqlite::Result<Value> {
             item["kind"] = json!("subscription");
             item["source"] = json!(source.id);
             item["native_agent"] = json!(source.native.name());
+            if source.terminal() {
+                item["terminal_login"] = json!(true);
+            }
             item["actions"] = json!([]);
         }
         "native" | "codex_account" | "claude_account" | "subscription_account" => {
@@ -146,7 +149,17 @@ pub(super) async fn usage(
                 let source = if provider["kind"] == "api" {
                     "api"
                 } else if let Some((source, _)) = crate::subscriptions::pinned(id) {
-                    source.id
+                    if source.terminal()
+                        && id.starts_with("native-")
+                        && query.source.as_deref() != Some(source.id)
+                    {
+                        if query.settings {
+                            return None;
+                        }
+                        id
+                    } else {
+                        source.id
+                    }
                 } else if query.settings {
                     return None;
                 } else {
@@ -206,7 +219,7 @@ fn native_setup(id: &str) -> Option<crate::agents::AgentKind> {
 }
 pub(super) async fn login(State(app): State<Arc<App>>, Path(id): Path<String>) -> ApiResult {
     if let Some(kind) = native_setup(&id) {
-        let command = kind.open_account_setup(&app).await?;
+        let command = kind.open_account_setup(&app, &[]).await?;
         app.model_catalogs.invalidate_provider(&id);
         return Ok(Json(json!({"started":true,"interactive_command":command})));
     }

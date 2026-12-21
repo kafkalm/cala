@@ -72,7 +72,23 @@ async function api(route,body,method=body?'POST':'GET'){const r=await fetch(base
  await page.getByRole('tab',{name:/连接器/,selected:true}).waitFor();
  assert.deepEqual(await api('/v1/connectors/installations'),{feishu:false,slack:false});
  await advance.click();await page.getByRole('heading',{name:'账号与 API',exact:true}).waitFor();
- assert.equal(await page.locator('.setup-providers .combined-agent-trigger').count(),0);await page.getByRole('button',{name:'添加 API'}).click();await page.getByRole('button',{name:/连接/}).click();await page.getByRole('menuitemradio',{name:/OpenRouter/}).click();await page.getByLabel('名称',{exact:true}).fill('Test connection');await page.getByRole('button',{name:'取消',exact:true}).click();await page.getByRole('button',{name:'进入工作区'}).click();
+ assert.equal(await page.locator('.setup-providers .combined-agent-trigger').count(),0);
+ const setupPlan=page.locator('.setup-providers .am-subscription').filter({hasText:'ChatGPT'}).first();
+ const providerDialog=page.locator('.provider-dialog');
+ await setupPlan.locator('.am-add-button').click();
+ await providerDialog.locator('input[name=name]').fill('Unsaved');
+ assert.ok(await providerDialog.locator('button[type=submit]').isDisabled());
+ await providerDialog.getByRole('button',{name:'登录'}).click();
+ await providerDialog.locator('button[type=submit]:enabled').waitFor();
+ await providerDialog.getByRole('button',{name:'取消',exact:true}).click();
+ assert.ok((await api('/v1/subscriptions/chatgpt/accounts')).accounts.every(a=>a.name!=='Unsaved'));
+ await page.getByRole('button',{name:'添加 API'}).click();
+ await providerDialog.locator('.settings-form > :first-child input[name=name]').waitFor();
+ await providerDialog.getByRole('button',{name:/连接/}).click();
+ await page.getByRole('menuitemradio',{name:/OpenRouter/}).click();
+ await providerDialog.locator('input[name=name]').fill('Test connection');
+ await providerDialog.getByRole('button',{name:'取消',exact:true}).click();
+ await page.getByRole('button',{name:'进入工作区'}).click();
  // A paired browser can visit device settings without losing its session.
  await page.locator('.sidebar-user-settings').click();
  await page.locator('.settings-navigation').waitFor();

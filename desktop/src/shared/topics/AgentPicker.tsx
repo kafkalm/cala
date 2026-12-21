@@ -67,7 +67,7 @@ type PickerModel={
   aliases?:string[];detail?:string;effortDetails?:Record<string,string>;
 };
 type Catalog={status:string;models:PickerModel[];customProviders?:{id:string;name:string}[]};
-type ProviderOption={id:string;source?:string;name:string;builtin?:boolean;kind?:string};
+type ProviderOption={id:string;native_agent?:string;source?:string;name:string;builtin?:boolean;kind?:string};
 
 function usePickerData<T>(enabled:boolean,key:string,retry:number,load:()=>Promise<T>):{data?:T;error?:string}{
   const [result,setResult]=useState<{key:string;data?:T;error?:string}>();
@@ -91,12 +91,13 @@ export function AgentPicker({value,onChange,api,options,permissionModes,hostId=o
   const available=agentIndex>=0;
   const missing=installed?.ids&&!available&&!unified;
   const agent=value.agent;
-  const providerId=value.provider_id||(agent==='codex'?'chatgpt-pool':agent==='claude'?'claude-pool':undefined);
   const {data:accounts,error:providerError}=usePickerData(open&&available&&chooseProvider,
     JSON.stringify([hostId,agent]),retry,
     async()=> (await api<{providers:ProviderOption[]}>('providers',{agent,hostId})).providers);
-  const providers=accounts?.filter(p=>!['native-codex','native-claude'].includes(p.id)||p.id===value.provider_id)??[];
-  const {data,error}=usePickerData(open&&available&&modelCatalog===true,
+  const pool=accounts?.find(p=>p.native_agent===agent);
+  const providerId=value.provider_id??pool?.id;
+  const providers=accounts?.filter(p=>!pool||!p.builtin||p.id===value.provider_id)??[];
+  const {data,error}=usePickerData(open&&available&&modelCatalog===true&&(!chooseProvider||!!accounts||!!providerError),
     JSON.stringify([hostId,agent,providerId]),retry,
     ()=>api<Catalog>('models',{agent,hostId,provider_id:providerId}));
   const catalog=typeof modelCatalog==='object'?modelCatalog:modelCatalog?data:{status:'unsupported',models:[]};

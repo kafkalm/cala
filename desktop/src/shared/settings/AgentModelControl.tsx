@@ -87,7 +87,7 @@ export function AgentModelControl({api,hostId,providers,native,accounts,permissi
   }
   const primary=sources.find(s=>s.id===provider);
   const backups=sources.filter(s=>s.api&&matches.some(o=>o.provider===s.id));
-  const routeLabel=automatic?uiText('autoSwitch'):primary?.api?primary.name+' API':(pool?.name??'')+uiText('plan');
+  const routeLabel=automatic?uiText('autoSwitch'):primary?.api?primary.name+' API':(pool?.name??'')+(pool?.terminal_login?'':uiText('plan'));
   const routeInfo=primary?.api?model:count(active)||(loading?uiText('loadingModels'):model?uiText('unavailable'):uiText('default'));
   return <>
     <AgentPicker api={api} hostId={hostId} installed={{ids:[agent]}} label={uiText('defaultModel')}
@@ -106,7 +106,7 @@ export function AgentModelControl({api,hostId,providers,native,accounts,permissi
       <Popover.Popup className="am-routing base-popup" aria-label={uiText('autoSwitch')}>
         {provider===native&&<label className="am-switch">{uiText('autoSwitch')}<Switch.Root className="topic-switch" checked={policy?.auto_switch??false} disabled={!policy||saving} onCheckedChange={v=>void update({auto_switch:v})}><Switch.Thumb/></Switch.Root></label>}
         {!matches.length&&<span className="am-state">{loading?uiText('loadingModels'):uiText('unavailable')}</span>}
-        {matches.some(o=>!o.api)&&<button type="button" aria-pressed={provider===native} onClick={()=>select(model?matches.find(o=>!o.api):undefined,effort)}><Check size={15}/>{pool?.name}{uiText('plan')}<small>{matches.filter(o=>!o.api).map(o=>o.name).join(' · ')}</small></button>}
+        {matches.some(o=>!o.api)&&<button type="button" aria-pressed={provider===native} onClick={()=>select(model?matches.find(o=>!o.api):undefined,effort)}><Check size={15}/>{pool?.name}{!pool?.terminal_login&&uiText('plan')}<small>{matches.filter(o=>!o.api).map(o=>o.name).join(' · ')}</small></button>}
         {matches.filter(o=>o.api).map(o=><button key={o.provider+o.model} type="button" aria-pressed={provider===o.provider} onClick={()=>select(o,effort)}><Check size={15}/>{o.name} · API</button>)}
         {automatic&&backups.length>0&&<><strong>{uiText('apiFallbacks')}</strong>{backups.map(s=><label className="am-switch" key={s.id}>{s.name}
           <Switch.Root className="topic-switch" disabled={saving||!policy?.api_fallbacks} checked={enabled.includes(s.id)} onCheckedChange={v=>void update({api_fallbacks:v?[...enabled,s.id]:enabled.filter(id=>id!==s.id)})}><Switch.Thumb/></Switch.Root></label>)}</>}

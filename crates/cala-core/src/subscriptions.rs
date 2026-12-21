@@ -5,7 +5,23 @@ use serde_json::Value;
 
 pub(crate) mod chatgpt;
 mod claude;
-pub(crate) static SOURCES: &[Source] = &[chatgpt::PROVIDER, claude::PROVIDER];
+pub(crate) mod profiles;
+pub(crate) static SOURCES: &[Source] = &[
+    chatgpt::PROVIDER,
+    claude::PROVIDER,
+    profiles::AGY,
+    profiles::PI,
+    profiles::OPENCODE,
+    profiles::DSH,
+];
+
+pub(crate) enum Login {
+    Child {
+        command: fn(&App, &str, bool) -> tokio::process::Command,
+        status: fn(&std::process::Output) -> Result<Value>,
+    },
+    Terminal,
+}
 
 pub(crate) struct Source {
     pub id: &'static str,
@@ -13,8 +29,7 @@ pub(crate) struct Source {
     pub name: &'static str,
     pub native: AgentKind,
     pub env: fn(&App, &str) -> Vec<(String, String)>,
-    pub command: fn(&App, &str, bool) -> tokio::process::Command,
-    pub status: fn(&std::process::Output) -> Result<Value>,
+    pub login: Login,
     pub quota: for<'a> fn(
         &'a App,
         &'a Source,
@@ -33,6 +48,9 @@ pub(crate) struct Source {
     pub account_prefix: &'static str,
 }
 impl Source {
+    pub fn terminal(&self) -> bool {
+        matches!(self.login, Login::Terminal)
+    }
     pub fn account_connection(&self, account: &str) -> String {
         if account == self.default_account {
             if let Some(alias) = self.legacy_default_connection {

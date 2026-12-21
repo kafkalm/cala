@@ -1,5 +1,5 @@
 use super::*;
-pub(crate) async fn codex_quota(app: &App, account: &str) -> Result<Value> {
+pub(crate) async fn codex_identity(app: &App, account: &str) -> Result<(Rpc, Value)> {
     let env = crate::subscriptions::chatgpt::profile_env(app, account);
     if let Some(home) = crate::subscriptions::chatgpt::home(app, account) {
         ensure!(
@@ -24,13 +24,18 @@ pub(crate) async fn codex_quota(app: &App, account: &str) -> Result<Value> {
     )
     .await?;
     rpc.send(json!({"method":"initialized"})).await?;
-    let identity = rpc
+    let mut identity = rpc
         .request("account/read", json!({"refreshToken":false}))
         .await?;
     ensure!(
         identity["account"]["type"] == "chatgpt",
         "No subscription login"
     );
+    Ok((rpc, identity["account"].take()))
+}
+
+pub(crate) async fn codex_quota(app: &App, account: &str) -> Result<Value> {
+    let (mut rpc, identity) = codex_identity(app, account).await?;
     // A slow meter must not hide an already verified identity.
     let limits = tokio::time::timeout(
         Duration::from_secs(5),
@@ -46,8 +51,8 @@ pub(crate) async fn codex_quota(app: &App, account: &str) -> Result<Value> {
     } else {
         report("available", Some(now_ms()), windows)
     };
-    quota["email"] = identity["account"]["email"].clone();
-    quota["plan"] = json!(identity["account"]["planType"]
+    quota["email"] = identity["email"].clone();
+    quota["plan"] = json!(identity["planType"]
         .as_str()
         .or_else(|| limits["rateLimits"]["planType"].as_str()));
     Ok(quota)

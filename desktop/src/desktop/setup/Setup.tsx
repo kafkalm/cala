@@ -9,10 +9,10 @@ import {useCallback,useEffect,useRef,useState} from 'react';
 import {Tabs} from '@base-ui/react/tabs';
 import {ConnectorInstall,useConnectorInstallations} from '../../shared/settings/ConnectorInstall';
 import {Checkbox} from '@base-ui/react/checkbox';
-import {ArrowLeft,ArrowRight,Check,ExternalLink,GitBranch,RefreshCw,LoaderCircle} from 'lucide-react';
+import {ArrowLeft,ArrowRight,Check,ExternalLink,GitBranch,RefreshCw} from 'lucide-react';
 import {AgentIcon,agentNames} from '../../shared/topics/AgentPicker';
-import {AccountQuota,NativeQuota,useProviderUsage} from '../../shared/settings/ProviderUsage';
-import {SubscriptionAccounts} from '../../shared/settings/AgentModelsSettings';
+import {useProviderUsage} from '../../shared/settings/ProviderUsage';
+import {NativeAccount,SubscriptionAccounts} from '../../shared/settings/AgentModelsSettings';
 import {ProvidersPage,type ModelProvider} from '../../shared/settings/ProvidersPage';
 import {LanguageMap} from '../../ui/LanguageMap';
 import {ThemeSwitch} from '../../ui/ThemeSwitch';
@@ -121,8 +121,7 @@ export function Setup({initial,complete}:{initial:SetupStatus;complete:()=>void}
     <div className="setup-providers" hidden={step!==1}>{installed.map(agent=>{
       const plan=providers.find(p=>p.native_agent===agent.id&&p.source);
       if(plan)return <SubscriptionAccounts enabled={step===1} key={plan.id} api={api} hostId="" onChange={noChange} markDirty={noChange} provider={plan}/>;
-      const native=providers.find(p=>p.builtin&&p.agents.includes(agent.id));
-      return native?.actions.includes('login')&&<NativeAccount key={native.id} agent={agent.id} provider={native.id} hasQuota={!!agent.native_quota} enabled={step===1}/>;
+      return <NativeAccount key={agent.id} api={api} hostId="" agent={agent} providers={providers} enabled={step===1} startExpanded/>;
     })}
     {apiSources.length>0&&<ProvidersPage sources={apiSources} usage={usage} api={api} hostId=""/>}
     {!loading&&!installed.length&&!error&&<button className="setup-back" onClick={()=>{setTab(0);setStep(0)}}><ArrowLeft size={15}/>{uiText('installAnAgent')}</button>}</div>
@@ -137,40 +136,4 @@ export function Setup({initial,complete}:{initial:SetupStatus;complete:()=>void}
    </Tabs.Root>
   </div>
  </main>;
-}
-
-function NativeAccount({agent,provider,hasQuota,enabled}:{agent:string;provider:string;hasQuota:boolean;enabled:boolean}){
- const usage=useProviderUsage(api,'',provider,enabled&&hasQuota);
- const [opening,setOpening]=useState(false),[feedback,setFeedback]=useState(''),[error,setError]=useState('');
- const quota=usage.rows.find(row=>row.id===provider)?.quota;
- const refreshOnReturn=useRef(false);
- useEffect(()=>{
-  const refresh=()=>{if(refreshOnReturn.current){refreshOnReturn.current=false;usage.reload()}};
-  window.addEventListener('focus',refresh);
-  return ()=>window.removeEventListener('focus',refresh);
- },[usage.reload]);
- async function configure(){
-  setOpening(true);setError('');setFeedback('');
-  try{
-   const result=await api<{interactive_command?:string}>('loginProvider',{id:provider});
-   refreshOnReturn.current=hasQuota;
-   const command=result.interactive_command;
-   setFeedback(command?uiText('inTheTerminalEnter')+command:uiText('terminalOpened'));
-  }catch(e){setError(String(e))}finally{setOpening(false)}
- }
- return <div className="am-subscription setup-native">
-  <header className="am-source-header">
-   <span className="am-source-title"><AgentIcon agent={agent} size={22}/><strong>{agentName(agent)}</strong></span>
-   {feedback&&<span className="am-muted" role="status">{feedback}</span>}
-   {hasQuota&&quota?.status!=='unsupported'&&<button className="am-icon am-refresh" disabled={usage.loading} aria-busy={usage.loading} aria-label={uiText('refreshQuota')} onClick={usage.reload}><RefreshCw size={15} className={usage.loading?'progress-spin':''}/></button>}
-   <button type="button" className="settings-button" disabled={opening} onClick={configure}>
-    {opening?<LoaderCircle className="progress-spin" size={15}/>:<ExternalLink size={15}/>}{uiText('setUpAccount')}
-   </button>
-  </header>
-  {error&&<div className="setup-error" role="alert">{error}</div>}
-  {hasQuota&&quota?.status!=='unsupported'&&(quota?.windows.length?<>
-    <div className="am-native-account"><strong>{uiText('defaultAccount')}</strong>{quota.email&&<span title={quota.email} className="am-email">{quota.email}</span>}</div>
-    <NativeQuota quota={quota} loading={usage.loading}/>
-  </>:<div className="am-native-account"><AccountQuota loading={usage.loading} failed={!!usage.error||quota?.status==='unavailable'}/></div>)}
- </div>;
 }

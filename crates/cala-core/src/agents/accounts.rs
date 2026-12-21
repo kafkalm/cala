@@ -189,10 +189,18 @@ pub(crate) async fn native_status(
     source: &crate::subscriptions::Source,
     id: &str,
 ) -> anyhow::Result<serde_json::Value> {
-    let mut cmd = (source.command)(app, id, false);
+    let crate::subscriptions::Login::Child { command, status } = source.login else {
+        let ready = tokio::time::timeout(
+            std::time::Duration::from_secs(10),
+            crate::subscriptions::profiles::ready(app, source, id),
+        )
+        .await??;
+        return Ok(json!({"ready":ready}));
+    };
+    let mut cmd = command(app, id, false);
     cmd.envs((source.env)(app, id)).kill_on_drop(true);
     let output = tokio::time::timeout(std::time::Duration::from_secs(8), cmd.output()).await??;
-    (source.status)(&output)
+    status(&output)
 }
 pub(crate) async fn catalog(
     app: &App,
@@ -201,13 +209,21 @@ pub(crate) async fn catalog(
     model: Option<&str>,
     effort: Option<&str>,
 ) -> anyhow::Result<serde_json::Value> {
-    if !source.catalog_checks_login {
+    let env = (source.env)(app, account);
+    // A single native CLI can also run with environment credentials or local models.
+    // Within a pool, an unconfigured profile must never be a fallback candidate.
+    let direct = source.terminal()
+        && account == source.default_account
+        && ordered(app, source.id)?.len() == 1;
+    if !direct && !source.catalog_checks_login && source.native != AgentKind::Agy {
         anyhow::ensure!(
             native_status(app, source, account).await?["ready"] == true,
-            "Claude subscription is not signed in"
+            "Subscription is not signed in"
         );
     }
-    let env = (source.env)(app, account);
+    if source.native == AgentKind::Agy && account != source.default_account {
+        anyhow::ensure!(env.iter().any(|(key,path)|key==source.profile_key&&std::path::Path::new(path).is_dir()),"Profile is not configured");
+    }
     let kind = source.native;
     let query = super::models::list_with_env(kind, &app.data, &env, source.catalog_checks_login);
     let value = tokio::time::timeout(std::time::Duration::from_secs(10), query).await??;

@@ -295,10 +295,16 @@ async function settingsJourney(p,mobile,project,api,electron,dir){
  const plan=p.locator('.am-subscription').filter({has:p.getByRole('button',{name:/ChatGPT|Codex|OpenAI/i})}).first();
 
  if(await plan.locator('.am-source-title').getAttribute('aria-expanded')==='false')await plan.locator('.am-source-title').click();
+ const editor=p.locator('.provider-dialog');
  for(const name of ['Review A','Review B']){
    await plan.locator('.am-add-button').click();
-   await plan.locator('input[name=name]').fill(name);
-   await plan.locator('.am-add-account button[type=submit]').click();
+   await editor.locator('input[name=name]').fill(name);
+   const save=editor.locator('button[type=submit]');
+   assert.ok(await save.isDisabled());
+   await editor.getByRole('button',{name:'登录'}).click();
+   await editor.locator('button[type=submit]:enabled').waitFor();
+   assert.equal(await plan.locator('.am-account').filter({hasText:name}).count(),0);
+   await save.click();
    await plan.locator('.am-account').filter({hasText:name}).waitFor();
  }
  const account=plan.locator('.am-account').filter({hasText:'Review B'});
@@ -311,8 +317,8 @@ async function settingsJourney(p,mobile,project,api,electron,dir){
  await account.getByRole('button',{name:/上移/}).click();
  await p.waitForFunction(()=>document.activeElement?.closest('.am-account')?.textContent.includes('Review B'));
  await account.getByRole('button',{name:'编辑别名 · Review B'}).click();
- await plan.locator('input[name=name]').fill('Review Studio');
- await plan.locator('.am-add-account button[type=submit]').click();
+ await editor.locator('input[name=name]').fill('Review Studio');
+ await editor.locator('button[type=submit]').click();
  const renamed=plan.locator('.am-account').filter({hasText:'Review Studio'});
  await renamed.getByRole('button',{name:'删除账号 · Review Studio'}).click();
  await renamed.getByRole('button',{name:'取消',exact:true}).click();
@@ -321,11 +327,12 @@ async function settingsJourney(p,mobile,project,api,electron,dir){
  await renamed.waitFor({state:'detached'});
  const providers=p.locator('.providers-section');
  await p.locator('#model-sources').getByRole('button',{name:'添加 API'}).click();
- await providers.getByRole('button',{name:/连接/}).click();
+ await editor.locator('.settings-form > :first-child input[name=name]').waitFor();
+ await editor.getByRole('button',{name:/连接/}).click();
  await p.getByRole('menuitemradio',{name:'Anthropic API'}).click();
- await providers.locator('input[name=name]').fill('Review local');
- await providers.locator('input[name=api_key]').fill('fixture-only');
- await providers.getByRole('button',{name:'保存'}).click();
+ await editor.locator('input[name=name]').fill('Review local');
+ await editor.locator('input[name=api_key]').fill('fixture-only');
+ await editor.getByRole('button',{name:'保存'}).click();
  const row=providers.locator('.settings-row').filter({hasText:'Review local'});
  await row.locator('.am-source-title').click();
  await row.getByRole('button',{name:'移除'}).click();

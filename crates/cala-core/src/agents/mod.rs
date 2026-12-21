@@ -528,7 +528,7 @@ impl Agent {
                         let result=Rpc::result(response);
                         let (status,error)=match result {
                             Ok(result)=>(if result["stopReason"]=="cancelled" {"interrupted"} else if result["stopReason"]=="end_turn" {"completed"} else {"failed"},result),
-                            Err(error)=>("failed",json!({"message":error.to_string()})),
+                            Err(error)=>("failed",error.downcast_ref::<stdio::RpcRejected>().map(|e|e.0.clone()).unwrap_or_else(||json!({"message":error.to_string()}))),
                         };
                         return Ok(self.completed(status,error));
                     }

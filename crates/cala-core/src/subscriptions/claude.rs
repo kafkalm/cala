@@ -26,20 +26,23 @@ pub(super) const PROVIDER: Source = Source {
         }
     },
     catalog_checks_login: false,
-    command: |_, _, login| {
-        let mut cmd = tokio::process::Command::new(AgentKind::Claude.binary());
-        cmd.args(["auth", if login { "login" } else { "status" }]);
-        cmd
-    },
     quota: |app, source, id| Box::pin(crate::agents::quota::claude_quota(app, source, id)),
-    status: |o| {
-        let v: Value = serde_json::from_slice(&o.stdout)?;
-        let ready = o.status.success() && v["loggedIn"] == true && v["authMethod"] == "claude.ai";
-        Ok(if ready {
-            serde_json::json!({"ready":true,"email":v["email"],"plan":v["subscriptionType"]})
-        } else {
-            serde_json::json!({"ready":false})
-        })
+    login: Login::Child {
+        command: |_, _, login| {
+            let mut cmd = tokio::process::Command::new(AgentKind::Claude.binary());
+            cmd.args(["auth", if login { "login" } else { "status" }]);
+            cmd
+        },
+        status: |o| {
+            let v: Value = serde_json::from_slice(&o.stdout)?;
+            let ready =
+                o.status.success() && v["loggedIn"] == true && v["authMethod"] == "claude.ai";
+            Ok(if ready {
+                serde_json::json!({"ready":true,"email":v["email"],"plan":v["subscriptionType"]})
+            } else {
+                serde_json::json!({"ready":false})
+            })
+        },
     },
 };
 fn env(app: &App, id: &str) -> Vec<(String, String)> {

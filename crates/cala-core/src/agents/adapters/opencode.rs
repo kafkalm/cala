@@ -13,10 +13,10 @@ pub(super) const ADAPTER: Adapter = Adapter {
     compact: true,
     handoff_on_model_change: true,
     meter: Some(Meter::FinalStep),
-    catalog: Catalog::Command(|bin, dir| {
+    catalog: Catalog::Command(|bin, dir, env| {
         Box::pin(async move {
             let output = tokio::process::Command::new(bin)
-                .arg("models")
+                .arg("models").envs(env.iter().cloned())
                 .current_dir(dir)
                 .kill_on_drop(true)
                 .output()
@@ -31,7 +31,7 @@ pub(super) const ADAPTER: Adapter = Adapter {
             Ok(models)
         })
     }),
-    native_quota: Some((8, || Box::pin(quota::opencode_quota()))),
+    native_quota: Some((8, |env| Box::pin(quota::opencode_quota(env)))),
     guide: "https://opencode.ai/docs/",
     install: "npm install -g @opencode/cli",
     update: |_| Some("opencode upgrade"),

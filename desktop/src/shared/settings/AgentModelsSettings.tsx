@@ -8,11 +8,11 @@ import React,{useCallback,useEffect,useLayoutEffect,useRef,useState} from 'react
 import {useDevicePicker} from './DevicePicker';
 import {Dialog} from '@base-ui/react/dialog';
 import {Switch} from '@base-ui/react/switch';
-import {CircleMinus,Eye,EyeOff,ChevronUp,ChevronDown,ChevronRight,Ellipsis,LoaderCircle,Pencil,Plus,RefreshCw,Tag,Trash2} from 'lucide-react';
+import {CheckCircle2,CircleMinus,Eye,EyeOff,ChevronUp,ChevronDown,ChevronRight,Ellipsis,ExternalLink,LoaderCircle,Pencil,Plus,RefreshCw,Trash2} from 'lucide-react';
 import {AgentModelControl} from './AgentModelControl';
 import {AgentIcon,agentNames,type AgentSelection} from '../topics/AgentPicker';
-import {AccountQuota,PlanBadge,useProviderUsage} from './ProviderUsage';
-import {ProvidersPage,type ModelProvider} from './ProvidersPage';
+import {AccountQuota,NativeQuota,PlanBadge,useProviderUsage} from './ProviderUsage';
+import {ProviderDialog,ProvidersPage,type ModelProvider} from './ProvidersPage';
 
 type Selection={provider_id:string;model?:string;reasoning_effort?:string};
 const names:Record<string,string>={...agentNames,claude:'Claude Code',dsh:'DSH'};
@@ -82,6 +82,9 @@ function DeviceModels({api,hostId,markDirty,showSources}:{showSources:boolean;ap
  const [addTarget,setAddTarget]=useState<HTMLSpanElement|null>(null);
  const [available,setAvailable]=useState(false);
  const other=agents.filter(a=>!a.installed);
+ const plans=providers.filter(p=>p.native_agent&&p.source&&(!p.terminal_login||agents.some(a=>a.id===p.native_agent&&a.installed)));
+ const order=(plan:ModelProvider)=>agents.findIndex(a=>a.id===plan.native_agent);
+ plans.sort((a,b)=>order(a)-order(b));
  return <><section className="am-installed"><header className="am-section-title"><h2>{uiText('installed')}</h2><button type="button" className="am-detect" disabled={loading} aria-busy={loading} onClick={refresh}><RefreshCw size={14} className={loading?'spin':undefined}/>{uiText('detectAgain')}</button></header>
  <div className="am-panel">
  {loading&&!agents.length?<p role="status" className="am-state">{uiText('detecting')}</p>:<>
@@ -101,9 +104,57 @@ function DeviceModels({api,hostId,markDirty,showSources}:{showSources:boolean;ap
  <section id="model-sources" data-subscriptions={showSources||undefined} tabIndex={-1}>
  <header className="am-section-title"><h2>{uiText('accountsAPI')}</h2><span ref={setAddTarget}/></header>
  {catalogError&&<p role="alert" className="settings-error">{catalogError}</p>}
- <div className="am-panel">{providers.filter(p=>p.native_agent&&p.source).map(provider=><SubscriptionAccounts key={provider.id} {...{api,hostId,markDirty,provider}} startExpanded={showSources} onAccounts={syncAccounts} onChange={reloadCatalog} detection={revision}/>)}
+ <div className="am-panel">{plans.map(provider=><SubscriptionAccounts key={provider.id} {...{api,hostId,markDirty,provider}} startExpanded={showSources} onAccounts={syncAccounts} onChange={reloadCatalog} detection={revision}/>)}
+ {agents.filter(a=>a.installed&&!providers.some(p=>p.native_agent===a.id)).map(agent=>
+   <NativeAccount key={agent.id} {...{api,hostId,agent,providers}}/>)}
  <ProvidersPage {...{api,hostId,usage,providers,addTarget}} onChanged={reloadCatalog} onDirty={markApiDirty}/></div></section></>;
 }
+export function NativeAccount({api,hostId,agent,providers,enabled=true,startExpanded=false}:{
+ api:WorkspaceApi;hostId:string;agent:Installation;providers:ModelProvider[];enabled?:boolean;startExpanded?:boolean;
+}){
+ const provider=providers.find(p=>p.builtin&&p.agents.includes(agent.id)&&p.actions.includes('login'))?.id;
+ const [expanded,setExpanded]=useState(startExpanded);
+ const hasQuota=!!agent.native_quota;
+ const usage=useProviderUsage(api,hostId,provider??'',enabled&&!!provider&&hasQuota&&expanded);
+ const [opening,setOpening]=useState(false),[feedback,setFeedback]=useState(''),[error,setError]=useState('');
+ const quota=usage.rows.find(row=>row.id===provider)?.quota;
+ const refreshOnReturn=useRef(false);
+ useEffect(()=>{
+  const refresh=()=>{if(refreshOnReturn.current){refreshOnReturn.current=false;usage.reload()}};
+  window.addEventListener('focus',refresh);
+  return ()=>window.removeEventListener('focus',refresh);
+ },[usage.reload]);
+ async function configure(){
+  setOpening(true);setError('');setFeedback('');
+  try{
+   const result=await api<{interactive_command?:string}>('loginProvider',{hostId,id:provider});
+   refreshOnReturn.current=hasQuota&&expanded;
+   const command=result.interactive_command;
+   setFeedback(command?uiText('inTheTerminalEnter')+command:uiText('terminalOpened'));
+  }catch(e){setError(workspaceError(e))}finally{setOpening(false)}
+ }
+ if(!provider)return null;
+ const title=<><AgentIcon agent={agent.id} size={22}/><strong>{names[agent.id]||agent.id}</strong></>;
+ const showQuota=expanded&&hasQuota&&quota?.status!=='unsupported';
+ return <div className="am-subscription am-native">
+  <header className="am-source-header">
+   {hasQuota&&!startExpanded?<button type="button" className="am-source-title" aria-expanded={expanded} onClick={()=>setExpanded(v=>!v)}>
+     {title}{expanded?<ChevronDown size={14}/>:<ChevronRight size={14}/>}
+   </button>:<span className="am-source-title">{title}</span>}
+   {feedback&&<span className="am-muted" role="status">{feedback}</span>}
+   {showQuota&&<button className="am-icon am-refresh" disabled={usage.loading} aria-busy={usage.loading} aria-label={uiText('refreshQuota')} onClick={usage.reload}><RefreshCw size={15} className={usage.loading?'progress-spin':''}/></button>}
+   <button type="button" className="settings-button" disabled={opening} onClick={configure}>
+    {opening?<LoaderCircle className="progress-spin" size={15}/>:<ExternalLink size={15}/>}{uiText('setUpAccount')}
+   </button>
+  </header>
+  {error&&<div className="settings-error" role="alert">{error}</div>}
+  {showQuota&&(quota?.windows.length?<>
+    <div className="am-native-account"><strong>{uiText('defaultAccount')}</strong>{quota.email&&<span title={quota.email} className="am-email">{quota.email}</span>}</div>
+    <NativeQuota quota={quota} loading={usage.loading}/>
+  </>:<div className="am-native-account"><AccountQuota loading={usage.loading} failed={!!usage.error||quota?.status==='unavailable'}/></div>)}
+ </div>;
+}
+
 type Variable={id:number;key:string;value:string|null;visible?:boolean};
 const variables=(launch?:AgentLaunch):Variable[]=>launch?.environment.map((key,id)=>({key,id,value:null}))??[];
 function AgentRow({installation:a,components,revision,update,selection,api,hostId,providers,markDirty,onSaved,accounts}:{installation:Installation;components:React.ReactNode;revision:number;update:()=>void;selection?:Selection|null;api:WorkspaceApi;hostId:string;providers:ModelProvider[];markDirty:(id:string,value:boolean)=>void;onSaved:(s:Selection|null,launch?:AgentLaunch)=>void;accounts:Record<string,string>}){
@@ -223,18 +274,97 @@ function InstallRow({agent:a,components,api,hostId,install,refresh}:{agent:Insta
  </div>;
 }
 type Account={id:string;preferred?:boolean;connection_id?:string;is_default:boolean;name:string;native:{ready:boolean;error?:string;plan?:string;email?:string};login?:string|null};
+function AccountEditor({api,hostId,provider,accounts,id,close,saved}:{
+ api:WorkspaceApi;hostId:string;provider:ModelProvider;accounts:Account[];id:string;close:()=>void;saved:()=>void;
+}){
+ const source=provider.source!, adding=id==='new';
+ const original=accounts.find(a=>a.id===id)?.name??'';
+ const [name,setName]=useState(original),[busy,setBusy]=useState(false),[error,setError]=useState('');
+ const [login,setLogin]=useState<{id:string;hint:string}>(),[identity,setIdentity]=useState<Account['native']>();
+ const [starting,setStarting]=useState(false);
+ const draft=useRef<string|undefined>(undefined),mounted=useRef(true);
+ let n=accounts.length+1;
+ while(accounts.some(a=>a.name===provider.name+' '+n))n++;
+ const suggested=provider.name+' '+n;
+ function loginError(e:unknown){
+  const message=workspaceError(e);
+  if(/Login expired|Finish account login first/.test(message)){
+   if(message.includes('Login expired'))draft.current=undefined;
+   setLogin(undefined);setIdentity(undefined);setError(uiText('loginFailed'));
+  }else setError(message)
+ }
+ const discard=useCallback(async()=>{
+  const id=draft.current;
+  if(!id)return;
+  draft.current=undefined;
+  await api('cancelSubscriptionLogin',{hostId,source,id});
+ },[api,hostId,source]);
+ useEffect(()=>{
+  mounted.current=true;
+  return()=>{mounted.current=false;void discard().catch(()=>{})};
+ },[discard]);
+ async function authorize(){
+  setStarting(true);setError('');setIdentity(undefined);setLogin(undefined);
+  try{
+   await discard();
+   if(!mounted.current)return;
+   const r=await api<{login_id:string;interactive_command?:string}>('loginSubscriptionAccount',{hostId,source,id:'new'});
+   draft.current=r.login_id;
+   if(!mounted.current){await discard();return}
+   setLogin({id:r.login_id,hint:r.interactive_command?uiText('inTheTerminalEnter')+r.interactive_command:uiText('awaitingApproval')});
+  }catch(e){setError(workspaceError(e))}finally{setStarting(false)}
+ }
+ useEffect(()=>{
+  if(!login||identity)return;
+  let active=true,checking=false,timer:ReturnType<typeof setTimeout>;
+  async function check(){
+   if(checking)return;
+   clearTimeout(timer);checking=true;
+   try{
+    const r=await api<{native:Account['native'];failed:boolean}>('subscriptionLoginStatus',{hostId,source,id:login!.id});
+    if(!active)return;
+    if(r.native.ready){setIdentity(r.native);return}
+    if(r.failed)throw Error(uiText('loginFailed'));
+    timer=setTimeout(check,2500);
+   }catch(e){if(active){loginError(e);setLogin(undefined)}}finally{checking=false}
+  }
+  void check();window.addEventListener('focus',check);
+  return()=>{active=false;clearTimeout(timer);window.removeEventListener('focus',check)};
+ },[api,hostId,source,login,identity]);
+ async function save(){
+  setBusy(true);setError('');
+  try{
+   if(adding){
+    await api('addSubscriptionAccount',{hostId,source,name:name.trim()||suggested,login_id:draft.current});
+    draft.current=undefined;
+   }else await api('renameSubscriptionAccount',{hostId,source,id,name:name.trim()});
+   saved();
+  }catch(e){loginError(e)}finally{setBusy(false)}
+ }
+ return <ProviderDialog title={<><AgentIcon agent={provider.native_agent!} size={21}/>{uiText(adding?'addAccount':'editAlias')} · {provider.name}</>}
+    busy={busy} disabled={adding?!identity:!name.trim()||name.trim()===original} error={error} close={close} submit={save}>
+  <label className="settings-field"><span>{uiText('accountAliasLabel')}{adding&&<small>{uiText('optional')}</small>}</span>
+    <input name="name" autoComplete="off" placeholder={adding?suggested:original} disabled={busy} value={name} onChange={e=>setName(e.target.value)}/>
+  </label>
+  {adding&&<div className="settings-field"><span>{uiText('account')}</span><div className="provider-auth">
+   {identity?<span role="status"><CheckCircle2 size={16}/>{identity.email||uiText('connected')}<PlanBadge plan={identity.plan}/></span>
+    :login?<span role="status"><LoaderCircle className="spin" size={15}/>{login.hint}</span>
+    :<button type="button" className="settings-button" disabled={starting} onClick={authorize}>{starting?<LoaderCircle className="spin" size={15}/>:<ExternalLink size={15}/>}{uiText('signIn')}</button>}
+  </div></div>}
+ </ProviderDialog>
+}
+
 export function SubscriptionAccounts({api,hostId,onChange,markDirty,provider,enabled=true,detection=0,onAccounts,startExpanded=false}:{startExpanded?:boolean;onAccounts?:(agent:string,rows:Account[])=>void;enabled?:boolean;detection?:number;api:WorkspaceApi;hostId:string;onChange:()=>void;markDirty:(id:string,v:boolean)=>void;provider:ModelProvider}){
- const [accounts,setAccounts]=useState<Account[]>([]),[auto,setAuto]=useState(false),[expanded,setExpanded]=useState(startExpanded||!onAccounts),[error,setError]=useState(''),[editing,setEditing]=useState<string|null>(null),[removing,setRemoving]=useState<string|null>(null),[name,setName]=useState(''),[revision,setRevision]=useState(0);
+ const [accounts,setAccounts]=useState<Account[]>([]),[auto,setAuto]=useState(false),[expanded,setExpanded]=useState(startExpanded||!onAccounts),[error,setError]=useState(''),[editing,setEditing]=useState<string|null>(null),[removing,setRemoving]=useState<string|null>(null),[revision,setRevision]=useState(0);
  const [pendingChange,setPendingChange]=useState<'account'|'policy'>();
  const busy=!!pendingChange;
  const agent=provider.native_agent!,title=provider.name,source=provider.source!;
 
  useEffect(()=>{if(startExpanded)setExpanded(true)},[startExpanded]);
- const adding=editing==='new';
- const original=accounts.find(a=>a.id===editing)?.name??'';
- useEffect(()=>{markDirty('account-'+source,editing!==null&&name!==original);return()=>markDirty('account-'+source,false)},[editing,name,original,markDirty,source]);
+ useEffect(()=>{markDirty('account-'+source,editing!==null);return()=>markDirty('account-'+source,false)},[editing,markDirty,source]);
+ const [terminal,setTerminal]=useState<{id:string;hint:string}>();
  const signedIn=accounts.some(a=>a.native.ready);
- const usage=useProviderUsage(api,hostId,source,enabled&&signedIn);
+ const usage=useProviderUsage(api,hostId,source,enabled&&signedIn&&(!provider.terminal_login||expanded));
  const reloadUsage=usage.reload;
  const pendingIds=useRef(new Set<string>());
  useEffect(()=>{
@@ -245,15 +375,18 @@ export function SubscriptionAccounts({api,hostId,onChange,markDirty,provider,ena
     const {accounts:rows}=await api<{accounts:Account[]}>('subscriptionAccounts',{hostId,source,refresh:!!(revision||detection||pendingIds.current.size)});
     if(!active)return;
     if(rows.some(a=>a.native.ready&&pendingIds.current.has(a.id))){reloadUsage();onChange()}
+    if(terminal&&!rows.some(a=>a.id===terminal.id&&!a.native.ready))setTerminal(undefined);
     pendingIds.current=new Set(rows.filter(a=>!a.native.ready&&a.login==='pending').map(a=>a.id));
     setAccounts(rows);onAccounts?.(agent,rows);
     if(pendingIds.current.size)timer=setTimeout(read,2000);
    }catch(e){if(active)setError(workspaceError(e))}
   }
   void read();
+  const refresh=()=>{setRevision(v=>v+1);onChange()};
+  if(terminal)window.addEventListener('focus',refresh);
   if(!onAccounts)api<{auto_switch:boolean}>('subscriptionPolicy',{hostId,source}).then(r=>{if(active)setAuto(r.auto_switch)}).catch(e=>{if(active)setError(workspaceError(e))});
-  return()=>{active=false;clearTimeout(timer)};
- },[api,hostId,source,revision,reloadUsage,enabled,detection]);
+  return()=>{active=false;clearTimeout(timer);window.removeEventListener('focus',refresh)};
+ },[api,hostId,source,revision,reloadUsage,enabled,detection,terminal]);
 
  async function perform(fn:()=>Promise<unknown>,change:'account'|'policy'='account'){
   setPendingChange(change);setError('');try{await fn();setRevision(v=>v+1)}catch(e){
@@ -289,31 +422,17 @@ export function SubscriptionAccounts({api,hostId,onChange,markDirty,provider,ena
  }
  const group=React.useId();
  function finishEdit(focus=removing?'remove-'+removing:editing==='new'?'new':'edit-'+editing){
-  setEditing(null);setRemoving(null);setName('');setError('');
+  setEditing(null);setRemoving(null);setError('');
   requestAnimationFrame(()=>document.getElementById(group+focus)?.focus());
  }
- function startEdit(account?:Account){
-  setError('');setName(account?.name??'');setEditing(account?.id??'new');
- }
- function saveAlias(){
-  void perform(async()=>{
-   let alias=name.trim();
-   if(adding){
-    let n=accounts.length+1;
-    while(accounts.some(a=>a.name===title+' '+n))n++;
-    alias ||= title+' '+n;
-    const {id}=await api<{id:string}>('addSubscriptionAccount',{hostId,source,name:alias});
-    setAccounts(rows=>[...rows,{id,name:alias,is_default:false,native:{ready:false}}]);
-   }else{
-    await api('renameSubscriptionAccount',{hostId,source,id:editing,name:alias});
-    setAccounts(rows=>rows.map(a=>a.id===editing?{...a,name:alias}:a));
-   }
-   finishEdit();onChange();
-  });
- }
+ function startEdit(account?:Account){setError('');setEditing(account?.id??'new')}
  function login(a:Account,cancel:boolean){
   void perform(async()=>{
-   await api(cancel?'cancelSubscriptionLogin':'loginSubscriptionAccount',{hostId,source,id:a.id});
+   const result=await api<{terminal?:boolean;interactive_command?:string}>(cancel?'cancelSubscriptionLogin':'loginSubscriptionAccount',{hostId,source,id:a.id});
+   if(result.terminal){
+    setTerminal({id:a.id,hint:result.interactive_command?uiText('inTheTerminalEnter')+result.interactive_command:uiText('terminalOpened')});
+    return;
+   }
    if(!cancel)pendingIds.current.add(a.id);
    setAccounts(rows=>rows.map(row=>row.id===a.id?{...row,login:cancel?null:'pending'}:row));
   });
@@ -324,25 +443,18 @@ export function SubscriptionAccounts({api,hostId,onChange,markDirty,provider,ena
    setAccounts(rows=>rows.filter(a=>a.id!==id));finishEdit('new');onChange();
   });
  }
- const editor=<form className="am-add-account" aria-label={title+uiText('accountAlias')} onSubmit={e=>{e.preventDefault();saveAlias()}}>
-  <label className="am-alias"><Tag size={15}/><input autoFocus name="name" autoComplete="off" aria-label={uiText('accountAliasLabel')} placeholder={adding?uiText('accountAliasOptional'):uiText('accountAliasLabel')} disabled={busy} value={name} onChange={e=>setName(e.target.value)}/></label>
-  <div className="settings-row-actions"><button type="button" className="settings-button settings-cancel" disabled={busy} onClick={()=>finishEdit()}>{uiText('cancelEdit')}</button>
-  <button type="submit" className="settings-button settings-primary" disabled={busy||(!adding&&(!name.trim()||name.trim()===original))}>{busy&&<LoaderCircle className="spin" size={14}/>}{adding?uiText('add'):uiText('save')}</button></div>
- </form>;
  const [dragged,setDragged]=useState(''),[over,setOver]=useState('');
  // Core always includes the default account. Ordering a partial list is rejected.
  const loading=!accounts.length&&!error;
  const locked=busy||loading||editing!==null||removing!==null;
- const only=accounts.length===1?accounts[0]:undefined;
- const signInOnly=only?.is_default&&!only.native.ready&&!only.native.error&&only.login!=='pending'&&only.login!=='failed';
  const multiple=accounts.length>1;
  return <div className="am-subscription">
   <header className="am-source-header">
-   <button type="button" className="am-source-title" aria-expanded={signInOnly?undefined:expanded} disabled={signInOnly||locked} onClick={()=>setExpanded(v=>!v)}>
-    <AgentIcon agent={agent} size={22}/><strong>{title}{uiText('plan')}</strong>
-    {!signInOnly&&(expanded?<ChevronDown size={14}/>:<ChevronRight size={14}/>)}
+   <button type="button" className="am-source-title" aria-expanded={expanded} disabled={locked} onClick={()=>setExpanded(v=>!v)}>
+    <AgentIcon agent={agent} size={22}/><strong>{title}{!provider.terminal_login&&uiText('plan')}</strong>
+    {expanded?<ChevronDown size={14}/>:<ChevronRight size={14}/>}
    </button>
-   {onAccounts&&!!accounts.length&&!expanded&&!signInOnly&&<small className="am-muted">{uiText('modelAccountCount',{count:accounts.length})}</small>}
+   {onAccounts&&!!accounts.length&&!expanded&&<small className="am-muted">{!signedIn&&!multiple?uiText('cardLogin'):uiText('modelAccountCount',{count:accounts.length})}</small>}
    {multiple&&!onAccounts&&<label className="am-switch">{uiText('autoSwitch')}
     <Switch.Root className="topic-switch" checked={auto} disabled={pendingChange==='account'}
       aria-busy={pendingChange==='policy'} readOnly={pendingChange==='policy'}
@@ -352,16 +464,16 @@ export function SubscriptionAccounts({api,hostId,onChange,markDirty,provider,ena
       },'policy')}><Switch.Thumb/></Switch.Root>
    </label>}
    {signedIn&&expanded&&<button type="button" className="am-icon am-refresh" disabled={usage.loading} aria-busy={usage.loading} aria-label={uiText('refreshQuota')} onClick={reloadUsage}><RefreshCw size={15} className={usage.loading?'spin':''}/></button>}
-   {signInOnly&&<button type="button" className="settings-button" disabled={locked} onClick={()=>{setExpanded(true);login(only,false)}}>{uiText('signIn')}</button>}
    {!accounts.length&&error
      ?<button type="button" className="settings-button" onClick={()=>{setError('');setRevision(v=>v+1)}}>{uiText('retry')}</button>
-     :(!onAccounts||expanded||!accounts.length||signInOnly)&&<button type="button" className="settings-button am-add-button" disabled={locked} aria-busy={loading} id={group+'new'} aria-label={uiText('addAccount')} onClick={()=>{setExpanded(true);startEdit()}}>
+     :<button type="button" className="settings-button am-add-button" disabled={locked} aria-busy={loading} id={group+'new'} aria-label={uiText('addAccount')} onClick={()=>startEdit()}>
        {loading?<LoaderCircle className="spin" size={15}/>:<Plus size={15}/>}<span>{uiText('addAccount')}</span>
      </button>}
   </header>
- {expanded&&<div ref={list} className="am-accounts" onKeyDown={e=>{if(e.key==='Escape'&&!e.nativeEvent.isComposing&&!busy&&(editing||removing)){e.stopPropagation();finishEdit()}}}>
-  {adding&&editor}
-  {!signInOnly&&accounts.map((a,index)=>{
+ {editing!==null&&<AccountEditor {...{api,hostId,provider,accounts}} id={editing} close={()=>finishEdit()}
+   saved={()=>{finishEdit();setExpanded(true);setRevision(v=>v+1);reloadUsage();onChange()}}/>}
+ {expanded&&<div ref={list} className="am-accounts" onKeyDown={e=>{if(e.key==='Escape'&&!busy&&removing){e.stopPropagation();finishEdit()}}}>
+  {accounts.map((a,index)=>{
    const pending=!a.native.ready&&a.login==='pending';
    const label=a.is_default?uiText('defaultAccount'):a.name;
    const quota=a.native.ready?usage.rows.find(r=>r.id===a.connection_id)?.quota:undefined;
@@ -374,7 +486,6 @@ export function SubscriptionAccounts({api,hostId,onChange,markDirty,provider,ena
     onDragEnd={()=>{setDragged('');setOver('')}}
     onDrop={e=>{if(from<0)return;e.preventDefault();setDragged('');setOver('');if(from!==index)void perform(()=>move(from,index-from,null))}}>
     {multiple&&<div className="am-order"><button type="button" disabled={locked||index===0} aria-label={uiText('moveUp',{value:a.name})} onClick={event=>{const button=event.currentTarget;void perform(()=>move(index,-1,button))}}><ChevronUp size={16}/></button><button type="button" disabled={locked||index===accounts.length-1} aria-label={uiText('moveDown',{value:a.name})} onClick={event=>{const button=event.currentTarget;void perform(()=>move(index,1,button))}}><ChevronDown size={16}/></button></div>}
-    {editing===a.id?editor:<>
      <div className="am-identity"><div className="am-account-name"><strong>{label}</strong>
       {a.native.ready&&<PlanBadge plan={a.native.plan||quota?.plan}/>}
       {a.preferred&&<small className="am-badge">{uiText('preferred')}</small>}
@@ -386,14 +497,14 @@ export function SubscriptionAccounts({api,hostId,onChange,markDirty,provider,ena
        <button type="button" className="settings-button settings-destructive" disabled={busy} onClick={()=>remove(a.id)}>{uiText('delete')} · {label}</button>
       </div>:<div className="am-login">
        {!a.native.ready&&(pending||a.login==='failed')&&<span className="am-muted" role="status">{pending&&<LoaderCircle size={14} className="spin"/>}{pending?uiText('awaitingApproval'):uiText('loginFailed')}</span>}
-       {!a.native.ready&&<button type="button" className="settings-button" disabled={locked} onClick={()=>login(a,pending)}>{pending?uiText('cancelSignIn'):uiText('signIn')}</button>}
+       {terminal?.id===a.id&&<span className="am-muted" role="status">{terminal.hint}</span>}
+       {(!a.native.ready||provider.terminal_login)&&<button type="button" className="settings-button" disabled={locked} onClick={()=>login(a,pending)}>{pending?uiText('cancelSignIn'):a.native.ready?uiText('reconnect'):uiText('signIn')}</button>}
        {!a.is_default&&<button type="button" className="am-icon" aria-label={uiText('editAlias')+' · '+label} disabled={locked} id={group+'edit-'+a.id} onClick={()=>startEdit(a)}><Pencil size={14}/></button>}
        {!a.is_default&&<button type="button" className="am-icon am-remove" aria-label={uiText('deleteAccount')+' · '+label} disabled={locked} id={group+'remove-'+a.id} onClick={()=>{setError('');setRemoving(a.id)}}><Trash2 size={17}/></button>}
       </div>}
       {a.native.error&&!pending&&<span className="settings-error">{a.native.error}</span>}
      </div>
-     {a.native.ready&&<AccountQuota quota={quota} loading={usage.loading} failed={!!usage.error}/>}
-    </>}
+     {a.native.ready&&quota?.status!=='unsupported'&&(provider.terminal_login&&quota?.windows.length?<div className="am-native-meters"><NativeQuota quota={quota} loading={usage.loading}/></div>:<AccountQuota quota={quota} loading={usage.loading} failed={!!usage.error}/>)}
    </div>
   })}
  </div>}{error&&<p className="settings-error" role="alert">{error}</p>}</div>;

@@ -3,15 +3,36 @@ import type {WorkspaceApi} from '../../api/workspace';
 import {uiText} from '../../i18n';
 import {ConfirmAction} from '../../ui/ConfirmAction';
 import {ProviderUsage,type UsageReport} from './ProviderUsage';
-import React,{useEffect,useState} from 'react';
-import {Plus,KeyRound,ChevronDown,ChevronRight} from 'lucide-react';
+import React,{useEffect,useId,useState} from 'react';
+import {Modal} from '../../ui/Modal';
+import {Plus,KeyRound,ChevronDown,ChevronRight,LoaderCircle,X} from 'lucide-react';
 import {ChoicePicker} from '../../ui/ChoicePicker';
 
-export type ModelProvider={id:string;name:string;kind:string;builtin?:boolean;source?:string;protocol?:string;base_url?:string;native_agent?:string;agents:string[];actions:string[]};
+export type ModelProvider={id:string;name:string;kind:string;builtin?:boolean;source?:string;protocol?:string;base_url?:string;native_agent?:string;terminal_login?:boolean;agents:string[];actions:string[]};
 const protocols=[
   {value:'openai-responses',source:'openai',labelKey:'responsesProtocol'},
   {value:'messages',source:'anthropic',labelKey:'messagesProtocol'},
 ] as const;
+export function ProviderDialog({title,children,busy,disabled,error,close,submit}:{
+  title:React.ReactNode;children:React.ReactNode;busy:boolean;disabled:boolean;error:string;close:()=>void;submit:()=>void;
+}){
+  const id=useId();
+  return <Modal className="connector-dialog provider-dialog" aria-labelledby={id} onClose={()=>{if(!busy)close()}}>
+    <header><h2 id={id}>{title}</h2>
+      <button type="button" className="remote-close" disabled={busy} aria-label={uiText('close')} onClick={close}><X size={18}/></button>
+    </header>
+    <form className="settings-form" onSubmit={e=>{e.preventDefault();if(!busy&&!disabled)submit()}}>
+      {children}
+      {error&&<p className="settings-error" role="alert">{error}</p>}
+      <footer>
+        <button type="button" className="settings-button settings-cancel" disabled={busy} onClick={close}>{uiText('cancelEdit')}</button>
+        <button type="submit" className="settings-button settings-primary" disabled={disabled||busy}>
+          {busy&&<LoaderCircle size={14} className="spin"/>}{uiText('save')}
+        </button>
+      </footer>
+    </form>
+  </Modal>
+}
 export function ProvidersPage({api,hostId,onChanged,onDirty,usage,sources,providers,addTarget}:{addTarget?:HTMLElement|null;providers?:ModelProvider[];sources?:string[];usage:UsageReport;api:WorkspaceApi;hostId:string;onChanged?:()=>void;onDirty?:(dirty:boolean)=>void}){
 
 
@@ -33,7 +54,7 @@ export function ProvidersPage({api,hostId,onChanged,onDirty,usage,sources,provid
     setActionError('');setEditing(item);setName(item?.name||'');setKey('');setSource(item?.source||sources?.[0]||'openai');
     setProtocol(item?.protocol||available[0]?.value);setBaseUrl(item?.source==='custom'?item.base_url||'':'');
   }
-  async function save(e:React.FormEvent){e.preventDefault();await perform(async()=>{
+  async function save(){await perform(async()=>{
     if(editing)await api('updateProvider',{hostId,id:editing.id,...(editing.actions.includes('rename')?{name:name.trim()}:{}),...(key?{api_key:key}:{}),...(addressChanged?{base_url:baseUrl.trim()}:{})});
     else await api('createProvider',{hostId,kind:'api',source,api_key:key,...(name.trim()?{name:name.trim()}:{}),...(custom?{protocol,base_url:baseUrl.trim()}:{})});
     setKey('');setEditing(undefined);
@@ -41,22 +62,23 @@ export function ProvidersPage({api,hostId,onChanged,onDirty,usage,sources,provid
   const visibleItems=(providers??items).filter(item=>item.kind==='api'&&(!sources||(
     item.source==='custom'?available.some(p=>p.value===item.protocol):sources.includes(item.source||''))));
   const choices=presets.filter(p=>p.id==='custom'?available.length>0:!sources||sources.includes(p.id))
-    .map(p=>({value:p.id,label:p.id==='custom'?uiText('other'):p.name}));
+    .map(p=>({value:p.id,label:p.id==='custom'?uiText('customExtensions'):p.name}));
+  function cancel(){setEditing(undefined);setKey('');setActionError('')}
   const add=<button type="button" className={addTarget?'am-detect':'settings-button'} onClick={()=>edit(null)}><Plus size={15}/>{uiText('addAPI')}</button>;
   return <section className="settings-section providers-section">{addTarget?createPortal(add,addTarget):<header className="settings-section-heading"><h3>API</h3>{add}</header>}
-    {editing!==undefined&&<form className="settings-form" aria-label={uiText('aPIConnection')} onSubmit={save}>
-      {!editing&&<ChoicePicker label={uiText('connection')} value={source} disabled={busy} onChange={id=>{setSource(id);setActionError('')}} items={choices}/>}
+    {editing!==undefined&&<ProviderDialog title={<><KeyRound size={20}/>{editing?uiText('edit')+' · '+editing.name:uiText('addAPI')}</>}
+      busy={busy} error={actionError} close={cancel} submit={save}
+      disabled={(!editing||addressChanged)&&!key.trim()||custom&&!baseUrl.trim()||!!editing&&(!name.trim()||name.trim()===editing.name&&!key&&!addressChanged)}>
+      {(!editing||editing.actions.includes('rename'))&&<label className="settings-field"><span>{uiText('spaceName')}{!editing&&<small>{uiText('optional')}</small>}</span><input name="name" autoComplete="off" placeholder={editing?undefined:custom?'api.example.com':choices.find(c=>c.value===source)?.label} value={name} onChange={e=>setName(e.target.value)} required={!!editing}/></label>}
+      {!editing&&<ChoicePicker label={uiText('aPIConnection')} value={source} disabled={busy} onChange={id=>{setSource(id);setKey('');setActionError('')}} items={choices}/>}
       {custom&&<>
         <ChoicePicker label={uiText('apiProtocol')} value={protocol} disabled={!!editing||busy||available.length===1} onChange={setProtocol} items={available}/>
         <label className="settings-field">{uiText('apiBaseUrl')}<input name="base_url" type="url" autoComplete="off" spellCheck={false} required value={baseUrl}
           placeholder={protocol==='messages'?'https://api.example.com':'https://api.example.com/v1'}
           onChange={e=>setBaseUrl(e.target.value)}/></label>
       </>}
-      {(!editing||editing.actions.includes('rename'))&&<label className="settings-field">{uiText('spaceName')}<input name="name" autoFocus value={name} onChange={e=>setName(e.target.value)} required={!!editing}/></label>}
-      {(!editing||editing?.actions.includes('rotate_key'))&&<label className="settings-field">{uiText('aPIKey')}<input name="api_key" type="password" autoComplete="new-password" required={!editing||addressChanged} value={key} onChange={e=>setKey(e.target.value)}/></label>}
-      <div className="settings-row-actions"><button type="button" className="settings-button settings-cancel" onClick={()=>{setEditing(undefined);setKey('')}}>{uiText('cancelEdit')}</button><button type="submit" className="settings-button settings-primary" disabled={busy}>{busy?uiText('saving'):uiText('save')}</button></div>
-      {actionError&&<p className="settings-error" role="alert">{actionError}</p>}
-    </form>}
+      {(!editing||editing?.actions.includes('rotate_key'))&&<label className="settings-field provider-key">{uiText('aPIKey')}<input name="api_key" type="password" placeholder={editing&&!addressChanged?"••••••••••••":undefined} autoComplete="new-password" required={!editing||addressChanged} value={key} onChange={e=>setKey(e.target.value)}/></label>}
+    </ProviderDialog>}
     {loading?<span role="status">{uiText('loading')}</span>:<div className="settings-list provider-account-list">{visibleItems.map(item=>{
       const title=item.name.replace(/^(codex|claude|opencode|agy) · /,'');
       const open=!addTarget||expanded===item.id;
@@ -70,7 +92,7 @@ export function ProvidersPage({api,hostId,onChanged,onDirty,usage,sources,provid
       {item.actions.includes('delete')&&<ConfirmAction key={hostId+item.id} name={item.name} label={uiText('remove')} busy={busy} confirm={async()=>{setBusy(true);try{await api('deleteProvider',{hostId,id:item.id});setItems(rows=>rows.filter(row=>row.id!==item.id));usage.reload();setRevision(v=>v+1);onChanged?.()}finally{setBusy(false)}}}/>}
     </div></>}</div>
     })}</div>}
-    {!loading&&!error&&visibleItems.length===0&&<p className="settings-empty">{uiText('noAPIConnections')}</p>}
+    {!loading&&!error&&editing===undefined&&visibleItems.length===0&&<p className="settings-empty">{uiText('noAPIConnections')}</p>}
     {visibleItems.length>0&&usage.error&&<p className="settings-error" role="alert">{uiText('usageUnavailable')}</p>}{error&&<p className="settings-error" role="alert">{error}<button type="button" className="settings-button" onClick={()=>setRevision(v=>v+1)}>{uiText('retry')}</button></p>}
   </section>;
 }

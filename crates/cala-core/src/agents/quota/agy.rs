@@ -2,16 +2,17 @@ use super::*;
 use std::process::Stdio;
 use tokio::process::Command;
 
-pub(crate) async fn agy_quota() -> Result<Value> {
+pub(crate) async fn agy_quota(env: &[(String, String)]) -> Result<Value> {
     let binary = crate::agents::AgentKind::Agy.binary();
     let mut usage = Command::new(&binary);
     usage
         .args(["usage", "--json"])
+        .envs(env.iter().cloned())
         .stdin(Stdio::null())
         .stderr(Stdio::null())
         .kill_on_drop(true);
     // Identity is optional. Older clients may only support the usage command.
-    let (output, email) = tokio::join!(usage.output(), login_email(&binary));
+    let (output, email) = tokio::join!(usage.output(), login_email(&binary, env));
     let output = output?;
     ensure!(output.status.success(), "Antigravity usage query failed");
     let body: Value = serde_json::from_slice(&output.stdout)?;
@@ -20,10 +21,11 @@ pub(crate) async fn agy_quota() -> Result<Value> {
     Ok(quota)
 }
 
-async fn login_email(binary: &str) -> Option<String> {
+async fn login_email(binary: &str, env: &[(String, String)]) -> Option<String> {
     let mut status = Command::new(binary);
     status
         .args(["login", "--status"])
+        .envs(env.iter().cloned())
         .stdin(Stdio::null())
         .stderr(Stdio::null())
         .kill_on_drop(true);

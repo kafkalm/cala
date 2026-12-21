@@ -1,11 +1,11 @@
 use super::*;
-pub(crate) async fn opencode_quota() -> Result<Value> {
+pub(crate) async fn opencode_quota(env: &[(String, String)]) -> Result<Value> {
     // The Go endpoint accepts only its own subscription credential. A generic
     // OpenCode install may be using a completely different provider.
     // Override support differs by version. The on-disk account cannot be
     // identified as the active account when an override is present.
     ensure!(
-        std::env::var_os("OPENCODE_AUTH_CONTENT").is_none(),
+        !env.is_empty() || std::env::var_os("OPENCODE_AUTH_CONTENT").is_none(),
         "Auth override present"
     );
     let version = tokio::process::Command::new(crate::agents::AgentKind::OpenCode.binary())
@@ -24,8 +24,11 @@ pub(crate) async fn opencode_quota() -> Result<Value> {
         // V2 imports auth.json once, then uses a selected account in SQLite.
         return Ok(report("unsupported", None, vec![]));
     }
-    let data = std::env::var_os("XDG_DATA_HOME")
-        .map(PathBuf::from)
+    let data = env
+        .iter()
+        .find(|(k, _)| k == "XDG_DATA_HOME")
+        .map(|(_, v)| PathBuf::from(v))
+        .or_else(|| std::env::var_os("XDG_DATA_HOME").map(PathBuf::from))
         .or_else(|| std::env::home_dir().map(|home| home.join(".local/share")))
         .context("No data directory")?;
     let credentials = tokio::fs::read_to_string(data.join("opencode/auth.json")).await?;

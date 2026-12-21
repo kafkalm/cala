@@ -159,7 +159,7 @@ fn fresh_host_seeds_once_and_reopens_with_its_identity_and_settings() -> anyhow:
     assert_eq!(
         conn.query_row("SELECT count(*) FROM model_connections", [], |r| r
             .get::<_, i64>(0))?,
-        crate::agents::AgentKind::ALL.len() as i64 + 2
+        (crate::agents::AgentKind::ALL.len() + crate::subscriptions::SOURCES.len()) as i64
     );
     assert_eq!(
         conn.query_row("SELECT count(*) FROM pragma_foreign_key_check", [], |r| r

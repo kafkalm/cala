@@ -50,6 +50,17 @@ test('Git version checks and updates target the selected execution device', asyn
   assert.equal(calls[1].method,'POST');
 });
 
+test('new subscription login stays on the selected device until explicit save',async()=>{
+ const {run,calls}=bridge();
+ const target={hostId:'mini',source:'pi'};
+ await run('loginSubscriptionAccount',{...target,id:'new'});
+ await run('subscriptionLoginStatus',{...target,id:'draft'});
+ await run('addSubscriptionAccount',{...target,name:'Work',login_id:'draft'});
+ assert.ok(calls[0].url.endsWith('/hosts/mini/subscriptions/pi/accounts/new/login'));
+ assert.ok(calls[1].url.endsWith('/hosts/mini/subscriptions/pi/accounts/draft/login'));
+ assert.ok(calls[2].url.endsWith('/hosts/mini/subscriptions/pi/accounts'));
+ assert.deepEqual(JSON.parse(calls[2].body),{name:'Work',login_id:'draft'});
+});
 test('renaming and cancelling subscription login target the selected device and source',async()=>{
  const {run,calls}=bridge();
  const account={hostId:'mini',source:'claude',id:'work'};

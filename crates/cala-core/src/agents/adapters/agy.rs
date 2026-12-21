@@ -14,7 +14,7 @@ pub(super) const ADAPTER: Adapter = Adapter {
     handoff_on_model_change: true,
     meter: Some(Meter::Turn),
     catalog: Catalog::Rpc(&["acp"]),
-    native_quota: Some((30, || Box::pin(quota::agy_quota()))),
+    native_quota: Some((30, |env| Box::pin(quota::agy_quota(env)))),
     guide: "https://antigravity.google/docs/cli-getting-started",
     install: "curl -fsSL https://antigravity.google/cli/install.sh | bash",
     update: |_| Some("agy update"),

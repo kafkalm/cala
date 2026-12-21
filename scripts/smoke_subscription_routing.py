@@ -70,10 +70,28 @@ with tempfile.TemporaryDirectory(prefix='cala-subscription-routing-') as tmp:
         all_ids={}
         for source,agent,model,folder,auth in [('chatgpt','codex','fixture-lead','codex-accounts','auth.json'),('claude','claude','fixture-claude','claude-accounts','fixture-auth')]:
             base='/v1/subscriptions/'+source
-            ids=[core.request(base+'/accounts',{'name':name})['id'] for name in ['First','Backup']]
+            def authorize():
+                login=core.request(base+'/accounts/new/login',{})['login_id']
+                for _ in range(50):
+                    status=core.request(base+'/accounts/'+login+'/login')
+                    if status['native']['ready']:break
+                    assert not status['failed'],status
+                    time.sleep(.05)
+                assert status['native']['ready'],status
+                assert all(a['id']!=login for a in core.request(base+'/accounts')['accounts'])
+                return login
+            cancelled=authorize()
+            core.request(base+'/accounts/'+cancelled+'/login',method='DELETE')
+            assert not (data/folder/cancelled).exists()
+            core.request(base+'/accounts',{'name':'Cancelled','login_id':cancelled},expected=404)
+            first=authorize()
+            assert core.request(base+'/accounts',{'name':'First','login_id':first})['id']==first
+            core.request(base+'/accounts',{'name':'Duplicate','login_id':first},expected=404)
+            ids=[first,core.request(base+'/accounts',{'name':'Backup'})['id']]
+            print('PASS:',source,'authorize before save, discard and prevent duplicate save')
             all_ids[source]=ids
             default='default' if source=='chatgpt' else 'claude-default'
-            for account in ids:
+            for account in ids[1:]:
                 core.request(base+'/accounts/'+account+'/login',{})
                 for _ in range(100):
                     if (data/folder/account/auth).exists():break
@@ -110,7 +128,7 @@ with tempfile.TemporaryDirectory(prefix='cala-subscription-routing-') as tmp:
             pinned=core.request('/v1/tasks',{'topic_id':topic['id'],'title':'Pin','prompt':'test','agent':agent,'provider_id':('account-' if source=='chatgpt' else 'claude-account-')+ids[1],'model':model})
             assert not pinned['session']['auto_switch']
             # All accounts are exhausted: persist a retry, restart Host, resume with the same source.
-            reset=int(time.time())+3
+            reset=int(time.time())+6
             for account in ids:
                 (data/folder/account/'fixture-limited').write_text('yes')
                 (data/folder/account/'fixture-reset').write_text(str(reset))

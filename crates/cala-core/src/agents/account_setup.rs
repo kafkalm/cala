@@ -6,7 +6,11 @@ use std::path::Path;
 use tokio::process::Command;
 
 impl AgentKind {
-    pub(crate) async fn open_account_setup(self, app: &App) -> Result<Option<&'static str>> {
+    pub(crate) async fn open_account_setup(
+        self,
+        app: &App,
+        env: &[(String, String)],
+    ) -> Result<Option<&'static str>> {
         let setup = self
             .adapter()
             .account_setup
@@ -23,13 +27,13 @@ impl AgentKind {
             None => &installation,
         };
         let path = Path::new(target["path"].as_str().context("Missing account tool")?);
-        open_terminal(path, setup.args).await?;
+        open_terminal(path, setup.args, env).await?;
         Ok(setup.interactive_command)
     }
 }
 
 #[cfg(target_os = "macos")]
-async fn open_terminal(path: &Path, args: &[&str]) -> Result<()> {
+async fn open_terminal(path: &Path, args: &[&str], env: &[(String, String)]) -> Result<()> {
     // Quote each argument in Terminal's shell, never interpolate it into AppleScript.
     let result = Command::new("/usr/bin/osascript")
         .args([
@@ -45,6 +49,8 @@ async fn open_terminal(path: &Path, args: &[&str]) -> Result<()> {
         end tell
     end run"#,
         ])
+        .arg("/usr/bin/env")
+        .args(env.iter().map(|(k, v)| format!("{k}={v}")))
         .arg(path)
         .args(args)
         .output()
@@ -58,7 +64,7 @@ async fn open_terminal(path: &Path, args: &[&str]) -> Result<()> {
 }
 
 #[cfg(all(unix, not(target_os = "macos")))]
-async fn open_terminal(path: &Path, args: &[&str]) -> Result<()> {
+async fn open_terminal(path: &Path, args: &[&str], env: &[(String, String)]) -> Result<()> {
     let terminal = ["x-terminal-emulator", "gnome-terminal", "konsole", "xterm"]
         .into_iter()
         .find(|name| install::locate(name).is_some())
@@ -69,6 +75,8 @@ async fn open_terminal(path: &Path, args: &[&str]) -> Result<()> {
         } else {
             "-e"
         })
+        .arg("/usr/bin/env")
+        .args(env.iter().map(|(k, v)| format!("{k}={v}")))
         .arg(path)
         .args(args)
         .spawn()?;
@@ -79,8 +87,12 @@ async fn open_terminal(path: &Path, args: &[&str]) -> Result<()> {
 }
 
 #[cfg(windows)]
-async fn open_terminal(path: &Path, args: &[&str]) -> Result<()> {
-    let mut child = Command::new(path).args(args).creation_flags(0x10).spawn()?;
+async fn open_terminal(path: &Path, args: &[&str], env: &[(String, String)]) -> Result<()> {
+    let mut child = Command::new(path)
+        .envs(env.iter().cloned())
+        .args(args)
+        .creation_flags(0x10)
+        .spawn()?;
     tokio::spawn(async move {
         let _ = child.wait().await;
     });

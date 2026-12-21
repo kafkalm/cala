@@ -272,7 +272,7 @@ pub fn router(app: Arc<App>) -> Router {
         )
         .route(
             "/v1/subscriptions/{source}/accounts/{id}/login",
-            post(subscriptions::login).delete(subscriptions::cancel_login),
+            get(subscriptions::login_status).post(subscriptions::login).delete(subscriptions::cancel_login),
         )
         .route(
             "/v1/subscriptions/{source}/policy",

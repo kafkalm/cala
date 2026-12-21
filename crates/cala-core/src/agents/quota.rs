@@ -14,7 +14,10 @@ mod claude;
 mod codex;
 mod opencode;
 pub(crate) use {
-    agy::agy_quota, claude::claude_quota, codex::codex_quota, opencode::opencode_quota,
+    agy::agy_quota,
+    claude::claude_quota,
+    codex::{codex_identity, codex_quota},
+    opencode::opencode_quota,
 };
 
 fn now_ms() -> i64 {
@@ -41,23 +44,30 @@ fn percentage(v: &Value) -> Option<f64> {
 }
 
 pub(crate) async fn subscription_quota(app: &App, provider_id: &str) -> Value {
-    let pinned = crate::subscriptions::pinned(provider_id);
-    let native = provider_id
-        .strip_prefix("native-")
-        .and_then(|id| super::AgentKind::parse(id).ok())
-        .and_then(|kind| kind.adapter().native_quota);
-    let (timeout_secs, read) = if let Some((source, account)) = pinned {
-        (8, (source.quota)(app, source, account))
-    } else if let Some((timeout, query)) = native {
-        (timeout, query())
-    } else {
+    let Some((source, account)) = crate::subscriptions::pinned(provider_id) else {
         return report("unsupported", None, vec![]);
     };
+    let timeout_secs = source
+        .native
+        .adapter()
+        .native_quota
+        .map_or(8, |(timeout, _)| timeout);
+    let read = (source.quota)(app, source, account);
     tokio::time::timeout(Duration::from_secs(timeout_secs), read)
         .await
         .ok()
         .and_then(Result::ok)
         .unwrap_or_else(|| report("unavailable", None, vec![]))
+}
+
+pub(crate) async fn profile_quota(
+    kind: super::AgentKind,
+    env: Vec<(String, String)>,
+) -> Result<Value> {
+    let Some((_, query)) = kind.adapter().native_quota else {
+        return Ok(report("unsupported", None, vec![]));
+    };
+    query(&env).await
 }
 
 #[cfg(test)]

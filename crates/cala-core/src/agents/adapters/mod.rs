@@ -49,7 +49,9 @@ pub(crate) enum Meter {
 pub(crate) type Latest = for<'a> fn(&'a Client, &'a Version) -> BoxFuture<'a, Result<Version>>;
 pub(crate) enum Catalog {
     Rpc(&'static [&'static str]),
-    Command(for<'a> fn(&'a str, &'a Path) -> BoxFuture<'a, Result<Vec<Value>>>),
+    Command(
+        for<'a> fn(&'a str, &'a Path, &'a [(String, String)]) -> BoxFuture<'a, Result<Vec<Value>>>,
+    ),
 }
 pub(crate) enum Distribution {
     Cli(Latest),
@@ -64,7 +66,7 @@ pub(crate) struct AccountSetup {
     pub component: Option<&'static str>,
     pub interactive_command: Option<&'static str>,
 }
-type QuotaReader = fn() -> BoxFuture<'static, Result<Value>>;
+type QuotaReader = fn(&[(String, String)]) -> BoxFuture<'_, Result<Value>>;
 
 pub(crate) struct Adapter {
     pub account_setup: Option<AccountSetup>,

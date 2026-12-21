@@ -670,7 +670,7 @@ Providers belong to the execution host. Settings manages them. For a picker, cal
 
 | kind | User setup | Further fields |
 | --- | --- | --- |
-| `subscription` | Use a CLI login. A built-in default is available for each Agent. Additional named profiles support Codex and Claude Code. | Responses include `builtin`. A managed profile exposes `login` in `actions`. |
+| `subscription` | Use a CLI login. A built-in default is available for each Agent. Additional named profiles are available for providers with a subscription account pool. | Responses include `builtin`. A managed profile exposes `login` in `actions`. |
 | `api` | Supply an API key. | `openai`, `anthropic` and `openrouter` use fixed endpoints. Use `custom` for a compatible gateway. |
 
 The kind identifies the access path. A default login can exist before sign-in, and a key can belong to a prepaid plan. Neither is proof of a billing entitlement.
@@ -679,7 +679,16 @@ The kind identifies the access path. A default login can exist before sign-in, a
 {"providers":[{"id":"native-codex","name":"Default login","kind":"subscription","builtin":true,"agents":["codex"],"actions":[]}]}
 ```
 
-Subscription settings use `/v1/subscriptions/{source}/accounts` for ChatGPT (`chatgpt`) and Claude (`claude`). When multiple accounts are signed in, only the first signed-in account in priority order has `preferred:true`. Match each `connection_id` to the provider usage row. The `name` in a POST is a local display alias. PATCH `/{id}` with `{"name":"Work"}` to rename a non-default profile and its model connection without changing its ID, priority or credentials. DELETE `/{id}` removes a named account and its model connection, stops any pending login and removes the managed credential file. Built-ins and accounts still in use return 409. CLI history is retained. POST `/{id}/login` launches the native CLI on that host. DELETE the same login endpoint to stop a pending attempt without signing out. The browser does not report tab closure to Core. Pending attempts expire after five minutes. Read `native.ready` to confirm authorization.
+Subscription settings use `/v1/subscriptions/{source}/accounts` for ChatGPT (`chatgpt`), Claude (`claude`), Antigravity (`agy`), Pi (`pi`), OpenCode (`opencode`) and DSH (`dsh`). When multiple accounts are signed in, only the first signed-in account in priority order has `preferred:true`. Match each `connection_id` to the provider usage row.
+
+The desktop settings and Setup dialogs use this sequence relative to the accounts endpoint.
+
+1. POST `/new/login` starts native authorization in an isolated profile on the executor and returns a temporary `login_id`. A terminal flow can return `interactive_command`.
+2. GET `/{login_id}/login` while the dialog is open. The client checks again on focus. Show `native.email` and `native.plan` when provided. Enable Save only when `native.ready` is true. A failed login permits retry.
+3. On Save, POST `{"name":"Work","login_id":"…"}` to the accounts endpoint. Core checks the source and login again, then creates the account with the chosen alias at the end of the priority list. Drafts are excluded from account lists, model discovery and routing. The older `{name}` request still creates an unsigned profile.
+4. On Cancel, DELETE `/{login_id}/login` to discard the temporary profile. Unsaved drafts expire after 15 minutes. A launched external terminal can remain open.
+
+For saved accounts, PATCH `/{id}` with `{"name":"Work"}` to rename a non-default profile and its model connection without changing its ID, priority or credentials. DELETE `/{id}` removes a named account and its model connection and removes managed credentials. The isolated Antigravity home is removed as a unit. Built-ins and accounts still in use return 409. POST `/{id}/login` launches the native CLI on that host. DELETE the same login endpoint to stop a managed pending attempt without signing out. The browser does not report tab closure to Core. Core-managed login processes time out after five minutes.
 
 For built-in providers that advertise native account setup, `POST /v1/providers/{id}/login` launches the adapter’s account tool in a terminal on the executor. `started` confirms launch only. If present, `interactive_command` tells the user what to type in that tool.
 
@@ -884,7 +893,9 @@ Schema v7 migrates `codex_accounts` to `subscription_accounts(id,name,priority,s
 | Operation | Route |
 |---|---|
 | Read CLI login status | `GET /v1/subscriptions/{source}/accounts` |
-| Add named account | `POST /v1/subscriptions/{source}/accounts` with `{name}` |
+| Start adding an account | `POST /v1/subscriptions/{source}/accounts/new/login` |
+| Check or discard a login draft | `GET` or `DELETE /v1/subscriptions/{source}/accounts/{login_id}/login` |
+| Save authorized account | `POST /v1/subscriptions/{source}/accounts` with `{name,login_id}` |
 | Official CLI login | `POST /v1/subscriptions/{source}/accounts/{id}/login` |
 | Reorder source accounts | `PUT /v1/subscriptions/{source}/accounts/order` with complete `{ids}` |
 | Read/write source policy | `GET/PUT /v1/subscriptions/{source}/policy` with `{auto_switch, api_fallbacks?: string[]}` |

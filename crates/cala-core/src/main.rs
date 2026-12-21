@@ -53,6 +53,7 @@ pub struct App {
     model_catalogs: api::ModelCatalogs,
     provider_usage: std::sync::Mutex<api::UsageCache>,
     agent_installs: std::sync::Mutex<std::collections::HashMap<String, serde_json::Value>>,
+    subscription_drafts: std::sync::Mutex<std::collections::HashMap<String, &'static str>>,
     subscription_logins: std::sync::Mutex<std::collections::HashMap<String, tokio::process::Child>>,
     token: String,
     timeout: u64,

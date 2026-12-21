@@ -10,6 +10,10 @@ from pathlib import Path
 sys.dont_write_bytecode = True
 from delegation import check_skill, cli, exercise, radar_decision
 
+if sys.argv[1:] == ['--version']:
+    print('codex-cli 0.0.0-test')
+    sys.exit(0)
+
 if sys.argv[1:] == ['-c', 'cli_auth_credentials_store="file"', 'login']:
     (Path(os.environ['CODEX_HOME'])/'auth.json').write_text('{}')
     sys.exit(0)

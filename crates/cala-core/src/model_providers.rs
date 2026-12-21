@@ -20,15 +20,22 @@ pub(crate) fn default_choice(
     topic: &str,
     agent: &str,
 ) -> Result<(String, Option<String>, Option<String>)> {
+    // Single-profile terminal agents can also use local models without a login.
+    let terminal = crate::subscriptions::SOURCES
+        .iter()
+        .any(|s| s.native.name() == agent && s.terminal());
     Ok(c.query_row("WITH choice AS (
         SELECT p.default_provider=?1 AND (p.default_connection_id IS NOT NULL OR p.default_model IS NOT NULL OR EXISTS(SELECT 1 FROM project_accounts a WHERE a.project_id=p.id AND a.account IS NOT NULL)) AS fixed,
                p.default_model, v.provider_id AS project_connection,d.provider_id,d.model,d.reasoning_effort
         FROM topics t JOIN projects p ON p.id=t.project_id JOIN project_provider v ON v.id=p.id
         LEFT JOIN agent_defaults d ON d.agent=?1 WHERE t.id=?2)
-        SELECT CASE WHEN fixed THEN project_connection ELSE COALESCE(provider_id,(SELECT pool FROM subscription_types WHERE agent=?1 LIMIT 1),'native-'||?1) END,
+        SELECT CASE WHEN fixed THEN project_connection ELSE COALESCE(
+                  CASE WHEN ?3 THEN NULLIF(provider_id,'native-'||?1) ELSE provider_id END,
+                  (SELECT pool FROM subscription_types st WHERE agent=?1 AND
+                  (NOT ?3 OR EXISTS(SELECT 1 FROM subscription_accounts a WHERE a.source=st.source AND a.id!=st.default_account)) LIMIT 1),'native-'||?1) END,
                CASE WHEN fixed THEN default_model ELSE model END,
                CASE WHEN fixed THEN NULL ELSE reasoning_effort END FROM choice",
-        [agent,topic],|r|Ok((r.get(0)?,r.get(1)?,r.get(2)?)))?)
+        rusqlite::params![agent,topic,terminal],|r|Ok((r.get(0)?,r.get(1)?,r.get(2)?)))?)
 }
 /// Keep a shared direct API connection or use the target Agent’s defaults.
 pub(crate) fn switch_choice(

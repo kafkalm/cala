@@ -77,6 +77,7 @@ pub async fn load() -> Result<(Arc<App>, std::fs::File)> {
         model_catalogs: Default::default(),
         provider_usage: Default::default(),
         agent_installs: Default::default(),
+        subscription_drafts: Default::default(),
         subscription_logins: Default::default(),
         session_idle_secs: std::env::var("CALA_SESSION_IDLE_SECS")
             .unwrap_or_else(|_| "600".into())

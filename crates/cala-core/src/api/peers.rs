@@ -203,6 +203,7 @@ pub(super) fn supported(method: &Method, path: &str) -> bool {
                 | ["git", "versions"]
                 | ["agents", _, "versions"]
                 | ["subscriptions", _, "accounts" | "policy"]
+                | ["subscriptions", _, "accounts", _, "login"]
                 | ["providers", "chatgpt", "policy"]
                 | [
                     "projects",

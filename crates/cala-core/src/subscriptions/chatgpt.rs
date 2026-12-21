@@ -35,23 +35,25 @@ pub(super) const PROVIDER: Source = Source {
         )
     },
     catalog_checks_login: true,
-    command: |_, id, login| {
-        let mut cmd = tokio::process::Command::new(AgentKind::Codex.binary());
-        if id != "default" {
-            cmd.args(["-c", "cli_auth_credentials_store=\"file\""]);
-        }
-        cmd.arg("login");
-        if !login {
-            cmd.arg("status");
-        }
-        cmd
-    },
     quota: |app, _, id| Box::pin(crate::agents::quota::codex_quota(app, id)),
-    status: |o| {
-        Ok(serde_json::json!({"ready":o.status.success()
+    login: Login::Child {
+        command: |_, id, login| {
+            let mut cmd = tokio::process::Command::new(AgentKind::Codex.binary());
+            if id != "default" {
+                cmd.args(["-c", "cli_auth_credentials_store=\"file\""]);
+            }
+            cmd.arg("login");
+            if !login {
+                cmd.arg("status");
+            }
+            cmd
+        },
+        status: |o| {
+            Ok(serde_json::json!({"ready":o.status.success()
             && String::from_utf8_lossy(&o.stderr)
                 .to_lowercase()
                 .contains("chatgpt")}))
+        },
     },
 };
 
