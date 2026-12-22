@@ -1,5 +1,5 @@
 import { Tooltip } from '@base-ui/react/tooltip';
-import PuffinOutline from '@assets/desktop/bot/puffin.inline.svg';
+import PuffinOutline from '@assets/shared/bot/puffin.inline.svg';
 import {
   Activity, ChevronLeft, ChevronRight, Clock, Folder, Layers, Maximize2, PanelRight, Search, Settings, X,
 } from 'lucide-react';

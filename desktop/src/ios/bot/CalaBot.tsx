@@ -1,6 +1,7 @@
 import { useEffect } from 'react';
 import { Drawer } from '@base-ui/react/drawer';
 import { ChevronLeft, Layers, Search, Settings, X } from 'lucide-react';
+import PuffinOutline from '@assets/shared/bot/puffin.inline.svg';
 import { uiText as t } from '../../i18n';
 import { Puffin } from '../../shared/bot/Puffin';
 import { BotConversation, useBot, type Bot } from '../../shared/bot/BotSheet';
@@ -21,7 +22,7 @@ export function BotTrigger({ open, change }: Display) {
         aria-expanded={open}
         onClick={() => change(!open)}
       >
-        <Puffin size={28} />
+        <PuffinOutline width={22} height={22} aria-hidden="true" />
       </button>
     </span>
   );

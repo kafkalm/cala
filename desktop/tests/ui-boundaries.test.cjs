@@ -24,6 +24,7 @@ test('desktop and iOS each build a single UI without importing pages through sha
       ...assetBuild,
     })).metafile;
     assert.ok(inputs[directory + 'App.tsx']);
+    assert.ok(inputs['../assets/shared/bot/puffin.inline.svg']);
     assert.ok(inputs['../assets/shared/bot/puffin.svg']);
     assert.ok(inputs['../assets/shared/agents/openai.inline.svg']);
     for (const [file, module] of Object.entries(inputs)) {
