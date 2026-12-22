@@ -33,18 +33,18 @@
   --action-fill:#7d88e6;
   --action-ink:#0e101f;
   --action-focus:#929def;
-  --text-main:#eaebef;
+  --text-main:#d6d6d8;
   --text-secondary:#afb0ba;
   --text-muted:#81828c;
   --text-danger:#f69b94;
-  --canvas:#16161e;
-  --board-bed:color-mix(in oklab,#16161e 45%,transparent);
-  --glass-panel:#2c2d37;
-  --pane:rgb(34 35 45 / 66%);
+  --canvas:#141416;
+  --board-bed:color-mix(in oklab,#141416 45%,transparent);
+  --glass-panel:#28282a;
+  --pane:rgb(32 32 34 / 66%);
   --edge:rgb(255 255 255 / 7%);
-  --seam:#3c3c46;
-  --card:#24242d;
-  --selected:rgb(203 204 219 / 10%);
+  --seam:#3c3c40;
+  --card:#252527;
+  --selected:rgb(212 212 218 / 10%);
   --status-cyan:#9fabf7;
   --status-green:#84d2a5;
   --status-amber:#f4b768;
@@ -64,8 +64,8 @@
   --button-ink:#135F69;
 }
 .space-workspace.desktop-app[data-theme=dark] {
-  --button-fill:#22242E;
-  --button-ink:#C2CAF8;
+  --button-fill:#252529;
+  --button-ink:#b7c0e0;
 }
 .workspace-layout {
   isolation:isolate;

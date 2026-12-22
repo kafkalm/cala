@@ -11,6 +11,7 @@
 .desktop-app .session-page[data-expanded=false] {border-start-start-radius:16px}
 .session-toolbar {grid-column:1/-1;min-width:0;margin-inline:-8px;display:flex;align-items:center;gap:8px}
 .session-context {min-width:0;flex:1;font-size:var(--type-control);color:var(--text-secondary);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.desktop-app[data-theme=dark] :is(.session-topic-title,.chat-markdown :is(h1,h2,h3,h4,h5,h6,strong)) {color:#eeeef0}
 .session-topic-title {font-size:1.125rem;font-weight:600;line-height:1.5rem;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .session-page[data-expanded=true] .session-topic-title:has(.race-entry-label) {justify-content:center}
 .desktop-app .session-page[data-expanded=true] .session-header {
