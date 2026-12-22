@@ -8,7 +8,7 @@ import { pollWhileVisible } from '../spaces/workspacePolling';
 import type { TopicGit } from '../spaces/boardModel';
 import { uiText } from '../../i18n';
 import { workspaceError } from '../../api/workspace';
-import { capturePosition, restorePosition, type ReadingPosition } from '../../ui/readingPosition';
+import { capturePosition, observeLaterMessages, restorePosition, type ReadingPosition } from '../../ui/readingPosition';
 import {
   sessionHistory,
   offlineScope,
@@ -401,6 +401,8 @@ export function useSession(
   const detail = useRef<(id: number) => Promise<void>>(async () => {});
   const [hasLater, setHasLater] = useState(false);
   const later = useRef<() => Promise<void>>(async () => {});
+  const laterSentinel = useRef<HTMLDivElement>(null);
+  const [laterError, setLaterError] = useState('');
   const earlier = useRef<() => Promise<void>>(async () => {});
 
   const loadEarlier = useCallback(() => {
@@ -556,6 +558,8 @@ export function useSession(
       () => stick.current,
     );
     detail.current = history.detail;
+    setHasLater(false);
+    setLaterError('');
     later.current = history.later;
     earlier.current = history.earlier;
     setVerified(!interaction.validateReply);
@@ -625,6 +629,11 @@ export function useSession(
       window.removeEventListener('online', poll);
     };
   }, [task?.id, hostId, visible, snapshotOnly]);
+  useEffect(() => {
+    const node = laterSentinel.current;
+    if (!node || !visible || snapshotOnly || laterError) return;
+    return observeLaterMessages(scroller.current!, node, later.current, error => setLaterError(workspaceError(error)));
+  }, [hasLater, visible, snapshotOnly, laterError]);
   // A batch can reveal several lines after the network update. Respect manual scrollback.
   useLayoutEffect(() => {
     const node = scroller.current;
@@ -988,15 +997,15 @@ export function useSession(
               open={openFromChat}
             />
             {!hasLater && verified && raceAction}
-            {hasLater && (
-              <button
-                type="button"
-                className="session-history-sentinel"
-                onClick={() => void later.current().catch((e) => setError(workspaceError(e)))}
-              >
-                {uiText('newerMessages')}
+            {hasLater && visible && !snapshotOnly && (laterError ? (
+              <button type="button" onClick={() => setLaterError('')}>
+                {laterError} · {uiText('retry')}
               </button>
-            )}
+            ) : (
+              <div ref={laterSentinel} role="status" aria-label={uiText('loading')} style={{ alignSelf: 'center' }}>
+                <LoaderCircle className="spin" size={16} />
+              </div>
+            ))}
             {snapshotOnly && (
               <p role="status" className="session-error">
                 {uiText('connectSessionHost')}
