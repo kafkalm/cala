@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
-import {fileLink,workspacePath,fullPath} from '../src/shared/session/fileLinks.ts';
+import {marked,Renderer} from 'marked';
+import {fileLink,workspacePath,fullPath,renderFileLinks} from '../src/shared/session/fileLinks.ts';
 import {frontmatter} from '../src/shared/session/frontmatter.ts';
 
 test('line targets and file names are separate, even for escaped # or Unicode',()=>{
@@ -29,4 +30,21 @@ test('only a valid YAML header is removed from the Markdown preview',()=>{
   assert.deepEqual(frontmatter(text),{fields:[{key:'name',value:'Skill: A'},{key:'description',value:'one two'}],body:'# Heading\r\n'});
   for(const raw of ['---\nheading\n---\n','---\nname: [broken\n---\n','---\nname: test','text\n---\nname: value\n---'])
     assert.equal(frontmatter(raw),undefined);
+});
+
+test('agent image links use the image renderer once and keep download links',()=>{
+  function render(text:string,reply=true){
+    const renderer=new Renderer();
+    renderFileLinks(renderer,reply);
+    return marked.parse(text,{renderer,async:false});
+  }
+  const link='[design.jpg](file:///tmp/design.jpg)';
+  const html=render('- **Desktop** '+link+'\n- **iOS** [mobile](/tmp/mobile.PNG)');
+  assert.equal(html.match(/<img /g)?.length,2);
+  assert.doesNotMatch(html,/<a /);
+  assert.match(render(link,false),/<a href="\/tmp\/design.jpg"/);
+  const pair=render('![preview](/tmp/design.jpg)\n\n'+link);
+  assert.equal(pair.match(/<img /g)?.length,1);
+  assert.match(pair,/<a /);
+  assert.doesNotMatch(render('[web](https://example.com/a.jpg) [doc](guide.md) `'+link+'`'),/<img /);
 });

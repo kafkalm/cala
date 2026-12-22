@@ -7,7 +7,7 @@ import {highlightCode} from './codeHighlight';
 import {copyCode,RichCodeBlock} from './RichCodeBlock';
 import {copyText} from './SessionFiles';
 import React,{useEffect,useLayoutEffect,useMemo,useRef,useState} from 'react';
-import {fileLink,localHref} from './fileLinks';
+import {fileLink,isPicture,renderFileLinks} from './fileLinks';
 import {messageBlocks} from './messageBlocks';
 import {Visualization} from './Visualization';
 import {frontmatter} from './frontmatter';
@@ -25,14 +25,13 @@ function MarkdownProse({text,...props}:ContentProps&{text:string}){
   const container=useRef<HTMLDivElement>(null);
   const html=useMemo(()=>{
     const renderer=new Renderer();
-    const link=renderer.link.bind(renderer);
-    renderer.link=token=>link({...token,href:localHref(token.href).replace(/^[a-z]:\//i,'/$&')});
     const table=renderer.table.bind(renderer);
     renderer.table=token=>`<div class="message-table" tabindex="0">${table(token)}</div>`;
     renderer.code=({text,lang})=>`<div class="message-code"><div class="message-code-bar"><span title="${escape(lang||'')}">${escape(lang||'')}</span><button type="button" data-copy-code="" data-success="${escape(uiText('copied'))}" data-failure="${escape(uiText('copyFailed'))}" aria-live="polite"><span>${uiText('copy')}</span></button></div><pre tabindex="0"><code>${highlightCode(text,(lang||'').split(/\s/)[0].toLowerCase())}</code></pre></div>`;
     renderer.image=({href,text})=>`<button type="button" class="markdown-image" data-image="${escape(href)}" aria-label="${escape(text||uiText('image'))}"><img alt="${escape(text)}" ${/^(https?:|data:image\/|blob:)/.test(href)?`src="${escape(href)}"`:`data-file="${escape(fileLink(href,props.documentPath)?.path||href)}"`}/></button>`;
+    renderFileLinks(renderer,props.imageEvent!=null);
     return DOMPurify.sanitize(marked.parse(text,{async:false,renderer}) as string);
-  },[text,props.documentPath,currentLocale()]);
+  },[text,props.documentPath,props.imageEvent,currentLocale()]);
   const [anchor,setAnchor]=useState<HTMLAnchorElement|null>(null);
   useEffect(()=>setAnchor(null),[html]);
   useEffect(()=>{
@@ -223,7 +222,6 @@ function TurnExecution({execution,children,...props}:ContentProps&{execution:Non
   </Collapsible.Root>;
 }
 
-const isPicture=(name:string)=>/\.(png|jpe?g|gif|webp)$/i.test(name);
 // Limit incremental rendering to the live reply. History and non-append corrections appear immediately.
 const graphemes=new Intl.Segmenter(undefined,{granularity:'grapheme'});
 function useReplyText(text:string,live:boolean){

@@ -1,8 +1,32 @@
+import type {Renderer} from 'marked';
+
 export type RootInfo = {name:string;git?:boolean;path:string;project_path?:string;separator:string};
 
 // Map a local file URL before Markdown sanitization. Remote schemes stay URLs.
 export function localHref(href:string) {
   return href.replace(/^file:\/\/(?:localhost)?(?=\/)/i,'').replace(/^\/(?=[a-z]:\/)/i,'');
+}
+
+export const isPicture=(name:string)=>/\.(png|jpe?g|gif|webp)$/i.test(name);
+
+export function renderFileLinks(renderer:Renderer,previewImages:boolean) {
+  const link=renderer.link.bind(renderer);
+  const image=renderer.image.bind(renderer);
+  const shown=new Set<string>();
+  renderer.image=token=>{
+    shown.add(localHref(token.href));
+    return image(token);
+  };
+  renderer.link=token=>{
+    const href=localHref(token.href);
+    // Agents sometimes include a download link after the same embedded image.
+    if(previewImages && !shown.has(href) && !token.tokens.some(t=>t.type==='image')) {
+      const file=fileLink(href);
+      if(file && isPicture(file.name) && !file.location)
+        return renderer.image({...token,type:'image',title:token.title??null});
+    }
+    return link({...token,href:href.replace(/^[a-z]:\//i,'/$&')});
+  };
 }
 
 export function fileLink(raw:string, documentPath='') {

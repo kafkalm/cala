@@ -127,6 +127,7 @@
 }
 .chat-message .message-code pre {font-size:max(12px,.92em);line-height:1.55}
 .markdown-image {display:block;max-width:100%;cursor:zoom-in}.markdown-image img {border-radius:8px}
+.chat-message .markdown-image img {display:block;max-height:440px}
 .session-change {font-size:var(--type-control);color:var(--text-secondary);text-align:center;overflow-wrap:anywhere}
 .activity-group {margin:0;min-width:0;font-size:var(--type-body)}
 .activity-group>summary>small {white-space:nowrap;color:var(--text-secondary);font-size:var(--type-meta)}
