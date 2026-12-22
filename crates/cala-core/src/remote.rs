@@ -86,7 +86,16 @@ impl Remote {
             .map(|url| url.origin().ascii_serialization());
         let identity = OnceLock::new();
         let relay = match (get("CALA_RELAY_URL"), get("CALA_RELAY_HOST_KEY")) {
-            (None, None) => None,
+            (None, None) => match file.get("CALA_CLOUD_HOST") {
+                Some(data) => {
+                    let binding =
+                        serde_json::from_str(data).context("Invalid Cala Cloud binding")?;
+                    let tls = relay::Identity::load(dir)?;
+                    identity.set(tls.clone()).ok();
+                    Some(relay::Host::hosted(tls, Arc::new(binding))?)
+                }
+                None => None,
+            },
             (Some(url), Some(key)) => {
                 let origin = peers::origin(&url, false).context("Invalid CALA_RELAY_URL")?;
                 let tls = relay::Identity::load(dir)?;
@@ -120,7 +129,7 @@ impl Remote {
         self.relay.lock().unwrap().host.clone()
     }
 
-    pub fn set_relay(&self, next: Option<(Arc<relay::Host>, relay::Socket)>) {
+    pub fn set_relay(&self, next: Option<(Arc<relay::Host>, relay::Control)>) {
         let mut relay = self.relay.lock().unwrap();
         if let Some(task) = relay.task.take() {
             task.abort();

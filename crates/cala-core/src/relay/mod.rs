@@ -1,5 +1,6 @@
 //! One encrypted HTTP byte stream, carried either directly over WebSocket or
 //! through the broker. API handlers see the ordinary authenticated Core request.
+pub(crate) mod cloud;
 use crate::peers::stream::copy_frames;
 use anyhow::{ensure, Result};
 use futures_util::{SinkExt, StreamExt};
@@ -57,9 +58,19 @@ impl Offer {
 
 pub(crate) struct Host {
     pub offer: Offer,
-    pub key: String,
+    auth: Auth,
     identity: Arc<Identity>,
     connected: AtomicBool,
+}
+
+enum Auth {
+    Static(String),
+    Cloud(Arc<cloud::Binding>),
+}
+
+pub(crate) struct Control {
+    pub socket: Socket,
+    pub lease: Option<cloud::Lease>,
 }
 
 // Already-paired devices still use this identity on LAN after the relay is removed.
@@ -149,15 +160,35 @@ impl Identity {
 impl Host {
     pub fn new(identity: Arc<Identity>, origin: Url, key: String) -> Result<Arc<Self>> {
         ensure!(key.len() >= 32, "Invalid Relay registration key");
+        let route = format!("{:x}", Sha256::digest(&key));
+        Self::create(identity, origin, route, Auth::Static(key))
+    }
+
+    pub fn hosted(identity: Arc<Identity>, binding: Arc<cloud::Binding>) -> Result<Arc<Self>> {
+        cloud::origin(binding.url.as_str())?;
+        Self::create(
+            identity,
+            binding.relay_url.clone(),
+            binding.route.clone(),
+            Auth::Cloud(binding),
+        )
+    }
+
+    fn create(
+        identity: Arc<Identity>,
+        origin: Url,
+        route: String,
+        auth: Auth,
+    ) -> Result<Arc<Self>> {
         let offer = Offer {
             origin,
-            route: format!("{:x}", Sha256::digest(&key)),
+            route,
             certificate: identity.certificate.clone(),
         };
         offer.validate()?;
         Ok(Arc::new(Self {
             offer,
-            key,
+            auth,
             identity,
             connected: AtomicBool::new(false),
         }))
@@ -167,59 +198,103 @@ impl Host {
         self.connected.load(Ordering::Relaxed)
     }
 
-    pub async fn control(&self) -> Result<Socket> {
-        open(&self.offer.origin, "/control", Some(&self.key)).await
+    pub fn binding(&self) -> Option<&cloud::Binding> {
+        match &self.auth {
+            Auth::Static(_) => None,
+            Auth::Cloud(b) => Some(b),
+        }
     }
 
-    pub fn start(self: Arc<Self>, addr: SocketAddr, socket: Option<Socket>) -> JoinHandle<()> {
+    pub fn key(&self) -> Option<&str> {
+        match &self.auth {
+            Auth::Static(key) => Some(key),
+            Auth::Cloud(_) => None,
+        }
+    }
+
+    pub async fn control(&self) -> Result<Control> {
+        let lease = match self.binding() {
+            Some(b) => Some(b.lease().await?),
+            None => None,
+        };
+        let key = lease
+            .as_ref()
+            .map(|l| l.token.as_str())
+            .or_else(|| self.key());
+        let socket = open(&self.offer.origin, "/control", key).await?;
+        Ok(Control { socket, lease })
+    }
+
+    pub fn start(self: Arc<Self>, addr: SocketAddr, socket: Option<Control>) -> JoinHandle<()> {
         self.connected.store(socket.is_some(), Ordering::Relaxed);
         tokio::spawn(self.run(addr, socket))
     }
 
-    async fn run(self: Arc<Self>, addr: SocketAddr, mut initial: Option<Socket>) {
+    async fn run(self: Arc<Self>, addr: SocketAddr, mut initial: Option<Control>) {
         let mut delay = 1;
         loop {
             let connection = match initial.take() {
                 Some(socket) => Ok(socket),
                 None => self.control().await,
             };
-            if let Ok(mut ws) = connection {
+            if let Ok(control) = connection {
                 self.connected.store(true, Ordering::Relaxed);
                 delay = 1;
-                while let Ok(Some(Ok(msg))) =
-                    tokio::time::timeout(Duration::from_secs(65), ws.next()).await
-                {
-                    match msg {
-                        Message::Text(id) if uuid::Uuid::parse_str(&id).is_ok() => {
-                            let host = self.clone();
-                            tokio::spawn(async move {
-                                if let Ok(ws) = open(
-                                    &host.offer.origin,
-                                    &format!("/attach/{id}"),
-                                    Some(&host.key),
-                                )
-                                .await
-                                {
-                                    let (encrypted, pipe) = tokio::io::duplex(65536);
-                                    tokio::select! {
-                                        _ = copy_frames(ws, pipe) => {}
-                                        _ = host.identity.serve(addr, encrypted) => {}
-                                    }
-                                }
-                            });
-                        }
-                        Message::Ping(_) => {
-                            if ws.flush().await.is_err() {
-                                break;
-                            }
-                        }
-                        _ => break,
-                    }
-                }
+                let _ = self.serve(addr, control).await;
             }
             self.connected.store(false, Ordering::Relaxed);
             tokio::time::sleep(Duration::from_secs(delay)).await;
             delay = (delay * 2).min(30);
+        }
+    }
+
+    async fn serve(self: &Arc<Self>, addr: SocketAddr, control: Control) -> Result<()> {
+        let Control {
+            mut socket,
+            mut lease,
+        } = control;
+        loop {
+            let expiry = lease.as_ref().map(|l| l.expires_at);
+            let renew = async {
+                if let (Some(b), Some(exp)) = (self.binding(), expiry) {
+                    return b.renew(exp).await;
+                }
+                std::future::pending().await
+            };
+            tokio::pin!(renew);
+            let next = loop {
+                let frame = tokio::select! {
+                    result = &mut renew => break result?,
+                    msg = tokio::time::timeout(Duration::from_secs(65), socket.next()) => msg?.transpose()?,
+                };
+                match frame {
+                    Some(Message::Text(id)) if uuid::Uuid::parse_str(&id).is_ok() => {
+                        let host = self.clone();
+                        let key = lease
+                            .as_ref()
+                            .map(|l| l.token.clone())
+                            .or_else(|| self.key().map(String::from));
+                        tokio::spawn(async move {
+                            if let Ok(ws) =
+                                open(&host.offer.origin, &format!("/attach/{id}"), key.as_deref())
+                                    .await
+                            {
+                                let (encrypted, pipe) = tokio::io::duplex(65536);
+                                tokio::select! {
+                                    _ = copy_frames(ws,pipe) => {}
+                                    _ = host.identity.serve(addr,encrypted) => {}
+                                }
+                            }
+                        });
+                    }
+                    Some(Message::Ping(_)) => socket.flush().await?,
+                    _ => return Ok(()),
+                }
+            };
+            socket
+                .send(Message::Text(next.token.clone().into()))
+                .await?;
+            lease = Some(next);
         }
     }
 }

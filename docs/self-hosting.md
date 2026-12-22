@@ -5,7 +5,7 @@
 | 自己管理 8 位短码 | [cala-pair](../crates/cala-pair/src/main.rs) | `127.0.0.1:8799` |
 | 让外网设备连接没有公网地址的电脑 | [cala-relay](../crates/cala-relay/src/main.rs) | `127.0.0.1:4320` |
 
-两个服务都能单独编译和运行，无需 Cala Account、Node.js 或数据库。可以只替换其中之一。
+两个服务都能单独编译和运行，无需 Cala Account、Node.js 或数据库。可以只替换其中之一。托管线路使用可选的[短期租约协议](cloud-relay.md)。
 
 ```text
 首次配对    主机 Core ── 登记邀请 → Pair ← 查询短码 ── 访问端

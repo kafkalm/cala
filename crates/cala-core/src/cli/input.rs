@@ -27,6 +27,18 @@ fn data(raw: &str) -> Result<Value> {
     serde_json::from_str(&input(raw)?).context("Expected JSON or - for stdin")
 }
 
+pub fn secret(prompt: &str) -> Result<String> {
+    let key = if io::stdin().is_terminal() {
+        rpassword::prompt_password(prompt)?
+    } else {
+        let mut line = String::new();
+        io::stdin().read_line(&mut line)?;
+        line
+    };
+    ensure!(!key.trim().is_empty(), "Enter a key");
+    Ok(key.trim().to_owned())
+}
+
 fn provider(args: &ArgMatches) -> Result<Value> {
     let source = args.get_one::<String>("SOURCE").unwrap().as_str();
     let name = args.get_one::<String>("NAME");
@@ -38,15 +50,8 @@ fn provider(args: &ArgMatches) -> Result<Value> {
         );
         return data(source);
     }
-    let key = if io::stdin().is_terminal() {
-        rpassword::prompt_password("API key: ")?
-    } else {
-        let mut line = String::new();
-        io::stdin().read_line(&mut line)?;
-        line
-    };
-    ensure!(!key.trim().is_empty(), "Enter an API key");
-    Ok(json!({"kind":"api","source":source,"api_key":key.trim(),"name":name,"project_id":project}))
+    let key = secret("API key: ")?;
+    Ok(json!({"kind":"api","source":source,"api_key":key,"name":name,"project_id":project}))
 }
 
 pub fn context(scope: &Value) -> Value {
@@ -131,6 +136,7 @@ pub fn prepare(name: &str, args: &ArgMatches, ctx: &Value) -> Result<Request> {
     };
     let mut body = None;
     match name {
+        "cloud connect" => body = Some(json!({"url":required("URL")})),
         "peer ssh" => body = Some(json!({"target":required("TARGET")})),
         "connector connect" | "connector status" => {
             let service = required("service");

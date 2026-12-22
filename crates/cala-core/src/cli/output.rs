@@ -6,6 +6,18 @@ pub fn show(command: &str, data: &Value, machine: bool, host: Option<&str>, path
         return;
     }
     match command {
+        "cloud connect" | "cloud status" | "cloud disconnect" => {
+            if data["enabled"] == true {
+                let state = if data["connected"] == true {
+                    "connected"
+                } else {
+                    "offline"
+                };
+                println!("Cala Cloud {state}  {}", text(data, "relay_url"));
+            } else {
+                println!("Cala Cloud is off");
+            }
+        }
         "bot file" => println!("{}", text(data, "text")),
         "bot schedules" => {
             for row in rows(data, "items") {

@@ -127,7 +127,17 @@ async fn run(
         }
         return Ok(());
     }
-    let input::Request { method, path, body } = input::prepare(name, args, &ctx)?;
+    let input::Request {
+        method,
+        path,
+        mut body,
+    } = input::prepare(name, args, &ctx)?;
+    if name.starts_with("cloud ") {
+        ensure!(host.is_none(), "Manage Cloud on the local computer");
+    }
+    if name == "cloud connect" {
+        body.as_mut().unwrap()["account_key"] = input::secret("Cala account key: ")?.into();
+    }
     let path = host_path(host, &path)?;
     let mut key = matches.get_one::<uuid::Uuid>("key").copied();
     let mut client = CoreClient::from_env()?;

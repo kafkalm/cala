@@ -8,6 +8,12 @@ pub(super) fn routes(app: Arc<App>) -> Router<Arc<App>> {
     Router::new()
         .route("/v1/pairing/invites", post(invite))
         .route("/v1/pairing/endpoints", axum::routing::put(configure))
+        .route(
+            "/v1/pairing/cloud",
+            get(remote_routes::cloud_status)
+                .post(remote_routes::connect_cloud)
+                .delete(remote_routes::disconnect_cloud),
+        )
         .route("/v1/pairing/routes", get(remote_routes::list))
         .route(
             "/v1/pairing/routes/{kind}",

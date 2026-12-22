@@ -1,6 +1,6 @@
 # Cala Relay 与 Cala Account 怎么拆
 
-评审提案 · 2026-12-22 · [Pair 和 Relay 的独立构建与自建说明](../self-hosting.md)。下文的账号、托管凭证和线上发布流程均为建议。
+评审提案 · 2026-12-22 · [Pair 和 Relay 的独立构建与自建说明](../self-hosting.md)。已实现的主机开通和验签规则见[托管 Relay 协议](../cloud-relay.md)。跨设备发现和线上发布流程仍为建议。
 
 **先用两个仓库。公开仓库产出唯一的 Relay 镜像，私有仓库部署它，另行运行 Cala Account。** 用户自建时可以跳过整个私有仓库。官方可以单独发布和回滚 Relay，无需发布桌面端或 iOS。
 

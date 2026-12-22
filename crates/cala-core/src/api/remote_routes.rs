@@ -50,7 +50,7 @@ pub(super) async fn list(State(app): State<Arc<App>>) -> ApiResult {
         "https": https.map(|url| json!({"url":url, "managed": Kind::Https.managed()})),
         "relay": relay.map(|host| json!({
             "url":host.offer.origin.origin().ascii_serialization(),
-            "managed":Kind::Relay.managed(),
+            "managed":Kind::Relay.managed() || host.binding().is_some(),
             "connected":host.connected(),
         }))
     })))
@@ -77,7 +77,7 @@ fn invalid_key() -> ApiError {
 fn invalid_address() -> ApiError {
     ApiError(StatusCode::BAD_REQUEST, "Invalid route address".into())
 }
-fn cannot_save(_: anyhow::Error) -> ApiError {
+fn cannot_save(_: impl Into<anyhow::Error>) -> ApiError {
     ApiError(
         StatusCode::INTERNAL_SERVER_ERROR,
         "Cannot save route".into(),
@@ -155,6 +155,12 @@ async fn set_https(app: &App, input: Option<Settings>) -> Result<bool, ApiError>
 
 async fn set_relay(app: &App, input: Option<Settings>) -> Result<bool, ApiError> {
     let previous = app.remote.relay();
+    if previous.as_ref().is_some_and(|h| h.binding().is_some()) {
+        return Err(ApiError(
+            StatusCode::CONFLICT,
+            "Disconnect Cala Cloud first".into(),
+        ));
+    }
     let Some(settings) = input else {
         if previous.is_none() {
             return Ok(false);
@@ -175,12 +181,12 @@ async fn set_relay(app: &App, input: Option<Settings>) -> Result<bool, ApiError>
     let same = previous.filter(|host| host.offer.origin == origin);
     let key = settings
         .key
-        .or_else(|| same.as_ref().map(|host| host.key.clone()))
+        .or_else(|| same.as_ref()?.key().map(String::from))
         .ok_or_else(invalid_key)?;
     if key.len() < 32 || key.contains(['\n', '\r']) {
         return Err(invalid_key());
     }
-    let changed = same.as_ref().is_none_or(|host| host.key != key);
+    let changed = same.as_ref().is_none_or(|host| host.key() != Some(&key));
     if !changed && same.is_some_and(|host| host.connected()) {
         return Ok(false);
     }
@@ -208,12 +214,122 @@ async fn set_relay(app: &App, input: Option<Settings>) -> Result<bool, ApiError>
             &app.data,
             &[
                 ("CALA_RELAY_URL", Some(&url)),
-                ("CALA_RELAY_HOST_KEY", Some(&host.key)),
+                ("CALA_RELAY_HOST_KEY", host.key()),
             ],
         )
         .map_err(cannot_save)?;
     }
     app.remote.identity.get_or_init(|| identity);
-    app.remote.set_relay(Some((host, socket)));
+    app.remote.set_relay(Some((
+        host,
+        relay::Control {
+            socket,
+            lease: None,
+        },
+    )));
     Ok(changed)
+}
+
+#[derive(Deserialize)]
+pub(super) struct Enrollment {
+    url: String,
+    account_key: String,
+}
+
+pub(super) async fn cloud_status(State(app): State<Arc<App>>) -> ApiResult {
+    if let Some(host) = app.remote.relay() {
+        if let Some(binding) = host.binding() {
+            return Ok(Json(json!({
+                "enabled": true,
+                "connected": host.connected(),
+                "url": binding.url.origin().ascii_serialization(),
+                "relay_url": binding.relay_url.origin().ascii_serialization(),
+                "route": binding.route,
+            })));
+        }
+    }
+    Ok(Json(json!({"enabled":false})))
+}
+
+pub(super) async fn connect_cloud(
+    State(app): State<Arc<App>>,
+    Json(input): Json<Enrollment>,
+) -> ApiResult {
+    let url = relay::cloud::origin(&input.url).map_err(|_| invalid_address())?;
+    let _lock = pair_code::GENERATE.lock().await;
+    if Kind::Relay.managed() || app.remote.relay().is_some() {
+        return Err(ApiError(
+            StatusCode::CONFLICT,
+            "A Relay route is already configured".into(),
+        ));
+    }
+    let binding = relay::cloud::Binding::enroll(url, &input.account_key, &pair_code::device_name())
+        .await
+        .map_err(|error| {
+            match error
+                .downcast_ref::<reqwest::Error>()
+                .and_then(|e| e.status())
+            {
+                Some(StatusCode::UNAUTHORIZED) => {
+                    ApiError(StatusCode::UNAUTHORIZED, "Invalid Cala account key".into())
+                }
+                Some(StatusCode::FORBIDDEN) => {
+                    ApiError(StatusCode::FORBIDDEN, "Cala account expired".into())
+                }
+                Some(StatusCode::CONFLICT) => {
+                    ApiError(StatusCode::CONFLICT, "No free host slots".into())
+                }
+                Some(StatusCode::SERVICE_UNAVAILABLE) => ApiError(
+                    StatusCode::SERVICE_UNAVAILABLE,
+                    "No Relay capacity available".into(),
+                ),
+                _ => ApiError(
+                    StatusCode::BAD_GATEWAY,
+                    "Cannot register host with Cala Cloud".into(),
+                ),
+            }
+        })?;
+    let binding = Arc::new(binding);
+    let setup = async {
+        let identity = match app.remote.identity.get() {
+            Some(identity) => identity.clone(),
+            None => relay::Identity::load(&app.data).map_err(cannot_save)?,
+        };
+        let host = relay::Host::hosted(identity.clone(), binding.clone())
+            .map_err(|_| invalid_address())?;
+        let socket = timeout(PROBE_TIMEOUT, host.control())
+            .await
+            .map_err(|_| unreachable())?
+            .map_err(|_| unreachable())?;
+        let data = serde_json::to_string(binding.as_ref()).map_err(cannot_save)?;
+        remote::write(&app.data, &[("CALA_CLOUD_HOST", Some(&data))]).map_err(cannot_save)?;
+        app.remote.identity.get_or_init(|| identity);
+        app.remote.set_relay(Some((host, socket)));
+        Ok::<_, ApiError>(())
+    }
+    .await;
+    if let Err(error) = setup {
+        let _ = binding.release().await;
+        return Err(error);
+    }
+    pair_code::invalidate(&app).await?;
+    cloud_status(State(app)).await
+}
+
+pub(super) async fn disconnect_cloud(State(app): State<Arc<App>>) -> ApiResult {
+    let _lock = pair_code::GENERATE.lock().await;
+    if let Some(host) = app.remote.relay() {
+        if let Some(binding) = host.binding() {
+            binding.release().await.map_err(|_| {
+                ApiError(
+                    StatusCode::BAD_GATEWAY,
+                    "Cannot release Cala Cloud host".into(),
+                )
+            })?;
+            remote::write(&app.data, &[("CALA_CLOUD_HOST", None)]).map_err(cannot_save)?;
+            app.remote.set_relay(None);
+            pair_code::invalidate(&app).await?;
+        }
+    }
+    cloud_status(State(app)).await
 }

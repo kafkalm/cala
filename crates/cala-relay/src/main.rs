@@ -1,6 +1,8 @@
 //! The HTTPS ingress terminates WSS. The two endpoints terminate the inner TLS
 //! connection. The broker only forwards binary frames between the data sockets.
-use anyhow::{ensure, Result};
+mod admission;
+use admission::{Admission, Grant};
+use anyhow::Result;
 use axum::{
     extract::{
         ws::{Message, WebSocket, WebSocketUpgrade},
@@ -11,35 +13,59 @@ use axum::{
     routing::get,
     Router,
 };
-use sha2::{Digest, Sha256};
 use std::{
-    collections::{HashMap, HashSet},
+    collections::HashMap,
     sync::{Arc, Mutex},
     time::Duration,
 };
-use tokio::sync::{mpsc, oneshot};
+use tokio::{
+    sync::{mpsc, oneshot, watch},
+    time::{sleep_until, Instant},
+};
 use uuid::Uuid;
 
-#[derive(Default)]
 struct Broker {
-    tokens: HashSet<String>,
-    hosts: HashMap<String, mpsc::Sender<Uuid>>,
+    admission: Admission,
+    sessions: Mutex<Sessions>,
+}
+
+#[derive(Clone)]
+struct Control {
+    tx: mpsc::Sender<Uuid>,
+    deadline: watch::Receiver<Option<Instant>>,
+}
+
+// A renewed control lease covers its existing streams. If control drops, its
+// last deadline still bounds the streams while the host reconnects.
+async fn expired(mut deadline: watch::Receiver<Option<Instant>>) {
+    loop {
+        let Some(at) = *deadline.borrow_and_update() else {
+            return std::future::pending().await;
+        };
+        tokio::select! {
+            _ = sleep_until(at) => return,
+            result = deadline.changed() => if result.is_err() {
+                return sleep_until(at).await;
+            },
+        }
+    }
+}
+
+#[derive(Default)]
+struct Sessions {
+    hosts: HashMap<String, Control>,
     waiting: HashMap<(String, Uuid), oneshot::Sender<WebSocket>>,
 }
-type Shared = Arc<Mutex<Broker>>;
+type Shared = Arc<Broker>;
 
-fn authenticate(b: &Shared, h: &HeaderMap) -> Result<String, StatusCode> {
+fn authenticate(b: &Shared, h: &HeaderMap) -> Result<Grant, StatusCode> {
     let token = h
         .get("authorization")
         .and_then(|v| v.to_str().ok())
         .and_then(|v| v.strip_prefix("Bearer "))
         .ok_or(StatusCode::UNAUTHORIZED)?;
-    let route = format!("{:x}", Sha256::digest(token));
-    b.lock()
-        .unwrap()
-        .tokens
-        .contains(&route)
-        .then_some(route)
+    b.admission
+        .authenticate(token)
         .ok_or(StatusCode::UNAUTHORIZED)
 }
 
@@ -48,30 +74,62 @@ async fn control(
     h: HeaderMap,
     ws: WebSocketUpgrade,
 ) -> Result<Response, StatusCode> {
-    let route = authenticate(&b, &h)?;
+    let Grant { route, deadline } = authenticate(&b, &h)?;
     Ok(ws.on_upgrade(move |mut socket| async move {
         let (tx, mut rx) = mpsc::channel(32);
-        b.lock().unwrap().hosts.insert(route.clone(), tx.clone());
-        let mut heartbeat = tokio::time::interval(Duration::from_secs(20));
-        let mut alive = true;
-        loop {
-            tokio::select! {
-                id = rx.recv() => match id {
-                    Some(id) => if socket.send(Message::Text(id.to_string().into())).await.is_err(){break},
-                    None => break,
-                },
-                _ = heartbeat.tick() => {
-                    if !alive || socket.send(Message::Ping(Default::default())).await.is_err(){break}
-                    alive = false;
+        let (renew, expiry) = watch::channel(deadline);
+        let control = Control {
+            tx: tx.clone(),
+            deadline: expiry.clone(),
+        };
+        b.sessions
+            .lock()
+            .unwrap()
+            .hosts
+            .insert(route.clone(), control);
+        let serve = async {
+            let mut heartbeat = tokio::time::interval(Duration::from_secs(20));
+            let mut alive = true;
+            loop {
+                tokio::select! {
+                    id = rx.recv() => match id {
+                        Some(id) => {
+                            if socket.send(Message::Text(id.to_string().into())).await.is_err() {
+                                break;
+                            }
+                        },
+                        None => break,
+                    },
+                    _ = heartbeat.tick() => {
+                        if !alive || socket.send(Message::Ping(Default::default())).await.is_err() {
+                            break;
+                        }
+                        alive = false;
+                    }
+                    frame = socket.recv() => match frame {
+                        Some(Ok(Message::Pong(_))) => alive = true,
+                        Some(Ok(Message::Text(token))) if deadline.is_some() => {
+                            let Some(grant) = b.admission.authenticate(&token) else { break };
+                            if grant.route != route || grant.deadline.is_none() { break }
+                            renew.send_replace(grant.deadline);
+                        }
+                        _ => break,
+                    },
                 }
-                frame = socket.recv() => match frame {
-                    Some(Ok(Message::Pong(_))) => alive = true,
-                    _ => break,
-                },
             }
+        };
+        tokio::select! {
+            _ = expired(expiry) => {},
+            _ = serve => {},
         }
-        let mut guard = b.lock().unwrap();
-        if guard.hosts.get(&route).is_some_and(|v|v.same_channel(&tx)){guard.hosts.remove(&route);}
+        let mut guard = b.sessions.lock().unwrap();
+        if guard
+            .hosts
+            .get(&route)
+            .is_some_and(|v| v.tx.same_channel(&tx))
+        {
+            guard.hosts.remove(&route);
+        }
     }))
 }
 
@@ -80,7 +138,8 @@ async fn dial(
     Path(route): Path<String>,
     ws: WebSocketUpgrade,
 ) -> Result<Response, StatusCode> {
-    let tx = b
+    let Control { tx, deadline } = b
+        .sessions
         .lock()
         .unwrap()
         .hosts
@@ -91,7 +150,11 @@ async fn dial(
         let id = Uuid::new_v4();
         let (attach, rx) = oneshot::channel();
         let key = (route, id);
-        b.lock().unwrap().waiting.insert(key.clone(), attach);
+        b.sessions
+            .lock()
+            .unwrap()
+            .waiting
+            .insert(key.clone(), attach);
         let host = if tx.try_send(id).is_ok() {
             tokio::time::timeout(Duration::from_secs(8), rx)
                 .await
@@ -100,13 +163,19 @@ async fn dial(
         } else {
             None
         };
-        b.lock().unwrap().waiting.remove(&key);
+        b.sessions.lock().unwrap().waiting.remove(&key);
         if let Some(mut host) = host {
-            loop {
-                tokio::select! {
-                    msg = client.recv() => if !forward(msg, &mut host).await {break},
-                    msg = host.recv() => if !forward(msg, &mut client).await {break},
+            let pump = async {
+                loop {
+                    tokio::select! {
+                        msg = client.recv() => if !forward(msg, &mut host).await {break},
+                        msg = host.recv() => if !forward(msg, &mut client).await {break},
+                    }
                 }
+            };
+            tokio::select! {
+                _ = expired(deadline) => {},
+                _ = pump => {},
             }
         }
     }))
@@ -126,8 +195,9 @@ async fn attach(
     Path(id): Path<Uuid>,
     ws: WebSocketUpgrade,
 ) -> Result<Response, StatusCode> {
-    let route = authenticate(&b, &h)?;
+    let route = authenticate(&b, &h)?.route;
     let sender = b
+        .sessions
         .lock()
         .unwrap()
         .waiting
@@ -140,19 +210,15 @@ async fn attach(
 
 #[tokio::main]
 async fn main() -> Result<()> {
-    let mut broker = Broker::default();
-    for key in std::env::var("CALA_RELAY_HOST_KEYS")?.split(',') {
-        ensure!(
-            key.len() >= 32,
-            "Use independent high-entropy host keys of at least 32 characters"
-        );
-        broker.tokens.insert(format!("{:x}", Sha256::digest(key)));
-    }
+    let broker = Broker {
+        admission: Admission::load()?,
+        sessions: Mutex::default(),
+    };
     let app = Router::new()
         .route("/control", get(control))
         .route("/dial/{route}", get(dial))
         .route("/attach/{id}", get(attach))
-        .with_state(Arc::new(Mutex::new(broker)));
+        .with_state(Arc::new(broker));
     let listener = tokio::net::TcpListener::bind(
         std::env::var("CALA_RELAY_LISTEN").unwrap_or_else(|_| "127.0.0.1:4320".into()),
     )
