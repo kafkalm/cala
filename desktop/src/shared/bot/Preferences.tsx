@@ -3,11 +3,12 @@ import { Bookmark, Check, ChevronRight, LoaderCircle, Mic, Pencil, Trash2 } from
 import { uiText as t } from '../../i18n';
 import { workspaceApi as api } from '../../api/workspace';
 import { AgentPicker, useInstalledAgents } from '../topics/AgentPicker';
-import { agentKey, type Controls, type Navigation } from './model';
+import { saveAgent, type Controls, type Navigation } from './model';
 import { Choice, End, SearchBox, useList } from './lists';
 
 export function Preferences({ controls: { agent, workspace, nav } }: { controls: Controls }) {
-  const installed = useInstalledAgents(api, '', true);
+  const installed = useInstalledAgents(api, workspace.host || '', true);
+  const [saving, setSaving] = useState(false);
   return (
     <section className="bot-settings bot-section">
       <h2>{t('settings')}</h2>
@@ -15,9 +16,11 @@ export function Preferences({ controls: { agent, workspace, nav } }: { controls:
         value={agent}
         api={api}
         installed={installed}
+        hostId={workspace.host}
+        busy={saving}
         onChange={(next) => {
-          localStorage.setItem(agentKey(), JSON.stringify(next));
-          window.dispatchEvent(new Event('cala:bot-settings'));
+          setSaving(true);
+          void saveAgent(next, workspace.host).catch(nav.error).finally(() => setSaving(false));
         }}
       />
       {workspace.preferences}

@@ -5,6 +5,7 @@ pub(crate) use instructions::Instructions;
 mod account_setup;
 pub(crate) mod accounts;
 mod acp;
+mod acp_api;
 pub(crate) mod adapters;
 mod claude;
 pub(crate) mod install;
@@ -147,6 +148,7 @@ pub struct Agent {
     mcp_servers: serde_json::Map<String, Value>,
     instructions: Instructions,
     profile: Option<tempfile::TempDir>,
+    api_model: Option<acp_api::ApiModel>,
     prompt: Option<oneshot::Receiver<Value>>,
     queue: VecDeque<Value>,
     summary: String,
@@ -217,6 +219,15 @@ impl Agent {
         if let Some(service) = service {
             service.configure(&mut args, &mut env)?;
         }
+        let api_model = match service {
+            Some(service) if kind.protocol() == Protocol::Acp => Some(acp_api::ApiModel::new(
+                kind,
+                service,
+                model.context("Select an API model ID")?,
+                reasoning_effort,
+            )),
+            _ => None,
+        };
         let mut shell_config = Value::Null;
         let mut binding = None;
         let mut launch = None;
@@ -237,7 +248,7 @@ impl Agent {
             };
             shell_config = key.split(&instructions.data)?;
             env = key.env.clone();
-            if let Some(mut cached) = pool.take(&key, &thread).await? {
+            if let Some(mut cached) = pool.take(&key, &thread, api_model.as_ref()).await? {
                 #[cfg(unix)]
                 if let Some(dir) = &cached.binding {
                     idle::bind(dir, &shell_config)?;
@@ -273,7 +284,7 @@ impl Agent {
             }
             launch = Some(key);
         }
-        let profile = instructions.configure(kind, &mut args, &mut env)?;
+        let profile = instructions.configure(kind, &mut args, &mut env, api_model.as_ref())?;
         let workdir = launch.as_ref().map_or(cwd, |key| key.cwd.as_str());
         let rpc = Rpc::spawn(&binary, workdir, &args, &env, kind)?;
         Ok(Self {
@@ -298,6 +309,7 @@ impl Agent {
             mcp_servers,
             instructions,
             profile,
+            api_model,
             prompt: None,
             queue: VecDeque::new(),
             summary: String::new(),
@@ -389,7 +401,7 @@ impl Agent {
                         let mode=if params["approvalsReviewer"]=="auto_review" {"auto"} else {"default"};
                         self.set_agy_mode(&mut result, mode).await?;
                     }
-                    if let Some(model)=params["model"].as_str() {
+                    if let Some(model)=self.api_model.as_ref().map(|api|api.selector.as_str()).or_else(||params["model"].as_str()) {
                         let option=result["configOptions"].as_array().and_then(|options|options.iter().find(|o|o["category"]=="model")).and_then(|o|o["id"].as_str());
                         if let Some(key)=option {
                             result=self.rpc.request("session/set_config_option",json!({"sessionId":self.thread,"configId":key,"value":model})).await?;
@@ -400,6 +412,10 @@ impl Agent {
                     if let Some(effort)=&self.reasoning_effort {
                         let key=result["configOptions"].as_array().and_then(|options|options.iter().find(|o|o["category"]=="thought_level")).and_then(|o|o["id"].as_str()).context("Agent does not offer thinking levels")?;
                         result=self.rpc.request("session/set_config_option",json!({"sessionId":self.thread,"configId":key,"value":effort})).await?;
+                    }
+                    if let Some(api)=&self.api_model {
+                        anyhow::ensure!(reported::acp(&result["configOptions"]).0 == Some(api.selector.as_str()),"Agent did not select the requested API model");
+                        api.normalize(&mut result["configOptions"]);
                     }
                     let (model,effort)=reported::acp(&result["configOptions"]);
                     return Ok(json!({"thread":{"id":self.thread},"model":model,"reasoningEffort":effort}));

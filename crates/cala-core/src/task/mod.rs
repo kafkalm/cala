@@ -34,6 +34,8 @@ pub(crate) struct Task {
     pub worker_config: Option<config::Config>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub race_state: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub attention: Option<serde_json::Value>,
     pub worktree: Option<std::path::PathBuf>,
     pub session: session::Session,
 }

@@ -30,10 +30,13 @@ DROP VIEW IF EXISTS topic_states;
 CREATE VIEW topic_states AS
 SELECT o.id, o.archived_at, CASE
  WHEN o.archived_at IS NOT NULL THEN 'archived'
- WHEN EXISTS (SELECT 1 FROM tasks t WHERE t.topic_id=o.id AND t.status IN ('waiting_for_approval','needs_input','interrupted','failed') AND NOT EXISTS(SELECT 1 FROM inactive_racers i WHERE i.id=t.id)) THEN 'needs_you'
+ WHEN EXISTS (SELECT 1 FROM tasks t WHERE t.topic_id=o.id AND (
+  t.status IN ('waiting_for_approval','needs_input','interrupted','failed') OR
+  (t.status='completed' AND t.reply_review->>'$.kind' IN ('reply','unknown') AND t.reply_review->>'$.dismissed' IS NOT 1)
+ ) AND NOT EXISTS(SELECT 1 FROM inactive_racers i WHERE i.id=t.id)) THEN 'needs_you'
  WHEN EXISTS (SELECT 1 FROM races r WHERE r.topic=o.id AND r.decision IS NULL AND NOT EXISTS(
   SELECT 1 FROM race_tasks rt WHERE rt.race=r.id AND rt.status IN ('running','queued','waiting_for_approval','needs_input')
  )) THEN 'needs_you'
  WHEN EXISTS (SELECT 1 FROM tasks t WHERE t.topic_id=o.id)
- AND NOT EXISTS (SELECT 1 FROM tasks t WHERE t.topic_id=o.id AND t.status<>'completed' AND NOT EXISTS(SELECT 1 FROM inactive_racers i WHERE i.id=t.id)) THEN 'done'
+ AND NOT EXISTS (SELECT 1 FROM tasks t WHERE t.topic_id=o.id AND (t.status<>'completed' OR t.reply_review->>'$.kind'='checking') AND NOT EXISTS(SELECT 1 FROM inactive_racers i WHERE i.id=t.id)) THEN 'done'
  ELSE 'working' END AS status FROM topics o;

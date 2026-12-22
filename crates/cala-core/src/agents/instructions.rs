@@ -1,5 +1,5 @@
 //! A session's role and its contextual data never become user input.
-use super::AgentKind;
+use super::{acp_api::ApiModel, AgentKind};
 use anyhow::{Context, Result};
 use serde_json::{json, Value};
 use std::{fs, path::PathBuf};
@@ -48,6 +48,7 @@ impl Instructions {
         kind: AgentKind,
         args: &mut Vec<String>,
         env: &mut Vec<(String, String)>,
+        api: Option<&ApiModel>,
     ) -> Result<Option<TempDir>> {
         if kind == AgentKind::Codex {
             return Ok(None);
@@ -56,7 +57,7 @@ impl Instructions {
             self.guide
                 .push_str(&format!("\nCala data: {}", self.data.take()));
         }
-        if self.guide.is_empty() {
+        if self.guide.is_empty() && api.is_none() {
             return Ok(None);
         }
         let guide = &self.guide;
@@ -81,14 +82,20 @@ export function apply(ctx) {
 "#,
                 )?;
                 fs::write(dir.path().join("instructions.txt"), guide)?;
-                fs::write(
-                    &file,
-                    json!([{"insert":[{"id":"cala","name":plugin}]}]).to_string(),
-                )?;
+                let mut patch = vec![json!({"insert":[{"id":"cala","name":plugin}]})];
+                if let Some(api) = api {
+                    patch.extend(api.dsh_patch());
+                }
+                fs::write(&file, serde_json::to_vec(&patch)?)?;
                 args.extend(["--patch".into(), file.to_string_lossy().into_owned()]);
                 return Ok(Some(dir));
             }
-            AgentKind::OpenCode | AgentKind::Pi => return profile(kind, env, guide).map(Some),
+            AgentKind::OpenCode | AgentKind::Pi => {
+                if let Some(api) = api {
+                    env.push(("PI_ACP_MODEL".into(), api.selector.clone()));
+                }
+                return profile(kind, env, guide, api).map(Some);
+            }
             AgentKind::Agy | AgentKind::Codex => {} // Native session-open fields.
         }
         Ok(None)
@@ -97,7 +104,12 @@ export function apply(ctx) {
 
 // Both ACP adapters load global context from a profile. Keep the project's
 // AGENTS.md untouched and link the account, extensions and persistent sessions.
-fn profile(kind: AgentKind, env: &mut Vec<(String, String)>, guide: &str) -> Result<TempDir> {
+fn profile(
+    kind: AgentKind,
+    env: &mut Vec<(String, String)>,
+    guide: &str,
+    api: Option<&ApiModel>,
+) -> Result<TempDir> {
     let setting = |key: &str| {
         env.iter()
             .rev()
@@ -143,17 +155,32 @@ fn profile(kind: AgentKind, env: &mut Vec<(String, String)>, guide: &str) -> Res
     }
     text.push_str(guide);
     fs::write(dir.path().join(context), text)?;
+    if let Some(api) = api {
+        fs::write(
+            dir.path().join("models.json"),
+            serde_json::to_vec(&api.config)?,
+        )?;
+    }
     if source.is_dir() {
         for entry in fs::read_dir(source.canonicalize()?)? {
             let entry = entry?;
-            if entry
-                .file_name()
-                .to_string_lossy()
-                .eq_ignore_ascii_case(context)
-            {
+            let name = entry.file_name();
+            if name.to_string_lossy().eq_ignore_ascii_case(context) {
                 continue;
             }
-            let dest = dir.path().join(entry.file_name());
+            let dest = dir.path().join(&name);
+            // Pi persists ACP model and thinking changes to settings.json.
+            // Keep the personal login and defaults out of an API session.
+            if api.is_some() {
+                match name.to_string_lossy().to_ascii_lowercase().as_str() {
+                    "models.json" | "auth.json" => continue,
+                    "settings.json" => {
+                        fs::copy(entry.path(), dest)?;
+                        continue;
+                    }
+                    _ => {}
+                }
+            }
             #[cfg(unix)]
             std::os::unix::fs::symlink(entry.path(), dest)?;
             #[cfg(windows)]

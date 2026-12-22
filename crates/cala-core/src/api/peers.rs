@@ -171,6 +171,9 @@ pub(super) fn supported(method: &Method, path: &str) -> bool {
     if matches!(parts.as_slice(), ["tasks", _, "session", "side", _]) {
         return matches!(*method, Method::GET | Method::POST | Method::DELETE);
     }
+    if path == "bot/agent" {
+        return matches!(*method, Method::GET | Method::PUT);
+    }
     if path == "pairing/code" {
         return matches!(*method, Method::GET | Method::POST | Method::DELETE);
     }
@@ -280,6 +283,7 @@ pub(super) fn supported(method: &Method, path: &str) -> bool {
                 | ["connectors", "feishu" | "slack", "install" | "setup"]
                 | ["providers"]
                 | ["projects"]
+                | ["tasks", _, "reply-review"]
                 | ["tasks", _, "session", "compact" | "prediction"]
                 | ["tasks", _, "session", "processes", "stop"]
                 | ["providers", _, "login"]

@@ -124,7 +124,27 @@ async function exercise() {
   if (seen.length !== 200 || !newer || seen[0].id !== 201) throw Error('unbounded anchor restore')
   await middle.refresh()
   if (seen.length !== 200) throw Error('background refresh jumped over anchor window')
-  while (newer) await middle.later()
+  // Tool-only pages can leave the sentinel in view across several requests.
+  const scroll = document.createElement('div')
+  scroll.style.cssText = 'height:200px;overflow:auto'
+  const marker = document.createElement('div')
+  marker.style.cssText = 'margin-top:900px;height:1px'
+  scroll.append(marker)
+  document.body.append(scroll)
+  await new Promise((resolve, reject) => {
+    const timeout = setTimeout(() => reject(Error('automatic paging stalled')), 5000)
+    const stop = cache.observeLaterMessages(scroll, marker, async () => {
+      if (!scroll.scrollTop) throw Error('loaded before approaching the end')
+      await middle.later()
+      if (!newer) {
+        stop()
+        clearTimeout(timeout)
+        resolve()
+      }
+    }, reject)
+    requestAnimationFrame(() => requestAnimationFrame(() => { scroll.scrollTop = 600 }))
+  })
+  scroll.remove()
   if (seen.at(-1).id !== 815 || seen.some((row, i) => row.id !== 201 + i)) throw Error('forward window gap')
 
   // A current Core bounds reconnect work to the tail. The next scroll
@@ -218,10 +238,10 @@ app
   .then(async () => {
     const file = path.join(folder, 'index.html')
     fs.writeFileSync(file, '<!doctype html><title>Cala cache test</title>')
-    const win = new BrowserWindow({ show: false })
+    const win = new BrowserWindow({ show: false, webPreferences: { backgroundThrottling: false } })
     await win.loadFile(file)
     const script = buildSync({
-      entryPoints: [path.join(__dirname, '../src/api/offline.ts')],
+      stdin: { contents: "export * from './src/api/offline'; export * from './src/ui/readingPosition'", resolveDir: path.join(__dirname, '..') },
       bundle: true,
       write: false,
       format: 'iife',

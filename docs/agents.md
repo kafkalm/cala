@@ -124,9 +124,9 @@ Select Pi's default connection to use credentials configured through Pi itself. 
 
 Core checks `PI_ACP_PI_PACKAGE_DIR` first when set. Otherwise it looks for Pi on PATH, in `~/.local/bin`, beside the adapter, then in `$NVM_DIR/versions/node/*/bin` (by default `~/.nvm/versions/node/*/bin`). The adapter also supports this NVM fallback. Core prefers the configured default Node version, then the newest installation containing the requested command. An npm update uses the detected package's own prefix. Updates start when the user selects Update.
 
-DeepSeek Harness uses its official [ACP profile](https://github.com/deepseek-ai/deepseek-harness/tree/master/packages/acp/acp): install `@deepseek-ai/dsh@0.2.2-rc.5`, configure credentials in DSH, then Cala launches `dsh --profile acp` (override with `CALA_DSH_BIN`). Cala exposes `ask_for_approval` and forwards DSH's permission requests; it does not change DSH profile policy or advertise a bypass mode it cannot set.
+DeepSeek Harness uses its official [ACP profile](https://github.com/deepseek-ai/deepseek-harness/tree/master/packages/acp/acp): install `@deepseek-ai/dsh@0.2.2-rc.5`. For a native connection, configure credentials in DSH. Cala launches `dsh --profile acp` (override with `CALA_DSH_BIN`). Cala exposes `ask_for_approval` and forwards DSH's permission requests; it does not change DSH profile policy or advertise a bypass mode it cannot set.
 
-Both adapters use the same injected CLI for task history and Commander delegation. Preview tools remain available over MCP. Models and thinking levels come from ACP configuration options (including provider-grouped model lists). Completion is the outstanding ACP `session/prompt` response, not a streamed message or a tool completion. Native session IDs are retained for resume; errors and cancellation remain distinct from success.
+Both adapters use the same injected CLI for task history and Commander delegation. Preview tools remain available over MCP. For native connections, models and thinking levels come from ACP configuration options (including provider-grouped model lists). Completion is the outstanding ACP `session/prompt` response, not a streamed message or a tool completion. Native session IDs are retained for resume; errors and cancellation remain distinct from success.
 
 Validation: deterministic HTTP/protocol tests cover Pi and DSH as commanders, multi-turn sessions, grouped model catalogs, permissions, cancellation, errors and restart recovery. Real Pi 1.5.2 / OpenMA ACP 0.1.9 and DSH 0.2.2-rc.5 passed initialize, new-session-with-MCP and Cala model-list checks using isolated configuration without model requests. Both clients also executed native shell calls with local model responses in task, Commander and Bot sessions. These checks did not use a paid provider.
 
@@ -134,7 +134,11 @@ Validation: deterministic HTTP/protocol tests cover Pi and DSH as commanders, mu
 
 ChatGPT accounts use Codex login. Claude accounts use Claude Code login. Each CLI owns its credentials. Account ordering and quota fallback stay within that subscription. Run `python3 scripts/smoke_subscription_routing.py` to test login isolation, fallback and recovery with local fixtures.
 
-Codex can connect directly to OpenAI or OpenRouter. Claude Code can connect directly to Anthropic or OpenRouter. Other agents use their own CLI configuration. Existing tasks with unsupported connections require a new selection.
+Codex can connect directly to OpenAI or OpenRouter. Claude Code can connect directly to Anthropic or OpenRouter. Pi and DeepSeek Harness can use OpenAI, Anthropic, OpenRouter and DeepSeek. OpenCode and Antigravity use their own CLI configuration. Existing tasks with unsupported connections require a new selection.
+
+Pi and DSH also support custom [API gateways](api.md) using Responses, Messages or Chat Completions. Pick a connection and a model in Agent settings, or enter a custom model ID. Cala supplies the key through the process environment and creates a temporary Pi profile or DSH patch. Personal CLI login files and defaults stay unchanged. When switching the model or reasoning effort on a DSH API connection, Cala passes the conversation history to a fresh DSH session.
+
+Run `python3 scripts/smoke_acp_api.py pi dsh` with both clients installed to check API routing, resume, switching models and key rotation against a local gateway.
 
 ### Adding a subscription provider
 

@@ -170,8 +170,8 @@ with tempfile.TemporaryDirectory(prefix='cala-test-') as tmp:
         request('/v1/snapshot', status=401, token=None)
         request('/v1/snapshot', status=401, token='wrong')
         assert request('/v1/snapshot')['projects'][0]['id'] == 'inspiration'
-        project = request('/v1/projects', {'name': 'Cala test', 'workdir': str(work)})
-        request('/v1/projects', {'name': 'bad', 'workdir': 'relative'}, status=400)
+        project = request('/v1/projects', {'name': 'Cala Test', 'workdir': str(work)})
+        request('/v1/projects', {'name': 'Cala Test', 'workdir': 'relative'}, status=400)
         topic_id = request('/v1/topics', {'project_id': project['id'], 'title': 'First topic'})['id']
         request('/v1/tasks', {'topic_id':'missing','title':'bad','prompt':'bad'}, status=400)
         t = start_task()
@@ -300,7 +300,7 @@ with tempfile.TemporaryDirectory(prefix='cala-test-') as tmp:
         turn_id=active(holding)
         request('/v1/tasks/'+holding+'/run',{},status=409)
         wait(start_task())
-        project2=request('/v1/projects',{'name':'Isolated','workdir':str(other)})
+        project2=request('/v1/projects',{'name':'Cala Test 2','workdir':str(other)})
         topic2=request('/v1/topics',{'project_id':project2['id'],'title':'Parallel'})['id']
         parallel=start_task(topic=topic2)
         wait(parallel)
@@ -385,7 +385,7 @@ with tempfile.TemporaryDirectory(prefix='cala-test-') as tmp:
         (inspiration/'notes.txt').write_text('pending inspiration')
         idea=request('/v1/topics',{'project_id':space['inspiration_id'],'title':'Only save an idea'})
         assert idea['worktree'] is True and not (data/'worktrees'/idea['id']).exists()
-        project = request('/v1/projects', {'name':'Tools','space_id':sid})
+        project = request('/v1/projects', {'name':'Cala Test 3','space_id':sid})
         topic = request('/v1/topics', {'project_id':project['id'],'title':'Build'})
         archive_round_trip(sid, topic['id'])
         assert Path(project['workdir']).is_dir()

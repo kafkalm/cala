@@ -33,17 +33,13 @@ async fn decide(
     if let Some(id) = connection.as_deref() {
         crate::model_providers::validate(&app.db.0.lock().unwrap(), id, kind.name())?;
     }
-    let service = connection
-        .as_deref()
-        .filter(|id| !crate::model_providers::native(id))
-        .map(|id| crate::model_providers::Service::load(app, id, kind))
-        .transpose()?;
-    let model = model.or_else(|| {
-        service
-            .as_ref()
-            .filter(|s| s.adapter == "openrouter")
-            .map(|_| "openrouter/auto".to_owned())
-    });
+    let (service, model) = crate::model_providers::Service::selection(
+        app,
+        kind,
+        connection.as_deref(),
+        model.as_deref(),
+    )
+    .await?;
     let env = if let Some(id) = connection.as_deref() {
         let selected = crate::model_providers::account(id).unwrap_or(&account);
         crate::subscriptions::session_env(app, kind, Some(id), selected)

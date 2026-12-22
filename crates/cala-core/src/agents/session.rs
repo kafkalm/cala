@@ -172,7 +172,7 @@ impl Agent {
 }
 
 impl Agent {
-    // Standalone questions (Radar and side chat) have no worker bridge or Task lifecycle.
+    // Standalone calls (Radar, side chat and reply review) have no worker bridge or Task lifecycle.
     pub(crate) async fn ask(&mut self, model: Option<&str>, prompt: &str) -> Result<String> {
         self.request("initialize",json!({"clientInfo":{"name":"cala","version":env!("CARGO_PKG_VERSION")},"capabilities":{"experimentalApi":true}})).await?;
         self.send(json!({"method":"initialized"})).await?;
@@ -184,7 +184,7 @@ impl Agent {
             .as_str()
             .context("Missing thread")?
             .to_owned();
-        let turn = self.request("turn/start",json!({"threadId":thread,"input":[{"type":"text","text":prompt,"text_elements":[]}]})).await?["turn"]["id"].as_str().context("Missing turn")?.to_owned();
+        let turn = self.request("turn/start",json!({"threadId":thread,"input":[{"type":"text","text":prompt,"text_elements":[]}],"effort":self.reasoning_effort})).await?["turn"]["id"].as_str().context("Missing turn")?.to_owned();
         let mut answer = String::new();
         loop {
             let frame = self.next().await?;

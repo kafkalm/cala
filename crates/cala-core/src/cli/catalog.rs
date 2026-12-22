@@ -258,7 +258,7 @@ fn options(c: Command, name: &str, method: &str) -> Command {
         "connector install" | "radar start" => c.arg(arg!([EXTRA]).hide(true)),
         "provider list" => c.arg(arg!(--agent <AGENT>)),
         "provider add" => c
-            .arg(arg!(<SOURCE> "openrouter, openai, anthropic or JSON"))
+            .arg(arg!(<SOURCE> "openrouter, openai, anthropic, deepseek or JSON"))
             .arg(arg!([NAME]))
             .arg(project),
         "agent models" | "models" => c

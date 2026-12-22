@@ -1,5 +1,6 @@
 //! API catalogs vary from bare IDs to per-model protocol and tool declarations.
 //! A missing declaration is not a denial: private gateways often only return IDs.
+use super::Wire;
 use crate::agents::{models::efforts, AgentKind};
 use serde_json::{json, Value};
 
@@ -9,11 +10,11 @@ fn supports_text(modalities: &Value) -> bool {
         .is_none_or(|items| items.iter().any(|v| v == "text" || v["type"] == "text"))
 }
 
-fn supports_endpoint(row: &Value, agent: AgentKind) -> bool {
-    let capability = match agent {
-        AgentKind::Codex => &row["capabilities"]["responses"],
-        AgentKind::Claude => &row["capabilities"]["messages"],
-        _ => return false,
+fn supports_endpoint(row: &Value, wire: Wire) -> bool {
+    let capability = match wire {
+        Wire::Responses => &row["capabilities"]["responses"],
+        Wire::Messages => &row["capabilities"]["messages"],
+        Wire::Chat => &row["capabilities"]["chat_completions"],
     };
     if capability == false || capability["supported"] == false {
         return false;
@@ -25,17 +26,24 @@ fn supports_endpoint(row: &Value, agent: AgentKind) -> bool {
         return true;
     };
     endpoints.iter().filter_map(Value::as_str).any(|endpoint| {
-        let name = endpoint
-            .trim_end_matches('/')
-            .rsplit('/')
-            .next()
-            .unwrap_or_default();
-        match agent {
-            AgentKind::Codex => {
+        let endpoint = endpoint.trim_end_matches('/');
+        let name = endpoint.rsplit('/').next().unwrap_or_default();
+        match wire {
+            Wire::Responses => {
                 matches!(name, "responses" | "openai-responses" | "openai-response")
             }
-            AgentKind::Claude => matches!(name, "messages" | "anthropic" | "anthropic-messages"),
-            _ => false,
+            Wire::Messages => matches!(name, "messages" | "anthropic" | "anthropic-messages"),
+            Wire::Chat => {
+                endpoint == "chat/completions"
+                    || endpoint.ends_with("/chat/completions")
+                    || matches!(
+                        name,
+                        "chat-completions"
+                            | "openai-completions"
+                            | "chat_completions"
+                            | "openai-chat-completions"
+                    )
+            }
         }
     })
 }
@@ -97,8 +105,8 @@ fn non_agent_id(id: &str) -> bool {
         )
 }
 
-pub(super) fn entry(row: &Value, id: &str, agent: AgentKind) -> Option<Value> {
-    if id.trim().is_empty() || !supports_endpoint(row, agent) || row["available"] == false {
+pub(super) fn entry(row: &Value, id: &str, agent: AgentKind, wire: Wire) -> Option<Value> {
+    if id.trim().is_empty() || !supports_endpoint(row, wire) || row["available"] == false {
         return None;
     }
     for key in ["input_modalities", "output_modalities"] {
@@ -140,6 +148,14 @@ pub(super) fn entry(row: &Value, id: &str, agent: AgentKind) -> Option<Value> {
     if agent == AgentKind::Claude {
         levels.retain(|v| matches!(v.as_str(), "low" | "medium" | "high" | "xhigh" | "max"));
     }
+    if matches!(agent, AgentKind::Pi | AgentKind::Dsh) {
+        levels.retain(|v| {
+            matches!(
+                v.as_str(),
+                "minimal" | "low" | "medium" | "high" | "xhigh" | "max"
+            )
+        });
+    }
     Some(json!({
         "id": id,
         "name": row["name"].as_str().or(row["display_name"].as_str()).unwrap_or(id),
@@ -160,7 +176,10 @@ mod tests {
             "vision-chat",
             "openai/gpt-4o",
         ] {
-            assert!(entry(&json!({}), id, Codex).is_some(), "{id}");
+            assert!(
+                entry(&json!({}), id, Codex, Wire::Responses).is_some(),
+                "{id}"
+            );
         }
         for id in [
             "gpt-image-1",
@@ -173,7 +192,10 @@ mod tests {
             "gpt-4o-realtime-preview",
             "sora-2",
         ] {
-            assert!(entry(&json!({}), id, Codex).is_none(), "{id}");
+            assert!(
+                entry(&json!({}), id, Codex, Wire::Responses).is_none(),
+                "{id}"
+            );
         }
     }
 
@@ -189,10 +211,13 @@ mod tests {
             json!({"capabilities":{"tool_calling":{"supported":false}}}),
             json!({"supports_function_calling":false}),
         ] {
-            assert!(entry(&model, "chat", Claude).is_none(), "{model}");
+            assert!(
+                entry(&model, "chat", Claude, Wire::Messages).is_none(),
+                "{model}"
+            );
         }
         let multi = json!({"input_modalities":["image","text"],"output_modalities":["text"],"supports_tools":true});
-        assert!(entry(&multi, "private/audio-chat", Codex).is_some());
+        assert!(entry(&multi, "private/audio-chat", Codex, Wire::Responses).is_some());
     }
 
     #[tokio::test]
@@ -206,7 +231,7 @@ mod tests {
             let router=Router::new().route("/api/v1/models/user", get(|headers: HeaderMap, Query(q): Query<HashMap<String,String>>| async move {
                 assert_eq!(headers["authorization"], "Bearer test-key");
                 Json(json!({"data":[
-                    {"id":"anthropic/claude-sonnet-4.6", "name":q["client"],
+                    {"id":"anthropic/claude-sonnet-4.6", "name":q.get("client").map(String::as_str).unwrap_or("chat"),
                      "architecture":{"input_modalities":["text","image"],"output_modalities":["text"]},
                      "supported_parameters":["tools","reasoning"],"reasoning":{"supported_efforts":["high","low","minimal"]}},
                     {"id":"text-only", "supported_parameters":["temperature"]}
@@ -219,6 +244,8 @@ mod tests {
         for (agent, client, levels) in [
             (Codex, "codex", json!(["high", "low", "minimal"])),
             (Claude, "claude_code", json!(["high", "low"])),
+            (AgentKind::Pi, "chat", json!(["high", "low", "minimal"])),
+            (AgentKind::Dsh, "chat", json!(["high", "low", "minimal"])),
         ] {
             let service = Service {
                 id: "router".into(),

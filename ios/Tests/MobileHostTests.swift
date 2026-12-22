@@ -509,7 +509,7 @@ final class MobileHostTests: XCTestCase {
         XCTAssertEqual(direct["status"] as? String, "available")
         // Dispatch and complete a real fixture task through the native transport.
         // Let the isolated Core allocate a fresh checkout for the test task.
-        let project = try await fixture("/v1/projects", method: "POST", body: ["name": "iOS transport test", "space_id": "personal"])
+        let project = try await fixture("/v1/projects", method: "POST", body: ["name": "Cala Test", "space_id": "personal"])
         let projectID = try XCTUnwrap(project["id"] as? String)
         let started = try await restored.handle(["op": "request", "path": "/v1/topics/start", "method": "POST", "key": UUID().uuidString,
             "body": ["project_id": projectID, "title": "Native approval", "prompt": "approve"]])

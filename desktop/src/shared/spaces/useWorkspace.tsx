@@ -170,7 +170,7 @@ export function useWorkspace(
   function sessionRaceAction() {
     if (!selectedTask || !selected?.races?.length) return null;
     const board = raceBoard(tasksByTopic.get(selected.id) || [], selected.races);
-    for (const round of [...board.current, ...board.history]) {
+    for (const round of board.current) {
       const index = round.groups.findIndex((group) => group.some((t) => t.id === selectedTask.id));
       if (index >= 0)
         return (

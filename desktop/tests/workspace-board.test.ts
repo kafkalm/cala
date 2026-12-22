@@ -5,6 +5,7 @@ import {
   cardProgress,
   mergeQueue,
   boardView,
+  boardTaskStatus,
   boardDestination,
   runningTasks,
   searchDestinations,
@@ -67,6 +68,27 @@ test('mobile attention spans projects and shows each pending approval once', () 
     runningTasks(fixture()).map((item) => item.id),
     ['first', 'second'],
   );
+});
+test('review keeps the session idle and only actionable results enter notifications', () => {
+  const index = fixture();
+  const task = index.tasksById.get('first')!;
+  const pending = () => boardView(index, 'ALL', [], []).pending;
+  task.status = 'completed';
+  task.attention = { id: 'check', kind: 'checking' };
+  assert.equal(boardTaskStatus(task), 'running');
+  assert.deepEqual(pending().map((entry) => entry.id), ['ask']);
+  task.attention = { id: 'check', kind: 'reply', title: '确认设计稿' };
+  assert.equal(boardTaskStatus(task), 'needs_input');
+  assert.equal(task.status, 'completed');
+  assert.deepEqual(pending().map((entry) => entry.kind), ['pendingInput', 'pendingApproval']);
+  assert.equal(pending()[0].requestTitle, '确认设计稿');
+  task.attention.dismissed = true;
+  assert.equal(boardTaskStatus(task), 'completed');
+  assert.deepEqual(pending().map((entry) => entry.id), ['ask']);
+  task.attention = { id: 'later', kind: 'unknown' };
+  assert.equal(pending()[0].kind, 'pendingVerification');
+  task.race_state = 'inactive';
+  assert.deepEqual(pending().map((entry) => entry.id), ['ask']);
 });
 test('polls share a read and multiple writes invalidate it just once', async () => {
   const first = Promise.withResolvers<number>();

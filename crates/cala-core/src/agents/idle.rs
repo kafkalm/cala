@@ -114,7 +114,12 @@ pub(crate) struct BotProcessPool {
 }
 
 impl BotProcessPool {
-    pub(super) async fn take(&self, key: &Launch, thread: &str) -> Result<Option<Agent>> {
+    pub(super) async fn take(
+        &self,
+        key: &Launch,
+        thread: &str,
+        api: Option<&super::acp_api::ApiModel>,
+    ) -> Result<Option<Agent>> {
         let entry = {
             let mut entries = self.bots.lock().unwrap();
             entries
@@ -128,7 +133,10 @@ impl BotProcessPool {
         let Some(Entry { mut agent, .. }) = entry else {
             return Ok(None);
         };
-        if agent.launch.as_ref() != Some(key) || agent.rpc.events.is_closed() {
+        if agent.launch.as_ref() != Some(key)
+            || agent.api_model.as_ref() != api
+            || agent.rpc.events.is_closed()
+        {
             if key.kind == AgentKind::Claude {
                 agent.rpc.finish().await?;
             }

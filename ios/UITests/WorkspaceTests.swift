@@ -366,7 +366,7 @@ final class WorkspaceTests: XCTestCase {
         XCTAssertTrue(search.isHittable)
         capture("Inbox")
         selectTab("项目")
-        let row = app.webViews.buttons.matching(NSPredicate(format: "label CONTAINS %@", "Cala iOS acceptance")).firstMatch
+        let row = app.webViews.buttons["Cala Test"].firstMatch
         guard row.waitForExistence(timeout: 8) else { return XCTFail(app.debugDescription) }
         if !app.buttons["工作区导航"].firstMatch.exists {
             let projects = app.buttons["项目"].firstMatch
@@ -429,7 +429,7 @@ final class WorkspaceTests: XCTestCase {
         selectTab("看板")
         XCTAssertTrue(web.descendants(matching: .any)["看板菜单"].firstMatch.waitForExistence(timeout: 5))
         XCTAssertTrue(search.isHittable)
-        XCTAssertTrue(web.buttons["Cala iOS acceptance"].firstMatch.waitForExistence(timeout: 5))
+        XCTAssertTrue(web.buttons["Cala Test"].firstMatch.waitForExistence(timeout: 5))
         capture("Kanban")
     }
 
@@ -469,7 +469,7 @@ final class WorkspaceTests: XCTestCase {
         continueAfterFailure = false
         _ = try await fixture("/fixture/network/online", body: [:])
         let title = "Cache " + UUID().uuidString.prefix(6)
-        let project = try await fixture("/v1/projects", body: ["name": "Cache fixture project", "space_id": "personal"])
+        let project = try await fixture("/v1/projects", body: ["name": "Cala Test Cache", "space_id": "personal"])
         let started = try await fixture("/v1/topics/start", body: ["project_id": project["id"]!, "title": title, "prompt": "approve"])
         let app = XCUIApplication()
         try await openWorkspace(app)
@@ -517,7 +517,7 @@ final class WorkspaceTests: XCTestCase {
 
     func testRestoreFromSecondArchivePage() async throws {
         continueAfterFailure = false
-        let name = "Archive " + UUID().uuidString.prefix(6)
+        let name = "Cala Test Archive " + UUID().uuidString.prefix(6)
         let project = try await fixture("/v1/projects", body: ["name": name, "space_id": "personal"])
         let projectID = try XCTUnwrap(project["id"] as? String)
         let oldest = "First archived topic"
@@ -562,7 +562,7 @@ final class WorkspaceTests: XCTestCase {
 
     func testLongProjectListRetainsPositionOnReturn() async throws {
         continueAfterFailure = false
-        let prefix = "Scroll " + UUID().uuidString.prefix(6) + " "
+        let prefix = "Cala Test Scroll " + UUID().uuidString.prefix(6) + " "
         for index in 1...48 {
             _ = try await fixture("/v1/projects", body: [
                 "name": prefix + String(format: "%02d", index),
@@ -626,7 +626,7 @@ final class WorkspaceTests: XCTestCase {
 
     func testInteractiveSessionReply() async throws {
         continueAfterFailure = false
-        let title = "Session " + UUID().uuidString.prefix(6)
+        let title = "Cala Test Session " + UUID().uuidString.prefix(6)
         let project = try await fixture("/v1/projects", body: ["name": title, "space_id": "personal"])
         let started = try await fixture("/v1/topics/start", body: ["project_id": project["id"]!, "title": title, "prompt": "approve"])
         let task = try XCTUnwrap((started["task"] as? [String: Any])?["id"] as? String)
@@ -656,9 +656,41 @@ final class WorkspaceTests: XCTestCase {
         add(shot)
     }
 
+    func testReplyReview() async throws {
+        continueAfterFailure = false
+        let title = "设计评审 " + UUID().uuidString.prefix(6)
+        _ = try await fixture("/v1/topics/start", body: [
+            "project_id": "inspiration", "title": title, "prompt": "先出设计稿，确认后再开发"
+        ])
+        let app = XCUIApplication()
+        try await openWorkspace(app)
+        let attention = app.buttons["需要你"].firstMatch
+        if attention.exists { attention.tap() }
+        let row = app.buttons.matching(NSPredicate(format: "label CONTAINS %@ AND label CONTAINS %@", title, "确认设计稿")).firstMatch
+        XCTAssertTrue(row.waitForExistence(timeout: 15), app.debugDescription)
+        revealRow(row, in: app)
+        row.tap()
+        let dismiss = app.buttons["无需回复"].firstMatch
+        XCTAssertTrue(dismiss.waitForExistence(timeout: 10), app.debugDescription)
+        let image = XCTAttachment(screenshot: app.screenshot())
+        image.name = "Reply review"
+        image.lifetime = .keepAlways
+        add(image)
+        dismiss.tap()
+        let undo = app.buttons["撤销"].firstMatch
+        XCTAssertTrue(undo.waitForExistence(timeout: 8), app.debugDescription)
+        undo.tap()
+        XCTAssertTrue(dismiss.waitForExistence(timeout: 8))
+        let composer = app.textViews["输入消息…"]
+        composer.tap()
+        composer.typeText("OK")
+        app.buttons["发送"].firstMatch.tap()
+        XCTAssertTrue(dismiss.waitForNonExistence(timeout: 10))
+    }
+
     func testPairAndOpenWorkspace() async throws {
         continueAfterFailure = false
-        let projectName = "Cala UI " + String(UUID().uuidString.prefix(6))
+        let projectName = "Cala Test " + String(UUID().uuidString.prefix(6))
         let project = try await fixture("/v1/projects", body: ["name": projectName, "space_id": "personal"])
         let title = "Review " + projectName
         _ = try await fixture("/v1/topics/start", body: ["project_id": project["id"]!, "title": title, "prompt": "approve"])

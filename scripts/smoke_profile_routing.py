@@ -77,7 +77,7 @@ def check():
         core.start()
         try:
             api = core.request
-            project = api('/v1/projects',{'name':'Profiles','workdir':str(work)})
+            project = api('/v1/projects',{'name':'Cala Test','workdir':str(work)})
             topic = api('/v1/topics',{'project_id':project['id'],'title':'Isolation'})
             for agent in PROFILES:
                 base = '/v1/subscriptions/'+agent

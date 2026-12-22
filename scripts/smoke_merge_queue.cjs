@@ -80,7 +80,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
     git(repo, 'commit', '-q', '--allow-empty', '-m', 'init');
     git(repo, 'remote', 'add', 'origin', remote);
     git(repo, 'push', '-q', '-u', 'origin', 'main');
-    const project = await api(base, '/v1/projects', { name: 'Cala', workdir: repo, space_id: 'personal' });
+    const project = await api(base, '/v1/projects', { name: 'Cala Test', workdir: repo, space_id: 'personal' });
 
     for (const title of ['会话终端', '移动端配色', '远程设备邀请', '整理设计方案', '任务排队']) {
       await api(base, '/v1/topics/start', {
@@ -134,10 +134,10 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
       device_name: 'MacBook',
       name: 'Mac mini',
     });
-    const localName = '笔记本上的项目 · 验证很长的项目名称与标题栏的监控指标不会相互挤压';
+    const localName = 'Cala Test · 验证很长的项目名称与标题栏的监控指标不会相互挤压';
     await api(controller, '/v1/projects', { name: localName, space_id: 'personal' });
     const elsewhere = await api(controller, '/v1/spaces', { name: 'Other' });
-    const otherProject = await api(controller, '/v1/projects', { name: 'Outside', space_id: elsewhere.id });
+    const otherProject = await api(controller, '/v1/projects', { name: 'Cala Test 2', space_id: elsewhere.id });
     await api(controller, '/v1/topics/start', {
       project_id: otherProject.id,
       title: 'Outside',
@@ -200,7 +200,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
     const assertScope = async (popup, title) => {
       assert.equal(await popup.locator('.wm-pop-head h2').innerText(), title);
       assert.equal(await popup.locator('.wm-pop-head .project-label').innerText(), '全部项目');
-      assert.equal(await popup.locator('.wm-pending-copy .project-label').first().innerText(), 'Cala');
+      assert.equal(await popup.locator('.wm-pending-copy .project-label').first().innerText(), 'Cala Test');
     };
     await assertScope(win.locator('.wm-pending-pop'), '需要你');
     await sleep(320);
@@ -282,7 +282,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
     for (const name of ['Website', 'SDK']) {
       const workdir = path.join(dir, name);
       fs.mkdirSync(workdir);
-      const project = await api(base, '/v1/projects', { name, workdir, space_id: 'personal' });
+      const project = await api(base, '/v1/projects', { name: 'Cala Test ' + name, workdir, space_id: 'personal' });
       for (let i = 0; i < 7; i++)
         await api(base, '/v1/topics/start', {
           project_id: project.id,

@@ -215,7 +215,7 @@ async function checkLongPrompt(page,win,project){
  const space=(await api('/v1/spaces')).find(item=>item.name==='真实链路验收');
  assert.ok(space);
  fs.mkdirSync(path.join(dir,'project'));
- const project=await page.evaluate(({space,dir})=>window.calaSpaces('project',{space_id:space.id,name:'真实项目',workdir:dir}),{space,dir:path.join(dir,'project')});
+ const project=await page.evaluate(({space,dir})=>window.calaSpaces('project',{space_id:space.id,name:'Cala Test',workdir:dir}),{space,dir:path.join(dir,'project')});
  const topic=await page.evaluate(p=>window.calaSpaces('topic',{project_id:p.id,title:'来自浏览器的真实 Topic'}),project);
  await page.reload();await page.getByText('真实链路验收',{exact:true}).first().waitFor();assert.ok((await api('/v1/workspace/spaces/'+space.id+'/snapshot')).topics.some(t=>t.id===topic.id));
  await page.screenshot({path:path.join(dir,'browser.png')});assert.deepEqual(errors,[]);

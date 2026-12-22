@@ -45,7 +45,7 @@ def main():
             core = Core(root, 'data')
             url = f'http://127.0.0.1:{server.server_port}/sample.git'
             dest = parent / 'sample'
-            body = dict(name='My project', clone_url=url, workdir=str(dest))
+            body = dict(name='Cala Test', clone_url=url, workdir=str(dest))
             core.start()
             try:
                 def create(expected=200, **overrides):

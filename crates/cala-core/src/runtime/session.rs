@@ -211,19 +211,21 @@ async fn serve(
         }
         None => (cwd, None),
     };
-    let service = task_data
-        .session
-        .provider_id
-        .as_deref()
-        .filter(|id| !crate::model_providers::native(id))
-        .map(|id| crate::model_providers::Service::load(&app, id, kind))
-        .transpose()?;
-    let model = task_data.session.model.as_deref().or_else(|| {
-        service
-            .as_ref()
-            .filter(|s| s.adapter == "openrouter")
-            .map(|_| "openrouter/auto")
+    let connection = task_data.session.provider_id.as_deref();
+    // Recreate the same ACP profile on resume even if the catalog changed.
+    let requested = task_data.session.model.as_deref().or_else(|| {
+        if provider.is_some()
+            && matches!(kind, AgentKind::Pi | AgentKind::Dsh)
+            && connection.is_some_and(|id| !crate::model_providers::native(id))
+        {
+            task_data.session.effective_config.as_ref()?["model"].as_str()
+        } else {
+            None
+        }
     });
+    let (service, model) =
+        crate::model_providers::Service::selection(&app, kind, connection, requested).await?;
+    let model = model.as_deref();
     let subscription = task_data
         .session
         .provider_id
@@ -831,12 +833,15 @@ impl Session {
                 matches!(status, "completed" | "failed" | "interrupted"),
                 "Invalid terminal turn status"
             );
-            self.app.db.tasks().finish_with_frame(
+            let review = self.app.db.tasks().finish_with_frame(
                 &self.task,
                 status,
                 json!({"turn":params["turn"],"summary":self.summary}),
                 Some(&frame),
             )?;
+            if let Some(review) = review {
+                tokio::spawn(review.run(self.app.clone()));
+            }
             if self.rpc.kind == AgentKind::Codex && status == "completed" {
                 self.prediction = self
                     .turn

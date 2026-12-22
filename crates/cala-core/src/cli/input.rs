@@ -43,7 +43,7 @@ fn provider(args: &ArgMatches) -> Result<Value> {
     let source = args.get_one::<String>("SOURCE").unwrap().as_str();
     let name = args.get_one::<String>("NAME");
     let project = args.get_one::<String>("project");
-    if !matches!(source, "openrouter" | "openai" | "anthropic") {
+    if !matches!(source, "openrouter" | "openai" | "anthropic" | "deepseek") {
         ensure!(
             name.is_none() && project.is_none(),
             "Pass provider settings in the JSON body"

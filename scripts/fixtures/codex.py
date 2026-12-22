@@ -178,6 +178,24 @@ for line in sys.stdin:
         turn = f'turn-{turn_counter}'
         respond(req, {'turn': {'id':turn, 'status':'inProgress', 'items':[]}})
         event('turn/started', {'threadId':thread, 'turn':{'id':turn,'status':'inProgress','items':[]}})
+        if guide.startswith('Classify a finished Cala task turn'):
+            assert standalone and not servers and not os.getenv('CALA_ROLE')
+            dialog = json.loads(prompt)
+            if trace := os.getenv('CALA_TEST_REVIEW_LOG'):
+                with open(trace, 'a') as log:
+                    print(json.dumps([model, params.get('effort'), dialog]), file=log)
+            if dialog['final'] == '按仓库的前端设计 SOP，等你确认设计稿后再实现。':
+                if dialog['goal'] == 'slow-review':
+                    time.sleep(2)
+                complete(turn, text=json.dumps(dict(state='reply', title='确认设计稿', quote='等你确认设计稿')))
+            elif dialog['goal'] == 'invalid-review':
+                complete(turn, text='invalid')
+            else:
+                complete(turn, text='{"state":"clear"}')
+            continue
+        if prompt in ('先出设计稿，确认后再开发', 'slow-review'):
+            complete(turn, text='按仓库的前端设计 SOP，等你确认设计稿后再实现。')
+            continue
         if prompt == '切换网络，看看任务怎么发送':
             html = Path(__file__).with_name('visualize.html').read_text()
             complete(turn, text='手机优先直连 **Mac mini**，连不上时尝试中转。\n\n```visualize 任务路径\n'+html+'```\n\n两条线路都不可用时，草稿留在手机上。')
@@ -269,8 +287,8 @@ for line in sys.stdin:
                 text=prompt.splitlines()[0]
                 cli('bot','progress',text,'核对依赖','--completed','3','--total','13')
                 continue
-            if '创建 Beacon 项目并准备初始化' in prompt:
-                cli('bot','progress','Beacon 初始化','创建项目')
+            if '创建 Cala Test 3 项目并准备初始化' in prompt:
+                cli('bot','progress','Cala Test 3 初始化','创建项目')
                 for _ in range(80):
                     if any(j['title']=='定位 Radar' for j in cli('bot','jobs')['items']):
                         break
@@ -278,8 +296,8 @@ for line in sys.stdin:
                 else:
                     raise AssertionError('Expected a concurrent request')
                 time.sleep(.2)
-                cli('project','create','Beacon','--space','personal')
-                cli('bot','progress','Beacon 初始化','初始化工作区')
+                cli('project','create','Cala Test 3','--space','personal')
+                cli('bot','progress','Cala Test 3 初始化','初始化工作区')
                 continue
             def frontend_call(tool, arguments):
                 call_id=str(uuid.uuid4())

@@ -72,11 +72,11 @@ with tempfile.TemporaryDirectory(prefix='cala-no-git-') as tmp:
         launcher.write_text('#!/bin/sh\nexit 1\n')
         launcher.chmod(0o755)
         assert request('/v1/git')['installed'] is False
-        request('/v1/projects', {'name':'Unavailable Git launcher'})
+        request('/v1/projects', {'name':'Cala Test 2'})
         launcher.unlink()
         space = request('/v1/spaces', {'name':'No Git'})
         assert not (data/'spaces'/space['id']/'inspiration/.git').exists()
-        project = request('/v1/projects', {'name':'Existing Project'})
+        project = request('/v1/projects', {'name':'Cala Test'})
         directory = Path(project['workdir'])
         (directory/'note.md').write_text('before Git')
         task = run(project['id'])

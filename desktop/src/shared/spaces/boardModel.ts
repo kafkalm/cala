@@ -11,12 +11,20 @@ export type PendingTask = {
   topicId: string;
   title: string;
   topicTitle: string;
-  kind: 'pendingApproval' | 'pendingInput' | 'pendingIssue';
+  kind: 'pendingApproval' | 'pendingInput' | 'pendingIssue' | 'pendingVerification';
   project: string;
   requestTitle?: string;
   requestId?: string;
   device?: ExecutionDevice;
 };
+
+// Only the presentation changes. A completed thread always accepts a regular reply.
+export function boardTaskStatus({ status, attention, race_state }: Pick<ExecutionTask, 'status' | 'attention' | 'race_state'>) {
+  if (status !== 'completed' || !attention || attention.dismissed || race_state === 'inactive') return status;
+  if (attention.kind === 'checking') return 'running';
+  if (attention.kind === 'reply' || attention.kind === 'unknown') return 'needs_input';
+  return status;
+}
 
 export type BoardProgress = {
   snapshot_at: number;
@@ -193,9 +201,10 @@ export function boardView(
     const item = topicsById.get(card.id)!;
     for (const task of tasksByTopic.get(card.id) ?? []) {
       if (needsReply.has(task.id) || task.race_state === 'inactive') continue;
-      if (!['waiting_for_approval', 'needs_input', 'failed', 'interrupted'].includes(task.status)) continue;
+      const status = boardTaskStatus(task);
+      if (!['waiting_for_approval', 'needs_input', 'failed', 'interrupted'].includes(status)) continue;
       pending.push({
-        key: task.id,
+        key: task.attention?.id ? JSON.stringify([task.id, task.attention.id]) : task.id,
         id: task.id,
         topicId: item.id,
         title: task.title,
@@ -205,11 +214,13 @@ export function boardView(
         requestId: task.attention?.request_id,
         device: item.device,
         kind:
-          task.status === 'waiting_for_approval'
-            ? 'pendingApproval'
-            : task.status === 'needs_input'
-              ? 'pendingInput'
-              : 'pendingIssue',
+          task.attention?.kind === 'unknown'
+            ? 'pendingVerification'
+            : status === 'waiting_for_approval'
+              ? 'pendingApproval'
+              : status === 'needs_input'
+                ? 'pendingInput'
+                : 'pendingIssue',
       });
     }
   }
@@ -262,7 +273,7 @@ function topicDestination(
     ...(task && { topicId: topic.id }),
     projectId: topic.project_id,
     context: task ? project + ' / ' + topic.title : project,
-    status: item.status,
+    status: task ? boardTaskStatus(task) : item.status,
     archived: topic.status === 'archived',
   };
 }

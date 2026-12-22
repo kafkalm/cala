@@ -9,7 +9,7 @@ pub(super) const ADAPTER: Adapter = Adapter {
     command: "openma-pi-acp",
     protocol: Protocol::Acp,
     modes: &["full_access"],
-    api_sources: &[],
+    api_sources: &["openai", "anthropic", "openrouter", "deepseek"],
     compact: true,
     handoff_on_model_change: false,
     meter: None,

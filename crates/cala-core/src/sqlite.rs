@@ -77,7 +77,7 @@ impl Db {
                 INSERT INTO space_projects(project_id,space_id) VALUES ('inspiration','personal');
                 PRAGMA user_version=1;")?;
         }
-        ensure!(version <= 15, "Unsupported Cala database schema");
+        ensure!(version <= 16, "Unsupported Cala database schema");
         if version < 2 {
             tx.execute_batch("ALTER TABLE task_execution ADD COLUMN reasoning_effort TEXT; ALTER TABLE orchestration_roots ADD COLUMN reasoning_effort TEXT; PRAGMA user_version=2;")?;
         }
@@ -174,6 +174,9 @@ impl Db {
             tx.execute("INSERT INTO model_connections(id,name,adapter,base_url) VALUES(?,'Default login','native','') ON CONFLICT(id) DO NOTHING", [format!("native-{}", agent.name())])?;
         }
         tx.execute_batch("CREATE INDEX IF NOT EXISTS session_compact_by_task ON events(task_id,id) WHERE kind='session.compact'")?;
+        if version < 16 && !tx.column_exists(None, "tasks", "reply_review")? {
+            tx.execute_batch("ALTER TABLE tasks ADD COLUMN reply_review TEXT")?;
+        }
         tx.execute_batch(include_str!("api/races.sql"))?;
         if version < 11 {
             tx.execute_batch(include_str!("api/bot/history.sql"))?;
@@ -211,6 +214,9 @@ impl Db {
         )?;
         if version < 15 {
             crate::queries::cards::history::migrate(&tx)?;
+        }
+        if version < 16 {
+            tx.execute_batch(include_str!("api/bot/reply_review.sql"))?;
         }
         tx.commit()?;
         conn.execute_batch("PRAGMA journal_mode=WAL")?;

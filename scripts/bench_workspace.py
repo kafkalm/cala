@@ -26,7 +26,7 @@ def put_task(db, n):
     topic, task, session = (f'{i:08}-1111-4111-8111-{n:012}' for i in (1, 2, 3))
     label = f'Review issue {n}'
     db.execute("INSERT INTO topics(id,project_id,title,worktree) VALUES(?,'inspiration',?,0)", (topic, label))
-    db.execute("INSERT INTO tasks VALUES (?,?,?,?,'completed','ask_for_approval')",
+    db.execute("INSERT INTO tasks(id,topic_id,title,prompt,status,permission_mode) VALUES (?,?,?,?,'completed','ask_for_approval')",
                (task, topic, label, 'Check the last build for regressions and report findings.'))
     db.execute('UPDATE topics SET entry_task_id=? WHERE id=?', (task, topic))
     db.execute("INSERT INTO sessions(id,task_id,provider_id) VALUES(?,?,?)", (session, task, task))
@@ -303,7 +303,7 @@ def bench_year(binary):
             if db.execute("PRAGMA user_version").fetchone()[0] < 15:
                 raise ValueError('--suite year requires a Core build with daily usage history')
             db.executemany("INSERT INTO projects(id,name,workdir) VALUES(?,?,?)",
-                           ((str(i), str(i), tmp) for i in range(projects)))
+                           ((str(i), f'Cala Test {i}', tmp) for i in range(projects)))
             db.executemany("INSERT INTO space_projects VALUES(?,'personal')", ((str(i),) for i in range(projects)))
             db.executemany("""
                 INSERT INTO token_usage_history

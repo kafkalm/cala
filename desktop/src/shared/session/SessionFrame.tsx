@@ -5,10 +5,10 @@ import { ChatSwitch, SideChat, useSideChat } from './SideChat';
 import { sideQuestion } from './completion';
 import { GitStatus } from '../monitor/MergeQueue';
 import { pollWhileVisible } from '../spaces/workspacePolling';
-import type { TopicGit } from '../spaces/boardModel';
+import { boardTaskStatus, type TopicGit } from '../spaces/boardModel';
 import { uiText } from '../../i18n';
 import { workspaceError } from '../../api/workspace';
-import { capturePosition, restorePosition, type ReadingPosition } from '../../ui/readingPosition';
+import { capturePosition, observeLaterMessages, restorePosition, type ReadingPosition } from '../../ui/readingPosition';
 import {
   sessionHistory,
   offlineScope,
@@ -401,6 +401,8 @@ export function useSession(
   const detail = useRef<(id: number) => Promise<void>>(async () => {});
   const [hasLater, setHasLater] = useState(false);
   const later = useRef<() => Promise<void>>(async () => {});
+  const laterSentinel = useRef<HTMLDivElement>(null);
+  const [laterError, setLaterError] = useState('');
   const earlier = useRef<() => Promise<void>>(async () => {});
 
   const loadEarlier = useCallback(() => {
@@ -556,6 +558,8 @@ export function useSession(
       () => stick.current,
     );
     detail.current = history.detail;
+    setHasLater(false);
+    setLaterError('');
     later.current = history.later;
     earlier.current = history.earlier;
     setVerified(!interaction.validateReply);
@@ -625,6 +629,11 @@ export function useSession(
       window.removeEventListener('online', poll);
     };
   }, [task?.id, hostId, visible, snapshotOnly]);
+  useEffect(() => {
+    const node = laterSentinel.current;
+    if (!node || !visible || snapshotOnly || laterError) return;
+    return observeLaterMessages(scroller.current!, node, later.current, error => setLaterError(workspaceError(error)));
+  }, [hasLater, visible, snapshotOnly, laterError]);
   // A batch can reveal several lines after the network update. Respect manual scrollback.
   useLayoutEffect(() => {
     const node = scroller.current;
@@ -641,7 +650,7 @@ export function useSession(
   useLayoutEffect(() => {
     const node = scroller.current;
     if (node && stick.current && !hasLater && (!position || restored.current)) node.scrollTop = node.scrollHeight;
-  }, [events, requests, hasLater, position, appearance.chatFontSize]);
+  }, [events, requests, hasLater, position, appearance.chatFontSize, task.attention?.kind]);
 
   const canSend =
     !busy &&
@@ -825,6 +834,22 @@ export function useSession(
     next?.focus({ preventScroll: true });
     responseFocus.current = '';
   }, [requestRows]);
+  const review = !inactive && task.status === 'completed' && task.attention?.id &&
+    (task.attention.kind === 'reply' || task.attention.kind === 'unknown') ? task.attention : undefined;
+  const [changingReview, setChangingReview] = useState(false);
+  async function toggleReview() {
+    if (!review || changingReview) return;
+    setChangingReview(true);
+    setError('');
+    try {
+      await api('replyReview', { id: task.id, review: review.id, dismissed: !review.dismissed });
+      await refresh();
+    } catch (e) {
+      setError(workspaceError(e));
+    } finally {
+      setChangingReview(false);
+    }
+  }
   const focusedVisit = useRef(0);
   useEffect(() => {
     if (!attentionVisit || focusedVisit.current === attentionVisit) return;
@@ -836,7 +861,7 @@ export function useSession(
             CSS.escape(attentionRequest) +
             '"]',
         )
-      : page.current?.querySelector<HTMLElement>('.chat-approval');
+      : page.current?.querySelector<HTMLElement>(review ? '.session-reply-review' : '.chat-approval');
     const issue = ['failed', 'interrupted'].includes(task.status);
     const activity = issue
       ? Array.from(page.current?.querySelectorAll<HTMLDetailsElement>('.chat-activity[data-failed]') || []).at(-1)
@@ -852,7 +877,7 @@ export function useSession(
     target.scrollIntoView({ block: 'center' });
 
     (interaction.focusRequest?.(target) || target).focus({ preventScroll: true });
-  }, [attentionVisit, attentionRequest, requestRows, events, task.status]);
+  }, [attentionVisit, attentionRequest, requestRows, events, task.status, review]);
   const predictionTurn = useMemo(() => {
     if (
       !visible ||
@@ -887,20 +912,23 @@ export function useSession(
     });
     return { receipts, messages };
   }, [requestRows, entries]);
+  const displayStatus = boardTaskStatus(task);
   const status =
-    task.status === 'completed'
+    displayStatus === 'completed'
       ? uiText('sessionCompleted')
-      : t(
-          ['needs_input', 'waiting_for_approval', 'failed', 'interrupted'].includes(task.status)
-            ? 'boardNeedsYou'
-            : task.status === 'queued'
-              ? 'chatReady'
-              : 'boardWorking',
-        );
+      : review?.kind === 'unknown'
+        ? t('pendingVerification')
+        : t(
+            ['needs_input', 'waiting_for_approval', 'failed', 'interrupted'].includes(displayStatus)
+              ? 'boardNeedsYou'
+              : task.status === 'queued'
+                ? 'chatReady'
+                : 'boardWorking',
+          );
   const working = task.status === 'running' && verified && !snapshotOnly;
   const sessionMeta = (
     <div className="session-meta">
-      <span className="session-status" data-status={task.status} data-working={working || undefined} title={status}>
+      <span className="session-status" data-status={displayStatus} data-working={working || undefined} title={status}>
         <span>{status}</span>
       </span>
       {!task.race_state && <GitStatus git={topic.git} details />}
@@ -987,16 +1015,33 @@ export function useSession(
               {...contentProps}
               open={openFromChat}
             />
-            {!hasLater && verified && raceAction}
-            {hasLater && (
-              <button
-                type="button"
-                className="session-history-sentinel"
-                onClick={() => void later.current().catch((e) => setError(workspaceError(e)))}
-              >
-                {uiText('newerMessages')}
-              </button>
+            {!hasLater && review && (
+              <div className="session-reply-review" tabIndex={-1} data-dismissed={review.dismissed || undefined}>
+                <MessageSquare size={15} aria-hidden="true" />
+                <span role="status">
+                  {review.dismissed ? t('noReplyNeeded') : review.title || t('pendingVerification')}
+                </span>
+                <button
+                  type="button"
+                  disabled={changingReview || !verified || snapshotOnly}
+                  aria-busy={changingReview}
+                  onClick={() => void toggleReview()}
+                >
+                  {changingReview && <LoaderCircle size={14} className="spin" />}
+                  {review.dismissed ? t('undoMove') : t('noReplyNeeded')}
+                </button>
+              </div>
             )}
+            {!hasLater && verified && raceAction}
+            {hasLater && visible && !snapshotOnly && (laterError ? (
+              <button type="button" onClick={() => setLaterError('')}>
+                {laterError} · {uiText('retry')}
+              </button>
+            ) : (
+              <div ref={laterSentinel} role="status" aria-label={uiText('loading')} style={{ alignSelf: 'center' }}>
+                <LoaderCircle className="spin" size={16} />
+              </div>
+            ))}
             {snapshotOnly && (
               <p role="status" className="session-error">
                 {uiText('connectSessionHost')}

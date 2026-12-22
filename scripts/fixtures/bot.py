@@ -66,7 +66,7 @@ def run_bot(thread, prompt, data, tools=(), call=None):
     if '顺便帮我看下订单回归。' in prompt:
         cli(['bot','progress','订单回归','核对测试环境'])
         return '<a2ui>Column([Question("这次回归用哪个环境？", ["预发布环境","本地环境"]), Button("继续")])</a2ui>'
-    if '顺便看下 Orbit 的订单回归。' in prompt:
+    if '顺便看下 Cala Test 2 的订单回归。' in prompt:
         cli(['bot','progress','Orbit 订单回归','检查运行状态'])
         pending=cli(['bot','attention','--space','personal'])['items']
         item=next(j for j in pending if j['kind']=='approval')
@@ -177,27 +177,27 @@ def run_bot(thread, prompt, data, tools=(), call=None):
             receipt = result('client_navigate',view='radar',project='inspiration')
             assert receipt['actual']==dict(view='radar',project='inspiration')
         return '已核对界面结果 ' + receipt['status']
-    if '打开 Tide Radar' in prompt:
-        project = next(p for p in cli(['snapshot'])['projects'] if p['name']=='Tide')
+    if '打开 Cala Test Radar' in prompt:
+        project = next(p for p in cli(['snapshot'])['projects'] if p['name']=='Cala Test')
         receipt=result('client_navigate', view='radar', project=project['id'])
         assert receipt['actual']==dict(view='radar',project=project['id'])
         return '已核对界面结果 ' + receipt['status']
     if '打开它的 Radar' in prompt:
-        source=next(j['flow'] for j in recent if j['text']=='创建 Beacon 项目并准备初始化')
+        source=next(j['flow'] for j in recent if j['text']=='创建 Cala Test 3 项目并准备初始化')
         cli(['bot','progress','定位 Radar','等待项目创建'])
         cli(['bot','wait',ctx['flow_id']],reject=True)
         data=cli(['bot','wait',source,'--until','project'])
         assert data['ready'] and data['state']=='running' and len(data['objects'])==1,data
         project=data['objects'][0]
-        assert project['name']=='Beacon' and project['kind']=='project'
+        assert project['name']=='Cala Test 3' and project['kind']=='project'
         receipt=result('client_navigate',view='radar',project=project['id'])
         assert receipt['actual']==dict(view='radar',project=project['id'])
-        return '已打开 Beacon 的 Radar。'
-    if '新建 Harbor' in prompt:
-        project = cli(['project','create','Harbor','--space','personal'])
+        return '已打开 Cala Test 3 的 Radar。'
+    if '新建 Cala Test 2' in prompt:
+        project = cli(['project','create','Cala Test 2','--space','personal'])
         receipt = result('client_navigate', view='radar', project=project['id'])
         assert receipt['actual']==dict(view='radar',project=project['id'])
-        return 'Harbor Radar opened'
+        return 'Cala Test 2 Radar opened'
     if '打开登录页会话' in prompt:
         snapshot = cli(['snapshot'])
         topic = next(t for t in snapshot['topics'] if t['title']=='登录页')
@@ -281,15 +281,15 @@ def run_bot(thread, prompt, data, tools=(), call=None):
         assert cli(['project','set','inspiration','-'],dict(default_model='fixture-worker'))['default_model']=='fixture-worker'
         assert '401' in cli(['api','GET','/v1/pairing/code'],reject=True)
         return 'settings ok'
-    if '新建 Tide' in prompt:
+    if '新建 Cala Test' in prompt:
         state.write_text(thread)
         cli(['snapshot'])
-        cli(['project','create','Tide','--space','personal'])
-        return '<a2ui>root = Column([TopicPreview("Tide / 登录页"), Question("首版用哪种登录方式？", ["邮箱验证码","手机验证码"]), Button("开始执行")])</a2ui>'
+        cli(['project','create','Cala Test','--space','personal'])
+        return '<a2ui>root = Column([TopicPreview("Cala Test / 登录页"), Question("首版用哪种登录方式？", ["邮箱验证码","手机验证码"]), Button("开始执行")])</a2ui>'
     if '首版用哪种登录方式' in question:
         assert thread == state.read_text()
         assert '"option_ids":["邮箱验证码"]' in prompt
-        project = next(p for p in cli(['snapshot'])['projects'] if p['name']=='Tide')
+        project = next(p for p in cli(['snapshot'])['projects'] if p['name']=='Cala Test')
         result = cli(['topic','start',project['id'],'登录页','--prompt','做邮箱验证码登录页'])
         topic = result['topic']['id']
         return f'<a2ui>root = Column([Text("已创建登录页"),TopicCard("{topic}")])</a2ui>'

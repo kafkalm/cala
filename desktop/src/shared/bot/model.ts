@@ -1,5 +1,6 @@
 import { currentLocale, uiText as t } from '../../i18n';
 import { scopedKey } from '../../api/offline';
+import { workspaceApi } from '../../api/workspace';
 import type { AgentSelection } from '../topics/AgentPicker';
 import type { PendingTask } from '../spaces/boardModel';
 import type { BotTarget, Entry } from './Surface';
@@ -116,10 +117,43 @@ export type Controls = {
   selection?: Quote;
 };
 export const timeZone = () => Intl.DateTimeFormat().resolvedOptions().timeZone;
-export const agentKey = () => scopedKey('bot.agent');
+export const agentKey = (host = '') => scopedKey(host ? 'bot.agent.' + host : 'bot.agent');
 export const draftKey = () => scopedKey('bot.draft');
-export const readAgent = (): AgentSelection =>
-  JSON.parse(localStorage.getItem(agentKey()) || 'null') || { agent: 'codex' };
+export const readAgent = (host?: string): AgentSelection =>
+  JSON.parse(localStorage.getItem(agentKey(host)) || 'null') || { agent: 'codex' };
+
+// Serialize picker changes. A slower refresh must never overwrite a later save.
+let writes = Promise.resolve();
+export function saveAgent(selection: AgentSelection, hostId = '') {
+  const key = agentKey(hostId);
+  const save = writes.then(async () => {
+    const result = await workspaceApi<{ selection: AgentSelection }>('saveBotAgent', { selection, hostId });
+    localStorage.setItem(key, JSON.stringify(result.selection));
+    window.dispatchEvent(new Event('cala:bot-settings'));
+    return result.selection;
+  });
+  writes = save.then(() => {}, () => {});
+  return save;
+}
+
+export async function syncAgent(hostId = '') {
+  const pending = writes;
+  const key = agentKey(hostId);
+  await pending;
+  const { selection } = await workspaceApi<{ selection: AgentSelection | null }>('getBotAgent', { hostId });
+  if (pending !== writes || key !== agentKey(hostId)) return;
+  let current = selection;
+  if (!current && localStorage.getItem(key)) {
+    const result = await workspaceApi<{ selection: AgentSelection }>('saveBotAgent', {
+      selection: readAgent(hostId), hostId, initialize: true,
+    });
+    current = result.selection;
+  }
+  if (current && pending === writes && key === agentKey(hostId)) {
+    localStorage.setItem(key, JSON.stringify(current));
+    window.dispatchEvent(new Event('cala:bot-settings'));
+  }
+}
 export const time = (at: number, zone?: string) =>
   new Date(at).toLocaleTimeString(currentLocale(), {
     hour: '2-digit',

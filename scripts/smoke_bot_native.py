@@ -221,7 +221,7 @@ def exercise(agent, home, model):
         base = 'http://' + line.split('listening on ')[1].split()[0]
         # Exercise real provider serialization in a project, including a
         # second turn on the resident session. Never write project instructions.
-        project = api('projects', dict(name='Native'))
+        project = api('projects', dict(name='Cala Test'))
         root = Path(project['workdir'])
         (root/'AGENTS.md').write_text('Existing project instructions.')
         topic = api('topics', dict(project_id=project['id'],title='Native',worktree=False))

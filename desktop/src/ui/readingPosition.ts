@@ -58,3 +58,28 @@ export function restorePosition(node: HTMLElement, position: ReadingPosition) {
       box(item).top - node.getBoundingClientRect().top + listInset(node, position.top) - position.offset;
   else node.scrollTop = position.top;
 }
+
+export function observeLaterMessages(
+  root: HTMLElement,
+  node: HTMLElement,
+  load: () => Promise<void>,
+  onError: (error: unknown) => void,
+) {
+  let cancelled = false;
+  const observer = new IntersectionObserver(async (records) => {
+    if (cancelled || !records.at(-1)?.isIntersecting) return;
+    observer.unobserve(node);
+    try {
+      await load();
+      // A page of tool events may add no height. Check again after the cursor advances.
+      if (!cancelled) observer.observe(node);
+    } catch (error) {
+      if (!cancelled) onError(error);
+    }
+  }, { root, rootMargin: '0px 0px 240px' });
+  observer.observe(node);
+  return () => {
+    cancelled = true;
+    observer.disconnect();
+  };
+}

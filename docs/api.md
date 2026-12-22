@@ -29,6 +29,7 @@ Host-only management routes return 403 for a valid paired device and 401 for mis
 | GET | `/v1/tasks/{id}` | Task and Session. `session.active_turn_id` is null when idle or starting. Use `?metrics=true` for just the current turn ID, context usage and output rate fields under `session`. |
 | POST | `/v1/tasks/{id}/run` | Start queued task; retry failed/interrupted task only if no native session ID exists |
 | POST | `/v1/tasks/{id}/reply` | `{prompt}`; start next turn when idle, steer current turn when active |
+| POST | `/v1/tasks/{id}/reply-review` | Send `{review, dismissed}` with the current `attention.id` and a boolean to dismiss or restore a reminder. A stale ID fails. No message is sent. |
 | POST | `/v1/tasks/{id}/steer` | `{prompt, expected_turn_id}`; never silently starts a new turn |
 | POST | `/v1/tasks/{id}/interrupt` | Interrupt the active turn. Observe the interrupted status through events or the Task endpoint. |
 | POST | `/v1/tasks/{id}/resume` | Continue an interrupted Task in its original Session. Other states return 409. |
@@ -159,6 +160,7 @@ See the [Bot API](design/proposals/cala-bot/implementation/README.md#实际接�
 | Method | Route | Purpose |
 | --- | --- | --- |
 | POST | `/v1/bot/send` | Send a message with UUID `id`, `text`, optional `home: true` or explicit `flow`, workspace context and optional `client`. Reusing the same ID and payload returns the existing flow. |
+| GET, PUT | `/v1/bot/agent` | Read or save the Core's Bot `{selection}` containing `agent` and optional `provider_id`, `model` and `reasoning_effort`. An unset selection reads as null. Use `initialize: true` to import a local preference only when unset. |
 | GET | `/v1/workspace/activity?tab=chat` | Read one timeline across jobs. Order by `seq`. Page with `before` or `after`, or load an `anchor` entry by ID. The live page includes `active`, `jobs` and `version`. Use `track` for earlier active job IDs. |
 | GET | `/v1/bot/updates?after=N&stream=S` | Wait up to six seconds for a job change or assistant text. Omit `stream` for job changes only. Each Core owns its own cursors. |
 | GET | `/v1/bot/jobs` | Return unfinished flows with their title, step, counters, parent, project, schedule and latest result ID. |
@@ -200,6 +202,8 @@ queued → running ⇄ waiting_for_approval / needs_input
 ```
 
 `needs_input` now means a live agent question, not an inferred JSON outcome in assistant text. Both waiting states keep the current Task active. `completed` means the agent reported a successful turn, not independent acceptance testing. No output schema or appended system-style instruction is forced on user prompts.
+
+For a successful user-facing text turn, Core uses the executor's Bot selection for one independent [reply review](design/proposals/reply-needed/README.md). The Task remains `completed` and accepts a new `/reply` immediately. While `attention.kind` is `checking`, the Topic stays `working` unless another item needs attention. A clear result removes the review. An undismissed `reply` (with an action title) or `unknown` (including a timeout) moves the Topic to `needs_you` without creating a request. An accepted new turn or agent switch invalidates the previous review ID. Reads never trigger inference.
 
 On Core restart, running tasks automatically open a new turn in their saved agent session. Work claimed before a native session ID existed starts with the saved intent. The logical Session and worktree are retained. Queued ordinary tasks and terminal tasks stay idle. If the agent cannot resume its saved session the task fails visibly.
 
@@ -686,7 +690,7 @@ Providers belong to the execution host. Settings manages them. For a picker, cal
 | kind | User setup | Further fields |
 | --- | --- | --- |
 | `subscription` | Use a CLI login. A built-in default is available for each Agent. Additional named profiles are available for providers with a subscription account pool. | Responses include `builtin`. A managed profile exposes `login` in `actions`. |
-| `api` | Supply an API key. | `openai`, `anthropic` and `openrouter` use fixed endpoints. Use `custom` for a compatible gateway. |
+| `api` | Supply an API key. | `openai`, `anthropic`, `openrouter` and `deepseek` use fixed endpoints. Use `custom` for a compatible gateway. |
 
 The kind identifies the access path. A default login can exist before sign-in, and a key can belong to a prepaid plan. Neither is proof of a billing entitlement.
 
@@ -713,23 +717,33 @@ Create a named Codex profile with `POST /v1/providers {"kind":"subscription","ag
 | --- | --- |
 | Save a custom API | `POST /v1/providers` with `{"kind":"api","source":"custom","protocol":"openai-responses","base_url":"https://gateway.example/v1","api_key":"<key>"}`. Omit `name` to use the hostname. |
 | Save OpenRouter | `POST /v1/providers` with `{"kind":"api","source":"openrouter","api_key":"<key>"}`. Optional `name` defaults to OpenRouter. |
-| List providers | `GET /v1/providers` returns `{"providers":[{"id":"…","name":"Work OpenRouter","kind":"api","source":"openrouter","base_url":"https://openrouter.ai/api/v1","agents":["codex","claude"],"actions":["rename","rotate_key","delete"]}]}` |
-| List models | `GET /v1/agents/codex/models?provider_id=ID` or substitute `claude`. Returns selectable models with `id`, `name`, `reasoning_efforts` and optional `verified`. Upstream API failures return 502 when no usable catalog is cached. |
+| List providers | `GET /v1/providers` returns `{"providers":[{"id":"…","name":"Work OpenRouter","kind":"api","source":"openrouter","base_url":"https://openrouter.ai/api/v1","agents":["codex","claude","pi","dsh"],"actions":["rename","rotate_key","delete"]}]}` |
+| List models | `GET /v1/agents/codex/models?provider_id=ID` or substitute `claude`, `pi` or `dsh`. Returns selectable models with `id`, `name`, `reasoning_efforts` and optional `verified`. Upstream API failures return 502 when no usable catalog is cached. |
 | Set Project default | `PATCH /v1/projects/PROJECT` with `{"default_agent":"codex","default_provider_id":"ID","default_model":"openrouter/auto"}` |
 | Start Topic with defaults | `POST /v1/topics/start` with `{"project_id":"PROJECT","title":"Review the parser"}` |
 | Override in a Session | `PUT /v1/tasks/TASK/session/config` with `{"agent":"claude","provider_id":"ID","model":"openrouter/auto","permission_mode":"ask_for_approval"}` |
 | Rename or rotate key | `PATCH /v1/providers/ID` with `name` or `api_key`. Running turns retain their credentials; a new turn reloads a rotated key. |
 | Delete | `DELETE /v1/providers/ID`. Returns 409 while selected by a Project, Session, pending configuration or worker template. |
 
-**Custom gateways.** In Setup or Settings, select Add API → Other. Use an HTTP(S) base URL without credentials, query or fragment. Codex uses `openai-responses` with Bearer authentication, appending `/responses` and using `/models` for discovery. Claude Code uses `messages` with an API key, appending `/v1/messages` and using `/v1/models`. A trailing `/v1` is removed for Claude. Chat Completions alone is insufficient. Saving checks the URL locally. If discovery is unavailable, enter the model ID in the model picker. Changing `base_url` via PATCH requires a new `api_key` in the same request. The protocol stays fixed.
+**Custom gateways.** In Setup or Settings, select Add API → Other. Use an HTTP(S) base URL without credentials, query or fragment. Choose a protocol supported by the gateway and Agent.
+
+| Protocol | Agents | Request path | Model list |
+| --- | --- | --- | --- |
+| `openai-responses` | Codex, Pi, DSH | `/responses` | `/models` |
+| `messages` | Claude Code, Pi, DSH | `/v1/messages` | `/v1/models` |
+| `openai-completions` | Pi, DSH | `/chat/completions` | `/models` |
+
+For Messages, Cala removes a trailing `/v1` from the base URL. For both OpenAI protocols, include the version path in the base URL if the gateway requires one. Saving checks the URL locally. If discovery is unavailable, enter the model ID in the model picker. Changing `base_url` via PATCH requires a new `api_key` in the same request. The protocol stays fixed.
 
 **OpenRouter setup.** From a terminal run `cala provider add openrouter`, paste the key into the hidden prompt, and press Enter. A custom name is optional. Use `cala --host HOST provider add openrouter` to save on a paired executor. In scripts the same command accepts one raw key line from stdin. The Core verifies new and replacement keys with [OpenRouter’s current key endpoint](https://openrouter.ai/docs/api/api-reference/api-keys/get-current-api-key) before writing. This makes no model request. A rejected or management key returns 422, rate limiting returns 429, timeout returns 504, and an unavailable or malformed upstream returns 502. A failed check leaves the previous connection and key intact. Success confirms the credential at that moment; model entitlement and available credit are separate. Renaming an existing connection works offline.
 
 For scripts that explicitly request both operations, `--project PROJECT_ID` (optional `project_id` on create) also assigns the new connection as that Project’s default. This preserves its Agent and clears its previous model selection. An incompatible Agent returns 409 and nothing is saved.
 
-**Agent compatibility.** One OpenRouter connection works with both Codex and Claude Code. Core selects the Responses and Messages addresses respectively. If no model is selected, OpenRouter receives `openrouter/auto`. Codex can also connect directly to OpenAI and Claude Code to Anthropic. Pi, DeepSeek Harness, OpenCode and Antigravity use their own CLI settings.
+**Agent compatibility.** OpenRouter uses Responses for Codex, Messages for Claude Code and Chat Completions for Pi and DeepSeek Harness (DSH). Codex also supports OpenAI, and Claude Code supports Anthropic. Pi and DSH support both, plus DeepSeek via `cala provider add deepseek`. OpenCode and Antigravity use their own CLI settings.
 
-**API model discovery.** For OpenRouter, Core requests the [account catalog](https://openrouter.ai/openapi.json) at `/models/user` with `client=codex` or `client=claude_code`. All API connections, including custom gateways, use the configured credentials. Core checks declared endpoint support, text input and output, and tool calling. Model vendors can differ from the Agent vendor. When a gateway supplies only IDs, Core removes recognizable non-agent families and keeps unknown aliases selectable. Custom connections also accept a manually entered ID. Discovery sends no generation requests.
+If no model is selected, OpenRouter receives `openrouter/auto`. For other API connections, Pi and DSH use the first compatible model returned by the provider. An explicit model ID skips discovery at launch.
+
+**API model discovery.** For OpenRouter, Core requests the [account catalog](https://openrouter.ai/openapi.json) at `/models/user` with `client=codex` or `client=claude_code`. Pi and DSH omit the client filter. All API connections, including custom gateways, use the configured credentials. Core checks declared endpoint support, text input and output, and tool calling. Model vendors can differ from the Agent vendor. When a gateway supplies only IDs, Core removes recognizable non-agent families and keeps unknown aliases selectable. Custom connections also accept a manually entered ID. Discovery sends no generation requests.
 
 After a successful turn, Core remembers the model ID for that Agent and connection. Previously successful models that remain in the catalog appear first with `verified: true`. This records past use and cannot guarantee future availability or every tool call. Rotating a key or replacing a gateway clears that history. An empty API result replaces the previous list. Upstream 401 and 403 responses invalidate the list and surface as 502 to the client.
 

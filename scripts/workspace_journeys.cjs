@@ -138,7 +138,7 @@ async function settingsJourney(p,mobile,project,api,electron,dir){
    await form.getByText(labels.invalidRepository).waitFor();
    assert.equal(await form.locator('#project-url').inputValue(),'invalid-url');
    await form.getByText(labels.extensionDirectory).click();
-   await form.locator('#new-project-name').fill('Created in UI');
+   await form.locator('#new-project-name').fill('Cala Test 2');
    await form.locator('.emoji-trigger').click();
    const emojis=p.locator('.emoji-grid button');
    const before=await emojis.count();
@@ -149,7 +149,7 @@ async function settingsJourney(p,mobile,project,api,electron,dir){
    // Core returns the saved project. A failed list refresh must not invite a duplicate submission.
    await interrupt(p,electron,false,'/snapshot');
    await form.locator('footer .settings-primary').click();
-   const created=p.locator('[data-project-nav]:visible').filter({hasText:'Created in UI'});
+   const created=p.locator('[data-project-nav]:visible').filter({hasText:'Cala Test 2'});
    await created.and(p.locator('[aria-current=page]:focus')).waitFor();
    assert.ok((await created.innerText()).includes(icon),'new project should retain its chosen icon');
    await p.locator('.sidebar-user-settings').click();
@@ -188,7 +188,7 @@ async function settingsJourney(p,mobile,project,api,electron,dir){
    await advanced.getByRole('button',{name:labels.projects,exact:true}).click();
    const list=p.locator('.settings-project-list');
    await p.locator('.settings-project-search input').fill(project.name);
-   await list.locator('.project-summary').filter({hasText:project.name}).first().waitFor();
+   await list.locator('.project-summary').filter({hasText:project.name,hasNotText:'Cala Test 2'}).first().waitFor();
    assert.equal(await list.locator('button').count(),0);
    await p.locator('.settings-back').click();
    await p.locator('.settings-back').click();
@@ -495,7 +495,7 @@ module.exports=async function journeys({win,phone,space,project,api,dir,electron
    await settingsJourney(p,mobile,project,api,electron,dir);
    if(mobile){
      await p.locator('.cala-mobile-dock').getByRole('button',{name:'项目',exact:true}).click();
-     const icon=p.locator('.mobile-project').filter({hasText:'Created in UI'}).locator('.mobile-project-icon');
+     const icon=p.locator('.mobile-project').filter({hasText:'Cala Test 2'}).locator('.mobile-project-icon');
      await icon.waitFor();
      const portrait=p.viewportSize();
      for(const [width,height] of [[382,618],[594,368],[466,678],[678,466],[669,867],[951,585],[382,618]]){
@@ -515,7 +515,7 @@ module.exports=async function journeys({win,phone,space,project,api,dir,electron
      assert.ok(await p.locator('.workspace-layout').evaluate(el=>el.scrollHeight<=el.clientHeight+1),'navigation must stay inside the viewport on rotation');
      assert.ok((await icon.innerText()).trim(),'desktop project icon must reach mobile');
      const projects=(await api('/v1/workspace/spaces/'+space.id+'/snapshot')).projects;
-     const other=projects.find(row=>row.name==='Created in UI');
+     const other=projects.find(row=>row.name==='Cala Test 2');
      const sample=await api('/v1/topics',{project_id:other.id,title:'跨项目看板测试'});
      const tabs=p.locator('.mobile-tabs');
      await tabs.getByRole('button',{name:'看板',exact:true}).click();
@@ -525,7 +525,7 @@ module.exports=async function journeys({win,phone,space,project,api,dir,electron
      const source=p.locator('[id="topic-'+sample.id+'"] .topic-project');
      await source.waitFor();
      assert.ok((await source.innerText()).includes(other.icon));
-     await p.locator('.topic-project').filter({hasText:project.name}).first().waitFor();
+     await p.locator('.topic-project').filter({hasText:project.name,hasNotText:'Cala Test 2'}).first().waitFor();
      await checkBoardIcons(p);
      await p.screenshot({path:path.join(dir,'mobile-kanban.png'),animations:'disabled',scale:'css'});
      await tabs.getByRole('button',{name:'项目',exact:true}).click();
@@ -746,11 +746,11 @@ module.exports=async function journeys({win,phone,space,project,api,dir,electron
    const scopePicker=p.locator('.token-filter').first();
    await scopePicker.click();
    await interrupt(p,electron,mobile,'/token-activity');
-   await p.locator('.token-options').getByRole('button',{name:/Created in UI/}).click();
+   await p.locator('.token-options').getByRole('button',{name:/Cala Test 2/}).click();
    await p.locator('.token-error').waitFor();
    assert.ok((await p.locator('.token-summary dd').allTextContents()).every(v=>v==='—'));
    await scopePicker.click();
-   await p.locator('.token-options').getByRole('button',{name:project.name,exact:false}).click();
+   await p.locator('.token-options').getByRole('button',{name:project.name}).filter({hasNotText:'Cala Test 2'}).click();
    await p.locator('.token-content[aria-busy=false]').waitFor();
    await p.locator('.token-back').click();
    console.log(device,'archive restore focus and statistics');

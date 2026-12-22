@@ -7,6 +7,13 @@ use rusqlite::{Connection, OptionalExtension};
 use serde_json::{json, Value};
 use std::{fs, io::Write, path::Path};
 
+#[derive(Clone, Copy)]
+pub(crate) enum Wire {
+    Responses,
+    Messages,
+    Chat,
+}
+
 #[derive(PartialEq)]
 pub(crate) struct Service {
     id: String,
@@ -98,6 +105,7 @@ pub(crate) fn endpoint(adapter: &str) -> Option<&'static str> {
         "openrouter" => Some("https://openrouter.ai/api/v1"),
         "openai" => Some("https://api.openai.com/v1"),
         "anthropic" => Some("https://api.anthropic.com"),
+        "deepseek" => Some("https://api.deepseek.com"),
         _ => None,
     }
 }
@@ -105,6 +113,7 @@ pub(crate) fn custom_protocol(adapter: &str) -> Option<&'static str> {
     match adapter {
         "custom-openai" => Some("openai-responses"),
         "custom-anthropic" => Some("messages"),
+        "custom-chat" => Some("openai-completions"),
         _ => None,
     }
 }
@@ -139,7 +148,12 @@ pub(crate) fn valid_endpoint(adapter: &str, base: &str) -> bool {
         || (custom_protocol(adapter).is_some() && custom_base(base, adapter).is_ok())
 }
 pub(crate) fn supports(adapter: &str, agent: &str) -> bool {
-    let source = adapter.strip_prefix("custom-").unwrap_or(adapter);
+    let source = match adapter {
+        "custom-chat" => "deepseek",
+        "custom-openai" => "openai",
+        "custom-anthropic" => "anthropic",
+        source => source,
+    };
     AgentKind::parse(agent).is_ok_and(|kind| kind.adapter().api_sources.contains(&source))
 }
 fn connection_supports(c: &Connection, id: &str, agent: &str) -> Result<bool> {
@@ -191,6 +205,51 @@ pub(crate) fn save_key(dir: &Path, id: &str, key: &str) -> Result<()> {
     Ok(result?)
 }
 impl Service {
+    pub(crate) fn wire(&self) -> Wire {
+        match self.adapter.as_str() {
+            "anthropic" | "custom-anthropic" => Wire::Messages,
+            "deepseek" | "custom-chat" => Wire::Chat,
+            "openrouter" => match self.agent {
+                AgentKind::Codex => Wire::Responses,
+                AgentKind::Claude => Wire::Messages,
+                _ => Wire::Chat,
+            },
+            _ => Wire::Responses,
+        }
+    }
+
+    // ACP needs a concrete model when creating its launch profile. An explicit
+    // ID also works on gateways with no discovery endpoint.
+    pub(crate) async fn selection(
+        app: &App,
+        agent: AgentKind,
+        id: Option<&str>,
+        model: Option<&str>,
+    ) -> Result<(Option<Self>, Option<String>)> {
+        let Some(id) = id.filter(|id| !native(id)) else {
+            return Ok((None, model.map(str::to_owned)));
+        };
+        let service = Self::load(app, id, agent)?;
+        let model = match model {
+            Some(model) => Some(model.to_owned()),
+            None if service.adapter == "openrouter" => Some("openrouter/auto".into()),
+            None if agent.protocol() == crate::agents::stdio::Protocol::Acp => {
+                let catalog = service
+                    .models(&app.db)
+                    .await
+                    .context("Cannot discover API models. Select a model ID")?;
+                Some(
+                    catalog["models"][0]["id"]
+                        .as_str()
+                        .context("Select an API model ID")?
+                        .to_owned(),
+                )
+            }
+            None => None,
+        };
+        Ok((Some(service), model))
+    }
+
     pub fn load(app: &App, id: &str, agent: AgentKind) -> Result<Self> {
         let c = app.db.0.lock().unwrap();
         Self::load_at(&c, &app.data, id, agent)
@@ -289,7 +348,9 @@ impl Service {
                     env.push((k.into(), "0".into()));
                 }
             }
-            _ => bail!("Unsupported Agent for this connection"),
+            crate::agents::stdio::Protocol::Acp => {
+                env.push(("CALA_MODEL_API_KEY".into(), self.key.clone()));
+            }
         }
         Ok(())
     }
@@ -298,11 +359,13 @@ impl Service {
             .timeout(std::time::Duration::from_secs(10))
             .redirect(reqwest::redirect::Policy::none())
             .build()?;
-        let anthropic = matches!(self.adapter.as_str(), "anthropic" | "custom-anthropic");
+        let wire = self.wire();
+        let anthropic = matches!(wire, Wire::Messages) && self.adapter != "openrouter";
         let path = match self.adapter.as_str() {
             "openrouter" => match self.agent {
                 AgentKind::Codex => "models/user?client=codex",
                 AgentKind::Claude => "models/user?client=claude_code",
+                AgentKind::Pi | AgentKind::Dsh => "models/user",
                 _ => bail!("Unsupported OpenRouter agent"),
             },
             _ if anthropic => "v1/models",
@@ -336,7 +399,7 @@ impl Service {
                 ) {
                     prices.insert(id.to_owned(), rates.into());
                 }
-                if let Some(model) = catalog::entry(row, id, self.agent) {
+                if let Some(model) = catalog::entry(row, id, self.agent, wire) {
                     models.push(model);
                 }
             }

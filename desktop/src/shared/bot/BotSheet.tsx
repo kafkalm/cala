@@ -14,6 +14,7 @@ import { pendingLink } from './Surface';
 import {
   draftKey,
   readAgent,
+  syncAgent,
   timeZone,
   type Controls,
   type Detail,
@@ -49,7 +50,7 @@ export function useBot(
   const sheet = useRef<HTMLElement>(null);
   const input = useRef<HTMLTextAreaElement>(null);
   const [draft, setDraft] = useState(readDraft);
-  const [agent, setAgent] = useState(readAgent);
+  const [agent, setAgent] = useState(() => readAgent(host));
   const [error, setError] = useState('');
   const [pane, setPane] = useState<Pane | undefined>('pulse');
   const [details, setDetails] = useState<Detail[]>([]);
@@ -70,14 +71,21 @@ export function useBot(
     else (offlineDrafts()??sessionStorage).removeItem(draftKey());
   }, [draft]);
   useEffect(() => {
-    const update = () => setAgent(readAgent());
+    const update = () => setAgent(readAgent(host));
+    const sync = () => void syncAgent(host).catch(() => {});
+    update();
+    sync();
+    window.addEventListener('focus', sync);
+    window.addEventListener('online', sync);
     window.addEventListener('cala:bot-settings', update);
     window.addEventListener('storage', update);
     return () => {
       window.removeEventListener('cala:bot-settings', update);
       window.removeEventListener('storage', update);
+      window.removeEventListener('focus', sync);
+      window.removeEventListener('online', sync);
     };
-  }, []);
+  }, [host, mode, pane === 'settings' ? timeline.version : null]);
   const focus = () => requestAnimationFrame(() => input.current?.focus({ preventScroll: true }));
   const previous = useRef(mode);
   useLayoutEffect(() => {

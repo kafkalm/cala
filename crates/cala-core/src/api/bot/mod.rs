@@ -7,6 +7,7 @@ mod client;
 pub(crate) use client::Frontend;
 mod memory;
 mod operations;
+pub(crate) mod reply_review;
 mod review;
 pub(super) use operations::BotTurn;
 mod express;
@@ -35,6 +36,11 @@ use uuid::Uuid;
 pub(super) fn routes() -> Router<Arc<App>> {
     Router::new()
         .route("/v1/bot/send", post(send))
+        .route(
+            "/v1/bot/agent",
+            get(reply_review::selection).put(reply_review::save),
+        )
+        .route("/v1/tasks/{id}/reply-review", post(reply_review::dismiss))
         .route("/v1/bot/jobs", get(jobs::list))
         .route("/v1/bot/jobs/{id}/wait", get(wait::wait))
         .route("/v1/bot/updates", get(stream::updates))

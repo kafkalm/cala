@@ -118,7 +118,7 @@ async function panel(p) {
     await win.locator('.bot-compose textarea:focus').waitFor();
     const input = win.locator('.bot-compose textarea');
     await shot(win, 'first');
-    await input.fill('新建 Tide，开个登录页 Topic，先让我选登录方式');
+    await input.fill('新建 Cala Test，开个登录页 Topic，先让我选登录方式');
     await shot(win, 'quick');
     await input.press('Enter');
     await win.locator('.bot-request').waitFor();
@@ -185,14 +185,14 @@ async function panel(p) {
     assert.equal(await win.locator('.bot-tabs').count(), 0);
     assert.equal(await hits.count(), 3, 'only the user message, question and reply belong to chat');
     await shot(win, 'chat-history');
-    await search.fill('新建 tide');
+    await search.fill('新建 cala test');
     await hits.filter({ hasText: '已创建登录页' }).waitFor({ state: 'detached' });
-    await hits.filter({ hasText: '新建 Tide' }).waitFor();
+    await hits.filter({ hasText: '新建 Cala Test' }).waitFor();
     assert.equal(await hits.count(), 1);
-    assert.equal(await hits.locator('mark').innerText(), '新建 Tide');
+    assert.equal(await hits.locator('mark').innerText(), '新建 Cala Test');
     await hits.click();
     await win.waitForFunction(() =>
-      Array.from(CSS.highlights.get('cala-bot-match') ?? []).some((range) => range.toString() === '新建 Tide'),
+      Array.from(CSS.highlights.get('cala-bot-match') ?? []).some((range) => range.toString() === '新建 Cala Test'),
     );
     await search.fill('createSurface');
     await win.locator('.bot-tools .bot-empty').waitFor();
@@ -213,7 +213,7 @@ async function panel(p) {
     await win.locator('.bot-request').waitFor();
     assert.equal(await win.locator('.bot-request fieldset').count(), 4);
     await win.locator('.bot-request .choice-picker button').first().click();
-    await win.getByRole('menuitemradio', { name: /Tide/ }).click();
+    await win.getByRole('menuitemradio', { name: /Cala Test/ }).click();
     await win.locator('.bot-request .choice-picker button').last().click();
     await win.getByRole('menuitemradio', { name: /codex/i }).first().click();
     await win.locator('.bot-request input[type=checkbox]').first().check();
@@ -267,7 +267,7 @@ async function panel(p) {
     await phone.locator('.workspace-app[data-theme=light]').waitFor();
     assert.equal(await win.locator('.workspace-app').getAttribute('data-theme'), 'dark');
     await win.keyboard.press('Meta+Shift+k');
-    await input.fill('打开 Tide Radar');
+    await input.fill('打开 Cala Test Radar');
     await input.press('Enter');
     await win.locator('.workspace-radar .radar-workspace').waitFor();
     await win.locator('.bot-sheet[data-mode=side]').waitFor();
@@ -462,10 +462,10 @@ async function panel(p) {
       }
       throw Error('No verified result for ' + text);
     }
-    await command('新建 Harbor，直接打开 Radar', 'Harbor Radar opened');
+    await command('新建 Cala Test 2，直接打开 Radar', 'Cala Test 2 Radar opened');
     await win
       .locator('.workspace-radar header')
-      .getByText(/Harbor/)
+      .getByText(/Cala Test 2/)
       .first()
       .waitFor();
     await command('打开登录页会话', 'Login session opened');
