@@ -94,8 +94,13 @@ def run():
         return call("topics/" + topic_id + "/races", dict(prompt="Review",
                     race=dict(kind=kind, contestants=[dict(agent=worker)] * 2, **kwargs)))["race"]
 
+    def decisions():
+        return [i["race"] for i in call("bot/attention?space=personal")["items"] if i["kind"] == "race"]
+
+    assert decisions() == [start["race"]]
     child = fork("worker", commander=b)
     x, y = finished(child)
+    assert decisions() == [child]
     assert (checkout(x) / "worker-marker").read_text() == "done"
     assert call("tasks/" + x + "/changes")["entries"] == []
     (checkout(y) / "worker-marker").write_text("chosen")
@@ -105,6 +110,7 @@ def run():
     assert (right / "worker-marker").read_text() == "conflict"
     (right / "worker-marker").write_text("done")
     call("races/" + child + "/adopt", dict(task_id=y))
+    assert decisions() == [start["race"]]
     assert (right / "worker-marker").read_text() == "chosen"
     assert (right / "other").read_text() == "parallel"
     assert (left / "worker-marker").read_text() == "done"

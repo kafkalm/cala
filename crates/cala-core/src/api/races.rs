@@ -269,7 +269,13 @@ pub(super) async fn start(
 }
 
 pub(crate) fn summaries(c: &Connection, ids: &str, board: &mut Value) -> Result<()> {
-    let mut query=c.prepare("SELECT r.id,r.topic,r.kind,r.commander,r.decision,r.automatic,json_group_array(x.task ORDER BY x.rowid) FROM races r JOIN racers x ON x.race=r.id WHERE r.topic IN (SELECT value FROM json_each(?)) GROUP BY r.id ORDER BY r.rowid")?;
+    let mut query = c.prepare(
+        "SELECT r.id,r.topic,r.kind,r.commander,r.decision,r.automatic,
+            json_group_array(x.task ORDER BY x.rowid),
+            EXISTS(SELECT 1 FROM ready_races ready WHERE ready.id=r.id AND NOT ready.automatic)
+         FROM races r JOIN racers x ON x.race=r.id
+         WHERE r.topic IN (SELECT value FROM json_each(?)) GROUP BY r.id ORDER BY r.rowid",
+    )?;
     let mut rows = query.query([ids])?;
     let mut races: std::collections::HashMap<String, Vec<Value>> = Default::default();
     while let Some(row) = rows.next()? {
@@ -281,6 +287,7 @@ pub(crate) fn summaries(c: &Connection, ids: &str, board: &mut Value) -> Result<
             "decision": row.get::<_, Option<String>>(4)?,
             "automatic": row.get::<_, bool>(5)?,
             "roots": roots,
+            "needs_decision": row.get::<_, bool>(7)?,
         }));
     }
     if !races.is_empty() {
@@ -424,10 +431,14 @@ fn decide(app: &Arc<App>, id: &str, body: Decision, owner: Option<String>) -> Re
         ensure!(old == winner, "Race already decided");
         return Ok(json!({"decision":old}));
     }
-    ensure!(!tx.query_row(
-        "SELECT EXISTS(SELECT 1 FROM race_tasks WHERE race=? AND status IN ('running','needs_input','waiting_for_approval','queued'))
-         OR EXISTS(SELECT 1 FROM races WHERE commander IN (SELECT task FROM racers WHERE race=?) AND decision IS NULL)",
-        params![id,id],|r|r.get::<_,bool>(0))?,"Finish or stop outstanding tasks first");
+    ensure!(
+        tx.query_row(
+            "SELECT EXISTS(SELECT 1 FROM ready_races WHERE id=?)",
+            [id],
+            |r| r.get::<_, bool>(0)
+        )?,
+        "Finish or stop outstanding tasks first"
+    );
     if winner != "original" {
         let tree: String = tx
             .query_row(

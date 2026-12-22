@@ -50,7 +50,7 @@ fn project(board: &Value, filter: Option<&str>) -> Value {
     let mut requests: HashMap<&Value, Vec<&Value>> = HashMap::new();
     let mut seen = HashSet::new();
     for r in rows(board, "requests") {
-        if seen.insert((&r["task_id"], &r["id"])) {
+        if r["status"] == "pending" && seen.insert((&r["task_id"], &r["id"])) {
             requests.entry(&r["task_id"]).or_default().push(r);
         }
     }
@@ -74,7 +74,7 @@ fn project(board: &Value, filter: Option<&str>) -> Value {
             live.insert(&t["topic_id"]);
         }
         if let Some(pending) = requests.get(&t["id"]) {
-            for r in pending.iter().filter(|r| r["status"] == "pending") {
+            for r in pending {
                 let form = &r["interaction"];
                 let mut item = base.clone();
                 item["request"] = r["id"].clone();
@@ -123,13 +123,15 @@ fn project(board: &Value, filter: Option<&str>) -> Value {
         }
     }
     for o in rows(board, "topics") {
-        if o["status"] != "needs_you" || !topics.contains_key(&o["id"]) || live.contains(&o["id"]) {
+        if o["status"] != "needs_you" || !topics.contains_key(&o["id"]) {
             continue;
         }
-        for race in rows(o, "races")
-            .iter()
-            .filter(|r| r["decision"].is_null() && r["commander"].is_null())
-        {
+        for race in rows(o, "races").iter().filter(|r| {
+            // Older peers only report the Topic status.
+            r["needs_decision"].as_bool().unwrap_or_else(|| {
+                r["decision"].is_null() && r["commander"].is_null() && !live.contains(&o["id"])
+            })
+        }) {
             items.push(
                 json!({"kind":"race","action":"user","topic":o["id"],"topic_title":o["title"],
                 "project":o["project_id"],"host":o["hostId"],"race":race["id"]}),
@@ -148,7 +150,7 @@ fn attention_keeps_request_identity_and_omits_private_content() {
         "tasks":[{"id":"1","topic_id":"a","status":"needs_input"},{"id":"2","topic_id":"a","status":"interrupted"},
             {"id":"3","topic_id":"old","status":"failed"},{"id":"4","topic_id":"b","status":"interrupted"},
             {"id":"5","topic_id":"a","status":"failed","race_state":"inactive"}],
-        "requests":[{"id":"x","task_id":"1","status":"pending","interaction":{"kind":"question","questions":[{"secret":false}]}},
+        "requests":[{"id":"old","task_id":"2","status":"answered"},{"id":"x","task_id":"1","status":"pending","interaction":{"kind":"question","questions":[{"secret":false}]}},
             {"id":"x","task_id":"1","status":"pending"},{"id":"y","task_id":"1","status":"pending","interaction":{"kind":"question","questions":[{"secret":false},{"secret":true,"text":"never expose"}]}}],
         "unavailable":["offline"]});
     let result = project(&board, None);

@@ -96,7 +96,7 @@ function activity({ workspace, active, jobs }: Controls, group?: string): Activi
     );
   return [
     ...active.filter((j) => j.state === 'waiting'),
-    ...workspace.pending.filter((p) => p.requestId),
+    ...workspace.pending,
     ...active.filter((j) => j.state !== 'waiting'),
   ];
 }

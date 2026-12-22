@@ -210,7 +210,9 @@ export function MobileAttention({
                   <span title={item.requestTitle}>{item.requestTitle || t(item.kind)}</span>
                 </span>
                 <span className="mobile-request-action">
-                  {item.kind === 'pendingInput'
+                  {item.kind === 'pendingRace'
+                    ? uiText('compareRace')
+                    : item.kind === 'pendingInput'
                     ? uiText('reply')
                     : item.kind === 'pendingApproval'
                       ? uiText('reviewAction')

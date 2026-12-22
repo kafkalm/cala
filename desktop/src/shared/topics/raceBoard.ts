@@ -1,4 +1,4 @@
-import {boardTaskStatus} from '../spaces/boardModel';
+import {boardTaskStatus,type PendingTask,type indexBoard} from '../spaces/boardModel';
 import {workspaceRef} from '../../api/workspaceSnapshot';
 import {uiText} from '../../i18n/catalog.cjs';
 import {entryLabel,taskHeading,latestAdoption,type Race} from './raceDraft';
@@ -59,6 +59,28 @@ export function raceBoard(tasks:ExecutionTask[],races:Race[]){
    (race.decision?history:current).push({race,groups,pending});
  }
  return {ordinary,current,history};
+}
+
+export function pendingRaces({cards,topicsById,tasksByTopic,projectsById}:ReturnType<typeof indexBoard>){
+  const items:PendingTask[]=[];
+  for(const card of cards){
+    const topic=topicsById.get(card.id)!;
+    if(topic.status!=='needs_you'||!topic.races?.length)continue;
+    const {current}=raceBoard(tasksByTopic.get(card.id)??[],topic.races);
+    for(const {race,groups,pending} of current){
+      if(!(race.needs_decision??(!pending&&!race.automatic)))continue;
+      const index=Math.max(0,groups.findIndex(complete));
+      const target=groups[index]?.[0];
+      if(!target)continue;
+      items.push({
+        key:JSON.stringify([topic.id,race.id]),id:target.id,topicId:topic.id,
+        title:taskHeading(target,index,topic),
+        topicTitle:topic.title,kind:'pendingRace',device:topic.device,
+        project:projectsById.get(topic.project_id)?.name??topic.project_id,
+      });
+    }
+  }
+  return items;
 }
 
 export type SessionNode={task:ExecutionTask}|{round:BoardRace};

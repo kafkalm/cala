@@ -15,6 +15,7 @@ import type { ExecutionTask } from './TopicExecutionCard';
 
 export type RaceView = {
   round: BoardRace;
+  compare?: boolean;
   index: number;
   select: (task: ExecutionTask, attention?: boolean) => void;
   adopted: (id: string, origin: DOMRect) => void;
@@ -36,7 +37,7 @@ function describe(task: ExecutionTask) {
 export function useComparison({ session, view }: Pick<RacePageProps, 'session' | 'view'>, startInComparison: boolean) {
   const { round, index, select } = view;
   const { groups } = round;
-  const [comparing, setComparing] = useState(startInComparison && !session.attentionVisit);
+  const [comparing, setComparing] = useState(view.compare || (startInComparison && !session.attentionVisit));
   const [directory, showDirectory] = useState(false);
   const [pinned, pin] = useState<number | undefined>(groups.length > 3 || !startInComparison ? 0 : undefined);
   const [previous, setPrevious] = useState(index === 0 ? 1 : 0);

@@ -212,7 +212,8 @@ test('race history stays searchable without creating alerts or replacing the ado
       },
     ],
   } as Snapshot);
-  assert.equal(boardView(index, 'a', [], []).pending.length, 0);
+  const stale = { id: 'prior', task_id: 'loser', status: 'pending', interaction: { kind: 'approval' } };
+  assert.equal(boardView(index, 'a', [], [stale] as Snapshot['requests']).pending.length, 0);
   assert.deepEqual(
     mergeQueue(index).pending.map((item) => item.taskId),
     ['winner'],

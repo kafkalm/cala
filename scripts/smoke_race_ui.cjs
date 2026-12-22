@@ -398,10 +398,38 @@ async function comparison() {
   console.log('PASS 2/3/20 entries, drafts, pinning, search, filters, adoption, retry, image isolation and scroll restoration');
 }
 
+async function attention() {
+  const title = '优化下主按钮配色、字体大小。';
+  await start(3, title, title);
+  const bell = desktop.locator('.notification-trigger[data-panel=attention]');
+  const tab = phone.locator('.mobile-tabs [data-tab=attention]');
+  await bell.locator('strong').filter({hasText:/^1$/}).waitFor();
+  await tab.locator('b').filter({hasText:/^1$/}).waitFor();
+  await bell.click();
+  await tab.tap();
+  for (const [page, selector] of [[desktop,'.wm-pending-item'],[phone,'.mobile-request']]) {
+    const item = page.locator(selector).filter({hasText:title});
+    await item.getByText('待选方案').waitFor();
+    await shot(item, page===desktop?'desktop-decision':'mobile-decision');
+    await item.click();
+    await page.locator('.comparison-entry .race-choose:enabled').nth(1).waitFor();
+  }
+  await phone.locator('.comparison-entry .race-choose').first().tap();
+  await phone.locator('.race-compare').waitFor({state:'hidden'});
+  await desktop.locator('.race-compare').waitFor({state:'hidden'});
+  for (const page of [phone,desktop]) await page.locator('.session-page .session-back').first().click();
+  await bell.waitFor();
+  await tab.waitFor();
+  await bell.locator('strong').waitFor({state:'hidden'});
+  await tab.locator('b').waitFor({state:'hidden'});
+  console.log('PASS one global decision, direct comparison and removal after adoption on both clients');
+}
+
 async function check() {
   console.log('Screenshots',dir);
   await connect();
   if (process.argv.includes('--progress')) return mixedProgress();
+  if (process.argv.includes('--attention')) return attention();
   if (process.argv.includes('--compare')) return comparison();
   await mixedSessions();
   const card = await start(4,'PDF','修复 PDF 导出中文字体丢失');

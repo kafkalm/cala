@@ -11,7 +11,7 @@ export type PendingTask = {
   topicId: string;
   title: string;
   topicTitle: string;
-  kind: 'pendingApproval' | 'pendingInput' | 'pendingIssue' | 'pendingVerification';
+  kind: 'pendingApproval' | 'pendingInput' | 'pendingIssue' | 'pendingVerification' | 'pendingRace';
   project: string;
   requestTitle?: string;
   requestId?: string;
@@ -177,7 +177,7 @@ export function boardView(
     if (status !== 'pending' || !interaction) continue;
     const task = tasksById.get(task_id);
     const item = task && topicsById.get(task.topic_id);
-    if (!task || !item || item.status === 'archived') continue;
+    if (!task || task.race_state === 'inactive' || !item || item.status === 'archived') continue;
     // Task keys include the executor. Keep the native request ID for navigation.
     const key = JSON.stringify([task_id, id]);
     if (seen.has(key)) continue;

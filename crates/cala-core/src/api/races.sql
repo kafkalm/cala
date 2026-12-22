@@ -27,6 +27,14 @@ CREATE VIEW IF NOT EXISTS race_tasks AS
 CREATE VIEW IF NOT EXISTS inactive_racers AS
  SELECT e.task_id AS id FROM task_execution e JOIN race_checkouts c ON c.tree=e.worktree WHERE c.state='inactive';
 DROP VIEW IF EXISTS topic_states;
+DROP VIEW IF EXISTS ready_races;
+CREATE VIEW ready_races AS
+ SELECT r.id,r.topic,r.automatic FROM races r
+ WHERE r.decision IS NULL AND NOT EXISTS(
+  SELECT 1 FROM race_tasks rt WHERE rt.race=r.id AND rt.status IN ('running','queued','waiting_for_approval','needs_input')
+ ) AND NOT EXISTS(
+  SELECT 1 FROM races child JOIN racers x ON x.task=child.commander WHERE x.race=r.id AND child.decision IS NULL
+ );
 CREATE VIEW topic_states AS
 SELECT o.id, o.archived_at, CASE
  WHEN o.archived_at IS NOT NULL THEN 'archived'
@@ -34,9 +42,8 @@ SELECT o.id, o.archived_at, CASE
   t.status IN ('waiting_for_approval','needs_input','interrupted','failed') OR
   (t.status='completed' AND t.reply_review->>'$.kind' IN ('reply','unknown') AND t.reply_review->>'$.dismissed' IS NOT 1)
  ) AND NOT EXISTS(SELECT 1 FROM inactive_racers i WHERE i.id=t.id)) THEN 'needs_you'
- WHEN EXISTS (SELECT 1 FROM races r WHERE r.topic=o.id AND r.decision IS NULL AND NOT EXISTS(
-  SELECT 1 FROM race_tasks rt WHERE rt.race=r.id AND rt.status IN ('running','queued','waiting_for_approval','needs_input')
- )) THEN 'needs_you'
+ WHEN EXISTS (SELECT 1 FROM ready_races r WHERE r.topic=o.id AND NOT r.automatic) THEN 'needs_you'
+ WHEN EXISTS (SELECT 1 FROM races r WHERE r.topic=o.id AND r.decision IS NULL) THEN 'working'
  WHEN EXISTS (SELECT 1 FROM tasks t WHERE t.topic_id=o.id)
  AND NOT EXISTS (SELECT 1 FROM tasks t WHERE t.topic_id=o.id AND (t.status<>'completed' OR t.reply_review->>'$.kind'='checking') AND NOT EXISTS(SELECT 1 FROM inactive_racers i WHERE i.id=t.id)) THEN 'done'
  ELSE 'working' END AS status FROM topics o;

@@ -3,6 +3,7 @@ import { Popover } from '@base-ui/react/popover';
 import {
   AlertTriangle,
   Bell,
+  Columns2,
   CheckCircle2,
   ChevronRight,
   GitMerge,
@@ -22,6 +23,7 @@ type Panel = typeof panels[number];
 const requestIcons = {
   pendingApproval: ShieldAlert,
   pendingInput: MessageSquare,
+  pendingRace: Columns2,
   pendingVerification: MessageSquare,
   pendingIssue: AlertTriangle,
 };

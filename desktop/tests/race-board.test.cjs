@@ -4,7 +4,7 @@ const {buildSync}=require('esbuild');
 const code=buildSync({entryPoints:[require('node:path').join(__dirname,'../src/shared/topics/raceBoard.ts')],bundle:true,platform:'node',format:'cjs',write:false}).outputFiles[0].text;
 const loaded={exports:{}};
 new Function('module','exports',code)(loaded,loaded.exports);
-const {raceBoard,sessionTree,orderSessions,nodeKey,complete,raceAttention,raceStatus,rosterLayout}=loaded.exports;
+const {pendingRaces,raceBoard,sessionTree,orderSessions,nodeKey,complete,raceAttention,raceStatus,rosterLayout}=loaded.exports;
 const task=(id,parent,status='completed')=>({title:id,id:JSON.stringify(['host',id]),orchestration_id:parent,status});
 const main={id:'race',kind:'team',roots:['a','b','c'],decision:null};
 const worker={id:'sub',kind:'worker',roots:['x','y'],commander:'b',decision:null};
@@ -98,4 +98,22 @@ test('a large card promotes delegated requests and live sessions without hiding 
   const {top,branches}=sessionTree(tasks,raceBoard(tasks,[main]).current);
   assert.deepEqual(orderSessions(top,branches).map(nodeKey),['race',lead.id,tasks[1].id,tasks[5].id,tasks[6].id]);
   assert.deepEqual(orderSessions(top.slice(0,4),branches),top.slice(0,4));
+});
+
+test('global race decisions keep executor identity and wait for nested rounds only',()=>{
+  const topic={id:'topic',title:'Design',status:'needs_you',project_id:'p',races:[main,worker]};
+  const tasks=[task('a'),task('b'),task('c'),task('x','b'),task('y','b'),task('other',null,'running')];
+  const index={cards:[topic],topicsById:new Map([[topic.id,topic]]),tasksByTopic:new Map([[topic.id,tasks]]),projectsById:new Map()};
+  const decisions=()=>pendingRaces(index).map(item=>item.id);
+  assert.deepEqual(decisions(),[tasks[3].id]);
+  topic.races=[main,{...worker,automatic:true}];
+  assert.deepEqual(decisions(),[]);
+  topic.races=[main,{...worker,decision:'y'}];
+  assert.deepEqual(decisions(),[tasks[0].id]);
+  tasks[0].status='needs_input';
+  assert.deepEqual(decisions(),[]);
+  tasks[0].status='failed';
+  assert.deepEqual(decisions(),[tasks[1].id]);
+  topic.races=[{...main,decision:'b'}];
+  assert.deepEqual(decisions(),[]);
 });

@@ -1,7 +1,7 @@
 import { RecentMap } from '../../ui/RecentMap';
 import { currentLocale, uiText } from '../../i18n';
 import { RaceSessionAction } from '../topics/RaceRound';
-import { raceBoard } from '../topics/raceBoard';
+import { pendingRaces, raceBoard } from '../topics/raceBoard';
 import { raceDefaults } from '../topics/raceDraft';
 import type { RaceSource } from '../topics/RaceFields';
 import { useWorkspaceScroll } from './useWorkspaceScroll';
@@ -103,8 +103,15 @@ export function useWorkspace(
   const sessionReading = useMemo(() => new RecentMap<ReadingPosition>(200), []);
   const [adoption, setAdoption] = useState<{ task: string; origin: DOMRect }>();
   const quickSubmission = useRef<{ project: string; prompt: string; key: string }>(null);
-  const [attentionVisit, setAttentionVisit] = useState(0);
-  const [attentionRequest, setAttentionRequest] = useState<string>();
+  const [{ visit: attentionVisit, request: attentionRequest, compare }, setAttention] =
+    useState<{ visit: number; request?: string; compare?: boolean }>({ visit: 0 });
+  function focusSession(attention: boolean | 'compare', request?: string) {
+    setAttention(({ visit }) => ({
+      visit: attention === true ? visit + 1 : 0,
+      compare: attention === 'compare',
+      request,
+    }));
+  }
   const [executionHost, setExecutionHost] = useState(() => workspaceRef(topic).hostId);
   const ready = Boolean(snapshot);
   function edit(mode: 'task' | 'topic', value = '') {
@@ -129,8 +136,7 @@ export function useWorkspace(
           ],
         },
     );
-    setAttentionRequest(undefined);
-    setAttentionVisit(0);
+    focusSession(false);
     setActiveTask(createdKey);
     try {
       await host('run', { id: created.id, hostId: executionHost });
@@ -178,8 +184,7 @@ export function useWorkspace(
         const task = workspaceKey(executionHost, id);
         relatedHistory.current = [];
         setAdoption({ task, origin });
-        setAttentionVisit(0);
-        setAttentionRequest(undefined);
+        focusSession(false);
         setActiveTask(task);
       }
       return {
@@ -188,12 +193,11 @@ export function useWorkspace(
             hostId={executionHost} api={host} refresh={refresh} onAdopted={adopted} />
         ),
         raceView: round.groups[index][0].id === selectedTask.id ? {
-          round, index, adopted,
+          round, index, adopted, compare,
           select(target, attention = false) {
             relatedHistory.current = round.race.roots.includes(workspaceRef(target.id).id)
               ? [] : [activeTask, target.id];
-            setAttentionRequest(attention ? target.attention?.request_id : undefined);
-            setAttentionVisit((n) => (attention ? n + 1 : 0));
+            focusSession(attention, attention ? target.attention?.request_id : undefined);
             setActiveTask(target.id);
           },
         } : undefined,
@@ -204,7 +208,7 @@ export function useWorkspace(
   function openTask(
     topicId: string,
     taskId: string,
-    attention = false,
+    attention: boolean | 'compare' = false,
     requestId?: string,
     trigger?: HTMLElement,
   ) {
@@ -216,8 +220,7 @@ export function useWorkspace(
       setTopic(topicId);
       setExecutionHost(workspaceRef(topicId).hostId);
       setActiveTask(taskId);
-      setAttentionRequest(requestId);
-      setAttentionVisit((n) => (attention ? n + 1 : 0));
+      focusSession(attention, requestId);
     }, 'open');
   }
   const projectId = scope === 'INSPIRATION' ? space.inspiration_id : scope;
@@ -257,8 +260,7 @@ export function useWorkspace(
       setActiveTask(taskId);
       setScope(project);
       setView('KANBAN');
-      setAttentionRequest(undefined);
-      setAttentionVisit(0);
+      focusSession(false);
       nav.enterProject?.(project);
       nav.selectLane?.('EXECUTING');
     }, 'open');
@@ -312,14 +314,15 @@ export function useWorkspace(
     return saved.id;
   }
   const [undoCards, setUndoCards] = useState<ArchiveReceiptCard[]>([]);
-  const { filteredCards, receipts, visibleBoardRows, pending } = useMemo(
+  const { filteredCards, receipts, visibleBoardRows, pending: taskPending } = useMemo(
     () => boardView(index, projectId, undoCards, snapshot?.requests),
     [index, projectId, undoCards, snapshot?.requests],
   );
   useEffect(() => setUndoCards([]), [projectId, view]);
+  const pending = useMemo(() => taskPending.concat(pendingRaces(index)), [taskPending, index]);
   function openPending(item: PendingTask, trigger?: HTMLElement) {
     setView('KANBAN');
-    openTask(item.topicId, item.id, true, item.requestId, trigger);
+    openTask(item.topicId, item.id, item.kind === 'pendingRace' ? 'compare' : true, item.requestId, trigger);
   }
   const statisticsFocus = useRef('');
   function openRadar(id: string) {
@@ -767,8 +770,7 @@ export function useWorkspace(
                   relatedHistory.current.at(-1) === activeTask ? relatedHistory.current : [activeTask];
                 const index = path.indexOf(id);
                 relatedHistory.current = index < 0 ? [...path, id] : path.slice(0, index + 1);
-                setAttentionRequest(undefined);
-                setAttentionVisit(0);
+                focusSession(false);
                 setActiveTask(id);
               }}
             />
