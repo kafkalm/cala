@@ -29,6 +29,24 @@ test('every locale has the same keys and interpolation fields', () => {
   }
 });
 
+test('cost estimates show two decimals without losing sub-cent usage', () => {
+  const {formatCostEstimate} = require('../src/i18n/format.ts');
+  const before = currentLocale();
+  try {
+    selectLocale('en');
+    assert.equal(formatCostEstimate(null), undefined);
+    assert.equal(formatCostEstimate(0), '$0.00');
+    assert.equal(formatCostEstimate(0.004), '<$0.01');
+    assert.equal(formatCostEstimate(0.01), '$0.01');
+    assert.equal(formatCostEstimate(12.3456), '$12.35');
+    assert.equal(formatCostEstimate(1000, true), '$1.00K');
+    assert.equal(formatCostEstimate(1000), '$1,000.00');
+    selectLocale('zh-CN');
+    assert.equal(formatCostEstimate(12300, true), '$1.23万');
+    assert.equal(formatCostEstimate(12.3), '$12.30');
+  } finally { selectLocale(before); }
+});
+
 test('role labels, race actions and round change together without replacing user text', () => {
   const before = currentLocale();
   try {

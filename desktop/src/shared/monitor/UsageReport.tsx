@@ -1,5 +1,6 @@
 import type { WorkspaceApi } from '../../api/workspace';
 import { currentLocale, uiText } from '../../i18n';
+import { formatCostEstimate } from '../../i18n/format';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { ActivityCalendar } from './ActivityCalendar';
 import { workspaceRef } from '../../api/workspaceSnapshot';
@@ -126,18 +127,6 @@ export function UsageReport({
   const metrics = useMemo(() => activityMetrics(days), [days]);
   const daily = activityMetrics(day ? [day] : []);
   const percent = new Intl.NumberFormat(locale, { style: 'percent', maximumFractionDigits: 1 });
-  const money = new Intl.NumberFormat(locale, {
-    style: 'currency',
-    currency: 'USD',
-    currencyDisplay: 'narrowSymbol',
-    maximumFractionDigits: 4,
-  });
-  const formatCost = (cost: number | null) => {
-    if (cost == null) return null;
-    if (cost > 0 && cost < 0.0001) return '<' + money.format(0.0001);
-    if (cost >= 1000) return '$' + compact.format(cost);
-    return money.format(cost);
-  };
   const hasReading = devices?.some((d) => d.report);
   const summary = [
     {
@@ -160,8 +149,8 @@ export function UsageReport({
     {
       Icon: CircleDollarSign,
       label: uiText('costEstimate'),
-      display: formatCost(metrics.cost),
-      title: metrics.cost == null ? undefined : money.format(metrics.cost),
+      display: formatCostEstimate(metrics.cost, true),
+      title: formatCostEstimate(metrics.cost),
     },
   ];
   return (
@@ -275,7 +264,7 @@ export function UsageReport({
             )}
             {daily.cost != null && (
               <span>
-                {uiText('costEstimate')} <b>{formatCost(daily.cost)}</b>
+                {uiText('costEstimate')} <b>{formatCostEstimate(daily.cost, true)}</b>
               </span>
             )}
           </div>
