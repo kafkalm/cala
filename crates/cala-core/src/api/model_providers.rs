@@ -375,6 +375,7 @@ async fn create_at(
         let default_name = match source.as_str() {
             "openrouter" => "OpenRouter",
             "openai" => "OpenAI API",
+            "deepseek" => "DeepSeek API",
             _ => "Anthropic API",
         };
         (source.as_str(), base.to_owned(), default_name.to_owned())
@@ -566,9 +567,10 @@ fn custom_adapter(protocol: Option<&str>) -> Result<&'static str, ApiError> {
     match protocol {
         Some("openai-responses") => Ok("custom-openai"),
         Some("messages") => Ok("custom-anthropic"),
+        Some("openai-completions") => Ok("custom-chat"),
         _ => Err(ApiError(
             StatusCode::BAD_REQUEST,
-            "Expected openai-responses or messages".into(),
+            "Expected openai-responses, openai-completions or messages".into(),
         )),
     }
 }
@@ -578,7 +580,8 @@ pub(super) async fn sources() -> ApiResult {
         {"id":"openrouter","name":"OpenRouter","auth":"api_key","protocol":"openai-responses"},
         {"id":"openai","name":"OpenAI API","auth":"api_key","protocol":"openai-responses"},
         {"id":"anthropic","name":"Anthropic API","auth":"api_key","protocol":"messages"},
-        {"id":"custom","name":"Other","auth":"api_key","protocols":["openai-responses","messages"]}
+        {"id":"deepseek","name":"DeepSeek API","auth":"api_key","protocol":"openai-completions"},
+        {"id":"custom","name":"Other","auth":"api_key","protocols":["openai-responses","messages","openai-completions"]}
     ])))
 }
 
@@ -602,13 +605,27 @@ mod tests {
     #[test]
     fn only_direct_endpoints_are_selectable() {
         for (adapter, base, agents) in [
-            ("openai", "https://api.openai.com/v1", json!(["codex"])),
-            ("anthropic", "https://api.anthropic.com", json!(["claude"])),
+            (
+                "openai",
+                "https://api.openai.com/v1",
+                json!(["codex", "pi", "dsh"]),
+            ),
+            (
+                "anthropic",
+                "https://api.anthropic.com",
+                json!(["claude", "pi", "dsh"]),
+            ),
             ("anthropic", "https://example.invalid", json!([])),
+            ("deepseek", "https://api.deepseek.com", json!(["pi", "dsh"])),
+            (
+                "custom-chat",
+                "https://gateway.example/v1",
+                json!(["pi", "dsh"]),
+            ),
             (
                 "openrouter",
                 "https://openrouter.ai/api/v1",
-                json!(["codex", "claude"]),
+                json!(["codex", "claude", "pi", "dsh"]),
             ),
         ] {
             let row = rusqlite::Connection::open_in_memory()
@@ -672,7 +689,7 @@ mod tests {
             .unwrap();
             let item = create_at(&db, dir.path(), body, "").await.unwrap().0;
             assert_eq!(item["name"], "127.0.0.1");
-            assert_eq!(item["agents"], json!([agent.name()]));
+            assert_eq!(item["agents"], json!([agent.name(), "pi", "dsh"]));
             assert_eq!(item["protocol"], protocol);
             assert_eq!(item["base_url"], base);
             assert!(!item.to_string().contains("test-secret"));
@@ -751,7 +768,7 @@ mod tests {
         ] {
             assert!(custom_base(raw, "custom-openai").is_err());
         }
-        assert!(custom_adapter(Some("chat-completions")).is_err());
+        assert!(custom_adapter(Some("text-completions")).is_err());
     }
 
     #[tokio::test]

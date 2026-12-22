@@ -178,34 +178,27 @@ impl Drop for AcpWorkspace {
     }
 }
 
-pub(super) struct Inference<'a> {
+pub(super) struct Inference {
     pub kind: AgentKind,
-    pub model: Option<&'a str>,
+    pub model: Option<String>,
     pub env: Vec<(String, String)>,
     pub service: Option<crate::model_providers::Service>,
 }
 
-pub(super) async fn inference<'a>(app: &App, settings: &'a Value) -> Result<Inference<'a>> {
+pub(super) async fn inference(app: &App, settings: &Value) -> Result<Inference> {
     let kind = AgentKind::parse(settings["agent"].as_str().context("No agent selected")?)?;
     let provider = settings["provider_id"].as_str();
     if let Some(id) = provider {
         crate::model_providers::validate(&app.db.0.lock().unwrap(), id, kind.name())?;
     }
-    let service = provider
-        .filter(|id| !crate::model_providers::native(id))
-        .map(|id| crate::model_providers::Service::load(app, id, kind))
-        .transpose()?;
-    let model = settings["model"].as_str().or_else(|| {
-        service
-            .as_ref()
-            .filter(|s| s.adapter == "openrouter")
-            .map(|_| "openrouter/auto")
-    });
+    let (service, model) =
+        crate::model_providers::Service::selection(app, kind, provider, settings["model"].as_str())
+            .await?;
     let account = if let Some(source) = provider.and_then(crate::model_providers::pool_source) {
         crate::agents::accounts::first_available(
             app,
             source,
-            model,
+            model.as_deref(),
             settings["reasoning_effort"].as_str(),
             None,
         )
@@ -234,6 +227,7 @@ async fn run(app: &Arc<App>, flow: &str) -> Result<String> {
         mut env,
         service,
     } = inference(app, settings).await?;
+    let model = model.as_deref();
     let dir = app.data.join("bot");
     std::fs::create_dir_all(&dir)?;
     let mode = kind.permission_modes()[0];
@@ -309,8 +303,8 @@ async fn run(app: &Arc<App>, flow: &str) -> Result<String> {
                 .execute("DELETE FROM bot_homes WHERE flow=?", [flow])?;
         }
         app.db.0.lock().unwrap().execute(
-            "UPDATE bot_flows SET thread=?,settings=json_set(settings,'$.native_tools',json(?)) WHERE id=?",
-            params![thread, native.to_string(), flow],
+            "UPDATE bot_flows SET thread=?,settings=json_set(settings,'$.native_tools',json(?),'$.model',?) WHERE id=?",
+            params![thread, native.to_string(), model, flow],
         )?;
         let request = json!({"threadId":thread,"input":[{"type":"text","text":turn.input,"text_elements":[]}]});
         let response = agent.request("turn/start", request).await?;

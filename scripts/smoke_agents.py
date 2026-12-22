@@ -601,9 +601,9 @@ with tempfile.TemporaryDirectory(prefix='cala-test-') as tmp:
         request(connections+'/'+rid,method='DELETE',status=409)
         request(connections,{'kind':'api','source':'custom','api_key':key},status=400)
         spare=request(connections,{'kind':'api','source':'openai','api_key':key,'name':'Spare'})
-        assert spare['agents']==['codex'] and spare['base_url']=='https://api.openai.com/v1'
+        assert spare['agents']==['codex','pi','dsh'] and spare['base_url']=='https://api.openai.com/v1'
         messages=request(connections,{'kind':'api','source':'anthropic','api_key':key})
-        assert messages['agents']==['claude'] and messages['base_url']=='https://api.anthropic.com'
+        assert messages['agents']==['claude','pi','dsh'] and messages['base_url']=='https://api.anthropic.com'
         request(connections+'/'+messages['id'],method='DELETE')
         request('/v1/agents/claude/models?provider_id='+spare['id'],status=400)
         native=request('/v1/tasks',{'title':'Native','prompt':'test','topic_id':topic['topic']['id'],'provider_id':'native-codex'})

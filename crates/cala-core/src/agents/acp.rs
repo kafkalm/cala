@@ -74,7 +74,12 @@ impl super::Agent {
         Ok(())
     }
 
-    pub(super) fn acp_event(&mut self, frame: Value) -> Option<Value> {
+    pub(super) fn acp_event(&mut self, mut frame: Value) -> Option<Value> {
+        if let Some(api) = &self.api_model {
+            if frame["params"]["update"]["sessionUpdate"] == "config_option_update" {
+                api.normalize(&mut frame["params"]["update"]["configOptions"]);
+            }
+        }
         let params = &frame["params"];
         if params.get("sessionId").is_some_and(|id| id != &self.thread) {
             if frame.get("id").is_some() {

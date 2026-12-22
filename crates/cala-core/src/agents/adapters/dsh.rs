@@ -10,7 +10,7 @@ pub(super) const ADAPTER: Adapter = Adapter {
     command: "dsh",
     protocol: Protocol::Acp,
     modes: &["ask_for_approval"],
-    api_sources: &[],
+    api_sources: &["openai", "anthropic", "openrouter", "deepseek"],
     compact: false,
     handoff_on_model_change: false,
     meter: None,

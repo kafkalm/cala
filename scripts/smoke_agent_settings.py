@@ -55,7 +55,8 @@ echo "NVM prefix verified"
         native={p['id'] for p in req('/v1/providers')['providers'] if p.get('builtin') and 'login' in p['actions']}
         assert native=={'native-agy','native-pi','native-opencode','native-dsh'},native
         assert {id for id,row in by_id.items() if row['native_quota']}=={'agy','opencode'}
-        assert by_id['pi']['api_sources']==[]
+        for agent in ('pi','dsh'):
+            assert set(by_id[agent]['api_sources'])=={'openai','anthropic','openrouter','deepseek'}
         assert by_id['pi']['installed'] and by_id['pi']['version']=='1.10.0',by_id['pi']
         assert by_id['pi']['components']['openma-pi-acp']['version']=='0.1.9'
         assert req('/v1/agents/pi/update',{'component':'pi'})['status']=='running'

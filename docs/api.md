@@ -690,7 +690,7 @@ Providers belong to the execution host. Settings manages them. For a picker, cal
 | kind | User setup | Further fields |
 | --- | --- | --- |
 | `subscription` | Use a CLI login. A built-in default is available for each Agent. Additional named profiles are available for providers with a subscription account pool. | Responses include `builtin`. A managed profile exposes `login` in `actions`. |
-| `api` | Supply an API key. | `openai`, `anthropic` and `openrouter` use fixed endpoints. Use `custom` for a compatible gateway. |
+| `api` | Supply an API key. | `openai`, `anthropic`, `openrouter` and `deepseek` use fixed endpoints. Use `custom` for a compatible gateway. |
 
 The kind identifies the access path. A default login can exist before sign-in, and a key can belong to a prepaid plan. Neither is proof of a billing entitlement.
 
@@ -717,23 +717,33 @@ Create a named Codex profile with `POST /v1/providers {"kind":"subscription","ag
 | --- | --- |
 | Save a custom API | `POST /v1/providers` with `{"kind":"api","source":"custom","protocol":"openai-responses","base_url":"https://gateway.example/v1","api_key":"<key>"}`. Omit `name` to use the hostname. |
 | Save OpenRouter | `POST /v1/providers` with `{"kind":"api","source":"openrouter","api_key":"<key>"}`. Optional `name` defaults to OpenRouter. |
-| List providers | `GET /v1/providers` returns `{"providers":[{"id":"…","name":"Work OpenRouter","kind":"api","source":"openrouter","base_url":"https://openrouter.ai/api/v1","agents":["codex","claude"],"actions":["rename","rotate_key","delete"]}]}` |
-| List models | `GET /v1/agents/codex/models?provider_id=ID` or substitute `claude`. Returns selectable models with `id`, `name`, `reasoning_efforts` and optional `verified`. Upstream API failures return 502 when no usable catalog is cached. |
+| List providers | `GET /v1/providers` returns `{"providers":[{"id":"…","name":"Work OpenRouter","kind":"api","source":"openrouter","base_url":"https://openrouter.ai/api/v1","agents":["codex","claude","pi","dsh"],"actions":["rename","rotate_key","delete"]}]}` |
+| List models | `GET /v1/agents/codex/models?provider_id=ID` or substitute `claude`, `pi` or `dsh`. Returns selectable models with `id`, `name`, `reasoning_efforts` and optional `verified`. Upstream API failures return 502 when no usable catalog is cached. |
 | Set Project default | `PATCH /v1/projects/PROJECT` with `{"default_agent":"codex","default_provider_id":"ID","default_model":"openrouter/auto"}` |
 | Start Topic with defaults | `POST /v1/topics/start` with `{"project_id":"PROJECT","title":"Review the parser"}` |
 | Override in a Session | `PUT /v1/tasks/TASK/session/config` with `{"agent":"claude","provider_id":"ID","model":"openrouter/auto","permission_mode":"ask_for_approval"}` |
 | Rename or rotate key | `PATCH /v1/providers/ID` with `name` or `api_key`. Running turns retain their credentials; a new turn reloads a rotated key. |
 | Delete | `DELETE /v1/providers/ID`. Returns 409 while selected by a Project, Session, pending configuration or worker template. |
 
-**Custom gateways.** In Setup or Settings, select Add API → Other. Use an HTTP(S) base URL without credentials, query or fragment. Codex uses `openai-responses` with Bearer authentication, appending `/responses` and using `/models` for discovery. Claude Code uses `messages` with an API key, appending `/v1/messages` and using `/v1/models`. A trailing `/v1` is removed for Claude. Chat Completions alone is insufficient. Saving checks the URL locally. If discovery is unavailable, enter the model ID in the model picker. Changing `base_url` via PATCH requires a new `api_key` in the same request. The protocol stays fixed.
+**Custom gateways.** In Setup or Settings, select Add API → Other. Use an HTTP(S) base URL without credentials, query or fragment. Choose a protocol supported by the gateway and Agent.
+
+| Protocol | Agents | Request path | Model list |
+| --- | --- | --- | --- |
+| `openai-responses` | Codex, Pi, DSH | `/responses` | `/models` |
+| `messages` | Claude Code, Pi, DSH | `/v1/messages` | `/v1/models` |
+| `openai-completions` | Pi, DSH | `/chat/completions` | `/models` |
+
+For Messages, Cala removes a trailing `/v1` from the base URL. For both OpenAI protocols, include the version path in the base URL if the gateway requires one. Saving checks the URL locally. If discovery is unavailable, enter the model ID in the model picker. Changing `base_url` via PATCH requires a new `api_key` in the same request. The protocol stays fixed.
 
 **OpenRouter setup.** From a terminal run `cala provider add openrouter`, paste the key into the hidden prompt, and press Enter. A custom name is optional. Use `cala --host HOST provider add openrouter` to save on a paired executor. In scripts the same command accepts one raw key line from stdin. The Core verifies new and replacement keys with [OpenRouter’s current key endpoint](https://openrouter.ai/docs/api/api-reference/api-keys/get-current-api-key) before writing. This makes no model request. A rejected or management key returns 422, rate limiting returns 429, timeout returns 504, and an unavailable or malformed upstream returns 502. A failed check leaves the previous connection and key intact. Success confirms the credential at that moment; model entitlement and available credit are separate. Renaming an existing connection works offline.
 
 For scripts that explicitly request both operations, `--project PROJECT_ID` (optional `project_id` on create) also assigns the new connection as that Project’s default. This preserves its Agent and clears its previous model selection. An incompatible Agent returns 409 and nothing is saved.
 
-**Agent compatibility.** One OpenRouter connection works with both Codex and Claude Code. Core selects the Responses and Messages addresses respectively. If no model is selected, OpenRouter receives `openrouter/auto`. Codex can also connect directly to OpenAI and Claude Code to Anthropic. Pi, DeepSeek Harness, OpenCode and Antigravity use their own CLI settings.
+**Agent compatibility.** OpenRouter uses Responses for Codex, Messages for Claude Code and Chat Completions for Pi and DeepSeek Harness (DSH). Codex also supports OpenAI, and Claude Code supports Anthropic. Pi and DSH support both, plus DeepSeek via `cala provider add deepseek`. OpenCode and Antigravity use their own CLI settings.
 
-**API model discovery.** For OpenRouter, Core requests the [account catalog](https://openrouter.ai/openapi.json) at `/models/user` with `client=codex` or `client=claude_code`. All API connections, including custom gateways, use the configured credentials. Core checks declared endpoint support, text input and output, and tool calling. Model vendors can differ from the Agent vendor. When a gateway supplies only IDs, Core removes recognizable non-agent families and keeps unknown aliases selectable. Custom connections also accept a manually entered ID. Discovery sends no generation requests.
+If no model is selected, OpenRouter receives `openrouter/auto`. For other API connections, Pi and DSH use the first compatible model returned by the provider. An explicit model ID skips discovery at launch.
+
+**API model discovery.** For OpenRouter, Core requests the [account catalog](https://openrouter.ai/openapi.json) at `/models/user` with `client=codex` or `client=claude_code`. Pi and DSH omit the client filter. All API connections, including custom gateways, use the configured credentials. Core checks declared endpoint support, text input and output, and tool calling. Model vendors can differ from the Agent vendor. When a gateway supplies only IDs, Core removes recognizable non-agent families and keeps unknown aliases selectable. Custom connections also accept a manually entered ID. Discovery sends no generation requests.
 
 After a successful turn, Core remembers the model ID for that Agent and connection. Previously successful models that remain in the catalog appear first with `verified: true`. This records past use and cannot guarantee future availability or every tool call. Rotating a key or replacing a gateway clears that history. An empty API result replaces the previous list. Upstream 401 and 403 responses invalidate the list and surface as 502 to the client.
 

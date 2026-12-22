@@ -12,6 +12,7 @@ export type ModelProvider={id:string;name:string;kind:string;builtin?:boolean;so
 const protocols=[
   {value:'openai-responses',source:'openai',labelKey:'responsesProtocol'},
   {value:'messages',source:'anthropic',labelKey:'messagesProtocol'},
+  {value:'openai-completions',source:'deepseek',labelKey:'completionsProtocol'},
 ] as const;
 export function ProviderDialog({title,children,busy,disabled,error,close,submit}:{
   title:React.ReactNode;children:React.ReactNode;busy:boolean;disabled:boolean;error:string;close:()=>void;submit:()=>void;

@@ -144,14 +144,20 @@ impl Repository<'_> {
         } else {
             return Ok((t.permission_mode, t.session.native_session_id));
         };
-        // ACP load is optional. A model change there uses Cala's existing history handoff.
+        let provider = selected.provider_id.as_deref().unwrap_or("");
+        // DSH resolves the saved selection before it accepts ACP changes.
+        // Its per-launch API profile only contains the new model and effort.
+        let dsh_api_change = selected.agent == "dsh"
+            && !crate::model_providers::native(provider)
+            && (selected.model != current.model
+                || selected.reasoning_effort != current.reasoning_effort);
         let handoff = t.session.native_session_id.is_some()
             && (selected.agent != current.agent
                 || selected.provider_id != current.provider_id
+                || dsh_api_change
                 || AgentKind::parse(&selected.agent)?
                     .adapter()
                     .handoff_on_model_change);
-        let provider = selected.provider_id.as_deref().unwrap_or("");
         let account = crate::model_providers::account(provider);
         if handoff {
             let key = uuid::Uuid::new_v4().to_string();

@@ -176,6 +176,7 @@ impl Review {
             env,
             service,
         } = agent::inference(app, &self.settings).await?;
+        let model = model.as_deref();
         let dir = tempfile::tempdir()?;
         let mut agent = Agent::spawn(
             kind,

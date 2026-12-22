@@ -60,7 +60,10 @@
   .topic-destination .agent-picker-trigger {flex:1;min-height:44px}
   .topic-compose-field .topic-intent {line-height:22px;height:2lh;@media (min-height:800px){height:3lh}}
   .topic-execution {margin-top:var(--topic-gap)}
-  .solo-agent .combined-agent-trigger {min-height:44px}
+  .solo-agent .combined-agent-trigger {min-height:44px;height:auto;padding-block:5px}
+  .solo-agent .combined-agent-trigger>span {display:flex;flex-wrap:wrap;column-gap:12px;white-space:normal;overflow-wrap:anywhere}
+  .solo-agent .agent-trigger-access {position:relative;color:var(--text-secondary)}
+  .solo-agent .agent-trigger-access i {position:absolute;right:100%;width:12px;text-align:center}
   footer {margin:0;padding:12px var(--topic-inset) 16px}
 }
 .ios-app[data-keyboard-open] .topic-create-dialog {
@@ -214,6 +217,4 @@
  .ios-app .project-commander .topic-commander {padding-inline:3px;gap:4px}
  .ios-app .race-entry .agent-trigger-access {font-size:var(--type-meta)}
  .ios-app .race-agents .race-entry {padding-block:3px}
- .ios-app .solo-agent .combined-agent-trigger {height:auto}
- .ios-app .solo-agent .combined-agent-trigger>span {white-space:normal;overflow-wrap:anywhere}
 }
