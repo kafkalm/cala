@@ -48,3 +48,13 @@ test('agent image links use the image renderer once and keep download links',()=
   assert.match(pair,/<a /);
   assert.doesNotMatch(render('[web](https://example.com/a.jpg) [doc](guide.md) `'+link+'`'),/<img /);
 });
+
+test('session URLs open separately while file links stay in the workspace',()=>{
+  const renderer=new Renderer();
+  renderFileLinks(renderer,true);
+  const html=marked.parse('https://example.org/a?x=1&y=2#section [**local**](http://localhost:3000) [file](src/a.ts#L2) `https://example.org/code`',{renderer,async:false});
+  assert.equal(html.match(/target="_blank" rel="noopener noreferrer"/g)?.length,2);
+  assert.match(html,/href="https:\/\/example.org\/a\?x=1&amp;y=2#section"/);
+  assert.match(html,/<a href="src\/a.ts#L2">file<\/a>/);
+  assert.match(html,/<code>https:\/\/example.org\/code<\/code>/);
+});

@@ -13,6 +13,7 @@ import {Visualization} from './Visualization';
 import {frontmatter} from './frontmatter';
 import {Collapsible} from '@base-ui/react/collapsible';
 import {ContextMenu} from '@base-ui/react/context-menu';
+import {Popover} from '@base-ui/react/popover';
 import {Tooltip} from '@base-ui/react/tooltip';
 import {marked,Renderer} from 'marked';
 import DOMPurify from 'dompurify';
@@ -21,6 +22,41 @@ import type {ChatEntry,FilePatch,SessionArtifact} from './transcript';
 export type FileContent={mime:string;text?:string;src?:string};
 export type ContentProps={readOnlyFiles?:boolean;externalLinks?:boolean;holdToCopy?:boolean;documentPath?:string;open:(artifact:SessionArtifact,onError?:(message:string)=>void)=>void;imageEvent?:number|null;loadFile:(path:string,event?:number)=>Promise<FileContent>};
 const escape=(s:string)=>s.replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]!));
+function LinkActions({link,open,close,keep,leave}:{
+  link:HTMLAnchorElement;open:ContentProps['open'];close:()=>void;keep:()=>void;leave:()=>void;
+}){
+  const [copy,setCopy]=useState<'copyLink'|'copied'|'copyFailed'>('copyLink');
+  useEffect(()=>{
+    if(copy==='copyLink')return;
+    const timer=setTimeout(()=>setCopy('copyLink'),1800);
+    return()=>clearTimeout(timer);
+  },[copy]);
+  async function copyUrl(){
+    try{await copyText(link.href);setCopy('copied')}catch{setCopy('copyFailed')}
+  }
+  return <Popover.Root open onOpenChange={visible=>{if(!visible)close()}}>
+    <Popover.Portal container={document.querySelector('.workspace-app')}>
+      <Popover.Positioner className="base-positioner link-actions-positioner" anchor={link} align="start" collisionPadding={10}
+        onPointerEnter={keep} onPointerLeave={leave}>
+        <Popover.Popup className="agent-picker-menu base-popup link-actions" initialFocus={false} finalFocus={false} aria-label={link.href}>
+          <div className="link-url">
+            <span>{link.href}</span>
+            <button type="button" title={uiText(copy)} aria-label={uiText(copy)} onClick={copyUrl}>
+              {copy==='copied'?<Check size={15}/>:copy==='copyFailed'?<X size={15}/>:<Copy size={15}/>}
+            </button>
+          </div>
+          <button type="button" onClick={()=>{close();open({kind:'browser',name:link.host,src:link.href})}}>
+            <Globe size={15}/>{uiText('calaBrowser')}<kbd>{uiText('click')}</kbd>
+          </button>
+          <button type="button" onClick={()=>{window.open(link.href,'_blank','noopener,noreferrer');close()}}>
+            <ExternalLink size={15}/>{uiText('systemBrowser')}<kbd>{/Mac/.test(navigator.platform)?'⌘':'Ctrl'}</kbd><kbd>{uiText('click')}</kbd>
+          </button>
+        </Popover.Popup>
+      </Popover.Positioner>
+    </Popover.Portal>
+  </Popover.Root>;
+}
+
 function MarkdownProse({text,...props}:ContentProps&{text:string}){
   const container=useRef<HTMLDivElement>(null);
   const html=useMemo(()=>{
@@ -30,10 +66,16 @@ function MarkdownProse({text,...props}:ContentProps&{text:string}){
     renderer.code=({text,lang})=>`<div class="message-code"><div class="message-code-bar"><span title="${escape(lang||'')}">${escape(lang||'')}</span><button type="button" data-copy-code="" data-success="${escape(uiText('copied'))}" data-failure="${escape(uiText('copyFailed'))}" aria-live="polite"><span>${uiText('copy')}</span></button></div><pre tabindex="0"><code>${highlightCode(text,(lang||'').split(/\s/)[0].toLowerCase())}</code></pre></div>`;
     renderer.image=({href,text})=>`<button type="button" class="markdown-image" data-image="${escape(href)}" aria-label="${escape(text||uiText('image'))}"><img alt="${escape(text)}" ${/^(https?:|data:image\/|blob:)/.test(href)?`src="${escape(href)}"`:`data-file="${escape(fileLink(href,props.documentPath)?.path||href)}"`}/></button>`;
     renderFileLinks(renderer,props.imageEvent!=null);
-    return DOMPurify.sanitize(marked.parse(text,{async:false,renderer}) as string);
+    return DOMPurify.sanitize(marked.parse(text,{async:false,renderer}) as string,{ADD_ATTR:['target']});
   },[text,props.documentPath,props.imageEvent,currentLocale()]);
+  const hasSessionBrowser='calaBrowser' in window&&!props.externalLinks;
   const [anchor,setAnchor]=useState<HTMLAnchorElement|null>(null);
-  useEffect(()=>setAnchor(null),[html]);
+  const timer=useRef<number>(undefined);
+  const keep=()=>window.clearTimeout(timer.current);
+  const close=()=>{keep();setAnchor(null)};
+  const leave=()=>{keep();timer.current=window.setTimeout(close,180)};
+  const interactive=(link:HTMLAnchorElement)=>hasSessionBrowser&&/^https?:\/\//i.test(link.getAttribute('href')!);
+  useEffect(()=>{setAnchor(null);return keep},[html]);
   useEffect(()=>{
     // Wait for the complete reply so split Markdown links only fetch once.
     if(props.imageEvent===null)return;
@@ -46,20 +88,36 @@ function MarkdownProse({text,...props}:ContentProps&{text:string}){
     return()=>{active=false};
   },[html,props.loadFile,props.imageEvent]);
   return <><div ref={container} className="chat-markdown tool-markdown"
-    onPointerOver={e=>{if(e.pointerType==='mouse')setAnchor((e.target as Element).closest('a[href]'))}}
-    onPointerOut={()=>setAnchor(null)}
-    onFocus={e=>{setAnchor(e.target.closest('a[href]:focus-visible'))}}
-    onBlur={()=>setAnchor(null)}
+    onPointerOver={e=>{
+      const link=(e.target as Element).closest<HTMLAnchorElement>('a[href]');
+      if(!link||e.pointerType!=='mouse'||e.buttons)return;
+      keep();
+      if(link===anchor)return;
+      if(interactive(link))timer.current=window.setTimeout(()=>setAnchor(link),240);
+      else setAnchor(link);
+    }}
+    onPointerOut={e=>{if((e.target as Element).closest('a[href]'))leave()}}
+    onFocus={e=>{keep();setAnchor(e.target.closest('a[href]:focus-visible'))}}
+    onBlur={close}
     onClick={e=>{
-    setAnchor(null);
+    close();
     const target=e.target as HTMLElement,copy=target.closest<HTMLButtonElement>('.message-code-bar button[data-copy-code]');
     if(copy){void copyCode(copy,copy.closest('.message-code')?.querySelector('code')?.textContent||'');return}
     const image=target.closest<HTMLElement>('[data-image]');if(image){const img=image.querySelector('img');props.open({kind:'image',imageEvent:props.imageEvent??undefined,name:img?.dataset.file?.split('/').at(-1)||img?.alt||uiText('image'),src:img?.getAttribute('src')||undefined,path:img?.dataset.file});return}
     const link=target.closest<HTMLAnchorElement>('a[href]');
-    const file=link&&fileLink(link.getAttribute('href')!,props.documentPath);
+    if(!link)return;
+    const href=link.getAttribute('href')!;
+    if(/^https?:\/\//i.test(href)){
+      if(hasSessionBrowser&&!e.metaKey&&!e.ctrlKey&&!e.shiftKey&&!e.altKey){
+        e.preventDefault();
+        props.open({kind:'browser',name:link.host,src:link.href});
+      }
+      return;
+    }
+    const file=fileLink(href,props.documentPath);
     if(file){e.preventDefault();props.open({kind:'file',...file,imageEvent:props.imageEvent??undefined})}
   }} dangerouslySetInnerHTML={{__html:html}}/>
-  {anchor&&<Tooltip.Root open disableHoverablePopup onOpenChange={open=>{if(!open)setAnchor(null)}}>
+  {anchor&&interactive(anchor)?<LinkActions key={anchor.href} link={anchor} open={props.open} close={close} keep={keep} leave={leave}/>:anchor&&<Tooltip.Root open disableHoverablePopup onOpenChange={open=>{if(!open)setAnchor(null)}}>
     <Tooltip.Portal container={document.querySelector('.workspace-app')}>
       <Tooltip.Positioner className="base-positioner link-positioner" anchor={anchor} align="start" sideOffset={7} collisionPadding={10}>
         <Tooltip.Popup className="base-popup link-address">{anchor.getAttribute('href')}</Tooltip.Popup>
@@ -229,7 +287,7 @@ export function SessionReceipt({entry,live=false}:{entry:ChatEntry;live?:boolean
 function BrowserEntry({entry,open,externalLinks}:{externalLinks?:boolean;entry:ChatEntry;open:ContentProps['open']}){
   const name=entry.title||entry.text;
   const label=<><Globe size={16}/><span>{name}</span></>;
-  if(externalLinks)return /^https?:\/\//i.test(entry.text)
+  if(externalLinks||!('calaBrowser' in window))return /^https?:\/\//i.test(entry.text)
     ?<a className="session-file" href={entry.text} target="_blank" rel="noreferrer">{label}<ExternalLink size={14}/></a>
     :<span className="session-file">{label}</span>;
   return <button className="session-file" onClick={()=>open({kind:'browser',name,src:entry.text})}>{label}<Maximize2 size={14}/></button>;

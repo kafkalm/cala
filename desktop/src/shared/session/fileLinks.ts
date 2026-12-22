@@ -19,6 +19,8 @@ export function renderFileLinks(renderer:Renderer,previewImages:boolean) {
   };
   renderer.link=token=>{
     const href=localHref(token.href);
+    if(/^https?:\/\//i.test(href))
+      return link(token).replace('<a ', '<a target="_blank" rel="noopener noreferrer" ');
     // Agents sometimes include a download link after the same embedded image.
     if(previewImages && !shown.has(href) && !token.tokens.some(t=>t.type==='image')) {
       const file=fileLink(href);
