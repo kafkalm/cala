@@ -207,7 +207,8 @@ impl Db {
             UPDATE bot_flows SET settings=json_remove(settings,'$.review'),state=CASE WHEN EXISTS(SELECT 1 FROM bot_items WHERE flow=bot_flows.id AND pending) THEN 'waiting' ELSE 'interrupted' END, token=NULL WHERE state='running';")?;
         crate::pricing::init(&tx, path)?;
         tx.execute_batch(
-            "CREATE INDEX IF NOT EXISTS active_topics ON topics(project_id) WHERE archived_at IS NULL;
+            "CREATE UNIQUE INDEX IF NOT EXISTS session_child ON events(json_extract(payload,'$.task_id')) WHERE kind='session.child';
+             CREATE INDEX IF NOT EXISTS active_topics ON topics(project_id) WHERE archived_at IS NULL;
              CREATE INDEX IF NOT EXISTS archived_topics ON topics(archived_at DESC,id DESC) WHERE archived_at IS NOT NULL;
              CREATE INDEX IF NOT EXISTS pending_requests ON requests(task_id) WHERE status IN ('pending','answering');
              CREATE INDEX IF NOT EXISTS races_by_topic ON races(topic);"

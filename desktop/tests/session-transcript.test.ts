@@ -355,3 +355,26 @@ test('completed edits move under the final answer, preferring the whole turn pat
  assert.equal(rows[1].execution?.steps.length,1);
  assert.match(rows[1].files![0].diff,/\+new$/);
 });
+
+test('generated images update in place and stop on failure or interruption',()=>{
+ const task={id:'task',topic_id:'topic',title:'Image',status:'running',session:{agent:'codex'}};
+ const image=(n:number,method:string,result?:string)=>timed(n,'agent.frame',{method,params:{item:{id:'i',type:'imageGeneration',result}}});
+ const start=image(10,'item/started');
+ const [pending]=transcript([start],task);
+ assert.equal(pending.status,'running');
+ const rows=transcript([start,image(12,'item/completed','png')],task);
+ assert.equal(rows.length,1);
+ assert.equal(rows[0].id,pending.id);
+ assert.equal(rows[0].sentAt,start.created_at);
+ assert.equal(rows[0].src,'data:image/png;base64,png');
+ assert.equal(rows[0].status,'completed');
+ assert.equal(transcript([start,image(11,'item/completed')],task)[0].status,'failed');
+ assert.equal(transcript([start,timed(12,'interrupted')],task)[0].status,'interrupted');
+});
+
+test('child sessions stay grouped in the turn that created them',()=>{
+ const rows=transcript([timed(1,'started',{prompt:'Review'}),timed(2,'session.child',{task_id:'a'}),
+ timed(3,'session.child',{task_id:'b'}),timed(4,'completed',{summary:'Reviewed'}),
+ timed(5,'started',{prompt:'Verify'}),timed(6,'session.child',{task_id:'c'})],task);
+ assert.deepEqual(rows.filter(r=>r.children).map(r=>r.children),[['a','b'],['c']]);
+});

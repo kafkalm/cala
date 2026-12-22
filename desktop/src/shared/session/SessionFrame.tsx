@@ -1,5 +1,7 @@
 import { Tooltip } from '@base-ui/react/tooltip';
 import { flushSync } from 'react-dom';
+import { ChildSessions, SessionDelegations, type RelatedSessions } from './SessionDelegations';
+import { workspaceRef } from '../../api/workspaceSnapshot';
 import { TurnNavigator } from './TurnNavigator';
 import { ChatSwitch, SideChat, useSideChat } from './SideChat';
 import { sideQuestion } from './completion';
@@ -109,7 +111,7 @@ export interface SessionProps {
   sources?: React.ReactNode;
   cachedAttention?: string;
   openVoiceSettings: () => void;
-  delegations?: React.ReactNode;
+  related?: RelatedSessions;
   hostId?: string;
   attentionVisit?: number;
   attentionRequest?: string;
@@ -192,7 +194,7 @@ export function useSession(
     task,
     api,
     refresh,
-    delegations,
+    related,
     attentionVisit = 0,
     attentionRequest,
     hostId = '',
@@ -271,7 +273,9 @@ export function useSession(
   const [narrow, setNarrow] = useState(false);
   const switches = side !== 'closed' && (!sideBySide || narrow) && !toolsOpen;
   const showingSide = side === 'side' && !toolsOpen;
-  const parallel = showingSide && !switches && expanded;
+  const [childId,setChildId]=useState<string>();
+  const child=expanded&&!toolsOpen&&side==='closed'&&childId?related?.tasks.find(t=>t.id===childId):undefined;
+  const parallel = !!child || (showingSide && !switches && expanded);
   const attachmentInput = useRef<HTMLInputElement>(null);
   const deliveryName = 'delivery.' + (hostId ? JSON.stringify([hostId, task.id]) : task.id);
   const deliveryKey = scopedKey(deliveryName);
@@ -692,6 +696,7 @@ export function useSession(
     (!running || canSteer !== undefined) &&
     task.status !== 'queued';
   function showSide() {
+    setChildId(undefined);
     resizeSession(() => {
       setExpanded(true);
       setToolsOpen(false);
@@ -1068,6 +1073,15 @@ export function useSession(
               firstRenderedGroup={historyStart.current}
               working={!hasLater && working}
               entries={transcriptRows}
+              renderChildren={related && ((ids) => <ChildSessions ids={ids} tasks={related.tasks} selected={child?.id}
+                openTask={id=>{
+                  if(!sideBySide||!expanded||side!=='closed'||(page.current?.clientWidth??0)<720)return related.openTask(id);
+                  resizeSession(()=>{setToolsOpen(false);setChildId(id)});
+                }}/>)}
+              retryImage={!running&&!busy&&verified&&!snapshotOnly&&!inactive&&task.status!=='queued'?async()=>{
+                await api('reply',{id:task.id,topic:topic.id,prompt:uiText('retryImagePrompt'),expected_idle:true});
+                await refresh();
+              }:undefined}
               agent={activeAgent}
               {...contentProps}
               open={openFromChat}
@@ -1398,7 +1412,7 @@ export function useSession(
   const metadata = (
     <>
       {!snapshotOnly && sources}
-      {delegations}
+      {related&&task.orchestration_id&&<SessionDelegations current={task} {...related}/>}
     </>
   );
   const image = visible && picture && <SessionImageDialog image={picture} closed={() => setPicture(undefined)} />;
@@ -1427,7 +1441,13 @@ export function useSession(
     parallel,
     showSide,
     returnToMain,
-    sideChat: side !== 'closed' && (
+    closeChild: child ? ()=>resizeSession(()=>setChildId(undefined)) : undefined,
+    sideChat: child && related ? (
+      <ChildPane key={child.id} visible={visible} task={{...child,id:workspaceRef(child.id).id,topic_id:topic.id}}
+        appearance={appearance} topic={topic} project={project} api={api} hostId={hostId}
+        refresh={refresh} readingPositions={readingPositions} openVoiceSettings={openVoiceSettings}
+        related={related} close={()=>resizeSession(()=>setChildId(undefined))} />
+    ) : side !== 'closed' && (
       <SideChat
         multiline={interaction.multiline}
         chat={chat}
@@ -1453,6 +1473,22 @@ export function useSession(
 }
 
 export type SessionSwipe = Pick<React.HTMLAttributes<HTMLElement>, 'onTouchStart' | 'onTouchEnd' | 'onTouchCancel'>;
+
+function ChildPane(props:SessionProps){
+  const session=useSession(props,{focusOnSend:true});
+  return <aside ref={session.page} className="side-chat" aria-label={props.task.title}>
+    <header className="side-heading">
+      <strong title={props.task.title}>{props.task.title}</strong>
+      <button className="session-back" type="button" onClick={props.close} aria-label={uiText('close')}><X size={16}/></button>
+    </header>
+    {session.toolsOpen||session.showingSide?<><button type="button" className="session-back" onClick={()=>session.toolsOpen?session.hideTools():session.returnToMain()}>{uiText('back')}</button>
+      {session.toolsOpen?session.tools(session.hideTools):session.sideChat}</>:<>
+      {session.messages(session.running)}
+      {session.compose({rows:1})}
+    </>}
+    {session.image}
+  </aside>
+}
 
 export function SessionFrame({
   session,
@@ -1509,7 +1545,7 @@ export function SessionFrame({
           !document.querySelector('.base-dialog,.base-popup[data-open]')
         ) {
           e.stopPropagation();
-          void leave();
+          if(session.closeChild)session.closeChild();else void leave();
         }
       }}
     >

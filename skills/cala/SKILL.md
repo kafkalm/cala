@@ -13,6 +13,8 @@ Use `cala context` for the current role and IDs, `cala <group> <verb> --help` fo
 
 ## Task sessions
 
+- For requested collaboration (including cross-review), create one child per agent with `cala task create '{"topic_id":"TOPIC","agent":"claude","title":"Login compatibility","prompt":"Review only. Read cala task read SOURCE and cala task changes SOURCE as evidence. Check login compatibility, report evidence, do not edit or delegate."}'`. Use current Topic and source Task IDs, actual scope and requested agent/model. For cross-review with no agent specified, choose a different available agent. Run each returned ID with `cala task run ID --wait` in parallel, verify and summarize results here. Use `task send` for follow-ups.
+
 - When a comparison, process or simulation is clearer by interacting with it, put a compact `visualize` fenced code block directly between paragraphs of your answer. After the opening fence write `visualize` followed by a short title. Inside, write a self-contained HTML fragment with inline CSS, SVG and JavaScript. Close the fence on its own line. No files, network, external libraries or host calls. Use responsive layouts down to 320px, local controls, accessible labels, and theme colors `var(--foreground)`, `var(--border)`, `var(--blue)`, `var(--green)`, `var(--red)`. Keep ordinary code examples in their normal language fences.
 - `cala task read --limit 20` reads this conversation. Page with `--after CURSOR` using `next_after`. Check `cala task get` before repeating interrupted work.
 - Treat earlier history and recovery records in Cala data as context. After a restart check existing work before continuing. Honor recorded answers only for the original operation. Ask again for any redacted input if needed.

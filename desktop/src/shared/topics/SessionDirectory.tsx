@@ -34,7 +34,7 @@ export function SessionDirectory(props:Props){
 }
 
 function directoryRows(topic:Props['topic'],tasks:ExecutionTask[],races:BoardRace[]){
-  const parents=new Map(tasks.filter(t=>t.orchestrate).map(t=>[workspaceRef(t.id).id,t.title]));
+  const parents=new Map(tasks.map(t=>[workspaceRef(t.id).id,t.title]));
   const contestants=new Map<string,{path:string;index?:number}>();
   for(const {race,groups} of races){
     groups.forEach((group,i)=>{
@@ -44,7 +44,7 @@ function directoryRows(topic:Props['topic'],tasks:ExecutionTask[],races:BoardRac
   }
   return tasks.map((task,i)=>{
     const race=contestants.get(task.id);
-    const parent=!task.orchestrate&&task.orchestration_id?parents.get(task.orchestration_id):undefined;
+    const parent=task.parent_task_id?parents.get(task.parent_task_id):!task.orchestrate&&task.orchestration_id?parents.get(task.orchestration_id):undefined;
     const context=[race?.path,parent||(!race&&task.orchestrate?uiText('collaborate'):''),task.session.model].filter(Boolean).join(' · ');
     const name=taskHeading(task,race?.index,topic);
     const agent=agentDescription(task);

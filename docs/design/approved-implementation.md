@@ -1,6 +1,6 @@
 # 已确认设计与当前实现
 
-更新于 2026-12-21。Electron 和桌面 Web 共用 `workspace/preview.html`。移动端指 iOS App，独立构建 `ios/Resources/index.html`。
+更新于 2026-12-22。已有页面以当前运行界面为准，以下图片用于追溯具体组件的设计决策。Electron 和桌面 Web 共用 `workspace/preview.html`。移动端指 iOS App，独立构建 `ios/Resources/index.html`。
 
 | 页面／组件 | 定稿 | 实现 |
 | --- | --- | --- |
@@ -11,6 +11,7 @@
 | 桌面语音输入 | [模型列表](proposals/voice-input/model-list.md) | Mac 系统语言、四个 Whisper 档位、自动检测及行内安装。 |
 | 本机外网访问 | [桌面入口及实测](proposals/remote-services/README.md) | 设备图下方管理本机的一条 HTTPS 和一条 Relay。两种可共存，验证后立即生效。iPhone 沿用配对流程。 |
 | 设备配对 | [初稿](proposals/remote-by-default/pair-concept.png) · [桌面邀请](proposals/remote-by-default/pair-invite.png) · [互控确认](proposals/remote-by-default/pair-confirm.png) · [iOS 邀请](proposals/remote-by-default/pair-ios.png) · [ⓘ 控制方向动图](proposals/remote-by-default/pair-info.gif) | 2026-12-18 更新。新邀请默认选中 Cala Mesh，可切换到单向操控。电脑输码后先核对双方和控制方向。已直接加入 Mesh 的手机可以请原配对电脑生成两种邀请。 |
+| 会话图片生成 | [进度组件](proposals/image-generation/progress.png) | 图片就地展示柔和流光、耗时和不定进度条，加载成功后显图。仅确认组件，外围沿用当前会话。 |
 | 手机会话正文 | [浅色](proposals/session-turns/mobile-chat.png) · [深色](proposals/session-turns/mobile-chat-dark.png) | 手机端用户气泡右对齐，最大宽度为正文区的 76%，上下内边距 8 px，左右 14 px。长按调出[复制菜单](proposals/session-turns/mobile-copy.png)。Agent 正文靠左，无气泡，长按可用[系统选区](proposals/session-turns/mobile-selection.png)，底部常驻整条复制。 |
 | 全部项目与本轮文件 | [桌面与 iOS](proposals/session-turns/turn-files.png) | 全部项目中新建 Topic 时选择项目。连续工具和编辑折叠为一行，展开看过程，完成后在回复下按文件汇总。 |
 | 本轮执行过程 | [桌面展开](proposals/session-turns/desktop-process.png) · [手机收起](proposals/session-turns/mobile-closed.png) · [手机展开](proposals/session-turns/mobile-process.png) | 点击最终回复上方的「用时」查看起止时间、过程消息、工具和审批记录。点击命令可展开输出。每轮独立开合。执行中、失败和中断的记录直接保留在聊天里。 |
@@ -131,7 +132,7 @@ Validation: TypeScript and shared Web/desktop build pass. Web verified project a
 
 ## 2026-12-02 · Cala 手机工作区
 
-沿用[已批准的 Codex 概念稿](references/cala-mobile-approved.png)。[补充设计参考](references/cala-mobile-navigation.png)呈现后续确认的项目列表、项目快速切换和横屏 Session。
+历史参考：[早期 Codex 概念稿](references/cala-mobile-approved.png)。[补充设计参考](references/cala-mobile-navigation.png)呈现后续确认的项目列表、项目快速切换和横屏 Session。
 
 - 底部保留 Needs You 和 Projects。Needs You 汇总当前 Space 的待处理请求，直接定位对应 Session 中的请求。Working 可展开查看进行中的任务。
 - Projects 先列出项目及 Needs You / Working 的 Topic 数量。进入项目后切换三个阶段，点标题快速换项目，返回保留列表滚动。设置从列表右上角进入；项目归档在看板菜单中。

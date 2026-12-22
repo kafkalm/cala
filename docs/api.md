@@ -59,6 +59,7 @@ Host-only management routes return 403 for a valid paired device and 401 for mis
 | 保存想法 | `POST /v1/topics` |
 | 创建并开始 | `POST /v1/topics/start` 一次，返回 Topic 和入口 Task |
 | 稍后开始 | 对已保存的 Topic 调用同一个 run 接口 |
+| 会话发起协作 | 当前会话通过 `POST /v1/tasks` 在同 Topic 创建普通任务时，Core 记录 `session.child` 事件（`task_id` 指向子任务）。子任务返回 `parent_task_id`，仍独立运行、等待和追问。 |
 | 手动添加并启动一项 Task | `POST /v1/tasks`，然后 `POST /v1/tasks/{id}/run` |
 
 仅保存草稿后 `entry_task_id` 为 null，首个 run 用 prompt（省略时用 title）创建入口 Task 和 Session。重复或并发请求返回同一个入口 Task；已经启动的 Task 不会再执行一轮。入口 ID 会出现在 Topic 快照里。如果 run 失败，保留已创建的 Topic。指挥模式在 Topic 上设 `orchestrate: true`，启动时读取 Project 的指挥官，协作时，`permission_mode` 用于执行，`commander_permission_mode` 用于指挥。两者省略时各自沿用 Agent 的启动偏好。支持代我审批的 Agent 默认使用 `approve_for_me`。
