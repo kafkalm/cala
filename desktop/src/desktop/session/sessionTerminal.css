@@ -1,5 +1,5 @@
 .session-terminal{display:flex;flex:1;min-height:0;min-width:0;flex-direction:column}
-.terminal-context,.terminal-status{display:flex;align-items:center;gap:8px;min-height:34px;flex:none;padding:6px 14px;background:var(--selected);color:var(--text-secondary);font-size:var(--type-control)}
+.terminal-context,.terminal-status{display:flex;align-items:center;gap:8px;min-height:34px;flex:none;padding:6px 14px;background:var(--canvas);color:var(--text-secondary);font-size:var(--type-control)}
 .terminal-context svg,.terminal-status :is(svg,button){flex:none}
 .terminal-context span,.terminal-path{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .terminal-context span{max-width:48%;flex:none}

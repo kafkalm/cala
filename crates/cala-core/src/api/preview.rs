@@ -8,10 +8,18 @@ pub(super) async fn open_file(
 ) -> ApiResult {
     Ok(Json(app.open_file(&task, input).await?))
 }
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct PreviewQuery {
+    path: String,
+    event: Option<i64>,
+}
+
 pub(super) async fn file(
     State(app): State<Arc<App>>,
     Path(task): Path<String>,
-    Query(input): Query<FileInput>,
+    Query(input): Query<PreviewQuery>,
 ) -> Result<Response, ApiError> {
     let path = std::path::Path::new(&input.path);
     let (bytes, mime) = if let Some(mime) = crate::attachments::image_mime(&app.data, path) {
@@ -29,7 +37,15 @@ pub(super) async fn file(
             tokio::fs::read(path).await.map_err(anyhow::Error::from)?,
             mime,
         )
-    } else if path.is_absolute() {
+    } else if !path.is_absolute() {
+        app.preview_file(&task, &input.path).await?
+    } else if let Some(mime) = crate::attachments::mime(path) {
+        let event = input
+            .event
+            .ok_or_else(|| anyhow::anyhow!("Expected an image in an agent reply"))?;
+        let text = agent_reply(&app, &task, event)?;
+        (reply_image(&text, &input.path, mime).await?, mime)
+    } else {
         let session = app.db.tasks().get_task(&task)?.session;
         let home = crate::subscriptions::chatgpt::home(&app, &session.account)
             .map(PathBuf::from)
@@ -46,8 +62,6 @@ pub(super) async fn file(
         };
         let bytes = codex_visual(&home, &thread, path).await?;
         (bytes, "text/plain; charset=utf-8")
-    } else {
-        app.preview_file(&task, &input.path).await?
     };
     Ok((
         [
@@ -58,6 +72,57 @@ pub(super) async fn file(
         bytes,
     )
         .into_response())
+}
+
+fn agent_reply(app: &App, task: &str, event: i64) -> Result<String> {
+    let (kind, payload): (String, String) = app.db.read_session(|db, _| {
+        Ok(db.query_row(
+            "SELECT kind,payload FROM events WHERE task_id=? AND id=?
+             AND kind IN ('agent.frame','completed')",
+            rusqlite::params![task, event],
+            |row| Ok((row.get(0)?, row.get(1)?)),
+        )?)
+    })?;
+    let frame: Value = serde_json::from_str(&payload)?;
+    if kind == "completed" {
+        return Ok(frame["summary"].as_str().unwrap_or_default().to_owned());
+    }
+    match crate::agents::history_item(&frame) {
+        Some(("assistant", text)) => Ok(text),
+        _ => anyhow::bail!("Expected an agent reply"),
+    }
+}
+
+// A paired client can request an image shown in this reply, not an arbitrary host path.
+async fn reply_image(text: &str, path: &str, mime: &str) -> Result<Vec<u8>> {
+    use anyhow::ensure;
+    let referenced = text.split("![").skip(1).any(|image| {
+        let Some((_, destination)) = image.split_once("](") else {
+            return false;
+        };
+        let destination = destination.trim_start();
+        let (url, end) = match destination.strip_prefix('<') {
+            Some(url) => (url, ">"),
+            None => (destination, ""),
+        };
+        let url = url.strip_prefix("file://").unwrap_or(url);
+        let decoded = percent_encoding::percent_decode_str(url).decode_utf8_lossy();
+        let Some(rest) = decoded.strip_prefix(path).and_then(|s| s.strip_prefix(end)) else {
+            return false;
+        };
+        rest.trim_start().starts_with(')') || rest.starts_with(" \"") || rest.starts_with(" '")
+    });
+    ensure!(referenced, "Image not referenced by this reply");
+    let bytes = crate::preview::read_preview(std::path::Path::new(path)).await?;
+    let valid = match mime {
+        "image/png" => bytes.starts_with(b"\x89PNG\r\n\x1a\n"),
+        "image/jpeg" => bytes.starts_with(b"\xff\xd8\xff"),
+        "image/gif" => bytes.starts_with(b"GIF87a") || bytes.starts_with(b"GIF89a"),
+        "image/webp" => bytes.starts_with(b"RIFF") && bytes.get(8..12) == Some(b"WEBP"),
+        _ => false,
+    };
+    ensure!(valid, "Invalid image");
+    Ok(bytes)
 }
 
 // Only GET may read Codex's own response fragments outside the checkout.

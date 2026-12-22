@@ -282,7 +282,7 @@ export function useSession(
   apiRef.current = api;
   const fileRoot = useRef<RootInfo | null>(null);
   const loadFile = useCallback(
-    async (path: string) => {
+    async (path: string, event?: number) => {
       // Inline images and clicked links resolve against the same executor checkout.
       if (absolute(path) && !/[/\\]attachments[/\\][a-f0-9]{64}[/\\]/i.test(path)) {
         fileRoot.current ??= (
@@ -290,7 +290,7 @@ export function useSession(
         ).root;
         path = workspacePath(path, fileRoot.current);
       }
-      const file = await apiRef.current<FileContent>('sessionFile', { id: task.id, path });
+      const file = await apiRef.current<FileContent>('sessionFile', { id: task.id, path, event: absolute(path) ? event : undefined });
       return { ...file, path };
     },
     [task.id],

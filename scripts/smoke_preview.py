@@ -10,6 +10,7 @@ import threading
 import time
 import urllib.error
 import urllib.request
+import urllib.parse
 import uuid
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -30,6 +31,8 @@ with tempfile.TemporaryDirectory() as temp, http.server.ThreadingHTTPServer(('12
     (project/'docs').mkdir(parents=True)
     (project/'docs/plan.md').write_text('# Plan\n![test](pic.png)')
     (project/'docs/pic.png').write_bytes(b'test-image')
+    screenshot=Path(temp)/'preview 图.png'
+    screenshot.write_bytes((ROOT/'assets/desktop/setup/cove-day.png').read_bytes())
     outside=Path(temp)/'private.md'
     outside.write_text('outside')
     (project/'link.md').symlink_to(outside)
@@ -54,7 +57,7 @@ with tempfile.TemporaryDirectory() as temp, http.server.ThreadingHTTPServer(('12
         topic=request('/v1/topics',{'title':'Preview','project_id':prj['id']})
         def task():
             t=request('/v1/tasks',dict(topic_id=topic['id'],title='Preview',
-                prompt=f'fixture-preview http://127.0.0.1:{web.server_port}'))
+                prompt=f'fixture-preview http://127.0.0.1:{web.server_port}\n![preview]({screenshot.as_uri()})'))
             return '/v1/tasks/'+t['id']
         route=task()
         request(route+'/run',{})
@@ -74,6 +77,14 @@ with tempfile.TemporaryDirectory() as temp, http.server.ThreadingHTTPServer(('12
             assert outside.read_text()=='outside'
             request(route+'/file',{'path':path},status=400)
         events=request('/v1/events?after=0')['events']
+        reply=next(e for e in events if e['kind']=='agent.frame' and e['payload'].get('params',{}).get('item',{}).get('type')=='agentMessage' and e['payload']['method']=='item/completed')
+        def reply_image(path,event=reply['id']):
+            return '/file?'+urllib.parse.urlencode(dict(path=path,event=event))
+        assert request(route+reply_image(screenshot))==screenshot.read_bytes()
+        request(route+reply_image(screenshot,next(e['id'] for e in events if e['kind']=='started')),status=400)
+        request(task()+reply_image(screenshot),status=400)
+        request(route+reply_image(ROOT/'assets/desktop/setup/cove-day.png'),status=400)
+        request(route+reply_image(outside),status=400)
         assert {'file.opened','browser.opened'} <= {e['kind'] for e in events}
         assert 'Saved Cala' in request(route+'/browser/snapshot',{})['snapshot']
         image=request(route+'/browser/screenshot',{})
@@ -86,6 +97,9 @@ with tempfile.TemporaryDirectory() as temp, http.server.ThreadingHTTPServer(('12
         base='http://'+viewer.stderr.readline().split('listening on ')[1].split()[0]
         remote=request('/v1/peers',{'name':'executor','device_name':'viewer','qr_payload':invite['qr_payload']})
         peer='/v1/hosts/'+remote['host_id']+route.removeprefix('/v1')
+        assert request(peer+reply_image(screenshot))==screenshot.read_bytes()
+        screenshot.write_bytes(b'not an image')
+        request(peer+reply_image(screenshot),status=400)
         request(peer+'/browser/open',{'url':f'http://localhost:{web.server_port}'})
         request(peer+'/browser/fill',{'role':'textbox','name':'Title','value':'Remote'})
         request(peer+'/browser/click',{'role':'button','name':'Save'})

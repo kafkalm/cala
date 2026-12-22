@@ -614,37 +614,24 @@ export function useWorkspace(
       );
       const project = projectsById.get(item.project_id);
       const ref = workspaceRef(item.id);
-      const races = item.races || [],
-        current = races.filter((r) => !r.decision);
-      const primary = current.some((r) => !r.commander);
-      const start = (commander?: string) => {
+      const races = item.races || [];
+      const primary = races.some((r) => !r.decision && !r.commander);
+      const rounds = races.length ? raceBoard(cardTasks, races) : undefined;
+      const start = () => {
         setRaceSource({
           ...ref,
           title: item.title,
           project: workspaceRef(item.project_id).id,
-          prompt: commander || item.prompt_from_entry ? '' : item.prompt || item.title,
-          promptTask: !commander && item.prompt_from_entry ? item.entry_task_id ?? undefined : undefined,
-          commander,
-          ...raceDefaults(commander ? cardTasks : visible, races, item.orchestrate, commander),
+          prompt: item.prompt_from_entry ? '' : item.prompt || item.title,
+          promptTask: item.prompt_from_entry ? item.entry_task_id ?? undefined : undefined,
+          ...raceDefaults(rounds?.ordinary ?? cardTasks, races, item.orchestrate),
         });
       };
-      const rounds = races.length ? raceBoard(cardTasks, races) : undefined;
-      const visible = rounds?.ordinary ?? cardTasks;
       return (
         <TopicExecutionCard
           expansion={cardExpansion}
           rounds={rounds}
           blockAdd={primary}
-          workerRace={(task) => {
-            const id = workspaceRef(task.id).id;
-            return (
-              !current.some((r) => r.commander === id) && (
-                <button className="worker-race" onClick={() => start(id)}>
-                  {t('workerRace')}
-                </button>
-              )
-            );
-          }}
           topic={item}
           order={project?.card_extensions}
           zones={project?.card_extension_zones}
@@ -652,7 +639,7 @@ export function useWorkspace(
           refresh={syncAfterWrite}
           actions={
             <TopicActions
-              onRace={primary ? undefined : () => start()}
+              onRace={primary ? undefined : start}
               onArchived={() => {
                 const position = visibleBoardRows.indexOf(card);
                 setUndoCards((rows) => [...rows.filter((row) => row.id !== card.id), { ...card, position }]);

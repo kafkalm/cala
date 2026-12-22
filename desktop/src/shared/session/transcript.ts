@@ -12,6 +12,7 @@ export interface ChatEntry {
   sentAt?:string;
   execution?:{workedMs:number;startedAt:string;finishedAt:string;steps:ChatEntry[]};
   attachments?:{path:string;name:string}[];
+  imageEvent?:number|null;
   sourceEvent?:number;id:string;kind:'user'|'assistant'|'change'|'activity'|'image'|'file'|'diff'|'plan'|'receipt'|'browser';text:string;title?:string;
   status?:string;src?:string;path?:string;files?:FilePatch[];steps?:{step:string;status:string}[];
 }
@@ -120,14 +121,15 @@ export function transcript(events:SessionEvent[], task:SessionTask, hasEarlier=f
   const turnRows=new Map<string,ChatEntry>();
   let lastReply:ChatEntry|undefined;
   let applied:SessionChoice|undefined;
-  function put(entry:ChatEntry){
+  function put(entry:ChatEntry,streaming=false){
+    if(entry.kind==='assistant')entry.imageEvent=streaming?null:source.id;
     if(entry.kind==='user'||entry.kind==='assistant')entry.sentAt=source.created_at;
     const row={...entries.get(entry.id),...entry,sourceEvent:source.id};
     entries.set(entry.id,row);
     if(entry.kind!=='user')turnRows.set(entry.id,row);
     if(entry.kind==='assistant'&&entry.text)lastReply=row;
   }
-  function append(id:string,text:string,kind:'assistant'|'activity'='assistant'){const old=entries.get(id);put({id,kind,text:(old?.text||'')+text})}
+  function append(id:string,text:string,kind:'assistant'|'activity'='assistant'){const old=entries.get(id);put({id,kind,text:(old?.text||'')+text},true)}
   function content(blocks:any[],key:string){for(const [i,b] of (blocks||[]).entries()){
     if(b.type==='image'||b.type==='image_url'){const src=b.source?.data?`data:${b.source.media_type};base64,${b.source.data}`:b.data?`data:${b.mimeType||'image/png'};base64,${b.data}`:b.url||b.image_url?.url||b.source?.url;put({id:key+'-image-'+i,kind:'image',text:b.alt||'',src,title:b.name||'image',path:b.path})}
     if(b.type==='resource'&&b.resource){const r=b.resource;put({id:key+'-file-'+i,kind:r.mimeType?.startsWith('image/')?'image':'file',text:r.text||'',title:r.uri?.split('/').at(-1),src:r.blob?`data:${r.mimeType};base64,${r.blob}`:undefined,path:r.uri?.replace(/^file:\/\//,'')})}

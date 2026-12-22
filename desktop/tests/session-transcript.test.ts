@@ -211,6 +211,16 @@ test('Provider quota wait resolves without replaying or replacing agent output',
  assert.equal(rows.filter(r=>r.kind==='assistant').length,0);
 });
 
+test('a local image uses the complete agent reply even when the last delta has identical Markdown',()=>{
+ const text='![result](/tmp/result.png)';
+ const frames=events([
+   {method:'item/agentMessage/delta',params:{turnId:'t',itemId:'a',delta:text}},
+   {method:'item/completed',params:{turnId:'t',item:{id:'a',type:'agentMessage',text}}},
+ ]);
+ assert.equal(transcript(frames.slice(0,1),task).at(-1)?.imageEvent,null);
+ assert.equal(transcript(frames,task).at(-1)?.imageEvent,frames[1].id);
+});
+
 test('interleaved streams update in place and keep the latest event for scroll restoration',()=>{
  const delta=(itemId:string,delta:string)=>({method:'item/agentMessage/delta',params:{turnId:'t',itemId,delta}});
  const list=events([delta('first','A'),delta('second','B'),delta('first','C')]);

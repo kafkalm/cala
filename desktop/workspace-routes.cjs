@@ -180,7 +180,7 @@ const operations={
     sessionFiles:({id,...query})=>['/v1/tasks/'+segment(id)+'/files?'+new URLSearchParams(query)],
     sessionHead:({id,path})=>['/v1/tasks/'+segment(id)+'/changes?head=true&path='+encodeURIComponent(path)],
     saveSessionFile:({id,path,text,expected})=>['/v1/tasks/'+segment(id)+'/file','PUT',{path,text,expected}],
-    sessionFile:({id,path})=>['/v1/tasks/'+segment(id)+'/file?path='+encodeURIComponent(path)],
+    sessionFile:({id,path,event})=>['/v1/tasks/'+segment(id)+'/file?path='+segment(path)+(event==null?'':'&event='+segment(event))],
     events:({after=0,task_id,before,tail,requests,resume})=>{
       const query = new URLSearchParams({after:String(after)});
       if (task_id) query.set('task_id',task_id);

@@ -207,6 +207,7 @@ dependencies = [
  "mail-parser",
  "native-tls",
  "nix",
+ "percent-encoding",
  "portable-pty",
  "rcgen",
  "reqwest",

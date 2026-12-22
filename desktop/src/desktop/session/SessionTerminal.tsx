@@ -25,6 +25,7 @@ export function SessionTerminal({api,taskId,active,scheme,dark}:Props){
     const el=host.current!;
     const term=new Terminal({
       theme:colors,fontFamily:'"SF Mono", Menlo, Consolas, monospace',fontSize:13,lineHeight:1.23,
+      minimumContrastRatio:4.5,
       cursorBlink:!matchMedia('(prefers-reduced-motion:reduce)').matches,
       scrollback:5000,disableStdin:true,macOptionIsMeta:true,
     });

@@ -63,7 +63,7 @@ function SessionList({nodes,branches,render}:{nodes:SessionNode[];branches:Map<s
   </div>;
 }
 
-export function TopicExecutionCard({title,projectHeading,topic,order=defaultExtensions,zones,api,refresh,tasks,activeTask,onTask,onAdd,onAttention,snapshotAt,actions,workerRace,blockAdd,rounds,expansion}:{expansion:Map<string,boolean>;rounds?:{ordinary:ExecutionTask[];current:BoardRace[];history:BoardRace[]};title:string;projectHeading?:React.ReactNode;topic:Snapshot['topics'][number];order?:string[];zones?:import('./cardExtensionModel').ZoneMap;api:WorkspaceApi;refresh:()=>Promise<void>;tasks:ExecutionTask[];activeTask:string;onTask:(task:ExecutionTask,trigger:HTMLElement)=>void;onAdd:()=>void;onAttention:(task:ExecutionTask,trigger:HTMLElement)=>void;snapshotAt?:number;actions:React.ReactNode;workerRace?:(t:ExecutionTask)=>React.ReactNode;blockAdd?:boolean}){
+export function TopicExecutionCard({title,projectHeading,topic,order=defaultExtensions,zones,api,refresh,tasks,activeTask,onTask,onAdd,onAttention,snapshotAt,actions,blockAdd,rounds,expansion}:{expansion:Map<string,boolean>;rounds?:{ordinary:ExecutionTask[];current:BoardRace[];history:BoardRace[]};title:string;projectHeading?:React.ReactNode;topic:Snapshot['topics'][number];order?:string[];zones?:import('./cardExtensionModel').ZoneMap;api:WorkspaceApi;refresh:()=>Promise<void>;tasks:ExecutionTask[];activeTask:string;onTask:(task:ExecutionTask,trigger:HTMLElement)=>void;onAdd:()=>void;onAttention:(task:ExecutionTask,trigger:HTMLElement)=>void;snapshotAt?:number;actions:React.ReactNode;blockAdd?:boolean}){
   const titleSelection=useTextSelectionGesture();
   // Native details toggles before its queued toggle event. Only restore on
   // mount so a render between them cannot write back an older preference.
@@ -106,7 +106,7 @@ export function TopicExecutionCard({title,projectHeading,topic,order=defaultExte
       <ActionIcon size={15}/><span>{actionText}</span>{state==='attention'&&waiting!=null&&<span className="execution-wait" title={uiText('waitDuration')}>{duration(waiting)}</span>}<ArrowRight size={14}/>
     </button>;
     const metadata=entry!=null&&<span className="execution-task-meta"><TaskMetadata task={task} order={order}/></span>;
-    if(!team)return <div className="execution-task" key={task.id} data-state={state} data-child={child||undefined}>
+    if(!team||(entry!=null&&!team.length))return <div className="execution-task" key={task.id} data-state={state} data-child={child||undefined}>
       {(!sharedTitle||!needsAction)&&<div className="execution-task-head">{link}
         {inline&&<button className="session-request-link" title={actionText} aria-label={name+' · '+actionText} onClick={e=>onAttention(task,e.currentTarget)}>
           <span>{state==='issue'?label:task.status==='waiting_for_approval'?uiText('pendingApproval'):uiText('pendingInput')}</span>
@@ -132,7 +132,6 @@ export function TopicExecutionCard({title,projectHeading,topic,order=defaultExte
       <Collapsible.Panel className="session-branch">
         {entry==null&&<span className="execution-task-meta"><TaskMetadata task={task} order={order}/></span>}
         <div className="session-children">{orderSessions(team,branches).map(node=>renderNode(node,true,history))}</div>
-        {!history&&task.race_state!=='inactive'&&workerRace?.(task)}
       </Collapsible.Panel>
     </Collapsible.Root>;
   }

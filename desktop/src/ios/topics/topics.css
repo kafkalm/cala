@@ -130,7 +130,6 @@
 .ios-app .execution-heading .card-task-progress+.execution-title {padding-right:155px}
 .ios-app .session-tree {--row-height:44px}
 .ios-app .session-toggle {min-width:44px}
-.ios-app .session-branch>.worker-race {min-height:44px}
 .ios-app .session-directory-trigger {min-height:44px}
 .ios-app .session-directory {--pad:14px}
 .ios-app .session-directory header {padding-block:6px}

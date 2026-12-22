@@ -248,7 +248,6 @@ button.race-alert {
 .race-session-action .race-choose {padding:8px 16px;min-height:36px}
 :is(.race-round,.race-session-action) [role=alert] {margin:8px 14px;font-size:var(--type-body);overflow-wrap:anywhere}
 .race-warning>div {display:flex;gap:6px;justify-content:end;margin-top:6px}
-.worker-race {white-space:nowrap;color:var(--action-fill);font-size:var(--type-meta)}
 @media(prefers-reduced-motion:no-preference){
  .race-segments>*,.project-editor .race-info {transition:color .16s}
  .topic-execution>:is(.race-fields,.solo-agent,.is-team) {animation:race-reveal .16s var(--qt-ease)}

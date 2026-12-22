@@ -321,8 +321,9 @@ for line in sys.stdin:
             complete(turn, text='Desktop verified')
             continue
         if prompt.startswith('fixture-preview '):
-            exercise(server, preview_url=prompt.split(' ',1)[1])
-            complete(turn,text='Preview verified')
+            url,_,images=prompt.split(' ',1)[1].partition('\n')
+            exercise(server, preview_url=url)
+            complete(turn,text='Preview verified\n'+images)
             continue
         if os.getenv('CALA_ROLE')=='commander' and prompt=='fixture-cli-hold':
             # A terminal will dispatch work through the paired executor.

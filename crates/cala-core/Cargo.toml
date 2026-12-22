@@ -28,6 +28,7 @@ fs2 = "0.4"
 libc = "0.2"
 rusqlite = { version = "0.37", features = ["bundled"] }
 serde = { version = "1", features = ["derive"] }
+percent-encoding = "2"
 url = { version = "2", features = ["serde"] }
 reqwest = { version = "0.13", default-features = false, features = ["json", "native-tls-no-alpn", "rustls-no-provider"] }
 sha2 = "0.10"

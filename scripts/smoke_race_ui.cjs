@@ -140,6 +140,9 @@ async function mixedSessions() {
   const toggle=tree.locator(':scope > .session-team .session-toggle');
   await toggle.filter({hasText:'2/2'}).waitFor();
   await toggle.press('Enter');
+  await tree.locator('[data-child] .execution-task-link').first().waitFor();
+  assert.equal(await tree.getByRole('button',{name:'执行会话竞赛'}).count(),0);
+  await shot(card(desktop),'expanded-team');
   await openAndBack(desktop,tree.locator('[data-child] .execution-task-link').first());
   assert.equal(await toggle.getAttribute('aria-expanded'),'true');
   await toggle.press('Space');

@@ -21,7 +21,7 @@ import ClaudeIcon from '@assets/shared/agents/claude.inline.svg';
 import OpenAIIcon from '@assets/shared/agents/openai.inline.svg';
 import type {ChatEntry,FilePatch,SessionArtifact} from './transcript';
 export type FileContent={mime:string;text?:string;src?:string};
-export type ContentProps={readOnlyFiles?:boolean;externalLinks?:boolean;holdToCopy?:boolean;documentPath?:string;open:(artifact:SessionArtifact,onError?:(message:string)=>void)=>void;loadFile:(path:string)=>Promise<FileContent>};
+export type ContentProps={readOnlyFiles?:boolean;externalLinks?:boolean;holdToCopy?:boolean;documentPath?:string;open:(artifact:SessionArtifact,onError?:(message:string)=>void)=>void;imageEvent?:number|null;loadFile:(path:string,event?:number)=>Promise<FileContent>};
 const escape=(s:string)=>s.replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]!));
 function MarkdownProse({text,...props}:ContentProps&{text:string}){
   const container=useRef<HTMLDivElement>(null);
@@ -37,7 +37,17 @@ function MarkdownProse({text,...props}:ContentProps&{text:string}){
   },[text,props.documentPath,currentLocale()]);
   const [anchor,setAnchor]=useState<HTMLAnchorElement|null>(null);
   useEffect(()=>setAnchor(null),[html]);
-  useEffect(()=>{let active=true;for(const img of container.current?.querySelectorAll<HTMLImageElement>('img[data-file]')||[]){void props.loadFile(img.dataset.file!).then(file=>{if(active&&file.src)img.src=file.src}).catch(()=>{if(active)img.alt=uiText('imageUnavailable')})}return()=>{active=false}},[html,props.loadFile]);
+  useEffect(()=>{
+    // Wait for the complete reply so split Markdown links only fetch once.
+    if(props.imageEvent===null)return;
+    let active=true;
+    for(const img of container.current?.querySelectorAll<HTMLImageElement>('img[data-file]')||[]){
+      void props.loadFile(img.dataset.file!,props.imageEvent).then(file=>{
+        if(active&&file.src)img.src=file.src;
+      }).catch(()=>{if(active)img.alt=uiText('imageUnavailable')});
+    }
+    return()=>{active=false};
+  },[html,props.loadFile,props.imageEvent]);
   return <><div ref={container} className="chat-markdown tool-markdown"
     onPointerOver={e=>{if(e.pointerType==='mouse')setAnchor((e.target as Element).closest('a[href]'))}}
     onPointerOut={()=>setAnchor(null)}
@@ -199,7 +209,7 @@ function TurnExecution({execution,children,...props}:ContentProps&{execution:Non
       <div className="turn-times">{uiText('start')} {clock(startedAt)}<span>→</span>{uiText('boardDone')} {clock(finishedAt)}</div>
       {steps.map(step=>{
         if(step.kind==='activity')return <ActivityStep key={step.id} entry={step}/>;
-        if(step.kind==='assistant')return <div key={step.id} className="turn-progress"><Markdown assistant text={step.text} {...props}/></div>;
+        if(step.kind==='assistant')return <div key={step.id} className="turn-progress"><Markdown assistant imageEvent={step.imageEvent} text={step.text} {...props}/></div>;
         if(step.kind==='receipt')return <SessionReceipt key={step.id} entry={step}/>;
         const title=step.kind==='plan'?step.steps?.map(item=>item.step).join(' · '):
           step.kind==='diff'?step.files?.map(file=>file.path).join(', ')||uiText('changes'):step.title||step.text;
@@ -276,7 +286,7 @@ function ChatMessage({entry,children,live, ...props}:ContentProps&{entry:ChatEnt
     data-pictures-only={!text&&entry.attachments?.every(file=>isPicture(file.name))||undefined}
     className={'chat-message chat-'+entry.kind} data-long-press={longPress||undefined}>
     {children}
-    <Markdown assistant={!user} text={body} {...props}/>
+    <Markdown assistant={!user} imageEvent={body===text?entry.imageEvent:null} text={body} {...props}/>
     {entry.attachments?.some(file=>!isPicture(file.name))&&<div className="chat-attachments">{entry.attachments.filter(file=>!isPicture(file.name)).map(({path,name},index)=>
       <span key={index} title={path}><FileText size={14}/>{name}</span>
     )}</div>}

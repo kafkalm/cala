@@ -94,11 +94,10 @@
   min-width:32px;height:var(--row-height);padding-inline:6px;color:var(--text-secondary);
   background:transparent;font-size:var(--type-control);font-variant-numeric:tabular-nums;
 }
-.session-toggle:hover,.session-branch>.worker-race:hover {background:var(--qt-glass-inset)}
+.session-toggle:hover {background:var(--qt-glass-inset)}
 .session-toggle[aria-expanded=true] svg {rotate:90deg}
 .session-team[data-open]>.session-pending {display:none}
 .session-branch {overflow:clip}
-.session-branch>.worker-race {display:block;margin-inline-start:auto;padding:6px 9px;border-radius:7px}
 .session-children,.race-round .execution-tasks {padding-inline-start:20px}
 :is(.session-children,.execution-tasks)>:is(.execution-task,.race-round) {position:relative}
 :is(.session-children,.execution-tasks)>:is(.execution-task,.race-round)::before,

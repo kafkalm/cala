@@ -9,6 +9,25 @@ pub struct FileInput {
     pub path: String,
 }
 
+pub(crate) async fn read_preview(file: &Path) -> Result<Vec<u8>> {
+    let file = tokio::fs::File::open(file).await?;
+    let meta = file.metadata().await?;
+    ensure!(
+        meta.is_file() && meta.len() <= 16 * 1024 * 1024,
+        "Expected a regular file up to 16 MiB"
+    );
+    use tokio::io::AsyncReadExt;
+    let mut bytes = Vec::new();
+    file.take(16 * 1024 * 1024 + 1)
+        .read_to_end(&mut bytes)
+        .await?;
+    ensure!(
+        bytes.len() <= 16 * 1024 * 1024,
+        "File exceeds preview limit"
+    );
+    Ok(bytes)
+}
+
 impl App {
     pub(crate) async fn project_directory(&self, id: &str) -> Result<PathBuf> {
         let path: String = self.db.0.lock().unwrap().query_row(
@@ -57,36 +76,20 @@ impl App {
             file.starts_with(&root),
             "File is outside the Task workspace"
         );
-        let kind = match file
-            .extension()
-            .and_then(|x| x.to_str())
-            .unwrap_or("")
-            .to_ascii_lowercase()
-            .as_str()
-        {
-            "md" | "markdown" => "text/markdown; charset=utf-8",
-            "png" => "image/png",
-            "jpg" | "jpeg" => "image/jpeg",
-            "gif" => "image/gif",
-            "webp" => "image/webp",
-            "pdf" => "application/pdf",
-            _ => "text/plain; charset=utf-8",
-        };
-        let file = tokio::fs::File::open(file).await?;
-        let meta = file.metadata().await?;
-        ensure!(
-            meta.is_file() && meta.len() <= 16 * 1024 * 1024,
-            "Expected a regular file up to 16 MiB"
-        );
-        use tokio::io::AsyncReadExt;
-        let mut bytes = Vec::new();
-        file.take(16 * 1024 * 1024 + 1)
-            .read_to_end(&mut bytes)
-            .await?;
-        ensure!(
-            bytes.len() <= 16 * 1024 * 1024,
-            "File exceeds preview limit"
-        );
+        let kind = crate::attachments::mime(&file).unwrap_or_else(|| {
+            match file
+                .extension()
+                .and_then(|x| x.to_str())
+                .unwrap_or("")
+                .to_ascii_lowercase()
+                .as_str()
+            {
+                "md" | "markdown" => "text/markdown; charset=utf-8",
+                "pdf" => "application/pdf",
+                _ => "text/plain; charset=utf-8",
+            }
+        });
+        let bytes = read_preview(&file).await?;
         if kind.starts_with("text/plain") {
             ensure!(
                 !bytes.contains(&0) && std::str::from_utf8(&bytes).is_ok(),
