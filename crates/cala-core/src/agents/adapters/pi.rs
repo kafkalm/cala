@@ -87,6 +87,7 @@ impl AgentKind {
         if self != Self::Pi {
             return;
         }
+        command.env("PI_ACP_QUIET_STARTUP", "1");
         install::node_path(command, binary);
         if let Some(pi) = pi_executable(Some(binary)) {
             install::node_path(command, &pi);

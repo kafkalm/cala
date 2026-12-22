@@ -302,3 +302,24 @@ test('a command keeps full output behind a short action label',()=>{
  assert.equal(tool.command,command);
  assert.equal(tool.text,'file contents');
 });
+
+test('Pi keeps tool order and removes recovered retries, including on legacy completion',()=>{
+  const frame=(update:object)=>({method:'acp/event',params:{turnId:'pi',event:{params:{update}}}});
+  const message=(text:string,pi={})=>frame({sessionUpdate:'agent_message_chunk',content:{text},_meta:{pi}});
+  const retry=(phase:string,attempt:number)=>frame({sessionUpdate:'session_info_update',_meta:{pi:{
+    event:'auto_retry',phase,attempt,maxAttempts:3,error:'429',success:phase==='end',
+  }}});
+  const piTask={...task,session:{agent:'pi'}};
+  const list=events([message('Checking'),retry('start',1),message('429',{notice:'auto_retry'}),retry('start',2)]);
+  assert.deepEqual(transcript(list,piTask).slice(1).map(r=>[r.kind,r.text]),[['assistant','Checking'],['activity','429']]);
+  list.push(...events([retry('end',2),frame({sessionUpdate:'tool_call',toolCallId:'read',title:'Read'}),
+    message('Do'),message('ne')]).map(e=>({...e,id:e.id+4})));
+  assert.deepEqual(transcript(list,piTask).slice(1).map(r=>r.text),['Checking','','Done']);
+  for(const summary of ['Checking429Done','Done']){
+    const rows=transcript([timed(0,'started',{prompt:'Check'}),...list,timed(10,'agent.frame',{
+      method:'item/completed',params:{turnId:'pi',item:{type:'agentMessage',text:summary}},
+    }),timed(11,'completed',{summary})],{...piTask,status:'completed'});
+    assert.deepEqual(rows.map(r=>r.text),['Check','Done']);
+    assert.deepEqual(rows.at(-1)?.execution?.steps.map(r=>r.text),['Checking','']);
+  }
+});

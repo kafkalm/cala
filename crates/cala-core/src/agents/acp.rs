@@ -1,8 +1,14 @@
 use anyhow::{Context, Result};
 use serde_json::{json, Value};
+fn message_text(update: &Value) -> Option<&str> {
+    if update["_meta"]["pi"]["notice"] == "auto_retry" {
+        return None;
+    }
+    update["content"]["text"].as_str()
+}
 pub(super) fn history_item(update: &Value) -> Option<(&'static str, String)> {
     match update["sessionUpdate"].as_str()?{
-        "agent_message_chunk"=>Some(("assistant_delta",update["content"]["text"].as_str()?.into())),
+        "agent_message_chunk"=>Some(("assistant_delta",message_text(update)?.into())),
         "tool_call"|"tool_call_update"=>Some(("tool",json!({"tool_call_id":update["toolCallId"],"title":update["title"],"status":update["status"]}).to_string())),
         _=>None
     }
@@ -105,8 +111,12 @@ impl super::Agent {
         {
             self.manual_compact = super::offers_compact(&params["update"]["availableCommands"]);
         }
-        if params["update"]["sessionUpdate"] == "agent_message_chunk" {
-            if let Some(text) = params["update"]["content"]["text"].as_str() {
+        let update = &params["update"];
+        if self.kind == super::AgentKind::Pi && update["sessionUpdate"] == "tool_call" {
+            // Pi emits progress messages before tools. Only the last reply is the answer.
+            self.summary.clear();
+        } else if update["sessionUpdate"] == "agent_message_chunk" {
+            if let Some(text) = message_text(update) {
                 self.summary.push_str(text);
             }
         }
@@ -114,4 +124,15 @@ impl super::Agent {
             json!({"method":"acp/event","params":{"threadId":self.thread,"turnId":self.turn,"event":frame}}),
         )
     }
+}
+
+#[test]
+fn pi_retry_notices_are_not_assistant_history() {
+    let mut update = json!({"sessionUpdate":"agent_message_chunk","content":{"text":"Retrying"}});
+    assert_eq!(
+        history_item(&update),
+        Some(("assistant_delta", "Retrying".into()))
+    );
+    update["_meta"] = json!({"pi":{"notice":"auto_retry"}});
+    assert_eq!(history_item(&update), None);
 }

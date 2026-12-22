@@ -129,6 +129,7 @@ export function transcript(events:SessionEvent[], task:SessionTask, hasEarlier=f
   let startedAt:string|undefined,waitingSince:number|undefined,waitedMs=0;
   const turnRows=new Map<string,ChatEntry>();
   let lastReply:ChatEntry|undefined;
+  let piTool:string|undefined,legacySummary:string|undefined;
   let applied:SessionChoice|undefined;
   function put(entry:ChatEntry,streaming=false){
     if(entry.kind==='assistant')entry.imageEvent=streaming?null:source.id;
@@ -177,6 +178,7 @@ export function transcript(events:SessionEvent[], task:SessionTask, hasEarlier=f
       put({id,kind:p.mime_type?.startsWith('image/')?'image':'file',text:'',path:p.path,title:p.path?.split('/').at(-1)});
     }else if(event.kind==='agent.frame'){
       const params=p.params||{},item=params.item,method=p.method||'',turn=params.turnId||'turn';
+      const stream='acp-message-'+turn+(piTool?'-'+piTool:'');
       const key=turn+'-'+(item?.id||params.itemId||id);
       if(method==='item/agentMessage/delta')append('message-'+key,params.delta||'');
       else if(method==='item/commandExecution/outputDelta')append('tool-'+key,params.delta||'','activity');
@@ -192,8 +194,14 @@ export function transcript(events:SessionEvent[], task:SessionTask, hasEarlier=f
         if(item.type==='agentMessage'){
           // ACP ends with the whole message, even when only its last chunks
           // are in this page. Preserve its row and replace the fragment.
-          const streamed='acp-message-'+turn;
-          put({id:entries.has(streamed)?streamed:'message-'+key,kind:'assistant',text:item.text||''});
+          const streamed=entries.get(stream);
+          let text=item.text||'';
+          // Older Pi sessions repeated all progress and retry notices in the final frame.
+          if(piTool&&streamed?.text&&text!==streamed.text&&text.endsWith(streamed.text)){
+            legacySummary=text;
+            text=streamed.text;
+          }
+          if(text||!piTool)put({id:streamed?stream:'message-'+key,kind:'assistant',text});
         }
         else if(item.type==='fileChange'&&!entries.has('diff-'+turn))put({id:'tool-'+key,kind:'diff',text:'',files:(item.changes||[]).map((c:any)=>({path:c.path,diff:c.diff||''}))});
         else if(item.type==='imageGeneration')put({id:'image-'+key,kind:'image',text:'',src:item.result?`data:image/png;base64,${item.result}`:undefined,path:item.path||item.outputPath,title:(item.path||item.outputPath)?.split('/').at(-1)||'image.png'});
@@ -226,9 +234,21 @@ export function transcript(events:SessionEvent[], task:SessionTask, hasEarlier=f
         }
       }else if(method==='acp/event'){
         const u=params.event?.params?.update||{};
-        if(u.sessionUpdate==='agent_message_chunk'){if(u.content?.text)append('acp-message-'+turn,u.content.text);content([u.content].filter(Boolean),'acp-'+id)}
+        const pi=u._meta?.pi;
+        if(pi?.event==='auto_retry'){
+          const retry='pi-retry-'+turn;
+          if(pi.phase==='start')put({id:retry,kind:'activity',title:uiText('retry')+' '+pi.attempt+'/'+pi.maxAttempts,status:'running',text:pi.error});
+          else if(pi.success){entries.delete(retry);turnRows.delete(retry)}
+          else if(entries.has(retry))put({...entries.get(retry)!,status:'failed'});
+        }else if(u.sessionUpdate==='agent_message_chunk'){
+          if(pi?.notice==='auto_retry')continue;
+          if(!params.turnId&&task.session.agent==='pi'&&u.content?.text?.startsWith('**pi v'))continue;
+          if(u.content?.text)append(stream,u.content.text);
+          content([u.content].filter(Boolean),'acp-'+id);
+        }
         else if(u.sessionUpdate==='plan')put({id:'plan-'+turn,kind:'plan',text:'',steps:(u.entries||[]).map((s:any)=>({step:s.content,status:s.status}))});
         else if(['tool_call','tool_call_update'].includes(u.sessionUpdate)){
+          if(u.sessionUpdate==='tool_call'&&task.session.agent==='pi')piTool=u.toolCallId;
           const old=entries.get(u.toolCallId);put({id:u.toolCallId,kind:'activity',title:u.title||old?.title,text:(u.content||[]).filter((b:any)=>b.type==='content'&&b.content?.text).map((b:any)=>b.content.text).join('\n')||old?.text||'',status:['pending','in_progress'].includes(u.status)?'running':u.status||old?.status||'running'});
           content((u.content||[]).filter((b:any)=>b.type==='content').map((b:any)=>b.content),u.toolCallId);
           const diffs=(u.content||[]).filter((b:any)=>b.type==='diff');if(diffs.length)put({id:u.toolCallId+'-diff',kind:'diff',text:'',files:diffs.map((b:any)=>({path:b.path,diff:(b.oldText||'').split('\n').map((l:string)=>'-'+l).join('\n')+'\n'+(b.newText||'').split('\n').map((l:string)=>'+'+l).join('\n')}))});
@@ -243,7 +263,7 @@ export function transcript(events:SessionEvent[], task:SessionTask, hasEarlier=f
     }else if(['completed','failed','interrupted'].includes(event.kind)){
       for(const entry of turnRows.values())if(entry.status==='running')entry.status=event.kind;
       if(event.kind==='completed'){
-        if(p.summary&&p.summary!==lastReply?.text)put({id,kind:'assistant',text:p.summary});
+        if(p.summary&&p.summary!==legacySummary&&p.summary!==lastReply?.text)put({id,kind:'assistant',text:p.summary});
         if(lastReply&&startedAt&&event.created_at){
           const workedMs=(waitingSince??Date.parse(event.created_at))-Date.parse(startedAt)-waitedMs;
           if(workedMs>=0){
@@ -260,6 +280,7 @@ export function transcript(events:SessionEvent[], task:SessionTask, hasEarlier=f
       startedAt=undefined;
       waitingSince=undefined;
       lastReply=undefined;
+      piTool=legacySummary=undefined;
       waitedMs=0;
       requests.clear();
     }
