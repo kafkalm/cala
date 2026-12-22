@@ -162,7 +162,7 @@ export function SessionPage({ paired, onTools, closeBot, ...props }: Props) {
       initialSplit={34}
       tools={tools}
     >
-      {session.messages()}
+      {session.messages(session.running)}
       {session.compose()}
     </SessionFrame>
   );

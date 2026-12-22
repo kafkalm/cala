@@ -372,27 +372,34 @@ async function checkLongPrompt(page,win,project){
  await page.keyboard.press('Escape');
  await setupProject.waitFor({state:'hidden'});
  const boardCreate=page.locator('.board-new-topic');
+ for(const [toggle,close] of [['.statistics-nav','.token-back'],['.sidebar-user-settings','.settings-back']]){
+   await page.locator(toggle).click();
+   await page.locator(close).waitFor();
+   await page.locator(toggle).click();
+   await boardCreate.waitFor();
+ }
  const radarShortcut=page.locator('.board-radar:visible');
  await radarShortcut.getByText('84',{exact:true}).waitFor();
  assert.equal(await radarShortcut.getAttribute('aria-label'),'Radar · 待处理 84');
  assert.equal(await radarShortcut.getAttribute('title'),'Radar · 待处理 84');
- assert.ok(await radarShortcut.evaluate(button=>{
-   const plus=getComputedStyle(button.parentElement.querySelector('.board-new-topic'));
-   const radar=getComputedStyle(button);
-   return ['color','backgroundColor','borderColor','boxShadow','width','height'].every(key=>radar[key]===plus[key]);
- }));
- await page.locator('.board-overflow-trigger').press('Shift+Tab');
+ await page.locator('.board-overflow-trigger').press('Tab');
  assert.ok(await boardCreate.evaluate(button=>{
-   const plus=button.getBoundingClientRect(),more=button.nextElementSibling.getBoundingClientRect();
-   const icon=button.querySelector('svg').getBoundingClientRect();
-   const metric=button.parentElement.querySelector('.wm-config-btn');
-   const css=getComputedStyle(button);
-   return button.matches(':focus-visible')&&!button.textContent&&plus.width===plus.height&&
-     css.backgroundColor===getComputedStyle(metric).backgroundColor&&css.boxShadow==='none'&&
-     more.width===plus.width&&more.left-plus.right>=6&&Math.abs(icon.x+icon.width/2-plus.x-plus.width/2)<1;
+   const plus=button.getBoundingClientRect(),more=button.parentElement.querySelector('.board-overflow-trigger');
+   return button.matches(':focus-visible')&&button.textContent==='新建话题'&&
+     getComputedStyle(button).backgroundColor!==getComputedStyle(more).backgroundColor&&
+     plus.left-more.getBoundingClientRect().right>=6;
  }));
  await boardCreate.press('Enter');
  await page.locator('.topic-create-dialog').waitFor();
+ const intent=page.locator('.topic-create-dialog textarea');
+ const height=()=>intent.evaluate(el=>el.clientHeight);
+ const initial=await height();
+ await intent.fill('检查改动\n'.repeat(7));
+ const expanded=await height();
+ await intent.fill('检查改动\n'.repeat(60));
+ assert.ok(expanded>initial&&await intent.evaluate(el=>el.scrollHeight>el.clientHeight));
+ await intent.fill('');
+ assert.equal(await height(),initial);
  await page.keyboard.press('Escape');
  await page.locator('.topic-create-dialog').waitFor({state:'hidden'});
  await page.locator('.project-entry:has([aria-current=page]) button[aria-haspopup=menu]').press('Tab');
@@ -518,7 +525,10 @@ async function checkLongPrompt(page,win,project){
      assert.equal(await create.locator('.project-commander button').count(),0);
      assert.ok(await submit.isDisabled());
    }finally{finish()}
-   await create.locator('.topic-commander span').waitFor();
+   const commanderAccess=create.locator('.topic-commander .agent-picker-trigger');
+   await commanderAccess.click();
+   await page.locator('.choice-menu [role=menuitemradio]').first().click();
+   assert.doesNotMatch(await commanderAccess.innerText(),/代我审批/);
    assert.ok(await submit.isEnabled());
    assert.equal(await create.locator('textarea').inputValue(),'协作草稿');
    assert.equal(await remove.count(),1);

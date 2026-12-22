@@ -219,13 +219,22 @@
 .session-request fieldset>input:focus {outline:none;border-color:var(--action-focus);box-shadow:0 0 0 3px var(--qt-accent-soft)}
 .session-request button:disabled {opacity:.5;cursor:default}
 .session-request .chat-review-actions button:enabled:hover {background:var(--selected)}
-.session-request .chat-review-actions button:is([data-decision=accept],[type=submit]):enabled:hover {background:color-mix(in oklab,var(--button-fill) 92%,var(--text-main))}
+.session-request .chat-review-actions button[type=submit]:enabled:hover {background:color-mix(in oklab,var(--button-fill) 92%,var(--text-main))}
 .session-configuration .combined-agent-trigger {display:flex;align-items:center;text-align:left;border-radius:7px}
-.session-request .chat-review-actions button[type=button] {background:transparent;border-color:var(--seam);color:var(--text-main)}
-.session-request .chat-review-actions button:is([data-decision=accept],[type=submit]) {background:var(--button-fill);color:var(--action-ink);border-color:transparent}
-.session-request .chat-review-actions {flex-wrap:wrap}
+.session-request .chat-review-actions button[type=submit] {background:var(--button-fill);color:var(--action-ink);border-color:transparent}
 .session-request .chat-review-actions button {max-width:100%;white-space:normal;overflow-wrap:anywhere;display:inline-flex;align-items:center;justify-content:center;gap:5px}
-.session-request .request-source {margin:4px 12px 10px;color:var(--text-secondary);font-size:11px}
+.approval-detail {display:grid;grid-template-columns:minmax(0,1fr);gap:10px;padding:14px}
+.approval-heading {font-size:var(--type-title);line-height:var(--leading-title);font-weight:600;overflow-wrap:anywhere}
+.approval-detail pre {padding:9px 12px;border-radius:8px;background:var(--canvas);font-size:var(--type-control);user-select:text}
+.session-request .approval-detail .chat-review-actions {display:grid;grid-template-columns:minmax(0,1fr);gap:6px;padding:0;border:0}
+.session-request .approval-detail button[type=button] {
+  min-height:36px;justify-content:flex-start;gap:8px;text-align:left;padding:8px 12px;
+  background:transparent;color:inherit;border:1px solid var(--seam);border-radius:8px;font-size:var(--type-body);
+}
+.approval-detail button span[aria-hidden] {color:var(--text-secondary);font-variant-numeric:tabular-nums}
+.session-request .approval-detail button[type=button]:enabled:is(:hover,:active) {background:var(--selected);color:inherit}
+.session-request .approval-detail button:focus-visible {outline:2px solid var(--action-focus);outline-offset:1px}
+.session-request .request-source {color:var(--text-secondary);font-size:var(--type-control)}
 .session-request .request-source summary {cursor:pointer}
 .session-request .request-source pre {overflow-wrap:anywhere;white-space:pre-wrap}
 .session-queue {display:grid;gap:6px;max-width:var(--chat-width);max-height:180px;overflow-y:auto;margin:0 auto 8px;font-size:var(--type-meta)}

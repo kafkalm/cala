@@ -13,3 +13,15 @@
   .extension-settings[data-reorder=true] .extension-setting:not([data-drop]) .extension-sample {margin-right:64px}
   .extension-settings[data-reorder=true] .extension-setting[data-provider] .extension-sample {margin-right:84px}
 }
+
+@supports (field-sizing:content) {
+  .desktop-app .topic-compose-field .topic-intent {
+    field-sizing:content;height:auto;min-height:3lh;max-height:min(14lh,40dvh);overflow-y:auto;
+  }
+}
+
+.desktop-app .board-context .board-new-topic {
+  display:inline-flex;align-items:center;justify-content:center;flex:none;white-space:nowrap;
+  height:34px;padding:0 12px;gap:5px;font-size:var(--type-body);cursor:pointer;
+}
+.desktop-app .board-new-topic:active {filter:brightness(.9)}

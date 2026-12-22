@@ -73,8 +73,9 @@ export function BoardContext({name,onArchive,onCreate,onStatistics,onRadar,radar
      {radarPending>0&&<span className="board-radar-count" aria-hidden="true">{radarPending>99?'99+':radarPending}</span>}
    </button>}
    {monitor}
-   {onCreate&&<button type="button" className="board-icon-button board-new-topic" aria-label={uiText('newTopic')} title={uiText('newTopic')} aria-haspopup="dialog" onClick={onCreate}><Plus size={18} aria-hidden="true"/></button>}
-   <Menu.Root><Menu.Trigger className="board-icon-button board-context-menu board-overflow-trigger" aria-label={uiText('boardMenu')}><MoreHorizontal size={18}/></Menu.Trigger><Menu.Portal container={document.querySelector('.workspace-app')}><Menu.Positioner className="base-positioner" align="end" sideOffset={6}><Menu.Popup className="agent-picker-menu base-popup">{onStatistics&&<Menu.Item nativeButton render={<button type="button"/>} onClick={onStatistics}><ChartNoAxesColumn size={16}/>{uiText('tokenStatistics')}</Menu.Item>}<Menu.Item nativeButton render={<button type="button"/>} onClick={onArchive}><Archive size={16}/>{uiText('archived')}</Menu.Item></Menu.Popup></Menu.Positioner></Menu.Portal></Menu.Root></header>;
+   <Menu.Root><Menu.Trigger className="board-icon-button board-context-menu board-overflow-trigger" aria-label={uiText('boardMenu')}><MoreHorizontal size={18}/></Menu.Trigger><Menu.Portal container={document.querySelector('.workspace-app')}><Menu.Positioner className="base-positioner" align="end" sideOffset={6}><Menu.Popup className="agent-picker-menu base-popup">{onStatistics&&<Menu.Item nativeButton render={<button type="button"/>} onClick={onStatistics}><ChartNoAxesColumn size={16}/>{uiText('tokenStatistics')}</Menu.Item>}<Menu.Item nativeButton render={<button type="button"/>} onClick={onArchive}><Archive size={16}/>{uiText('archived')}</Menu.Item></Menu.Popup></Menu.Positioner></Menu.Portal></Menu.Root>
+   {onCreate&&<button type="button" className="settings-primary board-new-topic" aria-label={uiText('newTopic')} title={uiText('newTopic')} aria-haspopup="dialog" onClick={onCreate}><Plus size={16} aria-hidden="true"/>{uiText('newTopic')}</button>}
+ </header>;
 }
 export function ArchiveReceipt({title,restore,dismiss}:{title:string;restore:()=>Promise<void>;dismiss:()=>void}){
  const [busy,setBusy]=useState(false),[error,setError]=useState('');

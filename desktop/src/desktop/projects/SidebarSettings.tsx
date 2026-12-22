@@ -81,15 +81,15 @@ function TokenBrief({space,scope,name}:{space:string;scope:string;name:string}){
   </>;
 }
 
-type Props={manage:()=>void;space:string;scope:string;name:string;openStatistics:()=>void;openSettings?:()=>void;view:string;settingsSelected:boolean};
-export function SidebarSettings({manage,space,scope,name,openStatistics,openSettings,view,settingsSelected}:Props){
+type Props={manage:()=>void;space:string;scope:string;name:string;openStatistics:()=>void;openSettings?:()=>void;closePage:()=>void;view:string;settingsSelected:boolean};
+export function SidebarSettings({manage,space,scope,name,openStatistics,openSettings,closePage,view,settingsSelected}:Props){
   const hostId=scope==='ALL'?'':workspaceRef(scope).hostId;
   const container=document.querySelector<HTMLElement>('.workspace-app');
   return <div className="sidebar-controls">
     <Quotas key={hostId} hostId={hostId} manage={manage}/>
     <Tooltip.Root>
       <Tooltip.Trigger type="button" className="project-row statistics-nav" aria-current={view==='TOKEN_STATISTICS'?'page':undefined}
-        aria-label={uiText('tokenStatistics')} onClick={openStatistics} delay={220}><ChartNoAxesColumn size={18}/></Tooltip.Trigger>
+        aria-label={uiText('tokenStatistics')} onClick={view==='TOKEN_STATISTICS'?closePage:openStatistics} delay={220}><ChartNoAxesColumn size={18}/></Tooltip.Trigger>
       <Tooltip.Portal container={container}>
         <Tooltip.Positioner className="base-positioner" side="top" sideOffset={8} collisionPadding={12}>
           <Tooltip.Popup className="base-popup sidebar-usage" role="tooltip">
@@ -99,6 +99,6 @@ export function SidebarSettings({manage,space,scope,name,openStatistics,openSett
       </Tooltip.Portal>
     </Tooltip.Root>
     {openSettings&&<TooltipButton className="sidebar-user-settings project-row" label={uiText('userSettings')}
-      aria-current={settingsSelected?'page':undefined} onClick={openSettings} side="top"><Settings size={17}/></TooltipButton>}
+      aria-current={settingsSelected?'page':undefined} onClick={settingsSelected?closePage:openSettings} side="top"><Settings size={17}/></TooltipButton>}
   </div>;
 }

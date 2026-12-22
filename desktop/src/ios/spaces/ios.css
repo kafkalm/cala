@@ -119,6 +119,7 @@
   .session-request .chat-review-actions button:is([data-decision=accept],[type=submit]) {
     color:var(--status-amber);background:var(--status-amber-soft);
   }
+  .session-request .approval-detail {padding:0}
   .session-request {
     --action-focus:var(--status-amber);
     --qt-accent-ring:transparent;
@@ -131,9 +132,7 @@
     input:focus-visible {border-color:transparent}
     .chat-review-actions {
       padding:12px 0 0;gap:10px;border-top-color:var(--nav-edge);
-      display:grid;grid-template-columns:repeat(2,minmax(0,1fr));
-      button:last-child:nth-child(odd) {grid-column:1/-1}
-      &:has(button[value^="decision:"],button[value^="suggestion:"]) {grid-template-columns:minmax(0,1fr)}
+      display:grid;grid-template-columns:minmax(0,1fr);
     }
     .chat-review-actions button {
       position:relative;min-width:44px;min-height:44px;white-space:normal;overflow-wrap:anywhere;

@@ -891,7 +891,7 @@ module.exports=async function journeys({win,phone,space,project,api,dir,electron
      const decisions=session.locator('.session-request').first().locator('.chat-review-actions button');
      assert.deepEqual(await decisions.evaluateAll(buttons=>buttons.map(button=>button.value)),['accept','decline']);
      const [allowBox,denyBox]=await decisions.evaluateAll(buttons=>buttons.map(button=>button.getBoundingClientRect().toJSON()));
-     assert.ok(allowBox.height>=44&&allowBox.y===denyBox.y&&Math.abs(allowBox.width-denyBox.width)<1);
+     assert.ok(allowBox.height>=44&&allowBox.y+allowBox.height<=denyBox.y&&Math.abs(allowBox.width-denyBox.width)<1);
      assert.ok(await session.locator('.session-request .chat-review-actions button').evaluateAll(buttons=>buttons.every(button=>{
        const style=getComputedStyle(button);
        return style.backgroundImage==='none'&&style.boxShadow==='none';

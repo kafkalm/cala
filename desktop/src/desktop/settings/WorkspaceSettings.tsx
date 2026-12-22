@@ -3,7 +3,7 @@ import darkDockIcon from '@assets/desktop/cala-macos.svg';
 import { VoiceModels } from './VoiceModels';
 import { dockIcon, filePicker, type DockIconMode } from '../../api/host';
 import React, { useState, useEffect } from 'react';
-import { ArrowLeft, SlidersHorizontal, Link2, Monitor, KeyRound, Layers, FolderOpen } from 'lucide-react';
+import { X, SlidersHorizontal, Link2, Monitor, KeyRound, Layers, FolderOpen } from 'lucide-react';
 import { uiText } from '../../i18n';
 import { ChoicePicker } from '../../ui/ChoicePicker';
 import { SettingsContent, settingsPage, type SettingsProps } from '../../shared/settings/SettingsContent';
@@ -70,8 +70,8 @@ export function WorkspaceSettings(props: SettingsProps) {
     <section className="workspace-settings">
       <nav className="settings-navigation" aria-label={uiText('settingsNavigation')}>
         <button className="settings-back" onClick={back}>
-          <ArrowLeft size={16} />
-          {uiText('backToBoard')}
+          <X size={16} />
+          {uiText('dismissProject')}
         </button>
         <h2>{uiText('settings')}</h2>
         {links.map(({ id, name, Icon }) => (

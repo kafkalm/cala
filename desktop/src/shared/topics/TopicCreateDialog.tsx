@@ -18,7 +18,7 @@ import {ExecutionOptions,RaceFields,RaceInfo,raceLabel,type RaceSource} from './
 import {entriesFor,type RaceEntry,type RaceKind} from './raceDraft';
 import {ChoicePicker} from '../../ui/ChoicePicker';
 import type {Appearance} from '../../useAppearance';
-import {AgentPicker,AgentIcon,agentNames,useAgentAccess,type AgentSelection} from './AgentPicker';
+import {AgentPicker,AgentIcon,agentNames,permissionLabel,useAgentAccess,type AgentSelection} from './AgentPicker';
 import type {SessionTask} from '../session/transcript';
 export type TopicProject={card_extensions?:string[];card_extension_zones?:import('./cardExtensionModel').ZoneMap;id:string;deviceName?:string;icon?:string|null;name:string;default_agent?:string;default_provider_id?:string|null;default_model?:string|null;default_worktree?:boolean};
 export type CreatedTopic={race?:string;topic:{id:string;project_id:string;title:string};task:SessionTask};
@@ -100,7 +100,7 @@ export function TopicCreateDialog({foldExecution,multiline,appearance,api,projec
     setAgent(source?.agent??{agent:selected.default_agent||'codex',provider_id:selected.default_provider_id||undefined,model:selected.default_model||undefined});
   },[project,hostId,Boolean(selected)]);
   useLayoutEffect(()=>{
-    setCommander(undefined);
+    setCommander(undefined);setCommanderMode(undefined);
     if(!selected||paused||source?.lead)return;
     let current=true;
     readCommander(api,hostId,project)
@@ -108,6 +108,8 @@ export function TopicCreateDialog({foldExecution,multiline,appearance,api,projec
       .catch(e=>{if(current){setCommander(null);setError(workspaceError(e))}});
     return()=>{current=false};
   },[api,project,hostId,Boolean(selected),paused,source?.lead]);
+  const [commanderMode,setCommanderMode]=useState<string>();
+  const access=options.agents?.find(a=>a.id===commander?.agent);
   const commanderLoading=!!selected&&!source?.lead&&commander===undefined;
   const preparing=restoring||racing&&!draft&&((!installed&&!options.installed.error)||(team&&commanderLoading));
   const fields=useRef<HTMLDivElement>(null),previousHeight=useRef(0),resize=useRef<Animation>(null);
@@ -134,6 +136,7 @@ export function TopicCreateDialog({foldExecution,multiline,appearance,api,projec
     const race={kind,contestants:entries.map(({agent,worker})=>team?{agent,worker}:{agent}),commander:source?.commander,automatic};
     const topicId=source?.id??destination?.id;
     const payload={attachments:uploaded,prompt,
+      commander_permission_mode:multi?commanderMode:undefined,
       ...(topicId?(racing?{id:topicId}:{topic_id:topicId,title}):{project_id:project,title}),
       ...(racing?{race}:destination?{...agent,collaborate:multi}:{...agent,orchestrate:multi})};
     const encoded=JSON.stringify({hostId,...payload});
@@ -179,7 +182,12 @@ export function TopicCreateDialog({foldExecution,multiline,appearance,api,projec
             {multi&&<div className="project-commander" aria-busy={commanderLoading}>
               <span>{appearance.t('commanderRole')}</span>
               {commanderLoading?<span className="topic-commander"><LoaderCircle aria-label={uiText('loading')} className="spin" size={16}/></span>:
-                commander?<span className="topic-commander"><AgentIcon agent={commander.agent}/><span>{commanderName}</span></span>:
+                commander?<span className="topic-commander"><AgentIcon agent={commander.agent}/><span title={commanderName||undefined}>{commanderName}</span>
+                  {access&&<ChoicePicker hideLabel label={appearance.t('commanderRole')+' · '+uiText('permissions')}
+                    value={commanderMode??access.defaults.permission_mode} disabled={busy}
+                    items={access.capabilities.permission_modes.map(value=>({value,label:permissionLabel(value)}))}
+                    onChange={setCommanderMode}/>}
+                </span>:
                 configure?<button type="button" disabled={busy} onClick={()=>{setError('');configure(hostId,project)}}>{appearance.t('commanderMissing')}</button>:
                 <span>{uiText('unavailable')}</span>}
             </div>}

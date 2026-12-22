@@ -480,7 +480,7 @@ final class WorkspaceTests: XCTestCase {
         if attention.exists { attention.tap() }
         XCTAssertTrue(row.waitForExistence(timeout: 20),app.debugDescription)
         row.tap()
-        let allow = app.buttons["Allow once"]
+        let allow = app.buttons["允许一次"]
         XCTAssertTrue(allow.waitForExistence(timeout: 15), app.debugDescription)
         let composer = app.textViews["输入消息…"]
         composer.tap()
@@ -638,7 +638,7 @@ final class WorkspaceTests: XCTestCase {
         XCTAssertTrue(row.waitForExistence(timeout: 10), app.debugDescription)
         revealRow(row, in: app)
         row.tap()
-        let allow = app.buttons["Allow once"].firstMatch
+        let allow = app.buttons["允许一次"].firstMatch
         XCTAssertTrue(allow.waitForExistence(timeout: 10))
         allow.tap()
         XCTAssertTrue(app.staticTexts["Answered approve"].firstMatch.waitForExistence(timeout: 10))
@@ -714,7 +714,7 @@ final class WorkspaceTests: XCTestCase {
         // Finish editing through the system keyboard accessory, preserving the draft.
         if app.buttons["Done"].exists { app.buttons["Done"].tap() }
         XCTAssertEqual(composer.value as? String, "Duo draft survives rotation")
-        let allow = app.buttons["Allow once"]
+        let allow = app.buttons["允许一次"]
         XCTAssertTrue(allow.waitForExistence(timeout: 10))
         allow.tap()
         XCTAssertTrue(app.staticTexts["Answered approve"].firstMatch.waitForExistence(timeout: 10), app.debugDescription)
@@ -745,8 +745,8 @@ final class WorkspaceTests: XCTestCase {
         XCTAssertTrue(projectRow.waitForExistence(timeout: 10))
         revealRow(projectRow, in: app)
         projectRow.tap()
-        XCTAssertTrue(app.buttons["新建 Topic"].waitForExistence(timeout: 10))
-        app.buttons["新建 Topic"].tap()
+        XCTAssertTrue(app.buttons["新建话题"].waitForExistence(timeout: 10))
+        app.buttons["新建话题"].tap()
         let intent = app.textViews["你想做什么？"]
         XCTAssertTrue(intent.waitForExistence(timeout: 10))
         intent.tap()

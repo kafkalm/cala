@@ -214,7 +214,7 @@ export function ProjectNavigation({ createTopic,openUserSettings,openProjectSett
     {overlays}
     <SidebarSettings space={spaceId} scope={activeScope==='INSPIRATION'?inspirationId:activeScope} view={activeView}
       name={activeScope==='ALL'?t('allProjects'):projectsById.get(activeScope)?.name||t('inspiration')}
-      openSettings={openUserSettings} openStatistics={openStatistics} manage={()=>{
+      openSettings={openUserSettings} closePage={()=>setActiveView('KANBAN')} openStatistics={openStatistics} manage={()=>{
         if(activeView==='SUBSCRIPTIONS')document.getElementById('model-sources')?.scrollIntoView({block:'start'});
         else setActiveView('SUBSCRIPTIONS');
       }}

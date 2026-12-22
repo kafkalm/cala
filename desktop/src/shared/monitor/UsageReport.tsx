@@ -4,7 +4,7 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { ActivityCalendar } from './ActivityCalendar';
 import { workspaceRef } from '../../api/workspaceSnapshot';
 import {
-  ArrowLeft,
+  X,
   Layers,
   Repeat2,
   Database,
@@ -167,8 +167,8 @@ export function UsageReport({
   return (
     <main className="token-page">
       <header className="token-heading">
-        <button className="settings-button token-back" onClick={back} aria-label={uiText('backToBoard')}>
-          <ArrowLeft size={18} />
+        <button className="settings-button token-back" onClick={back} aria-label={uiText('dismissProject')}>
+          <X size={18} />
         </button>
         <h1 ref={heading} tabIndex={-1}>
           {uiText('tokenStatistics')}

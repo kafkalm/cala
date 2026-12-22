@@ -1,4 +1,5 @@
 import {test} from 'node:test';
+import {currentLocale,selectLocale} from '../src/i18n/catalog.cjs';
 import assert from 'node:assert/strict';
 import {conversationTurns,approvalActions,responseReceipt,transcript,type SessionEvent} from '../src/shared/session/transcript.ts';
 const task={id:'task',topic_id:'topic',title:'Fix login',prompt:'Fix login',status:'running',session:{agent:'codex'}};
@@ -99,6 +100,20 @@ test('only trailing Core attachment references become filenames in user messages
  const [_,answer]=transcript(events([{method:'item/completed',params:{item:{type:'agentMessage',text:prompt}}}]),task);
  assert.equal(answer.text,prompt);
 });
+test('approval choices and receipts keep rule scopes and localize standard actions',()=>{
+ const locale=currentLocale();
+ try{
+  selectLocale('zh-CN');
+  const request={kind:'approval' as const,detail:{},actions:[
+   {id:'accept',label:'Allow once'},{id:'acceptForSession',label:'Allow for session'},
+   {id:'decision:2',label:'Always allow · git status'},{id:'decline',label:'Decline'},
+   {id:'cancel',label:'Cancel'},
+  ]};
+  assert.deepEqual(approvalActions(request,true).map(a=>a.label),['允许一次','本次会话允许','始终允许 · git status','拒绝']);
+  assert.equal(responseReceipt(request,{kind:'approval',action_id:'accept'}).text,'允许一次');
+ }finally{selectLocale(locale)}
+});
+
 test('approval keeps an exit when Stop or an explicit refusal is missing',()=>{
  const request={kind:'approval' as const,detail:{},actions:['accept','decline','cancel'].map(id=>({id,label:id}))};
  assert.deepEqual(approvalActions(request,true).map(a=>a.id),['accept','decline']);

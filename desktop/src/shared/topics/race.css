@@ -42,6 +42,8 @@
 .race-entry.is-team .combined-agent,.project-commander {display:grid;grid-template-columns:88px minmax(0,1fr);align-items:center;min-height:35px}
 .race-entry.is-team .combined-agent-label,.project-commander>span:first-child {margin:0 0 0 2px;color:var(--text-secondary);font-size:var(--type-control);font-weight:500;overflow-wrap:anywhere}
 .topic-commander {display:flex;align-items:center;min-width:0;gap:7px;padding:0 9px}
+.topic-commander .choice-picker {margin-left:auto;flex:none}
+.topic-commander .agent-picker-trigger {font-size:var(--type-control);gap:4px;padding-inline:6px}
 .topic-commander svg {flex:none}
 .topic-commander>span {overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .project-commander button {text-align:left;color:var(--action-fill);background:transparent;font-size:var(--type-control);padding:6px 9px}

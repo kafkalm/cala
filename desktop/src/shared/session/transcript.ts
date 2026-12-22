@@ -31,6 +31,18 @@ export type SessionReply =
   | {kind:'approval';action_id:string}
   | {kind:'question';answers:{question_id:string;option_ids?:string[];text?:string}[]};
 
+function approvalLabel(label:string){
+  // Translate the standard choices without losing a provider's rule or command scope.
+  const [name]=label.split(' · ',1);
+  const keys={
+    'Allow once':'approvalOnce','Allow for this turn':'approvalTurn',
+    'Allow for session':'approvalSession','Decline':'approvalDecline','Deny':'approvalDecline',
+    'Always allow':'approvalAlways','Always deny':'approvalNever','Cancel':'cancelEdit',
+  } as const;
+  const key=Object.hasOwn(keys,name)?keys[name as keyof typeof keys]:undefined;
+  return key?uiText(key)+label.slice(name.length):label;
+}
+
 // ACP option IDs are opaque. Use the provider's option kind for presentation only.
 export function approvalActions(request:Extract<Interaction,{kind:'approval'}>,separateStop:boolean){
   const detail=request.detail as {options?:{optionId:string;kind:string}[];availableDecisions?:unknown[]}|null;
@@ -38,7 +50,7 @@ export function approvalActions(request:Extract<Interaction,{kind:'approval'}>,s
     const kind=action.id.startsWith('option:')&&Array.isArray(detail?.options)
       ?detail.options.find(option=>'option:'+option.optionId===action.id)?.kind:undefined;
     const decision=kind==='allow_once'?'accept':kind==='reject_once'?'decline':kind||action.effect||action.id;
-    return {...action,decision};
+    return {...action,decision,label:approvalLabel(action.label)};
   });
   // Only the adapter's extra Cancel duplicates Stop. Respect an explicit provider decision list.
   return separateStop&&!Array.isArray(detail?.availableDecisions)&&actions.some(action=>action.decision==='decline')
