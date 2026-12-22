@@ -16,13 +16,16 @@ async function request(base,path,body,method=body?'POST':'GET',credential){
 }
 async function core(name,port){
  const base='http://127.0.0.1:'+port;
- const child=spawn(join(root,'target/debug/cala-core'),[],{cwd:root,env:{...process.env,CALA_LISTEN:'127.0.0.1:'+port,CALA_DATA_DIR:join(dir,name),CALA_TOKEN:token,CALA_PAIR_URL:pair,CALA_DEVICE_NAME:name},stdio:['ignore','ignore','inherit']});cores.push(child);
+ const env={...process.env,CALA_LISTEN:'127.0.0.1:'+port,CALA_DATA_DIR:join(dir,name),CALA_TOKEN:token,CALA_PAIR_URL:pair,CALA_DEVICE_NAME:name};
+ // This fixture checks LAN-only invitations, even on a host configured for Relay.
+ for(const key of ['CALA_REMOTE_URL','CALA_RELAY_URL','CALA_RELAY_HOST_KEY']) delete env[key];
+ const child=spawn(join(root,'target/debug/cala-core'),[],{cwd:root,env,stdio:['ignore','ignore','inherit']});cores.push(child);
  for(let i=0;i<100;i++){try{if((await fetch(base+'/app')).ok)return base}catch{}await new Promise(r=>setTimeout(r,100))}throw Error('Core did not start');
 }
 const api=(base,path,body,method)=>request(base,path,body,method,token);
 try{
  const health=await request(pair,'/v1/pair/health');
- assert.equal(health.status,200);assert.equal(health.data.service,'Cala Pair');
+ assert.equal(health.status,200);assert.deepEqual(health.data,{service:'Cala Pair'});
  const a=await core('Target',43931),b=await core('Controller',43932);
  // A fresh local-only Core enables its LAN endpoint after explicit Allow.
  const lan=await api(a,'/v1/pairing/code',{});assert.equal(lan.status,200,JSON.stringify(lan));
@@ -59,6 +62,7 @@ try{
  assert.equal((await fromPhone('/v1/peers/code','POST')).status,403);
  const [first,second]=await Promise.all([fromPhone('/v1/pairing/code','POST'),api(a,'/v1/pairing/code',{})]);
  assert.equal(first.status,200);
+ assert.match(first.data.code,/^\d{8}$/);
  assert.equal(first.data.code,second.data.code);
  assert.equal(first.data.host_name,'Target');
  assert.equal((await fromPhone('/v1/pairing/code')).data.code,first.data.code);

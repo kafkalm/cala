@@ -44,7 +44,7 @@ xcodebuild -project ios/Cala.xcodeproj -scheme Cala \
 
 键盘模式在 Device Hub → Device → Keyboard 中切换。验收结果与当前限制见 [ACCEPTANCE.md](ACCEPTANCE.md)，连接层测试不能替代屏幕交互验收。
 
-短码测试使用本地 Cala Pair。先按 [Pair 验收](../docs/remote-pairing.md) 启动本地 Worker，再用 `CALA_PAIR_URL=http://127.0.0.1:8799 node ios/Scripts/run-ios-fixture.cjs` 启动测试主机。在上面的 xcodebuild 命令中加入以下参数，依次检验一次性兑换、输错重试、重启和已配对手机邀请新设备。
+短码测试使用本地 Cala Pair。先按 [Pair 验收](../docs/remote-pairing.md) 启动本地 `cala-pair` 或 Worker，再用 `CALA_PAIR_URL=http://127.0.0.1:8799 node ios/Scripts/run-ios-fixture.cjs` 启动测试主机。在上面的 xcodebuild 命令中加入以下参数，依次检验一次性兑换、输错重试、重启和已配对手机邀请新设备。
 
 ```sh
 CALA_UI_FIXTURE_ORIGIN=http://127.0.0.1:5165 -parallel-testing-enabled NO \

@@ -50,13 +50,13 @@ flowchart LR
 
 ## 复测
 
-在仓库根目录、已安装桌面与浏览器依赖的环境执行。短码用例需要按 [Pair 验收](../../../remote-pairing.md) 在 8799 端口启动本地 Worker。界面测试使用 Electron 和 Google Chrome。
+在仓库根目录、已安装桌面与浏览器依赖的环境执行。短码用例需要按 [Pair 验收](../../../remote-pairing.md) 在 8799 端口启动本地 Pair。界面测试使用 Electron 和 Google Chrome。
 
 ```sh
 npm --prefix desktop run build
 npm --prefix desktop run typecheck
 npm --prefix desktop test
-cargo build -p cala-core
+cargo build --locked --bins
 cargo test -p cala-core
 python3 scripts/smoke_mesh.py --pair --ui
 python3 scripts/smoke_mesh.py --scale

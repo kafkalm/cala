@@ -26,11 +26,14 @@ jobs:
       - run: python3 scripts/smoke_agents.py
       - run: python3 scripts/smoke_peers.py
       - run: python3 scripts/smoke_ports.py
+      - run: python3 scripts/smoke_pair_link.py
       - run: python3 scripts/smoke_relay.py
+      - run: python3 scripts/smoke_remote_routes.py
       - run: python3 scripts/smoke_radar.py
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
+      - run: node --test infra/cloudflare/worker.test.mjs
       - name: Exercise standalone Pair with two Cores
         run: |
           target/debug/cala-pair &

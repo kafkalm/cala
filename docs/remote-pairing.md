@@ -31,7 +31,7 @@
 CALA_REMOTE_URL=https://mini.example.com
 ```
 
-**自建 Relay**　在公网服务器运行 [cala-relay](api.md#可选-cala-relay)，为每台被访问的电脑分配一个注册密钥。将以下两行写到对应电脑上。主机会主动连到中继。
+**自建 Relay**　在公网服务器[部署 cala-relay](self-hosting.md)，为每台被访问的电脑分配一个注册密钥。将以下两行写到对应电脑上。主机会主动连到中继。
 
 ```dotenv
 CALA_RELAY_URL=https://relay.example.com
@@ -61,7 +61,7 @@ CALA_RELAY_HOST_KEY=换成服务器分配给这台电脑的密钥
 
 Core 和 iOS 从同一份 [Pair 入口列表](../assets/shared/pair-urls.txt)打包默认地址。可以在构建时替换该列表，也可在运行时用 `CALA_PAIR_URL` 覆盖。短码服务只保存临时邀请。配对后由设备直接建立业务连接，公共 Pair 不提供转发。
 
-仓库的 [Worker 配置](../infra/cloudflare/wrangler.jsonc) 和 [Nginx 配置](../infra/cloudflare/cala-pair.nginx.conf) 是公共 Pair 的部署配置。两个入口共享同一份临时记录。自建公网线路无需部署这些组件。
+自建短码服务可直接运行 [cala-pair](self-hosting.md)。公共 Pair 使用 [Worker](../infra/cloudflare/wrangler.jsonc) 和 [Nginx](../infra/cloudflare/cala-pair.nginx.conf)，两个入口共享同一份临时记录。自建公网线路无需部署短码服务。
 
 ## 生命周期
 
@@ -70,7 +70,7 @@ Core 和 iOS 从同一份 [Pair 入口列表](../assets/shared/pair-urls.txt)打
 3. 电脑输完短码会预览邀请。确认后，本机 Core 再次从 Pair 取回邀请，核对主机与模式。加入 Cala Mesh 时，本机还会附带仅用于对方回连的一次性邀请。iOS 直接兑换短码，无需回连。
 4. 目标 Core 在 SQLite 事务中一次性消费邀请，签发设备凭证。Pair 不保存设备长期凭证。
 5. 查询本身不消耗短码，目标暂时离线时可以重试。成功后原始邀请已不可再次消费。
-6. 取消时立即删除 Core 的授权邀请，并尝试删除 Pair 记录。Pair 记录最多存在 5 分钟，alarm 清理过期记录。每个客户端 IP 每分钟最多 30 次注册/解析/删除请求。
+6. 取消时立即删除 Core 的授权邀请，并尝试删除 Pair 记录。Pair 记录最多有效 5 分钟，服务定期清理过期记录。每个客户端 IP 每分钟最多 30 次注册/解析/删除请求。
 
 目标点击允许连接时，如果未配置地址，Core 自动启用实际默认网卡上的 LAN 监听并保存该选择；普通启动仍默认仅监听 loopback。重启会恢复已启用的 LAN 访问。现有远程地址、Relay 配置会继续进入邀请。短码发现不替代网络传输：跨公网连接仍需要可用 Relay/Tunnel 或 SSH。
 
@@ -78,10 +78,10 @@ Core 和 iOS 从同一份 [Pair 入口列表](../assets/shared/pair-urls.txt)打
 
 | 接口 | 用途 |
 | --- | --- |
-| Worker `POST /v1/pair/codes` | 注册临时邀请，返回短码和过期时间 |
-| Worker `POST /v1/pair/resolve` | 解析短码 |
-| Worker `DELETE /v1/pair/codes` | 用 owner 撤销记录 |
-| Worker `GET /v1/pair/health` | 可达性探测 |
+| Pair `POST /v1/pair/codes` | 注册临时邀请，返回短码和过期时间 |
+| Pair `POST /v1/pair/resolve` | 解析短码 |
+| Pair `DELETE /v1/pair/codes` | 用 owner 撤销记录 |
+| Pair `GET /v1/pair/health` | 可达性探测 |
 | Core `GET/POST/DELETE /v1/pairing/code` | 查询、生成、取消目标主机的短码或备用链接。仅本机和直接配对的 Mesh 控制端可以管理 Mesh 邀请，GET 返回 `can_mesh` |
 | Core `POST /v1/peers/code/preview` | 核对目标电脑、设备类型和控制方向，需管理凭证，不消耗短码 |
 | Core `POST /v1/peers/code` | 以短码或链接连接另一个 Core；需管理凭证 |
@@ -91,7 +91,7 @@ Core 和 iOS 从同一份 [Pair 入口列表](../assets/shared/pair-urls.txt)打
 - `CALA_DEVICE_NAME`：覆盖 Pair 显示的电脑名；默认使用系统主机名。
 - `CALA_SSH_RELEASE_BASE_URL`：覆盖 SSH 下载源；默认 `https://github.com/kafkalm/cala/releases/download`。仍按版本和平台选择二进制并验证 SHA256。
 
-Web 与桌面共用页面和 API。管理其他 Core 的操作仍需要宿主管理凭证，普通浏览器配对凭证不获得跨主机管理权限。iOS 通过 Cala Pair 解析 8 位码，使用邀请中的局域网、HTTPS 或 Relay 地址连接目标主机。调试时可用 `CALA_PAIR_URL` 指向同一个本地 Worker。
+Web 与桌面共用页面和 API。管理其他 Core 的操作仍需要宿主管理凭证，普通浏览器配对凭证不获得跨主机管理权限。iOS 通过 Cala Pair 解析 8 位码，使用邀请中的局域网、HTTPS 或 Relay 地址连接目标主机。调试时可用 `CALA_PAIR_URL` 指向同一个本地 Pair。
 
 ## 验收
 
@@ -107,18 +107,21 @@ Web 与桌面共用页面和 API。管理其他 Core 的操作仍需要宿主管
 
 ```sh
 npm --prefix desktop run build
-cargo build -p cala-core
-cargo test -p cala-core
+cargo build --locked --bins
+cargo test --locked --workspace
 node --test infra/cloudflare/worker.test.mjs
 python3 scripts/smoke_pair_link.py
 python3 scripts/smoke_relay.py
 python3 scripts/smoke_remote_routes.py
-# 另一个终端启动真实本地 Durable Object：
-npx wrangler dev --config infra/cloudflare/wrangler.jsonc --port 8799
-node scripts/smoke_pair.mjs
-node scripts/smoke_remote_ui.cjs
 # 需要临时 Python 环境安装 asyncssh：
 python scripts/smoke_ssh.py
+```
+
+短码验收需要在另一个终端运行 `target/debug/cala-pair`。验证 Worker 时改用 `npx wrangler dev --local --config infra/cloudflare/wrangler.jsonc --port 8799`。两项测试各用一份新额度，重启 Rust Pair 或等待一分钟后再运行下一项。
+
+```sh
+node scripts/smoke_pair.mjs
+node scripts/smoke_remote_ui.cjs
 ```
 
 [桌面邀请](design/proposals/remote-by-default/pair-invite.png) · [控制方向动图](design/proposals/remote-by-default/pair-info.gif) · [互控确认](design/proposals/remote-by-default/pair-confirm.png) · [iPhone 邀请](design/proposals/remote-by-default/pair-ios.png) · [iPhone 首次配对说明](design/proposals/remote-by-default/pair-info-ios.png) · [SSH](design/proposals/remote-flow/implemented-web-ssh.png) · [打开项目](design/proposals/remote-flow/implemented-web-projects.png)

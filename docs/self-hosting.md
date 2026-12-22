@@ -42,15 +42,19 @@ Pair 每个 IP 每分钟最多 30 次登记、解析和取消请求。默认按 
 
 ## 连接设备
 
-主机运行 Core 时配置所需的服务。以下示例中，同一 HTTPS 入口按上表路由。
+**自建 Relay**　在被访问电脑打开「设置 → 设备 → 本机 → 外网访问 → 添加线路」，选择 Relay，填入中继地址和这台电脑的注册密钥。点「测试并保存」立即生效。访问端无需注册密钥。
 
-```sh
-export CALA_PAIR_URL=https://remote.example.org
-export CALA_RELAY_URL=https://remote.example.org
-export CALA_RELAY_HOST_KEY="$HOST_KEY"
+**自建 Pair**　将两端的 `CALA_PAIR_URL` 指向同一服务。iOS 可在 Xcode 的 Run 环境变量中指定，或在构建前修改 [Pair 入口列表](../assets/shared/pair-urls.txt)。若只用邀请链接，在主机设置 `CALA_PAIR_URL=` 即可跳过短码登记。未设置时默认尝试公共 Pair，登记失败也会提供链接。
+
+**手动配置**　在 Core 数据目录的 `remote.env` 中按需填写并重启 Core。只自建 Pair 时填第一行，只自建 Relay 时填后两行。进程环境变量优先，受环境变量管理的线路在界面中只读。
+
+```dotenv
+CALA_PAIR_URL=https://remote.example.org
+CALA_RELAY_URL=https://remote.example.org
+CALA_RELAY_HOST_KEY=换成这台电脑的注册密钥
 ```
 
-仅自建 Pair 时只设置第一项。仅自建 Relay 时只设置后两项。访问端的 Core 和 iOS App 使用同一个 Pair 地址解析短码，iOS 可在 Xcode 的 Run 环境变量中指定 `CALA_PAIR_URL`。访问端无需主机注册密钥。在主机「设置 → 设备」生成新配对码，按[配对流程](remote-pairing.md)连接。已配对设备保存了原来的中继地址、路由和主机证书，迁移时保留这三项可免去重新配对。
+在主机「设置 → 设备」生成新邀请，按[配对流程](remote-pairing.md)连接。在界面更改线路会取消当前邀请。已配对设备保存了原来的中继地址、路由和主机证书，迁移时保留这三项可免去重新配对。
 
 **Pair 的存储范围。** 短码最多有效 5 分钟，服务能读取原始邀请及其中的一次性凭据。解析不会消费邀请，目标 Core 在授权时消费它。Rust 版把临时记录放在单进程内存中，每分钟清理，重启会清空未过期的短码。此时在主机取消旧码并重新生成即可。已有配对不受影响。
 
