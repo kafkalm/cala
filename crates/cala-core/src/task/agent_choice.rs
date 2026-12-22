@@ -7,6 +7,7 @@ pub(crate) struct AgentChoice {
     pub(crate) agent: Option<String>,
     #[serde(default, deserialize_with = "optional_selection")]
     pub(crate) model: Option<Option<String>>,
+    pub(crate) commander_permission_mode: Option<String>,
     pub(crate) permission_mode: Option<String>,
     pub(crate) reasoning_effort: Option<String>,
 }

@@ -110,7 +110,8 @@ with tempfile.TemporaryDirectory(prefix='cala-test-') as tmp:
     def create(provider,prompt):
         value=request('/v1/tasks',{'topic_id':topic_id,'title':prompt,'prompt':prompt,'agent':provider})
         assert value['session']['agent']==provider
-        assert value['permission_mode']==('full_access' if provider=='pi' else 'ask_for_approval')
+        defaults=next(a['defaults'] for a in request('/v1/agents')['agents'] if a['id']==provider)
+        assert value['permission_mode']==defaults['permission_mode']
         request('/v1/tasks/'+value['id']+'/run',{})
         return value['id']
     try:
@@ -195,6 +196,8 @@ with tempfile.TemporaryDirectory(prefix='cala-test-') as tmp:
                 config={'agent':provider,'model':'fixture-lead'}
                 request(settings,config,method='PUT')
                 assert request(settings)==config
+                team=request('/v1/tasks',dict(body,collaborate=True,commander_permission_mode='ask_for_approval',permission_mode='approve_for_me'))
+                assert team['permission_mode']=='ask_for_approval'
                 plain=request('/v1/tasks',body)
                 assert not plain['orchestrate'] and plain['orchestration_id'] is None
                 selected=request('/v1/topics/'+goal['id']+'/run',{'agent':'codex','model':'fixture-worker','permission_mode':'ask_for_approval'})
@@ -434,7 +437,7 @@ with tempfile.TemporaryDirectory(prefix='cala-test-') as tmp:
         for agent in request('/v1/agents')['agents']:
             modes=agent['capabilities']['permission_modes']
             if agent['id']=='agy':assert modes==['ask_for_approval','approve_for_me','full_access']
-            assert agent['defaults']['permission_mode']==('full_access' if agent['id']=='pi' else 'ask_for_approval')
+            assert agent['defaults']['permission_mode']==('approve_for_me' if 'approve_for_me' in modes else modes[0])
             for mode in ('ask_for_approval','approve_for_me','full_access'):
                 payload=dict(topic_id=topic_id,title='permission fixture',prompt='fixture-mode-'+mode if agent['id']=='agy' else 'hello',agent=agent['id'],permission_mode=mode)
                 if mode not in modes:

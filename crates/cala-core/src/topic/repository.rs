@@ -188,6 +188,7 @@ impl Repository<'_> {
             return Tasks::task_on(tx, &task);
         }
         let path = Self::worktree_on(tx, id, data)?;
+        let commander_mode = worker.commander_permission_mode.as_deref();
         let worker = worker.spec(
             &default,
             id,
@@ -195,7 +196,7 @@ impl Repository<'_> {
             prompt.as_deref().unwrap_or(&title),
             path.as_deref(),
         )?;
-        let task = worker.insert_session(tx, collaborate)?;
+        let task = worker.insert_session(tx, collaborate, commander_mode)?;
         tx.execute(
             "UPDATE topics SET entry_task_id=? WHERE id=?",
             params![task, id],

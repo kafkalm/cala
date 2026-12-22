@@ -50,7 +50,12 @@ pub(super) async fn task(
         spec.reasoning_effort,
     )
     .await?;
-    let task = app.db.tasks().create(&spec, key, body.collaborate)?;
+    let task = app.db.tasks().create(
+        &spec,
+        key,
+        body.collaborate,
+        body.agent.commander_permission_mode.as_deref(),
+    )?;
     Ok(Json(json!(task)))
 }
 pub(super) async fn processes(State(app): State<Arc<App>>, Path(id): Path<String>) -> ApiResult {

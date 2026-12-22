@@ -22,10 +22,10 @@ Host-only management routes return 403 for a valid paired device and 401 for mis
 | PATCH | `/v1/projects/{id}` | Update `default_agent`, `default_model`, `default_provider_id`. All appear in Project snapshots. |
 | POST | `/v1/topics` | `{project_id, title, prompt?, orchestrate?}`. Save a draft. |
 | POST / DELETE | `/v1/topics/{id}/archive` | Archive / restore. Returns `{id,status,archived_at}`. Repeating archive preserves its timestamp. |
-| POST | `/v1/topics/start` | Default create-and-start operation. Same fields as topic creation plus optional agent/model/permission_mode. Returns `{topic, task}`. |
-| POST | `/v1/topics/{id}/run` | `{}` or `{agent?, provider_id?, model?, permission_mode?}`. Starts the entry Task and returns it. |
+| POST | `/v1/topics/start` | Default create-and-start operation. Same fields as topic creation plus optional agent/model/permission_mode/commander_permission_mode. Returns `{topic, task}`. |
+| POST | `/v1/topics/{id}/run` | `{}` or `{agent?, provider_id?, model?, permission_mode?, commander_permission_mode?}`. Starts the entry Task and returns it. |
 | GET | `/v1/agents/{agent}/models` | Discover selectable models on this execution host. |
-| POST | `/v1/tasks` | `{topic_id, title, prompt, collaborate?, agent?, provider_id?, model?, permission_mode?}`; collaborate=true uses the project commander with this worker for this session only. The agent defaults to the Project default; see Session configuration below for permission mode, provider_id and model |
+| POST | `/v1/tasks` | `{topic_id, title, prompt, collaborate?, commander_permission_mode?, agent?, provider_id?, model?, permission_mode?}`; collaborate=true uses the project commander with this worker for this session only. The agent defaults to the Project default; see Session configuration below for permission mode, provider_id and model |
 | GET | `/v1/tasks/{id}` | Task and Session. `session.active_turn_id` is null when idle or starting. Use `?metrics=true` for just the current turn ID, context usage and output rate fields under `session`. |
 | POST | `/v1/tasks/{id}/run` | Start queued task; retry failed/interrupted task only if no native session ID exists |
 | POST | `/v1/tasks/{id}/reply` | `{prompt}`; start next turn when idle, steer current turn when active |
@@ -59,7 +59,7 @@ Host-only management routes return 403 for a valid paired device and 401 for mis
 | 稍后开始 | 对已保存的 Topic 调用同一个 run 接口 |
 | 手动添加并启动一项 Task | `POST /v1/tasks`，然后 `POST /v1/tasks/{id}/run` |
 
-仅保存草稿后 `entry_task_id` 为 null，首个 run 用 prompt（省略时用 title）创建入口 Task 和 Session。重复或并发请求返回同一个入口 Task；已经启动的 Task 不会再执行一轮。入口 ID 会出现在 Topic 快照里。如果 run 失败，保留已创建的 Topic。指挥模式在 Topic 上设 `orchestrate: true`，启动时读取 Project 的指挥官，run 请求中的 Agent 选项用于工人。
+仅保存草稿后 `entry_task_id` 为 null，首个 run 用 prompt（省略时用 title）创建入口 Task 和 Session。重复或并发请求返回同一个入口 Task；已经启动的 Task 不会再执行一轮。入口 ID 会出现在 Topic 快照里。如果 run 失败，保留已创建的 Topic。指挥模式在 Topic 上设 `orchestrate: true`，启动时读取 Project 的指挥官，协作时，`permission_mode` 用于执行，`commander_permission_mode` 用于指挥。两者省略时各自沿用 Agent 的启动偏好。支持代我审批的 Agent 默认使用 `approve_for_me`。
 
 合并接口在同一 SQLite 事务保存 Topic、Task、Session、运行意图和成功回执。响应表示已受理；Agent 后续执行结果通过 Task 或事件读取。网络重试复用同一个 Idempotency-Key。中断针对单个 Task；收到 interrupt 回执后，等状态变为 interrupted 再 resume。继续会开启下一轮，使用同一个 Cala Session、原生会话和工作区，已失效的审批不会自动批准。若 CLI 尚未建立原生会话，则沿用原任务指令启动。
 
@@ -234,7 +234,7 @@ The composer reads two endpoints on the **execution host**.
 1. `GET /v1/agents` lists the adapter defaults and supported choices. For example, the Codex entry includes the following fields.
 
 ```json
-{"id":"codex","defaults":{"permission_mode":"ask_for_approval"},"capabilities":{"permission_modes":["ask_for_approval","approve_for_me","full_access"],"provider_kinds":["subscription","api"],"model_catalog":true}}
+{"id":"codex","defaults":{"permission_mode":"approve_for_me"},"capabilities":{"permission_modes":["ask_for_approval","approve_for_me","full_access"],"provider_kinds":["subscription","api"],"model_catalog":true}}
 ```
 
 2. `GET /v1/tasks/{id}/session/config` returns the selected settings, the last configuration accepted at session startup, and whether the selection can be edited. `effective` is null before the configured agent session opens. A native default model can remain null when the agent does not report its name.
@@ -249,7 +249,7 @@ Model entries also expose `reasoning_efforts` (an array of opaque level IDs), op
 
 Supply `reasoning_effort` with an explicit model ID when creating a Task/Topic or updating session configuration. Unsupported levels return HTTP 400. Null or omission selects the model default; switching model, account or agent clears the previous level. The choice persists across restart and applies on the next explicit turn, including delegated workers. Codex receives its reasoning config and `turn/start.effort`; Claude receives `--effort`. Provider discovery follows [Codex model/list](https://learn.chatgpt.com/docs/app-server) and [Claude ModelInfo](https://code.claude.com/docs/en/agent-sdk/typescript#modelinfo).
 
-For an existing Task send one `PUT /v1/tasks/{id}/session/config` with the complete selection. Its response has the same shape as GET. For `POST /v1/tasks`, supply these fields alongside `topic_id`, `title` and `prompt`. Creation inherits the Project agent/model (model only when the agent matches) and Provider. Permission mode defaults to `ask_for_approval`. On creation an omitted model inherits the compatible Project default. An explicit `"model": null` on creation or configuration update requests the selected Provider’s default.
+For an existing Task send one `PUT /v1/tasks/{id}/session/config` with the complete selection. Its response has the same shape as GET. For `POST /v1/tasks`, supply these fields alongside `topic_id`, `title` and `prompt`. Creation inherits the Project agent/model (model only when the agent matches) and Provider. Permission mode inherits the agent’s saved launch preference. Without a saved preference, agents supporting `approve_for_me` default to it. Other agents use their first supported mode. On creation an omitted model inherits the compatible Project default. An explicit `"model": null` on creation or configuration update requests the selected Provider’s default.
 
 ```json
 {"agent":"codex","provider_id":"native-codex","model":"chosen-model-id","permission_mode":"full_access"}

@@ -35,7 +35,13 @@ impl Settings {
             .iter()
             .copied()
             .find(|m| *m == self.permission_mode)
-            .unwrap_or(kind.permission_modes()[0])
+            .unwrap_or_else(|| {
+                if kind.permission_modes().contains(&"approve_for_me") {
+                    "approve_for_me"
+                } else {
+                    kind.permission_modes()[0]
+                }
+            })
     }
 
     pub fn view(&self, kind: AgentKind) -> Value {
@@ -140,6 +146,15 @@ impl Update {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn approval_defaults_respect_capabilities_and_explicit_preferences() {
+        let mut settings = Settings::default();
+        assert_eq!(settings.mode(AgentKind::Codex), "approve_for_me");
+        assert_eq!(settings.mode(AgentKind::Dsh), "ask_for_approval");
+        settings.permission_mode = "ask_for_approval".into();
+        assert_eq!(settings.mode(AgentKind::Codex), "ask_for_approval");
+    }
+
     #[test]
     fn arguments_stay_literal_and_respect_managed_flags() {
         let args = |kind, input: &str| {

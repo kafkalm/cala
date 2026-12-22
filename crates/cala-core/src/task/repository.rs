@@ -35,17 +35,18 @@ impl Repository<'_> {
             reasoning_effort: None,
             worktree: None,
         };
-        self.create(&spec, None, false)
+        self.create(&spec, None, false, None)
     }
     pub fn create(
         &self,
         spec: &NewTask<'_>,
         key: Option<&str>,
         collaborate: bool,
+        commander_mode: Option<&str>,
     ) -> Result<super::Task> {
         let mut c = self.0.lock().unwrap();
         let tx = c.transaction()?;
-        let id = spec.insert_session(&tx, collaborate)?;
+        let id = spec.insert_session(&tx, collaborate, commander_mode)?;
         let task = Self::task_on(&tx, &id)?;
         if let Some(key) = key {
             Self::record_creation(&tx, key, &task)?;
@@ -389,6 +390,7 @@ impl NewTask<'_> {
         &self,
         tx: &rusqlite::Transaction<'_>,
         collaborate: bool,
+        commander_mode: Option<&str>,
     ) -> Result<String> {
         if !collaborate {
             return self.insert(tx);
@@ -402,12 +404,14 @@ impl NewTask<'_> {
             )
             .context("Configure a Project orchestrator before running this Topic")?;
         let provider = crate::agents::AgentKind::parse(&agent)?;
+        let mode = commander_mode.unwrap_or_else(|| provider.default_mode());
+        provider.validate_mode(mode)?;
         let root = NewTask {
             inherit_model: model.is_none(),
             agent: provider.name(),
             model: model.as_deref(),
             reasoning_effort: None,
-            permission_mode: provider.default_mode(),
+            permission_mode: mode,
             provider_id: None,
             ..*self
         };
