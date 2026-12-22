@@ -5,7 +5,7 @@ import { uiText } from '../../i18n';
 import { complete, raceAttention } from '../../shared/topics/raceBoard';
 import { taskHeading } from '../../shared/topics/raceDraft';
 import {
-  EntryDirectory, EntrySheet, EntryTabs, RaceResults, useComparison, type RacePageProps,
+  EntryDirectory, EntrySheet, EntryTabs, RaceSessions, useComparison, type RacePageProps,
 } from '../../shared/topics/RaceCompare';
 
 export function DesktopRace(props: RacePageProps) {
@@ -33,6 +33,7 @@ export function DesktopRace(props: RacePageProps) {
     <EntrySheet state={state}/>
   </>;
   const directory = groups.length > 3 || (groups.length === 3 && pinned != null);
+  const sharedPrompt = taskHeading(session.task, index);
   return <section className="session-page race-compare" data-expanded="true" ref={page} tabIndex={-1}
     style={{ display: session.visible ? undefined : 'none', '--chat-size': session.appearance.chatFontSize + 'px' } as React.CSSProperties}
     aria-label={uiText('compareRace')}
@@ -48,12 +49,13 @@ export function DesktopRace(props: RacePageProps) {
       <span>{groups.filter(complete).length} / {groups.length}</span>
       {mode}
     </header>
-    <div className="race-question"><MessageSquare size={15}/><span>{taskHeading(session.task, index)}</span></div>
+    <div className="race-question"><MessageSquare size={15}/><span>{sharedPrompt}</span></div>
     <div className="comparison-workspace">
       {directory && <aside><h2>{uiText('raceEntries')} <span>{groups.length}</span></h2>
         <EntryDirectory state={state}/>
       </aside>}
-      <RaceResults state={state} indices={directory ? pair : groups.map((_, i) => i)}/>
+      <RaceSessions state={state} indices={directory ? pair : groups.map((_, i) => i)}
+        interaction={() => ({ focusOnSend: true, sharedPrompt })}/>
     </div>
   </section>;
 }

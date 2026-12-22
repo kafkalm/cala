@@ -101,6 +101,7 @@ export function useWorkspace(
   );
   const relatedHistory = useRef<string[]>([]);
   const sessionReading = useMemo(() => new RecentMap<ReadingPosition>(200), []);
+  const [adoption, setAdoption] = useState<{ task: string; origin: DOMRect }>();
   const quickSubmission = useRef<{ project: string; prompt: string; key: string }>(null);
   const [attentionVisit, setAttentionVisit] = useState(0);
   const [attentionRequest, setAttentionRequest] = useState<string>();
@@ -173,13 +174,21 @@ export function useWorkspace(
     for (const round of board.current) {
       const index = round.groups.findIndex((group) => group.some((t) => t.id === selectedTask.id));
       if (index < 0) continue;
+      function adopted(id: string, origin: DOMRect) {
+        const task = workspaceKey(executionHost, id);
+        relatedHistory.current = [];
+        setAdoption({ task, origin });
+        setAttentionVisit(0);
+        setAttentionRequest(undefined);
+        setActiveTask(task);
+      }
       return {
         raceAction: (
           <RaceSessionAction key={round.race.id} round={round} index={index}
-            hostId={executionHost} api={host} refresh={refresh} />
+            hostId={executionHost} api={host} refresh={refresh} onAdopted={adopted} />
         ),
         raceView: round.groups[index][0].id === selectedTask.id ? {
-          round, index,
+          round, index, adopted,
           select(target, attention = false) {
             relatedHistory.current = round.race.roots.includes(workspaceRef(target.id).id)
               ? [] : [activeTask, target.id];
@@ -200,6 +209,7 @@ export function useWorkspace(
     trigger?: HTMLElement,
   ) {
     relatedHistory.current = [];
+    setAdoption(undefined);
     rememberWorkspaceScroll();
     returnFocus.current = { trigger, task: taskId };
     sessionMotion(() => {
@@ -722,6 +732,8 @@ export function useWorkspace(
     selected && selectedTask
       ? ({
           ...sessionRace(),
+          adoptionOrigin: adoption?.task === activeTask && selected.races?.some(r => r.decision === workspaceRef(activeTask).id)
+            ? adoption.origin : undefined,
           visible: view === 'KANBAN',
           sources: (
             <TopicSources

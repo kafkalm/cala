@@ -976,7 +976,7 @@
   "raceEntries": "全部方案",
   "pinEntry": "固定 {value}",
   "unpinEntry": "取消固定 {value}",
-  "viewRaceSession": "查看会话",
+  "adoptingEntry": "正在采用 {value}",
   "continueAdopted": "采用这个方案，按原要求继续。已完成的部分无需重复。",
   "raceChangesNotice": "原工作区有新改动。切换后，这些改动会保留在原工作区。",
   "endWithoutChoosing": "不采用，结束竞赛",

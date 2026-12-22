@@ -104,6 +104,7 @@ export interface SessionProps {
   obscured?: boolean;
   visible: boolean;
   raceAction?: React.ReactNode;
+  adoptionOrigin?: DOMRect;
   raceView?: import('../topics/RaceCompare').RaceView;
   sources?: React.ReactNode;
   cachedAttention?: string;
@@ -123,6 +124,8 @@ export interface SessionProps {
 }
 
 type Interaction = {
+  sharedPrompt?: string;
+  comparisonAgents?: ReturnType<typeof useAgentAccess>;
   externalLinks?: boolean;
   holdToCopy?: boolean;
   readOnlyFiles?: boolean;
@@ -179,6 +182,7 @@ export function useSession(
     visible,
     raceAction,
     raceView,
+    adoptionOrigin,
     sources,
     cachedAttention,
     openVoiceSettings,
@@ -196,7 +200,8 @@ export function useSession(
   }: SessionProps,
   interaction: Interaction,
 ) {
-  const { snapshotOnly, sideBySide } = interaction;
+  const { snapshotOnly, sideBySide, comparisonAgents } = interaction;
+  const compact = !!comparisonAgents;
   const { t } = appearance;
   const [sendMode] = useSendMode(),
     queue = useSessionQueue();
@@ -219,6 +224,7 @@ export function useSession(
     let needPrompt = task.prompt_heading != null && prompt == null;
     const stop = pollWhileVisible(
       async () => {
+        if (compact && !needPrompt) return;
         const result = await api<Pick<SessionTask, 'session' | 'prompt'>>('getTask', {
           id: task.id,
           metrics: !needPrompt,
@@ -244,9 +250,10 @@ export function useSession(
       active = false;
       stop();
     };
-  }, [api, task.id, task.prompt_heading, contextRevision, visible, snapshotOnly]);
+  }, [api, task.id, task.prompt_heading, contextRevision, visible, snapshotOnly, compact]);
   const [verified, setVerified] = useState(!interaction.validateReply);
-  const agentOptions = useAgentAccess(api, hostId, verified);
+  const options = useAgentAccess(api, hostId, verified && !compact);
+  const agentOptions = comparisonAgents ?? options;
   const canSteer = agentOptions.agents?.some((a) => a.id === task.session.agent && a.capabilities.steer);
   const entry = topic.races?.find((r) => r.roots.includes(task.id))?.roots.indexOf(task.id);
   const taskName = taskHeading(task, entry, topic);
@@ -257,7 +264,7 @@ export function useSession(
     </>
   );
   const context = entry == null && topic.title === taskName ? project : topic.title;
-  const [expanded, setExpanded] = useState(!!raceView);
+  const [expanded, setExpanded] = useState(!!raceView || !!adoptionOrigin);
   const [toolsOpen, setToolsOpen] = useState(false);
   const chat = useSideChat(api, task.id);
   const [side, setSide] = useState<'closed' | 'main' | 'side'>('closed');
@@ -420,7 +427,7 @@ export function useSession(
   }, []);
   const positionKey = JSON.stringify([hostId, task.id]);
   const [position] = useState(() =>
-    attentionVisit ? undefined : interaction.initialPosition || readingPositions.get(positionKey),
+    attentionVisit || adoptionOrigin ? undefined : interaction.initialPosition || readingPositions.get(positionKey),
   );
   const dimensions = useRef({ width: 0, height: 0 });
   useLayoutEffect(() => {
@@ -519,6 +526,19 @@ export function useSession(
     if (!visible) return;
     page.current?.focus({ preventScroll: true });
   }, [visible]);
+  useLayoutEffect(() => {
+    const panel = page.current?.querySelector('.session-work-area');
+    if (!panel || !adoptionOrigin || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+    const bounds = panel.getBoundingClientRect();
+    const { top, right, bottom, left } = adoptionOrigin;
+    const inset = [top - bounds.top, bounds.right - right, bounds.bottom - bottom, left - bounds.left]
+      .map(distance => Math.max(0, distance) + 'px');
+    const animation = panel.animate([
+      { clipPath: 'inset(' + inset.join(' ') + ')' },
+      { clipPath: 'inset(0)' },
+    ], { duration: 220, easing: 'cubic-bezier(.2,.8,.2,1)' });
+    return () => animation.cancel();
+  }, [adoptionOrigin]);
   const syncSession = useRef<() => void>(null);
   const activeTurn = useRef(false);
   activeTurn.current = task.status === 'running';
@@ -905,8 +925,15 @@ export function useSession(
     }
   }, [visible, hasLater, activeAgent, task.status, task.race_state, task.orchestration_id, events]);
   const entries = useMemo(
-    () => transcript(events, { ...task, prompt }, hasEarlier),
-    [events, task.id, task.status, prompt, hasEarlier, appearance.locale],
+    () => {
+      const rows = transcript(events, { ...task, prompt }, hasEarlier);
+      const first = rows[0];
+      // The desktop comparison header already shows a short, shared opening message.
+      if (!hasEarlier && first?.kind === 'user' && !first.attachments?.length &&
+          first.text === interaction.sharedPrompt) return rows.slice(1);
+      return rows;
+    },
+    [events, task.id, task.status, prompt, hasEarlier, appearance.locale, interaction.sharedPrompt],
   );
   const latestDiff = useMemo(() => entries.findLast((entry) => entry.kind === 'diff')?.sourceEvent ?? 0, [entries]);
   // Keep replies already displayed in place next to their requests. Composer
@@ -1042,7 +1069,6 @@ export function useSession(
                 </button>
               </div>
             )}
-            {!hasLater && verified && raceAction}
             {hasLater && visible && !snapshotOnly && (laterError ? (
               <button type="button" onClick={() => setLaterError('')}>
                 {laterError} · {uiText('retry')}
@@ -1114,6 +1140,7 @@ export function useSession(
       !snapshotOnly &&
       !inactive && (
         <div className="session-compose-wrap">
+          {verified && raceAction}
           {unconfirmed && !busy && (
             <div role="status" className="session-queue">
               {uiText('previousDeliveryIsUnconfirmed')}
@@ -1162,6 +1189,7 @@ export function useSession(
           {(error || readError) && (
             <p className="session-error" role="alert">
               {error || readError}
+              {!error && readError && <button type="button" onClick={() => syncSession.current?.()}>{uiText('retry')}</button>}
             </p>
           )}
           <form
@@ -1244,24 +1272,26 @@ export function useSession(
               >
                 <Plus size={22} />
               </button>
-              <SessionConfiguration
-                id={task.id}
-                api={api}
-                options={agentOptions}
-                autoSwitch={task.session.auto_switch}
-                visible={visible}
-                sending={pending === 'send'}
-                saving={savingConfig}
-                setSaving={setSavingConfig}
-              />
-              <ContextWindow
-                emptyMeter={emptyMeter}
-                key={task.id}
-                usage={contextUsage}
-                id={task.id}
-                api={api}
-                onCompacted={contextCompacted}
-              />
+              {!compact && <>
+                <SessionConfiguration
+                  id={task.id}
+                  api={api}
+                  options={agentOptions}
+                  autoSwitch={task.session.auto_switch}
+                  visible={visible}
+                  sending={pending === 'send'}
+                  saving={savingConfig}
+                  setSaving={setSavingConfig}
+                />
+                <ContextWindow
+                  emptyMeter={emptyMeter}
+                  key={task.id}
+                  usage={contextUsage}
+                  id={task.id}
+                  api={api}
+                  onCompacted={contextCompacted}
+                />
+              </>}
               <div className="session-send-actions">
                 <VoiceInput
                   compact

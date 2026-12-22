@@ -2,7 +2,7 @@ import {flushSync} from 'react-dom';
 import {capturePosition,restorePosition} from '../../ui/readingPosition';
 import {currentLocale,uiText} from '../../i18n';
 import {duration} from '../../i18n/format';
-import {agentNames,effortLabel,permissionLabel} from '../topics/AgentPicker';
+import {AgentIcon,agentNames,effortLabel,permissionLabel} from '../topics/AgentPicker';
 import {highlightCode} from './codeHighlight';
 import {copyCode,RichCodeBlock} from './RichCodeBlock';
 import {copyText} from './SessionFiles';
@@ -17,8 +17,6 @@ import {Tooltip} from '@base-ui/react/tooltip';
 import {marked,Renderer} from 'marked';
 import DOMPurify from 'dompurify';
 import {Check,ChevronDown,Copy,Globe,ExternalLink,FileText,Image as ImageIcon,LoaderCircle,Maximize2,Terminal,X} from 'lucide-react';
-import ClaudeIcon from '@assets/shared/agents/claude.inline.svg';
-import OpenAIIcon from '@assets/shared/agents/openai.inline.svg';
 import type {ChatEntry,FilePatch,SessionArtifact} from './transcript';
 export type FileContent={mime:string;text?:string;src?:string};
 export type ContentProps={readOnlyFiles?:boolean;externalLinks?:boolean;holdToCopy?:boolean;documentPath?:string;open:(artifact:SessionArtifact,onError?:(message:string)=>void)=>void;imageEvent?:number|null;loadFile:(path:string,event?:number)=>Promise<FileContent>};
@@ -319,8 +317,7 @@ export const SessionTranscript = React.memo(function SessionTranscript({entries,
   useLayoutEffect(()=>{
     for(const row of entries)seen.current=Math.max(seen.current,row.sourceEvent??0);
   },[entries]);
-  const Icon=agent==='claude'?ClaudeIcon:OpenAIIcon;
-  const author=<><Icon aria-hidden width={16} height={16}/>{agent==='claude'?'Claude Code':agent==='codex'?'Codex':agent}</>;
+  const author=<><AgentIcon agent={agent} size={16}/>{agent==='claude'?'Claude Code':agentNames[agent]||agent}</>;
   const groups:(ChatEntry|ChatEntry[])[]=[];for(const entry of entries){const last=groups.at(-1);if(entry.kind==='activity'){if(Array.isArray(last))last.push(entry);else groups.push([entry])}else groups.push(entry)}
   const anchorIndex=anchor?groups.findIndex(g=>(Array.isArray(g)?g[0]:g).id===anchor):-1;
   const firstIndex=firstRenderedGroup?groups.findIndex(g=>(Array.isArray(g)?g[0]:g).id===firstRenderedGroup):-1;

@@ -976,7 +976,7 @@
   "raceEntries": "すべての案",
   "pinEntry": "{value} を固定",
   "unpinEntry": "{value} の固定を解除",
-  "viewRaceSession": "会話を表示",
+  "adoptingEntry": "{value} を採用中",
   "continueAdopted": "この案を採用します。完了済みの作業は繰り返さず、元の依頼の範囲で続きを進めてください。",
   "raceChangesNotice": "最近の変更は元の作業場所に残ります。",
   "endWithoutChoosing": "採用せず終了",

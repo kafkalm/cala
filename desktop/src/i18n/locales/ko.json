@@ -976,7 +976,7 @@
   "raceEntries": "모든 제안",
   "pinEntry": "{value} 고정",
   "unpinEntry": "{value} 고정 해제",
-  "viewRaceSession": "세션 보기",
+  "adoptingEntry": "{value} 채택 중",
   "continueAdopted": "이 안을 선택합니다. 완료된 부분은 반복하지 말고 원래 요청한 작업을 계속 진행해 주세요.",
   "raceChangesNotice": "최근 변경 사항은 원래 작업 공간에 남습니다.",
   "endWithoutChoosing": "채택 없이 종료",

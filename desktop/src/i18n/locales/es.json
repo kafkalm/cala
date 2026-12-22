@@ -976,7 +976,7 @@
   "raceEntries": "Propuestas",
   "pinEntry": "Fijar {value}",
   "unpinEntry": "Desfijar {value}",
-  "viewRaceSession": "Ver sesión",
+  "adoptingEntry": "Adoptando {value}",
   "continueAdopted": "Elijo esta propuesta. Continúa con mi solicitud original sin repetir el trabajo ya hecho.",
   "raceChangesNotice": "Los cambios recientes quedarán en el espacio original.",
   "endWithoutChoosing": "Terminar sin elegir",

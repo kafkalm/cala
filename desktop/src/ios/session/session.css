@@ -216,14 +216,28 @@
 .ios-app .entry-switch [role=tab] {min-height:44px;gap:5px;padding:0 8px;border:3px solid transparent;background-clip:padding-box;border-radius:11px}
 .ios-app .entry-switch [role=tab] span {display:none}
 .ios-app .race-compare .entry-switch [role=tab] span {display:inline}
-.ios-app .race-navigation .mobile-compare,.ios-app .comparison-entry button.view-entry {
+.ios-app .race-navigation .mobile-compare {
   flex:none;min-height:44px;color:var(--action-fill);font-size:var(--type-control);padding-inline:6px;
 }
 .ios-app .race-results {flex-direction:column;gap:10px;padding:10px 4px}
 .ios-app .comparison-entry {border-radius:18px;background:var(--card);min-height:212px}
 .ios-app .comparison-entry>header {padding:2px 4px 0 14px;min-height:46px}
-.ios-app .comparison-entry .result-scroll {padding:2px 14px;line-height:1.5}
-.ios-app .comparison-entry>footer {padding:4px 10px;gap:0}
+.ios-app .session-page .comparison-entry .session-transcript {padding:6px 14px}
+.ios-app .session-page .comparison-entry .chat-assistant {padding-bottom:4px}
+.ios-app .comparison-entry .chat-message .chat-markdown {
+  >:is(p,ol,ul,blockquote):not(:first-child) {margin-top:.45em}
+  >:is(h1,h2,h3,h4,h5,h6,p,ol,ul,blockquote):not(:last-child) {margin-bottom:.45em}
+}
+.ios-app .session-page .comparison-entry .session-compose-wrap {padding:4px 8px 8px;max-height:42%;overflow:auto}
+.ios-app .session-page .comparison-entry .session-compose {
+  padding:2px 4px;box-shadow:none;background:var(--selected);
+  :is(textarea,.compose-ghost) {padding-inline:2px;max-height:calc(2lh + 20px)}
+}
+.ios-app .comparison-entry>footer {padding-inline:10px;gap:0}
+.ios-app[data-keyboard-open] .race-results {
+  padding-bottom:0;
+  .comparison-entry[data-current=false]:not(:focus-within) {display:none}
+}
 .ios-app .comparison-entry button.race-choose,.ios-app .race-session-action button.race-choose {
   min-height:44px;padding:8px 14px;border-radius:22px;
 }

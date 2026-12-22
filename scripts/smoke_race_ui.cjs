@@ -219,6 +219,54 @@ async function checkAdoptionPalette(container) {
   assert.deepEqual(colors.actual, colors.expected);
 }
 
+async function mixedProgress() {
+  const card = await start(3,'优化新建项目弹窗的按钮配色和间距。','新建项目弹窗');
+  await card(desktop).locator('.race-count').filter({hasText:'1/3'}).waitFor();
+  await card(desktop).locator('.execution-task-link').first().click();
+  const panes = desktop.locator('.comparison-entry');
+  await panes.first().locator('.race-choose:disabled').waitFor();
+  await desktop.waitForFunction(()=>!document.querySelector('.workspace-body[data-session-motion]'));
+  async function checkRows(count) {
+    assert.equal(await panes.count(),count);
+    const rows = await panes.evaluateAll(items=>items.map(item=>{
+      const footer=item.querySelector('footer').getBoundingClientRect();
+      const compose=item.querySelector('.session-compose').getBoundingClientRect();
+      return [footer.top,footer.height,compose.top,compose.height];
+    }));
+    for(const row of rows) assert.deepEqual(row,rows[0]);
+  }
+  const [a,b,c]=['A','B','C'].map(key=>desktop.locator('.comparison-entry[data-entry="'+key+'"]'));
+  await b.getByText('正在检查深色模式下的对比度。').waitFor();
+  await c.getByText('已找到共用的主按钮样式，正在对齐间距。').waitFor();
+  await a.locator('textarea').fill('保留现在的圆角');
+  await b.locator('textarea').fill('深色模式也检查一下');
+  await b.locator('.session-compose .chat-send:enabled').waitFor();
+  await checkRows(3);
+  await shot(desktop,'mixed-three');
+  await a.locator('textarea').fill('保持风格一致\n保留现在的圆角\n不要改变其他组件');
+  await checkRows(3);
+  await a.locator('textarea').fill('保留现在的圆角');
+  await panes.first().locator('.entry-pin').click();
+  await checkRows(2);
+  await shot(desktop,'mixed-pinned');
+  await desktop.locator('.entry-list button').nth(2).click();
+  assert.equal(await c.locator('textarea').inputValue(),'');
+  await desktop.locator('.entry-list button').nth(1).click();
+  assert.equal(await b.locator('textarea').inputValue(),'深色模式也检查一下');
+  await b.locator('textarea').press('Enter');
+  await b.getByText('Steered: 深色模式也检查一下').waitFor();
+  assert.equal(await a.locator('textarea').inputValue(),'保留现在的圆角');
+  await a.locator('.entry-pin').click();
+  await c.getByRole('button',{name:'停止',exact:true}).waitFor();
+  assert.equal(await c.locator('textarea').inputValue(),'');
+  await checkRows(3);
+  await a.locator('textarea').press('Enter');
+  await a.getByText('保留现在的圆角',{exact:true}).waitFor();
+  assert.equal(await b.getByText('保留现在的圆角',{exact:true}).count(),0);
+  await c.getByRole('button',{name:'停止',exact:true}).waitFor();
+  console.log('PASS live streams, aligned actions, scoped drafts, pinned pane replacement, steer and reply');
+}
+
 async function comparison() {
   const web = await browser.newPage({locale:'zh-CN', viewport:{width:1360,height:860}});
   web.setDefaultTimeout(10000);
@@ -234,7 +282,7 @@ async function comparison() {
   await web.getByText('灵感',{exact:true}).first().click();
   const prompt='设置页的模型连接怎么分组？先给我看设计稿。';
   const card=await start(3,prompt,'设置页改版');
-  const wait = p => p.locator('.comparison-entry .result-scroll h3').nth(2).waitFor();
+  const wait = p => p.locator('.comparison-entry .session-scroll h3').nth(2).waitFor();
   for(const page of [desktop,web]){
     await card(page).locator('.race-count').filter({hasText:'3/3'}).waitFor();
     await checkAdoptionPalette(card(page));
@@ -244,7 +292,7 @@ async function comparison() {
     await page.waitForFunction(()=>!document.querySelector('.workspace-body[data-session-motion]'));
     await checkAdoptionPalette(page.locator('.race-compare'));
     await shot(page, page===desktop?'compare-desktop':'compare-web');
-    await page.locator('.view-entry').nth(1).click();
+    await page.locator('.race-mode [role=tab]').last().click();
     await page.locator('.session-page .race-choose').filter({hasText:'采用 B'}).waitFor();
     await checkAdoptionPalette(page.locator('.race-session-action'));
     const draft = page.locator('.session-compose textarea').first();
@@ -271,7 +319,14 @@ async function comparison() {
   await shot(phone,'compare-stack');
   await phone.locator('.entry-switch [role=tab]').nth(2).tap();
   assert.deepEqual(await phone.locator('.comparison-entry').evaluateAll(nodes=>nodes.map(n=>n.dataset.entry)),['A','C']);
+  await desktop.locator('.comparison-entry textarea').first().fill('A 的草稿');
   await desktop.locator('.comparison-entry .race-choose').nth(1).click();
+  await desktop.locator('.session-page[data-expanded=true] h1 .race-entry-label').filter({hasText:'B'}).waitFor();
+  await desktop.locator('.session-page').getByText('采用这个方案，按原要求继续。已完成的部分无需重复。',{exact:true}).waitFor();
+  assert.equal(await desktop.locator('.session-page .session-compose').count(),1);
+  assert.equal(await desktop.locator('.session-page .session-compose textarea').inputValue(),'');
+  await desktop.locator('.session-work-area').evaluate(el=>Promise.all(el.getAnimations().map(a=>a.finished)));
+  await shot(desktop,'adopt-desktop');
   for(const page of [desktop,web,phone]){
     await page.locator('.race-compare').waitFor({state:'hidden'});
     await page.locator('.session-page .session-back').first().click();
@@ -306,7 +361,7 @@ async function comparison() {
   await desktop.locator('.session-page .session-back').first().click();
   const images=await start(2,'fixture-race-images','对比图标');
   await images(web).locator('.race-count').filter({hasText:'2/2'}).waitFor();
-  await web.route('**/v1/races/*?summary=true', route=>route.abort(), {times:1});
+  await web.route('**/v1/events?*task_id=*requests=true*', route=>route.abort(), {times:1});
   await images(web).locator('.execution-task-link').first().click();
   await web.locator('.race-compare [role=alert] button').click();
   const previews=web.locator('.comparison-entry img[alt=Proposal][src]');
@@ -317,12 +372,28 @@ async function comparison() {
   await web.locator('.session-picture img').waitFor();
   await web.keyboard.press('Escape');
   await web.locator('.session-picture').waitFor({state:'hidden'});
-  const columns=web.locator('.comparison-entry .result-scroll');
+  const columns=web.locator('.comparison-entry .session-scroll');
+  const otherScroll=await columns.nth(1).evaluate(el=>el.scrollTop);
   await columns.first().evaluate(el=>el.scrollTop=250);
-  assert.equal(await columns.nth(1).evaluate(el=>el.scrollTop),0);
-  await web.locator('.view-entry').first().click();
+  await web.waitForFunction(()=>document.querySelector('.comparison-entry .session-scroll').scrollTop===250);
+  assert.equal(await columns.nth(1).evaluate(el=>el.scrollTop),otherScroll);
+  await web.locator('.race-mode [role=tab]').last().click();
+  await web.locator('.session-page .session-scroll img[alt=Proposal][src]').waitFor();
   await web.locator('.race-mode [role=tab]').first().click();
-  assert.equal(await columns.first().evaluate(el=>el.scrollTop),250);
+  await web.waitForFunction(()=>document.querySelector('.comparison-entry .session-scroll')?.scrollTop===250);
+  const b=web.locator('.comparison-entry[data-entry=B]');
+  await b.locator('textarea').fill('只保留草稿');
+  const adoption=new Promise(resolve=>web.route('**/v1/races/*/adopt',route=>resolve(route),{times:1}));
+  await b.locator('.race-choose').click();
+  const route=await adoption;
+  await b.getByText('正在采用 B',{exact:true}).waitFor();
+  assert.equal(await web.locator('.comparison-entry .race-choose:enabled').count(),0);
+  await route.abort();
+  await b.locator('footer [role=alert]').waitFor();
+  assert.equal(await b.locator('textarea').inputValue(),'只保留草稿');
+  await b.locator('.race-choose').click();
+  await web.locator('.session-page h1 .race-entry-label').filter({hasText:'B'}).waitFor();
+  assert.equal(await web.locator('.session-page textarea').inputValue(),'只保留草稿');
   await web.close();
   console.log('PASS 2/3/20 entries, drafts, pinning, search, filters, adoption, retry, image isolation and scroll restoration');
 }
@@ -330,6 +401,7 @@ async function comparison() {
 async function check() {
   console.log('Screenshots',dir);
   await connect();
+  if (process.argv.includes('--progress')) return mixedProgress();
   if (process.argv.includes('--compare')) return comparison();
   await mixedSessions();
   const card = await start(4,'PDF','修复 PDF 导出中文字体丢失');

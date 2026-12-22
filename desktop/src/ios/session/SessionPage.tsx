@@ -1,14 +1,11 @@
 import React, { useState, useRef } from 'react';
 import { Menu } from '@base-ui/react/menu';
-import { meshTarget } from '../../api/mesh';
-import { deviceToken } from '../../api/host';
 import { GitBranch, ChevronLeft, Ellipsis, Folder, Gauge } from 'lucide-react';
 import { rememberPosition, restorePosition, savedPosition } from '../../ui/readingPosition';
 import { workspaceKey } from '../../api/workspaceSnapshot';
-import type { SessionRequestData } from '../../shared/session/SessionRequest';
 import { useSession, SessionFrame, type SessionProps, type SessionSwipe } from '../../shared/session/SessionFrame';
 import { uiText } from '../../i18n';
-import { MobileRace } from './MobileRace';
+import { MobileRace, mobileInteraction } from './MobileRace';
 
 type Props = SessionProps & { navigation: React.ReactNode };
 
@@ -26,7 +23,6 @@ function ChatPage({ navigation, tabs, swipe, ...props }: Props & {
 }) {
   const {
     task,
-    api,
     appearance: { t },
     attentionVisit,
     close,
@@ -34,13 +30,9 @@ function ChatPage({ navigation, tabs, swipe, ...props }: Props & {
   const key = 'reading.' + workspaceKey(props.hostId || '', task.id);
   const [initialPosition] = useState(() => (attentionVisit ? undefined : savedPosition(key)));
   const readingAnchor = useRef(initialPosition);
-  const snapshotOnly = Boolean(props.hostId && deviceToken() && !meshTarget(props.hostId));
+  const interaction = mobileInteraction(props);
   const session = useSession(props, {
-    snapshotOnly,
-    externalLinks: true,
-    holdToCopy: true,
-    readOnlyFiles: true,
-    multiline: true,
+    ...interaction,
     initialPosition,
     savePosition(node, stick) {
       readingAnchor.current = rememberPosition(node, key, stick);
@@ -57,12 +49,6 @@ function ChatPage({ navigation, tabs, swipe, ...props }: Props & {
         const target = request.clientHeight <= node.clientHeight ? request : field;
         target.scrollIntoView({ block: 'nearest' });
       }
-    },
-    async validateReply(request) {
-      const live = await api<{ requests: SessionRequestData[] }>('requests', { id: task.id });
-      const checked = live.requests.find((r) => r.id === request.id);
-      if (!checked || JSON.stringify(checked.interaction) !== JSON.stringify(request.interaction))
-        return live.requests;
     },
   });
   const {
@@ -98,7 +84,7 @@ function ChatPage({ navigation, tabs, swipe, ...props }: Props & {
         <ChevronLeft size={23} />
       </button>
       <h1 className="session-title">{heading}</h1>
-      {!snapshotOnly && (
+      {!interaction.snapshotOnly && (
         <Menu.Root>
           <Menu.Trigger className="session-back" aria-label={uiText('sessionActions')}>
             <Ellipsis size={21} />

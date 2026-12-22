@@ -161,7 +161,6 @@ const operations={
     updateSessionConfig:({id,...config})=>['/v1/tasks/'+segment(id)+'/session/config','PUT',config],
     orchestrator:({id})=>['/v1/projects/'+segment(id)+'/orchestrator'],
     startRace:({id,...body})=>['/v1/topics/'+segment(id)+'/races','POST',body],
-    raceResults:({id})=>['/v1/races/'+segment(id)+'?summary=true'],
     adoptRace:({id,...body})=>['/v1/races/'+segment(id)+'/adopt','POST',body],
     startTopic:body=>['/v1/topics/start','POST',body],
     createSpace:({name,icon})=>['/v1/spaces','POST',{name,icon}],

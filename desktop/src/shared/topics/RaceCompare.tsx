@@ -1,18 +1,15 @@
 import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Tabs } from '@base-ui/react/tabs';
-import { ChevronRight, LayoutGrid, LoaderCircle, Pin, Search, X } from 'lucide-react';
+import { ChevronRight, LayoutGrid, Pin, Search, X } from 'lucide-react';
 import { uiText } from '../../i18n';
 import { duration } from '../../i18n/format';
 import { Modal } from '../../ui/Modal';
-import { useSessionFile, type SessionProps } from '../session/SessionFrame';
-import { ArtifactView, Markdown } from '../session/SessionContent';
-import { SessionImageDialog, type ChatImage } from '../session/SessionImageDialog';
-import type { SessionArtifact } from '../session/transcript';
-import { AgentIcon, agentNames, effortLabel } from './AgentPicker';
+import { useSession, type SessionProps } from '../session/SessionFrame';
+import { AgentIcon, agentNames, effortLabel, useAgentAccess } from './AgentPicker';
 import { agentDescription } from './CardExtensions';
 import { RaceBadge, statusText } from './RaceRoster';
 import { useRaceActions } from './RaceRound';
-import { complete, raceAttention, raceStatus, type BoardRace } from './raceBoard';
+import { raceAttention, raceStatus, type BoardRace } from './raceBoard';
 import { entryLabel } from './raceDraft';
 import type { ExecutionTask } from './TopicExecutionCard';
 
@@ -20,6 +17,7 @@ export type RaceView = {
   round: BoardRace;
   index: number;
   select: (task: ExecutionTask, attention?: boolean) => void;
+  adopted: (id: string, origin: DOMRect) => void;
 };
 export type RacePageProps = {
   session: SessionProps;
@@ -35,36 +33,20 @@ function describe(task: ExecutionTask) {
   return { ...lead, second, full: [lead.title, second].filter(Boolean).join(' → ') };
 }
 
-type Result = { id: string; status: string; summary: string | null; event: number | null };
 export function useComparison({ session, view }: Pick<RacePageProps, 'session' | 'view'>, startInComparison: boolean) {
   const { round, index, select } = view;
-  const { groups, race } = round;
+  const { groups } = round;
   const [comparing, setComparing] = useState(startInComparison && !session.attentionVisit);
   const [directory, showDirectory] = useState(false);
   const [pinned, pin] = useState<number | undefined>(groups.length > 3 || !startInComparison ? 0 : undefined);
   const [previous, setPrevious] = useState(index === 0 ? 1 : 0);
   const [query, search] = useState('');
   const [filter, setFilter] = useState('all');
-  const positions = useRef(new Map<number, number>());
   const focusTab = useRef(false);
-  const [results, setResults] = useState<Result[]>();
-  const [error, setError] = useState('');
-  const [reload, retry] = useState(0);
-  const { api, visible, attentionVisit } = session;
-  const status = groups.map(([root]) => root?.status).join();
+  const { api, attentionVisit } = session;
   useEffect(() => {
     if (attentionVisit) setComparing(false);
   }, [attentionVisit]);
-  useEffect(() => {
-    if (!comparing || !visible) return;
-    let current = true;
-    setError('');
-    api<{ entries: Result[] }>('raceResults', { id: race.id })
-      .then(({ entries }) => { if (current) setResults(entries); })
-      .catch(e => { if (current) setError(String(e)); });
-    return () => { current = false; };
-  }, [api, race.id, comparing, visible, status, reload]);
-
   function choose(i: number, chat = false) {
     const group = groups[i];
     if (!group?.length) return;
@@ -76,14 +58,18 @@ export function useComparison({ session, view }: Pick<RacePageProps, 'session' |
   }
   const actions = useRaceActions({
     round, api, hostId: session.hostId || '', refresh: session.refresh,
-  }, id => choose(race.roots.indexOf(id), true));
+  }, view.adopted);
   const other = previous !== index ? previous : index === 0 ? 1 : 0;
-  const anchor = pinned ?? other;
-  const pair = [anchor, anchor === index ? other : index];
+  // Focusing the other editor must not swap two unpinned panes.
+  const pair = pinned == null ? [other, index].sort((a, b) => a - b) : [pinned, pinned === index ? other : index];
   return {
     ...view, session, comparing, setComparing, pair, pinned, pin, choose,
-    directory, showDirectory, query, search, filter, setFilter, positions, focusTab,
-    actions, results, error, retry: () => retry(n => n + 1),
+    directory, showDirectory, query, search, filter, setFilter, focusTab, actions,
+    activate(i: number) {
+      if (i === index) return;
+      setPrevious(index);
+      select(groups[i][0]);
+    },
   };
 }
 type Comparison = ReturnType<typeof useComparison>;
@@ -177,52 +163,28 @@ export function EntrySheet({ state }: { state: Comparison }) {
   </Modal>;
 }
 
-function ResultText({ result, session }: { result: Result; session: SessionProps }) {
-  const { loadFile, resolveFile } = useSessionFile(session.api, result.id);
-  const [image, setImage] = useState<ChatImage>();
-  const [file, setFile] = useState<SessionArtifact>();
-  const [error, setError] = useState('');
-  async function open(value: SessionArtifact) {
-    const trigger = document.activeElement;
-    setError('');
-    try {
-      if (value.path && !value.src && value.text === undefined)
-        value = await resolveFile(value, result.event ?? undefined);
-      if (value.kind === 'image' && value.src) setImage({ src: value.src, name: value.name, trigger });
-      else setFile(value);
-    } catch (e) { setError(String(e)); }
-  }
-  const content = { open, loadFile, imageEvent: result.event };
-  return <>
-    <Markdown text={result.summary!} assistant {...content}/>
-    {error && <p role="alert">{error}</p>}
-    {file && <Modal className="entry-file" aria-label={file.name} onClose={() => setFile(undefined)}>
-      <header>{file.name}<button aria-label={uiText('back')} onClick={() => setFile(undefined)}><X size={18}/></button></header>
-      <ArtifactView artifact={file} {...content}/>
-    </Modal>}
-    {image && <SessionImageDialog image={image} closed={() => setImage(undefined)}/>}
-  </>;
-}
+type Interaction = (props: SessionProps) => Parameters<typeof useSession>[1];
 
-function ResultColumn({ state, i }: { state: Comparison; i: number }) {
-  const { round: { race, groups }, actions, index, pinned, pin, choose, positions, results, session } = state;
-  const body = useRef<HTMLDivElement>(null);
+function RaceColumn({ state, i, interaction }: { state: Comparison; i: number; interaction: Interaction }) {
+  const { round: { race, groups }, actions, index, pinned, pin, choose, session } = state;
   const group = groups[i], task = group[0];
-  const result = results?.find(item => item.id === race.roots[i] && item.status === task?.status);
-  useLayoutEffect(() => {
-    const node = body.current;
-    if (!node || !result?.summary) return;
-    node.scrollTop = positions.current.get(i) || 0;
-    return () => { positions.current.set(i, node.scrollTop); };
-  }, [result?.summary, i, positions]);
-  if (!task) return null;
+  const props: SessionProps = {
+    ...session,
+    task: { ...task, id: race.roots[i], topic_id: session.topic.id },
+    raceAction: undefined, attentionVisit: 0, attentionRequest: undefined, cachedAttention: undefined,
+  };
+  const chat = useSession(props, interaction(props));
   const { agent, title, second, full } = describe(task);
   const attention = raceAttention(group);
   const status = raceStatus(group, attention);
   const time = task.timing?.elapsed_ms;
   const isPinned = pinned === i;
   const label = uiText(isPinned ? 'unpinEntry' : 'pinEntry', { value: entryLabel(i) });
-  return <article className="comparison-entry" data-entry={entryLabel(i)} data-current={i === index} data-pinned={isPinned}>
+  const closePanel = chat.toolsOpen ? chat.hideTools : () => chat.returnToMain(true);
+  const panelTitle = uiText(chat.toolsOpen ? 'openTools' : 'sideChat');
+  return <article className="comparison-entry" ref={chat.page} aria-label={entryLabel(i) + ' · ' + full}
+    data-entry={entryLabel(i)} data-current={i === index} data-pinned={isPinned}
+    onFocusCapture={e => { if (e.target.matches('textarea,input')) state.activate(i); }}>
     <header>
       <RaceBadge status={status} index={i}/>
       <AgentIcon agent={agent} size={19}/>
@@ -231,25 +193,32 @@ function ResultColumn({ state, i }: { state: Comparison; i: number }) {
       {groups.length > 2 && <button className="entry-pin" title={label} aria-label={label} aria-pressed={isPinned}
         onClick={() => pin(isPinned ? undefined : i)}><Pin size={16} fill={isPinned ? 'currentColor' : 'none'}/></button>}
     </header>
-    <div className="result-scroll chat-message" ref={body} tabIndex={0}>
-      {attention ? <button className="entry-issue" onClick={() => choose(i, true)}>{statusText(status)}<ChevronRight size={15}/></button>
-        : result?.summary ? <ResultText result={result} session={session}/>
-        : <div className="result-state" role="status">{!complete(group) || !result ? <LoaderCircle className="spin" size={15}/> : null}
-          {result || !complete(group) ? statusText(status) : uiText('loading')}</div>}
-    </div>
+    {chat.messages(chat.running)}
     <footer>
-      <button className="view-entry" onClick={() => choose(i, true)}>{uiText('viewRaceSession')}<ChevronRight size={15}/></button>
-      {actions.choice(i, true)}
+      {attention && attention !== task && <button className="entry-issue" onClick={() => choose(i, true)}>
+        {statusText(status)}<ChevronRight size={15}/>
+      </button>}
+      {chat.verified && actions.choice(i, true)}
       {actions.notice(race.roots[i])}
     </footer>
+    {chat.compose({ rows: 1 })}
+    {chat.image}
+    {(chat.toolsOpen || chat.showingSide) &&
+      <Modal className="entry-file" aria-label={panelTitle} onClose={closePanel}>
+        <header>{panelTitle}<button aria-label={uiText('back')} onClick={closePanel}><X size={18}/></button></header>
+        {chat.toolsOpen ? chat.tools(chat.hideTools) : chat.sideChat}
+      </Modal>}
   </article>;
 }
 
-export function RaceResults({ state, indices }: { state: Comparison; indices: number[] }) {
-  if (state.error) return <div className="result-state" role="alert">
-    {state.error}<button onClick={state.retry}>{uiText('retry')}</button>
-  </div>;
+export function RaceSessions({ state, indices, interaction }: {
+  state: Comparison; indices: number[]; interaction: Interaction;
+}) {
+  const { session } = state;
+  const agents = useAgentAccess(session.api, session.hostId || '', session.visible && !interaction(session).snapshotOnly);
+  const paneInteraction: Interaction = props => ({ ...interaction(props), comparisonAgents: agents });
   return <div className="race-results">
-    {indices.map(i => <ResultColumn state={state} key={i} i={i}/>)}
+    {indices.map(i => state.round.groups[i][0] &&
+      <RaceColumn key={state.round.race.roots[i]} state={state} i={i} interaction={paneInteraction}/>)}
   </div>;
 }

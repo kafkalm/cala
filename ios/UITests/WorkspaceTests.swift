@@ -694,9 +694,25 @@ final class WorkspaceTests: XCTestCase {
         image.name = "Compare results"
         image.lifetime = .keepAlways
         add(image)
+        let inputs = web.textViews.matching(identifier: "输入消息…")
+        XCTAssertEqual(inputs.count, 2)
+        inputs.element(boundBy: 1).tap()
+        app.typeText("Draft for B")
+        let draft = web.textViews.matching(NSPredicate(format: "value == %@", "Draft for B")).firstMatch
+        XCTAssertTrue(draft.waitForExistence(timeout: 5), app.debugDescription)
+        if app.keyboards.firstMatch.exists {
+            XCTAssertLessThanOrEqual(draft.frame.maxY, app.keyboards.firstMatch.frame.minY + 2)
+        }
+        XCTAssertTrue(adopt.isHittable)
+        let keyboard = XCTAttachment(screenshot: app.screenshot())
+        keyboard.name = "Compose in B"
+        keyboard.lifetime = .keepAlways
+        add(keyboard)
         adopt.tap()
         let continuation = web.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "采用这个方案")).firstMatch
         XCTAssertTrue(continuation.waitForExistence(timeout: 10), app.debugDescription)
+        XCTAssertEqual(inputs.count, 1)
+        XCTAssertTrue(draft.exists, app.debugDescription)
     }
 
     func testReplyReview() async throws {

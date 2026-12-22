@@ -2,9 +2,28 @@ import React, { useRef } from 'react';
 import { ChevronLeft, Columns2, X } from 'lucide-react';
 import { uiText } from '../../i18n';
 import {
-  EntrySheet, EntryTabs, RaceResults, useComparison, type RacePageProps,
+  EntrySheet, EntryTabs, RaceSessions, useComparison, type RacePageProps,
 } from '../../shared/topics/RaceCompare';
-import type { SessionSwipe } from '../../shared/session/SessionFrame';
+import { meshTarget } from '../../api/mesh';
+import { deviceToken } from '../../api/host';
+import type { SessionRequestData } from '../../shared/session/SessionRequest';
+import type { SessionProps, SessionSwipe } from '../../shared/session/SessionFrame';
+
+export function mobileInteraction({ hostId, task, api }: SessionProps) {
+  return {
+    snapshotOnly: Boolean(hostId && deviceToken() && !meshTarget(hostId)),
+    externalLinks: true,
+    holdToCopy: true,
+    readOnlyFiles: true,
+    multiline: true,
+    async validateReply(request: SessionRequestData) {
+      const live = await api<{ requests: SessionRequestData[] }>('requests', { id: task.id });
+      const checked = live.requests.find((r) => r.id === request.id);
+      if (!checked || JSON.stringify(checked.interaction) !== JSON.stringify(request.interaction))
+        return live.requests;
+    },
+  };
+}
 
 export function MobileRace(props: Omit<RacePageProps, 'children'> & {
   children: (tabs: React.ReactNode, swipe: SessionSwipe) => React.ReactNode;
@@ -38,7 +57,11 @@ export function MobileRace(props: Omit<RacePageProps, 'children'> & {
     {state.comparing ?
       <section className="session-page race-compare" data-expanded="true"
         style={{ display: session.visible ? undefined : 'none', '--chat-size': session.appearance.chatFontSize + 'px' } as React.CSSProperties}
-        aria-label={uiText('compareRace')}>
+        aria-label={uiText('compareRace')}
+        onMouseDown={event => {
+          // Keep the keyboard from moving the tapped action before WebKit dispatches click.
+          if ((event.target as Element).closest('.comparison-entry button')) event.preventDefault();
+        }}>
         <header className="race-comparison-bar">
           <button className="session-back" aria-label={uiText('back')} onClick={() => state.setComparing(false)}>
             <ChevronLeft size={23}/>
@@ -47,7 +70,7 @@ export function MobileRace(props: Omit<RacePageProps, 'children'> & {
           <button className="session-back" aria-label={uiText('chatClose')} onClick={session.close}><X size={19}/></button>
         </header>
         {tabs}
-        <RaceResults state={state} indices={state.pair}/>
+        <RaceSessions state={state} indices={state.pair} interaction={mobileInteraction}/>
       </section> :
       children(<div className="race-navigation">{tabs}
         <button className="mobile-compare" onClick={() => state.setComparing(true)}>

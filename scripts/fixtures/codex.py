@@ -193,6 +193,13 @@ for line in sys.stdin:
             else:
                 complete(turn, text='{"state":"clear"}')
             continue
+        if prompt == '优化新建项目弹窗的按钮配色和间距。':
+            if model == 'fixture-lead':
+                complete(turn, text='已调整按钮样式。\n\n- 主按钮沿用蓝灰色。\n- 字号统一为 13px。')
+            else:
+                text = '正在检查深色模式下的对比度。' if model == 'fixture-worker' else '已找到共用的主按钮样式，正在对齐间距。'
+                event('item/agentMessage/delta', dict(threadId=thread, turnId=turn, itemId='msg', delta=text))
+            continue
         if prompt == 'fixture-race-images':
             name = 'cala-light.png' if model == 'fixture-lead' else 'cala.png'
             image = Path('proposal.png').resolve()

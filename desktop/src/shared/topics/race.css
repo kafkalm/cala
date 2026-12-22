@@ -229,6 +229,7 @@
  color:var(--text-secondary);background:transparent;
 }
 .race-choose {min-height:30px;padding:5px 10px;font-size:var(--type-control);white-space:nowrap}
+.race-choose[aria-busy=true] {opacity:1;cursor:progress}
 button.race-alert {
   --intent:var(--status-amber);
   margin:4px 0;display:flex;width:100%;min-height:var(--row-height);
@@ -239,7 +240,7 @@ button.race-alert {
 .race-end:disabled,.race-stop:disabled,.execution-add:disabled {opacity:.45;cursor:default}
 :is(.race-stop,.race-end,.race-alert):not(:disabled):hover {background:var(--selected);color:var(--text-main)}
 .race-end {display:flex;margin:2px auto 6px;font-size:var(--type-meta)}
-.race-session-action {align-self:flex-start}
+.race-session-action {max-width:var(--chat-width);margin:0 auto 8px;text-align:end;max-height:28dvh;overflow:auto}
 .race-session-action .race-choose {padding:8px 16px;min-height:36px}
 :is(.race-round,.race-session-action) [role=alert] {margin:8px 14px;font-size:var(--type-body);overflow-wrap:anywhere}
 .race-warning>div {display:flex;gap:6px;justify-content:end;margin-top:6px}

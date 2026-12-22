@@ -976,7 +976,7 @@
   "raceEntries": "All entries",
   "pinEntry": "Pin {value}",
   "unpinEntry": "Unpin {value}",
-  "viewRaceSession": "View session",
+  "adoptingEntry": "Adopting {value}",
   "continueAdopted": "I chose this solution. Continue with my original request without repeating completed work.",
   "raceChangesNotice": "Recent changes will stay in the original workspace.",
   "endWithoutChoosing": "End without choosing",

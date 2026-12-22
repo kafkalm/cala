@@ -107,8 +107,14 @@
 }
 .comparison-workspace h2 {font-size:var(--type-body);font-weight:600;margin:0 4px 14px}
 .comparison-workspace h2 span {margin-left:6px;font-variant-numeric:tabular-nums}
+/* Share the header and action rows even when only one entry can be adopted. */
+.comparison-workspace .race-results {
+  display:grid;grid-auto-flow:column;grid-auto-columns:minmax(272px,1fr);
+  grid-template-rows:auto minmax(0,1fr) auto auto;
+}
 .comparison-workspace .comparison-entry {
-  min-width:272px;--entry-pad:clamp(12px,1.3vw,22px);
+  display:grid;grid-row:1/-1;grid-template-rows:subgrid;grid-template-columns:minmax(0,1fr);
+  --entry-pad:clamp(12px,1.3vw,22px);
 }
 .comparison-workspace .comparison-entry+.comparison-entry {border-left:1px solid var(--seam)}
 .comparison-workspace .comparison-entry>header {
@@ -117,6 +123,16 @@
 .comparison-workspace .comparison-entry[data-current=true]>header {
   box-shadow:inset 0 -2px var(--action-fill);background:color-mix(in srgb,var(--action-fill) 3%,transparent);
 }
-.comparison-workspace .result-scroll {padding:18px var(--entry-pad)}
-.comparison-workspace .comparison-entry>footer {padding:14px var(--entry-pad);border-top:1px solid var(--qt-border-soft)}
+.comparison-workspace .comparison-entry>footer {padding-inline:var(--entry-pad);max-height:30dvh}
+.comparison-workspace .comparison-entry>footer:not(:empty) {padding-top:8px}
+.desktop-app .session-page[data-expanded=true] .comparison-entry .session-compose-wrap {
+  display:flex;flex-direction:column;padding:8px var(--entry-pad) 16px;max-height:36dvh;overflow:auto;
+  > * {flex:none;width:100%}
+  > .session-compose {flex-grow:1}
+}
+.desktop-app .comparison-entry .session-compose {
+  padding:6px;gap:4px;border-radius:16px;
+  :is(textarea,.compose-ghost) {min-height:32px;max-height:calc(4lh + 10px)}
+}
 .comparison-workspace .comparison-entry .race-choose {min-height:36px;padding:7px 15px;margin-inline-start:auto}
+.comparison-workspace .comparison-entry>footer>.race-choose {width:100%}
