@@ -159,6 +159,8 @@
   "judgeCommander": "지휘 에이전트",
   "pendingApproval": "승인",
   "pendingInput": "입력",
+  "pendingVerification": "확인 필요",
+  "noReplyNeeded": "답장 불필요",
   "pendingIssue": "확인 필요",
   "pendingEmpty": "대기 중인 항목 없음",
   "boardWorking": "작업 중",

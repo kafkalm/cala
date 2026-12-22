@@ -426,6 +426,7 @@ fn allowed(method: &Method, path: &str, bot: bool) -> bool {
                 | [
                     "bot",
                     "updates"
+                        | "agent"
                         | "jobs"
                         | "files"
                         | "schedules"
@@ -450,10 +451,11 @@ fn allowed(method: &Method, path: &str, bot: bool) -> bool {
                 | ["mesh", "introduce" | "revoke"]
                 | ["tasks", _, "session", "side", _]
                 | ["tasks", _, "session", "prediction"]
+                | ["tasks", _, "reply-review"]
                 | ["races", _, "adopt"]
                 | ["topics", _, "races" | "archive"]
         ),
-        Method::PUT => matches!(p.as_slice(), ["bot", "memory"]),
+        Method::PUT => matches!(p.as_slice(), ["bot", "memory" | "agent"]),
         Method::DELETE => matches!(
             p.as_slice(),
             ["bot", "memory", _]

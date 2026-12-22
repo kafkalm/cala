@@ -22,6 +22,7 @@ type Panel = typeof panels[number];
 const requestIcons = {
   pendingApproval: ShieldAlert,
   pendingInput: MessageSquare,
+  pendingVerification: MessageSquare,
   pendingIssue: AlertTriangle,
 };
 

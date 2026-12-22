@@ -94,7 +94,7 @@ impl Repository<'_> {
             let mut task = serde_json::to_value(Self::task_row(row)?)?;
             project_prompt(&mut task);
             tasks.push(task);
-            checkpoints.push(row.get(27)?);
+            checkpoints.push(row.get(28)?);
         }
         Ok((tasks, checkpoints))
     }
@@ -103,7 +103,7 @@ impl Repository<'_> {
         a.account,a.auto_switch,a.next_account,s.next_config,s.effective_config,
         COALESCE(s.connection_id,CASE WHEN s.provider_name='codex' AND a.account!='default' THEN 'account-'||a.account ELSE 'native-'||s.provider_name END),
         e.reasoning_effort,root.provider,root.connection_id,root.model,root.permission_mode,root.reasoning_effort,
-        (SELECT state FROM race_checkouts WHERE tree=e.worktree)";
+        (SELECT state FROM race_checkouts WHERE tree=e.worktree),t.reply_review";
     const TASK_JOINS: &'static str = "FROM tasks t JOIN sessions s ON s.task_id=t.id
         JOIN task_accounts a ON a.task_id=t.id LEFT JOIN task_execution e ON e.task_id=t.id
         LEFT JOIN orchestration_roots root ON root.task_id=t.id";
@@ -120,6 +120,9 @@ impl Repository<'_> {
             orchestration_id: r.get(12)?,
             orchestrate,
             race_state: r.get(26)?,
+            attention: r
+                .get::<_, Option<String>>(27)?
+                .and_then(|s| serde_json::from_str(&s).ok()),
             worker_config: if orchestrate {
                 Some(super::config::Config {
                     agent: r.get(21)?,
@@ -220,7 +223,10 @@ impl Repository<'_> {
         let resume = reply.is_some() && (!dispatch || provider.is_some());
         super::validate_start(&status, resume, provider.is_some())?;
         let (access, provider) = Self::apply_next_config(tx, id)?;
-        tx.execute("UPDATE tasks SET status='running' WHERE id=?1", [id])?;
+        tx.execute(
+            "UPDATE tasks SET status='running',reply_review=NULL WHERE id=?1",
+            [id],
+        )?;
         tx.execute(
             "INSERT INTO events(task_id,kind,payload) VALUES (?1,'started',?2)",
             params![
@@ -237,6 +243,7 @@ impl Repository<'_> {
     }
     pub fn finish(&self, id: &str, status: &str, payload: Value) -> Result<()> {
         self.finish_with_frame(id, status, payload, None)
+            .map(|_| ())
     }
 
     // The provider's last usage report, terminal status and daily ledger
@@ -247,16 +254,21 @@ impl Repository<'_> {
         status: &str,
         payload: Value,
         frame: Option<&Value>,
-    ) -> Result<()> {
+    ) -> Result<Option<crate::api::bot::reply_review::Review>> {
         let frame = frame.map(Value::to_string);
         let mut c = self.0.lock().unwrap();
         let tx = c.transaction()?;
+        let review = if status == "completed" && frame.is_some() {
+            crate::api::bot::reply_review::prepare(&tx, id, &payload)?
+        } else {
+            None
+        };
         let dispatch = Self::finish_on(&tx, id, status, &payload, frame.as_deref())?;
         tx.commit()?;
         if dispatch {
             self.1.notify_one();
         }
-        Ok(())
+        Ok(review)
     }
     pub(super) fn finish_on(
         tx: &rusqlite::Transaction<'_>,
@@ -304,6 +316,7 @@ impl Repository<'_> {
         let mut conn = self.0.lock().unwrap();
         let tx = conn.transaction()?;
         super::compact::recover(&tx)?;
+        tx.execute("UPDATE tasks SET reply_review=json_set(reply_review,'$.kind','unknown') WHERE reply_review->>'$.kind'='checking'", [])?;
         // Resolve ambiguous, in-flight writes before recomputing any waiting
         // states. Only the sparse set of open requests can need recovery.
         let stale = {
@@ -448,7 +461,7 @@ impl NewTask<'_> {
         let id = Uuid::new_v4().to_string();
         let (connection, model, effort) = self.resolved(tx)?;
         tx.execute(
-            "INSERT INTO tasks VALUES (?1,?2,?3,?4,'queued',?5)",
+            "INSERT INTO tasks(id,topic_id,title,prompt,status,permission_mode) VALUES (?1,?2,?3,?4,'queued',?5)",
             params![
                 id,
                 self.topic,

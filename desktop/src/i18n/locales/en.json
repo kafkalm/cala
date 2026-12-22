@@ -159,6 +159,8 @@
   "judgeCommander": "Commander",
   "pendingApproval": "Approval",
   "pendingInput": "Input",
+  "pendingVerification": "Needs review",
+  "noReplyNeeded": "No reply needed",
   "pendingIssue": "Attention",
   "pendingEmpty": "Nothing pending",
   "boardWorking": "Working",

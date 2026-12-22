@@ -159,6 +159,8 @@
   "judgeCommander": "指揮來選",
   "pendingApproval": "待審批",
   "pendingInput": "待回覆",
+  "pendingVerification": "待確認",
+  "noReplyNeeded": "無需回覆",
   "pendingIssue": "異常",
   "pendingEmpty": "暫無待處理事項",
   "boardWorking": "工作中",

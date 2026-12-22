@@ -159,6 +159,8 @@
   "judgeCommander": "Coordinador",
   "pendingApproval": "Aprobación",
   "pendingInput": "Entrada",
+  "pendingVerification": "Por revisar",
+  "noReplyNeeded": "No requiere respuesta",
   "pendingIssue": "Atención",
   "pendingEmpty": "Nada pendiente",
   "boardWorking": "En curso",

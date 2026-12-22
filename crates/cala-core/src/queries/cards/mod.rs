@@ -264,8 +264,12 @@ pub(super) fn project(
         }
         let a = pending
             .remove(id)
-            .map(|r| attention(&r, r["id"].as_str().and_then(|id| card.requests.get(id))));
-        if let Some(a) = &a {
+            .map(|r| attention(&r, r["id"].as_str().and_then(|id| card.requests.get(id))))
+            .or_else(|| t.get("attention").cloned());
+        let actionable = a.as_ref().filter(|a| {
+            a["kind"] != "checking" && a["dismissed"] != true && t["race_state"] != "inactive"
+        });
+        if let Some(a) = actionable {
             if group
                 .attention
                 .as_ref()

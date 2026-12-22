@@ -29,6 +29,7 @@ Host-only management routes return 403 for a valid paired device and 401 for mis
 | GET | `/v1/tasks/{id}` | Task and Session. `session.active_turn_id` is null when idle or starting. Use `?metrics=true` for just the current turn ID, context usage and output rate fields under `session`. |
 | POST | `/v1/tasks/{id}/run` | Start queued task; retry failed/interrupted task only if no native session ID exists |
 | POST | `/v1/tasks/{id}/reply` | `{prompt}`; start next turn when idle, steer current turn when active |
+| POST | `/v1/tasks/{id}/reply-review` | Send `{review, dismissed}` with the current `attention.id` and a boolean to dismiss or restore a reminder. A stale ID fails. No message is sent. |
 | POST | `/v1/tasks/{id}/steer` | `{prompt, expected_turn_id}`; never silently starts a new turn |
 | POST | `/v1/tasks/{id}/interrupt` | Interrupt the active turn. Observe the interrupted status through events or the Task endpoint. |
 | POST | `/v1/tasks/{id}/resume` | Continue an interrupted Task in its original Session. Other states return 409. |
@@ -159,6 +160,7 @@ See the [Bot API](design/proposals/cala-bot/implementation/README.md#实际接�
 | Method | Route | Purpose |
 | --- | --- | --- |
 | POST | `/v1/bot/send` | Send a message with UUID `id`, `text`, optional `home: true` or explicit `flow`, workspace context and optional `client`. Reusing the same ID and payload returns the existing flow. |
+| GET, PUT | `/v1/bot/agent` | Read or save the Core's Bot `{selection}` containing `agent` and optional `provider_id`, `model` and `reasoning_effort`. An unset selection reads as null. Use `initialize: true` to import a local preference only when unset. |
 | GET | `/v1/workspace/activity?tab=chat` | Read one timeline across jobs. Order by `seq`. Page with `before` or `after`, or load an `anchor` entry by ID. The live page includes `active`, `jobs` and `version`. Use `track` for earlier active job IDs. |
 | GET | `/v1/bot/updates?after=N&stream=S` | Wait up to six seconds for a job change or assistant text. Omit `stream` for job changes only. Each Core owns its own cursors. |
 | GET | `/v1/bot/jobs` | Return unfinished flows with their title, step, counters, parent, project, schedule and latest result ID. |
@@ -200,6 +202,8 @@ queued → running ⇄ waiting_for_approval / needs_input
 ```
 
 `needs_input` now means a live agent question, not an inferred JSON outcome in assistant text. Both waiting states keep the current Task active. `completed` means the agent reported a successful turn, not independent acceptance testing. No output schema or appended system-style instruction is forced on user prompts.
+
+For a successful user-facing text turn, Core uses the executor's Bot selection for one independent [reply review](design/proposals/reply-needed/README.md). The Task remains `completed` and accepts a new `/reply` immediately. While `attention.kind` is `checking`, the Topic stays `working` unless another item needs attention. A clear result removes the review. An undismissed `reply` (with an action title) or `unknown` (including a timeout) moves the Topic to `needs_you` without creating a request. An accepted new turn or agent switch invalidates the previous review ID. Reads never trigger inference.
 
 On Core restart, running tasks automatically open a new turn in their saved agent session. Work claimed before a native session ID existed starts with the saved intent. The logical Session and worktree are retained. Queued ordinary tasks and terminal tasks stay idle. If the agent cannot resume its saved session the task fails visibly.
 

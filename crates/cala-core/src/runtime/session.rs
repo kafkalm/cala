@@ -831,12 +831,15 @@ impl Session {
                 matches!(status, "completed" | "failed" | "interrupted"),
                 "Invalid terminal turn status"
             );
-            self.app.db.tasks().finish_with_frame(
+            let review = self.app.db.tasks().finish_with_frame(
                 &self.task,
                 status,
                 json!({"turn":params["turn"],"summary":self.summary}),
                 Some(&frame),
             )?;
+            if let Some(review) = review {
+                tokio::spawn(review.run(self.app.clone()));
+            }
             if self.rpc.kind == AgentKind::Codex && status == "completed" {
                 self.prediction = self
                     .turn

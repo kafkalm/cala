@@ -178,9 +178,14 @@ impl Drop for AcpWorkspace {
     }
 }
 
-async fn run(app: &Arc<App>, flow: &str) -> Result<String> {
-    let turn = prepare(app, flow)?;
-    let settings = &turn.settings;
+pub(super) struct Inference<'a> {
+    pub kind: AgentKind,
+    pub model: Option<&'a str>,
+    pub env: Vec<(String, String)>,
+    pub service: Option<crate::model_providers::Service>,
+}
+
+pub(super) async fn inference<'a>(app: &App, settings: &'a Value) -> Result<Inference<'a>> {
     let kind = AgentKind::parse(settings["agent"].as_str().context("No agent selected")?)?;
     let provider = settings["provider_id"].as_str();
     if let Some(id) = provider {
@@ -190,9 +195,6 @@ async fn run(app: &Arc<App>, flow: &str) -> Result<String> {
         .filter(|id| !crate::model_providers::native(id))
         .map(|id| crate::model_providers::Service::load(app, id, kind))
         .transpose()?;
-    let dir = app.data.join("bot");
-    std::fs::create_dir_all(&dir)?;
-    let mode = kind.permission_modes()[0];
     let model = settings["model"].as_str().or_else(|| {
         service
             .as_ref()
@@ -214,7 +216,27 @@ async fn run(app: &Arc<App>, flow: &str) -> Result<String> {
             .unwrap_or("default")
             .to_string()
     };
-    let mut env = crate::subscriptions::session_env(app, kind, provider, &account);
+    let env = crate::subscriptions::session_env(app, kind, provider, &account);
+    Ok(Inference {
+        kind,
+        model,
+        env,
+        service,
+    })
+}
+
+async fn run(app: &Arc<App>, flow: &str) -> Result<String> {
+    let turn = prepare(app, flow)?;
+    let settings = &turn.settings;
+    let Inference {
+        kind,
+        model,
+        mut env,
+        service,
+    } = inference(app, settings).await?;
+    let dir = app.data.join("bot");
+    std::fs::create_dir_all(&dir)?;
+    let mode = kind.permission_modes()[0];
     let _cli = crate::agent_cli::bot(app, &mut env, &turn.token, settings)?;
     let frontend = Frontend::new(&settings["client"], &turn.token)?;
     // Codex persists dynamicTools at thread/start. Existing threads created

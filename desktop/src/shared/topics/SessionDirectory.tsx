@@ -1,3 +1,4 @@
+import {boardTaskStatus} from '../spaces/boardModel';
 import {useId,useLayoutEffect,useMemo,useRef,useState} from 'react';
 import {useVirtualizer,defaultRangeExtractor} from '@tanstack/react-virtual';
 import {ChevronRight,Circle,CircleDashed,CheckCircle2,Diamond,List,Search,X} from 'lucide-react';
@@ -104,13 +105,15 @@ function SessionResults({title,topic,tasks,races,close,select}:Pick<Props,'title
       <div style={{height:virtual.getTotalSize(),position:'relative'}}>
         {virtual.getVirtualItems().map(({index,start})=>{
           const {task,name,agent,context,state}=results[index];
-          const Icon=state==='attention'?Diamond:task.status==='completed'?CheckCircle2:task.status==='running'?CircleDashed:Circle;
+          const status=boardTaskStatus(task);
+          const label=task.attention?.kind==='unknown'&&!task.attention.dismissed?uiText('pendingVerification'):statusText(status);
+          const Icon=state==='attention'?Diamond:status==='completed'?CheckCircle2:status==='running'?CircleDashed:Circle;
           return <button key={task.id} id={id+'-'+index} role="option" aria-selected={index===active}
-            data-state={state} data-status={task.status} style={{transform:'translateY('+start+'px)'}}
-            title={[name,context,agent.title,statusText(task.status)].filter(Boolean).join(' · ')}
+            data-state={state} data-status={status} style={{transform:'translateY('+start+'px)'}}
+            title={[name,context,agent.title,label].filter(Boolean).join(' · ')}
             tabIndex={-1} onClick={()=>select(task)}>
             <Icon size={15}/><span><strong>{name}</strong>{context&&<small>{context}</small>}</span>
-            <span>{state==='attention'?statusText(task.status):agent.name}</span>
+            <span>{state==='attention'?label:agent.name}</span>
           </button>;
         })}
       </div>

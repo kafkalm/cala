@@ -656,6 +656,38 @@ final class WorkspaceTests: XCTestCase {
         add(shot)
     }
 
+    func testReplyReview() async throws {
+        continueAfterFailure = false
+        let title = "设计评审 " + UUID().uuidString.prefix(6)
+        _ = try await fixture("/v1/topics/start", body: [
+            "project_id": "inspiration", "title": title, "prompt": "先出设计稿，确认后再开发"
+        ])
+        let app = XCUIApplication()
+        try await openWorkspace(app)
+        let attention = app.buttons["需要你"].firstMatch
+        if attention.exists { attention.tap() }
+        let row = app.buttons.matching(NSPredicate(format: "label CONTAINS %@ AND label CONTAINS %@", title, "确认设计稿")).firstMatch
+        XCTAssertTrue(row.waitForExistence(timeout: 15), app.debugDescription)
+        revealRow(row, in: app)
+        row.tap()
+        let dismiss = app.buttons["无需回复"].firstMatch
+        XCTAssertTrue(dismiss.waitForExistence(timeout: 10), app.debugDescription)
+        let image = XCTAttachment(screenshot: app.screenshot())
+        image.name = "Reply review"
+        image.lifetime = .keepAlways
+        add(image)
+        dismiss.tap()
+        let undo = app.buttons["撤销"].firstMatch
+        XCTAssertTrue(undo.waitForExistence(timeout: 8), app.debugDescription)
+        undo.tap()
+        XCTAssertTrue(dismiss.waitForExistence(timeout: 8))
+        let composer = app.textViews["输入消息…"]
+        composer.tap()
+        composer.typeText("OK")
+        app.buttons["发送"].firstMatch.tap()
+        XCTAssertTrue(dismiss.waitForNonExistence(timeout: 10))
+    }
+
     func testPairAndOpenWorkspace() async throws {
         continueAfterFailure = false
         let projectName = "Cala UI " + String(UUID().uuidString.prefix(6))

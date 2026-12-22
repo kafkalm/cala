@@ -98,6 +98,15 @@ fn project(board: &Value, filter: Option<&str>) -> Value {
                 }
                 items.push(item);
             }
+        } else if matches!(t["attention"]["kind"].as_str(), Some("reply" | "unknown"))
+            && t["attention"]["dismissed"] != true
+        {
+            let mut item = base;
+            item["kind"] = t["attention"]["kind"].clone();
+            item["action"] = "user".into();
+            item["turn"] = t["attention"]["turn"].clone();
+            item["reason"] = t["attention"]["title"].clone();
+            items.push(item);
         } else if matches!(
             t["status"].as_str(),
             Some("failed" | "interrupted" | "waiting_for_approval" | "needs_input")

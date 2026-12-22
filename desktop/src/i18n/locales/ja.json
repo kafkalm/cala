@@ -159,6 +159,8 @@
   "judgeCommander": "指揮役",
   "pendingApproval": "承認",
   "pendingInput": "入力",
+  "pendingVerification": "要確認",
+  "noReplyNeeded": "返信不要",
   "pendingIssue": "要確認",
   "pendingEmpty": "保留中の項目はありません",
   "boardWorking": "作業中",

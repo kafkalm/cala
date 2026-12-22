@@ -178,6 +178,24 @@ for line in sys.stdin:
         turn = f'turn-{turn_counter}'
         respond(req, {'turn': {'id':turn, 'status':'inProgress', 'items':[]}})
         event('turn/started', {'threadId':thread, 'turn':{'id':turn,'status':'inProgress','items':[]}})
+        if guide.startswith('Classify a finished Cala task turn'):
+            assert standalone and not servers and not os.getenv('CALA_ROLE')
+            dialog = json.loads(prompt)
+            if trace := os.getenv('CALA_TEST_REVIEW_LOG'):
+                with open(trace, 'a') as log:
+                    print(json.dumps([model, params.get('effort'), dialog]), file=log)
+            if dialog['final'] == '按仓库的前端设计 SOP，等你确认设计稿后再实现。':
+                if dialog['goal'] == 'slow-review':
+                    time.sleep(2)
+                complete(turn, text=json.dumps(dict(state='reply', title='确认设计稿', quote='等你确认设计稿')))
+            elif dialog['goal'] == 'invalid-review':
+                complete(turn, text='invalid')
+            else:
+                complete(turn, text='{"state":"clear"}')
+            continue
+        if prompt in ('先出设计稿，确认后再开发', 'slow-review'):
+            complete(turn, text='按仓库的前端设计 SOP，等你确认设计稿后再实现。')
+            continue
         if prompt == '切换网络，看看任务怎么发送':
             html = Path(__file__).with_name('visualize.html').read_text()
             complete(turn, text='手机优先直连 **Mac mini**，连不上时尝试中转。\n\n```visualize 任务路径\n'+html+'```\n\n两条线路都不可用时，草稿留在手机上。')

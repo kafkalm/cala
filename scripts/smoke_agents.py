@@ -324,6 +324,13 @@ with tempfile.TemporaryDirectory(prefix='cala-test-') as tmp:
         git('-C',str(retained),'add','src/artifact.txt')
         subprocess.run(['git','-C',str(retained),'-c','user.name=Cala','-c','user.email=test@example.invalid','commit','-qm','fixture artifact'],env=env,check=True)
         tip=git('-C',str(retained),'rev-parse','HEAD')
+        # Collection requires a done Topic. A completed Task may still be
+        # checking for a reply, and a restart would leave it for verification.
+        for _ in range(100):
+            lane = next(t['status'] for t in request('/v1/snapshot')['topics'] if t['id']==idle['topic']['id'])
+            if lane != 'working': break
+            time.sleep(.03)
+        assert lane == 'done', request('/v1/tasks/'+saved['id'])
         stop()
         with sqlite3.connect(Path(tmp)/'data'/'cala.sqlite') as fixture_db:
             fixture_db.execute("UPDATE topics SET worktree_activity_at=946684800000 WHERE id=?",(idle['topic']['id'],))

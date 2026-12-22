@@ -2,7 +2,7 @@ import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
 import { workspaceApi as api, workspaceError } from '../../api/workspace';
 import { canManageDevices, dockIcon, supportsTerminal } from '../../api/host';
-import { scopedKey } from '../../api/offline';
+import { saveAgent } from './model';
 import { newId } from '../../ui/newId';
 import { languageOptions } from '../../ui/LanguageMap';
 import type { Appearance } from '../../useAppearance';
@@ -241,9 +241,7 @@ export function useBotClient(workspace: Workspace, extraSettings?:Record<string,
     }
     if (effect.action === 'bot_agent') {
       const { action, ...next } = effect;
-      localStorage.setItem(scopedKey('bot.agent'), JSON.stringify(next));
-      window.dispatchEvent(new Event('cala:bot-settings'));
-      return { status: 'applied', actual: JSON.parse(localStorage.getItem(scopedKey('bot.agent'))!) };
+      return { status: 'applied', actual: await saveAgent(next, hostId) };
     }
     const { key, value } = effect;
     if (key === 'microphone' && typeof value === 'string') {

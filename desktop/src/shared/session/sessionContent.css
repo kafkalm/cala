@@ -570,3 +570,37 @@ button.session-context-meter:hover,button.session-context-meter[data-popup-open]
   display:flex;align-items:center;gap:8px;min-height:44px;color:var(--text-secondary);font-size:var(--type-control);
 }
 .session-visual button {color:var(--action-focus);min-height:44px;flex:none}
+
+.session-reply-review {
+  display:flex;
+  align-items:center;
+  gap:8px;
+  margin:8px 0;
+  padding:4px 6px 4px 12px;
+  border-radius:10px;
+  color:var(--status-amber);
+  background:color-mix(in oklab,currentColor 8%,transparent);
+  font-size:var(--type-body);
+}
+.session-reply-review[data-dismissed] {color:var(--text-secondary)}
+.session-reply-review>svg {flex:none}
+.session-reply-review>span {flex:1;min-width:0;overflow-wrap:anywhere;color:var(--text-main)}
+.session-reply-review button {
+  display:inline-flex;
+  align-items:center;
+  justify-content:center;
+  gap:5px;
+  padding:6px 9px;
+  min-height:30px;
+  max-width:48%;
+  border-radius:7px;
+  color:var(--text-secondary);
+  font-size:var(--type-control);
+  font-weight:500;
+  overflow-wrap:anywhere;
+}
+.session-reply-review button:enabled:is(:hover,:active) {color:var(--text-main);background:var(--selected)}
+.session-reply-review button[aria-busy=true] {cursor:progress}
+@media (pointer:coarse) {
+  .session-reply-review button {min-height:44px;min-width:44px}
+}

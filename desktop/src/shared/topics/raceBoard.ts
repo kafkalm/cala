@@ -1,3 +1,4 @@
+import {boardTaskStatus} from '../spaces/boardModel';
 import {workspaceRef} from '../../api/workspaceSnapshot';
 import {uiText} from '../../i18n/catalog.cjs';
 import {entryLabel,taskHeading,latestAdoption,type Race} from './raceDraft';
@@ -86,13 +87,15 @@ export function sessionTree(tasks:ExecutionTask[],rounds:BoardRace[]){
 
 export function sessionState(task:ExecutionTask){
   if(task.race_state==='inactive')return 'done';
-  if(['needs_input','waiting_for_approval','failed','interrupted'].includes(task.status))return 'attention';
+  const status=boardTaskStatus(task);
+  if(['needs_input','waiting_for_approval','failed','interrupted'].includes(status))return 'attention';
+  if(status==='running')return 'working';
   return active(task)?'working':'done';
 }
 
 export function sessionRank(task:ExecutionTask){
   const state=sessionState(task);
-  if(state==='attention')return task.status==='waiting_for_approval'||task.status==='needs_input'?0:1;
+  if(state==='attention')return task.status==='waiting_for_approval'||boardTaskStatus(task)==='needs_input'?0:1;
   return state==='working'?(task.status==='running'?2:3):4;
 }
 
