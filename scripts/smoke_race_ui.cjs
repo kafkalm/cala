@@ -274,7 +274,7 @@ async function check() {
   await phone.locator('.session-page .race-choose').filter({hasText:'采用 B'}).tap();
   const decided=round.locator('.race-round[data-decided]');
   await decided.locator('.race-result').filter({hasText:'B'}).waitFor();
-  await phone.locator('.race-chosen[role=status]').filter({hasText:'已采用 B'}).waitFor();
+  await phone.locator('.session-page .race-session-action').waitFor({state:'detached'});
   await shot(phone,'adopted');
   await phone.locator('.session-page .session-back').first().tap();
   await phone.emulateMedia({reducedMotion:'no-preference'});

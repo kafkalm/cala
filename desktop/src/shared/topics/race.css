@@ -223,17 +223,12 @@
 @keyframes race-detail-out {to{opacity:0;translate:0 -4px}}
 .execution-task-head {display:flex;align-items:center;gap:6px}
 .execution-task-head .execution-task-link {min-width:0;flex:1}
-.race-choose,.race-stop,.race-end,.race-alert,.race-warning button,.race-chosen {
+.race-choose,.race-stop,.race-end,.race-alert,.race-warning button {
  display:inline-flex;align-items:center;justify-content:center;gap:5px;border-radius:8px;
  font-size:var(--type-control);font-weight:500;min-height:30px;padding:5px 10px;white-space:nowrap;
  color:var(--text-secondary);background:transparent;
 }
 .race-choose,.race-warning .race-choose {color:var(--action-fill);background:color-mix(in srgb,var(--action-fill) 10%,transparent)}
-.race-chosen {
- color:var(--status-green);background:color-mix(in srgb,currentColor 9%,transparent);
- box-shadow:inset 0 0 0 1px color-mix(in srgb,currentColor 16%,transparent);
- border-radius:999px;min-height:28px;gap:6px;font-weight:600;
-}
 button.race-alert {
   --intent:var(--status-amber);
   margin:4px 0;display:flex;width:100%;min-height:var(--row-height);
