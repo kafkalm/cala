@@ -78,6 +78,21 @@ pub fn show(command: &str, data: &Value, machine: bool, host: Option<&str>, path
                 println!("Next page: cala{target} task read {id} --after {cursor}");
             }
         }
+        "project sessions" => {
+            let sessions = data.as_array().unwrap();
+            if sessions.is_empty() {
+                println!("No native sessions for this project");
+            }
+            for item in sessions {
+                println!(
+                    "{}  {}  {}\n  {}",
+                    text(item, "agent"),
+                    text(item, "title"),
+                    text(item, "native_session_id"),
+                    text(item, "cwd")
+                );
+            }
+        }
         "project list" | "topic list" | "task list" => {
             let items = data.as_array().unwrap();
             if items.is_empty() {

@@ -379,7 +379,7 @@ fn allowed(method: &Method, path: &str, bot: bool) -> bool {
     let work = match *method {
         Method::GET => matches!(
             p.as_slice(),
-            ["snapshot" | "spaces" | "events" | "orchestrations"]
+            ["snapshot" | "spaces" | "events" | "orchestrations" | "project-sessions"]
                 | ["spaces", _, "snapshot"]
                 | ["operations" | "orchestrations" | "races" | "tasks", _]
                 | [

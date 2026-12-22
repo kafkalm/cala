@@ -23,6 +23,7 @@ const GROUPS:&[(&str,&[Rule])] = &[
         ("POST","/v1/bot/jobs/{id}/forward","Relay this user message to a running job once"),
         ("POST","/v1/bot/jobs/{id}/stop","Stop a named Bot job only when the user requests it"),
         ("GET","/v1/snapshot","Local projects, topics, tasks and requests"),
+        ("GET","/v1/project-sessions","?project_id=... to find native session IDs and working directories"),
         ("GET","/v1/spaces","Space IDs, names and connections"),
         ("POST","/v1/spaces","name, icon?"),
         ("PATCH","/v1/spaces/{space}","name?, icon?, feishu_account?, connections?"),

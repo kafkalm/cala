@@ -92,10 +92,20 @@ impl Agent {
                 params["config"] = json!({"model_reasoning_effort":effort});
             }
         }
+        let project = self
+            .project
+            .take()
+            .filter(|_| self.kind.protocol() == Protocol::Codex);
         let method = if let Some(id) = provider {
             params["threadId"] = json!(id);
             "thread/resume"
         } else {
+            // Project metadata is optional on older app-servers. Keep cwd on the task checkout.
+            if let Some(project) = &project {
+                if let Ok(id) = self.codex_project_id(project).await {
+                    params["projectId"] = id.into();
+                }
+            }
             "thread/start"
         };
         let result = self.request(method, params).await?;
@@ -131,6 +141,10 @@ impl Agent {
                 result.get("approvalPolicy").is_none_or(|v| v == policy),
                 "Codex changed approval policy"
             );
+            if let Some(project) = &project {
+                self.label_codex_task(project, &result["thread"], provider.is_some())
+                    .await;
+            }
         }
         Ok(result)
     }

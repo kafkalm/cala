@@ -314,6 +314,7 @@ pub fn router(app: Arc<App>) -> Router {
             get(project_orchestrator).put(set_project_orchestrator),
         )
         .route("/v1/projects", post(project))
+        .route("/v1/project-sessions", get(workspace::project_sessions))
         .route(
             "/v1/topics/{id}/archive",
             post(workspace::set_archived).delete(workspace::set_archived),

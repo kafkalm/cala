@@ -7,6 +7,15 @@ pub(crate) mod repository;
 mod request;
 mod session;
 use anyhow::{bail, Result};
+
+pub(crate) fn session_title(topic: &str, task: &str) -> String {
+    if topic == task {
+        topic.to_owned()
+    } else {
+        format!("{topic} · {task}")
+    }
+}
+
 fn validate_start(status: &str, resume: bool, has_session: bool) -> Result<()> {
     if matches!(status, "running" | "waiting_for_approval" | "needs_input") {
         bail!("Task is already running");

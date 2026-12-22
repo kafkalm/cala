@@ -323,7 +323,12 @@ async fn prepare(project: &Path, tree: &Path, fetch: bool) -> Result<(String, Op
         Path::new(origin).canonicalize()? == Path::new(common).canonicalize()?,
         "Worktree belongs to another repository"
     );
-    let cwd = tree.join(prefix);
+    // ACP clients can filter history by the exact cwd string. Git's --show-prefix
+    // ends with a slash, and joining even an empty prefix adds one at the root.
+    let mut cwd = tree.to_path_buf();
+    if !prefix.is_empty() {
+        cwd.push(prefix.trim_end_matches('/'));
+    }
     ensure!(
         cwd.is_dir(),
         "Project directory does not exist in the checked-out commit"
@@ -483,6 +488,7 @@ mod tests {
                 .prepare(project.to_str().unwrap(), &tree, false)
                 .await?;
             assert!(Path::new(&cwd).is_dir());
+            assert!(!cwd.ends_with(std::path::MAIN_SEPARATOR));
             assert!(!repo.join("app/.git").exists());
             if name == "unborn" {
                 assert_eq!(fs::read_to_string(Path::new(&cwd).join("source"))?, "base");

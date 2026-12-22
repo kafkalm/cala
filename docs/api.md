@@ -20,6 +20,7 @@ Host-only management routes return 403 for a valid paired device and 401 for mis
 | GET | `/v1/spaces/{id}/archive` | Archived titles on this executor, 50 per page. Filter by `project_id` or `q` and continue with the last row’s `before_ms` and `before_id` when `more` is true. |
 | POST | `/v1/projects` | `{name, icon?, workdir?, clone_url?, space_id?, default_agent?, default_model?, default_provider_id?}`. With `clone_url`, Core runs Git clone before registering the project. HTTP(S), SSH and `git@host:path` addresses use the host’s Git credentials. Omit `workdir` for a managed checkout or supply an absolute, unused destination under an existing directory. Without `clone_url`, an explicit `workdir` selects an existing folder. |
 | PATCH | `/v1/projects/{id}` | Update `icon`, `default_agent`, `default_model`, `default_provider_id`. All appear in Project snapshots. |
+| GET | `/v1/project-sessions` | Supply `project_id` or the exact original `workdir`. Returns an array of `{project_id, task_id, title, agent, native_session_id, cwd}` ordered by latest session open. Includes archived Tasks and prior Agents after handoff. |
 | POST | `/v1/topics` | `{project_id, title, prompt?, orchestrate?}`. Save a draft. |
 | POST / DELETE | `/v1/topics/{id}/archive` | Archive / restore. Returns `{id,status,archived_at}`. Repeating archive preserves its timestamp. |
 | POST | `/v1/topics/start` | Default create-and-start operation. Same fields as topic creation plus optional agent/model/permission_mode/commander_permission_mode. Returns `{topic, task}`. |

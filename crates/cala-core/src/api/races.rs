@@ -463,7 +463,7 @@ fn decide(app: &Arc<App>, id: &str, body: Decision, owner: Option<String>) -> Re
     let work = if let Some(sessions) = &sessions {
         ensure!(!*app.shutdown.borrow(), "Host is shutting down");
         ensure!(
-            !sessions.get(&winner).is_some_and(|tx| tx.capacity() == 0),
+            sessions.get(&winner).is_none_or(|tx| tx.capacity() != 0),
             "Session command queue is full"
         );
         let prompt = body.continue_prompt.as_deref().unwrap_or(

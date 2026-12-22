@@ -107,13 +107,17 @@ pub async fn run(
     mut shutdown: watch::Receiver<bool>,
     mut recovery: Value,
 ) {
+    let mut active = None;
     let result: Result<()> = tokio::select! {
         result = async {
             let mut work = work;
             let mut initial = None;
             let mut exhausted=HashMap::new();
             loop {
-                match serve(app.clone(), task.clone(), work, &mut rx, initial.take(), recovery.take(), &mut exhausted).await? {
+                let next = serve(app.clone(), task.clone(), work, &mut rx,
+                    (initial.take(), recovery.take()), &mut exhausted, &mut active).await?;
+                active = None;
+                match next {
                     Some(mut next) => {
                         initial = Some(Action::Start(std::mem::take(&mut next.1)));
                         work = next;
@@ -137,6 +141,9 @@ pub async fn run(
         } => result,
         _ = shutdown.wait_for(|value| *value) => Err(anyhow!("Host shutting down")),
     };
+    if let Some(mut session) = active {
+        let _ = session.close().await;
+    }
     // Idle retirement already detached this runtime. Another reply may
     // already own the same task ID.
     let Err(error) = result else { return };
@@ -170,9 +177,9 @@ async fn serve(
     task: String,
     (cwd, _, sandbox, provider): (String, String, String, Option<String>),
     rx: &mut mpsc::Receiver<Control>,
-    initial: Option<Action>,
-    mut data: Value,
+    (initial, mut data): (Option<Action>, Value),
     exhausted: &mut HashMap<String, Option<i64>>,
+    active: &mut Option<Session>,
 ) -> Result<Option<crate::task::handoff::Work>> {
     let task_data = app.db.tasks().get_task(&task)?;
     let kind = AgentKind::parse(&task_data.session.agent)?;
@@ -276,11 +283,26 @@ async fn serve(
         }
     }
     let guide = crate::agent_cli::instructions(&env).context("Missing Cala session skill")?;
+    let project = if matches!(kind, AgentKind::Codex | AgentKind::Claude) {
+        let (name, topic): (String, String) = app.db.0.lock().unwrap().query_row(
+            "SELECT p.name, t.title FROM topics t JOIN projects p ON p.id=t.project_id WHERE t.id=?",
+            [&task_data.topic_id],
+            |row| Ok((row.get(0)?, row.get(1)?)),
+        )?;
+        Some(crate::agents::TaskProject {
+            root: project_dir.clone(),
+            name,
+            title: crate::task::session_title(&topic, &task_data.title),
+        })
+    } else {
+        None
+    };
     let mut rpc = Agent::spawn(
         kind,
         &task_data.permission_mode,
         &cwd,
         crate::agents::SessionOptions {
+            project,
             saved: provider.as_deref(),
             model,
             reasoning_effort: task_data.session.reasoning_effort.as_deref(),
@@ -336,7 +358,7 @@ async fn serve(
         }
     }
     app.db.tasks().event(&task, "session.ready", ready)?;
-    let mut session = Session {
+    let session = active.insert(Session {
         prediction: None,
         app,
         task,
@@ -352,7 +374,7 @@ async fn serve(
         selected_model,
         reset_at: None,
         quota_limited: false,
-    };
+    });
     let native_source = task_data
         .session
         .provider_id
@@ -423,7 +445,7 @@ async fn serve(
                 let is_start=matches!(control.action,Action::Start(_));
                 let result=match control.action {
                     Action::Switch(change)=>{
-                        session.rpc.terminate().await?;
+                        session.close().await?;
                         return session.app.db.tasks().apply_switch(&session.task,&change).map(Some);
                     }
                     Action::Start(prompt)=>{
@@ -431,7 +453,7 @@ async fn serve(
                         let retired=match &checkout {Some(c)=>c.retired().await?,None=>false};
                         if retired || crate::task::config::Config::current(&current)!=opened || current.session.native_session_id.as_deref()!=Some(&session.thread)
                             || current.session.provider_id.as_deref().filter(|id| !crate::model_providers::native(id)).map(|id|crate::model_providers::Service::load(&session.app,id,kind)).transpose()? != service {
-                            session.rpc.terminate().await?;
+                            session.close().await?;
                             return Ok(Some((project_dir.clone(),prompt,current.permission_mode,current.session.native_session_id)));
                         }
                         session.start(prompt).await
@@ -471,6 +493,17 @@ async fn serve(
     }
 }
 impl Session {
+    async fn close(&mut self) -> Result<()> {
+        // Claude emits its result before flushing the transcript. EOF lets an idle
+        // process persist the last turn before shutdown or a configuration change.
+        if self.rpc.kind == AgentKind::Claude && self.turn.is_none() {
+            self.rpc.retire().await;
+            Ok(())
+        } else {
+            self.rpc.terminate().await
+        }
+    }
+
     async fn compact(&mut self) -> Result<()> {
         anyhow::ensure!(
             self.turn.is_none() && self.pending.is_empty(),

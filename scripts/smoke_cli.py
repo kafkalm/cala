@@ -13,8 +13,8 @@ BIN = ROOT / 'target/debug'
 AGENTS = ('codex','claude','opencode','agy','pi','dsh')
 
 
-def run(*args, stdin='', fail=False, environ=None):
-    p = subprocess.run([BIN/'cala', *args], env=environ or env, cwd=work,
+def run(*args, stdin='', fail=False, environ=None, cwd=None):
+    p = subprocess.run([BIN/'cala', *args], env=environ or env, cwd=cwd or work,
                        input=stdin, capture_output=True, text=True, timeout=12)
     assert (p.returncode != 0) == fail, (args, p.returncode, p.stdout, p.stderr)
     assert 'panicked' not in p.stderr
@@ -153,8 +153,10 @@ with tempfile.TemporaryDirectory(prefix='cala-cli-') as tmp:
 
         old=trace()
         before_restart={item['task_id']:item for item in old}
+        claude_session=cli('task','get',tasks['claude'])['session']['native_session_id']
         core.terminate()
         core.wait(timeout=8)
+        assert (work/(claude_session+'.flushed')).is_file(), 'Claude lost the final turn on shutdown'
         for item in old:
             expired=dict(env,CALA_CLI_DIR=item['directory'],CALA_ROLE='task',CALA_TASK_ID=item['task_id'])
             assert 'error' in cli('task','read',environ=expired,fail=True)
@@ -166,6 +168,18 @@ with tempfile.TemporaryDirectory(prefix='cala-cli-') as tmp:
             assert ctx['session_id']==before_restart[ident]['session_id']==result['session']['id']
             assert ctx['directory']!=before_restart[ident]['directory']
         print('PASS: expired handles rejected and CLI reinjected after Core restart')
+        root=next(p['workdir'] for p in cli('project','list') if p['id']=='inspiration')
+        sessions=cli('project','sessions',cwd=root)
+        assert sessions==cli('project','sessions','inspiration')
+        assert len(sessions)==len(AGENTS)*2 and not cli('project','sessions',project)
+        assert len({item['native_session_id'] for item in sessions})==len(sessions)
+        listing=run('project','sessions',cwd=root)
+        for agent,ident in tasks.items():
+            item=next(s for s in sessions if s['task_id']==ident)
+            assert item['agent']==item['title']==agent
+            assert item['native_session_id'] in listing and item['cwd'] in listing
+            assert Path(item['cwd']).is_dir()
+        print('PASS: project lookup by folder or ID lists each native session once')
     finally:
         if core.poll() is None:
             core.terminate()

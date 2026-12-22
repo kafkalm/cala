@@ -185,6 +185,7 @@ pub(super) fn supported(method: &Method, path: &str) -> bool {
                 | ["connectors", "feishu" | "slack", "setup"]
                 | ["git"
                     | "snapshot"
+                    | "project-sessions"
                     | "orchestrations"
                     | "events"
                     | "providers"

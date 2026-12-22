@@ -193,6 +193,15 @@ pub fn prepare(name: &str, args: &ArgMatches, ctx: &Value) -> Result<Request> {
                 path = format!("/v1/spaces/{space}/snapshot")
             }
         }
+        "project sessions" => {
+            if let Some(project) = get("PROJECT").or_else(|| ctx["project_id"].as_str()) {
+                param("project_id", Some(project));
+            } else {
+                ensure!(!args.contains_id("host"), "Specify the remote project ID");
+                let cwd = env::current_dir()?.canonicalize()?;
+                param("workdir", Some(&cwd.to_string_lossy()));
+            }
+        }
         "project create" => {
             let name = required("NAME");
             body = Some(if name == "-" || name.trim_start().starts_with('{') {

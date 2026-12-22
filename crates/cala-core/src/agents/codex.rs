@@ -1,6 +1,87 @@
+use super::{Agent, TaskProject};
 use anyhow::{Context, Result};
 use serde_json::json;
 use serde_json::Value;
+use sha2::{Digest, Sha256};
+use std::path::Path;
+
+fn contains_root(project: &Value, root: &Path) -> bool {
+    project["roots"].as_array().is_some_and(|roots| {
+        roots.iter().filter_map(|r| r["path"].as_str()).any(|path| {
+            // Cala resolves symlinks on import. Codex can retain the path the user opened.
+            Path::new(path) == root || std::fs::canonicalize(path).is_ok_and(|p| p == root)
+        })
+    })
+}
+
+impl Agent {
+    pub(super) async fn codex_project_id(&mut self, project: &TaskProject) -> Result<String> {
+        let root = Path::new(&project.root);
+        let mut cursor = None::<String>;
+        loop {
+            let page = self
+                .request("project/list", json!({"cursor":cursor}))
+                .await?;
+            let projects = page["data"].as_array().context("Missing Codex projects")?;
+            if let Some(found) = projects.iter().find(|p| contains_root(p, root)) {
+                return Ok(found["id"]
+                    .as_str()
+                    .context("Missing Codex project ID")?
+                    .into());
+            }
+            cursor = page["nextCursor"].as_str().map(str::to_owned);
+            if cursor.is_none() {
+                break;
+            }
+        }
+        // Concurrent tasks can both see an empty list. Let Codex deduplicate creation.
+        let key = format!("cala:{:x}", Sha256::digest(project.root.as_bytes()));
+        let created = self
+            .request(
+                "project/create",
+                json!({
+                    "name":project.name, "roots":[{"path":project.root}], "idempotencyKey":key
+                }),
+            )
+            .await?;
+        Ok(created["project"]["id"]
+            .as_str()
+            .context("Missing Codex project ID")?
+            .into())
+    }
+
+    pub(super) async fn label_codex_task(
+        &mut self,
+        project: &TaskProject,
+        thread: &Value,
+        resume: bool,
+    ) {
+        // A resumed thread may predate project support. Respect moves and renames in Codex.
+        if resume && thread.get("projectId").is_some_and(Value::is_null) {
+            if let Ok(id) = self.codex_project_id(project).await {
+                let _ = self
+                    .request(
+                        "thread/metadata/update",
+                        json!({
+                            "threadId":self.thread, "projectId":id
+                        }),
+                    )
+                    .await;
+            }
+        }
+        if thread["name"].is_null() {
+            let _ = self
+                .request(
+                    "thread/name/set",
+                    json!({
+                        "threadId":self.thread, "name":project.title
+                    }),
+                )
+                .await;
+        }
+    }
+}
+
 pub(super) fn history_item(method: &str, p: &Value) -> Option<(&'static str, String)> {
     if method == "item/agentMessage/delta" {
         return Some(("assistant_delta", p["delta"].as_str()?.into()));

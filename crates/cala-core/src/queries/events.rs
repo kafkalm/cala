@@ -49,6 +49,36 @@ pub(crate) struct Page {
 }
 
 impl Db {
+    // session.ready records the actual cwd, including any repository subdirectory.
+    // Collapse restarts of one thread but keep both sides of an Agent handoff.
+    pub(crate) fn project_sessions(
+        &self,
+        project: Option<&str>,
+        root: Option<&str>,
+    ) -> Result<serde_json::Value> {
+        self.read_report(|c| {
+            let mut stmt = c.prepare_cached(
+                "SELECT p.id, t.id, o.title, t.title, e.payload->>'$.agent' AS agent,
+                        e.payload->>'$.thread_id' AS native_id, e.payload->>'$.cwd', MAX(e.id)
+                 FROM projects p JOIN topics o ON o.project_id=p.id JOIN tasks t ON t.topic_id=o.id
+                 JOIN events e ON e.task_id=t.id AND e.kind='session.ready'
+                 WHERE (p.id=?1 OR p.workdir=?2) AND native_id IS NOT NULL
+                 GROUP BY t.id, agent, native_id ORDER BY MAX(e.id) DESC",
+            )?;
+            let rows = stmt.query_map([project, root], |r| {
+                let text = |i| r.get_ref(i)?.as_str().map_err(rusqlite::Error::from);
+                Ok(serde_json::json!({
+                    "project_id":text(0)?, "task_id":text(1)?,
+                    "title":crate::task::session_title(text(2)?, text(3)?),
+                    "agent":text(4)?, "native_session_id":text(5)?, "cwd":text(6)?
+                }))
+            })?;
+            Ok(serde_json::Value::Array(
+                rows.collect::<rusqlite::Result<_>>()?,
+            ))
+        })
+    }
+
     pub(crate) fn event_page(&self, cursor: Cursor) -> Result<Page> {
         self.read_session(|c, _| Self::event_page_on(c, cursor))
     }

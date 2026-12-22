@@ -273,6 +273,7 @@ async fn run(app: &Arc<App>, flow: &str) -> Result<String> {
         mode,
         cwd.to_str().context("Invalid Bot directory")?,
         crate::agents::SessionOptions {
+            project: None,
             saved: turn.thread.as_deref(),
             model,
             reasoning_effort: settings["reasoning_effort"].as_str(),

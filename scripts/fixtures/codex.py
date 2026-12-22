@@ -106,6 +106,30 @@ for line in sys.stdin:
         respond(req, {'sourceTurnId':params['expectedTurnId'], 'text':'帮我检查这次提交的改动'})
     elif method == 'initialized':
         pass
+    elif method == 'project/list':
+        assert os.getenv('CALA_TASK_ID')
+        if not os.getenv('CALA_TEST_CODEX_ROOT'):
+            send({'id':req['id'],'error':{'code':-32601,'message':'Unsupported method'}})
+        elif thread:
+            # A legacy thread on resume, with no matching project yet.
+            respond(req, {'data':[]})
+        elif not params.get('cursor'):
+            respond(req, {'data':[{'id':'other','name':'Cala Test','roots':[{'path':str(Path.cwd())}]}], 'nextCursor':'more'})
+        else:
+            assert params['cursor']=='more'
+            respond(req, {'data':[{'id':'original','name':'Renamed','roots':[{'path':os.environ['CALA_TEST_CODEX_ROOT']}]}]})
+    elif method == 'project/create':
+        root = str(Path(os.environ['CALA_TEST_CODEX_ROOT']).resolve())
+        assert params['name']=='Cala Test' and params['roots']==[{'path':root}] and params['idempotencyKey']
+        respond(req, {'project':{'id':'original', 'roots':params['roots']}})
+    elif method == 'thread/name/set':
+        assert os.getenv('CALA_TASK_ID') and params['threadId']==thread and params['name']
+        respond(req,{})
+        event('fixture/name',params)
+    elif method == 'thread/metadata/update':
+        assert params=={'threadId':thread,'projectId':'original'}
+        respond(req,{})
+        event('fixture/assigned',params)
     elif method=='thread/unsubscribe':
         assert params['threadId']==thread and not turn
         for key in shell:
@@ -131,6 +155,10 @@ for line in sys.stdin:
         check_skill(guide)
         server=servers.get('cala')
         standalone = not server and params.get('ephemeral') and params['sandbox']=='read-only'
+        if server and method == 'thread/start' and os.getenv('CALA_TEST_CODEX_ROOT'):
+            assert params['projectId']=='original' and not params.get('ephemeral')
+        else:
+            assert 'projectId' not in params
         model = params.get('model')
         thread = params.get('threadId', str(uuid.uuid4()))
         if os.getenv('CALA_ROLE') == 'bot':
@@ -149,7 +177,8 @@ for line in sys.stdin:
                     assert not dynamic and servers['cala_ui']['default_tools_approval_mode'] == 'approve'
         else:
             assert 'dynamicTools' not in params and 'cala_ui' not in servers
-        respond(req, {'thread': {'id': thread, 'turns':[]}, 'model':model, 'reasoningEffort':'xhigh', 'approvalPolicy':params['approvalPolicy'],
+        props = {'projectId':None, 'name':'Edited in Codex'} if method=='thread/resume' else {}
+        respond(req, {'thread': {'id': thread, 'turns':[], **props}, 'model':model, 'reasoningEffort':'xhigh', 'approvalPolicy':params['approvalPolicy'],
                       'approvalsReviewer':params['approvalsReviewer'], 'sandbox':{'type':{'read-only':'readOnly','workspace-write':'workspaceWrite','danger-full-access':'dangerFullAccess'}[params['sandbox']]}})
         event('fixture/runtime', {'pid':os.getpid(), 'resumed':method=='thread/resume'})
     elif method == 'thread/compact/start':

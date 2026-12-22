@@ -96,6 +96,9 @@ pub(super) const ADAPTER: Adapter = Adapter {
             "--{}={thread}",
             if resume { "resume" } else { "session-id" }
         ));
+        if let Some(project) = ctx.project.filter(|_| !resume) {
+            args.push(format!("--name={} · {}", project.name, project.title));
+        }
         if let Some(effort) = reasoning_effort {
             args.extend(["--effort".into(), effort.into()]);
         }

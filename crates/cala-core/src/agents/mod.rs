@@ -114,8 +114,16 @@ pub(crate) enum Tools {
     Dynamic(Vec<Value>),
 }
 
+/// The original project is stable even when the task runs in a separate checkout.
+pub(crate) struct TaskProject {
+    pub root: String,
+    pub name: String,
+    pub title: String,
+}
+
 #[derive(Default)]
 pub(crate) struct SessionOptions<'a> {
+    pub project: Option<TaskProject>,
     pub saved: Option<&'a str>,
     pub model: Option<&'a str>,
     pub reasoning_effort: Option<&'a str>,
@@ -128,6 +136,7 @@ pub(crate) struct SessionOptions<'a> {
 
 pub struct Agent {
     pub kind: AgentKind,
+    project: Option<TaskProject>,
     rpc: Rpc,
     launch: Option<idle::Launch>,
     initialized: bool,
@@ -162,6 +171,7 @@ impl Agent {
         options: SessionOptions<'_>,
     ) -> Result<Self> {
         let SessionOptions {
+            project,
             saved,
             model,
             reasoning_effort,
@@ -199,6 +209,7 @@ impl Agent {
         }
         let mut args = (kind.adapter().launch)(adapters::Launch {
             mode: permission_mode,
+            project: project.as_ref(),
             thread: &thread,
             resume: saved.is_some(),
             model,
@@ -289,6 +300,7 @@ impl Agent {
         let rpc = Rpc::spawn(&binary, workdir, &args, &env, kind)?;
         Ok(Self {
             kind,
+            project,
             rpc,
             launch,
             initialized: false,

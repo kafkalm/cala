@@ -22,6 +22,7 @@ flowchart LR
 | 逐层查看用法 | `cala --help` → `cala task --help` → `cala task dispatch --help` |
 | 回看会话 | `cala task read --limit 20`，下一页用 `--after CURSOR` |
 | 定位项目与进度 | `cala project list` → `cala topic list PROJECT` → `cala task list TOPIC` |
+| 查原生 Agent 会话 ID 和工作目录 | 在原项目目录运行 `cala project sessions`，或从任意目录运行 `cala project sessions PROJECT`。[各客户端的打开方式](agents.md#find-a-task-in-its-native-client) |
 | 保存草稿 | `cala topic create PROJECT '登录页'` |
 | 创建并立即执行 | `cala topic start PROJECT '登录页' --prompt '核对登录流程'` |
 | 查待办和历史决定 | `cala bot attention`、`cala bot activity --tab decisions` |

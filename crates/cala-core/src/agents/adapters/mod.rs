@@ -33,6 +33,7 @@ register_agents! {
 
 pub(crate) struct Launch<'a> {
     pub mode: &'a str,
+    pub project: Option<&'a super::TaskProject>,
     pub thread: &'a str,
     pub resume: bool,
     pub model: Option<&'a str>,

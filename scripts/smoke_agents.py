@@ -114,6 +114,7 @@ with tempfile.TemporaryDirectory(prefix='cala-test-') as tmp:
         assert value['permission_mode']==defaults['permission_mode']
         request('/v1/tasks/'+value['id']+'/run',{})
         return value['id']
+    env['CALA_TEST_CODEX_ROOT']=str(work/'repo'/'src')
     try:
         start()
         # Two different models, then two different providers, sharing one checkout per run.
@@ -165,6 +166,11 @@ with tempfile.TemporaryDirectory(prefix='cala-test-') as tmp:
         info=request('/v1/tasks/'+first['id']+'/files')['root']
         assert info['name']=='repo' and Path(info['path'])==shared/'src'
         assert Path(info['project_path'])==sub.resolve()
+        def native_events(task, method):
+            page=request('/v1/events?task_id='+task)
+            return [e['payload']['params'] for e in page['events'] if e['payload'].get('method')==method]
+        assert [e['name'] for e in native_events(first['id'],'fixture/name')]==['Test shared tree']
+        assert [e['name'] for e in native_events(second['id'],'fixture/name')]==['Test shared tree · Second']
         path='/v1/tasks/'+second['id']
         request(path+'/reply',{'prompt':'fixture-reroute'})
         rerouted=wait(second['id'])['session']['effective_config']
@@ -178,6 +184,11 @@ with tempfile.TemporaryDirectory(prefix='cala-test-') as tmp:
         assert effective['agent']=='codex' and effective['reasoning_effort']=='xhigh'
         assert request(path)['status']=='completed'
         stop(); start()
+        del env['CALA_TEST_CODEX_ROOT']
+        request('/v1/tasks/'+first['id']+'/reply',{'prompt':'Back to Codex'})
+        wait(first['id'])
+        assert len(native_events(first['id'],'fixture/assigned'))==1
+        assert len(native_events(first['id'],'fixture/name'))==1
         assert request(path+'/session/config')['selected']==dict(selected,reasoning_effort=None)
         request(path+'/reply',{'prompt':'Continue in Claude'})
         switched=wait(second['id'])['session']

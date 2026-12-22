@@ -8,6 +8,31 @@ pub(super) struct SnapshotQuery {
     projects_only: bool,
     revision: Option<String>,
 }
+
+#[derive(Deserialize)]
+pub(super) struct SessionQuery {
+    project_id: Option<String>,
+    workdir: Option<String>,
+}
+
+pub(super) async fn project_sessions(
+    State(app): State<Arc<App>>,
+    Query(query): Query<SessionQuery>,
+) -> ApiResult {
+    if query.project_id.is_some() == query.workdir.is_some() {
+        return Err(ApiError(
+            StatusCode::BAD_REQUEST,
+            "Specify a project ID or directory".into(),
+        ));
+    }
+    Ok(Json(
+        report(app, move |db| {
+            db.project_sessions(query.project_id.as_deref(), query.workdir.as_deref())
+        })
+        .await?,
+    ))
+}
+
 async fn project_list(app: Arc<App>, space: Option<String>) -> ApiResult {
     let data = report(app.clone(), move |db| {
         let projects = db.read_report(|c| crate::queries::board::projects(c, space.as_deref()))?;

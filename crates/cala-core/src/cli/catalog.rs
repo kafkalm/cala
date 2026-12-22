@@ -8,6 +8,7 @@ pub const ROUTES: &[Route] = &[
     ("board", "GET", "/v1/workspace/snapshot", "Show project progress across devices"),
     ("space list", "GET", "/v1/spaces", "List spaces"),
     ("project list", "GET", "/v1/snapshot", "List projects"),
+    ("project sessions", "GET", "/v1/project-sessions", "Find native Agent sessions and their working directories"),
     ("project create", "POST", "/v1/projects", "Create a project from a name or JSON"),
     ("project set", "PATCH", "/v1/projects/{project}", "Change project defaults"),
     ("topic list", "GET", "/v1/snapshot", "List topics in a project"),
@@ -269,6 +270,7 @@ fn options(c: Command, name: &str, method: &str) -> Command {
         "radar feishu add" => c.arg(arg!([CHAT])),
         "radar email add" => c.arg(arg!(<ACCOUNT>)).arg(arg!([FOLDER])),
         "project list" => c.arg(space),
+        "project sessions" => c.arg(arg!([PROJECT] "Project ID, defaults to the current project directory").value_parser(id)),
         "project create" => c
             .arg(arg!(<NAME> "Project name, JSON or -"))
             .arg(space)

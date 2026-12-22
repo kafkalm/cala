@@ -55,6 +55,11 @@ if claude:
     assert args[args.index('--permission-mode')+1] in ('default','auto','bypassPermissions')
     assert '--permission-prompt-tool' in args and 'stdio' in args
     session=next(a.split('=',1)[1] for a in args if a.startswith(('--session-id=','--resume=')))
+    names=[a.split('=',1)[1] for a in args if a.startswith('--name=')]
+    if server and '--session-id='+session in args:
+        assert len(names)==1 and ' · ' in names[0]
+    else:
+        assert not names
 else:
     if agent == 'dsh' and '--patch' in args:
         assert args[2] == '--patch'
@@ -303,3 +308,5 @@ for line in sys.stdin:
 if claude and os.getenv('CALA_ROLE') == 'bot' and os.getenv('CALA_TEST_BOT_THREAD'):
     # Claude writes the transcript after the final result when stdin closes.
     Path(os.environ['CALA_TEST_BOT_THREAD']).with_suffix('.flushed').touch()
+if claude and server and os.getenv('CALA_CLI_TEST_TRACE'):
+    Path(os.environ['CALA_CLI_TEST_TRACE']).with_name(session+'.flushed').touch()
