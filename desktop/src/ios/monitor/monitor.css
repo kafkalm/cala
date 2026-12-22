@@ -61,7 +61,7 @@
   font-weight:600;font-size:15px;padding:6px 14px;
 }
 .usage-heading svg {color:var(--text-secondary)}
-.usage-account,.usage-quotas p,.usage-tokens>span:not(.usage-heading),.usage-tokens small {
+.usage-account,.usage-quotas p,.usage-tokens>span:not(.usage-heading) {
   background:light-dark(var(--card),var(--ios-card));
 }
 .usage-account+.usage-account {border-top:.5px solid var(--seam)}
@@ -94,7 +94,6 @@
 .usage-week i {min-height:3px;background:var(--ios-blue);border-radius:5px 5px 2px 2px;opacity:.42}
 .usage-week>span:last-child i {opacity:1}
 .usage-week i[data-empty] {min-height:2px;background:var(--ios-fill);opacity:1}
-.usage-tokens small {display:block;padding:0 14px 10px;color:var(--text-secondary)}
 .mobile-usage-panel :is(summary,button):active {opacity:.65}
 @container (max-width:370px) {
   .usage-account summary {grid-template-columns:19px minmax(0,1fr) 38px minmax(114px,1.6fr);gap:5px;padding-inline:8px}
@@ -114,9 +113,29 @@
   .usage-tokens {margin-top:12px}
   .usage-tokens .usage-week:not(.usage-heading) {height:60px}
   .usage-popover .usage-tokens {display:grid;grid-template-columns:1fr 1fr}
-  .usage-popover .usage-tokens :is(.usage-heading,small) {grid-column:1/-1}
+  .usage-popover .usage-tokens .usage-heading {grid-column:1/-1}
   .usage-popover .usage-tokens .usage-totals {gap:8px;padding:8px 0 8px 12px}
   .usage-popover .usage-totals b {font-size:19px;line-height:23px}
   .usage-popover .usage-totals>span+span {padding-inline-start:8px}
   .usage-popover .usage-tokens .usage-week {height:auto;gap:5px;padding:10px 12px}
 }
+.ios-app .token-page{padding:14px 12px 30px}
+.ios-app .token-summary{grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;padding:0;border:0;background:none;margin-bottom:12px}
+.ios-app .token-summary>div{padding:12px 15px;border:0;border-radius:14px;background:var(--card)}
+.ios-app .token-summary dt{font-size:var(--type-body)}
+.ios-app .token-summary dd{font-size:clamp(1.125rem,5.5cqw,1.5rem);line-height:1.18}
+.ios-app .token-charts .token-section-heading{min-height:0}
+.ios-app .distribution-body li{min-height:40px}
+.ios-app .token-calendar[data-short=false]{--cell:18px;min-width:calc(var(--weeks) * 19px + 24px)}
+.ios-app .token-calendar[data-short=true]{--cell:40px}
+.ios-app .token-calendar-scroll,.ios-app .distribution-body ul{scrollbar-width:none}
+.ios-app .token-heading{margin-bottom:8px;justify-content:space-between}
+.ios-app .token-heading h1{font-size:var(--type-section)}
+.ios-app .token-heading .settings-button{width:44px;height:44px;border:0;background:none;margin:0}
+.ios-app .token-filters{padding:0;border:none;margin-bottom:12px}
+.ios-app .token-filter{min-height:44px;flex:1;max-width:60%;justify-content:space-between}
+.ios-app .token-summary dt{display:flex;align-items:center;gap:7px}
+.ios-app .token-summary dt svg{display:block;flex:none;color:var(--ios-blue)}
+.ios-app .token-segment button{min-width:48px;min-height:40px}
+.ios-app .token-charts :is(.token-empty,.token-skeleton,.trend-plot){height:120px}
+.ios-app .token-charts .token-section-heading{margin-bottom:10px}

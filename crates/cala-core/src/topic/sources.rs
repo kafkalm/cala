@@ -53,51 +53,41 @@ fn item(r: &rusqlite::Row<'_>) -> rusqlite::Result<Value> {
 }
 const SELECT: &str = "SELECT g.target_key,i.item_id,i.platform,i.label,i.url,i.added_at,g.evidence_count,i.removable FROM topic_source_groups g JOIN topic_source_items i ON i.topic_id=g.topic_id AND i.item_id=substr(g.position,21)";
 
-pub fn summaries(c: &Connection, board: &mut Value) -> Result<()> {
-    let mut known: HashMap<String, Value> = board["topics"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .map(|t| {
-            (
-                t["id"].as_str().unwrap().into(),
-                json!({"primary":null,"target_count":0,"evidence_count":0,"platforms":[]}),
-            )
-        })
-        .collect();
+pub fn summaries(c: &Connection, ids: &str, board: &mut Value) -> Result<()> {
+    fn empty_summary() -> Value {
+        json!({"primary":null,"target_count":0,"evidence_count":0,"platforms":[]})
+    }
+    let mut known = HashMap::new();
     let query = SELECT.replace("i.removable FROM", "i.removable,g.topic_id FROM");
     let mut q = c.prepare(&format!(
         "{query} WHERE g.topic_id IN (SELECT value FROM json_each(?)) ORDER BY g.position"
     ))?;
-    let values = q
-        .query_map(
-            [serde_json::to_string(&known.keys().collect::<Vec<_>>())?],
-            |r| Ok((r.get::<_, String>(8)?, item(r)?)),
-        )?
-        .collect::<rusqlite::Result<Vec<_>>>()?;
-    for (topic, v) in values {
-        if let Some(s) = known.get_mut(&topic) {
-            if s["primary"].is_null() {
-                s["primary"] = v.clone();
-            }
-            s["target_count"] = json!(s["target_count"].as_u64().unwrap() + 1);
-            s["evidence_count"] = json!(
-                s["evidence_count"].as_u64().unwrap() + v["evidence_count"].as_u64().unwrap()
-            );
-            // Reuse this grouped read for extensions. The host removes the full list
-            // before sending a board and retains only the compact candidates.
-            if s["groups"].is_null() {
-                s["groups"] = json!([]);
-            }
-            let platforms = s["platforms"].as_array_mut().unwrap();
-            if !platforms.contains(&v["platform"]) && platforms.len() < 3 {
-                platforms.push(v["platform"].clone());
-            }
-            s["groups"].as_array_mut().unwrap().push(v);
+    let mut rows = q.query([ids])?;
+    while let Some(row) = rows.next()? {
+        let topic = row.get::<_, String>(8)?;
+        let v = item(row)?;
+        let s = known.entry(topic).or_insert_with(empty_summary);
+        if s["primary"].is_null() {
+            s["primary"] = v.clone();
         }
+        s["target_count"] = json!(s["target_count"].as_u64().unwrap() + 1);
+        s["evidence_count"] =
+            json!(s["evidence_count"].as_u64().unwrap() + v["evidence_count"].as_u64().unwrap());
+        // Reuse this grouped read for extensions. The host removes the full list
+        // before sending a board and retains only the compact candidates.
+        if s["groups"].is_null() {
+            s["groups"] = json!([]);
+        }
+        let platforms = s["platforms"].as_array_mut().unwrap();
+        if !platforms.contains(&v["platform"]) && platforms.len() < 3 {
+            platforms.push(v["platform"].clone());
+        }
+        s["groups"].as_array_mut().unwrap().push(v);
     }
     for t in board["topics"].as_array_mut().unwrap() {
-        t["source_summary"] = known.remove(t["id"].as_str().unwrap()).unwrap();
+        t["source_summary"] = known
+            .remove(t["id"].as_str().unwrap())
+            .unwrap_or_else(empty_summary);
     }
     Ok(())
 }

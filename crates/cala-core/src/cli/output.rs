@@ -231,17 +231,7 @@ fn print_provider_usage(data: &Value) {
                 .map(|n| format!("${n:.4}"))
                 .unwrap_or_else(|| "—".into());
             println!(
-                "{name}  {tokens} tokens{}  {cost}{}  {}",
-                if usage["complete"] == false {
-                    " (partial)"
-                } else {
-                    ""
-                },
-                if usage["cost_complete"] == false {
-                    " (partial)"
-                } else {
-                    ""
-                },
+                "{name}  {tokens} tokens  {cost}  {}",
                 text(usage, "cost_source")
             );
             continue;

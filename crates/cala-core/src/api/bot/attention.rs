@@ -25,9 +25,14 @@ pub(super) async fn list(
     Query(f): Query<Filter>,
     actor: Option<axum::Extension<crate::api::mesh::Actor>>,
 ) -> ApiResult {
-    let Json(board) =
-        super::super::federation::snapshot(state, axum::extract::Path(f.space), None, actor)
-            .await?;
+    let Json(board) = super::super::federation::snapshot(
+        state,
+        axum::extract::Path(f.space),
+        Query(Default::default()),
+        None,
+        actor,
+    )
+    .await?;
     Ok(Json(project(&board, f.project.as_deref())))
 }
 

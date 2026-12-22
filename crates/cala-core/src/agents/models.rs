@@ -152,6 +152,39 @@ pub(crate) fn efforts(model: &Value) -> Vec<String> {
     vec![]
 }
 
+async fn acp_session(rpc: &mut Rpc, dir: &Path) -> Result<Value> {
+    rpc.request("initialize", json!({"protocolVersion":1,"clientInfo":{"name":"cala","version":env!("CARGO_PKG_VERSION")},"clientCapabilities":{}})).await?;
+    rpc.request("session/new", json!({"cwd":dir,"mcpServers":[]}))
+        .await
+}
+pub(crate) async fn acp_ready(
+    kind: AgentKind,
+    dir: &Path,
+    env: &[(String, String)],
+) -> Result<bool> {
+    let super::adapters::Catalog::Rpc(args) = kind.adapter().catalog else {
+        unreachable!()
+    };
+    let args = args.iter().map(|v| v.to_string()).collect::<Vec<_>>();
+    let mut rpc = Rpc::spawn(
+        &kind.binary(),
+        dir.to_str().context("Invalid data path")?,
+        &args,
+        env,
+        kind,
+    )?;
+    match acp_session(&mut rpc, dir).await {
+        Ok(_) => Ok(true),
+        Err(e)
+            if e.downcast_ref::<super::stdio::RpcRejected>()
+                .is_some_and(|r| r.0["code"] == -32000) =>
+        {
+            Ok(false)
+        }
+        Err(e) => Err(e),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -190,38 +223,5 @@ mod tests {
             ),
             vec!["low"]
         );
-    }
-}
-
-async fn acp_session(rpc: &mut Rpc, dir: &Path) -> Result<Value> {
-    rpc.request("initialize", json!({"protocolVersion":1,"clientInfo":{"name":"cala","version":env!("CARGO_PKG_VERSION")},"clientCapabilities":{}})).await?;
-    rpc.request("session/new", json!({"cwd":dir,"mcpServers":[]}))
-        .await
-}
-pub(crate) async fn acp_ready(
-    kind: AgentKind,
-    dir: &Path,
-    env: &[(String, String)],
-) -> Result<bool> {
-    let super::adapters::Catalog::Rpc(args) = kind.adapter().catalog else {
-        unreachable!()
-    };
-    let args = args.iter().map(|v| v.to_string()).collect::<Vec<_>>();
-    let mut rpc = Rpc::spawn(
-        &kind.binary(),
-        dir.to_str().context("Invalid data path")?,
-        &args,
-        env,
-        kind,
-    )?;
-    match acp_session(&mut rpc, dir).await {
-        Ok(_) => Ok(true),
-        Err(e)
-            if e.downcast_ref::<super::stdio::RpcRejected>()
-                .is_some_and(|r| r.0["code"] == -32000) =>
-        {
-            Ok(false)
-        }
-        Err(e) => Err(e),
     }
 }

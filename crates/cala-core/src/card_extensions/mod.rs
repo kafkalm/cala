@@ -22,7 +22,7 @@ pub(crate) struct Extensions {
 #[derive(Default)]
 struct State {
     runners: HashMap<Slot, Runner>,
-    details: HashMap<String, Vec<Value>>,
+    details: HashMap<String, HashMap<String, Vec<Value>>>,
 }
 
 #[derive(Default, Serialize)]
@@ -249,7 +249,12 @@ pub(crate) fn save(
 
 impl Extensions {
     pub fn details(&self, topic: &str) -> Value {
-        json!({"items":self.state.lock().unwrap().details.get(topic).map(Vec::as_slice).unwrap_or_default()})
+        let state = self.state.lock().unwrap();
+        let rows = state
+            .details
+            .values()
+            .find_map(|project| project.get(topic));
+        json!({"items":rows.map(Vec::as_slice).unwrap_or_default()})
     }
     pub fn retry(&self, project: &str, extension: &str) {
         if let Some(r) = self
@@ -269,8 +274,23 @@ impl Extensions {
         let mut state = self.state.lock().unwrap();
         drop(conn);
         let mut projects = board["projects"].take();
+        let mut dynamic = false;
         let mut groups: HashMap<String, Vec<&mut Value>> = HashMap::new();
-        for topic in board["topics"].as_array_mut().unwrap() {
+        // Built-ins only consume source groups. Keep ordinary cards out of
+        // the extension queue unless there is an actual topic extension.
+        let custom = prefs
+            .global
+            .iter()
+            .chain(prefs.projects.values().flatten())
+            .any(|e| e.enabled && !BUILTINS.contains(&e.id.as_str()));
+        // Project pickers need the enabled IDs and zones only. An omitted
+        // topic list must never clear existing runners or open detail panels.
+        let topics = board.get_mut("topics").and_then(Value::as_array_mut);
+        let with_topics = topics.is_some();
+        for topic in topics.into_iter().flatten() {
+            if !custom && topic["source_summary"]["groups"].is_null() {
+                continue;
+            }
             groups
                 .entry(topic["project_id"].as_str().unwrap().to_owned())
                 .or_default()
@@ -298,8 +318,10 @@ impl Extensions {
                 }
                 let slot = (id.clone(), key.to_owned());
                 let Ok(m) = Manifest::read(&app.data, key) else {
-                    if let Some(r) = state.runners.get_mut(&slot) {
-                        r.reset()
+                    if with_topics {
+                        if let Some(r) = state.runners.get_mut(&slot) {
+                            r.reset()
+                        }
                     }
                     continue;
                 };
@@ -312,6 +334,18 @@ impl Extensions {
                 jobs.push((slot, m));
             }
             project["card_extension_zones"] = Value::Object(zones);
+            if !with_topics {
+                continue;
+            }
+            // Source checks and extension processes can change without a DB write.
+            if enabled.iter().any(|id| !BUILTINS.contains(id))
+                || (enabled.contains(&"sources")
+                    && topics
+                        .iter()
+                        .any(|t| t["source_summary"]["groups"].is_array()))
+            {
+                dynamic = true;
+            }
             // An explicitly enabled source provider takes over its entire origin.
             let sources = (id.clone(), "sources".to_owned());
             if enabled.contains(&"sources")
@@ -340,12 +374,18 @@ impl Extensions {
                         );
                     }
                 }
+                if inputs.is_empty() && !state.runners.contains_key(slot) {
+                    continue;
+                }
                 state
                     .runners
                     .entry(slot.clone())
                     .or_default()
                     .schedule(app, &id, m, inputs);
             }
+            // Replace the project's details as a unit. Archived cards are
+            // absent from an active board, so they cannot evict themselves.
+            let mut details = HashMap::new();
             for t in topics {
                 let topic = t["id"].as_str().unwrap().to_owned();
                 let sources = t["source_summary"]
@@ -353,7 +393,6 @@ impl Extensions {
                     .unwrap()
                     .remove("groups");
                 if t["status"] == "archived" {
-                    state.details.remove(&topic);
                     continue;
                 }
                 let mut items = vec![];
@@ -393,7 +432,6 @@ impl Extensions {
                     }
                 }
                 if items.is_empty() {
-                    state.details.remove(&topic);
                     continue;
                 }
                 let mut counts: HashMap<String, ItemCounts> = HashMap::new();
@@ -425,8 +463,18 @@ impl Extensions {
                 items.hash(&mut revision);
                 t["card_extensions"] = json!({"items":candidates,"total":items.len(),
                     "alerts":alerts,"by_extension":counts,"revision":format!("{:x}", revision.finish())});
-                state.details.insert(topic, items);
+                details.insert(topic, items);
             }
+            if details.is_empty() {
+                state.details.remove(&id);
+            } else {
+                state.details.insert(id, details);
+            }
+        }
+        if dynamic {
+            let fields = board.as_object_mut().unwrap();
+            fields.remove("revision");
+            fields.remove("progress_key");
         }
         board["projects"] = projects;
         Ok(())

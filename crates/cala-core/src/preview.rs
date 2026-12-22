@@ -23,15 +23,25 @@ impl App {
         &self,
         task: &str,
     ) -> Result<(PathBuf, PathBuf, Option<tokio::sync::OwnedMutexGuard<u64>>)> {
-        let task_data = self.db.tasks().get_task(task)?;
-        let project: String = self.db.0.lock().unwrap().query_row(
-            "SELECT p.workdir FROM projects p JOIN topics t ON t.project_id=p.id WHERE t.id=?",
-            [task_data.topic_id],
-            |r| r.get(0),
-        )?;
-        let (cwd, guard) = match task_data.worktree {
+        let (project, tree): (String, Option<String>) = self
+            .db
+            .0
+            .lock()
+            .unwrap()
+            .prepare_cached(
+                "SELECT p.workdir, e.worktree FROM tasks t
+                 JOIN topics topic ON topic.id=t.topic_id
+                 JOIN projects p ON p.id=topic.project_id
+                 LEFT JOIN task_execution e ON e.task_id=t.id WHERE t.id=?",
+            )?
+            .query_row([task], |r| Ok((r.get(0)?, r.get(1)?)))
+            .context("Task not found")?;
+        let (cwd, guard) = match tree {
             Some(tree) => {
-                let (cwd, guard) = self.worktrees.preview_dir(&project, &tree).await?;
+                let (cwd, guard) = self
+                    .worktrees
+                    .preview_dir(&project, Path::new(&tree))
+                    .await?;
                 (cwd, Some(guard))
             }
             None => (PathBuf::from(&project), None),

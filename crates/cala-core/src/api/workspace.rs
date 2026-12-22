@@ -1,9 +1,58 @@
 use super::*;
-pub(super) async fn snapshot(State(app): State<Arc<App>>) -> ApiResult {
-    Ok(Json(app.board_snapshot(None)?))
+use crate::queries::board::BoardView;
+#[derive(Deserialize)]
+pub(super) struct SnapshotQuery {
+    #[serde(default)]
+    active: bool,
+    #[serde(default)]
+    projects_only: bool,
+    revision: Option<String>,
+}
+async fn project_list(app: Arc<App>, space: Option<String>) -> ApiResult {
+    let data = report(app.clone(), move |db| {
+        let projects = db.read_report(|c| crate::queries::board::projects(c, space.as_deref()))?;
+        let mut result = json!({});
+        result["projects"] = Value::Array(projects);
+        app.extensions.project(&app, &mut result)?;
+        Ok(result)
+    })
+    .await?;
+    Ok(Json(data))
+}
+pub(super) async fn snapshot(
+    State(app): State<Arc<App>>,
+    Query(query): Query<SnapshotQuery>,
+) -> ApiResult {
+    if query.projects_only {
+        return project_list(app, None).await;
+    }
+    if query.active {
+        if let Some(data) = app
+            .board_update("", query.revision.as_deref(), None)
+            .await?
+        {
+            return Ok(Json(data));
+        }
+    }
+    let view = if query.active {
+        BoardView::Active
+    } else {
+        BoardView::All
+    };
+    Ok(Json(app.board_snapshot(None, view).await?))
+}
+pub(super) async fn archive(
+    State(app): State<Arc<App>>,
+    Path(space): Path<String>,
+    Query(query): Query<crate::queries::archive::ArchiveQuery>,
+) -> ApiResult {
+    Ok(Json(
+        report(app, move |db| db.archive(&space, &query)).await?,
+    ))
 }
 #[derive(Deserialize)]
 pub(super) struct MonitorWindow {
+    calendar_zone: Option<String>,
     from_ms: i64,
     to_ms: i64,
     project_id: Option<String>,
@@ -13,16 +62,23 @@ pub(super) async fn monitor(
     Path(space): Path<String>,
     Query(window): Query<MonitorWindow>,
 ) -> ApiResult {
-    Ok(Json(app.db.monitor(
-        &space,
-        window.project_id.as_deref(),
-        window.from_ms,
-        window.to_ms,
-    )?))
+    Ok(Json(
+        report(app, move |db| {
+            db.monitor(
+                &space,
+                window.project_id.as_deref(),
+                window.from_ms,
+                window.to_ms,
+                window.calendar_zone.as_deref(),
+            )
+        })
+        .await?,
+    ))
 }
 
 #[derive(Deserialize)]
 pub(super) struct ActivityWindow {
+    calendar_zone: Option<String>,
     boundaries_ms: String,
     project_id: Option<String>,
 }
@@ -32,11 +88,17 @@ pub(super) async fn token_activity(
     Query(window): Query<ActivityWindow>,
 ) -> ApiResult {
     let boundaries = day_boundaries(&window.boundaries_ms)?;
-    Ok(Json(app.db.token_activity(
-        &space,
-        window.project_id.as_deref(),
-        &boundaries,
-    )?))
+    Ok(Json(
+        report(app, move |db| {
+            db.token_activity(
+                &space,
+                window.project_id.as_deref(),
+                &boundaries,
+                window.calendar_zone.as_deref(),
+            )
+        })
+        .await?,
+    ))
 }
 pub(super) fn day_boundaries(text: &str) -> Result<Vec<i64>, ApiError> {
     let boundaries = text
@@ -58,6 +120,7 @@ pub(super) struct NewProject {
     icon: Option<String>,
     name: String,
     workdir: Option<PathBuf>,
+    clone_url: Option<String>,
     space_id: Option<String>,
     default_model: Option<String>,
     default_provider_id: Option<String>,
@@ -74,6 +137,15 @@ pub(super) async fn project(
     let provider = body.default_agent.as_deref().unwrap_or("codex");
     crate::agents::AgentKind::parse(provider)?;
     let space = body.space_id.as_deref().unwrap_or("personal");
+    if body.clone_url.is_some() {
+        // Reject invalid creation options before downloading into a chosen folder.
+        let conn = app.db.0.lock().unwrap();
+        conn.query_row("SELECT 1 FROM spaces WHERE id=?", [space], |_| Ok(()))
+            .map_err(|_| ApiError(StatusCode::BAD_REQUEST, "Unknown space".into()))?;
+        if let Some(id) = body.default_provider_id.as_deref() {
+            crate::model_providers::validate(&conn, id, provider)?;
+        }
+    }
     let workdir = match body.workdir {
         Some(path) => path,
         None => {
@@ -81,8 +153,12 @@ pub(super) async fn project(
             let path = PathBuf::from(root)
                 .with_file_name("projects")
                 .join(uuid::Uuid::new_v4().to_string());
-            std::fs::create_dir_all(&path).map_err(anyhow::Error::from)?;
-            app.worktrees.init_managed_project(&path).await?;
+            if body.clone_url.is_some() {
+                std::fs::create_dir_all(path.parent().unwrap()).map_err(anyhow::Error::from)?;
+            } else {
+                std::fs::create_dir_all(&path).map_err(anyhow::Error::from)?;
+                app.worktrees.init_managed_project(&path).await?;
+            }
             path
         }
     };
@@ -91,6 +167,9 @@ pub(super) async fn project(
             StatusCode::BAD_REQUEST,
             "workdir must be absolute".into(),
         ));
+    }
+    if let Some(url) = body.clone_url {
+        crate::worktree::clone_project(url.trim(), &workdir).await?;
     }
     let dir = workdir.canonicalize().map_err(anyhow::Error::from)?;
     if !dir.is_dir() {
@@ -181,24 +260,19 @@ pub(super) async fn start_topic(
     Ok(created)
 }
 
-fn archive_state(app: &App, id: &str, archived: bool) -> ApiResult {
+pub(super) async fn set_archived(
+    State(app): State<Arc<App>>,
+    Path(id): Path<String>,
+    method: axum::http::Method,
+    // Some clients send {} separately from the headers. Consume it before
+    // replying so HTTP/1.1 can reuse the connection for the next action.
+    _: axum::body::Bytes,
+) -> ApiResult {
     app.db
         .topics()
-        .set_archived(id, archived)?
+        .set_archived(&id, method == axum::http::Method::POST)?
         .map(Json)
         .ok_or_else(|| ApiError(StatusCode::NOT_FOUND, "Unknown Topic".into()))
-}
-pub(super) async fn archive_topic(
-    State(app): State<Arc<App>>,
-    Path(id): Path<String>,
-) -> ApiResult {
-    archive_state(&app, &id, true)
-}
-pub(super) async fn restore_topic(
-    State(app): State<Arc<App>>,
-    Path(id): Path<String>,
-) -> ApiResult {
-    archive_state(&app, &id, false)
 }
 
 #[derive(Deserialize)]
@@ -282,8 +356,14 @@ pub(super) async fn update_space(
 pub(super) async fn space_snapshot(
     State(app): State<Arc<App>>,
     Path(id): Path<String>,
+    Query(query): Query<SnapshotQuery>,
 ) -> ApiResult {
-    Ok(Json(app.board_snapshot(Some(&id))?))
+    if query.projects_only {
+        return project_list(app, Some(id)).await;
+    }
+    Ok(Json(
+        app.board_snapshot(Some(&id), BoardView::Active).await?,
+    ))
 }
 
 pub(super) async fn project_orchestrator(

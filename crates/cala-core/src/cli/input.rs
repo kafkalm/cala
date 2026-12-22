@@ -182,6 +182,7 @@ pub fn prepare(name: &str, args: &ArgMatches, ctx: &Value) -> Result<Request> {
         }
         "board" if args.contains_id("host") => path = "/v1/snapshot".into(),
         "project list" => {
+            param("projects_only", Some("true"));
             if let Some(space) = get("space") {
                 path = format!("/v1/spaces/{space}/snapshot")
             }

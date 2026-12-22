@@ -568,7 +568,7 @@ with tempfile.TemporaryDirectory(prefix='cala-test-') as tmp:
         stop(); start()
         meter=router_usage()
         assert meter['total_tokens']==50000 and meter['cost_usd'] is None, meter
-        assert not meter['cost_complete']
+        assert 'cost_complete' not in meter and 'complete' not in meter
         rerouted = request('/v1/tasks', {'topic_id':topic['topic']['id'], 'title':'API reroute',
                                          'prompt':'fixture-reroute', 'provider_id':rid, 'model':'requested'})
         request('/v1/tasks/'+rerouted['id']+'/run',{})
@@ -613,7 +613,8 @@ with tempfile.TemporaryDirectory(prefix='cala-test-') as tmp:
         print('PASS: model connections, executor secrets, Project defaults, Codex/Claude launch and Session handoff')
         # Resume must fail visibly when an ACP peer does not advertise history loading.
         stop()
-        env.update(CALA_TEST_NO_LOAD='1', CALA_SESSION_IDLE_SECS='1')
+        marker = Path(tmp) / 'retiring'
+        env.update(CALA_TEST_NO_LOAD='1', CALA_SESSION_IDLE_SECS='1', CALA_TEST_RETIRE_MARKER=str(marker))
         start()
         tid=create('opencode','hello')
         original=wait(tid)['session']
@@ -633,6 +634,8 @@ with tempfile.TemporaryDirectory(prefix='cala-test-') as tmp:
             assert [r['pid'] for r in processes(protected)]==[r['pid'] for r in tree]
             processes(idle)
         assert not processes(idle) and len(processes(approval))==1
+        assert request('/v1/tasks/'+idle+'/session/prediction', {'turn': 'turn-1'}) == {'text': None}
+        assert not processes(idle)
         assert processes(approval)[0]['pid']!=tree[0]['pid']
         answer(approval,approval_id,{'kind':'approval','action_id':'accept'})
         wait(approval)
@@ -644,7 +647,19 @@ with tempfile.TemporaryDirectory(prefix='cala-test-') as tmp:
             for worker in (tid,protected,approval,idle):
                 count,=c.execute("SELECT count(*) FROM events WHERE task_id=? AND kind='session.ready'", (worker,)).fetchone()
                 assert count==(2 if worker==idle else 1), (worker,count)
-        print('PASS: idle release preserves native history, live subprocesses, approvals and non-resumable sessions')
+        racing = create('codex','fixture-retire')
+        native = wait(racing)['session']['native_session_id']
+        for _ in range(250):
+            if marker.exists(): break
+            time.sleep(.02)
+        assert marker.exists(), 'fixture did not reach EOF'
+        request('/v1/tasks/'+racing+'/reply', {'prompt':'accepted during retire'})
+        marker.unlink()
+        assert wait(racing)['session']['native_session_id'] == native
+        with sqlite3.connect(data/'cala.sqlite') as c:
+            for kind in ('session.ready','turn.started','completed'):
+                assert c.execute('SELECT count(*) FROM events WHERE task_id=? AND kind=?',(racing,kind)).fetchone()==(2,),kind
+        print('PASS: idle release preserves queued replies, native history, live subprocesses, approvals and non-resumable sessions')
         stop(); start()
         request('/v1/tasks/'+tid+'/reply',{'prompt':'continue'})
         recovered=wait(tid,'failed')['session']

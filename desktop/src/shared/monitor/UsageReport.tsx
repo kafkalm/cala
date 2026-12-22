@@ -1,12 +1,24 @@
 import type { WorkspaceApi } from '../../api/workspace';
 import { currentLocale, uiText } from '../../i18n';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { Tooltip } from '@base-ui/react/tooltip';
-import { ArrowLeft, CalendarDays, Check, Grid3X3, List, MessageSquare, Monitor, RefreshCw } from 'lucide-react';
-import { ToggleGroup } from '@base-ui/react/toggle-group';
-import { Toggle } from '@base-ui/react/toggle';
-import { AgentIcon, agentNames } from '../topics/AgentPicker';
+import { ActivityCalendar } from './ActivityCalendar';
+import { workspaceRef } from '../../api/workspaceSnapshot';
 import {
+  ArrowLeft,
+  Layers,
+  Repeat2,
+  Database,
+  CircleDollarSign,
+  CalendarDays,
+  MessageSquare,
+  Monitor,
+  RefreshCw,
+} from 'lucide-react';
+import { Trend, Distribution } from './TokenCharts';
+import {
+  activityMetrics,
+  activityDistributions,
+  tokenTotal,
   readTokenActivity,
   dayBoundaries,
   presetPeriod,
@@ -24,10 +36,8 @@ export type StatisticsProps = {
   back: () => void;
 };
 type ReportProps = StatisticsProps & {
-  breakdown?: React.ComponentType<React.PropsWithChildren>;
   filters: React.ComponentType<FilterProps>;
   monthLabel: (date: Date, locale: string) => string;
-  tableDate: Intl.DateTimeFormatOptions;
   weekday: 'short' | 'narrow';
 };
 export function UsageReport({
@@ -36,37 +46,47 @@ export function UsageReport({
   initialScope,
   projects,
   back,
-  breakdown: Breakdown = React.Fragment,
   filters: Filters,
   monthLabel,
   weekday,
-  tableDate,
 }: ReportProps) {
   const today = shiftDay(Date.now(), 0);
-  const [chosen, setScope] = useState(initialScope);
-  const scope = projects.some((project) => project.id === chosen) ? chosen : 'ALL';
+  // Retain the chosen project while its host is unreachable. Never replace
+  // a project report with totals for the entire workspace.
+  const projectFor = (id: string) =>
+    id === 'ALL'
+      ? undefined
+      : (projects.find((project) => project.id === id) ?? { id, name: workspaceRef(id).id });
+  const [chosen, setChosen] = useState(() => projectFor(initialScope));
+  const scope = chosen?.id ?? 'ALL';
+  const missing = !!chosen && !projects.some((project) => project.id === scope);
+  const choices = missing ? [...projects, chosen] : projects;
   const [range, setPeriod] = useState(() => presetPeriod('thisYear', today)),
     [revision, setRevision] = useState(0);
   const period = range.preset === 'customRange' ? range : presetPeriod(range.preset, today);
-  const [result, setResult] = useState<{ key: string; groupBy: GroupBy; report: ActivityReport }>();
-  const [groupBy, setGroupBy] = useState<GroupBy>('none');
+  const [result, setResult] = useState<{ key: string; report: ActivityReport }>();
+  const [groupBy, setGroupBy] = useState<GroupBy>('agent');
   const [error, setError] = useState(''),
-    [refreshing, setLoading] = useState(true),
-    [table, setTable] = useState(false);
+    [refreshing, setLoading] = useState(true);
   const boundaries = useMemo(() => dayBoundaries(period.from, period.to), [period.from, period.to]);
-  const [picked, setSelected] = useState(today),
-    [focused, setFocused] = useState(today);
+  const [picked, setSelected] = useState(today);
   const selected = picked < period.from || picked > period.to ? period.to : picked;
   const heading = useRef<HTMLHeadingElement>(null);
-  const key = JSON.stringify([space, scope, period.from, period.to]);
+  const key = JSON.stringify([space, scope, period.from, period.to, missing]);
   const report = result?.key === key ? result.report : undefined;
   const loading = refreshing && !report;
   const devices = report?.devices;
-  const days =
-    report?.days ||
-    boundaries
-      .slice(0, -1)
-      .map((from_ms, i) => ({ from_ms, to_ms: boundaries[i + 1], total_tokens: null, complete: false, turns: 0 }));
+  const days = useMemo(
+    () =>
+      report?.days ||
+      boundaries.slice(0, -1).map((from_ms, i) => ({
+        from_ms,
+        to_ms: boundaries[i + 1],
+        total_tokens: null,
+        turns: 0,
+      })),
+    [report, boundaries],
+  );
 
   const locale = currentLocale(),
     unit = uiText('tokenUnit');
@@ -74,10 +94,7 @@ export function UsageReport({
   const compact = new Intl.NumberFormat(locale, { notation: 'compact', maximumFractionDigits: 2 });
   const formatNumber = new Intl.NumberFormat(locale).format;
   const number = (n: number | null) => (n == null ? '—' : formatNumber(n));
-  const tableLabel = new Intl.DateTimeFormat(locale, tableDate).format;
-  const dateLabel = new Intl.DateTimeFormat(locale, { year: 'numeric', month: 'long', day: 'numeric' }).format;
   const shortDate = new Intl.DateTimeFormat(locale, { day: 'numeric', month: 'short' }).format;
-  const status = (complete: boolean) => (complete ? uiText('complete') : uiText('partial'));
   useEffect(() => {
     heading.current?.focus();
   }, []);
@@ -85,9 +102,9 @@ export function UsageReport({
     let active = true;
     setLoading(true);
     setError('');
-    void readTokenActivity(api, space, scope, boundaries, groupBy)
+    void readTokenActivity(api, space, scope, boundaries)
       .then((report) => {
-        if (active) setResult({ key, report, groupBy });
+        if (active) setResult({ key, report });
       })
       .catch((error) => {
         if (active) setError(String(error));
@@ -98,66 +115,55 @@ export function UsageReport({
     return () => {
       active = false;
     };
-  }, [api, space, scope, boundaries, revision, groupBy]);
+  }, [api, space, scope, boundaries, revision, key]);
   const day = days.find((day) => day.from_ms === selected);
-  const known = days.filter((day) => day.total_tokens != null);
-  const complete = Boolean(devices?.length) && days.every((day) => day.complete);
-  const total = known.length ? known.reduce((n, day) => n + day.total_tokens!, 0) : null;
-  const peak = known.length ? Math.max(...known.map((day) => day.total_tokens!)) : null;
-  const activeDays = known.length ? known.filter((day) => day.total_tokens! > 0).length : null;
+  const total = tokenTotal(days);
+  const peak = total == null ? null : Math.max(...days.map((d) => d.total_tokens ?? 0));
+  const activeDays = total == null ? null : days.filter((d) => (d.total_tokens ?? 0) > 0).length;
   const unavailable = devices?.filter((device) => !device.report).length || 0;
-  const firstWeekday = (new Date(period.from).getDay() + 6) % 7;
-  const weeks = Math.ceil((days.length + firstWeekday) / 7);
-  const short = days.length <= 42;
-  const months = short
-    ? []
-    : days.flatMap(({ from_ms }, index) => {
-        const date = new Date(from_ms);
-        if (index !== 0 && date.getDate() !== 1) return [];
-        if (index === 0 && date.getDate() > 14) return [];
-        const column = Math.floor((index + firstWeekday) / 7) + 1;
-        if (column > weeks - 1) return [];
-        const label = monthLabel(date, locale);
-        return [{ label, column }];
-      });
-  const weekdays = Array.from({ length: 7 }, (_, day) =>
-    new Date(2024, 0, 1 + day).toLocaleDateString(locale, { weekday }),
-  );
-  const groups =
-    result?.groupBy === groupBy
-      ? report?.groups
-          .map((group) => {
-            const known = group.days.filter((d) => d.total_tokens !== null);
-            return { ...group, total: known.length ? known.reduce((n, d) => n + d.total_tokens!, 0) : null };
-          })
-          .sort((a, b) => (b.total ?? -1) - (a.total ?? -1))
-      : undefined;
-  function level(tokens: number | null) {
-    return tokens == null ? -1 : tokens === 0 ? 0 : Math.max(1, Math.ceil((tokens / (peak || 1)) * 4));
-  }
-  function navigate(event: React.KeyboardEvent<HTMLDivElement>) {
-    if (
-      event.altKey ||
-      event.ctrlKey ||
-      event.metaKey ||
-      event.shiftKey ||
-      !['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'].includes(event.key)
-    )
-      return;
-    const origin = event.target as HTMLElement;
-    if (!origin.matches('button[data-day]')) return;
-    const horizontal = event.key === 'ArrowLeft' || event.key === 'ArrowRight';
-    const offset = horizontal === short ? 1 : 7;
-    const delta = event.key === 'ArrowLeft' || event.key === 'ArrowUp' ? -offset : offset;
-    const at = shiftDay(Number(origin.dataset.day), delta);
-    const next = event.currentTarget.querySelector<HTMLButtonElement>('button[data-day="' + at + '"]:enabled');
-    if (!next) return;
-    event.preventDefault();
-    setFocused(Number(next.dataset.day));
-    next.focus();
-    next.scrollIntoView({ block: 'nearest', inline: 'nearest' });
-  }
-  const noActivity = !loading && complete && total === 0;
+  const distributions = useMemo(() => devices && activityDistributions(devices), [devices]);
+  const groups = distributions?.[groupBy];
+  const metrics = useMemo(() => activityMetrics(days), [days]);
+  const daily = activityMetrics(day ? [day] : []);
+  const percent = new Intl.NumberFormat(locale, { style: 'percent', maximumFractionDigits: 1 });
+  const money = new Intl.NumberFormat(locale, {
+    style: 'currency',
+    currency: 'USD',
+    currencyDisplay: 'narrowSymbol',
+    maximumFractionDigits: 4,
+  });
+  const formatCost = (cost: number | null) => {
+    if (cost == null) return null;
+    if (cost > 0 && cost < 0.0001) return '<' + money.format(0.0001);
+    if (cost >= 1000) return '$' + compact.format(cost);
+    return money.format(cost);
+  };
+  const hasReading = devices?.some((d) => d.report);
+  const summary = [
+    {
+      Icon: Layers,
+      label: uiText('totalTokens'),
+      display: total == null ? null : compact.format(total),
+      title: number(total),
+    },
+    {
+      Icon: Repeat2,
+      label: uiText('turns'),
+      display: hasReading ? compact.format(metrics.turns) : null,
+      title: number(metrics.turns),
+    },
+    {
+      Icon: Database,
+      label: uiText('cacheHit'),
+      display: metrics.cache == null ? null : percent.format(metrics.cache),
+    },
+    {
+      Icon: CircleDollarSign,
+      label: uiText('costEstimate'),
+      display: formatCost(metrics.cost),
+      title: metrics.cost == null ? undefined : money.format(metrics.cost),
+    },
+  ];
   return (
     <main className="token-page">
       <header className="token-heading">
@@ -177,324 +183,118 @@ export function UsageReport({
         </button>
       </header>
       <Filters
-        {...{ projects, scope, today, period }}
-        onScope={setScope}
+        projects={choices}
+        {...{ scope, today, period }}
+        onScope={(id) => setChosen(projectFor(id))}
         onPeriod={(value) => {
           setPeriod(value);
-          setFocused(value.to);
           setSelected(value.to);
         }}
       />
       <div className="token-content" aria-busy={refreshing}>
+        {error && (
+          <div className="token-error" role="alert">
+            <span>{uiText('statisticsUnavailable')}</span>
+            <button className="settings-button" onClick={() => setRevision((value) => value + 1)}>
+              {uiText('retry')}
+            </button>
+            <details>
+              <summary>{uiText('details')}</summary>
+              {error}
+            </details>
+          </div>
+        )}
+
         <dl className="token-summary">
-          {[
-            [uiText('totalTokens'), total],
-            [uiText('activeDays'), activeDays],
-            [uiText('peakDay'), peak],
-          ].map(([label, value]) => (
+          {summary.map(({ Icon, label, display, title }) => (
             <div key={label}>
-              <dt>{label}</dt>
-              <dd title={number(value as number | null)}>
-                {loading ? (
-                  <span className="token-skeleton" />
-                ) : value == null ? (
-                  '—'
-                ) : (
-                  compact.format(value as number)
-                )}
-                {!loading && !complete && value != null && (
-                  <span className="token-partial" title={uiText('partialStatistics')}>
-                    *
-                  </span>
-                )}
+              <dt>
+                <Icon aria-hidden size={18} />
+                {label}
+              </dt>
+              <dd title={display ? title : undefined}>
+                {loading ? <span className="token-skeleton" /> : (display ?? '—')}
               </dd>
             </div>
           ))}
         </dl>
+        <div className="token-charts">
+          <Trend days={days} loading={loading} compact={compact} />
+          <Distribution
+            groups={groups}
+            groupBy={groupBy}
+            onChange={setGroupBy}
+            total={total}
+            loading={refreshing && !groups}
+            compact={compact}
+          />
+        </div>
         <section className="token-panel" aria-labelledby="token-activity-title">
           <div className="token-section-heading">
-            <h2 id="token-activity-title">{uiText('tokenActivity')}</h2>
+            <h2 id="token-activity-title">{uiText('activityCalendar')}</h2>
             <div className="token-panel-actions">
-              {!loading && !complete && devices && <span className="token-badge">{uiText('partial')}</span>}
-              <ToggleGroup
-                className="token-segment"
-                value={[table ? 'table' : 'grid']}
-                onValueChange={(v) => {
-                  if (v.length) setTable(v[0] === 'table');
-                }}
-                aria-label={uiText('tokenActivity')}
-              >
-                <Toggle value="grid">
-                  <Grid3X3 size={15} />
-                  {uiText('calendar')}
-                </Toggle>
-                <Toggle value="table">
-                  <List size={15} />
-                  {uiText('dailyData')}
-                </Toggle>
-              </ToggleGroup>
+              <span>
+                {uiText('activeDays')} <b>{number(activeDays)}</b>
+              </span>
+              <span>
+                {uiText('peakDay')} <b title={number(peak)}>{peak == null ? '—' : compact.format(peak)}</b>
+              </span>
             </div>
           </div>
-          {error && (
-            <div className="token-error" role="alert">
-              <span>{uiText('statisticsUnavailable')}</span>
-              <button className="settings-button" onClick={() => setRevision((value) => value + 1)}>
-                {uiText('retry')}
-              </button>
-              <details>
-                <summary>{uiText('details')}</summary>
-                {error}
-              </details>
-            </div>
-          )}
-          {!table ? (
-            <div className="token-calendar-scroll">
-              <div
-                className="token-calendar"
-                data-short={short}
-                style={{ '--weeks': weeks } as React.CSSProperties}
-              >
-                {short ? (
-                  <>
-                    <div className="token-period-title">
-                      {new Intl.DateTimeFormat(locale, { day: 'numeric', month: 'short' }).formatRange(
-                        period.from,
-                        period.to,
-                      )}
-                    </div>
-                    <div className="token-week-head" aria-hidden="true">
-                      {weekdays.map((name, i) => (
-                        <span key={i}>{name}</span>
-                      ))}
-                    </div>
-                  </>
-                ) : (
-                  <>
-                    <div className="token-months">
-                      {months.map((month) => (
-                        <span key={month.column} style={{ gridColumnStart: month.column }}>
-                          {month.label}
-                        </span>
-                      ))}
-                    </div>
-                    <div className="token-weekdays" aria-hidden="true">
-                      {weekdays.map((name, i) => (
-                        <span key={i}>{name}</span>
-                      ))}
-                    </div>
-                  </>
-                )}
-                <Tooltip.Provider delay={180}>
-                  <div
-                    className="token-grid"
-                    role="grid"
-                    aria-label={uiText('dailyTokenActivity')}
-                    onKeyDown={navigate}
-                  >
-                    {Array.from({ length: short ? weeks : 7 }, (_, row) => (
-                      <div role="row" key={row} className="token-grid-row">
-                        {Array.from({ length: short ? 7 : weeks }, (_, col) => {
-                          const item = days[(short ? row * 7 + col : col * 7 + row) - firstWeekday];
-                          if (!item) return <span role="gridcell" key={col} />;
-                          const selected = item.from_ms === day?.from_ms;
-                          const label =
-                            dateLabel(item.from_ms) +
-                            ' · ' +
-                            number(item.total_tokens) +
-                            ' ' +
-                            unit +
-                            ' · ' +
-                            status(item.complete);
-                          return (
-                            <div role="gridcell" aria-selected={selected} key={col}>
-                              <Tooltip.Root>
-                                <Tooltip.Trigger
-                                  render={<button type="button" />}
-                                  className="token-day"
-                                  data-day={item.from_ms}
-                                  data-level={loading ? 'loading' : level(item.total_tokens)}
-                                  data-partial={!loading && !item.complete}
-                                  data-selected={selected}
-                                  disabled={loading || (!report && !!error)}
-                                  tabIndex={item.from_ms === focused ? 0 : -1}
-                                  aria-label={label}
-                                  onFocus={() => setFocused(item.from_ms)}
-                                  onClick={() => setSelected(item.from_ms)}
-                                >
-                                  {short && new Date(item.from_ms).getDate()}
-                                </Tooltip.Trigger>
-                                <Tooltip.Portal container={document.querySelector('.workspace-app')}>
-                                  <Tooltip.Positioner sideOffset={8} data-slot="token-tooltip-positioner">
-                                    <Tooltip.Popup className="token-tooltip">
-                                      {dateLabel(item.from_ms)}
-                                      <strong>
-                                        {number(item.total_tokens)} {unit}
-                                      </strong>
-                                      {!item.complete && <span>{uiText('partial')}</span>}
-                                    </Tooltip.Popup>
-                                  </Tooltip.Positioner>
-                                </Tooltip.Portal>
-                              </Tooltip.Root>
-                            </div>
-                          );
-                        })}
-                      </div>
-                    ))}
+          <ActivityCalendar
+            key={period.from + '/' + period.to}
+            {...{ locale, monthLabel, weekday, days, selected, peak, loading }}
+            disabled={loading || (!report && !!error)}
+            onSelect={setSelected}
+          />
+          <div className="token-legend">
+            <span>{uiText('less')}</span>
+            {[0, 1, 2, 3, 4].map((level) => (
+              <i data-level={level} key={level} />
+            ))}
+            <span>{uiText('more')}</span>
+          </div>
+        </section>
+        <section className="token-panel token-day-detail" aria-label={uiText('selectedDay')}>
+          <div className="token-day-line">
+            <span>
+              <CalendarDays size={15} />
+              {shortDate(selected)}
+            </span>
+            <strong>
+              {loading ? '—' : number(day?.total_tokens ?? null)} <small>{unit}</small>
+            </strong>
+            <span>
+              <MessageSquare size={15} />
+              {hasReading ? day?.turns : '—'} {uiText('turnsUnit')}
+            </span>
+            {daily.cache != null && (
+              <span>
+                {uiText('cacheHit')} <b>{percent.format(daily.cache)}</b>
+              </span>
+            )}
+            {daily.cost != null && (
+              <span>
+                {uiText('costEstimate')} <b>{formatCost(daily.cost)}</b>
+              </span>
+            )}
+          </div>
+          {devices && (
+            <div className="token-devices">
+              {devices.map((device) => {
+                const reading = device.report?.days.find((d) => d.from_ms === selected);
+                return (
+                  <div className="token-device" key={device.id}>
+                    <Monitor size={14} />
+                    <span>{device.name || uiText('thisDevice')}</span>
+                    <strong>
+                      {device.error ? uiText('unavailable') : number(reading?.total_tokens ?? null)}
+                    </strong>
                   </div>
-                </Tooltip.Provider>
-              </div>
-            </div>
-          ) : (
-            <div className="token-table-scroll">
-              <table className="token-table">
-                <thead>
-                  <tr>
-                    <th>{uiText('date')}</th>
-                    <th>{unit}</th>
-                    <th>{uiText('turns')}</th>
-                    <th>{uiText('coverage')}</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {[...days].reverse().map((item) => (
-                    <tr key={item.from_ms}>
-                      <th scope="row">
-                        <button
-                          aria-label={dateLabel(item.from_ms)}
-                          onClick={() => {
-                            setSelected(item.from_ms);
-                            setFocused(item.from_ms);
-                            setTable(false);
-                          }}
-                        >
-                          {tableLabel(item.from_ms)}
-                        </button>
-                      </th>
-                      <td>{loading ? '—' : number(item.total_tokens)}</td>
-                      <td>{loading || !devices?.some((d) => d.report) ? '—' : item.turns}</td>
-                      <td>{loading ? '—' : status(item.complete)}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
+                );
+              })}
             </div>
           )}
-          {!table && (
-            <div className="token-legend">
-              <span>{uiText('less')}</span>
-              {[0, 1, 2, 3, 4].map((level) => (
-                <i data-level={level} key={level} />
-              ))}
-              <span>{uiText('more')}</span>
-              <i className="token-unknown" />
-              <span>{uiText('partialLabel')}</span>
-            </div>
-          )}
-          <section className="token-day-detail" aria-label={uiText('selectedDay')}>
-            <div className="token-day-line">
-              <span>
-                <CalendarDays size={15} />
-                {shortDate(selected)}
-              </span>
-              <strong>
-                {loading ? '—' : number(day?.total_tokens ?? null)} <small>{unit}</small>
-              </strong>
-              <span>
-                <MessageSquare size={15} />
-                {devices?.some((d) => d.report) ? day?.turns : '—'} {uiText('turnsUnit')}
-              </span>
-              <span className={day?.complete ? 'token-complete' : 'token-incomplete'}>
-                {day?.complete && <Check size={14} />} {loading ? '—' : status(Boolean(day?.complete))}
-              </span>
-            </div>
-            <Breakdown>
-              <ToggleGroup
-                className="token-segment token-grouping"
-                value={[groupBy]}
-                aria-label={uiText('groupBy')}
-                onValueChange={(v) => {
-                  if (v.length) setGroupBy(v[0] as GroupBy);
-                }}
-              >
-                <Toggle value="none">{uiText('overview')}</Toggle>
-                <Toggle value="agent">{uiText('agentLabel')}</Toggle>
-                <Toggle value="model">{uiText('modelLabel')}</Toggle>
-              </ToggleGroup>
-              {groupBy !== 'none' ? (
-                <div
-                  className="token-group-table token-table-scroll"
-                  tabIndex={0}
-                  role="region"
-                  aria-label={uiText('tokenBreakdown')}
-                >
-                  <table className="token-table">
-                    <thead>
-                      <tr>
-                        <th scope="col">{groupBy === 'agent' ? uiText('agentLabel') : uiText('modelLabel')}</th>
-                        <th scope="col">{uiText('totalTokens')}</th>
-                        <th scope="col">{shortDate(selected)}</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {groups?.map((group) => {
-                        const day = group.days.find((d) => d.from_ms === selected);
-                        const agent = groupBy === 'agent' && group.label;
-                        return (
-                          <tr key={group.id}>
-                            <th scope="row">
-                              <div className="token-attribution">
-                                {agent && <AgentIcon agent={agent} size={16} />}
-                                <span>{(agent && agentNames[agent]) || group.label || uiText('unknown')}</span>
-                                <i>
-                                  <span
-                                    style={{ width: ((group.total || 0) / (groups[0]?.total || 1)) * 100 + '%' }}
-                                  />
-                                </i>
-                              </div>
-                            </th>
-                            <td>
-                              {number(group.total)}
-                              {!group.days.every((d) => d.complete) && ' *'}
-                            </td>
-                            <td>
-                              {number(day?.total_tokens ?? null)}
-                              {day && !day.complete && ' *'}
-                            </td>
-                          </tr>
-                        );
-                      })}
-                      {!groups?.length && (
-                        <tr>
-                          <td colSpan={3}>{refreshing ? uiText('loading') : error ? '—' : uiText('noActivity')}</td>
-                        </tr>
-                      )}
-                    </tbody>
-                  </table>
-                </div>
-              ) : (
-                <>
-                  {noActivity && <p className="token-empty">{uiText('noActivity')}</p>}
-                  {devices && (
-                    <div className="token-devices">
-                      {devices.map((device) => {
-                        const reading = device.report?.days.find((d) => d.from_ms === selected);
-                        return (
-                          <div className="token-device" key={device.id}>
-                            <Monitor size={14} />
-                            <span>{device.name || uiText('thisDevice')}</span>
-                            <strong>{number(reading?.total_tokens ?? null)}</strong>
-                            <small>
-                              {device.error ? uiText('unavailable') : status(Boolean(reading?.complete))}
-                            </small>
-                          </div>
-                        );
-                      })}
-                    </div>
-                  )}
-                </>
-              )}
-            </Breakdown>
-          </section>
         </section>
         {unavailable > 0 && (
           <div className="token-unavailable" role="status">

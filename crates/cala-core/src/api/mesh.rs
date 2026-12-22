@@ -437,6 +437,7 @@ fn allowed(method: &Method, path: &str, bot: bool) -> bool {
                 | ["bot", "files" | "schedules", _]
                 | ["bot", "schedules", _, "runs"]
                 | ["mesh", "identity" | "memory" | "board"]
+                | ["spaces", _, "monitor" | "token-activity" | "archive"]
                 | ["mesh", "spaces", _, "snapshot"]
                 | ["tasks", _, "session", "side", _]
         ),
@@ -450,12 +451,15 @@ fn allowed(method: &Method, path: &str, bot: bool) -> bool {
                 | ["tasks", _, "session", "side", _]
                 | ["tasks", _, "session", "prediction"]
                 | ["races", _, "adopt"]
-                | ["topics", _, "races"]
+                | ["topics", _, "races" | "archive"]
         ),
         Method::PUT => matches!(p.as_slice(), ["bot", "memory"]),
         Method::DELETE => matches!(
             p.as_slice(),
-            ["bot", "memory", _] | ["bot", "schedules", _] | ["tasks", _, "session", "side", _]
+            ["bot", "memory", _]
+                | ["bot", "schedules", _]
+                | ["tasks", _, "session", "side", _]
+                | ["topics", _, "archive"]
         ),
         _ => false,
     }

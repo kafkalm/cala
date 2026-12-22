@@ -28,18 +28,22 @@ export function workspaceReader<T>(read: () => Promise<T>, publish: (value: T) =
 }
 
 // Pause in the background. Resume immediately when the window or network returns.
-export function pollWhileVisible(read: () => Promise<void>, onError: (error: unknown) => void) {
+export function pollWhileVisible(
+  read: () => Promise<void>,
+  onError: (error: unknown) => void,
+  interval = 3500,
+) {
   let timer: ReturnType<typeof setTimeout>,
     stopped = false,
     running = false,
-    delay = 3500;
+    delay = interval;
   async function tick() {
     clearTimeout(timer);
     if (stopped || running || document.hidden) return;
     running = true;
     try {
       await read();
-      delay = 3500;
+      delay = interval;
     } catch (error) {
       if (!stopped) onError(error);
       delay = Math.min(30000, delay * 2);

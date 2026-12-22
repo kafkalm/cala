@@ -6,7 +6,6 @@ use grep_searcher::{sinks::UTF8, BinaryDetection, SearcherBuilder};
 use ignore::{WalkBuilder, WalkState};
 use serde::Serialize;
 use std::{
-    collections::HashMap,
     path::Path as FsPath,
     sync::{LazyLock, Mutex},
     time::Duration,
@@ -57,7 +56,9 @@ struct Pending {
     receiver: mpsc::Receiver<Entry>,
     touched: std::time::Instant,
 }
-static SEARCHES: LazyLock<Mutex<HashMap<String, Pending>>> = LazyLock::new(Default::default);
+static SEARCHES: LazyLock<Mutex<hashlink::LinkedHashMap<String, Pending>>> =
+    LazyLock::new(Default::default);
+const MAX_SEARCHES: usize = 64;
 const LIMIT: usize = 200;
 const FILE_LIMIT: u64 = 16 * 1024 * 1024;
 
@@ -112,7 +113,10 @@ async fn browse(app: &App, scope: Scope, input: Input) -> ApiResult {
             .case_insensitive(true)
             .build(&query)
             .map_err(anyhow::Error::from)?;
-        let (tx, receiver) = mpsc::channel(64);
+        // The extra result signals truncation. The entire bounded result
+        // must fit even if the user leaves after page one, otherwise a
+        // blocked producer holds the checkout lock until cursor expiry.
+        let (tx, receiver) = mpsc::channel(LIMIT + 1);
         tokio::task::spawn_blocking(move || {
             let _guard = guard;
             search(&root, mode, &query, matcher, tx);
@@ -123,10 +127,9 @@ async fn browse(app: &App, scope: Scope, input: Input) -> ApiResult {
             tokio::spawn(async {
                 loop {
                     tokio::time::sleep(Duration::from_secs(30)).await;
-                    SEARCHES
-                        .lock()
-                        .unwrap()
-                        .retain(|_, search| search.touched.elapsed() < Duration::from_secs(30));
+                    SEARCHES.lock().unwrap().retain_with_order(|_, search| {
+                        search.touched.elapsed() < Duration::from_secs(30)
+                    });
                 }
             });
         });
@@ -175,7 +178,11 @@ async fn batch(cursor: String, mut pending: Pending) -> Value {
         }
     }
     pending.touched = std::time::Instant::now();
-    SEARCHES.lock().unwrap().insert(cursor.clone(), pending);
+    let mut searches = SEARCHES.lock().unwrap();
+    if searches.len() == MAX_SEARCHES {
+        searches.pop_front();
+    }
+    searches.insert(cursor.clone(), pending);
     json!({"entries":entries,"cursor":cursor})
 }
 
@@ -256,7 +263,7 @@ fn search(root: &FsPath, mode: Mode, query: &str, matcher: RegexMatcher, tx: mps
                 let send = |hit| {
                     count.fetch_add(1, Relaxed) <= LIMIT
                         && tx
-                            .blocking_send(Entry {
+                            .try_send(Entry {
                                 path: path.clone(),
                                 directory: false,
                                 hit,
@@ -313,6 +320,18 @@ fn search(root: &FsPath, mode: Mode, query: &str, matcher: RegexMatcher, tx: mps
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn search_releases_checkout_without_waiting_for_a_second_page() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(dir.path().join("many.txt"), "match\n".repeat(400)).unwrap();
+        let (tx, mut rx) = mpsc::channel(LIMIT + 1);
+        let matcher = RegexMatcher::new("match").unwrap();
+        search(dir.path(), Mode::Content, "match", matcher, tx);
+        assert!(rx.is_closed());
+        assert_eq!(rx.len(), LIMIT + 1);
+        assert_eq!(rx.try_recv().unwrap().hit.unwrap().line, 1);
+    }
 
     #[test]
     fn content_matches_are_literal_and_respect_ignored_files() {

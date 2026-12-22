@@ -11,7 +11,7 @@ function installFeishuMenu() {
     const base = process.env.CALA_URL || 'http://127.0.0.1:4318';
     const token = await hostToken();
     // Pairing and remote requests have their own Core-side route and handshake deadlines.
-    const coreSetsDeadline = file || /^\/v1\/extensions\//.test(route) || route.startsWith('/v1/providers/usage?') || route.startsWith('/v1/hosts/') || ((route === '/v1/peers' || route === '/v1/peers/ssh') && method === 'POST');
+    const coreSetsDeadline = file || (route === '/v1/projects' && body?.clone_url) || /^\/v1\/extensions\//.test(route) || route.startsWith('/v1/providers/usage?') || route.startsWith('/v1/hosts/') || ((route === '/v1/peers' || route === '/v1/peers/ssh') && method === 'POST');
     const res = await fetch(base+route,{
       method, redirect:'error',signal:coreSetsDeadline?undefined:AbortSignal.timeout(15000),
       headers:{Authorization:'Bearer '+token,'Content-Type':'application/json',...(idempotencyKey?{'Idempotency-Key':idempotencyKey}:{})},
@@ -24,8 +24,9 @@ function installFeishuMenu() {
   }
   async function manage(win) {
     try{
-      const [snap,{bindings},spaces,{feishu}]=await Promise.all([api('/v1/snapshot'),api('/v1/connectors/feishu/bindings'),api('/v1/spaces'),api('/v1/connection-catalog')]);
-      const items=[...spaces.map(s=>({...s,kind:'base'})),...snap.projects.map(p=>({...p,kind:'chat',name:spaces.find(s=>s.id===p.space_id)?.name+' / '+p.name}))].map(p=>({label:p.name,submenu:[p.kind].flatMap(kind=>{
+      const [snap,{bindings},spaces,{feishu}]=await Promise.all([api('/v1/snapshot?projects_only=true'),api('/v1/connectors/feishu/bindings'),api('/v1/spaces'),api('/v1/connection-catalog')]);
+      const byId=new Map(spaces.map(s=>[s.id,s]));
+      const items=[...spaces.map(s=>({...s,kind:'base'})),...snap.projects.map(p=>({...p,kind:'chat',name:byId.get(p.space_id)?.name+' / '+p.name}))].map(p=>({label:p.name,submenu:[p.kind].flatMap(kind=>{
         const binding=bindings.find(b=>b.kind===kind&&(kind==='base'?b.space_id:b.project_id)===p.id);
         const label=kind==='chat'?uiText('projectGroup'):uiText('feishuBase');
         const run=fn=>async()=>{try{await fn()}catch(e){dialog.showErrorBox(uiText('feishuAndLark'),e.message)}};
@@ -34,7 +35,7 @@ function installFeishuMenu() {
           const target=kind==='chat'?value:value.match(/^https:\/\/[\w-]+\.(?:feishu\.cn|larksuite\.com)\/base\/([a-zA-Z0-9]+)(?:[?#/].*)?$/)?.[1];
           if(!target || (kind==='chat'&&!/^oc_[a-zA-Z0-9]+$/.test(target)))
             throw Error(kind==='chat'?uiText('copyGroupId'):uiText('copyBase'));
-          const space=kind==='base'?p:spaces.find(s=>s.id===p.space_id);
+          const space=kind==='base'?p:byId.get(p.space_id);
           const brand=kind==='base'?(value.includes('.larksuite.com/base/')?'lark':'feishu'):null;
           const choices=feishu.filter(a=>(!brand||(a.brand||'feishu')===brand)&&(!space?.feishu_connections||space.feishu_connections.includes(a.id)));
           if(!choices.length)throw Error(uiText('noConnectionEnabledInThisSpace'));

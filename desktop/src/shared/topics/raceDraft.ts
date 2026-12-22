@@ -16,7 +16,7 @@ export function taskHeading(task:SessionTask,index?:number,topic?:{title:string;
   if(index==null&&(task.title!==topic?.title||workspaceRef(task.id).id!==topic.entry_task_id))return task.title;
   const prefix=index==null?'':entryLabel(index)+' · ';
   const stored=task.title.startsWith(prefix)?task.title.slice(prefix.length):task.title;
-  const first=task.prompt?.trim().split('\n',1)[0].trim();
+  const first=task.prompt_heading??task.prompt?.trim().split('\n',1)[0].trim();
   return first&&!first.startsWith('Cala attachment: ')?Array.from(first.slice(0,128)).slice(0,64).join(''):stored;
 }
 

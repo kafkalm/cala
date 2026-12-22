@@ -14,6 +14,7 @@ test('statistics issues one Core business request with native scope and grouping
  const calls=[];const expected={days:[],groups:[],devices:[]};
  const result=await readTokenActivity(async(op,args)=>{calls.push({op,args});return expected},'personal',JSON.stringify(['remote','project']),boundaries,'model');
  assert.equal(result,expected);assert.equal(calls.length,1);assert.equal(calls[0].op,'tokenActivity');
+ assert.equal(calls[0].args.calendar_zone,Intl.DateTimeFormat().resolvedOptions().timeZone);
  assert.equal(calls[0].args.executor,'remote');assert.equal(calls[0].args.project_id,'project');assert.equal(calls[0].args.group_by,'model');
 });
 test('presets include both endpoints and cross a year or leap day',()=>{
@@ -25,4 +26,53 @@ test('presets include both endpoints and cross a year or leap day',()=>{
    assert.equal(days.at(-1),key==='lastYear'?+new Date(2025,0,1):+new Date(2025,0,3));
  }
  assert.equal(presetPeriod('lastSevenDays',today).from,+new Date(2024,11,27));
+});
+
+test('cache hit weights paired inputs; missing prices never become zero from idle days',()=>{
+ const {activityMetrics}=mod.exports;
+ const idle={turns:0,cost_usd:0};
+ const paid={turns:1,cache_input_tokens:100,cached_input_tokens:20,cost_usd:0.012};
+ const unpriced={turns:1,cache_input_tokens:900,cached_input_tokens:880,cost_usd:null};
+ assert.deepEqual(activityMetrics([idle,paid,unpriced]),{turns:2,cache:.9,cost:.012});
+ assert.equal(activityMetrics([idle,unpriced]).cost,null);
+ assert.equal(activityMetrics([idle]).cost,0);
+ assert.equal(activityMetrics([idle]).cache,null);
+ assert.equal(activityMetrics([{turns:0,cost_usd:null}]).cost,null);
+});
+test('daily and monthly totals sum readings without treating missing samples as zero',()=>{
+ const {tokenTotal,activityTrend}=mod.exports;
+ const idle={turns:0,total_tokens:0};
+ const missing={turns:1,total_tokens:null};
+ const measured={turns:1,total_tokens:400};
+ assert.equal(tokenTotal([idle,missing,measured]),400);
+ assert.equal(tokenTotal([idle,missing]),null);
+ assert.equal(tokenTotal([idle]),0);
+ assert.equal(tokenTotal([]),null);
+ const days=Array.from({length:43},(_,i)=>({from_ms:+new Date(2026,0,i+1),...(i===0?missing:i===32?measured:idle)}));
+ assert.deepEqual(activityTrend(days).map(b=>b.total),[null,400]);
+});
+test('trend keeps daily values through 42 days and groups longer periods by local month',()=>{
+ const {activityTrend}=mod.exports;
+ const days=Array.from({length:43},(_,i)=>({from_ms:+new Date(2025,11,i+1),total_tokens:i===0?null:1,turns:1}));
+ assert.equal(activityTrend(days.slice(1)).length,42);
+ const trend=activityTrend(days);
+ assert.deepEqual(trend.map(b=>b.total),[30,12]);
+});
+
+test('one snapshot gives both distributions across devices, including unlabelled old hosts',()=>{
+ const {activityDistributions}=mod.exports;
+ const readers=[
+   {report:{days:[{turns:3,total_tokens:42,breakdown:[
+     {agent:'codex',model:'m',total_tokens:7},
+     {agent:'codex',model:'s',total_tokens:35},
+     {agent:'claude',model:'x',total_tokens:null},
+   ]}]}},
+   {report:{days:[{turns:1,total_tokens:8,breakdown:[{agent:'claude',model:'m',total_tokens:8}]}]}},
+   {report:{days:[{turns:1,total_tokens:2},{turns:0,total_tokens:0}]}},
+   {report:null},
+ ];
+ const names=rows=>rows.map(({label,total})=>[label,total]);
+ const groups=activityDistributions(readers);
+ assert.deepEqual(names(groups.agent),[['codex',42],['claude',8],[null,2]]);
+ assert.deepEqual(names(groups.model),[['s',35],['m',15],[null,2],['x',null]]);
 });

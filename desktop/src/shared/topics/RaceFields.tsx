@@ -9,7 +9,7 @@ import {AgentPicker,type AgentOptions,type AgentSelection} from './AgentPicker';
 import {entryLabel,type RaceEntry,type RaceKind} from './raceDraft';
 export type {Race} from './raceDraft';
 
-export type RaceSource={id:string;title:string;prompt?:string;orchestrate?:boolean;commander?:string;lead?:AgentSelection;agent?:AgentSelection};
+export type RaceSource={id:string;title:string;prompt?:string;promptTask?:string;orchestrate?:boolean;commander?:string;lead?:AgentSelection;agent?:AgentSelection};
 export const raceLabel=(kind:RaceKind)=>kind==='worker'?uiText('workerRace'):
   uiText('race')+' · '+uiText(kind==='team'?'collaborate':'solo');
 

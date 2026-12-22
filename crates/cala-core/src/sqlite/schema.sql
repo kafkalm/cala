@@ -298,33 +298,9 @@ CREATE INDEX radar_evidence_finding ON radar_evidence(finding);
 
 CREATE INDEX radar_sources_due ON radar_sources(kind, next_poll) WHERE enabled;
 
-CREATE INDEX card_events_by_task ON events(task_id,id)
-WHERE kind IN ('started','turn.started','session.agent_switched','request.pending','request.answered','request.expired','completed','failed','interrupted')
-   OR (kind='agent.frame' AND json_extract(payload,'$.method') IN ('thread/tokenUsage/updated','turn/completed'));
-
-CREATE INDEX monitor_turn_window ON events(created_at,task_id) WHERE kind='turn.started';
-
 CREATE INDEX tasks_by_topic_status ON tasks(topic_id,status);
 
 CREATE INDEX radar_findings_project ON radar_findings(project);
-
-CREATE VIEW card_events AS
-SELECT task_id,id,CAST(round(unixepoch(created_at,'subsec')*1000) AS INTEGER) AS at,
-  CASE WHEN kind='agent.frame' THEN json_extract(payload,'$.method') ELSE kind END AS event,
-  CASE kind WHEN 'turn.started' THEN json_object('thread',json_extract(payload,'$.thread_id'),'turn',json_extract(payload,'$.turn_id'))
-    WHEN 'request.pending' THEN json_object('id',json_extract(payload,'$.id'),'blocking',coalesce(json_extract(payload,'$.interaction.blocking'),1))
-    WHEN 'request.answered' THEN json_object('id',json_extract(payload,'$.id'))
-    WHEN 'request.expired' THEN json_object('id',json_extract(payload,'$.id'))
-    WHEN 'agent.frame' THEN json_object('thread',json_extract(payload,'$.params.threadId'),
-        'turn',coalesce(json_extract(payload,'$.params.turn.id'),json_extract(payload,'$.params.turnId')),
-        'total',json_extract(payload,'$.params.tokenUsage.total'),
-        'usage',json_extract(payload,'$.params.turn.error.usage'),
-        'claude',json_extract(payload,'$.params.turn.error.type'),
-        'stopReason',json_extract(payload,'$.params.turn.error.stopReason'))
-    ELSE '{}' END AS data
-FROM events
-WHERE kind IN ('started','turn.started','session.agent_switched','request.pending','request.answered','request.expired','completed','failed','interrupted')
-   OR (kind='agent.frame' AND json_extract(payload,'$.method') IN ('thread/tokenUsage/updated','turn/completed'));
 
 CREATE VIEW project_provider AS
  SELECT p.id, COALESCE(p.default_connection_id,

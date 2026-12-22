@@ -86,6 +86,10 @@ with tempfile.TemporaryDirectory(prefix='cala-cli-') as tmp:
         assert draft['id'] in run('topic','list',project)
         task=cli('task','create',draft['id'],'Code review','--prompt','check code')
         assert task['status']=='queued' and task['id'] in run('task','list',draft['id'])
+        for path,flags in (('/v1/snapshot',()),('/v1/spaces/personal/snapshot',('--space','personal'))):
+            expected = cli('api','GET',path)['projects']
+            assert cli('api','GET',path+'?projects_only=true') == {'projects':expected}
+            assert cli('project','list',*flags) == expected
         assert cli('api','GET','/v1/tasks/'+task['id'])==cli('task','get',task['id'])
         assert cli('agent','models','codex')==cli('models','codex')
         assert cli('peer','list')==cli('peers')

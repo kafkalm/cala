@@ -1,6 +1,5 @@
 import TokenStackGlyph from '@assets/desktop/monitor/token-stack.inline.svg';
 import {compactNumber,rateNumber} from '../../i18n/format';
-import {uiText} from '../../i18n';
 import {Popover} from '@base-ui/react/popover';
 import React, {useEffect, useRef, useState} from 'react';
 import type {Appearance} from '../../useAppearance';
@@ -140,13 +139,11 @@ function TelemetryCell({
   kind,
   value,
   t,
-  suffix,
   onClick
 }: {
   kind: Metric;
   value: number | null;
   t: Appearance['t'];
-  suffix?: React.ReactNode;
   onClick?:()=>void;
 }) {
   const Tag=onClick?'button':'div';
@@ -167,7 +164,6 @@ function TelemetryCell({
       <span className="wm-cell-body">
         <strong className="wm-val" ref={reading}>
           {formatMetric(kind, value)}
-          {suffix}
         </strong>
         {value === null && <span className="sr-only">{t('monitorNoTelemetry')}</span>}
       </span>
@@ -180,16 +176,16 @@ function TelemetryCell({
 }
 
 export function WorkspaceMonitor({
-  cards, appearance, openStatistics, space, projectId
+  cards, appearance, openStatistics, space, projectId, revision
 }: {
   cards: Topic[];
   appearance: Appearance;
   openStatistics:()=>void;
-  space:string;projectId:string;
+  space:string;projectId:string;revision?:string;
 }) {
   const {t} = appearance;
   const {visible, toggle} = useMonitorPreferences();
-  const telemetry=useWorkspaceTelemetry(space,projectId,(visible.includes('monitorUsage')||visible.includes('monitorRate')));
+  const telemetry=useWorkspaceTelemetry(space,projectId,(visible.includes('monitorUsage')||visible.includes('monitorRate')), revision);
 
   const values: Record<Metric, number | null> = {
     monitorUsage: telemetry?.total_tokens ?? null,
@@ -210,16 +206,6 @@ export function WorkspaceMonitor({
                   kind={key}
                   value={values[key]}
                   t={t}
-                  suffix={
-                    key === 'monitorUsage' && values[key] !== null && !telemetry?.complete ? (
-                      <span
-                        className="wm-partial"
-                        title={uiText('partialUsage')}
-                      >
-                        *
-                      </span>
-                    ) : undefined
-                  }
                 />
           ))}
         </div>

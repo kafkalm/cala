@@ -47,11 +47,11 @@ pub(crate) enum Meter {
     FinalStep,
 }
 pub(crate) type Latest = for<'a> fn(&'a Client, &'a Version) -> BoxFuture<'a, Result<Version>>;
+type CatalogCommand =
+    for<'a> fn(&'a str, &'a Path, &'a [(String, String)]) -> BoxFuture<'a, Result<Vec<Value>>>;
 pub(crate) enum Catalog {
     Rpc(&'static [&'static str]),
-    Command(
-        for<'a> fn(&'a str, &'a Path, &'a [(String, String)]) -> BoxFuture<'a, Result<Vec<Value>>>,
-    ),
+    Command(CatalogCommand),
 }
 pub(crate) enum Distribution {
     Cli(Latest),

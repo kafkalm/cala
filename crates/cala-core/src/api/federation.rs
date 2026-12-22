@@ -1,34 +1,47 @@
 //! Shared one-hop reads and domain reducers. Native peer APIs never recurse into this module.
 //! Authenticated desktop and paired clients share these read-only workspace views.
+mod board;
+pub(super) use board::{direct_snapshot, raw_snapshot, snapshot};
+#[cfg(test)]
+use board::{merge_snapshot, workspace_revision};
+
 use super::*;
+use crate::queries::board::BoardView;
 use axum::{body::Bytes, http::Method};
 use std::collections::{BTreeMap, HashSet};
 use tokio::task::JoinSet;
 
 #[derive(Clone)]
 enum Read {
-    Snapshot(Option<String>),
+    Snapshot {
+        space: Option<String>,
+        local_revision: Option<String>,
+        view: BoardView,
+    },
     Catalog,
     Monitor {
         space: String,
         project: Option<String>,
+        calendar_zone: Option<String>,
         from: i64,
         to: i64,
     },
     Activity {
         space: String,
         project: Option<String>,
+        calendar_zone: Option<String>,
         boundaries: Vec<i64>,
     },
 }
 impl Read {
     fn route(&self) -> String {
         let (path, params) = match self {
-            Self::Snapshot(_) => return "/v1/snapshot".into(),
+            Self::Snapshot { .. } => return "/v1/snapshot?active=true".into(),
             Self::Catalog => return "/v1/connection-catalog".into(),
             Self::Monitor {
                 space,
                 project,
+                calendar_zone,
                 from,
                 to,
             } => (
@@ -37,11 +50,13 @@ impl Read {
                     ("from_ms", from.to_string()),
                     ("to_ms", to.to_string()),
                     ("project_id", project.clone().unwrap_or_default()),
+                    ("calendar_zone", calendar_zone.clone().unwrap_or_default()),
                 ],
             ),
             Self::Activity {
                 space,
                 project,
+                calendar_zone,
                 boundaries,
             } => (
                 format!("/v1/spaces/{}/token-activity", encode(space)),
@@ -55,6 +70,7 @@ impl Read {
                             .join(","),
                     ),
                     ("project_id", project.clone().unwrap_or_default()),
+                    ("calendar_zone", calendar_zone.clone().unwrap_or_default()),
                 ],
             ),
         };
@@ -66,9 +82,20 @@ impl Read {
         }
         format!("{path}?{}", query.finish())
     }
-    async fn local(&self, app: Arc<App>, snapshot: Value) -> anyhow::Result<Value> {
+    async fn local(self, app: Arc<App>) -> anyhow::Result<Value> {
         Ok(match self {
-            Self::Snapshot(_) => snapshot,
+            Self::Snapshot {
+                space,
+                local_revision,
+                view,
+            } => {
+                if let (Some(id), Some(key)) = (&space, local_revision) {
+                    if app.board_update(id, Some(&key), None).await?.is_some() {
+                        return Ok(json!({"unchanged":true,"revision":key}));
+                    }
+                }
+                app.board_snapshot(space.as_deref(), view).await?
+            }
             Self::Catalog => {
                 super::channels::catalog(State(app), Query(Default::default()))
                     .await
@@ -78,16 +105,37 @@ impl Read {
             Self::Monitor {
                 space,
                 project,
+                calendar_zone,
                 from,
                 to,
-            } => app.db.monitor(space, project.as_deref(), *from, *to)?,
+            } => {
+                report(app, move |db| {
+                    db.monitor(
+                        &space,
+                        project.as_deref(),
+                        from,
+                        to,
+                        calendar_zone.as_deref(),
+                    )
+                })
+                .await?
+            }
             Self::Activity {
                 space,
                 project,
+                calendar_zone,
                 boundaries,
-            } => app
-                .db
-                .token_activity(space, project.as_deref(), boundaries)?,
+            } => {
+                report(app, move |db| {
+                    db.token_activity(
+                        &space,
+                        project.as_deref(),
+                        &boundaries,
+                        calendar_zone.as_deref(),
+                    )
+                })
+                .await?
+            }
         })
     }
 }
@@ -102,6 +150,22 @@ struct HostRead {
     error: Option<String>,
 }
 impl HostRead {
+    fn result(peer: Value, result: Result<Value, String>) -> Self {
+        match result {
+            Ok(data) => Self {
+                peer,
+                data: Some(data),
+                stale: false,
+                error: None,
+            },
+            Err(error) => Self {
+                peer,
+                data: None,
+                stale: false,
+                error: Some(error),
+            },
+        }
+    }
     fn snapshot(cached: Option<Value>, current: impl FnOnce() -> Value) -> Self {
         // Refresh may have changed the peer state. Move the matching board with it.
         let (peer, data, stale) = match cached {
@@ -135,70 +199,42 @@ impl HostRead {
         json!({"host_id":self.id(),"name":self.peer["name"],"state":if self.complete(){"online"}else{"unavailable"},"stale":self.stale,"error":self.error,"available":self.complete()})
     }
 }
-async fn collect(app: Arc<App>, read: Read, owner: Option<&str>) -> anyhow::Result<Vec<HostRead>> {
-    let (local, mut info) = if let Read::Snapshot(space) = &read {
-        let board = app.board_snapshot(space.as_deref())?;
-        let device = board["device"].clone();
-        (board, device)
-    } else {
-        (
-            Value::Null,
-            crate::queries::cards::device(app.db.host_id()?),
-        )
-    };
-    info["path"] = json!("local");
-    let local_id = info["host_id"].as_str().unwrap_or("").to_owned();
+async fn collect(
+    app: Arc<App>,
+    read: Read,
+    owner: Option<&str>,
+    actor: Option<axum::Extension<mesh::Actor>>,
+) -> anyhow::Result<Vec<HostRead>> {
+    let local_id = app.db.host_id()?;
     let mut seen = HashSet::from([local_id.clone()]);
     let mut pending = JoinSet::new();
-    if owner.is_none_or(|id| id.is_empty() || id == local_id) {
-        let app = app.clone();
-        let read = read.clone();
-        pending.spawn(async move {
-            match read.local(app, local).await {
-                Ok(data) => HostRead {
-                    peer: info,
-                    data: Some(data),
-                    stale: false,
-                    error: None,
-                },
-                Err(e) => HostRead {
-                    peer: info,
-                    data: None,
-                    stale: false,
-                    error: Some(e.to_string()),
-                },
-            }
-        });
-    }
+    // Personal clients must carry their own identity even on a direct hop.
+    // Only the owner can use the peer-wide offline snapshot.
+    let scoped = actor.as_ref().is_some_and(|a| !a.device.is_empty());
+    let mut via = if actor.is_some() {
+        app.peers.via.lock().unwrap().clone()
+    } else {
+        Default::default()
+    };
     for peer in app.peers.all() {
         let info = peer.info();
         let id = info["host_id"].as_str().unwrap_or("");
-        if !seen.insert(id.to_owned()) || owner.is_some_and(|owner| owner != id) {
+        if owner.is_some_and(|owner| owner != id) || seen.contains(id) {
             continue;
         }
+        if scoped {
+            let mut info = info;
+            info.as_object_mut().unwrap().remove("device_id");
+            via.insert(info["host_id"].as_str().unwrap().to_owned(), info);
+            continue;
+        }
+        seen.insert(id.to_owned());
         let app = app.clone();
         let read = read.clone();
         pending.spawn(async move {
-            if matches!(read, Read::Snapshot(_)) {
-                let fresh = if let Ok(guard) = peer.refresh.clone().try_lock_owned() {
-                    let app = app.clone();
-                    let peer = peer.clone();
-                    tokio::time::timeout(
-                        std::time::Duration::from_millis(750),
-                        tokio::spawn(async move {
-                            let _guard = guard;
-                            app.peers.snapshot(&peer).await
-                        }),
-                    )
-                    .await
-                    .ok()
-                    .and_then(|r| r.ok())
-                    .and_then(|r| r.ok())
-                } else {
-                    None
-                };
-                let cached = fresh.or_else(|| app.peers.cached_snapshot(&peer, true).ok());
-                return HostRead::snapshot(cached, || peer.info());
+            if let Read::Snapshot { local_revision, .. } = read {
+                let cached = app.peers.snapshot(&peer, local_revision.is_some()).await;
+                return Some(HostRead::snapshot(cached, || peer.info()));
             }
             let result = tokio::time::timeout(
                 std::time::Duration::from_secs(8),
@@ -213,25 +249,80 @@ async fn collect(app: Arc<App>, read: Read, owner: Option<&str>) -> anyhow::Resu
                 Ok(Ok((status, _, _))) => Err(format!("HTTP {status}")),
                 _ => Err("Device unavailable".into()),
             };
-            match result {
-                Ok(data) => HostRead {
-                    peer: info,
-                    data: Some(data),
-                    stale: false,
-                    error: None,
-                },
-                Err(error) => HostRead {
-                    peer: info,
-                    data: None,
-                    stale: false,
-                    error: Some(error),
-                },
-            }
+            Some(HostRead::result(info, result))
         });
     }
+    if let Some(axum::Extension(actor)) = actor {
+        for (target, info) in via {
+            if owner.is_some_and(|id| id != target) || seen.contains(&target) {
+                continue;
+            }
+            let relay = info["via"].as_str();
+            let Some(peer) = app.peers.get(relay.unwrap_or(&target)) else {
+                continue;
+            };
+            let board = matches!(read, Read::Snapshot { .. });
+            let path = if relay.is_some() {
+                format!(
+                    "/v1/workspace/v2/hosts/{target}/{}",
+                    read.route().trim_start_matches("/v1/")
+                )
+            } else if board {
+                "/v1/mesh/board?active=true".into()
+            } else {
+                read.route()
+            };
+            let app = app.clone();
+            let subject = actor.subject.clone();
+            pending.spawn(async move {
+                let data = match tokio::time::timeout(
+                    std::time::Duration::from_millis(750),
+                    app.peers.forward_as(
+                        &peer,
+                        Method::GET,
+                        &path,
+                        Bytes::new(),
+                        None,
+                        Some(&subject),
+                    ),
+                )
+                .await
+                {
+                    Ok(Ok((
+                        StatusCode::FORBIDDEN | StatusCode::NOT_FOUND | StatusCode::UNAUTHORIZED,
+                        _,
+                        _,
+                    ))) => return None,
+                    Ok(Ok((StatusCode::OK, body, _))) => serde_json::from_slice::<Value>(&body)
+                        .ok()
+                        .filter(|v| !board || v["device"]["host_id"] == target),
+                    _ => None,
+                };
+                Some(HostRead {
+                    peer: info,
+                    stale: data.is_none(),
+                    data,
+                    error: None,
+                })
+            });
+        }
+    }
     let mut hosts = Vec::new();
-    while let Some(host) = pending.join_next().await {
-        hosts.push(host?)
+    if owner.is_none_or(|id| id.is_empty() || id == local_id) {
+        let mut info = crate::queries::cards::device(local_id);
+        info["path"] = json!("local");
+        let snapshot = matches!(read, Read::Snapshot { .. });
+        let data = read.local(app).await;
+        let result = if snapshot {
+            // A local read failure must not replace the board with an empty view.
+            Ok(data?)
+        } else {
+            data.map_err(|e| e.to_string())
+        };
+        hosts.push(HostRead::result(info, result));
+    }
+    while let Some(row) = pending.join_next().await {
+        hosts.extend(row?)
     }
     if hosts.is_empty() {
         anyhow::bail!("Unknown execution host")
@@ -239,91 +330,29 @@ async fn collect(app: Arc<App>, read: Read, owner: Option<&str>) -> anyhow::Resu
     hosts.sort_by(|a, b| b.local().cmp(&a.local()).then_with(|| a.id().cmp(b.id())));
     Ok(hosts)
 }
-fn key(host: &str, id: &Value) -> Value {
-    if host.is_empty() {
-        id.clone()
-    } else {
-        json!(json!([host, id]).to_string())
-    }
-}
 fn rows<'a>(value: &'a Value, field: &str) -> impl Iterator<Item = &'a Value> {
     value[field].as_array().into_iter().flatten()
 }
-fn merge_snapshot(hosts: &[HostRead], space: &str) -> Value {
-    let mut result = json!({"projects":[],"topics":[],"tasks":[],"requests":[],"unavailable":[],"devices":hosts.iter().map(HostRead::status).collect::<Vec<_>>(),"snapshot_at":0});
-    for host in hosts {
-        if !host.complete() {
-            result["unavailable"]
-                .as_array_mut()
-                .unwrap()
-                .push(host.status());
-        }
-        let Some(data) = &host.data else { continue };
-        let owner = if host.local() { "" } else { host.id() };
-        let mut projects = HashSet::new();
-        let mut topics = HashSet::new();
-        let mut tasks = HashSet::new();
-        for p in rows(data, "projects").filter(|p| p["space_id"] == space) {
-            projects.insert(p["id"].to_string());
-            let mut p = p.clone();
-            p["id"] = key(owner, &p["id"]);
-            p["hostId"] = json!(owner);
-            p["deviceName"] = host.peer["name"].clone();
-            result["projects"].as_array_mut().unwrap().push(p);
-        }
-        for t in rows(data, "topics").filter(|t| projects.contains(&t["project_id"].to_string())) {
-            topics.insert(t["id"].to_string());
-            let mut t = t.clone();
-            t["id"] = key(owner, &t["id"]);
-            t["project_id"] = key(owner, &t["project_id"]);
-            t["hostId"] = json!(owner);
-            t["snapshot_at"] = data["snapshot_at"].clone();
-            let mut device = host.peer.clone();
-            device["kind"] = data["device"]["kind"].clone();
-            device["stale"] = json!(host.stale);
-            t["device"] = device;
-            result["topics"].as_array_mut().unwrap().push(t);
-        }
-        for t in rows(data, "tasks").filter(|t| topics.contains(&t["topic_id"].to_string())) {
-            tasks.insert(t["id"].to_string());
-            let mut t = t.clone();
-            t["id"] = key(owner, &t["id"]);
-            t["topic_id"] = key(owner, &t["topic_id"]);
-            result["tasks"].as_array_mut().unwrap().push(t);
-        }
-        for r in rows(data, "requests").filter(|r| tasks.contains(&r["task_id"].to_string())) {
-            let mut r = r.clone();
-            r["task_id"] = key(owner, &r["task_id"]);
-            result["requests"].as_array_mut().unwrap().push(r);
-        }
-        if host.local() {
-            result["snapshot_at"] = data["snapshot_at"].clone();
-        }
-    }
-    result
-}
-fn token_sum<'a>(readings: impl IntoIterator<Item = Option<&'a Value>>) -> Value {
+fn token_sum<'a>(readings: impl IntoIterator<Item = &'a Value>) -> Value {
     let mut known = None::<u64>;
-    let mut complete = true;
     let mut turns = 0;
-    let mut count = 0;
-    for value in readings {
-        count += 1;
-        match value {
-            Some(v) => {
-                if let Some(n) = v["total_tokens"].as_u64() {
-                    known = Some(known.unwrap_or(0).saturating_add(n));
-                }
-                complete &= v["complete"] == true;
-                turns += v["turns"].as_u64().unwrap_or(0);
+    let mut idle = false;
+    for reading in readings {
+        let count = reading["turns"].as_u64().unwrap_or(0);
+        turns += count;
+        if let Some(n) = reading["total_tokens"].as_u64() {
+            // Idle devices cannot supply a measurement for another device's active turns.
+            if count == 0 && n == 0 {
+                idle = true;
+            } else {
+                known = Some(known.unwrap_or(0).saturating_add(n));
             }
-            None => complete = false,
         }
     }
-    json!({"total_tokens":known,"complete":complete&&count>0,"turns":turns})
+    json!({"total_tokens":known.or((idle && turns == 0).then_some(0)),"turns":turns})
 }
 fn merge_monitor(hosts: &[HostRead]) -> Value {
-    let mut result = token_sum(hosts.iter().map(|h| h.data.as_ref()));
+    let mut result = token_sum(hosts.iter().filter_map(|h| h.data.as_ref()));
     let mut groups: BTreeMap<String, (u64, u64, u64)> = BTreeMap::new();
     for host in hosts {
         if let Some(data) = &host.data {
@@ -358,30 +387,45 @@ pub(super) enum GroupBy {
     Agent,
     Model,
 }
-fn merge_activity(hosts: &[HostRead], boundaries: &[i64], group_by: GroupBy) -> Value {
+fn merge_activity(hosts: Vec<HostRead>, boundaries: &[i64], group_by: GroupBy) -> Value {
     let mut days = Vec::new();
     let mut groups: BTreeMap<String, (Value, Vec<Value>)> = BTreeMap::new();
-    let zero = json!({"total_tokens":0,"complete":true,"turns":0});
+    let zero = json!({"total_tokens":0,"turns":0});
     for (index, window) in boundaries.windows(2).enumerate() {
-        let mut day = token_sum(
-            hosts
-                .iter()
-                .map(|h| h.data.as_ref().and_then(|r| r["days"].get(index))),
-        );
+        let readings = hosts
+            .iter()
+            .filter_map(|h| h.data.as_ref()?.get("days")?.get(index));
+        let mut day = token_sum(readings.clone());
+        let mut input = 0u64;
+        let mut cached = 0u64;
+        let mut cost = None;
+        for reading in readings.clone() {
+            if reading["turns"] == 0 {
+                continue;
+            }
+            input += reading["cache_input_tokens"].as_u64().unwrap_or(0);
+            cached += reading["cached_input_tokens"].as_u64().unwrap_or(0);
+            if let Some(usd) = reading["cost_usd"].as_f64() {
+                cost = Some(cost.unwrap_or(0.) + usd);
+            }
+        }
+        day["cache_input_tokens"] = json!(input);
+        day["cached_input_tokens"] = json!(cached);
+        day["cost_usd"] = json!(if day["turns"] == 0 && day["total_tokens"] == 0 {
+            Some(0.)
+        } else {
+            cost
+        });
         day["from_ms"] = json!(window[0]);
         day["to_ms"] = json!(window[1]);
         days.push(day);
         if matches!(group_by, GroupBy::None) {
             continue;
         }
-        for host in hosts {
-            let Some(reading) = host.data.as_ref().and_then(|r| r["days"].get(index)) else {
-                continue;
-            };
+        for reading in readings {
             let breakdown = reading["breakdown"]
                 .as_array()
-                .cloned()
-                .unwrap_or_else(|| vec![reading.clone()]);
+                .map_or(std::slice::from_ref(reading), Vec::as_slice);
             for value in breakdown {
                 let label = value[if matches!(group_by, GroupBy::Agent) {
                     "agent"
@@ -393,30 +437,35 @@ fn merge_activity(hosts: &[HostRead], boundaries: &[i64], group_by: GroupBy) -> 
                 let (_, buckets) = groups
                     .entry(id)
                     .or_insert_with(|| (label, vec![zero.clone(); boundaries.len() - 1]));
-                let previous = if buckets[index]["turns"] == 0 {
-                    None
-                } else {
-                    Some(&buckets[index])
-                };
-                buckets[index] = token_sum(previous.into_iter().map(Some).chain([Some(&value)]));
+                buckets[index] = token_sum([&buckets[index], value]);
             }
         }
     }
-    let partial = hosts.iter().any(|h| !h.complete());
     let groups: Vec<_> = groups
         .into_iter()
         .map(|(id, (label, mut buckets))| {
             for (i, day) in buckets.iter_mut().enumerate() {
                 day["from_ms"] = json!(boundaries[i]);
                 day["to_ms"] = json!(boundaries[i + 1]);
-                if partial {
-                    day["complete"] = json!(false)
-                }
             }
-            json!({"id":id,"label":label,"days":buckets})
+            let mut group = json!({"id":id,"label":label});
+            group["days"] = Value::Array(buckets);
+            group
         })
         .collect();
-    json!({"days":days,"groups":groups,"devices":hosts.iter().map(|h|json!({"id":h.id(),"name":h.peer["name"],"report":h.data,"error":h.error})).collect::<Vec<_>>()})
+    let devices = hosts
+        .into_iter()
+        .map(|h| {
+            let mut device = json!({"id":h.id(), "name":h.peer["name"], "error":h.error});
+            device["report"] = h.data.unwrap_or_default();
+            device
+        })
+        .collect();
+    let mut result = json!({});
+    result["days"] = Value::Array(days);
+    result["groups"] = Value::Array(groups);
+    result["devices"] = Value::Array(devices);
+    result
 }
 #[derive(Default, Deserialize)]
 pub(super) struct Scope {
@@ -434,6 +483,7 @@ impl Scope {
 pub(super) struct MonitorQuery {
     #[serde(flatten)]
     scope: Scope,
+    calendar_zone: Option<String>,
     from_ms: i64,
     to_ms: i64,
 }
@@ -441,118 +491,16 @@ pub(super) struct MonitorQuery {
 pub(super) struct ActivityQuery {
     #[serde(flatten)]
     scope: Scope,
+    calendar_zone: Option<String>,
     boundaries_ms: String,
     #[serde(default)]
     group_by: GroupBy,
-}
-// Keep the original workspace keys when an introduced phone bypasses its entry.
-pub(super) async fn direct_snapshot(
-    State(app): State<Arc<App>>,
-    Path(space): Path<String>,
-) -> ApiResult {
-    let board = app.board_snapshot(Some(&space))?;
-    let mut peer = board["device"].clone();
-    peer["path"] = json!("direct");
-    let at = board["snapshot_at"].clone();
-    let mut result = merge_snapshot(
-        &[HostRead {
-            peer,
-            data: Some(board),
-            stale: false,
-            error: None,
-        }],
-        &space,
-    );
-    result["snapshot_at"] = at;
-    Ok(Json(result))
-}
-
-pub(super) async fn snapshot(
-    State(app): State<Arc<App>>,
-    Path(space): Path<String>,
-    guest: Option<axum::Extension<mesh::Guest>>,
-    actor: Option<axum::Extension<mesh::Actor>>,
-) -> ApiResult {
-    let local = app.db.host_id().map_err(pairing::db_error)?;
-    // A personal client's remote reads must carry its own subject, including
-    // after the target revoked just this phone. The admin cache has wider scope.
-    let scoped = actor.as_ref().is_some_and(|a| !a.device.is_empty());
-    let owner = (guest.is_some() || scoped).then_some(local.as_str());
-    let mut hosts = collect(app.clone(), Read::Snapshot(Some(space.clone())), owner).await?;
-    if let Some(axum::Extension(actor)) = actor {
-        let mut via = app.peers.via.lock().unwrap().clone();
-        if scoped {
-            for peer in app.peers.all() {
-                let mut info = peer.info();
-                info.as_object_mut().unwrap().remove("device_id");
-                via.insert(info["host_id"].as_str().unwrap().to_owned(), info);
-            }
-        }
-        let mut reads = JoinSet::new();
-        for (target, info) in via {
-            if hosts.iter().any(|h| h.id() == target) {
-                continue;
-            }
-            let relay = info["via"].as_str();
-            let Some(peer) = app.peers.get(relay.unwrap_or(&target)) else {
-                continue;
-            };
-            let path = if relay.is_some() {
-                format!("/v1/workspace/v2/hosts/{target}/snapshot")
-            } else {
-                "/v1/mesh/board".into()
-            };
-            let app = app.clone();
-            let subject = actor.subject.clone();
-            reads.spawn(async move {
-                let data = match tokio::time::timeout(
-                    std::time::Duration::from_millis(750),
-                    app.peers.forward_as(
-                        &peer,
-                        Method::GET,
-                        &path,
-                        Bytes::new(),
-                        None,
-                        Some(&subject),
-                    ),
-                )
-                .await
-                {
-                    Ok(Ok((
-                        StatusCode::FORBIDDEN | StatusCode::NOT_FOUND | StatusCode::UNAUTHORIZED,
-                        _,
-                        _,
-                    ))) => return None,
-                    Ok(Ok((StatusCode::OK, body, _))) => serde_json::from_slice::<Value>(&body)
-                        .ok()
-                        .filter(|v| v["device"]["host_id"] == target),
-                    _ => None,
-                };
-                Some(HostRead {
-                    peer: info,
-                    stale: data.is_none(),
-                    data,
-                    error: None,
-                })
-            });
-        }
-        while let Some(row) = reads.join_next().await {
-            hosts.extend(row.map_err(anyhow::Error::from)?)
-        }
-        hosts.sort_by(|a, b| b.local().cmp(&a.local()).then_with(|| a.id().cmp(b.id())));
-    }
-    Ok(Json(merge_snapshot(&hosts, &space)))
-}
-pub(super) async fn raw_snapshot(State(app): State<Arc<App>>) -> ApiResult {
-    let hosts = collect(app, Read::Snapshot(None), None).await?;
-    Ok(Json(
-        json!({"hosts":hosts.iter().map(|h|json!({"peer":h.peer,"snapshot":h.data,"stale":h.stale})).collect::<Vec<_>>()}),
-    ))
 }
 pub(super) async fn monitor(
     State(app): State<Arc<App>>,
     Path(space): Path<String>,
     Query(query): Query<MonitorQuery>,
+    actor: Option<axum::Extension<mesh::Actor>>,
 ) -> ApiResult {
     if query.from_ms >= query.to_ms {
         return Err(ApiError(
@@ -566,10 +514,12 @@ pub(super) async fn monitor(
         Read::Monitor {
             space,
             project: query.scope.project_id.clone(),
+            calendar_zone: query.calendar_zone,
             from: query.from_ms,
             to: query.to_ms,
         },
         owner,
+        actor,
     )
     .await?;
     Ok(Json(merge_monitor(&hosts)))
@@ -578,6 +528,7 @@ pub(super) async fn activity(
     State(app): State<Arc<App>>,
     Path(space): Path<String>,
     Query(query): Query<ActivityQuery>,
+    actor: Option<axum::Extension<mesh::Actor>>,
 ) -> ApiResult {
     let boundaries = super::workspace::day_boundaries(&query.boundaries_ms)?;
     let owner = query.scope.owner();
@@ -586,15 +537,17 @@ pub(super) async fn activity(
         Read::Activity {
             space,
             project: query.scope.project_id.clone(),
+            calendar_zone: query.calendar_zone,
             boundaries: boundaries.clone(),
         },
         owner,
+        actor,
     )
     .await?;
-    Ok(Json(merge_activity(&hosts, &boundaries, query.group_by)))
+    Ok(Json(merge_activity(hosts, &boundaries, query.group_by)))
 }
 pub(super) async fn catalog(State(app): State<Arc<App>>) -> ApiResult {
-    let hosts = collect(app, Read::Catalog, None).await?;
+    let hosts = collect(app, Read::Catalog, None, None).await?;
     let mut result = json!({"feishu":[],"slack":[],"devices":hosts.iter().map(HostRead::status).collect::<Vec<_>>()});
     for host in &hosts {
         if let Some(data) = &host.data {
@@ -629,6 +582,87 @@ mod tests {
         }
     }
     #[test]
+    fn activity_combines_cache_pairs_and_keeps_unpriced_usage_unknown() {
+        let measured = |id, input, cached, cost| {
+            host(
+                id,
+                true,
+                Some(json!({"days":[{
+                    "turns":1,"total_tokens":input,"cache_input_tokens":input,
+                    "cached_input_tokens":cached,"cost_usd":cost
+                }]})),
+            )
+        };
+        let mut hosts = vec![measured("a", 100, 45, 0.125), measured("b", 400, 380, 0.25)];
+        let result = merge_activity(hosts.to_vec(), &[0, 1], GroupBy::None);
+        let day = &result["days"][0];
+        assert_eq!(day["cache_input_tokens"], 500);
+        assert_eq!(day["cached_input_tokens"], 425);
+        assert_eq!(day["cost_usd"], 0.375);
+        let legacy = host(
+            "old",
+            false,
+            Some(json!({"days":[{"turns":1,"total_tokens":10}]})),
+        );
+        assert!(
+            merge_activity(vec![legacy.clone()], &[0, 1], GroupBy::None)["days"][0]["cost_usd"]
+                .is_null()
+        );
+        hosts.push(legacy);
+        let result = merge_activity(hosts.to_vec(), &[0, 1], GroupBy::None);
+        assert_eq!(result["days"][0]["cost_usd"], 0.375);
+        assert_eq!(result["days"][0]["total_tokens"], 510);
+        for key in ["complete", "cache_complete", "cost_complete"] {
+            assert!(result["days"][0].get(key).is_none());
+        }
+    }
+
+    #[test]
+    fn idle_hosts_do_not_turn_missing_measurements_into_zero() {
+        let idle = host(
+            "idle",
+            true,
+            Some(json!({"days":[{"turns":0,"total_tokens":0,"cost_usd":0}]})),
+        );
+        let active = host(
+            "active",
+            false,
+            Some(json!({"days":[{"turns":1,"total_tokens":null,"cost_usd":null}]})),
+        );
+        let offline = host("offline", false, None);
+        let day = |hosts: &[HostRead]| {
+            merge_activity(hosts.to_vec(), &[0, 1], GroupBy::None)["days"][0].clone()
+        };
+        assert!(day(std::slice::from_ref(&offline))["cost_usd"].is_null());
+        assert_eq!(day(&[idle.clone(), offline])["total_tokens"], 0);
+        let unknown = day(&[idle, active]);
+        assert!(unknown["total_tokens"].is_null());
+        assert!(unknown["cost_usd"].is_null());
+    }
+
+    #[test]
+    fn workspace_cursor_covers_peer_identity_state_and_membership() {
+        let local = host("a", true, Some(json!({"revision":"space.1"})));
+        let remote = host("b", false, Some(json!({"revision":"peer.1"})));
+        let revision = |peer| workspace_revision(&[local.clone(), peer]);
+        let key = revision(remote.clone()).unwrap();
+        assert!(key.ends_with(".space.1"));
+        for (field, value) in [("path", "tunnel"), ("name", "New"), ("host_id", "other")] {
+            let mut changed = remote.clone();
+            changed.peer[field] = json!(value);
+            assert_ne!(revision(changed).unwrap(), key);
+        }
+        let mut changed = remote.clone();
+        changed.data = Some(json!({"revision":"peer.2"}));
+        assert_ne!(revision(changed.clone()).unwrap(), key);
+        changed.stale = true;
+        assert!(revision(changed).is_none());
+        assert!(revision(host("b", false, Some(json!({"progress_key":"busy"})))).is_none());
+        assert!(revision(host("b", false, None)).is_none());
+        assert!(workspace_revision(&[local]).is_none());
+    }
+
+    #[test]
     fn refreshed_peer_and_board_always_travel_together() {
         for state in ["online", "offline", "connecting"] {
             for stale in [false, true] {
@@ -654,7 +688,7 @@ mod tests {
         let mut remote = host("b", false, Some(data.clone()));
         remote.stale = true;
         let result = merge_snapshot(
-            &[
+            vec![
                 host("a", true, Some(data)),
                 remote,
                 host("missing", false, None),
@@ -674,44 +708,44 @@ mod tests {
             "a",
             true,
             Some(
-                json!({"total_tokens":3,"turns":2,"complete":true,"output_rate_groups":{"model_api":{"output_tokens":100,"duration_ms":1000,"measured_turns":2}}}),
+                json!({"total_tokens":3,"turns":2,"output_rate_groups":{"model_api":{"output_tokens":100,"duration_ms":1000,"measured_turns":2}}}),
             ),
         );
         let b = host(
             "b",
             false,
             Some(
-                json!({"total_tokens":5,"turns":3,"complete":true,"output_rate_groups":{"model_api":{"output_tokens":200,"duration_ms":3000,"measured_turns":3},"observed_active_turn":{"output_tokens":9999,"duration_ms":1,"measured_turns":1}}}),
+                json!({"total_tokens":5,"turns":3,"output_rate_groups":{"model_api":{"output_tokens":200,"duration_ms":3000,"measured_turns":3},"observed_active_turn":{"output_tokens":9999,"duration_ms":1,"measured_turns":1}}}),
             ),
         );
         let result = merge_monitor(&[a, b, host("c", false, None)]);
         assert_eq!(result["total_tokens"], 8);
-        assert_eq!(result["complete"], false);
         assert_eq!(result["output_tokens_per_second"], 75.0);
         assert!(merge_monitor(&[host("a", true, None)])["total_tokens"].is_null());
     }
     #[test]
-    fn group_totals_add_across_hosts_and_missing_hosts_are_partial() {
-        let day = |total, agent: &str, model: &str| json!({"total_tokens":total,"complete":true,"turns":1,"breakdown":[{"agent":agent,"model":model,"total_tokens":total,"complete":true,"turns":1}]});
+    fn group_totals_only_include_reporting_hosts() {
+        let day = |total, agent: &str, model: &str| json!({"total_tokens":total,"turns":1,"breakdown":[{"agent":agent,"model":model,"total_tokens":total,"turns":1}]});
         let hosts = [
             host("a", true, Some(json!({"days":[day(3,"codex","shared")]}))),
             host("b", false, Some(json!({"days":[day(5,"claude","shared")]}))),
         ];
-        let models = merge_activity(&hosts, &[0, 1], GroupBy::Model);
+        let models = merge_activity(hosts.to_vec(), &[0, 1], GroupBy::Model);
         assert_eq!(models["groups"].as_array().unwrap().len(), 1);
         assert_eq!(models["groups"][0]["days"][0]["total_tokens"], 8);
-        let agents = merge_activity(&hosts, &[0, 1], GroupBy::Agent);
+        let agents = merge_activity(hosts.to_vec(), &[0, 1], GroupBy::Agent);
         assert_eq!(agents["groups"].as_array().unwrap().len(), 2);
         let mut offline = hosts.to_vec();
         offline.push(host("offline", false, None));
-        let partial = merge_activity(&offline, &[0, 1], GroupBy::Model);
-        assert_eq!(partial["days"][0]["total_tokens"], 8);
-        assert_eq!(partial["groups"][0]["days"][0]["complete"], false);
+        let result = merge_activity(offline, &[0, 1], GroupBy::Model);
+        assert_eq!(result["days"], models["days"]);
+        assert_eq!(result["groups"], models["groups"]);
+        assert_eq!(result["devices"][2]["error"], "offline");
         let legacy = merge_activity(
-            &[host(
+            vec![host(
                 "old",
                 true,
-                Some(json!({"days":[{"total_tokens":null,"complete":false,"turns":1}]})),
+                Some(json!({"days":[{"total_tokens":null,"turns":1}]})),
             )],
             &[0, 1],
             GroupBy::Model,

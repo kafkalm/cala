@@ -86,7 +86,7 @@ cala race choose RACE WORKER
 
 [普通会话](../crates/cala-core/src/runtime/session.rs)各自独占一个 Agent 进程。同一 Topic 下的两个 Session 也各用一个进程。切换页面或打开其他会话时保留原进程，续聊直接复用。切换 Agent、账号、运行配置或重启 Core 时，按客户端能力恢复原生会话或交接历史。
 
-普通会话在 macOS、Linux 默认[空闲 10 分钟后释放进程](../crates/cala-core/src/runtime/idle.rs)。Core 保留会话记录与命令队列，下一条消息或手动压缩按原生会话 ID 恢复。等待审批、仍有已知后台任务或检测到额外子进程时保留进程。客户端不支持恢复、无法检查进程或运行在 Windows 上时保持常驻。可通过 `CALA_SESSION_IDLE_SECS` 调整秒数，设为 `0` 关闭普通会话的自动回收。执行超时由 `CALA_RUN_TIMEOUT_SECS` 单独控制。
+普通会话在 macOS、Linux 默认[空闲 10 分钟后释放进程](../crates/cala-core/src/runtime/idle.rs)。Core 保留原生会话记录，释放空队列和后台任务。下一条消息或手动压缩会按原生会话 ID 恢复。等待审批、仍有已知后台任务或检测到额外子进程时保留进程。客户端不支持恢复、无法检查进程或运行在 Windows 上时保持常驻。可通过 `CALA_SESSION_IDLE_SECS` 调整秒数，设为 `0` 关闭普通会话的自动回收。执行超时由 `CALA_RUN_TIMEOUT_SECS` 单独控制。
 
 只有 [Cala Bot](../crates/cala-core/src/agents/idle.rs) 使用进程池。主会话与后台委托分池。每个运行中的委托独占进程。成功结束后，每个池按客户端类型最多保留一个空闲进程，120 秒后释放。主会话的原生线程 ID 持久保留。取消、失败、执行超时后直接丢弃进程。复用前核对启动配置、工作目录、权限、账号环境和工具列表。
 

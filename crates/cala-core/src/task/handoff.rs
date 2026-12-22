@@ -159,7 +159,8 @@ impl Repository<'_> {
         {
             Self::set_auto_switch(&tx, id, false)?;
         }
-        tx.execute("UPDATE sessions SET connection_id=?3, next_config=NULL,effective_config=NULL,provider_name=?1,provider_id=NULL,active_turn_id=NULL WHERE task_id=?2",params![change.agent,id,crate::model_providers::stored_connection(&id_for_turn, &change.agent)])?;
+        crate::queries::cards::history::close(&tx, id)?;
+        tx.execute("UPDATE sessions SET connection_id=?3, next_config=NULL,effective_config=NULL,provider_name=?1,provider_id=NULL WHERE task_id=?2",params![change.agent,id,crate::model_providers::stored_connection(&id_for_turn, &change.agent)])?;
         tx.execute("INSERT INTO task_execution(task_id,model,reasoning_effort) VALUES(?,?,?) ON CONFLICT(task_id) DO UPDATE SET model=excluded.model,reasoning_effort=excluded.reasoning_effort",params![id,model,effort])?;
         tx.execute(
             "UPDATE tasks SET permission_mode=?,status='running' WHERE id=?",

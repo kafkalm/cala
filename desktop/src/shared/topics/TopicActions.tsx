@@ -1,9 +1,8 @@
 import type {WorkspaceApi} from '../../api/workspace';
-import {currentLocale,uiText} from '../../i18n';
-import React,{useEffect,useLayoutEffect,useRef,useState} from 'react';
+import {uiText} from '../../i18n';
+import React,{useEffect,useRef,useState} from 'react';
 import {Menu} from '@base-ui/react/menu';
-import {Trophy,Archive,LoaderCircle,MoreHorizontal,Pencil,Play,Plus,X,RotateCcw,ArrowLeft,Search,FileText,ChartNoAxesColumn,Radar,Link2} from 'lucide-react';
-import { ProjectLabel } from '../../ui/ProjectLabel';
+import {Trophy,Archive,LoaderCircle,MoreHorizontal,Pencil,Play,Plus,X,ChartNoAxesColumn,Radar,Link2} from 'lucide-react';
 import {Modal} from '../../ui/Modal';
 import {SubmitButton} from '../../ui/SubmitButton';
 import {workspaceError} from '../../api/workspace';
@@ -77,20 +76,6 @@ export function BoardContext({name,onArchive,onCreate,onStatistics,onRadar,radar
    {onCreate&&<button type="button" className="board-icon-button board-new-topic" aria-label={uiText('newTopic')} title={uiText('newTopic')} aria-haspopup="dialog" onClick={onCreate}><Plus size={18} aria-hidden="true"/></button>}
    <Menu.Root><Menu.Trigger className="board-icon-button board-context-menu board-overflow-trigger" aria-label={uiText('boardMenu')}><MoreHorizontal size={18}/></Menu.Trigger><Menu.Portal container={document.querySelector('.workspace-app')}><Menu.Positioner className="base-positioner" align="end" sideOffset={6}><Menu.Popup className="agent-picker-menu base-popup">{onStatistics&&<Menu.Item nativeButton render={<button type="button"/>} onClick={onStatistics}><ChartNoAxesColumn size={16}/>{uiText('tokenStatistics')}</Menu.Item>}<Menu.Item nativeButton render={<button type="button"/>} onClick={onArchive}><Archive size={16}/>{uiText('archived')}</Menu.Item></Menu.Popup></Menu.Positioner></Menu.Portal></Menu.Root></header>;
 }
-export function TopicArchive({topics,projects,name,all,api,refresh,back}:{topics:Topic[];projects:{id:string;name:string}[];name:string;all:boolean;api:WorkspaceApi;refresh:()=>Promise<void>;back:()=>void}){
- const [query,setQuery]=useState(''),[busy,setBusy]=useState(''),[error,setError]=useState('');
- const focusAfterRestore=useRef<{id:string;index:number}>(null);
- useLayoutEffect(()=>{
-   const target=focusAfterRestore.current;
-   if(!target||busy||topics.some(topic=>topic.id===target.id))return;
-   focusAfterRestore.current=null;
-   const rows=document.querySelectorAll<HTMLElement>('.archive-results .archive-restore');
-   (rows[Math.min(target.index,rows.length-1)]??document.querySelector<HTMLElement>('.archive-search input'))?.focus();
- },[busy,topics]);
- const matches=topics.filter(t=>t.title.toLowerCase().includes(query.trim().toLowerCase()));
- return <main className="topic-archive-page scrollbar-thin"><header className="board-context"><button className="settings-button board-context-menu" onClick={back} aria-label={uiText('backToBoard')}><ArrowLeft size={18}/></button><h1><Archive size={19} aria-hidden="true"/>{uiText('archived')}</h1><ProjectLabel name={all?undefined:name}/></header><div className="topic-archive-content"><label className="archive-search"><Search size={16}/><input type="search" placeholder={uiText('searchTopics')} aria-label={uiText('searchTopicsLabel')} value={query} onChange={e=>setQuery(e.target.value)}/></label><div className="archive-results">{matches.map(t=><article id={"archive-"+t.id} tabIndex={-1} className="archive-topic-row" key={t.id}><FileText size={17}/><div className="archive-topic-title"><strong>{t.title}</strong>{all&&<ProjectLabel name={projects.find(p=>p.id===t.project_id)?.name||t.project_id}/>}</div>{t.archived_at&&<time className="archive-date" dateTime={new Date(t.archived_at).toISOString()}>{new Date(t.archived_at).toLocaleDateString(currentLocale(),{month:'short',day:'numeric'})}</time>}<button disabled={!!busy&&busy!==t.id} aria-busy={busy===t.id} aria-disabled={!!busy||undefined} className="settings-button archive-restore" aria-label={uiText('restorePrefix')+t.title} onClick={async()=>{if(busy)return;setBusy(t.id);setError('');const ref=workspaceRef(t.id);try{await api('archiveTopic',{id:ref.id,hostId:ref.hostId,archived:false});focusAfterRestore.current={id:t.id,index:matches.indexOf(t)};await refresh()}catch(e){setError(workspaceError(e))}finally{setBusy('')}}}>{busy===t.id?<LoaderCircle className="spin" size={16}/>:<RotateCcw size={16}/>}{uiText('restore')}</button></article>)}</div>{!matches.length&&<p className="archive-empty" role="status">{query?uiText('noMatchingTopics'):uiText('noArchivedTopics')}</p>}{error&&<p role="alert">{error}</p>}</div></main>;
-}
-
 export function ArchiveReceipt({title,restore,dismiss}:{title:string;restore:()=>Promise<void>;dismiss:()=>void}){
  const [busy,setBusy]=useState(false),[error,setError]=useState('');
  const receipt=useRef<HTMLDivElement>(null),onDismiss=useRef(dismiss);
@@ -115,7 +100,7 @@ export function ArchiveReceipt({title,restore,dismiss}:{title:string;restore:()=
    <button autoFocus className="settings-button archive-undo" aria-busy={busy} aria-disabled={busy||undefined} onClick={async()=>{
      if(busy)return;
      setBusy(true);setError('');
-     try{await restore();dismiss()}catch(e){setError(workspaceError(e))}finally{setBusy(false)}
+     try{await restore()}catch(e){setError(workspaceError(e))}finally{setBusy(false)}
    }}>
      <span>{uiText('undoMove')}</span>
      {busy&&<LoaderCircle className="spin" size={16}/>}

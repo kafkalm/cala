@@ -7,10 +7,11 @@ use crate::sqlite::Db;
 pub(crate) struct Repository<'a>(
     pub(super) &'a std::sync::Mutex<rusqlite::Connection>,
     pub(super) &'a tokio::sync::Notify,
+    &'a crate::queries::board::Board,
 );
 impl Db {
     pub(crate) fn tasks(&self) -> Repository<'_> {
-        Repository(&self.0, &self.1)
+        Repository(&self.0, &self.1, &self.2)
     }
 }
 impl Repository<'_> {
@@ -68,29 +69,41 @@ impl Repository<'_> {
     }
     pub(crate) fn task_on(c: &Connection, id: &str) -> Result<super::Task> {
         c.query_row(
-            &format!("{} WHERE t.id=?1", Self::TASK_SELECT),
+            &format!("{} {} WHERE t.id=?1", Self::TASK_FIELDS, Self::TASK_JOINS),
             [id],
             Self::task_row,
         )
         .context("Task not found")
     }
-    pub(crate) fn in_space(c: &Connection, space: Option<&str>) -> Result<Vec<super::Task>> {
-        let mut stmt = c.prepare(&format!(
-            "{} JOIN topics topic ON topic.id=t.topic_id
-            JOIN space_projects sp ON sp.project_id=topic.project_id
-            WHERE (?1 IS NULL OR sp.space_id=?1) ORDER BY t.rowid",
-            Self::TASK_SELECT
+    pub(crate) fn for_topics(
+        c: &Connection,
+        topics: &str,
+        mut project_prompt: impl FnMut(&mut Value),
+    ) -> Result<(Vec<Value>, Vec<Option<String>>)> {
+        let mut stmt = c.prepare_cached(&format!(
+            "{},s.usage_state {} WHERE t.topic_id IN (SELECT value FROM json_each(?)) ORDER BY t.rowid",
+            Self::TASK_FIELDS, Self::TASK_JOINS
         ))?;
-        let rows = stmt.query_map([space], Self::task_row)?;
-        Ok(rows.collect::<rusqlite::Result<_>>()?)
+        let mut rows = stmt.query([topics])?;
+        let mut tasks = Vec::new();
+        let mut checkpoints = Vec::new();
+        while let Some(row) = rows.next()? {
+            // Convert one row at a time so a large board never holds a
+            // second complete collection of prompts and session metadata.
+            let mut task = serde_json::to_value(Self::task_row(row)?)?;
+            project_prompt(&mut task);
+            tasks.push(task);
+            checkpoints.push(row.get(27)?);
+        }
+        Ok((tasks, checkpoints))
     }
-    const TASK_SELECT: &'static str = "SELECT t.id,t.topic_id,t.title,t.prompt,t.status,t.permission_mode,s.id,provider_id,s.active_turn_id,s.provider_name,e.model,e.worktree,
+    const TASK_FIELDS: &'static str = "SELECT t.id,t.topic_id,t.title,t.prompt,t.status,t.permission_mode,s.id,provider_id,s.active_turn_id,s.provider_name,e.model,e.worktree,
         COALESCE(root.task_id,(SELECT commander_id FROM delegations WHERE task_id=t.id AND rework=0 LIMIT 1)),root.task_id IS NOT NULL,
         a.account,a.auto_switch,a.next_account,s.next_config,s.effective_config,
         COALESCE(s.connection_id,CASE WHEN s.provider_name='codex' AND a.account!='default' THEN 'account-'||a.account ELSE 'native-'||s.provider_name END),
         e.reasoning_effort,root.provider,root.connection_id,root.model,root.permission_mode,root.reasoning_effort,
-        (SELECT state FROM race_checkouts WHERE tree=e.worktree)
-        FROM tasks t JOIN sessions s ON s.task_id=t.id
+        (SELECT state FROM race_checkouts WHERE tree=e.worktree)";
+    const TASK_JOINS: &'static str = "FROM tasks t JOIN sessions s ON s.task_id=t.id
         JOIN task_accounts a ON a.task_id=t.id LEFT JOIN task_execution e ON e.task_id=t.id
         LEFT JOIN orchestration_roots root ON root.task_id=t.id";
     fn task_row(r: &rusqlite::Row<'_>) -> rusqlite::Result<super::Task> {
@@ -139,11 +152,15 @@ impl Repository<'_> {
             },
         })
     }
-    pub fn event(&self, id: &str, kind: &str, payload: Value) -> Result<()> {
-        self.0.lock().unwrap().execute(
-            "INSERT INTO events(task_id,kind,payload) VALUES (?1,?2,?3)",
-            params![id, kind, payload.to_string()],
-        )?;
+    pub fn event(&self, id: &str, kind: &str, payload: impl serde::Serialize) -> Result<()> {
+        let payload = serde_json::to_string(&payload)?;
+        let conn = self.0.lock().unwrap();
+        let inserted = conn
+            .prepare_cached("INSERT INTO events(task_id,kind,payload) VALUES (?1,?2,?3)")?
+            .execute(params![id, kind, payload])?;
+        if kind == "agent.frame" && inserted == 1 {
+            self.2.frame_written();
+        }
         Ok(())
     }
     pub fn claim(
@@ -218,9 +235,22 @@ impl Repository<'_> {
         ))
     }
     pub fn finish(&self, id: &str, status: &str, payload: Value) -> Result<()> {
+        self.finish_with_frame(id, status, payload, None)
+    }
+
+    // The provider's last usage report, terminal status and daily ledger
+    // must be observed together, even if the host exits during the commit.
+    pub fn finish_with_frame(
+        &self,
+        id: &str,
+        status: &str,
+        payload: Value,
+        frame: Option<&Value>,
+    ) -> Result<()> {
+        let frame = frame.map(Value::to_string);
         let mut c = self.0.lock().unwrap();
         let tx = c.transaction()?;
-        let dispatch = Self::finish_on(&tx, id, status, &payload)?;
+        let dispatch = Self::finish_on(&tx, id, status, &payload, frame.as_deref())?;
         tx.commit()?;
         if dispatch {
             self.1.notify_one();
@@ -232,6 +262,7 @@ impl Repository<'_> {
         id: &str,
         status: &str,
         payload: &Value,
+        frame: Option<&str>,
     ) -> Result<bool> {
         let changed = tx.execute(
             "UPDATE tasks SET status=?1 WHERE id=?2 AND status IN ('running','waiting_for_approval','needs_input')",
@@ -240,14 +271,17 @@ impl Repository<'_> {
         if changed == 0 {
             return Ok(false);
         }
-        tx.execute(
-            "UPDATE sessions SET active_turn_id=NULL WHERE task_id=?1",
-            [id],
-        )?;
+        if let Some(frame) = frame {
+            tx.execute(
+                "INSERT INTO events(task_id,kind,payload) VALUES (?,'agent.frame',?)",
+                params![id, frame],
+            )?;
+        }
         tx.execute(
             "INSERT INTO events(task_id,kind,payload) VALUES (?1,?2,?3)",
             params![id, status, payload.to_string()],
         )?;
+        crate::queries::cards::history::close(tx, id)?;
         tx.execute("UPDATE requests SET status='expired' WHERE task_id=?1 AND status IN ('pending','answering')", [id])?;
         Self::settle_assignment(tx, id, status, payload)
     }
@@ -269,28 +303,35 @@ impl Repository<'_> {
         let mut conn = self.0.lock().unwrap();
         let tx = conn.transaction()?;
         super::compact::recover(&tx)?;
-        // A write may have reached the old CLI before it died. Never replay its RPC.
-        tx.execute("INSERT INTO events(task_id,kind,payload) SELECT task_id,'request.expired',json_object('id',id) FROM requests WHERE status='answering'", [])?;
-        tx.execute(
-            "UPDATE requests SET status='expired' WHERE status='answering'",
-            [],
-        )?;
-        // The old RPC can no longer receive a secret. Reissue it on a live thread,
-        // so the user only enters it once. Retain ordinary blocking requests.
+        // Resolve ambiguous, in-flight writes before recomputing any waiting
+        // states. Only the sparse set of open requests can need recovery.
         let stale = {
-            let mut stmt =
-                tx.prepare("SELECT id,task_id,method,params FROM requests WHERE status='pending'")?;
+            let mut stmt = tx.prepare(
+                "SELECT id,task_id,method,params,status='answering' FROM requests
+                 WHERE status IN ('pending','answering') ORDER BY status, rowid",
+            )?;
             let rows = stmt.query_map([], |r| {
                 Ok((
                     r.get::<_, String>(0)?,
                     r.get::<_, String>(1)?,
                     r.get::<_, String>(2)?,
                     r.get::<_, String>(3)?,
+                    r.get::<_, bool>(4)?,
                 ))
             })?;
             rows.collect::<rusqlite::Result<Vec<_>>>()?
         };
-        for (id, task, method, fields) in stale {
+        for (id, task, method, fields, answering) in stale {
+            if answering {
+                // The old CLI may have received this write. Never replay it.
+                tx.execute("UPDATE requests SET status='expired' WHERE id=?", [&id])?;
+                tx.execute(
+                    "INSERT INTO events(task_id,kind,payload) VALUES(?,'request.expired',json_object('id',?))",
+                    params![task, id],
+                )?;
+                continue;
+            }
+            // Keep blocking questions unless they require a live CLI.
             let p: Value = serde_json::from_str(&fields)?;
             if crate::agents::interaction::secret(&method, &p) || p["isBlocking"] == false {
                 tx.execute("UPDATE requests SET status='expired' WHERE id=?", [&id])?;
@@ -301,7 +342,7 @@ impl Repository<'_> {
         // Only inconsistent/ambiguous waits lack a durable question to present.
         let orphaned = {
             let mut stmt = tx.prepare("SELECT id FROM tasks WHERE status IN ('waiting_for_approval','needs_input')
-                AND NOT EXISTS (SELECT 1 FROM requests WHERE task_id=tasks.id AND status='pending')")?;
+                AND NOT EXISTS (SELECT 1 FROM requests WHERE task_id=tasks.id AND status IN ('pending','answering'))")?;
             let rows = stmt.query_map([], |r| r.get::<_, String>(0))?;
             rows.collect::<rusqlite::Result<Vec<_>>>()?
         };
@@ -311,13 +352,20 @@ impl Repository<'_> {
                 &id,
                 "interrupted",
                 &json!({"reason":"No outstanding request; previous delivery unknown"}),
+                None,
             )?;
         }
         tx.execute(
             "UPDATE session_switches SET state='interrupted' WHERE state='pending'",
             [],
         )?;
-        tx.execute("UPDATE sessions SET active_turn_id=NULL", [])?;
+        let active = tx
+            .prepare("SELECT task_id FROM sessions WHERE active_turn_id IS NOT NULL")?
+            .query_map([], |r| r.get::<_, String>(0))?
+            .collect::<rusqlite::Result<Vec<_>>>()?;
+        for task in active {
+            crate::queries::cards::history::close(&tx, &task)?;
+        }
         tx.commit()?;
         Ok(())
     }

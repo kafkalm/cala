@@ -76,17 +76,6 @@ button.wm-cell:hover {
   color: var(--wm-faint);
 }
 
-.wm-partial {
-  display: inline-block;
-  margin-left: 1px;
-  font-size: 10px;
-  font-weight: 600;
-  line-height: 1;
-  color: var(--wm-accent);
-  vertical-align: super;
-  opacity: 0.9;
-}
-
 .wm-label {
   font-size: var(--type-control);
   font-weight: 450;

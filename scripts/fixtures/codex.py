@@ -439,3 +439,12 @@ for line in sys.stdin:
             complete(turn_id,text='Answered '+kind)
     else:
         raise AssertionError(req)
+
+# Hold EOF until a reply is accepted during native history flush.
+if prompt == 'fixture-retire' and os.environ.get('CALA_TEST_RETIRE_MARKER'):
+    marker = Path(os.environ['CALA_TEST_RETIRE_MARKER'])
+    marker.touch()
+    for _ in range(200):
+        if not marker.exists():
+            break
+        time.sleep(.01)

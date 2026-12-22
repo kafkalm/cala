@@ -10,8 +10,10 @@ import threading
 import time
 import uuid
 from contextlib import ExitStack, closing
+from concurrent.futures import ThreadPoolExecutor
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+from urllib.parse import urlencode
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -69,6 +71,8 @@ def exercise(tmp, stack):
         core.start()
 
     drop_next = threading.Event()
+    revalidated = threading.Event()
+    pause_board, refreshing = threading.Event(), threading.Event()
 
     class Relay(BaseHTTPRequestHandler):
         def relay(self):
@@ -81,6 +85,12 @@ def exercise(tmp, stack):
                     status = response.status
             except ConnectionRefusedError:
                 status, body = 523, b'{}'
+            if self.path.startswith('/v1/snapshot?active=true&revision=') and json.loads(body).get('unchanged'):
+                revalidated.set()
+            if self.path.startswith('/v1/snapshot?active=true') and pause_board.is_set():
+                pause_board.clear()
+                refreshing.set()
+                time.sleep(.15)
             if self.command == 'POST' and drop_next.is_set():
                 drop_next.clear()
                 self.close_connection = True
@@ -116,17 +126,56 @@ def exercise(tmp, stack):
         return subprocess.run([str(ROOT/'target/debug/cala'), *args], input=stdin,
                               text=True, capture_output=True, timeout=10,
                               env=dict(book.env, CALA_URL=f'http://127.0.0.1:{book.port}'))
+    mini.request('/v1/device/info')  # Both snapshots must see the same completed detection.
     forwarded = json.loads(cli('--host', peer['host_id'], 'snapshot').stdout)
     telemetry = '/spaces/personal/monitor?from_ms=0&to_ms=1000&project_id=inspiration'
     report = book.request(prefix+telemetry)
     assert report == mini.request('/v1'+telemetry)
-    assert report['host_id'] == peer['host_id'] and report['complete']
+    assert report['host_id'] == peer['host_id'] and 'complete' not in report
     assert (report['from_ms'], report['to_ms'], report['total_tokens'], report['output_tokens_per_second']) == (0, 1000, 0, None)
     mini.request('/v1/spaces/personal/monitor?from_ms=2&to_ms=1',expected=400)
     direct = mini.request('/v1/snapshot')
     assert forwarded.pop('snapshot_at') <= direct.pop('snapshot_at') and direct == forwarded
     assert cli('api', 'GET', '/missing-route').returncode != 0
+    # The second refresh should validate the existing offline copy over
+    # the wire. A concurrent catalog sync can legitimately change a revision.
+    path = '/v1/workspace/spaces/personal/snapshot'
+    for _ in range(6):
+        reading = book.request(path)
+        if revalidated.is_set():
+            break
+    assert revalidated.is_set() and not reading['unavailable']
+    assert any(p['hostId'] == peer['host_id'] for p in reading['projects'])
+    def conditional(reading):
+        for _ in range(8):
+            assert reading.get('revision'), list(reading)
+            url = path + '?' + urlencode({'revision':reading['revision']})
+            reading = book.request(url)
+            if reading == {'unchanged':True}:
+                return url
+        raise AssertionError('two idle hosts never reached a stable revision')
+    url = conditional(reading)
+    # Two simultaneous clients must not classify a busy refresh as a disconnection.
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        pause_board.set()
+        first = pool.submit(book.request, url)
+        assert refreshing.wait(2)
+        second = pool.submit(book.request, url)
+        for result in (first.result(), second.result()):
+            assert not result.get('unavailable'), result.get('unavailable')
     project = mini.request('/v1/projects', {'name':'Work', 'workdir':str(tmp)})
+    changed = book.request(url)
+    assert any(p['name'] == 'Work' and p['hostId'] == peer['host_id'] for p in changed['projects'])
+    assert any(not p['hostId'] for p in changed['projects'])
+    url = conditional(changed)
+    book.request('/v1/topics', {'project_id':'inspiration', 'title':'Local only', 'worktree':False})
+    local = book.request(url)
+    assert any(t['title'] == 'Local only' for t in local['topics'])
+    assert any(p['name'] == 'Work' and p['hostId'] == peer['host_id'] for p in local['projects'])
+    # A second client already advanced the offline copy. This stale cursor
+    # still needs a complete snapshot, even if the peer now answers unchanged.
+    assert [t['id'] for t in book.request(url)['topics']] == [t['id'] for t in local['topics']]
+    print('PASS: conditional multi-host board and independent local and remote changes')
     radar = prefix+'/projects/'+project['id']+'/radar'
     assert book.request(radar)['auto_start'] is False
     for action, running in [('stop', False), ('start', True)]:

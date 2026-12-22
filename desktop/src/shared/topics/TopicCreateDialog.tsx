@@ -38,8 +38,15 @@ function restoreFiles(key:string):DraftAttachment[]{
 export function TopicCreateDialog({foldExecution,multiline,appearance,api,projects,initialProject,initialHost='',initialPrompt='',source,destination,paused=false,configure,close,created}:{foldExecution?:boolean;multiline?:boolean;paused?:boolean;configure?:(host:string,project:string)=>void;source?:RaceSource;destination?:{id:string;title:string;start:(task:SessionTask)=>void};appearance:Appearance;api:WorkspaceApi;projects:TopicProject[];initialProject:string;initialHost?:string;initialPrompt?:string;close:()=>void;created:(result:CreatedTopic,hostId:string)=>void}){
 
   const draftKey=scopedKey(destination?'sessionDraft.'+initialHost+'.'+destination.id:'topicDraft.'+initialHost+'.'+(source?.id||initialProject));
-  const [hostId,setHostId]=useState(initialHost),[project,setProject]=useState(initialProject),[prompt,updatePrompt]=useState(()=>initialPrompt||offlineDrafts()?.getItem(draftKey)||'');
-  function setPrompt(text:string){updatePrompt(text);offlineDrafts()?.setItem(draftKey,text)}
+  const [hostId,setHostId]=useState(initialHost),[project,setProject]=useState(initialProject);
+  const [text,updatePrompt]=useState(()=>
+    initialPrompt||offlineDrafts()?.getItem(draftKey)||(source?.promptTask?undefined:'')
+  );
+  const prompt=text??'',restoring=text===undefined;
+  function setPrompt(value:string){
+    updatePrompt(value);
+    offlineDrafts()?.setItem(draftKey,value);
+  }
   const [agent,setAgent]=useState<AgentSelection>({agent:'codex'}),[commander,setCommander]=useState<Commander|null>();
   const [kind,setKind]=useState<RaceKind>(source?.commander?'worker':source?.orchestrate?'team':'individual');
   const [racing,setRacing]=useState(!!source),[automatic,judge]=useState(false);
@@ -51,6 +58,19 @@ export function TopicCreateDialog({foldExecution,multiline,appearance,api,projec
   const draft=team?teams:individuals;
   const entries=draft??entriesFor(agent,team?lead??null:null,installed??[]);
   const [busy,setBusy]=useState(false),[error,setError]=useState('');
+  useEffect(()=>{
+    if(!restoring||!source?.promptTask)return;
+    let current=true;
+    // A slow read must never replace edits, even if the user cleared the input.
+    api<SessionTask>('getTask',{id:source.promptTask,hostId:initialHost})
+      .then(task=>{if(current)updatePrompt(typed=>typed??task.prompt??'')})
+      .catch(e=>{
+        if(!current)return;
+        setError(workspaceError(e));
+        updatePrompt(typed=>typed??'');
+      });
+    return()=>{current=false};
+  },[api,source?.promptTask,initialHost,restoring]);
   const [files,setFiles]=useState(()=>restoreFiles(draftKey));
   function selectFiles(next:DraftAttachment[]){
     setError('');
@@ -89,7 +109,7 @@ export function TopicCreateDialog({foldExecution,multiline,appearance,api,projec
     return()=>{current=false};
   },[api,project,hostId,Boolean(selected),paused,source?.lead]);
   const commanderLoading=!!selected&&!source?.lead&&commander===undefined;
-  const preparing=racing&&!draft&&((!installed&&!options.installed.error)||(team&&commanderLoading));
+  const preparing=restoring||racing&&!draft&&((!installed&&!options.installed.error)||(team&&commanderLoading));
   const fields=useRef<HTMLDivElement>(null),previousHeight=useRef(0),resize=useRef<Animation>(null);
   useLayoutEffect(()=>{
     const panel=fields.current;

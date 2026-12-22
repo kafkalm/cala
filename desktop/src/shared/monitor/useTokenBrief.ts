@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import type { WorkspaceApi } from '../../api/workspace';
-import { dayBoundaries, readTokenActivity, shiftDay, type ActivityDay } from './tokenActivity';
+import { dayBoundaries, readTokenActivity, shiftDay, tokenTotal, type ActivityDay } from './tokenActivity';
 
 export function useTokenBrief(api: WorkspaceApi, space: string, scope: string, revision = 0) {
   const [days, setDays] = useState<ActivityDay[]>();
@@ -20,9 +20,7 @@ export function useTokenBrief(api: WorkspaceApi, space: string, scope: string, r
     };
   }, [api, space, scope, revision]);
   const peak = Math.max(0, ...(days || []).map((day) => day.total_tokens ?? 0));
-  const total = days?.every((day) => day.total_tokens !== null)
-    ? days.reduce((sum, day) => sum + day.total_tokens!, 0)
-    : null;
+  const total = tokenTotal(days ?? []);
   const today = days?.at(-1);
   return { days, peak, total, today };
 }

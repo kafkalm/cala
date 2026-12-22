@@ -5,8 +5,65 @@ const root=path.resolve(__dirname,'..'),dir=fs.mkdtempSync(path.join(os.tmpdir()
 const catalogLog=path.join(dir,'catalog.log');
 const core=spawn(path.join(root,'target/debug/cala-core'),[],{cwd:root,env:{...process.env,CALA_LISTEN:'127.0.0.1:43921',CALA_DATA_DIR:path.join(dir,'core'),CALA_TOKEN:token,CALA_TEST_CATALOG_LOG:catalogLog,CALA_CODEX_BIN:path.join(root,'scripts/fixtures/codex.py')},stdio:['ignore','ignore','inherit']});
 async function api(route,body,method=body?'POST':'GET'){const r=await fetch(base+route,{method,headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'},body:body?JSON.stringify(body):undefined});const data=await r.json();assert.ok(r.ok,JSON.stringify(data));return data}
+async function checkLongPrompt(page,win,project){
+ const prompt='检查一下改动 🔧\n'+'兼容性和并发写入🧩。'.repeat(100)+'结束标记七七';
+ const {topic,task}=await api('/v1/topics/start',{project_id:project.id,title:'长提示词',prompt,agent:'codex'});
+ const route='/v1/tasks/'+task.id;
+ for(let i=0;i<100&&(await api(route)).status!=='completed';i++)await new Promise(r=>setTimeout(r,50));
+ const card=p=>p.locator('[id="topic-'+topic.id+'"]');
+ async function open(p){
+   await card(p).locator('.topic-more').click();
+   await p.getByRole('menuitem',{name:'开始竞赛'}).click();
+   await p.locator('.topic-create-dialog textarea').first().waitFor();
+ }
+ async function close(p){
+   await p.keyboard.press('Escape');
+   await p.locator('.topic-create-dialog').waitFor({state:'hidden'});
+ }
+ // Opening a race follows the task reference. Neither the heading nor the
+ // session transcript may be substituted for the complete source prompt.
+ await open(win);
+ await win.waitForFunction(text=>document.querySelector('.topic-create-dialog textarea')?.value===text,prompt);
+ await close(win);
+ // Hold the real Core request until the user has deliberately emptied the draft.
+ let release;
+ const hold=new Promise(done=>{release=done});
+ const pattern='**'+route;
+ await page.route(pattern,async request=>{await hold;await request.continue()});
+ const response=page.waitForResponse(r=>r.url().endsWith(route));
+ await open(page);
+ const input=page.locator('.topic-create-dialog textarea').first();
+ await input.fill('新内容');
+ await input.fill('');
+ release();
+ assert.equal((await (await response).json()).prompt,prompt);
+ await page.unroute(pattern);
+ await page.evaluate(()=>new Promise(done=>requestAnimationFrame(()=>requestAnimationFrame(done))));
+ assert.equal(await input.inputValue(),'');
+ await close(page);
+ const original=page.waitForResponse(r=>r.url().endsWith(route));
+ await card(page).locator('[data-board-task="'+task.id+'"]').first().click();
+ assert.equal((await (await original).json()).prompt,prompt);
+ await page.locator('.chat-user .chat-markdown').filter({hasText:'结束标记七七'}).first().waitFor();
+ const refreshed=page.waitForResponse(r=>r.url().endsWith(route+'?metrics=true'));
+ await page.evaluate(()=>window.dispatchEvent(new Event('online')));
+ const metrics=await (await refreshed).json();
+ assert.deepEqual(Object.keys(metrics),['session']);
+ assert.ok('context_usage' in metrics.session);
+ await page.locator('.session-toolbar .session-back').first().click();
+ await page.locator('.session-page').waitFor({state:'hidden'});
+}
 (async()=>{let browser,electron;try{
- for(let i=0;i<100;i++){try{const r=await fetch(base+'/app');if(r.ok)break}catch{}await new Promise(r=>setTimeout(r,100))}
+ for(let i=0;i<100;i++){try{const r=await fetch(base+'/health');if(r.ok)break}catch{}await new Promise(r=>setTimeout(r,100))}
+ if(!process.env.CALA_APP_HTML){
+   const app=await fetch(base+'/app',{headers:{'Accept-Encoding':'gzip'}});
+   assert.equal(app.headers.get('content-encoding'),'gzip');
+   assert.deepEqual(Buffer.from(await app.arrayBuffer()),fs.readFileSync(path.join(root,'docs/design/workspace/preview.html')));
+   const version=app.headers.get('etag');
+   assert.ok(version);
+   const cached=await fetch(base+'/app',{headers:{'If-None-Match':version}});
+   assert.equal(cached.status,304);
+ }
  const invitation=await api('/v1/pairing/invites',{local_url:base});
  browser=await chromium.launch({executablePath:'/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',headless:true});const page=await browser.newPage({locale:'zh-CN',viewport:{width:1180,height:860}}),errors=[];page.on('pageerror',e=>errors.push(e.message));
  await page.addInitScript(()=>{localStorage.setItem('cala.preview.workspace.v4',JSON.stringify({spaces:[{id:'fake',name:'SHOULD NOT APPEAR'}]}))});
@@ -162,7 +219,7 @@ async function api(route,body,method=body?'POST':'GET'){const r=await fetch(base
  const topic=await page.evaluate(p=>window.calaSpaces('topic',{project_id:p.id,title:'来自浏览器的真实 Topic'}),project);
  await page.reload();await page.getByText('真实链路验收',{exact:true}).first().waitFor();assert.ok((await api('/v1/workspace/spaces/'+space.id+'/snapshot')).topics.some(t=>t.id===topic.id));
  await page.screenshot({path:path.join(dir,'browser.png')});assert.deepEqual(errors,[]);
- electron=await _electron.launch({executablePath:path.join(root,'desktop/node_modules/electron/dist/Electron.app/Contents/MacOS/Electron'),args:[path.join(root,'desktop'),'--user-data-dir='+path.join(dir,'electron')],env:{...process.env,CALA_URL:base,CALA_TOKEN:token}});
+ electron=await _electron.launch({executablePath:require('../desktop/node_modules/electron'),args:[path.join(root,'desktop'),'--user-data-dir='+path.join(dir,'electron')],env:{...process.env,CALA_URL:base,CALA_TOKEN:token}});
  const win=await electron.firstWindow();await win.waitForLoadState('domcontentloaded');await win.evaluate(id=>{localStorage.setItem('cala.workspace.locale','zh-CN');localStorage.setItem('cala.activeSpace',id)},space.id);await win.reload();await win.getByRole('tab',{name:'Agent',exact:true,selected:true}).waitFor();await win.locator('.setup-aside-footer .theme-switch').click();const savedTheme=await win.evaluate(()=>localStorage.getItem('cala.workspace.theme'));assert.equal(await win.locator('.setup-page').getAttribute('data-theme'),savedTheme);await mapCheck(win,'desktop');
  for(const name of ['工具','连接器']){
    await win.locator('.setup-primary').click();
@@ -230,14 +287,17 @@ async function api(route,body,method=body?'POST':'GET'){const r=await fetch(base
  const secondReceipt=win.locator('.archive-topic-row').filter({hasText:second.title});
  await secondReceipt.waitFor();
  assert.ok(await secondReceipt.evaluate(row=>row.scrollWidth<=row.clientWidth+1),'a long title pushed Undo out of its lane');
- assert.equal(await secondReceipt.evaluate(row=>row.previousElementSibling?.id),'topic-'+topic.id);
+ const previousTopic=()=>secondReceipt.evaluate(row=>row.closest('[data-reading-id]').previousElementSibling?.id);
+ assert.equal(await previousTopic(),'topic-'+topic.id);
  await card.locator('.topic-more').click();
  await win.getByRole('menuitem',{name:'归档',exact:true}).click();
  const firstReceipt=win.locator('.archive-topic-row').filter({hasText:topic.title});
  await firstReceipt.getByRole('button',{name:'撤销'}).click();
  await card.waitFor();
+ assert.equal(await previousTopic(),'topic-'+topic.id);
  await secondReceipt.getByRole('button',{name:'撤销'}).click();
  await secondCard.waitFor();
+ await checkLongPrompt(page,win,project);
  // Text size is a local reading preference, independent of the agent and project.
  const sizePicker=win.locator('.settings-preferences .choice-picker').filter({hasText:'会话字号'}).locator('.agent-picker-trigger');
  await win.locator('.sidebar-user-settings').click();
@@ -259,7 +319,11 @@ async function api(route,body,method=body?'POST':'GET'){const r=await fetch(base
  const monitor=win.locator('.process-toggle');
  await monitor.click();
  const processes=win.locator('.process-popup');
+ // /run accepts the task before the native process is registered. Exercise
+ // the open panel's first real row, including its refresh after a cold launch.
+ await processes.locator('.process-row').first().waitFor();
  const tree=(await api('/v1/tasks/'+flow.id+'/session/processes')).processes;
+ assert.ok(tree.length,'the running commander should own a process');
  const rootPid=processes.getByText(String(tree[0].pid),{exact:true});
  await rootPid.waitFor();
  assert.equal(await processes.locator('.process-row').filter({has:rootPid}).locator('.process-stop').count(),0);
@@ -541,7 +605,8 @@ async function api(route,body,method=body?'POST':'GET'){const r=await fetch(base
  await page.keyboard.press('Escape');
  await page.locator('.choice-menu').waitFor({state:'hidden'});
  // A failed device enumeration retries the microphone while the independent model error remains visible.
- await page.route('https://huggingface.co/**',route=>route.abort());
+ let downloadAttempted=false;
+ await page.context().route('https://huggingface.co/**',route=>{downloadAttempted=true;return route.abort()});
  await page.evaluate(()=>{
    const original=navigator.mediaDevices.enumerateDevices.bind(navigator.mediaDevices);
    navigator.mediaDevices.enumerateDevices=async()=>{
@@ -550,10 +615,16 @@ async function api(route,body,method=body?'POST':'GET'){const r=await fetch(base
    };
  });
  await page.getByRole('button',{name:'语音输入',exact:true}).click();
+ // Desktop and Web list local models, and only download after an explicit click.
+ const model=page.locator('.speech-option').filter({hasText:'Whisper Tiny'});
+ await model.getByRole('button',{name:'安装',exact:true}).click();
+ await model.getByRole('alert').waitFor();
+ assert.ok(downloadAttempted);
  const mic=page.locator('.voice-microphone');
  await mic.getByRole('alert').getByRole('button',{name:'重试'}).click();
  await mic.getByRole('alert').waitFor({state:'detached'});
- await page.getByText('无法读取模型信息，请重试。',{exact:true}).waitFor();
+ await model.getByText('安装失败，请重试。',{exact:true}).waitFor();
+ await model.getByRole('button',{name:'重试',exact:true}).waitFor();
  // Invalid credentials must return to connection, never fall back to demo data.
  await page.evaluate(()=>sessionStorage.setItem('cala.mobile.deviceToken','invalid'));await page.reload();await page.getByRole('heading',{name:'配对设备'}).waitFor();assert.equal(await page.getByText('SHOULD NOT APPEAR').count(),0);
  console.log('PASS pairing, desktop Setup, mobile workspace, menus, archive undo, delegation navigation, draft recovery, Radar retries, microphone retry and revoked credentials. Screenshots: '+dir);

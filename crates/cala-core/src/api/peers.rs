@@ -193,7 +193,11 @@ pub(super) fn supported(method: &Method, path: &str) -> bool {
                     | "external-channels"]
                 | ["connectors", "gmail", "accounts" | "labels" | "preview"]
                 | ["connectors", "email", "accounts" | "discover" | "folders"]
-                | ["spaces", _, "snapshot" | "monitor" | "token-activity"]
+                | [
+                    "spaces",
+                    _,
+                    "snapshot" | "monitor" | "token-activity" | "archive"
+                ]
                 | ["providers", "usage"]
                 | ["device", "info"]
                 | ["agents", _, "models" | "defaults"]

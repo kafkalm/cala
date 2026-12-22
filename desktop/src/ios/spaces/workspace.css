@@ -390,19 +390,18 @@ button.mobile-card:active {transform:scale(.988)}
 }
 
 
-:is(.mobile-disclosure,.token-day-detail>details)>summary {
+.mobile-disclosure>summary {
  display:flex;align-items:center;gap:8px;min-height:44px;cursor:pointer;list-style:none;
  color:var(--text-main);font-size:var(--type-body);font-weight:550;
 }
-:is(.mobile-disclosure,.token-day-detail>details)>summary::-webkit-details-marker{display:none}
-:is(.mobile-disclosure,.token-day-detail>details)>summary svg{flex:none;color:var(--text-secondary)}
-.mobile-disclosure>summary span,.token-day-detail>details>summary svg{margin-inline-start:auto}
+.mobile-disclosure>summary::-webkit-details-marker{display:none}
+.mobile-disclosure>summary svg{flex:none;color:var(--text-secondary)}
+.mobile-disclosure>summary span{margin-inline-start:auto}
 .mobile-disclosure>summary span{color:var(--text-secondary);font-weight:400}
-:is(.mobile-disclosure,.token-day-detail>details)[open]>summary svg{transform:rotate(90deg)}
+.mobile-disclosure[open]>summary svg{transform:rotate(90deg)}
 @media(prefers-reduced-motion:no-preference){
- :is(.mobile-disclosure,.token-day-detail>details)>summary svg{transition:transform .15s ease}
+ .mobile-disclosure>summary svg{transition:transform .15s ease}
 }
 .topic-execution>.mobile-disclosure{flex:none}
-.token-day-detail:has(>details) .token-day-line{margin-bottom:0}
 
 .mobile-project strong small {display:block;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;color:var(--text-secondary);font-size:13px;font-weight:400;margin-top:2px}

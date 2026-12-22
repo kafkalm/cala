@@ -14,6 +14,7 @@ mod model_providers;
 mod orchestration;
 mod peers;
 mod preview;
+mod pricing;
 mod processes;
 mod project;
 mod queries;
@@ -58,6 +59,7 @@ pub struct App {
     token: String,
     timeout: u64,
     session_idle_secs: u64,
+    startup_event_id: i64,
     shutdown: watch::Sender<bool>,
     topic_start: std::sync::Mutex<()>,
     processes: processes::Processes,
@@ -155,6 +157,7 @@ async fn serve() -> Result<()> {
     tokio::spawn(connectors::supervise(app.clone()));
     tokio::spawn(worktree::run_cleanup(app.clone()));
     tokio::spawn(radar::run(app.clone()));
+    tokio::spawn(pricing::run(app.clone()));
     tokio::spawn(api::mesh_memory::run(app.clone()));
     tokio::spawn(api::bot::schedules::run(app.clone()));
     tokio::spawn(orchestration::run(app.clone()));

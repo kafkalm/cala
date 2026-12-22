@@ -1,3 +1,4 @@
+import { newId } from '../../ui/newId';
 import {X} from 'lucide-react';
 import {Modal} from '../../ui/Modal';
 import { useState } from 'react';
@@ -41,7 +42,7 @@ export function CreateNavigationDialog({kind = 'group', appearance, onCreate, cl
     <form onSubmit={e => {
       e.preventDefault();
       if (!name.trim()) return;
-      onCreate({id:crypto.randomUUID(), name:name.trim(), icon});
+      onCreate({id:newId(), name:name.trim(), icon});
       close();
     }}>
       <header className="project-sheet-heading"><h1 id="group-editor-title">{title}</h1><button type="button" className="sheet-dismiss" aria-label={t('dismissProject')} onClick={close}><X size={16}/></button></header><div className="project-fields">

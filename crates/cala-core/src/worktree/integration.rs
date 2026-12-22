@@ -1,7 +1,7 @@
 //! Git integration belongs to the Topic checkout, never a competing candidate.
 //! Never wait for Git (especially a remote) on a workspace snapshot read.
 use super::{branch, git};
-use crate::{App, Db};
+use crate::{queries::board::BoardView, App, Db};
 use anyhow::{Context, Result};
 use serde_json::{json, Value};
 use std::{
@@ -11,41 +11,170 @@ use std::{
     time::{Duration, Instant},
 };
 
+const SCAN_INTERVAL: Duration = Duration::from_secs(12);
+
 #[derive(Default)]
-pub(super) struct Cache(Mutex<HashMap<PathBuf, Project>>);
+pub(super) struct Cache(Mutex<State>);
+
+#[derive(Default)]
+struct State {
+    version: u64,
+    projects: HashMap<String, Project>,
+}
 
 #[derive(Default)]
 struct Project {
-    scanning: bool,
+    space: String,
+    root: PathBuf,
+    scanning: Option<Instant>,
     scanned: Option<Instant>,
     remote: Option<(Instant, bool)>,
-    results: HashMap<PathBuf, (Option<i64>, Value)>,
+    results: HashMap<Topic, Value>,
 }
 
+#[derive(Clone, Hash, PartialEq, Eq)]
 struct Topic {
     id: String,
     tree: PathBuf,
     finished: Option<i64>,
 }
 
+impl Project {
+    fn due(&self) -> bool {
+        self.scanning.is_none() && self.scanned.is_none_or(|at| at.elapsed() >= SCAN_INTERVAL)
+    }
+
+    fn start(&mut self, app: &Arc<App>, id: &str, topics: Vec<Topic>) {
+        let started = Instant::now();
+        self.scanning = Some(started);
+        let root = self.root.clone();
+        let mut remote = self.remote;
+        let app = app.clone();
+        let id = id.to_owned();
+        tokio::spawn(async move {
+            let mut results = scan(&app.db, &root, &topics, &mut remote).await;
+            let next = topics
+                .into_iter()
+                .map(|t| {
+                    let value = results.remove(&t.id).unwrap_or(Value::Null);
+                    (t, value)
+                })
+                .collect();
+            let mut state = app.worktrees.integration.0.lock().unwrap();
+            // The project may have been archived or moved during a scan.
+            let Some(project) = state
+                .projects
+                .get_mut(&id)
+                .filter(|p| p.scanning == Some(started))
+            else {
+                return;
+            };
+            project.scanning = None;
+            project.scanned = Some(Instant::now());
+            project.remote = remote;
+            if project.results != next {
+                project.results = next;
+                state.version += 1;
+            }
+        });
+    }
+}
+
+impl State {
+    // Keep Git independent from SQLite. Polling an unchanged board still
+    // drives its checks, but only changed results invalidate the snapshot.
+    fn refresh(&mut self, app: &Arc<App>, space: &str, version: u64) -> bool {
+        if version != self.version {
+            return false;
+        }
+        for (id, project) in &mut self.projects {
+            if (space.is_empty() || project.space == space) && project.due() {
+                project.start(app, id, project.results.keys().cloned().collect());
+            }
+        }
+        true
+    }
+
+    fn stamp(&self, board: &mut Value, ready: bool) {
+        let fields = board.as_object_mut().unwrap();
+        for name in ["revision", "progress_key"] {
+            if !ready {
+                fields.remove(name);
+            } else if let Some(Value::String(key)) = fields.get_mut(name) {
+                *key = format!("git-{}-{key}", self.version);
+            }
+        }
+    }
+}
+
 impl App {
-    pub(crate) fn board_snapshot(self: &Arc<Self>, space: Option<&str>) -> Result<Value> {
-        let mut board = match space {
-            Some(id) => self.db.space_snapshot(Some(id))?,
-            None => self.db.snapshot()?,
+    // Projecting many cards can take longer than a network round trip. Run
+    // SQLite and JSON work off the async I/O threads, alongside peer reads.
+    pub(crate) async fn board_snapshot(
+        self: &Arc<Self>,
+        space: Option<&str>,
+        view: BoardView,
+    ) -> Result<Value> {
+        let app = self.clone();
+        let space = space.map(str::to_owned);
+        let mut board =
+            tokio::task::spawn_blocking(move || app.project_board(space.as_deref(), view))
+                .await??;
+        // Hardware detection can finish without a SQLite commit. The first
+        // frame may render immediately, but it cannot be reused until then.
+        if board["device"]["kind"].is_null() {
+            let fields = board.as_object_mut().unwrap();
+            fields.remove("revision");
+            fields.remove("progress_key");
+        }
+        Ok(board)
+    }
+
+    pub(crate) async fn board_update(
+        self: &Arc<Self>,
+        space: &str,
+        revision: Option<&str>,
+        progress_key: Option<&str>,
+    ) -> Result<Option<Value>> {
+        let Some(key) = progress_key.or(revision) else {
+            return Ok(None);
         };
+        let (version, key) = match key.strip_prefix("git-").and_then(|v| v.split_once('-')) {
+            Some((version, key)) => (version.parse::<u64>().ok(), key),
+            None => (None, key),
+        };
+        let app = self.clone();
+        let space = space.to_owned();
+        let key = key.to_owned();
+        let live = progress_key.is_some();
+        tokio::task::spawn_blocking(move || {
+            let update = if live {
+                app.db.board_progress(&space, &key)?
+            } else {
+                app.db
+                    .board_unchanged(&space, &key)?
+                    .then(|| json!({"unchanged":true}))
+            };
+            if let (Some(version), Some(_)) = (version, &update) {
+                if !app
+                    .worktrees
+                    .integration
+                    .0
+                    .lock()
+                    .unwrap()
+                    .refresh(&app, &space, version)
+                {
+                    return Ok(None);
+                }
+            }
+            Ok(update)
+        })
+        .await?
+    }
+
+    fn project_board(self: &Arc<Self>, space: Option<&str>, view: BoardView) -> Result<Value> {
+        let mut board = self.db.board(space, view)?;
         let mut rows = board["topics"].take();
-        let projects: HashMap<_, _> = board["projects"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .map(|p| {
-                (
-                    p["id"].as_str().unwrap(),
-                    Path::new(p["workdir"].as_str().unwrap()),
-                )
-            })
-            .collect();
         let trees: HashMap<_, _> = board["tasks"]
             .as_array()
             .unwrap()
@@ -53,63 +182,70 @@ impl App {
             .filter(|t| t["race_state"].is_null())
             .filter_map(|t| Some((t["topic_id"].as_str()?, Path::new(t["worktree"].as_str()?))))
             .collect();
-        let mut groups: HashMap<&Path, Vec<Topic>> = HashMap::new();
-        let mut cache = self.worktrees.integration.0.lock().unwrap();
+        let mut groups: HashMap<String, Vec<(Topic, &mut Value)>> = HashMap::new();
         for row in rows.as_array_mut().unwrap() {
+            let id = row["id"].as_str().unwrap();
+            let Some(tree) = trees.get(id) else { continue };
             if row["status"] == "archived" || row["timing"]["started_at"].is_null() {
                 continue;
             }
-            let id = row["id"].as_str().unwrap();
-            let Some(tree) = trees.get(id) else { continue };
-            let project = projects[row["project_id"].as_str().unwrap()];
-            let finished = row["timing"]["finished_at"].as_i64();
-            let result = cache.get(project).and_then(|c| c.results.get(*tree));
-            groups.entry(project).or_default().push(Topic {
+            let topic = Topic {
                 id: id.to_owned(),
                 tree: tree.to_path_buf(),
-                finished,
-            });
-            if let Some((_, value)) = result.filter(|(previous, _)| *previous == finished) {
-                if !value.is_null() {
-                    row["git"] = value.clone();
-                }
-            } else {
-                row["git"] = json!({"state":"checking"});
-            }
+                finished: row["timing"]["finished_at"].as_i64(),
+            };
+            let project = row["project_id"].as_str().unwrap();
+            groups
+                .entry(project.to_owned())
+                .or_default()
+                .push((topic, row));
         }
-        for (path, topics) in groups {
-            let entry = cache.entry(path.to_owned()).or_default();
-            if entry.scanning
-                || (entry
-                    .scanned
-                    .is_some_and(|t| t.elapsed() < Duration::from_secs(12))
-                    && topics.iter().all(|t| {
-                        entry
-                            .results
-                            .get(&t.tree)
-                            .is_some_and(|(v, _)| *v == t.finished)
-                    }))
-            {
+        let follows_git = !groups.is_empty();
+        let mut state = self.worktrees.integration.0.lock().unwrap();
+        let mut ready = true;
+        for project in board["projects"].as_array().unwrap() {
+            let id = project["id"].as_str().unwrap();
+            let Some(mut group) = groups.remove(id) else {
+                state.projects.remove(id);
                 continue;
+            };
+            let entry = state.projects.entry(id.to_owned()).or_default();
+            let root = Path::new(project["workdir"].as_str().unwrap());
+            let scope = project["space_id"].as_str().unwrap();
+            if entry.root != root || entry.space != scope {
+                *entry = Project {
+                    space: scope.to_owned(),
+                    root: root.into(),
+                    ..Default::default()
+                };
             }
-            entry.scanning = true;
-            let path = path.to_owned();
-            let mut remote = entry.remote;
-            let app = self.clone();
-            tokio::spawn(async move {
-                let mut results = scan(&app.db, &path, &topics, &mut remote).await;
-                let mut cache = app.worktrees.integration.0.lock().unwrap();
-                let entry = cache.get_mut(&path).unwrap();
-                entry.scanning = false;
-                entry.scanned = Some(Instant::now());
-                entry.remote = remote;
-                for t in topics {
-                    let result = results.remove(&t.id).unwrap_or(Value::Null);
-                    entry.results.insert(t.tree, (t.finished, result));
+            let mut changed = group.len() != entry.results.len();
+            for (topic, row) in &mut group {
+                match entry.results.get(topic) {
+                    Some(value) if !value.is_null() => row["git"] = value.clone(),
+                    Some(_) => {}
+                    None => {
+                        changed = true;
+                        row["git"] = json!({"state":"checking"});
+                    }
                 }
-            });
+            }
+            if entry.scanning.is_none() && (changed || entry.due()) {
+                entry.start(
+                    self,
+                    id,
+                    group.into_iter().map(|(topic, _)| topic).collect(),
+                );
+            } else if changed {
+                // A scan for the previous set is in flight. Read again to
+                // schedule the new set after that scan releases the project.
+                ready = false;
+            }
         }
-        drop(cache);
+        if follows_git {
+            state.stamp(&mut board, ready);
+        }
+        drop(state);
         board["topics"] = rows;
         self.extensions.project(self, &mut board)?;
         Ok(board)
@@ -394,6 +530,28 @@ mod tests {
     use super::*;
     use crate::topic::NewTopic;
     use std::fs;
+
+    #[test]
+    fn git_checks_are_scheduled_once_per_interval_and_scope_both_markers() {
+        let state = State {
+            version: 7,
+            ..Default::default()
+        };
+        let mut board = json!({"revision":"idle", "progress_key":"active"});
+        state.stamp(&mut board, true);
+        assert_eq!(board["revision"], "git-7-idle");
+        assert_eq!(board["progress_key"], "git-7-active");
+        state.stamp(&mut board, false);
+        assert_eq!(board, json!({}));
+        let mut project = Project::default();
+        assert!(project.due());
+        project.scanned = Some(Instant::now());
+        assert!(!project.due());
+        project.scanned = Some(Instant::now() - SCAN_INTERVAL);
+        assert!(project.due());
+        project.scanning = Some(Instant::now());
+        assert!(!project.due());
+    }
 
     #[tokio::test]
     async fn checks_topic_branch_against_real_local_and_remote_history() -> Result<()> {

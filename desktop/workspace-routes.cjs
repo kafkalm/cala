@@ -80,7 +80,7 @@ const operations={
     setOrchestrator:({id,config})=>['/v1/projects/'+segment(id)+'/orchestrator','PUT',config],
     saveFeishuBinding:body=>['/v1/connectors/feishu/bindings','POST',body],
     removeFeishuBinding:({id,kind})=>['/v1/connectors/feishu/bindings/'+segment(id)+'/'+segment(kind),'DELETE'],
-    deviceSnapshot:()=>['/v1/snapshot'],
+    deviceProjects:({space})=>['/v1/spaces/'+segment(space)+'/snapshot?projects_only=true'],
     providerUsage:({refresh=false,source,includeNative=false}={})=>['/v1/providers/usage?settings='+!(includeNative||source?.startsWith('native-'))+(source?'&source='+segment(source):'')+(refresh?'&refresh=true':'')],
     providers:({agent})=>['/v1/providers'+(agent?'?agent='+segment(agent):'')],
     createProvider:body=>['/v1/providers','POST',body],
@@ -104,8 +104,8 @@ const operations={
   addTopicSource:({id,...body})=>['/v1/topics/'+segment(id)+'/sources','POST',body],
   removeTopicSource:({id,source})=>['/v1/topics/'+segment(id)+'/sources/'+segment(source),'DELETE'],
   workspaceCatalog:()=>['/v1/workspace/connections'],
-  workspaceMonitor:({space,from_ms,to_ms,project_id,executor})=>['/v1/workspace/spaces/'+segment(space)+'/monitor?'+new URLSearchParams({from_ms:String(from_ms),to_ms:String(to_ms),...(project_id?{project_id}:{}),...(executor?{host_id:executor}:{})})],
-  tokenActivity:({space,boundaries_ms,project_id,executor,group_by='none'})=>['/v1/workspace/spaces/'+segment(space)+'/token-activity?'+new URLSearchParams({boundaries_ms:boundaries_ms.join(','),group_by,...(project_id?{project_id}:{}),...(executor?{host_id:executor}:{})})],
+  workspaceMonitor:({space,calendar_zone,from_ms,to_ms,project_id,executor})=>['/v1/workspace/spaces/'+segment(space)+'/monitor?'+new URLSearchParams({...(calendar_zone?{calendar_zone}:{}),from_ms:String(from_ms),to_ms:String(to_ms),...(project_id?{project_id}:{}),...(executor?{host_id:executor}:{})})],
+  tokenActivity:({space,calendar_zone,boundaries_ms,project_id,executor,group_by='none'})=>['/v1/workspace/spaces/'+segment(space)+'/token-activity?'+new URLSearchParams({...(calendar_zone?{calendar_zone}:{}),boundaries_ms:boundaries_ms.join(','),group_by,...(project_id?{project_id}:{}),...(executor?{host_id:executor}:{})})],
     operation:({id})=>['/v1/operations/'+segment(id)],
     resume:({id})=>['/v1/tasks/'+segment(id)+'/resume','POST',{}],
     radar:({project})=>['/v1/projects/'+segment(project)+'/radar?include_findings=false'],
@@ -161,7 +161,8 @@ const operations={
     createSpace:({name,icon})=>['/v1/spaces','POST',{name,icon}],
     createAccount:({name})=>[accountRoute,'POST',{name}],
     updateSpace:({id,...body})=>['/v1/spaces/'+segment(id),'PATCH',body],
-    snapshot:({id})=>['/v1/workspace/spaces/'+segment(id)+'/snapshot'],
+    archivePage:({space,...filter})=>['/v1/spaces/'+segment(space)+'/archive?'+new URLSearchParams(filter)],
+    snapshot:({id,revision,progress_key})=>['/v1/workspace/spaces/'+segment(id)+'/snapshot?cards=true'+(revision?'&revision='+segment(revision):progress_key?'&progress_key='+segment(progress_key):'')],
     project:body=>['/v1/projects','POST',body],
     topic:body=>['/v1/topics','POST',body],
     task:body=>['/v1/tasks','POST',body],
@@ -177,9 +178,17 @@ const operations={
     sessionHead:({id,path})=>['/v1/tasks/'+segment(id)+'/changes?head=true&path='+encodeURIComponent(path)],
     saveSessionFile:({id,path,text,expected})=>['/v1/tasks/'+segment(id)+'/file','PUT',{path,text,expected}],
     sessionFile:({id,path})=>['/v1/tasks/'+segment(id)+'/file?path='+encodeURIComponent(path)],
-    events:({after=0,task_id,before,tail})=>['/v1/events?'+new URLSearchParams({after:String(after),...(task_id?{task_id}:{}),...(before?{before:String(before)}:{}),...(tail?{tail:'true'}:{})})],
+    events:({after=0,task_id,before,tail,requests,resume})=>{
+      const query = new URLSearchParams({after:String(after)});
+      if (task_id) query.set('task_id',task_id);
+      if (before) query.set('before',String(before));
+      if (tail) query.set('tail','true');
+      if (requests) query.set('requests','true');
+      if (resume) query.set('resume','true');
+      return ['/v1/events?'+query];
+    },
     requests:({id})=>['/v1/tasks/'+segment(id)+'/requests'],
-    getTask:({id})=>['/v1/tasks/'+segment(id)],
+    getTask:({id,metrics})=>['/v1/tasks/'+segment(id)+(metrics?'?metrics=true':'')],
     uploadAttachment:({name,data})=>['/v1/attachments','POST',{name,data}],
     steer:({id,prompt,attachments,expected_turn_id})=>['/v1/tasks/'+segment(id)+'/steer','POST',{prompt,attachments,expected_turn_id}],
     reply:({id,prompt,attachments,expected_idle})=>['/v1/tasks/'+segment(id)+'/reply','POST',{prompt,attachments,...(expected_idle?{expected_idle:true}:{})}],

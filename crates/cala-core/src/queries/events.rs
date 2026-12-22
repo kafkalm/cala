@@ -1,29 +1,110 @@
 use crate::sqlite::Db;
 use anyhow::Result;
-use serde_json::{json, Value};
+use rusqlite::Connection;
+use serde::{Deserialize, Serialize, Serializer};
+use serde_json::value::RawValue;
+
+#[derive(Serialize)]
+pub(crate) struct Event {
+    pub id: i64,
+    pub task_id: Option<String>,
+    kind: String,
+    #[serde(serialize_with = "payload")]
+    payload: String,
+    created_at: String,
+}
+
+// Validate the stored JSON only while writing the HTTP response. No nested
+// object tree, re-encoding or JSON work under the SQLite writer lock.
+fn payload<S: Serializer>(raw: &str, serializer: S) -> std::result::Result<S::Ok, S::Error> {
+    serde_json::from_str::<&RawValue>(raw)
+        .ok()
+        .serialize(serializer)
+}
+
+#[derive(Deserialize, Default)]
+#[serde(default)]
+pub(crate) struct Cursor {
+    pub task_id: Option<String>,
+    pub after: i64,
+    pub before: Option<i64>,
+    pub tail: bool,
+    pub requests: bool,
+    // Only used when reopening a cached session at the bottom.
+    pub resume: bool,
+}
+
+#[derive(Serialize)]
+pub(crate) struct Page {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    task_id: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub reset: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub requests: Option<Vec<serde_json::Value>>,
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub rebased: bool,
+    pub next_cursor: i64,
+    pub events: Vec<Event>,
+}
+
 impl Db {
-    pub fn latest_task_event(&self, task: &str) -> Result<i64> {
-        Ok(self.0.lock().unwrap().query_row(
-            "SELECT COALESCE(MAX(id),0) FROM events WHERE task_id=?1",
-            [task],
-            |row| row.get(0),
-        )?)
+    pub(crate) fn event_page(&self, cursor: Cursor) -> Result<Page> {
+        self.read_session(|c, _| Self::event_page_on(c, cursor))
     }
 
-    pub fn task_events(
-        &self,
+    fn event_page_on(c: &Connection, cursor: Cursor) -> Result<Page> {
+        let mut reset = None;
+        let mut requests = None;
+        let mut rebased = false;
+        let events = if let Some(task) = cursor.task_id.as_deref() {
+            // A covering index probe bounds reconnect work even after days
+            // offline. Never skip a page during a live read or at an anchor.
+            if cursor.resume && cursor.after > 0 && cursor.before.is_none() && !cursor.tail {
+                rebased = c.prepare_cached(
+                    "SELECT EXISTS(SELECT 1 FROM events WHERE task_id=? AND id>? ORDER BY id LIMIT 1 OFFSET 100)"
+                )?.query_row(rusqlite::params![task, cursor.after], |r| r.get(0))?;
+            }
+            let backwards = cursor.tail || cursor.before.is_some() || rebased;
+            let events = Self::task_events(c, task, cursor.after, cursor.before, backwards)?;
+            reset = Some(
+                !backwards
+                    && events.is_empty()
+                    && cursor.after > 0
+                    && c.prepare_cached("SELECT COALESCE(MAX(id),0) FROM events WHERE task_id=?")?
+                        .query_row([task], |r| r.get::<_, i64>(0))?
+                        < cursor.after,
+            );
+            if cursor.requests {
+                requests = Some(crate::task::repository::Repository::requests_on(c, task)?);
+            }
+            events
+        } else {
+            Self::events(c, cursor.after)?
+        };
+        Ok(Page {
+            task_id: cursor.task_id,
+            reset,
+            requests,
+            rebased,
+            next_cursor: events.last().map(|e| e.id).unwrap_or(cursor.after),
+            events,
+        })
+    }
+
+    fn task_events(
+        c: &Connection,
         task: &str,
         after: i64,
         before: Option<i64>,
         backwards: bool,
-    ) -> Result<Vec<Value>> {
-        let c = self.0.lock().unwrap();
+    ) -> Result<Vec<Event>> {
         let sql = if backwards {
             "SELECT id,task_id,kind,payload,created_at FROM events WHERE task_id=?1 AND id<?2 ORDER BY id DESC LIMIT 100"
         } else {
             "SELECT id,task_id,kind,payload,created_at FROM events WHERE task_id=?1 AND id>?2 ORDER BY id LIMIT 100"
         };
-        let mut stmt = c.prepare(sql)?;
+        let mut stmt = c.prepare_cached(sql)?;
         let boundary = if backwards {
             before.unwrap_or(i64::MAX)
         } else {
@@ -38,15 +119,18 @@ impl Db {
         Ok(result)
     }
 
-    fn event_row(r: &rusqlite::Row<'_>) -> rusqlite::Result<Value> {
-        Ok(
-            json!({"id":r.get::<_,i64>(0)?,"task_id":r.get::<_,Option<String>>(1)?,"kind":r.get::<_,String>(2)?,"payload":serde_json::from_str::<Value>(&r.get::<_,String>(3)?).unwrap_or(Value::Null),"created_at":r.get::<_,String>(4)?}),
-        )
+    fn event_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<Event> {
+        Ok(Event {
+            id: row.get(0)?,
+            task_id: row.get(1)?,
+            kind: row.get(2)?,
+            payload: row.get(3)?,
+            created_at: row.get(4)?,
+        })
     }
 
-    pub fn events(&self, after: i64) -> Result<Vec<Value>> {
-        let c = self.0.lock().unwrap();
-        let mut stmt = c.prepare("SELECT id,task_id,kind,payload,created_at FROM events WHERE id>?1 ORDER BY id LIMIT 500")?;
+    fn events(c: &Connection, after: i64) -> Result<Vec<Event>> {
+        let mut stmt = c.prepare_cached("SELECT id,task_id,kind,payload,created_at FROM events WHERE id>?1 ORDER BY id LIMIT 500")?;
         let rows = stmt
             .query_map([after], Self::event_row)?
             .collect::<rusqlite::Result<Vec<_>>>()?;

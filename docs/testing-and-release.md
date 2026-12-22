@@ -1,6 +1,6 @@
 # 测试与正式版 / Beta 兼容
 
-## 当前状态（2026-12-07）
+## 当前状态（2026-12-21）
 
 当前是开发运行方式，尚未实现独立的 Stable/Beta 安装包、更新通道或能力协商。
 
@@ -8,30 +8,35 @@
 - Electron 用 `CALA_URL` 选择 Core；Core token 从 `CALA_DATA_DIR/token` 读取，也可由 `CALA_TOKEN` 指定。只改数据目录而不改 URL，会连接到已运行的正式 Core。
 - Electron 尚未按通道隔离 `userData`。只改 Core 目录不能算完整隔离。
 - iOS 目前只有 `now.cala.mobile` 一个 Bundle ID；没有独立 Beta Target。
-- 当前 SQLite schema 为 v4；支持旧库向上迁移，不提供向下迁移。旧二进制不能直接接管已升级的数据库。
+- 当前 SQLite schema 为 v15。首次升级会在事务内回填日用量和每个会话的统计进度。旧二进制不能直接接管已升级的数据库。
 - Peer protocol 为 2；它不是逐功能的能力表。新界面访问旧 Core 的新接口可能收到 404，目前不能承诺新旧任意混用。
 
 ## 现在怎么测
 
-1. **看外观**：`npm --prefix desktop run build` 后查看 `docs/design/workspace/preview.html`。演示数据独立保存，不执行真实 Agent；它不能验证真实账号、Git 或多设备。
+[性能回归与复测步骤](performance-review.md) 包含万级会话、归档、审批、并行会话和统计查询。
+
+1. **桌面与 Web** 共用 `npm --prefix desktop run build` 的产物。先构建前端，再构建 Core，连接隔离工作区验证 `/app` 与 Electron。
 2. **验证业务**：先构建 Core，再运行仓库 smoke 脚本。这些脚本使用临时数据、临时端口和 fixture Agent，不接管日常数据。见下方命令。
 3. **人工验收**：独立测试项目和测试群，走创建 Topic → 执行/审批 → 重启恢复；再测统计分组、来源跳转、跨设备读取、断线恢复和 Worktree 回收。飞书/Slack 的真实外链必须在已登录客户端里确认最终落点。
 4. **手机**：按 `ios/README.md` 使用专用模拟器和测试 Host；界面共享不代表原生配对、外链或键盘已自动通过。
 
 ```sh
+npm --prefix desktop run typecheck
+npm --prefix desktop run build
+npm --prefix desktop test
 cargo fmt --all -- --check
 cargo clippy --workspace --all-targets --locked -- -D warnings
 cargo test --workspace --locked
 cargo build --locked
 python3 scripts/smoke.py
+python3 scripts/smoke_clone.py
 python3 scripts/smoke_git_optional.py
 python3 scripts/smoke_accounts.py
 python3 scripts/smoke_agents.py
 python3 scripts/smoke_peers.py
 python3 scripts/smoke_ports.py
 python3 scripts/smoke_radar.py
-npm --prefix desktop run build
-node --test desktop/tests/*.test.cjs
+node scripts/smoke_workspace_ui.cjs
 npm test --prefix connectors/feishu
 npm test --prefix connectors/slack
 ```

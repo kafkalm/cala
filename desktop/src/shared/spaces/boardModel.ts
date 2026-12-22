@@ -18,7 +18,14 @@ export type PendingTask = {
   device?: ExecutionDevice;
 };
 
+export type BoardProgress = {
+  snapshot_at: number;
+  topics: Record<string, ExecutionMetrics>;
+  tasks: Record<string, ExecutionMetrics>;
+};
 export type Snapshot = {
+  progress_key?: string;
+  revision?: string;
   requests?: (SessionRequestData & { task_id: string; status: string })[];
   unavailable?: { host_id: string; name: string; state: string }[];
   snapshot_at?: number;
@@ -28,6 +35,7 @@ export type Snapshot = {
     source_summary?: SourceSummary;
     card_extensions?: import('../topics/cardExtensionModel').ExtensionSummary;
     prompt?: string;
+    prompt_from_entry?: boolean;
     entry_task_id?: string | null;
     orchestrate?: boolean;
     races?: import('../topics/RaceFields').Race[];
@@ -43,6 +51,21 @@ export type Snapshot = {
   }[];
   tasks: ExecutionTask[];
 };
+// Apply metrics only to mounted rows. Searches, project totals and pending
+// requests keep using the same structural index between full snapshots.
+export function cardProgress(
+  topic: Snapshot['topics'][number],
+  tasks: ExecutionTask[],
+  progress?: BoardProgress,
+) {
+  const update = progress?.topics[topic.id];
+  if (!progress || !update) return { item: topic, cardTasks: tasks };
+  return {
+    item: { ...topic, ...update, snapshot_at: progress.snapshot_at },
+    cardTasks: tasks.map((task) => ({ ...task, ...progress.tasks[task.id] })),
+  };
+}
+
 type TopicStatus = 'working' | 'needs_you' | 'done' | 'archived';
 function approvalTitle(detail: unknown) {
   if (!detail || typeof detail !== 'object') return;
@@ -113,21 +136,26 @@ export function indexBoard(snapshot?: Snapshot) {
 }
 type BoardIndex = ReturnType<typeof indexBoard>;
 
+export type ArchiveReceiptCard = BoardCard & { position?: number };
+
 export function boardView(
   index: BoardIndex,
   projectId: string,
-  undoCards: BoardCard[],
+  undoCards: ArchiveReceiptCard[],
   requests: Snapshot['requests'],
 ) {
   const { cards, topics, topicsById, tasksById, tasksByTopic, projectsById } = index;
   const filteredCards = projectId === 'ALL' ? cards : cards.filter((card) => card.project === projectId);
   const receipts = undoCards.filter(
-    (card) => topicsById.get(card.id)?.status === 'archived' && (projectId === 'ALL' || card.project === projectId),
+    (card) =>
+      (!topicsById.has(card.id) || topicsById.get(card.id)?.status === 'archived') &&
+      (projectId === 'ALL' || card.project === projectId),
   );
-  let visibleBoardRows = filteredCards;
-  if (receipts.length) {
-    const boardRows = new Map([...filteredCards, ...receipts].map((card) => [card.id, card]));
-    visibleBoardRows = topics.flatMap((topic) => boardRows.get(topic.id) || []);
+  const visibleBoardRows = receipts.length ? [...filteredCards] : filteredCards;
+  // Undo stays in its old slot even though the archived row left the snapshot.
+  for (const receipt of [...receipts].sort((a, b) => (a.position ?? 0) - (b.position ?? 0))) {
+    const position = receipt.position ?? topics.findIndex((t) => t.id === receipt.id);
+    visibleBoardRows.splice(Math.max(0, position), 0, receipt);
   }
   // The board follows the project filter. Notifications always cover the Space.
   const pending: PendingTask[] = [];
@@ -202,40 +230,49 @@ export function runningTasks({ cards, topicsById, tasksByTopic, projectsById }: 
   });
 }
 
-export function searchDestinations(index: BoardIndex, spaceName: string): Destination[] {
-  const { projects, topics, projectsById, tasksByTopic } = index;
-  const items: Destination[] = projects.map((p) => ({
-    id: p.id,
-    kind: 'project',
-    title: p.name,
-    projectId: p.id,
-    context: spaceName,
-  }));
-  for (const topic of topics) {
-    items.push({
-      id: topic.id,
-      kind: 'topic',
-      title: topic.title,
-      projectId: topic.project_id,
-      context: projectsById.get(topic.project_id)?.name || topic.project_id,
-      status: topic.status,
-      archived: topic.status === 'archived',
-    });
+type Target = { projectId?: string; topicId?: string; taskId?: string };
+
+// Opening a Bot or Radar link needs a single lookup, not the search list.
+export function boardDestination(index: BoardIndex, space: string, target: Target): Destination | undefined {
+  const task = target.taskId ? index.tasksById.get(target.taskId) : undefined;
+  if (target.taskId && !task) return;
+  const topicId = task?.topic_id ?? target.topicId;
+  if (!topicId) {
+    const project = target.projectId && index.projectsById.get(target.projectId);
+    if (project)
+      return { id: project.id, kind: 'project', title: project.name, projectId: project.id, context: space };
+    return;
   }
+  const topic = index.topicsById.get(topicId);
+  if (!topic) return;
+  return topicDestination(index, topic, task);
+}
+
+function topicDestination(
+  index: BoardIndex,
+  topic: Snapshot['topics'][number],
+  task?: ExecutionTask,
+): Destination {
+  const project = index.projectsById.get(topic.project_id)?.name || topic.project_id;
+  const item = task ?? topic;
+  return {
+    id: item.id,
+    kind: task ? 'task' : 'topic',
+    title: item.title,
+    ...(task && { topicId: topic.id }),
+    projectId: topic.project_id,
+    context: task ? project + ' / ' + topic.title : project,
+    status: item.status,
+    archived: topic.status === 'archived',
+  };
+}
+
+export function searchDestinations(index: BoardIndex, spaceName: string): Destination[] {
+  const { projects, topics, tasksByTopic } = index;
+  const items = projects.map((project) => boardDestination(index, spaceName, { projectId: project.id })!);
+  for (const topic of topics) items.push(topicDestination(index, topic));
   for (const topic of topics) {
-    const context = (projectsById.get(topic.project_id)?.name || topic.project_id) + ' / ' + topic.title;
-    for (const task of tasksByTopic.get(topic.id) ?? []) {
-      items.push({
-        id: task.id,
-        kind: 'task',
-        title: task.title,
-        topicId: topic.id,
-        projectId: topic.project_id,
-        context,
-        status: task.status,
-        archived: topic.status === 'archived',
-      });
-    }
+    for (const task of tasksByTopic.get(topic.id) ?? []) items.push(topicDestination(index, topic, task));
   }
   return items;
 }
@@ -264,7 +301,9 @@ export function mergeQueue(index: BoardIndex) {
     // Match Core's checkout in creation order, even if a previous session finished later.
     const tree = tasks.at(-1)?.worktree;
     const checkout = tree ? tasks.filter((task) => task.worktree === tree) : tasks;
-    const last = checkout.reduce((a, b) => ((a.timing?.finished_at ?? 0) > (b.timing?.finished_at ?? 0) ? a : b));
+    const last = checkout.reduce((a, b) =>
+      (a.timing?.finished_at ?? 0) > (b.timing?.finished_at ?? 0) ? a : b,
+    );
     const item = {
       topicId: topic.id,
       taskId: last.id,

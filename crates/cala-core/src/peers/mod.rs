@@ -131,7 +131,9 @@ pub(crate) struct Peers {
 pub(crate) struct Peer {
     profile: Arc<Profile>,
     state: watch::Receiver<State>,
-    pub(crate) refresh: Arc<tokio::sync::Mutex<()>>,
+    // Only a revision already committed to the offline cache may be
+    // offered to the peer. The guard serializes the request and its write.
+    refresh: Arc<tokio::sync::Mutex<Option<String>>>,
     failures: watch::Sender<u64>,
     network: watch::Receiver<Network>,
 }
@@ -439,7 +441,8 @@ impl Peers {
                 old.save(&tx)?;
             }
             tx.execute(
-                "INSERT INTO peers(id,profile) VALUES(?,?) ON CONFLICT(id) DO UPDATE SET profile=excluded.profile",
+                "INSERT INTO peers(id,profile) VALUES(?,?) ON CONFLICT(id) DO UPDATE SET
+                 profile=excluded.profile,snapshot=NULL,updated_at=NULL",
                 params![profile.host_id, serde_json::to_string(profile)?],
             )?;
             tx.commit()?;
@@ -574,34 +577,88 @@ impl Peers {
             }
         }
     }
-    pub async fn snapshot(&self, peer: &Peer) -> Result<Value> {
-        let id = &peer.profile.host_id;
-        let result = self
-            .forward(peer, Method::GET, "/v1/snapshot", Bytes::new(), None)
-            .await;
-        let db = self.db.lock().unwrap();
-        let fresh = match result {
-            Ok((StatusCode::OK, bytes, _)) => Some(serde_json::from_slice::<Value>(&bytes)?),
-            _ => None,
+    pub async fn snapshot(self: &Arc<Self>, peer: &Arc<Peer>, defer: bool) -> Option<Value> {
+        // Waiting for another client is not a disconnect. Bound the queue
+        // and network wait together. Only an already started refresh may
+        // outlive that deadline and commit a new offline snapshot.
+        let read = async {
+            let revision = peer.refresh.clone().lock_owned().await;
+            tokio::spawn(self.clone().fetch_snapshot(peer.clone(), revision, defer)).await
         };
-        if let Some(value) = &fresh {
-            db.execute(
-                "UPDATE peers SET snapshot=?,updated_at=unixepoch() WHERE id=?",
-                params![value.to_string(), id],
-            )?;
+        match tokio::time::timeout(Duration::from_millis(750), read).await {
+            Ok(Ok(Ok(fresh))) => Some(fresh),
+            _ => self.cached_snapshot(peer.clone(), true).await,
         }
-        drop(db);
-        self.cached_snapshot(peer, fresh.is_none())
     }
-    pub fn cached_snapshot(&self, peer: &Peer, stale: bool) -> Result<Value> {
+
+    async fn fetch_snapshot(
+        self: Arc<Self>,
+        peer: Arc<Peer>,
+        mut revision: tokio::sync::OwnedMutexGuard<Option<String>>,
+        defer: bool,
+    ) -> Result<Value> {
+        let mut path = String::from("/v1/snapshot?active=true");
+        if let Some(value) = revision.as_ref() {
+            url::form_urlencoded::Serializer::new(&mut path)
+                .append_pair("revision", value)
+                .finish();
+        }
+        let Ok((StatusCode::OK, bytes, _)) = self
+            .forward(&peer, Method::GET, &path, Bytes::new(), None)
+            .await
+        else {
+            anyhow::bail!("Peer snapshot unavailable");
+        };
+        tokio::task::spawn_blocking(move || {
+            let snapshot: Value = serde_json::from_slice(&bytes)?;
+            if snapshot["unchanged"] == true {
+                if let Some(key) = revision.as_deref().filter(|_| defer) {
+                    return Ok(json!({"peer":peer.info(), "stale":false,
+                        "snapshot":{"unchanged":true, "revision":key}}));
+                }
+                return self.read_cached(&peer, false);
+            }
+            let updated = self.db.lock().unwrap().query_row(
+                "UPDATE peers SET snapshot=?,updated_at=unixepoch()
+                 WHERE id=? AND profile->>'$.device_id'=? RETURNING updated_at",
+                params![
+                    std::str::from_utf8(&bytes)?,
+                    peer.profile.host_id,
+                    peer.profile.device_id
+                ],
+                |r| r.get(0),
+            )?;
+            *revision = snapshot["revision"].as_str().map(str::to_owned);
+            Ok(Self::peer_board(&peer, Some(snapshot), false, updated))
+        })
+        .await?
+    }
+
+    pub async fn cached_snapshot(self: &Arc<Self>, peer: Arc<Peer>, stale: bool) -> Option<Value> {
+        let peers = self.clone();
+        tokio::task::spawn_blocking(move || peers.read_cached(&peer, stale))
+            .await
+            .ok()?
+            .ok()
+    }
+
+    fn read_cached(&self, peer: &Peer, stale: bool) -> Result<Value> {
         let (cached, updated): (Option<String>, Option<i64>) = self.db.lock().unwrap().query_row(
-            "SELECT snapshot,updated_at FROM peers WHERE id=?",
-            [&peer.profile.host_id],
+            "SELECT snapshot,updated_at FROM peers WHERE id=? AND profile->>'$.device_id'=?",
+            params![peer.profile.host_id, peer.profile.device_id],
             |r| Ok((r.get(0)?, r.get(1)?)),
         )?;
-        let mut snapshot = cached
+        let snapshot = cached
             .map(|s| serde_json::from_str::<Value>(&s))
             .transpose()?;
+        Ok(Self::peer_board(peer, snapshot, stale, updated))
+    }
+    fn peer_board(
+        peer: &Peer,
+        mut snapshot: Option<Value>,
+        stale: bool,
+        updated: Option<i64>,
+    ) -> Value {
         let info = peer.info();
         if let Some(board) = snapshot.as_mut() {
             let device = json!({
@@ -615,7 +672,9 @@ impl Peers {
                 }
             }
         }
-        Ok(json!({"peer":info,"snapshot":snapshot,"stale":stale,"updated_at":updated}))
+        let mut result = json!({"peer":info,"stale":stale,"updated_at":updated});
+        result["snapshot"] = snapshot.unwrap_or_default();
+        result
     }
 }
 

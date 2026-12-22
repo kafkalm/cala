@@ -7,6 +7,8 @@ use std::{
 use tokio::sync::Mutex as AsyncMutex;
 
 mod cleanup;
+mod clone;
+pub(crate) use clone::clone_project;
 mod integration;
 pub(crate) mod names;
 pub use cleanup::run_cleanup;
@@ -54,7 +56,8 @@ impl Worktrees {
     }
     /// Bootstrap once per repository, including simultaneous first Topics.
     pub async fn ensure_project(&self, project: &Path) -> Result<()> {
-        if !git_available().await? {
+        // Existing repositories need no mutation or bootstrap lock.
+        if validate_project(project).await.is_ok() || !git_available().await? {
             return Ok(());
         }
         let root = match git(project, &["rev-parse", "--show-toplevel"]).await {
@@ -205,22 +208,26 @@ fn branch(tree: &Path) -> Result<String> {
 }
 
 async fn verify_branch(tree: &Path) -> Result<()> {
+    let actual = git(tree, &["rev-parse", "--symbolic-full-name", "HEAD"]).await?;
+    check_branch(tree, &actual)
+}
+
+fn check_branch(tree: &Path, actual: &str) -> Result<()> {
     let expected = branch(tree)?;
     ensure!(
-        git(tree, &["rev-parse", "--symbolic-full-name", "HEAD"]).await?
-            == format!("refs/heads/{expected}"),
+        actual == format!("refs/heads/{expected}"),
         "Task worktree has changed branch. Switch it back to {expected} before continuing."
     );
     Ok(())
 }
 
 pub async fn validate_project(project: &Path) -> Result<()> {
-    git(project, &["rev-parse", "--verify", "HEAD^{commit}"])
-        .await
-        .context("Worktree requires a Git repository with a commit")?;
-    git(project, &["rev-parse", "--show-toplevel"])
-        .await
-        .context("Worktree requires a checked-out Git repository")?;
+    git(
+        project,
+        &["rev-parse", "--show-toplevel", "--verify", "HEAD^{commit}"],
+    )
+    .await
+    .context("Worktree requires a checked-out Git repository with a commit")?;
     Ok(())
 }
 
@@ -278,35 +285,50 @@ async fn prepare(project: &Path, tree: &Path, fetch: bool) -> Result<(String, Op
             initial_head = Some(git(tree, &["rev-parse", "HEAD"]).await?);
         }
     }
-    verify_branch(tree).await?;
-    let root = git(tree, &["rev-parse", "--show-toplevel"]).await?;
+    // Inspect both directories on each open. Git can answer all of a
+    // directory's questions at once, without caching stale branch state.
+    let (checkout, source) = tokio::try_join!(
+        git(
+            tree,
+            &[
+                "rev-parse",
+                "--path-format=absolute",
+                "--git-common-dir",
+                "--show-toplevel",
+                "--symbolic-full-name",
+                "HEAD"
+            ]
+        ),
+        git(
+            project,
+            &[
+                "rev-parse",
+                "--path-format=absolute",
+                "--git-common-dir",
+                "--show-prefix"
+            ]
+        ),
+    )?;
+    let (paths, head) = checkout
+        .rsplit_once('\n')
+        .context("Missing worktree HEAD")?;
+    check_branch(tree, head)?;
+    let (common, root) = paths.split_once('\n').context("Missing worktree root")?;
+    let (origin, prefix) = source.split_once('\n').unwrap_or((&source, ""));
     ensure!(
-        Path::new(&root).canonicalize()? == tree.canonicalize()?,
+        Path::new(root).canonicalize()? == tree.canonicalize()?,
         "Worktree directory is no longer a Git worktree"
     );
-    let common = |path: String| PathBuf::from(path).canonicalize();
-    let args = ["rev-parse", "--path-format=absolute", "--git-common-dir"];
     ensure!(
-        common(git(project, &args).await?)? == common(git(tree, &args).await?)?,
+        Path::new(origin).canonicalize()? == Path::new(common).canonicalize()?,
         "Worktree belongs to another repository"
     );
-    Ok((
-        existing_project_dir(project.to_str().context("Invalid project path")?, tree)
-            .await?
-            .to_string_lossy()
-            .into(),
-        initial_head,
-    ))
-}
-
-pub async fn existing_project_dir(project: &str, tree: &Path) -> Result<PathBuf> {
-    let prefix = git(Path::new(project), &["rev-parse", "--show-prefix"]).await?;
     let cwd = tree.join(prefix);
     ensure!(
         cwd.is_dir(),
         "Project directory does not exist in the checked-out commit"
     );
-    Ok(cwd)
+    Ok((cwd.to_string_lossy().into_owned(), initial_head))
 }
 
 #[cfg(test)]
@@ -407,6 +429,35 @@ mod tests {
         assert_eq!(fs::read_to_string(repo.join("private.txt"))?, "keep local");
         assert!(!tree.join("private.txt").exists());
         assert_eq!(git(&repo, &["rev-parse", "HEAD"]).await?, first);
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn preview_rechecks_the_checkout_and_repository_on_each_read() -> Result<()> {
+        let temp = tempfile::tempdir()?;
+        let repo = temp.path().join("one project");
+        let other = temp.path().join("another");
+        let tree = temp.path().join("trees").join("preview");
+        let trees = Worktrees::default();
+        for dir in [&repo, &other] {
+            fs::create_dir_all(dir.join("nested folder"))?;
+            fs::write(dir.join("nested folder/source"), "base")?;
+            trees.ensure_project(dir).await?;
+        }
+        let project = repo.join("nested folder");
+        prepare(&project, &tree, false).await?;
+        let (cwd, guard) = trees.preview_dir(project.to_str().unwrap(), &tree).await?;
+        assert_eq!(cwd, tree.join("nested folder"));
+        drop(guard);
+        assert!(trees
+            .preview_dir(other.to_str().unwrap(), &tree)
+            .await
+            .is_err());
+        git(&tree, &["switch", "--detach"]).await?;
+        assert!(trees
+            .preview_dir(project.to_str().unwrap(), &tree)
+            .await
+            .is_err());
         Ok(())
     }
 

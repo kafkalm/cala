@@ -2,8 +2,10 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
   indexBoard,
+  cardProgress,
   mergeQueue,
   boardView,
+  boardDestination,
   runningTasks,
   searchDestinations,
   type Snapshot,
@@ -258,4 +260,46 @@ test('notifications share the Space across projects and preserve per-host reques
   );
   assert.equal(new Set(view.pending.map((item) => item.key)).size, 4);
   assert.deepEqual(view.pending, boardView(index, 'ALL', [], requests).pending);
+});
+
+test('undo keeps its slot when the archive is absent from the snapshot', () => {
+  const index = fixture();
+  index.topicsById.delete('two');
+  index.topics.splice(1, 1);
+  const undo = { ...index.cards[0], id: 'two', title: 'Two', position: 1 };
+  assert.deepEqual(
+    boardView(index, 'a', [undo], []).visibleBoardRows.map((c) => c.id),
+    ['one', 'two', 'three'],
+  );
+  index.topicsById.set('two', { id: 'two', project_id: 'a', title: 'Two', status: 'working' });
+  assert.equal(boardView(index, 'a', [undo], []).receipts.length, 0);
+});
+
+test('deep links use the same destinations as search and never fall back to a missing task’s topic', () => {
+  const index = fixture();
+  for (const item of searchDestinations(index, 'Space')) {
+    const key = item.kind === 'project' ? 'projectId' : item.kind === 'topic' ? 'topicId' : 'taskId';
+    assert.deepEqual(boardDestination(index, 'Space', { [key]: item.id }), item);
+  }
+  assert.equal(boardDestination(index, 'Space', { taskId: 'missing', topicId: 'one' }), undefined);
+});
+
+test('live metric overlays update visible cards without invalidating the board index', () => {
+  const { topicsById, tasksByTopic } = fixture();
+  const topic = topicsById.get('one')!, tasks = tasksByTopic.get('one')!;
+  const progress = {
+    snapshot_at: 2000,
+    topics: { one: { timing: { elapsed_ms: 400 }, usage: { total_tokens: 100 } } },
+    tasks: { first: { usage: { total_tokens: 100 } } },
+  };
+  const row = cardProgress(topic, tasks, progress);
+  assert.equal(row.item.snapshot_at, 2000);
+  assert.equal(row.item.title, topic.title);
+  assert.equal(row.item.timing?.elapsed_ms, 400);
+  assert.equal(row.cardTasks[0].usage?.total_tokens, 100);
+  assert.equal(tasks[0].usage, undefined);
+  assert.equal(topic.timing, undefined);
+  const other = topicsById.get('three')!;
+  assert.equal(cardProgress(other, tasks, progress).item, other);
+  assert.equal(cardProgress(topic, tasks).cardTasks, tasks);
 });

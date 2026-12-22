@@ -2,11 +2,11 @@
 use crate::agents::stdio::Protocol;
 use crate::{agents::AgentKind, sqlite::Db, task::repository::Repository};
 use anyhow::Result;
-use rusqlite::params;
+use hashlink::LruCache;
+use rusqlite::{params, Connection, OptionalExtension};
 use serde_json::{json, Value};
-use std::collections::HashMap;
 
-pub(crate) type ContextCache = HashMap<String, Context>;
+pub(crate) type ContextCache = LruCache<String, Context>;
 
 #[derive(Default)]
 pub(crate) struct Context {
@@ -26,6 +26,59 @@ struct Sample {
 }
 
 impl Context {
+    // A start with a known model resets the turn, model and rate. Only
+    // the context sample can survive it, so include the previous turn when
+    // the current one is still streaming. Fall back if neither reported one.
+    fn restore(c: &Connection, id: &str, thread: &str, agent: AgentKind) -> Result<Self> {
+        let cursor = c
+            .prepare_cached(
+                "SELECT id - 1 FROM (
+                    SELECT id,payload FROM metric_events
+                    WHERE task_id=? AND kind='turn.started' ORDER BY id DESC LIMIT 1 OFFSET 1
+                 ) WHERE payload->>'$.thread_id'=? AND json_type(payload,'$.model')='text'",
+            )?
+            .query_row(params![id, thread], |r| r.get::<_, i64>(0))
+            .optional()?
+            .unwrap_or(0);
+        let mut state = Self {
+            thread: thread.into(),
+            cursor,
+            ..Default::default()
+        };
+        state.advance(c, id, agent)?;
+        if cursor > 0 && state.sample.is_none() {
+            state = Self {
+                thread: state.thread,
+                ..Default::default()
+            };
+            state.advance(c, id, agent)?;
+        }
+        Ok(state)
+    }
+
+    fn advance(&mut self, c: &Connection, id: &str, agent: AgentKind) -> Result<()> {
+        let mut stmt = c.prepare_cached(
+            "SELECT id,kind,payload FROM metric_events WHERE task_id=? AND id>? AND (
+                kind IN ('session.ready','turn.started','session.compact.turn','session.compact.clear')
+                OR (kind='agent.frame' AND (
+                    payload->>'$.method' IN ('thread/tokenUsage/updated','thread/compacted','model/rerouted',
+                        'thread/settings/updated','item/completed','claude/event')
+                    OR (payload->>'$.method'='turn/completed' AND
+                        (payload->>'$.params.turn.error.type'='result' OR json_type(payload,'$.calaOutputRate')='object'))
+                    OR (payload->>'$.method'='acp/event' AND
+                        payload->>'$.params.event.params.update.sessionUpdate' IN ('usage_update','config_option_update'))
+                ))
+            ) ORDER BY id",
+        )?;
+        let mut rows = stmt.query(params![id, self.cursor])?;
+        while let Some(row) = rows.next()? {
+            let data: Value = serde_json::from_str(row.get_ref(2)?.as_str()?)?;
+            self.observe(agent, row.get_ref(1)?.as_str()?, &data);
+            self.cursor = row.get(0)?;
+        }
+        Ok(())
+    }
+
     fn observe_model(&mut self, model: Option<&str>) {
         if let Some(model) = model {
             if self.model.as_deref().is_some_and(|old| old != model) {
@@ -171,55 +224,75 @@ fn positive(v: &Value) -> Option<u64> {
 
 impl Db {
     pub(crate) fn task_detail(&self, id: &str) -> Result<Value> {
-        let c = self.0.lock().unwrap();
-        let task = Repository::task_on(&c, id)?;
-        let mut cache = self.3.lock().unwrap();
-        let (context, sample) = if let Some(thread) = task.session.native_session_id.as_deref() {
-            let state = cache.entry(id.to_owned()).or_default();
-            if state.thread != thread {
-                *state = Context {
-                    thread: thread.into(),
-                    ..Default::default()
-                }
-            }
-            let agent = AgentKind::parse(&task.session.agent)?;
-            let latest: i64 = c.query_row(
-                "SELECT COALESCE(max(id),0) FROM events WHERE task_id=?",
-                [id],
-                |r| r.get(0),
+        self.read_session(|c, cache| {
+            let task = Repository::task_on(c, id)?;
+            let mut result = json!(task);
+            add_metrics(
+                c,
+                cache,
+                id,
+                task.session.native_session_id.as_deref(),
+                &task.session.agent,
+                &mut result["session"],
             )?;
-            if latest > state.cursor {
-                let mut stmt=c.prepare_cached("SELECT kind,payload FROM events WHERE task_id=?1 AND id>?2 AND (kind IN ('session.ready','turn.started','session.compact.turn','session.compact.clear') OR (kind='agent.frame' AND (
-                    payload->>'$.method' IN ('thread/tokenUsage/updated','thread/compacted','model/rerouted','thread/settings/updated') OR
-                    (payload->>'$.method'='item/completed' AND payload->>'$.params.item.type'='contextCompaction') OR
-                    (payload->>'$.method'='turn/completed' AND (payload->>'$.params.turn.error.type'='result' OR json_type(payload,'$.calaOutputRate')='object')) OR
-                    (payload->>'$.method'='claude/event' AND payload->>'$.params.event.type' IN ('assistant','system')) OR
-                    (payload->>'$.method'='acp/event' AND payload->>'$.params.event.params.update.sessionUpdate' IN ('usage_update','config_option_update'))
-                ))) ORDER BY id")?;
-                let mut rows = stmt.query(params![id, state.cursor])?;
-                while let Some(row) = rows.next()? {
-                    let data: Value = serde_json::from_str(row.get_ref(1)?.as_str()?)?;
-                    state.observe(agent, row.get_ref(0)?.as_str()?, &data);
-                }
-                state.cursor = latest;
-            }
-            let context = state
+            Ok(result)
+        })
+    }
+
+    // Context polls and steering need the current turn and live metrics
+    // only. Avoid fetching the original prompt and all task configuration.
+    pub(crate) fn task_metrics(&self, id: &str) -> Result<Value> {
+        self.read_session(|c, cache| {
+            let (thread, agent, turn): (Option<String>, String, Option<String>) = c
+                .prepare_cached(
+                    "SELECT provider_id,provider_name,active_turn_id FROM sessions WHERE task_id=?",
+                )?
+                .query_row([id], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)))?;
+            let mut result = json!({"session":{"active_turn_id":turn}});
+            add_metrics(
+                c,
+                cache,
+                id,
+                thread.as_deref(),
+                &agent,
+                &mut result["session"],
+            )?;
+            Ok(result)
+        })
+    }
+}
+
+fn add_metrics(
+    c: &Connection,
+    cache: &mut ContextCache,
+    id: &str,
+    thread: Option<&str>,
+    agent: &str,
+    session: &mut Value,
+) -> Result<()> {
+    let (context, sample) = if let Some(thread) = thread {
+        let agent = AgentKind::parse(agent)?;
+        if let Some(state) = cache.get_mut(id).filter(|s| s.thread == thread) {
+            state.advance(c, id, agent)?;
+        } else {
+            cache.insert(id.to_owned(), Context::restore(c, id, thread, agent)?);
+        }
+        let state = cache.peek(id).unwrap();
+        let context = state
                 .sample
                 .as_ref()
                 .map(|s| json!({"used_tokens":s.used,"limit_tokens":s.limit,"remaining_percent":s.limit.map(|limit| remaining_percent(agent,s.used,limit))}));
-            (context, state.rate_sample)
-        } else {
-            (None, None)
-        };
-        let mut result = json!(task);
-        result["session"]["output_tokens_per_second"] = json!(sample.and_then(|s| s.rate()));
-        result["session"]["output_rate"] = json!(sample);
-        result["session"]["model_api_usage"] = json!(sample
-            .filter(|s| s.basis == crate::agents::output_rate::Basis::ModelApi)
-            .map(|s| s.usage));
-        result["session"]["context_usage"] = json!(context);
-        Ok(result)
-    }
+        (context, state.rate_sample)
+    } else {
+        (None, None)
+    };
+    session["output_tokens_per_second"] = json!(sample.and_then(|s| s.rate()));
+    session["output_rate"] = json!(sample);
+    session["model_api_usage"] = json!(sample
+        .filter(|s| s.basis == crate::agents::output_rate::Basis::ModelApi)
+        .map(|s| s.usage));
+    session["context_usage"] = json!(context);
+    Ok(())
 }
 
 #[cfg(test)]
@@ -256,6 +329,18 @@ mod tests {
             db.task_detail(&task)?["session"]["context_usage"],
             json!({"used_tokens":60,"limit_tokens":1000,"remaining_percent":0})
         );
+        let metrics = db.task_metrics(&task)?;
+        let detail = db.task_detail(&task)?;
+        assert!(metrics.get("prompt").is_none());
+        for field in [
+            "active_turn_id",
+            "context_usage",
+            "output_tokens_per_second",
+            "model_api_usage",
+            "output_rate",
+        ] {
+            assert_eq!(metrics["session"][field], detail["session"][field]);
+        }
         db.tasks().event(&task,"agent.frame",json!({"method":"item/completed","params":{"threadId":"native","item":{"type":"contextCompaction"}}}))?;
         assert!(db.task_detail(&task)?["session"]["context_usage"].is_null());
         db.tasks().event(&task, "agent.frame", frame("native", 0))?;
@@ -271,6 +356,76 @@ mod tests {
         )?;
         assert!(db.task_detail(&task)?["session"]["context_usage"].is_null());
         Ok(())
+    }
+
+    #[test]
+    fn cold_metrics_match_incremental_reads_during_gaps_and_model_changes() -> Result<()> {
+        let dir = tempfile::tempdir()?;
+        let db = Db::open(&dir.path().join("db"), dir.path())?;
+        let topic = db.topics().topic("inspiration", "Topic")?;
+        let task = db
+            .tasks()
+            .task(&topic.id, "Task", "prompt", "ask_for_approval")?
+            .id;
+        db.tasks().bind_native_session(&task, "root")?;
+        let start = |turn: &str, model: &str| {
+            db.tasks().event(
+                &task,
+                "turn.started",
+                json!({"thread_id":"root","turn_id":turn,"model":model}),
+            )
+        };
+        let sample = |turn: &str, used: u64| {
+            db.tasks().event(&task, "agent.frame", json!({
+                "method":"thread/tokenUsage/updated",
+                "params":{"threadId":"root","turnId":turn,"tokenUsage":{"last":{"totalTokens":used}}}
+            }))
+        };
+        let check = |used: Option<u64>| -> Result<()> {
+            let warm = db.task_metrics(&task)?;
+            assert_eq!(
+                warm["session"]["context_usage"]["used_tokens"].as_u64(),
+                used
+            );
+            db.read_session(|_, cache| {
+                cache.clear();
+                Ok(())
+            })?;
+            assert_eq!(warm, db.task_metrics(&task)?);
+            Ok(())
+        };
+        start("1", "a")?;
+        sample("1", 17)?;
+        check(Some(17))?;
+        start("2", "a")?;
+        start("3", "a")?;
+        check(Some(17))?;
+        sample("3", 41)?;
+        db.tasks().event(
+            &task,
+            "agent.frame",
+            json!({
+                "method":"turn/completed",
+                "params":{"threadId":"root","turn":{"id":"3","status":"completed"}},
+                "calaOutputRate":{"basis":"native_response","output_tokens":30,"duration_ms":500}
+            }),
+        )?;
+        check(Some(41))?;
+        assert_eq!(
+            db.task_metrics(&task)?["session"]["output_tokens_per_second"],
+            60.
+        );
+        start("4", "a")?;
+        sample("3", 999)?;
+        check(Some(41))?;
+        assert!(db.task_metrics(&task)?["session"]["output_rate"].is_null());
+        start("5", "b")?;
+        check(None)?;
+        sample("5", 0)?;
+        check(Some(0))?;
+        db.tasks()
+            .event(&task, "session.compact.clear", json!({"thread_id":"root"}))?;
+        check(None)
     }
 
     #[test]

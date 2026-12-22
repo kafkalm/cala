@@ -21,7 +21,7 @@ import type {SessionTask} from '../session/transcript';
 
 export type ExecutionMetrics={
   timing?:{finished_at?:number|null;elapsed_ms?:number|null;running_ms?:number|null;waiting_ms?:number|null;waiting_since?:number|null};
-  usage?:{input_tokens?:number|null;output_tokens?:number|null;cached_input_tokens?:number|null;total_tokens?:number|null;complete?:boolean};
+  usage?:{input_tokens?:number|null;output_tokens?:number|null;cached_input_tokens?:number|null;total_tokens?:number|null};
 };
 export type ExecutionDevice={name:string;state?:string;stale?:boolean;device_type?:string;kind?:DeviceInfo['kind']|null};
 export type ExecutionTask=SessionTask&ExecutionMetrics&{worktree?:string|null;raceChild?:boolean;attention?:{title:string;kind?:string;request_id?:string;since?:number}|null};
@@ -65,6 +65,9 @@ function SessionList({nodes,branches,render}:{nodes:SessionNode[];branches:Map<s
 
 export function TopicExecutionCard({title,projectHeading,topic,order=defaultExtensions,zones,api,refresh,tasks,activeTask,onTask,onAdd,onAttention,snapshotAt,actions,workerRace,blockAdd,rounds,expansion}:{expansion:Map<string,boolean>;rounds?:{ordinary:ExecutionTask[];current:BoardRace[];history:BoardRace[]};title:string;projectHeading?:React.ReactNode;topic:Snapshot['topics'][number];order?:string[];zones?:import('./cardExtensionModel').ZoneMap;api:WorkspaceApi;refresh:()=>Promise<void>;tasks:ExecutionTask[];activeTask:string;onTask:(task:ExecutionTask,trigger:HTMLElement)=>void;onAdd:()=>void;onAttention:(task:ExecutionTask,trigger:HTMLElement)=>void;snapshotAt?:number;actions:React.ReactNode;workerRace?:(t:ExecutionTask)=>React.ReactNode;blockAdd?:boolean}){
   const titleSelection=useTextSelectionGesture();
+  // Native details toggles before its queued toggle event. Only restore on
+  // mount so a render between them cannot write back an older preference.
+  const [initiallyOpen]=useState(()=>expansion.get(topic.id)??true);
   const visible=rounds?[...rounds.ordinary,...rounds.current.flatMap(r=>r.groups.flat())]:tasks;
   const progress=visible.length>1?visible.filter(task=>task.status==='completed').length+'/'+visible.length:null;
   const single=visible.length===1?visible[0]:undefined;
@@ -114,7 +117,7 @@ export function TopicExecutionCard({title,projectHeading,topic,order=defaultExte
     const pending=history?undefined:raceAttention(workers);
     const completed=workers.filter(t=>t.status==='completed').length;
     return <Collapsible.Root className="execution-task session-team" key={task.id} data-state={state}
-      defaultOpen={expansion.get(task.id)??false} onOpenChange={open=>{expansion.set(task.id,open)}}>
+      defaultOpen={expansion.get(task.id)??false} onOpenChange={open=>{if(open)expansion.set(task.id,true);else expansion.delete(task.id)}}>
       <div className="execution-task-head">
         {link}
         <Collapsible.Trigger className="session-toggle" aria-label={uiText('teamTasks')+' · '+titleText}>
@@ -136,7 +139,10 @@ export function TopicExecutionCard({title,projectHeading,topic,order=defaultExte
   return <article className="content-card topic-group execution-card" data-shared-title={sharedTitle||undefined} data-offline={topic.device?.state==='offline'||undefined}>
     <button className="execution-add" disabled={blockAdd} aria-label={uiText('addTask')} title={uiText('addTask')} onClick={onAdd}><Plus size={15}/></button>
     {actions}
-    <details open>
+    <details open={initiallyOpen} onToggle={event=>{
+      if(event.currentTarget.open)expansion.delete(topic.id);
+      else expansion.set(topic.id,false);
+    }}>
       <summary className="execution-heading" onPointerDown={titleSelection.onPointerDown}
         onClick={event=>{if(titleSelection.didSelectText(event))event.preventDefault()}}>
         {progress&&<span className="card-task-progress" title={progress+' '+uiText('progressDone')}>

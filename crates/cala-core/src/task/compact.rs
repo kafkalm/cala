@@ -31,13 +31,31 @@ pub(crate) fn record(c: &Connection, id: &str, operation: &Value) -> Result<()> 
     Ok(())
 }
 
+// session_ready_by_task makes this a single indexed lookup. A Core restart
+// still requires a normal turn before a manual compaction can be requested.
+pub(crate) fn can_resume(c: &Connection, id: &str, startup: i64) -> Result<bool> {
+    Ok(c.query_row(
+        "SELECT e.payload->>'$.capabilities.resume'='supported'
+                AND e.payload->>'$.thread_id'=s.provider_id
+                AND e.payload->>'$.agent'=s.provider_name
+         FROM events e JOIN sessions s ON s.task_id=e.task_id
+         WHERE e.task_id=? AND e.kind='session.ready' AND e.id>?
+         ORDER BY e.id DESC LIMIT 1",
+        params![id, startup],
+        |r| r.get::<_, Option<bool>>(0),
+    )
+    .optional()?
+    .flatten()
+    .unwrap_or(false))
+}
+
 pub(crate) fn view(c: &Connection, id: &str, live: bool) -> Result<Value> {
     let task = Repository::task_on(c, id)?;
     let last = latest(c, id)?;
     let supported = crate::agents::AgentKind::parse(&task.session.agent)?.native_compact() || c.query_row(
         "SELECT CASE WHEN kind='session.ready' THEN payload->>'$.capabilities.manual_compact'
          ELSE EXISTS(SELECT 1 FROM json_each(payload,'$.params.event.params.update.availableCommands') WHERE value->>'$.name'='compact') END
-         FROM events WHERE task_id=?1 AND (
+         FROM metric_events WHERE task_id=?1 AND (
            (kind='session.ready' AND payload->>'$.thread_id'=?2 AND payload->>'$.agent'=?3) OR
            (kind='agent.frame' AND payload->>'$.method'='acp/event' AND payload->>'$.params.threadId'=?2
              AND payload->>'$.params.event.method'='session/update' AND payload->>'$.params.event.params.update.sessionUpdate'='available_commands_update'))

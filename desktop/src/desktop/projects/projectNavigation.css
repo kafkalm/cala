@@ -358,7 +358,6 @@
 .sidebar-usage header strong {min-width:0;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;color:var(--text-main);font-size:var(--type-body)}
 .sidebar-usage header span {flex:none}
 .sidebar-usage p {padding:16px 14px}
-.sidebar-usage>small {display:block;padding:0 14px 12px}
 .sidebar-quota {--quota-inset:16px;display:flex;flex-direction:column;width:320px}
 .sidebar-quota header,.quota-manage {flex:none}
 .quota-manage {display:flex;align-items:center;justify-content:space-between;width:100%;min-height:44px;padding:10px var(--quota-inset);border-top:1px solid var(--seam);font-size:var(--type-body);color:var(--text-main)}

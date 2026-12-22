@@ -129,6 +129,15 @@ async function settingsJourney(p,mobile,project,api,electron,dir){
    console.log('desktop Radar archive, restore and open Topic on second page');
    await p.locator('.new-project-pill').click();
    const form=p.locator('.project-setup');
+   await form.getByText(labels.cloneFromUrl).click();
+   await form.getByText(labels.parentFolder,{exact:true}).waitFor();
+   await form.locator('#project-url').fill('git@github.com:owner/atlas.git');
+   assert.equal(await form.locator('#new-project-name').inputValue(),'atlas');
+   await form.locator('#project-url').fill('invalid-url');
+   await form.locator('footer .settings-primary').click();
+   await form.getByText(labels.invalidRepository).waitFor();
+   assert.equal(await form.locator('#project-url').inputValue(),'invalid-url');
+   await form.getByText(labels.extensionDirectory).click();
    await form.locator('#new-project-name').fill('Created in UI');
    await form.locator('.emoji-trigger').click();
    const emojis=p.locator('.emoji-grid button');
@@ -438,8 +447,13 @@ async function checkMobileControls(page,action){
  }else{
    assert.ok(control.y+control.height<=dock.y+dock.height && bot.y+bot.height<dock.y);
    assert.ok(Math.abs(dock.x+dock.width/2-bot.x-bot.width/2)<1);
-   const [usage,settings]=await Promise.all([page.locator('.mobile-usage-trigger').boundingBox(),
-     page.getByRole('button',{name:'设置',exact:true}).boundingBox()]);
+   const meter=page.locator('.mobile-usage-trigger'),gear=page.getByRole('button',{name:'设置',exact:true});
+   await Promise.all([meter.waitFor(),gear.waitFor()]);
+   // Switching between Drawer and Popover replaces the usage trigger on resize.
+   // Measure both live controls in the same frame.
+   const [usage,settings]=await page.locator('.cala-mobile-header').evaluate(header=>
+     ['.mobile-usage-trigger','.mobile-settings'].map(selector=>header.querySelector(selector).getBoundingClientRect().toJSON()));
+   assert.ok(usage.width>0&&usage.height>0);
    const gap=settings.x-usage.x-usage.width;
    assert.ok(gap>=0&&gap<=12&&Math.abs(settings.y-usage.y)<1,'Settings sits next to usage in the Duo header');
    assert.ok(settings.width>=44&&settings.height>=44);
@@ -515,7 +529,7 @@ module.exports=async function journeys({win,phone,space,project,api,dir,electron
    if(!mobile)await p.locator('[data-project-nav="'+project.id+'"]:visible').click();
    // Core returns topics in creation order. Put the desktop target beyond the initial rows.
    const scrollTopics=[];
-   for(let n=0;n<40;n++)scrollTopics.push(await api('/v1/topics',{project_id:project.id,title:device+' scroll check '+n}));
+   for(let n=0;n<64;n++)scrollTopics.push(await api('/v1/topics',{project_id:project.id,title:device+' scroll check '+n}));
    const topic=await api('/v1/topics',{project_id:project.id,title:device+' checklist'});
    await api('/v1/topics',{project_id:project.id,title:device+' checklist A'});
    // Insert all source excerpts together while the local Core is polling.
@@ -532,7 +546,7 @@ module.exports=async function journeys({win,phone,space,project,api,dir,electron
    const search=p.getByRole('combobox');
    await search.fill(device+' scroll check');
    const results=p.locator('.goto-results');
-   await results.locator('[role=option][aria-setsize="'+(mobile?40:41)+'"]').first().waitFor();
+   await results.locator('[role=option][aria-setsize="'+(mobile?64:65)+'"]').first().waitFor();
    assert.ok(await results.getByRole('option').count()<40);
    if(mobile)assert.equal(await results.evaluate(el=>getComputedStyle(el).scrollbarWidth),'none');
    await search.press('ArrowUp');
@@ -557,7 +571,7 @@ module.exports=async function journeys({win,phone,space,project,api,dir,electron
    await p.getByRole('option').filter({has:p.getByText(late.title,{exact:true})}).waitFor();
    assert.equal(await option.getAttribute('aria-selected'),'true');
    const card=p.locator('[id="topic-'+topic.id+'"]');
-   if(!mobile)assert.ok(await card.evaluate(row=>row.getBoundingClientRect().top>=row.closest('.stage-cards').getBoundingClientRect().bottom));
+   if(!mobile)assert.equal(await card.count(),0,'a distant card is mounted only after Go To');
    await search.press('Enter');
    await card.locator('.execution-title').waitFor();
    await checkBoardIcons(p);
@@ -629,15 +643,27 @@ module.exports=async function journeys({win,phone,space,project,api,dir,electron
    }
    // Fold an ordinary card outside the initial viewport and leave it behind.
    // Its neighbours may be recycled, but returning must retain the disclosure.
+   const lane=p.locator('[data-stage=EXECUTING] .stage-cards');
+   async function scrollToTopic(row){
+     // Scroll as a user would. Offscreen rows have no DOM placeholder.
+     await lane.evaluate(el=>el.scrollTop=el.scrollHeight);
+     for(let step=0;step<60;step++){
+       await lane.evaluate(()=>new Promise(done=>requestAnimationFrame(()=>requestAnimationFrame(done))));
+       if(await row.count())break;
+       if(!await lane.evaluate(el=>{if(el.scrollTop<=0)return false;el.scrollTop-=el.clientHeight;return true}))break;
+     }
+     await row.scrollIntoViewIfNeeded();
+   }
    const middle=p.locator('[id="topic-'+scrollTopics[23].id+'"]');
-   await middle.scrollIntoViewIfNeeded();
+   await scrollToTopic(middle);
    await middle.locator('summary').first().click();
    await middle.locator('details:not([open])').first().waitFor({state:'attached'});
    await middle.evaluate(row=>row.parentElement.scrollTop=0);
-   await p.waitForFunction(id=>!document.getElementById('topic-'+id).firstElementChild,scrollTopics[24].id);
-   await middle.scrollIntoViewIfNeeded();
+   await lane.locator('[data-index="0"] summary').first().focus();
+   await middle.waitFor({state:'detached'});
+   await scrollToTopic(middle);
    assert.equal(await middle.locator('details').first().evaluate(el=>el.open),false);
-   await card.scrollIntoViewIfNeeded();
+   await scrollToTopic(card);
    console.log(device,'Go To and long board navigation');
    await card.locator('.topic-more').click();
    await p.getByRole('menuitem',{name:'重命名'}).click();
@@ -692,14 +718,17 @@ module.exports=async function journeys({win,phone,space,project,api,dir,electron
    await p.locator('.token-presets').getByText('去年',{exact:true}).click();
    await p.locator('.token-range .settings-primary').click();
    await p.locator('.token-day:enabled').first().click();
+   assert.equal(await p.locator('.token-summary dd').count(),4);
+   assert.equal(await p.getByText('明细',{exact:true}).count(),0);
+   assert.equal(await p.locator('.token-legend i').count(),5);
+   assert.equal(await p.locator('.token-day[data-partial]').count(),0);
+   assert.doesNotMatch(await p.locator('.token-content').innerText(),/部分|不完整|\*/);
+   await p.locator('.token-distribution').getByText('模型',{exact:true}).click();
+   await p.locator('.token-distribution button[aria-pressed=true]').filter({hasText:'模型'}).waitFor();
    if(mobile){
-     assert.equal(await p.locator('.token-grouping').isVisible(),false);
-     await p.locator('.token-day-detail summary').tap();
      await p.locator('.token-day-detail').scrollIntoViewIfNeeded();
      await p.screenshot({path:path.join(dir,'mobile-token-detail.png'),animations:'disabled',scale:'css'});
    }
-   await p.locator('.token-grouping').getByText('Agent',{exact:true}).click();
-   await p.locator('.token-group-table').waitFor();
    await p.locator('.token-content[aria-busy=false]').waitFor();
    const previous=await p.locator('.token-summary').innerText();
    await interrupt(p,electron,mobile,'/token-activity');
@@ -720,6 +749,7 @@ module.exports=async function journeys({win,phone,space,project,api,dir,electron
    await p.locator('.token-content[aria-busy=false]').waitFor();
    await p.locator('.token-back').click();
    console.log(device,'archive restore focus and statistics');
+   await scrollToTopic(card);
    await card.locator('.execution-add').click();
    const form=p.locator('.topic-create-dialog');
    await form.getByRole('heading',{name:'新建会话',exact:true}).waitFor();
@@ -993,7 +1023,9 @@ module.exports=async function journeys({win,phone,space,project,api,dir,electron
    if(mobile)await passage.tap({position});else await passage.click({position});
    assert.equal(await p.getByRole('textbox',{name:'修改意见'}).inputValue(),'Keep this note.');
    await p.locator('.markdown-review-close').click();
-   await tools.locator('.tool-document-bar').getByRole('button',{name:/批注 · 1/}).click();
+   const notes=tools.locator('.tool-document-bar').getByRole('button',{name:/批注/});
+   assert.equal(await notes.locator('.item-count').innerText(),'1');
+   await notes.click();
    await button('移除').click();await button('撤销移除').click();
    await p.getByText('Keep this note.',{exact:true}).waitFor();
    await p.locator('.markdown-review-close').click();
@@ -1094,6 +1126,8 @@ module.exports=async function journeys({win,phone,space,project,api,dir,electron
    try {
      await session.locator('.chat-send[aria-busy=true] .spin').waitFor();
      assert.ok(await send.isDisabled());
+     // Let pointerup and the iOS keyboard viewport update run before measuring.
+     await p.evaluate(()=>new Promise(done=>requestAnimationFrame(()=>requestAnimationFrame(done))));
      assert.deepEqual(await send.boundingBox(),sendBox,'The active send target stays in place');
      await composer.fill('Next draft');
      await session.locator('.session-scroll').focus();
@@ -1105,6 +1139,10 @@ module.exports=async function journeys({win,phone,space,project,api,dir,electron
    await session.locator('.session-transcript').getByText('Follow up '+device,{exact:true}).first().waitFor();
    const taskId=execFileSync('sqlite3',[db,"SELECT id FROM tasks WHERE topic_id='"+topic.id+"'"]).toString().trim();
    const seed=(from,to)=>execFileSync('sqlite3',[db,`WITH RECURSIVE seq(i) AS (VALUES(${from}) UNION ALL SELECT i+1 FROM seq WHERE i<${to}) INSERT INTO events(task_id,kind,payload) SELECT '${taskId}','message.steered',json_object('prompt','Reading marker '||i) FROM seq`]);
+   const diagram=JSON.stringify({prompt:'~~~mermaid\nflowchart LR\n A-->B\n~~~'});
+   execFileSync('sqlite3',['-cmd','.timeout 5000',db,"INSERT INTO events(task_id,kind,payload) VALUES ('"+taskId+"','message.steered','"+diagram+"')"]);
+   await session.locator('.embedded-diagram svg .node').first().waitFor();
+   assert.equal(await p.locator('#cala-mermaid').count(),0,'release the compressed diagram bundle after first use');
    seed(1,95);
    const scroll=session.locator('.session-scroll');
    await session.getByText('Reading marker 95',{exact:true}).waitFor();

@@ -7,12 +7,14 @@ final class WorkspaceTests: XCTestCase {
         return value.isEmpty ? "http://127.0.0.1:5165" : value
     }
 
-    private func fixture(_ path: String, body: [String: Any]? = nil, origin: String? = nil) async throws -> [String: Any] {
+    private func fixture(_ path: String, method: String? = nil, body: [String: Any]? = nil, origin: String? = nil) async throws -> [String: Any] {
         var request = URLRequest(url: URL(string: (origin ?? fixtureOrigin) + path)!)
-        request.httpMethod = body == nil ? "GET" : "POST"
+        request.httpMethod = method ?? (body == nil ? "GET" : "POST")
         request.setValue("Bearer cala-mobile-fixture-only-1234567890", forHTTPHeaderField: "Authorization")
-        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        if let body { request.httpBody = try JSONSerialization.data(withJSONObject: body) }
+        if let body {
+            request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+            request.httpBody = try JSONSerialization.data(withJSONObject: body)
+        }
         let (data, response) = try await URLSession.shared.data(for: request)
         XCTAssertEqual((response as? HTTPURLResponse)?.statusCode, 200, String(decoding: data, as: UTF8.self))
         return try JSONSerialization.jsonObject(with: data) as! [String: Any]
@@ -79,9 +81,13 @@ final class WorkspaceTests: XCTestCase {
     }
 
     private func pairIfNeeded(_ app: XCUIApplication) async throws {
-        let connect = app.webViews.descendants(matching: .any)["连接电脑"].firstMatch
-        guard connect.waitForExistence(timeout: 5) else { return }
-        connect.tap()
+        // A fresh simulator can still be launching WebKit. Wait for a real
+        // destination so a slow first launch isn't mistaken for an existing pair.
+        let entry = app.webViews.descendants(matching: .any)
+            .matching(NSPredicate(format: "label IN %@", ["连接电脑", "返回", "返回项目", "前往…"])).firstMatch
+        guard entry.waitForExistence(timeout: 15) else { return XCTFail(app.debugDescription) }
+        guard entry.label == "连接电脑" else { return }
+        entry.tap()
         let field = app.textFields["配对码"].firstMatch
         guard field.waitForExistence(timeout: 5) else { return XCTFail(app.debugDescription) }
         let invite = try await fixture("/v1/pairing/invites", body: [:])
@@ -243,6 +249,14 @@ final class WorkspaceTests: XCTestCase {
         statistics.tap()
         let back = buttons["返回看板"].firstMatch
         XCTAssertTrue(back.waitForExistence(timeout: 5))
+        XCTAssertTrue(app.webViews.staticTexts["缓存命中率"].firstMatch.waitForExistence(timeout: 5))
+        XCTAssertTrue(app.webViews.staticTexts["预估费用"].firstMatch.exists)
+        XCTAssertFalse(buttons["明细"].firstMatch.exists)
+        capture("Token statistics")
+        let model = app.webViews.descendants(matching: .any)["模型"].firstMatch
+        XCTAssertTrue(model.waitForExistence(timeout: 5))
+        model.tap()
+        capture("Token distribution by model")
         back.tap()
         XCTAssertTrue(usage.waitForExistence(timeout: 5))
         bot.tap()
@@ -499,6 +513,51 @@ final class WorkspaceTests: XCTestCase {
         XCTAssertTrue(app.staticTexts["Answered approve"].firstMatch.waitForExistence(timeout: 15))
         XCTAssertFalse(allow.exists)
         XCTAssertEqual(composer.value as? String, "offline cache draft retained")
+    }
+
+    func testRestoreFromSecondArchivePage() async throws {
+        continueAfterFailure = false
+        let name = "Archive " + UUID().uuidString.prefix(6)
+        let project = try await fixture("/v1/projects", body: ["name": name, "space_id": "personal"])
+        let projectID = try XCTUnwrap(project["id"] as? String)
+        let oldest = "First archived topic"
+        for index in 1...56 {
+            let title = index == 1 ? oldest : "Review \(index)" + (index % 4 == 0 ? " · 检查项目状态和上次同步之后的更改" : "")
+            let topic = try await fixture("/v1/topics", body: ["project_id": projectID, "title": title, "worktree": false])
+            let id = try XCTUnwrap(topic["id"] as? String)
+            _ = try await fixture("/v1/topics/\(id)/archive", method: "POST")
+        }
+        let app = XCUIApplication()
+        XCUIDevice.shared.orientation = .portrait
+        try await openWorkspace(app)
+        let web = app.webViews.firstMatch
+        let projects = app.buttons["项目"].firstMatch
+        XCTAssertTrue(projects.waitForExistence(timeout: 10))
+        projects.tap()
+        let row = web.buttons.matching(NSPredicate(format: "label CONTAINS %@", name)).firstMatch
+        XCTAssertTrue(row.waitForExistence(timeout: 8))
+        revealRow(row, in: app)
+        row.tap()
+        let menu = web.descendants(matching: .any)["看板菜单"].firstMatch
+        XCTAssertTrue(menu.waitForExistence(timeout: 8), web.debugDescription)
+        menu.tap()
+        let archive = web.descendants(matching: .any)["已归档"].firstMatch
+        XCTAssertTrue(archive.waitForExistence(timeout: 5), web.debugDescription)
+        archive.tap()
+        let newest = web.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "恢复 Review 56")).firstMatch
+        XCTAssertTrue(newest.waitForExistence(timeout: 5), web.debugDescription)
+        let restore = web.buttons["恢复 " + oldest].firstMatch
+        for _ in 0..<12 {
+            if restore.exists && restore.isHittable { break }
+            web.swipeUp(velocity: .fast)
+        }
+        XCTAssertTrue(restore.exists && restore.isHittable, web.debugDescription)
+        restore.tap()
+        XCTAssertTrue(restore.waitForNonExistence(timeout: 5))
+        XCTAssertTrue(web.buttons["恢复 Review 2"].firstMatch.isHittable)
+        let page = try await fixture("/v1/spaces/personal/archive?project_id=\(projectID)&q=First")
+        let remaining = try XCTUnwrap(page["items"] as? [[String: Any]])
+        XCTAssertTrue(remaining.isEmpty)
     }
 
     func testLongProjectListRetainsPositionOnReturn() async throws {

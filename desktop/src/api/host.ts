@@ -60,7 +60,7 @@ async function request(path: string, method = 'GET', body?: unknown, key?: strin
         method,
         redirect: 'error',
         cache: 'no-store',
-        signal: /^\/v1\/connectors\/[^/]+\/install$/.test(path)
+        signal: (path === '/v1/projects' && body && typeof body === 'object' && 'clone_url' in body && body.clone_url) || /^\/v1\/connectors\/[^/]+\/install$/.test(path)
           ? undefined
           : AbortSignal.timeout(
               path === '/v1/peers/ssh' ? 180000 : /^\/v1\/(peers\/code|pairing\/code)/.test(path) ? 60000 : 15000,

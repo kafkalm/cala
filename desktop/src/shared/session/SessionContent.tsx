@@ -199,7 +199,7 @@ function ChatMessage({entry,children,holdToCopy}:{holdToCopy?:boolean;entry:Chat
   </ContextMenu.Root>;
 }
 
-export function SessionTranscript({entries,agent,anchor,firstRenderedGroup,...props}:ContentProps&{entries:ChatEntry[];agent:string;anchor?:string;firstRenderedGroup?:string}){
+export const SessionTranscript = React.memo(function SessionTranscript({entries,agent,anchor,firstRenderedGroup,...props}:ContentProps&{entries:ChatEntry[];agent:string;anchor?:string;firstRenderedGroup?:string}){
   const [visible,setVisible]=useState(40),sentinel=useRef<HTMLDivElement>(null);
   const Icon=agent==='claude'?ClaudeIcon:OpenAIIcon;
   const author=<><Icon aria-hidden width={16} height={16}/>{agent==='claude'?'Claude Code':agent==='codex'?'Codex':agent}</>;
@@ -230,7 +230,7 @@ export function SessionTranscript({entries,agent,anchor,firstRenderedGroup,...pr
       <span key={index} title={path}><FileText size={14}/>{name}</span>
     )}</div>}
   </ChatMessage>}</div>)}</>;
-}
+});
 function MarkdownFile({text,...props}:ContentProps&{text:string}){
   const header=useMemo(()=>frontmatter(text),[text]);
   return <>

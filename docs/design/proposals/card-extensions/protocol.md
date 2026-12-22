@@ -48,7 +48,7 @@ Core 每批启动一次程序，写入一个 UTF-8 JSON 对象后关闭 stdin。
   "api_version": 1,
   "project_id": "project-1",
   "targets": [
-    {"id":"a","usage":{"total_tokens":72000,"complete":true}},
+    {"id":"a","usage":{"total_tokens":72000}},
     {"id":"b","usage":null}
   ]
 }
@@ -64,7 +64,7 @@ const budget = 100000
 const results = targets.map(({ id, usage }) => {
   if (usage?.total_tokens == null) return { id, items: [] }
   const percent = Math.floor(usage.total_tokens * 100 / budget)
-  const text = (usage.complete ? '已用 ' : '已记录 ') + percent + '%'
+  const text = '已用 ' + percent + '%'
   return { id, items: [{
     key: 'budget', label: '用量预算', text,
     tone: percent >= 100 ? 'warning' : 'neutral',

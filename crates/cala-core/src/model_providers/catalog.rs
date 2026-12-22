@@ -215,6 +215,7 @@ mod tests {
             axum::serve(listener, router).await.unwrap();
         });
         let dir = tempfile::tempdir().unwrap();
+        let db = crate::sqlite::Db::open(&dir.path().join("db"), dir.path()).unwrap();
         for (agent, client, levels) in [
             (Codex, "codex", json!(["high", "low", "minimal"])),
             (Claude, "claude_code", json!(["high", "low"])),
@@ -226,7 +227,7 @@ mod tests {
                 base: base.clone(),
                 key: "test-key".into(),
             };
-            let result = service.models(dir.path()).await.unwrap();
+            let result = service.models(&db).await.unwrap();
             assert_eq!(
                 result["models"],
                 json!([{"id":"anthropic/claude-sonnet-4.6","name":client,"reasoning_efforts":levels}])

@@ -53,6 +53,10 @@ pub async fn load() -> Result<(Arc<App>, std::fs::File)> {
     }
     db.recover_peer_operations()?;
     db.tasks().recover()?;
+    let startup_event_id =
+        db.0.lock()
+            .unwrap()
+            .query_row("SELECT coalesce(max(id),0) FROM events", [], |r| r.get(0))?;
     let (shutdown, _) = watch::channel(false);
     let app = Arc::new(App {
         pairing_lan: std::sync::Mutex::new(None),
@@ -90,6 +94,7 @@ pub async fn load() -> Result<(Arc<App>, std::fs::File)> {
         topic_start: Default::default(),
         processes: Default::default(),
         sessions: Default::default(),
+        startup_event_id,
         side_chats: Default::default(),
         worktrees,
         worktree_retention_days: std::env::var("CALA_WORKTREE_RETENTION_DAYS")

@@ -1,5 +1,6 @@
 import assetBuild from './asset-build.cjs';
 import { spawnSync } from 'node:child_process';
+import { gzipSync } from 'node:zlib';
 import { build } from 'esbuild';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import postcss from 'postcss';
@@ -21,11 +22,14 @@ const diagramBundle = await build({
   entryPoints: ['src/shared/session/mermaidRuntime.ts'],
   bundle: true,
   minify: true,
-  format: 'iife',
-  globalName: 'CalaMermaid',
+  format: 'esm',
   write: false,
   define: { 'process.env.NODE_ENV': '"production"' },
 });
+
+// Keep the standalone files usable offline without parsing the diagram
+// engine on every launch. RichCodeBlock unpacks it on the first diagram.
+const diagram = gzipSync(diagramBundle.outputFiles[0].contents, { level: 9 }).toString('base64');
 
 // The shared controls load first. Each application owns its layout and interactions.
 const sharedSheets = [
@@ -130,7 +134,7 @@ async function render(ui, css, output) {
     { from: undefined },
   );
   const script = (
-    `window.CalaSpeechWorker=${JSON.stringify(speechBundle.outputFiles[0].text)};window.CalaMermaidLoader=()=>{${diagramBundle.outputFiles[0].text};return CalaMermaid;};` +
+    `window.CalaSpeechWorker=${JSON.stringify(speechBundle.outputFiles[0].text)};` +
     bundle.outputFiles[0].text
   ).replaceAll('</script', '<\\/script');
   const brandUrl = 'data:image/svg+xml;base64,' + brand;
@@ -143,6 +147,7 @@ ${styles.css}
 ${sharedCss}
 ${css}
 } </style>
+<script type="application/octet-stream" id="cala-mermaid">${diagram}</script>
 <div id="root"></div><script>${script}</script></html>`;
   await writeFile(output, html);
 }

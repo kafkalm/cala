@@ -1,5 +1,10 @@
 import { useRef, useState } from 'react';
-import { TokenFilters, filterTrigger, type PickerProps, type FilterProps } from '../../shared/monitor/TokenFilters';
+import {
+  TokenFilters,
+  filterTrigger,
+  type PickerProps,
+  type FilterProps,
+} from '../../shared/monitor/TokenFilters';
 import { UsageReport, type StatisticsProps } from '../../shared/monitor/UsageReport';
 
 import { Popover } from '@base-ui/react/popover';
@@ -31,14 +36,8 @@ function Picker(props: PickerProps) {
 function Filters(props: FilterProps) {
   return <TokenFilters {...props} picker={Picker} monthsShown={2} />;
 }
+const monthLabel = (date: Date, locale: string) => date.toLocaleDateString(locale, { month: 'short' });
+
 export function TokenStatistics(props: StatisticsProps) {
-  return (
-    <UsageReport
-      {...props}
-      filters={Filters}
-      monthLabel={(date, locale) => date.toLocaleDateString(locale, { month: 'short' })}
-      weekday="short"
-      tableDate={{ year: 'numeric', month: 'long', day: 'numeric' }}
-    />
-  );
+  return <UsageReport {...props} filters={Filters} monthLabel={monthLabel} weekday="short" />;
 }

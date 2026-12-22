@@ -41,6 +41,8 @@ test('the last adopted main result determines the next mode and agent on the sam
 test('round names reflect the request while distinct ordinary task titles survive',()=>{
   assert.equal(taskHeading({title:'A · Deploy',prompt:'Check permissions\nDetails'},0),'Check permissions');
   const topic={title:'Deploy',entry_task_id:'first'};
+  assert.equal(taskHeading({id:'first',title:'Deploy',prompt_heading:'检查部署 🔎'},undefined,topic),'检查部署 🔎');
+  assert.equal(taskHeading({title:'A · Deploy',prompt_heading:'Cala attachment: photo.png'},0),'Deploy');
   assert.equal(taskHeading({id:'first',title:'Deploy',prompt:'Prepare accounts'},undefined,topic),'Prepare accounts');
   assert.equal(taskHeading({id:'second',title:'Deploy',prompt:'Different prompt'},undefined,topic),'Deploy');
   assert.equal(taskHeading({id:'first',title:'Review',prompt:'Details'},undefined,topic),'Review');

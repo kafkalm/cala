@@ -1,5 +1,6 @@
 import {uiText} from '../i18n';
 import { pairedStorageScope, nativeMobile } from './host'
+import type { SessionRequestData } from '../shared/session/SessionRequest'
 import type { SessionEvent } from '../shared/session/transcript'
 
 // Only a paired native host has a persistent offline store. Read it again after pairing.
@@ -16,14 +17,21 @@ function database(scope: string) {
   let pending = connections.get(scope)
   if (!pending) {
     pending = new Promise<IDBDatabase>((resolve, reject) => {
-      const open = indexedDB.open('cala.mobile.' + scope, 2)
-      open.onupgradeneeded = () => {
-        if (!open.result.objectStoreNames.contains('workspace')) open.result.createObjectStore('workspace')
-        const entries = open.result.createObjectStore('entries', { keyPath: ['task', 'id'] })
-        entries.createIndex('task', 'task')
-        open.result.createObjectStore('inventory', { keyPath: ['task', 'id'] })
-        if (open.result.objectStoreNames.contains('pages')) open.result.deleteObjectStore('pages')
-        open.transaction!.objectStore('workspace').put(0, 'size')
+      const open = indexedDB.open('cala.mobile.' + scope, 3)
+      open.onupgradeneeded = ({ oldVersion }) => {
+        const db = open.result, tx = open.transaction!
+        if (oldVersion < 2) {
+          if (!db.objectStoreNames.contains('workspace')) db.createObjectStore('workspace')
+          db.createObjectStore('entries', { keyPath: ['task', 'id'] })
+          db.createObjectStore('inventory', { keyPath: ['task', 'id'] })
+          if (db.objectStoreNames.contains('pages')) db.deleteObjectStore('pages')
+          tx.objectStore('workspace').put(0, 'size')
+        }
+        // Session pages use the existing [task, id] primary key.
+        if (oldVersion === 2) tx.objectStore('entries').deleteIndex('task')
+        tx.objectStore('inventory').createIndex('oldest', ['at', 'task', 'id'])
+        // V2 tracked every visit forever. This hint can be rebuilt on demand.
+        tx.objectStore('workspace').delete('visits')
       }
       open.onsuccess = () => {
         const db = open.result
@@ -68,21 +76,10 @@ async function withDiskRecovery(db: IDBDatabase, write: () => Promise<void>) {
   } catch (error) {
     if (!(error instanceof DOMException) || error.name !== 'QuotaExceededError') throw error
     const tx = db.transaction(['entries', 'inventory', 'workspace'], 'readwrite')
-    const done = committed(tx),
-      meta = tx.objectStore('workspace'),
-      inventory = tx.objectStore('inventory')
-    const items = await read<Item[]>(inventory.getAll())
-    let size = (await read<number>(meta.get('size'))) || 0
+    const done = committed(tx), meta = tx.objectStore('workspace')
+    const size = (await read<number>(meta.get('size'))) || 0
     const release = Math.max(4 * 1024 * 1024, Math.floor(size / 8))
-    let freed = 0
-    for (const item of items.sort((a, b) => Number(b.detail) - Number(a.detail) || a.at - b.at)) {
-      const key = [item.task, item.id]
-      tx.objectStore('entries').delete(key)
-      inventory.delete(key)
-      freed += item.bytes
-      if (freed >= release) break
-    }
-    meta.put(Math.max(0, size - freed), 'size')
+    meta.put(await trim(tx, size, Math.max(0, size - release), undefined), 'size')
     await done
     await write()
   }
@@ -130,41 +127,83 @@ function isDetail(event: SessionEvent) {
       params?.event?.message?.content?.some?.((c: any) => c.type === 'tool_result'))
   )
 }
+const batchSize = 512
+const recentLimit = 200
+
+// Walk the index in bounded pages, including when thousands of items were
+// written in the same millisecond. Keep the byte counter and removals atomic.
+async function trim(tx: IDBTransaction, total: number, limit: number, current: string | undefined) {
+  const meta = tx.objectStore('workspace'), entries = tx.objectStore('entries')
+  const inventory = tx.objectStore('inventory'), oldest = inventory.index('oldest')
+  const recent = new Set(await read<string[] | undefined>(meta.get('visits')))
+  if (current) recent.add(current)
+  for (const pass of ['details', 'cold', 'recent'] as const) {
+    let range: IDBKeyRange | undefined
+    while (total > limit) {
+      const items = await read<Item[]>(oldest.getAll(range, batchSize))
+      for (const item of items) {
+        if (total <= limit) break
+        const key = [item.task, item.id]
+        if (pass === 'details') {
+          if (!item.detail) continue
+          // At the OS quota even a replacement write can fail. Free space
+          // by deleting reloadable output before retrying the failed write.
+          if (current) {
+            const row = await read(entries.get(key))
+            const event = summarized(row.event), bytes = byteCount(event)
+            entries.put({ ...row, event })
+            inventory.put({ ...item, detail: false, bytes })
+            total -= item.bytes - bytes
+            continue
+          }
+        } else if (pass === 'cold' && recent.has(item.task)) continue
+        entries.delete(key)
+        inventory.delete(key)
+        meta.delete('history.' + item.task)
+        total -= item.bytes
+      }
+      if (items.length < batchSize) break
+      const last = items[items.length-1]
+      range = IDBKeyRange.lowerBound([last.at, last.task, last.id], true)
+    }
+    if (total <= limit) break
+  }
+  return Math.max(0, total)
+}
 async function touchSession(task: string, scope: string | undefined) {
   const db = await connection(scope)
   if (!db) return
-  const tx = db.transaction('workspace', 'readwrite'),
-    meta = tx.objectStore('workspace')
-  const done = committed(tx),
-    visits = (await read(meta.get('visits'))) || {}
-  visits[task] = Date.now()
-  meta.put(visits, 'visits')
+  const tx = db.transaction('workspace', 'readwrite'), meta = tx.objectStore('workspace')
+  const done = committed(tx)
+  const visits = await read<string[] | undefined>(meta.get('visits')) ?? []
+  if (visits[0] === task) return done
+  const next = [task, ...visits.filter(id => id !== task)]
+  const evicted = next.splice(recentLimit)
+  meta.put(next, 'visits')
+  for (const id of evicted) meta.delete('requests.' + id)
   await done
+  if (offlineScope() === scope)
+    for (const id of evicted) localStorage.removeItem(scopedKey('reading.' + id))
 }
 async function clearHistory(task: string, scope: string | undefined) {
   const db = await connection(scope)
   if (!db) return
-  const tx = db.transaction(['workspace', 'entries', 'inventory'], 'readwrite'),
-    done = committed(tx)
+  const tx = db.transaction(['workspace', 'entries', 'inventory'], 'readwrite'), done = committed(tx)
   const range = IDBKeyRange.bound([task, 0], [task, Number.MAX_SAFE_INTEGER])
-  const inventory = tx.objectStore('inventory'),
-    meta = tx.objectStore('workspace')
-  const [items, size] = await Promise.all([
-    read<Item[]>(inventory.getAll(range)),
-    read<number>(meta.get('size')),
-  ])
+  const inventory = tx.objectStore('inventory'), meta = tx.objectStore('workspace')
+  let size = (await read<number>(meta.get('size'))) || 0
+  // Drain a page at a time even for a reset of a very long session.
+  for (;;) {
+    const page = await read<Item[]>(inventory.getAll(range, batchSize))
+    for (const item of page) size -= item.bytes
+    if (page.length < batchSize) break
+    inventory.delete(IDBKeyRange.bound([task,0],[task,page[page.length-1].id]))
+  }
   inventory.delete(range)
   tx.objectStore('entries').delete(range)
   meta.delete('history.' + task)
-  meta.put(Math.max(0, (size || 0) - items.reduce((n, item) => n + item.bytes, 0)), 'size')
+  meta.put(Math.max(0, size), 'size')
   await done
-}
-export async function storedHistory(task: string) {
-  const db = await connection(offlineScope())
-  if (!db) return []
-  const entries = await read<{ event: SessionEvent }[]>(
-    db.transaction('entries').objectStore('entries').index('task').getAll(task))
-  return entries.map((row) => row.event)
 }
 async function cachedWindow(task: string, before = Number.MAX_SAFE_INTEGER, forward = false) {
   const db = await connection(offlineScope())
@@ -223,34 +262,8 @@ export async function savePage(
       inventory.put(item)
       total += bytes - (previous[i + 1] || 0)
     })
-    if (total > budget) {
-      const items = await read<Item[]>(inventory.getAll())
-      const visits = (await read<Record<string, number> | undefined>(meta.get('visits'))) || {}
-      const inCurrentPage = (item: Item) => item.task === task && item.at === at
-      const order = items.sort((a, b) => Number(inCurrentPage(a)) - Number(inCurrentPage(b))
-        || (visits[a.task] || a.at) - (visits[b.task] || b.at) || a.id - b.id)
-      // Drop reloadable output before messages, including output in the active Session.
-      for (const item of order) {
-        if (total <= target) break
-        if (!item.detail) continue
-        const key = [item.task, item.id],
-          row = await read(entries.get(key))
-        const event = summarized(row.event),
-          bytes = byteCount(event)
-        entries.put({ ...row, event })
-        inventory.put({ ...item, detail: false, bytes })
-        total -= item.bytes - bytes
-        item.bytes = bytes
-      }
-      for (const item of order) {
-        if (total <= target) break
-        const key = [item.task, item.id]
-        entries.delete(key)
-        inventory.delete(key)
-        total -= item.bytes
-      }
-    }
     if (checkpoint) meta.put(checkpoint, 'history.' + task)
+    if (total > budget) total = await trim(tx, total, target, task)
     meta.put(total, 'size')
     await done
   })
@@ -290,7 +303,9 @@ export function projectSnapshot(s: RecordData) {
   }
 }
 
-export function offlineHistory(
+// The visible session owns its loaded pages. Only paired iOS clients persist
+// pages between visits. New clients never request the host-wide event stream.
+export function sessionHistory(
   task: string,
   api: <T>(op: string, args?: unknown) => Promise<T>,
   show: (rows: SessionEvent[]) => void,
@@ -298,24 +313,44 @@ export function offlineHistory(
   hasEarlier: (value: boolean) => void = () => {},
   anchorEvent?: number,
   hasLater: (value: boolean) => void = () => {},
-  cacheKey = task) {
+  cacheKey = task,
+  atBottom: () => boolean = () => true) {
   const scope = offlineScope()
-  const rows = new Map<number, SessionEvent>()
+  let rows: SessionEvent[] = []
   let cursor = 0,
     before = 0,
     older = false,
     laterBoundary: number | undefined,
     started = false,
+    resume = false,
+    generation = 0,
     legacy = false
   function merge(events: SessionEvent[]) {
-    for (const row of events) rows.set(row.id, row)
-    if (events.length && alive()) show([...rows.values()].sort((a, b) => a.id - b.id))
+    if (!events.length || !alive()) return
+    // Most pages append/prepend without overlapping. Only detailed reloads
+    // or cached pages that overlap a network page need replacement by ID.
+    if (!rows.length || rows.at(-1)!.id < events[0].id) rows = rows.concat(events)
+    else if (events.at(-1)!.id < rows[0].id) rows = events.concat(rows)
+    else {
+      const byId = new Map(rows.map(row => [row.id, row]))
+      for (const row of events) byId.set(row.id, row)
+      rows = [...byId.values()].sort((a,b) => a.id - b.id)
+    }
+    show(rows)
   }
-  type Batch = { events: SessionEvent[]; next_cursor: number; task_id?: string; reset?: boolean }
+  type Batch = {
+    events: SessionEvent[]
+    next_cursor: number
+    task_id?: string
+    reset?: boolean
+    rebased?: boolean
+    requests?: SessionRequestData[]
+  }
   async function accept(batch: Batch, saveCursor = false, display = true) {
     const matching = batch.events.filter((e) => e.task_id === task)
     if (!alive()) return
     if (display) merge(matching)
+    if (!scope) return
     await savePage(
       cacheKey,
       matching,
@@ -324,6 +359,9 @@ export function offlineHistory(
   }
   return {
     async hydrate() {
+      if (!scope) return
+      // First visits also participate, even before their first event arrives.
+      void touchSession(cacheKey, scope).catch(() => {})
       const [saved, checkpoint] = await Promise.all([
         (anchorEvent ? Promise.all([
           cachedWindow(cacheKey, anchorEvent + 1),
@@ -333,7 +371,7 @@ export function offlineHistory(
           'history.' + cacheKey).catch(() => undefined),
       ])
       if (!alive() || !saved.length) return
-      void touchSession(cacheKey, scope).catch(() => {})
+      hasEarlier(saved.length >= 100 || Boolean(checkpoint?.older))
       merge(saved)
       if (anchorEvent && !saved.some(row => row.id === anchorEvent)) return
       if (checkpoint) {
@@ -345,15 +383,32 @@ export function offlineHistory(
         before = saved[0].id
         older = saved.length >= 100 || checkpoint.older
         legacy = checkpoint.legacy
+        resume = !anchorEvent && !legacy
         started = true
         hasEarlier(older)
       }
     },
-    async refresh(): Promise<void> {
+    async refresh(onRequests?: (items: SessionRequestData[]) => void): Promise<void> {
       if (!alive()) return
+      // One request carries both the first event page and the live approvals.
+      // Backfill and detail reads must never overwrite newer approval state.
+      async function current(query: {after?: number; tail?: boolean; resume?: boolean}) {
+        const batch = await api<Batch>('events', {
+          task_id: task, ...query, ...(onRequests ? {requests: true} : {})
+        })
+        if (alive() && onRequests && batch.requests && batch.task_id === task)
+          onRequests(batch.requests)
+        onRequests = undefined
+        return batch
+      }
       if (!started) {
-        const batch = await api<Batch>('events', { task_id: task, tail: true })
+        const batch = await current({ tail: true })
         if (!alive()) return
+        // Without a valid checkpoint the offline preview may have gaps.
+        // The first authoritative page replaces it, including on host changes.
+        generation++
+        rows = []
+        if (!batch.events.length) show(rows)
         legacy = batch.task_id !== task
         cursor = batch.next_cursor
         before = batch.events[0]?.id || 0
@@ -381,17 +436,37 @@ export function offlineHistory(
         }
         await accept(batch, true, laterBoundary === undefined)
         started = true
+        // A native tail is already current. A legacy host returns its first page.
+        if (!legacy || batch.events.length < 500) return
       }
       let more = true
       while (more && alive()) {
-        const batch = await api<Batch>('events', { task_id: task, after: cursor })
+        const batch = await current({ after: cursor, ...(resume && atBottom() ? {resume: true} : {}) })
+        if (!alive()) return
+        if (batch.rebased) {
+          // A scroll during the round trip takes priority. Continue from
+          // the original cursor instead of replacing what is being read.
+          const follow = resume && atBottom()
+          resume = false
+          if (!follow) continue
+          generation++
+          rows = []
+          before = batch.events[0].id
+          older = true
+          hasEarlier(true)
+          cursor = batch.next_cursor
+          await accept(batch, true)
+          return
+        }
+        resume = false
         if (batch.reset) {
+          generation++
           await clearHistory(cacheKey, scope)
           if (!alive()) return
           laterBoundary = undefined
           hasLater(false)
-          rows.clear()
-          show([])
+          rows = []
+          show(rows)
           started = false
           return this.refresh()
         }
@@ -406,17 +481,19 @@ export function offlineHistory(
     },
     async detail(id: number) {
       if (!alive()) return
+      const version = generation
       const batch = await api<Batch>('events', { task_id: task, after: id - 1 })
       const event = batch.events.find((e) => e.task_id === task && e.id === id)
-      if (event && alive()) merge([event])
+      if (event && alive() && generation === version) merge([event])
     },
     async later() {
       if (laterBoundary === undefined || !alive()) return
-      const boundary = laterBoundary
+      const boundary = laterBoundary, version = generation
       try {
         const batch = await api<Batch>('events', { task_id: task, after: boundary })
-        if (!alive() || laterBoundary !== boundary) return
+        if (!alive() || generation !== version || laterBoundary !== boundary) return
         await accept(batch)
+        if (!alive() || generation !== version || laterBoundary !== boundary) return
         if (batch.events.length === (legacy ? 500 : 100)) {
           laterBoundary = batch.next_cursor
         } else {
@@ -426,7 +503,7 @@ export function offlineHistory(
         }
       } catch (error) {
         const local = await cachedWindow(cacheKey, boundary, true).catch(() => [])
-        if (!alive() || laterBoundary !== boundary) return
+        if (!alive() || generation !== version || laterBoundary !== boundary) return
         if (!local.length) throw error
         merge(local)
         laterBoundary = local[local.length - 1].id
@@ -434,12 +511,13 @@ export function offlineHistory(
     },
     async earlier() {
       if (!older || !alive()) return
+      resume = false
       older = false
-      const boundary = before
-      const local = await cachedWindow(cacheKey, boundary).catch(() => [])
-      if (!alive()) return
-      merge(local)
+      const boundary = before, version = generation
       if (legacy) {
+        const local = await cachedWindow(cacheKey, boundary).catch(() => [])
+        if (!alive() || generation !== version) return
+        merge(local)
         before = local[0]?.id || 0
         older = local.length === 100
         hasEarlier(older)
@@ -447,13 +525,18 @@ export function offlineHistory(
       }
       try {
         const batch = await api<Batch>('events', { task_id: task, before: boundary })
+        if (!alive() || generation !== version) return
         await accept(batch)
+        if (!alive() || generation !== version) return
         before = batch.events[0]?.id || 0
         older = batch.events.length === 100
         hasEarlier(older)
-        if (alive())
+        if (scope)
           await saveWorkspace('history.' + cacheKey, { cursor, legacy, before, older }, scope).catch(() => {})
       } catch (error) {
+        const local = await cachedWindow(cacheKey, boundary).catch(() => [])
+        if (!alive() || generation !== version) return
+        merge(local)
         if (local.length) {
           before = local[0].id
           older = true

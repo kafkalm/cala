@@ -203,3 +203,23 @@ test('interleaved streams update in place and keep the latest event for scroll r
  const rows=transcript(list,task).filter(row=>row.kind==='assistant');
  assert.deepEqual(rows.map(row=>[row.text,row.sourceEvent]),[['AC',2],['B',1]]);
 });
+
+test('a page starting inside a long ACP reply contains one final answer and no unrelated prompt',()=>{
+  const chunks = Array.from({length:150},(_,i)=>timed(10+i,'agent.frame',{
+    method:'acp/event',params:{turnId:'second',event:{params:{update:{sessionUpdate:'agent_message_chunk',content:{text:'x'}}}}},
+  }));
+  const answer='x'.repeat(150);
+  const history=[
+    timed(1,'started',{prompt:'Original question'}),timed(2,'completed',{summary:'First answer'}),
+    timed(3,'started',{prompt:'New question'}), ...chunks,
+    timed(170,'agent.frame',{method:'item/completed',params:{turnId:'second',item:{type:'agentMessage',text:answer}}}),
+    timed(171,'agent.frame',{method:'turn/completed',params:{turn:{id:'second'}}}),
+    timed(172,'completed',{summary:answer}),
+  ];
+  const tail=transcript(history.slice(-100),task,true);
+  assert.deepEqual(tail.map(row=>row.text),[answer]);
+  assert.deepEqual(conversationTurns(tail),[]);
+  assert.deepEqual(conversationTurns(transcript(history,task)).map(t=>[t.question,t.answer]),[
+    ['Original question','First answer'],['New question',answer],
+  ]);
+});

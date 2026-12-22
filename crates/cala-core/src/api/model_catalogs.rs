@@ -2,19 +2,26 @@
 use super::{ApiError, ApiResult, App, Json, StatusCode};
 use crate::agents::AgentKind;
 use std::{
-    collections::{HashMap, HashSet},
+    collections::HashSet,
     future::Future,
-    sync::{Arc, Mutex},
+    sync::{
+        atomic::{AtomicBool, Ordering},
+        Arc, Mutex,
+    },
     time::Duration,
 };
 use tokio::sync::watch;
 
 const REFRESH: Duration = Duration::from_secs(300);
+const MAX_CATALOGS: usize = 32;
 type Key = (&'static str, String);
-type Catalog = watch::Receiver<Option<ApiResult>>;
+struct Catalog {
+    reader: watch::Receiver<Option<ApiResult>>,
+    requested: Arc<AtomicBool>,
+}
 
 #[derive(Default)]
-pub(crate) struct ModelCatalogs(Mutex<HashMap<Key, Catalog>>);
+pub(crate) struct ModelCatalogs(Mutex<hashlink::LinkedHashMap<Key, Catalog>>);
 
 impl ModelCatalogs {
     pub(crate) async fn get(&self, app: &Arc<App>, agent: AgentKind, id: String) -> ApiResult {
@@ -48,13 +55,27 @@ impl ModelCatalogs {
         let mut reader = {
             let mut entries = self.0.lock().unwrap();
             // A closed sender means the cold read failed or had no usable models.
-            if let Some(reader) = entries.get(&key).filter(|r| r.has_changed().is_ok()) {
-                reader.clone()
+            if let Some(catalog) = entries
+                .to_back(&key)
+                .filter(|c| c.reader.has_changed().is_ok())
+            {
+                catalog.requested.store(true, Ordering::Relaxed);
+                catalog.reader.clone()
             } else {
                 let (writer, reader) = watch::channel(None);
                 let api = !crate::model_providers::native(&key.1);
-                entries.insert(key, reader.clone());
-                tokio::spawn(refresh(writer, load, api));
+                let requested = Arc::new(AtomicBool::new(true));
+                entries.insert(
+                    key,
+                    Catalog {
+                        reader: reader.clone(),
+                        requested: requested.clone(),
+                    },
+                );
+                if entries.len() > MAX_CATALOGS {
+                    entries.pop_front();
+                }
+                tokio::spawn(refresh(writer, load, api, requested));
                 reader
             }
         };
@@ -71,14 +92,14 @@ impl ModelCatalogs {
         self.0
             .lock()
             .unwrap()
-            .retain(|(name, _), _| *name != agent.name());
+            .retain_with_order(|(name, _), _| *name != agent.name());
     }
 
     pub(super) fn invalidate_provider(&self, id: &str) {
         self.0
             .lock()
             .unwrap()
-            .retain(|(_, provider), _| provider != id);
+            .retain_with_order(|(_, provider), _| provider != id);
     }
 }
 
@@ -87,6 +108,7 @@ async fn refresh<F: Future<Output = ApiResult>>(
     writer: watch::Sender<Option<ApiResult>>,
     load: impl Fn() -> F,
     api: bool,
+    requested: Arc<AtomicBool>,
 ) {
     loop {
         let result = tokio::select! {
@@ -115,6 +137,11 @@ async fn refresh<F: Future<Output = ApiResult>>(
         tokio::select! {
             _ = writer.closed() => return,
             _ = tokio::time::sleep(REFRESH) => {}
+        }
+        // Keep frequently used catalogs warm. Once an interval has passed
+        // without a reader, stop launching providers until the next visit.
+        if !requested.swap(false, Ordering::Relaxed) {
+            return;
         }
     }
 }
@@ -153,7 +180,7 @@ async fn discover(app: &App, provider: AgentKind, id: &str) -> ApiResult {
     }
     if !crate::model_providers::native(id) {
         let service = crate::model_providers::Service::load(app, id, provider)?;
-        let mut catalog = service.models(&app.data).await.map_err(|e| {
+        let mut catalog = service.models(&app.db).await.map_err(|e| {
             let status = e
                 .downcast_ref::<reqwest::Error>()
                 .and_then(|e| e.status())
@@ -303,6 +330,38 @@ mod tests {
         tokio::time::advance(REFRESH).await;
         tokio::task::yield_now().await;
         assert_eq!(calls.load(SeqCst), 4);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn idle_catalogs_stop_discovery_and_eviction_spares_recent_readers() {
+        let cache = ModelCatalogs::default();
+        let calls = Arc::new(AtomicUsize::new(0));
+        let read = |id: usize| {
+            let calls = calls.clone();
+            cache.read(("codex", format!("provider-{id}")), move || {
+                calls.fetch_add(1, SeqCst);
+                async { catalog("first") }
+            })
+        };
+        for i in 0..MAX_CATALOGS {
+            let _ = read(i).await.unwrap();
+        }
+        let _ = read(0).await.unwrap();
+        let _ = read(MAX_CATALOGS).await.unwrap();
+        {
+            let entries = cache.0.lock().unwrap();
+            assert_eq!(entries.len(), MAX_CATALOGS);
+            assert!(entries.contains_key(&("codex", "provider-0".into())));
+            assert!(!entries.contains_key(&("codex", "provider-1".into())));
+        }
+        tokio::task::yield_now().await;
+        for _ in 0..3 {
+            tokio::time::advance(REFRESH).await;
+            tokio::task::yield_now().await;
+            assert_eq!(calls.load(SeqCst), 2 * MAX_CATALOGS + 1);
+        }
+        let _ = read(0).await.unwrap();
+        assert_eq!(calls.load(SeqCst), 2 * MAX_CATALOGS + 2);
     }
 
     #[tokio::test]

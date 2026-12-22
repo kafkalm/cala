@@ -99,7 +99,6 @@ function TokenSummary({ api, space, initialScope, openStatistics, revision }: Pr
               ))}
             </span>
           )}
-          {days?.some((day) => !day.complete) && <small>{t('partialUsage')}</small>}
         </>
       )}
     </button>

@@ -1,32 +1,350 @@
+use super::cards::CardCache;
 use crate::sqlite::Db;
+use crate::task::repository::Repository;
 use anyhow::Result;
+use rusqlite::Connection;
 use serde_json::{json, Value};
+use std::{
+    collections::HashMap,
+    path::Path,
+    sync::{
+        atomic::{AtomicU64, Ordering},
+        Mutex,
+    },
+};
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum BoardView {
+    All,
+    Active,
+    Cards,
+}
+
+impl BoardView {
+    // A new race needs the complete topic prompt. Only replace it with a
+    // reference if the entry task can provide the exact same bytes. Keep
+    // queued drafts intact. Project as each task arrives, not after collecting
+    // two full copies of every prompt on a large board.
+    pub(crate) fn project_prompts(self, topics: &mut [Value]) -> impl FnMut(&mut Value) + '_ {
+        const INLINE: usize = 512;
+        let mut entries = HashMap::new();
+        if self == Self::Cards {
+            for topic in topics {
+                if topic["prompt"].as_str().is_some_and(|s| s.len() > INLINE) {
+                    if let Some(entry) = topic["entry_task_id"].as_str() {
+                        entries.insert(entry.to_owned(), topic);
+                    }
+                }
+            }
+        }
+        move |task| {
+            if self != Self::Cards || task["status"] == "queued" {
+                return;
+            }
+            let (Some(id), Some(prompt)) = (task["id"].as_str(), task["prompt"].as_str()) else {
+                return;
+            };
+            if prompt.len() <= INLINE {
+                return;
+            }
+            if let Some(topic) = entries.remove(id) {
+                if topic["prompt"] == prompt {
+                    topic["prompt_from_entry"] = Value::Bool(true);
+                    topic.as_object_mut().unwrap().remove("prompt");
+                }
+            }
+            let first = prompt.trim().split('\n').next().unwrap_or_default().trim();
+            let heading = first.chars().take(64).collect();
+            task.as_object_mut().unwrap().remove("prompt");
+            task["prompt_heading"] = Value::String(heading);
+        }
+    }
+}
+
+pub(crate) struct Board {
+    reader: Mutex<Reader>,
+    frames: AtomicU64,
+}
+impl Board {
+    pub(crate) fn open(path: &Path) -> Result<Self> {
+        Ok(Self {
+            reader: Mutex::new(Reader::open(path)?),
+            frames: AtomicU64::new(0),
+        })
+    }
+
+    // Updated under the writer mutex, after a successful standalone INSERT.
+    // A frame can change live metrics. Every other change requires a full read.
+    pub(crate) fn frame_written(&self) {
+        self.frames.fetch_add(1, Ordering::Relaxed);
+    }
+
+    fn progress_key(&self, writer: &Connection, epoch: uuid::Uuid, space: &str) -> Result<String> {
+        // total_changes covers this writer (including trigger side effects).
+        // data_version catches commits made through any other connection.
+        let external: i64 = writer.pragma_query_value(None, "data_version", |r| r.get(0))?;
+        let changes = writer.total_changes() - self.frames.load(Ordering::Relaxed);
+        Ok(format!("{epoch}-{external}-{changes}-{space}"))
+    }
+}
+
+const MAX_LIVE_TOPICS: usize = 128;
+
+struct Progress {
+    key: String,
+    topics: Vec<String>,
+}
+
+// Keep a single WAL reader for multi-query projections. A board read gets one
+// consistent transaction and never monopolizes the session writer.
+struct Reader {
+    progress: Option<Progress>,
+    connection: Option<Connection>,
+    epoch: uuid::Uuid,
+    cache: CardCache,
+}
+impl Reader {
+    pub(crate) fn open(path: &Path) -> Result<Self> {
+        let connection = crate::sqlite::read_connection(path)?;
+        Ok(Self {
+            connection,
+            progress: None,
+            epoch: uuid::Uuid::new_v4(),
+            cache: CardCache::default(),
+        })
+    }
+
+    fn revision(&self, space: &str) -> Result<Option<String>> {
+        // data_version is comparable only on the same connection. The epoch
+        // invalidates tokens across process restarts, even with an identical DB.
+        let Some(c) = &self.connection else {
+            return Ok(None);
+        };
+        let version: i64 = c.pragma_query_value(None, "data_version", |row| row.get(0))?;
+        Ok(Some(format!("{}-{version}-{space}", self.epoch)))
+    }
+}
+
 impl Db {
+    // Reports and archive search share the board's read-only WAL connection.
+    // In-memory tests have no separate file to read.
+    pub(crate) fn read_report<T>(&self, query: impl FnOnce(&Connection) -> Result<T>) -> Result<T> {
+        let reader = self.2.reader.lock().unwrap();
+        match &reader.connection {
+            Some(c) => query(c),
+            None => query(&self.0.lock().unwrap()),
+        }
+    }
+
+    pub(crate) fn board_unchanged(&self, space: &str, revision: &str) -> Result<bool> {
+        Ok(self.2.reader.lock().unwrap().revision(space)?.as_deref() == Some(revision))
+    }
+
+    // Retain a bounded list of live IDs for one board, never a second
+    // snapshot. Reuse the same reducer as a full read (including overlap).
+    pub(crate) fn board_progress(&self, space: &str, key: &str) -> Result<Option<Value>> {
+        let mut reader = self.2.reader.lock().unwrap();
+        let Reader {
+            connection,
+            epoch,
+            progress,
+            cache,
+        } = &mut *reader;
+        let Some(live) = progress.as_ref().filter(|live| live.key == key) else {
+            return Ok(None);
+        };
+        let tx = connection.as_mut().unwrap().transaction()?;
+        let ids = serde_json::to_string(&live.topics)?;
+        // Progress needs no prompts, model configuration or
+        // collaboration metadata. Avoid building the full task projection.
+        let mut stmt = tx.prepare_cached(
+            "SELECT t.id,t.topic_id,t.status,s.usage_state
+             FROM tasks t JOIN sessions s ON s.task_id=t.id
+             WHERE t.topic_id IN (SELECT value FROM json_each(?)) ORDER BY t.rowid",
+        )?;
+        let mut rows = stmt.query([ids])?;
+        let mut tasks = Vec::new();
+        let mut checkpoints = Vec::new();
+        while let Some(row) = rows.next()? {
+            tasks.push(json!({
+                "id": row.get_ref(0)?.as_str()?,
+                "topic_id": row.get_ref(1)?.as_str()?,
+                "status": row.get_ref(2)?.as_str()?,
+            }));
+            checkpoints.push(row.get(3)?);
+        }
+        let mut board = json!({
+            "topics": live.topics.iter().map(|id| json!({"id":id})).collect::<Vec<_>>(),
+            "requests": []
+        });
+        board["tasks"] = Value::Array(tasks);
+        super::cards::project(&tx, cache, &mut board, checkpoints)?;
+        // Validate after the read. A write that changes any other field, even
+        // during projection, falls back to a new consistent full snapshot.
+        if self
+            .2
+            .progress_key(&self.0.lock().unwrap(), *epoch, space)?
+            != key
+        {
+            return Ok(None);
+        }
+        let mut patch = json!({"snapshot_at":board["snapshot_at"]});
+        for field in ["tasks", "topics"] {
+            let mut metrics = serde_json::Map::new();
+            for row in board[field].as_array_mut().unwrap() {
+                let mut value = json!({});
+                value["timing"] = row["timing"].take();
+                value["usage"] = row["usage"].take();
+                metrics.insert(row["id"].as_str().unwrap().to_owned(), value);
+            }
+            patch[field] = Value::Object(metrics);
+        }
+        let mut response = json!({});
+        response["progress"] = patch;
+        Ok(Some(response))
+    }
+
+    #[cfg(test)]
     pub fn snapshot(&self) -> Result<Value> {
         self.space_snapshot(None)
     }
+    #[cfg(test)]
     pub fn space_snapshot(&self, space: Option<&str>) -> Result<Value> {
-        let c = self.0.lock().unwrap();
-        let mut projects = c.prepare("SELECT p.id,p.name,p.workdir,sp.space_id,s.feishu_account,s.name,p.default_provider,p.default_worktree,p.default_model,s.feishu_connections,s.slack_connections,v.provider_id,p.icon,
-            (SELECT count(*) FROM radar_findings f WHERE f.project=p.id AND f.topic_id IS NULL AND NOT f.archived)
-            FROM projects p JOIN project_provider v ON v.id=p.id JOIN space_projects sp ON sp.project_id=p.id JOIN spaces s ON s.id=sp.space_id WHERE (?1 IS NULL OR sp.space_id=?1) ORDER BY p.rowid")?;
-        let projects = projects.query_map([space], |r| Ok(json!({"icon":r.get::<_,Option<String>>(12)?,"radar_pending":r.get::<_,i64>(13)?,"id":r.get::<_,String>(0)?,"name":r.get::<_,String>(1)?,"workdir":r.get::<_,String>(2)?,"space_id":r.get::<_,String>(3)?,"feishu_account":r.get::<_,String>(4)?,"space_name":r.get::<_,String>(5)?,"default_agent":r.get::<_,String>(6)?,"default_provider_id":r.get::<_,Option<String>>(11)?,"default_worktree":r.get::<_,bool>(7)?,"default_model":r.get::<_,Option<String>>(8)?,"feishu_connections":crate::space::read_selection(r,9)?,"slack_connections":crate::space::read_selection(r,10)?})))?.collect::<rusqlite::Result<Vec<_>>>()?;
-        let mut topics = c.prepare("SELECT t.id,t.project_id,t.title,t.prompt,t.worktree,t.orchestrate,t.entry_task_id,st.status,st.archived_at FROM topics t JOIN topic_states st ON st.id=t.id JOIN space_projects sp ON sp.project_id=t.project_id WHERE (?1 IS NULL OR sp.space_id=?1) ORDER BY t.rowid")?;
-        let topics = topics.query_map([space], |r| Ok(json!({"id":r.get::<_,String>(0)?,"project_id":r.get::<_,String>(1)?,"title":r.get::<_,String>(2)?,"prompt":r.get::<_,Option<String>>(3)?,"worktree":r.get::<_,bool>(4)?,"orchestrate":r.get::<_,bool>(5)?,"entry_task_id":r.get::<_,Option<String>>(6)?,"status":r.get::<_,String>(7)?,"archived_at":r.get::<_,Option<i64>>(8)?})))?.collect::<rusqlite::Result<Vec<_>>>()?;
-        let tasks = crate::task::repository::Repository::in_space(&c, space)?;
-        let mut requests = crate::task::repository::Repository::requests_on(&c, None)?;
-        if space.is_some() {
-            let ids: std::collections::HashSet<_> =
-                tasks.iter().map(|task| task.id.as_str()).collect();
-            requests.retain(|r| r["task_id"].as_str().is_some_and(|id| ids.contains(id)));
+        self.board(space, BoardView::All)
+    }
+
+    pub(crate) fn board(&self, space: Option<&str>, view: BoardView) -> Result<Value> {
+        let active = view != BoardView::All;
+        let mut reader = self.2.reader.lock().unwrap();
+        let revision = if active {
+            reader.revision(space.unwrap_or_default())?
+        } else {
+            None
+        };
+        let Reader {
+            connection,
+            cache,
+            epoch,
+            progress,
+        } = &mut *reader;
+        let progress_key = match (space, &revision) {
+            (Some(space), Some(_)) => Some(self.2.progress_key(
+                &self.0.lock().unwrap(),
+                *epoch,
+                space,
+            )?),
+            _ => None,
+        };
+        let local;
+        let c = if let Some(conn) = connection {
+            &*conn
+        } else {
+            local = self.0.lock().unwrap();
+            &*local
+        };
+        let tx = c.unchecked_transaction()?;
+        let c = &*tx;
+        let projects = projects(c, space)?;
+        let mut topics = topics(c, space, active)?;
+        // Reuse the same set of visible IDs throughout the projection. In particular
+        // archived sessions, candidates and sources never enter a workspace read.
+        let ids = serde_json::to_string(&topics.iter().map(|t| &t["id"]).collect::<Vec<_>>())?;
+        let (tasks, checkpoints) =
+            Repository::for_topics(c, &ids, view.project_prompts(&mut topics))?;
+        let requests = Repository::board_requests(c, space, active)?;
+        let mut board = json!({});
+        board["projects"] = Value::Array(projects);
+        board["topics"] = Value::Array(topics);
+        board["tasks"] = Value::Array(tasks);
+        board["requests"] = Value::Array(requests);
+        crate::api::races::summaries(c, &ids, &mut board)?;
+        crate::topic::sources::summaries(c, &ids, &mut board)?;
+        super::cards::project(c, cache, &mut board, checkpoints)?;
+        if let Some(revision) = revision {
+            let ticking: Vec<_> = board["topics"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .filter(|t| {
+                    let timing = &t["timing"];
+                    !timing["started_at"].is_null() && timing["finished_at"].is_null()
+                })
+                .take(MAX_LIVE_TOPICS + 1)
+                .map(|t| t["id"].as_str().unwrap().to_owned())
+                .collect();
+            if ticking.is_empty() {
+                board["revision"] = Value::String(revision);
+            } else if let Some(key) = progress_key.filter(|_| ticking.len() <= MAX_LIVE_TOPICS) {
+                board["progress_key"] = json!(key);
+                *progress = Some(Progress {
+                    key,
+                    topics: ticking,
+                });
+            }
         }
-        let mut board =
-            json!({"projects":projects,"topics":topics,"tasks":tasks,"requests":requests});
-        crate::api::races::summaries(&c, &mut board)?;
-        crate::topic::sources::summaries(&c, &mut board)?;
-        super::cards::project(&c, &mut self.2.lock().unwrap(), &mut board)?;
         Ok(board)
     }
+}
+
+pub(crate) fn projects(c: &Connection, space: Option<&str>) -> Result<Vec<Value>> {
+    let mut stmt = c.prepare_cached(
+        "SELECT p.id,p.name,p.workdir,sp.space_id,s.feishu_account,s.name,
+                p.default_provider,p.default_worktree,p.default_model,
+                s.feishu_connections,s.slack_connections,v.provider_id,p.icon,
+                (SELECT count(*) FROM radar_findings f
+                 WHERE f.project=p.id AND f.topic_id IS NULL AND NOT f.archived)
+         FROM projects p JOIN project_provider v ON v.id=p.id
+         JOIN space_projects sp ON sp.project_id=p.id JOIN spaces s ON s.id=sp.space_id
+         WHERE (?1 IS NULL OR sp.space_id=?1) ORDER BY p.rowid",
+    )?;
+    let rows = stmt.query_map([space], |r| {
+        Ok(json!({
+            "id": r.get_ref(0)?.as_str()?,
+            "name": r.get_ref(1)?.as_str()?,
+            "workdir": r.get_ref(2)?.as_str()?,
+            "space_id": r.get_ref(3)?.as_str()?,
+            "feishu_account": r.get_ref(4)?.as_str()?,
+            "space_name": r.get_ref(5)?.as_str()?,
+            "default_agent": r.get_ref(6)?.as_str()?,
+            "default_worktree": r.get::<_,bool>(7)?,
+            "default_model": r.get_ref(8)?.as_str_or_null()?,
+            "feishu_connections": crate::space::read_selection(r, 9)?,
+            "slack_connections": crate::space::read_selection(r, 10)?,
+            "default_provider_id": r.get_ref(11)?.as_str_or_null()?,
+            "icon": r.get_ref(12)?.as_str_or_null()?,
+            "radar_pending": r.get::<_,i64>(13)?,
+        }))
+    })?;
+    Ok(rows.collect::<rusqlite::Result<_>>()?)
+}
+
+fn topics(c: &Connection, space: Option<&str>, active: bool) -> Result<Vec<Value>> {
+    let scope = if active {
+        "AND t.archived_at IS NULL"
+    } else {
+        ""
+    };
+    let mut stmt = c.prepare_cached(&format!(
+        "SELECT t.id,t.project_id,t.title,t.prompt,t.worktree,t.orchestrate,
+                t.entry_task_id,st.status,t.archived_at
+         FROM topics t JOIN topic_states st ON st.id=t.id
+         JOIN space_projects sp ON sp.project_id=t.project_id
+         WHERE (?1 IS NULL OR sp.space_id=?1) {scope} ORDER BY t.rowid"
+    ))?;
+    let rows = stmt.query_map([space], |r| {
+        Ok(json!({
+            "id": r.get_ref(0)?.as_str()?,
+            "project_id": r.get_ref(1)?.as_str()?,
+            "title": r.get_ref(2)?.as_str()?,
+            "prompt": r.get_ref(3)?.as_str_or_null()?,
+            "worktree": r.get::<_,bool>(4)?,
+            "orchestrate": r.get::<_,bool>(5)?,
+            "entry_task_id": r.get_ref(6)?.as_str_or_null()?,
+            "status": r.get_ref(7)?.as_str()?,
+            "archived_at": r.get::<_,Option<i64>>(8)?,
+        }))
+    })?;
+    Ok(rows.collect::<rusqlite::Result<_>>()?)
 }
 
 #[test]
@@ -62,5 +380,104 @@ fn radar_pending_matches_review_per_project() -> Result<()> {
         assert_eq!(project["radar_pending"], count);
         assert_eq!(count, i64::from(id == "inspiration"));
     }
+    Ok(())
+}
+
+#[test]
+fn idle_revision_tracks_writes_restarts_and_running_clocks() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let path = dir.path().join("db");
+    let db = Db::open(&path, dir.path())?;
+    let board = || db.board(Some("personal"), BoardView::Active);
+    let a = board()?;
+    let rev = a["revision"].as_str().unwrap();
+    assert!(db.board_unchanged("personal", rev)?);
+    assert!(!db.board_unchanged("other", rev)?);
+    let topic = db.topics().topic("inspiration", "new")?;
+    assert!(!db.board_unchanged("personal", rev)?);
+    let id = db
+        .tasks()
+        .task(&topic.id, "T", "prompt", "ask_for_approval")?
+        .id;
+    db.tasks().claim(&id, None, false)?;
+    assert!(board()?["revision"].is_null());
+    db.tasks().finish(&id, "completed", json!({}))?;
+    let completed = board()?;
+    let rev = completed["revision"].as_str().unwrap();
+    assert!(db.board_unchanged("personal", rev)?);
+    drop(db);
+    let db = Db::open(&path, dir.path())?;
+    assert!(!db.board_unchanged("personal", rev)?);
+    Ok(())
+}
+
+#[test]
+fn live_progress_filters_unchanged_topics_and_rejects_any_structural_change() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let path = dir.path().join("db");
+    let db = Db::open(&path, dir.path())?;
+    let running = db.topics().topic("inspiration", "Active")?;
+    let idle = db.topics().topic("inspiration", "Idle")?;
+    let tasks = db.tasks();
+    let task = tasks.task(&running.id, "Now", "p", "ask_for_approval")?.id;
+    tasks.task(&idle.id, "Queued", "q", "ask_for_approval")?;
+    tasks.claim(&task, None, false)?;
+    tasks.start_turn(
+        &task,
+        "thread",
+        &json!({"id":"1"}),
+        &json!({"agent":"codex","model":"sample","provider_id":"native-codex"}),
+    )?;
+    let full = || db.board(Some("personal"), BoardView::Active);
+    let first = full()?;
+    let key = first["progress_key"].as_str().unwrap();
+    let progress = |key| db.board_progress("personal", key);
+    assert!(db.board_progress("other", key)?.is_none());
+    for count in [1000, 2000] {
+        tasks.event(
+            &task,
+            "agent.frame",
+            json!({"method":"item/agentMessage/delta","params":{"delta":"sample"}}),
+        )?;
+        tasks.event(
+            &task,
+            "agent.frame",
+            json!({"method":"thread/tokenUsage/updated","params":{
+                "threadId":"thread","turnId":"1","tokenUsage":{"total":{"totalTokens":count}}
+            }}),
+        )?;
+        let update = progress(key)?.unwrap();
+        let patch = &update["progress"];
+        assert_eq!(patch["topics"].as_object().unwrap().len(), 1);
+        assert_eq!(patch["tasks"].as_object().unwrap().len(), 1);
+        assert_eq!(patch["topics"][&running.id]["usage"]["total_tokens"], count);
+        assert_eq!(patch["tasks"][&task]["usage"], full()?["tasks"][0]["usage"]);
+        assert!(patch["tasks"][&task].get("prompt").is_none());
+    }
+    let id = tasks.add_request(
+        &task,
+        &json!(1),
+        "item/tool/requestUserInput",
+        &json!({"questions":[{"id":"q","question":"Allow?"}]}),
+    )?;
+    assert!(progress(key)?.is_none());
+    let pending = full()?;
+    let waiting = pending["progress_key"].as_str().unwrap();
+    assert!(
+        progress(waiting)?.unwrap()["progress"]["tasks"][&task]["timing"]["waiting_since"]
+            .is_number()
+    );
+    tasks.expire_request(&task, &id)?;
+    assert!(progress(waiting)?.is_none());
+    let before = full()?;
+    let key = before["progress_key"].as_str().unwrap();
+    Connection::open(&path)?.execute("UPDATE topics SET archived_at=1 WHERE id=?", [&idle.id])?;
+    assert!(progress(key)?.is_none());
+    let last = full()?;
+    tasks.finish(&task, "completed", json!({}))?;
+    assert!(progress(last["progress_key"].as_str().unwrap())?.is_none());
+    let settled = full()?;
+    assert!(settled["revision"].is_string());
+    assert_eq!(settled["topics"].as_array().unwrap().len(), 1);
     Ok(())
 }

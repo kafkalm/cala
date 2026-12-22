@@ -109,7 +109,6 @@ pub async fn run(
 ) {
     let result: Result<()> = tokio::select! {
         result = async {
-            let project = work.0.clone();
             let mut work = work;
             let mut initial = None;
             let mut exhausted=HashMap::new();
@@ -121,9 +120,16 @@ pub async fn run(
                     }
                     None => {
                         exhausted.clear();
-                        let (next, action) = super::idle::wake(&app, &task, &project, &mut rx).await?;
-                        initial = Some(action);
-                        work = next;
+                        let Some(action) = super::idle::retire(&app.sessions, &task, &mut rx) else {
+                            return Ok(());
+                        };
+                        if let Action::Switch(change) = action {
+                            work = app.db.tasks().apply_switch(&task, &change)?;
+                            initial = Some(Action::Start(std::mem::take(&mut work.1)));
+                        } else {
+                            work = crate::task::repository::Repository::resume_on(&app.db.0.lock().unwrap(), &task)?;
+                            initial = Some(action);
+                        }
                     }
                 }
             }
@@ -131,6 +137,9 @@ pub async fn run(
         } => result,
         _ = shutdown.wait_for(|value| *value) => Err(anyhow!("Host shutting down")),
     };
+    // Idle retirement already detached this runtime. Another reply may
+    // already own the same task ID.
+    let Err(error) = result else { return };
     // Match launch's lock order; no new claim can race this runtime's final state write.
     let mut sessions = app.sessions.lock().unwrap();
     sessions.remove(&task);
@@ -147,14 +156,12 @@ pub async fn run(
     if *shutdown.borrow() {
         return;
     }
-    if let Err(error) = result {
-        if let Err(error) =
-            app.db
-                .tasks()
-                .finish(&task, "failed", json!({"error":error.to_string()}))
-        {
-            eprintln!("Cannot persist runtime failure: {error}");
-        }
+    if let Err(error) = app
+        .db
+        .tasks()
+        .finish(&task, "failed", json!({"error":error.to_string()}))
+    {
+        eprintln!("Cannot persist runtime failure: {error}");
     }
 }
 
@@ -378,7 +385,7 @@ async fn serve(
                 }
                 let limited=service.is_none() && terminal && turn["status"]=="failed" && session.quota_limited;
                 if limited {
-                    session.app.db.tasks().event(&session.task,"agent.frame",frame.clone())?;
+                    session.app.db.tasks().event(&session.task,"agent.frame",&frame)?;
                     if let Some(work)=session.usage_limit(exhausted).await?{return Ok(Some(work))}
                     continue;
                 }
@@ -588,19 +595,15 @@ impl Session {
                         json!({"threadId":self.thread,"input":crate::attachments::input(&self.app.data,&prompt),"effort":self.thread_config["reasoning_effort"]}),
                     )
                     .await?;
-                let turn = result["turn"]["id"]
-                    .as_str()
-                    .context("Missing active turn ID")?
-                    .to_owned();
                 if self.rpc.kind.reports_turn_reroutes() {
                     // A model/rerouted report describes only the preceding turn.
                     self.persist_report(&self.thread_config)?;
                 }
-                self.app.db.tasks().active_turn(&self.task, &turn)?;
-                self.app.db.tasks().event(
+                let turn = self.app.db.tasks().start_turn(
                     &self.task,
-                    "turn.started",
-                    json!({"thread_id":self.thread,"turn_id":turn,"agent":self.thread_config["agent"],"provider_id":self.thread_config["provider_id"],"model":self.thread_config["model"]}),
+                    &self.thread,
+                    &result["turn"],
+                    &self.thread_config,
                 )?;
                 self.rate_meter = meter;
                 self.prediction = None;
@@ -623,7 +626,7 @@ impl Session {
                 self.app
                     .db
                     .tasks()
-                    .event(&self.task, "session.compact", op.clone())?;
+                    .event(&self.task, "session.compact", &op)?;
                 result?;
                 Ok(op)
             }
@@ -803,10 +806,38 @@ impl Session {
                 self.thread_config = reported;
             }
         }
+        if method == "turn/completed"
+            && self.turn.is_some()
+            && params["turn"]["id"].as_str() == self.turn.as_deref()
+        {
+            let status = params["turn"]["status"]
+                .as_str()
+                .context("Missing turn status")?;
+            anyhow::ensure!(
+                matches!(status, "completed" | "failed" | "interrupted"),
+                "Invalid terminal turn status"
+            );
+            self.app.db.tasks().finish_with_frame(
+                &self.task,
+                status,
+                json!({"turn":params["turn"],"summary":self.summary}),
+                Some(&frame),
+            )?;
+            if self.rpc.kind == AgentKind::Codex && status == "completed" {
+                self.prediction = self
+                    .turn
+                    .take()
+                    .map(|turn| Prediction { turn, result: None });
+            }
+            self.turn = None;
+            self.pending.clear();
+            self.started = None;
+            return Ok(());
+        }
         self.app
             .db
             .tasks()
-            .event(&self.task, "agent.frame", frame.clone())?;
+            .event(&self.task, "agent.frame", &frame)?;
         if method == "serverRequest/resolved" {
             let request = self
                 .pending
@@ -832,32 +863,6 @@ impl Session {
             if let Some(text) = params["item"]["text"].as_str() {
                 self.summary = text.into();
             }
-        }
-        if method == "turn/completed"
-            && self.turn.is_some()
-            && params["turn"]["id"].as_str() == self.turn.as_deref()
-        {
-            let status = params["turn"]["status"]
-                .as_str()
-                .context("Missing turn status")?;
-            anyhow::ensure!(
-                matches!(status, "completed" | "failed" | "interrupted"),
-                "Invalid terminal turn status"
-            );
-            self.app.db.tasks().finish(
-                &self.task,
-                status,
-                json!({"turn":params["turn"],"summary":self.summary}),
-            )?;
-            if self.rpc.kind == AgentKind::Codex && status == "completed" {
-                self.prediction = self
-                    .turn
-                    .take()
-                    .map(|turn| Prediction { turn, result: None });
-            }
-            self.turn = None;
-            self.pending.clear();
-            self.started = None;
         }
         Ok(())
     }

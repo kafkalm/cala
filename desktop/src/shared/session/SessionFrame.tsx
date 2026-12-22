@@ -4,12 +4,13 @@ import { TurnNavigator } from './TurnNavigator';
 import { ChatSwitch, SideChat, useSideChat } from './SideChat';
 import { sideQuestion } from './completion';
 import { GitStatus } from '../monitor/MergeQueue';
+import { pollWhileVisible } from '../spaces/workspacePolling';
 import type { TopicGit } from '../spaces/boardModel';
 import { uiText } from '../../i18n';
 import { workspaceError } from '../../api/workspace';
 import { capturePosition, restorePosition, type ReadingPosition } from '../../ui/readingPosition';
 import {
-  offlineHistory,
+  sessionHistory,
   offlineScope,
   offlineDrafts,
   scopedKey,
@@ -17,7 +18,6 @@ import {
   saveWorkspace,
 } from '../../api/offline';
 
-import { readTaskEvents, cachedTaskEvents } from './eventCache';
 import { ComposerInput } from './ComposerInput';
 import { ContextWindow } from './ContextWindow';
 import { VoiceInput } from './VoiceInput';
@@ -171,25 +171,43 @@ export function useSession(
     setContextRevision((n) => n + 1);
   }, []);
   const [contextUsage, setContextUsage] = useState<SessionTask['session']['context_usage']>(null);
+  // Only an opened session needs the original prompt as a fallback for
+  // older histories whose first event did not include it.
+  const [original, setOriginal] = useState<Pick<SessionTask, 'id' | 'prompt'>>();
+  const prompt = task.prompt ?? (original?.id === task.id ? original.prompt : undefined);
   useEffect(() => {
     if (!visible || snapshotOnly) return;
     let active = true;
     setContextUsage(null);
-    const read = () =>
-      api<SessionTask>('getTask', { id: task.id })
-        .then((r) => {
-          if (active) setContextUsage(r.session.context_usage);
-        })
-        .catch(() => {
-          if (active) setContextUsage(null);
+    let needPrompt = task.prompt_heading != null && prompt == null;
+    const stop = pollWhileVisible(
+      async () => {
+        const result = await api<Pick<SessionTask, 'session' | 'prompt'>>('getTask', {
+          id: task.id,
+          metrics: !needPrompt,
         });
-    void read();
-    const timer = setInterval(read, 10000);
+        if (!active) return;
+        if (needPrompt && result.prompt != null) {
+          setOriginal({ id: task.id, prompt: result.prompt });
+          needPrompt = false;
+        }
+        const next = result.session.context_usage;
+        setContextUsage((prev) =>
+          prev?.used_tokens === next?.used_tokens &&
+          prev?.limit_tokens === next?.limit_tokens &&
+          prev?.remaining_percent === next?.remaining_percent
+            ? prev
+            : next,
+        );
+      },
+      () => setContextUsage(null),
+      10000,
+    );
     return () => {
       active = false;
-      clearInterval(timer);
+      stop();
     };
-  }, [api, task.id, contextRevision, visible, snapshotOnly]);
+  }, [api, task.id, task.prompt_heading, contextRevision, visible, snapshotOnly]);
   const [verified, setVerified] = useState(!interaction.validateReply);
   const agentOptions = useAgentAccess(api, hostId, verified);
   const canSteer = agentOptions.agents?.some((a) => a.id === task.session.agent && a.capabilities.steer);
@@ -238,10 +256,11 @@ export function useSession(
     setAttachments(next);
   }
 
-  function resizeSession(update: () => void) {
-    if (scroller.current) interaction.beforeLayout?.(scroller.current, stick.current);
+  const { beforeLayout } = interaction;
+  const resizeSession = useCallback((update: () => void) => {
+    if (scroller.current) beforeLayout?.(scroller.current, stick.current);
     sessionMotion(update, 'resize');
-  }
+  }, [beforeLayout]);
   const [terminalRequest, setTerminalRequest] = useState(0);
   const [terminalActive, setTerminalActive] = useState(false);
   const showTerminal = () => {
@@ -283,11 +302,11 @@ export function useSession(
     },
     [],
   );
-  async function openArtifact(
+  const openArtifact = useCallback(async (
     value: SessionArtifact,
     onError: (message: string) => void = setError,
     fromChat = false,
-  ) {
+  ) => {
     const trigger = document.activeElement;
     const request = ++openRequest.current;
     try {
@@ -321,7 +340,11 @@ export function useSession(
     } catch (e) {
       if (request === openRequest.current) onError(workspaceError(e));
     }
-  }
+  }, [api, task.id, loadFile, resizeSession]);
+  const openFromChat = useCallback(
+    (item: SessionArtifact, onError?: (message: string) => void) => openArtifact(item, onError, true),
+    [openArtifact],
+  );
   const contentProps = {
     externalLinks: interaction.externalLinks,
     holdToCopy: interaction.holdToCopy,
@@ -340,6 +363,7 @@ export function useSession(
   const requests = useMemo(() => requestRows.filter((row) => row.pending).map((row) => row.request), [requestRows]);
   function setRequests(incoming: SessionRequestData[]) {
     setRequestRows((previous) => {
+      if (!incoming.length && !previous.some(row => row.pending)) return previous;
       const next = new Map(incoming.map((request) => [request.id, request]));
       const rows = previous.map((row) => {
         const request = next.get(row.request.id);
@@ -413,7 +437,7 @@ export function useSession(
     return () => observer.disconnect();
   }, [sideBySide, side === 'closed']);
   const [jumpAnchor, setJumpAnchor] = useState<string>();
-  function jumpToTurn(id: string) {
+  const jumpToTurn = useCallback((id: string) => {
     const node = scroller.current!;
     restored.current = true;
     stick.current = false;
@@ -431,7 +455,7 @@ export function useSession(
         easing: 'ease-out',
       });
     }
-  }
+  }, [hasLater]);
   const historyStart = useRef<string>(undefined);
   useLayoutEffect(() => {
     const node = scroller.current;
@@ -488,30 +512,45 @@ export function useSession(
     const pairing = offlineScope();
     const requestsKey = 'requests.' + cacheTask;
     let gotRequests = false;
+    let savedRequests: string | undefined;
     if (pairing)
       void readWorkspace<SessionRequestData[]>(requestsKey)
         .then((saved) => {
-          if (saved && !gotRequests && !cancelled) setRequests(saved);
+          if (gotRequests || cancelled) return;
+          savedRequests = JSON.stringify(saved ?? []);
+          if (saved) setRequests(saved);
         })
         .catch(() => {});
-    const history = pairing
-      ? offlineHistory(
-          task.id,
-          apiRef.current,
-          setEvents,
-          () => !cancelled,
-          setHasEarlier,
-          position?.bottom ? undefined : position?.event,
-          setHasLater,
-          cacheTask,
-        )
-      : undefined;
-    detail.current = history?.detail || (async () => {});
-    later.current = history?.later || (async () => {});
-    earlier.current = history?.earlier || (async () => {});
-    const eventScope = scopedKey(hostId);
-    setEvents(history ? [] : cachedTaskEvents(eventScope, task.id));
+    const history = sessionHistory(
+      task.id,
+      apiRef.current,
+      setEvents,
+      () => !cancelled,
+      setHasEarlier,
+      position?.bottom ? undefined : position?.event,
+      setHasLater,
+      cacheTask,
+      () => stick.current,
+    );
+    detail.current = history.detail;
+    later.current = history.later;
+    earlier.current = history.earlier;
     setVerified(!interaction.validateReply);
+    const hydrated = history.hydrate();
+    function receiveRequests(items: SessionRequestData[]) {
+      if (cancelled) return;
+      gotRequests = true;
+      setRequests(items);
+      setVerified(true);
+      if (!pairing) return;
+      const cacheable = items.filter(
+        r => r.interaction?.kind === 'question' && r.interaction.questions.every(q => !q.secret),
+      );
+      const key = JSON.stringify(cacheable);
+      if (savedRequests === key) return;
+      savedRequests = key;
+      void saveWorkspace(requestsKey, cacheable, pairing).catch(() => { savedRequests = undefined; });
+    }
     let polling = false,
       again = false;
     async function poll() {
@@ -523,33 +562,21 @@ export function useSession(
       }
       clearTimeout(timer);
       polling = true;
-      const reads = await Promise.allSettled([
-        history
-          ? history.refresh()
-          : readTaskEvents(apiRef.current, eventScope, task.id).then((incoming) => {
-              if (!cancelled) setEvents(incoming);
-            }),
-        api<{ requests: SessionRequestData[] }>('requests', { id: task.id })
-          .then((result) => {
-            if (!cancelled) {
-              gotRequests = true;
-              setRequests(result.requests);
-              setVerified(true);
-              if (pairing)
-                void saveWorkspace(
-                  requestsKey,
-                  result.requests.filter(
-                    (r) => r.interaction?.kind === 'question' && r.interaction.questions.every((q) => !q.secret),
-                  ),
-                  pairing,
-                ).catch(() => {});
-            }
-          })
-          .catch((e) => {
-            if (!cancelled) setVerified(false);
-            throw e;
-          }),
-      ]);
+      let failure = '';
+      let received = false;
+      try {
+        await hydrated;
+        await history.refresh((items) => {
+          received = true;
+          receiveRequests(items);
+        });
+        // Older hosts only expose approvals on their dedicated endpoint.
+        if (!received && !cancelled)
+          receiveRequests((await api<{ requests: SessionRequestData[] }>('requests', { id: task.id })).requests);
+      } catch (error) {
+        if (!cancelled && !received) setVerified(false);
+        failure = workspaceError(error);
+      }
       polling = false;
       if (cancelled) return;
       if (again) {
@@ -557,13 +584,11 @@ export function useSession(
         void poll();
         return;
       }
-      const failure = reads.find((read) => read.status === 'rejected');
-      setReadError(failure ? workspaceError(failure.reason) : '');
+      setReadError(failure);
       timer = setTimeout(poll, failure ? 5000 : 1500);
     }
     syncSession.current = poll;
-    if (history) void history.hydrate().then(poll);
-    else void poll();
+    void poll();
     document.addEventListener('visibilitychange', poll);
     window.addEventListener('online', poll);
     return () => {
@@ -666,7 +691,7 @@ export function useSession(
       if (action === 'queue') {
         queue.add({ task: task.id, topic: topic.id, hostId, prompt, attachments: uploaded });
       } else if (action === 'steer') {
-        const current = await api<SessionTask>('getTask', { id: task.id });
+        const current = await api<Pick<SessionTask, 'session'>>('getTask', { id: task.id, metrics: true });
         if (!samePairing()) return;
         if (!current.session.active_turn_id) {
           // Refresh the action before retry. A steer must never become a reply on its own.
@@ -808,12 +833,24 @@ export function useSession(
       if (['turn.started', 'session.ready', 'session.compact'].includes(event.kind)) return;
     }
   }, [visible, hasLater, activeAgent, task.status, task.race_state, task.orchestration_id, events]);
-  const entries = useMemo(() => transcript(events, task), [events, task.id, task.prompt, appearance.locale]);
-  const latestDiff = entries.filter((entry) => entry.kind === 'diff').at(-1)?.sourceEvent ?? 0;
-  const liveReceipts = new Map(
-    requestRows.filter((row) => !row.pending).map((row) => ['receipt-' + row.request.id, row]),
+  const entries = useMemo(
+    () => transcript(events, { ...task, prompt }, hasEarlier),
+    [events, task.id, prompt, hasEarlier, appearance.locale],
   );
-  const receipts = new Map(entries.filter((entry) => liveReceipts.has(entry.id)).map((entry) => [entry.id, entry]));
+  const latestDiff = useMemo(() => entries.findLast((entry) => entry.kind === 'diff')?.sourceEvent ?? 0, [entries]);
+  // Keep replies already displayed in place next to their requests. Composer
+  // edits must not regroup or render any of the transcript or turn rail.
+  const { receipts, messages: transcriptRows } = useMemo(() => {
+    const live = new Set(requestRows.filter((row) => !row.pending).map((row) => 'receipt-' + row.request.id));
+    const receipts = new Map<string, ChatEntry>();
+    if (!live.size) return { receipts, messages: entries };
+    const messages = entries.filter((entry) => {
+      if (!live.has(entry.id)) return true;
+      receipts.set(entry.id, entry);
+      return false;
+    });
+    return { receipts, messages };
+  }, [requestRows, entries]);
   const status =
     task.status === 'completed'
       ? uiText('sessionCompleted')
@@ -915,10 +952,10 @@ export function useSession(
             <SessionTranscript
               anchor={jumpAnchor ?? position?.id}
               firstRenderedGroup={historyStart.current}
-              entries={receipts.size ? entries.filter((entry) => !receipts.has(entry.id)) : entries}
+              entries={transcriptRows}
               agent={activeAgent}
               {...contentProps}
-              open={(item, onError) => openArtifact(item, onError, true)}
+              open={openFromChat}
             />
             {!hasLater && verified && raceAction}
             {hasLater && (
@@ -1166,8 +1203,9 @@ export function useSession(
                       void control('stop');
                   }}
                   onPointerDown={(e) => {
-                    if (e.pointerType === 'touch' && document.activeElement === composer.current)
-                      e.preventDefault();
+                    // A trackpad can also blur the editor and dismiss the
+                    // iOS keyboard inset while the send target is still busy.
+                    if (e.button === 0 && document.activeElement === composer.current) e.preventDefault();
                   }}
                 >
                   <ArrowUp size={20} />

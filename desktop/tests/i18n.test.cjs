@@ -49,7 +49,7 @@ test('role labels, race actions and round change together without replacing user
 test('UI copy lives in the catalogs, including buttons and accessible labels', () => {
   // Product names, protocol examples, keyboard shortcuts and data identifiers.
   const literals = new Set(['Cala','Cala Bot','⌘K','𝕏','API','API ·','Git','Slack','Whisper Base','cua-driver',
-    'oc_…','r/','https://…','https://','http://192.168.1.10:4318','user@host','/home/user/project',
+    'oc_…','r/','https://…','https://github.com/owner/repo.git','https://','http://192.168.1.10:4318','user@host','/home/user/project',
     'xcode-select --install','tokenMetrics','workMetrics','pending']);
   const errors = [];
   for (const file of fs.readdirSync(path.join(root,'src'),{recursive:true})) {

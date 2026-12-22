@@ -6,17 +6,48 @@ use uuid::Uuid;
 use super::repository::Repository;
 impl Repository<'_> {
     pub fn requests(&self, task: &str) -> Result<Vec<Value>> {
-        Self::requests_on(&self.0.lock().unwrap(), Some(task))
+        Self::requests_on(&self.0.lock().unwrap(), task)
     }
-    pub(crate) fn requests_on(c: &Connection, task: Option<&str>) -> Result<Vec<Value>> {
-        let mut stmt = c.prepare("SELECT id,task_id,method,params,status FROM requests WHERE (?1 IS NULL OR task_id=?1) AND status IN ('pending','answering') ORDER BY rowid")?;
-        let mut rows = stmt.query([task])?;
+    pub(crate) fn requests_on(c: &Connection, task: &str) -> Result<Vec<Value>> {
+        Self::pending(c, "task_id=?", [task])
+    }
+
+    pub(crate) fn board_requests(
+        c: &Connection,
+        space: Option<&str>,
+        active: bool,
+    ) -> Result<Vec<Value>> {
+        // Drive the query from the sparse pending index. Do not fetch or
+        // decode approvals belonging to archived topics or another space.
+        Self::pending(
+            c,
+            "EXISTS (
+            SELECT 1 FROM tasks t
+            JOIN topics o ON o.id=t.topic_id
+            JOIN space_projects sp ON sp.project_id=o.project_id
+            WHERE t.id=r.task_id AND (?1 IS NULL OR sp.space_id=?1)
+              AND (NOT ?2 OR o.archived_at IS NULL)
+        )",
+            params![space, active],
+        )
+    }
+
+    fn pending(c: &Connection, filter: &str, args: impl rusqlite::Params) -> Result<Vec<Value>> {
+        let mut stmt = c.prepare_cached(&format!(
+            "SELECT id,task_id,method,params,status FROM requests r INDEXED BY pending_requests
+             WHERE status IN ('pending','answering') AND {filter} ORDER BY rowid"
+        ))?;
+        let mut rows = stmt.query(args)?;
         let mut result = Vec::new();
         while let Some(row) = rows.next()? {
             let method = row.get_ref(2)?.as_str()?;
             let params = serde_json::from_str(row.get_ref(3)?.as_str()?)?;
-            result.push(json!({"id":row.get_ref(0)?.as_str()?, "task_id":row.get_ref(1)?.as_str()?, "status":row.get_ref(4)?.as_str()?,
-                "interaction":crate::agents::interaction::view(method,&params)}));
+            result.push(json!({
+                "id": row.get_ref(0)?.as_str()?,
+                "task_id": row.get_ref(1)?.as_str()?,
+                "status": row.get_ref(4)?.as_str()?,
+                "interaction": crate::agents::interaction::view(method, &params),
+            }));
         }
         Ok(result)
     }

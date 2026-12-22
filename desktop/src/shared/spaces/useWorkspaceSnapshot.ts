@@ -1,8 +1,8 @@
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { workspaceApi, workspaceError } from '../../api/workspace';
 import { offlineScope, projectSnapshot, readWorkspace, saveWorkspace } from '../../api/offline';
 import { pollWhileVisible, workspaceReader } from './workspacePolling';
-import type { Snapshot } from './boardModel';
+import type { BoardProgress, Snapshot } from './boardModel';
 
 // Board is keyed by Space. Project selection only changes the local view.
 export function useWorkspaceSnapshot(
@@ -11,22 +11,36 @@ export function useWorkspaceSnapshot(
   setActiveTask: (update: (id: string) => string) => void,
 ) {
   const [snapshot, setSnapshot] = useState<Snapshot>();
-  const [lastSync, setLastSync] = useState<number>();
+  // This timestamp is only shown on a subsequent connection failure.
+  const lastSync = useRef<number | undefined>(undefined);
   const [syncError, setSyncError] = useState('');
   const reportSyncError = (error: unknown) => setSyncError(workspaceError(error));
   const mounted = useRef(false);
+  const [progress, setProgress] = useState<BoardProgress>();
+  const cursor = useRef<Pick<Snapshot, 'revision' | 'progress_key'>>({});
   const pairing = offlineScope();
   const [reader] = useState(() =>
     workspaceReader(
-      () => workspaceApi<Snapshot>('snapshot', { id: space }),
+      () =>
+        workspaceApi<Snapshot | { unchanged: true } | { progress: BoardProgress }>('snapshot', {
+          id: space,
+          ...cursor.current,
+        }),
       (snap) => {
         if (!mounted.current) return;
-        setSnapshot(snap);
         setSyncError('');
-        if (!pairing) return;
-        setLastSync(Date.now());
-        reconcileProjects?.(snap.projects);
+        if (pairing) lastSync.current = Date.now();
+        if ('unchanged' in snap) return;
+        if ('progress' in snap) {
+          setProgress(snap.progress);
+          return;
+        }
+        cursor.current = { revision: snap.revision, progress_key: snap.progress_key };
+        setProgress(undefined);
+        setSnapshot(snap);
         setActiveTask((id) => (id && !snap.tasks.some((t) => t.id === id) ? '' : id));
+        if (!pairing) return;
+        reconcileProjects?.(snap.projects);
         void saveWorkspace('board.' + space, projectSnapshot(snap), pairing).catch(() => {});
       },
     ),
@@ -38,7 +52,7 @@ export function useWorkspaceSnapshot(
         .then((cached) => {
           if (!mounted.current || !cached) return;
           setSnapshot((current) => current ?? cached);
-          setLastSync((current) => current ?? cached.snapshot_at);
+          lastSync.current ??= cached.snapshot_at;
         })
         .catch(() => {});
     const stop = pollWhileVisible(reader.poll, reportSyncError);
@@ -50,15 +64,23 @@ export function useWorkspaceSnapshot(
   const poll = () => reader.poll().catch(reportSyncError);
   // After a confirmed write, a failed snapshot belongs to the connection notice.
   // The next successful read clears it without replaying the write.
-  const syncAfterWrite = () => reader.refresh().catch(reportSyncError);
+  const refresh = useCallback(() => {
+    cursor.current = {};
+    return reader.refresh();
+  }, [reader]);
+  const syncAfterWrite = () => refresh().catch(reportSyncError);
   return {
     snapshot,
+    progress,
     setSnapshot,
-    invalidate: reader.invalidate,
-    refresh: reader.refresh,
+    invalidate: () => {
+      cursor.current = {};
+      reader.invalidate();
+    },
+    refresh,
     poll,
     syncAfterWrite,
-    lastSync,
+    lastSync: lastSync.current,
     syncError,
   };
 }

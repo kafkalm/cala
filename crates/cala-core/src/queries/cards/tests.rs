@@ -75,12 +75,16 @@ fn space_cards_survive_reopen_and_merge_parallel_intervals() -> Result<()> {
         json!({"started_at":1000,"finished_at":8000,"elapsed_ms":7000,"running_ms":5000,"waiting_ms":2000,"waiting_since":null})
     );
     assert_eq!(t["device"], board["device"]);
+    assert!(t["usage"].get("complete").is_none());
+    assert!(board["tasks"][0]["usage"].get("complete").is_none());
     assert_eq!(t["usage"]["total_tokens"], 20);
-    assert_eq!(t["usage"]["complete"], false);
-    assert_eq!(board["tasks"][0]["usage"]["complete"], true);
     assert_eq!(board["tasks"][0]["usage"]["output_tokens"], 0);
     assert!(board["tasks"][1]["usage"]["output_tokens"].is_null());
     assert_eq!(db.snapshot()?["topics"], board["topics"]);
+    // After settlement, reconstruct only the timing transitions on a cold
+    // board. A wait that overlaps another agent's work must still count once.
+    db.import_usage(&a)?;
+    db.import_usage(&b)?;
     drop(db);
     let restored = Db::open(&path, dir.path())?.snapshot()?;
     assert_eq!(restored["topics"], board["topics"]);
@@ -108,17 +112,17 @@ fn distinct_threads_and_turn_results_survive_replay() {
         usage.event("turn/completed", &frame);
         usage.event("turn/completed", &frame);
     }
-    let (tokens, complete) = usage.summary();
+    let tokens = usage.summary();
     assert_eq!(
-        usage_view(tokens, complete),
-        json!({"input_tokens":15,"output_tokens":3,"cached_input_tokens":4,"total_tokens":18,"complete":true})
+        json!(tokens),
+        json!({"input_tokens":15,"output_tokens":3,"cached_input_tokens":4,"total_tokens":18})
     );
     usage.event("turn.started", &json!({"thread":"acp","turn":"2"}));
     usage.event(
         "turn/completed",
         &json!({"thread":"acp","turn":"2","stopReason":"end_turn","used":100}),
     );
-    assert!(!usage.summary().1);
+    assert_eq!(usage.summary().total_tokens, Some(18));
 }
 
 #[test]
@@ -155,8 +159,8 @@ fn monitor_assigns_turns_to_start_window_and_deduplicates_reports() -> Result<()
     let db = Db::open(&path, dir.path())?;
     let topic = db.topics().topic("inspiration", "Monitor")?;
     let id = db.tasks().task(&topic.id, "A", "a", "ask_for_approval")?.id;
-    let write = |ms: i64, kind: &str, p: Value| -> Result<()> {
-        db.0.lock().unwrap().execute("INSERT INTO events(task_id,kind,payload,created_at) VALUES(?,?,?,strftime('%Y-%m-%dT%H:%M:%fZ',?/1000.0,'unixepoch'))",params![id,kind,p.to_string(),ms])?;
+    let write = |tick: i64, kind: &str, p: Value| -> Result<()> {
+        db.0.lock().unwrap().execute("INSERT INTO events(task_id,kind,payload,created_at) VALUES(?,?,?,strftime('%Y-%m-%dT%H:%M:%fZ',?/1000.0,'unixepoch'))",params![id,kind,p.to_string(),tick * 86_400])?;
         Ok(())
     };
     let start = |at, turn| {
@@ -180,32 +184,55 @@ fn monitor_assigns_turns_to_start_window_and_deduplicates_reports() -> Result<()
             json!({"method":"turn/completed","params":{"threadId":"thread","turn":{"id":turn}}}),
         )
     };
-    let monitor = || db.monitor("personal", Some("inspiration"), 1000, 2000);
+    const DAY: i64 = 86_400_000;
+    let monitor = || db.monitor("personal", Some("inspiration"), DAY, 2 * DAY, None);
     start(999, "prev")?;
     sample(1001, "prev", 80)?;
     end(1002, "prev")?;
+    db.import_usage(&id)?;
     start(1050, "one")?;
-    assert!(monitor()?["total_tokens"].is_null());
+    assert_eq!(monitor()?["turns"], 0);
     sample(1060, "one", 80)?;
     assert_eq!(monitor()?["total_tokens"], 0);
-    assert_eq!(monitor()?["complete"], false);
     sample(1070, "one", 96)?;
     start(2000, "next")?;
     sample(2001, "next", 120)?;
     sample(2002, "one", 96)?;
     end(2003, "one")?;
+    end(2004, "next")?;
+    db.import_usage(&id)?;
     let expected = monitor()?;
     assert_eq!(expected["total_tokens"], 16);
-    assert_eq!(expected["complete"], true);
+    // A Jan 2 start in the UTC ledger must still appear under Jan 2 when
+    // the calendar is viewed in California, eight hours behind UTC.
+    db.0.lock()
+        .unwrap()
+        .execute("UPDATE pairing_host SET usage_zone='UTC'", [])?;
+    let viewer = Some("America/Los_Angeles");
+    let from = DAY + 8 * 3_600_000;
+    let local = db.monitor("personal", None, from, from + DAY, viewer)?;
+    assert_eq!(local["total_tokens"], 16);
+    let report = db.token_activity(
+        "personal",
+        None,
+        &[from, from + DAY, from + 2 * DAY],
+        viewer,
+    )?;
+    assert_eq!(report["days"][0]["from_ms"], from);
+    assert_eq!(report["days"][0]["total_tokens"], 16);
+    assert_eq!(report["days"][1]["total_tokens"], 24);
     assert!(expected["output_tokens_per_second"].is_null());
     assert_eq!(
-        db.monitor("personal", Some("another"), 1000, 2000)?["total_tokens"],
+        db.monitor("personal", Some("another"), DAY, 2 * DAY, None)?["total_tokens"],
         0
     );
-    assert_eq!(db.monitor("another", None, 1000, 2000)?["total_tokens"], 0);
-    assert_eq!(db.monitor("personal", None, 1000, 2000)?, expected);
     assert_eq!(
-        Db::open(&path, dir.path())?.monitor("personal", None, 1000, 2000)?,
+        db.monitor("another", None, DAY, 2 * DAY, None)?["total_tokens"],
+        0
+    );
+    assert_eq!(db.monitor("personal", None, DAY, 2 * DAY, None)?, expected);
+    assert_eq!(
+        Db::open(&path, dir.path())?.monitor("personal", None, DAY, 2 * DAY, None)?,
         expected
     );
     start(2100, "missing")?;
@@ -213,34 +240,82 @@ fn monitor_assigns_turns_to_start_window_and_deduplicates_reports() -> Result<()
     start(3000, "uncertain")?;
     sample(3010, "uncertain", 150)?;
     end(3020, "uncertain")?;
-    let unknown = db.monitor("personal", None, 3000, 4000)?;
+    db.import_usage(&id)?;
+    let unknown = db.monitor("personal", None, 3 * DAY, 4 * DAY, None)?;
     assert!(unknown["total_tokens"].is_null());
-    assert_eq!(unknown["complete"], false);
     start(3030, "known")?;
     sample(3040, "known", 155)?;
     end(3050, "known")?;
-    let partial = db.monitor("personal", None, 3000, 4000)?;
-    assert_eq!(partial["total_tokens"], 5);
-    assert_eq!(partial["complete"], false);
+    db.import_usage(&id)?;
+    let recorded = db.monitor("personal", None, 3 * DAY, 4 * DAY, None)?;
+    assert_eq!(recorded["total_tokens"], 5);
+    assert!(recorded.get("complete").is_none());
     // Batch attribution must equal separate windows, including delayed and repeated reports.
-    let boundaries = [0, 1000, 2000, 3000, 4000, 5000];
-    let activity = db.token_activity("personal", Some("inspiration"), &boundaries)?;
+    let boundaries = [0, DAY, 2 * DAY, 3 * DAY, 4 * DAY, 5 * DAY];
+    let activity = db.token_activity("personal", Some("inspiration"), &boundaries, None)?;
     for (index, window) in boundaries.windows(2).enumerate() {
-        let single = db.monitor("personal", Some("inspiration"), window[0], window[1])?;
-        for field in ["total_tokens", "complete", "turns", "from_ms", "to_ms"] {
+        let single = db.monitor("personal", Some("inspiration"), window[0], window[1], None)?;
+        for field in ["total_tokens", "turns", "from_ms", "to_ms"] {
             assert_eq!(
                 activity["days"][index][field], single[field],
                 "{index} {field}"
             );
         }
     }
+    for field in ["complete", "cost_complete", "cache_complete"] {
+        assert!(activity["days"][3].get(field).is_none());
+        assert!(activity["days"][3]["breakdown"][0].get(field).is_none());
+    }
     assert_eq!(activity["days"][4]["total_tokens"], 0);
-    assert_eq!(activity["days"][4]["complete"], true);
-    assert!(db.token_activity("personal", None, &[1, 1]).is_err());
-    assert!(db.token_activity("personal", None, &[]).is_err());
+    assert!(db.token_activity("personal", None, &[1, 1], None).is_err());
+    assert!(db.token_activity("personal", None, &[], None).is_err());
     let dst = [0, 86_400_000, 169_200_000, 259_200_000];
-    let days = db.token_activity("personal", None, &dst)?;
+    let days = db.token_activity("personal", None, &dst, None)?;
     assert_eq!(days["days"][1]["to_ms"], dst[2]);
+    Ok(())
+}
+
+#[test]
+fn activity_subtracts_cache_and_price_baselines_before_the_date_range() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let db = Db::open(&dir.path().join("db"), dir.path())?;
+    let topic = db.topics().topic("inspiration", "Prices")?;
+    let task = db.tasks().task(&topic.id, "A", "a", "ask_for_approval")?;
+    let write = |tick: i64, kind: &str, payload: Value| -> Result<()> {
+        db.0.lock().unwrap().execute("INSERT INTO events(task_id,kind,payload,created_at) VALUES(?,?,?,strftime('%Y-%m-%dT%H:%M:%fZ',?/1000.0,'unixepoch'))",params![task.id,kind,payload.to_string(),tick * 86_400])?;
+        Ok(())
+    };
+    for (at, id, input, cached, output) in [
+        (500, "prior", 500, 250, 50),
+        (1500, "current", 1500, 1050, 150),
+    ] {
+        write(
+            at,
+            "turn.started",
+            json!({"thread_id":"t","turn_id":id,"agent":"codex","model":"gpt-5.4","provider_id":"chatgpt-pool"}),
+        )?;
+        let sample = json!({"method":"thread/tokenUsage/updated","params":{"threadId":"t","turnId":id,
+            "tokenUsage":{"total":{"totalTokens":input+output,"inputTokens":input,"cachedInputTokens":cached,"outputTokens":output}}}});
+        write(at + 10, "agent.frame", sample.clone())?;
+        write(at + 20, "agent.frame", sample)?;
+        write(
+            at + 30,
+            "agent.frame",
+            json!({"method":"turn/completed","params":{"threadId":"t","turn":{"id":id}}}),
+        )?;
+    }
+    db.import_usage(&task.id)?;
+    let result = db.token_activity(
+        "personal",
+        Some("inspiration"),
+        &[86_400_000, 172_800_000, 259_200_000],
+        None,
+    )?;
+    let day = &result["days"][0];
+    assert_eq!(day["cache_input_tokens"], 1000);
+    assert_eq!(day["cached_input_tokens"], 800);
+    assert_eq!(day["cost_usd"], 0.0022);
+    assert_eq!(result["days"][1]["cost_usd"], 0.);
     Ok(())
 }
 
@@ -262,7 +337,7 @@ fn monitor_weights_only_attributed_native_api_samples() -> Result<()> {
         event("agent.frame", frame)?;
     }
     let check = |db: &Db| -> Result<()> {
-        let v = db.monitor("personal", Some("inspiration"), 0, 4_000_000_000_000)?;
+        let v = db.monitor("personal", Some("inspiration"), 0, 4_000_000_000_000, None)?;
         assert_eq!(
             v["model_api_usage"],
             json!({"output_tokens":100,"duration_ms":4000})
@@ -272,6 +347,7 @@ fn monitor_weights_only_attributed_native_api_samples() -> Result<()> {
         assert_eq!(v["turns"], 3);
         Ok(())
     };
+    db.import_usage(&t.id)?;
     check(&db)?;
     check(&Db::open(&path, dir.path())?)?;
     event(
@@ -282,7 +358,8 @@ fn monitor_weights_only_attributed_native_api_samples() -> Result<()> {
         "agent.frame",
         json!({"method":"turn/completed","params":{"threadId":"codex","turn":{"id":"turn","status":"completed"}},"calaOutputRate":{"basis":"observed_active_turn","output_tokens":1000,"duration_ms":1000}}),
     )?;
-    let mixed = db.monitor("personal", None, 0, 4_000_000_000_000)?;
+    db.import_usage(&t.id)?;
+    let mixed = db.monitor("personal", None, 0, 4_000_000_000_000, None)?;
     assert_eq!(
         mixed["output_rate_groups"]["observed_active_turn"]["output_tokens"],
         1000
@@ -301,8 +378,8 @@ fn token_activity_uses_execution_history_and_reroutes_not_current_settings() -> 
     let task = db
         .tasks()
         .task(&topic.id, "History", "fixture", "ask_for_approval")?;
-    let write = |ms: i64, kind: &str, payload: Value| -> Result<()> {
-        db.0.lock().unwrap().execute("INSERT INTO events(task_id,kind,payload,created_at) VALUES(?,?,?,strftime('%Y-%m-%dT%H:%M:%fZ',?/1000.0,'unixepoch'))",params![task.id,kind,payload.to_string(),ms])?;
+    let write = |tick: i64, kind: &str, payload: Value| -> Result<()> {
+        db.0.lock().unwrap().execute("INSERT INTO events(task_id,kind,payload,created_at) VALUES(?,?,?,strftime('%Y-%m-%dT%H:%M:%fZ',?/1000.0,'unixepoch'))",params![task.id,kind,payload.to_string(),tick * 86_400])?;
         Ok(())
     };
     write(
@@ -335,7 +412,8 @@ fn token_activity_uses_execution_history_and_reroutes_not_current_settings() -> 
         "session.ready",
         json!({"thread_id":"thread","agent":"claude","configuration":{"model":"future-model"}}),
     )?;
-    let result = db.token_activity("personal", None, &[1000, 2000])?;
+    db.import_usage(&task.id)?;
+    let result = db.token_activity("personal", None, &[86_400_000, 172_800_000], None)?;
     assert_eq!(result["days"][0]["total_tokens"], 160);
     let groups = result["days"][0]["breakdown"].as_array().unwrap();
     assert_eq!(groups.len(), 2);
@@ -374,4 +452,270 @@ fn parallel_time_matches_each_ticks_dominant_phase() {
         assert_eq!(view["running_ms"], expected[0]);
         assert_eq!(view["waiting_ms"], expected[1]);
     }
+}
+
+#[test]
+fn daily_history_is_written_once_per_finish_and_survives_replays() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let path = dir.path().join("db");
+    let db = Db::open(&path, dir.path())?;
+    let topic = db.topics().topic("inspiration", "Daily")?;
+    let task = db
+        .tasks()
+        .task(&topic.id, "Tokens", "run", "ask_for_approval")?
+        .id;
+    let day = |db: &Db| -> Result<Value> {
+        Ok(db.token_activity("personal", None, &[0, 4_102_444_800_000], None)?["days"][0].clone())
+    };
+    for (turn, counts) in [
+        ("one", vec![(40000, 40000)]),
+        (
+            "two",
+            vec![(40000, 40000), (190000, 150000), (340000, 150000)],
+        ),
+    ] {
+        db.tasks()
+            .claim(&task, (turn == "two").then_some("next"), false)?;
+        db.tasks().bind_native_session(&task, "t")?;
+        db.tasks().start_turn(
+            &task,
+            "t",
+            &json!({"id":turn}),
+            &json!({"agent":"codex","provider_id":"native-codex","model":"gpt-5.4"}),
+        )?;
+        for (total, last) in counts {
+            let sample =
+                |n| json!({"inputTokens":n,"outputTokens":0,"cachedInputTokens":0,"totalTokens":n});
+            db.tasks().event(
+                &task,
+                "agent.frame",
+                json!({"method":"thread/tokenUsage/updated","params":{"threadId":"t","turnId":turn,
+                "tokenUsage":{"total":sample(total),"last":sample(last)}}}),
+            )?;
+        }
+        assert_eq!(
+            day(&db)?["total_tokens"],
+            if turn == "one" { 0 } else { 40000 }
+        );
+        let frame = json!({"method":"turn/completed","params":{"threadId":"t","turn":{"id":turn,"status":"completed"}}});
+        db.tasks()
+            .finish_with_frame(&task, "completed", json!({}), Some(&frame))?;
+        db.tasks()
+            .finish_with_frame(&task, "completed", json!({}), Some(&frame))?;
+    }
+    let completed = db.snapshot()?;
+    let summary = &completed["tasks"][0];
+    assert_eq!(summary["usage"]["total_tokens"], 340000);
+    // Adding a second task must recover the exact transitions for the first
+    // task. Summing precomputed durations would overcount parallel work.
+    db.tasks()
+        .task(&topic.id, "Second", "test", "ask_for_approval")?;
+    let parallel = db.snapshot()?;
+    assert_eq!(parallel["tasks"][0]["timing"], summary["timing"]);
+    assert_eq!(parallel["tasks"][0]["usage"], summary["usage"]);
+    let saved = day(&db)?;
+    assert_eq!(saved["turns"], 2);
+    assert_eq!(saved["total_tokens"], 340000);
+    assert_eq!(saved["cost_usd"], 0.85);
+    assert_eq!(
+        db.0.lock()
+            .unwrap()
+            .query_row("SELECT count(*) FROM token_usage_history", [], |r| r
+                .get::<_, i64>(0))?,
+        1
+    );
+    drop(db);
+    let db = Db::open(&path, dir.path())?;
+    assert_eq!(day(&db)?, saved);
+    // Neither reporting endpoint should need the event log or price catalog.
+    db.0.lock()
+        .unwrap()
+        .execute_batch("DROP TABLE events; DROP TABLE price_history")?;
+    assert_eq!(day(&db)?, saved);
+    assert_eq!(db.provider_usage()?["native-codex"]["cost_usd"], 0.85);
+    Ok(())
+}
+
+#[test]
+fn turn_writes_are_atomic_and_a_retry_only_settles_once() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let db = Db::open(&dir.path().join("db"), dir.path())?;
+    let topic = db.topics().topic("inspiration", "Atomic")?;
+    let tasks = db.tasks();
+    let id = tasks.task(&topic.id, "Turn", "run", "ask_for_approval")?.id;
+    tasks.claim(&id, None, false)?;
+    let start = || {
+        tasks.start_turn(
+            &id,
+            "thread",
+            &json!({"id":"turn"}),
+            &json!({"agent":"claude","model":"custom","provider_id":"test"}),
+        )
+    };
+    db.0.lock().unwrap().execute_batch(
+        "CREATE TEMP TRIGGER stop_start BEFORE INSERT ON events WHEN NEW.kind='turn.started'
+         BEGIN SELECT RAISE(ABORT,'test interrupted start'); END;",
+    )?;
+    assert!(start().is_err());
+    assert!(tasks.get_task(&id)?.session.active_turn_id.is_none());
+    db.0.lock()
+        .unwrap()
+        .execute_batch("DROP TRIGGER stop_start")?;
+    start()?;
+    let frame = json!({"method":"turn/completed","params":{"threadId":"thread","turn":{"id":"turn","status":"completed",
+        "error":{"type":"result","usage":{"input_tokens":10,"output_tokens":5},"total_cost_usd":0.25}}}});
+    let finish = || tasks.finish_with_frame(&id, "completed", json!({}), Some(&frame));
+    let counts = || {
+        db.0.lock().unwrap().query_row(
+        "SELECT (SELECT count(*) FROM events WHERE kind='agent.frame'),coalesce(sum(turns),0),coalesce(sum(total),0)
+         FROM token_usage_history",[],|r| Ok((r.get::<_,i64>(0)?,r.get::<_,i64>(1)?,r.get::<_,i64>(2)?)))
+    };
+    db.0.lock().unwrap().execute_batch(
+        "CREATE TEMP TRIGGER stop_close BEFORE UPDATE OF usage_state ON sessions
+         BEGIN SELECT RAISE(ABORT,'test interrupted checkpoint'); END;",
+    )?;
+    assert!(finish().is_err());
+    assert_eq!(counts()?, (0, 0, 0));
+    let task = tasks.get_task(&id)?;
+    assert_eq!(task.status, "running");
+    assert_eq!(task.session.active_turn_id.as_deref(), Some("turn"));
+    db.0.lock()
+        .unwrap()
+        .execute_batch("DROP TRIGGER stop_close")?;
+    finish()?;
+    finish()?;
+    assert_eq!(counts()?, (1, 1, 15));
+    assert_eq!(db.snapshot()?["tasks"][0]["usage"]["total_tokens"], 15);
+    Ok(())
+}
+
+#[test]
+fn retired_threads_are_folded_into_a_bounded_checkpoint() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let path = dir.path().join("db");
+    let db = Db::open(&path, dir.path())?;
+    let topic = db.topics().topic("inspiration", "Switch")?;
+    let tasks = db.tasks();
+    let id = tasks
+        .task(&topic.id, "Switch", "run", "ask_for_approval")?
+        .id;
+    tasks.claim(&id, None, false)?;
+    for thread in 0..100 {
+        let key = format!("native-{thread}");
+        tasks.start_turn(
+            &id,
+            &key,
+            &json!({"id":"t"}),
+            &json!({"agent":"codex","provider_id":"native-codex","model":"gpt-5.4"}),
+        )?;
+        tasks.event(
+            &id,
+            "agent.frame",
+            json!({"method":"thread/tokenUsage/updated","params":{
+            "threadId":key,"turnId":"t","tokenUsage":{"total":{"totalTokens":8}}}}),
+        )?;
+    }
+    tasks.bind_native_session(&id, "native-99")?;
+    tasks.finish(&id, "completed", json!({}))?;
+    let saved: String = db.0.lock().unwrap().query_row(
+        "SELECT usage_state FROM sessions WHERE task_id=?",
+        [&id],
+        |r| r.get(0),
+    )?;
+    assert!(saved.contains("native-99"));
+    assert!(!saved.contains("native-98"));
+    assert_eq!(db.snapshot()?["tasks"][0]["usage"]["total_tokens"], 800);
+    drop(db);
+    let db = Db::open(&path, dir.path())?;
+    db.tasks().claim(&id, Some("continue"), false)?;
+    db.tasks().start_turn(
+        &id,
+        "native-99",
+        &json!({"id":"second"}),
+        &json!({"agent":"codex","provider_id":"native-codex","model":"gpt-5.4"}),
+    )?;
+    db.tasks().event(
+        &id,
+        "agent.frame",
+        json!({"method":"thread/tokenUsage/updated","params":{
+        "threadId":"native-99","turnId":"second","tokenUsage":{"total":{"totalTokens":11}}}}),
+    )?;
+    db.tasks().finish(&id, "completed", json!({}))?;
+    assert_eq!(db.snapshot()?["tasks"][0]["usage"]["total_tokens"], 803);
+    assert_eq!(db.provider_usage()?["native-codex"]["total_tokens"], 803);
+    Ok(())
+}
+
+#[test]
+fn cache_evicts_cold_and_oversized_cards() {
+    let mut cache = CardCache::default();
+    for i in 0..10_000 {
+        cache.keep(
+            &i.to_string(),
+            Card {
+                events: 2,
+                ..Default::default()
+            },
+        );
+    }
+    assert_eq!(cache.cards.len(), MAX_CARDS);
+    assert_eq!(cache.events, MAX_CARDS * 2);
+    assert!(!cache.cards.contains_key("0"));
+    assert_eq!(cache.take("9999").unwrap().events, 2);
+    cache.keep(
+        "huge",
+        Card {
+            events: MAX_EVENTS + 1,
+            ..Default::default()
+        },
+    );
+    assert!(!cache.cards.contains_key("huge"));
+    cache.keep(
+        "full",
+        Card {
+            events: MAX_EVENTS,
+            ..Default::default()
+        },
+    );
+    assert_eq!(cache.cards.len(), 1);
+    assert_eq!(cache.take("full").unwrap().events, MAX_EVENTS);
+    assert_eq!(cache.events, 0);
+}
+
+#[test]
+fn reports_do_not_block_on_a_turn_in_flight_or_expose_uncommitted_totals() -> Result<()> {
+    use std::{
+        sync::{mpsc, Arc},
+        time::Duration,
+    };
+    let dir = tempfile::tempdir()?;
+    let db = Arc::new(Db::open(&dir.path().join("db"), dir.path())?);
+    let mut writer = db.0.lock().unwrap();
+    let tx = writer.transaction()?;
+    tx.execute(
+        "INSERT INTO token_usage_history VALUES(0,'inspiration','codex','test','a','',1,7,3,0,10,7,0,NULL,0,0,0,0)",
+        [],
+    )?;
+    let (send, receive) = mpsc::channel();
+    let read = db.clone();
+    let worker = std::thread::spawn(move || -> Result<()> {
+        let activity = read.token_activity("personal", None, &[0, 1000], None)?;
+        let usage = read.provider_usage()?;
+        let _ = read.archive("personal", &Default::default())?;
+        send.send((activity, usage))?;
+        Ok(())
+    });
+    let result = receive.recv_timeout(Duration::from_secs(3));
+    tx.commit()?;
+    drop(writer);
+    worker.join().unwrap()?;
+    let (activity, usage) = result?;
+    assert_eq!(activity["days"][0]["total_tokens"], 0);
+    assert!(usage.is_empty());
+    assert_eq!(
+        db.monitor("personal", None, 0, 1000, None)?["total_tokens"],
+        10
+    );
+    assert_eq!(db.provider_usage()?["a"]["total_tokens"], 10);
+    Ok(())
 }

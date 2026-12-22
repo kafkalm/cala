@@ -1,38 +1,22 @@
 //! An idle timeout releases a dedicated process, never the conversation.
-use super::{Action, Control};
-use crate::{task::handoff::Work, App};
-use anyhow::{bail, Result};
+use super::{Action, Control, Sessions};
 use serde_json::Value;
 use std::collections::HashSet;
 use tokio::sync::mpsc;
 
-// Keep the command channel registered while the CLI drains and while parked.
-// A reply arriving at the deadline is queued exactly once. Suggestions alone
-// must never start a new process.
-pub(super) async fn wake(
-    app: &App,
+// All producers enqueue while holding the registry lock. Commands accepted
+// during process teardown either wake this runtime, or find no entry and
+// launch a fresh one. Nothing waits in memory after an idle retirement.
+pub(super) fn retire(
+    sessions: &Sessions,
     task: &str,
-    project: &str,
     rx: &mut mpsc::Receiver<Control>,
-) -> Result<(Work, Action)> {
-    while let Some(control) = rx.recv().await {
+) -> Option<Action> {
+    let mut sessions = sessions.lock().unwrap();
+    while let Ok(control) = rx.try_recv() {
         match control.action {
-            Action::Switch(change) => {
-                let mut work = app.db.tasks().apply_switch(task, &change)?;
-                let prompt = std::mem::take(&mut work.1);
-                return Ok((work, Action::Start(prompt)));
-            }
-            action @ (Action::Start(_) | Action::Compact(_)) => {
-                let current = app.db.tasks().get_task(task)?;
-                return Ok((
-                    (
-                        project.into(),
-                        String::new(),
-                        current.permission_mode,
-                        current.session.native_session_id,
-                    ),
-                    action,
-                ));
+            action @ (Action::Start(_) | Action::Compact(_) | Action::Switch(_)) => {
+                return Some(action);
             }
             action => {
                 if let Some(reply) = control.reply {
@@ -44,7 +28,8 @@ pub(super) async fn wake(
             }
         }
     }
-    bail!("Session command channel closed")
+    sessions.remove(task);
+    None
 }
 
 // Native background agents can run entirely inside the provider process.
@@ -118,6 +103,45 @@ impl Background {
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn retire_detaches_idle_sessions_even_when_polled() {
+        let sessions = Sessions::default();
+        for id in 0..10_000 {
+            let (tx, mut rx) = mpsc::channel(32);
+            let (reply, mut response) = tokio::sync::oneshot::channel();
+            tx.try_send(Control {
+                action: Action::Predict("last".into()),
+                reply: Some(reply),
+            })
+            .unwrap();
+            let task = id.to_string();
+            sessions.lock().unwrap().insert(task.clone(), tx);
+            assert!(retire(&sessions, &task, &mut rx).is_none());
+            assert_eq!(response.try_recv().unwrap().unwrap(), Value::Null);
+            assert!(rx.is_closed());
+        }
+        assert!(sessions.lock().unwrap().is_empty());
+    }
+
+    #[test]
+    fn retirement_preserves_accepted_work_in_order() {
+        let sessions = Sessions::default();
+        let (tx, mut rx) = mpsc::channel(32);
+        for action in [Action::Start("queued".into()), Action::Interrupt] {
+            tx.try_send(Control {
+                action,
+                reply: None,
+            })
+            .unwrap();
+        }
+        sessions.lock().unwrap().insert("task".into(), tx);
+        assert!(
+            matches!(retire(&sessions, "task", &mut rx), Some(Action::Start(p)) if p=="queued")
+        );
+        assert!(sessions.lock().unwrap().contains_key("task"));
+        assert!(matches!(rx.try_recv().unwrap().action, Action::Interrupt));
+    }
 
     #[test]
     fn completing_the_parent_does_not_retire_a_child() {

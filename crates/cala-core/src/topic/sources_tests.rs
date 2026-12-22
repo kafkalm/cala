@@ -42,7 +42,7 @@ fn radar_groups_comments_preserves_links_and_does_not_duplicate_manual_links() -
     c.execute("UPDATE radar_sources SET removed=1 WHERE id='s'", [])?;
     assert_eq!(list(&c, &topic.id, 0, None)?["target_count"], 1);
     let mut board = json!({"topics":[{"id":topic.id}]});
-    summaries(&c, &mut board)?;
+    summaries(&c, &json!([topic.id]).to_string(), &mut board)?;
     assert_eq!(board["topics"][0]["source_summary"]["evidence_count"], 23);
     assert!(board["topics"][0]["source_summary"]["primary"]
         .get("excerpt")

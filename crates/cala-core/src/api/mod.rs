@@ -1,7 +1,9 @@
 mod agent_defaults;
 mod agent_install;
+mod application;
 pub(crate) mod bot;
 mod card_extensions;
+mod compression;
 pub(crate) mod device_info;
 mod federation;
 mod git_tools;
@@ -55,6 +57,14 @@ use crate::commands::{command, launch};
 use events::*;
 use tasks::*;
 use workspace::*;
+// Keep blocking analytical reads off the async request workers.
+async fn report<T: Send + 'static>(
+    app: Arc<App>,
+    query: impl FnOnce(&crate::sqlite::Db) -> Result<T> + Send + 'static,
+) -> Result<T> {
+    tokio::task::spawn_blocking(move || query(&app.db)).await?
+}
+
 pub(crate) type ApiResult = std::result::Result<Json<Value>, ApiError>;
 #[derive(Clone, Debug)]
 pub(crate) struct ApiError(pub(crate) StatusCode, pub(crate) String);
@@ -77,35 +87,25 @@ fn required(s: &str) -> Result<()> {
 }
 
 pub fn router(app: Arc<App>) -> Router {
-    let app_html = std::env::var_os("CALA_APP_HTML")
-        .filter(|path| !path.is_empty())
-        .map(PathBuf::from);
-    let application = get(move || {
-        let path = app_html.clone();
-        async move {
-            let headers = [
-                ("content-type", "text/html; charset=utf-8"),
-                ("cache-control", "no-store"),
-                ("referrer-policy", "no-referrer"),
-                ("x-frame-options", "DENY"),
-            ];
-            match path {
-                None => (
-                    headers,
-                    include_str!("../../../../docs/design/workspace/preview.html"),
-                )
-                    .into_response(),
-                Some(path) => match tokio::fs::read(path).await {
-                    Ok(html) => (headers, html).into_response(),
-                    Err(error) => {
-                        eprintln!("Cala application: {error}");
-                        StatusCode::SERVICE_UNAVAILABLE.into_response()
-                    }
-                },
-            }
-        }
-    });
+    let large_reads = Router::new()
+        .route("/v1/snapshot", get(snapshot))
+        .route("/v1/spaces/{id}/snapshot", get(space_snapshot))
+        .route(
+            "/v1/workspace/spaces/{id}/snapshot",
+            get(federation::snapshot),
+        )
+        .route(
+            "/v1/spaces/{id}/token-activity",
+            get(workspace::token_activity),
+        )
+        .route(
+            "/v1/workspace/spaces/{id}/token-activity",
+            get(federation::activity),
+        )
+        .route("/v1/events", get(events))
+        .layer(middleware::from_fn(compression::large_json));
     Router::new()
+        .merge(large_reads)
         .route("/v1/extensions", get(extension_list))
         .route("/v1/extensions/{service}/install",post(extension_install))
         .route("/v1/extensions/{service}/update",post(extension_update))
@@ -158,16 +158,8 @@ pub fn router(app: Arc<App>) -> Router {
             axum::routing::delete(slack_bindings::remove),
         )
         .route(
-            "/v1/workspace/spaces/{id}/snapshot",
-            get(federation::snapshot),
-        )
-        .route(
             "/v1/workspace/spaces/{id}/monitor",
             get(federation::monitor),
-        )
-        .route(
-            "/v1/workspace/spaces/{id}/token-activity",
-            get(federation::activity),
         )
         .route(
             "/v1/workspace/topics/{id}/sources",
@@ -184,13 +176,8 @@ pub fn router(app: Arc<App>) -> Router {
         .route("/v1/workspace/connections", get(federation::catalog))
         .route("/v1/spaces", get(spaces).post(create_space))
         .route("/v1/spaces/{id}", axum::routing::patch(update_space))
-        .route("/v1/spaces/{id}/snapshot", get(space_snapshot))
+        .route("/v1/spaces/{id}/archive",get(workspace::archive))
         .route("/v1/spaces/{id}/monitor", get(workspace::monitor))
-        .route(
-            "/v1/spaces/{id}/token-activity",
-            get(workspace::token_activity),
-        )
-        .route("/v1/snapshot", get(snapshot))
         .route("/v1/device/info", get(device_info::get))
         .route(
             "/v1/connectors/feishu/bindings",
@@ -328,7 +315,7 @@ pub fn router(app: Arc<App>) -> Router {
         .route("/v1/projects", post(project))
         .route(
             "/v1/topics/{id}/archive",
-            post(workspace::archive_topic).delete(workspace::restore_topic),
+            post(workspace::set_archived).delete(workspace::set_archived),
         )
         .route("/v1/topics", post(topic))
         .route("/v1/topics/{id}", axum::routing::patch(rename))
@@ -349,7 +336,6 @@ pub fn router(app: Arc<App>) -> Router {
         .route("/v1/tasks/{id}/resume", post(tasks::resume))
         .route("/v1/tasks/{id}/requests", get(requests))
         .route("/v1/tasks/{id}/requests/{request}/respond", post(respond))
-        .route("/v1/events", get(events))
         .route("/v1/operations/{id}", get(receipts::get_receipt))
         .route_layer(middleware::from_fn_with_state(
             app.clone(),
@@ -383,7 +369,7 @@ pub fn router(app: Arc<App>) -> Router {
         .merge(pairing::routes(app.clone()))
         .merge(pair_code::routes(app.clone()))
         .route("/v1/terminal/{ticket}", get(terminal::connect))
-        .route("/app", application)
+        .route("/app", application::route())
         .layer(DefaultBodyLimit::max(128 * 1024))
         .with_state(app)
 }

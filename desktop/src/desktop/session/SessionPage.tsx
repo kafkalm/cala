@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef } from 'react';
+import { useCallback, useLayoutEffect, useRef } from 'react';
 import { X, GitBranch, Maximize2, Minimize2, PanelRight, PanelRightClose } from 'lucide-react';
 import { capturePosition, restorePosition, type ReadingPosition } from '../../ui/readingPosition';
 import { useSession, SessionFrame, type SessionProps } from '../../shared/session/SessionFrame';
@@ -32,9 +32,9 @@ export function SessionPage({ paired, onTools, closeBot, ...props }: Props) {
       />
     ),
     focusRequest: (target) => target.querySelector<HTMLInputElement>('input:not(:disabled)'),
-    beforeLayout(node, stick) {
+    beforeLayout: useCallback((node: HTMLElement, stick: boolean) => {
       resizeReading.current = capturePosition(node, stick);
-    },
+    }, []),
   });
   const {
     expanded,

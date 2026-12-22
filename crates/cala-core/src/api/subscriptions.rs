@@ -442,12 +442,12 @@ async fn start_login(
     spec: &'static crate::subscriptions::Source,
     id: String,
 ) -> ApiResult {
-    let env = (spec.env)(&app, &id);
+    let env = (spec.env)(app, &id);
     if let Some((_, path)) = env.iter().find(|(key, _)| key == spec.profile_key) {
         std::fs::create_dir_all(path).map_err(anyhow::Error::from)?;
     }
     let crate::subscriptions::Login::Child { command, .. } = spec.login else {
-        let interactive = spec.native.open_account_setup(&app, &env).await?;
+        let interactive = spec.native.open_account_setup(app, &env).await?;
         app.agent_probes
             .remove(spec.native, Probe::Account(id.clone()));
         app.model_catalogs.invalidate_agent(spec.native);
@@ -462,7 +462,7 @@ async fn start_login(
     {
         return Ok(Json(json!({"started":true})));
     }
-    let mut cmd = command(&app, &id, true);
+    let mut cmd = command(app, &id, true);
     cmd.envs(env);
     let child = cmd
         .stdin(std::process::Stdio::null())

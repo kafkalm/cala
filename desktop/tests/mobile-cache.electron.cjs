@@ -8,6 +8,33 @@ const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'cala-cache-regression-'))
 app.setPath('userData', folder)
 async function exercise() {
   const scope = 'test'
+  const name = 'cala.mobile.' + scope
+  const read = (request) => new Promise((resolve,reject) => {
+    request.onsuccess = () => resolve(request.result)
+    request.onerror = () => reject(request.error)
+  })
+  const small = (id, task) => ({ task_id: task, id, kind: 'started', payload: { prompt: 'keep' } })
+  // Upgrade a V2 store containing many tiny sessions, all with the same timestamp.
+  const oldDB = indexedDB.open(name, 2)
+  oldDB.onupgradeneeded = () => {
+    const db = oldDB.result
+    const entries = db.createObjectStore('entries', {keyPath:['task','id']})
+    entries.createIndex('task','task')
+    const inventory = db.createObjectStore('inventory', {keyPath:['task','id']})
+    const workspace = db.createObjectStore('workspace')
+    let size = 0
+    for (let i = 0; i < 10000; i++) {
+      const task = 't' + i, id = 1, event = small(id, task)
+      const bytes = new Blob([JSON.stringify(event)]).size
+      entries.put({ task, id, event })
+      inventory.put({ task, id, bytes, at: 1, detail: false })
+      size += bytes
+    }
+    workspace.put(size, 'size')
+    workspace.put({ t1: Date.now() }, 'visits')
+  }
+  const legacy = await read(oldDB)
+  legacy.close()
   const board = cache.projectSnapshot({
     projects: [{ id: 'project', radar_pending: 4, card_extensions: ['device'], card_extension_zones: { device: 'below_title' } }],
     topics: [], tasks: [],
@@ -15,8 +42,23 @@ async function exercise() {
   if (board.projects[0].radar_pending !== 4) throw Error('lost Radar review count')
   if (board.projects[0].card_extension_zones?.device !== 'below_title') throw Error('lost card placement')
   await cache.saveWorkspace('board', { title: 'preserved' }, scope)
-  const small = (id, task) => ({ task_id: task, id, kind: 'started', payload: { prompt: 'keep' } })
-  for (let i = 0; i < 100; i++) await cache.savePage('t' + i, [small(1, 't' + i)], scope)
+  const db = await read(indexedDB.open(name))
+  const all = async task => (await read(db.transaction('entries').objectStore('entries')
+    .getAll(IDBKeyRange.bound([task,0],[task,Number.MAX_SAFE_INTEGER])))).map(row=>row.event)
+  const inventory = () => db.transaction('inventory').objectStore('inventory')
+  if (await read(inventory().index('oldest').count()) !== 10000) throw Error('lost history on upgrade')
+  if (await cache.readWorkspace('visits')) throw Error('legacy visits not retired')
+  await cache.saveWorkspace('requests.t0', [{id:'expired'}], scope)
+  localStorage.setItem(cache.scopedKey('reading.t0'), 'old')
+  localStorage.setItem(cache.scopedKey('cala.session.draft.t0'), 'keep')
+  for (let i = 0; i < 205; i++) await cache.sessionHistory('t'+i, null, ()=>{}, ()=>true).hydrate()
+  const visits = await cache.readWorkspace('visits')
+  if (visits.length !== 200 || visits.includes('t0') || !visits.includes('t204')) throw Error('recent visits must be bounded')
+  if (await cache.readWorkspace('requests.t0') || localStorage.getItem(cache.scopedKey('reading.t0')))
+    throw Error('stale request and scroll caches')
+  if (localStorage.getItem(cache.scopedKey('cala.session.draft.t0')) !== 'keep') throw Error('lost draft')
+  await cache.sessionHistory('new', null, ()=>{}, ()=>true).hydrate()
+  if ((await cache.readWorkspace('visits'))[0]!=='new') throw Error('first visit not retained')
   const output = 'log '.repeat(256 * 1024)
   for (let i = 0; i < 260; i++)
     await cache.savePage(
@@ -35,10 +77,10 @@ async function exercise() {
       scope,
     )
   const size = await cache.readWorkspace('size'),
-    rows = await cache.storedHistory('big')
+    rows = await all('big')
   if (size > 256 * 1024 ** 2 || !rows.some((r) => r.payload.params.item.aggregatedOutput.length < 1000))
     throw Error('budget')
-  for (let i = 0; i < 100; i++) if (!(await cache.storedHistory('t' + i)).length) throw Error('text evicted')
+  for (let i = 0; i < 100; i++) if (!(await all('t' + i)).length) throw Error('text evicted')
   if ((await cache.readWorkspace('board')).title !== 'preserved') throw Error('board evicted')
   const events = Array.from({ length: 815 }, (_, i) => small(i + 1, 'timeline'))
   let limit = 215,
@@ -52,7 +94,7 @@ async function exercise() {
         : list.filter((e) => e.id > q.after).slice(0, 100)
     return { events: batch, task_id: 'timeline', next_cursor: batch.at(-1)?.id || q.after || 0 }
   }
-  let history = cache.offlineHistory(
+  let history = cache.sessionHistory(
     'timeline',
     api,
     (rows) => (seen = rows),
@@ -62,7 +104,7 @@ async function exercise() {
   await history.earlier()
   await history.earlier()
   if (seen.length !== 215) throw Error('backfill')
-  history = cache.offlineHistory(
+  history = cache.sessionHistory(
     'timeline',
     api,
     (rows) => (seen = rows),
@@ -76,7 +118,7 @@ async function exercise() {
   if (seen.length !== 815 || seen.some((r, i) => r.id !== i + 1)) throw Error('gap after relaunch')
   const afterReconnect = seen.length
   let newer = false
-  const middle = cache.offlineHistory('timeline', api, rows => {seen = rows}, () => true,
+  const middle = cache.sessionHistory('timeline', api, rows => {seen = rows}, () => true,
     () => {}, 300, value => {newer = value})
   await middle.hydrate()
   if (seen.length !== 200 || !newer || seen[0].id !== 201) throw Error('unbounded anchor restore')
@@ -84,6 +126,41 @@ async function exercise() {
   if (seen.length !== 200) throw Error('background refresh jumped over anchor window')
   while (newer) await middle.later()
   if (seen.at(-1).id !== 815 || seen.some((row, i) => row.id !== 201 + i)) throw Error('forward window gap')
+
+  // A current Core bounds reconnect work to the tail. The next scroll
+  // must load the adjacent page, even when a disconnected old page exists.
+  const reopens = []
+  const resumed = async (_, q) => {
+    reopens.push(q)
+    const page = await api(_, q.resume ? {tail:true} : q)
+    return {...page, task_id:'resumed', rebased:!!q.resume,
+      events:page.events.map(row=>({...row,task_id:'resumed'}))}
+  }
+  const seedResume = async () => cache.savePage('resumed',
+    events.slice(115,215).map(row=>({...row, task_id:'resumed'})), scope,
+    {cursor:215, legacy:false, before:116, older:true})
+  await seedResume()
+  const open = cache.sessionHistory('resumed', resumed, rows=>{seen=rows}, ()=>true)
+  await open.hydrate()
+  await open.refresh()
+  if (reopens.length!==1 || !reopens[0].resume || seen.length!==100 || seen[0].id!==716)
+    throw Error('offline reconnect replayed the backlog')
+  await open.earlier()
+  if (seen.length!==200 || seen[0].id!==616) throw Error('reconnect older page is not contiguous')
+  await open.refresh()
+  if (reopens.at(-1).resume) throw Error('live poll may never skip history')
+
+  let following = true
+  const scrolling = cache.sessionHistory('scrolling', async (_, q) => {
+    const page = await resumed(_,q)
+    if (q.resume) following = false
+    return {...page,task_id:'scrolling',events:page.events.map(row=>({...row,task_id:'scrolling'}))}
+  }, rows=>{seen=rows}, ()=>true, ()=>{}, undefined, ()=>{}, 'scrolling', ()=>following)
+  await cache.savePage('scrolling',events.slice(115,215).map(row=>({...row,task_id:'scrolling'})),
+    scope,{cursor:215,legacy:false,before:116,older:true})
+  await scrolling.hydrate()
+  await scrolling.refresh()
+  if (seen.length!==700 || seen.some((row,i)=>row.id!==i+116)) throw Error('scroll interrupted by rebase')
 
   const partialRows = events.map(row => ({...row, task_id:'partial'}))
   await cache.savePage('partial', partialRows.slice(-115), scope,
@@ -94,7 +171,7 @@ async function exercise() {
     const batch = partialRows.filter(row => row.id < query.before).slice(-100)
     return {events:batch, task_id:'partial', next_cursor:batch.at(-1)?.id || 0}
   }
-  const partial = cache.offlineHistory('partial', partialApi, rows => {seen = rows}, () => true,
+  const partial = cache.sessionHistory('partial', partialApi, rows => {seen = rows}, () => true,
     value => {older = value})
   await partial.hydrate()
   await partial.earlier()
@@ -108,7 +185,7 @@ async function exercise() {
     const page = await api(op, query)
     return {...page, task_id:uncached, events:page.events.map(row => ({...row,task_id:uncached}))}
   }
-  const restore = cache.offlineHistory(uncached, remoteOnly, rows => {seen = rows}, () => true,
+  const restore = cache.sessionHistory(uncached, remoteOnly, rows => {seen = rows}, () => true,
     () => {}, 300, value => {newer = value})
   await restore.hydrate()
   await restore.refresh()
@@ -119,7 +196,7 @@ async function exercise() {
     const page = legacyRows.filter((row) => row.id > (query.after || 0)).slice(0, 500)
     return { events: page, next_cursor: page.at(-1)?.id || query.after || 0 }
   }
-  const old = cache.offlineHistory(
+  const old = cache.sessionHistory(
     'old-task',
     legacyApi,
     (rows) => {
@@ -130,8 +207,11 @@ async function exercise() {
   await old.refresh()
   if (seen.length !== 600 || seen.some((row) => row.task_id !== 'old-task')) throw Error('legacy Core filter')
   window.calaMobile.scope = 'other'
-  if ((await cache.storedHistory('timeline')).length) throw Error('scope')
-  return { bytes: size, rows: rows.length, shortSessions: 100, afterReconnect, legacyTaskEvents: seen.length }
+  db.close()
+  let other
+  await cache.sessionHistory('timeline', null, rows=>{other = rows}, ()=>true).hydrate()
+  if (other) throw Error('scope')
+  return { bytes: size, rows: rows.length, shortSessions: 10000, afterReconnect, legacyTaskEvents: seen.length }
 }
 app
   .whenReady()

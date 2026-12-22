@@ -172,6 +172,10 @@ def main():
         host = directory["targets"][0]["host_id"]
         remote = "/v1/workspace/v2/hosts/" + host
         guest.request(remote + "/snapshot", expected=403)
+        guest.request(remote + "/spaces/personal/archive", expected=403)
+        guest.request(remote + "/topics/test/archive", {}, key(), expected=403)
+        guest.request(remote + "/topics/test/archive", {}, key(), method="DELETE", expected=403)
+        guest.request(remote + "/spaces/personal/token-activity?boundaries_ms=0,4102444800000", expected=403)
         guest.request(remote + "/providers/usage", expected=403)
         assert p.request(remote + "/providers/usage?settings=false")["host_id"] == host
         p.request(remote + "/providers/usage", {}, key=key(), expected=403)
@@ -208,6 +212,11 @@ def main():
         p.request(remote + info + "/stop", dict(pid=roots[0]["pid"], target="invalid", tree=False), key(), expected=409)
         assert not a.request("/v1/snapshot")["tasks"]
         assert len(b.request("/v1/snapshot")["tasks"]) == 1
+        stats = "/v1/workspace/spaces/personal"
+        window = "/monitor?from_ms=0&to_ms=4102444800000"
+        activity = "/token-activity?boundaries_ms=0,4102444800000"
+        for route, identity in [(window, "host_id"), (activity, "id")]:
+            assert {d[identity] for d in p.request(stats + route)["devices"]} == {directory["host_id"], host}
         print("direct task + receipt + permissions ok", flush=True)
         intro = p.request(remote + "/mesh/introduce", {}, key())["qr_payload"]
         direct = device(b, intro)
@@ -340,6 +349,19 @@ def main():
         third = b.request(dest + "/topics/start", dict(prompt, title="Linux only"), key())
         assert len(nodes[0].request("/v1/snapshot")["tasks"]) == 1
         assert not a.request("/v1/snapshot")["tasks"]
+        executor = linux["host_id"]
+        remote_topic = third["topic"]["id"]
+        for route, identity in [(window, "host_id"), (activity, "id")]:
+            devices = b.request(stats + route + "&host_id=" + executor + "&project_id=inspiration")["devices"]
+            assert len(devices) == 1 and devices[0][identity] == executor, devices
+            assert not devices[0].get("error"), devices
+        b.request(dest + "/topics/" + remote_topic + "/archive", {}, key())
+        board = b.request(stats + "/snapshot")
+        assert all(row.get("hostId") != executor for row in board["topics"])
+        assert [r["id"] for r in b.request(dest + "/spaces/personal/archive")["items"]] == [remote_topic]
+        b.request(dest + "/topics/" + remote_topic + "/archive", {}, key(), method="DELETE")
+        assert any(row.get("hostId") == executor for row in b.request(stats + "/snapshot")["topics"])
+        print("relayed monitor, activity, archive and restore ok", flush=True)
         b.request(dest + "/devices", expected=403)
         b.request(dest + "/workspace/v2", expected=403)
         for node in nodes:

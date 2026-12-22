@@ -4,9 +4,6 @@ export type ReadingPosition = { id?: string; event?: number; offset: number; top
 export function savedPosition(key: string): ReadingPosition | undefined {
   if (offlineScope()) return JSON.parse(localStorage.getItem(scopedKey(key)) || 'null') || undefined;
 }
-function items(node: HTMLElement) {
-  return Array.from(node.querySelectorAll<HTMLElement>('[data-reading-id]'));
-}
 function box(item: HTMLElement) {
   return (item.getClientRects().length ? item : item.firstElementChild || item).getBoundingClientRect();
 }
@@ -16,8 +13,19 @@ function listInset(node: HTMLElement, scrollTop: number) {
   return scrollTop > 0 && node.hasAttribute('data-reading-inset') ? node.offsetTop : 0;
 }
 export function capturePosition(node: HTMLElement, bottom: boolean): ReadingPosition {
+  if (bottom) return { top: node.scrollTop, offset: 0, bottom };
   const top = node.getBoundingClientRect().top;
-  const item = items(node).find((item) => box(item).bottom > top);
+  const rows = node.querySelectorAll<HTMLElement>('[data-reading-id]');
+  // Lists and transcript anchors follow reading order. Lower bound also
+  // selects the leftmost item when multiple grid cells share one row.
+  let lo = 0,
+    hi = rows.length;
+  while (lo < hi) {
+    const mid = (lo + hi) >>> 1;
+    if (box(rows[mid]).bottom > top) hi = mid;
+    else lo = mid + 1;
+  }
+  const item = rows[lo];
   return {
     id: item?.dataset.readingId,
     event: Number(item?.dataset.readingEvent) || undefined,
@@ -29,13 +37,23 @@ export function capturePosition(node: HTMLElement, bottom: boolean): ReadingPosi
 export function rememberPosition(node: HTMLElement, key: string, bottom = false) {
   if (!node.clientHeight) return;
   const position = capturePosition(node, bottom);
-  if (offlineScope()) localStorage.setItem(scopedKey(key), JSON.stringify(position));
+  if (offlineScope()) {
+    try {
+      localStorage.setItem(scopedKey(key), JSON.stringify(position));
+    } catch {
+      // An in-memory reading position still works at the storage quota.
+    }
+  }
   return position;
 }
 export function restorePosition(node: HTMLElement, position: ReadingPosition) {
-  const item = items(node).find((item) => item.dataset.readingId === position.id);
-  if (position.bottom) node.scrollTop = node.scrollHeight;
-  else if (item)
+  if (position.bottom) {
+    node.scrollTop = node.scrollHeight;
+    return;
+  }
+  const item =
+    position.id && node.querySelector<HTMLElement>('[data-reading-id="' + CSS.escape(position.id) + '"]');
+  if (item)
     node.scrollTop +=
       box(item).top - node.getBoundingClientRect().top + listInset(node, position.top) - position.offset;
   else node.scrollTop = position.top;

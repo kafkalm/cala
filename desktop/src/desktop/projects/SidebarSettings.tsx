@@ -77,7 +77,6 @@ function TokenBrief({space,scope,name}:{space:string;scope:string;name:string}){
         {day.total_tokens===null?'—':<i style={{height:day.total_tokens?Math.max(2,day.total_tokens/peak*46):0}}/>}
         <span>{weekday.format(day.from_ms)}</span>
       </div>)}</div>
-      {days?.some(day=>!day.complete)&&<small>{uiText('partialUsage')}</small>}
     </>}
   </>;
 }

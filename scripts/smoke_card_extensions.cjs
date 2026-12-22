@@ -149,6 +149,12 @@ function writeExtension(id, manifest, script) {
     );
     assert.ok(!defaults.some(({ id }) => id === 'progress'));
     assert.equal((await target()).card_extensions.total, 21);
+    const details = '/v1/topics/' + card.id + '/card-extensions';
+    const beforeList = await api(details);
+    assert.equal(beforeList.items.length, 21);
+    const projectList = await api('/v1/snapshot?projects_only=true');
+    assert.deepEqual(Object.keys(projectList), ['projects']);
+    assert.deepEqual(await api(details), beforeList, 'reading the project list cleared extension details');
     assert.ok(!(await snapshot()).projects.find((p) => p.id === project.id).card_extensions.includes('progress'));
     app = await _electron.launch({
       executablePath: require('../desktop/node_modules/electron'),
@@ -219,6 +225,8 @@ function writeExtension(id, manifest, script) {
       await dialog.waitFor({ state: 'hidden' });
     };
     await checkSourceMenu(win, multiCard);
+    assert.equal(await multiCard.locator('details').first().evaluate(el => el.open), true,
+      'refresh after a quick fold and unfold must preserve the last interaction');
     const checkInline = async (page, topic, suffix) => {
       const top = topic.locator('[data-zone=below_title] .extension-panel');
       const bottom = topic.locator('[data-zone=footer] .extension-panel');

@@ -196,7 +196,7 @@ pub(super) async fn usage(
                     provider["quota"] = crate::agents::quota::subscription_quota(app, id).await;
                 } else {
                     provider["usage"] = metering
-                        .get_or_try_init(|| async { app.db.provider_usage() })
+                        .get_or_try_init(|| report(app.clone(), crate::sqlite::Db::provider_usage))
                         .await?
                         .get(id)
                         .cloned()
@@ -678,7 +678,7 @@ mod tests {
             assert!(!item.to_string().contains("test-secret"));
             let id = item["id"].as_str().unwrap();
             let service = Service::load_at(&db.0.lock().unwrap(), dir.path(), id, agent).unwrap();
-            let catalog = service.models(dir.path()).await.unwrap();
+            let catalog = service.models(&db).await.unwrap();
             assert_eq!(catalog["models"].as_array().unwrap().len(), 2);
             assert_eq!(catalog["models"][0]["id"], model);
             let expected = if agent == AgentKind::Codex {

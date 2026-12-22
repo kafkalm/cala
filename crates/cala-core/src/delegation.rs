@@ -31,9 +31,16 @@ pub(crate) fn flow(c: &Connection, id: &str) -> Result<Value> {
     let dispatched = q
         .query_map([id], |r| r.get::<_, String>(0))?
         .collect::<rusqlite::Result<Vec<_>>>()?;
-    let result:Option<String>=c.query_row("SELECT json_extract(payload,'$.summary') FROM events WHERE task_id=? AND kind='completed' ORDER BY rowid DESC LIMIT 1",[id],|r|r.get(0)).optional()?.flatten();
+    let result: Option<String> = if root.status == "completed" {
+        c.query_row(
+            "SELECT json_extract(payload,'$.summary') FROM metric_events WHERE task_id=? AND kind='completed' ORDER BY id DESC LIMIT 1",
+            [id], |r| r.get(0),
+        ).optional()?.flatten()
+    } else {
+        None
+    };
     Ok(
-        json!({"id":id,"topic_id":root.topic_id,"phase":root.status,"commander_task_id":id,"dispatched_task_ids":dispatched,"result":if root.status=="completed"{result}else{None}}),
+        json!({"id":id,"topic_id":root.topic_id,"phase":root.status,"commander_task_id":id,"dispatched_task_ids":dispatched,"result":result}),
     )
 }
 

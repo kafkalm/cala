@@ -16,8 +16,9 @@ Host-only management routes return 403 for a valid paired device and 401 for mis
 | GET | `/v1/providers/usage` | [Subscription quotas and locally recorded API usage](#provider-usage) on this execution host. |
 | PATCH / DELETE | `/v1/providers/{id}` | Rename, rotate the API key or remove a saved provider. |
 | GET | `/v1/agents` | Adapter IDs, default permission mode and capabilities; not installed/authenticated status |
-| GET | `/v1/snapshot` | `projects`, `topics`, `tasks`, pending `requests` |
-| POST | `/v1/projects` | `{name, icon?, workdir?, space_id?, default_agent?, default_model?, default_provider_id?}` |
+| GET | `/v1/snapshot` | All local projects, topics, tasks and open requests. The legacy CLI view includes archived topics. Use `?active=true` for an active board. |
+| GET | `/v1/spaces/{id}/archive` | Archived titles on this executor, 50 per page. Filter by `project_id` or `q` and continue with the last row’s `before_ms` and `before_id` when `more` is true. |
+| POST | `/v1/projects` | `{name, icon?, workdir?, clone_url?, space_id?, default_agent?, default_model?, default_provider_id?}`. With `clone_url`, Core runs Git clone before registering the project. HTTP(S), SSH and `git@host:path` addresses use the host’s Git credentials. Omit `workdir` for a managed checkout or supply an absolute, unused destination under an existing directory. Without `clone_url`, an explicit `workdir` selects an existing folder. |
 | PATCH | `/v1/projects/{id}` | Update `default_agent`, `default_model`, `default_provider_id`. All appear in Project snapshots. |
 | POST | `/v1/topics` | `{project_id, title, prompt?, orchestrate?}`. Save a draft. |
 | POST / DELETE | `/v1/topics/{id}/archive` | Archive / restore. Returns `{id,status,archived_at}`. Repeating archive preserves its timestamp. |
@@ -25,7 +26,7 @@ Host-only management routes return 403 for a valid paired device and 401 for mis
 | POST | `/v1/topics/{id}/run` | `{}` or `{agent?, provider_id?, model?, permission_mode?}`. Starts the entry Task and returns it. |
 | GET | `/v1/agents/{agent}/models` | Discover selectable models on this execution host. |
 | POST | `/v1/tasks` | `{topic_id, title, prompt, collaborate?, agent?, provider_id?, model?, permission_mode?}`; collaborate=true uses the project commander with this worker for this session only. The agent defaults to the Project default; see Session configuration below for permission mode, provider_id and model |
-| GET | `/v1/tasks/{id}` | Task and Session; `session.active_turn_id` is null when idle/starting |
+| GET | `/v1/tasks/{id}` | Task and Session. `session.active_turn_id` is null when idle or starting. Use `?metrics=true` for just the current turn ID, context usage and output rate fields under `session`. |
 | POST | `/v1/tasks/{id}/run` | Start queued task; retry failed/interrupted task only if no native session ID exists |
 | POST | `/v1/tasks/{id}/reply` | `{prompt}`; start next turn when idle, steer current turn when active |
 | POST | `/v1/tasks/{id}/steer` | `{prompt, expected_turn_id}`; never silently starts a new turn |
@@ -36,7 +37,7 @@ Host-only management routes return 403 for a valid paired device and 401 for mis
 | GET / PUT | `/v1/tasks/{id}/session/config` | Read current and selected configuration or save a complete selection for the next turn. |
 | GET | `/v1/tasks/{id}/requests` | `{requests}`; pending approvals and user questions |
 | POST | `/v1/tasks/{id}/requests/{request-id}/respond` | `{response: ...}`; see below |
-| GET | `/v1/events?task_id=ID&tail=true` | Most recent 100 task events in ascending order. Use exclusive `before=ID` for older pages, or `after=ID` to follow new events. The response echoes `task_id`. A `reset` flag means the saved cursor is beyond the current task history. |
+| GET | `/v1/events?task_id=ID&tail=true` | Most recent 100 task events in ascending order. Use exclusive `before=ID` for older pages, or `after=ID` to follow new events. The response echoes `task_id`. A `reset` flag means the saved cursor is beyond the current task history. Use `requests=true` to read open requests in the same call. An unanchored reconnect with `after` and `resume=true` returns `rebased:true` and the latest 100 events if more than 100 were missed. Earlier events remain accessible with `before`. |
 | GET | `/v1/events?after=0` | `{events, next_cursor}`; ascending IDs, up to 500 per page |
 
 ## 选择执行设备
@@ -242,7 +243,7 @@ The composer reads two endpoints on the **execution host**.
 {"selected":{"agent":"codex","provider_id":"native-codex","model":"chosen-model-id","permission_mode":"approve_for_me"},"effective":{"agent":"codex","provider_id":"native-codex","model":"previous-model-id","permission_mode":"ask_for_approval"},"pending":true,"activation":"next_turn","can_update":true}
 ```
 
-Populate models from `GET /v1/agents/{agent}/models`. Pass `?provider_id={id}` from `GET /v1/providers?agent={agent}`. Use IDs returned by the catalog. Each execution host shares one in-memory catalog per Agent and provider. Concurrent first reads share discovery. Core refreshes previously requested catalogs every five minutes and serves the last usable result during refresh or a transient failure. Changing credentials or the executable invalidates affected entries. An unavailable catalog, or an agent that returns `unsupported`, offers no discovered choices. A caller that knows a native model ID may supply it explicitly.
+Populate models from `GET /v1/agents/{agent}/models`. Pass `?provider_id={id}` from `GET /v1/providers?agent={agent}`. Use IDs returned by the catalog. Each execution host shares one in-memory catalog per Agent and provider. Concurrent first reads share discovery. Core retains up to 32 catalogs by recency. It checks for updates every five minutes while in use. A full interval without a reader stops background refresh. During refresh or a transient failure it serves the last usable result. Changing credentials or the executable invalidates affected entries. An unavailable catalog, or an agent that returns `unsupported`, offers no discovered choices. A caller that knows a native model ID may supply it explicitly.
 
 Model entries also expose `reasoning_efforts` (an array of opaque level IDs), optional `default_reasoning_effort`, `is_default`, and `resolved_model` (an alias target). These come from the provider's model metadata; absent capabilities yield an empty list, never a guessed list. The picker hides reasoning controls when no levels are declared.
 
@@ -644,6 +645,8 @@ The model classifies each report as unrelated, an issue, a request, or evidence 
 
 ### Topic and Task cards in snapshots
 
+Project pickers and `cala project list` use `GET /v1/snapshot?projects_only=true` or `GET /v1/spaces/{id}/snapshot?projects_only=true`. These routes return just `{projects}` with the usual project fields, including extension settings. They skip topics, sessions, Git scans and extension execution. Older servers can return the whole snapshot, so clients extract only `projects`.
+
 `GET /v1/snapshot` and `GET /v1/spaces/{id}/snapshot` add the following fields to the board. Each host's board in `GET /v1/workspace/snapshot` uses the same shape. No per-card request is needed. Example projection (other existing fields omitted):
 
 ```json
@@ -654,14 +657,14 @@ The model classifies each report as unrelated, an issue, a request, or evidence 
     "id":"topic-1",
     "device":{"host_id":"mini-id","name":"Mac mini","device_type":"macos","state":"online"},
     "timing":{"started_at":1730000000000,"finished_at":null,"elapsed_ms":10000,"running_ms":7000,"waiting_ms":3000,"waiting_since":1730000007000},
-    "usage":{"input_tokens":80,"output_tokens":20,"cached_input_tokens":null,"total_tokens":100,"complete":false},
+    "usage":{"input_tokens":80,"output_tokens":20,"cached_input_tokens":null,"total_tokens":100},
     "attention":{"request_id":"q1","kind":"question","title":"Which target?","since":1730000007000}
   }],
   "tasks": [{
     "id":"task-1","topic_id":"topic-1","status":"needs_input",
     "session":{"effective_config":{"agent":"codex","model":"model-a","provider_id":"native-codex","permission_mode":"ask_for_approval"}},
     "timing":{"started_at":1730000000000,"finished_at":null,"elapsed_ms":10000,"running_ms":7000,"waiting_ms":3000,"waiting_since":1730000007000},
-    "usage":{"input_tokens":80,"output_tokens":20,"cached_input_tokens":null,"total_tokens":100,"complete":false},
+    "usage":{"input_tokens":80,"output_tokens":20,"cached_input_tokens":null,"total_tokens":100},
     "attention":{"request_id":"q1","kind":"question","title":"Which target?","since":1730000007000}
   }]
 }
@@ -671,7 +674,7 @@ The model classifies each report as unrelated, an issue, a request, or evidence 
 - **Agent.** Use `session.effective_config.agent/model` for the current or last opened native session. Core records the model reported by the CLI, or the explicitly configured model when the CLI omits it. A null effective config means no confirmed configuration is available. The Session agent/model can label the selection in that case. `next_config` describes the next turn.
 - **Reasoning effort.** Read `task.session.effective_config.reasoning_effort` (optional string or null); the same field appears in `GET /v1/tasks/{id}/session/config` under `effective`. Example: `{"agent":"codex","model":"example-model","reasoning_effort":"xhigh"}` (other configuration fields omitted). Show a dash for null or absent. The `effective` value is a runtime report; choose a level with the writable `selected.reasoning_effort` field. Preserve the provider’s own level ID; levels have no common numeric unit. Codex supplies `reasoningEffort` on thread open/resume and `threadSettings.effort` on updates. A reported model reroute clears the previous level. Claude supplies `effort` when present in the main session’s `system/init`; CLI versions that omit it yield null. On ACP, the first select option in the `thought_level` category supplies its current value, including on a full config update. Numeric thinking budgets and model defaults never supply a label.
 - **Timing.** Instant fields and `snapshot_at` are Unix epoch milliseconds. Durations are milliseconds. Before first start, timing fields are null. Task elapsed runs from first start to latest terminal transition (completed, failed, interrupted) or snapshot time. On resume it includes the intervening gap. Running and waiting measure wall time in the persisted execution state, including downtime until the next transition. Only outstanding blocking requests count as human wait. Topic elapsed spans first start to the last terminal transition when all tasks are terminal. Across overlapping intervals, any running Task makes that interval running; otherwise any blocked Task makes it waiting. Idle gaps contribute only to elapsed. `waiting_since` is the start of the current uninterrupted wait.
-- **Usage.** Null means unreported, zero means reported zero. Each field sums known values only. `complete:true` requires a terminal card and reported input, output and total for each observed turn; cache reads are optional. Codex uses the cumulative watermark per native thread, so replayed events and resumed turns do not add the same tokens twice. A detected counter reset leaves the result partial. Claude uses the main-loop result per turn, including cache reads and writes in input. ACP uses explicit usage in the prompt result when available. Context-window occupancy, costs and unreported subagent usage are excluded. Topic usage adds its Tasks' known totals. Model/account changes retain earlier reports.
+- **Usage.** Null means unreported, zero means reported zero. Each field sums known values only. Codex uses the cumulative watermark per native thread, so replayed events and resumed turns do not add the same tokens twice. Claude uses the main-loop result per turn, including cache reads and writes in input. ACP uses explicit usage in the prompt result when available. Context-window occupancy, costs and unreported subagent usage are excluded. Topic usage adds its Tasks' known totals. Model/account changes retain earlier reports.
 - **Attention.** The earliest outstanding blocking request supplies its ID, normalized interaction kind, first question or approval summary, and creation time. The same request can appear on both the Task and Topic. Resolving it clears or advances the summary. With no such request the value is null, including failed Tasks. For remote Tasks check the host state independently.
 
 ### Model providers
@@ -742,7 +745,7 @@ For a Settings usage view or the `cala provider usage` command, request `GET /v1
 
 - Subscription rows add `quota`. Each reported window has a label, a utilization percentage when provided, and an optional reset time (Unix milliseconds). Keep windows separate. A missing percentage is unknown.
   `quota.status` is `available` for a live read, `unavailable` when there is no usable measurement, and `unsupported` when the adapter has no quota reader. `observed_at_ms` dates the reading. Windows carry `id`, `label`, `used_percent`, `remaining_percent`, `window_minutes`, `resets_at_ms` and the optional provider-reported `status`.
-- API rows add `usage`. Token counts and USD amounts cover Cala activity recorded on that executor. No API balance lookup is made. A known zero, a partially observed total and an unknown value have distinct representations.
+- API rows add `usage`. Token counts and USD amounts cover Cala activity recorded on that executor. No API balance lookup is made. Each field sums reported values. An idle account returns zero. An active account without a reading returns null for that field.
 
 | Subscription | Coverage |
 |---|---|
@@ -756,11 +759,17 @@ Example fields from two rows:
 ```json
 [
   {"kind":"subscription","quota":{"status":"available","observed_at_ms":1796000000000,"windows":[{"id":"codex/primary","label":"Codex · primary","used_percent":23,"remaining_percent":77,"window_minutes":300,"resets_at_ms":1796003600000,"status":null}]}},
-  {"kind":"api","usage":{"input_tokens":10000,"cached_input_tokens":2000,"output_tokens":3000,"total_tokens":13000,"complete":true,"cost_usd":0.024,"cost_complete":true,"cost_source":"estimated"}}
+  {"kind":"api","usage":{"input_tokens":10000,"cached_input_tokens":2000,"output_tokens":3000,"total_tokens":13000,"cost_usd":0.024,"cost_source":"estimated"}}
 ]
 ```
 
-`cost_source` is `reported`, `estimated`, `mixed` or null. `complete` describes token coverage and `cost_complete` describes cost coverage independently. A known subtotal may be returned with incomplete coverage. Catalog estimates use the last discovered model prices on this host. Refreshing prices can revise historical estimates. Prices and native Agent estimates can differ from the actual invoice. Counts exclude activity outside Cala Tasks. Each turn uses its execution-time provider and model. Replayed reports are deduplicated. An OpenRouter charge exposed by the Agent is attributed once per message ID. Catalog estimates use the last discovered model-specific USD input, output and available cache-read rates, excluding separately billed tools and service fees. Refreshing the catalog can reprice historical token estimates. Custom catalogs can supply the same per-token pricing fields. Without a receipt, applicable price or native estimate, the cost is null. Claude streaming results report per-turn main-loop tokens and cumulative estimated USD across resumed turns. An unexplained counter drop leaves the affected scope partial. [OpenRouter model pricing](https://openrouter.ai/docs/guides/overview/models) · [Claude streaming cost semantics](https://code.claude.com/docs/en/agent-sdk/cost-tracking#track-costs-in-streaming-input-mode)
+`cost_source` is `reported`, `estimated`, `mixed` or null. Each turn uses its execution-time provider and model. Duplicate [OpenRouter charges](https://openrouter.ai/docs/guides/overview/models) count once per message ID. If there is no reported charge, Core checks the connection’s model catalog, the [Claude cumulative estimate](https://code.claude.com/docs/en/agent-sdk/cost-tracking#track-costs-in-streaming-input-mode) delta, then the public API price for a matching native or direct connection. Unpriced turns contribute no amount. An active period with no priced turns returns null.
+
+Each executor checks the public [OpenAI](https://developers.openai.com/api/docs/pricing.md), [Anthropic](https://platform.claude.com/docs/en/about-claude/pricing.md) and [Gemini](https://aistudio.google.com/docs/pricing.md) price documents every 24 hours. Core sends no account or usage data with these requests. A failed check retains local prices and retries in an hour. Configured API connections refresh their own prices during model discovery.
+
+At settlement Core selects the price effective at **turn start** once and saves the resulting USD amount in the daily total. Reports sum those saved amounts. New prices never revalue settled usage. The first upgrade imports the old Codex rates and each connection’s last cached price. No earlier price changes can be reconstructed from that cache. Newly observed rates apply from retrieval onward. A future effective date parsed from a Gemini price row applies at midnight UTC on that date. Reopening the database, refreshing the catalog and deleting a connection preserve previous versions.
+
+Estimates are in USD and can differ from invoices. Text input, cached reads and output use the applicable model rates. Claude cache creation uses the reported 5-minute and 1-hour split, defaulting to 5 minutes when only a total is available. Core uses the reported service tier when supported and otherwise assumes standard pricing. For context thresholds it uses individual Codex requests when their counters match the turn total, otherwise the turn counters. Subscription fees, separate storage time, paid tools, multimedia rates and discounts are outside the estimate.
 
 For an open Task, `GET /v1/tasks/{id}` returns `session.context_usage`, for example `{"used_tokens":32000,"limit_tokens":200000,"remaining_percent":89}`. Null means the current native conversation has no usable sample. Render the integer `remaining_percent` supplied by Core (0–100), or null when capacity is unknown. The example uses Codex. Claude and ACP report 84% for the same counts. See [Agent context measurements](agents.md#native-session-context) for the per-Agent semantics.
 
@@ -774,7 +783,7 @@ Read `GET /v1/tasks/{id}/session/compact` when opening the context usage control
 {"supported":true,"can_compact":true,"reason":null,"operation":{"id":"be0c95ff-f094-4ac8-9774-b735a4548922","status":"succeeded","error":null}}
 ```
 
-An idle, resident native session can compact. Before the first request, `operation` is null. When unavailable, `reason` is one of `unsupported`, `compacting`, `waiting_for_user`, `running`, `no_session`, `session_offline` or `switch_pending`. Active work and unanswered requests keep their state.
+An idle native session can compact. Core can also restore a released session that negotiated resume during this run. After Core restarts, start a normal turn before requesting manual compaction. Before the first request, `operation` is null. When unavailable, `reason` is one of `unsupported`, `compacting`, `waiting_for_user`, `running`, `no_session`, `session_offline` or `switch_pending`. Active work and unanswered requests keep their state.
 
 Send `POST /v1/tasks/{id}/session/compact` with an empty body and a UUID in the `Idempotency-Key` header. The accepted response is the operation:
 
@@ -790,46 +799,57 @@ Paired devices use the same GET/POST under `/v1/hosts/{host_id}/tasks/{id}/sessi
 
 ### Workspace Monitor telemetry
 
-`GET /v1/spaces/{id}/monitor?from_ms=START&to_ms=END[&project_id=PROJECT]` returns one execution host’s contribution. Use the existing paired route `/v1/hosts/{host_id}/spaces/{id}/monitor` with the same query for another host.
+`GET /v1/spaces/{id}/monitor?from_ms=START&to_ms=END[&project_id=PROJECT][&calendar_zone=IANA_ZONE]` returns one execution host’s contribution. Use the existing paired route `/v1/hosts/{host_id}/spaces/{id}/monitor` with the same query for another host.
 
 ```json
-{"host_id":"mini","from_ms":1796054400000,"to_ms":1796140800000,"total_tokens":8200,"complete":true,"output_tokens_per_second":40.0,"model_api_usage":{"output_tokens":200,"duration_ms":5000},"rate_measured_turns":1,"turns":3}
+{"host_id":"mini","from_ms":1796054400000,"to_ms":1796140800000,"total_tokens":8200,"output_tokens_per_second":40.0,"model_api_usage":{"output_tokens":200,"duration_ms":5000},"rate_measured_turns":1,"turns":3}
 ```
 
-- **Today** uses the viewer’s time zone. Send the Unix milliseconds for local midnight and the following local midnight to every host, including on daylight-saving transitions. The range includes the start and excludes the end. A turn belongs to the day it started. Late or next-day usage for that turn updates the original day.
-- **Total tokens** counts reported usage across turns in the requested Space and optional Project. Codex cumulative thread counters contribute differences. Claude and ACP contribute distinct native turn totals. An empty window is `0,true`. Turns without attributable reports yield `null,false`. Known totals alongside missing or unfinished turns yield a number and `false`. A measured zero remains zero.
+- **Dates** use the execution host’s IANA time zone at first initialization or upgrade. That zone stays fixed in `pairing_host.usage_zone`. The client sends local midnight boundaries and `calendar_zone` so each host can match its stored civil dates. Core echoes the client’s boundaries. Without a zone, the half-open interval selects stored day starts. Intraday filtering and retroactive time-zone changes are unavailable at daily granularity.
+- **Total tokens** sums reported usage for settled turns in the selected Space and optional Project. Codex cumulative thread counters contribute differences. Claude and ACP contribute distinct native totals. A day without turns returns zero. A day with turns but no usable counts returns null. Live usage remains visible on the session card until settlement.
 - **Output rate**: `session.output_rate` on Task detail and `output_rate` on Monitor contain `{basis,output_tokens,duration_ms}`. The scalar `output_tokens_per_second` is their quotient in seconds. Null means the counters or matching interval are unavailable. Zero output over a measured interval is zero. Successful Task turns only, never a manual compact, failed/interrupted turn or context-size delta.
 - **Timing bases.** Claude uses native `model_api` (SDK API time). Codex and agy use `observed_active_turn`: Core measures prompt dispatch through completion, including first-token latency, subtracting the union of observed tool execution and blocking user-request intervals. Codex differences the turn's thread output watermark against its initial pre-call baseline; agy uses the ACP prompt result's reported output. OpenCode reads the current session's final tool-free assistant step in its local database: `native_response` uses first-token to stream-end when both stamps exist, otherwise `native_model_step` uses step creation to completion. Native OpenCode step counts include output and reasoning. If native history is unavailable, OpenCode uses ACP final-message output. A tool-free turn uses the observed turn interval; after tools it uses only the interval following the last observed tool batch (`observed_final_step`).
 - **Scope and aggregation.** Session resets on next turn. New adapter samples persist with the completion event; older Claude results remain readable. Monitor returns `output_rate_groups` keyed by basis, each containing summed tokens, duration and measured turn count. Its headline selects the group with the most measured turns and shows that group's weighted rate. Combine hosts only within each basis before selecting a headline. `rate_measured_turns` counts turns across groups; `turns` includes unmeasured turns. `model_api_usage` contains only native API-time samples.
-- **Multi-device** totals use the same bounds and one response per distinct host ID. Sum known counts. If a relevant host is offline, stale or partial, mark the combined result partial. If nothing is known, show a dash. A failed peer call contributes no zero. A host with no matching turns contributes zero. Display a dash for an unknown rate.
+- **Multi-device** totals use the same bounds and one response per distinct host ID. Sum the reported counts. Device availability is reported separately. An idle host contributes no measurement for another host’s active turns. Display a dash for an unknown count or rate.
 
 
 ### Token activity calendar
 
-`GET /v1/spaces/{id}/token-activity?boundaries_ms=MS0,MS1,...[&project_id=PROJECT]` returns one execution host's daily usage. The paired route is `/v1/hosts/{host_id}/spaces/{id}/token-activity` with the same query.
+`GET /v1/spaces/{id}/token-activity?boundaries_ms=MS0,MS1,...[&project_id=PROJECT][&calendar_zone=IANA_ZONE]` returns one execution host's daily usage. The paired route is `/v1/hosts/{host_id}/spaces/{id}/token-activity` with the same query.
 
-Send 2–367 strictly increasing Unix-millisecond boundaries (inclusive start, exclusive end). The viewer constructs each local midnight independently, including the midnight after the last day, so a leap year and 23/25-hour DST days work without a fixed-duration assumption. All hosts receive the same boundaries. Invalid boundaries return HTTP 400.
+Send 2–367 strictly increasing Unix-millisecond boundaries (inclusive start, exclusive end). The viewer constructs each local midnight independently, including the midnight after the last day, so a leap year and 23/25-hour DST days work without a fixed-duration assumption. With `calendar_zone`, each host maps the viewer’s dates to its own fixed time zone before it reads the daily totals. If omitted, the interval selects stored day starts by absolute timestamp. Invalid boundaries return HTTP 400.
 
 ```json
-{"host_id":"mini","days":[{"from_ms":1796054400000,"to_ms":1796140800000,"total_tokens":8200,"complete":true,"turns":3}]}
+{"host_id":"mini","days":[{"from_ms":1796054400000,"to_ms":1796140800000,"total_tokens":8200,"turns":3,"cache_input_tokens":7400,"cached_input_tokens":5600,"cost_usd":0.0179}]}
 ```
 
-Core reads the matching Tasks' event histories once and attributes each turn to its start bucket. Earlier reports establish cumulative baselines; duplicate reports and late completion use the existing Monitor semantics. Empty buckets are `0,true`; unknown usage is `null,false`; known subtotals can be incomplete. Output contains one bucket per supplied interval in order.
+For each day, `cache_input_tokens` includes only input with a corresponding cache-read count. Divide the sum of `cached_input_tokens` by the sum of `cache_input_tokens` across devices and days. A zero denominator has no hit rate. `cost_usd` follows [provider usage](#provider-usage), including receipt deduplication and cumulative Claude estimates. Empty days cost zero. Active days with no priced turns return null.
 
-Core owns executor selection, deduplication by `host_id`, parallel native reads, and domain aggregation through `api/federation.rs`. The desktop and mobile bridges each make one workspace request. A failed or unsupported host contributes no zero and makes coverage partial. The daily detail shows each executor's contribution. Projects retain their host-qualified identity: selecting one Project queries its owner; same-name Projects on separate hosts are not implicitly merged. Removing a paired host removes it from future aggregate reads; this page is not a cross-host archival ledger. Paired mobile clients read the same multi-device aggregate through their connected Core; the client does not enumerate peers itself.
+SQLite schema v15 backfills `token_usage_history` once. A turn’s terminal event, session checkpoint and daily increment commit in the same transaction. The day is determined by the turn’s start even if it finishes after midnight. Rows group by project, day, agent, model, account and rate basis. A checkpoint per session prevents replay from adding the same totals twice. Monitor, activity and provider reports read these aggregates. Archiving a Topic keeps its historical usage.
 
-The UI derives total usage, active days (known positive token usage), and peak-day subtotal from elapsed daily buckets; it marks incomplete yearly metrics. Future dates are disabled. Entering, changing scope/year/grouping, or refreshing makes one workspace request; Core reads each selected executor once; it is not polled 365 times or mixed with provider quotas, context size, or usage outside Cala Tasks.
+Core owns executor selection, deduplication by `host_id`, parallel native reads, and domain aggregation through `api/federation.rs`. The desktop and mobile bridges each make one workspace request. Failed or unsupported hosts are listed with an error and excluded from the sums. The daily detail shows each executor's contribution. Projects retain their host-qualified identity: selecting one Project queries its owner; same-name Projects on separate hosts are not implicitly merged. Removing a paired host removes it from future aggregate reads; this page is not a cross-host archival ledger. Paired mobile clients read the same multi-device aggregate through their connected Core; the client does not enumerate peers itself.
+
+The dashboard shows total tokens, settled turns, cache hit rate and estimated USD cost. The calendar and trend share daily token counts. Selecting a day uses the current report. The dashboard requests `group_by=none` and derives Agent and model distributions from `devices[].report.days[].breakdown`. Switching distributions requires no network request.
 
 ### Unified workspace reads
 
-- `GET /v1/workspace/spaces/{id}/snapshot`: merged host-qualified projects, topics, tasks and requests, plus device availability. Remote cached snapshots remain explicitly stale.
+- `GET /v1/workspace/spaces/{id}/snapshot`: merged host-qualified projects, active (unarchived) topics, their tasks and requests, plus device availability. Cached snapshots remain explicitly stale. The separate archive uses `/v1/spaces/{id}/archive` on the executor.
 - `GET /v1/workspace/spaces/{id}/monitor?from_ms=...&to_ms=...`: combined tokens and weighted output rate within a compatible measurement basis.
 - `GET /v1/workspace/spaces/{id}/token-activity?boundaries_ms=...&group_by=none|agent|model`: combined daily `days`, per-group `groups: [{id,label,days}]`, and per-executor `devices`. Grouping does not change total calendar usage.
 - `GET /v1/workspace/connections`: connection catalog with native IDs, host-qualified selection keys and device availability.
 
+A workspace client can use `?cards=true` to fetch compact headings. A task on an online host with a prompt over 512 bytes can include `prompt_heading` (up to 64 characters of its first line) in place of `prompt`. Queued tasks and stale hosts keep the original. A topic sets `prompt_from_entry:true` only when the missing text is identical to the entry task’s prompt. Fetch `GET /v1/tasks/{entry_task_id}` from that topic’s host when an action needs the full prompt. A task heading must never be submitted as the original prompt.
+
+For polling, keep the last full snapshot and pass its optional opaque cursor back to the same host, space and projection. Discard the cursor after a local mutation or if the client no longer has the matching base. A full response replaces the previous snapshot and both cursors.
+
+- An idle board can supply `revision`. Pass `?revision=...` to accept `{"unchanged":true}`. Direct owner reads support multiple idle hosts when all are available. Scoped and relayed reads must recheck permissions.
+- A local board with up to 128 running or waiting topics can supply `progress_key`. Pass `?progress_key=...` to accept `{"progress":{"snapshot_at":...,"tasks":{...},"topics":{...}}}`. Both maps use IDs as keys. Replace only the specified timing and usage fields. A change beyond agent frames, a different active set, or an invalid cursor triggers a full response.
+- Cursors are optional. A host with externally updated card data may need a fresh projection. Clients must also accept a normal snapshot on every poll.
+- Clients advertising gzip can receive compressed responses on local and workspace snapshot, event and token calendar reads at or above 128 KiB. The decompressed JSON has the same schema.
+
 Monitor and activity accept optional `project_id` and `host_id`; a project without an executor selects the local host. Host and paired-device credentials read the same multi-device scope through these GET-only endpoints, including an explicitly selected remote project. Existing remote proxy and device-management permissions remain unchanged. Core forwards only to native endpoints, so federation never recursively counts another host's peers.
 
-Agent/model attribution uses the execution's persisted `turn.started` / `session.ready` history and model reroute events, not today's settings. Cumulative counters are differenced before grouping; duplicate samples are not added again. Old records without attribution appear under `Unknown`. Missing executors make grouped coverage partial. No schema migration or new service is required.
+Core records the execution’s agent and model at settlement using `turn.started`, `session.ready` and reroute events. Cumulative counters contribute only their differences. Older rows without attribution appear under `Unknown`.
 
 ### Card extensions
 

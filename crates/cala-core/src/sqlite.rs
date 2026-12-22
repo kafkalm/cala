@@ -1,18 +1,54 @@
 #[cfg(test)]
 mod tests;
 
+use crate::queries::context::ContextCache;
 use anyhow::{ensure, Result};
-use rusqlite::{Connection, TransactionBehavior};
+use rusqlite::{Connection, OpenFlags, TransactionBehavior};
 use std::{path::Path, sync::Mutex};
 
 pub struct Db(
     pub Mutex<Connection>,
     pub(crate) tokio::sync::Notify,
-    pub(crate) Mutex<crate::queries::cards::CardCache>,
-    pub(crate) Mutex<crate::queries::context::ContextCache>,
+    pub(crate) crate::queries::board::Board,
+    Mutex<SessionReader>,
 );
 
+// One interactive reader per Core. Long history pages neither block the
+// writer nor queue behind a full board or calendar projection.
+struct SessionReader {
+    connection: Option<Connection>,
+    context: ContextCache,
+}
+
+pub(crate) fn read_connection(path: &Path) -> Result<Option<Connection>> {
+    if path == Path::new(":memory:") {
+        return Ok(None);
+    }
+    Ok(Some(Connection::open_with_flags(
+        path,
+        OpenFlags::SQLITE_OPEN_READ_ONLY,
+    )?))
+}
+
 impl Db {
+    pub(crate) fn read_session<T>(
+        &self,
+        query: impl FnOnce(&Connection, &mut ContextCache) -> Result<T>,
+    ) -> Result<T> {
+        let mut reader = self.3.lock().unwrap();
+        let SessionReader {
+            connection,
+            context,
+        } = &mut *reader;
+        if let Some(c) = connection {
+            // The page, cursor and pending approvals must see the same commit.
+            let tx = c.transaction()?;
+            query(&tx, context)
+        } else {
+            query(&self.0.lock().unwrap(), context)
+        }
+    }
+
     pub(crate) fn host_id(&self) -> rusqlite::Result<String> {
         self.0.lock().unwrap().query_row(
             "SELECT host_id FROM pairing_host WHERE singleton=1",
@@ -41,7 +77,7 @@ impl Db {
                 INSERT INTO space_projects(project_id,space_id) VALUES ('inspiration','personal');
                 PRAGMA user_version=1;")?;
         }
-        ensure!(version <= 14, "Unsupported Cala database schema");
+        ensure!(version <= 15, "Unsupported Cala database schema");
         if version < 2 {
             tx.execute_batch("ALTER TABLE task_execution ADD COLUMN reasoning_effort TEXT; ALTER TABLE orchestration_roots ADD COLUMN reasoning_effort TEXT; PRAGMA user_version=2;")?;
         }
@@ -166,13 +202,26 @@ impl Db {
               AND flow IN (SELECT id FROM bot_flows WHERE state!='waiting');
             UPDATE bot_flows SET state='interrupted' WHERE state='waiting' AND NOT EXISTS(SELECT 1 FROM bot_items WHERE flow=bot_flows.id AND pending);
             UPDATE bot_flows SET settings=json_remove(settings,'$.review'),state=CASE WHEN EXISTS(SELECT 1 FROM bot_items WHERE flow=bot_flows.id AND pending) THEN 'waiting' ELSE 'interrupted' END, token=NULL WHERE state='running';")?;
+        crate::pricing::init(&tx, path)?;
+        tx.execute_batch(
+            "CREATE INDEX IF NOT EXISTS active_topics ON topics(project_id) WHERE archived_at IS NULL;
+             CREATE INDEX IF NOT EXISTS archived_topics ON topics(archived_at DESC,id DESC) WHERE archived_at IS NOT NULL;
+             CREATE INDEX IF NOT EXISTS pending_requests ON requests(task_id) WHERE status IN ('pending','answering');
+             CREATE INDEX IF NOT EXISTS races_by_topic ON races(topic);"
+        )?;
+        if version < 15 {
+            crate::queries::cards::history::migrate(&tx)?;
+        }
         tx.commit()?;
         conn.execute_batch("PRAGMA journal_mode=WAL")?;
         Ok(Self(
             Mutex::new(conn),
             tokio::sync::Notify::new(),
-            Mutex::default(),
-            Mutex::default(),
+            crate::queries::board::Board::open(path)?,
+            Mutex::new(SessionReader {
+                connection: read_connection(path)?,
+                context: ContextCache::new(64),
+            }),
         ))
     }
 }

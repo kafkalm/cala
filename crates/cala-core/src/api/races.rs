@@ -268,27 +268,32 @@ pub(super) async fn start(
     Ok(Json(response))
 }
 
-pub(crate) fn summaries(c: &Connection, board: &mut Value) -> Result<()> {
-    let mut query=c.prepare("SELECT r.id,r.topic,r.kind,r.commander,r.decision,r.automatic,json_group_array(x.task ORDER BY x.rowid) FROM races r JOIN racers x ON x.race=r.id GROUP BY r.id ORDER BY r.rowid")?;
-    let topics = board["topics"].as_array_mut().unwrap();
-    let mut by_id: std::collections::HashMap<_, _> = topics
-        .iter_mut()
-        .map(|t| (t["id"].as_str().unwrap().to_owned(), t))
-        .collect();
-    let mut rows = query.query([])?;
+pub(crate) fn summaries(c: &Connection, ids: &str, board: &mut Value) -> Result<()> {
+    let mut query=c.prepare("SELECT r.id,r.topic,r.kind,r.commander,r.decision,r.automatic,json_group_array(x.task ORDER BY x.rowid) FROM races r JOIN racers x ON x.race=r.id WHERE r.topic IN (SELECT value FROM json_each(?)) GROUP BY r.id ORDER BY r.rowid")?;
+    let mut rows = query.query([ids])?;
+    let mut races: std::collections::HashMap<String, Vec<Value>> = Default::default();
     while let Some(row) = rows.next()? {
-        if let Some(t) = by_id.get_mut(&row.get::<_, String>(1)?) {
-            let roots: Value = serde_json::from_str(&row.get::<_, String>(6)?)?;
-            if t["races"].is_null() {
-                t["races"] = json!([]);
+        let roots: Value = serde_json::from_str(&row.get::<_, String>(6)?)?;
+        races.entry(row.get(1)?).or_default().push(json!({
+            "id": row.get::<_, String>(0)?,
+            "kind": row.get::<_, String>(2)?,
+            "commander": row.get::<_, Option<String>>(3)?,
+            "decision": row.get::<_, Option<String>>(4)?,
+            "automatic": row.get::<_, bool>(5)?,
+            "roots": roots,
+        }));
+    }
+    if !races.is_empty() {
+        for topic in board["topics"].as_array_mut().unwrap() {
+            if let Some(values) = races.remove(topic["id"].as_str().unwrap()) {
+                topic["races"] = Value::Array(values);
             }
-            t["races"].as_array_mut().unwrap().push(json!({"id":row.get::<_,String>(0)?,"kind":row.get::<_,String>(2)?,"commander":row.get::<_,Option<String>>(3)?,"decision":row.get::<_,Option<String>>(4)?,"automatic":row.get::<_,bool>(5)?,"roots":roots}));
         }
     }
     Ok(())
 }
 fn results(c: &Connection, id: &str) -> Result<Value> {
-    let mut stmt=c.prepare("SELECT x.task,t.status,(SELECT coalesce(json_extract(payload,'$.summary'),json_extract(payload,'$.error')) FROM events WHERE task_id=x.task AND kind=t.status ORDER BY rowid DESC LIMIT 1) FROM racers x JOIN tasks t ON t.id=x.task WHERE x.race=? ORDER BY x.rowid")?;
+    let mut stmt=c.prepare("SELECT x.task,t.status,(SELECT coalesce(json_extract(payload,'$.summary'),json_extract(payload,'$.error')) FROM metric_events WHERE task_id=x.task AND kind=t.status ORDER BY id DESC LIMIT 1) FROM racers x JOIN tasks t ON t.id=x.task WHERE x.race=? ORDER BY x.rowid")?;
     let rows=stmt.query_map([id],|r|Ok(json!({"id":r.get::<_,String>(0)?,"status":r.get::<_,String>(1)?,"summary":r.get::<_,Option<String>>(2)?})))?.collect::<rusqlite::Result<Vec<_>>>()?;
     Ok(json!(rows))
 }

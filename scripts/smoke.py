@@ -1,6 +1,8 @@
 #!/usr/bin/env python3
 """HTTP integration tests: two clients, CLI protocol, recovery, exclusion, errors."""
+import http.client
 import json
+from contextlib import closing
 from concurrent.futures import ThreadPoolExecutor
 import os
 from pathlib import Path
@@ -44,6 +46,31 @@ with tempfile.TemporaryDirectory(prefix='cala-test-') as tmp:
             payload = response.read()
             assert response.status in (status if isinstance(status,tuple) else (status,)), (path, response.status, payload)
             return json.loads(payload)
+
+    def archive_round_trip(space_id, topic_id):
+        # A client may send {} in the next packet. Both actions must leave
+        # the connection usable for the next request, even in that case.
+        path = f'/v1/topics/{topic_id}/archive'
+        with closing(http.client.HTTPConnection('127.0.0.1', port, timeout=5)) as connection:
+            connection.connect()
+            sock = connection.sock
+            for method in ('POST', 'DELETE'):
+                connection.putrequest(method, path)
+                connection.putheader('Authorization', 'Bearer ' + TOKEN)
+                connection.putheader('Content-Type', 'application/json')
+                connection.putheader('Content-Length', '2')
+                connection.endheaders()
+                time.sleep(.01)
+                connection.send(b'{}')
+                response = connection.getresponse()
+                result = json.loads(response.read())
+                assert response.status == 200, result
+                assert (result['status'] == 'archived') == (method == 'POST')
+            connection.request('GET', f'/v1/spaces/{space_id}/archive', headers={'Authorization': 'Bearer ' + TOKEN})
+            response = connection.getresponse()
+            page = json.loads(response.read())
+            assert response.status == 200 and page['items'] == [], page
+            assert connection.sock is sock
 
     def start():
         global process
@@ -124,9 +151,14 @@ with tempfile.TemporaryDirectory(prefix='cala-test-') as tmp:
             results = list(pool.map(redeem, range(2)))
         device, = [r for r in results if 'token' in r]
         device_token = device['token']
+        first_board = request('/v1/snapshot?active=true')
+        if first_board['device']['kind'] is None:
+            assert 'revision' not in first_board and 'progress_key' not in first_board
+        hardware = request('/v1/device/info')
         paired = request('/v1/snapshot', token=device_token)
+        assert paired['device']['kind'] == hardware['kind']
         local = request('/v1/snapshot')
-        assert paired.pop('snapshot_at') <= local.pop('snapshot_at') and paired == local
+        assert paired.pop('snapshot_at') <= local.pop('snapshot_at') and paired == local, (paired, local)
         assert request(config_path, token=device_token) == dict(endpoints, host_id=host_id)
         listed, = request('/v1/devices')['devices']
         assert listed['id'] == device['device_id'] and listed['name'] == 'Phone'
@@ -166,6 +198,8 @@ with tempfile.TemporaryDirectory(prefix='cala-test-') as tmp:
         request(side,status=404)
         assert active(t)==turn_id
         assert 'Side: explain' not in json.dumps(request('/v1/events?task_id='+t))
+        live = request('/v1/tasks/'+t+'?metrics=true')
+        assert list(live)==['session'] and live['session']['active_turn_id']==turn_id
         request('/v1/tasks/'+t+'/steer', {'prompt':'wrong','expected_turn_id':'old'}, status=409)
         request('/v1/tasks/'+t+'/steer', {'prompt':'new direction','expected_turn_id':turn_id})
         assert wait(t)['session']==identity
@@ -353,6 +387,7 @@ with tempfile.TemporaryDirectory(prefix='cala-test-') as tmp:
         assert idea['worktree'] is True and not (data/'worktrees'/idea['id']).exists()
         project = request('/v1/projects', {'name':'Tools','space_id':sid})
         topic = request('/v1/topics', {'project_id':project['id'],'title':'Build'})
+        archive_round_trip(sid, topic['id'])
         assert Path(project['workdir']).is_dir()
         catalog = '/v1/workspace/connections'
         assert not request(catalog)['feishu']

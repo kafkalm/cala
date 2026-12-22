@@ -3,7 +3,7 @@ import {ProjectSetup} from './ProjectSetup';
 import {Collapsible} from '@base-ui/react/collapsible';
 import {LayoutGrid, ChevronDown, Plus, FolderOpen, Folder, PanelLeftOpen, PanelLeftClose} from 'lucide-react';
 import { CreateNavigationDialog, useProjectOrganization, type Group } from './ProjectGroups';
-import type { Project, NamedProject } from '../../shared/projects/project';
+import type { Project, NewProject } from '../../shared/projects/project';
 import type { Appearance } from '../../useAppearance';
 import { ProjectNavigationItem } from './ProjectNavigationItem';
 
@@ -33,7 +33,7 @@ interface Props {
   iconRail: boolean;
   onCollapse: () => void;
   projects: Project[];
-  addProject: (project: NamedProject) => void | Promise<string>;
+  addProject: (project: NewProject) => void | Promise<string>;
 }
 
 export function ProjectNavigation({ createTopic,openUserSettings,openProjectSettings,openProjectRadar,openStatistics,spaceId, spaceNavigation, appearance, counts, total, inspirationId, activeScope, setActiveScope, activeView, setActiveView, iconRail, onCollapse, projects, addProject }: Props) {

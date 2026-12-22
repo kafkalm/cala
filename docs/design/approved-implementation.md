@@ -1,10 +1,11 @@
 # 已确认设计与当前实现
 
-更新于 2026-12-19。Electron 和桌面 Web 共用 `workspace/preview.html`。移动端指 iOS App，独立构建 `ios/Resources/index.html`。
+更新于 2026-12-21。Electron 和桌面 Web 共用 `workspace/preview.html`。移动端指 iOS App，独立构建 `ios/Resources/index.html`。
 
 | 页面／组件 | 定稿 | 实现 |
 | --- | --- | --- |
 | Cala Bot 桌面右栏 | [浅色初始状态](proposals/cala-bot/05-sidebar/light.png) · [深色任务概览](proposals/cala-bot/05-sidebar/dark.png) | 顶部使用纯色。右栏底色与分隔线延伸到工具栏，收起概览时按钮保持原位。 |
+| 新建项目与 Token 统计 | [桌面](proposals/token-statistics/dashboard/desktop.png) · [iOS](proposals/token-statistics/dashboard/ios.png) · [操作与数据](proposals/token-statistics/design.md) | 桌面选择本地目录或从 URL 克隆。统计页直接展示四项汇总、用量趋势、分布和活跃日历。 |
 | iOS 用量 | [项目页和 Duo](proposals/token-statistics/ios/README.md) | 顶栏图标打开执行设备的账号额度和当前项目范围的 Token 统计。Cala Bot 随操作栏布局。 |
 | 桌面侧栏用量 | [额度和 Token 统计](proposals/token-statistics/sidebar-usage.md) | 默认展示最多三个账号，点击额度条查看全部或管理订阅。底部仅保留 Token 统计和设置图标。 |
 | 桌面语音输入 | [模型列表](proposals/voice-input/model-list.md) | Mac 系统语言、四个 Whisper 档位、自动检测及行内安装。 |
@@ -41,7 +42,7 @@
 | Topic 竞赛 | [独立 / 协作与竞赛开关](proposals/topic-arena/mode-race-v2.md) · [卡片动效](proposals/topic-arena/race-compact.md) | 新建时可开启竞赛，已有 Topic 可用「＋」或更多菜单开始。名单独立滚动，2–3 项默认展开，4 项起显示字母网格。点字母进入会话，列表与会话末尾都可采用。[逐项耗时对齐](proposals/topic-arena/race-metrics.png) · [会话结果标记](proposals/topic-arena/race-adopted.png)。 |
 | 新建 Topic／多 Agent | [单 Agent](references/topic-create-approved.png)、[多 Agent](references/topic-multi-agent-approved.png) | 单 prompt 自动取标题，Create 调用 start；设备、项目、模型、Worktree、Commander／Worker |
 | 新建 Task | [参考](references/task-create-reference.png) | 单 prompt＋共用 Agent 选择器；真实 Host 创建后 run，进入对应 Session |
-| 新建 Project／Project 设置 | [表单](references/project-forms-approved.png)、[分级设置](concepts/space-project-v2.png) | 新建选择本机目录、Agent／模型／Worktree；完整设置页维护默认配置与消息目标 |
+| 新建 Project／Project 设置 | [表单](references/project-forms-approved.png)、[分级设置](concepts/space-project-v2.png) | 新建选择本机目录或克隆仓库、Agent／模型；完整设置页维护默认配置与消息目标 |
 | User 连接／Device | [定稿](references/user-device-approved.png) | `ConnectionsPage.tsx`、`DevicesPage.tsx`；分组玻璃列表、状态和实际配置操作 |
 | SSH 执行机 | [设备页 SSH 表单](references/device-ssh.png) | 设备 → 配对设备 → SSH；选择主机别名或直接输入地址。 |
 | Space 设置 | [定稿](concepts/space-project-v2.png) | 独立设置页面，名称／图标、全部或部分继承连接；无默认 Agent |
@@ -89,7 +90,7 @@ Radar 验收：Web 预览验证关键词检索、双列表跨页自动加载、�
 
 ## 2026-12-01 · Provider usage, native context, and voice input
 
-- Shared desktop/Web UI reads `/v1/providers/usage` on entering device model connections; quotas remain separate per window and executor. Token and cost completeness are rendered independently.
+- Shared desktop/Web UI reads `/v1/providers/usage` on entering device model connections; quotas remain separate per window and executor. Each metric sums available readings and shows a dash when no reading exists.
 - Session composer reads native `context_usage` (uses Core's `remaining_percent` unchanged), and supports Antigravity in the existing Agent picker. Permissions and Steer availability still follow Agent capabilities.
 - Voice input runs multilingual `onnx-community/whisper-base` q8 locally through Transformers.js in a dedicated Worker. First use downloads model/runtime assets; browser caches are reused. Audio never goes to a transcription service. Stop appends text to the current draft; cancel/close releases microphone and worker. Recording is capped at two minutes per clip.
 - Validation: TypeScript and shared preview build pass. Web verified quota windows, context 89% from 32k/200k, model download/initialization, and cancel. Real Worker transcribed the public Transformers.js JFK WAV correctly: “And so my fellow Americans ask not what your country can do for you, ask what you can do for your country.” Temporary test page removed.
@@ -170,9 +171,7 @@ Validation: TypeScript and shared Web/desktop build pass. Web verified project a
 
 Data comes from the new batch `token-activity` query. Each Host replays relevant event histories once; the shared Core federation module selects/deduplicates executors and reduces native results. Snapshot, monitor, connection catalog and activity consumers no longer implement their own device fanout. The paired mobile bridge reads the same multi-device aggregate through its connected Core's read-only workspace endpoints.
 
-Validation: TypeScript and shared builds; Core regression suite (57 passed, one authenticated agy test intentionally ignored); 19 desktop data/bridge tests including leap-year/DST boundaries, duplicate hosts, unknown counts and remote Project scope. Real Electron with two isolated paired Core processes rendered 3,000 + 5,000 = 8,000 tokens; stopping the second Host rendered 3,000 with Partial and an unavailable device. Empty historical year verified. Web verified year switching, keyboard navigation, daily table, light/dark, 390px narrow layout, error → retry → loading → empty recovery. Screenshots: `workspace/token-statistics-desktop.png`, `workspace/token-statistics-partial-desktop.png`, and `workspace/token-statistics-web.png`.
-
-概览、Agent、模型通过分段按钮切换。按执行历史汇总所选范围和单日用量，分组不改变趋势总数。详见[统计设计](proposals/token-statistics/design.md)。
+桌面、Web 和 iOS 统一累计已记录的 Token、轮次和费用，按输入 Token 数加权计算缓存命中率。设备离线状态单独展示。分布图支持按 Agent 或模型切换。按执行历史汇总所选范围和单日用量，分组不改变趋势总数。详见[统计设计](proposals/token-statistics/design.md)。
 
 2026-12-16 用隔离 Core、Electron 及配对 Chrome 验证项目搜索、快捷与自定义日期、取消、键盘导航、分组、断网重试、Radar 运行与启动策略、推送来源添加与暂停。覆盖浅色与深色、320px 与 390px 移动视口。未连接外部服务授权。
 

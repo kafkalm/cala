@@ -4,6 +4,8 @@ import React, { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } f
 
 import { ArrowUpRight, CornerDownLeft } from 'lucide-react';
 import { defaultRangeExtractor, useVirtualizer, type VirtualItem } from '@tanstack/react-virtual';
+import { archiveDestination } from '../topics/archive';
+import { useArchive } from '../topics/useArchive';
 import { scopedKey } from '../../api/offline';
 import { useSelectionMotion } from '../../ui/useSelectionMotion';
 
@@ -63,27 +65,58 @@ export function useGoTo(
     text = (command ? query.slice(1) : query).trim(),
     term = text.toLocaleLowerCase();
   const key = (item: Destination) => item.kind + ':' + item.id;
+  const recentIds = useMemo(() => {
+    if (!expanded || command || term || !recent.length) return [];
+    const known = new Set(items.map(key));
+    return recent
+      .filter((k) => !known.has(k) && !k.startsWith('project:'))
+      .map((k) => k.slice(k.indexOf(':') + 1));
+  }, [expanded, command, term, recent, items]);
+  const archive = useArchive(
+    projects,
+    expanded && !command && kind !== 'project' && (term || recentIds.length)
+      ? {
+          space: space.id,
+          project,
+          q: term,
+          kind,
+          includeExact: !!(start && term && project !== 'ALL'),
+          ...(!term && { ids: recentIds }),
+        }
+      : undefined,
+  );
   const results = useMemo(() => {
     if (!expanded || command) return [];
-    const filtered = items.filter(
-      (item) =>
-        (kind === 'all' || item.kind === kind) &&
-        (project === 'ALL' ||
-          item.projectId === project ||
-          Boolean(start && term && item.title.toLocaleLowerCase() === term)),
+    const archived = archive.rows.map((row) => archiveDestination(row, projects));
+    const destinations = archived.length ? items.concat(archived) : items;
+    if (!term) {
+      const wanted = new Set(recent);
+      const matches = new Map<string, Destination>();
+      for (const item of destinations) {
+        if ((kind !== 'all' && item.kind !== kind) || (project !== 'ALL' && item.projectId !== project))
+          continue;
+        const id = key(item);
+        if (wanted.has(id)) matches.set(id, item);
+      }
+      return recent.flatMap((id) => matches.get(id) ?? []).slice(0, 8);
+    }
+    // Fold each title once. The comparator runs many times on common terms.
+    const matches: { item: Destination; rank: number }[] = [];
+    for (const item of destinations) {
+      if (kind !== 'all' && item.kind !== kind) continue;
+      const title = item.title.toLocaleLowerCase();
+      const at = title.indexOf(term);
+      if (at < 0 || (project !== 'ALL' && item.projectId !== project && !(start && title === term))) continue;
+      matches.push({ item, rank: title === term ? 0 : at === 0 ? 1 : 2 });
+    }
+    matches.sort(
+      (a, b) =>
+        a.rank - b.rank ||
+        Number(b.item.projectId === project) - Number(a.item.projectId === project) ||
+        a.item.title.localeCompare(b.item.title),
     );
-    if (!term) return recent.flatMap((k) => filtered.filter((item) => key(item) === k)).slice(0, 8);
-    const rank = (s: string) =>
-      s.toLocaleLowerCase() === term ? 0 : s.toLocaleLowerCase().startsWith(term) ? 1 : 2;
-    return filtered
-      .filter((item) => item.title.toLocaleLowerCase().includes(term))
-      .sort(
-        (a, b) =>
-          rank(a.title) - rank(b.title) ||
-          Number(b.projectId === project) - Number(a.projectId === project) ||
-          a.title.localeCompare(b.title),
-      );
-  }, [expanded, command, items, project, kind, term, recent, start]);
+    return matches.map(({ item }) => item);
+  }, [expanded, command, items, project, kind, term, recent, !!start, archive.rows, projects]);
   const actions = [
     { label: uiText('newTopic'), run: () => openForm('') },
     { label: uiText('settings'), run: openSettings },
@@ -100,8 +133,12 @@ export function useGoTo(
   const quickDetail =
     destination && !busy ? (quickIndex > 0 ? '“' + text + '”' : uiText('in') + destination.name) : '';
   const count = command ? actions.length : results.length + Number(quick);
-  const optionKeys = command ? actions.map((action) => action.label) : results.map(key);
-  if (quick) optionKeys.splice(quickIndex, 0, 'quick');
+  const resultKeys = useMemo(() => {
+    const keys = results.map(key);
+    if (quick) keys.splice(quickIndex, 0, 'quick');
+    return keys;
+  }, [results, quick, quickIndex]);
+  const optionKeys = command ? actions.map((action) => action.label) : resultKeys;
   const active = Math.max(0, optionKeys.indexOf(activeKey));
   const resultsList = useSelectionMotion<HTMLDivElement>(
     expanded ? optionKeys[active] || '' : '',
@@ -212,14 +249,21 @@ export function useGoTo(
     if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
       e.preventDefault();
       if (!starting.current)
-        setActiveKey(optionKeys[(active + (e.key === 'ArrowDown' ? 1 : -1) + count) % Math.max(1, count)] || '');
+        setActiveKey(
+          optionKeys[(active + (e.key === 'ArrowDown' ? 1 : -1) + count) % Math.max(1, count)] || '',
+        );
     } else if (e.key === 'Enter') {
       e.preventDefault();
       if (!e.repeat) activate();
     }
   }
 
-  const names = { all: uiText('all'), project: uiText('projects'), topic: uiText('topics'), task: uiText('tasks') };
+  const names = {
+    all: uiText('all'),
+    project: uiText('projects'),
+    topic: uiText('topics'),
+    task: uiText('tasks'),
+  };
   const status = (s?: string) =>
     s === 'archived'
       ? uiText('archived')
@@ -338,7 +382,16 @@ export function useGoTo(
           id={id}
           role="listbox"
           aria-label={uiText('results')}
-          aria-busy={busy}
+          aria-busy={busy || archive.loading}
+          onScroll={(e) => {
+            const list = e.currentTarget;
+            if (
+              archive.more &&
+              !archive.error &&
+              list.scrollTop + list.clientHeight > list.scrollHeight - 360
+            )
+              void archive.load();
+          }}
         >
           {!windowed && section && (
             <p role="presentation" className="goto-section">
@@ -352,7 +405,7 @@ export function useGoTo(
           ) : (
             optionKeys.map((_, i) => option(i))
           )}
-          {!quick && !(command ? actions : results).length && (
+          {!archive.loading && !quick && !(command ? actions : results).length && (
             <p role="presentation" className="goto-empty">
               {term ? uiText('noResults') : uiText('noRecentVisits')}
             </p>
@@ -363,7 +416,7 @@ export function useGoTo(
             {error}
           </p>
         )}
-        {unavailable && (
+        {(unavailable || archive.error) && (
           <p className="goto-cache" role="status">
             {uiText('someDevicesUnavailableCachedResults')}
           </p>

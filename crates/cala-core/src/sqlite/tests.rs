@@ -4,7 +4,9 @@ use serde_json::json;
 impl Db {
     // Tests that emulate older schemas must also rewind the v13 ALTERs.
     pub(crate) fn rewind_bot_jobs(&self) -> Result<()> {
-        self.0.lock().unwrap().execute_batch("DROP TRIGGER bot_item_insert; DROP TRIGGER bot_item_update; DROP TRIGGER bot_item_delete;
+        self.0.lock().unwrap().execute_batch("DROP VIEW card_events; DROP VIEW metric_events; DROP INDEX metric_events_by_task;
+            ALTER TABLE events DROP COLUMN for_metrics;
+            DROP TABLE token_usage_history; ALTER TABLE sessions DROP COLUMN usage_state; ALTER TABLE pairing_host DROP COLUMN usage_zone; DROP TRIGGER bot_item_insert; DROP TRIGGER bot_item_update; DROP TRIGGER bot_item_delete;
             DROP TABLE bot_changes; DROP TABLE mesh_memory; DROP TABLE mesh_flows; DROP TABLE mesh_schedules;
             DROP TABLE mesh_invites; DROP TABLE mesh_revoked; DROP TABLE mesh_grants; DROP TABLE mesh_identity;
             DROP TABLE bot_schedules; DROP TABLE bot_files;
@@ -73,7 +75,9 @@ fn crash_expires_ambiguous_responses_and_keeps_provider_identity() {
     let id = task(&db, "inspiration");
     db.tasks().claim(&id, None, false).unwrap();
     db.tasks().bind_native_session(&id, "thread").unwrap();
-    db.tasks().active_turn(&id, "turn").unwrap();
+    db.tasks()
+        .start_turn(&id, "thread", &json!({"id":"turn"}), &json!({}))
+        .unwrap();
     let request = db
         .tasks()
         .add_request(
@@ -186,7 +190,42 @@ fn incompatible_database_is_left_untouched() -> anyhow::Result<()> {
 }
 
 #[test]
+fn session_read_holds_one_snapshot_without_blocking_the_writer() -> Result<()> {
+    let folder = tempfile::tempdir()?;
+    let db = Db::open(&folder.path().join("db"), folder.path())?;
+    let id = task(&db, "inspiration");
+    let latest = |c: &Connection| {
+        c.query_row(
+            "SELECT coalesce(max(id),0) FROM events WHERE task_id=?",
+            [&id],
+            |r| r.get::<_, i64>(0),
+        )
+    };
+    let previous = db.read_session(|session, _| {
+        let before = latest(session)?;
+        db.0.try_lock()
+            .expect("reading history held the writer")
+            .execute(
+                "INSERT INTO events(task_id,kind,payload) VALUES(?,'test','{}')",
+                [&id],
+            )?;
+        assert_eq!(latest(session)?, before);
+        Ok(before)
+    })?;
+    let page = db.event_page(crate::queries::events::Cursor {
+        task_id: Some(id),
+        after: previous,
+        requests: true,
+        ..Default::default()
+    })?;
+    assert_eq!(page.events.len(), 1);
+    assert!(page.next_cursor > previous);
+    Ok(())
+}
+
+#[test]
 fn task_event_pages_skip_other_sessions_and_recover_the_full_timeline() {
+    use crate::queries::events::Cursor;
     let folder = tempfile::tempdir().unwrap();
     let db = Db::open(&folder.path().join("db"), folder.path()).unwrap();
     let id = task(&db, "inspiration");
@@ -208,31 +247,74 @@ fn task_event_pages_skip_other_sessions_and_recover_the_full_timeline() {
     let mut expected = Vec::new();
     let mut cursor = 0;
     loop {
-        let page = db.task_events(&id, cursor, None, false).unwrap();
+        let page = db
+            .event_page(Cursor {
+                task_id: Some(id.clone()),
+                after: cursor,
+                ..Default::default()
+            })
+            .unwrap()
+            .events;
         if page.is_empty() {
             break;
         }
-        assert!(page.iter().all(|event| event["task_id"] == id));
-        cursor = page.last().unwrap()["id"].as_i64().unwrap();
-        expected.extend(page.into_iter().map(|event| event["id"].as_i64().unwrap()));
+        assert!(page
+            .iter()
+            .all(|event| event.task_id.as_deref() == Some(id.as_str())));
+        cursor = page.last().unwrap().id;
+        expected.extend(page.into_iter().map(|event| event.id));
     }
     assert!(expected.len() >= 605);
     let mut backward = Vec::new();
     let mut before = None;
     loop {
-        let page = db.task_events(&id, 0, before, true).unwrap();
+        let page = db
+            .event_page(Cursor {
+                task_id: Some(id.clone()),
+                before,
+                tail: true,
+                ..Default::default()
+            })
+            .unwrap()
+            .events;
         if page.is_empty() {
             break;
         }
-        before = page.first().unwrap()["id"].as_i64();
-        backward.extend(
-            page.into_iter()
-                .rev()
-                .map(|event| event["id"].as_i64().unwrap()),
-        );
+        before = Some(page.first().unwrap().id);
+        backward.extend(page.into_iter().rev().map(|event| event.id));
     }
     backward.reverse();
     assert_eq!(backward, expected);
+    let resume = |after| {
+        db.event_page(Cursor {
+            task_id: Some(id.clone()),
+            after,
+            resume: true,
+            requests: true,
+            ..Default::default()
+        })
+        .unwrap()
+    };
+    let latest = resume(expected[0]);
+    assert!(latest.rebased);
+    assert_eq!(latest.events.len(), 100);
+    assert_eq!(latest.next_cursor, cursor);
+    assert_eq!(latest.requests.unwrap(), Vec::<serde_json::Value>::new());
+    assert!(!resume(expected[expected.len() - 101]).rebased);
+    assert_eq!(resume(cursor + 1).reset, Some(true));
+    db.tasks()
+        .add_request(&other, &json!(1), "requestApproval", &json!({}))
+        .unwrap();
+    let request = db
+        .tasks()
+        .add_request(&id, &json!(2), "requestApproval", &json!({}))
+        .unwrap();
+    let update = resume(cursor);
+    assert!(!update.rebased);
+    assert_eq!(update.events.len(), 1);
+    let requests = update.requests.unwrap();
+    assert_eq!(requests.len(), 1);
+    assert_eq!(requests[0]["id"], request);
 }
 
 #[test]

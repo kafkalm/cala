@@ -1,5 +1,5 @@
 use super::repository::Repository;
-use anyhow::Result;
+use anyhow::{Context, Result};
 use rusqlite::params;
 impl Repository<'_> {
     pub(crate) fn set_auto_switch(
@@ -45,17 +45,14 @@ impl Repository<'_> {
         if scheduled {
             let (account, time) = retry.unwrap();
             tx.execute("UPDATE tasks SET status='interrupted' WHERE id=?", [task])?;
-            tx.execute(
-                "UPDATE sessions SET active_turn_id=NULL WHERE task_id=?",
-                [task],
-            )?;
             tx.execute("INSERT INTO quota_wait VALUES (?,?,?,?) ON CONFLICT(task_id) DO UPDATE SET account=excluded.account,model=excluded.model,resets_at=excluded.resets_at",params![task,account,model,time])?;
             tx.execute(
                 "INSERT INTO events(task_id,kind,payload) VALUES (?,'interrupted',?)",
                 params![task, payload.to_string()],
             )?;
+            crate::queries::cards::history::close(&tx, task)?;
         } else {
-            Self::finish_on(&tx, task, "interrupted", &payload)?;
+            Self::finish_on(&tx, task, "interrupted", &payload, None)?;
         }
         tx.commit()?;
         self.1.notify_one();
@@ -70,16 +67,38 @@ impl Repository<'_> {
         );
         Ok(())
     }
-    pub fn active_turn(&self, task: &str, turn: &str) -> Result<()> {
+    pub fn start_turn(
+        &self,
+        task: &str,
+        thread: &str,
+        native: &serde_json::Value,
+        config: &serde_json::Value,
+    ) -> Result<String> {
+        let turn = native["id"].as_str().context("Missing active turn ID")?;
+        let mut start = serde_json::json!({
+            "thread_id":thread, "turn_id":turn, "agent":config["agent"],
+            "provider_id":config["provider_id"], "model":config["model"]
+        });
+        if let Some(tier) = native["serviceTier"]
+            .as_str()
+            .or_else(|| native["service_tier"].as_str())
+        {
+            start["service_tier"] = tier.into();
+        }
+        let start = start.to_string();
         let mut c = self.0.lock().unwrap();
         let tx = c.transaction()?;
         tx.execute(
             "UPDATE sessions SET active_turn_id=?2 WHERE task_id=?1",
             params![task, turn],
         )?;
+        tx.execute(
+            "INSERT INTO events(task_id,kind,payload) VALUES (?,'turn.started',?)",
+            params![task, start],
+        )?;
         tx.execute("UPDATE session_switches SET state='delivered' WHERE task_id=? AND state IN ('prepared','injected')",[task])?;
         tx.commit()?;
-        Ok(())
+        Ok(turn.to_owned())
     }
 }
 

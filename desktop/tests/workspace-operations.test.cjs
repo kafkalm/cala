@@ -128,3 +128,9 @@ test('terminal tickets select home or task without creating a session', () => {
   assert.deepEqual(terminalTicket({}), ['/v1/terminal','POST',{}]);
   assert.deepEqual(terminalTicket({id:'task'}), ['/v1/tasks/task/terminal','POST',{}]);
 });
+
+test('device project picker scopes the list to its space and executor', async () => {
+  const {run,calls}=bridge();
+  await run('deviceProjects',{hostId:'mini',space:'personal'});
+  assert.ok(calls[0].url.endsWith('/hosts/mini/spaces/personal/snapshot?projects_only=true'));
+});

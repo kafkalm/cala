@@ -4,6 +4,16 @@ use rusqlite::params;
 use serde_json::{json, Value};
 
 impl Repository<'_> {
+    pub(crate) fn resume_on(c: &rusqlite::Connection, id: &str) -> Result<Work> {
+        Ok(c.query_row(
+            "SELECT p.workdir, t.permission_mode, s.provider_id FROM tasks t
+         JOIN sessions s ON s.task_id=t.id JOIN topics o ON o.id=t.topic_id
+         JOIN projects p ON p.id=o.project_id WHERE t.id=?",
+            [id],
+            |r| Ok((r.get(0)?, String::new(), r.get(1)?, r.get(2)?)),
+        )?)
+    }
+
     pub fn running_tasks(&self) -> Result<Vec<String>> {
         let conn = self.0.lock().unwrap();
         let mut stmt = conn.prepare("SELECT id FROM tasks WHERE status='running'")?;
@@ -25,7 +35,7 @@ impl Repository<'_> {
         use rusqlite::OptionalExtension;
         let intent: Option<(i64, Option<String>)> = conn
             .query_row(
-                "SELECT id,json_extract(payload,'$.prompt') FROM events WHERE task_id=?
+                "SELECT id,json_extract(payload,'$.prompt') FROM metric_events WHERE task_id=?
              AND kind IN ('started','session.agent_switched') ORDER BY id DESC LIMIT 1",
                 [id],
                 |r| Ok((r.get(0)?, r.get(1)?)),
@@ -38,7 +48,7 @@ impl Repository<'_> {
         }
         let mut responses = Vec::new();
         let mut stmt = conn.prepare(
-            "SELECT r.method,r.params,r.response FROM events e JOIN requests r ON r.id=json_extract(e.payload,'$.id')
+            "SELECT r.method,r.params,r.response FROM metric_events e JOIN requests r ON r.id=json_extract(e.payload,'$.id')
              WHERE e.task_id=? AND e.id>? AND e.kind='request.pending' AND r.status='answered' ORDER BY e.id")?;
         let decisions = stmt.query_map(params![id, since], |r| {
             Ok((
@@ -96,6 +106,7 @@ impl Repository<'_> {
                 task,
                 "interrupted",
                 &json!({"reason":"User cancelled recovered request"}),
+                None,
             )?;
             false
         } else {

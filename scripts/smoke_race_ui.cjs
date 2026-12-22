@@ -145,7 +145,8 @@ async function mixedSessions() {
   await toggle.press('Space');
   await phone.locator('.mobile-stages button[data-stage=SHIPPED]').tap();
   const soloRace=await add(phone,'对比缓存策略');
-  await soloRace.locator('.topic-switch').tap();
+  await soloRace.locator('.mobile-disclosure > summary').tap();
+  await soloRace.getByRole('switch',{name:'竞赛',exact:true}).tap();
   await soloRace.locator('.race-agents').waitFor();
   await useFixture(phone,soloRace);
   await shot(soloRace,'append-race');

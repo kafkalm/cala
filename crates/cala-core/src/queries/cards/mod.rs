@@ -2,10 +2,11 @@
 //! Space and device snapshots share the projection.
 mod billing;
 pub(crate) use billing::empty_provider_usage;
+pub(crate) mod history;
 mod monitor;
 mod usage;
 use anyhow::Result;
-use rusqlite::Connection;
+use rusqlite::{params, Connection};
 use serde_json::{json, Value};
 use std::collections::{BTreeMap, HashMap};
 use usage::{Tokens, Usage};
@@ -13,6 +14,8 @@ use usage::{Tokens, Usage};
 #[derive(Default)]
 struct Timeline {
     changes: BTreeMap<i64, (i64, i64)>,
+    running: i64,
+    waiting: i64,
     start: Option<i64>,
     end: Option<i64>,
 }
@@ -45,15 +48,16 @@ impl Timeline {
             self.start = Some(self.start.map_or(start, |n| n.min(start)));
         }
         self.end = self.end.max(t.end);
+        self.running += t.running;
+        self.waiting += t.waiting;
         for (&at, &(r, w)) in &t.changes {
             let delta = self.changes.entry(at).or_default();
             delta.0 += r;
             delta.1 += w;
         }
     }
-    fn view(&self, now: i64, terminal: bool) -> Value {
-        let end = self.end.filter(|_| terminal);
-        let (mut r, mut w, mut running, mut waiting) = (0, 0, 0, 0);
+    fn totals(&self, now: i64) -> (i64, i64, Option<i64>) {
+        let (mut r, mut w, mut running, mut waiting) = (0, 0, self.running, self.waiting);
         let mut since = None;
         let mut previous = self.start.unwrap_or(now);
         for (&at, &(dr, dw)) in &self.changes {
@@ -78,12 +82,19 @@ impl Timeline {
         } else if w > 0 {
             waiting += tail;
         }
+        (running, waiting, since)
+    }
+    fn view(&self, now: i64, terminal: bool) -> Value {
+        let end = self.end.filter(|_| terminal);
+        let (running, waiting, since) = self.totals(now);
         json!({"started_at":self.start,"finished_at":end,"elapsed_ms":self.start.map(|s|(end.unwrap_or(now)-s).max(0)),
             "running_ms":self.start.map(|_|running),"waiting_ms":self.start.map(|_|waiting),"waiting_since":since})
     }
 }
 #[derive(Default)]
 struct Card {
+    cursor: i64,
+    events: usize,
     timeline: Timeline,
     phase: Phase,
     requests: HashMap<String, i64>,
@@ -142,11 +153,6 @@ fn terminal(status: &Value) -> bool {
         Some("completed" | "interrupted" | "failed")
     )
 }
-fn usage_view(tokens: Tokens, complete: bool) -> Value {
-    let mut v = json!(tokens);
-    v["complete"] = json!(complete);
-    v
-}
 fn attention(r: &Value, since: Option<&i64>) -> Value {
     let form = &r["interaction"];
     let title = if form["kind"] == "question" {
@@ -164,68 +170,101 @@ fn attention(r: &Value, since: Option<&i64>) -> Value {
 }
 #[derive(Default)]
 struct Group {
+    sessions: usize,
     time: Timeline,
     open: bool,
     tokens: Tokens,
-    started: usize,
-    covered: usize,
     attention: Option<Value>,
 }
 
+// Cache the hot tail, not the entire event log. A task limit alone would
+// still let one long-running session retain an arbitrary number of turns.
+const MAX_CARDS: usize = 512;
+const MAX_EVENTS: usize = 16_384;
+
 #[derive(Default)]
 pub(crate) struct CardCache {
-    billing: billing::Billing,
-    last_event: i64,
-    cards: HashMap<String, Card>,
+    cards: hashlink::LinkedHashMap<String, Card>,
+    events: usize,
+}
+impl CardCache {
+    fn take(&mut self, task: &str) -> Option<Card> {
+        let card = self.cards.remove(task)?;
+        self.events -= card.events;
+        Some(card)
+    }
+
+    fn keep(&mut self, task: &str, card: Card) {
+        if card.events == 0 || card.events > MAX_EVENTS {
+            return;
+        }
+        while self.cards.len() >= MAX_CARDS || self.events + card.events > MAX_EVENTS {
+            let (_, removed) = self.cards.pop_front().unwrap();
+            self.events -= removed.events;
+        }
+        self.events += card.events;
+        self.cards.insert(task.into(), card);
+    }
 }
 
-pub(super) fn project(c: &Connection, cache: &mut CardCache, board: &mut Value) -> Result<()> {
-    let (now,host):(i64,String)=c.query_row("SELECT CAST(round(unixepoch('subsec')*1000) AS INTEGER),host_id FROM pairing_host WHERE singleton=1",[],|r|Ok((r.get(0)?,r.get(1)?)))?;
+pub(super) fn project(
+    c: &Connection,
+    cache: &mut CardCache,
+    board: &mut Value,
+    checkpoints: Vec<Option<String>>,
+) -> Result<()> {
+    let (now, host): (i64, String) = c.query_row(
+        "SELECT CAST(round(unixepoch('subsec')*1000) AS INTEGER),host_id
+         FROM pairing_host WHERE singleton=1",
+        [],
+        |r| Ok((r.get(0)?, r.get(1)?)),
+    )?;
     let device = device(host);
     board["device"] = device.clone();
     board["snapshot_at"] = json!(now);
-    // Both snapshot endpoints apply only new rows from the append-only event log.
-    let latest: i64 = c.query_row("SELECT coalesce(max(id),0) FROM events", [], |r| r.get(0))?;
-    if latest > cache.last_event {
-        let mut q = c.prepare(
-            "SELECT task_id,at,event,data,id FROM card_events WHERE id>? AND id<=? ORDER BY id",
-        )?;
-        let mut rows = q.query([cache.last_event, latest])?;
-        while let Some(r) = rows.next()? {
-            let data = serde_json::from_str(r.get_ref(3)?.as_str()?)?;
-            cache.cards.entry(r.get(0)?).or_default().event(
-                r.get(1)?,
-                r.get_ref(2)?.as_str()?,
-                &data,
-            );
-            cache.last_event = r.get(4)?;
-        }
-        cache.last_event = latest;
-    }
-    let cards = &cache.cards;
-    let mut attention_by_task = HashMap::new();
+    let mut query = c.prepare_cached(
+        "SELECT at,event,data,id FROM card_events WHERE task_id=?1 AND id>?2 ORDER BY id",
+    )?;
+    let mut pending = HashMap::new();
     for r in board["requests"].as_array().unwrap() {
-        if r["status"] != "pending" || r["interaction"]["blocking"] == false {
-            continue;
+        if r["status"] == "pending" && r["interaction"]["blocking"] != false {
+            pending
+                .entry(r["task_id"].as_str().unwrap().to_owned())
+                .or_insert_with(|| r.clone());
         }
-        let task = r["task_id"].as_str().unwrap();
-        let since = cards
-            .get(task)
-            .and_then(|c| c.requests.get(r["id"].as_str()?));
-        attention_by_task
-            .entry(task.to_owned())
-            .or_insert_with(|| attention(r, since));
     }
     let mut groups: HashMap<String, Group> = HashMap::new();
-    let empty = Card::default();
-    for t in board["tasks"].as_array_mut().unwrap() {
+    let tasks = board["tasks"].as_array_mut().unwrap();
+    let cold = tasks.len().saturating_sub(MAX_CARDS);
+    for t in tasks.iter() {
+        let topic = t["topic_id"].as_str().unwrap();
+        groups.entry(topic.into()).or_default().sessions += 1;
+    }
+    for (i, (t, saved)) in tasks.iter_mut().zip(checkpoints).enumerate() {
         let id = t["id"].as_str().unwrap();
-        let card = cards.get(id).unwrap_or(&empty);
-        let a = attention_by_task.remove(id);
+        let group = groups.get_mut(t["topic_id"].as_str().unwrap()).unwrap();
         let done = terminal(&t["status"]);
-        let group = groups
-            .entry(t["topic_id"].as_str().unwrap().into())
-            .or_default();
+        let parallel = group.sessions > 1;
+        let cached = if parallel { cache.take(id) } else { None };
+        let from_cache = cached.is_some();
+        let mut card = match cached {
+            Some(card) => card,
+            None => history::resume(c, id, saved.as_deref(), parallel)?,
+        };
+        // Only a terminal checkpoint is guaranteed current. A cached session
+        // may have run again since the last board read.
+        if from_cache || !done || card.cursor == 0 {
+            let mut rows = query.query(params![id, card.cursor])?;
+            while let Some(r) = rows.next()? {
+                let data = serde_json::from_str(r.get_ref(2)?.as_str()?)?;
+                card.event(r.get(0)?, r.get_ref(1)?.as_str()?, &data);
+                card.cursor = r.get(3)?;
+                card.events += 1;
+            }
+        }
+        let a = pending
+            .remove(id)
+            .map(|r| attention(&r, r["id"].as_str().and_then(|id| card.requests.get(id))));
         if let Some(a) = &a {
             if group
                 .attention
@@ -237,14 +276,16 @@ pub(super) fn project(c: &Connection, cache: &mut CardCache, board: &mut Value) 
         }
         group.open |= !done;
         group.time.merge(&card.timeline);
-        let (tokens, complete) = card.usage.summary();
-        if card.timeline.start.is_some() {
-            group.started += 1;
-            group.covered += usize::from(done && complete);
-        }
+        let tokens = card.usage.summary();
         group.tokens.add(tokens);
-        t["timing"] = card.timeline.view(now, done);
-        t["usage"] = usage_view(tokens, done && complete);
+        let timing = card.timeline.view(now, done);
+        // Streaming a large Done column through the LRU would displace the
+        // very same entries the next snapshot is about to read.
+        if parallel && (!done || i >= cold) {
+            cache.keep(id, card);
+        }
+        t["timing"] = timing;
+        t["usage"] = json!(tokens);
         t["attention"] = json!(a);
     }
     for topic in board["topics"].as_array_mut().unwrap() {
@@ -252,7 +293,7 @@ pub(super) fn project(c: &Connection, cache: &mut CardCache, board: &mut Value) 
             .remove(topic["id"].as_str().unwrap())
             .unwrap_or_default();
         topic["timing"] = g.time.view(now, !g.open);
-        topic["usage"] = usage_view(g.tokens, !g.open && g.started > 0 && g.started == g.covered);
+        topic["usage"] = json!(g.tokens);
         topic["attention"] = json!(g.attention);
         topic["device"] = device.clone();
     }

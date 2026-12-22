@@ -2,7 +2,7 @@ import { useRef, useLayoutEffect } from 'react';
 import { uiText } from '../../i18n';
 import { boardStage } from '../../shared/topics/topic';
 import { RollingCount } from '../../ui/RollingCount';
-import { BoardColumn, boardColumns, type BoardProps } from '../../shared/topics/BoardColumn';
+import { BoardColumn, useBoardColumns, type BoardProps } from '../../shared/topics/BoardColumn';
 
 export function TopicBoard({
   lane,
@@ -11,7 +11,7 @@ export function TopicBoard({
   ...board
 }: BoardProps & { lane: string; selectLane: (lane: string) => void; inert: boolean }) {
   const { t } = board.appearance;
-  const columns = boardColumns(board);
+  const columns = useBoardColumns(board);
   const grid = useRef<HTMLDivElement>(null);
   const stage = boardStage(lane);
   const clicked = useRef(false);

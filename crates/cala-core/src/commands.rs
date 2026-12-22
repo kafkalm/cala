@@ -129,9 +129,9 @@ pub(crate) fn enqueue_start(
     app: &Arc<App>,
     sessions: &mut std::collections::HashMap<String, mpsc::Sender<Control>>,
     id: &str,
-    work: crate::task::handoff::Work,
+    mut work: crate::task::handoff::Work,
 ) -> Result<(), CommandError> {
-    let message = work.1.clone();
+    let message = std::mem::take(&mut work.1);
     let sender = sessions
         .get(id)
         .cloned()
@@ -158,14 +158,13 @@ pub(crate) fn conflict(error: impl std::fmt::Display) -> CommandError {
     CommandError::Conflict(error.to_string())
 }
 pub(crate) async fn command(app: &Arc<App>, id: &str, action: Action) -> CommandResult {
-    let sender = {
+    let (tx, rx) = oneshot::channel();
+    {
         let mut sessions = app.sessions.lock().unwrap();
         if *app.shutdown.borrow() {
             return Err(CommandError::Unavailable("Host is shutting down".into()));
         }
-        if let Some(sender) = sessions.get(id) {
-            sender.clone()
-        } else {
+        let Some(sender) = sessions.get(id) else {
             return match action {
                 Action::Respond { request, response } => {
                     if app
@@ -184,15 +183,14 @@ pub(crate) async fn command(app: &Arc<App>, id: &str, action: Action) -> Command
                 }
                 _ => Err(conflict("No live session")),
             };
-        }
-    };
-    let (tx, rx) = oneshot::channel();
-    sender
-        .try_send(Control {
-            action,
-            reply: Some(tx),
-        })
-        .map_err(|_| conflict("Session closed or busy"))?;
+        };
+        sender
+            .try_send(Control {
+                action,
+                reply: Some(tx),
+            })
+            .map_err(|_| conflict("Session closed or busy"))?;
+    }
     let response = tokio::time::timeout(std::time::Duration::from_secs(45), rx)
         .await
         .map_err(|_| {
@@ -218,8 +216,8 @@ fn resume_one(
     sessions: &mut std::collections::HashMap<String, mpsc::Sender<Control>>,
     id: &str,
 ) -> anyhow::Result<()> {
-    let (work, recovery) = app.db.tasks().recovery_work(id)?;
-    let prompt = work.1.clone();
+    let (mut work, recovery) = app.db.tasks().recovery_work(id)?;
+    let prompt = std::mem::take(&mut work.1);
     let sender = spawn_session(app, sessions, id, work, recovery);
     sender
         .try_send(Control {
@@ -230,7 +228,7 @@ fn resume_one(
     Ok(())
 }
 
-fn spawn_session(
+pub(crate) fn spawn_session(
     app: &Arc<App>,
     sessions: &mut std::collections::HashMap<String, mpsc::Sender<Control>>,
     id: &str,
@@ -285,8 +283,8 @@ fn switch_account_or_agent(
                 })
                 .is_ok()
         } else {
-            let work = tasks.apply_switch(id, &change)?;
-            let prompt = work.1.clone();
+            let mut work = tasks.apply_switch(id, &change)?;
+            let prompt = std::mem::take(&mut work.1);
             spawn_session(app, &mut sessions, id, work, Value::Null)
                 .try_send(Control {
                     action: Action::Start(prompt),

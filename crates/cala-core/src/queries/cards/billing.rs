@@ -1,100 +1,140 @@
 //! Attribute each turn to its execution-time account, including after a handoff.
 use super::usage::Tokens;
+use crate::pricing::{dollars, Meter, Prices};
 use crate::sqlite::Db;
 use anyhow::Result;
 use rusqlite::Connection;
 use serde_json::{json, Value};
-use std::{collections::HashMap, fs, path::Path};
+use std::collections::HashMap;
 
 #[derive(Default, Clone)]
-struct Selection {
-    account: Option<String>,
-    model: Option<String>,
+pub(super) struct Selection {
+    pub(super) account: Option<String>,
+    pub(super) model: Option<String>,
 }
 
 #[derive(Default)]
-struct Turn {
-    selection: Selection,
-    watermark: Option<Tokens>,
-    usage: Option<Tokens>,
-    estimated_watermark: Option<f64>,
-    messages: HashMap<String, Option<f64>>,
-    ended: bool,
+pub(super) struct Turn {
+    pub(super) selection: Selection,
+    pub(super) started_at: i64,
+    tier: &'static str,
+    writes: [u64; 2],
+    requests: Vec<(u64, Meter)>,
+    pub(super) watermark: Option<Tokens>,
+    pub(super) usage: Option<Tokens>,
+    pub(super) estimated_watermark: Option<f64>,
+    receipts: HashMap<String, f64>,
 }
 
-#[derive(Default)]
-struct Thread {
-    selected: Selection,
-    indices: HashMap<String, usize>,
-    turns: Vec<Turn>,
+pub(super) struct Quote {
+    pub(super) usd: Option<f64>,
+    pub(super) reported: bool,
 }
 
-fn dollars(v: &Value) -> Option<f64> {
-    v.as_f64()
-        .or_else(|| v.as_str()?.parse().ok())
-        .filter(|v| v.is_finite() && *v >= 0.)
+impl Tokens {
+    fn meter(self) -> Option<Meter> {
+        Some(Meter {
+            input: self.input_tokens?,
+            output: self.output_tokens?,
+            cached: self.cached_input_tokens.unwrap_or(0),
+            ..Meter::default()
+        })
+    }
 }
 
-impl Thread {
-    fn event(&mut self, kind: &str, frame: &Value) {
-        if kind == "session.ready" {
-            self.selected = Selection {
-                account: frame["provider"].as_str().map(str::to_owned),
-                model: frame["model"].as_str().map(str::to_owned),
-            };
-            return;
+fn tier(frame: &Value) -> Option<&'static str> {
+    let p = &frame["params"];
+    match frame["service_tier"]
+        .as_str()
+        .or_else(|| p["turn"]["serviceTier"].as_str())
+        .or_else(|| p["tokenUsage"]["serviceTier"].as_str())
+        .or_else(|| p["turn"]["error"]["usage"]["speed"].as_str())?
+    {
+        "fast" | "priority" => Some("fast"),
+        "ultrafast" => Some("ultrafast"),
+        "standard" | "default" => Some(""),
+        _ => None,
+    }
+}
+
+impl Turn {
+    pub(super) fn new(
+        account: Option<String>,
+        model: Option<String>,
+        started_at: i64,
+        frame: &Value,
+    ) -> Self {
+        Self {
+            selection: Selection { account, model },
+            started_at,
+            tier: tier(frame).unwrap_or_default(),
+            ..Self::default()
         }
-        let Some(id) = frame["turn"].as_str() else {
-            return;
-        };
-        if kind == "turn.started" {
-            if !self.indices.contains_key(id) {
-                let mut selection = self.selected.clone();
-                if let Some(account) = frame["provider"].as_str() {
-                    selection.account = Some(account.into());
-                }
-                if let Some(model) = frame["model"].as_str() {
-                    selection.model = Some(model.into());
-                }
-                self.indices.insert(id.into(), self.turns.len());
-                self.turns.push(Turn {
-                    selection,
-                    ..Turn::default()
-                });
-            }
-            return;
+    }
+
+    pub(super) fn event(&mut self, kind: &str, frame: &Value) {
+        if let Some(tier) = tier(frame) {
+            self.tier = tier;
         }
-        let Some(&i) = self.indices.get(id) else {
-            return;
-        };
-        let t = &mut self.turns[i];
+        let p = &frame["params"];
+        let usage = &p["tokenUsage"];
         match kind {
-            "model/rerouted" => t.selection.model = frame["model"].as_str().map(str::to_owned),
-            "thread/tokenUsage/updated" if frame["total"].is_object() => {
-                let sample = Tokens::native(&frame["total"]);
-                if t.watermark
+            "model/rerouted" => self.selection.model = p["toModel"].as_str().map(str::to_owned),
+            "thread/tokenUsage/updated" if usage["total"].is_object() => {
+                let sample = Tokens::native(&usage["total"]);
+                if let Some(n) = sample.total_tokens.filter(|n| {
+                    self.watermark
+                        .and_then(|old| old.total_tokens)
+                        .is_none_or(|old| *n > old)
+                }) {
+                    if let Some(request) = Tokens::native(&usage["last"]).meter() {
+                        self.requests.push((n, request));
+                    }
+                }
+                if self
+                    .watermark
                     .is_none_or(|old| sample.total_tokens >= old.total_tokens)
                 {
-                    t.watermark = Some(sample);
+                    self.watermark = Some(sample);
                 }
             }
-            "assistant.usage" => {
-                if let Some(message) = frame["message"].as_str() {
-                    let stored = t.messages.entry(message.into()).or_default();
-                    if let Some(cost) = dollars(&frame["cost"]) {
-                        *stored = Some(cost);
-                    }
+            "claude/event" => {
+                let msg = &p["event"]["message"];
+                if let (Some(message), Some(cost)) =
+                    (msg["id"].as_str(), dollars(&msg["usage"]["cost"]))
+                {
+                    self.receipts.insert(message.into(), cost);
                 }
             }
             "turn/completed" => {
-                t.ended = true;
-                if let Some(usage) = Tokens::completed(frame) {
-                    t.usage = Some(usage);
+                let result = &p["turn"]["error"];
+                if let Some(usage) = Tokens::completed(result) {
+                    self.usage = Some(usage);
+                    let u = &result["usage"];
+                    let long = u["cache_creation"]["ephemeral_1h_input_tokens"]
+                        .as_u64()
+                        .unwrap_or(0);
+                    let short = u["cache_creation"]["ephemeral_5m_input_tokens"]
+                        .as_u64()
+                        .unwrap_or_else(|| {
+                            u["cache_creation_input_tokens"]
+                                .as_u64()
+                                .unwrap_or(0)
+                                .saturating_sub(long)
+                        });
+                    self.writes = [short, long];
+                    if let Some(model) = result["modelUsage"]
+                        .as_object()
+                        .filter(|models| models.len() == 1)
+                        .and_then(|models| models.keys().next())
+                    {
+                        self.selection.model = Some(model.clone());
+                    }
                 }
-                if frame["claude"] == "result" {
+                if result["type"] == "result" {
                     // Claude reports a client-side cumulative estimate, including resumed spend.
-                    if let Some(v) = dollars(&frame["claude_cost"]) {
-                        t.estimated_watermark = Some(v);
+                    if let Some(v) = dollars(&result["total_cost_usd"]) {
+                        self.estimated_watermark = Some(v);
                     }
                 }
             }
@@ -102,114 +142,72 @@ impl Thread {
         }
     }
 
-    fn accumulate(
-        &self,
-        accounts: &mut HashMap<String, Summary>,
-        prices: &HashMap<String, Value>,
-        routers: &std::collections::HashSet<String>,
-    ) {
-        let mut baseline = Tokens::default();
-        let mut usd_baseline = 0.;
-        let mut previous: Option<&Turn> = None;
-        let mut unknown_tokens = false;
-        let mut unknown_price = false;
-        for t in &self.turns {
-            let changed = previous.is_some_and(|p| p.selection.account != t.selection.account);
-            unknown_tokens |= changed && previous.is_some_and(|p| p.watermark.is_none());
-            unknown_price |= previous
-                .is_some_and(|p| p.watermark.is_none() && p.selection.model != t.selection.model);
-            let reset = t
-                .watermark
-                .and_then(|v| v.total_tokens)
-                .zip(baseline.total_tokens)
-                .is_some_and(|(n, o)| n < o);
-            let tokens = t.usage.or_else(|| {
-                t.watermark
-                    .filter(|_| !unknown_tokens && !reset)
-                    .map(|v| Tokens {
-                        input_tokens: delta(v.input_tokens, baseline.input_tokens),
-                        output_tokens: delta(v.output_tokens, baseline.output_tokens),
-                        cached_input_tokens: delta(
-                            v.cached_input_tokens,
-                            baseline.cached_input_tokens,
-                        ),
-                        total_tokens: delta(v.total_tokens, baseline.total_tokens),
-                    })
-            });
-            let price_gap = unknown_price;
-            if let Some(v) = t.watermark {
-                baseline = v;
-                unknown_tokens = false;
-                unknown_price = false;
-            }
-            let claude = t
-                .estimated_watermark
-                .filter(|v| {
-                    *v >= usd_baseline && previous.is_none_or(|p| p.estimated_watermark.is_some())
-                })
-                .map(|v| v - usd_baseline);
-            if let Some(v) = t.estimated_watermark {
-                usd_baseline = v;
-            }
-            previous = Some(t);
-            let Some(account) = t.selection.account.as_ref() else {
-                continue;
-            };
-            let s = accounts.entry(account.clone()).or_default();
-            s.turns += 1;
-            let tokens = tokens.unwrap_or_default();
-            s.tokens.add(tokens);
-            s.tokens_partial |= !t.ended || !tokens.measured();
-            let catalog = if price_gap && t.usage.is_none() {
-                None
-            } else {
-                t.selection
-                    .model
-                    .as_ref()
-                    .filter(|m| m.as_str() != "openrouter/auto")
-                    .and_then(|m| prices.get(account)?.get(m))
-                    .and_then(|p| estimate(p, tokens))
-            };
-            let receipts = routers.contains(account) && !t.messages.is_empty();
-            let known_receipts = receipts
-                .then(|| t.messages.values().flatten().copied().reduce(|a, b| a + b))
-                .flatten();
-            let finished_receipts = receipts && t.messages.values().all(Option::is_some);
-            let estimate = catalog.or(claude);
-            let reported = known_receipts.is_some() && (finished_receipts || estimate.is_none());
-            let cost = if reported { known_receipts } else { estimate };
-            if let Some(cost) = cost {
-                s.cost = Some(s.cost.unwrap_or(0.) + cost);
-                s.reported |= reported;
-                s.estimated |= !reported;
-                s.cost_partial |= reported && !finished_receipts;
-            } else {
-                s.cost_partial = true;
-            }
-            s.cost_partial |= !t.ended;
-        }
+    pub(super) fn claude_delta(&self, baseline: &mut Option<f64>) -> Option<f64> {
+        let previous = std::mem::replace(baseline, self.estimated_watermark)?;
+        self.estimated_watermark
+            .filter(|v| *v >= previous)
+            .map(|v| v - previous)
     }
-}
 
-fn delta(new: Option<u64>, old: Option<u64>) -> Option<u64> {
-    new?.checked_sub(old.unwrap_or(0))
-}
-fn estimate(rates: &Value, tokens: Tokens) -> Option<f64> {
-    let input = dollars(&rates["input"])?;
-    let output = dollars(&rates["output"])?;
-    let cached = tokens.cached_input_tokens.unwrap_or(0);
-    let amount = tokens.input_tokens?.checked_sub(cached)? as f64 * input
-        + cached as f64 * dollars(&rates["cached"]).unwrap_or(input)
-        + tokens.output_tokens? as f64 * output;
-    amount.is_finite().then_some(amount)
+    pub(super) fn quote(
+        &self,
+        connection: &Connection,
+        tokens: Option<Tokens>,
+        claude: Option<f64>,
+    ) -> Result<Quote> {
+        let account = self.selection.account.as_deref().unwrap_or_default();
+        let prices = Prices::for_account(connection, account)?;
+        if prices.router() && !self.receipts.is_empty() {
+            return Ok(Quote {
+                usd: Some(self.receipts.values().sum()),
+                reported: true,
+            });
+        }
+        let Some((model, mut total)) = self
+            .selection
+            .model
+            .as_deref()
+            .zip(tokens.and_then(Tokens::meter))
+        else {
+            return Ok(Quote {
+                usd: claude,
+                reported: false,
+            });
+        };
+        total.writes = self.writes;
+        // A resumed Codex turn can first replay the preceding cumulative sample.
+        let base = self
+            .watermark
+            .and_then(|w| w.total_tokens)
+            .unwrap_or(0)
+            .saturating_sub(tokens.and_then(|t| t.total_tokens).unwrap_or(0));
+        let requests: Vec<_> = self
+            .requests
+            .iter()
+            .filter(|(n, _)| *n > base)
+            .map(|(_, v)| *v)
+            .collect();
+        let price = |plan: crate::pricing::Plan| plan.estimate(self.started_at, total, &requests);
+        let mut usd = prices
+            .connection(model, self.started_at)?
+            .and_then(price)
+            .or(claude);
+        if usd.is_none() {
+            usd = prices
+                .official(model, self.started_at, self.tier)?
+                .and_then(price);
+        }
+        Ok(Quote {
+            usd,
+            reported: false,
+        })
+    }
 }
 
 #[derive(Default)]
 struct Summary {
     tokens: Tokens,
     turns: usize,
-    tokens_partial: bool,
-    cost_partial: bool,
     cost: Option<f64>,
     reported: bool,
     estimated: bool,
@@ -222,9 +220,7 @@ impl Summary {
                 *field = json!(0);
             }
         }
-        value["complete"] = json!(!self.tokens_partial);
         value["cost_usd"] = json!(if self.turns == 0 { Some(0.) } else { self.cost });
-        value["cost_complete"] = json!(!self.cost_partial);
         value["cost_source"] = json!(match (self.reported, self.estimated) {
             (true, true) => Some("mixed"),
             (true, false) => Some("reported"),
@@ -238,91 +234,57 @@ pub(crate) fn empty_provider_usage() -> Value {
     Summary::default().view()
 }
 
-#[derive(Default)]
-pub(super) struct Billing {
-    last_event: i64,
-    threads: HashMap<(String, String), Thread>,
-}
-impl Billing {
-    fn refresh(&mut self, c: &Connection) -> Result<()> {
-        let latest: i64 =
-            c.query_row("SELECT coalesce(max(id),0) FROM events", [], |r| r.get(0))?;
-        if self.last_event == latest {
-            return Ok(());
-        }
-        let mut q=c.prepare("SELECT e.id,e.task_id,e.event,json_patch(e.data,json_object(
-                'provider',json_extract(r.payload,'$.provider_id'),'model',json_extract(r.payload,'$.model'),
-                'claude_cost',json_extract(r.payload,'$.params.turn.error.total_cost_usd')))
-            FROM card_events e JOIN events r ON r.id=e.id WHERE e.id>?1 AND e.id<=?2
-                AND e.event IN ('turn.started','turn/completed','thread/tokenUsage/updated')
-            UNION ALL SELECT id,task_id,'session.ready',json_object('thread',json_extract(payload,'$.thread_id'),
-                'provider',json_extract(payload,'$.configuration.provider_id'),'model',json_extract(payload,'$.configuration.model'))
-                FROM events WHERE id>?1 AND id<=?2 AND kind='session.ready'
-            UNION ALL SELECT id,task_id,'model/rerouted',json_object('thread',json_extract(payload,'$.params.threadId'),
-                'turn',json_extract(payload,'$.params.turnId'),'model',json_extract(payload,'$.params.toModel'))
-                FROM events WHERE id>?1 AND id<=?2 AND kind='agent.frame' AND json_extract(payload,'$.method')='model/rerouted'
-            UNION ALL SELECT id,task_id,'assistant.usage',json_object('thread',json_extract(payload,'$.params.threadId'),
-                'turn',json_extract(payload,'$.params.turnId'),'message',json_extract(payload,'$.params.event.message.id'),
-                'cost',json_extract(payload,'$.params.event.message.usage.cost'))
-                FROM events WHERE id>?1 AND id<=?2 AND kind='agent.frame' AND json_extract(payload,'$.method')='claude/event'
-                AND json_extract(payload,'$.params.event.type')='assistant' AND json_extract(payload,'$.params.event.parent_tool_use_id') IS NULL
-            ORDER BY 1")?;
-        let mut rows = q.query([self.last_event, latest])?;
-        while let Some(r) = rows.next()? {
-            let frame: Value = serde_json::from_str(r.get_ref(3)?.as_str()?)?;
-            if let Some(thread) = frame["thread"].as_str() {
-                self.threads
-                    .entry((r.get(1)?, thread.into()))
-                    .or_default()
-                    .event(r.get_ref(2)?.as_str()?, &frame);
-            }
-            self.last_event = r.get(0)?;
-        }
-        self.last_event = latest;
-        Ok(())
-    }
-}
-
 impl Db {
     pub(crate) fn provider_usage(&self) -> Result<HashMap<String, Value>> {
-        let c = self.0.lock().unwrap();
-        let mut cache = self.2.lock().unwrap();
-        cache.billing.refresh(&c)?;
-        let mut prices = HashMap::new();
-        let mut routers = std::collections::HashSet::new();
-        let dir = c
-            .path()
-            .and_then(|p| Path::new(p).parent())
-            .map(Path::to_owned);
-        let providers = {
-            let mut q=c.prepare("SELECT id,adapter FROM model_connections WHERE adapter IN ('responses','openai','anthropic','openrouter','custom-openai','custom-anthropic')")?;
-            let rows = q.query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)))?;
-            rows.collect::<rusqlite::Result<Vec<_>>>()?
-        };
-        drop(c);
-        for (id, adapter) in providers {
-            if adapter == "openrouter" {
-                routers.insert(id.clone());
-            }
-            if let Some(rates) = dir
-                .as_ref()
-                .and_then(|d| fs::read(d.join("model-prices").join(&id)).ok())
-                .and_then(|bytes| serde_json::from_slice(&bytes).ok())
-            {
-                prices.insert(id, rates);
-            }
-        }
-        let mut accounts = HashMap::new();
-        for thread in cache.billing.threads.values() {
-            thread.accumulate(&mut accounts, &prices, &routers);
-        }
-        Ok(accounts.into_iter().map(|(id, s)| (id, s.view())).collect())
+        self.read_report(|c| {
+            let mut statement = c.prepare_cached(
+                "SELECT account,sum(input),sum(output),sum(cached),sum(total),
+            sum(turns),sum(cost_usd),max(reported),max(estimated)
+            FROM token_usage_history WHERE account<>'' GROUP BY account",
+            )?;
+            let rows = statement.query_map([], |r| {
+                let summary = Summary {
+                    tokens: Tokens {
+                        input_tokens: r.get(1)?,
+                        output_tokens: r.get(2)?,
+                        cached_input_tokens: r.get(3)?,
+                        total_tokens: r.get(4)?,
+                    },
+                    turns: r.get(5)?,
+                    cost: r.get(6)?,
+                    reported: r.get(7)?,
+                    estimated: r.get(8)?,
+                };
+                Ok((r.get(0)?, summary.view()))
+            })?;
+            Ok(rows.collect::<rusqlite::Result<_>>()?)
+        })
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn subscription_estimates_require_a_recognized_provider_and_model() {
+        let dir = tempfile::tempdir().unwrap();
+        let db = Db::open(&dir.path().join("db"), dir.path()).unwrap();
+        let c = db.0.lock().unwrap();
+        let quote = |account: &str, model: &str| {
+            let turn = Turn::new(Some(account.into()), Some(model.into()), 0, &Value::Null);
+            let tokens = Tokens {
+                input_tokens: Some(1_000_000),
+                cached_input_tokens: Some(800_000),
+                output_tokens: Some(100_000),
+                total_tokens: Some(1_100_000),
+            };
+            turn.quote(&c, Some(tokens), None).unwrap().usd
+        };
+        assert_eq!(quote("chatgpt-pool", "gpt-5.4"), Some(2.2));
+        assert_eq!(quote("native-codex", "unpriced"), None);
+        assert_eq!(quote("custom", "gpt-5.4"), None);
+    }
 
     #[test]
     fn cost_and_usage_follow_historical_accounts_and_deduplicate_on_reopen() -> Result<()> {
@@ -338,10 +300,29 @@ mod tests {
             "INSERT INTO model_connections VALUES ('a','A','openrouter','https://example.invalid')",
             [],
         )?;
-        fs::create_dir(dir.path().join("model-prices"))?;
-        fs::write(
-            dir.path().join("model-prices/a"),
-            br#"{"other":{"input":"0.001","output":"0.002","cached":"0.0005"},"free":{"input":"0","output":"0"}}"#,
+        crate::pricing::save_catalog(
+            &db,
+            "a",
+            "https://example.invalid",
+            &[
+                (
+                    "other",
+                    crate::pricing::Rates::per_token(
+                        &json!("0.001"),
+                        &json!("0.002"),
+                        &json!("0.0005"),
+                    )
+                    .unwrap(),
+                ),
+                (
+                    "free",
+                    crate::pricing::Rates::per_token(&json!("0"), &json!("0"), &Value::Null)
+                        .unwrap(),
+                ),
+            ]
+            .into_iter()
+            .map(|(id, rates)| (id.to_owned(), rates.into()))
+            .collect(),
         )?;
         let log = |kind: &str, p: Value| db.tasks().event(&task, kind, p);
         let ready = |provider, model| {
@@ -383,14 +364,20 @@ mod tests {
         start("free-turn")?;
         sample("free-turn", 20, 15, 5, 4)?;
         end("free-turn", Value::Null)?;
+        db.import_usage(&task)?;
+        let activity = db.token_activity("personal", None, &[0, 4_102_444_800_000], None)?;
+        let day = &activity["days"][0];
+        assert_eq!(day["cache_input_tokens"], 15);
+        assert_eq!(day["cached_input_tokens"], 4);
+        assert_eq!(day["cost_usd"], 0.012);
         let current = db.provider_usage()?;
+        assert!(current["a"].get("complete").is_none());
+        assert!(current["a"].get("cost_complete").is_none());
         assert_eq!(current["a"]["total_tokens"], 17);
         assert_eq!(current["a"]["cost_usd"], 0.012);
         assert_eq!(current["a"]["cost_source"], "estimated");
         assert_eq!(current["b"]["total_tokens"], 3);
         assert!(current["b"]["cost_usd"].is_null());
-        assert_eq!(current["b"]["cost_complete"], false);
-        assert_eq!(current["b"]["complete"], true);
         let start = |turn| {
             log(
                 "turn.started",
@@ -404,7 +391,7 @@ mod tests {
             )
         };
         start("3")?;
-        assert!(db.provider_usage()?["c"]["total_tokens"].is_null());
+        assert!(!db.provider_usage()?.contains_key("c"));
         end(
             "3",
             json!({"type":"result","usage":{"input_tokens":0,"output_tokens":0},"total_cost_usd":0.25}),
@@ -414,10 +401,10 @@ mod tests {
             "4",
             json!({"type":"result","usage":{"input_tokens":8,"output_tokens":2},"total_cost_usd":0.40}),
         )?;
+        db.import_usage(&task)?;
         let first = db.provider_usage()?;
         assert_eq!(first["c"]["cost_usd"], 0.40);
         assert_eq!(first["c"]["total_tokens"], 10);
-        assert_eq!(first["c"]["cost_complete"], true);
         start("reset")?;
         end(
             "reset",
@@ -428,9 +415,8 @@ mod tests {
             "after-reset",
             json!({"type":"result","usage":{"input_tokens":1,"output_tokens":0},"total_cost_usd":0.25}),
         )?;
-        let partial = db.provider_usage()?;
-        assert_eq!(partial["c"]["cost_complete"], false);
-        assert_eq!(partial["c"]["cost_usd"], 0.525);
+        db.import_usage(&task)?;
+        assert_eq!(db.provider_usage()?["c"]["cost_usd"], 0.525);
 
         log(
             "turn.started",
@@ -439,17 +425,26 @@ mod tests {
         let receipt = json!({"threadId":"messages","turnId":"paid","event":{"type":"assistant","message":{"id":"response-id","usage":{"cost":0.125}}}});
         frame("claude/event", receipt.clone())?;
         frame("claude/event", receipt)?;
+        // A message without a price must not replace recorded charges with a whole-turn estimate.
+        frame(
+            "claude/event",
+            json!({"threadId":"messages","turnId":"paid","event":{"type":"assistant","message":{"id":"no-charge-data","usage":{}}}}),
+        )?;
         frame(
             "turn/completed",
             json!({"threadId":"messages","turn":{"id":"paid","error":{"type":"result","usage":{"input_tokens":1,"output_tokens":2},"total_cost_usd":1.0}}}),
         )?;
+        db.import_usage(&task)?;
         assert_eq!(db.provider_usage()?["a"]["cost_source"], "mixed");
         assert_eq!(db.provider_usage()?["a"]["cost_usd"], 0.137);
 
-        fs::write(dir.path().join("model-prices/a"), b"broken cache")?;
+        let activity = db.token_activity("personal", None, &[0, 4_102_444_800_000], None)?;
+        let day = &activity["days"][0];
+        assert_eq!(day["cache_input_tokens"], 15);
+        assert!((day["cost_usd"].as_f64().unwrap() - (0.137 + 0.525)).abs() < 1e-9);
+        crate::pricing::save_catalog(&db, "a", "https://example.invalid", &Default::default())?;
         let expected = db.provider_usage()?;
-        assert_eq!(expected["a"]["cost_usd"], 0.125);
-        assert_eq!(expected["a"]["cost_complete"], false);
+        assert_eq!(expected["a"]["cost_usd"], 0.137);
         assert_eq!(expected["b"]["total_tokens"], 3);
         drop(db);
         assert_eq!(Db::open(&path, dir.path())?.provider_usage()?, expected);

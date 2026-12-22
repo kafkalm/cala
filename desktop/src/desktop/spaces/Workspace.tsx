@@ -63,6 +63,7 @@ function DesktopSpace(
     setView,
     editor,
     ready,
+    revision,
     scope,
     activeTask,
     projectId,
@@ -176,6 +177,7 @@ function DesktopSpace(
           onRadar={scope !== 'ALL' ? () => openRadar(projectId) : undefined}
           monitor={
             <WorkspaceMonitor
+              revision={revision}
               openStatistics={openStatistics}
               space={space.id}
               projectId={projectId}

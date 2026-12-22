@@ -1,4 +1,5 @@
-import React, { useCallback, useState } from 'react';
+import React, { useRef, useState } from 'react';
+import { useTopicWindow } from './useTopicWindow';
 import { CircleDashed, Diamond, CheckCircle2 } from 'lucide-react';
 import { boardStage, type Topic } from './topic';
 import type { Appearance } from '../../useAppearance';
@@ -12,61 +13,18 @@ export interface BoardProps {
   renderCard: (card: Topic) => React.ReactNode;
   cards: Topic[];
 }
-// Keep an addressable row for Go To. Recycle untouched cards outside the
-// viewport without changing their measured height or dropping user state.
-function TopicRow({
-  card,
-  renderCard,
-  eager,
-  located,
-  receipt,
-}: {
-  card: Topic;
-  renderCard: BoardProps['renderCard'];
-  eager: boolean;
-  located: boolean;
-  receipt?: React.ReactNode;
-}) {
-  const [height, setHeight] = useState(eager ? 0 : 150);
-  const [activated, setActivated] = useState(false);
-  const observe = useCallback((node: HTMLDivElement | null) => {
-    if (!node) return;
-    const observer = new IntersectionObserver(
-      (entries) => {
-        const { isIntersecting, boundingClientRect } = entries.at(-1)!;
-        if (isIntersecting) setHeight(0);
-        else if (boundingClientRect.height && node.firstElementChild && !node.matches(':focus-within')) {
-          // Reserve the space before removing the article. WebKit anchors scroll
-          // during removal, before React applies new styles to the empty row.
-          node.style.height = boundingClientRect.height + 'px';
-          setHeight(boundingClientRect.height);
-        }
-      },
-      { root: node.parentElement, rootMargin: '1200px 0px' },
-    );
-    observer.observe(node);
-    return () => observer.disconnect();
-  }, []);
-  if (receipt) return receipt;
-  const show = eager || activated || !height;
-  return (
-    <div
-      id={'topic-' + card.id}
-      data-reading-id={card.id}
-      tabIndex={-1}
-      ref={eager || activated ? undefined : observe}
-      className={located ? 'goto-located' : undefined}
-      onClickCapture={() => setActivated(true)}
-      style={show ? undefined : { height }}
-    >
-      {show && renderCard(card)}
-    </div>
-  );
-}
-
-type StackProps = { cards: Topic[]; receipts: BoardProps['receipts']; children: React.ReactNode };
+type StackProps = {
+  cards: Topic[];
+  receipts: BoardProps['receipts'];
+  list: React.RefObject<HTMLDivElement | null>;
+  children: React.ReactNode;
+};
 type StackPosition = { index: number; top: number; height: number };
-type StackSnapshot = { positions: Map<string, StackPosition>; scrollTop: number; active: HTMLButtonElement | null };
+type StackSnapshot = {
+  positions: Map<string, StackPosition>;
+  scrollTop: number;
+  active: HTMLButtonElement | null;
+};
 
 export function focusBoardTask(board: Element | null, taskId: string) {
   const task = board?.querySelector<HTMLButtonElement>('[data-board-task="' + CSS.escape(taskId) + '"]');
@@ -80,20 +38,21 @@ export function focusBoardTask(board: Element | null, taskId: string) {
 
 // Capture the visible rows before React replaces a card with Undo or moves it to another lane.
 class StageCards extends React.Component<StackProps> {
-  list = React.createRef<HTMLDivElement>();
   getSnapshotBeforeUpdate(previous: StackProps) {
     const { cards, receipts } = this.props;
+    if (previous.cards === cards && previous.receipts === receipts) return null;
     const start = previous.cards.findIndex(
       ({ id }, i) => cards[i]?.id !== id || previous.receipts?.has(id) !== receipts?.has(id),
     );
-    const list = this.list.current!;
+    const list = this.props.list.current!;
     if (start < 0 || list.closest('[inert]')) return null;
     const clip = list.getBoundingClientRect(),
       positions = new Map<string, StackPosition>();
     if (clip.right <= 0 || clip.left >= innerWidth) return null;
     const active = list.querySelector<HTMLButtonElement>('[data-board-task]:focus');
-    for (let i = start; cards.length && i < previous.cards.length; i++) {
-      const node = list.children[i];
+    for (const node of list.children) {
+      const i = Number((node as HTMLElement).dataset.index);
+      if (i < start || !previous.cards[i]) continue;
       const { top, bottom, height } = node.getBoundingClientRect();
       if (top >= clip.bottom) break;
       if (bottom > clip.top && node.firstElementChild)
@@ -104,7 +63,7 @@ class StageCards extends React.Component<StackProps> {
   componentDidUpdate(previous: StackProps, _state: unknown, snapshot: StackSnapshot | null) {
     if (!snapshot) return;
     const { cards, receipts } = this.props;
-    const list = this.list.current!;
+    const list = this.props.list.current!;
     // A late snapshot can move the just-focused task after the session has closed.
     const { active } = snapshot;
     if (active?.dataset.boardTask && !active.isConnected && document.activeElement === document.body) {
@@ -112,10 +71,12 @@ class StageCards extends React.Component<StackProps> {
     }
     if (!snapshot.positions.size) return;
     const reduce = matchMedia('(prefers-reduced-motion:reduce)').matches;
-    cards.forEach(({ id }, i) => {
+    Array.from(list.children).forEach((node) => {
+      const row = node as HTMLElement;
+      const i = Number(row.dataset.index);
+      const id = cards[i]?.id;
       const from = snapshot.positions.get(id);
       if (!from) return;
-      const row = list.children[i] as HTMLElement;
       const replaced = previous.receipts?.has(id) !== receipts?.has(id);
       if (!replaced && from.index === i) return;
       row
@@ -146,29 +107,31 @@ class StageCards extends React.Component<StackProps> {
   }
   render() {
     return (
-      <div ref={this.list} className="stage-cards flex-1 overflow-y-auto space-y-3 scrollbar-thin">
+      <div ref={this.props.list} className="stage-cards flex-1 overflow-y-auto space-y-3 scrollbar-thin">
         {this.props.children}
       </div>
     );
   }
 }
 
-export function boardColumns({ appearance: { t }, cards, receipts }: BoardProps) {
-  const columns = [
-    { id: 'HITL', label: t('boardNeedsYou'), Icon: Diamond },
-    { id: 'EXECUTING', label: t('boardWorking'), Icon: CircleDashed },
-    { id: 'SHIPPED', label: t('boardDone'), Icon: CheckCircle2 },
-  ].map((column) => ({ ...column, cards: [] as Topic[], count: 0 }));
-  const byStage = new Map(columns.map((column) => [column.id, column]));
-  for (const card of cards) {
-    const column = byStage.get(boardStage(card.column))!;
-    column.cards.push(card);
-    if (!receipts?.has(card.id)) column.count++;
-  }
+export function useBoardColumns({ appearance: { t, locale }, cards, receipts }: BoardProps) {
+  return React.useMemo(() => {
+    const columns = [
+      { id: 'HITL', label: t('boardNeedsYou'), Icon: Diamond },
+      { id: 'EXECUTING', label: t('boardWorking'), Icon: CircleDashed },
+      { id: 'SHIPPED', label: t('boardDone'), Icon: CheckCircle2 },
+    ].map((column) => ({ ...column, cards: [] as Topic[], count: 0 }));
+    const byStage = new Map(columns.map((column) => [column.id, column]));
+    for (const card of cards) {
+      const column = byStage.get(boardStage(card.column))!;
+      column.cards.push(card);
+      if (!receipts?.has(card.id)) column.count++;
+    }
 
-  return columns;
+    return columns;
+  }, [cards, receipts, t, locale]);
 }
-type Column = ReturnType<typeof boardColumns>[number];
+type Column = ReturnType<typeof useBoardColumns>[number];
 export function BoardColumn({
   column,
   board,
@@ -182,25 +145,51 @@ export function BoardColumn({
 }) {
   const { id, label, Icon, cards, count } = column;
   const { receipts, renderCard, located, selected } = board;
+  const list = useRef<HTMLDivElement>(null);
+  const [interacting, setInteracting] = useState('');
+  // Keep keyboard focus, a menu or a search target mounted even across a
+  // distant scroll. Other rows can be recycled once they leave the overscan.
+  const pinned = React.useMemo(() => {
+    const indices: number[] = [];
+    if (located || selected || interacting || receipts?.size) {
+      for (let i = 0; i < cards.length - 1; i++) {
+        const { id } = cards[i];
+        if (id === located || id === selected || id === interacting || receipts?.has(id)) indices.push(i);
+      }
+    }
+    return indices;
+  }, [cards, receipts, located, selected, interacting]);
+  const renderRows = useTopicWindow({ list, items: cards, pinned, estimate: 150, gap: 12 });
   return (
-    <section data-stage={id} data-current={active} className="stage-column min-w-0 flex flex-col overflow-hidden">
+    <section
+      data-stage={id}
+      data-current={active}
+      className="stage-column min-w-0 flex flex-col overflow-hidden"
+    >
       <header className="stage-heading">
         <Icon size={19} />
         <h2>{label}</h2>
         <RollingCount className="stage-count" value={count} />
       </header>
-      <StageCards cards={cards} receipts={receipts}>
+      <StageCards list={list} cards={cards} receipts={receipts}>
         {!cards.length && empty}
-        {cards.map((card, index) => (
-          <TopicRow
-            key={card.id}
-            card={card}
-            renderCard={renderCard}
-            receipt={receipts?.get(card.id)}
-            located={located === card.id}
-            eager={index < 12 || index === cards.length - 1 || card.id === selected || card.id === located}
-          />
-        ))}
+        {renderRows((card, _, layout) => {
+          const receipt = receipts?.get(card.id);
+          return (
+            <div
+              key={card.id}
+              {...layout}
+              id={receipt ? undefined : 'topic-' + card.id}
+              data-reading-id={card.id}
+              tabIndex={-1}
+              className={located === card.id ? 'goto-located' : undefined}
+              onFocusCapture={() => setInteracting(card.id)}
+              onPointerDownCapture={() => setInteracting(card.id)}
+            >
+              {receipt ?? renderCard(card)}
+            </div>
+          );
+        })}
       </StageCards>
     </section>
   );

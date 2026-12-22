@@ -114,19 +114,14 @@ const builtins: Record<string, Builtin> = {
     icon: Layers,
     read: ({ topic: { usage } }) => {
       if (usage?.total_tokens == null) return;
-      const detail = [
-        usage.complete === false ? t('partialUsage') : '',
-        ...(
-          [
-            ['inputTokens', usage.input_tokens],
-            ['outputTokens', usage.output_tokens],
-            ['cached', usage.cached_input_tokens],
-          ] as const
-        ).flatMap(([label, n]) => (n == null ? [] : [t(label) + ' ' + n.toLocaleString(currentLocale())])),
-      ]
-        .filter(Boolean)
+      const detail = ([
+        ['inputTokens', usage.input_tokens],
+        ['outputTokens', usage.output_tokens],
+        ['cached', usage.cached_input_tokens],
+      ] as const)
+        .flatMap(([label, n]) => (n == null ? [] : [t(label) + ' ' + n.toLocaleString(currentLocale())]))
         .join(' · ');
-      return { text: compactNumber(usage.total_tokens) + (usage.complete === false ? '*' : ''), detail };
+      return { text: compactNumber(usage.total_tokens), detail };
     },
   },
   agent: {

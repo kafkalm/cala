@@ -130,8 +130,26 @@ pub(super) async fn agents() -> Json<Value> {
     Json(json!({"agents":agents}))
 }
 
-pub(super) async fn get_task(State(app): State<Arc<App>>, Path(id): Path<String>) -> ApiResult {
-    app.db.task_detail(&id).map(Json).map_err(task_query_error)
+#[derive(Deserialize)]
+pub(super) struct TaskQuery {
+    #[serde(default)]
+    metrics: bool,
+}
+pub(super) async fn get_task(
+    State(app): State<Arc<App>>,
+    Path(id): Path<String>,
+    Query(query): Query<TaskQuery>,
+) -> ApiResult {
+    report(app, move |db| {
+        if query.metrics {
+            db.task_metrics(&id)
+        } else {
+            db.task_detail(&id)
+        }
+    })
+    .await
+    .map(Json)
+    .map_err(task_query_error)
 }
 fn task_query_error(err: anyhow::Error) -> ApiError {
     if matches!(
@@ -143,14 +161,26 @@ fn task_query_error(err: anyhow::Error) -> ApiError {
         peers::internal(err)
     }
 }
+fn compact_view(
+    app: &App,
+    c: &rusqlite::Connection,
+    id: &str,
+    live: bool,
+) -> Result<Value, ApiError> {
+    let available = live
+        || (cfg!(unix)
+            && app.session_idle_secs > 0
+            && crate::task::compact::can_resume(c, id, app.startup_event_id)?);
+    crate::task::compact::view(c, id, available).map_err(task_query_error)
+}
+
 pub(super) async fn compact_state(
     State(app): State<Arc<App>>,
     Path(id): Path<String>,
 ) -> ApiResult {
     let sessions = app.sessions.lock().unwrap();
-    crate::task::compact::view(&app.db.0.lock().unwrap(), &id, sessions.contains_key(&id))
-        .map(Json)
-        .map_err(task_query_error)
+    let c = app.db.0.lock().unwrap();
+    compact_view(&app, &c, &id, sessions.contains_key(&id)).map(Json)
 }
 pub(super) async fn compact(
     State(app): State<Arc<App>>,
@@ -158,23 +188,38 @@ pub(super) async fn compact(
     headers: axum::http::HeaderMap,
 ) -> ApiResult {
     let key = super::receipts::key(&headers)?;
-    let sessions = app.sessions.lock().unwrap();
-    let sender = sessions.get(&id);
+    let mut sessions = app.sessions.lock().unwrap();
+    if *app.shutdown.borrow() {
+        return Err(ApiError(
+            StatusCode::SERVICE_UNAVAILABLE,
+            "Host is shutting down".into(),
+        ));
+    }
     let c = app.db.0.lock().unwrap();
-    let state = crate::task::compact::view(&c, &id, sender.is_some()).map_err(task_query_error)?;
+    let sender = sessions.get(&id);
+    let state = compact_view(&app, &c, &id, sender.is_some())?;
     if let Some(reason) = state["reason"].as_str() {
         return Err(ApiError(StatusCode::CONFLICT, reason.into()));
     }
-    let slot = sender
-        .unwrap()
-        .try_reserve()
-        .map_err(|_| ApiError(StatusCode::CONFLICT, "session_busy".into()))?;
     let op = json!({"id":key,"status":"running","error":null});
-    crate::task::compact::record(&c, &id, &op)?;
-    slot.send(crate::runtime::Control {
+    let control = crate::runtime::Control {
         action: Action::Compact(key),
         reply: None,
-    });
+    };
+    if let Some(sender) = sender {
+        let slot = sender
+            .try_reserve()
+            .map_err(|_| ApiError(StatusCode::CONFLICT, "session_busy".into()))?;
+        crate::task::compact::record(&c, &id, &op)?;
+        slot.send(control);
+    } else {
+        let work = crate::task::repository::Repository::resume_on(&c, &id)?;
+        crate::task::compact::record(&c, &id, &op)?;
+        drop(c);
+        crate::commands::spawn_session(&app, &mut sessions, &id, work, Value::Null)
+            .try_send(control)
+            .map_err(|_| ApiError(StatusCode::CONFLICT, "session_offline".into()))?;
+    }
     Ok(Json(op))
 }
 pub(super) async fn start(State(app): State<Arc<App>>, Path(id): Path<String>) -> ApiResult {

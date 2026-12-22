@@ -10,7 +10,7 @@ type Props={
   jump:(id:string)=>void;
 };
 
-export function TurnNavigator({entries,scroller,jump}:Props){
+export const TurnNavigator = React.memo(function TurnNavigator({entries,scroller,jump}:Props){
   const turns=useMemo(()=>conversationTurns(entries),[entries]);
   const rail=useRef<HTMLElement>(null);
   const [current,setCurrent]=useState('');
@@ -99,4 +99,4 @@ export function TurnNavigator({entries,scroller,jump}:Props){
       </Tooltip.Portal>
     </Tooltip.Root>}
   </nav>;
-}
+});

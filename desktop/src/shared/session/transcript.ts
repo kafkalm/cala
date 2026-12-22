@@ -1,7 +1,7 @@
 import {uiText,currentLocale} from '../../i18n/catalog.cjs';
 import type {Interaction} from './SessionRequest';
 export type SessionChoice={agent:string;model?:string|null;reasoning_effort?:string|null;permission_mode?:string;provider_id?:string|null};
-export interface SessionTask {race_state?:'candidate'|'inactive';worker_config?:SessionChoice;orchestration_id?:string|null;orchestrate?:boolean;id:string;topic_id:string;title:string;prompt?:string;status:string;session:SessionChoice&{auto_switch?:boolean;context_usage?:{used_tokens:number;limit_tokens:number|null;remaining_percent:number|null}|null;id?:string;native_session_id?:string|null;model?:string;active_turn_id?:string;effective_config?:SessionChoice|null}}
+export interface SessionTask {race_state?:'candidate'|'inactive';worker_config?:SessionChoice;orchestration_id?:string|null;orchestrate?:boolean;id:string;topic_id:string;title:string;prompt?:string;prompt_heading?:string;status:string;session:SessionChoice&{auto_switch?:boolean;context_usage?:{used_tokens:number;limit_tokens:number|null;remaining_percent:number|null}|null;id?:string;native_session_id?:string|null;model?:string;active_turn_id?:string;effective_config?:SessionChoice|null}}
 export interface SessionEvent {cacheDetail?:boolean;id:number;task_id:string;kind:string;payload:any;created_at?:string}
 export interface FilePatch {path:string;diff:string}
 export interface ChatEntry {
@@ -81,7 +81,7 @@ function userMessage(id:string,text:string):ChatEntry{
 }
 
 // Provider events update stable entries rather than appending every streaming chunk.
-export function transcript(events:SessionEvent[], task:SessionTask):ChatEntry[]{
+export function transcript(events:SessionEvent[], task:SessionTask, hasEarlier=false):ChatEntry[]{
   // Updating an existing key preserves the row's position during streaming.
   const entries=new Map<string,ChatEntry>(),requests=new Map<string,any>();
   const blocking=(request:any)=>request.blocking!==0&&request.interaction?.blocking!==false;
@@ -93,7 +93,7 @@ export function transcript(events:SessionEvent[], task:SessionTask):ChatEntry[]{
     if(entry.kind==='user'||entry.kind==='assistant')entry.sentAt=source.created_at;
     const row={...entries.get(entry.id),...entry,sourceEvent:source.id};
     entries.set(entry.id,row);
-    if(startedAt&&entry.kind!=='user')turnRows.set(entry.id,row);
+    if(entry.kind!=='user')turnRows.set(entry.id,row);
     if(entry.kind==='assistant'&&entry.text)lastReply=row;
   }
   function append(id:string,text:string,kind:'assistant'|'activity'='assistant'){const old=entries.get(id);put({id,kind,text:(old?.text||'')+text})}
@@ -132,14 +132,19 @@ export function transcript(events:SessionEvent[], task:SessionTask):ChatEntry[]{
       else if(method==='item/commandExecution/outputDelta')append('tool-'+key,params.delta||'','activity');
       else if(method==='turn/plan/updated')put({id:'plan-'+turn,kind:'plan',text:params.explanation||'',steps:params.plan||[]});
       else if(method==='turn/diff/updated'){
-        for(const row of entries.values()){
+        for(const row of turnRows.values()){
           if(row.kind==='diff'&&row.id.startsWith('tool-'+turn+'-'))entries.delete(row.id);
         }
         put({id:'diff-'+turn,kind:'diff',text:'',files:splitPatch(params.diff||'')});
       }
       else if((method==='item/started'||method==='item/completed')&&item){
         const done=method==='item/completed';
-        if(item.type==='agentMessage')put({id:'message-'+key,kind:'assistant',text:item.text||''});
+        if(item.type==='agentMessage'){
+          // ACP ends with the whole message, even when only its last chunks
+          // are in this page. Preserve its row and replace the fragment.
+          const streamed='acp-message-'+turn;
+          put({id:entries.has(streamed)?streamed:'message-'+key,kind:'assistant',text:item.text||''});
+        }
         else if(item.type==='fileChange'&&!entries.has('diff-'+turn))put({id:'tool-'+key,kind:'diff',text:'',files:(item.changes||[]).map((c:any)=>({path:c.path,diff:c.diff||''}))});
         else if(item.type==='imageGeneration')put({id:'image-'+key,kind:'image',text:'',src:item.result?`data:image/png;base64,${item.result}`:undefined,path:item.path||item.outputPath,title:(item.path||item.outputPath)?.split('/').at(-1)||'image.png'});
         else if(!['userMessage','fileChange'].includes(item.type)){
@@ -185,7 +190,7 @@ export function transcript(events:SessionEvent[], task:SessionTask):ChatEntry[]{
     }else if(event.kind==='provider.quota_resumed'){
       const previous=entries.get('provider-quota-wait');if(previous)put({...previous,status:'completed'});
     }else if(['completed','failed','interrupted'].includes(event.kind)){
-      for(const entry of entries.values())if(entry.status==='running')entry.status=event.kind;
+      for(const entry of turnRows.values())if(entry.status==='running')entry.status=event.kind;
       if(event.kind==='completed'){
         if(p.summary&&p.summary!==lastReply?.text)put({id,kind:'assistant',text:p.summary});
         if(lastReply&&startedAt&&event.created_at){
@@ -209,7 +214,7 @@ export function transcript(events:SessionEvent[], task:SessionTask):ChatEntry[]{
     }
   }
   const rows=Array.from(entries.values());
-  if(task.prompt&&!rows.some(e=>e.kind==='user'))rows.unshift(userMessage('prompt',task.prompt));
+  if(!hasEarlier&&task.prompt&&!rows.some(e=>e.kind==='user'))rows.unshift(userMessage('prompt',task.prompt));
   return rows;
 }
 export function splitPatch(patch:string):FilePatch[]{
