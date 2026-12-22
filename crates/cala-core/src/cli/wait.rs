@@ -76,6 +76,76 @@ pub async fn result(
     result.with_context(|| format!("Unable to wait. Check with {command}"))
 }
 
+// Follow the operation that was accepted, even when another turn starts before the next poll.
+pub async fn task(
+    client: &CoreClient,
+    host: Option<&str>,
+    data: Value,
+    seconds: Option<u64>,
+) -> Result<Value> {
+    let task = data.get("task").unwrap_or(&data);
+    let id = task["task_id"]
+        .as_str()
+        .or_else(|| task["id"].as_str())
+        .context("Missing task receipt")?;
+    let base = host_path(host, &format!("/v1/tasks/{id}/result"))?;
+    let mut start = task["start"].as_i64();
+    let poll = async {
+        let mut result = task.clone();
+        loop {
+            if result["task_id"].is_string()
+                && !matches!(result["status"].as_str(), Some("running" | "queued"))
+            {
+                return Ok::<_, anyhow::Error>(result);
+            }
+            let path = start
+                .map(|n| format!("{base}?start={n}"))
+                .unwrap_or_else(|| base.clone());
+            result = client
+                .request(Method::GET, &path, None, None)
+                .await?
+                .json()
+                .await?;
+            start = start.or_else(|| result["start"].as_i64());
+            if result["status"] == "running" || result["status"] == "queued" {
+                tokio::time::sleep(Duration::from_millis(500)).await;
+            }
+        }
+    };
+    if let Some(s) = seconds {
+        if let Ok(out) = tokio::time::timeout(Duration::from_secs(s), poll).await {
+            return out;
+        }
+        let target = host.map(|h| format!(" --host {h}")).unwrap_or_default();
+        let cursor = start.map(|n| format!(" --start {n}")).unwrap_or_default();
+        bail!("Timed out after {s}s. Check with cala{target} task wait {id}{cursor}")
+    }
+    poll.await
+}
+
+pub async fn bot(client: &CoreClient, data: Value, seconds: Option<u64>) -> Result<Value> {
+    let flow = data["flow"].as_str().context("Missing Bot job")?;
+    let path = format!("/v1/bot/jobs/{flow}/wait");
+    let poll = async {
+        loop {
+            let receipt: Value = client
+                .request(Method::GET, &path, None, None)
+                .await?
+                .json()
+                .await?;
+            if receipt["pending"] != true {
+                return Ok(receipt);
+            }
+        }
+    };
+    match seconds {
+        Some(s) => tokio::time::timeout(Duration::from_secs(s), poll)
+            .await
+            .with_context(|| format!("Timed out after {s}s. Check with cala bot wait {flow}"))?,
+        None => poll.await,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

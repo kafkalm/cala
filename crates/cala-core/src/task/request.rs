@@ -16,6 +16,7 @@ impl Repository<'_> {
         c: &Connection,
         space: Option<&str>,
         active: bool,
+        topics: Option<&str>,
     ) -> Result<Vec<Value>> {
         // Drive the query from the sparse pending index. Do not fetch or
         // decode approvals belonging to archived topics or another space.
@@ -27,8 +28,9 @@ impl Repository<'_> {
             JOIN space_projects sp ON sp.project_id=o.project_id
             WHERE t.id=r.task_id AND (?1 IS NULL OR sp.space_id=?1)
               AND (NOT ?2 OR o.archived_at IS NULL)
+              AND (?3 IS NULL OR o.id IN (SELECT value FROM json_each(?3)))
         )",
-            params![space, active],
+            params![space, active, topics],
         )
     }
 

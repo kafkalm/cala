@@ -264,7 +264,13 @@ pub(super) fn authenticate(app: &App, req: &mut Request<Body>) -> Result<(), Api
     let actor_header = req.headers().get("cala-mesh-actor");
     let token = bearer(req).ok_or_else(denied)?;
     let owner = token == app.token;
-    let workspace = path.starts_with("/v1/workspace/") || path.starts_with("/v1/bot/");
+    // Local task assignments have their own source identity, not a paired device.
+    let session = req
+        .extensions()
+        .get::<crate::agent_cli::Identity>()
+        .is_some();
+    let workspace =
+        path.starts_with("/v1/workspace/") || (!session && path.starts_with("/v1/bot/"));
     let writing = req.method() != Method::GET && req.headers().contains_key("idempotency-key");
     if path != "/v1/pairing/code" && !workspace && !internal && !writing && actor_header.is_none() {
         return Ok(());
@@ -379,13 +385,19 @@ fn allowed(method: &Method, path: &str, bot: bool) -> bool {
     let work = match *method {
         Method::GET => matches!(
             p.as_slice(),
-            ["snapshot" | "spaces" | "events" | "orchestrations" | "project-sessions"]
+            ["snapshot"
+                | "spaces"
+                | "events"
+                | "orchestrations"
+                | "project-sessions"
+                | "tasks"
+                | "topics"]
                 | ["spaces", _, "snapshot"]
                 | ["operations" | "orchestrations" | "races" | "tasks", _]
                 | [
                     "tasks",
                     _,
-                    "requests" | "changes" | "skills" | "files" | "file"
+                    "requests" | "result" | "changes" | "skills" | "files" | "file"
                 ]
                 | [
                     "tasks",

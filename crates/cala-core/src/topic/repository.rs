@@ -160,7 +160,8 @@ impl Repository<'_> {
         let work = Tasks::claim_on(tx, &task.id, None, false)?;
         task.status = "running".into();
         topic.entry_task_id = Some(task.id.clone());
-        let response = serde_json::json!({"topic":topic,"task":task});
+        let mut response = serde_json::json!({"topic":topic,"task":task});
+        response["task"]["start"] = tx.last_insert_rowid().into();
         Ok((task.id, response, work))
     }
 

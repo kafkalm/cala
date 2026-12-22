@@ -17,6 +17,7 @@ const core = spawn(path.join(root, 'target/debug/cala-core'), [], {
     CALA_DATA_DIR: path.join(dir, 'core'),
     CALA_TOKEN: token,
     CALA_CODEX_BIN: path.join(root, 'scripts/fixtures/codex.py'),
+    CALA_CLAUDE_BIN: path.join(root, 'scripts/fixtures/other_agent.py'),
   },
   stdio: ['ignore', 'ignore', 'pipe'],
 });
@@ -400,7 +401,17 @@ async function comparison() {
 
 async function attention() {
   const title = '优化下主按钮配色、字体大小。';
-  await start(3, title, title);
+  if (process.argv.includes('--cli')) {
+    const {topic,task} = await api('topics/start', {project_id:'inspiration', title, prompt:'fixture-topic-race', agent:'codex'});
+    for (let i=0; i<150 && (await api('tasks/'+task.id)).status==='running'; i++) await pause(100);
+    assert.equal((await api('tasks/'+task.id+'/result')).summary,'collaboration verified');
+    for (const page of [desktop,phone]) {
+      const card=page.locator('[id="topic-'+topic.id+'"] .execution-card');
+      await card.locator('.race-bar').filter({hasText:'2/2'}).waitFor();
+      await shot(card,page===desktop?'cli-desktop':'cli-mobile');
+    }
+    console.log('PASS cross-agent race from a normal session on both boards');
+  } else await start(3, title, title);
   const bell = desktop.locator('.notification-trigger[data-panel=attention]');
   const tab = phone.locator('.mobile-tabs [data-tab=attention]');
   await bell.locator('strong').filter({hasText:/^1$/}).waitFor();
@@ -408,7 +419,9 @@ async function attention() {
   await bell.click();
   await tab.tap();
   for (const [page, selector] of [[desktop,'.wm-pending-item'],[phone,'.mobile-request']]) {
-    const item = page.locator(selector).filter({hasText:title});
+    // iOS labels an existing Topic's race with its assignment.
+    const label = page===phone && process.argv.includes('--cli') ? 'Draft two alternatives' : title;
+    const item = page.locator(selector).filter({hasText:label});
     await item.getByText('待选方案').waitFor();
     await shot(item, page===desktop?'desktop-decision':'mobile-decision');
     await item.click();

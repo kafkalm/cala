@@ -11,16 +11,20 @@ pub const ROUTES: &[Route] = &[
     ("project sessions", "GET", "/v1/project-sessions", "Find native Agent sessions and their working directories"),
     ("project create", "POST", "/v1/projects", "Create a project from a name or JSON"),
     ("project set", "PATCH", "/v1/projects/{project}", "Change project defaults"),
-    ("topic list", "GET", "/v1/snapshot", "List topics in a project"),
+    ("topic list", "GET", "/v1/topics", "List topics in a project"),
     ("topic create", "POST", "/v1/topics", "Save a draft without starting work"),
     ("topic start", "POST", "/v1/topics/start", "Create a topic and start its first task"),
     ("topic run", "POST", "/v1/topics/{topic}/run", "Start a saved topic"),
     ("topic archive", "POST", "/v1/topics/{topic}/archive", "Move a topic to the archive"),
     ("topic restore", "DELETE", "/v1/topics/{topic}/archive", "Restore an archived topic"),
-    ("task list", "GET", "/v1/snapshot", "List tasks in a topic"),
+    ("task list", "GET", "/v1/tasks", "List tasks in a topic"),
+    ("task search", "GET", "/v1/tasks", "Find tasks by title, prompts or final replies"),
+    ("task wait", "GET", "/v1/tasks/{task}/result", "Wait for this turn to end or need input"),
+    ("task changes", "GET", "/v1/tasks/{task}/changes", "List worktree changes or show one patch"),
+    ("task files", "GET", "/v1/tasks/{task}/files", "Browse the task directory or find files by name"),
     ("task get", "GET", "/v1/tasks/{task}", "Show a task and its session"),
-    ("task read", "GET", "/v1/tasks/{task}/session/history", "Read this session or a specified task"),
-    ("task send", "POST", "/v1/tasks/{task}/reply", "Send a message to the agent"),
+    ("task read", "GET", "/v1/tasks/{task}/session/history", "Read history oldest first, or --last for the latest turn"),
+    ("task send", "POST", "/v1/tasks/{task}/reply", "Steer an active turn or start a follow-up when idle"),
     ("task requests", "GET", "/v1/tasks/{task}/requests", "List questions and approvals"),
     ("task respond", "POST", "/v1/tasks/{task}/requests/{request}/respond", "Answer a pending request from JSON"),
     ("task create", "POST", "/v1/tasks", "Queue a task without running it"),
@@ -35,7 +39,7 @@ pub const ROUTES: &[Route] = &[
     ("task compact-status", "GET", "/v1/tasks/{task}/session/compact", "Check compaction status"),
     ("task history", "GET", "/v1/tasks/{task}/session/history", "Read session history as JSON"),
     ("task reply", "POST", "/v1/tasks/{task}/reply", "Send a structured message"),
-    ("race start", "POST", "/v1/tasks/{commander}/races", "Run competing workers on one assignment"),
+    ("race start", "POST", "/v1/tasks/{commander}/races", "Start a Topic race or a Commander worker race"),
     ("race get", "GET", "/v1/races/{race}", "Review race entries"),
     ("race choose", "POST", "/v1/races/{race}/adopt", "Apply an entry or keep the original"),
     ("radar scanners", "GET", "/v1/radar/scanners", "List scanner concurrency"),
@@ -56,6 +60,7 @@ pub const ROUTES: &[Route] = &[
     ("radar open", "POST", "/v1/projects/{project}/radar/findings/{finding}/start", "Start a topic from a finding"),
     ("radar archive", "POST", "/v1/projects/{project}/radar/findings/{finding}/archive", "Archive a finding"),
     ("radar restore", "POST", "/v1/projects/{project}/radar/findings/{finding}/restore", "Restore an archived finding"),
+    ("bot ask", "POST", "/v1/bot/ask", "Ask Cala Bot to help from this task"),
     ("bot attention", "GET", "/v1/bot/attention", "Review tasks that need attention"),
     ("bot jobs", "GET", "/v1/bot/jobs", "List unfinished Bot jobs"),
     ("bot wait", "GET", "/v1/bot/jobs/{flow}/wait", "Wait for a verified result from an earlier Bot job"),
@@ -117,6 +122,8 @@ fn group(name: &'static str, about: &'static str) -> Command {
 }
 
 pub fn cli() -> Command {
+    let role = std::env::var("CALA_ROLE").unwrap_or_default();
+    let session = matches!(role.as_str(), "task" | "worker" | "commander");
     let mut root = group("cala", "Manage Cala projects, tasks and agents")
         .version(env!("CARGO_PKG_VERSION"))
         .arg(arg!(--json "Emit structured results").global(true).help_heading("Global options"))
@@ -129,7 +136,7 @@ pub fn cli() -> Command {
         ("project", "Projects and defaults"),
         ("topic", "Drafts and active topics"),
         ("task", "Sessions, assignments and progress"),
-        ("race", "Competing workers and selection"),
+        ("race", "Competing agents and selection"),
         ("radar", "Monitoring, sources and findings"),
         ("bot", "Jobs, deliveries, attention and history"),
         ("memory", "Cala Bot preferences and decisions"),
@@ -152,6 +159,26 @@ pub fn cli() -> Command {
         .subcommand(group("github","GitHub sources"))
         .subcommand(group("feishu","Feishu chats"))
         .subcommand(group("email","Mailbox folders")));
+    if session {
+        for group in [
+            "cloud",
+            "provider",
+            "peer",
+            "extension",
+            "email",
+            "memory",
+            "radar",
+            "operation",
+        ] {
+            root = root.mut_subcommand(group, |c| c.hide(true));
+        }
+    }
+    if session || role == "bot" {
+        root = root.after_help(
+            "Use cala context for current IDs. Run cala task --help for collaboration commands.",
+        );
+        root=root.mut_subcommand("task", |c|c.after_help("Use Task or Session IDs. Examples:\n  cala task search login\n  cala task read ID --last\n  cala task send ID --if-idle --wait 'Check the fix'"));
+    }
     for &(name, method, path, about) in ROUTES {
         let mut words = name.split_whitespace().collect::<Vec<_>>();
         let verb = words.pop().unwrap();
@@ -188,13 +215,49 @@ pub fn cli() -> Command {
                         .required(false)
                         .help("Defaults to the current commander");
                 }
-                if matches!(name, "task read" | "task get") && field == "task" {
+                if matches!(
+                    name,
+                    "task read"
+                        | "task get"
+                        | "task files"
+                        | "task changes"
+                        | "task requests"
+                        | "task compact-status"
+                ) && field == "task"
+                {
                     arg = arg.required(false).help("Defaults to the current task");
                 }
                 command = command.arg(arg);
             }
         }
-        let command = options(command, name, method);
+        let mut command = options(command, name, method);
+        if session
+            && !matches!(
+                name,
+                "board" | "project list" | "connector status" | "connector connect" | "race start"
+            )
+            && !crate::session_access::permits(
+                &method.parse().unwrap(),
+                path,
+                "{commander}",
+                role == "commander",
+            )
+        {
+            command = command.hide(true);
+        }
+        if (!session && name == "bot ask")
+            || (role == "bot"
+                && matches!(
+                    name,
+                    "task switch-agent"
+                        | "task dispatch"
+                        | "task rework"
+                        | "task result"
+                        | "race choose"
+                ))
+        {
+            command = command.hide(true);
+        }
         match words.as_slice() {
             [] => root = root.subcommand(command),
             [group] => root = root.mut_subcommand(*group, |c| c.subcommand(command)),
@@ -249,7 +312,17 @@ fn options(c: Command, name: &str, method: &str) -> Command {
             .arg(arg!(--request <ID> "Stable assignment ID for retries").value_parser(id))
             .arg(arg!(<TEXT> "Instructions or - for stdin"))
     };
+    let c = if matches!(
+        name,
+        "task send" | "task run" | "task resume" | "topic start" | "topic run" | "bot ask"
+    ) {
+        wait(c)
+    } else {
+        c
+    };
     match name {
+        "board"=>c.arg(space),
+        "bot ask"=>c.arg(arg!(<TEXT> "Request or - for stdin")),
         "snapshot" | "workspace" | "events" | "peers" | "task history" => c.hide(true),
         "task reply" => c.arg(body).hide(true),
         "peer ssh" => c.arg(arg!(<TARGET>)),
@@ -275,13 +348,20 @@ fn options(c: Command, name: &str, method: &str) -> Command {
             .arg(arg!(<NAME> "Project name, JSON or -"))
             .arg(space)
             .arg(arg!(--workdir <PATH>)),
-        "topic list" => c.arg(arg!(<PROJECT>).value_parser(id)),
+        "topic list" => c.arg(arg!([PROJECT] "Defaults to the current project").value_parser(id)),
         "topic create" | "topic start" => c
             .arg(arg!(<PROJECT> "Project ID, JSON or -"))
             .arg(arg!([TITLE] "Topic title"))
             .arg(arg!(--prompt <TEXT> "Instructions or - for stdin").requires("TITLE")),
-        "task list" => c.arg(arg!(<TOPIC>).value_parser(id)),
+        "task list" => c.arg(arg!([TOPIC] "Defaults to the current topic").value_parser(id)),
+        "task search" => c.arg(arg!(<TEXT>)).arg(project).arg(space).arg(before).arg(limit).arg(arg!(--topic <ID>).value_parser(id)),
+        "task changes" => c.arg(arg!(--path <FILE> "Show the patch for one file")),
+        "task files" => c.arg(arg!(--path <DIR>)).arg(query).arg(arg!(--cursor <CURSOR>)),
+        "task wait"=>c.arg(arg!(--start <EVENT> "Pin to a previously returned turn start").value_parser(value_parser!(i64).range(1..)))
+            .arg(arg!(--timeout <SECONDS>).value_parser(value_parser!(u64).range(1..))),
+
         "task read" => c
+            .arg(arg!(--last "Return the latest turn and its final reply").conflicts_with_all(["after","limit","CURSOR"]))
             .arg(
                 arg!([CURSOR])
                     .hide(true)
@@ -300,7 +380,10 @@ fn options(c: Command, name: &str, method: &str) -> Command {
         "task dispatch" => assignment(c),
         "task rework" => assignment(c.arg(arg!(<WORKER>).value_parser(id))),
         "task result" | "race get" => wait(c),
-        "race start" => assignment(c).arg(
+        "race start" => assignment(c)
+            .arg(arg!(--topic <ID> "Run on this Topic. Defaults to the current Topic outside Commander sessions")
+                .value_parser(id).conflicts_with("commander"))
+            .arg(
             arg!(--agent <AGENT> "Repeat at least twice, using AGENT or AGENT:MODEL")
                 .action(ArgAction::Append)
                 .required(true),

@@ -39,6 +39,7 @@ mod pair_code;
 mod pairing;
 mod remote_routes;
 pub(crate) use pairing::enable_lan as restore_pairing_access;
+mod collaboration;
 mod mesh;
 pub(crate) mod mesh_memory;
 mod peers;
@@ -319,9 +320,10 @@ pub fn router(app: Arc<App>) -> Router {
             "/v1/topics/{id}/archive",
             post(workspace::set_archived).delete(workspace::set_archived),
         )
-        .route("/v1/topics", post(topic))
+        .route("/v1/topics", get(collaboration::topics).post(topic))
         .route("/v1/topics/{id}", axum::routing::patch(rename))
-        .route("/v1/tasks", post(task))
+        .route("/v1/tasks", get(collaboration::tasks).post(task))
+        .route("/v1/tasks/{id}/result", get(collaboration::result))
         .route("/v1/tasks/{id}", get(get_task))
         .route(
             "/v1/tasks/{id}/switch-agent",
@@ -401,9 +403,16 @@ async fn auth(
         let Some(path) = mesh::bot_path(req.method(), req.uri().path()) else {
             return unauthorized();
         };
-        let Some(turn) = bot::authorized(&app, token, req.method(), &path) else {
+        let Some(turn) = bot::authorized(&app, token, &path) else {
             return unauthorized();
         };
+        if !bot::permitted(req.method(), &path) {
+            return ApiError(
+                StatusCode::FORBIDDEN,
+                "Unavailable to Cala Bot. See cala bot capabilities".into(),
+            )
+            .into_response();
+        }
         req.extensions_mut().insert(turn);
     } else if token.starts_with("session-") && token != app.token {
         let Some(identity) = app.cli_sessions.lock().unwrap().get(token).cloned() else {
@@ -412,7 +421,7 @@ async fn auth(
         if !identity.permits(req.method(), req.uri().path()) {
             return ApiError(
                 StatusCode::FORBIDDEN,
-                "Command outside the current Cala session".into(),
+                "Unavailable to this session. See cala task --help or ask Cala Bot with cala bot ask".into(),
             )
             .into_response();
         }

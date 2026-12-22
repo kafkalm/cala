@@ -18,6 +18,14 @@ pub(crate) fn optional_selection<'de, D: serde::Deserializer<'de>>(
 }
 
 impl AgentChoice {
+    pub(crate) fn check_session(&self, session: bool) -> Result<()> {
+        anyhow::ensure!(
+            !session
+                || (self.permission_mode.is_none() && self.commander_permission_mode.is_none()),
+            "Choose permissions in Cala"
+        );
+        Ok(())
+    }
     pub(crate) fn spec<'a>(
         &'a self,
         default: &'a (String, Option<String>),

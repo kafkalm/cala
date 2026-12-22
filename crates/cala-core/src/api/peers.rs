@@ -180,7 +180,7 @@ pub(super) fn supported(method: &Method, path: &str) -> bool {
     match *method {
         Method::GET => matches!(
             parts.as_slice(),
-            ["extensions"]
+            ["extensions" | "tasks" | "topics"]
                 | ["connectors", "installations"]
                 | ["connectors", "feishu" | "slack", "setup"]
                 | ["git"
@@ -224,7 +224,13 @@ pub(super) fn supported(method: &Method, path: &str) -> bool {
                 | [
                     "tasks",
                     _,
-                    "requests" | "file" | "files" | "skills" | "changes" | "switch-agent"
+                    "requests"
+                        | "result"
+                        | "file"
+                        | "files"
+                        | "skills"
+                        | "changes"
+                        | "switch-agent"
                 ]
                 | ["tasks", _, "browser", "snapshot" | "screenshot"]
                 | ["tasks", _, "delegations", _]

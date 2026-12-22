@@ -2,6 +2,7 @@
 """Deterministic app-server peer; exercises both directions without calling a model."""
 import json
 import os
+import subprocess
 import sys
 import threading
 import time
@@ -294,10 +295,57 @@ for line in sys.stdin:
             complete(turn,text='verbatim')
             continue
         if prompt == 'fixture-background':
-            import subprocess
             # A live process in the agent's process group must survive idle checks.
             subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(30)'])
             complete(turn, text='Still working')
+            continue
+        if prompt=='fixture-collaboration':
+            ctx=cli('context')
+            assert cli('project','list') and cli('topic','list') and cli('board')['projects']
+            assert 'dispatch' not in subprocess.check_output(['cala','task','--help'],text=True)
+            sibling=cli('task','create',ctx['topic_id'],'Other','--prompt','hello')
+            sid=sibling['session']['id']
+            result=cli('task','run',sid,'--wait','--timeout','6')
+            assert result['status']=='completed' and result['summary']=='Fixture completed',result
+            assert cli('task','read',sid,'--last')==result
+            assert cli('task','search','Fixture completed')['items'][0]['task_id']==sibling['id']
+            assert cli('task','read',sid)['entries'][0]['text']=='hello'
+            assert len(cli('task','list'))==2
+            assert 'entries' in cli('task','files',sid)
+            assert 'entries' in cli('task','changes',sid)
+            assert '403' in cli('bot','wait',str(uuid.uuid4()),reject=True)
+            assert '404' in cli('task','list','missing',reject=True)
+            second=cli('task','send',sid,'--if-idle','--wait','--timeout','6','next')
+            assert second['start']>result['start'] and second['prompt']=='next'
+            assert cli('task','wait',sid,'--start',str(result['start']))==result
+            page=cli('task','search','Fixture completed','--topic',ctx['topic_id'],'--limit','1')
+            assert page['next']==second['event_id']
+            earlier=cli('task','search','Fixture completed','--topic',ctx['topic_id'],'--before',str(page['next']))
+            assert earlier['items'][0]['event_id']==result['event_id']
+            key=str(uuid.uuid4())
+            job=cli('bot','ask','--key',key,'--wait','--timeout','15','fixture-collaboration-bot')
+            assert job['ready'] and job['reply']=='verified draft',job
+            assert cli('bot','ask','--key',key,'fixture-collaboration-bot')['flow']==job['flow']
+            receipt=cli('bot','wait',job['flow'],'--until','task')
+            assert receipt['ready'] and any(o['kind']=='task' for o in receipt['objects']),receipt
+        if prompt in ('fixture-collaboration','fixture-topic-race'):
+            ctx=cli('context')
+            assert ctx['role']=='task' and 'start' in subprocess.check_output(['cala','race','--help'],text=True)
+            command=['race','start','--agent','codex','--agent','claude','--request','variants',
+                     '--wait','--timeout','10','Draft two alternatives']
+            race=cli(*command)
+            assert race==cli(*command)==cli('race','get',race['race_id'])
+            assert [e['summary'] for e in race['entries']]==['Fixture completed','Completed fixture'],race
+            assert len({cli('task','get',e['id'])['worktree'] for e in race['entries']})==2
+            assert '403' in cli('race','choose',race['race_id'],'original',reject=True)
+            topic=next(t for t in cli('board')['topics'] if t['id']==ctx['topic_id'])
+            assert len(topic['races'])==1
+            entry=topic['races'][0]
+            assert entry['id']==race['race_id'] and entry['needs_decision'] and not entry['automatic']
+            assert entry['roots']==[e['id'] for e in race['entries']]
+            assert next(t for t in cli('topic','list') if t['id']==ctx['topic_id'])['races']==topic['races']
+            assert all('usage' in t and 'timing' in t for t in cli('task','list'))
+            complete(turn,text='collaboration verified')
             continue
         if prompt == 'fixture-cli-session':
             from delegation import verify_session

@@ -167,6 +167,11 @@ impl Repository<'_> {
         }
         Ok(())
     }
+    pub fn turn_start(&self, id: &str) -> Result<i64> {
+        Ok(self.0.lock().unwrap().query_row(
+            "SELECT id FROM metric_events WHERE task_id=? AND kind IN ('started','session.agent_switched') ORDER BY id DESC LIMIT 1",
+            [id], |r| r.get(0))?)
+    }
     pub fn claim(
         &self,
         id: &str,

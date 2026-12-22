@@ -140,27 +140,7 @@ pub(crate) fn bot(
 
 impl Identity {
     pub fn permits(&self, method: &Method, path: &str) -> bool {
-        let Some(path) = path.strip_prefix("/v1/") else {
-            return false;
-        };
-        let parts = path.split('/').collect::<Vec<_>>();
-        match (method, parts.as_slice()) {
-            (&Method::GET, ["tasks", task, "session", "history"] | ["tasks", task]) => {
-                *task == self.task
-            }
-            (
-                &Method::POST,
-                ["tasks", task, "dispatches" | "races"] | ["tasks", task, "dispatches", "rework"],
-            )
-            | (&Method::GET, ["tasks", task, "delegations", _]) => {
-                self.commander && *task == self.task
-            }
-            (&Method::GET, ["races", _]) | (&Method::POST, ["races", _, "adopt"]) => self.commander,
-            // The existing "Connect with an agent" flow uses the local connector CLI.
-            (&Method::GET, ["connection-catalog"] | ["connectors", "installations"]) => true,
-            (&Method::GET | &Method::POST, ["connectors", "feishu" | "slack", "setup"]) => true,
-            _ => false,
-        }
+        cala_core::session_access::permits(method, path, &self.task, self.commander)
     }
 }
 
@@ -194,7 +174,11 @@ mod tests {
             commander: false,
         };
         assert!(identity.permits(&Method::GET, "/v1/tasks/a/session/history"));
-        assert!(!identity.permits(&Method::GET, "/v1/tasks/b/session/history"));
+        assert!(identity.permits(&Method::GET, "/v1/tasks/b/session/history"));
+        assert!(identity.permits(&Method::POST, "/v1/tasks/b/reply"));
+        assert!(!identity.permits(&Method::PUT, "/v1/tasks/b/session/config"));
+        assert!(!identity.permits(&Method::POST, "/v1/bot/send"));
+        assert!(!identity.permits(&Method::POST, "/v1/tasks/b/requests/r/respond"));
         assert!(!identity.permits(&Method::POST, "/v1/tasks/a/dispatches"));
         assert!(!identity.permits(&Method::POST, "/v1/races/q/adopt"));
         identity.commander = true;
@@ -216,6 +200,8 @@ mod tests {
             assert_eq!(section.contains("cala task read --limit"), role != "bot");
             assert_eq!(section.contains("`visualize`"), role != "bot");
             assert_eq!(section.contains("cala task read TASK"), role == "bot");
+            assert!(section.contains("cala task search"));
+            assert_eq!(section.contains("cala bot ask"), role != "bot");
             assert_eq!(section.contains("cala connector status"), role != "bot");
         }
     }

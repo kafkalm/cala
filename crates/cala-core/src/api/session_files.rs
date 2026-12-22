@@ -1,3 +1,4 @@
+use super::collaboration::TaskPath;
 use super::*;
 use anyhow::{ensure, Context};
 use grep_matcher::Matcher;
@@ -64,7 +65,7 @@ const FILE_LIMIT: u64 = 16 * 1024 * 1024;
 
 pub(super) async fn files(
     State(app): State<Arc<App>>,
-    Path(task): Path<String>,
+    TaskPath(task): TaskPath,
     Query(input): Query<Input>,
 ) -> ApiResult {
     browse(&app, Scope::Task(task), input).await

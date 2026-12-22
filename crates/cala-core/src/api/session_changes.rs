@@ -1,3 +1,4 @@
+use super::collaboration::TaskPath;
 use super::*;
 use anyhow::{ensure, Context};
 use std::{
@@ -15,7 +16,7 @@ pub(super) struct Input {
 
 pub(super) async fn changes(
     State(app): State<Arc<App>>,
-    Path(task): Path<String>,
+    TaskPath(task): TaskPath,
     Query(input): Query<Input>,
 ) -> ApiResult {
     let (root, project, guard) = app.task_directory(&task).await?;

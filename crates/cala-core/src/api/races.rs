@@ -41,7 +41,13 @@ struct Contestant {
     worker: Option<AgentChoice>,
 }
 #[derive(Deserialize)]
-pub(super) struct Existing {
+#[serde(untagged)]
+pub(super) enum Existing {
+    Assignment(Assignment),
+    Configured(Configured),
+}
+#[derive(Deserialize)]
+pub(super) struct Configured {
     prompt: String,
     race: Race,
     #[serde(default)]
@@ -52,8 +58,20 @@ pub(super) async fn start_existing(
     State(app): State<Arc<App>>,
     Path(id): Path<String>,
     operation: Option<axum::Extension<receipts::OperationId>>,
-    Json(mut body): Json<Existing>,
+    session: Option<axum::Extension<crate::agent_cli::Identity>>,
+    bot: Option<axum::Extension<bot::BotTurn>>,
+    Json(input): Json<Existing>,
 ) -> ApiResult {
+    let mut body = match input {
+        Existing::Assignment(args) => return start_assignment(&app, &id, None, args).await,
+        Existing::Configured(body) if session.is_none() && bot.is_none() => body,
+        _ => {
+            return Err(ApiError(
+                StatusCode::FORBIDDEN,
+                "Use cala race start to run a Topic race".into(),
+            ))
+        }
+    };
     crate::attachments::attach(&app.data, &mut body.prompt, &body.attachments)?;
     let input = topic_input(&app, &id, body.prompt)?;
     start(
@@ -333,7 +351,7 @@ pub(super) async fn details(
     if let Some(axum::Extension(actor)) = actor {
         let owns = db
             .query_row(
-                "SELECT EXISTS(SELECT 1 FROM races WHERE id=? AND commander=?)",
+                "SELECT EXISTS(SELECT 1 FROM races WHERE id=? AND (commander IS NULL OR commander=?))",
                 params![id, actor.task],
                 |r| r.get::<_, bool>(0),
             )
@@ -557,70 +575,43 @@ pub(super) async fn dispatch(
     Path(task): Path<String>,
     Json(args): Json<Assignment>,
 ) -> ApiResult {
-    let request = args.request_id.clone();
-    let id = start_workers(&app, &task, args).await?;
-    Ok(Json(json!({"race_id":id,"request_id":request})))
+    let parent = app.db.tasks().get_task(&task)?;
+    start_assignment(&app, &parent.topic_id, Some(&parent), args).await
 }
 
-async fn start_workers(app: &Arc<App>, task: &str, args: Assignment) -> Result<String> {
-    let Assignment {
-        request_id: key,
-        instructions: prompt,
-        agents,
-    } = args;
-    required(&key)?;
-    let parent = app.db.tasks().get_task(task)?;
-    {
-        let db = app.db.0.lock().unwrap();
-        let previous: Option<String> = db
-            .query_row(
-                "SELECT id FROM races WHERE commander=? AND request_id=?",
-                params![task, key],
-                |r| r.get(0),
-            )
-            .optional()?;
-        if let Some(id) = previous {
-            let mut stmt = db.prepare(
-                "SELECT t.prompt, s.provider_name, e.model FROM racers x
-                 JOIN tasks t ON t.id=x.task JOIN sessions s ON s.task_id=t.id
-                 JOIN task_execution e ON e.task_id=t.id WHERE x.race=? ORDER BY x.rowid",
-            )?;
-            let mut rows = stmt.query([&id])?;
-            for worker in agents {
-                let row = rows.next()?.context("Request already used")?;
-                let model = match worker.model {
-                    Some(model) => Some(model),
-                    None => {
-                        crate::model_providers::default_choice(
-                            &db,
-                            &parent.topic_id,
-                            &worker.agent,
-                        )?
-                        .1
-                    }
-                };
-                ensure!(
-                    row.get::<_, String>(0)? == prompt
-                        && row.get::<_, String>(1)? == worker.agent
-                        && row.get::<_, Option<String>>(2)? == model,
-                    "Request already used"
-                );
-            }
-            ensure!(rows.next()?.is_none(), "Request already used");
-            return Ok(id);
-        }
+// Topic races share the board and checkout machinery. Only a Commander's
+// own worker race gets an automatic decision.
+async fn start_assignment(
+    app: &Arc<App>,
+    topic: &str,
+    parent: Option<&crate::task::Task>,
+    args: Assignment,
+) -> ApiResult {
+    required(&args.request_id)?;
+    let commander = parent.map(|p| p.id.as_str());
+    let receipt = |id: &str| Json(json!({"race_id":id,"request_id":args.request_id}));
+    if let Some(id) = previous_assignment(app, topic, commander, &args)? {
+        return Ok(receipt(&id));
     }
-    ensure!(
-        parent.orchestrate && parent.status == "running",
-        "Commander is not running"
-    );
-    let input = topic_input(app, &parent.topic_id, prompt)?;
+    if parent.is_some_and(|p| !p.orchestrate || p.status != "running") {
+        return Err(ApiError(
+            StatusCode::BAD_REQUEST,
+            "Commander is not running".into(),
+        ));
+    }
+    let input = topic_input(app, topic, args.instructions)?;
     let race = Race {
-        kind: "worker".into(),
-        commander: Some(task.into()),
-        automatic: true,
-        request_id: Some(key),
-        contestants: agents
+        kind: if parent.is_some() {
+            "worker"
+        } else {
+            "individual"
+        }
+        .into(),
+        commander: commander.map(str::to_owned),
+        automatic: parent.is_some(),
+        request_id: Some(args.request_id.clone()),
+        contestants: args
+            .agents
             .into_iter()
             .map(|w| Contestant {
                 agent: AgentChoice {
@@ -632,8 +623,46 @@ async fn start_workers(app: &Arc<App>, task: &str, args: Assignment) -> Result<S
             })
             .collect(),
     };
-    let response = start(app, Some(&parent.topic_id), input, race, None)
-        .await
-        .map_err(|e| anyhow::anyhow!(e.1))?;
-    Ok(response.0["race"].as_str().unwrap().to_owned())
+    let response = start(app, Some(topic), input, race, None).await?;
+    Ok(receipt(response.0["race"].as_str().unwrap()))
+}
+
+fn previous_assignment(
+    app: &App,
+    topic: &str,
+    commander: Option<&str>,
+    args: &Assignment,
+) -> Result<Option<String>> {
+    let db = app.db.0.lock().unwrap();
+    let previous: Option<String> = db
+        .query_row(
+            "SELECT id FROM races WHERE topic=? AND commander IS ? AND request_id=?",
+            params![topic, commander, args.request_id],
+            |r| r.get(0),
+        )
+        .optional()?;
+    if let Some(id) = previous {
+        let mut stmt = db.prepare(
+            "SELECT t.prompt, s.provider_name, e.model FROM racers x
+                 JOIN tasks t ON t.id=x.task JOIN sessions s ON s.task_id=t.id
+                 JOIN task_execution e ON e.task_id=t.id WHERE x.race=? ORDER BY x.rowid",
+        )?;
+        let mut rows = stmt.query([&id])?;
+        for worker in &args.agents {
+            let row = rows.next()?.context("Request already used")?;
+            let model = match worker.model.clone() {
+                Some(model) => Some(model),
+                None => crate::model_providers::default_choice(&db, topic, &worker.agent)?.1,
+            };
+            ensure!(
+                row.get::<_, String>(0)? == args.instructions
+                    && row.get::<_, String>(1)? == worker.agent
+                    && row.get::<_, Option<String>>(2)? == model,
+                "Request already used"
+            );
+        }
+        ensure!(rows.next()?.is_none(), "Request already used");
+        return Ok(Some(id));
+    }
+    Ok(None)
 }

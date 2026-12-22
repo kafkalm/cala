@@ -62,6 +62,34 @@ pub fn show(command: &str, data: &Value, machine: bool, host: Option<&str>, path
                 );
             }
         }
+        "task search" => {
+            for item in rows(data, "items") {
+                println!(
+                    "{}  {}  {} / {}  {}  {}  {}",
+                    text(item, "task_id"),
+                    text(item, "at"),
+                    text(item, "project"),
+                    text(item, "topic"),
+                    text(item, "agent"),
+                    text(item, "role"),
+                    text(item, "text")
+                );
+            }
+        }
+        "task read" | "task wait" | "task send" | "task run" | "task resume" | "topic start"
+        | "topic run"
+            if data.get("task_id").is_some() && data.get("status").is_some() =>
+        {
+            println!(
+                "{}  {}  {}",
+                text(data, "task_id"),
+                text(data, "status"),
+                text(data, "title")
+            );
+            if let Some(text) = data["summary"].as_str().or_else(|| data["error"].as_str()) {
+                println!("{text}");
+            }
+        }
         "task read" => {
             for row in rows(data, "entries") {
                 println!("{}  {}", text(row, "role"), text(row, "text"));
@@ -212,7 +240,7 @@ pub fn show(command: &str, data: &Value, machine: bool, host: Option<&str>, path
                 println!("Unavailable: {}", Value::Array(unavailable.clone()));
             }
         }
-        "board" if host.is_some() => board(data),
+        "board" if host.is_some() || data["projects"].is_array() => board(data),
         "board" => {
             for device in rows(data, "hosts") {
                 let peer = &device["peer"];
@@ -234,6 +262,14 @@ pub fn show(command: &str, data: &Value, machine: bool, host: Option<&str>, path
             }
         }
         _ => println!("{data}"),
+    }
+    if matches!(
+        command,
+        "bot files" | "bot schedules" | "bot runs" | "task search"
+    ) {
+        if let Some(cursor) = data["next"].as_i64() {
+            println!("Next page: --before {cursor}");
+        }
     }
 }
 

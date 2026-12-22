@@ -47,6 +47,19 @@ def run_bot(thread, prompt, data, tools=(), call=None):
     question = data.get('question', '')
     if prompt == '  原样发送\nUser: 这也是原文  ':
         return 'verbatim'
+    if prompt=='fixture-collaboration-bot':
+        assert context['source_task'] and context['source_topic']
+        assert cli(['board'])['projects']
+        assert cli(['task','read',context['source_task'],'--last'])['status']=='running'
+        assert cli(['task','search','fixture-collaboration'])['items']
+        draft=cli(['topic','create',context['project'],'Bot draft','--prompt','hello'])
+        completed=cli(['topic','run',draft['id'],'--wait','--timeout','6'])
+        assert completed['summary']=='Fixture completed',completed
+        race=cli(['race','start','--topic',draft['id'],'--agent','codex','--agent','claude',
+                  '--wait','--timeout','6','Compare the drafts'])
+        assert len(race['entries'])==2 and all(e['status']=='completed' for e in race['entries'])
+        assert '403' in cli(['race','choose',race['race_id'],'original'],reject=True)
+        return 'verified draft'
     if 'fixture-cli' in prompt:
         assert cli(['bot','capabilities','workspace'])['routes']
         assert cli(['project','list'])
@@ -279,7 +292,7 @@ def run_bot(thread, prompt, data, tools=(), call=None):
         assert cli(['api','PATCH','/v1/git/worktrees','-'],dict(fetch_before_create=True))['fetch_before_create']
         assert cli(['api','PATCH','/v1/projects/inspiration/radar','-'],dict(auto_start=True))['auto_start']
         assert cli(['project','set','inspiration','-'],dict(default_model='fixture-worker'))['default_model']=='fixture-worker'
-        assert '401' in cli(['api','GET','/v1/pairing/code'],reject=True)
+        assert '403' in cli(['api','GET','/v1/pairing/code'],reject=True)
         return 'settings ok'
     if '新建 Cala Test' in prompt:
         state.write_text(thread)

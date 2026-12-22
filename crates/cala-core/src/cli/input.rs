@@ -99,6 +99,15 @@ pub fn prepare(name: &str, args: &ArgMatches, ctx: &Value) -> Result<Request> {
     } else {
         template
     };
+    let template = if name == "race start"
+        && (get("topic").is_some() || (get("commander").is_none() && ctx["role"] != "commander"))
+    {
+        "/v1/topics/{topic}/races"
+    } else if name == "task read" && args.get_flag("last") {
+        "/v1/tasks/{task}/result"
+    } else {
+        template
+    };
     let mut path = String::new();
     for segment in template.split('/').skip(1) {
         path.push('/');
@@ -114,6 +123,11 @@ pub fn prepare(name: &str, args: &ArgMatches, ctx: &Value) -> Result<Request> {
                 "task" => get("task")
                     .or_else(|| ctx["task_id"].as_str())
                     .context("Specify a task ID outside a Cala session")?,
+                "topic" if name == "race start" => {
+                    get("topic").or_else(|| ctx["topic_id"].as_str()).context(
+                        "Specify --topic ID for a Topic race or --commander ID for a worker race",
+                    )?
+                }
                 "commander" => get("commander")
                     .or_else(|| {
                         ctx["task_id"]
@@ -186,10 +200,71 @@ pub fn prepare(name: &str, args: &ArgMatches, ctx: &Value) -> Result<Request> {
                 );
             }
         }
-        "board" if args.contains_id("host") => path = "/v1/snapshot".into(),
+        "board" => {
+            if let Some(space) = get("space").or_else(|| ctx["space_id"].as_str()) {
+                path = if ctx["role"] == "bot"
+                    || (ctx["role"].is_null() && !args.contains_id("host"))
+                {
+                    format!("/v1/workspace/spaces/{space}/snapshot")
+                } else {
+                    format!("/v1/spaces/{space}/snapshot")
+                };
+            } else if args.contains_id("host") {
+                path = "/v1/snapshot".into();
+            }
+        }
+        "topic list" => param(
+            "project_id",
+            Some(
+                get("PROJECT")
+                    .or_else(|| ctx["project_id"].as_str())
+                    .context("Specify a project ID")?,
+            ),
+        ),
+        "task list" => param(
+            "topic_id",
+            Some(
+                get("TOPIC")
+                    .or_else(|| ctx["topic_id"].as_str())
+                    .context("Specify a topic ID")?,
+            ),
+        ),
+        "task search" => {
+            param("q", get("TEXT"));
+            param("topic_id", get("topic"));
+            param("project_id", get("project"));
+            param(
+                "space",
+                get("space").or_else(|| {
+                    if get("project").is_none() && get("topic").is_none() {
+                        ctx["space_id"].as_str()
+                    } else {
+                        None
+                    }
+                }),
+            );
+            param("limit", number("limit").map(|n| n.to_string()).as_deref());
+            param("before", number("before").map(|n| n.to_string()).as_deref());
+        }
+        "task wait" => param(
+            "start",
+            args.get_one::<i64>("start")
+                .map(|n| n.to_string())
+                .as_deref(),
+        ),
+        "task changes" => param("path", get("path")),
+        "task files" => {
+            param("path", get("path"));
+            if let Some(q) = get("query") {
+                param("mode", Some("name"));
+                param("q", Some(q));
+            }
+            param("cursor", get("cursor"));
+        }
+        "bot ask" => body = Some(json!({"prompt":input(required("TEXT"))?})),
         "project list" => {
             param("projects_only", Some("true"));
-            if let Some(space) = get("space") {
+            if let Some(space) = get("space").or_else(|| ctx["space_id"].as_str()) {
                 path = format!("/v1/spaces/{space}/snapshot")
             }
         }

@@ -24,6 +24,9 @@ pub async fn cli_main() -> ExitCode {
     if args.len() == 3 && args[1] == "help" && args[2] == "api" {
         let width = catalog::ROUTES.iter().map(|r| r.0.len()).max().unwrap_or(0);
         for &(name, method, path, _) in catalog::ROUTES {
+            if name == "race start" {
+                println!("{name:width$}  {method:6} /v1/topics/{{topic}}/races");
+            }
             println!("{name:width$}  {method:6} {path}")
         }
         return ExitCode::SUCCESS;
@@ -149,7 +152,10 @@ async fn run(
         client = client.with_reason(reason)
     }
     if method != Method::GET {
-        if path.starts_with("/v1/hosts/") || name == "task compact" || client.is_bot() {
+        if path.starts_with("/v1/hosts/")
+            || matches!(name, "task compact" | "bot ask")
+            || client.is_bot()
+        {
             key.get_or_insert_with(uuid::Uuid::new_v4);
         }
         if let Some(id) = key {
@@ -224,24 +230,20 @@ async fn run(
                 fields.remove("size");
             }
         }
-        "project list" | "topic list" | "task list" => {
-            let (collection, filter) = match name {
-                "topic list" => ("topics", Some(("project_id", "PROJECT"))),
-                "task list" => ("tasks", Some(("topic_id", "TOPIC"))),
-                _ => ("projects", None),
-            };
-            data = data[collection].take();
-            let items = data.as_array_mut().context("Missing snapshot collection")?;
-            if let Some((field, parent)) = filter {
-                let id = args.get_one::<String>(parent).unwrap();
-                items.retain(|item| item[field] == *id);
-            }
-        }
+        "project list" => data = data["projects"].take(),
         _ => {}
     }
-    let waiting = matches!(args.try_get_one::<bool>("wait"), Ok(Some(&true)));
+    let waiting =
+        name == "task wait" || matches!(args.try_get_one::<bool>("wait"), Ok(Some(&true)));
     if waiting {
-        data = wait::result(&client, host, data, args.get_one::<u64>("timeout").copied()).await?;
+        let timeout = args.get_one::<u64>("timeout").copied();
+        data = match name {
+            "task dispatch" | "task rework" | "task result" | "race start" | "race get" => {
+                wait::result(&client, host, data, timeout).await?
+            }
+            "bot ask" => wait::bot(&client, data, timeout).await?,
+            _ => wait::task(&client, host, data, timeout).await?,
+        };
     }
     if matches!(name, "task dispatch" | "task rework" | "task result") {
         // The native turn repeats tool output and billing details. The receipt
@@ -286,7 +288,7 @@ mod tests {
     #[test]
     fn every_shortcut_builds_the_declared_request() {
         let app = catalog::cli();
-        let ctx = json!({"role":"commander","task_id":"id","flow_id":"id"});
+        let ctx = json!({"role":"commander","task_id":"id","flow_id":"id","project_id":"id","topic_id":"id"});
         for &(name, method, path, _) in catalog::ROUTES {
             let mut cmd = &app;
             let mut words: Vec<_> = name.split_whitespace().collect();

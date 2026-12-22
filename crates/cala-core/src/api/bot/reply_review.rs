@@ -7,7 +7,7 @@ use tokio::sync::Semaphore;
 
 static SLOTS: Semaphore = Semaphore::const_new(3);
 
-fn stored(db: &Connection) -> Result<Option<Value>> {
+pub(super) fn stored(db: &Connection) -> Result<Option<Value>> {
     let raw: Option<String> = db
         .query_row("SELECT selection FROM bot_agent WHERE id=1", [], |r| {
             r.get(0)

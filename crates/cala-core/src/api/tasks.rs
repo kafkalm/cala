@@ -1,3 +1,4 @@
+use super::collaboration::TaskPath;
 use super::*;
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -17,8 +18,10 @@ pub(crate) use crate::task::agent_choice::AgentChoice;
 pub(super) async fn task(
     State(app): State<Arc<App>>,
     operation: Option<axum::Extension<super::receipts::OperationId>>,
+    session: Option<axum::Extension<crate::agent_cli::Identity>>,
     Json(mut body): Json<NewTask>,
 ) -> ApiResult {
+    body.agent.check_session(session.is_some())?;
     let key = operation.as_ref().map(|op| op.0 .0.as_str());
     required(&body.title)?;
     crate::attachments::attach(&app.data, &mut body.prompt, &body.attachments)?;
@@ -142,7 +145,7 @@ pub(super) struct TaskQuery {
 }
 pub(super) async fn get_task(
     State(app): State<Arc<App>>,
-    Path(id): Path<String>,
+    TaskPath(id): TaskPath,
     Query(query): Query<TaskQuery>,
 ) -> ApiResult {
     report(app, move |db| {
@@ -156,7 +159,7 @@ pub(super) async fn get_task(
     .map(Json)
     .map_err(task_query_error)
 }
-fn task_query_error(err: anyhow::Error) -> ApiError {
+pub(super) fn task_query_error(err: anyhow::Error) -> ApiError {
     if matches!(
         err.downcast_ref::<rusqlite::Error>(),
         Some(rusqlite::Error::QueryReturnedNoRows)
@@ -181,7 +184,7 @@ fn compact_view(
 
 pub(super) async fn compact_state(
     State(app): State<Arc<App>>,
-    Path(id): Path<String>,
+    TaskPath(id): TaskPath,
 ) -> ApiResult {
     let sessions = app.sessions.lock().unwrap();
     let c = app.db.0.lock().unwrap();
@@ -189,7 +192,7 @@ pub(super) async fn compact_state(
 }
 pub(super) async fn compact(
     State(app): State<Arc<App>>,
-    Path(id): Path<String>,
+    TaskPath(id): TaskPath,
     headers: axum::http::HeaderMap,
 ) -> ApiResult {
     let key = super::receipts::key(&headers)?;
@@ -227,7 +230,7 @@ pub(super) async fn compact(
     }
     Ok(Json(op))
 }
-pub(super) async fn start(State(app): State<Arc<App>>, Path(id): Path<String>) -> ApiResult {
+pub(super) async fn start(State(app): State<Arc<App>>, TaskPath(id): TaskPath) -> ApiResult {
     Ok(Json(launch(app, id, None)?))
 }
 #[derive(Deserialize)]
@@ -240,7 +243,7 @@ pub(super) struct Reply {
 }
 pub(super) async fn reply(
     State(app): State<Arc<App>>,
-    Path(id): Path<String>,
+    TaskPath(id): TaskPath,
     Json(mut body): Json<Reply>,
 ) -> ApiResult {
     crate::attachments::attach(&app.data, &mut body.prompt, &body.attachments)?;
@@ -256,17 +259,19 @@ pub(super) async fn reply(
                 "Task is still active".into(),
             ));
         }
-        Ok(Json(
-            command(
-                &app,
-                &id,
-                Action::Steer {
-                    prompt: body.prompt,
-                    expected: None,
-                },
-            )
-            .await?,
-        ))
+        let start = app.db.tasks().turn_start(&id)?;
+        let mut receipt = command(
+            &app,
+            &id,
+            Action::Steer {
+                prompt: body.prompt,
+                expected: task.session.active_turn_id,
+            },
+        )
+        .await?;
+        receipt["start"] = start.into();
+        receipt["id"] = id.into();
+        Ok(Json(receipt))
     } else {
         Ok(Json(launch(app, id, Some(body.prompt))?))
     }
@@ -280,7 +285,7 @@ pub(super) struct Steer {
 }
 pub(super) async fn steer(
     State(app): State<Arc<App>>,
-    Path(id): Path<String>,
+    TaskPath(id): TaskPath,
     Json(mut body): Json<Steer>,
 ) -> ApiResult {
     crate::attachments::attach(&app.data, &mut body.prompt, &body.attachments)?;
@@ -298,13 +303,13 @@ pub(super) async fn steer(
         .await?,
     ))
 }
-pub(super) async fn resume(State(app): State<Arc<App>>, Path(id): Path<String>) -> ApiResult {
+pub(super) async fn resume(State(app): State<Arc<App>>, TaskPath(id): TaskPath) -> ApiResult {
     Ok(Json(crate::commands::resume_interrupted(app, id)?))
 }
-pub(super) async fn interrupt(State(app): State<Arc<App>>, Path(id): Path<String>) -> ApiResult {
+pub(super) async fn interrupt(State(app): State<Arc<App>>, TaskPath(id): TaskPath) -> ApiResult {
     Ok(Json(command(&app, &id, Action::Interrupt).await?))
 }
-pub(super) async fn requests(State(app): State<Arc<App>>, Path(id): Path<String>) -> ApiResult {
+pub(super) async fn requests(State(app): State<Arc<App>>, TaskPath(id): TaskPath) -> ApiResult {
     Ok(Json(json!({"requests":app.db.tasks().requests(&id)?})))
 }
 #[derive(Deserialize)]
@@ -365,7 +370,7 @@ pub(super) struct SwitchQuery {
 
 pub(super) async fn switch_status(
     State(app): State<Arc<App>>,
-    Path(id): Path<String>,
+    TaskPath(id): TaskPath,
     Query(query): Query<SwitchQuery>,
 ) -> ApiResult {
     app.db
@@ -378,7 +383,7 @@ pub(super) async fn switch_status(
 
 pub(super) async fn switch_agent(
     State(app): State<Arc<App>>,
-    Path(id): Path<String>,
+    TaskPath(id): TaskPath,
     Json(change): Json<crate::task::handoff::Switch>,
 ) -> ApiResult {
     crate::agents::AgentKind::parse(&change.agent)?;
@@ -405,7 +410,7 @@ pub(crate) struct HistoryPage {
 }
 pub(super) async fn history(
     State(app): State<Arc<App>>,
-    Path(id): Path<String>,
+    TaskPath(id): TaskPath,
     Query(page): Query<HistoryPage>,
 ) -> ApiResult {
     Ok(Json(app.db.tasks().history(

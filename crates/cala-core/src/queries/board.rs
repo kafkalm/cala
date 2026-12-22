@@ -214,6 +214,18 @@ impl Db {
     }
 
     pub(crate) fn board(&self, space: Option<&str>, view: BoardView) -> Result<Value> {
+        self.filtered_board(space, view, None, None)
+    }
+
+    // Keep the same metrics, race entries and pending requests as the board,
+    // without loading prompts or histories from unrelated Topics.
+    pub(crate) fn filtered_board(
+        &self,
+        space: Option<&str>,
+        view: BoardView,
+        project: Option<&str>,
+        topic: Option<&str>,
+    ) -> Result<Value> {
         let active = view != BoardView::All;
         let mut reader = self.2.reader.lock().unwrap();
         let revision = if active {
@@ -244,14 +256,25 @@ impl Db {
         };
         let tx = c.unchecked_transaction()?;
         let c = &*tx;
-        let projects = projects(c, space)?;
-        let mut topics = topics(c, space, active)?;
+        let filtered = project.is_some() || topic.is_some();
+        if let Some(id) = project {
+            c.query_row("SELECT 1 FROM projects WHERE id=?", [id], |_| Ok(()))?;
+        }
+        let projects = if filtered {
+            Vec::new()
+        } else {
+            projects(c, space)?
+        };
+        let mut topics = topics(c, space, active, project, topic)?;
+        if topic.is_some() && topics.is_empty() {
+            return Err(rusqlite::Error::QueryReturnedNoRows.into());
+        }
         // Reuse the same set of visible IDs throughout the projection. In particular
         // archived sessions, candidates and sources never enter a workspace read.
         let ids = serde_json::to_string(&topics.iter().map(|t| &t["id"]).collect::<Vec<_>>())?;
         let (tasks, checkpoints) =
             Repository::for_topics(c, &ids, view.project_prompts(&mut topics))?;
-        let requests = Repository::board_requests(c, space, active)?;
+        let requests = Repository::board_requests(c, space, active, filtered.then_some(&ids))?;
         let mut board = json!({});
         board["projects"] = Value::Array(projects);
         board["topics"] = Value::Array(topics);
@@ -318,7 +341,13 @@ pub(crate) fn projects(c: &Connection, space: Option<&str>) -> Result<Vec<Value>
     Ok(rows.collect::<rusqlite::Result<_>>()?)
 }
 
-fn topics(c: &Connection, space: Option<&str>, active: bool) -> Result<Vec<Value>> {
+fn topics(
+    c: &Connection,
+    space: Option<&str>,
+    active: bool,
+    project: Option<&str>,
+    topic: Option<&str>,
+) -> Result<Vec<Value>> {
     let scope = if active {
         "AND t.archived_at IS NULL"
     } else {
@@ -329,9 +358,9 @@ fn topics(c: &Connection, space: Option<&str>, active: bool) -> Result<Vec<Value
                 t.entry_task_id,st.status,t.archived_at
          FROM topics t JOIN topic_states st ON st.id=t.id
          JOIN space_projects sp ON sp.project_id=t.project_id
-         WHERE (?1 IS NULL OR sp.space_id=?1) {scope} ORDER BY t.rowid"
+         WHERE (?1 IS NULL OR sp.space_id=?1) AND (?2 IS NULL OR t.project_id=?2) AND (?3 IS NULL OR t.id=?3) {scope} ORDER BY t.rowid"
     ))?;
-    let rows = stmt.query_map([space], |r| {
+    let rows = stmt.query_map([space, project, topic], |r| {
         Ok(json!({
             "id": r.get_ref(0)?.as_str()?,
             "project_id": r.get_ref(1)?.as_str()?,

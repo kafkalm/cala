@@ -21,6 +21,10 @@ flowchart LR
 | 查看内置指引 | `cala skill` |
 | 逐层查看用法 | `cala --help` → `cala task --help` → `cala task dispatch --help` |
 | 回看会话 | `cala task read --limit 20`，下一页用 `--after CURSOR` |
+| 查找和比较会话 | `cala task search 关键词` → `cala task read ID --last` → `cala task changes ID` |
+| 追问并取回本轮结果 | `cala task send ID --if-idle --wait '补充测试结果'` |
+| 从会话交给 Bot 代办 | `cala bot ask --wait '请启动登录页草稿，并告诉我任务 ID'` |
+| 在当前 Topic 开竞赛 | `cala race start --agent codex --agent claude --wait '分别出一版方案'` |
 | 定位项目与进度 | `cala project list` → `cala topic list PROJECT` → `cala task list TOPIC` |
 | 查原生 Agent 会话 ID 和工作目录 | 在原项目目录运行 `cala project sessions`，或从任意目录运行 `cala project sessions PROJECT`。[各客户端的打开方式](agents.md#find-a-task-in-its-native-client) |
 | 保存草稿 | `cala topic create PROJECT '登录页'` |
@@ -50,6 +54,16 @@ JSON
 
 独立终端默认连 `http://127.0.0.1:4318`，从 `CALA_DATA_DIR` 或 `~/.cala` 读取本机凭据。可用 `CALA_URL` 和 `CALA_TOKEN` 选择其他 Core。独立终端需显式传 Task ID 或 `--commander ID`。终端使用 `--host ID` 访问已配对执行机时，命令不会沿用本地会话目标。凭据管理和跨主机代理仍由主机控制。
 
+## 会话协作
+
+普通会话里，`topic list` 默认查当前项目，`task list` 默认查当前 Topic。搜索会匹配标题、提问和最终答复，可用 `--project ID` 或 `--topic ID` 缩小范围。查看历史、取结果、追问时可以用 Task ID 或 Cala Session ID。原生客户端的会话 ID 另见 `project sessions`。
+
+`task read ID --last` 返回最新一轮的状态和答复。新一轮还在运行时不会带出上一轮答复。`task wait ID --start EVENT` 可以继续等指定轮次。需要输入、审批或执行结束时返回。`task send` 默认可补充正在执行的指令，加 `--if-idle` 可以避免打断当前轮。
+
+`bot ask` 会附上来源会话和 Topic。`bot wait FLOW --until done` 等 Bot 回复，Bot 启动的任务另用 `task wait ID` 等结果。
+
+普通会话可直接发起 Topic 竞赛。Bot 和独立终端用 `--topic ID` 选目标。各方案在独立工作目录中执行，结果出现在同一张看板卡片上，由用户选择。Commander 默认发起 Worker 竞赛，也可用 `--topic ID` 发起 Topic 竞赛。
+
 ## 指挥与执行
 
 ```sh
@@ -70,7 +84,7 @@ cala race choose RACE WORKER
 
 | 进程 | 自动获得的范围 |
 | --- | --- |
-| Task、Worker | 当前 Task、Session、Topic、项目、空间。读自身会话，支持现有连接向导 |
+| Task、Worker | 默认定位当前任务。可在本机 Core 跨会话读取、追问、启动、停止和恢复任务，发起 Topic 竞赛，委托 Bot 或使用连接向导 |
 | Commander | 额外提供派工、返工、查委派和发起竞赛的指引。Core 检查指挥和竞赛归属 |
 | Cala Bot | 当前委托、空间和可选项目。按 [Bot 能力表](../crates/cala-core/src/api/bot/capabilities.rs) 操作工作区，保留确认与决策记录 |
 | 模型探测、登录、后台只读分析 | 不注入交互会话身份 |

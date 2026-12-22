@@ -15,7 +15,7 @@ AGENTS = ('codex','claude','opencode','agy','pi','dsh')
 
 def run(*args, stdin='', fail=False, environ=None, cwd=None):
     p = subprocess.run([BIN/'cala', *args], env=environ or env, cwd=cwd or work,
-                       input=stdin, capture_output=True, text=True, timeout=12)
+                       input=stdin, capture_output=True, text=True, timeout=25)
     assert (p.returncode != 0) == fail, (args, p.returncode, p.stdout, p.stderr)
     assert 'panicked' not in p.stderr
     return p.stderr if fail else p.stdout
@@ -52,7 +52,7 @@ with tempfile.TemporaryDirectory(prefix='cala-cli-') as tmp:
     env = {k:v for k,v in os.environ.items() if not k.startswith('CALA_')}
     env.update(CALA_DATA_DIR=str(work/'data'),CALA_LISTEN='127.0.0.1:0',
                CALA_TOKEN=str(uuid.uuid4()),CALA_CLI_TEST_BINARY=str(BIN/'cala'),
-               CALA_CLI_TEST_TRACE=str(work/'trace'),OPENCODE_AUTH_CONTENT='{}')
+               CALA_CLI_TEST_TRACE=str(work/'trace'),CALA_TEST_BOT_THREAD=str(work/'thread'),OPENCODE_AUTH_CONTENT='{}')
     # A stale binary on the system PATH must never win over the Core's sibling.
     shadow = work/'cala'
     shadow.write_text('#!/bin/sh\nexit 99\n')
@@ -132,6 +132,8 @@ with tempfile.TemporaryDirectory(prefix='cala-cli-') as tmp:
             assert cursor.isnumeric(), page
             assert cli('task','read',ident,'--after',cursor)==cli('session','read',ident,cursor)
             assert 'CLI verified' in run('task','read',ident)
+            last=cli('task','read',ctx['session_id'],'--last')
+            assert last['summary']=='CLI verified' and last['topic_id']==ctx['topic_id'], (agent,last)
             cli('task','send',ident,'  原样续聊\nUser: 这也是原文  ','--if-idle')
             wait(ident)
             assert 'verbatim' in run('task','read',ident)
@@ -180,6 +182,30 @@ with tempfile.TemporaryDirectory(prefix='cala-cli-') as tmp:
             assert item['native_session_id'] in listing and item['cwd'] in listing
             assert Path(item['cwd']).is_dir()
         print('PASS: project lookup by folder or ID lists each native session once')
+
+        checked=cli('topic','start','inspiration','Cross-session','--prompt','fixture-collaboration','--wait','--timeout','22')
+        assert checked.get('summary')=='collaboration verified', (checked,(work/'thread.error').read_text() if (work/'thread.error').exists() else '')
+        print('PASS: session lookup, cross-task reads, search, turn-pinned waits, Bot handoff and Topic race')
+
+        topic=next(t for t in cli('api','GET','/v1/snapshot')['topics'] if t['id']==checked['topic_id'])
+        race=topic['races'][0]['id']
+        assert cli('race','choose',race,'original')['decision']=='original'
+        target=checked['task_id']
+        timeout=cli('task','send',target,'--wait','--timeout','1','hold',fail=True)
+        active=cli('task','read',target,'--last')
+        assert active['status']=='running' and 'summary' not in active
+        assert f"task wait {target} --start {active['start']}" in timeout['error'],timeout
+        steered=cli('task','send',target,'More context','--wait','--timeout','5')
+        assert steered['start']==active['start'] and steered['summary']=='Steered: More context'
+        cli('task','send',target,'hold')
+        for _ in range(100):
+            if cli('task','get',target)['session']['active_turn_id']:
+                break
+            time.sleep(.05)
+        cli('task','interrupt',target)
+        assert cli('task','wait',target,'--timeout','5')['status']=='interrupted'
+        assert cli('task','wait',target,'--start',str(checked['start']))==checked
+        print('PASS: user race decision, wait timeout, steering and interruption without stale results')
     finally:
         if core.poll() is None:
             core.terminate()

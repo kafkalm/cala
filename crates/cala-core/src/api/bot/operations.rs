@@ -6,15 +6,7 @@ pub(crate) struct BotTurn {
     pub(in crate::api) flow: String,
 }
 
-pub(super) fn authorize(
-    db: &Connection,
-    token: &str,
-    method: &Method,
-    path: &str,
-) -> Option<BotTurn> {
-    if !capabilities::permitted(method, path) {
-        return None;
-    }
+pub(super) fn authorize(db: &Connection, token: &str, path: &str) -> Option<BotTurn> {
     let flow: String = db
         .query_row(
             "SELECT id FROM bot_flows WHERE token=? AND state='running' AND json_extract(settings,'$.review') IS NULL

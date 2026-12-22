@@ -36,6 +36,7 @@ use uuid::Uuid;
 pub(super) fn routes() -> Router<Arc<App>> {
     Router::new()
         .route("/v1/bot/send", post(send))
+        .route("/v1/bot/ask", post(ask))
         .route(
             "/v1/bot/agent",
             get(reply_review::selection).put(reply_review::save),
@@ -80,8 +81,8 @@ pub(super) fn routes() -> Router<Arc<App>> {
 }
 
 // The only credential exported to the external process is scoped to one live turn.
-pub(super) fn authorized(app: &App, token: &str, method: &Method, path: &str) -> Option<BotTurn> {
-    operations::authorize(&app.db.0.lock().unwrap(), token, method, path)
+pub(super) fn authorized(app: &App, token: &str, path: &str) -> Option<BotTurn> {
+    operations::authorize(&app.db.0.lock().unwrap(), token, path)
 }
 
 fn uuid() -> String {
@@ -406,6 +407,72 @@ fn enqueue(
     agent::start(app.clone(), flow.clone());
     jobs::changed(app);
     Ok(json!({"flow":flow,"id":id}))
+}
+
+// A task assignment starts its own Bot conversation without borrowing a user's
+// active window, thread or pending decisions.
+#[derive(serde::Deserialize)]
+struct Ask {
+    prompt: String,
+}
+async fn ask(
+    State(app): State<Arc<App>>,
+    source: Option<axum::Extension<crate::agent_cli::Identity>>,
+    headers: HeaderMap,
+    Json(input): Json<Ask>,
+) -> ApiResult {
+    let Some(axum::Extension(source)) = source else {
+        return Err(super::ApiError(
+            axum::http::StatusCode::FORBIDDEN,
+            "Run cala bot ask from a task session".into(),
+        ));
+    };
+    Ok(Json(assign(
+        &app,
+        &source.task,
+        request_id(&headers, &Value::Null)?,
+        input.prompt,
+    )?))
+}
+fn assign(app: &Arc<App>, source: &str, id: String, prompt: String) -> Result<Value> {
+    super::required(&prompt)?;
+    {
+        let mut db = app.db.0.lock().unwrap();
+        let tx = db.transaction()?;
+        if let Some((task, text)) = tx
+            .query_row(
+                "SELECT task,text FROM bot_items WHERE id=? AND kind='assignment'",
+                [&id],
+                |r| Ok((r.get::<_, Option<String>>(0)?, r.get::<_, String>(1)?)),
+            )
+            .optional()?
+        {
+            ensure!(
+                task.as_deref() == Some(source) && text == prompt,
+                "Operation ID already used"
+            );
+            return Ok(json!({"flow":id}));
+        }
+        let (topic,project,space):(String,String,String)=tx.query_row(
+            "SELECT t.topic_id,o.project_id,p.space_id FROM tasks t JOIN topics o ON t.topic_id=o.id
+            JOIN space_projects p ON o.project_id=p.project_id WHERE t.id=?",[source],
+            |r|Ok((r.get(0)?,r.get(1)?,r.get(2)?)))?;
+        let mut settings = agent_settings(&tx, &reply_review::stored(&tx)?.unwrap_or_default())?;
+        settings["space"] = json!(space);
+        settings["project"] = json!(project);
+        settings["source_task"] = json!(source);
+        settings["source_topic"] = json!(topic);
+        tx.execute(
+            "INSERT INTO bot_flows(id,settings,state) VALUES(?,?,'running')",
+            params![id, settings.to_string()],
+        )?;
+        tx.execute("INSERT INTO bot_items(id,flow,kind,text,project,topic,task) VALUES(?1,?1,'assignment',?2,?3,?4,?5)",
+            params![id,prompt,project,topic,source])?;
+        tx.commit()?;
+    }
+    agent::start(app.clone(), id.clone());
+    jobs::changed(app);
+    Ok(json!({"flow":id}))
 }
 
 async fn send(

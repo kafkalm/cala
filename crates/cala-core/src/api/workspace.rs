@@ -265,8 +265,16 @@ pub(super) async fn start_topic(
     State(app): State<Arc<App>>,
     operation: Option<axum::Extension<super::receipts::OperationId>>,
     turn: Option<axum::Extension<bot::BotTurn>>,
+    session: Option<axum::Extension<crate::agent_cli::Identity>>,
     Json(mut body): Json<StartTopic>,
 ) -> ApiResult {
+    body.agent.check_session(session.is_some())?;
+    if session.is_some() && body.race.is_some() {
+        return Err(ApiError(
+            StatusCode::FORBIDDEN,
+            "Start a Topic race in Cala".into(),
+        ));
+    }
     let race = body.race.take();
     let (topic, agent) = body.with_attachments(&app)?;
     super::tasks::validate_choice(&app, &agent).await?;
@@ -462,9 +470,11 @@ pub(super) async fn settings(
 pub(super) async fn run_topic(
     State(app): State<Arc<App>>,
     Path(id): Path<String>,
+    session: Option<axum::Extension<crate::agent_cli::Identity>>,
     input: Option<Json<AgentChoice>>,
 ) -> ApiResult {
     let worker = input.map(|Json(choice)| choice).unwrap_or_default();
+    worker.check_session(session.is_some())?;
     super::tasks::validate_choice(&app, &worker).await?;
     let _guard = app.topic_start.lock().unwrap();
     let task = app.db.topics().entry(&id, &worker, &app.data)?;

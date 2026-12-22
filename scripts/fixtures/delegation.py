@@ -24,11 +24,16 @@ def verify_session():
     assert 'CALA_TOKEN' not in os.environ and 'CALA_URL' not in os.environ
     assert os.path.samefile(os.environ['CALA_CLI_TEST_BINARY'], shutil.which('cala'))
     assert cli('task','get')['id'] == ctx['task_id']
+    assert cli('session','get',ctx['session_id'])['id'] == ctx['task_id']
+    assert any(t['id']==ctx['task_id'] for t in cli('task','list'))
+    assert 'requests' in cli('task','requests')
+    assert cli('task','read','--last')['status']=='running'
+    assert '403' in cli('task','respond',ctx['task_id'],'r','{}',reject=True)
     assert cli('connector','status','slack','default')['configured'] is False
     assert '403' in cli('api','PUT','/v1/connectors/slack/setup','{}',reject=True)
     assert '403' in cli('api','POST','/v1/tasks/'+ctx['task_id']+'/dispatches','{}',reject=True)
     assert '403' in cli('api','GET','/v1/snapshot',reject=True)
-    assert '403' in cli('task','read','foreign-task',reject=True)
+    assert '404' in cli('task','read','foreign-task',reject=True)
     with ThreadPoolExecutor(4) as threads:
         pages = list(threads.map(lambda _:cli('task','read','--limit','1'),range(4)))
         assert all(p['entries'][0]['text']=='fixture-cli-session' for p in pages)
@@ -102,7 +107,7 @@ def exercise(server, approval=False, preview_url=None, race=False, desktop=None)
             assert ctx['task_id'] and ctx['topic_id'] and ctx['space_id'] and ctx['project_id']
             assert 'cala task dispatch' in cli('skill')['content']
             assert cli('task','read','--limit','1')['entries'][0]['role'] == 'user'
-            assert '403' in cli('task','read','another-task',reject=True)
+            assert '404' in cli('task','read','another-task',reject=True)
             if preview_url:
                 assert 'create_task' not in schemas and 'rework_task' not in schemas
                 def call(tool, **args):

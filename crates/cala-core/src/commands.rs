@@ -50,8 +50,11 @@ fn launch_claim(
         return Err(conflict("Session command queue is full"));
     }
     let work = claim(&app.db.tasks(), &id).map_err(conflict)?;
+    let start = app.db.tasks().turn_start(&id)?;
     enqueue_start(&app, &mut sessions, &id, work)?;
-    Ok(json!(app.db.tasks().get_task(&id)?))
+    let mut task = json!(app.db.tasks().get_task(&id)?);
+    task["start"] = start.into();
+    Ok(task)
 }
 
 pub(crate) fn start_topic(

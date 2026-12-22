@@ -9,6 +9,18 @@ pub(in crate::api) fn changed(app: &App) {
     app.bot_updates.notify_waiters();
 }
 
+// Both the visible job and dependent jobs use the same creation receipts.
+pub(super) const TASK_WRITES: &str = "(o.path IN ('/v1/topics/start','/v1/tasks')
+    OR o.path LIKE '/v1/topics/%/run'
+    OR o.path LIKE '/v1/workspace/v2/hosts/%/topics/start'
+    OR o.path LIKE '/v1/workspace/v2/hosts/%/topics/%/run'
+    OR o.path LIKE '/v1/workspace/v2/hosts/%/tasks')";
+pub(super) fn remote_host(path: &str) -> Option<&str> {
+    path.strip_prefix("/v1/workspace/v2/hosts/")?
+        .split_once('/')
+        .map(|(host, _)| host)
+}
+
 pub(super) fn rows(db: &Connection, visible: Option<&Value>) -> Result<Vec<Value>> {
     let clause = if visible.is_some() {
         "WHERE f.id IN (SELECT value FROM json_each(?1)) OR (f.parent IN (SELECT value FROM json_each(?1))
@@ -32,24 +44,20 @@ pub(super) fn rows(db: &Connection, visible: Option<&Value>) -> Result<Vec<Value
         LEFT JOIN projects p ON p.id=json_extract(f.settings,'$.project') {clause} ORDER BY b.seq");
     let mut stmt = db.prepare(&sql)?;
     let mut cursor = stmt.query([visible.map(Value::to_string)])?;
+    let mut links = db.prepare_cached(&format!(
+        "SELECT o.path,p.result FROM bot_operations o JOIN peer_operations p ON p.id=o.id
+         WHERE o.flow=? AND o.rowid>? AND o.method='POST' AND p.status BETWEEN 200 AND 299
+         AND {TASK_WRITES} ORDER BY o.rowid"
+    ))?;
     let mut jobs = Vec::new();
     while let Some(r) = cursor.next()? {
         let s = |i| r.get::<_, Option<String>>(i);
         let progress: Option<Value> = s(4)?.as_deref().map(serde_json::from_str).transpose()?;
         let mut tasks = Vec::new();
-        let mut links = db.prepare_cached(
-            "SELECT o.path,p.result FROM bot_operations o JOIN peer_operations p ON p.id=o.id
-             WHERE o.flow=? AND o.rowid>? AND o.method='POST' AND p.status BETWEEN 200 AND 299
-             AND (o.path IN ('/v1/topics/start','/v1/tasks')
-                 OR o.path LIKE '/v1/workspace/v2/hosts/%/topics/start'
-                 OR o.path LIKE '/v1/workspace/v2/hosts/%/tasks') ORDER BY o.rowid",
-        )?;
         let mut rows = links.query(params![s(0)?, r.get::<_, i64>(16)?])?;
         while let Some(row) = rows.next()? {
             let path: String = row.get(0)?;
-            let host = path
-                .strip_prefix("/v1/workspace/v2/hosts/")
-                .and_then(|p| p.split('/').next());
+            let host = remote_host(&path);
             let result: Vec<u8> = row.get(1)?;
             let data: Value = serde_json::from_slice(&result)?;
             // topic start returns a Topic + Task. Task creation returns the Task directly.

@@ -110,10 +110,11 @@ pub(super) async fn record(
     let id = key(req.headers())?;
     let (mut parts, body) = req.into_parts();
     let creates_bot_object = turn.is_some()
-        && matches!(
-            parts.uri.path(),
-            "/v1/projects" | "/v1/topics" | "/v1/topics/start" | "/v1/tasks" | "/v1/bot/files"
-        );
+        && (parts.uri.path().ends_with("/run")
+            || matches!(
+                parts.uri.path(),
+                "/v1/projects" | "/v1/topics" | "/v1/topics/start" | "/v1/tasks" | "/v1/bot/files"
+            ));
     parts.extensions.insert(OperationId(id.clone()));
     let body = to_bytes(
         body,

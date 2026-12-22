@@ -35,43 +35,53 @@ fn read(db: &Connection, source: Option<&BotTurn>, id: &str, until: &str) -> Res
          AND json_extract(me.settings,'$.space') IS json_extract(f.settings,'$.space')
          AND json_extract(me.settings,'$.host') IS json_extract(f.settings,'$.host')))"),
        params![id,source.map(|s|&s.flow)],|r|Ok((r.get(0)?,r.get(1)?,r.get(2)?))).optional()?.context("Choose an earlier job in this space")?;
-    let mut stmt = db.prepare(
+    let mut stmt = db.prepare(&format!(
         "SELECT o.path,p.result FROM bot_operations o
       JOIN peer_operations p ON p.id=o.id JOIN bot_flows part ON part.id=o.flow
       JOIN bot_items first ON first.id=part.id
       WHERE ((part.id=?1 AND o.rowid>?3) OR (part.parent=?1 AND first.seq>?2))
       AND o.method='POST' AND p.status BETWEEN 200 AND 299
-      AND o.path IN ('/v1/projects','/v1/topics','/v1/topics/start','/v1/tasks','/v1/bot/files')
-      ORDER BY o.rowid",
-    )?;
+      AND (o.path IN ('/v1/projects','/v1/topics','/v1/bot/files') OR o.path LIKE '/v1/workspace/v2/hosts/%/topics' OR {})
+      ORDER BY o.rowid", jobs::TASK_WRITES))?;
     let mut rows = stmt.query(params![id, start, since])?;
     let mut objects = Vec::new();
     let mut ready = until == "done" && state == "idle";
-    let mut add = |kind: &str, value: &Value| {
-        if let Some(id) = value["id"].as_str() {
-            objects.push(
-                json!({"kind":kind,"id":id,"name":value.get("name").or_else(||value.get("title"))}),
-            );
-            ready |= until == kind;
-        }
-    };
     while let Some(row) = rows.next()? {
+        let path = row.get_ref(0)?.as_str()?;
+        let host = jobs::remote_host(path);
         let v: Value = serde_json::from_slice(row.get_ref(1)?.as_blob()?)?;
-        match row.get_ref(0)?.as_str()? {
-            "/v1/projects" => add("project", &v),
-            "/v1/topics" => add("topic", &v),
-            "/v1/tasks" => add("task", &v),
-            "/v1/bot/files" => add("file", &v),
-            "/v1/topics/start" => {
+        let mut add = |kind: &str, value: &Value| {
+            if let Some(id) = value["id"].as_str() {
+                let mut item = json!({"kind":kind,"id":id,"name":value.get("name").or_else(||value.get("title"))});
+                if let Some(host) = host {
+                    item["host"] = host.into();
+                }
+                objects.push(item);
+                ready |= until == kind;
+            }
+        };
+        match path.rsplit('/').next() {
+            Some("projects") => add("project", &v),
+            Some("topics") => add("topic", &v),
+            Some("tasks" | "run") => add("task", &v),
+            Some("files") => add("file", &v),
+            Some("start") => {
                 add("topic", &v["topic"]);
                 add("task", &v["task"]);
             }
             _ => {}
         }
     }
-    Ok(
-        json!({"flow":id,"state":state,"ready":ready,"pending":!ready&&state=="running","objects":objects}),
-    )
+    let mut result = json!({"flow":id,"state":state,"ready":ready,"pending":!ready&&state=="running","objects":objects});
+    if until == "done" && state != "running" {
+        let reply = db.query_row(
+            "SELECT text FROM bot_items WHERE flow=? AND seq>? AND kind IN ('show','ask','error')
+             ORDER BY seq DESC LIMIT 1",
+            params![id, start], |r| r.get::<_, String>(0),
+        ).optional()?;
+        result["reply"] = reply.into();
+    }
+    Ok(result)
 }
 
 pub(super) async fn wait(
@@ -79,7 +89,20 @@ pub(super) async fn wait(
     Path(id): Path<String>,
     Query(filter): Query<Wait>,
     source: Option<Extension<BotTurn>>,
+    session: Option<Extension<crate::agent_cli::Identity>>,
 ) -> ApiResult {
+    if let Some(Extension(session)) = session {
+        let own = app.db.0.lock().unwrap().query_row(
+            "SELECT EXISTS(SELECT 1 FROM bot_items WHERE id=? AND kind='assignment' AND task=?)",
+            params![id, session.task], |r| r.get::<_, bool>(0),
+        ).map_err(anyhow::Error::from)?;
+        if !own {
+            return Err(super::super::ApiError(
+                axum::http::StatusCode::FORBIDDEN,
+                "Choose a Bot job from this task".into(),
+            ));
+        }
+    }
     let until = filter.until.as_deref().unwrap_or("done");
     let mut signal = app.bot_revision.subscribe();
     let mut shutdown = app.shutdown.subscribe();

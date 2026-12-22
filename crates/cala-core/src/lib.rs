@@ -1,5 +1,6 @@
 //! HTTP client shared by Cala terminal interfaces.
 mod cli;
+pub mod session_access;
 pub use cli::cli_main;
 #[cfg(unix)]
 pub mod session_pipe;
