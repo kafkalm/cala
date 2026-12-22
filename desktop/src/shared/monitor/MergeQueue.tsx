@@ -11,16 +11,16 @@ type Props = { queue: Queue; open: (item: Row) => void };
 export function gitPresentation(git?:TopicGit) {
   if (!git || git.state === 'checking') return null;
   const branch = git.local ? t('localBranch', {branch: git.target ?? ''}) : git.target ?? '';
-  const [Icon, text] = (
+  const [Icon, text, tone] = (
     {
-      dirty: [PenLine, t('gitDirty')],
-      pending: [GitBranch, t('gitAwaitingMerge', {branch})],
-      unpushed: [ArrowUpFromLine, t('gitUnpushed', {branch})],
-      merged: [GitMerge, t('gitMergedInto', {branch})],
+      dirty: [PenLine, t('gitDirty'), 'pending'],
+      pending: [GitBranch, t('gitAwaitingMerge', {branch}), 'pending'],
+      unpushed: [ArrowUpFromLine, t('gitUnpushed', {branch}), 'pending'],
+      merged: [GitMerge, t('gitMergedInto', {branch}), 'positive'],
       unknown: [CircleHelp, t('gitUnknown')],
     } as const
   )[git.state];
-  return {Icon,text};
+  return {Icon,text,tone};
 }
 export function GitStatus({ git, details = false }: { git?: TopicGit; details?: boolean }) {
   const presentation=gitPresentation(git);
@@ -28,7 +28,7 @@ export function GitStatus({ git, details = false }: { git?: TopicGit; details?: 
   const {Icon}=presentation;
   const text=details&&git.state==='dirty'?t('codeUncommitted'):presentation.text;
   return (
-    <span className="topic-git" data-git={git.state} title={text}>
+    <span className="topic-git" data-git={git.state} data-tone={presentation.tone} title={text}>
       <Icon size={14} aria-hidden="true" />
       <span>{text}</span>
       {details && git.oid && <code title={git.oid}>{git.oid.slice(0, 7)}</code>}

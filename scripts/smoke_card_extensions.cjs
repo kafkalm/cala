@@ -173,7 +173,7 @@ function writeExtension(id, manifest, script) {
     const below = '[data-zone=footer] .extension-expand';
     await desktopCard.locator(above).waitFor();
     assert.equal((await target()).card_extensions.by_extension.sources.total, 21);
-    assert.equal(await desktopCard.locator(above + ' .extension-count:visible').innerText(), '+20');
+    await desktopCard.locator(above + ' .extension-count:visible').filter({ hasText: /^\+20$/ }).waitFor();
     if (github) {
       const linked = win.locator('#topic-' + other.id);
       const link = linked.locator('a[data-extension=sources]');
@@ -235,11 +235,15 @@ function writeExtension(id, manifest, script) {
         sessions.evaluate(
           (el) => el.getBoundingClientRect().top - el.closest('article').getBoundingClientRect().top,
         );
+      const tags = topic.locator('[data-zone=below_title] .card-extension-item:visible');
+      const tagTop = () => tags.first().evaluate(el => el.getBoundingClientRect().top - el.closest('article').getBoundingClientRect().top);
+      const initialTop = await tagTop();
       const initialOffset = await offset();
       await topic.locator(above).click();
       await top.locator('[data-extension=sources]').waitFor();
       await delay(270);
       assert.ok((await offset()) > initialOffset);
+      assert.equal(await tagTop(), initialTop);
       assert.equal(await top.locator('[data-extension=timing]').count(), 0);
       assert.equal(await top.getByRole('button', { name: '关联来源' }).count(), 0);
       assert.equal(await page.locator('[role=dialog]:visible,.topic-sources-popup:visible').count(), 0);
@@ -527,6 +531,7 @@ function writeExtension(id, manifest, script) {
     await win.keyboard.press('Escape');
     await panel.waitFor({ state: 'hidden' });
     assert.match(await desktopCard.locator('.card-extension-item').first().innerText(), /状态/);
+    await multiCard.screenshot({ scale: 'css', path: path.join(dir, 'tags.png') });
     await win.screenshot({ scale: 'css', path: path.join(dir, 'desktop.png') });
     await desktopCard.locator(above).click();
     await panel.locator('.extension-entry').first().waitFor();

@@ -73,10 +73,8 @@
 /* Git belongs to the shared Topic checkout, independent of Task progress. */
 .topic-git {
   display:inline-flex;align-items:center;gap:5px;min-width:0;max-width:100%;
-  font-size:var(--type-control);font-weight:550;line-height:18px;color:var(--status-amber);
+  font-size:var(--type-control);font-weight:550;line-height:18px;color:var(--item-color,var(--text-secondary));
 }
-.topic-git[data-git=merged] {color:var(--status-green)}
-.topic-git[data-git=unknown] {color:var(--text-secondary)}
 .topic-git svg,.topic-git code {flex:none}
 .topic-git>span {white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .topic-git code {font:11px ui-monospace,monospace;color:var(--text-secondary);user-select:text}

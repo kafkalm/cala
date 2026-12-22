@@ -70,7 +70,7 @@ const builtins: Record<string, Builtin> = {
         return {
           text: git.text,
           detail: topic.git?.oid,
-          tone: topic.git?.state === 'merged' ? 'positive' : undefined,
+          tone: git.tone,
         };
     },
   },
@@ -521,8 +521,22 @@ function CardZone({
   const label = t(zone === 'footer' ? 'extensionFooter' : 'extensionBelowTitle');
   function expand(id: string) {
     trigger.current?.focus({ preventScroll: true });
-    change(id);
+    change(open ? undefined : id);
   }
+  const summary = (
+    <>
+      {(zone === 'below_title' || !open) &&
+        group.visible.map((item) => <ItemSummary key={item.id} item={item} topic={topic} expand={expand} />)}
+      <Collapsible.Trigger
+        ref={trigger}
+        className="extension-expand"
+        aria-label={label + ' · ' + t(open ? 'collapse' : 'details')}
+        title={t(open ? 'collapse' : 'details')}
+      >
+        <Counts group={group} />
+      </Collapsible.Trigger>
+    </>
+  );
   return (
     <Collapsible.Root
       className="card-extension-row"
@@ -538,16 +552,7 @@ function CardZone({
         }
       }}
     >
-      {!open &&
-        group.visible.map((item) => <ItemSummary key={item.id} item={item} topic={topic} expand={expand} />)}
-      <Collapsible.Trigger
-        ref={trigger}
-        className="extension-expand"
-        aria-label={label + ' · ' + t(open ? 'collapse' : 'details')}
-        title={t(open ? 'collapse' : 'details')}
-      >
-        <Counts group={group} />
-      </Collapsible.Trigger>
+      {zone === 'below_title' ? <div className="extension-tags">{summary}</div> : summary}
       <Collapsible.Panel className="extension-panel">{children}</Collapsible.Panel>
     </Collapsible.Root>
   );

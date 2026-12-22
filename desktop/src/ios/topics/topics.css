@@ -137,11 +137,14 @@
 .ios-app .directory-search {height:44px}
 .ios-app .directory-search input {font-size:16px}
 @media(max-width:650px){:where(.ios-app){.topic-sources-positioner{position:fixed!important;inset:auto 12px max(12px,env(safe-area-inset-bottom))!important;transform:none!important;z-index:70}.topic-sources-positioner .topic-sources-popup{width:100%;max-width:none}.topic-sources-dialog{translate:none!important;top:auto!important;bottom:max(12px,env(safe-area-inset-bottom));left:12px!important;transform:none!important;width:calc(100vw - 24px)}.topic-source-line{margin-left:22px}.topic-sources-heading button,.topic-source-actions button,.topic-source-actions a{min-height:36px}.topic-source-stack{display:none}.topic-source-line :is(button,a){min-height:36px}}}
+.ios-app .card-extension-row[data-zone=below_title] {
+  .count-narrow {display:inline-flex}
+  .count-wide,.card-extension-item:nth-child(2) {display:none}
+}
 @media (max-width:650px) {
   :where(.ios-app) {
     .count-narrow {display:inline-flex}
-    .count-wide,.card-extension-row[data-zone=below_title] .card-extension-item:nth-child(2),
-    .card-extension-row[data-zone=footer] .card-extension-item:nth-child(3) {display:none}
+    .count-wide,.card-extension-row[data-zone=footer] .card-extension-item:nth-child(3) {display:none}
   }
 }
 :where(.ios-app) {

@@ -31,6 +31,7 @@ export function examples(project: SettingsProject, rows: ExtensionSetting[]) {
   const map = new Map<string, ExtensionItem[]>();
   for (const id of defaultExtensions) {
     const item: ExtensionItem = { id, extension: id, label: extensionName(id), text: text[id] };
+    if (id === 'git') item.tone = 'positive';
     if (id === 'sources') {
       item.link = true;
       item.platform = 'github';
