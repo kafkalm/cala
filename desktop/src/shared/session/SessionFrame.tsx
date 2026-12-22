@@ -812,6 +812,26 @@ export function useSession(
     }
   }
   const responseFocus = useRef('');
+  async function answerMessage(request: SessionRequestData, response: SessionReply) {
+    if (!asyncQuestion?.question || busy) return;
+    const prompt = responseReceipt(request.interaction, response).text;
+    setPending('respond');
+    setError('');
+    try {
+      await api('steer', {
+        id: task.id, topic: topic.id, prompt, attachments: [],
+        expected_turn_id: asyncQuestion.question.turn,
+      });
+      if (!samePairing()) return;
+      offlineDrafts()?.removeItem(scopedKey('answer.' + request.id));
+      syncSession.current?.();
+      await refresh();
+    } catch (e) {
+      setError(workspaceError(e));
+    } finally {
+      setPending(undefined);
+    }
+  }
   async function respond(request: SessionRequestData, response: SessionReply) {
     setPending('respond');
     setError('');
@@ -938,17 +958,20 @@ export function useSession(
   const latestDiff = useMemo(() => entries.findLast((entry) => entry.kind === 'diff')?.sourceEvent ?? 0, [entries]);
   // Keep replies already displayed in place next to their requests. Composer
   // edits must not regroup or render any of the transcript or turn rail.
+  const working = task.status === 'running' && verified && !snapshotOnly;
+  const asyncQuestion = working && !hasLater ? entries.findLast((entry) => entry.question) : undefined;
   const { receipts, messages: transcriptRows } = useMemo(() => {
     const live = new Set(requestRows.filter((row) => !row.pending).map((row) => 'receipt-' + row.request.id));
     const receipts = new Map<string, ChatEntry>();
-    if (!live.size) return { receipts, messages: entries };
+    if (!live.size && !asyncQuestion) return { receipts, messages: entries };
     const messages = entries.filter((entry) => {
+      if (entry === asyncQuestion) return false;
       if (!live.has(entry.id)) return true;
       receipts.set(entry.id, entry);
       return false;
     });
     return { receipts, messages };
-  }, [requestRows, entries]);
+  }, [requestRows, entries, asyncQuestion]);
   const displayStatus = boardTaskStatus(task);
   const status =
     displayStatus === 'completed'
@@ -962,7 +985,6 @@ export function useSession(
                 ? 'chatReady'
                 : 'boardWorking',
           );
-  const working = task.status === 'running' && verified && !snapshotOnly;
   const sessionMeta = (
     <div className="session-meta">
       <span className="session-status" data-status={displayStatus} data-working={working || undefined} title={status}>
@@ -1096,6 +1118,15 @@ export function useSession(
               <div className="chat-approval" role="status">
                 {cachedAttention}
               </div>
+            )}
+            {asyncQuestion?.question && (
+              <SessionRequest
+                key={asyncQuestion.id}
+                request={{ id: asyncQuestion.id, interaction: asyncQuestion.question.interaction }}
+                respond={answerMessage}
+                busy={busy}
+                separateStop={false}
+              />
             )}
             <div className="session-requests">
               {requestRows.map((row) => {

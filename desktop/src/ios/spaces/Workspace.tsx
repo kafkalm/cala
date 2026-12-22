@@ -234,6 +234,7 @@ function IOSSpace(props: WorkspaceProps) {
                   radarPending={boardProject?.radar_pending}
                   onRadar={boardProject ? () => openRadar(boardProject.id) : undefined}
                   name={boardProject?.name || t('allProjects')}
+                  onCreate={allBoard ? () => goToProps.create('', 'ALL') : undefined}
                   onArchive={openArchive}
                   onStatistics={openStatistics}
                 />

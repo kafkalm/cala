@@ -210,7 +210,7 @@ function DesktopSpace(
           name={scope === 'ALL' ? t('allProjects') : projectsById.get(projectId)?.name || t('inspiration')}
           onArchive={openArchive}
           onStatistics={openStatistics}
-          onCreate={scope !== 'ALL' ? () => goToProps.create('', projectId) : undefined}
+          onCreate={() => goToProps.create('', scope === 'ALL' ? 'ALL' : projectId)}
         />
       }
     />

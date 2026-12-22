@@ -1,3 +1,4 @@
+import {titleFromPrompt} from './topicTitle';
 import type {WorkspaceApi} from '../../api/workspace';
 import {uiText} from '../../i18n';
 import {readCommander,type Commander} from '../../api/projectExecution';
@@ -22,9 +23,6 @@ import {AgentPicker,AgentIcon,agentNames,permissionLabel,useAgentAccess,type Age
 import type {SessionTask} from '../session/transcript';
 export type TopicProject={card_extensions?:string[];card_extension_zones?:import('./cardExtensionModel').ZoneMap;id:string;deviceName?:string;icon?:string|null;name:string;default_agent?:string;default_provider_id?:string|null;default_model?:string|null;default_worktree?:boolean};
 export type CreatedTopic={race?:string;topic:{id:string;project_id:string;title:string};task:SessionTask};
-export function titleFromPrompt(prompt:string){
-  return Array.from(prompt.trim().split(/\n|(?<=[.!?。！？])\s+/)[0]).slice(0,64).join('');
-}
 function restoreFiles(key:string):DraftAttachment[]{
   const uploaded:DraftAttachment[]=JSON.parse(offlineDrafts()?.getItem(key+'.uploaded')||'[]');
   const names:string[]=JSON.parse(offlineDrafts()?.getItem(key+'.files')||'[]');
@@ -137,7 +135,7 @@ export function TopicCreateDialog({foldExecution,multiline,appearance,api,projec
     const topicId=source?.id??destination?.id;
     const payload={attachments:uploaded,prompt,
       commander_permission_mode:multi?commanderMode:undefined,
-      ...(topicId?(racing?{id:topicId}:{topic_id:topicId,title}):{project_id:project,title}),
+      ...(topicId?(racing?{id:topicId}:{topic_id:topicId,title}):{project_id:project,title,auto_title:true}),
       ...(racing?{race}:destination?{...agent,collaborate:multi}:{...agent,orchestrate:multi})};
     const encoded=JSON.stringify({hostId,...payload});
     if(submission.current?.body!==encoded)submission.current={body:encoded,key:newId()};

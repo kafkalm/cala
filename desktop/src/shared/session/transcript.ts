@@ -18,6 +18,7 @@ export interface ChatEntry {
   workingSince?:number;
   interruptedMs?:number;
   pendingReply?:boolean;
+  question?:{turn:string;interaction:Extract<Interaction,{kind:'question'}>};
   change?:{from:SessionChoice;to:SessionChoice};
   command?:string;
   sentAt?:string;
@@ -132,6 +133,7 @@ export function transcript(events:SessionEvent[], task:SessionTask, hasEarlier=f
   const turnRows=new Map<string,ChatEntry>();
   let lastEdit:{id:string;path:string;oldText:string;newText:string}|undefined;
   let lastReply:ChatEntry|undefined;
+  let question:ChatEntry|undefined;
   let piTool:string|undefined,legacySummary:string|undefined;
   let applied:SessionChoice|undefined;
   function put(entry:ChatEntry,streaming=false){
@@ -164,6 +166,8 @@ export function transcript(events:SessionEvent[], task:SessionTask, hasEarlier=f
         from.reasoning_effort!==to.reasoning_effort||from.permission_mode!==to.permission_mode
       ))entries.set(id,{id,kind:'change',change:{from,to},text:'',sourceEvent:event.id});
     }else if(event.kind==='started'||event.kind==='message.steered'){
+      if(question)delete question.question;
+      question=undefined;
       if(p.prompt)put(userMessage(id,p.prompt));
     }else if(event.kind==='request.pending'){
       requests.set(p.id,p);
@@ -204,7 +208,18 @@ export function transcript(events:SessionEvent[], task:SessionTask, hasEarlier=f
             legacySummary=text;
             text=streamed.text;
           }
-          if(text||!piTool)put({id:streamed?stream:'message-'+key,kind:'assistant',text});
+          const messageId=streamed?stream:'message-'+key;
+          if(text||!piTool)put({id:messageId,kind:'assistant',text});
+          // Codex sends non-blocking questions as messages, without a Core request ID.
+          if(item.delivery==='async'&&params.turnId&&item.questions?.length){
+            if(question)delete question.question;
+            question=entries.get(messageId)!;
+            question.question={turn,interaction:{kind:'question',blocking:false,
+              questions:item.questions.map((q:{title:string;options?:string[]},i:number)=>({
+                id:String(i),text:q.title,mode:q.options?.length?'single':'text',allow_text:true,secret:false,
+                options:(q.options||[]).map((label,j)=>({id:String(j),label})),
+              }))}};
+          }
         }
         else if(item.type==='fileChange'&&!entries.has('diff-'+turn))put({id:'tool-'+key,kind:'diff',text:'',files:(item.changes||[]).map((c:any)=>({path:c.path,diff:c.diff||''}))});
         else if(item.type==='imageGeneration')put({id:'image-'+key,kind:'image',text:'',src:item.result?`data:image/png;base64,${item.result}`:undefined,path:item.path||item.outputPath,title:(item.path||item.outputPath)?.split('/').at(-1)||'image.png'});
@@ -290,13 +305,18 @@ export function transcript(events:SessionEvent[], task:SessionTask, hasEarlier=f
         :NaN;
       if(event.kind==='completed'){
         if(p.summary&&p.summary!==legacySummary&&p.summary!==lastReply?.text)put({id,kind:'assistant',text:p.summary});
-        if(lastReply&&startedAt&&event.created_at){
-          if(workedMs>=0){
-            // A final frame can replace a temporary stream or individual file changes.
-            const steps=[...turnRows.values()].filter(row=>row!==lastReply&&entries.has(row.id));
+        if(lastReply){
+          // The first page can start halfway through a turn, without its clock.
+          const steps=[...turnRows.values()].filter(row=>row!==lastReply&&entries.has(row.id));
+          if(startedAt&&event.created_at&&workedMs>=0){
             lastReply.execution={workedMs,startedAt,finishedAt:event.created_at,steps};
-            for(const step of steps){
-              if(step.kind==='activity'||step.kind==='assistant')entries.delete(step.id);
+          }
+          for(const step of steps){
+            if(step.kind==='diff'){
+              if(step.files?.length)(lastReply.files??=[]).push(...step.files);
+              entries.delete(step.id);
+            }else if(lastReply.execution&&(step.kind==='activity'||step.kind==='assistant')){
+              entries.delete(step.id);
             }
           }
         }
@@ -305,6 +325,8 @@ export function transcript(events:SessionEvent[], task:SessionTask, hasEarlier=f
         title:event.kind==='interrupted'?uiText('interrupted'):event.kind,
         interruptedMs:event.kind==='interrupted'&&workedMs>=0?workedMs:undefined,
       });
+      if(question)delete question.question;
+      question=undefined;
       turnRows.clear();
       startedAt=undefined;
       waitingSince=undefined;
@@ -319,7 +341,7 @@ export function transcript(events:SessionEvent[], task:SessionTask, hasEarlier=f
     for(const row of turnRows.values())if(row.kind==='assistant')row.pendingReply=true;
   }
   if(startedAt&&task.status==='running'){
-    const latest=Array.from(turnRows.values()).findLast(row=>row.kind==='activity');
+    const latest=Array.from(turnRows.values()).findLast(row=>row.kind==='activity'||row.kind==='diff');
     if(latest)latest.workingSince=Date.parse(startedAt)+waitedMs;
   }
   const rows=Array.from(entries.values());

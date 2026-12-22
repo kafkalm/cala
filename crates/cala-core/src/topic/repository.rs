@@ -35,6 +35,21 @@ impl Repository<'_> {
             params![project, id, previous, title],
         )? == 1)
     }
+    pub(crate) fn apply_title(&self, id: &str, previous: &str, title: &str) -> Result<()> {
+        let mut conn = self.0.lock().unwrap();
+        let tx = conn.transaction()?;
+        if tx.execute(
+            "UPDATE topics SET title=?3 WHERE id=?1 AND title=?2",
+            params![id, previous, title],
+        )? == 1
+        {
+            // Only the original session shares the provisional title. Race labels stay intact.
+            tx.execute("UPDATE tasks SET title=?3 WHERE id=(SELECT entry_task_id FROM topics WHERE id=?1) AND title=?2", params![id, previous, title])?;
+        }
+        tx.commit()?;
+        Ok(())
+    }
+
     #[cfg(test)]
     pub fn topic(&self, project: &str, title: &str) -> Result<Topic> {
         self.draft(&NewTopic {
@@ -209,6 +224,22 @@ impl Repository<'_> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn generated_title_only_replaces_the_shared_placeholder() -> Result<()> {
+        let dir = tempfile::tempdir()?;
+        let db = Db::open(&dir.path().join("db"), dir.path())?;
+        let topics = db.topics();
+        let topic = topics.topic("inspiration", "Temporary")?;
+        let task = topics.entry(&topic.id, &Default::default(), dir.path())?;
+        topics.apply_title(&topic.id, "Temporary", "Generated")?;
+        assert_eq!(db.tasks().get_task(&task.id)?.title, "Generated");
+        assert!(topics.rename("inspiration", &topic.id, "Generated", "Manual")?);
+        topics.apply_title(&topic.id, "Generated", "Late")?;
+        assert_eq!(db.tasks().get_task(&task.id)?.title, "Generated");
+        assert!(topics.rename("inspiration", &topic.id, "Manual", "Another")?);
+        Ok(())
+    }
 
     #[test]
     fn topic_status_follows_tasks_and_archiving_survives_restart() -> Result<()> {

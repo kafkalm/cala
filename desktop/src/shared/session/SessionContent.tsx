@@ -75,17 +75,46 @@ export function Markdown({text,assistant,...props}:ContentProps&{text:string;ass
    return <MarkdownProse key={i} text={block.text} {...props}/>;
  })}</div>
 }
+function FileRow({path,patches,full}:{path:string;patches:string[];full:boolean}){
+  const [expanded,setExpanded]=useState(full);
+  const counts=useMemo(()=>{
+    let added=0,removed=0;
+    for(const patch of patches){
+      const start=patch.search(/^@@ /m);
+      for(const line of patch.slice(Math.max(0,start)).split('\n')){
+        if(line.startsWith('+'))added++;
+        if(line.startsWith('-'))removed++;
+      }
+    }
+    return {added,removed};
+  },[patches]);
+  return <details className="diff-file" open={expanded} onToggle={e=>setExpanded(e.currentTarget.open)}>
+    <summary>
+      <ChevronDown size={13}/><FileText size={14}/><span title={path}><bdi>{path}</bdi></span>
+      {patches.some(Boolean)&&<><span className="diff-add-count">+{counts.added}</span><span className="diff-remove-count">−{counts.removed}</span></>}
+    </summary>
+    {expanded&&patches.map((text,i)=>text?<Patch key={i} text={text}/>:<div key={i} className="diff-unavailable">{uiText('noPatchSuppliedByThisEvent')}</div>)}
+  </details>;
+}
+
 export function DiffView({files,full=false,open}: {files:FilePatch[];full?:boolean;open?:(a:SessionArtifact)=>void;}){
-  const count=(sign:string)=>files.reduce((sum,f)=>sum+f.diff.split(/^@@ [^\n]*\n/m).slice(1).reduce((total,hunk)=>total+hunk.split('\n').filter(line=>line.startsWith(sign)).length,0),0);
-  const single=files.length===1&&!full;
-  const counts=<><span className="diff-add-count">+{count('+')}</span><span className="diff-remove-count">−{count('-')}</span></>;
-  const expand=open&&<button title={uiText('expandDiff')} aria-label={uiText('expandDiff')} onClick={()=>open({kind:'diff',name:uiText('changes'),files})}><Maximize2 size={14}/></button>;
+  const paths=useMemo(()=>{
+    const result=new Map<string,string[]>();
+    for(const {path,diff} of files){
+      const patches=result.get(path);
+      if(patches)patches.push(diff);
+      else result.set(path,[diff]);
+    }
+    return result;
+  },[files]);
+  if(!paths.size)return null;
   return <div className={'session-diffs'+(full?' full-diff':'')}>
-    {!single&&<div className="diff-summary"><span>{files.length} {uiText(files.length===1?'fileUnit':'filesUnit')}</span>{counts}{expand}</div>}
-    {files.map((file,index)=><details className="diff-file" key={file.path+'-'+index} open={full||undefined}>
-    <summary><ChevronDown size={13}/><FileText size={14}/><span title={file.path}>{single?file.path.split('/').at(-1):file.path}</span>{single&&<>{counts}{expand}</>}</summary>
-    {file.diff?<Patch text={file.diff}/>:<div className="diff-unavailable">{uiText('noPatchSuppliedByThisEvent')}</div>}
-  </details>)}</div>;
+    <div className="diff-summary">
+      <span>{uiText('changes')} · {paths.size} {uiText(paths.size===1?'fileUnit':'filesUnit')}</span>
+      {open&&<button title={uiText('expandDiff')} aria-label={uiText('expandDiff')} onClick={()=>open({kind:'diff',name:uiText('changes'),files})}><Maximize2 size={14}/></button>}
+    </div>
+    <div className="diff-rows">{Array.from(paths,([path,patches])=><FileRow key={path} path={path} patches={patches} full={full}/>)}</div>
+  </div>;
 }
 function Patch({text}:{text:string}){let old=0,next=0,inHunk=false;return <pre className="session-patch"><code>{text.replace(/\n$/,'').split('\n').map((line,i)=>{
   const hunk=line.match(/^@@ -(\d+)(?:,\d+)? \+(\d+)/);if(hunk){inHunk=true;old=+hunk[1];next=+hunk[2]}
@@ -140,10 +169,19 @@ function ConfigurationChange({change}:{change:NonNullable<ChatEntry['change']>})
   return <div className="session-change"><bdi>{before}</bdi> → <bdi>{after}</bdi></div>;
 }
 
+function activityLabel(entry:ChatEntry){
+  if(entry.kind!=='diff')return entry.title||uiText('toolCall');
+  const files=entry.files||[];
+  return uiText('changes')+' · '+(files.length===1?files[0].path.split('/').at(-1):files.length+' '+uiText('filesUnit'));
+}
 function ActivityStep({entry,working=false}:{entry:ChatEntry;working?:boolean}){
+  if(entry.kind==='diff')return <details className="activity-step" data-event-entry={entry.id} data-source-event={entry.sourceEvent}>
+    <summary><FileText size={14}/><span>{activityLabel(entry)}</span><ChevronDown size={14}/></summary>
+    <DiffView files={entry.files||[]}/>
+  </details>;
   const running=entry.status==='running',failed=entry.status==='failed'||entry.status==='interrupted';
   const Status=running?(working?LoaderCircle:Terminal):failed?X:Check;
-  const label=<><Status size={14} className={running&&working?'status-spin':undefined}/><span>{entry.title||uiText('toolCall')}</span></>;
+  const label=<><Status size={14} className={running&&working?'status-spin':undefined}/><span>{activityLabel(entry)}</span></>;
   if(!entry.text&&!entry.command)return <div className="activity-step" data-failed={failed||undefined}><div>{label}</div></div>;
   return <details className="activity-step" data-event-entry={entry.id} data-source-event={entry.sourceEvent}
     data-failed={failed||undefined} data-live={running&&working||undefined}>
@@ -166,9 +204,9 @@ function ActivityGroup({entries,working}:{entries:ChatEntry[];working:boolean}){
   const latest=active||entries.at(-1)!;
   const Status=active?LoaderCircle:failed?X:Check;
   return <details className="chat-activity activity-group" data-failed={failed||undefined}>
-    <summary aria-label={uiText('sessionActivity')+' · '+(latest.title||uiText('toolCall'))}>
+    <summary aria-label={uiText('sessionActivity')+' · '+activityLabel(latest)}>
       {latest.status!=='interrupted'&&<Status size={14} className={active?'status-spin':undefined}/>}
-      <span>{latest.title||uiText('sessionActivity')}</span>
+      <span>{active||entries.length===1?activityLabel(latest):uiText('sessionActivity')}</span>
       {latest.interruptedMs!==undefined&&<small>{latest.interruptedMs<1000?'<'+duration(1000):duration(latest.interruptedMs)}</small>}
       {entries.length>1&&<small>×{entries.length}</small>}
       {since!==undefined&&<small><WorkingTime since={since}/></small>}
@@ -211,11 +249,11 @@ function TurnExecution({execution,children,...props}:ContentProps&{execution:Non
     <Collapsible.Panel className="turn-process">
       <div className="turn-times">{uiText('start')} {clock(startedAt)}<span>→</span>{uiText('boardDone')} {clock(finishedAt)}</div>
       {steps.map(step=>{
-        if(step.kind==='activity')return <ActivityStep key={step.id} entry={step}/>;
+        if(step.kind==='activity'||step.kind==='diff')return <ActivityStep key={step.id} entry={step}/>;
         if(step.kind==='assistant')return <div key={step.id} className="turn-progress"><Markdown assistant imageEvent={step.imageEvent} text={step.text} {...props}/></div>;
         if(step.kind==='receipt')return <SessionReceipt key={step.id} entry={step}/>;
         const title=step.kind==='plan'?step.steps?.map(item=>item.step).join(' · '):
-          step.kind==='diff'?step.files?.map(file=>file.path).join(', ')||uiText('changes'):step.title||step.text;
+          step.title||step.text;
         return title?<div key={step.id} className="turn-artifact"><FileText size={14}/>{title}</div>:null;
       })}
     </Collapsible.Panel>
@@ -322,7 +360,14 @@ export const SessionTranscript = React.memo(function SessionTranscript({entries,
     for(const row of entries)seen.current=Math.max(seen.current,row.sourceEvent??0);
   },[entries]);
   const author=<><AgentIcon agent={agent} size={16}/>{agent==='claude'?'Claude Code':agentNames[agent]||agent}</>;
-  const groups:(ChatEntry|ChatEntry[])[]=[];for(const entry of entries){const last=groups.at(-1);if(entry.kind==='activity'){if(Array.isArray(last))last.push(entry);else groups.push([entry])}else groups.push(entry)}
+  const groups:(ChatEntry|ChatEntry[])[]=[];
+  for(const entry of entries){
+    const last=groups.at(-1);
+    if(entry.kind==='activity'||entry.kind==='diff'){
+      if(Array.isArray(last))last.push(entry);
+      else groups.push([entry]);
+    }else groups.push(entry);
+  }
   const anchorIndex=anchor?groups.findIndex(g=>(Array.isArray(g)?g[0]:g).id===anchor):-1;
   const firstIndex=firstRenderedGroup?groups.findIndex(g=>(Array.isArray(g)?g[0]:g).id===firstRenderedGroup):-1;
   // Leave context above a jump so it doesn't immediately trigger another page.
@@ -345,7 +390,7 @@ export const SessionTranscript = React.memo(function SessionTranscript({entries,
     observer.observe(node);
     return ()=>observer.disconnect();
   },[count,moreLocal,earlierBefore,loadEarlier]);
-  return <>{(moreLocal||earlierBefore!=null)&&<div ref={sentinel} aria-hidden="true" style={{position:'absolute',width:1,height:1}}/>}{groups.slice(-count).map(entry=><div className="session-entry-anchor" style={{display:'contents'}} data-reading-event={(Array.isArray(entry)?entry[0]:entry).sourceEvent} data-reading-id={(Array.isArray(entry)?entry[0]:entry).id} key={(Array.isArray(entry)?entry[0]:entry).id}>{Array.isArray(entry)?<ActivityGroup key={entry[0].id} entries={entry} working={working}/>:entry.kind==='change'?<ConfigurationChange change={entry.change!}/>:entry.kind==='plan'?<div className="session-plan" key={entry.id}><div>{entry.steps?.filter(s=>s.status==='completed').length} / {entry.steps?.length}</div><ol>{entry.steps?.map((s,i)=><li data-status={s.status} key={i}>{s.status==='completed'?<Check size={14}/>:working&&s.status==='in_progress'?<LoaderCircle className="status-spin" size={14}/>:<span className="plan-dot"/>}{s.step}</li>)}</ol></div>:entry.kind==='diff'?<DiffView key={entry.id} files={entry.files||[]} {...props}/>:entry.kind==='image'?<ImageContent key={entry.id} entry={entry} {...props}/>:entry.kind==='browser'?<BrowserEntry externalLinks={props.externalLinks} entry={entry} open={props.open}/>:entry.kind==='file'?<button key={entry.id} className="session-file" onClick={()=>props.open({kind:'file',name:entry.title||entry.path||uiText('fileLabel'),path:entry.path,text:entry.text||undefined})}><FileText size={16}/><span>{entry.title||entry.path}</span><Maximize2 size={14}/></button>:entry.kind==='receipt'?<SessionReceipt key={entry.id} entry={entry}/>:<>
+  return <>{(moreLocal||earlierBefore!=null)&&<div ref={sentinel} aria-hidden="true" style={{position:'absolute',width:1,height:1}}/>}{groups.slice(-count).map(entry=><div className="session-entry-anchor" style={{display:'contents'}} data-reading-event={(Array.isArray(entry)?entry[0]:entry).sourceEvent} data-reading-id={(Array.isArray(entry)?entry[0]:entry).id} key={(Array.isArray(entry)?entry[0]:entry).id}>{Array.isArray(entry)?<ActivityGroup key={entry[0].id} entries={entry} working={working}/>:entry.kind==='change'?<ConfigurationChange change={entry.change!}/>:entry.kind==='plan'?<div className="session-plan" key={entry.id}><div>{entry.steps?.filter(s=>s.status==='completed').length} / {entry.steps?.length}</div><ol>{entry.steps?.map((s,i)=><li data-status={s.status} key={i}>{s.status==='completed'?<Check size={14}/>:working&&s.status==='in_progress'?<LoaderCircle className="status-spin" size={14}/>:<span className="plan-dot"/>}{s.step}</li>)}</ol></div>:entry.kind==='image'?<ImageContent key={entry.id} entry={entry} {...props}/>:entry.kind==='browser'?<BrowserEntry externalLinks={props.externalLinks} entry={entry} open={props.open}/>:entry.kind==='file'?<button key={entry.id} className="session-file" onClick={()=>props.open({kind:'file',name:entry.title||entry.path||uiText('fileLabel'),path:entry.path,text:entry.text||undefined})}><FileText size={16}/><span>{entry.title||entry.path}</span><Maximize2 size={14}/></button>:entry.kind==='receipt'?<SessionReceipt key={entry.id} entry={entry}/>:<>
     {entry.attachments?.some(file=>isPicture(file.name))&&<div className="chat-pictures">
       {entry.attachments.filter(file=>isPicture(file.name)).map(({path,name},index)=>
         <AttachmentImage key={path+index} path={path} name={name} loadFile={props.loadFile} open={props.open}/>)}
@@ -354,7 +399,9 @@ export const SessionTranscript = React.memo(function SessionTranscript({entries,
     {entry.kind==='assistant'&&(entry.execution
       ?<TurnExecution execution={entry.execution} {...props}>{author}</TurnExecution>
       :<div className="chat-author">{author}</div>)}
-  </ChatMessage></>}</div>)}</>;
+  </ChatMessage>
+    {entry.files?.length?<DiffView files={entry.files} open={props.open}/>:null}
+  </>}</div>)}</>;
 });
 function MarkdownFile({text,...props}:ContentProps&{text:string}){
   const header=useMemo(()=>frontmatter(text),[text]);

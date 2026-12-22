@@ -333,3 +333,25 @@ test('ACP edits merge adjacent matching snapshots and count only net changes',()
  assert.deepEqual(rows.map(r=>r.kind),['user','diff','diff']);
  assert.match(rows[1].files![0].diff,/@@ -1,2 \+1,2 @@\n same\n-a\n\+c\n/);
 });
+
+test('Codex async questions preserve structured options until the user steers or the turn ends',()=>{
+ const item={id:'q',type:'agentMessage',delivery:'async',text:'Rename?\n- Yes\n- No',questions:[{title:'Rename?',options:['Yes','No']},{title:'Name?'}]};
+ const live=[timed(0,'started'),timed(1,'agent.frame',{method:'item/completed',params:{turnId:'t',item}})];
+ const ask=transcript(live,task).at(-1)!.question!;
+ assert.equal(ask.turn,'t');
+ assert.deepEqual(ask.interaction.questions[0].options.map(o=>o.label),['Yes','No']);
+ assert.equal(ask.interaction.questions[1].mode,'text');
+ for(const end of [timed(2,'message.steered',{prompt:'Yes'}),timed(2,'completed'),timed(2,'interrupted')]){
+   assert.ok(!transcript([...live,end],task).some(row=>row.question));
+ }
+});
+
+test('completed edits move under the final answer, preferring the whole turn patch',()=>{
+ const edit=timed(1,'agent.frame',{method:'item/completed',params:{turnId:'t',item:{id:'edit',type:'fileChange',changes:[{path:'a.ts',diff:'+draft'}]}}});
+ const patch=timed(2,'agent.frame',{method:'turn/diff/updated',params:{turnId:'t',diff:'diff --git a/a.ts b/a.ts\n@@ -1 +1 @@\n-old\n+new'}});
+ const rows=transcript([timed(0,'started'),edit,patch,timed(3,'completed',{summary:'Done'})],task);
+ assert.deepEqual(rows.map(row=>row.kind),['user','assistant']);
+ assert.deepEqual(rows[1].files?.map(file=>file.path),['a.ts']);
+ assert.equal(rows[1].execution?.steps.length,1);
+ assert.match(rows[1].files![0].diff,/\+new$/);
+});

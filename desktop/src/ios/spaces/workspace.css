@@ -180,7 +180,7 @@ button.mobile-card:active {transform:scale(.988)}
   margin-block-start:calc(var(--bar-bottom) - env(safe-area-inset-top,0px));
 }
 :is(.mobile-tabs,.cala-mobile-dock .bot-trigger,.duo-goto .goto-search,
-    .cala-mobile-header .board-context-menu,.cala-mobile-header .mobile-icon,
+    .cala-mobile-header .board-context-menu,.cala-mobile-header .board-new-topic,.cala-mobile-header .mobile-icon,
     .mobile-workspace-menu > .mobile-icon,.mobile-session-heading .session-back) {
   position:relative;border-radius:999px;border:1px solid transparent;
   background:var(--nav-surface,linear-gradient(155deg,var(--nav-shine),transparent 47%)),var(--nav-tint);
@@ -302,7 +302,9 @@ button.mobile-card:active {transform:scale(.988)}
 }
 
 .cala-mobile-header .board-context {margin:0;padding:0;min-height:0;border:0;background:transparent;box-shadow:none;flex:none}
-.cala-mobile-header .board-context h1 {display:none}
+.cala-mobile-header .board-context h1,.cala-mobile-header .board-new-topic span {display:none}
+.cala-mobile-header .board-new-topic svg {width:20px;height:20px}
+.cala-mobile-header .board-new-topic {width:44px;height:44px;padding:0;display:grid;place-items:center;color:var(--wordmark)}
 
 :is(.mobile-working,.mobile-merges) {margin-top:9px;padding:4px 12px}
 :is(.mobile-working,.mobile-merges)>summary {display:flex;align-items:center;gap:8px;min-height:44px;cursor:pointer;list-style:none}

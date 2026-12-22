@@ -23,7 +23,8 @@ import { sessionMotion } from '../../ui/sessionMotion';
 import { SessionDelegations } from '../session/SessionDelegations';
 import type { SessionProps } from '../session/SessionFrame';
 import type { SessionTask } from '../session/transcript';
-import { TopicCreateDialog, titleFromPrompt, type CreatedTopic } from '../topics/TopicCreateDialog';
+import { titleFromPrompt } from '../topics/topicTitle';
+import { TopicCreateDialog, type CreatedTopic } from '../topics/TopicCreateDialog';
 import type { Topic as BoardCard } from '../topics/topic';
 import {
   type PendingTask,
@@ -266,7 +267,7 @@ export function useWorkspace(
     }, 'open');
     void syncAfterWrite();
   }
-  async function quickCreate(prompt: string, projectKey: string, title = titleFromPrompt(prompt)) {
+  async function quickCreate(prompt: string, projectKey: string) {
     const project = projectsById.get(projectKey);
     if (!project) return;
     const { id, hostId } = workspaceRef(projectKey);
@@ -275,7 +276,8 @@ export function useWorkspace(
     const result = await host<CreatedTopic>('startTopic', {
       hostId,
       project_id: id,
-      title,
+      title: titleFromPrompt(prompt),
+      auto_title: true,
       prompt,
       agent: project.default_agent,
       provider_id: project.default_provider_id ?? undefined,

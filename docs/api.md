@@ -23,7 +23,7 @@ Host-only management routes return 403 for a valid paired device and 401 for mis
 | GET | `/v1/project-sessions` | Supply `project_id` or the exact original `workdir`. Returns an array of `{project_id, task_id, title, agent, native_session_id, cwd}` ordered by latest session open. Includes archived Tasks and prior Agents after handoff. |
 | POST | `/v1/topics` | `{project_id, title, prompt?, orchestrate?}`. Save a draft. |
 | POST / DELETE | `/v1/topics/{id}/archive` | Archive / restore. Returns `{id,status,archived_at}`. Repeating archive preserves its timestamp. |
-| POST | `/v1/topics/start` | Default create-and-start operation. Same fields as topic creation plus optional agent/model/permission_mode/commander_permission_mode. Returns `{topic, task}`. |
+| POST | `/v1/topics/start` | Default create-and-start operation. Same fields as topic creation plus optional agent/model/permission_mode/commander_permission_mode. With `auto_title: true`, the supplied title is provisional. Core asks the entry Agent to name the Topic from the original prompt in the background and keeps any manual rename. Returns `{topic, task}`. |
 | POST | `/v1/topics/{id}/run` | `{}` or `{agent?, provider_id?, model?, permission_mode?, commander_permission_mode?}`. Starts the entry Task and returns it. |
 | GET | `/v1/agents/{agent}/models` | Discover selectable models on this execution host. |
 | POST | `/v1/tasks` | `{topic_id, title, prompt, collaborate?, commander_permission_mode?, agent?, provider_id?, model?, permission_mode?}`; collaborate=true uses the project commander with this worker for this session only. The agent defaults to the Project default; see Session configuration below for permission mode, provider_id and model |
