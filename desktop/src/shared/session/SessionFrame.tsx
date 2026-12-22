@@ -160,8 +160,8 @@ export function useSessionFile(api: SessionProps['api'], id: string) {
     },
     [id],
   );
-  const resolveFile = useCallback(async (value: SessionArtifact, event?: number): Promise<SessionArtifact> => {
-    const file = await loadFile(value.path!, event);
+  const resolveFile = useCallback(async (value: SessionArtifact): Promise<SessionArtifact> => {
+    const file = await loadFile(value.path!, value.imageEvent);
     return {
       ...value,
       ...file,

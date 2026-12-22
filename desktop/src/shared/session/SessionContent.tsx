@@ -55,10 +55,10 @@ function MarkdownProse({text,...props}:ContentProps&{text:string}){
     setAnchor(null);
     const target=e.target as HTMLElement,copy=target.closest<HTMLButtonElement>('.message-code-bar button[data-copy-code]');
     if(copy){void copyCode(copy,copy.closest('.message-code')?.querySelector('code')?.textContent||'');return}
-    const image=target.closest<HTMLElement>('[data-image]');if(image){const img=image.querySelector('img');props.open({kind:'image',name:img?.dataset.file?.split('/').at(-1)||img?.alt||uiText('image'),src:img?.getAttribute('src')||undefined,path:img?.dataset.file});return}
+    const image=target.closest<HTMLElement>('[data-image]');if(image){const img=image.querySelector('img');props.open({kind:'image',imageEvent:props.imageEvent??undefined,name:img?.dataset.file?.split('/').at(-1)||img?.alt||uiText('image'),src:img?.getAttribute('src')||undefined,path:img?.dataset.file});return}
     const link=target.closest<HTMLAnchorElement>('a[href]');
     const file=link&&fileLink(link.getAttribute('href')!,props.documentPath);
-    if(file){e.preventDefault();props.open({kind:'file',...file})}
+    if(file){e.preventDefault();props.open({kind:'file',...file,imageEvent:props.imageEvent??undefined})}
   }} dangerouslySetInnerHTML={{__html:html}}/>
   {anchor&&<Tooltip.Root open disableHoverablePopup onOpenChange={open=>{if(!open)setAnchor(null)}}>
     <Tooltip.Portal container={document.querySelector('.workspace-app')}>

@@ -96,8 +96,8 @@ fn agent_reply(app: &App, task: &str, event: i64) -> Result<String> {
 // A paired client can request an image shown in this reply, not an arbitrary host path.
 async fn reply_image(text: &str, path: &str, mime: &str) -> Result<Vec<u8>> {
     use anyhow::ensure;
-    let referenced = text.split("![").skip(1).any(|image| {
-        let Some((_, destination)) = image.split_once("](") else {
+    let referenced = text.split('[').skip(1).any(|link| {
+        let Some((_, destination)) = link.split_once("](") else {
             return false;
         };
         let destination = destination.trim_start();
@@ -288,6 +288,26 @@ fn replace_text(root: &std::path::Path, edit: Edit) -> Result<bool> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn reply_image_accepts_links_and_embeds_only_for_the_referenced_file() -> Result<()> {
+        let dir = tempfile::tempdir()?;
+        let file = dir.path().join("design draft.jpg");
+        let path = file.to_str().unwrap();
+        let jpeg = b"\xff\xd8\xff";
+        std::fs::write(&file, jpeg)?;
+        let url = path.replace(' ', "%20");
+        for text in [
+            format!("[design.jpg](file://{url})"),
+            format!("![design]({url})"),
+        ] {
+            assert_eq!(reply_image(&text, path, "image/jpeg").await?, jpeg);
+        }
+        for text in [path.to_owned(), format!("[other]({url}.jpg)")] {
+            assert!(reply_image(&text, path, "image/jpeg").await.is_err());
+        }
+        Ok(())
+    }
 
     #[tokio::test]
     async fn visualization_is_limited_to_thread_html() -> Result<()> {

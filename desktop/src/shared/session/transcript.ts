@@ -41,7 +41,7 @@ export function conversationTurns(entries:ChatEntry[]){
   }
   return turns;
 }
-export type SessionArtifact = {kind:'image'|'diff'|'markdown'|'file'|'pdf'|'browser';name:string;location?:{line:number;endLine?:number};src?:string;text?:string;path?:string;files?:FilePatch[]};
+export type SessionArtifact = {imageEvent?:number;kind:'image'|'diff'|'markdown'|'file'|'pdf'|'browser';name:string;location?:{line:number;endLine?:number};src?:string;text?:string;path?:string;files?:FilePatch[]};
 
 export type SessionReply =
   | {kind:'approval';action_id:string}
