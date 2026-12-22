@@ -162,7 +162,7 @@
     color:var(--status-amber);background:var(--status-amber-soft);
     box-shadow:inset 2px 0 var(--ios-orange);border-color:transparent;
     &::before,&::after {content:none}
-    &>svg:first-of-type {color:var(--ios-orange)}
+    &>.execution-attention-head>svg:first-of-type {color:var(--ios-orange)}
   }
   .mobile-stages {background:var(--ios-fill);box-shadow:none;border-color:transparent}
   .mobile-stages::before {

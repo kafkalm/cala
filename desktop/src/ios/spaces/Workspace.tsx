@@ -52,6 +52,7 @@ function IOSSpace(props: WorkspaceProps) {
     setView,
     ready,
     index,
+    progress,
     selectedTask,
     spacePicker,
     goTo,
@@ -121,7 +122,7 @@ function IOSSpace(props: WorkspaceProps) {
   }, [workspace]);
   useLayoutEffect(() => setBotOpen(false), [view, scope, activeTask]);
   const { projectSummaries, topicsById } = index;
-  const working = useMemo(() => runningTasks(index), [index]);
+  const working = useMemo(() => runningTasks(index, progress), [index, progress]);
   const boardProject =
     mobileTab === 'projects' ? projectSummaries.find((project) => project.id === mobileProject) : undefined;
   const showBoard = allBoard || Boolean(boardProject);

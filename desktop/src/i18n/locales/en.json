@@ -1133,5 +1133,8 @@
   "gitMergedInto": "Merged into {branch}",
   "gitChecking": "Checking Git…",
   "gitNoPending": "No changes awaiting merge",
-  "gitMerged": "Merged"
+  "gitMerged": "Merged",
+  "toolRun": "Run",
+  "thinking": "Thinking…",
+  "checkingReply": "Checking reply…"
 }

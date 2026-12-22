@@ -18,6 +18,7 @@ export function useWorkspaceSnapshot(
   const mounted = useRef(false);
   const [progress, setProgress] = useState<BoardProgress>();
   const cursor = useRef<Pick<Snapshot, 'revision' | 'progress_key'>>({});
+  const hasRunning = useRef(false);
   const pairing = offlineScope();
   const [reader] = useState(() =>
     workspaceReader(
@@ -36,6 +37,7 @@ export function useWorkspaceSnapshot(
           return;
         }
         cursor.current = { revision: snap.revision, progress_key: snap.progress_key };
+        hasRunning.current = !!snap.progress_key && snap.tasks.some((task) => task.status === 'running');
         setProgress(undefined);
         setSnapshot(snap);
         setActiveTask((id) => (id && !snap.tasks.some((t) => t.id === id) ? '' : id));
@@ -55,7 +57,7 @@ export function useWorkspaceSnapshot(
           lastSync.current ??= cached.snapshot_at;
         })
         .catch(() => {});
-    const stop = pollWhileVisible(reader.poll, reportSyncError);
+    const stop = pollWhileVisible(reader.poll, reportSyncError, () => (hasRunning.current ? 1200 : 3500));
     return () => {
       mounted.current = false;
       stop();

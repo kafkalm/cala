@@ -1,6 +1,7 @@
 import type { SourceSummary } from '../topics/TopicSources';
 import type { TopicProject } from '../topics/TopicCreateDialog';
 import type { ExecutionMetrics, ExecutionTask, ExecutionDevice } from '../topics/TopicExecutionCard';
+import type { TaskPreview } from '../topics/taskPreview';
 import type { SessionRequestData } from '../session/SessionRequest';
 import type { Topic as BoardCard } from '../topics/topic';
 import type { Destination } from '../navigation/useGoTo';
@@ -29,7 +30,7 @@ export function boardTaskStatus({ status, attention, race_state }: Pick<Executio
 export type BoardProgress = {
   snapshot_at: number;
   topics: Record<string, ExecutionMetrics>;
-  tasks: Record<string, ExecutionMetrics>;
+  tasks: Record<string, ExecutionMetrics & { preview?: TaskPreview }>;
 };
 export type Snapshot = {
   progress_key?: string;
@@ -231,7 +232,10 @@ export function boardView(
   return { filteredCards, receipts, visibleBoardRows, pending };
 }
 
-export function runningTasks({ cards, topicsById, tasksByTopic, projectsById }: BoardIndex) {
+export function runningTasks(
+  { cards, topicsById, tasksByTopic, projectsById }: BoardIndex,
+  progress?: BoardProgress,
+) {
   return cards.flatMap((card) => {
     const item = topicsById.get(card.id)!;
     return (tasksByTopic.get(item.id) || [])
@@ -240,6 +244,9 @@ export function runningTasks({ cards, topicsById, tasksByTopic, projectsById }: 
         id: task.id,
         topicId: item.id,
         title: task.title,
+        status: task.status,
+        attention: task.attention,
+        preview: progress?.tasks[task.id]?.preview ?? task.preview,
         project: projectsById.get(item.project_id)?.name || item.project_id,
       }));
   });

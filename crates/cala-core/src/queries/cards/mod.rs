@@ -4,6 +4,7 @@ mod billing;
 pub(crate) use billing::empty_provider_usage;
 pub(crate) mod history;
 mod monitor;
+mod preview;
 mod usage;
 use anyhow::Result;
 use rusqlite::{params, Connection};
@@ -185,6 +186,7 @@ const MAX_EVENTS: usize = 16_384;
 #[derive(Default)]
 pub(crate) struct CardCache {
     cards: hashlink::LinkedHashMap<String, Card>,
+    previews: hashlink::LinkedHashMap<String, preview::LiveState>,
     events: usize,
 }
 impl CardCache {
@@ -262,6 +264,22 @@ pub(super) fn project(
                 card.events += 1;
             }
         }
+        let preview = if t["status"] == "queued" {
+            preview::queued_prompt(
+                t["title"].as_str().unwrap_or_default(),
+                t["prompt"].as_str().unwrap_or_default(),
+            )
+        } else {
+            let mut state = cache.previews.remove(id).unwrap_or_default();
+            let value = state.read(c, id)?;
+            if !done || i >= cold {
+                if cache.previews.len() >= MAX_CARDS {
+                    cache.previews.pop_front();
+                }
+                cache.previews.insert(id.to_owned(), state);
+            }
+            value
+        };
         let a = pending
             .remove(id)
             .map(|r| attention(&r, r["id"].as_str().and_then(|id| card.requests.get(id))))
@@ -291,6 +309,9 @@ pub(super) fn project(
         t["timing"] = timing;
         t["usage"] = json!(tokens);
         t["attention"] = json!(a);
+        if let Some(preview) = preview {
+            t["preview"] = json!(preview);
+        }
     }
     for topic in board["topics"].as_array_mut().unwrap() {
         let g = groups

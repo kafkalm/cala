@@ -114,7 +114,8 @@
   .execution-add {right:calc(var(--topic-action-size) + 3px)}
 }
 .ios-app .execution-heading {padding:2px var(--card-inset) 2px}
-.ios-app .topic-group .board-task-link.execution-task-link[data-direct] {min-height:44px}
+.ios-app .topic-group .board-task-link.execution-task-link[data-direct] {min-height:44px;border-radius:10px;padding:10px 12px}
+.ios-app .execution-attention {border-radius:10px;padding:10px 12px}
 .ios-app .execution-title {
   min-height:44px;padding:12px calc(2 * var(--topic-action-size) + 4px) 6px 0;
 }

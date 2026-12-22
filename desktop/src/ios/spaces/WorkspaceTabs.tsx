@@ -16,7 +16,8 @@ import {
 import { Modal } from '../../ui/Modal';
 import { ChoicePicker } from '../../ui/ChoicePicker';
 import type { Appearance } from '../../useAppearance';
-import type { PendingTask } from '../../shared/spaces/boardModel';
+import type { PendingTask, runningTasks } from '../../shared/spaces/boardModel';
+import { formatTaskPreview, previewPlainText } from '../../shared/topics/taskPreview';
 
 export type MobileTab = 'attention' | 'board' | 'projects';
 function mobileTabs(appearance: Appearance) {
@@ -154,7 +155,7 @@ export function MobileProjects({
   );
 }
 
-type WorkingTask = { id: string; topicId: string; title: string; project: string };
+type WorkingTask = ReturnType<typeof runningTasks>[number];
 export function MobileAttention({
   items,
   open,
@@ -236,15 +237,19 @@ export function MobileAttention({
             <ChevronRight size={17} aria-hidden="true" />
           </summary>
           <ul>
-            {working.map((item) => (
-              <li key={item.id}>
-                <button onClick={(e) => openWorking(item, e.currentTarget)}>
-                  <span title={item.title}>{item.title}</span>
-                  <small title={item.project}>{item.project}</small>
-                  <ChevronRight size={15} aria-hidden="true" />
-                </button>
-              </li>
-            ))}
+            {working.map((item) => {
+              const live = formatTaskPreview(item, 'working');
+              const detail = [item.project, live ? previewPlainText(live) : ''].filter(Boolean).join(' · ');
+              return (
+                <li key={item.id}>
+                  <button onClick={(e) => openWorking(item, e.currentTarget)}>
+                    <span title={item.title}>{item.title}</span>
+                    <small title={detail}>{detail}</small>
+                    <ChevronRight size={15} aria-hidden="true" />
+                  </button>
+                </li>
+              );
+            })}
           </ul>
         </details>
       )}

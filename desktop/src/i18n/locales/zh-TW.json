@@ -1133,5 +1133,8 @@
   "gitMergedInto": "已合併至 {branch}",
   "gitChecking": "正在檢查 Git…",
   "gitNoPending": "目前沒有待合併的變更",
-  "gitMerged": "已合併"
+  "gitMerged": "已合併",
+  "toolRun": "執行",
+  "thinking": "思考中…",
+  "checkingReply": "核對回覆中…"
 }

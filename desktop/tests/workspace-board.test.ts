@@ -12,6 +12,7 @@ import {
   type Snapshot,
 } from '../src/shared/spaces/boardModel.ts';
 import { workspaceReader, pollWhileVisible } from '../src/shared/spaces/workspacePolling.ts';
+import { formatTaskPreview, previewPlainText } from '../src/shared/topics/taskPreview.ts';
 
 function fixture() {
   return indexBoard({
@@ -341,4 +342,52 @@ test('live metric overlays update visible cards without invalidating the board i
   const other = topicsById.get('three')!;
   assert.equal(cardProgress(other, tasks, progress).item, other);
   assert.equal(cardProgress(topic, tasks).cardTasks, tasks);
+});
+
+test('task previews update through live progress patches and deduplicate attention labels', () => {
+  const index = fixture();
+  const topic = index.topicsById.get('one')!, tasks = index.tasksByTopic.get('one')!;
+  const progress = {
+    snapshot_at: 3000,
+    topics: { one: { timing: { elapsed_ms: 900 } } },
+    tasks: {
+      first: {
+        preview: { kind: 'tool' as const, action: 'run', text: 'cargo test -p cala-core' },
+      },
+    },
+  };
+  const row = cardProgress(topic, tasks, progress);
+  const workingPreview = formatTaskPreview(row.cardTasks[0], 'working')!;
+  assert.equal(workingPreview.kind, 'tool');
+  assert.equal(workingPreview.mono, true);
+  assert.ok(previewPlainText(workingPreview).includes('cargo test -p cala-core'));
+
+  const mobileWorking = runningTasks(index, progress);
+  assert.equal(mobileWorking[0].preview?.text, 'cargo test -p cala-core');
+
+  // Duplicate attention title is suppressed; distinct context is shown.
+  const waitingTask = {
+    status: 'waiting_for_approval',
+    preview: { kind: 'tool' as const, action: 'run', text: 'pnpm build' },
+  };
+  assert.equal(formatTaskPreview(waitingTask, 'attention', 'Allow pnpm build'), undefined);
+  assert.equal(
+    formatTaskPreview(
+      { status: 'waiting_for_approval', preview: { kind: 'text', text: 'Need build output to verify dark contrast' } },
+      'attention',
+      'Allow pnpm build',
+    )?.text,
+    'Need build output to verify dark contrast',
+  );
+
+  // Issue surfaces real error; idle shows prompt only when present.
+  assert.equal(
+    formatTaskPreview({ status: 'failed', preview: { kind: 'error', text: 'Quota reached' } }, 'issue')?.text,
+    'Quota reached',
+  );
+  assert.equal(formatTaskPreview({ status: 'queued' }, 'idle'), undefined);
+  assert.equal(
+    formatTaskPreview({ status: 'queued', preview: { kind: 'prompt', text: 'Audit mobile contrast' } }, 'idle')?.text,
+    'Audit mobile contrast',
+  );
 });

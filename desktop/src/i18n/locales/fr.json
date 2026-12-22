@@ -1133,5 +1133,8 @@
   "gitMergedInto": "Fusionné dans {branch}",
   "gitChecking": "Vérification de Git…",
   "gitNoPending": "Aucun changement en attente de fusion",
-  "gitMerged": "Fusionnés"
+  "gitMerged": "Fusionnés",
+  "toolRun": "Exécuter",
+  "thinking": "Réflexion…",
+  "checkingReply": "Vérification de la réponse…"
 }

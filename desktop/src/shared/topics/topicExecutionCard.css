@@ -143,6 +143,76 @@
 .execution-task[data-state=done]>.execution-task-head .execution-task-title>svg {color:var(--status-green)}
 .execution-task[data-state=attention]>.execution-task-head .execution-task-title>svg {color:var(--status-amber)}
 .execution-task[data-state=issue]>.execution-task-head .execution-task-title>svg {color:var(--text-danger)}
+.execution-task[data-state=working] .execution-direct-status {color:var(--status-cyan)}
+.execution-task[data-state=done] .execution-direct-status {color:var(--status-green)}
+.execution-task[data-state=idle] .execution-direct-status {color:var(--text-secondary)}
+.execution-direct-status {
+  font-size:var(--type-control);
+  line-height:var(--leading-control);
+  font-weight:500;
+  text-box:trim-both cap alphabetic;
+}
+.execution-task-preview {
+  display:flex;
+  align-items:flex-start;
+  gap:5px;
+  min-inline-size:0;
+  color:var(--text-secondary);
+  font-size:var(--type-control);
+  line-height:1.45;
+  font-weight:400;
+}
+.execution-task-preview>svg {
+  flex:none;
+  margin-top:3px;
+  color:var(--text-muted);
+}
+.execution-task-preview[data-muted=true] {color:var(--text-muted)}
+.execution-preview-text {
+  min-inline-size:0;
+  flex:1;
+  display:-webkit-box;
+  -webkit-box-orient:vertical;
+  -webkit-line-clamp:2;
+  overflow:hidden;
+  overflow-wrap:anywhere;
+}
+.execution-task-preview[data-compact=true] {
+  align-items:center;
+  margin-top:2px;
+  padding-inline-start:var(--task-indent);
+}
+.execution-task-preview[data-compact=true]>svg {margin-top:0}
+.execution-task-preview[data-compact=true] .execution-preview-text {
+  display:block;
+  white-space:nowrap;
+  overflow:hidden;
+  text-overflow:ellipsis;
+}
+/* Keep the newest lines in view while the message is still growing. */
+.execution-task[data-state=working]>.execution-task-head .execution-task-preview[data-kind=text] .execution-preview-text {
+  display:flex;
+  flex-direction:column;
+  justify-content:flex-end;
+  max-height:2lh;
+  white-space:normal;
+}
+.execution-task[data-state=working]>.execution-task-head .execution-task-preview[data-kind=text][data-compact] .execution-preview-text {
+  max-height:1lh;
+}
+.execution-preview-code {
+  font-family:ui-monospace,"SF Mono",Menlo,monospace;
+  font-size:0.94em;
+}
+.execution-task[data-state=working] .execution-task-preview[data-kind=tool] {
+  color:color-mix(in srgb,var(--status-cyan) 72%,var(--text-main));
+}
+.execution-task[data-state=working] .execution-task-preview[data-kind=tool]>svg {
+  color:var(--status-cyan);
+}
+[data-theme=dark] .execution-task[data-state=working] .execution-task-preview[data-kind=tool] {
+  color:color-mix(in srgb,var(--status-cyan) 62%,var(--text-main));
+}
 .execution-task-meta,.topic-group .execution-task-link[data-direct] {
   color:var(--text-muted);
   font-size:var(--type-meta);
@@ -170,14 +240,30 @@
 .topic-group .board-task-link.execution-task-link[data-direct] {
   position:relative;
   display:flex;
-  flex-wrap:wrap;
-  align-items:center;
-  gap:6px 10px;
+  flex-direction:column;
+  justify-content:center;
+  align-items:stretch;
+  gap:5px;
   min-height:36px;
-  padding-inline-end:29px;
+  padding:8px 10px;
   color:var(--text-secondary);
   border-radius:9px;
 }
+.topic-group .board-task-link.execution-task-link[data-direct][data-has-preview] {
+  background:var(--qt-glass-inset);
+}
+.topic-group .board-task-link.execution-task-link[data-direct][data-has-preview]:is(:hover,:focus-visible) {
+  background:var(--selected);
+}
+.execution-direct-head {
+  display:flex;
+  align-items:center;
+  justify-content:space-between;
+  gap:8px;
+  min-inline-size:0;
+}
+.execution-direct-head>svg {flex:none;color:var(--text-muted)}
+.execution-task-link[data-direct]:is(:hover,:focus-visible) .execution-direct-head>svg {color:var(--text-main)}
 .execution-task-link[data-direct] .execution-task-title {
   align-items:center;
   color:var(--text-main);
@@ -185,8 +271,6 @@
   flex:none;
 }
 .execution-task-link[data-direct] .execution-task-title>svg {margin:0}
-.execution-task-link[data-direct]>svg {position:absolute;right:6px;color:var(--text-muted)}
-.execution-task-link[data-direct]:is(:hover,:focus-visible)>svg {color:var(--text-main)}
 .execution-card button:focus-visible,.execution-heading:focus-visible {outline:2px solid var(--action-focus);outline-offset:-2px}
 /* The lane includes both 1px card borders. */
 @container (max-width:302px) {
@@ -209,8 +293,8 @@
     .execution-card>details:not([open])>:not(summary) {interactivity:inert;pointer-events:none}
   }
   .execution-title>svg {transition:rotate 240ms var(--qt-spring),color 120ms ease}
-  .execution-task-link[data-direct]>svg {transition:translate 200ms var(--qt-spring),color 150ms ease}
-  .execution-task-link[data-direct]:is(:hover,:focus-visible)>svg {translate:2px}
+  .execution-direct-head>svg {transition:translate 200ms var(--qt-spring),color 150ms ease}
+  .execution-task-link[data-direct]:is(:hover,:focus-visible) .execution-direct-head>svg {translate:2px}
   .execution-card button {transition:background-color 120ms ease,color 120ms ease}
   .execution-card :is(.execution-add,.topic-more):active {transform:scale(.94)}
   .execution-task[data-state=working]:not(.session-team)>.execution-task-head .execution-task-title>svg {animation:running-orbit 8s linear infinite}

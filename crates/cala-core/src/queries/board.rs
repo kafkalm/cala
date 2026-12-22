@@ -195,6 +195,9 @@ impl Db {
                 let mut value = json!({});
                 value["timing"] = row["timing"].take();
                 value["usage"] = row["usage"].take();
+                if field == "tasks" && !row["preview"].is_null() {
+                    value["preview"] = row["preview"].take();
+                }
                 metrics.insert(row["id"].as_str().unwrap().to_owned(), value);
             }
             patch[field] = Value::Object(metrics);

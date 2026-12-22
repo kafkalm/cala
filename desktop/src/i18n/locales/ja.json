@@ -1133,5 +1133,8 @@
   "gitMergedInto": "{branch} にマージ済み",
   "gitChecking": "Git を確認中…",
   "gitNoPending": "マージ待ちの変更はありません",
-  "gitMerged": "マージ済み"
+  "gitMerged": "マージ済み",
+  "toolRun": "実行",
+  "thinking": "思考中…",
+  "checkingReply": "返信を確認中…"
 }

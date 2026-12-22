@@ -31,19 +31,20 @@ export function workspaceReader<T>(read: () => Promise<T>, publish: (value: T) =
 export function pollWhileVisible(
   read: () => Promise<void>,
   onError: (error: unknown) => void,
-  interval = 3500,
+  interval: number | (() => number) = 3500,
 ) {
+  const nextInterval = () => (typeof interval === 'function' ? interval() : interval);
   let timer: ReturnType<typeof setTimeout>,
     stopped = false,
     running = false,
-    delay = interval;
+    delay = nextInterval();
   async function tick() {
     clearTimeout(timer);
     if (stopped || running || document.hidden) return;
     running = true;
     try {
       await read();
-      delay = interval;
+      delay = nextInterval();
     } catch (error) {
       if (!stopped) onError(error);
       delay = Math.min(30000, delay * 2);

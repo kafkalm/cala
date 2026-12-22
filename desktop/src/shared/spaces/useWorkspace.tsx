@@ -965,6 +965,7 @@ export function useWorkspace(
     activeTask,
     projectId,
     index,
+    progress,
     selectedTask,
     spacePicker,
     goTo,

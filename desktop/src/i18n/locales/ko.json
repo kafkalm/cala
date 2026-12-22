@@ -1133,5 +1133,8 @@
   "gitMergedInto": "{branch}에 병합됨",
   "gitChecking": "Git 확인 중…",
   "gitNoPending": "병합 대기 중인 변경 사항 없음",
-  "gitMerged": "병합됨"
+  "gitMerged": "병합됨",
+  "toolRun": "실행",
+  "thinking": "생각 중…",
+  "checkingReply": "답변 확인 중…"
 }
