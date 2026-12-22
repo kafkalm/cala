@@ -1,11 +1,11 @@
-import {createPortal} from 'react-dom';
+import {agentNames} from '../topics/AgentPicker';
 import type {WorkspaceApi} from '../../api/workspace';
 import {uiText} from '../../i18n';
 import {ConfirmAction} from '../../ui/ConfirmAction';
 import {ProviderUsage,type UsageReport} from './ProviderUsage';
 import React,{useEffect,useId,useState} from 'react';
 import {Modal} from '../../ui/Modal';
-import {Plus,KeyRound,ChevronDown,ChevronRight,LoaderCircle,X} from 'lucide-react';
+import {Plus,Server,Pencil,Trash2,LoaderCircle,X} from 'lucide-react';
 import {ChoicePicker} from '../../ui/ChoicePicker';
 
 export type ModelProvider={id:string;name:string;kind:string;builtin?:boolean;source?:string;protocol?:string;base_url?:string;native_agent?:string;terminal_login?:boolean;agents:string[];actions:string[]};
@@ -33,13 +33,12 @@ export function ProviderDialog({title,children,busy,disabled,error,close,submit}
     </form>
   </Modal>
 }
-export function ProvidersPage({api,hostId,onChanged,onDirty,usage,sources,providers,addTarget}:{addTarget?:HTMLElement|null;providers?:ModelProvider[];sources?:string[];usage:UsageReport;api:WorkspaceApi;hostId:string;onChanged?:()=>void;onDirty?:(dirty:boolean)=>void}){
+export function ProvidersPage({api,hostId,onChanged,onDirty,usage,sources,providers}:{providers?:ModelProvider[];sources?:string[];usage:UsageReport;api:WorkspaceApi;hostId:string;onChanged?:()=>void;onDirty?:(dirty:boolean)=>void}){
 
 
   const [presets,setPresets]=useState<{id:string;name:string}[]>([]);
   useEffect(()=>{let active=true;api<{id:string;name:string}[]>('providerPresets',{hostId}).then(rows=>{if(active)setPresets(rows)}).catch(e=>{if(active)setError(String(e))});return()=>{active=false}},[api,hostId]);
   const [items,setItems]=useState<ModelProvider[]>([]),[revision,setRevision]=useState(0),[loading,setLoading]=useState(true),[busy,setBusy]=useState(false),[error,setError]=useState('');
-  const [expanded,setExpanded]=useState<string>();
   const [actionError,setActionError]=useState('');
   const [editing,setEditing]=useState<ModelProvider|null|undefined>(),[source,setSource]=useState('openai'),[name,setName]=useState(''),[key,setKey]=useState('');
   const [baseUrl,setBaseUrl]=useState(''),[protocol,setProtocol]=useState('');
@@ -64,9 +63,12 @@ export function ProvidersPage({api,hostId,onChanged,onDirty,usage,sources,provid
   const choices=presets.filter(p=>p.id==='custom'?available.length>0:!sources||sources.includes(p.id))
     .map(p=>({value:p.id,label:p.id==='custom'?uiText('customExtensions'):p.name}));
   function cancel(){setEditing(undefined);setKey('');setActionError('')}
-  const add=<button type="button" className={addTarget?'am-detect':'settings-button'} onClick={()=>edit(null)}><Plus size={15}/>{uiText('addAPI')}</button>;
-  return <section className="settings-section providers-section">{addTarget?createPortal(add,addTarget):<header className="settings-section-heading"><h3>API</h3>{add}</header>}
-    {editing!==undefined&&<ProviderDialog title={<><KeyRound size={20}/>{editing?uiText('edit')+' · '+editing.name:uiText('addAPI')}</>}
+  return <section className="settings-section providers-section">
+    <header className="am-section-title">
+      <h2>API</h2>
+      <button type="button" className="am-detect" onClick={()=>edit(null)}><Plus size={15}/>{uiText('addAPI')}</button>
+    </header>
+    {editing!==undefined&&<ProviderDialog title={<><Server size={20}/>{editing?uiText('edit')+' · '+editing.name:uiText('addAPI')}</>}
       busy={busy} error={actionError} close={cancel} submit={save}
       disabled={(!editing||addressChanged)&&!key.trim()||custom&&!baseUrl.trim()||!!editing&&(!name.trim()||name.trim()===editing.name&&!key&&!addressChanged)}>
       {(!editing||editing.actions.includes('rename'))&&<label className="settings-field"><span>{uiText('spaceName')}{!editing&&<small>{uiText('optional')}</small>}</span><input name="name" autoComplete="off" placeholder={editing?undefined:custom?'api.example.com':choices.find(c=>c.value===source)?.label} value={name} onChange={e=>setName(e.target.value)} required={!!editing}/></label>}
@@ -79,19 +81,39 @@ export function ProvidersPage({api,hostId,onChanged,onDirty,usage,sources,provid
       </>}
       {(!editing||editing?.actions.includes('rotate_key'))&&<label className="settings-field provider-key">{uiText('aPIKey')}<input name="api_key" type="password" placeholder={editing&&!addressChanged?"••••••••••••":undefined} autoComplete="new-password" required={!editing||addressChanged} value={key} onChange={e=>setKey(e.target.value)}/></label>}
     </ProviderDialog>}
-    {loading?<span role="status">{uiText('loading')}</span>:<div className="settings-list provider-account-list">{visibleItems.map(item=>{
-      const title=item.name.replace(/^(codex|claude|opencode|agy) · /,'');
-      const open=!addTarget||expanded===item.id;
-      return <div className="settings-row" key={item.id}>
-      {addTarget?<button type="button" className="am-source-title" aria-expanded={open} onClick={()=>setExpanded(open?undefined:item.id)}>
-        <KeyRound size={22}/><strong>{title}</strong>{open?<ChevronDown size={14}/>:<ChevronRight size={14}/>}
-      </button>:<KeyRound size={24}/>}
-      {!open?<small className="am-muted">{uiText('aPIKey')}</small>:<>
-      <div className="settings-identity">{!addTarget&&<strong>{title}</strong>}<small>API · {item.agents.join(' / ')}</small><ProviderUsage row={usage.rows.find(r=>r.id===item.id)}/></div><div className="settings-row-actions">
-      {(item.actions.includes('rename')||item.actions.includes('rotate_key'))&&<button type="button" disabled={busy} className="settings-button" onClick={()=>edit(item)}>{uiText('edit')}</button>}
-      {item.actions.includes('delete')&&<ConfirmAction key={hostId+item.id} name={item.name} label={uiText('remove')} busy={busy} confirm={async()=>{setBusy(true);try{await api('deleteProvider',{hostId,id:item.id});setItems(rows=>rows.filter(row=>row.id!==item.id));usage.reload();setRevision(v=>v+1);onChanged?.()}finally{setBusy(false)}}}/>}
-    </div></>}</div>
-    })}</div>}
+    {loading?<span role="status">{uiText('loading')}</span>:visibleItems.length>0&&
+      <div className="am-panel am-api-list">{visibleItems.map(item=>{
+        const title=item.name.replace(/^(codex|claude|opencode|agy) · /,'');
+        const agents=item.agents.map(agent=>agentNames[agent]||agent).join(' · ');
+        const row=usage.rows.find(r=>r.id===item.id);
+        return <div className="settings-row" key={item.id}>
+          <Server size={20} aria-hidden/>
+          <div className="settings-identity">
+            <strong title={title}>{title}</strong>
+            {item.base_url&&<small title={item.base_url}>{item.base_url.replace(/^https?:\/\//,'')}</small>}
+          </div>
+          <span className="am-api-agents" title={agents}>{agents}</span>
+          <div className="provider-usage" aria-busy={usage.loading} title={uiText('calaUsageOnThisDevice')}>
+            {usage.loading&&!row?<LoaderCircle className="spin" size={14} aria-label={uiText('loading')}/>:<ProviderUsage row={row}/>}
+          </div>
+          <div className="settings-row-actions">
+            {(item.actions.includes('rename')||item.actions.includes('rotate_key'))&&
+              <button type="button" disabled={busy} className="am-icon" title={uiText('edit')}
+                aria-label={uiText('edit')+' · '+title} onClick={()=>edit(item)}><Pencil size={16}/></button>}
+            {item.actions.includes('delete')&&<ConfirmAction icon={<Trash2 size={17}/>} name={title} label={uiText('remove')} busy={busy} confirm={async()=>{
+              setBusy(true);
+              try{
+                await api('deleteProvider',{hostId,id:item.id});
+                setItems(rows=>rows.filter(row=>row.id!==item.id));
+                usage.reload();setRevision(v=>v+1);onChanged?.();
+              }catch(e){
+                if(/Provider is in use|Provider selected for next turn/.test(String(e)))throw uiText('switchAccountFirst');
+                throw e;
+              }finally{setBusy(false)}
+            }}/>}
+          </div>
+        </div>
+      })}</div>}
     {!loading&&!error&&editing===undefined&&visibleItems.length===0&&<p className="settings-empty">{uiText('noAPIConnections')}</p>}
     {visibleItems.length>0&&usage.error&&<p className="settings-error" role="alert">{uiText('usageUnavailable')}</p>}{error&&<p className="settings-error" role="alert">{error}<button type="button" className="settings-button" onClick={()=>setRevision(v=>v+1)}>{uiText('retry')}</button></p>}
   </section>;

@@ -99,7 +99,7 @@ export function TopicExecutionCard({title,projectHeading,topic,order=defaultExte
         {sharedTitle?<><span className="sr-only">{title}</span>{label}</>:<span className="execution-task-name">{name}</span>}
         {!sharedTitle&&!team&&!child&&entry==null&&!(large&&needsAction)&&order.includes('agent')&&<span className="session-agent" title={agent.title}>{agent.name}</span>}
       </span>
-      {sharedTitle&&<ChevronRight size={15}/>}
+      {sharedTitle&&<ChevronRight size={14}/>}
     </button>;
     const inline=large&&needsAction&&!team&&entry==null&&!child;
     const attention=needsAction&&!inline&&<button type="button" className="execution-attention" data-board-task={sharedTitle?task.id:undefined} aria-label={sharedTitle?title+' · '+actionText:undefined} onClick={e=>onAttention(task,e.currentTarget)}>

@@ -97,8 +97,16 @@ export function AccountQuota({quota,loading,failed,durationOnly}:{durationOnly?:
   })}
  </div>
 }
-export function ProviderUsage({row}:{row?:Row;}){
- if(!row)return null;
- if(row.quota){const q=row.quota;return <div className="provider-usage" title={q.observed_at_ms?new Date(q.observed_at_ms).toLocaleString(currentLocale()):undefined}>{q.windows.length?q.windows.map(w=><div key={w.id}><span>{w.label}</span><strong>{w.used_percent==null?'—':`${w.used_percent}% ${uiText('quotaUsed')}`}</strong>{w.used_percent!=null&&<progress aria-label={w.label} value={w.used_percent} max={100}/>}<small>{w.resets_at_ms?resetLabel(new Date(w.resets_at_ms)):w.status}</small></div>):<small>{q.status==='unsupported'?uiText('quotaUnsupported'):uiText('noQuotaData')}</small>}</div>}
- const u=row.usage;if(!u)return null;return <div className="provider-usage"><span title={uiText('calaUsageOnThisDevice')}>{u.total_tokens==null?'—':u.total_tokens.toLocaleString(currentLocale())} {uiText('metricTokens')}</span><strong>{u.cost_usd==null?'—':`$${u.cost_usd.toFixed(4)}`}</strong>{u.cost_source&&u.cost_source!=='reported'&&<small>{uiText('estimated')}</small>}</div>
+export function ProviderUsage({row}:{row?:Row}){
+  const usage=row?.usage;
+  if(!usage||(!usage.total_tokens&&!usage.cost_usd))return <>—</>;
+  const locale=currentLocale();
+  const cost=usage.cost_usd;
+  const amount=cost==null?null:cost>0&&cost<0.0001?'<$0.0001':cost.toLocaleString(locale,{
+    style:'currency',currency:'USD',currencyDisplay:'narrowSymbol',maximumFractionDigits:4,
+  });
+  return <>
+    {usage.total_tokens!=null&&<span>{usage.total_tokens.toLocaleString(locale)} {uiText('tokenUnit')}</span>}
+    {amount&&<span>{amount}{usage.cost_source&&usage.cost_source!=='reported'&&<small> {uiText('estimated')}</small>}</span>}
+  </>;
 }

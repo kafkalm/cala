@@ -32,9 +32,9 @@
 | 待合入 | [桌面和手机实测](proposals/delivery/README.md) | 按 Topic 共享的 Git 工作目录汇总，执行状态与主干合入状态分别展示。 |
 | Session 普通态 | [普通态](references/session-approved.png) · [标题 B 版](proposals/delivery/session-status.png) | 会话侧栏覆盖看板。标题右侧并排显示会话和 Git 状态。标题、Agent 图标与正文距左边 20px，用户气泡距右边 20px。 |
 | 会话正文与输入框 | [确认稿](proposals/workspace-polish/chat-reading.png) · [桌面](proposals/workspace-polish/chat-reading-desktop.png) · [手机](proposals/session-turns/mobile-chat.png) · [字号操作](proposals/workspace-polish/chat-size.mp4) | 「设置 → 通用 → 会话字号」提供 13、14、15、16、17、18、20 px 七档，本机保存。桌面默认 15 px、1.6 倍行高，手机默认 17 px、1.5 倍行高。输入框跟随正文大小，代码保留等宽字体。 |
-| 桌面 Session 进程 | [确认稿](proposals/session-processes/desktop.png) · [浮层](proposals/session-processes/panel-light.png) · [Electron](proposals/session-processes/light.png) · [桌面 Web](proposals/session-processes/dark.png) | 会话顶栏点击终端左侧的波形按钮。按 Agent、侧边聊天、终端展示可折叠进程树、PID、CPU、RSS 和端口预览。行尾 × 打开[结束确认](proposals/session-processes/confirm.png)，单进程和子树分开选择，强制结束需再次确认。每两秒刷新，关闭或进入后台后停止。[接口与验收](../session-processes.md) |
+| 桌面 Session 进程 | [确认稿](proposals/session-processes/desktop.png) · [浮层](proposals/session-processes/panel-light.png) · [Electron](proposals/session-processes/light.png) · [桌面 Web](proposals/session-processes/dark.png) | 会话顶栏点击波形按钮。按 Agent、侧边聊天、终端展示可折叠进程树、PID、CPU、RSS 和端口预览。行尾 × 打开[结束确认](proposals/session-processes/confirm.png)，单进程和子树分开选择，强制结束需再次确认。每两秒刷新，关闭或进入后台后停止。[接口与验收](../session-processes.md) |
 | 全局工具 | [内置终端](proposals/session-tools/terminal.png) | 点击桌面顶栏最右侧的工具图标，工具栏展开后占满主区域。首次打开在 Core 用户主目录启动终端，＋ 可添加终端或浏览器。收起、切换项目或 Space 保留标签、选中项、Shell 和网页，关闭标签释放对应实例。 |
-| Session 终端 | [内置终端](proposals/session-tools/terminal.png) | 会话顶栏终端按钮和 Ctrl + 反引号切换右侧工具面板，＋ 打开独立终端，按 Task 所在设备和工作目录启动。会话外快捷键切换全局工具。 |
+| Session 终端 | [内置终端](proposals/session-tools/terminal.png) | 会话顶栏展开工具面板时显示文件树，可拖动分隔线调整宽度。Ctrl + 反引号切换终端，＋ 打开独立终端，按 Task 所在设备和工作目录启动。会话外快捷键切换全局工具。 |
 | 终端配色 | [桌面端实测](references/terminal-themes.png) | 设置 → 通用 → 终端配色。复用语言选择器，默认跟随 Cala，另外提供五套配色。选择保存在本机，切换时保留当前 Shell。 |
 | Session 文件复核 | [三栏与改动树](proposals/session-tools/review-tree.png) | 左侧会话、中间工具／文件、右侧目录；改动树独立滚动，绿色新增／红色删除行数固定右对齐。 |
 | Session 展开态 | [展开态](references/session-expanded-approved.png) | 同一 Session 扩至内容区；可调宽度，Electron 原生 WebView、Markdown 文件阅读 |
@@ -78,7 +78,7 @@ Radar 验收：Web 预览验证关键词检索、双列表跨页自动加载、�
 
 ## Unified settings and Radar sources · 2026-12-01
 
-- Settings always exposes Projects; project context menus locate the same settings page. General / Agent / Notifications share one form state. Radar is a separate workspace page with an entry in project settings and the project context menu.
+- Settings always exposes Projects; project context menus locate the same settings page. General / Agent / Notifications share one form state. Radar is a separate workspace page accessible from project settings and the project board.
 - Board and Session use React Activity to preserve UI state when settings are open.
 - 2026-12-16 更新后，来源列表和搜索在 Radar 页内。添加来源时，平台和对应表单共用一个弹窗。保存后显示来源列表，失败保留输入。
 - Shared Web and desktop verification: settings navigation, project tabs, Host save; source add, pause, detail and remove. Live Google/IMAP account authorization remains dependent on user credentials and was not performed.
@@ -330,3 +330,11 @@ Setup 只配置本机。设置 → 设备 → [添加设备](proposals/device-ac
 ## 2026-12-15 · 文件右键菜单与批注
 
 [文件编辑与预览菜单](proposals/session-tools/file-context-menu.png)。按后续确认，「查看批注」和数量保留在顶部工具栏，右键菜单只提供「添加批注」。Markdown 预览、源码、普通文本、编辑和文件内 Diff 共用操作。桌面选中后右键或按 Shift+F10，触屏选中后在底部添加。只读模式隐藏剪切和粘贴，有完整路径时可以复制路径。批注保存在当前标签，加入消息时附上原文和意见，交由用户发送。
+
+## 2026-12-22 · 会话运行状态
+
+[桌面与 iOS 设计稿](proposals/session-turns/live-progress.png)。执行过程在对话中用一行展示当前步骤，点击后查看详情，右上角同步显示运行动效。会话展示实际模型，切换生效后在消息中显示变化。图片直接展示，点击放大。向上滚动时自动加载历史并保留阅读位置。
+
+## 2026-12-22 · Agent 设置与图片预览
+
+[确认稿](proposals/agent-models/connections-preview.png)。Agent 使用机器人图标。订阅与 API 分组显示，API 行直接列出地址、适用的 Agent、本机用量和费用。点击铅笔编辑。自定义地址变更时需重新填写密钥。会话图片直接显示在半透明遮罩上，文件名、缩放和关闭按钮放在顶部悬浮工具条中。

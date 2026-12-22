@@ -28,7 +28,6 @@ export function useGlobalTools() {
     started: state !== 'empty',
     trigger: (shortcut: boolean) => (
       <TerminalToggle
-        global
         ref={trigger}
         enabled={shortcut}
         pressed={open}

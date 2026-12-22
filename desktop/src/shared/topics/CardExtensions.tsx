@@ -478,7 +478,7 @@ function Counts({ group }: { group: Summary[Zone] }) {
           )
         );
       })}
-      <ChevronDown size={13} />
+      <ChevronDown size={14} />
     </>
   );
 }

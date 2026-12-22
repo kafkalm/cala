@@ -238,3 +238,57 @@ test('a page starting inside a long ACP reply contains one final answer and no u
     ['Original question','First answer'],['New question',answer],
   ]);
 });
+
+test('live tool time excludes approval waits and stops on completion',()=>{
+ const history=[
+   timed(1,'started',{prompt:'Check'}),
+   timed(2,'request.pending',{id:'r'}),
+   timed(7,'request.answered',{id:'r'}),
+   timed(8,'agent.frame',{method:'item/started',params:{item:{id:'cmd',type:'commandExecution',command:'npm test'}}}),
+ ];
+ assert.equal(transcript(history,task).at(-1)?.workingSince,6000);
+ assert.equal(transcript(history,{...task,status:'needs_input'}).at(-1)?.workingSince,undefined);
+ const reply=transcript([...history,timed(10,'completed',{summary:'Done'})],task).at(-1);
+ assert.equal(reply?.execution?.workedMs,4000);
+ assert.equal(reply?.execution?.steps.at(-1)?.workingSince,undefined);
+});
+
+test('only applied configuration changes appear, including on a partial history page',()=>{
+ const first={agent:'codex',model:'first',reasoning_effort:'high',permission_mode:'ask_for_approval'};
+ const second={...first,model:'second'};
+ const selected=timed(1,'session.config_selected',second);
+ const ready=timed(2,'session.ready',{previous_configuration:first,configuration:second});
+ const changes=(events:SessionEvent[])=>transcript(events,task,true).filter(row=>row.kind==='change');
+ assert.deepEqual(changes([selected]),[]);
+ assert.deepEqual(changes([ready]).map(row=>row.change),[{from:first,to:second}]);
+ assert.deepEqual(changes([timed(0,'session.ready',{configuration:first}),selected,
+   timed(2,'session.ready',{configuration:first})]),[]);
+ const history=[selected,ready,timed(3,'started',{prompt:'test'}),timed(4,'completed',{summary:'ok'})];
+ assert.deepEqual(transcript(history,task).map(row=>row.kind),['change','user','assistant']);
+});
+
+test('only the in-progress turn hides the assistant footer, including while awaiting input',()=>{
+ const history=[timed(1,'started',{prompt:'Q'}),timed(2,'completed',{summary:'First'}),
+  timed(3,'started',{prompt:'Next'}),timed(4,'agent.frame',{method:'item/agentMessage/delta',
+    params:{turnId:'turn2',itemId:'msg',delta:'Second'}})];
+ for(const status of ['running','waiting_for_approval','needs_input']){
+   const replies=transcript(history,{...task,status}).filter(row=>row.kind==='assistant');
+   assert.deepEqual(replies.map(row=>!!row.pendingReply),[false,true]);
+ }
+ for(const kind of ['completed','failed','interrupted']){
+   const rows=transcript([...history,timed(5,kind)],task);
+   assert.ok(!rows.some(row=>row.pendingReply));
+ }
+});
+
+test('a command keeps full output behind a short action label',()=>{
+ const command='/bin/zsh -lc "cat /src/component.tsx"';
+ const item={id:'read',type:'commandExecution',command,commandActions:[{type:'read',name:'component.tsx'}]};
+ const tool=transcript(events([
+   {method:'item/started',params:{item}},
+   {method:'item/completed',params:{item:{...item,aggregatedOutput:'file contents'}}},
+ ]),task).find(row=>row.kind==='activity')!;
+ assert.equal(tool.title,'Read component.tsx');
+ assert.equal(tool.command,command);
+ assert.equal(tool.text,'file contents');
+});

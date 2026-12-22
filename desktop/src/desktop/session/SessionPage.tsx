@@ -3,7 +3,7 @@ import { X, GitBranch, Maximize2, Minimize2, PanelRight, PanelRightClose } from 
 import { capturePosition, restorePosition, type ReadingPosition } from '../../ui/readingPosition';
 import { useSession, SessionFrame, type SessionProps } from '../../shared/session/SessionFrame';
 import { SessionProcesses } from './SessionProcesses';
-import { TerminalToggle } from './TerminalToggle';
+import { useTerminalShortcut } from './TerminalToggle';
 import { SessionTerminal } from './SessionTerminal';
 import { workspaceKey } from '../../api/workspaceSnapshot';
 import { uiText } from '../../i18n';
@@ -41,7 +41,6 @@ export function SessionPage({ paired, onTools, closeBot, ...props }: Props) {
     setExpanded,
     toolsOpen,
     setToolsOpen,
-    terminalActive,
     showTerminal,
     resizeSession,
     side,
@@ -56,6 +55,7 @@ export function SessionPage({ paired, onTools, closeBot, ...props }: Props) {
     scroller,
     composer,
   } = session;
+  useTerminalShortcut(visible && !props.obscured, showTerminal);
   useLayoutEffect(() => {
     if (paired) setExpanded(true);
   }, [paired]);
@@ -115,11 +115,6 @@ export function SessionPage({ paired, onTools, closeBot, ...props }: Props) {
               : !hostId && ['localhost', '127.0.0.1', '[::1]'].includes(location.hostname)
                 ? (port) => window.open('http://localhost:' + port, '_blank', 'noopener,noreferrer')
                 : undefined}
-          />
-          <TerminalToggle
-            enabled={visible && !props.obscured}
-            pressed={expanded && toolsOpen && terminalActive}
-            toggle={showTerminal}
           />
           {expanded && (
             <button

@@ -5,10 +5,14 @@ export interface SessionTask {race_state?:'candidate'|'inactive';worker_config?:
 export interface SessionEvent {cacheDetail?:boolean;id:number;task_id:string;kind:string;payload:any;created_at?:string}
 export interface FilePatch {path:string;diff:string}
 export interface ChatEntry {
+  workingSince?:number;
+  pendingReply?:boolean;
+  change?:{from:SessionChoice;to:SessionChoice};
+  command?:string;
   sentAt?:string;
   execution?:{workedMs:number;startedAt:string;finishedAt:string;steps:ChatEntry[]};
   attachments?:{path:string;name:string}[];
-  sourceEvent?:number;id:string;kind:'user'|'assistant'|'activity'|'image'|'file'|'diff'|'plan'|'receipt'|'browser';text:string;title?:string;
+  sourceEvent?:number;id:string;kind:'user'|'assistant'|'change'|'activity'|'image'|'file'|'diff'|'plan'|'receipt'|'browser';text:string;title?:string;
   status?:string;src?:string;path?:string;files?:FilePatch[];steps?:{step:string;status:string}[];
 }
 
@@ -92,6 +96,20 @@ function userMessage(id:string,text:string):ChatEntry{
   return files.length?{...entry,text:lines.join('\n'),attachments:files.reverse()}:entry;
 }
 
+// The collapsed line describes the action. Keep the original command for inspection.
+export function toolTitle(command:string, action?:{type:string;name?:string;path?:string;query?:string}){
+  if(action?.type==='read'&&(action.name||action.path))
+    return uiText('toolRead')+' '+(action.name||action.path!.split(/[/\\]/).at(-1));
+  if(action?.type==='search'&&action.query)return uiText('search')+' '+action.query;
+  if(action?.type==='listFiles'&&action.path)return uiText('toolList')+' '+action.path;
+  const line=command.replace(/^(?:\S*\/)?(?:ba|z|fi)?sh\s+-[il]*c\s+(['"])([\s\S]*)\1$/,'$2').trim();
+  const first=line.split(/[\n;]|&&|\|\|/,1)[0].trim();
+  const name=first.match(/^(?:\S*\/)?([\w.-]+)/)?.[1];
+  if(!name)return uiText('toolCall');
+  const short=first.length<=60&&!/[<>{}]/.test(first)?first:name;
+  return uiText('execution')+' '+short;
+}
+
 // Provider events update stable entries rather than appending every streaming chunk.
 export function transcript(events:SessionEvent[], task:SessionTask, hasEarlier=false):ChatEntry[]{
   // Updating an existing key preserves the row's position during streaming.
@@ -101,6 +119,7 @@ export function transcript(events:SessionEvent[], task:SessionTask, hasEarlier=f
   let startedAt:string|undefined,waitingSince:number|undefined,waitedMs=0;
   const turnRows=new Map<string,ChatEntry>();
   let lastReply:ChatEntry|undefined;
+  let applied:SessionChoice|undefined;
   function put(entry:ChatEntry){
     if(entry.kind==='user'||entry.kind==='assistant')entry.sentAt=source.created_at;
     const row={...entries.get(entry.id),...entry,sourceEvent:source.id};
@@ -121,7 +140,15 @@ export function transcript(events:SessionEvent[], task:SessionTask, hasEarlier=f
       // Core starts the clock before provider startup. Steering stays in the same turn.
       startedAt??=event.created_at;
     }
-    if(event.kind==='started'||event.kind==='message.steered'){
+    if(event.kind==='session.ready'&&p.configuration){
+      const from:SessionChoice|undefined=p.previous_configuration??applied;
+      const to:SessionChoice=p.configuration;
+      applied=to;
+      if(from&&(
+        from.agent!==to.agent||from.model!==to.model||
+        from.reasoning_effort!==to.reasoning_effort||from.permission_mode!==to.permission_mode
+      ))entries.set(id,{id,kind:'change',change:{from,to},text:'',sourceEvent:event.id});
+    }else if(event.kind==='started'||event.kind==='message.steered'){
       if(p.prompt)put(userMessage(id,p.prompt));
     }else if(event.kind==='request.pending'){
       requests.set(p.id,p);
@@ -161,7 +188,8 @@ export function transcript(events:SessionEvent[], task:SessionTask, hasEarlier=f
         else if(item.type==='imageGeneration')put({id:'image-'+key,kind:'image',text:'',src:item.result?`data:image/png;base64,${item.result}`:undefined,path:item.path||item.outputPath,title:(item.path||item.outputPath)?.split('/').at(-1)||'image.png'});
         else if(!['userMessage','fileChange'].includes(item.type)){
           const previous=entries.get('tool-'+key);
-          put({id:'tool-'+key,kind:'activity',title:item.command||item.tool||item.query||item.type,text:item.aggregatedOutput??item.result?.content?.filter((b:any)=>b.type==='text').map((b:any)=>b.text).join('\n')??previous?.text??'',status:item.status==='failed'||item.exitCode>0?'failed':done?'completed':'running'});
+          put({id:'tool-'+key,kind:'activity',title:item.command?toolTitle(item.command,item.commandActions?.[0]):item.tool||item.query||previous?.title||item.type,
+            command:item.command||previous?.command,text:item.aggregatedOutput??item.result?.content?.filter((b:any)=>b.type==='text').map((b:any)=>b.text).join('\n')??previous?.text??'',status:item.status==='failed'||item.exitCode>0?'failed':done?'completed':'running'});
           content(item.result?.content,'tool-'+key);
         }
       }else if(method==='claude/event'){
@@ -179,7 +207,7 @@ export function transcript(events:SessionEvent[], task:SessionTask, hasEarlier=f
             if(b.name==='TodoWrite')put({id:'plan-'+turn,kind:'plan',text:'',steps:(input.todos||[]).map((s:any)=>({step:s.content,status:s.status}))});
             else if(['Edit','Write','MultiEdit'].includes(b.name)){
               const edits=input.edits||[input];put({id:b.id,kind:'diff',text:'',files:[{path:input.file_path||'',diff:edits.map((e:any)=>(e.old_string?e.old_string.split('\n').map((l:string)=>'-'+l).join('\n')+'\n':'')+(e.new_string??e.content??'').split('\n').map((l:string)=>'+'+l).join('\n')).join('\n')}]});
-            }else put({id:b.id,kind:'activity',title:input.command||input.file_path||input.query||b.name,text:'',status:'running'});
+            }else put({id:b.id,kind:'activity',title:input.command?toolTitle(input.command):input.file_path?uiText('toolRead')+' '+input.file_path.split('/').at(-1):input.query||b.name,command:input.command,text:'',status:'running'});
           }
         }else if(frame.type==='user')for(const b of blocks.filter((b:any)=>b.type==='tool_result')){
           const old=entries.get(b.tool_use_id);if(old?.kind==='activity')put({...old,text:typeof b.content==='string'?b.content:(b.content||[]).filter((c:any)=>c.type==='text').map((c:any)=>c.text).join('\n'),status:b.is_error?'failed':'completed'});
@@ -224,6 +252,14 @@ export function transcript(events:SessionEvent[], task:SessionTask, hasEarlier=f
       waitedMs=0;
       requests.clear();
     }
+  }
+  // Partial messages have no footer until the turn settles, including during approval waits.
+  if(!['completed','failed','interrupted'].includes(task.status)){
+    for(const row of turnRows.values())if(row.kind==='assistant')row.pendingReply=true;
+  }
+  if(startedAt&&task.status==='running'){
+    const latest=Array.from(turnRows.values()).findLast(row=>row.kind==='activity');
+    if(latest)latest.workingSince=Date.parse(startedAt)+waitedMs;
   }
   const rows=Array.from(entries.values());
   if(!hasEarlier&&task.prompt&&!rows.some(e=>e.kind==='user'))rows.unshift(userMessage('prompt',task.prompt));

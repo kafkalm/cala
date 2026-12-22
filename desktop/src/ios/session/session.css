@@ -17,7 +17,7 @@
 .mobile-session-heading .session-meta :is(.session-status,.topic-git) {font-size:var(--type-meta);padding:3px 6px}
 .ios-app .session-page .session-scroll {scrollbar-gutter:auto}
 .ios-app .session-page .session-transcript {gap:12px;width:100%;max-width:44rem;padding:12px 4px}
-.ios-app .session-page :is(.chat-user,.chat-approval,.chat-activity) {
+.ios-app .session-page :is(.chat-user,.chat-approval) {
   border:1px solid var(--edge);border-radius:14px;background:var(--glass-panel);box-shadow:0 4px 12px var(--inset-shadow);
 }
 .ios-app .session-page .chat-approval {padding:12px}
@@ -30,7 +30,6 @@
   li+li {margin-top:.15em}
 }
 .ios-app .session-page .chat-assistant {padding:0 0 8px 4px}
-.ios-app .session-page .chat-activity {padding-inline:10px;margin-top:0}
 .ios-app .session-page :is(.chat-approval button,.chat-activity summary,.chat-run,.session-file,.side-switch [role=tab]) {min-height:44px}
 .ios-app .session-page .session-queue>div {padding-block:0}
 .ios-app .session-page .session-queue>div button {min-width:44px;min-height:44px;display:grid;place-items:center}
@@ -186,12 +185,6 @@
 .ios-app .compose-suggestions :is(button,span) {min-height:44px;font-size:14px}
 .ios-app .message-code-bar {padding-block:0}
 .ios-app .message-code-bar button {min-height:44px}
-@media(max-width:350px) {
-  :where(.ios-app) {
-    .session-picture header>svg {display:none}
-    .session-picture h2 {margin-left:0}
-  }
-}
 .ios-app .markdown-review-dialog {
   inset: auto 0 max(0px,calc(100dvh - var(--mobile-keyboard-height,100dvh) - var(--mobile-viewport-top,0px))) 0;
   transform: none;

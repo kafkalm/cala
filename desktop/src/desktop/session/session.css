@@ -29,6 +29,7 @@
 .desktop-app .session-page[data-expanded=true][data-tools-open=true] .session-divider {display:block}
 .desktop-app .session-page[data-expanded=true][data-tools-open=true] .session-tools {display:flex}
 .desktop-app .session-page[data-expanded=true] .session-scroll {scrollbar-gutter:stable both-edges}
+.desktop-app .chat-pictures {margin-bottom:-12px}
 .desktop-app .session-page[data-expanded=true] .session-transcript {width:calc(100% - 32px);max-width:var(--chat-width);padding:24px 0}
 .desktop-app .session-page[data-expanded=true] .session-compose-wrap {padding:12px 16px 16px}
 

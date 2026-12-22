@@ -52,7 +52,7 @@
 .setup-providers .settings-section{margin:24px 0 0}.setup-providers .settings-section-heading{flex-direction:row;align-items:center}.setup-providers .settings-list{background:transparent;box-shadow:none;border:0;padding:0;backdrop-filter:none}
 .setup-providers .settings-button{border-radius:7px;font-size:11px;min-height:32px;padding:6px 10px}.setup-providers .am-source-header{flex-wrap:wrap;gap:10px}.setup-providers .settings-field input{user-select:text}.setup-providers .settings-form{margin-bottom:24px}
 
-.setup-providers .settings-section-heading h3{display:block;font-size:13px;font-weight:600}
+.setup-providers .providers-section h2{font-size:13px;font-weight:600}
 
 .setup-providers .settings-section-heading{justify-content:space-between}
 

@@ -284,7 +284,7 @@ export function useSession(
   const loadFile = useCallback(
     async (path: string) => {
       // Inline images and clicked links resolve against the same executor checkout.
-      if (absolute(path)) {
+      if (absolute(path) && !/[/\\]attachments[/\\][a-f0-9]{64}[/\\]/i.test(path)) {
         fileRoot.current ??= (
           await apiRef.current<{ root: RootInfo }>('sessionFiles', { id: task.id, path: '' })
         ).root;
@@ -403,6 +403,9 @@ export function useSession(
   const later = useRef<() => Promise<void>>(async () => {});
   const earlier = useRef<() => Promise<void>>(async () => {});
 
+  const loadEarlier = useCallback(() => {
+    void earlier.current().catch((e) => setError(workspaceError(e)));
+  }, []);
   const positionKey = JSON.stringify([hostId, task.id]);
   const [position] = useState(() =>
     attentionVisit ? undefined : interaction.initialPosition || readingPositions.get(positionKey),
@@ -505,6 +508,8 @@ export function useSession(
     page.current?.focus({ preventScroll: true });
   }, [visible]);
   const syncSession = useRef<() => void>(null);
+  const activeTurn = useRef(false);
+  activeTurn.current = task.status === 'running';
   useEffect(() => {
     if (!visible || !task || snapshotOnly) return;
     let cancelled = false,
@@ -521,10 +526,28 @@ export function useSession(
           if (saved) setRequests(saved);
         })
         .catch(() => {});
+    let oldest = 0, newest = 0;
+    let lastOutput = -Infinity;
     const history = sessionHistory(
       task.id,
       apiRef.current,
-      setEvents,
+      (rows) => {
+        const tail = rows.at(-1);
+        if (tail && tail.id > newest) {
+          newest = tail.id;
+          lastOutput = performance.now();
+        }
+        const node = scroller.current;
+        const first = rows[0]?.id ?? 0;
+        const prepend = first && first < oldest;
+        oldest = first;
+        if (prepend && node && !stick.current) {
+          // The reader may have moved while the previous page was in flight.
+          const reading = capturePosition(node, false);
+          flushSync(() => setEvents(rows));
+          restorePosition(node, reading);
+        } else setEvents(rows);
+      },
       () => !cancelled,
       setHasEarlier,
       position?.bottom ? undefined : position?.event,
@@ -585,7 +608,10 @@ export function useSession(
         return;
       }
       setReadError(failure);
-      timer = setTimeout(poll, failure ? 5000 : 1500);
+      // Follow only a visible live turn closely. Back off during tool calls and idle sessions.
+      const quiet = performance.now() - lastOutput;
+      const delay = !activeTurn.current ? 1500 : quiet < 600 ? 120 : quiet < 2500 ? 300 : 600;
+      timer = setTimeout(poll, failure ? 5000 : delay);
     }
     syncSession.current = poll;
     void poll();
@@ -599,6 +625,17 @@ export function useSession(
       window.removeEventListener('online', poll);
     };
   }, [task?.id, hostId, visible, snapshotOnly]);
+  // A batch can reveal several lines after the network update. Respect manual scrollback.
+  useLayoutEffect(() => {
+    const node = scroller.current;
+    const content = node?.querySelector('.session-transcript');
+    if (!node || !content || hasLater) return;
+    const observer = new ResizeObserver(() => {
+      if (stick.current && (!position || restored.current)) node.scrollTop = node.scrollHeight;
+    });
+    observer.observe(content);
+    return () => observer.disconnect();
+  }, [position, hasLater]);
   // Replacing the initial prompt with Core history can reset WebKit's scroll offset.
   // Restore the bottom before that layout change is read as a user scroll.
   useLayoutEffect(() => {
@@ -804,7 +841,6 @@ export function useSession(
     const activity = issue
       ? Array.from(page.current?.querySelectorAll<HTMLDetailsElement>('.chat-activity[data-failed]') || []).at(-1)
       : undefined;
-    if (activity) activity.open = true;
     const target =
       requested?.querySelector<HTMLElement>('.session-receipt') ||
       requested ||
@@ -835,7 +871,7 @@ export function useSession(
   }, [visible, hasLater, activeAgent, task.status, task.race_state, task.orchestration_id, events]);
   const entries = useMemo(
     () => transcript(events, { ...task, prompt }, hasEarlier),
-    [events, task.id, prompt, hasEarlier, appearance.locale],
+    [events, task.id, task.status, prompt, hasEarlier, appearance.locale],
   );
   const latestDiff = useMemo(() => entries.findLast((entry) => entry.kind === 'diff')?.sourceEvent ?? 0, [entries]);
   // Keep replies already displayed in place next to their requests. Composer
@@ -861,9 +897,10 @@ export function useSession(
               ? 'chatReady'
               : 'boardWorking',
         );
+  const working = task.status === 'running' && verified && !snapshotOnly;
   const sessionMeta = (
     <div className="session-meta">
-      <span className="session-status" data-status={task.status} title={status}>
+      <span className="session-status" data-status={task.status} data-working={working || undefined} title={status}>
         <span>{status}</span>
       </span>
       {!task.race_state && <GitStatus git={topic.git} details />}
@@ -895,7 +932,6 @@ export function useSession(
             const el = e.currentTarget;
             if (el.clientWidth !== dimensions.current.width || el.clientHeight !== dimensions.current.height)
               return;
-            if (el.scrollTop < 120) void earlier.current().catch((e) => setError(workspaceError(e)));
             stick.current = el.scrollHeight - el.scrollTop - el.clientHeight <= 2 && !hasLater;
             historyStart.current = stick.current
               ? undefined
@@ -940,18 +976,12 @@ export function useSession(
                   void detail.current(row.id).catch((err) => setError(workspaceError(err)));
             }}
           >
-            {hasEarlier && (
-              <button
-                type="button"
-                className="session-history-sentinel"
-                onClick={() => void earlier.current().catch((e) => setError(workspaceError(e)))}
-              >
-                {uiText('earlierMessages')}
-              </button>
-            )}
             <SessionTranscript
               anchor={jumpAnchor ?? position?.id}
+              earlierBefore={hasEarlier && visible && !snapshotOnly ? events[0]?.id : undefined}
+              loadEarlier={loadEarlier}
               firstRenderedGroup={historyStart.current}
+              working={!hasLater && working}
               entries={transcriptRows}
               agent={activeAgent}
               {...contentProps}
@@ -1271,7 +1301,6 @@ export function useSession(
     setToolsOpen,
     hideTools,
     openArtifact,
-    terminalActive,
     showTerminal,
     taskName,
     heading,

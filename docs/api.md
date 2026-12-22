@@ -19,7 +19,7 @@ Host-only management routes return 403 for a valid paired device and 401 for mis
 | GET | `/v1/snapshot` | All local projects, topics, tasks and open requests. The legacy CLI view includes archived topics. Use `?active=true` for an active board. |
 | GET | `/v1/spaces/{id}/archive` | Archived titles on this executor, 50 per page. Filter by `project_id` or `q` and continue with the last row’s `before_ms` and `before_id` when `more` is true. |
 | POST | `/v1/projects` | `{name, icon?, workdir?, clone_url?, space_id?, default_agent?, default_model?, default_provider_id?}`. With `clone_url`, Core runs Git clone before registering the project. HTTP(S), SSH and `git@host:path` addresses use the host’s Git credentials. Omit `workdir` for a managed checkout or supply an absolute, unused destination under an existing directory. Without `clone_url`, an explicit `workdir` selects an existing folder. |
-| PATCH | `/v1/projects/{id}` | Update `default_agent`, `default_model`, `default_provider_id`. All appear in Project snapshots. |
+| PATCH | `/v1/projects/{id}` | Update `icon`, `default_agent`, `default_model`, `default_provider_id`. All appear in Project snapshots. |
 | POST | `/v1/topics` | `{project_id, title, prompt?, orchestrate?}`. Save a draft. |
 | POST / DELETE | `/v1/topics/{id}/archive` | Archive / restore. Returns `{id,status,archived_at}`. Repeating archive preserves its timestamp. |
 | POST | `/v1/topics/start` | Default create-and-start operation. Same fields as topic creation plus optional agent/model/permission_mode/commander_permission_mode. Returns `{topic, task}`. |
@@ -262,7 +262,7 @@ For an existing Task send one `PUT /v1/tasks/{id}/session/config` with the compl
 | Completed, interrupted or failed | Stays idle. The next accepted reply, resume or retry applies the selection. |
 | Immediate Agent switch already pending | `can_update=false`; PUT returns 409. |
 
-Codex and Claude can reopen the same native conversation for a model change. A change of agent or Codex account opens a new native conversation with Cala history. ACP model changes also use history handoff because native resume is optional. The logical Session ID and worktree are stable. `session.config_selected` records a selection; `session.ready.configuration` records the applied values. Task snapshots expose `session.next_config` and `session.effective_config`. Startup errors are reported through Task status/events. The separate `/switch-agent` action explicitly hands off **immediately** and can expire pending questions.
+Codex and Claude can reopen the same native conversation for a model change. A change of agent or Codex account opens a new native conversation with Cala history. ACP model changes also use history handoff because native resume is optional. The logical Session ID and worktree are stable. `session.config_selected` records a selection; `session.ready.configuration` records the applied values. When these change, the same event includes `previous_configuration` for the session timeline. Task snapshots expose `session.next_config` and `session.effective_config`. Startup errors are reported through Task status/events. The separate `/switch-agent` action explicitly hands off **immediately** and can expire pending questions.
 
 Use one field, `permission_mode`, for all agents. Render the supported entries in `capabilities.permission_modes`. Product questions are always delivered to the user. Each change applies only to the selected Task.
 
@@ -391,6 +391,8 @@ receive its original bytes and MIME type. For a dev server POST the URL (includi
 localhost) to the Task browser on the executor. GET `/browser/screenshot` for the
 PNG image block or `/browser/snapshot` for accessible controls. POST click/fill
 and read the view again. DELETE the browser to close it.
+
+Session history reads uploaded PNG, JPEG, GIF and WebP images through `GET /v1/tasks/{id}/file?path=…` using the executor path in the task prompt or a sent message.
 
 1. POST `/v1/attachments` with `{"name":"error.png","data":"<standard base64>"}`.
    The executor returns `{"id":"<sha256>","name":"error.png"}`. Repeated uploads

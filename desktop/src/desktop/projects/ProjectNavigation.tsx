@@ -19,7 +19,7 @@ interface Props {
   createTopic:(id:string)=>void;
   openProjectSettings:(id:string)=>void;
   openStatistics:()=>void;
-  openProjectRadar?:(id:string)=>void;
+  inspirationIcon?:string|null;
   openUserSettings?:()=>void;
   spaceNavigation?:React.ReactNode;
   appearance: Appearance;
@@ -36,7 +36,7 @@ interface Props {
   addProject: (project: NewProject) => void | Promise<string>;
 }
 
-export function ProjectNavigation({ createTopic,openUserSettings,openProjectSettings,openProjectRadar,openStatistics,spaceId, spaceNavigation, appearance, counts, total, inspirationId, activeScope, setActiveScope, activeView, setActiveView, iconRail, onCollapse, projects, addProject }: Props) {
+export function ProjectNavigation({ createTopic,openUserSettings,openProjectSettings,inspirationIcon,openStatistics,spaceId, spaceNavigation, appearance, counts, total, inspirationId, activeScope, setActiveScope, activeView, setActiveView, iconRail, onCollapse, projects, addProject }: Props) {
   const {t} = appearance;
   const {organization, save} = useProjectOrganization(spaceId);
   const [creatingProject, setCreatingProject] = React.useState(false);
@@ -51,7 +51,7 @@ export function ProjectNavigation({ createTopic,openUserSettings,openProjectSett
     return () => clearTimeout(timer);
   }, [notice]);
   const [openGroups, setOpenGroups] = React.useState<Record<string, boolean>>({});
-  const inspiration = {id:'INSPIRATION', name:t('inspiration')};
+  const inspiration = {id:'INSPIRATION', name:t('inspiration'), icon:inspirationIcon || '💡'};
   const entries = [inspiration, ...projects];
   const projectsById=new Map(projects.map(project=>[project.id,project]));
   const grouped=new Map<string,typeof entries>();
@@ -63,10 +63,6 @@ export function ProjectNavigation({ createTopic,openUserSettings,openProjectSett
     else grouped.set(group,[project]);
   }
   const groupOf = (id: string) => organization.styles[id]?.group || '';
-  function iconOf(id: string) {
-    const project=projectsById.get(id);
-    return organization.styles[id]?.icon || (project && 'icon' in project ? project.icon : id === 'INSPIRATION' ? '💡' : '📁');
-  }
   function focusProject(project:string){
     requestAnimationFrame(()=>{
       const row=scopes.current?.querySelector<HTMLButtonElement>('[data-project-nav="'+CSS.escape(project)+'"]');
@@ -79,7 +75,7 @@ export function ProjectNavigation({ createTopic,openUserSettings,openProjectSett
     setMenu(null);
     if (previous === destination) return;
     const groups = newGroup ? [...organization.groups, newGroup] : organization.groups;
-    save({groups, styles:{...organization.styles, [project]:{icon:iconOf(project), group:destination}}});
+    save({groups, styles:{...organization.styles, [project]:{group:destination}}});
     if (destination) setOpenGroups(open => ({...open, [destination]:true}));
     focusProject(project);
     const group = groups.find(g => g.id === destination);
@@ -117,7 +113,7 @@ export function ProjectNavigation({ createTopic,openUserSettings,openProjectSett
       focusProject(id || project.id);
     }} close={() => setCreatingProject(false)} />}
     {menu && <ProjectMoveMenu key={menu.project} target={menu} groups={organization.groups}
-      radar={openProjectRadar?()=>{openProjectRadar(menu.project);setMenu(null)}:undefined} settings={() => {openProjectSettings(menu.project); setMenu(null);}} current={groupOf(menu.project)} t={t} close={() => setMenu(null)}
+      settings={() => {openProjectSettings(menu.project); setMenu(null);}} current={groupOf(menu.project)} t={t} close={() => setMenu(null)}
       move={id => moveProject(menu.project, id)} create={() => {setCreateFor(menu.project); setMenu(null);}} />}
     {createFor !== null && <CreateNavigationDialog appearance={appearance} onCreate={group => {
       if (createFor) moveProject(createFor, group.id, group);
@@ -139,7 +135,7 @@ export function ProjectNavigation({ createTopic,openUserSettings,openProjectSett
   }
   function projectItem(project: (typeof entries)[number]) {
     const count = counts.get(project.id === 'INSPIRATION' ? inspirationId : project.id);
-    return <ProjectNavigationItem key={project.id} project={project} icon={iconOf(project.id)}
+    return <ProjectNavigationItem key={project.id} project={project} icon={project.icon}
       count={count?.total ?? 0} attention={count?.attention ? t('boardNeedsYou') + ' · ' + count.attention : undefined}
       iconRail={iconRail} selected={showingBoard && activeScope === project.id}
       create={()=>createTopic(project.id==='INSPIRATION'?inspirationId:project.id)}

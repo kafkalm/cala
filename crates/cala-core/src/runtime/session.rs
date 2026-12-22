@@ -311,15 +311,29 @@ async fn serve(
             app.db.tasks().history_injected(&task)?;
         }
     }
-    app.db.0.lock().unwrap().execute(
-        "UPDATE sessions SET effective_config=? WHERE task_id=?",
-        rusqlite::params![effective.to_string(), task],
-    )?;
-    app.db.tasks().event(
-        &task,
-        "session.ready",
-        json!({"thread_id":thread,"agent":kind.name(),"model":model,"cwd":cwd,"configuration":effective,"capabilities":rpc.capabilities()}),
-    )?;
+    // Keep changes readable even when the previous turn falls outside the history page.
+    let previous: Option<String> = {
+        let db = app.db.0.lock().unwrap();
+        let previous = db.query_row(
+            "SELECT (SELECT payload->'$.configuration' FROM events
+             WHERE task_id=? AND kind='session.ready' ORDER BY id DESC LIMIT 1)",
+            [&task],
+            |row| row.get(0),
+        )?;
+        db.execute(
+            "UPDATE sessions SET effective_config=? WHERE task_id=?",
+            rusqlite::params![effective.to_string(), task],
+        )?;
+        previous
+    };
+    let mut ready = json!({"thread_id":thread,"agent":kind.name(),"model":model,"cwd":cwd,
+        "configuration":effective,"capabilities":rpc.capabilities()});
+    if let Some(before) = previous.and_then(|s| serde_json::from_str::<Value>(&s).ok()) {
+        if before != effective {
+            ready["previous_configuration"] = before;
+        }
+    }
+    app.db.tasks().event(&task, "session.ready", ready)?;
     let mut session = Session {
         prediction: None,
         app,

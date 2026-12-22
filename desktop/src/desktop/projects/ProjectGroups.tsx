@@ -7,7 +7,7 @@ import type { Appearance } from '../../useAppearance';
 import {EmojiPicker} from '../../shared/projects/EmojiPicker';
 
 export interface Group { id: string; name: string; icon: string }
-interface ProjectStyle { group: string; icon: string }
+interface ProjectStyle { group: string }
 interface Organization { groups: Group[]; styles: Record<string, ProjectStyle> }
 const baseKey = 'cala.project-organization.v1';
 const empty: Organization = { groups: [], styles: {} };

@@ -79,7 +79,6 @@ function DeviceModels({api,hostId,markDirty,showSources}:{showSources:boolean;ap
  const syncAccounts=useCallback((agent:string,rows:Account[])=>{
    setAccounts(last=>({...last,[agent]:Object.fromEntries(rows.map(a=>[a.id,a.is_default?uiText('defaultAccount'):a.name]))}));
  },[]);
- const [addTarget,setAddTarget]=useState<HTMLSpanElement|null>(null);
  const [available,setAvailable]=useState(false);
  const other=agents.filter(a=>!a.installed);
  const plans=providers.filter(p=>p.native_agent&&p.source&&(!p.terminal_login||agents.some(a=>a.id===p.native_agent&&a.installed)));
@@ -102,12 +101,14 @@ function DeviceModels({api,hostId,markDirty,showSources}:{showSources:boolean;ap
  {available&&other.map(a=><InstallRow key={a.id} {...{api,hostId}} agent={a} components={componentGroup(a)} install={()=>install(a.id)} refresh={refresh}/>)}</div>}
  </section>
  <section id="model-sources" data-subscriptions={showSources||undefined} tabIndex={-1}>
- <header className="am-section-title"><h2>{uiText('accountsAPI')}</h2><span ref={setAddTarget}/></header>
+ <header className="am-section-title"><h2>{uiText('subscription')}</h2></header>
  {catalogError&&<p role="alert" className="settings-error">{catalogError}</p>}
  <div className="am-panel">{plans.map(provider=><SubscriptionAccounts key={provider.id} {...{api,hostId,markDirty,provider}} startExpanded={showSources} onAccounts={syncAccounts} onChange={reloadCatalog} detection={revision}/>)}
  {agents.filter(a=>a.installed&&!providers.some(p=>p.native_agent===a.id)).map(agent=>
    <NativeAccount key={agent.id} {...{api,hostId,agent,providers}}/>)}
- <ProvidersPage {...{api,hostId,usage,providers,addTarget}} onChanged={reloadCatalog} onDirty={markApiDirty}/></div></section></>;
+ </div>
+ <ProvidersPage {...{api,hostId,usage,providers}} onChanged={reloadCatalog} onDirty={markApiDirty}/>
+ </section></>;
 }
 export function NativeAccount({api,hostId,agent,providers,enabled=true,startExpanded=false}:{
  api:WorkspaceApi;hostId:string;agent:Installation;providers:ModelProvider[];enabled?:boolean;startExpanded?:boolean;

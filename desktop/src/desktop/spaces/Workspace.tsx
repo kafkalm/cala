@@ -240,7 +240,7 @@ function DesktopSpace(
         iconRail={!expanded}
         onCollapse={() => setExpanded((value) => !value)}
         openUserSettings={() => setView('GENERAL_SETTINGS')}
-        openProjectRadar={openRadar}
+        inspirationIcon={projectsById.get(space.inspiration_id)?.icon}
         openStatistics={openStatistics}
         openProjectSettings={projectSettings}
         projects={projects

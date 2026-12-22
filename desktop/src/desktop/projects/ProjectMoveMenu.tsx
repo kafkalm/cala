@@ -3,7 +3,7 @@ import {Check,ChevronRight,Folder,Plus} from 'lucide-react';
 import type {Appearance} from '../../useAppearance';
 import type {Group} from './ProjectGroups';
 export interface MenuTarget {project:string;x:number;y:number;source:HTMLButtonElement}
-export function ProjectMoveMenu({target,groups,current,t,close,move,create,settings,radar}:{target:MenuTarget;groups:Group[];current:string;t:Appearance['t'];settings:()=>void;radar?:()=>void;close:()=>void;move:(group:string)=>void;create:()=>void}){
+export function ProjectMoveMenu({target,groups,current,t,close,move,create,settings}:{target:MenuTarget;groups:Group[];current:string;t:Appearance['t'];settings:()=>void;close:()=>void;move:(group:string)=>void;create:()=>void}){
   const anchor={getBoundingClientRect:()=>new DOMRect(target.x,target.y,0,0),contextElement:target.source};
   return <Menu.Root open onOpenChange={open=>{if(!open)close()}}><Menu.Portal container={document.querySelector('.workspace-app')}>
     <Menu.Positioner anchor={anchor} align="start" collisionPadding={8} className="base-positioner">
@@ -17,7 +17,6 @@ export function ProjectMoveMenu({target,groups,current,t,close,move,create,setti
             </Menu.Popup>
           </Menu.Positioner></Menu.Portal>
         </Menu.SubmenuRoot>
-        {radar&&<Menu.Item nativeButton render={<button type="button"/>} onClick={radar}>{t('radarLabel')}</Menu.Item>}
         <Menu.Item nativeButton render={<button type="button"/>} onClick={settings}>{t('projectSettings')}</Menu.Item>
       </Menu.Popup>
     </Menu.Positioner>

@@ -1,14 +1,15 @@
 /* The stage is already the card's size container. Keep both counts in sync with the visible items. */
 .card-extension-row {
   display:flex;align-items:center;gap:9px;
-  margin:0 var(--card-inset) 5px calc(var(--card-inset) + var(--task-indent));
+  margin:0 var(--card-inset) 5px;
   font-size:var(--type-control);line-height:16px;color:var(--text-secondary);font-variant-numeric:tabular-nums;
 }
 .card-extension-item,.extension-expand,.extension-count,.extension-pair a,.extension-search,.extension-search button {
   display:inline-flex;align-items:center;min-width:0;gap:5px;
 }
 .card-extension-item {min-height:28px;border-radius:6px;white-space:nowrap}
-.card-extension-row>.card-extension-item {position:relative;padding-inline:6px}
+.card-extension-row>.card-extension-item {position:relative;padding-inline:6px;gap:8px}
+.card-extension-row>.card-extension-item[data-extension=timing] {flex-shrink:0;max-width:45%}
 .card-extension-row>.card-extension-item:first-child {margin-left:-6px}
 .card-extension-item+.card-extension-item::before {
   content:"";position:absolute;left:-5px;top:calc(50% - 6px);
@@ -23,13 +24,13 @@
 :is(.card-extension-row,.extension-entry) .radar-source-icon svg {flex:none;width:14px;height:14px}
 .card-extension-item>span:not(.radar-source-icon) {overflow:hidden;text-overflow:ellipsis}
 .extension-pair a:hover {text-decoration:underline;text-underline-offset:3px}
-.extension-expand {justify-content:center;margin-left:auto;flex:none;gap:3px;padding:0 6px;min-height:28px;min-width:28px;border-radius:6px}
+.extension-expand {justify-content:flex-end;margin:0 -6px 0 auto;flex:none;gap:3px;padding:0 6px;min-height:28px;min-width:28px;border-radius:6px}
 .extension-expand:hover,.extension-panel button:hover,.extension-setting button:not(.topic-switch):enabled:hover,
 .extension-panel button[aria-pressed=true] {background:var(--selected);color:var(--text-main)}
 .extension-expand[aria-expanded=true]>svg {transform:rotate(180deg)}
 .card-extension-row[data-zone=footer] {gap:7px;margin:0 var(--card-inset) 6px;padding-top:4px;border-top:1px solid var(--qt-hairline)}
 .card-extension-row[data-zone=footer] .card-extension-item+.card-extension-item::before {margin-right:2px}
-.execution-heading+.session-tree:empty+.card-extension-row[data-zone=footer] {border:0;padding-top:0;margin-left:calc(var(--card-inset) + var(--task-indent))}
+.execution-heading+.session-tree:empty+.card-extension-row[data-zone=footer] {border:0;padding-top:0}
 .extension-count svg {color:var(--status-amber)}
 .count-narrow {display:none}
 @container (max-width:330px) {
@@ -75,7 +76,7 @@
   .extension-search:has(input:focus) {outline:2px solid Highlight}
 }
 .extension-search button {flex:none;border-radius:6px;padding:5px;font-size:var(--type-control)}
-.extension-entry {display:flex;align-items:center;gap:7px;padding:6px 0;min-width:0;min-height:30px}
+.extension-entry {display:flex;align-items:center;gap:8px;padding:6px 0;min-width:0;min-height:30px}
 .extension-entry:has(small)>:is(svg,.radar-source-icon) {align-self:flex-start;margin-top:1px}
 .extension-list>.extension-entry+.extension-entry {border-top:1px solid var(--qt-hairline)}
 .extension-entry>div {min-width:0;flex:1;overflow-wrap:anywhere}
@@ -130,16 +131,15 @@
 .extension-preview>span {position:absolute;top:14px;left:16px;color:var(--text-secondary);font-size:var(--type-control)}
 .extension-preview-card {margin:auto;max-width:380px;container-type:inline-size;padding:12px 14px 8px;
   border-radius:11px;border:1px solid var(--qt-border-soft);background:var(--card);box-shadow:0 1px 4px var(--inset-shadow)}
-.extension-preview-project,.extension-preview-title {min-width:0;gap:6px}
-.extension-preview-project {margin:0 0 5px 20px;font-size:var(--type-meta);color:var(--text-secondary)}
+.extension-preview-project,.extension-preview-title {min-width:0}
+.extension-preview-project {margin:0 0 5px;font-size:var(--type-meta);color:var(--text-secondary)}
 .extension-preview-title {font-size:var(--type-title);line-height:var(--leading-title)}
 .extension-preview :is(svg,.radar-source-icon) {flex:none}
 .extension-preview strong,.extension-preview-project span,.extension-label span {
   white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0;
 }
 .extension-preview strong {font-weight:600}
-.extension-preview-card .card-extension-row {margin:4px 0 0 20px}
-.extension-preview-card .card-extension-row[data-zone=footer] {margin-left:0}
+.extension-preview-card .card-extension-row {margin:4px 0 0}
 .extension-preview-project>span:first-of-type {overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .extension-settings .extension-zone {display:flex;align-items:center;min-height:34px;padding:0 16px;margin:0;
   font-size:var(--type-control);font-weight:600;color:var(--text-secondary);background:var(--selected);border-block:1px solid var(--qt-hairline)}

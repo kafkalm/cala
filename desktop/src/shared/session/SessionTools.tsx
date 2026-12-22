@@ -203,6 +203,12 @@ export function SessionTools({rootCache,renderTerminal,terminalRequest,onTermina
   const selected=tabs.find(tab=>tab.id===active)?.artifact;
   const [filesOpen,setFilesOpen]=useState(true);
   const layout=useRef<HTMLDivElement>(null);
+  const [explorerWidth,setExplorerWidth]=useState<number>();
+  const start=useRef({x:0,width:0});
+  function resizeExplorer(width:number){
+    setExplorerWidth(Math.max(208,Math.min(layout.current!.clientWidth-260,Math.round(width))));
+  }
+  React.useLayoutEffect(()=>{if(visible)setFilesOpen(true)},[visible]);
   useEffect(()=>{if(visible && (filesOpen||artifact?.path)) setFilesVisited(true)},[visible,filesOpen,artifact?.path]);
   const [discard,setDiscard]=useState<(()=>void)|null>(null);
   const keyFor=(id:string)=>JSON.stringify([taskId,id]);
@@ -269,7 +275,25 @@ export function SessionTools({rootCache,renderTerminal,terminalRequest,onTermina
             }
           }}/>:<SessionBrowser api={api} taskId={taskId} initialUrl={tab.artifact?.src} appearance={appearance} onTitle={name=>setTabs(list=>list.map(item=>item.id===tab.id&&item.name!==name?{...item,name}:item))}/>}</Tabs.Panel>)}
     </Tabs.Root>
-    <div className="session-explorer" hidden={!filesOpen}>
+    <div className="session-explorer" hidden={!filesOpen} style={{'--explorer-width':explorerWidth==null?undefined:explorerWidth+'px'} as React.CSSProperties}>
+      <div className="explorer-divider" role="separator" aria-orientation="vertical" aria-label={uiText('folder')}
+        tabIndex={0}
+        onPointerDown={e=>{
+          if(e.button!==0)return;
+          start.current={x:e.clientX,width:e.currentTarget.parentElement!.offsetWidth};
+          e.currentTarget.setPointerCapture(e.pointerId);
+        }}
+        onPointerMove={e=>{
+          if(e.currentTarget.hasPointerCapture(e.pointerId))resizeExplorer(start.current.width+start.current.x-e.clientX);
+        }}
+        onDoubleClick={()=>setExplorerWidth(undefined)}
+        onKeyDown={e=>{
+          if(e.key!=='ArrowLeft'&&e.key!=='ArrowRight'&&e.key!=='Home'&&e.key!=='End')return;
+          e.preventDefault();
+          const width=e.currentTarget.parentElement!.offsetWidth;
+          resizeExplorer(e.key==='Home'?208:e.key==='End'?layout.current!.clientWidth:width+(e.key==='ArrowLeft'?16:-16));
+        }}/>
+
       {filesVisited && <SessionFiles root={fileRoot} setRoot={info=>{rootCache.current=info;setFileRoot(info)}} api={api} taskId={taskId} selected={selected?.path} onRefresh={()=>setRefreshCount(n=>n+1)}
         collapse={()=>setFilesOpen(false)} open={(path,line)=>{setError('');contentProps.open({kind:'file',name:path.split('/').pop()||path,path,location:line?{line}:undefined},setError)}}/>}
       {filesVisited && <SessionChanges api={api} taskId={taskId} visible={visible&&filesOpen}

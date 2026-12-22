@@ -82,7 +82,7 @@
 }
 .execution-card .topic-source-line {margin:0 var(--card-inset) 4px calc(var(--card-inset) + var(--task-indent))}
 .session-tree:empty {display:none}
-.session-tree {--row-height:34px;margin:0 12px;padding-bottom:8px}
+.session-tree {--row-height:34px;margin:0 calc(var(--card-inset) - 6px);padding-bottom:8px}
 .session-tree>* {border-top:1px solid var(--qt-hairline);padding-block:3px}
 [data-shared-title] .session-tree>* {border:0;padding:0}
 .session-agent {

@@ -39,7 +39,7 @@
     }
   }
 }
-@media(max-width:600px){:where(.ios-app){.provider-account-list .provider-usage{grid-template-columns:1fr}.provider-account-list>.settings-row{padding:14px}.workspace-radar{padding:12px}}}
+@media(max-width:600px){:where(.ios-app){.workspace-radar{padding:12px}}}
 @media(max-width:480px){:where(.ios-app){.remote-connect.base-dialog{--digit-height:58px;--digit-size:clamp(23px,7vw,28px);padding:22px 18px}}}
 @media(max-width:640px){:where(.ios-app){.device-selected{padding:16px}.device-page-heading{flex-wrap:wrap;gap:12px}}}
 @media(max-width:480px){:where(.ios-app){.pairing-code-cells{gap:5px;grid-template-columns:repeat(4,minmax(0,1fr)) 8px repeat(4,minmax(0,1fr))}.pairing-code-cell{border-radius:11px}.pairing-code-separator{font-size:15px}}}

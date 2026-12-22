@@ -253,6 +253,7 @@ export function SettingsContent({
           />
         ) : (current === 'PROJECT_SETTINGS' || current === 'PROJECT_RADAR') && project ? (
           <ProjectSettings
+            inspirationId={space.inspiration_id}
             back={() => setView('PROJECTS_SETTINGS')}
             initialTab={current === 'PROJECT_RADAR' ? 'radar' : view === 'PROJECT_AGENT' ? 'agent' : 'general'}
             radar={

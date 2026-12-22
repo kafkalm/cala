@@ -8,7 +8,8 @@
   min-height:0;
   overflow:hidden;
   outline:none;
-  background:color-mix(in srgb,var(--card) 48%,var(--canvas));
+  --session-surface:color-mix(in srgb,var(--card) 48%,var(--canvas));
+  background:var(--session-surface);
 }
 .session-header {
   flex:none;
@@ -59,6 +60,8 @@
 .session-status[data-status=completed] {color:var(--status-green)}
 .session-status:is([data-status=needs_input],[data-status=waiting_for_approval]) {color:var(--status-amber)}
 .session-status:is([data-status=failed],[data-status=interrupted]) {color:var(--text-danger)}
+.session-status[data-working]::before {width:11px;height:11px;border:1.5px solid currentColor;border-left-color:transparent;background:none}
+@media(prefers-reduced-motion:no-preference){.session-status[data-working]::before{animation:session-spin 1s linear infinite}}
 .session-status::before {content:'';flex:none;width:5px;height:5px;border-radius:50%;background:currentColor}
 .session-header>:is(.topic-source-line,.session-delegations) {grid-column:1/-1;margin:0}
 .session-requests {display:contents}
@@ -98,7 +101,7 @@
   .turn-preview {transition:opacity .12s ease,translate .12s ease}
   .turn-preview:is([data-starting-style],[data-ending-style]) {opacity:0;translate:4px 0}
 }
-.session-transcript {max-width:720px;margin:0 auto;padding:20px;display:flex;flex-direction:column;gap:22px}
+.session-transcript {position:relative;max-width:720px;margin:0 auto;padding:20px;display:flex;flex-direction:column;gap:22px}
 .chat-message {font-size:var(--chat-size);min-width:0;overflow-wrap:anywhere;line-height:1.6}
 .chat-message p {white-space:pre-wrap}
 .chat-user {align-self:flex-end;max-width:94%;border-radius:12px 12px 4px 12px;background:var(--selected);padding:9px 13px}
@@ -108,7 +111,7 @@
 .chat-activity summary {display:flex;align-items:center;gap:8px;padding:8px 0;cursor:pointer;list-style:none}
 .chat-activity summary::-webkit-details-marker {display:none}
 .chat-activity summary span {flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.chat-activity[open] summary>svg:last-child {transform:rotate(180deg)}
+
 .chat-activity pre,.chat-approval pre {max-height:260px;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.7;font-size:11px}
 .chat-activity pre {padding:12px;border-radius:8px;background:var(--canvas)}
 .chat-diff {overflow:hidden;background:var(--canvas);font-size:11px}
@@ -195,11 +198,11 @@
 .session-work-area {display:flex;flex:1;min-height:0;min-width:0}
 .session-chat-pane {display:flex;flex-direction:column;min-height:0;min-width:0;flex:1}
 .session-divider,.session-tools {display:none}
-.session-divider {position:relative;cursor:col-resize;touch-action:none;-webkit-user-select:none;user-select:none;background:var(--canvas);border-inline:1px solid var(--seam)}
+.session-divider {position:relative;cursor:col-resize;touch-action:none;-webkit-user-select:none;user-select:none;background:var(--session-surface);border-inline:1px solid var(--seam)}
 .session-divider::after {content:'';position:absolute;left:1px;right:1px;top:45%;height:36px;border-radius:4px;background:var(--text-secondary);opacity:.3}
 .session-divider:hover::after,.session-divider:focus-visible::after {opacity:1;background:var(--wordmark)}
 .session-work-area[data-dragging=true] webview {pointer-events:none}
-.session-tools {flex-direction:column;min-width:0;min-height:0;background:var(--canvas);overflow:hidden}
+.session-tools {--canvas:var(--session-surface);flex-direction:column;min-width:0;min-height:0;background:var(--canvas);overflow:hidden}
 .session-tool-tabs {display:flex;flex:none;gap:16px;padding:0 16px;height:46px;border-bottom:1px solid var(--seam);background:transparent}
 .session-tool-tabs button {position:relative;display:flex;align-items:center;gap:8px;font-size:12px;color:var(--text-secondary);white-space:nowrap}
 .session-tool-tabs button[aria-selected=true] {color:var(--wordmark)}

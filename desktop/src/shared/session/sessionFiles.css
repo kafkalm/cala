@@ -73,8 +73,11 @@
 .session-tool-layout {container:tool-layout / inline-size;position:relative;display:flex;flex:1;min-width:0;min-height:0}
 .session-tool-layout .session-tool-strip,.files-heading {height:40px;min-height:40px;padding:4px 7px;border-bottom:1px solid var(--seam);background:var(--canvas)}
 .session-tool-layout .session-tool-tabs {height:32px}
-.session-explorer {display:flex;flex-direction:column;width:clamp(208px,34%,320px);min-height:0;border-inline-start:1px solid var(--seam);background:var(--canvas)}
+.session-explorer {position:relative;display:flex;flex:none;flex-direction:column;width:clamp(208px,var(--explorer-width,min(34%,320px)),100% - 260px);min-height:0;border-inline-start:1px solid var(--seam);background:var(--canvas)}
 .session-explorer[hidden] {display:none}
+.explorer-divider {position:absolute;z-index:2;inset:0 auto 0 -6px;width:11px;touch-action:none;cursor:col-resize;user-select:none}
+.explorer-divider:is(:hover,:active,:focus-visible)::after {content:'';position:absolute;inset:0 4px;background:var(--action-focus)}
+.session-tool-layout:has(.explorer-divider:active) webview {pointer-events:none}
 .files-heading,.files-root {display:flex;align-items:center;gap:6px}
 .files-heading {justify-content:space-between}
 .files-heading .files-icon {margin-inline-start:auto}
@@ -82,6 +85,7 @@
 .files-root strong {font-size:var(--type-body);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .files-root svg {flex:none}
 @container tool-layout (max-width:549px) {
+  .explorer-divider {display:none}
   .session-explorer {position:absolute;inset:0;z-index:3;width:100%}
   .session-tool-layout[data-files-open=true] > .tool-tabs-root {visibility:hidden}
 }

@@ -391,6 +391,7 @@ pub(super) async fn set_project_orchestrator(
 
 #[derive(Deserialize)]
 pub(super) struct ProjectSettings {
+    icon: Option<String>,
     #[serde(
         default,
         deserialize_with = "crate::task::agent_choice::optional_selection"
@@ -425,11 +426,11 @@ pub(super) async fn settings(
             .map_err(anyhow::Error::from)?;
         crate::model_providers::validate(&conn, connection, &provider)?;
     }
-    let changed=conn.execute("UPDATE projects SET default_connection_id=CASE WHEN ?5 THEN ?6 WHEN ?2 IS NOT NULL AND ?2 != default_provider THEN NULL ELSE default_connection_id END, default_provider=COALESCE(?2,default_provider),default_worktree=1, default_model=CASE WHEN ?3 THEN ?4 WHEN ?5 AND ?6 IS NOT default_connection_id THEN NULL WHEN ?2 IS NOT NULL AND ?2 != default_provider THEN NULL ELSE default_model END WHERE id=?1",rusqlite::params![id,input.default_agent,input.default_model.is_some(),input.default_model.flatten(),input.default_provider_id.is_some(),input.default_provider_id.flatten()]).map_err(anyhow::Error::from)?;
+    let changed=conn.execute("UPDATE projects SET icon=COALESCE(?7,icon),default_connection_id=CASE WHEN ?5 THEN ?6 WHEN ?2 IS NOT NULL AND ?2 != default_provider THEN NULL ELSE default_connection_id END, default_provider=COALESCE(?2,default_provider),default_worktree=1, default_model=CASE WHEN ?3 THEN ?4 WHEN ?5 AND ?6 IS NOT default_connection_id THEN NULL WHEN ?2 IS NOT NULL AND ?2 != default_provider THEN NULL ELSE default_model END WHERE id=?1",rusqlite::params![id,input.default_agent,input.default_model.is_some(),input.default_model.flatten(),input.default_provider_id.is_some(),input.default_provider_id.flatten(),input.icon]).map_err(anyhow::Error::from)?;
     if changed == 0 {
         return Err(ApiError(StatusCode::NOT_FOUND, "Unknown project".into()));
     }
-    let settings=conn.query_row("SELECT default_provider,default_worktree,default_model,v.provider_id FROM projects p JOIN project_provider v ON p.id=v.id WHERE p.id=?",[&id],|r|Ok(json!({"id":id,"default_agent":r.get::<_,String>(0)?,"default_provider_id":r.get::<_,Option<String>>(3)?,"default_worktree":r.get::<_,bool>(1)?,"default_model":r.get::<_,Option<String>>(2)?}))).map_err(anyhow::Error::from)?;
+    let settings=conn.query_row("SELECT default_provider,default_worktree,default_model,v.provider_id,p.icon FROM projects p JOIN project_provider v ON p.id=v.id WHERE p.id=?",[&id],|r|Ok(json!({"id":id,"icon":r.get::<_,Option<String>>(4)?,"default_agent":r.get::<_,String>(0)?,"default_provider_id":r.get::<_,Option<String>>(3)?,"default_worktree":r.get::<_,bool>(1)?,"default_model":r.get::<_,Option<String>>(2)?}))).map_err(anyhow::Error::from)?;
     Ok(Json(settings))
 }
 

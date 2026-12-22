@@ -3,7 +3,7 @@ import darkDockIcon from '@assets/desktop/cala-macos.svg';
 import { VoiceModels } from './VoiceModels';
 import { dockIcon, filePicker, type DockIconMode } from '../../api/host';
 import React, { useState, useEffect } from 'react';
-import { X, SlidersHorizontal, Link2, Monitor, KeyRound, Layers, FolderOpen } from 'lucide-react';
+import { X, SlidersHorizontal, Link2, Monitor, Bot, Layers, FolderOpen } from 'lucide-react';
 import { uiText } from '../../i18n';
 import { ChoicePicker } from '../../ui/ChoicePicker';
 import { SettingsContent, settingsPage, type SettingsProps } from '../../shared/settings/SettingsContent';
@@ -61,7 +61,7 @@ export function WorkspaceSettings(props: SettingsProps) {
     { id: 'GENERAL_SETTINGS', name: uiText('general'), Icon: SlidersHorizontal },
     { id: 'CONNECTIONS', name: uiText('connections'), Icon: Link2 },
     { id: 'DEVICES', name: uiText('devices'), Icon: Monitor },
-    { id: 'PROVIDERS', name: uiText('agentsLabel'), Icon: KeyRound },
+    { id: 'PROVIDERS', name: uiText('agentsLabel'), Icon: Bot },
     { id: 'SPACE_SETTINGS', name: uiText('spaceLabel'), Icon: Layers },
     { id: 'PROJECTS_SETTINGS', name: uiText('projects'), Icon: FolderOpen },
   ];

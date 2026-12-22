@@ -14,7 +14,22 @@ pub(super) async fn file(
     Query(input): Query<FileInput>,
 ) -> Result<Response, ApiError> {
     let path = std::path::Path::new(&input.path);
-    let (bytes, mime) = if path.is_absolute() {
+    let (bytes, mime) = if let Some(mime) = crate::attachments::image_mime(&app.data, path) {
+        let reference = format!("Cala attachment: {}", path.display());
+        let linked: bool = app.db.0.lock().unwrap().query_row(
+            "SELECT EXISTS(SELECT 1 FROM tasks WHERE id=?1 AND instr(prompt,?2))
+                 OR EXISTS(SELECT 1 FROM events WHERE task_id=?1 AND kind IN ('started','message.steered')
+                           AND instr(json_extract(payload,'$.prompt'),?2))",
+            rusqlite::params![task, reference], |row| row.get(0),
+        ).map_err(anyhow::Error::from)?;
+        if !linked {
+            return Err(ApiError(StatusCode::NOT_FOUND, "Unknown attachment".into()));
+        }
+        (
+            tokio::fs::read(path).await.map_err(anyhow::Error::from)?,
+            mime,
+        )
+    } else if path.is_absolute() {
         let session = app.db.tasks().get_task(&task)?.session;
         let home = crate::subscriptions::chatgpt::home(&app, &session.account)
             .map(PathBuf::from)

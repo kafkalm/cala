@@ -76,32 +76,38 @@ pub fn mime(path: &Path) -> Option<&'static str> {
         _ => None,
     }
 }
+pub fn image_mime(data: &Path, path: &Path) -> Option<&'static str> {
+    let mut parts = path.strip_prefix(data.join("attachments")).ok()?.iter();
+    let item = Attachment {
+        id: parts.next()?.to_str()?.to_owned(),
+        name: parts.next()?.to_str()?.to_owned(),
+    };
+    if item.path(data).ok()? != path {
+        return None;
+    }
+    mime(path)
+}
+
 pub fn input(data: &Path, prompt: &str) -> Value {
     let mut blocks = vec![json!({"type":"text","text":prompt,"text_elements":[]})];
-    let root = data.join("attachments");
     for path in prompt
         .lines()
         .filter_map(|l| l.strip_prefix(PREFIX))
         .map(Path::new)
     {
-        let Ok(rel) = path.strip_prefix(&root) else {
-            continue;
-        };
-        let mut parts = rel.iter();
-        let (Some(id), Some(name), None) = (parts.next(), parts.next(), parts.next()) else {
-            continue;
-        };
-        let item = Attachment {
-            id: id.to_string_lossy().into(),
-            name: name.to_string_lossy().into(),
-        };
-        if blocks.len() <= 8
-            && item.path(data).is_ok_and(|p| p == path)
-            && mime(path).is_some()
-            && path.is_file()
-        {
+        if blocks.len() <= 8 && image_mime(data, path).is_some() && path.is_file() {
             blocks.push(json!({"type":"localImage","path":path}));
         }
     }
     Value::Array(blocks)
+}
+
+#[test]
+fn image_references_are_scoped_to_the_attachment_directory() {
+    let data = Path::new("/data");
+    let dir = data.join("attachments").join("a".repeat(64));
+    assert_eq!(image_mime(data, &dir.join("截图.PNG")), Some("image/png"));
+    assert_eq!(image_mime(data, &dir.join("file.txt")), None);
+    assert_eq!(image_mime(data, &dir.join("../other.jpg")), None);
+    assert_eq!(image_mime(data, Path::new("/elsewhere/photo.png")), None);
 }

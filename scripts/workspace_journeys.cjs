@@ -344,11 +344,16 @@ async function settingsJourney(p,mobile,project,api,electron,dir){
  await editor.locator('input[name=api_key]').fill('fixture-only');
  await editor.getByRole('button',{name:'保存'}).click();
  const row=providers.locator('.settings-row').filter({hasText:'Review local'});
- await row.locator('.am-source-title').click();
- await row.getByRole('button',{name:'移除'}).click();
+ await row.getByText('api.anthropic.com').waitFor();
+ await row.getByRole('button',{name:'编辑 · Review local'}).click();
+ assert.equal(await editor.locator('input[name=base_url]').count(),0);
+ assert.equal(await editor.locator('input[name=api_key]').inputValue(),'');
+ await editor.getByRole('button',{name:'取消',exact:true}).click();
+ const remove=row.locator('.am-remove');
+ await remove.click();
  await row.getByRole('button',{name:'取消'}).press('Escape');
- await row.getByRole('button',{name:'移除',exact:true}).click();
- await row.getByRole('button',{name:/移除.*Review local/}).click();
+ await remove.click();
+ await row.locator('.settings-destructive').click();
  await row.waitFor({state:'detached'});
  await api('/v1/connectors/feishu/install',{});
  await api('/v1/connectors/slack/install',{});
@@ -1218,6 +1223,11 @@ module.exports=async function journeys({win,phone,space,project,api,dir,electron
    await thumb.click();
    const viewer=p.locator('.session-picture');
    await viewer.locator('img').evaluate(img=>img.decode());
+   assert.ok(await viewer.evaluate(el=>{
+     const style=getComputedStyle(el);
+     return style.backgroundColor==='rgba(0, 0, 0, 0)'&&style.boxShadow==='none'&&
+       el.querySelector('header').getBoundingClientRect().bottom<=el.querySelector('img').getBoundingClientRect().top;
+   }),'The preview must leave the image unframed and the controls above it');
    await viewer.getByRole('button',{name:labels.zoomIn}).click();
    await viewer.getByText('125%').waitFor();
    if(mobile)await viewer.getByRole('button',{name:labels.dismissProject}).tap();

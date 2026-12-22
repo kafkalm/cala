@@ -1,6 +1,6 @@
 import React,{useRef,useState} from 'react';
 import {Dialog} from '@base-ui/react/dialog';
-import {Image as ImageIcon,Minus,Plus,X} from 'lucide-react';
+import {Minus,Plus,X} from 'lucide-react';
 import {uiText} from '../../i18n';
 
 export type ChatImage={src:string;name:string;trigger:Element|null};
@@ -29,7 +29,6 @@ export function SessionImageDialog({image,closed}:{image:ChatImage;closed:()=>vo
       <Dialog.Popup className="base-dialog session-picture" initialFocus={close}
         finalFocus={()=>image.trigger instanceof HTMLElement&&image.trigger.isConnected?image.trigger:true}>
         <header>
-          <ImageIcon size={17}/>
           <Dialog.Title title={image.name}>{image.name}</Dialog.Title>
           <button type="button" aria-label={uiText('zoomOut')} disabled={!size||zoom<=25} onClick={()=>scale(zoom-25)}><Minus size={16}/></button>
           <button type="button" aria-label={uiText('resetZoom')} disabled={!size} onClick={()=>scale(100)}>{zoom}%</button>

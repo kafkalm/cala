@@ -2,6 +2,7 @@ import type {WorkspaceApi} from '../../api/workspace';
 import {ExtensionDefaults,ExtensionEditor,ExtensionMode,settingsEntries} from './ExtensionDefaults';
 import type {ExtensionSetting} from '../topics/cardExtensionModel';
 import {uiText} from '../../i18n';
+import {EmojiPicker} from './EmojiPicker';
 import {readCommander,saveProjectExecution,type Commander} from '../../api/projectExecution';
 import {workspaceError} from '../../api/workspace';
 import React,{useEffect,useId,useRef,useState} from 'react';
@@ -15,15 +16,15 @@ import {SubmitButton} from '../../ui/SubmitButton';
 import {ChoicePicker} from '../../ui/ChoicePicker';
 import {AgentPicker,useInstalledAgents,type AgentSelection} from '../topics/AgentPicker';
 
-export type SettingsProject={cardContext?:import('./ExtensionPreview').PreviewContext;id:string;name:string;workdir?:string|null;default_agent?:string;default_provider_id?:string|null;default_model?:string|null;default_worktree?:boolean};
+export type SettingsProject={cardContext?:import('./ExtensionPreview').PreviewContext;id:string;name:string;icon?:string|null;workdir?:string|null;default_agent?:string;default_provider_id?:string|null;default_model?:string|null;default_worktree?:boolean};
 type Platform='feishu'|'slack';
 type Binding={project_id:string;account:string;kind:string;target:string;platform?:Platform};
 type Destination={account:string;target:string};
 const platforms:Platform[]=['feishu','slack'];
 const choice=(agent='codex',model?:string|null,provider?:string|null):AgentSelection=>({agent,provider_id:provider||undefined,model:model||undefined});
 
-export function ProjectSettings({back,project,api,appearance,hostId='',deviceName,onSaved,allowedFeishuIds,allowedSlackIds,spaceId='',radar,initialTab='general'}:{
-  back:()=>void;project:SettingsProject;api:WorkspaceApi;appearance:Appearance;hostId?:string;deviceName?:string;
+export function ProjectSettings({back,project,inspirationId,api,appearance,hostId='',deviceName,onSaved,allowedFeishuIds,allowedSlackIds,spaceId='',radar,initialTab='general'}:{
+  back:()=>void;project:SettingsProject;inspirationId:string;api:WorkspaceApi;appearance:Appearance;hostId?:string;deviceName?:string;
   onSaved?:()=>void|Promise<void>;allowedFeishuIds?:string[]|null;allowedSlackIds?:string[]|null;spaceId?:string;radar?:React.ReactNode;initialTab?:string;
 }){
   const id=useId();
@@ -66,6 +67,7 @@ export function ProjectSettings({back,project,api,appearance,hostId='',deviceNam
   const savedDestinations=useRef<Record<Platform,Destination>|undefined>(undefined);
   const [accounts,setAccounts]=useState<Record<Platform,Account[]>>({feishu:[],slack:[]});
   const [messageError,setMessageError]=useState(''),[retry,setRetry]=useState(0);
+  const [icon,setIcon]=useState<string>();
   const [saving,setSaving]=useState(false),[error,setError]=useState(''),[saved,setSaved]=useState(false);
   const savedCommander=useRef<Commander|null>(null);
   useEffect(()=>{
@@ -90,7 +92,7 @@ export function ProjectSettings({back,project,api,appearance,hostId='',deviceNam
     e.preventDefault();if(saving)return;if(destinations&&platforms.some(p=>destinations[p].account&&!destinations[p].target.trim())){setTab('messages');setError(uiText('enterTheChatOrChannelID'));return}setSaving(true);setError('');setSaved(false);
     try{
       await saveProjectExecution(hostId,project.id,async()=>{
-        await api('projectSettings',{id:project.id,hostId,default_agent:agent.agent,default_provider_id:agent.provider_id,default_model:agent.model||null});
+        await api('projectSettings',{id:project.id,hostId,icon,default_agent:agent.agent,default_provider_id:agent.provider_id,default_model:agent.model||null});
         if(fallback)await api('setProjectAccount',{hostId,id:project.id,...fallback});
         if(commander!==undefined){
           const config=commander?{agent:commanderChoice.agent,model:commanderChoice.model||null}:null;
@@ -128,7 +130,11 @@ export function ProjectSettings({back,project,api,appearance,hostId='',deviceNam
     }}/>;
   return <><button className="settings-breadcrumb" onClick={back}>{uiText('projects')}<ChevronRight size={13}/><span>{project.name}</span></button>
   <div className="project-settings-page" aria-labelledby={id+'-title'}>
-    <header className="project-settings-heading"><h1 id={id+'-title'}>{project.name}</h1></header>
+    <header className="project-settings-heading">
+      <EmojiPicker value={icon ?? (project.icon || (project.id===inspirationId?'💡':'📁'))}
+        label={appearance.t('chooseIcon',{name:project.name})} locale={appearance.locale} t={appearance.t}
+        onChange={value=>{setIcon(value);setSaved(false)}}/>
+      <h1 id={id+'-title'}>{project.name}</h1></header>
     <Tabs.Root className="project-settings-tab-content" value={tab} onValueChange={value=>setTab(String(value))}>
       <Tabs.List className="project-settings-tabs" aria-label={uiText('projectSettings')}>
         <Tabs.Tab value="general">{uiText('general')}</Tabs.Tab>

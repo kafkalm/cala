@@ -3,8 +3,8 @@ import {uiText} from '../../i18n';
 import {workspaceError} from '../../api/workspace';
 import {useEffect,useState} from 'react';
 import {Switch} from '@base-ui/react/switch';
-import {Clock3,LoaderCircle} from 'lucide-react';
-import {AgentPicker,permissionLabel,type AgentOptions} from '../topics/AgentPicker';
+import {LoaderCircle} from 'lucide-react';
+import {AgentPicker,type AgentOptions} from '../topics/AgentPicker';
 
 export type Selection={agent:string;provider_id?:string|null;model:string|null;permission_mode:string;reasoning_effort?:string|null};
 export type Configuration={selected:Selection;effective:Selection|null;pending:boolean;can_update:boolean;account_fallback:boolean};
@@ -51,6 +51,8 @@ export function SessionConfiguration({id,api,options,autoSwitch,visible,sending,
   </span>;
 
   const value=config.selected,disabled=!!saving||sending||!config.can_update;
+  const current=config.pending?null:config.effective;
+  const model=current?.model==='default'?undefined:current?.model;
   const inline=error?.field==='account'&&config.account_fallback;
   const account=config.account_fallback&&<label className="agent-fallback">
     <span>{uiText('accountFallback')}</span>
@@ -66,7 +68,8 @@ export function SessionConfiguration({id,api,options,autoSwitch,visible,sending,
   return <div className="session-configuration">
     <div className="session-model-control">
       <AgentPicker options={options} busy={saving==='agent'} footer={account} label={uiText('agentLabel')} unified
-        value={{agent:value.agent,model:value.model||undefined,provider_id:value.provider_id||undefined,
+        currentModel={current?{agent:current.agent,model:model||undefined,reasoning_effort:current.reasoning_effort||undefined}:undefined}
+        value={{agent:value.agent,model:value.model==='default'?undefined:value.model||undefined,provider_id:value.provider_id||undefined,
           permission_mode:value.permission_mode,reasoning_effort:value.reasoning_effort||undefined}}
         modelCatalog={agent?.capabilities.model_catalog}
         disabled={disabled} api={api} onChange={choice=>save('agent',async()=>{
@@ -76,10 +79,6 @@ export function SessionConfiguration({id,api,options,autoSwitch,visible,sending,
             model:choice.model||null,reasoning_effort:choice.reasoning_effort||null,permission_mode});
           setConfig(selected);
         })}/>
-      {config.pending&&<span className="session-config-pending" role="status"
-        title={uiText('nextTurnCurrent')+(config.effective?`${config.effective.agent} · ${config.effective.model||uiText('default')} · ${permissionLabel(config.effective.permission_mode)}`:'—')}>
-        <Clock3 size={12}/>
-      </span>}
     </div>
     {(error||readError)&&<span role="alert" className="session-error" data-inline={inline}>{error?.message||readError}</span>}
   </div>;
