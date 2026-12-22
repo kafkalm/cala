@@ -1,3 +1,4 @@
+import {createPatch} from 'diff';
 import {uiText,currentLocale} from '../../i18n/catalog.cjs';
 import type {Interaction} from './SessionRequest';
 export type SessionChoice={agent:string;model?:string|null;reasoning_effort?:string|null;permission_mode?:string;provider_id?:string|null};
@@ -128,6 +129,7 @@ export function transcript(events:SessionEvent[], task:SessionTask, hasEarlier=f
   let source:SessionEvent;
   let startedAt:string|undefined,waitingSince:number|undefined,waitedMs=0;
   const turnRows=new Map<string,ChatEntry>();
+  let lastEdit:{id:string;path:string;oldText:string;newText:string}|undefined;
   let lastReply:ChatEntry|undefined;
   let piTool:string|undefined,legacySummary:string|undefined;
   let applied:SessionChoice|undefined;
@@ -251,7 +253,27 @@ export function transcript(events:SessionEvent[], task:SessionTask, hasEarlier=f
           if(u.sessionUpdate==='tool_call'&&task.session.agent==='pi')piTool=u.toolCallId;
           const old=entries.get(u.toolCallId);put({id:u.toolCallId,kind:'activity',title:u.title||old?.title,text:(u.content||[]).filter((b:any)=>b.type==='content'&&b.content?.text).map((b:any)=>b.content.text).join('\n')||old?.text||'',status:['pending','in_progress'].includes(u.status)?'running':u.status||old?.status||'running'});
           content((u.content||[]).filter((b:any)=>b.type==='content').map((b:any)=>b.content),u.toolCallId);
-          const diffs=(u.content||[]).filter((b:any)=>b.type==='diff');if(diffs.length)put({id:u.toolCallId+'-diff',kind:'diff',text:'',files:diffs.map((b:any)=>({path:b.path,diff:(b.oldText||'').split('\n').map((l:string)=>'-'+l).join('\n')+'\n'+(b.newText||'').split('\n').map((l:string)=>'+'+l).join('\n')}))});
+          const diffs=(u.content||[]).filter((b:any)=>b.type==='diff');
+          if(diffs.length){
+            let key=u.toolCallId+'-diff';
+            const pureEdit=u.status==='completed'&&diffs.length===u.content.length&&!entries.get(u.toolCallId)?.text;
+            if(pureEdit){
+              entries.delete(u.toolCallId);
+              turnRows.delete(u.toolCallId);
+            }
+            const files=diffs.map(({path,oldText,newText}: {path:string;oldText?:string|null;newText:string})=>{
+              if(pureEdit&&diffs.length===1){
+                // Only chain adjacent snapshots when no other edit intervened.
+                if(lastEdit&&lastEdit.path===path&&lastEdit.newText===oldText&&Array.from(turnRows.keys()).at(-1)===lastEdit.id){
+                  key=lastEdit.id;
+                  oldText=lastEdit.oldText;
+                }
+                lastEdit={id:key,path,oldText:oldText??'',newText};
+              }
+              return {path,diff:createPatch(path,oldText??'',newText??'')};
+            });
+            put({id:key,kind:'diff',text:'',files});
+          }
         }
       }
     }else if(event.kind==='provider.account_switched'){

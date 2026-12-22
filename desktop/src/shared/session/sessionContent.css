@@ -157,10 +157,10 @@
 .session-plan ol {display:flex;flex-direction:column;gap:9px}.session-plan li {display:flex;align-items:center;gap:8px}
 .session-plan li[data-status=completed] svg {color:var(--status-green)}.plan-dot {width:12px;height:12px;border-radius:50%;border:1px solid var(--seam)}
 .diff-summary {display:flex;align-items:center;gap:10px;padding:10px 12px;font-size:10px}
-.diff-summary button {margin-left:auto;display:grid;place-items:center;padding:3px;border-radius:4px}
+.diff-summary button,.diff-file summary button {flex:none;margin-left:auto;display:grid;place-items:center;padding:3px;border-radius:4px}
 .diff-add-count {color:var(--status-green)}.diff-remove-count {color:#c36f78}
-.diff-file {border-top:1px solid var(--seam)}.diff-file summary {display:flex;align-items:center;gap:7px;padding:10px 12px;list-style:none;font-size:10px;cursor:pointer}
-.diff-file summary>span {min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.diff-file svg {flex:none;color:var(--text-secondary)}
+.diff-file:not(:first-child) {border-top:1px solid var(--seam)}.diff-file summary {display:flex;align-items:center;gap:7px;padding:10px 12px;list-style:none;font-size:10px;cursor:pointer}
+.diff-file summary>span[title] {min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.diff-file svg {flex:none;color:var(--text-secondary)}
 .session-patch {margin:0!important;padding:0!important;overflow:auto;max-height:260px;white-space:pre!important;font-size:10px!important;border:0!important;border-radius:0!important;background:transparent!important}
 .full-diff .session-patch {max-height:none}.patch-line {display:flex;min-width:max-content;line-height:1.9;padding-right:12px}
 .patch-line>i {width:34px;flex:none;padding-right:8px;text-align:right;font-style:normal;color:var(--text-secondary);opacity:.7;user-select:none}

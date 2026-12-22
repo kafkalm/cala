@@ -323,3 +323,12 @@ test('Pi keeps tool order and removes recovered retries, including on legacy com
     assert.deepEqual(rows.at(-1)?.execution?.steps.map(r=>r.text),['Checking','']);
   }
 });
+test('ACP edits merge adjacent matching snapshots and count only net changes',()=>{
+ const edit=(toolCallId:string,oldText:string,newText:string)=>['in_progress','completed'].map((status,i)=>({
+   method:'acp/event',params:{event:{params:{update:{sessionUpdate:i?'tool_call_update':'tool_call',toolCallId,status,title:'File a.ts',
+     content:i?[{type:'diff',path:'a.ts',oldText,newText}]:[]}}}}
+ }));
+ const rows=transcript(events([...edit('a','same\na\n','same\nb\n'),...edit('b','same\nb\n','same\nc\n'),...edit('c','other\n','new\n')]),task);
+ assert.deepEqual(rows.map(r=>r.kind),['user','diff','diff']);
+ assert.match(rows[1].files![0].diff,/@@ -1,2 \+1,2 @@\n same\n-a\n\+c\n/);
+});

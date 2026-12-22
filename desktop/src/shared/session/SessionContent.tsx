@@ -78,8 +78,13 @@ export function Markdown({text,assistant,...props}:ContentProps&{text:string;ass
 }
 export function DiffView({files,full=false,open}: {files:FilePatch[];full?:boolean;open?:(a:SessionArtifact)=>void;}){
   const count=(sign:string)=>files.reduce((sum,f)=>sum+f.diff.split(/^@@ [^\n]*\n/m).slice(1).reduce((total,hunk)=>total+hunk.split('\n').filter(line=>line.startsWith(sign)).length,0),0);
-  return <div className={'session-diffs'+(full?' full-diff':'')}><div className="diff-summary"><span>{files.length} {uiText(files.length===1?'fileUnit':'filesUnit')}</span><span className="diff-add-count">+{count('+')}</span><span className="diff-remove-count">−{count('-')}</span>{open&&<button title={uiText('expandDiff')} aria-label={uiText('expandDiff')} onClick={()=>open({kind:'diff',name:uiText('changes'),files})}><Maximize2 size={14}/></button>}</div>{files.map((file,index)=><details className="diff-file" key={file.path+'-'+index} open={full||undefined}>
-    <summary><ChevronDown size={13}/><FileText size={14}/><span title={file.path}>{file.path}</span></summary>
+  const single=files.length===1&&!full;
+  const counts=<><span className="diff-add-count">+{count('+')}</span><span className="diff-remove-count">−{count('-')}</span></>;
+  const expand=open&&<button title={uiText('expandDiff')} aria-label={uiText('expandDiff')} onClick={()=>open({kind:'diff',name:uiText('changes'),files})}><Maximize2 size={14}/></button>;
+  return <div className={'session-diffs'+(full?' full-diff':'')}>
+    {!single&&<div className="diff-summary"><span>{files.length} {uiText(files.length===1?'fileUnit':'filesUnit')}</span>{counts}{expand}</div>}
+    {files.map((file,index)=><details className="diff-file" key={file.path+'-'+index} open={full||undefined}>
+    <summary><ChevronDown size={13}/><FileText size={14}/><span title={file.path}>{single?file.path.split('/').at(-1):file.path}</span>{single&&<>{counts}{expand}</>}</summary>
     {file.diff?<Patch text={file.diff}/>:<div className="diff-unavailable">{uiText('noPatchSuppliedByThisEvent')}</div>}
   </details>)}</div>;
 }
