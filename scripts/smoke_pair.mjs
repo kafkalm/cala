@@ -1,4 +1,4 @@
-// Run with wrangler dev on :8799; all storage and Core requests are real.
+// Run against cala-pair or wrangler dev. Both implement the same Pair API.
 import assert from 'node:assert/strict';
 import {spawn} from 'node:child_process';
 import {mkdtempSync,mkdirSync} from 'node:fs';
@@ -9,7 +9,10 @@ const root=resolve(import.meta.dirname,'..'),dir=mkdtempSync(join(tmpdir(),'cala
 const token='pair-smoke-management-token-0000000000',cores=[];
 async function request(base,path,body,method=body?'POST':'GET',credential){
  const r=await fetch(base+path,{method,headers:{'Content-Type':'application/json',...(credential?{Authorization:'Bearer '+credential}:{})},body:body===undefined?undefined:JSON.stringify(body)});
- return {status:r.status,data:await r.json()};
+ const data=await r.json();
+ if(path.startsWith('/v1/pair/'))assert.equal(r.headers.get('cache-control'),'no-store');
+ if(path==='/v1/pair/resolve' && r.ok)assert.deepEqual(Object.keys(data).sort(),['expires_at','name','qr_payload']);
+ return {status:r.status,data};
 }
 async function core(name,port){
  const base='http://127.0.0.1:'+port;
@@ -18,6 +21,8 @@ async function core(name,port){
 }
 const api=(base,path,body,method)=>request(base,path,body,method,token);
 try{
+ const health=await request(pair,'/v1/pair/health');
+ assert.equal(health.status,200);assert.equal(health.data.service,'Cala Pair');
  const a=await core('Target',43931),b=await core('Controller',43932);
  // A fresh local-only Core enables its LAN endpoint after explicit Allow.
  const lan=await api(a,'/v1/pairing/code',{});assert.equal(lan.status,200,JSON.stringify(lan));
@@ -68,5 +73,5 @@ try{
  await new Promise(r=>setTimeout(r,2100));assert.equal((await request(pair,'/v1/pair/resolve',{code:short.data.code})).status,404);
  assert.equal((await request(pair,'/v1/pair/resolve',{code:'bad'})).status,400);
  let limited=false;for(let i=0;i<31;i++){const result=await request(pair,'/v1/pair/resolve',{code:'00000000'});if(result.status===429){limited=true;break}}assert.ok(limited);
- console.log('PASS: actual Durable Object + two Cores; LAN opt-in, pairing, single use, remote project writes, cancellation, browser host binding, expiry, idempotent registration and rate limit. '+dir);
+ console.log('PASS: Cala Pair + two Cores; LAN opt-in, pairing, single use, remote project writes, cancellation, browser host binding, expiry, idempotent registration and rate limit. '+dir);
 }finally{for(const child of cores)child.kill('SIGTERM')}

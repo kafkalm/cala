@@ -1,5 +1,5 @@
 [workspace]
-members = ["crates/cala-core"]
+members = ["crates/cala-core", "crates/cala-pair", "crates/cala-relay"]
 resolver = "2"
 
 [workspace.package]

@@ -1,5 +1,5 @@
-//! WSS termination belongs to the deployment's HTTPS ingress. Only ciphertext
-//! crosses the two data sockets. The registration secrets never enter invites.
+//! The HTTPS ingress terminates WSS. The two endpoints terminate the inner TLS
+//! connection. The broker only forwards binary frames between the data sockets.
 use anyhow::{ensure, Result};
 use axum::{
     extract::{

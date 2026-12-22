@@ -128,6 +128,7 @@ For access from another network, open **Settings → Devices → Remote access �
 
 - [Desktop and iOS development](desktop/README.md) · [Mobile features](docs/mobile-features.md)
 - [CLI and built-in skill](docs/cli.md) · [HTTP API](docs/api.md)
+- [Self-host Cala Pair and Cala Relay](docs/self-hosting.md)
 - [Feishu and Lark](docs/connectors/feishu-setup.md) · [Slack connector](connectors/slack/)
 
 [MIT License](LICENSE)

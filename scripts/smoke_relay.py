@@ -7,6 +7,7 @@ import threading
 import uuid
 import time
 from pathlib import Path
+from http.client import HTTPConnection
 from http.server import ThreadingHTTPServer
 from smoke_peers import ROOT
 from smoke_ports import Site, exercise
@@ -38,6 +39,24 @@ class Relay:
     def stop(self):
         self.process.terminate()
         self.process.wait(timeout=5)
+
+    def check_admission(self):
+        headers = {'Connection': 'Upgrade', 'Upgrade': 'websocket',
+                   'Sec-WebSocket-Version': '13', 'Sec-WebSocket-Key': 'dGhlIHNhbXBsZSBub25jZQ=='}
+        def status(path, key=None):
+            conn = HTTPConnection(self.addr, timeout=3)
+            try:
+                auth = {'Authorization': 'Bearer '+key} if key else {}
+                conn.request('GET', path, headers={**headers, **auth})
+                return conn.getresponse().status
+            finally:
+                conn.close()
+        unknown = uuid.uuid4().hex
+        attach = '/attach/'+str(uuid.uuid4())
+        assert status('/control') == status('/control', unknown) == 401
+        assert status(attach, unknown) == 401
+        assert status(attach, self.host_env['CALA_RELAY_HOST_KEY']) == 404
+        assert status('/dial/'+'0'*64) == 503
 
     def check_session(self, client, host, executor, tmp):
         project = executor.request('/v1/projects', {'name':'Relay run','workdir':str(tmp)}, str(uuid.uuid4()))
@@ -71,6 +90,7 @@ if __name__ == '__main__':
         relay = Relay()
         threading.Thread(target=site.serve_forever, daemon=True).start()
         try:
+            relay.check_admission()
             exercise(Path(tmp), site, relay)
         finally:
             relay.stop()

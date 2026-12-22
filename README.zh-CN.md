@@ -128,6 +128,7 @@ npm --prefix desktop start
 
 - [桌面与 iOS 开发](desktop/README.md) · [移动端功能](docs/mobile-features.md)
 - [命令行与内置 Skill](docs/cli.md) · [HTTP API](docs/api.md)
+- [自建 Cala Pair 和 Cala Relay](docs/self-hosting.md)
 - [飞书和 Lark](docs/connectors/feishu-setup.md) · [Slack 连接器](connectors/slack/)
 
 [MIT 许可证](LICENSE)

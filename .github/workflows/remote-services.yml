@@ -1,0 +1,59 @@
+name: Pair and Relay images
+on:
+  workflow_dispatch:
+  push:
+    paths: &sources
+      - 'crates/cala-pair/**'
+      - 'crates/cala-relay/**'
+      - 'Cargo.toml'
+      - 'Cargo.lock'
+      - 'infra/services.Dockerfile'
+      - '.github/workflows/remote-services.yml'
+  pull_request:
+    paths: *sources
+
+permissions:
+  contents: read
+
+jobs:
+  image:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        service: [cala-pair, cala-relay]
+    env:
+      SERVICE: ${{ matrix.service }}
+      TARGET: x86_64-unknown-linux-musl
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: x86_64-unknown-linux-musl
+      - name: Build standalone service
+        env:
+          CARGO_TARGET_X86_64_UNKNOWN_LINUX_MUSL_LINKER: rust-lld
+        run: cargo build --locked --release --target "$TARGET" -p "$SERVICE"
+      - name: Package and check the image
+        run: |
+          image="$SERVICE:$GITHUB_SHA"
+          docker build -f infra/services.Dockerfile --target "$SERVICE" -t "$image" \
+            --label "org.opencontainers.image.revision=$GITHUB_SHA" "target/$TARGET/release"
+          if [ "$SERVICE" = cala-pair ]; then
+            id=$(docker run -d --rm -p 127.0.0.1:8799:8799 "$image")
+            trap 'docker stop "$id"' EXIT
+            curl -fsS --retry 5 --retry-connrefused http://127.0.0.1:8799/v1/pair/health | grep -q 'Cala Pair'
+          else
+            id=$(docker run -d --rm -p 127.0.0.1:4320:4320 -e CALA_RELAY_HOST_KEYS="$(openssl rand -hex 32)" "$image")
+            trap 'docker stop "$id"' EXIT
+            curl -sS --retry 5 --retry-connrefused -o /dev/null -w '%{http_code}' \
+              -H 'Connection: Upgrade' -H 'Upgrade: websocket' -H 'Sec-WebSocket-Version: 13' \
+              -H 'Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==' http://127.0.0.1:4320/control | grep -q '^401$'
+          fi
+          docker save "$image" | gzip -n > "$SERVICE.tar.gz"
+          sha256sum "$SERVICE.tar.gz" > SHA256SUMS
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.service }}-${{ github.sha }}-linux-amd64
+          path: |
+            ${{ matrix.service }}.tar.gz
+            SHA256SUMS

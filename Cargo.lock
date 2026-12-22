@@ -227,6 +227,27 @@ dependencies = [
 ]
 
 [[package]]
+name = "cala-pair"
+version = "0.1.0"
+dependencies = [
+ "axum",
+ "rand",
+ "serde_json",
+ "tokio",
+]
+
+[[package]]
+name = "cala-relay"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "axum",
+ "sha2",
+ "tokio",
+ "uuid",
+]
+
+[[package]]
 name = "cc"
 version = "1.12.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
