@@ -163,15 +163,15 @@ def exercise(tmp, stack):
         second = pool.submit(book.request, url)
         for result in (first.result(), second.result()):
             assert not result.get('unavailable'), result.get('unavailable')
-    project = mini.request('/v1/projects', {'name':'Work', 'workdir':str(tmp)})
+    project = mini.request('/v1/projects', {'name':'Cala Test', 'workdir':str(tmp)})
     changed = book.request(url)
-    assert any(p['name'] == 'Work' and p['hostId'] == peer['host_id'] for p in changed['projects'])
+    assert any(p['name'] == 'Cala Test' and p['hostId'] == peer['host_id'] for p in changed['projects'])
     assert any(not p['hostId'] for p in changed['projects'])
     url = conditional(changed)
     book.request('/v1/topics', {'project_id':'inspiration', 'title':'Local only', 'worktree':False})
     local = book.request(url)
     assert any(t['title'] == 'Local only' for t in local['topics'])
-    assert any(p['name'] == 'Work' and p['hostId'] == peer['host_id'] for p in local['projects'])
+    assert any(p['name'] == 'Cala Test' and p['hostId'] == peer['host_id'] for p in local['projects'])
     # A second client already advanced the offline copy. This stale cursor
     # still needs a complete snapshot, even if the peer now answers unchanged.
     assert [t['id'] for t in book.request(url)['topics']] == [t['id'] for t in local['topics']]

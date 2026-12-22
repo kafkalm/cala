@@ -16,7 +16,7 @@ async function api(path,method='GET',body){
 (async()=>{
  const host=spawn(root+'/target/debug/cala-core',[],{env,cwd:folder,stdio:['ignore','ignore','inherit']});
  for(let retry=0;;retry++){try{await api('/health');break;}catch(e){if(retry===30)throw e;await sleep(100)}}
- const project=await api('/v1/projects','POST',{name:'Cala iOS acceptance',space_id:'personal'});
+ const project=await api('/v1/projects','POST',{name:'Cala Test',space_id:'personal'});
  const first=await api('/v1/topics/start','POST',{project_id:project.id,title:'Review native iPhone app',prompt:'approve'});
  await api('/v1/topics/start','POST',{project_id:project.id,title:'Clarify implementation',prompt:'question'});
  await api('/v1/pairing/endpoints','PUT',{local_url:pairingOrigin,remote_url:null});

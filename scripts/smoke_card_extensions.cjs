@@ -107,7 +107,7 @@ function writeExtension(id, manifest, script) {
     }
     assert.ok(base, 'Core failed to start');
     await api('/health');
-    const project = await api('/v1/projects', { name: '北岸工作室', space_id: 'personal', workdir: repo });
+    const project = await api('/v1/projects', { name: 'Cala Test', space_id: 'personal', workdir: repo });
     const create = (title) => api('/v1/topics', { project_id: project.id, title });
     const card = await create('修复 PDF 导出中文字体丢失');
     const other = await create('优化移动端搜索');
@@ -631,8 +631,8 @@ function writeExtension(id, manifest, script) {
     await phone.locator('.settings-advanced > summary').tap();
     assert.equal(await phone.getByRole('button', { name: '卡片扩展', exact: true }).count(), 0);
     await phone.locator('.settings-advanced').getByRole('button', { name: '项目', exact: true }).tap();
-    await phone.locator('.settings-project-search input').fill('北岸工作室');
-    const summary = phone.locator('.settings-project-list .project-summary').filter({ hasText: '北岸工作室' });
+    await phone.locator('.settings-project-search input').fill('Cala Test');
+    const summary = phone.locator('.settings-project-list .project-summary').filter({ hasText: 'Cala Test' });
     await summary.waitFor();
     assert.equal(await phone.locator('.settings-project-list button,.project-settings-tabs,.extension-grip,.extension-add').count(), 0);
     assert.ok((await api(route)).find(row => row.id === 'usage').enabled);

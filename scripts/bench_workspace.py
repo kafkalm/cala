@@ -303,7 +303,7 @@ def bench_year(binary):
             if db.execute("PRAGMA user_version").fetchone()[0] < 15:
                 raise ValueError('--suite year requires a Core build with daily usage history')
             db.executemany("INSERT INTO projects(id,name,workdir) VALUES(?,?,?)",
-                           ((str(i), str(i), tmp) for i in range(projects)))
+                           ((str(i), f'Cala Test {i}', tmp) for i in range(projects)))
             db.executemany("INSERT INTO space_projects VALUES(?,'personal')", ((str(i),) for i in range(projects)))
             db.executemany("""
                 INSERT INTO token_usage_history

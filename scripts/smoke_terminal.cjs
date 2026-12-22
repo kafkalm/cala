@@ -36,7 +36,7 @@ async function host(name,env={}) {
 }
 
 async function task({api}) {
-  const project = await api('/v1/projects',{name:'Terminal'});
+  const project = await api('/v1/projects',{name:'Cala Test'});
   const topic = await api('/v1/topics',{project_id:project.id,title:'Worktree'});
   const item = await api('/v1/tasks',{topic_id:topic.id,title:'Verify terminal',prompt:'hello'});
   await api('/v1/tasks/'+item.id+'/run',{});

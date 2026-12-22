@@ -59,7 +59,7 @@ class Relay:
         assert status('/dial/'+'0'*64) == 503
 
     def check_session(self, client, host, executor, tmp):
-        project = executor.request('/v1/projects', {'name':'Relay run','workdir':str(tmp)}, str(uuid.uuid4()))
+        project = executor.request('/v1/projects', {'name':'Cala Test','workdir':str(tmp)}, str(uuid.uuid4()))
         started = client.request(host+'/topics/start', {'project_id':project['id'],'title':'Relay approval','prompt':'approve'}, str(uuid.uuid4()))
         task = host+'/tasks/'+started['task']['id']
         def wait(fetch):

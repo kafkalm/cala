@@ -127,7 +127,7 @@ with tempfile.TemporaryDirectory(prefix='cala-test-') as tmp:
         git('add','src/seed')
         git('-c','user.name=Cala','-c','user.email=test@example.invalid','commit','-qm','seed')
         (sub/'seed').write_text('dirty')
-        project=request('/v1/projects',{'name':'Repository','workdir':str(sub),'default_model':'fixture-lead'})
+        project=request('/v1/projects',{'name':'Cala Test','workdir':str(sub),'default_model':'fixture-lead'})
         codex_models=request('/v1/agents/codex/models')
         assert [item['id'] for item in codex_models['models']]==['fixture-lead','fixture-worker']
         assert request('/v1/agents/claude/models')['models'][0]['id']=='fixture-claude'
@@ -356,7 +356,7 @@ with tempfile.TemporaryDirectory(prefix='cala-test-') as tmp:
         plain=Path(tmp)/'plain-project'
         plain.mkdir()
         (plain/'original.txt').write_text('original')
-        initialized=request('/v1/projects',{'name':'Plain','workdir':str(plain),'default_worktree':False})
+        initialized=request('/v1/projects',{'name':'Cala Test 2','workdir':str(plain),'default_worktree':False})
         assert initialized['default_worktree'] is True
         assert git('-C',str(plain),'show','HEAD:original.txt')=='original'
         baseline=git('-C',str(plain),'rev-parse','HEAD')
@@ -370,7 +370,7 @@ with tempfile.TemporaryDirectory(prefix='cala-test-') as tmp:
                 assert finished['worktree']
         assert git('-C',str(plain),'rev-parse','HEAD')==baseline
         assert (plain/'original.txt').read_text()=='pending change'
-        managed=request('/v1/projects',{'name':'Managed','default_worktree':True})
+        managed=request('/v1/projects',{'name':'Cala Test 3','default_worktree':True})
         assert git('-C',managed['workdir'],'rev-list','--count','HEAD')=='1'
         assert request('/v1/projects/inspiration',{'default_worktree':False},method='PATCH')['default_worktree'] is True
         print('PASS: model selection, commander delegation and review, isolated Git worktrees, resume')
@@ -568,7 +568,7 @@ with tempfile.TemporaryDirectory(prefix='cala-test-') as tmp:
             assert key not in json.dumps(report)
             return next(row['usage'] for row in report['providers'] if row['id']==rid)
         assert router_usage()['total_tokens']==0 and router_usage()['cost_usd']==0
-        project = request('/v1/projects', {'name':'Router','default_provider_id':rid})
+        project = request('/v1/projects', {'name':'Cala Test 4','default_provider_id':rid})
         topic = request('/v1/topics/start', {'project_id':project['id'],'title':'context sample'})
         tid = topic['task']['id']
         current = wait(tid)['session']

@@ -85,7 +85,7 @@ echo "NVM prefix verified"
         req('/v1/agents/pi/defaults',{'provider_id':'chatgpt-pool'},'PUT',400)
         req('/v1/agents/codex/defaults',{'provider_id':'chatgpt-pool'},'PUT')
         assert req('/v1/agents/codex/defaults')['selection']['provider_id']=='chatgpt-pool'
-        project=req('/v1/projects',{'name':'settings-test','workdir':str(root)})
+        project=req('/v1/projects',{'name':'Cala Test','workdir':str(root)})
         topic=req('/v1/topics',{'project_id':project['id'],'title':'defaults'})
         task=req('/v1/tasks',{'topic_id':topic['id'],'title':'snapshot','prompt':'test','agent':'codex'})
         assert task['session']['provider_id']=='chatgpt-pool',task

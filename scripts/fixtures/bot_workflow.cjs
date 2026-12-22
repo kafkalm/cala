@@ -15,9 +15,9 @@ module.exports = async ({ win, api, shot, panel, pause }) => {
     }
     throw Error(String(check).slice(0, 160));
   };
-  const tide = await api('projects', { name: 'Tide', space_id: 'personal' });
-  const orbit = await api('projects', { name: 'Orbit', space_id: 'personal' });
-  await api('projects', { name: 'Cala', space_id: 'personal' });
+  const tide = await api('projects', { name: 'Cala Test', space_id: 'personal' });
+  const orbit = await api('projects', { name: 'Cala Test 2', space_id: 'personal' });
+  await api('projects', { name: 'Cala Test 3', space_id: 'personal' });
   await api('bot/schedules', {
     name: '汇总待合入的改动',
     prompt: '按项目整理今天还需要处理的改动。',
@@ -31,7 +31,7 @@ module.exports = async ({ win, api, shot, panel, pause }) => {
   const pending = async () => (await api('bot/attention?space=personal')).items;
   assert.equal((await pending()).length, 1);
   const original = (await pending())[0];
-  await win.locator('#project-nav').getByText('Orbit').first().waitFor();
+  await win.locator('#project-nav').getByText('Cala Test 2').first().waitFor();
   await panel(win);
   await send('记住，周报按项目分组。');
   await chat.getByText(/记住了，周报/).waitFor();
@@ -52,10 +52,10 @@ module.exports = async ({ win, api, shot, panel, pause }) => {
   await win.locator('[data-pane=pulse]').click();
   await send('整理周报，再找一下登录说明。');
   await chat.getByText('找到了，最新版用邮箱验证码登录。').waitFor();
-  await send('顺便看下 Orbit 的订单回归。');
+  await send('顺便看下 Cala Test 2 的订单回归。');
   const approval = chat.locator('.bot-approval');
   await approval.waitFor();
-  await input.fill('打开 Cala 的 Radar。');
+  await input.fill('打开 Cala Test 3 的 Radar。');
   await win.mouse.move(130, 700);
   await shot(win, 'activity');
   assert.equal(await bot.locator('.bot-pulse .bot-job[data-state=waiting]').count(), 1);
@@ -76,7 +76,7 @@ module.exports = async ({ win, api, shot, panel, pause }) => {
   const request = win.locator('.session-page .session-request');
   await request.waitFor();
   assert.equal(await request.getAttribute('data-request-id'), original.request);
-  assert.equal(await input.inputValue(), '打开 Cala 的 Radar。');
+  assert.equal(await input.inputValue(), '打开 Cala Test 3 的 Radar。');
   await pause(240);
   await shot(win, 'approval');
   await request.locator('button[value=decline]').click();
@@ -122,7 +122,7 @@ module.exports = async ({ win, api, shot, panel, pause }) => {
   console.log('PASS: five children in a single message, three-row limit, targeted stop from filtered search');
   await send('稍后打开订单回归会话');
   await chat.locator('.bot-chip').filter({ hasText: '正在定位' }).waitFor();
-  await send('打开 Tide Radar');
+  await send('打开 Cala Test Radar');
   await win.locator('.workspace-radar .radar-workspace').waitFor();
   await chat.getByText('已保留当前页面。', { exact: true }).waitFor();
   assert.ok(await win.locator('.workspace-radar .radar-workspace').isVisible());

@@ -65,7 +65,7 @@ with tempfile.TemporaryDirectory(prefix='cala-subscription-routing-') as tmp:
     core.start()
     try:
         data=root/'host'; db=data/'cala.sqlite'
-        project=core.request('/v1/projects',{'name':'route-test','workdir':str(root/'work')})
+        project=core.request('/v1/projects',{'name':'Cala Test','workdir':str(root/'work')})
         topic=core.request('/v1/topics',{'project_id':project['id'],'title':'Native pairing'})
         all_ids={}
         for source,agent,model,folder,auth in [('chatgpt','codex','fixture-lead','codex-accounts','auth.json'),('claude','claude','fixture-claude','claude-accounts','fixture-auth')]:

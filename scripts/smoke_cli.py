@@ -79,7 +79,7 @@ with tempfile.TemporaryDirectory(prefix='cala-cli-') as tmp:
 
     core=start()
     try:
-        project=cli('project','create','Tide','--space','personal')['id']
+        project=cli('project','create','Cala Test','--space','personal')['id']
         assert any(p['id']==project for p in cli('project','list','--space','personal'))
         draft=cli('topic','create',project,'Login','--prompt','-',stdin='line 1\nline 2')
         assert draft['prompt']=='line 1\nline 2' and not draft.get('entry_task_id')

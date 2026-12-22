@@ -127,7 +127,7 @@ async function checkControlFlow(page, reduced=false){
 }
 async function checkDestinations(page,target){
  const space=await api(target,'/v1/spaces',{name:'Other space'});
- await api(target,'/v1/projects',{name:'Outside this space',space_id:space.id});
+ await api(target,'/v1/projects',{name:'Cala Test 2',space_id:space.id});
  await page.locator('.project-entry:has([aria-current=page]) .project-new-topic:visible').click();
  const dialog=page.locator('.topic-create-dialog');
  const pickers=dialog.locator('.topic-destination .agent-picker-trigger');
@@ -136,10 +136,10 @@ async function checkDestinations(page,target){
    await pickers.first().click();
    await page.getByRole('menuitemradio',{name,exact:true}).click();
  }
- assert.ok((await pickers.last().innerText()).includes('Cala Remote'));
+ assert.ok((await pickers.last().innerText()).includes('Cala Test'));
  await pickers.last().click();
- await page.getByRole('menuitemradio',{name:'Cala Remote',exact:true}).waitFor();
- assert.equal(await page.getByRole('menuitemradio',{name:'Outside this space'}).count(),0);
+ await page.getByRole('menuitemradio',{name:'Cala Test',exact:true}).waitFor();
+ assert.equal(await page.getByRole('menuitemradio',{name:'Cala Test 2'}).count(),0);
  await page.keyboard.press('Escape');
  assert.equal(await dialog.locator('textarea').inputValue(),'Keep this prompt');
  await dialog.getByRole('button',{name:'关闭',exact:true}).click();
@@ -148,7 +148,7 @@ async function checkDestinations(page,target){
  const target=await start('Studio Mac',43941),controller=await start('Controller',43942);
  await api(target,'/v1/pairing/endpoints',{local_url:target},'PUT');await api(controller,'/v1/pairing/endpoints',{local_url:controller},'PUT');
  const workdir=path.join(dir,'cala-project');fs.mkdirSync(workdir);
- await api(target,'/v1/projects',{name:'Cala Remote',workdir,space_id:'personal'});
+ await api(target,'/v1/projects',{name:'Cala Test',workdir,space_id:'personal'});
  browser=await chromium.launch({executablePath:'/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',headless:true});
  const page=await desktop(controller,'controller-ui'),errors=[];page.on('pageerror',e=>errors.push(e.message));await page.getByRole('button',{name:'用户设置',exact:true}).click();await page.getByRole('button',{name:'设备',exact:true}).click();
  const map=page.locator('.ocean-scene'),localNode=map.locator(':scope > .island-node');
@@ -284,7 +284,7 @@ async function checkDestinations(page,target){
  await phone.getByText('Controller 已连接').waitFor();
  await phone.screenshot({path:path.join(out,'paired.png')});
  await phone.close();
- await page.getByRole('dialog').waitFor({state:'hidden',timeout:45000});await page.locator('.device-node[aria-pressed=true]').filter({hasText:'Studio Mac'}).waitFor();const remoteInfo=await api(controller,'/v1/peers');const pairedId=remoteInfo.peers.find(p=>p.name==='Studio Mac').host_id;const hardware=await api(controller,'/v1/hosts/'+pairedId+'/device/info');assert.equal(hardware.kind,hostInfo.kind);await page.locator('.device-projects').getByRole('button',{name:/Cala Remote/}).waitFor();const projectRow=await page.locator('.device-projects .settings-project-item').first().boundingBox();assert.ok(projectRow.height>=56&&projectRow.height<=64);await page.screenshot({path:path.join(out,'implemented-web-projects.png')});
+ await page.getByRole('dialog').waitFor({state:'hidden',timeout:45000});await page.locator('.device-node[aria-pressed=true]').filter({hasText:'Studio Mac'}).waitFor();const remoteInfo=await api(controller,'/v1/peers');const pairedId=remoteInfo.peers.find(p=>p.name==='Studio Mac').host_id;const hardware=await api(controller,'/v1/hosts/'+pairedId+'/device/info');assert.equal(hardware.kind,hostInfo.kind);await page.locator('.device-projects').getByRole('button',{name:/Cala Test/}).waitFor();const projectRow=await page.locator('.device-projects .settings-project-item').first().boundingBox();assert.ok(projectRow.height>=56&&projectRow.height<=64);await page.screenshot({path:path.join(out,'implemented-web-projects.png')});
  await page.getByRole('button',{name:'邀请新设备'}).click();
  await page.getByRole('button',{name:'复制配对码'}).waitFor();
  await page.screenshot({path:path.join(out,'peer.png')});
@@ -385,8 +385,8 @@ async function checkDestinations(page,target){
  await offlineNode.waitFor({state:'detached'});
  assert.ok(!(await api(controller,'/v1/peers')).peers.some(peer=>peer.name.includes('家里的电脑')));
  await page.locator('.device-map-branch button').filter({hasText:'Studio Mac'}).click();
- await page.locator('.device-projects').getByRole('button',{name:/Cala Remote/}).click();await page.getByRole('dialog').waitFor({state:'hidden'});await page.setViewportSize({width:1180,height:860});
- const snapshot=await api(controller,'/v1/workspace/spaces/personal/snapshot');assert.ok(snapshot.projects.some(p=>p.name==='Cala Remote'));
+ await page.locator('.device-projects').getByRole('button',{name:/Cala Test/}).click();await page.getByRole('dialog').waitFor({state:'hidden'});await page.setViewportSize({width:1180,height:860});
+ const snapshot=await api(controller,'/v1/workspace/spaces/personal/snapshot');assert.ok(snapshot.projects.some(p=>p.name==='Cala Test'));
  await checkDestinations(page,target);
  // New unauthenticated browser pairs with the code displayed by the host.
  const browserCode=await api(target,'/v1/pairing/code',{});

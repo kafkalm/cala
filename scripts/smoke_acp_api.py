@@ -46,7 +46,7 @@ def exercise(agent, home, server):
     api = core.request
     core.start()
     try:
-        project = api('/v1/projects', dict(name='API'))
+        project = api('/v1/projects', dict(name='Cala Test'))
         topic = api('/v1/topics', dict(project_id=project['id'], title='API', worktree=False))
         for protocol, name, endpoint in [('openai-completions', 'chat', 'chat/completions'),
                                          ('openai-responses', 'responses', 'responses'),

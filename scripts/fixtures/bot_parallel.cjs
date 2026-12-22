@@ -32,8 +32,8 @@ module.exports = async ({ win, app, api, shot, panel, base, pause, errors, chrom
     }
     throw Error('Timed out: ' + String(check).slice(0, 240));
   }
-  const project = await api('projects', { name: 'Tide', space_id: 'personal' });
-  await api('projects', { name: 'Orbit', space_id: 'personal' });
+  const project = await api('projects', { name: 'Cala Test', space_id: 'personal' });
+  await api('projects', { name: 'Cala Test 2', space_id: 'personal' });
   const { task } = await api('topics/start', {
     project_id: project.id,
     title: '登录页',
@@ -351,7 +351,7 @@ module.exports = async ({ win, app, api, shot, panel, base, pause, errors, chrom
   await all.click();
   const jobs = win.locator('.bot-tools .bot-job');
   assert.equal(await jobs.count(), 20);
-  assert.equal(await jobs.locator('.bot-activity-project').filter({ hasText: project.name }).count(), 20);
+  assert.equal(await jobs.locator('.bot-activity-project').and(win.getByText(project.name, { exact: true })).count(), 20);
   assert.equal(await jobs.locator('.bot-task-device svg').count(), 20);
   await shot(win, 'many');
   await win.locator('.bot-tools .bot-search input').fill('撤销');
@@ -398,15 +398,15 @@ module.exports = async ({ win, app, api, shot, panel, base, pause, errors, chrom
   );
 
   await goBack();
-  await send('创建 Beacon 项目并准备初始化');
-  await job('Beacon 初始化').waitFor();
+  await send('创建 Cala Test 3 项目并准备初始化');
+  await job('Cala Test 3 初始化').waitFor();
   await send('打开它的 Radar');
-  await message('已打开 Beacon 的 Radar').waitFor();
+  await message('已打开 Cala Test 3 的 Radar').waitFor();
   await win.locator('.workspace-radar .radar-workspace').waitFor();
   const waiting = (await api('bot/jobs')).items;
   assert.equal(waiting.length, 1);
   assert.equal(waiting[0].progress.step, '初始化工作区');
-  assert.equal((await api('snapshot')).projects.filter((p) => p.name === 'Beacon').length, 1);
+  assert.equal((await api('snapshot')).projects.filter((p) => p.name === 'Cala Test 3').length, 1);
   await shot(win, 'dependency');
   await api('bot/jobs/' + waiting[0].id + '/stop', {});
   await until(async () => (await api('bot/jobs')).items.length === 0);

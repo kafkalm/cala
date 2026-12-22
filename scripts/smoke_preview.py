@@ -53,7 +53,7 @@ with tempfile.TemporaryDirectory() as temp, http.server.ThreadingHTTPServer(('12
                 data=response.read()
                 assert response.status==status,(path,response.status,data)
                 return json.loads(data) if response.headers.get_content_type()=='application/json' else data
-        prj=request('/v1/projects',{'name':'Preview','workdir':str(project)})
+        prj=request('/v1/projects',{'name':'Cala Test','workdir':str(project)})
         topic=request('/v1/topics',{'title':'Preview','project_id':prj['id']})
         def task():
             t=request('/v1/tasks',dict(topic_id=topic['id'],title='Preview',

@@ -287,8 +287,8 @@ for line in sys.stdin:
                 text=prompt.splitlines()[0]
                 cli('bot','progress',text,'核对依赖','--completed','3','--total','13')
                 continue
-            if '创建 Beacon 项目并准备初始化' in prompt:
-                cli('bot','progress','Beacon 初始化','创建项目')
+            if '创建 Cala Test 3 项目并准备初始化' in prompt:
+                cli('bot','progress','Cala Test 3 初始化','创建项目')
                 for _ in range(80):
                     if any(j['title']=='定位 Radar' for j in cli('bot','jobs')['items']):
                         break
@@ -296,8 +296,8 @@ for line in sys.stdin:
                 else:
                     raise AssertionError('Expected a concurrent request')
                 time.sleep(.2)
-                cli('project','create','Beacon','--space','personal')
-                cli('bot','progress','Beacon 初始化','初始化工作区')
+                cli('project','create','Cala Test 3','--space','personal')
+                cli('bot','progress','Cala Test 3 初始化','初始化工作区')
                 continue
             def frontend_call(tool, arguments):
                 call_id=str(uuid.uuid4())

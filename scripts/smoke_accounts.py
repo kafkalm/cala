@@ -88,7 +88,7 @@ def check(root):
         assert {p['id'] for p in providers}=={'native-codex','chatgpt-pool',*('account-'+id for id in accounts)}
         assert all(p['actions']==['login'] for p in providers if p['id'].startswith('account-'))
         assert next(p for p in providers if p['id']=='chatgpt-pool')['source']=='chatgpt'
-        project = api('/v1/projects', {'name':'Accounts','default_model':'fixture-lead'})['id']
+        project = api('/v1/projects', {'name':'Cala Test','default_model':'fixture-lead'})['id']
         topic = api('/v1/topics', {'title':'Limits','project_id':project})['id']
         policy = '/v1/projects/'+project+'/account'
 
