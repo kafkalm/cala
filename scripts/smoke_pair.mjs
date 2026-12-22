@@ -2,6 +2,7 @@
 import assert from 'node:assert/strict';
 import {spawn} from 'node:child_process';
 import {mkdtempSync,mkdirSync} from 'node:fs';
+import {createServer} from 'node:net';
 import {tmpdir} from 'node:os';
 import {join,resolve} from 'node:path';
 const pair=process.env.CALA_PAIR_URL||'http://127.0.0.1:8799';
@@ -14,19 +15,29 @@ async function request(base,path,body,method=body?'POST':'GET',credential){
  if(path==='/v1/pair/resolve' && r.ok)assert.deepEqual(Object.keys(data).sort(),['expires_at','name','qr_payload']);
  return {status:r.status,data};
 }
-async function core(name,port){
+async function core(name){
+ // Core also uses this port for its LAN listener, so it needs a nonzero value.
+ const probe=createServer();
+ await new Promise((ready,fail)=>probe.once('error',fail).listen(0,'127.0.0.1',ready));
+ const {port}=probe.address();
+ await new Promise(done=>probe.close(done));
  const base='http://127.0.0.1:'+port;
  const env={...process.env,CALA_LISTEN:'127.0.0.1:'+port,CALA_DATA_DIR:join(dir,name),CALA_TOKEN:token,CALA_PAIR_URL:pair,CALA_DEVICE_NAME:name};
  // This fixture checks LAN-only invitations, even on a host configured for Relay.
  for(const key of ['CALA_REMOTE_URL','CALA_RELAY_URL','CALA_RELAY_HOST_KEY']) delete env[key];
  const child=spawn(join(root,'target/debug/cala-core'),[],{cwd:root,env,stdio:['ignore','ignore','inherit']});cores.push(child);
- for(let i=0;i<100;i++){try{if((await fetch(base+'/app')).ok)return base}catch{}await new Promise(r=>setTimeout(r,100))}throw Error('Core did not start');
+ for(let i=0;i<100;i++){
+  if(child.exitCode!==null)throw Error(name+' exited with '+child.exitCode);
+  try{if((await fetch(base+'/app')).ok)return base}catch{}
+  await new Promise(r=>setTimeout(r,100));
+ }
+ throw Error(name+' did not start');
 }
 const api=(base,path,body,method)=>request(base,path,body,method,token);
 try{
  const health=await request(pair,'/v1/pair/health');
  assert.equal(health.status,200);assert.deepEqual(health.data,{service:'Cala Pair'});
- const a=await core('Target',43931),b=await core('Controller',43932);
+ const a=await core('Target'),b=await core('Controller');
  // A fresh local-only Core enables its LAN endpoint after explicit Allow.
  const lan=await api(a,'/v1/pairing/code',{});assert.equal(lan.status,200,JSON.stringify(lan));
  const endpoints=await api(a,'/v1/pairing/endpoints');assert.ok(!endpoints.data.local_url.includes('198.18.'));
