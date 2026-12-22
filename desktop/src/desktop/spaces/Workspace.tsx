@@ -2,7 +2,7 @@ import { FeishuMenuDialog } from '../../shared/settings/ConnectDialog';
 import { workspaceApi } from '../../api/workspace';
 import { WorkspaceEditor } from './WorkspaceEditor';
 import { dictation } from '../bot/ShortcutSetting';
-import { useState, useLayoutEffect, useEffect } from 'react';
+import { useState, useLayoutEffect, useEffect, useEffectEvent } from 'react';
 import { Tooltip } from '@base-ui/react/tooltip';
 import { Settings2 } from 'lucide-react';
 import { useWorkspaceRoute } from '../../shared/spaces/useWorkspaceRoute';
@@ -125,6 +125,19 @@ function DesktopSpace(
     if (mode) tools.hide();
     setBot(mode);
   }
+  const closeCurrent = useEffectEvent(() => {
+    if (creatingSpace || editor || document.querySelector('.base-dialog,.base-popup[data-open],dialog[open],[aria-modal=true]')) return;
+    if (goTo) return setGoTo(false);
+    if (tools.open || toolsTask) {
+      const scope = tools.open ? '.global-tools' : '.session-tools';
+      const tab = document.querySelector<HTMLButtonElement>(scope + ' .tool-tab[data-active=true] .tool-tab-close');
+      if (tab) tab.click();
+      else workspace.current?.querySelector<HTMLButtonElement>('.session-toolbar .session-back[aria-pressed=true]')?.click();
+      return;
+    }
+    if (botMode) return changeBot(undefined);
+    if (session?.visible) session.close();
+  });
   useEffect(() => {
     function speak() {
       if (creatingSpace || editor || document.querySelector('[aria-modal=true],[role=dialog]')) return;
@@ -134,6 +147,13 @@ function DesktopSpace(
     }
     const unregister = window.calaBotShortcut?.(speak);
     const shortcut = (e: KeyboardEvent) => {
+      // On macOS Ctrl+W also works outside terminals, which consume it to erase a word.
+      if ('calaBrowser' in window && e.ctrlKey && !e.metaKey && !e.shiftKey && !e.altKey &&
+          e.key.toLowerCase() === 'w' && !e.defaultPrevented && !e.isComposing) {
+        e.preventDefault();
+        if (!e.repeat) closeCurrent();
+        return;
+      }
       if (
         creatingSpace ||
         editor ||
@@ -161,8 +181,10 @@ function DesktopSpace(
         ?.focus({ preventScroll: true });
       setGoTo(true);
     };
+    window.addEventListener('cala-close-current', closeCurrent);
     window.addEventListener('keydown', shortcut);
     return () => {
+      window.removeEventListener('cala-close-current', closeCurrent);
       window.removeEventListener('keydown', shortcut);
       unregister?.();
     };

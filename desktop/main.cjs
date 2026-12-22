@@ -19,9 +19,18 @@ function openWorkspace() {
     backgroundColor: '#101720',
     webPreferences: {preload:path.join(__dirname,"feishu-preload.cjs"), sandbox: true, contextIsolation: true, nodeIntegration: false, webviewTag: true}
   });
+  // A focused webview receives input instead of its host. Keep Close local to Cala.
+  function closeShortcut(event, input) {
+    if (input.type !== 'keyDown' || input.key.toLowerCase() !== 'w' || input.alt || input.shift ||
+        !(process.platform === 'darwin' ? input.meta && !input.control : input.control && !input.meta)) return;
+    event.preventDefault();
+    if (!input.isAutoRepeat && !input.isComposing) window.webContents.send('cala:close-current');
+  }
+  window.webContents.on('before-input-event', closeShortcut);
   window.webContents.setWindowOpenHandler(({url}) => {if(/^https?:/.test(url))void require('electron').shell.openExternal(url);return {action:'deny'};});
   window.webContents.on('will-navigate', event => event.preventDefault());
   window.webContents.on('did-attach-webview', (_event, guest) => {
+    guest.on('before-input-event', closeShortcut);
     guest.setWindowOpenHandler(({url}) => {
       if (/^https?:/.test(url)) void guest.loadURL(url).catch(() => {});
       return {action:'deny'};
