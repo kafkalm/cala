@@ -1,12 +1,19 @@
 //! One encrypted HTTP byte stream, carried either directly over WebSocket or
 //! through the broker. API handlers see the ordinary authenticated Core request.
-mod connect;
 use crate::peers::stream::copy_frames;
-use anyhow::{ensure, Context, Result};
+use anyhow::{ensure, Result};
 use futures_util::{SinkExt, StreamExt};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
-use std::{net::SocketAddr, path::Path, sync::Arc, time::Duration};
+use std::{
+    net::SocketAddr,
+    path::Path,
+    sync::{
+        atomic::{AtomicBool, Ordering},
+        Arc,
+    },
+    time::Duration,
+};
 use tokio::{
     io::{AsyncReadExt, AsyncWriteExt},
     net::{TcpListener, TcpStream},
@@ -33,14 +40,9 @@ pub(crate) struct Offer {
     pub origin: Url,
     pub route: String,
     pub certificate: String,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub connect_origin: Option<Url>,
 }
 impl Offer {
     pub fn validate(&self) -> Result<()> {
-        if let Some(url) = &self.connect_origin {
-            super::peers::origin(url.as_str(), true)?;
-        }
         super::peers::origin(
             self.origin.as_str(),
             !super::peers::is_loopback(&self.origin),
@@ -55,23 +57,18 @@ impl Offer {
 
 pub(crate) struct Host {
     pub offer: Offer,
-    pub managed: Option<Url>,
-    key: String,
-    tls: TlsAcceptor,
-    pub addr: std::sync::OnceLock<SocketAddr>,
+    pub key: String,
+    identity: Arc<Identity>,
+    connected: AtomicBool,
 }
-impl Host {
-    pub fn load(dir: &Path) -> Result<Option<Arc<Self>>> {
-        let Some(settings) = connect::Settings::load(dir)? else {
-            return Ok(None);
-        };
-        let key = settings.key;
-        let managed = settings
-            .connect
-            .as_ref()
-            .map(|url| connect::endpoint(url, &key))
-            .transpose()?;
-        ensure!(key.len() >= 32, "Invalid Relay registration key");
+
+// Already-paired devices still use this identity on LAN after the relay is removed.
+pub(crate) struct Identity {
+    certificate: String,
+    tls: TlsAcceptor,
+}
+impl Identity {
+    pub fn load(dir: &Path) -> Result<Arc<Self>> {
         let path = dir.join("relay-identity.json");
         let (cert, private): (String, String) = match std::fs::read(&path) {
             Ok(data) => serde_json::from_slice(&data)?,
@@ -108,30 +105,20 @@ impl Host {
                     vec![CertificateDer::from(base64::decode(&cert)?)],
                     PrivatePkcs8KeyDer::from(base64::decode(private)?).into(),
                 )?;
-        let offer = Offer {
-            origin: settings.relay,
-            connect_origin: settings.connect,
-            route: format!("{:x}", Sha256::digest(&key)),
+        Ok(Arc::new(Self {
             certificate: cert,
-        };
-        offer.validate()?;
-        Ok(Some(Arc::new(Self {
-            offer,
-            managed,
-            key,
             tls: Arc::new(config).into(),
-            addr: Default::default(),
-        })))
+        }))
     }
 
-    async fn serve(&self, encrypted: tokio::io::DuplexStream) -> Result<()> {
+    async fn serve(&self, addr: SocketAddr, encrypted: tokio::io::DuplexStream) -> Result<()> {
         let mut tls = tokio::time::timeout(HANDSHAKE_TIMEOUT, self.tls.accept(encrypted)).await??;
-        let mut core = TcpStream::connect(*self.addr.get().context("Core not listening")?).await?;
+        let mut core = TcpStream::connect(addr).await?;
         tokio::io::copy_bidirectional(&mut tls, &mut core).await?;
         Ok(())
     }
 
-    pub async fn direct(self: Arc<Self>, mut ws: axum::extract::ws::WebSocket) {
+    pub async fn direct(self: Arc<Self>, addr: SocketAddr, mut ws: axum::extract::ws::WebSocket) {
         use axum::extract::ws::Message as Frame;
         let (encrypted, mut pipe) = tokio::io::duplex(65536);
         let pump = async {
@@ -153,19 +140,51 @@ impl Host {
             Ok::<_, anyhow::Error>(())
         };
         tokio::select! {
-            _ = self.serve(encrypted) => {}
+            _ = self.serve(addr, encrypted) => {}
             _ = pump => {}
         }
     }
+}
 
-    pub async fn run(self: Arc<Self>) {
-        let _connector = self.offer.connect_origin.clone().map(|control| {
-            let port = self.addr.get().expect("bound Core").port();
-            tokio::spawn(connect::run(self.clone(), control, port))
-        });
+impl Host {
+    pub fn new(identity: Arc<Identity>, origin: Url, key: String) -> Result<Arc<Self>> {
+        ensure!(key.len() >= 32, "Invalid Relay registration key");
+        let offer = Offer {
+            origin,
+            route: format!("{:x}", Sha256::digest(&key)),
+            certificate: identity.certificate.clone(),
+        };
+        offer.validate()?;
+        Ok(Arc::new(Self {
+            offer,
+            key,
+            identity,
+            connected: AtomicBool::new(false),
+        }))
+    }
+
+    pub fn connected(&self) -> bool {
+        self.connected.load(Ordering::Relaxed)
+    }
+
+    pub async fn control(&self) -> Result<Socket> {
+        open(&self.offer.origin, "/control", Some(&self.key)).await
+    }
+
+    pub fn start(self: Arc<Self>, addr: SocketAddr, socket: Option<Socket>) -> JoinHandle<()> {
+        self.connected.store(socket.is_some(), Ordering::Relaxed);
+        tokio::spawn(self.run(addr, socket))
+    }
+
+    async fn run(self: Arc<Self>, addr: SocketAddr, mut initial: Option<Socket>) {
         let mut delay = 1;
         loop {
-            if let Ok(mut ws) = open(&self.offer.origin, "/control", Some(&self.key)).await {
+            let connection = match initial.take() {
+                Some(socket) => Ok(socket),
+                None => self.control().await,
+            };
+            if let Ok(mut ws) = connection {
+                self.connected.store(true, Ordering::Relaxed);
                 delay = 1;
                 while let Ok(Some(Ok(msg))) =
                     tokio::time::timeout(Duration::from_secs(65), ws.next()).await
@@ -184,7 +203,7 @@ impl Host {
                                     let (encrypted, pipe) = tokio::io::duplex(65536);
                                     tokio::select! {
                                         _ = copy_frames(ws, pipe) => {}
-                                        _ = host.serve(encrypted) => {}
+                                        _ = host.identity.serve(addr, encrypted) => {}
                                     }
                                 }
                             });
@@ -198,14 +217,15 @@ impl Host {
                     }
                 }
             }
+            self.connected.store(false, Ordering::Relaxed);
             tokio::time::sleep(Duration::from_secs(delay)).await;
             delay = (delay * 2).min(30);
         }
     }
 }
 
-type Socket = WebSocketStream<MaybeTlsStream<TcpStream>>;
-async fn open(origin: &Url, path: &str, key: Option<&str>) -> Result<Socket> {
+pub(crate) type Socket = WebSocketStream<MaybeTlsStream<TcpStream>>;
+pub(crate) async fn open(origin: &Url, path: &str, key: Option<&str>) -> Result<Socket> {
     let mut url = origin.join(path)?;
     let scheme = if url.scheme() == "https" { "wss" } else { "ws" };
     url.set_scheme(scheme)

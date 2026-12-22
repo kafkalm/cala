@@ -37,6 +37,7 @@ pub(crate) use model_providers::UsageCache;
 mod orchestrations;
 mod pair_code;
 mod pairing;
+mod remote_routes;
 pub(crate) use pairing::enable_lan as restore_pairing_access;
 mod mesh;
 pub(crate) mod mesh_memory;

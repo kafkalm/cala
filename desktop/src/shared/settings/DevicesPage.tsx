@@ -10,6 +10,7 @@ import {RemoteConnect,type RemoteProject} from './RemoteConnect';
 import {DeviceInvite} from './DeviceInvite';
 import type {DeviceToolsProps} from './DeviceGit';
 import {DeviceExecution} from './DeviceExecution';
+import {RemoteAccess} from './RemoteAccess';
 import React,{useEffect,useState} from 'react';
 import {KeyRound,Monitor,Plus,RefreshCw} from 'lucide-react';
 
@@ -55,6 +56,7 @@ export function DevicesPage({api,openProject,spaceId,tools:Tools}:{tools:React.C
     {pairing&&<RemoteConnect api={api} close={()=>setPairing(false)} connected={()=>setRevision(v=>v+1)} onPaired={peer=>{setPeers(rows=>[...rows.filter(row=>row.host_id!==peer.host_id),{...peer,state:'connecting'}]);setHostId(peer.host_id);setPairing(false)}}/>}
     {invite&&<DeviceInvite api={api} close={closeAllow} hostId={invite.host_id} name={invite.name}/>}
     <DeviceMap api={api} peers={relations} selected={hostId} select={setHostId} disabled={busy}/>
+    {hostControls&&!hostId&&<RemoteAccess api={api} revision={revision}/>}
     {selected&&<section className="device-selected"><header><div>{island}<h2>{selected.name}</h2></div><div>
       {selected.grants.length>0&&<div className="remote-control-option">{uiText('calaMesh')}<MeshInfo/><Switch.Root aria-label={uiText('calaMesh')} className="topic-switch" checked={selected.grants.every(id=>devices.some(d=>d.id===id&&d.mesh))} disabled={busy} onCheckedChange={mesh=>void perform(async()=>{
         for(const id of selected.grants){

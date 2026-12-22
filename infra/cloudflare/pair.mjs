@@ -1,4 +1,4 @@
-// One registry for both cala.now and the cala.net.cn forwarding endpoint.
+// One registry shared by all Pair endpoints.
 // The invitation is temporary; device credentials stay on the two Cores.
 const json = (body, status = 200) => Response.json(body, {status, headers:{'Cache-Control':'no-store'}});
 export class CalaPair {
@@ -75,7 +75,7 @@ export class CalaPair {
 }
 export async function pair(request,env) {
   const path=new URL(request.url).pathname;
-  if(path==='/v1/pair/health') return json({service:'Cala Pair',country:request.cf?.country??null});
+  if(path==='/v1/pair/health') return json({service:'Cala Pair'});
   if(Number(request.headers.get('Content-Length'))>12288) return json({error:'Request too large'},413);
   const body=await request.text();
   if(body.length>12288) return json({error:'Request too large'},413);

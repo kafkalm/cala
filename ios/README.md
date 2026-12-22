@@ -18,9 +18,9 @@ bash ios/Scripts/build-simulator.sh <simulator-udid>
 
 ## 配对
 
-首次使用，在电脑的「设置 → 设备 → 配对码」生成 8 位码。在 iPhone [引导页](../docs/design/proposals/mobile-pairing/README.md) 点「连接电脑」，输入或长按粘贴，填满后自动连接。App 通过 [Cala Pair](../docs/remote-pairing.md) 解析短码，核对主机身份后向主机兑换凭据并存入钥匙串。后续打开直接进入工作区。
+首次使用，在电脑的「设置 → 设备 → 配对码」生成 8 位码。在 iPhone [引导页](../docs/design/proposals/mobile-pairing/README.md) 点「连接电脑」，输入 8 位码。若电脑无法生成短码，点「复制链接」，在手机的配对码输入框长按粘贴。App 通过 [Cala Pair](../docs/remote-pairing.md) 解析短码，核对主机身份后向主机兑换凭据并存入钥匙串。后续打开直接进入工作区。
 
-手机需能直接访问主机的局域网或 HTTPS 地址。配对输入框也接受粘贴原有的邀请 JSON 和手机链接。v2 邀请可使用其中的直连地址，原生端不处理 Relay 握手。旧手机链接只包含一个地址时无法在两条线路间切换。
+邀请链接由 App 本地解析，无需访问 Pair。输入框也兼容原有的邀请 JSON 和手机链接。主机需有可达的局域网、HTTPS 或自建 Relay 入口。v2 邀请通过 MeshChannel 校验主机证书并建立连接。短码默认入口来自 [pair-urls.txt](../assets/shared/pair-urls.txt)，调试时可用 `CALA_PAIR_URL` 覆盖，设为空字符串关闭短码查询。
 
 网络变化和返回前台时重新选择连接地址；失效凭据返回配对页。网络错误保留凭据，不自动重放可能已执行的写请求。外部链接由系统浏览器打开，原生桥接仅接受包内主页面消息。
 

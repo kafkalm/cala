@@ -266,6 +266,69 @@ final class MobileHostTests: XCTestCase {
         XCTAssertEqual(invite.3, "invite")
     }
 
+    func testInvitationLinkWithoutPairService() async throws {
+        XCTAssertNotNil(Bundle.main.url(forResource: "pair-urls", withExtension: "txt"))
+        guard (try? await fixture("/health")) != nil else { throw XCTSkip("Start the isolated iOS fixture") }
+        let issued = try await fixture("/v1/pairing/code", method: "POST", body: [:])
+        guard let link = issued["link"] as? String else { throw XCTSkip("Run the fixture with CALA_PAIR_URL empty") }
+        XCTAssertNil(issued["code"] as? String)
+        XCTAssertTrue(link.hasPrefix("cala://pair#"))
+        let offline = MobileHost(pairService: URL(string: "http://127.0.0.1:0")!)
+        let input = ["op": "pair", "invitation": link, "deviceName": "Link test"]
+        _ = try await offline.handle(input)
+        let status = try await fixture("/v1/pairing/code")
+        XCTAssertEqual(status["state"] as? String, "paired")
+        XCTAssertNil(status["link"] as? String)
+        do {
+            _ = try await offline.handle(input)
+            XCTFail("The link was already claimed")
+        } catch {
+            XCTAssertEqual(error.localizedDescription, "Invalid or expired pairing invite")
+        }
+        let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.first as? UIWindowScene)
+        let window = UIWindow(windowScene: scene)
+        let controller = WorkspaceController()
+        window.rootViewController = controller
+        window.makeKeyAndVisible()
+        defer { window.isHidden = true }
+        let web = try XCTUnwrap(controller.view as? WKWebView)
+        func tap(_ selector: String) async throws {
+            for _ in 0..<100 {
+                let result = try? await web.evaluateJavaScript("""
+                    (() => {
+                      const el=document.querySelector('\(selector)')
+                      if (!el) return false
+                      el.click()
+                      return true
+                    })()
+                    """)
+                if result as? Bool == true { return }
+                try await Task.sleep(for: .milliseconds(100))
+            }
+            XCTFail("Missing \(selector)")
+        }
+        try await tap(".mobile-tabs [data-tab=projects]")
+        try await tap(".mobile-settings")
+        try await tap(".settings-advanced > summary")
+        try await tap(".settings-advanced button[aria-haspopup=dialog]")
+        try await tap(".remote-code-display .remote-invite-link")
+        let truncated = try await web.evaluateJavaScript("""
+            (() => {
+              const el=document.querySelector('.remote-code-display .remote-invite-link')
+              return el.textContent.startsWith('cala://pair#') && el.scrollWidth > el.clientWidth
+                  && getComputedStyle(el).textOverflow === 'ellipsis'
+            })()
+            """)
+        XCTAssertEqual(truncated as? Bool, true)
+        try await tap(".remote-connect .remote-actions button:last-child")
+        let devices = try await fixture("/v1/devices")
+        let rows = try XCTUnwrap(devices["devices"] as? [[String: Any]])
+        let id = try XCTUnwrap(rows.first { $0["name"] as? String == "Link test" }?["id"] as? String)
+        _ = try await fixture("/v1/devices/\(id)", method: "DELETE")
+        _ = try await offline.handle(["op": "request", "path": "/v1/spaces"])
+        XCTAssertFalse(MobileHost().paired)
+    }
+
     func testShortCodeRegistrationAndReplay() async throws {
         let pair = URL(string: "http://127.0.0.1:8799")!
         guard (try? await URLSession.shared.data(from: pair.appending(path: "v1/pair/health"))) != nil,
@@ -273,6 +336,7 @@ final class MobileHostTests: XCTestCase {
             throw XCTSkip("Start local Cala Pair and the isolated iOS fixture")
         }
         let issued = try await fixture("/v1/pairing/code", method: "POST", body: [:])
+        XCTAssertNil(issued["link"] as? String)
         let code = try XCTUnwrap(issued["code"] as? String)
         XCTAssertEqual(code.count, 8)
         let input = ["op": "pair", "invitation": "\(code.prefix(4)) – \(code.suffix(4))", "deviceName": "Short code test"]

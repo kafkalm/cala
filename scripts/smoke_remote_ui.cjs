@@ -11,8 +11,102 @@ async function desktop(base,name,setup=true){
  await app.evaluate(({BrowserWindow})=>BrowserWindow.getAllWindows()[0].setSize(1440,960));
  const p=await app.firstWindow();await p.waitForLoadState('domcontentloaded');await p.evaluate(()=>localStorage.setItem('cala.workspace.locale','zh-CN'));await p.reload();p.setDefaultTimeout(10000);return p;
 }
-async function start(name,port){const base='http://127.0.0.1:'+port;const child=spawn(path.join(root,'target/debug/cala-core'),[],{cwd:root,env:{...process.env,CALA_LISTEN:'127.0.0.1:'+port,CALA_DATA_DIR:path.join(dir,name),CALA_TOKEN:token,CALA_PAIR_URL:process.env.CALA_PAIR_URL||'https://cala.now',CALA_DEVICE_NAME:name,CALA_APP_HTML:path.join(root,'docs/design/workspace/preview.html')},stdio:['ignore','ignore','inherit']});children.push(child);for(let i=0;i<100;i++){try{if((await fetch(base+'/app')).ok)return base}catch{}await new Promise(r=>setTimeout(r,100))}throw Error('Core unavailable')}
+async function start(name,port,pair=process.env.CALA_PAIR_URL??'http://127.0.0.1:8799'){const base='http://127.0.0.1:'+port;const child=spawn(path.join(root,'target/debug/cala-core'),[],{cwd:root,env:{...process.env,CALA_LISTEN:'127.0.0.1:'+port,CALA_DATA_DIR:path.join(dir,name),CALA_TOKEN:token,CALA_PAIR_URL:pair,CALA_DEVICE_NAME:name,CALA_APP_HTML:path.join(root,'docs/design/workspace/preview.html')},stdio:['ignore','ignore','inherit']});children.push(child);for(let i=0;i<100;i++){try{if((await fetch(base+'/app')).ok)return base}catch{}await new Promise(r=>setTimeout(r,100))}throw Error('Core unavailable')}
 async function api(base,route,body,method=body?'POST':'GET'){const r=await fetch(base+route,{method,headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'},body:body===undefined?undefined:JSON.stringify(body)});const data=await r.json();assert.ok(r.ok,JSON.stringify(data));return data}
+async function checkRemoteAccess(page,base){
+ const identity=await api(base,'/v1/pairing/host');
+ const result=await new Promise((resolve,reject)=>{
+   const ws=new WebSocket(base.replace('http:','ws:')+'/v1/pairing/channel?probe=true');
+   const timer=setTimeout(()=>{ws.close();reject(Error('Route probe timed out'))},5000);
+   let id;
+   ws.onmessage=event=>{id=event.data};
+   ws.onclose=event=>{clearTimeout(timer);resolve([id,event.code])};
+ });
+ assert.deepEqual(result,[identity.host_id,1000]);
+ const access=page.locator('.remote-access');
+ const add=access.getByRole('button',{name:'添加线路'});
+ const dialog=page.locator('.route-editor');
+ const save=dialog.getByRole('button',{name:'测试并保存'});
+ const key=require('node:crypto').randomUUID();
+ const addr='127.0.0.1:43945';
+ const relay=spawn(path.join(root,'target/debug/cala-relay'),[],{
+   cwd:root,env:{...process.env,CALA_RELAY_HOST_KEYS:key,CALA_RELAY_LISTEN:addr}
+ });
+ children.push(relay);
+ for(let attempt=0;attempt<100;attempt++){
+   assert.equal(relay.exitCode,null,'Relay exited before the route test');
+   try{await fetch('http://'+addr);break}catch{
+     if(attempt===99)throw Error('Relay did not start');
+     await new Promise(resolve=>setTimeout(resolve,50));
+   }
+ }
+ const shot=async (node,name)=>node.screenshot({path:path.join(out,'routes-'+name+'.png'),scale:'css',animations:'disabled'});
+ await page.emulateMedia({colorScheme:'light'});
+ await access.getByText('未配置').waitFor();
+ await shot(access,'empty');
+ await add.click();
+ const https=dialog.getByLabel('HTTPS 地址');
+ assert.ok(await save.isDisabled());
+ await shot(dialog,'https');
+ await https.fill('http://'+addr);
+ await save.click();
+ await dialog.getByText('请输入有效的 HTTPS 地址').waitFor();
+ await dialog.getByRole('button',{name:'Relay'}).click();
+ const url=dialog.getByLabel('Relay 地址'),password=dialog.getByLabel('注册密钥');
+ await url.fill('http://'+addr);
+ await password.fill(require('node:crypto').randomUUID());
+ await save.click();
+ assert.equal(await dialog.getByRole('alert').innerText(),'请检查 Relay 注册密钥');
+ assert.equal(await url.inputValue(),'http://'+addr);
+ await shot(dialog,'failed');
+ await dialog.getByRole('button',{name:'HTTPS'}).click();
+ assert.equal(await https.inputValue(),'http://'+addr);
+ await dialog.getByRole('button',{name:'Relay'}).click();
+ await password.fill(key);
+ await shot(dialog,'relay');
+ await password.press('Enter');
+ await access.getByText('已连接',{exact:true}).waitFor();
+ assert.ok((await api(base,'/v1/pairing/routes')).relay.connected);
+ await shot(access,'saved');
+ await shot(page,'page');
+ await add.click();
+ await https.waitFor();
+ assert.equal(await dialog.getByRole('button',{name:'Relay'}).count(),0);
+ await page.keyboard.press('Escape');
+ await page.waitForFunction(()=>document.activeElement?.textContent?.trim()==='添加线路');
+ // Existing HTTPS endpoints can coexist with Relay. Exercise both rows and remove only HTTPS.
+ const local=await api(base,'/v1/pairing/endpoints');
+ const httpsHost='home-office-mac-mini-01.private-network.example.com';
+ await api(base,'/v1/pairing/endpoints',{local_url:local.local_url,remote_url:'https://'+httpsHost},'PUT');
+ await page.locator('.device-page-heading .settings-refresh').click();
+ await access.getByText(httpsHost).waitFor();
+ assert.equal(await add.count(),0);
+ await access.getByText('已连接',{exact:true}).waitFor();
+ await shot(access,'both');
+ await access.getByText(httpsHost).click();
+ assert.equal(await https.inputValue(),'https://'+httpsHost);
+ await dialog.getByRole('button',{name:'移除',exact:true}).click();
+ await dialog.getByRole('button',{name:'移除 · HTTPS'}).click();
+ await add.waitFor();
+ assert.ok((await api(base,'/v1/pairing/routes')).relay.connected);
+ await page.emulateMedia({colorScheme:'dark',reducedMotion:'reduce'});
+ await page.locator('.workspace-app[data-theme=dark]').waitFor();
+ await shot(access,'dark');
+ await access.getByText(addr).click();
+ assert.equal(await password.inputValue(),'');
+ assert.ok(await save.isEnabled());
+ await url.fill('http://127.0.0.1:1');
+ assert.ok(await save.isDisabled());
+ await shot(dialog,'edit');
+ await dialog.getByRole('button',{name:'移除',exact:true}).click();
+ await page.keyboard.press('Escape');
+ await dialog.getByRole('button',{name:'移除',exact:true}).click();
+ await dialog.getByRole('button',{name:'移除 · Relay'}).click();
+ await access.getByText('未配置').waitFor();
+ assert.equal((await api(base,'/v1/pairing/routes')).relay,null);
+ await page.emulateMedia({colorScheme:'light',reducedMotion:'no-preference'});
+ relay.kill('SIGTERM');
+}
 async function checkControlFlow(page, reduced=false){
  const help=page.locator('.mesh-help');
  await help.locator('.pair-flow').last().waitFor();
@@ -65,6 +159,7 @@ async function checkDestinations(page,target){
  const header=page.locator('.device-page-heading');
  await header.getByRole('button',{name:'配对码',exact:true}).waitFor();
  assert.ok(await page.locator('.device-settings .settings-button').evaluateAll(nodes=>nodes.every(node=>getComputedStyle(node).fontWeight==='550')));
+ await checkRemoteAccess(page,controller);
  const hostInfo=await api(controller,'/v1/device/info');assert.equal(hostInfo.platform,process.platform==='darwin'?'macos':process.platform);assert.ok(hostInfo.kind);await page.emulateMedia({reducedMotion:'reduce'});assert.equal(await page.locator('.ocean-wave-0').evaluate(el=>getComputedStyle(el).animationName),'none');await page.emulateMedia({reducedMotion:'no-preference'});
  const add=page.getByRole('button',{name:'添加设备',exact:true});await add.click();await page.getByRole('dialog',{name:'添加设备'}).waitFor();
  await page.waitForFunction(()=>document.activeElement?.classList.contains('remote-code-input'));
@@ -83,6 +178,12 @@ async function checkDestinations(page,target){
  }
  await page.keyboard.press('Meta+A');await page.keyboard.press('Backspace');assert.equal(await codeInput.inputValue(),'');
  assert.equal(await page.getByRole('button',{name:'粘贴配对码'}).count(),0);
+ const linkAction=page.getByRole('button',{name:'通过链接配对',exact:true});
+ const sshAction=page.getByRole('button',{name:'通过 SSH 连接',exact:true});
+ assert.equal(await page.locator('.remote-alternatives .remote-alternative-arrow').count(),2);
+ const linkRect=await linkAction.boundingBox(),sshRect=await sshAction.boundingBox();
+ assert.ok(linkRect.x===sshRect.x && linkRect.width===sshRect.width && linkRect.y+linkRect.height<sshRect.y);
+ await page.locator('.remote-connect').screenshot({path:path.join(out,'add-device.png'),scale:'css',animations:'disabled'});
  await page.screenshot({path:path.join(out,'implemented-web-code.png')});
  await codeInput.fill('0123');
  await page.getByRole('button',{name:'通过 SSH 连接',exact:true}).click();await page.getByLabel('SSH 主机',{exact:true}).fill('user@server');await page.screenshot({path:path.join(out,'implemented-web-ssh.png')});await page.getByRole('button',{name:'使用配对码'}).click();
@@ -141,6 +242,7 @@ async function checkDestinations(page,target){
  const invite=phone.getByRole('button',{name:'邀请新设备'});
  await invite.click();
  await phone.getByRole('button',{name:'复制配对码'}).waitFor();
+ assert.equal(await phone.getByRole('button',{name:'复制链接'}).count(),0);
  const cells=phone.locator('.remote-code-display .pairing-code-cell');
  assert.equal(await cells.count(),8);
  assert.equal(await phone.locator('.remote-code-display input').count(),0);
@@ -149,6 +251,7 @@ async function checkDestinations(page,target){
  assert.ok(Number(await progress.getAttribute('aria-valuenow'))>0);
  assert.equal(await phone.locator('.pair-mode button[aria-pressed=true]').innerText(),'Cala Mesh');
  assert.equal((await api(target,'/v1/pairing/code')).mesh,true);
+ assert.ok(await phone.locator('.remote-actions .settings-button').evaluateAll(nodes=>nodes.every(node=>node.clientHeight===44)));
  await phone.screenshot({path:path.join(out,'phone.png')});
  await phone.locator('.remote-connect .mesh-info').tap();
  await phone.locator('.mesh-help').waitFor();
@@ -171,6 +274,9 @@ async function checkDestinations(page,target){
  await phone.emulateMedia({colorScheme:'light',reducedMotion:'no-preference'});
  const code=(await phone.locator('.remote-code-display').innerText()).replace(/\D/g,'');
  assert.match(code,/^\d{8}$/);
+ const invitation=await api(target,'/v1/pairing/code');
+ assert.equal(invitation.code,code);
+ assert.equal(invitation.link,null);
  await page.getByLabel('配对码',{exact:true}).fill(code);
  await page.getByRole('dialog',{name:'单向操控'}).waitFor();
  assert.equal((await api(target,'/v1/pairing/code')).state,'active');
@@ -227,6 +333,7 @@ async function checkDestinations(page,target){
   return (await sheet.locator('.remote-code-display').innerText()).replace(/\D/g,'');
  };
  const meshCode=await readCode();
+ assert.equal(await sheet.getByRole('button',{name:'复制链接'}).count(),0);
  assert.equal((await api(other,'/v1/pairing/code')).mesh,true);
  await sheet.screenshot({path:path.join(out,'mesh-code.png'),animations:'disabled',scale:'css'});
  await sheet.locator('.mesh-info').click();
@@ -295,7 +402,101 @@ async function checkDestinations(page,target){
  await win.getByRole('button',{name:'添加设备',exact:true}).click();await win.screenshot({path:path.join(out,'implemented-desktop-code.png')});await win.getByLabel('配对码',{exact:true}).fill('00000000');await win.getByRole('alert').waitFor({timeout:45000});assert.ok(await win.getByRole('alert').innerText());await win.screenshot({path:path.join(out,'implemented-desktop-error.png')});await win.keyboard.press('Escape');const desktopCode=await api(controller,'/v1/pairing/code?mesh=true',{});await win.getByRole('button',{name:'添加设备',exact:true}).click();await win.getByLabel('配对码',{exact:true}).fill(desktopCode.code);
  await win.locator('.pair-confirm .settings-primary').waitFor();
  await win.locator('.remote-connect').screenshot({path:path.join(out,'confirm-invite.png'),scale:'css',animations:'disabled'});
- await win.locator('.pair-confirm .settings-primary').click();await win.getByRole('dialog').waitFor({state:'hidden',timeout:45000});await win.locator('.device-node[aria-pressed=true]').filter({hasText:'Controller'}).waitFor();await win.getByRole('button',{name:'打开远程文件夹',exact:true}).waitFor();await win.screenshot({path:path.join(out,'implemented-desktop-map.png')});
+ await win.locator('.pair-confirm .settings-primary').click();await win.getByRole('dialog').waitFor({state:'hidden',timeout:45000});await win.locator('.device-node[aria-pressed=true]').filter({hasText:'Controller'}).waitFor();assert.equal(await win.locator('.remote-access').count(),0);await win.getByRole('button',{name:'打开远程文件夹',exact:true}).waitFor();await win.screenshot({path:path.join(out,'implemented-desktop-map.png')});
+ const local=await start('Offline Mac',43944,'');
+ await api(local,'/v1/pairing/endpoints',{local_url:local},'PUT');
+ const offline=await desktop(local,'link-only');
+ await offline.getByRole('button',{name:'用户设置',exact:true}).click();
+ await offline.getByRole('button',{name:'设备',exact:true}).click();
+ await offline.locator('.device-page-heading').getByRole('button',{name:'配对码',exact:true}).click();
+ const copy=offline.getByRole('button',{name:'复制链接',exact:true});
+ await copy.waitFor();
+ assert.equal(await offline.getByRole('button',{name:'复制配对码'}).count(),0);
+ assert.equal(await offline.locator('.remote-code-display .pairing-code-cell').count(),0);
+ const urlDisplay=offline.locator('.remote-code-display .remote-invite-link');
+ assert.ok(await urlDisplay.evaluate(el=>el.scrollWidth>el.clientWidth && getComputedStyle(el).textOverflow==='ellipsis'));
+ await win.bringToFront();
+ await win.getByRole('button',{name:'添加设备',exact:true}).click();
+ const pairLink=win.getByRole('button',{name:'通过链接配对',exact:true});
+ const linkInput=win.getByLabel('配对链接',{exact:true});
+ const next=win.getByRole('button',{name:'继续',exact:true});
+ const backToCode=win.getByRole('button',{name:'使用配对码',exact:true});
+ await win.getByLabel('配对码',{exact:true}).fill('023');
+ // The last copied value is a numeric code. Opening the link form should be silent.
+ await pairLink.click();
+ await linkInput.waitFor();
+ const fieldRect=await linkInput.boundingBox(),nextRect=await next.boundingBox();
+ assert.ok(fieldRect.x+fieldRect.width<nextRect.x && nextRect.width<=110);
+ assert.ok(Math.abs(fieldRect.y-nextRect.y)<1 && Math.abs(fieldRect.height-nextRect.height)<1);
+ assert.equal(await win.locator('.remote-connect input').count(),1);
+ assert.equal(await linkInput.inputValue(),'');
+ assert.ok(await linkInput.evaluate(input=>input===document.activeElement));
+ assert.ok(await next.isDisabled());
+ assert.equal(await win.locator('.remote-connect [role=alert]').count(),0);
+ await win.locator('.remote-connect').screenshot({path:path.join(out,'link-empty.png'),scale:'css',animations:'disabled'});
+ await linkInput.fill('https://example.com');
+ await next.click();
+ await win.getByText('请输入有效的 Cala 配对链接',{exact:true}).waitFor();
+ assert.equal(await linkInput.inputValue(),'https://example.com');
+ const errorRect=await win.locator('.remote-failure').boundingBox();
+ const invalidField=await linkInput.boundingBox();
+ assert.ok(errorRect.y>=invalidField.y+invalidField.height);
+ await win.locator('.remote-connect').screenshot({path:path.join(out,'link-error.png'),scale:'css',animations:'disabled'});
+ await backToCode.click();
+ assert.equal(await win.getByLabel('配对码',{exact:true}).inputValue(),'023');
+ await offline.bringToFront();
+ await offline.locator('.remote-connect').screenshot({path:path.join(out,'link-only.png'),scale:'css',animations:'disabled'});
+ await copy.click();
+ await offline.getByRole('button',{name:'已复制'}).waitFor();
+ const privateLink=await apps.at(-1).evaluate(({clipboard})=>clipboard.readText());
+ assert.ok(privateLink.startsWith('cala://pair#') && privateLink===(await api(local,'/v1/pairing/code')).link);
+ assert.ok((await urlDisplay.textContent())===privateLink);
+ await win.bringToFront();
+ await pairLink.click();
+ await win.waitForFunction(()=>document.querySelector('.remote-form input')?.value.startsWith('cala://pair#'));
+ assert.ok((await linkInput.inputValue())===privateLink);
+ assert.equal(await win.locator('.pair-confirm').count(),0);
+ await win.locator('.remote-connect').screenshot({path:path.join(out,'link-prefilled.png'),scale:'css',animations:'disabled'});
+ await next.click();
+ await win.locator('.pair-confirm .settings-primary').waitFor();
+ assert.equal((await api(local,'/v1/pairing/code')).state,'active');
+ await win.getByRole('button',{name:'返回',exact:true}).click();
+ assert.ok((await linkInput.inputValue())===privateLink);
+ await linkInput.fill('');
+ assert.ok(await next.isDisabled());
+ await win.keyboard.press('Meta+v');
+ assert.ok((await linkInput.inputValue())===privateLink);
+ await linkInput.press('Enter');
+ await win.locator('.pair-confirm .settings-primary').waitFor();
+ await win.getByRole('button',{name:'返回',exact:true}).click();
+ await backToCode.click();
+ assert.equal(await win.getByLabel('配对码',{exact:true}).inputValue(),'023');
+ await win.keyboard.press('Meta+v');
+ await win.locator('.pair-confirm .settings-primary').waitFor();
+ await win.keyboard.press('Escape');
+ // Advance the isolated invitation's expiry without changing the machine's clock.
+ const {DatabaseSync}=require('node:sqlite');
+ const db=new DatabaseSync(path.join(dir,'Offline Mac','cala.sqlite'));
+ try {
+   db.exec(`BEGIN;
+     UPDATE pairing_invites SET expires_at=unixepoch()-1;
+     UPDATE pairing_short_code SET data=json_set(data,'$.expires_at',unixepoch()-1);
+     COMMIT;`);
+ } finally { db.close(); }
+ await offline.getByText('链接已过期',{exact:true}).waitFor();
+ assert.equal(await urlDisplay.count(),0);
+ await offline.getByRole('button',{name:'重新生成',exact:true}).click();
+ await copy.waitFor();
+ const renewed=await urlDisplay.textContent();
+ assert.ok(renewed.startsWith('cala://pair#') && renewed!==privateLink);
+ const lanClient=await browser.newPage();
+ await lanClient.goto(local+'/app');
+ await lanClient.getByLabel(/^(Pairing code|配对码)$/).fill(renewed);
+ await lanClient.locator('.pairing-card button[type=submit]').click();
+ await lanClient.locator('.setup-page .setup-main').first().waitFor({timeout:45000});
+ assert.equal((await api(local,'/v1/pairing/code')).state,'paired');
+ await lanClient.close();
+ await apps.pop().close();
  const fresh=await desktop(controller,'setup-ui',false);
  await fresh.locator('.setup-main .setup-primary').waitFor();
  assert.equal(await fresh.getByRole('button',{name:'连接远程电脑'}).count(),0);

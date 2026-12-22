@@ -20,6 +20,7 @@ mod project;
 mod queries;
 mod radar;
 mod relay;
+mod remote;
 mod runtime;
 mod space;
 mod sqlite;
@@ -38,7 +39,7 @@ use std::{
 use tokio::sync::watch;
 pub struct App {
     pairing_lan: std::sync::Mutex<Option<String>>,
-    relay: Option<Arc<relay::Host>>,
+    remote: remote::Remote,
     db: Db,
     peers: Arc<peers::Peers>,
     ports: api::ports::Previews,
@@ -111,10 +112,7 @@ async fn serve() -> Result<()> {
             eprintln!("Pairing LAN: {}", error.1);
         }
     }
-    if let Some(relay) = &app.relay {
-        relay.addr.set(local_addr).expect("first listener");
-        tokio::spawn(relay.clone().run());
-    }
+    app.remote.start(local_addr);
     app.feishu
         .url
         .set(format!("http://{local_addr}"))

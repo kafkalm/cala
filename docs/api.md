@@ -427,23 +427,27 @@ App 调用**浏览设备本机的 Core**，用本机管理凭据开关预览。�
 | API | 凭据 | 用途 |
 | --- | --- | --- |
 | `PUT /v1/pairing/endpoints` | Host | 保存本机地址和可选远程入口，跨重启保留 |
-| `GET /v1/pairing/endpoints` | Host 或设备 | 读取 `{host_id,local_url,remote_url}`；首次配置前两个 URL 均为 null |
-| `GET/POST/DELETE /v1/pairing/code` | Host 或设备 | 查询、获取或取消当前主机的 8 位一次性配对码。桌面本机默认用 `POST ?mesh=true` 发起 Cala Mesh 邀请，省略参数保持单向兼容。相同模式复用有效码，切换模式使旧码失效。返回 `state,code,expires_at,host_name,kind,mesh`。GET 另返回 `can_mesh`，表示能否管理 Mesh 邀请。仅本机和直接配对到本机的 Mesh 控制端具备该权限。普通配对、对等电脑、经引荐取得的凭据不能查看、更换或撤销有效的 Mesh 邀请。GET 成功配对后返回 `state: paired` 和 `paired_name`。桌面可通过 `/v1/hosts/{id}/pairing/code` 访问已连接主机，写请求携带 Idempotency-Key。 |
+| `GET /v1/pairing/endpoints` | Host 或设备 | 读取 `{host_id,local_url,remote_url}`；无配置时两个 URL 均为 null |
+| `GET /v1/pairing/routes` | Host | 读取本机 `{https,relay}`。每项为 null 或 `{url,managed}`，Relay 另有 `connected` 表示控制连接状态。环境变量提供的线路为只读。永不返回注册密钥。 |
+| `PUT /v1/pairing/routes/{kind}` | Host | `kind` 为 `https` 或 `relay`，提交 `{url,key?}`。新增 Relay 或更换地址时须提供注册密钥。验证通过后保存并立即生效，返回线路列表。 |
+| `DELETE /v1/pairing/routes/{kind}` | Host | 移除指定类型，保留另一条线路。与更新一样，线路变化后使原配对码和备用链接失效。 |
+| `WS /v1/pairing/channel?probe=true` | 无 | 测试 HTTPS 入口的 WebSocket 转发，返回公开的本机 host_id 后断开。 |
+| `GET/POST/DELETE /v1/pairing/code` | Host 或设备 | 查询、获取或取消当前主机的 8 位一次性配对码。桌面本机默认用 `POST ?mesh=true` 发起 Cala Mesh 邀请，省略参数保持单向兼容。相同模式复用有效码，切换模式使旧码失效。返回 `state,code,link,expires_at,host_name,kind,mesh`。正常生成短码时 `link` 为 null。仅在 Pair 关闭、登记失败或 5 秒内未取得有效短码时，`code` 为 null，`link` 返回可粘贴的一次性邀请。GET 另返回 `can_mesh`，表示能否管理 Mesh 邀请。仅本机和直接配对到本机的 Mesh 控制端具备该权限。普通配对、对等电脑、经引荐取得的凭据不能查看、更换或撤销有效的 Mesh 邀请。GET 成功配对后返回 `state: paired` 和 `paired_name`。桌面可通过 `/v1/hosts/{id}/pairing/code` 访问已连接主机，写请求携带 Idempotency-Key。 |
 | `POST /v1/pairing/invites` | Host | 传 `{}` 使用已保存的地址；未配置返回 409。显式传入的地址仅对本次邀请生效 |
 | `GET /v1/pairing/host` | 无 | 返回 `{"host_id":"…"}`，用于辨认地址对应的主机 |
 | `POST /v1/pairing/claim` | 一次性码 | 兑换设备 Token |
 | `GET /v1/devices`、`DELETE /v1/devices/{id}` | Host | 列出设备，或立即撤销其后续访问 |
 
-**Mac mini** 首次设置时提交下面的 JSON 到 `PUT /v1/pairing/endpoints`。`local_url` 是手机可访问的地址。示例中的局域网 IP 需换成实际值。`remote_url` 要求 HTTPS，省略或传 null 会清除原值。该接口只保存地址，监听接口和 Tunnel 由部署方配置。
+**Mac mini** 首次设置时提交下面的 JSON 到 `PUT /v1/pairing/endpoints`。`local_url` 是手机可访问的地址。示例中的局域网 IP 需换成实际值。`remote_url` 要求 HTTPS，省略或传 null 会清除保存的值，恢复使用 `CALA_REMOTE_URL`（若有）。该接口只保存地址，监听接口和 Tunnel 由部署方配置。
 
 ```json
-{"local_url":"http://192.168.1.20:4318","remote_url":"https://mini.cala.now"}
+{"local_url":"http://192.168.1.20:4318","remote_url":"https://mini.example.com"}
 ```
 
 **显示二维码** 时请求 `POST /v1/pairing/invites`。响应格式如下，`expires_at` 是 Unix 秒。仅将 `qr_payload` 编成 JSON 二维码，主机 Token 始终留在 Mac 上。
 
 ```json
-{"expires_at":1800000000,"qr_payload":{"version":1,"host_id":"…","local_url":"http://192.168.1.20:4318","remote_url":"https://mini.cala.now","code":"…"}}
+{"expires_at":1800000000,"qr_payload":{"version":1,"host_id":"…","local_url":"http://192.168.1.20:4318","remote_url":"https://mini.example.com","code":"…"}}
 ```
 
 **手机首次扫码** 后向匹配的主机提交 `POST /v1/pairing/claim`，请求体为 `{"code":"…","device_name":"iPhone"}`。成功返回 `{"device_id":"…","token":"…"}`。邀请码有效五分钟，只能成功兑换一次。手机保存 host_id、两个入口、device_id，并把 token 放入系统安全存储。
@@ -461,15 +465,15 @@ Core 通过 `GET /app` 提供 Electron 使用的桌面页面。开发时可设�
 
 [原生 iOS App](../ios/README.md)独立打包 iOS 页面，通过原生 URLSession 访问配对的 Core，凭据保存在钥匙串。
 
-在桌面「设置 → 设备 → 配对码」生成 8 位码。iOS 调用 [Cala Pair](remote-pairing.md) 的 `POST /v1/pair/resolve` 取回邀请，核对主机身份后调用目标主机的 `POST /v1/pairing/claim`。浏览器通过同源的 `POST /v1/pairing/code/claim` 兑换短码，仅可配对当前页面所属的主机。旧链接中的邀请码仍通过 `POST /v1/pairing/claim` 兑换，页面打开后移除链接片段。浏览器凭据保存在该标签页的会话存储中，同一标签页重新加载可继续使用。可在桌面撤销设备访问。
+在桌面「设置 → 设备 → 配对码」生成邀请。复制的 `cala://pair#…` 链接由接收端解析，片段为 Base64 编码的 JSON，包含 `name,expires_at,qr_payload`。仅输入 8 位短码时需要查询登记服务。iOS 调用 [Cala Pair](remote-pairing.md) 的 `POST /v1/pair/resolve` 取回邀请，核对主机身份后调用目标主机的 `POST /v1/pairing/claim`。浏览器通过同源的 `POST /v1/pairing/code/claim` 兑换短码或邀请链接，仅可配对当前页面所属的主机。旧链接中的邀请码仍通过 `POST /v1/pairing/claim` 兑换，页面打开后移除链接片段。浏览器凭据保存在该标签页的会话存储中，同一标签页重新加载可继续使用。可在桌面撤销设备访问。
 
-iOS 使用配对时取得的局域网或 HTTPS 地址访问主机，网络变化时重新选择线路。桌面 Web 的 HTTPS 入口需将 `/app` 和 `/v1/*` 转发到同一个 Core。浏览器凭据按来源隔离。
+iOS 使用配对时取得的局域网、HTTPS 或 Relay 地址访问主机，网络变化时重新选择线路。桌面 Web 的 HTTPS 入口需将 `/app` 和 `/v1/*` 转发到同一个 Core。浏览器凭据按来源隔离。
 
-### Mac mini 与 Cloudflare Tunnel
+### 自建 HTTPS 入口
 
-- 在 Cloudflare 添加 `cala.now` 并核对已有 DNS 记录，在 Porkbun 的 Authoritative Nameservers 中替换成 Cloudflare 分配的两条 NS。如域名已启用 DNSSEC，按迁移指南先移除旧 DS。等待 Cloudflare 显示 Active。域名继续在 Porkbun 续费。[DNS 切换](https://developers.cloudflare.com/dns/zone-setups/full-setup/setup/) · [Porkbun 操作](https://kb.porkbun.com/article/22-how-to-change-your-nameservers)
-- 在 Cloudflare 的 Networking → Tunnels 创建名为 cala-mini 的 Tunnel，在 Mac mini 上执行面板生成的 macOS 安装及服务命令。添加 Published application 路由，将 `mini.cala.now` 指向 `http://127.0.0.1:4318`。Tunnel 凭据只在 Mac mini 使用。[Cloudflare Tunnel](https://developers.cloudflare.com/tunnel/get-started/)
-- 启动 Core 时设置 `CALA_LISTEN=0.0.0.0:4318` 以同时接受回环和局域网 IPv4 连接。用手机 Wi-Fi 访问本地地址的 `/v1/pairing/host`，再用 5G 访问 `https://mini.cala.now/v1/pairing/host`；两个响应的 host_id 应相同。
+将已有 HTTPS 域名反向代理到目标 Core（默认 `http://127.0.0.1:4318`），支持 WebSocket 升级。在桌面「设置 → 设备 → 外网访问」中测试并保存。也可手动写入 Core 数据目录的 `remote.env`，例如 `CALA_REMOTE_URL=https://mini.example.com`，然后重启 Core。两种方式均需生成新邀请。若同时配置了 Relay，v2 直连还需支持 `/v1/pairing/channel`。仅使用 HTTPS 时无需运行中继。
+
+可分别通过局域网和外网请求 `GET /v1/pairing/host`，检查返回的 `host_id` 是否一致。线路配置、短码服务与邀请链接见[配对和自建线路](remote-pairing.md)。
 
 ### 多主机通信
 
@@ -493,7 +497,7 @@ App 用本机管理 token 访问以下接口。每个方向单独签发凭据。
 
 转发写请求时丢失响应，本机返回 502 和 `{"state":"delivery_unknown","operation_id":"…"}`。通过同一主机的 operations 接口查询。finished 包含原 status 和 result，pending 表示执行中，delivery_unknown 表示执行机重启后结果仍待核对，404 表示查询时尚无记录。可以使用原键重试，目标只接收一次。执行机尚不可连接时返回 503。
 
-**选路**　Core 记住通过 LAN 配对时的网络指纹（接口与默认网关 MAC）。macOS 和 Linux 可识别该指纹，其他网络或无法识别时使用已配置的 HTTPS 地址。通过 Tunnel 首次配对仅登记 Tunnel 信任。在可信局域网并行探测两条路径，给 LAN 300 ms 优先窗口。网络变化、唤醒或当前路径失败时重新选路。离线重试间隔从 1 秒退避到 30 秒。使用明文 LAN 入口时应在可信网络配对和使用；无线网络名称或网段重合不会单独触发 LAN 授权。
+**选路**　Core 记住通过 LAN 配对时的网络指纹（接口与默认网关 MAC）。macOS 和 Linux 可识别该指纹，其他网络或无法识别时使用已配置的远程线路。通过 Tunnel 首次配对仅登记 Tunnel 信任。在可信局域网并行探测两条路径，给 LAN 300 ms 优先窗口。网络变化、唤醒或当前路径失败时重新选路。离线重试间隔从 1 秒退避到 30 秒。使用明文 LAN 入口时应在可信网络配对和使用；无线网络名称或网段重合不会单独触发 LAN 授权。
 
 ### SSH 执行机
 
@@ -505,17 +509,13 @@ App 用本机管理 token 访问以下接口。每个方向单独签发凭据。
 
 ### 可选 Cala Relay
 
-每台执行机可同时保存 LAN、HTTPS Tunnel 并启用 Cala Relay。LAN 有 300 ms 优先窗口。配置托管 Tunnel 时，客户端向开通入口查询出口 IP 所属国家或地区。CN 优先杭州 Relay，其他已知地区优先 Tunnel，首选失败后尝试另一条。地区未知时并行探测。网络变化时重新判断，远程在线时最长五分钟复查一次。请求、回执、事件游标和预览使用同一选路器。
+Core 可以同时使用局域网、自建 Relay 和自建 HTTPS。持续连接时优先可信局域网，远程线路按可达性探测，当前线路失败时优先尝试另一条。请求、回执、事件游标和预览使用同一选路器。
 
-**中继节点（中国内地阿里云）**　构建并启动 `cala-relay`。环境变量 `CALA_RELAY_HOST_KEYS` 接受逗号分隔的执行机注册密钥，每台执行机独立生成一个，例如使用 `openssl rand -hex 32`。服务默认监听 `127.0.0.1:4320`，可通过 `CALA_RELAY_LISTEN` 修改。在节点的 HTTPS 入口透传 WebSocket Upgrade、Authorization 以及路径。生产入口使用 HTTPS 443。
+**中继节点**　构建并启动 `cala-relay`。环境变量 `CALA_RELAY_HOST_KEYS` 接受逗号分隔的执行机注册密钥，每台执行机独立生成一个，例如使用 `openssl rand -hex 32`。服务默认监听 `127.0.0.1:4320`，可通过 `CALA_RELAY_LISTEN` 修改。在节点的 HTTPS 入口透传 WebSocket Upgrade、Authorization 以及路径。
 
-**执行机**　在启动 `cala-core` 时设置 `CALA_RELAY_URL` 为节点的 HTTPS origin，`CALA_RELAY_HOST_KEY` 为该执行机的注册密钥。提供注册密钥时，国内 URL 默认为 https://cala.net.cn。省略密钥和 URL 时关闭 Relay。每台启用的执行机会在数据目录生成 `relay-identity.json`，重启沿用其中的身份。主机出站连接中继，空闲时仅保留控制连接。浏览端可继续使用公网 HTTPS Tunnel 入口，两条远程线路都需支持 WebSocket。
+**执行机**　同时指定 `CALA_RELAY_URL` 和匹配的 `CALA_RELAY_HOST_KEY`。省略两项时关闭 Relay。执行机在数据目录生成 `relay-identity.json`，重启沿用其中的身份。主机出站连接中继，空闲时仅保留控制连接。
 
 **配对**　在原有设备邀请入口生成新码。版本 2 邀请携带中继地址、路由标识和执行机的公开证书。客户端只信任邀请中的证书，三条线路都在内层 TLS 中传输设备 Token 和业务数据。`POST /v1/peers` 的响应新增 `relay_ready`，表示配对时经过中继访问目标 Core 的认证健康检查结果。配对成功而中继暂不可达时仍可使用 LAN。已有版本 1 配对继续使用原线路，重新配对后可使用 Relay。设备列表的路径新增 `relay`。
-
-**海外托管 Tunnel**　默认国内入口对应的开通服务是 `https://cala.now`。执行机读取 Core 数据目录下的 `remote.env`（每行一个 `NAME=value`，进程环境优先）。仅默认数据目录兼容此前的 `~/.config/cala-relay/cala.net.cn.env`。支持 `CALA_RELAY_HOST_KEY`、`CALA_RELAY_URL`、`CALA_CONNECT_URL`（空值关闭托管 Tunnel）。自建国内 Relay 需要显式配置开通服务才会启用托管。保护配置文件的本机读取权限。执行机启动已安装的 `cloudflared`，可用 `CALA_CLOUDFLARED_BIN` 指定路径。每台执行机需要独立的注册密钥。邀请优先采用用户手动配置的 Tunnel URL，否则携带执行机专属域名。旧邀请需要重新配对才会获得新地址。
-
-**运营方**　`infra/cloudflare` 的 Worker 挂载在共享域名的 `/v1/connect/*`。配置 `ACCOUNT_ID`、`ZONE_ID`、`CF_TUNNEL_API_TOKEN`（账号 Tunnel Edit、目标区域 DNS Edit），以及 `EXECUTOR_DIGESTS`（允许注册的执行机摘要，逗号分隔）。注册证明是 SHA-256("cala-connect-v1:" + 本机注册密钥) 的小写 hex，登记摘要是对该 hex 字符串再取一次 SHA-256。每台机器只接收自己的 connector token。执行机专属域名只开放加密配对通道。更换开通服务时应在对应的域名下部署同样的接口并登记执行机。地区接口读取 Cloudflare 根据请求出口 IP 提供的 country；使用 VPN 时按 VPN 出口选路。
 
 **本地验证**　运行 `cargo build --bins`，然后运行 `python3 scripts/smoke_relay.py`。测试使用回环模拟两端和中继，覆盖证书不匹配、LAN 切换、操作回执、中继重启和网页预览。只有回环地址允许用 HTTP 作为 Relay origin。
 

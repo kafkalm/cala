@@ -56,7 +56,7 @@ export function PhonePairing({container,connected}:Props){
     if(busy)return;
     const value=raw.trim();
     // Keep accepting existing invitations when pasted into the same native field.
-    const invitation=/^(?:\{|https?:\/\/[^/]+\/mobile#)/.test(value);
+    const invitation=value.startsWith('cala://pair#')||/^(?:\{|https?:\/\/[^/]+\/mobile#)/.test(value);
     // The first keystroke after a failure starts over. A tap on one cell edits only that digit.
     const restart=error&&digits.length===8&&value.startsWith(digits)&&value.length===9;
     const next=restart?value.slice(-1):invitation?value:value.normalize('NFKC').replace(/[\s–-]/g,'');

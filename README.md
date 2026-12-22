@@ -120,6 +120,10 @@ Open **Settings → Devices → Pairing code** on the host computer. The eight-d
 - **iPhone** — [Build and install the iOS app](ios/README.md), tap **Connect computer**, and enter the code. Your phone must be able to reach the host.
 - **Another computer** — Enter the code under **Settings → Devices → Add device** or [connect over SSH](docs/remote-pairing.md). For a headless host, see [Core and CLI releases](docs/core-release.md).
 
+If the host can’t generate a code, choose **Copy link**. On another computer, select **Add device → Pair via link**. On iPhone, paste the link into the code field. The link expires after five minutes and works offline on the same LAN.
+
+For access from another network, open **Settings → Devices → Remote access → Add route** on the host. [Configure HTTPS, Relay, or both](docs/remote-pairing.md), then pair your devices again.
+
 ## Development and integrations
 
 - [Desktop and iOS development](desktop/README.md) · [Mobile features](docs/mobile-features.md)

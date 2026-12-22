@@ -8,6 +8,7 @@ import {
   ArrowRight,
   ArrowRightLeft,
   ChevronRight,
+  Link2,
   LoaderCircle,
   Network,
   Terminal,
@@ -47,6 +48,10 @@ type Offer = {
   mesh: boolean;
 };
 
+function isInviteLink(value: string) {
+  return /^cala:\/\/pair#[A-Za-z0-9+/]+={0,2}$/.test(value);
+}
+
 export function RemoteConnect({
   api,
   close,
@@ -59,7 +64,10 @@ export function RemoteConnect({
   onPaired: (peer: Peer) => void;
 }) {
   const id = useId();
-  const [ssh, setSsh] = useState(false);
+  const [method, setMethod] = useState<'code' | 'link' | 'ssh'>('code');
+  const ssh = method === 'ssh';
+  const byLink = method === 'link';
+  const [link, setLink] = useState<string>();
   const [code, setCode] = useState('');
   const [target, setTarget] = useState('');
   const [aliases, setAliases] = useState<string[]>([]);
@@ -77,7 +85,20 @@ export function RemoteConnect({
         .catch(() => {});
   }, [ssh, api]);
 
-  const stage = partial ? 'partial' : offer ? 'confirm' : ssh ? 'ssh' : 'code';
+  useEffect(() => {
+    if (!byLink) return;
+    let closed = false;
+    // An empty string can be an intentional edit while clipboard access is pending.
+    navigator.clipboard?.readText?.()
+      .then((text) => {
+        const value = text.trim();
+        if (!closed && isInviteLink(value)) setLink((current) => current ?? value);
+      })
+      .catch(() => {});
+    return () => { closed = true; };
+  }, [byLink]);
+
+  const stage = partial ? 'partial' : offer ? 'confirm' : method;
   const previousStage = useRef(stage);
   useEffect(() => {
     if (previousStage.current === stage) return;
@@ -89,14 +110,25 @@ export function RemoteConnect({
     }
   }, [stage, offer, partial]);
 
-  function editCode() {
-    setSsh(false);
-    setOffer(undefined);
+  function back() {
+    if (offer) setOffer(undefined);
+    else {
+      setMethod('code');
+      setLink(undefined);
+    }
     setError('');
   }
 
-  async function connect(value = code) {
+  const invitation = byLink ? (link ?? '').trim() : code;
+  const canSubmit = ssh ? !!target.trim() : byLink ? !!invitation : code.length >= 8;
+
+  async function connect(value = invitation) {
     if (pending.current) return;
+    if (byLink && !isInviteLink(value)) {
+      setError(uiText('invalidInviteLink'));
+      input.current?.focus();
+      return;
+    }
     pending.current = true;
     setBusy(true);
     setError('');
@@ -106,7 +138,7 @@ export function RemoteConnect({
         return;
       }
       const peer = offer
-        ? await api<Peer>('pairCode', { code, expected_host: offer.host_id, mesh: offer.mesh })
+        ? await api<Peer>('pairCode', { code: value, expected_host: offer.host_id, mesh: offer.mesh })
         : await api<Peer>('pairSshPeer', { target: target.trim() });
       connected();
       if (offer?.mesh && !peer.reverse_connected) setPartial(peer);
@@ -119,11 +151,14 @@ export function RemoteConnect({
     }
   }
   function changeCode(value: string) {
-    const next = value.replace(/[^0-9]/g, '').slice(0, 8);
+    const text = value.trim();
+    const link = text.startsWith('cala://pair#');
+    const next = link ? text : text.replace(/[^0-9]/g, '').slice(0, 8);
     setCode(next);
     setError('');
-    if (next.length === 8) void connect(next);
+    if (link || next.length === 8) void connect(next);
   }
+
   const status = busy && (
     <span className="remote-progress" role="status">
       <LoaderCircle className="progress-spin" size={16} />
@@ -134,7 +169,7 @@ export function RemoteConnect({
     ? uiText('oneWayControl')
     : offer
       ? uiText(offer.mesh ? 'joinMesh' : 'oneWayControl')
-      : uiText(ssh ? 'connectViaSSH' : 'addDevice');
+      : uiText(ssh ? 'connectViaSSH' : byLink ? 'pairViaLink' : 'addDevice');
 
   return (
     <Modal
@@ -145,13 +180,13 @@ export function RemoteConnect({
       }}
     >
       <header className="remote-heading remote-simple-heading">
-        {!partial && (ssh || offer) && (
+        {!partial && (method !== 'code' || offer) && (
           <button
             type="button"
             className="remote-close"
-            aria-label={uiText('useAPairingCode')}
+            aria-label={uiText(byLink && offer ? 'back' : 'useAPairingCode')}
             disabled={busy}
-            onClick={editCode}
+            onClick={back}
           >
             <ArrowLeft size={20} />
           </button>
@@ -226,29 +261,33 @@ export function RemoteConnect({
       ) : (
         <form
           className="settings-form remote-form"
+          data-method={method}
           onSubmit={(e) => {
             e.preventDefault();
-            if (ssh ? target.trim() : code.length === 8) void connect();
+            if (canSubmit) void connect();
           }}
           aria-busy={busy}
         >
           <label className="settings-field" htmlFor={id + '-input'}>
-            {uiText(ssh ? 'sSHHost' : 'pairingCode')}
-            {!ssh && status}
+            {uiText(ssh ? 'sSHHost' : byLink ? 'inviteLink' : 'pairingCode')}
+            {method === 'code' && status}
           </label>
-          {ssh ? (
+          {method !== 'code' ? (
             <>
               <input
                 ref={input}
                 id={id + '-input'}
                 required
-                placeholder="user@host"
-                value={target}
+                placeholder={ssh ? 'user@host' : 'cala://pair#…'}
+                value={ssh ? target : link ?? ''}
                 onChange={(e) => {
-                  setTarget(e.target.value);
+                  if (ssh) setTarget(e.target.value);
+                  else setLink(e.target.value);
                   setError('');
                 }}
-                list={aliases.length ? id + '-aliases' : undefined}
+                list={ssh && aliases.length ? id + '-aliases' : undefined}
+                autoComplete={byLink ? 'off' : undefined}
+                inputMode={byLink ? 'url' : undefined}
                 autoCapitalize="none"
                 autoCorrect="off"
                 spellCheck={false}
@@ -256,7 +295,7 @@ export function RemoteConnect({
                 aria-invalid={!!error}
                 aria-describedby={error ? id + '-error' : undefined}
               />
-              {aliases.length > 0 && (
+              {ssh && aliases.length > 0 && (
                 <datalist id={id + '-aliases'}>
                   {aliases.map((a) => (
                     <option key={a} value={a} />
@@ -280,34 +319,50 @@ export function RemoteConnect({
               <p id={id + '-error'} className="settings-error" role="alert">
                 {error}
               </p>
-              {!ssh && (
+              {method === 'code' && canSubmit && (
                 <button className="settings-button" type="submit">
                   {uiText('retry')}
                 </button>
               )}
             </div>
           )}
-          {ssh ? (
-            <button
-              className="settings-button settings-primary remote-submit"
-              disabled={busy || !target.trim()}
-            >
-              {status || uiText(error ? 'retry' : 'connect')}
+          {method !== 'code' ? (
+            <button className="settings-button settings-primary remote-submit" disabled={busy || !canSubmit}>
+              {byLink && busy ? (
+                <LoaderCircle className="progress-spin" size={16} aria-label={uiText('connecting')} />
+              ) : (
+                status || uiText(error ? 'retry' : byLink ? 'continue' : 'connect')
+              )}
             </button>
           ) : (
-            <button
-              type="button"
-              className="remote-alternative"
-              disabled={busy}
-              onClick={() => {
-                setSsh(true);
-                setError('');
-              }}
-            >
-              <Terminal size={17} />
-              {uiText('connectViaSSH')}
-              <ChevronRight size={16} />
-            </button>
+            <div className="remote-alternatives">
+              <button
+                type="button"
+                className="remote-alternative"
+                disabled={busy}
+                onClick={() => {
+                  setMethod('link');
+                  setError('');
+                }}
+              >
+                <Link2 size={17} />
+                {uiText('pairViaLink')}
+                <ChevronRight className="remote-alternative-arrow" size={16} />
+              </button>
+              <button
+                type="button"
+                className="remote-alternative"
+                disabled={busy}
+                onClick={() => {
+                  setMethod('ssh');
+                  setError('');
+                }}
+              >
+                <Terminal size={17} />
+                {uiText('connectViaSSH')}
+                <ChevronRight className="remote-alternative-arrow" size={16} />
+              </button>
+            </div>
           )}
         </form>
       )}
@@ -332,6 +387,7 @@ function PairingCodeInput({
   invalid: boolean;
   describedBy?: string;
 }) {
+  const link = value.startsWith('cala://pair#');
   const [focused, setFocused] = useState(false),
     [selection, setSelection] = useState({ start: 0, end: 0 });
   function syncSelection() {
@@ -344,11 +400,18 @@ function PairingCodeInput({
         ref={inputRef}
         id={id}
         className="remote-code-input"
-        required
+        required={!link}
         inputMode="numeric"
         autoComplete="one-time-code"
         spellCheck={false}
-        value={value}
+        value={link ? '' : value}
+        onPaste={(e) => {
+          const text = e.clipboardData.getData('text').trim();
+          if (text.startsWith('cala://pair#') || /^\d{8}$/.test(text.replace(/[\s–-]/g, ''))) {
+            e.preventDefault();
+            onChange(text);
+          }
+        }}
         onChange={(e) => onChange(e.target.value)}
         onSelect={syncSelection}
         onFocus={() => {
@@ -360,18 +423,22 @@ function PairingCodeInput({
         aria-invalid={invalid}
         aria-describedby={describedBy}
       />
-      <PairingCodeCells
-        value={value}
-        selection={focused && !disabled ? selection : undefined}
-        onPick={(index) => {
-          const field = inputRef.current;
-          if (disabled || !field) return;
-          field.focus();
-          const start = Math.min(index, value.length);
-          field.setSelectionRange(start, Math.min(start + 1, value.length));
-          syncSelection();
-        }}
-      />
+      {link ? (
+        <span className="remote-invite-link" dir="ltr">{value}</span>
+      ) : (
+        <PairingCodeCells
+          value={value}
+          selection={focused && !disabled ? selection : undefined}
+          onPick={(index) => {
+            const field = inputRef.current;
+            if (disabled || !field) return;
+            field.focus();
+            const start = Math.min(index, value.length);
+            field.setSelectionRange(start, Math.min(start + 1, value.length));
+            syncSelection();
+          }}
+        />
+      )}
     </div>
   );
 }

@@ -53,7 +53,7 @@ A 连接 19 台执行机。只在其中一台创建额外的 Space `Remote-only`
 |---|---|
 | [认证](../../../../crates/cala-core/src/api/mod.rs#L397)对设备只取布尔值，[配对](../../../../crates/cala-core/src/api/pairing.rs#L327)会保存 device_id 和可选的主机标记 | 返回可验证的主体和授权范围。旧的 host_id 标记不足以证明允许代办。保持[通用代理](../../../../crates/cala-core/src/api/peers.rs#L10)的管理限制 |
 | [配对码](../../../../crates/cala-core/src/api/pair_code.rs#L146)共享本机当前码，[Cala Pair](../../../../infra/cloudflare/pair.mjs#L22)只接收 v1/v2 | 个人邀请带固定授权策略。用新版本传独立的证书和可选公网配置。先让现有 Pair 支持新格式，再开放个人码。普通码仍可用 |
-| [iOS](../../../../ios/Cala/MobileHost.swift#L25)只保存单份配对，[直连通道](../../../../crates/cala-core/src/api/pairing.rs#L157)依赖 Relay 配置，[托管 Tunnel](../../../../infra/cloudflare/worker.mjs#L22)只转发 channel | 复用[现有加密通道](../../../../crates/cala-core/src/relay/mod.rs#L63)和[线路探测](../../../../crates/cala-core/src/peers/route.rs#L61)，拆出无需公网注册的 LAN 能力。先单入口多种信道，再多入口 |
+| [iOS](../../../../ios/Cala/MobileHost.swift) 已支持 [MeshChannel](../../../../ios/Cala/MeshChannel.swift)；[直连通道](../../../../crates/cala-core/src/api/pairing.rs)仍依赖 Relay 配置 | 复用[现有加密通道](../../../../crates/cala-core/src/relay/mod.rs)和[线路探测](../../../../crates/cala-core/src/peers/route.rs)，拆出无需公网注册的 LAN 能力 |
 | [聚合读](../../../../crates/cala-core/src/api/federation.rs#L242)会对本机省略 host，按一个原生 space_id 汇总 | 目录先枚举各机 Space 和 Project。新响应始终保留归属，单机原生 API 仍接收原生 ID |
 | [iOS 会话](../../../../desktop/src/ios/session/SessionPage.tsx#L22)对远端设置 snapshotOnly，[共享会话](../../../../desktop/src/shared/session/SessionFrame.tsx#L504)同时关掉事件追赶 | 用目标实际能力分别决定历史、刷新、回复、审批和停止。补齐发送前的目标模型、附件及创建后导航。更改 UI 开关前先打通真实动作 |
 | [项目上下文](../../../../desktop/src/shared/spaces/useWorkspace.tsx#L856)过滤远端项目，[Bot](../../../../crates/cala-core/src/api/bot/mod.rs#L301)接受 host 提示 | 传完整项目引用，保持当前窗口、显式点名和消歧选择一致。同步修改[客户端跳转](../../../../crates/cala-core/src/api/bot/client.rs#L345)和[卡片](../../../../crates/cala-core/src/api/bot/surface.rs) |
@@ -106,7 +106,7 @@ A 连接 19 台执行机。只在其中一台创建额外的 Space `Remote-only`
 | 第一阶段 · 选错目标 | 两机同名时点名优先。无上下文只消歧一次。B 未绑定项目、目标能力缺失、同名设备、20 个不同工作目录、远端独有 Space 都能定位。绝不落到同名本机项目 |
 | 第一阶段 · 多人和撤销 | 添加第二台手机和一个单机访客。访客不能读其他机器、取得个人邀请或经 Bot 越权。撤销 P 不影响第二台手机。中途撤销 B 只影响 B。停止中的 Bot 不能派下一步 |
 | 第一阶段 · 断线与重复 | 分别在转发前、B 提交后返回前、Agent 收到消息后、H 登记步骤后断网或重启。相同 key 同一结果，变更参数返回 409。两端同时审批只有一个裁决。未知投递不自动重发 |
-| 第一阶段 · 网络 | 单独验证纯 LAN、已配置的 Relay、托管 Tunnel、完整 HTTPS 和 A 经 SSH 到 Linux。Wi-Fi 切蜂窝后不丢草稿。无公网入口时如实显示离线。记录首跳和第二跳实际采用的信道 |
+| 第一阶段 · 网络 | 单独验证纯 LAN、自建 Relay、自建 HTTPS 和 A 经 SSH 到 Linux。Wi-Fi 切蜂窝后不丢草稿。无公网入口时如实显示离线。记录首跳和第二跳实际采用的信道 |
 | 第一阶段 · 规模和交互 | 用 1、3、20 个真实 Core，加入不同语言和长度的项目、长会话、积压事件及慢机。比较首屏、点击到反馈、会话追赶的 P50/P95 和传输量。单台慢机不能阻塞另一台的发送。卡片一次点击打开正确会话，旧响应不抢焦点 |
 | 第二阶段 · 多路径 | P → A → B、P → B 和备用入口同时可用时只出现一个 B。拔掉 A 后按原 key 查回执、原游标追赶。没有其他获准线路时只读缓存。A → B → A 不递归。B 拒绝 P 后所有同主体路径失效 |
 | 第二阶段 · 常驻 Topic | 按[双端改稿](bot-topic.md)检查首次打开、全部完成、切项目、归档关联 Topic、重启和入口切换。始终只有一个海鹦入口，项目看板不多卡，原记录可定位，打开历史不触发 Agent |

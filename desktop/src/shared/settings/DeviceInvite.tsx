@@ -3,6 +3,7 @@ import { uiText } from '../../i18n';
 import React, { useEffect, useId, useState } from 'react';
 import { Check, CircleX, Copy, LoaderCircle, Plus, RefreshCw, X } from 'lucide-react';
 
+import { copyText } from '../session/SessionFiles';
 import { MeshInfo, PairingMode } from './PairingMode';
 import { DeviceIcon } from './DeviceIcon';
 import type { DeviceInfo } from './DeviceIsland';
@@ -15,6 +16,7 @@ type Code = {
   kind?: DeviceInfo['kind'];
   mesh?: boolean;
   code?: string;
+  link?: string;
   expires_at?: number;
   state: string;
   host_name?: string;
@@ -33,14 +35,15 @@ export function DeviceInvite({ api, close, hostId = '', name }: Props) {
     [configure, setConfigure] = useState(false),
     [local, setLocal] = useState(''),
     [remote, setRemote] = useState('');
-  async function copyCode() {
+  async function copyInvitation() {
+    const value = code?.code || code?.link;
+    if (!value) return;
     setError('');
     try {
-      if (!navigator.clipboard) throw Error(uiText('selectCodeToCopy'));
-      await navigator.clipboard.writeText(code!.code!);
+      await copyText(value);
       setCopied(true);
-    } catch (e) {
-      setError(String(e));
+    } catch {
+      setError(uiText(code?.code ? 'selectCodeToCopy' : 'copyFailed'));
     }
   }
   const [canMesh, setCanMesh] = useState(!delegated);
@@ -98,9 +101,11 @@ export function DeviceInvite({ api, close, hostId = '', name }: Props) {
         const row = await api<Code>('pairingCode', { hostId });
         if (stopped) return;
         setCanMesh(row.can_mesh ?? !delegated);
-        if (row.state !== 'active' || row.code !== code?.code) {
+        if (row.state !== 'active' || row.code !== code?.code || row.link !== code?.link) {
           setCode(row);
-          setPersonal(row.state === 'active' ? !!row.mesh : (row.can_mesh ?? !delegated));
+          if (row.state !== 'expired') {
+            setPersonal(row.state === 'active' ? !!row.mesh : (row.can_mesh ?? !delegated));
+          }
           setCopied(false);
           return;
         }
@@ -123,6 +128,7 @@ export function DeviceInvite({ api, close, hostId = '', name }: Props) {
   const active = code?.state === 'active' && remaining > 0;
   const time = [Math.floor(remaining / 60), remaining % 60].map((n) => String(n).padStart(2, '0')).join(':');
   const paired = code?.state === 'paired';
+  const linkInvite = !!code?.expires_at && !code.code;
   const hostName = name || code?.host_name || title;
   return (
     <Modal className="remote-connect" aria-label={title} onClose={close}>
@@ -199,11 +205,19 @@ export function DeviceInvite({ api, close, hostId = '', name }: Props) {
                   <MeshInfo />
                 </div>
               ))}
-            <div className="remote-code-display" role="status" aria-label={uiText('pairingCode')}>
+            <div
+              className="remote-code-display"
+              role="status"
+              aria-label={uiText(linkInvite ? 'pairingInvitation' : 'pairingCode')}
+            >
               {busy ? (
                 <LoaderCircle className="progress-spin" />
               ) : active ? (
-                <PairingCodeCells value={code.code!} />
+                code.code ? (
+                  <PairingCodeCells value={code.code} />
+                ) : (
+                  <span className="remote-invite-link" dir="ltr">{code.link}</span>
+                )
               ) : (
                 <span className="remote-code-state">
                   {paired ? (
@@ -212,7 +226,7 @@ export function DeviceInvite({ api, close, hostId = '', name }: Props) {
                       {[code.paired_name, uiText('connected')].filter(Boolean).join(' ')}
                     </>
                   ) : code?.expires_at ? (
-                    uiText('codeExpired')
+                    uiText(linkInvite ? 'inviteLinkExpired' : 'codeExpired')
                   ) : (
                     uiText('noActiveCode')
                   )}
@@ -241,12 +255,12 @@ export function DeviceInvite({ api, close, hostId = '', name }: Props) {
               <button
                 className="settings-button"
                 disabled={busy}
-                onClick={active ? copyCode : paired ? close : () => generate()}
+                onClick={active ? copyInvitation : paired ? close : () => generate()}
               >
                 {active ? (
                   <>
                     {copied ? <Check size={16} /> : <Copy size={16} />}
-                    {copied ? uiText('copied') : uiText('copyCode')}
+                    {copied ? uiText('copied') : uiText(code.code ? 'copyCode' : 'copyInviteLink')}
                   </>
                 ) : paired ? (
                   <>
@@ -256,7 +270,7 @@ export function DeviceInvite({ api, close, hostId = '', name }: Props) {
                 ) : (
                   <>
                     <RefreshCw size={16} />
-                    {uiText('generateCode')}
+                    {uiText(linkInvite ? 'regenerateInvite' : 'generateCode')}
                   </>
                 )}
               </button>

@@ -9,6 +9,7 @@
 | iOS 用量 | [项目页和 Duo](proposals/token-statistics/ios/README.md) | 顶栏图标打开执行设备的账号额度和当前项目范围的 Token 统计。Cala Bot 随操作栏布局。 |
 | 桌面侧栏用量 | [额度和 Token 统计](proposals/token-statistics/sidebar-usage.md) | 默认展示最多三个账号，点击额度条查看全部或管理订阅。底部仅保留 Token 统计和设置图标。 |
 | 桌面语音输入 | [模型列表](proposals/voice-input/model-list.md) | Mac 系统语言、四个 Whisper 档位、自动检测及行内安装。 |
+| 本机外网访问 | [桌面入口及实测](proposals/remote-services/README.md) | 设备图下方管理本机的一条 HTTPS 和一条 Relay。两种可共存，验证后立即生效。iPhone 沿用配对流程。 |
 | 设备配对 | [初稿](proposals/remote-by-default/pair-concept.png) · [桌面邀请](proposals/remote-by-default/pair-invite.png) · [互控确认](proposals/remote-by-default/pair-confirm.png) · [iOS 邀请](proposals/remote-by-default/pair-ios.png) · [ⓘ 控制方向动图](proposals/remote-by-default/pair-info.gif) | 2026-12-18 更新。新邀请默认选中 Cala Mesh，可切换到单向操控。电脑输码后先核对双方和控制方向。已直接加入 Mesh 的手机可以请原配对电脑生成两种邀请。 |
 | 手机会话正文 | [浅色](proposals/session-turns/mobile-chat.png) · [深色](proposals/session-turns/mobile-chat-dark.png) | 手机端用户气泡右对齐，最大宽度为正文区的 76%，上下内边距 8 px，左右 14 px。长按调出[复制菜单](proposals/session-turns/mobile-copy.png)。Agent 正文靠左，无气泡，长按可用[系统选区](proposals/session-turns/mobile-selection.png)，底部常驻整条复制。 |
 | 本轮执行过程 | [桌面展开](proposals/session-turns/desktop-process.png) · [手机收起](proposals/session-turns/mobile-closed.png) · [手机展开](proposals/session-turns/mobile-process.png) | 点击最终回复上方的「用时」查看起止时间、过程消息、工具和审批记录。点击命令可展开输出。每轮独立开合。执行中、失败和中断的记录直接保留在聊天里。 |

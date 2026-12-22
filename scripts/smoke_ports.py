@@ -2,6 +2,7 @@
 import base64
 import hashlib
 import http.client
+import json
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 import sqlite3
@@ -51,22 +52,37 @@ class Site(BaseHTTPRequestHandler):
 
 def exercise(tmp, site, relay=None):
     mini, phone = Core(tmp, 'mini'), Core(tmp, 'phone')
+    for core in (mini, phone):
+        for key in ('CALA_RELAY_URL', 'CALA_RELAY_HOST_KEY', 'CALA_REMOTE_URL'):
+            core.env.pop(key, None)
+        core.env['CALA_PAIR_URL'] = ''
     if relay:
-        mini.env.update(relay.host_env)
+        (tmp/'mini').mkdir()
+        (tmp/'mini'/'remote.env').write_text(''.join(f'{k}={v}\n' for k,v in relay.host_env.items()))
     mini.start()
     try:
         phone.start()
         try:
-            invite = mini.request('/v1/pairing/invites', {'local_url': f'http://127.0.0.1:{mini.port}'})
+            mini.request('/v1/pairing/endpoints', {'local_url': f'http://127.0.0.1:{mini.port}'}, method='PUT')
+            invitation = mini.request('/v1/pairing/code', {})
+            assert invitation['code'] is None
+            payload = json.loads(base64.b64decode(invitation['link'].split('#')[1]))['qr_payload']
+            assert payload['remote_url'] is None
+            if not relay:
+                assert payload['version'] == 1 and 'relay' not in payload
             if relay:
+                assert payload['version'] == 2
+                assert set(payload['relay']) == {'origin', 'route', 'certificate'}
+                assert payload['relay']['origin'].rstrip('/') == relay.host_env['CALA_RELAY_URL']
+                assert relay.host_env['CALA_RELAY_HOST_KEY'] not in str(payload)
                 import copy
                 import ssl
-                wrong = copy.deepcopy(invite['qr_payload'])
+                wrong = copy.deepcopy(payload)
                 ca = ssl.create_default_context().get_ca_certs(binary_form=True)[0]
                 wrong['relay']['certificate'] = base64.b64encode(ca).decode()
                 phone.request('/v1/peers', {'qr_payload': wrong, 'name': 'Wrong', 'device_name': 'Phone'}, expected=400)
                 assert mini.request('/v1/devices')['devices'] == []
-            peer = phone.request('/v1/peers', {'qr_payload': invite['qr_payload'], 'name': 'Mini', 'device_name': 'Phone'})
+            peer = phone.request('/v1/peers/code', {'code': invitation['link'], 'expected_host': payload['host_id']})
             if relay:
                 assert peer["relay_ready"] is True
             # The pairing API requires public tunnel URLs to be HTTPS. Seed its saved

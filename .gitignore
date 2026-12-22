@@ -1,6 +1,7 @@
 /target/
 /.cala/
 .env
+remote.env
 .DS_Store
 *.sqlite*
 /connectors/feishu/node_modules/

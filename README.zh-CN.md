@@ -120,6 +120,10 @@ npm --prefix desktop start
 - **iPhone**　[构建并安装 iOS App](ios/README.md)，点「连接电脑」，输入配对码。手机需要能访问运行 Core 的电脑。
 - **另一台电脑**　在「设置 → 设备 → 添加设备」输入配对码，或[通过 SSH 连接](docs/remote-pairing.md)。仅部署执行机可使用 [Core 和 CLI 发布包](docs/core-release.md)。
 
+如果无法生成配对码，点「复制链接」。另一台电脑选择「添加设备 → 通过链接配对」，iPhone 在配对码框长按粘贴。邀请链接 5 分钟内有效，同一局域网内离线也能配对。
+
+需要从外网访问时，在被访问电脑的「设置 → 设备 → 外网访问 → 添加线路」中[配置自建 HTTPS 或 Relay](docs/remote-pairing.md)。两种线路可以同时使用。配置后请重新配对。
+
 ## 开发与集成
 
 - [桌面与 iOS 开发](desktop/README.md) · [移动端功能](docs/mobile-features.md)

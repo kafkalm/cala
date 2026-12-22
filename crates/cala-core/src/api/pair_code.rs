@@ -4,7 +4,7 @@ use super::*;
 use std::time::Duration;
 use uuid::Uuid;
 
-static GENERATE: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+pub(super) static GENERATE: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 
 pub(super) fn routes(app: Arc<App>) -> Router<Arc<App>> {
     Router::new()
@@ -26,7 +26,7 @@ pub(super) fn routes(app: Arc<App>) -> Router<Arc<App>> {
         .route("/v1/pairing/code/claim", post(browser_claim))
 }
 
-async fn reachable(client: &reqwest::Client, base: &'static str) -> bool {
+async fn reachable(client: &reqwest::Client, base: &str) -> bool {
     client
         .get(format!("{base}/v1/pair/health"))
         .timeout(Duration::from_secs(3))
@@ -34,32 +34,28 @@ async fn reachable(client: &reqwest::Client, base: &'static str) -> bool {
         .await
         .is_ok_and(|r| r.status().is_success())
 }
-async fn exchange(method: reqwest::Method, path: &str, body: Value) -> Result<Value, ApiError> {
+async fn exchange(
+    app: &App,
+    method: reqwest::Method,
+    path: &str,
+    body: Value,
+) -> Result<Value, ApiError> {
     let client = reqwest::Client::builder()
         .user_agent(concat!("Cala/", env!("CARGO_PKG_VERSION")))
         .timeout(Duration::from_secs(12))
         .build()
         .map_err(|e| ApiError(StatusCode::BAD_GATEWAY, e.to_string()))?;
-    let bases = if let Ok(url) = std::env::var("CALA_PAIR_URL") {
-        vec![url.trim_end_matches('/').to_string()]
-    } else {
-        // Both entries point at the same registry. Select by actual reachability,
-        // without borrowing or changing the peer's Relay preference.
-        let cn = "https://cala.net.cn";
-        let global = "https://cala.now";
-        let first = tokio::select! {
-            ok=reachable(&client,cn)=>if ok {cn} else {global},
-            ok=reachable(&client,global)=>if ok {global} else {cn},
+    let mut bases = app.remote.pair_urls.iter().collect::<Vec<_>>();
+    // Mirrors serve one registry. Only race read-only health checks.
+    if let [first, second] = bases.as_slice() {
+        let swap = tokio::select! {
+            ok = reachable(&client, first) => !ok,
+            ok = reachable(&client, second) => ok,
         };
-        vec![
-            first.into(),
-            if first == cn {
-                global.into()
-            } else {
-                cn.into()
-            },
-        ]
-    };
+        if swap {
+            bases.swap(0, 1);
+        }
+    }
     for base in bases {
         let response = client
             .request(method.clone(), format!("{base}/v1/pair/{path}"))
@@ -155,6 +151,7 @@ fn current(app: &App, can_mesh: bool) -> Result<Value, ApiError> {
     }
     let mut result = public(&row);
     if !active {
+        result["link"] = Value::Null;
         result["paired_name"] = row["paired_name"].clone();
         result["state"] = json!(if result["expires_at"].as_i64().unwrap_or(0) > now {
             "paired"
@@ -170,6 +167,7 @@ fn public(row: &Value) -> Value {
         "kind": device_info::kind(),
         "host_name": row["host_name"],
         "code": row["code"],
+        "link": row["link"],
         "expires_at": row["expires_at"],
         "state": "active",
     })
@@ -192,6 +190,16 @@ pub(super) fn device_name() -> String {
     .take(32)
     .collect()
 }
+const LINK_PREFIX: &str = "cala://pair#";
+
+async fn unregister(app: &App, row: &Value) {
+    if row["code"].is_string() {
+        let body = json!({"code":row["code"], "owner":row["owner"]});
+        let delete = exchange(app, reqwest::Method::DELETE, "codes", body);
+        let _ = tokio::time::timeout(Duration::from_secs(3), delete).await;
+    }
+}
+
 async fn create(
     State(app): State<Arc<App>>,
     Query(mode): Query<mesh::Mode>,
@@ -206,40 +214,39 @@ async fn create(
     if current["state"] == "active" && current["mesh"] == mode.mesh {
         return Ok(Json(current));
     }
-    if let Some(old) = saved(&app)? {
-        revoke_local(&app)?;
-        let _ = exchange(reqwest::Method::DELETE, "codes", old).await;
-    }
+    invalidate(&app).await?;
     let Json(mut invitation) =
         mesh::mark_invite(&app, pairing::new_invite(&app)?, mode.mesh, None)?;
     // Cala Pair forwards the payload unchanged. Only the issuing Core grants access.
     invitation["qr_payload"]["mesh"] = json!(mode.mesh);
     invitation["qr_payload"]["kind"] = json!(device_info::kind());
-    let owner = Uuid::new_v4().simple().to_string();
     let name = device_name();
-    let payload = json!({
-        "owner": owner,
-        "name": name.chars().take(80).collect::<String>(),
-        "expires_at": invitation["expires_at"],
-        "qr_payload": invitation["qr_payload"],
-    });
-    let result = exchange(reqwest::Method::POST, "codes", payload).await;
+    invitation["name"] = json!(name);
     let digest = pairing::digest(invitation["qr_payload"]["code"].as_str().unwrap());
-    let mut row = match result {
-        Ok(row) => row,
-        Err(e) => {
-            app.db
-                .0
-                .lock()
-                .unwrap()
-                .execute("DELETE FROM pairing_invites WHERE digest=?1", [digest])
-                .map_err(internal)?;
-            return Err(e);
+    let mut row = json!({
+        "expires_at": invitation["expires_at"],
+        "mesh": mode.mesh,
+        "host_name": name,
+    });
+    if !app.remote.pair_urls.is_empty() {
+        let owner = Uuid::new_v4().simple().to_string();
+        let mut registration = invitation.clone();
+        registration["owner"] = json!(owner);
+        let register = exchange(&app, reqwest::Method::POST, "codes", registration);
+        if let Ok(Ok(receipt)) = tokio::time::timeout(Duration::from_secs(5), register).await {
+            if let Some(code) = receipt["code"].as_str().filter(|s| valid_code(s)) {
+                row["code"] = json!(code);
+                row["owner"] = json!(owner);
+            }
         }
-    };
-    row["mesh"] = json!(mode.mesh);
-    row["host_name"] = json!(name);
-    row["owner"] = json!(owner);
+    }
+    // Only expose a direct invitation when a short code couldn't be issued.
+    if row["code"].is_null() {
+        row["link"] = json!(format!(
+            "{LINK_PREFIX}{}",
+            base64::encode(invitation.to_string())
+        ));
+    }
     app.db
         .0
         .lock()
@@ -258,11 +265,17 @@ fn revoke_local(app: &App) -> Result<(), ApiError> {
 async fn cancel(State(app): State<Arc<App>>, caller: Caller) -> ApiResult {
     let _lock = GENERATE.lock().await;
     current(&app, can_invite(&app, &caller)?)?;
-    if let Some(row) = saved(&app)? {
-        revoke_local(&app)?;
-        let _ = exchange(reqwest::Method::DELETE, "codes", row).await;
-    }
+    invalidate(&app).await?;
     Ok(Json(json!({"state":"inactive"})))
+}
+
+// Caller holds GENERATE so a route change cannot invalidate a newly issued invite.
+pub(super) async fn invalidate(app: &App) -> Result<(), ApiError> {
+    if let Some(row) = saved(app)? {
+        revoke_local(app)?;
+        unregister(app, &row).await;
+    }
+    Ok(())
 }
 #[derive(Deserialize)]
 struct Input {
@@ -273,22 +286,40 @@ struct Input {
     mesh: bool,
     expected_host: Option<String>,
 }
-async fn resolve(code: &str) -> Result<Value, ApiError> {
+fn valid_code(code: &str) -> bool {
+    code.len() == 8 && code.bytes().all(|c| c.is_ascii_digit())
+}
+
+async fn resolve(app: &App, code: &str) -> Result<Value, ApiError> {
+    if let Some(encoded) = code.trim().strip_prefix(LINK_PREFIX) {
+        return base64::decode(encoded)
+            .ok()
+            .and_then(|bytes| serde_json::from_slice::<Value>(&bytes).ok())
+            .filter(|row| {
+                row["qr_payload"]["host_id"].is_string() && row["qr_payload"]["code"].is_string()
+            })
+            .ok_or_else(|| {
+                ApiError(
+                    StatusCode::BAD_REQUEST,
+                    "Invalid or expired pairing invite".into(),
+                )
+            });
+    }
     let code: String = code
         .chars()
         .filter(|c| !c.is_whitespace() && *c != '-')
         .collect();
-    if code.len() != 8 || !code.bytes().all(|c| c.is_ascii_digit()) {
+    if !valid_code(&code) {
         return Err(ApiError(
             StatusCode::BAD_REQUEST,
             "Enter an eight-digit code".into(),
         ));
     }
-    exchange(reqwest::Method::POST, "resolve", json!({"code":code})).await
+    exchange(app, reqwest::Method::POST, "resolve", json!({"code":code})).await
 }
 // Resolving a code never consumes it or creates a grant in either direction.
 async fn preview(State(app): State<Arc<App>>, Json(input): Json<Input>) -> ApiResult {
-    let row = resolve(&input.code).await?;
+    let row = resolve(&app, &input.code).await?;
     let offer = &row["qr_payload"];
     if offer["host_id"] == peers::own_host(&app)? {
         return Err(ApiError(
@@ -303,7 +334,7 @@ async fn preview(State(app): State<Arc<App>>, Json(input): Json<Input>) -> ApiRe
 }
 
 async fn connect(State(app): State<Arc<App>>, Json(input): Json<Input>) -> ApiResult {
-    let row = resolve(&input.code).await?;
+    let row = resolve(&app, &input.code).await?;
     // Pin the confirmation to the machine and mode shown, even if the short code was reissued.
     let allow_control = if let Some(expected) = &input.expected_host {
         let offer = &row["qr_payload"];
@@ -335,7 +366,7 @@ async fn connect(State(app): State<Arc<App>>, Json(input): Json<Input>) -> ApiRe
 // A browser on this Core may exchange its short code, never use this endpoint
 // to pair a different host or obtain the host's management credential.
 async fn browser_claim(State(app): State<Arc<App>>, Json(input): Json<Input>) -> ApiResult {
-    let row = resolve(&input.code).await?;
+    let row = resolve(&app, &input.code).await?;
     let own = app.db.host_id().map_err(internal)?;
     if row["qr_payload"]["host_id"].as_str() != Some(&own) {
         return Err(ApiError(

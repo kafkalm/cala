@@ -44,8 +44,16 @@ final class MobileHost {
         return (try? JSONEncoder().encode([record.hostID, record.deviceID]).base64EncodedString()) ?? ""
     }
 
-    init(pairService: URL? = ProcessInfo.processInfo.environment["CALA_PAIR_URL"].flatMap(URL.init(string:))) {
-        pairServices = pairService.map { [$0] } ?? [URL(string: "https://cala.now")!, URL(string: "https://cala.net.cn")!]
+    init(pairService: URL? = nil) {
+        if let pairService {
+            pairServices = [pairService]
+        } else if let configured = ProcessInfo.processInfo.environment["CALA_PAIR_URL"] {
+            pairServices = configured.isEmpty ? [] : [URL(string: configured)].compactMap { $0 }
+        } else {
+            let defaults = Bundle.main.url(forResource: "pair-urls", withExtension: "txt")
+                .flatMap { try? String(contentsOf: $0, encoding: .utf8) } ?? ""
+            pairServices = defaults.split(whereSeparator: \.isNewline).compactMap { URL(string: String($0)) }
+        }
         record = savedPairing()
         observeNetwork()
     }
@@ -176,6 +184,13 @@ final class MobileHost {
     }
 
     private func resolveInvitation(_ text: String) async throws -> String {
+        let prefix = "cala://pair#"
+        if text.hasPrefix(prefix) {
+            guard let data = Data(base64Encoded: String(text.dropFirst(prefix.count))),
+                  let invitation = String(data: data, encoding: .utf8), invitation.hasPrefix("{")
+            else { throw HostError.message("Invalid or expired pairing invite") }
+            return invitation
+        }
         let digits = text.filter { !$0.isWhitespace && $0 != "-" && $0 != "–" }
         guard digits.utf8.count == 8, digits.utf8.allSatisfy({ (48...57).contains($0) }) else {
             return text

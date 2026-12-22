@@ -7,7 +7,7 @@ targets:
   Cala:
     type: application
     platform: iOS
-    sources: [Cala, Resources]
+    sources: [Cala, Resources, ../assets/shared/pair-urls.txt]
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: now.cala.mobile

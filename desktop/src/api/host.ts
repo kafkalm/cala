@@ -105,7 +105,7 @@ export async function pairDevice(code: string, deviceName = uiText('toolsBrowser
     return;
   }
   const response = await request(
-    /^\d{8}$/.test(code.replace(/[\s-]/g, '')) ? '/v1/pairing/code/claim' : '/v1/pairing/claim',
+    code.startsWith('cala://pair#') || /^\d{8}$/.test(code.replace(/[\s-]/g, '')) ? '/v1/pairing/code/claim' : '/v1/pairing/claim',
     'POST',
     { code, device_name: deviceName },
   );

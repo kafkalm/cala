@@ -8,6 +8,11 @@ pub(super) fn routes(app: Arc<App>) -> Router<Arc<App>> {
     Router::new()
         .route("/v1/pairing/invites", post(invite))
         .route("/v1/pairing/endpoints", axum::routing::put(configure))
+        .route("/v1/pairing/routes", get(remote_routes::list))
+        .route(
+            "/v1/pairing/routes/{kind}",
+            put(remote_routes::save).delete(remote_routes::remove),
+        )
         .route("/v1/devices", get(devices))
         .route("/v1/devices/{id}", axum::routing::delete(revoke))
         .route_layer(middleware::from_fn_with_state(app.clone(), host_only))
@@ -139,7 +144,7 @@ struct Host {
     remote_url: Option<String>,
 }
 
-fn read_host(conn: &rusqlite::Connection) -> Result<Host, ApiError> {
+fn read_host(app: &App, conn: &rusqlite::Connection) -> Result<Host, ApiError> {
     conn.query_row(
         "SELECT host_id, local_url, remote_url FROM pairing_host WHERE singleton=1",
         [],
@@ -147,26 +152,54 @@ fn read_host(conn: &rusqlite::Connection) -> Result<Host, ApiError> {
             Ok(Host {
                 host_id: r.get(0)?,
                 local_url: r.get(1)?,
-                remote_url: r.get(2)?,
+                remote_url: r
+                    .get::<_, Option<String>>(2)?
+                    .or_else(|| app.remote.https.lock().unwrap().clone()),
             })
         },
     )
     .map_err(db_error)
 }
 
+#[derive(Deserialize)]
+struct ChannelQuery {
+    #[serde(default)]
+    probe: bool,
+}
+
 async fn channel(
     State(app): State<Arc<App>>,
+    Query(query): Query<ChannelQuery>,
     ws: axum::extract::ws::WebSocketUpgrade,
 ) -> Result<Response, ApiError> {
-    let host = app
-        .relay
-        .clone()
+    if query.probe {
+        let id = peers::own_host(&app)?;
+        return Ok(ws.on_upgrade(move |mut socket| async move {
+            use axum::extract::ws::{CloseFrame, Message};
+            if socket.send(Message::Text(id.into())).await.is_ok() {
+                let _ = socket
+                    .send(Message::Close(Some(CloseFrame {
+                        code: 1000,
+                        reason: "".into(),
+                    })))
+                    .await;
+                let _ =
+                    tokio::time::timeout(std::time::Duration::from_secs(2), socket.recv()).await;
+            }
+        }));
+    }
+    let identity = app
+        .remote
+        .identity
+        .get()
+        .cloned()
         .ok_or_else(|| ApiError(StatusCode::NOT_FOUND, "Channel disabled".into()))?;
-    Ok(ws.on_upgrade(move |ws| host.direct(ws)))
+    let addr = *app.remote.addr.get().unwrap();
+    Ok(ws.on_upgrade(move |ws| identity.direct(addr, ws)))
 }
 
 async fn host_identity(State(app): State<Arc<App>>) -> Result<impl IntoResponse, ApiError> {
-    let host = read_host(&app.db.0.lock().unwrap())?;
+    let host = read_host(&app, &app.db.0.lock().unwrap())?;
     Ok((
         [("cala-peer-protocol", crate::peers::PROTOCOL_VERSION)],
         Json(json!({"host_id": host.host_id})),
@@ -174,7 +207,7 @@ async fn host_identity(State(app): State<Arc<App>>) -> Result<impl IntoResponse,
 }
 
 async fn endpoints(State(app): State<Arc<App>>) -> ApiResult {
-    Ok(Json(json!(read_host(&app.db.0.lock().unwrap())?)))
+    Ok(Json(json!(read_host(&app, &app.db.0.lock().unwrap())?)))
 }
 
 impl Endpoints {
@@ -198,7 +231,7 @@ async fn configure(State(app): State<Arc<App>>, Json(input): Json<Endpoints>) ->
         params![urls.local_url, urls.remote_url],
     )
     .map_err(db_error)?;
-    Ok(Json(json!(read_host(&conn)?)))
+    Ok(Json(json!(read_host(&app, &conn)?)))
 }
 
 // {} uses the saved configuration. The original explicit-address request remains valid.
@@ -221,12 +254,12 @@ async fn invite(
 }
 
 pub(super) fn new_invite(app: &Arc<App>) -> ApiResult {
-    let configured = read_host(&app.db.0.lock().unwrap())?.local_url.is_some();
-    if !configured {
+    let host = read_host(app, &app.db.0.lock().unwrap())?;
+    if host.local_url.is_none() {
         // Clicking Allow is the opt-in. Keep the ordinary local-only startup.
         match enable_lan(app) {
             Ok(_) => (),
-            Err(_) if app.relay.is_some() => (),
+            Err(_) if app.remote.relay().is_some() || host.remote_url.is_some() => (),
             Err(error) => return Err(error),
         }
     }
@@ -235,14 +268,16 @@ pub(super) fn new_invite(app: &Arc<App>) -> ApiResult {
 
 fn issue(app: &Arc<App>, input: InviteRequest) -> ApiResult {
     let conn = app.db.0.lock().unwrap();
-    let host = read_host(&conn)?;
+    let host = read_host(app, &conn)?;
+    let relay = app.remote.relay();
     let urls = match input {
         InviteRequest::Explicit(urls) => urls.validated()?,
         InviteRequest::Saved(_) => Endpoints {
             local_url: host
                 .local_url
+                .or_else(|| host.remote_url.clone())
                 .or_else(|| {
-                    app.relay.as_ref().map(|_| {
+                    relay.as_ref().map(|_| {
                         app.feishu
                             .url
                             .get()
@@ -273,10 +308,7 @@ fn issue(app: &Arc<App>, input: InviteRequest) -> ApiResult {
         )
         .map_err(db_error)?;
     let mut payload = json!({"version":1,"host_id":host.host_id,"local_url":urls.local_url,"remote_url":urls.remote_url,"code":code});
-    if let Some(host) = &app.relay {
-        if payload["remote_url"].is_null() {
-            payload["remote_url"] = json!(host.managed);
-        }
+    if let Some(host) = relay {
         payload["version"] = json!(2);
         payload["relay"] = json!(&host.offer);
     }
@@ -310,7 +342,7 @@ pub(super) async fn claim(State(app): State<Arc<App>>, Json(input): Json<Claim>)
     )?
     .0;
     if let Some(offer) = input.reverse {
-        let own = read_host(&app.db.0.lock().unwrap())?.host_id;
+        let own = read_host(&app, &app.db.0.lock().unwrap())?.host_id;
         let connected = offer.host_id != own
             && app
                 .peers
@@ -376,7 +408,7 @@ fn consume(app: &App, code: &str, name: &str, host_id: Option<&str>) -> ApiResul
     let mut result = json!({"device_id":id,"token":token});
     if let Some(subject) = personal {
         let root = mesh::identity(&tx)?;
-        let origin = read_host(&tx)?.host_id;
+        let origin = read_host(app, &tx)?.host_id;
         let subject = subject.unwrap_or_else(|| format!("{origin}.{id}"));
         mesh::allow(&tx, &id, &subject)?;
         result["mesh_id"] = json!(root);
@@ -435,7 +467,7 @@ async fn grant_status(
     } else {
         StatusCode::GONE
     };
-    let host = read_host(&conn)?;
+    let host = read_host(&app, &conn)?;
     Ok((
         status,
         Json(json!({"host_id":host.host_id,"device_id":id,"state":state})),

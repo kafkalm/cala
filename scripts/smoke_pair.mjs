@@ -27,7 +27,10 @@ try{
  // The two test processes share one machine; use loopback for this fixture.
  await api(a,'/v1/pairing/endpoints',{local_url:a},'PUT');
  const made=await api(a,'/v1/pairing/code',{});assert.equal(made.status,200,JSON.stringify(made));assert.match(made.data.code,/^\d{8}$/);
+ assert.equal(made.data.link,null);
  const resolved=await request(pair,'/v1/pair/resolve',{code:made.data.code});assert.equal(resolved.status,200);assert.equal(resolved.data.name,'Target');
+ assert.equal(resolved.data.qr_payload.remote_url,null);
+ assert.ok(!resolved.data.qr_payload.relay);
  assert.equal((await api(a,'/v1/peers/code',{code:made.data.code})).status,400);
  const paired=await api(b,'/v1/peers/code',{code:made.data.code.slice(0,4)+' '+made.data.code.slice(4)});assert.equal(paired.status,200,JSON.stringify(paired));
  assert.equal((await api(a,'/v1/pairing/code')).data.state,'paired');
@@ -46,6 +49,7 @@ try{
  assert.equal((await request(b,'/v1/pairing/code/claim',{code:browser.data.code})).status,400);
  const phone=await request(a,'/v1/pairing/code/claim',{code:browser.data.code});
  assert.equal(phone.status,200);
+ assert.equal((await request(a,'/v1/pairing/code/claim',{code:browser.data.code})).status,401);
  const fromPhone=(path,method='GET')=>request(a,path,method==='POST'?{}:undefined,method,phone.data.token);
  assert.equal((await fromPhone('/v1/peers/code','POST')).status,403);
  const [first,second]=await Promise.all([fromPhone('/v1/pairing/code','POST'),api(a,'/v1/pairing/code',{})]);

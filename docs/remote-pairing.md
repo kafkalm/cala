@@ -1,6 +1,48 @@
 # Cala Pair 与 Remote
 
-## 使用动线
+## 连接设备
+
+在被访问的电脑打开「设置 → 设备 → 配对码」。在另一台电脑的「添加设备」或 iPhone 的「连接电脑」中输入 8 位码。短码可用时只显示「复制配对码」。短码服务关闭、登记失败或 5 秒内未获得有效短码时，窗口显示缩略的邀请 URL。点「复制链接」会复制完整地址。另一台电脑选择「添加设备 → 通过链接配对」。打开时自动填入剪贴板中的 Cala 配对链接，剪贴板没有匹配的链接或无法读取时可手动填写。点「继续」，核对主机与控制方向后确认。也可在配对码框直接粘贴，iPhone 在该输入框长按粘贴。有效期从主机签发邀请时算起，为 5 分钟。主机在兑换时校验过期时间。成功兑换、取消或切换控制模式都会使原邀请失效。过期后点「重新生成」，已配对设备不受影响。请只发给要授权的设备。
+
+| 想做什么 | 需要配置什么 |
+| --- | --- |
+| 在家里连接 | 同一局域网直接配对，无需线路配置 |
+| 局域网没有互联网，或短码服务不可用 | 复制邀请链接，接收端本地解析 |
+| 出门用 5G 访问家里的电脑 | 在家里电脑的「设置 → 设备 → 外网访问」添加自建线路，用新邀请配对 |
+| 完全不使用公共 Pair | 在发起邀请的主机设置 `CALA_PAIR_URL=`，只生成链接 |
+
+链接携带一次性邀请和可用地址，不能让不可达的电脑变得可达。默认生成邀请时会尝试把临时邀请登记到公共 Pair，解析链接本身无需查询 Pair。使用独立的短码服务时，双方要指向同一个登记服务。
+
+## 自建线路
+
+在被访问电脑的桌面 App 中打开 **设置 → 设备 → 本机 → 外网访问 → 添加线路**。选择 HTTPS 时，填入已指向本机 Core 的地址。选择 Relay 时，填入中继地址和注册密钥。点「测试并保存」，通过后立即生效。失败时保留原线路。
+
+每台电脑可同时配置一条 HTTPS 和一条 Relay。已有其中一条时，点「添加线路」会直接打开另一种的表单。两条都配置后，点击对应行即可编辑或移除。HTTPS 显示配置状态，Relay 显示实时控制连接状态。进程环境变量提供的线路在页面上只读。
+
+线路变更会取消当前的配对码或邀请链接。已配对的设备仍保存原地址，需要重新配对才能取得新线路。切换 Wi-Fi 和蜂窝网络时，手机会从已保存的线路中自动选择。
+
+### 手动配置
+
+在 Core 数据目录（默认 `~/.cala`，可由 `CALA_DATA_DIR` 指定）的 `remote.env` 中填写实际使用的配置，每行一个 `NAME=value`，进程环境变量优先。只需要在被访问的电脑配置线路。配置文件只供本机使用，不提交注册密钥。
+
+**已有 HTTPS 入口**　将支持 WebSocket 的反向代理指向 Core，默认地址为 `http://127.0.0.1:4318`。写入以下一行即可，不需要额外安装 Relay。
+
+```dotenv
+CALA_REMOTE_URL=https://mini.example.com
+```
+
+**自建 Relay**　在公网服务器运行 [cala-relay](api.md#可选-cala-relay)，为每台被访问的电脑分配一个注册密钥。将以下两行写到对应电脑上。主机会主动连到中继。
+
+```dotenv
+CALA_RELAY_URL=https://relay.example.com
+CALA_RELAY_HOST_KEY=换成服务器分配给这台电脑的密钥
+```
+
+两种线路可单独或同时使用。未配置时没有默认公网线路。Core 只使用提供的地址，不创建域名或启动第三方隧道程序。手动编辑文件后重启 Core，取消旧邀请再生成新邀请。
+
+升级时，将旧配置中的中继地址和密钥放在同一个 `remote.env` 中。如果以前只配置了密钥，需补全地址。原先自动分配的隧道不再由 Core 维护。
+
+## 设备与权限
 
 - 已加入 Cala Mesh 的 iPhone 打开「设置 → 高级 → 邀请新设备」。默认使用 Cala Mesh，也可以切换到单向操控。手机向最初配对的电脑请求配对码，这台电脑需要在线。单向配对的手机只能邀请其他设备单向操控这台电脑。
 - 已配对的电脑打开「设置 → 设备」，选择在线的远端电脑后点「邀请新设备」。代其他电脑邀请只提供单向操控。弹窗标题标明目标电脑。新设备单独领取自己的凭据，之后无需发起邀请的手机或电脑在线。
@@ -13,27 +55,17 @@
 - 配对码 5 分钟内有效。iPhone 点「连接电脑」，输入或粘贴 8 位码后自动连接。手机只作为控制端。选用 Cala Mesh 后，手机可以访问已授权的其他电脑。
 - 连接完成后可以选择当前 Space 中的远程项目，或输入远程目录创建项目。
 
-短码替代之前的“邀请 JSON”入口。原始邀请 API 保留，兼容已有客户端。
+原始邀请 API 保留，兼容已有客户端。
 
-## 部署与选路
+## 短码服务
 
-```text
-Cala Core ── https://cala.now/v1/pair/* ───────────────────┐
-                                                       ├─ Cala Pair / Durable Object
-Cala Core ── https://cala.net.cn/v1/pair/* ── Nginx 转发 ──┘       同一份临时记录
+Core 和 iOS 从同一份 [Pair 入口列表](../assets/shared/pair-urls.txt)打包默认地址。可以在构建时替换该列表，也可在运行时用 `CALA_PAIR_URL` 覆盖。短码服务只保存临时邀请。配对后由设备直接建立业务连接，公共 Pair 不提供转发。
 
-配对成功 ── 既有 LAN / SSH / Cala Relay / Tunnel 选路 ── 目标 Core
-```
-
-Cala Pair 在现有 `cala-connect` Worker 中使用独立路由和 SQLite-backed Durable Object。国内服务器不存配对数据库。Core 探测两个 HTTPS 入口，先使用可达且响应更快的入口，网络或上游错误时尝试另一个。它不改变 Cala Relay 的偏好或连接状态。
-
-Worker 配置：[wrangler.jsonc](../infra/cloudflare/wrangler.jsonc)。国内配置：[cala-pair.nginx.conf](../infra/cloudflare/cala-pair.nginx.conf)。存储 API 依据 [Cloudflare Durable Objects 文档](https://developers.cloudflare.com/durable-objects/api/sqlite-storage-api/)。
-
-国内 Nginx 配置只增加 `/v1/pair/`，原有 Relay `location /` 不变。阿里云服务器使用 `/etc/pki/tls/certs/ca-bundle.crt`、TLS 校验深度 3，以及 IPv4 DNS 解析。`PAIR_PROXY_SECRET` 仅存在于 Worker secret 和服务器 `/etc/nginx/cala-pair-secret.conf`，用于验证代理传来的客户端 IP；不放入仓库。
+仓库的 [Worker 配置](../infra/cloudflare/wrangler.jsonc) 和 [Nginx 配置](../infra/cloudflare/cala-pair.nginx.conf) 是公共 Pair 的部署配置。两个入口共享同一份临时记录。自建公网线路无需部署这些组件。
 
 ## 生命周期
 
-1. Core 创建原有一次性邀请，将临时邀请和设备名登记到 Cala Pair。
+1. Core 创建一次性邀请。启用短码时，尝试将临时邀请和设备名登记到 Cala Pair。仅在未获得短码时，Core 将邀请编码为链接。
 2. Pair 使用密码学随机数分配 8 位数字码，保留前导零；登记请求可按 owner 重试。
 3. 电脑输完短码会预览邀请。确认后，本机 Core 再次从 Pair 取回邀请，核对主机与模式。加入 Cala Mesh 时，本机还会附带仅用于对方回连的一次性邀请。iOS 直接兑换短码，无需回连。
 4. 目标 Core 在 SQLite 事务中一次性消费邀请，签发设备凭证。Pair 不保存设备长期凭证。
@@ -50,16 +82,16 @@ Worker 配置：[wrangler.jsonc](../infra/cloudflare/wrangler.jsonc)。国内配
 | Worker `POST /v1/pair/resolve` | 解析短码 |
 | Worker `DELETE /v1/pair/codes` | 用 owner 撤销记录 |
 | Worker `GET /v1/pair/health` | 可达性探测 |
-| Core `GET/POST/DELETE /v1/pairing/code` | 查询、生成、取消目标主机的短码。仅本机和直接配对的 Mesh 控制端可以管理 Mesh 邀请，GET 返回 `can_mesh` |
+| Core `GET/POST/DELETE /v1/pairing/code` | 查询、生成、取消目标主机的短码或备用链接。仅本机和直接配对的 Mesh 控制端可以管理 Mesh 邀请，GET 返回 `can_mesh` |
 | Core `POST /v1/peers/code/preview` | 核对目标电脑、设备类型和控制方向，需管理凭证，不消耗短码 |
-| Core `POST /v1/peers/code` | 以短码连接另一个 Core；需管理凭证 |
-| Core `POST /v1/pairing/code/claim` | 浏览器兑换当前页面所属 Core 的短码；不能配对第三方主机 |
+| Core `POST /v1/peers/code` | 以短码或链接连接另一个 Core；需管理凭证 |
+| Core `POST /v1/pairing/code/claim` | 浏览器兑换当前页面所属 Core 的短码或链接；不能配对第三方主机 |
 
 - `CALA_PAIR_URL`：覆盖 Pair 入口，用于自托管或本地测试。
 - `CALA_DEVICE_NAME`：覆盖 Pair 显示的电脑名；默认使用系统主机名。
 - `CALA_SSH_RELEASE_BASE_URL`：覆盖 SSH 下载源；默认 `https://github.com/kafkalm/cala/releases/download`。仍按版本和平台选择二进制并验证 SHA256。
 
-Web 与桌面共用页面和 API。管理其他 Core 的操作仍需要宿主管理凭证，普通浏览器配对凭证不获得跨主机管理权限。iOS 通过 Cala Pair 解析 8 位码，使用邀请中的局域网或 HTTPS 地址连接目标主机。调试时可用 `CALA_PAIR_URL` 指向同一个本地 Worker。
+Web 与桌面共用页面和 API。管理其他 Core 的操作仍需要宿主管理凭证，普通浏览器配对凭证不获得跨主机管理权限。iOS 通过 Cala Pair 解析 8 位码，使用邀请中的局域网、HTTPS 或 Relay 地址连接目标主机。调试时可用 `CALA_PAIR_URL` 指向同一个本地 Worker。
 
 ## 验收
 
@@ -78,6 +110,9 @@ npm --prefix desktop run build
 cargo build -p cala-core
 cargo test -p cala-core
 node --test infra/cloudflare/worker.test.mjs
+python3 scripts/smoke_pair_link.py
+python3 scripts/smoke_relay.py
+python3 scripts/smoke_remote_routes.py
 # 另一个终端启动真实本地 Durable Object：
 npx wrangler dev --config infra/cloudflare/wrangler.jsonc --port 8799
 node scripts/smoke_pair.mjs
