@@ -1,49 +1,129 @@
-<img src="assets/desktop/cala.png" width="48" height="48" alt="Cala" />
+<div align="right"><sub><a href="README.md" lang="en">English</a> · <strong>简体中文</strong></sub></div>
 
-# Cala
+<h1 align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="assets/desktop/cala.png">
+    <img src="assets/desktop/cala-light.png" width="60" height="60" valign="middle" alt="">
+  </picture>
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/readme/title-dark.svg">
+    <img src="docs/readme/title.svg" width="70" height="60" valign="middle" alt="Cala">
+  </picture>
+</h1>
 
-[English](README.md)
+<p align="center"><strong>把想法交给 Agent，去冲浪吧。</strong></p>
+<p align="center">
+  <a href="#快速开始"><strong>快速开始</strong></a> · <a href="ios/README.md">iOS</a> · <a href="docs/remote-pairing.md">远程连接</a> · <a href="docs/cli.md">CLI</a>
+</p>
 
-只跑一个 coding agent 很顺手。一旦围绕同一个需求并行开上三四个，精力很快会耗在来回确认哪条还在跑、哪条早就停在授权或提问上。
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/readme/board-zh-CN-dark.png">
+    <img src="docs/readme/board-zh-CN.png" width="100%" alt="Cala 桌面看板和 iPhone 同时显示两个项目的待办和待合入改动">
+  </picture>
+</p>
 
-Cala 是一个桌面工作台，直接使用本机已登录的 Codex、Claude Code、OpenCode 和 Antigravity。
+- **跨端协作** — 在飞书或 Slack 里发起任务，在电脑上细看方案和代码，出门后用手机查看进度、处理审批。
+- **以看板为核心** — Cala 以看板为核心信息载体，尽其所能减少用户的心智负担。
+- **主动发现问题** — Cala 可以主动收集来自 GitHub、邮件等渠道的用户反馈，找出值得跟进的问题。
+- **内置智能助手** — Cala Bot 掌握 Cala 的一切功能，尽管问它，享受它的服务。
 
-![Cala 工作台](docs/readme/workspace-zh-CN.png)
+Cala 是一个开源工作台，支持 Codex、Claude Code、OpenCode、Antigravity、Pi 和 DeepSeek Harness。
 
-## 工作方式
+## 在 Cala 里工作
 
-在 Cala 里，每个项目按主题组织，每个主题可以拆成多个并行任务，每个任务都有自己的会话。看板把主题分到 **工作中**、**需要你**、**已完成** 三栏。
+<table>
+<tr>
+  <td width="50%" valign="middle">
+    <h3>多 Agent 协作</h3>
+    <p>多个 Agent 可以在同一张 Topic 卡片下并行工作。你可以自己分工，也可以让指挥 Agent 分派任务、检查结果。</p>
+    <p>展开卡片就能看到每个任务的进度。需要返工时，指挥 Agent 会让原来的 Agent 在同一段会话里继续修改。</p>
+  </td>
+  <td width="50%" align="center" valign="middle">
+    <picture>
+      <source media="(prefers-color-scheme: dark)" srcset="docs/readme/team-zh-CN-dark.png">
+      <img src="docs/readme/team-zh-CN.png" width="310" alt="恢复工具标签页的三个子任务分别负责标签顺序、终端目录和跨项目切换测试">
+    </picture>
+  </td>
+</tr>
+<tr>
+  <td width="50%" valign="middle">
+    <h3>Radar · 从用户反馈到任务</h3>
+    <p><a href="docs/api.md#project-radar">Radar</a> 持续收集 GitHub、邮件、飞书群和 Reddit 等渠道的反馈，按问题归类，保留每条原文和来源。</p>
+    <p>看完原文，点「启动 Topic」让 Agent 排查问题。也可以开启「自动启动 Topic」，让 Agent 主动跟进新发现的问题。</p>
+  </td>
+  <td width="50%" align="center" valign="middle">
+    <picture>
+      <source media="(prefers-color-scheme: dark)" srcset="docs/readme/radar-zh-CN-dark.png">
+      <img src="docs/readme/radar-zh-CN.png" width="340" alt="Radar 将用户群和应用内反馈的两条闪退报告合并，保留原文和启动 Topic 入口">
+    </picture>
+  </td>
+</tr>
+<tr>
+  <td width="50%" valign="middle">
+    <h3>竞赛 · 比较多个方案</h3>
+    <p>开启「竞赛」，让几个 Agent 或团队在独立工作区各做一版。看完代码和测试结果，再选出最合适的方案。</p>
+  </td>
+  <td width="50%" align="center" valign="middle">
+    <picture>
+      <source media="(prefers-color-scheme: dark)" srcset="docs/readme/race-zh-CN-dark.png">
+      <img src="docs/readme/race-zh-CN.png" width="310" alt="五个终端布局方案，三个已完成，两个还在运行">
+    </picture>
+  </td>
+</tr>
+<tr>
+  <td width="50%" valign="middle">
+    <h3>查看待合入的改动</h3>
+    <p>「待合入」汇总当前空间里已完成的 Topic，标出还没提交、推送或合入的改动。点一项就能回到原会话。</p>
+  </td>
+  <td width="50%" align="center" valign="middle">
+    <picture>
+      <source media="(prefers-color-scheme: dark)" srcset="docs/readme/merge-zh-CN-dark.png">
+      <img src="docs/readme/merge-zh-CN.png" width="100%" alt="待合入列表按项目和设备标出两项改动">
+    </picture>
+  </td>
+</tr>
+<tr>
+  <td width="50%" valign="middle">
+    <h3>把例行工作交给 Cala Bot</h3>
+    <p>点顶栏的海鹦，让它每周五整理一份未合入清单。你可以在同一段对话里安排多件事，分别查看进度和结果。</p>
+  </td>
+  <td width="50%" align="center" valign="middle">
+    <picture>
+      <source media="(prefers-color-scheme: dark)" srcset="docs/readme/bot-zh-CN-dark.png">
+      <img src="docs/readme/bot-zh-CN.png" width="100%" alt="在 Cala Bot 的输入框里安排每周五的汇总">
+    </picture>
+  </td>
+</tr>
+</table>
 
-比如新建一个「结账改动」主题，同时让 Claude Code 修 webhook，Codex 调购物车页面，OpenCode 补测试。如果 Claude Code 停下来等你批准一条命令，这个主题就会出现在 **需要你**。你可以点进去回复，另外两个 Agent 继续干活。涉及前端改动时，可以直接在任务里查看运行中的网页预览。
+## 快速开始
 
-你也可以配对其他执行机。把任务留在家里 Mac mini 上继续跑，出门用笔记本随时看进度、点授权。关掉 Cala 窗口不会中断任务，只要执行机和 Core 保持在线，任务就能继续运行。
+在 macOS 或 Linux 上安装稳定版 Rust、Node.js 22.12 或更高版本以及 npm，然后从仓库根目录启动桌面 App。
 
-## Cala Bot
-
-点顶栏的海鹦，或在桌面按 **⇧⌘K**（Windows 和 Linux 用 **Ctrl+Shift+K**）。试着先发「整理本周的改动」，再发「打开结账项目的 Radar」。两件事可以同时进行。进度在原消息下更新，结果按完成顺序回到同一条对话。
-
-点任务名可以单独补充要求或停止。打开 Topic 时，管家可以留在侧栏，审批仍在原会话里完成。点右上角的设置可以管理记忆和选择 Agent。打开概览可找回文件、查看决策和安排定时任务。定时任务由运行中的 Core 执行。
-
-## 快速上手
-
-桌面浏览器打开 Core 的 `/app`，iPhone 打开 [Cala iOS App](ios/README.md)。首次连接时，输入桌面端生成的配对码。
-
-从源码运行需要 macOS 或 Linux、稳定版 Rust、Node.js 22.12 或更高版本，以及至少一个已登录的 CLI。在仓库根目录构建 Core。
-
-```bash
-cargo build --locked -p cala-core
-```
-
-安装依赖并启动桌面端。桌面端会连接已有的 Core，或在本机自动启动 Core。关闭窗口后 Core 仍会运行。
-
-```bash
+```sh
 npm --prefix desktop ci
+npm --prefix desktop run build:desktop
+cargo build --locked -p cala-core
 npm --prefix desktop start
 ```
 
-## 文档
+首次启动时，[配置一个 Agent](docs/agents.md)，然后按 <kbd>⌘ K</kbd> 或 <kbd>Ctrl K</kbd> 输入你想做的事。还没有项目也可以从「灵感」开始。
 
-- [Cala CLI 与内置 Skill](docs/cli.md)
-- [Agent 配置](docs/agents.md)
-- [飞书和 Lark 接入](docs/connectors/feishu-setup.md)
-- [API 文档](docs/api.md)
+桌面 App 会自动连接或启动 Cala Core。关掉窗口后，只要 Core 和执行机在线，任务就会继续运行。
+
+### 连接其他设备
+
+在桌面端打开「设置 → 设备 → 配对码」，生成 8 位码。配对码 5 分钟内有效。
+
+- **浏览器**　在同一台电脑打开 [本机工作区](http://127.0.0.1:4318/app)，输入配对码。
+- **iPhone**　[构建并安装 iOS App](ios/README.md)，点「连接电脑」，输入配对码。手机需要能访问运行 Core 的电脑。
+- **另一台电脑**　在「设置 → 设备 → 添加设备」输入配对码，或[通过 SSH 连接](docs/remote-pairing.md)。仅部署执行机可使用 [Core 和 CLI 发布包](docs/core-release.md)。
+
+## 开发与集成
+
+- [桌面与 iOS 开发](desktop/README.md) · [移动端功能](docs/mobile-features.md)
+- [命令行与内置 Skill](docs/cli.md) · [HTTP API](docs/api.md)
+- [飞书和 Lark](docs/connectors/feishu-setup.md) · [Slack 连接器](connectors/slack/)
+
+[MIT 许可证](LICENSE)

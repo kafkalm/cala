@@ -1,49 +1,129 @@
-<img src="assets/desktop/cala.png" width="48" height="48" alt="Cala" />
+<div align="right"><sub><strong>English</strong> · <a href="README.zh-CN.md" lang="zh-CN">简体中文</a></sub></div>
 
-# Cala
+<h1 align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="assets/desktop/cala.png">
+    <img src="assets/desktop/cala-light.png" width="60" height="60" valign="middle" alt="">
+  </picture>
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/readme/title-dark.svg">
+    <img src="docs/readme/title.svg" width="70" height="60" valign="middle" alt="Cala">
+  </picture>
+</h1>
 
-[中文](README.zh-CN.md)
+<p align="center"><strong>Give your agents an idea. Go surfing.</strong></p>
+<p align="center">
+  <a href="#quick-start"><strong>Quick start</strong></a> · <a href="ios/README.md">iOS</a> · <a href="docs/remote-pairing.md">Remote access</a> · <a href="docs/cli.md">CLI</a>
+</p>
 
-Running one coding agent is straightforward. Running three on the same feature usually means losing track of which one stalled on a permission prompt or a question twenty minutes ago.
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/readme/board-en-dark.png">
+    <img src="docs/readme/board-en.png" width="100%" alt="Cala on desktop and iPhone showing the same pending requests and changes across two projects">
+  </picture>
+</p>
 
-Cala is a desktop workbench that uses the Codex, Claude Code, OpenCode, and Antigravity CLIs already signed in on your machine.
+- **Remote by default** — Start a task in Feishu or Slack, review plans and code on your desktop, and check progress or approve requests from your phone.
+- **Kanban-based** — Cala organizes your work around a board so you have less to keep in your head.
+- **Proactivity** — Cala can monitor user feedback across GitHub, email, and other channels to spot issues worth investigating.
+- **Agentic** — Cala Bot knows Cala inside out. Ask away and let it take care of the details.
 
-![Cala workspace](docs/readme/workspace-en.png)
+Cala is open source and works with Codex, Claude Code, OpenCode, Antigravity, Pi, and DeepSeek Harness.
 
-## How Cala works
+## Working in Cala
 
-A project breaks into topics, and each topic splits into parallel tasks with their own continuous sessions. The board groups topics under **Working**, **Needs You**, or **Done**.
-
-Say you open a Checkout topic with a webhook fix in Claude Code, a cart layout pass in Codex, and test updates in OpenCode. When Claude Code pauses for a command approval or a schema question, the topic surfaces in **Needs You**. Open it to answer while the other agents keep working. For UI changes, you can inspect the running web preview right from the task.
-
-You can also pair additional execution machines. Leave tasks running on a Mac mini at home, check in from your laptop, and close the Cala window whenever you want. Work keeps running as long as Core and the execution machine stay online.
-
-## Cala Bot
-
-Click the puffin in the top bar or press **Shift+Command+K** on desktop (**Ctrl+Shift+K** on Windows and Linux). Ask for a weekly summary, then ask to open Radar for Checkout. Both requests can run at once. Progress stays under each request and results arrive in the same chat as they finish.
-
-Click a task name to add instructions or stop just that task. Keep the Bot in the sidebar while you work in a topic and review approvals in the original session. Use Settings in the upper right to manage memory or choose an agent. Open Overview to find tasks, deliveries and schedules. Scheduled work runs on Core while it is online.
+<table>
+<tr>
+  <td width="50%" valign="middle">
+    <h3>Multi-agent collaboration</h3>
+    <p>Run agents in parallel on one Topic card. Split the work yourself or let a Commander assign tasks and review results.</p>
+    <p>Expand the card to follow each session. The Commander can send revisions back to the original agent.</p>
+  </td>
+  <td width="50%" align="center" valign="middle">
+    <picture>
+      <source media="(prefers-color-scheme: dark)" srcset="docs/readme/team-en-dark.png">
+      <img src="docs/readme/team-en.png" width="310" alt="A Commander tracks three tasks for restoring tool tabs, shell paths, and project switching">
+    </picture>
+  </td>
+</tr>
+<tr>
+  <td width="50%" valign="middle">
+    <h3>Radar turns feedback into tasks</h3>
+    <p><a href="docs/api.md#project-radar">Radar</a> groups related reports from GitHub, email, Feishu, and Reddit, preserving each message and its source.</p>
+    <p>Review the reports and select <strong>Start Topic</strong> to have an agent investigate, or let agents pick up new issues automatically.</p>
+  </td>
+  <td width="50%" align="center" valign="middle">
+    <picture>
+      <source media="(prefers-color-scheme: dark)" srcset="docs/readme/radar-en-dark.png">
+      <img src="docs/readme/radar-en.png" width="340" alt="Two reports of a login failure from separate sources with a Start Topic action">
+    </picture>
+  </td>
+</tr>
+<tr>
+  <td width="50%" valign="middle">
+    <h3>Race multiple agents</h3>
+    <p>Give agents or teams the same bug. Each tries a fix in a separate workspace. Review the code and test results before picking one.</p>
+  </td>
+  <td width="50%" align="center" valign="middle">
+    <picture>
+      <source media="(prefers-color-scheme: dark)" srcset="docs/readme/race-en-dark.png">
+      <img src="docs/readme/race-en.png" width="310" alt="Three of five terminal layouts are ready to review">
+    </picture>
+  </td>
+</tr>
+<tr>
+  <td width="50%" valign="middle">
+    <h3>See what’s left to merge</h3>
+    <p>Pending merge shows completed topics across your space with uncommitted changes, unpushed commits, or unmerged branches. Select one to reopen the original session.</p>
+  </td>
+  <td width="50%" align="center" valign="middle">
+    <picture>
+      <source media="(prefers-color-scheme: dark)" srcset="docs/readme/merge-en-dark.png">
+      <img src="docs/readme/merge-en.png" width="100%" alt="Pending changes with their projects, machines, and Git status">
+    </picture>
+  </td>
+</tr>
+<tr>
+  <td width="50%" valign="middle">
+    <h3>Schedule work with Cala Bot</h3>
+    <p>Ask the puffin for a list of unmerged changes every Friday. Start another job in the same chat and follow each one as it runs.</p>
+  </td>
+  <td width="50%" align="center" valign="middle">
+    <picture>
+      <source media="(prefers-color-scheme: dark)" srcset="docs/readme/bot-en-dark.png">
+      <img src="docs/readme/bot-en.png" width="100%" alt="Drafting a weekly report request in Cala Bot">
+    </picture>
+  </td>
+</tr>
+</table>
 
 ## Quick start
 
-Open `/app` on a running Core for the desktop workspace. On iPhone, open the [Cala iOS app](ios/README.md). Enter a pairing code from the desktop app.
+On macOS or Linux, install stable Rust, Node.js 22.12 or later, and npm. Run these commands from the repository root to launch the desktop app.
 
-To use your own projects, you need macOS or Linux, stable Rust, Node.js 22.12 or newer, and at least one signed-in CLI. From the repository root, build Core once.
-
-```bash
-cargo build --locked -p cala-core
-```
-
-Start the desktop app. It connects to Core if it is already running, or starts it automatically. Core keeps running when the window closes.
-
-```bash
+```sh
 npm --prefix desktop ci
+npm --prefix desktop run build:desktop
+cargo build --locked -p cala-core
 npm --prefix desktop start
 ```
 
-## Docs
+On first launch, [set up an agent](docs/agents.md). Press <kbd>⌘ K</kbd> or <kbd>Ctrl K</kbd> and type what you want to do. If you don’t have a project yet, start in **Inspiration**.
 
-- [Cala CLI and built-in agent skill](docs/cli.md)
-- [Agent setup](docs/agents.md)
-- [Feishu and Lark connector](docs/connectors/feishu-setup.md)
-- [API reference](docs/api.md)
+The desktop app connects to Cala Core or starts it automatically. Closing the window leaves tasks running as long as Core and the machines running the agents stay online.
+
+### Connect another device
+
+Open **Settings → Devices → Pairing code** on the host computer. The eight-digit code expires in five minutes.
+
+- **Browser** — Open the [local workspace](http://127.0.0.1:4318/app) on the same computer and enter the code.
+- **iPhone** — [Build and install the iOS app](ios/README.md), tap **Connect computer**, and enter the code. Your phone must be able to reach the host.
+- **Another computer** — Enter the code under **Settings → Devices → Add device** or [connect over SSH](docs/remote-pairing.md). For a headless host, see [Core and CLI releases](docs/core-release.md).
+
+## Development and integrations
+
+- [Desktop and iOS development](desktop/README.md) · [Mobile features](docs/mobile-features.md)
+- [CLI and built-in skill](docs/cli.md) · [HTTP API](docs/api.md)
+- [Feishu and Lark](docs/connectors/feishu-setup.md) · [Slack connector](connectors/slack/)
+
+[MIT License](LICENSE)
