@@ -156,7 +156,7 @@ export function RaceRoster({round:{race,groups},label,expansion,onTask,onAttenti
               <RaceBadge index={i} status={status}/>
             </button>;
           })}
-          {more>0&&<button type="button" className="race-cell race-more" data-later aria-label={uiText('showRaceEntries',{value:more})}
+          {more>0&&<button type="button" className="race-cell race-more" data-later aria-label={more===1?uiText('showOneRaceEntry'):uiText('showRaceEntries',{value:more})}
             onPointerEnter={()=>setHighlight(undefined)} onFocus={()=>setHighlight(undefined)}
             onClick={toggle}>+{more}</button>}
         </div>}

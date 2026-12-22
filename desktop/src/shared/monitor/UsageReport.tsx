@@ -255,7 +255,7 @@ export function UsageReport({
             </strong>
             <span>
               <MessageSquare size={15} />
-              {hasReading ? day?.turns : '—'} {uiText('turnsUnit')}
+              {hasReading ? day?.turns : '—'} {uiText(hasReading && day?.turns === 1 ? 'turnUnit' : 'turnsUnit')}
             </span>
             {daily.cache != null && (
               <span>
@@ -288,7 +288,7 @@ export function UsageReport({
         {unavailable > 0 && (
           <div className="token-unavailable" role="status">
             <span>
-              {unavailable} {uiText('unavailableDevices')}
+              {unavailable} {uiText(unavailable === 1 ? 'unavailableDevice' : 'unavailableDevices')}
             </span>
             <button
               className="settings-button"

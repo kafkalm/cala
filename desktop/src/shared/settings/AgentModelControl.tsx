@@ -15,8 +15,12 @@ type Props={
 };
 function count(offers:Offer[]){
   if(offers.length===1)return offers[0].name+(offers[0].api?' API':'');
-  const n=offers.filter(o=>!o.api).length;
-  return [n?uiText('modelAccountCount',{count:n}):'',offers.length>n?uiText('modelApiCount',{count:offers.length-n}):''].filter(Boolean).join(' · ');
+  const accounts=offers.filter(o=>!o.api).length;
+  const apis=offers.length-accounts;
+  return [
+    accounts && uiText(accounts===1?'modelOneAccount':'modelAccountCount',{count:accounts}),
+    apis && uiText(apis===1?'modelOneApi':'modelApiCount',{count:apis}),
+  ].filter(Boolean).join(' · ');
 }
 export function AgentModelControl({api,hostId,providers,native,accounts,permissionModes,value,onChange,disabled,revision}:Props){
   const {agent,model,reasoning_effort:effort,provider_id:provider}=value;

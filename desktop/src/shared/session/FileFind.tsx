@@ -82,7 +82,7 @@ export function useFileFind(active:boolean,mode:string,text:string,patch?:unknow
     <output aria-live="polite">{query&&(count?current+1+'/'+count:'0/0')}</output>
     <button type="button" disabled={!count} aria-label={uiText('previousMatch')} onClick={()=>move(-1)}><ArrowUp size={15}/></button>
     <button type="button" disabled={!count} aria-label={uiText('nextMatch')} onClick={()=>move(1)}><ArrowDown size={15}/></button>
-    <button type="button" aria-label={uiText('close')+label} onClick={close}><X size={15}/></button>
+    <button type="button" aria-label={uiText('closeNamed',{name:label})} onClick={close}><X size={15}/></button>
   </div>;
   return {source,trigger,bar,show};
 }

@@ -161,7 +161,7 @@ test('Structured plans, patches, MCP images and approval receipts survive histor
   {method:'item/completed',params:{turnId:'t',item:{id:'shot',type:'mcpToolCall',tool:'screenshot',result:{content:[{type:'image',mimeType:'image/png',data:'abc'}]}}}},
  ]);
  list.push({id:4,task_id:'task',kind:'request.pending',payload:{id:'r',interaction:{kind:'approval',actions:[{id:'a0',label:'Allow once'}]}}},{id:5,task_id:'task',kind:'request.answered',payload:{id:'r',reply:{kind:'approval',action_id:'a0'}}});
- const rows=transcript(list,task);assert.equal(rows.find(r=>r.kind==='plan')?.steps?.[0].step,'Test');assert.equal(rows.find(r=>r.kind==='diff')?.files?.[0].path,'a.ts');assert.equal(rows.find(r=>r.kind==='image')?.src,'data:image/png;base64,abc');assert.equal(rows.find(r=>r.kind==='receipt')?.text,'Allow once');
+ const rows=transcript(list,task);assert.equal(rows.find(r=>r.kind==='plan')?.steps?.[0].step,'Test');assert.equal(rows.find(r=>r.kind==='diff')?.files?.[0].path,'a.ts');assert.equal(rows.find(r=>r.kind==='image')?.src,'data:image/png;base64,abc');assert.equal(rows.find(r=>r.kind==='receipt')?.text,'Allow Once');
 });
 test('Claude renders tool output, edits and final message without duplicate streamed text',()=>{
  const wrap=(event:any)=>({method:'claude/event',params:{turnId:'t',event}});

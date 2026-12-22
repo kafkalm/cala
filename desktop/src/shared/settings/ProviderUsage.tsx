@@ -57,7 +57,7 @@ export function resetLabel(reset:Date){
  const today=reset.toDateString()===new Date().toDateString();
  const locale=currentLocale();
  const time=reset.toLocaleTimeString(locale,{hour:locale.startsWith('zh')?'2-digit':'numeric',minute:'2-digit'});
- const date=today?uiText('today'):reset.toLocaleDateString(locale,{month:locale.startsWith('zh')?'long':'short',day:'numeric'});
+ const date=today?uiText('today').toLocaleLowerCase(locale):reset.toLocaleDateString(locale,{month:locale.startsWith('zh')?'long':'short',day:'numeric'});
  return uiText('resetsAt',{value:date,value2:time});
 }
 
@@ -91,7 +91,7 @@ export function AccountQuota({quota,loading,failed,durationOnly}:{durationOnly?:
    return <div key={w.id} className="am-window" data-level={remaining===0?'empty':remaining!=null&&remaining<=20?'low':undefined}>
     <span>{durationOnly?windowDuration(w):label}</span>
     <strong>{value}</strong>
-    {remaining!=null&&<meter min={0} max={100} value={remaining} aria-label={label+uiText('remainingQuota')} aria-valuetext={value}/>}
+    {remaining!=null&&<meter min={0} max={100} value={remaining} aria-label={label+' · '+uiText('remainingQuota')} aria-valuetext={value}/>}
     {reset&&<time dateTime={reset.toISOString()} title={reset.toLocaleString(currentLocale())}>{resetLabel(reset)}</time>}
    </div>
   })}

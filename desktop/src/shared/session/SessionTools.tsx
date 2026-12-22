@@ -85,7 +85,7 @@ export function ToolTabList({
               className="tool-tab-close"
               type="button"
               tabIndex={current ? 0 : -1}
-              aria-label={uiText('close') + tab.name}
+              aria-label={uiText('closeNamed', {name: tab.name})}
               onClick={() => close(tab.id)}
             >
               <X size={13} />

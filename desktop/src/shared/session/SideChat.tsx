@@ -73,7 +73,7 @@ export function ChatSwitch({side,select,close}:{side:boolean;select:(side:boolea
         <Tabs.Tab value="side"><GitBranch size={15}/>{uiText('sideChat')}</Tabs.Tab>
       </Tabs.List>
     </Tabs.Root>
-    <button type="button" className="session-back" aria-label={uiText('close')+' '+uiText('sideChat')} onClick={close}><X size={18}/></button>
+    <button type="button" className="session-back" aria-label={uiText('closeNamed',{name:uiText('sideChat')})} onClick={close}><X size={18}/></button>
   </div>;
 }
 
@@ -108,7 +108,7 @@ export function SideChat({multiline,chat,agent,visible,parallel,collapse,close,.
     {parallel&&<header className="side-heading">
       <GitBranch size={16}/><strong>{uiText('sideChat')}</strong>
       <button className="session-back" onClick={collapse} aria-label={uiText('collapse')} title={uiText('collapse')}><Minus size={16}/></button>
-      <button className="session-back" onClick={close} aria-label={uiText('close')+' '+uiText('sideChat')} title={uiText('close')}><X size={16}/></button>
+      <button className="session-back" onClick={close} aria-label={uiText('closeNamed',{name:uiText('sideChat')})} title={uiText('close')}><X size={16}/></button>
     </header>}
     <div className="session-scroll" ref={scroll} onScroll={e=>{
       const el=e.currentTarget;

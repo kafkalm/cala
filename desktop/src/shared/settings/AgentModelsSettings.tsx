@@ -455,7 +455,7 @@ export function SubscriptionAccounts({api,hostId,onChange,markDirty,provider,ena
     <AgentIcon agent={agent} size={22}/><strong>{title}{!provider.terminal_login&&uiText('plan')}</strong>
     {expanded?<ChevronDown size={14}/>:<ChevronRight size={14}/>}
    </button>
-   {onAccounts&&!!accounts.length&&!expanded&&<small className="am-muted">{!signedIn&&!multiple?uiText('cardLogin'):uiText('modelAccountCount',{count:accounts.length})}</small>}
+   {onAccounts&&!!accounts.length&&!expanded&&<small className="am-muted">{!signedIn&&!multiple?uiText('cardLogin'):uiText(accounts.length===1?'modelOneAccount':'modelAccountCount',{count:accounts.length})}</small>}
    {multiple&&!onAccounts&&<label className="am-switch">{uiText('autoSwitch')}
     <Switch.Root className="topic-switch" checked={auto} disabled={pendingChange==='account'}
       aria-busy={pendingChange==='policy'} readOnly={pendingChange==='policy'}

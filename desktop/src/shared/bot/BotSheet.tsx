@@ -432,7 +432,7 @@ export function BotConversation({
                   }}
                 >
                   <Reply size={14} />
-                  <span>{draft.quote.name}{offlineOwner(draft.quote.flow) && ' · '+offlineOwner(draft.quote.flow)+' '+t('offline')}</span>
+                  <span>{draft.quote.name}{offlineOwner(draft.quote.flow) && ' · '+offlineOwner(draft.quote.flow)+t('offline')}</span>
                   <X size={14} />
                 </button>
               )}
