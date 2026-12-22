@@ -168,8 +168,9 @@ function ActivityGroup({entries,working}:{entries:ChatEntry[];working:boolean}){
   const Status=active?LoaderCircle:failed?X:Check;
   return <details className="chat-activity activity-group" data-failed={failed||undefined}>
     <summary aria-label={uiText('sessionActivity')+' · '+(latest.title||uiText('toolCall'))}>
-      <Status size={14} className={active?'status-spin':undefined}/>
+      {latest.status!=='interrupted'&&<Status size={14} className={active?'status-spin':undefined}/>}
       <span>{latest.title||uiText('sessionActivity')}</span>
+      {latest.interruptedMs!==undefined&&<small>{latest.interruptedMs<1000?'<'+duration(1000):duration(latest.interruptedMs)}</small>}
       {entries.length>1&&<small>×{entries.length}</small>}
       {since!==undefined&&<small><WorkingTime since={since}/></small>}
       <ChevronDown size={14}/>

@@ -220,7 +220,11 @@ impl Repository<'_> {
         );
         crate::orchestration::claim(tx, id, dispatch)?;
         // A failed first launch may not have acquired a provider thread yet.
-        let resume = reply.is_some() && (!dispatch || provider.is_some());
+        // A stop before session.ready leaves no native thread carrying the original goal.
+        let first_reply = reply
+            .filter(|_| !dispatch && status == "interrupted" && provider.is_none())
+            .map(|message| format!("{prompt}\n\n{message}"));
+        let resume = reply.is_some() && first_reply.is_none() && (!dispatch || provider.is_some());
         super::validate_start(&status, resume, provider.is_some())?;
         let (access, provider) = Self::apply_next_config(tx, id)?;
         tx.execute(
@@ -236,7 +240,7 @@ impl Repository<'_> {
         )?;
         Ok((
             workdir,
-            reply.unwrap_or(&prompt).to_owned(),
+            first_reply.unwrap_or_else(|| reply.unwrap_or(&prompt).to_owned()),
             access,
             provider,
         ))

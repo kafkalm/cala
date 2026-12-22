@@ -56,8 +56,9 @@ test('incomplete history and interrupted runs do not lend timestamps to another 
    timed(11,'turn.started'),timed(15,'completed',{summary:'Fixed'}),
    timed(16,'started',{prompt:'Verify'}),timed(18,'failed'),
    timed(20,'completed',{summary:'No start'}),
- ],task).filter(row=>row.kind==='assistant');
- assert.deepEqual(rows.map(row=>row.execution?.workedMs),[undefined,4000,undefined]);
+ ],task);
+ assert.equal(rows.find(row=>row.status==='interrupted'&&row.interruptedMs!==undefined)?.interruptedMs,2000);
+ assert.deepEqual(rows.filter(row=>row.kind==='assistant').map(row=>row.execution?.workedMs),[undefined,4000,undefined]);
 });
 test('user messages retain their individual Core send times and original Markdown',()=>{
  const times=['2026-12-16T13:07:00.230Z','2026-12-16T13:08:20.401Z'];

@@ -16,6 +16,7 @@ export interface SessionEvent {cacheDetail?:boolean;id:number;task_id:string;kin
 export interface FilePatch {path:string;diff:string}
 export interface ChatEntry {
   workingSince?:number;
+  interruptedMs?:number;
   pendingReply?:boolean;
   change?:{from:SessionChoice;to:SessionChoice};
   command?:string;
@@ -284,10 +285,12 @@ export function transcript(events:SessionEvent[], task:SessionTask, hasEarlier=f
       const previous=entries.get('provider-quota-wait');if(previous)put({...previous,status:'completed'});
     }else if(['completed','failed','interrupted'].includes(event.kind)){
       for(const entry of turnRows.values())if(entry.status==='running')entry.status=event.kind;
+      const workedMs=startedAt&&event.created_at
+        ?(waitingSince??Date.parse(event.created_at))-Date.parse(startedAt)-waitedMs
+        :NaN;
       if(event.kind==='completed'){
         if(p.summary&&p.summary!==legacySummary&&p.summary!==lastReply?.text)put({id,kind:'assistant',text:p.summary});
         if(lastReply&&startedAt&&event.created_at){
-          const workedMs=(waitingSince??Date.parse(event.created_at))-Date.parse(startedAt)-waitedMs;
           if(workedMs>=0){
             // A final frame can replace a temporary stream or individual file changes.
             const steps=[...turnRows.values()].filter(row=>row!==lastReply&&entries.has(row.id));
@@ -297,7 +300,11 @@ export function transcript(events:SessionEvent[], task:SessionTask, hasEarlier=f
             }
           }
         }
-      }else put({id,kind:'activity',title:event.kind,status:event.kind,text:p.error||p.reason||''});
+      }else put({
+        id,kind:'activity',status:event.kind,text:p.error||p.reason||'',
+        title:event.kind==='interrupted'?uiText('interrupted'):event.kind,
+        interruptedMs:event.kind==='interrupted'&&workedMs>=0?workedMs:undefined,
+      });
       turnRows.clear();
       startedAt=undefined;
       waitingSince=undefined;

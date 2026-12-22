@@ -369,7 +369,7 @@ export function useSession(
     open: openArtifact,
     loadFile,
   };
-  const [controlAction, setPending] = useState<'run' | 'resume' | 'stop' | 'respond'>(),
+  const [controlAction, setPending] = useState<'run' | 'stop' | 'respond'>(),
     [error, setError] = useState('');
   const pending = delivery ? 'send' : controlAction;
   const [readError, setReadError] = useState('');
@@ -798,7 +798,7 @@ export function useSession(
       return message;
     }
   }
-  async function control(action: 'run' | 'resume' | 'stop') {
+  async function control(action: 'run' | 'stop') {
     setPending(action);
     setError('');
     try {
@@ -974,11 +974,9 @@ export function useSession(
   const runLabel =
     task.status === 'queued'
       ? t('spaceRun')
-      : !inactive && task.status === 'interrupted'
-        ? uiText('resume')
-        : !inactive && task.status === 'failed' && !task.session.native_session_id
-          ? uiText('retry')
-          : undefined;
+      : !inactive && task.status === 'failed' && !task.session.native_session_id
+        ? uiText('retry')
+        : undefined;
 
   function messages(separateStop = false) {
     return (
@@ -1087,11 +1085,11 @@ export function useSession(
               <button
                 className="chat-run"
                 disabled={busy || !verified}
-                aria-busy={pending === 'run' || pending === 'resume'}
-                onClick={() => void control(task.status === 'interrupted' ? 'resume' : 'run')}
+                aria-busy={pending === 'run'}
+                onClick={() => void control('run')}
               >
                 <span>{runLabel}</span>
-                {(pending === 'run' || pending === 'resume') && <LoaderCircle className="spin" size={16} />}
+                {pending === 'run' && <LoaderCircle className="spin" size={16} />}
               </button>
             )}
             {cachedAttention && !verified && !requests.length && (

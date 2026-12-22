@@ -320,6 +320,24 @@ mod tests {
     use crate::sqlite::Db;
 
     #[test]
+    fn reply_after_early_interrupt_preserves_goal() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("db");
+        let db = Db::open(&path, dir.path()).unwrap();
+        let topic = db.topics().topic("inspiration", "test").unwrap();
+        let task = db
+            .tasks()
+            .task(&topic.id, "Fix", "Original goal", "ask_for_approval")
+            .unwrap();
+        let id = &task.id;
+        db.tasks().claim(id, None, false).unwrap();
+        db.tasks().finish(id, "interrupted", json!({})).unwrap();
+        let (_, prompt, _, provider) = db.tasks().claim(id, Some("Use blue"), false).unwrap();
+        assert_eq!(prompt, "Original goal\n\nUse blue");
+        assert!(provider.is_none());
+    }
+
+    #[test]
     fn failed_launch_keeps_bounded_history_and_the_requested_retry_prompt() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("db");
