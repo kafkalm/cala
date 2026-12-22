@@ -103,6 +103,7 @@ export function indexBoard(snapshot?: Snapshot) {
   const projectDevices = new Map<string, ExecutionDevice>();
   const projectsById = new Map(projects.map((item) => [item.id, item]));
   const cards: BoardCard[] = [];
+  const done: BoardCard[] = [];
   const counts = new Map<string, { total: number; working: number; attention: number }>();
   for (const item of topics) {
     topicsById.set(item.id, item);
@@ -114,7 +115,8 @@ export function indexBoard(snapshot?: Snapshot) {
     if (item.status === 'working') count.working++;
     if (item.status === 'needs_you') count.attention++;
     counts.set(project, count);
-    cards.push({
+    const lane = item.status === 'done' ? done : cards;
+    lane.push({
       id: item.id,
       title: item.title,
       project,
@@ -125,6 +127,8 @@ export function indexBoard(snapshot?: Snapshot) {
       sessions: [],
     });
   }
+  const finished = (card: BoardCard) => topicsById.get(card.id)?.timing?.finished_at ?? 0;
+  done.sort((a, b) => finished(b) - finished(a));
   const projectSummaries = projects.map((project) => ({
     ...project,
     ...(counts.get(project.id) ?? { total: 0, attention: 0, working: 0 }),
@@ -137,7 +141,7 @@ export function indexBoard(snapshot?: Snapshot) {
     topicsById,
     projectsById,
     tasksById,
-    cards,
+    cards: cards.concat(done),
     counts,
     projectSummaries,
   };

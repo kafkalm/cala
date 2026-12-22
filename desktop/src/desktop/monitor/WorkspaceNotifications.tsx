@@ -58,8 +58,8 @@ export function WorkspaceNotifications({
       {panels.map((kind) => {
         const isMerge = kind === 'merge';
         const label = isMerge ? t('pendingMerge') : t('boardNeedsYou');
-        const count = loading ? '…' : isMerge ? mergeCount(queue) : pending.length;
-        const description = label + ' ' + (count === '?' ? t('gitUnknown') : count);
+        const count = loading ? null : isMerge ? mergeCount(queue) : pending.length;
+        const description = count === null ? label : label + ' ' + (count === '?' ? t('gitUnknown') : count);
         const capped = typeof count === 'number' && count > 99;
         const Icon = isMerge ? GitMerge : Bell;
         return (
@@ -80,7 +80,7 @@ export function WorkspaceNotifications({
               aria-label={description}
             >
               <Icon size={19} strokeWidth={1.75} aria-hidden="true" />
-              {count !== 0 && <strong key={count}>{capped ? '99+' : count}</strong>}
+              {!!count && <strong key={count}>{capped ? '99+' : count}</strong>}
             </TooltipButton>
             <Popover.Portal container={document.querySelector('.workspace-app')}>
               <Popover.Positioner className="base-positioner" align="end" sideOffset={8} collisionPadding={8}>

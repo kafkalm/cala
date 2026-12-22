@@ -51,6 +51,22 @@ test('archived topics stay searchable and undo preserves position without affect
     ['two', 'old'],
   );
 });
+test('done cards follow latest completion across projects and after a rerun', () => {
+  const topics: Snapshot['topics'] = [
+    { id: 'old', project_id: 'a', title: 'Old', status: 'done', timing: { finished_at: 10 } },
+    { id: 'unknown', project_id: 'a', title: 'Unknown', status: 'done' },
+    { id: 'new', project_id: 'b', title: 'New', status: 'done', timing: { finished_at: 30 } },
+    { id: 'tie', project_id: 'a', title: 'Tie', status: 'done', timing: { finished_at: 30 } },
+  ];
+  const order = (project = 'ALL') => {
+    const index = indexBoard({ topics, tasks: [], projects: [] });
+    return boardView(index, project, [], []).visibleBoardRows.map(card => card.id);
+  };
+  assert.deepEqual(order(), ['new', 'tie', 'old', 'unknown']);
+  assert.deepEqual(order('a'), ['tie', 'old', 'unknown']);
+  topics[0].timing = { finished_at: 40 };
+  assert.deepEqual(order(), ['old', 'new', 'tie', 'unknown']);
+});
 test('mobile attention spans projects and shows each pending approval once', () => {
   const view = boardView(fixture(), 'b', [], [
     {

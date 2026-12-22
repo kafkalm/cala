@@ -38,7 +38,7 @@ export function GitStatus({ git, details = false }: { git?: TopicGit; details?: 
 
 export function mergeCount(queue: Queue) {
   if (queue.pending.length) return queue.pending.length;
-  if (queue.checking) return '…';
+  if (queue.checking) return null;
   return queue.uncertain.length ? '?' : 0;
 }
 

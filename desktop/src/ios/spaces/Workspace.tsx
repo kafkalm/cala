@@ -153,6 +153,7 @@ function IOSSpace(props: WorkspaceProps) {
     />
   );
 
+  const mergeBadge = mergeCount(queue);
   const picker = <ChoicePicker {...spacePicker} triggerStyle="capsule" />;
   const content = (
     <>
@@ -163,7 +164,7 @@ function IOSSpace(props: WorkspaceProps) {
               <summary>
                 <GitMerge size={18} />
                 <strong>{uiText('pendingMerge')}</strong>
-                <span className="mobile-count">{mergeCount(queue)}</span>
+                {mergeBadge !== null && <span className="mobile-count">{mergeBadge}</span>}
                 <ChevronRight size={17} />
               </summary>
               <MergeList queue={queue} open={openMerge} />
