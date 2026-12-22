@@ -25,7 +25,7 @@
 .workspace-header .command-trigger:focus-within {background:var(--card);border-color:var(--action-focus);box-shadow:0 0 0 3px var(--qt-accent-soft)}
 .workspace-header .command-trigger svg {color:var(--text-secondary)}
 .liquid-pane button {transition:background-color .16s,box-shadow .16s,transform .16s}
-.liquid-pane button:active:where(:not(.settings-button)) {transform:scale(.985)}
+.liquid-pane button:active:where(:not(.settings-button,.settings-primary)) {transform:scale(.985)}
 @media (prefers-reduced-motion:reduce) {
   .liquid-pane button {transition:none}
   .liquid-pane button:active {transform:none}
@@ -36,7 +36,6 @@
 
 .space-workspace.desktop-app {
   --toolbar-height:60px;
-  --button-fill:#445666;
   --button-surface:#fff;
   --action-focus:#56788e;
   --control-surface:rgb(255 255 255 / 64%);
@@ -74,7 +73,6 @@
   --seam:rgb(222 228 248 / 12%);
   --action-fill:#a9b4fa;
   --action-ink:#161b25;
-  --button-fill:#c2c9d5;
   --button-surface:#2b2c32;
   --action-focus:#a7b5cb;
   --status-cyan:#aab6fe;

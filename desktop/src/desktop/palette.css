@@ -59,6 +59,14 @@
   --frame-shadow:rgb(0 0 0 / 55%);
   --inset-shadow:rgb(0 0 0 / 20%);
 }
+.space-workspace.desktop-app {
+  --button-fill:#DDE9EA;
+  --button-ink:#135F69;
+}
+.space-workspace.desktop-app[data-theme=dark] {
+  --button-fill:#22242E;
+  --button-ink:#C2CAF8;
+}
 .workspace-layout {
   isolation:isolate;
   background:var(--pane);

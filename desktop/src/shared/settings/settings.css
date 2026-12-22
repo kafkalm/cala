@@ -20,8 +20,9 @@
 
 /* Entry points open a view or a form. Reserve the stronger fill for committing an action. */
 .settings-primary {
+  font-size:var(--type-body);
   background:var(--button-fill);
-  color:var(--action-ink);
+  color:var(--button-ink,var(--action-ink));
   border-color:transparent;
   border-radius:10px;
   box-shadow:0 1px 2px var(--inset-shadow);

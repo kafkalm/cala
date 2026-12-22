@@ -1783,7 +1783,7 @@ button.settings-primary.form-submit[aria-busy=true] {opacity:1;cursor:progress}
 .session-request .chat-review-actions button:enabled:hover {background:var(--selected)}
 .session-request .chat-review-actions button[type=submit]:enabled:hover {background:color-mix(in oklab,var(--button-fill) 92%,var(--text-main))}
 .session-configuration .combined-agent-trigger {display:flex;align-items:center;text-align:left;border-radius:7px}
-.session-request .chat-review-actions button[type=submit] {background:var(--button-fill);color:var(--action-ink);border-color:transparent}
+.session-request .chat-review-actions button[type=submit] {background:var(--button-fill);color:var(--button-ink,var(--action-ink));border-color:transparent}
 .session-request .chat-review-actions button {max-width:100%;white-space:normal;overflow-wrap:anywhere;display:inline-flex;align-items:center;justify-content:center;gap:5px}
 .approval-detail {display:grid;grid-template-columns:minmax(0,1fr);gap:10px;padding:14px}
 .approval-heading {font-size:var(--type-title);line-height:var(--leading-title);font-weight:600;overflow-wrap:anywhere}
@@ -2509,8 +2509,9 @@ button.session-context-meter:hover,button.session-context-meter[data-popup-open]
 
 /* Entry points open a view or a form. Reserve the stronger fill for committing an action. */
 .settings-primary {
+  font-size:var(--type-body);
   background:var(--button-fill);
-  color:var(--action-ink);
+  color:var(--button-ink,var(--action-ink));
   border-color:transparent;
   border-radius:10px;
   box-shadow:0 1px 2px var(--inset-shadow);
@@ -5824,6 +5825,14 @@ button.race-alert {
   --frame-shadow:rgb(0 0 0 / 55%);
   --inset-shadow:rgb(0 0 0 / 20%);
 }
+.space-workspace.desktop-app {
+  --button-fill:#DDE9EA;
+  --button-ink:#135F69;
+}
+.space-workspace.desktop-app[data-theme=dark] {
+  --button-fill:#22242E;
+  --button-ink:#C2CAF8;
+}
 .workspace-layout {
   isolation:isolate;
   background:var(--pane);
@@ -5875,7 +5884,7 @@ button.race-alert {
 .workspace-header .command-trigger:focus-within {background:var(--card);border-color:var(--action-focus);box-shadow:0 0 0 3px var(--qt-accent-soft)}
 .workspace-header .command-trigger svg {color:var(--text-secondary)}
 .liquid-pane button {transition:background-color .16s,box-shadow .16s,transform .16s}
-.liquid-pane button:active:where(:not(.settings-button)) {transform:scale(.985)}
+.liquid-pane button:active:where(:not(.settings-button,.settings-primary)) {transform:scale(.985)}
 @media (prefers-reduced-motion:reduce) {
   .liquid-pane button {transition:none}
   .liquid-pane button:active {transform:none}
@@ -5886,7 +5895,6 @@ button.race-alert {
 
 .space-workspace.desktop-app {
   --toolbar-height:60px;
-  --button-fill:#445666;
   --button-surface:#fff;
   --action-focus:#56788e;
   --control-surface:rgb(255 255 255 / 64%);
@@ -5924,7 +5932,6 @@ button.race-alert {
   --seam:rgb(222 228 248 / 12%);
   --action-fill:#a9b4fa;
   --action-ink:#161b25;
-  --button-fill:#c2c9d5;
   --button-surface:#2b2c32;
   --action-focus:#a7b5cb;
   --status-cyan:#aab6fe;
@@ -6758,9 +6765,8 @@ button.wm-cell:hover {
 
 .desktop-app .board-context .board-new-topic {
   display:inline-flex;align-items:center;justify-content:center;flex:none;white-space:nowrap;
-  height:34px;padding:0 12px;gap:5px;font-size:var(--type-body);cursor:pointer;
+  height:34px;padding:0 12px;gap:5px;cursor:pointer;
 }
-.desktop-app .board-new-topic:active {filter:brightness(.9)}
 
 .project-rail .theme-switch {width:2.85rem;height:1.55rem}
 .project-rail .theme-switch .cove-sun {translate:3px 0}
@@ -6854,11 +6860,16 @@ button.wm-cell:hover {
   &:enabled:hover {background:var(--nav-hover);color:var(--text-main)}
   &:enabled:active {background:var(--nav-current)}
 }
-.desktop-app .settings-primary {border-radius:8px}
+.desktop-app .settings-primary {border-radius:8px;box-shadow:none}
+.space-workspace.desktop-app .settings-primary {
+  &:hover:enabled {background:color-mix(in oklab,var(--button-fill) 92%,var(--button-ink))}
+  &:active:enabled {background:color-mix(in oklab,var(--button-fill) 84%,var(--button-ink))}
+}
 @media(prefers-reduced-motion:no-preference) {
   .desktop-app :is(.settings-button,.settings-primary) {
-    transition:background-color 120ms ease,border-color 120ms ease,box-shadow 120ms ease;
+    transition:background-color 120ms ease,border-color 120ms ease,box-shadow 120ms ease,scale 180ms cubic-bezier(.2,.9,.3,1.35);
   }
+  .desktop-app .settings-primary:active:enabled {scale:.97;transition-duration:70ms;transition-timing-function:ease-out}
 }
 .desktop-app .workspace-settings {
   .settings-navigation {padding:12px;gap:3px;border-color:var(--qt-border-soft);scrollbar-width:thin}

@@ -90,11 +90,16 @@
   &:enabled:hover {background:var(--nav-hover);color:var(--text-main)}
   &:enabled:active {background:var(--nav-current)}
 }
-.desktop-app .settings-primary {border-radius:8px}
+.desktop-app .settings-primary {border-radius:8px;box-shadow:none}
+.space-workspace.desktop-app .settings-primary {
+  &:hover:enabled {background:color-mix(in oklab,var(--button-fill) 92%,var(--button-ink))}
+  &:active:enabled {background:color-mix(in oklab,var(--button-fill) 84%,var(--button-ink))}
+}
 @media(prefers-reduced-motion:no-preference) {
   .desktop-app :is(.settings-button,.settings-primary) {
-    transition:background-color 120ms ease,border-color 120ms ease,box-shadow 120ms ease;
+    transition:background-color 120ms ease,border-color 120ms ease,box-shadow 120ms ease,scale 180ms cubic-bezier(.2,.9,.3,1.35);
   }
+  .desktop-app .settings-primary:active:enabled {scale:.97;transition-duration:70ms;transition-timing-function:ease-out}
 }
 .desktop-app .workspace-settings {
   .settings-navigation {padding:12px;gap:3px;border-color:var(--qt-border-soft);scrollbar-width:thin}

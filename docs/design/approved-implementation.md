@@ -18,7 +18,7 @@
 | 手机工作区 | [手机端功能表](../mobile-features.md) | 手机优先处理任务与反馈。会话工具从「⋯」进入，支持审阅和批注。设置里的「高级」收纳设备邀请、连接状态、项目查询和语音。项目与扩展配置保留在桌面。 |
 | 桌面连接器扩展 | [设备和安装管理](proposals/workspace-polish/connector-extensions.png) | 每个服务一张卡，复用 Agent 设备选择。内置连接器随 Cala 发布，设置中隐藏版本和更新入口。右侧垃圾桶悬停和确认框均标明「卸载飞书 / Lark 连接器」或「卸载 Slack 连接器」。保留账号与绑定。 |
 | 手机首次连接 | [三幕引导与配对面板](proposals/mobile-pairing/README.md) | 在任意一幕点「连接电脑」，输入或粘贴 8 位码后自动连接。已有配对直接进入工作区。桌面 Setup 保持原样。 |
-| 工作区明暗配色 | [桌面色板](../../desktop/src/desktop/palette.css) · [按钮样式](../../desktop/src/shared/settings/settings.css) · [移动端色板](mobile-palette.md) | 桌面打开页面或表单用中性表面 `settings-button`，确认提交用 `settings-primary`（浅色 `#445666`，深色 `#c2c9d5`），取消用 `settings-cancel`。选中状态可用主题强调色。手机按移动端语义色渲染。 |
+| 工作区明暗配色 | [桌面色板](../../desktop/src/desktop/palette.css) · [按钮样式](../../desktop/src/shared/settings/settings.css) · [移动端色板](mobile-palette.md) | 桌面打开页面或表单用中性表面 `settings-button`，主按钮 `settings-primary` 用 13px。底色 / 文字色为浅色 `#DDE9EA / #135F69`、深色 `#22242E / #C2CAF8`。悬停、按下时分别混入 8%、16% 文字色，取消用 `settings-cancel`。选中状态可用主题强调色。手机按移动端语义色渲染。 |
 | Cala Bot | [黑羽海鹦](proposals/cala-bot/01-entry/puffin/README.md) · [唤起与双聊](proposals/cala-bot/02-activation/README.md) · [多任务并行](proposals/cala-bot/03-parallel/README.md) · [iOS 实测](proposals/cala-bot/04-ios/README.md) | [当前实现与截图](proposals/cala-bot/implementation/README.md) · 桌面顶栏默认用单色线框海鹦，打开对话或侧栏后显示彩色海鹦。iOS 从底部或侧边操作栏进入。进度在原处更新，结果按到达顺序交付。支持双聊、语音、记忆、历史决策、交付物和定时任务。CLI 操作 Core，客户端执行导航、设置和授权，A2UI 负责提问与确认。 |
 | 桌面顶部 ⌘K | [搜索与创建](proposals/desktop-core-flow/04-command-search-create.png) | 精确匹配优先打开；新诉求在当前项目创建 Topic。 |
 | Duo 底部 Go To | [agy 分层面板](proposals/duo-outer-navigation/go-to-input-agy.png) | 搜索胶囊贴近键盘，结果和新建 Topic 在上方独立卡片。 |

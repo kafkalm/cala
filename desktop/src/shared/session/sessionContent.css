@@ -232,7 +232,7 @@
 .session-request .chat-review-actions button:enabled:hover {background:var(--selected)}
 .session-request .chat-review-actions button[type=submit]:enabled:hover {background:color-mix(in oklab,var(--button-fill) 92%,var(--text-main))}
 .session-configuration .combined-agent-trigger {display:flex;align-items:center;text-align:left;border-radius:7px}
-.session-request .chat-review-actions button[type=submit] {background:var(--button-fill);color:var(--action-ink);border-color:transparent}
+.session-request .chat-review-actions button[type=submit] {background:var(--button-fill);color:var(--button-ink,var(--action-ink));border-color:transparent}
 .session-request .chat-review-actions button {max-width:100%;white-space:normal;overflow-wrap:anywhere;display:inline-flex;align-items:center;justify-content:center;gap:5px}
 .approval-detail {display:grid;grid-template-columns:minmax(0,1fr);gap:10px;padding:14px}
 .approval-heading {font-size:var(--type-title);line-height:var(--leading-title);font-weight:600;overflow-wrap:anywhere}

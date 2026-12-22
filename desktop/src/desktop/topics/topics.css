@@ -22,6 +22,5 @@
 
 .desktop-app .board-context .board-new-topic {
   display:inline-flex;align-items:center;justify-content:center;flex:none;white-space:nowrap;
-  height:34px;padding:0 12px;gap:5px;font-size:var(--type-body);cursor:pointer;
+  height:34px;padding:0 12px;gap:5px;cursor:pointer;
 }
-.desktop-app .board-new-topic:active {filter:brightness(.9)}
