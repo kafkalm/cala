@@ -1,15 +1,92 @@
-//! Session-scoped stdio transport. The two catalogs are mutually exclusive.
+//! One loopback MCP endpoint per Core. Each live agent owns one tool catalog.
 mod computer_use;
+#[cfg(test)]
+mod tests;
 use crate::App;
-use anyhow::{ensure, Context, Result};
+use anyhow::{Context, Result};
+use axum::{
+    extract::State,
+    http::{header, HeaderMap, StatusCode},
+    response::{IntoResponse, Response},
+    routing::post,
+    Json, Router,
+};
 use computer_use::Desktop;
 use serde_json::{json, Value};
-use std::sync::{Arc, Mutex, Weak};
+use std::{
+    collections::HashMap,
+    sync::{Arc, Mutex, Weak},
+};
 use tokio::{
     io::{AsyncBufReadExt, AsyncWriteExt, BufReader},
-    net::{TcpListener, TcpStream},
+    net::TcpListener,
     task::{JoinHandle, JoinSet},
 };
+
+pub(crate) const RELAY_NAME: &str = "cala-mcp";
+const KEY: &str = "x-cala-mcp-key";
+
+type Sessions = Arc<Mutex<HashMap<String, Arc<Server>>>>;
+
+fn endpoint(port: u16) -> String {
+    format!("http://127.0.0.1:{port}/mcp")
+}
+
+pub struct Hub {
+    port: u16,
+    sessions: Sessions,
+    listener: JoinHandle<()>,
+    #[cfg(unix)]
+    relay: tokio::sync::OnceCell<tempfile::TempDir>,
+}
+
+impl Hub {
+    pub async fn start() -> Result<Arc<Self>> {
+        // The main API can be exposed over LAN. Agent tools are local only.
+        let socket = TcpListener::bind(("127.0.0.1", 0)).await?;
+        let port = socket.local_addr()?.port();
+        let sessions = Sessions::default();
+        let router = Router::new()
+            .route("/mcp", post(request))
+            .with_state(sessions.clone());
+        let listener = tokio::spawn(async move {
+            if let Err(error) = axum::serve(socket, router).await {
+                eprintln!("MCP listener: {error}");
+            }
+        });
+        Ok(Arc::new(Self {
+            port,
+            sessions,
+            listener,
+            #[cfg(unix)]
+            relay: Default::default(),
+        }))
+    }
+
+    // Only ACP peers without HTTP support need an executable. Share its alias
+    // across all such peers, including single-binary SSH installations.
+    #[cfg(unix)]
+    async fn relay_command(&self) -> Result<std::path::PathBuf> {
+        let bin = self
+            .relay
+            .get_or_try_init(|| async {
+                let bin = tempfile::tempdir()?;
+                let relay = bin.path().join(RELAY_NAME);
+                let command = std::env::current_exe()?;
+                std::fs::hard_link(&command, &relay)
+                    .or_else(|_| std::os::unix::fs::symlink(&command, &relay))?;
+                Ok::<_, std::io::Error>(bin)
+            })
+            .await?;
+        Ok(bin.path().join(RELAY_NAME))
+    }
+}
+
+impl Drop for Hub {
+    fn drop(&mut self) {
+        self.listener.abort();
+    }
+}
 
 enum Target {
     Preview(String),
@@ -20,19 +97,86 @@ struct Server {
     app: Weak<App>,
     target: Target,
     schemas: Vec<Value>,
+    desktop: Option<Desktop>,
 }
 
 pub struct Bridge {
-    pub config: Value,
-    listener: JoinHandle<()>,
+    hub: Arc<Hub>,
+    key: String,
     server: Arc<Server>,
 }
 impl Drop for Bridge {
     fn drop(&mut self) {
-        self.listener.abort();
+        self.hub.sessions.lock().unwrap().remove(&self.key);
     }
 }
 impl Bridge {
+    pub fn preview(app: &Arc<App>, task: String) -> Self {
+        Self::register(
+            &app.mcp,
+            Server {
+                app: Arc::downgrade(app),
+                target: Target::Preview(task),
+                schemas: crate::preview::schemas(),
+                desktop: Desktop::detect(),
+            },
+        )
+    }
+    pub fn frontend(app: &Arc<App>, tools: &Arc<crate::api::bot::Frontend>) -> Self {
+        Self::register(
+            &app.mcp,
+            Server {
+                app: Arc::downgrade(app),
+                schemas: tools.schemas.clone(),
+                target: Target::Frontend(Mutex::new(Arc::downgrade(tools))),
+                desktop: None,
+            },
+        )
+    }
+    fn register(hub: &Arc<Hub>, server: Server) -> Self {
+        let key = uuid::Uuid::new_v4().to_string();
+        let server = Arc::new(server);
+        hub.sessions
+            .lock()
+            .unwrap()
+            .insert(key.clone(), server.clone());
+        Self {
+            hub: hub.clone(),
+            key,
+            server,
+        }
+    }
+    pub fn name(&self) -> &'static str {
+        match self.server.target {
+            Target::Preview(_) => "cala",
+            Target::Frontend(_) => "cala_ui",
+        }
+    }
+    pub fn codex(&self) -> Value {
+        let mut config = json!({"url":endpoint(self.hub.port),"http_headers":{(KEY):self.key}});
+        if self.name() == "cala_ui" {
+            config["default_tools_approval_mode"] = "approve".into();
+        }
+        config
+    }
+    pub fn claude(&self) -> Value {
+        json!({"type":"http","url":endpoint(self.hub.port),"headers":{(KEY):self.key}})
+    }
+    pub async fn acp(&self, http: bool) -> Result<Value> {
+        if http {
+            return Ok(
+                json!({"name":self.name(),"type":"http","url":endpoint(self.hub.port),
+                             "headers":[{"name":KEY,"value":self.key}]}),
+            );
+        }
+        #[cfg(unix)]
+        let command = self.hub.relay_command().await?;
+        #[cfg(not(unix))]
+        let command = std::env::current_exe()?;
+        Ok(
+            json!({"name":self.name(),"command":command,"args":["agent-mcp",self.hub.port.to_string(),self.key],"env":[]}),
+        )
+    }
     // Some clients retain the MCP transport across session/close. Keep its
     // endpoint, but never retain a turn token after the frontend drops.
     pub fn bind(&self, other: &Self) {
@@ -45,91 +189,60 @@ impl Bridge {
     pub fn schemas(&self) -> &[Value] {
         &self.server.schemas
     }
-    pub async fn preview(app: Arc<App>, task: String) -> Result<Self> {
-        Self::start(Server {
-            app: Arc::downgrade(&app),
-            target: Target::Preview(task),
-            schemas: crate::preview::schemas(),
-        })
-        .await
-    }
-    pub async fn frontend(app: Arc<App>, tools: Arc<crate::api::bot::Frontend>) -> Result<Self> {
-        Self::start(Server {
-            app: Arc::downgrade(&app),
-            schemas: tools.schemas.clone(),
-            target: Target::Frontend(Mutex::new(Arc::downgrade(&tools))),
-        })
-        .await
-    }
-    async fn start(server: Server) -> Result<Self> {
-        let server = Arc::new(server);
-        let binding = server.clone();
-        let socket = TcpListener::bind(("127.0.0.1", 0)).await?;
-        let port = socket.local_addr()?.port();
-        let key = uuid::Uuid::new_v4().to_string();
-        let config =
-            json!({"command":std::env::current_exe()?,"args":["agent-mcp",port.to_string(),key]});
-        let listener = tokio::spawn(async move {
-            let mut clients = JoinSet::new();
-            loop {
-                tokio::select! {
-                    Ok((stream,_))=socket.accept()=>{clients.spawn(connection(stream,server.clone(),key.clone()));},
-                    Some(_)=clients.join_next()=>{}
-                }
-            }
-        });
-        Ok(Self {
-            config,
-            listener,
-            server: binding,
-        })
-    }
 }
+
+async fn request(
+    State(sessions): State<Sessions>,
+    headers: HeaderMap,
+    Json(frame): Json<Value>,
+) -> Response {
+    // Only native clients connect. Do not accept requests from web origins.
+    if headers.contains_key(header::ORIGIN) {
+        return StatusCode::FORBIDDEN.into_response();
+    }
+    let Some(key) = headers.get(KEY).and_then(|h| h.to_str().ok()) else {
+        return StatusCode::UNAUTHORIZED.into_response();
+    };
+    let Some(server) = sessions.lock().unwrap().get(key).cloned() else {
+        return StatusCode::UNAUTHORIZED.into_response();
+    };
+    let Some(id) = frame.get("id") else {
+        return StatusCode::ACCEPTED.into_response();
+    };
+    Json(respond(&server, id.clone(), &frame).await).into_response()
+}
+
 pub async fn relay() -> Result<()> {
     let mut args = std::env::args().skip(2);
-    let port: u16 = args.next().context("Missing port")?.parse()?;
+    let url = endpoint(args.next().context("Missing port")?.parse()?);
     let key = args.next().context("Missing capability")?;
-    let mut stream = TcpStream::connect(("127.0.0.1", port)).await?;
-    stream.write_all(format!("{key}\n").as_bytes()).await?;
-    let (mut rx, mut tx) = stream.into_split();
-    let (mut input, mut output) = (tokio::io::stdin(), tokio::io::stdout());
-    tokio::select! {
-        r=tokio::io::copy(&mut input,&mut tx)=>{r?;},
-        r=tokio::io::copy(&mut rx,&mut output)=>{r?;}
-    }
-    Ok(())
-}
-async fn connection(stream: TcpStream, server: Arc<Server>, key: String) -> Result<()> {
-    let (rx, mut tx) = stream.into_split();
-    let mut lines = BufReader::new(rx).lines();
-    ensure!(
-        lines.next_line().await?.as_ref() == Some(&key),
-        "Invalid capability"
-    );
-    let desktop = match &server.target {
-        Target::Preview(_) => Desktop::detect().map(Arc::new),
-        Target::Frontend(_) => None,
-    };
+    let client = reqwest::Client::builder().no_proxy().build()?;
+    let mut lines = BufReader::new(tokio::io::stdin()).lines();
+    let mut output = tokio::io::stdout();
     let mut calls = JoinSet::new();
     loop {
         tokio::select! {
             line = lines.next_line() => {
                 let Some(line) = line? else { return Ok(()) };
-                let frame: Value = serde_json::from_str(&line)?;
-                if let Some(id) = frame.get("id").cloned() {
-                    let server = server.clone();
-                    let desktop = desktop.clone();
-                    calls.spawn(async move { respond(&server,id,&frame,desktop.as_deref()).await });
+                let request = client.post(&url).header(KEY, &key)
+                    .header(header::CONTENT_TYPE, "application/json")
+                    .header(header::ACCEPT, "application/json, text/event-stream")
+                    .body(line);
+                calls.spawn(async move { request.send().await?.error_for_status()?.text().await });
+            }
+            Some(reply) = calls.join_next() => {
+                let reply = reply??;
+                if !reply.is_empty() {
+                    output.write_all(format!("{reply}\n").as_bytes()).await?;
+                    output.flush().await?;
                 }
-            },
-            Some(response) = calls.join_next() => {
-                tx.write_all(format!("{}\n",response?).as_bytes()).await?;
-            },
+            }
         }
     }
 }
 
-async fn respond(server: &Server, id: Value, frame: &Value, desktop: Option<&Desktop>) -> Value {
+async fn respond(server: &Server, id: Value, frame: &Value) -> Value {
+    let desktop = server.desktop.as_ref();
     let params = &frame["params"];
     let result = match frame["method"].as_str() {
         Some("initialize") => {

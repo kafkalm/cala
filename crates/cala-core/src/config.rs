@@ -72,6 +72,7 @@ pub async fn load() -> Result<(Arc<App>, std::fs::File)> {
         data,
         token,
         cli_sessions: Default::default(),
+        mcp: agent_mcp::Hub::start().await?,
         bot_updates: Default::default(),
         bot_processes: Default::default(),
         bot_home_processes: Default::default(),

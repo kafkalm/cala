@@ -109,8 +109,7 @@ fn offers_compact(commands: &Value) -> bool {
 /// Each launch gets exactly one tool surface. Bot sessions never inherit the
 /// Task's preview or computer-use server.
 pub(crate) enum Tools {
-    Preview(Value),
-    Frontend(crate::agent_mcp::Bridge),
+    Mcp(crate::agent_mcp::Bridge),
     Dynamic(Vec<Value>),
 }
 
@@ -154,7 +153,7 @@ pub struct Agent {
     image_prompt: bool,
     manual_compact: bool,
     dynamic_tools: Vec<Value>,
-    mcp_servers: serde_json::Map<String, Value>,
+    mcp_http: bool,
     instructions: Instructions,
     profile: Option<tempfile::TempDir>,
     api_model: Option<acp_api::ApiModel>,
@@ -186,27 +185,11 @@ impl Agent {
             .map(str::to_owned)
             .unwrap_or_else(|| Uuid::new_v4().to_string());
 
-        let mut mcp_servers = serde_json::Map::new();
-        let mut dynamic_tools = vec![];
-        let mut bridge = None;
-        match tools {
-            Some(Tools::Preview(tool)) => {
-                mcp_servers.insert("cala".into(), tool);
-            }
-            Some(Tools::Frontend(b)) => {
-                let mut server = b.config.clone();
-                bridge = Some(b);
-                // A pre-existing Codex thread can only acquire the window
-                // catalog over MCP. Give this turn-local bridge the same
-                // behavior as dynamicTools. Core still validates each call.
-                if kind == AgentKind::Codex {
-                    server["default_tools_approval_mode"] = "approve".into();
-                }
-                mcp_servers.insert("cala_ui".into(), server);
-            }
-            Some(Tools::Dynamic(tools)) => dynamic_tools = tools,
-            None => {}
-        }
+        let (bridge, dynamic_tools) = match tools {
+            Some(Tools::Mcp(bridge)) => (Some(bridge), vec![]),
+            Some(Tools::Dynamic(tools)) => (None, tools),
+            None => (None, vec![]),
+        };
         let mut args = (kind.adapter().launch)(adapters::Launch {
             mode: permission_mode,
             project: project.as_ref(),
@@ -215,7 +198,7 @@ impl Agent {
             model,
             effort: reasoning_effort,
             env: &mut env,
-            servers: &mcp_servers,
+            bridge: bridge.as_ref(),
         })?;
         let launch = launch::Settings::read(kind)?;
         args.extend(launch.args(kind)?);
@@ -269,7 +252,6 @@ impl Agent {
                 }
                 if let (Some(live), Some(next)) = (&cached.bridge, &bridge) {
                     live.bind(next);
-                    mcp_servers = std::mem::take(&mut cached.mcp_servers);
                 } else {
                     cached.bridge = bridge;
                 }
@@ -279,7 +261,6 @@ impl Agent {
                 cached.reasoning_effort = reasoning_effort.map(str::to_owned);
                 cached.shell_config = shell_config;
                 cached.dynamic_tools = dynamic_tools;
-                cached.mcp_servers = mcp_servers;
                 cached.queue.clear();
                 cached.summary.clear();
                 if kind.protocol() == Protocol::Acp {
@@ -318,7 +299,7 @@ impl Agent {
             image_prompt: false,
             manual_compact: kind.protocol() == Protocol::Codex,
             dynamic_tools,
-            mcp_servers,
+            mcp_http: false,
             instructions,
             profile,
             api_model,
@@ -365,8 +346,8 @@ impl Agent {
                 if !self.instructions.guide.is_empty() {
                     params["developerInstructions"] = json!(self.instructions.guide);
                 }
-                for (name, server) in &self.mcp_servers {
-                    params["config"]["mcp_servers"][name] = server.clone();
+                if let Some(bridge) = &self.bridge {
+                    params["config"]["mcp_servers"][bridge.name()] = bridge.codex();
                 }
             }
             if method == "turn/start" {
@@ -386,6 +367,7 @@ impl Agent {
                     if self.kind==AgentKind::Agy && !self.instructions.guide.is_empty() {
                         anyhow::ensure!(caps["_meta"]["antigravity"]["systemPrompt"]["append"]==true,"Update Antigravity to support system instructions");
                     }
+                    self.mcp_http = caps["mcpCapabilities"]["http"] == true;
                     self.can_close=caps["sessionCapabilities"]["close"].is_object();
                     self.restore_method=if caps["sessionCapabilities"]["resume"].is_object(){Some("session/resume")}
                         else if caps["loadSession"]==true{Some("session/load")}else{None};}
@@ -396,12 +378,10 @@ impl Agent {
                 if acp {
                     let resume=method=="thread/resume";
                     let method=if resume {self.restore_method.context("Agent did not advertise session/load or session/resume; refusing to replace conversation history")?}else{"session/new"};
-                    let servers: Vec<_> = self.mcp_servers.iter().map(|(name, config)| {
-                        let mut server = config.clone();
-                        server["name"] = json!(name);
-                        server["env"] = json!([]);
-                        server
-                    }).collect();
+                    let servers = match &self.bridge {
+                        Some(bridge) => vec![bridge.acp(self.mcp_http).await?],
+                        None => vec![],
+                    };
                     let mut payload=json!({"cwd":self.cwd,"mcpServers":servers});
                     if self.kind==AgentKind::Agy && !self.instructions.guide.is_empty() {
                         payload["_meta"]=json!({"antigravity":{"systemPrompt":{"append":self.instructions.guide}}});

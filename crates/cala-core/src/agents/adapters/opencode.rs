@@ -68,7 +68,7 @@ pub(super) const ADAPTER: Adapter = Adapter {
         } else {
             json!("ask")
         };
-        if ctx.servers.contains_key("cala_ui") {
+        if ctx.bridge.is_some_and(|b| b.name() == "cala_ui") {
             config["permission"]["cala_ui_*"] = json!("allow");
         }
         env.push(("OPENCODE_CONFIG_CONTENT".into(), config.to_string()));

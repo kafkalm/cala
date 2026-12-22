@@ -242,8 +242,12 @@ def exercise(agent, home, model):
             model.color,model.requests=None,[]
             start=time.monotonic()
             if index in (0,2):
-                task = api('tasks', dict(topic_id=topic['id'], title='Plain', prompt=prompt, agent=agent,
-                                         provider_id='native-'+agent))
+                params = dict(topic_id=topic['id'], title='Plain', prompt=prompt, agent=agent,
+                              provider_id='native-'+agent)
+                if agent == 'agy':
+                    # Auto approval is unavailable on hosts without the optional OS sandbox.
+                    params['permission_mode'] = 'ask_for_approval'
+                task = api('tasks', params)
                 route = 'tasks/'+task['id']
                 if index==0:
                     original=route
@@ -258,6 +262,10 @@ def exercise(agent, home, model):
                 if result['status']!='running':break
                 time.sleep(.05)
             assert result['status']=='completed' and model.requests, (agent,result['status'])
+            if agent in ('codex', 'claude', 'agy') and index in (0, 4):
+                tree = api(route+'/session/processes')['processes']
+                names = [row['name'] for row in tree]
+                assert names and not {'cala-core', 'cala-mcp'}.intersection(names), (agent, names)
             assert 'Cala Skill (task)' in model.instructions and 'Cala Skill (' not in model.user and prompt in model.user, agent
             timings.append(round((model.first-start)*1000))
             if index==2:

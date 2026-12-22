@@ -68,7 +68,7 @@ pub(super) const ADAPTER: Adapter = Adapter {
             resume,
             effort: reasoning_effort,
             model,
-            servers: mcp_servers,
+            bridge,
             env,
             ..
         } = ctx;
@@ -118,10 +118,10 @@ pub(super) const ADAPTER: Adapter = Adapter {
                 "Bash(cala:*)".into(),
                 "--strict-mcp-config".into(),
             ]);
-            if mcp_servers.contains_key("cala_ui") {
+            if bridge.is_some_and(|b| b.name() == "cala_ui") {
                 args.extend(["--allowedTools".into(), "mcp__cala_ui__*".into()]);
             }
-        } else if mcp_servers.is_empty() {
+        } else if bridge.is_none() {
             args.extend([
                 "--tools".into(),
                 String::new(),
@@ -129,10 +129,10 @@ pub(super) const ADAPTER: Adapter = Adapter {
                 "--no-session-persistence".into(),
             ]);
         }
-        if !mcp_servers.is_empty() {
+        if let Some(bridge) = bridge {
             args.extend([
                 "--mcp-config".into(),
-                json!({"mcpServers":mcp_servers}).to_string(),
+                json!({"mcpServers":{(bridge.name()):bridge.claude()}}).to_string(),
             ]);
         }
         Ok(args)

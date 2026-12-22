@@ -47,7 +47,7 @@ flowchart LR
 | `client_connect` | 在对话内执行连接，等待核验或取消 |
 | `client_bot_agent` | 修改此设备后续独立委托的 Agent、连接和模型。进行中的委托沿用原 Agent |
 
-[Codex app-server](https://learn.chatgpt.com/docs/app-server) 新线程通过 `thread/start.dynamicTools` 注册，恢复时沿用线程工具，调用通过 `item/tool/call` 返回。Claude Code、使用 [ACP](https://agentclientprotocol.com/protocol/v1/session-setup) 的 Agent 和创建时没有这些工具的 Codex 旧线程，通过[会话内的 stdio MCP](../../../../../crates/cala-core/src/agent_mcp.rs) 收到 `cala_ui`。两条路径共用执行逻辑，均无需另装服务。普通 Task 保持自己的预览工具。
+[Codex app-server](https://learn.chatgpt.com/docs/app-server) 新线程通过 `thread/start.dynamicTools` 注册，恢复时沿用线程工具，调用通过 `item/tool/call` 返回。Claude Code、使用 [ACP](https://agentclientprotocol.com/protocol/v1/session-setup) 的 Agent 和创建时没有这些工具的 Codex 旧线程，通过 [Core 共享的 MCP 服务](../../../../../crates/cala-core/src/agent_mcp.rs) 收到 `cala_ui`。仅未声明支持 HTTP 的 ACP 客户端需要 `cala-mcp` 转发 stdio。两条路径共用执行逻辑，均无需另装服务。普通 Task 保持自己的预览工具。
 
 **执行与反馈**　[Core](../../../../../crates/cala-core/src/api/bot/client.rs) 按本轮能力校验参数，保存操作，再唤醒发起窗口。同一窗口的导航依次执行，会话内授权不阻塞其他设置，工具在本轮内拿到实际结果。取消会撤销本轮操作权限。普通操作 30 秒无回执标为中断，交互授权使用该轮剩余时间。重启时清理未完成的窗口操作。重复回执返回首次结果，历史消息和回复中的标记不会执行操作。
 

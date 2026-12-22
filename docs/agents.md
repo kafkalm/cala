@@ -43,12 +43,18 @@ Adapters translate native questions and permission requests to Cala interactions
 
 Core injects the [Cala CLI](cli.md) and the relevant section of its [built-in skill](../skills/cala/SKILL.md) into each Task or Bot process on launch and resume. Run `cala context` to inspect the active role and IDs. For history, use `cala task read`. Commanders also use `cala task dispatch`, `cala task rework` and `cala race`. No separate tool server or global skill installation is needed for these operations.
 
+### Local MCP transport
+
+Each Core hosts one [MCP endpoint](../crates/cala-core/src/agent_mcp.rs) on a loopback port. Codex and Claude Code use Streamable HTTP directly. ACP clients use HTTP when they advertise `mcpCapabilities.http` during initialization. Other ACP clients launch `cala-mcp`, a stdio relay to the same endpoint.
+
+Core issues a temporary key to each agent process. The key selects the task or Bot tool catalog and expires when Core releases the agent. Resuming a task in a new process gives it a fresh key. The native conversation ID and Cala session ID can stay the same.
+
 ### Cala Bot
 
 The sending window supplies its capabilities. Core builds [one set of function schemas](../crates/cala-core/src/api/bot/client/tools.rs) for both paths.
 
 - [Codex app-server](https://learn.chatgpt.com/docs/app-server) registers experimental `dynamicTools` on `thread/start`. Codex retains them across resume. Cala checks `item/tool/call` against the active thread, turn and current window.
-- Claude Code and ACP clients receive the same tools through a process-scoped stdio MCP server named `cala_ui`. This also supports Codex threads created without dynamic tools. The bridge lives inside Core and is released with the Bot turn.
+- Claude Code, ACP clients and Codex threads created without dynamic tools receive the same tools through `cala_ui`. When Core reuses a Bot process, it binds the tools to the sending window for the current turn.
 
 The window returns the actual result during the same turn. A decision form ends the turn and persists until someone answers or cancels it. A new turn gets the answering window's capabilities. See the [flow and API](design/proposals/cala-bot/implementation/README.md#frontend-tools).
 
@@ -90,11 +96,11 @@ Real initialize handshakes also passed for Claude Code 2.1.126 and OpenCode 1.2.
 ### Computer Use
 
 Core provides one `cala` MCP server to Codex, Claude Code, and ACP agents.
-On each connection, Core checks the executable path in `CALA_CUA_DRIVER_BIN`.
+For each new Task agent process, Core checks the executable path in `CALA_CUA_DRIVER_BIN`.
 If unset, it looks in `~/.local/bin` and then PATH on the Core host.
 When available, Core starts `cua-driver mcp` privately and exposes its tools
 with a `desktop_` prefix (for example, `desktop_list_apps`). The driver controls
-the Core host. A new MCP connection picks up an installation or removal.
+the Core host. A new agent process picks up an installation or removal.
 
 If the driver is missing or discovery fails, Cala still lists its built-in tools.
 A failed desktop action is never replayed automatically. The next explicit call

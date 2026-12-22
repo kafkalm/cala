@@ -235,7 +235,7 @@ async fn run(app: &Arc<App>, flow: &str) -> Result<String> {
     let _cli = crate::agent_cli::bot(app, &mut env, &turn.token, settings)?;
     let frontend = Frontend::new(&settings["client"], &turn.token)?;
     // Codex persists dynamicTools at thread/start. Existing threads created
-    // without them can acquire their first window through the stdio bridge.
+    // without them can acquire their first window through MCP.
     let native = kind == AgentKind::Codex
         && if turn.thread.is_none() {
             !frontend.schemas.is_empty()
@@ -244,7 +244,7 @@ async fn run(app: &Arc<App>, flow: &str) -> Result<String> {
         };
     let frontend = Arc::new(frontend);
     let bridge = if !native && !frontend.schemas.is_empty() {
-        Some(crate::agent_mcp::Bridge::frontend(app.clone(), frontend.clone()).await?)
+        Some(crate::agent_mcp::Bridge::frontend(app, &frontend))
     } else {
         None
     };
@@ -281,7 +281,7 @@ async fn run(app: &Arc<App>, flow: &str) -> Result<String> {
             tools: if native && turn.thread.is_none() {
                 Some(Tools::Dynamic(frontend.dynamic_tools()))
             } else {
-                bridge.map(Tools::Frontend)
+                bridge.map(Tools::Mcp)
             },
             instructions,
             env,

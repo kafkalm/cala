@@ -3,6 +3,7 @@
 mod control;
 mod identity;
 mod ports;
+use crate::agent_mcp::RELAY_NAME;
 use anyhow::{ensure, Context, Result};
 pub use control::Stop;
 use serde::Serialize;
@@ -147,10 +148,7 @@ impl Processes {
         let Ok(table) = self.read(Instant::now(), true).await else {
             return false;
         };
-        let Ok(exe) = std::env::current_exe() else {
-            return false;
-        };
-        table.only_relay(pid, &exe)
+        table.only_relay(pid)
     }
 }
 
@@ -251,12 +249,13 @@ impl Table {
         rows
     }
 
-    fn only_relay(&self, pid: u32, exe: &Path) -> bool {
+    fn only_relay(&self, pid: u32) -> bool {
         let tree = self.tree(pid, Kind::Agent);
         !tree.is_empty()
-            && tree.iter().skip(1).all(|p| {
-                self.rows[&p.pid].parent == pid && Some(p.name.as_ref()) == exe.file_name()
-            })
+            && tree
+                .iter()
+                .skip(1)
+                .all(|p| p.observed_parent == pid && p.name == RELAY_NAME)
     }
 }
 
@@ -268,13 +267,13 @@ mod tests {
     fn groups_and_descendants_are_distinct_from_other_sessions() {
         let table = Table::parse(
             "10 1 10 70 0.1 /bin/codex
-            11 10 11 20 1.0 /an app/cala-core
+            11 10 11 20 1.0 /an app/cala-mcp
             12 11 12 30 0.0 /bin/sh
             13 12 13 40 132.8 /bin/node
             15 14 10 90 0.0 /bin/child
             14 1 10 10 0.0 /bin/detached
             20 1 20 1 0.2 /bin/codex
-            21 20 20 1 0.1 /test/cala-core",
+            21 20 20 1 0.1 /test/cala-mcp",
         )
         .unwrap();
         let tree = table.tree(10, Kind::Agent);
@@ -289,23 +288,26 @@ mod tests {
                 (15, Some(14))
             ]
         );
-        assert_eq!(tree[1].name, "cala-core");
+        assert_eq!(tree[1].name, "cala-mcp");
         assert_eq!(tree[3].cpu, 132.8);
-        let exe = Path::new("/test/cala-core");
-        assert!(!table.only_relay(10, exe));
-        assert!(table.only_relay(20, exe));
-        assert!(!table.only_relay(999, exe));
+        assert!(!table.only_relay(10));
+        assert!(table.only_relay(20));
+        assert!(!table.only_relay(999));
         assert!(Table::parse("10 1 10 4 0.0 app\n11 10").is_err());
     }
 
     #[test]
-    fn a_descendant_under_a_relay_or_a_reparented_process_keeps_the_agent_alive() {
-        for extra in ["12 11 12 1 0.0 node", "12 1 10 1 0.0 dev server"] {
+    fn any_process_other_than_a_direct_relay_keeps_the_agent_alive() {
+        for extra in [
+            "12 11 12 1 0.0 node",
+            "12 1 10 1 0.0 dev server",
+            "12 10 12 1 0.0 cala-core",
+        ] {
             let table = Table::parse(&format!(
-                "10 1 10 1 0.0 agent\n11 10 11 1 0.0 cala-core\n{extra}"
+                "10 1 10 1 0.0 agent\n11 10 11 1 0.0 cala-mcp\n{extra}"
             ))
             .unwrap();
-            assert!(!table.only_relay(10, Path::new("cala-core")));
+            assert!(!table.only_relay(10));
         }
     }
 

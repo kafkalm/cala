@@ -45,7 +45,7 @@ impl Processes {
                     let Some(&(_, key)) = chain.get(&parent) else {
                         continue;
                     };
-                    if row.name == "cala-core"
+                    if matches!(row.name.as_str(), "cala-core" | RELAY_NAME)
                         || core.as_ref().and_then(|p| p.file_name()) == Some(row.name.as_ref())
                     {
                         continue;
@@ -213,6 +213,7 @@ mod tests {
         assert!(!sample("sh", 1, born, Kind::Agent));
         assert!(!sample("sh", root, born, Kind::Side));
         assert!(!sample("cala-core", root, born, Kind::Agent));
+        assert!(!sample("cala-mcp", root, born, Kind::Agent));
         assert!(!sample("claude", root, born, Kind::Agent));
         shell.wait().unwrap();
         assert!(identity::Target::bind(pid, id).is_none());

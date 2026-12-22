@@ -268,7 +268,6 @@ async fn serve(
         task_data.session.account.clone()
     };
     let commander = task_data.orchestrate;
-    let bridge = crate::agent_mcp::Bridge::preview(app.clone(), task.clone()).await?;
     let mut env = crate::subscriptions::session_env(
         &app,
         kind,
@@ -306,7 +305,9 @@ async fn serve(
             saved: provider.as_deref(),
             model,
             reasoning_effort: task_data.session.reasoning_effort.as_deref(),
-            tools: Some(crate::agents::Tools::Preview(bridge.config.clone())),
+            tools: Some(crate::agents::Tools::Mcp(
+                crate::agent_mcp::Bridge::preview(&app, task.clone()),
+            )),
             instructions: crate::agents::Instructions::new(guide, data),
             env,
             service: service.as_ref(),

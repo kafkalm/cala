@@ -152,6 +152,7 @@ for line in sys.stdin:
         assert params['approvalsReviewer'] in ('user','auto_review')
         servers=params.get('config',{}).get('mcp_servers',{})
         assert set(servers) <= {'cala','cala_ui'}
+        assert all(s['url'] and s['http_headers'] and 'command' not in s for s in servers.values())
         guide = params.get('developerInstructions','')
         check_skill(guide)
         server=servers.get('cala')

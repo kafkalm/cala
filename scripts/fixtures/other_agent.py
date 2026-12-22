@@ -45,6 +45,7 @@ if claude:
         assert os.environ['ANTHROPIC_API_KEY'] == ''
     servers=json.loads(args[args.index("--mcp-config")+1])["mcpServers"] if "--mcp-config" in args else {}
     assert set(servers) <= {'cala','cala_ui'}
+    assert all(s['type']=='http' and isinstance(s['headers'],dict) for s in servers.values())
     guide = args[args.index('--append-system-prompt')+1] if '--append-system-prompt' in args else ''
     check_skill(guide)
     server=servers.get("cala")
@@ -124,7 +125,7 @@ for line in sys.stdin:
         if claude:reply(req,{'commands':[{'name':'compact'}]})
         else:
             assert req['params']['protocolVersion']==1
-            reply(req,{'protocolVersion':1,'agentCapabilities':{'_meta':{'antigravity':{'systemPrompt':{'append':True}}},'promptCapabilities':{'image':args==['acp'] or new_acp},'sessionCapabilities':{'resume':{},'close':{}} if agy or new_acp else {},'loadSession':not (agy or new_acp) and os.environ.get('CALA_TEST_NO_LOAD')!='1'},'authMethods':[]})
+            reply(req,{'protocolVersion':1,'agentCapabilities':{'mcpCapabilities':{'http':agy},'_meta':{'antigravity':{'systemPrompt':{'append':True}}},'promptCapabilities':{'image':args==['acp'] or new_acp},'sessionCapabilities':{'resume':{},'close':{}} if agy or new_acp else {},'loadSession':not (agy or new_acp) and os.environ.get('CALA_TEST_NO_LOAD')!='1'},'authMethods':[]})
     elif method=='session/close':
         assert req['params']['sessionId']==session and active is None
         reply(req,{})
@@ -142,11 +143,15 @@ for line in sys.stdin:
         elif os.getenv('CALA_ROLE')=='bot':
             guide+='\n'+(Path(req['params']['cwd'])/'AGENTS.md').read_text()
         servers={s['name']:s for s in req['params']['mcpServers']}
+        for config in servers.values():
+            if agy:
+                assert config['type']=='http' and isinstance(config['headers'],list) and 'env' not in config
+            else:
+                assert config['env']==[] and 'command' in config
         server=servers.get('cala')
         frontend=servers.get('cala_ui')
         if frontend:
             assert os.getenv('CALA_ROLE')=='bot' and set(servers)=={'cala_ui'}
-            assert frontend['env']==[]
             if not new_acp and not agy: assert permission['cala_ui_*']=='allow'
         session=req['params'].get('sessionId',str(uuid.uuid4()))
         if method=='session/load':

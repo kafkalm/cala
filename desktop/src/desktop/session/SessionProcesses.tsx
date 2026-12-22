@@ -74,7 +74,8 @@ function ProcessTree({ rows, preview, select, selected }: {
             const level = depth.get(pid)!;
             const prefix = parent === null && kind !== 'agent' ? uiText(kind === 'side' ? 'sideChat' : 'terminal') + ' · ' : '';
             const terminal = parent === null && kind === 'terminal';
-            const Icon = terminal || /^-?(zsh|bash|sh|fish|dash)$/.test(name) ? Terminal : name === 'cala-core' ? Layers : Box;
+            const Icon = terminal || /^-?(zsh|bash|sh|fish|dash)$/.test(name) ? Terminal
+              : (name === 'cala-mcp' || name === 'cala-core') ? Layers : Box;
             const Chevron = folded.has(pid) ? ChevronRight : ChevronDown;
             const label = prefix + (terminal ? name.replace(/^-/, '') : name);
             const content = <><Icon size={15} aria-hidden /><bdi dir="ltr">{label}</bdi></>;

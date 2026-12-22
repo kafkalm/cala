@@ -1,4 +1,4 @@
-//! One optional, private CuaDriver stdio session per Cala MCP connection.
+//! One optional, private CuaDriver stdio session per task agent process.
 use anyhow::{bail, ensure, Context, Result};
 use serde_json::{json, Value};
 use std::{

@@ -1,36 +1,22 @@
 """Exercise the CLI as a model would in a real Cala Bot turn."""
 import json
 import os
-import subprocess
 from pathlib import Path
-from delegation import cli as run
+from delegation import cli as run, mcp
 
 
 def with_frontend(thread, prompt, data, server):
-    """The stdio server has window tools only, even if Task previews are enabled."""
+    """The MCP server has window tools only, even if Task previews are enabled."""
     if not server:
         return run_bot(thread, prompt, data)
-    with subprocess.Popen([server['command'], *server['args']], stdin=subprocess.PIPE,
-                          stdout=subprocess.PIPE, text=True) as peer:
-        sequence = 0
-        def rpc(method, params):
-            nonlocal sequence
-            sequence += 1
-            peer.stdin.write(json.dumps(dict(jsonrpc='2.0', id=sequence, method=method, params=params))+'\n')
-            peer.stdin.flush()
-            response = json.loads(peer.stdout.readline())
-            assert response['id'] == sequence and 'result' in response, response
-            return response['result']
-        try:
-            assert 'tools' in rpc('initialize', dict(protocolVersion='2025-06-18'))['capabilities']
-            tools = rpc('tools/list', {})['tools']
-            assert all(t['name'].startswith('client_') for t in tools)
-            def call(tool, args):
-                response = rpc('tools/call', dict(name=tool, arguments=args))
-                return not response.get('isError'), response['content'][0]['text']
-            return run_bot(thread, prompt, data, tools, call)
-        finally:
-            peer.stdin.close()
+    with mcp(server) as rpc:
+        assert 'tools' in rpc('initialize', dict(protocolVersion='2025-06-18'))['capabilities']
+        tools = rpc('tools/list', {})['tools']
+        assert all(t['name'].startswith('client_') for t in tools)
+        def call(tool, args):
+            response = rpc('tools/call', dict(name=tool, arguments=args))
+            return not response.get('isError'), response['content'][0]['text']
+        return run_bot(thread, prompt, data, tools, call)
 
 
 def run_bot(thread, prompt, data, tools=(), call=None):
