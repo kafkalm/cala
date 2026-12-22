@@ -20,7 +20,6 @@ import React, { Activity, useCallback, useEffect, useLayoutEffect, useMemo, useR
 import type { SettingsProps } from '../settings/SettingsContent';
 import { Folder } from 'lucide-react';
 import { sessionMotion } from '../../ui/sessionMotion';
-import { SessionDelegations } from '../session/SessionDelegations';
 import type { SessionProps } from '../session/SessionFrame';
 import type { SessionTask } from '../session/transcript';
 import { titleFromPrompt } from '../topics/topicTitle';
@@ -763,20 +762,16 @@ export function useWorkspace(
           api: sessionApi,
           refresh: syncAfterWrite,
           readingPositions: sessionReading,
-          delegations: (
-            <SessionDelegations
-              current={selectedTask}
-              tasks={tasksByTopic.get(selected.id) || []}
-              openTask={(id) => {
-                const path =
-                  relatedHistory.current.at(-1) === activeTask ? relatedHistory.current : [activeTask];
-                const index = path.indexOf(id);
-                relatedHistory.current = index < 0 ? [...path, id] : path.slice(0, index + 1);
-                focusSession(false);
-                setActiveTask(id);
-              }}
-            />
-          ),
+          related: {
+            tasks: tasksByTopic.get(selected.id) || [],
+            openTask(id) {
+              const path = relatedHistory.current.at(-1) === activeTask ? relatedHistory.current : [activeTask];
+              const index = path.indexOf(id);
+              relatedHistory.current = index < 0 ? [...path, id] : path.slice(0, index + 1);
+              focusSession(false);
+              setActiveTask(id);
+            },
+          },
           close: () => {
             const path = relatedHistory.current;
             if (path.length > 1 && path.at(-1) === activeTask) {

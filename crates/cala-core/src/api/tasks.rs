@@ -58,6 +58,7 @@ pub(super) async fn task(
         key,
         body.collaborate,
         body.agent.commander_permission_mode.as_deref(),
+        session.as_ref().map(|s| s.0.task.as_str()),
     )?;
     Ok(Json(json!(task)))
 }

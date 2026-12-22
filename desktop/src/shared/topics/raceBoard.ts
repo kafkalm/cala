@@ -93,13 +93,14 @@ export function sessionTree(tasks:ExecutionTask[],rounds:BoardRace[]){
   const top:SessionNode[]=[];
   const branches=new Map<string,SessionNode[]>();
   for(const task of tasks){
+    if(task.parent_task_id&&!branches.has(task.parent_task_id))branches.set(task.parent_task_id,[]);
     if(task.orchestrate)branches.set(workspaceRef(task.id).id,[]);
   }
   for(const task of tasks){
     const round=roots.get(workspaceRef(task.id).id);
     if(round&&placed.has(round))continue;
     if(round)placed.add(round);
-    const parent=round?round.race.commander:task.orchestrate?null:task.orchestration_id;
+    const parent=round?round.race.commander:task.orchestrate?null:task.parent_task_id??task.orchestration_id;
     const list=parent?branches.get(parent)??top:top;
     list.push(round?{round}:{task});
   }

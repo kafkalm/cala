@@ -20,7 +20,7 @@ import DOMPurify from 'dompurify';
 import {Check,ChevronDown,Copy,Globe,ExternalLink,FileText,Image as ImageIcon,LoaderCircle,Maximize2,Terminal,X} from 'lucide-react';
 import type {ChatEntry,FilePatch,SessionArtifact} from './transcript';
 export type FileContent={mime:string;text?:string;src?:string};
-export type ContentProps={readOnlyFiles?:boolean;externalLinks?:boolean;holdToCopy?:boolean;documentPath?:string;open:(artifact:SessionArtifact,onError?:(message:string)=>void)=>void;imageEvent?:number|null;loadFile:(path:string,event?:number)=>Promise<FileContent>};
+export type ContentProps={renderChildren?:(ids:string[])=>React.ReactNode;retryImage?:()=>Promise<void>;readOnlyFiles?:boolean;externalLinks?:boolean;holdToCopy?:boolean;documentPath?:string;open:(artifact:SessionArtifact,onError?:(message:string)=>void)=>void;imageEvent?:number|null;loadFile:(path:string,event?:number)=>Promise<FileContent>};
 const escape=(s:string)=>s.replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]!));
 function LinkActions({link,open,close,keep,leave}:{
   link:HTMLAnchorElement;open:ContentProps['open'];close:()=>void;keep:()=>void;leave:()=>void;
@@ -180,6 +180,47 @@ function Patch({text}:{text:string}){let old=0,next=0,inHunk=false;return <pre c
   const left=!meta&&kind!=='add'?old++:'',right=!meta&&kind!=='remove'?next++:'';
   return <span className="patch-line" data-kind={kind} key={i}><i>{left||''}</i><i>{right||''}</i><span>{line||' '}</span></span>
 })}</code></pre>}
+function GeneratedImage({entry,loadFile,open,retryImage}:ContentProps&{entry:ChatEntry}){
+  const [file,setFile]=useState<string>();
+  const [ready,setReady]=useState(false);
+  const [failed,setFailed]=useState(false);
+  const [attempt,reload]=useState(0);
+  const [retrying,setRetrying]=useState(false);
+  const [error,setError]=useState('');
+  const src=entry.src||file;
+  const running=entry.status==='running';
+  const missing=!running&&!entry.src&&!entry.path;
+  const stopped=entry.status==='interrupted';
+  const unavailable=failed||missing||entry.status==='failed'||stopped;
+  useEffect(()=>{
+    if(running||entry.src||!entry.path)return;
+    let active=true;
+    loadFile(entry.path).then(f=>{if(active){setFile(f.src);setFailed(!f.src)}})
+      .catch(()=>{if(active)setFailed(true)});
+    return()=>{active=false};
+  },[running,entry.src,entry.path,loadFile,attempt]);
+  async function retry(){
+    if(failed){setFailed(false);setFile(undefined);reload(n=>n+1);return}
+    setRetrying(true);setError('');
+    try{await retryImage?.()}catch(e){setError(String(e));setRetrying(false)}
+  }
+  const since=Date.parse(entry.sentAt||'');
+  return <figure className="session-image generated-image" data-state={unavailable?'error':ready?'ready':'loading'}>
+    {!unavailable&&src&&!running&&<button type="button" disabled={!ready}
+      onClick={()=>open({kind:'image',name:entry.title||uiText('image'),src,path:entry.path})}>
+      <img key={attempt} src={src} alt={entry.title} onLoad={()=>setReady(true)} onError={()=>setFailed(true)}/>
+    </button>}
+    {(!ready||unavailable)&&<div className="generation-footer">
+      <div role="status">{uiText(stopped?'interrupted':failed?'imageUnavailable':unavailable?'imageGenerationFailed':'generatingImage')}</div>
+      {!unavailable&&Number.isFinite(since)&&<WorkingTime clock since={since}/>}
+      {!unavailable&&<div className="generation-track" role="progressbar" aria-label={uiText('generatingImage')}/>}
+      {unavailable&&(failed||retryImage)&&<button type="button" disabled={retrying} onClick={retry}>
+        {retrying?<LoaderCircle size={16} className="status-spin"/>:uiText(failed?'retry':'regenerateImage')}
+      </button>}
+      {error&&<span role="alert">{error}</span>}
+    </div>}
+  </figure>
+}
 function ImageContent({entry,...props}:ContentProps&{entry:ChatEntry}){
   const [src,setSrc]=useState(entry.src),[error,setError]=useState('');
   useEffect(()=>{setSrc(entry.src);setError('');if(entry.src||!entry.path)return;let active=true;props.loadFile(entry.path).then(f=>{if(active)setSrc(f.src)}).catch(e=>{if(active)setError(String(e))});return()=>{active=false}},[entry.src,entry.path,props.loadFile]);
@@ -247,12 +288,16 @@ function ActivityStep({entry,working=false}:{entry:ChatEntry;working?:boolean}){
     <pre>{entry.command}{entry.command&&entry.text?'\n':''}{entry.text}</pre>
   </details>;
 }
-function WorkingTime({since}:{since:number}){
+function WorkingTime({since,clock=false}:{since:number;clock?:boolean}){
   const [now,setNow]=useState(Date.now);
   useEffect(()=>{
     const timer=setInterval(()=>setNow(Date.now()),1000);
     return()=>clearInterval(timer);
   },[]);
+  if(clock){
+    const seconds=Math.max(0,Math.floor((now-since)/1000));
+    return <time>{Math.floor(seconds/60)}:{String(seconds%60).padStart(2,'0')}</time>
+  }
   return <>{uiText('workedFor',{duration:duration(Math.max(0,now-since))})}</>;
 }
 function ActivityGroup({entries,working}:{entries:ChatEntry[];working:boolean}){
@@ -418,6 +463,7 @@ export const SessionTranscript = React.memo(function SessionTranscript({entries,
     for(const row of entries)seen.current=Math.max(seen.current,row.sourceEvent??0);
   },[entries]);
   const author=<><AgentIcon agent={agent} size={16}/>{agent==='claude'?'Claude Code':agentNames[agent]||agent}</>;
+  const lastUser=entries.findLast(e=>e.kind==='user');
   const groups:(ChatEntry|ChatEntry[])[]=[];
   for(const entry of entries){
     const last=groups.at(-1);
@@ -448,7 +494,7 @@ export const SessionTranscript = React.memo(function SessionTranscript({entries,
     observer.observe(node);
     return ()=>observer.disconnect();
   },[count,moreLocal,earlierBefore,loadEarlier]);
-  return <>{(moreLocal||earlierBefore!=null)&&<div ref={sentinel} aria-hidden="true" style={{position:'absolute',width:1,height:1}}/>}{groups.slice(-count).map(entry=><div className="session-entry-anchor" style={{display:'contents'}} data-reading-event={(Array.isArray(entry)?entry[0]:entry).sourceEvent} data-reading-id={(Array.isArray(entry)?entry[0]:entry).id} key={(Array.isArray(entry)?entry[0]:entry).id}>{Array.isArray(entry)?<ActivityGroup key={entry[0].id} entries={entry} working={working}/>:entry.kind==='change'?<ConfigurationChange change={entry.change!}/>:entry.kind==='plan'?<div className="session-plan" key={entry.id}><div>{entry.steps?.filter(s=>s.status==='completed').length} / {entry.steps?.length}</div><ol>{entry.steps?.map((s,i)=><li data-status={s.status} key={i}>{s.status==='completed'?<Check size={14}/>:working&&s.status==='in_progress'?<LoaderCircle className="status-spin" size={14}/>:<span className="plan-dot"/>}{s.step}</li>)}</ol></div>:entry.kind==='image'?<ImageContent key={entry.id} entry={entry} {...props}/>:entry.kind==='browser'?<BrowserEntry externalLinks={props.externalLinks} entry={entry} open={props.open}/>:entry.kind==='file'?<button key={entry.id} className="session-file" onClick={()=>props.open({kind:'file',name:entry.title||entry.path||uiText('fileLabel'),path:entry.path,text:entry.text||undefined})}><FileText size={16}/><span>{entry.title||entry.path}</span><Maximize2 size={14}/></button>:entry.kind==='receipt'?<SessionReceipt key={entry.id} entry={entry}/>:<>
+  return <>{(moreLocal||earlierBefore!=null)&&<div ref={sentinel} aria-hidden="true" style={{position:'absolute',width:1,height:1}}/>}{groups.slice(-count).map(entry=><div className="session-entry-anchor" style={{display:'contents'}} data-reading-event={(Array.isArray(entry)?entry[0]:entry).sourceEvent} data-reading-id={(Array.isArray(entry)?entry[0]:entry).id} key={(Array.isArray(entry)?entry[0]:entry).id}>{Array.isArray(entry)?<ActivityGroup key={entry[0].id} entries={entry} working={working}/>:entry.kind==='change'?<ConfigurationChange change={entry.change!}/>:entry.kind==='plan'?<div className="session-plan" key={entry.id}><div>{entry.steps?.filter(s=>s.status==='completed').length} / {entry.steps?.length}</div><ol>{entry.steps?.map((s,i)=><li data-status={s.status} key={i}>{s.status==='completed'?<Check size={14}/>:working&&s.status==='in_progress'?<LoaderCircle className="status-spin" size={14}/>:<span className="plan-dot"/>}{s.step}</li>)}</ol></div>:entry.kind==='children'?props.renderChildren?.(entry.children!):entry.kind==='image'?entry.generated?<GeneratedImage key={entry.id} entry={entry} {...props} retryImage={(entry.sourceEvent??0)>(lastUser?.sourceEvent??0)?props.retryImage:undefined}/>:<ImageContent key={entry.id} entry={entry} {...props}/>:entry.kind==='browser'?<BrowserEntry externalLinks={props.externalLinks} entry={entry} open={props.open}/>:entry.kind==='file'?<button key={entry.id} className="session-file" onClick={()=>props.open({kind:'file',name:entry.title||entry.path||uiText('fileLabel'),path:entry.path,text:entry.text||undefined})}><FileText size={16}/><span>{entry.title||entry.path}</span><Maximize2 size={14}/></button>:entry.kind==='receipt'?<SessionReceipt key={entry.id} entry={entry}/>:<>
     {entry.attachments?.some(file=>isPicture(file.name))&&<div className="chat-pictures">
       {entry.attachments.filter(file=>isPicture(file.name)).map(({path,name},index)=>
         <AttachmentImage key={path+index} path={path} name={name} loadFile={props.loadFile} open={props.open}/>)}

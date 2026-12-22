@@ -117,3 +117,10 @@ test('global race decisions keep executor identity and wait for nested rounds on
   topic.races=[{...main,decision:'b'}];
   assert.deepEqual(decisions(),[]);
 });
+
+test('ordinary session children nest under their creator, independent sessions stay on top',()=>{
+ const parent=task('p'),child={...task('c'),parent_task_id:'p'},other=task('other');
+ const {top,branches}=sessionTree([parent,child,other],[]);
+ assert.deepEqual(top.map(nodeKey),[parent.id,other.id]);
+ assert.deepEqual(branches.get('p').map(nodeKey),[child.id]);
+});

@@ -37,6 +37,8 @@ pub(crate) struct Task {
     pub prompt: String,
     pub status: String,
     pub permission_mode: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub parent_task_id: Option<String>,
     pub orchestration_id: Option<String>,
     pub orchestrate: bool,
     #[serde(skip_serializing_if = "Option::is_none")]

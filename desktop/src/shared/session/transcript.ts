@@ -11,11 +11,13 @@ export type TaskAttention = {
   turn?:string;
   dismissed?:boolean;
 };
-export interface SessionTask {attention?:TaskAttention|null;race_state?:'candidate'|'inactive';worker_config?:SessionChoice;orchestration_id?:string|null;orchestrate?:boolean;id:string;topic_id:string;title:string;prompt?:string;prompt_heading?:string;status:string;session:SessionChoice&{auto_switch?:boolean;context_usage?:{used_tokens:number;limit_tokens:number|null;remaining_percent:number|null}|null;id?:string;native_session_id?:string|null;model?:string;active_turn_id?:string;effective_config?:SessionChoice|null}}
+export interface SessionTask {attention?:TaskAttention|null;race_state?:'candidate'|'inactive';worker_config?:SessionChoice;parent_task_id?:string;orchestration_id?:string|null;orchestrate?:boolean;id:string;topic_id:string;title:string;prompt?:string;prompt_heading?:string;status:string;session:SessionChoice&{auto_switch?:boolean;context_usage?:{used_tokens:number;limit_tokens:number|null;remaining_percent:number|null}|null;id?:string;native_session_id?:string|null;model?:string;active_turn_id?:string;effective_config?:SessionChoice|null}}
 export interface SessionEvent {cacheDetail?:boolean;id:number;task_id:string;kind:string;payload:any;created_at?:string}
 export interface FilePatch {path:string;diff:string}
 export interface ChatEntry {
   workingSince?:number;
+  generated?:boolean;
+  children?:string[];
   interruptedMs?:number;
   pendingReply?:boolean;
   question?:{turn:string;interaction:Extract<Interaction,{kind:'question'}>};
@@ -25,7 +27,7 @@ export interface ChatEntry {
   execution?:{workedMs:number;startedAt:string;finishedAt:string;steps:ChatEntry[]};
   attachments?:{path:string;name:string}[];
   imageEvent?:number|null;
-  sourceEvent?:number;id:string;kind:'user'|'assistant'|'change'|'activity'|'image'|'file'|'diff'|'plan'|'receipt'|'browser';text:string;title?:string;
+  sourceEvent?:number;id:string;kind:'children'|'user'|'assistant'|'change'|'activity'|'image'|'file'|'diff'|'plan'|'receipt'|'browser';text:string;title?:string;
   status?:string;src?:string;path?:string;files?:FilePatch[];steps?:{step:string;status:string}[];
 }
 
@@ -169,6 +171,10 @@ export function transcript(events:SessionEvent[], task:SessionTask, hasEarlier=f
       if(question)delete question.question;
       question=undefined;
       if(p.prompt)put(userMessage(id,p.prompt));
+    }else if(event.kind==='session.child'){
+      const group=Array.from(turnRows.values()).find(row=>row.children);
+      if(group)group.children!.push(p.task_id);
+      else put({id,kind:'children',text:'',children:[p.task_id]});
     }else if(event.kind==='request.pending'){
       requests.set(p.id,p);
       if(blocking(p))waitingSince??=Date.parse(event.created_at||'');
@@ -222,7 +228,13 @@ export function transcript(events:SessionEvent[], task:SessionTask, hasEarlier=f
           }
         }
         else if(item.type==='fileChange'&&!entries.has('diff-'+turn))put({id:'tool-'+key,kind:'diff',text:'',files:(item.changes||[]).map((c:any)=>({path:c.path,diff:c.diff||''}))});
-        else if(item.type==='imageGeneration')put({id:'image-'+key,kind:'image',text:'',src:item.result?`data:image/png;base64,${item.result}`:undefined,path:item.path||item.outputPath,title:(item.path||item.outputPath)?.split('/').at(-1)||'image.png'});
+        else if(item.type==='imageGeneration'){
+          const id='image-'+key,path=item.path||item.outputPath;
+          const src=item.result?`data:image/png;base64,${item.result}`:undefined;
+          put({id,kind:'image',generated:true,text:'',path,src,title:path?.split('/').at(-1)||'image.png',
+            status:!done?'running':item.status==='failed'||(!src&&!path)?'failed':'completed',
+            sentAt:entries.get(id)?.sentAt??event.created_at});
+        }
         else if(!['userMessage','fileChange'].includes(item.type)){
           const previous=entries.get('tool-'+key);
           put({id:'tool-'+key,kind:'activity',title:item.command?toolTitle(item.command,item.commandActions?.[0]):item.tool||item.query||previous?.title||item.type,

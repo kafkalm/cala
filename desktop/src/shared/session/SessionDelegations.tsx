@@ -1,4 +1,7 @@
-import {ChevronDown, UsersRound} from 'lucide-react';
+import {useState} from 'react';
+import {workspaceRef} from '../../api/workspaceSnapshot';
+import {AgentIcon,agentNames} from '../topics/AgentPicker';
+import {ChevronDown, ChevronRight, UsersRound} from 'lucide-react';
 import {uiText,type MessageKey} from '../../i18n';
 import type {SessionTask} from './transcript';
 
@@ -17,8 +20,34 @@ export function SessionDelegations({tasks,current,openTask}:{
   return <details className="session-delegations">
     <summary><UsersRound size={15} aria-hidden="true"/>{uiText('teamTasks')}<span className="item-count">{workers.length}</span><ChevronDown size={14} aria-hidden="true"/></summary>
     {[...team.filter(task=>task.orchestrate),...workers].map(task=><button key={task.id} type="button"
-      aria-current={task.id===current.id||undefined} disabled={task.id===current.id} onClick={()=>openTask(task.id)}>
+      aria-current={workspaceRef(task.id).id===current.id||undefined} disabled={workspaceRef(task.id).id===current.id} onClick={()=>openTask(task.id)}>
       <span>{task.orchestrate&&<small>{uiText('commanderRole')}</small>}{task.title}</span><small>{statusLabels[task.status]?uiText(statusLabels[task.status]):task.status}</small>
     </button>)}
   </details>;
+}
+
+export type RelatedSessions={tasks:SessionTask[];openTask:(id:string)=>void};
+
+export function ChildSessions({ids,tasks,openTask,selected}:RelatedSessions&{ids:string[];selected?:string}){
+  const [expanded,setExpanded]=useState<boolean>();
+  const rows=tasks.filter(t=>ids.includes(workspaceRef(t.id).id));
+  const completed=rows.filter(t=>t.status==='completed').length;
+  const single=ids.length===1;
+  const open=single||(expanded??completed!==ids.length);
+  return <div className="child-sessions">
+    {!single&&<button type="button" aria-expanded={open} onClick={()=>setExpanded(!open)}>
+      <strong>{uiText('collaborate')}</strong><span>{completed}/{ids.length}</span>
+      <ChevronDown size={15}/>
+    </button>}
+    {open&&!rows.length&&<div role="status">{uiText('collaborate')}…</div>}
+    {open&&<div>{rows.map(task=>{
+      const agent=task.session.agent;
+      return <button type="button" key={task.id} aria-current={selected===task.id||undefined} onClick={()=>openTask(task.id)}>
+        <AgentIcon agent={agent} size={16}/><strong>{agentNames[agent]||agent}</strong>
+        <span title={task.title}>{task.title}</span>
+        <small data-status={task.status}>{statusLabels[task.status]?uiText(statusLabels[task.status]):task.status}</small>
+        <ChevronRight size={14}/>
+      </button>
+    })}</div>}
+  </div>
 }

@@ -24,6 +24,7 @@ flowchart LR
 | 查找和比较会话 | `cala task search 关键词` → `cala task read ID --last` → `cala task changes ID` |
 | 追问并取回本轮结果 | `cala task send ID --if-idle --wait '补充测试结果'` |
 | 从会话交给 Bot 代办 | `cala bot ask --wait '请启动登录页草稿，并告诉我任务 ID'` |
+| 在当前会话发起协作 | `cala task create '{"topic_id":"TOPIC","agent":"claude","title":"检查兼容性","prompt":"检查登录兼容性，只反馈问题"}'`，再用 `cala task run ID --wait` |
 | 在当前 Topic 开竞赛 | `cala race start --agent codex --agent claude --wait '分别出一版方案'` |
 | 定位项目与进度 | `cala project list` → `cala topic list PROJECT` → `cala task list TOPIC` |
 | 查原生 Agent 会话 ID 和工作目录 | 在原项目目录运行 `cala project sessions`，或从任意目录运行 `cala project sessions PROJECT`。[各客户端的打开方式](agents.md#find-a-task-in-its-native-client) |

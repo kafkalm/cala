@@ -35,7 +35,7 @@ impl Repository<'_> {
             reasoning_effort: None,
             worktree: None,
         };
-        self.create(&spec, None, false, None)
+        self.create(&spec, None, false, None, None)
     }
     pub fn create(
         &self,
@@ -43,10 +43,18 @@ impl Repository<'_> {
         key: Option<&str>,
         collaborate: bool,
         commander_mode: Option<&str>,
+        caller: Option<&str>,
     ) -> Result<super::Task> {
         let mut c = self.0.lock().unwrap();
         let tx = c.transaction()?;
         let id = spec.insert_session(&tx, collaborate, commander_mode)?;
+        if let Some(parent) = caller.filter(|_| !collaborate) {
+            tx.execute(
+                "INSERT INTO events(task_id,kind,payload)
+                 SELECT id,'session.child',json_object('task_id',?) FROM tasks WHERE id=? AND topic_id=?",
+                params![id, parent, spec.topic],
+            )?;
+        }
         let task = Self::task_on(&tx, &id)?;
         if let Some(key) = key {
             Self::record_creation(&tx, key, &task)?;
@@ -94,7 +102,7 @@ impl Repository<'_> {
             let mut task = serde_json::to_value(Self::task_row(row)?)?;
             project_prompt(&mut task);
             tasks.push(task);
-            checkpoints.push(row.get(28)?);
+            checkpoints.push(row.get(29)?);
         }
         Ok((tasks, checkpoints))
     }
@@ -103,7 +111,8 @@ impl Repository<'_> {
         a.account,a.auto_switch,a.next_account,s.next_config,s.effective_config,
         COALESCE(s.connection_id,CASE WHEN s.provider_name='codex' AND a.account!='default' THEN 'account-'||a.account ELSE 'native-'||s.provider_name END),
         e.reasoning_effort,root.provider,root.connection_id,root.model,root.permission_mode,root.reasoning_effort,
-        (SELECT state FROM race_checkouts WHERE tree=e.worktree),t.reply_review";
+        (SELECT state FROM race_checkouts WHERE tree=e.worktree),t.reply_review,
+        (SELECT task_id FROM events WHERE kind='session.child' AND json_extract(payload,'$.task_id')=+t.id)";
     const TASK_JOINS: &'static str = "FROM tasks t JOIN sessions s ON s.task_id=t.id
         JOIN task_accounts a ON a.task_id=t.id LEFT JOIN task_execution e ON e.task_id=t.id
         LEFT JOIN orchestration_roots root ON root.task_id=t.id";
@@ -117,6 +126,7 @@ impl Repository<'_> {
             prompt: r.get(3)?,
             status: r.get(4)?,
             permission_mode: mode.to_owned(),
+            parent_task_id: r.get(28)?,
             orchestration_id: r.get(12)?,
             orchestrate,
             race_state: r.get(26)?,

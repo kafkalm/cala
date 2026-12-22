@@ -519,3 +519,29 @@ fn composer_rejects_other_agents_subscriptions() -> anyhow::Result<()> {
     }
     Ok(())
 }
+
+#[test]
+fn same_topic_session_creation_records_the_parent() -> Result<()> {
+    let tmp = tempfile::tempdir()?;
+    let db = Db::open(&tmp.path().join("db"), tmp.path())?;
+    let parent = db.tasks().get_task(&task(&db, "inspiration"))?;
+    let other = task(&db, "inspiration");
+    let choice: crate::task::agent_choice::AgentChoice = serde_json::from_value(json!({}))?;
+    let defaults = db.topic_agent(&parent.topic_id)?;
+    let spec = choice.spec(&defaults, &parent.topic_id, "review", "check", None)?;
+    let create = |caller| db.tasks().create(&spec, None, false, None, caller);
+    let child = create(Some(&parent.id))?;
+    assert_eq!(child.parent_task_id.as_ref(), Some(&parent.id));
+    assert!(create(None)?.parent_task_id.is_none());
+    assert!(create(Some(&other))?.parent_task_id.is_none());
+    let payload: String = db.0.lock().unwrap().query_row(
+        "SELECT payload FROM events WHERE task_id=? AND kind='session.child'",
+        [&parent.id],
+        |r| r.get(0),
+    )?;
+    assert_eq!(
+        serde_json::from_str::<serde_json::Value>(&payload)?["task_id"],
+        child.id
+    );
+    Ok(())
+}
