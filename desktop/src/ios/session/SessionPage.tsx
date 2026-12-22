@@ -6,10 +6,24 @@ import { GitBranch, ChevronLeft, Ellipsis, Folder, Gauge } from 'lucide-react';
 import { rememberPosition, restorePosition, savedPosition } from '../../ui/readingPosition';
 import { workspaceKey } from '../../api/workspaceSnapshot';
 import type { SessionRequestData } from '../../shared/session/SessionRequest';
-import { useSession, SessionFrame, type SessionProps } from '../../shared/session/SessionFrame';
+import { useSession, SessionFrame, type SessionProps, type SessionSwipe } from '../../shared/session/SessionFrame';
 import { uiText } from '../../i18n';
+import { MobileRace } from './MobileRace';
 
-export function SessionPage({ navigation, ...props }: SessionProps & { navigation: React.ReactNode }) {
+type Props = SessionProps & { navigation: React.ReactNode };
+
+export function SessionPage(props: Props) {
+  return props.raceView ? (
+    <MobileRace session={props} view={props.raceView}>
+      {(tabs, swipe) => <ChatPage key={props.task.id} {...props} tabs={tabs} swipe={swipe} />}
+    </MobileRace>
+  ) : <ChatPage {...props} />;
+}
+
+function ChatPage({ navigation, tabs, swipe, ...props }: Props & {
+  tabs?: React.ReactNode;
+  swipe?: SessionSwipe;
+}) {
   const {
     task,
     api,
@@ -127,7 +141,8 @@ export function SessionPage({ navigation, ...props }: SessionProps & { navigatio
     <SessionFrame
       session={session}
       leave={leave}
-      header={header}
+      header={<>{header}{tabs}</>}
+      swipe={swipe}
       initialSplit={58}
       tools={session.tools(session.hideTools)}
     >

@@ -167,23 +167,30 @@ export function useWorkspace(
   const selected = topicsById.get(topic);
   const task = index.tasksById.get(activeTask);
   const selectedTask = selected && task?.topic_id === selected.id ? task : undefined;
-  function sessionRaceAction() {
+  function sessionRace(): Pick<SessionProps, 'raceAction' | 'raceView'> | null {
     if (!selectedTask || !selected?.races?.length) return null;
     const board = raceBoard(tasksByTopic.get(selected.id) || [], selected.races);
     for (const round of board.current) {
       const index = round.groups.findIndex((group) => group.some((t) => t.id === selectedTask.id));
-      if (index >= 0)
-        return (
-          <RaceSessionAction
-            key={round.race.id}
-            round={round}
-            index={index}
-            hostId={executionHost}
-            api={host}
-            refresh={refresh}
-          />
-        );
+      if (index < 0) continue;
+      return {
+        raceAction: (
+          <RaceSessionAction key={round.race.id} round={round} index={index}
+            hostId={executionHost} api={host} refresh={refresh} />
+        ),
+        raceView: round.groups[index][0].id === selectedTask.id ? {
+          round, index,
+          select(target, attention = false) {
+            relatedHistory.current = round.race.roots.includes(workspaceRef(target.id).id)
+              ? [] : [activeTask, target.id];
+            setAttentionRequest(attention ? target.attention?.request_id : undefined);
+            setAttentionVisit((n) => (attention ? n + 1 : 0));
+            setActiveTask(target.id);
+          },
+        } : undefined,
+      };
     }
+    return null;
   }
   function openTask(
     topicId: string,
@@ -714,7 +721,7 @@ export function useWorkspace(
   const session =
     selected && selectedTask
       ? ({
-          raceAction: sessionRaceAction(),
+          ...sessionRace(),
           visible: view === 'KANBAN',
           sources: (
             <TopicSources

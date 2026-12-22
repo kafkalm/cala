@@ -105,7 +105,8 @@ Project 默认 Agent 为 `codex`。新 Topic 默认请求 Worktree，无需开�
 - `worker` 仅适用于已有 Topic。每项是 `{agent}`，另在 `race` 上传指挥任务 ID `commander` 和布尔值 `automatic`，后者表示由指挥选择。
 - 快照中 `topic.races` 按创建顺序返回。指挥任务的 `worker_config` 提供预设执行配置，即使尚未分派任务也可用于下一轮。
 - 快照的 `task.race_state` 为 `candidate` 时，任务在独立候选工作区执行。为 `inactive` 时，会话仅供回看。普通任务和已采用的顶层工作区省略此字段。候选工作区和历史记录不提供 Topic 的 Git 状态。
-- `GET /v1/races/{id}` 返回各方结果。向 `POST /v1/races/{id}/adopt` 提交 `{task_id}` 可采用结果，传 `"original"` 可保留原方案。收到 `changed: true` 后由用户确认再传 `confirm: true`。
+- `GET /v1/races/{id}` 按报名顺序返回各方的 `{id, status, summary, event}`。可选 `?summary=true` 返回 `{race_id, entries, decision}`。预览回复中的本机图片时，使用对应项的会话 ID 和完成事件 `event`。
+- 向 `POST /v1/races/{id}/adopt` 提交 `{task_id, continue_prompt?}` 可采用结果。收到 `changed: true` 后由用户确认再传 `confirm: true`。顶层采用成功会在选中会话按原要求继续一轮，客户端可用 `continue_prompt` 指定本地化消息。重复提交同一选择、选择 `"original"` 或采用子竞赛均不会触发额外一轮。
 - 顶层每项独占一个 Git worktree，协作时指挥和所属执行任务共享该项的 worktree。确认采用后，Core 将后续任务指向选中的工作区。子任务竞赛的采用会把改动应用到指挥工作区，发生冲突时保留原文件。指挥通过 `cala race start` 发起子任务竞赛，用 `cala race get` 评审，再用 `cala race choose` 选择结果。
 
 ## Commander and worker
@@ -135,7 +136,7 @@ HTTP and the [CLI](cli.md) return a receipt immediately. Add `--wait` to wait fo
 
 `POST /v1/tasks/{id}/races` starts competing workers for a running Commander. The body includes `request_id`, `instructions` and at least two `agents`, each with an `agent` and optional `model`. The response contains `race_id` and `request_id`. Reuse the request ID only for the same assignment and ordered candidates.
 
-Use `GET /v1/races/{id}?summary=true` for `{race_id, entries, decision}`. The default GET retains the entry array. `POST /v1/races/{id}/adopt` takes `{"task_id":"<winner>"}` or `{"task_id":"original"}`. A Commander can inspect its own races and can select a winner only when automatic selection is enabled. The same routes are available under a paired host’s prefix.
+Use `GET /v1/races/{id}?summary=true` for `{race_id, entries, decision}`. The default GET retains the entry array. `POST /v1/races/{id}/adopt` takes `{"task_id":"<winner>"}` or `{"task_id":"original"}`. For a top-level winner the Core starts one follow-up turn in the winning session. An optional `continue_prompt` supplies the localized instruction. Repeating a decision, keeping the original, and resolving a worker race never start extra turns. A Commander can inspect its own races and can select a winner only when automatic selection is enabled. The same routes are available under a paired host’s prefix.
 
 ## Switching the Agent
 

@@ -656,6 +656,49 @@ final class WorkspaceTests: XCTestCase {
         add(shot)
     }
 
+    func testRaceComparison() async throws {
+        continueAfterFailure = false
+        let prompt = "设置页的模型连接怎么分组？先给我看设计稿。"
+        let contestants = [
+            ["agent": ["agent": "codex", "model": "fixture-lead"]],
+            ["agent": ["agent": "codex", "model": "fixture-worker"]],
+            ["agent": ["agent": "codex"]]
+        ]
+        _ = try await fixture("/v1/topics/start", body: [
+            "project_id": "inspiration", "title": "设置页改版", "prompt": prompt,
+            "race": ["kind": "individual", "contestants": contestants]
+        ])
+        let app = XCUIApplication()
+        try await openWorkspace(app)
+        app.buttons["项目"].firstMatch.tap()
+        let web = app.webViews.firstMatch
+        let project = web.buttons.matching(NSPredicate(format: "label CONTAINS %@", "灵感")).firstMatch
+        XCTAssertTrue(project.waitForExistence(timeout: 8), app.debugDescription)
+        project.tap()
+        let lane = web.switches.matching(NSPredicate(format: "label MATCHES %@", "需要你 [0-9]+")).firstMatch
+        XCTAssertTrue(lane.waitForExistence(timeout: 6), app.debugDescription)
+        lane.tap()
+        let first = web.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "A · " + prompt)).firstMatch
+        XCTAssertTrue(first.waitForExistence(timeout: 10), app.debugDescription)
+        first.tap()
+        XCTAssertTrue(web.buttons["采用 A 并继续"].firstMatch.waitForExistence(timeout: 6), app.debugDescription)
+        let from = web.coordinate(withNormalizedOffset: CGVector(dx: 0.8, dy: 0.46))
+        let to = web.coordinate(withNormalizedOffset: CGVector(dx: 0.18, dy: 0.46))
+        from.press(forDuration: 0.05, thenDragTo: to)
+        let adopt = web.buttons["采用 B 并继续"].firstMatch
+        XCTAssertTrue(adopt.waitForExistence(timeout: 5), app.debugDescription)
+        web.buttons["对比"].firstMatch.tap()
+        XCTAssertTrue(web.buttons["采用 A 并继续"].firstMatch.waitForExistence(timeout: 5), app.debugDescription)
+        XCTAssertTrue(adopt.isHittable)
+        let image = XCTAttachment(screenshot: app.screenshot())
+        image.name = "Compare results"
+        image.lifetime = .keepAlways
+        add(image)
+        adopt.tap()
+        let continuation = web.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "采用这个方案")).firstMatch
+        XCTAssertTrue(continuation.waitForExistence(timeout: 10), app.debugDescription)
+    }
+
     func testReplyReview() async throws {
         continueAfterFailure = false
         let title = "设计评审 " + UUID().uuidString.prefix(6)

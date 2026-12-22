@@ -293,8 +293,21 @@ pub(crate) fn summaries(c: &Connection, ids: &str, board: &mut Value) -> Result<
     Ok(())
 }
 fn results(c: &Connection, id: &str) -> Result<Value> {
-    let mut stmt=c.prepare("SELECT x.task,t.status,(SELECT coalesce(json_extract(payload,'$.summary'),json_extract(payload,'$.error')) FROM metric_events WHERE task_id=x.task AND kind=t.status ORDER BY id DESC LIMIT 1) FROM racers x JOIN tasks t ON t.id=x.task WHERE x.race=? ORDER BY x.rowid")?;
-    let rows=stmt.query_map([id],|r|Ok(json!({"id":r.get::<_,String>(0)?,"status":r.get::<_,String>(1)?,"summary":r.get::<_,Option<String>>(2)?})))?.collect::<rusqlite::Result<Vec<_>>>()?;
+    let mut stmt = c.prepare(
+        "SELECT x.task, t.status, coalesce(json_extract(e.payload,'$.summary'),json_extract(e.payload,'$.error')), e.id
+         FROM racers x JOIN tasks t ON t.id=x.task
+         LEFT JOIN metric_events e ON e.id=(
+           SELECT id FROM metric_events WHERE task_id=x.task AND kind=t.status ORDER BY id DESC LIMIT 1
+         ) WHERE x.race=? ORDER BY x.rowid",
+    )?;
+    let rows = stmt
+        .query_map([id], |r| {
+            Ok(json!({
+                "id": r.get::<_, String>(0)?, "status": r.get::<_, String>(1)?,
+                "summary": r.get::<_, Option<String>>(2)?, "event": r.get::<_, Option<i64>>(3)?,
+            }))
+        })?
+        .collect::<rusqlite::Result<Vec<_>>>()?;
     Ok(json!(rows))
 }
 #[derive(Deserialize)]
@@ -345,6 +358,7 @@ pub(super) struct Decision {
     task_id: String,
     #[serde(default)]
     confirm: bool,
+    continue_prompt: Option<String>,
 }
 pub(super) async fn adopt(
     State(app): State<Arc<App>>,
@@ -361,7 +375,7 @@ async fn choose(app: Arc<App>, id: String, body: Decision, owner: Option<String>
     Ok(Json(value))
 }
 
-fn decide(app: &App, id: &str, body: Decision, owner: Option<String>) -> Result<Value> {
+fn decide(app: &Arc<App>, id: &str, body: Decision, owner: Option<String>) -> Result<Value> {
     let winner = body.task_id;
     let (topic, base, source, commander, decision, automatic): (
         String,
@@ -390,27 +404,26 @@ fn decide(app: &App, id: &str, body: Decision, owner: Option<String>) -> Result<
             "Only the designated Commander can decide"
         );
     }
-    if let Some(old) = decision {
-        ensure!(old == winner, "Race already decided");
-        return Ok(json!({"decision":old}));
-    }
+    let resume = winner != "original" && commander.is_none();
     // Reading a large original checkout must not stall unrelated sessions.
-    if winner != "original" && commander.is_none() && !body.confirm {
+    if decision.is_none() && resume && !body.confirm {
         if let Some(dir) = source.as_ref() {
             if git::snapshot(std::path::Path::new(dir))? != base {
                 return Ok(json!({"changed":true}));
             }
         }
     }
+    // Match launch_claim's lock order. Only a top-level winner gets a new turn.
+    let mut sessions = resume.then(|| app.sessions.lock().unwrap());
     let mut c = app.db.0.lock().unwrap();
     let tx = c.transaction()?;
-    ensure!(
-        tx.execute(
-            "UPDATE races SET decision=? WHERE id=? AND decision IS NULL",
-            params![winner, id]
-        )? == 1,
-        "Race already decided"
-    );
+    // A second client may have decided while we were checking the original tree.
+    let current: Option<String> =
+        tx.query_row("SELECT decision FROM races WHERE id=?", [id], |r| r.get(0))?;
+    if let Some(old) = current {
+        ensure!(old == winner, "Race already decided");
+        return Ok(json!({"decision":old}));
+    }
     ensure!(!tx.query_row(
         "SELECT EXISTS(SELECT 1 FROM race_tasks WHERE race=? AND status IN ('running','needs_input','waiting_for_approval','queued'))
          OR EXISTS(SELECT 1 FROM races WHERE commander IN (SELECT task FROM racers WHERE race=?) AND decision IS NULL)",
@@ -434,7 +447,32 @@ fn decide(app: &App, id: &str, body: Decision, owner: Option<String>) -> Result<
             }
         }
     }
+    // Claim before recording the choice so watchers see needs_you -> working
+    // without a transient done notice. Failed claims leave the race open.
+    let work = if let Some(sessions) = &sessions {
+        ensure!(!*app.shutdown.borrow(), "Host is shutting down");
+        ensure!(
+            !sessions.get(&winner).is_some_and(|tx| tx.capacity() == 0),
+            "Session command queue is full"
+        );
+        let prompt = body.continue_prompt.as_deref().unwrap_or(
+            "I chose this solution. Continue with my original request without repeating completed work.",
+        );
+        required(prompt)?;
+        Some(Tasks::claim_on(&tx, &winner, Some(prompt), false)?)
+    } else {
+        None
+    };
+    tx.execute(
+        "UPDATE races SET decision=? WHERE id=?",
+        params![winner, id],
+    )?;
     tx.commit()?;
+    drop(c);
+    if let (Some(sessions), Some(work)) = (&mut sessions, work) {
+        crate::commands::enqueue_start(app, sessions, &winner, work)
+            .map_err(|e| anyhow::anyhow!("{e:?}"))?;
+    }
     Ok(json!({"decision":winner}))
 }
 

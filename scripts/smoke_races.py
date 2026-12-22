@@ -48,6 +48,20 @@ def checkout(task):
     return Path(call("tasks/" + task)["worktree"])
 
 
+def prompts(task):
+    entries = call("tasks/" + task + "/session/history?limit=100")["entries"]
+    return [e["text"] for e in entries if e["role"] == "user"]
+
+
+def wait_done(topic_id):
+    for _ in range(100):
+        row = next(t for t in call("snapshot")["topics"] if t["id"] == topic_id)
+        if row["status"] == "done":
+            return
+        time.sleep(.1)
+    raise AssertionError("Follow-up session did not complete")
+
+
 def run():
     executables = call("agents/installations?executables_only=true")["agents"]
     assert any(row["id"] == "codex" and row["installed"] for row in executables)
@@ -94,8 +108,18 @@ def run():
     assert (right / "worker-marker").read_text() == "chosen"
     assert (right / "other").read_text() == "parallel"
     assert (left / "worker-marker").read_text() == "done"
-    call("races/" + start["race"] + "/adopt", dict(task_id=b))
+    assert prompts(y) == ["Review"] and prompts(b) == ["fixture-delegation"]
+    before = call("tasks/" + b)["session"]["native_session_id"]
+    adoption = dict(task_id=b, continue_prompt="采用这个方案，按原要求继续。")
+    for _ in range(2):
+        assert call("races/" + start["race"] + "/adopt", adoption)["decision"] == b
     call("races/" + start["race"] + "/adopt", dict(task_id=a), expected=400)
+    wait_done(topic)
+    assert call("tasks/" + b)["session"]["native_session_id"] == before
+    assert prompts(a) == ["fixture-delegation"]
+    assert prompts(b) == ["fixture-delegation", adoption["continue_prompt"]]
+    assert call("races/" + start["race"] + "/adopt", adoption)["decision"] == b
+    assert len(prompts(b)) == 2
     snapshot = call("snapshot")
     assert snapshot["topics"][0]["status"] == "done"
     states = {row["id"]: row.get("race_state") for row in snapshot["tasks"]}
@@ -110,28 +134,26 @@ def run():
     assert call("snapshot")["topics"][0]["status"] == "working"
     call("tasks/" + task["id"] + "/run", {})
 
-    def wait_done(topic_id=topic):
-        for _ in range(100):
-            row = next(t for t in call("snapshot")["topics"] if t["id"] == topic_id)
-            if row["status"] == "done":
-                return
-            time.sleep(.1)
-        raise AssertionError("Follow-up session did not complete")
-
-    wait_done()
+    wait_done(topic)
     call("tasks/" + task["id"] + "/reply", dict(prompt="continue again", expected_idle=True))
     assert call("snapshot")["topics"][0]["status"] == "working"
-    wait_done()
+    wait_done(topic)
     next_race = fork("individual")
     c, d = finished(next_race)
     assert (checkout(c) / "worker-marker").read_text() == "chosen"
     (right / "other").write_text("changed")
     assert call("races/" + next_race + "/adopt", dict(task_id=d))["changed"]
+    assert prompts(d) == ["Review"]
     call("races/" + next_race + "/adopt", dict(task_id="original"))
+    assert prompts(d) == ["Review"]
     assert call("snapshot")["topics"][0]["status"] == "done"
     again = fork("individual")
     chosen, _ = finished(again)
+    call("races/" + again + "/adopt", dict(task_id=chosen, continue_prompt=" "), expected=400)
+    assert call("races/" + again + "?summary=true")["decision"] is None
     call("races/" + again + "/adopt", dict(task_id=chosen))
+    wait_done(topic)
+    assert len(prompts(chosen)) == 2
     assert call("snapshot")["topics"][0]["status"] == "done"
     nested = call("topics/start", {**body, "prompt": "fixture-race-tool"})
     roots = finished(nested["race"])
@@ -162,10 +184,14 @@ def run():
     assert original.parent == checkout(first).parent == checkout(second).parent
     assert (checkout(first) / "draft").read_text() == "uncommitted"
     (checkout(second) / "draft").write_text("revision")
-    call("races/" + race + "/adopt", dict(task_id=second))
+    (original / "draft").write_text("kept")
+    assert call("races/" + race + "/adopt", dict(task_id=second))["changed"]
+    call("races/" + race + "/adopt", dict(task_id=second, confirm=True))
+    wait_done(plain_id)
+    assert len(prompts(second)) == 2
     next_task = call("tasks", dict(topic_id=plain_id, title="Continue", prompt="Continue", agent="codex"))
     assert Path(next_task["worktree"]) == checkout(second)
-    assert (original / "draft").read_text() == "uncommitted"
+    assert (original / "draft").read_text() == "kept"
     print("PASS existing Topics, teams, rework, worker race, conflict, adoption and repeated race")
 
 

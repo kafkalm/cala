@@ -14,7 +14,7 @@ type Actions={api:WorkspaceApi;hostId:string;refresh:()=>Promise<void>};
 type Props=Actions&{round:BoardRace};
 type Row=(task:ExecutionTask,action?:React.ReactNode,history?:boolean,entry?:number)=>React.ReactNode;
 
-function useRaceActions({round:{race,groups,pending},api,hostId,refresh}:Props){
+export function useRaceActions({round:{race,groups,pending},api,hostId,refresh}:Props,onAdopted?:(id:string)=>void){
  const [busy,setBusy]=useState(''),[confirm,setConfirm]=useState(''),[error,setError]=useState<{id:string;text:string}>();
  async function act(id:string,stop?:ExecutionTask[],confirmed=false){
   if(busy)return;
@@ -23,8 +23,12 @@ function useRaceActions({round:{race,groups,pending},api,hostId,refresh}:Props){
    if(stop){
     for(const t of stop.filter(active))await api('stop',{hostId,id:workspaceRef(t.id).id});
    }else{
-    const result=await api<{changed?:boolean}>('adoptRace',{hostId,id:race.id,task_id:id,confirm:confirmed});
+    const result=await api<{changed?:boolean}>('adoptRace',{
+      hostId,id:race.id,task_id:id,confirm:confirmed,
+      ...(!race.commander&&id!=='original'&&{continue_prompt:uiText('continueAdopted')}),
+    });
     if(result.changed){setConfirm(id);return}
+    onAdopted?.(id);
    }
    await refresh();
   }catch(e){setError({id,text:String(e)});await refresh().catch(()=>{})}finally{setBusy('')}
@@ -34,14 +38,14 @@ function useRaceActions({round:{race,groups,pending},api,hostId,refresh}:Props){
   if(race.decision)return null;
   const stop=group.some(active);
   if(stop?session:!complete(group))return null;
-  const text=stop?uiText('stopEntry',{value:label}):uiText('chooseResult',{value:label});
-  return <button type="button" className={stop?'race-stop':'race-choose'} disabled={!!busy||(!stop&&pending)}
+  const text=uiText(stop?'stopEntry':race.commander?'chooseResult':'chooseAndContinue',{value:label});
+  return <button type="button" className={stop?'race-stop':'settings-primary race-choose'} disabled={!!busy||(!stop&&pending)}
     onClick={()=>void act(id,stop?group:undefined)}>{busy===id&&<LoaderCircle size={14} className="spin"/>}{text}</button>;
  }
  const notice=(id:string)=>error?.id===id?<p role="alert">{error.text}</p>:confirm===id&&<div className="race-warning" role="alert">
    {uiText('raceChangesNotice')}
-   <div><button disabled={!!busy} onClick={()=>setConfirm('')}>{uiText('cancelEdit')}</button>
-   <button className="race-choose" disabled={pending||!!busy} onClick={()=>void act(confirm,undefined,true)}>{uiText('confirmSwitch')} · {entryLabel(race.roots.indexOf(confirm))}</button></div>
+   <div><button className="settings-cancel" disabled={!!busy} onClick={()=>setConfirm('')}>{uiText('cancelEdit')}</button>
+   <button className="settings-primary race-choose" disabled={pending||!!busy} onClick={()=>void act(confirm,undefined,true)}>{uiText('confirmSwitch')} · {entryLabel(race.roots.indexOf(confirm))}</button></div>
  </div>;
  const end=!race.decision&&!pending&&<button className="race-end" disabled={!!busy} onClick={()=>void act('original')}>{busy==='original'&&<LoaderCircle size={14} className="spin"/>}{uiText('endWithoutChoosing')}</button>;
  return {choice,notice,end};

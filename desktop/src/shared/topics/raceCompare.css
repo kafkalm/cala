@@ -1,0 +1,112 @@
+.race-navigation,.race-comparison-bar,.race-question,.entry-switch,.entry-search,
+.comparison-entry>header,.comparison-entry>footer,.entry-sheet>header,.entry-file>header {
+  display:flex;align-items:center;gap:8px;min-width:0;flex:none;
+}
+.race-comparison-bar h1,.race-question span,.entry-list :is(strong,small),.entry-identity :is(strong,small) {
+  display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0;
+}
+.race-comparison-bar h1 {margin:0;font-size:var(--type-title);font-weight:600}
+.race-navigation {grid-column:1/-1;justify-content:space-between}
+.race-navigation,.race-compare,.entry-sheet,.entry-file {
+  --entry-accent:var(--accent-ink,var(--action-fill));
+  --entry-tint:color-mix(in srgb,var(--entry-accent) 10%,transparent);
+  font-size:var(--type-body);color:var(--text-main);
+}
+:is(.race-navigation,.race-compare,.entry-sheet,.entry-file) button {
+  display:inline-flex;align-items:center;justify-content:center;gap:5px;
+}
+:is(.race-navigation,.entry-sheet,.entry-file) button,.race-compare button:not(.race-choose,.session-back,.message-code-bar button) {
+  color:inherit;background:transparent;
+}
+:is(.race-navigation,.race-compare,.entry-sheet,.entry-file) :is(button,input):focus-visible {
+  outline:2px solid var(--action-focus);outline-offset:-2px;
+}
+:is(.race-navigation,.race-compare,.entry-sheet) [role=tablist] {
+  display:flex;align-items:center;padding:3px;gap:2px;border-radius:10px;overflow:auto;
+  background:color-mix(in srgb,var(--text-main) 6%,transparent);scrollbar-width:none;
+}
+:is(.race-navigation,.race-compare,.entry-sheet) [role=tab] {
+  flex:1 0 auto;min-height:28px;padding:4px 12px;color:var(--text-secondary);
+  border-radius:7px;white-space:nowrap;font-size:var(--type-control);font-weight:550;
+}
+:is(.race-navigation,.race-compare,.entry-sheet) [role=tab][aria-selected=true] {
+  color:var(--text-main);background:var(--card);box-shadow:0 1px 3px var(--inset-shadow);
+}
+.entry-switch {flex:0 1 auto}
+.entry-switch>div {min-width:0}
+.entry-switch b {font-variant-numeric:tabular-nums}
+.entry-switch [aria-selected=true] b,.entry-switch [data-pinned=true] b {color:var(--entry-accent)}
+.entry-switch i {width:6px;height:6px;border-radius:50%;background:var(--status-amber)}
+.entry-grid,.entry-pin,.entry-sheet>header button,.entry-file>header button {
+  border-radius:9px;flex:none;width:32px;height:32px;
+}
+.entry-directory,.comparison-entry,.entry-sheet.base-dialog,.entry-file.base-dialog {
+  display:flex;flex-direction:column;min-width:0;min-height:0;overflow:hidden;
+}
+.entry-directory {flex:1;gap:10px}
+.entry-directory [role=tab] {padding-inline:6px;font-size:var(--type-meta)}
+.entry-search {
+  padding:0 10px;background:color-mix(in srgb,var(--text-secondary) 9%,transparent);
+  border-radius:9px;color:var(--text-secondary);min-height:34px;
+}
+.entry-search input {flex:1;background:none;border:0;min-width:0;padding:0;color:var(--text-main);font:inherit}
+.entry-search:focus-within {box-shadow:0 0 0 2px var(--action-focus)}
+.entry-search input[type=search]:focus-visible {outline:none}
+.entry-list {overflow:auto;overscroll-behavior:contain;scrollbar-width:thin}
+.entry-list button[aria-current] {
+  justify-content:flex-start;width:100%;min-height:46px;text-align:left;padding:8px;gap:8px;border-radius:9px;
+}
+.entry-list button[aria-current=true],.race-compare .entry-pin[aria-pressed=true] {
+  background:var(--entry-tint);color:var(--entry-accent);
+}
+.entry-list button>svg {flex:none}
+.entry-list .race-badge {gap:4px}
+.entry-list button>span:last-of-type,.entry-identity {flex:1;min-width:0}
+.entry-list strong,.entry-identity strong {font-weight:600}
+.entry-list :is(strong,small),.entry-identity :is(strong,small) {
+  white-space:normal;overflow-wrap:anywhere;line-height:1.38;
+  display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;
+}
+.entry-list strong {font-size:var(--type-control)}
+.entry-identity small,.entry-list small {margin-top:2px}
+.comparison-entry[data-pinned=true]>header {background:color-mix(in srgb,var(--entry-accent) 5%,var(--card))}
+.comparison-entry[data-pinned=true] .race-entry-label {background:var(--entry-accent);color:var(--card)}
+.entry-list small,.entry-identity small,.comparison-entry time,.result-state {
+  font-size:var(--type-meta);color:var(--text-secondary);font-variant-numeric:tabular-nums;
+}
+.entry-list p {text-align:center;color:var(--text-secondary)}
+.entry-issue,.race-compare button.entry-issue {color:var(--status-amber);font-weight:550}
+.entry-sheet.base-dialog,.entry-file.base-dialog {
+  position:fixed;inset:50% auto auto 50%;transform:translate(-50%,-50%);z-index:101;
+  width:min(440px,95vw);height:min(560px,84dvh);padding:16px;border-radius:18px;
+  background:var(--card);box-shadow:0 16px 52px #08182c30;
+}
+.entry-sheet>header,.entry-file>header {justify-content:space-between;font-size:var(--type-title);font-weight:600;margin-bottom:10px}
+.entry-file.base-dialog {width:min(900px,95vw);height:84dvh;overflow:auto;overflow-wrap:anywhere;user-select:text}
+.entry-file pre {white-space:pre-wrap}
+.race-results {flex:1;display:flex;min-width:0;min-height:0;overflow:auto}
+.comparison-entry {background:var(--card);flex:1}
+.comparison-entry time {white-space:nowrap}
+.comparison-entry>footer {flex-wrap:wrap;justify-content:space-between;overflow:auto;max-height:50%}
+.comparison-entry>footer [role=alert] {flex-basis:100%;overflow-wrap:anywhere}
+.comparison-entry button.view-entry {font-size:var(--type-control);color:var(--entry-accent);gap:1px;font-weight:550}
+.result-scroll {
+  min-height:0;flex:1;overflow:auto;overscroll-behavior:contain;overflow-wrap:anywhere;
+  font-size:var(--chat-size);line-height:1.65;user-select:text;-webkit-user-select:text;scrollbar-width:thin;
+}
+.result-scroll:focus-visible {outline:1px solid var(--action-focus);outline-offset:-1px}
+.result-state {display:flex;gap:8px;align-items:center;justify-content:center;padding:24px;overflow-wrap:anywhere}
+.race-compare>.result-state,.comparison-workspace>.result-state {flex:1}
+@media (hover:hover) {
+  :is(.race-navigation,.race-compare,.entry-sheet) :is([role=tab],.entry-pin,.entry-list button,.entry-grid):hover {
+    background:var(--selected);color:var(--text-main);
+  }
+  .comparison-entry button.view-entry:hover {text-decoration:underline}
+}
+@media (prefers-reduced-motion:no-preference) {
+  :is(.race-navigation,.race-compare,.entry-sheet) :is([role=tab],.entry-list button,.entry-pin,.entry-grid) {
+    transition:background-color .14s,color .14s;
+  }
+  .comparison-entry .markdown-content {animation:entry-show .16s ease-out}
+  @keyframes entry-show {from {opacity:.55;translate:0 2px}}
+}

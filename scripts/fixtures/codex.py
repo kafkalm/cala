@@ -193,6 +193,19 @@ for line in sys.stdin:
             else:
                 complete(turn, text='{"state":"clear"}')
             continue
+        if prompt == 'fixture-race-images':
+            name = 'cala-light.png' if model == 'fixture-lead' else 'cala.png'
+            image = Path('proposal.png').resolve()
+            image.write_bytes((Path(__file__).resolve().parents[2] / 'assets/desktop' / name).read_bytes())
+            complete(turn, text=f'![Proposal]({image})\n\n' + ('\n\n'.join(str(i) for i in range(100))))
+            continue
+        if prompt == '设置页的模型连接怎么分组？先给我看设计稿。':
+            proposals = {
+                'fixture-lead': '### 按 Agent 分组\n\n先选 Agent，再展开它能用的连接。\n\n- Codex 和 Claude 各自一组\n- 同一地址可能会重复出现',
+                'fixture-worker': '### 按连接分组\n\n每个地址只出现一次，费用和用量放在一起。\n\n- 显示支持的 Agent\n- 切换模型时仍能看到整条连接的费用',
+            }
+            complete(turn, text=proposals.get(model, '### 按用途分组\n\n日常开发和代码评审可以分别选模型。\n\n适合经常切换项目的团队。'))
+            continue
         if prompt in ('先出设计稿，确认后再开发', 'slow-review'):
             complete(turn, text='按仓库的前端设计 SOP，等你确认设计稿后再实现。')
             continue

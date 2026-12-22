@@ -104,6 +104,7 @@ export interface SessionProps {
   obscured?: boolean;
   visible: boolean;
   raceAction?: React.ReactNode;
+  raceView?: import('../topics/RaceCompare').RaceView;
   sources?: React.ReactNode;
   cachedAttention?: string;
   openVoiceSettings: () => void;
@@ -138,10 +139,46 @@ type Interaction = {
   renderTerminal?: (active: boolean) => React.ReactNode;
   focusOnSend?: boolean;
 };
+export function useSessionFile(api: SessionProps['api'], id: string) {
+  const apiRef = useRef(api);
+  apiRef.current = api;
+  const fileRoot = useRef<RootInfo | null>(null);
+  const loadFile = useCallback(
+    async (path: string, event?: number) => {
+      // Inline images and clicked links resolve against the same executor checkout.
+      if (absolute(path) && !/[/\\]attachments[/\\][a-f0-9]{64}[/\\]/i.test(path)) {
+        fileRoot.current ??= (
+          await apiRef.current<{ root: RootInfo }>('sessionFiles', { id, path: '' })
+        ).root;
+        path = workspacePath(path, fileRoot.current);
+      }
+      const file = await apiRef.current<FileContent>('sessionFile', { id, path, event: absolute(path) ? event : undefined });
+      return { ...file, path };
+    },
+    [id],
+  );
+  const resolveFile = useCallback(async (value: SessionArtifact, event?: number): Promise<SessionArtifact> => {
+    const file = await loadFile(value.path!, event);
+    return {
+      ...value,
+      ...file,
+      kind: file.mime.startsWith('image/')
+        ? 'image'
+        : file.mime.includes('markdown')
+          ? 'markdown'
+          : file.mime.includes('application/pdf')
+            ? 'pdf'
+            : 'file',
+    };
+  }, [loadFile]);
+  return { apiRef, fileRoot, loadFile, resolveFile };
+}
+
 export function useSession(
   {
     visible,
     raceAction,
+    raceView,
     sources,
     cachedAttention,
     openVoiceSettings,
@@ -220,7 +257,7 @@ export function useSession(
     </>
   );
   const context = entry == null && topic.title === taskName ? project : topic.title;
-  const [expanded, setExpanded] = useState(false);
+  const [expanded, setExpanded] = useState(!!raceView);
   const [toolsOpen, setToolsOpen] = useState(false);
   const chat = useSideChat(api, task.id);
   const [side, setSide] = useState<'closed' | 'main' | 'side'>('closed');
@@ -278,23 +315,7 @@ export function useSession(
   const hideTools = () => resizeSession(() => setToolsOpen(false));
   const [picture, setPicture] = useState<ChatImage>();
   const [artifact, setArtifact] = useState<SessionArtifact>();
-  const apiRef = useRef(api);
-  apiRef.current = api;
-  const fileRoot = useRef<RootInfo | null>(null);
-  const loadFile = useCallback(
-    async (path: string, event?: number) => {
-      // Inline images and clicked links resolve against the same executor checkout.
-      if (absolute(path) && !/[/\\]attachments[/\\][a-f0-9]{64}[/\\]/i.test(path)) {
-        fileRoot.current ??= (
-          await apiRef.current<{ root: RootInfo }>('sessionFiles', { id: task.id, path: '' })
-        ).root;
-        path = workspacePath(path, fileRoot.current);
-      }
-      const file = await apiRef.current<FileContent>('sessionFile', { id: task.id, path, event: absolute(path) ? event : undefined });
-      return { ...file, path };
-    },
-    [task.id],
-  );
+  const { apiRef, fileRoot, loadFile, resolveFile } = useSessionFile(api, task.id);
   const openRequest = useRef(0);
   useEffect(
     () => () => {
@@ -313,18 +334,7 @@ export function useSession(
       if (value.path && value.kind === 'diff' && !value.files) {
         value = { ...value, files: [await api<FilePatch>('sessionChanges', { id: task.id, path: value.path })] };
       } else if (value.path && !value.src && value.text === undefined && value.kind !== 'diff') {
-        const file = await loadFile(value.path);
-        value = {
-          ...value,
-          ...file,
-          kind: file.mime.startsWith('image/')
-            ? 'image'
-            : file.mime.includes('markdown')
-              ? 'markdown'
-              : file.mime.includes('application/pdf')
-                ? 'pdf'
-                : 'file',
-        };
+        value = await resolveFile(value);
       } else if (value.kind === 'file' && /\.md$/i.test(value.name)) value = { ...value, kind: 'markdown' };
       if (request !== openRequest.current) return;
       if (fromChat && value.kind === 'image' && value.src) {
@@ -340,7 +350,7 @@ export function useSession(
     } catch (e) {
       if (request === openRequest.current) onError(workspaceError(e));
     }
-  }, [api, task.id, loadFile, resizeSession]);
+  }, [api, task.id, resolveFile, resizeSession]);
   const openFromChat = useCallback(
     (item: SessionArtifact, onError?: (message: string) => void) => openArtifact(item, onError, true),
     [openArtifact],
@@ -1383,9 +1393,12 @@ export function useSession(
   };
 }
 
+export type SessionSwipe = Pick<React.HTMLAttributes<HTMLElement>, 'onTouchStart' | 'onTouchEnd' | 'onTouchCancel'>;
+
 export function SessionFrame({
   session,
   header,
+  swipe,
   leave,
   initialSplit,
   tools,
@@ -1393,6 +1406,7 @@ export function SessionFrame({
 }: {
   session: ReturnType<typeof useSession>;
   header: React.ReactNode;
+  swipe?: SessionSwipe;
   leave: () => void;
   initialSplit: number;
   tools: React.ReactNode;
@@ -1419,6 +1433,7 @@ export function SessionFrame({
         } as React.CSSProperties
       }
       ref={page}
+      {...swipe}
       tabIndex={-1}
       className="session-page"
       data-expanded={expanded}

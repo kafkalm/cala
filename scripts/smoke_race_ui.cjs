@@ -206,9 +206,131 @@ async function mixedSessions() {
   console.log('PASS scrollable card with fixed directory, search within a collapsed team and a decided race, focus return');
 }
 
+async function checkAdoptionPalette(container) {
+  const colors = await container.locator('.race-choose:enabled').first().evaluate(button => {
+    const read = node => [getComputedStyle(node).backgroundColor, getComputedStyle(node).color];
+    const primary = document.createElement('button');
+    primary.className = 'settings-primary';
+    button.closest('.workspace-app').append(primary);
+    const expected = read(primary);
+    primary.remove();
+    return {actual:read(button), expected};
+  });
+  assert.deepEqual(colors.actual, colors.expected);
+}
+
+async function comparison() {
+  const web = await browser.newPage({locale:'zh-CN', viewport:{width:1360,height:860}});
+  web.setDefaultTimeout(10000);
+  await web.addInitScript(() => {
+    localStorage.setItem('cala.setup.complete','1');
+    localStorage.setItem('cala.workspace.theme','dark');
+  });
+  const invite = await api('pairing/invites', {local_url:base});
+  await web.goto(base + '/app');
+  await web.getByLabel('配对码', {exact:true}).fill(invite.qr_payload.code);
+  await web.getByRole('button', {name:'配对',exact:true}).click();
+  await web.locator('.space-workspace').waitFor();
+  await web.getByText('灵感',{exact:true}).first().click();
+  const prompt='设置页的模型连接怎么分组？先给我看设计稿。';
+  const card=await start(3,prompt,'设置页改版');
+  const wait = p => p.locator('.comparison-entry .result-scroll h3').nth(2).waitFor();
+  for(const page of [desktop,web]){
+    await card(page).locator('.race-count').filter({hasText:'3/3'}).waitFor();
+    await checkAdoptionPalette(card(page));
+    await card(page).locator('.execution-task-link').nth(1).click();
+    await wait(page);
+    assert.deepEqual(await page.locator('.comparison-entry h3').allTextContents(),['按 Agent 分组','按连接分组','按用途分组']);
+    await page.waitForFunction(()=>!document.querySelector('.workspace-body[data-session-motion]'));
+    await checkAdoptionPalette(page.locator('.race-compare'));
+    await shot(page, page===desktop?'compare-desktop':'compare-web');
+    await page.locator('.view-entry').nth(1).click();
+    await page.locator('.session-page .race-choose').filter({hasText:'采用 B'}).waitFor();
+    await checkAdoptionPalette(page.locator('.race-session-action'));
+    const draft = page.locator('.session-compose textarea').first();
+    await draft.fill('只发给 B');
+    await page.locator('.entry-switch [role=tab]').nth(2).click();
+    await page.locator('.session-page .race-choose').filter({hasText:'采用 C'}).waitFor();
+    assert.equal(await draft.inputValue(),'');
+    await page.locator('.entry-switch [role=tab]').nth(1).click();
+    assert.equal(await draft.inputValue(),'只发给 B');
+    await draft.fill('');
+    await page.locator('.race-mode [role=tab]').first().click();
+    await wait(page);
+  }
+  await checkAdoptionPalette(card(phone));
+  await card(phone).locator('.execution-task-link').first().tap();
+  await phone.locator('.entry-switch [role=tab]').nth(1).tap();
+  await phone.locator('.session-page .race-choose').filter({hasText:'采用 B'}).waitFor();
+  await checkAdoptionPalette(phone.locator('.race-session-action'));
+  await shot(phone,'compare-chat');
+  await phone.locator('.mobile-compare').tap();
+  await phone.locator('.comparison-entry h3').nth(1).waitFor();
+  await checkAdoptionPalette(phone.locator('.race-compare'));
+  await phone.evaluate(()=>Promise.all(document.getAnimations().filter(a=>a.effect?.getTiming().iterations!==Infinity).map(a=>a.finished.catch(()=>{}))));
+  await shot(phone,'compare-stack');
+  await phone.locator('.entry-switch [role=tab]').nth(2).tap();
+  assert.deepEqual(await phone.locator('.comparison-entry').evaluateAll(nodes=>nodes.map(n=>n.dataset.entry)),['A','C']);
+  await desktop.locator('.comparison-entry .race-choose').nth(1).click();
+  for(const page of [desktop,web,phone]){
+    await page.locator('.race-compare').waitFor({state:'hidden'});
+    await page.locator('.session-page .session-back').first().click();
+  }
+  await card(desktop).locator('.race-round[data-decided]').waitFor();
+  const large=await start(20,prompt,'模型连接的多种方案','team');
+  await large(desktop).locator('.race-count').filter({hasText:'20/20'}).waitFor({timeout:30000});
+  await large(desktop).locator('.race-cell').nth(1).click();
+  await desktop.locator('.comparison-entry h3').nth(1).waitFor();
+  await desktop.locator('.entry-pin').nth(1).click();
+  await desktop.locator('.entry-list button').nth(19).click();
+  assert.deepEqual(await desktop.locator('.comparison-entry').evaluateAll(nodes=>nodes.map(n=>n.dataset.entry)),['B','T']);
+  await desktop.locator('.comparison-entry .markdown-content').nth(1).evaluate(el =>
+    Promise.all(el.getAnimations().map(animation=>animation.finished.catch(()=>{}))));
+  await shot(desktop,'compare-20');
+  await desktop.locator('.entry-search input').fill('fixture-worker');
+  const matches=await desktop.locator('.entry-list button').count();
+  assert.ok(matches>0 && matches<20);
+  await desktop.locator('.entry-search input').fill('');
+  await desktop.locator('.entry-directory [role=tab]').nth(1).click();
+  await desktop.locator('.entry-list [role=status]').waitFor();
+  await large(phone).locator('.race-cell').nth(1).tap();
+  await phone.locator('.entry-grid').tap();
+  await phone.locator('.entry-list button').nth(19).tap();
+  await phone.locator('.session-page .race-choose').filter({hasText:'采用 T'}).waitFor();
+  await phone.locator('.mobile-compare').tap();
+  await phone.locator('.comparison-entry h3').nth(1).waitFor();
+  await phone.locator('.comparison-entry .race-choose').nth(1).tap();
+  await phone.locator('.session-page h1 .race-entry-label').filter({hasText:'T'}).waitFor();
+  await phone.locator('.session-page').getByText('采用这个方案，按原要求继续。已完成的部分无需重复。',{exact:true}).waitFor();
+  await phone.locator('.session-page .session-back').first().tap();
+  await desktop.locator('.session-page .session-back').first().click();
+  const images=await start(2,'fixture-race-images','对比图标');
+  await images(web).locator('.race-count').filter({hasText:'2/2'}).waitFor();
+  await web.route('**/v1/races/*?summary=true', route=>route.abort(), {times:1});
+  await images(web).locator('.execution-task-link').first().click();
+  await web.locator('.race-compare [role=alert] button').click();
+  const previews=web.locator('.comparison-entry img[alt=Proposal][src]');
+  await previews.nth(1).waitFor();
+  const sources=await previews.evaluateAll(nodes=>nodes.map(n=>n.src));
+  assert.notEqual(sources[0],sources[1]);
+  await previews.first().click();
+  await web.locator('.session-picture img').waitFor();
+  await web.keyboard.press('Escape');
+  await web.locator('.session-picture').waitFor({state:'hidden'});
+  const columns=web.locator('.comparison-entry .result-scroll');
+  await columns.first().evaluate(el=>el.scrollTop=250);
+  assert.equal(await columns.nth(1).evaluate(el=>el.scrollTop),0);
+  await web.locator('.view-entry').first().click();
+  await web.locator('.race-mode [role=tab]').first().click();
+  assert.equal(await columns.first().evaluate(el=>el.scrollTop),250);
+  await web.close();
+  console.log('PASS 2/3/20 entries, drafts, pinning, search, filters, adoption, retry, image isolation and scroll restoration');
+}
+
 async function check() {
   console.log('Screenshots',dir);
   await connect();
+  if (process.argv.includes('--compare')) return comparison();
   await mixedSessions();
   const card = await start(4,'PDF','修复 PDF 导出中文字体丢失');
   const round = card(desktop);

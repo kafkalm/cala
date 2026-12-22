@@ -8,9 +8,19 @@ import { SessionTerminal } from './SessionTerminal';
 import { workspaceKey } from '../../api/workspaceSnapshot';
 import { uiText } from '../../i18n';
 
+import { DesktopRace } from './DesktopRace';
+
 type Props = SessionProps & { paired: boolean; onTools: (task: string) => void; closeBot: () => void };
 
-export function SessionPage({ paired, onTools, closeBot, ...props }: Props) {
+export function SessionPage(props: Props) {
+  return props.raceView ? (
+    <DesktopRace session={props} view={props.raceView}>
+      {(tabs) => <ChatPage key={props.task.id} {...props} tabs={tabs} />}
+    </DesktopRace>
+  ) : <ChatPage {...props} />;
+}
+
+function ChatPage({ paired, onTools, closeBot, tabs, ...props }: Props & { tabs?: React.ReactNode }) {
   const {
     appearance: { t },
     task,
@@ -145,6 +155,7 @@ export function SessionPage({ paired, onTools, closeBot, ...props }: Props) {
       </div>
       <h1 className="session-topic-title session-title">{heading}</h1>
       {!expanded && sessionMeta}
+      {tabs}
     </>
   );
 
