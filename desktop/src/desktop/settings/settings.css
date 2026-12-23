@@ -150,6 +150,13 @@
   .settings-theme-preview {padding:14px 0}
   .settings-theme-preview h2 {font-size:var(--type-body);margin-bottom:2px;line-height:var(--leading-body)}
   .settings-theme-system {padding:12px 0;border-color:var(--qt-hairline)}
+  .shortcut-settings {align-content:start}
+  .settings-preferences>.shortcut-heading {margin:12px 0 0;padding-inline:16px 0}
+  .settings-preferences>.shortcut-search {margin:0 0 0 16px;max-width:none;height:38px}
+  .shortcut-search input {min-width:0;cursor:text;scroll-margin-block:76px}
+  .shortcut-search button {display:grid;place-items:center;width:26px;height:26px;border-radius:6px;margin-right:-6px}
+  .shortcut-search button:hover {background:var(--nav-hover)}
+  .shortcut-group {margin:8px 0 0 16px;color:var(--text-secondary);font-size:var(--type-control);font-weight:600}
   .settings-preferences>.choice-picker {
     display:grid;
     grid-template-columns:minmax(0,1fr) minmax(220px,48%);

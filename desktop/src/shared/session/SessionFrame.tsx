@@ -113,6 +113,7 @@ export interface SessionProps {
   openVoiceSettings: () => void;
   related?: RelatedSessions;
   hostId?: string;
+  openLayout?: { expanded?: boolean };
   attentionVisit?: number;
   attentionRequest?: string;
   readingPositions: Map<string, ReadingPosition>;
@@ -195,6 +196,7 @@ export function useSession(
     api,
     refresh,
     related,
+    openLayout,
     attentionVisit = 0,
     attentionRequest,
     hostId = '',
@@ -266,7 +268,7 @@ export function useSession(
     </>
   );
   const context = entry == null && topic.title === taskName ? project : topic.title;
-  const [expanded, setExpanded] = useState(!!raceView || !!adoptionOrigin);
+  const [expanded, setExpanded] = useState(!!raceView || !!adoptionOrigin || !!openLayout?.expanded);
   const [toolsOpen, setToolsOpen] = useState(false);
   const chat = useSideChat(api, task.id);
   const [side, setSide] = useState<'closed' | 'main' | 'side'>('closed');

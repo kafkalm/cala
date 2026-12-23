@@ -1,0 +1,82 @@
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const { transformSync } = require('esbuild');
+const fs = require('node:fs');
+
+function client(platform = 'MacIntel', desktop = true, storage = new Map()) {
+  const native = [];
+  const window = { addEventListener() {} };
+  if (desktop) window.calaSetShortcuts = (...keys) => native.push(keys);
+  const source = fs.readFileSync(require.resolve('../src/shared/shortcuts.ts'), 'utf8');
+  const { code } = transformSync(source, { loader: 'ts', format: 'cjs' });
+  const mod = { exports: {} };
+  new Function('module', 'require', 'navigator', 'window', 'localStorage', code)(
+    mod, require, { platform }, window,
+    { getItem: key => storage.get(key), setItem: (key, value) => storage.set(key, value) },
+  );
+  return { ...mod.exports, native };
+}
+
+test('desktop shortcuts apply immediately, survive restart, and restore native bindings', () => {
+  const storage = new Map();
+  const app = client('MacIntel', true, storage);
+  const { defaults, saveShortcuts, matches, native } = app;
+  assert.deepEqual(native, [['Meta+Shift+K', 'Meta+W']]);
+  const search = { metaKey: true, code: 'KeyK' };
+  assert.ok(matches('search', search));
+  assert.ok(matches('bot', { ...search, shiftKey: true }));
+  assert.ok(matches('terminal', { ctrlKey: true, code: 'Backquote' }));
+  assert.ok(matches('save', { metaKey: true, code: 'KeyS' }));
+  assert.ok(matches('find', { metaKey: true, code: 'KeyF' }));
+  assert.ok(matches('send', { key: 'Enter' }));
+  assert.ok(!matches('send', { key: 'Enter', shiftKey: true }));
+  saveShortcuts({ ...defaults, search: 'Meta+J', bot: '', close: 'Alt+W', send: 'Meta+Enter' });
+  assert.deepEqual(native.at(-1), ['', 'Alt+W']);
+  assert.ok(!matches('search', search));
+  assert.ok(!matches('bot', { ...search, shiftKey: true }));
+  assert.ok(matches('send', { metaKey: true, key: 'Enter' }));
+  assert.ok(!matches('send', { key: 'Enter' }));
+  const reopened = client('MacIntel', true, storage);
+  assert.ok(reopened.matches('search', { metaKey: true, code: 'KeyJ' }));
+  assert.deepEqual(reopened.native, [['', 'Alt+W']]);
+  reopened.saveShortcuts(defaults);
+  assert.deepEqual(reopened.native.at(-1), native[0]);
+});
+
+test('link and session clicks can use the same key or change independently', () => {
+  const { defaults, clickMatches, saveShortcuts } = client();
+  const click = { button: 0, metaKey: true };
+  assert.ok(clickMatches('fullscreen', click));
+  assert.ok(clickMatches('external', click));
+  assert.ok(!clickMatches('fullscreen', { button: 0 }));
+  assert.ok(!clickMatches('fullscreen', { ...click, shiftKey: true }));
+  saveShortcuts({ ...defaults, fullscreen: 'Shift', external: '' });
+  assert.ok(clickMatches('fullscreen', { button: 0, shiftKey: true }));
+  assert.ok(!clickMatches('external', click));
+  assert.ok(!clickMatches('external', { button: 0 }));
+});
+
+test('web keeps close separate from the browser tab shortcut', () => {
+  const { defaults, matches } = client('Win32', false);
+  assert.equal(defaults.fullscreen, 'Control');
+  assert.ok(matches('search', { ctrlKey: true, code: 'KeyK' }));
+  assert.ok(!matches('close', { ctrlKey: true, code: 'KeyW' }));
+  assert.ok(matches('close', { altKey: true, shiftKey: true, code: 'KeyW' }));
+});
+
+test('key search distinguishes a single key, a chord and a modified click', () => {
+  const { actions, chord, defaults, saveShortcuts, searchShortcut } = client();
+  const results = query => actions.filter(action => searchShortcut(action, query));
+  assert.deepEqual(results('K'), ['search', 'bot']);
+  assert.deepEqual(results(chord({ key: 'Meta', metaKey: true })), ['search', 'bot', 'close', 'find', 'save', 'fullscreen', 'external']);
+  assert.deepEqual(results('Meta+K'), ['search']);
+  assert.deepEqual(results('Meta+Shift+K'), ['bot']);
+  assert.deepEqual(results('Meta+Click'), ['fullscreen', 'external']);
+  assert.deepEqual(results('Control+K'), ['search']);
+  assert.deepEqual(results('Enter'), ['send']);
+  saveShortcuts({ ...defaults, search: 'Meta+J', bot: '', fullscreen: 'Shift' });
+  assert.deepEqual(results('K'), []);
+  assert.deepEqual(results('Meta+J'), ['search']);
+  assert.deepEqual(results('Shift+Click'), ['fullscreen']);
+  assert.deepEqual(results(''), actions);
+});

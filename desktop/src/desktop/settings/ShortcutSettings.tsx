@@ -1,0 +1,119 @@
+import { Search, X } from 'lucide-react';
+import { Fragment, useCallback, useEffect, useRef, useState } from 'react';
+import { uiText, type MessageKey } from '../../i18n';
+import { actions, chord, defaults, mac, modifiers, primary, saveShortcuts, searchShortcut, shortcutLabel, useShortcuts, type Action } from '../../shared/shortcuts';
+import { ChoicePicker } from '../../ui/ChoicePicker';
+
+const groups: { titleKey: MessageKey; actions: Action[] }[] = [
+  { titleKey: 'workspace', actions: ['search', 'bot', 'close'] },
+  { titleKey: 'chatSession', actions: ['fullscreen', 'send', 'external'] },
+  { titleKey: 'tools', actions: ['terminal', 'find', 'save'] },
+];
+
+const labels: Record<Action, MessageKey> = {
+  search: 'shortcutSearch',
+  bot: 'shortcutBot',
+  close: 'shortcutClose',
+  terminal: 'shortcutTerminal',
+  find: 'findInFile',
+  save: 'shortcutSave',
+  send: 'shortcutSend',
+  fullscreen: 'fullscreenSessionShortcut',
+  external: 'shortcutExternal',
+};
+
+const clickModifiers = ['Shift', 'Alt'];
+const alternatives: Record<Action, string[]> = {
+  search: [primary + '+J', primary + '+Shift+P'],
+  bot: [primary + '+Shift+J', primary + '+Alt+K'],
+  close: [primary + '+Alt+W', 'Control+Shift+X'],
+  terminal: ['Control+Shift+`', 'Control+Shift+Y'],
+  find: [primary + '+Alt+F', 'Control+Shift+G'],
+  save: [primary + '+Alt+S', primary + '+Shift+S'],
+  send: [primary + '+Enter', ...(mac ? ['Control+Enter'] : [])],
+  fullscreen: clickModifiers,
+  external: clickModifiers,
+};
+
+export function ShortcutSettings() {
+  const bindings = useShortcuts();
+  const input = useRef<HTMLInputElement>(null);
+  const section = useRef<HTMLElement>(null);
+  const [query, setQuery] = useState('');
+  const search = useCallback((value: string) => {
+    // Keep the search field in place when filtering removes rows below it.
+    const list = section.current!;
+    if (!value) list.style.minHeight = '';
+    else if (!list.style.minHeight) list.style.minHeight = list.offsetHeight + 'px';
+    setQuery(value);
+  }, []);
+  const results = groups.map(group => ({
+    ...group,
+    actions: group.actions.filter(id => (id !== 'external' || 'calaBrowser' in window) && searchShortcut(id, query)),
+  })).filter(group => group.actions.length);
+  const [global, setGlobal] = useState(true);
+  useEffect(() => {
+    void window.calaBotShortcutAvailable?.().then(setGlobal);
+  }, [bindings.bot]);
+
+  useEffect(() => {
+    const field = input.current!;
+    const capture = (event: Event) => search(bindings[(event as CustomEvent<'bot' | 'close'>).detail]);
+    field.addEventListener('shortcut', capture);
+    return () => field.removeEventListener('shortcut', capture);
+  }, [bindings, search]);
+
+  function clickLabel(value: string) {
+    const key = value === 'Shift' ? 'Shift' : value === 'Alt' && mac ? 'Option' : shortcutLabel(value);
+    return key + ' + ' + uiText('leftClick');
+  }
+
+  function picker(id: Action) {
+    const click = id === 'fullscreen' || id === 'external';
+    const items = [defaults[id], ...alternatives[id], ''].map(value => ({
+      value,
+      label: !value ? uiText('none') : click ? clickLabel(value) : shortcutLabel(value),
+    }));
+    return <ChoicePicker key={id} label={uiText(labels[id])} value={bindings[id]} items={items}
+      onChange={value => {
+        saveShortcuts({ ...bindings, [id]: value });
+        if (query) search(click && value ? value + '+Click' : value);
+      }} />;
+  }
+
+  return <section ref={section} className="settings-form settings-preferences shortcut-settings" aria-label={uiText('shortcuts')}>
+    <header className="settings-page-heading shortcut-heading">
+      <h2>{uiText('shortcuts')}</h2>
+      <button className="settings-button" disabled={actions.every(id => defaults[id] === bindings[id])}
+        onClick={() => { saveShortcuts(defaults); search(''); }}>{uiText('restoreShortcuts')}</button>
+    </header>
+    <div className="settings-project-search shortcut-search">
+      <Search size={16} />
+      <input ref={input} id="shortcut-search" readOnly aria-label={uiText('searchShortcut')}
+        placeholder={uiText('searchShortcut')}
+        value={query.endsWith('+Click') ? clickLabel(query.slice(0, -6)) : shortcutLabel(query)}
+        onKeyDown={e => {
+          if (e.key === 'Tab' || e.nativeEvent.isComposing) return;
+          e.preventDefault();
+          e.stopPropagation();
+          if (e.repeat) return;
+          if (['Escape', 'Backspace', 'Delete'].includes(e.key)) search('');
+          else search(chord(e));
+        }}
+        onClick={e => {
+          const modifier = modifiers(e);
+          if (modifier) search(modifier + '+Click');
+        }} />
+      {query && <button aria-label={uiText('clearSearch')} onClick={() => {
+        search('');
+        input.current?.focus({ preventScroll: true });
+      }}><X size={15} /></button>}
+    </div>
+    {results.map(group => <Fragment key={group.titleKey}>
+      <h3 className="shortcut-group">{uiText(group.titleKey)}</h3>
+      {group.actions.map(picker)}
+      {group.actions.includes('bot') && bindings.bot && !global && <small>{uiText('botShortcutLocal')}</small>}
+    </Fragment>)}
+    {!results.length && <p role="status" className="settings-empty">{uiText('noMatches')}</p>}
+  </section>;
+}

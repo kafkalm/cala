@@ -1,3 +1,4 @@
+import { shortcutLabel, useShortcuts } from '../../shared/shortcuts';
 import { useEffect, useState } from 'react';
 import { Switch } from '@base-ui/react/switch';
 import { uiText as t } from '../../i18n';
@@ -17,6 +18,7 @@ export const dictation: Setting = {
   },
 };
 export function ShortcutSetting() {
+  const { bot } = useShortcuts();
   const [voice, set] = useState(dictation.current === true);
   const [global, key] = useState(true);
   useEffect(() => {
@@ -24,12 +26,12 @@ export function ShortcutSetting() {
     window.addEventListener('cala:bot-settings', update);
     void window.calaBotShortcutAvailable?.().then(key, () => key(false));
     return () => window.removeEventListener('cala:bot-settings', update);
-  }, []);
+  }, [bot]);
   return (
     <>
       <div className="bot-section-heading">
         <label htmlFor="bot-dictation">
-          {t('botVoice')} <small>{/Mac/.test(navigator.platform) ? '⇧⌘K' : 'Ctrl+Shift+K'}</small>
+          {t('botVoice')} <small>{shortcutLabel(bot)}</small>
         </label>
         <Switch.Root
           className="topic-switch"
@@ -40,7 +42,7 @@ export function ShortcutSetting() {
           <Switch.Thumb />
         </Switch.Root>
       </div>
-      {!global && <small>{t('botShortcutLocal')}</small>}
+      {bot && !global && <small>{t('botShortcutLocal')}</small>}
     </>
   );
 }

@@ -1,3 +1,4 @@
+import { matches, shortcutLabel, useShortcuts } from '../../shared/shortcuts';
 import { Tooltip } from '@base-ui/react/tooltip';
 import PuffinOutline from '@assets/shared/bot/puffin.inline.svg';
 import {
@@ -107,15 +108,15 @@ function BotIdentity({ controls: { agent, nav } }: { controls: Controls }) {
 }
 type Display = { mode?: BotMode; change: (mode?: BotMode) => void };
 export function BotTrigger({ mode, change }: Display) {
-  const mac = /Mac/.test(navigator.platform);
+  const { bot } = useShortcuts();
   return (
     <span className="bot-entrypoint">
       <TooltipButton
         aria-label="Cala Bot"
         className="bot-trigger"
         aria-expanded={!!mode}
-        aria-keyshortcuts={mac ? 'Meta+Shift+K' : 'Control+Shift+K'}
-        label={'Cala Bot  ' + (mac ? '⇧⌘K' : 'Ctrl+Shift+K')}
+        aria-keyshortcuts={bot || undefined}
+        label={bot ? 'Cala Bot  ' + shortcutLabel(bot) : 'Cala Bot'}
         onClick={() => change(mode === 'full' ? undefined : 'full')}
       >
         {mode ? <Puffin size={28} /> : <PuffinOutline width={19} height={19} aria-hidden="true" />}
@@ -168,7 +169,7 @@ export function CalaBot({ mode, change, voice, ...props }: BotProps & Display & 
         bot={bot}
         empty={<BotIdentity controls={bot.controls} />}
         voice={dictation}
-        sendOnEnter={() => true}
+        sendOnEnter={event => matches('send', event)}
       />
     </BotSheet>
   );

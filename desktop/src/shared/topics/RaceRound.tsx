@@ -8,7 +8,7 @@ import {uiText} from '../../i18n';
 import {raceLabel} from './RaceFields';
 import {entryLabel} from './raceDraft';
 import {active,complete,type BoardRace} from './raceBoard';
-import type {ExecutionTask} from './TopicExecutionCard';
+import type {ExecutionTask, OpenTask} from './TopicExecutionCard';
 
 type Actions={api:WorkspaceApi;hostId:string;refresh:()=>Promise<void>};
 type Props=Actions&{round:BoardRace};
@@ -64,8 +64,8 @@ export function RaceSessionAction({index,onAdopted,...props}:Props&{index:number
 type RoundProps=Props&{
   row:Row;
   expansion:Map<string,boolean>;
-  onTask:(task:ExecutionTask,element:HTMLElement)=>void;
-  onAttention:(task:ExecutionTask,element:HTMLElement)=>void;
+  onTask:OpenTask;
+  onAttention:OpenTask;
 };
 
 export function RaceRound({row,onAttention,onTask,expansion,...props}:RoundProps){

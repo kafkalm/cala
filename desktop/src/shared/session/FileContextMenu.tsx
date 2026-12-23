@@ -1,3 +1,4 @@
+import { shortcutLabel, useShortcuts } from '../shortcuts';
 import {Menu} from '@base-ui/react/menu';
 import {Clipboard,Copy,Link,MessageSquarePlus,Scissors,Search,SquareDashed,type LucideIcon} from 'lucide-react';
 import {uiText,type MessageKey} from '../../i18n';
@@ -14,10 +15,11 @@ export function FileContextMenu({target,address,addNote,find,close,onError}:{
 }){
   const {x,y,root,text,source}=target;
   const anchor={getBoundingClientRect:()=>new DOMRect(x,y,0,0),contextElement:root};
+  const {find: findKey} = useShortcuts();
   const modifier=/Mac|iPhone|iPad/.test(navigator.platform)?'⌘':'Ctrl+';
   function item(label:MessageKey,Icon:LucideIcon,run:()=>void,key?:string,disabled=false){
     return <Menu.Item nativeButton render={<button type="button"/>} disabled={disabled} onClick={run}>
-      <Icon size={15}/><span>{uiText(label)}</span>{key&&<kbd aria-hidden="true">{modifier+key}</kbd>}
+      <Icon size={15}/><span>{uiText(label)}</span>{key&&<kbd aria-hidden="true">{label==='find'?key:modifier+key}</kbd>}
     </Menu.Item>;
   }
   async function copy(value:string){
@@ -60,7 +62,7 @@ export function FileContextMenu({target,address,addNote,find,close,onError}:{
           {editable&&item('paste',Clipboard,()=>replace('paste'),'V')}
           {item('selectAll',SquareDashed,selectAll,'A')}
           <Menu.Separator/>
-          {item('find',Search,find,'F')}
+          {item('find',Search,find,shortcutLabel(findKey))}
           {address&&item('copyFullPath',Link,()=>copy(address))}
         </Menu.Popup>
       </Menu.Positioner>

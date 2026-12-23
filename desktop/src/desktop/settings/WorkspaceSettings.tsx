@@ -1,3 +1,4 @@
+import { ShortcutSettings } from './ShortcutSettings';
 import lightDockIcon from '@assets/desktop/cala-macos-light.svg';
 import darkDockIcon from '@assets/desktop/cala-macos.svg';
 import { VoiceModels } from './VoiceModels';
@@ -96,7 +97,7 @@ export function WorkspaceSettings(props: SettingsProps) {
         ))}
       </nav>
       <ExtensionViews value={extensionViews}>
-        <SettingsContent {...props} voiceModels={VoiceModels} appOptions={<DockIconSetting />} deviceTools={DeviceTools} />
+        <SettingsContent {...props} voiceModels={VoiceModels} appOptions={<><DockIconSetting /><ShortcutSettings /></>} deviceTools={DeviceTools} />
       </ExtensionViews>
     </section>
   );

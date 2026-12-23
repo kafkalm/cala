@@ -11,10 +11,10 @@ import {entryLabel,taskHeading} from './raceDraft';
 import {raceLabel} from './RaceFields';
 import {statusText} from './RaceRoster';
 import {sessionRank,sessionState,type BoardRace} from './raceBoard';
-import type {ExecutionTask} from './TopicExecutionCard';
+import type {ExecutionTask, OpenTask} from './TopicExecutionCard';
 
-type Open=(task:ExecutionTask,trigger:HTMLElement)=>void;
-type Props={title:string;topic:{title:string;entry_task_id?:string|null};tasks:ExecutionTask[];races:BoardRace[];onTask:Open;onAttention:Open};
+
+type Props={title:string;topic:{title:string;entry_task_id?:string|null};tasks:ExecutionTask[];races:BoardRace[];onTask:OpenTask;onAttention:OpenTask};
 
 export function SessionDirectory(props:Props){
   const [open,setOpen]=useState(false);
@@ -24,10 +24,10 @@ export function SessionDirectory(props:Props){
       <List size={15}/>{uiText('allSessions')} <span>{props.tasks.length}</span><ChevronRight size={15}/>
     </button>
     {open&&<Modal className="session-directory" finalFocus={trigger} aria-label={props.title} onClose={()=>setOpen(false)}>
-      <SessionResults {...props} close={()=>setOpen(false)} select={task=>{
+      <SessionResults {...props} close={()=>setOpen(false)} select={(task,event)=>{
         const openSession=sessionState(task)==='attention'?props.onAttention:props.onTask;
         setOpen(false);
-        openSession(task,trigger.current!);
+        openSession(task,trigger.current!,event);
       }}/>
     </Modal>}
   </>;
@@ -53,7 +53,7 @@ function directoryRows(topic:Props['topic'],tasks:ExecutionTask[],races:BoardRac
   }).sort((a,b)=>a.rank-b.rank||b.i-a.i);
 }
 
-function SessionResults({title,topic,tasks,races,close,select}:Pick<Props,'title'|'topic'|'tasks'|'races'>&{close:()=>void;select:(task:ExecutionTask)=>void}){
+function SessionResults({title,topic,tasks,races,close,select}:Pick<Props,'title'|'topic'|'tasks'|'races'>&{close:()=>void;select:(task:ExecutionTask,event?:React.MouseEvent)=>void}){
   const [query,setQuery]=useState(''),[filter,setFilter]=useState('all'),[selected,setSelected]=useState('');
   const input=useRef<HTMLInputElement>(null),list=useRef<HTMLDivElement>(null),id=useId();
   const tabs=useSelectionMotion<HTMLDivElement>(filter,'[aria-pressed=true]');
@@ -111,7 +111,7 @@ function SessionResults({title,topic,tasks,races,close,select}:Pick<Props,'title
           return <button key={task.id} id={id+'-'+index} role="option" aria-selected={index===active}
             data-state={state} data-status={status} style={{transform:'translateY('+start+'px)'}}
             title={[name,context,agent.title,label].filter(Boolean).join(' · ')}
-            tabIndex={-1} onClick={()=>select(task)}>
+            tabIndex={-1} onClick={e=>select(task,e)}>
             <Icon size={15}/><span><strong>{name}</strong>{context&&<small>{context}</small>}</span>
             <span>{state==='attention'?label:agent.name}</span>
           </button>;

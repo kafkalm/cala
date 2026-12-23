@@ -1,6 +1,7 @@
 import { FeishuMenuDialog } from '../../shared/settings/ConnectDialog';
 import { workspaceApi } from '../../api/workspace';
 import { WorkspaceEditor } from './WorkspaceEditor';
+import { clickMatches, matches } from '../../shared/shortcuts';
 import { dictation } from '../bot/ShortcutSetting';
 import { useState, useLayoutEffect, useEffect, useEffectEvent } from 'react';
 import { Tooltip } from '@base-ui/react/tooltip';
@@ -95,6 +96,7 @@ function DesktopSpace(
     projectSettings,
   } = useWorkspace(props, appearance, {
     route,
+    fullscreenClick: event => clickMatches('fullscreen', event),
     scroll: boardScroll,
     canConfigureProject: true,
     projectTrigger: '#project-scopes .project-row:is([aria-current=page],[data-current])',
@@ -146,32 +148,30 @@ function DesktopSpace(
       setGoTo(false);
       setVoice((n) => n + 1);
     }
-    const unregister = window.calaBotShortcut?.(speak);
+    // Electron delivers global and webview shortcuts outside the DOM keydown path.
+    function nativeShortcut(action: 'bot' | 'close') {
+      const search = document.querySelector('#shortcut-search:focus');
+      if (search) search.dispatchEvent(new CustomEvent('shortcut', { detail: action }));
+      else if (action === 'bot') speak();
+      else closeCurrent();
+    }
+    const close = () => nativeShortcut('close');
+    const unregister = window.calaBotShortcut?.(() => nativeShortcut('bot'));
     const shortcut = (e: KeyboardEvent) => {
-      // On macOS Ctrl+W also works outside terminals, which consume it to erase a word.
-      if ('calaBrowser' in window && e.ctrlKey && !e.metaKey && !e.shiftKey && !e.altKey &&
-          e.key.toLowerCase() === 'w' && !e.defaultPrevented && !e.isComposing) {
+      if (e.defaultPrevented || e.isComposing) return;
+      if (matches('close', e)) {
         e.preventDefault();
         if (!e.repeat) closeCurrent();
         return;
       }
-      if (
-        creatingSpace ||
-        editor ||
-        e.isComposing ||
-        e.defaultPrevented ||
-        e.repeat ||
-        e.altKey ||
-        !(e.metaKey || e.ctrlKey) ||
-        e.key.toLowerCase() !== 'k'
-      )
-        return;
+      const bot = matches('bot', e);
+      if (creatingSpace || editor || e.repeat || !(bot || matches('search', e))) return;
       if (
         document.querySelector('[aria-modal=true],[role=dialog]') ||
         (e.target instanceof Element && e.target.closest('.xterm'))
       )
         return;
-      if (e.shiftKey) {
+      if (bot) {
         e.preventDefault();
         speak();
         return;
@@ -182,10 +182,10 @@ function DesktopSpace(
         ?.focus({ preventScroll: true });
       setGoTo(true);
     };
-    window.addEventListener('cala-close-current', closeCurrent);
+    window.addEventListener('cala-close-current', close);
     window.addEventListener('keydown', shortcut);
     return () => {
-      window.removeEventListener('cala-close-current', closeCurrent);
+      window.removeEventListener('cala-close-current', close);
       window.removeEventListener('keydown', shortcut);
       unregister?.();
     };

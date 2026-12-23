@@ -17,6 +17,7 @@ contextBridge.exposeInMainWorld('calaBotShortcut',callback=>{
   return ()=>{if(voiceListener===callback)voiceListener=undefined};
 });
 contextBridge.exposeInMainWorld('calaMicrophoneReady',()=>ipcRenderer.invoke('cala:microphone-ready'));
+contextBridge.exposeInMainWorld('calaSetShortcuts',(bot,close)=>ipcRenderer.invoke('cala:set-shortcuts',bot,close));
 contextBridge.exposeInMainWorld('calaBotShortcutAvailable',()=>ipcRenderer.invoke('cala:bot-shortcut'));
 
 contextBridge.exposeInMainWorld('calaBrowser',true);

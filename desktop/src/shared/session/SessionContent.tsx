@@ -1,3 +1,4 @@
+import { clickMatches, shortcutLabel, useShortcuts } from '../shortcuts';
 import {flushSync} from 'react-dom';
 import {capturePosition,restorePosition} from '../../ui/readingPosition';
 import {currentLocale,uiText} from '../../i18n';
@@ -25,6 +26,7 @@ const escape=(s:string)=>s.replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&
 function LinkActions({link,open,close,keep,leave}:{
   link:HTMLAnchorElement;open:ContentProps['open'];close:()=>void;keep:()=>void;leave:()=>void;
 }){
+  const {external} = useShortcuts();
   const [copy,setCopy]=useState<'copyLink'|'copied'|'copyFailed'>('copyLink');
   useEffect(()=>{
     if(copy==='copyLink')return;
@@ -49,7 +51,7 @@ function LinkActions({link,open,close,keep,leave}:{
             <Globe size={15}/>{uiText('calaBrowser')}<kbd>{uiText('click')}</kbd>
           </button>
           <button type="button" onClick={()=>{window.open(link.href,'_blank','noopener,noreferrer');close()}}>
-            <ExternalLink size={15}/>{uiText('systemBrowser')}<kbd>{/Mac/.test(navigator.platform)?'⌘':'Ctrl'}</kbd><kbd>{uiText('click')}</kbd>
+            <ExternalLink size={15}/>{uiText('systemBrowser')}{external&&<><kbd>{shortcutLabel(external)}</kbd><kbd>{uiText('click')}</kbd></>}
           </button>
         </Popover.Popup>
       </Popover.Positioner>
@@ -108,9 +110,10 @@ function MarkdownProse({text,...props}:ContentProps&{text:string}){
     if(!link)return;
     const href=link.getAttribute('href')!;
     if(/^https?:\/\//i.test(href)){
-      if(hasSessionBrowser&&!e.metaKey&&!e.ctrlKey&&!e.shiftKey&&!e.altKey){
+      if(hasSessionBrowser){
         e.preventDefault();
-        props.open({kind:'browser',name:link.host,src:link.href});
+        if(clickMatches('external',e))window.open(link.href,'_blank','noopener,noreferrer');
+        else props.open({kind:'browser',name:link.host,src:link.href});
       }
       return;
     }

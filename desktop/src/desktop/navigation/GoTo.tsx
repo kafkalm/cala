@@ -1,3 +1,4 @@
+import { shortcutLabel, useShortcuts } from '../../shared/shortcuts';
 import { useLayoutEffect, useRef } from 'react';
 import { uiText } from '../../i18n';
 import { defaultSpaceIcon } from '../../api/workspace';
@@ -15,6 +16,7 @@ type Props = GoToProps & {
 };
 export function GoTo(props: Props) {
   const { space, expanded, onExpand, start, initialProject } = props;
+  const { search } = useShortcuts();
   const anchor = useRef<HTMLLabelElement>(null);
   const {
     query,
@@ -144,7 +146,7 @@ export function GoTo(props: Props) {
       <label ref={anchor} className="command-trigger goto-command">
         <Search size={15} aria-hidden="true" />
         {input}
-        <kbd aria-hidden="true">⌘K</kbd>
+        {search && <kbd aria-hidden="true">{shortcutLabel(search)}</kbd>}
       </label>
       {expanded && (
         <Popover.Portal container={anchor.current?.closest<HTMLElement>('.workspace-app')}>

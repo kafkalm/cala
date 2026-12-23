@@ -1,3 +1,4 @@
+import { matches } from '../shortcuts';
 import type {WorkspaceApi} from '../../api/workspace';
 import React,{useEffect,useLayoutEffect,useMemo,useRef,useState,useSyncExternalStore} from 'react';
 import {ArrowDown,ArrowUp,Code,Eye,GitCompare,LoaderCircle,Pencil} from 'lucide-react';
@@ -76,7 +77,7 @@ export function TextDocument({address,version,git,artifact,active,onAnnotate,api
   useEffect(()=>{
     if(!active||!writable)return;
     const shortcut=(e:KeyboardEvent)=>{
-      if(!document.querySelector('.file-discard')&&(e.metaKey||e.ctrlKey)&&e.key.toLowerCase()==='s'&&!e.altKey){
+      if(!document.querySelector('.file-discard')&&!e.isComposing&&matches('save',e)){
         e.preventDefault();void buffer.flush(true);
       }
     };

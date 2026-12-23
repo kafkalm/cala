@@ -5,6 +5,51 @@ const root=path.resolve(__dirname,'..'),dir=fs.mkdtempSync(path.join(os.tmpdir()
 const catalogLog=path.join(dir,'catalog.log');
 const core=spawn(path.join(root,'target/debug/cala-core'),[],{cwd:root,env:{...process.env,CALA_LISTEN:'127.0.0.1:43921',CALA_DATA_DIR:path.join(dir,'core'),CALA_TOKEN:token,CALA_TEST_CATALOG_LOG:catalogLog,CALA_CODEX_BIN:path.join(root,'scripts/fixtures/codex.py')},stdio:['ignore','ignore','inherit']});
 async function api(route,body,method=body?'POST':'GET'){const r=await fetch(base+route,{method,headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'},body:body?JSON.stringify(body):undefined});const data=await r.json();assert.ok(r.ok,JSON.stringify(data));return data}
+async function checkSessionShortcut(page, link) {
+ const mac = await page.evaluate(() => /Mac/.test(navigator.platform));
+ const primary = mac ? 'Meta' : 'Control';
+ async function check(modifiers, expanded) {
+   await link.click({ modifiers });
+   await page.locator('.session-page[data-expanded="'+expanded+'"]').waitFor();
+   await page.locator('.session-toolbar .session-back').first().click();
+   await page.locator('.session-page').waitFor({state:'hidden'});
+ }
+ async function choose(label) {
+   await page.locator('.sidebar-user-settings').click();
+   await page.getByRole('button',{name:/全屏打开会话/}).click();
+   await page.getByRole('menuitemradio',{name:label,exact:true}).click();
+   await page.locator('.settings-back').click();
+ }
+ await check([], false);
+ await check([primary], true);
+ await page.locator('.sidebar-user-settings').click();
+ const field=page.locator('#shortcut-search');
+ const rows=page.locator('.shortcut-settings .choice-picker');
+ await field.evaluate(el=>el.scrollIntoView({block:'start'}));
+ await field.click();
+ const y=(await field.boundingBox()).y;
+ assert.equal(await page.locator('.shortcut-group').count(),3);
+ await field.press('k');
+ assert.equal(await rows.count(),2);
+ await field.press(primary+'+k');
+ assert.equal(await rows.count(),1);
+ assert.match(await rows.innerText(),/前往或开始会话/);
+ await field.press('Control+Backquote');
+ assert.match(await rows.innerText(),/切换终端/);
+ assert.equal(await page.locator('.global-tools:visible').count(),0);
+ await field.press('x');
+ assert.equal(await rows.count(),0);
+ assert.ok(Math.abs((await field.boundingBox()).y-y)<2);
+ await field.press('Escape');
+ await field.click({modifiers:[primary]});
+ assert.equal(await rows.count(),2);
+ await page.locator('.shortcut-search button').click();
+ await page.locator('.settings-back').click();
+ await choose('Shift + 左键点击');
+ await check([primary], false);
+ await check(['Shift'], true);
+ await choose((mac ? '⌘' : 'Ctrl')+' + 左键点击');
+}
 async function checkLongPrompt(page,win,project){
  const prompt='检查一下改动 🔧\n'+'兼容性和并发写入🧩。'.repeat(100)+'结束标记七七';
  const {topic,task}=await api('/v1/topics/start',{project_id:project.id,title:'长提示词',prompt,agent:'codex'});
@@ -297,6 +342,7 @@ async function checkLongPrompt(page,win,project){
  assert.equal(await previousTopic(),'topic-'+topic.id);
  await secondReceipt.getByRole('button',{name:'撤销'}).click();
  await secondCard.waitFor();
+ await checkSessionShortcut(win,card.locator('.execution-task-link').first());
  await checkLongPrompt(page,win,project);
  // Text size is a local reading preference, independent of the agent and project.
  const sizePicker=win.locator('.settings-preferences .choice-picker').filter({hasText:'会话字号'}).locator('.agent-picker-trigger');

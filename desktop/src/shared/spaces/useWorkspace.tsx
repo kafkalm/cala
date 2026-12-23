@@ -47,6 +47,7 @@ import type { BotTarget } from '../bot/Surface';
 import type { WorkspaceProps } from './SpaceWorkspace';
 
 type Navigation = {
+  fullscreenClick?: (event: React.MouseEvent) => boolean;
   canConfigureProject?: boolean;
   feedbackOnly?: boolean;
   foldExecution?: boolean;
@@ -103,12 +104,14 @@ export function useWorkspace(
   const sessionReading = useMemo(() => new RecentMap<ReadingPosition>(200), []);
   const [adoption, setAdoption] = useState<{ task: string; origin: DOMRect }>();
   const quickSubmission = useRef<{ project: string; prompt: string; key: string }>(null);
-  const [{ visit: attentionVisit, request: attentionRequest, compare }, setAttention] =
-    useState<{ visit: number; request?: string; compare?: boolean }>({ visit: 0 });
-  function focusSession(attention: boolean | 'compare', request?: string) {
+  const [focus, setAttention] =
+    useState<{ visit: number; request?: string; compare?: boolean; expanded?: boolean }>({ visit: 0 });
+  const { visit: attentionVisit, request: attentionRequest, compare } = focus;
+  function focusSession(attention: boolean | 'compare', request?: string, expanded?: boolean) {
     setAttention(({ visit }) => ({
       visit: attention === true ? visit + 1 : 0,
       compare: attention === 'compare',
+      expanded,
       request,
     }));
   }
@@ -211,7 +214,9 @@ export function useWorkspace(
     attention: boolean | 'compare' = false,
     requestId?: string,
     trigger?: HTMLElement,
+    event?: React.MouseEvent,
   ) {
+    const expanded = event && nav.fullscreenClick?.(event);
     relatedHistory.current = [];
     setAdoption(undefined);
     rememberWorkspaceScroll();
@@ -220,7 +225,7 @@ export function useWorkspace(
       setTopic(topicId);
       setExecutionHost(workspaceRef(topicId).hostId);
       setActiveTask(taskId);
-      focusSession(attention, requestId);
+      focusSession(attention, requestId, expanded);
     }, 'open');
   }
   const projectId = scope === 'INSPIRATION' ? space.inspiration_id : scope;
@@ -704,10 +709,10 @@ export function useWorkspace(
           tasks={cardTasks}
           activeTask={activeTask}
           snapshotAt={item.snapshot_at ?? snapshot?.snapshot_at}
-          onAttention={(task, trigger) =>
-            openTask(card.id, task.id, true, task.attention?.request_id, trigger)
+          onAttention={(task, trigger, event) =>
+            openTask(card.id, task.id, true, task.attention?.request_id, trigger, event)
           }
-          onTask={(task, trigger) => openTask(card.id, task.id, false, undefined, trigger)}
+          onTask={(task, trigger, event) => openTask(card.id, task.id, false, undefined, trigger, event)}
           onAdd={() => {
             setExecutionHost(workspaceRef(card.id).hostId);
             setTopic(card.id);
@@ -776,6 +781,7 @@ export function useWorkspace(
             id: workspaceRef(selectedTask.id).id,
             topic_id: workspaceRef(selectedTask.topic_id).id,
           },
+          openLayout: focus,
           attentionVisit,
           attentionRequest,
           api: sessionApi,

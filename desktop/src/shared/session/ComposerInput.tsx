@@ -1,3 +1,4 @@
+import { matches } from '../shortcuts';
 import type {WorkspaceApi} from '../../api/workspace';
 import React,{useEffect,useId,useLayoutEffect,useMemo,useRef,useState} from 'react';
 import {Popover} from '@base-ui/react/popover';
@@ -157,7 +158,7 @@ export function ComposerInput({composer,api,taskId,project,agent,turn,draft,setD
           if(plain&&((token&&current&&(e.key==='Enter'||e.key==='Tab'))||(ghost&&e.key==='Tab'))){
             e.preventDefault();if(!e.repeat)accept(token?current:undefined);return;
           }
-          if(send&&e.key==='Enter'&&!e.shiftKey){e.preventDefault();if(!e.repeat&&!(token&&!choices&&!error))send()}
+          if(send&&(multiline ? e.key==='Enter'&&!e.shiftKey : matches('send',e))){e.preventDefault();if(!e.repeat&&!(token&&!choices&&!error))send()}
         }}/>;
   return <>
     {token&&<Popover.Root open modal={false}>

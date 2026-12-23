@@ -218,7 +218,6 @@ export function SettingsContent({
                   })}
                 />
               )}
-              {appOptions}
               <ChoicePicker
                 label={appearance.t('language')}
                 value={appearance.selectedLocale}
@@ -242,6 +241,7 @@ export function SettingsContent({
                   { value: 'queue', label: uiText('queueAfterThisTurn') },
                 ]}
               />
+              {appOptions}
               {advancedActions}
             </div>
           </>

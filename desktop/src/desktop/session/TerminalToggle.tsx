@@ -1,3 +1,4 @@
+import { matches, shortcutLabel, useShortcuts } from '../../shared/shortcuts';
 import { useEffect, useEffectEvent, type Ref } from 'react';
 import { PanelsTopLeft } from 'lucide-react';
 import { uiText } from '../../i18n';
@@ -9,10 +10,8 @@ export function useTerminalShortcut(enabled: boolean, toggle: () => void) {
     if (!enabled) return;
     function shortcut(event: KeyboardEvent) {
       if (
-        event.code !== 'Backquote' ||
-        !event.ctrlKey ||
-        event.altKey ||
-        event.metaKey ||
+        (event.target instanceof Element && event.target.id === 'shortcut-search') ||
+        !matches('terminal', event) ||
         event.isComposing ||
         document.querySelector('.base-dialog,[aria-modal=true]')
       )
@@ -39,14 +38,15 @@ export function TerminalToggle({
 }) {
   useTerminalShortcut(enabled, toggle);
   const label = uiText('toolsWorkspace');
-  const hint = label + (enabled ? ' (Ctrl+`)' : '');
+  const { terminal } = useShortcuts();
+  const hint = label + (enabled && terminal ? ' (' + shortcutLabel(terminal) + ')' : '');
   const trigger = (
     <button
       ref={ref}
       type="button"
       className="global-tools-trigger"
       aria-label={label}
-      aria-keyshortcuts={enabled ? 'Control+`' : undefined}
+      aria-keyshortcuts={enabled && terminal ? terminal : undefined}
       aria-pressed={pressed}
       onClick={toggle}
     >

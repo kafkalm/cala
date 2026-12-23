@@ -9,6 +9,8 @@ const icons = {
 };
 let iconMode = 'light';
 let currentWorkspace;
+let closeKey;
+const nativeClose = process.platform === 'darwin' ? 'Meta+W' : 'Control+W';
 
 function openWorkspace() {
   const window = new BrowserWindow({
@@ -21,10 +23,16 @@ function openWorkspace() {
   });
   // A focused webview receives input instead of its host. Keep Close local to Cala.
   function closeShortcut(event, input) {
-    if (input.type !== 'keyDown' || input.key.toLowerCase() !== 'w' || input.alt || input.shift ||
-        !(process.platform === 'darwin' ? input.meta && !input.control : input.control && !input.meta)) return;
+    if (input.type !== 'keyDown') return;
+    const key = input.code.startsWith('Key') ? input.code.slice(3) : input.key;
+    const chord = [input.meta && 'Meta', input.control && 'Control', input.alt && 'Alt',
+      input.shift && 'Shift', key].filter(Boolean).join('+');
+    // A reassigned Cmd+W must not fall through to Electron's Close Window menu.
+    if (chord !== nativeClose && chord !== closeKey) return;
     event.preventDefault();
-    if (!input.isAutoRepeat && !input.isComposing) window.webContents.send('cala:close-current');
+    if (chord === closeKey && !input.isAutoRepeat && !input.isComposing) {
+      window.webContents.send('cala:close-current');
+    }
   }
   window.webContents.on('before-input-event', closeShortcut);
   window.webContents.setWindowOpenHandler(({url}) => {if(/^https?:/.test(url))void require('electron').shell.openExternal(url);return {action:'deny'};});
@@ -88,8 +96,8 @@ app.whenReady().then(() => {
     return canceled ? null : filePaths[0];
   });
   const workspace = openWorkspace();
-  const voiceKey='CommandOrControl+Shift+K';
-  const registered=globalShortcut.register(voiceKey,()=>{
+  let voiceKey = '', registered = false;
+  function speak() {
     const existing=currentWorkspace&&!currentWorkspace.isDestroyed();
     const win=existing?currentWorkspace:openWorkspace();
     if(win.isMinimized())win.restore();
@@ -99,6 +107,17 @@ app.whenReady().then(() => {
     const start=()=>{if(!win.isDestroyed())win.webContents.send('cala:bot-voice')};
     if(win.webContents.isLoadingMainFrame())win.webContents.once('did-finish-load',start);
     else start();
+  }
+  ipcMain.handle('cala:set-shortcuts', (event, bot, close) => {
+    if (event.sender !== currentWorkspace?.webContents) return false;
+    closeKey = close;
+    const next = bot.replace('Meta', 'Command');
+    if (voiceKey !== next) {
+      if (registered) globalShortcut.unregister(voiceKey);
+      voiceKey = next;
+      registered = !!next && globalShortcut.register(next, speak);
+    }
+    return registered;
   });
   ipcMain.handle('cala:bot-shortcut',()=>registered);
   ipcMain.handle('cala:microphone-ready',()=>

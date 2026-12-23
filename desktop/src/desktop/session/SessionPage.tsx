@@ -68,7 +68,8 @@ function ChatPage({ paired, onTools, closeBot, tabs, ...props }: Props & { tabs?
   useTerminalShortcut(visible && !props.obscured, showTerminal);
   useLayoutEffect(() => {
     if (paired) setExpanded(true);
-  }, [paired]);
+    else if (!props.raceView && props.openLayout?.expanded !== undefined) setExpanded(props.openLayout.expanded);
+  }, [paired, props.openLayout]);
   useLayoutEffect(() => {
     if (!visible || !expanded || !toolsOpen) return;
     onTools(workspaceKey(hostId || '', task.id));

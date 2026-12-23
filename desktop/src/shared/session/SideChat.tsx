@@ -1,3 +1,4 @@
+import { matches } from '../shortcuts';
 import {useEffect,useLayoutEffect,useRef,useState} from 'react';
 import {Tabs} from '@base-ui/react/tabs';
 import {ArrowUp,GitBranch,LoaderCircle,MessageSquare,Minus,Square,X} from 'lucide-react';
@@ -127,7 +128,7 @@ export function SideChat({multiline,chat,agent,visible,parallel,collapse,close,.
           onCompositionEnd={e=>{lastComposition.current=e.timeStamp}}
           onKeyDown={e=>{
             if(e.nativeEvent.isComposing||e.nativeEvent.keyCode===229){e.stopPropagation();return}
-            if(e.key==='Enter'&&!e.shiftKey&&(!multiline||e.ctrlKey||e.metaKey)){
+            if(multiline ? e.key==='Enter'&&!e.shiftKey&&(e.ctrlKey||e.metaKey) : matches('send',e)){
               e.preventDefault();
               if(!e.repeat&&e.timeStamp-lastComposition.current>50)submit();
             }

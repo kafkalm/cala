@@ -27,6 +27,7 @@ export type ExecutionMetrics={
   usage?:{input_tokens?:number|null;output_tokens?:number|null;cached_input_tokens?:number|null;total_tokens?:number|null};
 };
 export type ExecutionDevice={name:string;state?:string;stale?:boolean;device_type?:string;kind?:DeviceInfo['kind']|null};
+export type OpenTask = (task: ExecutionTask, trigger: HTMLElement, event?: React.MouseEvent) => void;
 export type ExecutionTask=SessionTask&ExecutionMetrics&{worktree?:string|null;raceChild?:boolean;preview?:TaskPreview|null};
 
 function SessionList({nodes,branches,render}:{nodes:SessionNode[];branches:Map<string,SessionNode[]>;render:(node:SessionNode)=>React.ReactNode}){
@@ -67,7 +68,7 @@ function SessionList({nodes,branches,render}:{nodes:SessionNode[];branches:Map<s
   </div>;
 }
 
-export function TopicExecutionCard({title,projectHeading,topic,order=defaultExtensions,zones,api,refresh,tasks,activeTask,onTask,onAdd,onAttention,snapshotAt,actions,blockAdd,rounds,expansion}:{expansion:Map<string,boolean>;rounds?:{ordinary:ExecutionTask[];current:BoardRace[];history:BoardRace[]};title:string;projectHeading?:React.ReactNode;topic:Snapshot['topics'][number];order?:string[];zones?:import('./cardExtensionModel').ZoneMap;api:WorkspaceApi;refresh:()=>Promise<void>;tasks:ExecutionTask[];activeTask:string;onTask:(task:ExecutionTask,trigger:HTMLElement)=>void;onAdd:()=>void;onAttention:(task:ExecutionTask,trigger:HTMLElement)=>void;snapshotAt?:number;actions:React.ReactNode;blockAdd?:boolean}){
+export function TopicExecutionCard({title,projectHeading,topic,order=defaultExtensions,zones,api,refresh,tasks,activeTask,onTask,onAdd,onAttention,snapshotAt,actions,blockAdd,rounds,expansion}:{expansion:Map<string,boolean>;rounds?:{ordinary:ExecutionTask[];current:BoardRace[];history:BoardRace[]};title:string;projectHeading?:React.ReactNode;topic:Snapshot['topics'][number];order?:string[];zones?:import('./cardExtensionModel').ZoneMap;api:WorkspaceApi;refresh:()=>Promise<void>;tasks:ExecutionTask[];activeTask:string;onTask:OpenTask;onAdd:()=>void;onAttention:OpenTask;snapshotAt?:number;actions:React.ReactNode;blockAdd?:boolean}){
   const titleSelection=useTextSelectionGesture();
   const [selection,select]=useState<GitSelection>();
   const checkout=topic.git&&topic.git.state!=='checking'&&topic.git.state!=='unknown'?gitSessions(tasks):[];
@@ -115,7 +116,7 @@ export function TopicExecutionCard({title,projectHeading,topic,order=defaultExte
     const link=<button type="button" className="board-task-link execution-task-link" data-direct={sharedTitle||undefined} data-has-preview={!!preview||undefined} data-board-task={task.id} title={titleText} aria-label={entry!=null?titleText+' · '+label:undefined} aria-current={activeTask===task.id||undefined}
       onContextMenu={canGit?e=>{e.preventDefault();openGit(e.currentTarget)}:undefined}
       onKeyDown={canGit?e=>{if(e.key==='ContextMenu'||(e.shiftKey&&e.key==='F10')){e.preventDefault();openGit(e.currentTarget)}}:undefined}
-      onClick={e=>(needsAction?onAttention:onTask)(task,e.currentTarget)}>
+      onClick={e=>(needsAction?onAttention:onTask)(task,e.currentTarget,e)}>
       {sharedTitle?<span className="execution-direct-head">
         <span className="execution-task-title">
           <StateIcon size={14} aria-hidden="true"/>
@@ -137,7 +138,7 @@ export function TopicExecutionCard({title,projectHeading,topic,order=defaultExte
       </span>}
       {preview&&(!needsAction||state==='attention')&&<TaskPreviewLine preview={preview} compact={needsAction}/>}
     </button>;
-    const attention=sharedTitle&&needsAction&&<button type="button" className="execution-attention" data-board-task={task.id} aria-label={title+' · '+actionText} onClick={e=>onAttention(task,e.currentTarget)}>
+    const attention=sharedTitle&&needsAction&&<button type="button" className="execution-attention" data-board-task={task.id} aria-label={title+' · '+actionText} onClick={e=>onAttention(task,e.currentTarget,e)}>
       <span className="execution-attention-head">
         <ActionIcon size={15}/><span>{actionText}</span>{state==='attention'&&waiting!=null&&<span className="execution-wait" title={uiText('waitDuration')}>{duration(waiting)}</span>}<ArrowRight size={14}/>
       </span>
@@ -161,7 +162,7 @@ export function TopicExecutionCard({title,projectHeading,topic,order=defaultExte
         {action}
       </div>
       {metadata}
-      {pending&&<button className="execution-attention session-pending" onClick={e=>onAttention(pending,e.currentTarget)}>
+      {pending&&<button className="execution-attention session-pending" onClick={e=>onAttention(pending,e.currentTarget,e)}>
         <span className="execution-attention-head"><Diamond size={14}/><span>{pending.attention?.title||pending.title}</span><ArrowRight size={14}/></span>
       </button>}
       <Collapsible.Panel className="session-branch">

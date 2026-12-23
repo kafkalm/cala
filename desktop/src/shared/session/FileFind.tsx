@@ -1,3 +1,4 @@
+import { matches } from '../shortcuts';
 import {literal, renderedMatches} from '../../ui/textMatches';
 import {useEffect,useLayoutEffect,useMemo,useRef,useState} from 'react';
 import {ArrowDown,ArrowUp,Search,X} from 'lucide-react';
@@ -61,7 +62,7 @@ export function useFileFind(active:boolean,mode:string,text:string,patch?:unknow
     if(!active)return;
     const key=(e:KeyboardEvent)=>{
       if(e.isComposing||document.querySelector('.base-dialog,.base-popup[data-open]'))return;
-      if((e.metaKey||e.ctrlKey)&&!e.altKey&&!e.shiftKey&&e.key.toLowerCase()==='f'){
+      if(matches('find',e)){
         e.preventDefault();show();
       }else if(open&&e.key==='Escape'&&button.current?.closest('.tool-panel')?.contains(e.target as Node)){
         e.preventDefault();e.stopPropagation();close();
