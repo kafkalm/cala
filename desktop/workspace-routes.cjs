@@ -188,6 +188,7 @@ const operations={
     sessionHead:({id,path})=>['/v1/tasks/'+segment(id)+'/changes?head=true&path='+encodeURIComponent(path)],
     saveSessionFile:({id,path,text,expected})=>['/v1/tasks/'+segment(id)+'/file','PUT',{path,text,expected}],
     sessionFile:({id,path,event})=>['/v1/tasks/'+segment(id)+'/file?path='+segment(path)+(event==null?'':'&event='+segment(event))],
+    findMessages:({id,q})=>['/v1/tasks/'+segment(id)+'/session/history?'+new URLSearchParams({q})],
     events:({after=0,task_id,before,tail,requests,resume})=>{
       const query = new URLSearchParams({after:String(after)});
       if (task_id) query.set('task_id',task_id);

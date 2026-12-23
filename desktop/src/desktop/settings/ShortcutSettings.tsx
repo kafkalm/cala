@@ -15,7 +15,7 @@ const labels: Record<Action, MessageKey> = {
   bot: 'shortcutBot',
   close: 'shortcutClose',
   terminal: 'shortcutTerminal',
-  find: 'findInFile',
+  find: 'find',
   save: 'shortcutSave',
   send: 'shortcutSend',
   fullscreen: 'fullscreenSessionShortcut',

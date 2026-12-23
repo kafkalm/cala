@@ -63,6 +63,7 @@ export function useFileFind(active:boolean,mode:string,text:string,patch?:unknow
     const key=(e:KeyboardEvent)=>{
       if(e.isComposing||document.querySelector('.base-dialog,.base-popup[data-open]'))return;
       if(matches('find',e)){
+        if(e.defaultPrevented || (e.target instanceof Element && e.target.closest('.session-chat-pane')))return;
         e.preventDefault();show();
       }else if(open&&e.key==='Escape'&&button.current?.closest('.tool-panel')?.contains(e.target as Node)){
         e.preventDefault();e.stopPropagation();close();
@@ -75,15 +76,23 @@ export function useFileFind(active:boolean,mode:string,text:string,patch?:unknow
   const label=uiText('findInFile');
   const trigger=<button type="button" className="file-find-trigger" aria-label={label} title={label}
     ref={button} aria-expanded={open} onClick={open?close:show}><Search size={15}/></button>;
-  const bar=open&&<div className="file-find files-field" role="search" aria-label={label}>
+  const bar=open&&<FindBar {...{label,input,query,count,current,move,close}}
+    change={value=>{setQuery(value);setIndex(0)}}/>;
+  return {source,trigger,bar,show};
+}
+
+export function FindBar({label,input,query,count,current,move,close,change,pending}:{
+  label:string;input:React.RefObject<HTMLInputElement|null>;query:string;count:number;current:number;
+  move:(step:number)=>void;close:()=>void;change:(query:string)=>void;pending?:boolean;
+}){
+  return <div className="file-find files-field" role="search" aria-label={label}>
     <Search size={14}/>
     <input ref={input} autoFocus aria-label={label} placeholder={label} value={query}
-      onChange={e=>{setQuery(e.target.value);setIndex(0)}}
-      onKeyDown={e=>{if(e.key==='Enter'&&!e.nativeEvent.isComposing){e.preventDefault();move(e.shiftKey?-1:1)}}}/>
-    <output aria-live="polite">{query&&(count?current+1+'/'+count:'0/0')}</output>
+      onChange={e=>change(e.target.value)}
+      onKeyDown={e=>{if(e.key==='Enter'&&!e.nativeEvent.isComposing&&e.nativeEvent.keyCode!==229){e.preventDefault();move(e.shiftKey?-1:1)}}}/>
+    <output aria-live="polite">{pending?'…':query&&(count?current+1+'/'+count:'0/0')}</output>
     <button type="button" disabled={!count} aria-label={uiText('previousMatch')} onClick={()=>move(-1)}><ArrowUp size={15}/></button>
     <button type="button" disabled={!count} aria-label={uiText('nextMatch')} onClick={()=>move(1)}><ArrowDown size={15}/></button>
     <button type="button" aria-label={uiText('closeNamed',{name:label})} onClick={close}><X size={15}/></button>
   </div>;
-  return {source,trigger,bar,show};
 }

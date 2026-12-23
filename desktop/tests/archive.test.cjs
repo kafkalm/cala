@@ -14,7 +14,7 @@ function load(path) {
   new Function('module', 'exports', bundle.outputFiles[0].text)(mod, mod.exports);
   return mod.exports;
 }
-const { archivePager, archiveHosts, findArchived } = load('../src/shared/topics/archive.ts');
+const { archivePager, archiveHosts, findArchived, archiveDestination } = load('../src/shared/topics/archive.ts');
 const { RecentMap } = load('../src/ui/RecentMap.ts');
 const key = (host, id) => JSON.stringify([host, id]);
 const row = (n) => ({ id: String(n), title: 'Issue ' + n, archived_at: n, project_id: 'app' });
@@ -128,4 +128,21 @@ test('reading positions and card states retain only the last 200 interactions', 
   assert.equal(state.size, 200);
   assert.equal(state.get('9800'), -1);
   assert.equal(state.has('9801'), false);
+});
+
+test('Go To opens the matching message on the correct device', async () => {
+  const session = { ...row(1), topic_id: 'topic', status: 'completed', event_id: 17, snippet: 'matching reply' };
+  const next = archivePager(
+    async () => ({ items: [{ ...session, archived_at: null }], more: false }),
+    ['remote'],
+    { ...browse, kind: 'task', q: 'reply' },
+  );
+  const [active] = (await next()).items.map((item) => archiveDestination(item, [], 'reply'));
+  assert.equal(active.kind, 'task');
+  assert.equal(active.id, key('remote', '1'));
+  assert.equal(active.topicId, key('remote', 'topic'));
+  assert.deepEqual(active.match, { task: active.id, event: 17, query: 'reply' });
+  assert.equal(active.snippet, 'matching reply');
+  assert.equal(active.status, 'completed');
+  assert.equal(active.archived, false);
 });

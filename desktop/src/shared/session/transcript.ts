@@ -27,7 +27,7 @@ export interface ChatEntry {
   execution?:{workedMs:number;startedAt:string;finishedAt:string;steps:ChatEntry[]};
   attachments?:{path:string;name:string}[];
   imageEvent?:number|null;
-  sourceEvent?:number;id:string;kind:'children'|'user'|'assistant'|'change'|'activity'|'image'|'file'|'diff'|'plan'|'receipt'|'browser';text:string;title?:string;
+  completionEvent?:number;sourceEvent?:number;id:string;kind:'children'|'user'|'assistant'|'change'|'activity'|'image'|'file'|'diff'|'plan'|'receipt'|'browser';text:string;title?:string;
   status?:string;src?:string;path?:string;files?:FilePatch[];steps?:{step:string;status:string}[];
 }
 
@@ -168,7 +168,7 @@ export function transcript(events:SessionEvent[], task:SessionTask, hasEarlier=f
         from.agent!==to.agent||from.model!==to.model||
         from.reasoning_effort!==to.reasoning_effort||from.permission_mode!==to.permission_mode
       ))entries.set(id,{id,kind:'change',change:{from,to},text:'',sourceEvent:event.id});
-    }else if(event.kind==='started'||event.kind==='message.steered'){
+    }else if(event.kind==='started'||event.kind==='message.steered'||(event.kind==='session.agent_switched'&&p.prompt)){
       if(question)delete question.question;
       question=undefined;
       if(p.prompt)put(userMessage(id,p.prompt));
@@ -331,6 +331,7 @@ export function transcript(events:SessionEvent[], task:SessionTask, hasEarlier=f
       if(event.kind==='completed'){
         if(p.summary&&p.summary!==legacySummary&&p.summary!==lastReply?.text)put({id,kind:'assistant',text:p.summary});
         if(lastReply){
+          lastReply.completionEvent=event.id;
           // The first page can start halfway through a turn, without its clock.
           const steps=[...turnRows.values()].filter(row=>row!==lastReply&&entries.has(row.id));
           if(startedAt&&event.created_at&&workedMs>=0){

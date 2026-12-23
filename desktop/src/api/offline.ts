@@ -425,13 +425,14 @@ export function sessionHistory(
             before = preceding.events[0].id
             older = preceding.events.length === 100
             hasEarlier(older)
-            await accept(preceding)
-            await accept(following)
             const end = following.events.at(-1)?.id ?? anchorEvent
             if (end < cursor) {
               laterBoundary = end
               hasLater(true)
             }
+            // Publish both sides together. Otherwise the anchor briefly looks
+            // like the end of the session while iOS persists the first page.
+            await accept({ ...following, events: preceding.events.concat(following.events) })
           }
         }
         await accept(batch, true, laterBoundary === undefined)

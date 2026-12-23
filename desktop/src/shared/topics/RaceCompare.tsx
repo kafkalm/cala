@@ -163,6 +163,7 @@ function RaceColumn({ state, i, interaction }: { state: Comparison; i: number; i
   const group = groups[i], task = group[0];
   const props: SessionProps = {
     ...session,
+    searchHit: session.task.id === race.roots[i] ? session.searchHit : undefined,
     task: { ...task, id: race.roots[i], topic_id: session.topic.id },
     raceAction: undefined, attentionVisit: 0, attentionRequest: undefined, cachedAttention: undefined,
   };

@@ -721,3 +721,10 @@ button.session-context-meter:hover,button.session-context-meter[data-popup-open]
 .child-sessions small[data-status=running] {color:var(--accent)}
 .child-sessions small[data-status=completed] {color:var(--status-green)}
 .child-sessions small:is([data-status=failed],[data-status=needs_input],[data-status=waiting_for_approval]) {color:var(--status-amber)}
+
+.session-find {flex:none;padding:4px 16px 8px}
+.session-find .file-find {height:34px;gap:3px;padding-inline:9px 2px}
+.session-find button {display:grid;place-items:center;width:28px;height:28px;border-radius:6px}
+.session-find button:enabled:hover {background:var(--selected);color:var(--wordmark)}
+.session-find [role=alert] {color:var(--text-danger);font-size:var(--type-meta);margin-top:4px}
+.goto-match.session-find-current {box-shadow:0 0 0 1px var(--action-focus)}

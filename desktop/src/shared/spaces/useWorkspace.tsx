@@ -9,7 +9,7 @@ import type { useWorkspaceRoute } from './useWorkspaceRoute';
 import { TopicSources, TopicSourcesDialog } from '../topics/TopicSources';
 import type { ReadingPosition } from '../../ui/readingPosition';
 import { useBotClient, type Setting } from '../bot/useBotClient';
-import type { Destination } from '../navigation/useGoTo';
+import type { Destination, SearchHit } from '../navigation/useGoTo';
 import { TopicArchive } from '../topics/TopicArchive';
 import { archiveDestination, findArchived } from '../topics/archive';
 import { TopicActions, ArchiveReceipt } from '../topics/TopicActions';
@@ -104,11 +104,12 @@ export function useWorkspace(
   const [adoption, setAdoption] = useState<{ task: string; origin: DOMRect }>();
   const quickSubmission = useRef<{ project: string; prompt: string; key: string }>(null);
   const [focus, setAttention] =
-    useState<{ visit: number; request?: string; compare?: boolean; expanded?: boolean }>({ visit: 0 });
+    useState<{ visit: number; match?: SearchHit; request?: string; compare?: boolean; expanded?: boolean }>({ visit: 0 });
   const { visit: attentionVisit, request: attentionRequest, compare } = focus;
-  function focusSession(attention: boolean | 'compare', request?: string, expanded?: boolean) {
+  function focusSession(attention: boolean | 'compare', request?: string, expanded?: boolean, match?: SearchHit) {
     setAttention(({ visit }) => ({
       visit: attention === true ? visit + 1 : 0,
+      match,
       compare: attention === 'compare',
       expanded,
       request,
@@ -212,7 +213,7 @@ export function useWorkspace(
     attention: boolean | 'compare' = false,
     requestId?: string,
     trigger?: HTMLElement,
-    event?: React.MouseEvent,
+    { event, match }: { event?: React.MouseEvent; match?: SearchHit } = {},
   ) {
     const expanded = event && nav.fullscreenClick?.(event);
     relatedHistory.current = [];
@@ -223,7 +224,7 @@ export function useWorkspace(
       setTopic(topicId);
       setExecutionHost(workspaceRef(topicId).hostId);
       setActiveTask(taskId);
-      focusSession(attention, requestId, expanded);
+      focusSession(attention, requestId, expanded, match);
     }, 'open');
   }
   const projectId = scope === 'INSPIRATION' ? space.inspiration_id : scope;
@@ -378,6 +379,7 @@ export function useWorkspace(
     [goTo, index, space.name],
   );
   function visit(item: Destination, requestId?: string) {
+    const { match } = item;
     setGoTo(false);
     setView(item.archived ? 'ARCHIVED' : 'KANBAN');
     if (item.kind === 'project') {
@@ -393,7 +395,7 @@ export function useWorkspace(
     nav.enterProject?.(item.projectId);
     if (item.kind === 'task' && !item.archived) {
       setLocationVisit(undefined);
-      openTask(item.topicId!, item.id, !!requestId, requestId);
+      openTask(item.topicId!, item.id, !!requestId, requestId, undefined, { match });
       return;
     }
     setActiveTask('');
@@ -708,9 +710,9 @@ export function useWorkspace(
           activeTask={activeTask}
           snapshotAt={item.snapshot_at ?? snapshot?.snapshot_at}
           onAttention={(task, trigger, event) =>
-            openTask(card.id, task.id, true, task.attention?.request_id, trigger, event)
+            openTask(card.id, task.id, true, task.attention?.request_id, trigger, { event })
           }
-          onTask={(task, trigger, event) => openTask(card.id, task.id, false, undefined, trigger, event)}
+          onTask={(task, trigger, event) => openTask(card.id, task.id, false, undefined, trigger, { event })}
           onAdd={() => {
             setExecutionHost(workspaceRef(card.id).hostId);
             setTopic(card.id);
@@ -779,6 +781,7 @@ export function useWorkspace(
             id: workspaceRef(selectedTask.id).id,
             topic_id: workspaceRef(selectedTask.topic_id).id,
           },
+          searchHit: focus.match?.task === activeTask ? focus.match : undefined,
           openLayout: focus,
           attentionVisit,
           attentionRequest,

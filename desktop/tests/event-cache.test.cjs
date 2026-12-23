@@ -107,3 +107,16 @@ test('reset invalidates older-page and detail requests already in flight', async
   assert.deepEqual(shown,[event(1)]);
   assert.equal(older,false);
 });
+
+test('an old search hit appears with its surrounding history in one render', async () => {
+  const renders = [];
+  let later;
+  const history = sessionHistory('a', async (_, query) => {
+    const events = query.tail ? [event(500)] : query.before === 151
+      ? [event(149), event(150)] : [event(151)];
+    return {task_id:'a', events, next_cursor:events.at(-1).id};
+  }, rows => renders.push(rows.map(row => row.id)), () => true, undefined, 150, value => { later = value; });
+  await history.refresh();
+  assert.deepEqual(renders, [[149, 150, 151]]);
+  assert.equal(later, true);
+});

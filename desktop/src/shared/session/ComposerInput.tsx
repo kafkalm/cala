@@ -161,7 +161,8 @@ export function ComposerInput({composer,api,taskId,project,agent,turn,draft,setD
             const i=(selected+(e.key==='ArrowDown'?1:-1)+choices.length)%choices.length;
             select(i);setLimit(n=>Math.max(n,i+1));return;
           }
-          if(plain&&((token&&current&&(e.key==='Enter'||e.key==='Tab'))||(ghost&&e.key==='Tab'))){
+          const complete=e.key==='Tab'||(e.key==='ArrowRight'&&caret===draft.length);
+          if(plain&&((token&&current&&(e.key==='Enter'||complete))||(ghost&&complete))){
             e.preventDefault();if(!e.repeat)accept(token?current:undefined);return;
           }
           if(send&&(multiline ? e.key==='Enter'&&!e.shiftKey : matches('send',e))){e.preventDefault();if(!e.repeat&&!(token&&!choices&&!error))send()}

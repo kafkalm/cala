@@ -26,3 +26,13 @@
 .goto-project-control{min-width:0;max-width:72%}
 .goto-scope .goto-project-control .choice-picker{max-width:100%}
 .goto-error{margin:0 14px 8px;color:var(--status-amber);font-size:12px;overflow-wrap:anywhere}
+
+.goto-match {
+  background: #d8e9fc;
+  color: #174779;
+  padding: .04em .25em;
+  border-radius: .32em;
+  -webkit-box-decoration-break: clone;
+  box-decoration-break: clone;
+}
+[data-theme=dark] .goto-match {background:#304c6c;color:#e1efff}

@@ -214,6 +214,8 @@ impl Db {
         crate::pricing::init(&tx, path)?;
         tx.execute_batch(
             "CREATE UNIQUE INDEX IF NOT EXISTS session_child ON events(json_extract(payload,'$.task_id')) WHERE kind='session.child';
+             CREATE INDEX IF NOT EXISTS search_messages ON events(id)
+               WHERE kind IN ('completed','started','message.steered','session.agent_switched');
              CREATE INDEX IF NOT EXISTS active_topics ON topics(project_id) WHERE archived_at IS NULL;
              CREATE INDEX IF NOT EXISTS archived_topics ON topics(archived_at DESC,id DESC) WHERE archived_at IS NOT NULL;
              CREATE INDEX IF NOT EXISTS pending_requests ON requests(task_id) WHERE status IN ('pending','answering');

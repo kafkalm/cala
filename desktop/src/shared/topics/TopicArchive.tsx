@@ -151,8 +151,8 @@ export function TopicArchive({ space, project, target, projects, name, refresh, 
                 <strong>{row.title}</strong>
                 {project === 'ALL' && <ProjectLabel name={names.get(row.project_id) || row.project_id} />}
               </div>
-              <time className="archive-date" dateTime={new Date(row.archived_at).toISOString()}>
-                {date.format(row.archived_at)}
+              <time className="archive-date" dateTime={new Date(row.archived_at!).toISOString()}>
+                {date.format(row.archived_at!)}
               </time>
               <button
                 disabled={!!busy && busy !== row.id}

@@ -3,7 +3,7 @@ import { useLayoutEffect, useRef } from 'react';
 import { uiText } from '../../i18n';
 import { defaultSpaceIcon } from '../../api/workspace';
 import { ChoicePicker } from '../../ui/ChoicePicker';
-import { useGoTo, type GoToProps } from '../../shared/navigation/useGoTo';
+import { highlighted, useGoTo, type GoToProps } from '../../shared/navigation/useGoTo';
 
 import { Popover } from '@base-ui/react/popover';
 import { Search, Folder, Diamond, ArrowUpRight, Plus, Settings2, CornerDownLeft, LoaderCircle } from 'lucide-react';
@@ -102,9 +102,13 @@ export function GoTo(props: Props) {
             <>
               <Icon size={18} />
               <span className="goto-copy">
-                <strong title={item.title}>{item.title}</strong>
+                <strong title={item.title}>{highlighted(item.title, term)}</strong>
 
-                {item.kind !== 'project' && item.projectId !== project && <small>{item.context}</small>}
+                {item.snippet ? (
+                  <small>{highlighted(item.snippet, term)}</small>
+                ) : (
+                  item.kind !== 'project' && item.projectId !== project && <small>{item.context}</small>
+                )}
               </span>
               <small className="goto-type">
                 {item.kind === 'project'

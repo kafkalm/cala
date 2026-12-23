@@ -6,7 +6,10 @@ export type ArchiveRow = {
   id: string;
   title: string;
   project_id: string;
-  archived_at: number;
+  archived_at: number | null;
+  event_id?: number;
+  snippet?: string;
+  status?: string;
   topic_id?: string;
   topic_title?: string;
 };
@@ -31,7 +34,7 @@ function qualify(host: string, item: ArchiveRow): ArchiveRow {
   };
 }
 
-export function archiveDestination(item: ArchiveRow, projects: Project[]): Destination {
+export function archiveDestination(item: ArchiveRow, projects: Project[], query = ''): Destination {
   const project = projects.find((p) => p.id === item.project_id)?.name || item.project_id;
   return {
     id: item.id,
@@ -40,8 +43,10 @@ export function archiveDestination(item: ArchiveRow, projects: Project[]): Desti
     kind: item.topic_id ? 'task' : 'topic',
     context: item.topic_id ? project + ' / ' + item.topic_title : project,
     projectId: item.project_id,
-    status: 'archived',
-    archived: true,
+    match: item.event_id && query ? { task: item.id, event: item.event_id, query } : undefined,
+    snippet: item.snippet,
+    status: item.archived_at == null ? item.status : 'archived',
+    archived: item.archived_at != null,
   };
 }
 
@@ -99,7 +104,7 @@ export function archivePager(api: WorkspaceApi, hosts: string[], filter: Archive
             if (last)
               source.cursor = kind
                 ? { offset: (source.cursor.offset ?? 0) + items.length }
-                : { before_ms: last.archived_at, before_id: last.id };
+                : { before_ms: last.archived_at!, before_id: last.id };
           } catch (e) {
             error = e;
           }
@@ -112,7 +117,7 @@ export function archivePager(api: WorkspaceApi, hosts: string[], filter: Archive
       } else {
         const ready = sources.filter((s) => s.rows.length);
         while (ready.length && items.length < 50) {
-          const first = ready.reduce((a, b) => (a.rows[0].archived_at >= b.rows[0].archived_at ? a : b));
+          const first = ready.reduce((a, b) => (a.rows[0].archived_at! >= b.rows[0].archived_at! ? a : b));
           items.push(qualify(first.args.hostId, first.rows.shift()!));
           if (!first.rows.length) {
             if (first.more) break;

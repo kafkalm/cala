@@ -49,6 +49,30 @@ pub(crate) struct Page {
 }
 
 impl Db {
+    // Navigate a long transcript without transferring tool frames or message bodies.
+    pub(crate) fn find_messages(&self, task: &str, query: &str) -> Result<serde_json::Value> {
+        let term = query.to_lowercase();
+        self.read_report(|c| {
+            let mut stmt = c.prepare_cached(
+                "SELECT id, CASE kind WHEN 'completed' THEN payload->>'$.summary'
+                    WHEN 'session.external' THEN payload->>'$.text' ELSE payload->>'$.prompt' END
+                 FROM events WHERE task_id=? AND kind IN
+                 ('started','message.steered','completed','session.external','session.agent_switched')
+                 ORDER BY id DESC",
+            )?;
+            let mut rows = stmt.query([task])?;
+            let mut hits = Vec::new();
+            while let Some(row) = rows.next()? {
+                let Some(text) = row.get_ref(1)?.as_str_or_null()? else { continue };
+                let count = text.to_lowercase().matches(&term).count();
+                if count > 0 {
+                    hits.push(serde_json::json!({"event":row.get::<_,i64>(0)?,"count":count}));
+                }
+            }
+            Ok(serde_json::json!({"matches":hits}))
+        })
+    }
+
     // session.ready records the actual cwd, including any repository subdirectory.
     // Collapse restarts of one thread but keep both sides of an Agent handoff.
     pub(crate) fn project_sessions(

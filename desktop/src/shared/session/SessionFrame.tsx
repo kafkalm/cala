@@ -2,6 +2,8 @@ import { Tooltip } from '@base-ui/react/tooltip';
 import { flushSync } from 'react-dom';
 import { ChildSessions, SessionDelegations, type RelatedSessions } from './SessionDelegations';
 import { workspaceRef } from '../../api/workspaceSnapshot';
+import type { SearchHit } from '../navigation/useGoTo';
+import { renderedMatches } from '../../ui/textMatches';
 import { TurnNavigator } from './TurnNavigator';
 import { ChatSwitch, SideChat, useSideChat } from './SideChat';
 import { sideQuestion } from './completion';
@@ -115,6 +117,7 @@ export interface SessionProps {
   hostId?: string;
   openLayout?: { expanded?: boolean };
   attentionVisit?: number;
+  searchHit?: SearchHit & { occurrence?: number };
   attentionRequest?: string;
   readingPositions: Map<string, ReadingPosition>;
   appearance: Appearance;
@@ -197,6 +200,7 @@ export function useSession(
     refresh,
     related,
     openLayout,
+    searchHit,
     attentionVisit = 0,
     attentionRequest,
     hostId = '',
@@ -443,7 +447,7 @@ export function useSession(
   }, []);
   const positionKey = JSON.stringify([hostId, task.id]);
   const [position] = useState(() =>
-    attentionVisit || adoptionOrigin || task.unread_event ? undefined : interaction.initialPosition || readingPositions.get(positionKey),
+    searchHit || attentionVisit || adoptionOrigin || task.unread_event ? undefined : interaction.initialPosition || readingPositions.get(positionKey),
   );
   const dimensions = useRef({ width: 0, height: 0 });
   useLayoutEffect(() => {
@@ -584,6 +588,17 @@ export function useSession(
       setShowRestore(false);
     };
   }, [task.id, hostId, visible, snapshotOnly, compact]);
+  const [historyAnchor, setHistoryAnchor] = useState(searchHit?.event);
+  useLayoutEffect(() => {
+    if (!searchHit) return;
+    restored.current = true;
+    stick.current = false;
+    setJumpAnchor(undefined);
+  }, [searchHit]);
+  useEffect(() => {
+    // A fast next/previous can overtake an earlier page request.
+    if (searchHit && !events.some(row => row.id === searchHit.event)) setHistoryAnchor(searchHit.event);
+  }, [searchHit, events]);
   const activeTurn = useRef(false);
   activeTurn.current = task.status === 'running';
   useEffect(() => {
@@ -626,7 +641,7 @@ export function useSession(
       },
       () => !cancelled,
       setHasEarlier,
-      position?.bottom ? undefined : position?.event,
+      historyAnchor ?? (position?.bottom ? undefined : position?.event),
       setHasLater,
       cacheTask,
       () => stick.current,
@@ -702,7 +717,7 @@ export function useSession(
       document.removeEventListener('visibilitychange', poll);
       window.removeEventListener('online', poll);
     };
-  }, [task?.id, hostId, visible, snapshotOnly]);
+  }, [task?.id, hostId, visible, snapshotOnly, historyAnchor]);
   useEffect(() => {
     const node = laterSentinel.current;
     if (!node || !visible || snapshotOnly || laterError) return;
@@ -1017,12 +1032,43 @@ export function useSession(
       const rows = transcript(events, { ...task, prompt }, hasEarlier);
       const first = rows[0];
       // The desktop comparison header already shows a short, shared opening message.
-      if (!hasEarlier && first?.kind === 'user' && !first.attachments?.length &&
+      if (!hasEarlier && (!searchHit || first?.sourceEvent !== searchHit.event) && first?.kind === 'user' && !first.attachments?.length &&
           first.text === interaction.sharedPrompt) return rows.slice(1);
       return rows;
     },
-    [events, task.id, task.status, prompt, hasEarlier, appearance.locale, interaction.sharedPrompt],
+    [events, task.id, task.status, prompt, hasEarlier, appearance.locale, interaction.sharedPrompt, searchHit],
   );
+  const searchEntry = searchHit && entries.find(row =>
+    row.sourceEvent === searchHit.event || row.completionEvent === searchHit.event);
+  const jumped = useRef<SessionProps['searchHit']>(undefined);
+  useLayoutEffect(() => {
+    const node = scroller.current;
+    if (!visible || !node || !searchHit || !searchEntry) return;
+    const body = node.querySelector<HTMLElement>(
+      '[data-reading-id="' + CSS.escape(searchEntry.id) + '"] > .chat-message > .markdown-content',
+    );
+    if (!body) return;
+    const ranges = renderedMatches(body, searchHit.query, '.message-code-bar');
+    // Wrap from the end so earlier offsets in the same text node stay valid.
+    const marks = ranges.reverse().map(range => {
+      const mark = document.createElement('mark');
+      mark.className = 'goto-match';
+      range.surroundContents(mark);
+      return mark;
+    });
+    const current = marks.at(-1 - (searchHit.occurrence ?? 0)) ?? marks.at(-1);
+    if (searchHit.occurrence != null) current?.classList.add('session-find-current');
+    if (jumped.current !== searchHit) {
+      jumped.current = searchHit;
+      stick.current = false;
+      const box = (current ?? body).getBoundingClientRect();
+      node.scrollTop += box.top - node.getBoundingClientRect().top - node.clientHeight / 3;
+    }
+    return () => {
+      for (const mark of marks) mark.replaceWith(...mark.childNodes);
+      body.normalize();
+    };
+  }, [visible, searchHit, searchEntry]);
   const latestDiff = useMemo(() => entries.findLast((entry) => entry.kind === 'diff')?.sourceEvent ?? 0, [entries]);
   // Keep replies already displayed in place next to their requests. Composer
   // edits must not regroup or render any of the transcript or turn rail.
@@ -1130,7 +1176,7 @@ export function useSession(
             }}
           >
             <SessionTranscript
-              anchor={jumpAnchor ?? position?.id}
+              anchor={jumpAnchor ?? searchEntry?.id ?? position?.id}
               earlierBefore={hasEarlier && visible && !snapshotOnly ? events[0]?.id : undefined}
               loadEarlier={loadEarlier}
               firstRenderedGroup={historyStart.current}

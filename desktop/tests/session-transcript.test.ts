@@ -20,6 +20,8 @@ test('only the final reply gets active time, excluding overlapping approvals and
    timed(150,'started',{prompt:'Retry'}),timed(151,'completed',{summary:'Done'}),
  ],task).filter(row=>row.kind==='assistant');
  assert.deepEqual(rows.map(row=>row.execution?.workedMs),[102000,1000]);
+ assert.deepEqual(rows.map(row=>row.completionEvent),[120,151]);
+ assert.equal(rows[0].sourceEvent,119);
  assert.equal(rows[0].sentAt,new Date(119000).toISOString());
  assert.deepEqual(rows[0].execution?.steps.map(s=>s.kind),['assistant','receipt']);
  assert.deepEqual(rows[1].execution?.steps,[]);

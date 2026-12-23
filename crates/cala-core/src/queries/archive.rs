@@ -1,4 +1,4 @@
-//! The archive is a separate title index. It never projects sessions or card events.
+//! Archive browsing and Go To search. Only Go To reads conversation text.
 use crate::sqlite::Db;
 use anyhow::Result;
 use rusqlite::params;
@@ -41,47 +41,81 @@ impl Db {
 fn archive_page(c: &rusqlite::Connection, space: &str, query: &ArchiveQuery) -> Result<Value> {
     let mut items = Vec::with_capacity(PAGE + 1);
     if let Some(kind) = query.kind {
-        // Go To also matches archived task titles. Lookups for recent visits
-        // and deep links are bounded by the supplied native IDs.
-        let topics =
+        // Only explicit deep links can resolve an archived destination.
+        if let Some(ids) = &query.ids {
+            let topics =
             "SELECT o.id,o.title,o.project_id,o.archived_at,NULL AS topic_id,NULL AS topic_title
             FROM topics o JOIN space_projects p ON p.project_id=o.project_id
             WHERE o.archived_at IS NOT NULL AND p.space_id=?1";
-        let tasks = "SELECT t.id,t.title,o.project_id,o.archived_at,o.id AS topic_id,o.title AS topic_title
+            let tasks = "SELECT t.id,t.title,o.project_id,o.archived_at,o.id AS topic_id,o.title AS topic_title
             FROM topics o JOIN space_projects p ON p.project_id=o.project_id JOIN tasks t ON t.topic_id=o.id
             WHERE o.archived_at IS NOT NULL AND p.space_id=?1";
-        let selection = match kind {
-            SearchKind::Topic => topics.into(),
-            SearchKind::Task => tasks.into(),
-            SearchKind::All => format!("{topics} UNION ALL {tasks}"),
-        };
-        let filter = if query.ids.is_some() {
-            "(?2 IS NULL OR project_id=?2) AND id IN (SELECT value FROM json_each(?3))"
-        } else if query.include_exact {
-            "lower(title)=lower(?3) OR (project_id=?2 AND instr(lower(title),lower(?3))>0)"
-        } else {
-            "(?2 IS NULL OR project_id=?2) AND instr(lower(title),lower(?3))>0"
-        };
-        let sql = format!(
-            "SELECT * FROM ({selection}) WHERE {filter}
-            ORDER BY lower(title)=lower(?3) DESC, instr(lower(title),lower(?3))=1 DESC,
-                title COLLATE NOCASE, id LIMIT ?4 OFFSET ?5"
-        );
-        let mut stmt = c.prepare_cached(&sql)?;
-        let mut rows = stmt.query(params![
-            space,
-            query.project_id,
-            query.ids.as_ref().unwrap_or(&query.q),
-            PAGE + 1,
-            query.offset
-        ])?;
-        while let Some(row) = rows.next()? {
-            let mut item = archive_row(row)?;
-            if let Some(topic) = row.get::<_, Option<String>>(4)? {
-                item["topic_id"] = Value::String(topic);
-                item["topic_title"] = Value::String(row.get(5)?);
+            let selection = match kind {
+                SearchKind::Topic => topics.into(),
+                SearchKind::Task => tasks.into(),
+                SearchKind::All => format!("{topics} UNION ALL {tasks}"),
+            };
+            let sql = format!(
+                "SELECT * FROM ({selection}) WHERE (?2 IS NULL OR project_id=?2)
+            AND id IN (SELECT value FROM json_each(?3)) LIMIT ?4"
+            );
+            let mut stmt = c.prepare_cached(&sql)?;
+            let mut rows = stmt.query(params![space, query.project_id, ids, PAGE + 1])?;
+            while let Some(row) = rows.next()? {
+                let mut item = archive_row(row)?;
+                if let Some(topic) = row.get::<_, Option<String>>(4)? {
+                    item["topic_id"] = Value::String(topic);
+                    item["topic_title"] = Value::String(row.get(5)?);
+                }
+                items.push(item);
             }
-            items.push(item);
+        } else if !matches!(kind, SearchKind::Topic)
+            && !query.q.is_empty()
+            && (!query.include_exact || query.project_id.is_some())
+        {
+            // Newest first. Stop after a page of distinct sessions instead of
+            // grouping every matching event before returning the first hit.
+            let mut stmt = c.prepare_cached(
+                "SELECT t.id,t.title,o.project_id,o.id,o.title,t.status,m.id,
+                   substr(m.body,max(1,instr(lower(m.body),lower(?3))-8),160)
+                 FROM (
+                   SELECT id,task_id,CASE WHEN kind='completed' THEN payload->>'$.summary'
+                         ELSE payload->>'$.prompt' END AS body
+                   FROM events INDEXED BY search_messages
+                   WHERE kind IN ('completed','started','message.steered','session.agent_switched')
+                 ) m
+                 JOIN tasks t ON t.id=m.task_id JOIN topics o ON o.id=t.topic_id
+                 JOIN space_projects p ON p.project_id=o.project_id
+                 WHERE p.space_id=?1 AND o.archived_at IS NULL AND (?2 IS NULL OR o.project_id=?2)
+                   AND m.body LIKE ?4 ESCAPE '!'
+                 ORDER BY m.id DESC",
+            )?;
+            // LIKE folds ASCII while scanning and avoids lowercasing every full reply.
+            let literal = query
+                .q
+                .replace('!', "!!")
+                .replace('%', "!%")
+                .replace('_', "!_");
+            let mut rows = stmt.query(params![
+                space,
+                query.project_id,
+                query.q,
+                format!("%{literal}%")
+            ])?;
+            let mut seen = std::collections::HashSet::new();
+            while let Some(row) = rows.next()? {
+                let id: String = row.get(0)?;
+                if !seen.insert(id.clone()) || seen.len() <= query.offset {
+                    continue;
+                }
+                items.push(json!({"id":id,"title":row.get_ref(1)?.as_str()?,
+                    "project_id":row.get_ref(2)?.as_str()?,"topic_id":row.get_ref(3)?.as_str()?,
+                    "topic_title":row.get_ref(4)?.as_str()?,"status":row.get_ref(5)?.as_str()?,
+                    "event_id":row.get::<_,i64>(6)?,"snippet":row.get_ref(7)?.as_str()?}));
+                if items.len() > PAGE {
+                    break;
+                }
+            }
         }
     } else {
         // The ID breaks ties even when thousands of topics share a timestamp.
@@ -122,6 +156,120 @@ fn archive_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<Value> {
 mod tests {
     use super::*;
     use crate::queries::board::BoardView;
+    #[test]
+    fn go_to_returns_latest_visible_message_per_session() -> Result<()> {
+        let dir = tempfile::tempdir()?;
+        let db = Db::open(&dir.path().join("db"), dir.path())?;
+        let topic = db.topics().topic("inspiration", "Discussion")?;
+        let task = db
+            .tasks()
+            .task(&topic.id, "Notes", "检索 Cache%_", "ask_for_approval")?;
+        db.tasks().claim(&task.id, None, false)?;
+        let mut query = ArchiveQuery {
+            q: "检索 cache%_".into(),
+            kind: Some(SearchKind::All),
+            ..Default::default()
+        };
+        let page = db.archive("personal", &query)?;
+        assert_eq!(page["items"][0]["snippet"], "检索 Cache%_");
+        assert!(page["items"][0]["archived_at"].is_null());
+        for (kind, payload) in [
+            (
+                "message.steered",
+                json!({"prompt":"follow up 检索 cache%_"}),
+            ),
+            (
+                "completed",
+                json!({"summary":format!("{}检索 CACHE%_ reply", "长".repeat(500))}),
+            ),
+            ("request.answered", json!({"prompt":"private 检索 cache%_"})),
+            ("agent.frame", json!({"prompt":"tool 检索 cache%_"})),
+        ] {
+            db.0.lock().unwrap().execute(
+                "INSERT INTO events(task_id,kind,payload) VALUES(?,?,?)",
+                params![task.id, kind, payload.to_string()],
+            )?;
+        }
+        let empty = |space: &str, q: &ArchiveQuery| -> Result<bool> {
+            Ok(db.archive(space, q)?["items"] == json!([]))
+        };
+        assert!(empty("other", &query)?);
+        query.kind = Some(SearchKind::Topic);
+        assert!(empty("personal", &query)?);
+        query.kind = Some(SearchKind::Task);
+        query.project_id = Some("other".into());
+        query.include_exact = true;
+        assert!(empty("personal", &query)?);
+        query.project_id = Some("inspiration".into());
+
+        let page = db.archive("personal", &query)?;
+        assert_eq!(page["items"].as_array().unwrap().len(), 1);
+        assert_eq!(page["items"][0]["id"], task.id);
+
+        db.0.lock().unwrap().execute(
+            "UPDATE tasks SET title=? WHERE id=?",
+            params![query.q, task.id],
+        )?;
+        let both = db.archive("personal", &query)?;
+        assert_eq!(both["items"].as_array().unwrap().len(), 1);
+        assert_eq!(both["items"][0]["event_id"], page["items"][0]["event_id"]);
+        let completed: i64 = db.0.lock().unwrap().query_row(
+            "SELECT id FROM events WHERE task_id=? AND kind='completed'",
+            [&task.id],
+            |r| r.get(0),
+        )?;
+        assert_eq!(page["items"][0]["event_id"], completed);
+        let found = db.find_messages(&task.id, &query.q)?;
+        assert_eq!(found["matches"].as_array().unwrap().len(), 3);
+        assert_eq!(found["matches"][0], json!({"event":completed,"count":1}));
+        assert_eq!(
+            page["items"][0]["snippet"],
+            "长长长长长长长长检索 CACHE%_ reply"
+        );
+        db.topics().set_archived(&topic.id, true)?;
+        assert!(empty("personal", &query)?);
+        Ok(())
+    }
+
+    #[test]
+    fn message_pages_count_distinct_active_sessions() -> Result<()> {
+        let dir = tempfile::tempdir()?;
+        let db = Db::open(&dir.path().join("db"), dir.path())?;
+        let topic = db.topics().topic("inspiration", "Active")?;
+        let mut ids = Vec::new();
+        for i in 0..=PAGE {
+            let task =
+                db.tasks()
+                    .task(&topic.id, &format!("Notes {i}"), "test", "ask_for_approval")?;
+            db.0.lock().unwrap().execute(
+                "INSERT INTO events(task_id,kind,payload) VALUES
+                 (?1,'started',?2),(?1,'completed',?3),(?1,'message.steered',?4)",
+                params![
+                    task.id,
+                    r#"{"prompt":"x!%_"}"#,
+                    r#"{"summary":"X!%_ reply"}"#,
+                    r#"{"prompt":"x!ab"}"#
+                ],
+            )?;
+            ids.push(task.id);
+        }
+        let mut q = ArchiveQuery {
+            q: "x!%_".into(),
+            kind: Some(SearchKind::All),
+            ..Default::default()
+        };
+        let first = db.archive("personal", &q)?;
+        assert_eq!(first["more"], true);
+        assert_eq!(first["items"][0]["id"], ids[PAGE]);
+        assert_eq!(first["items"][0]["snippet"], "X!%_ reply");
+        q.offset = PAGE;
+        let last = db.archive("personal", &q)?;
+        assert_eq!(last["more"], false);
+        assert_eq!(last["items"].as_array().unwrap().len(), 1);
+        assert_eq!(last["items"][0]["id"], ids[0]);
+        Ok(())
+    }
+
     #[test]
     fn archive_keeps_search_and_restore_off_the_board() -> Result<()> {
         let dir = tempfile::tempdir()?;
@@ -167,8 +315,7 @@ mod tests {
             ..Default::default()
         };
         let rows = db.archive("personal", &search)?;
-        assert_eq!(rows["items"][0]["topic_id"], t.id);
-        assert_eq!(rows["items"][0]["id"], task.id);
+        assert_eq!(rows["items"], json!([]));
         search.ids = Some(json!([t.id]).to_string());
         assert_eq!(db.archive("personal", &search)?["items"][0]["id"], t.id);
         {
@@ -177,26 +324,6 @@ mod tests {
             c.execute_batch("WITH RECURSIVE seq(x) AS (SELECT 1 UNION ALL SELECT x+1 FROM seq WHERE x<52)
                 INSERT INTO topics(id,project_id,title,archived_at) SELECT printf('issue-%02d',x),'inspiration','Issue '||x,2 FROM seq;")?;
         }
-        let other = db.projects().project("Selected", dir.path())?;
-        let target = db
-            .topics()
-            .topic(&other.id, "Z issue in selected project")?;
-        db.topics().set_archived(&target.id, true)?;
-        let mut quick = ArchiveQuery {
-            project_id: Some(other.id),
-            q: "issue".into(),
-            kind: Some(SearchKind::All),
-            include_exact: true,
-            ..Default::default()
-        };
-        let selected = db.archive("personal", &quick)?;
-        assert_eq!(selected["items"].as_array().unwrap().len(), 1);
-        assert_eq!(selected["items"][0]["id"], target.id);
-        quick.project_id = None;
-        quick.q = "issue 2".into();
-        let remote = db.archive("personal", &quick)?;
-        assert_eq!(remote["items"].as_array().unwrap().len(), 1);
-        assert_eq!(remote["items"][0]["id"], "issue-02");
         let mut page = ArchiveQuery {
             project_id: Some("inspiration".into()),
             ..Default::default()

@@ -868,7 +868,7 @@ module.exports=async function journeys({win,phone,space,project,api,dir,electron
    assert.equal(await composer.inputValue(),'帮我检查这次提交的改动');
    await composer.fill('帮我检查');
    await ghost.waitFor();
-   if(mobile)await ghost.tap();else await composer.press('Tab');
+   if(mobile)await ghost.tap();else await composer.press('ArrowRight');
    assert.equal(await composer.inputValue(),'帮我检查这次提交的改动');
    await composer.fill('multi');
    const buttonColors=el=>[getComputedStyle(el).color,getComputedStyle(el).backgroundColor];
@@ -1175,6 +1175,21 @@ module.exports=async function journeys({win,phone,space,project,api,dir,electron
    seed(1,95);
    const scroll=session.locator('.session-scroll');
    await session.getByText('Reading marker 95',{exact:true}).waitFor();
+   if(!mobile){
+     await composer.fill('Keep my draft');
+     await composer.press('Meta+f');
+     const find=session.locator('.session-find input');
+     await find.fill('reading marker');
+     await session.locator('.session-find output').getByText('1/95',{exact:true}).waitFor();
+     await find.press('Enter');
+     await session.locator('.chat-message:has(.session-find-current)').filter({hasText:'Reading marker 94'}).waitFor();
+     await find.press('Shift+Enter');
+     await session.locator('.chat-message:has(.session-find-current)').filter({hasText:'Reading marker 95'}).waitFor();
+     await find.press('Escape');
+     assert.equal(await composer.inputValue(),'Keep my draft');
+     assert.ok(await composer.evaluate(el=>el===document.activeElement));
+     await composer.fill('');
+   }
    const bottom=()=>scroll.evaluate(el=>el.scrollHeight-el.scrollTop-el.clientHeight);
    const layout=()=>p.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(()=>resolve()))));
    const longDraft='Check the translations in the sidebar.\n'.repeat(18);
@@ -1296,7 +1311,7 @@ module.exports=async function journeys({win,phone,space,project,api,dir,electron
    assert.ok(await create.isVisible());
    await topicInput.fill('/cala-prepare');
    await suggestion.waitFor();
-   if(mobile)await suggestion.tap();else await topicInput.press('Tab');
+   if(mobile)await suggestion.tap();else await topicInput.press('ArrowRight');
    assert.equal(await topicInput.inputValue(),'$cala-prepare ');
    await topicInput.fill('Read @cala-brief');
    await suggestion.waitFor();

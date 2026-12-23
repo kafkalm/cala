@@ -8,6 +8,7 @@ import { SessionTerminal } from './SessionTerminal';
 import { workspaceKey } from '../../api/workspaceSnapshot';
 import { uiText } from '../../i18n';
 
+import { useSessionFind } from './SessionFind';
 import { DesktopRace } from './DesktopRace';
 
 type Props = SessionProps & { paired: boolean; onTools: (task: string) => void; closeBot: () => void };
@@ -29,7 +30,8 @@ function ChatPage({ paired, onTools, closeBot, tabs, ...props }: Props & { tabs?
     close: leave,
   } = props;
   const resizeReading = useRef<ReadingPosition>(undefined);
-  const session = useSession(props, {
+  const find = useSessionFind(props);
+  const session = useSession({ ...props, searchHit: find.hit }, {
     focusOnSend: true,
     sideBySide: true,
     renderTerminal: (active) => (
@@ -169,6 +171,7 @@ function ChatPage({ paired, onTools, closeBot, tabs, ...props }: Props & { tabs?
       initialSplit={34}
       tools={tools}
     >
+      {find.bar}
       {session.messages(session.running)}
       {session.compose()}
     </SessionFrame>

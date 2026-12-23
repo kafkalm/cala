@@ -158,6 +158,8 @@ Processing a switch terminates the former CLI, expires its outstanding approvals
 
 The handoff includes the original goal, chronologically ordered recent messages and activity within a byte budget, and the full new request. Compatible Codex versions receive native history items. Other adapters receive attributed text. Reasoning and attachments are excluded. Agents can fetch older records with `cala task read --after CURSOR --limit 30` in their own session.
 
+`GET /v1/tasks/{id}/session/history?q=TEXT` returns `{matches:[{event,count}]}` for case-insensitive literal matches in user messages and final replies, newest message first.
+
 `GET /v1/tasks/{id}/session/history?after=0&limit=30` returns `{entries,next_after}`. Entries carry `event_id,role,text,agent`; pass the returned cursor to continue. The limit accepts 1–100. The raw event stream remains available for UI rendering and diagnostics.
 
 ## Cala Bot

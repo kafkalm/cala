@@ -1,7 +1,7 @@
 import { uiText } from '../../i18n';
 import { defaultSpaceIcon } from '../../api/workspace';
 import { ChoicePicker } from '../../ui/ChoicePicker';
-import { useGoTo, type GoToProps } from '../../shared/navigation/useGoTo';
+import { highlighted, useGoTo, type GoToProps } from '../../shared/navigation/useGoTo';
 
 import { Modal } from '../../ui/Modal';
 import { Search, Folder, Layers, ArrowUpRight, Plus, X } from 'lucide-react';
@@ -51,11 +51,9 @@ export function GoTo(props: GoToProps) {
             <>
               <Icon size={18} />
               <span className="goto-copy">
-                <strong title={item.title}>{item.title}</strong>
+                <strong title={item.title}>{highlighted(item.title, term)}</strong>
 
-                <small>
-                  {names[item.kind]} · {item.context}
-                </small>
+                <small>{item.snippet ? highlighted(item.snippet, term) : names[item.kind] + ' · ' + item.context}</small>
               </span>
               {item.status && (
                 <span

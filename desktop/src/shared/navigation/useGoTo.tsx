@@ -1,3 +1,4 @@
+import { literal } from '../../ui/textMatches';
 import { uiText } from '../../i18n';
 import { workspaceError } from '../../api/workspace';
 import React, { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
@@ -9,6 +10,19 @@ import { useArchive } from '../topics/useArchive';
 import { scopedKey } from '../../api/offline';
 import { useSelectionMotion } from '../../ui/useSelectionMotion';
 
+export type SearchHit = { event: number; query: string; task: string };
+
+export function highlighted(text: string, query: string) {
+  if (!query) return text;
+  const parts: React.ReactNode[] = [];
+  let end = 0;
+  for (const hit of text.matchAll(literal(query))) {
+    parts.push(text.slice(end, hit.index), <mark className="goto-match" key={hit.index}>{hit[0]}</mark>);
+    end = hit.index + hit[0].length;
+  }
+  return end ? [...parts, text.slice(end)] : text;
+}
+
 export type Destination = {
   id: string;
   kind: 'project' | 'topic' | 'task';
@@ -18,6 +32,8 @@ export type Destination = {
   topicId?: string;
   status?: string;
   archived?: boolean;
+  match?: SearchHit;
+  snippet?: string;
 };
 
 export type GoToProps = {
@@ -65,35 +81,24 @@ export function useGoTo(
     text = (command ? query.slice(1) : query).trim(),
     term = text.toLocaleLowerCase();
   const key = (item: Destination) => item.kind + ':' + item.id;
-  const recentIds = useMemo(() => {
-    if (!expanded || command || term || !recent.length) return [];
-    const known = new Set(items.map(key));
-    return recent
-      .filter((k) => !known.has(k) && !k.startsWith('project:'))
-      .map((k) => k.slice(k.indexOf(':') + 1));
-  }, [expanded, command, term, recent, items]);
   const archive = useArchive(
     projects,
-    expanded && !command && kind !== 'project' && (term || recentIds.length)
-      ? {
-          space: space.id,
-          project,
-          q: term,
-          kind,
-          includeExact: !!(start && term && project !== 'ALL'),
-          ...(!term && { ids: recentIds }),
-        }
+    expanded && !command && term && (kind === 'all' || kind === 'task')
+      ? { space: space.id, project, q: term, kind }
       : undefined,
   );
   const results = useMemo(() => {
     if (!expanded || command) return [];
-    const archived = archive.rows.map((row) => archiveDestination(row, projects));
-    const destinations = archived.length ? items.concat(archived) : items;
+    const remote = archive.rows.filter(row => row.event_id && row.archived_at == null)
+      .map(row => archiveDestination(row, projects, term));
+    // A matching message can also belong to an already visible title.
+    const hits = new Set(remote.map(key));
+    const destinations = remote.length ? items.filter(item => !hits.has(key(item))).concat(remote) : items;
     if (!term) {
       const wanted = new Set(recent);
       const matches = new Map<string, Destination>();
       for (const item of destinations) {
-        if ((kind !== 'all' && item.kind !== kind) || (project !== 'ALL' && item.projectId !== project))
+        if (item.archived || (kind !== 'all' && item.kind !== kind) || (project !== 'ALL' && item.projectId !== project))
           continue;
         const id = key(item);
         if (wanted.has(id)) matches.set(id, item);
@@ -103,9 +108,13 @@ export function useGoTo(
     // Fold each title once. The comparator runs many times on common terms.
     const matches: { item: Destination; rank: number }[] = [];
     for (const item of destinations) {
-      if (kind !== 'all' && item.kind !== kind) continue;
+      if (item.archived || (kind !== 'all' && item.kind !== kind)) continue;
       const title = item.title.toLocaleLowerCase();
       const at = title.indexOf(term);
+      if (item.snippet && at < 0) {
+        matches.push({ item, rank: 3 });
+        continue;
+      }
       if (at < 0 || (project !== 'ALL' && item.projectId !== project && !(start && title === term))) continue;
       matches.push({ item, rank: title === term ? 0 : at === 0 ? 1 : 2 });
     }
@@ -113,7 +122,7 @@ export function useGoTo(
       (a, b) =>
         a.rank - b.rank ||
         Number(b.item.projectId === project) - Number(a.item.projectId === project) ||
-        a.item.title.localeCompare(b.item.title),
+        (a.rank === 3 ? 0 : a.item.title.localeCompare(b.item.title)),
     );
     return matches.map(({ item }) => item);
   }, [expanded, command, items, project, kind, term, recent, !!start, archive.rows, projects]);
@@ -363,7 +372,7 @@ export function useGoTo(
           key={key(item)}
           className="goto-result"
           aria-disabled={busy || undefined}
-          title={[item.title, item.context, item.status && state].filter(Boolean).join(' · ')}
+          title={[item.title, item.context, item.snippet, item.status && state].filter(Boolean).join(' · ')}
           onClick={() => {
             if (!starting.current) choose(item);
           }}

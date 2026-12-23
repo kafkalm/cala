@@ -238,7 +238,7 @@ function IOSSpace(props: WorkspaceProps) {
           sessionPage: session && (
             <SessionPage
               {...session}
-              key={session.raceView?.round.race.id ?? activeTask}
+              key={session.searchHit ? JSON.stringify(session.searchHit) : session.raceView?.round.race.id ?? activeTask}
               navigation={mobileNavigation}
               obscured={botOpen}
               cachedAttention={

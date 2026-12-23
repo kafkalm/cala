@@ -435,6 +435,7 @@ pub(super) async fn switch_agent(
 }
 #[derive(Deserialize, Default)]
 pub(crate) struct HistoryPage {
+    pub q: Option<String>,
     pub after: Option<i64>,
     pub limit: Option<usize>,
 }
@@ -443,6 +444,12 @@ pub(super) async fn history(
     TaskPath(id): TaskPath,
     Query(page): Query<HistoryPage>,
 ) -> ApiResult {
+    if let Some(q) = page.q {
+        required(&q)?;
+        return Ok(Json(
+            report(app, move |db| db.find_messages(&id, &q)).await?,
+        ));
+    }
     Ok(Json(app.db.tasks().history(
         &id,
         page.after.unwrap_or(0),

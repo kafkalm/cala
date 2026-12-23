@@ -302,7 +302,7 @@ function DesktopSpace(
         sessionPage: session && (
           <SessionPage
             {...session}
-            key={session.raceView?.round.race.id ?? activeTask}
+            key={session.searchHit ? JSON.stringify(session.searchHit) : session.raceView?.round.race.id ?? activeTask}
             paired={paired}
             onTools={setToolsTask}
             closeBot={() => setBot(undefined)}
