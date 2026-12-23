@@ -16,6 +16,7 @@ use tokio::sync::{mpsc, oneshot, watch};
 pub type Sessions = Mutex<HashMap<String, mpsc::Sender<Control>>>;
 pub enum Action {
     Predict(String),
+    ContextUsage,
     Compact(String),
     Start(String),
     Switch(crate::task::handoff::Switch),
@@ -319,7 +320,7 @@ async fn serve(
     let _process = app
         .processes
         .register(&task, crate::processes::Kind::Agent, pid);
-    let opened = crate::task::config::Config::current(&task_data);
+    let mut opened = crate::task::config::Config::current(&task_data);
     let result = rpc
         .open_thread(&sandbox, provider.as_deref(), model)
         .await?;
@@ -336,29 +337,6 @@ async fn serve(
             app.db.tasks().history_injected(&task)?;
         }
     }
-    // Keep changes readable even when the previous turn falls outside the history page.
-    let previous: Option<String> = {
-        let db = app.db.0.lock().unwrap();
-        let previous = db.query_row(
-            "SELECT (SELECT payload->'$.configuration' FROM events
-             WHERE task_id=? AND kind='session.ready' ORDER BY id DESC LIMIT 1)",
-            [&task],
-            |row| row.get(0),
-        )?;
-        db.execute(
-            "UPDATE sessions SET effective_config=? WHERE task_id=?",
-            rusqlite::params![effective.to_string(), task],
-        )?;
-        previous
-    };
-    let mut ready = json!({"thread_id":thread,"agent":kind.name(),"model":model,"cwd":cwd,
-        "configuration":effective,"capabilities":rpc.capabilities()});
-    if let Some(before) = previous.and_then(|s| serde_json::from_str::<Value>(&s).ok()) {
-        if before != effective {
-            ready["previous_configuration"] = before;
-        }
-    }
-    app.db.tasks().event(&task, "session.ready", ready)?;
     let session = active.insert(Session {
         prediction: None,
         app,
@@ -376,6 +354,7 @@ async fn serve(
         reset_at: None,
         quota_limited: false,
     });
+    session.ready(&cwd, model)?;
     let native_source = task_data
         .session
         .provider_id
@@ -433,6 +412,20 @@ async fn serve(
             control=rx.recv()=> {
                 let control=control.context("Session command channel closed")?;
                 if matches!(control.action,Action::Start(_) | Action::Switch(_)){exhausted.clear();}
+                if let Action::ContextUsage = control.action {
+                    // Counting can take seconds. Leave the session loop free for approvals and output.
+                    let Some(reply) = control.reply else { continue };
+                    let response = session.rpc.claude_context_usage().await;
+                    tokio::spawn(async move {
+                        let value = match response {
+                            Ok(rx) => tokio::time::timeout(Duration::from_secs(12), rx).await
+                                .ok().and_then(Result::ok).map(|mut frame| frame["result"].take()),
+                            Err(_) => None,
+                        };
+                        let _ = reply.send(Ok(value.unwrap_or(Value::Null)));
+                    });
+                    continue;
+                }
                 if let Action::Predict(turn) = control.action {
                     let Some(reply) = control.reply else { continue };
                     if let Some(sample) = session.prediction.as_mut().filter(|p| p.turn == turn) {
@@ -452,12 +445,31 @@ async fn serve(
                     Action::Start(prompt)=>{
                         let current=session.app.db.tasks().get_task(&session.task)?;
                         let retired=match &checkout {Some(c)=>c.retired().await?,None=>false};
-                        if retired || crate::task::config::Config::current(&current)!=opened || current.session.native_session_id.as_deref()!=Some(&session.thread)
-                            || current.session.provider_id.as_deref().filter(|id| !crate::model_providers::native(id)).map(|id|crate::model_providers::Service::load(&session.app,id,kind)).transpose()? != service {
+                        let next=crate::task::config::Config::current(&current);
+                        let mut launch=opened.clone();
+                        // Codex accepts effort on turn/start without reopening the native thread.
+                        if kind==AgentKind::Codex {
+                            launch.reasoning_effort.clone_from(&next.reasoning_effort);
+                        }
+                        let reopen=retired || launch!=next || current.session.native_session_id.as_deref()!=Some(&session.thread)
+                            || current.session.provider_id.as_deref().filter(|id| !crate::model_providers::native(id)).map(|id|crate::model_providers::Service::load(&session.app,id,kind)).transpose()? != service;
+                        let changed=next.reasoning_effort!=opened.reasoning_effort;
+                        let effort=if !reopen && changed {
+                            if let Some(source)=subscription {
+                                crate::agents::accounts::catalog(&session.app,source,&native_account,model,next.reasoning_effort.as_deref()).await?;
+                            }
+                            session.rpc.codex_effort(model,next.reasoning_effort.clone()).await?
+                        } else {None};
+                        if reopen || (changed && effort.is_none()) {
                             session.close().await?;
                             return Ok(Some((project_dir.clone(),prompt,current.permission_mode,current.session.native_session_id)));
                         }
-                        session.start(prompt).await
+                        let result=session.start(prompt,effort.as_deref()).await;
+                        if changed && result.is_ok() {
+                            opened=next;
+                            session.ready(&cwd,model)?;
+                        }
+                        result
                     },
                     action=>session.control(action).await,
                 };
@@ -494,6 +506,35 @@ async fn serve(
     }
 }
 impl Session {
+    fn ready(&self, cwd: &str, model: Option<&str>) -> Result<()> {
+        // Keep changes readable even when the previous turn falls outside the history page.
+        let previous: Option<String> = {
+            let db = self.app.db.0.lock().unwrap();
+            let previous = db.query_row(
+                "SELECT (SELECT payload->'$.configuration' FROM events
+                 WHERE task_id=? AND kind='session.ready' ORDER BY id DESC LIMIT 1)",
+                [&self.task],
+                |row| row.get(0),
+            )?;
+            db.execute(
+                "UPDATE sessions SET effective_config=? WHERE task_id=?",
+                rusqlite::params![self.thread_config.to_string(), self.task],
+            )?;
+            previous
+        };
+        let mut ready = json!({"thread_id":self.thread,"agent":self.rpc.kind.name(),"model":model,"cwd":cwd,
+            "configuration":self.thread_config,"capabilities":self.rpc.capabilities()});
+        if let Some(before) = previous.and_then(|s| serde_json::from_str::<Value>(&s).ok()) {
+            if before != self.thread_config {
+                ready["previous_configuration"] = before;
+            }
+        }
+        self.app
+            .db
+            .tasks()
+            .event(&self.task, "session.ready", ready)
+    }
+
     async fn close(&mut self) -> Result<()> {
         // Claude emits its result before flushing the transcript. EOF lets an idle
         // process persist the last turn before shutdown or a configuration change.
@@ -621,47 +662,48 @@ impl Session {
         Ok(None)
     }
 
-    async fn start(&mut self, prompt: String) -> Result<Value> {
+    async fn start(&mut self, prompt: String, effort: Option<&str>) -> Result<Value> {
         self.quota_limited = false;
-        self.control(Action::Start(prompt)).await
+        if self.turn.is_some() {
+            return Err(client("A turn is already active"));
+        }
+        let meter = self
+            .rpc
+            .kind
+            .adapter()
+            .meter
+            .map(|_| crate::agents::output_rate::Meter::start(self.output_watermark));
+        let params = json!({
+            "threadId":self.thread,
+            "input":crate::attachments::input(&self.app.data,&prompt),
+            "effort":effort.or_else(||self.thread_config["reasoning_effort"].as_str())
+        });
+        let result = self.rpc.request("turn/start", params).await?;
+        if let Some(effort) = effort {
+            self.thread_config["reasoning_effort"] = json!(effort);
+        } else if self.rpc.kind.reports_turn_reroutes() {
+            // A model/rerouted report describes only the preceding turn.
+            self.persist_report(&self.thread_config)?;
+        }
+        let turn = self.app.db.tasks().start_turn(
+            &self.task,
+            &self.thread,
+            &result["turn"],
+            &self.thread_config,
+        )?;
+        self.rate_meter = meter;
+        self.prediction = None;
+        self.turn = Some(turn);
+        self.summary.clear();
+        self.started = Some(Instant::now());
+        Ok(result)
     }
     async fn control(&mut self, action: Action) -> Result<Value> {
         match action {
-            Action::Switch(_) | Action::Predict(_) => unreachable!("Handled by runtime supervisor"),
-            Action::Start(prompt) => {
-                if self.turn.is_some() {
-                    return Err(client("A turn is already active"));
-                }
-                let meter = self
-                    .rpc
-                    .kind
-                    .adapter()
-                    .meter
-                    .map(|_| crate::agents::output_rate::Meter::start(self.output_watermark));
-                let result = self
-                    .rpc
-                    .request(
-                        "turn/start",
-                        json!({"threadId":self.thread,"input":crate::attachments::input(&self.app.data,&prompt),"effort":self.thread_config["reasoning_effort"]}),
-                    )
-                    .await?;
-                if self.rpc.kind.reports_turn_reroutes() {
-                    // A model/rerouted report describes only the preceding turn.
-                    self.persist_report(&self.thread_config)?;
-                }
-                let turn = self.app.db.tasks().start_turn(
-                    &self.task,
-                    &self.thread,
-                    &result["turn"],
-                    &self.thread_config,
-                )?;
-                self.rate_meter = meter;
-                self.prediction = None;
-                self.turn = Some(turn);
-                self.summary.clear();
-                self.started = Some(Instant::now());
-                Ok(result)
+            Action::Switch(_) | Action::ContextUsage | Action::Predict(_) => {
+                unreachable!("Handled by runtime supervisor")
             }
+            Action::Start(prompt) => self.start(prompt, None).await,
             Action::Compact(id) => {
                 self.prediction = None;
                 let timeout = Duration::from_secs(self.app.timeout);

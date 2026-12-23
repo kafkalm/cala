@@ -178,6 +178,20 @@ with tempfile.TemporaryDirectory(prefix='cala-test-') as tmp:
         request(path+'/reply',{'prompt':'normal turn'})
         restored=wait(second['id'])['session']['effective_config']
         assert restored['model']=='fixture-worker' and restored['reasoning_effort']=='xhigh'
+        # A live Codex accepts per-turn effort, including a return to the model default.
+        config=path+'/session/config'
+        original=request(config)['selected']
+        pid=native_events(second['id'],'fixture/runtime')[0]['pid']
+        for effort in ('medium','high','high',None):
+            request(config,dict(original,reasoning_effort=effort),method='PUT')
+            request(path+'/reply',{'prompt':'fixture-effort'})
+            actual=wait(second['id'])['session']['effective_config']
+            assert actual==dict(restored,reasoning_effort=effort or 'xhigh'),actual
+            assert native_events(second['id'],'fixture/effort')[-1]==dict(pid=pid,effort=effort or 'xhigh')
+        changes=[e['payload'] for e in request('/v1/events?task_id='+second['id'])['events']
+                 if e['kind']=='session.ready' and 'previous_configuration' in e['payload']]
+        assert [(c['previous_configuration']['reasoning_effort'],c['configuration']['reasoning_effort'])
+                for c in changes]==[('xhigh','medium'),('medium','high'),('high','xhigh')],changes
         selected=dict(agent='claude',model='fixture-claude',provider_id='native-claude',permission_mode='ask_for_approval')
         old=request(path)['session']
         effective=request(path+'/session/config',selected,method='PUT')['effective']

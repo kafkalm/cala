@@ -248,3 +248,18 @@
 .ios-app .entry-sheet .entry-search,.ios-app .entry-directory [role=tab] {min-height:44px;font-size:16px}
 .ios-app .entry-directory button[aria-current] {min-height:54px}
 .ios-app .entry-sheet button:active,.ios-app .race-navigation button:active,.ios-app .comparison-entry button:not(.settings-primary):active {opacity:.58}
+
+.ios-app .context-window.usage-sheet {
+  width:min(100%,520px);max-height:90dvh;display:flex;flex-direction:column;pointer-events:auto;
+  background:var(--card);color:var(--text-main);border:none;border-radius:26px 26px 0 0;
+  padding:0 18px calc(14px + env(safe-area-inset-bottom));font-size:14px;outline:none
+}
+.ios-app .context-window .usage-grabber {margin-bottom:16px}
+.ios-app .context-window-heading h2 {font-size:19px}
+.ios-app .context-window-track {flex:none}
+.ios-app .context-parts {overflow:auto;overscroll-behavior:contain}
+.ios-app .context-window-footer {flex-direction:column;gap:8px}
+.ios-app .context-window-footer button {width:100%;justify-content:center;background:var(--ios-fill);border-radius:12px}
+.ios-app .context-window-notice {text-align:center}
+.ios-app .context-row {min-height:36px}
+.ios-app .context-parts summary,.ios-app .context-window-footer button {min-height:44px}

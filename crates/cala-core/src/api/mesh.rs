@@ -403,7 +403,7 @@ fn allowed(method: &Method, path: &str, bot: bool) -> bool {
                     "tasks",
                     _,
                     "session",
-                    "history" | "compact" | "config" | "processes"
+                    "context" | "history" | "compact" | "config" | "processes"
                 ]
                 | ["topics", _, "sources"]
                 | ["projects", _, "files" | "skills" | "orchestrator"]

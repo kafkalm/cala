@@ -129,9 +129,9 @@
 .markdown-image {display:block;max-width:100%;cursor:zoom-in}.markdown-image img {border-radius:8px}
 .chat-message .markdown-image img {display:block;max-height:440px}
 .session-change {font-size:var(--type-control);color:var(--text-secondary);text-align:center;overflow-wrap:anywhere}
+.session-change > * {display:inline-block;max-width:100%;text-wrap:balance}
 .activity-group {margin:0;min-width:0;font-size:var(--type-body)}
 .activity-group>summary>small {white-space:nowrap;color:var(--text-secondary);font-size:var(--type-meta)}
-.activity-group[data-failed]>summary>svg:first-child {color:var(--status-amber)}
 .activity-group>summary>svg {flex:none}
 .activity-group>summary:hover {color:var(--text-main)}
 .activity-group>summary:has(.status-spin) {color:var(--text-main)}
@@ -331,19 +331,37 @@
 
 .session-compose-actions button.session-context-meter {height:32px;padding:4px;border-radius:7px;transition:background .16s}
 button.session-context-meter:hover,button.session-context-meter[data-popup-open] {background:var(--compose-input)}
-.context-window {width:min(300px,calc(100vw - 24px));padding:14px;border:1px solid var(--edge);border-radius:14px;background:linear-gradient(130deg in oklab,var(--glass-panel),color-mix(in oklab,var(--pane) 78%,var(--frame-lilac)));backdrop-filter:blur(28px) saturate(115%);box-shadow:0 0 0 1px var(--seam),0 8px 28px rgb(39 44 70 / 12%);font-size:12px;transform-origin:var(--transform-origin);transition:opacity .14s,transform .14s}
-.context-window[data-starting-style],.context-window[data-ending-style] {opacity:0;transform:translateY(4px) scale(.98)}
+.context-window {width:min(350px,calc(100vw - 24px));max-height:var(--available-height);overflow:auto;overscroll-behavior:contain;padding:16px;font-variant-numeric:tabular-nums;border:1px solid var(--edge);border-radius:14px;background:linear-gradient(130deg in oklab,var(--glass-panel),color-mix(in oklab,var(--pane) 78%,var(--frame-lilac)));backdrop-filter:blur(28px) saturate(115%);box-shadow:0 0 0 1px var(--seam),0 8px 28px rgb(39 44 70 / 12%);font-size:12px;transform-origin:var(--transform-origin);transition:opacity .14s,transform .14s}
+.context-window.base-popup[data-starting-style],.context-window.base-popup[data-ending-style] {opacity:0;transform:translateY(4px) scale(.98)}
+.context-window.base-popup {display:flex;flex-direction:column}
+.context-window.base-popup .context-window-track {flex:none}
+.context-window.base-popup .context-parts {overflow:auto;overscroll-behavior:contain}
 .context-window-heading,.context-window-footer {display:flex;align-items:center;justify-content:space-between;gap:12px}
-.context-window-heading h2 {font-size:12px;font-weight:600;margin:0}
-.context-window-heading>span {color:var(--text-secondary);font-size:11px;white-space:nowrap}
-.context-window-track {height:5px;overflow:hidden;border-radius:3px;background:var(--selected);margin:12px 0}
-.context-window-track>span {display:block;height:100%;border-radius:inherit;background:var(--status-green);transition:width .2s}
-.context-window-footer {font-variant-numeric:tabular-nums;font-size:11px}
-.context-window-footer small {font-size:inherit;color:var(--text-secondary)}
-.context-window-footer button {display:flex;align-items:center;gap:5px;padding:5px 6px;border-radius:6px;color:var(--text-secondary);font-size:11px}
-.context-window-footer button:hover:not(:disabled) {background:var(--selected)}
+.context-window-heading h2 {font-size:16px;font-weight:600;margin:0}
+.context-window-heading>span {white-space:nowrap}
+.context-total {display:flex;align-items:center;gap:6px;margin-top:4px;color:var(--text-secondary)}
+.context-total small {font-size:inherit}
+.context-window-track {height:9px;overflow:hidden;border-radius:5px;background:var(--selected);margin:10px 0 14px}
+.context-window-track>span {display:flex;height:100%;transition:width .2s}
+.context-row {display:grid;align-items:center;grid-template-columns:minmax(0,1fr) 62px 19% 15px;gap:4px;min-height:31px;text-align:right}
+.context-row>span:first-child {display:flex;align-items:center;gap:9px;text-align:left;overflow-wrap:anywhere}
+.context-row i {width:9px;height:9px;border-radius:50%;flex:none}
+.context-columns {font-size:11px;color:var(--text-secondary)}
+.context-parts {border-block:1px solid var(--seam);margin-bottom:10px}
+.context-parts>*+* {border-top:1px solid var(--seam)}
+.context-parts summary {cursor:pointer;list-style:none}
+.context-parts summary::-webkit-details-marker {display:none}
+.context-parts summary svg {color:var(--text-secondary);justify-self:end}
+.context-parts details[open] svg {transform:rotate(90deg)}
+.context-details {border-radius:6px;color:var(--text-secondary);padding:4px 0}
+.context-details .context-row {min-height:25px}
+.context-details .context-row>span:first-child {padding-left:24px}
+.context-window.base-popup .context-window-footer {flex-direction:row-reverse}
+.context-window-footer button {display:flex;align-items:center;flex:none;gap:5px;padding:6px 8px;border-radius:7px;background:var(--selected)}
+.context-window-footer button:hover:not(:disabled) {background:var(--edge)}
 .context-window-footer button:disabled {opacity:.55;cursor:default}
-.context-window-notice {margin:8px 0 0;font-size:11px;color:var(--text-secondary)}
+.context-window-footer span>button:disabled {pointer-events:none}
+.context-window-notice {margin:0;font-size:11px;color:var(--text-secondary);overflow-wrap:anywhere}
 .context-window button:focus-visible {outline:2px solid #9381c9;outline-offset:2px}
 @media(prefers-reduced-motion:reduce){.context-window,.context-window-track>span{transition:none}}
 @media(prefers-reduced-transparency:reduce){.context-window{background:var(--card);backdrop-filter:none}}
@@ -356,7 +374,7 @@ button.session-context-meter:hover,button.session-context-meter[data-popup-open]
 .session-compose-actions .session-context-meter[data-context-level] {color:var(--context-color)}
 .session-context-meter[data-context-level] svg {color:var(--context-color)}
 .context-window[data-context-level] .context-window-heading>span {color:var(--context-color)}
-.context-window[data-context-level] .context-window-track>span {background:var(--context-color)}
+.context-window-track>span:empty {background:var(--context-color);border-radius:inherit}
 
 /* Dynamic work tabs stay mounted while hidden; only closing a tab releases it. */
 .tool-tabs-root {display:flex;flex-direction:column;min-height:0;flex:1;min-width:0}

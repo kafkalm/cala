@@ -31,6 +31,18 @@ impl Agent {
         })).await
     }
 
+    pub(crate) async fn claude_context_usage(
+        &mut self,
+    ) -> Result<tokio::sync::oneshot::Receiver<Value>> {
+        anyhow::ensure!(
+            self.kind.protocol() == Protocol::Claude,
+            "Not a Claude session"
+        );
+        self.rpc
+            .begin("get_context_usage", json!({"detail":"summary"}))
+            .await
+    }
+
     pub(crate) fn thread_id(&self) -> &str {
         &self.thread
     }
@@ -40,6 +52,34 @@ impl Agent {
             && p["event"]["subtype"] == "compact_boundary"
             && p["event"]["parent_tool_use_id"].is_null()
             && p["event"]["agent_id"].is_null()
+    }
+
+    pub(crate) async fn codex_effort(
+        &mut self,
+        model: Option<&str>,
+        requested: Option<String>,
+    ) -> Result<Option<String>> {
+        if requested.is_some() {
+            return Ok(requested);
+        }
+        // Codex keeps the previous effort on a null turn override.
+        let mut cursor = None::<String>;
+        loop {
+            let catalog = self.request("model/list", json!({"cursor":cursor})).await?;
+            if let Some(selected) = catalog["data"].as_array().and_then(|models| {
+                models
+                    .iter()
+                    .find(|m| model.map_or(m["isDefault"] == true, |id| m["model"] == id))
+            }) {
+                return Ok(selected["defaultReasoningEffort"]
+                    .as_str()
+                    .map(str::to_owned));
+            }
+            let Some(next) = catalog["nextCursor"].as_str() else {
+                return Ok(None);
+            };
+            cursor = Some(next.to_owned());
+        }
     }
 
     pub(crate) async fn open_thread(
@@ -69,27 +109,15 @@ impl Agent {
             params["model"] = json!(model);
         }
         if self.kind.protocol() == Protocol::Codex {
-            let mut cursor = None::<String>;
-            let mut effort = self.reasoning_effort.clone();
-            while effort.is_none() {
-                let catalog = self.request("model/list", json!({"cursor":cursor})).await?;
-                if let Some(selected) = catalog["data"].as_array().and_then(|models| {
-                    models
-                        .iter()
-                        .find(|m| model.map_or(m["isDefault"] == true, |id| m["model"] == id))
-                }) {
-                    effort = selected["defaultReasoningEffort"]
-                        .as_str()
-                        .map(str::to_owned);
-                    break;
-                }
-                let Some(next) = catalog["nextCursor"].as_str() else {
-                    break;
-                };
-                cursor = Some(next.to_owned());
+            if let Some(effort) = self
+                .codex_effort(model, self.reasoning_effort.clone())
+                .await?
+            {
+                params["config"]["model_reasoning_effort"] = json!(effort);
             }
-            if let Some(effort) = effort {
-                params["config"] = json!({"model_reasoning_effort":effort});
+            if self.project.is_some() {
+                // Remote plugins can finish loading after the first skill listing.
+                params["config"]["features.skill_catalog_deltas"] = json!(true);
             }
         }
         let project = self

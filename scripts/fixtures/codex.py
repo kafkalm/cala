@@ -97,7 +97,10 @@ for line in sys.stdin:
             if os.environ.get('CALA_TEST_CATALOG_LOG'):
                 with open(os.environ['CALA_TEST_CATALOG_LOG'], 'a') as log:
                     print('model/list', file=log)
+        if more or os.getenv('CALA_TEST_CODEX_ROOT'):
             item['supportedReasoningEfforts'] = [{'reasoningEffort':level} for level in ('low','medium','high','xhigh')]
+        if not more and os.getenv('CALA_TEST_CODEX_ROOT'):
+            item['defaultReasoningEffort']='xhigh'
         if (Path(os.environ.get('CODEX_HOME','/nonexistent'))/'fixture-basic').exists():
             if more: item['supportedReasoningEfforts']=[{'reasoningEffort':'low'}]
             else: item={'model':'basic-only','displayName':'Basic only'}
@@ -157,6 +160,8 @@ for line in sys.stdin:
         check_skill(guide)
         server=servers.get('cala')
         standalone = not server and params.get('ephemeral') and params['sandbox']=='read-only'
+        if server and os.getenv('CALA_TEST_CODEX_ROOT'):
+            assert params['config']['features.skill_catalog_deltas'] is True
         if server and method == 'thread/start' and os.getenv('CALA_TEST_CODEX_ROOT'):
             assert params['projectId']=='original' and not params.get('ephemeral')
         else:
@@ -209,6 +214,10 @@ for line in sys.stdin:
         turn = f'turn-{turn_counter}'
         respond(req, {'turn': {'id':turn, 'status':'inProgress', 'items':[]}})
         event('turn/started', {'threadId':thread, 'turn':{'id':turn,'status':'inProgress','items':[]}})
+        if prompt == 'fixture-effort':
+            event('fixture/effort', {'pid':os.getpid(), 'effort':params.get('effort')})
+            complete(turn)
+            continue
         if guide.startswith('Classify a finished Cala task turn'):
             assert standalone and not servers and not os.getenv('CALA_ROLE')
             dialog = json.loads(prompt)

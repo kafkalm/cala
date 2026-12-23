@@ -14,7 +14,7 @@ pub fn permits(method: &Method, path: &str, own: &str, commander: bool) -> bool 
             | ["agents", _, "models"]
             | ["tasks" | "orchestrations" | "races", _]
             | ["tasks", _, "requests" | "changes" | "files" | "result"]
-            | ["tasks", _, "session", "history" | "compact" | "config"]
+            | ["tasks", _, "session", "context" | "history" | "compact" | "config"]
             | ["bot", "jobs", _, "wait"]
             | ["connection-catalog"]
             | ["connectors", "installations"],

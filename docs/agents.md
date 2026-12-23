@@ -120,6 +120,8 @@ when using voice input.
 
 ## Native Session context
 
+For Codex Tasks, Cala requests `features.skill_catalog_deltas` on thread start and resume. Supporting Codex versions can append newly discovered plugin skills without repeating the existing list. The setting is scoped to the thread.
+
 `GET /v1/tasks/{id}` and `cala task get ID` expose the last observed context of the bound native Session at `session.context_usage`. A sample has the form `{"used_tokens":32000,"limit_tokens":200000,"remaining_percent":89}` (Codex). Before the first report, or after a reported model change or compaction, the object stays null until another measurement arrives. The limit can be null independently. A reported zero is valid. Reopening Core replays persisted frames for that Task. Child sessions and pending Agent selections do not contribute.
 
 | Agent | Used tokens | Limit |

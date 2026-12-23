@@ -133,7 +133,7 @@ function ChatPage({ navigation, tabs, swipe, ...props }: Props & {
       tools={session.tools(session.hideTools)}
     >
       {session.messages(running)}
-      {session.compose({ rows: 1, tabHint: '↹', emptyMeter: Gauge })}
+      {session.compose({ rows: 1, tabHint: '↹', emptyMeter: Gauge, contextSheet: true })}
     </SessionFrame>
   );
 }

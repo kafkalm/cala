@@ -256,19 +256,16 @@ function AttachmentImage({path,name,loadFile,open}:Pick<ContentProps,'loadFile'|
 }
 function ConfigurationChange({change}:{change:NonNullable<ChatEntry['change']>}){
   const {from,to}=change;
-  const agent=from.agent!==to.agent;
-  const model=agent||from.model!==to.model;
-  const effort=from.reasoning_effort!==to.reasoning_effort;
   const permission=from.permission_mode!==to.permission_mode;
   const label=(value:typeof from)=>[
-    (agent||model&&!value.model)&&(agentNames[value.agent]||value.agent),
-    model&&value.model!=='default'&&value.model,
-    effort&&(value.reasoning_effort?effortLabel(value.reasoning_effort):uiText('automaticEffort')),
-    permission&&value.permission_mode&&permissionLabel(value.permission_mode),
+    agentNames[value.agent]||value.agent,
+    value.model&&value.model!=='default'?value.model:uiText('defaultModel'),
+    value.reasoning_effort?effortLabel(value.reasoning_effort):uiText('automaticEffort'),
+    permission&&(value.permission_mode?permissionLabel(value.permission_mode):uiText('default')),
   ].filter(Boolean).join(' · ');
   const before=label(from),after=label(to);
-  if(!before||!after||before===after)return null;
-  return <div className="session-change"><bdi>{before}</bdi> → <bdi>{after}</bdi></div>;
+  if(before===after)return null;
+  return <div className="session-change"><bdi>{before}</bdi> <span>→ <bdi>{after}</bdi></span></div>;
 }
 
 function activityLabel(entry:ChatEntry){
@@ -306,12 +303,10 @@ function WorkingTime({since,clock=false}:{since:number;clock?:boolean}){
 function ActivityGroup({entries,working}:{entries:ChatEntry[];working:boolean}){
   const active=working&&entries.findLast(e=>e.status==='running');
   const since=working?entries.at(-1)?.workingSince:undefined;
-  const failed=entries.some(e=>['failed','interrupted'].includes(e.status||''));
   const latest=active||entries.at(-1)!;
-  const Status=active?LoaderCircle:failed?X:Check;
-  return <details className="chat-activity activity-group" data-failed={failed||undefined}>
+  return <details className="chat-activity activity-group">
     <summary aria-label={uiText('sessionActivity')+' · '+activityLabel(latest)}>
-      {latest.status!=='interrupted'&&<Status size={14} className={active?'status-spin':undefined}/>}
+      {active&&<LoaderCircle size={14} className="status-spin"/>}
       <span>{active||entries.length===1?activityLabel(latest):uiText('sessionActivity')}</span>
       {latest.interruptedMs!==undefined&&<small>{latest.interruptedMs<1000?'<'+duration(1000):duration(latest.interruptedMs)}</small>}
       {entries.length>1&&<small>×{entries.length}</small>}

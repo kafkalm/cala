@@ -238,7 +238,7 @@ pub(super) fn supported(method: &Method, path: &str) -> bool {
                     "tasks",
                     _,
                     "session",
-                    "history" | "config" | "compact" | "processes"
+                    "context" | "history" | "config" | "compact" | "processes"
                 ]
                 | ["radar", "scanners"]
                 | ["projects", _, "radar"]

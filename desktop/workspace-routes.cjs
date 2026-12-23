@@ -154,6 +154,7 @@ const operations={
     saveSubscriptionPolicy:({source='chatgpt',auto_switch,api_fallbacks})=>['/v1/subscriptions/'+segment(source)+'/policy','PUT',{auto_switch,api_fallbacks}],
     agents:()=>['/v1/agents'],
     models:({agent,provider_id})=>['/v1/agents/'+segment(agent)+'/models'+(provider_id?'?provider_id='+segment(provider_id):'')],
+    contextBreakdown:({id})=>['/v1/tasks/'+segment(id)+'/session/context'],
     compactStatus:({id})=>['/v1/tasks/'+segment(id)+'/session/compact'],
     compactSession:({id})=>['/v1/tasks/'+segment(id)+'/session/compact','POST'],
     sessionProcesses:({id})=>['/v1/tasks/'+segment(id)+'/session/processes'],

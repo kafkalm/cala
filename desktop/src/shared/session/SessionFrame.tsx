@@ -1198,9 +1198,11 @@ export function useSession(
     rows,
     tabHint,
     emptyMeter,
+    contextSheet,
   }: {
     rows?: number;
     tabHint?: string;
+    contextSheet?: boolean;
     emptyMeter?: React.ComponentProps<typeof ContextWindow>['emptyMeter'];
   } = {}) {
     return (
@@ -1352,6 +1354,7 @@ export function useSession(
                 />
                 <ContextWindow
                   emptyMeter={emptyMeter}
+                  sheet={contextSheet}
                   key={task.id}
                   usage={contextUsage}
                   id={task.id}
