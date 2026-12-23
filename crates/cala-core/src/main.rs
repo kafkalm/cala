@@ -74,7 +74,8 @@ pub struct App {
     bot_streams: api::bot::Streams,
     bot_revision: watch::Sender<u64>,
     worktrees: worktree::Worktrees,
-    worktree_retention_days: std::num::NonZeroU32,
+    default_cleanup_minutes: i64,
+    disk_scan: api::DiskScan,
 }
 fn main() -> Result<ExitCode> {
     // Core-only SSH installations expose the same CLI via a session-local link.

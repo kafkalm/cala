@@ -171,12 +171,84 @@ async fn run() -> Result<()> {
 pub(super) struct WorktreeChanges {
     root: Option<String>,
     fetch_before_create: Option<bool>,
+    cleanup_minutes: Option<i64>,
+}
+
+#[derive(Default, Deserialize)]
+pub(super) struct UsageQuery {
+    #[serde(default)]
+    poll: bool,
+}
+
+type ScanProgress = tokio::sync::watch::Receiver<(usize, Option<ApiResult>)>;
+
+#[derive(Default)]
+pub(crate) struct DiskScan(std::sync::Mutex<Option<ScanProgress>>);
+
+impl App {
+    pub(super) fn request_worktree_cleanup(&self) {
+        let mut scan = self.disk_scan.0.lock().unwrap();
+        self.worktrees.request_cleanup();
+        *scan = None;
+    }
+}
+
+pub(super) async fn usage(
+    State(app): State<Arc<App>>,
+    Query(query): Query<UsageQuery>,
+) -> ApiResult {
+    // Large dependency trees can exceed both browser and peer timeouts.
+    // All open settings panels on this host share the same walk.
+    let mut reader = {
+        let mut scan = app.disk_scan.0.lock().unwrap();
+        if let Some(reader) = scan
+            .as_ref()
+            .filter(|r| query.poll || r.has_changed().is_ok())
+        {
+            reader.clone()
+        } else {
+            let (writer, reader) = tokio::sync::watch::channel((0, None));
+            *scan = Some(reader.clone());
+            let host = app.clone();
+            tokio::spawn(async move {
+                // An archive is acknowledged before Git finishes. Never
+                // subtract estimated bytes or rescan after every rapid click.
+                host.worktrees.wait_for_cleanup().await;
+                if writer.is_closed() {
+                    return;
+                }
+                let root = host.data.join("worktrees");
+                let result = report(host, {
+                    let writer = writer.clone();
+                    move |db| {
+                        crate::worktree::usage(db, &root, |n| {
+                            writer.send_replace((n, None));
+                        })
+                    }
+                })
+                .await
+                .map(|usage| Json(json!(usage)))
+                .map_err(ApiError::from);
+                writer.send_replace((0, Some(result)));
+            });
+            reader
+        }
+    };
+    let wait = reader.wait_for(|(_, result)| result.is_some());
+    if let Ok(Err(_)) = tokio::time::timeout(Duration::from_secs(1), wait).await {
+        return Err(ApiError(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "Worktree scan stopped".into(),
+        ));
+    }
+    let (count, result) = reader.borrow().clone();
+    result.unwrap_or_else(|| Ok(Json(json!({"scanning":true, "count":count}))))
 }
 
 pub(super) async fn settings(State(app): State<Arc<App>>) -> ApiResult {
     let conn = app.db.0.lock().unwrap();
-    Ok(Json(conn.query_row("SELECT root,fetch_before_create FROM worktree_settings", [], |row| {
-        Ok(json!({"root":row.get::<_,Option<String>>(0)?, "default_root":app.data.join("worktrees"), "fetch_before_create":row.get::<_,bool>(1)?}))
+    Ok(Json(conn.query_row("SELECT root,fetch_before_create,coalesce(cleanup_minutes,?) FROM worktree_settings", [app.default_cleanup_minutes], |row| {
+        Ok(json!({"root":row.get::<_,Option<String>>(0)?, "default_root":app.data.join("worktrees"), "fetch_before_create":row.get::<_,bool>(1)?, "cleanup_minutes":row.get::<_,i64>(2)?}))
     }).map_err(anyhow::Error::from)?))
 }
 
@@ -184,6 +256,14 @@ pub(super) async fn save_settings(
     State(app): State<Arc<App>>,
     Json(body): Json<WorktreeChanges>,
 ) -> ApiResult {
+    if let Some(minutes) = body.cleanup_minutes {
+        if !matches!(minutes, 0 | 30 | 120 | 1440 | 10080) {
+            return Err(ApiError(
+                StatusCode::BAD_REQUEST,
+                "Unsupported worktree cleanup interval".into(),
+            ));
+        }
+    }
     let root = body.root.as_deref().map(str::trim);
     if let Some(dir) = root.filter(|s| !s.is_empty()) {
         if !std::path::Path::new(dir).is_absolute() {
@@ -196,6 +276,9 @@ pub(super) async fn save_settings(
             .await
             .map_err(|err| ApiError(StatusCode::BAD_REQUEST, format!("{dir}: {err}")))?;
     }
-    app.db.0.lock().unwrap().execute("UPDATE worktree_settings SET root=CASE WHEN ?1 IS NULL THEN root ELSE NULLIF(?1,'') END, fetch_before_create=coalesce(?2,fetch_before_create)",rusqlite::params![root,body.fetch_before_create]).map_err(anyhow::Error::from)?;
+    app.db.0.lock().unwrap().execute("UPDATE worktree_settings SET root=CASE WHEN ?1 IS NULL THEN root ELSE NULLIF(?1,'') END, fetch_before_create=coalesce(?2,fetch_before_create), cleanup_minutes=coalesce(?3,cleanup_minutes)",rusqlite::params![root,body.fetch_before_create,body.cleanup_minutes]).map_err(anyhow::Error::from)?;
+    if body.cleanup_minutes.is_some() {
+        app.request_worktree_cleanup();
+    }
     settings(State(app)).await
 }

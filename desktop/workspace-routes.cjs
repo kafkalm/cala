@@ -44,6 +44,7 @@ const operations={
     pairCode:body=>['/v1/peers/code','POST',body],
     pairingInvite:()=>['/v1/pairing/invites','POST',{}],
     worktreeSettings:()=>['/v1/git/worktrees'],
+    worktreeUsage:({poll}={})=>['/v1/git/worktrees/usage'+(poll?'?poll=true':'')],
     saveWorktreeSettings:body=>['/v1/git/worktrees','PATCH',body],
     gitStatus:()=>['/v1/git'],
     gitVersions:()=>['/v1/git/versions'],

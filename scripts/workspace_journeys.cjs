@@ -237,6 +237,24 @@ async function settingsJourney(p,mobile,project,api,electron,dir){
  await fetchToggle.and(p.locator('[aria-checked="'+!beforeFetch+'"]:focus')).waitFor();
  await fetchToggle.press('Space');
  await fetchToggle.and(p.locator('[aria-checked="'+beforeFetch+'"]:focus')).waitFor();
+ const cleanup=worktrees.locator('.worktree-cleanup');
+ await cleanup.getByText(labels.cleanupSnapshot,{exact:true}).waitFor();
+ const policy=await api('/v1/git/worktrees');
+ const picker=cleanup.locator('.agent-picker-trigger');
+ const originalPolicy=await picker.innerText();
+ await picker.click();
+ await p.getByRole('menuitemradio',{name:labels.cleanupArchiveOnly}).click();
+ await worktrees.locator('.worktree-cleanup[aria-busy=false]').waitFor();
+ assert.equal((await api('/v1/git/worktrees')).cleanup_minutes,0);
+ await picker.click();
+ await p.getByRole('menuitemradio',{name:originalPolicy,exact:true}).click();
+ await worktrees.locator('.worktree-cleanup[aria-busy=false]').waitFor();
+ assert.equal((await api('/v1/git/worktrees')).cleanup_minutes,policy.cleanup_minutes);
+ const summary=worktrees.locator('.worktree-summary');
+ await summary.press('Enter');
+ await worktrees.locator('.worktree-chart,.worktree-empty').first().waitFor();
+ await summary.press('Enter');
+ await worktrees.locator('.worktree-summary[aria-expanded=false]').waitFor();
  const sameHost='Checklist dual grant';
  for(let i=0;i<2;i++){
    const invite=await api('/v1/pairing/invites',{local_url:'http://127.0.0.1:43921'});

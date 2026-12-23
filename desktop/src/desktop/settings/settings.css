@@ -11,6 +11,54 @@
 .worktree-settings input:focus{text-overflow:clip;outline:0;border-color:var(--action-focus);box-shadow:0 0 0 3px var(--qt-accent-soft)}
 .worktree-settings input[aria-invalid=true]{border-color:var(--status-amber);box-shadow:0 0 0 3px color-mix(in oklab,var(--status-amber) 13%,transparent)}
 .worktree-settings label.settings-row{cursor:pointer}
+.worktree-settings .settings-list{container-type:inline-size}
+.worktree-cleanup .settings-identity small{line-height:1.4}
+.worktree-cleanup .choice-picker{min-width:132px;max-width:55%}
+.worktree-cleanup .agent-picker-trigger{height:36px;gap:14px;font-size:var(--type-body);padding:0 10px}
+.worktree-usage,.worktree-chart-heading,.worktree-chart li,.worktree-empty{border-top:1px solid var(--seam)}
+.worktree-usage .settings-row{gap:6px;padding-block:0}
+.worktree-summary,.worktree-refresh,.worktree-chart-heading,.worktree-chart-heading label{display:flex;align-items:center}
+.worktree-summary{flex:1;align-self:stretch;gap:8px;min-width:0;text-align:start}
+.worktree-summary span{color:var(--text-secondary);margin-inline-start:auto;font-size:var(--type-control)}
+.worktree-summary strong{margin-inline-start:6px;font-weight:550}
+.worktree-summary svg,.worktree-refresh{color:var(--text-secondary)}
+.worktree-summary[aria-expanded=false] svg{transform:rotate(-90deg)}
+.worktree-refresh{justify-content:center;width:32px;height:32px;margin-inline-end:-7px;border-radius:7px}
+.worktree-refresh:hover{background:var(--selected);color:var(--text-main)}
+.worktree-refresh[aria-busy=true]{cursor:progress}
+.worktree-summary:hover svg{color:var(--text-main)}
+.worktree-summary:focus-visible,.worktree-refresh:focus-visible,.worktree-chart button:focus-visible{
+  outline:2px solid var(--action-focus);outline-offset:-2px;border-radius:8px
+}
+.worktree-summary,.worktree-chart{font-variant-numeric:tabular-nums}
+.worktree-detail{overflow:hidden}
+.worktree-chart-heading{justify-content:space-between;gap:12px;padding:12px 4px;font-weight:550;font-size:var(--type-body)}
+.worktree-chart-heading label{border-radius:8px;border:1px solid var(--seam);height:34px;gap:8px;padding-inline:10px;color:var(--text-secondary);width:min(49%,270px)}
+.worktree-chart-heading label:focus-within{border-color:var(--action-focus);box-shadow:0 0 0 3px var(--qt-accent-soft)}
+.worktree-chart-heading input[type=search]{background:transparent;border:0;outline:0;box-shadow:none;padding:0;color:var(--text-main);font-size:var(--type-body);font-weight:400}
+.worktree-chart-heading label svg{flex:none}
+.worktree-chart{margin:0 0 10px;padding:0;max-height:310px;overflow:auto;overscroll-behavior:contain;scrollbar-width:thin;display:grid;grid-template-columns:minmax(0,1fr) minmax(60px,1.35fr) 75px minmax(88px,max-content);column-gap:18px;border-bottom:1px solid var(--seam)}
+.worktree-chart:empty{display:none}
+.worktree-chart li{display:grid;grid-column:1/-1;grid-template-columns:subgrid;align-items:center;min-height:62px;row-gap:4px;padding:8px 4px;font-size:var(--type-body)}
+.worktree-name{display:grid;min-width:0;gap:3px}
+.worktree-name>*{overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+.worktree-name small,.worktree-state,.worktree-empty{color:var(--text-secondary);font-size:var(--type-control)}
+.worktree-bar{background:var(--qt-accent-soft);height:8px;border-radius:8px}
+.worktree-bar i{display:block;height:100%;border-radius:inherit;background:var(--qt-accent)}
+.worktree-bytes,.worktree-state,.worktree-chart button{justify-self:end;white-space:nowrap}
+.worktree-chart button{font-size:var(--type-control);min-height:30px;gap:6px;padding:4px 14px;border-radius:7px}
+.worktree-chart .settings-link{padding-inline:0;color:var(--text-secondary)}
+.worktree-chart .settings-error{margin:0;grid-column:1/-1;overflow-wrap:anywhere}
+.worktree-empty{text-align:center;padding:22px 0}
+@container(max-width:560px){
+  .worktree-chart{column-gap:10px;grid-template-columns:minmax(0,1.7fr) minmax(42px,1fr) 66px minmax(82px,max-content)}
+}
+@media(prefers-reduced-motion:no-preference){
+  .worktree-detail{height:var(--collapsible-panel-height);transition:height .18s var(--qt-ease)}
+  .worktree-detail[data-starting-style],.worktree-detail[data-ending-style]{height:0}
+  .worktree-summary svg{transition:transform .16s}
+  .worktree-bar i{transition:width .18s var(--qt-ease)}
+}
 /* Reserve the visible area while subscription rows load below the Agent list. */
 .settings-content:has(#model-sources[data-subscriptions]) {container-type:size}
 #model-sources[data-subscriptions] {min-block-size:100cqh;scroll-margin-block-start:24px}

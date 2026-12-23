@@ -8,19 +8,33 @@ use tokio::sync::Mutex as AsyncMutex;
 
 mod cleanup;
 mod clone;
-pub(crate) use clone::clone_project;
 mod integration;
 pub(crate) mod names;
+mod snapshot;
+mod usage;
 pub use cleanup::run_cleanup;
+pub(crate) use clone::clone_project;
+pub(crate) use usage::usage;
 
 // Prepare, resident-session reuse and retirement all pass the same per-tree gate.
 #[derive(Default)]
 pub struct Worktrees {
     integration: integration::Cache,
+    cleanup_requested: tokio::sync::Notify,
+    pending_cleanup: tokio::sync::watch::Sender<usize>,
     gates: Mutex<HashMap<PathBuf, Weak<AsyncMutex<u64>>>>,
     terminals: Mutex<HashMap<PathBuf, Weak<()>>>,
 }
 impl Worktrees {
+    pub(crate) fn request_cleanup(&self) {
+        self.pending_cleanup.send_modify(|n| *n += 1);
+        self.cleanup_requested.notify_one();
+    }
+
+    pub(crate) async fn wait_for_cleanup(&self) {
+        let _ = self.pending_cleanup.subscribe().wait_for(|n| *n == 0).await;
+    }
+
     // Called under the checkout gate. A terminal must not block Agent turns or file reads.
     pub fn pin_terminal(&self, tree: &Path) -> Arc<()> {
         let mut pins = self.terminals.lock().unwrap();
@@ -181,7 +195,15 @@ pub async fn git_version() -> Result<Option<String>> {
 }
 
 async fn git(cwd: &Path, args: &[&str]) -> Result<String> {
-    let output = Command::new("git")
+    indexed_git(cwd, args, None).await
+}
+
+async fn indexed_git(cwd: &Path, args: &[&str], index: Option<&Path>) -> Result<String> {
+    let mut cmd = Command::new("git");
+    if let Some(path) = index {
+        cmd.env("GIT_INDEX_FILE", path);
+    }
+    let output = cmd
         .current_dir(cwd)
         .args(args)
         .env("GIT_TERMINAL_PROMPT", "0")
@@ -249,15 +271,28 @@ async fn prepare(project: &Path, tree: &Path, fetch: bool) -> Result<(String, Op
     if !tree.try_exists()? {
         let branch = branch(tree)?;
         let reference = format!("refs/heads/{branch}");
-        // for-each-ref succeeds with empty output when the branch does not exist.
+        let saved = snapshot::reference(&branch);
         let existing = git(
             project,
-            &["for-each-ref", "--format=%(refname)", &reference],
+            &[
+                "for-each-ref",
+                "--format=%(refname) %(objectname)",
+                &reference,
+                &saved,
+            ],
         )
         .await?;
+        let oid = |name: &str| {
+            existing.lines().find_map(|line| {
+                let (key, value) = line.split_once(' ')?;
+                (key == name).then_some(value)
+            })
+        };
         let path = tree.to_str().context("Invalid worktree path")?;
         tokio::fs::create_dir_all(tree.parent().context("Missing worktree directory")?).await?;
-        if existing.lines().any(|line| line == reference) {
+        if let Some(snapshot) = oid(&saved) {
+            snapshot::restore(project, tree, &branch, snapshot).await?;
+        } else if oid(&reference).is_some() {
             git(project, &["worktree", "add", "--", path, &branch]).await?;
         } else {
             let base = if fetch {

@@ -7,8 +7,9 @@ Host-only management routes return 403 for a valid paired device and 401 for mis
 | Method | Route | Body / response |
 | --- | --- | --- |
 | GET | `/health` | Host liveness |
-| GET | `/v1/git/worktrees` | Execution host settings `{root:string|null, default_root:string, fetch_before_create:boolean}`. |
-| PATCH | `/v1/git/worktrees` | Send `root` (absolute path or empty string to reset), `fetch_before_create` (boolean), or both. Returns the saved settings. |
+| GET | `/v1/git/worktrees` | Execution host settings `{root:string|null, default_root:string, fetch_before_create:boolean, cleanup_minutes:number}`. |
+| PATCH | `/v1/git/worktrees` | Send any subset of `root` (absolute path or empty string to reset), `fetch_before_create` (boolean), `cleanup_minutes` (30, 120, 1440, 10080 or 0 for archive only). Returns the saved settings. |
+| GET | `/v1/git/worktrees/usage` | On-demand `{count,bytes,topics:[{id,title,project,status,count,bytes}]}` for managed checkouts on the execution host. Topics are sorted by bytes descending and include previous roots and race checkouts. While scanning, returns `{scanning:true,count}` with completed checkouts. Continue with `?poll=true` until `bytes` is present. Unix counts allocated blocks once per hard-linked file. Does not follow symlinks or include the shared Git object database. |
 | GET | `/v1/git/versions` | Check the execution host’s Git package manager. Returns `supported`, current and optional target version, command and operation. |
 | POST | `/v1/git/update` | Update Git through its detected package manager, then recheck the version. The host tracks the job across page changes. |
 | GET | `/v1/git` | Live execution-host probe: `{installed:boolean, version:string|null, platform:string}`. Also available through `/v1/hosts/{id}/git`. |
@@ -94,7 +95,9 @@ Project 默认 Agent 为 `codex`。新 Topic 默认请求 Worktree，无需开�
 
 执行机缺少可用 Git 时，Project / Space / Inspiration 创建不受影响；尚未启动且没有现存 checkout 的 Task 直接在项目目录运行，并把 `task_execution.worktree` 持久化为 null。安装 Git 后，新任务自动初始化旧项目并使用 Worktree；原目录会话续聊、切换 Agent 或重启仍使用原目录，不迁移已有文件。已有 Worktree 会话缺少 Git 时提示安装，不自动切换目录。Git 检测不缓存；安装变更 PATH 后可能需要重启 Core。无 Git 时回收扫描跳过。
 
-执行机在 Core 启动时检查一次，以后每小时检查。Topic 为 `done` 或 `archived` 且连续 **7 天**没有工作活动时，回收干净的工作目录，保留本地分支 `cala/<name>`（旧版为 `cala/<topic-id>`）。可在执行机设置 `CALA_WORKTREE_RETENTION_DAYS`（正整数，默认 7）。归档或恢复、Task 启停或配置变更，以及该 checkout 最近的 Git reflog 操作均计入保留期；查看看板和会话历史不计入。仍有排队、运行或等待用户的 Task 时跳过。已修改、暂存、未跟踪或被 Git 忽略的文件也会阻止自动清理。回收不强制解锁或删除 worktree。再次执行该 Topic 的 Task 会检出原分支；已有 Session 继续沿用原身份。历史文件预览同样从保留的分支恢复目录。切换分支或处于 detached HEAD 时，任务和预览沿用当前工作目录，自动回收跳过该目录。Git lock、未完成的 merge/rebase 等操作也会跳过回收。分支不自动删除，避免丢失尚未合并的成果。
+执行机在启动、归档和修改清理时间后触发回收，平时每 5 分钟检查一次。归档后立即检查，`done` 的 Topic 默认保留 2 小时。显式保存的设置优先于旧环境变量 `CALA_WORKTREE_RETENTION_DAYS`。工作树所在磁盘可用空间低于 10 GiB 时，按最近活动时间从旧到新提前回收已闲置 15 分钟的目录。「仅归档时」不受低磁盘空间影响。排队、执行、待输入或审批、竞赛未决和终端占用均阻止回收。
+
+回收保留本地分支。未提交的改动通过 `refs/cala/snapshots/cala/<name>` 保存文件和暂存区，恢复时校验原分支，成功后移除快照引用。继续执行或访问工作区文件会按原路径恢复，查看会话历史不触发恢复。切换分支、detached HEAD、Git 锁或未结束的合并等情况跳过。Git 忽略的 Cargo 缓存目录和带有包管理器标记的 node_modules 允许重建，其他忽略文件保留在原目录。
 
 创建 Project 时在 Git 可用的前提下自动准备 Git：普通目录执行 `git init`，无提交的仓库按现有 `.gitignore` 纳入文件并创建首次基线提交（空目录允许空提交，作者为 Cala）。不覆盖源文件，不自动推送；已有提交的仓库不自动暂存或提交任何修改。仓库子目录复用所属仓库，不嵌套初始化。运行时同样准备 Git，以覆盖旧项目和非界面创建入口；同一仓库的并发初始化串行执行。
 

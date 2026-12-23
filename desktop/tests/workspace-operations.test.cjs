@@ -50,6 +50,17 @@ test('Git version checks and updates target the selected execution device', asyn
   assert.equal(calls[1].method,'POST');
 });
 
+test('worktree usage and cleanup settings use the selected device', async () => {
+  const {run,calls}=bridge();
+  await run('worktreeUsage',{hostId:'mini'});
+  await run('saveWorktreeSettings',{hostId:'mini',cleanup_minutes:0});
+  assert.ok(calls[0].url.endsWith('/v1/hosts/mini/git/worktrees/usage'));
+  assert.equal(calls[0].method,'GET');
+  assert.ok(calls[1].url.endsWith('/v1/hosts/mini/git/worktrees'));
+  assert.equal(calls[1].method,'PATCH');
+  assert.deepEqual(JSON.parse(calls[1].body),{cleanup_minutes:0});
+});
+
 test('new subscription login stays on the selected device until explicit save',async()=>{
  const {run,calls}=bridge();
  const target={hostId:'mini',source:'pi'};

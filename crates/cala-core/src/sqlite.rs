@@ -109,6 +109,9 @@ impl Db {
                 INSERT INTO worktree_settings VALUES(1,NULL,0);
                 PRAGMA user_version=9;")?;
         }
+        if !tx.column_exists(None, "worktree_settings", "cleanup_minutes")? {
+            tx.execute_batch("ALTER TABLE worktree_settings ADD COLUMN cleanup_minutes INTEGER;")?;
+        }
         if version < 10 {
             tx.execute_batch(
                 "ALTER TABLE topics ADD COLUMN worktree_path TEXT COLLATE NOCASE;

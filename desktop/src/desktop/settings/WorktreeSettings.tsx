@@ -1,18 +1,31 @@
 import type {WorkspaceApi} from '../../api/workspace';
-import {uiText} from '../../i18n';
+import {currentLocale, uiText} from '../../i18n';
 import {workspaceError} from '../../api/workspace';
 import {SubmitButton} from '../../ui/SubmitButton';
 import {useEffect,useState} from 'react';
+import {ChoicePicker} from '../../ui/ChoicePicker';
+import {WorktreeUsage} from './WorktreeUsage';
+import {LoaderCircle} from 'lucide-react';
 import {Switch} from '@base-ui/react/switch';
 
 
-type Settings={root:string|null;default_root:string;fetch_before_create:boolean};
+type Settings={root:string|null;default_root:string;fetch_before_create:boolean;cleanup_minutes?:number};
+
+function cleanupLabel(minutes:number) {
+  if (!minutes) return uiText('cleanupArchiveOnly');
+  const [unit,divisor]=minutes<60?['minute',1] as const:minutes<1440?['hour',60] as const:['day',1440] as const;
+  const locale=currentLocale();
+  const duration=new Intl.NumberFormat(locale,{style:'unit',unit,unitDisplay:'long'}).format(minutes/divisor);
+  const time=locale.startsWith('zh')?duration.replace(/^(\d+)\s*/, '$1 '):duration;
+  return uiText('cleanupAfter',{time});
+}
+
 export function WorktreeSettings({api,hostId}:{api:WorkspaceApi;hostId:string;}){
   const [settings,setSettings]=useState<Settings>();
   const [root,setRoot]=useState('');
   const [rootError,setRootError]=useState('');
   const [error,setError]=useState('');
-  const [saving,setSaving]=useState<'root'|'fetch'>();
+  const [saving,setSaving]=useState<'root'|'fetch'|'cleanup'>();
   const [saved,setSaved]=useState(false);
   const [retry,setRetry]=useState(0);
   useEffect(()=>{
@@ -24,8 +37,9 @@ export function WorktreeSettings({api,hostId}:{api:WorkspaceApi;hostId:string;})
     return ()=>{active=false};
   },[api,hostId,retry]);
 
-  async function save(change:{root:string}|{fetch_before_create:boolean}){
-    setSaving('root' in change?'root':'fetch');
+  async function save(change:{root:string}|{fetch_before_create:boolean}|{cleanup_minutes:number}){
+    if(saving)return;
+    setSaving('root' in change?'root':'cleanup_minutes' in change?'cleanup':'fetch');
     if('root' in change)setRootError('');else setError('');
     try{
       const value=await api<Settings>('saveWorktreeSettings',{hostId,...change});
@@ -37,6 +51,9 @@ export function WorktreeSettings({api,hostId}:{api:WorkspaceApi;hostId:string;})
       else setError(message);
     }finally{setSaving(undefined)}
   }
+  const minutes=settings?.cleanup_minutes;
+  const intervals=[30,120,1440,10080,0];
+  if(minutes!==undefined&&!intervals.includes(minutes))intervals.unshift(minutes);
   const original=settings?.root??'';
   const label=uiText('fetchBeforeCreatingWorktrees');
   return <section className="settings-section worktree-settings">
@@ -51,14 +68,28 @@ export function WorktreeSettings({api,hostId}:{api:WorkspaceApi;hostId:string;})
             spellCheck={false} readOnly={!!saving} onChange={e=>{setRoot(e.target.value);setSaved(false);setRootError('')}}
             onKeyDown={e=>{if(e.key==='Escape'&&!saving&&root!==original){e.stopPropagation();setRoot(original);setRootError('')}}}/>
         </div>
-        {(root!==original||saved)&&<SubmitButton busy={saving==='root'} saved={saved} disabled={saving==='fetch'}>{uiText('save')}</SubmitButton>}
+        {(root!==original||saved)&&<SubmitButton busy={saving==='root'} saved={saved} disabled={!!saving}>{uiText('save')}</SubmitButton>}
         {rootError&&<p id="worktree-root-error" className="settings-error" role="alert">{rootError}</p>}
       </form>
       <label className="settings-row"><span>{label}</span>
-        <Switch.Root className="topic-switch" aria-label={label} disabled={saving==='root'}
+        <Switch.Root className="topic-switch" aria-label={label} disabled={!!saving&&saving!=='fetch'}
           readOnly={saving==='fetch'} aria-busy={saving==='fetch'} checked={settings.fetch_before_create}
           onCheckedChange={fetch_before_create=>void save({fetch_before_create})}><Switch.Thumb/></Switch.Root>
       </label>
+      {minutes!==undefined&&<>
+        <div className="settings-row worktree-cleanup" aria-busy={saving==='cleanup'}>
+          <div className="settings-identity">
+            <span>{uiText('worktreeCleanup')}</span>
+            <small>{uiText('cleanupSnapshot')}</small>
+          </div>
+          {saving==='cleanup'&&<LoaderCircle className="spin" size={15} aria-label={uiText('saving')}/>}
+          <ChoicePicker hideLabel triggerStyle="capsule" label={uiText('worktreeCleanup')}
+            disabled={!!saving} value={String(minutes)}
+            items={intervals.map(n=>({value:String(n),label:cleanupLabel(n)}))}
+            onChange={value=>{if(Number(value)!==minutes) void save({cleanup_minutes:Number(value)})}}/>
+        </div>
+        <WorktreeUsage api={api} hostId={hostId} minutes={minutes}/>
+      </>}
     </div>:error?<button className="settings-button" onClick={()=>setRetry(n=>n+1)}>{uiText('retry')}</button>:<span role="status">{uiText('loading')}</span>}
     {error&&<p className="settings-error" role="alert">{error}</p>}
   </section>;

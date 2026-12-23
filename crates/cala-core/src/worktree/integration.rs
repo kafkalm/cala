@@ -399,6 +399,7 @@ async fn inspect(
                     "for-each-ref",
                     "--format=%(refname) %(objectname)",
                     "refs/heads/cala/",
+                    "refs/cala/snapshots/",
                 ],
             )
             .await?;
@@ -408,6 +409,12 @@ async fn inspect(
                     .map(|(k, v)| (k.to_owned(), v.to_owned()))
                     .collect(),
             );
+        }
+        if retained
+            .as_ref()
+            .is_some_and(|refs| refs.contains_key(&super::snapshot::reference(&name)))
+        {
+            return Ok(json!({"state":"dirty"}));
         }
         retained
             .as_ref()

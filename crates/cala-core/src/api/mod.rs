@@ -7,6 +7,7 @@ mod compression;
 pub(crate) mod device_info;
 mod federation;
 mod git_tools;
+pub(crate) use git_tools::DiskScan;
 pub(crate) mod terminal;
 mod topic_sources;
 use crate::extensions::{self, Action as ExtensionAction};
@@ -144,6 +145,7 @@ pub fn router(app: Arc<App>) -> Router {
             }),
         )
         .route("/v1/git/worktrees",get(git_tools::settings).patch(git_tools::save_settings))
+        .route("/v1/git/worktrees/usage",get(git_tools::usage))
         .route("/v1/git/versions", get(git_tools::versions))
         .route("/v1/git/update", post(git_tools::update))
         .route("/health", get(|| async { Json(json!({"status":"ok"})) }))

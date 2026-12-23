@@ -362,11 +362,16 @@ pub(super) async fn set_archived(
     // replying so HTTP/1.1 can reuse the connection for the next action.
     _: axum::body::Bytes,
 ) -> ApiResult {
-    app.db
+    let archive = method == axum::http::Method::POST;
+    let result = app
+        .db
         .topics()
-        .set_archived(&id, method == axum::http::Method::POST)?
-        .map(Json)
-        .ok_or_else(|| ApiError(StatusCode::NOT_FOUND, "Unknown Topic".into()))
+        .set_archived(&id, archive)?
+        .ok_or_else(|| ApiError(StatusCode::NOT_FOUND, "Unknown Topic".into()))?;
+    if archive {
+        app.request_worktree_cleanup();
+    }
+    Ok(Json(result))
 }
 
 #[derive(Deserialize)]

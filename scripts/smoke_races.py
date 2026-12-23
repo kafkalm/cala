@@ -79,6 +79,13 @@ def run():
     assert left != right
     assert left.parent == right.parent and left.name.startswith("race-")
     assert left.name.rsplit("-",1)[0] == right.name.rsplit("-",1)[0]
+    usage = call("git/worktrees/usage")
+    while usage.get("scanning"):
+        usage = call("git/worktrees/usage?poll=true")
+    entry, = usage["topics"]
+    assert entry["id"] == topic and entry["status"] == "needs_you"
+    assert entry["count"] == usage["count"] == 2
+    assert entry["bytes"] == usage["bytes"] > 0
     flows = call("orchestrations?topic_id=" + topic)
     assert len(flows) == 2
     for flow in flows:
