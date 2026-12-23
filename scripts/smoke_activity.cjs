@@ -75,7 +75,14 @@ async function test() {
 
   desktop.setDefaultTimeout(9000);
   await desktop.locator('.notification-trigger .activity-dot').waitFor();
-  await desktop.locator('.project-attention.activity-dot').first().waitFor();
+  const dot = desktop.locator('.project-attention.activity-dot').first();
+  await dot.waitFor();
+  await desktop.mouse.move(500, 100);
+  const before = await dot.boundingBox();
+  await dot.hover();
+  assert.deepEqual(await dot.boundingBox(), before);
+  await desktop.mouse.move(500, 100);
+  assert.deepEqual(await dot.boundingBox(), before);
   await desktop.locator('.notification-trigger').click();
   await desktop.locator('.unread-result').nth(1).waitFor();
   await pause(400);

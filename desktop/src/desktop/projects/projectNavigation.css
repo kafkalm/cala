@@ -258,9 +258,18 @@
   font-variant-numeric:tabular-nums;
 }
 .project-count {margin-inline-start:auto}
-.project-entry {position:relative}
+.project-entry {position:relative;--actions-inset:3px}
+.project-members .project-entry {--actions-inset:0px}
+.project-entry .project-row:has(.project-attention) {
+  padding-inline-end:calc(62px + var(--actions-inset));
+}
+.project-entry .project-attention {margin-inline-start:auto;width:7px;height:7px}
+.project-attention + .project-count {
+  position:absolute;
+  inset-inline-end:calc(var(--row-inset) - 3px + var(--actions-inset));
+}
 .project-entry-actions {
-  position:absolute;inset-inline-end:3px;top:50%;translate:0 -50%;
+  position:absolute;inset-inline-end:var(--actions-inset);top:50%;translate:0 -50%;
   display:flex;gap:1px;opacity:0;pointer-events:none;
 }
 .project-entry-actions button {
@@ -272,8 +281,7 @@
 .project-entry:is(:hover,:focus-within,:has([aria-current=page],[aria-expanded=true])) {
   & .project-entry-actions {opacity:1;pointer-events:auto}
   & .project-count {display:none}
-  & .project-row {padding-inline-end:62px}
-  & .project-attention {margin-inline-start:auto}
+  & .project-row {padding-inline-end:calc(62px + var(--actions-inset))}
   & .project-row:not([aria-current=page]) {background:var(--nav-hover)}
 }
 @media(prefers-reduced-motion:no-preference){
