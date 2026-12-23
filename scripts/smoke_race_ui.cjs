@@ -140,6 +140,8 @@ async function mixedSessions() {
   const tree=card(desktop).locator('.session-tree');
   const toggle=tree.locator(':scope > .session-team .session-toggle');
   await toggle.filter({hasText:'2/2'}).waitFor();
+  // The commander can still be settling when both delegates have finished.
+  await tree.locator(':scope > .session-team[data-state=done]').waitFor();
   await toggle.press('Enter');
   await tree.locator('[data-child] .execution-task-link').first().waitFor();
   assert.equal(await tree.getByRole('button',{name:'执行会话竞赛'}).count(),0);
@@ -223,6 +225,8 @@ async function checkAdoptionPalette(container) {
 async function mixedProgress() {
   const card = await start(3,'优化新建项目弹窗的按钮配色和间距。','新建项目弹窗');
   await card(desktop).locator('.race-count').filter({hasText:'1/3'}).waitFor();
+  await card(desktop).locator('.execution-task-preview').filter({hasText:'正在检查深色模式下的对比度'}).waitFor();
+  await card(desktop).locator('.race-choose:disabled').waitFor();
   await card(desktop).locator('.execution-task-link').first().click();
   const panes = desktop.locator('.comparison-entry');
   await panes.first().locator('.race-choose:disabled').waitFor();
@@ -456,13 +460,14 @@ async function check() {
   await desktop.keyboard.press('Tab');
   assert.equal(await cells.first().evaluate(el=>el.matches(':focus-visible')), true);
   await cells.nth(1).hover();
-  await round.locator('.race-model').filter({hasText:'fixture-worker'}).waitFor();
+  const preview=round.locator('.race-preview');
+  await preview.filter({hasText:'fixture-worker'}).waitFor();
+  assert.equal(await preview.locator('.race-entry-label').innerText(),'B');
   const hover = await cells.nth(2).boundingBox();
   await cells.nth(2).hover();
   await pause(340);
   assert.deepEqual(await cells.nth(2).boundingBox(), hover);
   await shot(round, 'hover');
-  // A quick click can land where the transient model preview just disappeared.
   await bar.click({delay:95});
   assert.equal(await bar.getAttribute('aria-expanded'),'true');
   await bar.click();
@@ -476,14 +481,15 @@ async function check() {
   await round.locator('.race-panel[data-moving]').waitFor({state:'detached'});
   assert.equal(await bar.getAttribute('aria-expanded'),'true');
   assert.equal(await round.locator('.execution-task').count(),4);
-  assert.equal(await round.locator('.execution-task-name').first().innerText(),'PDF');
+  assert.match(await round.locator('.execution-task-name').first().innerText(),/Codex.*fixture-lead/);
+  assert.equal(await round.locator('.execution-task-preview').count(),4);
   const raceId=(await api('snapshot')).topics.find(t=>t.title==='修复 PDF 导出中文字体丢失').races[0].roots[0];
   await api('tasks/'+raceId+'/reply',{prompt:'context sample',expected_idle:true});
   await round.locator('.execution-metrics').first().locator('span').nth(1).waitFor();
   await bar.filter({hasText:'4/4'}).waitFor();
   async function checkMetrics(target) {
     const rows=await target.locator('.execution-task-meta').evaluateAll(nodes=>nodes.map(el=>{
-      const agent=el.querySelector('.execution-agent').getBoundingClientRect();
+      const agent=el.closest('.execution-task').querySelector('.execution-task-name').getBoundingClientRect();
       const metrics=el.querySelector('.execution-metrics').getBoundingClientRect();
       return [metrics.y-agent.y,el.querySelectorAll('.execution-metrics>span').length];
     }));
@@ -513,8 +519,12 @@ async function check() {
   await shot(phone,'adopted');
   await phone.locator('.session-page .session-back').first().tap();
   await phone.emulateMedia({reducedMotion:'no-preference'});
-  assert.equal(await decided.locator('.execution-task-link').count(),0);
+  await decided.locator('.execution-task-link .execution-task-preview').waitFor();
+  assert.equal(await decided.locator('.execution-task-link').count(),1);
+  assert.match(await decided.locator('.session-agent').innerText(),/fixture-worker/);
   await decided.locator('.race-bar').click();
+  await decided.locator('.race-panel[data-moving]').waitFor({state:'detached'});
+  assert.equal(await decided.locator('.execution-task-link').count(),4);
   await decided.locator('.execution-task-link').first().click();
   await desktop.locator('.session-page').waitFor();
   assert.equal(await desktop.locator('.session-page :is(.race-choose,.session-compose-wrap)').count(),0);
@@ -540,7 +550,16 @@ async function check() {
   console.log('PASS 27 team configurations and 320px mobile touch targets');
   const race=(await api('snapshot')).topics.find(t=>t.title==='整理发布说明').races[0];
   await api('tasks/'+race.roots[26]+'/reply',{prompt:'fixture-managed-approval',expected_idle:true});
-  await many(desktop).locator('.race-alert').filter({hasText:'AA'}).click();
+  const request=many(desktop).locator('.race-alert').filter({hasText:'AA'});
+  await request.waitFor();
+  await api('tasks/'+race.roots[1]+'/reply',{prompt:'优化新建项目弹窗的按钮配色和间距。',expected_idle:true});
+  for(const page of [desktop,phone]){
+    const latest=many(page).locator('.race-preview');
+    await latest.filter({hasText:'正在检查深色模式下的对比度'}).waitFor();
+    assert.equal(await latest.locator('.race-entry-label').innerText(),'B');
+    assert.match(await many(page).locator('.race-alert').innerText(),/AA/);
+  }
+  await request.click();
   await desktop.locator('.session-request button[data-decision=accept]').first().waitFor();
   console.log('PASS direct Worker approval for an entry beyond the visible grid');
 }

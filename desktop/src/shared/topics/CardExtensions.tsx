@@ -61,6 +61,14 @@ export function agentDescription(task: ExecutionTask) {
   return { agent, name, model, effortName, title: [name, model, effortName].filter(Boolean).join(' · ') };
 }
 
+export function raceAgentDescription(task: ExecutionTask) {
+  const lead = agentDescription(task);
+  const worker = task.worker_config;
+  const second = worker && [agentNames[worker.agent] || worker.agent, worker.model,
+    worker.reasoning_effort && effortLabel(worker.reasoning_effort)].filter(Boolean).join(' · ');
+  return { ...lead, second, full: [lead.title, second].filter(Boolean).join(' → ') };
+}
+
 const builtins: Record<string, Builtin> = {
   git: {
     icon: ListChecks,

@@ -6,17 +6,42 @@ import type {ExecutionTask} from './TopicExecutionCard';
 
 export const active=(task:ExecutionTask)=>['queued','running','waiting_for_approval','needs_input'].includes(task.status);
 export const complete=(group:ExecutionTask[])=>group.length>0&&group.every(t=>t.status==='completed');
-export type BoardRace={race:Race;groups:ExecutionTask[][];pending:boolean};
+export type BoardRace={race:Race;groups:ExecutionTask[][];pending:boolean;continuation?:number};
 
 // A child waiting for the user matters more than its Commander's current activity.
 export function raceAttention(group:ExecutionTask[]){
-  return group.find(t=>t.status==='waiting_for_approval'||t.status==='needs_input')
-    ??group.find(t=>t.status==='failed'||t.status==='interrupted');
+  let request:ExecutionTask|undefined,issue:ExecutionTask|undefined;
+  for(const task of group){
+    if(task.race_state==='inactive')continue;
+    const status=boardTaskStatus(task);
+    if(status==='waiting_for_approval'||status==='needs_input'){
+      if(!request||(task.attention?.since??Infinity)<(request.attention?.since??Infinity))request=task;
+    }else if(status==='failed'||status==='interrupted')issue??=task;
+  }
+  return request??issue;
 }
 
 export function raceStatus(group:ExecutionTask[],attention:ExecutionTask|undefined){
-  return attention?.status ??
-    (complete(group)?'completed':group.some(t=>t.status==='running')?'running':'queued');
+  if(attention)return boardTaskStatus(attention);
+  if(group.some(t=>boardTaskStatus(t)==='running'))return 'running';
+  return complete(group)?'completed':'queued';
+}
+
+// Compare visible output across contestants, independently of the request shortcut.
+export function racePreview(groups:ExecutionTask[][],highlight?:number){
+  let latest:ExecutionTask|undefined,index=-1;
+  for(const [i,group] of groups.entries()){
+    if(highlight!=null&&highlight!==i)continue;
+    for(const task of group){
+      if(highlight==null&&sessionState(task)==='attention')continue;
+      if(!latest||(task.preview?.event_id??0)>(latest.preview?.event_id??0)||
+        (!latest.preview?.event_id&&!task.preview?.event_id&&sessionRank(task)<sessionRank(latest))){
+        latest=task;
+        index=i;
+      }
+    }
+  }
+  return latest&&{task:latest,index};
 }
 
 // Four rows at most, with the last cell reserved for overflow only when needed.
@@ -44,19 +69,23 @@ export function raceBoard(tasks:ExecutionTask[],races:Race[]){
  const adopted=latestAdoption(races);
  const current:BoardRace[]=[],history:BoardRace[]=[];
  for(const race of races){
+   let continuation:number|undefined;
    const groups=race.roots.map((id,i)=>{
      const task=byId.get(id);
      if(!task)return [];
      const title=entryLabel(i)+' · '+taskHeading(task,i)+(race.kind==='team'?' · '+uiText('commanderRole'):'');
      const rows=[{...task,title},...children.get(id)||[]];
      if(id===race.decision&&race.kind!=='worker'){
-       if(race===adopted)ordinary.push({...task,title:title+uiText('selectedSuffix')},...rows.slice(1));
-       else if(!complete(rows)||openWorkers.has(id))ordinary.push(...rows);
+       if(race===adopted||!complete(rows)||openWorkers.has(id)){
+         continuation=i;
+         if(race===adopted)ordinary.push({...task,title:title+uiText('selectedSuffix')},...rows.slice(1));
+         else ordinary.push(...rows);
+       }
      }
      return rows;
    });
    const pending=groups.some(g=>g.some(active))||race.roots.some(id=>openWorkers.has(id));
-   (race.decision?history:current).push({race,groups,pending});
+   (race.decision?history:current).push({race,groups,pending,continuation});
  }
  return {ordinary,current,history};
 }

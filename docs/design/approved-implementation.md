@@ -1,9 +1,10 @@
 # 已确认设计与当前实现
 
-更新于 2026-12-22。已有页面以当前运行界面为准，以下图片用于追溯具体组件的设计决策。Electron 和桌面 Web 共用 `workspace/preview.html`。移动端指 iOS App，独立构建 `ios/Resources/index.html`。
+更新于 2026-12-23。已有页面以当前运行界面为准，以下图片用于追溯具体组件的设计决策。Electron 和桌面 Web 共用 `workspace/preview.html`。移动端指 iOS App，独立构建 `ios/Resources/index.html`。
 
 | 页面／组件 | 定稿 | 实现 |
 | --- | --- | --- |
+| 看板多会话与竞赛 | [桌面、iOS 与完成态](proposals/topic-arena/card-progress/README.md) | 会话显示两行进展。收起竞赛时跟随最近输出，单独保留待处理请求。采用后继续显示获选会话。 |
 | Cala Bot 桌面右栏 | [浅色初始状态](proposals/cala-bot/05-sidebar/light.png) · [深色任务概览](proposals/cala-bot/05-sidebar/dark.png) | 顶部使用纯色。右栏底色与分隔线延伸到工具栏，收起概览时按钮保持原位。 |
 | 新建项目与 Token 统计 | [桌面](proposals/token-statistics/dashboard/desktop.png) · [iOS](proposals/token-statistics/dashboard/ios.png) · [操作与数据](proposals/token-statistics/design.md) | 桌面选择本地目录或从 URL 克隆。统计页直接展示四项汇总、用量趋势、分布和活跃日历。 |
 | iOS 用量 | [项目页和 Duo](proposals/token-statistics/ios/README.md) | 顶栏图标打开执行设备的账号额度和当前项目范围的 Token 统计。Cala Bot 随操作栏布局。 |

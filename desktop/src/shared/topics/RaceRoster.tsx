@@ -2,9 +2,12 @@ import React,{useId,useLayoutEffect,useRef,useState} from 'react';
 import {ChevronRight,Trophy} from 'lucide-react';
 import {uiText} from '../../i18n';
 import {RollingCount} from '../../ui/RollingCount';
-import {AgentIcon,agentNames} from './AgentPicker';
+import {raceAgentDescription} from './CardExtensions';
+import {boardTaskStatus} from '../spaces/boardModel';
+import {TaskPreviewLine} from './TaskPreviewLine';
+import {formatTaskPreview,previewState} from './taskPreview';
 import {entryLabel} from './raceDraft';
-import {complete,raceAttention,raceStatus,rosterLayout,type BoardRace} from './raceBoard';
+import {complete,raceAttention,racePreview,raceStatus,rosterLayout,type BoardRace} from './raceBoard';
 import type {ExecutionTask} from './TopicExecutionCard';
 
 type OpenTask=(task:ExecutionTask,trigger:HTMLElement)=>void;
@@ -14,6 +17,7 @@ type Props={
   expansion:Map<string,boolean>;
   onTask:OpenTask;
   onAttention:OpenTask;
+  continuation?:React.ReactNode;
   children:()=>React.ReactNode;
 };
 
@@ -112,57 +116,76 @@ function useRacePanel(id:string,count:number,expansion:Map<string,boolean>,decid
   return {expanded,moving,bar,panel,toggle,...layout};
 }
 
-export function RaceRoster({round:{race,groups},label,expansion,onTask,onAttention,children}:Props){
+function RacePreview({task,index,root,onTask}:{task:ExecutionTask;index:number;root:ExecutionTask;onTask:OpenTask}){
+  const status=boardTaskStatus(task);
+  const state=previewState(status);
+  const preview=formatTaskPreview(task,state,task.attention?.title);
+  const agent=raceAgentDescription(task);
+  const name=[task!==root&&task.title,agent.name,agent.model].filter(Boolean).join(' · ');
+  return <button type="button" className="race-preview" data-state={state} data-board-task={task.id}
+    aria-label={[entryLabel(index),name,statusText(status),preview?.text].filter(Boolean).join(' · ')}
+    onClick={e=>onTask(task,e.currentTarget)}>
+    <span className="execution-task-title">
+      <RaceBadge index={index} status={status}/>
+      <span className="execution-task-name" title={agent.full}>{name}</span>
+      <ChevronRight size={14} className="session-open" aria-hidden="true"/>
+    </span>
+    {preview?<TaskPreviewLine preview={preview}/>:<span className="execution-task-preview">{statusText(status)}</span>}
+  </button>;
+}
+
+export function RaceRoster({round:{race,groups},label,expansion,onTask,onAttention,continuation,children}:Props){
   const total=groups.length;
   const {expanded,moving,bar,panel,toggle,columns,visible,more}=useRacePanel(race.id+(race.decision?':done':''),total,expansion,!!race.decision);
   const panelId=useId();
-  const [highlight,setHighlight]=useState<number>();
-  const hovered=highlight==null?undefined:groups[highlight]?.[0]?.session;
-  const config=hovered?.effective_config??hovered;
-  const attention=groups.map((group,i)=>!race.decision||race.roots[i]===race.decision?raceAttention(group):undefined);
-  const alert=attention.find(t=>t?.status==='needs_input'||t?.status==='waiting_for_approval')??attention.find(Boolean);
+  const [hover,setHover]=useState<number>();
+  const [focus,setFocus]=useState<number>();
+  const latest=!race.decision&&(!expanded||moving)?racePreview(groups,hover??focus):undefined;
+  const highlight=latest?.index;
+  const attention=groups.map(raceAttention);
+  const alert=race.decision?undefined:raceAttention(attention.filter(t=>t!=null));
+  const alertStatus=alert&&boardTaskStatus(alert);
   const showGrid=total>3&&!race.decision;
   const result=race.decision==='original'?uiText('noSelection'):race.decision?uiText('selected')+entryLabel(race.roots.indexOf(race.decision)):null;
   return <div className="race-round" data-decided={!!race.decision||undefined} data-expanded={expanded}>
     <button type="button" className="race-bar" ref={bar} aria-expanded={expanded} aria-controls={panelId}
-      onClick={()=>{setHighlight(undefined);toggle()}}>
+      onClick={()=>{setHover(undefined);setFocus(undefined);toggle()}}>
       <Trophy size={14}/><strong>{label}</strong>
       {result?<span className="race-result">{result}</span>:!expanded&&!showGrid?
         <span className="race-letters">{groups.map((_,i)=><span key={i}>{entryLabel(i)}</span>)}</span>:
         <RaceCount count={groups.filter(complete).length} total={total}/>}
-      {!expanded&&showGrid&&config&&<span className="race-model" key={highlight} aria-hidden="true">
-        <AgentIcon agent={config.agent} size={13}/><span>{config.model||agentNames[config.agent]||config.agent}</span>
-      </span>}
       <ChevronRight size={15}/>
     </button>
     <div className="race-panel" ref={panel} id={panelId} data-moving={moving||undefined}>
       {(!expanded||moving)&&<div inert={expanded}>
         {showGrid&&<div className="race-grid" style={{'--columns':columns} as React.CSSProperties}
-          onPointerLeave={()=>setHighlight(undefined)}
-          onBlur={e=>{if(!e.currentTarget.contains(e.relatedTarget))setHighlight(undefined)}}>
-          {highlight!=null&&<span className="race-highlight" style={{transform:'translate('+highlight%columns*100+'%,'+Math.floor(highlight/columns)*100+'%)'}}/>}
+          onPointerLeave={()=>setHover(undefined)}
+          onBlur={e=>{if(!e.currentTarget.contains(e.relatedTarget))setFocus(undefined)}}>
+          {highlight!=null&&highlight<visible&&<span className="race-highlight" style={{transform:'translate('+highlight%columns*100+'%,'+Math.floor(highlight/columns)*100+'%)'}}/>}
           {groups.slice(0,visible).map((group,i)=>{
             const root=group[0],status=raceStatus(group,attention[i]);
-            const choice=root?.session.effective_config??root?.session;
-            const name=choice&&(agentNames[choice.agent]||choice.agent);
+            const name=root&&raceAgentDescription(root).full;
             const role=race.kind==='worker'?uiText('workerRole'):race.kind==='team'?uiText('commanderRole'):uiText('agentLabel');
             return <button key={race.roots[i]} className="race-cell" type="button" disabled={!root}
-              aria-label={[entryLabel(i),role,name,choice?.model,statusText(status)].filter(Boolean).join(' · ')}
+              aria-label={[entryLabel(i),role,name,statusText(status)].filter(Boolean).join(' · ')}
               data-first={i%columns===0||undefined} data-later={i>=columns||undefined}
               data-board-task={root?.id} data-status={status}
-              onPointerEnter={e=>{if(e.pointerType==='mouse')setHighlight(i)}}
-              onFocus={e=>{if(e.currentTarget.matches(':focus-visible'))setHighlight(i)}}
+              onPointerEnter={e=>{if(e.pointerType==='mouse')setHover(i)}}
+              onFocus={e=>{if(e.currentTarget.matches(':focus-visible')){setHover(undefined);setFocus(i)}}}
               onClick={e=>onTask(root,e.currentTarget)}>
               <RaceBadge index={i} status={status}/>
             </button>;
           })}
           {more>0&&<button type="button" className="race-cell race-more" data-later aria-label={more===1?uiText('showOneRaceEntry'):uiText('showRaceEntries',{value:more})}
-            onPointerEnter={()=>setHighlight(undefined)} onFocus={()=>setHighlight(undefined)}
+            onPointerEnter={()=>setHover(undefined)} onFocus={()=>setFocus(undefined)}
             onClick={toggle}>+{more}</button>}
         </div>}
-        {alert&&<button type="button" className="race-alert" data-status={alert.status}
+        {continuation}
+        {latest&&<RacePreview {...latest} root={groups[latest.index][0]} onTask={onTask}/>}
+        {alert&&alertStatus&&<button type="button" className="race-alert" data-status={alertStatus}
           onClick={e=>onAttention(alert,e.currentTarget)}>
-          <RaceMark status={alert.status}/>{entryLabel(attention.indexOf(alert))} · {statusText(alert.status)}<ChevronRight size={14}/>
+          <RaceMark status={alertStatus}/>{entryLabel(attention.indexOf(alert))}
+          <span>{alert.attention?.title||(alertStatus==='failed'||alertStatus==='interrupted'?alert.preview?.text:null)||statusText(alertStatus)}</span><ChevronRight size={14}/>
         </button>}
       </div>}
       {(expanded||moving)&&<div inert={!expanded}>{children()}</div>}

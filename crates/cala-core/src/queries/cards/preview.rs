@@ -75,6 +75,8 @@ impl Preview {
 #[derive(Default)]
 pub(super) struct LiveState {
     event_id: i64,
+    // The read cursor also advances for usage, reasoning and other invisible frames.
+    pub(super) preview_id: i64,
     stream_id: Option<String>,
     stream_text: String,
     last_assistant: String,
@@ -147,6 +149,9 @@ impl LiveState {
             let start = self.stream_text.ceil_char_boundary(cut);
             self.stream_text.drain(..start);
         }
+        if !delta.trim().is_empty() {
+            self.preview_id = self.event_id;
+        }
         self.current = None;
     }
 
@@ -161,9 +166,16 @@ impl LiveState {
         }
     }
 
+    fn display(&mut self, preview: Preview) {
+        if self.current.as_ref() != Some(&preview) {
+            self.preview_id = self.event_id;
+            self.current = Some(preview);
+        }
+    }
+
     fn set_activity(&mut self, preview: Preview) {
         self.clear_stream();
-        self.current = Some(preview.clone());
+        self.display(preview.clone());
         self.last_activity = Some(preview);
     }
 
@@ -173,6 +185,7 @@ impl LiveState {
             "started" | "session.agent_switched" => {
                 *self = Self {
                     event_id,
+                    preview_id: event_id,
                     current: Some(Preview::status("starting", "", None)),
                     ..Self::default()
                 };
@@ -180,7 +193,7 @@ impl LiveState {
             "turn.started" => {
                 self.clear_stream();
                 if self.current.is_none() {
-                    self.current = Some(Preview::status("starting", "", None));
+                    self.display(Preview::status("starting", "", None));
                 }
             }
             "message.steered" => {
@@ -188,16 +201,17 @@ impl LiveState {
             }
             "provider.quota_wait" => {
                 let retry_at = p["retry_at"].as_i64().map(|s| s * 1000);
-                self.current = Some(Preview::status("quota_wait", "", retry_at));
+                self.display(Preview::status("quota_wait", "", retry_at));
             }
             "provider.quota_resumed" => {
-                self.current = Some(Preview::status("starting", "", None));
+                self.display(Preview::status("starting", "", None));
             }
             "agent.frame" => self.observe_frame(p),
             "completed" => {
                 let settled = self.settle_completed(p);
                 *self = Self {
                     event_id,
+                    preview_id: event_id,
                     current: settled,
                     ..Self::default()
                 };
@@ -206,6 +220,7 @@ impl LiveState {
                 let settled = self.settle_issue(p);
                 *self = Self {
                     event_id,
+                    preview_id: event_id,
                     current: settled,
                     ..Self::default()
                 };
@@ -273,7 +288,10 @@ impl LiveState {
                     self.set_activity(Preview::plan(text));
                 }
             }
-            "turn/diff/updated" if self.current.as_ref().is_none_or(|p| p.kind != "text") => {
+            "turn/diff/updated"
+                if self.stream_text.is_empty()
+                    && self.current.as_ref().is_none_or(|p| p.kind != "text") =>
+            {
                 if let Some(preview) = params["diff"].as_str().and_then(diff_preview) {
                     self.set_activity(preview);
                 }
@@ -336,7 +354,7 @@ impl LiveState {
             if pi["phase"] == "start" {
                 let attempt = pi["attempt"].as_u64().unwrap_or(1);
                 let max = pi["maxAttempts"].as_u64().unwrap_or(attempt);
-                self.current = Some(Preview::status(
+                self.display(Preview::status(
                     "retrying",
                     format!("{attempt}/{max}"),
                     None,
@@ -855,6 +873,9 @@ mod tests {
             )
             .unwrap();
         let patch = db.board_progress("personal", &key).unwrap().unwrap();
+        let tool_id = patch["progress"]["tasks"][&task]["preview"]["event_id"]
+            .as_i64()
+            .unwrap();
         assert_eq!(patch["progress"]["tasks"][&task]["preview"]["kind"], "tool");
         assert_eq!(
             patch["progress"]["tasks"][&task]["preview"]["action"],
@@ -887,6 +908,12 @@ mod tests {
             )
             .unwrap();
         let patch = db.board_progress("personal", &key).unwrap().unwrap();
+        assert!(
+            patch["progress"]["tasks"][&task]["preview"]["event_id"]
+                .as_i64()
+                .unwrap()
+                > tool_id
+        );
         let live_text = patch["progress"]["tasks"][&task]["preview"]["text"]
             .as_str()
             .unwrap();
@@ -940,12 +967,20 @@ mod tests {
             )
         };
         let mut state = LiveState::default();
-        let mut read = || state.read(&c, "task").unwrap().unwrap().text;
         delta("第一段");
-        assert_eq!(read(), "第一段");
-        assert_eq!(read(), "第一段");
+        assert_eq!(state.read(&c, "task").unwrap().unwrap().text, "第一段");
         delta("继续");
-        assert_eq!(read(), "第一段继续");
+        write(
+            "agent.frame",
+            json!({"method":"turn/diff/updated","params":{"diff":"+++ b/main.rs"}}),
+        );
+        write("agent.frame", json!({"method":"thread/tokenUsage/updated"}));
+        assert_eq!(state.read(&c, "task").unwrap().unwrap().text, "第一段继续");
+        assert_eq!((state.preview_id, state.event_id), (2, 4));
+        let mut cold = LiveState::default();
+        assert_eq!(cold.read(&c, "task").unwrap(), state.current);
+        assert_eq!(cold.preview_id, state.preview_id);
+        let mut read = || state.read(&c, "task").unwrap().unwrap().text;
         write("started", json!({}));
         for _ in 0..65 {
             delta("新");

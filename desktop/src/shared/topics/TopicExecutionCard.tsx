@@ -1,7 +1,7 @@
 import type {WorkspaceApi} from '../../api/workspace';
 import {boardTaskStatus,type Snapshot} from '../spaces/boardModel';
 import type {DeviceInfo} from '../settings/DeviceIsland';
-import {agentDescription,CardExtensions,TaskMetadata} from './CardExtensions';
+import {raceAgentDescription,CardExtensions,TaskMetadata} from './CardExtensions';
 import {defaultExtensions} from './cardExtensionModel';
 import {duration} from '../../i18n/format';
 export {duration};
@@ -11,14 +11,15 @@ import React,{useState} from 'react';
 import {SessionDirectory} from './SessionDirectory';
 import {taskHeading} from './raceDraft';
 import {RaceBadge} from './RaceRoster';
-import {RaceRound} from './RaceRound';
+import {RaceRound,type RowOptions} from './RaceRound';
 import {nodeKey,orderSessions,raceAttention,sessionTree,type BoardRace,type SessionNode} from './raceBoard';
 import {workspaceRef} from '../../api/workspaceSnapshot';
 import {Collapsible} from '@base-ui/react/collapsible';
 
-import {ListChecks,ArrowRight,CheckCircle2,ChevronDown,ChevronRight,Circle,CircleDashed,Diamond,FilePen,FileText,FolderOpen,ListTodo,Plus,MessageCircleQuestion,Search,ShieldCheck,Terminal,TriangleAlert,UsersRound,Wrench} from 'lucide-react';
+import {ListChecks,ArrowRight,CheckCircle2,ChevronDown,ChevronRight,Circle,CircleDashed,Diamond,Plus,MessageCircleQuestion,ShieldCheck,TriangleAlert,UsersRound} from 'lucide-react';
 import type {SessionTask} from '../session/transcript';
-import {formatTaskPreview,previewPlainText,type FormattedPreview,type TaskPreview} from './taskPreview';
+import {TaskPreviewLine} from './TaskPreviewLine';
+import {formatTaskPreview,previewState,type TaskPreview} from './taskPreview';
 
 export type ExecutionMetrics={
   timing?:{finished_at?:number|null;elapsed_ms?:number|null;running_ms?:number|null;waiting_ms?:number|null;waiting_since?:number|null};
@@ -27,36 +28,6 @@ export type ExecutionMetrics={
 export type ExecutionDevice={name:string;state?:string;stale?:boolean;device_type?:string;kind?:DeviceInfo['kind']|null};
 export type ExecutionTask=SessionTask&ExecutionMetrics&{worktree?:string|null;raceChild?:boolean;preview?:TaskPreview|null};
 
-function previewIcon(preview:FormattedPreview){
-  if(preview.kind==='plan')return ListTodo;
-  if(preview.kind!=='tool')return null;
-  switch(preview.action){
-    case 'run':return Terminal;
-    case 'edit':return FilePen;
-    case 'read':return FileText;
-    case 'search':return Search;
-    case 'list':return FolderOpen;
-    default:return Wrench;
-  }
-}
-
-function TaskPreviewLine({preview,compact,className}:{preview:FormattedPreview;compact?:boolean;className?:string}){
-  const Icon=previewIcon(preview);
-  const full=previewPlainText(preview);
-  return <span
-    className={className?`execution-task-preview ${className}`:'execution-task-preview'}
-    data-kind={preview.kind}
-    data-compact={compact||undefined}
-    data-muted={preview.muted||undefined}
-    title={full}
-  >
-    {Icon&&<Icon size={12} aria-hidden="true"/>}
-    <span className="execution-preview-text">
-      {preview.verb&&<span className="execution-preview-verb">{preview.verb} </span>}
-      <span className={preview.mono?'execution-preview-code':undefined}>{preview.text}</span>
-    </span>
-  </span>;
-}
 function SessionList({nodes,branches,render}:{nodes:SessionNode[];branches:Map<string,SessionNode[]>;render:(node:SessionNode)=>React.ReactNode}){
   const [held,hold]=useState<string[]>();
   const sorted=orderSessions(nodes,branches);
@@ -101,21 +72,21 @@ export function TopicExecutionCard({title,projectHeading,topic,order=defaultExte
   // mount so a render between them cannot write back an older preference.
   const [initiallyOpen]=useState(()=>expansion.get(topic.id)??true);
   const visible=rounds?[...rounds.ordinary,...rounds.current.flatMap(r=>r.groups.flat())]:tasks;
-  const progress=visible.length>1?visible.filter(task=>boardTaskStatus(task)==='completed').length+'/'+visible.length:null;
+  const progress=visible.length>1&&!(rounds?.current.length===1&&!rounds.ordinary.length)?visible.filter(task=>boardTaskStatus(task)==='completed').length+'/'+visible.length:null;
   const single=visible.length===1?visible[0]:undefined;
   const sharedTitle=!rounds&&!single?.orchestrate&&single?.title===title;
   const races=rounds?[...rounds.current,...rounds.history]:[];
   const {top,branches,large}=sessionTree(tasks,races);
   function renderNode(node:SessionNode,child=false,history=false):React.ReactNode{
-    if('task' in node)return row(node.task,null,history,undefined,child);
+    if('task' in node)return row(node.task,{history,child});
     const {round}=node;
     return <RaceRound key={round.race.id+(round.race.decision?':done':'')} api={api} hostId={workspaceRef(topic.id).hostId}
       refresh={refresh} expansion={expansion} round={round} row={row} onTask={onTask} onAttention={onAttention}/>;
   }
-  function row(task:ExecutionTask,action?:React.ReactNode,history=false,entry?:number,child=false):React.ReactNode{
-    const name=taskHeading(task,entry,topic);
+  function row(task:ExecutionTask,{action,history=false,entry,child,adopted}:RowOptions):React.ReactNode{
+    const agent=raceAgentDescription(task);
     const status=boardTaskStatus(task);
-    const state=status==='completed'?'done':['needs_input','waiting_for_approval'].includes(status)?'attention':['failed','interrupted'].includes(task.status)?'issue':status==='running'?'working':'idle';
+    const state=previewState(status);
     const StateIcon=state==='done'?CheckCircle2:state==='working'?CircleDashed:state==='attention'||state==='issue'?Diamond:Circle;
     const waiting=task.attention?.since!=null&&snapshotAt!=null?Math.max(0,snapshotAt-task.attention.since):task.timing?.waiting_ms;
     const label={done:uiText('boardDone'),working:uiText('boardWorking'),attention:uiText('needsYou'),issue:uiText('interrupted'),idle:uiText('ready')}[state];
@@ -124,46 +95,47 @@ export function TopicExecutionCard({title,projectHeading,topic,order=defaultExte
     const actionText=state==='issue'?(task.status==='failed'?uiText('viewFailure'):uiText('viewInterruption')):
       task.attention?.kind==='unknown'?uiText('pendingVerification'):task.attention?.title||(task.status==='waiting_for_approval'?uiText('reviewRequest'):uiText('answerQuestion'));
     const team=branches.get(workspaceRef(task.id).id);
-    const agent=agentDescription(task);
-    const titleText=entry==null?name:task.title;
-    const inline=large&&needsAction&&!team&&entry==null&&!child;
+    const identity=[agent.name,agent.model].filter(Boolean).join(' · ');
+    const name=adopted?label:entry!=null?identity:taskHeading(task,entry,topic);
+    const titleText=entry==null?name:task.title+' · '+agent.full;
     const preview=formatTaskPreview(task,state,needsAction?actionText:undefined);
-    const showLinkPreview=Boolean(preview)&&(!needsAction||inline);
-    const link=<button type="button" className="board-task-link execution-task-link" data-direct={sharedTitle||undefined} data-has-preview={showLinkPreview||undefined} data-board-task={task.id} title={titleText} aria-label={entry!=null?task.title+' · '+label:undefined} aria-current={activeTask===task.id||undefined} onClick={e=>onTask(task,e.currentTarget)}>
-      <span className={sharedTitle?'execution-direct-head':'execution-task-title'}>
-        {sharedTitle?<>
-          <span className="execution-task-title">
-            <StateIcon size={14} aria-hidden="true"/>
-            <span className="sr-only">{title} · </span>
-            <span className="execution-direct-status">{label}</span>
-          </span>
-          <ChevronRight size={14} aria-hidden="true"/>
-        </>:<>
-          {entry!=null?<RaceBadge index={entry} status={task.status}/>:team?<UsersRound size={15} aria-label={uiText('collaborate')+' · '+label}/>:<StateIcon size={14} aria-label={label}/>}
-          <span className="execution-task-name">{name}</span>
-          {!team&&!child&&entry==null&&!(large&&needsAction)&&order.includes('agent')&&<span className="session-agent" title={agent.title}>{agent.name}</span>}
-        </>}
-      </span>
-      {showLinkPreview&&preview&&<TaskPreviewLine preview={preview} compact={!sharedTitle}/>}
+    const link=<button type="button" className="board-task-link execution-task-link" data-direct={sharedTitle||undefined} data-has-preview={!!preview||undefined} data-board-task={task.id} title={titleText} aria-label={entry!=null?titleText+' · '+label:undefined} aria-current={activeTask===task.id||undefined}
+      onClick={e=>(needsAction?onAttention:onTask)(task,e.currentTarget)}>
+      {sharedTitle?<span className="execution-direct-head">
+        <span className="execution-task-title">
+          <StateIcon size={14} aria-hidden="true"/>
+          <span className="sr-only">{title} · </span>
+          <span className="execution-direct-status">{label}</span>
+        </span>
+        <ChevronRight size={14} aria-hidden="true"/>
+      </span>:<span className="execution-task-title">
+        {entry!=null&&!adopted?<RaceBadge index={entry} status={status}/>:needsAction?<ActionIcon size={14} aria-label={label}/>:team?<UsersRound size={15} aria-label={uiText('collaborate')+' · '+label}/>:<StateIcon size={14} aria-label={label}/>}
+        <span className="execution-task-name">{name}</span>
+        {(adopted||(!child&&entry==null&&order.includes('agent')))&&<span className="session-agent" title={agent.full}>{adopted?identity:agent.name}</span>}
+        {!team&&!action&&<ChevronRight className="session-open" size={14} aria-hidden="true"/>}
+      </span>}
+      {needsAction&&<span className="execution-request">
+        <span>{state==='issue'&&preview?preview.text:actionText}</span>
+        {state==='attention'&&waiting!=null&&<span className="execution-wait">{duration(waiting)}</span>}
+        <ArrowRight size={13}/>
+      </span>}
+      {preview&&(!needsAction||state==='attention')&&<TaskPreviewLine preview={preview} compact={needsAction}/>}
     </button>;
-    const attention=needsAction&&!inline&&<button type="button" className="execution-attention" data-board-task={sharedTitle?task.id:undefined} aria-label={sharedTitle?title+' · '+actionText:undefined} onClick={e=>onAttention(task,e.currentTarget)}>
+    const attention=sharedTitle&&needsAction&&<button type="button" className="execution-attention" data-board-task={task.id} aria-label={title+' · '+actionText} onClick={e=>onAttention(task,e.currentTarget)}>
       <span className="execution-attention-head">
         <ActionIcon size={15}/><span>{actionText}</span>{state==='attention'&&waiting!=null&&<span className="execution-wait" title={uiText('waitDuration')}>{duration(waiting)}</span>}<ArrowRight size={14}/>
       </span>
       {preview&&<TaskPreviewLine preview={preview} compact={state==='attention'} className="execution-attention-detail"/>}
     </button>;
-    const metadata=entry!=null&&<span className="execution-task-meta"><TaskMetadata task={task} order={order}/></span>;
-    if(!team||(entry!=null&&!team.length))return <div className="execution-task" key={task.id} data-state={state} data-child={child||undefined}>
-      {(!sharedTitle||!needsAction)&&<div className="execution-task-head">{link}
-        {inline&&<button className="session-request-link" title={actionText} aria-label={name+' · '+actionText} onClick={e=>onAttention(task,e.currentTarget)}>
-          <span>{state==='issue'?label:task.attention?.kind==='unknown'?actionText:task.status==='waiting_for_approval'?uiText('pendingApproval'):uiText('pendingInput')}</span>
-        </button>}{action}</div>}
+    const metadata=entry!=null&&!adopted&&<span className="execution-task-meta"><TaskMetadata task={task} order={order.filter(id=>id!=='agent')}/></span>;
+    if(!team||(entry!=null&&!team.length))return <div className="execution-task" key={task.id} data-state={state} data-child={child||undefined} data-entry={entry!=null&&!adopted||undefined}>
+      {!attention&&<div className="execution-task-head">{link}{action}</div>}
       {attention}{metadata}
     </div>;
     const workers=team.flatMap(node=>'task' in node?[node.task]:node.round.race.decision?[]:node.round.groups.flat());
     const pending=history?undefined:raceAttention(workers);
     const completed=workers.filter(t=>t.status==='completed').length;
-    return <Collapsible.Root className="execution-task session-team" key={task.id} data-state={state}
+    return <Collapsible.Root className="execution-task session-team" data-entry={entry!=null&&!adopted||undefined} key={task.id} data-state={state}
       defaultOpen={expansion.get(task.id)??false} onOpenChange={open=>{if(open)expansion.set(task.id,true);else expansion.delete(task.id)}}>
       <div className="execution-task-head">
         {link}
@@ -172,12 +144,12 @@ export function TopicExecutionCard({title,projectHeading,topic,order=defaultExte
         </Collapsible.Trigger>
         {action}
       </div>
-      {attention}{metadata}
+      {metadata}
       {pending&&<button className="execution-attention session-pending" onClick={e=>onAttention(pending,e.currentTarget)}>
         <span className="execution-attention-head"><Diamond size={14}/><span>{pending.attention?.title||pending.title}</span><ArrowRight size={14}/></span>
       </button>}
       <Collapsible.Panel className="session-branch">
-        {entry==null&&<span className="execution-task-meta"><TaskMetadata task={task} order={order}/></span>}
+        {(entry==null||adopted)&&<span className="execution-task-meta"><TaskMetadata task={task} order={order}/></span>}
         <div className="session-children">{orderSessions(team,branches).map(node=>renderNode(node,true,history))}</div>
       </Collapsible.Panel>
     </Collapsible.Root>;

@@ -106,10 +106,9 @@
   cursor:pointer;text-align:start;
 }
 .race-bar:hover {background:color-mix(in srgb,var(--race-accent) 13%,transparent)}
-/* The hover preview may disappear between pointerdown and pointerup. */
 .race-bar>* {pointer-events:none}
 .race-bar strong {font-weight:600;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.race-result,.race-letters,.race-bar strong+.race-count:last-of-type {margin-inline-start:auto}
+.race-result,.race-letters,.race-count {margin-inline-start:auto}
 .race-result {flex:none;font-weight:500}
 .race-letters {display:flex;gap:5px}
 .race-letters span {font-weight:600;padding:1px 5px;border-radius:5px;background:var(--selected)}
@@ -121,17 +120,15 @@
   font-variant-numeric:tabular-nums;color:var(--text-secondary);
 }
 .race-digits {color:var(--race-accent);font-weight:600}
-.race-model {
-  min-width:0;flex:1 1 0;overflow:hidden;
-  display:flex;align-items:center;justify-content:flex-end;gap:5px;color:var(--text-secondary);
-  font-size:var(--type-meta);font-weight:500;
+.race-preview {
+  display:flex;flex-direction:column;align-items:stretch;gap:4px;
+  width:100%;min-height:var(--row-height);padding:8px 10px;
+  border-radius:9px;background:var(--qt-glass-inset);color:var(--text-main);text-align:start;
 }
-.race-model>span {overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.race-bar .race-model+svg:last-child {margin-inline-start:2px}
-@container (max-width:290px) {
-  .race-model {display:none}
-  .race-bar .race-model+svg:last-child {margin-inline-start:auto}
-}
+.race-preview:is(:hover,:focus-visible) {background:var(--selected)}
+.race-preview>.execution-task-preview {min-height:2lh;padding-inline-start:var(--task-indent)}
+.race-panel>div>:is(.race-preview,.execution-task,.execution-tasks) {margin-top:6px}
+.execution-tasks>*+* {margin-top:6px}
 .race-panel {position:relative;overflow:clip}
 .race-panel>div {display:flow-root}
 .race-panel>[inert] {position:absolute;inset:0 0 auto;pointer-events:none}
@@ -190,7 +187,6 @@
 .race-arc,.race-check {stroke-dasharray:1;stroke-dashoffset:0}
 .race-mark[data-status=running] .race-arc {stroke-dashoffset:.64}
 .race-mark:not([data-status=completed]) .race-check {stroke-dashoffset:1;opacity:0}
-.execution-tasks>.execution-task {padding-bottom:5px}
 @media(prefers-reduced-motion:no-preference) {
   .execution-card .race-bar {transition:transform 160ms var(--qt-ease),background-color 160ms ease}
   .execution-card .race-bar:active {transform:scale(.978)}
@@ -199,7 +195,6 @@
   .race-cell .race-badge {transition:scale 160ms var(--qt-ease)}
   .race-cell::after {transition:background-color 220ms ease}
   .race-cell:active .race-badge {scale:.91}
-  .race-model {animation:race-model-in 190ms var(--qt-ease)}
   .race-mark {transition:color 180ms ease}
   .race-mark:is([data-status=running],[data-status=completed]) .race-arc {
     transform-origin:center;animation:race-orbit 1.25s linear infinite paused;
@@ -217,12 +212,9 @@
     animation:race-detail-in 150ms 90ms ease-out backwards;
   }
 }
-@keyframes race-model-in {from{opacity:0;translate:0 4px}}
 @keyframes race-orbit {to{rotate:1turn}}
 @keyframes race-detail-in {from{opacity:0;translate:0 6px}}
 @keyframes race-detail-out {to{opacity:0;translate:0 -4px}}
-.execution-task-head {display:flex;align-items:center;gap:6px}
-.execution-task-head .execution-task-link {min-width:0;flex:1}
 .race-stop,.race-end,.race-alert,.race-warning .settings-cancel {
  display:inline-flex;align-items:center;justify-content:center;gap:5px;border-radius:8px;
  font-size:var(--type-control);font-weight:500;min-height:30px;padding:5px 10px;white-space:nowrap;
@@ -236,7 +228,11 @@ button.race-alert {
   color:var(--intent);background:color-mix(in srgb,var(--intent) 10%,var(--card));
 }
 .race-alert:is([data-status=failed],[data-status=interrupted]) {--intent:var(--text-danger)}
+.race-alert svg {flex:none}
+.race-alert span {min-width:0;overflow:hidden;text-overflow:ellipsis}
 .race-alert svg:last-child {margin-left:auto}
+.execution-task-head>.race-choose {max-width:min(126px,34cqi);white-space:normal;line-height:1.25;padding:5px 8px}
+.execution-tasks:has(>:nth-child(5)) {max-height:55dvh;overflow-y:auto;scrollbar-width:thin}
 .race-end:disabled,.race-stop:disabled,.execution-add:disabled {opacity:.45;cursor:default}
 :is(.race-stop,.race-end,.race-alert):not(:disabled):hover {background:var(--selected);color:var(--text-main)}
 .race-end {display:flex;margin:2px auto 6px;font-size:var(--type-meta)}

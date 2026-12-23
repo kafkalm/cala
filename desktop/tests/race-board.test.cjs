@@ -4,7 +4,7 @@ const {buildSync}=require('esbuild');
 const code=buildSync({entryPoints:[require('node:path').join(__dirname,'../src/shared/topics/raceBoard.ts')],bundle:true,platform:'node',format:'cjs',write:false}).outputFiles[0].text;
 const loaded={exports:{}};
 new Function('module','exports',code)(loaded,loaded.exports);
-const {pendingRaces,raceBoard,sessionTree,orderSessions,nodeKey,complete,raceAttention,raceStatus,rosterLayout}=loaded.exports;
+const {pendingRaces,raceBoard,sessionTree,orderSessions,nodeKey,complete,raceAttention,racePreview,raceStatus,rosterLayout}=loaded.exports;
 const task=(id,parent,status='completed')=>({title:id,id:JSON.stringify(['host',id]),orchestration_id:parent,status});
 const main={id:'race',kind:'team',roots:['a','b','c'],decision:null};
 const worker={id:'sub',kind:'worker',roots:['x','y'],commander:'b',decision:null};
@@ -32,6 +32,26 @@ test('compact entries prioritize a delegated request over a failure and running 
   assert.equal(status(),'completed');
 });
 
+test('collapsed race follows visible output, including a worker, without losing the oldest request',()=>{
+  const groups=Array.from({length:20},(_,index)=>[{
+    ...task(String(index),null,'running'),preview:{kind:'text',text:'output',event_id:index+1},
+  }]);
+  const child={...task('worker','10','running'),preview:{kind:'text',text:'test',event_id:21}};
+  groups[10].push(child);
+  const pending=(since)=>({...task('ask'+since,null,'needs_input'),attention:{since},preview:{event_id:26}});
+  const earlier=pending(100),later=pending(200);
+  groups[2].push(later);
+  groups[16].push(earlier);
+  assert.deepEqual(racePreview(groups),{task:child,index:10});
+  assert.equal(racePreview(groups,3).task,groups[3][0]);
+  assert.equal(raceAttention(groups.flat()),earlier);
+  earlier.status='running';
+  earlier.preview.event_id=28;
+  assert.equal(raceAttention(groups.flat()),later);
+  assert.equal(racePreview(groups).task,earlier);
+  assert.equal(racePreview(groups,10).task,child);
+});
+
 test('group by ordered race roots without folding unrelated sessions or counting delegated tasks as entries',()=>{
   const tasks=[task('old'),task('child','b','running'),task('b'),task('a'),task('c')];
   const {current,ordinary}=raceBoard(tasks,[main]);
@@ -52,6 +72,7 @@ test('a Worker race stays separate and blocks parent selection until it is decid
   const decided=raceBoard(tasks,[main,{...worker,decision:'x'}]);
   assert.equal(decided.current[0].pending,false);
   assert.equal(decided.history[0].groups.length,2);
+  assert.equal(decided.history[0].continuation,undefined);
   assert.deepEqual(decided.ordinary,[]);
 });
 
@@ -60,6 +81,7 @@ test('adoption retains sessions in history while only the winner continues along
   const {history,current,ordinary}=raceBoard(tasks,[{...main,decision:'b'}]);
   assert.equal(current.length,0);
   assert.equal(history[0].groups.flat().length,4);
+  assert.equal(history[0].continuation,1);
   assert.deepEqual(ordinary.map(t=>t.id),[tasks[4].id,tasks[1].id,tasks[3].id]);
   assert.deepEqual(raceBoard(tasks,[{...main,decision:'original'}]).ordinary,[tasks[4]]);
 });
@@ -71,7 +93,7 @@ test('only the current adoption stays on the card across repeated rounds, unless
     {id:'three',kind:'individual',roots:['f','g'],decision:'original'}];
   const visible=()=>raceBoard(tasks,rounds).ordinary.map(t=>t.id);
   assert.deepEqual(visible(),[tasks[4].id]);
-  assert.equal(raceBoard(tasks,rounds).history.length,3);
+  assert.deepEqual(raceBoard(tasks,rounds).history.map(r=>r.continuation),[undefined,1,undefined]);
   tasks[1].status='needs_input';
   assert.deepEqual(visible(),[tasks[1].id,tasks[4].id]);
 });

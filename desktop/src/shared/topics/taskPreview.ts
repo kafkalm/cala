@@ -5,6 +5,7 @@ export type TaskPreview = {
   action?: string;
   text: string;
   at?: number;
+  event_id?: number;
 };
 
 export type FormattedPreview = {
@@ -17,6 +18,18 @@ export type FormattedPreview = {
 };
 
 type TaskState = 'done' | 'working' | 'attention' | 'issue' | 'idle';
+
+export function previewState(status: string): TaskState {
+  switch (status) {
+    case 'completed': return 'done';
+    case 'running': return 'working';
+    case 'needs_input':
+    case 'waiting_for_approval': return 'attention';
+    case 'failed':
+    case 'interrupted': return 'issue';
+    default: return 'idle';
+  }
+}
 
 function formatTool(preview: TaskPreview): FormattedPreview | undefined {
   const text = preview.text.trim();

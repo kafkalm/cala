@@ -269,9 +269,14 @@ pub(super) fn project(
                 t["title"].as_str().unwrap_or_default(),
                 t["prompt"].as_str().unwrap_or_default(),
             )
+            .map(|prompt| json!(prompt))
         } else {
             let mut state = cache.previews.remove(id).unwrap_or_default();
-            let value = state.read(c, id)?;
+            let value = state.read(c, id)?.map(|preview| {
+                let mut value = json!(preview);
+                value["event_id"] = json!(state.preview_id);
+                value
+            });
             if !done || i >= cold {
                 if cache.previews.len() >= MAX_CARDS {
                     cache.previews.pop_front();
@@ -310,7 +315,7 @@ pub(super) fn project(
         t["usage"] = json!(tokens);
         t["attention"] = json!(a);
         if let Some(preview) = preview {
-            t["preview"] = json!(preview);
+            t["preview"] = preview;
         }
     }
     for topic in board["topics"].as_array_mut().unwrap() {

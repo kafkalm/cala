@@ -1,19 +1,12 @@
 .session-tree[data-scroll] {
-  max-height:min(calc(4 * (var(--row-height) + 7px) + 8px),40dvh);
+  max-height:min(320px,40dvh);
   mask-image:linear-gradient(to bottom,transparent,#000 var(--top,0px),#000 calc(100% - var(--bottom,0px)),transparent);
   overflow-y:auto;scrollbar-width:thin;scrollbar-color:var(--seam) transparent;
   scroll-padding-block:4px;overscroll-behavior-y:auto;
 }
 .session-tree[data-more-above] {--top:14px}
 .session-tree[data-more-below] {--bottom:12px}
-.session-tree[data-scroll]>.execution-task:not(.session-team) {content-visibility:auto;contain-intrinsic-block-size:auto calc(var(--row-height) + 7px)}
-.session-request-link {flex:none;background:transparent;display:grid;align-items:center}
-.session-request-link span {
-  display:flex;align-items:center;
-  color:var(--status-amber);background:color-mix(in srgb,currentColor 10%,transparent);
-  border-radius:7px;min-height:28px;padding:4px 8px;font-size:var(--type-control);font-weight:500;
-}
-[data-state=issue]>.execution-task-head .session-request-link {color:var(--text-danger)}
+.session-tree[data-scroll]>.execution-task:not(.session-team) {content-visibility:auto;contain-intrinsic-block-size:auto 62px}
 .session-directory-trigger {
   margin:4px 12px 10px;padding:8px 7px;width:calc(100% - 24px);
   display:flex;align-items:center;gap:7px;min-height:34px;
@@ -22,9 +15,9 @@
 }
 .session-directory-trigger svg:last-child {margin-inline-start:auto}
 .session-directory-trigger:focus-visible {outline:2px solid var(--action-focus);outline-offset:-2px}
-.session-directory-trigger:active,.session-request-link:active span {background:color-mix(in srgb,currentColor 18%,transparent)}
+.session-directory-trigger:active {background:color-mix(in srgb,currentColor 18%,transparent)}
 @media(hover:hover){
-  .session-directory-trigger:hover:not(:active),.session-request-link:hover:not(:active) span {background:color-mix(in srgb,currentColor 14%,transparent)}
+  .session-directory-trigger:hover:not(:active) {background:color-mix(in srgb,currentColor 14%,transparent)}
 }
 .session-directory.base-dialog {
   --pad:18px;--accent:var(--accent-ink,var(--action-fill));

@@ -12,7 +12,8 @@ import type {ExecutionTask} from './TopicExecutionCard';
 
 type Actions={api:WorkspaceApi;hostId:string;refresh:()=>Promise<void>};
 type Props=Actions&{round:BoardRace};
-type Row=(task:ExecutionTask,action?:React.ReactNode,history?:boolean,entry?:number)=>React.ReactNode;
+export type RowOptions={action?:React.ReactNode;history?:boolean;entry?:number;child?:boolean;adopted?:boolean};
+type Row=(task:ExecutionTask,options:RowOptions)=>React.ReactNode;
 
 type Adopted = (id: string, origin: DOMRect) => void;
 export function useRaceActions({round:{race,groups,pending},api,hostId,refresh}:Props,onAdopted?:Adopted){
@@ -68,13 +69,14 @@ type RoundProps=Props&{
 };
 
 export function RaceRound({row,onAttention,onTask,expansion,...props}:RoundProps){
- const {race,groups}=props.round;
+ const {race,groups,continuation}=props.round;
  const {choice,notice,end}=useRaceActions(props);
  const label=raceLabel(race.kind)+(race.automatic?' · '+uiText('judgeCommander'):'');
- return <RaceRoster round={props.round} label={label} expansion={expansion} onTask={onTask} onAttention={onAttention}>
+ const winner=continuation==null?undefined:groups[continuation][0];
+ return <RaceRoster continuation={winner&&row(winner,{entry:continuation,adopted:true})} round={props.round} label={label} expansion={expansion} onTask={onTask} onAttention={onAttention}>
    {()=><>
      <div className="execution-tasks">{groups.map(([root],i)=>root&&<React.Fragment key={root.id}>
-       {row(root,choice(i),!!race.decision&&race.decision!==race.roots[i],i)}{notice(race.roots[i])}
+       {row(root,{action:choice(i),history:!!race.decision&&race.decision!==race.roots[i],entry:i})}{notice(race.roots[i])}
      </React.Fragment>)}</div>
      {notice('original')}{end}
    </>}

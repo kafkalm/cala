@@ -5,8 +5,8 @@ import { uiText } from '../../i18n';
 import { duration } from '../../i18n/format';
 import { Modal } from '../../ui/Modal';
 import { useSession, type SessionProps } from '../session/SessionFrame';
-import { AgentIcon, agentNames, effortLabel, useAgentAccess } from './AgentPicker';
-import { agentDescription } from './CardExtensions';
+import { AgentIcon, useAgentAccess } from './AgentPicker';
+import { raceAgentDescription as describe } from './CardExtensions';
 import { RaceBadge, statusText } from './RaceRoster';
 import { useRaceActions } from './RaceRound';
 import { raceAttention, raceStatus, type BoardRace } from './raceBoard';
@@ -25,14 +25,6 @@ export type RacePageProps = {
   view: RaceView;
   children: (tabs: React.ReactNode) => React.ReactNode;
 };
-
-function describe(task: ExecutionTask) {
-  const lead = agentDescription(task);
-  const worker = task.worker_config;
-  const second = worker && [agentNames[worker.agent] || worker.agent, worker.model,
-    worker.reasoning_effort && effortLabel(worker.reasoning_effort)].filter(Boolean).join(' · ');
-  return { ...lead, second, full: [lead.title, second].filter(Boolean).join(' → ') };
-}
 
 export function useComparison({ session, view }: Pick<RacePageProps, 'session' | 'view'>, startInComparison: boolean) {
   const { round, index, select } = view;
