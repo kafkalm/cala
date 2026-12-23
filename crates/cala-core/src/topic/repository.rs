@@ -1,6 +1,6 @@
 use super::{NewTopic, Topic};
 use crate::sqlite::Db;
-use crate::task::{agent_choice::AgentChoice, handoff::Work, repository::Repository as Tasks};
+use crate::task::{agent_choice::SessionChoice, handoff::Work, repository::Repository as Tasks};
 use anyhow::Result;
 use rusqlite::params;
 use uuid::Uuid;
@@ -132,12 +132,12 @@ impl Repository<'_> {
     pub fn entry(
         &self,
         id: &str,
-        worker: &crate::task::agent_choice::AgentChoice,
+        choice: &crate::task::agent_choice::SessionChoice,
         data: &std::path::Path,
     ) -> Result<crate::task::Task> {
         let mut conn = self.0.lock().unwrap();
         let tx = conn.transaction()?;
-        let task = Self::entry_on(&tx, id, worker, data)?;
+        let task = Self::entry_on(&tx, id, choice, data)?;
         tx.commit()?;
         Ok(task)
     }
@@ -147,13 +147,13 @@ impl Repository<'_> {
     pub fn start(
         &self,
         input: &NewTopic,
-        worker: &AgentChoice,
+        choice: &SessionChoice,
         data: &std::path::Path,
         key: Option<&str>,
     ) -> Result<(String, serde_json::Value, Work)> {
         let mut conn = self.0.lock().unwrap();
         let tx = conn.transaction()?;
-        let result = Self::start_on(&tx, input, worker, data)?;
+        let result = Self::start_on(&tx, input, choice, data)?;
         if let Some(key) = key {
             tx.execute(
                 "UPDATE peer_operations SET status=200,result=? WHERE id=?",
@@ -167,11 +167,11 @@ impl Repository<'_> {
     pub(crate) fn start_on(
         tx: &rusqlite::Transaction<'_>,
         input: &NewTopic,
-        worker: &AgentChoice,
+        choice: &SessionChoice,
         data: &std::path::Path,
     ) -> Result<(String, serde_json::Value, Work)> {
         let mut topic = Self::insert(tx, input)?;
-        let mut task = Self::entry_on(tx, &topic.id, worker, data)?;
+        let mut task = Self::entry_on(tx, &topic.id, choice, data)?;
         let work = Tasks::claim_on(tx, &task.id, None, false)?;
         task.status = "running".into();
         topic.entry_task_id = Some(task.id.clone());
@@ -183,7 +183,7 @@ impl Repository<'_> {
     fn entry_on(
         tx: &rusqlite::Transaction<'_>,
         id: &str,
-        worker: &AgentChoice,
+        choice: &SessionChoice,
         data: &std::path::Path,
     ) -> Result<crate::task::Task> {
         let (title, prompt, collaborate, entry, default) = tx.query_row(
@@ -194,7 +194,7 @@ impl Repository<'_> {
                 Ok((
                     r.get::<_, String>(0)?,
                     r.get::<_, Option<String>>(1)?,
-                    r.get(2)?,
+                    r.get::<_, bool>(2)?,
                     r.get::<_, Option<String>>(3)?,
                     (r.get(4)?, r.get(5)?),
                 ))
@@ -204,15 +204,15 @@ impl Repository<'_> {
             return Tasks::task_on(tx, &task);
         }
         let path = Self::worktree_on(tx, id, data)?;
-        let commander_mode = worker.commander_permission_mode.as_deref();
-        let worker = worker.spec(
+        let team = collaborate.then_some(choice);
+        let worker = choice.worker.spec(
             &default,
             id,
             &title,
             prompt.as_deref().unwrap_or(&title),
             path.as_deref(),
         )?;
-        let task = worker.insert_session(tx, collaborate, commander_mode)?;
+        let task = worker.insert_session(tx, team)?;
         tx.execute(
             "UPDATE topics SET entry_task_id=? WHERE id=?",
             params![task, id],

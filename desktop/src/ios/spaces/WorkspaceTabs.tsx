@@ -280,13 +280,11 @@ export function MobileDock({
   tab,
   select,
   count,
-  unread,
   appearance,
 }: {
   tab: MobileTab;
   select: (tab: MobileTab) => void;
   count: number;
-  unread: boolean;
   bot: React.ReactNode;
   action: React.ReactNode;
   appearance: Appearance;
@@ -305,7 +303,6 @@ export function MobileDock({
           >
             <span>
               <Icon size={22} />
-              {id === 'attention' && !count && unread && <i className="activity-dot"/>}
               {id === 'attention' && count > 0 && <b className="mobile-count">{count > 99 ? '99+' : count}</b>}
             </span>
             <span className="mobile-nav-label">{label}</span>

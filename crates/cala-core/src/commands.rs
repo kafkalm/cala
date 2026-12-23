@@ -60,14 +60,14 @@ fn launch_claim(
 pub(crate) fn start_topic(
     app: &Arc<App>,
     input: &crate::topic::NewTopic,
-    worker: &crate::task::agent_choice::AgentChoice,
+    choice: &crate::task::agent_choice::SessionChoice,
     key: Option<&str>,
 ) -> CommandResult {
     let mut sessions = app.sessions.lock().unwrap();
     if *app.shutdown.borrow() {
         return Err(CommandError::Unavailable("Host is shutting down".into()));
     }
-    let (id, response, work) = app.db.topics().start(input, worker, &app.data, key)?;
+    let (id, response, work) = app.db.topics().start(input, choice, &app.data, key)?;
     enqueue_start(app, &mut sessions, &id, work)?;
     Ok(response)
 }

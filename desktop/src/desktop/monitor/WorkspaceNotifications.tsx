@@ -32,7 +32,6 @@ export function WorkspaceNotifications({
   const [shown, setShown] = useState(false);
   const count = loading ? 0 : activity.count;
   const label = t('activity');
-  const unread = !loading && activity.unread.length > 0;
   const pending = activity.needsYou;
   const attention = useRef<HTMLButtonElement>(null);
   const navigating = useRef(false);
@@ -57,13 +56,11 @@ export function WorkspaceNotifications({
           label={label}
           className="notification-trigger"
           data-panel="attention"
-          aria-label={count ? label + ' · ' + count : unread ? label + ' · ' + t('unread') : label}
+          aria-label={count ? label + ' · ' + count : label}
         >
           <Bell size={19} strokeWidth={1.75} aria-hidden="true" />
-          {count > 0 ? (
+          {count > 0 && (
             <strong key={count}>{count > 99 ? '99+' : count}</strong>
-          ) : (
-            unread && <span className="activity-dot" />
           )}
         </TooltipButton>
         <Popover.Portal container={document.querySelector('.workspace-app')}>

@@ -71,7 +71,7 @@ async function connect() {
   });
   desktop = await electron.firstWindow();
   await desktop.waitForLoadState('domcontentloaded');
-  await openWorkspace(desktop, 'light');
+  await openWorkspace(desktop, process.argv.includes('--progress')?'dark':'light');
   browser = await chromium.launch({channel:'chrome'});
   phone = await browser.newPage({...devices['iPhone 13'], deviceScaleFactor:1});
   const invite = await api('pairing/invites', {local_url:base});
@@ -129,7 +129,11 @@ async function mixedSessions() {
   }
   const team=await add(desktop,'修复首屏加载\nfixture-delegation');
   await team.locator('.race-segments button').last().click();
-  await team.locator('.combined-agent-trigger').click();
+  const roles=team.locator('.combined-agent-trigger');
+  await roles.nth(1).waitFor();
+  assert.equal(await roles.count(),2);
+  assert.match(await roles.first().innerText(),/fixture-lead/);
+  await roles.nth(1).click();
   const panel=desktop.locator('.combined-agent-panel');
   await panel.locator('.agent-model-option').filter({hasText:'fixture-worker'}).click();
   if(await panel.isVisible())await desktop.keyboard.press('Escape');
@@ -155,6 +159,12 @@ async function mixedSessions() {
   await soloRace.getByRole('switch',{name:'竞赛',exact:true}).tap();
   await soloRace.locator('.race-agents').waitFor();
   await useFixture(phone,soloRace);
+  await soloRace.locator('.combined-agent-trigger').first().tap();
+  const mobilePicker=phone.locator('.combined-agent-panel');
+  await mobilePicker.waitFor();
+  assert.equal(await mobilePicker.getAttribute('data-side'),'top');
+  await phone.keyboard.press('Escape');
+  await mobilePicker.waitFor({state:'hidden'});
   await shot(soloRace,'append-race');
   await soloRace.locator('button[type=submit]').tap();
   await tree.locator('.race-choose:enabled').first().click();
@@ -169,7 +179,7 @@ async function mixedSessions() {
   assert.deepEqual(await tree.locator(':scope > *').evaluateAll(nodes=>nodes.map(el=>
     el.matches('.race-round')?el.hasAttribute('data-decided')?'past':'active':el.matches('.session-team')?'team':'solo'
   )),['solo','team','past','active']);
-  assert.ok(await card(desktop).locator('.execution-add').isDisabled());
+  assert.ok(await card(desktop).locator('.execution-add').isEnabled());
   const snapshot=await api('snapshot');
   const races=snapshot.topics.find(t=>t.id===topic.id).races;
   assert.deepEqual(races.map(r=>r.kind),['individual','team']);
@@ -226,7 +236,37 @@ async function mixedProgress() {
   const card = await start(3,'优化新建项目弹窗的按钮配色和间距。','新建项目弹窗');
   await card(desktop).locator('.race-count').filter({hasText:'1/3'}).waitFor();
   await card(desktop).locator('.execution-task-preview').filter({hasText:'正在检查深色模式下的对比度'}).waitFor();
+  await phone.locator('.mobile-stages button[data-stage=EXECUTING]').tap();
+  for (const page of [desktop,phone]) {
+    const choose = card(page).locator('.race-choose:disabled');
+    await choose.waitFor();
+    assert.ok(await choose.evaluate(button => {
+      const row = button.closest('.execution-task-head');
+      const title = row.querySelector('.execution-task-title').getBoundingClientRect();
+      const preview = row.querySelector('.execution-task-preview').getBoundingClientRect();
+      const rect = button.getBoundingClientRect();
+      return rect.bottom <= preview.top && Math.abs(rect.y + rect.height/2 - title.y - title.height/2) <= 1;
+    }));
+  }
+  const form = desktop.locator('.topic-create-dialog');
+  const createStyle = () => form.locator('button[type=submit]:enabled').evaluate(button => {
+    const style = getComputedStyle(button);
+    return [style.color,style.backgroundColor,style.height,style.width,style.borderRadius];
+  });
+  await desktop.locator('.board-new-topic').click();
+  await form.locator('textarea').fill('整理设计记录');
+  const topicStyle = await createStyle();
+  await form.locator('.sheet-dismiss').click();
+  await form.waitFor({state:'hidden'});
+  await card(desktop).locator('.execution-add').click();
+  await form.locator('textarea').fill('整理设计记录');
+  assert.equal(await form.locator('.topic-switch').count(),0);
+  assert.deepEqual(await createStyle(),topicStyle);
+  await form.locator('button[type=submit]').click();
+  await desktop.locator('.session-page .session-back').first().click();
+  await card(desktop).locator('.execution-task-name').filter({hasText:'整理设计记录'}).waitFor();
   await card(desktop).locator('.race-choose:disabled').waitFor();
+  console.log('PASS new session during a live race, separate from its entries');
   await card(desktop).locator('.execution-task-link').first().click();
   const panes = desktop.locator('.comparison-entry');
   await panes.first().locator('.race-choose:disabled').waitFor();

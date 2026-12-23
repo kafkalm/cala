@@ -850,7 +850,7 @@ button:is(.settings-button,.settings-primary):focus-visible {outline:2px solid v
 .provider-dialog input:focus{outline:none;border-color:var(--action-focus);box-shadow:0 0 0 3px var(--qt-accent-soft)}
 .provider-dialog .settings-form footer{padding:14px 20px;margin-top:5px}
 .provider-dialog .settings-button{min-height:34px;padding:6px 13px;font-size:13px}
-.provider-dialog .settings-primary{min-width:76px;--button-fill:var(--action-fill)}
+.provider-dialog .settings-primary{min-width:76px}
 .provider-dialog .provider-auth{min-height:34px;display:flex;align-items:center;gap:8px;flex-wrap:wrap;min-width:0}
 .provider-auth [role=status]{display:flex;gap:6px;align-items:center;color:var(--text-secondary);overflow-wrap:anywhere}
 .provider-auth [role=status] svg{flex:none;color:var(--action-fill)}

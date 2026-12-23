@@ -341,7 +341,7 @@ mod tests {
         let defaults = db.topic_agent(&topic.id)?;
         let spec = choice.spec(&defaults, &topic.id, "Review", "check", None)?;
         let finish = |parent| -> Result<String> {
-            let task = db.tasks().create(&spec, None, false, None, parent)?;
+            let task = db.tasks().create(&spec, None, None, parent)?;
             db.tasks().claim(&task.id, None, false)?;
             db.tasks()
                 .finish(&task.id, "completed", serde_json::json!({}))?;

@@ -152,7 +152,6 @@
   "commanderRole": "Coordinador",
   "workerRole": "Ejecutor",
   "commanderAgent": "Agente coordinador",
-  "commanderMissing": "Configura un coordinador en los ajustes del proyecto",
   "commanderLoadError": "No se pudo cargar el coordinador",
   "workerRace": "Carrera de ejecutores",
   "workerRaceHint": "Dos o más ejecutores realizan la misma solicitud por separado. Tú o el coordinador elegís el resultado para el equipo.",

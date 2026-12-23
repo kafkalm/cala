@@ -27,11 +27,6 @@
 
 .desktop-app[data-theme=dark] .board-new-topic {--button-ink:var(--wm-muted)}
 
-.desktop-app[data-theme=dark] .topic-create-dialog:has(.topic-destination):not(:has(.race-fields)) .form-submit {
-  --button-fill:var(--action-fill);
-  --button-ink:var(--action-ink);
-}
-
 .desktop-app .topic-create-dialog .form-submit {
   width:128px;flex:none;min-height:38px;padding:0;white-space:nowrap;
 }

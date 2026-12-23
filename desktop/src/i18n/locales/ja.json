@@ -152,7 +152,6 @@
   "commanderRole": "指揮役",
   "workerRole": "実行役",
   "commanderAgent": "指揮エージェント",
-  "commanderMissing": "プロジェクト設定で指揮役を指定してください",
   "commanderLoadError": "指揮役の設定を読み込めません",
   "workerRace": "実行役の競争",
   "workerRaceHint": "2 つ以上の実行役が同じ依頼に個別に取り組みます。あなたか指揮役が採用する案を選びます。",

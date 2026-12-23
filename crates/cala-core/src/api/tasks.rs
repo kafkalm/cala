@@ -1,7 +1,7 @@
 use super::collaboration::TaskPath;
 use super::*;
 #[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
+// The flattened SessionChoice rejects unknown fields after consuming both roles.
 pub(super) struct NewTask {
     #[serde(default)]
     attachments: Vec<crate::attachments::Attachment>,
@@ -11,33 +11,24 @@ pub(super) struct NewTask {
     title: String,
     prompt: String,
     #[serde(flatten)]
-    agent: AgentChoice,
+    choice: SessionChoice,
 }
 
-pub(crate) use crate::task::agent_choice::AgentChoice;
+pub(crate) use crate::task::agent_choice::{AgentChoice, SessionChoice};
 pub(super) async fn task(
     State(app): State<Arc<App>>,
     operation: Option<axum::Extension<super::receipts::OperationId>>,
     session: Option<axum::Extension<crate::agent_cli::Identity>>,
     Json(mut body): Json<NewTask>,
 ) -> ApiResult {
-    body.agent.check_session(session.is_some())?;
+    body.choice.check_session(session.is_some())?;
     let key = operation.as_ref().map(|op| op.0 .0.as_str());
     required(&body.title)?;
     crate::attachments::attach(&app.data, &mut body.prompt, &body.attachments)?;
     required(&body.prompt)?;
-    let racing:bool=app.db.0.lock().unwrap().query_row(
-        "SELECT EXISTS(SELECT 1 FROM races WHERE topic=? AND commander IS NULL AND decision IS NULL)",
-        [&body.topic_id],|row|row.get(0)).map_err(anyhow::Error::from)?;
-    if racing {
-        return Err(ApiError(
-            StatusCode::CONFLICT,
-            "Finish the Topic race before adding a task".into(),
-        ));
-    }
     let default = app.db.topic_agent(&body.topic_id)?;
     let tree = app.db.topics().worktree(&body.topic_id, &app.data)?;
-    let spec = body.agent.spec(
+    let spec = body.choice.worker.spec(
         &default,
         &body.topic_id,
         &body.title,
@@ -53,11 +44,13 @@ pub(super) async fn task(
         spec.reasoning_effort,
     )
     .await?;
+    if let Some(commander) = &body.choice.commander {
+        validate_choice(&app, commander).await?;
+    }
     let task = app.db.tasks().create(
         &spec,
         key,
-        body.collaborate,
-        body.agent.commander_permission_mode.as_deref(),
+        body.collaborate.then_some(&body.choice),
         session.as_ref().map(|s| s.0.task.as_str()),
     )?;
     Ok(Json(json!(task)))
@@ -509,6 +502,16 @@ pub(super) async fn validate_effort(
     }
     Ok(())
 }
+pub(super) async fn validate_session(
+    app: &Arc<App>,
+    choice: &SessionChoice,
+) -> Result<(), ApiError> {
+    validate_choice(app, &choice.worker).await?;
+    if let Some(commander) = &choice.commander {
+        validate_choice(app, commander).await?;
+    }
+    Ok(())
+}
 pub(super) async fn validate_choice(app: &Arc<App>, choice: &AgentChoice) -> Result<(), ApiError> {
     validate_effort(
         app,
@@ -518,4 +521,12 @@ pub(super) async fn validate_choice(app: &Arc<App>, choice: &AgentChoice) -> Res
         choice.reasoning_effort.as_deref(),
     )
     .await
+}
+
+#[test]
+fn parse_tasks_choices() {
+    let mut body = json!({"topic_id":"t","title":"T","prompt":"P","agent":"codex","commander":{"agent":"claude"}});
+    assert!(serde_json::from_value::<NewTask>(body.clone()).is_ok());
+    body["unknown"] = true.into();
+    assert!(serde_json::from_value::<NewTask>(body).is_err());
 }

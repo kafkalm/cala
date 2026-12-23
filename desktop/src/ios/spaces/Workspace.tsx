@@ -279,7 +279,6 @@ function IOSSpace(props: WorkspaceProps) {
             tab={mobileTab}
             select={selectMobileTab}
             count={activity.count}
-            unread={!!activity.unread.length}
             appearance={appearance}
           />
         )}

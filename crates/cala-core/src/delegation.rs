@@ -48,12 +48,7 @@ impl Db {
     pub fn create_root(&self, root: NewTask<'_>, worker: NewTask<'_>) -> Result<Value> {
         let mut conn = self.0.lock().unwrap();
         let tx = conn.transaction()?;
-        let id = root.insert(&tx)?;
-        let (connection, model, effort) = worker.resolved(&tx)?;
-        tx.execute(
-            "INSERT INTO orchestration_roots(task_id,provider,model,permission_mode,connection_id,reasoning_effort) VALUES(?,?,?,?,?,?)",
-            params![id, worker.agent, model, worker.permission_mode,connection,effort],
-        )?;
+        let id = root.insert_team(&tx, &worker)?;
         let view = flow(&tx, &id)?;
         tx.commit()?;
         Ok(view)

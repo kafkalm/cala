@@ -24,10 +24,10 @@ Host-only management routes return 403 for a valid paired device and 401 for mis
 | GET | `/v1/project-sessions` | Supply `project_id` or the exact original `workdir`. Returns an array of `{project_id, task_id, title, agent, native_session_id, cwd}` ordered by latest session open. Includes archived Tasks and prior Agents after handoff. |
 | POST | `/v1/topics` | `{project_id, title, prompt?, orchestrate?}`. Save a draft. |
 | POST / DELETE | `/v1/topics/{id}/archive` | Archive / restore. Returns `{id,status,archived_at}`. Repeating archive preserves its timestamp. |
-| POST | `/v1/topics/start` | Default create-and-start operation. Same fields as topic creation plus optional agent/model/permission_mode/commander_permission_mode. With `auto_title: true`, the supplied title is provisional. Core asks the entry Agent to name the Topic from the original prompt in the background and keeps any manual rename. Returns `{topic, task}`. |
-| POST | `/v1/topics/{id}/run` | `{}` or `{agent?, provider_id?, model?, permission_mode?, commander_permission_mode?}`. Starts the entry Task and returns it. |
+| POST | `/v1/topics/start` | Default create-and-start operation. Same fields as topic creation plus optional agent/model/permission_mode/commander. With `auto_title: true`, the supplied title is provisional. Core asks the entry Agent to name the Topic from the original prompt in the background and keeps any manual rename. Returns `{topic, task}`. |
+| POST | `/v1/topics/{id}/run` | `{}` or `{agent?, provider_id?, model?, permission_mode?, commander?}`. Starts the entry Task and returns it. |
 | GET | `/v1/agents/{agent}/models` | Discover selectable models on this execution host. |
-| POST | `/v1/tasks` | `{topic_id, title, prompt, collaborate?, commander_permission_mode?, agent?, provider_id?, model?, permission_mode?}`; collaborate=true uses the project commander with this worker for this session only. The agent defaults to the Project default; see Session configuration below for permission mode, provider_id and model |
+| POST | `/v1/tasks` | `{topic_id, title, prompt, collaborate?, commander?, agent?, provider_id?, model?, permission_mode?}`. With `collaborate=true`, `commander` overrides the project default for this session only. The worker defaults to the project Agent. |
 | GET | `/v1/tasks/{id}` | Task and Session. `session.active_turn_id` is null when idle or starting. Use `?metrics=true` for just the current turn ID, context usage and output rate fields under `session`. |
 | POST | `/v1/tasks/{id}/run` | Start queued task; retry failed/interrupted task only if no native session ID exists |
 | POST | `/v1/tasks/{id}/reply` | `{prompt}`; start next turn when idle, steer current turn when active |
@@ -64,7 +64,7 @@ Host-only management routes return 403 for a valid paired device and 401 for mis
 | 会话发起协作 | 当前会话通过 `POST /v1/tasks` 在同 Topic 创建普通任务时，Core 记录 `session.child` 事件（`task_id` 指向子任务）。子任务返回 `parent_task_id`，仍独立运行、等待和追问。 |
 | 手动添加并启动一项 Task | `POST /v1/tasks`，然后 `POST /v1/tasks/{id}/run` |
 
-仅保存草稿后 `entry_task_id` 为 null，首个 run 用 prompt（省略时用 title）创建入口 Task 和 Session。重复或并发请求返回同一个入口 Task；已经启动的 Task 不会再执行一轮。入口 ID 会出现在 Topic 快照里。如果 run 失败，保留已创建的 Topic。指挥模式在 Topic 上设 `orchestrate: true`，启动时读取 Project 的指挥官，协作时，`permission_mode` 用于执行，`commander_permission_mode` 用于指挥。两者省略时各自沿用 Agent 的启动偏好。支持代我审批的 Agent 默认使用 `approve_for_me`。
+仅保存草稿后 `entry_task_id` 为 null，首个 run 用 prompt（省略时用 title）创建入口 Task 和 Session。重复或并发请求返回同一个入口 Task；已经启动的 Task 不会再执行一轮。入口 ID 会出现在 Topic 快照里。如果 run 失败，保留已创建的 Topic。指挥模式在 Topic 上设 `orchestrate: true`，协作时顶层字段指定执行者，`commander` 对象指定指挥者。两者都支持 `agent`、`provider_id`、`model`、`reasoning_effort` 和 `permission_mode`。省略 `commander` 时读取项目配置，兼容旧字段 `commander_permission_mode`。支持代我审批的 Agent 默认使用 `approve_for_me`。
 
 合并接口在同一 SQLite 事务保存 Topic、Task、Session、运行意图和成功回执。响应表示已受理；Agent 后续执行结果通过 Task 或事件读取。网络重试复用同一个 Idempotency-Key。中断针对单个 Task；收到 interrupt 回执后，等状态变为 interrupted 再 resume。继续会开启下一轮，使用同一个 Cala Session、原生会话和工作区，已失效的审批不会自动批准。若 CLI 尚未建立原生会话，则沿用原任务指令启动。
 
@@ -113,7 +113,7 @@ Project 默认 Agent 为 `codex`。新 Topic 默认请求 Worktree，无需开�
 - 快照的 `task.race_state` 为 `candidate` 时，任务在独立候选工作区执行。为 `inactive` 时，会话仅供回看。普通任务和已采用的顶层工作区省略此字段。候选工作区和历史记录不提供 Topic 的 Git 状态。
 - `GET /v1/races/{id}` 按报名顺序返回各方的 `{id, status, summary, event}`。可选 `?summary=true` 返回 `{race_id, entries, decision}`。预览回复中的本机图片时，使用对应项的会话 ID 和完成事件 `event`。
 - 向 `POST /v1/races/{id}/adopt` 提交 `{task_id, continue_prompt?}` 可采用结果。收到 `changed: true` 后由用户确认再传 `confirm: true`。顶层采用成功会在选中会话按原要求继续一轮，客户端可用 `continue_prompt` 指定本地化消息。重复提交同一选择、选择 `"original"` 或采用子竞赛均不会触发额外一轮。
-- 顶层每项独占一个 Git worktree，协作时指挥和所属执行任务共享该项的 worktree。确认采用后，Core 将后续任务指向选中的工作区。子任务竞赛的采用会把改动应用到指挥工作区，发生冲突时保留原文件。指挥通过 `cala race start` 发起子任务竞赛，用 `cala race get` 评审，再用 `cala race choose` 选择结果。
+- 顶层每项独占一个 Git worktree，协作时指挥和所属执行任务共享该项的 worktree。竞赛期间仍可在同一 Topic 新建普通或协作会话，沿用原工作区。确认采用后，Core 将后续任务指向选中的工作区。子任务竞赛的采用会把改动应用到指挥工作区，发生冲突时保留原文件。指挥通过 `cala race start` 发起子任务竞赛，用 `cala race get` 评审，再用 `cala race choose` 选择结果。
 
 ## Commander and worker
 

@@ -41,8 +41,9 @@ export function useRaceActions({round:{race,groups,pending},api,hostId,refresh}:
   if(race.decision)return null;
   const stop=group.some(active);
   if(stop?session:!complete(group))return null;
-  const text=uiText(busy===id&&!stop?'adoptingEntry':stop?'stopEntry':race.commander?'chooseResult':'chooseAndContinue',{value:label});
+  const text=uiText(busy===id&&!stop?'adoptingEntry':stop?'stopEntry':!session||race.commander?'chooseResult':'chooseAndContinue',{value:label});
   return <button type="button" className={stop?'race-stop':'settings-primary race-choose'} disabled={!!busy||(!stop&&pending)}
+    title={!session&&!stop&&!race.commander?uiText('chooseAndContinue',{value:label}):undefined}
     aria-busy={busy===id || undefined}
     onClick={e=>void act(id,stop?group:undefined,false,e.currentTarget)}>{busy===id&&<LoaderCircle size={14} className="spin"/>}{text}</button>;
  }

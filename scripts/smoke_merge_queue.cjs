@@ -210,7 +210,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
       clip: { x: 0, y: 0, width: 1440, height: 344 },
     });
     assert.equal(await win.locator('.merge-list .merge-row:visible').count(), 2);
-    assert.equal(await bell.locator('strong').innerText(), '3');
+    assert.equal(await bell.locator('strong').innerText(), '6');
     await win.locator('.wm-pending-item').click();
     await win.locator('.session-request').waitFor();
     const request = (await snapshot()).requests.find((r) => r.status === 'pending');
@@ -222,7 +222,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
     await win.getByRole('switch', { name: '已完成', exact: true }).click();
     await win.keyboard.press('Escape');
     assert.equal(await phone.locator('.mobile-request').count(), 1);
-    await win.getByRole('button', { name: '动态 · 3', exact: true }).click();
+    await win.getByRole('button', { name: '动态 · 6', exact: true }).click();
     await win.keyboard.press('Escape');
     await win.locator('.wm-pending-pop').waitFor({ state: 'hidden' });
     await bell.press('Enter');
@@ -268,7 +268,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
     await web.locator('.space-workspace').waitFor();
     await web.evaluate(() => localStorage.setItem('cala.workspace.locale', 'en'));
     await web.reload();
-    await web.locator('.notification-trigger strong').filter({hasText:'3'}).click();
+    await web.locator('.notification-trigger strong').filter({hasText:'5'}).click();
     await web.locator('.activity-merged summary').waitFor();
     await web.mouse.move(400, 200);
     await sleep(350);
@@ -320,7 +320,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
     assert.equal(await phone.locator('.session-meta .topic-git>span').evaluate(el => el.scrollWidth > el.clientWidth), false);
     await phone.screenshot({path: path.join(dir, 'mobile-session-small.png'), animations:'disabled'});
     await phone.setViewportSize({ width: 390, height: 844 });
-    // Two more projects bring the total to 20 sessions. Clean sessions do not affect the count.
+    // Two more projects bring the total to 20 sessions. Read the new completions before testing Git state changes.
     for (const name of ['Website', 'SDK']) {
       const workdir = path.join(dir, name);
       fs.mkdirSync(workdir);
@@ -339,6 +339,10 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
       await sleep(200);
     }
     assert.equal(board.tasks.filter((t) => t.status === 'completed').length, 19);
+    await win.getByRole('button', { name: '动态 · 17', exact: true }).waitFor();
+    const newResults = board.tasks.filter(t => t.title.includes('无代码变更的方案讨论'));
+    assert.equal(newResults.length, 14);
+    await api(base, '/v1/tasks/read', Object.fromEntries(newResults.map(t => [t.id, t.unread_event])));
     await win.getByRole('button', { name: '动态 · 3', exact: true }).waitFor();
     git(repo, 'merge', '-q', '--ff-only', 'origin/main');
     git(repo, 'merge', '-q', '--no-edit', git(a, 'rev-parse', 'HEAD'));

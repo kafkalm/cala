@@ -449,7 +449,7 @@ test('Activity keeps a completion in only its highest priority group across merg
   } as Snapshot;
   const groups = () => activityGroups(indexBoard(snapshot), []);
   const pending = groups();
-  assert.equal(pending.count, 1);
+  assert.equal(pending.count, 2);
   assert.equal(pending.needsYou.length, 0);
   assert.equal(pending.merges[0].taskId, 'new');
   assert.equal(pending.merges[0].title, 'Changes');
@@ -458,11 +458,12 @@ test('Activity keeps a completion in only its highest priority group across merg
   assert.deepEqual(pending.unread.map(item => item.taskId), ['older']);
   snapshot.topics[0].git = { state: 'merged' };
   const merged = groups();
-  assert.equal(merged.count, 0);
+  assert.equal(merged.count, 2);
   assert.equal(merged.merged.length, 0);
   assert.equal(merged.unread.length, 2);
   delete snapshot.tasks[1].unread_event;
   const read = groups();
+  assert.equal(read.count, 1);
   assert.equal(read.merged[0].taskId, 'new');
   assert.deepEqual(read.unread.map(item => item.taskId), ['older']);
   snapshot.topics[0].status = 'archived';

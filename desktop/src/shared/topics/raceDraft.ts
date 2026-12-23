@@ -32,6 +32,7 @@ function selection(config?:SessionChoice):AgentSelection|undefined{
     permission_mode:config.permission_mode,reasoning_effort:config.reasoning_effort??undefined};
 }
 
+export const hasOpenTopicRace=(races:Race[]=[])=>races.some(r=>!r.commander&&!r.decision);
 export const latestAdoption=(races:Race[])=>races.findLast(r=>!r.commander&&r.decision&&r.decision!=='original');
 
 // A later round can change the execution mode without changing the original Topic.

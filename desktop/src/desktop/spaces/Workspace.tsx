@@ -96,7 +96,6 @@ function DesktopSpace(
     route,
     fullscreenClick: event => clickMatches('fullscreen', event),
     scroll: boardScroll,
-    canConfigureProject: true,
     projectTrigger: '#project-scopes .project-row:is([aria-current=page],[data-current])',
     clientSettings: { bot_dictation: dictation },
     onNavigate: showWorkspace,

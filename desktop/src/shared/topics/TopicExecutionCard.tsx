@@ -69,7 +69,7 @@ function SessionList({nodes,branches,render}:{nodes:SessionNode[];branches:Map<s
   </div>;
 }
 
-export function TopicExecutionCard({title,projectHeading,topic,order=defaultExtensions,zones,api,refresh,tasks,activeTask,onTask,onAdd,onAttention,snapshotAt,actions,blockAdd,rounds,expansion}:{expansion:Map<string,boolean>;rounds?:{ordinary:ExecutionTask[];current:BoardRace[];history:BoardRace[]};title:string;projectHeading?:React.ReactNode;topic:Snapshot['topics'][number];order?:string[];zones?:import('./cardExtensionModel').ZoneMap;api:WorkspaceApi;refresh:()=>Promise<void>;tasks:ExecutionTask[];activeTask:string;onTask:OpenTask;onAdd:()=>void;onAttention:OpenTask;snapshotAt?:number;actions:(anchor:TopicMenuAnchor|undefined,close:()=>void)=>React.ReactNode;blockAdd?:boolean}){
+export function TopicExecutionCard({title,projectHeading,topic,order=defaultExtensions,zones,api,refresh,tasks,activeTask,onTask,onAdd,onAttention,snapshotAt,actions,rounds,expansion}:{expansion:Map<string,boolean>;rounds?:{ordinary:ExecutionTask[];current:BoardRace[];history:BoardRace[]};title:string;projectHeading?:React.ReactNode;topic:Snapshot['topics'][number];order?:string[];zones?:import('./cardExtensionModel').ZoneMap;api:WorkspaceApi;refresh:()=>Promise<void>;tasks:ExecutionTask[];activeTask:string;onTask:OpenTask;onAdd:()=>void;onAttention:OpenTask;snapshotAt?:number;actions:(anchor:TopicMenuAnchor|undefined,close:()=>void)=>React.ReactNode}){
   const [anchor,setAnchor]=useState<TopicMenuAnchor>();
   function openTopicMenu(event:React.MouseEvent<HTMLElement>){
     const {currentTarget:card,target,clientX,clientY}=event;
@@ -183,7 +183,7 @@ export function TopicExecutionCard({title,projectHeading,topic,order=defaultExte
     </Collapsible.Root>;
   }
   return <article onContextMenu={openTopicMenu} className="content-card topic-group execution-card" data-shared-title={sharedTitle||undefined} data-offline={topic.device?.state==='offline'||undefined}>
-    <button className="execution-add" disabled={blockAdd} aria-label={uiText('addTask')} title={uiText('addTask')} onClick={onAdd}><Plus size={15}/></button>
+    <button className="execution-add" aria-label={uiText('addTask')} title={uiText('addTask')} onClick={onAdd}><Plus size={15}/></button>
     {actions(anchor,()=>setAnchor(undefined))}
     <details open={initiallyOpen} onToggle={event=>{
       if(event.currentTarget.open)expansion.delete(topic.id);

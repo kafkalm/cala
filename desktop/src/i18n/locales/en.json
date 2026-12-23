@@ -152,7 +152,6 @@
   "commanderRole": "Commander",
   "workerRole": "Worker",
   "commanderAgent": "Commander Agent",
-  "commanderMissing": "Configure a Commander in Project settings first",
   "commanderLoadError": "Could not load Commander",
   "workerRace": "Worker Race",
   "workerRaceHint": "Two or more workers tackle the same request independently. You or the Commander choose the result for the team.",

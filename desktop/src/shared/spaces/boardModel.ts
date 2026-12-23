@@ -348,10 +348,10 @@ export function activityGroups(index: BoardIndex, requests: PendingTask[]) {
   const merges = [...queue.pending, ...queue.uncertain].filter(item => claim(item.taskId));
   const unread = index.unread.filter(item => claim(item.taskId));
   const merged = queue.merged.filter(item => claim(item.taskId));
-  const count = needsYou.length + merges.length;
+  const count = needsYou.length + merges.length + unread.length;
   return {
     needsYou, merges, unread, merged, count, checking: queue.checking,
-    empty: !count && !unread.length && !merged.length && !queue.checking,
+    empty: !count && !merged.length && !queue.checking,
     hasUnread: (id: string) => !!index.tasksById.get(id)?.unread_event,
   };
 }

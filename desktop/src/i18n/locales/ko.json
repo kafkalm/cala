@@ -152,7 +152,6 @@
   "commanderRole": "지휘",
   "workerRole": "실행",
   "commanderAgent": "지휘 에이전트",
-  "commanderMissing": "프로젝트 설정에서 지휘 에이전트를 먼저 지정하세요",
   "commanderLoadError": "지휘 설정을 불러올 수 없습니다",
   "workerRace": "실행 에이전트 경쟁",
   "workerRaceHint": "두 명 이상의 실행 에이전트가 같은 요청을 각자 수행합니다. 사용자 또는 지휘 에이전트가 결과를 선택합니다.",

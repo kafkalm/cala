@@ -2,7 +2,7 @@ import { RecentMap } from '../../ui/RecentMap';
 import { currentLocale, uiText } from '../../i18n';
 import { RaceSessionAction } from '../topics/RaceRound';
 import { pendingRaces, raceBoard } from '../topics/raceBoard';
-import { raceDefaults } from '../topics/raceDraft';
+import { hasOpenTopicRace, raceDefaults } from '../topics/raceDraft';
 import type { RaceSource } from '../topics/RaceFields';
 import { useWorkspaceScroll } from './useWorkspaceScroll';
 import type { useWorkspaceRoute } from './useWorkspaceRoute';
@@ -48,7 +48,6 @@ import type { WorkspaceProps } from './SpaceWorkspace';
 
 type Navigation = {
   fullscreenClick?: (event: React.MouseEvent) => boolean;
-  canConfigureProject?: boolean;
   feedbackOnly?: boolean;
   foldExecution?: boolean;
   multiline?: boolean;
@@ -659,7 +658,6 @@ export function useWorkspace(
       const project = projectsById.get(item.project_id);
       const ref = workspaceRef(item.id);
       const races = item.races || [];
-      const primary = races.some((r) => !r.decision && !r.commander);
       const rounds = races.length ? raceBoard(cardTasks, races) : undefined;
       const start = () => {
         setRaceSource({
@@ -675,7 +673,6 @@ export function useWorkspace(
         <TopicExecutionCard
           expansion={cardExpansion}
           rounds={rounds}
-          blockAdd={primary}
           topic={item}
           order={project?.card_extensions}
           zones={project?.card_extension_zones}
@@ -685,7 +682,7 @@ export function useWorkspace(
             <TopicActions
               anchor={anchor}
               closeContext={closeContext}
-              onRace={primary ? undefined : start}
+              onRace={hasOpenTopicRace(races) ? undefined : start}
               onArchived={() => {
                 const position = visibleBoardRows.indexOf(card);
                 setUndoCards((rows) => [...rows.filter((row) => row.id !== card.id), { ...card, position }]);
@@ -928,18 +925,10 @@ export function useWorkspace(
           multiline={nav.multiline}
           destination={
             editor === 'task' && selected
-              ? { id: workspaceRef(selected.id).id, title: selected.title, start: startTask }
+              ? { id: workspaceRef(selected.id).id, title: selected.title, racing: hasOpenTopicRace(selected.races), start: startTask }
               : undefined
           }
           paused={view !== 'KANBAN'}
-          configure={
-            !nav.canConfigureProject
-              ? undefined
-              : (hostId, id) => {
-                  setSettingsProject(workspaceKey(hostId, id));
-                  setView('PROJECT_AGENT');
-                }
-          }
           initialPrompt={input}
           appearance={appearance}
           api={host}

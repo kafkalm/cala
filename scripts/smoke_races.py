@@ -62,6 +62,18 @@ def wait_done(topic_id):
     raise AssertionError("Follow-up session did not complete")
 
 
+def add_session(topic):
+    task = call("tasks", dict(topic_id=topic, title="Notes", prompt="Notes", **worker))
+    assert not task.get("race_state")
+    path = "tasks/" + task["id"]
+    call(path + "/run", {})
+    for _ in range(100):
+        if call(path)["status"] == "completed":
+            return checkout(task["id"])
+        time.sleep(.1)
+    raise AssertionError("Parallel session did not complete")
+
+
 def run():
     executables = call("agents/installations?executables_only=true")["agents"]
     assert any(row["id"] == "codex" and row["installed"] for row in executables)
@@ -97,6 +109,11 @@ def run():
     assert not snapshot["topics"][0].get("git")
     assert all(row["race_state"] == "candidate" for row in snapshot["tasks"])
 
+    # A race-first Topic gets its own regular checkout on demand.
+    original = add_session(topic)
+    assert original not in (left, right)
+    (original / "notes").write_text("keep")
+
     def fork(kind, topic_id=topic, **kwargs):
         return call("topics/" + topic_id + "/races", dict(prompt="Review",
                     race=dict(kind=kind, contestants=[dict(agent=worker)] * 2, **kwargs)))["race"]
@@ -123,7 +140,8 @@ def run():
     assert (left / "worker-marker").read_text() == "done"
     assert prompts(y) == ["Review"] and prompts(b) == ["fixture-delegation"]
     before = call("tasks/" + b)["session"]["native_session_id"]
-    adoption = dict(task_id=b, continue_prompt="采用这个方案，按原要求继续。")
+    assert call("races/" + start["race"] + "/adopt", dict(task_id=b))["changed"]
+    adoption = dict(task_id=b, confirm=True, continue_prompt="采用这个方案，按原要求继续。")
     for _ in range(2):
         assert call("races/" + start["race"] + "/adopt", adoption)["decision"] == b
     call("races/" + start["race"] + "/adopt", dict(task_id=a), expected=400)
@@ -144,6 +162,7 @@ def run():
     call("tasks/" + a + "/reply", dict(prompt="read-only", expected_idle=True), expected=409)
     task = call("tasks", dict(topic_id=topic, title="Continue", prompt="continue", agent="codex"))
     assert Path(task["worktree"]) == right
+    assert (original / "notes").read_text() == "keep" and not (right / "notes").exists()
     assert call("snapshot")["topics"][0]["status"] == "working"
     call("tasks/" + task["id"] + "/run", {})
 
@@ -173,6 +192,15 @@ def run():
     assert all(e["summary"] == "Race selected" for e in call("races/" + nested["race"]))
     assert all((checkout(t) / "worker-marker").read_text() == "initial" for t in roots)
 
+    # Per-session choices work with or without a project commander.
+    lead = dict(agent, reasoning_effort="high", permission_mode="ask_for_approval")
+    started = call("topics/start", dict(project_id="inspiration", title="Pair", prompt="Review",
+                                        orchestrate=True, commander=lead, **worker))["task"]
+    assert started["session"]["model"] == lead["model"]
+    assert started["session"]["reasoning_effort"] == "high"
+    assert started["worker_config"]["model"] == worker["model"]
+    wait_done(started["topic_id"])
+
     # An existing, non-orchestrated Topic can race without changing its original checkout.
     plain = call("topics/start", dict(project_id="inspiration", title="Ordinary", prompt="Draft"))
     plain_id = plain["topic"]["id"]
@@ -190,12 +218,18 @@ def run():
     wait_done(plain_id)
     assert len(call("orchestrations/" + team["id"])["dispatched_task_ids"]) == 2
     assert not call("tasks/" + plain["task"]["id"])["orchestrate"]
+    (original / "draft").write_text("staged")
+    subprocess.check_call(["git", "add", "draft"], cwd=original)
     (original / "draft").write_text("uncommitted")
+    (original / "new-file").write_text("untracked")
     race = fork("individual", plain_id)
+    assert add_session(plain_id) == original
     first, second = finished(race)
     assert len({original, checkout(first), checkout(second)}) == 3
     assert original.parent == checkout(first).parent == checkout(second).parent
     assert (checkout(first) / "draft").read_text() == "uncommitted"
+    assert (checkout(second) / "new-file").read_text() == "untracked"
+    assert subprocess.check_output(["git", "show", ":draft"], cwd=original) == b"staged"
     (checkout(second) / "draft").write_text("revision")
     (original / "draft").write_text("kept")
     assert call("races/" + race + "/adopt", dict(task_id=second))["changed"]
@@ -205,6 +239,11 @@ def run():
     next_task = call("tasks", dict(topic_id=plain_id, title="Continue", prompt="Continue", agent="codex"))
     assert Path(next_task["worktree"]) == checkout(second)
     assert (original / "draft").read_text() == "kept"
+    call("projects/inspiration/orchestrator", worker, method="PUT")
+    team = call("tasks", {**append, "commander": lead})
+    assert team["session"]["model"] == lead["model"]
+    assert team["worker_config"]["model"] == worker["model"]
+    assert call("projects/inspiration/orchestrator")["model"] == worker["model"]
     print("PASS existing Topics, teams, rework, worker race, conflict, adoption and repeated race")
 
 

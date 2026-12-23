@@ -187,10 +187,17 @@
 .ios-app .race-agents {height:111px}
 .ios-app .execution-card:has(.race-round) {--text-muted:var(--text-secondary)}
 .ios-app :is(.race-round,.race-session-action) :is(button,.race-bar) {min-height:44px}
+.ios-app .race-round .execution-task-head:has(>.race-choose,>.race-stop) {
+  >.execution-task-link:not([data-direct]) {padding-block-start:0}
+  .execution-task-title {min-height:44px}
+  >button:is(.race-choose,.race-stop) {
+    margin-block:0;border-block:7px solid transparent;background-clip:padding-box;
+  }
+}
 @media(max-width:680px){
   :where(.ios-app) {
-   .race-entry.is-team .combined-agent,.project-commander {grid-template-columns:86px minmax(0,1fr)}
-   :is(.race-entry.is-team .combined-agent,.project-commander):is(:lang(zh),:lang(ko),:lang(ja)) {grid-template-columns:54px minmax(0,1fr)}
+   .race-entry.is-team .combined-agent {grid-template-columns:86px minmax(0,1fr)}
+   .race-entry.is-team .combined-agent:is(:lang(zh),:lang(ko),:lang(ja)) {grid-template-columns:54px minmax(0,1fr)}
   }
 }
 .ios-app .topic-create-dialog footer .settings-primary {min-height:44px}
@@ -208,7 +215,6 @@
 .ios-app .race-fields:has(.race-judge) {min-height:164px}
 .ios-app .race-info {width:44px;min-height:44px}
 .ios-app .race-entry .combined-agent-trigger,
-.ios-app .project-commander,
 .ios-app .race-add {min-height:44px}
 .ios-app .race-remove {min-width:40px;min-height:40px;justify-content:center}
 .ios-app .race-entry.is-team .race-remove {top:0;right:4px}
@@ -220,7 +226,6 @@
  .ios-app .race-toggle .race-info {width:38px}
  .ios-app .race-entry.is-team {padding-inline:10px}
  .ios-app .race-entry.is-team .combined-agent-trigger {padding-inline:2px;gap:4px}
- .ios-app .project-commander .topic-commander {padding-inline:3px;gap:4px}
  .ios-app .race-entry .agent-trigger-access {font-size:var(--type-meta)}
  .ios-app .race-agents .race-entry {padding-block:3px}
 }

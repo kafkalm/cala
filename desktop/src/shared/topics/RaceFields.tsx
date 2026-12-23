@@ -57,7 +57,7 @@ export function RaceFields({options,kind,entries,update,busy,api,hostId,automati
  }
  const add=uiText('addEntry',{value:entryLabel(entries.length)});
  const entryName=(i:number)=>(worker?uiText('workerRole'):uiText('agentLabel'))+' '+entryLabel(i);
- const pick=(index:number,key:keyof RaceEntry,label:string)=><AgentPicker options={options} label={label} value={entries[index][key]} api={api} hostId={hostId} disabled={busy}
+ const pick=(index:number,key:keyof RaceEntry,label:string)=><AgentPicker openAbove options={options} label={label} value={entries[index][key]} api={api} hostId={hostId} disabled={busy}
   onChange={choice=>update(entries.map((entry,i)=>i===index?{...entry,[key]:choice}:entry))}/>;
  return <div className="race-fields">
  <div ref={roster} className={team?'race-teams':'race-agents'}>

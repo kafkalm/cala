@@ -30,7 +30,13 @@ fn git(dir: &Path, args: &[&str]) -> Result<String> {
 pub(super) fn snapshot(dir: &Path) -> Result<String> {
     let tmp = tempfile::tempdir()?;
     let index = tmp.path().join("index");
-    run(dir, &["read-tree", "HEAD"], Some(&index))?;
+    // Keep Git's stat cache for unchanged files. Reset only the copy to HEAD
+    // so staged changes never determine which working files enter the race.
+    let current = dir.join(git(dir, &["rev-parse", "--git-path", "index"])?);
+    if current.exists() {
+        std::fs::copy(current, &index)?;
+    }
+    run(dir, &["read-tree", "--reset", "HEAD"], Some(&index))?;
     run(dir, &["add", "--all", ":/"], Some(&index))?;
     Ok(String::from_utf8(run(dir, &["write-tree"], Some(&index))?)?
         .trim()
@@ -86,12 +92,15 @@ impl Forks {
                     && !root.join(format!("race-{word}-1")).exists()
             })
             .unwrap();
-        for i in 0..count {
+        // Bound concurrent checkouts and keep roster order even when B finishes first.
+        let checkout = |i| -> Result<PathBuf> {
             let name = format!("race-{group}-{}", i + 1);
             let tree = root.join(&name);
             git(
                 &result.project,
                 &[
+                    "-c",
+                    "checkout.workers=4",
                     "worktree",
                     "add",
                     "-b",
@@ -101,20 +110,34 @@ impl Forks {
                     &head,
                 ],
             )?;
-            result.trees.push(tree.clone());
+            Ok(tree)
+        };
+        for i in (0..count).step_by(2) {
+            let (first, second) = std::thread::scope(|scope| {
+                let second = (i + 1 < count).then(|| scope.spawn(|| checkout(i + 1)));
+                (checkout(i), second.map(|job| job.join().unwrap()))
+            });
+            // Register both successes before propagating either error for rollback.
+            let start = result.trees.len();
+            let first = first.map(|tree| result.trees.push(tree));
+            let second = second.map(|out| out.map(|tree| result.trees.push(tree)));
+            first?;
+            second.transpose()?;
             if result.base != original {
-                git(
-                    &tree,
-                    &[
-                        "restore",
-                        "--source",
-                        &result.base,
-                        "--staged",
-                        "--worktree",
-                        "--",
-                        ".",
-                    ],
-                )?;
+                for tree in &result.trees[start..] {
+                    git(
+                        tree,
+                        &[
+                            "restore",
+                            "--source",
+                            &result.base,
+                            "--staged",
+                            "--worktree",
+                            "--",
+                            ".",
+                        ],
+                    )?;
+                }
             }
         }
         if let Some(source) = source {

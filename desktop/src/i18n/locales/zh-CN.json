@@ -152,7 +152,6 @@
   "commanderRole": "指挥",
   "workerRole": "执行",
   "commanderAgent": "指挥 Agent",
-  "commanderMissing": "请先在项目设置中配置指挥 Agent",
   "commanderLoadError": "无法读取指挥配置",
   "workerRace": "执行会话竞赛",
   "workerRaceHint": "至少 2 个执行 Agent 分别完成同一需求，由你或指挥选择采用哪个方案。",

@@ -74,7 +74,7 @@ async function test() {
   await desktop.locator('.space-workspace').waitFor();
 
   desktop.setDefaultTimeout(9000);
-  await desktop.locator('.notification-trigger .activity-dot').waitFor();
+  await desktop.locator('.notification-trigger strong').filter({ hasText: /^2$/ }).waitFor();
   const dot = desktop.locator('.project-attention.activity-dot').first();
   await dot.waitFor();
   await desktop.mouse.move(500, 100);
@@ -98,6 +98,7 @@ async function test() {
   await require('./fixtures/ios.cjs').openIOS(web, base);
   await web.locator('.intro-connect').tap();
   await web.locator('form input').fill(JSON.stringify(invite.qr_payload));
+  await web.locator('[data-tab=attention] .mobile-count').filter({ hasText: /^1$/ }).waitFor();
   await web.locator('[data-tab=attention]').tap();
   await web.locator('.unread-result').first().waitFor();
   await pause(500);
@@ -105,7 +106,8 @@ async function test() {
   assert.equal(await web.locator('.unread-result').count(), 1);
   await web.locator('.activity-heading button').tap();
   await until(async () => !(await api('snapshot')).tasks.some((t) => t.unread_event));
-  await desktop.locator('.notification-trigger .activity-dot').waitFor({ state: 'detached' });
+  await web.locator('[data-tab=attention] .mobile-count').waitFor({ state: 'detached' });
+  await desktop.locator('.notification-trigger strong').waitFor({ state: 'detached' });
   console.log('iOS batch passed', dir);
 }
 

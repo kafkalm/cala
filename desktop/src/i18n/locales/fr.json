@@ -152,7 +152,6 @@
   "commanderRole": "Coordinateur",
   "workerRole": "Exécutant",
   "commanderAgent": "Agent coordinateur",
-  "commanderMissing": "Définissez un coordinateur dans les paramètres du projet",
   "commanderLoadError": "Impossible de charger le coordinateur",
   "workerRace": "Course des exécutants",
   "workerRaceHint": "Au moins deux exécutants réalisent la même demande séparément. Vous ou le coordinateur choisissez le résultat à retenir.",

@@ -7,7 +7,6 @@ pub(crate) struct AgentChoice {
     pub(crate) agent: Option<String>,
     #[serde(default, deserialize_with = "optional_selection")]
     pub(crate) model: Option<Option<String>>,
-    pub(crate) commander_permission_mode: Option<String>,
     pub(crate) permission_mode: Option<String>,
     pub(crate) reasoning_effort: Option<String>,
 }
@@ -17,15 +16,33 @@ pub(crate) fn optional_selection<'de, D: serde::Deserializer<'de>>(
     Option::<String>::deserialize(d).map(Some)
 }
 
-impl AgentChoice {
+#[derive(Default, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct SessionChoice {
+    #[serde(flatten)]
+    pub(crate) worker: AgentChoice,
+    pub(crate) commander: Option<AgentChoice>,
+    // Older clients only override the project commander's permissions.
+    pub(crate) commander_permission_mode: Option<String>,
+}
+
+impl SessionChoice {
     pub(crate) fn check_session(&self, session: bool) -> Result<()> {
         anyhow::ensure!(
             !session
-                || (self.permission_mode.is_none() && self.commander_permission_mode.is_none()),
+                || (self.worker.permission_mode.is_none()
+                    && self.commander_permission_mode.is_none()
+                    && self
+                        .commander
+                        .as_ref()
+                        .is_none_or(|c| c.permission_mode.is_none())),
             "Choose permissions in Cala"
         );
         Ok(())
     }
+}
+
+impl AgentChoice {
     pub(crate) fn spec<'a>(
         &'a self,
         default: &'a (String, Option<String>),

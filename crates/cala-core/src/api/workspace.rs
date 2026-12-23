@@ -258,7 +258,7 @@ pub(super) async fn topic(State(app): State<Arc<App>>, Json(body): Json<StartTop
 }
 
 #[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
+// The flattened SessionChoice rejects unknown fields after consuming both roles.
 pub(super) struct StartTopic {
     #[serde(default)]
     auto_title: bool,
@@ -268,11 +268,11 @@ pub(super) struct StartTopic {
     #[serde(default)]
     attachments: Vec<crate::attachments::Attachment>,
     #[serde(flatten)]
-    agent: AgentChoice,
+    agent: SessionChoice,
 }
 
 impl StartTopic {
-    fn with_attachments(self, app: &App) -> Result<(NewTopic, AgentChoice)> {
+    fn with_attachments(self, app: &App) -> Result<(NewTopic, SessionChoice)> {
         let mut topic = self.topic;
         if !self.attachments.is_empty() {
             let prompt = topic.prompt.get_or_insert_with(|| topic.title.clone());
@@ -304,7 +304,7 @@ pub(super) async fn start_topic(
         .cloned();
     let race = body.race.take();
     let (topic, agent) = body.with_attachments(&app)?;
-    super::tasks::validate_choice(&app, &agent).await?;
+    super::tasks::validate_session(&app, &agent).await?;
     validate_topic(&app, &topic).await?;
     let key = operation.as_ref().map(|axum::Extension(id)| id.0.as_str());
     let created = if let Some(race) = race {
@@ -537,15 +537,24 @@ pub(super) async fn run_topic(
     State(app): State<Arc<App>>,
     Path(id): Path<String>,
     session: Option<axum::Extension<crate::agent_cli::Identity>>,
-    input: Option<Json<AgentChoice>>,
+    input: Option<Json<SessionChoice>>,
 ) -> ApiResult {
     let worker = input.map(|Json(choice)| choice).unwrap_or_default();
     worker.check_session(session.is_some())?;
-    super::tasks::validate_choice(&app, &worker).await?;
+    super::tasks::validate_session(&app, &worker).await?;
     let _guard = app.topic_start.lock().unwrap();
     let task = app.db.topics().entry(&id, &worker, &app.data)?;
     if task.status == "queued" {
         return Ok(Json(launch(app.clone(), task.id, None)?));
     }
     Ok(Json(json!(task)))
+}
+
+#[test]
+fn parse_workspace_choices() {
+    let mut body =
+        json!({"project_id":"p","title":"T","agent":"codex","commander":{"agent":"claude"}});
+    assert!(serde_json::from_value::<StartTopic>(body.clone()).is_ok());
+    body["unknown"] = true.into();
+    assert!(serde_json::from_value::<StartTopic>(body).is_err());
 }

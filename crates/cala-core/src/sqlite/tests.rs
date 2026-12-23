@@ -529,7 +529,7 @@ fn same_topic_session_creation_records_the_parent() -> Result<()> {
     let choice: crate::task::agent_choice::AgentChoice = serde_json::from_value(json!({}))?;
     let defaults = db.topic_agent(&parent.topic_id)?;
     let spec = choice.spec(&defaults, &parent.topic_id, "review", "check", None)?;
-    let create = |caller| db.tasks().create(&spec, None, false, None, caller);
+    let create = |caller| db.tasks().create(&spec, None, None, caller);
     let child = create(Some(&parent.id))?;
     assert_eq!(child.parent_task_id.as_ref(), Some(&parent.id));
     assert!(create(None)?.parent_task_id.is_none());

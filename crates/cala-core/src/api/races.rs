@@ -238,15 +238,13 @@ pub(super) async fn start(
         for (i, c) in race.contestants.iter().enumerate() {
             let tree = &forks.trees[i];
             let title = format!("{} · {}", entry_label(i), task_name);
-            let task = c
-                .agent
-                .spec(&default, &topic, &title, prompt, Some(tree))?
-                .insert(&tx)?;
-            if let Some(w) = &c.worker {
-                let w = w.spec(&default, &topic, &title, prompt, Some(tree))?;
-                let (connection, model, effort) = w.resolved(&tx)?;
-                tx.execute("INSERT INTO orchestration_roots(task_id,provider,model,permission_mode,connection_id,reasoning_effort) VALUES(?,?,?,?,?,?)",params![task,w.agent,model,w.permission_mode,connection,effort])?;
-            }
+            let root = c.agent.spec(&default, &topic, &title, prompt, Some(tree))?;
+            let task = if let Some(w) = &c.worker {
+                let worker = w.spec(&default, &topic, &title, prompt, Some(tree))?;
+                root.insert_team(&tx, &worker)?
+            } else {
+                root.insert(&tx)?
+            };
             tx.execute(
                 "INSERT INTO racers(race,task,tree) VALUES(?,?,?)",
                 params![id, task, tree.to_string_lossy()],
@@ -432,8 +430,17 @@ fn decide(app: &Arc<App>, id: &str, body: Decision, owner: Option<String>) -> Re
     let resume = winner != "original" && commander.is_none();
     // Reading a large original checkout must not stall unrelated sessions.
     if decision.is_none() && resume && !body.confirm {
-        if let Some(dir) = source.as_ref() {
-            if git::snapshot(std::path::Path::new(dir))? != base {
+        // A Topic started as a race may have gained its first regular session since launch.
+        let original = match &source {
+            Some(dir) => Some(PathBuf::from(dir)),
+            None => app
+                .db
+                .topics()
+                .worktree(&topic, &app.data)?
+                .filter(|p| p.exists()),
+        };
+        if let Some(dir) = original {
+            if git::snapshot(&dir)? != base {
                 return Ok(json!({"changed":true}));
             }
         }
@@ -466,14 +473,12 @@ fn decide(app: &Arc<App>, id: &str, body: Decision, owner: Option<String>) -> Re
                 |r| r.get(0),
             )
             .context("Choose a completed entry")?;
-        if let Some(dir) = source {
-            if commander.is_some() {
-                git::apply(&PathBuf::from(dir), &PathBuf::from(tree), &base)?;
-            } else {
-                ensure!(!tx.query_row(
-                    "SELECT EXISTS(SELECT 1 FROM tasks WHERE topic_id=? AND status IN ('running','needs_input','waiting_for_approval'))",
-                    [&topic],|r|r.get::<_,bool>(0))?,"Finish tasks in the original workspace first");
-            }
+        if commander.is_none() {
+            ensure!(!tx.query_row(
+                "SELECT EXISTS(SELECT 1 FROM tasks WHERE topic_id=? AND status IN ('running','needs_input','waiting_for_approval'))",
+                [&topic],|r|r.get::<_,bool>(0))?,"Finish tasks in the original workspace first");
+        } else if let Some(dir) = source {
+            git::apply(&PathBuf::from(dir), &PathBuf::from(tree), &base)?;
         }
     }
     // Claim before recording the choice so watchers see needs_you -> working

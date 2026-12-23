@@ -152,7 +152,6 @@
   "commanderRole": "指揮",
   "workerRole": "執行",
   "commanderAgent": "指揮 Agent",
-  "commanderMissing": "請先在專案設定中指定指揮 Agent",
   "commanderLoadError": "無法讀取指揮設定",
   "workerRace": "執行者競賽",
   "workerRaceHint": "至少 2 個執行 Agent 分別完成同一需求，由你或指揮選擇採用哪個方案。",
