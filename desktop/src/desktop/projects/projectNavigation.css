@@ -358,7 +358,7 @@
 .sidebar-usage header strong {min-width:0;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;color:var(--text-main);font-size:var(--type-body)}
 .sidebar-usage header span {flex:none}
 .sidebar-usage p {padding:16px 14px}
-.sidebar-quota {--quota-inset:16px;display:flex;flex-direction:column;width:320px}
+.sidebar-quota {--quota-inset:16px;display:flex;flex-direction:column;width:min(344px,calc(100vw - 24px))}
 .sidebar-quota header,.quota-manage {flex:none}
 .quota-manage {display:flex;align-items:center;justify-content:space-between;width:100%;min-height:44px;padding:10px var(--quota-inset);border-top:1px solid var(--seam);font-size:var(--type-body);color:var(--text-main)}
 .quota-manage:is(:hover,:focus-visible) {background:var(--selected)}
@@ -368,7 +368,7 @@
 .sidebar-quota header button:hover {background:var(--selected)}
 .sidebar-accounts {
   display:grid;
-  grid-template-columns:minmax(3em,max-content) minmax(44px,1fr) auto;
+  grid-template-columns:minmax(0,1fr) auto;
   column-gap:12px;
   padding-inline:var(--quota-inset);
   overflow:auto;
@@ -391,9 +391,11 @@
   margin-top:10px;
   text-align:start;
 }
-.sidebar-accounts .am-window {row-gap:5px}
-.sidebar-accounts .am-window time {grid-column:1/-1;grid-row:2;text-align:start;line-height:var(--leading-control)}
-.sidebar-accounts .am-window>span {max-width:8em}
+.sidebar-accounts .am-window {row-gap:5px;align-items:baseline}
+.sidebar-accounts .am-window>span {max-width:none}
+.sidebar-accounts .am-window strong {grid-column:2}
+.sidebar-accounts .am-window meter {grid-column:1/-1;grid-row:auto}
+.sidebar-accounts .am-window time {grid-column:1/-1;grid-row:auto;text-align:start;line-height:var(--leading-control)}
 .sidebar-totals {display:flex;justify-content:space-between;flex-wrap:wrap;gap:10px;padding:12px 14px}
 .sidebar-totals b {display:block;margin-top:4px;font-size:16px;line-height:20px;color:var(--text-main)}
 .sidebar-week[hidden] {display:none}
