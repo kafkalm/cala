@@ -42,6 +42,7 @@ import {
 type Props = {
   topic: Snapshot['topics'][number];
   tasks: ExecutionTask[];
+  onGit?: (anchor: HTMLButtonElement) => void;
   order: string[];
   zones?: ZoneMap;
   api: WorkspaceApi;
@@ -231,7 +232,9 @@ function ItemSummary({
   item,
   topic,
   expand,
+  onGit,
 }: {
+  onGit?: Props['onGit'];
   item: ExtensionItem;
   topic?: CardContext['topic'];
   expand: (id: string) => void;
@@ -244,6 +247,10 @@ function ItemSummary({
     title,
     className: 'card-extension-item',
   };
+  if (item.extension === 'git' && onGit)
+    return <button type="button" {...attrs} aria-haspopup="menu" onClick={e => onGit(e.currentTarget)}>
+      {content}
+    </button>;
   return item.url ? (
     <a {...attrs} href={item.url} target="_blank" rel="noreferrer">
       {content}
@@ -515,8 +522,10 @@ function CardZone({
   topic,
   initial,
   change,
+  onGit,
   children,
 }: {
+  onGit?: Props['onGit'];
   topic: Props['topic'];
   zone: Zone;
   group: Summary[Zone];
@@ -534,7 +543,7 @@ function CardZone({
   const summary = (
     <>
       {(zone === 'below_title' || !open) &&
-        group.visible.map((item) => <ItemSummary key={item.id} item={item} topic={topic} expand={expand} />)}
+        group.visible.map((item) => <ItemSummary key={item.id} item={item} topic={topic} expand={expand} onGit={onGit} />)}
       <Collapsible.Trigger
         ref={trigger}
         className="extension-expand"
@@ -601,6 +610,7 @@ export function CardExtensions({ children, ...props }: Props & { children: React
     const initial = expanded[zone];
     return (
       <CardZone
+        onGit={props.onGit}
         zone={zone}
         topic={topic}
         group={group}

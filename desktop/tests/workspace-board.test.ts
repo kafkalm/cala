@@ -4,6 +4,8 @@ import {
   indexBoard,
   cardProgress,
   mergeQueue,
+  gitSessions,
+  latestSession,
   boardView,
   boardTaskStatus,
   boardDestination,
@@ -221,6 +223,20 @@ test('race history stays searchable without creating alerts or replacing the ado
   );
   assert.ok(searchDestinations(index, 'Space').some((item) => item.id === 'loser'));
 });
+test('Topic Git actions use the most recently finished session in the active checkout', () => {
+  const tasks = [
+    {id:'previous',worktree:'old',status:'completed',timing:{finished_at:500}},
+    {id:'recent',worktree:'active',status:'completed',timing:{finished_at:300}},
+    {id:'newer',worktree:'active',status:'completed',timing:{finished_at:100}},
+    {id:'busy',worktree:'active',status:'running'},
+    {id:'racer',worktree:'race',race_state:'candidate',status:'completed',timing:{finished_at:600}},
+  ] as Snapshot['tasks'];
+  const checkout = gitSessions(tasks);
+  assert.deepEqual(checkout.map(t => t.id), ['recent','newer','busy']);
+  assert.equal(latestSession(checkout.filter(t => t.status === 'completed'))?.id, 'recent');
+  assert.equal(latestSession([]), undefined);
+});
+
 test('merge queue counts shared checkouts once, across projects, after execution finishes', () => {
   const states = [
     'dirty',

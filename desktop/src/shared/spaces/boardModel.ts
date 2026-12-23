@@ -322,6 +322,19 @@ export type TopicGit = {
   oid?: string;
 };
 
+// Use the same checkout as Core, even when an older branch finished later.
+export function gitSessions(tasks: ExecutionTask[]) {
+  const eligible = tasks.filter(task => !task.race_state);
+  const tree = eligible.findLast(task => task.worktree)?.worktree;
+  return tree ? eligible.filter(task => task.worktree === tree) : eligible;
+}
+
+export function latestSession(tasks: ExecutionTask[]) {
+  return tasks.reduce<ExecutionTask | undefined>((last, task) =>
+    last && (last.timing?.finished_at ?? 0) > (task.timing?.finished_at ?? 0) ? last : task,
+    undefined);
+}
+
 export function mergeQueue(index: BoardIndex) {
   const pending = [],
     uncertain = [],
@@ -334,14 +347,8 @@ export function mergeQueue(index: BoardIndex) {
       checking = true;
       continue;
     }
-    const tasks = index.tasksByTopic.get(topic.id)?.filter((task) => !task.race_state);
-    if (!tasks?.length) continue;
-    // Match Core's checkout in creation order, even if a previous session finished later.
-    const tree = tasks.at(-1)?.worktree;
-    const checkout = tree ? tasks.filter((task) => task.worktree === tree) : tasks;
-    const last = checkout.reduce((a, b) =>
-      (a.timing?.finished_at ?? 0) > (b.timing?.finished_at ?? 0) ? a : b,
-    );
+    const last = latestSession(gitSessions(index.tasksByTopic.get(topic.id) ?? []));
+    if (!last) continue;
     const item = {
       topicId: topic.id,
       taskId: last.id,

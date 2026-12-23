@@ -462,8 +462,11 @@ async fn classify(repo: &Path, dest: &Target, out: &mut HashMap<String, Value>) 
     Ok(())
 }
 
-async fn refresh(repo: &Path, remote_check: &mut Option<(Instant, bool)>) -> Result<Target> {
-    let dest = target(repo).await?;
+async fn refresh(
+    repo: &Path,
+    dest: Target,
+    remote_check: &mut Option<(Instant, bool)>,
+) -> Result<Target> {
     let Some(remote) = &dest.remote else {
         return Ok(dest);
     };
@@ -510,13 +513,23 @@ async fn scan(
             .unwrap_or_else(|_| json!({"state":"unknown"}));
         out.insert(t.id.clone(), value);
     }
-    if out.values().any(|v| v["state"] == "committed") {
-        if let Ok(dest) = refresh(repo, remote_check).await {
-            let _ = classify(repo, &dest, &mut out).await;
+    let committed = out.values().any(|v| v["state"] == "committed");
+    if !committed && !out.values().any(|v| v["state"] == "dirty") {
+        return out;
+    }
+    if let Ok(dest) = target(repo).await {
+        for item in out.values_mut().filter(|v| v["state"] == "dirty") {
+            item["target"] = json!(dest.name);
+            item["local"] = json!(dest.remote.is_none());
         }
-        for item in out.values_mut().filter(|v| v["state"] == "committed") {
-            item["state"] = json!("unknown");
+        if committed {
+            if let Ok(dest) = refresh(repo, dest, remote_check).await {
+                let _ = classify(repo, &dest, &mut out).await;
+            }
         }
+    }
+    for item in out.values_mut().filter(|v| v["state"] == "committed") {
+        item["state"] = json!("unknown");
     }
     out
 }
@@ -584,8 +597,8 @@ mod tests {
         assert_eq!(base(&db, &repo, &topics[0], "").await?, initial.unwrap());
         fs::write(tree.join("new"), "test")?;
         assert_eq!(
-            scan(&db, &repo, &topics, &mut None).await[&id]["state"],
-            "dirty"
+            scan(&db, &repo, &topics, &mut None).await[&id],
+            json!({"state":"dirty","target":"trunk","local":false})
         );
         git(&tree, &["add", "new"]).await?;
         assert_eq!(

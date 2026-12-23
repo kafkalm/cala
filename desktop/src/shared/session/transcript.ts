@@ -193,7 +193,12 @@ export function transcript(events:SessionEvent[], task:SessionTask, hasEarlier=f
       const params=p.params||{},item=params.item,method=p.method||'',turn=params.turnId||'turn';
       const stream='acp-message-'+turn+(piTool?'-'+piTool:'');
       const key=turn+'-'+(item?.id||params.itemId||id);
-      if(method==='item/agentMessage/delta')append('message-'+key,params.delta||'');
+      if(method==='item/agentMessage/delta'){
+        // A page can begin inside a fenced block. Wait for its start on backfill
+        // or the full item/completed snapshot before interpreting its Markdown.
+        const messageId='message-'+key;
+        if(!hasEarlier||startedAt||entries.has(messageId))append(messageId,params.delta||'');
+      }
       else if(method==='item/commandExecution/outputDelta')append('tool-'+key,params.delta||'','activity');
       else if(method==='turn/plan/updated')put({id:'plan-'+turn,kind:'plan',text:params.explanation||'',steps:params.plan||[]});
       else if(method==='turn/diff/updated'){

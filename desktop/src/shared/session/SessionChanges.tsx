@@ -22,8 +22,8 @@ function group(entries:Change[]) {
   return root;
 }
 
-type Props={api:WorkspaceApi;taskId:string;visible:boolean;revision:string;selected?:string;open:(path:string)=>void};
-export function SessionChanges({api,taskId,visible,revision,selected,open}:Props){
+type Props={api:WorkspaceApi;taskId:string;visible:boolean;revision:string;selected?:string;rowHeight?:number;open:(path:string)=>void};
+export function SessionChanges({api,taskId,visible,revision,selected,rowHeight=24,open}:Props){
   const [entries,setEntries]=useState<Change[]>();
   const [error,setError]=useState('');
   const [closed,setClosed]=useState(new Set<string>());
@@ -57,13 +57,13 @@ export function SessionChanges({api,taskId,visible,revision,selected,open}:Props
     visit(tree,0);
     return visibleRows;
   },[tree,closed]);
-  const list=useVirtualizer({count:rows.length,getScrollElement:()=>scroll.current,estimateSize:()=>24,overscan:8});
+  const list=useVirtualizer({count:rows.length,getScrollElement:()=>scroll.current,estimateSize:()=>rowHeight,overscan:8});
   return <section className="session-changes" aria-label={uiText('changedFiles')}>
     <header><FileDiff size={14}/><strong>{uiText('changedFiles')}</strong>{entries&&<small>{entries.length}</small>}</header>
     <div className="changes-scroll" ref={scroll}>{error&&<p role="alert">{error}</p>}<div style={{height:list.getTotalSize(),position:'relative'}}>
       {list.getVirtualItems().map(item=>{
         const {path,label,depth,file}=rows[item.index];
-        const style:React.CSSProperties={position:'absolute',top:item.start,insetInlineStart:depth*13,width:'calc(100% - '+depth*13+'px)',height:24};
+        const style:React.CSSProperties={position:'absolute',top:item.start,insetInlineStart:depth*13,width:'calc(100% - '+depth*13+'px)',height:rowHeight};
         if(!file){
           const expanded=!closed.has(path);
           return <button key={path} className="change-directory" style={style} title={path} aria-expanded={expanded}

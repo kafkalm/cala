@@ -1,0 +1,99 @@
+import React, {useCallback, useState} from 'react';
+import {Menu} from '@base-ui/react/menu';
+import {ArrowRight, ArrowUpFromLine, FileDiff, GitCommitHorizontal, GitMerge, LoaderCircle, X} from 'lucide-react';
+import {workspaceError, type WorkspaceApi} from '../../api/workspace';
+import {workspaceRef} from '../../api/workspaceSnapshot';
+import {uiText as t} from '../../i18n';
+import {Modal} from '../../ui/Modal';
+import {SessionChanges} from '../session/SessionChanges';
+import {DiffView} from '../session/SessionContent';
+import type {FilePatch} from '../session/transcript';
+import type {TopicGit} from '../spaces/boardModel';
+import type {ExecutionTask} from './TopicExecutionCard';
+
+export type GitSelection = {anchor: HTMLElement; session: ExecutionTask; whole: boolean};
+
+function Changes({api, id, close}: {api: WorkspaceApi; id: string; close: () => void}) {
+  const [path, select] = useState('');
+  const [patch, setPatch] = useState<FilePatch>();
+  const [error, setError] = useState('');
+  const read = useCallback<WorkspaceApi>((op, args) =>
+    api(op, {...args as object, ...workspaceRef(id)}), [api, id]);
+  React.useEffect(() => {
+    if (!path) return;
+    setError('');
+    let active = true;
+    read<FilePatch>('sessionChanges', {path}).then(file => {
+      if (active) setPatch(file);
+    }, e => { if (active) setError(workspaceError(e)) });
+    return () => { active = false };
+  }, [read, path]);
+  return <Modal className="project-editor project-sheet git-changes" aria-label={t('gitViewChanges')} onClose={close}>
+    <header className="project-sheet-heading">
+      <h1>{t('gitViewChanges')}</h1>
+      <button className="sheet-dismiss" aria-label={t('close')} onClick={close}><X size={16}/></button>
+    </header>
+    <SessionChanges api={read} taskId={id} visible revision="" selected={path}
+      rowHeight={40} open={select}/>
+    {error ? <p role="alert">{error}</p> : path && (patch?.path === path
+      ? <DiffView key={path} files={[patch]} full/> : <p role="status">{t('loading')}</p>)}
+  </Modal>;
+}
+
+export function GitActions({selection, name, git, running, api, refresh, close, enabled}: {
+  selection: GitSelection; name: string; git: TopicGit; running: number; api: WorkspaceApi;
+  refresh: () => Promise<void>; close: () => void; enabled: boolean;
+}) {
+  const {anchor, session, whole} = selection;
+  const [view, setView] = useState(false);
+  const [busy, setBusy] = useState('');
+  const [error, setError] = useState('');
+  const branch = git.target || t('gitDefaultBranch');
+  const dirty = git.state === 'dirty';
+  const scope = t(whole ? 'gitTopicScope' : 'gitSessionScope');
+  async function send(action: string) {
+    if (busy || !enabled) return;
+    setBusy(action);
+    setError('');
+    try {
+      await api('reply', {...workspaceRef(session.id), topic: workspaceRef(session.topic_id).id,
+        expected_idle: true, prompt: scope + '\n' + action});
+    } catch (e) {
+      setError(workspaceError(e));
+      setBusy('');
+      return;
+    }
+    close();
+    await refresh();
+  }
+  if (view) return <Changes api={api} id={session.id} close={close}/>;
+  function command(Icon: typeof GitMerge, label: string) {
+    return <Menu.Item nativeButton render={<button type="button"/>} closeOnClick={false}
+      disabled={!!busy || !enabled} onClick={() => void send(label)}>
+      {busy === label ? <LoaderCircle className="spin" size={15}/> : <Icon size={15}/>}
+      {label}
+    </Menu.Item>;
+  }
+  return <Menu.Root open onOpenChange={open => { if (!open && !busy) close() }}>
+    <Menu.Portal container={document.querySelector('.workspace-app')}>
+      <Menu.Positioner className="base-positioner" anchor={anchor} align={whole?'start':'end'} sideOffset={5} collisionPadding={8}>
+        <Menu.Popup className="agent-picker-menu base-popup git-actions" finalFocus={() => anchor}>
+          <div className="git-scope" title={name}>
+            <b>{t(whole?'gitWholeTopic':'gitThisSession')}</b>
+            {whole && <ArrowRight size={12}/>}<span>{name}</span>
+          </div>
+          {whole && running > 0 && <p role="status">{t('gitRunning',{count:running})}</p>}
+          <Menu.Item nativeButton render={<button type="button"/>} closeOnClick={false}
+            disabled={!!busy} onClick={() => setView(true)}><FileDiff size={15}/>{t('gitViewChanges')}</Menu.Item>
+          {git.state !== 'merged' && <>
+            <Menu.Separator/>
+            {dirty && command(GitCommitHorizontal,t('gitCommit'))}
+            {!git.local && command(ArrowUpFromLine,t(dirty?'gitCommitBranch':'gitPushBranch'))}
+            {command(GitMerge,t(git.local?'gitMergeLocal':dirty?'gitCommitTarget':'gitPushTarget',{branch}))}
+          </>}
+          {error && <p role="alert">{error}</p>}
+        </Menu.Popup>
+      </Menu.Positioner>
+    </Menu.Portal>
+  </Menu.Root>;
+}

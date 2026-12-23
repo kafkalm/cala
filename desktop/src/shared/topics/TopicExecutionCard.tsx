@@ -1,5 +1,6 @@
 import type {WorkspaceApi} from '../../api/workspace';
-import {isUnread,boardTaskStatus,type Snapshot} from '../spaces/boardModel';
+import {GitActions,type GitSelection} from './GitActions';
+import {isUnread,boardTaskStatus,gitSessions,latestSession,type Snapshot} from '../spaces/boardModel';
 import type {DeviceInfo} from '../settings/DeviceIsland';
 import {raceAgentDescription,CardExtensions,TaskMetadata} from './CardExtensions';
 import {defaultExtensions} from './cardExtensionModel';
@@ -16,7 +17,7 @@ import {nodeKey,orderSessions,raceAttention,sessionTree,type BoardRace,type Sess
 import {workspaceRef} from '../../api/workspaceSnapshot';
 import {Collapsible} from '@base-ui/react/collapsible';
 
-import {ListChecks,ArrowRight,CheckCircle2,ChevronDown,ChevronRight,Circle,CircleDashed,Diamond,Plus,MessageCircleQuestion,ShieldCheck,TriangleAlert,UsersRound} from 'lucide-react';
+import {MoreHorizontal,ListChecks,ArrowRight,CheckCircle2,ChevronDown,ChevronRight,Circle,CircleDashed,Diamond,Plus,MessageCircleQuestion,ShieldCheck,TriangleAlert,UsersRound} from 'lucide-react';
 import type {SessionTask} from '../session/transcript';
 import {TaskPreviewLine} from './TaskPreviewLine';
 import {formatTaskPreview,previewState,type TaskPreview} from './taskPreview';
@@ -68,6 +69,12 @@ function SessionList({nodes,branches,render}:{nodes:SessionNode[];branches:Map<s
 
 export function TopicExecutionCard({title,projectHeading,topic,order=defaultExtensions,zones,api,refresh,tasks,activeTask,onTask,onAdd,onAttention,snapshotAt,actions,blockAdd,rounds,expansion}:{expansion:Map<string,boolean>;rounds?:{ordinary:ExecutionTask[];current:BoardRace[];history:BoardRace[]};title:string;projectHeading?:React.ReactNode;topic:Snapshot['topics'][number];order?:string[];zones?:import('./cardExtensionModel').ZoneMap;api:WorkspaceApi;refresh:()=>Promise<void>;tasks:ExecutionTask[];activeTask:string;onTask:(task:ExecutionTask,trigger:HTMLElement)=>void;onAdd:()=>void;onAttention:(task:ExecutionTask,trigger:HTMLElement)=>void;snapshotAt?:number;actions:React.ReactNode;blockAdd?:boolean}){
   const titleSelection=useTextSelectionGesture();
+  const [selection,select]=useState<GitSelection>();
+  const checkout=topic.git&&topic.git.state!=='checking'&&topic.git.state!=='unknown'?gitSessions(tasks):[];
+  const finishedSessions=checkout.filter(task=>task.status==='completed');
+  const finishedIds=new Set(finishedSessions.map(task=>task.id));
+  const receiver=latestSession(finishedSessions);
+  const onGit=receiver?(anchor:HTMLButtonElement)=>select({anchor,session:receiver,whole:true}):undefined;
   // Native details toggles before its queued toggle event. Only restore on
   // mount so a render between them cannot write back an older preference.
   const [initiallyOpen]=useState(()=>expansion.get(topic.id)??true);
@@ -99,7 +106,15 @@ export function TopicExecutionCard({title,projectHeading,topic,order=defaultExte
     const name=adopted?label:entry!=null?identity:taskHeading(task,entry,topic);
     const titleText=entry==null?name:task.title+' · '+agent.full;
     const preview=formatTaskPreview(task,state,needsAction?actionText:undefined);
+    const canGit=!history&&finishedIds.has(task.id);
+    function openGit(anchor:HTMLElement){select({anchor,session:task,whole:false})}
+    const more=canGit&&<button type="button" className="session-git-more" aria-haspopup="menu"
+      aria-label={uiText('sessionActions')+' · '+titleText} onClick={e=>openGit(e.currentTarget)}>
+      <MoreHorizontal size={16}/>
+    </button>;
     const link=<button type="button" className="board-task-link execution-task-link" data-direct={sharedTitle||undefined} data-has-preview={!!preview||undefined} data-board-task={task.id} title={titleText} aria-label={entry!=null?titleText+' · '+label:undefined} aria-current={activeTask===task.id||undefined}
+      onContextMenu={canGit?e=>{e.preventDefault();openGit(e.currentTarget)}:undefined}
+      onKeyDown={canGit?e=>{if(e.key==='ContextMenu'||(e.shiftKey&&e.key==='F10')){e.preventDefault();openGit(e.currentTarget)}}:undefined}
       onClick={e=>(needsAction?onAttention:onTask)(task,e.currentTarget)}>
       {sharedTitle?<span className="execution-direct-head">
         <span className="execution-task-title">
@@ -107,13 +122,13 @@ export function TopicExecutionCard({title,projectHeading,topic,order=defaultExte
           <span className="sr-only">{title} · </span>
           <span className="execution-direct-status">{label}</span>
         </span>
-        <ChevronRight size={14} aria-hidden="true"/>
+        {!canGit&&<ChevronRight size={14} aria-hidden="true"/>}
       </span>:<span className="execution-task-title">
         {entry!=null&&!adopted?<RaceBadge index={entry} status={status}/>:needsAction?<ActionIcon size={14} aria-label={label}/>:team?<UsersRound size={15} aria-label={uiText('collaborate')+' · '+label}/>:<StateIcon size={14} aria-label={label}/>}
         {visible.length>1&&isUnread(task)&&<span className="activity-dot" role="img" aria-label={uiText('unread')}/>}
         <span className="execution-task-name">{name}</span>
         {(adopted||(!child&&entry==null&&order.includes('agent')))&&<span className="session-agent" title={agent.full}>{adopted?identity:agent.name}</span>}
-        {!team&&!action&&<ChevronRight className="session-open" size={14} aria-hidden="true"/>}
+        {!canGit&&!team&&!action&&<ChevronRight className="session-open" size={14} aria-hidden="true"/>}
       </span>}
       {needsAction&&<span className="execution-request">
         <span>{state==='issue'&&preview?preview.text:actionText}</span>
@@ -130,7 +145,7 @@ export function TopicExecutionCard({title,projectHeading,topic,order=defaultExte
     </button>;
     const metadata=entry!=null&&!adopted&&<span className="execution-task-meta"><TaskMetadata task={task} order={order.filter(id=>id!=='agent')}/></span>;
     if(!team||(entry!=null&&!team.length))return <div className="execution-task" key={task.id} data-state={state} data-child={child||undefined} data-entry={entry!=null&&!adopted||undefined}>
-      {!attention&&<div className="execution-task-head">{link}{action}</div>}
+      {!attention&&<div className="execution-task-head">{link}{more}{action}</div>}
       {attention}{metadata}
     </div>;
     const workers=team.flatMap(node=>'task' in node?[node.task]:node.round.race.decision?[]:node.round.groups.flat());
@@ -139,7 +154,7 @@ export function TopicExecutionCard({title,projectHeading,topic,order=defaultExte
     return <Collapsible.Root className="execution-task session-team" data-entry={entry!=null&&!adopted||undefined} key={task.id} data-state={state}
       defaultOpen={expansion.get(task.id)??false} onOpenChange={open=>{if(open)expansion.set(task.id,true);else expansion.delete(task.id)}}>
       <div className="execution-task-head">
-        {link}
+        {link}{more}
         <Collapsible.Trigger className="session-toggle" aria-label={uiText('teamTasks')+' · '+titleText}>
           {!!workers.length&&<span>{completed}/{workers.length}</span>}<ChevronRight size={15}/>
         </Collapsible.Trigger>
@@ -170,11 +185,14 @@ export function TopicExecutionCard({title,projectHeading,topic,order=defaultExte
         {projectHeading}
         <span className="execution-title"><ChevronDown size={14}/>{visible.some(isUnread)&&<span className="activity-dot" role="img" aria-label={uiText('unread')}/>}<strong title={title}>{title}</strong></span>
       </summary>
-      <CardExtensions topic={topic} tasks={visible} order={order} zones={zones} api={api} refresh={refresh}>
+      <CardExtensions onGit={onGit} topic={topic} tasks={visible} order={order} zones={zones} api={api} refresh={refresh}>
         {large?<SessionList nodes={top} branches={branches} render={node=>renderNode(node)}/>:
           <div className="session-tree">{top.map(node=>renderNode(node))}</div>}
         {large&&<SessionDirectory {...{title,topic,tasks,races,onTask,onAttention}}/>}
       </CardExtensions>
     </details>
+    {selection&&topic.git&&<GitActions selection={selection} name={taskHeading(selection.session,undefined,topic)} git={topic.git} api={api} refresh={refresh}
+      enabled={finishedIds.has(selection.session.id)&&topic.device?.state!=='offline'}
+      running={checkout.filter(t=>t.status==='running').length} close={()=>select(undefined)}/>}
   </article>;
 }

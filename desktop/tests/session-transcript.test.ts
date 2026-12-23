@@ -222,6 +222,20 @@ test('a local image uses the complete agent reply even when the last delta has i
  assert.equal(transcript(frames,task).at(-1)?.imageEvent,frames[1].id);
 });
 
+test('a page inside a Codex visualization never renders its HTML tail as prose',()=>{
+ const start={method:'item/started',params:{turnId:'t',item:{type:'agentMessage',id:'a',text:''}}};
+ const opening='```visualize Card\n<style>\n';
+ const tail='#tg .menu {display:none}\n</style>\n```';
+ const delta=(delta:string)=>({method:'item/agentMessage/delta',params:{turnId:'t',itemId:'a',delta}});
+ const history=events([start,delta(opening),delta(tail),
+   {method:'item/completed',params:{turnId:'t',item:{...start.params.item,text:opening+tail}}}]);
+ const replies=(page:SessionEvent[])=>transcript(page,task,true).filter(row=>row.kind==='assistant').map(row=>row.text);
+ assert.deepEqual(replies(history.slice(2,3)),[]);
+ assert.deepEqual(replies(history.slice(2)),[opening+tail]);
+ assert.deepEqual(replies(history.slice(0,2)),[opening]);
+ assert.deepEqual(replies(history.slice(0,3)),[opening+tail]);
+});
+
 test('interleaved streams update in place and keep the latest event for scroll restoration',()=>{
  const delta=(itemId:string,delta:string)=>({method:'item/agentMessage/delta',params:{turnId:'t',itemId,delta}});
  const list=events([delta('first','A'),delta('second','B'),delta('first','C')]);
