@@ -392,3 +392,15 @@ test('child sessions stay grouped in the turn that created them',()=>{
  timed(5,'started',{prompt:'Verify'}),timed(6,'session.child',{task_id:'c'})],task);
  assert.deepEqual(rows.filter(r=>r.children).map(r=>r.children),[['a','b'],['c']]);
 });
+
+test('external history precedes the pending prompt and stays out of live execution',()=>{
+ const rows=transcript([
+   timed(1,'started',{prompt:'Continue'}),
+   timed(2,'session.external',{role:'user',text:'CLI question'}),
+   timed(3,'session.external',{role:'assistant',text:'CLI answer'}),
+   timed(4,'turn.started'),
+ ],task);
+ assert.deepEqual(rows.map(r=>r.text),['CLI question','CLI answer','Continue']);
+ assert.equal(rows[1].pendingReply,undefined);
+ assert.deepEqual(conversationTurns(rows).map(t=>t.answer),['CLI answer','']);
+});

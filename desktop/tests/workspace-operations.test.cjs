@@ -123,12 +123,14 @@ test('connection management keeps each operation on the selected Core',async()=>
 });
 test('process snapshots are read on the task executor', async () => {
   const {run,calls}=bridge();
+  await run('restoreSession',{id:'task',hostId:'mini'});
   await run('sessionProcesses',{id:'task'});
   await run('sessionProcesses',{id:'task',hostId:'mini'});
   const selection={pid:42,target:'instance',tree:false};
   await run('stopSessionProcess',{id:'task',hostId:'mini',...selection});
   assert.deepEqual(JSON.parse(calls.at(-1).body),selection);
   assert.deepEqual(calls.map(c=>[c.method,new URL(c.url).pathname]),[
+    ['POST','/v1/hosts/mini/tasks/task/session/restore'],
     ['GET','/v1/tasks/task/session/processes'],
     ['GET','/v1/hosts/mini/tasks/task/session/processes'],
     ['POST','/v1/hosts/mini/tasks/task/session/processes/stop'],

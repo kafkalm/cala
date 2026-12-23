@@ -15,6 +15,7 @@ use tokio::sync::{mpsc, oneshot, watch};
 
 pub type Sessions = Mutex<HashMap<String, mpsc::Sender<Control>>>;
 pub enum Action {
+    Restore,
     Predict(String),
     ContextUsage,
     Compact(String),
@@ -87,6 +88,7 @@ struct Session {
     app: Arc<App>,
     task: String,
     rpc: Agent,
+    transcript: Option<std::path::PathBuf>,
     thread: String,
     turn: Option<String>,
     pending: HashMap<String, Pending>,
@@ -297,6 +299,11 @@ async fn serve(
     } else {
         None
     };
+    let claude_dir = if kind == AgentKind::Claude {
+        super::history::native::claude_dir(&env, &cwd)
+    } else {
+        None
+    };
     let mut rpc = Agent::spawn(
         kind,
         &task_data.permission_mode,
@@ -332,6 +339,22 @@ async fn serve(
         json!(crate::agents::reported::label(&result["reasoningEffort"])
             .or(task_data.session.reasoning_effort.as_deref()));
     app.db.tasks().bind_native_session(&task, &thread)?;
+    let transcript = super::history::native::path(kind, claude_dir, &thread, &result);
+    if let Some(path) = transcript.clone().filter(|_| provider.is_some()) {
+        let (app, task, thread) = (app.clone(), task.clone(), thread.clone());
+        tokio::task::spawn_blocking(move || {
+            if let Err(error) = super::history::native::sync(&app.db, &task, &thread, &path) {
+                eprintln!("Could not sync local history for {task}: {error}");
+            }
+        })
+        .await?;
+    }
+    if provider.is_some() && kind == AgentKind::Codex {
+        // Older app-servers may support resume but not paginated history.
+        if let Err(error) = super::history::sync(&app.db, &task, &mut rpc).await {
+            eprintln!("Could not sync Codex history for {task}: {error}");
+        }
+    }
     if let Some(records) = history {
         if rpc.inject_history(&records).await? {
             app.db.tasks().history_injected(&task)?;
@@ -339,6 +362,7 @@ async fn serve(
     }
     let session = active.insert(Session {
         prediction: None,
+        transcript,
         app,
         task,
         rpc,
@@ -703,6 +727,8 @@ impl Session {
             Action::Switch(_) | Action::ContextUsage | Action::Predict(_) => {
                 unreachable!("Handled by runtime supervisor")
             }
+            // The command loop starts only after native resume and history import.
+            Action::Restore => Ok(json!(true)),
             Action::Start(prompt) => self.start(prompt, None).await,
             Action::Compact(id) => {
                 self.prediction = None;
@@ -909,12 +935,18 @@ impl Session {
                 matches!(status, "completed" | "failed" | "interrupted"),
                 "Invalid terminal turn status"
             );
-            let review = self.app.db.tasks().finish_with_frame(
-                &self.task,
-                status,
-                json!({"turn":params["turn"],"summary":self.summary}),
-                Some(&frame),
-            )?;
+            let mut payload = json!({"turn":params["turn"],"summary":self.summary});
+            if let Some(path) = &self.transcript {
+                if let Ok(meta) = tokio::fs::metadata(path).await {
+                    payload["thread_id"] = json!(self.thread);
+                    payload["offset"] = json!(meta.len());
+                }
+            }
+            let review =
+                self.app
+                    .db
+                    .tasks()
+                    .finish_with_frame(&self.task, status, payload, Some(&frame))?;
             if let Some(review) = review {
                 tokio::spawn(review.run(self.app.clone()));
             }

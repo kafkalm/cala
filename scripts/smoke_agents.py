@@ -352,10 +352,14 @@ with tempfile.TemporaryDirectory(prefix='cala-test-') as tmp:
         # Collection requires a done Topic. A completed Task may still be
         # checking for a reply, and a restart would leave it for verification.
         for _ in range(100):
-            lane = next(t['status'] for t in request('/v1/snapshot')['topics'] if t['id']==idle['topic']['id'])
+            board = request('/v1/snapshot')
+            lane = next(t['status'] for t in board['topics'] if t['id']==idle['topic']['id'])
             if lane != 'working': break
             time.sleep(.03)
         assert lane == 'done', request('/v1/tasks/'+saved['id'])
+        # An unread result keeps the worktree alive even after the Topic is done.
+        unread = next(t['unread_event'] for t in board['tasks'] if t['id']==saved['id'])
+        request('/v1/tasks/read', {saved['id']:unread})
         stop()
         with sqlite3.connect(Path(tmp)/'data'/'cala.sqlite') as fixture_db:
             fixture_db.execute("UPDATE topics SET worktree_activity_at=946684800000 WHERE id=?",(idle['topic']['id'],))
@@ -649,7 +653,7 @@ with tempfile.TemporaryDirectory(prefix='cala-test-') as tmp:
         # Resume must fail visibly when an ACP peer does not advertise history loading.
         stop()
         marker = Path(tmp) / 'retiring'
-        env.update(CALA_TEST_NO_LOAD='1', CALA_SESSION_IDLE_SECS='1', CALA_TEST_RETIRE_MARKER=str(marker))
+        env.update(CALA_TEST_NO_LOAD='1', CALA_TEST_EXTERNAL_HISTORY='1', CALA_SESSION_IDLE_SECS='1', CALA_TEST_RETIRE_MARKER=str(marker))
         start()
         tid=create('opencode','hello')
         original=wait(tid)['session']
@@ -672,6 +676,15 @@ with tempfile.TemporaryDirectory(prefix='cala-test-') as tmp:
         assert request('/v1/tasks/'+idle+'/session/prediction', {'turn': 'turn-1'}) == {'text': None}
         assert not processes(idle)
         assert processes(approval)[0]['pid']!=tree[0]['pid']
+        def restore(worker):
+            return request('/v1/tasks/'+worker+'/session/restore',{})
+        assert not restore(approval) and not restore(protected) and not restore(tid)
+        assert pending(approval)[0]['id']==approval_id
+        assert restore(idle) and not restore(idle)
+        assert wait(idle)['session']['active_turn_id'] is None
+        with sqlite3.connect(data/'cala.sqlite') as c:
+            assert c.execute("SELECT count(*) FROM events WHERE task_id=? AND kind='started'",(idle,)).fetchone()==(1,)
+            assert c.execute("SELECT count(*) FROM events WHERE task_id=? AND kind='session.external'",(idle,)).fetchone()==(4,)
         answer(approval,approval_id,{'kind':'approval','action_id':'accept'})
         wait(approval)
         for worker in (tid,protected,idle):
@@ -679,6 +692,8 @@ with tempfile.TemporaryDirectory(prefix='cala-test-') as tmp:
             wait(worker)
         assert wait(idle)['session']['native_session_id']==saved['native_session_id']
         with sqlite3.connect(data/'cala.sqlite') as c:
+            texts=c.execute("SELECT payload->>'$.text' FROM events WHERE task_id=? AND kind='session.external' ORDER BY id",(idle,))
+            assert [row[0] for row in texts]==['external-1','CLI reply','external-2','CLI reply']
             for worker in (tid,protected,approval,idle):
                 count,=c.execute("SELECT count(*) FROM events WHERE task_id=? AND kind='session.ready'", (worker,)).fetchone()
                 assert count==(2 if worker==idle else 1), (worker,count)
@@ -721,6 +736,7 @@ with tempfile.TemporaryDirectory(prefix='cala-test-') as tmp:
             request('/v1/tasks/'+tid+'/reply',{'prompt':'context sample'})
             assert wait(tid)['session']['context_usage']
         stop()
+        del env['CALA_TEST_EXTERNAL_HISTORY']
         del env['CALA_SESSION_IDLE_SECS']
         start()
         tid=create('opencode','hello')

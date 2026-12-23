@@ -126,6 +126,10 @@ impl Agent {
             .filter(|_| self.kind.protocol() == Protocol::Codex);
         let method = if let Some(id) = provider {
             params["threadId"] = json!(id);
+            if self.kind.protocol() == Protocol::Codex {
+                // Import only missing turns through thread/turns/list after resume.
+                params["excludeTurns"] = json!(true);
+            }
             "thread/resume"
         } else {
             // Project metadata is optional on older app-servers. Keep cwd on the task checkout.

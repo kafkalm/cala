@@ -183,6 +183,37 @@ fn compact_view(
     crate::task::compact::view(c, id, available).map_err(task_query_error)
 }
 
+// Opening a saved chat may warm its process, but must never claim a turn.
+pub(super) async fn restore(State(app): State<Arc<App>>, TaskPath(id): TaskPath) -> ApiResult {
+    Ok(Json(json!(restore_idle(&app, &id).await?)))
+}
+
+async fn restore_idle(app: &Arc<App>, id: &str) -> Result<bool, ApiError> {
+    {
+        let mut sessions = app.sessions.lock().unwrap();
+        if *app.shutdown.borrow() || sessions.contains_key(id) || app.session_idle_secs == 0 {
+            return Ok(false);
+        }
+        let c = app.db.0.lock().unwrap();
+        let task = crate::task::repository::Repository::task_on(&c, id)?;
+        if !matches!(task.status.as_str(), "completed" | "failed" | "interrupted")
+            || !matches!(task.session.agent.as_str(), "codex" | "claude" | "pi")
+            || task.race_state.as_deref() == Some("inactive")
+            || task.session.next_config.is_some()
+            || task.session.next_account.is_some()
+            || task.worktree.as_ref().is_some_and(|path| !path.is_dir())
+            || !crate::task::compact::can_resume(&c, id, 0)?
+        {
+            return Ok(false);
+        }
+        let work = crate::task::repository::Repository::resume_on(&c, id)?;
+        drop(c);
+        crate::commands::spawn_session(app, &mut sessions, id, work, Value::Null);
+    }
+    command(app, id, Action::Restore).await?;
+    Ok(true)
+}
+
 pub(super) async fn compact_state(
     State(app): State<Arc<App>>,
     TaskPath(id): TaskPath,
@@ -274,6 +305,11 @@ pub(super) async fn reply(
         receipt["id"] = id.into();
         Ok(Json(receipt))
     } else {
+        // The process can also retire while the user keeps the chat open.
+        // Complete history import before the new prompt receives an event ID.
+        if body.expected_idle && task.session.native_session_id.is_some() {
+            restore_idle(&app, &id).await?;
+        }
         Ok(Json(launch(app, id, Some(body.prompt))?))
     }
 }

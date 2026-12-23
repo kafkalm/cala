@@ -217,6 +217,7 @@ pub fn router(app: Arc<App>) -> Router {
             "/v1/tasks/{id}/session/side/{request}",
             post(side_chat::ask).get(side_chat::status).delete(side_chat::stop),
         )
+        .route("/v1/tasks/{id}/session/restore", post(tasks::restore))
         .route("/v1/tasks/{id}/session/prediction", post(session_suggestions::prediction))
         .route("/v1/tasks/{id}/files", get(session_files::files))
         .route(

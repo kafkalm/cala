@@ -155,6 +155,7 @@ const operations={
     agents:()=>['/v1/agents'],
     models:({agent,provider_id})=>['/v1/agents/'+segment(agent)+'/models'+(provider_id?'?provider_id='+segment(provider_id):'')],
     contextBreakdown:({id})=>['/v1/tasks/'+segment(id)+'/session/context'],
+    restoreSession:({id})=>['/v1/tasks/'+segment(id)+'/session/restore','POST'],
     compactStatus:({id})=>['/v1/tasks/'+segment(id)+'/session/compact'],
     compactSession:({id})=>['/v1/tasks/'+segment(id)+'/session/compact','POST'],
     sessionProcesses:({id})=>['/v1/tasks/'+segment(id)+'/session/processes'],

@@ -253,7 +253,7 @@ impl Repository<'_> {
 const HISTORY:&str="SELECT id,kind,payload,
     (SELECT json_extract(ready.payload,'$.agent') FROM events ready
      WHERE ready.task_id=e.task_id AND ready.kind='session.ready' AND ready.id<=e.id ORDER BY ready.id DESC LIMIT 1)
-    FROM events e WHERE task_id=?1 AND (kind IN ('started','message.steered','session.agent_switched','task.delegated','request.pending','request.expired','request.answered','failed','interrupted') OR (kind='agent.frame' AND json_extract(payload,'$.method') IN ('item/completed','item/agentMessage/delta','claude/event','acp/event')))";
+    FROM events e WHERE task_id=?1 AND (kind IN ('started','message.steered','session.external','session.agent_switched','task.delegated','request.pending','request.expired','request.answered','failed','interrupted') OR (kind='agent.frame' AND json_extract(payload,'$.method') IN ('item/completed','item/agentMessage/delta','claude/event','acp/event')))";
 
 fn entry(row: &rusqlite::Row<'_>) -> Result<Option<Value>> {
     let id: i64 = row.get(0)?;
@@ -263,6 +263,10 @@ fn entry(row: &rusqlite::Row<'_>) -> Result<Option<Value>> {
         "started" | "message.steered" => {
             ("user", payload["prompt"].as_str().unwrap_or("").to_owned())
         }
+        "session.external" => (
+            payload["role"].as_str().unwrap_or("assistant"),
+            payload["text"].as_str().unwrap_or_default().to_owned(),
+        ),
         "session.agent_switched" => ("handoff", payload.to_string()),
         "agent.frame" => {
             let Some(item) = crate::agents::history_item(&payload) else {

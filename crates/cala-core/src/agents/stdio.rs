@@ -44,6 +44,9 @@ pub enum Protocol {
     Acp,
     Claude,
 }
+
+mod frame;
+
 impl Rpc {
     pub fn spawn(
         binary: &str,
@@ -93,25 +96,14 @@ impl Rpc {
             let result: Result<()> = async {
                 let mut output = BufReader::new(output);
                 loop {
-                    let mut line = Vec::new();
-                    let n = (&mut output)
-                        .take(4 * 1024 * 1024)
-                        .read_until(b'\n', &mut line)
-                        .await?;
-                    if n == 0 {
-                        bail!("Agent process closed stdout");
-                    }
-                    if n >= 4 * 1024 * 1024 {
-                        bail!("Agent frame exceeds 4 MiB");
-                    }
-                    let mut value: Value =
-                        serde_json::from_slice(&line).context("Invalid Agent JSON")?;
-                    if protocol == Protocol::Acp {
+                    let mut value = frame::read(&mut output, protocol, &history).await?;
+                    if protocol != Protocol::Claude {
                         // session/load replays history already stored by Cala. Discard only
                         // notifications preceding that request's response, in wire order.
                         let mut loading = history.lock().unwrap();
                         if let Some((id, session)) = loading.as_ref() {
-                            if value.get("id").is_none()
+                            if protocol == Protocol::Acp
+                                && value.get("id").is_none()
                                 && value["method"] == "session/update"
                                 && value["params"]["sessionId"].as_str() == Some(session.as_str())
                             {
@@ -218,10 +210,13 @@ impl Rpc {
     pub async fn begin(&mut self, method: &str, params: Value) -> Result<oneshot::Receiver<Value>> {
         let id = self.next_id;
         self.next_id += 1;
-        if self.protocol == Protocol::Acp && method == "session/load" {
-            let session = params["sessionId"]
-                .as_str()
-                .context("Missing saved ACP session ID")?;
+        let saved = match (self.protocol, method) {
+            (Protocol::Codex, "thread/resume") => Some("threadId"),
+            (Protocol::Acp, "session/load") => Some("sessionId"),
+            _ => None,
+        };
+        if let Some(key) = saved {
+            let session = params[key].as_str().context("Missing saved session ID")?;
             *self.loading.lock().unwrap() = Some((id, session.to_owned()));
         }
         let (tx, rx) = oneshot::channel();
@@ -247,13 +242,13 @@ impl Rpc {
             .context("Agent connection lost")?;
         Self::result(response)
     }
-    pub fn result(response: Value) -> Result<Value> {
+    pub fn result(mut response: Value) -> Result<Value> {
         if let Some(error) = response.get("error") {
             return Err(RpcRejected(error.clone()).into());
         }
         response
-            .get("result")
-            .cloned()
+            .get_mut("result")
+            .map(Value::take)
             .context("Agent response missing result")
     }
 }

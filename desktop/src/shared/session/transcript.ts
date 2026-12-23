@@ -131,6 +131,7 @@ export function transcript(events:SessionEvent[], task:SessionTask, hasEarlier=f
   const entries=new Map<string,ChatEntry>(),requests=new Map<string,any>();
   const blocking=(request:any)=>request.blocking!==0&&request.interaction?.blocking!==false;
   let source:SessionEvent;
+  let pendingPrompt:string|undefined;
   let startedAt:string|undefined,waitingSince:number|undefined,waitedMs=0;
   const turnRows=new Map<string,ChatEntry>();
   let lastEdit:{id:string;path:string;oldText:string;newText:string}|undefined;
@@ -171,6 +172,13 @@ export function transcript(events:SessionEvent[], task:SessionTask, hasEarlier=f
       if(question)delete question.question;
       question=undefined;
       if(p.prompt)put(userMessage(id,p.prompt));
+      if(event.kind==='started')pendingPrompt=id;
+    }else if(event.kind==='session.external'){
+      // Resume finishes after Core has recorded the new prompt.
+      const prompt=pendingPrompt&&entries.get(pendingPrompt);
+      if(prompt)entries.delete(prompt.id);
+      entries.set(id,{id,kind:p.role,text:p.text,sourceEvent:event.id,sentAt:p.at?new Date(p.at).toISOString():undefined});
+      if(prompt)entries.set(prompt.id,prompt);
     }else if(event.kind==='session.child'){
       const group=Array.from(turnRows.values()).find(row=>row.children);
       if(group)group.children!.push(p.task_id);
@@ -345,6 +353,7 @@ export function transcript(events:SessionEvent[], task:SessionTask, hasEarlier=f
       if(question)delete question.question;
       question=undefined;
       turnRows.clear();
+      pendingPrompt=undefined;
       startedAt=undefined;
       waitingSince=undefined;
       lastReply=undefined;

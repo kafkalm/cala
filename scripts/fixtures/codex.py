@@ -143,6 +143,8 @@ for line in sys.stdin:
         listed_models=False
         respond(req, {'status':'unsubscribed'})
     elif method in ('thread/start', 'thread/resume'):
+        if method == 'thread/resume':
+            assert params.get('excludeTurns') is True
         shell = {k.removeprefix('shell_environment_policy.set.'):v for k,v in params.get('config',{}).items() if k.startswith('shell_environment_policy.set.')}
         if shell:
             assert not os.getenv('CALA_ROLE') and thread is None
@@ -188,6 +190,20 @@ for line in sys.stdin:
         respond(req, {'thread': {'id': thread, 'turns':[], **props}, 'model':model, 'reasoningEffort':'xhigh', 'approvalPolicy':params['approvalPolicy'],
                       'approvalsReviewer':params['approvalsReviewer'], 'sandbox':{'type':{'read-only':'readOnly','workspace-write':'workspaceWrite','danger-full-access':'dangerFullAccess'}[params['sandbox']]}})
         event('fixture/runtime', {'pid':os.getpid(), 'resumed':method=='thread/resume'})
+    elif method == 'thread/turns/list':
+        assert params['threadId']==thread and params['sortDirection']=='desc'
+        if os.getenv('CALA_TEST_EXTERNAL_HISTORY'):
+            assert params['itemsView'] in ('notLoaded','summary')
+            older = params.get('cursor')=='older'
+            rows = [{'id':'external-1' if older else 'external-2'}]
+            if params['itemsView']=='summary':
+                rows[0]['items']=[{'type':'userMessage','content':[{'type':'text','text':rows[0]['id']}]},
+                                  {'type':'agentMessage','text':'CLI reply'}]
+            if older and params['itemsView']=='notLoaded': rows.append({'id':'turn-1'})
+            if params['itemsView']=='summary': assert params['limit']==1
+            respond(req, {'data':rows,'nextCursor':None if older else 'older'})
+        else:
+            respond(req, {'data':[], 'nextCursor':None})
     elif method == 'thread/compact/start':
         assert params=={'threadId':thread} and turn is None
         compact_turn=str(uuid.uuid4())

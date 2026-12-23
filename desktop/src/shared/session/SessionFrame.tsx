@@ -524,7 +524,10 @@ export function useSession(
   const inactive = task.race_state === 'inactive';
   const running = task && ['running', 'waiting_for_approval', 'needs_input'].includes(task.status);
   const activeAgent = task.session.agent;
-  const action = running ? (sendMode === 'queue' || !canSteer ? 'queue' : 'steer') : 'reply';
+  const [restoring, setRestoring] = useState(false);
+  const [showRestore, setShowRestore] = useState(false);
+  const waiting = !running && (restoring || queued.some(m => m.state !== 'paused'));
+  const action = waiting ? 'queue' : running ? (sendMode === 'queue' || !canSteer ? 'queue' : 'steer') : 'reply';
   const hasMessage = !!draft.trim();
   const showStop = pending === 'stop' || (running && !hasMessage && pending !== 'send');
   const question = sideQuestion(draft);
@@ -556,6 +559,31 @@ export function useSession(
     return () => animation.cancel();
   }, [adoptionOrigin]);
   const syncSession = useRef<() => void>(null);
+  // Run once on entry, never on a status change or on a background comparison.
+  useEffect(() => {
+    if (!visible || snapshotOnly || compact || inactive || running || !task.session.native_session_id ||
+        !['codex', 'claude', 'pi'].includes(activeAgent)) return;
+    let cancelled = false;
+    setRestoring(true);
+    const timer = setTimeout(() => setShowRestore(true), 150);
+    queue.restore(hostId, task.id).then(restored => {
+      if (!cancelled && restored) syncSession.current?.();
+    }).catch(error => {
+      if (!cancelled) setError(workspaceError(error));
+    }).finally(() => {
+      clearTimeout(timer);
+      if (!cancelled) {
+        setRestoring(false);
+        setShowRestore(false);
+      }
+    });
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+      setRestoring(false);
+      setShowRestore(false);
+    };
+  }, [task.id, hostId, visible, snapshotOnly, compact]);
   const activeTurn = useRef(false);
   activeTurn.current = task.status === 'running';
   useEffect(() => {
@@ -782,7 +810,8 @@ export function useSession(
       const uploaded = await uploadAttachments(api, hostId || '', attachments);
       if (!samePairing()) return;
       if (action === 'queue') {
-        queue.add({ task: task.id, topic: topic.id, hostId, prompt, attachments: uploaded });
+        queue.add({ task: task.id, topic: topic.id, hostId, prompt, attachments: uploaded,
+          restoreFrom: restoring && !running && !queued.length ? task.status : undefined });
       } else if (action === 'steer') {
         const current = await api<Pick<SessionTask, 'session'>>('getTask', { id: task.id, metrics: true });
         if (!samePairing()) return;
@@ -1012,7 +1041,7 @@ export function useSession(
     return { receipts, messages };
   }, [requestRows, entries, asyncQuestion]);
   const displayStatus = boardTaskStatus(task);
-  const status =
+  const status = showRestore && !running ? uiText('restoringSession') :
     displayStatus === 'completed'
       ? uiText('sessionCompleted')
       : review?.kind === 'unknown'
@@ -1026,7 +1055,7 @@ export function useSession(
           );
   const sessionMeta = (
     <div className="session-meta">
-      <span className="session-status" data-status={displayStatus} data-working={working || undefined} title={status}>
+      <span className="session-status" data-status={displayStatus} data-working={working || showRestore || undefined} title={status}>
         <span>{status}</span>
       </span>
       {!task.race_state && <GitStatus git={topic.git} details />}

@@ -388,6 +388,7 @@ impl Agent {
                     }
                     if resume {payload["sessionId"]=params["threadId"].clone();}
                     let mut result=self.rpc.request(method,payload).await?;
+                    let session_file=result["_meta"]["pi"]["sessionFile"].take();
                     self.thread=if resume {params["threadId"].as_str().context("Missing saved session")?.into()}else{result["sessionId"].as_str().context("Missing ACP session ID")?.into()};
                     if self.kind==AgentKind::Agy && params["approvalPolicy"]!="never" {
                         let mode=if params["approvalsReviewer"]=="auto_review" {"auto"} else {"default"};
@@ -410,7 +411,7 @@ impl Agent {
                         api.normalize(&mut result["configOptions"]);
                     }
                     let (model,effort)=reported::acp(&result["configOptions"]);
-                    return Ok(json!({"thread":{"id":self.thread},"model":model,"reasoningEffort":effort}));
+                    return Ok(json!({"thread":{"id":self.thread},"model":model,"reasoningEffort":effort,"sessionFile":session_file}));
                 }
                 Ok(json!({"thread":{"id":self.thread}}))
             },
