@@ -5,7 +5,7 @@ import { TooltipButton } from '../../ui/TooltipButton';
 import { useEffect, useRef, useState } from 'react';
 import { Drawer } from '@base-ui/react/drawer';
 import { Popover } from '@base-ui/react/popover';
-import { ArrowRightToLine, Circle, ChevronRight, LoaderCircle } from 'lucide-react';
+import { ArrowRightToLine, Circle, ChevronRight, LoaderCircle, Search } from 'lucide-react';
 import type { SessionTask } from './transcript';
 
 type Usage = SessionTask['session']['context_usage'];
@@ -40,43 +40,111 @@ type Breakdown = NonNullable<Usage> & {
   parts: { kind: Exclude<Group, 'conversation'> | keyof typeof subcategories; tokens: number }[];
   catalogs: number;
   catalog_tokens: number;
+  catalog_entries?: (Detail & { occurrences: number })[];
   skills: Detail[];
 };
 type Row = { kind: Group; tokens: number; details: Detail[] };
+const groupOrder = Object.keys(categories) as Group[];
 
-function contextRows(data: Breakdown) {
-  const rows: Row[] = [];
-  const conversation: Row = { kind: 'conversation', tokens: 0, details: [] };
-  const instructions: Row = { kind: 'instructions', tokens: 0, details: [] };
-  for (const { kind, tokens } of data.parts) {
-    if (kind === 'skills') {
-      const details = [...data.skills];
-      if (data.catalogs)
-        details.unshift({
-          name: uiText('contextCatalog') + (data.catalogs > 1 ? ' ×' + data.catalogs : ''),
-          tokens: data.catalog_tokens,
-        });
-      rows.push({ kind, tokens, details });
-    } else if (kind === 'system' || kind === 'tools' || kind === 'other') {
-      rows.push({ kind, tokens, details: [] });
+function contextRows(data: Breakdown | null | undefined) {
+  // Reserve the same rows from the first frame. Only measured values fill the meter.
+  const rows = new Map<Group, Row>(groupOrder.map((kind) => [kind, { kind, tokens: 0, details: [] }]));
+  for (const { kind, tokens } of data?.parts ?? []) {
+    if (kind === 'skills' || kind === 'system' || kind === 'tools' || kind === 'other') {
+      rows.get(kind)!.tokens = tokens;
     } else {
-      const group = kind === 'messages' || kind === 'results' || kind === 'calls' ? conversation : instructions;
+      const group = rows.get(
+        kind === 'messages' || kind === 'results' || kind === 'calls' ? 'conversation' : 'instructions',
+      )!;
       group.tokens += tokens;
       group.details.push({ name: uiText(subcategories[kind]), tokens });
     }
   }
-  if (conversation.tokens) rows.push(conversation);
-  if (instructions.tokens) rows.push(instructions);
-  // Keep the rows and disclosure targets in place as a live turn grows.
-  const order = Object.keys(categories);
-  return rows.sort((a, b) => order.indexOf(a.kind) - order.indexOf(b.kind));
+  return [...rows.values()];
 }
 
-function ContextParts({ rows, total }: { rows: Row[]; total: number }) {
-  const count = (n: number) => n.toLocaleString(currentLocale());
-  const share = (n: number) => (n / total < 0.001 ? '<0.1%' : rateNumber((n * 100) / total) + '%');
+const count = (n: number) => n.toLocaleString(currentLocale());
+
+function SkillDetails({ data }: { data: Breakdown }) {
+  const [query, setQuery] = useState('');
+  const entries = new Map<string, { name: string; catalog: number; body: number; occurrences: number }>();
+  let shared = data.catalog_tokens;
+  for (const { name, tokens, occurrences } of data.catalog_entries ?? []) {
+    shared -= tokens;
+    entries.set(name, { name, catalog: tokens, body: 0, occurrences });
+  }
+  for (const { name, tokens } of data.skills) {
+    const entry = entries.get(name);
+    if (entry) entry.body = tokens;
+    else entries.set(name, { name, catalog: 0, body: tokens, occurrences: 0 });
+  }
+  const needle = query.trim().toLowerCase();
+  const matches = [...entries.values()]
+    .filter((entry) => entry.name.toLowerCase().includes(needle))
+    .sort((a, b) => b.catalog + b.body - a.catalog - a.body || a.name.localeCompare(b.name));
+  const search = uiText('contextSkillSearch', { count: entries.size });
+  const searchable = entries.size > 6;
   return (
-    <div className="context-parts">
+    <div className="context-skills">
+      {data.catalogs > 0 && (
+        <div className="context-skill-meta">
+          <span>{uiText('contextCatalogCount', { count: data.catalogs })}</span>
+          {shared > 0 && (
+            <span>
+              {data.catalog_entries?.length
+                ? uiText('contextCatalogShared', { tokens: count(shared) })
+                : uiText('contextCatalog') + ' ' + count(shared)}
+            </span>
+          )}
+        </div>
+      )}
+      {!!entries.size && (
+        <>
+          <div className="context-skill-line context-skill-head">
+            {searchable ? (
+              <label>
+                <Search size={13} aria-hidden="true" />
+                <input
+                  type="search"
+                  value={query}
+                  onChange={(e) => setQuery(e.target.value)}
+                  placeholder={search}
+                  aria-label={search}
+                />
+              </label>
+            ) : (
+              <span>{uiText('contextSkills')}</span>
+            )}
+            <span>{uiText('contextSkillListings')}</span>
+            <span>{uiText('tokenUnit')}</span>
+          </div>
+          <div className="context-skill-list" data-searchable={searchable} key={needle}>
+            {matches.map(({ name, catalog, occurrences, body }) => (
+              <div className="context-skill-line" key={name}>
+                <span>
+                  {name}
+                  {body > 0 && (
+                    <small>{uiText('contextSkillSources', { catalog: count(catalog), body: count(body) })}</small>
+                  )}
+                </span>
+                <span>{occurrences || '—'}</span>
+                <span>{count(catalog + body)}</span>
+              </div>
+            ))}
+            {!matches.length && <div className="context-skills-empty">{uiText('noMatches')}</div>}
+          </div>
+        </>
+      )}
+    </div>
+  );
+}
+
+function ContextParts({ rows, data, loading }: { rows: Row[]; data: Breakdown | null | undefined; loading: boolean }) {
+  const [skillsOpen, setSkillsOpen] = useState(false);
+  const share = (n: number, total: number) => (n / total < 0.001 ? '<0.1%' : rateNumber((n * 100) / total) + '%');
+  const placeholder = loading ? null : '—';
+  return (
+    <div className="context-parts" aria-busy={loading}>
       <div className="context-row context-columns">
         <span>{uiText('contextEstimate')}</span>
         <span>{uiText('tokenUnit')}</span>
@@ -90,23 +158,29 @@ function ContextParts({ rows, total }: { rows: Row[]; total: number }) {
               <i style={{ background: color }} />
               {uiText(label)}
             </span>
-            <span>{count(tokens)}</span>
-            <span>{share(tokens)}</span>
+            <span>{tokens ? count(tokens) : placeholder}</span>
+            <span>{data && tokens ? share(tokens, data.used_tokens) : placeholder}</span>
           </>
         );
-        if (!details.length)
+        const skills = kind === 'skills' && data && (data.catalogs > 0 || data.skills.length > 0);
+        if (!details.length && !skills)
           return (
-            <div className="context-row" key={kind}>
+            <div className="context-row" key={kind} data-kind={kind}>
               {row}
             </div>
           );
         return (
-          <details key={kind} data-kind={kind}>
+          <details
+            key={kind}
+            data-kind={kind}
+            onToggle={skills ? (e) => setSkillsOpen(e.currentTarget.open) : undefined}
+          >
             <summary className="context-row">
               {row}
               <ChevronRight size={14} aria-hidden="true" />
             </summary>
             <div className="context-details" style={{ background: 'color-mix(in srgb,' + color + ' 9%,transparent)' }}>
+              {skills && skillsOpen && <SkillDetails data={data} />}
               {details.map(({ name, tokens }) => (
                 <div className="context-row" key={name}>
                   <span>{name}</span>
@@ -149,8 +223,14 @@ export function ContextWindow({
   const [breakdown, setBreakdown] = useState<Breakdown | null | undefined>();
   const measured = meter?.used_tokens;
   useEffect(() => {
-    if (!open || running || !measured) {
+    if (running || !measured) {
       setBreakdown(undefined);
+      return;
+    }
+    if (!open) {
+      setBreakdown((last) =>
+        last?.used_tokens === measured && last.limit_tokens === meter?.limit_tokens ? last : undefined,
+      );
       return;
     }
     let active = true;
@@ -165,7 +245,7 @@ export function ContextWindow({
     return () => {
       active = false;
     };
-  }, [id, open, running, measured]);
+  }, [id, open, running, measured, meter?.limit_tokens]);
   useEffect(() => {
     if (!open && !running) return;
     let active = true,
@@ -258,7 +338,8 @@ export function ContextWindow({
       {running ? reasons.compacting : uiText('compact')}
     </button>
   );
-  const rows = breakdown ? contextRows(breakdown) : [];
+  const loading = !!measured && !running && breakdown === undefined;
+  const rows = contextRows(breakdown);
   const container = document.querySelector<HTMLElement>('.workspace-app');
   const Title = sheet ? Drawer.Title : Popover.Title;
   const trigger = (
@@ -294,9 +375,7 @@ export function ContextWindow({
         <span>
           {format(usage?.used_tokens)} / {format(usage?.limit_tokens)} <small>{uiText('tokenUnit')}</small>
         </span>
-        {open && !!measured && !running && breakdown === undefined && (
-          <LoaderCircle size={13} className="spin" aria-hidden="true" />
-        )}
+        {loading && <LoaderCircle size={13} className="spin" aria-hidden="true" />}
       </div>
       <div
         className="context-window-track"
@@ -309,19 +388,22 @@ export function ContextWindow({
       >
         {used != null && (
           <span style={{ width: `${used}%` }}>
-            {rows.map(({ kind, tokens }) => (
-              <i key={kind} style={{ flex: tokens, background: categories[kind][1] }} />
-            ))}
+            {breakdown &&
+              rows.map(({ kind, tokens }) => (
+                <i key={kind} style={{ flex: tokens, background: categories[kind][1] }} />
+              ))}
           </span>
         )}
       </div>
-      {breakdown && <ContextParts rows={rows} total={breakdown.used_tokens} />}
+      <ContextParts rows={rows} data={breakdown} loading={loading} />
       <div className="context-window-footer">
         {hint && !sheet ? (
           <TooltipButton render={<span />} label={hint} side="left">
             {compactButton}
           </TooltipButton>
-        ) : compactButton}
+        ) : (
+          compactButton
+        )}
         {notice && (
           <p className="context-window-notice" role={error ? 'alert' : 'status'}>
             {notice}

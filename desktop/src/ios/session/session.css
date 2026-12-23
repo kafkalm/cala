@@ -263,4 +263,7 @@
 .ios-app .context-window-footer button {width:100%;justify-content:center;background:var(--ios-fill);border-radius:12px}
 .ios-app .context-window-notice {text-align:center}
 .ios-app .context-row {min-height:36px}
-.ios-app .context-parts summary,.ios-app .context-window-footer button {min-height:44px}
+.ios-app .context-parts :is(summary,[data-kind=conversation],[data-kind=skills],[data-kind=instructions]),.ios-app .context-window-footer button {min-height:44px}
+.ios-app .context-skill-head input {height:36px;font-size:16px}
+.ios-app .context-skill-head input::placeholder {font-size:12px}
+.ios-app .context-skill-line {min-height:34px}

@@ -50,9 +50,16 @@ pub(super) async fn breakdown(State(app): State<Arc<App>>, Path(id): Path<String
 }
 
 #[derive(Default)]
+struct Listing {
+    tokens: u64,
+    occurrences: u64,
+}
+
+#[derive(Default)]
 struct Parts {
     counts: BTreeMap<&'static str, u64>,
     skills: BTreeMap<String, u64>,
+    listings: BTreeMap<String, Listing>,
     catalogs: u64,
     catalog_tokens: u64,
 }
@@ -99,7 +106,25 @@ impl Parts {
                 rows.push(json!({"kind":kind,"tokens":tokens}));
             }
         }
-        json!({"used_tokens":used,"parts":rows,"catalogs":self.catalogs,"catalog_tokens":catalog_tokens,"skills":skills})
+        // The directory also contains shared instructions, roots and markup. Keep
+        // those tokens out of individual entries, even after rounding.
+        let listed: u64 = self.listings.values().map(|entry| entry.tokens).sum();
+        let budget = self.catalog_tokens.max(listed);
+        let mut entries = Vec::new();
+        let mut subtotal = 0;
+        let mut assigned = 0;
+        for (name, listing) in self.listings {
+            subtotal += listing.tokens;
+            let next = subtotal * catalog_tokens / budget;
+            entries.push(
+                json!({"name":name,"occurrences":listing.occurrences,"tokens":next-assigned}),
+            );
+            assigned = next;
+        }
+        json!({
+            "used_tokens":used, "parts":rows, "catalogs":self.catalogs,
+            "catalog_tokens":catalog_tokens, "catalog_entries":entries, "skills":skills
+        })
     }
 }
 
@@ -270,6 +295,21 @@ impl Parts {
             "developer" | "system" if body.starts_with("<skills_instructions>") => {
                 self.catalogs += 1;
                 self.catalog_tokens += n;
+                for line in body.split_inclusive('\n') {
+                    // Split on ": " so plugin-qualified names retain their namespace.
+                    let Some((name, description)) =
+                        line.strip_prefix("- ").and_then(|s| s.split_once(": "))
+                    else {
+                        continue;
+                    };
+                    if description.contains("(file: ")
+                        && description.trim_end().ends_with("SKILL.md)")
+                    {
+                        let listing = self.listings.entry(name.to_owned()).or_default();
+                        listing.tokens += tokens(line);
+                        listing.occurrences += 1;
+                    }
+                }
                 "skills"
             }
             "user" | "developer" if body.starts_with("<skill>") => {
@@ -350,19 +390,59 @@ mod tests {
     }
 
     #[test]
+    fn skill_listings_track_shared_cost_duplicates_and_updates_separately_from_bodies() {
+        let entry = "- plugin:search: Search docs (file: r0/search/SKILL.md)\n";
+        let alias = "- plugin:search: (file: r1/search/SKILL.md)\n";
+        let added = "- new: (file: r0/new/SKILL.md)\n";
+        let mut p = Parts::default();
+        for lines in [format!("{entry}{alias}"), format!("{entry}{added}")] {
+            p.message(
+                "developer",
+                &format!("<skills_instructions>\n- r0: /skills\n{lines}</skills_instructions>"),
+            );
+        }
+        let body = "<skill><name>plugin:search</name>content</skill>";
+        p.message("user", body);
+        let output = p.finish(10_000);
+        let catalog = output["catalog_tokens"].as_u64().unwrap();
+        let search = 2 * tokens(entry) + tokens(alias);
+        assert_eq!(output["catalogs"], 2);
+        assert_eq!(
+            output["catalog_entries"],
+            json!([
+                {"name":"new","occurrences":1,"tokens":tokens(added)},
+                {"name":"plugin:search","occurrences":3,"tokens":search}
+            ])
+        );
+        assert!(catalog > search + tokens(added));
+        assert_eq!(
+            output["skills"],
+            json!([{"name":"plugin:search","tokens":tokens(body)}])
+        );
+        assert!(!output.to_string().contains("SKILL.md"));
+    }
+
+    #[test]
     fn skill_updates_and_loaded_bodies_reconcile_even_when_estimates_run_high() {
         let mut p = Parts::default();
         p.message(
             "developer",
-            "<skills_instructions>directory</skills_instructions>",
+            "<skills_instructions>\n- a: (file: r0/a/SKILL.md)\n</skills_instructions>",
         );
         p.message(
             "developer",
-            "<skills_instructions>update</skills_instructions>",
+            "<skills_instructions>\n- b: (file: r0/b/SKILL.md)\n</skills_instructions>",
         );
         p.message("user", "<skill><name>a</name>body</skill>");
         let output = p.finish(12);
         assert_eq!(output["parts"], json!([{"kind":"skills","tokens":12}]));
+        let entries = output["catalog_entries"].as_array().unwrap();
+        assert_eq!(entries.len(), 2);
+        let listed: u64 = entries
+            .iter()
+            .map(|row| row["tokens"].as_u64().unwrap())
+            .sum();
+        assert!(listed > 0 && listed <= output["catalog_tokens"].as_u64().unwrap());
         assert_eq!(output["catalogs"], 2);
         assert_eq!(
             output["catalog_tokens"].as_u64().unwrap()

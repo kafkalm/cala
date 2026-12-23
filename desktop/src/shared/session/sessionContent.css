@@ -348,7 +348,8 @@ button.session-context-meter:hover,button.session-context-meter[data-popup-open]
 .context-row i {width:9px;height:9px;border-radius:50%;flex:none}
 .context-columns {font-size:11px;color:var(--text-secondary)}
 .context-parts {border-block:1px solid var(--seam);margin-bottom:10px}
-.context-parts>*+* {border-top:1px solid var(--seam)}
+.context-parts>.context-row[data-kind],.context-parts>details>summary {border-top:1px solid var(--seam)}
+.context-parts[aria-busy=true] .context-row>span:empty {justify-self:end;width:70%;height:9px;border-radius:4px;background:var(--selected)}
 .context-parts summary {cursor:pointer;list-style:none}
 .context-parts summary::-webkit-details-marker {display:none}
 .context-parts summary svg {color:var(--text-secondary);justify-self:end}
@@ -356,6 +357,19 @@ button.session-context-meter:hover,button.session-context-meter[data-popup-open]
 .context-details {border-radius:6px;color:var(--text-secondary);padding:4px 0}
 .context-details .context-row {min-height:25px}
 .context-details .context-row>span:first-child {padding-left:24px}
+.context-skills {padding:3px 9px 1px;font-variant-numeric:tabular-nums}
+.context-skill-meta {display:flex;justify-content:space-between;flex-wrap:wrap;gap:2px 8px;font-size:11px;margin-bottom:5px}
+.context-skill-line {display:grid;align-items:center;grid-template-columns:minmax(0,1fr) 56px 52px;gap:6px;min-height:28px;text-align:right}
+.context-skill-line>:first-child {text-align:left;overflow-wrap:anywhere}
+.context-skill-line small {display:block;font-size:11px;color:var(--text-secondary)}
+.context-skill-head {font-size:11px;margin-bottom:3px}
+.context-skill-head label {display:flex;align-items:center;gap:5px;padding:0 6px;border-radius:6px;background:var(--selected)}
+.context-skill-head label:focus-within {outline:1px solid #9568ec}
+.context-skill-head input {width:100%;min-width:0;height:26px;outline:none;background:transparent;border:0;color:var(--text-main);font:inherit}
+.context-skill-list {color:var(--text-main);overflow:auto;scrollbar-width:thin}
+.context-skill-list[data-searchable=true] {height:min(168px,26dvh)}
+.context-skill-list .context-skill-line {padding-block:4px;border-top:1px solid var(--seam)}
+.context-skills-empty {text-align:center;color:var(--text-secondary);padding:12px}
 .context-window.base-popup .context-window-footer {flex-direction:row-reverse}
 .context-window-footer button {display:flex;align-items:center;flex:none;gap:5px;padding:6px 8px;border-radius:7px;background:var(--selected)}
 .context-window-footer button:hover:not(:disabled) {background:var(--edge)}
@@ -374,7 +388,7 @@ button.session-context-meter:hover,button.session-context-meter[data-popup-open]
 .session-compose-actions .session-context-meter[data-context-level] {color:var(--context-color)}
 .session-context-meter[data-context-level] svg {color:var(--context-color)}
 .context-window[data-context-level] .context-window-heading>span {color:var(--context-color)}
-.context-window-track>span:empty {background:var(--context-color);border-radius:inherit}
+.context-window-track>span:empty {background:var(--text-secondary);opacity:.35;border-radius:inherit}
 
 /* Dynamic work tabs stay mounted while hidden; only closing a tab releases it. */
 .tool-tabs-root {display:flex;flex-direction:column;min-height:0;flex:1;min-width:0}
