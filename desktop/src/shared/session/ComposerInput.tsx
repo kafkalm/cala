@@ -96,6 +96,7 @@ export function ComposerInput({composer,api,taskId,project,agent,turn,draft,setD
   const [prediction,setPrediction]=useState<{turn:string;text:string}>();
   const call=useRef(api);call.current=api;
   useEffect(()=>{
+    dismiss(false);
     if(!turn)return;
     let stale=false;
     call.current<{text:string|null}>('sessionPrediction',{id:taskId,turn}).then(({text})=>{
@@ -103,9 +104,14 @@ export function ComposerInput({composer,api,taskId,project,agent,turn,draft,setD
     }).catch(()=>{}); // Suggestions never interrupt sending.
     return ()=>{stale=true};
   },[taskId,turn]);
-  const active=!disabled&&!dismissed&&!composing&&caret>=0&&!!(project?project.id:taskId);
+  const active=!disabled&&!dismissed&&!composing&&!!(project?project.id:taskId);
   const token=active?tokenAt(draft,caret):undefined;
-  const ghost=active&&!token&&caret===draft.length&&prediction&&prediction.turn===turn?continuation(draft,prediction.text):'';
+  const ghost=active&&!token&&(!draft||caret===draft.length)&&prediction&&prediction.turn===turn?continuation(draft,prediction.text):'';
+  useLayoutEffect(()=>{
+    const field=composer.current;
+    if(ghost&&!draft&&!multiline&&field?.closest('.session-page')===document.activeElement)
+      field.focus({preventScroll:true});
+  },[ghost,draft,multiline,composer]);
   const lookup=useChoices(api,project?project.id:taskId,agent,token,project);
   const side=openSide&&sideChoice(token,uiText('sideChat'));
   const choices=side?[side,...(lookup.choices||[]).filter(item=>item.insert!=='/side')]:lookup.choices;
@@ -135,7 +141,7 @@ export function ComposerInput({composer,api,taskId,project,agent,turn,draft,setD
     dismiss(!choice?.directory);
   }
   const field=<textarea ref={composer} disabled={disabled} rows={project?undefined:rows} className={project?'topic-intent':undefined} required={!!project}
-        aria-label={label} placeholder={placeholder??label} value={draft}
+        aria-label={label} placeholder={ghost?undefined:placeholder??label} value={draft}
         aria-autocomplete={project?'list':'both'} aria-describedby={ghost?id+'-next':undefined} aria-controls={token?id:undefined} aria-activedescendant={token&&current?id+'-'+selected:undefined}
         onFocus={e=>{position(e.currentTarget);dismiss(false)}} onBlur={()=>setCaret(-1)}
         onSelect={e=>position(e.currentTarget)} onPaste={paste}

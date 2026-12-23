@@ -45,6 +45,9 @@ pub(super) async fn file(
             .ok_or_else(|| anyhow::anyhow!("Expected an image in an agent reply"))?;
         let text = agent_reply(&app, &task, event)?;
         (reply_image(&text, &input.path, mime).await?, mime)
+    } else if let Some(event) = input.event {
+        let text = agent_reply(&app, &task, event)?;
+        reply_artifact(&text, &input.path).await?
     } else {
         let session = app.db.tasks().get_task(&task)?.session;
         let home = crate::subscriptions::chatgpt::home(&app, &session.account)
@@ -93,10 +96,8 @@ fn agent_reply(app: &App, task: &str, event: i64) -> Result<String> {
     }
 }
 
-// A paired client can request an image shown in this reply, not an arbitrary host path.
-async fn reply_image(text: &str, path: &str, mime: &str) -> Result<Vec<u8>> {
-    use anyhow::ensure;
-    let referenced = text.split('[').skip(1).any(|link| {
+fn reply_links_to(text: &str, path: &str) -> bool {
+    text.split('[').skip(1).any(|link| {
         let Some((_, destination)) = link.split_once("](") else {
             return false;
         };
@@ -111,8 +112,24 @@ async fn reply_image(text: &str, path: &str, mime: &str) -> Result<Vec<u8>> {
             return false;
         };
         rest.trim_start().starts_with(')') || rest.starts_with(" \"") || rest.starts_with(" '")
-    });
-    ensure!(referenced, "Image not referenced by this reply");
+    })
+}
+
+async fn reply_artifact(text: &str, path: &str) -> Result<(Vec<u8>, &'static str)> {
+    use anyhow::ensure;
+    ensure!(
+        reply_links_to(text, path),
+        "File not referenced by this reply"
+    );
+    crate::preview::preview_content(std::path::Path::new(path)).await
+}
+
+async fn reply_image(text: &str, path: &str, mime: &str) -> Result<Vec<u8>> {
+    use anyhow::ensure;
+    ensure!(
+        reply_links_to(text, path),
+        "Image not referenced by this reply"
+    );
     let bytes = crate::preview::read_preview(std::path::Path::new(path)).await?;
     let valid = match mime {
         "image/png" => bytes.starts_with(b"\x89PNG\r\n\x1a\n"),
@@ -306,6 +323,28 @@ mod tests {
         for text in [path.to_owned(), format!("[other]({url}.jpg)")] {
             assert!(reply_image(&text, path, "image/jpeg").await.is_err());
         }
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn reply_files_require_an_exact_link() -> Result<()> {
+        let dir = tempfile::tempdir()?;
+        let html = dir.path().join("report.html");
+        let zip = dir.path().join("logs.zip");
+        let html = html.to_str().unwrap();
+        let zip = zip.to_str().unwrap();
+        std::fs::write(html, "<h1>Report</h1>")?;
+        std::fs::write(zip, b"PK\x05\x06\0")?;
+        let reply = format!("[Report]( {html} ) · [Logs]({zip})");
+        assert_eq!(reply_artifact(&reply, html).await?.0, b"<h1>Report</h1>");
+        assert_eq!(
+            reply_artifact(&reply, zip).await?.1,
+            "application/octet-stream"
+        );
+        assert!(reply_artifact(&format!("[Other]({html}.bak)"), html)
+            .await
+            .is_err());
+        assert!(reply_artifact(html, html).await.is_err());
         Ok(())
     }
 

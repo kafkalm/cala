@@ -16,7 +16,7 @@ function installFeishuMenu() {
       method, redirect:'error',signal:coreSetsDeadline?undefined:AbortSignal.timeout(15000),
       headers:{Authorization:'Bearer '+token,'Content-Type':'application/json',...(idempotencyKey?{'Idempotency-Key':idempotencyKey}:{})},
       body:body === undefined ? undefined : JSON.stringify(body)});
-    if(file&&res.ok){const mime=res.headers.get('content-type')||'text/plain';return (mime.startsWith('image/')||mime.split(';')[0]==='application/pdf')?{mime,src:'data:'+mime+';base64,'+Buffer.from(await res.arrayBuffer()).toString('base64')}:{mime,text:await res.text()};}
+    if(file&&res.ok){const mime=res.headers.get('content-type')||'text/plain';return (mime.startsWith('image/')||['application/pdf','application/octet-stream'].includes(mime.split(';')[0]))?{mime,src:'data:'+mime+';base64,'+Buffer.from(await res.arrayBuffer()).toString('base64')}:{mime,text:await res.text()};}
     const text=await res.text();
     const result=text?JSON.parse(text):{};
     if(!res.ok)throw Object.assign(Error('HTTP '+res.status+': '+(result.error||result.state||uiText('hostFailed'))),{status:res.status,result});

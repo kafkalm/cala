@@ -218,6 +218,16 @@ function writeExtension(id, manifest, script) {
     await checkFolded(win, multiCard, 'light', 'dark');
     const checkSourceMenu = async (page, topic) => {
       await topic.locator('.topic-more').click();
+      if (page === win) {
+        const menu = page.getByRole('menu');
+        await menu.waitFor();
+        const items = await menu.getByRole('menuitem').allTextContents();
+        await page.keyboard.press('Escape');
+        await menu.waitFor({ state: 'hidden' });
+        await topic.locator('.execution-title strong').click({ button: 'right' });
+        await menu.waitFor();
+        assert.deepEqual(await menu.getByRole('menuitem').allTextContents(), items);
+      }
       await page.getByRole('menuitem', { name: '关联来源', exact: true }).click();
       const dialog = page.locator('.topic-sources-dialog');
       await dialog.locator('.topic-source-entry').first().waitFor();
@@ -411,14 +421,14 @@ function writeExtension(id, manifest, script) {
     assert.deepEqual(await names(), ['Git 合入状态', '关联来源']);
     await filter.click();
     const option = (name) => menu.getByRole('menuitemradio', { name, exact: true });
-    await option('Community').click();
+    await option('社区').click();
     await option('已启用').click();
     await win.keyboard.press('Escape');
     assert.equal(await settings.count(), 0);
     await win.getByRole('button', { name: '清除筛选' }).click();
     assert.deepEqual(await names(), initialNames);
     await filter.click();
-    await option('Built-in').click();
+    await option('内置').click();
     await option('未启用').click();
     await win.keyboard.press('Escape');
     assert.deepEqual(await names(), ['执行设备']);
@@ -428,7 +438,7 @@ function writeExtension(id, manifest, script) {
     await win.getByRole('button', { name: '清除筛选' }).click();
     await settings.getByRole('switch', { name: '执行设备' }).click();
     await filter.click();
-    await option('Built-in').click();
+    await option('内置').click();
     await option('未启用').click();
     await win.keyboard.press('Escape');
     await order.click();
@@ -471,7 +481,7 @@ function writeExtension(id, manifest, script) {
     await win.screenshot({ scale: 'css', path: path.join(dir, 'settings.png') });
     const anchorY = (await filter.boundingBox()).y;
     await filter.click();
-    await option('Community').click();
+    await option('社区').click();
     assert.ok(Math.abs((await filter.boundingBox()).y - anchorY) < 2, 'Filter anchor jumped');
     await option('已启用').click();
     await delay(220);

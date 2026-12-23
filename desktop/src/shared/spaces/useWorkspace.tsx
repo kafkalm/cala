@@ -682,8 +682,10 @@ export function useWorkspace(
           zones={project?.card_extension_zones}
           api={host}
           refresh={syncAfterWrite}
-          actions={
+          actions={(anchor, closeContext) => (
             <TopicActions
+              anchor={anchor}
+              closeContext={closeContext}
               onRace={primary ? undefined : start}
               onArchived={() => {
                 const position = visibleBoardRows.indexOf(card);
@@ -695,7 +697,7 @@ export function useWorkspace(
               refresh={syncAfterWrite}
               startable={!cardTasks.length || cardTasks.some((task) => task.status === 'queued')}
             />
-          }
+          )}
           key={card.id}
           title={card.titleKey ? t(card.titleKey) : card.title}
           projectHeading={

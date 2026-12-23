@@ -16,6 +16,7 @@ async function checkSessionShortcut(page, link) {
  }
  async function choose(label) {
    await page.locator('.sidebar-user-settings').click();
+   await page.locator('.settings-navigation').getByText('快捷键',{exact:true}).click();
    await page.getByRole('button',{name:/全屏打开会话/}).click();
    await page.getByRole('menuitemradio',{name:label,exact:true}).click();
    await page.locator('.settings-back').click();
@@ -24,6 +25,9 @@ async function checkSessionShortcut(page, link) {
  await check([primary], true);
  await page.locator('.sidebar-user-settings').click();
  const field=page.locator('#shortcut-search');
+ await page.locator('.settings-preferences').waitFor();
+ assert.equal(await field.count(),0);
+ await page.locator('.settings-navigation').getByText('快捷键',{exact:true}).click();
  const rows=page.locator('.shortcut-settings .choice-picker');
  await field.evaluate(el=>el.scrollIntoView({block:'start'}));
  await field.click();
@@ -522,7 +526,12 @@ async function checkLongPrompt(page,win,project){
  await page.route('**/v1/topics/start',async route=>{await delayed;await route.abort('failed')});
  const submit=create.locator('button[type=submit]');
  const readyBox=await submit.boundingBox();
- await submit.click();
+ assert.equal(readyBox.width,128);
+ const mac=await page.evaluate(()=>/Mac/.test(navigator.platform));
+ assert.ok(await submit.locator('kbd .lucide-corner-down-left').isVisible());
+ if(mac)assert.ok(await submit.locator('kbd .lucide-command').isVisible());
+ else assert.equal(await submit.locator('kbd').innerText(),'Ctrl');
+ await intent.press(mac?'Meta+Enter':'Control+Enter');
  await started;
  try{
    assert.equal(await submit.getAttribute('aria-busy'),'true');

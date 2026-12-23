@@ -118,7 +118,7 @@ async function requestValue(path: string, method = 'GET', payload?: unknown, key
   const response = await request(path, method, payload, key);
   if (file) {
     const mime = response.headers.get('content-type') || 'text/plain';
-    if (mime.startsWith('image/') || mime.split(';')[0] === 'application/pdf') {
+    if (mime.startsWith('image/') || ['application/pdf', 'application/octet-stream'].includes(mime.split(';')[0])) {
       const blob = await response.blob();
       const src = await new Promise<string>((resolve, reject) => {
         const reader = new FileReader();

@@ -8,7 +8,7 @@ export function tokenAt(value:string,caret:number){
 }
 
 export function continuation(draft:string,prediction:string){
-  if(!draft.trim()||draft.length>=prediction.length||!prediction.toLowerCase().startsWith(draft.toLowerCase()))return '';
+  if(draft.length>=prediction.length||!prediction.toLowerCase().startsWith(draft.toLowerCase()))return '';
   return prediction.slice(draft.length);
 }
 

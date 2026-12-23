@@ -29,3 +29,16 @@
   --button-fill:var(--action-fill);
   --button-ink:var(--action-ink);
 }
+
+.desktop-app .topic-create-dialog .form-submit {
+  width:128px;flex:none;min-height:32px;padding:0;white-space:nowrap;
+}
+.desktop-app .topic-create-dialog form[data-racing] .form-submit {width:184px}
+.desktop-app .topic-create-dialog .form-submit>span:first-child {gap:10px}
+.desktop-app .topic-create-dialog .form-submit>span:nth-child(2) {font-size:var(--type-control)}
+.desktop-app .topic-create-dialog .form-submit kbd {
+  display:inline-flex;align-items:center;gap:3px;
+  height:18px;padding:0 5px;border-radius:4px;
+  border:1px solid color-mix(in srgb,currentColor 15%,transparent);
+  font:inherit;font-size:var(--type-meta);opacity:.85;
+}

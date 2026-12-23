@@ -2,7 +2,7 @@ import {Check,LoaderCircle} from 'lucide-react';
 import {uiText} from '../i18n';
 
 type Props={
-  children:string;form?:string;disabled?:boolean;busy:boolean;
+  children:React.ReactNode;form?:string;disabled?:boolean;busy:boolean;
   uploading?:boolean;progress?:string;saved?:boolean;
 };
 

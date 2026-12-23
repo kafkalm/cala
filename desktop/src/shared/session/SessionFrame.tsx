@@ -350,6 +350,16 @@ export function useSession(
         value = await resolveFile(value);
       } else if (value.kind === 'file' && /\.md$/i.test(value.name)) value = { ...value, kind: 'markdown' };
       if (request !== openRequest.current) return;
+      if (value.src?.startsWith('data:application/octet-stream;')) {
+        const link = document.createElement('a');
+        link.href = value.src;
+        link.download = value.name;
+        link.click();
+        return;
+      }
+      if (fromChat && value.kind === 'file' && !value.location && /\.html?$/i.test(value.name)) {
+        value = { ...value, kind: 'browser' };
+      }
       if (fromChat && value.kind === 'image' && value.src) {
         setPicture({ src: value.src, name: value.name, trigger });
         return;

@@ -82,8 +82,8 @@ export function ShortcutSettings() {
   }
 
   return <section ref={section} className="settings-form settings-preferences shortcut-settings" aria-label={uiText('shortcuts')}>
-    <header className="settings-page-heading shortcut-heading">
-      <h2>{uiText('shortcuts')}</h2>
+    <header className="settings-page-heading">
+      <h1>{uiText('shortcuts')}</h1>
       <button className="settings-button" disabled={actions.every(id => defaults[id] === bindings[id])}
         onClick={() => { saveShortcuts(defaults); search(''); }}>{uiText('restoreShortcuts')}</button>
     </header>

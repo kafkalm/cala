@@ -170,7 +170,7 @@ function DocumentPanel({artifact,contentProps,active,onAnnotate,fileRoot,update,
   const toolbar=address&&kind!=='diff'&&path
     ?<FileActions address={address} reload={async()=>{
         await flushDraft(editor.draftKey);
-        const file=await contentProps.loadFile(path);
+        const file=await contentProps.loadFile(path,artifact.imageEvent);
         update({...artifact,...file});
       }}/>
     :<span className="file-address" title={artifact.name}>{artifact.name}</span>;
@@ -218,8 +218,8 @@ export function SessionTools({rootCache,renderTerminal,terminalRequest,onTermina
     setDiscard(()=>()=>{forgetDraft(key);done()});
   }
   function openArtifact(value:SessionArtifact){
-    const id=(value.kind==='diff'?'diff:':'file:')+(value.path||value.src||value.name);
-    if(layout.current && layout.current.clientWidth<550) setFilesOpen(false);
+    const id=(value.kind==='browser'?'browser:':value.kind==='diff'?'diff:':'file:')+(value.path||value.src||value.name);
+    if(value.kind==='browser'||(layout.current && layout.current.clientWidth<550)) setFilesOpen(false);
     const tab={id,name:value.name,artifact:value,status:hasDraft(keyFor(id))?'pending' as const:undefined};
     setTabs(list=>list.some(item=>item.id===id)?list.map(item=>item.id===id?{...item,...tab}:item):[...list,tab]);setActive(id);
   }
@@ -273,7 +273,8 @@ export function SessionTools({rootCache,renderTerminal,terminalRequest,onTermina
               setTabs(list=>list.map(item=>item.id===tab.id?{...item,artifact:next}:item));
               setRefreshCount(n=>n+1);
             }
-          }}/>:<SessionBrowser api={api} taskId={taskId} initialUrl={tab.artifact?.src} appearance={appearance} onTitle={name=>setTabs(list=>list.map(item=>item.id===tab.id&&item.name!==name?{...item,name}:item))}/>}</Tabs.Panel>)}
+          }}/>:<SessionBrowser api={api} taskId={taskId} initialUrl={tab.artifact?.src}
+          file={tab.artifact?.path?tab.artifact:undefined} loadFile={contentProps.loadFile} appearance={appearance} onTitle={name=>setTabs(list=>list.map(item=>item.id===tab.id&&item.name!==name?{...item,name}:item))}/>}</Tabs.Panel>)}
     </Tabs.Root>
     <div className="session-explorer" hidden={!filesOpen} style={{'--explorer-width':explorerWidth==null?undefined:explorerWidth+'px'} as React.CSSProperties}>
       <div className="explorer-divider" role="separator" aria-orientation="vertical" aria-label={uiText('folder')}

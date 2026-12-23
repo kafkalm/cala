@@ -1,3 +1,4 @@
+import {absolute} from './fileLinks';
 import { matches } from '../shortcuts';
 import type {WorkspaceApi} from '../../api/workspace';
 import React,{useEffect,useLayoutEffect,useMemo,useRef,useState,useSyncExternalStore} from 'react';
@@ -41,7 +42,8 @@ type Props={
 export function TextDocument({address,version,git,artifact,active,onAnnotate,api,taskId,draftKey,actions,statusChanged,saved,contentProps}:Props){
   const {path,text='',location}=artifact;
   const markdown=artifact.kind==='markdown';
-  const writable=!contentProps.readOnlyFiles&&Boolean(path&&onAnnotate);
+  const workspaceFile=path&&!absolute(path);
+  const writable=!contentProps.readOnlyFiles&&Boolean(workspaceFile&&onAnnotate);
   const buffer=useMemo(()=>fileBuffer(draftKey,text,async(value,expected)=>{
     await api('saveSessionFile',{id:taskId,path,text:value,expected});
   }),[draftKey,version,text]);
@@ -139,7 +141,7 @@ export function TextDocument({address,version,git,artifact,active,onAnnotate,api
       {markdown&&toggle('preview',uiText('preview'),Eye)}
       {toggle('source',uiText('sourceCode'),Code)}
       {writable&&toggle('edit',uiText('edit'),Pencil)}
-      {path&&git!==false&&toggle('diff',uiText('uncommittedChanges'),GitCompare)}
+      {workspaceFile&&git!==false&&toggle('diff',uiText('uncommittedChanges'),GitCompare)}
     </div>
     {find.trigger}
     {status==='error'&&<span role="alert" className="file-action-error">

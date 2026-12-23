@@ -58,6 +58,7 @@ type Slots = {
   readOnlyConnections?: boolean;
   advancedActions?: React.ReactNode;
   projectSummary?: (p: SettingsProps['projects'][number]) => React.ReactNode;
+  shortcuts?: React.ReactNode;
   appOptions?: React.ReactNode;
   deviceTools: React.ComponentProps<typeof DevicesPage>['tools'];
 };
@@ -66,6 +67,7 @@ export function SettingsContent({
   readOnlyConnections,
   advancedActions,
   projectSummary,
+  shortcuts,
   appOptions,
   deviceTools,
   view,
@@ -94,7 +96,7 @@ export function SettingsContent({
   return (
     <div ref={content} tabIndex={-1} className="settings-content">
       <div className="settings-content-inner">
-        {current === 'CARD_EXTENSIONS' ? (
+        {current === 'SHORTCUT_SETTINGS' ? shortcuts : current === 'CARD_EXTENSIONS' ? (
           <ExtensionDefaults
             api={api}
             project={project || { id: space.inspiration_id, name: appearance.t('inspiration') }}

@@ -1,3 +1,4 @@
+import {chord,mac,primary} from '../shortcuts';
 import {titleFromPrompt} from './topicTitle';
 import type {WorkspaceApi} from '../../api/workspace';
 import {uiText} from '../../i18n';
@@ -14,7 +15,7 @@ import {needsFile,uploadAttachments,type DraftAttachment} from '../../api/attach
 import {Modal} from '../../ui/Modal';
 import {SubmitButton} from '../../ui/SubmitButton';
 import React,{useEffect,useLayoutEffect,useRef,useState} from 'react';
-import {ChevronRight,FolderOpen,Laptop,Monitor,X,LoaderCircle} from 'lucide-react';
+import {ChevronRight,Command,CornerDownLeft,FolderOpen,Laptop,Monitor,X,LoaderCircle} from 'lucide-react';
 import {ExecutionOptions,RaceFields,RaceInfo,raceLabel,type RaceSource} from './RaceFields';
 import {entriesFor,type RaceEntry,type RaceKind} from './raceDraft';
 import {ChoicePicker} from '../../ui/ChoicePicker';
@@ -23,6 +24,7 @@ import {AgentPicker,AgentIcon,agentNames,permissionLabel,useAgentAccess,type Age
 import type {SessionTask} from '../session/transcript';
 export type TopicProject={card_extensions?:string[];card_extension_zones?:import('./cardExtensionModel').ZoneMap;id:string;deviceName?:string;icon?:string|null;name:string;default_agent?:string;default_provider_id?:string|null;default_model?:string|null;default_worktree?:boolean};
 export type CreatedTopic={race?:string;topic:{id:string;project_id:string;title:string};task:SessionTask};
+const createShortcut=primary+'+Enter';
 function restoreFiles(key:string):DraftAttachment[]{
   const uploaded:DraftAttachment[]=JSON.parse(offlineDrafts()?.getItem(key+'.uploaded')||'[]');
   const names:string[]=JSON.parse(offlineDrafts()?.getItem(key+'.files')||'[]');
@@ -157,7 +159,12 @@ export function TopicCreateDialog({foldExecution,multiline,appearance,api,projec
     setKind(next);setRacing(enabled);setError('');
   }}/>;
   return <Modal className="project-editor project-sheet topic-create-dialog" aria-labelledby="topic-create-title" onClose={()=>{if(!busy)close()}}>
-    <form onSubmit={submit}><header className="project-sheet-heading"><h1 id="topic-create-title">{source?(source.commander?appearance.t('workerRace'):startLabel):uiText(destination?'addTask':'newTopic')}</h1>{source&&<RaceInfo kind={kind}/>}<button type="button" className="sheet-dismiss" aria-label={uiText('dismissProject')} disabled={busy} onClick={close}><X size={18}/></button></header>
+    <form data-racing={racing||undefined} onSubmit={submit} onKeyDown={event=>{
+      if(event.defaultPrevented||event.nativeEvent.isComposing||chord(event)!==createShortcut)return;
+      event.preventDefault();
+      if(!blocked&&!event.repeat)event.currentTarget.requestSubmit();
+    }}>
+      <header className="project-sheet-heading"><h1 id="topic-create-title">{source?(source.commander?appearance.t('workerRace'):startLabel):uiText(destination?'addTask':'newTopic')}</h1>{source&&<RaceInfo kind={kind}/>}<button type="button" className="sheet-dismiss" aria-label={uiText('dismissProject')} disabled={busy} onClick={close}><X size={18}/></button></header>
       <div className="topic-create-fields" ref={fields}>
         {destination?<div className="task-destination" title={selected?.name+' / '+destination.title}>
           <FolderOpen size={15} aria-hidden="true"/>
@@ -198,6 +205,10 @@ export function TopicCreateDialog({foldExecution,multiline,appearance,api,projec
         <SubmitButton disabled={blocked} busy={busy} uploading={uploading}
           progress={racing?uiText('startingRace'):uiText('creating')}>
           {racing?startLabel:uiText('create')}
+          <kbd aria-hidden="true">
+            {mac?<Command size={11}/>:'Ctrl'}
+            <CornerDownLeft size={14}/>
+          </kbd>
         </SubmitButton>
       </footer>
     </form>

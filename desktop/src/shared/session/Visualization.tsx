@@ -6,8 +6,9 @@ import styles from './visualization.css';
 
 // The opaque frame owns the interactive DOM. The only values crossing back
 // into the conversation are its measured height and a render failure.
-const frameStart = `<!doctype html><meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; font-src data:; base-uri 'none'; form-action 'none'">
+export const framePolicy = `<!doctype html><meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; font-src data:; base-uri 'none'; form-action 'none'">`;
+const frameStart = `${framePolicy}
 <style>${styles}</style><body>
 <script>
 window.openai={widgetState:null,async setWidgetState(state){this.widgetState=state}};

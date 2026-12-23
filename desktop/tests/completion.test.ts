@@ -33,5 +33,6 @@ test('rank names before descriptions and insert an agent-specific skill referenc
 test('ghost text never replaces input or offers an unrelated sentence',()=>{
   assert.equal(continuation('帮我','帮我检查一下'),'检查一下');
   assert.equal(continuation('please','Please review'),' review');
-  for(const draft of ['',' ','试试','帮我检查','帮我检查一下'])assert.equal(continuation(draft,'帮我检查'),'');
+  assert.equal(continuation('','帮我检查'),'帮我检查');
+  for(const draft of [' ','试试','帮我检查','帮我检查一下'])assert.equal(continuation(draft,'帮我检查'),'');
 });

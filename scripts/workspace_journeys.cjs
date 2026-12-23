@@ -859,8 +859,14 @@ module.exports=async function journeys({win,phone,space,project,api,dir,electron
    await suggestion.waitFor();
    await composer.press('Tab');
    assert.equal(await composer.inputValue(),'Read @cala-notes.md ');
-   await composer.fill('帮我检查');
    const ghost=session.locator('.compose-tail');
+   await composer.fill('');
+   await ghost.waitFor();
+   assert.equal(await composer.inputValue(),'');
+   assert.equal(await composer.getAttribute('placeholder'),null);
+   await composer.press('Tab');
+   assert.equal(await composer.inputValue(),'帮我检查这次提交的改动');
+   await composer.fill('帮我检查');
    await ghost.waitFor();
    if(mobile)await ghost.tap();else await composer.press('Tab');
    assert.equal(await composer.inputValue(),'帮我检查这次提交的改动');

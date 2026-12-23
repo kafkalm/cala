@@ -1,3 +1,4 @@
+import type {TopicMenuAnchor} from './TopicActions';
 import type {WorkspaceApi} from '../../api/workspace';
 import {GitActions,type GitSelection} from './GitActions';
 import {isUnread,boardTaskStatus,gitSessions,latestSession,type Snapshot} from '../spaces/boardModel';
@@ -68,7 +69,17 @@ function SessionList({nodes,branches,render}:{nodes:SessionNode[];branches:Map<s
   </div>;
 }
 
-export function TopicExecutionCard({title,projectHeading,topic,order=defaultExtensions,zones,api,refresh,tasks,activeTask,onTask,onAdd,onAttention,snapshotAt,actions,blockAdd,rounds,expansion}:{expansion:Map<string,boolean>;rounds?:{ordinary:ExecutionTask[];current:BoardRace[];history:BoardRace[]};title:string;projectHeading?:React.ReactNode;topic:Snapshot['topics'][number];order?:string[];zones?:import('./cardExtensionModel').ZoneMap;api:WorkspaceApi;refresh:()=>Promise<void>;tasks:ExecutionTask[];activeTask:string;onTask:OpenTask;onAdd:()=>void;onAttention:OpenTask;snapshotAt?:number;actions:React.ReactNode;blockAdd?:boolean}){
+export function TopicExecutionCard({title,projectHeading,topic,order=defaultExtensions,zones,api,refresh,tasks,activeTask,onTask,onAdd,onAttention,snapshotAt,actions,blockAdd,rounds,expansion}:{expansion:Map<string,boolean>;rounds?:{ordinary:ExecutionTask[];current:BoardRace[];history:BoardRace[]};title:string;projectHeading?:React.ReactNode;topic:Snapshot['topics'][number];order?:string[];zones?:import('./cardExtensionModel').ZoneMap;api:WorkspaceApi;refresh:()=>Promise<void>;tasks:ExecutionTask[];activeTask:string;onTask:OpenTask;onAdd:()=>void;onAttention:OpenTask;snapshotAt?:number;actions:(anchor:TopicMenuAnchor|undefined,close:()=>void)=>React.ReactNode;blockAdd?:boolean}){
+  const [anchor,setAnchor]=useState<TopicMenuAnchor>();
+  function openTopicMenu(event:React.MouseEvent<HTMLElement>){
+    const {currentTarget:card,target,clientX,clientY}=event;
+    if(event.defaultPrevented||!card.closest('.desktop-app')||!(target instanceof Element)||!card.contains(target))return;
+    const selection=window.getSelection();
+    if(selection?.type==='Range'&&selection.containsNode(target,true))return;
+    if(target.closest('input,textarea,[contenteditable=true],a')||card.querySelector('.topic-more[aria-disabled=true]'))return;
+    event.preventDefault();
+    setAnchor({contextElement:card,getBoundingClientRect:()=>new DOMRect(clientX,clientY,0,0)});
+  }
   const titleSelection=useTextSelectionGesture();
   const [selection,select]=useState<GitSelection>();
   const checkout=topic.git&&topic.git.state!=='checking'&&topic.git.state!=='unknown'?gitSessions(tasks):[];
@@ -171,9 +182,9 @@ export function TopicExecutionCard({title,projectHeading,topic,order=defaultExte
       </Collapsible.Panel>
     </Collapsible.Root>;
   }
-  return <article className="content-card topic-group execution-card" data-shared-title={sharedTitle||undefined} data-offline={topic.device?.state==='offline'||undefined}>
+  return <article onContextMenu={openTopicMenu} className="content-card topic-group execution-card" data-shared-title={sharedTitle||undefined} data-offline={topic.device?.state==='offline'||undefined}>
     <button className="execution-add" disabled={blockAdd} aria-label={uiText('addTask')} title={uiText('addTask')} onClick={onAdd}><Plus size={15}/></button>
-    {actions}
+    {actions(anchor,()=>setAnchor(undefined))}
     <details open={initiallyOpen} onToggle={event=>{
       if(event.currentTarget.open)expansion.delete(topic.id);
       else expansion.set(topic.id,false);

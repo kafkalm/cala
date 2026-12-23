@@ -28,6 +28,29 @@ pub(crate) async fn read_preview(file: &Path) -> Result<Vec<u8>> {
     Ok(bytes)
 }
 
+pub(crate) async fn preview_content(file: &Path) -> Result<(Vec<u8>, &'static str)> {
+    let kind = crate::attachments::mime(file).unwrap_or_else(|| {
+        match file
+            .extension()
+            .and_then(|x| x.to_str())
+            .unwrap_or("")
+            .to_ascii_lowercase()
+            .as_str()
+        {
+            "md" | "markdown" => "text/markdown; charset=utf-8",
+            "pdf" => "application/pdf",
+            _ => "text/plain; charset=utf-8",
+        }
+    });
+    let bytes = read_preview(file).await?;
+    if kind.starts_with("text/plain")
+        && (bytes.contains(&0) || std::str::from_utf8(&bytes).is_err())
+    {
+        return Ok((bytes, "application/octet-stream"));
+    }
+    Ok((bytes, kind))
+}
+
 impl App {
     pub(crate) async fn project_directory(&self, id: &str) -> Result<PathBuf> {
         let path: String = self.db.0.lock().unwrap().query_row(
@@ -76,27 +99,7 @@ impl App {
             file.starts_with(&root),
             "File is outside the Task workspace"
         );
-        let kind = crate::attachments::mime(&file).unwrap_or_else(|| {
-            match file
-                .extension()
-                .and_then(|x| x.to_str())
-                .unwrap_or("")
-                .to_ascii_lowercase()
-                .as_str()
-            {
-                "md" | "markdown" => "text/markdown; charset=utf-8",
-                "pdf" => "application/pdf",
-                _ => "text/plain; charset=utf-8",
-            }
-        });
-        let bytes = read_preview(&file).await?;
-        if kind.starts_with("text/plain") {
-            ensure!(
-                !bytes.contains(&0) && std::str::from_utf8(&bytes).is_ok(),
-                "Unsupported binary file"
-            );
-        }
-        Ok((bytes, kind))
+        preview_content(&file).await
     }
     pub async fn open_file(&self, task: &str, input: FileInput) -> Result<Value> {
         let (_, mime) = self.preview_file(task, &input.path).await?;

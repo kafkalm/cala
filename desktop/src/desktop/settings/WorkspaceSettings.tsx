@@ -4,7 +4,7 @@ import darkDockIcon from '@assets/desktop/cala-macos.svg';
 import { VoiceModels } from './VoiceModels';
 import { dockIcon, filePicker, type DockIconMode } from '../../api/host';
 import React, { useState, useEffect } from 'react';
-import { X, SlidersHorizontal, Link2, Monitor, Bot, Layers, FolderOpen } from 'lucide-react';
+import { X, Keyboard, SlidersHorizontal, Link2, Monitor, Bot, Layers, FolderOpen } from 'lucide-react';
 import { uiText } from '../../i18n';
 import { ChoicePicker } from '../../ui/ChoicePicker';
 import { SettingsContent, settingsPage, type SettingsProps } from '../../shared/settings/SettingsContent';
@@ -60,6 +60,7 @@ export function WorkspaceSettings(props: SettingsProps) {
   const current = settingsPage(view);
   const links = [
     { id: 'GENERAL_SETTINGS', name: uiText('general'), Icon: SlidersHorizontal },
+    { id: 'SHORTCUT_SETTINGS', name: uiText('shortcuts'), Icon: Keyboard },
     { id: 'CONNECTIONS', name: uiText('connections'), Icon: Link2 },
     { id: 'DEVICES', name: uiText('devices'), Icon: Monitor },
     { id: 'PROVIDERS', name: uiText('agentsLabel'), Icon: Bot },
@@ -97,7 +98,7 @@ export function WorkspaceSettings(props: SettingsProps) {
         ))}
       </nav>
       <ExtensionViews value={extensionViews}>
-        <SettingsContent {...props} voiceModels={VoiceModels} appOptions={<><DockIconSetting /><ShortcutSettings /></>} deviceTools={DeviceTools} />
+        <SettingsContent {...props} voiceModels={VoiceModels} appOptions={<DockIconSetting />} shortcuts={<ShortcutSettings />} deviceTools={DeviceTools} />
       </ExtensionViews>
     </section>
   );

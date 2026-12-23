@@ -9,8 +9,10 @@ import {workspaceError} from '../../api/workspace';
 
 import {workspaceRef} from '../../api/workspaceSnapshot';
 type Topic={id:string;project_id:string;title:string;status:string;archived_at?:number|null};
-export function TopicActions({topic,api,refresh,startable,onRace,onSources,onArchived}:{topic:Topic;api:WorkspaceApi;refresh:()=>Promise<void>;startable:boolean;onRace?:()=>void;onSources?:()=>void;onArchived:()=>void}){
+export type TopicMenuAnchor={getBoundingClientRect:()=>DOMRect;contextElement:HTMLElement};
+export function TopicActions({anchor,closeContext,topic,api,refresh,startable,onRace,onSources,onArchived}:{anchor?:TopicMenuAnchor;closeContext:()=>void;topic:Topic;api:WorkspaceApi;refresh:()=>Promise<void>;startable:boolean;onRace?:()=>void;onSources?:()=>void;onArchived:()=>void}){
  const [rename,setRename]=useState(false),[title,setTitle]=useState(topic.title),[busy,setBusy]=useState(false),[error,setError]=useState('');
+ const [open,setOpen]=useState(false);
  const trigger=useRef<HTMLButtonElement>(null);
  function dismissRename(){if(!busy){setError('');setRename(false)}}
  async function act(op:string,body:object={}){
@@ -28,13 +30,17 @@ export function TopicActions({topic,api,refresh,startable,onRace,onSources,onArc
    }finally{setBusy(false)}
  }
  return <>
-   <Menu.Root onOpenChange={(open,event)=>{if(open&&busy)event.cancel()}}>
+   <Menu.Root open={open||!!anchor} onOpenChange={(next,event)=>{
+     if(next&&busy)return event.cancel();
+     setOpen(next);
+     if(!next)closeContext();
+   }}>
      <Menu.Trigger ref={trigger} className="topic-more" aria-label={uiText('topicActions')} aria-disabled={busy||undefined} aria-busy={busy&&!rename}>
        {busy&&!rename?<LoaderCircle className="spin" size={16}/>:<MoreHorizontal size={16}/>}
      </Menu.Trigger>
      <Menu.Portal container={document.querySelector('.workspace-app')}>
-       <Menu.Positioner className="base-positioner" sideOffset={6} align="end">
-         <Menu.Popup className="agent-picker-menu base-popup">
+       <Menu.Positioner className="base-positioner" anchor={anchor} sideOffset={anchor?2:6} align={anchor?"start":"end"}>
+         <Menu.Popup className="agent-picker-menu base-popup" finalFocus={trigger}>
            {onRace&&<Menu.Item nativeButton render={<button type="button"/>} onClick={onRace}><Trophy size={15}/>{uiText('startRace')}</Menu.Item>}
            {onSources&&<Menu.Item nativeButton render={<button type="button"/>} onClick={onSources}><Link2 size={15}/>{uiText('linkedSources')}</Menu.Item>}
            <Menu.Item nativeButton render={<button type="button"/>} onClick={()=>{setTitle(topic.title);setError('');setRename(true)}}><Pencil size={15}/>{uiText('rename')}</Menu.Item>

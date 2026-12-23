@@ -481,6 +481,7 @@ button.settings-primary.form-submit[aria-busy=true] {opacity:1;cursor:progress}
 .task-destination span:last-child {color:var(--text-main)}
 .project-sheet.topic-create-dialog footer {padding:16px 24px;background:transparent}
 .project-editor.topic-create-dialog footer button {min-width:96px}
+.topic-create-dialog .form-submit kbd {display:none}
 [data-theme=dark] .base-dialog-backdrop {background:rgb(0 0 0 / 38%)}
 @media(prefers-reduced-transparency:reduce) {
   .project-editor.project-sheet {background:var(--card);backdrop-filter:none}
