@@ -198,9 +198,8 @@
 .session-work-area {display:flex;flex:1;min-height:0;min-width:0}
 .session-chat-pane {display:flex;flex-direction:column;min-height:0;min-width:0;flex:1}
 .session-divider,.session-tools {display:none}
-.session-divider {position:relative;cursor:col-resize;touch-action:none;-webkit-user-select:none;user-select:none;background:var(--session-surface);border-inline:1px solid var(--seam)}
-.session-divider::after {content:'';position:absolute;left:1px;right:1px;top:45%;height:36px;border-radius:4px;background:var(--text-secondary);opacity:.3}
-.session-divider:hover::after,.session-divider:focus-visible::after {opacity:1;background:var(--wordmark)}
+.session-divider {position:relative;z-index:2;margin-inline:-5px;cursor:col-resize;touch-action:none;user-select:none}
+.session-divider::before {content:'';position:absolute;inset:0 auto 0 calc(50% - .5px);width:1px;background:var(--seam)}
 .session-work-area[data-dragging=true] webview {pointer-events:none}
 .session-tools {--canvas:var(--session-surface);flex-direction:column;min-width:0;min-height:0;background:var(--canvas);overflow:hidden}
 .session-tool-tabs {display:flex;flex:none;gap:16px;padding:0 16px;height:46px;border-bottom:1px solid var(--seam);background:transparent}
@@ -270,7 +269,7 @@
 
 /* Side questions share the tools column, but keep their own split and scroll. */
 .session-page[data-parallel=true] .session-work-area {
-  display:grid;grid-template-columns:minmax(300px,var(--chat-split)) 6px minmax(260px,1fr);
+  display:grid;grid-template-columns:minmax(300px,var(--chat-split)) 1px minmax(260px,1fr);
 }
 .session-page[data-parallel=true] .session-divider {display:block}
 .session-work-area>.session-chat-pane[hidden] {display:none}

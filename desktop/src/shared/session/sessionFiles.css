@@ -76,7 +76,7 @@
 .session-explorer {position:relative;display:flex;flex:none;flex-direction:column;width:clamp(208px,var(--explorer-width,min(34%,320px)),100% - 260px);min-height:0;border-inline-start:1px solid var(--seam);background:var(--canvas)}
 .session-explorer[hidden] {display:none}
 .explorer-divider {position:absolute;z-index:2;inset:0 auto 0 -6px;width:11px;touch-action:none;cursor:col-resize;user-select:none}
-.explorer-divider:is(:hover,:active,:focus-visible)::after {content:'';position:absolute;inset:0 4px;background:var(--action-focus)}
+:is(.session-divider,.explorer-divider):is(:hover,:active,:focus-visible)::after {content:'';position:absolute;inset:0 auto 0 calc(50% - 1.5px);width:3px;background:var(--action-focus)}
 .session-tool-layout:has(.explorer-divider:active) webview {pointer-events:none}
 .files-heading,.files-root {display:flex;align-items:center;gap:6px}
 .files-heading {justify-content:space-between}

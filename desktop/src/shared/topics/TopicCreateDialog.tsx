@@ -189,7 +189,7 @@ export function TopicCreateDialog({foldExecution,multiline,appearance,api,projec
                 configure?<button type="button" disabled={busy} onClick={()=>{setError('');configure(hostId,project)}}>{appearance.t('commanderMissing')}</button>:
                 <span>{uiText('unavailable')}</span>}
             </div>}
-            <AgentPicker options={options} label={multi?appearance.t('workerRole'):uiText('agentLabel')} value={agent} onChange={setAgent} api={api} hostId={hostId} disabled={busy}/>
+            <AgentPicker openAbove options={options} label={multi?appearance.t('workerRole'):uiText('agentLabel')} value={agent} onChange={setAgent} api={api} hostId={hostId} disabled={busy}/>
           </div>}
       </div>
       </div>
