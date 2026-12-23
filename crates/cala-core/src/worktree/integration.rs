@@ -421,29 +421,28 @@ async fn inspect(
     Ok(json!({"state":"committed","oid":head}))
 }
 
-// One ancestry walk per target, regardless of the number of Topics.
-async fn merged(repo: &Path, tip: &str) -> Result<HashSet<String>> {
-    Ok(git(
-        repo,
-        &[
-            "for-each-ref",
-            "--format=%(objectname)",
-            "--merged",
-            tip,
-            "refs/heads/cala/",
-        ],
-    )
-    .await?
-    .lines()
-    .map(str::to_owned)
-    .collect())
+// Walk only the history missing from the target, once for all Topic HEADs.
+async fn merged(repo: &Path, tip: &str, heads: &[&str]) -> Result<HashSet<String>> {
+    let mut args = vec!["rev-list"];
+    args.extend_from_slice(heads);
+    args.extend(["--not", tip]);
+    let mut merged: HashSet<String> = heads.iter().map(|s| s.to_string()).collect();
+    for oid in git(repo, &args).await?.lines() {
+        merged.remove(oid);
+    }
+    Ok(merged)
 }
 
 async fn classify(repo: &Path, dest: &Target, out: &mut HashMap<String, Value>) -> Result<()> {
     let tip = dest.upstream.as_deref().context("Missing target")?;
-    let upstream = merged(repo, tip).await?;
+    let heads: Vec<_> = out
+        .values()
+        .filter(|v| v["state"] == "committed")
+        .map(|v| v["oid"].as_str().unwrap())
+        .collect();
+    let upstream = merged(repo, tip, &heads).await?;
     let local = match dest.local.as_deref() {
-        Some(local) if local != tip => merged(repo, local).await?,
+        Some(local) if local != tip => merged(repo, local, &heads).await?,
         _ => HashSet::new(),
     };
     for item in out.values_mut().filter(|v| v["state"] == "committed") {
@@ -563,7 +562,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn checks_topic_branch_against_real_local_and_remote_history() -> Result<()> {
+    async fn checks_topic_head_against_real_local_and_remote_history() -> Result<()> {
         let dir = tempfile::tempdir()?;
         let root = dir.path();
         git(root, &["init", "--bare", "-b", "trunk", "origin"]).await?;
@@ -595,6 +594,7 @@ mod tests {
         assert!(scan(&db, &repo, &topics, &mut None).await[&id].is_null());
         git(&tree, &["reflog", "expire", "--expire=now", "--all"]).await?;
         assert_eq!(base(&db, &repo, &topics[0], "").await?, initial.unwrap());
+        git(&tree, &["switch", "-c", "fix/issue"]).await?;
         fs::write(tree.join("new"), "test")?;
         assert_eq!(
             scan(&db, &repo, &topics, &mut None).await[&id],
@@ -625,7 +625,8 @@ mod tests {
             scan(&db, &repo, &topics, &mut None).await[&id]["state"],
             "merged"
         );
-        git(&tree, &["switch", "-c", "fix/issue"]).await?;
+        git(&tree, &["switch", "--detach"]).await?;
+        git(&tree, &["branch", "-d", "fix/issue"]).await?;
         assert_eq!(
             scan(&db, &repo, &topics, &mut checked).await[&id]["state"],
             "merged"
@@ -636,6 +637,8 @@ mod tests {
             "dirty"
         );
         git(&tree, &["restore", "new"]).await?;
+        git(&tree, &["switch", &branch(&tree)?]).await?;
+        git(&tree, &["merge", "--ff-only", &head]).await?;
         git(&repo, &["worktree", "remove", tree.to_str().unwrap()]).await?;
         assert_eq!(
             scan(&db, &repo, &topics, &mut checked).await[&id]["state"],
