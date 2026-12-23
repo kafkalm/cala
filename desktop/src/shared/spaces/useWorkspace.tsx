@@ -28,7 +28,7 @@ import type { Topic as BoardCard } from '../topics/topic';
 import {
   type PendingTask,
   type ArchiveReceiptCard,
-  mergeQueue,
+  activityGroups,
   indexBoard,
   boardView,
   type Snapshot,
@@ -161,7 +161,6 @@ export function useWorkspace(
     [snapshot, space.inspiration_id, appearance.locale],
   );
   const { projects, topicsById, projectsById, tasksByTopic, projectSummaries } = index;
-  const queue = useMemo(() => mergeQueue(index), [index]);
   function openMerge(item: { topicId: string; taskId: string }, trigger?: HTMLElement) {
     setView('KANBAN');
     openTask(item.topicId, item.taskId, false, undefined, trigger);
@@ -330,12 +329,12 @@ export function useWorkspace(
     setView('KANBAN');
     openTask(item.topicId, item.id, item.kind === 'pendingRace' ? 'compare' : true, item.requestId, trigger);
   }
+  const groups = useMemo(() => activityGroups(index, pending), [index, pending]);
   const activity = {
-    unread: index.unread,
-    count: pending.length + queue.pending.length + queue.uncertain.length,
+    ...groups,
     async markAllRead() {
       const hosts = new Map<string, Record<string, number>>();
-      for (const item of index.unread) {
+      for (const item of groups.unread) {
         const { hostId, id } = workspaceRef(item.taskId);
         const events = hosts.get(hostId) ?? {};
         events[id] = item.event;
@@ -1011,7 +1010,6 @@ export function useWorkspace(
     openArchive,
     showProject,
     addProject,
-    queue,
     activity,
     openMerge,
     pending,

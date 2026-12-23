@@ -1,9 +1,8 @@
 import { useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useKeyboard } from '../useKeyboard';
-import { Search, GitMerge, ChevronRight } from 'lucide-react';
+import { Search } from 'lucide-react';
 import { uiText } from '../../i18n';
 import { offlineScope } from '../../api/offline';
-import { mergeCount, MergeList } from '../../shared/monitor/MergeQueue';
 import { runningTasks, boardLane } from '../../shared/spaces/boardModel';
 import { useMobileRoute, listScroll, useListPositions } from './useMobileRoute';
 import {
@@ -69,7 +68,6 @@ function IOSSpace(props: WorkspaceProps) {
     openStatistics,
     openArchive,
     showProject,
-    queue,
     activity,
     openMerge,
     pending,
@@ -155,27 +153,12 @@ function IOSSpace(props: WorkspaceProps) {
     />
   );
 
-  const mergeBadge = mergeCount(queue);
   const picker = <ChoicePicker {...spacePicker} triggerStyle="capsule" />;
   const content = (
     <>
       <MobileAttention
-        merges={
-          queue.pending.length || queue.uncertain.length || queue.merged.length || queue.checking ? (
-            <details className="mobile-card mobile-merges">
-              <summary>
-                <GitMerge size={18} />
-                <strong>{uiText('pendingMerge')}</strong>
-                {mergeBadge !== null && <span className="mobile-count">{mergeBadge}</span>}
-                <ChevronRight size={17} />
-              </summary>
-              <MergeList queue={queue} open={openMerge} />
-            </details>
-          ) : null
-        }
         activity={activity}
         openResult={openMerge}
-        items={pending}
         open={openPending}
         working={working}
         openWorking={(item, trigger) => openTask(item.topicId, item.id, false, undefined, trigger)}

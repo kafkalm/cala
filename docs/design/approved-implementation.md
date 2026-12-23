@@ -52,7 +52,7 @@
 | User 连接／Device | [定稿](references/user-device-approved.png) | `ConnectionsPage.tsx`、`DevicesPage.tsx`；分组玻璃列表、状态和实际配置操作 |
 | SSH 执行机 | [设备页 SSH 表单](references/device-ssh.png) | 设备 → 配对设备 → SSH；选择主机别名或直接输入地址。 |
 | Space 设置 | [定稿](concepts/space-project-v2.png) | 独立设置页面，名称／图标、全部或部分继承连接；无默认 Agent |
-| 桌面通知与看板指标 | [设计与双端实测](proposals/monitor-notifications/README.md) | 采用[方案 A](proposals/monitor-notifications/scope-comparison.png) 左上图。合并图标和铃铛分别表示「待合入」和「需要你」。弹层左侧显示图标和标题，右侧固定显示「全部项目」，汇总当前 Space 内各项目和执行机。零条时隐藏角标，超过 99 条时显示 99+，悬停可查看完整数量。看板标题旁的指标跟随项目筛选，滑杆只控制指标。 |
+| 动态与看板指标 | [桌面与 iOS 实测](proposals/monitor-notifications/README.md) | 铃铛汇总当前 Space，按需要你、待合入、未读、已合入分组。每个会话只出现一次，角标只统计前两组。看板指标跟随项目筛选。 |
 | 分组／表情 | 之前通过的功能设计 | 共用玻璃弹窗／Base UI 浮层，保留拖动和右键分组、表情搜索 |
 
 ## Radar（2026-12-01 确认并实现）

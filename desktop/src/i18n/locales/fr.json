@@ -1182,6 +1182,7 @@
   "gitSessionScope": "Inclure uniquement les changements de cette session. Préserver les autres modifications. Me consulter si la séparation est impossible.",
   "gitTopicScope": "Vérifier et inclure les changements de toutes les sessions de ce Topic. Préserver les changements sans rapport.",
   "gitDirty": "Non validé",
+  "activityMerge": "Fusionner → {branch}",
   "gitAwaitingMerge": "En attente de fusion dans {branch}",
   "gitUnpushed": "Envoi en attente · {branch}",
   "gitMergedInto": "Fusionné dans {branch}",

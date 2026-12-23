@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
   indexBoard,
+  activityGroups,
   cardProgress,
   mergeQueue,
   gitSessions,
@@ -315,6 +316,11 @@ test('notifications share the Space across projects and preserve per-host reques
     ],
   );
   assert.equal(new Set(view.pending.map((item) => item.key)).size, 4);
+  const activity = activityGroups(index, view.pending);
+  assert.equal(activity.count, 3);
+  assert.deepEqual(activity.needsYou.map(item => item.id), ['ask', remote, 'failed']);
+  assert.equal(activity.needsYou[0].requestId, '1');
+  assert.equal(activityGroups(index, view.pending.slice(1)).needsYou[0].requestId, '2');
   assert.deepEqual(view.pending, boardView(index, 'ALL', [], requests).pending);
 });
 
@@ -430,4 +436,35 @@ test('activity groups completed results per task and skips archived or internal 
   assert.deepEqual(index.unread.map(item => item.taskId), ['second', 'first']);
   assert.equal(index.counts.get('a')?.merge, 1);
   assert.equal(index.counts.get('a')?.unread, 2);
+});
+
+test('Activity keeps a completion in only its highest priority group across merge and read', () => {
+  const snapshot = {
+    projects: [{ id: 'a', name: 'Alpha' }],
+    topics: [{ id: 'one', project_id: 'a', title: 'Topic', status: 'done', git: { state: 'pending' } }],
+    tasks: [
+      { id: 'older', topic_id: 'one', title: 'Research', status: 'completed', unread_event: 10 },
+      { id: 'new', topic_id: 'one', title: 'Changes', status: 'completed', unread_event: 20 },
+    ],
+  } as Snapshot;
+  const groups = () => activityGroups(indexBoard(snapshot), []);
+  const pending = groups();
+  assert.equal(pending.count, 1);
+  assert.equal(pending.needsYou.length, 0);
+  assert.equal(pending.merges[0].taskId, 'new');
+  assert.equal(pending.merges[0].title, 'Changes');
+  assert.equal(pending.merges[0].topic, 'Topic');
+  assert.ok(pending.hasUnread('new'));
+  assert.deepEqual(pending.unread.map(item => item.taskId), ['older']);
+  snapshot.topics[0].git = { state: 'merged' };
+  const merged = groups();
+  assert.equal(merged.count, 0);
+  assert.equal(merged.merged.length, 0);
+  assert.equal(merged.unread.length, 2);
+  delete snapshot.tasks[1].unread_event;
+  const read = groups();
+  assert.equal(read.merged[0].taskId, 'new');
+  assert.deepEqual(read.unread.map(item => item.taskId), ['older']);
+  snapshot.topics[0].status = 'archived';
+  assert.ok(groups().empty);
 });

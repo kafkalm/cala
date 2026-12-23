@@ -38,7 +38,7 @@
 }
 
 .wm-pop-head h2 svg {flex: none;color: var(--wm-accent)}
-.wm-pending-pop:has(.wm-pending-item,.merge-row:not(.unread-result)) .wm-pop-head h2 svg {color: var(--wm-amber)}
+.wm-pending-pop:has(.wm-pending-item,.merge-list) .wm-pop-head h2 svg {color: var(--wm-amber)}
 .wm-pop-head .project-label {font-size: var(--type-control);line-height: var(--leading-control)}
 
 .wm-pending-copy {
@@ -49,7 +49,10 @@
 }
 
 .wm-pending-copy b {
-  display: block;
+  display:-webkit-box;
+  -webkit-line-clamp:2;
+  -webkit-box-orient:vertical;
+  overflow:hidden;
   font-size: var(--type-body);
   font-weight: 550;
   line-height: 1.3;
@@ -58,6 +61,7 @@
 }
 
 .wm-pending-copy small {
+  min-width:0;
   display: flex;
   align-items: center;
   gap: 10px;
@@ -79,20 +83,60 @@
 .topic-git>span {white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .topic-git code {font:11px ui-monospace,monospace;color:var(--text-secondary);user-select:text}
 .merge-list>p {color:var(--text-secondary);font-size:var(--type-body);padding:12px 8px;text-align:center}
-.merge-row {
-  display:grid;grid-template-columns:minmax(0,1fr) fit-content(48%);align-items:center;
-  width:100%;min-height:52px;gap:12px;text-align:start;cursor:pointer;padding:9px 8px;border-radius:10px;
+.activity-section + .activity-section {
+  margin-top:6px;
+  padding-top:6px;
+  border-top:1px solid var(--wm-divider);
 }
-.wm-pending-copy b {display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
-.merge-row:hover,.merge-list summary:hover {background:var(--nav-hover)}
-.merge-row:active {background:var(--selected)}
-.merge-row:focus-visible,.merge-list summary:focus-visible {outline:2px solid var(--wm-accent);outline-offset:-2px}
-.merge-list details {margin-top:6px;border-top:1px solid var(--seam);padding-top:4px}
-.merge-list summary {display:flex;align-items:center;gap:7px;cursor:pointer;list-style:none;padding:9px 8px;font-size:var(--type-control);color:var(--text-secondary);border-radius:8px}
-.merge-list summary::-webkit-details-marker {display:none}
-.merge-list summary svg:first-child {color:var(--wm-green)}
-.merge-list summary svg:last-child {margin-inline-start:auto}
-.merge-list details[open] summary svg:last-child {transform:rotate(180deg)}
+.activity-row {
+  display:grid;
+  grid-template-columns:18px minmax(0,1fr);
+  align-items:start;
+  gap:9px;
+  width:100%;
+  min-height:52px;
+  padding:9px 8px;
+  border-radius:9px;
+  text-align:start;
+  font:inherit;
+  cursor:pointer;
+  color:var(--wm-amber);
+}
+.activity-merged .activity-row {color:var(--wm-green)}
+.activity-icon {
+  position:relative;
+  display:grid;
+  place-items:center;
+  height:calc(var(--type-body) * 1.3);
+}
+.activity-icon svg + .activity-dot {
+  position:absolute;
+  top:-3px;
+  right:-4px;
+  box-shadow:0 0 0 1.5px var(--glass-panel);
+}
+.activity-meta {
+  display:flex;
+  align-items:center;
+  gap:10px;
+  font-size:var(--type-meta);
+  line-height:var(--leading-meta);
+}
+.activity-status {
+  flex:none;
+  max-width:48%;
+  margin-inline-start:auto;
+  overflow:hidden;
+  white-space:nowrap;
+  text-overflow:ellipsis;
+  font-weight:500;
+}
+.activity-row:hover,.activity-merged summary:hover {background:var(--nav-hover)}
+.activity-row:active {background:var(--selected)}
+.activity-row:focus-visible,.activity-merged summary:focus-visible {outline:2px solid var(--wm-accent);outline-offset:-2px}
+.activity-merged summary {cursor:pointer;list-style:none;border-radius:8px}
+.activity-merged summary::-webkit-details-marker {display:none}
+.activity-merged[open] summary svg {transform:rotate(180deg)}
 
 .activity-dot, .project-attention.activity-dot {
   display:inline-block;flex:none;width:7px;height:7px;border-radius:50%;background:#3988ff;
@@ -106,4 +150,3 @@
 .activity-heading button {color:var(--status-cyan);font:inherit;background:none;border:none;cursor:pointer}
 .activity-heading button:hover {text-decoration:underline}
 .mobile-attention .activity-heading button {min-height:44px}
-.merge-row.unread-result {display:flex;align-items:center;justify-content:flex-start;gap:12px}

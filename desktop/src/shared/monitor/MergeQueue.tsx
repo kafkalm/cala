@@ -1,13 +1,11 @@
 import {uiText as t} from '../../i18n';
-import { ArrowUpFromLine, ChevronDown, GitBranch, GitMerge, PenLine, CircleHelp, Layers } from 'lucide-react';
+import { ArrowUpFromLine, GitBranch, GitMerge, PenLine, CircleHelp, Layers } from 'lucide-react';
 import type { mergeQueue, TopicGit } from '../spaces/boardModel';
 import { ProjectLabel } from '../../ui/ProjectLabel';
 import { DeviceIcon } from '../settings/DeviceIcon';
 
 type Queue = ReturnType<typeof mergeQueue>;
 type Row = Queue['pending'][number];
-type Props = { queue: Queue; open: (item: Row) => void };
-
 export function gitPresentation(git?:TopicGit) {
   if (!git || git.state === 'checking') return null;
   const branch = git.local ? t('localBranch', {branch: git.target ?? ''}) : git.target ?? '';
@@ -20,7 +18,7 @@ export function gitPresentation(git?:TopicGit) {
       unknown: [CircleHelp, t('gitUnknown')],
     } as const
   )[git.state];
-  return {Icon,text,tone};
+  return {Icon,text,tone,branch};
 }
 export function GitStatus({ git, details = false }: { git?: TopicGit; details?: boolean }) {
   const presentation=gitPresentation(git);
@@ -34,12 +32,6 @@ export function GitStatus({ git, details = false }: { git?: TopicGit; details?: 
       {details && git.oid && <code title={git.oid}>{git.oid.slice(0, 7)}</code>}
     </span>
   );
-}
-
-export function mergeCount(queue: Queue) {
-  if (queue.pending.length) return queue.pending.length;
-  if (queue.checking) return null;
-  return queue.uncertain.length ? '?' : 0;
 }
 
 export function NotificationContext({ project, topic, device }: {
@@ -60,46 +52,5 @@ export function NotificationContext({ project, topic, device }: {
         </span>
       )}
     </small>
-  );
-}
-
-export function MergeList({ queue, open }: Props) {
-  function rows(items: Row[]) {
-    return items.map((item) => (
-      <button
-        key={item.topicId}
-        data-reading-id={item.topicId}
-        className="merge-row"
-        type="button"
-        onClick={() => open(item)}
-      >
-        <span className="wm-pending-copy">
-          <b title={item.title}>{item.title}</b>
-          <NotificationContext project={item.project} device={item.device} />
-        </span>
-        <GitStatus git={item.git} />
-      </button>
-    ));
-  }
-  return (
-    <div className="merge-list">
-      {rows(queue.pending)}
-      {queue.checking && <p role="status">{t('gitChecking')}</p>}
-      {!queue.pending.length && !queue.checking && !queue.uncertain.length && (
-        <p>{t('gitNoPending')}</p>
-      )}
-      {rows(queue.uncertain)}
-      {!!queue.merged.length && (
-        <details>
-          <summary>
-            <GitMerge size={14} aria-hidden="true" />
-            {t('gitMerged')}
-            <span className="item-count">{queue.merged.length}</span>
-            <ChevronDown size={14} aria-hidden="true" />
-          </summary>
-          {rows(queue.merged)}
-        </details>
-      )}
-    </div>
   );
 }

@@ -1,22 +1,12 @@
 import { useRef, useState } from 'react';
 import { Popover } from '@base-ui/react/popover';
-import {
-  AlertTriangle,
-  Bell,
-  Columns2,
-  CheckCircle2,
-  ChevronRight,
-  MessageSquare,
-  ShieldAlert,
-} from 'lucide-react';
+import { AlertTriangle, Bell, Columns2, CheckCircle2, MessageSquare, ShieldAlert } from 'lucide-react';
 import type { Appearance } from '../../useAppearance';
-import type { mergeQueue, PendingTask } from '../../shared/spaces/boardModel';
-import { UnreadResults, type Activity } from '../../shared/monitor/UnreadResults';
-import { MergeList, NotificationContext } from '../../shared/monitor/MergeQueue';
+import type { PendingTask } from '../../shared/spaces/boardModel';
+import { ActivityResults, ActivityRow, type Activity } from '../../shared/monitor/ActivityResults';
 import { ProjectLabel } from '../../ui/ProjectLabel';
 import { TooltipButton } from '../../ui/TooltipButton';
 
-type Queue = ReturnType<typeof mergeQueue>;
 const requestIcons = {
   pendingApproval: ShieldAlert,
   pendingInput: MessageSquare,
@@ -27,17 +17,13 @@ const requestIcons = {
 
 export function WorkspaceNotifications({
   appearance,
-  queue,
   activity,
-  pending,
   openMerge,
   openPending,
   loading,
 }: {
   appearance: Appearance;
-  queue: Queue;
   activity: Activity;
-  pending: PendingTask[];
   openMerge: (item: { topicId: string; taskId: string }, trigger?: HTMLElement) => void;
   openPending: (item: PendingTask, trigger?: HTMLElement) => void;
   loading: boolean;
@@ -47,7 +33,7 @@ export function WorkspaceNotifications({
   const count = loading ? 0 : activity.count;
   const label = t('activity');
   const unread = !loading && activity.unread.length > 0;
-  const hasMerge = queue.pending.length || queue.uncertain.length || queue.merged.length || queue.checking;
+  const pending = activity.needsYou;
   const attention = useRef<HTMLButtonElement>(null);
   const navigating = useRef(false);
 
@@ -71,13 +57,7 @@ export function WorkspaceNotifications({
           label={label}
           className="notification-trigger"
           data-panel="attention"
-          aria-label={
-            count
-              ? label + ' · ' + t('boardNeedsYou') + ' ' + count
-              : unread
-                ? label + ' · ' + t('unread')
-                : label
-          }
+          aria-label={count ? label + ' · ' + count : unread ? label + ' · ' + t('unread') : label}
         >
           <Bell size={19} strokeWidth={1.75} aria-hidden="true" />
           {count > 0 ? (
@@ -91,6 +71,7 @@ export function WorkspaceNotifications({
             <Popover.Popup
               className="wm-popover base-popup wm-pending-pop"
               aria-label={label}
+              initialFocus={(type) => type === 'keyboard'}
               finalFocus={() => !navigating.current}
             >
               <div className="wm-pop-head">
@@ -106,23 +87,35 @@ export function WorkspaceNotifications({
                 </div>
               ) : (
                 <>
-                  {count > 0 && (
-                    <div className="activity-heading">
-                      <strong>
-                        {t('boardNeedsYou')} · {count}
-                      </strong>
-                    </div>
-                  )}
                   {!!pending.length && (
-                    <AttentionList
-                      appearance={appearance}
-                      pending={pending}
-                      open={(item) => select(item, openPending)}
-                    />
+                    <section className="activity-section">
+                      <div className="activity-heading">
+                        <strong>
+                          {t('boardNeedsYou')} · {pending.length}
+                        </strong>
+                      </div>
+                      {pending.map((item) => {
+                        const Icon = requestIcons[item.kind];
+                        const title = item.requestTitle || item.title;
+                        return (
+                          <ActivityRow
+                            key={item.key}
+                            className="wm-pending-item"
+                            icon={<Icon size={16} />}
+                            unread={activity.hasUnread(item.id)}
+                            title={title}
+                            project={item.project}
+                            device={item.device}
+                            topic={item.topicTitle !== title ? item.topicTitle : undefined}
+                            status={t(item.kind)}
+                            open={() => select(item, openPending)}
+                          />
+                        );
+                      })}
+                    </section>
                   )}
-                  {!!hasMerge && <MergeList queue={queue} open={(item) => select(item, openMerge)} />}
-                  <UnreadResults activity={activity} open={(item) => select(item, openMerge)} />
-                  {!count && !unread && !hasMerge && (
+                  <ActivityResults activity={activity} open={(item) => select(item, openMerge)} />
+                  {activity.empty && (
                     <div className="wm-pending-empty">
                       <CheckCircle2 size={20} />
                       {t('youReAllCaughtUp')}
@@ -134,43 +127,6 @@ export function WorkspaceNotifications({
           </Popover.Positioner>
         </Popover.Portal>
       </Popover.Root>
-    </div>
-  );
-}
-
-function AttentionList({
-  appearance,
-  pending,
-  open,
-}: {
-  appearance: Appearance;
-  pending: PendingTask[];
-  open: (item: PendingTask) => void;
-}) {
-  const { t } = appearance;
-  return (
-    <div className="wm-pending-items">
-      {pending.map((item) => {
-        const RequestIcon = requestIcons[item.kind];
-        const title = item.requestTitle || item.title;
-        return (
-          <button type="button" className="wm-pending-item" key={item.key} onClick={() => open(item)}>
-            <span className="wm-pending-icon">
-              <RequestIcon size={16} strokeWidth={1.7} aria-hidden="true" />
-            </span>
-            <span className="wm-pending-copy">
-              <b title={title}>{title}</b>
-              <NotificationContext
-                project={item.project}
-                topic={item.topicTitle !== title ? item.topicTitle : undefined}
-                device={item.device}
-              />
-            </span>
-            <em className="wm-pending-tag">{t(item.kind)}</em>
-            <ChevronRight size={14} className="wm-pending-go" aria-hidden="true" />
-          </button>
-        );
-      })}
     </div>
   );
 }

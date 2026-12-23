@@ -335,6 +335,27 @@ export function latestSession(tasks: ExecutionTask[]) {
     undefined);
 }
 
+// Activity has one destination per session. Keep the full request list for the session and Bot.
+export function activityGroups(index: BoardIndex, requests: PendingTask[]) {
+  const queue = mergeQueue(index);
+  const seen = new Set<string>();
+  function claim(id: string) {
+    if (seen.has(id)) return false;
+    seen.add(id);
+    return true;
+  }
+  const needsYou = requests.filter(item => claim(item.id));
+  const merges = [...queue.pending, ...queue.uncertain].filter(item => claim(item.taskId));
+  const unread = index.unread.filter(item => claim(item.taskId));
+  const merged = queue.merged.filter(item => claim(item.taskId));
+  const count = needsYou.length + merges.length;
+  return {
+    needsYou, merges, unread, merged, count, checking: queue.checking,
+    empty: !count && !unread.length && !merged.length && !queue.checking,
+    hasUnread: (id: string) => !!index.tasksById.get(id)?.unread_event,
+  };
+}
+
 export function mergeQueue(index: BoardIndex) {
   const pending = [],
     uncertain = [],
@@ -352,7 +373,8 @@ export function mergeQueue(index: BoardIndex) {
     const item = {
       topicId: topic.id,
       taskId: last.id,
-      title: topic.title,
+      title: last.title,
+      topic: last.title === topic.title ? undefined : topic.title,
       git,
       project: index.projectsById.get(topic.project_id)?.name,
       device: topic.device,

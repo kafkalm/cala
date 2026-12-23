@@ -87,10 +87,8 @@ function DesktopSpace(
     openArchive,
     showProject,
     addProject,
-    queue,
     activity,
     openMerge,
-    pending,
     openPending,
     filteredCards,
     projectSettings,
@@ -284,10 +282,8 @@ function DesktopSpace(
           <Tooltip.Provider delay={280}>
             <WorkspaceNotifications
               appearance={appearance}
-              queue={queue}
               activity={activity}
               openMerge={openMerge}
-              pending={pending}
               openPending={openPending}
               loading={!ready}
             />

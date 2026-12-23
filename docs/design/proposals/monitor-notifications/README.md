@@ -1,38 +1,30 @@
 # Cala 顶栏和看板指标
 
-## 通知范围
+## 动态
 
-采用[设计对比图](scope-comparison.png)的左上方案 A。两个通知弹层都在左侧显示功能图标和标题，右侧用四格图标标明「全部项目」。范围固定，没有项目选择器。列表逐条标出项目与设备，已合入数量独立显示。单项目看板和归档只在标题区域显示项目名。
+[桌面深色](activity-dark.png) · [桌面浅色](activity-light.png) · [iOS](activity-ios.png)
 
-![待合入](scope-merge.png)
-![需要你](scope-attention.png)
+铃铛汇总当前 Space 中所有项目和执行机的未归档会话。切换项目只改变看板和指标。看板按 Topic 计数，动态按会话计数。
 
-**右上角看整个 Space，项目标题旁看当前范围。** 复用两行现有空间，保留三列。切换项目时只有看板和指标跟着变。打开会话后，右上角仍能切换到其他项目的待办。
-
-| 位置 | 默认内容 | 点击后 |
+| 顺序 | 分组 | 显示规则 |
 | --- | --- | --- |
-| 顶栏合并图标 | 蓝色数量，按已完成且仍有改动待处理的 Topic 去重 | 展开跨项目列表，点题目打开该 Topic 最近完成的会话。已合入默认折叠 |
-| 顶栏铃铛 | 橙色数量，按待审批、待回复请求和异常任务计数 | 点请求定位到对应会话的审批或问题，异常项直接打开会话 |
-| 看板标题右侧的指标 | 今日 Token、输出速度，弱化颜色和边框 | 点用量看统计，滑杆调整可见指标，可选工作中和已完成数量 |
+| 1 | 需要你 | 点开定位到审批、问题、竞赛选择或异常。处理完当前请求后，同会话的下一条请求接替显示 |
+| 2 | 待合入 | 已完成 Topic 的共享工作目录有待处理改动，打开该目录最近完成的会话 |
+| 3 | 未读 | 打开后看到最新结果才清除蓝点。「全部已读」只作用于本组 |
+| 4 | 已合入 | 默认折叠 |
 
-顶栏的合并图标、铃铛、Cala Bot 和工具共用悬停提示。打开通知后隐藏提示。
+每个会话只在最靠前的适用分组出现。未读结果在前两组保留蓝点。铃铛数字是前两组之和，清零后若仍有未读则显示蓝点。打开弹层不会清除状态。
 
-两个面板互斥，点空白处或 Esc 收起。打开不清零，解决后移除。没有待办时保留入口、隐藏数字，面板显示空状态。检查中显示省略号，核验失败保留待核实项，断线保留缓存提示。指标不可用显示短横线。指标设置不控制通知。宽度不足优先收起可选指标，保留全局入口。
+相邻非空组之间显示单条分割线。桌面任务行共用图标列和标题起点，项目和设备在标题下方，状态靠右。鼠标打开不高亮首项，键盘打开保留焦点环。
 
-手机沿用「需要你」的两个分区，铃铛只计需介入事项。桌面与手机按同一份请求计数。看板列头仍数 Topic，同一 Topic 可有多条请求。
+看板指标跟随项目筛选，点击用量进入统计，滑杆只控制指标。详见[指标设置](implemented-metrics-dark.png)。
 
-## 数据与范围
+## 验证
 
-复用现有 [快照](../../../api.md)、工作区用量和 [Git 状态](../delivery/README.md)。通知按当前 Space 汇总，排除归档，按带执行机标记的任务 ID 和请求 ID 去重，失败和中断按任务去重。桌面与手机共用跨项目请求列表。无需增加已读状态或通知历史。两图为独立场景示意，数字为示例。实际卡片保留已有内容。
-
-## 实现验收
-
-[桌面顶栏](implemented-toolbar.png) · [跨项目审批](implemented-attention.png) · [长项目名](implemented-compact.png) · [深色指标设置](implemented-metrics-dark.png) · [清空通知](implemented-empty-dark.png) · [手机](implemented-phone.png)
-
-执行 `node scripts/smoke_merge_queue.cjs`。两个本地 Core 经配对互通，Electron 和手机尺寸的 Chrome 连接同一个控制端。测试使用临时仓库和测试 Agent，另一个 Space 的审批不进入当前列表。切到空项目后检查项目指标和两项通知的范围，点击远端审批，关闭后焦点回到铃铛。继续验证最后一条审批处理后合入计数独立保留。
+运行 `node scripts/smoke_merge_queue.cjs`，使用两个配对的 Core、临时 Git 仓库、Electron、浏览器和 iOS 页面验证分组、合入状态、通知跳转和焦点。运行 `node scripts/smoke_activity.cjs` 验证[已读同步](../../../api.md)。
 
 <details>
-<summary>内置 imagegen 出图提示词</summary>
+<summary>历史双入口设计提示词</summary>
 
 ~~~text
 Edit the provided Cala desktop app screenshot into a high fidelity design proposal. Deliver a very wide landscape close-up of just the TOP part of the app at retina resolution. Show the FULL WIDTH, including original sidebar and just the first row of cards. Crop away everything below the first row. One real product screen, no presentation background, no explanatory text. Keep Cala's original crisp native Chinese system type, ice blue glass window, logo, spacing and three kanban columns exactly. The point of this design is two distinct existing horizontal rows with different roles. REMOVE the open white popover entirely. All menus are closed.

@@ -339,77 +339,6 @@ button.wm-cell:hover {
   box-shadow: none;
 }
 
-/* Pending List Items */
-.wm-pending-items {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-}
-
-.wm-pending-item {
-  display: grid;
-  grid-template-columns: 28px minmax(0, 1fr) auto 14px;
-  align-items: center;
-  gap: 10px;
-  width: 100%;
-  padding: 9px 8px;
-  border: 0;
-  border-radius: 10px;
-  background: transparent;
-  color: var(--wm-ink);
-  font: inherit;
-  text-align: left;
-  cursor: pointer;
-  transition: background-color 140ms var(--wm-ease), transform 120ms var(--wm-ease);
-}
-
-.wm-pending-item:hover {
-  background: var(--wm-cell-hover);
-}
-
-.wm-pending-item:active {
-  transform: scale(0.99);
-}
-
-.wm-pending-item:focus-visible {
-  outline: 2px solid var(--wm-amber);
-  outline-offset: -2px;
-  background: var(--wm-cell-hover);
-  box-shadow: none;
-}
-
-.wm-pending-icon {
-  display: inline-grid;
-  place-items: center;
-  width: 28px;
-  height: 28px;
-  border-radius: 8px;
-  background: var(--wm-amber-well);
-  color: var(--wm-amber);
-}
-.wm-pending-tag {
-  font-style: normal;
-  font-size: var(--type-meta);
-  font-weight: 550;
-  line-height: 1;
-  padding: 4px 7px;
-  border-radius: 7px;
-  background: var(--wm-amber-well);
-  color: var(--wm-amber);
-  white-space: nowrap;
-}
-
-.wm-pending-go {
-  color: var(--wm-faint);
-  transition: transform 160ms var(--wm-ease), color 160ms var(--wm-ease);
-}
-
-.wm-pending-item:hover .wm-pending-go,
-.wm-pending-item:focus-visible .wm-pending-go {
-  color: var(--wm-amber);
-  transform: translateX(1.5px);
-}
-
 .wm-pending-empty {
   display: flex;
   flex-direction: column;
@@ -564,17 +493,12 @@ button.wm-cell:hover {
 @media (prefers-reduced-motion: reduce) {
   .wm-cell,
   .notification-trigger,
-  .wm-pending-item,
-  .wm-pending-go,
   .wm-switch,
   .wm-switch::before,
   .wm-dial-arc {
     transition: none;
   }
-  .notification-trigger:active,
-  .wm-pending-item:active,
-  .wm-pending-item:hover .wm-pending-go,
-  .wm-pending-item:focus-visible .wm-pending-go {
+  .notification-trigger:active {
     transform: none;
   }
 }

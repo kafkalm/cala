@@ -157,7 +157,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
     await require('./fixtures/ios.cjs').openIOS(phone, controller);
     await phone.locator('.intro-connect').tap();
     await phone.locator('form input').fill(JSON.stringify(invitation.qr_payload));
-    await phone.locator('.mobile-merges > summary').waitFor({ timeout: 8000 });
+    await phone.locator('.merge-list .merge-row:first-of-type').waitFor({ timeout: 8000 });
     const bell = win.locator('.notification-trigger');
     await bell.waitFor();
     await win.locator('.board-context .wm-monitor').waitFor();
@@ -203,6 +203,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
       assert.equal(await popup.locator('.wm-pending-copy .project-label').first().innerText(), 'Cala Test');
     };
     await assertScope(win.locator('.wm-pending-pop'), '动态');
+    assert.equal(await win.locator('.activity-row:focus-visible').count(), 0);
     await sleep(320);
     await win.screenshot({
       path: path.join(dir, 'attention.png'),
@@ -221,22 +222,65 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
     await win.getByRole('switch', { name: '已完成', exact: true }).click();
     await win.keyboard.press('Escape');
     assert.equal(await phone.locator('.mobile-request').count(), 1);
-    await win.getByRole('button', { name: '动态 · 需要你 3', exact: true }).click();
+    await win.getByRole('button', { name: '动态 · 3', exact: true }).click();
     await win.keyboard.press('Escape');
     await win.locator('.wm-pending-pop').waitFor({ state: 'hidden' });
-    await win.getByRole('button', { name: '动态 · 需要你 3', exact: true }).click();
-    await win.locator('.wm-pending-pop summary').click();
-    assert.equal(await phone.locator('.merge-list .merge-row:visible').count(), 0);
-    await phone.locator('.mobile-merges > summary').click();
-    await phone.locator('.merge-list summary').click();
+    await bell.press('Enter');
+    await win.locator('.wm-pending-item:focus-visible').waitFor();
+    // The merged session stays under Unread until its completion is read.
+    await win.locator('.unread-result').filter({hasText: '远程设备邀请'}).waitFor();
+    assert.equal(await win.locator('.activity-merged').count(), 0);
+    const mergedTask = tasks[2];
+    await api(base, '/v1/tasks/read', { [mergedTask.id]: mergedTask.unread_event });
     for (const page of [win, phone]) {
-      assert.equal(await page.locator('.merge-list .merge-row:visible').count(), 3);
+      await page.locator('.activity-merged summary').waitFor();
+      assert.deepEqual(await page.locator('.activity-section .activity-heading strong').allTextContents(),
+        ['需要你 · 1', '待合入 · 2', '未读 · 2', '已合入 · 1']);
+      assert.equal(await page.locator('.merge-list .activity-dot').count(), 2);
+      assert.equal(await page.locator('.activity-merged .merge-row:visible').count(), 0);
+      assert.equal(await page.locator('.activity-section + .activity-section').evaluateAll(groups =>
+        groups.every(group => getComputedStyle(group).borderTopWidth === '1px')), true);
+      await page.locator('.activity-merged summary').click();
+      assert.equal(await page.locator('.merge-row:visible').count(), 3);
       assert.equal(await page.locator('.merge-list').evaluate((e) => e.scrollWidth > e.clientWidth), false);
     }
+    const headings = await win.locator('.activity-heading strong').evaluateAll(rows =>
+      rows.map(row => row.getBoundingClientRect().left));
+    assert.equal(new Set(headings).size, 1);
+    const starts = await win.locator('.activity-row .wm-pending-copy').evaluateAll(rows =>
+      rows.map(row => row.getBoundingClientRect().left));
+    assert.equal(new Set(starts).size, 1);
+    await win.mouse.move(400, 200);
     await sleep(450);
     await win.screenshot({ path: path.join(dir, 'desktop.png') });
     await win.locator('.wm-pending-pop').screenshot({ path: path.join(dir, 'queue.png') });
     await phone.screenshot({ path: path.join(dir, 'phone.png') });
+    const web = await browser.newPage({ locale: 'zh-CN', viewport: {width: 1280, height: 860}, deviceScaleFactor: 2 });
+    web.setDefaultTimeout(10000);
+    await web.addInitScript(() => {
+      localStorage.setItem('cala.setup.complete', '1');
+      localStorage.setItem('cala.workspace.theme', 'dark');
+    });
+    const webInvite = await api(controller, '/v1/pairing/invites', { local_url: controller });
+    await web.goto(controller + '/app');
+    await web.getByLabel('配对码', {exact:true}).fill(webInvite.qr_payload.code);
+    await web.getByRole('button', {name:'配对',exact:true}).click();
+    await web.locator('.space-workspace').waitFor();
+    await web.evaluate(() => localStorage.setItem('cala.workspace.locale', 'en'));
+    await web.reload();
+    await web.locator('.notification-trigger strong').filter({hasText:'3'}).click();
+    await web.locator('.activity-merged summary').waitFor();
+    await web.mouse.move(400, 200);
+    await sleep(350);
+    assert.deepEqual(await web.locator('.activity-heading strong').allTextContents(),
+      ['Needs You · 1', 'Pending Merge · 2', 'Unread · 2', 'Merged · 1']);
+    await web.locator('.wm-pending-pop').screenshot({path:path.join(dir,'activity-dark.png')});
+    await web.close();
+    // Mark all belongs to Unread. Other groups keep both their row and their dot.
+    await win.locator('.activity-heading button').click();
+    await win.locator('.unread-result').first().waitFor({state:'detached'});
+    assert.equal(await win.locator('.merge-list .activity-dot').count(), 2);
+    assert.equal(await bell.locator('strong').innerText(), '3');
     for (const p of [win, phone]) {
       await p.locator('.merge-list .merge-row').filter({ hasText: '会话终端' }).click();
       await p.locator('.session-header [data-git=pending]').waitFor({ timeout: 5000 });
@@ -295,21 +339,21 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
       await sleep(200);
     }
     assert.equal(board.tasks.filter((t) => t.status === 'completed').length, 19);
-    await win.getByRole('button', { name: '动态 · 需要你 3', exact: true }).waitFor();
+    await win.getByRole('button', { name: '动态 · 3', exact: true }).waitFor();
     git(repo, 'merge', '-q', '--ff-only', 'origin/main');
     git(repo, 'merge', '-q', '--no-edit', git(a, 'rev-parse', 'HEAD'));
     await expectState(['unpushed', 'dirty', 'merged']);
     await win.locator('.session-header [data-git=unpushed]').waitFor();
     git(repo, 'push', '-q', 'origin', 'main');
     await expectState(['merged', 'dirty', 'merged']);
-    await win.getByRole('button', { name: '动态 · 需要你 2', exact: true }).waitFor();
+    await win.getByRole('button', { name: '动态 · 2', exact: true }).waitFor();
     await phone.locator('.session-header [data-git=merged]').waitFor();
     fs.writeFileSync(path.join(a, 'terminal.txt'), 'another change');
     await expectState(['dirty', 'dirty', 'merged']);
-    await win.getByRole('button', { name: '动态 · 需要你 3', exact: true }).waitFor();
+    await win.getByRole('button', { name: '动态 · 3', exact: true }).waitFor();
     const other = board.tasks.find((t) => t.title.startsWith('SDK '));
     fs.writeFileSync(path.join(other.worktree, 'new.txt'), 'pending');
-    await win.getByRole('button', { name: '动态 · 需要你 4', exact: true }).click({ timeout: 25000 });
+    await win.getByRole('button', { name: '动态 · 4', exact: true }).click({ timeout: 25000 });
     await win.locator('.merge-list .merge-row').filter({ hasText: other.title }).click();
     await win.locator('.session-header [data-git=dirty]').waitFor();
     await win.locator('.session-context').filter({ hasText: other.title }).waitFor();
@@ -337,11 +381,11 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
     await bell.click();
     await win.locator('.wm-pending-item').click();
     await win.locator('.session-request .chat-review-actions button').first().click();
-    await win.getByRole('button', { name: '动态 · 需要你 3', exact: true }).waitFor({ timeout: 15000 });
+    await win.getByRole('button', { name: '动态 · 3', exact: true }).waitFor({ timeout: 15000 });
     await win.emulateMedia({ reducedMotion: 'reduce' });
     await win.evaluate(() => localStorage.setItem('cala.workspace.theme', 'dark'));
     await win.reload();
-    await win.getByRole('button', { name: '动态 · 需要你 3', exact: true }).click();
+    await win.getByRole('button', { name: '动态 · 3', exact: true }).click();
     await win.locator('.merge-list').waitFor();
     assert.equal(await win.locator('.wm-pending-item').count(), 0);
     await win.screenshot({
@@ -359,7 +403,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
     await phone.reload();
     // The iOS host restores the open session on relaunch.
     await phone.locator('.session-page .session-back').first().tap();
-    await phone.locator('.mobile-attention .mobile-merges > summary').waitFor();
+    await phone.locator('.mobile-attention .merge-list .merge-row:first-of-type').waitFor();
     assert.equal(await phone.locator('.mobile-request').count(), 0);
     await phone.screenshot({ path: path.join(dir, 'phone-light.png') });
     console.log('PASS');

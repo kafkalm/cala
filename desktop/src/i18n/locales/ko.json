@@ -1182,6 +1182,7 @@
   "gitSessionScope": "이 세션의 변경 사항만 처리하고 다른 작업은 보존하세요. 분리할 수 없으면 먼저 물어보세요.",
   "gitTopicScope": "이 Topic 내 모든 세션의 변경 사항을 확인하고 함께 처리하세요. 무관한 작업은 보존하세요.",
   "gitDirty": "커밋 안 됨",
+  "activityMerge": "병합 → {branch}",
   "gitAwaitingMerge": "{branch}에 병합 대기",
   "gitUnpushed": "푸시 대기 · {branch}",
   "gitMergedInto": "{branch}에 병합됨",

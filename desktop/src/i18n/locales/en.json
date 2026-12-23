@@ -1182,6 +1182,7 @@
   "gitSessionScope": "Only include changes from this session. Preserve other sessions’ work. Ask me first if the changes cannot be separated.",
   "gitTopicScope": "Review and include changes across all sessions in this Topic. Preserve unrelated work.",
   "gitDirty": "Uncommitted",
+  "activityMerge": "Merge → {branch}",
   "gitAwaitingMerge": "Awaiting merge into {branch}",
   "gitUnpushed": "Push pending · {branch}",
   "gitMergedInto": "Merged into {branch}",

@@ -1,5 +1,5 @@
 import { uiText } from '../../i18n';
-import { UnreadResults, type Activity as WorkspaceActivity } from '../../shared/monitor/UnreadResults';
+import { ActivityResults, type Activity as WorkspaceActivity } from '../../shared/monitor/ActivityResults';
 import React from 'react';
 import {
   Activity,
@@ -163,9 +163,7 @@ export function MobileProjects({
 
 type WorkingTask = ReturnType<typeof runningTasks>[number];
 export function MobileAttention({
-  items,
   open,
-  merges,
   activity,
   openResult,
   working,
@@ -175,9 +173,7 @@ export function MobileAttention({
   loading,
 }: {
   activity: WorkspaceActivity;
-  openResult: React.ComponentProps<typeof UnreadResults>['open'];
-  merges?: React.ReactNode;
-  items: PendingTask[];
+  openResult: React.ComponentProps<typeof ActivityResults>['open'];
   open: (item: PendingTask, trigger: HTMLElement) => void;
   working: WorkingTask[];
   openWorking: (item: WorkingTask, trigger: HTMLElement) => void;
@@ -194,47 +190,59 @@ export function MobileAttention({
       hidden={hidden}
       aria-labelledby="mobile-attention-title"
     >
-      <h1 id="mobile-attention-title">
-        {t('activity')}{' '}
-      </h1>
-      {!loading && activity.count > 0 && <div className="activity-heading"><strong>{t('boardNeedsYou')} · {activity.count}</strong></div>}
+      <h1 id="mobile-attention-title">{t('activity')}</h1>
       {loading ? (
         <p role="status">{t('spaceLoading')}</p>
-      ) : items.length === 0 ? (
-        merges || activity.unread.length ? null : (
-          <p>{uiText('youReAllCaughtUp')}</p>
-        )
+      ) : activity.empty ? (
+        <p>{t('youReAllCaughtUp')}</p>
       ) : (
-        <ul>
-          {items.map((item) => (
-            <li key={item.key} data-reading-id={item.key}>
-              <button className="mobile-card mobile-request" onClick={(e) => open(item, e.currentTarget)}>
-                <span className="mobile-request-project">
-                  <Folder size={17} />
-                  <span title={item.project}>{item.project}</span>
-                </span>
-                <strong title={item.title}>{item.title}</strong>
-                <span className="mobile-request-kind">
-                  <Diamond size={15} />
-                  <span title={item.requestTitle}>{item.requestTitle || t(item.kind)}</span>
-                </span>
-                <span className="mobile-request-action">
-                  {item.kind === 'pendingRace'
-                    ? uiText('compareRace')
-                    : item.kind === 'pendingInput'
-                    ? uiText('reply')
-                    : item.kind === 'pendingApproval'
-                      ? uiText('reviewAction')
-                      : uiText('openSession')}
-                  <ChevronRight size={16} />
-                </span>
-              </button>
-            </li>
-          ))}
-        </ul>
+        <>
+          {!!activity.needsYou.length && (
+            <section className="activity-section">
+              <div className="activity-heading">
+                <strong>
+                  {t('boardNeedsYou')} · {activity.needsYou.length}
+                </strong>
+              </div>
+              <ul>
+                {activity.needsYou.map((item) => (
+                  <li key={item.key} data-reading-id={item.key}>
+                    <button
+                      className="mobile-card mobile-request"
+                      onClick={(e) => open(item, e.currentTarget)}
+                    >
+                      <span className="mobile-request-project">
+                        {activity.hasUnread(item.id) ? (
+                          <span className="activity-dot" role="img" aria-label={t('unread')} />
+                        ) : (
+                          <Folder size={17} />
+                        )}
+                        <span title={item.project}>{item.project}</span>
+                      </span>
+                      <strong title={item.title}>{item.title}</strong>
+                      <span className="mobile-request-kind">
+                        <Diamond size={15} />
+                        <span title={item.requestTitle}>{item.requestTitle || t(item.kind)}</span>
+                      </span>
+                      <span className="mobile-request-action">
+                        {item.kind === 'pendingRace'
+                          ? uiText('compareRace')
+                          : item.kind === 'pendingInput'
+                            ? uiText('reply')
+                            : item.kind === 'pendingApproval'
+                              ? uiText('reviewAction')
+                              : uiText('openSession')}
+                        <ChevronRight size={16} />
+                      </span>
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            </section>
+          )}
+          <ActivityResults activity={activity} open={openResult} />
+        </>
       )}
-      {merges}
-      <UnreadResults activity={activity} open={openResult}/>
       {working.length > 0 && (
         <details className="mobile-card mobile-working">
           <summary>

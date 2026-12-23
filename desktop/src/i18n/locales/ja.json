@@ -1182,6 +1182,7 @@
   "gitSessionScope": "このセッションの変更のみを対象にし、他の作業は残してください。分離できない場合は先に確認してください。",
   "gitTopicScope": "この Topic 内の全セッションの変更を確認し、まとめて処理してください。無関係な変更は残してください。",
   "gitDirty": "未コミット",
+  "activityMerge": "マージ → {branch}",
   "gitAwaitingMerge": "{branch} へのマージ待ち",
   "gitUnpushed": "プッシュ待ち · {branch}",
   "gitMergedInto": "{branch} にマージ済み",

@@ -13,9 +13,9 @@
 .token-sheet .token-options{min-height:35vh}
 .token-sheet .token-options button{border-bottom:1px solid var(--seam);border-radius:0;min-height:52px}
 @media(max-width:650px){:where(.ios-app){.token-page{padding:14px 12px 30px}}}
-.mobile-merges>.merge-list {padding-bottom:8px}
-.mobile-attention .merge-row b {font-size:var(--type-body)}
-.mobile-attention .merge-list summary {min-height:44px}
+.mobile-attention .activity-heading {min-height:44px;padding-block:0}
+.mobile-attention .activity-row {padding-block:12px}
+.mobile-attention .activity-section + .activity-section {margin-top:10px;padding-top:10px}
 
 /* Quota remains scoped to the chosen executor, even on the all-projects board. */
 .cala-mobile-header .mobile-usage-trigger {margin-inline-start:auto;flex:none}

@@ -1182,6 +1182,7 @@
   "gitSessionScope": "请只处理本次会话的改动，保留其他会话的工作。若无法分开，请先问我。",
   "gitTopicScope": "请检查当前 Topic 各会话的改动，统一处理。保留无关改动。",
   "gitDirty": "未提交",
+  "activityMerge": "合入 → {branch}",
   "gitAwaitingMerge": "待合入 {branch}",
   "gitUnpushed": "待推送 {branch}",
   "gitMergedInto": "已合入 {branch}",
