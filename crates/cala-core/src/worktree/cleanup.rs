@@ -25,10 +25,17 @@ fn cutoff(now: i64, minutes: i64, archived: bool, low_space: bool) -> Option<i64
 
 fn candidate(db: &Db, id: &str, cutoff: i64) -> Result<Option<String>> {
     let c = db.0.lock().unwrap();
+    // Match the board's unread results. Internal workers, child sessions and
+    // discarded racers also get completion events, but no unread indicator.
     Ok(c.query_row("SELECT p.workdir FROM topics o JOIN topic_states s ON s.id=o.id
         JOIN projects p ON p.id=o.project_id
         WHERE o.id=?1 AND o.worktree AND NOT EXISTS(SELECT 1 FROM races r WHERE r.topic=o.id AND r.decision IS NULL) AND s.status IN ('done','archived')
         AND NOT EXISTS (SELECT 1 FROM tasks t WHERE t.topic_id=o.id AND t.status NOT IN ('completed','failed','interrupted'))
+        AND NOT EXISTS (SELECT 1 FROM tasks t WHERE t.topic_id=o.id AND t.unread_event IS NOT NULL
+            AND NOT EXISTS (SELECT 1 FROM inactive_racers i WHERE i.id=t.id)
+            AND NOT EXISTS (SELECT 1 FROM delegations d WHERE d.task_id=t.id AND d.rework=0)
+            AND NOT EXISTS (SELECT 1 FROM events WHERE kind='session.child' AND json_extract(payload,'$.task_id')=+t.id))
+        AND NOT EXISTS (SELECT 1 FROM bot_watches w WHERE w.topic=o.id AND w.unread)
         AND o.worktree_activity_at <= ?2",rusqlite::params![id,cutoff],|r|r.get(0)).optional()?)
 }
 
@@ -299,6 +306,17 @@ mod tests {
     use crate::topic::NewTopic;
     use std::fs;
 
+    fn read_result(db: &Db, task: &str) -> Result<()> {
+        assert_eq!(
+            db.0.lock().unwrap().execute(
+                "UPDATE tasks SET unread_event=NULL WHERE id=? AND unread_event IS NOT NULL",
+                [task],
+            )?,
+            1
+        );
+        Ok(())
+    }
+
     #[test]
     fn archive_only_and_disk_pressure_obey_the_same_policy() {
         assert_eq!(cutoff(DAY_MS, 0, false, true), None);
@@ -311,6 +329,45 @@ mod tests {
             cutoff(DAY_MS, 120, false, true),
             Some(DAY_MS - 15 * MINUTE_MS)
         );
+    }
+
+    #[test]
+    fn unread_results_protect_the_entire_topic_but_not_internal_child_events() -> Result<()> {
+        let dir = tempfile::tempdir()?;
+        let db = Db::open(&dir.path().join("db"), dir.path())?;
+        let topic = db.topics().topic("inspiration", "Inbox")?;
+        let choice: crate::task::agent_choice::AgentChoice =
+            serde_json::from_value(serde_json::json!({}))?;
+        let defaults = db.topic_agent(&topic.id)?;
+        let spec = choice.spec(&defaults, &topic.id, "Review", "check", None)?;
+        let finish = |parent| -> Result<String> {
+            let task = db.tasks().create(&spec, None, false, None, parent)?;
+            db.tasks().claim(&task.id, None, false)?;
+            db.tasks()
+                .finish(&task.id, "completed", serde_json::json!({}))?;
+            Ok(task.id)
+        };
+        let first = finish(None)?;
+        finish(Some(&first))?;
+        let second = finish(None)?;
+        let eligible = || candidate(&db, &topic.id, i64::MAX);
+        read_result(&db, &second)?;
+        assert!(eligible()?.is_none());
+        read_result(&db, &first)?;
+        assert!(eligible()?.is_some());
+
+        db.0.lock().unwrap().execute(
+            "INSERT INTO bot_watches(topic,status) VALUES (?,'done')",
+            [&topic.id],
+        )?;
+        let next = finish(None)?;
+        read_result(&db, &next)?;
+        assert!(eligible()?.is_none());
+        db.0.lock()
+            .unwrap()
+            .execute("UPDATE bot_watches SET unread=0 WHERE topic=?", [&topic.id])?;
+        assert!(eligible()?.is_some());
+        Ok(())
     }
 
     #[tokio::test]
@@ -357,6 +414,7 @@ mod tests {
         db.tasks().claim(&task.id, None, false)?;
         db.tasks()
             .finish(&task.id, "completed", serde_json::json!({}))?;
+        read_result(&db, &task.id)?;
         let now = SystemTime::now().duration_since(UNIX_EPOCH)?.as_millis() as i64;
         let later = now + DAY_MS;
         assert!(!collect(&db, &trees, &topic.id, &tree, now - 7 * DAY_MS).await?);
@@ -487,6 +545,15 @@ mod tests {
         db.tasks()
             .finish(&task.id, "completed", serde_json::json!({}))?;
         let now = SystemTime::now().duration_since(UNIX_EPOCH)?.as_millis() as i64;
+        // A completed but unread result protects edits and caches, including
+        // when a user archives the Topic before reading it.
+        sweep(&db, &trees, &root, now + DAY_MS, 120).await?;
+        assert!(tree.join("node_modules/.package-lock.json").exists());
+        db.topics().set_archived(&topic.id, true)?;
+        sweep(&db, &trees, &root, now + DAY_MS, 0).await?;
+        assert!(tree.join("node_modules/.package-lock.json").exists());
+        read_result(&db, &task.id)?;
+        db.topics().set_archived(&topic.id, false)?;
         sweep(&db, &trees, &root, now + DAY_MS, 0).await?;
         assert!(tree.exists());
         let measured = super::super::usage(&db, &root, |_| {})?;
