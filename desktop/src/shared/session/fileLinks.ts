@@ -1,4 +1,4 @@
-import type {Renderer} from 'marked';
+import type {Renderer,Token} from 'marked';
 
 export type RootInfo = {name:string;git?:boolean;path:string;project_path?:string;separator:string};
 
@@ -8,6 +8,19 @@ export function localHref(href:string) {
 }
 
 export const isPicture=(name:string)=>/\.(png|jpe?g|gif|webp)$/i.test(name);
+
+function githubReference(href:string,tokens:Token[]) {
+  const [label]=tokens;
+  if(tokens.length!==1 || (label.type!=='text' && label.type!=='codespan'))return;
+  const ref=href.match(/^https?:\/\/github\.com\/([\w.-]+\/[\w.-]+)\/(.+?)(?:[?#]|$)/i);
+  if(!ref)return;
+  const [,repo,path]=ref;
+  const sha=path.match(/^(?:commit|pull\/\d+\/commits)\/([a-f0-9]{7,40})\/?$/i)?.[1];
+  if(sha && (label.text===href || (/^[a-f0-9]{7,40}$/i.test(label.text) && sha.toLowerCase().startsWith(label.text.toLowerCase()))))
+    return sha.slice(0,7);
+  const number=path.match(/^(?:pull|issues)\/(\d+)\/?$/)?.[1];
+  if(number && label.text===href)return repo+'#'+number;
+}
 
 export function renderFileLinks(renderer:Renderer,previewImages:boolean) {
   const link=renderer.link.bind(renderer);
@@ -19,8 +32,11 @@ export function renderFileLinks(renderer:Renderer,previewImages:boolean) {
   };
   renderer.link=token=>{
     const href=localHref(token.href);
-    if(/^https?:\/\//i.test(href))
-      return link(token).replace('<a ', '<a target="_blank" rel="noopener noreferrer" ');
+    if(/^https?:\/\//i.test(href)) {
+      const short=githubReference(href,token.tokens);
+      const html=short?link({...token,text:short,tokens:[{type:'text',raw:short,text:short}]}):link(token);
+      return html.replace('<a ',`<a ${short?'class="github-ref" ':''}target="_blank" rel="noopener noreferrer" `);
+    }
     // Agents sometimes include a download link after the same embedded image.
     if(previewImages && !shown.has(href) && !token.tokens.some(t=>t.type==='image')) {
       const file=fileLink(href);

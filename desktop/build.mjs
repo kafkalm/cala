@@ -94,9 +94,10 @@ async function readStyles(sheets) {
   return contents.join('\n');
 }
 
-const [sharedCss, brand] = await Promise.all([
+const [sharedCss, brand, github] = await Promise.all([
   readStyles(sharedSheets),
   readFile(`${assets}/shared/brand/cala-island-semicircle.svg`, 'base64'),
+  readFile(`${assets}/shared/integrations/github.inline.svg`, 'base64'),
 ]);
 
 async function desktopStyles() {
@@ -146,6 +147,7 @@ ${styles.css}
 }
 @layer workspace {
 ${sharedCss}
+.chat-markdown .github-ref::before {mask-image:url("data:image/svg+xml;base64,${github}")}
 ${css}
 } </style>
 <script type="application/octet-stream" id="cala-mermaid">${diagram}</script>

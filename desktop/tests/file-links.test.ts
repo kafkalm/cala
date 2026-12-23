@@ -58,3 +58,21 @@ test('session URLs open separately while file links stay in the workspace',()=>{
   assert.match(html,/<a href="src\/a.ts#L2">file<\/a>/);
   assert.match(html,/<code>https:\/\/example.org\/code<\/code>/);
 });
+
+test('GitHub references shorten URLs and matching hashes, preserving titles and destinations',()=>{
+  const renderer=new Renderer();
+  renderFileLinks(renderer,true);
+  const render=(text:string)=>marked.parseInline(text,{renderer,async:false});
+  const repo='https://github.com/tokio-rs/axum';
+  const url=repo+'/commit/9492f2e012345678901234567890123456789abc?diff=split#files';
+  for(const input of [url,'[9492f2e]('+url+')','[`9492f2e012`]('+url+')']){
+    const html=render(input);
+    assert.ok(html.includes('class="github-ref"'));
+    assert.ok(html.includes('href="'+url+'">9492f2e</a>'));
+  }
+  for(const path of ['pull/42','issues/42'])
+    assert.match(render(repo+'/'+path),/>tokio-rs\/axum#42<\/a>/);
+  assert.match(render('[**更新**]('+url+')'),/<strong>更新<\/strong>/);
+  for(const input of ['[abcdef0]('+url+')',url.replace('github.com','github.com.example.org'),'`'+url+'`','9492f2e'])
+    assert.doesNotMatch(render(input),/github-ref/);
+});

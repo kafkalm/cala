@@ -438,8 +438,18 @@ button.session-context-meter:hover,button.session-context-meter[data-popup-open]
 .file-metadata :is(dt,dd):nth-child(n+3) {border-top:1px solid var(--seam)}
 .tool-document-scroll:has(.file-metadata) {padding-top:20px}
 .tool-document-scroll .chat-markdown {font-size:14px;line-height:1.7}
-.chat-markdown a[href] {text-underline-offset:.18em}
-.chat-markdown a[href]:is(:hover,:focus-visible) {color:var(--action-focus)}
+.bot-markdown a[href] {text-underline-offset:.18em}
+.bot-markdown a[href]:is(:hover,:focus-visible) {color:var(--action-focus)}
+.chat-markdown:not(.bot-markdown) a[href] {
+  color:light-dark(#0666d6,#78b3ff);
+  text-decoration:none;
+  &:is(:hover,:focus-visible) {color:light-dark(#004da8,#abd1ff)}
+  & code {color:inherit}
+}
+.chat-markdown .github-ref::before {
+  content:"";display:inline-block;width:1em;height:1em;margin-inline-end:.28em;
+  vertical-align:-.13em;background:currentColor;mask-size:contain;
+}
 .chat-markdown a[href]:focus-visible {outline:2px solid var(--action-focus);outline-offset:2px}
 .link-positioner {pointer-events:none}
 .link-positioner[data-anchor-hidden] {visibility:hidden}
