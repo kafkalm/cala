@@ -69,6 +69,7 @@ function DesktopSpace(
     activeTask,
     projectId,
     index,
+    progress,
     selectedTask,
     spacePicker,
     goTo,
@@ -251,6 +252,8 @@ function DesktopSpace(
         spaceId={space.id}
         appearance={appearance}
         counts={counts}
+        boardIndex={index}
+        progress={progress}
         total={cards.length}
         inspirationId={space.inspiration_id}
         activeScope={scope === space.inspiration_id ? 'INSPIRATION' : scope}

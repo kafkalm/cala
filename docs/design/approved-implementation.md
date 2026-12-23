@@ -4,6 +4,7 @@
 
 | 页面／组件 | 定稿 | 实现 |
 | --- | --- | --- |
+| 桌面左侧栏项目卡片 | [浅色与悬停预览](proposals/sidebar-project-cards/light.jpg) · [深色](proposals/sidebar-project-cards/dark.jpg) · [窄栏与边界](proposals/sidebar-project-cards/states.jpg) | 空闲单行，有「需要你 / 工作中 / 待合入 / 未读」时展开第二行语义胶囊；`⋯ / ＋` 仅替换首行总数；悬停活跃项目或窄栏图标弹出实时任务预览；折叠分组聚合状态，窄栏右上角按「需要你／待合入 → 工作中 → 未读」优先级展示单个状态点。「全部项目」保持单行。 |
 | 工作树清理与磁盘占用 | [桌面设置](proposals/worktree-cleanup/desktop.png) | 设置 → 设备 → 工作树。收起显示目录数量和总占用，展开按 Topic 汇总，可搜索、归档或撤销。 |
 | 看板多会话与竞赛 | [桌面、iOS 与完成态](proposals/topic-arena/card-progress/README.md) | 会话显示两行进展。收起竞赛时跟随最近输出，单独保留待处理请求。采用后继续显示获选会话。 |
 | Cala Bot 桌面右栏 | [浅色初始状态](proposals/cala-bot/05-sidebar/light.png) · [深色任务概览](proposals/cala-bot/05-sidebar/dark.png) | 顶部使用纯色。右栏底色与分隔线延伸到工具栏，收起概览时按钮保持原位。 |
