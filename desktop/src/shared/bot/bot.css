@@ -11,7 +11,7 @@
 .bot-sheet{
   grid-area:body;z-index:12;min-width:0;min-height:0;position:relative;isolation:isolate;
   display:flex;flex-direction:column;overflow:hidden;
-  color:var(--text-main);font-size:14px;line-height:1.5;background:var(--bot-paper);
+  color:var(--text-main);font-size:14px;line-height:1.5;
   --bot-max:704px;
   --bot-line:color-mix(in oklab,var(--seam) 80%,transparent);
   --bot-sheet-size:100%;--bot-ink:var(--text-secondary);

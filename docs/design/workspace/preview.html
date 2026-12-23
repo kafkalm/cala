@@ -1253,6 +1253,8 @@ button.settings-primary.form-submit[aria-busy=true] {opacity:1;cursor:progress}
   min-height:0;
   overflow:hidden;
   outline:none;
+}
+.session-page,.bot-sheet {
   --session-surface:color-mix(in srgb,var(--card) 48%,var(--canvas));
   background:var(--session-surface);
 }
@@ -5347,7 +5349,7 @@ button.race-alert {
 .bot-sheet{
   grid-area:body;z-index:12;min-width:0;min-height:0;position:relative;isolation:isolate;
   display:flex;flex-direction:column;overflow:hidden;
-  color:var(--text-main);font-size:14px;line-height:1.5;background:var(--bot-paper);
+  color:var(--text-main);font-size:14px;line-height:1.5;
   --bot-max:704px;
   --bot-line:color-mix(in oklab,var(--seam) 80%,transparent);
   --bot-sheet-size:100%;--bot-ink:var(--text-secondary);
@@ -5392,7 +5394,7 @@ button.race-alert {
 .bot-response>div{grid-column:2;min-width:0}
 .bot-result{position:relative;min-height:33px;line-height:1.72;display:flex;flex-direction:column;align-items:flex-start;gap:7px}
 .bot-result>.bot-Column{width:100%;padding-top:3px}
-.bot-response-actions{position:absolute;top:100%;right:0;display:flex;gap:3px;opacity:0;background:var(--bot-paper);border-radius:7px;z-index:1;color:var(--text-secondary)}
+.bot-response-actions{position:absolute;top:100%;right:0;display:flex;gap:3px;opacity:0;background:var(--session-surface);border-radius:7px;z-index:1;color:var(--text-secondary)}
 .bot-response-actions button{display:grid;place-items:center;height:24px;width:25px;border-radius:7px}
 .bot-response-actions button:hover{background:var(--selected)}
 .bot-response:hover .bot-response-actions,.bot-response-actions:focus-within{opacity:1}
@@ -8010,7 +8012,6 @@ button.wm-cell:hover {
 
 /* The steward owns the body's grid cell. Navigation and Go To stay available. */
 .workspace-layout {
-  --bot-paper:#f9fbfd;
   --bot-paper-stripe:#158a80;
   --bot-panel:#f1f6fa;
   --bot-tint:#e1f3f2;
@@ -8022,7 +8023,6 @@ button.wm-cell:hover {
   --bot-bubble:#e7f1f6;
 }
 [data-theme=dark] .workspace-layout {
-  --bot-paper:#1a1c22;
   --bot-panel:#1e2129;
   --bot-tint:#163736;
   --bot-accent:#6ae4d2;

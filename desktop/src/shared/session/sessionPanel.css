@@ -8,6 +8,8 @@
   min-height:0;
   overflow:hidden;
   outline:none;
+}
+.session-page,.bot-sheet {
   --session-surface:color-mix(in srgb,var(--card) 48%,var(--canvas));
   background:var(--session-surface);
 }

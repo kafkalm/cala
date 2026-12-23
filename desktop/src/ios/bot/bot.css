@@ -3,7 +3,6 @@
   display: none;
 }
 .ios-app {
-  --bot-paper: var(--ios-background);
   --bot-panel: light-dark(var(--ios-background), var(--ios-card));
   --bot-group: light-dark(var(--ios-card), var(--ios-surface));
   --bot-accent: var(--ios-blue);
@@ -191,6 +190,7 @@
   font-size: 14px;
 }
 .ios-bot .bot-response-actions {
+  background: transparent;
   opacity: 1;
   position: static;
   align-self: end;

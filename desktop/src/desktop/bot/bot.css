@@ -1,6 +1,5 @@
 /* The steward owns the body's grid cell. Navigation and Go To stay available. */
 .workspace-layout {
-  --bot-paper:#f9fbfd;
   --bot-paper-stripe:#158a80;
   --bot-panel:#f1f6fa;
   --bot-tint:#e1f3f2;
@@ -12,7 +11,6 @@
   --bot-bubble:#e7f1f6;
 }
 [data-theme=dark] .workspace-layout {
-  --bot-paper:#1a1c22;
   --bot-panel:#1e2129;
   --bot-tint:#163736;
   --bot-accent:#6ae4d2;

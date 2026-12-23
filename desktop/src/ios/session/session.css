@@ -1,6 +1,7 @@
+.ios-app :is(.session-page,.ios-bot) {background:transparent}
 .ios-app .session-page {
   container:adaptive-session / inline-size;
-  width:100%;inset:0;border:0;border-radius:0;box-shadow:none;background:transparent;-webkit-backdrop-filter:none;backdrop-filter:none;
+  width:100%;inset:0;border:0;border-radius:0;box-shadow:none;-webkit-backdrop-filter:none;backdrop-filter:none;
 }
 .ios-app .session-page :is(.session-header,.session-compose-wrap) {background:transparent;border:0}
 .ios-app .session-page .session-header {display:block;padding:7px 4px 8px}
