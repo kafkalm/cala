@@ -11,7 +11,6 @@
   --bot-bubble:#e7f1f6;
 }
 [data-theme=dark] .workspace-layout {
-  --bot-panel:#1e2129;
   --bot-tint:#163736;
   --bot-accent:#6ae4d2;
   --bot-focus:#224c4b;
@@ -19,6 +18,7 @@
   --bot-blue:#74c8ef;
   --bot-bubble:#293744;
 }
+[data-theme=dark] .bot-sheet{--bot-panel:var(--session-surface)}
 .bot-sheet{border-radius:18px;margin:0 8px 8px 0;--bot-gutter:32px}
 .bot-hello .bot-mark::before,.bot-hello .bot-mark::after{content:"";position:absolute;bottom:-5px;left:50%;translate:-50% 0;border-radius:50%}
 .bot-hello .bot-mark::before{width:128px;height:15px;border:1px solid var(--qt-accent-soft)}
