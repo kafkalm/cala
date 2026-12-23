@@ -463,6 +463,7 @@ fn allowed(method: &Method, path: &str, bot: bool) -> bool {
                 | ["mesh", "introduce" | "revoke"]
                 | ["tasks", _, "session", "side", _]
                 | ["tasks", _, "session", "prediction"]
+                | ["tasks", "read"]
                 | ["tasks", _, "reply-review"]
                 | ["races", _, "adopt"]
                 | ["topics", _, "races" | "archive"]

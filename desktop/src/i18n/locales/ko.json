@@ -223,6 +223,8 @@
   "allProjects": "모든 프로젝트",
   "inspiration": "아이디어",
   "projects": "프로젝트",
+  "unread": "읽지 않음",
+  "markAllRead": "모두 읽음으로 표시",
   "activity": "활동",
   "connectors": "커넥터",
   "enabled": "켜짐",

@@ -235,6 +235,7 @@ pub fn router(app: Arc<App>) -> Router {
             "/v1/projects/{id}/account",
             get(accounts::project).post(accounts::save_project),
         )
+        .route("/v1/tasks/read", post(workspace::mark_read))
         .route("/v1/tasks/{id}/account", post(accounts::save_task))
         .route("/v1/tasks/{id}/session/processes", get(tasks::processes))
         .route("/v1/tasks/{id}/session/processes/stop",post(tasks::stop_process))

@@ -223,6 +223,8 @@
   "allProjects": "全部项目",
   "inspiration": "灵感",
   "projects": "项目",
+  "unread": "未读",
+  "markAllRead": "全部已读",
   "activity": "动态",
   "connectors": "连接器",
   "enabled": "已启用",

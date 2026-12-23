@@ -290,6 +290,7 @@ pub(super) fn supported(method: &Method, path: &str) -> bool {
                 | ["connectors", "feishu" | "slack", "install" | "setup"]
                 | ["providers"]
                 | ["projects"]
+                | ["tasks", "read"]
                 | ["tasks", _, "reply-review"]
                 | ["tasks", _, "session", "compact" | "prediction"]
                 | ["tasks", _, "session", "processes", "stop"]

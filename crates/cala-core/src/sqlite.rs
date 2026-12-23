@@ -174,6 +174,9 @@ impl Db {
             tx.execute("INSERT INTO model_connections(id,name,adapter,base_url) VALUES(?,'Default login','native','') ON CONFLICT(id) DO NOTHING", [format!("native-{}", agent.name())])?;
         }
         tx.execute_batch("CREATE INDEX IF NOT EXISTS session_compact_by_task ON events(task_id,id) WHERE kind='session.compact'")?;
+        if !tx.column_exists(None, "tasks", "unread_event")? {
+            tx.execute_batch("ALTER TABLE tasks ADD COLUMN unread_event INTEGER")?;
+        }
         if version < 16 && !tx.column_exists(None, "tasks", "reply_review")? {
             tx.execute_batch("ALTER TABLE tasks ADD COLUMN reply_review TEXT")?;
         }

@@ -391,3 +391,27 @@ test('task previews update through live progress patches and deduplicate attenti
     'Audit mobile contrast',
   );
 });
+
+test('activity groups completed results per task and skips archived or internal work', () => {
+  const result = { topic_id: 'done', title: 'Research', status: 'completed', unread_event: 12 };
+  const index = indexBoard({
+    projects: [{ id: 'a', name: 'Alpha' }],
+    topics: [
+      { id: 'done', project_id: 'a', title: 'Done', status: 'done', git: { state: 'dirty' } },
+      { id: 'old', project_id: 'a', title: 'Old', status: 'archived' },
+    ],
+    tasks: [
+      { ...result, id: 'first', timing: { finished_at: 1 } },
+      { ...result, id: 'second', unread_event: 20, timing: { finished_at: 2 } },
+      { ...result, id: 'read', unread_event: undefined },
+      { ...result, id: 'child', parent_task_id: 'first' },
+      { ...result, id: 'worker', orchestration_id: 'first' },
+      { ...result, id: 'race', race_state: 'inactive' },
+      { ...result, id: 'archived', topic_id: 'old' },
+      { ...result, id: 'review', attention: { kind: 'reply' } },
+    ],
+  } as Snapshot);
+  assert.deepEqual(index.unread.map(item => item.taskId), ['second', 'first']);
+  assert.equal(index.counts.get('a')?.merge, 1);
+  assert.equal(index.counts.get('a')?.unread, 2);
+});

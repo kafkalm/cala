@@ -223,6 +223,8 @@
   "allProjects": "Tous les projets",
   "inspiration": "Inspiration",
   "projects": "Projets",
+  "unread": "Non lus",
+  "markAllRead": "Tout marquer comme lu",
   "activity": "Activité",
   "connectors": "Connecteurs",
   "enabled": "Activé",

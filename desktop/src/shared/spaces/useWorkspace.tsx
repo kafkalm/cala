@@ -325,6 +325,25 @@ export function useWorkspace(
     setView('KANBAN');
     openTask(item.topicId, item.id, item.kind === 'pendingRace' ? 'compare' : true, item.requestId, trigger);
   }
+  const activity = {
+    unread: index.unread,
+    count: pending.length + queue.pending.length + queue.uncertain.length,
+    async markAllRead() {
+      const hosts = new Map<string, Record<string, number>>();
+      for (const item of index.unread) {
+        const { hostId, id } = workspaceRef(item.taskId);
+        const events = hosts.get(hostId) ?? {};
+        events[id] = item.event;
+        hosts.set(hostId, events);
+      }
+      try {
+        await Promise.all([...hosts].map(([hostId, events]) => host('markRead', { hostId, events })));
+        await syncAfterWrite();
+      } catch (e) {
+        setError(workspaceError(e));
+      }
+    },
+  };
   const statisticsFocus = useRef('');
   function openRadar(id: string) {
     rememberWorkspaceScroll();
@@ -985,6 +1004,7 @@ export function useWorkspace(
     showProject,
     addProject,
     queue,
+    activity,
     openMerge,
     pending,
     openPending,

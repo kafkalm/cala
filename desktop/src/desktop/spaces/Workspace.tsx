@@ -87,6 +87,7 @@ function DesktopSpace(
     showProject,
     addProject,
     queue,
+    activity,
     openMerge,
     pending,
     openPending,
@@ -284,6 +285,7 @@ function DesktopSpace(
             <WorkspaceNotifications
               appearance={appearance}
               queue={queue}
+              activity={activity}
               openMerge={openMerge}
               pending={pending}
               openPending={openPending}

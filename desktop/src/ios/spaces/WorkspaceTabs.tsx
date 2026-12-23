@@ -1,4 +1,5 @@
 import { uiText } from '../../i18n';
+import { UnreadResults, type Activity as WorkspaceActivity } from '../../shared/monitor/UnreadResults';
 import React from 'react';
 import {
   Activity,
@@ -22,7 +23,7 @@ import { formatTaskPreview, previewPlainText } from '../../shared/topics/taskPre
 export type MobileTab = 'attention' | 'board' | 'projects';
 function mobileTabs(appearance: Appearance) {
   return [
-    { id: 'attention', label: appearance.t('boardNeedsYou'), Icon: Bell },
+    { id: 'attention', label: appearance.t('activity'), Icon: Bell },
     { id: 'board', label: appearance.t('kanban'), Icon: Columns3 },
     { id: 'projects', label: uiText('projects'), Icon: Folder },
   ] as const;
@@ -34,6 +35,8 @@ type Project = {
   icon?: string | null;
   name: string;
   attention: number;
+  unread?: number;
+  merge?: number;
   working: number;
 };
 
@@ -131,6 +134,9 @@ export function MobileProjects({
                 </span>
                 <strong title={project.name}>
                   {project.name}
+                  {!!(project.attention || project.merge || project.unread) &&
+                    <span className="activity-dot" data-attention={!!(project.attention || project.merge)} role="img"
+                      aria-label={uiText(project.attention || project.merge ? 'boardNeedsYou' : 'unread')}/>}
                   {project.hostId && project.deviceName && <small>{project.deviceName}</small>}
                 </strong>
                 <span className="mobile-project-stats">
@@ -160,12 +166,16 @@ export function MobileAttention({
   items,
   open,
   merges,
+  activity,
+  openResult,
   working,
   openWorking,
   appearance,
   hidden,
   loading,
 }: {
+  activity: WorkspaceActivity;
+  openResult: React.ComponentProps<typeof UnreadResults>['open'];
   merges?: React.ReactNode;
   items: PendingTask[];
   open: (item: PendingTask, trigger: HTMLElement) => void;
@@ -185,15 +195,13 @@ export function MobileAttention({
       aria-labelledby="mobile-attention-title"
     >
       <h1 id="mobile-attention-title">
-        {t('boardNeedsYou')}{' '}
-        <span className="mobile-count" data-tone="attention">
-          {loading ? '…' : items.length}
-        </span>
+        {t('activity')}{' '}
       </h1>
+      {!loading && activity.count > 0 && <div className="activity-heading"><strong>{t('boardNeedsYou')} · {activity.count}</strong></div>}
       {loading ? (
         <p role="status">{t('spaceLoading')}</p>
       ) : items.length === 0 ? (
-        merges ? null : (
+        merges || activity.unread.length ? null : (
           <p>{uiText('youReAllCaughtUp')}</p>
         )
       ) : (
@@ -226,6 +234,7 @@ export function MobileAttention({
         </ul>
       )}
       {merges}
+      <UnreadResults activity={activity} open={openResult}/>
       {working.length > 0 && (
         <details className="mobile-card mobile-working">
           <summary>
@@ -263,11 +272,13 @@ export function MobileDock({
   tab,
   select,
   count,
+  unread,
   appearance,
 }: {
   tab: MobileTab;
   select: (tab: MobileTab) => void;
   count: number;
+  unread: boolean;
   bot: React.ReactNode;
   action: React.ReactNode;
   appearance: Appearance;
@@ -286,6 +297,7 @@ export function MobileDock({
           >
             <span>
               <Icon size={22} />
+              {id === 'attention' && !count && unread && <i className="activity-dot"/>}
               {id === 'attention' && count > 0 && <b className="mobile-count">{count > 99 ? '99+' : count}</b>}
             </span>
             <span className="mobile-nav-label">{label}</span>

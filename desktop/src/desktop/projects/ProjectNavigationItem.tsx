@@ -9,6 +9,7 @@ type Props = {
   icon: string;
   count: number;
   attention?: string;
+  unread?: number;
   iconRail: boolean;
   selected: boolean;
   create: () => void;
@@ -17,7 +18,7 @@ type Props = {
   actions: React.ButtonHTMLAttributes<HTMLButtonElement>;
 };
 
-export function ProjectNavigationItem({project, icon, count, attention, iconRail, selected, actions, create, menuOpen, openMenu}: Props) {
+export function ProjectNavigationItem({project, icon, count, attention, unread, iconRail, selected, actions, create, menuOpen, openMenu}: Props) {
   const name = project.hostId && project.deviceName ? project.name+' · '+project.deviceName : project.name;
   const symbol = project.id === 'INSPIRATION' && icon === '💡'
     ? <Lightbulb size={16}/>
@@ -26,6 +27,7 @@ export function ProjectNavigationItem({project, icon, count, attention, iconRail
     title={name} aria-label={iconRail ? name : undefined} aria-current={selected ? 'page' : undefined}>
     <span className="project-symbol" aria-hidden="true">{symbol}</span>
     {!iconRail && <span className="project-name">{name}</span>}
+    {!attention && !!unread && <span className="project-attention activity-dot" role="img" aria-label={uiText('unread')} title={uiText('unread')}/> }
     {attention && <span className="project-attention" title={attention} role="img" aria-label={attention}/>}
     {!iconRail && <span className="project-count">{count}</span>}
   </button>;

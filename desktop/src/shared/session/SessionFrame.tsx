@@ -431,7 +431,7 @@ export function useSession(
   }, []);
   const positionKey = JSON.stringify([hostId, task.id]);
   const [position] = useState(() =>
-    attentionVisit || adoptionOrigin ? undefined : interaction.initialPosition || readingPositions.get(positionKey),
+    attentionVisit || adoptionOrigin || task.unread_event ? undefined : interaction.initialPosition || readingPositions.get(positionKey),
   );
   const dimensions = useRef({ width: 0, height: 0 });
   useLayoutEffect(() => {
@@ -933,6 +933,28 @@ export function useSession(
 
     (interaction.focusRequest?.(target) || target).focus({ preventScroll: true });
   }, [attentionVisit, attentionRequest, requestRows, events, task.status, review]);
+  // Only acknowledge the exact completion loaded into the foreground transcript.
+  useEffect(() => {
+    const node = scroller.current;
+    const event = task.unread_event;
+    if (!visible || !verified || snapshotOnly || !node || hasLater || !event ||
+        !events.some(row => row.id === event && row.kind === 'completed')) return;
+    let sent = false;
+    function check() {
+      if (sent || !document.hasFocus() || !node?.clientHeight ||
+          node.scrollHeight - node.scrollTop - node.clientHeight > 3) return;
+      sent = true;
+      void api('markRead', { events: { [task.id]: event } }).then(() => refresh()).catch(() => { sent = false });
+    }
+    const frame = requestAnimationFrame(check);
+    window.addEventListener('focus', check);
+    node.addEventListener('scroll', check);
+    return () => {
+      cancelAnimationFrame(frame);
+      window.removeEventListener('focus', check);
+      node.removeEventListener('scroll', check);
+    };
+  }, [visible, verified, snapshotOnly, hasLater, task.id, task.unread_event, events, api, refresh]);
   const predictionTurn = useMemo(() => {
     if (
       !visible ||

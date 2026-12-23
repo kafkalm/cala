@@ -90,7 +90,7 @@ impl Repository<'_> {
         mut project_prompt: impl FnMut(&mut Value),
     ) -> Result<(Vec<Value>, Vec<Option<String>>)> {
         let mut stmt = c.prepare_cached(&format!(
-            "{},s.usage_state {} WHERE t.topic_id IN (SELECT value FROM json_each(?)) ORDER BY t.rowid",
+            "{},s.usage_state,t.unread_event {} WHERE t.topic_id IN (SELECT value FROM json_each(?)) ORDER BY t.rowid",
             Self::TASK_FIELDS, Self::TASK_JOINS
         ))?;
         let mut rows = stmt.query([topics])?;
@@ -100,6 +100,9 @@ impl Repository<'_> {
             // Convert one row at a time so a large board never holds a
             // second complete collection of prompts and session metadata.
             let mut task = serde_json::to_value(Self::task_row(row)?)?;
+            if let Some(event) = row.get::<_, Option<i64>>(30)? {
+                task["unread_event"] = json!(event);
+            }
             project_prompt(&mut task);
             tasks.push(task);
             checkpoints.push(row.get(29)?);
@@ -243,7 +246,7 @@ impl Repository<'_> {
         super::validate_start(&status, resume, provider.is_some())?;
         let (access, provider) = Self::apply_next_config(tx, id)?;
         tx.execute(
-            "UPDATE tasks SET status='running',reply_review=NULL WHERE id=?1",
+            "UPDATE tasks SET status='running',reply_review=NULL,unread_event=NULL WHERE id=?1",
             [id],
         )?;
         tx.execute(
@@ -313,6 +316,12 @@ impl Repository<'_> {
             "INSERT INTO events(task_id,kind,payload) VALUES (?1,?2,?3)",
             params![id, status, payload.to_string()],
         )?;
+        if status == "completed" {
+            tx.execute(
+                "UPDATE tasks SET unread_event=? WHERE id=?",
+                params![tx.last_insert_rowid(), id],
+            )?;
+        }
         crate::queries::cards::history::close(tx, id)?;
         tx.execute("UPDATE requests SET status='expired' WHERE task_id=?1 AND status IN ('pending','answering')", [id])?;
         Self::settle_assignment(tx, id, status, payload)

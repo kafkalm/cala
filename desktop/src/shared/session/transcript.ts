@@ -11,7 +11,7 @@ export type TaskAttention = {
   turn?:string;
   dismissed?:boolean;
 };
-export interface SessionTask {attention?:TaskAttention|null;race_state?:'candidate'|'inactive';worker_config?:SessionChoice;parent_task_id?:string;orchestration_id?:string|null;orchestrate?:boolean;id:string;topic_id:string;title:string;prompt?:string;prompt_heading?:string;status:string;session:SessionChoice&{auto_switch?:boolean;context_usage?:{used_tokens:number;limit_tokens:number|null;remaining_percent:number|null}|null;id?:string;native_session_id?:string|null;model?:string;active_turn_id?:string;effective_config?:SessionChoice|null}}
+export interface SessionTask {unread_event?:number;attention?:TaskAttention|null;race_state?:'candidate'|'inactive';worker_config?:SessionChoice;parent_task_id?:string;orchestration_id?:string|null;orchestrate?:boolean;id:string;topic_id:string;title:string;prompt?:string;prompt_heading?:string;status:string;session:SessionChoice&{auto_switch?:boolean;context_usage?:{used_tokens:number;limit_tokens:number|null;remaining_percent:number|null}|null;id?:string;native_session_id?:string|null;model?:string;active_turn_id?:string;effective_config?:SessionChoice|null}}
 export interface SessionEvent {cacheDetail?:boolean;id:number;task_id:string;kind:string;payload:any;created_at?:string}
 export interface FilePatch {path:string;diff:string}
 export interface ChatEntry {

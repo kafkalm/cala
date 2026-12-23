@@ -248,7 +248,7 @@ button.wm-cell:hover {
   transition: background-color 150ms var(--wm-ease), border-color 150ms var(--wm-ease), transform 120ms var(--wm-ease);
 }
 
-.notification-trigger[data-panel="attention"] {--accent: var(--wm-amber)}
+.notification-trigger:has(strong) {--accent: var(--wm-amber)}
 .notification-trigger strong {
   position: absolute;
   top: -3px;

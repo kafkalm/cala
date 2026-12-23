@@ -30,6 +30,7 @@ Host-only management routes return 403 for a valid paired device and 401 for mis
 | GET | `/v1/tasks/{id}` | Task and Session. `session.active_turn_id` is null when idle or starting. Use `?metrics=true` for just the current turn ID, context usage and output rate fields under `session`. |
 | POST | `/v1/tasks/{id}/run` | Start queued task; retry failed/interrupted task only if no native session ID exists |
 | POST | `/v1/tasks/{id}/reply` | `{prompt}`; start next turn when idle, steer current turn when active |
+| POST | `/v1/tasks/read` | Send a map of task IDs to the `unread_event` IDs from the board snapshot. Clears only matching completions on this executor. Paired clients share read state. |
 | POST | `/v1/tasks/{id}/reply-review` | Send `{review, dismissed}` with the current `attention.id` and a boolean to dismiss or restore a reminder. A stale ID fails. No message is sent. |
 | POST | `/v1/tasks/{id}/steer` | `{prompt, expected_turn_id}`; never silently starts a new turn |
 | POST | `/v1/tasks/{id}/interrupt` | Interrupt the active turn. Observe the interrupted status through events or the Task endpoint. |

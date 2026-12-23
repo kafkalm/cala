@@ -70,6 +70,7 @@ function IOSSpace(props: WorkspaceProps) {
     openArchive,
     showProject,
     queue,
+    activity,
     openMerge,
     pending,
     openPending,
@@ -172,6 +173,8 @@ function IOSSpace(props: WorkspaceProps) {
             </details>
           ) : null
         }
+        activity={activity}
+        openResult={openMerge}
         items={pending}
         open={openPending}
         working={working}
@@ -292,7 +295,8 @@ function IOSSpace(props: WorkspaceProps) {
             bot={<BotTrigger open={botOpen} change={setBotOpen} />}
             tab={mobileTab}
             select={selectMobileTab}
-            count={pending.length}
+            count={activity.count}
+            unread={!!activity.unread.length}
             appearance={appearance}
           />
         )}

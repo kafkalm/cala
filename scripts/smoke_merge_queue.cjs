@@ -158,7 +158,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
     await phone.locator('.intro-connect').tap();
     await phone.locator('form input').fill(JSON.stringify(invitation.qr_payload));
     await phone.locator('.mobile-merges > summary').waitFor({ timeout: 8000 });
-    const bell = win.getByRole('button', { name: '需要你 1', exact: true });
+    const bell = win.locator('.notification-trigger');
     await bell.waitFor();
     await win.locator('.board-context .wm-monitor').waitFor();
     assert.equal(await win.locator('.workspace-header .wm-monitor').count(), 0);
@@ -192,7 +192,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
     await win.waitForFunction(() => innerWidth === 1440);
     // Notifications still include the other project's items while this board is empty.
     await bell.hover();
-    const hint = win.getByRole('tooltip', { name: '需要你', exact: true });
+    const hint = win.getByRole('tooltip', { name: '动态', exact: true });
     await hint.waitFor();
     await bell.click();
     await win.locator('.wm-pending-item').waitFor();
@@ -202,16 +202,14 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
       assert.equal(await popup.locator('.wm-pop-head .project-label').innerText(), '全部项目');
       assert.equal(await popup.locator('.wm-pending-copy .project-label').first().innerText(), 'Cala Test');
     };
-    await assertScope(win.locator('.wm-pending-pop'), '需要你');
+    await assertScope(win.locator('.wm-pending-pop'), '动态');
     await sleep(320);
     await win.screenshot({
       path: path.join(dir, 'attention.png'),
       clip: { x: 0, y: 0, width: 1440, height: 344 },
     });
-    await win.getByRole('button', { name: '待合入 2', exact: true }).click();
-    await win.locator('.merge-pop').waitFor();
-    await assertScope(win.locator('.merge-pop'), '待合入');
-    await bell.click();
+    assert.equal(await win.locator('.merge-list .merge-row:visible').count(), 2);
+    assert.equal(await bell.locator('strong').innerText(), '3');
     await win.locator('.wm-pending-item').click();
     await win.locator('.session-request').waitFor();
     const request = (await snapshot()).requests.find((r) => r.status === 'pending');
@@ -223,24 +221,24 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
     await win.getByRole('switch', { name: '已完成', exact: true }).click();
     await win.keyboard.press('Escape');
     assert.equal(await phone.locator('.mobile-request').count(), 1);
-    await win.getByRole('button', { name: '待合入 2', exact: true }).click();
+    await win.getByRole('button', { name: '动态 · 需要你 3', exact: true }).click();
     await win.keyboard.press('Escape');
-    await win.locator('.merge-pop').waitFor({ state: 'hidden' });
-    await win.getByRole('button', { name: '待合入 2', exact: true }).click();
-    await win.locator('.merge-pop summary').click();
-    assert.equal(await phone.locator('.merge-row:visible').count(), 0);
+    await win.locator('.wm-pending-pop').waitFor({ state: 'hidden' });
+    await win.getByRole('button', { name: '动态 · 需要你 3', exact: true }).click();
+    await win.locator('.wm-pending-pop summary').click();
+    assert.equal(await phone.locator('.merge-list .merge-row:visible').count(), 0);
     await phone.locator('.mobile-merges > summary').click();
     await phone.locator('.merge-list summary').click();
     for (const page of [win, phone]) {
-      assert.equal(await page.locator('.merge-row:visible').count(), 3);
+      assert.equal(await page.locator('.merge-list .merge-row:visible').count(), 3);
       assert.equal(await page.locator('.merge-list').evaluate((e) => e.scrollWidth > e.clientWidth), false);
     }
     await sleep(450);
     await win.screenshot({ path: path.join(dir, 'desktop.png') });
-    await win.locator('.merge-pop').screenshot({ path: path.join(dir, 'queue.png') });
+    await win.locator('.wm-pending-pop').screenshot({ path: path.join(dir, 'queue.png') });
     await phone.screenshot({ path: path.join(dir, 'phone.png') });
     for (const p of [win, phone]) {
-      await p.locator('.merge-row').filter({ hasText: '会话终端' }).click();
+      await p.locator('.merge-list .merge-row').filter({ hasText: '会话终端' }).click();
       await p.locator('.session-header [data-git=pending]').waitFor({ timeout: 5000 });
       await p.getByRole('heading', { name: more.title, exact: true }).waitFor({ timeout: 3500 });
       await sleep(350);
@@ -297,22 +295,22 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
       await sleep(200);
     }
     assert.equal(board.tasks.filter((t) => t.status === 'completed').length, 19);
-    await win.getByRole('button', { name: '待合入 2', exact: true }).waitFor();
+    await win.getByRole('button', { name: '动态 · 需要你 3', exact: true }).waitFor();
     git(repo, 'merge', '-q', '--ff-only', 'origin/main');
     git(repo, 'merge', '-q', '--no-edit', git(a, 'rev-parse', 'HEAD'));
     await expectState(['unpushed', 'dirty', 'merged']);
     await win.locator('.session-header [data-git=unpushed]').waitFor();
     git(repo, 'push', '-q', 'origin', 'main');
     await expectState(['merged', 'dirty', 'merged']);
-    await win.getByRole('button', { name: '待合入 1', exact: true }).waitFor();
+    await win.getByRole('button', { name: '动态 · 需要你 2', exact: true }).waitFor();
     await phone.locator('.session-header [data-git=merged]').waitFor();
     fs.writeFileSync(path.join(a, 'terminal.txt'), 'another change');
     await expectState(['dirty', 'dirty', 'merged']);
-    await win.getByRole('button', { name: '待合入 2', exact: true }).waitFor();
+    await win.getByRole('button', { name: '动态 · 需要你 3', exact: true }).waitFor();
     const other = board.tasks.find((t) => t.title.startsWith('SDK '));
     fs.writeFileSync(path.join(other.worktree, 'new.txt'), 'pending');
-    await win.getByRole('button', { name: '待合入 3', exact: true }).click({ timeout: 25000 });
-    await win.locator('.merge-row').filter({ hasText: other.title }).click();
+    await win.getByRole('button', { name: '动态 · 需要你 4', exact: true }).click({ timeout: 25000 });
+    await win.locator('.merge-list .merge-row').filter({ hasText: other.title }).click();
     await win.locator('.session-header [data-git=dirty]').waitFor();
     await win.locator('.session-context').filter({ hasText: other.title }).waitFor();
     await win.getByRole('heading', { name: 'hello', exact: true }).waitFor();
@@ -335,18 +333,17 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
     assert.ok(Math.max(...positions.centers) - Math.min(...positions.centers) < 1, JSON.stringify(positions));
     assert.deepEqual(positions.left, [20, 20, 20]);
     assert.deepEqual(positions.right, [20, 20]);
-    // The last approval clears only the bell, even when opened from another session.
+    // The last approval leaves pending merges in Activity, even when opened from another session.
     await bell.click();
     await win.locator('.wm-pending-item').click();
     await win.locator('.session-request .chat-review-actions button').first().click();
-    await win.getByRole('button', { name: '需要你 0', exact: true }).waitFor({ timeout: 15000 });
-    assert.equal(await win.locator('[data-panel=attention] strong').count(), 0);
-    await win.getByRole('button', { name: '待合入 3', exact: true }).waitFor();
+    await win.getByRole('button', { name: '动态 · 需要你 3', exact: true }).waitFor({ timeout: 15000 });
     await win.emulateMedia({ reducedMotion: 'reduce' });
     await win.evaluate(() => localStorage.setItem('cala.workspace.theme', 'dark'));
     await win.reload();
-    await win.getByRole('button', { name: '需要你 0', exact: true }).click();
-    await win.locator('.wm-pending-empty').waitFor();
+    await win.getByRole('button', { name: '动态 · 需要你 3', exact: true }).click();
+    await win.locator('.merge-list').waitFor();
+    assert.equal(await win.locator('.wm-pending-item').count(), 0);
     await win.screenshot({
       path: path.join(dir, 'empty-dark.png'),
       clip: { x: 0, y: 0, width: 1440, height: 340 },

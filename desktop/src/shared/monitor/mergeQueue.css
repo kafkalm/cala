@@ -38,7 +38,7 @@
 }
 
 .wm-pop-head h2 svg {flex: none;color: var(--wm-accent)}
-.wm-pending-pop .wm-pop-head h2 svg {color: var(--wm-amber)}
+.wm-pending-pop:has(.wm-pending-item,.merge-row:not(.unread-result)) .wm-pop-head h2 svg {color: var(--wm-amber)}
 .wm-pop-head .project-label {font-size: var(--type-control);line-height: var(--leading-control)}
 
 .wm-pending-copy {
@@ -93,3 +93,17 @@
 .merge-list summary svg:first-child {color:var(--wm-green)}
 .merge-list summary svg:last-child {margin-inline-start:auto}
 .merge-list details[open] summary svg:last-child {transform:rotate(180deg)}
+
+.activity-dot, .project-attention.activity-dot {
+  display:inline-block;flex:none;width:7px;height:7px;border-radius:50%;background:#3988ff;
+}
+.activity-dot[data-attention=true] {background:var(--status-amber)}
+.execution-title .activity-dot,.execution-task-title .activity-dot {align-self:center}
+.notification-trigger .activity-dot,.mobile-tabs .activity-dot {position:absolute;top:0;right:0}
+.mobile-tabs .activity-dot {right:-4px}
+.mobile-project .activity-dot {margin-inline-start:7px;vertical-align:middle}
+.activity-heading {display:flex;align-items:center;justify-content:space-between;padding:8px;min-height:36px;color:var(--text-secondary);font-size:var(--type-control)}
+.activity-heading button {color:var(--status-cyan);font:inherit;background:none;border:none;cursor:pointer}
+.activity-heading button:hover {text-decoration:underline}
+.mobile-attention .activity-heading button {min-height:44px}
+.merge-row.unread-result {display:flex;align-items:center;justify-content:flex-start;gap:12px}

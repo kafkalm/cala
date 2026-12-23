@@ -44,6 +44,24 @@ async fn project_list(app: Arc<App>, space: Option<String>) -> ApiResult {
     .await?;
     Ok(Json(data))
 }
+// A delayed acknowledgement must never clear a newer turn.
+pub(super) async fn mark_read(
+    State(app): State<Arc<App>>,
+    Json(events): Json<std::collections::HashMap<String, i64>>,
+) -> ApiResult {
+    let mut db = app.db.0.lock().unwrap();
+    let tx = db.transaction().map_err(anyhow::Error::from)?;
+    for (task, event) in events {
+        tx.execute(
+            "UPDATE tasks SET unread_event=NULL WHERE id=? AND unread_event=?",
+            rusqlite::params![task, event],
+        )
+        .map_err(anyhow::Error::from)?;
+    }
+    tx.commit().map_err(anyhow::Error::from)?;
+    Ok(Json(json!({})))
+}
+
 pub(super) async fn snapshot(
     State(app): State<Arc<App>>,
     Query(query): Query<SnapshotQuery>,

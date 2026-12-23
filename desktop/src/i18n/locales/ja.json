@@ -223,6 +223,8 @@
   "allProjects": "すべてのプロジェクト",
   "inspiration": "ひらめき",
   "projects": "プロジェクト",
+  "unread": "未読",
+  "markAllRead": "すべて既読にする",
   "activity": "アクティビティ",
   "connectors": "コネクター",
   "enabled": "オン",

@@ -223,6 +223,8 @@
   "allProjects": "所有專案",
   "inspiration": "靈感",
   "projects": "專案",
+  "unread": "未讀",
+  "markAllRead": "全部已讀",
   "activity": "動態",
   "connectors": "連線器",
   "enabled": "已啟用",

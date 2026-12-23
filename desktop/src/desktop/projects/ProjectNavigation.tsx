@@ -23,7 +23,7 @@ interface Props {
   openUserSettings?:()=>void;
   spaceNavigation?:React.ReactNode;
   appearance: Appearance;
-  counts: ReadonlyMap<string,{total:number;attention:number}>;
+  counts: ReadonlyMap<string,{total:number;attention:number;merge?:number;unread?:number}>;
   total:number;
   inspirationId:string;
   activeScope: string;
@@ -135,8 +135,9 @@ export function ProjectNavigation({ createTopic,openUserSettings,openProjectSett
   }
   function projectItem(project: (typeof entries)[number]) {
     const count = counts.get(project.id === 'INSPIRATION' ? inspirationId : project.id);
+    const attention = (count?.attention ?? 0) + (count?.merge ?? 0);
     return <ProjectNavigationItem key={project.id} project={project} icon={project.icon}
-      count={count?.total ?? 0} attention={count?.attention ? t('boardNeedsYou') + ' · ' + count.attention : undefined}
+      count={count?.total ?? 0} attention={attention ? t('boardNeedsYou') + ' · ' + attention : undefined} unread={count?.unread}
       iconRail={iconRail} selected={showingBoard && activeScope === project.id}
       create={()=>createTopic(project.id==='INSPIRATION'?inspirationId:project.id)}
       menuOpen={menu?.project===project.id} openMenu={source=>{

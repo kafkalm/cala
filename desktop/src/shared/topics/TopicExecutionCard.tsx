@@ -1,5 +1,5 @@
 import type {WorkspaceApi} from '../../api/workspace';
-import {boardTaskStatus,type Snapshot} from '../spaces/boardModel';
+import {isUnread,boardTaskStatus,type Snapshot} from '../spaces/boardModel';
 import type {DeviceInfo} from '../settings/DeviceIsland';
 import {raceAgentDescription,CardExtensions,TaskMetadata} from './CardExtensions';
 import {defaultExtensions} from './cardExtensionModel';
@@ -110,6 +110,7 @@ export function TopicExecutionCard({title,projectHeading,topic,order=defaultExte
         <ChevronRight size={14} aria-hidden="true"/>
       </span>:<span className="execution-task-title">
         {entry!=null&&!adopted?<RaceBadge index={entry} status={status}/>:needsAction?<ActionIcon size={14} aria-label={label}/>:team?<UsersRound size={15} aria-label={uiText('collaborate')+' · '+label}/>:<StateIcon size={14} aria-label={label}/>}
+        {visible.length>1&&isUnread(task)&&<span className="activity-dot" role="img" aria-label={uiText('unread')}/>}
         <span className="execution-task-name">{name}</span>
         {(adopted||(!child&&entry==null&&order.includes('agent')))&&<span className="session-agent" title={agent.full}>{adopted?identity:agent.name}</span>}
         {!team&&!action&&<ChevronRight className="session-open" size={14} aria-hidden="true"/>}
@@ -167,7 +168,7 @@ export function TopicExecutionCard({title,projectHeading,topic,order=defaultExte
           <ListChecks size={14} aria-hidden="true"/>{progress}
         </span>}
         {projectHeading}
-        <span className="execution-title"><ChevronDown size={14}/><strong title={title}>{title}</strong></span>
+        <span className="execution-title"><ChevronDown size={14}/>{visible.some(isUnread)&&<span className="activity-dot" role="img" aria-label={uiText('unread')}/>}<strong title={title}>{title}</strong></span>
       </summary>
       <CardExtensions topic={topic} tasks={visible} order={order} zones={zones} api={api} refresh={refresh}>
         {large?<SessionList nodes={top} branches={branches} render={node=>renderNode(node)}/>:

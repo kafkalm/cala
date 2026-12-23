@@ -27,6 +27,11 @@ export function boardTaskStatus({ status, attention, race_state }: Pick<Executio
   return status;
 }
 
+export function isUnread(task: ExecutionTask) {
+  return !!task.unread_event && boardTaskStatus(task) === 'completed' &&
+    !task.race_state && !task.parent_task_id && (!task.orchestration_id || task.orchestrate);
+}
+
 export type BoardProgress = {
   snapshot_at: number;
   topics: Record<string, ExecutionMetrics>;
@@ -105,7 +110,8 @@ export function indexBoard(snapshot?: Snapshot) {
   const projectsById = new Map(projects.map((item) => [item.id, item]));
   const cards: BoardCard[] = [];
   const done: BoardCard[] = [];
-  const counts = new Map<string, { total: number; working: number; attention: number }>();
+  const unread = [];
+  const counts = new Map<string, { total: number; working: number; attention: number; unread?: number; merge?: number }>();
   for (const item of topics) {
     topicsById.set(item.id, item);
     if (item.device && !projectDevices.has(item.project_id)) projectDevices.set(item.project_id, item.device);
@@ -115,6 +121,15 @@ export function indexBoard(snapshot?: Snapshot) {
     count.total++;
     if (item.status === 'working') count.working++;
     if (item.status === 'needs_you') count.attention++;
+    if (item.status === 'done' && item.git && !['merged', 'checking'].includes(item.git.state))
+      count.merge = (count.merge ?? 0) + 1;
+    for (const task of tasksByTopic.get(item.id) ?? []) {
+      if (!isUnread(task)) continue;
+      count.unread = (count.unread ?? 0) + 1;
+      unread.push({ topicId: item.id, taskId: task.id, event: task.unread_event!, title: task.title,
+        topic: task.title === item.title ? undefined : item.title,
+        project: projectsById.get(project)?.name, device: item.device, finished: task.timing?.finished_at ?? 0 });
+    }
     counts.set(project, count);
     const lane = item.status === 'done' ? done : cards;
     lane.push({
@@ -143,6 +158,7 @@ export function indexBoard(snapshot?: Snapshot) {
     projectsById,
     tasksById,
     cards: cards.concat(done),
+    unread: unread.sort((a,b) => b.finished - a.finished),
     counts,
     projectSummaries,
   };
