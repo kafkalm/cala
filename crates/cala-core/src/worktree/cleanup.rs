@@ -300,12 +300,13 @@ mod tests {
         assert!(!collect(&db, &trees, &topic.id, &tree, later).await?);
         git(&tree, &["restore", "--staged", "--worktree", "tracked"]).await?;
         git(&tree, &["switch", "-c", "manual"]).await?;
-        assert!(opened.retired().await.is_err());
-        assert!(trees.prepare(repo_s, &tree, false).await.is_err());
+        assert!(!opened.retired().await?);
+        trees.prepare(repo_s, &tree, false).await?;
+        assert!(!collect(&db, &trees, &topic.id, &tree, later).await?);
         assert_eq!(git(&tree, &["branch", "--show-current"]).await?, "manual");
         git(&tree, &["switch", "--detach"]).await?;
-        assert!(opened.retired().await.is_err());
-        assert!(trees.prepare(repo_s, &tree, false).await.is_err());
+        assert!(!opened.retired().await?);
+        trees.prepare(repo_s, &tree, false).await?;
         assert!(!collect(&db, &trees, &topic.id, &tree, later).await?);
         git(&tree, &["switch", &branch(&tree)?]).await?;
         sweep(&db, &trees, dir.path().join("worktrees"), later).await?;

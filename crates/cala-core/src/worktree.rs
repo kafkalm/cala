@@ -135,6 +135,7 @@ impl Worktrees {
                 initial_head,
                 gate,
                 opened,
+                project: project.into(),
                 tree: tree.into(),
             },
         ))
@@ -144,6 +145,7 @@ pub struct Checkout {
     pub initial_head: Option<String>,
     gate: Arc<AsyncMutex<u64>>,
     opened: u64,
+    project: PathBuf,
     tree: PathBuf,
 }
 impl Checkout {
@@ -152,7 +154,7 @@ impl Checkout {
         if *generation != self.opened {
             return Ok(true);
         }
-        verify_branch(&self.tree).await?;
+        checkout_dir(&self.project, &self.tree).await?;
         Ok(false)
     }
 }
@@ -205,20 +207,6 @@ fn branch(tree: &Path) -> Result<String> {
             .and_then(|s| s.to_str())
             .context("Missing worktree name")?
     ))
-}
-
-async fn verify_branch(tree: &Path) -> Result<()> {
-    let actual = git(tree, &["rev-parse", "--symbolic-full-name", "HEAD"]).await?;
-    check_branch(tree, &actual)
-}
-
-fn check_branch(tree: &Path, actual: &str) -> Result<()> {
-    let expected = branch(tree)?;
-    ensure!(
-        actual == format!("refs/heads/{expected}"),
-        "Task worktree has changed branch. Switch it back to {expected} before continuing."
-    );
-    Ok(())
 }
 
 pub async fn validate_project(project: &Path) -> Result<()> {
@@ -285,8 +273,10 @@ async fn prepare(project: &Path, tree: &Path, fetch: bool) -> Result<(String, Op
             initial_head = Some(git(tree, &["rev-parse", "HEAD"]).await?);
         }
     }
-    // Inspect both directories on each open. Git can answer all of a
-    // directory's questions at once, without caching stale branch state.
+    Ok((checkout_dir(project, tree).await?, initial_head))
+}
+
+async fn checkout_dir(project: &Path, tree: &Path) -> Result<String> {
     let (checkout, source) = tokio::try_join!(
         git(
             tree,
@@ -295,8 +285,6 @@ async fn prepare(project: &Path, tree: &Path, fetch: bool) -> Result<(String, Op
                 "--path-format=absolute",
                 "--git-common-dir",
                 "--show-toplevel",
-                "--symbolic-full-name",
-                "HEAD"
             ]
         ),
         git(
@@ -309,11 +297,7 @@ async fn prepare(project: &Path, tree: &Path, fetch: bool) -> Result<(String, Op
             ]
         ),
     )?;
-    let (paths, head) = checkout
-        .rsplit_once('\n')
-        .context("Missing worktree HEAD")?;
-    check_branch(tree, head)?;
-    let (common, root) = paths.split_once('\n').context("Missing worktree root")?;
+    let (common, root) = checkout.split_once('\n').context("Missing worktree root")?;
     let (origin, prefix) = source.split_once('\n').unwrap_or((&source, ""));
     ensure!(
         Path::new(root).canonicalize()? == tree.canonicalize()?,
@@ -333,7 +317,7 @@ async fn prepare(project: &Path, tree: &Path, fetch: bool) -> Result<(String, Op
         cwd.is_dir(),
         "Project directory does not exist in the checked-out commit"
     );
-    Ok((cwd.to_string_lossy().into_owned(), initial_head))
+    Ok(cwd.to_string_lossy().into_owned())
 }
 
 #[cfg(test)]
@@ -458,11 +442,10 @@ mod tests {
             .preview_dir(other.to_str().unwrap(), &tree)
             .await
             .is_err());
-        git(&tree, &["switch", "--detach"]).await?;
-        assert!(trees
-            .preview_dir(project.to_str().unwrap(), &tree)
-            .await
-            .is_err());
+        git(&tree, &["switch", "-c", "fix/issue"]).await?;
+        let (cwd, _guard) = trees.preview_dir(project.to_str().unwrap(), &tree).await?;
+        assert_eq!(cwd, tree.join("nested folder"));
+        assert!(checkout_dir(&repo, &cwd).await.is_err());
         Ok(())
     }
 

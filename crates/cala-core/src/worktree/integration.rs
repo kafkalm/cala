@@ -387,10 +387,6 @@ async fn inspect(
             .next()
             .and_then(|s| s.strip_prefix("# branch.oid "))
             .context("Missing HEAD")?;
-        anyhow::ensure!(
-            lines.next().and_then(|s| s.strip_prefix("# branch.head ")) == Some(&name),
-            "Worktree switched branches"
-        );
         if lines.any(|s| !s.starts_with("# ")) {
             return Ok(json!({"state":"dirty"}));
         }
@@ -614,6 +610,11 @@ mod tests {
         git(&root.join("other"), &["push", "../origin", "trunk"]).await?;
         assert_eq!(
             scan(&db, &repo, &topics, &mut None).await[&id]["state"],
+            "merged"
+        );
+        git(&tree, &["switch", "-c", "fix/issue"]).await?;
+        assert_eq!(
+            scan(&db, &repo, &topics, &mut checked).await[&id]["state"],
             "merged"
         );
         fs::write(tree.join("new"), "changed again")?;
