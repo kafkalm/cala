@@ -61,7 +61,7 @@ const fileTheme=EditorView.theme({
   '.cm-content':{padding:'12px 0',caretColor:'var(--wordmark)',userSelect:'text','-webkit-user-select':'text',boxShadow:'none'},
   '.cm-line':{paddingInline:'12px 14px'},
   '.cm-gutters':{backgroundColor:'var(--canvas)',borderRight:'1px solid var(--seam)',color:'var(--text-secondary)'},
-  '.cm-lineNumbers .cm-gutterElement':{minWidth:'3.5ch',padding:'0 9px 0 10px',fontVariantNumeric:'tabular-nums'},
+  '.cm-lineNumbers .cm-gutterElement':{minWidth:'3.5ch',padding:'0 10px',fontVariantNumeric:'tabular-nums'},
 });
 const searchStyle=new Compartment();
 const hitStyle = new Compartment();

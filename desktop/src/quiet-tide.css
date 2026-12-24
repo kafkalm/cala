@@ -169,28 +169,28 @@
   background:radial-gradient(ellipse at 50% 25%,#252c43,transparent 65%),#141923;
   color:#edf0f8;
 }
-.connection-panel {width:min(100%,420px);padding:36px 30px 24px;text-align:center;border:1px solid #a2acc330;border-radius:22px;background:#ffffff9c;box-shadow:inset 0 1px #ffffffb3,0 16px 48px -24px #35466830}
+.connection-panel {width:min(100%,420px);padding:36px 32px 24px;text-align:center;border:1px solid #a2acc330;border-radius:22px;background:#ffffff9c;box-shadow:inset 0 1px #ffffffb3,0 16px 48px -24px #35466830}
 [data-theme=dark] .connection-panel {background:#242b3bb3;border-color:#a2acc326;box-shadow:inset 0 1px #ffffff0c,0 16px 48px -24px #00000060}
-.connection-symbol {display:grid;place-items:center;width:56px;height:56px;margin:0 auto 18px;border-radius:18px;background:#788ceb15;color:#6679bc;box-shadow:inset 0 1px #ffffff45}
+.connection-symbol {display:grid;place-items:center;width:56px;height:56px;margin:0 auto 20px;border-radius:18px;background:#788ceb15;color:#6679bc;box-shadow:inset 0 1px #ffffff45}
 [data-theme=dark] .connection-symbol {color:#b2c0f5;background:#a0b0fa14}
 .connection-panel h1 {font-size:19px;line-height:1.5;font-weight:600;margin:8px 0 10px}
-.connection-panel p {font-size:12px;line-height:1.8;color:#656f83;margin:0 0 24px}
+.connection-panel p {font-size:var(--type-control);line-height:1.8;color:#656f83;margin:0 0 24px}
 [data-theme=dark] .connection-panel p {color:#adb6c9}
-.connection-retry {display:inline-flex;align-items:center;justify-content:center;gap:8px;min-height:38px;padding:9px 20px;border-radius:10px;background:#5869c5;color:#fff;font-size:13px;box-shadow:inset 0 1px #ffffff30,0 3px 8px #36489024;transition:background 160ms,transform 120ms}
+.connection-retry {display:inline-flex;align-items:center;justify-content:center;gap:8px;min-height:38px;padding:8px 20px;border-radius:10px;background:#5869c5;color:#fff;font-size:var(--type-body);box-shadow:inset 0 1px #ffffff30,0 3px 8px #36489024;transition:background 160ms,transform 120ms}
 .connection-retry:hover {background:#4b5db8}
 .connection-retry:active {transform:translateY(1px)}
 .connection-retry:disabled {opacity:.6;cursor:wait}
 .connection-retry:focus-visible,.connection-details summary:focus-visible {outline:2px solid #8c9ff2;outline-offset:4px}
-.connection-details {margin-top:24px;font-size:11px;color:#71788c;text-align:left}
+.connection-details {margin-top:24px;font-size:var(--type-meta);color:#71788c;text-align:left}
 [data-theme=dark] .connection-details {color:#a0abc2}
 .connection-details summary {cursor:pointer;width:fit-content;margin:auto;padding:4px}
 .connection-details pre {user-select:text;white-space:pre-wrap;overflow-wrap:anywhere;max-height:160px;overflow:auto;margin-top:12px;padding:12px;border-radius:8px;background:#78839a0d;line-height:1.65}
 @media(prefers-reduced-motion:no-preference) {.connection-panel[aria-busy=true] .connection-symbol svg{animation:running-orbit 2s linear infinite}}
 
 .agent-model-option .agent-model-detail{min-width:0;max-width:45%;flex:0 1 auto;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
-.agent-model-option small {flex:none;color:var(--text-secondary);font-size:11px}
+.agent-model-option small {flex:none;color:var(--text-secondary);font-size:var(--type-meta)}
 .agent-model-option[data-popup-open] {background:var(--selected)}
 .agent-effort-menu {width:176px;max-width:calc(100vw - 20px);max-height:var(--available-height);overflow:auto;padding:6px;border:1px solid var(--seam);border-radius:12px;background:var(--card);color:var(--text-main)}
-.agent-effort-heading {padding:6px 9px 8px;font-size:11px;color:var(--text-secondary)}
-.agent-effort-menu [role=menuitemradio] {display:flex;align-items:center;justify-content:space-between;gap:16px;min-height:34px;padding:7px 9px;border-radius:7px;font-size:12px;width:100%}
+.agent-effort-heading {padding:6px 8px 8px;font-size:var(--type-meta);color:var(--text-secondary)}
+.agent-effort-menu [role=menuitemradio] {display:flex;align-items:center;justify-content:space-between;gap:16px;min-height:34px;padding:8px;border-radius:7px;font-size:var(--type-control);width:100%}
 .agent-effort-menu [role=menuitemradio]:is(:hover,[data-highlighted]) {background:var(--selected)}

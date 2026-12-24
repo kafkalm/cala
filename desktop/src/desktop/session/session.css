@@ -1,5 +1,8 @@
 /* The board keeps its width and reading position when a session opens. */
 
+.session-layer {position:absolute;inset:0;z-index:30;pointer-events:none}
+.session-layer>.session-page {pointer-events:auto}
+
 .desktop-app .session-page {
   inset:0 0 0 auto;
   width:min(100%,clamp(380px,round(nearest,32vw,1px),500px));
@@ -57,18 +60,18 @@
   margin-inline-start:min(0px,max(50% - 50cqi + 30px,50% - 512px));
 }
 
-.desktop-app .race-comparison-bar {padding:14px 20px 8px;gap:12px}
+.desktop-app .race-comparison-bar {padding:16px 20px 8px;gap:12px}
 .race-comparison-bar>span,.comparison-workspace h2 span,.race-question {color:var(--text-secondary);font-weight:450}
-.race-question {padding:4px 23px 17px;font-size:var(--type-body)}
+.race-question {padding:4px 24px 16px;font-size:var(--type-body)}
 .race-question span {user-select:text}
 .race-mode {margin-inline-start:auto;flex:none}
-.race-mode [role=tab] {padding-inline:17px}
+.race-mode [role=tab] {padding-inline:16px}
 .comparison-workspace {display:flex;min-height:0;flex:1;border-top:1px solid var(--seam)}
 .comparison-workspace aside {
   display:flex;flex-direction:column;flex:none;width:clamp(224px,21%,300px);
-  border-right:1px solid var(--seam);padding:18px 12px 8px;
+  border-right:1px solid var(--seam);padding:20px 12px 8px;
 }
-.comparison-workspace h2 {font-size:var(--type-body);font-weight:600;margin:0 4px 14px}
+.comparison-workspace h2 {font-size:var(--type-body);font-weight:600;margin:0 4px 16px}
 .comparison-workspace h2 span {margin-left:6px;font-variant-numeric:tabular-nums}
 /* Share the header and action rows even when only one entry can be adopted. */
 .comparison-workspace .race-results {
@@ -97,5 +100,5 @@
   padding:6px;gap:4px;border-radius:16px;
   :is(textarea,.compose-ghost) {min-height:32px;max-height:calc(4lh + 10px)}
 }
-.comparison-workspace .comparison-entry .race-choose {min-height:36px;padding:7px 15px;margin-inline-start:auto}
+.comparison-workspace .comparison-entry .race-choose {min-height:36px;padding:8px 16px;margin-inline-start:auto}
 .comparison-workspace .comparison-entry>footer>.race-choose {width:100%}

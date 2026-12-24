@@ -1,3 +1,6 @@
+import {TerminalCompletion,installCompletion,type Completion} from './TerminalCompletion';
+import {filePicker} from '../../api/host';
+import {installTerminalLinks,type TerminalFile} from './terminalLinks';
 import type {WorkspaceApi} from '../../api/workspace';
 import {uiText} from '../../i18n';
 import {terminalColors,type TerminalTheme} from '../../shared/session/terminalThemes';
@@ -13,7 +16,7 @@ import {loadTerminalImages} from './terminalImages';
 import {WebglAddon} from '@xterm/addon-webgl';
 
 
-type Props={api:WorkspaceApi;taskId?:string;active:boolean;scheme:TerminalTheme;dark:boolean;};
+type Props={openFile?:(file:TerminalFile,fail:(message:string)=>void)=>void;api:WorkspaceApi;taskId?:string;active:boolean;scheme:TerminalTheme;dark:boolean;};
 type Info={id:string;device:string;shell:string;cwd:string};
 type Phase='connecting'|'ready'|'offline'|'ended';
 export function SessionTerminal({number = 1, ...props}: Props & {number?: number}) {
@@ -130,7 +133,7 @@ export function SessionTerminal({number = 1, ...props}: Props & {number?: number
   </div>;
 }
 
-function TerminalPane({api,taskId,active,scheme,dark,zoom,children}:Props & {zoom: boolean; children: React.ReactNode}){
+function TerminalPane({openFile,api,taskId,active,scheme,dark,zoom,children}:Props & {zoom: boolean; children: React.ReactNode}){
 
   const colors=terminalColors(scheme,dark);
   const host=useRef<HTMLDivElement>(null),terminal=useRef<Terminal|null>(null);
@@ -138,6 +141,10 @@ function TerminalPane({api,taskId,active,scheme,dark,zoom,children}:Props & {zoo
   const [info,setInfo]=useState<Info>();
   const [phase,setPhase]=useState<Phase>('connecting');
   const [error,setError]=useState('');
+  const [menu,setMenu]=useState<Completion>();
+  const [linkError,setLinkError]=useState('');
+  const openRef=useRef(openFile);
+  openRef.current=openFile;
   const [exit,setExit]=useState<number|null>(null);
 
 
@@ -159,6 +166,14 @@ function TerminalPane({api,taskId,active,scheme,dark,zoom,children}:Props & {zoo
       term.loadAddon(gpu);
     }catch{/* xterm keeps the DOM renderer on systems without WebGL2. */}
     const disposeImages=loadTerminalImages(term);
+    const completion=installCompletion(term,setMenu);
+    const initLinks=installTerminalLinks(term,cwd=>setInfo(old=>old&&{...old,cwd}),(event,target)=>{
+      if(event.button!==0||event.shiftKey||term.hasSelection())return;
+      setLinkError('');
+      if(typeof target==='string')window.open(target,'_blank','noopener');
+      else if(openRef.current)openRef.current(target,setLinkError);
+      else void filePicker?.openTerminalPath(target.path).then(setLinkError).catch(e=>setLinkError(String(e)));
+    });
     const resize=()=>{if(el.clientWidth&&el.clientHeight)fit.fit()};
     const observer=new ResizeObserver(resize);
     observer.observe(el);
@@ -172,7 +187,20 @@ function TerminalPane({api,taskId,active,scheme,dark,zoom,children}:Props & {zoo
     term.onData(data=>send(encoder.encode(data)));
     term.onBinary(data=>send(Uint8Array.from(data,c=>c.charCodeAt(0))));
     term.onResize(()=>{if(socket?.readyState===WebSocket.OPEN)socket.send(JSON.stringify({resize:size()}))});
-    term.attachCustomKeyEventHandler(e=>!(e.metaKey&&['c','v'].includes(e.key.toLowerCase())));
+    term.attachCustomKeyEventHandler(e=>{
+      if(completion.key(e))return false;
+      if(!e.metaKey||e.isComposing||e.altKey||e.ctrlKey||e.shiftKey)return true;
+      if(['c','v'].includes(e.key.toLowerCase()))return false;
+      if(term.buffer.active.type==='alternate')return true;
+      const key=({ArrowLeft:'\x01',ArrowRight:'\x05',Backspace:'\x15',k:'clear'} as Record<string,string>)[e.key];
+      if(!key)return true;
+      e.preventDefault();
+      if(e.type==='keydown'){
+        if(key==='clear'){term.clear();term.input('\x0c')}
+        else term.input(key);
+      }
+      return false;
+    });
     async function connect(){
       setPhase('connecting');setError('');
       resize();
@@ -197,7 +225,8 @@ function TerminalPane({api,taskId,active,scheme,dark,zoom,children}:Props & {zoo
           }
           const msg=JSON.parse(data);
           if(msg.id){
-            session=msg.id;setInfo(msg);setPhase('ready');term.options.disableStdin=false;
+            if(!session){initLinks(msg);setInfo(msg)}
+            session=msg.id;setPhase('ready');term.options.disableStdin=false;
           }else{
             socket=undefined;ws.close();term.options.disableStdin=true;
             if(msg.error){setError(msg.error);setPhase('offline')}
@@ -205,7 +234,7 @@ function TerminalPane({api,taskId,active,scheme,dark,zoom,children}:Props & {zoo
           }
         };
         ws.onclose=()=>{
-          if(!disposed&&socket===ws){term.options.disableStdin=true;socket=undefined;setPhase('offline')}
+          if(!disposed&&socket===ws){completion.close();term.options.disableStdin=true;socket=undefined;setPhase('offline')}
         };
       }catch(e){if(!disposed){setPhase('offline');setError(String(e))}}
     }
@@ -216,6 +245,7 @@ function TerminalPane({api,taskId,active,scheme,dark,zoom,children}:Props & {zoo
       observer.disconnect();
       if(socket?.readyState===WebSocket.OPEN)socket.send('"close"');
       socket?.close();
+      completion.dispose();
       disposeImages();
       term.dispose();
       terminal.current=null;
@@ -228,7 +258,7 @@ function TerminalPane({api,taskId,active,scheme,dark,zoom,children}:Props & {zoo
     return ()=>cancelAnimationFrame(frame);
   },[active,phase,zoom]);
 
-  return <div className="session-terminal" style={{backgroundColor:colors.background}}>
+  return <div className="session-terminal" style={{backgroundColor:colors.background,'--term-bg':colors.background,'--term-fg':colors.foreground,'--term-blue':colors.blue} as React.CSSProperties}>
     <div className="terminal-context">
       {info&&<>
       <Monitor size={14}/><span>{info.device} · {info.shell}</span>
@@ -236,7 +266,12 @@ function TerminalPane({api,taskId,active,scheme,dark,zoom,children}:Props & {zoo
       </>}
       {children}
     </div>
-    <div className="terminal-host" ref={host} onKeyDown={e=>e.stopPropagation()}/>
+    <div className="terminal-host" ref={host} onKeyDown={e=>{e.stopPropagation();if(linkError)setLinkError('')}}>
+      {menu&&active&&phase==='ready'&&<TerminalCompletion menu={menu}/>}
+    </div>
+    {linkError&&<div className="terminal-status" role="alert">{linkError}
+      <button className="tool-add" aria-label={uiText('close')} onClick={()=>{setLinkError('');terminal.current?.focus()}}><X size={15}/></button>
+    </div>}
     {phase!=='ready'&&<div className="terminal-status" role="status">
       {phase==='connecting'?<><LoaderCircle size={15}/>{uiText('connecting')}</>:<>
         {phase==='offline'&&<TriangleAlert size={15}/>}

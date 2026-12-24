@@ -137,7 +137,7 @@
     .chat-review-actions button {
       position:relative;min-width:44px;min-height:44px;white-space:normal;overflow-wrap:anywhere;
       color:var(--text-main);background:transparent;border:1px solid var(--nav-edge);box-shadow:none;
-      padding:9px 10px;font-size:.875rem;line-height:1.25;font-weight:550;
+      padding:8px 10px;font-size:.875rem;line-height:1.25;font-weight:550;
       &:is([data-decision=accept],[type=submit]) {font-weight:650;border-color:transparent}
       &:is([data-decision=decline],[data-decision=reject_always],[data-decision=deny]) {--action-focus:var(--text-danger)}
       &:is([data-decision=decline],[data-decision=reject_always],[data-decision=deny]):enabled {color:var(--text-danger);border-color:color-mix(in srgb,var(--text-danger) 24%,transparent)}

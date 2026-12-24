@@ -315,15 +315,19 @@ function DesktopSpace(
         statisticsPage: <TokenStatistics {...statistics} />,
         settingsPage: <WorkspaceSettings {...settings} />,
         children: content,
-        sessionPage: session && (
-          <SessionPage
-            {...session}
-            key={session.searchHit ? JSON.stringify(session.searchHit) : session.raceView?.round.race.id ?? activeTask}
-            paired={paired}
-            onTools={setToolsTask}
-            closeBot={() => setBot(undefined)}
-            obscured={obscured}
-          />
+        sessionPage: (
+          <div className="session-layer">
+            {session && (
+              <SessionPage
+                {...session}
+                key={session.searchHit ? JSON.stringify(session.searchHit) : session.raceView?.round.race.id ?? activeTask}
+                paired={paired}
+                onTools={setToolsTask}
+                closeBot={() => setBot(undefined)}
+                obscured={obscured}
+              />
+            )}
+          </div>
         ),
       })}
       <CalaBot

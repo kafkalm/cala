@@ -208,7 +208,7 @@ function DocumentPanel({revision,artifact,contentProps,active,onAnnotate,fileRoo
 export function SessionTools({sideRequest,renderSide,rootCache,renderTerminal,terminalRequest,onTerminalActive,appearance,artifact,contentProps,api,taskId,visible,onAnnotate,changeVersion,commandVersion,editVersion,onEmpty}:{
   sideRequest:number;renderSide?:(active:boolean)=>React.ReactNode;
   rootCache:React.RefObject<RootInfo|null>;
-  renderTerminal?:(active:boolean,number:number)=>React.ReactNode;
+  renderTerminal?:(active:boolean,number:number,open:ContentProps['open'])=>React.ReactNode;
   terminalRequest:number;onTerminalActive:(active:boolean)=>void;
   api:WorkspaceApi;taskId:string;artifact?:SessionArtifact;contentProps:ContentProps;appearance:Appearance;
   onEmpty:()=>void;changeVersion:string;commandVersion:number;editVersion:number;visible:boolean;onAnnotate?:(feedback:string)=>void;
@@ -294,7 +294,7 @@ export function SessionTools({sideRequest,renderSide,rootCache,renderTerminal,te
         <NewToolMenu sideChat={renderSide?openSide:undefined} terminal={addTerminal} browser={browser} openFile={openFile}/>}
         {!filesOpen&&<button className="tool-add" title={uiText('showExplorer')} aria-label={uiText('showExplorer')} onClick={()=>setFilesOpen(true)}><PanelRightOpen size={15}/></button>}
       </div>
-      {tabs.map(tab=><Tabs.Panel key={tab.id} value={tab.id} keepMounted className="tool-panel">{tab.id==='side'?renderSide?.(visible&&active===tab.id):tab.terminal?renderTerminal?.(visible&&active===tab.id,tab.terminal):tab.artifact&&tab.artifact.kind!=='browser'?<DocumentPanel
+      {tabs.map(tab=><Tabs.Panel key={tab.id} value={tab.id} keepMounted className="tool-panel">{tab.id==='side'?renderSide?.(visible&&active===tab.id):tab.terminal?renderTerminal?.(visible&&active===tab.id,tab.terminal,contentProps.open):tab.artifact&&tab.artifact.kind!=='browser'?<DocumentPanel
           revision={fileVersion} fileRoot={fileRoot} artifact={tab.artifact} contentProps={contentProps}
           active={visible&&active===tab.id} onAnnotate={onAnnotate}
           update={next=>guard(tab.id,()=>setTabs(list=>list.map(item=>item.id===tab.id?
@@ -355,10 +355,10 @@ export function SessionTools({sideRequest,renderSide,rootCache,renderTerminal,te
           revision={changeVersion+':'+refreshCount} selected={selected?.kind==='diff'?selected.path:undefined}
           open={path=>{setError('');contentProps.open({kind:'diff',name:(path.split('/').pop()||path)+' · Diff',path},setError)}}/>}
       </div>
-      {fileRoot?.device && <div className="files-checkout">
-        <span title={fileRoot.device}><Server size={13}/><bdi>{fileRoot.device}</bdi></span>
-        {fileRoot.branch && <span title={fileRoot.branch}><GitBranch size={13}/><bdi>{fileRoot.branch}</bdi></span>}
-      </div>}
+      <div className="files-checkout">
+        {fileRoot?.device && <span title={fileRoot.device}><Server size={13}/><bdi>{fileRoot.device}</bdi></span>}
+        {fileRoot?.branch && <span title={fileRoot.branch}><GitBranch size={13}/><bdi>{fileRoot.branch}</bdi></span>}
+      </div>
     </div>
     </div>
     <Dialog.Root open={Boolean(discard)} onOpenChange={open=>{if(!open)setDiscard(null)}}>

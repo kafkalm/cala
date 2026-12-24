@@ -1,4 +1,4 @@
-.language-map-trigger{display:inline-flex;align-items:center;gap:8px;min-height:32px;padding:5px 10px;border:1px solid #7d9bac2b;border-radius:999px;background:#ffffff63;color:inherit;font:inherit;font-size:12px;white-space:nowrap;cursor:pointer;transition:background .12s,border-color .12s}
+.language-map-trigger{display:inline-flex;align-items:center;gap:8px;min-height:32px;padding:4px 10px;border:1px solid #7d9bac2b;border-radius:999px;background:#ffffff63;color:inherit;font:inherit;font-size:var(--type-control);white-space:nowrap;cursor:pointer;transition:background .12s,border-color .12s}
 .language-map-trigger>svg:first-child{width:20px}
 .language-map-trigger:hover,.language-map-trigger[data-popup-open]{background:#ffffffa3;border-color:#7d9bac66}
 .language-map-trigger>svg:last-child{transition:rotate .12s}.language-map-trigger[data-popup-open]>svg:last-child{rotate:180deg}
@@ -9,7 +9,7 @@
 .language-map-line{fill:none;stroke:#6f91a8;stroke-width:.85}
 .language-map-dot{fill:#88afc6;stroke:#fff;stroke-width:1.6}
 .language-map-land [data-selected] .language-map-dot{fill:#428dc9;stroke-width:2}
-.language-map-option{position:absolute;display:flex;align-items:center;gap:7px;height:32px;padding:0 9px;border:1px solid #b3c8d4a6;border-radius:8px;background:#f9fcffed;box-shadow:0 2px 5px #37556b12,inset 0 1px 0 #fff;color:inherit;font:inherit;font-size:12px;white-space:nowrap;cursor:pointer;outline:none;transition:background .12s,box-shadow .12s,border-color .12s}
+.language-map-option{position:absolute;display:flex;align-items:center;gap:8px;height:32px;padding:0 8px;border:1px solid #b3c8d4a6;border-radius:8px;background:#f9fcffed;box-shadow:0 2px 5px #37556b12,inset 0 1px 0 #fff;color:inherit;font:inherit;font-size:var(--type-control);white-space:nowrap;cursor:pointer;outline:none;transition:background .12s,box-shadow .12s,border-color .12s}
 .language-map-option[data-checked]{border-color:#81b7e4;background:#e9f4ff;box-shadow:0 0 0 3px #82baf513,0 2px 5px #37556b12}
 .language-map-option[data-highlighted],.language-map-option:focus-visible{background:#fff;border-color:#6b9dbf;box-shadow:0 0 0 3px #6da8d52b}
 .language-map-flag{font-family:system-ui,sans-serif;font-size:18px;line-height:1}.language-map-check{width:12px;height:12px;display:grid;place-items:center;color:#3986bf}

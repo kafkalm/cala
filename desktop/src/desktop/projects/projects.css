@@ -26,7 +26,7 @@
 .space-editor .project-fields {overflow-y:auto;overscroll-behavior:contain;scrollbar-width:thin}
 
 .desktop-app .radar-control-actions .settings-button{min-height:32px;padding:6px 10px;gap:6px}
-.project-source{display:grid;grid-template-columns:1fr 1fr;gap:3px;padding:3px;background:var(--board-bed);border:1px solid var(--seam);border-radius:11px;margin-bottom:20px}
+.project-source{display:grid;grid-template-columns:1fr 1fr;gap:4px;padding:4px;background:var(--board-bed);border:1px solid var(--seam);border-radius:11px;margin-bottom:20px}
 .project-source button{min-height:32px;border-radius:8px;font-size:var(--type-body);color:var(--text-secondary)}
 .project-source button:hover{color:var(--text-main)}
 .project-source button[aria-pressed=true]{background:var(--card);color:var(--text-main);font-weight:550;box-shadow:0 1px 4px var(--frame-shadow)}

@@ -20,12 +20,12 @@
 .bot-sheet button:not(:disabled){cursor:pointer}
 .bot-sheet button:focus-visible,.bot-sheet a:focus-visible{outline:2px solid var(--action-focus);outline-offset:1px}
 .bot-sheet svg{flex-shrink:0}
-.bot-sheet .bot-icon{display:inline-flex;align-items:center;justify-content:center;min-width:34px;height:34px;gap:6px;border-radius:9px;color:var(--text-secondary);font-size:13px;line-height:1;white-space:nowrap}
+.bot-sheet .bot-icon{display:inline-flex;align-items:center;justify-content:center;min-width:34px;height:34px;gap:6px;border-radius:9px;color:var(--text-secondary);font-size:var(--type-body);line-height:1;white-space:nowrap}
 @media (hover:hover){.bot-sheet .bot-icon:hover{color:var(--text-main);background:var(--selected)}}
 .bot-sheet .bot-icon[aria-pressed=true]{color:var(--bot-accent);background:var(--bot-tint);font-weight:590}
 .bot-body,.bot-conversation{display:flex;flex:1;min-width:0;min-height:0}
 .bot-conversation{flex-direction:column;position:relative}
-.bot-error{position:absolute;z-index:6;bottom:135px;left:50%;transform:translateX(-50%);max-width:calc(100% - 28px);width:max-content;color:var(--text-danger);background:var(--glass-panel);border:1px solid var(--seam);box-shadow:0 6px 28px var(--inset-shadow);display:flex;align-items:center;font-size:13px;padding:8px 12px;gap:12px;border-radius:12px}
+.bot-error{position:absolute;z-index:6;bottom:135px;left:50%;transform:translateX(-50%);max-width:calc(100% - 28px);width:max-content;color:var(--text-danger);background:var(--glass-panel);border:1px solid var(--seam);box-shadow:0 6px 28px var(--inset-shadow);display:flex;align-items:center;font-size:var(--type-body);padding:8px 12px;gap:12px;border-radius:12px}
 .bot-error span{max-height:5.5em;overflow:auto;overflow-wrap:anywhere;user-select:text}
 .bot-error button{flex:none;font-weight:580}
 @media(prefers-reduced-motion:no-preference){

@@ -13,7 +13,7 @@
   display:flex;
   align-items:center;
   height:var(--toolbar-height);
-  padding-inline:17px 25px;
+  padding-inline:16px 24px;
   gap:8px;
 }
 .workspace-header .command-trigger {
@@ -31,7 +31,7 @@
   .liquid-pane button:active {transform:none}
 }
 
-.connection-brand {font-size:12px;letter-spacing:.06em;color:#71788c}
+.connection-brand {font-size:var(--type-control);letter-spacing:.06em;color:#71788c}
 [data-theme=dark] .connection-brand {color:#a0abc2}
 
 .space-workspace.desktop-app {

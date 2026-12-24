@@ -14,7 +14,7 @@
 }
 :is(.race-navigation,.race-comparison-bar,.entry-switch,.entry-directory,.entry-sheet,.entry-file>header) button,
 .comparison-entry :is(.entry-pin,.entry-issue,.race-choose) {
-  display:inline-flex;align-items:center;justify-content:center;gap:5px;
+  display:inline-flex;align-items:center;justify-content:center;gap:4px;
 }
 :is(.race-navigation,.entry-switch,.entry-directory,.entry-sheet,.entry-file>header) button,
 .race-compare :is(.entry-pin,.entry-issue) {
@@ -24,7 +24,7 @@
   outline:2px solid var(--action-focus);outline-offset:-2px;
 }
 :is(.race-navigation,.race-compare,.entry-sheet) [role=tablist] {
-  display:flex;align-items:center;padding:3px;gap:2px;border-radius:10px;overflow:auto;
+  display:flex;align-items:center;padding:4px;gap:2px;border-radius:10px;overflow:auto;
   background:color-mix(in srgb,var(--text-main) 6%,transparent);scrollbar-width:none;
 }
 :is(.race-navigation,.race-compare,.entry-sheet) [role=tab] {

@@ -85,6 +85,11 @@ async function checkZsh(shell) {
   const route='/v1/tasks/'+item.id+'/terminal';
   const session=await open(local,route);
   await until(()=>session.text.includes('ready-envprofilerc> '),session);
+  assert.ok(session.text.includes('\x1b]1337;CurrentDir='+item.worktree+'\x07'));
+  session.ws.send(Buffer.from("mkdir 'two words' && cd 'two words'\r"));
+  await until(()=>session.text.includes('CurrentDir='+item.worktree+'/two words\x07'),session);
+  session.ws.send(Buffer.from("cd ..\r"));
+  await until(()=>session.text.split('CurrentDir='+item.worktree+'\x07').length===3,session);
   session.ws.send(Buffer.from("echo --flag '中文'"));
   await until(()=>['32','35','33'].every(color=>session.text.includes('\x1b['+color+'m')),session);
   session.ws.send(Buffer.from('\x15cala_no_such_command'));

@@ -19,7 +19,7 @@
 .ios-bot {
   z-index: 54;
   margin-inline: -12px;
-  --bot-gutter: 14px;
+  --bot-gutter: 16px;
 }
 .ios-bot-nav {
   display: flex;
@@ -83,7 +83,7 @@
   flex: 1 1 max-content;
   justify-content: center;
   min-height: 44px;
-  padding-inline: 11px;
+  padding-inline: 12px;
   font-size: 16px;
   line-height: 1.3;
   font-weight: 520;
@@ -107,7 +107,7 @@
   display: none;
 }
 .ios-bot .bot-compose.session-compose {
-  padding: 5px 8px;
+  padding: 4px 8px;
   border-radius: 25px;
   background: var(--card);
   border: 0;
@@ -116,7 +116,7 @@
 .ios-bot .bot-compose.session-compose textarea {
   min-height: 42px;
   max-height: clamp(44px, 22dvh, 7lh);
-  padding: 7px 8px;
+  padding: 8px;
   font-size: max(17px, var(--chat-size));
   line-height: 1.5;
   background: transparent;
@@ -131,9 +131,9 @@
 }
 .ios-bot .bot-author {
   color: var(--text-main);
-  font-size: 15px;
+  font-size:var(--type-title);
   font-weight: 490;
-  gap: 7px;
+  gap: 8px;
 }
 .ios-bot .session-send-actions {
   gap: 2px;
@@ -175,7 +175,7 @@
 }
 .ios-bot .bot-file-inline {
   width: 100%;
-  padding: 11px;
+  padding: 12px;
   gap: 12px;
   font-size: 16px;
   border-radius: 17px;
@@ -203,12 +203,12 @@
 .ios-bot[data-single] .bot-work .bot-chip {
   min-height: 46px;
   height: auto;
-  padding: 7px 12px;
+  padding: 8px 12px;
   font-size: 14px;
-  gap: 9px;
+  gap: 8px;
 }
 .ios-bot[data-single] .bot-chip strong {
-  font-size: 15px;
+  font-size:var(--type-title);
   display: -webkit-box;
   -webkit-line-clamp: 2;
   -webkit-box-orient: vertical;
@@ -231,7 +231,7 @@
 .ios-bot[data-single] .bot-approval {
   border-radius: 19px;
   padding: 12px 16px;
-  gap: 9px;
+  gap: 8px;
 }
 .ios-bot .bot-approval :is(small, strong) {
   font-size: 16px;
@@ -299,7 +299,7 @@
   flex: none;
   width: 42px;
   height: 5px;
-  margin: 10px auto 5px;
+  margin: 10px auto 4px;
   border-radius: 5px;
   background: var(--ios-tertiary);
 }
@@ -308,7 +308,7 @@
   align-items: center;
   gap: 8px;
   min-height: 50px;
-  padding: 0 16px 6px 22px;
+  padding: 0 16px 6px 24px;
   flex: none;
 }
 .ios-bot-bar h2 {
@@ -326,10 +326,10 @@
 }
 .ios-bot-bar .ios-bot-back + h2 {
   font-size: 21px;
-  margin-left: 3px;
+  margin-left: 4px;
 }
 .ios-bot-panel .bot-tool-scroll {
-  padding: 10px 20px 14px;
+  padding: 10px 20px 16px;
   font-size: 16px;
 }
 .ios-bot-panel .bot-tool-scroll :is(input, textarea) {
@@ -360,10 +360,10 @@
   min-height: 44px;
 }
 .ios-bot-panel .bot-tool-scroll .bot-tiles .bot-filename {
-  font-size: 15px;
+  font-size:var(--type-title);
 }
 .ios-bot-panel .bot-tool-scroll .bot-file small {
-  font-size: 13px;
+  font-size:var(--type-body);
 }
 .ios-bot-panel .bot-tool-scroll .bot-file:active {
   background: var(--selected);
@@ -379,12 +379,12 @@
 .ios-bot-panel .bot-pulse > .bot-section + .bot-section {
   border: 0;
   padding: 0;
-  margin-top: 14px;
+  margin-top: 16px;
 }
 .ios-bot-panel .bot-pulse .bot-overview-title {
   height: 44px;
-  padding-inline: 3px;
-  gap: 3px;
+  padding-inline: 4px;
+  gap: 4px;
 }
 .ios-bot-panel .bot-overview-title > [data-pane] {
   font-size: 19px;
@@ -405,7 +405,7 @@
   color: inherit;
 }
 .ios-bot-panel .bot-overview-title small {
-  font-size: 15px;
+  font-size:var(--type-title);
 }
 .ios-bot-panel .bot-pulse .bot-overview-title + div:not(:empty) {
   margin: 0;
@@ -417,7 +417,7 @@
 }
 .ios-bot-panel .bot-pulse .bot-line {
   position: relative;
-  gap: 9px;
+  gap: 8px;
   font-size: 16px;
   line-height: 1.4;
   height: max(48px, 3rem);
@@ -438,7 +438,7 @@
 }
 .ios-bot-panel .bot-line small,
 .ios-bot-panel .bot-record {
-  font-size: 15px;
+  font-size:var(--type-title);
 }
 .ios-bot-panel .bot-line > svg:first-child {
   width: 21px;
@@ -449,12 +449,12 @@
   margin-left: 2px;
 }
 .ios-bot-panel .bot-tool-scroll .bot-job {
-  gap: 11px;
+  gap: 12px;
   height: max(72px, 4.5rem);
 }
 .ios-bot-panel .bot-job[data-state='waiting'] > small {
   padding: 4px 10px;
-  font-size: 13px;
+  font-size:var(--type-body);
   line-height: 18px;
 }
 .ios-bot-panel .bot-job > .bot-activity-label {
@@ -463,15 +463,15 @@
   line-height: 21px;
 }
 .ios-bot-panel .bot-activity-meta {
-  font-size: 13px;
+  font-size:var(--type-body);
   line-height: 17px;
 }
 .ios-bot-panel .bot-line[data-state='running'] small {
   color: var(--text-secondary);
 }
 .ios-bot-panel .bot-pulse .bot-tiles {
-  padding: 14px 15px;
-  gap: 14px;
+  padding: 16px;
+  gap: 16px;
 }
 .ios-bot-panel .bot-tile > .bot-preview {
   aspect-ratio: 1.27;
@@ -494,7 +494,7 @@
   font-size: 7.75cqw;
 }
 .ios-bot-panel .bot-pulse .bot-tile {
-  font-size: 15px;
+  font-size:var(--type-title);
   line-height: 21px;
   gap: 6px;
 }

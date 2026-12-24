@@ -3,7 +3,7 @@
   padding:6px 4px 0;overflow:hidden;
 }
 .ios-app .board-viewport > .board-context {display:none}
-.mobile-stages {display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:3px;padding:3px;border-radius:21px;flex:none}
+.mobile-stages {display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:4px;padding:4px;border-radius:21px;flex:none}
 .mobile-stages::before,.mobile-stages button:first-child {grid-area:1/1}
 .mobile-stages::before {
   content:"";pointer-events:none;border-radius:17px;
@@ -12,12 +12,12 @@
 .mobile-stages:has(button:nth-child(2)[aria-pressed=true])::before {translate:calc(100% + 3px)}
 .mobile-stages:has(button:nth-child(3)[aria-pressed=true])::before {translate:calc(200% + 6px)}
 .ios-app .mobile-stages button {
-  position:relative;display:flex;align-items:center;justify-content:center;gap:5px;min-height:44px;
+  position:relative;display:flex;align-items:center;justify-content:center;gap:4px;min-height:44px;
   min-width:0;white-space:nowrap;
   border-radius:17px;font-size:var(--type-control);color:var(--text-secondary);
 }
 .mobile-stages button .stage-count {
-  border-radius:999px;background:var(--selected);min-width:20px;padding:2px 5px;
+  border-radius:999px;background:var(--selected);min-width:20px;padding:2px 4px;
   font-size:var(--type-meta);font-variant-numeric:tabular-nums;
 }
 .ios-app .mobile-stages button[aria-pressed=true] {color:var(--text-main);font-weight:600}
@@ -30,7 +30,7 @@
   /* The single visible column already has its title and count in the stage picker. */
   .ios-app .stage-heading {position:absolute;width:1px;height:1px;min-height:0;overflow:hidden;clip-path:inset(50%)}
   .ios-app .stage-column {--stage-inset:8px;--stage-radius:22px}
-  .ios-app .stage-cards {padding-top:1px}
+  .ios-app .stage-cards {padding-top:2px}
 }
 .ios-app .stage-grid {
   position:relative;display:grid;grid-template-columns:repeat(3,100%);align-items:stretch;
@@ -52,15 +52,15 @@
   @media(max-width:365px){--topic-inset:16px}
 }
 .ios-app .topic-create-dialog {
-  .project-sheet-heading {padding:18px var(--topic-inset) 6px}
+  .project-sheet-heading {padding:20px var(--topic-inset) 6px}
   .topic-create-fields {overscroll-behavior:contain;scroll-padding-block:12px;padding:10px var(--topic-inset) var(--topic-gap)}
   .topic-destination {margin-bottom:var(--topic-gap)}
   .topic-destination .choice-picker {display:flex;align-items:center;gap:12px}
   .topic-destination .agent-picker-label {margin:0}
   .topic-destination .agent-picker-trigger {flex:1;min-height:44px}
-  .topic-compose-field .topic-intent {line-height:22px;height:2lh;@media (min-height:800px){height:3lh}}
+  .topic-compose-field .topic-intent {height:2lh;@media (min-height:800px){height:3lh}}
   .topic-execution {margin-top:var(--topic-gap)}
-  .solo-agent .combined-agent-trigger {min-height:44px;height:auto;padding-block:5px}
+  .solo-agent .combined-agent-trigger {min-height:44px;height:auto;padding-block:4px}
   .solo-agent .combined-agent-trigger>span {display:flex;flex-wrap:wrap;column-gap:12px;white-space:normal;overflow-wrap:anywhere}
   .solo-agent .agent-trigger-access {position:relative;color:var(--text-secondary)}
   .solo-agent .agent-trigger-access i {position:absolute;right:100%;width:12px;text-align:center}
@@ -74,7 +74,7 @@
 @media (max-height:600px) {
   .workspace-app.ios-app .project-editor.topic-create-dialog {
     --topic-gap:10px;
-    .project-sheet-heading {padding-block:10px 5px}
+    .project-sheet-heading {padding-block:10px 4px}
     .topic-create-fields {padding-top:4px}
     footer {padding-block:8px}
   }
@@ -85,7 +85,7 @@
     .creation-attachment {height:66px}
     .topic-intent {
       flex:1;min-width:0;margin:0;field-sizing:content;
-      height:auto;min-height:44px;max-height:66px;border-block:11px solid transparent;
+      height:auto;min-height:calc(1lh + 20px);max-height:calc(2lh + 20px);border-block:10px solid transparent;
     }
     .topic-intent::placeholder {font-size:var(--type-title);text-wrap:pretty}
     button.topic-attach-button {margin:0 calc(-1 * var(--attach-padding)) 0 0}
@@ -94,7 +94,7 @@
 /* Keep the count off the edge of the selection even with four digits. */
 @container board (width < 20rem) {
   .ios-app .mobile-stages button {
-    flex-direction:column;gap:1px;line-height:var(--leading-control);padding-block:2px;
+    flex-direction:column;gap:2px;line-height:var(--leading-control);padding-block:2px;
   }
 }
 /* Keep whole lanes visible after safe-area and navigation insets. */
@@ -119,7 +119,7 @@
 .ios-app .execution-title {
   min-height:44px;padding:12px calc(2 * var(--topic-action-size) + 4px) 6px 0;
 }
-.ios-app .topic-project + .execution-title {padding:3px 0 8px;min-height:0}
+.ios-app .topic-project + .execution-title {padding:4px 0 8px;min-height:0}
 
 .ios-app .board-radar-count {
   top:calc(50% - 20px);left:calc(50% + 12px);translate:-50% 0;
@@ -127,17 +127,17 @@
   text-align:center;text-box:trim-both cap alphabetic;
   background:light-dark(#d3e5e6,#233f42);color:light-dark(#214f54,#b3dada);
 }
-@media(max-width:600px){:where(.ios-app){.topic-archive-page{padding:12px 8px}.archive-topic-row{gap:8px;padding:14px 0}.board-context{gap:8px}}}
-@media(max-width:600px){:where(.ios-app){.archive-topic-row{flex-wrap:wrap}.archive-date{order:4;width:100%;padding-left:25px}}}
+@media(max-width:600px){:where(.ios-app){.topic-archive-page{padding:12px 8px}.archive-topic-row{gap:8px;padding:16px 0}.board-context{gap:8px}}}
+@media(max-width:600px){:where(.ios-app){.archive-topic-row{flex-wrap:wrap}.archive-date{order:4;width:100%;padding-left:24px}}}
 .ios-app .execution-heading>.card-task-progress {top:2px;right:98px;height:44px}
 .ios-app .card-task-progress+.topic-project {max-width:calc(100% - 152px)}
-.ios-app .execution-heading .card-task-progress+.execution-title {padding-right:155px}
+.ios-app .execution-heading .card-task-progress+.execution-title {padding-right:156px}
 .ios-app .session-tree {--row-height:44px}
 .ios-app .session-toggle {min-width:44px}
 .ios-app .session-git-more {width:44px;height:44px;margin:0;align-items:start;padding-top:8px}
 .ios-app .git-actions button {min-height:44px}
 .ios-app .session-directory-trigger {min-height:44px}
-.ios-app .session-directory {--pad:14px}
+.ios-app .session-directory {--pad:16px}
 .ios-app .session-directory header {padding-block:6px}
 .ios-app .session-directory :is(header,.directory-search) button {width:44px;height:44px}
 .ios-app .directory-search {height:44px}
@@ -205,7 +205,7 @@
 .ios-app .race-segments button {min-height:36px}
 .ios-app .race-segments button::after {content:"";position:absolute;inset:-4px 0}
 .ios-app .race-toggle label {min-height:44px}
-.ios-app .race-entry.is-team {padding:12px 14px;gap:4px}
+.ios-app .race-entry.is-team {padding:12px 16px;gap:4px}
 .ios-app .execution-options {gap:6px 12px;margin-bottom:var(--topic-gap);flex-wrap:wrap}
 .ios-app .execution-options .race-segments {flex-basis:min-content}
 .ios-app .race-toggle {gap:0;margin-inline-start:auto}
@@ -228,7 +228,7 @@
  .ios-app .race-entry.is-team {padding-inline:10px}
  .ios-app .race-entry.is-team .combined-agent-trigger {padding-inline:2px;gap:4px}
  .ios-app .race-entry .agent-trigger-access {font-size:var(--type-meta)}
- .ios-app .race-agents .race-entry {padding-block:3px}
+ .ios-app .race-agents .race-entry {padding-block:4px}
 }
 .ios-app .topic-create-dialog:has(.branch-prompt) {
   .race-fields:has(.race-agents) {min-height:240px}

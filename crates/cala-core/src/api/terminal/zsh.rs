@@ -9,6 +9,7 @@ pub(super) fn prepare(cmd: &mut CommandBuilder) -> std::io::Result<TempDir> {
     let root = dir.path();
     fs::create_dir_all(root.join("highlighters/main"))?;
     fs::write(root.join(".zshenv"), include_str!("startup.zsh"))?;
+    fs::write(root.join("completion.zsh"), include_str!("completion.zsh"))?;
     macro_rules! install {
         ($file:literal) => {
             fs::write(

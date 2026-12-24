@@ -357,7 +357,7 @@ Request a single-use WebSocket path with the normal bearer credential. Tickets e
 
 Home terminals create no project, task or agent session. Only task terminals pin a task worktree and appear in its process list. For a directly paired executor, the managing Core accepts `POST /v1/hosts/{host}/tasks/{task}/terminal` and relays the socket to the executor's corresponding authenticated GET upgrade.
 
-- Connect to the returned `path` on the issuing Core over WS or WSS. Send JSON `{"cols":100,"rows":30}`. The executor starts an interactive shell with its user permissions in the selected directory and returns `{id,device,shell,cwd}`. Paired devices have shell access. Revoking their credentials disconnects their shells.
+- Connect to the returned `path` on the issuing Core over WS or WSS. Send JSON `{"cols":100,"rows":30}`. The executor starts an interactive shell with its user permissions in the selected directory and returns `{id,device,shell,cwd,home}`. Paired devices have shell access. Revoking their credentials disconnects their shells.
 - Send binary input, `{"resize":{"cols":120,"rows":40}}` or the JSON string `"close"`. Output is binary with a four-byte big-endian sequence number followed by PTY bytes. Send `{"ack":number}` after processing each frame. Output pauses after 32 outstanding frames.
 - After transport loss, request a new ticket on the same route with the same credential within 60 seconds and include `resume` (session id) and `after` (last received sequence) in the initial message. The executor replays later frames. Terminal events are `{"expired":true}`, `{"exit":code}` (possibly null), or `{"error":message}`.
 

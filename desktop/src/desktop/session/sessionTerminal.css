@@ -1,11 +1,11 @@
 .session-terminal{display:flex;flex:1;min-height:0;min-width:0;flex-direction:column}
-.terminal-context,.terminal-status{display:flex;align-items:center;gap:8px;min-height:34px;flex:none;padding:6px 14px;background:var(--canvas);color:var(--text-secondary);font-size:var(--type-control)}
+.terminal-context,.terminal-status{display:flex;align-items:center;gap:8px;min-height:34px;flex:none;padding:6px 16px;background:var(--canvas);color:var(--text-secondary);font-size:var(--type-control)}
 .terminal-context svg,.terminal-status :is(svg,button){flex:none}
 .terminal-context span,.terminal-path{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .terminal-context span{max-width:48%;flex:none}
 .terminal-path{direction:rtl;text-align:left;user-select:text}
-.terminal-context svg+span+svg{margin-inline-start:5px}
-.terminal-host{flex:1;min-height:0;min-width:0;margin:10px 6px 8px 14px;overflow:hidden}
+.terminal-context svg+span+svg{margin-inline-start:4px}
+.terminal-host{flex:1;min-height:0;min-width:0;margin:10px 6px 8px 16px;overflow:hidden}
 .terminal-host .xterm{font-variant-numeric:normal}
 .terminal-host .xterm .xterm-viewport{background-color:transparent}
 .terminal-host .xterm textarea{resize:none}
@@ -20,7 +20,7 @@
 .terminal-surface{position:relative}
 .terminal-pane{position:absolute;overflow:hidden;container-type:inline-size}
 .terminal-pane:not([hidden]){display:flex}
-.terminal-pane .terminal-context{padding:3px 6px 3px 12px;gap:6px}
+.terminal-pane .terminal-context{padding:4px 6px 4px 12px;gap:6px}
 .terminal-pane[data-selected=true] .terminal-context{box-shadow:inset 2px 0 var(--action-focus);background:color-mix(in srgb,var(--action-focus) 8%,var(--canvas))}
 .terminal-pane .terminal-context span{min-width:0;max-width:40%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .terminal-pane .terminal-path{flex:1;min-width:0}

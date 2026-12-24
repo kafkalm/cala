@@ -21,7 +21,7 @@
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  padding: 5px 8px 12px;
+  padding: 4px 8px 12px;
   margin-bottom: 6px;
   border-bottom: 1px solid var(--wm-divider);
 }
@@ -29,7 +29,7 @@
 .wm-pop-head h2 {
   display: flex;
   align-items: center;
-  gap: 7px;
+  gap: 8px;
   margin: 0;
   font-size: var(--type-body);
   font-weight: 600;
@@ -45,7 +45,7 @@
   min-width: 0;
   display: flex;
   flex-direction: column;
-  gap: 5px;
+  gap: 4px;
 }
 
 .wm-pending-copy b {
@@ -76,7 +76,7 @@
 
 /* Git belongs to the shared Topic checkout, independent of Task progress. */
 .topic-git {
-  display:inline-flex;align-items:center;gap:5px;min-width:0;max-width:100%;
+  display:inline-flex;align-items:center;gap:4px;min-width:0;max-width:100%;
   font-size:var(--type-control);font-weight:550;line-height:18px;color:var(--item-color,var(--text-secondary));
 }
 .topic-git svg,.topic-git code {flex:none}
@@ -92,10 +92,10 @@
   display:grid;
   grid-template-columns:18px minmax(0,1fr);
   align-items:start;
-  gap:9px;
+  gap:8px;
   width:100%;
   min-height:52px;
-  padding:9px 8px;
+  padding:8px;
   border-radius:9px;
   text-align:start;
   font:inherit;
@@ -145,7 +145,7 @@
 .execution-title .activity-dot,.execution-task-title .activity-dot {align-self:center}
 .notification-trigger .activity-dot,.mobile-tabs .activity-dot {position:absolute;top:0;right:0}
 .mobile-tabs .activity-dot {right:-4px}
-.mobile-project .activity-dot {margin-inline-start:7px;vertical-align:middle}
+.mobile-project .activity-dot {margin-inline-start:8px;vertical-align:middle}
 .activity-heading {display:flex;align-items:center;justify-content:space-between;padding:8px;min-height:36px;color:var(--text-secondary);font-size:var(--type-control)}
 .activity-heading button {color:var(--status-cyan);font:inherit;background:none;border:none;cursor:pointer}
 .activity-heading button:hover {text-decoration:underline}

@@ -4,8 +4,8 @@
 .ios-app .workspace-settings .settings-content {padding:12px}
 .ios-app .settings-navigation h2 {padding:0}
 
-@media(max-width:850px){:where(.ios-app){.workspace-settings{grid-template-columns:145px minmax(0,1fr)}.settings-navigation{padding:20px 8px}.settings-content{padding:24px 18px}.settings-row{gap:10px;flex-wrap:wrap}.settings-row-actions{margin-left:auto}.settings-section-heading{align-items:flex-start;flex-direction:column}}}
-@media(max-width:600px){:where(.ios-app){.workspace-settings{display:flex;flex-direction:column}.settings-navigation{flex-direction:row;border-right:0;border-bottom:1px solid #8585a625;flex-shrink:0;overflow:auto;padding:8px}.settings-navigation h2{display:none}.settings-navigation button{white-space:nowrap;flex-shrink:0;padding:9px}.settings-navigation .settings-back{margin:0}.settings-content{padding:22px 16px}.settings-page-heading{margin-bottom:24px}.settings-content h1{font-size:var(--type-page);font-weight:600;letter-spacing:normal;line-height:var(--leading-page)}.settings-row-actions{width:100%;justify-content:flex-end}.settings-field input{font-size:16px}}}
+@media(max-width:850px){:where(.ios-app){.workspace-settings{grid-template-columns:145px minmax(0,1fr)}.settings-navigation{padding:20px 8px}.settings-content{padding:24px 20px}.settings-row{gap:10px;flex-wrap:wrap}.settings-row-actions{margin-left:auto}.settings-section-heading{align-items:flex-start;flex-direction:column}}}
+@media(max-width:600px){:where(.ios-app){.workspace-settings{display:flex;flex-direction:column}.settings-navigation{flex-direction:row;border-right:0;border-bottom:1px solid #8585a625;flex-shrink:0;overflow:auto;padding:8px}.settings-navigation h2{display:none}.settings-navigation button{white-space:nowrap;flex-shrink:0;padding:8px}.settings-navigation .settings-back{margin:0}.settings-content{padding:24px 16px}.settings-page-heading{margin-bottom:24px}.settings-content h1{font-size:var(--type-page);font-weight:600;letter-spacing:normal;line-height:var(--leading-page)}.settings-row-actions{width:100%;justify-content:flex-end}.settings-field input{font-size:16px}}}
 @media(max-width:600px){:where(.ios-app){.project-settings-tabs{gap:16px}.project-settings-tabs button{font-size:var(--type-control);line-height:var(--leading-control)}}}
 
 .ios-app .workspace-settings .settings-preferences {
@@ -19,7 +19,7 @@
   >.settings-project-item:active {background:var(--selected)}
   >.settings-project-item>svg {flex:none;color:var(--text-secondary)}
   .settings-theme,.choice-picker {margin-top:16px;min-width:0}
-  .settings-theme {padding-inline:15px}
+  .settings-theme {padding-inline:16px}
   .settings-theme-preview {padding:10px 0}
   .settings-theme-preview h2 {margin-bottom:2px}
   .settings-theme-preview span {display:block;font-size:var(--type-control);line-height:var(--leading-control)}
@@ -35,17 +35,17 @@
     .settings-preferences {
       >.settings-project-item,.settings-theme-system {min-height:46px;padding-block:8px}
       .settings-theme,.choice-picker {margin-top:12px}
-      .settings-theme-preview {padding-block:7px}
+      .settings-theme-preview {padding-block:8px}
     }
   }
 }
 @media(max-width:600px){:where(.ios-app){.workspace-radar{padding:12px}}}
-@media(max-width:480px){:where(.ios-app){.remote-connect.base-dialog{--digit-height:58px;--digit-size:clamp(23px,7vw,28px);padding:22px 18px}}}
+@media(max-width:480px){:where(.ios-app){.remote-connect.base-dialog{--digit-height:58px;--digit-size:clamp(23px,7vw,28px);padding:24px 20px}}}
 @media(max-width:640px){:where(.ios-app){.device-selected{padding:16px}.device-page-heading{flex-wrap:wrap;gap:12px}}}
-@media(max-width:480px){:where(.ios-app){.pairing-code-cells{gap:5px;grid-template-columns:repeat(4,minmax(0,1fr)) 8px repeat(4,minmax(0,1fr))}.pairing-code-cell{border-radius:11px}.pairing-code-separator{font-size:15px}}}
+@media(max-width:480px){:where(.ios-app){.pairing-code-cells{gap:4px;grid-template-columns:repeat(4,minmax(0,1fr)) 8px repeat(4,minmax(0,1fr))}.pairing-code-cell{border-radius:11px}.pairing-code-separator{font-size:var(--type-title)}}}
 @media(max-width:480px){
   :where(.ios-app) {
-    .connector-dialog :is(.settings-field,.choice-picker){grid-template-columns:minmax(0,1fr);gap:5px}
+    .connector-dialog :is(.settings-field,.choice-picker){grid-template-columns:minmax(0,1fr);gap:4px}
     .connector-dialog :is(input,.agent-picker-trigger){height:44px;font-size:16px}
     .connector-dialog .settings-form footer{padding:12px;gap:6px}
     .connector-dialog .settings-button{min-height:44px;padding-inline:10px}

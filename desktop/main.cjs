@@ -13,6 +13,16 @@ ipcMain.handle('cala:copy-menu', ({sender}) => new Promise(resolve => {
   Menu.buildFromTemplate([{label: uiText('copy'), click: () => resolve(true)}])
     .popup({window: BrowserWindow.fromWebContents(sender), callback: () => resolve(false)});
 }));
+ipcMain.handle('cala:terminal-path', async (_, file) => {
+  if (!path.isAbsolute(file)) throw new Error(file);
+  const {shell} = require('electron');
+  const stat = await fs.promises.stat(file);
+  if ((stat.isFile() && (stat.mode & 0o111)) || /\.(app|command|exe|bat|cmd|sh)$/i.test(file)) {
+    shell.showItemInFolder(file);
+    return '';
+  }
+  return shell.openPath(file);
+});
 let currentWorkspace;
 let closeKey;
 const nativeClose = process.platform === 'darwin' ? 'Meta+W' : 'Control+W';

@@ -17,6 +17,7 @@ type HostWindow = Window & {
   calaMobile?: NativeMobile;
   calaDockIcon?: (mode?: DockIconMode) => Promise<DockIconMode>;
   calaWorkspace?: {
+    openTerminalPath: (path: string) => Promise<string>;
     pickDirectory: () => Promise<DirectoryChoice | null>;
     pickExtension: (kind: 'zip' | 'directory') => Promise<string | null>;
   };

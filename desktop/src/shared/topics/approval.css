@@ -8,7 +8,7 @@
   min-height:34px;
   gap:4px;
   padding:8px 10px;
-  margin:2px 0 9px;
+  margin:2px 0 8px;
   border:1px solid color-mix(in srgb,var(--intent) 18%,transparent);
   border-radius:8px;
   background:color-mix(in srgb,var(--intent) 9%,var(--card));
@@ -21,7 +21,7 @@
 .execution-attention-head {
   display:flex;
   align-items:center;
-  gap:7px;
+  gap:8px;
   min-inline-size:0;
 }
 .execution-task[data-state=issue] .execution-attention {--intent:var(--text-danger)}

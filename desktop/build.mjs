@@ -67,6 +67,7 @@ const desktopSheets = [
   'desktop/monitor/workspaceMonitor',
   'desktop/session/session',
   'desktop/session/sessionTerminal',
+  'desktop/session/terminalCompletion',
   'desktop/topics/topics',
   'desktop/settings/settings',
   'desktop/projects/projectNavigation',

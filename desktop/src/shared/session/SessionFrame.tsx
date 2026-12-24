@@ -146,7 +146,7 @@ type Interaction = {
   onResize?: (node: HTMLElement, stick: boolean, widthChanged: boolean) => void;
   beforeLayout?: (node: HTMLElement, stick: boolean) => void;
   focusRequest?: (target: HTMLElement) => HTMLElement | null;
-  renderTerminal?: (active: boolean, number: number) => React.ReactNode;
+  renderTerminal?: (active: boolean, number: number, open: ContentProps['open']) => React.ReactNode;
   focusOnSend?: boolean;
 };
 function ForkHistory({task,related,api,content}:{

@@ -9,6 +9,14 @@ if [[ -r ${ZDOTDIR-$HOME}/.zshenv ]]; then
   builtin source "${ZDOTDIR-$HOME}/.zshenv"
 fi
 
+# Keep scrollback paths relative to the prompt that produced them.
+_cala_prompt_directory() {
+  [[ $PWD == ${_cala_last_directory-} ]] && return 0
+  typeset -g _cala_last_directory=$PWD
+  builtin printf '\033]1337;CurrentDir=%s\a' "$PWD"
+}
+precmd_functions+=(_cala_prompt_directory)
+
 # Wait for user plugins and widgets to finish loading before installing the fallback.
 _cala_first_prompt() {
   emulate -L zsh
@@ -25,6 +33,7 @@ _cala_first_prompt() {
     }
   fi
   [[ -o zle ]] || return 0
+  builtin source "${${(%):-%x}:A:h}/completion.zsh"
   (( ${+functions[_zsh_highlight]} || ${+functions[-fast-highlight]} || ${+ZSH_HIGHLIGHT_VERSION} || ${+FAST_HIGHLIGHT} )) && return 0
 
   typeset -gA ZSH_HIGHLIGHT_STYLES

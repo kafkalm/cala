@@ -4,18 +4,18 @@
   width:100%;inset:0;border:0;border-radius:0;box-shadow:none;-webkit-backdrop-filter:none;backdrop-filter:none;
 }
 .ios-app .session-page :is(.session-header,.session-compose-wrap) {background:transparent;border:0}
-.ios-app .session-page .session-header {display:block;padding:7px 4px 8px}
-.mobile-session-heading {display:grid;grid-template-columns:44px minmax(0,1fr) auto 44px;gap:3px 5px;align-items:center}
+.ios-app .session-page .session-header {display:block;padding:8px 4px 8px}
+.mobile-session-heading {display:grid;grid-template-columns:44px minmax(0,1fr) auto 44px;gap:4px;align-items:center}
 .mobile-session-heading h1 {
   min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;
   font-size:var(--type-title);font-weight:600;letter-spacing:-.02em;line-height:var(--leading-title);
 }
 .mobile-session-heading .session-back {width:44px;height:44px}
-.mobile-session-context {display:flex;align-items:center;gap:7px;min-width:0;padding-inline-start:8px;color:var(--text-secondary);font-size:.72rem}
+.mobile-session-context {display:flex;align-items:center;gap:8px;min-width:0;padding-inline-start:8px;color:var(--text-secondary);font-size:.72rem}
 .mobile-session-context svg {flex:none}
 .mobile-session-context span {white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .mobile-session-heading .session-meta {justify-self:end;max-width:66cqi;margin-right:8px}
-.mobile-session-heading .session-meta :is(.session-status,.topic-git) {font-size:var(--type-meta);padding:3px 6px}
+.mobile-session-heading .session-meta :is(.session-status,.topic-git) {font-size:var(--type-meta);padding:4px 6px}
 .ios-app .session-page .session-scroll {scrollbar-gutter:auto}
 .ios-app .session-page .session-transcript {gap:12px;width:100%;max-width:44rem;padding:12px 4px}
 .ios-app .session-page :is(.chat-user,.chat-approval) {
@@ -23,7 +23,7 @@
 }
 .ios-app .session-page .chat-approval {padding:12px}
 .ios-app .session-page .chat-message {line-height:1.5;font-variant-numeric:normal}
-.ios-app .session-page .chat-user {max-width:76%;padding:8px 14px;border-radius:18px}
+.ios-app .session-page .chat-user {max-width:76%;padding:8px 16px;border-radius:18px}
 .ios-app .session-page .chat-author {font-size:min(var(--chat-size),var(--type-title));font-weight:400}
 .ios-app .session-page .message-actions {font-size:var(--type-body)}
 .ios-app .session-page .chat-message .chat-markdown {
@@ -37,13 +37,13 @@
 .ios-app .session-page .session-compose-wrap {width:min(100%,44rem);margin-inline:auto;padding:4px}
 .ios-app .session-page {
   .session-compose {
-    padding:4px 5px 5px;border-radius:26px;backdrop-filter:none;
+    padding:4px 4px 4px;border-radius:26px;backdrop-filter:none;
     :is(textarea,.compose-ghost) {
       height:auto;min-height:44px;max-height:calc(clamp(2lh,round(down,22dvh,1lh),7lh) + 20px);padding:0 12px;
-      font-size:var(--chat-size);line-height:1.5;border:0;border-block:10px solid transparent;border-radius:0;background:transparent;box-shadow:none;
+      font-size:max(16px,var(--chat-size));line-height:1.5;border:0;border-block:10px solid transparent;border-radius:0;background:transparent;box-shadow:none;
     }
     textarea::placeholder {opacity:1}
-    .session-attachments {margin:5px 4px 0;max-height:94px;@media(height<510px){max-height:44px}}
+    .session-attachments {margin:4px 4px 0;max-height:94px;@media(height<510px){max-height:44px}}
     .session-attachment {background:var(--selected);border:none;border-radius:12px;padding:0 0 0 10px;gap:6px}
     .session-attachment button {width:44px;height:44px;border-radius:50%}
     .session-attachments:has(.attachment-thumbnail) {
@@ -58,7 +58,7 @@
     >.session-send-actions {display:contents}
     button {min-height:44px;min-width:44px;border-radius:999px}
     .session-model-control {flex:1 1 0;min-width:0;max-width:max-content}
-    .combined-agent-trigger {padding:0 5px;gap:5px;font-size:var(--type-body);justify-content:center}
+    .combined-agent-trigger {padding:0 4px;gap:4px;font-size:var(--type-body);justify-content:center}
     .session-context-meter {padding:0 4px;gap:4px;justify-content:center}
     .session-context-meter[data-context-level=unknown] span {display:none}
     .session-context-meter svg {width:19px;height:19px}
@@ -108,10 +108,10 @@
       grid-template:"back title status more" auto "back context status more" auto / 44px minmax(0,1fr) auto 44px;
       row-gap:0;
     }
-    .mobile-session-context {padding:0;gap:5px}
+    .mobile-session-context {padding:0;gap:4px}
     .session-chat-pane {container:mobile-chat / inline-size}
     .session-transcript {padding-block:6px}
-    .session-compose-wrap {padding-block:3px;max-height:100%;overflow-y:auto}
+    .session-compose-wrap {padding-block:4px;max-height:100%;overflow-y:auto}
     .session-compose {max-width:none}
   }
   @media (640px <= width < 940px) and (height >= 510px) {
@@ -122,7 +122,7 @@
 }
 @container mobile-chat (width >= 490px) {
   .ios-app .session-page .session-compose {
-    display:flex;flex-wrap:wrap;align-items:center;padding:3px 5px;
+    display:flex;flex-wrap:wrap;align-items:center;padding:4px;
     .session-attachments {flex-basis:100%}
     .compose-field {order:1;flex:1;min-width:0}
     :is(textarea,.compose-ghost) {padding-inline:6px;max-height:calc(clamp(2lh,round(down,16dvh,1lh),5lh) + 20px)}
@@ -150,7 +150,7 @@
       grid-template:"nav back title status more" auto "nav back context status more" auto / 44px 44px minmax(0,1fr) auto 44px;
       row-gap:0;
     }
-    .mobile-session-context {padding:0;gap:5px}
+    .mobile-session-context {padding:0;gap:4px}
   }
   .session-request fieldset {padding:6px 4px 10px}
   .session-request legend {padding-top:0}
@@ -182,7 +182,7 @@
 }
 :root[data-tabletop] .ios-app[data-keyboard-open] .session-chat-pane {--bar-bottom:4px}
 
-.ios-app .compose-suggestions {--suggestion-height:44px;--suggestion-max:232px}
+.ios-app .compose-suggestions {--suggestion-height:44px;--suggestion-max:230px}
 .ios-app .compose-suggestions :is(button,span) {min-height:44px;font-size:14px}
 .ios-app .message-code-bar {padding-block:0}
 .ios-app .message-code-bar button {min-height:44px}
@@ -205,7 +205,7 @@
   .mobile-session-heading .topic-git code {display:none}
 }
 
-.ios-app .race-comparison-bar {justify-content:space-between;padding:7px 4px 8px}
+.ios-app .race-comparison-bar {justify-content:space-between;padding:8px 4px 8px}
 .ios-app .race-comparison-bar button,.ios-app :is(.entry-grid,.entry-pin,.entry-sheet header button) {
   min-width:44px;height:44px;
 }
@@ -214,7 +214,7 @@
 .ios-app .entry-switch {flex:1;gap:0}
 .ios-app .entry-switch>div {flex:1}
 .ios-app .entry-switch [role=tablist] {padding:0;gap:0}
-.ios-app .entry-switch [role=tab] {min-height:44px;gap:5px;padding:0 8px;border:3px solid transparent;background-clip:padding-box;border-radius:11px}
+.ios-app .entry-switch [role=tab] {min-height:44px;gap:4px;padding:0 8px;border:3px solid transparent;background-clip:padding-box;border-radius:11px}
 .ios-app .entry-switch [role=tab] span {display:none}
 .ios-app .race-compare .entry-switch [role=tab] span {display:inline}
 .ios-app .race-navigation .mobile-compare {
@@ -222,8 +222,8 @@
 }
 .ios-app .race-results {flex-direction:column;gap:10px;padding:10px 4px}
 .ios-app .comparison-entry {border-radius:18px;background:var(--card);min-height:212px}
-.ios-app .comparison-entry>header {padding:2px 4px 0 14px;min-height:46px}
-.ios-app .session-page .comparison-entry .session-transcript {padding:6px 14px}
+.ios-app .comparison-entry>header {padding:2px 4px 0 16px;min-height:46px}
+.ios-app .session-page .comparison-entry .session-transcript {padding:6px 16px}
 .ios-app .session-page .comparison-entry .chat-assistant {padding-bottom:4px}
 .ios-app .comparison-entry .chat-message .chat-markdown {
   >:is(p,ol,ul,blockquote):not(:first-child) {margin-top:.45em}
@@ -240,7 +240,7 @@
   .comparison-entry[data-current=false]:not(:focus-within) {display:none}
 }
 .ios-app .comparison-entry button.race-choose,.ios-app .race-session-action button.race-choose {
-  min-height:44px;padding:8px 14px;border-radius:22px;
+  min-height:44px;padding:8px 16px;border-radius:22px;
 }
 .ios-app .entry-sheet.base-dialog {
   inset:auto 0 0;transform:none;width:100%;height:82dvh;
@@ -253,7 +253,7 @@
 .ios-app .context-window.usage-sheet {
   width:min(100%,520px);max-height:90dvh;display:flex;flex-direction:column;pointer-events:auto;
   background:var(--card);color:var(--text-main);border:none;border-radius:26px 26px 0 0;
-  padding:0 18px calc(14px + env(safe-area-inset-bottom));font-size:14px;outline:none
+  padding:0 20px calc(16px + env(safe-area-inset-bottom));font-size:14px;outline:none
 }
 .ios-app .context-window .usage-grabber {margin-bottom:16px}
 .ios-app .context-window-heading h2 {font-size:19px}
@@ -265,7 +265,7 @@
 .ios-app .context-row {min-height:36px}
 .ios-app .context-parts :is(summary,[data-kind=conversation],[data-kind=skills],[data-kind=instructions]),.ios-app .context-window-footer button {min-height:44px}
 .ios-app .context-skill-head input {height:36px;font-size:16px}
-.ios-app .context-skill-head input::placeholder {font-size:12px}
+.ios-app .context-skill-head input::placeholder {font-size:var(--type-control)}
 .ios-app .context-skill-line {min-height:34px}
-.ios-app .fork-review {padding:5px 12px}
+.ios-app .fork-review {padding:4px 12px}
 .ios-app .fork-review button {min-height:36px;width:100%}

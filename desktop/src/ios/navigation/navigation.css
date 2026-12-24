@@ -2,7 +2,7 @@
 
 .goto-dialog.base-dialog{position:fixed;top:88px;left:50%;transform:translateX(-50%);z-index:101;outline:none;width:min(600px,calc(100vw - 32px));max-height:min(650px,calc(100dvh - 112px));padding:0;display:flex;flex-direction:column;border-radius:20px;overflow:hidden;color:var(--text-main);background:color-mix(in srgb,var(--card) 94%,transparent);backdrop-filter:blur(24px);border:1px solid var(--seam);box-shadow:0 24px 80px var(--frame-shadow),inset 0 1px var(--edge);font-family:inherit}
 .goto-search{display:flex;align-items:center;gap:12px;padding:20px 20px 12px}
-.goto-search input{width:100%;min-width:0;background:transparent;border:0;outline:none;font:inherit;font-size:15px;color:inherit}
+.goto-search input{width:100%;min-width:0;background:transparent;border:0;outline:none;font:inherit;font-size:var(--type-title);color:inherit}
 .goto-search button{flex:none;display:grid;place-items:center;min-width:28px;min-height:28px}
 .goto-status{font-size:var(--type-meta);white-space:nowrap;padding:4px 6px;border-radius:6px;background:#8881;color:inherit}
 .goto-status[data-state=done]{color:var(--status-green);background:#65b68a18}
@@ -26,10 +26,10 @@
 .duo-goto .goto-search{order:2;flex:none;min-height:50px;padding:2px 12px;gap:10px;color:var(--text-main)}
 .duo-goto .goto-search input{font-size:16px;caret-color:var(--wordmark)}
 .duo-goto .goto-search button{min-width:44px;min-height:44px;border:0}
-.duo-goto .goto-scope{flex:none;padding:6px 14px 0;gap:8px}
+.duo-goto .goto-scope{flex:none;padding:6px 16px 0;gap:8px}
 .duo-goto .goto-project-control{min-width:0;flex:1}
 .duo-goto .goto-project-control .choice-picker{width:fit-content;max-width:100%}
-.duo-goto .goto-scope .agent-picker-trigger{font-size:13px;padding-inline:12px}
+.duo-goto .goto-scope .agent-picker-trigger{font-size:var(--type-body);padding-inline:12px}
 .duo-goto .goto-results{
   min-height:0;max-height:27dvh;overflow:auto;padding:4px 8px;scroll-padding-block:4px;
   @supports(height:round(down,100px,66px)){max-height:calc(round(nearest,27dvh,66px) + 8px)}
@@ -48,6 +48,6 @@
 .duo-goto .duo-close{margin-inline-start:auto;display:grid;place-items:center;min-width:44px;min-height:44px;color:var(--text-secondary)}
 .duo-goto .goto-results .goto-result>svg:first-child{box-sizing:content-box;padding:6px;border-radius:9px;background:var(--selected);color:var(--wordmark)}
 .duo-goto .goto-section:has(+.goto-result){display:none}
-.duo-goto .goto-copy strong{font-size:15px}
-.duo-goto .goto-search input{font-size:17px}
+.duo-goto .goto-copy strong{font-size:var(--type-title)}
+.duo-goto .goto-search input{font-size:var(--type-section)}
 .duo-goto .goto-search:has(input:focus-visible){outline:2px solid var(--qt-accent-ring);outline-offset:-2px}

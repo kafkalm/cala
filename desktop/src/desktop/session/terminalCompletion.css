@@ -1,0 +1,16 @@
+.terminal-host{position:relative}
+.terminal-completion {
+  position:absolute;z-index:10;width:min(370px,100%);box-sizing:border-box;
+  background:color-mix(in srgb,var(--term-bg) 95%,var(--term-fg));
+  color:var(--term-fg);border:1px solid color-mix(in srgb,currentColor 18%,transparent);
+  box-shadow:0 5px 18px #0002;border-radius:10px;padding:3px;overflow:hidden;user-select:none;
+}
+.terminal-completion [role=listbox]{height:100%;overscroll-behavior:contain}
+.terminal-completion [role=option]{display:flex;align-items:center;gap:8px;height:28px;padding:0 10px 0 8px;border-radius:6px;cursor:pointer;white-space:nowrap}
+.terminal-completion [aria-selected=true]{background:color-mix(in srgb,var(--term-blue) 25%,transparent)}
+.terminal-completion svg{flex:none;color:var(--term-blue)}
+.terminal-completion code,.terminal-completion span{overflow:hidden;text-overflow:ellipsis}
+.terminal-completion code{font:13px "SF Mono",Menlo,monospace;flex:0 1 auto}
+.terminal-completion span{margin-left:auto;font-size:12px;opacity:.75;flex:0 2 auto}
+.terminal-completion-scroll{width:4px;margin:6px 2px}
+.terminal-completion-scroll>div{background:currentColor;opacity:.3;border-radius:4px}

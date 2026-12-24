@@ -46,7 +46,7 @@
   color: var(--wordmark);
   box-shadow: 0 16px 48px var(--frame-shadow);
   outline: none;
-  font-size: 13px;
+  font-size:var(--type-body);
 }
 .markdown-review-dialog header, .markdown-review-dialog footer {
   display: flex;
@@ -96,8 +96,8 @@
 .agent-picker-menu.file-context-menu button[data-highlighted] {
   outline:none;background:color-mix(in oklab,var(--action-focus) 16%,var(--card));color:var(--text-main);
 }
-.file-context-menu [role=separator] {height:1px;margin:4px 7px;background:var(--seam)}
-.file-context-menu kbd {margin-left:12px;font:inherit;font-size:12px;color:var(--text-secondary)}
+.file-context-menu [role=separator] {height:1px;margin:4px 8px;background:var(--seam)}
+.file-context-menu kbd {margin-left:12px;font:inherit;font-size:var(--type-control);color:var(--text-secondary)}
 .file-context-menu [data-highlighted] kbd {color:inherit}
 .tool-document-bar .file-notes {font-variant-numeric:tabular-nums}
 @container file-pane (max-width:490px) {

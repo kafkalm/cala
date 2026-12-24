@@ -7,12 +7,15 @@ const enterEasing='cubic-bezier(.2,.8,.2,1)';
 const exitEasing='cubic-bezier(.4,0,.8,.2)';
 
 export function sessionMotion(update:()=>void, kind:'open'|'close'|'resize'){
-  const scope=document.querySelector<Scope>('.workspace-body');
+  const layer=document.querySelector<Scope>('.session-layer');
+  const scope=layer ?? document.querySelector<Scope>('.workspace-body');
+  // Slide the live desktop chat. Only layout changes need old and new snapshots.
+  const snapshot=(!layer || kind==='resize') && scope?.startViewTransition;
   const commit=()=>flushSync(update);
   const reduced=matchMedia('(prefers-reduced-motion: reduce)').matches;
   const panel=scope?.querySelector<HTMLElement>(':scope > .session-page');
   const closing=kind==='close';
-  const start=closing && panel && cancelActive && !scope?.startViewTransition && !reduced
+  const start=closing && panel && cancelActive && !snapshot && !reduced
     ? getComputedStyle(panel).transform
     : 'translateX(0)';
   cancelActive?.();
@@ -20,9 +23,9 @@ export function sessionMotion(update:()=>void, kind:'open'|'close'|'resize'){
   if(!scope || reduced){commit();return}
   // Task switches reuse the open panel instead of sliding it in again.
   if(kind==='open' && panel){commit();return}
-  if(scope.startViewTransition){
+  if(snapshot){
     scope.dataset.sessionMotion=kind;
-    const transition=scope.startViewTransition(()=>{
+    const transition=snapshot.call(scope,()=>{
       if(cancelActive===cancel)commit();
     });
     const cancel=()=>{delete scope.dataset.sessionMotion;transition.skipTransition()};

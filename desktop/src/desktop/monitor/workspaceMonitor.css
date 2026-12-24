@@ -3,7 +3,7 @@
   align-items: center;
   flex: none;
   color: var(--wm-muted);
-  gap: 3px;
+  gap: 4px;
 }
 
 .wm-monitor {
@@ -30,7 +30,7 @@
   position: relative;
   display: inline-flex;
   align-items: center;
-  gap: 7px;
+  gap: 8px;
   flex: none;
   height: 30px;
   padding: 0 10px;
@@ -54,7 +54,7 @@ button.wm-cell:hover {
 .wm-cell-body {
   display: inline-flex;
   align-items: baseline;
-  gap: 5px;
+  gap: 4px;
   min-width: 0;
   margin: 0;
 }
@@ -347,7 +347,7 @@ button.wm-cell:hover {
   gap: 8px;
   padding: 24px 12px;
   color: var(--wm-muted);
-  font-size: 12px;
+  font-size:var(--type-control);
 }
 
 .wm-pending-empty svg {
@@ -371,7 +371,7 @@ button.wm-cell:hover {
 
 .wm-config-group legend {
   padding: 2px 8px 6px;
-  font-size: 11px;
+  font-size:var(--type-meta);
   font-weight: 550;
   color: var(--wm-muted);
 }
@@ -382,7 +382,7 @@ button.wm-cell:hover {
   align-items: center;
   gap: 10px;
   min-height: 38px;
-  padding: 5px 8px;
+  padding: 4px 8px;
   border-radius: 10px;
   cursor: pointer;
   transition: background-color 140ms var(--wm-ease);
@@ -413,7 +413,7 @@ button.wm-cell:hover {
 }
 
 .wm-option-name {
-  font-size: 12px;
+  font-size:var(--type-control);
   font-weight: 500;
   color: var(--wm-ink);
   white-space: nowrap;
@@ -422,7 +422,7 @@ button.wm-cell:hover {
 }
 
 .wm-option-reading {
-  font-size: 11px;
+  font-size:var(--type-meta);
   font-variant-numeric: tabular-nums;
   color: var(--wm-faint);
   white-space: nowrap;
