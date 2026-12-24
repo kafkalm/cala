@@ -7114,9 +7114,14 @@ button.wm-cell:hover {
 .desktop-app .board-context .board-new-topic {
   display:inline-flex;align-items:center;justify-content:center;flex:none;white-space:nowrap;
   height:34px;padding:0 12px;gap:5px;cursor:pointer;
+  --button-fill:#fff;
+  --button-ink:var(--text-main);
+  border-color:var(--seam);
+  box-shadow:0 1px 2px var(--inset-shadow);
+  &:hover:enabled {border-color:color-mix(in srgb,var(--seam) 84%,currentColor)}
+  &:active:enabled {box-shadow:none}
 }
-
-.desktop-app[data-theme=dark] .board-new-topic {--button-ink:var(--wm-muted)}
+.desktop-app[data-theme=dark] .board-new-topic {--button-fill:#1c1d21}
 
 .desktop-app .topic-create-dialog .form-submit {
   width:128px;flex:none;min-height:38px;padding:0;white-space:nowrap;

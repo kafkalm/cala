@@ -1,9 +1,10 @@
 # 已确认设计与当前实现
 
-更新于 2026-12-23。已有页面以当前运行界面为准，以下图片用于追溯具体组件的设计决策。Electron 和桌面 Web 共用 `workspace/preview.html`。移动端指 iOS App，独立构建 `ios/Resources/index.html`。
+更新于 2026-12-24。已有页面以当前运行界面为准，以下图片用于追溯具体组件的设计决策。Electron 和桌面 Web 共用 `workspace/preview.html`。移动端指 iOS App，独立构建 `ios/Resources/index.html`。
 
 | 页面／组件 | 定稿 | 实现 |
 | --- | --- | --- |
+| 桌面看板「新建话题」 | [浅色](proposals/new-topic-button/light.png) · [深色](proposals/new-topic-button/dark.png) | 浅色白底，深色石墨底。两种主题都用 1px 分隔线色描边，悬停时加深对比。加号和文字与「已完成」列标题同色。 |
 | 桌面左侧栏项目卡片 | [浅色与悬停预览](proposals/sidebar-project-cards/light.jpg) · [深色](proposals/sidebar-project-cards/dark.jpg) · [窄栏与边界](proposals/sidebar-project-cards/states.jpg) | 空闲单行，有「需要你 / 工作中 / 待合入 / 未读」时展开第二行语义胶囊；`⋯ / ＋` 仅替换首行总数；悬停活跃项目或窄栏图标弹出实时任务预览；折叠分组聚合状态，窄栏右上角按「需要你／待合入 → 工作中 → 未读」优先级展示单个状态点。「全部项目」保持单行。 |
 | 工作树清理与磁盘占用 | [桌面设置](proposals/worktree-cleanup/desktop.png) | 设置 → 设备 → 工作树。收起显示目录数量和总占用，展开按 Topic 汇总，可搜索、归档或撤销。 |
 | 看板多会话与竞赛 | [桌面、iOS 与完成态](proposals/topic-arena/card-progress/README.md) | 会话显示两行进展。收起竞赛时跟随最近输出，单独保留待处理请求。采用后继续显示获选会话。 |
