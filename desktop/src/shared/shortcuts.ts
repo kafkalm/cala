@@ -10,6 +10,7 @@ export const mac = /Mac|iPhone|iPad/.test(navigator.platform);
 export const primary = mac ? 'Meta' : 'Control';
 export const defaults = {
   newTopic: primary + '+N',
+  settings: primary + '+,',
   search: primary + '+K',
   bot: primary + '+Shift+K',
   close: window.calaSetShortcuts ? primary + '+W' : 'Alt+Shift+W',

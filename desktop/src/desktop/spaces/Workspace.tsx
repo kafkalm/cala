@@ -132,6 +132,8 @@ function DesktopSpace(
     showWorkspace();
     goToProps.create('', scope === 'ALL' ? 'ALL' : projectId);
   }
+  const openSettings = () => setView('GENERAL_SETTINGS');
+  const settingsFromKeyboard = useEffectEvent(openSettings);
   const createFromKeyboard = useEffectEvent(createTopic);
   const closeCurrent = useEffectEvent(() => {
     if (creatingSpace || editor || document.querySelector('.base-dialog,.base-popup[data-open],dialog[open],[aria-modal=true]')) return;
@@ -171,8 +173,9 @@ function DesktopSpace(
       }
       const bot = matches('bot', e);
       const create = matches('newTopic', e);
+      const settings = matches('settings', e);
       const voice = matches('dictate', e);
-      if (creatingSpace || editor || !(voice || bot || create || matches('search', e))) return;
+      if (creatingSpace || editor || !(voice || bot || create || settings || matches('search', e))) return;
       if (
         document.querySelector('[aria-modal=true],[role=dialog]') ||
         (e.target instanceof Element && e.target.closest('.xterm'))
@@ -180,6 +183,11 @@ function DesktopSpace(
         return;
       if (voice) return dictate(e);
       if (e.repeat) return;
+      if (settings) {
+        e.preventDefault();
+        settingsFromKeyboard();
+        return;
+      }
       if (create) {
         e.preventDefault();
         createFromKeyboard();
@@ -278,7 +286,7 @@ function DesktopSpace(
         setActiveView={setView}
         iconRail={!expanded}
         onCollapse={() => setExpanded((value) => !value)}
-        openUserSettings={() => setView('GENERAL_SETTINGS')}
+        openUserSettings={openSettings}
         inspirationIcon={projectsById.get(space.inspiration_id)?.icon}
         openStatistics={openStatistics}
         openProjectSettings={projectSettings}

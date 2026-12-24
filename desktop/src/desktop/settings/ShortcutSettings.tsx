@@ -5,7 +5,7 @@ import { actions, paneActions, chord, defaults, mac, modifiers, primary, saveSho
 import { ChoicePicker } from '../../ui/ChoicePicker';
 
 const groups: { titleKey: MessageKey; actions: Action[] }[] = [
-  { titleKey: 'workspace', actions: ['newTopic', 'search', 'bot', 'close'] },
+  { titleKey: 'workspace', actions: ['newTopic', 'settings', 'search', 'bot', 'close'] },
   { titleKey: 'chatSession', actions: ['fullscreen', 'send', 'dictate', 'external'] },
   { titleKey: 'tools', actions: ['terminal', 'find', 'save'] },
   { titleKey: 'terminal', actions: paneActions },
@@ -13,6 +13,7 @@ const groups: { titleKey: MessageKey; actions: Action[] }[] = [
 
 const labels: Record<Action, MessageKey> = {
   newTopic: 'newTopic',
+  settings: 'openSettings',
   search: 'shortcutSearch',
   bot: 'shortcutBot',
   close: 'shortcutClose',
@@ -32,6 +33,7 @@ const labels: Record<Action, MessageKey> = {
 const clickModifiers = ['Shift', 'Alt'];
 const alternatives: Record<Action, string[]> = {
   newTopic: [primary + '+Shift+N'],
+  settings: [primary + '+Shift+I'],
   search: [primary + '+J', primary + '+Shift+P'],
   bot: [primary + '+Shift+J', primary + '+Alt+K'],
   close: [primary + '+Alt+W', 'Control+Shift+X'],

@@ -23,6 +23,9 @@ test('desktop shortcuts apply immediately, survive restart, and restore native b
   const { defaults, saveShortcuts, matches, native } = app;
   assert.deepEqual(native, [['Meta+Shift+K', 'Meta+W']]);
   const search = { metaKey: true, code: 'KeyK' };
+  assert.equal(app.shortcutLabel(defaults.settings), '⌘,');
+  assert.ok(matches('settings', { metaKey: true, key: ',', code: 'Comma' }));
+  assert.ok(!matches('settings', { key: ',', code: 'Comma' }));
   assert.ok(matches('search', search));
   assert.ok(matches('bot', { ...search, shiftKey: true }));
   assert.ok(matches('terminal', { ctrlKey: true, code: 'Backquote' }));
@@ -68,7 +71,7 @@ test('key search distinguishes a single key, a chord and a modified click', () =
   const { actions, chord, defaults, saveShortcuts, searchShortcut } = client();
   const results = query => actions.filter(action => searchShortcut(action, query));
   assert.deepEqual(results('K'), ['search', 'bot']);
-  assert.deepEqual(results(chord({ key: 'Meta', metaKey: true })), ['newTopic', 'search', 'bot', 'close', 'splitRight', 'splitDown', 'nextPane', 'zoomPane', 'find', 'save', 'fullscreen', 'external']);
+  assert.deepEqual(results(chord({ key: 'Meta', metaKey: true })), ['newTopic', 'settings', 'search', 'bot', 'close', 'splitRight', 'splitDown', 'nextPane', 'zoomPane', 'find', 'save', 'fullscreen', 'external']);
   assert.deepEqual(results('Meta+K'), ['search']);
   assert.deepEqual(results('Meta+Shift+K'), ['bot']);
   assert.deepEqual(results('Meta+Click'), ['fullscreen', 'external']);

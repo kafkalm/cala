@@ -23,7 +23,7 @@ async function checkSessionShortcut(page, link) {
  }
  await check([], false);
  await check([primary], true);
- await page.locator('.sidebar-user-settings').click();
+ await page.keyboard.press(primary+'+Comma');
  const field=page.locator('#shortcut-search');
  await page.locator('.settings-preferences').waitFor();
  assert.equal(await field.count(),0);
