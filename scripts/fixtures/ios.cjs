@@ -16,6 +16,7 @@ exports.openIOS = async function openIOS(page, origin) {
       scope: paired()?.device_id || '',
       async call({ op, path, method, body, key: idempotencyKey, invitation, deviceName, id }) {
         if (op === 'focusInput') return document.getElementById(id).focus({ preventScroll: true });
+        if (op === 'pastePairingLink') return navigator.clipboard.readText();
         if (op === 'pair') {
           const invite = invitation.startsWith('{') ? JSON.parse(invitation) : undefined;
           const reply = await fetch(invite ? '/v1/pairing/claim' : '/v1/pairing/code/claim', {

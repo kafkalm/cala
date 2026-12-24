@@ -89,7 +89,7 @@ async function settingsJourney(p,mobile,project,api,electron,dir){
    assert.equal(await navProject.evaluate(el=>el.closest('.project-group')===null),true);
    const db=path.join(dir,'core','cala.sqlite');
    const radar=p.locator('.board-radar:visible');
-   assert.equal(await radar.getAttribute('aria-label'),'Radar');
+   assert.equal(await radar.getAttribute('aria-label'),labels.radarLabel);
    assert.equal(await radar.innerText(),'');
    const iconBefore=await radar.locator('svg').boundingBox();
    execFileSync('sqlite3',[db,`WITH RECURSIVE n(i) AS (VALUES(1) UNION ALL SELECT i+1 FROM n WHERE i<85)
@@ -97,7 +97,7 @@ async function settingsJourney(p,mobile,project,api,electron,dir){
    await radar.getByText('85',{exact:true}).waitFor();
    assert.deepEqual(await radar.locator('svg').boundingBox(),iconBefore);
    await navProject.press('Shift+F10');
-   await p.getByRole('menuitem',{name:'Radar',exact:true}).click();
+   await p.getByRole('menuitem',{name:labels.radarLabel,exact:true}).click();
    const findings=p.locator('.radar-list-pane .radar-scroll');
    await findings.getByText('Review finding 85',{exact:true}).waitFor();
    await findings.evaluate(node=>node.scrollTop=node.scrollHeight);

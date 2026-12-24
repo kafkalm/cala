@@ -430,8 +430,8 @@ async function checkLongPrompt(page,win,project){
  }
  const radarShortcut=page.locator('.board-radar:visible');
  await radarShortcut.getByText('84',{exact:true}).waitFor();
- assert.equal(await radarShortcut.getAttribute('aria-label'),'Radar · 待处理 84');
- assert.equal(await radarShortcut.getAttribute('title'),'Radar · 待处理 84');
+ assert.equal(await radarShortcut.getAttribute('aria-label'),'雷达 · 待处理 84');
+ assert.equal(await radarShortcut.getAttribute('title'),'雷达 · 待处理 84');
  await page.locator('.board-overflow-trigger').press('Tab');
  assert.ok(await boardCreate.evaluate(button=>{
    const plus=button.getBoundingClientRect(),more=button.parentElement.querySelector('.board-overflow-trigger');
@@ -619,7 +619,7 @@ async function checkLongPrompt(page,win,project){
  await page.unroute('**'+projectPath);
  await projectTabs.evaluate(node=>node.closest('.settings-content').scrollTo({top:0,behavior:'instant'}));
  const tabBounds=await projectTabs.boundingBox();
- await page.getByRole('tab',{name:'Radar',exact:true}).click();
+ await page.getByRole('tab',{name:'雷达',exact:true}).click();
  assert.deepEqual(await projectTabs.boundingBox(),tabBounds,'Radar keeps the project heading and tabs in place');
  const radarPath='/v1/projects/'+project.id+'/radar';
  const before=await api(radarPath);

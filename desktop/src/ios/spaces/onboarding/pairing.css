@@ -11,6 +11,9 @@
   container:welcome / size;
   overflow:hidden;
   width:100%;
+  /* Only the drawer follows the keyboard. The page behind it stays full size. */
+  height:100dvh;
+  top:0;
   background:var(--intro-paper);
   color:var(--intro-ink);
 }
@@ -62,8 +65,26 @@
   overflow:hidden;
   color:light-dark(#b3b8bc,#62666c);
 }
-[data-theme=dark] .intro-art image:not(.intro-island) {filter:brightness(.86)}
-.intro-current,.intro-signal {
+[data-theme=dark] .intro-art image:not(.intro-island),[data-theme=dark] .intro-dial,[data-theme=dark] .puffin-paper {filter:brightness(.86)}
+.intro-wave {opacity:.38;stroke-width:.75}
+.intro-cover,.intro-rim {opacity:0}
+.intro-sweep {transform:rotate(-6deg)}
+.intro-ink,.intro-uncover {
+  fill:none;
+  opacity:0;
+  stroke-dasharray:1;
+  stroke-linecap:round;
+  stroke-linejoin:round;
+}
+.intro-ink {stroke:#54c5aa;stroke-width:2}
+.intro-uncover {stroke-width:5}
+.intro-ripple {opacity:0}
+.intro-cards>g,.intro-shadow,.puffin-shadow {transform-box:fill-box;transform-origin:center}
+.puffin-flight {transform-origin:150px 132px}
+.puffin-tail {transform-origin:92px 172px}
+.puffin-list {transform:rotate(-16deg)}
+.puffin-fold {opacity:.08}
+.intro-dot,.intro-current,.intro-signal {
   fill:none;
   stroke:var(--intro-light);
   stroke-linecap:round;
@@ -102,7 +123,16 @@
 .intro-connect svg {stroke-width:1.7}
 .pair-backdrop,.pair-viewport {position:absolute;inset:0}
 .pair-backdrop {background:light-dark(#292a501f,#0002)}
-.pair-viewport {display:flex;flex-direction:column;align-items:center;justify-content:flex-end;pointer-events:none}
+.pair-viewport {
+  container:welcome / size;
+  top:var(--mobile-viewport-top,0px);
+  height:var(--mobile-keyboard-height,100%);
+  display:flex;
+  flex-direction:column;
+  align-items:center;
+  justify-content:flex-end;
+  pointer-events:none;
+}
 .pair-scene {
   flex:1;
   width:100%;
@@ -113,7 +143,7 @@
   padding-top:var(--intro-top);
 }
 .pair-scene .intro-visual {filter:blur(2px);opacity:.67}
-.pair-viewport[inert] {height:var(--pair-height)}
+.pair-viewport:is([inert],[data-ending-style]) {height:var(--pair-height)}
 .pair-viewport[inert] .pair-scene {visibility:hidden}
 .pair-progress {
   --center:45dvh;
@@ -163,9 +193,6 @@
 .pair-heading {position:relative;display:grid;place-items:center;min-height:52px;text-align:center;padding-inline:32px}
 .pair-heading h2 {font-size:1.3125rem;line-height:1.25;font-weight:600;text-wrap:balance}
 .pair-heading button {position:absolute;right:-8px;top:50%;transform:translateY(-50%);display:grid;place-items:center;width:44px;height:44px}
-.pair-heading button.mesh-info {left:-8px;right:auto;color:var(--intro-mark);background:none}
-.pair-heading .mesh-info[aria-expanded=true]::before {opacity:.12}
-.pair-heading .mesh-info svg {width:19px;height:19px}
 .pair-heading button::before,.pair-heading button svg {grid-area:1 / 1}
 .pair-heading button::before {content:'';width:29px;height:29px;border-radius:100%;background:var(--intro-ink);opacity:.085}
 .pair-heading button:active::before {opacity:.17}
@@ -228,6 +255,8 @@
 }
 .pair-feedback [role=alert] {color:light-dark(#ad392c,#ff9888);overflow-wrap:anywhere}
 .pair-feedback button {margin-left:auto;white-space:nowrap;font-weight:550;min-height:44px}
+.pair-feedback .pair-paste {display:flex;align-items:center;gap:5px}
+.pair-paste:only-child {margin-inline:auto}
 .pair-feedback button:active {opacity:.55}
 
 @container welcome (height < 710px) {
@@ -278,18 +307,62 @@
   .intro-connect {transition:transform 180ms var(--qt-spring),opacity 140ms}
   .intro-connect:active {transform:scale(.975)}
   .intro-body {transition:opacity 180ms}
-  .intro-track [aria-hidden=false] .intro-current {animation:intro-flow 3.6s ease-in-out both}
-  .intro-track [aria-hidden=false] .intro-phone {animation:intro-lift 3.4s ease-in-out}
-  .intro-track [aria-hidden=false] .intro-notebook {animation:intro-settle 1.2s var(--qt-ease)}
-  .intro-track [aria-hidden=false] .intro-back {animation:intro-spread .88s var(--qt-ease)}
-  .intro-track [aria-hidden=false] .intro-middle {animation:intro-settle 1s var(--qt-ease)}
-  .intro-track [aria-hidden=false] .intro-front {animation:intro-spread .95s var(--qt-ease);--spread:-1}
-  .intro-track [aria-hidden=false] .intro-plane {animation:intro-glide 3.7s ease-in-out}
+  .intro-track [data-visible=true] {
+    --cycle:4s;
+    --beat:var(--cycle) ease-in-out infinite;
+    --opening:1.48s .55s linear backwards;
+  }
+  .intro-current {animation:intro-flow var(--beat)}
+  .intro-lid {animation:intro-open var(--opening)}
+  .intro-rim {animation:intro-rim var(--opening)}
+  .intro-cover {animation:intro-outside var(--opening)}
+  .intro-screen {animation:intro-inside var(--opening)}
+  .intro-track .intro-island {animation:intro-wake var(--beat)}
+  .intro-cards {animation:intro-float var(--beat)}
+  .intro-shadow {animation:intro-shadow var(--beat)}
+  .intro-ink {animation:intro-write var(--beat) var(--write-at)}
+  .intro-handset {--write-at:2.08s}
+  .intro-handset .intro-ink:last-child {--write-at:2.48s}
+  .intro-back {--write-at:.62s;--step:1}
+  .intro-middle {--write-at:1.03s;--step:0}
+  .intro-front {--write-at:1.44s;--step:-1}
+  .intro-track [data-visible=true] .intro-cards>g {
+    animation:intro-fan 1.25s calc(.14s - var(--step)*.14s) var(--qt-ease) backwards,
+      intro-breathe var(--beat);
+  }
+  .intro-track [data-visible=true] .intro-uncover {animation:intro-check .48s 1.96s ease-in-out backwards}
+  .intro-dial {animation:intro-rock var(--beat)}
+  .intro-sweep {animation:intro-scan var(--cycle) linear infinite}
+  /* Clockwise from 90 degrees, the beam reaches these contacts at 150, 245 and 330. */
+  .intro-contact {--ping-at:calc(var(--cycle) * 60 / 360)}
+  .intro-contact:nth-last-child(2) {--ping-at:calc(var(--cycle) * 155 / 360)}
+  .intro-contact:last-child {--ping-at:calc(var(--cycle) * 240 / 360)}
+  .intro-echo {animation:intro-ping var(--cycle) var(--ping-at) ease-out infinite backwards}
+  .intro-ripple {animation:intro-ripple var(--cycle) var(--ping-at) ease-out infinite}
+  .intro-track [data-visible=true] .puffin-arrive {animation:puffin-arrive 1.65s cubic-bezier(.23,.67,.32,1)}
+  .puffin-flight {animation:puffin-lift var(--beat)}
+  .puffin-shadow {animation:puffin-shadow var(--beat)}
+  .puffin-far {animation:puffin-far var(--beat)}
+  .puffin-near {animation:puffin-near var(--beat)}
+  .puffin-fold {animation:puffin-light var(--beat)}
+  .puffin-tail {animation:puffin-tail var(--beat)}
+  .puffin-list {animation:puffin-swing var(--beat)}
+  .intro-track [data-visible=true] .puffin-tick {
+    stroke-dasharray:1;
+    animation:puffin-check .38s 1.58s ease-out both;
+  }
+  .intro-track [data-visible=true] .puffin-tick + .puffin-tick {animation-delay:2.04s}
+  .intro-body[data-open=true] .intro-track .intro-art * {animation-play-state:paused}
   .pair-backdrop,.pair-scene {transition:opacity 260ms}
   .pair-backdrop:is([data-starting-style],[data-ending-style]),.pair-viewport:is([data-starting-style],[data-ending-style]) .pair-scene {opacity:0}
   .pair-sheet {transition:transform calc(340ms * var(--drawer-swipe-strength,1)) var(--qt-ease)}
-  .pair-sheet:is([data-starting-style],[data-ending-style]) {transform:translateY(100%)}
-  .pair-sheet[data-ending-style] {transition-duration:200ms}
+  .pair-sheet[data-starting-style] {transform:translateY(100%)}
+  .pair-sheet[data-ending-style] {
+    /* Travel past the screen edge, including the space the keyboard is vacating. */
+    transform:translateY(calc(100% + 100dvh - var(--pair-height,100dvh)));
+    opacity:0;
+    transition:transform 240ms var(--qt-ease),opacity 160ms;
+  }
   .pair-sheet[data-swiping] {transition:none}
   .pair-viewport[inert] .pair-sheet {opacity:0;transition:transform 220ms var(--qt-ease),opacity 170ms}
   .pair-progress .intro-visual {animation:pair-center 380ms var(--qt-ease)}
@@ -300,15 +373,103 @@
   [data-phase=connected] .intro-phone {animation:pair-receive 320ms 110ms ease-out}
   [data-phase=connected] [role=status] svg {animation:intro-settle 230ms var(--qt-ease)}
 }
-@keyframes intro-flow {from{stroke-dashoffset:-5}to{stroke-dashoffset:-91}}
-@keyframes intro-lift {0%{transform:translateY(6px)}40%{transform:translateY(-7px)}}
-@keyframes intro-settle {from{transform:translateY(6px)}}
-@keyframes intro-spread {from{transform:translate(calc(12px * var(--spread,1)),calc(16px * var(--spread,1)))}}
-@keyframes intro-glide {
-  0%{transform:translate(-15px,13px)}
-  45%{transform:translate(6px,-6px)}
-  85%{transform:translate(-2px,2px)}
+@keyframes intro-flow {
+  0%{stroke-dashoffset:-5;opacity:0}
+  9%,88%{opacity:1}
+  100%{stroke-dashoffset:-96;opacity:0}
 }
+/* The projected lid passes edge-on at 28% of the opening motion. */
+@keyframes intro-open {
+  0%{transform:scaleY(-.45) skewX(-19.6deg)}
+  8%{transform:scaleY(-.42) skewX(-20deg)}
+  16%{transform:scaleY(-.3) skewX(-21deg)}
+  28%{transform:scaleY(0) skewX(-21.8deg)}
+  42%{transform:scaleY(.46) skewX(-19deg)}
+  56%{transform:scaleY(.82) skewX(-11deg)}
+  69%{transform:scaleY(.98) skewX(-3deg)}
+  80%{transform:scaleY(1.01) skewX(1deg)}
+  100%{transform:scaleY(1) skewX(0deg)}
+}
+@keyframes intro-outside {0%,27.99%{opacity:1}28%,100%{opacity:0}}
+@keyframes intro-inside {0%,27.99%{opacity:0}28%,100%{opacity:1}}
+@keyframes intro-rim {
+  0%,16%{transform:translate(47px,29px);opacity:0}
+  28%{transform:translate(48px,0);opacity:1}
+  42%,100%{transform:translate(43px,-44px);opacity:0}
+}
+@keyframes intro-wake {0%,31%,91%{opacity:0}48%,65%{opacity:.85}}
+@keyframes intro-float {36%{transform:translateY(-7px)}72%{transform:translateY(-2px)}}
+@keyframes intro-shadow {36%{transform:scaleX(1.08);opacity:.56}72%{opacity:.85}}
+@keyframes intro-write {
+  0%{stroke-dashoffset:1;opacity:0}
+  5%,15%{opacity:1}
+  15%,39%{stroke-dashoffset:0}
+  39%,100%{opacity:0}
+}
+@keyframes intro-fan {
+  0%{transform:translate(calc(30px * var(--step)),calc(32px * var(--step))) rotate(calc(-6deg * var(--step)))}
+  68%{transform:translate(calc(-2px * var(--step)),calc(-3px * var(--step))) rotate(calc(1.2deg * var(--step)))}
+}
+@keyframes intro-breathe {
+  46%{translate:calc(-3px * var(--step)) calc(-4px * var(--step))}
+  81%{translate:calc(2px * var(--step)) calc(2px * var(--step))}
+}
+@keyframes intro-check {from{stroke-dashoffset:0;opacity:1}90%{opacity:1}to{stroke-dashoffset:1;opacity:0}}
+@keyframes intro-rock {
+  36%{transform:translate(1px,-7px) rotate(3deg) scaleY(1.04)}
+  75%{transform:translateY(-2px) rotate(-1deg) scaleY(.98)}
+}
+@keyframes intro-scan {from{transform:rotate(90deg)}to{transform:rotate(450deg)}}
+@keyframes intro-ping {
+  0%,100%{opacity:.3;transform:scale(.65)}
+  5%{opacity:1;transform:scale(1.4)}
+  16%,54%{opacity:1;transform:scale(1)}
+}
+@keyframes intro-ripple {
+  0%{transform:scale(.9);opacity:.9}
+  23%,100%{transform:scale(3.6);opacity:0}
+}
+@keyframes intro-settle {from{transform:translateY(6px)}}
+@keyframes puffin-arrive {
+  from{transform:translate(-80px,28px)}
+  72%{transform:translate(5px,-2px)}
+}
+@keyframes puffin-lift {
+  12%{transform:translate(0,5px) rotate(-3deg)}
+  26%{transform:translate(3px,-7px) rotate(2deg)}
+  37%{transform:translate(4px,1px) rotate(-2deg)}
+  52%{transform:translate(5px,-8px) rotate(1deg)}
+  80%{transform:translate(1px,-2px) rotate(-1deg)}
+}
+@keyframes puffin-shadow {
+  12%,37%{transform:scaleX(.91);opacity:1}
+  26%,52%{transform:scaleX(1.08);opacity:.58}
+}
+/* Project each wing around its fixed fold. The far tip recedes as the near one swings forward. */
+@keyframes puffin-near {
+  12%{transform:scaleY(.34) skewX(13deg)}
+  26%{transform:scaleY(1.06) skewX(-5deg)}
+  37%{transform:scaleY(.43) skewX(11deg)}
+  52%{transform:scaleY(1.04) skewX(-3deg)}
+  78%{transform:scaleY(.9) skewX(3deg)}
+}
+@keyframes puffin-far {
+  12%{transform:scaleY(.56) skewX(-9deg)}
+  26%{transform:scaleY(1.04) skewX(2deg)}
+  37%{transform:scaleY(.62) skewX(-7deg)}
+  52%{transform:scaleY(1.03) skewX(2deg)}
+  78%{transform:scaleY(.94) skewX(-3deg)}
+}
+@keyframes puffin-light {12%,37%{opacity:.46}26%,52%{opacity:.04}}
+@keyframes puffin-tail {15%,40%{transform:rotate(6deg)}28%,53%{transform:rotate(-5deg)}}
+@keyframes puffin-swing {
+  14%{transform:rotate(3deg)}
+  29%{transform:rotate(-24deg)}
+  42%{transform:rotate(3deg)}
+  57%{transform:rotate(-21deg)}
+  75%{transform:rotate(-11deg)}
+}
+@keyframes puffin-check {from{stroke-dashoffset:1;opacity:0}to{stroke-dashoffset:0;opacity:1}}
 @keyframes pair-send {
   0%{stroke-dashoffset:0;opacity:0}
   18%,72%{opacity:1}

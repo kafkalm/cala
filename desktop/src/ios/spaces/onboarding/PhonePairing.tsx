@@ -1,11 +1,10 @@
 import React,{useRef,useState} from 'react';
 import {flushSync} from 'react-dom';
 import {Drawer} from '@base-ui/react/drawer';
-import {ArrowRight,Check,ChevronRight,Monitor,X} from 'lucide-react';
-import {focusPairingInput,pairDevice} from '../../../api/host';
+import {ArrowRight,Check,ChevronRight,Link2,Monitor,X} from 'lucide-react';
+import {focusPairingInput,pairDevice,pastePairingLink} from '../../../api/host';
 import {uiText} from '../../../i18n';
 import CalaWordmark from '@assets/shared/brand/cala-wordmark.inline.svg';
-import {MeshInfo} from '../../../shared/settings/PairingMode';
 import {PairingCodeCells,pairingError} from '../../../shared/settings/RemoteConnect';
 import {Illustration,Introduction} from './Introduction';
 
@@ -17,6 +16,7 @@ type Props={
 export function PhonePairing({container,connected}:Props){
   const input=useRef<HTMLInputElement>(null);
   const visual=useRef<HTMLDivElement>(null);
+  const viewport=useRef<HTMLDivElement>(null);
   const [phase,setPhase]=useState<'intro'|'editing'|'connecting'|'connected'>('intro');
   const [code,setCode]=useState('');
   const [selection,setSelection]=useState<{start:number;end:number}>();
@@ -27,14 +27,19 @@ export function PhonePairing({container,connected}:Props){
   const digits=code.length>8?'':code;
   const reenter=error===uiText('pairingExpired')||error===uiText('pairingInviteInvalid')||error===uiText('pairingDigits');
 
+  function dismissKeyboard(){
+    // Keep the outgoing illustration at its original size while iOS restores the viewport.
+    const el=viewport.current!;
+    el.style.setProperty('--pair-height',el.clientHeight+'px');
+    input.current?.blur();
+  }
   async function connect(value:string){
     if(busy||value.length<8)return;
     // Start from the image above the number pad, before blur restores the full viewport.
     const rect=visual.current!.getBoundingClientRect();
     const root=container.current!;
     root.style.setProperty('--pair-origin',rect.top+rect.height/2+'px');
-    root.style.setProperty('--pair-height',root.clientHeight+'px');
-    input.current?.blur();
+    dismissKeyboard();
     setPhase('connecting');
     setError('');
     try{
@@ -52,11 +57,21 @@ export function PhonePairing({container,connected}:Props){
       field.setSelectionRange(field.value.length,field.value.length);
     }
   }
-  function change(raw:string){
+  async function pasteLink(){
+    const field=input.current;
+    const text=await pastePairingLink();
+    if(!field?.isConnected||field!==input.current)return;
+    change(text,true);
+  }
+  function change(raw:string,linkOnly=false){
     if(busy)return;
     const value=raw.trim();
     // Keep accepting existing invitations when pasted into the same native field.
     const invitation=value.startsWith('cala://pair#')||/^(?:\{|https?:\/\/[^/]+\/mobile#)/.test(value);
+    if(linkOnly&&!invitation){
+      setError(uiText('invalidInviteLink'));
+      return;
+    }
     // The first keystroke after a failure starts over. A tap on one cell edits only that digit.
     const restart=error&&digits.length===8&&value.startsWith(digits)&&value.length===9;
     const next=restart?value.slice(-1):invitation?value:value.normalize('NFKC').replace(/[\s–-]/g,'');
@@ -89,7 +104,10 @@ export function PhonePairing({container,connected}:Props){
   }
   return <Drawer.Root open={phase==='editing'} onOpenChange={(next,event)=>{
     if(busy)return event.cancel();
-    if(!next)return setPhase('intro');
+    if(!next){
+      dismissKeyboard();
+      return setPhase('intro');
+    }
     // WKWebView only shows the number pad while the tap gesture is still active.
     flushSync(()=>setPhase('editing'));
     input.current?.focus({preventScroll:true});
@@ -107,14 +125,13 @@ export function PhonePairing({container,connected}:Props){
     </div>}
     <Drawer.Portal container={container}>
       <Drawer.Backdrop className="pair-backdrop"/>
-      <Drawer.Viewport className="pair-viewport" inert={busy}>
+      <Drawer.Viewport className="pair-viewport" ref={viewport} inert={busy}>
         <div className="pair-scene" aria-hidden="true"><CalaWordmark/><div className="intro-visual" ref={visual}><Illustration link/></div></div>
         <Drawer.Popup className="pair-sheet" initialFocus={false} finalFocus={busy?false:undefined} onMouseDown={e=>{
           // Don't let the keyboard move a button away between touch-down and click.
           if((e.target as Element).closest('button'))e.preventDefault();
         }}>
           <div className="pair-heading">
-            <MeshInfo/>
             <Drawer.Title>{uiText('enterPairingCode')}</Drawer.Title>
             <Drawer.Close aria-label={uiText('dismissProject')}><X size={17}/></Drawer.Close>
           </div>
@@ -139,9 +156,11 @@ export function PhonePairing({container,connected}:Props){
                   <PairingCodeCells value={digits} selection={!busy&&!error?selection:undefined}/>}</div>
               </div>
               <div className="pair-feedback">
-                {error&&<><p id="pair-error" role="alert">{error}</p>
-                  {reenter?<button type="button" onClick={clearCode}>{uiText('reenterCode')}</button>
-                    :<button type="submit">{uiText('retry')}</button>}</>}
+                {error&&<p id="pair-error" role="alert">{error}</p>}
+                {!error||error===uiText('invalidInviteLink')
+                  ?<button type="button" className="pair-paste" onClick={pasteLink}><Link2 size={16} aria-hidden="true"/>{uiText('pasteLink')}</button>
+                  :reenter?<button type="button" onClick={clearCode}>{uiText('reenterCode')}</button>
+                    :<button type="submit">{uiText('retry')}</button>}
               </div>
             </form>
           </Drawer.Content>

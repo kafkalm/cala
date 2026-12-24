@@ -8,7 +8,8 @@ type NativeReply = { scope?: string; status: number; mime: string; data: string 
 type NativeMobile = {
   paired: boolean;
   scope: string;
-  call: (body: Record<string, unknown>) => Promise<NativeReply>;
+  call(body: { op: 'pastePairingLink' }): Promise<string>;
+  call(body: Record<string, unknown>): Promise<NativeReply>;
 };
 export type DirectoryChoice = { name: string; path?: string };
 export type DockIconMode = 'light' | 'dark';
@@ -95,6 +96,10 @@ async function request(path: string, method = 'GET', body?: unknown, key?: strin
 
 export function focusPairingInput(id: string) {
   return nativeMobile!.call({ op: 'focusInput', id });
+}
+
+export function pastePairingLink() {
+  return nativeMobile!.call({ op: 'pastePairingLink' });
 }
 
 export async function pairDevice(code: string, deviceName = uiText('toolsBrowser')) {

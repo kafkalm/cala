@@ -18,7 +18,7 @@ bash ios/Scripts/build-simulator.sh <simulator-udid>
 
 ## 配对
 
-首次使用，在电脑的「设置 → 设备 → 配对码」生成 8 位码。在 iPhone [引导页](../docs/design/proposals/mobile-pairing/README.md) 点「连接电脑」，输入 8 位码。若电脑无法生成短码，点「复制链接」，在手机的配对码输入框长按粘贴。App 通过 [Cala Pair](../docs/remote-pairing.md) 解析短码，核对主机身份后向主机兑换凭据并存入钥匙串。后续打开直接进入工作区。
+首次使用，在电脑的「设置 → 设备 → 配对码」生成 8 位码。在 iPhone [引导页](../docs/design/proposals/mobile-pairing/README.md) 点「连接电脑」，输入 8 位码。若电脑无法生成短码，点「复制链接」，再点手机配对码下方的「粘贴链接」。App 通过 [Cala Pair](../docs/remote-pairing.md) 解析短码，核对主机身份后向主机兑换凭据并存入钥匙串。后续打开直接进入工作区。
 
 邀请链接由 App 本地解析，无需访问 Pair。输入框也兼容原有的邀请 JSON 和手机链接。主机需有可达的局域网、HTTPS 或自建 Relay 入口。v2 邀请通过 MeshChannel 校验主机证书并建立连接。短码默认入口来自 [pair-urls.txt](../assets/shared/pair-urls.txt)，调试时可用 `CALA_PAIR_URL` 覆盖，设为空字符串关闭短码查询。
 

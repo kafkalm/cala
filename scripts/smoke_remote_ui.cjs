@@ -201,12 +201,8 @@ async function checkDestinations(page,target){
  const digits=phone.getByLabel('配对码',{exact:true});
  await connect.tap();
  await phone.waitForFunction(()=>document.activeElement?.getAttribute('aria-label')==='配对码');
- await phone.locator('.pair-heading .mesh-info').tap();
- await phone.locator('.mesh-help').getByText('Cala Mesh').waitFor();
- await checkControlFlow(phone);
- await phone.screenshot({path:path.join(out,'phone-info.png'),animations:'disabled'});
- await phone.locator('.pair-heading .mesh-info').tap();
- await phone.locator('.mesh-help').waitFor({state:'hidden'});
+ assert.equal(await phone.locator('.pair-heading .mesh-info').count(),0);
+ await phone.getByRole('button',{name:'粘贴链接',exact:true}).waitFor();
  await digits.fill('007');
  assert.equal(await phone.locator('.pair-scene .intro-island').evaluate(el=>getComputedStyle(el).opacity),'0');
  await phone.keyboard.press('Escape');
@@ -254,7 +250,9 @@ async function checkDestinations(page,target){
  assert.ok(await phone.locator('.remote-actions .settings-button').evaluateAll(nodes=>nodes.every(node=>node.clientHeight===44)));
  await phone.screenshot({path:path.join(out,'phone.png')});
  await phone.locator('.remote-connect .mesh-info').tap();
- await phone.locator('.mesh-help').waitFor();
+ await phone.locator('.mesh-help').getByText('Cala Mesh').waitFor();
+ await checkControlFlow(phone);
+ await phone.screenshot({path:path.join(out,'phone-info.png'),animations:'disabled'});
  await phone.locator('.remote-connect .mesh-info').tap();
  await phone.getByRole('button',{name:'单向操控',exact:true}).tap();
  await cells.first().waitFor();

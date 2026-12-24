@@ -134,15 +134,22 @@ final class WorkspaceTests: XCTestCase {
         guard connect.waitForExistence(timeout: 10) else { return XCTFail(app.debugDescription) }
         XCTAssertFalse(app.buttons["粘贴配对码"].firstMatch.exists)
         capture("First launch")
-        app.buttons["需要你"].firstMatch.tap()
-        XCTAssertTrue(app.staticTexts["在一处回复提问、处理审批。"].firstMatch.waitForExistence(timeout: 3))
-        capture("Review")
+        app.buttons["一张看板，多个 Agent"].firstMatch.tap()
+        XCTAssertTrue(app.staticTexts["展开卡片，看看每个 Agent 做到了哪一步。"].firstMatch.waitForExistence(timeout: 3))
+        capture("Board")
         app.webViews.firstMatch.swipeLeft()
-        XCTAssertTrue(app.staticTexts["随手派发"].firstMatch.waitForExistence(timeout: 3))
-        capture("Dispatch")
+        XCTAssertTrue(app.staticTexts["让雷达留意反馈"].firstMatch.waitForExistence(timeout: 3))
+        capture("Radar")
+        app.webViews.firstMatch.swipeLeft()
+        XCTAssertTrue(app.staticTexts["交给 Cala Bot"].firstMatch.waitForExistence(timeout: 3))
+        capture("Cala Bot")
+        app.webViews.firstMatch.swipeRight()
+        XCTAssertTrue(app.staticTexts["让雷达留意反馈"].firstMatch.waitForExistence(timeout: 3))
         connect.tap()
         let input = app.textFields["配对码"].firstMatch
         guard input.waitForExistence(timeout: 5) else { return XCTFail(app.debugDescription) }
+        XCTAssertFalse(app.buttons["关于 Cala Mesh"].firstMatch.exists)
+        XCTAssertTrue(app.buttons["粘贴链接"].firstMatch.isHittable)
         let keyboard = app.keyboards.firstMatch
         guard keyboard.waitForExistence(timeout: 3) else {
             capture("Missing keyboard")

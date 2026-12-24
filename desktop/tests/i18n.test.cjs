@@ -15,10 +15,15 @@ test('every locale has the same keys and interpolation fields', () => {
     assert.ok(supportsLocale(locale), locale);
     const messages = require(path.join(dir,file));
     assert.equal(messages.taskLabel,messages.chatSession,locale);
+    assert.equal(messages.radar,messages.radarLabel,locale);
+    for (const key of ['mobileRadar','openRadar','pauseRadar','resumeRadar','addRadarSource','radarScannerConcurrency']) {
+      assert.ok(messages[key].includes(messages.radarLabel),locale+' '+key);
+    }
     // A Topic's Task is always labelled Session. The steward's independent
     // jobs and recurring tasks have no Topic or Session of their own.
     const jobLabels=new Set(['botCurrent','botDeliveredToJob','botEditSchedule','botFindJob','botNewSchedule','botPrompt','botSchedules']);
     for(const [key,value] of Object.entries(messages)){
+      if(messages.radarLabel!=='Radar')assert.doesNotMatch(value,/radar/i,locale+' '+key);
       if(!jobLabels.has(key))assert.doesNotMatch(value,/\btasks?\b|任务|任務|タスク|\btareas?\b|\btâches?\b/i,locale+' '+key);
     }
     assert.deepEqual(Object.keys(messages).sort(),Object.keys(english).sort(),locale);

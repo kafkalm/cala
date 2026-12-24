@@ -174,6 +174,8 @@ final class WorkspaceController: UIViewController, WKNavigationDelegate, WKScrip
                     _ = try await webView.callAsyncJavaScript("document.getElementById(id)?.focus({preventScroll:true})",
                                                             arguments: ["id": id], in: nil, in: .page)
                     replyHandler(nil, nil)
+                } else if body["op"] as? String == "pastePairingLink" {
+                    replyHandler(UIPasteboard.general.string ?? "", nil)
                 } else {
                     replyHandler(try await host.handle(body), nil)
                 }

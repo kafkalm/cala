@@ -56,24 +56,7 @@ final class MobileHostTests: XCTestCase {
         if useIntro {
             try await wait("document.querySelector('.intro-connect')")
             _ = try await web.evaluateJavaScript("document.querySelector('.intro-connect').click()")
-            try await wait("document.querySelector('.pair-heading .mesh-info')")
-            _ = try await web.evaluateJavaScript("document.querySelector('.pair-heading .mesh-info').click()")
-            try await wait("document.querySelector('.mesh-help')?.innerText.includes('Cala Mesh')")
-            try await wait("document.querySelectorAll('.mesh-help .pair-flow').length === 2")
-            try await wait("""
-                matchMedia('(prefers-reduced-motion: reduce)').matches || (() => {
-                    const flow = document.querySelector('.pair-flow:last-of-type')
-                    const pulse = flow.querySelector('.pair-signal')
-                    const link = flow.querySelector('.pair-link').getBoundingClientRect()
-                    const dot = pulse.querySelector('circle:last-child').getBoundingClientRect()
-                    const progress = (dot.x + dot.width / 2 - link.x) / link.width
-                    return progress > 0.35 && progress < 0.7 && Number(getComputedStyle(pulse).opacity) > 0.9
-                })()
-                """)
-            let help = XCTAttachment(image: try await web.takeSnapshot(configuration:nil))
-            help.name = "iOS pairing info"; help.lifetime = .keepAlways; add(help)
-            _ = try await web.evaluateJavaScript("document.querySelector('.pair-heading .mesh-info').click()")
-            try await wait("!document.querySelector('.mesh-help')")
+            try await wait("document.querySelector('.pair-paste') && !document.querySelector('.pair-heading .mesh-info')")
             _ = try await web.evaluateJavaScript("""
                 (() => {
                   const field=document.querySelector('.pair-sheet input')
@@ -162,6 +145,23 @@ final class MobileHostTests: XCTestCase {
             try await Task.sleep(for: .milliseconds(320))
             let sheet = XCTAttachment(image: try await web.takeSnapshot(configuration:nil))
             sheet.name = "iOS invite"; sheet.lifetime = .keepAlways; add(sheet)
+            try await tap(".pair-modes .mesh-info")
+            try await wait("document.querySelector('.mesh-help')?.innerText.includes('Cala Mesh')")
+            try await wait("document.querySelectorAll('.mesh-help .pair-flow').length === 2")
+            try await wait("""
+                matchMedia('(prefers-reduced-motion: reduce)').matches || (() => {
+                    const flow = document.querySelector('.pair-flow:last-of-type')
+                    const pulse = flow.querySelector('.pair-signal')
+                    const link = flow.querySelector('.pair-link').getBoundingClientRect()
+                    const dot = pulse.querySelector('circle:last-child').getBoundingClientRect()
+                    const progress = (dot.x + dot.width / 2 - link.x) / link.width
+                    return progress > 0.35 && progress < 0.7 && Number(getComputedStyle(pulse).opacity) > 0.9
+                })()
+                """)
+            let help = XCTAttachment(image: try await web.takeSnapshot(configuration:nil))
+            help.name = "iOS pairing info"; help.lifetime = .keepAlways; add(help)
+            try await tap(".pair-modes .mesh-info")
+            try await wait("!document.querySelector('.mesh-help')")
             try await tap(".pair-mode:last-child button")
             try await wait("\(codeCells) && \(selected) !== 'Cala Mesh'")
             let single = try await call(primary, "/v1/pairing/code")
