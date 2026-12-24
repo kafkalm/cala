@@ -189,7 +189,7 @@ export function TopicCreateDialog({foldExecution,multiline,appearance,api,projec
         </div>:source?<div className="race-source">{source.title}{source.commander&&source.lead&&<span>{appearance.t('commanderRole')} <AgentIcon agent={source.lead.agent} size={16}/>{agentNames[source.lead.agent]}</span>}</div>:<div className="topic-destination">{(canManageDevices()||hosts.size>0)&&<ChoicePicker label={uiText('device')} value={hostId} onChange={switchHost} disabled={busy} items={[{value:'',label:canManageDevices()?uiText('thisMac'):entryName()||uiText('device'),icon:<Laptop size={19}/>},...Array.from(hosts,([value,label])=>({value,label,icon:<Monitor size={19}/>}))]}/>}<ChoicePicker label={uiText('project')} value={project} onChange={setProject} disabled={busy||!available.length} items={available.map(p=>({value:p.id,label:p.name,icon:<FolderOpen size={19}/>}))}/></div>}
       {!!candidates.length&&<div className="topic-destination fork-source">
         <ChoicePicker label={uiText('forkFrom')} disabled={busy} value={parent?.id??''}
-          items={[{value:'',label:uiText('blankSession')},...candidates.map(t=>({value:t.id,label:t.title,icon:<AgentIcon agent={t.session.agent} size={16}/>}))]}
+          items={[{value:'',label:uiText('blankSession'),triggerLabel:''},...candidates.map(t=>({value:t.id,label:t.title,icon:<AgentIcon agent={t.session.agent} size={16}/>}))]}
           onChange={id=>{
             const next=candidates.find(t=>t.id===id);
             setParent(next);

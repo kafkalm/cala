@@ -20,7 +20,7 @@ function revealCurrentChoice(menu:HTMLDivElement|null) {
 }
 
 export function ChoicePicker<T extends string>({value:controlled,defaultValue,onChange,items,label,name,disabled=false,hideLabel=false,iconOnly=false,triggerStyle,action,finalFocus,refresh}:{
-  value?:T;defaultValue?:T;onChange?:(value:T)=>void;items:{value:T;label:string;content?:React.ReactNode;icon?:React.ReactNode;labelStyle?:React.CSSProperties}[];
+  value?:T;defaultValue?:T;onChange?:(value:T)=>void;items:{value:T;label:string;triggerLabel?:string;content?:React.ReactNode;icon?:React.ReactNode;labelStyle?:React.CSSProperties}[];
   label:string;triggerStyle?:'title'|'capsule';name?:string;disabled?:boolean;hideLabel?:boolean;iconOnly?:boolean;action?:{label:string;onClick:()=>void};
   refresh?:ChoiceRefresh;
   finalFocus?:React.ComponentProps<typeof Menu.Popup>['finalFocus'];
@@ -32,7 +32,7 @@ export function ChoicePicker<T extends string>({value:controlled,defaultValue,on
     {name&&<input type="hidden" name={name} value={value}/>}
     <span id={id+'-label'} className={hideLabel?'sr-only':'agent-picker-label'}>{label}</span>
     <Menu.Root onOpenChange={open=>{if(open)refresh?.onOpen()}}><Menu.Trigger className={"agent-picker-trigger"+(iconOnly?" choice-icon-only":"")} title={iconOnly?selected?.label:undefined} disabled={disabled} aria-labelledby={id+'-label '+id+'-value'}>
-      {triggerStyle!=='title'&&selected?.icon}<span className={iconOnly?'sr-only':undefined} id={id+'-value'}>{selected?.content??(selected?.label||label)}</span>{!iconOnly&&<Chevron size={triggerStyle?17:14} aria-hidden="true"/>}
+      {triggerStyle!=='title'&&selected?.icon}<span className={iconOnly?'sr-only':undefined} id={id+'-value'}>{selected?.triggerLabel??selected?.content??(selected?.label||label)}</span>{!iconOnly&&<Chevron size={triggerStyle?17:14} aria-hidden="true"/>}
     </Menu.Trigger><Menu.Portal container={document.querySelector('.workspace-app, .setup-page')}><Menu.Positioner className="base-positioner" sideOffset={6} align={triggerStyle?"center":"start"}
       collisionBoundary={triggerStyle?document.querySelector('.workspace-body')??undefined:undefined} collisionPadding={triggerStyle?4:8}>
       <Menu.Popup ref={revealCurrentChoice} aria-busy={refresh?.loading} data-trigger-style={triggerStyle} className="agent-picker-menu base-popup choice-menu" aria-labelledby={id+'-label'} finalFocus={finalFocus}>

@@ -528,7 +528,15 @@ async function forkSessions() {
     await p.getByRole('menuitem',{name:'Fork',exact:true}).waitFor();
     assert.equal(await p.getByRole('menuitem',{name:/查看.*改动/}).count(),0);
     await p.getByRole('menuitem',{name:'Fork',exact:true}).click();
-    await form.locator('.fork-source').getByText(title,{exact:true}).waitFor();
+    const source=form.locator('.fork-source button');
+    await source.getByText(title,{exact:true}).waitFor();
+    await source.click();
+    await p.getByRole('menuitemradio',{name:'空白会话',exact:true}).click();
+    assert.equal(await source.innerText(),'');
+    assert.equal(await form.getByRole('button',{name:'分叉自',exact:true}).count(),1);
+    await source.click();
+    await p.getByRole('menuitemradio',{name:title,exact:true}).click();
+    await source.getByText(title,{exact:true}).waitFor();
     assert.equal(await form.locator('textarea').first().inputValue(),'');
     if(mobile)await form.locator('.mobile-disclosure > summary').tap();
     const toggle=form.locator('.topic-switch');
@@ -601,6 +609,7 @@ async function forkSessions() {
   await soloCard.locator('.execution-task[data-state=done]').first().waitFor();
   await soloCard.locator('.execution-add').click();
   const sheet=web.locator('.topic-create-dialog');
+  assert.equal(await sheet.locator('.fork-source button').innerText(),'');
   await sheet.locator('.topic-switch').click();
   await web.waitForFunction(text=>document.querySelector('.topic-create-dialog textarea')?.value===text,prompt);
   await sheet.locator('.fork-source button').click();
