@@ -7,7 +7,7 @@ import {uiText} from '../../i18n';
 import {frontmatter} from './frontmatter';
 import {continuation,insertChoice,sideChoice,skillChoices,tokenAt,type Choice} from './completion';
 
-type ProjectContext={id:string;hostId:string;providerId?:string};
+type ProjectContext={optional?:boolean;id:string;hostId:string;providerId?:string};
 type Props={
   composer:React.RefObject<HTMLTextAreaElement|null>;api:WorkspaceApi;agent:string;
   draft:string;setDraft:(value:string)=>void;rows?:number;tabHint?:string;multiline?:boolean;
@@ -140,7 +140,7 @@ export function ComposerInput({composer,api,taskId,project,agent,turn,draft,setD
     setDraft(result.value);setCaret(result.caret);select(0);
     dismiss(!choice?.directory);
   }
-  const field=<textarea ref={composer} disabled={disabled} rows={project?undefined:rows} className={project?'topic-intent':undefined} required={!!project}
+  const field=<textarea ref={composer} disabled={disabled} rows={project?undefined:rows} className={project?'topic-intent':undefined} required={!!project&&!project.optional}
         aria-label={label} placeholder={ghost?undefined:placeholder??label} value={draft}
         aria-autocomplete={project?'list':'both'} aria-describedby={ghost?id+'-next':undefined} aria-controls={token?id:undefined} aria-activedescendant={token&&current?id+'-'+selected:undefined}
         onFocus={e=>{position(e.currentTarget);dismiss(false)}} onBlur={()=>setCaret(-1)}

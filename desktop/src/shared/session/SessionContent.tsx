@@ -19,7 +19,7 @@ import {Tooltip} from '@base-ui/react/tooltip';
 import {marked,Renderer} from 'marked';
 import DOMPurify from 'dompurify';
 import {Check,ChevronDown,Copy,Globe,ExternalLink,FileText,Image as ImageIcon,LoaderCircle,Maximize2,Terminal,X} from 'lucide-react';
-import type {ChatEntry,FilePatch,SessionArtifact} from './transcript';
+import {activitySummary,type ChatEntry,type FilePatch,type SessionArtifact} from './transcript';
 export type FileContent={mime:string;text?:string;src?:string};
 export type ContentProps={renderChildren?:(ids:string[])=>React.ReactNode;retryImage?:()=>Promise<void>;readOnlyFiles?:boolean;externalLinks?:boolean;holdToCopy?:boolean;documentPath?:string;open:(artifact:SessionArtifact,onError?:(message:string)=>void)=>void;imageEvent?:number|null;loadFile:(path:string,event?:number)=>Promise<FileContent>};
 const escape=(s:string)=>s.replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]!));
@@ -304,12 +304,13 @@ function ActivityGroup({entries,working}:{entries:ChatEntry[];working:boolean}){
   const active=working&&entries.findLast(e=>e.status==='running');
   const since=working?entries.at(-1)?.workingSince:undefined;
   const latest=active||entries.at(-1)!;
+  const summary=!active&&latest.status==='completed'&&activitySummary(entries);
   return <details className="chat-activity activity-group">
-    <summary aria-label={uiText('sessionActivity')+' · '+activityLabel(latest)}>
+    <summary>
       {active&&<LoaderCircle size={14} className="status-spin"/>}
-      <span>{active||entries.length===1?activityLabel(latest):uiText('sessionActivity')}</span>
+      <span>{summary||activityLabel(latest)}</span>
       {latest.interruptedMs!==undefined&&<small>{latest.interruptedMs<1000?'<'+duration(1000):duration(latest.interruptedMs)}</small>}
-      {entries.length>1&&<small>×{entries.length}</small>}
+      {!summary&&entries.length>1&&<small>{uiText('sessionSteps',{count:entries.length})}</small>}
       {since!==undefined&&<small><WorkingTime since={since}/></small>}
       <ChevronDown size={14}/>
     </summary>

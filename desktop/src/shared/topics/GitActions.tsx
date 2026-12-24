@@ -1,6 +1,6 @@
 import React, {useCallback, useState} from 'react';
 import {Menu} from '@base-ui/react/menu';
-import {ArrowRight, ArrowUpFromLine, FileDiff, GitCommitHorizontal, GitMerge, LoaderCircle, X} from 'lucide-react';
+import {GitFork, ArrowRight, ArrowUpFromLine, FileDiff, GitCommitHorizontal, GitMerge, LoaderCircle, X} from 'lucide-react';
 import {workspaceError, type WorkspaceApi} from '../../api/workspace';
 import {workspaceRef} from '../../api/workspaceSnapshot';
 import {uiText as t} from '../../i18n';
@@ -40,16 +40,16 @@ function Changes({api, id, close}: {api: WorkspaceApi; id: string; close: () => 
   </Modal>;
 }
 
-export function GitActions({selection, name, git, running, api, refresh, close, enabled}: {
-  selection: GitSelection; name: string; git: TopicGit; running: number; api: WorkspaceApi;
+export function GitActions({onFork,selection, name, git, running, api, refresh, close, enabled}: {
+  onFork:()=>void; selection: GitSelection; name: string; git?: TopicGit|null; running: number; api: WorkspaceApi;
   refresh: () => Promise<void>; close: () => void; enabled: boolean;
 }) {
   const {anchor, session, whole} = selection;
   const [view, setView] = useState(false);
   const [busy, setBusy] = useState('');
   const [error, setError] = useState('');
-  const branch = git.target || t('gitDefaultBranch');
-  const dirty = git.state === 'dirty';
+  const branch = git?.target || t('gitDefaultBranch');
+  const dirty = git?.state === 'dirty';
   const scope = t(whole ? 'gitTopicScope' : 'gitSessionScope');
   async function send(action: string) {
     if (busy || !enabled) return;
@@ -82,10 +82,11 @@ export function GitActions({selection, name, git, running, api, refresh, close, 
             <b>{t(whole?'gitWholeTopic':'gitThisSession')}</b>
             {whole && <ArrowRight size={12}/>}<span>{name}</span>
           </div>
+          {!whole&&<Menu.Item nativeButton render={<button type="button"/>} disabled={!!busy} onClick={onFork}><GitFork size={15}/>Fork</Menu.Item>}
           {whole && running > 0 && <p role="status">{t('gitRunning',{count:running})}</p>}
           <Menu.Item nativeButton render={<button type="button"/>} closeOnClick={false}
             disabled={!!busy} onClick={() => setView(true)}><FileDiff size={15}/>{t('gitViewChanges')}</Menu.Item>
-          {git.state !== 'merged' && <>
+          {git && git.state !== 'merged' && <>
             <Menu.Separator/>
             {dirty && command(GitCommitHorizontal,t('gitCommit'))}
             {!git.local && command(ArrowUpFromLine,t(dirty?'gitCommitBranch':'gitPushBranch'))}

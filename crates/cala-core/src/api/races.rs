@@ -7,6 +7,7 @@ use anyhow::{ensure, Context};
 use rusqlite::{params, Connection, OptionalExtension};
 use uuid::Uuid;
 mod git;
+use crate::task::fork::Fork;
 
 fn entry_label(index: usize) -> String {
     let mut label = if index < 26 {
@@ -28,6 +29,10 @@ fn entry_labels_continue_after_z() {
 
 #[derive(Deserialize)]
 pub(super) struct Race {
+    fork_from: Option<String>,
+    fork_at: Option<i64>,
+    #[serde(skip)]
+    caller: Option<String>,
     kind: String,
     contestants: Vec<Contestant>,
     commander: Option<String>,
@@ -37,6 +42,7 @@ pub(super) struct Race {
 }
 #[derive(Deserialize)]
 struct Contestant {
+    prompt: Option<String>,
     agent: AgentChoice,
     worker: Option<AgentChoice>,
 }
@@ -63,7 +69,9 @@ pub(super) async fn start_existing(
     Json(input): Json<Existing>,
 ) -> ApiResult {
     let mut body = match input {
-        Existing::Assignment(args) => return start_assignment(&app, &id, None, args).await,
+        Existing::Assignment(args) => {
+            return start_assignment(&app, &id, None, args, session.map(|s| s.0.task)).await
+        }
         Existing::Configured(body) if session.is_none() && bot.is_none() => body,
         _ => {
             return Err(ApiError(
@@ -84,7 +92,6 @@ pub(super) async fn start_existing(
     .await
 }
 fn topic_input(app: &App, id: &str, prompt: String) -> Result<NewTopic> {
-    required(&prompt)?;
     Ok(app.db.0.lock().unwrap().query_row(
         "SELECT project_id,title FROM topics WHERE id=? AND archived_at IS NULL",
         [id],
@@ -111,7 +118,12 @@ pub(super) async fn start(
     if !(team || worker || race.kind == "individual")
         || race.contestants.len() < 2
         || worker != race.commander.is_some()
-        || worker && existing.is_none()
+        || worker && (existing.is_none() || race.fork_from.is_some())
+        || race.fork_at.is_some() && race.fork_from.is_none()
+        || race
+            .contestants
+            .iter()
+            .any(|c| c.prompt.is_some() && race.fork_from.is_none())
         || race.contestants.iter().any(|c| c.worker.is_some() != team)
     {
         return Err(ApiError(
@@ -119,78 +131,40 @@ pub(super) async fn start(
             "Invalid race configuration".into(),
         ));
     }
+    let shared = input.prompt.as_deref().unwrap_or(&input.title);
     for c in &race.contestants {
+        if shared.trim().is_empty() {
+            required(c.prompt.as_deref().unwrap_or_default())?;
+        }
         tasks::validate_choice(app, &c.agent).await?;
         if let Some(w) = &c.worker {
             tasks::validate_choice(app, w).await?
         }
     }
-    let (project,label,custom,fetch):(String,String,Option<String>,bool)=app.db.0.lock().unwrap().query_row("SELECT p.workdir,p.name,g.root,g.fetch_before_create FROM projects p CROSS JOIN worktree_settings g WHERE p.id=?", [&input.project_id],|r|Ok((r.get(0)?,r.get(1)?,r.get(2)?,r.get(3)?))).map_err(anyhow::Error::from)?;
-    let mut root = custom
-        .map(PathBuf::from)
-        .unwrap_or_else(|| app.data.join("worktrees"));
-    let folder = crate::worktree::names::folder(std::path::Path::new(&project), &label);
-    root.push(&folder);
-    let mut source = None;
-    if let Some(topic) = existing {
-        let current = if let Some(parent) = &race.commander {
-            let t = app.db.tasks().get_task(parent)?;
-            if !t.orchestrate || t.topic_id != topic {
-                return Err(ApiError(
-                    StatusCode::BAD_REQUEST,
-                    "Unknown Commander".into(),
-                ));
-            }
-            t.worktree
-        } else {
-            app.db.topics().worktree(topic, &app.data)?
-        };
-        if let Some(tree) = current {
-            root = tree.parent().context("Invalid checkout")?.into();
-            // Old checkouts lived directly under the configured root.
-            let name = tree.file_name().unwrap().to_string_lossy();
-            if Uuid::parse_str(&name).is_ok()
-                || name
-                    .strip_prefix("race-")
-                    .and_then(|s| s.get(..36))
-                    .is_some_and(|s| Uuid::parse_str(s).is_ok())
-            {
-                root.push(&folder);
-            }
-            let started: bool = app
-                .db
-                .0
-                .lock()
-                .unwrap()
-                .query_row(
-                    "SELECT EXISTS(SELECT 1 FROM tasks t JOIN task_execution e ON t.id=e.task_id WHERE t.topic_id=? AND e.worktree=?)",
-                    params![topic,tree.to_string_lossy()],
-                    |r| r.get(0),
-                )
-                .map_err(anyhow::Error::from)?;
-            if started && !tree.exists() {
-                app.worktrees.preview_dir(&project, &tree).await?;
-            }
-            if tree.exists() {
-                source = Some(tree)
-            }
-        } else {
-            source = Some(PathBuf::from(&project))
-        }
-    }
-    let project = PathBuf::from(project);
-    let base = if source.is_none() && fetch {
-        crate::worktree::fetched_base(&project).await?
-    } else {
-        "HEAD".into()
-    };
     let id = Uuid::new_v4().to_string();
-    let (dir, round, count) = (source.clone(), id.clone(), race.contestants.len());
-    let mut forks = tokio::task::spawn_blocking(move || {
-        git::Forks::prepare(project, dir.as_deref(), &base, &root, &round, count)
-    })
-    .await
-    .map_err(anyhow::Error::from)??;
+    let fork = race
+        .fork_from
+        .as_deref()
+        .map(|parent| {
+            Fork::capture(
+                &app.db.0.lock().unwrap(),
+                existing.unwrap_or_default(),
+                parent,
+                race.fork_at,
+                race.caller.as_deref(),
+            )
+        })
+        .transpose()?;
+    let (mut forks, source) = prepare(
+        app,
+        &input.project_id,
+        existing,
+        race.commander.as_deref(),
+        fork.as_ref(),
+        &id,
+        race.contestants.len(),
+    )
+    .await?;
     input.orchestrate = team;
     let mut sessions = app.sessions.lock().unwrap();
     let (response, jobs) = (|| -> Result<_> {
@@ -227,15 +201,17 @@ pub(super) async fn start(
         )?;
         let mut jobs = vec![];
         let prompt = input.prompt.as_deref().unwrap_or(&input.title);
-        let task_name: String = prompt
-            .trim()
-            .lines()
-            .next()
-            .unwrap_or(&input.title)
-            .chars()
-            .take(64)
-            .collect();
         for (i, c) in race.contestants.iter().enumerate() {
+            let text = instructions(prompt, c.prompt.as_deref());
+            let prompt = text.as_str();
+            let task_name: String = prompt
+                .trim()
+                .lines()
+                .next()
+                .unwrap()
+                .chars()
+                .take(64)
+                .collect();
             let tree = &forks.trees[i];
             let title = format!("{} · {}", entry_label(i), task_name);
             let root = c.agent.spec(&default, &topic, &title, prompt, Some(tree))?;
@@ -249,6 +225,9 @@ pub(super) async fn start(
                 "INSERT INTO racers(race,task,tree) VALUES(?,?,?)",
                 params![id, task, tree.to_string_lossy()],
             )?;
+            if let Some(point) = &fork {
+                point.save(&tx, &task, &forks.base)?;
+            }
             let work = Tasks::claim_on(&tx, &task, None, false)?;
             jobs.push((task, work));
         }
@@ -564,6 +543,7 @@ pub(crate) async fn review(app: Arc<App>, id: String, parent: String) -> Result<
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(super) struct Assignment {
+    fork_from: Option<String>,
     request_id: String,
     instructions: String,
     agents: Vec<Worker>,
@@ -571,6 +551,7 @@ pub(super) struct Assignment {
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Worker {
+    prompt: Option<String>,
     agent: String,
     model: Option<String>,
 }
@@ -581,7 +562,7 @@ pub(super) async fn dispatch(
     Json(args): Json<Assignment>,
 ) -> ApiResult {
     let parent = app.db.tasks().get_task(&task)?;
-    start_assignment(&app, &parent.topic_id, Some(&parent), args).await
+    start_assignment(&app, &parent.topic_id, Some(&parent), args, None).await
 }
 
 // Topic races share the board and checkout machinery. Only a Commander's
@@ -591,6 +572,7 @@ async fn start_assignment(
     topic: &str,
     parent: Option<&crate::task::Task>,
     args: Assignment,
+    caller: Option<String>,
 ) -> ApiResult {
     required(&args.request_id)?;
     let commander = parent.map(|p| p.id.as_str());
@@ -606,6 +588,9 @@ async fn start_assignment(
     }
     let input = topic_input(app, topic, args.instructions)?;
     let race = Race {
+        fork_from: args.fork_from,
+        fork_at: None,
+        caller,
         kind: if parent.is_some() {
             "worker"
         } else {
@@ -619,6 +604,7 @@ async fn start_assignment(
             .agents
             .into_iter()
             .map(|w| Contestant {
+                prompt: w.prompt,
                 agent: AgentChoice {
                     agent: Some(w.agent),
                     model: w.model.map(Some),
@@ -648,7 +634,7 @@ fn previous_assignment(
         .optional()?;
     if let Some(id) = previous {
         let mut stmt = db.prepare(
-            "SELECT t.prompt, s.provider_name, e.model FROM racers x
+            "SELECT t.prompt, s.provider_name, e.model, (SELECT parent FROM session_forks WHERE task=x.task) FROM racers x
                  JOIN tasks t ON t.id=x.task JOIN sessions s ON s.task_id=t.id
                  JOIN task_execution e ON e.task_id=t.id WHERE x.race=? ORDER BY x.rowid",
         )?;
@@ -660,7 +646,9 @@ fn previous_assignment(
                 None => crate::model_providers::default_choice(&db, topic, &worker.agent)?.1,
             };
             ensure!(
-                row.get::<_, String>(0)? == args.instructions
+                row.get::<_, String>(0)?
+                    == instructions(&args.instructions, worker.prompt.as_deref())
+                    && row.get::<_, Option<String>>(3)? == args.fork_from
                     && row.get::<_, String>(1)? == worker.agent
                     && row.get::<_, Option<String>>(2)? == model,
                 "Request already used"
@@ -670,4 +658,93 @@ fn previous_assignment(
         return Ok(Some(id));
     }
     Ok(None)
+}
+
+pub(super) async fn prepare(
+    app: &Arc<App>,
+    project_id: &str,
+    existing: Option<&str>,
+    commander: Option<&str>,
+    fork: Option<&Fork>,
+    id: &str,
+    count: usize,
+) -> Result<(git::Forks, Option<PathBuf>)> {
+    let (project,label,custom,fetch):(String,String,Option<String>,bool)=app.db.0.lock().unwrap().query_row("SELECT p.workdir,p.name,g.root,g.fetch_before_create FROM projects p CROSS JOIN worktree_settings g WHERE p.id=?", [project_id],|r|Ok((r.get(0)?,r.get(1)?,r.get(2)?,r.get(3)?))).map_err(anyhow::Error::from)?;
+    let mut root = custom
+        .map(PathBuf::from)
+        .unwrap_or_else(|| app.data.join("worktrees"));
+    let folder = crate::worktree::names::folder(std::path::Path::new(&project), &label);
+    root.push(&folder);
+    let mut source = None;
+    if let Some(topic) = existing {
+        let current = if let Some(point) = fork {
+            point.source.worktree.clone()
+        } else if let Some(parent) = commander {
+            let t = app.db.tasks().get_task(parent)?;
+            if !t.orchestrate || t.topic_id != topic {
+                anyhow::bail!("Unknown Commander");
+            }
+            t.worktree
+        } else {
+            app.db.topics().worktree(topic, &app.data)?
+        };
+        if let Some(tree) = current {
+            root = tree.parent().context("Invalid checkout")?.into();
+            // Old checkouts lived directly under the configured root.
+            let name = tree.file_name().unwrap().to_string_lossy();
+            if Uuid::parse_str(&name).is_ok()
+                || name
+                    .strip_prefix("race-")
+                    .and_then(|s| s.get(..36))
+                    .is_some_and(|s| Uuid::parse_str(s).is_ok())
+            {
+                root.push(&folder);
+            }
+            let started: bool = app
+                .db
+                .0
+                .lock()
+                .unwrap()
+                .query_row(
+                    "SELECT EXISTS(SELECT 1 FROM tasks t JOIN task_execution e ON t.id=e.task_id WHERE t.topic_id=? AND e.worktree=?)",
+                    params![topic,tree.to_string_lossy()],
+                    |r| r.get(0),
+                )
+                .map_err(anyhow::Error::from)?;
+            if started && !tree.exists() {
+                app.worktrees.preview_dir(&project, &tree).await?;
+            }
+            anyhow::ensure!(
+                fork.is_none() || tree.exists(),
+                "Fork workspace unavailable"
+            );
+            if tree.exists() {
+                source = Some(tree)
+            }
+        } else {
+            source = Some(PathBuf::from(&project))
+        }
+    }
+    let project = PathBuf::from(project);
+    let base = if source.is_none() && fetch {
+        crate::worktree::fetched_base(&project).await?
+    } else {
+        "HEAD".into()
+    };
+
+    let (dir, round) = (source.clone(), id.to_owned());
+    let forks = tokio::task::spawn_blocking(move || {
+        git::Forks::prepare(project, dir.as_deref(), &base, &root, &round, count)
+    })
+    .await
+    .map_err(anyhow::Error::from)??;
+    Ok((forks, source))
+}
+
+fn instructions(shared: &str, branch: Option<&str>) -> String {
+    match branch.map(str::trim).filter(|s| !s.is_empty()) {
+        Some(part) if shared.trim().is_empty() => part.to_owned(),
+        Some(part) => format!("{part}\n\n{shared}"),
+        None => shared.to_owned(),
+    }
 }

@@ -324,7 +324,8 @@ export type TopicGit = {
 
 // Use the same checkout as Core, even when an older branch finished later.
 export function gitSessions(tasks: ExecutionTask[]) {
-  const eligible = tasks.filter(task => !task.race_state);
+  const isolated = new Set(tasks.filter(task=>task.fork_from&&task.parent_task_id).map(t=>t.worktree));
+  const eligible = tasks.filter(task => !task.race_state && !isolated.has(task.worktree));
   const tree = eligible.findLast(task => task.worktree)?.worktree;
   return tree ? eligible.filter(task => task.worktree === tree) : eligible;
 }

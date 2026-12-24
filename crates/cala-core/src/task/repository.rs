@@ -38,6 +38,7 @@ impl Repository<'_> {
         };
         self.create(&spec, None, None, None)
     }
+    #[cfg(test)]
     pub fn create(
         &self,
         spec: &NewTask<'_>,
@@ -45,10 +46,26 @@ impl Repository<'_> {
         team: Option<&SessionChoice>,
         caller: Option<&str>,
     ) -> Result<super::Task> {
+        self.create_session(spec, key, team, caller, None)
+    }
+    pub fn create_session(
+        &self,
+        spec: &NewTask<'_>,
+        key: Option<&str>,
+        team: Option<&SessionChoice>,
+        caller: Option<&str>,
+        fork: Option<(&super::fork::Fork, &str)>,
+    ) -> Result<super::Task> {
         let mut c = self.0.lock().unwrap();
         let tx = c.transaction()?;
         let id = spec.insert_session(&tx, team)?;
-        if let Some(parent) = caller.filter(|_| team.is_none()) {
+        if let Some((point, base)) = fork {
+            point.save(&tx, &id, base)?;
+        }
+        if let Some(parent) = fork
+            .map(|(f, _)| f.source.id.as_str())
+            .or(caller.filter(|_| team.is_none()))
+        {
             tx.execute(
                 "INSERT INTO events(task_id,kind,payload)
                  SELECT id,'session.child',json_object('task_id',?) FROM tasks WHERE id=? AND topic_id=?",
@@ -100,12 +117,12 @@ impl Repository<'_> {
             // Convert one row at a time so a large board never holds a
             // second complete collection of prompts and session metadata.
             let mut task = serde_json::to_value(Self::task_row(row)?)?;
-            if let Some(event) = row.get::<_, Option<i64>>(30)? {
+            if let Some(event) = row.get::<_, Option<i64>>(33)? {
                 task["unread_event"] = json!(event);
             }
             project_prompt(&mut task);
             tasks.push(task);
-            checkpoints.push(row.get(29)?);
+            checkpoints.push(row.get(32)?);
         }
         Ok((tasks, checkpoints))
     }
@@ -115,10 +132,11 @@ impl Repository<'_> {
         COALESCE(s.connection_id,CASE WHEN s.provider_name='codex' AND a.account!='default' THEN 'account-'||a.account ELSE 'native-'||s.provider_name END),
         e.reasoning_effort,root.provider,root.connection_id,root.model,root.permission_mode,root.reasoning_effort,
         (SELECT state FROM race_checkouts WHERE tree=e.worktree),t.reply_review,
-        (SELECT task_id FROM events WHERE kind='session.child' AND json_extract(payload,'$.task_id')=+t.id)";
+        (SELECT task_id FROM events WHERE kind='session.child' AND json_extract(payload,'$.task_id')=+t.id),f.parent,f.cutoff,
+        CASE WHEN t.status='completed' THEN (SELECT id FROM events WHERE task_id=t.id AND kind='completed' ORDER BY id DESC LIMIT 1) END";
     const TASK_JOINS: &'static str = "FROM tasks t JOIN sessions s ON s.task_id=t.id
         JOIN task_accounts a ON a.task_id=t.id LEFT JOIN task_execution e ON e.task_id=t.id
-        LEFT JOIN orchestration_roots root ON root.task_id=t.id";
+        LEFT JOIN orchestration_roots root ON root.task_id=t.id LEFT JOIN session_forks f ON f.task=t.id";
     fn task_row(r: &rusqlite::Row<'_>) -> rusqlite::Result<super::Task> {
         let mode: String = r.get(5)?;
         let orchestrate = r.get(13)?;
@@ -130,6 +148,9 @@ impl Repository<'_> {
             status: r.get(4)?,
             permission_mode: mode.to_owned(),
             parent_task_id: r.get(28)?,
+            fork_from: r.get(29)?,
+            fork_at: r.get(30)?,
+            completed_event: r.get(31)?,
             orchestration_id: r.get(12)?,
             orchestrate,
             race_state: r.get(26)?,

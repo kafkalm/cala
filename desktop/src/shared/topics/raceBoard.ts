@@ -6,7 +6,7 @@ import type {ExecutionTask} from './TopicExecutionCard';
 
 export const active=(task:ExecutionTask)=>['queued','running','waiting_for_approval','needs_input'].includes(task.status);
 export const complete=(group:ExecutionTask[])=>group.length>0&&group.every(t=>t.status==='completed');
-export type BoardRace={race:Race;groups:ExecutionTask[][];pending:boolean;continuation?:number};
+export type BoardRace={race:Race;parent?:ExecutionTask;groups:ExecutionTask[][];pending:boolean;continuation?:number};
 
 // A child waiting for the user matters more than its Commander's current activity.
 export function raceAttention(group:ExecutionTask[]){
@@ -85,7 +85,7 @@ export function raceBoard(tasks:ExecutionTask[],races:Race[]){
      return rows;
    });
    const pending=groups.some(g=>g.some(active))||race.roots.some(id=>openWorkers.has(id));
-   (race.decision?history:current).push({race,groups,pending,continuation});
+   (race.decision?history:current).push({race,groups,pending,continuation,parent:byId.get(groups[0]?.[0]?.fork_from??'')});
  }
  return {ordinary,current,history};
 }
@@ -129,7 +129,7 @@ export function sessionTree(tasks:ExecutionTask[],rounds:BoardRace[]){
     const round=roots.get(workspaceRef(task.id).id);
     if(round&&placed.has(round))continue;
     if(round)placed.add(round);
-    const parent=round?round.race.commander:task.orchestrate?null:task.parent_task_id??task.orchestration_id;
+    const parent=round?round.race.commander:task.parent_task_id??(task.orchestrate?null:task.orchestration_id);
     const list=parent?branches.get(parent)??top:top;
     list.push(round?{round}:{task});
   }

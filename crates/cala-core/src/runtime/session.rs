@@ -278,7 +278,16 @@ async fn serve(
         &native_account,
     );
     let _cli = crate::agent_cli::task(&app, &mut env, &task_data)?;
-    let mut history = app.db.tasks().handoff(&task)?;
+    let fork = if provider.is_none() && kind == AgentKind::Codex && task_data.fork_from.is_some() {
+        app.db.tasks().codex_fork(&task, &native_account)?
+    } else {
+        None
+    };
+    let mut history = if fork.is_none() {
+        app.db.tasks().handoff(&task)?
+    } else {
+        None
+    };
     if kind != AgentKind::Codex {
         if let Some(records) = history.take() {
             data["history"] = records.into();
@@ -328,9 +337,16 @@ async fn serve(
         .processes
         .register(&task, crate::processes::Kind::Agent, pid);
     let mut opened = crate::task::config::Config::current(&task_data);
-    let result = rpc
-        .open_thread(&sandbox, provider.as_deref(), model)
-        .await?;
+    let result = match rpc
+        .open_from(&sandbox, provider.as_deref(), model, fork.as_ref())
+        .await
+    {
+        Err(error) if fork.is_some() && error.is::<crate::agents::stdio::RpcRejected>() => {
+            history = app.db.tasks().handoff(&task)?;
+            rpc.open_thread(&sandbox, None, model).await?
+        }
+        result => result?,
+    };
     let selected_model = result["model"].as_str().or(model).map(str::to_owned);
     let thread = rpc.thread_id().to_owned();
     let mut effective = json!(opened);

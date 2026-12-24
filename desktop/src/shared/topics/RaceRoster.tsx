@@ -134,7 +134,7 @@ function RacePreview({task,index,root,onTask}:{task:ExecutionTask;index:number;r
   </button>;
 }
 
-export function RaceRoster({round:{race,groups},label,expansion,onTask,onAttention,continuation,children}:Props){
+export function RaceRoster({round:{race,groups,parent},label,expansion,onTask,onAttention,continuation,children}:Props){
   const total=groups.length;
   const {expanded,moving,bar,panel,toggle,columns,visible,more}=useRacePanel(race.id+(race.decision?':done':''),total,expansion,!!race.decision);
   const panelId=useId();
@@ -148,6 +148,7 @@ export function RaceRoster({round:{race,groups},label,expansion,onTask,onAttenti
   const showGrid=total>3&&!race.decision;
   const result=race.decision==='original'?uiText('noSelection'):race.decision?uiText('selected')+entryLabel(race.roots.indexOf(race.decision)):null;
   return <div className="race-round" data-decided={!!race.decision||undefined} data-expanded={expanded}>
+    {parent&&<button type="button" className="fork-origin" onClick={e=>onTask(parent,e.currentTarget,e)}>{uiText('forkFrom')} · {parent.title}<ChevronRight size={14}/></button>}
     <button type="button" className="race-bar" ref={bar} aria-expanded={expanded} aria-controls={panelId}
       onClick={()=>{setHover(undefined);setFocus(undefined);toggle()}}>
       <Trophy size={14}/><strong>{label}</strong>

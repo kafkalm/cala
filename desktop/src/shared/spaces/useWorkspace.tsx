@@ -2,8 +2,7 @@ import { RecentMap } from '../../ui/RecentMap';
 import { currentLocale, uiText } from '../../i18n';
 import { RaceSessionAction } from '../topics/RaceRound';
 import { pendingRaces, raceBoard } from '../topics/raceBoard';
-import { hasOpenTopicRace, raceDefaults } from '../topics/raceDraft';
-import type { RaceSource } from '../topics/RaceFields';
+import { hasOpenTopicRace } from '../topics/raceDraft';
 import { useWorkspaceScroll } from './useWorkspaceScroll';
 import type { useWorkspaceRoute } from './useWorkspaceRoute';
 import { TopicSources, TopicSourcesDialog } from '../topics/TopicSources';
@@ -87,7 +86,7 @@ export function useWorkspace(
   const [createProject, setCreateProject] = useState<string>();
   // Cards remount when completion moves a Topic to a different lane.
   const cardExpansion = useMemo(() => new RecentMap<boolean>(200), []);
-  const [raceSource, setRaceSource] = useState<RaceSource & { project: string; hostId: string }>();
+  const [forkSource, setForkSource] = useState<SessionTask>();
   const [sourceTopic, setSourceTopic] = useState<string | null>(null);
   const [error, setError] = useState('');
   const [editor, setEditor] = useState<'' | 'task' | 'topic'>('');
@@ -658,19 +657,8 @@ export function useWorkspace(
         progress,
       );
       const project = projectsById.get(item.project_id);
-      const ref = workspaceRef(item.id);
       const races = item.races || [];
       const rounds = races.length ? raceBoard(cardTasks, races) : undefined;
-      const start = () => {
-        setRaceSource({
-          ...ref,
-          title: item.title,
-          project: workspaceRef(item.project_id).id,
-          prompt: item.prompt_from_entry ? '' : item.prompt || item.title,
-          promptTask: item.prompt_from_entry ? item.entry_task_id ?? undefined : undefined,
-          ...raceDefaults(rounds?.ordinary ?? cardTasks, races, item.orchestrate),
-        });
-      };
       return (
         <TopicExecutionCard
           expansion={cardExpansion}
@@ -684,7 +672,6 @@ export function useWorkspace(
             <TopicActions
               anchor={anchor}
               closeContext={closeContext}
-              onRace={hasOpenTopicRace(races) ? undefined : start}
               onArchived={() => {
                 const position = visibleBoardRows.indexOf(card);
                 setUndoCards((rows) => [...rows.filter((row) => row.id !== card.id), { ...card, position }]);
@@ -713,7 +700,8 @@ export function useWorkspace(
             openTask(card.id, task.id, true, task.attention?.request_id, trigger, { event })
           }
           onTask={(task, trigger, event) => openTask(card.id, task.id, false, undefined, trigger, { event })}
-          onAdd={() => {
+          onAdd={(source) => {
+            setForkSource(source);
             setExecutionHost(workspaceRef(card.id).hostId);
             setTopic(card.id);
             edit('task');
@@ -907,28 +895,17 @@ export function useWorkspace(
           close={() => setSourceTopic(null)}
         />
       )}
-      {raceSource && (
-        <TopicCreateDialog
-          foldExecution={nav.foldExecution}
-          multiline={nav.multiline}
-          source={raceSource}
-          initialPrompt={raceSource.prompt}
-          appearance={appearance}
-          api={host}
-          projects={projects}
-          initialProject={raceSource.project}
-          initialHost={raceSource.hostId}
-          close={() => setRaceSource(undefined)}
-          created={finishTopicCreation}
-        />
-      )}
       {(editor === 'topic' || (editor === 'task' && selected)) && (
         <TopicCreateDialog
           foldExecution={nav.foldExecution}
           multiline={nav.multiline}
           destination={
             editor === 'task' && selected
-              ? { id: workspaceRef(selected.id).id, title: selected.title, racing: hasOpenTopicRace(selected.races), start: startTask }
+              ? { id: workspaceRef(selected.id).id, title: selected.title,
+                  sessions: tasksByTopic.get(selected.id) ?? [], fork: forkSource,
+                  prompt: selected.prompt_from_entry ? '' : selected.prompt || selected.title,
+                  promptTask: selected.prompt_from_entry ? selected.entry_task_id ?? undefined : undefined,
+                  racing: hasOpenTopicRace(selected.races), start: startTask }
               : undefined
           }
           paused={view !== 'KANBAN'}

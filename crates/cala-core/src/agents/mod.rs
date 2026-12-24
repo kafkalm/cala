@@ -336,7 +336,7 @@ impl Agent {
             if method == "thread/start" && !self.dynamic_tools.is_empty() {
                 params["dynamicTools"] = json!(self.dynamic_tools);
             }
-            if matches!(method, "thread/start" | "thread/resume") {
+            if matches!(method, "thread/start" | "thread/resume" | "thread/fork") {
                 if let Some(config) = self.shell_config.as_object() {
                     for (key, value) in config {
                         params["config"][format!("shell_environment_policy.set.{key}")] =

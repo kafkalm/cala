@@ -3,7 +3,7 @@ import type {SessionTask,SessionChoice} from '../session/transcript';
 import {workspaceRef} from '../../api/workspaceSnapshot';
 
 export type RaceKind='individual'|'team'|'worker';
-export type RaceEntry={agent:AgentSelection;worker:AgentSelection};
+export type RaceEntry={prompt?:string;agent:AgentSelection;worker:AgentSelection};
 export type Race={id:string;kind:RaceKind;roots:string[];decision:string|null;commander:string|null;automatic:boolean;needs_decision?:boolean};
 
 export function entryLabel(index:number):string{
@@ -26,7 +26,7 @@ export function entriesFor(agent:AgentSelection,lead:AgentSelection|null,install
   return [{agent:first,worker:agent},{agent:other?{agent:other}:first,worker:agent}];
 }
 
-function selection(config?:SessionChoice):AgentSelection|undefined{
+export function selection(config?:SessionChoice):AgentSelection|undefined{
   if(!config)return;
   return {agent:config.agent,model:config.model??undefined,provider_id:config.provider_id??undefined,
     permission_mode:config.permission_mode,reasoning_effort:config.reasoning_effort??undefined};

@@ -1,6 +1,7 @@
 pub(crate) mod agent_choice;
 pub(crate) mod compact;
 pub(crate) mod config;
+pub(crate) mod fork;
 pub(crate) mod handoff;
 mod recovery;
 pub(crate) mod repository;
@@ -39,6 +40,12 @@ pub(crate) struct Task {
     pub permission_mode: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub parent_task_id: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub fork_from: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub fork_at: Option<i64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub completed_event: Option<i64>,
     pub orchestration_id: Option<String>,
     pub orchestrate: bool,
     #[serde(skip_serializing_if = "Option::is_none")]

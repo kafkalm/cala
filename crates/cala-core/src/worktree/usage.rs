@@ -22,7 +22,11 @@ pub(super) fn managed(db: &Db, root: &Path) -> Result<Vec<Managed>> {
          FROM topics WHERE worktree
          UNION ALL
          SELECT o.id, NULL, x.tree, o.archived_at IS NOT NULL, o.worktree_activity_at
-         FROM racers x JOIN races r ON x.race=r.id JOIN topics o ON o.id=r.topic",
+         FROM racers x JOIN races r ON x.race=r.id JOIN topics o ON o.id=r.topic
+         UNION ALL
+         SELECT o.id,NULL,e.worktree,o.archived_at IS NOT NULL,o.worktree_activity_at
+         FROM session_forks f JOIN tasks t ON t.id=f.task JOIN topics o ON o.id=t.topic_id
+         JOIN task_execution e ON e.task_id=t.id WHERE NOT EXISTS(SELECT 1 FROM racers WHERE task=f.task)",
     )?;
     let rows = statement.query_map([], |row| {
         let custom: Option<String> = row.get(1)?;

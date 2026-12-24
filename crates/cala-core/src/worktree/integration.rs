@@ -175,11 +175,18 @@ impl App {
     fn project_board(self: &Arc<Self>, space: Option<&str>, view: BoardView) -> Result<Value> {
         let mut board = self.db.board(space, view)?;
         let mut rows = board["topics"].take();
-        let trees: HashMap<_, _> = board["tasks"]
-            .as_array()
-            .unwrap()
+        let tasks = board["tasks"].as_array().unwrap();
+        let isolated: std::collections::HashSet<_> = tasks
             .iter()
-            .filter(|t| t["race_state"].is_null())
+            .filter(|t| t["fork_from"].is_string() && t["parent_task_id"].is_string())
+            .filter_map(|t| t["worktree"].as_str())
+            .collect();
+        let trees: HashMap<_, _> = tasks
+            .iter()
+            .filter(|t| {
+                t["race_state"].is_null()
+                    && !isolated.contains(t["worktree"].as_str().unwrap_or_default())
+            })
             .filter_map(|t| Some((t["topic_id"].as_str()?, Path::new(t["worktree"].as_str()?))))
             .collect();
         let mut groups: HashMap<String, Vec<(Topic, &mut Value)>> = HashMap::new();

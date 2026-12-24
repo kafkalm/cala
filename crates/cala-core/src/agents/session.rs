@@ -88,6 +88,15 @@ impl Agent {
         provider: Option<&str>,
         model: Option<&str>,
     ) -> Result<Value> {
+        self.open_from(mode, provider, model, None).await
+    }
+    pub(crate) async fn open_from(
+        &mut self,
+        mode: &str,
+        provider: Option<&str>,
+        model: Option<&str>,
+        fork: Option<&(String, String)>,
+    ) -> Result<Value> {
         let cwd = self.cwd.clone();
         if !self.initialized {
             self.request("initialize",json!({"clientInfo":{"name":"cala","version":env!("CARGO_PKG_VERSION")},"capabilities":{"experimentalApi":true}})).await?;
@@ -124,7 +133,12 @@ impl Agent {
             .project
             .take()
             .filter(|_| self.kind.protocol() == Protocol::Codex);
-        let method = if let Some(id) = provider {
+        let method = if let Some((thread, turn)) = fork {
+            params["threadId"] = json!(thread);
+            params["lastTurnId"] = json!(turn);
+            params["excludeTurns"] = true.into();
+            "thread/fork"
+        } else if let Some(id) = provider {
             params["threadId"] = json!(id);
             if self.kind.protocol() == Protocol::Codex {
                 // Import only missing turns through thread/turns/list after resume.
@@ -147,6 +161,10 @@ impl Agent {
         anyhow::ensure!(
             provider.is_none_or(|saved| saved == id),
             "Provider resumed a different thread"
+        );
+        anyhow::ensure!(
+            fork.is_none_or(|(parent, _)| parent != id),
+            "Provider reused the parent thread"
         );
         self.thread = id.to_owned();
         if self.kind.protocol() == Protocol::Codex {

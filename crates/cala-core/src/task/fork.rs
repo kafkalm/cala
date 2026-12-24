@@ -1,0 +1,119 @@
+use super::{repository::Repository, Task};
+use anyhow::{ensure, Result};
+use rusqlite::{params, Connection, OptionalExtension};
+
+// Resolved once, before the checkout is copied. Every contestant shares this boundary.
+pub(crate) struct Fork {
+    pub source: Task,
+    cutoff: i64,
+    native: Option<(String, String)>,
+}
+
+impl Fork {
+    pub fn capture(
+        c: &Connection,
+        topic: &str,
+        parent: &str,
+        expected: Option<i64>,
+        caller: Option<&str>,
+    ) -> Result<Self> {
+        let source = Repository::task_on(c, parent)?;
+        ensure!(
+            source.topic_id == topic,
+            "Fork source belongs to another Topic"
+        );
+        let live = source.status == "running" && caller == Some(parent);
+        ensure!(
+            source.race_state.as_deref() != Some("inactive"),
+            "Inactive race entry"
+        );
+        ensure!(
+            source.status == "completed" || live,
+            "Finish the source turn before forking"
+        );
+        let cutoff = if live {
+            c.query_row(
+                "SELECT max(id) FROM events WHERE task_id=?",
+                [parent],
+                |r| r.get(0),
+            )?
+        } else {
+            source
+                .completed_event
+                .ok_or_else(|| anyhow::anyhow!("No completed turn to fork"))?
+        };
+        ensure!(
+            expected.is_none_or(|id| id == cutoff),
+            "Source changed. Reopen Fork to use the latest turn."
+        );
+        let native = if !live && source.session.agent == "codex" {
+            c.query_row(
+                "SELECT payload->>'$.thread_id',payload->>'$.turn_id' FROM events
+                 WHERE task_id=? AND kind='turn.started' AND id<? ORDER BY id DESC LIMIT 1",
+                params![parent, cutoff],
+                |r| {
+                    Ok((
+                        r.get::<_, Option<String>>(0)?,
+                        r.get::<_, Option<String>>(1)?,
+                    ))
+                },
+            )
+            .optional()?
+            .and_then(|(thread, turn)| thread.zip(turn))
+            .filter(|(thread, _)| Some(thread) == source.session.native_session_id.as_ref())
+        } else {
+            None
+        };
+        Ok(Self {
+            source,
+            cutoff,
+            native,
+        })
+    }
+    pub fn save(&self, c: &Connection, task: &str, base: &str) -> Result<()> {
+        let parent = &self.source.id;
+        let changed: bool = c.query_row(
+            "SELECT EXISTS(SELECT 1 FROM events WHERE task_id=? AND id>?
+             AND kind IN ('started','session.agent_switched','completed','message.steered'))",
+            params![parent, self.cutoff],
+            |r| r.get(0),
+        )?;
+        ensure!(
+            !changed,
+            "Source changed. Reopen Fork to use the latest turn."
+        );
+        let (thread, turn) = self.native.as_ref().map(|(a, b)| (a, b)).unzip();
+        c.execute(
+            "INSERT INTO session_forks(task,parent,cutoff,base,thread,turn,account)
+             VALUES(?,?,?,?,?,?,?)",
+            params![
+                task,
+                parent,
+                self.cutoff,
+                base,
+                thread,
+                turn,
+                self.source.session.account
+            ],
+        )?;
+        Ok(())
+    }
+}
+
+impl Repository<'_> {
+    pub fn codex_fork(&self, id: &str, account: &str) -> Result<Option<(String, String)>> {
+        Ok(self
+            .0
+            .lock()
+            .unwrap()
+            .query_row(
+                "SELECT thread,turn FROM session_forks WHERE task=?1 AND account=?2
+             AND thread IS NOT NULL AND NOT EXISTS(
+                SELECT 1 FROM events WHERE task_id=?1 AND kind='session.agent_switched'
+             )",
+                params![id, account],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )
+            .optional()?)
+    }
+}

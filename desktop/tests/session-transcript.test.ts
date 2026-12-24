@@ -1,7 +1,7 @@
 import {test} from 'node:test';
 import {currentLocale,selectLocale} from '../src/i18n/catalog.cjs';
 import assert from 'node:assert/strict';
-import {conversationTurns,approvalActions,responseReceipt,transcript,type SessionEvent} from '../src/shared/session/transcript.ts';
+import {activitySummary,conversationTurns,approvalActions,responseReceipt,transcript,type SessionEvent} from '../src/shared/session/transcript.ts';
 const task={id:'task',topic_id:'topic',title:'Fix login',prompt:'Fix login',status:'running',session:{agent:'codex'}};
 const events=(frames:any[]):SessionEvent[]=>frames.map((payload,id)=>({id,task_id:'task',kind:'agent.frame',payload}));
 const timed=(seconds:number,kind:string,payload={}):SessionEvent=>({
@@ -405,4 +405,33 @@ test('external history precedes the pending prompt and stays out of live executi
  assert.deepEqual(rows.map(r=>r.text),['CLI question','CLI answer','Continue']);
  assert.equal(rows[1].pendingReply,undefined);
  assert.deepEqual(conversationTurns(rows).map(t=>t.answer),['CLI answer','']);
+});
+
+test('browser completion becomes a timeline headline, including after streaming and replay',()=>{
+ const marker='::browser-complete{title="Checked desktop access"}';
+ const delta=(delta:string)=>({method:'item/agentMessage/delta',params:{turnId:'t',itemId:'a',delta}});
+ const message=(text:string,id='a')=>({method:'item/completed',params:{turnId:'t',item:{type:'agentMessage',id,text}}});
+ const chunks=[{...message(''),method:'item/started'},delta('::brow'),delta(marker.slice(6))];
+ for(const n of [2,3])assert.deepEqual(transcript(events(chunks.slice(0,n)),task).map(e=>e.kind),['user']);
+ const live=transcript(events([...chunks,message(marker)]),{...task,prompt:marker});
+ assert.deepEqual(live.map(e=>[e.kind,e.title||e.text]),[['user',marker],['activity','Checked desktop access']]);
+ const final=transcript([timed(0,'started'),...events([message(marker),message('Done','b')]),timed(8,'completed',{summary:'Done'})],task).at(-1)!;
+ assert.equal(final.text,'Done');
+ assert.equal(final.execution?.steps[0].title,'Checked desktop access');
+ for(const text of ['Example: '+marker,'```\n'+marker+'\n```','::browser-complete{invalid}']){
+   assert.equal(transcript(events([message(text)]),task).at(-1)?.text,text);
+ }
+ assert.equal(transcript(events([message(marker+'\n\nDone')]),task).at(-1)?.text,'Done');
+});
+
+test('collapsed tool runs describe their actions and mixed runs fall back to the latest step',()=>{
+ const command=(id:string,type:string)=>({method:'item/completed',params:{item:{id,type:'commandExecution',command:'cat '+id,commandActions:[{type,name:id}]}}});
+ const group=(types:string[])=>transcript(events(types.map((type,i)=>command(String(i),type))),task).slice(1);
+ assert.equal(activitySummary(group(['read','read'])),'Read 2 files');
+ assert.equal(activitySummary(group(['search','search'])),'Ran 2 searches');
+ assert.equal(activitySummary(group(Array(17).fill('unknown'))),'Ran 17 commands');
+ assert.equal(activitySummary(group(['read','search'])),undefined);
+ assert.equal(activitySummary(group(['read','unknown'])),undefined);
+ assert.equal(group(['unknown'])[0].title,'Run cat 0');
+ assert.equal(activitySummary([...group(['read']),{kind:'activity',text:'',id:'browser'}]),undefined);
 });

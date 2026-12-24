@@ -241,3 +241,30 @@ button.race-alert {
 }
 @keyframes race-reveal {from{opacity:0;translate:0 -4px}}
 .race-source>span {display:flex;align-items:center;gap:7px;margin-top:8px;color:var(--text-main)}
+.fork-source .choice-picker {display:flex;align-items:center;gap:12px;min-width:0}
+.fork-source .agent-picker-label {margin:0;flex:none}
+.fork-source .agent-picker-trigger {flex:1;min-width:0}
+.race-entry .branch-prompt {
+  grid-column:2;min-width:0;width:100%;padding:5px 8px;margin:0 0 3px;resize:none;
+  font:inherit;font-size:var(--type-control);line-height:1.45;color:var(--text-main);
+  background:transparent;border:1px solid transparent;border-radius:7px;
+  field-sizing:content;max-height:8em;user-select:text
+}
+.race-entry.is-team .branch-prompt {grid-column:1/-1}
+.branch-prompt:hover,.branch-prompt:focus {border-color:var(--seam)}
+.fork-history {position:relative;margin:8px 0 16px;color:var(--text-secondary);font-size:var(--type-control)}
+.fork-history summary,.fork-origin {overflow:hidden;text-overflow:ellipsis;white-space:nowrap;cursor:pointer}
+.fork-history summary {padding:6px 110px 6px 0}
+.fork-origin,.fork-review button,.fork-history button {border:0;background:transparent;color:var(--text-secondary);font:inherit;cursor:pointer}
+.fork-origin {max-width:100%;padding:6px 8px;font-size:var(--type-control)}
+.fork-origin svg {vertical-align:middle}
+.fork-history>button {position:absolute;right:0;top:0;padding:6px 0}
+.fork-review {display:flex;align-items:center;justify-content:center;font-size:var(--type-control);flex-shrink:0}
+.fork-review button {padding:7px 10px;color:var(--text-main);border-radius:9px;background:var(--seam)}
+.fork-review button:disabled {opacity:.55;cursor:default}
+.fork-origin:hover,.fork-history button:hover,.fork-history summary:hover {color:var(--text-main)}
+.race-fields .race-agents:has(.branch-prompt) {height:auto;max-height:240px}
+.race-fields .race-teams:has(.branch-prompt) {height:auto;max-height:375px}
+.race-fields:has(.branch-prompt) {min-height:218px}
+.race-fields:has(.is-team .branch-prompt) {min-height:235px}
+.branch-prompt::placeholder {color:var(--text-muted)}

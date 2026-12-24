@@ -144,6 +144,14 @@ HTTP and the [CLI](cli.md) return a receipt immediately. Add `--wait` to wait fo
 
 Use `GET /v1/races/{id}?summary=true` for `{race_id, entries, decision}`. The default GET retains the entry array. `POST /v1/races/{id}/adopt` takes `{"task_id":"<winner>"}` or `{"task_id":"original"}`. For a top-level winner the Core starts one follow-up turn in the winning session. An optional `continue_prompt` supplies the localized instruction. Repeating a decision, keeping the original, and resolving a worker race never start extra turns. A Commander can inspect its own races and can select a winner only when automatic selection is enabled. The same routes are available under a paired host’s prefix.
 
+## Forking a session
+
+For one independent checkout, pass `fork_from` (the source task ID) and optionally `fork_at` (its inclusive `completed_event`) to `POST /v1/tasks`. Run the returned task as usual. For multiple checkouts, use the same fields inside `race` on `POST /v1/topics/{id}/races`. Each contestant can supply a `prompt` before the common instructions. An empty shared prompt requires instructions on every entry. Forks use an existing Topic and leave the parent and the adoption decision untouched.
+
+Core captures the parent checkout once, including dirty tracked and non-ignored untracked files. Each child returns `fork_from` and `fork_at`. A stale completion ID rejects creation. An authenticated session can also fork itself while running, using the current event as its cutoff. Single forks appear as children. Contestants stay in the race group. Changes are relative to the captured Git tree.
+
+For a completed Codex turn on the same account, Core requests `thread/fork` with the recorded thread and inclusive last turn. Other agents, live callers and rejected native forks use the bounded handoff below. Parent history pages use the parent task ID and `before=fork_at+1` (exclusive). Follow-up turns resume the child thread.
+
 ## Switching the Agent
 
 `POST /v1/tasks/{id}/switch-agent` starts a fresh native conversation with the selected agent in the existing worktree. Supply a unique `request_id`, the target `agent`, and an optional provider_id, model and prompt. Change agent, Codex account or explicit model. A agent change restores its default permission mode. Example:
@@ -156,7 +164,9 @@ The async receipt contains `task_id, request_id, agent, status`. Poll `GET /v1/t
 
 Processing a switch terminates the former CLI, expires its outstanding approvals and records `session.agent_switched`. The new native ID appears in `session.ready`; the logical Session ID stays stable. Ordinary replies continue the current native conversation. Switching back opens a fresh conversation with the accumulated history. A failed launch leaves a recoverable Task; use `/run` if the native ID is null, otherwise `/reply`. Core restart preserves the selected agent, history and switch receipts.
 
-The handoff includes the original goal, chronologically ordered recent messages and activity within a byte budget, and the full new request. Compatible Codex versions receive native history items. Other adapters receive attributed text. Reasoning and attachments are excluded. Agents can fetch older records with `cala task read --after CURSOR --limit 30` in their own session.
+The handoff prioritizes the original goal, user corrections, and recent final replies in chronological order. Cala sends at most 48,000 characters of history text, including up to 2,000 characters from the latest tool record in the last turn. The new request is delivered separately. Compatible Codex versions receive native history items. Other adapters receive attributed text. Reasoning and attachment contents are excluded.
+
+The excerpt does not change stored history. Use `cala task read --limit 20` and follow the next-page command for the original records. A shortened tool record includes an `original` command to retrieve just that event.
 
 `GET /v1/tasks/{id}/session/history?q=TEXT` returns `{matches:[{event,count}]}` for case-insensitive literal matches in user messages and final replies, newest message first.
 

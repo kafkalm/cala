@@ -267,3 +267,5 @@
 .ios-app .context-skill-head input {height:36px;font-size:16px}
 .ios-app .context-skill-head input::placeholder {font-size:12px}
 .ios-app .context-skill-line {min-height:34px}
+.ios-app .fork-review {padding:5px 12px}
+.ios-app .fork-review button {min-height:36px;width:100%}

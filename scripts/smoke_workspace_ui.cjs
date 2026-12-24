@@ -61,8 +61,8 @@ async function checkLongPrompt(page,win,project){
  for(let i=0;i<100&&(await api(route)).status!=='completed';i++)await new Promise(r=>setTimeout(r,50));
  const card=p=>p.locator('[id="topic-'+topic.id+'"]');
  async function open(p){
-   await card(p).locator('.topic-more').click();
-   await p.getByRole('menuitem',{name:'开始竞赛'}).click();
+   await card(p).locator('.execution-add').click();
+   await p.locator('.topic-create-dialog .topic-switch').click();
    await p.locator('.topic-create-dialog textarea').first().waitFor();
  }
  async function close(p){

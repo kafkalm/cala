@@ -45,7 +45,7 @@ import {
   LoaderCircle,
 } from 'lucide-react';
 import type { Appearance } from '../../useAppearance';
-import { SessionReceipt, SessionTranscript, type FileContent } from './SessionContent';
+import { SessionReceipt, SessionTranscript, type ContentProps, type FileContent } from './SessionContent';
 import type { FilePatch, SessionArtifact } from './transcript';
 import { absolute, workspacePath, type RootInfo } from './fileLinks';
 import { SessionImageDialog, type ChatImage } from './SessionImageDialog';
@@ -148,6 +148,39 @@ type Interaction = {
   renderTerminal?: (active: boolean, number: number) => React.ReactNode;
   focusOnSend?: boolean;
 };
+function ForkHistory({task,related,api,content}:{
+  task: SessionTask; related: RelatedSessions; api: SessionProps['api']; content: ContentProps;
+}) {
+  const [events,setEvents]=useState<SessionEvent[]>([]);
+  const [more,setMore]=useState(true);
+  const [error,setError]=useState('');
+  const [busy,setBusy]=useState(false);
+  const parentId=task.fork_from;
+  const parent=related.tasks.find(row=>workspaceRef(row.id).id===parentId);
+  if(!parentId||!parent||!task.fork_at)return null;
+  const before=events[0]?.id??task.fork_at+1;
+  async function load(){
+    if(busy||!more)return;
+    setBusy(true);setError('');
+    try{
+      const page=await api<{events:SessionEvent[]}>('events',{task_id:parentId,before});
+      setEvents(rows=>[...page.events,...rows]);
+      setMore(page.events.length===100);
+    }catch(e){setError(workspaceError(e))}
+    finally{setBusy(false)}
+  }
+  return <div className="fork-history">
+    <details onToggle={e=>{if(e.currentTarget.open&&!events.length)void load()}}>
+      <summary>{uiText('forkFrom')} · {parent.title}</summary>
+      {busy&&!events.length&&<span role="status">{uiText('loading')}</span>}
+      {error&&<button onClick={load}>{error}</button>}
+      {!!events.length&&<SessionTranscript {...content} entries={transcript(events,{...parent,id:parentId,status:'completed'},more)}
+        agent={parent.session.agent} earlierBefore={more&&!busy&&!error?before:undefined} loadEarlier={load}/>}
+    </details>
+    <button type="button" onClick={()=>related.openTask(parent.id)}>{uiText('forkParent')} ↗</button>
+  </div>;
+}
+
 export function useSessionFile(api: SessionProps['api'], id: string) {
   const apiRef = useRef(api);
   apiRef.current = api;
@@ -1175,6 +1208,8 @@ export function useSession(
                   void detail.current(row.id).catch((err) => setError(workspaceError(err)));
             }}
           >
+            {related&&task.fork_from&&!hasEarlier&&<ForkHistory key={task.id} {...{api,task,related}}
+              content={{...contentProps,open:openFromChat}}/>}
             <SessionTranscript
               anchor={jumpAnchor ?? searchEntry?.id ?? position?.id}
               earlierBefore={hasEarlier && visible && !snapshotOnly ? events[0]?.id : undefined}

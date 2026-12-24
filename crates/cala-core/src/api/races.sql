@@ -47,3 +47,8 @@ SELECT o.id, o.archived_at, CASE
  WHEN EXISTS (SELECT 1 FROM tasks t WHERE t.topic_id=o.id)
  AND NOT EXISTS (SELECT 1 FROM tasks t WHERE t.topic_id=o.id AND (t.status<>'completed' OR t.reply_review->>'$.kind'='checking') AND NOT EXISTS(SELECT 1 FROM inactive_racers i WHERE i.id=t.id)) THEN 'done'
  ELSE 'working' END AS status FROM topics o;
+
+CREATE TABLE IF NOT EXISTS session_forks (
+ task TEXT PRIMARY KEY REFERENCES tasks(id), parent TEXT NOT NULL REFERENCES tasks(id),
+ cutoff INTEGER NOT NULL, base TEXT NOT NULL, thread TEXT, turn TEXT, account TEXT
+);

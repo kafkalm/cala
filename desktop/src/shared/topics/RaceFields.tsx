@@ -41,12 +41,12 @@ export function ExecutionOptions({kind,racing,busy,existing,change}:ExecutionPro
  </div>
 }
 
-type Props={options:AgentOptions;kind:RaceKind;entries:RaceEntry[];update:(rows:RaceEntry[])=>void;busy:boolean;api:WorkspaceApi;hostId:string;automatic:boolean;judge:(value:boolean)=>void};
-export function RaceFields({options,kind,entries,update,busy,api,hostId,automatic,judge}:Props){
+type Props={fork?:boolean;options:AgentOptions;kind:RaceKind;entries:RaceEntry[];update:(rows:RaceEntry[])=>void;busy:boolean;api:WorkspaceApi;hostId:string;automatic:boolean;judge:(value:boolean)=>void};
+export function RaceFields({fork,options,kind,entries,update,busy,api,hostId,automatic,judge}:Props){
  const team=kind==='team',worker=kind==='worker';
  const roster=useRef<HTMLDivElement>(null);
  function addEntry(){
-   update([...entries,{...entries[0]}]);
+   update([...entries,{...entries[0],prompt:undefined}]);
    requestAnimationFrame(()=>roster.current?.lastElementChild?.scrollIntoView({block:'nearest'}));
  }
  function removeEntry(index:number){
@@ -57,7 +57,7 @@ export function RaceFields({options,kind,entries,update,busy,api,hostId,automati
  }
  const add=uiText('addEntry',{value:entryLabel(entries.length)});
  const entryName=(i:number)=>(worker?uiText('workerRole'):uiText('agentLabel'))+' '+entryLabel(i);
- const pick=(index:number,key:keyof RaceEntry,label:string)=><AgentPicker openAbove options={options} label={label} value={entries[index][key]} api={api} hostId={hostId} disabled={busy}
+ const pick=(index:number,key:'agent'|'worker',label:string)=><AgentPicker openAbove options={options} label={label} value={entries[index][key]} api={api} hostId={hostId} disabled={busy}
   onChange={choice=>update(entries.map((entry,i)=>i===index?{...entry,[key]:choice}:entry))}/>;
  return <div className="race-fields">
  <div ref={roster} className={team?'race-teams':'race-agents'}>
@@ -66,6 +66,9 @@ export function RaceFields({options,kind,entries,update,busy,api,hostId,automati
  {pick(i,'agent',team?uiText('commanderRole'):entryName(i))}
  {team&&pick(i,'worker',uiText('workerRole'))}
  {entries.length>2&&<button className="race-remove" type="button" disabled={busy} onClick={()=>removeEntry(i)} aria-label={uiText('removePrefix')+entryLabel(i)}><X size={15}/></button>}
+ {fork&&<textarea rows={1} className="branch-prompt" disabled={busy} value={entries[i].prompt??''}
+   aria-label={entryLabel(i)+' · '+uiText('branchPrompt')} placeholder={uiText('branchPrompt')}
+   onChange={e=>update(entries.map((entry,n)=>n===i?{...entry,prompt:e.target.value}:entry))}/>}
  </div>)}
  </div>
  <button type="button" className="race-add" disabled={busy} onClick={addEntry}><Plus size={16}/>{add}</button>

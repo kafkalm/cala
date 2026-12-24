@@ -361,14 +361,14 @@ fn options(c: Command, name: &str, method: &str) -> Command {
             .arg(arg!(--timeout <SECONDS>).value_parser(value_parser!(u64).range(1..))),
 
         "task read" => c
-            .arg(arg!(--last "Return the latest turn and its final reply").conflicts_with_all(["after","limit","CURSOR"]))
+            .arg(arg!(--last "Return the latest turn and its final reply").conflicts_with_all(["after","limit","CURSOR","before"]))
             .arg(
                 arg!([CURSOR])
                     .hide(true)
                     .value_parser(value_parser!(u64))
                     .conflicts_with("after"),
             )
-            .arg(after)
+            .arg(after).arg(arg!(--before <EVENT> "Stop before this event").value_parser(value_parser!(i64)))
             .arg(limit),
         "task send" => c
             .arg(arg!(<TEXT> "Message or - for stdin"))
@@ -381,6 +381,8 @@ fn options(c: Command, name: &str, method: &str) -> Command {
         "task rework" => assignment(c.arg(arg!(<WORKER>).value_parser(id))),
         "task result" | "race get" => wait(c),
         "race start" => assignment(c)
+            .arg(arg!(--"fork-from" <TASK> "Fork a session into independent worktrees").value_parser(id).conflicts_with("commander"))
+            .arg(arg!(--branch <TEXT> "Extra instruction per entry, in agent order").action(ArgAction::Append).requires("fork-from"))
             .arg(arg!(--topic <ID> "Run on this Topic. Defaults to the current Topic outside Commander sessions")
                 .value_parser(id).conflicts_with("commander"))
             .arg(

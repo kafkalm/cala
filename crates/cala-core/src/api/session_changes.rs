@@ -21,12 +21,25 @@ pub(super) async fn changes(
 ) -> ApiResult {
     let (root, project, guard) = app.task_directory(&task).await?;
     use rusqlite::OptionalExtension;
-    let race_base = app.db.0.lock().unwrap().query_row("SELECT r.base FROM races r JOIN race_tasks rt ON rt.race=r.id WHERE rt.id=? AND r.decision IS NULL",[&task],|row|row.get::<_,String>(0)).optional().map_err(anyhow::Error::from)?;
+    let snapshot = app
+        .db
+        .0
+        .lock()
+        .unwrap()
+        .query_row(
+            "SELECT base FROM session_forks WHERE task=?1 UNION ALL
+         SELECT r.base FROM races r JOIN race_tasks rt ON rt.race=r.id
+         WHERE rt.id=?1 AND r.decision IS NULL",
+            [&task],
+            |row| row.get::<_, String>(0),
+        )
+        .optional()
+        .map_err(anyhow::Error::from)?;
     let result = tokio::task::spawn_blocking(move || {
         if input.head == Some(true) {
             return head_text(&root, input.path.as_deref().context("Missing path")?);
         }
-        let base = if let Some(base) = race_base {
+        let base = if let Some(base) = snapshot {
             base
         } else if guard.is_some() {
             let project_head = git(&project, &["rev-parse", "HEAD"])?;

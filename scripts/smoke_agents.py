@@ -470,6 +470,17 @@ with tempfile.TemporaryDirectory(prefix='cala-test-') as tmp:
         request(switch+'?request_id=unknown',status=404)
         assert request(switch,spec)['status']=='delivered' and request(route)['session']==back['session']
         print('PASS: live agent switch, approval expiry, portable history, native Codex history injection, restart and idempotency')
+        for agent in ('claude','pi'):
+            tid=start_task('fixture-long-handoff')
+            wait(tid)
+            route='/v1/tasks/'+tid
+            request(route+'/switch-agent',{'request_id':'long','agent':agent,'prompt':'verify long handoff'})
+            for _ in range(120):
+                state=request(route)
+                if state['session']['agent']==agent and state['status']!='running':break
+                time.sleep(.03)
+            assert state['session']['agent']==agent and state['status']=='completed', (agent,state['status'])
+        print('PASS: Claude and Pi recover the original 360 KB tool output from a shortened Codex handoff')
         for agent in request('/v1/agents')['agents']:
             modes=agent['capabilities']['permission_modes']
             if agent['id']=='agy':assert modes==['ask_for_approval','approve_for_me','full_access']

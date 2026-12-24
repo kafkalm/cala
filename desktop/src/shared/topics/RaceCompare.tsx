@@ -1,6 +1,8 @@
 import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Tabs } from '@base-ui/react/tabs';
 import { ChevronRight, LayoutGrid, Pin, Search, X } from 'lucide-react';
+import { workspaceError } from '../../api/workspace';
+import { workspaceRef } from '../../api/workspaceSnapshot';
 import { uiText } from '../../i18n';
 import { duration } from '../../i18n/format';
 import { Modal } from '../../ui/Modal';
@@ -9,7 +11,7 @@ import { AgentIcon, useAgentAccess } from './AgentPicker';
 import { raceAgentDescription as describe } from './CardExtensions';
 import { RaceBadge, statusText } from './RaceRoster';
 import { useRaceActions } from './RaceRound';
-import { raceAttention, raceStatus, type BoardRace } from './raceBoard';
+import { complete, raceAttention, raceStatus, type BoardRace } from './raceBoard';
 import { entryLabel } from './raceDraft';
 import type { ExecutionTask } from './TopicExecutionCard';
 
@@ -66,6 +68,27 @@ export function useComparison({ session, view }: Pick<RacePageProps, 'session' |
   };
 }
 type Comparison = ReturnType<typeof useComparison>;
+
+export function ForkReview({state}: {state:Comparison}) {
+  const {round:{race,groups},session:{related,api,refresh}}=state;
+  const [busy,setBusy]=useState(false);
+  const [error,setError]=useState('');
+  const id=groups[0]?.[0]?.fork_from;
+  const parent=id&&related?.tasks.find(t=>workspaceRef(t.id).id===id);
+  if(!parent||!related||groups.filter(complete).length<2)return null;
+  return <div className="fork-review">
+    <button disabled={busy||parent.status!=='completed'} aria-busy={busy} onClick={async()=>{
+      setBusy(true);setError('');
+      try {
+        const prompt=uiText('forkReview')+'\n`cala race get '+race.id+'` · `cala task read ID --last` · `cala task changes ID`';
+        await api('reply',{id,prompt,expected_idle:true});
+        related.openTask(parent.id);
+        void refresh();
+      }catch(e){setError(workspaceError(e));setBusy(false)}
+    }}>{uiText(busy?'loading':'compareFork')}</button>
+    {error&&<span role="alert">{error}</span>}
+  </div>;
+}
 
 export function EntryTabs({ state }: { state: Comparison }) {
   const { round: { groups }, index, choose, pinned, showDirectory } = state;

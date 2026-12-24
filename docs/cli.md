@@ -25,6 +25,8 @@ flowchart LR
 | 追问并取回本轮结果 | `cala task send ID --if-idle --wait '补充测试结果'` |
 | 从会话交给 Bot 代办 | `cala bot ask --wait '请启动登录页草稿，并告诉我任务 ID'` |
 | 在当前会话发起协作 | `cala task create '{"topic_id":"TOPIC","agent":"claude","title":"检查兼容性","prompt":"检查登录兼容性，只反馈问题"}'`，再用 `cala task run ID --wait` |
+| 单路 Fork | `cala task create '{"topic_id":"TOPIC","fork_from":"TASK","agent":"claude","title":"验证方案","prompt":"验证调研结论"}'`，再用 `cala task run CHILD --wait` |
+| 从调研会话分两路对比 | `cala race start --fork-from TASK --agent claude --agent pi --branch '前缀索引' --branch '全文索引' --wait '对比查询耗时'` |
 | 在当前 Topic 开竞赛 | `cala race start --agent codex --agent claude --wait '分别出一版方案'` |
 | 定位项目与进度 | `cala project list` → `cala topic list PROJECT` → `cala task list TOPIC` |
 | 查原生 Agent 会话 ID 和工作目录 | 在原项目目录运行 `cala project sessions`，或从任意目录运行 `cala project sessions PROJECT`。[各客户端的打开方式](agents.md#find-a-task-in-its-native-client) |
@@ -76,6 +78,8 @@ cala race get RACE
 cala race choose RACE WORKER
 ```
 
+- `--fork-from` 使用同一 Topic 的父任务 ID。终端调用另传 `--topic TOPIC`。省略 `--branch` 时各路执行同一要求，提供时按 Agent 顺序每路一项。当前会话可以在运行中 Fork 自己，尚未写入会话的结论应放在共用要求里。通过 `cala race get RACE`、`cala task read CHILD --last` 和 `cala task changes CHILD` 对比回复和代码，采用操作留给用户。
+- `cala task read PARENT --before EVENT --limit 20` 只返回截止事件之前的原文。分叉时以历史提示中给出的命令为准，翻页时保留 `--before`。
 - `task create` 创建普通任务。Commander 用 `task dispatch` 按执行配置派工，`task rework` 继续同一个 Worker 和 Session。竞赛用多个 `--agent AGENT[:MODEL]`，候选各有独立工作区。指挥只能为自己的自动评选竞赛选结果。保留原方案用 `race choose RACE original`。
 - 默认提交后返回回执。加 `--wait` 等到结束，`--timeout 30` 限制本次等待。超时、关终端都不会取消已提交的任务。按报错中的命令查询原回执，或用 `task result REQUEST --wait`、`race get RACE --wait` 继续等待。审批和私密问题留在原会话。
 - `--request ID` 标识一次派工、返工或竞赛。同一指挥重试时复用原编号和内容，下一次独立委派用新编号。未提供时 CLI 取 `--key` 的值或生成 UUID。
@@ -95,7 +99,7 @@ cala race choose RACE WORKER
 | 客户端 | 指令和上下文 |
 | --- | --- |
 | Codex | `developerInstructions` 提供角色说明。`additionalContext` 把窗口、记忆和引用等分别标为 `untrusted`。交接时优先用 `thread/inject_items` 保留真实的用户和助手角色 |
-| Claude Code | `--append-system-prompt` |
+| Claude Code | `--append-system-prompt`，交接历史时用 `--append-system-prompt-file` 传入临时文件，避免超过系统启动参数长度 |
 | Antigravity | ACP 协商 `_meta.antigravity.systemPrompt.append`。Bot 每轮刷新独立委托目录下的窗口数据 |
 | OpenCode、Pi | 临时配置目录保留原有指令，分别使用 `AGENTS.md` 和 `AGENTS.override.md`。Bot 的窗口数据放入独立委托目录，项目内文件不变 |
 | DSH | 进程专用的 `--patch` 注册系统指令段，每次组装时读取当前会话的数据 |

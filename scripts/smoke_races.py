@@ -247,12 +247,66 @@ def run():
     print("PASS existing Topics, teams, rework, worker race, conflict, adoption and repeated race")
 
 
+def test_forks():
+    def done(task):
+        for _ in range(150):
+            state=call("tasks/"+task)
+            if state["status"]=="completed":
+                return state
+            assert state["status"]!="failed", (state["title"],"failed")
+            time.sleep(.1)
+        raise AssertionError(state["status"])
+    parent=call("topics/start",dict(project_id="inspiration",title="Research",prompt="fixture-long-handoff",**agent))["task"]
+    source=done(parent["id"])
+    origin=checkout(source["id"])
+    (origin/"draft").write_text("initial")
+    fork=dict(fork_from=source["id"],fork_at=source["completed_event"])
+    body=dict(topic_id=source["topic_id"],title="Review",prompt="Review",**agent,**fork)
+    child=call("tasks",body)
+    assert child["parent_task_id"]==source["id"]
+    copy=checkout(child["id"])
+    assert copy!=origin and (copy/"draft").read_text()=="initial"
+    assert not call("tasks/"+child["id"]+"/changes")["entries"]
+    delayed=call("tasks",dict(body,agent="claude",model="fixture-claude",prompt="verify fork"))
+    contestants=[dict(agent=dict(agent=name),prompt="verify fork") for name in ["claude","pi"]]
+    race=call("topics/"+source["topic_id"]+"/races",dict(prompt="",race=dict(kind="individual",contestants=contestants,**fork)))["race"]
+    a,b=finished(race)
+    assert len({origin,copy,checkout(a),checkout(b)})==4
+    for task in (a,b):
+        assert call("tasks/"+task)["fork_at"]==fork["fork_at"]
+        assert (checkout(task)/"draft").read_text()=="initial"
+        (checkout(task)/"draft").write_text(task)
+        assert len(call("tasks/"+task+"/changes")["entries"])==1
+    assert (origin/"draft").read_text()=="initial"
+    call("tasks/"+source["id"]+"/reply",dict(prompt="later parent message"))
+    done(source["id"])
+    call("tasks",body,expected=400)
+    for task in (child,delayed):
+        call("tasks/"+task["id"]+"/run",{})
+        result=done(task["id"])
+        assert result["session"]["native_session_id"]!=source["session"]["native_session_id"]
+    assert prompts(child["id"])==["Review"]
+    events=call("events?task_id="+child["id"])["events"]
+    native=next(e["payload"]["params"] for e in events if e["payload"].get("method")=="fixture/fork")
+    assert native==dict(parent=source["session"]["native_session_id"],turn="turn-1")
+    assert call("tasks/"+source["id"])["session"]["native_session_id"]==source["session"]["native_session_id"]
+    call("races/"+race+"/adopt",dict(task_id="original"))
+    cli_parent=call("topics/start",dict(project_id="inspiration",title="Compare",prompt="fixture-fork-race",**agent))["task"]
+    done(cli_parent["id"])
+    print("PASS isolated forks, native thread, cross-agent recovery, parent cutoff and CLI comparison")
+
+
 with tempfile.TemporaryDirectory() as temp:
     env = dict(os.environ, CALA_LISTEN="127.0.0.1:0", CALA_TOKEN=token, CALA_DATA_DIR=temp,
                CALA_CODEX_BIN=str(ROOT / "scripts/fixtures/codex.py"))
+    peer=ROOT/"scripts/fixtures/other_agent.py"
+    pi=Path(temp)/"pi"
+    pi.symlink_to(peer)
+    env.update(CALA_CLAUDE_BIN=str(peer),CALA_PI_BIN=str(pi))
     with subprocess.Popen([ROOT / "target/debug/cala-core"], env=env, stderr=subprocess.PIPE, text=True) as core:
         try:
             base = "http://" + core.stderr.readline().split("listening on ")[1].split()[0]
             run()
+            test_forks()
         finally:
             core.terminate()

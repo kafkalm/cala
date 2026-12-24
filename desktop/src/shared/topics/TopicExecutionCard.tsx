@@ -69,7 +69,7 @@ function SessionList({nodes,branches,render}:{nodes:SessionNode[];branches:Map<s
   </div>;
 }
 
-export function TopicExecutionCard({title,projectHeading,topic,order=defaultExtensions,zones,api,refresh,tasks,activeTask,onTask,onAdd,onAttention,snapshotAt,actions,rounds,expansion}:{expansion:Map<string,boolean>;rounds?:{ordinary:ExecutionTask[];current:BoardRace[];history:BoardRace[]};title:string;projectHeading?:React.ReactNode;topic:Snapshot['topics'][number];order?:string[];zones?:import('./cardExtensionModel').ZoneMap;api:WorkspaceApi;refresh:()=>Promise<void>;tasks:ExecutionTask[];activeTask:string;onTask:OpenTask;onAdd:()=>void;onAttention:OpenTask;snapshotAt?:number;actions:(anchor:TopicMenuAnchor|undefined,close:()=>void)=>React.ReactNode}){
+export function TopicExecutionCard({title,projectHeading,topic,order=defaultExtensions,zones,api,refresh,tasks,activeTask,onTask,onAdd,onAttention,snapshotAt,actions,rounds,expansion}:{expansion:Map<string,boolean>;rounds?:{ordinary:ExecutionTask[];current:BoardRace[];history:BoardRace[]};title:string;projectHeading?:React.ReactNode;topic:Snapshot['topics'][number];order?:string[];zones?:import('./cardExtensionModel').ZoneMap;api:WorkspaceApi;refresh:()=>Promise<void>;tasks:ExecutionTask[];activeTask:string;onTask:OpenTask;onAdd:(source?:ExecutionTask)=>void;onAttention:OpenTask;snapshotAt?:number;actions:(anchor:TopicMenuAnchor|undefined,close:()=>void)=>React.ReactNode}){
   const [anchor,setAnchor]=useState<TopicMenuAnchor>();
   function openTopicMenu(event:React.MouseEvent<HTMLElement>){
     const {currentTarget:card,target,clientX,clientY}=event;
@@ -115,18 +115,19 @@ export function TopicExecutionCard({title,projectHeading,topic,order=defaultExte
       task.attention?.kind==='unknown'?uiText('pendingVerification'):task.attention?.title||(task.status==='waiting_for_approval'?uiText('reviewRequest'):uiText('answerQuestion'));
     const team=branches.get(workspaceRef(task.id).id);
     const identity=[agent.name,agent.model].filter(Boolean).join(' · ');
-    const name=adopted?label:entry!=null?identity:taskHeading(task,entry,topic);
+    const name=adopted?label:entry!=null&&!task.fork_from?identity:taskHeading(task,entry,topic);
     const titleText=entry==null?name:task.title+' · '+agent.full;
     const preview=formatTaskPreview(task,state,needsAction?actionText:undefined);
     const canGit=!history&&finishedIds.has(task.id);
+    const canMenu=canGit||(!history&&task.status==='completed'&&task.race_state!=='inactive');
     function openGit(anchor:HTMLElement){select({anchor,session:task,whole:false})}
-    const more=canGit&&<button type="button" className="session-git-more" aria-haspopup="menu"
+    const more=canMenu&&<button type="button" className="session-git-more" aria-haspopup="menu"
       aria-label={uiText('sessionActions')+' · '+titleText} onClick={e=>openGit(e.currentTarget)}>
       <MoreHorizontal size={16}/>
     </button>;
     const link=<button type="button" className="board-task-link execution-task-link" data-direct={sharedTitle||undefined} data-has-preview={!!preview||undefined} data-board-task={task.id} title={titleText} aria-label={entry!=null?titleText+' · '+label:undefined} aria-current={activeTask===task.id||undefined}
-      onContextMenu={canGit?e=>{e.preventDefault();openGit(e.currentTarget)}:undefined}
-      onKeyDown={canGit?e=>{if(e.key==='ContextMenu'||(e.shiftKey&&e.key==='F10')){e.preventDefault();openGit(e.currentTarget)}}:undefined}
+      onContextMenu={canMenu?e=>{e.preventDefault();openGit(e.currentTarget)}:undefined}
+      onKeyDown={canMenu?e=>{if(e.key==='ContextMenu'||(e.shiftKey&&e.key==='F10')){e.preventDefault();openGit(e.currentTarget)}}:undefined}
       onClick={e=>(needsAction?onAttention:onTask)(task,e.currentTarget,e)}>
       {sharedTitle?<span className="execution-direct-head">
         <span className="execution-task-title">
@@ -134,13 +135,13 @@ export function TopicExecutionCard({title,projectHeading,topic,order=defaultExte
           <span className="sr-only">{title} · </span>
           <span className="execution-direct-status">{label}</span>
         </span>
-        {!canGit&&<ChevronRight size={14} aria-hidden="true"/>}
+        {!canMenu&&<ChevronRight size={14} aria-hidden="true"/>}
       </span>:<span className="execution-task-title">
         {entry!=null&&!adopted?<RaceBadge index={entry} status={status}/>:needsAction?<ActionIcon size={14} aria-label={label}/>:team?<UsersRound size={15} aria-label={uiText('collaborate')+' · '+label}/>:<StateIcon size={14} aria-label={label}/>}
         {visible.length>1&&isUnread(task)&&<span className="activity-dot" role="img" aria-label={uiText('unread')}/>}
         <span className="execution-task-name">{name}</span>
-        {(adopted||(!child&&entry==null&&order.includes('agent')))&&<span className="session-agent" title={agent.full}>{adopted?identity:agent.name}</span>}
-        {!canGit&&!team&&!action&&<ChevronRight className="session-open" size={14} aria-hidden="true"/>}
+        {(adopted||(entry!=null&&task.fork_from)||(!child&&entry==null&&order.includes('agent')))&&<span className="session-agent" title={agent.full}>{adopted?identity:agent.name}</span>}
+        {!canMenu&&!team&&!action&&<ChevronRight className="session-open" size={14} aria-hidden="true"/>}
       </span>}
       {needsAction&&<span className="execution-request">
         <span>{state==='issue'&&preview?preview.text:actionText}</span>
@@ -183,7 +184,7 @@ export function TopicExecutionCard({title,projectHeading,topic,order=defaultExte
     </Collapsible.Root>;
   }
   return <article onContextMenu={openTopicMenu} className="content-card topic-group execution-card" data-shared-title={sharedTitle||undefined} data-offline={topic.device?.state==='offline'||undefined}>
-    <button className="execution-add" aria-label={uiText('addTask')} title={uiText('addTask')} onClick={onAdd}><Plus size={15}/></button>
+    <button className="execution-add" aria-label={uiText('addTask')} title={uiText('addTask')} onClick={()=>onAdd()}><Plus size={15}/></button>
     {actions(anchor,()=>setAnchor(undefined))}
     <details open={initiallyOpen} onToggle={event=>{
       if(event.currentTarget.open)expansion.delete(topic.id);
@@ -203,7 +204,7 @@ export function TopicExecutionCard({title,projectHeading,topic,order=defaultExte
         {large&&<SessionDirectory {...{title,topic,tasks,races,onTask,onAttention}}/>}
       </CardExtensions>
     </details>
-    {selection&&topic.git&&<GitActions selection={selection} name={taskHeading(selection.session,undefined,topic)} git={topic.git} api={api} refresh={refresh}
+    {selection&&<GitActions onFork={()=>{select(undefined);onAdd(selection.session)}} selection={selection} name={taskHeading(selection.session,undefined,topic)} git={finishedIds.has(selection.session.id)?topic.git:undefined} api={api} refresh={refresh}
       enabled={finishedIds.has(selection.session.id)&&topic.device?.state!=='offline'}
       running={checkout.filter(t=>t.status==='running').length} close={()=>select(undefined)}/>}
   </article>;

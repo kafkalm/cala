@@ -229,3 +229,12 @@
  .ios-app .race-entry .agent-trigger-access {font-size:var(--type-meta)}
  .ios-app .race-agents .race-entry {padding-block:3px}
 }
+.ios-app .topic-create-dialog:has(.branch-prompt) {
+  .race-fields:has(.race-agents) {min-height:240px}
+  .topic-intent {height:2lh}
+  .topic-compose-field:not(:has(.topic-attachment-tray)) {
+    display:flex;flex-direction:row;align-items:center;gap:6px;padding-block:6px;
+    .topic-intent {flex:1;min-width:0;margin:0}
+  }
+  .branch-prompt {font-size:16px}
+}

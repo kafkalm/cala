@@ -9,7 +9,7 @@ import time
 from pathlib import Path
 
 sys.dont_write_bytecode = True
-from delegation import check_skill, exercise, radar_decision
+from delegation import check_skill, cli, exercise, radar_decision
 guide = ''
 dsh_file = None
 server=None
@@ -47,6 +47,8 @@ if claude:
     assert set(servers) <= {'cala','cala_ui'}
     assert all(s['type']=='http' and isinstance(s['headers'],dict) for s in servers.values())
     guide = args[args.index('--append-system-prompt')+1] if '--append-system-prompt' in args else ''
+    if '--append-system-prompt-file' in args:
+        guide = Path(args[args.index('--append-system-prompt-file')+1]).read_text()
     check_skill(guide)
     server=servers.get("cala")
     frontend=servers.get("cala_ui")
@@ -274,6 +276,26 @@ for line in sys.stdin:
             exercise(server)
             finish(text='Verified by commander')
             continue
+        if prompt in ('verify long handoff','verify fork'):
+            history=json.loads(guide.split('\nCala data: ',1)[1])['history']
+            assert history[0]['text']=='fixture-long-handoff'
+            tool=next(e for e in history if e['role']=='tool')
+            assert len(tool['text'])<=2000 and '[omitted]' in tool['text']
+            assert history[-2]['text']=='Research complete'
+            assert history[-1]['role']=='notice'
+            if prompt=='verify fork':
+                assert '--before' in history[-1]['text'] and '--before' in tool['original']
+                command=history[-1]['text'].split('`')[1].split()
+                page=cli(*command[1:])
+                assert page['entries'][0]['text']=='fixture-long-handoff'
+                assert 'later parent message' not in json.dumps(page)
+            else:
+                assert 'cala task read --limit 20' in history[-1]['text']
+            command=tool['original'].split()
+            assert command[:3]==['cala','task','read']
+            original=cli(*command[1:])['entries'][0]
+            assert original['event_id']==tool['event_id']
+            assert json.loads(original['text'])['output']=='日志'*60000
         if prompt=='review handoff fixture':
             assert '"text":"approve"' in guide and 'cala task read' in guide
             assert '--resume=' not in ' '.join(args)

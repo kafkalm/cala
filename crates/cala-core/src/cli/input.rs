@@ -100,7 +100,9 @@ pub fn prepare(name: &str, args: &ArgMatches, ctx: &Value) -> Result<Request> {
         template
     };
     let template = if name == "race start"
-        && (get("topic").is_some() || (get("commander").is_none() && ctx["role"] != "commander"))
+        && (get("fork-from").is_some()
+            || get("topic").is_some()
+            || (get("commander").is_none() && ctx["role"] != "commander"))
     {
         "/v1/topics/{topic}/races"
     } else if name == "task read" && args.get_flag("last") {
@@ -327,6 +329,12 @@ pub fn prepare(name: &str, args: &ArgMatches, ctx: &Value) -> Result<Request> {
         "race get" => param("summary", Some("true")),
         "task read" => {
             let after = number("after").or_else(|| number("CURSOR"));
+            param(
+                "before",
+                args.get_one::<i64>("before")
+                    .map(|v| v.to_string())
+                    .as_deref(),
+            );
             param("after", after.map(|v| v.to_string()).as_deref());
             param("limit", number("limit").map(|v| v.to_string()).as_deref());
         }
@@ -358,6 +366,15 @@ pub fn prepare(name: &str, args: &ArgMatches, ctx: &Value) -> Result<Request> {
                     agents.push(choice);
                 }
                 ensure!(agents.len() >= 2, "Use --agent at least twice");
+                if let Some(id) = get("fork-from") {
+                    job["fork_from"] = id.into();
+                }
+                if let Some(values) = args.get_many::<String>("branch") {
+                    ensure!(values.len() == agents.len(), "Use one --branch per agent");
+                    for (entry, part) in agents.iter_mut().zip(values) {
+                        entry["prompt"] = part.clone().into();
+                    }
+                }
                 job["agents"] = agents.into();
             }
             body = Some(job);

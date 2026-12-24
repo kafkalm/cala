@@ -17,7 +17,7 @@ import {SubmitButton} from '../../ui/SubmitButton';
 import React,{useEffect,useLayoutEffect,useRef,useState} from 'react';
 import {ChevronRight,Command,CornerDownLeft,FolderOpen,Laptop,Monitor,X,LoaderCircle} from 'lucide-react';
 import {ExecutionOptions,RaceFields,RaceInfo,raceLabel,type RaceSource} from './RaceFields';
-import {entriesFor,type RaceEntry,type RaceKind} from './raceDraft';
+import {selection,entriesFor,type RaceEntry,type RaceKind} from './raceDraft';
 import {ChoicePicker} from '../../ui/ChoicePicker';
 import type {Appearance} from '../../useAppearance';
 import {AgentPicker,AgentIcon,agentNames,useAgentAccess,type AgentSelection} from './AgentPicker';
@@ -35,15 +35,21 @@ function restoreFiles(key:string):DraftAttachment[]{
   }
   return [...uploaded,...names.map(name=>({name}))];
 }
-export function TopicCreateDialog({foldExecution,multiline,appearance,api,projects,initialProject,initialHost='',initialPrompt='',source,destination,paused=false,close,created}:{foldExecution?:boolean;multiline?:boolean;paused?:boolean;source?:RaceSource;destination?:{id:string;title:string;racing:boolean;start:(task:SessionTask)=>void};appearance:Appearance;api:WorkspaceApi;projects:TopicProject[];initialProject:string;initialHost?:string;initialPrompt?:string;close:()=>void;created:(result:CreatedTopic,hostId:string)=>void}){
+export function TopicCreateDialog({foldExecution,multiline,appearance,api,projects,initialProject,initialHost='',initialPrompt='',source,destination,paused=false,close,created}:{foldExecution?:boolean;multiline?:boolean;paused?:boolean;source?:RaceSource;destination?:{sessions:SessionTask[];fork?:SessionTask;prompt?:string;promptTask?:string;id:string;title:string;racing:boolean;start:(task:SessionTask)=>void};appearance:Appearance;api:WorkspaceApi;projects:TopicProject[];initialProject:string;initialHost?:string;initialPrompt?:string;close:()=>void;created:(result:CreatedTopic,hostId:string)=>void}){
 
-  const draftKey=scopedKey(destination?'sessionDraft.'+initialHost+'.'+destination.id:'topicDraft.'+initialHost+'.'+(source?.id||initialProject));
+  const autoPrompt=useRef(false);
+  const [parent,setParent]=useState(destination?.fork);
+  const candidates=destination?.sessions.filter(s=>s.status==='completed'&&s.race_state!=='inactive')??[];
+  if(parent&&!candidates.some(t=>t.id===parent.id))candidates.unshift(parent);
+  const promptTask=source?.promptTask??destination?.promptTask;
+  const draftKey=scopedKey(destination?'sessionDraft.'+initialHost+'.'+destination.id+(destination.fork?'.'+destination.fork.id:''):'topicDraft.'+initialHost+'.'+(source?.id||initialProject));
   const [hostId,setHostId]=useState(initialHost),[project,setProject]=useState(initialProject);
   const [text,updatePrompt]=useState(()=>
     initialPrompt||offlineDrafts()?.getItem(draftKey)||(source?.promptTask?undefined:'')
   );
   const prompt=text??'',restoring=text===undefined;
   function setPrompt(value:string){
+    autoPrompt.current=false;
     updatePrompt(value);
     offlineDrafts()?.setItem(draftKey,value);
   }
@@ -56,13 +62,13 @@ export function TopicCreateDialog({foldExecution,multiline,appearance,api,projec
   const team=kind==='team',multi=team&&!racing;
   const lead=source?.lead??commander;
   const draft=team?teams:individuals;
-  const entries=draft??entriesFor(agent,team?lead??null:null,installed??[]);
+  const entries=draft??entriesFor(agent,team?lead??null:null,parent?[]:installed??[]);
   const [busy,setBusy]=useState(false),[error,setError]=useState('');
   useEffect(()=>{
-    if(!restoring||!source?.promptTask)return;
+    if(!restoring||!promptTask)return;
     let current=true;
     // A slow read must never replace edits, even if the user cleared the input.
-    api<SessionTask>('getTask',{id:source.promptTask,hostId:initialHost})
+    api<SessionTask>('getTask',{id:promptTask,hostId:initialHost})
       .then(task=>{if(current)updatePrompt(typed=>typed??task.prompt??'')})
       .catch(e=>{
         if(!current)return;
@@ -70,7 +76,7 @@ export function TopicCreateDialog({foldExecution,multiline,appearance,api,projec
         updatePrompt(typed=>typed??'');
       });
     return()=>{current=false};
-  },[api,source?.promptTask,initialHost,restoring]);
+  },[api,promptTask,initialHost,restoring]);
   const [files,setFiles]=useState(()=>restoreFiles(draftKey));
   function selectFiles(next:DraftAttachment[]){
     setError('');
@@ -98,7 +104,7 @@ export function TopicCreateDialog({foldExecution,multiline,appearance,api,projec
   useEffect(()=>{
     setError('');setTeams(undefined);setIndividuals(undefined);
     if(!selected)return;
-    setAgent(source?.agent??projectAgent);
+    setAgent(selection(parent?.session)??source?.agent??projectAgent);
   },[project,hostId,Boolean(selected)]);
   useLayoutEffect(()=>{
     setCommander(undefined);
@@ -131,17 +137,18 @@ export function TopicCreateDialog({foldExecution,multiline,appearance,api,projec
   const missingAgent=racing
     ?entries.some(entry=>missing(entry.agent)||team&&missing(entry.worker))
     :missing(agent)||multi&&lead&&missing(lead);
-  const blocked=busy||preparing||missingAgent||!selected||files.some(needsFile)||!prompt.trim();
+  const blocked=busy||preparing||missingAgent||!selected||files.some(needsFile)||(!prompt.trim()&&!(parent&&racing&&entries.every(e=>e.prompt?.trim())));
   async function submit(e:React.FormEvent){e.preventDefault();if(blocked)return;setBusy(true);setError('');
     const title=titleFromPrompt(prompt);
     try{setUploading(files.some(item=>item.file));const uploaded=await uploadAttachments(api,hostId,files);
     setUploading(false);offlineDrafts()?.setItem(draftKey+'.uploaded',JSON.stringify(uploaded));
-    const race={kind,contestants:entries.map(({agent,worker})=>team?{agent,worker}:{agent}),commander:source?.commander,automatic};
+    const fork=parent?{fork_from:workspaceRef(parent.id).id,fork_at:parent.completed_event}:undefined;
+    const race={kind,...fork,contestants:entries.map(({agent,worker,prompt})=>({agent,worker:team?worker:undefined,prompt:parent?prompt:undefined})),commander:source?.commander,automatic};
     const topicId=source?.id??destination?.id;
     const payload={attachments:uploaded,prompt,
       commander:multi?lead:undefined,
       ...(topicId?(racing?{id:topicId}:{topic_id:topicId,title}):{project_id:project,title,auto_title:true}),
-      ...(racing?{race}:destination?{...agent,collaborate:multi}:{...agent,orchestrate:multi})};
+      ...(racing?{race}:destination?{...agent,...fork,collaborate:multi}:{...agent,orchestrate:multi})};
     const encoded=JSON.stringify({hostId,...payload});
     if(submission.current?.body!==encoded)submission.current={body:encoded,key:newId()};
     offlineDrafts()?.setItem(draftKey+'.submission',JSON.stringify(submission.current));
@@ -159,6 +166,13 @@ export function TopicCreateDialog({foldExecution,multiline,appearance,api,projec
   if(paused)return null;
   const execution=<ExecutionOptions {...{kind,racing,busy}} existing={!!source||!!destination?.racing} change={(next,enabled)=>{
     if(kind!==next||racing!==enabled)previousHeight.current=fields.current!.offsetHeight;
+    if(destination&&!parent&&enabled&&!racing){
+      if(!prompt.trim()){
+        autoPrompt.current=true;
+        updatePrompt(promptTask?undefined:destination.prompt??'');
+      }
+    }
+    if(!enabled&&autoPrompt.current){updatePrompt('');autoPrompt.current=false}
     setKind(next);setRacing(enabled);setError('');
   }}/>;
   return <Modal className="project-editor project-sheet topic-create-dialog" aria-labelledby="topic-create-title" onClose={()=>{if(!busy)close()}}>
@@ -173,10 +187,21 @@ export function TopicCreateDialog({foldExecution,multiline,appearance,api,projec
           <FolderOpen size={15} aria-hidden="true"/>
           <span>{selected?.name}</span><span aria-hidden="true">/</span><span>{destination.title}</span>
         </div>:source?<div className="race-source">{source.title}{source.commander&&source.lead&&<span>{appearance.t('commanderRole')} <AgentIcon agent={source.lead.agent} size={16}/>{agentNames[source.lead.agent]}</span>}</div>:<div className="topic-destination">{(canManageDevices()||hosts.size>0)&&<ChoicePicker label={uiText('device')} value={hostId} onChange={switchHost} disabled={busy} items={[{value:'',label:canManageDevices()?uiText('thisMac'):entryName()||uiText('device'),icon:<Laptop size={19}/>},...Array.from(hosts,([value,label])=>({value,label,icon:<Monitor size={19}/>}))]}/>}<ChoicePicker label={uiText('project')} value={project} onChange={setProject} disabled={busy||!available.length} items={available.map(p=>({value:p.id,label:p.name,icon:<FolderOpen size={19}/>}))}/></div>}
+      {!!candidates.length&&<div className="topic-destination fork-source">
+        <ChoicePicker label={uiText('forkFrom')} disabled={busy} value={parent?.id??''}
+          items={[{value:'',label:uiText('blankSession')},...candidates.map(t=>({value:t.id,label:t.title,icon:<AgentIcon agent={t.session.agent} size={16}/>}))]}
+          onChange={id=>{
+            const next=candidates.find(t=>t.id===id);
+            setParent(next);
+            if(autoPrompt.current){updatePrompt('');autoPrompt.current=false}
+            setAgent(selection(next?.session)??projectAgent);
+            setError('');
+          }}/>
+      </div>}
       <CreationAttachments files={files} onChange={selectFiles} onError={setError} disabled={busy}>
         {pasteImages=><ComposerInput multiline={multiline} composer={composer} api={api} agent={recipient.agent}
-          project={{id:selected?.id??'',hostId,providerId:recipient.provider_id}}
-          label={uiText('whatWouldYouLikeToDo')} placeholder={uiText('topicPromptPlaceholder')}
+          project={{optional:!!parent&&racing,id:selected?.id??'',hostId,providerId:recipient.provider_id}}
+          label={uiText('whatWouldYouLikeToDo')} placeholder={uiText(parent&&racing?'sharedTask':'topicPromptPlaceholder')}
           draft={prompt} setDraft={setPrompt} paste={pasteImages} disabled={busy}/>}
       </CreationAttachments>
       <div className="topic-execution">
@@ -185,7 +210,7 @@ export function TopicCreateDialog({foldExecution,multiline,appearance,api,projec
           {execution}
         </details>:execution}
         {preparing?<div className="race-loading" role="status"><LoaderCircle className="spin" size={16}/>{uiText('loading')}</div>:
-          racing?<RaceFields {...{kind,entries,busy,api,hostId,automatic,judge,options}} update={team?setTeams:setIndividuals}/>:
+          racing?<RaceFields fork={!!parent} {...{kind,entries,busy,api,hostId,automatic,judge,options}} update={team?setTeams:setIndividuals}/>:
           <div className={multi?'race-entry is-team':'solo-agent'}>
             {multi&&<AgentPicker {...picker} label={appearance.t('commanderRole')} value={lead??projectAgent} onChange={setCommander}/>}
             <AgentPicker {...picker} label={multi?appearance.t('workerRole'):uiText('agentLabel')} value={agent} onChange={setAgent}/>

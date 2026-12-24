@@ -9,6 +9,8 @@ const { randomUUID } = require('node:crypto');
 const root = path.resolve(__dirname, '..');
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'cala-race-ui-'));
 const token = randomUUID();
+const pi = path.join(dir, 'pi');
+fs.symlinkSync(path.join(root, 'scripts/fixtures/other_agent.py'), pi);
 const core = spawn(path.join(root, 'target/debug/cala-core'), [], {
   cwd: root,
   env: {
@@ -16,6 +18,7 @@ const core = spawn(path.join(root, 'target/debug/cala-core'), [], {
     CALA_LISTEN: '127.0.0.1:0',
     CALA_DATA_DIR: path.join(dir, 'core'),
     CALA_TOKEN: token,
+    CALA_PI_BIN: pi,
     CALA_CODEX_BIN: path.join(root, 'scripts/fixtures/codex.py'),
     CALA_CLAUDE_BIN: path.join(root, 'scripts/fixtures/other_agent.py'),
   },
@@ -482,9 +485,104 @@ async function attention() {
   console.log('PASS one global decision, direct comparison and removal after adoption on both clients');
 }
 
+async function forkSessions() {
+  const title='调研搜索索引 · 中文匹配和长内容检索在两个工作区的表现';
+  const {topic,task}=await api('topics/start',{project_id:'inspiration',title,prompt:'fixture-long-handoff',agent:'codex'});
+  const card=p=>p.locator('[id="topic-'+topic.id+'"] .execution-card');
+  await phone.locator('.mobile-stages button[data-stage=SHIPPED]').tap();
+  for(const p of [phone,desktop]){
+    const mobile=p===phone;
+    const form=p.locator('.topic-create-dialog');
+    const row=card(p).locator('.execution-task-link').first();
+    await card(p).locator('.session-git-more').first().waitFor();
+    if(mobile)await card(p).locator('.session-git-more').first().tap();
+    else await row.click({button:'right'});
+    await p.getByRole('menuitem',{name:'Fork',exact:true}).click();
+    await form.locator('.fork-source').getByText(title,{exact:true}).waitFor();
+    assert.equal(await form.locator('textarea').first().inputValue(),'');
+    if(mobile)await form.locator('.mobile-disclosure > summary').tap();
+    const toggle=form.locator('.topic-switch');
+    await toggle.click();
+    await form.locator('.branch-prompt').first().fill('对比前缀索引');
+    await form.locator('.branch-prompt').last().fill('验证全文索引');
+    for(const [i,name] of ['Claude','Pi'].entries()){
+      await form.locator('.combined-agent-trigger').nth(i).click();
+      await p.locator('.agent-provider-tabs [aria-label='+name+']').click();
+      await p.keyboard.press('Escape');
+      await p.locator('.combined-agent-panel').waitFor({state:'hidden'});
+    }
+    await toggle.click();
+    await toggle.click();
+    assert.equal(await form.locator('.branch-prompt').last().inputValue(),'验证全文索引');
+    await pause(350);
+    await shot(p,mobile?'fork-mobile':'fork-desktop');
+    if(mobile){
+      await p.keyboard.press('Escape');
+      await form.waitFor({state:'hidden'});
+    } else await form.locator('button[type=submit]').click();
+  }
+  await phone.locator('.mobile-stages button[data-stage=HITL]').tap();
+  for(const p of [phone,desktop]){
+    const round=card(p).locator('.race-round');
+    await round.locator('.race-count').filter({hasText:'2/2'}).waitFor();
+    await round.locator('.execution-task-link').first().click();
+    if(p===phone)await phone.locator('.mobile-compare').tap();
+    const compare=p.locator('.race-compare');
+    await compare.locator('.fork-review button:enabled').waitFor();
+    await pause(350);
+    await shot(p,p===phone?'fork-result-mobile':'fork-result-desktop');
+    if(p===desktop){
+      const history=compare.locator('.fork-history').first();
+      await history.locator('summary').click();
+      await history.getByText('Research complete',{exact:true}).first().waitFor();
+      await compare.locator('.fork-review button').click();
+      await compare.waitFor({state:'hidden'});
+      await desktop.locator('.session-scroll').getByText(/cala race get/).first().waitFor();
+    }
+  }
+  const result=await api('tasks/'+task.id+'/result');
+  assert.match(result.prompt,/cala race get/);
+  const web=await browser.newPage({locale:'zh-CN',viewport:{width:1360,height:860}});
+  web.setDefaultTimeout(10000);
+  await web.addInitScript(()=>localStorage.setItem('cala.setup.complete','1'));
+  const invite=await api('pairing/invites',{local_url:base});
+  await web.goto(base+'/app');
+  await web.getByLabel('配对码',{exact:true}).fill(invite.qr_payload.code);
+  await web.getByRole('button',{name:'配对',exact:true}).click();
+  await web.locator('.space-workspace').waitFor();
+  await web.getByText('灵感',{exact:true}).first().click();
+  const prompt='完整调研结论\n'+'编辑器与会话窗口中的搜索'.repeat(110)+'结束标记';
+  const single=await api('topics/start',{project_id:'inspiration',title:'单路分叉',prompt,agent:'codex'});
+  const soloCard=web.locator('[id="topic-'+single.topic.id+'"] .execution-card');
+  await soloCard.locator('.session-git-more').first().waitFor();
+  await soloCard.locator('.execution-add').click();
+  const sheet=web.locator('.topic-create-dialog');
+  await sheet.locator('.topic-switch').click();
+  await web.waitForFunction(text=>document.querySelector('.topic-create-dialog textarea')?.value===text,prompt);
+  await sheet.locator('.fork-source button').click();
+  await web.getByRole('menuitemradio',{name:'单路分叉'}).click();
+  assert.equal(await sheet.locator('textarea').first().inputValue(),'');
+  for(let i=2;i<20;i++)await sheet.locator('.race-add').click();
+  assert.equal(await sheet.locator('.branch-prompt').count(),20);
+  await sheet.locator('.branch-prompt').last().fill('最后一路的额外要求'.repeat(20));
+  await shot(web,'fork-twenty');
+  await sheet.locator('.topic-switch').click();
+  await sheet.locator('textarea').first().fill('在独立工作区继续');
+  await sheet.locator('button[type=submit]').click();
+  await web.locator('.session-scroll .fork-history').first().waitFor();
+  const tasks=(await api('snapshot')).tasks.filter(t=>t.topic_id===single.topic.id);
+  assert.equal(tasks.length,2);
+  assert.equal(tasks[1].parent_task_id,tasks[0].id);
+  assert.notEqual(tasks[0].worktree,tasks[1].worktree);
+  await web.close();
+  console.log('PASS web add, full prompt, 20 entries and independent single fork');
+  console.log('PASS desktop and paired iOS fork, different agents, branch-only instructions, parent history and comparison');
+}
+
 async function check() {
   console.log('Screenshots',dir);
   await connect();
+  if (process.argv.includes('--fork')) return forkSessions();
   if (process.argv.includes('--progress')) return mixedProgress();
   if (process.argv.includes('--attention')) return attention();
   if (process.argv.includes('--compare')) return comparison();

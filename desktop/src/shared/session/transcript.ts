@@ -11,7 +11,7 @@ export type TaskAttention = {
   turn?:string;
   dismissed?:boolean;
 };
-export interface SessionTask {unread_event?:number;attention?:TaskAttention|null;race_state?:'candidate'|'inactive';worker_config?:SessionChoice;parent_task_id?:string;orchestration_id?:string|null;orchestrate?:boolean;id:string;topic_id:string;title:string;prompt?:string;prompt_heading?:string;status:string;session:SessionChoice&{auto_switch?:boolean;context_usage?:{used_tokens:number;limit_tokens:number|null;remaining_percent:number|null}|null;id?:string;native_session_id?:string|null;model?:string;active_turn_id?:string;effective_config?:SessionChoice|null}}
+export interface SessionTask {unread_event?:number;attention?:TaskAttention|null;race_state?:'candidate'|'inactive';worker_config?:SessionChoice;parent_task_id?:string;fork_from?:string;fork_at?:number;completed_event?:number;orchestration_id?:string|null;orchestrate?:boolean;id:string;topic_id:string;title:string;prompt?:string;prompt_heading?:string;status:string;session:SessionChoice&{auto_switch?:boolean;context_usage?:{used_tokens:number;limit_tokens:number|null;remaining_percent:number|null}|null;id?:string;native_session_id?:string|null;model?:string;active_turn_id?:string;effective_config?:SessionChoice|null}}
 export interface SessionEvent {cacheDetail?:boolean;id:number;task_id:string;kind:string;payload:any;created_at?:string}
 export interface FilePatch {path:string;diff:string}
 export interface ChatEntry {
@@ -22,6 +22,7 @@ export interface ChatEntry {
   pendingReply?:boolean;
   question?:{turn:string;interaction:Extract<Interaction,{kind:'question'}>};
   change?:{from:SessionChoice;to:SessionChoice};
+  action?:string;
   command?:string;
   sentAt?:string;
   execution?:{workedMs:number;startedAt:string;finishedAt:string;steps:ChatEntry[]};
@@ -122,7 +123,22 @@ export function toolTitle(command:string, action?:{type:string;name?:string;path
   const name=first.match(/^(?:\S*\/)?([\w.-]+)/)?.[1];
   if(!name)return uiText('toolCall');
   const short=first.length<=60&&!/[<>{}]/.test(first)?first:name;
-  return uiText('execution')+' '+short;
+  return uiText('toolRun')+' '+short;
+}
+
+const browserPrefix='::browser-complete{';
+function browserCompletion(text:string){
+  const match=text.match(/^::browser-complete\{title="((?:[^"\\\r\n]|\\.)+)"\}[ \t]*(?:\r?\n|$)/);
+  if(!match)return;
+  return {title:match[1].replace(/\\(["\\])/g,'$1'),body:text.slice(match[0].length).trimStart()};
+}
+
+export function activitySummary(entries:ChatEntry[]){
+  if(entries.length<2)return;
+  const count=entries.length;
+  if(entries.every(e=>e.action==='read'))return uiText('readFiles',{count});
+  if(entries.every(e=>e.action==='search'))return uiText('ranSearches',{count});
+  if(entries.every(e=>e.command&&(!e.action||e.action==='unknown')))return uiText('ranCommands',{count});
 }
 
 // Provider events update stable entries rather than appending every streaming chunk.
@@ -139,7 +155,17 @@ export function transcript(events:SessionEvent[], task:SessionTask, hasEarlier=f
   let question:ChatEntry|undefined;
   let piTool:string|undefined,legacySummary:string|undefined;
   let applied:SessionChoice|undefined;
+  const browserDeltas=new Map<string,string>();
+  let browserMessage='';
   function put(entry:ChatEntry,streaming=false){
+    if(entry.kind==='assistant'&&entry.text.startsWith(browserPrefix)){
+      const completion=browserCompletion(entry.text);
+      if(completion){
+        browserMessage=entry.text;
+        entry=completion.body?{...entry,text:completion.body}:
+          {id:entry.id,kind:'activity',title:completion.title,text:'',status:'completed'};
+      }
+    }
     if(entry.kind==='assistant')entry.imageEvent=streaming?null:source.id;
     if(entry.kind==='user'||entry.kind==='assistant')entry.sentAt=source.created_at;
     const row={...entries.get(entry.id),...entry,sourceEvent:source.id};
@@ -205,7 +231,19 @@ export function transcript(events:SessionEvent[], task:SessionTask, hasEarlier=f
         // A page can begin inside a fenced block. Wait for its start on backfill
         // or the full item/completed snapshot before interpreting its Markdown.
         const messageId='message-'+key;
-        if(!hasEarlier||startedAt||entries.has(messageId))append(messageId,params.delta||'');
+        if(!hasEarlier||startedAt||entries.has(messageId)){
+          const delta=(browserDeltas.get(messageId)||'')+(params.delta||'');
+          // Keep a split directive out of Markdown until the full item arrives.
+          if(!entries.get(messageId)?.text&&(browserPrefix.startsWith(delta)||delta.startsWith(browserPrefix))&&!delta.includes('\n')){
+            browserDeltas.set(messageId,delta);
+            // item/started may already have reserved an empty assistant bubble.
+            entries.delete(messageId);
+            turnRows.delete(messageId);
+          }else{
+            browserDeltas.delete(messageId);
+            append(messageId,delta);
+          }
+        }
       }
       else if(method==='item/commandExecution/outputDelta')append('tool-'+key,params.delta||'','activity');
       else if(method==='turn/plan/updated')put({id:'plan-'+turn,kind:'plan',text:params.explanation||'',steps:params.plan||[]});
@@ -228,6 +266,7 @@ export function transcript(events:SessionEvent[], task:SessionTask, hasEarlier=f
             text=streamed.text;
           }
           const messageId=streamed?stream:'message-'+key;
+          browserDeltas.delete(messageId);
           if(text||!piTool)put({id:messageId,kind:'assistant',text});
           // Codex sends non-blocking questions as messages, without a Core request ID.
           if(item.delivery==='async'&&params.turnId&&item.questions?.length){
@@ -251,7 +290,7 @@ export function transcript(events:SessionEvent[], task:SessionTask, hasEarlier=f
         else if(!['userMessage','fileChange'].includes(item.type)){
           const previous=entries.get('tool-'+key);
           put({id:'tool-'+key,kind:'activity',title:item.command?toolTitle(item.command,item.commandActions?.[0]):item.tool||item.query||previous?.title||item.type,
-            command:item.command||previous?.command,text:item.aggregatedOutput??item.result?.content?.filter((b:any)=>b.type==='text').map((b:any)=>b.text).join('\n')??previous?.text??'',status:item.status==='failed'||item.exitCode>0?'failed':done?'completed':'running'});
+            action:item.commandActions?.[0]?.type??previous?.action,command:item.command||previous?.command,text:item.aggregatedOutput??item.result?.content?.filter((b:any)=>b.type==='text').map((b:any)=>b.text).join('\n')??previous?.text??'',status:item.status==='failed'||item.exitCode>0?'failed':done?'completed':'running'});
           content(item.result?.content,'tool-'+key);
         }
       }else if(method==='claude/event'){
@@ -269,7 +308,7 @@ export function transcript(events:SessionEvent[], task:SessionTask, hasEarlier=f
             if(b.name==='TodoWrite')put({id:'plan-'+turn,kind:'plan',text:'',steps:(input.todos||[]).map((s:any)=>({step:s.content,status:s.status}))});
             else if(['Edit','Write','MultiEdit'].includes(b.name)){
               const edits=input.edits||[input];put({id:b.id,kind:'diff',text:'',files:[{path:input.file_path||'',diff:edits.map((e:any)=>(e.old_string?e.old_string.split('\n').map((l:string)=>'-'+l).join('\n')+'\n':'')+(e.new_string??e.content??'').split('\n').map((l:string)=>'+'+l).join('\n')).join('\n')}]});
-            }else put({id:b.id,kind:'activity',title:input.command?toolTitle(input.command):input.file_path?uiText('toolRead')+' '+input.file_path.split('/').at(-1):input.query||b.name,command:input.command,text:'',status:'running'});
+            }else put({id:b.id,kind:'activity',action:b.name==='Read'?'read':undefined,title:input.command?toolTitle(input.command):input.file_path?uiText('toolRead')+' '+input.file_path.split('/').at(-1):input.query||b.name,command:input.command,text:'',status:'running'});
           }
         }else if(frame.type==='user')for(const b of blocks.filter((b:any)=>b.type==='tool_result')){
           const old=entries.get(b.tool_use_id);if(old?.kind==='activity')put({...old,text:typeof b.content==='string'?b.content:(b.content||[]).filter((c:any)=>c.type==='text').map((c:any)=>c.text).join('\n'),status:b.is_error?'failed':'completed'});
@@ -329,7 +368,7 @@ export function transcript(events:SessionEvent[], task:SessionTask, hasEarlier=f
         ?(waitingSince??Date.parse(event.created_at))-Date.parse(startedAt)-waitedMs
         :NaN;
       if(event.kind==='completed'){
-        if(p.summary&&p.summary!==legacySummary&&p.summary!==lastReply?.text)put({id,kind:'assistant',text:p.summary});
+        if(p.summary&&p.summary!==browserMessage&&p.summary!==legacySummary&&p.summary!==lastReply?.text)put({id,kind:'assistant',text:p.summary});
         if(lastReply){
           lastReply.completionEvent=event.id;
           // The first page can start halfway through a turn, without its clock.
@@ -357,6 +396,8 @@ export function transcript(events:SessionEvent[], task:SessionTask, hasEarlier=f
       pendingPrompt=undefined;
       startedAt=undefined;
       waitingSince=undefined;
+      browserDeltas.clear();
+      browserMessage='';
       lastReply=undefined;
       piTool=legacySummary=undefined;
       waitedMs=0;

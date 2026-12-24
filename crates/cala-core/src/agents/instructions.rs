@@ -53,6 +53,7 @@ impl Instructions {
         if kind == AgentKind::Codex {
             return Ok(None);
         }
+        let handoff = self.data.get("history").is_some();
         if !self.data.is_null() {
             self.guide
                 .push_str(&format!("\nCala data: {}", self.data.take()));
@@ -62,6 +63,17 @@ impl Instructions {
         }
         let guide = &self.guide;
         match kind {
+            // A full transcript can exceed the OS argument size limit.
+            AgentKind::Claude if handoff => {
+                let dir = tempfile::tempdir()?;
+                let file = dir.path().join("instructions.txt");
+                fs::write(&file, guide)?;
+                args.extend([
+                    "--append-system-prompt-file".into(),
+                    file.to_string_lossy().into_owned(),
+                ]);
+                return Ok(Some(dir));
+            }
             AgentKind::Claude => args.extend(["--append-system-prompt".into(), guide.clone()]),
             AgentKind::Dsh => {
                 let dir = tempfile::tempdir()?;

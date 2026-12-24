@@ -2,7 +2,7 @@ import React, { useRef } from 'react';
 import { ChevronLeft, Columns2, X } from 'lucide-react';
 import { uiText } from '../../i18n';
 import {
-  EntrySheet, EntryTabs, RaceSessions, useComparison, type RacePageProps,
+  ForkReview, EntrySheet, EntryTabs, RaceSessions, useComparison, type RacePageProps,
 } from '../../shared/topics/RaceCompare';
 import { meshTarget } from '../../api/mesh';
 import { deviceToken } from '../../api/host';
@@ -70,6 +70,7 @@ export function MobileRace(props: Omit<RacePageProps, 'children'> & {
           <button className="session-back" aria-label={uiText('chatClose')} onClick={session.close}><X size={19}/></button>
         </header>
         {tabs}
+        <ForkReview state={state}/>
         <RaceSessions state={state} indices={state.pair} interaction={mobileInteraction}/>
       </section> :
       children(<div className="race-navigation">{tabs}

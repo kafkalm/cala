@@ -43,7 +43,7 @@ pub(super) fn snapshot(dir: &Path) -> Result<String> {
         .to_owned())
 }
 
-pub(super) struct Forks {
+pub(crate) struct Forks {
     pub trees: Vec<PathBuf>,
     pub base: String,
     project: PathBuf,
@@ -143,7 +143,7 @@ impl Forks {
         if let Some(source) = source {
             ensure!(
                 snapshot(source)? == result.base,
-                "Workspace changed during setup. Retry the race."
+                "Workspace changed during setup. Try again."
             )
         }
         Ok(result)

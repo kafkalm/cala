@@ -7,6 +7,8 @@ pub(super) struct NewTask {
     attachments: Vec<crate::attachments::Attachment>,
     #[serde(default)]
     collaborate: bool,
+    fork_from: Option<String>,
+    fork_at: Option<i64>,
     topic_id: String,
     title: String,
     prompt: String,
@@ -26,8 +28,59 @@ pub(super) async fn task(
     required(&body.title)?;
     crate::attachments::attach(&app.data, &mut body.prompt, &body.attachments)?;
     required(&body.prompt)?;
+    if body.fork_at.is_some() && body.fork_from.is_none() {
+        return Err(ApiError(
+            StatusCode::BAD_REQUEST,
+            "Missing fork source".into(),
+        ));
+    }
     let default = app.db.topic_agent(&body.topic_id)?;
-    let tree = app.db.topics().worktree(&body.topic_id, &app.data)?;
+    let caller = session.as_ref().map(|s| s.0.task.as_str());
+    let point = body
+        .fork_from
+        .as_deref()
+        .map(|p| {
+            crate::task::fork::Fork::capture(
+                &app.db.0.lock().unwrap(),
+                &body.topic_id,
+                p,
+                body.fork_at,
+                caller,
+            )
+        })
+        .transpose()?;
+    let mut forks = if let Some(f) = &point {
+        let project: String = app
+            .db
+            .0
+            .lock()
+            .unwrap()
+            .query_row(
+                "SELECT project_id FROM topics WHERE id=?",
+                [&body.topic_id],
+                |r| r.get(0),
+            )
+            .map_err(anyhow::Error::from)?;
+        Some(
+            super::races::prepare(
+                &app,
+                &project,
+                Some(&body.topic_id),
+                None,
+                Some(f),
+                &uuid::Uuid::new_v4().to_string(),
+                1,
+            )
+            .await?
+            .0,
+        )
+    } else {
+        None
+    };
+    let tree = match &forks {
+        Some(f) => Some(f.trees[0].clone()),
+        None => app.db.topics().worktree(&body.topic_id, &app.data)?,
+    };
     let spec = body.choice.worker.spec(
         &default,
         &body.topic_id,
@@ -47,12 +100,16 @@ pub(super) async fn task(
     if let Some(commander) = &body.choice.commander {
         validate_choice(&app, commander).await?;
     }
-    let task = app.db.tasks().create(
+    let task = app.db.tasks().create_session(
         &spec,
         key,
         body.collaborate.then_some(&body.choice),
-        session.as_ref().map(|s| s.0.task.as_str()),
+        caller,
+        point.as_ref().zip(forks.as_ref().map(|f| f.base.as_str())),
     )?;
+    if let Some(f) = &mut forks {
+        f.publish();
+    }
     Ok(Json(json!(task)))
 }
 pub(super) async fn processes(State(app): State<Arc<App>>, Path(id): Path<String>) -> ApiResult {
@@ -437,6 +494,7 @@ pub(super) async fn switch_agent(
 pub(crate) struct HistoryPage {
     pub q: Option<String>,
     pub after: Option<i64>,
+    pub before: Option<i64>,
     pub limit: Option<usize>,
 }
 pub(super) async fn history(
@@ -450,10 +508,11 @@ pub(super) async fn history(
             report(app, move |db| db.find_messages(&id, &q)).await?,
         ));
     }
-    Ok(Json(app.db.tasks().history(
+    Ok(Json(app.db.tasks().read_history(
         &id,
         page.after.unwrap_or(0),
         page.limit.unwrap_or(30),
+        page.before,
     )?))
 }
 

@@ -142,7 +142,7 @@ for line in sys.stdin:
         turn_counter=0
         listed_models=False
         respond(req, {'status':'unsubscribed'})
-    elif method in ('thread/start', 'thread/resume'):
+    elif method in ('thread/start', 'thread/resume', 'thread/fork'):
         if method == 'thread/resume':
             assert params.get('excludeTurns') is True
         shell = {k.removeprefix('shell_environment_policy.set.'):v for k,v in params.get('config',{}).items() if k.startswith('shell_environment_policy.set.')}
@@ -170,6 +170,10 @@ for line in sys.stdin:
             assert 'projectId' not in params
         model = params.get('model')
         thread = params.get('threadId', str(uuid.uuid4()))
+        if method == 'thread/fork':
+            assert params['threadId'] and params['lastTurnId'] and params['excludeTurns']
+            thread = str(uuid.uuid4())
+            event('fixture/fork', {'parent':params['threadId'],'turn':params['lastTurnId']})
         if os.getenv('CALA_ROLE') == 'bot':
             assert not server and 'cua-driver' not in servers
             if params.get('config', {}).get('model_reasoning_effort'):
@@ -230,6 +234,11 @@ for line in sys.stdin:
         turn = f'turn-{turn_counter}'
         respond(req, {'turn': {'id':turn, 'status':'inProgress', 'items':[]}})
         event('turn/started', {'threadId':thread, 'turn':{'id':turn,'status':'inProgress','items':[]}})
+        if prompt == 'fixture-long-handoff':
+            event('item/completed', {'threadId':thread,'turnId':turn,'item':{
+                'id':'log','type':'commandExecution','aggregatedOutput':'日志'*60000}})
+            complete(turn, text='Research complete')
+            continue
         if prompt == 'fixture-effort':
             event('fixture/effort', {'pid':os.getpid(), 'effort':params.get('effort')})
             complete(turn)
@@ -354,6 +363,18 @@ for line in sys.stdin:
             assert cli('bot','ask','--key',key,'fixture-collaboration-bot')['flow']==job['flow']
             receipt=cli('bot','wait',job['flow'],'--until','task')
             assert receipt['ready'] and any(o['kind']=='task' for o in receipt['objects']),receipt
+        if prompt=='fixture-fork-race':
+            ctx=cli('context')
+            command=['race','start','--fork-from',ctx['task_id'],'--agent','claude','--agent','pi',
+                     '--branch','A','--branch','B','--request','fork','--wait','--timeout','10','Compare']
+            race=cli(*command)
+            assert race==cli(*command)==cli('race','get',race['race_id'])
+            for index,entry in enumerate(race['entries']):
+                child=cli('task','get',entry['id'])
+                assert child['fork_from']==ctx['task_id'] and child['prompt']=='AB'[index]+'\n\nCompare'
+                assert entry['status']=='completed'
+            complete(turn,text='Compared both forks')
+            continue
         if prompt in ('fixture-collaboration','fixture-topic-race'):
             ctx=cli('context')
             assert ctx['role']=='task' and 'start' in subprocess.check_output(['cala','race','--help'],text=True)

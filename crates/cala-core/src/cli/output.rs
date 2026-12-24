@@ -103,7 +103,11 @@ pub fn show(command: &str, data: &Value, machine: bool, host: Option<&str>, path
                     .next()
                     .unwrap();
                 let target = host.map(|id| format!(" --host {id}")).unwrap_or_default();
-                println!("Next page: cala{target} task read {id} --after {cursor}");
+                let bound = data["before"]
+                    .as_i64()
+                    .map(|end| format!(" --before {end}"))
+                    .unwrap_or_default();
+                println!("Next page: cala{target} task read {id} --after {cursor}{bound}");
             }
         }
         "project sessions" => {

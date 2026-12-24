@@ -194,21 +194,137 @@ impl Repository<'_> {
     pub fn handoff(&self, id: &str) -> Result<Option<Vec<Value>>> {
         let c = self.0.lock().unwrap();
         let switch:Option<i64>=c.query_row("SELECT e.id FROM events e JOIN session_switches s ON s.task_id=e.task_id AND s.request_id=json_extract(e.payload,'$.request_id') WHERE e.task_id=? AND e.kind='session.agent_switched' AND s.state='prepared' ORDER BY e.id DESC LIMIT 1",[id],|r|r.get(0)).optional()?;
-        let Some(before) = switch else {
+        if let Some(before) = switch {
+            return Self::context_before(&c, id, before).map(Some);
+        }
+        let fresh_fork: bool = c.query_row(
+            "SELECT EXISTS(SELECT 1 FROM session_forks f JOIN sessions s ON s.task_id=f.task
+             WHERE f.task=?1 AND s.provider_id IS NULL AND NOT EXISTS(
+               SELECT 1 FROM events WHERE task_id=?1 AND kind='session.agent_switched'
+             ))",
+            [id],
+            |r| r.get(0),
+        )?;
+        if !fresh_fork {
             return Ok(None);
-        };
-        Self::context_before(&c, id, before).map(Some)
-    }
-
-    pub(crate) fn side_context(&self, id: &str) -> Result<Vec<Value>> {
-        Self::context_before(&self.0.lock().unwrap(), id, i64::MAX)
+        }
+        Self::inherited(&c, id, vec![]).map(Some)
     }
 
     fn context_before(c: &Connection, id: &str, before: i64) -> Result<Vec<Value>> {
+        Self::inherited(c, id, Self::records(c, id, before)?)
+    }
+
+    fn records(c: &Connection, id: &str, before: i64) -> Result<Vec<Value>> {
         let goal: String =
             c.query_row("SELECT prompt FROM tasks WHERE id=?", [id], |r| r.get(0))?;
-        let mut q = c.prepare(&format!("{HISTORY} AND id<?2 ORDER BY id DESC"))?;
+        // A single answer can produce thousands of frame events. Read the
+        // actual questions and final replies independently of stream volume.
+        let mut q = c.prepare(&format!(
+            "{COLUMNS} AND id<?2 AND kind IN ({MESSAGES},'completed') ORDER BY id"
+        ))?;
         let mut rows = q.query(params![id, before])?;
+        let mut history = Vec::new();
+        let mut start = 0;
+        let mut complete = false;
+        while let Some(row) = rows.next()? {
+            let kind = row.get_ref(1)?.as_str()?;
+            if matches!(kind, "started" | "session.agent_switched") {
+                start = row.get(0)?;
+                complete = false;
+            }
+            if let Some(record) = entry(row)? {
+                if kind == "completed" {
+                    complete = true;
+                }
+                history.push(record);
+            }
+        }
+        // Only the latest turn needs execution evidence. If it was interrupted,
+        // carry its last progress message even when only deltas were recorded.
+        let mut q = c.prepare(&format!(
+            "{COLUMNS} AND id>?2 AND id<?3 AND {FRAMES} ORDER BY id DESC"
+        ))?;
+        let mut rows = q.query(params![id, start, before])?;
+        let mut tool = false;
+        let mut deltas = Vec::new();
+        while let Some(row) = rows.next()? {
+            let Some(record) = entry(row)? else { continue };
+            match record["role"].as_str() {
+                Some("tool") if !tool => tool = true,
+                Some("assistant_delta") if !complete => {
+                    deltas.push(record);
+                    continue;
+                }
+                Some("assistant") if !complete => complete = true,
+                _ => continue,
+            }
+            history.push(record);
+            if tool && (complete || !deltas.is_empty()) {
+                break;
+            }
+        }
+        if let Some(first) = deltas.last() {
+            let text: String = deltas
+                .iter()
+                .rev()
+                .filter_map(|r| r["text"].as_str())
+                .collect();
+            history.push(json!({"event_id":first["event_id"],"role":"assistant","text":text}));
+        }
+        history.sort_by_key(|r| r["event_id"].as_i64());
+        if !history
+            .first()
+            .is_some_and(|first| first["role"] == "user" && first["text"] == goal)
+        {
+            history.insert(0, json!({"role":"user","text":goal}));
+        }
+        Ok(history)
+    }
+
+    fn inherited(c: &Connection, id: &str, mut history: Vec<Value>) -> Result<Vec<Value>> {
+        // Walk nested forks without multiplying the history budget. Read each
+        // ancestor through its own cutoff, including after a later agent switch.
+        let mut cursor = id.to_owned();
+        let mut reads = Vec::new();
+        let mut layers = Vec::new();
+        while let Some((parent, cutoff)) = c
+            .query_row(
+                "SELECT parent,cutoff FROM session_forks WHERE task=?",
+                [&cursor],
+                |r| Ok((r.get::<_, String>(0)?, r.get::<_, i64>(1)?)),
+            )
+            .optional()?
+        {
+            let read = format!("cala task read {parent} --before {}", cutoff + 1);
+            let mut layer = Self::records(c, &parent, cutoff + 1)?;
+            for row in &mut layer {
+                if row["role"] == "tool" {
+                    row["read"] = read.clone().into();
+                }
+            }
+            layers.push(layer);
+            reads.push(format!("`{read} --limit 20`"));
+            cursor = parent;
+        }
+        if reads.is_empty() {
+            return Ok(excerpt(history));
+        }
+        let mut rows: Vec<_> = layers.into_iter().rev().flatten().collect();
+        rows.append(&mut history);
+        let notice=format!("Forked session. Work in the current checkout. For original parent messages and tool results run {} and follow Next page.",reads.join(", then "));
+        Ok(limit_history(rows, &notice, true))
+    }
+
+    // Side questions use a short preview. They never take over the session.
+    pub(crate) fn side_context(&self, id: &str) -> Result<Vec<Value>> {
+        let c = self.0.lock().unwrap();
+        let goal: String =
+            c.query_row("SELECT prompt FROM tasks WHERE id=?", [id], |r| r.get(0))?;
+        let mut q = c.prepare(&format!(
+            "{COLUMNS} AND (kind IN ({MESSAGES}) OR ({FRAMES})) ORDER BY id DESC"
+        ))?;
+        let mut rows = q.query([id])?;
         let mut selected = Vec::new();
         let mut end = goal.len().min(48_000);
         while !goal.is_char_boundary(end) {
@@ -243,17 +359,104 @@ impl Repository<'_> {
         selected.reverse();
         Ok(selected)
     }
+    #[cfg(test)]
     pub fn history(&self, id: &str, after: i64, limit: usize) -> Result<Value> {
+        self.read_history(id, after, limit, None)
+    }
+    pub fn read_history(
+        &self,
+        id: &str,
+        after: i64,
+        limit: usize,
+        before: Option<i64>,
+    ) -> Result<Value> {
         let c = self.0.lock().unwrap();
         Self::task_on(&c, id)?;
-        history_page(&c, id, after, limit)
+        history_page(&c, id, after, limit, before)
     }
 }
 
-const HISTORY:&str="SELECT id,kind,payload,
+const HISTORY_CHARS: usize = 48_000;
+const TOOL_CHARS: usize = 2_000;
+const OMITTED: &str = "History excerpt. For original messages and tool results, run `cala task read --limit 20` and follow the Next page command.";
+
+fn excerpt(records: Vec<Value>) -> Vec<Value> {
+    limit_history(records, OMITTED, false)
+}
+fn limit_history(mut records: Vec<Value>, notice: &str, mut omitted: bool) -> Vec<Value> {
+    // Preserve the original request and user corrections before spending the
+    // rest on recent replies. Only reorder indices, not the conversation.
+    let mut order: Vec<_> = (0..records.len()).rev().collect();
+    order.sort_by_key(|&i| match records[i]["role"].as_str() {
+        _ if i == 0 => 0,
+        Some("user") => 1,
+        Some("assistant") => 2,
+        _ => 3,
+    });
+    let mut remaining = HISTORY_CHARS.saturating_sub(notice.len());
+    let oversized = records
+        .iter()
+        .filter(|r| r["role"] == "user" || r["role"] == "assistant")
+        .map(|r| r["text"].as_str().unwrap().chars().count())
+        .sum::<usize>()
+        > remaining;
+
+    for i in order {
+        let record = &mut records[i];
+        let tool = record["role"] == "tool";
+        let read = record.as_object_mut().unwrap().remove("read");
+        let limit = if tool {
+            remaining.min(TOOL_CHARS)
+        } else if oversized {
+            remaining.min(HISTORY_CHARS / 2)
+        } else {
+            remaining
+        };
+        let text = record["text"].as_str().unwrap();
+        let size = text.chars().take(limit + 1).count();
+        if size > limit {
+            omitted = true;
+            let marker = " …[omitted]… ";
+            if limit < marker.chars().count() + 2 {
+                *record = Value::Null;
+                continue;
+            }
+            let keep = limit - marker.chars().count();
+            let start = text.char_indices().nth(keep / 2).unwrap().0;
+            let end = text
+                .char_indices()
+                .rev()
+                .nth(keep - keep / 2 - 1)
+                .unwrap()
+                .0;
+            record["text"] = format!("{}{marker}{}", &text[..start], &text[end..]).into();
+            if tool {
+                let event = record["event_id"].as_i64().unwrap();
+                record["original"] = format!(
+                    "{} --after {} --limit 1",
+                    read.as_ref()
+                        .and_then(Value::as_str)
+                        .unwrap_or("cala task read"),
+                    event - 1
+                )
+                .into();
+            }
+        }
+        remaining -= size.min(limit);
+    }
+    records.retain(|r| !r.is_null());
+    if omitted {
+        records.push(json!({"role":"notice","text":notice}));
+    }
+    records
+}
+
+const COLUMNS: &str = "SELECT id,kind,payload,
     (SELECT json_extract(ready.payload,'$.agent') FROM events ready
      WHERE ready.task_id=e.task_id AND ready.kind='session.ready' AND ready.id<=e.id ORDER BY ready.id DESC LIMIT 1)
-    FROM events e WHERE task_id=?1 AND (kind IN ('started','message.steered','session.external','session.agent_switched','task.delegated','request.pending','request.expired','request.answered','failed','interrupted') OR (kind='agent.frame' AND json_extract(payload,'$.method') IN ('item/completed','item/agentMessage/delta','claude/event','acp/event')))";
+    FROM events e WHERE task_id=?1";
+const MESSAGES: &str = "'started','message.steered','session.external','session.agent_switched','task.delegated','request.pending','request.expired','request.answered','failed','interrupted'";
+const FRAMES: &str = "kind='agent.frame' AND json_extract(payload,'$.method') IN ('item/completed','item/agentMessage/delta','claude/event','acp/event')";
 
 fn entry(row: &rusqlite::Row<'_>) -> Result<Option<Value>> {
     let id: i64 = row.get(0)?;
@@ -263,6 +466,10 @@ fn entry(row: &rusqlite::Row<'_>) -> Result<Option<Value>> {
         "started" | "message.steered" => {
             ("user", payload["prompt"].as_str().unwrap_or("").to_owned())
         }
+        "completed" => (
+            "assistant",
+            payload["summary"].as_str().unwrap_or_default().to_owned(),
+        ),
         "session.external" => (
             payload["role"].as_str().unwrap_or("assistant"),
             payload["text"].as_str().unwrap_or_default().to_owned(),
@@ -297,13 +504,21 @@ fn entry(row: &rusqlite::Row<'_>) -> Result<Option<Value>> {
     let provider: Option<String> = row.get(3)?;
     Ok((!text.is_empty()).then(|| json!({"event_id":id,"role":role,"text":text,"agent":provider})))
 }
-fn history_page(c: &Connection, id: &str, after: i64, limit: usize) -> Result<Value> {
+fn history_page(
+    c: &Connection,
+    id: &str,
+    after: i64,
+    limit: usize,
+    before: Option<i64>,
+) -> Result<Value> {
     ensure!(
         (1..=100).contains(&limit) && after >= 0,
         "Invalid history page"
     );
-    let mut q = c.prepare(&format!("{HISTORY} AND id>?2 ORDER BY id"))?;
-    let mut rows = q.query(params![id, after])?;
+    let mut q = c.prepare(&format!(
+        "{COLUMNS} AND (kind IN ({MESSAGES}) OR ({FRAMES})) AND id>?2 AND id<?3 ORDER BY id"
+    ))?;
+    let mut rows = q.query(params![id, after, before.unwrap_or(i64::MAX)])?;
     let mut entries = Vec::new();
     let mut next = None;
     while let Some(row) = rows.next()? {
@@ -315,7 +530,11 @@ fn history_page(c: &Connection, id: &str, after: i64, limit: usize) -> Result<Va
             entries.push(item);
         }
     }
-    Ok(json!({"entries":entries,"next_after":next}))
+    let mut page = json!({"entries":entries,"next_after":next});
+    if let Some(end) = before {
+        page["before"] = end.into()
+    }
+    Ok(page)
 }
 
 #[cfg(test)]
@@ -342,18 +561,115 @@ mod tests {
     }
 
     #[test]
-    fn failed_launch_keeps_bounded_history_and_the_requested_retry_prompt() {
+    fn handoff_keeps_corrections_and_partial_replies() -> Result<()> {
+        let dir = tempfile::tempdir()?;
+        let db = Db::open(&dir.path().join("db"), dir.path())?;
+        let topic = db.topics().topic("inspiration", "test")?;
+        let tasks = db.tasks();
+        let id = tasks
+            .task(&topic.id, "Review", "Again", "ask_for_approval")?
+            .id;
+        tasks.claim(&id, None, false)?;
+        let delta = |text: &str| {
+            tasks.event(
+                &id,
+                "agent.frame",
+                json!({"method":"item/agentMessage/delta","params":{"delta":text}}),
+            )
+        };
+        delta("One")?;
+        delta(" reply")?;
+        tasks.event(
+            &id,
+            "agent.frame",
+            json!({"method":"item/completed",
+            "params":{"item":{"type":"agentMessage","text":"One reply"}}}),
+        )?;
+        tasks.event(&id, "message.steered", json!({"prompt":"Again"}))?;
+        delta("Partial")?;
+        let history = Repository::context_before(&db.0.lock().unwrap(), &id, i64::MAX)?;
+        let text: Vec<_> = history
+            .iter()
+            .map(|e| e["text"].as_str().unwrap())
+            .collect();
+        assert_eq!(text, ["Again", "One reply", "Again", "Partial"]);
+        Ok(())
+    }
+
+    #[test]
+    fn dialogue_survives_long_streams_and_repeated_tool_calls() -> Result<()> {
+        let dir = tempfile::tempdir()?;
+        let db = Db::open(&dir.path().join("db"), dir.path())?;
+        let topic = db.topics().topic("inspiration", "test")?;
+        let tasks = db.tasks();
+        let id = tasks
+            .task(&topic.id, "Review", "Goal", "ask_for_approval")?
+            .id;
+        tasks.claim(&id, None, false)?;
+        tasks.event(&id, "message.steered", json!({"prompt":"Correction"}))?;
+        for log in ["old log", "latest log"] {
+            tasks.event(&id, "agent.frame", json!({"method":"item/completed","params":{"item":{"type":"commandExecution","aggregatedOutput":log}}}))?;
+        }
+        for _ in 0..300 {
+            tasks.event(
+                &id,
+                "agent.frame",
+                json!({"method":"item/agentMessage/delta","params":{"delta":"part"}}),
+            )?;
+        }
+        tasks.finish(&id, "completed", json!({"summary":"Final answer"}))?;
+        let history = Repository::context_before(&db.0.lock().unwrap(), &id, i64::MAX)?;
+        assert_eq!(history.len(), 4);
+        assert_eq!(history[0]["text"], "Goal");
+        assert_eq!(history[1]["text"], "Correction");
+        assert!(history[2]["text"].as_str().unwrap().contains("latest log"));
+        assert_eq!(history[3]["text"], "Final answer");
+        Ok(())
+    }
+
+    #[test]
+    fn long_dialogue_retains_user_corrections_and_recent_answers() {
+        let mut records = vec![json!({"role":"user","text":"Original task"})];
+        for _ in 0..6 {
+            records.push(json!({"role":"assistant","text":"🦊".repeat(10_000)}));
+        }
+        records.push(json!({"role":"user","text":"Correction"}));
+        records.push(json!({"role":"assistant","text":"Latest reply"}));
+        let history = excerpt(records);
+        let text: Vec<_> = history
+            .iter()
+            .map(|r| r["text"].as_str().unwrap())
+            .collect();
+        assert!(text.iter().map(|s| s.chars().count()).sum::<usize>() <= HISTORY_CHARS);
+        assert_eq!(text[0], "Original task");
+        assert!(text.ends_with(&["Correction", "Latest reply", OMITTED]));
+    }
+
+    #[test]
+    fn retry_keeps_goal_and_corrections_with_access_to_originals() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("db");
         let db = Db::open(&path, dir.path()).unwrap();
         let topic = db.topics().topic("inspiration", "test").unwrap();
         let task = db
             .tasks()
-            .task(&topic.id, "Fix", "Original goal", "ask_for_approval")
+            .task(
+                &topic.id,
+                "Fix",
+                &"完整目标".repeat(6000),
+                "ask_for_approval",
+            )
             .unwrap();
         let id = &task.id;
         db.tasks().claim(id, None, false).unwrap();
-        let output = "日志".repeat(25_000);
+        db.tasks()
+            .event(
+                id,
+                "message.steered",
+                json!({"prompt":"Earlier correction"}),
+            )
+            .unwrap();
+        let output = "日志".repeat(60_000);
         db.tasks().event(id,"agent.frame",json!({"method":"item/completed","params":{"item":{"type":"commandExecution","aggregatedOutput":output}}})).unwrap();
         db.tasks()
             .event(
@@ -380,9 +696,17 @@ mod tests {
         assert_eq!(work.1, "Review only");
         assert!(work.3.is_none());
         let history = db.tasks().handoff(id).unwrap().unwrap();
-        assert_eq!(history.first().unwrap()["text"], task.prompt);
-        assert_eq!(history.last().unwrap()["text"], "Keep this constraint");
-        assert!(history.iter().any(|e| e["truncated"] == true));
+        assert_eq!(history[0]["text"], task.prompt);
+        assert_eq!(history[1]["text"], "Earlier correction");
+        assert_eq!(history[2]["role"], "tool");
+        assert_eq!(
+            history[2]["text"].as_str().unwrap().chars().count(),
+            TOOL_CHARS
+        );
+        assert_eq!(history[3]["text"], "Keep this constraint");
+        assert_eq!(history[4]["text"], OMITTED);
+        let page = db.tasks().history(id, 0, 1).unwrap();
+        assert_eq!(page["entries"][0]["text"], task.prompt);
         let page = db.tasks().history(id, 0, 10).unwrap();
         assert!(page["entries"]
             .as_array()
