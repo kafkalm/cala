@@ -1,4 +1,4 @@
-import { Search, X, Zap } from 'lucide-react';
+import { Keyboard, Search, X } from 'lucide-react';
 import { Fragment, useCallback, useEffect, useRef, useState } from 'react';
 import { uiText, type MessageKey } from '../../i18n';
 import { actions, paneActions, chord, defaults, mac, modifiers, primary, saveShortcuts, searchShortcut, shortcutLabel, useShortcuts, type Action } from '../../shared/shortcuts';
@@ -136,7 +136,7 @@ export function ShortcutSettings() {
           setByKeys(!byKeys);
           search('');
           input.current?.focus({ preventScroll: true });
-        }}><Zap size={15} fill="currentColor" /></TooltipButton>
+        }}><Keyboard size={17} /></TooltipButton>
     </div>
     {results.map(group => <Fragment key={group.titleKey}>
       <h3 className="shortcut-group">{uiText(group.titleKey)}</h3>
