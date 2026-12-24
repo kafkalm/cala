@@ -139,7 +139,7 @@
 .activity-merged[open] summary svg {transform:rotate(180deg)}
 
 .activity-dot, .project-attention.activity-dot {
-  display:inline-block;flex:none;width:7px;height:7px;border-radius:50%;background:#3988ff;
+  display:inline-block;flex:none;width:7px;height:7px;border-radius:50%;background:var(--unread-dot,#3988ff);
 }
 .activity-dot[data-attention=true] {background:var(--status-amber)}
 .execution-title .activity-dot,.execution-task-title .activity-dot {align-self:center}

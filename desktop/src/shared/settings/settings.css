@@ -352,8 +352,8 @@ button:is(.settings-button,.settings-primary):focus-visible {outline:2px solid v
 .am-quota-state{color:var(--text-secondary);text-align:end}
 .am-quota{display:grid;gap:6px 10px;grid-template-columns:minmax(3.5em,max-content) minmax(38px,1fr) 5.5em 11em;font-variant-numeric:tabular-nums}
 .am-quota:lang(en){grid-template-columns:minmax(4em,max-content) minmax(38px,1fr) 6.5em 14.5em}
-.am-window{--meter:#218e89;display:grid;grid-column:1/-1;grid-template-columns:4em 1fr auto auto;grid-template-columns:subgrid;align-items:center;line-height:16px}
-.am-window[data-level=low]{--meter:#cf851d}
+.am-window{--meter:var(--quota-fill,#218e89);display:grid;grid-column:1/-1;grid-template-columns:4em 1fr auto auto;grid-template-columns:subgrid;align-items:center;line-height:16px}
+.am-window[data-level=low]{--meter:var(--quota-low,#cf851d)}
 .am-window[data-level=empty]{--meter:var(--text-danger)}
 .am-window>span{grid-column:1;max-width:9em;overflow-wrap:anywhere}
 .am-window strong{grid-column:3;grid-row:1;text-align:end;color:color-mix(in srgb,var(--meter) 70%,var(--text-main));font-weight:600;white-space:nowrap}

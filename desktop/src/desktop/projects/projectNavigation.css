@@ -311,8 +311,8 @@
   background:color-mix(in srgb,var(--status-amber) 10%,transparent);
 }
 .project-pill[data-tone=unread] {
-  color:#2563eb;
-  background:color-mix(in srgb,#3988ff 12%,transparent);
+  color:#375fa1;
+  background:color-mix(in srgb,var(--unread-dot,#3988ff) 12%,transparent);
 }
 [data-theme=dark] .project-pill[data-tone=unread] {
   color:#7ab3ff;
@@ -519,8 +519,8 @@
 .quota-period small {font-size:inherit;color:var(--text-secondary)}
 .quota-period:has(small) i {height:4px}
 .quota-meter i {background:var(--qt-hairline);height:5px;border-radius:5px}
-.quota-meter b {display:block;height:100%;border-radius:inherit;background:#219d97}
-.quota-meter i[data-level=low] b {background:#cf851d}
+.quota-meter b {display:block;height:100%;border-radius:inherit;background:var(--quota-fill,#219d97)}
+.quota-meter i[data-level=low] b {background:var(--quota-low,#cf851d)}
 .quota-meter i[data-level=empty] + span {color:var(--text-danger)}
 .sidebar-usage {width:248px;border:1px solid var(--qt-border-soft);border-radius:14px;background:var(--card);box-shadow:var(--qt-shadow-popover);font-size:var(--type-control);color:var(--text-secondary);font-variant-numeric:tabular-nums;overflow:hidden}
 .sidebar-usage header,.sidebar-usage section>strong {display:flex;gap:8px;align-items:center}
@@ -572,7 +572,7 @@
 .sidebar-week {height:80px;display:flex;gap:10px;padding:0 14px 12px}
 .sidebar-week>div {flex:1;display:flex;align-items:center;justify-content:flex-end;flex-direction:column;gap:6px;font-size:11px}
 .sidebar-week i {display:block;width:90%;border-radius:3px 3px 0 0;background:color-mix(in srgb,var(--text-secondary) 23%,transparent)}
-.sidebar-week>div:last-child i {background:#219d97}
+.sidebar-week>div:last-child i {background:var(--usage-fill,#219d97)}
 #project-nav .project-row[data-drop-active] {
   background:var(--qt-accent-soft);
   outline:2px solid var(--action-focus);
@@ -588,7 +588,7 @@
   background:var(--status-amber);box-shadow:0 0 0 1.5px var(--canvas);
 }
 .project-rail-alert[data-tone=working] {background:var(--status-cyan)}
-.project-rail-alert[data-tone=unread] {background:#3988ff}
+.project-rail-alert[data-tone=unread] {background:var(--unread-dot,#3988ff)}
 .project-rail .space-switcher {flex-direction:column;gap:0}
 .project-rail .space-switcher :is(.agent-picker-trigger,button) {width:36px;justify-content:center}
 .project-rail .space-switcher .agent-picker-trigger span:not(.space-icon),

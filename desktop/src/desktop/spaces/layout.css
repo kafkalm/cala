@@ -37,19 +37,19 @@
 .space-workspace.desktop-app {
   --toolbar-height:60px;
   --button-surface:#fff;
-  --action-focus:#56788e;
+  --action-focus:#6074a4;
   --control-surface:rgb(255 255 255 / 64%);
-  --nav-group:rgb(41 85 107 / 5%);
-  --nav-hover:rgb(32 74 89 / 6%);
-  --nav-current:rgb(24 82 106 / 12%);
-  --text-muted:#60717d;
-  --frame-blue:rgb(162 214 238 / 12%);
-  --frame-lilac:rgb(89 189 217 / 9%);
-  --frame-rose:rgb(114 216 198 / 7%);
-  --board-bed:#f9fbfc;
+  --nav-group:rgb(28 28 36 / 3%);
+  --nav-hover:rgb(28 28 36 / 4%);
+  --nav-current:rgb(28 28 36 / 6%);
+  --text-muted:#696972;
+  --frame-blue:rgb(172 174 184 / 3%);
+  --frame-lilac:rgb(155 155 170 / 4%);
+  --frame-rose:rgb(181 175 174 / 2%);
+  --board-bed:#fdfdfd;
   --pane:rgb(255 255 255 / 78%);
   --card:#fff;
-  --seam:rgb(29 56 75 / 13%);
+  --seam:rgb(28 28 36 / 13%);
   color:var(--text-main);
 }
 .space-workspace.desktop-app[data-theme=dark] {

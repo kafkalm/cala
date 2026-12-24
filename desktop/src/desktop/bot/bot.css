@@ -1,18 +1,22 @@
 /* The steward owns the body's grid cell. Navigation and Go To stay available. */
 .workspace-layout {
   --bot-paper-stripe:#158a80;
-  --bot-panel:#f1f6fa;
-  --bot-tint:#e1f3f2;
-  --bot-accent:#006d69;
-  --bot-focus:#ccefee;
+  --bot-panel:#f4f4f6;
+  --bot-tint:#eaedf5;
+  --bot-accent:#465987;
+  --bot-trigger-border:var(--action-focus);
+  --bot-trigger-fill:var(--status-cyan);
+  --bot-focus:#dce2f0;
   --bot-match:#ffed8a;
   --bot-match-ink:#302407;
-  --bot-blue:#097baa;
-  --bot-bubble:#e7f1f6;
+  --bot-blue:#506491;
+  --bot-bubble:#e8eaf0;
 }
 [data-theme=dark] .workspace-layout {
   --bot-tint:#163736;
   --bot-accent:#6ae4d2;
+  --bot-trigger-border:#0bcec7;
+  --bot-trigger-fill:#4bead4;
   --bot-focus:#224c4b;
   --bot-match:#ffd458;
   --bot-blue:#74c8ef;
@@ -67,7 +71,7 @@
 }
 .workspace-header .bot-trigger{width:var(--toolbar-control);height:var(--toolbar-control);padding:0;border:1px solid transparent;border-radius:10px;color:var(--text-secondary)}
 .workspace-header .bot-trigger:hover{background:var(--nav-hover);color:var(--text-main)}
-.workspace-header .bot-trigger[aria-expanded=true]{border-color:color-mix(in srgb,#0bcec7 62%,transparent);background:linear-gradient(color-mix(in srgb,#4bead4 8%,var(--card)),color-mix(in srgb,#4bead4 21%,var(--card)))}
+.workspace-header .bot-trigger[aria-expanded=true]{border-color:color-mix(in srgb,var(--bot-trigger-border) 62%,transparent);background:linear-gradient(color-mix(in srgb,var(--bot-trigger-fill) 8%,var(--card)),color-mix(in srgb,var(--bot-trigger-fill) 21%,var(--card)))}
 /* The bright rim is mounted only while MediaRecorder owns a live stream. */
 .bot-entrypoint:has([data-recording=true]){box-shadow:0 0 0 1px #30ece0,0 0 34px 6px #14dbc78c}
 .bot-unavailable{display:flex;align-items:center;gap:5px;color:var(--bot-accent);font-size:13px;margin:0 0 6px 10px}

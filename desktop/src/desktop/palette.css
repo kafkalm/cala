@@ -1,30 +1,30 @@
 /* Lagoon and Quiet Tide desktop palette. */
 :root {
-  --action-fill:#06717a;
-  --action-ink:#f8fdfd;
-  --action-focus:#1c989e;
-  --text-main:#172630;
-  --text-secondary:#506675;
-  --text-muted:#7c898d;
+  --action-fill:#465987;
+  --action-ink:#fff;
+  --action-focus:#6074a4;
+  --text-main:#202023;
+  --text-secondary:#515159;
+  --text-muted:#696972;
   --text-danger:#A83530;
-  --canvas:#F3F7FA;
-  --board-bed:rgba(236, 244, 248, 0.58);
+  --canvas:#f7f7f8;
+  --board-bed:rgba(250, 250, 250, 0.58);
   --glass-panel:rgba(255, 255, 255, 0.94);
   --pane:rgba(255, 255, 255, 0.78);
   --edge:rgba(255, 255, 255, 0.94);
-  --seam:rgba(24, 54, 72, 0.16);
+  --seam:rgba(28, 28, 36, 0.16);
   --card:rgba(255, 255, 255, 0.90);
-  --selected:rgba(22, 116, 148, 0.10);
-  --status-cyan:#167494;
+  --selected:rgba(32, 32, 44, 0.08);
+  --status-cyan:#506491;
   --status-green:#1D6E4F;
   --status-amber:#b04c13;
   --status-amber-soft:#FFF6E8;
   --wordmark:var(--text-main);
   --status-purple:var(--status-cyan);
   --glass-tint:var(--selected);
-  --frame-lilac:rgb(89 189 217 / 18%);
-  --frame-blue:rgb(162 214 238 / 16%);
-  --frame-rose:rgb(114 216 198 / 14%);
+  --frame-lilac:rgb(155 155 170 / 6%);
+  --frame-blue:rgb(172 174 184 / 5%);
+  --frame-rose:rgb(181 175 174 / 4%);
   --frame-film:transparent;
   --frame-shadow:rgb(20 24 40 / 22%);
   --inset-shadow:rgb(20 24 40 / 4%);
@@ -60,8 +60,28 @@
   --inset-shadow:rgb(0 0 0 / 20%);
 }
 .space-workspace.desktop-app {
-  --button-fill:#DDE9EA;
-  --button-ink:#135F69;
+  --button-fill:#e9e9ed;
+  --button-ink:#424656;
+}
+.desktop-app[data-theme=light] {
+  --quota-fill:#3264c5;
+  --usage-fill:#62769d;
+  --quota-low:#b27324;
+  --unread-dot:#4879cb;
+
+  .am-plan:is([data-tier=pro],[data-tier=max]) {--tone:#8269b0}
+  .am-plan[data-tier=plus] {--tone:#527cb1}
+  .am-plan:is([data-tier=team],[data-tier=business],[data-tier=enterprise]) {--tone:var(--quota-low)}
+  .am-badge {--tone:var(--status-green)}
+  .token-page {
+    --token-0:#edeff3;
+    --token-1:#d0d9e9;
+    --token-2:#a0b1cf;
+    --token-3:var(--usage-fill);
+    --token-4:var(--action-fill);
+  }
+  .board-radar-count {background:var(--action-fill)}
+  .speech-option[data-active=true] {background:var(--selected)}
 }
 .space-workspace.desktop-app[data-theme=dark] {
   --button-fill:#252529;
