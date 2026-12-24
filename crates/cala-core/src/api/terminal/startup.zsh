@@ -14,6 +14,16 @@ _cala_first_prompt() {
   emulate -L zsh
   precmd_functions=(${precmd_functions:#_cala_first_prompt})
   unfunction _cala_first_prompt
+  if ! whence imgcat >/dev/null; then
+    function imgcat {
+      emulate -L zsh
+      local file data
+      for file in "$@"; do
+        data=$(command base64 < "$file") || return 1
+        printf '\033]1337;File=inline=1:%s\a\n' "${data//$'\n'/}"
+      done
+    }
+  fi
   [[ -o zle ]] || return 0
   (( ${+functions[_zsh_highlight]} || ${+functions[-fast-highlight]} || ${+ZSH_HIGHLIGHT_VERSION} || ${+FAST_HIGHLIGHT} )) && return 0
 

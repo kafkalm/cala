@@ -1,17 +1,137 @@
 import type {WorkspaceApi} from '../../api/workspace';
 import {uiText} from '../../i18n';
 import {terminalColors,type TerminalTheme} from '../../shared/session/terminalThemes';
-import {useEffect,useRef,useState} from 'react';
-import {Folder,Monitor,LoaderCircle,TriangleAlert} from 'lucide-react';
+import {TooltipButton} from '../../ui/TooltipButton';
+import {newId} from '../../ui/newId';
+import {arrange, firstPane, replacePane, terminalLayoutKey, type Axis, type Layout} from '../../shared/session/terminalLayout';
+import {matches, paneActions, shortcutLabel, useShortcuts} from '../../shared/shortcuts';
+import {useEffect,useLayoutEffect,useRef,useState} from 'react';
+import {Columns2,Rows2,Maximize2,Minimize2,X,Folder,Monitor,LoaderCircle,TriangleAlert} from 'lucide-react';
 import {Terminal} from '@xterm/xterm';
 import {FitAddon} from '@xterm/addon-fit';
+import {loadTerminalImages} from './terminalImages';
 import {WebglAddon} from '@xterm/addon-webgl';
 
 
 type Props={api:WorkspaceApi;taskId?:string;active:boolean;scheme:TerminalTheme;dark:boolean;};
 type Info={id:string;device:string;shell:string;cwd:string};
 type Phase='connecting'|'ready'|'offline'|'ended';
-export function SessionTerminal({api,taskId,active,scheme,dark}:Props){
+export function SessionTerminal({number = 1, ...props}: Props & {number?: number}) {
+  const key = terminalLayoutKey(props.taskId, number);
+  const [tree, setTree] = useState<Layout>(() => JSON.parse(localStorage.getItem(key) ?? '"root"'));
+  const [selected, select] = useState(() => firstPane(tree));
+  const [zoom, setZoom] = useState(false);
+  const viewport = useRef<HTMLDivElement>(null);
+  const [size, setSize] = useState({width: 0, height: 0});
+  const shortcuts = useShortcuts();
+  const {panes, dividers, bounds} = arrange(tree, size.width, size.height);
+  const multiple = panes.length > 1;
+
+  useLayoutEffect(() => {
+    const el = viewport.current!;
+    const observer = new ResizeObserver(() => {
+      if (el.clientWidth && el.clientHeight) setSize({width: el.clientWidth, height: el.clientHeight});
+    });
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, []);
+  useEffect(() => {
+    if (typeof tree === 'string') localStorage.removeItem(key);
+    else localStorage.setItem(key, JSON.stringify(tree));
+  }, [key, tree]);
+
+  useLayoutEffect(() => {
+    if (!props.active || !multiple) return;
+    const pane = viewport.current?.querySelector<HTMLElement>('.terminal-pane[data-selected=true]');
+    pane?.scrollIntoView({block: 'nearest', inline: 'nearest'});
+  }, [props.active, selected, zoom, multiple]);
+
+  function split(id: string, axis: Axis) {
+    const b = newId();
+    setTree(replacePane(tree, id, {id: newId(), axis, fraction: .5, a: id, b})!);
+    setZoom(false);
+    select(b);
+  }
+  function toggleZoom(id: string) {
+    select(id);
+    setZoom(!zoom);
+  }
+  function close(id: string) {
+    const index = panes.findIndex(p => p.id === id);
+    setTree(replacePane(tree, id, null)!);
+    setZoom(false);
+    select((panes[index + 1] ?? panes[index - 1]).id);
+  }
+  function hint(action: 'splitRight' | 'splitDown' | 'zoomPane') {
+    const label = uiText(action === 'zoomPane' && zoom ? 'restore' : action);
+    return shortcuts[action] ? label + ' (' + shortcutLabel(shortcuts[action]) + ')' : label;
+  }
+  return <div ref={viewport} className="terminal-layout" onKeyDownCapture={e => {
+    if (!props.active || e.nativeEvent.isComposing) return;
+    const action = paneActions.find(id => matches(id, e));
+    if (!action || (!multiple && (action === 'nextPane' || action === 'zoomPane'))) return;
+    e.preventDefault();
+    e.stopPropagation();
+    if (e.repeat) return;
+    if (action === 'nextPane') select(panes[(panes.findIndex(p => p.id === selected) + 1) % panes.length].id);
+    else if (action === 'zoomPane') toggleZoom(selected);
+    else split(selected, action === 'splitRight' ? 'width' : 'height');
+  }}>
+    <div className="terminal-surface" style={zoom || !multiple ? size : bounds}>
+      {panes.map(({id, box}) => {
+        const current = id === selected;
+        return <div className="terminal-pane" key={id} hidden={zoom && !current}
+          data-selected={multiple && current} style={zoom || !multiple ? {inset: 0} : box}
+          onPointerDown={() => select(id)} onFocusCapture={() => select(id)}>
+          <TerminalPane {...props} active={props.active && current} zoom={zoom}>
+            <div className="terminal-actions">
+              {!zoom && <>
+                <TooltipButton className="tool-add" label={hint('splitRight')} onClick={() => split(id, 'width')}><Columns2 size={15}/></TooltipButton>
+                <TooltipButton className="tool-add" label={hint('splitDown')} onClick={() => split(id, 'height')}><Rows2 size={15}/></TooltipButton>
+              </>}
+              {multiple && <>
+                <TooltipButton className="tool-add" label={hint('zoomPane')} onClick={() => toggleZoom(id)}>
+                  {zoom ? <Minimize2 size={14}/> : <Maximize2 size={14}/>}
+                </TooltipButton>
+                <TooltipButton className="tool-add" label={uiText('closePane')} onClick={() => close(id)}><X size={15}/></TooltipButton>
+              </>}
+            </div>
+          </TerminalPane>
+        </div>;
+      })}
+      {!zoom && dividers.map(({split, box, min, max, at, size}) => {
+        const vertical = split.axis === 'width';
+        function resize(position: number) {
+          const fraction = Math.min(max, Math.max(min, position)) / size;
+          setTree(replacePane(tree, split, {...split, fraction})!);
+        }
+        return <div className="terminal-divider" key={split.id} style={box} role="separator"
+          aria-orientation={vertical ? 'vertical' : 'horizontal'} aria-label={uiText('resizePane')}
+          tabIndex={0} aria-valuemin={min} aria-valuemax={max} aria-valuenow={at}
+          onPointerDown={e => {
+            e.preventDefault();
+            e.currentTarget.setPointerCapture(e.pointerId);
+          }}
+          onPointerMove={e => {
+            if (!e.currentTarget.hasPointerCapture(e.pointerId)) return;
+            const rect = e.currentTarget.getBoundingClientRect();
+            resize(at + (vertical ? e.clientX - rect.left - 3 : e.clientY - rect.top - 3));
+          }}
+          onDoubleClick={() => resize(size / 2)}
+          onKeyDown={e => {
+            const keys = vertical ? ['ArrowLeft', 'ArrowRight'] : ['ArrowUp', 'ArrowDown'];
+            if (!keys.includes(e.key)) return;
+            e.preventDefault();
+            e.stopPropagation();
+            resize(at + (e.key === keys[0] ? -16 : 16));
+          }}/>;
+      })}
+    </div>
+  </div>;
+}
+
+function TerminalPane({api,taskId,active,scheme,dark,zoom,children}:Props & {zoom: boolean; children: React.ReactNode}){
+
   const colors=terminalColors(scheme,dark);
   const host=useRef<HTMLDivElement>(null),terminal=useRef<Terminal|null>(null);
   const retry=useRef<()=>void>(()=>{});
@@ -38,6 +158,7 @@ export function SessionTerminal({api,taskId,active,scheme,dark}:Props){
       gpu.onContextLoss(()=>gpu.dispose());
       term.loadAddon(gpu);
     }catch{/* xterm keeps the DOM renderer on systems without WebGL2. */}
+    const disposeImages=loadTerminalImages(term);
     const resize=()=>{if(el.clientWidth&&el.clientHeight)fit.fit()};
     const observer=new ResizeObserver(resize);
     observer.observe(el);
@@ -95,6 +216,7 @@ export function SessionTerminal({api,taskId,active,scheme,dark}:Props){
       observer.disconnect();
       if(socket?.readyState===WebSocket.OPEN)socket.send('"close"');
       socket?.close();
+      disposeImages();
       term.dispose();
       terminal.current=null;
     };
@@ -104,13 +226,16 @@ export function SessionTerminal({api,taskId,active,scheme,dark}:Props){
     if(!active||phase!=='ready')return;
     const frame=requestAnimationFrame(()=>terminal.current?.focus());
     return ()=>cancelAnimationFrame(frame);
-  },[active,phase]);
+  },[active,phase,zoom]);
 
   return <div className="session-terminal" style={{backgroundColor:colors.background}}>
-    {info&&<div className="terminal-context">
+    <div className="terminal-context">
+      {info&&<>
       <Monitor size={14}/><span>{info.device} · {info.shell}</span>
       <Folder size={14}/><div className="terminal-path"><bdi dir="ltr" title={info.cwd}>{info.cwd}</bdi></div>
-    </div>}
+      </>}
+      {children}
+    </div>
     <div className="terminal-host" ref={host} onKeyDown={e=>e.stopPropagation()}/>
     {phase!=='ready'&&<div className="terminal-status" role="status">
       {phase==='connecting'?<><LoaderCircle size={15}/>{uiText('connecting')}</>:<>

@@ -13,6 +13,10 @@ export const defaults = {
   bot: primary + '+Shift+K',
   close: window.calaSetShortcuts ? primary + '+W' : 'Alt+Shift+W',
   terminal: 'Control+`',
+  splitRight: mac ? 'Meta+D' : 'Control+Alt+D',
+  splitDown: mac ? 'Meta+Shift+D' : 'Control+Alt+Shift+D',
+  nextPane: primary + '+Alt+ArrowRight',
+  zoomPane: primary + '+Shift+Enter',
   find: primary + '+F',
   save: primary + '+S',
   send: 'Enter',
@@ -20,6 +24,7 @@ export const defaults = {
   external: primary,
 };
 export type Action = keyof typeof defaults;
+export const paneActions: Action[] = ['splitRight', 'splitDown', 'nextPane', 'zoomPane'];
 export const actions = Object.keys(defaults) as Action[];
 const key = 'cala.shortcuts';
 
@@ -75,6 +80,8 @@ function boundTo(action: Action, pressed: string) {
   const binding = bindings[action];
   if (!binding) return false;
   if (binding === pressed) return true;
+  // Keep control sequences such as Ctrl+D available to the shell.
+  if (paneActions.includes(action)) return false;
   // Keep the Mac Ctrl aliases only while the default binding is in use.
   return mac && binding === defaults[action] && binding.startsWith('Meta+') &&
     pressed === binding.replace('Meta+', 'Control+') && !Object.values(bindings).includes(pressed);

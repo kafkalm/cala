@@ -6,6 +6,7 @@ import { uiText } from '../../i18n';
 import { ToolTabList, NewToolMenu } from '../../shared/session/SessionTools';
 import { SessionBrowser } from '../../shared/session/SessionBrowser';
 import type { Appearance } from '../../useAppearance';
+import { terminalLayoutKey } from '../../shared/session/terminalLayout';
 import { SessionTerminal } from '../session/SessionTerminal';
 import { TerminalToggle } from '../session/TerminalToggle';
 import { WebBrowser } from './WebBrowser';
@@ -58,6 +59,8 @@ export function GlobalTools({
     setActive(id);
   }
   function close(id: string) {
+    const tab = tabs.find(tab => tab.id === id);
+    if (tab?.kind === 'terminal') localStorage.removeItem(terminalLayoutKey(undefined, tab.number));
     if (tabs.length === 1) return tools.dismiss(true);
     const next = tabs.filter((tab) => tab.id !== id);
     setTabs(next);
@@ -109,6 +112,7 @@ export function GlobalTools({
             <Tabs.Panel key={tab.id} value={tab.id} keepMounted className="tool-panel">
               {tab.kind === 'terminal' ? (
                 <SessionTerminal
+                  number={tab.number}
                   api={workspaceApi}
                   active={selected}
                   scheme={appearance.terminalTheme}

@@ -6,6 +6,7 @@ import {TextDocument,forgetDraft,hasDraft,flushDraft} from './TextDocument';
 import {workspaceError} from '../../api/workspace';
 import {fullPath,type RootInfo} from './fileLinks';
 import {SessionFiles,copyText} from './SessionFiles';
+import {terminalLayoutKey} from './terminalLayout';
 import {newId} from '../../ui/newId';
 
 import React,{useEffect,useRef,useState} from 'react';
@@ -190,7 +191,7 @@ function DocumentPanel({artifact,contentProps,active,onAnnotate,fileRoot,update,
 }
 export function SessionTools({rootCache,renderTerminal,terminalRequest,onTerminalActive,appearance,artifact,contentProps,api,taskId,visible,onAnnotate,changeVersion,onEmpty}:{
   rootCache:React.RefObject<RootInfo|null>;
-  renderTerminal?:(active:boolean)=>React.ReactNode;
+  renderTerminal?:(active:boolean,number:number)=>React.ReactNode;
   terminalRequest:number;onTerminalActive:(active:boolean)=>void;
   api:WorkspaceApi;taskId:string;artifact?:SessionArtifact;contentProps:ContentProps;appearance:Appearance;
   onEmpty:()=>void;changeVersion:string;visible:boolean;onAnnotate?:(feedback:string)=>void;
@@ -233,6 +234,8 @@ export function SessionTools({rootCache,renderTerminal,terminalRequest,onTermina
     guard(id,()=>{
       const {tabs,active}=currentTabs.current;
       const index=tabs.findIndex(tab=>tab.id===id),next=tabs.filter(tab=>tab.id!==id);
+      const number=tabs[index].terminal;
+      if(number)localStorage.removeItem(terminalLayoutKey(taskId,number));
       setTabs(next);if(active===id)setActive(next[Math.min(index,next.length-1)]?.id??null);
       if(!next.length){onEmpty();return}
       requestAnimationFrame(()=>root.current?.querySelector<HTMLButtonElement>('[role=tab][aria-selected=true]')?.focus());
@@ -262,7 +265,7 @@ export function SessionTools({rootCache,renderTerminal,terminalRequest,onTermina
         <NewToolMenu terminal={addTerminal} browser={browser} openFile={openFile}/>}
         {!filesOpen&&<button className="tool-add" title={uiText('showExplorer')} aria-label={uiText('showExplorer')} onClick={()=>setFilesOpen(true)}><PanelRightOpen size={15}/></button>}
       </div>
-      {tabs.map(tab=><Tabs.Panel key={tab.id} value={tab.id} keepMounted className="tool-panel">{tab.terminal?renderTerminal?.(visible&&active===tab.id):tab.artifact&&tab.artifact.kind!=='browser'?<DocumentPanel
+      {tabs.map(tab=><Tabs.Panel key={tab.id} value={tab.id} keepMounted className="tool-panel">{tab.terminal?renderTerminal?.(visible&&active===tab.id,tab.terminal):tab.artifact&&tab.artifact.kind!=='browser'?<DocumentPanel
           fileRoot={fileRoot} artifact={tab.artifact} contentProps={contentProps}
           active={visible&&active===tab.id} onAnnotate={onAnnotate}
           update={next=>guard(tab.id,()=>setTabs(list=>list.map(item=>item.id===tab.id?

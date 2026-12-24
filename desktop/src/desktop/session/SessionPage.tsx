@@ -34,8 +34,8 @@ function ChatPage({ paired, onTools, closeBot, tabs, ...props }: Props & { tabs?
   const session = useSession({ ...props, searchHit: find.hit }, {
     focusOnSend: true,
     sideBySide: true,
-    renderTerminal: (active) => (
-      <SessionTerminal
+    renderTerminal: (active, number) => (
+      <SessionTerminal number={number}
         scheme={props.appearance.terminalTheme}
         api={props.api}
         taskId={task.id}

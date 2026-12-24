@@ -1,0 +1,56 @@
+// From desktop: ./node_modules/.bin/electron tests/terminal-images.electron.cjs
+const {app, BrowserWindow} = require('electron');
+const {buildSync} = require('esbuild');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'cala-images-'));
+app.setPath('userData', dir);
+
+async function check() {
+  const term = new Terminal({cols: 40, rows: 10});
+  term.open(document.body);
+  const disposeImages = loadTerminalImages(term);
+  const write = data => new Promise(resolve => term.write(data, resolve));
+  const show = data => write('\x1b]1337;File=inline=1;width=32px:' + data + '\x07\r\n');
+  const source = document.createElement('canvas');
+  source.width = source.height = 32;
+  const ctx = source.getContext('2d');
+  ctx.fillStyle = 'lime';
+  ctx.fillRect(0, 0, 32, 32);
+  await show(source.toDataURL().split(',')[1]);
+  await show(source.toDataURL('image/jpeg').split(',')[1]);
+  const top = term.buffer.active.cursorY;
+  // Two 120 ms frames, red and blue.
+  await show('R0lGODlhIAAgAPAAAP8AAAAAACH/C05FVFNDQVBFMi4wAwEAAAAh+QQADAAAACwAAAAAIAAgAAACHoSPqcvtD6OctNqLs968+w+G4kiW5omm6sq27gubBQAh+QQADAAAACwAAAAAIAAgAIAAAP8AAAACHoSPqcvtD6OctNqLs968+w+G4kiW5omm6sq27gubBQA7');
+  const colors = new Set();
+  for (let i = 0; i < 40; i++) {
+    await new Promise(resolve => setTimeout(resolve, 40));
+    const layer = document.querySelector('.xterm-image-layer');
+    if (!layer) continue;
+    const pixel = row => layer.getContext('2d').getImageData(3, Math.round(row * layer.height / term.rows) + 3, 1, 1).data;
+    if (top < 2 || pixel(0)[1] < 245 || pixel(top / 2)[1] < 245) throw Error('Missing PNG or JPEG');
+    colors.add(pixel(top).join(','));
+    if (colors.has('255,0,0,255') && colors.has('0,0,255,255')) break;
+  }
+  if (!colors.has('255,0,0,255') || !colors.has('0,0,255,255')) throw Error('GIF frames: ' + [...colors]);
+  await write('\x1bcOK');
+  if (!term.buffer.active.getLine(0).translateToString(true).startsWith('OK')) throw Error('Output after reset');
+  disposeImages();
+  term.dispose();
+}
+
+app.whenReady().then(async () => {
+  const win = new BrowserWindow({show: false, webPreferences: {backgroundThrottling: false}});
+  const js = buildSync({stdin: {contents: `
+    import {Terminal} from '@xterm/xterm';
+    import {loadTerminalImages} from './src/desktop/session/terminalImages';
+    window.check = ${check};
+  `, resolveDir: process.cwd()}, bundle: true, write: false}).outputFiles[0].text;
+  const file = path.join(dir, 'test.html');
+  fs.writeFileSync(file, '<!doctype html><style>' + fs.readFileSync('node_modules/@xterm/xterm/css/xterm.css') + '</style><body>');
+  await win.loadFile(file);
+  await win.webContents.executeJavaScript(js + '\nwindow.check()');
+  console.log('PNG, JPEG, animated GIF and reset passed');
+  app.exit(0);
+}).catch(error => {console.error(error); app.exit(1)});

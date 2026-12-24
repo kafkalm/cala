@@ -68,15 +68,23 @@ test('key search distinguishes a single key, a chord and a modified click', () =
   const { actions, chord, defaults, saveShortcuts, searchShortcut } = client();
   const results = query => actions.filter(action => searchShortcut(action, query));
   assert.deepEqual(results('K'), ['search', 'bot']);
-  assert.deepEqual(results(chord({ key: 'Meta', metaKey: true })), ['search', 'bot', 'close', 'find', 'save', 'fullscreen', 'external']);
+  assert.deepEqual(results(chord({ key: 'Meta', metaKey: true })), ['search', 'bot', 'close', 'splitRight', 'splitDown', 'nextPane', 'zoomPane', 'find', 'save', 'fullscreen', 'external']);
   assert.deepEqual(results('Meta+K'), ['search']);
   assert.deepEqual(results('Meta+Shift+K'), ['bot']);
   assert.deepEqual(results('Meta+Click'), ['fullscreen', 'external']);
   assert.deepEqual(results('Control+K'), ['search']);
-  assert.deepEqual(results('Enter'), ['send']);
+  assert.deepEqual(results('Enter'), ['zoomPane', 'send']);
   saveShortcuts({ ...defaults, search: 'Meta+J', bot: '', fullscreen: 'Shift' });
   assert.deepEqual(results('K'), []);
   assert.deepEqual(results('Meta+J'), ['search']);
   assert.deepEqual(results('Shift+Click'), ['fullscreen']);
   assert.deepEqual(results(''), actions);
+});
+
+test('pane shortcuts leave shell control sequences alone', () => {
+  const { matches } = client();
+  assert.ok(matches('splitRight', {metaKey: true, code: 'KeyD'}));
+  assert.ok(matches('splitDown', {metaKey: true, shiftKey: true, code: 'KeyD'}));
+  assert.ok(!matches('splitRight', {ctrlKey: true, code: 'KeyD'}));
+  assert.ok(!matches('splitDown', {ctrlKey: true, shiftKey: true, code: 'KeyD'}));
 });

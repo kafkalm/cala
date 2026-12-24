@@ -145,7 +145,7 @@ type Interaction = {
   onResize?: (node: HTMLElement, stick: boolean, widthChanged: boolean) => void;
   beforeLayout?: (node: HTMLElement, stick: boolean) => void;
   focusRequest?: (target: HTMLElement) => HTMLElement | null;
-  renderTerminal?: (active: boolean) => React.ReactNode;
+  renderTerminal?: (active: boolean, number: number) => React.ReactNode;
   focusOnSend?: boolean;
 };
 export function useSessionFile(api: SessionProps['api'], id: string) {

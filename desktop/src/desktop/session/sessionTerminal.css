@@ -15,3 +15,23 @@
   .terminal-status .lucide-loader-circle{animation:terminal-spin 1s linear infinite}
 }
 @keyframes terminal-spin{to{transform:rotate(360deg)}}
+
+.terminal-layout{position:relative;flex:1;min-width:0;min-height:0;overflow:auto;overscroll-behavior:contain;background:var(--seam)}
+.terminal-surface{position:relative}
+.terminal-pane{position:absolute;overflow:hidden;container-type:inline-size}
+.terminal-pane:not([hidden]){display:flex}
+.terminal-pane .terminal-context{padding:3px 6px 3px 12px;gap:6px}
+.terminal-pane[data-selected=true] .terminal-context{box-shadow:inset 2px 0 var(--action-focus);background:color-mix(in srgb,var(--action-focus) 8%,var(--canvas))}
+.terminal-pane .terminal-context span{min-width:0;max-width:40%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.terminal-pane .terminal-path{flex:1;min-width:0}
+.terminal-actions{display:flex;margin-left:auto;flex:none}
+.terminal-actions .tool-add{width:27px;height:27px;color:var(--text-secondary)}
+.terminal-actions .tool-add:hover{color:var(--wordmark);background:var(--selected)}
+@container (max-width:420px){
+  .terminal-context>span,.terminal-context>svg:first-child{display:none}
+  .terminal-context>svg{margin:0}
+}
+.terminal-divider{position:absolute;touch-action:none;cursor:col-resize;z-index:1}
+.terminal-divider[aria-orientation=horizontal]{cursor:row-resize}
+.terminal-divider:is(:hover,:active,:focus-visible)::before{content:"";position:absolute;inset:0 2px;background:var(--action-focus)}
+.terminal-divider[aria-orientation=horizontal]::before{inset:2px 0}

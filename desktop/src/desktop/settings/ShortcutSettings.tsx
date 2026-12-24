@@ -1,13 +1,14 @@
 import { Search, X } from 'lucide-react';
 import { Fragment, useCallback, useEffect, useRef, useState } from 'react';
 import { uiText, type MessageKey } from '../../i18n';
-import { actions, chord, defaults, mac, modifiers, primary, saveShortcuts, searchShortcut, shortcutLabel, useShortcuts, type Action } from '../../shared/shortcuts';
+import { actions, paneActions, chord, defaults, mac, modifiers, primary, saveShortcuts, searchShortcut, shortcutLabel, useShortcuts, type Action } from '../../shared/shortcuts';
 import { ChoicePicker } from '../../ui/ChoicePicker';
 
 const groups: { titleKey: MessageKey; actions: Action[] }[] = [
   { titleKey: 'workspace', actions: ['search', 'bot', 'close'] },
   { titleKey: 'chatSession', actions: ['fullscreen', 'send', 'external'] },
   { titleKey: 'tools', actions: ['terminal', 'find', 'save'] },
+  { titleKey: 'terminal', actions: paneActions },
 ];
 
 const labels: Record<Action, MessageKey> = {
@@ -15,6 +16,10 @@ const labels: Record<Action, MessageKey> = {
   bot: 'shortcutBot',
   close: 'shortcutClose',
   terminal: 'shortcutTerminal',
+  splitRight: 'splitRight',
+  splitDown: 'splitDown',
+  nextPane: 'nextPane',
+  zoomPane: 'zoomPane',
   find: 'find',
   save: 'shortcutSave',
   send: 'shortcutSend',
@@ -28,6 +33,10 @@ const alternatives: Record<Action, string[]> = {
   bot: [primary + '+Shift+J', primary + '+Alt+K'],
   close: [primary + '+Alt+W', 'Control+Shift+X'],
   terminal: ['Control+Shift+`', 'Control+Shift+Y'],
+  splitRight: [primary + '+Alt+R'],
+  splitDown: [primary + '+Alt+B'],
+  nextPane: [primary + '+Alt+N'],
+  zoomPane: [primary + '+Alt+M'],
   find: [primary + '+Alt+F', 'Control+Shift+G'],
   save: [primary + '+Alt+S', primary + '+Shift+S'],
   send: [primary + '+Enter', ...(mac ? ['Control+Enter'] : [])],
