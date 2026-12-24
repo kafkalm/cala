@@ -13,7 +13,7 @@ import {newId} from '../../ui/newId';
 import React,{useEffect,useRef,useState} from 'react';
 import {Tabs} from '@base-ui/react/tabs';
 import {Menu} from '@base-ui/react/menu';
-import {Check,GitBranch,LoaderCircle,Copy,RefreshCw,Terminal,Globe,FileText,FolderOpen,Plus,X,Image as ImageIcon,Minus,PanelRightOpen} from 'lucide-react';
+import {Check,GitBranch,Server,LoaderCircle,Copy,RefreshCw,Terminal,Globe,FileText,FolderOpen,Plus,X,Image as ImageIcon,Minus,PanelRightOpen} from 'lucide-react';
 import {ArtifactView,type ContentProps} from './SessionContent';
 import type {SessionArtifact} from './transcript';
 import {SessionBrowser} from './SessionBrowser';
@@ -328,31 +328,37 @@ export function SessionTools({sideRequest,renderSide,rootCache,renderTerminal,te
           resizeExplorer(e.key==='Home'?208:e.key==='End'?layout.current!.clientWidth:width+(e.key==='ArrowLeft'?16:-16));
         }}/>
 
-      {filesVisited && <SessionFiles visible={visible&&filesOpen} changeVersion={changeVersion+':'+commandVersion} root={fileRoot} setRoot={info=>{rootCache.current=info;setFileRoot(info)}} api={api} taskId={taskId} selected={selected?.path} onRefresh={()=>setRefreshCount(n=>n+1)}
-        collapse={()=>setFilesOpen(false)} open={(path,line)=>{setError('');contentProps.open({kind:'file',name:path.split('/').pop()||path,path,location:line?{line}:undefined},setError)}}/>}
-      {filesVisited && <div className="changes-divider" role="separator" aria-orientation="horizontal"
-        aria-label={uiText('changedFiles')} aria-valuemin={20} aria-valuemax={88} aria-valuenow={Math.round(filePercent)}
-        tabIndex={0}
-        onPointerDown={e=>{
-          if(e.button!==0)return;
-          const rect=e.currentTarget.getBoundingClientRect();
-          dragOffset.current=e.clientY-rect.top-rect.height/2;
-          e.currentTarget.setPointerCapture(e.pointerId);
-        }}
-        onPointerMove={e=>{
-          if(!e.currentTarget.hasPointerCapture(e.pointerId))return;
-          const {top,height}=e.currentTarget.parentElement!.getBoundingClientRect();
-          resizeFiles((e.clientY-dragOffset.current-top)*100/height);
-        }}
-        onDoubleClick={()=>setFilePercent(200/3)}
-        onKeyDown={e=>{
-          if(!['ArrowUp','ArrowDown','Home','End'].includes(e.key))return;
-          e.preventDefault();
-          resizeFiles(e.key==='Home'?20:e.key==='End'?88:filePercent+(e.key==='ArrowUp'?-5:5));
-        }}/>}
-      {filesVisited && <SessionChanges api={api} taskId={taskId} visible={visible&&filesOpen}
-        revision={changeVersion+':'+refreshCount} selected={selected?.kind==='diff'?selected.path:undefined}
-        open={path=>{setError('');contentProps.open({kind:'diff',name:(path.split('/').pop()||path)+' · Diff',path},setError)}}/>}
+      <div className="explorer-panes">
+        {filesVisited && <SessionFiles visible={visible&&filesOpen} changeVersion={changeVersion+':'+commandVersion} root={fileRoot} setRoot={info=>{rootCache.current=info;setFileRoot(info)}} api={api} taskId={taskId} selected={selected?.path} onRefresh={()=>setRefreshCount(n=>n+1)}
+          collapse={()=>setFilesOpen(false)} open={(path,line)=>{setError('');contentProps.open({kind:'file',name:path.split('/').pop()||path,path,location:line?{line}:undefined},setError)}}/>}
+        {filesVisited && <div className="changes-divider" role="separator" aria-orientation="horizontal"
+          aria-label={uiText('changedFiles')} aria-valuemin={20} aria-valuemax={88} aria-valuenow={Math.round(filePercent)}
+          tabIndex={0}
+          onPointerDown={e=>{
+            if(e.button!==0)return;
+            const rect=e.currentTarget.getBoundingClientRect();
+            dragOffset.current=e.clientY-rect.top-rect.height/2;
+            e.currentTarget.setPointerCapture(e.pointerId);
+          }}
+          onPointerMove={e=>{
+            if(!e.currentTarget.hasPointerCapture(e.pointerId))return;
+            const {top,height}=e.currentTarget.parentElement!.getBoundingClientRect();
+            resizeFiles((e.clientY-dragOffset.current-top)*100/height);
+          }}
+          onDoubleClick={()=>setFilePercent(200/3)}
+          onKeyDown={e=>{
+            if(!['ArrowUp','ArrowDown','Home','End'].includes(e.key))return;
+            e.preventDefault();
+            resizeFiles(e.key==='Home'?20:e.key==='End'?88:filePercent+(e.key==='ArrowUp'?-5:5));
+          }}/>}
+        {filesVisited && <SessionChanges api={api} taskId={taskId} visible={visible&&filesOpen}
+          revision={changeVersion+':'+refreshCount} selected={selected?.kind==='diff'?selected.path:undefined}
+          open={path=>{setError('');contentProps.open({kind:'diff',name:(path.split('/').pop()||path)+' · Diff',path},setError)}}/>}
+      </div>
+      {fileRoot?.device && <div className="files-checkout">
+        <span title={fileRoot.device}><Server size={13}/><bdi>{fileRoot.device}</bdi></span>
+        {fileRoot.branch && <span title={fileRoot.branch}><GitBranch size={13}/><bdi>{fileRoot.branch}</bdi></span>}
+      </div>}
     </div>
     </div>
     <Dialog.Root open={Boolean(discard)} onOpenChange={open=>{if(!open)setDiscard(null)}}>

@@ -1,3 +1,4 @@
+import {replyChange, sessionDrag} from '../session/replyReview';
 import type {TopicMenuAnchor} from './TopicActions';
 import type {WorkspaceApi} from '../../api/workspace';
 import {GitActions,type GitSelection} from './GitActions';
@@ -115,7 +116,7 @@ export function TopicExecutionCard({title,projectHeading,topic,order=defaultExte
     const needsAction=state==='attention'||state==='issue';
     const ActionIcon=state==='issue'?TriangleAlert:task.status==='waiting_for_approval'?ShieldCheck:MessageCircleQuestion;
     const actionText=state==='issue'?(task.status==='failed'?uiText('viewFailure'):uiText('viewInterruption')):
-      task.attention?.kind==='unknown'?uiText('pendingVerification'):task.attention?.title||(task.status==='waiting_for_approval'?uiText('reviewRequest'):uiText('answerQuestion'));
+      task.attention?.manual?uiText('replyLater'):task.attention?.kind==='unknown'?uiText('pendingVerification'):task.attention?.title||(task.status==='waiting_for_approval'?uiText('reviewRequest'):uiText('answerQuestion'));
     const team=branches.get(workspaceRef(task.id).id);
     const identity=[agent.name,agent.model].filter(Boolean).join(' · ');
     const name=adopted?label:entry!=null&&!task.fork_from?identity:taskHeading(task,entry,topic);
@@ -132,7 +133,15 @@ export function TopicExecutionCard({title,projectHeading,topic,order=defaultExte
       aria-label={uiText('sessionActions')+' · '+titleText} onClick={e=>openGit(e.currentTarget)}>
       <MoreHorizontal size={16}/>
     </button>;
-    const link=<button type="button" className="board-task-link execution-task-link" data-direct={sharedTitle||undefined} data-has-preview={!!preview||undefined} data-board-task={task.id} title={titleText} aria-label={entry!=null?titleText+' · '+label:undefined} aria-current={activeTask===task.id||undefined}
+    const change=canMenu&&topic.device?.state!=='offline'&&replyChange(task);
+    const drag=change?{
+      draggable:true,
+      onDragStart:(event:React.DragEvent)=>{
+        event.dataTransfer.effectAllowed='move';
+        event.dataTransfer.setData(sessionDrag(!!change.dismissed),task.id);
+      },
+    }:undefined;
+    const link=<button {...drag} type="button" className="board-task-link execution-task-link" data-direct={sharedTitle||undefined} data-has-preview={!!preview||undefined} data-board-task={task.id} title={titleText} aria-label={entry!=null?titleText+' · '+label:undefined} aria-current={activeTask===task.id||undefined}
       onKeyDown={e=>{if(e.key==='ContextMenu'||(e.shiftKey&&e.key==='F10')){e.preventDefault();openGit(e.currentTarget)}}}
       onClick={e=>(needsAction?onAttention:onTask)(task,e.currentTarget,e)}>
       {sharedTitle?<span className="execution-direct-head">
@@ -156,7 +165,7 @@ export function TopicExecutionCard({title,projectHeading,topic,order=defaultExte
       </span>}
       {preview&&(!needsAction||state==='attention')&&<TaskPreviewLine preview={preview} compact={needsAction}/>}
     </button>;
-    const attention=sharedTitle&&needsAction&&<button type="button" className="execution-attention" data-board-task={task.id} aria-label={title+' · '+actionText} onClick={e=>onAttention(task,e.currentTarget,e)}>
+    const attention=sharedTitle&&needsAction&&<button type="button" {...drag} className="execution-attention" data-board-task={task.id} aria-label={title+' · '+actionText} onClick={e=>onAttention(task,e.currentTarget,e)}>
       <span className="execution-attention-head">
         <ActionIcon size={15}/><span>{actionText}</span>{state==='attention'&&waiting!=null&&<span className="execution-wait" title={uiText('waitDuration')}>{duration(waiting)}</span>}<ArrowRight size={14}/>
       </span>

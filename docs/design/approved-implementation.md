@@ -38,7 +38,6 @@
 | 待合入 | [桌面和手机实测](proposals/delivery/README.md) | 按 Topic 共享的 Git 工作目录汇总，执行状态与主干合入状态分别展示。 |
 | Session 普通态 | [普通态](references/session-approved.png) · [标题 B 版](proposals/delivery/session-status.png) | 会话侧栏覆盖看板。标题右侧并排显示会话和 Git 状态。标题、Agent 图标与正文距左边 20px，用户气泡距右边 20px。 |
 | 会话正文与输入框 | [确认稿](proposals/workspace-polish/chat-reading.png) · [桌面](proposals/workspace-polish/chat-reading-desktop.png) · [手机](proposals/session-turns/mobile-chat.png) · [字号操作](proposals/workspace-polish/chat-size.mp4) | 「设置 → 通用 → 会话字号」提供 13、14、15、16、17、18、20 px 七档，本机保存。桌面默认 15 px、1.6 倍行高，手机默认 17 px、1.5 倍行高。输入框跟随正文大小，代码保留等宽字体。 |
-| 桌面 Session 进程 | [确认稿](proposals/session-processes/desktop.png) · [浮层](proposals/session-processes/panel-light.png) · [Electron](proposals/session-processes/light.png) · [桌面 Web](proposals/session-processes/dark.png) | 会话顶栏点击波形按钮。按 Agent、侧边聊天、终端展示可折叠进程树、PID、CPU、RSS 和端口预览。行尾 × 打开[结束确认](proposals/session-processes/confirm.png)，单进程和子树分开选择，强制结束需再次确认。每两秒刷新，关闭或进入后台后停止。[接口与验收](../session-processes.md) |
 | 全局工具 | [内置终端](proposals/session-tools/terminal.png) | 点击桌面顶栏最右侧的工具图标，工具栏展开后占满主区域。首次打开在 Core 用户主目录启动终端，＋ 可添加终端或浏览器。收起、切换项目或 Space 保留标签、选中项、Shell 和网页，关闭标签释放对应实例。 |
 | Session 终端 | [内置终端](proposals/session-tools/terminal.png) | 会话顶栏展开工具面板时显示文件树，可拖动分隔线调整宽度。Ctrl + 反引号切换终端，＋ 打开独立终端，按 Task 所在设备和工作目录启动。会话外快捷键切换全局工具。 |
 | 终端配色 | [桌面端实测](references/terminal-themes.png) | 设置 → 通用 → 终端配色。复用语言选择器，默认跟随 Cala，另外提供五套配色。选择保存在本机，切换时保留当前 Shell。 |

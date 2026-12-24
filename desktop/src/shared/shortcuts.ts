@@ -9,6 +9,7 @@ declare global {
 export const mac = /Mac|iPhone|iPad/.test(navigator.platform);
 export const primary = mac ? 'Meta' : 'Control';
 export const defaults = {
+  newTopic: primary + '+N',
   search: primary + '+K',
   bot: primary + '+Shift+K',
   close: window.calaSetShortcuts ? primary + '+W' : 'Alt+Shift+W',
@@ -19,6 +20,7 @@ export const defaults = {
   zoomPane: primary + '+Shift+Enter',
   find: primary + '+F',
   save: primary + '+S',
+  dictate: 'Alt+D',
   send: 'Enter',
   fullscreen: primary,
   external: primary,

@@ -145,8 +145,18 @@ async fn browse(app: &App, scope: Scope, input: Input) -> ApiResult {
         let label: String = app.db.0.lock().unwrap().query_row(
         "SELECT p.name FROM projects p JOIN topics t ON t.project_id=p.id JOIN tasks x ON x.topic_id=t.id WHERE x.id=?",
         [task], |r|r.get(0)).map_err(anyhow::Error::from)?;
+        let git = root.ancestors().any(|p| p.join(".git").exists());
+        let branch = if input.path.is_empty() && git {
+            match crate::worktree::git(&root, &["symbolic-ref", "--short", "HEAD"]).await {
+                Ok(branch) => Some(branch),
+                Err(_) => crate::worktree::git(&root, &["rev-parse", "--short", "HEAD"]).await.ok(),
+            }
+        } else {
+            None
+        };
         json!({"name": crate::worktree::names::repository_name(&project, &label),
-        "project_path":project, "git":root.ancestors().any(|p|p.join(".git").exists()),
+        "project":label, "device": crate::queries::cards::device_name(), "branch":branch,
+        "project_path":project, "git":git,
         "path": root, "separator": std::path::MAIN_SEPARATOR})
     } else {
         Value::Null

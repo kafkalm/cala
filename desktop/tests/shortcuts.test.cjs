@@ -68,7 +68,7 @@ test('key search distinguishes a single key, a chord and a modified click', () =
   const { actions, chord, defaults, saveShortcuts, searchShortcut } = client();
   const results = query => actions.filter(action => searchShortcut(action, query));
   assert.deepEqual(results('K'), ['search', 'bot']);
-  assert.deepEqual(results(chord({ key: 'Meta', metaKey: true })), ['search', 'bot', 'close', 'splitRight', 'splitDown', 'nextPane', 'zoomPane', 'find', 'save', 'fullscreen', 'external']);
+  assert.deepEqual(results(chord({ key: 'Meta', metaKey: true })), ['newTopic', 'search', 'bot', 'close', 'splitRight', 'splitDown', 'nextPane', 'zoomPane', 'find', 'save', 'fullscreen', 'external']);
   assert.deepEqual(results('Meta+K'), ['search']);
   assert.deepEqual(results('Meta+Shift+K'), ['bot']);
   assert.deepEqual(results('Meta+Click'), ['fullscreen', 'external']);
@@ -87,4 +87,25 @@ test('pane shortcuts leave shell control sequences alone', () => {
   assert.ok(matches('splitDown', {metaKey: true, shiftKey: true, code: 'KeyD'}));
   assert.ok(!matches('splitRight', {ctrlKey: true, code: 'KeyD'}));
   assert.ok(!matches('splitDown', {ctrlKey: true, shiftKey: true, code: 'KeyD'}));
+});
+
+test('new topic uses the platform shortcut and respects rebinding', () => {
+  const { defaults, matches, saveShortcuts } = client();
+  const event = { metaKey: true, code: 'KeyN' };
+  assert.ok(matches('newTopic', event));
+  assert.ok(!matches('newTopic', { ...event, shiftKey: true }));
+  saveShortcuts({ ...defaults, newTopic: 'Meta+Shift+N' });
+  assert.ok(!matches('newTopic', event));
+  assert.ok(matches('newTopic', { ...event, shiftKey: true }));
+  assert.ok(client('Win32').matches('newTopic', { ctrlKey: true, code: 'KeyN' }));
+});
+
+test('dictation matches the physical Option+D key and respects rebinding', () => {
+  const { defaults, matches, saveShortcuts } = client();
+  const key = { key: '∂', code: 'KeyD', altKey: true };
+  assert.ok(matches('dictate', key));
+  assert.ok(!matches('dictate', { ...key, altKey: false }));
+  saveShortcuts({ ...defaults, dictate: 'Alt+Shift+D' });
+  assert.ok(!matches('dictate', key));
+  assert.ok(matches('dictate', { ...key, shiftKey: true }));
 });

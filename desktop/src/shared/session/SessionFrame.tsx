@@ -1,4 +1,5 @@
 import { Tooltip } from '@base-ui/react/tooltip';
+import { replyChange } from './replyReview';
 import { flushSync } from 'react-dom';
 import { ChildSessions, SessionDelegations, type RelatedSessions } from './SessionDelegations';
 import { workspaceRef } from '../../api/workspaceSnapshot';
@@ -970,13 +971,14 @@ export function useSession(
   }, [requestRows]);
   const review = !inactive && task.status === 'completed' && task.attention?.id &&
     (task.attention.kind === 'reply' || task.attention.kind === 'unknown') ? task.attention : undefined;
+  const change = !snapshotOnly && verified && replyChange(task);
   const [changingReview, setChangingReview] = useState(false);
   async function toggleReview() {
-    if (!review || changingReview) return;
+    if (!change || changingReview) return;
     setChangingReview(true);
     setError('');
     try {
-      await api('replyReview', { id: task.id, review: review.id, dismissed: !review.dismissed });
+      await api('replyReview', { id: task.id, ...change });
       await refresh();
     } catch (e) {
       setError(workspaceError(e));
@@ -1224,7 +1226,7 @@ export function useSession(
               <div className="session-reply-review" tabIndex={-1} data-dismissed={review.dismissed || undefined}>
                 <MessageSquare size={15} aria-hidden="true" />
                 <span role="status">
-                  {review.dismissed ? t('noReplyNeeded') : review.title || t('pendingVerification')}
+                  {review.dismissed ? t('noReplyNeeded') : review.manual ? uiText('replyLater') : review.title || t('pendingVerification')}
                 </span>
                 <button
                   type="button"
@@ -1559,6 +1561,9 @@ export function useSession(
   );
   const image = visible && picture && <SessionImageDialog image={picture} closed={() => setPicture(undefined)} />;
   return {
+    needsReply: !!change && !!change.dismissed,
+    toggleReview: change ? toggleReview : undefined,
+    changingReview,
     page,
     visible,
     appearance,

@@ -2,6 +2,7 @@ import type {WorkspaceApi} from '../../api/workspace';
 import {uiText} from '../../i18n';
 import React, {useEffect, useRef, useState} from 'react';
 import {useVirtualizer} from '@tanstack/react-virtual';
+import {TooltipButton} from '../../ui/TooltipButton';
 import {ChevronRight, FileText, Folder, FolderOpen, RefreshCw, Search, CircleX, FileSearch, Copy, ChevronsRight} from 'lucide-react';
 import {ContextMenu} from '@base-ui/react/context-menu';
 import {fullPath as fileAddress,type RootInfo} from './fileLinks';
@@ -127,7 +128,8 @@ export function SessionFiles({visible,changeVersion,root,setRoot,api,taskId,open
   }
   return <div className="session-files">
     <header className="files-heading">
-      {root && <PathMenu path={root.path} onError={setError}><button className="files-root" title={root.path}><FolderOpen size={15}/><strong>{root.name}</strong></button></PathMenu>}
+      {root && <PathMenu path={root.path} onError={setError}><TooltipButton className="files-root" label={root.path} side="left" delay={200}
+        aria-label={root.project || root.name}><FolderOpen size={15}/><strong>{root.project || root.name}</strong></TooltipButton></PathMenu>}
       <button className="files-icon" title={uiText('hideExplorer')} aria-label={uiText('hideExplorer')} onClick={collapse}><ChevronsRight size={15}/></button>
     </header>
     <div className="files-toolbar">

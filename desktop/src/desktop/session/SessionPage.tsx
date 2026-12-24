@@ -1,8 +1,7 @@
 import { useCallback, useLayoutEffect, useRef } from 'react';
-import { X, Maximize2, Minimize2, PanelRight, PanelRightClose } from 'lucide-react';
+import { Diamond, LoaderCircle, X, Maximize2, Minimize2, PanelRight, PanelRightClose } from 'lucide-react';
 import { capturePosition, restorePosition, type ReadingPosition } from '../../ui/readingPosition';
 import { useSession, SessionFrame, type SessionProps } from '../../shared/session/SessionFrame';
-import { SessionProcesses } from './SessionProcesses';
 import { useTerminalShortcut } from './TerminalToggle';
 import { SessionTerminal } from './SessionTerminal';
 import { workspaceKey } from '../../api/workspaceSnapshot';
@@ -61,6 +60,7 @@ function ChatPage({ paired, onTools, closeBot, tabs, ...props }: Props & { tabs?
     scroller,
     composer,
   } = session;
+  const reminder = uiText(session.needsReply ? 'noReplyNeeded' : 'addNeedsYou');
   useTerminalShortcut(visible && !props.obscured, showTerminal);
   useLayoutEffect(() => {
     if (paired) setExpanded(true);
@@ -102,20 +102,22 @@ function ChatPage({ paired, onTools, closeBot, tabs, ...props }: Props & { tabs?
         </span>
         <div className="session-view-actions">
           {expanded && sessionMeta}
-          <SessionProcesses
-            key={workspaceKey(hostId || '', task.id)}
-            api={props.api}
-            id={task.id}
-            visible={visible && !props.obscured}
-            preview={'calaBrowser' in window
-              ? (port) => session.openArtifact({ kind: 'browser', name: 'localhost:' + port, src: 'http://localhost:' + port })
-              : !hostId && ['localhost', '127.0.0.1', '[::1]'].includes(location.hostname)
-                ? (port) => window.open('http://localhost:' + port, '_blank', 'noopener,noreferrer')
-                : undefined}
-          />
+          {session.toggleReview && (
+            <button
+              className="session-back session-reminder"
+              title={reminder}
+              aria-label={reminder}
+              aria-pressed={session.needsReply}
+              disabled={session.changingReview}
+              onClick={session.toggleReview}
+            >
+              {session.changingReview ? <LoaderCircle className="spin" size={16} /> :
+                <Diamond size={16} fill={session.needsReply ? 'currentColor' : 'none'} />}
+            </button>
+          )}
           {expanded && (
             <button
-              className="session-back"
+              className="session-back session-tools-toggle"
               aria-label={toolsOpen ? uiText('hideTools') : uiText('showTools')}
               title={toolsOpen ? uiText('hideTools') : uiText('showTools')}
               aria-pressed={toolsOpen}

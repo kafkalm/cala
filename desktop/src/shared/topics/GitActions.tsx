@@ -1,6 +1,7 @@
+import {replyChange} from '../session/replyReview';
 import React, {useCallback, useState} from 'react';
 import {Menu} from '@base-ui/react/menu';
-import {GitFork, ArrowRight, ArrowUpFromLine, FileDiff, GitCommitHorizontal, GitMerge, LoaderCircle, X} from 'lucide-react';
+import {Diamond, GitFork, ArrowRight, ArrowUpFromLine, FileDiff, GitCommitHorizontal, GitMerge, LoaderCircle, X} from 'lucide-react';
 import {workspaceError, type WorkspaceApi} from '../../api/workspace';
 import {workspaceRef} from '../../api/workspaceSnapshot';
 import {uiText as t} from '../../i18n';
@@ -53,13 +54,13 @@ export function GitActions({onFork,session,selection, name, git, running, api, r
   const branch = git?.target || t('gitDefaultBranch');
   const dirty = git?.state === 'dirty';
   const scope = t(whole ? 'gitTopicScope' : 'gitSessionScope');
-  async function send(action: string) {
-    if (busy || !enabled) return;
+  const change = !whole && replyChange(session);
+  async function perform(action: string, write: () => Promise<unknown>) {
+    if (busy) return;
     setBusy(action);
     setError('');
     try {
-      await api('reply', {...workspaceRef(session.id), topic: workspaceRef(session.topic_id).id,
-        expected_idle: true, prompt: scope + '\n' + action});
+      await write();
     } catch (e) {
       setError(workspaceError(e));
       setBusy('');
@@ -71,7 +72,10 @@ export function GitActions({onFork,session,selection, name, git, running, api, r
   if (view) return <GitChanges api={api} topic={whole} id={whole ? session.topic_id : session.id} close={close}/>;
   function command(Icon: typeof GitMerge, label: string) {
     return <Menu.Item nativeButton render={<button type="button"/>} closeOnClick={false}
-      disabled={!!busy || !enabled} onClick={() => void send(label)}>
+      disabled={!!busy || !enabled} onClick={() => void perform(label, () => api('reply', {
+        ...workspaceRef(session.id), topic: workspaceRef(session.topic_id).id,
+        expected_idle: true, prompt: scope + '\n' + label,
+      }))}>
       {busy === label ? <LoaderCircle className="spin" size={15}/> : <Icon size={15}/>}
       {label}
     </Menu.Item>;
@@ -84,6 +88,11 @@ export function GitActions({onFork,session,selection, name, git, running, api, r
             <b>{t(whole?'gitWholeTopic':'gitThisSession')}</b>
             {whole && <ArrowRight size={12}/>}<span>{name}</span>
           </div>
+          {change && <Menu.Item nativeButton render={<button type="button"/>} closeOnClick={false}
+            disabled={!!busy} onClick={() => void perform('reminder', () => api('replyReview', {...workspaceRef(session.id), ...change}))}>
+            {busy === 'reminder' ? <LoaderCircle className="spin" size={15}/> : <Diamond size={15}/>}
+            {t(change.dismissed ? 'noReplyNeeded' : 'addNeedsYou')}
+          </Menu.Item>}
           {!whole&&<Menu.Item nativeButton render={<button type="button"/>} disabled={!!busy || !onFork} onClick={onFork}><GitFork size={15}/>Fork</Menu.Item>}
           {whole && running > 0 && <p role="status">{t('gitRunning',{count:running})}</p>}
           {(whole || isolated) && <Menu.Item nativeButton render={<button type="button"/>} closeOnClick={false}

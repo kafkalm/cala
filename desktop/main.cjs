@@ -1,5 +1,5 @@
 const {uiText,selectLocale}=require('./src/i18n/catalog.cjs');
-const {app, BrowserWindow, dialog, ipcMain, globalShortcut, systemPreferences} = require('electron');
+const {app, BrowserWindow, Menu, dialog, ipcMain, globalShortcut, systemPreferences} = require('electron');
 const path = require('node:path');
 
 const fs = require('node:fs');
@@ -8,6 +8,11 @@ const icons = {
   dark: path.join(__dirname, '../assets/desktop/cala.png')
 };
 let iconMode = 'light';
+ipcMain.on('cala:copy-image', ({sender}, x, y) => sender.copyImageAt(x, y));
+ipcMain.handle('cala:copy-menu', ({sender}) => new Promise(resolve => {
+  Menu.buildFromTemplate([{label: uiText('copy'), click: () => resolve(true)}])
+    .popup({window: BrowserWindow.fromWebContents(sender), callback: () => resolve(false)});
+}));
 let currentWorkspace;
 let closeKey;
 const nativeClose = process.platform === 'darwin' ? 'Meta+W' : 'Control+W';
@@ -35,6 +40,14 @@ function openWorkspace() {
     }
   }
   window.webContents.on('before-input-event', closeShortcut);
+  window.webContents.on('context-menu', (_, {mediaType, x, y, selectionText}) => {
+    const image = mediaType === 'image';
+    if (!image && !selectionText) return;
+    Menu.buildFromTemplate([{
+      label: uiText(image ? 'copyImage' : 'copy'),
+      click: () => image ? window.webContents.copyImageAt(x, y) : window.webContents.copy(),
+    }]).popup({window});
+  });
   window.webContents.setWindowOpenHandler(({url}) => {if(/^https?:/.test(url))void require('electron').shell.openExternal(url);return {action:'deny'};});
   window.webContents.on('will-navigate', event => event.preventDefault());
   window.webContents.on('did-attach-webview', (_event, guest) => {

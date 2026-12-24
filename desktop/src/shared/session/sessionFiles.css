@@ -84,6 +84,15 @@
 .files-root {min-width:0;padding:2px 4px}
 .files-root strong {font-size:var(--type-body);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .files-root svg {flex:none}
+.explorer-panes {display:flex;flex:1;flex-direction:column;min-height:0}
+.files-checkout {
+  display:flex;flex:none;align-items:center;gap:16px;height:30px;padding:0 10px;
+  border-top:1px solid var(--seam);color:var(--text-secondary);font-size:var(--type-meta);
+}
+.files-checkout span {display:flex;align-items:center;gap:6px;min-width:0}
+.files-checkout span:first-child:not(:only-child) {flex:none;max-width:42%}
+.files-checkout svg {flex:none}
+.files-checkout bdi {overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
 @container tool-layout (max-width:549px) {
   .explorer-divider {display:none}
   .session-explorer {position:absolute;inset:0;z-index:3;width:100%}

@@ -366,20 +366,7 @@ async function checkLongPrompt(page,win,project){
  const textSize=element=>element.evaluate(el=>getComputedStyle(el).fontSize);
  assert.equal(await textSize(win.locator('.session-compose textarea')),'20px');
  assert.equal(await textSize(win.locator('.chat-user .chat-markdown').first()),'20px');
- const monitor=win.locator('.process-toggle');
- await monitor.click();
- const processes=win.locator('.process-popup');
- // /run accepts the task before the native process is registered. Exercise
- // the open panel's first real row, including its refresh after a cold launch.
- await processes.locator('.process-row').first().waitFor();
- const tree=(await api('/v1/tasks/'+flow.id+'/session/processes')).processes;
- assert.ok(tree.length,'the running commander should own a process');
- const rootPid=processes.getByText(String(tree[0].pid),{exact:true});
- await rootPid.waitFor();
- assert.equal(await processes.locator('.process-row').filter({has:rootPid}).locator('.process-stop').count(),0);
- await win.keyboard.press('Escape');
- await processes.waitFor({state:'hidden'});
- await monitor.waitFor();
+ assert.equal(await win.locator('.process-toggle').count(),0);
  await win.locator('.session-delegations summary').click();
  const child=win.locator('.session-delegations button:enabled').first();
  const childTitle=await child.locator('span').innerText();

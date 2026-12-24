@@ -1,6 +1,7 @@
 import { Check, X } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { currentLocale, uiText } from '../../i18n';
+import { dictationKey, dictationMode } from '../session/dictation';
 import { ChoicePicker } from '../../ui/ChoicePicker';
 import {
   localeKey, modelKey, nativeLanguage, nativeLocales, selectedSpeech,
@@ -80,6 +81,7 @@ export function VoiceModels({onReady}:{onReady:(ready:boolean)=>void}) {
     return native?items:[{value:'auto',label:uiText('speechAuto')},...items];
   },[native,locales,currentLocale()]);
   const models=locales.length?[apple,...speechModels]:speechModels;
+  const [mode,setMode]=useState(dictationMode);
   return <section className="settings-section speech-list">
     <h2>{uiText('speechModel')}</h2>
     <div className="speech-table" aria-busy={!installed}>
@@ -109,6 +111,18 @@ export function VoiceModels({onReady}:{onReady:(ready:boolean)=>void}) {
             else setWhisper(value);
           }}/>
       </div>}
+      <div className="speech-language">
+        <span>{uiText('dictationMode')}</span>
+        <ChoicePicker label={uiText('dictationMode')} value={mode} hideLabel triggerStyle="capsule"
+          items={[
+            {value:'auto',label:uiText('dictationAuto')},
+            {value:'hold',label:uiText('dictationHold')},
+            {value:'toggle',label:uiText('dictationToggle')},
+          ]} onChange={value=>{
+            localStorage.setItem(dictationKey,value);
+            setMode(value);
+          }}/>
+      </div>
     </div>
   </section>;
 }

@@ -1,6 +1,7 @@
 import { FeishuMenuDialog } from '../../shared/settings/ConnectDialog';
 import { workspaceApi } from '../../api/workspace';
 import { WorkspaceEditor } from './WorkspaceEditor';
+import { dictate } from '../session/dictation';
 import { clickMatches, matches } from '../../shared/shortcuts';
 import { dictation } from '../bot/ShortcutSetting';
 import { useState, useLayoutEffect, useEffect, useEffectEvent } from 'react';
@@ -126,6 +127,12 @@ function DesktopSpace(
     if (mode) tools.hide();
     setBot(mode);
   }
+  function createTopic() {
+    if (!ready) return;
+    showWorkspace();
+    goToProps.create('', scope === 'ALL' ? 'ALL' : projectId);
+  }
+  const createFromKeyboard = useEffectEvent(createTopic);
   const closeCurrent = useEffectEvent(() => {
     if (creatingSpace || editor || document.querySelector('.base-dialog,.base-popup[data-open],dialog[open],[aria-modal=true]')) return;
     if (goTo) return setGoTo(false);
@@ -133,7 +140,7 @@ function DesktopSpace(
       const scope = tools.open ? '.global-tools' : '.session-tools';
       const tab = document.querySelector<HTMLButtonElement>(scope + ' .tool-tab[data-active=true] .tool-tab-close');
       if (tab) tab.click();
-      else workspace.current?.querySelector<HTMLButtonElement>('.session-toolbar .session-back[aria-pressed=true]')?.click();
+      else workspace.current?.querySelector<HTMLButtonElement>('.session-toolbar .session-tools-toggle[aria-pressed=true]')?.click();
       return;
     }
     if (botMode) return changeBot(undefined);
@@ -163,12 +170,21 @@ function DesktopSpace(
         return;
       }
       const bot = matches('bot', e);
-      if (creatingSpace || editor || e.repeat || !(bot || matches('search', e))) return;
+      const create = matches('newTopic', e);
+      const voice = matches('dictate', e);
+      if (creatingSpace || editor || !(voice || bot || create || matches('search', e))) return;
       if (
         document.querySelector('[aria-modal=true],[role=dialog]') ||
         (e.target instanceof Element && e.target.closest('.xterm'))
       )
         return;
+      if (voice) return dictate(e);
+      if (e.repeat) return;
+      if (create) {
+        e.preventDefault();
+        createFromKeyboard();
+        return;
+      }
       if (bot) {
         e.preventDefault();
         speak();
@@ -209,7 +225,7 @@ function DesktopSpace(
           name={scope === 'ALL' ? t('allProjects') : projectsById.get(projectId)?.name || t('inspiration')}
           onArchive={openArchive}
           onStatistics={openStatistics}
-          onCreate={() => goToProps.create('', scope === 'ALL' ? 'ALL' : projectId)}
+          onCreate={createTopic}
         />
       }
     />

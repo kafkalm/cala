@@ -1,3 +1,4 @@
+import { sessionDrag } from '../session/replyReview';
 import React, { useRef, useState } from 'react';
 import { useTopicWindow } from './useTopicWindow';
 import { CircleDashed, Diamond, CheckCircle2 } from 'lucide-react';
@@ -6,6 +7,7 @@ import type { Appearance } from '../../useAppearance';
 import { RollingCount } from '../../ui/RollingCount';
 
 export interface BoardProps {
+  moveSession?: (id: string, done: boolean) => Promise<void>;
   appearance: Appearance;
   receipts?: Map<string, React.ReactNode>;
   located?: string;
@@ -146,6 +148,30 @@ export function BoardColumn({
   const { id, label, Icon, cards, count } = column;
   const { receipts, renderCard, located, selected } = board;
   const list = useRef<HTMLDivElement>(null);
+  const [over, setOver] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const done = id === 'SHIPPED';
+  const type = sessionDrag(done);
+  const { moveSession } = board;
+  const drop = (id === 'HITL' || done) && moveSession ? {
+    onDragOver(event: React.DragEvent) {
+      if (!event.dataTransfer.types.includes(type)) return;
+      event.preventDefault();
+      event.dataTransfer.dropEffect = 'move';
+      setOver(true);
+    },
+    onDragLeave(event: React.DragEvent) {
+      if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setOver(false);
+    },
+    onDrop(event: React.DragEvent) {
+      setOver(false);
+      const task = event.dataTransfer.getData(type);
+      if (!task) return;
+      event.preventDefault();
+      setSaving(true);
+      void moveSession(task, done).finally(() => setSaving(false));
+    },
+  } : undefined;
   const [interacting, setInteracting] = useState('');
   // Keep keyboard focus, a menu or a search target mounted even across a
   // distant scroll. Other rows can be recycled once they leave the overscan.
@@ -162,6 +188,9 @@ export function BoardColumn({
   const renderRows = useTopicWindow({ list, items: cards, pinned, estimate: 150, gap: 12 });
   return (
     <section
+      {...drop}
+      data-drop={over || saving || undefined}
+      aria-busy={saving || undefined}
       data-stage={id}
       data-current={active}
       className="stage-column min-w-0 flex flex-col overflow-hidden"

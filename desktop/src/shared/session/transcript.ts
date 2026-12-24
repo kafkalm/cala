@@ -9,6 +9,7 @@ export type TaskAttention = {
   since?:number;
   id?:string;
   turn?:string;
+  manual?:boolean;
   dismissed?:boolean;
 };
 export interface SessionTask {unread_event?:number;attention?:TaskAttention|null;race_state?:'candidate'|'inactive';worker_config?:SessionChoice;parent_task_id?:string;fork_from?:string;fork_at?:number;completed_event?:number;orchestration_id?:string|null;orchestrate?:boolean;id:string;topic_id:string;title:string;prompt?:string;prompt_heading?:string;status:string;session:SessionChoice&{auto_switch?:boolean;context_usage?:{used_tokens:number;limit_tokens:number|null;remaining_percent:number|null}|null;id?:string;native_session_id?:string|null;model?:string;active_turn_id?:string;effective_config?:SessionChoice|null}}

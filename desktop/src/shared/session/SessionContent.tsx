@@ -18,7 +18,7 @@ import {Popover} from '@base-ui/react/popover';
 import {Tooltip} from '@base-ui/react/tooltip';
 import {marked,Renderer} from 'marked';
 import DOMPurify from 'dompurify';
-import {Check,ChevronDown,Copy,Globe,ExternalLink,FileText,Image as ImageIcon,LoaderCircle,Maximize2,Terminal,X} from 'lucide-react';
+import {Check,ChevronDown,Copy,Globe,ExternalLink,FileText,LoaderCircle,Maximize2,Terminal,X} from 'lucide-react';
 import {activitySummary,type ChatEntry,type FilePatch,type SessionArtifact} from './transcript';
 export type FileContent={mime:string;text?:string;src?:string};
 export type ContentProps={renderChildren?:(ids:string[])=>React.ReactNode;retryImage?:()=>Promise<void>;readOnlyFiles?:boolean;externalLinks?:boolean;holdToCopy?:boolean;documentPath?:string;open:(artifact:SessionArtifact,onError?:(message:string)=>void)=>void;imageEvent?:number|null;loadFile:(path:string,event?:number)=>Promise<FileContent>};
@@ -66,7 +66,7 @@ function MarkdownProse({text,...props}:ContentProps&{text:string}){
     const table=renderer.table.bind(renderer);
     renderer.table=token=>`<div class="message-table" tabindex="0">${table(token)}</div>`;
     renderer.code=({text,lang})=>`<div class="message-code"><div class="message-code-bar"><span title="${escape(lang||'')}">${escape(lang||'')}</span><button type="button" data-copy-code="" data-success="${escape(uiText('copied'))}" data-failure="${escape(uiText('copyFailed'))}" aria-live="polite"><span>${uiText('copy')}</span></button></div><pre tabindex="0"><code>${highlightCode(text,(lang||'').split(/\s/)[0].toLowerCase())}</code></pre></div>`;
-    renderer.image=({href,text})=>`<button type="button" class="markdown-image" data-image="${escape(href)}" aria-label="${escape(text||uiText('image'))}"><img alt="${escape(text)}" ${/^(https?:|data:image\/|blob:)/.test(href)?`src="${escape(href)}"`:`data-file="${escape(fileLink(href,props.documentPath)?.path||href)}"`}/></button>`;
+    renderer.image=({href,text})=>`<button type="button" class="markdown-image" disabled aria-busy="true" data-image="${escape(href)}" aria-label="${escape(text||uiText('image'))}"><img alt="${escape(text)}" ${/^(https?:|data:image\/|blob:)/.test(href)?`src="${escape(href)}"`:`data-file="${escape(fileLink(href,props.documentPath)?.path||href)}"`}/></button>`;
     renderFileLinks(renderer,props.imageEvent!=null);
     return DOMPurify.sanitize(marked.parse(text,{async:false,renderer}) as string,{ADD_ATTR:['target']});
   },[text,props.documentPath,props.imageEvent,currentLocale()]);
@@ -79,13 +79,26 @@ function MarkdownProse({text,...props}:ContentProps&{text:string}){
   const interactive=(link:HTMLAnchorElement)=>hasSessionBrowser&&/^https?:\/\//i.test(link.getAttribute('href')!);
   useEffect(()=>{setAnchor(null);return keep},[html]);
   useEffect(()=>{
-    // Wait for the complete reply so split Markdown links only fetch once.
-    if(props.imageEvent===null)return;
     let active=true;
-    for(const img of container.current?.querySelectorAll<HTMLImageElement>('img[data-file]')||[]){
-      void props.loadFile(img.dataset.file!,props.imageEvent).then(file=>{
-        if(active&&file.src)img.src=file.src;
-      }).catch(()=>{if(active)img.alt=uiText('imageUnavailable')});
+    for(const img of container.current?.querySelectorAll<HTMLImageElement>('.markdown-image img')||[]){
+      const button=img.closest('button')!;
+      const path=img.dataset.file;
+      // Wait for the complete reply so split local links only fetch once.
+      if(path && props.imageEvent===null)continue;
+      const source=path ? props.loadFile(path,props.imageEvent??undefined) : Promise.resolve(null);
+      void source.then(file=>{
+        if(!active)return;
+        if(file?.src)img.src=file.src;
+        return img.decode();
+      }).then(()=>{
+        if(!active)return;
+        button.removeAttribute('aria-busy');
+        button.disabled=false;
+      }).catch(()=>{
+        if(!active)return;
+        button.removeAttribute('aria-busy');
+        button.textContent=uiText('imageUnavailable');
+      });
     }
     return()=>{active=false};
   },[html,props.loadFile,props.imageEvent]);
@@ -225,13 +238,31 @@ function GeneratedImage({entry,loadFile,open,retryImage}:ContentProps&{entry:Cha
   </figure>
 }
 function ImageContent({entry,...props}:ContentProps&{entry:ChatEntry}){
-  const [src,setSrc]=useState(entry.src),[error,setError]=useState('');
-  useEffect(()=>{setSrc(entry.src);setError('');if(entry.src||!entry.path)return;let active=true;props.loadFile(entry.path).then(f=>{if(active)setSrc(f.src)}).catch(e=>{if(active)setError(String(e))});return()=>{active=false}},[entry.src,entry.path,props.loadFile]);
-  return <figure className="session-image"><button disabled={!src} onClick={()=>props.open({kind:'image',name:entry.title||entry.path||uiText('image'),src,path:entry.path})}>{src?<img src={src} alt={entry.text||entry.title||''} onError={()=>setError(uiText('imageUnavailable'))}/>:<ImageIcon size={24}/>}</button>{error&&<p role="alert">{error}</p>}</figure>
+  const [src,setSrc]=useState(entry.src),[ready,setReady]=useState(false),[error,setError]=useState('');
+  useEffect(()=>{
+    setSrc(entry.src);setReady(false);setError('');
+    if(entry.src)return;
+    if(!entry.path){setError(uiText('imageUnavailable'));return}
+    let active=true;
+    props.loadFile(entry.path).then(file=>{
+      if(!active)return;
+      if(file.src)setSrc(file.src);
+      else setError(uiText('imageUnavailable'));
+    }).catch(e=>{if(active)setError(String(e))});
+    return()=>{active=false};
+  },[entry.src,entry.path,props.loadFile]);
+  const name=entry.title||entry.path||uiText('image');
+  return <figure className="session-image">{error?<p role="alert">{error}</p>:
+    <button type="button" aria-label={name} disabled={!ready} aria-busy={!ready}
+      onClick={()=>props.open({kind:'image',name,src,path:entry.path})}>
+      {src&&<img src={src} alt={entry.text||name} onLoad={()=>setReady(true)} onError={()=>setError(uiText('imageUnavailable'))}/>}
+    </button>}
+  </figure>
 }
 function AttachmentImage({path,name,loadFile,open}:Pick<ContentProps,'loadFile'|'open'>&{path:string;name:string}){
   const button=useRef<HTMLButtonElement>(null);
   const [src,setSrc]=useState<string>();
+  const [ready,setReady]=useState(false);
   const [failed,setFailed]=useState(false);
   useEffect(()=>{
     const node=button.current;
@@ -248,10 +279,10 @@ function AttachmentImage({path,name,loadFile,open}:Pick<ContentProps,'loadFile'|
     observer.observe(node);
     return()=>{active=false;observer.disconnect()};
   },[path,loadFile]);
-  if(failed)return <span title={path}><ImageIcon size={14}/>{name}</span>;
-  return <button ref={button} type="button" title={name} aria-label={name} disabled={!src}
+  if(failed)return <span title={path}>{name} · {uiText('imageUnavailable')}</span>;
+  return <button ref={button} type="button" title={name} aria-label={name} disabled={!ready} aria-busy={!ready}
     onClick={()=>open({kind:'image',name,path,src})}>
-    {src?<img src={src} alt={name} onError={()=>setFailed(true)}/>:<ImageIcon size={18}/>}
+    {src&&<img src={src} alt={name} onLoad={()=>setReady(true)} onError={()=>setFailed(true)}/>}
   </button>;
 }
 function ConfigurationChange({change}:{change:NonNullable<ChatEntry['change']>}){

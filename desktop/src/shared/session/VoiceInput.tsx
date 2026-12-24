@@ -288,7 +288,7 @@ export function VoiceInput({
               ? uiText('test')
               : uiText('voiceInput');
   return (
-    <span className="voice-input" data-active={state !== 'idle'} data-compact={compact}>
+    <span className="voice-input" data-state={state} data-active={state !== 'idle'} data-compact={compact}>
       <span
         ref={waveform}
         className="voice-waveform"

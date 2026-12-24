@@ -194,7 +194,7 @@ pub async fn git_version() -> Result<Option<String>> {
     }
 }
 
-async fn git(cwd: &Path, args: &[&str]) -> Result<String> {
+pub(crate) async fn git(cwd: &Path, args: &[&str]) -> Result<String> {
     indexed_git(cwd, args, None).await
 }
 

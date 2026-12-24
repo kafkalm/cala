@@ -1,9 +1,5 @@
 # 会话进程与性能基线
 
-在桌面 App 或桌面浏览器打开普通会话，点击终端左侧的波形图标。[查看浅色实测](design/proposals/session-processes/light.png) · [查看深色实测](design/proposals/session-processes/dark.png)
-
-![桌面版中的会话进程与终端](design/proposals/session-processes/panel-dark.png)
-
 ## 进程归属
 
 ```text
@@ -22,17 +18,12 @@
 - Codex、Claude Code 和声明支持 HTTP 的 ACP 客户端直连同一个 [MCP 地址](agents.md#local-mcp-transport)。每个 Agent 进程使用独立临时凭据，进程释放时失效。
 - 同一个 Topic 或工作目录里的会话可以并行运行。每个普通会话同一时刻执行一轮，进程只给该会话复用。没有全局固定并发上限。Bot 两个池各自按 Agent 类型最多保留一个空闲进程，120 秒后释放。该容量只限制闲置进程。
 - [进程登记表](../crates/cala-core/src/processes.rs)跟随 Agent、侧边问答和 PTY 的生命周期。按父子关系向下查找，再补上原进程组中已被重新托管的成员。完全脱离原进程树和进程组的服务无法可靠归属。不通过端口或相同目录猜测归属。
-- [查询接口](api.md)由实际执行机提供，支持本地、配对和 Mesh 路径。返回进程名、树中父节点、PID、系统 CPU 百分比、RSS 和可操作子进程的监听端口。面板每两秒请求一次，前一个请求结束才开始计时。关闭、隐藏或切走时停止刷新。读取不经过会话命令队列，不能唤醒或保活 Agent。
+- [查询接口](api.md)由实际执行机提供，支持本地、配对和 Mesh 路径。返回进程名、树中父节点、PID、系统 CPU 百分比、RSS 和可操作子进程的监听端口。读取不经过会话命令队列，不能唤醒或保活 Agent。
 - 普通读取共享最多 500 ms 的系统快照。新进程登记前的快照不可复用。空闲回收只接受到期后才开始的采样，同时到期的检查在 10 ms 内合并。没有常驻的进程扫描定时器。64 个同时发起的回收检查在单测中共享同一份新快照。
-- CPU 使用执行机的 `ps %cpu`，不同系统的平均窗口不同，多核可超过 100%。总内存是当前进程树 RSS 之和，可能重复统计共享页。界面按十进制 MB / GB 显示，基准使用 MiB。
+- CPU 使用执行机的 `ps %cpu`，不同系统的平均窗口不同，多核可超过 100%。总内存是当前进程树 RSS 之和，可能重复统计共享页。基准使用 MiB。
 
-## 预览和结束进程
+## 结束进程
 
-点击端口号即可在桌面 App 的会话浏览器中打开 HTTP 预览。直连的配对执行机沿用现有端口预览隧道。桌面 Web 连接本机回环地址时在新标签页打开本机服务。远程 Web 仅显示端口，以免误开浏览器所在电脑的同号端口。
-
-![结束单个进程](design/proposals/session-processes/confirm.png)
-
-- 点击行尾的 ×，核对进程名与 PID，再选择「结束进程」或[「结束进程树」](design/proposals/session-processes/tree.png)。括号内是包含当前进程的总数。确认期间暂停刷新。普通结束只发 SIGTERM，等待约 1 秒仍未退出时才提供[强制结束](design/proposals/session-processes/force.png)，需再次点击才会发 SIGKILL。
 - Agent、终端主 Shell、侧边问答、Cala MCP 和归属不明的进程只读。执行机重新采样，核对会话登记、进程启动身份和父子关系。结束整棵树还需成员完全匹配。macOS 使用 audit token，Linux 使用 pidfd。无法绑定实例时拒绝操作，不按数字 PID 或进程组发信号。
 - 子树按从叶到根的顺序逐个发送信号。操作期间进程仍可能自行退出、启动新进程或处理信号。无法确认结果时刷新并重新选择，不追杀新成员或脱离原归属的进程。
 - [真实 PTY 验收](../scripts/smoke_terminal.cjs)覆盖本地与配对执行、跨会话拒绝、过期选择、子树变化、普通结束、强制结束和监听端口。[内核身份测试](../crates/cala-core/src/processes/control.rs)覆盖相同 PID 的错误启动身份、失效根进程与父节点不一致。

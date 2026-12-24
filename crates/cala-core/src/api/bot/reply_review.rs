@@ -60,11 +60,29 @@ pub(super) async fn dismiss(
     Path(task): Path<String>,
     Json(body): Json<Value>,
 ) -> ApiResult {
+    if let Some(event) = body["completed_event"].as_i64() {
+        mark_for_reply(&app.db.0.lock().unwrap(), &task, event)?;
+        jobs::changed(&app);
+        return Ok(Json(json!({"dismissed": false})));
+    }
     let review = body["review"].as_str().context("Missing review ID")?;
     let dismissed = body["dismissed"].as_bool().context("Missing decision")?;
     set_dismissed(&app.db.0.lock().unwrap(), &task, review, dismissed)?;
     jobs::changed(&app);
     Ok(Json(json!({"dismissed": dismissed})))
+}
+
+fn mark_for_reply(db: &Connection, task: &str, event: i64) -> Result<()> {
+    let updated = db.execute(
+        "UPDATE tasks SET reply_review=json_object('id',?2,'kind','reply','manual',json('true'),
+         'until_merge',json('false'),'since',CAST(round(unixepoch('subsec')*1000) AS INTEGER))
+         WHERE id=?1 AND status='completed' AND (reply_review IS NULL OR reply_review->>'$.kind'='checking')
+         AND ?3=(SELECT max(id) FROM events WHERE task_id=?1 AND kind='completed')
+         AND NOT EXISTS (SELECT 1 FROM inactive_racers WHERE id=?1)",
+        params![task, uuid(), event],
+    )?;
+    ensure!(updated == 1, "This reply is no longer current");
+    Ok(())
 }
 
 fn set_dismissed(db: &Connection, task: &str, review: &str, dismissed: bool) -> Result<()> {
@@ -375,6 +393,49 @@ mod tests {
         assert!(!pending.finish(&db.0.lock().unwrap(), None)?);
         assert_eq!(tasks.get_task(&id)?.attention.unwrap()["kind"], "unknown");
         assert_eq!(lane()?, "needs_you");
+        Ok(())
+    }
+
+    #[test]
+    fn manual_reminder_follows_one_completed_turn() -> Result<()> {
+        let dir = tempfile::tempdir()?;
+        let db = Db::open(&dir.path().join("core"), dir.path())?;
+        let topic = db.topics().topic("inspiration", "Draft")?.id;
+        let tasks = db.tasks();
+        let id = tasks
+            .task(&topic, "Review", "Draft", "ask_for_approval")?
+            .id;
+        tasks.claim(&id, None, false)?;
+        tasks.bind_native_session(&id, "thread")?;
+        tasks.finish_with_frame(&id, "completed", json!({}), None)?;
+        let event = tasks.get_task(&id)?.completed_event.unwrap();
+        let mark = |n| mark_for_reply(&db.0.lock().unwrap(), &id, n);
+        assert!(mark(event - 1).is_err());
+        mark(event)?;
+        let board = db.space_snapshot(Some("personal"))?;
+        assert_eq!(board["topics"][0]["status"], "needs_you");
+        let review = &board["tasks"][0]["attention"];
+        assert_eq!(review["until_merge"], false);
+        let review_id = review["id"].as_str().unwrap();
+        set_dismissed(&db.0.lock().unwrap(), &id, review_id, true)?;
+        assert_eq!(
+            db.space_snapshot(Some("personal"))?["topics"][0]["status"],
+            "done"
+        );
+        set_dismissed(&db.0.lock().unwrap(), &id, review_id, false)?;
+        tasks.claim(&id, Some("Continue"), false)?;
+        assert!(tasks.get_task(&id)?.attention.is_none());
+        let pending = tasks
+            .finish_with_frame(
+                &id,
+                "completed",
+                json!({"turn":{"id":"second"},"summary":"Done"}),
+                Some(&json!({})),
+            )?
+            .unwrap();
+        assert!(mark(event).is_err());
+        mark(tasks.get_task(&id)?.completed_event.unwrap())?;
+        assert!(!pending.finish(&db.0.lock().unwrap(), None)?);
         Ok(())
     }
 

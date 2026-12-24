@@ -29,7 +29,7 @@ Cala Bot keeps the foreground conversation and background work in separate proce
 
 Each Core publishes job revisions and transient assistant text on separate watch channels. Desktop and iOS subscribe per available Mesh host through authenticated long polls. Text wakes only stream subscribers. A reader that skips revisions receives a new draft snapshot. Only the completed, validated reply enters the timeline.
 
-[`processes.rs`](../crates/cala-core/src/processes.rs) registers executor-local Agent, side chat and terminal roots for their lifetimes. The desktop monitor and idle checks share a process table. Only a fresh scan can authorize retirement. See [process ownership, safeguards and benchmarks](session-processes.md).
+[`processes.rs`](../crates/cala-core/src/processes.rs) registers executor-local Agent, side chat and terminal roots for their lifetimes. Task process queries and idle checks share a process table. Only a fresh scan can authorize retirement. See [process ownership, safeguards and benchmarks](session-processes.md).
 
 ## Protocol
 

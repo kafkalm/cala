@@ -1,6 +1,6 @@
 import React, { useState, useRef } from 'react';
 import { Menu } from '@base-ui/react/menu';
-import { GitBranch, ChevronLeft, Ellipsis, Folder, Gauge } from 'lucide-react';
+import { Diamond, GitBranch, ChevronLeft, Ellipsis, Folder, Gauge } from 'lucide-react';
 import { rememberPosition, restorePosition, savedPosition } from '../../ui/readingPosition';
 import { workspaceKey } from '../../api/workspaceSnapshot';
 import { useSession, SessionFrame, type SessionProps, type SessionSwipe } from '../../shared/session/SessionFrame';
@@ -92,6 +92,13 @@ function ChatPage({ navigation, tabs, swipe, ...props }: Props & {
           <Menu.Portal container={document.querySelector('.workspace-app')}>
             <Menu.Positioner className="base-positioner" align="end" sideOffset={6}>
               <Menu.Popup className="base-popup agent-picker-menu">
+                {session.toggleReview && (
+                  <Menu.Item nativeButton render={<button type="button" />} disabled={session.changingReview}
+                    onClick={session.toggleReview}>
+                    <Diamond size={16} />
+                    {uiText(session.needsReply ? 'noReplyNeeded' : 'addNeedsYou')}
+                  </Menu.Item>
+                )}
                 {side === 'closed' && !inactive && task.status !== 'queued' && (
                   <Menu.Item nativeButton render={<button type="button" />} onClick={showSide}>
                     <GitBranch size={16} />

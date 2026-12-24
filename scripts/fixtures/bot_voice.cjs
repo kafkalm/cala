@@ -11,7 +11,6 @@ module.exports = async ({ win, app, api, shot, panel, pause }) => {
   const glow = win.locator('.bot-glow');
   const compose = win.locator('.bot-compose textarea');
   const chat = win.locator('.bot-chat-scroll');
-  const mic = win.locator('.bot-compose .voice-input button').first();
   const events = async () => (await api('workspace/activity?tab=chat')).items;
   console.log('System shortcut registered:', await win.evaluate(() => window.calaBotShortcutAvailable()));
   await app.evaluate(({ systemPreferences }) => {
@@ -48,6 +47,11 @@ module.exports = async ({ win, app, api, shot, panel, pause }) => {
   await compose.fill('保留这条没有发出的草稿');
   await win.keyboard.press('Escape');
   await chat.waitFor({ state: 'hidden' });
+  await panel(win);
+  await win.locator('.bot-heading [data-pane=settings]').click();
+  await win.locator('.bot-settings [role=switch]').click();
+  await win.locator('.bot-trigger').click();
+  await win.locator('.bot-sheet').waitFor({ state: 'hidden' });
   await trigger();
   await glow.waitFor();
   await shot(win, 'listening');
@@ -66,15 +70,25 @@ module.exports = async ({ win, app, api, shot, panel, pause }) => {
   assert.equal((await events()).filter((item) => item.kind === 'user' && item.data.voice).length, 1);
   assert.equal(await compose.inputValue(), '保留这条没有发出的草稿');
   await shot(win, 'voice-submitted');
-  await mic.click();
+  await win.keyboard.press('Alt+d');
   await win.locator('.bot-compose .voice-input [aria-pressed=true]').waitFor();
   await pause(650);
-  await mic.click();
+  await win.keyboard.press('Alt+d');
   await win.waitForFunction(() =>
     document.querySelector('.bot-compose textarea').value.endsWith('查看今天的进度'),
   );
   assert.equal((await events()).filter((item) => item.kind === 'user').length, 1);
   assert.equal(await compose.inputValue(), '保留这条没有发出的草稿查看今天的进度');
+  await win.keyboard.down('Alt');
+  await win.keyboard.down('d');
+  await win.locator('.bot-compose .voice-input [aria-pressed=true]').waitFor();
+  await pause(650);
+  await win.keyboard.up('Alt');
+  await win.keyboard.up('d');
+  await win.waitForFunction(() =>
+    document.querySelector('.bot-compose textarea').value.endsWith('查看今天的进度查看今天的进度'),
+  );
+  assert.equal((await events()).filter((item) => item.kind === 'user').length, 1);
   assert.equal(await glow.count(), 0);
   console.log(
     'PASS: Electron voice IPC, hands-free detection, glow, cancel, blur, submit and draft-only microphone',

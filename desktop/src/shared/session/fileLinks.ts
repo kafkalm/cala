@@ -1,6 +1,6 @@
 import type {Renderer,Token} from 'marked';
 
-export type RootInfo = {name:string;git?:boolean;path:string;project_path?:string;separator:string};
+export type RootInfo = {name:string;project?:string;device?:string;branch?:string|null;git?:boolean;path:string;project_path?:string;separator:string};
 
 // Map local file and sandbox URLs before Markdown sanitization. Remote schemes stay URLs.
 export function localHref(href:string) {

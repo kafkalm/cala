@@ -337,7 +337,7 @@ pub(crate) fn device(host: String) -> Value {
     })
 }
 
-fn device_name() -> &'static str {
+pub(crate) fn device_name() -> &'static str {
     static NAME: std::sync::OnceLock<String> = std::sync::OnceLock::new();
     NAME.get_or_init(|| {
         std::env::var("COMPUTERNAME")

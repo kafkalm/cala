@@ -1,3 +1,4 @@
+import { replyChange } from '../session/replyReview';
 import { RecentMap } from '../../ui/RecentMap';
 import { currentLocale, uiText } from '../../i18n';
 import { RaceSessionAction } from '../topics/RaceRound';
@@ -645,6 +646,17 @@ export function useWorkspace(
     [receipts, refresh],
   );
   const board = {
+    async moveSession(id: string, done: boolean) {
+      const task = index.tasksById.get(id);
+      const change = task && replyChange(task);
+      if (!change || !!change.dismissed !== done) return;
+      try {
+        await host('replyReview', { ...workspaceRef(id), ...change });
+        await syncAfterWrite();
+      } catch (e) {
+        setError(workspaceError(e));
+      }
+    },
     located,
     selected: topic,
     appearance,

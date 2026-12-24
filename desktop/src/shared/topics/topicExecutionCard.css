@@ -368,3 +368,10 @@
 .git-changes .session-changes:has(+*) {flex:0 1 auto;max-height:40%;border-bottom:1px solid var(--seam)}
 .git-changes .full-diff {overflow:auto;flex:1}
 .git-changes>p {padding:12px}
+
+.topic-group :is(.execution-task-link,.execution-attention)[draggable=true] {cursor:grab}
+.stage-column[data-drop] {
+  outline:2px solid var(--wordmark);
+  outline-offset:-2px;
+  background:color-mix(in srgb,var(--wordmark) 6%,transparent);
+}

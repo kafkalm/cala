@@ -34,3 +34,30 @@ if (process.platform === 'darwin') {
 }
 
 contextBridge.exposeInMainWorld('calaLocale', locale=>ipcRenderer.send('cala:locale',locale));
+
+// With no selection, reuse the message or code block's own copy action.
+document.addEventListener('contextmenu', async event => {
+  if (event.defaultPrevented || !window.getSelection()?.isCollapsed ||
+      event.target.closest('img,input,textarea,[contenteditable=true]')) return;
+  const button = event.target.closest('.message-code')?.querySelector('[data-copy-code]') ??
+    event.target.closest('.chat-message')?.querySelector(':scope > .message-actions > button');
+  if (!button) return;
+  event.preventDefault();
+  if (await ipcRenderer.invoke('cala:copy-menu')) button.click();
+});
+
+// Use Chromium's image copy path, including for cross-origin Markdown images.
+document.addEventListener('copy', event => {
+  if (event.defaultPrevented || !window.getSelection()?.isCollapsed) return;
+  const preview = document.querySelector('.session-picture img');
+  if (!preview && document.activeElement?.matches('input,textarea,[contenteditable=true],.xterm *')) return;
+  const image = preview || document.querySelector('.session-page button:focus img, .session-page img:hover');
+  if (!image?.naturalWidth) return;
+  const rect = image.getBoundingClientRect();
+  const clip = image.closest('.picture-viewport')?.getBoundingClientRect();
+  const x = Math.floor((Math.max(rect.left, clip?.left ?? 0) + Math.min(rect.right, clip?.right ?? innerWidth)) / 2);
+  const y = Math.floor((Math.max(rect.top, clip?.top ?? 0) + Math.min(rect.bottom, clip?.bottom ?? innerHeight)) / 2);
+  if (document.elementFromPoint(x, y) !== image) return;
+  event.preventDefault();
+  ipcRenderer.send('cala:copy-image', x, y);
+});

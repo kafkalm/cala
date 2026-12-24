@@ -8,7 +8,7 @@ import type { Setting } from '../../shared/bot/useBotClient';
 const voiceKey = () => scopedKey('bot.voice');
 export const dictation: Setting = {
   get current() {
-    return localStorage.getItem(voiceKey()) !== 'off';
+    return localStorage.getItem(voiceKey()) === 'on';
   },
   options: [true, false],
   set(value) {

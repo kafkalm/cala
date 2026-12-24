@@ -102,20 +102,13 @@ async function panel(p) {
       assert.deepEqual(errors, []);
       return;
     }
-    // Exercise the typing fallback deterministically. The voice scenario
-    // separately covers the shortcut with microphone access granted.
-    await win.evaluate(() => {
-      const query = navigator.permissions.query.bind(navigator.permissions);
-      Object.defineProperty(navigator.permissions, 'query', {
-        value: (permission) => permission.name === 'microphone' ? Promise.resolve({ state: 'denied' }) : query(permission),
-      });
-    });
     await win.keyboard.press('Meta+k');
     await win.locator('.goto-command input:focus').waitFor();
     assert.ok(!(await win.locator('.bot-sheet').isVisible()));
     await win.keyboard.press('Escape');
     await win.keyboard.press('Meta+Shift+k');
     await win.locator('.bot-compose textarea:focus').waitFor();
+    assert.equal(await win.locator('.bot-voice,.bot-unavailable,.bot-glow').count(), 0);
     const input = win.locator('.bot-compose textarea');
     await shot(win, 'first');
     await input.fill('新建 Cala Test，开个登录页 Topic，先让我选登录方式');
@@ -176,7 +169,11 @@ async function panel(p) {
     await win.locator('.bot-link').filter({ hasText: '登录页' }).waitFor();
     await shot(win, 'panel');
     await win.locator('.bot-heading [data-pane=settings]').click();
-    await win.locator('.bot-settings [role=switch]').click();
+    const dictation = win.locator('.bot-settings [role=switch]');
+    assert.equal(await dictation.getAttribute('aria-checked'), 'false');
+    await dictation.click();
+    assert.equal(await win.evaluate(() => localStorage.getItem('bot.voice')), 'on');
+    await dictation.click();
     assert.equal(await win.evaluate(() => localStorage.getItem('bot.voice')), 'off');
     await win.locator('[data-pane=search]').click();
     const search = win.getByPlaceholder('搜索聊天记录');
