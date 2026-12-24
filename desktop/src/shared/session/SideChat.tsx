@@ -1,7 +1,7 @@
 import { matches } from '../shortcuts';
-import {useEffect,useLayoutEffect,useRef,useState} from 'react';
+import {useLayoutEffect,useRef,useSyncExternalStore,useMemo} from 'react';
 import {Tabs} from '@base-ui/react/tabs';
-import {ArrowUp,GitBranch,LoaderCircle,MessageSquare,Minus,Square,X} from 'lucide-react';
+import {ArrowUp,GitBranch,LoaderCircle,MessageSquare,Square,X} from 'lucide-react';
 import {uiText} from '../../i18n';
 import {newId} from '../../ui/newId';
 import {workspaceError} from '../../api/workspace';
@@ -12,58 +12,79 @@ import type {ChatEntry} from './transcript';
 type Answer={running:true}|{text:string}|{error:string};
 type SideTurn={question:string;sentAt:string;answer?:string;answeredAt?:string};
 
-export function useSideChat(api:WorkspaceApi,id:string){
-  const [turns,setTurns]=useState<SideTurn[]>([]);
-  const [draft,setDraft]=useState('');
-  const [error,setError]=useState('');
-  const current=useRef<string>(undefined);
-  const pending=turns.length>0&&turns.at(-1)?.answer===undefined;
-  useEffect(()=>()=>{current.current=undefined},[]);
-  function restore(prompt:string){
-    setDraft(value=>[prompt,value].filter(Boolean).join('\n\n'));
+type Conversation={turns:SideTurn[];draft:string;error:string;request?:string};
+
+function conversation(key:string){
+  const draftKey=key+'.draft';
+  let state:Conversation={turns:[],draft:'',error:''};
+  try{
+    const saved=localStorage.getItem(key);
+    if(saved)state.turns=JSON.parse(saved);
+    state.draft=localStorage.getItem(draftKey)??'';
+  }catch{}
+  const listeners=new Set<()=>void>();
+  function release(){
+    if(!listeners.size&&!state.request)chats.delete(key);
+  }
+  const store={
+    snapshot:()=>state,
+    subscribe:(listener:()=>void)=>{
+      chats.set(key,store);
+      listeners.add(listener);
+      return ()=>{listeners.delete(listener);release()};
+    },
+    update(change:Partial<Conversation>){
+      state={...state,...change};
+      const {turns,draft,request}=state;
+      // If the app quits during a request, recover the question as editable text.
+      const text=request?restore(turns.at(-1)!.question,draft):draft;
+      try{
+        if(change.turns&&!request)localStorage.setItem(key,JSON.stringify(turns));
+        if(text)localStorage.setItem(draftKey,text);
+        else localStorage.removeItem(draftKey);
+      }catch{}
+      listeners.forEach(listener=>listener());
+      release();
+    },
+  };
+  return store;
+}
+function restore(question:string,draft:string){return [question,draft].filter(Boolean).join('\n\n')}
+const chats=new Map<string,ReturnType<typeof conversation>>();
+
+export function useSideChat(api:WorkspaceApi,id:string,key:string){
+  const chat=useMemo(()=>chats.get(key)??conversation(key),[key]);
+  const {turns,draft,error,request}=useSyncExternalStore(chat.subscribe,chat.snapshot);
+  function stop(message=''){
+    const current=chat.snapshot();
+    chat.update({turns:current.turns.slice(0,-1),request:undefined,error:message,
+      draft:restore(current.turns.at(-1)!.question,current.draft)});
   }
   async function ask(prompt:string,fromMain=false){
-    if(!prompt.trim()||current.current)return;
-    const request=newId(),key={id,request};
-    current.current=request;
+    if(!prompt.trim()||chat.snapshot().request)return;
+    const request=newId(),params={id,request};
     const question={question:prompt,sentAt:new Date().toISOString()};
-    setTurns([...turns,question]);
-    setError('');
-    if(!fromMain)setDraft('');
+    chat.update({request,turns:[...turns,question],error:'',draft:fromMain?draft:''});
     try{
       const history=turns.map(t=>[t.question,t.answer]);
-      await api('sideAsk',{...key,prompt,history});
-      while(current.current===request){
-        const response=await api<Answer>('sideStatus',key);
-        if(current.current!==request)return;
+      await api('sideAsk',{...params,prompt,history});
+      while(chat.snapshot().request===request){
+        const response=await api<Answer>('sideStatus',params);
+        if(chat.snapshot().request!==request)return;
         if('error' in response)throw Error(response.error);
         if('text' in response){
-          setTurns([...turns,{...question,answer:response.text,answeredAt:new Date().toISOString()}]);
+          chat.update({request:undefined,turns:[...turns,{...question,answer:response.text,answeredAt:new Date().toISOString()}]});
           return;
         }
         await new Promise(resolve=>setTimeout(resolve,600));
       }
     }catch(e){
-      if(current.current===request){
-        setTurns(turns);
-        restore(prompt);
-        setError(workspaceError(e));
-      }
+      if(chat.snapshot().request===request)stop(workspaceError(e));
     }finally{
-      if(current.current===request)current.current=undefined;
-      void api('sideStop',key).catch(()=>{});
+      void api('sideStop',params).catch(()=>{});
     }
   }
-  function stop(){
-    current.current=undefined;
-    restore(turns.at(-1)?.question||'');
-    setTurns(turns.slice(0,-1));
-  }
-  function clear(){
-    current.current=undefined;
-    setDraft('');setError('');setTurns([]);
-  }
-  return {turns,draft,setDraft,error,ask,pending,stop,clear};
+  return {turns,draft,setDraft:(draft:string)=>chat.update({draft}),error,ask,pending:!!request,stop};
 }
 
 export function ChatSwitch({side,select,close}:{side:boolean;select:(side:boolean)=>void;close:()=>void}){
@@ -79,17 +100,16 @@ export function ChatSwitch({side,select,close}:{side:boolean;select:(side:boolea
 }
 
 type Props=ContentProps&{multiline?:boolean;
-  chat:ReturnType<typeof useSideChat>;agent:string;visible:boolean;parallel:boolean;
-  collapse:()=>void;close:()=>void;
+  chat:ReturnType<typeof useSideChat>;agent:string;visible:boolean;inTool?:boolean;
 };
-export function SideChat({multiline,chat,agent,visible,parallel,collapse,close,...props}:Props){
+export function SideChat({multiline,chat,agent,visible,inTool,...props}:Props){
   const {turns,pending,draft,setDraft,ask,stop,error}=chat;
   const field=useRef<HTMLTextAreaElement>(null),scroll=useRef<HTMLDivElement>(null);
   const stick=useRef(true);
   const lastComposition=useRef(-Infinity);
   useLayoutEffect(()=>{
-    if(visible&&parallel)field.current?.focus({preventScroll:true});
-  },[visible,parallel]);
+    if(visible&&inTool)field.current?.focus({preventScroll:true});
+  },[visible,inTool]);
   useLayoutEffect(()=>{
     const node=scroll.current;
     if(node&&visible&&(pending||stick.current))node.scrollTop=node.scrollHeight;
@@ -106,11 +126,6 @@ export function SideChat({multiline,chat,agent,visible,parallel,collapse,close,.
     }
   }
   return <aside className="side-chat" aria-label={uiText('sideChat')} hidden={!visible}>
-    {parallel&&<header className="side-heading">
-      <GitBranch size={16}/><strong>{uiText('sideChat')}</strong>
-      <button className="session-back" onClick={collapse} aria-label={uiText('collapse')} title={uiText('collapse')}><Minus size={16}/></button>
-      <button className="session-back" onClick={close} aria-label={uiText('closeNamed',{name:uiText('sideChat')})} title={uiText('close')}><X size={16}/></button>
-    </header>}
     <div className="session-scroll" ref={scroll} onScroll={e=>{
       const el=e.currentTarget;
       stick.current=el.scrollHeight-el.scrollTop-el.clientHeight<4;
@@ -123,7 +138,7 @@ export function SideChat({multiline,chat,agent,visible,parallel,collapse,close,.
     <div className="session-compose-wrap">
       {error&&<p role="alert" className="session-error">{error}</p>}
       <form className="session-compose" onSubmit={e=>{e.preventDefault();submit()}}>
-        <textarea ref={field} rows={parallel?2:1} aria-label={uiText('sideChat')} placeholder={uiText('chatMessage')}
+        <textarea ref={field} rows={inTool?2:1} aria-label={uiText('sideChat')} placeholder={uiText('chatMessage')}
           value={draft} onChange={e=>setDraft(e.target.value)}
           onCompositionEnd={e=>{lastComposition.current=e.timeStamp}}
           onKeyDown={e=>{

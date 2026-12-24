@@ -113,6 +113,35 @@ async function checkVisual(page,theme){
   await shot(page,'visual-'+theme);
 }
 
+async function resizeChanges(page,mobile){
+  const divider=page.locator('.changes-divider');
+  await divider.waitFor();
+  await page.waitForFunction(()=>!document.querySelector('[data-session-motion]'));
+  const box=await divider.boundingBox(),x=box.x+box.width/2,y=box.y+box.height/2;
+  const height=async()=>(await page.locator('.session-explorer .session-changes').boundingBox()).height;
+  const initial=await height();
+  if(mobile){
+    const client=await page.context().newCDPSession(page);
+    const touch=(type,y)=>client.send('Input.dispatchTouchEvent',{type,touchPoints:y?[{x,y}]:[]});
+    await touch('touchStart',y);
+    await touch('touchMove',y-80);
+    await touch('touchEnd');
+    await client.detach();
+  }else{
+    await page.mouse.move(x,y);
+    await page.mouse.down();
+    await page.mouse.move(x,y-80,{steps:5});
+    await page.mouse.up();
+  }
+  await pause(100);
+  const dragged=await height();
+  assert.ok(Math.abs(dragged-initial-80)<2,`dragged from ${initial} to ${dragged}`);
+  await divider.press('ArrowDown');
+  assert.ok(await height()<initial+79);
+  await divider.dblclick();
+  assert.ok(Math.abs(await height()-initial)<2);
+}
+
 async function check(page,task,prompt,theme){
   const mobile=page===phone;
   const main=page.locator('.session-chat-pane');
@@ -151,7 +180,7 @@ async function check(page,task,prompt,theme){
     events.filter(e=>['started','completed'].includes(e.kind)).slice(0,2).map(e=>e.created_at));
   const commands=processPanel.locator('summary');
   if(!prompt.includes('**')){
-    assert.deepEqual(await commands.allTextContents(),['rg reconnect src','npm test -- reconnect']);
+    assert.deepEqual(await commands.allTextContents(),['运行 rg reconnect src','运行 npm test -- reconnect']);
     if(mobile)await commands.last().tap();else await commands.last().click();
     await processPanel.getByText('PASS reconnect').waitFor();
     await pause(1700); // A background refresh must not pull the open disclosure offscreen.
@@ -203,8 +232,8 @@ async function check(page,task,prompt,theme){
   }
   await side.locator('.chat-assistant').filter({hasText:'为什么会重复发送？'}).waitFor();
   const tabs=page.locator('.side-switch [role=tab]');
-  const headings=mobile?tabs:page.locator('.side-heading strong');
-  assert.deepEqual(await headings.allTextContents(),['主聊天','侧边聊天']);
+  if(mobile)assert.deepEqual(await tabs.allTextContents(),['主聊天','侧边聊天']);
+  else assert.equal(await page.locator('.session-tool-tabs [aria-selected=true]').textContent(),'侧边聊天');
   await field.fill('怎么验证？');
   if(mobile){
     await tabs.first().tap();
@@ -220,10 +249,9 @@ async function check(page,task,prompt,theme){
   await pause(300);
   await shot(page,(mobile?'phone-side-':'desktop-side-')+theme);
   if(!mobile){
-    await page.locator('.session-view-actions .lucide-panel-right').click();
-    await page.locator('.session-tools').waitFor();
+    await page.getByRole('button',{name:'收起工具区'}).click();
     await side.waitFor({state:'hidden'});
-    await page.locator('.session-view-actions .lucide-git-branch').click();
+    await page.getByRole('button',{name:'显示工具区'}).click();
     await side.waitFor();
     assert.equal(await field.inputValue(),'怎么验证？');
   }
@@ -239,13 +267,11 @@ async function check(page,task,prompt,theme){
   await side.locator('[role=alert]').waitFor();
   assert.equal(await field.inputValue(),'fail');
   if(!mobile){
-    await side.locator('.side-heading button').first().click();
-    await side.waitFor({state:'hidden'});
-    await page.locator('.session-view-actions .lucide-git-branch').click();
-    await side.waitFor();
-    assert.equal(await field.inputValue(),'fail');
-  }
-  await page.locator(mobile?'.side-switch>.session-back':'.side-heading button:last-child').click();
+    await page.getByRole('button',{name:'新建工具标签'}).click();
+    await page.getByRole('menuitem',{name:'侧边聊天'}).click();
+    assert.equal(await page.locator('.session-tool-tabs .tool-tab').count(),1);
+    await page.locator('.session-tool-tabs .tool-tab-close').click();
+  }else await page.locator('.side-switch>.session-back').click();
   await side.waitFor({state:'detached'});
   assert.equal(await input.inputValue(),'再测一下弱网环境');
   assert.equal((await api('tasks/'+task)).status,'running');
@@ -268,14 +294,28 @@ async function check(page,task,prompt,theme){
   assert.ok(await main.isVisible());
   await page.keyboard.press('Enter');
   await marks.last().and(main.locator('[aria-current]')).waitFor();
+  if(mobile){
+    await page.getByRole('button',{name:'会话操作'}).tap();
+    await page.getByRole('menuitem',{name:'打开工具'}).tap();
+    await resizeChanges(page,true);
+    await page.getByRole('button',{name:'会话操作'}).tap();
+    await page.getByRole('menuitem',{name:'返回对话'}).tap();
+  }else{
+    await page.getByRole('button',{name:'显示工具区'}).click();
+    await resizeChanges(page,false);
+    await page.locator('.session-toolbar > .session-back').first().click();
+    await button.click();
+    await input.waitFor();
+  }
   await page.emulateMedia({reducedMotion:'reduce'});
   await input.fill('/side');
   await sendMain();
   await field.waitFor();
-  assert.equal(await side.locator('.chat-user').count(),0);
+  assert.equal(await side.locator('.chat-user').count(),2);
+  assert.equal(await field.inputValue(),'fail');
   await field.fill('检查这段非常长的多行问题\n'.repeat(22));
   await sendSide();
-  await side.locator('.chat-assistant').waitFor();
+  await side.locator('.chat-assistant').nth(2).waitFor();
   assert.equal(await side.evaluate(el=>el.scrollWidth<=el.clientWidth),true);
 }
 (async()=>{

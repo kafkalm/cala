@@ -307,20 +307,20 @@ export function useSession(
   const context = entry == null && topic.title === taskName ? project : topic.title;
   const [expanded, setExpanded] = useState(!!raceView || !!adoptionOrigin || !!openLayout?.expanded);
   const [toolsOpen, setToolsOpen] = useState(false);
-  const chat = useSideChat(api, task.id);
   const [side, setSide] = useState<'closed' | 'main' | 'side'>('closed');
-  const [narrow, setNarrow] = useState(false);
-  const switches = side !== 'closed' && (!sideBySide || narrow) && !toolsOpen;
+  const switches = side !== 'closed' && !toolsOpen;
   const showingSide = side === 'side' && !toolsOpen;
   const [childId,setChildId]=useState<string>();
   const child=expanded&&!toolsOpen&&side==='closed'&&childId?related?.tasks.find(t=>t.id===childId):undefined;
-  const parallel = !!child || (showingSide && !switches && expanded);
+  const parallel = !!child;
   const attachmentInput = useRef<HTMLInputElement>(null);
   const deliveryName = 'delivery.' + (hostId ? JSON.stringify([hostId, task.id]) : task.id);
   const deliveryKey = scopedKey(deliveryName);
   const samePairing = () => deliveryKey === scopedKey(deliveryName);
   const [delivery, setDelivery] = useState(() => deliveries.get(deliveryKey));
   const cacheTask = hostId ? JSON.stringify([hostId, task.id]) : task.id;
+  const chat = useSideChat(api, task.id, scopedKey('cala.session.side.' + cacheTask));
+  const [sideRequest, requestSide] = useState(() => sideBySide && (chat.turns.length || chat.draft) ? 1 : 0);
   const attachmentKey = scopedKey('attachments.' + cacheTask);
   const [attachments, setAttachments] = useState<DraftAttachment[]>(
     () => draftFiles.get(deliveryKey) ?? JSON.parse(offlineDrafts()?.getItem(attachmentKey) || '[]'),
@@ -502,15 +502,6 @@ export function useSession(
     return () => observer.disconnect();
   }, [positionKey]);
   const restored = useRef(false);
-  useLayoutEffect(() => {
-    const node = page.current;
-    if (!node || !sideBySide || side === 'closed') return;
-    const measure = () => setNarrow(node.clientWidth < 720);
-    measure();
-    const observer = new ResizeObserver(measure);
-    observer.observe(node);
-    return () => observer.disconnect();
-  }, [sideBySide, side === 'closed']);
   const [jumpAnchor, setJumpAnchor] = useState<string>();
   const jumpToTurn = useCallback((id: string) => {
     const node = scroller.current!;
@@ -785,8 +776,9 @@ export function useSession(
     setChildId(undefined);
     resizeSession(() => {
       setExpanded(true);
-      setToolsOpen(false);
-      setSide('side');
+      setToolsOpen(!!sideBySide);
+      if (sideBySide) requestSide(n => n + 1);
+      else setSide('side');
     });
   }
   function startSide(prompt = '') {
@@ -796,14 +788,14 @@ export function useSession(
       return;
     }
     setError('');
+    if (prompt && chat.pending) return showSide();
     setDraft('');
     showSide();
     if (prompt) void chat.ask(prompt, true);
   }
-  function returnToMain(clear = false) {
-    if (clear) chat.clear();
+  function returnToMain(close = false) {
     resizeSession(() => {
-      setSide(clear ? 'closed' : 'main');
+      setSide(close ? 'closed' : 'main');
       if (interaction.focusOnSend) requestAnimationFrame(() => composer.current?.focus({ preventScroll: true }));
     });
   }
@@ -1527,6 +1519,10 @@ export function useSession(
       <SessionTools
         rootCache={fileRoot}
         renderTerminal={interaction.renderTerminal}
+        sideRequest={sideRequest}
+        renderSide={sideBySide ? active => (
+          <SideChat chat={chat} agent={activeAgent} visible={active} inTool {...contentProps} />
+        ) : undefined}
         terminalRequest={terminalRequest}
         onTerminalActive={setTerminalActive}
         api={api}
@@ -1599,9 +1595,6 @@ export function useSession(
         chat={chat}
         agent={activeAgent}
         visible={visible && showingSide}
-        parallel={parallel}
-        collapse={() => returnToMain()}
-        close={() => returnToMain(true)}
         {...contentProps}
       />
     ),

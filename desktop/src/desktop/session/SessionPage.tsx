@@ -1,5 +1,5 @@
 import { useCallback, useLayoutEffect, useRef } from 'react';
-import { X, GitBranch, Maximize2, Minimize2, PanelRight, PanelRightClose } from 'lucide-react';
+import { X, Maximize2, Minimize2, PanelRight, PanelRightClose } from 'lucide-react';
 import { capturePosition, restorePosition, type ReadingPosition } from '../../ui/readingPosition';
 import { useSession, SessionFrame, type SessionProps } from '../../shared/session/SessionFrame';
 import { SessionProcesses } from './SessionProcesses';
@@ -55,12 +55,6 @@ function ChatPage({ paired, onTools, closeBot, tabs, ...props }: Props & { tabs?
     setToolsOpen,
     showTerminal,
     resizeSession,
-    side,
-    showingSide,
-    switches,
-    showSide,
-    setSide,
-    returnToMain,
     heading,
     sessionMeta,
     context,
@@ -81,7 +75,7 @@ function ChatPage({ paired, onTools, closeBot, tabs, ...props }: Props & { tabs?
     const saved = resizeReading.current;
     resizeReading.current = undefined;
     if (saved && scroller.current) restorePosition(scroller.current, saved);
-  }, [expanded, toolsOpen, side]);
+  }, [expanded, toolsOpen]);
 
   useLayoutEffect(() => {
     if (!visible || !expanded) return;
@@ -108,16 +102,6 @@ function ChatPage({ paired, onTools, closeBot, tabs, ...props }: Props & { tabs?
         </span>
         <div className="session-view-actions">
           {expanded && sessionMeta}
-          {side !== 'closed' && !showingSide && !switches && (
-            <button
-              className="session-back"
-              aria-label={uiText('sideChat')}
-              title={uiText('sideChat')}
-              onClick={showSide}
-            >
-              <GitBranch size={16} />
-            </button>
-          )}
           <SessionProcesses
             key={workspaceKey(hostId || '', task.id)}
             api={props.api}
@@ -147,7 +131,6 @@ function ChatPage({ paired, onTools, closeBot, tabs, ...props }: Props & { tabs?
             onClick={() =>
               resizeSession(() => {
                 if (paired) closeBot();
-                if (expanded && showingSide) setSide('main');
                 setExpanded((value) => !value);
               })
             }
@@ -166,7 +149,7 @@ function ChatPage({ paired, onTools, closeBot, tabs, ...props }: Props & { tabs?
   return (
     <SessionFrame
       session={session}
-      leave={showingSide ? () => returnToMain() : leave}
+      leave={leave}
       header={header}
       initialSplit={34}
       tools={tools}

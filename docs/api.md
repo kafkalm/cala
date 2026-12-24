@@ -238,7 +238,7 @@ For a visible completed Codex session, `POST /v1/tasks/{id}/session/prediction` 
 
 ## Session side chat
 
-An existing Session accepts `/side` to open a temporary text conversation and `/side <question>` to ask immediately. The composer handles the command before steering, queuing or replying. A bare command opens the UI without calling an Agent.
+An existing Session accepts `/side` to open a side conversation and `/side <question>` to ask immediately. The composer handles the command before steering, queuing or replying. A bare command opens the UI without calling an Agent.
 
 Use `/v1/tasks/{id}/session/side/{request}` on the Task's execution host. Each question has its own client-generated UUID. Paired Core routes also support the usual `/v1/hosts/{host_id}` prefix.
 
@@ -248,7 +248,7 @@ Use `/v1/tasks/{id}/session/side/{request}` on the Task's execution host. Each q
 | GET | Read `{"running":true}`, `{"text":"…"}` or `{"error":"…"}`. A removed or expired question returns 404. |
 | DELETE | Stop this question or release its result. Returns `{}` and leaves the main turn unchanged. |
 
-Each question uses a separate Agent process in a temporary directory with the current Session's provider, account and model. The input includes the original goal and recent history within the Agent handoff budget, plus earlier side exchanges. It consumes model quota. The process has no Cala worker bridge. Native Agent storage and tool policies depend on the adapter. Cala keeps the question result in memory for up to five minutes after completion. The client releases it after reading and retains the conversation only while the Session is open.
+Each question uses a separate Agent process in a temporary directory with the current Session's provider, account and model. The input includes the original goal and recent history within the Agent handoff budget, plus earlier side exchanges. It consumes model quota. The process has no Cala worker bridge. Native Agent storage and tool policies depend on the adapter. Cala keeps the question result in memory for up to five minutes after completion. The client releases it after reading and stores completed exchanges and the draft locally by host and Session. Closing a tab does not cancel the request. If the app quits mid-request, the client restores the question as a draft.
 
 ## Session configuration
 

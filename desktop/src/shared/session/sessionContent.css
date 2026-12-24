@@ -136,6 +136,7 @@
 .activity-group>summary:hover {color:var(--text-main)}
 .activity-group>summary:has(.status-spin) {color:var(--text-main)}
 .activity-group>summary {display:flex;align-items:center;gap:6px;padding:6px 0;font-variant-numeric:tabular-nums}
+.activity-group>summary>:is(span,small) {align-self:baseline}
 .activity-group>summary>span {flex:0 1 auto;min-width:0}
 .activity-group:not([open])>summary>svg:last-child,.diff-file:not([open])>summary>svg:first-child {transform:rotate(-90deg)}
 .activity-group[open]>summary>svg:last-child {transform:none}
