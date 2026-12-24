@@ -12,7 +12,7 @@ import { pollWhileVisible } from '../spaces/workspacePolling';
 import { boardTaskStatus, type TopicGit } from '../spaces/boardModel';
 import { uiText } from '../../i18n';
 import { workspaceError } from '../../api/workspace';
-import { capturePosition, observeLaterMessages, restorePosition, type ReadingPosition } from '../../ui/readingPosition';
+import { capturePosition, observeLaterMessages, preserveReadingPosition, restorePosition, type ReadingPosition } from '../../ui/readingPosition';
 import {
   sessionHistory,
   offlineScope,
@@ -667,9 +667,7 @@ export function useSession(
         oldest = first;
         if (prepend && node && !stick.current) {
           // The reader may have moved while the previous page was in flight.
-          const reading = capturePosition(node, false);
-          flushSync(() => setEvents(rows));
-          restorePosition(node, reading);
+          preserveReadingPosition(node, () => flushSync(() => setEvents(rows)));
         } else setEvents(rows);
       },
       () => !cancelled,

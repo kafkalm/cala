@@ -527,11 +527,12 @@ export function sessionHistory(
       try {
         const batch = await api<Batch>('events', { task_id: task, before: boundary })
         if (!alive() || generation !== version) return
-        await accept(batch)
-        if (!alive() || generation !== version) return
+        // Rendering an expanded partial turn may immediately request the next page.
         before = batch.events[0]?.id || 0
         older = batch.events.length === 100
         hasEarlier(older)
+        await accept(batch)
+        if (!alive() || generation !== version) return
         if (scope)
           await saveWorkspace('history.' + cacheKey, { cursor, legacy, before, older }, scope).catch(() => {})
       } catch (error) {

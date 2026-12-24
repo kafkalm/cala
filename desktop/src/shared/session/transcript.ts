@@ -25,7 +25,7 @@ export interface ChatEntry {
   action?:string;
   command?:string;
   sentAt?:string;
-  execution?:{workedMs:number;startedAt:string;finishedAt:string;steps:ChatEntry[]};
+  execution?:{steps:ChatEntry[];workedMs?:number;startedAt?:string;finishedAt?:string};
   attachments?:{path:string;name:string}[];
   imageEvent?:number|null;
   completionEvent?:number;sourceEvent?:number;id:string;kind:'children'|'user'|'assistant'|'change'|'activity'|'image'|'file'|'diff'|'plan'|'receipt'|'browser';text:string;title?:string;
@@ -147,6 +147,7 @@ export function transcript(events:SessionEvent[], task:SessionTask, hasEarlier=f
   const entries=new Map<string,ChatEntry>(),requests=new Map<string,any>();
   const blocking=(request:any)=>request.blocking!==0&&request.interaction?.blocking!==false;
   let source:SessionEvent;
+  let partialTurn=hasEarlier;
   let pendingPrompt:string|undefined;
   let startedAt:string|undefined,waitingSince:number|undefined,waitedMs=0;
   const turnRows=new Map<string,ChatEntry>();
@@ -184,6 +185,7 @@ export function transcript(events:SessionEvent[], task:SessionTask, hasEarlier=f
     const p=event.payload||{},id=String(event.id);
     if(event.kind==='started'||event.kind==='turn.started'||event.kind==='session.agent_switched'){
       // Core starts the clock before provider startup. Steering stays in the same turn.
+      partialTurn=false;
       startedAt??=event.created_at;
     }
     if(event.kind==='session.ready'&&p.configuration){
@@ -370,11 +372,16 @@ export function transcript(events:SessionEvent[], task:SessionTask, hasEarlier=f
       if(event.kind==='completed'){
         if(p.summary&&p.summary!==browserMessage&&p.summary!==legacySummary&&p.summary!==lastReply?.text)put({id,kind:'assistant',text:p.summary});
         if(lastReply){
+          // A page may contain only the summary. Keep its identity when the
+          // matching provider message arrives from an earlier page.
+          lastReply.id=id;
           lastReply.completionEvent=event.id;
-          // The first page can start halfway through a turn, without its clock.
+          // Completion is enough to fold a cross-page turn, even before its clock arrives.
           const steps=[...turnRows.values()].filter(row=>row!==lastReply&&entries.has(row.id));
           if(startedAt&&event.created_at&&workedMs>=0){
             lastReply.execution={workedMs,startedAt,finishedAt:event.created_at,steps};
+          }else if(partialTurn){
+            lastReply.execution={steps};
           }
           for(const step of steps){
             if(step.kind==='diff'){
@@ -392,6 +399,7 @@ export function transcript(events:SessionEvent[], task:SessionTask, hasEarlier=f
       });
       if(question)delete question.question;
       question=undefined;
+      partialTurn=false;
       turnRows.clear();
       pendingPrompt=undefined;
       startedAt=undefined;

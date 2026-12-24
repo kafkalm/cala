@@ -59,6 +59,37 @@ export function restorePosition(node: HTMLElement, position: ReadingPosition) {
   else node.scrollTop = position.top;
 }
 
+// Backfill can fold a partial turn into its final reply. Keep the first
+// surviving message in place, even when the old top row no longer exists.
+export function preserveReadingPosition(node: HTMLElement, update: () => void) {
+  const { top, bottom } = node.getBoundingClientRect();
+  const rows = node.querySelectorAll<HTMLElement>('[data-reading-id]');
+  const offsets: number[] = [];
+  let first = rows.length;
+  for (let i = 0; i < rows.length; i++) {
+    const rect = box(rows[i]);
+    if (!rect.height || rect.bottom <= top) continue;
+    first = Math.min(first, i);
+    if (rect.top >= bottom) break;
+    offsets[i] = rect.top;
+  }
+  const distance = node.scrollHeight - node.scrollTop;
+  update();
+  for (let i = first; i < rows.length; i++) {
+    const item = rows[i];
+    if (!node.contains(item)) continue;
+    // If the entire screen folded away, start at the next surviving reply.
+    const y = offsets[i] ?? top;
+    // Force layout and native scroll anchoring before reading scrollTop.
+    const rect = box(item);
+    if (!rect.height) continue;
+    const delta = rect.top - y;
+    if (delta) node.scrollTop += delta;
+    return;
+  }
+  node.scrollTop = node.scrollHeight - distance;
+}
+
 export function observeLaterMessages(
   root: HTMLElement,
   node: HTMLElement,

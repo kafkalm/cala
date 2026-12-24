@@ -51,6 +51,31 @@ test('the disclosure folds one completed turn in order and keeps its files in th
  assert.equal(execution.steps[1].sourceEvent,4);
  assert.deepEqual(conversationTurns(rows).map(t=>t.answer),['','Done']);
 });
+test('a completed turn stays folded from the summary through every earlier page',()=>{
+ const message=(id:number,text:string)=>timed(id,'agent.frame',{
+   method:'item/completed',params:{turnId:'t',item:{type:'agentMessage',id:String(id),text}},
+ });
+ const events=[
+   timed(1,'started',{prompt:'Check login'}),
+   message(2,'Reading tests'),
+   timed(3,'agent.frame',{method:'item/completed',params:{item:{type:'commandExecution',command:'npm test'}}}),
+   message(4,'Done'),
+   timed(5,'completed',{summary:'Done'}),
+ ];
+ const summary=transcript(events.slice(-1),task,true);
+ const partial=transcript(events.slice(1),task,true);
+ const full=transcript(events,task);
+ const answer=full.at(-1)!;
+ for(const rows of [summary,partial]){
+   assert.deepEqual(rows.map(row=>[row.id,row.text]),[[answer.id,'Done']]);
+   assert.ok(rows[0].execution);
+   assert.equal(rows[0].execution.workedMs,undefined);
+ }
+ assert.deepEqual(partial[0].execution?.steps.map(step=>step.kind),['assistant','activity']);
+ assert.equal(answer.execution?.workedMs,4000);
+ assert.deepEqual(transcript(events.slice(1,3),task,true).map(row=>row.kind),['assistant','activity']);
+});
+
 test('incomplete history and interrupted runs do not lend timestamps to another reply',()=>{
  const rows=transcript([
    timed(1,'completed',{summary:'Partial history'}),

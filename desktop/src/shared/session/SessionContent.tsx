@@ -1,6 +1,6 @@
 import { clickMatches, shortcutLabel, useShortcuts } from '../shortcuts';
 import {flushSync} from 'react-dom';
-import {capturePosition,restorePosition} from '../../ui/readingPosition';
+import {preserveReadingPosition} from '../../ui/readingPosition';
 import {currentLocale,uiText} from '../../i18n';
 import {duration} from '../../i18n/format';
 import {AgentIcon,agentNames,effortLabel,permissionLabel} from '../topics/AgentPicker';
@@ -337,19 +337,23 @@ function BrowserEntry({entry,open,externalLinks}:{externalLinks?:boolean;entry:C
   return <button className="session-file" onClick={()=>open({kind:'browser',name,src:entry.text})}>{label}<Maximize2 size={14}/></button>;
 }
 
-function TurnExecution({execution,children,...props}:ContentProps&{execution:NonNullable<ChatEntry['execution']>;children:React.ReactNode}){
+function TurnExecution({execution,children,earlierBefore,loadEarlier,...props}:ContentProps&{earlierBefore?:number;loadEarlier?:()=>void;execution:NonNullable<ChatEntry['execution']>;children:React.ReactNode}){
   const {workedMs,startedAt,finishedAt,steps}=execution;
-  const label=uiText('workedFor',{duration:workedMs<1000?'<'+duration(1000):duration(workedMs)});
+  const [open,setOpen]=useState(false);
+  useEffect(()=>{
+    if(open&&workedMs===undefined&&earlierBefore!=null)loadEarlier?.();
+  },[open,workedMs,earlierBefore,loadEarlier]);
+  const label=workedMs===undefined?uiText('sessionActivity'):uiText('workedFor',{duration:workedMs<1000?'<'+duration(1000):duration(workedMs)});
   const clock=(at:string)=><time dateTime={at}>{new Date(at).toLocaleTimeString(currentLocale())}</time>;
-  return <Collapsible.Root className="turn-execution">
+  return <Collapsible.Root className="turn-execution" onOpenChange={setOpen}>
     <div className="chat-author">
       {children}
-      <Collapsible.Trigger className="chat-duration" aria-label={label+' · '+uiText('sessionActivity')}>
+      <Collapsible.Trigger className="chat-duration" aria-label={workedMs===undefined?label:label+' · '+uiText('sessionActivity')}>
         {label}<ChevronDown size={14}/>
       </Collapsible.Trigger>
     </div>
     <Collapsible.Panel className="turn-process">
-      <div className="turn-times">{uiText('start')} {clock(startedAt)}<span>→</span>{uiText('boardDone')} {clock(finishedAt)}</div>
+      {startedAt&&finishedAt&&<div className="turn-times">{uiText('start')} {clock(startedAt)}<span>→</span>{uiText('boardDone')} {clock(finishedAt)}</div>}
       {steps.map(step=>{
         if(step.kind==='activity'||step.kind==='diff')return <ActivityStep key={step.id} entry={step}/>;
         if(step.kind==='assistant')return <div key={step.id} className="turn-progress"><Markdown assistant imageEvent={step.imageEvent} text={step.text} {...props}/></div>;
@@ -486,9 +490,7 @@ export const SessionTranscript = React.memo(function SessionTranscript({entries,
         loadEarlier?.();
         return;
       }
-      const reading=capturePosition(scroller,false);
-      flushSync(()=>setVisible(count+40));
-      restorePosition(scroller,reading);
+      preserveReadingPosition(scroller,()=>flushSync(()=>setVisible(count+40)));
     },{root:scroller,rootMargin:'240px 0px 0px'});
     observer.observe(node);
     return ()=>observer.disconnect();
@@ -500,7 +502,7 @@ export const SessionTranscript = React.memo(function SessionTranscript({entries,
     </div>}
     <ChatMessage {...props} live={seen.current>0&&(entry.sourceEvent??0)>seen.current} entry={entry} key={entry.id}>
     {entry.kind==='assistant'&&(entry.execution
-      ?<TurnExecution execution={entry.execution} {...props}>{author}</TurnExecution>
+      ?<TurnExecution execution={entry.execution} earlierBefore={earlierBefore} loadEarlier={loadEarlier} {...props}>{author}</TurnExecution>
       :<div className="chat-author">{author}</div>)}
   </ChatMessage>
     {entry.files?.length?<DiffView files={entry.files} open={props.open}/>:null}

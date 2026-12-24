@@ -144,6 +144,42 @@ async function exercise() {
     }, reject)
     requestAnimationFrame(() => requestAnimationFrame(() => { scroll.scrollTop = 600 }))
   })
+  // A backfilled turn can absorb the first visible activity into its reply.
+  // Check both native Chromium anchoring and manual-only compensation.
+  for (const anchoring of ['auto', 'none']) {
+    scroll.style.overflowAnchor = anchoring
+    const row = (id, height) => {
+      const wrapper = document.createElement('div')
+      wrapper.dataset.readingId = id
+      wrapper.style.display = 'contents'
+      const body = document.createElement('div')
+      body.style.height = height + 'px'
+      wrapper.append(body)
+      return wrapper
+    }
+    const steps = row('steps', 140), reply = row('reply', 800)
+    scroll.replaceChildren(steps, reply)
+    scroll.scrollTop = 65
+    await new Promise(requestAnimationFrame)
+    const y = () => reply.firstChild.getBoundingClientRect().top
+    const initial = y()
+    cache.preserveReadingPosition(scroll, () => steps.replaceWith(row('older', 1250)))
+    await new Promise(requestAnimationFrame)
+    if (y() !== initial) throw Error('folding steps moved the reply')
+    scroll.scrollTop = 1350
+    const inside = y()
+    cache.preserveReadingPosition(scroll, () => scroll.prepend(row('oldest', 900)))
+    await new Promise(requestAnimationFrame)
+    if (y() !== inside) throw Error('prepend moved a partially visible reply')
+
+    scroll.replaceChildren(row('progress', 500), row('tool', 300), reply)
+    scroll.scrollTop = 100
+    cache.preserveReadingPosition(scroll, () => {
+      scroll.firstChild.remove()
+      scroll.firstChild.replaceWith(row('history', 1200))
+    })
+    if (y() !== scroll.getBoundingClientRect().top) throw Error('lost reply after a full screen folded')
+  }
   scroll.remove()
   if (seen.at(-1).id !== 815 || seen.some((row, i) => row.id !== 201 + i)) throw Error('forward window gap')
 
