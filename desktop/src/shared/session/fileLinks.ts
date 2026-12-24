@@ -2,9 +2,9 @@ import type {Renderer,Token} from 'marked';
 
 export type RootInfo = {name:string;git?:boolean;path:string;project_path?:string;separator:string};
 
-// Map a local file URL before Markdown sanitization. Remote schemes stay URLs.
+// Map local file and sandbox URLs before Markdown sanitization. Remote schemes stay URLs.
 export function localHref(href:string) {
-  return href.replace(/^file:\/\/(?:localhost)?(?=\/)/i,'').replace(/^\/(?=[a-z]:\/)/i,'');
+  return href.replace(/^(?:file:\/\/(?:localhost)?|sandbox:)(?=\/)/i,'').replace(/^\/(?=[a-z]:\/)/i,'');
 }
 
 export const isPicture=(name:string)=>/\.(png|jpe?g|gif|webp)$/i.test(name);
@@ -27,8 +27,9 @@ export function renderFileLinks(renderer:Renderer,previewImages:boolean) {
   const image=renderer.image.bind(renderer);
   const shown=new Set<string>();
   renderer.image=token=>{
-    shown.add(localHref(token.href));
-    return image(token);
+    const href=localHref(token.href);
+    shown.add(href);
+    return image({...token,href});
   };
   renderer.link=token=>{
     const href=localHref(token.href);

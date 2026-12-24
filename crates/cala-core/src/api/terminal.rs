@@ -1,4 +1,5 @@
 //! The authenticated API issues one-use browser tickets. Only the executor owns the PTY.
+mod kitty;
 mod zsh;
 
 use super::*;
@@ -264,6 +265,7 @@ fn spawn(cwd: PathBuf, size: PtySize, id: Uuid, pin: Option<Arc<()>>) -> Result<
     cmd.env("TERM", "xterm-256color");
     cmd.env("COLORTERM", "truecolor");
     cmd.env("TERM_PROGRAM", "Cala");
+    cmd.env("CALA_IMAGE_PROTOCOL", "kitty");
     let name = std::path::Path::new(&shell)
         .file_name()
         .unwrap_or_default()
@@ -287,13 +289,19 @@ fn spawn(cwd: PathBuf, size: PtySize, id: Uuid, pin: Option<Arc<()>>) -> Result<
     });
     std::thread::spawn(move || {
         let mut buf = [0; 16384];
+        let mut files = kitty::FileTransfers::default();
         while let Ok(n) = reader.read(&mut buf) {
-            if n == 0
-                || reads
-                    .blocking_send(Bytes::copy_from_slice(&buf[..n]))
-                    .is_err()
-            {
+            if n == 0 {
                 break;
+            }
+            for data in files.push(&buf[..n]) {
+                let mut output = Bytes::from(data);
+                while !output.is_empty() {
+                    let chunk = output.split_to(output.len().min(buf.len()));
+                    if reads.blocking_send(chunk).is_err() {
+                        return;
+                    }
+                }
             }
         }
     });

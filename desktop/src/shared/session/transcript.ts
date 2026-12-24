@@ -219,7 +219,8 @@ export function transcript(events:SessionEvent[], task:SessionTask, hasEarlier=f
       // Resume finishes after Core has recorded the new prompt.
       const prompt=pendingPrompt&&entries.get(pendingPrompt);
       if(prompt)entries.delete(prompt.id);
-      entries.set(id,{id,kind:p.role,text:p.text,sourceEvent:event.id,sentAt:p.at?new Date(p.at).toISOString():undefined});
+      entries.set(id,{id,kind:p.role,text:p.text,sourceEvent:event.id,
+        imageEvent:p.role==='assistant'?event.id:undefined,sentAt:p.at?new Date(p.at).toISOString():undefined});
       if(prompt)entries.set(prompt.id,prompt);
     }else if(event.kind==='session.child'){
       const group=Array.from(turnRows.values()).find(row=>row.children);
@@ -389,6 +390,8 @@ export function transcript(events:SessionEvent[], task:SessionTask, hasEarlier=f
           // A page may contain only the summary. Keep its identity when the
           // matching provider message arrives from an earlier page.
           lastReply.id=id;
+          // Chunk-only providers have no complete message frame for local files.
+          if(lastReply.imageEvent===null&&lastReply.text===p.summary)lastReply.imageEvent=event.id;
           lastReply.completionEvent=event.id;
           // Completion is enough to fold a cross-page turn, even before its clock arrives.
           const steps=[...turnRows.values()].filter(row=>row!==lastReply&&entries.has(row.id));

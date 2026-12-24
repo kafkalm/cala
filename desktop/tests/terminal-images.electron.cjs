@@ -18,7 +18,28 @@ async function check() {
   const ctx = source.getContext('2d');
   ctx.fillStyle = 'lime';
   ctx.fillRect(0, 0, 32, 32);
-  await show(source.toDataURL().split(',')[1]);
+  const png = source.toDataURL().split(',')[1];
+  const replies = [];
+  term.onData(data => replies.push(data));
+  const kitty = (args, data = '') => '\x1b_G' + args + ';' + data + '\x1b\\';
+  // The graphics response must arrive before DA1 ends capability discovery.
+  await write(kitty('i=31,s=1,v=1,a=q,t=d,f=24','AAAA') + '\x1b]1337;Capabilities\x1b\\\x1b[c');
+  if (replies[0] !== kitty('i=31','OK') || !replies.at(-1)?.includes(';4;')) throw Error('Probe: ' + JSON.stringify(replies));
+  const frame = () => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+  const pixel = () => document.querySelector('.xterm-image-layer-top')?.getContext('2d').getImageData(3,3,1,1).data;
+  await write('\x1b[?1049h');
+  const chunks = kitty('a=T,f=100,i=42,q=2,C=1,c=4,r=2,m=1', png.slice(0,64)) + kitty('q=2,m=0',png.slice(64));
+  for (let i=0; i<chunks.length; i+=17) await write(new TextEncoder().encode(chunks.slice(i,i+17)));
+  await frame();
+  if (pixel()?.[1] !== 255 || term.buffer.active.cursorY || term.buffer.active.cursorX) throw Error('Kitty chunked PNG or cursor');
+  await write('\x1b_Ga=d,d=I,i=42,q=2\x1b\\');
+  await frame();
+  if (pixel()?.[3]) throw Error('Kitty delete');
+  await write('\x1b[H\x1bPq#1;2;100;0;0#1!12~\x1b\\');
+  await frame();
+  if (pixel()?.[0] !== 255) throw Error('Missing SIXEL');
+  await write('\x1b[?1049l');
+  await show(png);
   await show(source.toDataURL('image/jpeg').split(',')[1]);
   const top = term.buffer.active.cursorY;
   // Two 120 ms frames, red and blue.
@@ -26,7 +47,7 @@ async function check() {
   const colors = new Set();
   for (let i = 0; i < 40; i++) {
     await new Promise(resolve => setTimeout(resolve, 40));
-    const layer = document.querySelector('.xterm-image-layer');
+    const layer = document.querySelector('.xterm-image-layer-top');
     if (!layer) continue;
     const pixel = row => layer.getContext('2d').getImageData(3, Math.round(row * layer.height / term.rows) + 3, 1, 1).data;
     if (top < 2 || pixel(0)[1] < 245 || pixel(top / 2)[1] < 245) throw Error('Missing PNG or JPEG');
@@ -51,6 +72,6 @@ app.whenReady().then(async () => {
   fs.writeFileSync(file, '<!doctype html><style>' + fs.readFileSync('node_modules/@xterm/xterm/css/xterm.css') + '</style><body>');
   await win.loadFile(file);
   await win.webContents.executeJavaScript(js + '\nwindow.check()');
-  console.log('PNG, JPEG, animated GIF and reset passed');
+  console.log('Kitty probe, chunked PNG, delete, SIXEL, iTerm PNG/JPEG, animated GIF and reset passed');
   app.exit(0);
 }).catch(error => {console.error(error); app.exit(1)});

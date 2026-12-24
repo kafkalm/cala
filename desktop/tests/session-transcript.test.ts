@@ -249,6 +249,22 @@ test('a local image uses the complete agent reply even when the last delta has i
  assert.equal(transcript(frames,task).at(-1)?.imageEvent,frames[1].id);
 });
 
+test('a streamed image uses the same completed reply before and after history backfill',()=>{
+ const text='![gv](sandbox:/tmp/gv.png)';
+ const chunks=events([text.slice(0,10),text.slice(10)].map(part=>({
+   method:'acp/event',params:{turnId:'t',event:{params:{update:{sessionUpdate:'agent_message_chunk',content:{text:part}}}}}
+ })));
+ const done=timed(3,'completed',{summary:text});
+ const pi={...task,status:'completed',session:{agent:'pi'}};
+ assert.equal(transcript(chunks,pi).at(-1)?.imageEvent,null);
+ for(const page of [[done],[...chunks,done]]){
+   const rows=transcript(page,pi,page.length===1).filter(row=>row.kind==='assistant');
+   assert.equal(rows.length,1);
+   assert.equal(rows[0].text,text);
+   assert.equal(rows[0].imageEvent,done.id);
+ }
+});
+
 test('a page inside a Codex visualization never renders its HTML tail as prose',()=>{
  const start={method:'item/started',params:{turnId:'t',item:{type:'agentMessage',id:'a',text:''}}};
  const opening='```visualize Card\n<style>\n';
@@ -429,6 +445,8 @@ test('external history precedes the pending prompt and stays out of live executi
  ],task);
  assert.deepEqual(rows.map(r=>r.text),['CLI question','CLI answer','Continue']);
  assert.equal(rows[1].pendingReply,undefined);
+ assert.equal(rows[0].imageEvent,undefined);
+ assert.equal(rows[1].imageEvent,3);
  assert.deepEqual(conversationTurns(rows).map(t=>t.answer),['CLI answer','']);
 });
 

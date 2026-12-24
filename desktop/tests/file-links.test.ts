@@ -25,6 +25,18 @@ test('absolute links point into the current checkout and share a tab with relati
   assert.equal(fileLink('file:///C:/data/hello%20file.ts#L99')?.path,'C:/data/hello file.ts');
 });
 
+test('sandbox images resolve to the same local file for preview and download',()=>{
+  const href='sandbox:/tmp/gv%20logo.png';
+  assert.equal(fileLink(href)?.path,'/tmp/gv logo.png');
+  assert.equal(fileLink('sandbox://remote/logo.png'),undefined);
+  const renderer=new Renderer();
+  renderFileLinks(renderer,true);
+  const html=marked.parse('![gv]('+href+')\n\n[download]('+href+')',{renderer,async:false});
+  assert.equal(html.match(/<img /g)?.length,1);
+  assert.match(html,/<img src="\/tmp\/gv%20logo\.png"/);
+  assert.match(html,/<a href="\/tmp\/gv%20logo\.png"/);
+});
+
 test('only a valid YAML header is removed from the Markdown preview',()=>{
   const text='\uFEFF---\r\nname: "Skill: A"\r\ndescription: >-\r\n  one\r\n  two\r\n---\r\n# Heading\r\n';
   assert.deepEqual(frontmatter(text),{fields:[{key:'name',value:'Skill: A'},{key:'description',value:'one two'}],body:'# Heading\r\n'});

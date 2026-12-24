@@ -81,12 +81,16 @@ fn agent_reply(app: &App, task: &str, event: i64) -> Result<String> {
     let (kind, payload): (String, String) = app.db.read_session(|db, _| {
         Ok(db.query_row(
             "SELECT kind,payload FROM events WHERE task_id=? AND id=?
-             AND kind IN ('agent.frame','completed')",
+             AND (kind IN ('agent.frame','completed') OR
+                  (kind='session.external' AND payload->>'$.role'='assistant'))",
             rusqlite::params![task, event],
             |row| Ok((row.get(0)?, row.get(1)?)),
         )?)
     })?;
     let frame: Value = serde_json::from_str(&payload)?;
+    if kind == "session.external" {
+        return Ok(frame["text"].as_str().unwrap_or_default().to_owned());
+    }
     if kind == "completed" {
         return Ok(frame["summary"].as_str().unwrap_or_default().to_owned());
     }
@@ -106,7 +110,11 @@ fn reply_links_to(text: &str, path: &str) -> bool {
             Some(url) => (url, ">"),
             None => (destination, ""),
         };
-        let url = url.strip_prefix("file://").unwrap_or(url);
+        let url = url
+            .strip_prefix("file://localhost")
+            .or_else(|| url.strip_prefix("file://"))
+            .or_else(|| url.strip_prefix("sandbox:"))
+            .unwrap_or(url);
         let decoded = percent_encoding::percent_decode_str(url).decode_utf8_lossy();
         let Some(rest) = decoded.strip_prefix(path).and_then(|s| s.strip_prefix(end)) else {
             return false;
@@ -316,11 +324,17 @@ mod tests {
         let url = path.replace(' ', "%20");
         for text in [
             format!("[design.jpg](file://{url})"),
+            format!("[design.jpg](file://localhost{url})"),
             format!("![design]({url})"),
+            format!("![design](sandbox:{url})"),
         ] {
             assert_eq!(reply_image(&text, path, "image/jpeg").await?, jpeg);
         }
-        for text in [path.to_owned(), format!("[other]({url}.jpg)")] {
+        for text in [
+            path.to_owned(),
+            format!("[other]({url}.jpg)"),
+            format!("![other](sandbox:{url}.jpg)"),
+        ] {
             assert!(reply_image(&text, path, "image/jpeg").await.is_err());
         }
         Ok(())
