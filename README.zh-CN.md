@@ -6,8 +6,8 @@
     <img src="assets/desktop/cala-light.png" width="60" height="60" valign="middle" alt="">
   </picture>
   <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="docs/readme/title-dark.svg">
-    <img src="docs/readme/title.svg" width="70" height="60" valign="middle" alt="Cala">
+    <source media="(prefers-color-scheme: dark)" srcset="docs/readme/wordmark-dark.svg">
+    <img src="assets/shared/brand/cala-wordmark.inline.svg" width="94" height="60" valign="middle" alt="Cala">
   </picture>
 </h1>
 
