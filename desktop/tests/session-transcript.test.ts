@@ -1,7 +1,7 @@
 import {test} from 'node:test';
 import {currentLocale,selectLocale} from '../src/i18n/catalog.cjs';
 import assert from 'node:assert/strict';
-import {activitySummary,conversationTurns,approvalActions,responseReceipt,transcript,type SessionEvent} from '../src/shared/session/transcript.ts';
+import {workspaceRevision,activitySummary,conversationTurns,approvalActions,responseReceipt,transcript,type SessionEvent} from '../src/shared/session/transcript.ts';
 const task={id:'task',topic_id:'topic',title:'Fix login',prompt:'Fix login',status:'running',session:{agent:'codex'}};
 const events=(frames:any[]):SessionEvent[]=>frames.map((payload,id)=>({id,task_id:'task',kind:'agent.frame',payload}));
 const timed=(seconds:number,kind:string,payload={}):SessionEvent=>({
@@ -459,4 +459,17 @@ test('collapsed tool runs describe their actions and mixed runs fall back to the
  assert.equal(activitySummary(group(['read','unknown'])),undefined);
  assert.equal(group(['unknown'])[0].title,'Run cat 0');
  assert.equal(activitySummary([...group(['read']),{kind:'activity',text:'',id:'browser'}]),undefined);
+});
+
+test('preview revisions survive turn folding and ignore command output and reads',()=>{
+ const frames=[
+   timed(1,'started',{prompt:'Edit'}),timed(2,'turn.started'),
+   timed(3,'agent.frame',{method:'item/completed',params:{item:{id:'shell',type:'commandExecution',command:'touch a.ts'}}}),
+   timed(4,'agent.frame',{method:'turn/diff/updated',params:{turnId:'t',diff:'diff --git a/a.ts b/a.ts\n-old\n+new'}}),
+   timed(5,'agent.frame',{method:'item/completed',params:{item:{id:'cat',type:'commandExecution',command:'cat a.ts',commandActions:[{type:'read'}]}}}),
+   timed(6,'agent.frame',{method:'item/started',params:{item:{id:'build',type:'commandExecution',command:'build'}}}),
+   timed(7,'agent.frame',{method:'item/completed',params:{item:{id:'reply',type:'agentMessage',text:'Done'}}}),
+ ];
+ assert.deepEqual(workspaceRevision(transcript(frames,task)),{edit:4,command:3});
+ assert.deepEqual(workspaceRevision(transcript([...frames,timed(8,'completed',{summary:'Done'})],task)),{edit:4,command:6});
 });

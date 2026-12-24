@@ -1,3 +1,4 @@
+import {usePreviewRefresh} from './usePreviewRefresh';
 import type {WorkspaceApi} from '../../api/workspace';
 import {uiText} from '../../i18n';
 import {newId} from '../../ui/newId';
@@ -20,7 +21,7 @@ export function browserAddress(input:string){
   throw Error(uiText('toolsInvalidUrl'));
 }
 
-export function SessionBrowser({appearance,onTitle,api,taskId,initialUrl,active,file,loadFile}:{file?:SessionArtifact;loadFile?:ContentProps['loadFile'];appearance:Appearance;onTitle:(title:string)=>void;api:WorkspaceApi;taskId?:string;initialUrl?:string;active?:boolean}){
+export function SessionBrowser({visible=false,revision='',editVersion=0,appearance,onTitle,api,taskId,initialUrl,active,file,loadFile}:{visible?:boolean;revision?:string;editVersion?:number;file?:SessionArtifact;loadFile?:ContentProps['loadFile'];appearance:Appearance;onTitle:(title:string)=>void;api:WorkspaceApi;taskId?:string;initialUrl?:string;active?:boolean}){
   const {t}=appearance;
   const apiRef=useRef(api);apiRef.current=api;
   const [destination,setDestination]=useState<{url:string;partition:string;previewId?:string;path?:string}>({url:'about:blank',partition:'cala-browser-'+newId()});
@@ -68,7 +69,7 @@ export function SessionBrowser({appearance,onTitle,api,taskId,initialUrl,active,
       if(url==='about:blank')return;
       const local=file&&localUrl&&url.split('#',1)[0]===localUrl;
       setAddress(local?file.path!:url);
-      titleCallback.current(view.getTitle()||(local?file.name:new URL(url).host));
+      titleCallback.current(local?file.name:view.getTitle()||new URL(url).host);
     };
     const fail=(e:Electron.DidFailLoadEvent)=>{if(e.isMainFrame&&e.errorCode!==-3)setError(e.errorDescription)};
     const start=()=>{setError('');setNav(v=>({...v,loading:true}))};
@@ -84,6 +85,15 @@ export function SessionBrowser({appearance,onTitle,api,taskId,initialUrl,active,
   },[native,destination,localUrl]);
   const local=file?.path&&address===file.path;
   const frame=useRef<HTMLIFrameElement>(null);
+  usePreviewRefresh(visible&&Boolean(local),revision,async current=>{
+    if(!file?.path||!loadFile)return;
+    const next=await loadFile(file.path,file.imageEvent);
+    if(current()&&next.text!==html)setHtml(next.text);
+  });
+  usePreviewRefresh(visible&&Boolean(destination.previewId)&&nav.ready&&!nav.loading,editVersion,async ()=>{
+    const view=guest.current;
+    if(view&&editVersion&&new URL(view.getURL()).origin===new URL(destination.url).origin)view.reload();
+  });
   async function reloadFile(){
     if(!file?.path||!loadFile)return;
     setError('');

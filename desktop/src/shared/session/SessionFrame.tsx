@@ -58,7 +58,7 @@ import {
   useAttachmentTray,
 } from '../../ui/AttachmentTray';
 import { sessionMotion } from '../../ui/sessionMotion';
-import { responseReceipt, transcript, type SessionTask, type SessionEvent, type ChatEntry } from './transcript';
+import { responseReceipt, transcript, workspaceRevision, type SessionTask, type SessionEvent, type ChatEntry } from './transcript';
 
 import { entryLabel, taskHeading, type Race } from '../topics/raceDraft';
 
@@ -1100,7 +1100,7 @@ export function useSession(
       body.normalize();
     };
   }, [visible, searchHit, searchEntry]);
-  const latestDiff = useMemo(() => entries.findLast((entry) => entry.kind === 'diff')?.sourceEvent ?? 0, [entries]);
+  const revision = useMemo(() => workspaceRevision(entries), [entries]);
   // Keep replies already displayed in place next to their requests. Composer
   // edits must not regroup or render any of the transcript or turn rail.
   const working = task.status === 'running' && verified && !snapshotOnly;
@@ -1541,7 +1541,8 @@ export function useSession(
           })
         }
         visible={visible && expanded && toolsOpen}
-        changeVersion={task.status + ':' + latestDiff}
+        changeVersion={task.status + ':' + revision.edit}
+        commandVersion={revision.command} editVersion={revision.edit}
         onAnnotate={
           inactive
             ? undefined

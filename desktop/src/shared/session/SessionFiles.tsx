@@ -11,7 +11,7 @@ type Hit = {line:number; before:string; matched:string; after:string};
 type Entry = {path:string; directory:boolean; hit?:Hit};
 type Page = {root?:RootInfo; entries:Entry[]; cursor?:string};
 type Row = {entry:Entry; depth:number};
-type Props = {root?:RootInfo;setRoot:(root:RootInfo)=>void;api:WorkspaceApi; taskId:string;  selected?:string; collapse:()=>void; onRefresh:()=>void; open:(path:string,line?:number)=>void};
+type Props = {visible:boolean;changeVersion:string;root?:RootInfo;setRoot:(root:RootInfo)=>void;api:WorkspaceApi; taskId:string;  selected?:string; collapse:()=>void; onRefresh:()=>void; open:(path:string,line?:number)=>void};
 
 function name(path:string) { return path.split('/').pop() || path; }
 
@@ -41,7 +41,7 @@ function PathMenu({path,onError,children}:{path:string;onError:(error:string)=>v
   </ContextMenu.Root>;
 }
 
-export function SessionFiles({root,setRoot,api,taskId,open,selected,collapse,onRefresh}:Props) {
+export function SessionFiles({visible,changeVersion,root,setRoot,api,taskId,open,selected,collapse,onRefresh}:Props) {
   const call = useRef(api);
   call.current = api;
   const [folders,setFolders] = useState<Record<string,Entry[]>>({});
@@ -70,15 +70,19 @@ export function SessionFiles({root,setRoot,api,taskId,open,selected,collapse,onR
     }
   }
   useEffect(()=>{
+    if(!visible||searching)return;
     generation.current++;
     paths.current.clear();
-    setFolders({});
-    for (const path of ['',...expanded]) void load(path);
-    return ()=>{generation.current++};
-  },[taskId,revision]);
+    const timer=setTimeout(()=>{
+      setError('');
+      for (const path of ['',...expanded]) void load(path);
+    },folders['']?250:0);
+    return ()=>{clearTimeout(timer);generation.current++};
+  },[taskId,revision,visible,searching,changeVersion]);
 
   useEffect(()=>{
     let stale = false;
+    if(!visible)return;
     setResults([]); setError(''); setLimited(false); setBusy(searching);
     if (!searching) return;
     const timer = window.setTimeout(async ()=>{
@@ -100,7 +104,7 @@ export function SessionFiles({root,setRoot,api,taskId,open,selected,collapse,onR
       }
     },150);
     return ()=>{stale=true;clearTimeout(timer)};
-  },[query,mode,taskId,revision]);
+  },[query,mode,taskId,revision,visible,changeVersion]);
 
   const rows:Row[] = [];
   function append(path:string, depth:number) {

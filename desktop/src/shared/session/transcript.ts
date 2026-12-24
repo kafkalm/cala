@@ -32,6 +32,20 @@ export interface ChatEntry {
   status?:string;src?:string;path?:string;files?:FilePatch[];steps?:{step:string;status:string}[];
 }
 
+// Completed turns fold tool events into the reply. Keep the same revision across that fold.
+export function workspaceRevision(entries:ChatEntry[]){
+  let edit=0,command=0;
+  function visit(row:ChatEntry){
+    if(row.kind==='diff')edit=Math.max(edit,row.sourceEvent??0);
+    if(row.command&&row.status==='completed'&&row.action!=='read'&&row.action!=='search')command=Math.max(command,row.sourceEvent??0);
+  }
+  for(const row of entries){
+    visit(row);
+    row.execution?.steps.forEach(visit);
+  }
+  return {edit,command};
+}
+
 export function conversationTurns(entries:ChatEntry[]){
   const turns:{id:string;question:string;answer:string}[]=[];
   for(const entry of entries){

@@ -1,3 +1,4 @@
+import {usePreviewRefresh} from './usePreviewRefresh';
 import type {WorkspaceApi} from '../../api/workspace';
 import {uiText} from '../../i18n';
 import {SessionChanges} from './SessionChanges';
@@ -160,13 +161,19 @@ function FileActions({address,reload}:{address:string;reload?:()=>Promise<void>}
   </>;
 }
 
-function DocumentPanel({artifact,contentProps,active,onAnnotate,fileRoot,update,editor}:{
-  artifact:SessionArtifact;contentProps:ContentProps;active:boolean;onAnnotate?:(feedback:string)=>void;
-  editor:Pick<React.ComponentProps<typeof TextDocument>,'api'|'taskId'|'draftKey'|'statusChanged'|'saved'|'version'>;
+function DocumentPanel({revision,artifact,contentProps,active,onAnnotate,fileRoot,update,editor}:{
+  revision:string;artifact:SessionArtifact;contentProps:ContentProps;active:boolean;onAnnotate?:(feedback:string)=>void;
+  editor:Pick<React.ComponentProps<typeof TextDocument>,'api'|'taskId'|'draftKey'|'statusChanged'|'saved'|'version'>&{refreshed:(next:SessionArtifact)=>void};
   fileRoot?:RootInfo;update:(next:SessionArtifact)=>void;
 }){
   const [zoom,setZoom]=useState(100);
   const {path,kind}=artifact;
+  usePreviewRefresh(active&&Boolean(path)&&kind!=='diff',revision,async current=>{
+    if(!path||hasDraft(editor.draftKey))return;
+    const file=await contentProps.loadFile(path,artifact.imageEvent);
+    if(!current()||hasDraft(editor.draftKey)||(file.text===artifact.text&&file.src===artifact.src))return;
+    editor.refreshed({...artifact,...file});
+  });
   const address=path&&fileRoot?fullPath(path,fileRoot):undefined;
   const toolbar=address&&kind!=='diff'&&path
     ?<FileActions address={address} reload={async()=>{
@@ -189,12 +196,12 @@ function DocumentPanel({artifact,contentProps,active,onAnnotate,fileRoot,update,
     <div className="tool-document-scroll">{kind==='image'?<img className="tool-image" style={{width:zoom+'%',maxWidth:'none'}} src={artifact.src} alt={artifact.name}/>:<ArtifactView artifact={artifact} {...contentProps}/>}</div>
   </>;
 }
-export function SessionTools({rootCache,renderTerminal,terminalRequest,onTerminalActive,appearance,artifact,contentProps,api,taskId,visible,onAnnotate,changeVersion,onEmpty}:{
+export function SessionTools({rootCache,renderTerminal,terminalRequest,onTerminalActive,appearance,artifact,contentProps,api,taskId,visible,onAnnotate,changeVersion,commandVersion,editVersion,onEmpty}:{
   rootCache:React.RefObject<RootInfo|null>;
   renderTerminal?:(active:boolean,number:number)=>React.ReactNode;
   terminalRequest:number;onTerminalActive:(active:boolean)=>void;
   api:WorkspaceApi;taskId:string;artifact?:SessionArtifact;contentProps:ContentProps;appearance:Appearance;
-  onEmpty:()=>void;changeVersion:string;visible:boolean;onAnnotate?:(feedback:string)=>void;
+  onEmpty:()=>void;changeVersion:string;commandVersion:number;editVersion:number;visible:boolean;onAnnotate?:(feedback:string)=>void;
 }){
   const {t}=appearance,file=useRef<HTMLInputElement>(null),root=useRef<HTMLDivElement>(null);
   const [tabs,setTabs]=useState<ToolTab[]>([]),[active,setActive]=useState<string|null>(null),[error,setError]=useState('');
@@ -202,6 +209,7 @@ export function SessionTools({rootCache,renderTerminal,terminalRequest,onTermina
   const [filesVisited,setFilesVisited]=useState(false);
   const [refreshCount,setRefreshCount]=useState(0);
   const selected=tabs.find(tab=>tab.id===active)?.artifact;
+  const fileVersion=changeVersion+':'+commandVersion+':'+refreshCount;
   const [filesOpen,setFilesOpen]=useState(true);
   const layout=useRef<HTMLDivElement>(null);
   const [explorerWidth,setExplorerWidth]=useState<number>();
@@ -266,17 +274,18 @@ export function SessionTools({rootCache,renderTerminal,terminalRequest,onTermina
         {!filesOpen&&<button className="tool-add" title={uiText('showExplorer')} aria-label={uiText('showExplorer')} onClick={()=>setFilesOpen(true)}><PanelRightOpen size={15}/></button>}
       </div>
       {tabs.map(tab=><Tabs.Panel key={tab.id} value={tab.id} keepMounted className="tool-panel">{tab.terminal?renderTerminal?.(visible&&active===tab.id,tab.terminal):tab.artifact&&tab.artifact.kind!=='browser'?<DocumentPanel
-          fileRoot={fileRoot} artifact={tab.artifact} contentProps={contentProps}
+          revision={fileVersion} fileRoot={fileRoot} artifact={tab.artifact} contentProps={contentProps}
           active={visible&&active===tab.id} onAnnotate={onAnnotate}
           update={next=>guard(tab.id,()=>setTabs(list=>list.map(item=>item.id===tab.id?
             {...item,status:undefined,artifact:next,version:(item.version??0)+1}:item)))}
           editor={{api,taskId,version:tab.version,draftKey:keyFor(tab.id),
+            refreshed:next=>setTabs(list=>list.map(item=>item.artifact===tab.artifact?{...item,artifact:next}:item)),
             statusChanged:status=>setTabs(list=>list.map(item=>item.id===tab.id?{...item,status}:item)),
             saved:next=>{
               setTabs(list=>list.map(item=>item.id===tab.id?{...item,artifact:next}:item));
               setRefreshCount(n=>n+1);
             }
-          }}/>:<SessionBrowser api={api} taskId={taskId} initialUrl={tab.artifact?.src}
+          }}/>:<SessionBrowser visible={visible&&active===tab.id} revision={fileVersion} editVersion={editVersion} api={api} taskId={taskId} initialUrl={tab.artifact?.src}
           file={tab.artifact?.path?tab.artifact:undefined} loadFile={contentProps.loadFile} appearance={appearance} onTitle={name=>setTabs(list=>list.map(item=>item.id===tab.id&&item.name!==name?{...item,name}:item))}/>}</Tabs.Panel>)}
     </Tabs.Root>
     <div className="session-explorer" hidden={!filesOpen} style={{'--explorer-width':explorerWidth==null?undefined:explorerWidth+'px'} as React.CSSProperties}>
@@ -298,7 +307,7 @@ export function SessionTools({rootCache,renderTerminal,terminalRequest,onTermina
           resizeExplorer(e.key==='Home'?208:e.key==='End'?layout.current!.clientWidth:width+(e.key==='ArrowLeft'?16:-16));
         }}/>
 
-      {filesVisited && <SessionFiles root={fileRoot} setRoot={info=>{rootCache.current=info;setFileRoot(info)}} api={api} taskId={taskId} selected={selected?.path} onRefresh={()=>setRefreshCount(n=>n+1)}
+      {filesVisited && <SessionFiles visible={visible&&filesOpen} changeVersion={changeVersion+':'+commandVersion} root={fileRoot} setRoot={info=>{rootCache.current=info;setFileRoot(info)}} api={api} taskId={taskId} selected={selected?.path} onRefresh={()=>setRefreshCount(n=>n+1)}
         collapse={()=>setFilesOpen(false)} open={(path,line)=>{setError('');contentProps.open({kind:'file',name:path.split('/').pop()||path,path,location:line?{line}:undefined},setError)}}/>}
       {filesVisited && <SessionChanges api={api} taskId={taskId} visible={visible&&filesOpen}
         revision={changeVersion+':'+refreshCount} selected={selected?.kind==='diff'?selected.path:undefined}
