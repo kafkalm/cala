@@ -1196,6 +1196,7 @@
   "gitThisSession": "このセッション",
   "gitWholeTopic": "Topic 全体",
   "gitViewChanges": "Topic の変更を表示",
+  "gitViewWorkspaceChanges": "作業ツリーの変更を表示",
   "gitCommit": "コミット",
   "gitCommitBranch": "コミットして現在のブランチをプッシュ",
   "gitCommitTarget": "コミットして {branch} にプッシュ",

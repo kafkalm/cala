@@ -405,7 +405,7 @@ fn allowed(method: &Method, path: &str, bot: bool) -> bool {
                     "session",
                     "context" | "history" | "compact" | "config" | "processes"
                 ]
-                | ["topics", _, "sources"]
+                | ["topics", _, "sources" | "changes"]
                 | ["projects", _, "files" | "skills" | "orchestrator"]
         ),
         Method::POST => matches!(

@@ -30,6 +30,16 @@ test('side questions and stop use an independent request on the session executor
   assert.deepEqual(calls.map(c=>c.method),['POST','GET','DELETE']);
   assert.deepEqual(JSON.parse(calls[0].body),input);
 });
+test('Topic and independent workspace reviews use their own executor routes',async()=>{
+  const {run,calls}=bridge();
+  await run('topicChanges',{hostId:'mini',id:'parent'});
+  await run('topicChanges',{hostId:'mini',id:'parent',path:'a #1.md'});
+  await run('sessionChanges',{hostId:'mini',id:'child',path:'a #1.md'});
+  assert.ok(calls[0].url.endsWith('/v1/hosts/mini/topics/parent/changes'));
+  assert.ok(calls[1].url.endsWith('/v1/hosts/mini/topics/parent/changes?path=a%20%231.md'));
+  assert.ok(calls[2].url.endsWith('/v1/hosts/mini/tasks/child/changes?path=a%20%231.md'));
+});
+
 test('file edits and HEAD use the same executor and literal path',async()=>{
   const {run,calls}=bridge();
   const file={hostId:'mini',id:'test',path:'docs/a #1.md'};

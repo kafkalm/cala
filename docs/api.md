@@ -390,6 +390,8 @@ To save an existing UTF-8 workspace file, send authenticated `PUT /v1/tasks/{id}
 
 The file tab uses `GET /v1/tasks/{id}/changes?head=true&path=…` to fetch the file at HEAD as `{"text":"…"}` (empty for untracked files). The client compares this with its current draft without saving.
 
+The Topic menu reads `GET /v1/topics/{id}/changes` for the current shared checkout, including any adopted Race result. It accepts the same optional `path` as the Session review. Independent Fork and active Race reviews use their own starting snapshots.
+
 The lower review tree reads `GET /v1/tasks/{id}/changes`. Worktree reviews compare the current checkout with the merge base of its HEAD and the project HEAD, including local edits and non-ignored untracked files. Tasks sharing that worktree see the same changes. Direct project sessions compare against HEAD. Each entry has a path, change status, and added/removed line counts (null for binary files or untracked files above 16 MiB, which carry `oversized: true`). Pass `?path=…` to load the unified diff for one file, up to 2 MiB and 10,000 lines.
 
 A successful navigation emits `browser.opened`. Open, snapshot, click and fill return the current URL, title and accessibility snapshot. Screenshot returns an MCP-compatible image block with base64 PNG data. The Host holds one live viewport per opened Task, shared between MCP and HTTP including subsequent turns. Use `DELETE /browser` to release it. Host shutdown discards browser state. The current HTTP interface exposes snapshots, still frames and semantic controls.

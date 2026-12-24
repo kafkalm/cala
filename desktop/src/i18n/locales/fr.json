@@ -1196,6 +1196,7 @@
   "gitThisSession": "Cette session",
   "gitWholeTopic": "Tout le Topic",
   "gitViewChanges": "Voir les changements du Topic",
+  "gitViewWorkspaceChanges": "Voir les modifications de l’espace de travail",
   "gitCommit": "Valider",
   "gitCommitBranch": "Valider et pousser la branche active",
   "gitCommitTarget": "Valider et pousser vers {branch}",

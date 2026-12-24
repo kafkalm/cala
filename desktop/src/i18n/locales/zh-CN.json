@@ -1196,6 +1196,7 @@
   "gitThisSession": "本次会话",
   "gitWholeTopic": "整个 Topic",
   "gitViewChanges": "查看 Topic 改动",
+  "gitViewWorkspaceChanges": "查看工作区改动",
   "gitCommit": "提交",
   "gitCommitBranch": "提交并推送当前分支",
   "gitCommitTarget": "提交并推送到 {branch}",

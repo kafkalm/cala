@@ -51,6 +51,8 @@ pub(crate) async fn preview_content(file: &Path) -> Result<(Vec<u8>, &'static st
     Ok((bytes, kind))
 }
 
+pub(crate) type Checkout = (PathBuf, PathBuf, Option<tokio::sync::OwnedMutexGuard<u64>>);
+
 impl App {
     pub(crate) async fn project_directory(&self, id: &str) -> Result<PathBuf> {
         let path: String = self.db.0.lock().unwrap().query_row(
@@ -61,10 +63,7 @@ impl App {
         Ok(tokio::fs::canonicalize(path).await?)
     }
 
-    pub(crate) async fn task_directory(
-        &self,
-        task: &str,
-    ) -> Result<(PathBuf, PathBuf, Option<tokio::sync::OwnedMutexGuard<u64>>)> {
+    pub(crate) async fn task_directory(&self, task: &str) -> Result<Checkout> {
         let (project, tree): (String, Option<String>) = self
             .db
             .0
@@ -78,12 +77,18 @@ impl App {
             )?
             .query_row([task], |r| Ok((r.get(0)?, r.get(1)?)))
             .context("Task not found")?;
+        self.checkout_directory(project, tree.map(PathBuf::from))
+            .await
+    }
+
+    pub(crate) async fn checkout_directory(
+        &self,
+        project: String,
+        tree: Option<PathBuf>,
+    ) -> Result<Checkout> {
         let (cwd, guard) = match tree {
             Some(tree) => {
-                let (cwd, guard) = self
-                    .worktrees
-                    .preview_dir(&project, Path::new(&tree))
-                    .await?;
+                let (cwd, guard) = self.worktrees.preview_dir(&project, &tree).await?;
                 (cwd, Some(guard))
             }
             None => (PathBuf::from(&project), None),

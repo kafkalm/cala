@@ -1196,6 +1196,7 @@
   "gitThisSession": "이 세션",
   "gitWholeTopic": "전체 Topic",
   "gitViewChanges": "Topic 변경 사항 보기",
+  "gitViewWorkspaceChanges": "작업 공간 변경 사항 보기",
   "gitCommit": "커밋",
   "gitCommitBranch": "커밋 후 현재 브랜치 푸시",
   "gitCommitTarget": "커밋 후 {branch}에 푸시",

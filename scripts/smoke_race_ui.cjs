@@ -486,17 +486,47 @@ async function attention() {
 }
 
 async function forkSessions() {
+  const running=await api('topics/start',{project_id:'inspiration',title:'工作中的会话',prompt:'hold',agent:'codex'});
+  const active=p=>p.locator('[id="topic-'+running.topic.id+'"] .execution-task[data-state=working]');
+  await phone.locator('.mobile-stages button[data-stage=EXECUTING]').tap();
+  for(const p of [desktop,phone]){
+    if(p===desktop)await active(p).locator('.execution-task-link').click({button:'right'});
+    else await active(p).locator('.session-git-more').tap();
+    const fork=p.getByRole('menuitem',{name:'Fork',exact:true});
+    await fork.waitFor();
+    assert.ok(await fork.isDisabled());
+    assert.ok(await fork.evaluate(el=>Number(getComputedStyle(el).opacity)<.6));
+    assert.equal(await p.getByRole('menuitem',{name:'查看 Topic 改动'}).count(),0);
+    await pause(200);
+    await shot(p,p===desktop?'working-menu':'working-mobile');
+    await p.keyboard.press('Escape');
+    await fork.waitFor({state:'hidden'});
+  }
+  await api('tasks/'+running.task.id+'/interrupt',{});
+  console.log('PASS disabled Fork in the working Session menu');
   const title='调研搜索索引 · 中文匹配和长内容检索在两个工作区的表现';
   const {topic,task}=await api('topics/start',{project_id:'inspiration',title,prompt:'fixture-long-handoff',agent:'codex'});
   const card=p=>p.locator('[id="topic-'+topic.id+'"] .execution-card');
   await phone.locator('.mobile-stages button[data-stage=SHIPPED]').tap();
+  await card(phone).locator('.execution-task[data-state=done]').first().waitFor();
+  fs.writeFileSync(path.join((await api('tasks/'+task.id)).worktree,'topic.txt'),'shared checkout');
+
   for(const p of [phone,desktop]){
     const mobile=p===phone;
     const form=p.locator('.topic-create-dialog');
     const row=card(p).locator('.execution-task-link').first();
-    await card(p).locator('.session-git-more').first().waitFor();
+    if(mobile)await card(p).locator('.topic-more').tap();
+    else await card(p).locator('.execution-title').click({button:'right'});
+    await p.getByRole('menuitem',{name:'查看 Topic 改动'}).click();
+    const changes=p.locator('.git-changes');
+    await changes.locator('.change-file[title="topic.txt"]').click();
+    await changes.locator('.full-diff').getByText(/shared checkout/).first().waitFor();
+    await changes.locator('.sheet-dismiss').click();
+    await changes.waitFor({state:'hidden'});
     if(mobile)await card(p).locator('.session-git-more').first().tap();
     else await row.click({button:'right'});
+    await p.getByRole('menuitem',{name:'Fork',exact:true}).waitFor();
+    assert.equal(await p.getByRole('menuitem',{name:/查看.*改动/}).count(),0);
     await p.getByRole('menuitem',{name:'Fork',exact:true}).click();
     await form.locator('.fork-source').getByText(title,{exact:true}).waitFor();
     assert.equal(await form.locator('textarea').first().inputValue(),'');
@@ -525,6 +555,20 @@ async function forkSessions() {
   for(const p of [phone,desktop]){
     const round=card(p).locator('.race-round');
     await round.locator('.race-count').filter({hasText:'2/2'}).waitFor();
+    if(p===phone){
+      await p.setViewportSize({width:320,height:700});
+      await pause(220);
+      await shot(p,'fork-actions-narrow');
+      await round.locator('.session-git-more').first().tap();
+    }
+    else await round.locator('.execution-task-link').first().click({button:'right'});
+    await p.getByRole('menuitem',{name:'查看工作区改动'}).click();
+    const changes=p.locator('.git-changes');
+    await changes.locator('.session-changes header small').waitFor();
+    assert.equal(await changes.locator('.change-file[title="topic.txt"]').count(),0);
+    await changes.locator('.sheet-dismiss').click();
+    await changes.waitFor({state:'hidden'});
+    if(p===phone)await p.setViewportSize(devices['iPhone 13'].viewport);
     await round.locator('.execution-task-link').first().click();
     if(p===phone)await phone.locator('.mobile-compare').tap();
     const compare=p.locator('.race-compare');
@@ -554,7 +598,7 @@ async function forkSessions() {
   const prompt='完整调研结论\n'+'编辑器与会话窗口中的搜索'.repeat(110)+'结束标记';
   const single=await api('topics/start',{project_id:'inspiration',title:'单路分叉',prompt,agent:'codex'});
   const soloCard=web.locator('[id="topic-'+single.topic.id+'"] .execution-card');
-  await soloCard.locator('.session-git-more').first().waitFor();
+  await soloCard.locator('.execution-task[data-state=done]').first().waitFor();
   await soloCard.locator('.execution-add').click();
   const sheet=web.locator('.topic-create-dialog');
   await sheet.locator('.topic-switch').click();

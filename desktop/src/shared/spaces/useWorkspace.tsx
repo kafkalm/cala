@@ -668,10 +668,11 @@ export function useWorkspace(
           zones={project?.card_extension_zones}
           api={host}
           refresh={syncAfterWrite}
-          actions={(anchor, closeContext) => (
+          actions={(anchor, closeContext, canReview) => (
             <TopicActions
               anchor={anchor}
               closeContext={closeContext}
+              canReview={canReview}
               onArchived={() => {
                 const position = visibleBoardRows.indexOf(card);
                 setUndoCards((rows) => [...rows.filter((row) => row.id !== card.id), { ...card, position }]);

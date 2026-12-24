@@ -11,14 +11,15 @@ import type {FilePatch} from '../session/transcript';
 import type {TopicGit} from '../spaces/boardModel';
 import type {ExecutionTask} from './TopicExecutionCard';
 
-export type GitSelection = {anchor: HTMLElement; session: ExecutionTask; whole: boolean};
+export type GitSelection = {anchor: HTMLElement; id: string; whole: boolean};
 
-function Changes({api, id, close}: {api: WorkspaceApi; id: string; close: () => void}) {
+export function GitChanges({api, id, topic, close}: {api: WorkspaceApi; id: string; topic: boolean; close: () => void}) {
+  const label = t(topic ? 'gitViewChanges' : 'gitViewWorkspaceChanges');
   const [path, select] = useState('');
   const [patch, setPatch] = useState<FilePatch>();
   const [error, setError] = useState('');
   const read = useCallback<WorkspaceApi>((op, args) =>
-    api(op, {...args as object, ...workspaceRef(id)}), [api, id]);
+    api(topic ? 'topicChanges' : op, {...args as object, ...workspaceRef(id)}), [api, id, topic]);
   React.useEffect(() => {
     if (!path) return;
     setError('');
@@ -28,9 +29,9 @@ function Changes({api, id, close}: {api: WorkspaceApi; id: string; close: () => 
     }, e => { if (active) setError(workspaceError(e)) });
     return () => { active = false };
   }, [read, path]);
-  return <Modal className="project-editor project-sheet git-changes" aria-label={t('gitViewChanges')} onClose={close}>
+  return <Modal className="project-editor project-sheet git-changes" aria-label={label} onClose={close}>
     <header className="project-sheet-heading">
-      <h1>{t('gitViewChanges')}</h1>
+      <h1>{label}</h1>
       <button className="sheet-dismiss" aria-label={t('close')} onClick={close}><X size={16}/></button>
     </header>
     <SessionChanges api={read} taskId={id} visible revision="" selected={path}
@@ -40,11 +41,12 @@ function Changes({api, id, close}: {api: WorkspaceApi; id: string; close: () => 
   </Modal>;
 }
 
-export function GitActions({onFork,selection, name, git, running, api, refresh, close, enabled}: {
-  onFork:()=>void; selection: GitSelection; name: string; git?: TopicGit|null; running: number; api: WorkspaceApi;
+export function GitActions({onFork,session,selection, name, git, running, api, refresh, close, enabled}: {
+  onFork?:()=>void; session: ExecutionTask; selection: GitSelection; name: string; git?: TopicGit|null; running: number; api: WorkspaceApi;
   refresh: () => Promise<void>; close: () => void; enabled: boolean;
 }) {
-  const {anchor, session, whole} = selection;
+  const {anchor, whole} = selection;
+  const isolated = session.race_state === 'candidate' || (session.fork_from && session.parent_task_id);
   const [view, setView] = useState(false);
   const [busy, setBusy] = useState('');
   const [error, setError] = useState('');
@@ -66,7 +68,7 @@ export function GitActions({onFork,selection, name, git, running, api, refresh, 
     close();
     await refresh();
   }
-  if (view) return <Changes api={api} id={session.id} close={close}/>;
+  if (view) return <GitChanges api={api} topic={whole} id={whole ? session.topic_id : session.id} close={close}/>;
   function command(Icon: typeof GitMerge, label: string) {
     return <Menu.Item nativeButton render={<button type="button"/>} closeOnClick={false}
       disabled={!!busy || !enabled} onClick={() => void send(label)}>
@@ -82,10 +84,10 @@ export function GitActions({onFork,selection, name, git, running, api, refresh, 
             <b>{t(whole?'gitWholeTopic':'gitThisSession')}</b>
             {whole && <ArrowRight size={12}/>}<span>{name}</span>
           </div>
-          {!whole&&<Menu.Item nativeButton render={<button type="button"/>} disabled={!!busy} onClick={onFork}><GitFork size={15}/>Fork</Menu.Item>}
+          {!whole&&<Menu.Item nativeButton render={<button type="button"/>} disabled={!!busy || !onFork} onClick={onFork}><GitFork size={15}/>Fork</Menu.Item>}
           {whole && running > 0 && <p role="status">{t('gitRunning',{count:running})}</p>}
-          <Menu.Item nativeButton render={<button type="button"/>} closeOnClick={false}
-            disabled={!!busy} onClick={() => setView(true)}><FileDiff size={15}/>{t('gitViewChanges')}</Menu.Item>
+          {(whole || isolated) && <Menu.Item nativeButton render={<button type="button"/>} closeOnClick={false}
+            disabled={!!busy} onClick={() => setView(true)}><FileDiff size={15}/>{t(whole ? 'gitViewChanges' : 'gitViewWorkspaceChanges')}</Menu.Item>}
           {git && git.state !== 'merged' && <>
             <Menu.Separator/>
             {dirty && command(GitCommitHorizontal,t('gitCommit'))}

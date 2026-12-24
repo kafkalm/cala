@@ -1196,6 +1196,7 @@
   "gitThisSession": "This session",
   "gitWholeTopic": "Entire Topic",
   "gitViewChanges": "View Topic changes",
+  "gitViewWorkspaceChanges": "View workspace changes",
   "gitCommit": "Commit",
   "gitCommitBranch": "Commit and push current branch",
   "gitCommitTarget": "Commit and push to {branch}",

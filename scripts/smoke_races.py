@@ -239,6 +239,9 @@ def run():
     next_task = call("tasks", dict(topic_id=plain_id, title="Continue", prompt="Continue", agent="codex"))
     assert Path(next_task["worktree"]) == checkout(second)
     assert (original / "draft").read_text() == "kept"
+    changes = "topics/" + plain_id + "/changes"
+    assert "new-file" in [entry["path"] for entry in call(changes)["entries"]]
+    assert "revision" in str(call(changes + "?path=draft"))
     call("projects/inspiration/orchestrator", worker, method="PUT")
     team = call("tasks", {**append, "commander": lead})
     assert team["session"]["model"] == lead["model"]
@@ -267,6 +270,10 @@ def test_forks():
     copy=checkout(child["id"])
     assert copy!=origin and (copy/"draft").read_text()=="initial"
     assert not call("tasks/"+child["id"]+"/changes")["entries"]
+    (copy/"fork-only").write_text("independent")
+    changes="topics/"+source["topic_id"]+"/changes"
+    assert [entry["path"] for entry in call(changes)["entries"]]==["draft"]
+    assert "initial" in str(call(changes+"?path=draft"))
     delayed=call("tasks",dict(body,agent="claude",model="fixture-claude",prompt="verify fork"))
     contestants=[dict(agent=dict(agent=name),prompt="verify fork") for name in ["claude","pi"]]
     race=call("topics/"+source["topic_id"]+"/races",dict(prompt="",race=dict(kind="individual",contestants=contestants,**fork)))["race"]

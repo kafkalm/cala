@@ -19,7 +19,7 @@ pub(super) async fn changes(
     TaskPath(task): TaskPath,
     Query(input): Query<Input>,
 ) -> ApiResult {
-    let (root, project, guard) = app.task_directory(&task).await?;
+    let checkout = app.task_directory(&task).await?;
     use rusqlite::OptionalExtension;
     let snapshot = app
         .db
@@ -35,6 +35,35 @@ pub(super) async fn changes(
         )
         .optional()
         .map_err(anyhow::Error::from)?;
+    read(checkout, snapshot, input).await
+}
+
+pub(super) async fn topic_changes(
+    State(app): State<Arc<App>>,
+    Path(topic): Path<String>,
+    Query(input): Query<Input>,
+) -> ApiResult {
+    let tree = app.db.topics().worktree(&topic, &app.data)?;
+    let project = app
+        .db
+        .0
+        .lock()
+        .unwrap()
+        .query_row(
+            "SELECT p.workdir FROM projects p JOIN topics t ON t.project_id=p.id WHERE t.id=?",
+            [&topic],
+            |r| r.get(0),
+        )
+        .map_err(anyhow::Error::from)?;
+    read(app.checkout_directory(project, tree).await?, None, input).await
+}
+
+async fn read(
+    checkout: crate::preview::Checkout,
+    snapshot: Option<String>,
+    input: Input,
+) -> ApiResult {
+    let (root, project, guard) = checkout;
     let result = tokio::task::spawn_blocking(move || {
         if input.head == Some(true) {
             return head_text(&root, input.path.as_deref().context("Missing path")?);
