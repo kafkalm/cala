@@ -74,7 +74,7 @@ async function exercise() {
   const app = await _electron.launch({
     executablePath: require('../desktop/node_modules/electron'),
     args: [path.join(root, 'desktop'), '--user-data-dir=' + profile],
-    env: { ...process.env, CALA_APP_HTML: path.join(root, 'docs/design/workspace/preview.html') },
+    env: { ...process.env, CALA_APP_HTML: path.join(root, 'desktop/dist/index.html') },
   });
   let web;
   const pages = [],

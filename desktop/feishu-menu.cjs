@@ -55,7 +55,7 @@ function installFeishuMenu() {
     }catch(e){dialog.showErrorBox(uiText('coreUnavailable'),e.message)}
   }
   const {MenuItem,ipcMain}=require('electron');
-  const preview=require('node:url').pathToFileURL(path.resolve(__dirname,'../docs/design/workspace/preview.html')).href;
+  const preview=require('node:url').pathToFileURL(path.resolve(__dirname,'dist/index.html')).href;
   const segment=value=>encodeURIComponent(value);
   const {operations}=require('./workspace-routes.cjs');
   ipcMain.handle('cala:spaces',async(event,op,args)=>{

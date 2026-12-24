@@ -13,6 +13,11 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
         with:
           components: rustfmt, clippy
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm ci --ignore-scripts --prefix desktop
+      - run: npm --prefix desktop run build
       - run: cargo fmt --all -- --check
       - run: cargo clippy --workspace --all-targets --locked -- -D warnings
       - run: cargo test --workspace --locked
@@ -30,9 +35,6 @@ jobs:
       - run: python3 scripts/smoke_relay.py
       - run: python3 scripts/smoke_remote_routes.py
       - run: python3 scripts/smoke_radar.py
-      - uses: actions/setup-node@v4
-        with:
-          node-version: '22'
       - run: node --test infra/cloudflare/worker.test.mjs
       - name: Exercise standalone Pair with two Cores
         run: |
@@ -42,8 +44,6 @@ jobs:
           curl -fsS --retry 5 --retry-connrefused http://127.0.0.1:8799/v1/pair/health
           node scripts/smoke_pair.mjs
       - run: python3 scripts/smoke_connectors.py "$(command -v node)"
-      - run: npm ci --ignore-scripts --prefix desktop
-      - run: npm --prefix desktop run build
       - run: npm --prefix desktop run typecheck
       - run: npm test --prefix desktop
       - run: npm ci --ignore-scripts --prefix crates/cala-core/browser

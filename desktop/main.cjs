@@ -67,7 +67,7 @@ function openWorkspace() {
       return {action:'deny'};
     });
   });
-  window.loadFile(path.join(__dirname, '../docs/design/workspace/preview.html'));
+  window.loadFile(path.join(__dirname, 'dist/index.html'));
   currentWorkspace=window;
   return window;
 }

@@ -16,7 +16,7 @@ const env = {
   CALA_EXTENSION_SOURCE_DIR: path.join(dir, 'extensions'),
   CALA_DATA_DIR: path.join(dir, 'core'),
   CALA_TOKEN: token,
-  CALA_APP_HTML: path.join(root, 'docs/design/workspace/preview.html'),
+  CALA_APP_HTML: path.join(root, 'desktop/dist/index.html'),
   CALA_CODEX_BIN: path.join(root, 'scripts/fixtures/codex.py'),
   CALA_TEST_BOT_THREAD: path.join(dir, 'thread'),
 };

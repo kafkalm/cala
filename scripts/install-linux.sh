@@ -28,6 +28,8 @@ systemctl --user show-environment >/dev/null
 source_env=''
 if [[ $version == --source ]]; then
   cd "$(dirname "$0")/.."
+  npm ci --ignore-scripts --prefix desktop
+  npm --prefix desktop run build:desktop
   cargo build --release --locked --bin cala-core --bin cala
   core=target/release/cala-core
   client=target/release/cala

@@ -22,7 +22,7 @@
 ## 运行
 
 - `npm --prefix desktop run build` 分别构建桌面和 iOS。
-- `npm --prefix desktop run build:desktop` 生成 Electron 和 Core 共用的 `docs/design/workspace/preview.html`。
+- `npm --prefix desktop run build:desktop` 生成 Electron 和 Core 共用的 `desktop/dist/index.html`。
 - `npm --prefix desktop run build:ios` 生成 Xcode 使用的 `ios/Resources/index.html`。参见 [iOS 构建与配对](../ios/README.md)。
 - `npm --prefix desktop start` 启动 Electron，通过 IPC 连接 Core。
 - 在浏览器打开 `http://127.0.0.1:4318/app`，用设备配对码连接 Core。

@@ -40,7 +40,7 @@ async function start(name, port) {
       CALA_DATA_DIR: path.join(dir, name),
       CALA_TOKEN: token,
       CALA_DEVICE_NAME: name,
-      CALA_APP_HTML: path.join(root, 'docs/design/workspace/preview.html'),
+      CALA_APP_HTML: path.join(root, 'desktop/dist/index.html'),
     },
     stdio: ['ignore', 'ignore', 'inherit'],
   });

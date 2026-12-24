@@ -18,7 +18,7 @@ const core = spawn(path.join(root, 'target/debug/cala-core'), [], {
     CALA_TOKEN: token,
     CALA_DATA_DIR: path.join(dir, 'core'),
     CALA_CODEX_BIN: path.join(root, 'scripts/fixtures/codex.py'),
-    CALA_APP_HTML: path.join(root, 'docs/design/workspace/preview.html'),
+    CALA_APP_HTML: path.join(root, 'desktop/dist/index.html'),
   },
   stdio: ['ignore', 'ignore', 'pipe'],
 });

@@ -7,9 +7,10 @@ use std::{
 };
 
 fn main() -> std::io::Result<()> {
-    const HTML: &str = "../../docs/design/workspace/preview.html";
+    const HTML: &str = "../../desktop/dist/index.html";
     println!("cargo:rerun-if-changed={HTML}");
-    let html = fs::read(HTML)?;
+    let html = fs::read(HTML)
+        .expect("Build the desktop first with npm --prefix desktop run build:desktop");
     let mut version = DefaultHasher::new();
     version.write(&html);
     println!("cargo:rustc-env=CALA_APP_VERSION={:016x}", version.finish());

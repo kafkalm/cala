@@ -39,6 +39,8 @@ jobs:
       - name: Install Linux build dependencies
         if: runner.os == 'Linux'
         run: sudo apt-get update && sudo apt-get install -y pkg-config libssl-dev
+      - run: npm ci --ignore-scripts --prefix desktop
+      - run: npm --prefix desktop run build:desktop
       - run: cargo test --workspace --locked
       - run: cargo build --release --locked --bin cala-core --bin cala
       - name: Smoke test release binary

@@ -1,6 +1,6 @@
 # 已确认设计与当前实现
 
-更新于 2026-12-24。已有页面以当前运行界面为准，以下图片用于追溯具体组件的设计决策。Electron 和桌面 Web 共用 `workspace/preview.html`。移动端指 iOS App，独立构建 `ios/Resources/index.html`。
+更新于 2026-12-24。已有页面以当前运行界面为准，以下图片用于追溯具体组件的设计决策。Electron 和桌面 Web 共用本地构建产物 `desktop/dist/index.html`。移动端指 iOS App，独立构建 `ios/Resources/index.html`。
 
 | 页面／组件 | 定稿 | 实现 |
 | --- | --- | --- |

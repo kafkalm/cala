@@ -71,7 +71,7 @@ mod tests {
 
     #[tokio::test]
     async fn embedded_app_negotiates_compression_and_revalidates_updates() {
-        let original = std::fs::read("../../docs/design/workspace/preview.html").unwrap();
+        let original = std::fs::read("../../desktop/dist/index.html").unwrap();
         let mut request = HeaderMap::new();
         request.insert(
             header::ACCEPT_ENCODING,

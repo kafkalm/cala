@@ -115,7 +115,7 @@ async function checkLongPrompt(page,win,project){
  if(!process.env.CALA_APP_HTML){
    const app=await fetch(base+'/app',{headers:{'Accept-Encoding':'gzip'}});
    assert.equal(app.headers.get('content-encoding'),'gzip');
-   assert.deepEqual(Buffer.from(await app.arrayBuffer()),fs.readFileSync(path.join(root,'docs/design/workspace/preview.html')));
+   assert.deepEqual(Buffer.from(await app.arrayBuffer()),fs.readFileSync(path.join(root,'desktop/dist/index.html')));
    const version=app.headers.get('etag');
    assert.ok(version);
    const cached=await fetch(base+'/app',{headers:{'If-None-Match':version}});

@@ -24,7 +24,7 @@ test('mobile Session actions carry attachments and resume on the selected execut
   };
   vm.runInNewContext(fs.readFileSync(path.join(desktop, 'feishu-menu.cjs'), 'utf8'), sandbox);
   sandbox.module.exports.installFeishuMenu();
-  const frame = { url: pathToFileURL(path.resolve(desktop, '../docs/design/workspace/preview.html')).href };
+  const frame = { url: pathToFileURL(path.resolve(desktop, 'dist/index.html')).href };
   const event = { senderFrame: frame, sender: { mainFrame: frame } };
   const attachments = [{ id: 'uploaded', name: 'review.txt' }];
   for (const action of ['reply', 'steer', 'resume']) {

@@ -157,15 +157,15 @@ ${css}
 }
 
 if (!target || target === 'desktop') {
+  await mkdir('dist', { recursive: true });
   if (process.platform === 'darwin') {
     const sdk = spawnSync('xcrun', ['--sdk','macosx','--show-sdk-version'], {encoding:'utf8'});
     if (Number.parseInt(sdk.stdout,10) >= 26) {
-      await mkdir('dist',{recursive:true});
       const helper = spawnSync('xcrun', ['swiftc','-parse-as-library','-O','-module-cache-path','dist/swift-cache','AppleSpeech.swift','-o','dist/cala-speech'],{stdio:'inherit'});
       if (helper.status !== 0) throw Error('Could not build Apple Speech helper');
     }
   }
-  await render('desktop', await desktopStyles(), '../docs/design/workspace/preview.html');
+  await render('desktop', await desktopStyles(), 'dist/index.html');
 }
 if (!target || target === 'ios') {
   await mkdir('../ios/Resources', { recursive: true });

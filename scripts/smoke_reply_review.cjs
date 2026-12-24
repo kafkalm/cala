@@ -16,7 +16,7 @@ const core = spawn(path.join(root, 'target/debug/cala-core'), [], {
     ...process.env, CALA_LISTEN: '127.0.0.1:0', CALA_TOKEN: token,
     CALA_DATA_DIR: path.join(dir, 'core'), CALA_TEST_REVIEW_LOG: log,
     CALA_CODEX_BIN: path.join(root, 'scripts/fixtures/codex.py'),
-    CALA_APP_HTML: path.join(root, 'docs/design/workspace/preview.html'),
+    CALA_APP_HTML: path.join(root, 'desktop/dist/index.html'),
   },
   stdio: ['ignore', 'ignore', 'pipe'],
 });
