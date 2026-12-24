@@ -37,6 +37,7 @@ struct Topic {
     id: String,
     tree: PathBuf,
     finished: Option<i64>,
+    reviews: Vec<(String, String, bool)>,
 }
 
 impl Project {
@@ -53,6 +54,20 @@ impl Project {
         let id = id.to_owned();
         tokio::spawn(async move {
             let mut results = scan(&app.db, &root, &topics, &mut remote).await;
+            for topic in &topics {
+                if results
+                    .get(&topic.id)
+                    .is_some_and(|git| git["state"] == "merged")
+                {
+                    for (task, id, legacy) in &topic.reviews {
+                        if let Err(e) =
+                            crate::api::bot::reply_review::merged(&app, task, id, *legacy)
+                        {
+                            eprintln!("Resolving merged review: {e}");
+                        }
+                    }
+                }
+            }
             let next = topics
                 .into_iter()
                 .map(|t| {
@@ -181,14 +196,26 @@ impl App {
             .filter(|t| t["fork_from"].is_string() && t["parent_task_id"].is_string())
             .filter_map(|t| t["worktree"].as_str())
             .collect();
-        let trees: HashMap<_, _> = tasks
-            .iter()
-            .filter(|t| {
-                t["race_state"].is_null()
-                    && !isolated.contains(t["worktree"].as_str().unwrap_or_default())
-            })
-            .filter_map(|t| Some((t["topic_id"].as_str()?, Path::new(t["worktree"].as_str()?))))
-            .collect();
+        let mut trees = HashMap::new();
+        let mut reviews = HashMap::<_, Vec<_>>::new();
+        for task in tasks {
+            let Some(tree) = task["worktree"].as_str() else {
+                continue;
+            };
+            if !task["race_state"].is_null() || isolated.contains(tree) {
+                continue;
+            }
+            let topic = task["topic_id"].as_str().unwrap();
+            trees.insert(topic, Path::new(tree));
+            let a = &task["attention"];
+            if a["kind"] == "reply" && a["dismissed"] != true && a["until_merge"] != false {
+                reviews.entry(topic).or_default().push((
+                    task["id"].as_str().unwrap().to_owned(),
+                    a["id"].as_str().unwrap().to_owned(),
+                    a["until_merge"].is_null(),
+                ));
+            }
+        }
         let mut groups: HashMap<String, Vec<(Topic, &mut Value)>> = HashMap::new();
         for row in rows.as_array_mut().unwrap() {
             let id = row["id"].as_str().unwrap();
@@ -199,6 +226,7 @@ impl App {
             let topic = Topic {
                 id: id.to_owned(),
                 tree: tree.to_path_buf(),
+                reviews: reviews.remove(id).unwrap_or_default(),
                 finished: row["timing"]["finished_at"].as_i64(),
             };
             let project = row["project_id"].as_str().unwrap();
@@ -603,6 +631,7 @@ mod tests {
             id: id.clone(),
             tree: tree.clone(),
             finished: Some(1),
+            reviews: vec![],
         }];
         // A pre-upgrade checkout has no persisted base. Its reflog supplies it once.
         assert!(scan(&db, &repo, &topics, &mut None).await[&id].is_null());
