@@ -911,6 +911,8 @@
   "theme": "테마",
   "followSystem": "시스템 설정 따르기",
   "chatFontSize": "대화 글자 크기",
+  "searchShortcuts": "단축키 검색",
+  "searchByKeys": "키 입력으로 검색",
   "searchShortcut": "키를 눌러 검색",
   "shortcuts": "단축키",
   "restoreShortcuts": "기본값 복원",

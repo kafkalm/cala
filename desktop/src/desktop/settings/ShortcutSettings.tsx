@@ -1,7 +1,8 @@
-import { Search, X } from 'lucide-react';
+import { Search, X, Zap } from 'lucide-react';
 import { Fragment, useCallback, useEffect, useRef, useState } from 'react';
 import { uiText, type MessageKey } from '../../i18n';
 import { actions, paneActions, chord, defaults, mac, modifiers, primary, saveShortcuts, searchShortcut, shortcutLabel, useShortcuts, type Action } from '../../shared/shortcuts';
+import { TooltipButton } from '../../ui/TooltipButton';
 import { ChoicePicker } from '../../ui/ChoicePicker';
 
 const groups: { titleKey: MessageKey; actions: Action[] }[] = [
@@ -54,6 +55,8 @@ export function ShortcutSettings() {
   const bindings = useShortcuts();
   const input = useRef<HTMLInputElement>(null);
   const section = useRef<HTMLElement>(null);
+  const [byKeys, setByKeys] = useState(false);
+  const placeholder = uiText(byKeys ? 'searchShortcut' : 'searchShortcuts');
   const [query, setQuery] = useState('');
   const search = useCallback((value: string) => {
     // Keep the search field in place when filtering removes rows below it.
@@ -62,9 +65,11 @@ export function ShortcutSettings() {
     else if (!list.style.minHeight) list.style.minHeight = list.offsetHeight + 'px';
     setQuery(value);
   }, []);
+  const name = query.trim().toLocaleLowerCase();
   const results = groups.map(group => ({
     ...group,
-    actions: group.actions.filter(id => (id !== 'external' || 'calaBrowser' in window) && searchShortcut(id, query)),
+    actions: group.actions.filter(id => (id !== 'external' || 'calaBrowser' in window) &&
+      (byKeys ? searchShortcut(id, query) : uiText(labels[id]).toLocaleLowerCase().includes(name))),
   })).filter(group => group.actions.length);
   const [global, setGlobal] = useState(true);
   useEffect(() => {
@@ -72,11 +77,12 @@ export function ShortcutSettings() {
   }, [bindings.bot]);
 
   useEffect(() => {
+    if (!byKeys) return;
     const field = input.current!;
     const capture = (event: Event) => search(bindings[(event as CustomEvent<'bot' | 'close'>).detail]);
     field.addEventListener('shortcut', capture);
     return () => field.removeEventListener('shortcut', capture);
-  }, [bindings, search]);
+  }, [bindings, byKeys, search]);
 
   function clickLabel(value: string) {
     const key = value === 'Shift' ? 'Shift' : value === 'Alt' && mac ? 'Option' : shortcutLabel(value);
@@ -92,7 +98,7 @@ export function ShortcutSettings() {
     return <ChoicePicker key={id} label={uiText(labels[id])} value={bindings[id]} items={items}
       onChange={value => {
         saveShortcuts({ ...bindings, [id]: value });
-        if (query) search(click && value ? value + '+Click' : value);
+        if (byKeys && query) search(click && value ? value + '+Click' : value);
       }} />;
   }
 
@@ -104,11 +110,13 @@ export function ShortcutSettings() {
     </header>
     <div className="settings-project-search shortcut-search">
       <Search size={16} />
-      <input ref={input} id="shortcut-search" readOnly aria-label={uiText('searchShortcut')}
-        placeholder={uiText('searchShortcut')}
-        value={query.endsWith('+Click') ? clickLabel(query.slice(0, -6)) : shortcutLabel(query)}
+      <input ref={input} id="shortcut-search" readOnly={byKeys} aria-label={placeholder}
+        placeholder={placeholder}
+        onChange={e => search(e.target.value)}
+        value={!byKeys ? query : query.endsWith('+Click') ? clickLabel(query.slice(0, -6)) : shortcutLabel(query)}
         onKeyDown={e => {
           if (e.key === 'Tab' || e.nativeEvent.isComposing) return;
+          if (!byKeys && e.key !== 'Escape') return;
           e.preventDefault();
           e.stopPropagation();
           if (e.repeat) return;
@@ -117,12 +125,18 @@ export function ShortcutSettings() {
         }}
         onClick={e => {
           const modifier = modifiers(e);
-          if (modifier) search(modifier + '+Click');
+          if (byKeys && modifier) search(modifier + '+Click');
         }} />
       {query && <button aria-label={uiText('clearSearch')} onClick={() => {
         search('');
         input.current?.focus({ preventScroll: true });
       }}><X size={15} /></button>}
+      <TooltipButton label={uiText('searchByKeys')} side="top" aria-pressed={byKeys}
+        onClick={() => {
+          setByKeys(!byKeys);
+          search('');
+          input.current?.focus({ preventScroll: true });
+        }}><Zap size={15} fill="currentColor" /></TooltipButton>
     </div>
     {results.map(group => <Fragment key={group.titleKey}>
       <h3 className="shortcut-group">{uiText(group.titleKey)}</h3>

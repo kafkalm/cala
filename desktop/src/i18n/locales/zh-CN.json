@@ -911,6 +911,8 @@
   "theme": "主题",
   "followSystem": "跟随系统",
   "chatFontSize": "会话字号",
+  "searchShortcuts": "搜索快捷键",
+  "searchByKeys": "按键搜索",
   "searchShortcut": "按下快捷键搜索",
   "shortcuts": "快捷键",
   "restoreShortcuts": "恢复默认",

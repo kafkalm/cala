@@ -911,6 +911,8 @@
   "theme": "Thème",
   "followSystem": "Suivre le système",
   "chatFontSize": "Taille du texte du chat",
+  "searchShortcuts": "Rechercher un raccourci",
+  "searchByKeys": "Rechercher par frappe",
   "searchShortcut": "Appuyer sur les touches pour rechercher",
   "shortcuts": "Raccourcis",
   "restoreShortcuts": "Réinitialiser",

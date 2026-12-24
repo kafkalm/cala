@@ -157,7 +157,7 @@ function DesktopSpace(
     }
     // Electron delivers global and webview shortcuts outside the DOM keydown path.
     function nativeShortcut(action: 'bot' | 'close') {
-      const search = document.querySelector('#shortcut-search:focus');
+      const search = document.querySelector('#shortcut-search:read-only:focus');
       if (search) search.dispatchEvent(new CustomEvent('shortcut', { detail: action }));
       else if (action === 'bot') speak();
       else closeCurrent();

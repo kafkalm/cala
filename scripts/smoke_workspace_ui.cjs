@@ -33,6 +33,12 @@ async function checkSessionShortcut(page, link) {
  await field.click();
  const y=(await field.boundingBox()).y;
  assert.equal(await page.locator('.shortcut-group').count(),3);
+ await field.fill('打开设置');
+ assert.equal(await rows.count(),1);
+ assert.match(await rows.innerText(),/打开设置/);
+ const mode=page.locator('.shortcut-search button[aria-pressed]');
+ await mode.click();
+ assert.ok(await field.evaluate(el=>el.readOnly&&el===document.activeElement));
  await field.press('k');
  assert.equal(await rows.count(),2);
  await field.press(primary+'+k');
@@ -47,7 +53,9 @@ async function checkSessionShortcut(page, link) {
  await field.press('Escape');
  await field.click({modifiers:[primary]});
  assert.equal(await rows.count(),2);
- await page.locator('.shortcut-search button').click();
+ await page.locator('.shortcut-search button:not([aria-pressed])').click();
+ await mode.click();
+ assert.ok(await field.isEditable());
  await page.locator('.settings-back').click();
  await choose('Shift + 左键点击');
  await check([primary], false);

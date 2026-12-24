@@ -911,6 +911,8 @@
   "theme": "主題",
   "followSystem": "跟隨系統",
   "chatFontSize": "對話字級",
+  "searchShortcuts": "搜尋快速鍵",
+  "searchByKeys": "按鍵搜尋",
   "searchShortcut": "按下快速鍵搜尋",
   "shortcuts": "快速鍵",
   "restoreShortcuts": "回復預設值",

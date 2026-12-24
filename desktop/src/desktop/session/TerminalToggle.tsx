@@ -10,7 +10,7 @@ export function useTerminalShortcut(enabled: boolean, toggle: () => void) {
     if (!enabled) return;
     function shortcut(event: KeyboardEvent) {
       if (
-        (event.target instanceof Element && event.target.id === 'shortcut-search') ||
+        (event.target instanceof Element && event.target.matches('#shortcut-search:read-only')) ||
         !matches('terminal', event) ||
         event.isComposing ||
         document.querySelector('.base-dialog,[aria-modal=true]')

@@ -206,8 +206,11 @@
   .shortcut-settings>.settings-page-heading {margin-bottom:10px}
   .settings-preferences>.shortcut-search {margin:0;max-width:none;height:38px}
   .shortcut-search input {min-width:0;cursor:text;scroll-margin-block:76px}
-  .shortcut-search button {display:grid;place-items:center;width:26px;height:26px;border-radius:6px;margin-right:-6px}
+  .shortcut-search button {flex:none;display:grid;place-items:center;width:26px;height:26px;border-radius:6px;margin-right:-6px}
   .shortcut-search button:hover {background:var(--nav-hover)}
+  .shortcut-search button[aria-pressed] {border-radius:50%}
+  .shortcut-search button[aria-pressed] svg {border:1.5px solid currentColor;border-radius:4px;padding:2px}
+  .shortcut-search button[aria-pressed=true] {background:var(--qt-accent-soft);color:var(--qt-accent)}
   .shortcut-group {margin:8px 0 0 16px;color:var(--text-secondary);font-size:var(--type-control);font-weight:600}
   .settings-preferences>.choice-picker {
     display:grid;
