@@ -424,7 +424,8 @@ async fn auth(
             .into_response();
         }
         if req.method() == "GET" {
-            bot_read = bot::read_kind(&path, req.uri().query()).map(|kind| (token.to_owned(), kind));
+            bot_read =
+                bot::read_kind(&path, req.uri().query()).map(|kind| (token.to_owned(), kind));
         }
         req.extensions_mut().insert(turn);
     } else if token.starts_with("session-") && token != app.token {
