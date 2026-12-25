@@ -49,7 +49,7 @@ import {
 } from 'lucide-react';
 import type { Appearance } from '../../useAppearance';
 import { SessionReceipt, SessionTranscript, type ContentProps, type FileContent } from './SessionContent';
-import type { FilePatch, SessionArtifact } from './transcript';
+import type { SessionArtifact } from './transcript';
 import { absolute, workspacePath, type RootInfo } from './fileLinks';
 import { SessionImageDialog, type ChatImage } from './SessionImageDialog';
 import type { ToolAction } from '../shortcuts';
@@ -393,9 +393,7 @@ export function useSession(
     const request = ++openRequest.current;
     const current = () => request === openRequest.current && (!auto || auto.current());
     try {
-      if (value.path && value.kind === 'diff' && !value.files) {
-        value = { ...value, files: [await api<FilePatch>('sessionChanges', { id: task.id, path: value.path })] };
-      } else if (value.path && !value.src && value.text === undefined && value.kind !== 'diff') {
+      if (value.path && !value.src && value.text === undefined && value.kind !== 'diff') {
         value = await resolveFile(value);
       } else if (value.kind === 'file' && /\.md$/i.test(value.name)) value = { ...value, kind: 'markdown' };
       if (!current()) return;
@@ -427,7 +425,7 @@ export function useSession(
       if (!value.path || !missingFile(message)) onError(message);
       auto?.skipped();
     }
-  }, [api, task.id, resolveFile, resizeSession]);
+  }, [resolveFile, resizeSession]);
   const openFromChat = useCallback(
     (item: SessionArtifact, onError?: (message: string) => void) => openArtifact(item, onError, 'chat'),
     [openArtifact],

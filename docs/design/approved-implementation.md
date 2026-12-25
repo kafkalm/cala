@@ -42,7 +42,7 @@
 | 全局工具 | [内置终端](proposals/session-tools/terminal.png) | 点击桌面顶栏最右侧的工具图标，工具栏展开后占满主区域。首次打开在 Core 用户主目录启动终端，＋ 可添加终端或浏览器。收起、切换项目或 Space 保留标签、选中项、Shell 和网页，关闭标签释放对应实例。 |
 | Session 终端 | [内置终端](proposals/session-tools/terminal.png) | 会话顶栏展开工具面板时显示文件树，可拖动分隔线调整宽度。Ctrl + 反引号切换终端，＋ 打开独立终端，按 Task 所在设备和工作目录启动。会话外快捷键切换全局工具。 |
 | 终端配色 | [桌面端实测](references/terminal-themes.png) | 设置 → 通用 → 终端配色。复用语言选择器，默认跟随 Cala，另外提供五套配色。选择保存在本机，切换时保留当前 Shell。 |
-| Session 文件复核 | [三栏与改动树](proposals/session-tools/review-tree.png) | 左侧会话、中间工具／文件、右侧目录；改动树独立滚动，绿色新增／红色删除行数固定右对齐。 |
+| Session 文件复核 | [三栏与改动树](proposals/session-tools/review-tree.png) · [改动范围](proposals/session-tools/review-scopes.png) | 左侧会话、中间工具／文件、右侧目录。改动树默认显示「全部改动」，与「未提交」并排显示文件数。切换时文件树和当前文件的差异同步更新，新增和删除行数固定右对齐。 |
 | Session 展开态 | [展开态](references/session-expanded-approved.png) | 同一 Session 扩至内容区；可调宽度，Electron 原生 WebView、Markdown 文件阅读 |
 | 长会话列表 | [会话弹窗](proposals/topic-arena/session-directory.png) | 同级超过四项时，卡内可滚动浏览，底部固定「全部会话」入口。待处理和进行中的会话优先，保留竞赛采用入口。弹窗可检索、筛选并进入子会话或历史竞赛，返回时保留卡内滚动位置。 |
 | Topic 会话层级 | [独立、协作和竞赛](proposals/topic-arena/session-tree.png) | 新建 Topic 同时创建首个会话。卡片「＋」复用创建表单，固定当前 Topic。独立、协作、独立竞赛、协作竞赛按创建顺序排列。团队各自展开，点名称进入会话。已结束的竞赛原位收起，结果不重复列出。 |

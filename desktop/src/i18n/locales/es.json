@@ -586,6 +586,8 @@
   "mermaidRenderingFailed": "No se pudo mostrar Mermaid",
   "rendering": "Renderizando…",
   "previewCloseFailed": "No se pudo cerrar la vista previa",
+  "allChanges": "Cambios",
+  "uncommittedFiles": "Archivos sin confirmar",
   "changedFiles": "Archivos modificados",
   "largeFile": "Archivo grande",
   "binary": "Binario",

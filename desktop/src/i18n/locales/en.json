@@ -586,6 +586,8 @@
   "mermaidRenderingFailed": "Mermaid rendering failed",
   "rendering": "Rendering…",
   "previewCloseFailed": "Preview close failed",
+  "allChanges": "All Changes",
+  "uncommittedFiles": "Uncommitted Files",
   "changedFiles": "Changed Files",
   "largeFile": "Large file",
   "binary": "Binary",

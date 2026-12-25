@@ -586,6 +586,8 @@
   "mermaidRenderingFailed": "Mermaid 渲染失敗",
   "rendering": "繪制中…",
   "previewCloseFailed": "無法關閉預覽",
+  "allChanges": "全部改動",
+  "uncommittedFiles": "未提交檔案",
   "changedFiles": "改動檔案",
   "largeFile": "大檔案",
   "binary": "二進制",

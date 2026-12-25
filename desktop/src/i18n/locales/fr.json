@@ -586,6 +586,8 @@
   "mermaidRenderingFailed": "Échec du rendu Mermaid",
   "rendering": "Rendu…",
   "previewCloseFailed": "Impossible de fermer l’aperçu",
+  "allChanges": "Tout",
+  "uncommittedFiles": "Fichiers non validés",
   "changedFiles": "Fichiers modifiés",
   "largeFile": "Fichier volumineux",
   "binary": "Binaire",

@@ -173,7 +173,10 @@ const operations={
     topic:body=>['/v1/topics','POST',body],
     task:body=>['/v1/tasks','POST',body],
     topicChanges:({id,path})=>['/v1/topics/'+segment(id)+'/changes'+(path?'?path='+encodeURIComponent(path):'')],
-    sessionChanges:({id,path})=>['/v1/tasks/'+segment(id)+'/changes'+(path?'?path='+encodeURIComponent(path):'')],
+    sessionChanges:({id,path,scope})=>{
+        const query=[path&&'path='+segment(path),scope&&'scope='+segment(scope)].filter(Boolean).join('&');
+        return ['/v1/tasks/'+segment(id)+'/changes'+(query?'?'+query:'')];
+    },
     projectSkills:({id,...query})=>['/v1/projects/'+segment(id)+'/skills?'+new URLSearchParams(query)],
     projectBranches:({id,refresh=false})=>['/v1/projects/'+segment(id)+'/branches?refresh='+refresh],
     projectFiles:({id,...query})=>['/v1/projects/'+segment(id)+'/files?'+new URLSearchParams(query)],

@@ -8,8 +8,19 @@ use std::{
     process::{Command, Stdio},
 };
 
+#[derive(Deserialize, Default, Clone, Copy, PartialEq)]
+#[serde(rename_all = "lowercase")]
+enum Scope {
+    #[default]
+    All,
+    Uncommitted,
+    Both,
+}
+
 #[derive(Deserialize)]
 pub(super) struct Input {
+    #[serde(default)]
+    scope: Scope,
     path: Option<String>,
     head: Option<bool>,
 }
@@ -68,7 +79,9 @@ async fn read(
         if input.head == Some(true) {
             return head_text(&root, input.path.as_deref().context("Missing path")?);
         }
-        let base = if let Some(base) = snapshot {
+        let base = if input.scope == Scope::Uncommitted {
+            "HEAD".into()
+        } else if let Some(base) = snapshot {
             base
         } else if guard.is_some() {
             let project_head = git(&project, &["rev-parse", "HEAD"])?;
@@ -76,7 +89,7 @@ async fn read(
         } else {
             "HEAD".into()
         };
-        let value = review(&root, base.trim(), input.path.as_deref());
+        let value = review(&root, base.trim(), input.path.as_deref(), input.scope);
         drop(guard);
         value
     })
@@ -161,7 +174,7 @@ fn head_text(root: &FsPath, path: &str) -> anyhow::Result<Value> {
     Ok(json!({"text":text.strip_prefix('\u{feff}').unwrap_or(&text)}))
 }
 
-fn review(root: &FsPath, base: &str, path: Option<&str>) -> anyhow::Result<Value> {
+fn review(root: &FsPath, base: &str, path: Option<&str>, scope: Scope) -> anyhow::Result<Value> {
     if let Some(path) = path {
         ensure!(
             !path.is_empty()
@@ -208,59 +221,46 @@ fn review(root: &FsPath, base: &str, path: Option<&str>) -> anyhow::Result<Value
                 ],
             )?
         } else {
-            patch(
-                root,
-                &[
-                    "diff",
-                    "--no-ext-diff",
-                    "--no-textconv",
-                    "--no-renames",
-                    "--relative",
-                    base,
-                    "--",
-                    path,
-                ],
-            )?
+            let compare = |against| {
+                patch(
+                    root,
+                    &[
+                        "diff",
+                        "--no-ext-diff",
+                        "--no-textconv",
+                        "--no-renames",
+                        "--relative",
+                        against,
+                        "--",
+                        path,
+                    ],
+                )
+            };
+            let diff = compare(base)?;
+            if scope == Scope::Uncommitted && diff.is_empty() {
+                // An unstaged edit may exactly reverse a staged change.
+                compare("--cached")?
+            } else {
+                diff
+            }
         };
         return Ok(json!({"path":path,"diff":diff}));
     }
-    let stats = git(
-        root,
-        &[
-            "diff",
-            "--no-ext-diff",
-            "--no-textconv",
-            "--no-renames",
-            "--relative",
-            "--numstat",
-            "-z",
-            base,
-            "--",
-            ".",
-        ],
-    )?;
-    let states = git(
-        root,
-        &[
-            "diff",
-            "--no-ext-diff",
-            "--no-renames",
-            "--relative",
-            "--name-status",
-            "-z",
-            base,
-            "--",
-            ".",
-        ],
-    )?;
-    let states: Vec<_> = states.split_terminator('\0').collect();
-    let (pairs, _) = states.as_chunks::<2>();
-    let statuses: BTreeMap<_, _> = pairs.iter().map(|&[status, path]| (path, status)).collect();
-    let mut entries = Vec::new();
-    for record in stats.split_terminator('\0') {
-        let fields: Vec<_> = record.splitn(3, '\t').collect();
-        if let [adds, dels, path] = fields.as_slice() {
-            entries.push(json!({"path":path,"status":statuses.get(path).unwrap_or(&"M"),"added":adds.parse::<u64>().ok(),"removed":dels.parse::<u64>().ok()}));
+    let mut entries = tracked(root, base)?;
+    // Both views use the same checkout. Read untracked file contents only once.
+    let mut pending = if scope == Scope::Both {
+        Some(if base == "HEAD" {
+            entries.clone()
+        } else {
+            tracked(root, "HEAD")?
+        })
+    } else {
+        None
+    };
+    if scope != Scope::All {
+        let changes = pending.as_mut().unwrap_or(&mut entries);
+        for (path, staged) in tracked(root, "--cached")? {
+            changes.entry(path).or_insert(staged);
         }
     }
     for path in git(
@@ -290,9 +290,61 @@ fn review(root: &FsPath, base: &str, path: Option<&str>) -> anyhow::Result<Value
         } else {
             continue;
         };
-        entries.push(json!({"path":path,"status":"A","added":count,"removed":count.map(|_|0),"oversized":oversized}));
+        let new = json!({
+            "path": path, "status": "A", "oversized": oversized,
+            "added": count, "removed": count.map(|_| 0),
+        });
+        if let Some(changes) = &mut pending {
+            changes.insert(path.to_owned(), new.clone());
+        }
+        entries.insert(path.to_owned(), new);
     }
-    Ok(json!({"entries":entries}))
+    let mut page = json!({});
+    page["entries"] = Value::Array(entries.into_values().collect());
+    if let Some(changes) = pending {
+        page["uncommitted"] = Value::Array(changes.into_values().collect());
+    }
+    Ok(page)
+}
+
+// Git emits raw status/path pairs before the numstat records in a single diff.
+// --no-renames gives each record a single literal, checkout-relative path.
+fn tracked(root: &FsPath, against: &str) -> anyhow::Result<BTreeMap<String, Value>> {
+    let output = git(
+        root,
+        &[
+            "diff",
+            "--no-ext-diff",
+            "--no-textconv",
+            "--no-renames",
+            "--relative",
+            "--raw",
+            "--numstat",
+            "-z",
+            against,
+            "--",
+            ".",
+        ],
+    )?;
+    let mut records = output.split_terminator('\0').peekable();
+    let mut statuses = BTreeMap::new();
+    while let Some(record) = records.next_if(|record| record.starts_with(':')) {
+        let status = record.split_whitespace().last().context("Missing status")?;
+        statuses.insert(records.next().context("Missing path")?, status);
+    }
+    let mut entries = BTreeMap::new();
+    for record in records {
+        let mut fields = record.splitn(3, '\t');
+        if let (Some(adds), Some(dels), Some(path)) = (fields.next(), fields.next(), fields.next())
+        {
+            let change = json!({
+                "path": path, "status": statuses.get(path).unwrap_or(&"M"),
+                "added": adds.parse::<u64>().ok(), "removed": dels.parse::<u64>().ok(),
+            });
+            entries.insert(path.to_owned(), change);
+        }
+    }
+    Ok(entries)
 }
 
 fn text_lines(path: &FsPath) -> anyhow::Result<Option<u64>> {
@@ -318,6 +370,101 @@ fn text_lines(path: &FsPath) -> anyhow::Result<Option<u64>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn review_separates_commits_from_local_files_and_patches() -> anyhow::Result<()> {
+        let repo = tempfile::tempdir()?;
+        let root = repo.path();
+        let commit = || {
+            git(
+                root,
+                &[
+                    "-c",
+                    "user.name=Test",
+                    "-c",
+                    "user.email=test@localhost",
+                    "-c",
+                    "commit.gpgsign=false",
+                    "commit",
+                    "-qm",
+                    "Checkpoint",
+                ],
+            )
+        };
+        git(root, &["init", "-q"])?;
+        for name in ["committed", "both", "removed", "reversed"] {
+            std::fs::write(root.join(name), "original\n")?;
+        }
+        std::fs::write(root.join(".gitignore"), "ignored\n")?;
+        git(root, &["add", "."])?;
+        commit()?;
+        let base = git(root, &["rev-parse", "HEAD"])?;
+        for name in ["committed", "both"] {
+            std::fs::write(root.join(name), "original\ncommitted\n")?;
+        }
+        git(root, &["add", "."])?;
+        commit()?;
+        let read_scope = |scope, path: Option<&str>| {
+            read(
+                (root.to_owned(), root.to_owned(), None),
+                Some(base.clone()),
+                Input {
+                    scope,
+                    path: path.map(str::to_owned),
+                    head: None,
+                },
+            )
+        };
+        let clean = read_scope(Scope::Both, None).await.unwrap().0;
+        assert_eq!(clean["entries"].as_array().unwrap().len(), 2);
+        assert_eq!(clean["uncommitted"], json!([]));
+
+        std::fs::write(root.join("both"), "original\ncommitted\nstaged\n")?;
+        std::fs::write(root.join("reversed"), "in index\n")?;
+        std::fs::write(root.join("staged"), "new\n")?;
+        git(root, &["add", "."])?;
+        std::fs::write(root.join("both"), "original\ncommitted\nstaged\nworking\n")?;
+        std::fs::write(root.join("reversed"), "original\n")?;
+        std::fs::remove_file(root.join("removed"))?;
+        std::fs::write(root.join("notes #1.md"), "draft")?;
+        std::fs::write(root.join("ignored"), "ignored")?;
+        let page = read_scope(Scope::Both, None).await.unwrap().0;
+        let pending = read_scope(Scope::Uncommitted, None).await.unwrap().0;
+        assert_eq!(page["uncommitted"], pending["entries"]);
+        let paths = |key: &str| {
+            page[key]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|v| v["path"].as_str().unwrap())
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(
+            paths("entries"),
+            ["both", "committed", "notes #1.md", "removed", "staged"]
+        );
+        assert_eq!(
+            paths("uncommitted"),
+            ["both", "notes #1.md", "removed", "reversed", "staged"]
+        );
+        assert_eq!(page["entries"][0]["added"], 3);
+        assert_eq!(page["uncommitted"][0]["added"], 2);
+        let all = read_scope(Scope::All, Some("both")).await.unwrap().0;
+        let local = read_scope(Scope::Uncommitted, Some("both"))
+            .await
+            .unwrap()
+            .0;
+        assert!(all["diff"].as_str().unwrap().contains("+committed"));
+        let diff = local["diff"].as_str().unwrap();
+        assert!(!diff.contains("+committed"));
+        assert!(diff.contains("+staged\n+working"));
+        let reversed = read_scope(Scope::Uncommitted, Some("reversed"))
+            .await
+            .unwrap()
+            .0;
+        assert!(reversed["diff"].as_str().unwrap().contains("+in index"));
+        Ok(())
+    }
 
     #[test]
     fn review_counts_net_changes_in_the_session_subdirectory() -> anyhow::Result<()> {
@@ -349,7 +496,7 @@ mod tests {
         assert_eq!(head_text(&root, "old.txt")?["text"], "one\ntwo\n");
         assert_eq!(head_text(&root, "new notes.txt")?["text"], "");
         assert!(head_text(&root, "../outside").is_err());
-        let result = review(&root, "HEAD", None)?;
+        let result = review(&root, "HEAD", None, Scope::All)?;
         let files = result["entries"].as_array().unwrap();
         assert_eq!(files.len(), 3);
         let entry = |path| files.iter().find(|f| f["path"] == path).unwrap();
@@ -359,11 +506,11 @@ mod tests {
         );
         assert_eq!(entry("new notes.txt")["added"], 2);
         assert!(entry("binary.dat")["added"].is_null());
-        let patch = review(&root, "HEAD", Some("new notes.txt"))?;
+        let patch = review(&root, "HEAD", Some("new notes.txt"), Scope::All)?;
         assert!(patch["diff"].as_str().unwrap().contains("+two"));
         std::fs::write(root.join("long.txt"), "change\n".repeat(10_001))?;
         git(repo.path(), &["add", "project/long.txt"])?;
-        assert!(review(&root, "HEAD", Some("long.txt"))
+        assert!(review(&root, "HEAD", Some("long.txt"), Scope::All)
             .unwrap_err()
             .to_string()
             .contains("preview limit"));

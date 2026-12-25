@@ -2,7 +2,7 @@ import {shortcutLabel,useShortcuts,type ToolAction} from '../shortcuts';
 import {usePreviewRefresh} from './usePreviewRefresh';
 import type {WorkspaceApi} from '../../api/workspace';
 import {uiText} from '../../i18n';
-import {SessionChanges} from './SessionChanges';
+import {ChangeDiff,SessionChanges,type ChangeScope} from './SessionChanges';
 import type {SaveStatus} from '../../ui/autoSave';
 import {TextDocument,forgetDraft,hasDraft,flushDraft} from './TextDocument';
 import {workspaceError} from '../../api/workspace';
@@ -175,7 +175,8 @@ function FileActions({address,reload}:{address:string;reload?:()=>Promise<void>}
   </>;
 }
 
-function DocumentPanel({revision,artifact,contentProps,active,onAnnotate,fileRoot,update,editor}:{
+function DocumentPanel({revision,artifact,contentProps,active,onAnnotate,fileRoot,update,editor,scope}:{
+  scope:ChangeScope;
   revision:string;artifact:SessionArtifact;contentProps:ContentProps;active:boolean;onAnnotate?:(feedback:string)=>void;
   editor:Pick<React.ComponentProps<typeof TextDocument>,'api'|'taskId'|'draftKey'|'statusChanged'|'saved'|'version'>&{refreshed:(next:SessionArtifact)=>void};
   fileRoot?:RootInfo;update:(next:SessionArtifact)=>void;
@@ -188,6 +189,8 @@ function DocumentPanel({revision,artifact,contentProps,active,onAnnotate,fileRoo
     if(!current()||hasDraft(editor.draftKey)||(file.text===artifact.text&&file.src===artifact.src))return;
     editor.refreshed({...artifact,...file});
   });
+  if(kind==='diff'&&path&&!artifact.files)return <ChangeDiff key={scope} api={editor.api} taskId={editor.taskId}
+    path={path} scope={scope} visible={active} revision={revision}/>;
   const address=path&&fileRoot?fullPath(path,fileRoot):undefined;
   const toolbar=address&&kind!=='diff'&&path
     ?<FileActions address={address} reload={async()=>{
@@ -261,6 +264,7 @@ export function SessionTools({filePanel,resolveFile,sideRequest,renderSide,rootC
   const [tabs,setTabs]=useState<ToolTab[]>([]),[active,setActive]=useState<string|null>(null),[error,setError]=useState('');
   const [fileRoot,setFileRoot]=useState<RootInfo>();
   const [filesVisited,setFilesVisited]=useState(false);
+  const [scope,setScope]=useState<ChangeScope>('all');
   const [refreshCount,setRefreshCount]=useState(0);
   const selected=tabs.find(tab=>tab.id===active)?.artifact;
   const fileVersion=changeVersion+':'+commandVersion+':'+refreshCount;
@@ -375,7 +379,7 @@ export function SessionTools({filePanel,resolveFile,sideRequest,renderSide,rootC
         ? <FileTabLoader artifact={tab.artifact} active={visible&&active===tab.id} resolveFile={resolveFile}
             loaded={file=>file?setTabs(list=>list.map(item=>item.artifact===tab.artifact?{...item,artifact:file}:item)):void close(tab.id)}/>
         : tab.artifact&&tab.artifact.kind!=='browser'?<DocumentPanel
-          revision={fileVersion} fileRoot={fileRoot} artifact={tab.artifact} contentProps={contentProps}
+          scope={scope} revision={fileVersion} fileRoot={fileRoot} artifact={tab.artifact} contentProps={contentProps}
           active={visible&&active===tab.id} onAnnotate={onAnnotate}
           update={next=>guard(tab.id,()=>setTabs(list=>list.map(item=>item.id===tab.id?
             {...item,status:undefined,artifact:next,version:(item.version??0)+1}:item)))}
@@ -432,7 +436,7 @@ export function SessionTools({filePanel,resolveFile,sideRequest,renderSide,rootC
             resizeFiles(e.key==='Home'?20:e.key==='End'?88:filePercent+(e.key==='ArrowUp'?-5:5));
           }}/>}
         {filesVisited && <SessionChanges api={api} taskId={taskId} visible={visible&&filesOpen}
-          revision={changeVersion+':'+refreshCount} selected={selected?.kind==='diff'?selected.path:undefined}
+          scope={scope} onScopeChange={setScope} revision={fileVersion} selected={selected?.kind==='diff'?selected.path:undefined}
           open={path=>{setError('');contentProps.open({kind:'diff',name:(path.split('/').pop()||path)+' · Diff',path},setError)}}/>}
       </div>
       <div className="files-checkout">

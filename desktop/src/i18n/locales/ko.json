@@ -586,6 +586,8 @@
   "mermaidRenderingFailed": "Mermaid 렌더링 실패",
   "rendering": "렌더링 중…",
   "previewCloseFailed": "미리보기를 닫지 못했습니다",
+  "allChanges": "전체 변경",
+  "uncommittedFiles": "커밋하지 않은 파일",
   "changedFiles": "변경된 파일",
   "largeFile": "대용량 파일",
   "binary": "바이너리",

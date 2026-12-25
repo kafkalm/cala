@@ -586,6 +586,8 @@
   "mermaidRenderingFailed": "Mermaid の描画に失敗しました",
   "rendering": "描画中…",
   "previewCloseFailed": "プレビューを閉じられません",
+  "allChanges": "すべての変更",
+  "uncommittedFiles": "未コミットのファイル",
   "changedFiles": "変更ファイル",
   "largeFile": "大きなファイル",
   "binary": "バイナリ",

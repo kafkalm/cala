@@ -35,9 +35,13 @@ test('Topic and independent workspace reviews use their own executor routes',asy
   await run('topicChanges',{hostId:'mini',id:'parent'});
   await run('topicChanges',{hostId:'mini',id:'parent',path:'a #1.md'});
   await run('sessionChanges',{hostId:'mini',id:'child',path:'a #1.md'});
+  await run('sessionChanges',{hostId:'mini',id:'child',scope:'both'});
+  await run('sessionChanges',{hostId:'mini',id:'child',scope:'uncommitted',path:'a #1.md'});
   assert.ok(calls[0].url.endsWith('/v1/hosts/mini/topics/parent/changes'));
   assert.ok(calls[1].url.endsWith('/v1/hosts/mini/topics/parent/changes?path=a%20%231.md'));
   assert.ok(calls[2].url.endsWith('/v1/hosts/mini/tasks/child/changes?path=a%20%231.md'));
+  assert.ok(calls[3].url.endsWith('/v1/hosts/mini/tasks/child/changes?scope=both'));
+  assert.ok(calls[4].url.endsWith('/v1/hosts/mini/tasks/child/changes?path=a%20%231.md&scope=uncommitted'));
 });
 
 test('file edits and HEAD use the same executor and literal path',async()=>{

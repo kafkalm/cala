@@ -198,6 +198,7 @@
 .ios-app .markdown-review-dialog textarea {font-size:16px}
 .ios-app .session-source .cm-editor {font-size:16px}
 .ios-app .session-explorer .files-row {min-height:0}
+.ios-app .changes-scope button {min-height:40px}
 @container tool-layout (max-width:549px) {
   .ios-app .explorer-divider {display:none}
   .ios-app .session-explorer {position:absolute;inset:0;z-index:3;width:100%}

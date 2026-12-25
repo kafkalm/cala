@@ -5,6 +5,7 @@ import json
 import os
 from pathlib import Path
 import subprocess
+import sys
 import tempfile
 import threading
 import time
@@ -92,6 +93,11 @@ with tempfile.TemporaryDirectory() as temp, http.server.ThreadingHTTPServer(('12
         request(task()+'/browser/snapshot',{},status=400)
         request(route+'/browser',method='DELETE')
         request(route+'/browser/snapshot',{},status=400)
+        if sys.platform == 'darwin':
+            # Check the rendered counts with the same system fonts as the desktop app.
+            invite=request('/v1/pairing/invites',{'local_url':base})
+            subprocess.run(['node',ROOT/'scripts/smoke_changes_ui.cjs',base,route.split('/')[-1]],
+                           input=invite['qr_payload']['code'],text=True,check=True)
         invite=request('/v1/pairing/invites',{'local_url':base})
         viewer=subprocess.Popen([ROOT/'target/debug/cala-core'],env=dict(env,CALA_DATA_DIR=str(Path(temp)/'viewer')),stderr=subprocess.PIPE,text=True)
         base='http://'+viewer.stderr.readline().split('listening on ')[1].split()[0]
