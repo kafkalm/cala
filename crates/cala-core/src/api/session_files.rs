@@ -149,7 +149,9 @@ async fn browse(app: &App, scope: Scope, input: Input) -> ApiResult {
         let branch = if input.path.is_empty() && git {
             match crate::worktree::git(&root, &["symbolic-ref", "--short", "HEAD"]).await {
                 Ok(branch) => Some(branch),
-                Err(_) => crate::worktree::git(&root, &["rev-parse", "--short", "HEAD"]).await.ok(),
+                Err(_) => crate::worktree::git(&root, &["rev-parse", "--short", "HEAD"])
+                    .await
+                    .ok(),
             }
         } else {
             None

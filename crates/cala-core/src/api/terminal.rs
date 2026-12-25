@@ -305,7 +305,9 @@ fn spawn(cwd: PathBuf, size: PtySize, id: Uuid, pin: Option<Arc<()>>) -> Result<
             }
         }
     });
-    let ready = event(json!({"id":id,"shell":name,"cwd":cwd,"home":std::env::home_dir(),"device":pair_code::device_name()}));
+    let ready = event(
+        json!({"id":id,"shell":name,"cwd":cwd,"home":std::env::home_dir(),"device":pair_code::device_name()}),
+    );
     Ok(Shell {
         master: pair.master,
         child: Some(child),
