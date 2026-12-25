@@ -101,7 +101,7 @@ fn catalog(app: &App, agent: Option<&str>) -> Result<Vec<Value>, ApiError> {
     Ok(providers)
 }
 
-const USAGE_TTL: std::time::Duration = std::time::Duration::from_secs(10 * 60);
+const USAGE_TTL: std::time::Duration = std::time::Duration::from_secs(5 * 60);
 
 #[derive(Default)]
 pub(crate) struct UsageCache {
@@ -591,12 +591,12 @@ mod tests {
     use axum::http::HeaderMap;
 
     #[tokio::test(start_paused = true)]
-    async fn shared_usage_snapshot_expires_at_ten_minutes() {
+    async fn shared_usage_snapshot_expires_at_five_minutes() {
         let snapshot = UsageSnapshot {
             refreshed: tokio::time::Instant::now(),
             report: Value::Null,
         };
-        tokio::time::advance(std::time::Duration::from_secs(599)).await;
+        tokio::time::advance(std::time::Duration::from_secs(299)).await;
         assert!(snapshot.is_fresh());
         tokio::time::advance(std::time::Duration::from_secs(1)).await;
         assert!(!snapshot.is_fresh());

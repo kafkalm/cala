@@ -17,7 +17,7 @@ export function useProviderUsage(api:WorkspaceApi,hostId:string,source:string,en
    .then(r=>{if(active)setResult({hostId,rows:r.providers,loading:false})})
    .catch(e=>{if(active)setResult({hostId,rows:[],loading:false,error:String(e)})});
   void read(revision>0);
-  const timer=includeNative?setInterval(()=>{if(!document.hidden)void read(false)},600000):undefined;
+  const timer=includeNative?setInterval(()=>{if(!document.hidden)void read(false)},3 * 60 * 1000):undefined;
   return()=>{active=false;clearInterval(timer)};
  },[api,hostId,revision,enabled,source,includeNative]);
  return {...result,reload};
