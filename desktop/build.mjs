@@ -51,7 +51,7 @@ const sharedSheets = [
   'shared/monitor/tokenStatistics',
   'shared/topics/topicSources',
   'shared/topics/cardExtensions',
-  'shared/topics/race',
+  'shared/topics/race', 'shared/topics/branchPicker',
   'shared/topics/raceCompare',
   'ui/language-map',
   'shared/monitor/mergeQueue',

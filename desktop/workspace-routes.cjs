@@ -175,6 +175,7 @@ const operations={
     topicChanges:({id,path})=>['/v1/topics/'+segment(id)+'/changes'+(path?'?path='+encodeURIComponent(path):'')],
     sessionChanges:({id,path})=>['/v1/tasks/'+segment(id)+'/changes'+(path?'?path='+encodeURIComponent(path):'')],
     projectSkills:({id,...query})=>['/v1/projects/'+segment(id)+'/skills?'+new URLSearchParams(query)],
+    projectBranches:({id,refresh=false})=>['/v1/projects/'+segment(id)+'/branches?refresh='+refresh],
     projectFiles:({id,...query})=>['/v1/projects/'+segment(id)+'/files?'+new URLSearchParams(query)],
     sessionSkills:({id})=>['/v1/tasks/'+segment(id)+'/skills'],
     markRead:({events})=>['/v1/tasks/read','POST',events],

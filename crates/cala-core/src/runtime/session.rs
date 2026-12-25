@@ -196,9 +196,10 @@ async fn serve(
             anyhow::ensure!(
                 provider.is_none()
                     && !tree.try_exists()?
-                    && !tree
-                        .file_name()
-                        .is_some_and(|name| name.to_string_lossy().starts_with("race-")),
+                    && !tree.file_name().is_some_and(|name| {
+                        let name = name.to_string_lossy();
+                        name.starts_with("race-") || name.starts_with("session-")
+                    }),
                 "Install Git to continue this existing worktree session"
             );
             app.db.0.lock().unwrap().execute(
@@ -208,12 +209,15 @@ async fn serve(
             (cwd, None)
         }
         Some(tree) => {
-            let fetch: bool = app.db.0.lock().unwrap().query_row(
-                "SELECT fetch_before_create FROM worktree_settings",
-                [],
-                |r| r.get(0),
+            let (fetch,base): (bool,Option<String>) = app.db.0.lock().unwrap().query_row(
+                "SELECT fetch_before_create,(SELECT oid FROM topic_git_base WHERE topic_id=?) FROM worktree_settings",
+                [&task_data.topic_id],
+                |r| Ok((r.get(0)?,r.get(1)?)),
             )?;
-            let (cwd, checkout) = app.worktrees.prepare(&cwd, tree, fetch).await?;
+            let (cwd, checkout) = app
+                .worktrees
+                .prepare(&cwd, tree, fetch, base.as_deref())
+                .await?;
             if let Some(oid) = &checkout.initial_head {
                 app.db.save_git_base(&task_data.topic_id, oid)?;
             }

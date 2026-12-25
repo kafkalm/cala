@@ -1,4 +1,10 @@
 {
+  "selectBranch": "选择分支",
+  "useTopicTree": "沿用 Topic",
+  "localBranches": "本地",
+  "remoteBranches": "远端",
+  "searchBranches": "搜索分支",
+  "currentBranch": "当前分支",
   "modelAccountCount": "{count} 个账号",
   "modelOneAccount": "{count} 个账号",
   "modelApiCount": "{count} 个 API",

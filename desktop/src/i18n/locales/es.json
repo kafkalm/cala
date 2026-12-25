@@ -1,4 +1,10 @@
 {
+  "selectBranch": "Seleccionar rama",
+  "useTopicTree": "Usar espacio del Topic",
+  "localBranches": "Locales",
+  "remoteBranches": "Remotas",
+  "searchBranches": "Buscar ramas",
+  "currentBranch": "Rama actual",
   "modelAccountCount": "{count} cuentas",
   "modelOneAccount": "{count} cuenta",
   "modelApiCount": "{count} API",

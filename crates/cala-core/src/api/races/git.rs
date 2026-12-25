@@ -47,7 +47,7 @@ pub(crate) struct Forks {
     pub trees: Vec<PathBuf>,
     pub base: String,
     project: PathBuf,
-    reference: String,
+    reference: Option<String>,
     published: bool,
 }
 impl Forks {
@@ -67,8 +67,12 @@ impl Forks {
         } else {
             original.clone()
         };
-        let reference = format!("refs/cala/races/{id}");
-        git(dir, &["update-ref", &reference, &base])?;
+        // An independent session already pins its starting commit via the new branch.
+        let standalone = count == 1 && source.is_none();
+        let reference = (!standalone).then(|| format!("refs/cala/races/{id}"));
+        if let Some(reference) = &reference {
+            git(dir, &["update-ref", reference, &base])?;
+        }
         let mut result = Self {
             trees: vec![],
             base,
@@ -85,16 +89,27 @@ impl Forks {
                 "refs/heads/cala",
             ],
         )?;
+        let name_for = |word: &str, index: usize| {
+            if standalone {
+                format!("session-{word}")
+            } else {
+                format!("race-{word}-{}", index + 1)
+            }
+        };
         let group = crate::worktree::names::candidates()
             .find(|word| {
-                let prefix = format!("cala/race-{word}-");
+                let prefix = if standalone {
+                    format!("cala/session-{word}")
+                } else {
+                    format!("cala/race-{word}-")
+                };
                 !branches.lines().any(|branch| branch.starts_with(&prefix))
-                    && !root.join(format!("race-{word}-1")).exists()
+                    && !root.join(name_for(word, 0)).exists()
             })
             .unwrap();
         // Bound concurrent checkouts and keep roster order even when B finishes first.
         let checkout = |i| -> Result<PathBuf> {
-            let name = format!("race-{group}-{}", i + 1);
+            let name = name_for(&group, i);
             let tree = root.join(&name);
             git(
                 &result.project,
@@ -172,7 +187,9 @@ impl Drop for Forks {
                 ],
             );
         }
-        let _ = git(&self.project, &["update-ref", "-d", &self.reference]);
+        if let Some(reference) = &self.reference {
+            let _ = git(&self.project, &["update-ref", "-d", reference]);
+        }
     }
 }
 

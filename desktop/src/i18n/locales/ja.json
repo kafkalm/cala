@@ -1,4 +1,10 @@
 {
+  "selectBranch": "ブランチを選択",
+  "useTopicTree": "Topic を引き継ぐ",
+  "localBranches": "ローカル",
+  "remoteBranches": "リモート",
+  "searchBranches": "ブランチを検索",
+  "currentBranch": "現在のブランチ",
   "modelAccountCount": "{count} アカウント",
   "modelOneAccount": "{count} アカウント",
   "modelApiCount": "{count} API",

@@ -260,6 +260,7 @@ pub(super) async fn topic(State(app): State<Arc<App>>, Json(body): Json<StartTop
 #[derive(Deserialize)]
 // The flattened SessionChoice rejects unknown fields after consuming both roles.
 pub(super) struct StartTopic {
+    base_branch: Option<String>,
     #[serde(default)]
     auto_title: bool,
     race: Option<super::races::Race>,
@@ -303,13 +304,20 @@ pub(super) async fn start_topic(
         .filter(|p| body.auto_title && !p.trim().is_empty())
         .cloned();
     let race = body.race.take();
-    let (topic, agent) = body.with_attachments(&app)?;
+    let branch = body.base_branch.take();
+    let (mut topic, agent) = body.with_attachments(&app)?;
     super::tasks::validate_session(&app, &agent).await?;
     validate_topic(&app, &topic).await?;
     let key = operation.as_ref().map(|axum::Extension(id)| id.0.as_str());
     let created = if let Some(race) = race {
         super::races::start(&app, None, topic, race, key).await?
     } else {
+        if let Some(branch) = branch {
+            topic.base_oid = Some(
+                super::branches::resolve(&app.project_directory(&topic.project_id).await?, &branch)
+                    .await?,
+            );
+        }
         Json(crate::commands::start_topic(&app, &topic, &agent, key)?)
     };
     if let Some(prompt) = title_prompt {

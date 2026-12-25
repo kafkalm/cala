@@ -406,7 +406,11 @@ fn allowed(method: &Method, path: &str, bot: bool) -> bool {
                     "context" | "history" | "compact" | "config" | "processes"
                 ]
                 | ["topics", _, "sources" | "changes"]
-                | ["projects", _, "files" | "skills" | "orchestrator"]
+                | [
+                    "projects",
+                    _,
+                    "branches" | "files" | "skills" | "orchestrator"
+                ]
         ),
         Method::POST => matches!(
             p.as_slice(),

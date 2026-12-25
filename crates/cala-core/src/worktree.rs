@@ -128,7 +128,7 @@ impl Worktrees {
                 .await
                 .context("No retained Task worktree branch to preview")?;
         }
-        let (cwd, _) = prepare(Path::new(project), tree, false).await?;
+        let (cwd, _) = prepare(Path::new(project), tree, false, None).await?;
         Ok((cwd.into(), guard))
     }
     pub async fn prepare(
@@ -136,11 +136,12 @@ impl Worktrees {
         project: &str,
         tree: &Path,
         fetch: bool,
+        base: Option<&str>,
     ) -> Result<(String, Checkout)> {
         self.ensure_project(Path::new(project)).await?;
         let gate = self.gate(tree);
         let generation = gate.lock().await;
-        let (cwd, initial_head) = prepare(Path::new(project), tree, fetch).await?;
+        let (cwd, initial_head) = prepare(Path::new(project), tree, fetch, base).await?;
         let opened = *generation;
         drop(generation);
         Ok((
@@ -266,7 +267,12 @@ pub(crate) async fn fetched_base(project: &Path) -> Result<String> {
     Ok("HEAD".into())
 }
 
-async fn prepare(project: &Path, tree: &Path, fetch: bool) -> Result<(String, Option<String>)> {
+async fn prepare(
+    project: &Path,
+    tree: &Path,
+    fetch: bool,
+    start: Option<&str>,
+) -> Result<(String, Option<String>)> {
     let mut initial_head = None;
     if !tree.try_exists()? {
         let branch = branch(tree)?;
@@ -295,7 +301,9 @@ async fn prepare(project: &Path, tree: &Path, fetch: bool) -> Result<(String, Op
         } else if oid(&reference).is_some() {
             git(project, &["worktree", "add", "--", path, &branch]).await?;
         } else {
-            let base = if fetch {
+            let base = if let Some(oid) = start {
+                oid.to_owned()
+            } else if fetch {
                 fetched_base(project).await?
             } else {
                 "HEAD".into()
@@ -378,19 +386,21 @@ mod tests {
         git(&remote, &["commit", "--allow-empty", "-m", "new"]).await?;
         let new = git(&remote, &["rev-parse", "HEAD"]).await?;
         let local = root.join("local");
-        prepare(&repo, &local, false).await?;
+        prepare(&repo, &local, false, None).await?;
         assert_eq!(git(&repo, &["rev-parse", "@{u}"]).await?, old);
         let fresh = root.join("fresh");
-        prepare(&repo, &fresh, true).await?;
+        prepare(&repo, &fresh, true, None).await?;
         assert_eq!(git(&fresh, &["rev-parse", "HEAD"]).await?, new);
         assert_eq!(git(&repo, &["rev-parse", "HEAD"]).await?, old);
         git(&repo, &["commit", "--allow-empty", "-m", "diverged"]).await?;
         assert_eq!(fetched_base(&repo).await?, "HEAD");
         git(&repo, &["remote", "set-url", "origin", "../missing"]).await?;
-        prepare(&repo, &local, true).await?;
-        assert!(prepare(&repo, &root.join("failed"), true).await.is_err());
+        prepare(&repo, &local, true, None).await?;
+        assert!(prepare(&repo, &root.join("failed"), true, None)
+            .await
+            .is_err());
         git(&repo, &["remote", "remove", "origin"]).await?;
-        prepare(&repo, &root.join("offline"), true).await?;
+        prepare(&repo, &root.join("offline"), true, None).await?;
         Ok(())
     }
 
@@ -444,7 +454,9 @@ mod tests {
         let first = git(&repo, &["rev-parse", "HEAD"]).await?;
         fs::write(repo.join("source.txt"), "uncommitted")?;
         let tree = temp.path().join("trees/topic");
-        let (cwd, _) = trees.prepare(repo.to_str().unwrap(), &tree, false).await?;
+        let (cwd, _) = trees
+            .prepare(repo.to_str().unwrap(), &tree, false, None)
+            .await?;
         assert_eq!(
             fs::read_to_string(Path::new(&cwd).join("source.txt"))?,
             "original"
@@ -469,7 +481,7 @@ mod tests {
             trees.ensure_project(dir).await?;
         }
         let project = repo.join("nested folder");
-        prepare(&project, &tree, false).await?;
+        prepare(&project, &tree, false, None).await?;
         let (cwd, guard) = trees.preview_dir(project.to_str().unwrap(), &tree).await?;
         assert_eq!(cwd, tree.join("nested folder"));
         drop(guard);
@@ -503,7 +515,7 @@ mod tests {
                 repo.clone()
             };
             let (cwd, _) = trees
-                .prepare(project.to_str().unwrap(), &tree, false)
+                .prepare(project.to_str().unwrap(), &tree, false, None)
                 .await?;
             assert!(Path::new(&cwd).is_dir());
             assert!(!cwd.ends_with(std::path::MAIN_SEPARATOR));

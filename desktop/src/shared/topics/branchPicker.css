@@ -1,0 +1,22 @@
+.project-editor.topic-create-dialog footer button.branch-trigger {
+  display:flex;align-items:center;gap:6px;margin-right:auto;padding:6px 8px;
+  min-width:0;overflow:hidden;white-space:nowrap;font-size:var(--type-body);line-height:var(--leading-control);
+}
+.branch-trigger svg,.branch-list svg,.branch-search svg {flex:none}
+.branch-trigger strong,.branch-list span {overflow:hidden;text-overflow:ellipsis;white-space:nowrap;flex:1;min-width:0}
+.branch-trigger strong {color:var(--text-main);font-weight:550}
+.branch-popup,.branch-sheet {background:var(--card);color:var(--text-main);border:1px solid var(--seam);border-radius:14px;overflow:hidden}
+.branch-popup {width:min(340px,calc(100vw - 16px))}
+.branch-picker {display:flex;flex-direction:column;padding:8px;gap:6px;max-height:min(420px,var(--available-height,60dvh));font-size:var(--type-body);line-height:var(--leading-control)}
+.branch-search,.branch-picker button {display:flex;align-items:center;gap:8px;border-radius:8px;color:inherit}
+.branch-search {background:var(--canvas);padding-left:10px;color:var(--text-secondary)}
+.branch-search input {flex:1;min-width:0;background:transparent;color:var(--text-main);font:inherit;border:0;outline:none}
+.branch-search:focus-within {box-shadow:inset 0 0 0 1px var(--action-focus)}
+.branch-picker button {min-height:36px;padding:6px 10px;background:transparent;font:inherit}
+.branch-list {overflow:auto;overscroll-behavior:contain}
+.branch-list h3,.branch-picker p {margin:0;padding:8px 10px;color:var(--text-secondary);font-size:var(--type-meta);line-height:var(--leading-meta)}
+.branch-list h3:not(:first-child) {border-top:1px solid var(--seam);margin-top:4px}
+.branch-list button {width:100%;text-align:left}
+.branch-picker button:is(:hover,:focus-visible,[aria-pressed=true]) {background:color-mix(in srgb,var(--action-fill) 9%,transparent)}
+.branch-list button[aria-pressed=true] svg:last-child,.branch-picker [role=alert] button {color:var(--accent-ink,var(--action-fill))}
+.branch-picker [role=alert] {padding-inline:8px;max-height:110px;overflow:auto;overflow-wrap:anywhere}

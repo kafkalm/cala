@@ -50,6 +50,7 @@ type Navigation = {
   fullscreenClick?: (event: React.MouseEvent) => boolean;
   feedbackOnly?: boolean;
   foldExecution?: boolean;
+  branchSheet?: boolean;
   multiline?: boolean;
   route: ReturnType<typeof useWorkspaceRoute>;
   scroll: Parameters<typeof useWorkspaceScroll>[1];
@@ -912,6 +913,7 @@ export function useWorkspace(
       {(editor === 'topic' || (editor === 'task' && selected)) && (
         <TopicCreateDialog
           foldExecution={nav.foldExecution}
+          branchSheet={nav.branchSheet}
           multiline={nav.multiline}
           destination={
             editor === 'task' && selected

@@ -1,4 +1,10 @@
 {
+  "selectBranch": "브랜치 선택",
+  "useTopicTree": "Topic 작업 공간 사용",
+  "localBranches": "로컬",
+  "remoteBranches": "원격",
+  "searchBranches": "브랜치 검색",
+  "currentBranch": "현재 브랜치",
   "modelAccountCount": "계정 {count}개",
   "modelOneAccount": "계정 {count}개",
   "modelApiCount": "API {count}개",

@@ -407,7 +407,7 @@ mod tests {
         assert_eq!(tree.parent().unwrap(), custom.join("repo"));
         let trees = Worktrees::default();
         let repo_s = repo.to_str().unwrap();
-        let (_, opened) = trees.prepare(repo_s, &tree, false).await?;
+        let (_, opened) = trees.prepare(repo_s, &tree, false, None).await?;
         let task = db
             .tasks()
             .task(&topic.id, "T", "Work", "ask_for_approval")?;
@@ -488,12 +488,12 @@ mod tests {
 
         git(&tree, &["switch", "-c", "manual"]).await?;
         assert!(!opened.retired().await?);
-        trees.prepare(repo_s, &tree, false).await?;
+        trees.prepare(repo_s, &tree, false, None).await?;
         assert!(!collect(&db, &trees, &topic.id, &tree, later).await?);
         assert_eq!(git(&tree, &["branch", "--show-current"]).await?, "manual");
         git(&tree, &["switch", "--detach"]).await?;
         assert!(!opened.retired().await?);
-        trees.prepare(repo_s, &tree, false).await?;
+        trees.prepare(repo_s, &tree, false, None).await?;
         assert!(!collect(&db, &trees, &topic.id, &tree, later).await?);
         git(&tree, &["switch", &branch(&tree)?]).await?;
         sweep(&db, &trees, &dir.path().join("worktrees"), later, 120).await?;
@@ -505,7 +505,7 @@ mod tests {
         let (preview, hold) = trees.preview_dir(repo_s, &tree).await?;
         assert_eq!(fs::read_to_string(preview.join("tracked"))?, "topic");
         drop(hold);
-        let (_, restored) = trees.prepare(repo_s, &tree, false).await?;
+        let (_, restored) = trees.prepare(repo_s, &tree, false, None).await?;
         assert!(!restored.retired().await?);
         assert_eq!(git(&tree, &["rev-parse", "HEAD"]).await?, tip);
         assert_eq!(fs::read_to_string(tree.join("tracked"))?, "topic");
@@ -528,7 +528,7 @@ mod tests {
         let tree = db.topics().worktree(&topic.id, dir.path())?.unwrap();
         let root = dir.path().join("worktrees");
         let repo_s = repo.to_str().unwrap();
-        trees.prepare(repo_s, &tree, false).await?;
+        trees.prepare(repo_s, &tree, false, None).await?;
         let task = db
             .tasks()
             .task(&topic.id, "T", "Work", "ask_for_approval")?;

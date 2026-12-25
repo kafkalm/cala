@@ -67,6 +67,7 @@ impl Repository<'_> {
     }
     pub(crate) fn insert(conn: &rusqlite::Connection, input: &NewTopic) -> Result<Topic> {
         let NewTopic {
+            base_oid,
             project_id: project,
             title,
             prompt,
@@ -78,6 +79,12 @@ impl Repository<'_> {
         let worktree = true;
         let path = crate::worktree::names::topic_path(conn, project)?;
         conn.execute("INSERT INTO topics(id,project_id,title,prompt,worktree,orchestrate,worktree_root,worktree_path) SELECT ?,?,?,?,?,?,root,? FROM worktree_settings",params![id,project,title,prompt,worktree,orchestrate,path])?;
+        if let Some(oid) = base_oid {
+            conn.execute(
+                "INSERT INTO topic_git_base(topic_id,oid) VALUES(?,?)",
+                params![id, oid],
+            )?;
+        }
         if let Some(source) = source {
             super::sources::capture(conn, &id, source)?;
         }

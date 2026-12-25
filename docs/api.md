@@ -68,7 +68,9 @@ Host-only management routes return 403 for a valid paired device and 401 for mis
 
 合并接口在同一 SQLite 事务保存 Topic、Task、Session、运行意图和成功回执。响应表示已受理；Agent 后续执行结果通过 Task 或事件读取。网络重试复用同一个 Idempotency-Key。中断针对单个 Task；收到 interrupt 回执后，等状态变为 interrupted 再 resume。继续会开启下一轮，使用同一个 Cala Session、原生会话和工作区，已失效的审批不会自动批准。若 CLI 尚未建立原生会话，则沿用原任务指令启动。
 
-新 Task 在使用 Project 默认 Agent 时继承 `default_model`，显式指定的模型优先。PATCH 传 `default_model: null` 可清空，切换默认 Agent 时省略模型也会清空。已有 Session 保留创建时的模型。
+新 Task 在使用 创建表单通过执行机 `GET /v1/projects/{id}/branches` 读取 `{current,local,remote}`，加 `?refresh=true` 查询远端最新分支列表。名称示例为 `main`、`origin/feat/cart`。向 `POST /v1/topics/start` 或 `POST /v1/tasks` 传入 `base_branch`（完整的 `refs/heads/…` 或 `refs/remotes/…`）时，以选定提交为起点。远端分支先单独拉取，失败时中止创建。新会话显式选分支时独立使用工作区，后续默认会话仍沿用 Topic。竞赛使用 `race.base_branch`，所有参赛者从同一提交开始。Fork 与指挥官派发的竞赛沿用来源工作区。
+
+Project 默认 Agent 时继承 `default_model`，显式指定的模型优先。PATCH 传 `default_model: null` 可清空，切换默认 Agent 时省略模型也会清空。已有 Session 保留创建时的模型。
 
 Topic 的 `status` 由执行机 Core 计算。桌面、Web、CLI 和 Connector 读取同一字段。已归档为 `archived`，`archived_at` 为 Unix 毫秒。未归档时，任一 Task 等审批、等回复、失败或中断，对应 `needs_you`；至少有一个 Task 且全部完成，对应 `done`；其余为 `working`，包括草稿。恢复归档后立即按当前 Task 状态计算。归档时保留正在执行的任务和 worktree。
 
@@ -89,7 +91,9 @@ Topic 的 `status` 由执行机 Core 计算。桌面、Web、CLI 和 Connector �
 
 执行机有可用 Git 时，Inspiration 与普通项目统一在目录创建时初始化 Git 并建立首个基线提交。默认 Space 在 Core 启动、其他 Space 在创建接口返回前完成初始化；已有 Space 的 Inspiration 在启动时补齐。保存 Topic 不创建 Worktree，首次执行才创建；已有提交的仓库不会自动提交后续改动。
 
-Project 默认 Agent 为 `codex`。新 Topic 默认请求 Worktree，无需开关；旧客户端提交的 `worktree` / `default_worktree` 选项不再改变该行为。`default_worktree` 响应字段保留为 true 以兼容旧客户端。同一执行机上该 Topic 的所有 Task 和指挥官共享 `<root>/<repository>/<name>`，例如 `worktrees/seller_data_harness/finback`，根目录在创建 Topic 时确定，默认为 `CALA_DATA_DIR/worktrees`，首次执行创建分支 `cala/<name>`。同仓库的名称依次避开已分配的名称，必要时附加数字。Race 使用 `race-<name>-<序号>`。升级保留历史 Topic 的 `<root>/<topic-id>` 和 Session 工作目录；新 Topic 在 Git 可用时无论项目旧设置如何都使用隔离目录。
+创建表单通过执行机 `GET /v1/projects/{id}/branches` 读取 `{current,local,remote}`，加 `?refresh=true` 查询远端最新分支列表。名称示例为 `main`、`origin/feat/cart`。向 `POST /v1/topics/start` 或 `POST /v1/tasks` 传入 `base_branch`（完整的 `refs/heads/…` 或 `refs/remotes/…`）时，以选定提交为起点。远端分支先单独拉取，失败时中止创建。新会话显式选分支时独立使用工作区，后续默认会话仍沿用 Topic。竞赛使用 `race.base_branch`，所有参赛者从同一提交开始。Fork 与指挥官派发的竞赛沿用来源工作区。
+
+Project 默认 Agent 为 `codex`。新 Topic 默认请求 Worktree，无需开关；旧客户端提交的 `worktree` / `default_worktree` 选项不再改变该行为。`default_worktree` 响应字段保留为 true 以兼容旧客户端。同一执行机上该 Topic 的 Task 和指挥官默认共享 `<root>/<repository>/<name>`，例如 `worktrees/seller_data_harness/finback`，根目录在创建 Topic 时确定，默认为 `CALA_DATA_DIR/worktrees`，首次执行创建分支 `cala/<name>`。同仓库的名称依次避开已分配的名称，必要时附加数字。Race 使用 `race-<name>-<序号>`。升级保留历史 Topic 的 `<root>/<topic-id>` 和 Session 工作目录；新 Topic 在 Git 可用时无论项目旧设置如何都使用隔离目录。
 
 桌面端在「设置 → 设备 → Worktrees」配置所选执行机。修改根目录仅影响新 Topic。创建前 Fetch 默认关闭。启用后，首次创建分支前若存在远端则执行 Git Fetch，失败或超时（60 秒）时中止本次创建。当前分支可快进至上游时以该上游提交为起点，否则使用本地 HEAD。原项目分支和工作目录不变。已有分支的恢复和预览跳过 Fetch。
 

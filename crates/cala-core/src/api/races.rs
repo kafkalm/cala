@@ -29,6 +29,7 @@ fn entry_labels_continue_after_z() {
 
 #[derive(Deserialize)]
 pub(super) struct Race {
+    base_branch: Option<String>,
     fork_from: Option<String>,
     fork_at: Option<i64>,
     #[serde(skip)]
@@ -161,6 +162,7 @@ pub(super) async fn start(
         existing,
         race.commander.as_deref(),
         fork.as_ref(),
+        race.base_branch.as_deref(),
         &id,
         race.contestants.len(),
     )
@@ -588,6 +590,7 @@ async fn start_assignment(
     }
     let input = topic_input(app, topic, args.instructions)?;
     let race = Race {
+        base_branch: None,
         fork_from: args.fork_from,
         fork_at: None,
         caller,
@@ -666,6 +669,7 @@ pub(super) async fn prepare(
     existing: Option<&str>,
     commander: Option<&str>,
     fork: Option<&Fork>,
+    branch: Option<&str>,
     id: &str,
     count: usize,
 ) -> Result<(git::Forks, Option<PathBuf>)> {
@@ -676,7 +680,11 @@ pub(super) async fn prepare(
     let folder = crate::worktree::names::folder(std::path::Path::new(&project), &label);
     root.push(&folder);
     let mut source = None;
-    if let Some(topic) = existing {
+    anyhow::ensure!(
+        branch.is_none() || (fork.is_none() && commander.is_none()),
+        "Cannot override a fork or commander workspace"
+    );
+    if let Some(topic) = existing.filter(|_| branch.is_none()) {
         let current = if let Some(point) = fork {
             point.source.worktree.clone()
         } else if let Some(parent) = commander {
@@ -726,7 +734,9 @@ pub(super) async fn prepare(
         }
     }
     let project = PathBuf::from(project);
-    let base = if source.is_none() && fetch {
+    let base = if let Some(reference) = branch {
+        super::branches::resolve(&project, reference).await?
+    } else if source.is_none() && fetch {
         crate::worktree::fetched_base(&project).await?
     } else {
         "HEAD".into()

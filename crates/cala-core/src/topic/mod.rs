@@ -16,6 +16,8 @@ pub struct Topic {
 
 #[derive(serde::Deserialize, Default)]
 pub(crate) struct NewTopic {
+    #[serde(skip)]
+    pub base_oid: Option<String>,
     pub source: Option<sources::CapturedSource>,
     pub project_id: String,
     pub title: String,

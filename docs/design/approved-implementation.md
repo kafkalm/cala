@@ -48,6 +48,7 @@
 | Topic 会话层级 | [独立、协作和竞赛](proposals/topic-arena/session-tree.png) | 新建 Topic 同时创建首个会话。卡片「＋」复用创建表单，固定当前 Topic。独立、协作、独立竞赛、协作竞赛按创建顺序排列。团队各自展开，点名称进入会话。已结束的竞赛原位收起，结果不重复列出。 |
 | Topic 竞赛 | [独立 / 协作与竞赛开关](proposals/topic-arena/mode-race-v2.md) · [卡片动效](proposals/topic-arena/race-compact.md) | 新建时可开启竞赛，已有 Topic 可用「＋」或更多菜单开始。名单独立滚动，2–3 项默认展开，4 项起显示字母网格。列表与会话输入框上方都可采用。[逐项耗时对齐](proposals/topic-arena/race-metrics.png) · [会话结果标记](proposals/topic-arena/race-adopted.png)。 |
 | 竞赛会话对比 | [桌面与 iOS 动线](proposals/topic-arena/comparison/README.md) · [桌面 20 组](proposals/topic-arena/comparison/many-desktop.png) · [iOS 20 组](proposals/topic-arena/comparison/many-ios.png) | 未决竞赛点方案，桌面并排查看实时会话，iOS 打开点中的会话并支持左右滑动和上下对比。各栏独立输入，采用按钮固定在输入框上方。可固定一项、切换另一项。采用后展开原会话并自动继续，保留原方案和子竞赛除外。 |
+| 起始分支 | [桌面与 iOS](proposals/topic-arena/branch-picker.png) | Topic 默认使用当前分支。新会话默认沿用 Topic，另选本地或远端分支时独立创建工作区。 |
 | 新建 Topic／多 Agent | [单 Agent](references/topic-create-approved.png)、[多 Agent](references/topic-multi-agent-approved.png) | 单 prompt 自动取标题，Create 调用 start；设备、项目、模型、Worktree、Commander／Worker |
 | 新建 Task | [参考](references/task-create-reference.png) | 单 prompt＋共用 Agent 选择器；真实 Host 创建后 run，进入对应 Session |
 | 新建 Project／Project 设置 | [表单](references/project-forms-approved.png)、[分级设置](concepts/space-project-v2.png) | 新建选择本机目录或克隆仓库、Agent／模型；完整设置页维护默认配置与消息目标 |

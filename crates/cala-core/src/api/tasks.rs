@@ -9,6 +9,7 @@ pub(super) struct NewTask {
     collaborate: bool,
     #[serde(default)]
     child: bool,
+    base_branch: Option<String>,
     fork_from: Option<String>,
     fork_at: Option<i64>,
     topic_id: String,
@@ -51,7 +52,7 @@ pub(super) async fn task(
             )
         })
         .transpose()?;
-    let mut forks = if let Some(f) = &point {
+    let mut forks = if point.is_some() || body.base_branch.is_some() {
         let project: String = app
             .db
             .0
@@ -69,7 +70,8 @@ pub(super) async fn task(
                 &project,
                 Some(&body.topic_id),
                 None,
-                Some(f),
+                point.as_ref(),
+                body.base_branch.as_deref(),
                 &uuid::Uuid::new_v4().to_string(),
                 1,
             )

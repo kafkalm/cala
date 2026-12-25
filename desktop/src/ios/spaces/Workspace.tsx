@@ -78,6 +78,7 @@ function IOSSpace(props: WorkspaceProps) {
   } = useWorkspace(props, appearance, {
     feedbackOnly: true,
     foldExecution: true,
+    branchSheet: true,
     multiline: true,
     route,
     scroll: listScroll,

@@ -1,3 +1,4 @@
+import {BranchPicker} from './BranchPicker';
 import {chord,mac,primary} from '../shortcuts';
 import {titleFromPrompt} from './topicTitle';
 import type {WorkspaceApi} from '../../api/workspace';
@@ -35,7 +36,7 @@ function restoreFiles(key:string):DraftAttachment[]{
   }
   return [...uploaded,...names.map(name=>({name}))];
 }
-export function TopicCreateDialog({foldExecution,multiline,appearance,api,projects,initialProject,initialHost='',initialPrompt='',source,destination,paused=false,close,created}:{foldExecution?:boolean;multiline?:boolean;paused?:boolean;source?:RaceSource;destination?:{sessions:SessionTask[];fork?:SessionTask;prompt?:string;promptTask?:string;id:string;title:string;racing:boolean;start:(task:SessionTask)=>void};appearance:Appearance;api:WorkspaceApi;projects:TopicProject[];initialProject:string;initialHost?:string;initialPrompt?:string;close:()=>void;created:(result:CreatedTopic,hostId:string)=>void}){
+export function TopicCreateDialog({branchSheet,foldExecution,multiline,appearance,api,projects,initialProject,initialHost='',initialPrompt='',source,destination,paused=false,close,created}:{branchSheet?:boolean;foldExecution?:boolean;multiline?:boolean;paused?:boolean;source?:RaceSource;destination?:{sessions:SessionTask[];fork?:SessionTask;prompt?:string;promptTask?:string;id:string;title:string;racing:boolean;start:(task:SessionTask)=>void};appearance:Appearance;api:WorkspaceApi;projects:TopicProject[];initialProject:string;initialHost?:string;initialPrompt?:string;close:()=>void;created:(result:CreatedTopic,hostId:string)=>void}){
 
   const autoPrompt=useRef(false);
   const [parent,setParent]=useState(destination?.fork);
@@ -94,6 +95,9 @@ export function TopicCreateDialog({foldExecution,multiline,appearance,api,projec
     if(ref.hostId===hostId)available.push({...item,id:ref.id});
   }
   const selected=available.find(item=>item.id===project);
+  const [branch,setBranch]=useState('');
+  const canChooseBranch=!!selected&&!parent&&!source;
+  useEffect(()=>setBranch(''),[hostId,project]);
   const projectAgent={agent:selected?.default_agent||'codex',provider_id:selected?.default_provider_id||undefined,model:selected?.default_model||undefined};
   function switchHost(next:string){
     if(next===hostId)return;
@@ -143,9 +147,10 @@ export function TopicCreateDialog({foldExecution,multiline,appearance,api,projec
     try{setUploading(files.some(item=>item.file));const uploaded=await uploadAttachments(api,hostId,files);
     setUploading(false);offlineDrafts()?.setItem(draftKey+'.uploaded',JSON.stringify(uploaded));
     const fork=parent?{fork_from:workspaceRef(parent.id).id,fork_at:parent.completed_event}:undefined;
-    const race={kind,...fork,contestants:entries.map(({agent,worker,prompt})=>({agent,worker:team?worker:undefined,prompt:parent?prompt:undefined})),commander:source?.commander,automatic};
+    const base_branch=canChooseBranch&&branch||undefined;
+    const race={kind,base_branch,...fork,contestants:entries.map(({agent,worker,prompt})=>({agent,worker:team?worker:undefined,prompt:parent?prompt:undefined})),commander:source?.commander,automatic};
     const topicId=source?.id??destination?.id;
-    const payload={attachments:uploaded,prompt,
+    const payload={base_branch:racing?undefined:base_branch,attachments:uploaded,prompt,
       commander:multi?lead:undefined,
       ...(topicId?(racing?{id:topicId}:{topic_id:topicId,title}):{project_id:project,title,auto_title:true}),
       ...(racing?{race}:destination?{...agent,...fork,collaborate:multi}:{...agent,orchestrate:multi})};
@@ -218,6 +223,7 @@ export function TopicCreateDialog({foldExecution,multiline,appearance,api,projec
       </div>
       </div>
       <footer>
+        {canChooseBranch&&<BranchPicker sheet={branchSheet} key={hostId+'/'+project} api={api} hostId={hostId} id={project} session={!!destination} disabled={busy} value={branch} choose={setBranch}/>}
         {error&&<p role="alert">{error}</p>}
         <SubmitButton disabled={blocked} busy={busy} uploading={uploading}
           progress={racing?uiText('startingRace'):uiText('creating')}>

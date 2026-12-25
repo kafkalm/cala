@@ -1,4 +1,10 @@
 {
+  "selectBranch": "Select branch",
+  "useTopicTree": "Use Topic workspace",
+  "localBranches": "Local",
+  "remoteBranches": "Remote",
+  "searchBranches": "Search branches",
+  "currentBranch": "Current branch",
   "modelAccountCount": "{count} accounts",
   "modelOneAccount": "{count} account",
   "modelApiCount": "{count} APIs",

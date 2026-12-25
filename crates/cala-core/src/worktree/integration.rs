@@ -670,7 +670,7 @@ mod tests {
             })?
             .id;
         let tree = root.join(&id);
-        let (_, initial) = super::super::prepare(&repo, &tree, false).await?;
+        let (_, initial) = super::super::prepare(&repo, &tree, false, None).await?;
         let topics = [Topic {
             id: id.clone(),
             tree: tree.clone(),

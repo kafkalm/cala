@@ -239,3 +239,9 @@
   }
   .branch-prompt {font-size:16px}
 }
+.ios-app .branch-sheet {position:fixed;inset:auto 0 0;z-index:103;margin:0;border-radius:22px 22px 0 0;padding:8px 8px max(12px,env(safe-area-inset-bottom));outline:none}
+.branch-sheet h2 {text-align:center;font-size:var(--type-section);line-height:var(--leading-section);margin:8px}
+.branch-sheet h2:before {content:'';display:block;width:36px;height:4px;border-radius:2px;background:var(--seam);margin:0 auto 12px}
+.branch-sheet .branch-picker {max-height:54dvh}
+.branch-sheet .branch-search input {font-size:1rem;line-height:var(--leading-title)}
+.branch-sheet button,.ios-app .branch-trigger {min-height:44px}
