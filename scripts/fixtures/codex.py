@@ -406,6 +406,15 @@ for line in sys.stdin:
             if '统计本周的回归次数。' in prompt:
                 continue
             if prompt in ('fixture-stream', 'fixture-stream-stop', '手机发起'):
+                if prompt == 'fixture-stream':
+                    event('item/agentMessage/delta', dict(threadId=thread, turnId=turn, delta='我'))
+                    time.sleep(.12)
+                    event('item/completed', dict(threadId=thread, turnId=turn,
+                          item=dict(id='progress', type='agentMessage', text='我查一下。')))
+                    cli('task', 'search', 'fork')
+                    cli('project', 'list')
+                    cli('task', 'search', 'parent')
+                    time.sleep(1.2)
                 for part in ['正在整理', '结果。<a2', 'ui>root = Text("完成")</a2ui>']:
                     event('item/agentMessage/delta',dict(threadId=thread,turnId=turn,delta=part))
                     time.sleep(.12)

@@ -19,6 +19,7 @@ mod files;
 pub(crate) mod schedules;
 mod stream;
 pub(crate) use stream::Streams;
+pub(super) use stream::{read_kind, record_read};
 mod surface;
 use super::{ApiResult, App};
 use anyhow::{bail, ensure, Context, Result};

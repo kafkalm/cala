@@ -1,4 +1,6 @@
-import { useState } from 'react';
+import { useState, useSyncExternalStore } from 'react';
+import { WorkingTime } from '../WorkingTime';
+import type { Timeline } from './useConversation';
 import {
   ArrowDown,
   Check,
@@ -90,12 +92,25 @@ export function StateIcon({ job }: { job: Job }) {
   return <Icon size={16} />;
 }
 
+const readLabels: Record<string, Parameters<typeof t>[0]> = {
+  search: 'botReadSearch',
+  history: 'botReadHistory',
+  changes: 'botReadChanges',
+  files: 'botReadFiles',
+  sessions: 'botReadSessions',
+  board: 'botReadBoard',
+  race: 'botReadRace',
+  requests: 'botReadRequests',
+};
+
 function Work({
+  replies,
   job,
   expanded,
   toggle,
   controls,
 }: {
+  replies: Timeline['replies'];
   job: Job;
   expanded: boolean;
   toggle: () => void;
@@ -107,6 +122,15 @@ function Work({
   const label = title(job, jobs);
   const p = job.progress;
   const running = job.state === 'running';
+  const reads = useSyncExternalStore(replies.subscribe, () => running ? replies.reads(job.id) : undefined);
+  const actions = reads?.flatMap(([kind, count]) => {
+    const key = readLabels[kind];
+    return key ? [t(key) + (count > 1 ? ' × ' + count : '')] : [];
+  });
+  const automatic = running && !p && !job.request;
+  const named = job.parent || job.schedule;
+  const latest = actions?.at(-1);
+  const headline = automatic && !named ? latest ?? step(job) : label;
   const destination = !running && job.state !== 'stopping' && job.state !== 'stopped' ? job.result : undefined;
   const show = expanded && (running || job.state === 'stopping');
   async function stop() {
@@ -127,13 +151,18 @@ function Work({
         className="bot-chip"
         aria-expanded={running ? show : undefined}
         aria-disabled={!running && !destination}
-        title={label + ' · ' + step(job)}
+        title={label + ' · ' + (automatic && latest ? latest : step(job))}
         onClick={() => (destination ? nav.jump(destination) : running && toggle())}
       >
         <StateIcon job={job} />
-        <strong>{label}</strong>
+        <strong>{headline}</strong>
         <span>
-          <JobStep job={job} />
+          {automatic ? (
+            <>
+              {named && latest ? latest + ' · ' : null}
+              <WorkingTime clock since={job.at} />
+            </>
+          ) : <JobStep job={job} />}
         </span>
         {destination ? (
           <ArrowDown size={14} />
@@ -168,7 +197,7 @@ function Work({
           <div>
             <div className="bot-steps">
               <ol>
-                {p?.past.map((item, i) => (
+                {(p?.past ?? actions)?.map((item, i) => (
                   <li key={i}>
                     <CircleCheck size={15} />
                     {item}
@@ -214,11 +243,13 @@ function Work({
 }
 
 export function Jobs({
+  replies,
   items,
   expanded,
   setExpanded,
   controls,
 }: {
+  replies: Timeline['replies'];
   items: Job[];
   expanded?: string;
   setExpanded: (id?: string) => void;
@@ -234,6 +265,7 @@ export function Jobs({
       {visible.map((job) => (
         <Work
           key={job.id}
+          replies={replies}
           job={job}
           controls={controls}
           expanded={expanded === job.id}

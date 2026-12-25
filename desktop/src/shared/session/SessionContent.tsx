@@ -1,3 +1,4 @@
+import {WorkingTime} from '../WorkingTime';
 import { clickMatches, shortcutLabel, useShortcuts } from '../shortcuts';
 import {flushSync} from 'react-dom';
 import {workspaceError} from '../../api/workspace';
@@ -327,18 +328,6 @@ function ActivityStep({entry,working=false}:{entry:ChatEntry;working?:boolean}){
     <summary>{label}<ChevronDown size={14}/></summary>
     <pre>{entry.command}{entry.command&&entry.text?'\n':''}{entry.text}</pre>
   </details>;
-}
-function WorkingTime({since,clock=false}:{since:number;clock?:boolean}){
-  const [now,setNow]=useState(Date.now);
-  useEffect(()=>{
-    const timer=setInterval(()=>setNow(Date.now()),1000);
-    return()=>clearInterval(timer);
-  },[]);
-  if(clock){
-    const seconds=Math.max(0,Math.floor((now-since)/1000));
-    return <time>{Math.floor(seconds/60)}:{String(seconds%60).padStart(2,'0')}</time>
-  }
-  return <>{uiText('workedFor',{duration:duration(Math.max(0,now-since))})}</>;
 }
 function ActivityGroup({entries,working}:{entries:ChatEntry[];working:boolean}){
   const active=working&&entries.findLast(e=>e.status==='running');

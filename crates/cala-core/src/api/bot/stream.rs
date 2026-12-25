@@ -1,5 +1,5 @@
-//! Transient assistant text. A slow or reconnecting reader can skip any
-//! number of revisions and still reconstruct the current drafts.
+//! Transient assistant text and successful workspace reads. Slow or reconnecting
+//! readers can skip revisions and still reconstruct the current turn.
 use super::*;
 use std::{collections::HashMap, time::Duration};
 use tokio::sync::watch;
@@ -8,6 +8,8 @@ use tokio::sync::watch;
 struct Snapshot {
     revision: u64,
     replies: HashMap<String, String>,
+    // One counter per kind, in order of last use. No query or output text.
+    reads: HashMap<String, Vec<(&'static str, usize)>>,
     // Retain only the offset of the last contiguous append. Readers that
     // miss a frame receive the full current drafts, without a replay queue.
     append: Option<(String, usize)>,
@@ -27,6 +29,7 @@ impl Snapshot {
             result["append"] = json!({"flow":flow,"text":&self.replies[flow][*start..]});
         } else {
             result["replies"] = json!(self.replies);
+            result["reads"] = json!(self.reads);
         }
     }
 }
@@ -52,7 +55,61 @@ fn prose(text: &str) -> &str {
     }
 }
 
+pub(in crate::api) fn read_kind(path: &str, query: Option<&str>) -> Option<&'static str> {
+    match path
+        .strip_prefix("/v1/")?
+        .split('/')
+        .collect::<Vec<_>>()
+        .as_slice()
+    {
+        ["tasks"] if query.is_some_and(|q| q.split('&').any(|s| s.starts_with("q="))) => {
+            Some("search")
+        }
+        ["tasks", _, "session", "history"] | ["tasks", _, "result"] => Some("history"),
+        ["tasks", _, "changes"] => Some("changes"),
+        ["tasks", _, "files"] | ["bot", "files", ..] => Some("files"),
+        ["tasks"] | ["tasks", _] | ["project-sessions"] => Some("sessions"),
+        ["topics"]
+        | ["snapshot"]
+        | ["spaces", _, "snapshot"]
+        | ["workspace", "spaces", _, "snapshot"] => Some("board"),
+        ["races", _] => Some("race"),
+        ["bot", "attention"] | ["tasks", _, "requests"] => Some("requests"),
+        _ => None,
+    }
+}
+
+pub(in crate::api) fn record_read(app: &App, token: &str, kind: &'static str) {
+    // A slow remote read may outlive its turn. Finish holds this same lock.
+    let db = app.db.0.lock().unwrap();
+    let Some(turn) = operations::authorize(&db, token, "") else {
+        return;
+    };
+    app.bot_streams.0.send_modify(|state| {
+        let reads = state.reads.entry(turn.flow).or_default();
+        let count = reads
+            .iter()
+            .position(|(key, _)| *key == kind)
+            .map_or(0, |i| reads.remove(i).1);
+        reads.push((kind, count + 1));
+        state.append = None;
+        state.revision += 1;
+    });
+}
+
 impl Streams {
+    pub(super) fn finish(&self, flow: &str) {
+        self.0.send_if_modified(|state| {
+            let draft = state.replies.remove(flow);
+            if state.reads.remove(flow).is_none() && draft.is_none() {
+                return false;
+            }
+            state.append = None;
+            state.revision += 1;
+            true
+        });
+    }
+
     pub(super) fn publish(&self, flow: &str, text: &str) {
         let text = prose(text);
         self.0.send_if_modified(|state| {
@@ -145,9 +202,29 @@ fn contiguous_readers_get_the_suffix_and_late_readers_resynchronize() {
         read(1),
         json!({"stream":2,"append":{"flow":"a","text":"一段"}})
     );
-    assert_eq!(read(0), json!({"stream":2,"replies":{"a":"第一段"}}));
+    assert_eq!(
+        read(0),
+        json!({"stream":2,"replies":{"a":"第一段"},"reads":{}})
+    );
     streams.publish("a", "新回复");
-    assert_eq!(read(2), json!({"stream":3,"replies":{"a":"新回复"}}));
+    assert_eq!(
+        read(2),
+        json!({"stream":3,"replies":{"a":"新回复"},"reads":{}})
+    );
     streams.publish("a", "");
-    assert_eq!(read(3), json!({"stream":4,"replies":{}}));
+    assert_eq!(read(3), json!({"stream":4,"replies":{},"reads":{}}));
+}
+
+#[test]
+fn read_kinds_use_only_the_route_and_presence_of_a_search() {
+    assert_eq!(read_kind("/v1/tasks", Some("topic_id=1")), Some("sessions"));
+    assert_eq!(
+        read_kind("/v1/tasks", Some("space=personal&q=fork")),
+        Some("search")
+    );
+    for route in ["/v1/tasks/a/session/history", "/v1/tasks/a/result"] {
+        assert_eq!(read_kind(route, None), Some("history"));
+    }
+    assert_eq!(read_kind("/v1/bot/updates", None), None);
+    assert_eq!(read_kind("/v1/bot/jobs/a/wait", None), None);
 }

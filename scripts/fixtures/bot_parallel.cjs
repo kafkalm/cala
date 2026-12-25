@@ -93,7 +93,8 @@ module.exports = async ({ win, app, api, shot, panel, base, pause, errors, chrom
   const preferences = bot.locator('.bot-settings');
   await preferences.locator('.combined-agent-trigger').waitFor();
   assert.equal(await preferences.getByText('Agent', { exact: true }).count(), 1);
-  assert.ok(await preferences.locator('#bot-dictation').isVisible());
+  assert.equal(await preferences.locator('#bot-dictation,.lucide-mic').count(), 0);
+  assert.equal(await preferences.locator('.bot-line').count(), 1);
   await win.keyboard.press('Escape');
   await bot.locator('.bot-pulse .bot-first').waitFor();
 
@@ -127,7 +128,7 @@ module.exports = async ({ win, app, api, shot, panel, base, pause, errors, chrom
     await shot(phone, 'ios-welcome');
     await phone.locator('.ios-bot-nav [data-pane=settings]').tap();
     await phone.locator('.bot-settings .combined-agent-trigger').waitFor();
-    assert.equal(await phone.locator('#bot-dictation,.bot-trigger[aria-keyshortcuts]').count(), 0);
+    assert.equal(await phone.locator('#bot-dictation,.bot-settings .lucide-mic,.bot-trigger[aria-keyshortcuts]').count(), 0);
     await phone.locator('.ios-bot-bar button').last().tap();
     await phoneComposer.waitFor();
 
@@ -170,6 +171,14 @@ module.exports = async ({ win, app, api, shot, panel, base, pause, errors, chrom
     await phone.locator('.bot-request [type=submit]').tap();
     await message('已选择预发布环境').waitFor();
     await win.locator('.bot-request').waitFor({ state: 'detached' });
+    await send('fixture-stream');
+    await Promise.all([win, phone].map(async (view) => {
+      const progress = view.locator('.bot-chip').filter({ hasText: '已搜索会话 × 2' });
+      await progress.click();
+      await view.locator('.bot-expand[data-open=true]').getByText('已查看看板').waitFor();
+      await view.locator('[data-stream]').filter({ hasText: '正在整理结果。' }).waitFor();
+      await progress.waitFor({ state: 'detached' });
+    }));
     await phone.locator('.ios-bot-nav [data-pane=pulse]').tap();
     await phone.locator('.bot-pulse [data-pane=files]').tap();
     assert.equal(await phone.locator('.ios-bot-back:visible').count(), 1);

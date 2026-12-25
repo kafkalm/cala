@@ -408,6 +408,7 @@ async fn auth(
     let Some(token) = bearer(&req) else {
         return unauthorized();
     };
+    let mut bot_read = None;
     if token.starts_with("bot-") && token != app.token {
         let Some(path) = mesh::bot_path(req.method(), req.uri().path()) else {
             return unauthorized();
@@ -421,6 +422,9 @@ async fn auth(
                 "Unavailable to Cala Bot. See cala bot capabilities".into(),
             )
             .into_response();
+        }
+        if req.method() == "GET" {
+            bot_read = bot::read_kind(&path, req.uri().query()).map(|kind| (token.to_owned(), kind));
         }
         req.extensions_mut().insert(turn);
     } else if token.starts_with("session-") && token != app.token {
@@ -445,7 +449,13 @@ async fn auth(
     if let Err(e) = mesh::authenticate(&app, &mut req) {
         return e.into_response();
     }
-    next.run(req).await
+    let response = next.run(req).await;
+    if let Some((token, kind)) = bot_read {
+        if response.status().is_success() {
+            bot::record_read(&app, &token, kind);
+        }
+    }
+    response
 }
 
 impl From<crate::commands::CommandError> for ApiError {

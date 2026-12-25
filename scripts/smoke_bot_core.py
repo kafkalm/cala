@@ -350,6 +350,7 @@ with tempfile.TemporaryDirectory(prefix='cala-steward-') as tmp:
         def stream(flow):
             version=api('workspace/activity?tab=chat')['version']
             cursor,text=0,''
+            progress = False
             for _ in range(12):
                 update=api(f'bot/updates?after={version}&stream={cursor}')
                 version,cursor=update['version'],update['stream']
@@ -359,14 +360,19 @@ with tempfile.TemporaryDirectory(prefix='cala-steward-') as tmp:
                 else:
                     text=update.get('replies',{}).get(flow,'')
                 assert '<' not in text,update
+                progress |= text == '我查一下。'
                 if text=='正在整理结果。':
+                    assert flow != home or progress, 'missing completed progress message'
                     return cursor
             raise AssertionError('missing streamed response')
         assert send('fixture-stream',home=True)==home
-        stream(home)
+        cursor=stream(home)
+        snapshot=api('bot/updates?after=0&stream=0')
+        assert snapshot['reads'][home]==[['board',1],['search',2]],snapshot['reads']
         assert job(home)['state']=='running'
         assert api('workspace/activity?flow='+home)['items'][0]['kind']=='user'
         wait(lambda: job(home)['state']=='idle')
+        assert home not in api(f'bot/updates?after=0&stream={cursor}')['reads']
         rows=api('workspace/activity?flow='+home)['items']
         assert rows[0]['kind']=='show' and rows[1]['kind']=='user' and '完成' in rows[0]['text'],rows[0]
         other=send('fixture-stream-stop')

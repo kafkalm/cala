@@ -131,7 +131,7 @@
 
 .bot-tool-scroll .bot-next{color:var(--bot-accent);margin-block:-4px 20px}
 .bot-toggle{flex:none}
-.bot-sheet .bot-toggle .topic-switch,.bot-sheet .bot-settings .topic-switch{flex:none}
+.bot-sheet .bot-toggle .topic-switch{flex:none}
 .bot-sheet .topic-switch[aria-checked=true]{background:var(--action-fill)}
 .bot-sheet .topic-switch>span{display:grid;place-items:center}
 .bot-prose{line-height:1.73;margin:16px 0;font-size:14px}
@@ -150,7 +150,7 @@
 .bot-memory-actions button{height:28px;min-width:25px;display:grid;place-items:center;border-radius:7px;color:var(--text-secondary)}
 .bot-memory-actions button:first-child:not(:has(svg)){margin-right:auto;color:var(--bot-accent)}
 .bot-memory textarea{margin-bottom:10px}
-.bot-settings :is(.bot-section-heading,.combined-agent){display:flex;align-items:center;justify-content:space-between;margin-block:16px;min-height:38px;gap:16px}
+.bot-settings .combined-agent{display:flex;align-items:center;justify-content:space-between;margin-block:16px;min-height:38px;gap:16px}
 .bot-settings .combined-agent-label{flex:none;margin:0;font:inherit}
 .bot-settings .combined-agent-trigger{display:flex;align-items:center;gap:8px;min-height:34px;padding:4px 8px;border-radius:9px;border:1px solid var(--bot-line);background:var(--card);text-align:start}
 .bot-settings .combined-agent-trigger:hover,.bot-settings .combined-agent-trigger[aria-expanded=true]{border-color:var(--action-focus)}

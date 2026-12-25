@@ -11,7 +11,6 @@ import { BotConversation, useBot, type Bot } from '../../shared/bot/BotSheet';
 import { AgentIcon, agentNames } from '../../shared/topics/AgentPicker';
 import type { BotProps, BotMode, Pane, Controls } from '../../shared/bot/model';
 import { BotVoice } from './BotVoice';
-import { ShortcutSetting } from './ShortcutSetting';
 
 const overviewIcons = {
   jobs: <Activity size={17} />,
@@ -129,7 +128,7 @@ export function BotTrigger({ mode, change }: Display) {
 export function CalaBot({ mode, change, voice, ...props }: BotProps & Display & { voice: number }) {
   const side = mode === 'side';
   const bot = useBot(
-    { ...props, mode, preferences: <ShortcutSetting />, overviewIcons },
+    { ...props, mode, overviewIcons },
     {
       layout: side ? 'stack' : 'split',
       close: () => change(undefined),

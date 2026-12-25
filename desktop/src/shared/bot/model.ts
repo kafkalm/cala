@@ -24,7 +24,6 @@ export type BotProps = {
 };
 export type Workspace = BotProps & {
   mode?: BotMode;
-  preferences?: React.ReactNode;
   overviewIcons?: Record<'jobs' | 'files' | 'schedules', React.ReactNode>;
 };
 export type State = 'running' | 'waiting' | 'stopping' | 'stopped' | 'error' | 'interrupted' | 'idle';

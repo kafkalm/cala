@@ -27,25 +27,29 @@ type Conversation = {
 };
 const empty: Conversation = { entries: [], jobs: [], active: [], version: 0, loaded: false };
 
+type Reads = [string, number][];
 type Signal = {
+  reads?: Record<string, Reads>;
   version: number;
   stream?: number;
   replies?: Record<string, string>;
   append?: { flow: string; text: string };
 };
 
-// Only the live reply component subscribes. Markdown chunks never rebuild the
+// Live replies and job chips subscribe separately. Markdown chunks never rebuild the
 // durable timeline, scroll index or offline cache.
 function liveReplies() {
   let snapshot: Record<string, string> = {};
+  const activity = new Map<string, Reads>();
   const listeners = new Set<() => void>();
   return {
     read: () => snapshot,
+    reads: (id: string) => activity.get(id),
     subscribe(listener: () => void) {
       listeners.add(listener);
       return () => { listeners.delete(listener); };
     },
-    update(source: string, { replies, append }: Pick<Signal, 'replies' | 'append'>) {
+    update(source: string, { replies, append, reads }: Pick<Signal, 'replies' | 'append' | 'reads'>) {
       const key = (flow: string) => source ? source + '~' + flow : flow;
       if (append) {
         const id = key(append.flow);
@@ -54,6 +58,8 @@ function liveReplies() {
         const next = Object.fromEntries(Object.entries(snapshot).filter(([id]) => ownerOf(id) !== source));
         for (const [flow, text] of Object.entries(replies ?? {})) next[key(flow)] = text;
         snapshot = next;
+        for (const id of activity.keys()) if (ownerOf(id) === source) activity.delete(id);
+        for (const [flow, steps] of Object.entries(reads ?? {})) activity.set(key(flow), steps);
       }
       for (const listener of listeners) listener();
     },

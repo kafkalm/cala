@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Bookmark, Check, ChevronRight, LoaderCircle, Mic, Pencil, Trash2 } from 'lucide-react';
+import { Bookmark, Check, ChevronRight, LoaderCircle, Pencil, Trash2 } from 'lucide-react';
 import { uiText as t } from '../../i18n';
 import { workspaceApi as api } from '../../api/workspace';
 import { AgentPicker, useInstalledAgents } from '../topics/AgentPicker';
@@ -23,12 +23,6 @@ export function Preferences({ controls: { agent, workspace, nav } }: { controls:
           void saveAgent(next, workspace.host).catch(nav.error).finally(() => setSaving(false));
         }}
       />
-      {workspace.preferences}
-      <button className="bot-line" onClick={workspace.voiceSettings}>
-        <Mic size={16} />
-        {t('botVoiceSetup')}
-        <ChevronRight size={15} />
-      </button>
       <button className="bot-line" onClick={() => nav.open('memory')}>
         <Bookmark size={16} />
         {t('botMemory')}

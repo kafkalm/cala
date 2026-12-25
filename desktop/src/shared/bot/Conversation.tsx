@@ -584,7 +584,7 @@ export function Conversation({ empty, timeline, controls, visible, destination, 
                             <Result entry={plan} controls={controls} job={job} retry={retry} />
                           </div>
                         )}
-                        <Jobs items={rows} expanded={expanded} setExpanded={expand} controls={controls} />
+                        <Jobs replies={timeline.replies} items={rows} expanded={expanded} setExpanded={expand} controls={controls} />
                         {job?.state === 'interrupted' && (
                           <button className="bot-link" onClick={() => retry(job)}>
                             <RotateCcw size={14} />
