@@ -755,6 +755,25 @@ with tempfile.TemporaryDirectory(prefix='cala-test-') as tmp:
         del env['CALA_TEST_EXTERNAL_HISTORY']
         del env['CALA_SESSION_IDLE_SECS']
         start()
+        # Session commands must never become regular turns, regardless of adapter.
+        for agent in ('codex','claude','agy','opencode','pi','dsh'):
+            tid=create(agent,'context sample')
+            session=wait(tid)['session']
+            reply='/v1/tasks/'+tid+'/reply'
+            if agent in ('codex','claude','agy'):
+                op=request(reply,{'prompt':' /compact '})['operation']
+                assert compact_done(tid)==dict(op,status='succeeded'),agent
+            else:
+                assert request(reply,{'prompt':'/compact'},status=409)['error']=='unsupported',agent
+            assert request(reply,{'prompt':'/clear','expected_idle':True})['status']=='cleared'
+            cleared=wait(tid)['session']
+            assert cleared['id']==session['id'] and not cleared['native_session_id'] and not cleared['context_usage'],agent
+            request(reply,{'prompt':'hello','expected_idle':True})
+            assert wait(tid)['session']['native_session_id'],agent
+            with sqlite3.connect(data/'cala.sqlite') as c:
+                starts=[json.loads(row[0]) for row in c.execute("SELECT payload FROM events WHERE task_id=? AND kind='started' ORDER BY id",(tid,))]
+                assert [item['prompt'] for item in starts]==['context sample','hello'] and not starts[-1]['resumed'],agent
+            print('PASS: session commands for',agent)
         tid=create('opencode','hello')
         wait(tid)
         assert submit(tid,409)['error']=='unsupported'
@@ -763,8 +782,11 @@ with tempfile.TemporaryDirectory(prefix='cala-test-') as tmp:
         before=pending(tid)
         assert submit(tid,409)['error']=='waiting_for_user' and pending(tid)==before
         tid=create('codex','hold')
-        active(tid)
+        turn=active(tid)
         assert submit(tid,409)['error']=='running'
+        for cmd in ('/clear','/compact'):
+            assert request('/v1/tasks/'+tid+'/reply',{'prompt':cmd},status=409)['error']=='Task is still active'
+            assert request('/v1/tasks/'+tid+'/steer',{'prompt':cmd,'expected_turn_id':turn},status=409)['error']=='Task is still active'
         request('/v1/tasks/'+tid+'/interrupt',{})
         tid=create('codex','context sample')
         wait(tid)

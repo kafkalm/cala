@@ -9,7 +9,7 @@ import type { SearchHit } from '../navigation/useGoTo';
 import { renderedMatches } from '../../ui/textMatches';
 import { TurnNavigator } from './TurnNavigator';
 import { ChatSwitch, SideChat, useSideChat } from './SideChat';
-import { sideQuestion } from './completion';
+import { isContextCommand, sideQuestion } from './completion';
 import { GitStatus } from '../monitor/MergeQueue';
 import { pollWhileVisible } from '../spaces/workspacePolling';
 import { boardTaskStatus, type TopicGit } from '../spaces/boardModel';
@@ -26,7 +26,7 @@ import {
 } from '../../api/offline';
 
 import { ComposerInput } from './ComposerInput';
-import { ContextWindow } from './ContextWindow';
+import { compactError, ContextWindow } from './ContextWindow';
 import { VoiceInput } from './VoiceInput';
 import type { SessionReply } from './transcript';
 import { useSendMode, useSessionQueue } from './SessionMessaging';
@@ -575,8 +575,14 @@ export function useSession(
   const activeAgent = task.session.agent;
   const [restoring, setRestoring] = useState(false);
   const [showRestore, setShowRestore] = useState(false);
-  const waiting = !running && (restoring || queued.some(m => m.state !== 'paused'));
-  const action = waiting ? 'queue' : running ? (sendMode === 'queue' || !canSteer ? 'queue' : 'steer') : 'reply';
+  const last = events.at(-1);
+  const compacting = !hasLater && (last?.kind === 'session.compact.turn' ||
+    (last?.kind === 'session.compact' && last.payload.status === 'running'));
+  const waiting = !running && (restoring || compacting || queued.some(m => m.state !== 'paused'));
+  // Context commands run between turns. Keep subsequent prompts behind them.
+  const commandPending = (!attachments.length && isContextCommand(draft)) ||
+    queued.some(m => !m.attachments?.length && isContextCommand(m.prompt) && m.state !== 'paused');
+  const action = waiting ? 'queue' : running ? (commandPending || sendMode === 'queue' || !canSteer ? 'queue' : 'steer') : 'reply';
   const hasMessage = !!draft.trim();
   const showStop = pending === 'stop' || (running && !hasMessage && pending !== 'send');
   const question = sideQuestion(draft);
@@ -670,6 +676,8 @@ export function useSession(
       (rows) => {
         const tail = rows.at(-1);
         if (tail && tail.id > newest) {
+          if (newest && (tail.kind === 'session.cleared' ||
+              (tail.kind === 'session.compact' && tail.payload.status === 'succeeded'))) contextCompacted();
           newest = tail.id;
           lastOutput = performance.now();
         }
@@ -896,7 +904,7 @@ export function useSession(
       const message = workspaceError(e);
       if (/^HTTP 4/.test(message)) recordDelivery(false);
       if (message.startsWith('HTTP 409') && samePairing()) await refresh();
-      return message;
+      return prompt.trim() === '/compact' ? compactError(message) : message;
     }
   }
   async function control(action: 'run' | 'stop') {
@@ -1065,7 +1073,7 @@ export function useSession(
     for (let i = events.length - 1; i >= 0; i--) {
       const event = events[i];
       if (event.kind === 'completed') return event.payload.turn?.id as string | undefined;
-      if (['turn.started', 'session.ready', 'session.compact'].includes(event.kind)) return;
+      if (['turn.started', 'session.ready', 'session.compact', 'session.cleared'].includes(event.kind)) return;
     }
   }, [visible, hasLater, activeAgent, task.status, task.race_state, task.orchestration_id, events]);
   const entries = useMemo(
@@ -1151,7 +1159,7 @@ export function useSession(
   const runLabel =
     task.status === 'queued'
       ? t('spaceRun')
-      : !inactive && task.status === 'failed' && !task.session.native_session_id
+      : !inactive && task.status === 'failed' && !task.session.native_session_id && !events.some(row => row.kind === 'session.cleared')
         ? uiText('retry')
         : undefined;
 

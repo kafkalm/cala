@@ -58,3 +58,12 @@ test('changing pairing prevents the fallback', async () => {
   await sendTurn('old', d);
   assert.deepEqual(d.calls, ['steer old']);
 });
+
+test('a prompt racing compaction waits, unsupported commands stay in the composer', async () => {
+  const busy = delivery('', 'HTTP 409: Session compaction in progress');
+  await sendTurn(undefined, busy);
+  assert.deepEqual(busy.calls, ['reply', 'queue']);
+  const rejected = delivery('', 'HTTP 409: unsupported');
+  await assert.rejects(sendTurn(undefined, rejected), /unsupported/);
+  assert.deepEqual(rejected.calls, ['reply']);
+});

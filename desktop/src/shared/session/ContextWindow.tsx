@@ -18,6 +18,23 @@ type CompactStatus = {
   operation: CompactOperation | null;
 };
 
+function compactReasons(): Record<string, string> {
+  return {
+    unsupported: uiText('thisAgentDoesNotSupportCompaction'),
+    compacting: uiText('compacting'),
+    waiting_for_user: uiText('resolveThePendingRequestFirst'),
+    running: uiText('availableAfterThisTurn'),
+    no_session: uiText('sessionHasNotStarted'),
+    session_offline: uiText('sessionIsOffline'),
+    switch_pending: uiText('agentSwitchPending'),
+  };
+}
+
+export function compactError(message: string) {
+  const reasons = compactReasons();
+  return reasons[message.replace(/^HTTP 409[: ·]+/, '')] ?? message;
+}
+
 const categories = {
   conversation: ['contextConversation', '#4385f8'],
   skills: ['contextSkills', '#9568ec'],
@@ -310,15 +327,7 @@ export function ContextWindow({
   const level = used == null ? 'unknown' : used >= 90 ? 'critical' : used >= 60 ? 'warning' : 'normal';
   const label = uiText('contextWindow');
   const format = (n: number | null | undefined) => (n == null ? '—' : n.toLocaleString(currentLocale()));
-  const reasons: Record<string, string> = {
-    unsupported: uiText('thisAgentDoesNotSupportCompaction'),
-    compacting: uiText('compacting'),
-    waiting_for_user: uiText('resolveThePendingRequestFirst'),
-    running: uiText('availableAfterThisTurn'),
-    no_session: uiText('sessionHasNotStarted'),
-    session_offline: uiText('sessionIsOffline'),
-    switch_pending: uiText('agentSwitchPending'),
-  };
+  const reasons = compactReasons();
   const disabled = running || !status?.can_compact;
   const hint = disabled && status?.reason ? reasons[status.reason] || status.reason : undefined;
   const notice =

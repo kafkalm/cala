@@ -19,8 +19,8 @@ export async function sendTurn(turn: string | undefined, delivery: {
   try {
     await delivery.reply();
   } catch (error) {
-    // Another turn started before the idle-only reply reached Core.
-    if (!/^HTTP 409\b.*Task is still active/.test(delivery.workspaceError(error))) throw error;
+    // A turn or compaction started before the idle-only reply reached Core.
+    if (!/^HTTP 409\b.*(?:Task is still active|Session compaction in progress)/.test(delivery.workspaceError(error))) throw error;
     if (delivery.samePairing()) delivery.enqueue();
   }
 }

@@ -19,9 +19,13 @@ export function sideQuestion(draft:string){
   if(/^\/side(?:\s|$)/.test(message))return message.slice(5).trim();
 }
 
-export function sideChoice(token:ReturnType<typeof tokenAt>,label:string):Choice|undefined{
-  if(token?.mark==='/'&&token.start===0&&'side'.startsWith(token.query))
-    return {name:'side',detail:label,insert:'/side'};
+export function commandChoice(token:ReturnType<typeof tokenAt>,name:'clear'|'compact'|'side',label:string):Choice|undefined{
+  if(token?.mark==='/'&&token.start===0&&name.startsWith(token.query))
+    return {name,detail:label,insert:'/'+name};
+}
+export function isContextCommand(draft:string){
+  const text=draft.trim();
+  return text==='/clear'||text==='/compact';
 }
 export function skillChoices(skills:{name:string;detail:string}[],query:string,agent:string):Choice[]{
   const q=query.toLowerCase();

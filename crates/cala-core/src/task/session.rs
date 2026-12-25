@@ -58,6 +58,44 @@ impl Repository<'_> {
         self.1.notify_one();
         Ok(())
     }
+    /// Keep the Task, checkout and event log. The next reply opens a new native thread.
+    pub(crate) fn clear_context(&self, id: &str) -> Result<serde_json::Value> {
+        let mut c = self.0.lock().unwrap();
+        let tx = c.transaction()?;
+        let task = Self::task_on(&tx, id)?;
+        anyhow::ensure!(
+            matches!(task.status.as_str(), "completed" | "failed" | "interrupted"),
+            "Task is still active"
+        );
+        anyhow::ensure!(
+            task.race_state.as_deref() != Some("inactive"),
+            "This race entry is read-only"
+        );
+        super::compact::ensure_idle(&tx, id)?;
+        anyhow::ensure!(
+            !tx.query_row(
+                "SELECT EXISTS(SELECT 1 FROM session_switches WHERE task_id=? AND state='pending')",
+                [id],
+                |r| r.get::<_, bool>(0)
+            )?,
+            "Agent switch pending"
+        );
+        tx.execute("UPDATE session_switches SET state='superseded' WHERE task_id=? AND state IN ('prepared','injected')",[id])?;
+        tx.execute("UPDATE sessions SET provider_id=NULL,active_turn_id=NULL,effective_config=NULL WHERE task_id=?", [id])?;
+        tx.execute(
+            "INSERT INTO events(task_id,kind,payload) VALUES (?,'session.cleared','{}')",
+            [id],
+        )?;
+        tx.commit()?;
+        Ok(serde_json::json!({"id":id,"task_id":id,"status":"cleared"}))
+    }
+
+    pub(super) fn last_clear(c: &rusqlite::Connection, id: &str, before: i64) -> Result<i64> {
+        Ok(c.query_row(
+            "SELECT coalesce(max(id),0) FROM events WHERE task_id=? AND kind='session.cleared' AND id<?",
+            params![id,before], |r|r.get(0))?)
+    }
+
     pub fn bind_native_session(&self, id: &str, provider: &str) -> Result<()> {
         let c = self.0.lock().unwrap();
         let changed = c.execute("UPDATE sessions SET provider_id=?1 WHERE task_id=?2 AND (provider_id IS NULL OR provider_id=?1)", params![provider,id])?;

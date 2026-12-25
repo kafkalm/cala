@@ -559,6 +559,8 @@
   "used": "Usado",
   "contextUsed": "Contexto usado",
   "noMeasurement": "Sin medición",
+  "clearContext": "Borrar contexto",
+  "contextCleared": "Contexto borrado",
   "compact": "Compactar",
   "fileReviewInstruction": "Revisa este archivo según los siguientes comentarios",
   "cut": "Cortar",

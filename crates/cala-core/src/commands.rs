@@ -169,6 +169,7 @@ pub(crate) async fn command(app: &Arc<App>, id: &str, action: Action) -> Command
         }
         let Some(sender) = sessions.get(id) else {
             return match action {
+                Action::Clear => app.db.tasks().clear_context(id).map_err(conflict),
                 Action::Respond { request, response } => {
                     if app
                         .db

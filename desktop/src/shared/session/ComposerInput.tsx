@@ -2,10 +2,10 @@ import { matches } from '../shortcuts';
 import type {WorkspaceApi} from '../../api/workspace';
 import React,{useEffect,useId,useLayoutEffect,useMemo,useRef,useState} from 'react';
 import {Popover} from '@base-ui/react/popover';
-import {CornerDownLeft,FileText,Folder,GitBranch,LoaderCircle,Sparkles} from 'lucide-react';
+import {ArrowRightToLine,CornerDownLeft,Eraser,FileText,Folder,GitBranch,LoaderCircle,Sparkles} from 'lucide-react';
 import {uiText} from '../../i18n';
 import {frontmatter} from './frontmatter';
-import {continuation,insertChoice,sideChoice,skillChoices,tokenAt,type Choice} from './completion';
+import {commandChoice,continuation,insertChoice,skillChoices,tokenAt,type Choice} from './completion';
 
 type ProjectContext={optional?:boolean;id:string;hostId:string;providerId?:string};
 type Props={
@@ -113,9 +113,13 @@ export function ComposerInput({composer,recall,api,taskId,project,agent,turn,dra
       field.focus({preventScroll:true});
   },[ghost,draft,multiline,composer]);
   const lookup=useChoices(api,project?project.id:taskId,agent,token,project);
-  const side=openSide&&sideChoice(token,uiText('sideChat'));
-  const choices=side?[side,...(lookup.choices||[]).filter(item=>item.insert!=='/side')]:lookup.choices;
-  const error=!side&&lookup.error,retry=lookup.retry;
+  const side=openSide&&commandChoice(token,'side',uiText('sideChat'));
+  const context=send&&token?.end===draft.length?token:undefined;
+  const clear=commandChoice(context,'clear',uiText('clearContext'));
+  const compact=commandChoice(context,'compact',uiText('compact'));
+  const commands=[side,clear,compact].filter((item):item is Choice=>!!item);
+  const choices=commands.length?[...commands,...(lookup.choices||[]).filter(item=>!commands.some(cmd=>cmd.insert===item.insert))]:lookup.choices;
+  const error=!commands.length&&lookup.error,retry=lookup.retry;
   const current=error?undefined:choices?.[selected];
   const [limit,setLimit]=useState(40);
   useLayoutEffect(()=>{
@@ -133,7 +137,8 @@ export function ComposerInput({composer,recall,api,taskId,project,agent,turn,dra
   function position(field:HTMLTextAreaElement){
     setCaret(field===document.activeElement&&field.selectionStart===field.selectionEnd?field.selectionEnd:-1);
   }
-  function accept(choice?:Choice){
+  function accept(choice?:Choice,submit=true){
+    if(submit&&choice&&(choice===clear||choice===compact)&&draft===choice.insert){dismiss(true);send?.();return}
     if(side&&choice===side&&token?.end===draft.length){dismiss(true);openSide?.();return}
     const result=choice&&token?insertChoice(draft,token,choice):{value:draft+ghost,caret:draft.length+ghost.length};
     nextCaret.current=result.caret;
@@ -173,7 +178,7 @@ export function ComposerInput({composer,recall,api,taskId,project,agent,turn,dra
           }
           const complete=e.key==='Tab'||(e.key==='ArrowRight'&&caret===draft.length);
           if(plain&&((token&&current&&(e.key==='Enter'||complete))||(ghost&&complete))){
-            e.preventDefault();if(!e.repeat)accept(token?current:undefined);return;
+            e.preventDefault();if(!e.repeat)accept(token?current:undefined,!complete);return;
           }
           if(send&&(multiline ? e.key==='Enter'&&!e.shiftKey : matches('send',e))){e.preventDefault();if(!e.repeat&&!(token&&!choices&&!error))send()}
         }}/>;
@@ -188,7 +193,7 @@ export function ComposerInput({composer,recall,api,taskId,project,agent,turn,dra
               !choices?<span role="status"><LoaderCircle size={15}/>{uiText('loading')}</span>:
               !choices.length?<span role="status">{uiText('noResults')}</span>:
               choices.slice(0,limit).map((item,i)=>{
-                const Icon=item===side?GitBranch:token.mark!=='@'?Sparkles:item.directory?Folder:FileText;
+                const Icon=item===clear?Eraser:item===compact?ArrowRightToLine:item===side?GitBranch:token.mark!=='@'?Sparkles:item.directory?Folder:FileText;
                 return <button type="button" key={item.insert} id={id+'-'+i} role="option" aria-selected={i===selected} tabIndex={-1}
                   title={[item.name,item.detail].filter(Boolean).join(' · ')}
                   onMouseMove={()=>select(i)} onClick={()=>accept(item)}>

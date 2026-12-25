@@ -559,6 +559,8 @@
   "used": "사용됨",
   "contextUsed": "사용한 컨텍스트",
   "noMeasurement": "측정값 없음",
+  "clearContext": "컨텍스트 지우기",
+  "contextCleared": "컨텍스트를 지웠습니다",
   "compact": "압축",
   "fileReviewInstruction": "다음 피드백에 따라 이 파일을 수정하세요",
   "cut": "잘라내기",

@@ -200,7 +200,7 @@ impl Repository<'_> {
         let fresh_fork: bool = c.query_row(
             "SELECT EXISTS(SELECT 1 FROM session_forks f JOIN sessions s ON s.task_id=f.task
              WHERE f.task=?1 AND s.provider_id IS NULL AND NOT EXISTS(
-               SELECT 1 FROM events WHERE task_id=?1 AND kind='session.agent_switched'
+               SELECT 1 FROM events WHERE task_id=?1 AND kind IN ('session.agent_switched','session.cleared')
              ))",
             [id],
             |r| r.get(0),
@@ -208,24 +208,23 @@ impl Repository<'_> {
         if !fresh_fork {
             return Ok(None);
         }
-        Self::inherited(&c, id, vec![]).map(Some)
+        Self::inherited(&c, id, i64::MAX, vec![]).map(Some)
     }
 
     fn context_before(c: &Connection, id: &str, before: i64) -> Result<Vec<Value>> {
-        Self::inherited(c, id, Self::records(c, id, before)?)
+        Self::inherited(c, id, before, Self::records(c, id, before)?)
     }
 
     fn records(c: &Connection, id: &str, before: i64) -> Result<Vec<Value>> {
-        let goal: String =
-            c.query_row("SELECT prompt FROM tasks WHERE id=?", [id], |r| r.get(0))?;
+        let boundary = Self::last_clear(c, id, before)?;
         // A single answer can produce thousands of frame events. Read the
         // actual questions and final replies independently of stream volume.
         let mut q = c.prepare(&format!(
-            "{COLUMNS} AND id<?2 AND kind IN ({MESSAGES},'completed') ORDER BY id"
+            "{COLUMNS} AND id<?2 AND id>?3 AND kind IN ({MESSAGES},'completed') ORDER BY id"
         ))?;
-        let mut rows = q.query(params![id, before])?;
+        let mut rows = q.query(params![id, before, boundary])?;
         let mut history = Vec::new();
-        let mut start = 0;
+        let mut start = boundary;
         let mut complete = false;
         while let Some(row) = rows.next()? {
             let kind = row.get_ref(1)?.as_str()?;
@@ -273,6 +272,11 @@ impl Repository<'_> {
             history.push(json!({"event_id":first["event_id"],"role":"assistant","text":text}));
         }
         history.sort_by_key(|r| r["event_id"].as_i64());
+        if boundary > 0 {
+            return Ok(history);
+        }
+        let goal: String =
+            c.query_row("SELECT prompt FROM tasks WHERE id=?", [id], |r| r.get(0))?;
         if !history
             .first()
             .is_some_and(|first| first["role"] == "user" && first["text"] == goal)
@@ -282,7 +286,12 @@ impl Repository<'_> {
         Ok(history)
     }
 
-    fn inherited(c: &Connection, id: &str, mut history: Vec<Value>) -> Result<Vec<Value>> {
+    fn inherited(
+        c: &Connection,
+        id: &str,
+        mut before: i64,
+        mut history: Vec<Value>,
+    ) -> Result<Vec<Value>> {
         // Walk nested forks without multiplying the history budget. Read each
         // ancestor through its own cutoff, including after a later agent switch.
         let mut cursor = id.to_owned();
@@ -296,6 +305,10 @@ impl Repository<'_> {
             )
             .optional()?
         {
+            if Self::last_clear(c, &cursor, before)? > 0 {
+                break;
+            }
+            before = cutoff + 1;
             let read = format!("cala task read {parent} --before {}", cutoff + 1);
             let mut layer = Self::records(c, &parent, cutoff + 1)?;
             for row in &mut layer {
@@ -319,12 +332,16 @@ impl Repository<'_> {
     // Side questions use a short preview. They never take over the session.
     pub(crate) fn side_context(&self, id: &str) -> Result<Vec<Value>> {
         let c = self.0.lock().unwrap();
-        let goal: String =
-            c.query_row("SELECT prompt FROM tasks WHERE id=?", [id], |r| r.get(0))?;
+        let boundary = Self::last_clear(&c, id, i64::MAX)?;
+        let goal: String = if boundary == 0 {
+            c.query_row("SELECT prompt FROM tasks WHERE id=?", [id], |r| r.get(0))?
+        } else {
+            String::new()
+        };
         let mut q = c.prepare(&format!(
-            "{COLUMNS} AND (kind IN ({MESSAGES}) OR ({FRAMES})) ORDER BY id DESC"
+            "{COLUMNS} AND id>?2 AND (kind IN ({MESSAGES}) OR ({FRAMES})) ORDER BY id DESC"
         ))?;
-        let mut rows = q.query([id])?;
+        let mut rows = q.query(params![id, boundary])?;
         let mut selected = Vec::new();
         let mut end = goal.len().min(48_000);
         while !goal.is_char_boundary(end) {
@@ -355,7 +372,9 @@ impl Repository<'_> {
                 break;
             }
         }
-        selected.push(json!({"role":"user","text":goal_excerpt}));
+        if !goal_excerpt.is_empty() {
+            selected.push(json!({"role":"user","text":goal_excerpt}));
+        }
         selected.reverse();
         Ok(selected)
     }
@@ -558,6 +577,36 @@ mod tests {
         let (_, prompt, _, provider) = db.tasks().claim(id, Some("Use blue"), false).unwrap();
         assert_eq!(prompt, "Original goal\n\nUse blue");
         assert!(provider.is_none());
+    }
+
+    #[test]
+    fn clear_starts_fresh_without_deleting_earlier_history() -> Result<()> {
+        let dir = tempfile::tempdir()?;
+        let db = Db::open(&dir.path().join("db"), dir.path())?;
+        let topic = db.topics().topic("inspiration", "test")?;
+        let tasks = db.tasks();
+        let id = tasks
+            .task(&topic.id, "Test", "Original goal", "ask_for_approval")?
+            .id;
+        tasks.claim(&id, None, false)?;
+        tasks.bind_native_session(&id, "previous")?;
+        assert!(tasks.clear_context(&id).is_err());
+        tasks.finish(&id, "interrupted", json!({}))?;
+        tasks.clear_context(&id)?;
+        let boundary = Repository::last_clear(&db.0.lock().unwrap(), &id, i64::MAX)?;
+        assert_eq!(
+            Repository::context_before(&db.0.lock().unwrap(), &id, boundary)?[0]["text"],
+            "Original goal"
+        );
+        assert!(tasks.side_context(&id)?.is_empty());
+        let (_, prompt, _, provider) = tasks.claim(&id, Some("Next"), false)?;
+        assert_eq!(prompt, "Next");
+        assert!(provider.is_none());
+        let history = Repository::context_before(&db.0.lock().unwrap(), &id, i64::MAX)?;
+        assert_eq!(history.len(), 1);
+        assert_eq!(history[0]["text"], "Next");
+        assert_eq!(tasks.side_context(&id)?[0]["text"], "Next");
+        Ok(())
     }
 
     #[test]

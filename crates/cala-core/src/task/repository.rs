@@ -263,11 +263,13 @@ impl Repository<'_> {
         crate::orchestration::claim(tx, id, dispatch)?;
         // A failed first launch may not have acquired a provider thread yet.
         // A stop before session.ready leaves no native thread carrying the original goal.
+        let cleared = provider.is_none() && Self::last_clear(tx, id, i64::MAX)? > 0;
         let first_reply = reply
-            .filter(|_| !dispatch && status == "interrupted" && provider.is_none())
+            .filter(|_| !dispatch && status == "interrupted" && provider.is_none() && !cleared)
             .map(|message| format!("{prompt}\n\n{message}"));
-        let resume = reply.is_some() && first_reply.is_none() && (!dispatch || provider.is_some());
-        super::validate_start(&status, resume, provider.is_some())?;
+        let continuing = provider.is_some() || cleared;
+        let resume = reply.is_some() && first_reply.is_none() && (!dispatch || continuing);
+        super::validate_start(&status, resume, continuing)?;
         let (access, provider) = Self::apply_next_config(tx, id)?;
         tx.execute(
             "UPDATE tasks SET status='running',reply_review=NULL,unread_event=NULL WHERE id=?1",

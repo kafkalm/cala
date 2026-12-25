@@ -74,7 +74,7 @@ impl Fork {
         let parent = &self.source.id;
         let changed: bool = c.query_row(
             "SELECT EXISTS(SELECT 1 FROM events WHERE task_id=? AND id>?
-             AND kind IN ('started','session.agent_switched','completed','message.steered'))",
+             AND kind IN ('started','session.agent_switched','session.cleared','completed','message.steered'))",
             params![parent, self.cutoff],
             |r| r.get(0),
         )?;
@@ -109,7 +109,7 @@ impl Repository<'_> {
             .query_row(
                 "SELECT thread,turn FROM session_forks WHERE task=?1 AND account=?2
              AND thread IS NOT NULL AND NOT EXISTS(
-                SELECT 1 FROM events WHERE task_id=?1 AND kind='session.agent_switched'
+                SELECT 1 FROM events WHERE task_id=?1 AND kind IN ('session.agent_switched','session.cleared')
              )",
                 params![id, account],
                 |r| Ok((r.get(0)?, r.get(1)?)),

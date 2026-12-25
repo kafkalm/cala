@@ -16,6 +16,7 @@ use tokio::sync::{mpsc, oneshot, watch};
 pub type Sessions = Mutex<HashMap<String, mpsc::Sender<Control>>>;
 pub enum Action {
     Restore,
+    Clear,
     Predict(String),
     ContextUsage,
     Compact(String),
@@ -456,6 +457,17 @@ async fn serve(
             control=rx.recv()=> {
                 let control=control.context("Session command channel closed")?;
                 if matches!(control.action,Action::Start(_) | Action::Switch(_)){exhausted.clear();}
+                if let Action::Clear = control.action {
+                    // Serialize with native restore and retire before accepting another turn.
+                    let result = session.app.db.tasks().clear_context(&session.task);
+                    let cleared = result.is_ok();
+                    if let Some(reply) = control.reply { let _ = reply.send(result); }
+                    if cleared {
+                        session.rpc.retire().await;
+                        return Ok(None);
+                    }
+                    continue;
+                }
                 if let Action::ContextUsage = control.action {
                     // Counting can take seconds. Leave the session loop free for approvals and output.
                     let Some(reply) = control.reply else { continue };
@@ -744,7 +756,7 @@ impl Session {
     }
     async fn control(&mut self, action: Action) -> Result<Value> {
         match action {
-            Action::Switch(_) | Action::ContextUsage | Action::Predict(_) => {
+            Action::Switch(_) | Action::ContextUsage | Action::Predict(_) | Action::Clear => {
                 unreachable!("Handled by runtime supervisor")
             }
             // The command loop starts only after native resume and history import.

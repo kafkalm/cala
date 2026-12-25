@@ -31,7 +31,7 @@ export interface ChatEntry {
   execution?:{steps:ChatEntry[];workedMs?:number;startedAt?:string;finishedAt?:string};
   attachments?:{path:string;name:string}[];
   imageEvent?:number|null;
-  completionEvent?:number;sourceEvent?:number;id:string;kind:'children'|'user'|'assistant'|'change'|'activity'|'image'|'file'|'diff'|'plan'|'receipt'|'browser';text:string;title?:string;
+  completionEvent?:number;sourceEvent?:number;id:string;kind:'children'|'user'|'assistant'|'change'|'context'|'activity'|'image'|'file'|'diff'|'plan'|'receipt'|'browser';text:string;title?:string;
   status?:string;src?:string;path?:string;files?:FilePatch[];steps?:{step:string;status:string}[];
 }
 
@@ -231,7 +231,13 @@ export function transcript(events:SessionEvent[], task:SessionTask, hasEarlier=f
       partialTurn=false;
       startedAt??=event.created_at;
     }
-    if(event.kind==='session.ready'&&p.configuration){
+    if(event.kind==='session.cleared'){
+      entries.set(id,{id,kind:'context',text:uiText('contextCleared'),sourceEvent:event.id});
+    }else if(event.kind==='session.compact'){
+      const key='compact-'+p.id;
+      const text=p.status==='running'?uiText('compacting'):p.status==='succeeded'?uiText('compacted'):p.error||uiText('compactionFailed');
+      entries.set(key,{id:key,kind:'context',text,sourceEvent:event.id});
+    }else if(event.kind==='session.ready'&&p.configuration){
       const from:SessionChoice|undefined=p.previous_configuration??applied;
       const to:SessionChoice=p.configuration;
       applied=to;

@@ -559,6 +559,8 @@
   "used": "使用済み",
   "contextUsed": "使用コンテキスト",
   "noMeasurement": "計測値なし",
+  "clearContext": "コンテキストをクリア",
+  "contextCleared": "コンテキストをクリアしました",
   "compact": "圧縮",
   "fileReviewInstruction": "以下の指摘に従ってこのファイルを修正してください",
   "cut": "切り取り",

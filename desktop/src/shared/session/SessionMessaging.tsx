@@ -6,6 +6,7 @@ import type {DraftAttachment} from '../../api/attachments';
 import {newId} from '../../ui/newId';
 import React,{createContext,useContext,useEffect,useRef,useState} from 'react';
 
+import {compactError} from './ContextWindow';
 import type {SessionTask} from './transcript';
 export type SendMode='steer'|'queue';
 export type QueuedMessage={id:string;task:string;topic:string;hostId:string;prompt:string;attachments?:{id:string;name:string}[];state:'queued'|'sending'|'paused';error?:string;restoreFrom?:string};
@@ -69,7 +70,12 @@ export function SessionMessaging({api,children}:{api:WorkspaceApi;children:React
           if(task.status!=='completed'&&task.status!==m.restoreFrom){if(m.error)change(list=>list.map(v=>v.id===m.id?{...v,error:undefined}:v));continue}
           change(list=>list.map(v=>v.id===m.id?{...v,state:'sending',error:undefined}:v));
           try{await ref.current('reply',{id:m.task,topic:m.topic,hostId:m.hostId,prompt:m.prompt,attachments:m.attachments,expected_idle:true});change(list=>list.filter(v=>v.id!==m.id));}
-          catch(e){change(list=>list.map(v=>v.id===m.id?{...v,state:'paused',error:workspaceError(e)}:v));}
+          catch(e){
+            const error=workspaceError(e);
+            const busy=/^HTTP 409\b.*(?:Session compaction in progress|Task is still active)/.test(error);
+            change(list=>list.map(v=>v.id!==m.id?v:busy?{...v,state:'queued'}:
+              {...v,state:'paused',error:m.prompt.trim()==='/compact'?compactError(error):error}));
+          }
         }catch(e){if(!cancelled)change(list=>list.map(v=>v.id===m.id?{...v,error:workspaceError(e)}:v))}
       }
       draining=false;

@@ -559,6 +559,8 @@
   "used": "已用",
   "contextUsed": "上下文使用比例",
   "noMeasurement": "暂无测量",
+  "clearContext": "清空上下文",
+  "contextCleared": "上下文已清空",
   "compact": "压缩上下文",
   "fileReviewInstruction": "请按以下批注修改文件",
   "cut": "剪切",

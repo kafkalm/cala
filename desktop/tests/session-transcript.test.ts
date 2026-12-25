@@ -533,3 +533,15 @@ test('history keeps each reply’s agent across switches, including a partial fi
  assert.deepEqual(authors(history.slice(2)),['claude','claude','codex']);
  assert.deepEqual(authors([timed(0,'session.ready',{configuration:{agent:'pi'}}),history[0]]),['pi']);
 });
+
+test('context commands keep history and update one row per operation',()=>{
+  const rows=transcript([
+    timed(1,'started',{prompt:'Old'}),timed(2,'completed',{summary:'Done'}),
+    timed(3,'session.compact',{id:'op',status:'running'}),
+    timed(4,'session.compact',{id:'op',status:'failed',error:'Unavailable'}),
+    timed(5,'session.cleared'),timed(6,'started',{prompt:'Next'}),
+  ],task);
+  assert.deepEqual(rows.filter(row=>row.kind==='context').map(row=>row.sourceEvent),[4,5]);
+  assert.equal(rows.find(row=>row.kind==='context')?.text,'Unavailable');
+  assert.deepEqual(rows.filter(row=>row.kind==='user').map(row=>row.text),['Old','Next']);
+});

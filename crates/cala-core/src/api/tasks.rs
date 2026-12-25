@@ -281,7 +281,10 @@ pub(super) async fn compact(
     TaskPath(id): TaskPath,
     headers: axum::http::HeaderMap,
 ) -> ApiResult {
-    let key = super::receipts::key(&headers)?;
+    begin_compact(app, id, super::receipts::key(&headers)?)
+}
+
+fn begin_compact(app: Arc<App>, id: String, key: String) -> ApiResult {
     let mut sessions = app.sessions.lock().unwrap();
     if *app.shutdown.borrow() {
         return Err(ApiError(
@@ -335,11 +338,12 @@ pub(super) async fn reply(
     crate::attachments::attach(&app.data, &mut body.prompt, &body.attachments)?;
     required(&body.prompt)?;
     let task = app.db.tasks().get_task(&id)?;
+    let prompt = body.prompt.trim();
     if matches!(
         task.status.as_str(),
         "running" | "waiting_for_approval" | "needs_input"
     ) {
-        if body.expected_idle {
+        if body.expected_idle || matches!(prompt, "/clear" | "/compact") {
             return Err(ApiError(
                 StatusCode::CONFLICT,
                 "Task is still active".into(),
@@ -358,6 +362,13 @@ pub(super) async fn reply(
         receipt["start"] = start.into();
         receipt["id"] = id.into();
         Ok(Json(receipt))
+    } else if prompt == "/clear" {
+        Ok(Json(command(&app, &id, Action::Clear).await?))
+    } else if prompt == "/compact" {
+        let Json(op) = begin_compact(app, id.clone(), uuid::Uuid::new_v4().to_string())?;
+        Ok(Json(
+            json!({"id":id,"task_id":id,"status":"compacting","operation":op}),
+        ))
     } else {
         // The process can also retire while the user keeps the chat open.
         // Complete history import before the new prompt receives an event ID.
@@ -382,6 +393,12 @@ pub(super) async fn steer(
     crate::attachments::attach(&app.data, &mut body.prompt, &body.attachments)?;
     required(&body.prompt)?;
     required(&body.expected_turn_id)?;
+    if matches!(body.prompt.trim(), "/clear" | "/compact") {
+        return Err(ApiError(
+            StatusCode::CONFLICT,
+            "Task is still active".into(),
+        ));
+    }
     Ok(Json(
         command(
             &app,

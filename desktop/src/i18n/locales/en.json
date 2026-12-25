@@ -559,6 +559,8 @@
   "used": "Used",
   "contextUsed": "Context Used",
   "noMeasurement": "No measurement",
+  "clearContext": "Clear context",
+  "contextCleared": "Context cleared",
   "compact": "Compact",
   "fileReviewInstruction": "Please revise this file using the following feedback",
   "cut": "Cut",

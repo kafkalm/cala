@@ -1,15 +1,15 @@
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
-import {tokenAt,continuation,insertChoice,skillChoices,sideChoice,sideQuestion} from '../src/shared/session/completion.ts';
+import {tokenAt,continuation,insertChoice,skillChoices,commandChoice,isContextCommand,sideQuestion} from '../src/shared/session/completion.ts';
 
 test('side only intercepts a leading command, independently of the agent skill syntax',()=>{
   assert.equal(sideQuestion('/side'),'');
   assert.equal(sideQuestion(' /side  为什么？\n再举个例子 '),'为什么？\n再举个例子');
   for(const text of ['/sider','/side/test','/side.md','mention /side','$side']) {
     assert.equal(sideQuestion(text),undefined);
-    assert.equal(sideChoice(tokenAt(text,text.length),'Side chat'),undefined);
+    assert.equal(commandChoice(tokenAt(text,text.length),'side','Side chat'),undefined);
   }
-  for(const text of ['/','/si','/side'])assert.equal(sideChoice(tokenAt(text,text.length),'Side chat')?.insert,'/side');
+  for(const text of ['/','/si','/side'])assert.equal(commandChoice(tokenAt(text,text.length),'side','Side chat')?.insert,'/side');
 });
 
 test('recognize a token at the caret without capturing email, URLs or path separators',()=>{
@@ -35,4 +35,15 @@ test('ghost text never replaces input or offers an unrelated sentence',()=>{
   assert.equal(continuation('please','Please review'),' review');
   assert.equal(continuation('','帮我检查'),'帮我检查');
   for(const draft of [' ','试试','帮我检查','帮我检查一下'])assert.equal(continuation(draft,'帮我检查'),'');
+});
+
+test('context commands are standalone and only suggested at the start',()=>{
+  for(const name of ['clear','compact'] as const){
+    assert.ok(isContextCommand(' /'+name+' '));
+    assert.equal(commandChoice(tokenAt('/c',2),name,name)?.insert,'/'+name);
+    for(const value of ['mention /'+name,'/'+name+'.md','/'+name+' this','$'+name]){
+      assert.ok(!isContextCommand(value));
+      assert.equal(commandChoice(tokenAt(value,value.length),name,name),undefined);
+    }
+  }
 });
