@@ -999,11 +999,17 @@ module.exports=async function journeys({win,phone,space,project,api,dir,electron
        const rect=text.getBoundingClientRect();
        return Math.abs(rect.left+rect.width/2-header.left-header.width/2)<1;
      }),'Expanded title is centered across the full header');
-     const divider=session.getByRole('separator');
+     const divider=session.locator('.session-divider');
+     const equalPanes=()=>session.evaluate(el=>{
+       const width=selector=>el.querySelector(selector).getBoundingClientRect().width;
+       return Math.abs(width('.session-chat-pane')-width('.tool-tabs-root'))<1;
+     });
+     assert.ok(await equalPanes(),'Chat and the active tool split the space left by the explorer');
      const start=Number(await divider.getAttribute('aria-valuenow'));
      await divider.press('ArrowRight');
      assert.equal(Number(await divider.getAttribute('aria-valuenow')),start+2);
-     await divider.press('ArrowLeft');
+     await divider.dblclick();
+     assert.ok(await equalPanes(),'Double-click restores equal widths');
    }
    const tools=session.locator('.session-tools');
    if(mobile){

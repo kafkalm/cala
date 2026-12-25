@@ -1689,7 +1689,7 @@ export function SessionFrame({
     setSplit = parallel ? setSideSplit : setToolSplit,
     [dragging, setDragging] = useState(false);
   const splitArea = useRef<HTMLDivElement>(null);
-  const dragStart = useRef({ x: 0, split: 42 });
+  const dragStart = useRef({ x: 0, split: initialSplit, width: 0 });
   const resize = (value: number) => setSplit(Math.min(65, Math.max(30, value)));
 
   return (
@@ -1737,7 +1737,7 @@ export function SessionFrame({
         ref={splitArea}
         className="session-work-area"
         data-dragging={dragging}
-        style={{ '--chat-split': split + '%' } as React.CSSProperties}
+        style={{ '--chat-split': split + '%', '--chat-track': split + 'fr', '--tool-track': (100 - split) + 'fr' } as React.CSSProperties}
       >
         <div className="session-chat-pane" hidden={switches && showingSide}>
           {parallel && (
@@ -1759,14 +1759,16 @@ export function SessionFrame({
           tabIndex={parallel || (expanded && toolsOpen) ? 0 : -1}
           onPointerDown={(e) => {
             if (e.button !== 0) return;
-            dragStart.current = { x: e.clientX, split };
+            const area = splitArea.current!;
+            const explorer = area.querySelector<HTMLElement>('.desktop-app .session-explorer');
+            dragStart.current = { x: e.clientX, split, width: area.clientWidth - (explorer?.offsetWidth ?? 0) };
             e.currentTarget.setPointerCapture(e.pointerId);
             setDragging(true);
           }}
           onPointerMove={(e) => {
             if (e.currentTarget.hasPointerCapture(e.pointerId) && splitArea.current)
               resize(
-                dragStart.current.split + ((e.clientX - dragStart.current.x) / splitArea.current.clientWidth) * 100,
+                dragStart.current.split + ((e.clientX - dragStart.current.x) / dragStart.current.width) * 100,
               );
           }}
           onPointerUp={(e) => {

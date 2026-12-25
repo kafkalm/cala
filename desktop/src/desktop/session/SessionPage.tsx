@@ -194,7 +194,7 @@ function ChatPage({ files, paired, onTools, closeBot, tabs, ...props }: Props & 
       session={session}
       leave={leave}
       header={header}
-      initialSplit={34}
+      initialSplit={50}
       tools={tools}
     >
       {find.bar}
