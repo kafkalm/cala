@@ -331,7 +331,7 @@ async fn serve(
             )),
             instructions: crate::agents::Instructions::new(guide, data),
             env,
-            service: service.as_ref(),
+            service: service.as_ref().map(|service| (&app, service)),
             ..Default::default()
         },
     )

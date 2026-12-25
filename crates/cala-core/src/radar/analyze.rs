@@ -20,7 +20,7 @@ enum Decision {
 }
 
 async fn decide(
-    app: &App,
+    app: &Arc<App>,
     project_id: &str,
     project: &str,
     report: &str,
@@ -62,7 +62,7 @@ async fn decide(
             model: model.as_deref(),
             instructions: crate::agents::Instructions::new(system, data),
             env,
-            service: service.as_ref(),
+            service: service.as_ref().map(|service| (app, service)),
             ..Default::default()
         },
     )
@@ -144,7 +144,7 @@ fn candidates(conn: &rusqlite::Connection, project: &str, report: &str) -> Resul
     Ok(recent)
 }
 
-async fn classify(app: &App, project: &str, name: &str, body: &str) -> Result<Decision> {
+async fn classify(app: &Arc<App>, project: &str, name: &str, body: &str) -> Result<Decision> {
     let existing = candidates(&app.db.0.lock().unwrap(), project, body)?;
     decide(app, project, name, body, existing).await
 }

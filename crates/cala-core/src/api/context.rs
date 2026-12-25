@@ -235,7 +235,12 @@ fn rollout(reader: impl BufRead, thread: &str, used: u64) -> Result<Parts> {
     let mut base_seen = false;
     for item in &items[..end] {
         match item["type"].as_str() {
-            Some("additional_tools") => parts.add("tools", tokens(&item["tools"].to_string())),
+            Some("additional_tools" | "tool_search_output") => {
+                if let Some(tools) = item["tools"].as_array().filter(|tools| !tools.is_empty()) {
+                    parts.add("tools", tokens(&serde_json::to_string(tools)?));
+                }
+            }
+            Some("tool_search_call") => parts.add("calls", tokens(&item["arguments"].to_string())),
             Some("message") => {
                 let role = item["role"].as_str().unwrap_or("");
                 for text in item["content"]
@@ -350,6 +355,27 @@ mod tests {
             .collect::<Vec<_>>()
             .join("\n");
         rollout(data.as_bytes(), "thread", used).unwrap()
+    }
+
+    #[test]
+    fn discovered_tools_enter_the_next_request_and_leave_on_compaction() {
+        let tools = json!([{"type":"namespace","name":"issues","tools":[{"name":"list"}]}]);
+        let rows = vec![
+            json!({"type":"response_item","payload":{"type":"tool_search_call","arguments":{"query":"issues"}}}),
+            json!({"type":"token_usage_record","payload":{"usage":{"total_tokens":100}}}),
+            json!({"type":"response_item","payload":{"type":"tool_search_output","tools":tools}}),
+            json!({"type":"token_usage_record","payload":{"usage":{"total_tokens":200}}}),
+            json!({"type":"compacted","payload":{"replacement_history":[]}}),
+            json!({"type":"token_usage_record","payload":{"usage":{"total_tokens":50}}}),
+        ];
+        let first = sample(rows[..4].to_vec(), 100);
+        assert!(first.counts["calls"] > 0);
+        assert!(!first.counts.contains_key("tools"));
+        assert_eq!(
+            sample(rows[..4].to_vec(), 200).counts["tools"],
+            tokens(&tools.to_string())
+        );
+        assert!(!sample(rows, 50).counts.contains_key("tools"));
     }
 
     #[test]

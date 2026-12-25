@@ -128,7 +128,7 @@ pub(crate) struct SessionOptions<'a> {
     pub tools: Option<Tools>,
     pub instructions: Instructions,
     pub env: Vec<(String, String)>,
-    pub service: Option<&'a model_providers::Service>,
+    pub service: Option<(&'a std::sync::Arc<crate::App>, &'a model_providers::Service)>,
     pub bot_pool: Option<&'a BotProcessPool>,
 }
 
@@ -208,6 +208,13 @@ impl Agent {
                 .into_iter()
                 .filter(|(key, _)| !stdio::SESSION_ENV.contains(&key.as_str())),
         );
+        let codex_model = match (kind, service, model) {
+            (AgentKind::Codex, Some((app, service)), Some(model)) => {
+                service.codex_model(app, model).await
+            }
+            _ => None,
+        };
+        let service = service.map(|(_, service)| service);
         if let Some(service) = service {
             service.configure(&mut args, &mut env)?;
         }
@@ -239,6 +246,9 @@ impl Agent {
                 data: Value::Null,
             };
             shell_config = key.split(&instructions.data)?;
+            if let Some(config) = &codex_model {
+                key.data = config.clone();
+            }
             env = key.env.clone();
             if let Some(mut cached) = pool.take(&key, &thread, api_model.as_ref()).await? {
                 #[cfg(unix)]
@@ -274,7 +284,10 @@ impl Agent {
             }
             launch = Some(key);
         }
-        let profile = instructions.configure(kind, &mut args, &mut env, api_model.as_ref())?;
+        let profile = match codex_model {
+            Some(config) => model_providers::codex::configure(&binary, &config, &mut args).await?,
+            None => instructions.configure(kind, &mut args, &mut env, api_model.as_ref())?,
+        };
         let workdir = launch.as_ref().map_or(cwd, |key| key.cwd.as_str());
         let rpc = Rpc::spawn(&binary, workdir, &args, &env, kind)?;
         Ok(Self {

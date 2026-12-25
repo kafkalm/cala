@@ -189,7 +189,7 @@ impl Review {
         ))
     }
 
-    async fn classify(&self, app: &App, input: &Value) -> Result<Option<Value>> {
+    async fn classify(&self, app: &Arc<App>, input: &Value) -> Result<Option<Value>> {
         let agent::Inference {
             kind,
             model,
@@ -207,7 +207,7 @@ impl Review {
                 reasoning_effort: self.settings["reasoning_effort"].as_str(),
                 instructions: Instructions::new(GUIDE, Value::Null),
                 env,
-                service: service.as_ref(),
+                service: service.as_ref().map(|service| (app, service)),
                 ..Default::default()
             },
         )
@@ -224,7 +224,7 @@ impl Review {
              params![self.task,self.id,result.map(|v|v.to_string())])? == 1)
     }
 
-    async fn evaluate(&self, app: &App, kind: &str) -> Option<Value> {
+    async fn evaluate(&self, app: &Arc<App>, kind: &str) -> Option<Value> {
         let _slot = SLOTS.acquire().await.expect("review slots");
         async {
             let context = self.context(&app.db.0.lock().unwrap(), kind)?;

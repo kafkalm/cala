@@ -1,5 +1,6 @@
 //! Credentials and endpoints belong to the executor. Only IDs enter Task history.
 mod catalog;
+pub(crate) mod codex;
 use crate::agents::AgentKind;
 use crate::App;
 use anyhow::{bail, ensure, Context, Result};

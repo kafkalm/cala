@@ -286,7 +286,7 @@ async fn run(app: &Arc<App>, flow: &str) -> Result<String> {
             },
             instructions,
             env,
-            service: service.as_ref(),
+            service: service.as_ref().map(|service| (app, service)),
             bot_pool: Some(pool),
         },
     )

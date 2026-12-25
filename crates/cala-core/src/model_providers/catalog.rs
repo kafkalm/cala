@@ -156,11 +156,37 @@ pub(super) fn entry(row: &Value, id: &str, agent: AgentKind, wire: Wire) -> Opti
             )
         });
     }
-    Some(json!({
+    let mut entry = json!({
         "id": id,
         "name": row["name"].as_str().or(row["display_name"].as_str()).unwrap_or(id),
         "reasoning_efforts": levels,
-    }))
+    });
+    if agent == AgentKind::Codex {
+        if let Some(window) = ["context_length", "context_window", "max_input_tokens"]
+            .iter()
+            .find_map(|key| row[*key].as_i64().filter(|n| *n > 0))
+        {
+            entry["context_window"] = window.into();
+        }
+        if let Some(limit) = row["auto_compact_token_limit"].as_i64().filter(|n| *n > 0) {
+            entry["auto_compact_token_limit"] = limit.into();
+        }
+        if let Some(search) = row["supports_search_tool"].as_bool() {
+            entry["supports_search_tool"] = search.into();
+        }
+        if let Some(inputs) = row["input_modalities"]
+            .as_array()
+            .or_else(|| row["architecture"]["input_modalities"].as_array())
+        {
+            let image = inputs.iter().any(|v| v == "image" || v["type"] == "image");
+            entry["input_modalities"] = if image {
+                json!(["text", "image"])
+            } else {
+                json!(["text"])
+            };
+        }
+    }
+    Some(entry)
 }
 
 #[cfg(test)]
@@ -233,7 +259,7 @@ mod tests {
                 Json(json!({"data":[
                     {"id":"anthropic/claude-sonnet-4.6", "name":q.get("client").map(String::as_str).unwrap_or("chat"),
                      "architecture":{"input_modalities":["text","image"],"output_modalities":["text"]},
-                     "supported_parameters":["tools","reasoning"],"reasoning":{"supported_efforts":["high","low","minimal"]}},
+                     "context_length":1048576,"supported_parameters":["tools","reasoning"],"reasoning":{"supported_efforts":["high","low","minimal"]}},
                     {"id":"text-only", "supported_parameters":["temperature"]}
                 ]}))
             }));
@@ -255,10 +281,12 @@ mod tests {
                 key: "test-key".into(),
             };
             let result = service.models(&db).await.unwrap();
-            assert_eq!(
-                result["models"],
-                json!([{"id":"anthropic/claude-sonnet-4.6","name":client,"reasoning_efforts":levels}])
-            );
+            let mut expected = json!({"id":"anthropic/claude-sonnet-4.6","name":client,"reasoning_efforts":levels});
+            if agent == Codex {
+                expected["context_window"] = json!(1048576);
+                expected["input_modalities"] = json!(["text", "image"]);
+            }
+            assert_eq!(result["models"], json!([expected]));
         }
         server.abort();
     }
