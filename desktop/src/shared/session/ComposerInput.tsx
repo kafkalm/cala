@@ -10,7 +10,7 @@ import {continuation,insertChoice,sideChoice,skillChoices,tokenAt,type Choice} f
 type ProjectContext={optional?:boolean;id:string;hostId:string;providerId?:string};
 type Props={
   composer:React.RefObject<HTMLTextAreaElement|null>;api:WorkspaceApi;agent:string;
-  draft:string;setDraft:(value:string)=>void;rows?:number;tabHint?:string;multiline?:boolean;
+  recall?:()=>Promise<string|undefined>;draft:string;setDraft:(value:string)=>void;rows?:number;tabHint?:string;multiline?:boolean;
   disabled:boolean;label:string;placeholder?:string;paste:React.ClipboardEventHandler<HTMLTextAreaElement>;
 }&(
   | {taskId:string;turn?:string;send:()=>void;openSide:()=>void;project?:never}
@@ -88,7 +88,7 @@ function useChoices(api:WorkspaceApi,id:string,agent:string,token:ReturnType<typ
   return {choices,error,retry};
 }
 
-export function ComposerInput({composer,api,taskId,project,agent,turn,draft,setDraft,send,openSide,multiline,rows=2,tabHint="Tab",disabled,label,placeholder,paste}:Props){
+export function ComposerInput({composer,recall,api,taskId,project,agent,turn,draft,setDraft,send,openSide,multiline,rows=2,tabHint="Tab",disabled,label,placeholder,paste}:Props){
   const id=useId(),list=useRef<HTMLDivElement>(null);
   const [caret,setCaret]=useState(-1),[dismissed,dismiss]=useState(false),[composing,compose]=useState(false);
   const compositionEnd=useRef(-Infinity),nextCaret=useRef<number|null>(null);
@@ -150,6 +150,16 @@ export function ComposerInput({composer,api,taskId,project,agent,turn,draft,setD
         onKeyDown={e=>{
           if(composing||e.nativeEvent.isComposing||e.nativeEvent.keyCode===229){e.stopPropagation();return}
           const plain=!e.shiftKey&&!e.altKey&&!e.ctrlKey&&!e.metaKey;
+          if(plain&&e.key==='ArrowUp'&&!draft&&recall){
+            e.preventDefault();e.stopPropagation();
+            const field=e.currentTarget;
+            if(!e.repeat)void recall().then(text=>{
+              if(!text||field!==composer.current||field.value||document.activeElement!==field)return;
+              nextCaret.current=text.length;
+              setDraft(text);setCaret(text.length);dismiss(true);
+            });
+            return;
+          }
           if(e.key==='Escape'&&(token||ghost)){
             e.preventDefault();e.stopPropagation();dismiss(true);return;
           }

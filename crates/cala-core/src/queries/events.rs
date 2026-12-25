@@ -29,6 +29,7 @@ pub(crate) struct Cursor {
     pub after: i64,
     pub before: Option<i64>,
     pub tail: bool,
+    pub latest_prompt: bool,
     pub requests: bool,
     // Only used when reopening a cached session at the bottom.
     pub resume: bool,
@@ -111,7 +112,16 @@ impl Db {
         let mut reset = None;
         let mut requests = None;
         let mut rebased = false;
-        let events = if let Some(task) = cursor.task_id.as_deref() {
+        let events = if let Some(task) = cursor.task_id.as_deref().filter(|_| cursor.latest_prompt)
+        {
+            c.prepare_cached(
+                "SELECT id,task_id,kind,payload,created_at FROM events WHERE task_id=?
+                 AND kind IN ('started','message.steered','session.agent_switched')
+                 AND payload->>'$.prompt' <> '' ORDER BY id DESC LIMIT 1",
+            )?
+            .query_map([task], Self::event_row)?
+            .collect::<rusqlite::Result<Vec<_>>>()?
+        } else if let Some(task) = cursor.task_id.as_deref() {
             // A covering index probe bounds reconnect work even after days
             // offline. Never skip a page during a live read or at an anchor.
             if cursor.resume && cursor.after > 0 && cursor.before.is_none() && !cursor.tail {

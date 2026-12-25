@@ -265,6 +265,34 @@ fn workspace_publishes_the_latest_live_file_request_per_session() -> Result<()> 
 }
 
 #[test]
+fn latest_prompt_ignores_other_sessions_and_tool_output() -> anyhow::Result<()> {
+    let folder = tempfile::tempdir()?;
+    let db = Db::open(&folder.path().join("db"), folder.path())?;
+    let id = task(&db, "inspiration");
+    let other = task(&db, "inspiration");
+    db.0.lock().unwrap().execute(
+        r#"INSERT INTO events(task_id,kind,payload) VALUES
+        (?1,'started','{"prompt":"first"}'),
+        (?1,'message.steered','{"prompt":"second"}'),
+        (?1,'session.agent_switched','{}'),
+        (?1,'completed','{"summary":"done"}'),
+        (?2,'started','{"prompt":"other"}')"#,
+        [&id, &other],
+    )?;
+    let page = db.event_page(crate::queries::events::Cursor {
+        task_id: Some(id),
+        latest_prompt: true,
+        ..Default::default()
+    })?;
+    assert_eq!(page.events.len(), 1);
+    assert_eq!(
+        serde_json::to_value(&page.events[0])?["payload"]["prompt"],
+        "second"
+    );
+    Ok(())
+}
+
+#[test]
 fn task_event_pages_skip_other_sessions_and_recover_the_full_timeline() {
     use crate::queries::events::Cursor;
     let folder = tempfile::tempdir().unwrap();

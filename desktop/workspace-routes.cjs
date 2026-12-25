@@ -192,10 +192,11 @@ const operations={
     saveSessionFile:({id,path,text,expected})=>['/v1/tasks/'+segment(id)+'/file','PUT',{path,text,expected}],
     sessionFile:({id,path,event})=>['/v1/tasks/'+segment(id)+'/file?path='+segment(path)+(event==null?'':'&event='+segment(event))],
     findMessages:({id,q})=>['/v1/tasks/'+segment(id)+'/session/history?'+new URLSearchParams({q})],
-    events:({after=0,task_id,before,tail,requests,resume})=>{
+    events:({after=0,task_id,before,tail,requests,resume,latest_prompt})=>{
       const query = new URLSearchParams({after:String(after)});
       if (task_id) query.set('task_id',task_id);
       if (before) query.set('before',String(before));
+      if (latest_prompt) query.set('latest_prompt','true');
       if (tail) query.set('tail','true');
       if (requests) query.set('requests','true');
       if (resume) query.set('resume','true');

@@ -1436,6 +1436,16 @@ export function useSession(
               </div>
             )}
             <ComposerInput
+              recall={async () => {
+                const last = !hasLater && entries.findLast(row => row.kind === 'user');
+                if (last) return last.text;
+                try {
+                  const page = await api<{events: SessionEvent[]}>('events', {task_id: task.id, latest_prompt: true});
+                  return transcript(page.events, { ...task, prompt }).findLast(row => row.kind === 'user')?.text;
+                } catch (error) {
+                  setError(workspaceError(error));
+                }
+              }}
               openSide={() => startSide()}
               multiline={interaction.multiline}
               key={draftKey + ':' + activeAgent}
