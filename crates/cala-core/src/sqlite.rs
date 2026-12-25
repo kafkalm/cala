@@ -77,7 +77,7 @@ impl Db {
                 INSERT INTO space_projects(project_id,space_id) VALUES ('inspiration','personal');
                 PRAGMA user_version=1;")?;
         }
-        ensure!(version <= 16, "Unsupported Cala database schema");
+        ensure!(version <= 17, "Unsupported Cala database schema");
         if version < 2 {
             tx.execute_batch("ALTER TABLE task_execution ADD COLUMN reasoning_effort TEXT; ALTER TABLE orchestration_roots ADD COLUMN reasoning_effort TEXT; PRAGMA user_version=2;")?;
         }
@@ -226,6 +226,12 @@ impl Db {
         }
         if version < 16 {
             tx.execute_batch(include_str!("api/bot/reply_review.sql"))?;
+        }
+        if version < 17 {
+            if version >= 15 {
+                crate::queries::cards::history::repair_acp_cache(&tx)?;
+            }
+            tx.execute_batch("PRAGMA user_version=17;")?;
         }
         tx.commit()?;
         conn.execute_batch("PRAGMA journal_mode=WAL")?;

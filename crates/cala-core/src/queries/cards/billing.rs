@@ -22,6 +22,7 @@ pub(super) struct Turn {
     requests: Vec<(u64, Meter)>,
     pub(super) watermark: Option<Tokens>,
     pub(super) usage: Option<Tokens>,
+    pub(super) raw_acp_input: Option<u64>,
     pub(super) estimated_watermark: Option<f64>,
     receipts: HashMap<String, f64>,
 }
@@ -111,6 +112,7 @@ impl Turn {
                 if let Some(usage) = Tokens::completed(result) {
                     self.usage = Some(usage);
                     let u = &result["usage"];
+                    self.raw_acp_input = u["inputTokens"].as_u64();
                     let long = u["cache_creation"]["ephemeral_1h_input_tokens"]
                         .as_u64()
                         .unwrap_or(0);

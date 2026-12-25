@@ -126,6 +126,87 @@ fn distinct_threads_and_turn_results_survive_replay() {
 }
 
 #[test]
+fn acp_cache_counts_include_separate_reads_and_writes_once_across_upgrade() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let path = dir.path().join("db");
+    let db = Db::open(&path, dir.path())?;
+    let topic = db.topics().topic("inspiration", "Cache")?;
+    let task = db.tasks().task(&topic.id, "A", "a", "ask_for_approval")?.id;
+    for (id, usage) in [
+        (
+            "high",
+            json!({"inputTokens":10,"cachedReadTokens":80,"cachedWriteTokens":10,"outputTokens":5,"totalTokens":105}),
+        ),
+        (
+            "low",
+            json!({"inputTokens":80,"cachedReadTokens":20,"outputTokens":5,"totalTokens":105}),
+        ),
+        (
+            "inclusive",
+            json!({"inputTokens":100,"cachedReadTokens":20,"outputTokens":5,"totalTokens":105}),
+        ),
+        (
+            "missing",
+            json!({"inputTokens":50,"outputTokens":5,"totalTokens":55}),
+        ),
+    ] {
+        db.tasks().event(
+            &task,
+            "turn.started",
+            json!({"thread_id":"t","turn_id":id,
+            "agent":"agy","model":"test","provider_id":"test"}),
+        )?;
+        let frame = json!({"method":"turn/completed","params":{"threadId":"t","turn":{
+            "id":id,"status":"completed","error":{"stopReason":"end_turn","usage":usage}}}});
+        db.tasks().event(&task, "agent.frame", frame.clone())?;
+        db.tasks().event(&task, "agent.frame", frame)?;
+    }
+    {
+        let mut c = db.0.lock().unwrap();
+        let tx = c.transaction()?;
+        history::close(&tx, &task)?;
+        tx.commit()?;
+    }
+    let check = |db: &Db| -> Result<()> {
+        let report = db.token_activity("personal", None, &[0, 4_102_444_800_000], None)?;
+        let day = &report["days"][0];
+        assert_eq!(day["turns"], 4);
+        assert_eq!(day["total_tokens"], 370);
+        assert_eq!(day["cache_input_tokens"], 300);
+        assert_eq!(day["cached_input_tokens"], 120);
+        let c = db.0.lock().unwrap();
+        assert_eq!(
+            c.query_row("SELECT input FROM token_usage_history", [], |r| r
+                .get::<_, i64>(0))?,
+            350
+        );
+        assert_eq!(
+            c.query_row(
+                "SELECT usage_state->>'$.settled.input_tokens' FROM sessions WHERE task_id=?",
+                [&task],
+                |r| r.get::<_, i64>(0)
+            )?,
+            350
+        );
+        Ok(())
+    };
+    check(&db)?;
+    // v16 discarded the high-hit turn and counted the low-hit turn as 20/80.
+    db.0.lock().unwrap().execute_batch(
+        "UPDATE token_usage_history SET input=240,cache_input=180,cache_read=40,cost_usd=1.25;
+         UPDATE sessions SET usage_state=json_set(usage_state,'$.settled.input_tokens',240);
+         PRAGMA user_version=16;",
+    )?;
+    drop(db);
+    for _ in 0..2 {
+        let db = Db::open(&path, dir.path())?;
+        check(&db)?;
+        assert_eq!(db.provider_usage()?["test"]["cost_usd"], 1.25);
+    }
+    Ok(())
+}
+
+#[test]
 fn pending_secret_question_exposes_prompt_only_and_survives_snapshot() -> Result<()> {
     let dir = tempfile::tempdir()?;
     let db = Db::open(&dir.path().join("db"), dir.path())?;

@@ -177,6 +177,24 @@ struct Turn {
     rate: Option<Sample>,
 }
 
+impl Turn {
+    fn day(&self, zone: &TimeZone) -> Result<i64> {
+        Ok(Timestamp::from_millisecond(self.bill.started_at)?
+            .to_zoned(zone.clone())
+            .start_of_day()?
+            .timestamp()
+            .as_millisecond())
+    }
+
+    fn basis(&self) -> Result<String> {
+        Ok(self
+            .rate
+            .map(|s| serde_json::to_string(&s.basis))
+            .transpose()?
+            .unwrap_or_default())
+    }
+}
+
 pub(crate) fn migrate(tx: &Transaction<'_>) -> Result<()> {
     tx.execute_batch(include_str!("history.sql"))?;
     let zone = TimeZone::system();
@@ -198,6 +216,70 @@ pub(crate) fn close(tx: &Transaction<'_>, task: &str) -> Result<()> {
     settle(tx, task, &TimeZone::get(&zone)?)
 }
 
+// Only amend the affected counters. Re-settling would reprice historical
+// turns and could advance the checkpoint past an unfinished turn.
+pub(crate) fn repair_acp_cache(tx: &Transaction<'_>) -> Result<()> {
+    let zone: String = tx.query_row(
+        "SELECT usage_zone FROM pairing_host WHERE singleton=1",
+        [],
+        |r| r.get(0),
+    )?;
+    let zone = TimeZone::get(&zone)?;
+    let mut tasks = tx.prepare(
+        "SELECT s.task_id,o.project_id,s.usage_state->>'$.through'
+         FROM sessions s JOIN tasks t ON t.id=s.task_id JOIN topics o ON o.id=t.topic_id
+         WHERE s.usage_state->>'$.settled.input_tokens' IS NOT NULL AND EXISTS (
+             SELECT 1 FROM metric_events WHERE task_id=s.task_id AND kind='agent.frame'
+             AND payload->>'$.method'='turn/completed'
+             AND (payload->>'$.params.turn.error.usage.cachedReadTokens'>0
+                  OR payload->>'$.params.turn.error.usage.cachedWriteTokens'>0))",
+    )?;
+    let mut update = tx.prepare(
+        "UPDATE token_usage_history SET input=input+?, cache_input=cache_input+?, cache_read=cache_read+?
+         WHERE project_id=? AND day_ms=? AND agent=? AND model=? AND account=? AND basis=?")?;
+    let mut rows = tasks.query([])?;
+    while let Some(row) = rows.next()? {
+        let task = row.get_ref(0)?.as_str()?;
+        let project = row.get_ref(1)?.as_str()?;
+        let mut extra = 0;
+        for turn in read_turns(tx, task, &mut 0, row.get(2)?)? {
+            let bill = &turn.bill;
+            let (Some(tokens), Some(raw)) = (bill.usage, bill.raw_acp_input) else {
+                continue;
+            };
+            let Some(input) = tokens.input_tokens.filter(|n| *n > raw) else {
+                continue;
+            };
+            let (old_input, old_read) = Tokens {
+                input_tokens: Some(raw),
+                ..tokens
+            }
+            .cache_counts();
+            let (new_input, new_read) = tokens.cache_counts();
+            update.execute(params![
+                input - raw,
+                new_input - old_input,
+                new_read - old_read,
+                project,
+                turn.day(&zone)?,
+                turn.agent,
+                bill.selection.model.as_deref().unwrap_or_default(),
+                bill.selection.account.as_deref().unwrap_or_default(),
+                turn.basis()?
+            ])?;
+            extra += input - raw;
+        }
+        if extra > 0 {
+            tx.execute(
+                "UPDATE sessions SET usage_state=json_set(usage_state,'$.settled.input_tokens',
+                (usage_state->>'$.settled.input_tokens')+?) WHERE task_id=?",
+                params![extra, task],
+            )?;
+        }
+    }
+    Ok(())
+}
+
 fn settle(tx: &Transaction<'_>, task: &str, zone: &TimeZone) -> Result<()> {
     let (project, saved, terminal): (String, Option<String>, bool) = tx
         .prepare_cached(
@@ -211,15 +293,11 @@ fn settle(tx: &Transaction<'_>, task: &str, zone: &TimeZone) -> Result<()> {
         .map(serde_json::from_str)
         .transpose()?
         .unwrap_or_default();
-    let turns = read_turns(tx, task, &mut state.through)?;
+    let turns = read_turns(tx, task, &mut state.through, i64::MAX)?;
     let mut add = tx.prepare_cached(include_str!("add_usage.sql"))?;
     for turn in turns {
         let bill = &turn.bill;
-        let day = Timestamp::from_millisecond(bill.started_at)?
-            .to_zoned(zone.clone())
-            .start_of_day()?
-            .timestamp()
-            .as_millisecond();
+        let day = turn.day(zone)?;
         // A session can resume only its bound native thread. Handoffs
         // replace it, so fold the old watermark into the scalar card total.
         if state.thread != turn.thread {
@@ -235,26 +313,18 @@ fn settle(tx: &Transaction<'_>, task: &str, zone: &TimeZone) -> Result<()> {
         let tokens = state.baseline.delta(&turn, day);
         let cost = bill.quote(tx, tokens, bill.claude_delta(&mut state.baseline.usd))?;
         let t = tokens.unwrap_or_default();
-        let (input, cached) = t
-            .input_tokens
-            .zip(t.cached_input_tokens)
-            .filter(|(i, c)| c <= i)
+        let (input, cached) = t.cache_counts();
+        let (output, ms) = turn
+            .rate
+            .map(|s| (s.usage.output_tokens, s.usage.duration_ms))
             .unwrap_or_default();
-        let (basis, output, ms) = match turn.rate {
-            Some(s) => (
-                serde_json::to_string(&s.basis)?,
-                s.usage.output_tokens,
-                s.usage.duration_ms,
-            ),
-            None => (String::new(), 0, 0),
-        };
         add.execute(params![
             day,
             project,
             turn.agent,
             bill.selection.model.as_deref().unwrap_or_default(),
             bill.selection.account.as_deref().unwrap_or_default(),
-            basis,
+            turn.basis()?,
             t.input_tokens,
             t.output_tokens,
             t.cached_input_tokens,
@@ -279,10 +349,10 @@ fn settle(tx: &Transaction<'_>, task: &str, zone: &TimeZone) -> Result<()> {
 
 // Normally one turn. During the v15 migration the same reducer consumes the
 // older task once in start order, including late and duplicated native frames.
-fn read_turns(tx: &Transaction<'_>, task: &str, through: &mut i64) -> Result<Vec<Turn>> {
+fn read_turns(tx: &Transaction<'_>, task: &str, through: &mut i64, end: i64) -> Result<Vec<Turn>> {
     let mut query = tx.prepare_cached(
         "SELECT id,kind,payload,CAST(round(unixepoch(created_at,'subsec')*1000) AS INTEGER)
-         FROM metric_events WHERE task_id=?1 AND id>?2 AND (
+         FROM metric_events WHERE task_id=?1 AND id>?2 AND id<=?3 AND (
             kind='turn.started' OR (kind='agent.frame' AND (
               payload->>'$.method' IN ('thread/tokenUsage/updated','model/rerouted','turn/completed')
               OR (payload->>'$.method'='claude/event' AND payload->>'$.params.event.type'='assistant'
@@ -290,7 +360,7 @@ fn read_turns(tx: &Transaction<'_>, task: &str, through: &mut i64) -> Result<Vec
                   AND payload->>'$.params.event.message.usage.cost' IS NOT NULL))))
          ORDER BY id",
     )?;
-    let mut rows = query.query(params![task, *through])?;
+    let mut rows = query.query(params![task, *through, end])?;
     let mut turns: Vec<Turn> = Vec::new();
     let mut by_id = HashMap::new();
     while let Some(row) = rows.next()? {

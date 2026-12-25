@@ -26,6 +26,25 @@ impl Tokens {
             total_tokens: v["totalTokens"].as_u64(),
         }
     }
+    fn acp(v: &Value) -> Self {
+        let mut tokens = Self::native(v);
+        // Agy and Pi can report cache reads/writes separately. Other ACP
+        // clients already include them in input. Reconcile each turn, even
+        // when the cache hit rate is low enough that reads fit inside input.
+        if let (Some(input), Some(output), Some(total)) = (
+            tokens.input_tokens,
+            tokens.output_tokens,
+            tokens.total_tokens,
+        ) {
+            let read = v["cachedReadTokens"].as_u64().unwrap_or(0);
+            let write = v["cachedWriteTokens"].as_u64().unwrap_or(0);
+            let full = input.checked_add(read).and_then(|n| n.checked_add(write));
+            if full.and_then(|n| n.checked_add(output)) == Some(total) {
+                tokens.input_tokens = full;
+            }
+        }
+        tokens
+    }
     fn claude(v: &Value) -> Self {
         let cached = v["cache_read_input_tokens"].as_u64();
         let input = v["input_tokens"].as_u64().map(|x| {
@@ -47,10 +66,16 @@ impl Tokens {
         if frame["type"] == "result" || frame["claude"] == "result" {
             Some(Self::claude(&frame["usage"]))
         } else if frame["stopReason"].is_string() {
-            Some(Self::native(&frame["usage"]))
+            Some(Self::acp(&frame["usage"]))
         } else {
             None
         }
+    }
+    pub(super) fn cache_counts(self) -> (u64, u64) {
+        self.input_tokens
+            .zip(self.cached_input_tokens)
+            .filter(|(i, c)| c <= i)
+            .unwrap_or_default()
     }
     pub fn add(&mut self, other: Self) {
         self.input_tokens = sum(self.input_tokens, other.input_tokens);
