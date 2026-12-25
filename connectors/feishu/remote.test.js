@@ -60,6 +60,7 @@ for(const platform of ['feishu','slack'])test(platform+' routes draft, duplicate
   const state=openState(':memory:');
   let n=0;
   if(platform==='slack')await home.cala('/v1/connectors/slack/setup',{app_token:'fixture-app',bot_token:'fixture-bot',owner_id:'fixture-owner'},'PUT');
+  if(platform==='feishu')await writeFile(join(home.dir,'feishu-account.json'),'{}');
   const chat=platform==='slack'?new SlackChat(home.cala,{chat:{postMessage:async()=>({ts:String(++n)}),update:async p=>({ts:p.ts})}},state,'workspace','default'):
     new Chat(home.cala,async()=>({message_id:String(++n)}),state,'bot');
   const group='group', anchor='inspiration';
@@ -127,6 +128,12 @@ test('a task created on the execution host publishes to a selected connection on
   };
   const ownerId=await pair(executor,owner,'Mini'),host=await pair(owner,executor,'Book');
   const added=await owner.cala('/v1/connectors/feishu/accounts',{name:'Review'});
+  const channel={host:'',project:'inspiration',space:'personal',platform:'feishu',account:ownerId+'/'+added.id,target:'oc_fixture'};
+  await assert.rejects(executor.cala('/v1/connector-channels',channel),/Connect this Feishu/);
+  await assert.rejects(owner.cala('/v1/connector-channels',{...channel,host,account:'default'}),/Connect this Feishu/);
+  const folder=join(owner.dir,'feishu-accounts',added.id);
+  await mkdir(folder,{recursive:true});
+  await writeFile(join(folder,'feishu-account.json'),'{}');
   const catalog=await executor.cala('/v1/hosts/'+ownerId+'/connection-catalog');
   assert.equal(catalog.host_id,ownerId);
   assert.deepEqual(catalog.feishu.map(row=>row.id),[added.id]);
@@ -209,7 +216,8 @@ test('first granted scan can bind Personal, cancelled scans and other accounts l
   await assert.rejects(cala('/v1/connectors/feishu/bindings',{...binding,target:'oc_other',account:second.id}));
   assert.equal((await cala('/v1/connectors/feishu/bindings?account=default')).bindings[0].target,'oc_design');
   await cala(setup,undefined,'DELETE');
-  assert.equal((await visible()).length,2);
+  assert.deepEqual((await visible()).map(a=>a.id),['default']);
+  assert.deepEqual((await cala(accounts)).map(a=>a.id),['default']);
 });
 
 test('each bot shares a cooldown across settings, reconnects and worker restarts',async t=>{

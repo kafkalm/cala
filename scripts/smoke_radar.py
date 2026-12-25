@@ -90,7 +90,24 @@ with tempfile.TemporaryDirectory() as directory, ExitStack() as stack:
     p = '/v1/projects/inspiration/radar'
     assert api(p)['auto_start'] is False
     api(p+'/sources', {'kind':'feishu'}, expected=400)
-    api('/v1/connectors/feishu/bindings', {'project_id':'inspiration','kind':'chat','target':'oc_fixture'})
+    accounts = '/v1/connectors/feishu/accounts'
+    bindings = '/v1/connectors/feishu/bindings'
+    binding = {'project_id':'inspiration','kind':'chat','target':'oc_fixture'}
+    assert api(accounts) == []
+    api(bindings, binding, expected=400)
+    api(bindings, {'space_id':'personal','kind':'base','target':'base'}, expected=400)
+    api(p+'/sources', {'kind':'feishu','target':'oc_fixture'}, expected=400)
+    api(p+'/sources', {'kind':'feishu','target':'oc_fixture','account':'default'}, expected=400)
+    profile = Path(directory)/'feishu-account.json'
+    profile.write_text('{}')
+    api(bindings, binding)
+    assert api(p)['project_group_account'] == 'default'
+    profile.unlink()
+    api(p+'/sources', {'kind':'feishu'}, expected=400)
+    api(bindings+'/inspiration/chat', method='DELETE')
+    assert 'project_group_account' not in api(p)
+    profile.write_text('{}')
+    api(bindings, binding)
     def radar(*args):
         result = subprocess.run([ROOT/'target/debug/cala','radar',*args],
                                 capture_output=True, text=True, env=dict(env,CALA_URL=f'http://127.0.0.1:{port}'))

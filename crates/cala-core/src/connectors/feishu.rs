@@ -50,7 +50,7 @@ impl Db {
         })?;
         Ok(rows.collect::<rusqlite::Result<_>>()?)
     }
-    pub(crate) fn bind_feishu(&self, b: &Binding) -> Result<()> {
+    pub(crate) fn bind_feishu(&self, data: &std::path::Path, b: &Binding) -> Result<()> {
         ensure!(
             matches!(b.kind.as_str(), "chat" | "base"),
             "Expected chat or base"
@@ -77,6 +77,10 @@ impl Db {
             )?
         };
         let account:String=tx.query_row("SELECT COALESCE(?2,feishu_account) FROM spaces WHERE id=?1 AND (feishu_connections IS NULL OR COALESCE(?2,feishu_account) IN (SELECT value FROM json_each(feishu_connections)))",params![space,b.account],|r|r.get(0))?;
+        ensure!(
+            Worker::configured(data, &account),
+            "Connect this Feishu account first"
+        );
         tx.execute("INSERT INTO feishu_binding_accounts VALUES (?1,?2,?3) ON CONFLICT(kind,target) DO UPDATE SET account=excluded.account",params![b.kind,b.target,account])?;
         if b.kind == "base" {
             tx.execute("INSERT INTO feishu_space_bases VALUES (?1,?2) ON CONFLICT(space_id) DO UPDATE SET target=excluded.target",params![space,b.target])?;

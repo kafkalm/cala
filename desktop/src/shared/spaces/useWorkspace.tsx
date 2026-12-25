@@ -857,7 +857,7 @@ export function useWorkspace(
                 api={host}
                 hostId={settingsTarget.hostId}
                 project={settingsProjectData}
-                allowedFeishuIds={space.feishu_connections}
+                space={space}
                 back={() => {
                   backToBoard('.board-radar');
                   void syncAfterWrite();

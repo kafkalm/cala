@@ -2,7 +2,7 @@ import test from 'node:test';
 import {coreAddress} from '../shared/test-core.js';
 import assert from 'node:assert/strict';
 import {spawn} from 'node:child_process';
-import {mkdtemp,rm} from 'node:fs/promises';
+import {mkdtemp,rm,writeFile} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {fileURLToPath} from 'node:url';
@@ -25,6 +25,7 @@ test('real Cala Core: bind, create topic, run, approve from Feishu, reject stale
     let seq=0;
     const chat=new Chat(cala,async()=>({message_id:'msg'+ ++seq}),state);
     const group='oc_test', project='inspiration', route='/v1/connectors/feishu/bindings';
+    await writeFile(join(dir,'feishu-account.json'),'{}');
     await chat.input(group,'',null,'choose',{op:'bind',project});
     const [binding]=(await cala(route)).bindings;
     const snapshot=()=>cala('/v1/snapshot');

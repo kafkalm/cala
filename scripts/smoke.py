@@ -410,11 +410,15 @@ with tempfile.TemporaryDirectory(prefix='cala-test-') as tmp:
         profile = data/'feishu-account.json'
         profile.write_text('{}')
         assert [row['id'] for row in request(catalog)['feishu']]==['default']
-        profile.unlink()
         binding = '/v1/connectors/feishu/bindings'
         request(binding, {'kind':'base','space_id':sid,'target':'testBase'})
         request(binding, {'kind':'chat','project_id':project['id'],'target':'oc_space'})
+        profile.unlink()
         account = request('/v1/connectors/feishu/accounts', {'name':'Studio Bot'})
+        assert not request(catalog)['feishu']
+        folder = data/'feishu-accounts'/account['id']
+        folder.mkdir(parents=True)
+        (folder/'feishu-account.json').write_text('{}')
         assert [row['id'] for row in request(catalog)['feishu']]==[account['id']]
         request('/v1/spaces/'+sid, {'name':'工作','feishu_account':account['id']}, method='PATCH')
         assert not request(binding+'?account=default')['bindings']

@@ -20,7 +20,7 @@ pub(super) async fn list(State(app): State<Arc<App>>, Query(filter): Query<Filte
     Ok(Json(result))
 }
 pub(super) async fn bind(State(app): State<Arc<App>>, Json(binding): Json<Binding>) -> ApiResult {
-    app.db.bind_feishu(&binding)?;
+    app.db.bind_feishu(&app.data, &binding)?;
     Ok(Json(json!(binding)))
 }
 pub(super) async fn remove(
@@ -48,6 +48,7 @@ pub(super) fn account_rows(app: &App, requested: Option<i64>) -> Result<Vec<Valu
     };
     Ok(accounts
         .into_iter()
+        .filter(|(id, _)| Worker::configured(&app.data, id))
         .map(|(id, fallback)| {
             let file = Worker::directory(&app.data, &id).join("feishu-profile.json");
             let profile: Value = std::fs::read(file)

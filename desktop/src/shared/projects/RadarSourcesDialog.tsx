@@ -1,4 +1,4 @@
-import type {WorkspaceApi} from '../../api/workspace';
+import type {Space,WorkspaceApi} from '../../api/workspace';
 import {uiText} from '../../i18n';
 import {useEffect,useRef,useState} from 'react';
 import {Button} from '@base-ui/react/button';
@@ -36,7 +36,7 @@ export function RadarSourceList({radar,query,search,busy,open,toggle}:{
  </>;
 }
 
-export function RadarSourcesDialog({api,hostId,project,radar,refresh,close,allowedFeishuIds,dialog}:{dialog:SourceDialog;api:WorkspaceApi;hostId:string;project:string;radar?:Radar;refresh:()=>void;close:()=>void;allowedFeishuIds?:string[]|null}){
+export function RadarSourcesDialog({api,hostId,project,radar,refresh,close,space,dialog}:{dialog:SourceDialog;api:WorkspaceApi;hostId:string;project:string;radar?:Radar;refresh:()=>void;close:()=>void;space:Space}){
 
  const [page,setPage]=useState(dialog.page),[kind,setKind]=useState('github'),[busy,setBusy]=useState(false),[error,setError]=useState(''),[copied,setCopied]=useState(false);
  const heading=useRef<HTMLHeadingElement>(null),source=dialog.page==='add'?undefined:radar?.sources.find(s=>s.id===dialog.id);
@@ -52,7 +52,7 @@ export function RadarSourcesDialog({api,hostId,project,radar,refresh,close,allow
     <div className="radar-source-choices">{Object.entries(names).map(([k,label])=><Button key={k} disabled={busy} className="radar-source-choice" aria-pressed={k===kind} onClick={()=>setKind(k)}>
       <SourceIcon kind={k}/><span>{label}</span>{k===kind&&<Check size={15}/>}
     </Button>)}</div>
-    <RadarSourceForm onBusy={setBusy} key={kind} {...{api,hostId,project,kind,allowedFeishuIds}} saved={()=>{refresh();close()}}/>
+    <RadarSourceForm projectAccount={radar?.project_group_account} onBusy={setBusy} key={kind} {...{api,hostId,project,kind,space}} saved={()=>{refresh();close()}}/>
    </>}
    {page==='detail'&&source&&<div className="radar-source-detail"><div className="radar-source-detail-brand"><SourceIcon kind={source.kind}/><strong>{names[source.kind]||source.kind}</strong><span className="radar-source-state" data-state={source.enabled?'enabled':'paused'}>{source.enabled?uiText('sourceEnabled'):uiText('paused')}</span></div><dl><dt>{uiText('target')}</dt><dd>{source.target}</dd>{source.account&&<><dt>{uiText('account')}</dt><dd>{source.account}</dd></>}</dl>{source.error&&<p className="radar-error" role="alert">{source.error}</p>}
     {source.kind==='push'&&<label className="settings-field">API<input readOnly value={'/v1/projects/'+project+'/radar/sources/'+source.id+'/messages'}/><Button className="settings-button" onClick={async()=>{try{await navigator.clipboard.writeText('/v1/projects/'+project+'/radar/sources/'+source.id+'/messages');setCopied(true)}catch(e){setError(String(e))}}}>{copied?uiText('copied'):uiText('copyPath')}</Button></label>}

@@ -39,11 +39,25 @@ pub(super) async fn save(State(app): State<Arc<App>>, Json(ch): Json<Channel>) -
     }
     if local {
         if let Some((owner, id)) = ch.account.split_once('/') {
-            if !ch.target.is_empty() && app.peers.get(owner).is_none() {
-                return Err(ApiError(
-                    StatusCode::BAD_REQUEST,
-                    "Unknown connection host".into(),
-                ));
+            if !ch.target.is_empty() {
+                if ch.platform == "feishu" {
+                    let Json(catalog) =
+                        topic_sources::forward(&app, owner, "/v1/connection-catalog").await?;
+                    if !catalog["feishu"]
+                        .as_array()
+                        .is_some_and(|rows| rows.iter().any(|row| row["id"] == id))
+                    {
+                        return Err(ApiError(
+                            StatusCode::BAD_REQUEST,
+                            "Connect this Feishu account first".into(),
+                        ));
+                    }
+                } else if app.peers.get(owner).is_none() {
+                    return Err(ApiError(
+                        StatusCode::BAD_REQUEST,
+                        "Unknown connection host".into(),
+                    ));
+                }
             }
             let mut c = app.db.0.lock().unwrap();
             let tx = c.transaction().map_err(anyhow::Error::from)?;
@@ -112,13 +126,16 @@ pub(super) async fn save(State(app): State<Arc<App>>, Json(ch): Json<Channel>) -
     }
     required(&ch.target)?;
     if local && ch.platform == "feishu" {
-        app.db.bind_feishu(&Binding {
-            project_id: ch.project,
-            account: Some(ch.account),
-            space_id: None,
-            kind: "chat".into(),
-            target: ch.target,
-        })?;
+        app.db.bind_feishu(
+            &app.data,
+            &Binding {
+                project_id: ch.project,
+                account: Some(ch.account),
+                space_id: None,
+                kind: "chat".into(),
+                target: ch.target,
+            },
+        )?;
         return Ok(Json(json!({})));
     }
     if local {
@@ -131,6 +148,14 @@ pub(super) async fn save(State(app): State<Arc<App>>, Json(ch): Json<Channel>) -
             }),
         )
         .await;
+    }
+    if ch.platform == "feishu"
+        && !crate::connectors::feishu::Worker::configured(&app.data, &ch.account)
+    {
+        return Err(ApiError(
+            StatusCode::BAD_REQUEST,
+            "Connect this Feishu account first".into(),
+        ));
     }
     if ch.platform == "slack" && !Worker::configured(&Worker::directory(&app.data, &ch.account)?) {
         return Err(ApiError(
@@ -167,10 +192,6 @@ pub(super) async fn catalog(
             .store(at, std::sync::atomic::Ordering::Relaxed);
     }
     let mut f = super::feishu::account_rows(&app, requested)?;
-    // The seeded ID is also used by Space bindings. Only omit the unused slot from discovery.
-    if !crate::connectors::feishu::Worker::configured(&app.data, "default") {
-        f.retain(|row| row["id"] != "default");
-    }
     // Only publish connection status to the catalog, never the authorization QR.
     for row in &mut f {
         let id = row["id"].as_str().unwrap();

@@ -91,12 +91,22 @@ async fn show(
     Path(p): Path<String>,
     Query(query): Query<SnapshotQuery>,
 ) -> ApiResult {
-    Ok(Json(crate::radar::snapshot_options(
-        &app.db.0.lock().unwrap(),
-        &p,
-        query.include_findings,
-    )?))
+    let conn = app.db.0.lock().unwrap();
+    let mut snapshot = crate::radar::snapshot_options(&conn, &p, query.include_findings)?;
+    if let Some((_, account)) = project_group(&conn, &p)? {
+        snapshot["project_group_account"] = json!(account);
+    }
+    Ok(Json(snapshot))
 }
+
+fn project_group(conn: &rusqlite::Connection, project: &str) -> Result<Option<(String, String)>> {
+    use rusqlite::OptionalExtension;
+    Ok(conn.query_row(
+        "SELECT b.target,a.account FROM feishu_bindings b JOIN feishu_binding_accounts a ON a.kind=b.kind AND a.target=b.target WHERE b.project_id=? AND b.kind='chat'",
+        [project], |r| Ok((r.get(0)?, r.get(1)?)),
+    ).optional()?)
+}
+
 async fn findings(
     State(app): State<Arc<App>>,
     Path(p): Path<String>,
@@ -134,11 +144,9 @@ async fn add(
     let conn = app.db.0.lock().unwrap();
     let (target, requested_account) = match (s.kind.as_str(), s.target) {
         ("feishu", None) => {
-            use rusqlite::OptionalExtension;
-            let (chat,owner):(String,String)=conn.query_row(
-                "SELECT b.target,a.account FROM feishu_bindings b JOIN feishu_binding_accounts a ON a.kind=b.kind AND a.target=b.target WHERE b.project_id=? AND b.kind='chat'",
-                [&p],|r|Ok((r.get(0)?,r.get(1)?))).optional().map_err(anyhow::Error::from)?
-                .ok_or_else(||invalid("Bind a Feishu project group first or specify its chat ID"))?;
+            let (chat, owner) = project_group(&conn, &p)?.ok_or_else(|| {
+                invalid("Bind a Feishu project group first or specify its chat ID")
+            })?;
             if s.account.as_ref().is_some_and(|id| id != &owner) {
                 return Err(invalid("Account does not match the bound Feishu group"));
             }
@@ -154,7 +162,16 @@ async fn add(
             if !target.starts_with("oc_") {
                 return Err(invalid("Expected Feishu chat ID"));
             }
-            account=conn.query_row("SELECT a.id FROM spaces s JOIN space_projects sp ON sp.space_id=s.id JOIN feishu_accounts a ON (s.feishu_connections IS NULL OR a.id IN (SELECT value FROM json_each(s.feishu_connections))) WHERE sp.project_id=?1 AND (?2 IS NULL OR a.id=?2) ORDER BY (a.id=s.feishu_account) DESC,a.rowid LIMIT 1",params![p,requested_account],|r|r.get(0)).map_err(|_|invalid("Select a Feishu account available in this Space"))?;
+            let mut candidates = conn.prepare("SELECT a.id FROM spaces s JOIN space_projects sp ON sp.space_id=s.id JOIN feishu_accounts a ON (s.feishu_connections IS NULL OR a.id IN (SELECT value FROM json_each(s.feishu_connections))) WHERE sp.project_id=?1 AND (?2 IS NULL OR a.id=?2) ORDER BY (a.id=s.feishu_account) DESC,a.rowid").map_err(anyhow::Error::from)?;
+            let mut rows = candidates.query(params![p, requested_account]).map_err(anyhow::Error::from)?;
+            account = loop {
+                let row = rows.next().map_err(anyhow::Error::from)?
+                    .ok_or_else(|| invalid("Select a Feishu account available in this Space"))?;
+                let id: String = row.get(0).map_err(anyhow::Error::from)?;
+                if crate::connectors::feishu::Worker::configured(&app.data, &id) {
+                    break id;
+                }
+            };
         }
         "reddit"
             if target

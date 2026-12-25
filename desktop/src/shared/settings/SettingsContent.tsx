@@ -262,7 +262,7 @@ export function SettingsContent({
               <RadarPage
                 settingsOnly
                 openFindings={() => setView('RADAR')}
-                allowedFeishuIds={space.feishu_connections}
+                space={space}
                 {...{ api, hostId, project, openTopic }}
               />
             }

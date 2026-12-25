@@ -1,6 +1,6 @@
 import { ProjectLabel } from '../../ui/ProjectLabel';
 import {Menu} from '@base-ui/react/menu';
-import type {WorkspaceApi} from '../../api/workspace';
+import type {Space,WorkspaceApi} from '../../api/workspace';
 import {currentLocale,uiText} from '../../i18n';
 import {useEffect,useRef,useState} from 'react';
 import {Button} from '@base-ui/react/button';
@@ -43,7 +43,7 @@ function RadarPolicyHelp(){
 }
 
 export type OpenRadarTopic=(id:string,stillSelected:()=>boolean)=>Promise<void>;
-export function RadarPage({feedbackOnly=false,api,hostId,project,openTopic,allowedFeishuIds,settingsOnly=false,openFindings,back}:{feedbackOnly?:boolean;api:WorkspaceApi;hostId:string;project:{id:string;name:string};openTopic:OpenRadarTopic;allowedFeishuIds?:string[]|null;settingsOnly?:boolean;openFindings?:()=>void;back?:()=>void}){
+export function RadarPage({feedbackOnly=false,api,hostId,project,openTopic,space,settingsOnly=false,openFindings,back}:{feedbackOnly?:boolean;api:WorkspaceApi;hostId:string;project:{id:string;name:string};openTopic:OpenRadarTopic;space:Space;settingsOnly?:boolean;openFindings?:()=>void;back?:()=>void}){
 
  const [radar,setRadar]=useState<Radar>(),[error,setError]=useState(''),[pendingOp,setPendingOp]=useState<string>(),[panel,setPanel]=useState(settingsOnly?'sources':'feedback'),[dialog,setDialog]=useState<SourceDialog>(),[sourceQuery,setSourceQuery]=useState(''),[filter,setFilter]=useState('pending'),[query,setQuery]=useState(''),[revision,setRevision]=useState(0),[selected,setSelected]=useState<Finding|null>(null);
  const busy=!!pendingOp;
@@ -135,7 +135,7 @@ export function RadarPage({feedbackOnly=false,api,hostId,project,openTopic,allow
    <Tabs.Panel value="feedback">{feedback}</Tabs.Panel>
    <Tabs.Panel value="sources"><RadarSourceList {...{radar,busy}} query={sourceQuery} search={setSourceQuery} open={setDialog} toggle={(id,enabled)=>perform('radarToggle',{id,enabled})}/></Tabs.Panel>
  </Tabs.Root>}
- {dialog&&<RadarSourcesDialog {...{api,hostId,radar,allowedFeishuIds,dialog}} project={project.id} refresh={()=>{
+ {dialog&&<RadarSourcesDialog {...{api,hostId,radar,space,dialog}} project={project.id} refresh={()=>{
     if(dialog.page==='add'){setPanel('sources');setSourceQuery('')}
     setRevision(n=>n+1);
  }} close={()=>setDialog(undefined)}/>}
