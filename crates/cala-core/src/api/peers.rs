@@ -305,7 +305,7 @@ pub(super) fn supported(method: &Method, path: &str) -> bool {
                 | ["git", "update"]
                 | ["agents", _, "install" | "update"]
                 | ["attachments"]
-                | ["tasks", _, "file"]
+                | ["tasks", _, "file" | "files"]
                 | ["tasks", _, "browser", "open" | "click" | "fill"]
                 | ["connectors", "gmail", "start" | "finish"]
                 | ["connectors", "email", "accounts"]

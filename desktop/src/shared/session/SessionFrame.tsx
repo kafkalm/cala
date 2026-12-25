@@ -50,7 +50,7 @@ import {
 import type { Appearance } from '../../useAppearance';
 import { SessionReceipt, SessionTranscript, type ContentProps, type FileContent } from './SessionContent';
 import type { SessionArtifact } from './transcript';
-import { absolute, workspacePath, type RootInfo } from './fileLinks';
+import { absolute, batchFileChecks, workspacePath, type RootInfo } from './fileLinks';
 import { SessionImageDialog, type ChatImage } from './SessionImageDialog';
 import type { ToolAction } from '../shortcuts';
 import { SessionTools } from './SessionTools';
@@ -430,6 +430,9 @@ export function useSession(
     (item: SessionArtifact, onError?: (message: string) => void) => openArtifact(item, onError, 'chat'),
     [openArtifact],
   );
+  const fileExists = useMemo(() => batchFileChecks(paths =>
+    apiRef.current<string[]>('existingFiles', {id:task.id, paths})
+  ), [apiRef, task.id]);
   const contentProps = {
     externalLinks: interaction.externalLinks,
     holdToCopy: interaction.holdToCopy,
@@ -1221,6 +1224,7 @@ export function useSession(
               loadEarlier={loadEarlier}
               firstRenderedGroup={historyStart.current}
               working={!hasLater && working}
+              fileExists={fileExists}
               entries={transcriptRows}
               renderChildren={related && ((ids) => <ChildSessions ids={ids} tasks={related.tasks} selected={child?.id}
                 openTask={id=>{

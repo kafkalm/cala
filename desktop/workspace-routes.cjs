@@ -187,6 +187,7 @@ const operations={
     sideAsk:({id,request,prompt,history})=>['/v1/tasks/'+segment(id)+'/session/side/'+segment(request),'POST',{prompt,history}],
     sideStatus:({id,request})=>['/v1/tasks/'+segment(id)+'/session/side/'+segment(request)],
     sideStop:({id,request})=>['/v1/tasks/'+segment(id)+'/session/side/'+segment(request),'DELETE'],
+    existingFiles:({id,paths})=>['/v1/tasks/'+segment(id)+'/files','POST',paths],
     sessionFiles:({id,...query})=>['/v1/tasks/'+segment(id)+'/files?'+new URLSearchParams(query)],
     sessionHead:({id,path})=>['/v1/tasks/'+segment(id)+'/changes?head=true&path='+encodeURIComponent(path)],
     saveSessionFile:({id,path,text,expected})=>['/v1/tasks/'+segment(id)+'/file','PUT',{path,text,expected}],

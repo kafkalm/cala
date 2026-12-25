@@ -11,7 +11,7 @@ import {highlightCode} from './codeHighlight';
 import {copyCode,RichCodeBlock} from './RichCodeBlock';
 import {copyText} from './SessionFiles';
 import React,{useEffect,useLayoutEffect,useMemo,useRef,useState} from 'react';
-import {fileLink,isPicture,renderFileLinks} from './fileLinks';
+import {fileLink,isPicture,linkChatPaths,renderFileLinks} from './fileLinks';
 import {messageBlocks} from './messageBlocks';
 import {Visualization} from './Visualization';
 import {frontmatter} from './frontmatter';
@@ -24,7 +24,7 @@ import DOMPurify from 'dompurify';
 import {Check,ChevronDown,Copy,Globe,ExternalLink,FileText,LoaderCircle,Maximize2,Terminal,X} from 'lucide-react';
 import {activitySummary,type ChatEntry,type FilePatch,type SessionArtifact} from './transcript';
 export type FileContent={mime:string;text?:string;src?:string};
-export type ContentProps={renderChildren?:(ids:string[])=>React.ReactNode;retryImage?:()=>Promise<void>;readOnlyFiles?:boolean;externalLinks?:boolean;holdToCopy?:boolean;documentPath?:string;open:(artifact:SessionArtifact,onError?:(message:string)=>void)=>void;imageEvent?:number|null;loadFile:(path:string,event?:number)=>Promise<FileContent>};
+export type ContentProps={fileExists?:(path:string)=>Promise<boolean>;renderChildren?:(ids:string[])=>React.ReactNode;retryImage?:()=>Promise<void>;readOnlyFiles?:boolean;externalLinks?:boolean;holdToCopy?:boolean;documentPath?:string;open:(artifact:SessionArtifact,onError?:(message:string)=>void)=>void;imageEvent?:number|null;loadFile:(path:string,event?:number)=>Promise<FileContent>};
 const escape=(s:string)=>s.replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]!));
 function LinkActions({link,open,close,keep,leave}:{
   link:HTMLAnchorElement;open:ContentProps['open'];close:()=>void;keep:()=>void;leave:()=>void;
@@ -71,8 +71,12 @@ function MarkdownProse({text,...props}:ContentProps&{text:string}){
     renderer.code=({text,lang})=>`<div class="message-code"><div class="message-code-bar"><span title="${escape(lang||'')}">${escape(lang||'')}</span><button type="button" data-copy-code="" data-success="${escape(uiText('copied'))}" data-failure="${escape(uiText('copyFailed'))}" aria-live="polite"><span>${uiText('copy')}</span></button></div><pre tabindex="0"><code>${highlightCode(text,(lang||'').split(/\s/)[0].toLowerCase())}</code></pre></div>`;
     renderer.image=({href,text})=>`<button type="button" class="markdown-image" disabled aria-busy="true" data-image="${escape(href)}" aria-label="${escape(text||uiText('image'))}"><img alt="${escape(text)}" ${/^(https?:|data:image\/|blob:)/.test(href)?`src="${escape(href)}"`:`data-file="${escape(fileLink(href,props.documentPath)?.path||href)}"`}/></button>`;
     renderFileLinks(renderer,props.imageEvent!=null);
-    return DOMPurify.sanitize(marked.parse(text,{async:false,renderer}) as string,{ADD_ATTR:['target']});
+    return {__html:DOMPurify.sanitize(marked.parse(text,{async:false,renderer}) as string,{ADD_ATTR:['target']})};
   },[text,props.documentPath,props.imageEvent,currentLocale()]);
+  useEffect(()=>{
+    if(container.current && props.fileExists && props.imageEvent!==null)
+      return linkChatPaths(container.current,props.fileExists);
+  },[html,props.fileExists,props.imageEvent]);
   const hasSessionBrowser='calaBrowser' in window&&!props.externalLinks;
   const [anchor,setAnchor]=useState<HTMLAnchorElement|null>(null);
   const timer=useRef<number>(undefined);
@@ -135,7 +139,7 @@ function MarkdownProse({text,...props}:ContentProps&{text:string}){
     }
     const file=fileLink(href,props.documentPath);
     if(file){e.preventDefault();props.open({kind:'file',...file,imageEvent:props.imageEvent??undefined})}
-  }} dangerouslySetInnerHTML={{__html:html}}/>
+  }} dangerouslySetInnerHTML={html}/>
   {anchor&&interactive(anchor)?<LinkActions key={anchor.href} link={anchor} open={props.open} close={close} keep={keep} leave={leave}/>:anchor&&<Tooltip.Root open disableHoverablePopup onOpenChange={open=>{if(!open)setAnchor(null)}}>
     <Tooltip.Portal container={document.querySelector('.workspace-app')}>
       <Tooltip.Positioner className="base-positioner link-positioner" anchor={anchor} align="start" sideOffset={7} collisionPadding={10}>

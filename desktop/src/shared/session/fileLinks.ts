@@ -86,3 +86,69 @@ export function fullPath(path:string,root?:RootInfo) {
   const {separator}=root;
   return root.path+(root.path.endsWith(separator)?'':separator)+path.split('/').join(separator);
 }
+
+// Coalesce paths across all messages mounted together, without reading file contents.
+export function batchFileChecks(check:(paths:string[])=>Promise<string[]>) {
+  let pending=new Map<string,(exists:boolean)=>void>();
+  const cache=new Map<string,Promise<boolean>>();
+  async function flush(){
+    const batch=pending;
+    pending=new Map();
+    const found=new Set(await check([...batch.keys()]).catch(()=>[]));
+    for(const [path,resolve] of batch){
+      if(!found.has(path))cache.delete(path);
+      resolve(found.has(path));
+    }
+  }
+  return (path:string)=>{
+    let answer=cache.get(path);
+    if(!answer){
+      if(!pending.size)queueMicrotask(flush);
+      answer=new Promise<boolean>(resolve=>pending.set(path,resolve));
+      cache.set(path,answer);
+    }
+    return answer;
+  };
+}
+
+export function chatPaths(text:string,inline:boolean){
+  const matches=inline ? text.matchAll(/^\S(?:.*\S)?$/gu)
+    : text.matchAll(/(?:^|(?<=[\s(\[{"'“（：，、]))[^\s<>"'“”。，；：！？、（）\[\]{}()]+/gu);
+  const paths=[];
+  for(const match of matches){
+    const label=inline?match[0]:match[0].replace(/[.,;:!?]+$/,'');
+    const href=label.replace(/:([1-9]\d*)(?::\d+)?$/,'#L$1');
+    const name=href.split('#',1)[0];
+    if(!/[\\/]|\.[a-z][\w+-]*$|^(?:Makefile|Dockerfile|README|LICENSE)$/i.test(name))continue;
+    const file=fileLink(href);
+    if(file)paths.push({start:match.index,label,href,path:file.path});
+  }
+  return paths;
+}
+
+export function linkChatPaths(root:HTMLElement,exists:(path:string)=>Promise<boolean>){
+  const walker=document.createTreeWalker(root,NodeFilter.SHOW_TEXT);
+  let active=true;
+  for(let node=walker.nextNode();node;node=walker.nextNode()){
+    const parent=node.parentElement;
+    if(!parent||parent.closest('a,pre,button,kbd,svg'))continue;
+    const text=node as Text;
+    const paths=chatPaths(text.data,!!parent.closest('code'));
+    if(!paths.length)continue;
+    void Promise.all(paths.map(item=>exists(item.path))).then(found=>{
+      if(!active||!root.contains(text))return;
+      // Work backwards so earlier offsets stay valid.
+      for(let i=paths.length-1;i>=0;i--){
+        if(!found[i])continue;
+        const {start,label,href}=paths[i];
+        const link=document.createElement('a');
+        link.setAttribute('href',href);
+        link.textContent=label;
+        const target=text.splitText(start);
+        target.splitText(label.length);
+        target.replaceWith(link);
+      }
+    });
+  }
+  return ()=>{active=false};
+}

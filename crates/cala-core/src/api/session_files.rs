@@ -71,6 +71,24 @@ pub(super) async fn files(
     browse(&app, Scope::Task(task), input).await
 }
 
+pub(super) async fn existing(
+    State(app): State<Arc<App>>,
+    TaskPath(task): TaskPath,
+    Json(paths): Json<Vec<String>>,
+) -> ApiResult {
+    let (root, project, guard) = app.task_directory(&task).await?;
+    let files = tokio::task::spawn_blocking(move || {
+        let _guard = guard;
+        paths
+            .into_iter()
+            .filter(|path| workspace_file(&root, &project, FsPath::new(path)))
+            .collect::<Vec<_>>()
+    })
+    .await
+    .map_err(anyhow::Error::from)?;
+    Ok(Json(json!(files)))
+}
+
 pub(super) async fn project_files(
     State(app): State<Arc<App>>,
     Path(project): Path<String>,
@@ -226,6 +244,14 @@ fn list(root: &FsPath, path: &str) -> anyhow::Result<Vec<Entry>> {
     Ok(entries)
 }
 
+fn workspace_file(root: &FsPath, project: &FsPath, path: &FsPath) -> bool {
+    let relative = path
+        .strip_prefix(root)
+        .or_else(|_| path.strip_prefix(project))
+        .unwrap_or(path);
+    relative.is_relative() && linked_file(root, &root.join(relative))
+}
+
 fn linked_file(root: &FsPath, path: &FsPath) -> bool {
     path.canonicalize()
         .is_ok_and(|p| p.starts_with(root) && p.is_file())
@@ -333,6 +359,32 @@ fn search(root: &FsPath, mode: Mode, query: &str, matcher: RegexMatcher, tx: mps
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn links_resolve_against_the_checkout() {
+        let dir = tempfile::tempdir().unwrap();
+        let base = dir.path().canonicalize().unwrap();
+        let root = base.join("checkout");
+        let project = base.join("project");
+        std::fs::create_dir(&root).unwrap();
+        std::fs::write(root.join("notes.md"), "").unwrap();
+        std::fs::write(base.join("outside.md"), "").unwrap();
+        for path in [
+            "notes.md".into(),
+            root.join("notes.md"),
+            project.join("notes.md"),
+        ] {
+            assert!(workspace_file(&root, &project, &path));
+        }
+        for path in [
+            "missing.md".into(),
+            root.clone(),
+            base.join("outside.md"),
+            "../outside.md".into(),
+        ] {
+            assert!(!workspace_file(&root, &project, &path));
+        }
+    }
 
     #[test]
     fn search_releases_checkout_without_waiting_for_a_second_page() {

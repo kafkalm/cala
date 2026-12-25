@@ -222,7 +222,7 @@ pub fn router(app: Arc<App>) -> Router {
         )
         .route("/v1/tasks/{id}/session/restore", post(tasks::restore))
         .route("/v1/tasks/{id}/session/prediction", post(session_suggestions::prediction))
-        .route("/v1/tasks/{id}/files", get(session_files::files))
+        .route("/v1/tasks/{id}/files", get(session_files::files).post(session_files::existing))
         .route(
             "/v1/tasks/{id}/file",
             get(preview::file).post(preview::open_file).merge(put(preview::save).layer(DefaultBodyLimit::max(preview::EDIT_LIMIT))),

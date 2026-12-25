@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
 import {marked,Renderer} from 'marked';
-import {fileLink,workspacePath,fullPath,renderFileLinks} from '../src/shared/session/fileLinks.ts';
+import {batchFileChecks,chatPaths,fileLink,workspacePath,fullPath,renderFileLinks} from '../src/shared/session/fileLinks.ts';
 import {frontmatter} from '../src/shared/session/frontmatter.ts';
 
 test('line targets and file names are separate, even for escaped # or Unicode',()=>{
@@ -87,4 +87,23 @@ test('GitHub references shorten URLs and matching hashes, preserving titles and 
   assert.match(render('[**更新**]('+url+')'),/<strong>更新<\/strong>/);
   for(const input of ['[abcdef0]('+url+')',url.replace('github.com','github.com.example.org'),'`'+url+'`','9492f2e'])
     assert.doesNotMatch(render(input),/github-ref/);
+});
+
+test('chat paths keep labels intact and parse line locations',()=>{
+  const path='/work/skills/common/seller-devkit/references/mock-workflow.md';
+  assert.deepEqual(chatPaths(path,true),[{start:0,label:path,href:path,path}]);
+  assert.equal(chatPaths('docs/a b.md',true)[0].path,'docs/a b.md');
+  const paths=chatPaths('读取：references/mock-workflow.md，见 src/a.ts:42:5。',false);
+  assert.deepEqual(paths.map(p=>p.path),['references/mock-workflow.md','src/a.ts']);
+  assert.equal(fileLink(paths[1].href)?.location?.line,42);
+  assert.equal(paths[1].label,'src/a.ts:42:5');
+  assert.deepEqual(chatPaths('https://example.com/a.md v1.2.3',false),[]);
+});
+
+test('chat file checks share a batch and retry missing paths',async()=>{
+  const calls:string[][]=[];
+  const exists=batchFileChecks(async paths=>{calls.push(paths);return ['a.md']});
+  assert.deepEqual(await Promise.all(['a.md','b.md','a.md'].map(exists)),[true,false,true]);
+  await Promise.all(['a.md','b.md'].map(exists));
+  assert.deepEqual(calls,[['a.md','b.md'],['b.md']]);
 });
