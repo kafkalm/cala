@@ -224,6 +224,47 @@ fn session_read_holds_one_snapshot_without_blocking_the_writer() -> Result<()> {
 }
 
 #[test]
+fn workspace_publishes_the_latest_live_file_request_per_session() -> Result<()> {
+    use crate::queries::board::BoardView;
+    let folder = tempfile::tempdir()?;
+    let path = folder.path().join("db");
+    let db = Db::open(&path, folder.path())?;
+    let a = task(&db, "inspiration");
+    let b = task(&db, "inspiration");
+    let snapshot = || db.board(Some("personal"), BoardView::Cards);
+    let before = snapshot()?;
+    let open = |path: &str| db.tasks().event(&b, "file.opened", json!({"path":path}));
+    open("first.md")?;
+    open("design.md")?;
+    let board = snapshot()?;
+    assert_ne!(board["revision"], before["revision"]);
+    let tasks = board["tasks"].as_array().unwrap();
+    assert!(tasks.iter().find(|t| t["id"] == a).unwrap()["file_request"].is_null());
+    let request = &tasks.iter().find(|t| t["id"] == b).unwrap()["file_request"];
+    assert_eq!(request["path"], "design.md");
+    open("design.md")?;
+    let next = snapshot()?;
+    assert!(
+        next["tasks"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|t| t["id"] == b)
+            .unwrap()["file_request"]["id"]
+            .as_i64()
+            > request["id"].as_i64()
+    );
+    drop(db);
+    let reopened = Db::open(&path, folder.path())?.board(Some("personal"), BoardView::Cards)?;
+    assert!(reopened["tasks"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .all(|t| t["file_request"].is_null()));
+    Ok(())
+}
+
+#[test]
 fn task_event_pages_skip_other_sessions_and_recover_the_full_timeline() {
     use crate::queries::events::Cursor;
     let folder = tempfile::tempdir().unwrap();

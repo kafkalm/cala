@@ -1,3 +1,4 @@
+import {shortcutLabel,useShortcuts,type ToolAction} from '../shortcuts';
 import {usePreviewRefresh} from './usePreviewRefresh';
 import type {WorkspaceApi} from '../../api/workspace';
 import {uiText} from '../../i18n';
@@ -5,7 +6,8 @@ import {SessionChanges} from './SessionChanges';
 import type {SaveStatus} from '../../ui/autoSave';
 import {TextDocument,forgetDraft,hasDraft,flushDraft} from './TextDocument';
 import {workspaceError} from '../../api/workspace';
-import {fullPath,type RootInfo} from './fileLinks';
+import {missingFile, type FilePanel} from './filePanels';
+import {absolute,fullPath,type RootInfo} from './fileLinks';
 import {SessionFiles,copyText} from './SessionFiles';
 import {terminalLayoutKey} from './terminalLayout';
 import {newId} from '../../ui/newId';
@@ -111,6 +113,7 @@ export function NewToolMenu({
   openFile?: () => void;
   sideChat?: () => void;
 }) {
+  const keys = useShortcuts();
   return (
     <Menu.Root>
       <Menu.Trigger className="tool-add" aria-label={uiText('newToolTab')}>
@@ -122,10 +125,12 @@ export function NewToolMenu({
             <Menu.Item nativeButton render={<button type="button" />} onClick={terminal}>
               <Terminal size={16} />
               {uiText('terminal')}
+              {keys.newTerminal && <kbd>{shortcutLabel(keys.newTerminal)}</kbd>}
             </Menu.Item>
             <Menu.Item nativeButton render={<button type="button" />} onClick={browser}>
               <Globe size={16} />
               {uiText(openFile ? 'newBrowserTab' : 'toolsBrowser')}
+              {keys.newBrowserTab && <kbd>{shortcutLabel(keys.newBrowserTab)}</kbd>}
             </Menu.Item>
             {sideChat && (
               <Menu.Item nativeButton render={<button type="button" />} onClick={sideChat}>
@@ -205,11 +210,50 @@ function DocumentPanel({revision,artifact,contentProps,active,onAnnotate,fileRoo
     <div className="tool-document-scroll">{kind==='image'?<img className="tool-image" style={{width:zoom+'%',maxWidth:'none'}} src={artifact.src} alt={artifact.name}/>:<ArtifactView artifact={artifact} {...contentProps}/>}</div>
   </>;
 }
-export function SessionTools({sideRequest,renderSide,rootCache,renderTerminal,terminalRequest,onTerminalActive,appearance,artifact,contentProps,api,taskId,visible,onAnnotate,changeVersion,commandVersion,editVersion,onEmpty}:{
+type ResolveFile = (value: SessionArtifact) => Promise<SessionArtifact>;
+
+function FileTabLoader({artifact, active, resolveFile, loaded}: {
+  artifact: SessionArtifact;
+  active: boolean;
+  resolveFile: ResolveFile;
+  loaded: (file?: SessionArtifact) => void;
+}) {
+  const [error, setError] = useState('');
+  const [attempt, retry] = useState(0);
+  const complete = React.useEffectEvent(loaded);
+  useEffect(() => {
+    if (!active) return;
+    let cancelled = false;
+    setError('');
+    void resolveFile(artifact).then(file => {
+      if (cancelled) return;
+      complete(file.src?.startsWith('data:application/octet-stream;') ? undefined : file);
+    }, reason => {
+      if (cancelled) return;
+      const message = workspaceError(reason);
+      if (missingFile(message)) complete();
+      else setError(message);
+    });
+    return () => { cancelled = true; };
+  }, [active, artifact, attempt, resolveFile]);
+
+  return <>
+    <div className="tool-document-bar">
+      <span title={artifact.path}>{artifact.path}</span>
+      {error
+        ? <button type="button" onClick={() => retry(n => n + 1)} aria-label={uiText('retry')}><RefreshCw size={15}/></button>
+        : <LoaderCircle size={15} className="status-spin" role="status" aria-label={uiText('loading')}/>}
+    </div>
+    {error && <p role="alert" className="tool-error">{error}</p>}
+  </>;
+}
+
+export function SessionTools({filePanel,resolveFile,sideRequest,renderSide,rootCache,renderTerminal,toolRequest,onTerminalActive,appearance,artifact,contentProps,api,taskId,visible,onAnnotate,changeVersion,commandVersion,editVersion,onEmpty}:{
+  filePanel?:FilePanel;resolveFile:ResolveFile;
   sideRequest:number;renderSide?:(active:boolean)=>React.ReactNode;
   rootCache:React.RefObject<RootInfo|null>;
   renderTerminal?:(active:boolean,number:number,open:ContentProps['open'])=>React.ReactNode;
-  terminalRequest:number;onTerminalActive:(active:boolean)=>void;
+  toolRequest?:{action:ToolAction};onTerminalActive:(active:boolean)=>void;
   api:WorkspaceApi;taskId:string;artifact?:SessionArtifact;contentProps:ContentProps;appearance:Appearance;
   onEmpty:()=>void;changeVersion:string;commandVersion:number;editVersion:number;visible:boolean;onAnnotate?:(feedback:string)=>void;
 }){
@@ -232,7 +276,7 @@ export function SessionTools({sideRequest,renderSide,rootCache,renderTerminal,te
   function resizeExplorer(width:number){
     setExplorerWidth(Math.max(208,Math.min(layout.current!.clientWidth-260,Math.round(width))));
   }
-  React.useLayoutEffect(()=>{if(visible&&active!=='side')setFilesOpen(true)},[visible]);
+  React.useLayoutEffect(()=>{if(visible&&!renderTerminal)setFilesOpen(true)},[visible,renderTerminal]);
   useEffect(()=>{if(visible && (filesOpen||artifact?.path)) setFilesVisited(true)},[visible,filesOpen,artifact?.path]);
   const [discard,setDiscard]=useState<(()=>void)|null>(null);
   const keyFor=(id:string)=>JSON.stringify([taskId,id]);
@@ -243,7 +287,7 @@ export function SessionTools({sideRequest,renderSide,rootCache,renderTerminal,te
   }
   function openArtifact(value:SessionArtifact){
     const id=(value.kind==='browser'?'browser:':value.kind==='diff'?'diff:':'file:')+(value.path||value.src||value.name);
-    if(value.kind==='browser'||(layout.current && layout.current.clientWidth<550)) setFilesOpen(false);
+    if(!renderTerminal && layout.current && layout.current.clientWidth<550) setFilesOpen(false);
     const tab={id,name:value.name,artifact:value,status:hasDraft(keyFor(id))?'pending' as const:undefined};
     setTabs(list=>list.some(item=>item.id===id)?list.map(item=>item.id===id?{...item,...tab}:item):[...list,tab]);setActive(id);
   }
@@ -260,7 +304,7 @@ export function SessionTools({sideRequest,renderSide,rootCache,renderTerminal,te
       const number=tabs[index].terminal;
       if(number)localStorage.removeItem(terminalLayoutKey(taskId,number));
       setTabs(next);if(active===id)setActive(next[Math.min(index,next.length-1)]?.id??null);
-      if(!next.length){onEmpty();return}
+      if(!next.length){setFilesOpen(true);onEmpty();return}
       requestAnimationFrame(()=>root.current?.querySelector<HTMLButtonElement>('[role=tab][aria-selected=true]')?.focus());
     });
   }
@@ -270,17 +314,50 @@ export function SessionTools({sideRequest,renderSide,rootCache,renderTerminal,te
     setActive('side');
   }
   React.useLayoutEffect(()=>{if(sideRequest)openSide()},[sideRequest]);
+  // Apply a new panel before committing tabs, so the empty mount state
+  // can never overwrite a background selection. Only the active tab loads.
+  const [applied, setApplied] = useState<FilePanel>();
+  if (filePanel && applied !== filePanel) {
+    setApplied(filePanel);
+    const next = new Map(tabs.map(tab => [tab.id, tab]));
+    for (const path of filePanel.paths) {
+      const id = 'file:' + path;
+      if (next.has(id)) continue;
+      const name = path.split('/').at(-1) || path;
+      const file = artifact?.path === path && artifact.kind !== 'diff' ? artifact : {kind:'file' as const, path, name};
+      next.set(id, {id, name, artifact: file});
+    }
+    setTabs([...next.values()]);
+    const path = filePanel.active ?? filePanel.paths.at(-1);
+    if (path && !tabs.length) setActive('file:' + path);
+  }
+  React.useLayoutEffect(() => {
+    if (!filePanel) return;
+    const paths: string[] = [];
+    let current: string | undefined;
+    for (const tab of tabs) {
+      const path = tab.artifact?.path;
+      if (!path || !tab.id.startsWith('file:') || absolute(path)) continue;
+      paths.push(path);
+      if (tab.id === active) current = path;
+    }
+    filePanel.paths = paths;
+    filePanel.active = current;
+    delete filePanel.fallback;
+  }, [tabs, active, filePanel]);
   const terminalCount=useRef(0);
   function addTerminal(){
     const terminal=++terminalCount.current,id=newId();
     const name=uiText('terminal')+(terminal>1?' '+terminal:'');
-    setFilesOpen(false);setTabs(list=>[...list,{id,terminal,name}]);setActive(id);
+    setTabs(list=>[...list,{id,terminal,name}]);setActive(id);
   }
   useEffect(()=>{
-    if(!terminalRequest)return;
+    if(!toolRequest)return;
+    if(toolRequest.action==='newBrowserTab')return browser();
+    if(toolRequest.action==='newTerminal')return addTerminal();
     const last=tabs.find(tab=>tab.id===active&&tab.terminal)??tabs.findLast(tab=>tab.terminal);
-    if(last){setFilesOpen(false);setActive(last.id)}else addTerminal();
-  },[terminalRequest]);
+    if(last)setActive(last.id);else addTerminal();
+  },[toolRequest]);
   const inTerminal=tabs.some(tab=>tab.id===active&&tab.terminal);
   useEffect(()=>onTerminalActive(inTerminal),[inTerminal,onTerminalActive]);
   function browser(){const id=newId();setTabs(list=>[...list,{id,name:uiText('newTab')}]);setActive(id)}
@@ -294,7 +371,10 @@ export function SessionTools({sideRequest,renderSide,rootCache,renderTerminal,te
         <NewToolMenu sideChat={renderSide?openSide:undefined} terminal={addTerminal} browser={browser} openFile={openFile}/>}
         {!filesOpen&&<button className="tool-add" title={uiText('showExplorer')} aria-label={uiText('showExplorer')} onClick={()=>setFilesOpen(true)}><PanelRightOpen size={15}/></button>}
       </div>
-      {tabs.map(tab=><Tabs.Panel key={tab.id} value={tab.id} keepMounted className="tool-panel">{tab.id==='side'?renderSide?.(visible&&active===tab.id):tab.terminal?renderTerminal?.(visible&&active===tab.id,tab.terminal,contentProps.open):tab.artifact&&tab.artifact.kind!=='browser'?<DocumentPanel
+      {tabs.map(tab=><Tabs.Panel key={tab.id} value={tab.id} keepMounted className="tool-panel">{tab.id==='side'?renderSide?.(visible&&active===tab.id):tab.terminal?renderTerminal?.(visible&&active===tab.id,tab.terminal,contentProps.open):tab.artifact?.kind==='file' && tab.artifact.path && tab.artifact.text===undefined && !tab.artifact.src
+        ? <FileTabLoader artifact={tab.artifact} active={visible&&active===tab.id} resolveFile={resolveFile}
+            loaded={file=>file?setTabs(list=>list.map(item=>item.artifact===tab.artifact?{...item,artifact:file}:item)):void close(tab.id)}/>
+        : tab.artifact&&tab.artifact.kind!=='browser'?<DocumentPanel
           revision={fileVersion} fileRoot={fileRoot} artifact={tab.artifact} contentProps={contentProps}
           active={visible&&active===tab.id} onAnnotate={onAnnotate}
           update={next=>guard(tab.id,()=>setTabs(list=>list.map(item=>item.id===tab.id?

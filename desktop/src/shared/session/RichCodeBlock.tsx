@@ -1,6 +1,8 @@
+import { Maximize2 } from 'lucide-react';
 import { currentLocale, uiText } from '../../i18n';
 import { useEffect, useId, useRef, useState } from 'react';
 import DOMPurify from 'dompurify';
+import { DiagramDialog } from './DiagramDialog';
 import { highlightCode } from './codeHighlight';
 import type { ContentProps } from './SessionContent';
 import { Markdown } from './SessionContent';
@@ -74,6 +76,7 @@ function CodeFrame({ source, language, error }: { source: string; language: stri
 function Diagram({ source }: { source: string }) {
   const ref = useRef<HTMLDivElement>(null),
     id = useId().replace(/[^a-zA-Z0-9]/g, ''),
+    [trigger, setTrigger] = useState<HTMLButtonElement>(),
     [svg, setSvg] = useState(''),
     [error, setError] = useState(''),
     [dark, setDark] = useState(false);
@@ -116,7 +119,15 @@ function Diagram({ source }: { source: string }) {
       {error ? (
         <CodeFrame source={source} language="mermaid" error={error} />
       ) : svg ? (
-        <div dangerouslySetInnerHTML={{ __html: svg }} />
+        <>
+          <button type="button" className="diagram-trigger" aria-haspopup="dialog"
+            aria-label={uiText('zoomIn') + ' · Mermaid'} title={uiText('zoomIn')}
+            onClick={e => setTrigger(e.currentTarget)}>
+            <span dangerouslySetInnerHTML={{ __html: svg }} />
+            <Maximize2 className="diagram-expand" size={16} />
+          </button>
+          {trigger && <DiagramDialog trigger={trigger} closed={() => setTrigger(undefined)} />}
+        </>
       ) : (
         <span role="status">{uiText('rendering')}</span>
       )}

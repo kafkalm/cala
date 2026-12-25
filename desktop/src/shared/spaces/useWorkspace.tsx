@@ -56,6 +56,7 @@ type Navigation = {
   projectTrigger: string;
   onNavigate?: () => void;
   currentProject?: (projects: ReturnType<typeof indexBoard>['projectSummaries']) => string | undefined;
+  receiveTasks?: (tasks: Snapshot['tasks']) => void;
   reconcileProjects?: (projects: Snapshot['projects']) => void;
   enterProject?: (id: string) => void;
   selectProject?: (id: string, projects: ReturnType<typeof indexBoard>['projectSummaries']) => void;
@@ -93,7 +94,7 @@ export function useWorkspace(
   const [editor, setEditor] = useState<'' | 'task' | 'topic'>('');
   const [input, setInput] = useState('');
   const { snapshot, progress, setSnapshot, invalidate, refresh, poll, syncAfterWrite, syncError, lastSync } =
-    useWorkspaceSnapshot(space.id, nav.reconcileProjects, setActiveTask);
+    useWorkspaceSnapshot(space.id, nav.reconcileProjects, setActiveTask, nav.receiveTasks);
   const { rememberWorkspaceScroll, returnFocus, clearWorkspaceScroll } = useWorkspaceScroll(
     workspace,
     nav.scroll,

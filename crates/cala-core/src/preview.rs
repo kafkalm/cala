@@ -108,8 +108,9 @@ impl App {
     }
     pub async fn open_file(&self, task: &str, input: FileInput) -> Result<Value> {
         let (_, mime) = self.preview_file(task, &input.path).await?;
-        let result = json!({"task_id":task,"path":input.path,"mime_type":mime});
-        self.db.tasks().event(task, "file.opened", result.clone())?;
+        let mut result = json!({"task_id":task,"path":input.path,"mime_type":mime});
+        self.db.tasks().event(task, "file.opened", &result)?;
+        result["status"] = json!("preview_requested");
         Ok(result)
     }
     pub async fn preview_tool(&self, task: &str, name: &str, args: Value) -> Result<Value> {
@@ -147,7 +148,7 @@ impl App {
 pub const TOOLS: &[(&str, &str, &[&str])] = &[
     (
         "open_file",
-        "Show a workspace-relative report (Markdown, PDF or plain text) or image to the user.",
+        "Request a workspace-relative file preview (Markdown, PDF, plain text or image) in this session. Success confirms the request, not that a client displayed it.",
         &["path"],
     ),
     (

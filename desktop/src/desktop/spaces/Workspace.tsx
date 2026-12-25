@@ -20,6 +20,7 @@ import type { WorkspaceProps } from '../../shared/spaces/SpaceWorkspace';
 import { BoardContext } from '../../shared/topics/TopicActions';
 import { TopicBoard } from '../topics/TopicBoard';
 import { GoTo } from '../navigation/GoTo';
+import { FilePanels } from '../../shared/session/filePanels';
 import { SessionPage } from '../session/SessionPage';
 import { WorkspaceSettings } from '../settings/WorkspaceSettings';
 import { TokenStatistics } from '../monitor/TokenStatistics';
@@ -49,6 +50,7 @@ function DesktopSpace(
   const { space, appearance, tools } = props;
   const { t } = appearance;
   const route = useWorkspaceRoute();
+  const [filePanels] = useState(() => new FilePanels());
   const [bot, setBot] = useState<BotMode>();
   // A sidebar click can select the same page that's already behind the Bot.
   function showWorkspace() {
@@ -96,6 +98,7 @@ function DesktopSpace(
     projectSettings,
   } = useWorkspace(props, appearance, {
     route,
+    receiveTasks: filePanels.receive,
     fullscreenClick: event => clickMatches('fullscreen', event),
     scroll: boardScroll,
     projectTrigger: '#project-scopes .project-row:is([aria-current=page],[data-current])',
@@ -328,6 +331,7 @@ function DesktopSpace(
             {session && (
               <SessionPage
                 {...session}
+                files={filePanels.get(activeTask)}
                 key={session.searchHit ? JSON.stringify(session.searchHit) : session.raceView?.round.race.id ?? activeTask}
                 paired={paired}
                 onTools={setToolsTask}

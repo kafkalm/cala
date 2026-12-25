@@ -63,7 +63,7 @@ export type Snapshot = {
     usage?: ExecutionMetrics['usage'];
     device?: ExecutionDevice;
   }[];
-  tasks: ExecutionTask[];
+  tasks: (ExecutionTask & { file_request?: import('../session/filePanels').FileRequest })[];
 };
 // Apply metrics only to mounted rows. Searches, project totals and pending
 // requests keep using the same structural index between full snapshots.

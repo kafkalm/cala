@@ -93,11 +93,6 @@
 .files-checkout span:first-child:not(:only-child) {flex:none;max-width:42%}
 .files-checkout svg {flex:none}
 .files-checkout bdi {overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
-@container tool-layout (max-width:549px) {
-  .explorer-divider {display:none}
-  .session-explorer {position:absolute;inset:0;z-index:3;width:100%}
-  .session-tool-layout[data-files-open=true] > .tool-tabs-root {visibility:hidden}
-}
 .changes-divider {position:relative;z-index:1;flex:none;height:12px;margin:-6px 0;cursor:row-resize;touch-action:none;user-select:none}
 .changes-divider:is(:hover,:active,:focus-visible)::after {content:'';position:absolute;inset:calc(50% - 1px) 0 auto;height:3px;background:var(--action-focus)}
 @media(pointer:coarse){.changes-divider {height:24px;margin:-12px 0}}

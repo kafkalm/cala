@@ -21,7 +21,8 @@ test('desktop shortcuts apply immediately, survive restart, and restore native b
   const storage = new Map();
   const app = client('MacIntel', true, storage);
   const { defaults, saveShortcuts, matches, native } = app;
-  assert.deepEqual(native, [['Meta+Shift+K', 'Meta+W']]);
+  const tools = ['Meta+Shift+B', 'Meta+T', 'Meta+B', 'Control+`'];
+  assert.deepEqual(native, [['Meta+Shift+K', 'Meta+W', tools]]);
   const search = { metaKey: true, code: 'KeyK' };
   assert.equal(app.shortcutLabel(defaults.settings), '⌘,');
   assert.ok(matches('settings', { metaKey: true, key: ',', code: 'Comma' }));
@@ -34,16 +35,36 @@ test('desktop shortcuts apply immediately, survive restart, and restore native b
   assert.ok(matches('send', { key: 'Enter' }));
   assert.ok(!matches('send', { key: 'Enter', shiftKey: true }));
   saveShortcuts({ ...defaults, search: 'Meta+J', bot: '', close: 'Alt+W', send: 'Meta+Enter' });
-  assert.deepEqual(native.at(-1), ['', 'Alt+W']);
+  assert.deepEqual(native.at(-1), ['', 'Alt+W', tools]);
   assert.ok(!matches('search', search));
   assert.ok(!matches('bot', { ...search, shiftKey: true }));
   assert.ok(matches('send', { metaKey: true, key: 'Enter' }));
   assert.ok(!matches('send', { key: 'Enter' }));
   const reopened = client('MacIntel', true, storage);
   assert.ok(reopened.matches('search', { metaKey: true, code: 'KeyJ' }));
-  assert.deepEqual(reopened.native, [['', 'Alt+W']]);
+  assert.deepEqual(reopened.native, [['', 'Alt+W', tools]]);
   reopened.saveShortcuts(defaults);
   assert.deepEqual(reopened.native.at(-1), native[0]);
+});
+
+test('tool shortcuts distinguish toggle, new tabs and shell input', () => {
+  const app = client();
+  assert.ok(app.matches('tools', { metaKey: true, shiftKey: true, code: 'KeyB' }));
+  assert.ok(app.matches('newTerminal', { metaKey: true, code: 'KeyT' }));
+  assert.ok(!app.matches('terminal', { ctrlKey: true, shiftKey: true, code: 'Backquote' }));
+  assert.ok(app.matches('newBrowserTab', { metaKey: true, code: 'KeyB' }));
+  assert.ok(!app.matches('newTerminal', { ctrlKey: true, code: 'KeyT' }));
+  app.saveShortcuts({ ...app.defaults, newBrowserTab: '' });
+  assert.ok(!app.matches('newBrowserTab', { metaKey: true, code: 'KeyB' }));
+  assert.equal(app.native.at(-1)[2][2], '');
+});
+
+test('existing terminal toggle keeps its customized chord', () => {
+  const storage = new Map([['cala.shortcuts', JSON.stringify({ terminal: 'Control+Shift+`' })]]);
+  const app = client('MacIntel', true, storage);
+  const key = { ctrlKey: true, shiftKey: true, code: 'Backquote' };
+  assert.ok(app.matches('terminal', key));
+  assert.ok(!app.matches('newTerminal', key));
 });
 
 test('link and session clicks can use the same key or change independently', () => {
@@ -71,7 +92,7 @@ test('key search distinguishes a single key, a chord and a modified click', () =
   const { actions, chord, defaults, saveShortcuts, searchShortcut } = client();
   const results = query => actions.filter(action => searchShortcut(action, query));
   assert.deepEqual(results('K'), ['search', 'bot']);
-  assert.deepEqual(results(chord({ key: 'Meta', metaKey: true })), ['newTopic', 'settings', 'search', 'bot', 'close', 'splitRight', 'splitDown', 'nextPane', 'zoomPane', 'find', 'save', 'fullscreen', 'external']);
+  assert.deepEqual(results(chord({ key: 'Meta', metaKey: true })), ['newTopic', 'settings', 'search', 'bot', 'close', 'tools', 'newTerminal', 'newBrowserTab', 'splitRight', 'splitDown', 'nextPane', 'zoomPane', 'find', 'save', 'fullscreen', 'external']);
   assert.deepEqual(results('Meta+K'), ['search']);
   assert.deepEqual(results('Meta+Shift+K'), ['bot']);
   assert.deepEqual(results('Meta+Click'), ['fullscreen', 'external']);

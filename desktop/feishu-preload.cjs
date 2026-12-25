@@ -1,4 +1,5 @@
 const {contextBridge,ipcRenderer}=require('electron');
+ipcRenderer.on('cala:tool-key',(_,input)=>window.dispatchEvent(new KeyboardEvent('keydown',input)));
 ipcRenderer.on('cala:close-current',()=>window.dispatchEvent(new Event('cala-close-current')));
 ipcRenderer.on('cala:connect-current',(_,brand)=>window.dispatchEvent(new CustomEvent('cala-connect-current',{detail:brand})));
 contextBridge.exposeInMainWorld('calaWorkspace', {openTerminalPath: path => ipcRenderer.invoke('cala:terminal-path',path),pickExtension: kind => ipcRenderer.invoke('cala:pick-extension',kind),pickDirectory: () => ipcRenderer.invoke('cala:pick-workdir')});
@@ -17,7 +18,7 @@ contextBridge.exposeInMainWorld('calaBotShortcut',callback=>{
   return ()=>{if(voiceListener===callback)voiceListener=undefined};
 });
 contextBridge.exposeInMainWorld('calaMicrophoneReady',()=>ipcRenderer.invoke('cala:microphone-ready'));
-contextBridge.exposeInMainWorld('calaSetShortcuts',(bot,close)=>ipcRenderer.invoke('cala:set-shortcuts',bot,close));
+contextBridge.exposeInMainWorld('calaSetShortcuts',(bot,close,tools)=>ipcRenderer.invoke('cala:set-shortcuts',bot,close,tools));
 contextBridge.exposeInMainWorld('calaBotShortcutAvailable',()=>ipcRenderer.invoke('cala:bot-shortcut'));
 
 contextBridge.exposeInMainWorld('calaBrowser',true);

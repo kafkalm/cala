@@ -198,6 +198,11 @@
 .ios-app .markdown-review-dialog textarea {font-size:16px}
 .ios-app .session-source .cm-editor {font-size:16px}
 .ios-app .session-explorer .files-row {min-height:0}
+@container tool-layout (max-width:549px) {
+  .ios-app .explorer-divider {display:none}
+  .ios-app .session-explorer {position:absolute;inset:0;z-index:3;width:100%}
+  .ios-app .session-tool-layout[data-files-open=true] > .tool-tabs-root {visibility:hidden}
+}
 
 .ios-app .session-page .session-reading:has(.turn-navigator) .session-transcript {padding-right:30px}
 

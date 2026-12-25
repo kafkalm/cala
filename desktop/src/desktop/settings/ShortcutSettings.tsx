@@ -1,14 +1,14 @@
 import { Keyboard, Search, X } from 'lucide-react';
 import { Fragment, useCallback, useEffect, useRef, useState } from 'react';
 import { uiText, type MessageKey } from '../../i18n';
-import { actions, paneActions, chord, defaults, mac, modifiers, primary, saveShortcuts, searchShortcut, shortcutLabel, useShortcuts, type Action } from '../../shared/shortcuts';
+import { actions, toolActions, paneActions, chord, defaults, mac, modifiers, primary, saveShortcuts, searchShortcut, shortcutLabel, useShortcuts, type Action } from '../../shared/shortcuts';
 import { TooltipButton } from '../../ui/TooltipButton';
 import { ChoicePicker } from '../../ui/ChoicePicker';
 
 const groups: { titleKey: MessageKey; actions: Action[] }[] = [
   { titleKey: 'workspace', actions: ['newTopic', 'settings', 'search', 'bot', 'close'] },
   { titleKey: 'chatSession', actions: ['fullscreen', 'send', 'dictate', 'external'] },
-  { titleKey: 'tools', actions: ['terminal', 'find', 'save'] },
+  { titleKey: 'tools', actions: [...toolActions, 'find', 'save'] },
   { titleKey: 'terminal', actions: paneActions },
 ];
 
@@ -18,6 +18,9 @@ const labels: Record<Action, MessageKey> = {
   search: 'shortcutSearch',
   bot: 'shortcutBot',
   close: 'shortcutClose',
+  tools: 'toolsWorkspace',
+  newTerminal: 'newTerminal',
+  newBrowserTab: 'newBrowserTab',
   terminal: 'shortcutTerminal',
   splitRight: 'splitRight',
   splitDown: 'splitDown',
@@ -38,6 +41,9 @@ const alternatives: Record<Action, string[]> = {
   search: [primary + '+J', primary + '+Shift+P'],
   bot: [primary + '+Shift+J', primary + '+Alt+K'],
   close: [primary + '+Alt+W', 'Control+Shift+X'],
+  tools: [primary + '+Shift+U'],
+  newTerminal: [primary + '+Shift+T'],
+  newBrowserTab: [primary + '+Alt+T'],
   terminal: ['Control+Shift+`', 'Control+Shift+Y'],
   splitRight: [primary + '+Alt+R'],
   splitDown: [primary + '+Alt+B'],

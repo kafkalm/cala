@@ -2,7 +2,7 @@ import { useSyncExternalStore } from 'react';
 
 declare global {
   interface Window {
-    calaSetShortcuts?: (bot: string, close: string) => Promise<boolean>;
+    calaSetShortcuts?: (bot: string, close: string, tools: string[]) => Promise<boolean>;
   }
 }
 
@@ -14,6 +14,9 @@ export const defaults = {
   search: primary + '+K',
   bot: primary + '+Shift+K',
   close: window.calaSetShortcuts ? primary + '+W' : 'Alt+Shift+W',
+  tools: primary + '+Shift+B',
+  newTerminal: primary + '+T',
+  newBrowserTab: primary + '+B',
   terminal: 'Control+`',
   splitRight: mac ? 'Meta+D' : 'Control+Alt+D',
   splitDown: mac ? 'Meta+Shift+D' : 'Control+Alt+Shift+D',
@@ -27,6 +30,8 @@ export const defaults = {
   external: primary,
 };
 export type Action = keyof typeof defaults;
+export const toolActions = ['tools', 'newTerminal', 'newBrowserTab', 'terminal'] as const;
+export type ToolAction = typeof toolActions[number];
 export const paneActions: Action[] = ['splitRight', 'splitDown', 'nextPane', 'zoomPane'];
 export const actions = Object.keys(defaults) as Action[];
 const key = 'cala.shortcuts';
@@ -43,16 +48,20 @@ function subscribe(notify: () => void) {
 export function useShortcuts() {
   return useSyncExternalStore(subscribe, () => bindings);
 }
+function syncNative() {
+  void window.calaSetShortcuts?.(bindings.bot, bindings.close, toolActions.map(action => bindings[action]));
+}
 function update() {
   const previous = bindings;
   bindings = read();
-  if (bindings.bot !== previous.bot || bindings.close !== previous.close) {
-    void window.calaSetShortcuts?.(bindings.bot, bindings.close);
+  if (bindings.bot !== previous.bot || bindings.close !== previous.close ||
+      toolActions.some(action => bindings[action] !== previous[action])) {
+    syncNative();
   }
   listeners.forEach(notify => notify());
 }
 window.addEventListener('storage', event => { if (event.key === key) update(); });
-void window.calaSetShortcuts?.(bindings.bot, bindings.close);
+syncNative();
 
 export function saveShortcuts(next: typeof defaults) {
   localStorage.setItem(key, JSON.stringify(next));
@@ -84,7 +93,7 @@ function boundTo(action: Action, pressed: string) {
   if (!binding) return false;
   if (binding === pressed) return true;
   // Keep control sequences such as Ctrl+D available to the shell.
-  if (paneActions.includes(action)) return false;
+  if (paneActions.includes(action) || toolActions.some(tool => tool === action)) return false;
   // Keep the Mac Ctrl aliases only while the default binding is in use.
   return mac && binding === defaults[action] && binding.startsWith('Meta+') &&
     pressed === binding.replace('Meta+', 'Control+') && !Object.values(bindings).includes(pressed);

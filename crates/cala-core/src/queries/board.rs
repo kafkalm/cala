@@ -64,12 +64,15 @@ impl BoardView {
 pub(crate) struct Board {
     reader: Mutex<Reader>,
     frames: AtomicU64,
+    // The workspace only needs the latest live request, never historical file cards.
+    file_requests: Mutex<HashMap<String, Value>>,
 }
 impl Board {
     pub(crate) fn open(path: &Path) -> Result<Self> {
         Ok(Self {
             reader: Mutex::new(Reader::open(path)?),
             frames: AtomicU64::new(0),
+            file_requests: Mutex::default(),
         })
     }
 
@@ -77,6 +80,15 @@ impl Board {
     // A frame can change live metrics. Every other change requires a full read.
     pub(crate) fn frame_written(&self) {
         self.frames.fetch_add(1, Ordering::Relaxed);
+    }
+
+    pub(crate) fn file_requested(&self, task: &str, id: i64, payload: &str) -> Result<()> {
+        let file: Value = serde_json::from_str(payload)?;
+        self.file_requests
+            .lock()
+            .unwrap()
+            .insert(task.to_owned(), json!({"id": id, "path": file["path"]}));
+        Ok(())
     }
 
     fn progress_key(&self, writer: &Connection, epoch: uuid::Uuid, space: &str) -> Result<String> {
@@ -275,8 +287,18 @@ impl Db {
         // Reuse the same set of visible IDs throughout the projection. In particular
         // archived sessions, candidates and sources never enter a workspace read.
         let ids = serde_json::to_string(&topics.iter().map(|t| &t["id"]).collect::<Vec<_>>())?;
-        let (tasks, checkpoints) =
+        let (mut tasks, checkpoints) =
             Repository::for_topics(c, &ids, view.project_prompts(&mut topics))?;
+        if active && !filtered {
+            let files = self.2.file_requests.lock().unwrap();
+            if !files.is_empty() {
+                for task in &mut tasks {
+                    if let Some(request) = files.get(task["id"].as_str().unwrap()) {
+                        task["file_request"] = request.clone();
+                    }
+                }
+            }
+        }
         let requests = Repository::board_requests(c, space, active, filtered.then_some(&ids))?;
         let mut board = json!({});
         board["projects"] = Value::Array(projects);

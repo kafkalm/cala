@@ -1,5 +1,7 @@
 import { clickMatches, shortcutLabel, useShortcuts } from '../shortcuts';
 import {flushSync} from 'react-dom';
+import {workspaceError} from '../../api/workspace';
+import {missingFile} from './filePanels';
 import {preserveReadingPosition} from '../../ui/readingPosition';
 import {currentLocale,uiText} from '../../i18n';
 import {duration} from '../../i18n/format';
@@ -237,6 +239,12 @@ function GeneratedImage({entry,loadFile,open,retryImage}:ContentProps&{entry:Cha
     </div>}
   </figure>
 }
+function FileEntry({entry,open}:{entry:ChatEntry;open:ContentProps['open']}){
+  const name=entry.title||entry.path||uiText('fileLabel');
+  return <button className="session-file" onClick={()=>open({kind:'file',name,path:entry.path,text:entry.text||undefined})}>
+    <FileText size={16}/><span>{name}</span><Maximize2 size={14}/>
+  </button>;
+}
 function ImageContent({entry,...props}:ContentProps&{entry:ChatEntry}){
   const [src,setSrc]=useState(entry.src),[ready,setReady]=useState(false),[error,setError]=useState('');
   useEffect(()=>{
@@ -248,9 +256,10 @@ function ImageContent({entry,...props}:ContentProps&{entry:ChatEntry}){
       if(!active)return;
       if(file.src)setSrc(file.src);
       else setError(uiText('imageUnavailable'));
-    }).catch(e=>{if(active)setError(String(e))});
+    }).catch(e=>{if(active)setError(workspaceError(e))});
     return()=>{active=false};
   },[entry.src,entry.path,props.loadFile]);
+  if(missingFile(error))return <FileEntry entry={entry} open={props.open}/>;
   const name=entry.title||entry.path||uiText('image');
   return <figure className="session-image">{error?<p role="alert">{error}</p>:
     <button type="button" aria-label={name} disabled={!ready} aria-busy={!ready}
@@ -526,7 +535,7 @@ export const SessionTranscript = React.memo(function SessionTranscript({entries,
     observer.observe(node);
     return ()=>observer.disconnect();
   },[count,moreLocal,earlierBefore,loadEarlier]);
-  return <>{(moreLocal||earlierBefore!=null)&&<div ref={sentinel} aria-hidden="true" style={{position:'absolute',width:1,height:1}}/>}{groups.slice(-count).map(entry=><div className="session-entry-anchor" style={{display:'contents'}} data-reading-event={(Array.isArray(entry)?entry[0]:entry).sourceEvent} data-reading-id={(Array.isArray(entry)?entry[0]:entry).id} key={(Array.isArray(entry)?entry[0]:entry).id}>{Array.isArray(entry)?<ActivityGroup key={entry[0].id} entries={entry} working={working}/>:entry.kind==='change'?<ConfigurationChange change={entry.change!}/>:entry.kind==='plan'?<div className="session-plan" key={entry.id}><div>{entry.steps?.filter(s=>s.status==='completed').length} / {entry.steps?.length}</div><ol>{entry.steps?.map((s,i)=><li data-status={s.status} key={i}>{s.status==='completed'?<Check size={14}/>:working&&s.status==='in_progress'?<LoaderCircle className="status-spin" size={14}/>:<span className="plan-dot"/>}{s.step}</li>)}</ol></div>:entry.kind==='children'?props.renderChildren?.(entry.children!):entry.kind==='image'?entry.generated?<GeneratedImage key={entry.id} entry={entry} {...props} retryImage={(entry.sourceEvent??0)>(lastUser?.sourceEvent??0)?props.retryImage:undefined}/>:<ImageContent key={entry.id} entry={entry} {...props}/>:entry.kind==='browser'?<BrowserEntry externalLinks={props.externalLinks} entry={entry} open={props.open}/>:entry.kind==='file'?<button key={entry.id} className="session-file" onClick={()=>props.open({kind:'file',name:entry.title||entry.path||uiText('fileLabel'),path:entry.path,text:entry.text||undefined})}><FileText size={16}/><span>{entry.title||entry.path}</span><Maximize2 size={14}/></button>:entry.kind==='receipt'?<SessionReceipt key={entry.id} entry={entry}/>:<>
+  return <>{(moreLocal||earlierBefore!=null)&&<div ref={sentinel} aria-hidden="true" style={{position:'absolute',width:1,height:1}}/>}{groups.slice(-count).map(entry=><div className="session-entry-anchor" style={{display:'contents'}} data-reading-event={(Array.isArray(entry)?entry[0]:entry).sourceEvent} data-reading-id={(Array.isArray(entry)?entry[0]:entry).id} key={(Array.isArray(entry)?entry[0]:entry).id}>{Array.isArray(entry)?<ActivityGroup key={entry[0].id} entries={entry} working={working}/>:entry.kind==='change'?<ConfigurationChange change={entry.change!}/>:entry.kind==='plan'?<div className="session-plan" key={entry.id}><div>{entry.steps?.filter(s=>s.status==='completed').length} / {entry.steps?.length}</div><ol>{entry.steps?.map((s,i)=><li data-status={s.status} key={i}>{s.status==='completed'?<Check size={14}/>:working&&s.status==='in_progress'?<LoaderCircle className="status-spin" size={14}/>:<span className="plan-dot"/>}{s.step}</li>)}</ol></div>:entry.kind==='children'?props.renderChildren?.(entry.children!):entry.kind==='image'?entry.generated?<GeneratedImage key={entry.id} entry={entry} {...props} retryImage={(entry.sourceEvent??0)>(lastUser?.sourceEvent??0)?props.retryImage:undefined}/>:<ImageContent key={entry.id} entry={entry} {...props}/>:entry.kind==='browser'?<BrowserEntry externalLinks={props.externalLinks} entry={entry} open={props.open}/>:entry.kind==='file'?<FileEntry key={entry.id} entry={entry} open={props.open}/>:entry.kind==='receipt'?<SessionReceipt key={entry.id} entry={entry}/>:<>
     {entry.attachments?.some(file=>isPicture(file.name))&&<div className="chat-pictures">
       {entry.attachments.filter(file=>isPicture(file.name)).map(({path,name},index)=>
         <AttachmentImage key={path+index} path={path} name={name} loadFile={props.loadFile} open={props.open}/>)}

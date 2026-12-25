@@ -198,6 +198,9 @@ impl Repository<'_> {
             .execute(params![id, kind, payload])?;
         if kind == "agent.frame" && inserted == 1 {
             self.2.frame_written();
+        } else if kind == "file.opened" {
+            self.2
+                .file_requested(id, conn.last_insert_rowid(), &payload)?;
         }
         Ok(())
     }

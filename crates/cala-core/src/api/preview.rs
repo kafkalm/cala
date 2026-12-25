@@ -38,7 +38,16 @@ pub(super) async fn file(
             mime,
         )
     } else if !path.is_absolute() {
-        app.preview_file(&task, &input.path).await?
+        app.preview_file(&task, &input.path).await.map_err(|err| {
+            if err
+                .downcast_ref::<std::io::Error>()
+                .is_some_and(|e| e.kind() == std::io::ErrorKind::NotFound)
+            {
+                ApiError(StatusCode::NOT_FOUND, "File not found".into())
+            } else {
+                err.into()
+            }
+        })?
     } else if let Some(mime) = crate::attachments::mime(path) {
         let event = input
             .event

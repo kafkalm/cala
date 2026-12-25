@@ -1,16 +1,18 @@
-import { useCallback, useLayoutEffect, useRef } from 'react';
+import { useCallback, useLayoutEffect, useRef, useState } from 'react';
 import { Diamond, LoaderCircle, X, Maximize2, Minimize2, PanelRight, PanelRightClose } from 'lucide-react';
 import { capturePosition, restorePosition, type ReadingPosition } from '../../ui/readingPosition';
 import { useSession, SessionFrame, type SessionProps } from '../../shared/session/SessionFrame';
-import { useTerminalShortcut } from './TerminalToggle';
+import { shortcutLabel, useShortcuts } from '../../shared/shortcuts';
+import { useToolShortcuts } from './TerminalToggle';
 import { SessionTerminal } from './SessionTerminal';
 import { workspaceKey } from '../../api/workspaceSnapshot';
 import { uiText } from '../../i18n';
 
 import { useSessionFind } from './SessionFind';
+import { skipFile, type FilePanel } from '../../shared/session/filePanels';
 import { DesktopRace } from './DesktopRace';
 
-type Props = SessionProps & { paired: boolean; onTools: (task: string) => void; closeBot: () => void };
+type Props = SessionProps & { files: FilePanel; paired: boolean; onTools: (task: string) => void; closeBot: () => void };
 
 export function SessionPage(props: Props) {
   return props.raceView ? (
@@ -20,7 +22,7 @@ export function SessionPage(props: Props) {
   ) : <ChatPage {...props} />;
 }
 
-function ChatPage({ paired, onTools, closeBot, tabs, ...props }: Props & { tabs?: React.ReactNode }) {
+function ChatPage({ files, paired, onTools, closeBot, tabs, ...props }: Props & { tabs?: React.ReactNode }) {
   const {
     appearance: { t },
     task,
@@ -28,11 +30,13 @@ function ChatPage({ paired, onTools, closeBot, tabs, ...props }: Props & { tabs?
     visible,
     close: leave,
   } = props;
+  const [panel, setPanel] = useState(() => files.open && files.active ? undefined : files);
   const resizeReading = useRef<ReadingPosition>(undefined);
   const find = useSessionFind(props);
   const session = useSession({ ...props, searchHit: find.hit }, {
     focusOnSend: true,
     sideBySide: true,
+    filePanel: panel,
     renderTerminal: (active, number, open) => (
       <SessionTerminal number={number} openFile={(file,fail) => open({...file,kind:'file'},fail)}
         scheme={props.appearance.terminalTheme}
@@ -51,8 +55,8 @@ function ChatPage({ paired, onTools, closeBot, tabs, ...props }: Props & { tabs?
     expanded,
     setExpanded,
     toolsOpen,
-    setToolsOpen,
-    showTerminal,
+    openArtifact,
+    showTool,
     resizeSession,
     heading,
     sessionMeta,
@@ -61,11 +65,47 @@ function ChatPage({ paired, onTools, closeBot, tabs, ...props }: Props & { tabs?
     composer,
   } = session;
   const reminder = uiText(session.needsReply ? 'noReplyNeeded' : 'addNeedsYou');
-  useTerminalShortcut(visible && !props.obscured, showTerminal);
+  useToolShortcuts(visible && !props.obscured, showTool);
+  const { tools: toolsKey } = useShortcuts();
+  const toolsLabel = uiText(toolsOpen ? 'hideTools' : 'showTools');
   useLayoutEffect(() => {
     if (paired) setExpanded(true);
     else if (!props.raceView && props.openLayout?.expanded !== undefined) setExpanded(props.openLayout.expanded);
   }, [paired, props.openLayout]);
+  useLayoutEffect(() => {
+    if (panel) panel.open = expanded && toolsOpen;
+  }, [panel, expanded, toolsOpen]);
+
+  // Resolve the selected file before revealing the panel. A deleted file
+  // leaves the previous selection in place, even on a cold session mount.
+  useLayoutEffect(() => {
+    if (files === panel || !visible || props.obscured) return;
+    let cancelled = false;
+    const current = () => !cancelled && !document.hidden && document.hasFocus();
+    function reveal() {
+      if (!current()) return;
+      const path = files.active;
+      if (!path || !files.open) return setPanel(files);
+      const name = path.split('/').at(-1) || path;
+      void openArtifact({ kind: 'file', path, name }, undefined, {
+        current,
+        opened: () => setPanel(files),
+        skipped: () => {
+          skipFile(files, path);
+          if (!panel && files.active) reveal();
+          else setPanel(files);
+        },
+      });
+    }
+    reveal();
+    window.addEventListener('focus', reveal);
+    document.addEventListener('visibilitychange', reveal);
+    return () => {
+      cancelled = true;
+      window.removeEventListener('focus', reveal);
+      document.removeEventListener('visibilitychange', reveal);
+    };
+  }, [files, panel, visible, props.obscured, openArtifact]);
   useLayoutEffect(() => {
     if (!visible || !expanded || !toolsOpen) return;
     onTools(workspaceKey(hostId || '', task.id));
@@ -118,10 +158,11 @@ function ChatPage({ paired, onTools, closeBot, tabs, ...props }: Props & { tabs?
           {expanded && (
             <button
               className="session-back session-tools-toggle"
-              aria-label={toolsOpen ? uiText('hideTools') : uiText('showTools')}
-              title={toolsOpen ? uiText('hideTools') : uiText('showTools')}
+              aria-label={toolsLabel}
+              aria-keyshortcuts={toolsKey || undefined}
+              title={toolsKey ? toolsLabel + ' (' + shortcutLabel(toolsKey) + ')' : toolsLabel}
               aria-pressed={toolsOpen}
-              onClick={() => resizeSession(() => setToolsOpen((value) => !value))}
+              onClick={() => showTool('tools')}
             >
               {toolsOpen ? <PanelRightClose size={16} /> : <PanelRight size={16} />}
             </button>

@@ -25,6 +25,7 @@ ipcMain.handle('cala:terminal-path', async (_, file) => {
 });
 let currentWorkspace;
 let closeKey;
+let toolKeys = [];
 const nativeClose = process.platform === 'darwin' ? 'Meta+W' : 'Control+W';
 
 function openWorkspace() {
@@ -37,11 +38,19 @@ function openWorkspace() {
     webPreferences: {preload:path.join(__dirname,"feishu-preload.cjs"), sandbox: true, contextIsolation: true, nodeIntegration: false, webviewTag: true}
   });
   // A focused webview receives input instead of its host. Keep Close local to Cala.
-  function closeShortcut(event, input) {
+  function workspaceShortcut(event, input, guest = false) {
     if (input.type !== 'keyDown') return;
-    const key = input.code.startsWith('Key') ? input.code.slice(3) : input.key;
+    const key = input.code === 'Backquote' ? '`' : input.code.startsWith('Key') ? input.code.slice(3) : input.key;
     const chord = [input.meta && 'Meta', input.control && 'Control', input.alt && 'Alt',
       input.shift && 'Shift', key].filter(Boolean).join('+');
+    if (guest && toolKeys.includes(chord) && !input.isComposing) {
+      event.preventDefault();
+      if (!input.isAutoRepeat) window.webContents.send('cala:tool-key', {
+        code: input.code, key: input.key, metaKey: input.meta, ctrlKey: input.control,
+        altKey: input.alt, shiftKey: input.shift,
+      });
+      return;
+    }
     // A reassigned Cmd+W must not fall through to Electron's Close Window menu.
     if (chord !== nativeClose && chord !== closeKey) return;
     event.preventDefault();
@@ -49,7 +58,7 @@ function openWorkspace() {
       window.webContents.send('cala:close-current');
     }
   }
-  window.webContents.on('before-input-event', closeShortcut);
+  window.webContents.on('before-input-event', workspaceShortcut);
   window.webContents.on('context-menu', (_, {mediaType, x, y, selectionText}) => {
     const image = mediaType === 'image';
     if (!image && !selectionText) return;
@@ -61,7 +70,7 @@ function openWorkspace() {
   window.webContents.setWindowOpenHandler(({url}) => {if(/^https?:/.test(url))void require('electron').shell.openExternal(url);return {action:'deny'};});
   window.webContents.on('will-navigate', event => event.preventDefault());
   window.webContents.on('did-attach-webview', (_event, guest) => {
-    guest.on('before-input-event', closeShortcut);
+    guest.on('before-input-event', (event, input) => workspaceShortcut(event, input, true));
     guest.setWindowOpenHandler(({url}) => {
       if (/^https?:/.test(url)) void guest.loadURL(url).catch(() => {});
       return {action:'deny'};
@@ -131,9 +140,10 @@ app.whenReady().then(() => {
     if(win.webContents.isLoadingMainFrame())win.webContents.once('did-finish-load',start);
     else start();
   }
-  ipcMain.handle('cala:set-shortcuts', (event, bot, close) => {
+  ipcMain.handle('cala:set-shortcuts', (event, bot, close, tools = []) => {
     if (event.sender !== currentWorkspace?.webContents) return false;
     closeKey = close;
+    toolKeys = tools;
     const next = bot.replace('Meta', 'Command');
     if (voiceKey !== next) {
       if (registered) globalShortcut.unregister(voiceKey);

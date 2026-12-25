@@ -1,0 +1,26 @@
+// Only explicit rejections can be retried. A lost acknowledgement may mean the message was delivered.
+export async function sendTurn(turn: string | undefined, delivery: {
+  steer: (turn: string) => Promise<unknown>;
+  reply: () => Promise<unknown>;
+  enqueue: () => void;
+  samePairing: () => boolean;
+  workspaceError: (error: unknown) => string;
+}) {
+  if (turn) {
+    try {
+      await delivery.steer(turn);
+      return;
+    } catch (error) {
+      const message = delivery.workspaceError(error);
+      if (!/^HTTP 409\b.*(?:No active turn|No live session|Active turn changed)/.test(message)) throw error;
+      if (!delivery.samePairing()) return;
+    }
+  }
+  try {
+    await delivery.reply();
+  } catch (error) {
+    // Another turn started before the idle-only reply reached Core.
+    if (!/^HTTP 409\b.*Task is still active/.test(delivery.workspaceError(error))) throw error;
+    if (delivery.samePairing()) delivery.enqueue();
+  }
+}

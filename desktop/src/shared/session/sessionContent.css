@@ -213,7 +213,7 @@
 .hljs-comment,.hljs-quote {color:var(--text-secondary);font-style:italic}
 .hljs-title,.hljs-name,.hljs-tag {color:var(--status-purple)}
 .embedded-markdown {padding:0}.embedded-diagram {padding:0;overflow:auto;min-height:40px;margin:12px 0}
-.embedded-diagram svg {display:block;max-width:100%;height:auto;max-height:400px;margin:auto}
+.diagram-trigger>span>svg {display:block;max-width:100%;height:auto;max-height:400px;margin:auto}
 .embedded-diagram p,.embedded-diagram>span {font-size:var(--type-meta);color:var(--text-secondary)}
 .message-table {max-width:100%;overflow-x:auto;overscroll-behavior-inline:contain;scrollbar-width:thin}
 .message-table:focus-visible {outline:2px solid var(--action-focus);outline-offset:2px}
@@ -425,6 +425,7 @@ button.session-context-meter:hover,button.session-context-meter[data-popup-open]
 .session-tool-tabs .tool-tab-close,.tool-add {display:grid;place-items:center;flex:none;width:28px;height:28px;border-radius:6px}
 .tool-add {width:32px;height:32px}
 .tool-tab-close:hover,.tool-add:hover {background:var(--selected)}
+.tool-add-menu kbd {margin-left:auto;padding-left:16px;font:inherit;color:var(--text-secondary)}
 .tool-add-menu {white-space:nowrap;width:max-content!important}
 .tool-start {display:flex;flex-direction:column;gap:12px}
 .tool-start button {display:flex;align-items:center;gap:10px;padding:10px 16px;border:1px solid var(--seam);border-radius:8px}
@@ -753,3 +754,19 @@ button.session-context-meter:hover,button.session-context-meter[data-popup-open]
 .session-find button:enabled:hover {background:var(--selected);color:var(--wordmark)}
 .session-find [role=alert] {color:var(--text-danger);font-size:var(--type-meta);margin-top:4px}
 .goto-match.session-find-current {box-shadow:0 0 0 1px var(--action-focus)}
+
+.diagram-trigger {position:relative;display:block;width:100%;cursor:zoom-in}
+.diagram-trigger>span {display:block;pointer-events:none}
+.diagram-expand {
+  position:absolute;top:4px;right:4px;box-sizing:content-box;padding:7px;border-radius:9px;
+  color:var(--text-secondary);background:var(--card);border:1px solid var(--seam);
+}
+.diagram-trigger:is(:hover,:focus-visible) .diagram-expand {color:var(--text-main);background:var(--selected)}
+.diagram-trigger:focus-visible {outline:2px solid var(--action-focus);outline-offset:-2px}
+.diagram-viewport {
+  display:flex;overflow:auto;overscroll-behavior:contain;touch-action:none;cursor:grab;
+  width:calc(100vw - 32px);height:calc(100dvh - var(--picture-head) - var(--picture-bottom));
+  border-radius:12px;background:var(--card,Canvas);user-select:none;-webkit-user-select:none;
+}
+.diagram-viewport:active {cursor:grabbing}
+.diagram-viewport img {display:block;flex:none;max-width:none;height:auto;margin:auto;pointer-events:none}

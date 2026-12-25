@@ -12,27 +12,49 @@ import { TerminalToggle } from '../session/TerminalToggle';
 import { WebBrowser } from './WebBrowser';
 
 export function useGlobalTools() {
+  const count = useRef({ terminal: 0, browser: 0 });
+  const [tabs, setTabs] = useState<Tab[]>([]);
+  const [active, setActive] = useState('');
+  function add(kind: Tab['kind']) {
+    const number = ++count.current[kind];
+    const id = kind + '-' + number;
+    setTabs((list) => [...list, { id, kind, number }]);
+    setActive(id);
+  }
   const trigger = useRef<HTMLButtonElement>(null);
-  const [state, setState] = useState<'empty' | 'open' | 'hidden'>('empty');
-  const open = state === 'open';
+  const [open, setOpen] = useState(false);
   function hide() {
-    setState((current) => (current === 'open' ? 'hidden' : current));
+    setOpen(false);
   }
   function dismiss(empty = false) {
-    setState(empty ? 'empty' : 'hidden');
+    if (empty) {
+      setTabs([]);
+      count.current = { terminal: 0, browser: 0 };
+    }
+    hide();
     trigger.current?.focus({ preventScroll: true });
   }
   return {
+    tabs, setTabs, active, setActive, add,
     open,
     hide,
     dismiss,
-    started: state !== 'empty',
+    started: tabs.length > 0,
     trigger: (shortcut: boolean) => (
       <TerminalToggle
         ref={trigger}
         enabled={shortcut}
         pressed={open}
-        toggle={() => (open ? dismiss() : setState('open'))}
+        toggle={(action) => {
+          if (action === 'newBrowserTab') add('browser');
+          else if (action === 'newTerminal' || !tabs.length) add('terminal');
+          else if (action === 'terminal' && !tabs.some(tab => tab.id === active && tab.kind === 'terminal')) {
+            const last = tabs.findLast(tab => tab.kind === 'terminal');
+            if (last) setActive(last.id);
+            else add('terminal');
+          } else if (open) return dismiss();
+          setOpen(true);
+        }}
       />
     ),
   };
@@ -48,16 +70,8 @@ export function GlobalTools({
   tools: ReturnType<typeof useGlobalTools>;
   appearance: Appearance;
 }) {
-  const count = useRef({ terminal: 1, browser: 0 });
-  const [tabs, setTabs] = useState<Tab[]>([{ id: 'terminal-1', kind: 'terminal', number: 1 }]);
-  const [active, setActive] = useState('terminal-1');
+  const { tabs, setTabs, active, setActive, add } = tools;
   const label = appearance.t('toolsWorkspace');
-  function add(kind: Tab['kind']) {
-    const number = ++count.current[kind];
-    const id = kind + '-' + number;
-    setTabs((list) => [...list, { id, kind, number }]);
-    setActive(id);
-  }
   function close(id: string) {
     const tab = tabs.find(tab => tab.id === id);
     if (tab?.kind === 'terminal') localStorage.removeItem(terminalLayoutKey(undefined, tab.number));

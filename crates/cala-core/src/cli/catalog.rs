@@ -374,6 +374,7 @@ fn options(c: Command, name: &str, method: &str) -> Command {
             .arg(arg!(<TEXT> "Message or - for stdin"))
             .arg(arg!(--"if-idle" "Send only if the task is idle")),
         "task create" => c
+            .arg(arg!(--child "Nest under the calling session in the same Topic"))
             .arg(arg!(<TOPIC> "Topic ID, JSON or -"))
             .arg(arg!([TITLE] "Task title and default prompt"))
             .arg(arg!(--prompt <TEXT> "Instructions or - for stdin").requires("TITLE")),

@@ -305,7 +305,7 @@ pub fn prepare(name: &str, args: &ArgMatches, ctx: &Value) -> Result<Request> {
         }
         "task create" => {
             let topic = required("TOPIC");
-            body = Some(if let Some(title) = get("TITLE") {
+            let mut task = if let Some(title) = get("TITLE") {
                 let prompt = get("prompt")
                     .map(input)
                     .transpose()?
@@ -317,7 +317,13 @@ pub fn prepare(name: &str, args: &ArgMatches, ctx: &Value) -> Result<Request> {
                     "Expected TOPIC TITLE, JSON or -"
                 );
                 data(topic)?
-            });
+            };
+            if args.get_flag("child") {
+                task.as_object_mut()
+                    .context("Expected a task object")?
+                    .insert("child".into(), true.into());
+            }
+            body = Some(task);
         }
         "task send" => {
             let mut message = json!({"prompt":input(required("TEXT"))?});

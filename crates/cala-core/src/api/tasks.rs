@@ -7,6 +7,8 @@ pub(super) struct NewTask {
     attachments: Vec<crate::attachments::Attachment>,
     #[serde(default)]
     collaborate: bool,
+    #[serde(default)]
+    child: bool,
     fork_from: Option<String>,
     fork_at: Option<i64>,
     topic_id: String,
@@ -104,7 +106,7 @@ pub(super) async fn task(
         &spec,
         key,
         body.collaborate.then_some(&body.choice),
-        caller,
+        caller.filter(|_| body.child),
         point.as_ref().zip(forks.as_ref().map(|f| f.base.as_str())),
     )?;
     if let Some(f) = &mut forks {
@@ -592,7 +594,10 @@ pub(super) async fn validate_choice(app: &Arc<App>, choice: &AgentChoice) -> Res
 #[test]
 fn parse_tasks_choices() {
     let mut body = json!({"topic_id":"t","title":"T","prompt":"P","agent":"codex","commander":{"agent":"claude"}});
-    assert!(serde_json::from_value::<NewTask>(body.clone()).is_ok());
+    let parse = |body: &Value| serde_json::from_value::<NewTask>(body.clone()).unwrap();
+    assert!(!parse(&body).child);
+    body["child"] = true.into();
+    assert!(parse(&body).child);
     body["unknown"] = true.into();
     assert!(serde_json::from_value::<NewTask>(body).is_err());
 }

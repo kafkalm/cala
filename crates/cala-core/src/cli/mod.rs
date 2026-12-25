@@ -286,6 +286,21 @@ mod tests {
     }
 
     #[test]
+    fn task_creation_defaults_to_peer_and_accepts_explicit_child() {
+        let ctx = json!({"role":"task","task_id":"source","topic_id":"id"});
+        let create = |args: &[&str]| parse(args, ctx.clone()).unwrap().body.unwrap();
+        let peer = create(&["task", "create", "id", "Preview"]);
+        assert!(peer.get("child").is_none());
+        for child in [
+            create(&["task", "create", "--child", "id", "Preview"]),
+            create(&["task", "create", "--child", &peer.to_string()]),
+        ] {
+            assert_eq!(child["child"], true);
+            assert_eq!(child["topic_id"], "id");
+        }
+    }
+
+    #[test]
     fn every_shortcut_builds_the_declared_request() {
         let app = catalog::cli();
         let ctx = json!({"role":"commander","task_id":"id","flow_id":"id","project_id":"id","topic_id":"id"});

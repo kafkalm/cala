@@ -1,24 +1,25 @@
-import { matches, shortcutLabel, useShortcuts } from '../../shared/shortcuts';
+import { toolActions, type ToolAction, matches, shortcutLabel, useShortcuts } from '../../shared/shortcuts';
 import { useEffect, useEffectEvent, type Ref } from 'react';
 import { PanelsTopLeft } from 'lucide-react';
 import { uiText } from '../../i18n';
 import { TooltipButton } from '../../ui/TooltipButton';
 
-export function useTerminalShortcut(enabled: boolean, toggle: () => void) {
+export function useToolShortcuts(enabled: boolean, toggle: (action: ToolAction) => void) {
   const onShortcut = useEffectEvent(toggle);
   useEffect(() => {
     if (!enabled) return;
     function shortcut(event: KeyboardEvent) {
+      const action = toolActions.find(key => matches(key, event));
       if (
         (event.target instanceof Element && event.target.matches('#shortcut-search:read-only')) ||
-        !matches('terminal', event) ||
+        !action ||
         event.isComposing ||
         document.querySelector('.base-dialog,[aria-modal=true]')
       )
         return;
       event.preventDefault();
       event.stopPropagation();
-      if (!event.repeat) onShortcut();
+      if (!event.repeat) onShortcut(action);
     }
     window.addEventListener('keydown', shortcut, true);
     return () => window.removeEventListener('keydown', shortcut, true);
@@ -33,22 +34,22 @@ export function TerminalToggle({
 }: {
   enabled: boolean;
   pressed: boolean;
-  toggle: () => void;
+  toggle: (action: ToolAction) => void;
   ref?: Ref<HTMLButtonElement>;
 }) {
-  useTerminalShortcut(enabled, toggle);
+  useToolShortcuts(enabled, toggle);
   const label = uiText('toolsWorkspace');
-  const { terminal } = useShortcuts();
-  const hint = label + (enabled && terminal ? ' (' + shortcutLabel(terminal) + ')' : '');
+  const { tools } = useShortcuts();
+  const hint = label + (enabled && tools ? ' (' + shortcutLabel(tools) + ')' : '');
   const trigger = (
     <button
       ref={ref}
       type="button"
       className="global-tools-trigger"
       aria-label={label}
-      aria-keyshortcuts={enabled && terminal ? terminal : undefined}
+      aria-keyshortcuts={enabled && tools ? tools : undefined}
       aria-pressed={pressed}
-      onClick={toggle}
+      onClick={() => toggle('tools')}
     >
       <PanelsTopLeft size={19} strokeWidth={1.75} aria-hidden="true" />
     </button>

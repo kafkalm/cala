@@ -61,7 +61,7 @@ Host-only management routes return 403 for a valid paired device and 401 for mis
 | 保存想法 | `POST /v1/topics` |
 | 创建并开始 | `POST /v1/topics/start` 一次，返回 Topic 和入口 Task |
 | 稍后开始 | 对已保存的 Topic 调用同一个 run 接口 |
-| 会话发起协作 | 当前会话通过 `POST /v1/tasks` 在同 Topic 创建普通任务时，Core 记录 `session.child` 事件（`task_id` 指向子任务）。子任务返回 `parent_task_id`，仍独立运行、等待和追问。 |
+| 会话发起协作 | `POST /v1/tasks` 默认创建顶层会话。当前会话在同 Topic 创建从属任务时传 `child: true`（CLI 用 `cala task create --child`），Core 记录 `session.child` 事件（`task_id` 指向子任务）。子任务返回 `parent_task_id`，仍独立运行、等待和追问。 |
 | 手动添加并启动一项 Task | `POST /v1/tasks`，然后 `POST /v1/tasks/{id}/run` |
 
 仅保存草稿后 `entry_task_id` 为 null，首个 run 用 prompt（省略时用 title）创建入口 Task 和 Session。重复或并发请求返回同一个入口 Task；已经启动的 Task 不会再执行一轮。入口 ID 会出现在 Topic 快照里。如果 run 失败，保留已创建的 Topic。指挥模式在 Topic 上设 `orchestrate: true`，协作时顶层字段指定执行者，`commander` 对象指定指挥者。两者都支持 `agent`、`provider_id`、`model`、`reasoning_effort` 和 `permission_mode`。省略 `commander` 时读取项目配置，兼容旧字段 `commander_permission_mode`。支持代我审批的 Agent 默认使用 `approve_for_me`。
@@ -374,7 +374,9 @@ Task sessions receive these preview MCP tools scoped to their own Task. Session 
 | `browser_fill` | `POST /browser/fill` | `{"role":"textbox","name":"Title","value":"Cala"}` |
 | `browser_screenshot` | `POST /browser/screenshot` | `{}` |
 
-A file open emits `file.opened` with the Task ID, relative path and MIME type. Fetch the bytes with authenticated `GET /file?path=<encoded-relative-path>` under the same Task. Resolve Markdown image paths relative to the document's directory. Supported formats are Markdown, UTF-8 text (including source files), PDF, PNG, JPEG, GIF and WebP, up to 16 MiB per file. Worktree Tasks resolve paths relative to the actual checkout and project subdirectory.
+`open_file` returns `status: "preview_requested"` and emits `file.opened` with the Task ID, relative path and MIME type. This confirms the request only. The active workspace snapshot carries the latest live request for each Task as `file_request: { id, path }`. Desktop uses its first snapshot as a baseline and applies later requests to the matching Session without changing the selected Session.
+
+Fetch the bytes with authenticated `GET /file?path=<encoded-relative-path>` under the same Task. A missing workspace file returns HTTP 404 and Desktop skips the preview. Resolve Markdown image paths relative to the document's directory. Supported formats are Markdown, UTF-8 text (including source files), PDF, PNG, JPEG, GIF and WebP, up to 16 MiB per file. Worktree Tasks resolve paths relative to the actual checkout and project subdirectory.
 
 ### Interactive session replies
 

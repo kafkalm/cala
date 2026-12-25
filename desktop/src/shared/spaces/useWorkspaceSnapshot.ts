@@ -9,6 +9,7 @@ export function useWorkspaceSnapshot(
   space: string,
   reconcileProjects: ((projects: Snapshot['projects']) => void) | undefined,
   setActiveTask: (update: (id: string) => string) => void,
+  receiveTasks?: (tasks: Snapshot['tasks']) => void,
 ) {
   const [snapshot, setSnapshot] = useState<Snapshot>();
   // This timestamp is only shown on a subsequent connection failure.
@@ -39,6 +40,7 @@ export function useWorkspaceSnapshot(
         cursor.current = { revision: snap.revision, progress_key: snap.progress_key };
         hasRunning.current = !!snap.progress_key && snap.tasks.some((task) => task.status === 'running');
         setProgress(undefined);
+        receiveTasks?.(snap.tasks);
         setSnapshot(snap);
         setActiveTask((id) => (id && !snap.tasks.some((t) => t.id === id) ? '' : id));
         if (!pairing) return;

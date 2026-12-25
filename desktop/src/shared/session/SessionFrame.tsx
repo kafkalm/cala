@@ -1,3 +1,5 @@
+import { missingFile, type FilePanel } from './filePanels';
+import { sendTurn } from './sendTurn';
 import { Tooltip } from '@base-ui/react/tooltip';
 import { replyChange } from './replyReview';
 import { flushSync } from 'react-dom';
@@ -50,6 +52,7 @@ import { SessionReceipt, SessionTranscript, type ContentProps, type FileContent 
 import type { FilePatch, SessionArtifact } from './transcript';
 import { absolute, workspacePath, type RootInfo } from './fileLinks';
 import { SessionImageDialog, type ChatImage } from './SessionImageDialog';
+import type { ToolAction } from '../shortcuts';
 import { SessionTools } from './SessionTools';
 import {
   AttachmentName,
@@ -137,6 +140,7 @@ type Interaction = {
   holdToCopy?: boolean;
   readOnlyFiles?: boolean;
   sideBySide?: boolean;
+  filePanel?: FilePanel;
   snapshotOnly?: boolean;
   multiline?: boolean;
   // A restored question must be reconciled with the current Core request before answering.
@@ -349,10 +353,10 @@ export function useSession(
     if (scroller.current) beforeLayout?.(scroller.current, stick.current);
     sessionMotion(update, 'resize');
   }, [beforeLayout]);
-  const [terminalRequest, setTerminalRequest] = useState(0);
+  const [toolRequest, setToolRequest] = useState<{ action: ToolAction }>();
   const [terminalActive, setTerminalActive] = useState(false);
-  const showTerminal = () => {
-    if (terminalActive && toolsOpen && expanded) {
+  const showTool = (action: ToolAction) => {
+    if (toolsOpen && expanded && (action === 'tools' || (action === 'terminal' && terminalActive))) {
       hideTools();
       page.current?.focus({ preventScroll: true });
       return;
@@ -360,60 +364,72 @@ export function useSession(
     resizeSession(() => {
       setExpanded(true);
       setToolsOpen(true);
-      setTerminalRequest((n) => n + 1);
+      if (action !== 'tools') setToolRequest({ action });
     });
   };
-  const hideTools = () => resizeSession(() => setToolsOpen(false));
+  const hideTools = () => {
+    openRequest.current++;
+    resizeSession(() => setToolsOpen(false));
+  };
   const [picture, setPicture] = useState<ChatImage>();
   const [artifact, setArtifact] = useState<SessionArtifact>();
+  const [previewError, setPreviewError] = useState('');
   const { apiRef, fileRoot, loadFile, resolveFile } = useSessionFile(api, task.id);
   const openRequest = useRef(0);
-  useEffect(
+  useLayoutEffect(
     () => () => {
       openRequest.current++;
     },
-    [],
+    [interaction.filePanel],
   );
   const openArtifact = useCallback(async (
     value: SessionArtifact,
-    onError: (message: string) => void = setError,
-    fromChat = false,
+    onError: (message: string) => void = setPreviewError,
+    source?: 'chat' | { current: () => boolean; skipped: () => void; opened: () => void },
   ) => {
+    const auto = typeof source === 'object' ? source : undefined;
+    setPreviewError('');
     const trigger = document.activeElement;
     const request = ++openRequest.current;
+    const current = () => request === openRequest.current && (!auto || auto.current());
     try {
       if (value.path && value.kind === 'diff' && !value.files) {
         value = { ...value, files: [await api<FilePatch>('sessionChanges', { id: task.id, path: value.path })] };
       } else if (value.path && !value.src && value.text === undefined && value.kind !== 'diff') {
         value = await resolveFile(value);
       } else if (value.kind === 'file' && /\.md$/i.test(value.name)) value = { ...value, kind: 'markdown' };
-      if (request !== openRequest.current) return;
+      if (!current()) return;
       if (value.src?.startsWith('data:application/octet-stream;')) {
+        if (auto) return auto.skipped();
         const link = document.createElement('a');
         link.href = value.src;
         link.download = value.name;
         link.click();
         return;
       }
-      if (fromChat && value.kind === 'file' && !value.location && /\.html?$/i.test(value.name)) {
+      if (source === 'chat' && value.kind === 'file' && !value.location && /\.html?$/i.test(value.name)) {
         value = { ...value, kind: 'browser' };
       }
-      if (fromChat && value.kind === 'image' && value.src) {
+      if (source === 'chat' && value.kind === 'image' && value.src) {
         setPicture({ src: value.src, name: value.name, trigger });
         return;
       }
       resizeSession(() => {
-        if (request !== openRequest.current) return;
+        if (!current()) return;
+        auto?.opened();
         setArtifact({ ...value });
         setExpanded(true);
         setToolsOpen(true);
       });
     } catch (e) {
-      if (request === openRequest.current) onError(workspaceError(e));
+      if (!current()) return;
+      const message = workspaceError(e);
+      if (!value.path || !missingFile(message)) onError(message);
+      auto?.skipped();
     }
   }, [api, task.id, resolveFile, resizeSession]);
   const openFromChat = useCallback(
-    (item: SessionArtifact, onError?: (message: string) => void) => openArtifact(item, onError, true),
+    (item: SessionArtifact, onError?: (message: string) => void) => openArtifact(item, onError, 'chat'),
     [openArtifact],
   );
   const contentProps = {
@@ -851,28 +867,24 @@ export function useSession(
     try {
       const uploaded = await uploadAttachments(api, hostId || '', attachments);
       if (!samePairing()) return;
+      const message = { id: task.id, topic: topic.id, prompt, attachments: uploaded };
+      const enqueue = () => queue.add({ task: task.id, topic: topic.id, hostId, prompt, attachments: uploaded,
+        restoreFrom: restoring && !running && !queued.length ? task.status : undefined });
       if (action === 'queue') {
-        queue.add({ task: task.id, topic: topic.id, hostId, prompt, attachments: uploaded,
-          restoreFrom: restoring && !running && !queued.length ? task.status : undefined });
-      } else if (action === 'steer') {
-        const current = await api<Pick<SessionTask, 'session'>>('getTask', { id: task.id, metrics: true });
-        if (!samePairing()) return;
-        if (!current.session.active_turn_id) {
-          // Refresh the action before retry. A steer must never become a reply on its own.
-          await refresh();
-          return uiText('thisTurnHasEndedSendAgain');
-        }
-        recordDelivery(true);
-        await api('steer', {
-          id: task.id,
-          topic: topic.id,
-          prompt,
-          attachments: uploaded,
-          expected_turn_id: current.session.active_turn_id,
-        });
+        enqueue();
       } else {
+        const turn = action === 'steer'
+          ? (await api<Pick<SessionTask, 'session'>>('getTask', { id: task.id, metrics: true })).session.active_turn_id
+          : undefined;
+        if (!samePairing()) return;
         recordDelivery(true);
-        await api('reply', { id: task.id, topic: topic.id, prompt, attachments: uploaded, expected_idle: true });
+        await sendTurn(turn, {
+          steer: expected_turn_id => api('steer', { ...message, expected_turn_id }),
+          reply: () => api('reply', { ...message, expected_idle: true }),
+          enqueue,
+          samePairing,
+          workspaceError,
+        });
       }
       if (!samePairing()) return;
       recordDelivery(false);
@@ -1370,9 +1382,9 @@ export function useSession(
               ))}
             </div>
           )}
-          {(error || readError) && (
+          {(error || readError || previewError) && (
             <p className="session-error" role="alert">
-              {error || readError}
+              {error || readError || previewError}
               {!error && readError && <button type="button" onClick={() => syncSession.current?.()}>{uiText('retry')}</button>}
             </p>
           )}
@@ -1522,13 +1534,15 @@ export function useSession(
   function tools(afterAnnotate: () => void) {
     return (
       <SessionTools
+        filePanel={interaction.filePanel}
+        resolveFile={resolveFile}
         rootCache={fileRoot}
         renderTerminal={interaction.renderTerminal}
         sideRequest={sideRequest}
         renderSide={sideBySide ? active => (
           <SideChat chat={chat} agent={activeAgent} visible={active} inTool {...contentProps} />
         ) : undefined}
-        terminalRequest={terminalRequest}
+        toolRequest={toolRequest}
         onTerminalActive={setTerminalActive}
         api={api}
         taskId={task.id}
@@ -1579,7 +1593,7 @@ export function useSession(
     setToolsOpen,
     hideTools,
     openArtifact,
-    showTerminal,
+    showTool,
     taskName,
     heading,
     sessionMeta,
