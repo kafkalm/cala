@@ -110,3 +110,15 @@
   .workspace-layout {background:var(--canvas)}
 }
 @media(prefers-reduced-transparency:reduce){.workspace-layout::before{display:none}.workspace-layout::after{backdrop-filter:none;background:var(--canvas)}}
+
+[data-theme=light] .stage-column[data-stage=EXECUTING],
+[data-theme=light] .execution-task[data-state=working] {
+  --status-cyan:#2864c7;
+}
+[data-theme=light] .stage-column[data-stage=EXECUTING] {
+  --stage-wash:color-mix(in srgb,var(--stage-color) 8%,transparent);
+}
+[data-theme=light] .execution-card:not([data-shared-title]) .execution-task[data-state=working],
+[data-theme=light] .execution-card[data-shared-title]:has(.execution-task[data-state=working]) {
+  background:color-mix(in srgb,var(--status-cyan) 10%,transparent);
+}
