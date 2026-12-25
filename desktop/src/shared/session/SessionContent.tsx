@@ -496,7 +496,7 @@ export const SessionTranscript = React.memo(function SessionTranscript({entries,
   useLayoutEffect(()=>{
     for(const row of entries)seen.current=Math.max(seen.current,row.sourceEvent??0);
   },[entries]);
-  const author=<><AgentIcon agent={agent} size={16}/>{agent==='claude'?'Claude Code':agentNames[agent]||agent}</>;
+  const author=(agent:string)=><><AgentIcon agent={agent} size={16}/>{agent==='claude'?'Claude Code':agentNames[agent]||agent}</>;
   const lastUser=entries.findLast(e=>e.kind==='user');
   const groups:(ChatEntry|ChatEntry[])[]=[];
   for(const entry of entries){
@@ -533,8 +533,8 @@ export const SessionTranscript = React.memo(function SessionTranscript({entries,
     </div>}
     <ChatMessage {...props} live={seen.current>0&&(entry.sourceEvent??0)>seen.current} entry={entry} key={entry.id}>
     {entry.kind==='assistant'&&(entry.execution
-      ?<TurnExecution execution={entry.execution} earlierBefore={earlierBefore} loadEarlier={loadEarlier} {...props}>{author}</TurnExecution>
-      :<div className="chat-author">{author}</div>)}
+      ?<TurnExecution execution={entry.execution} earlierBefore={earlierBefore} loadEarlier={loadEarlier} {...props}>{author(entry.agent??agent)}</TurnExecution>
+      :<div className="chat-author">{author(entry.agent??agent)}</div>)}
   </ChatMessage>
     {entry.files?.length?<DiffView files={entry.files} open={props.open}/>:null}
   </>}</div>)}</>;

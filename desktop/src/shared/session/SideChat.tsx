@@ -10,7 +10,7 @@ import {SessionTranscript,type ContentProps} from './SessionContent';
 import type {ChatEntry} from './transcript';
 
 type Answer={running:true}|{text:string}|{error:string};
-type SideTurn={question:string;sentAt:string;answer?:string;answeredAt?:string};
+type SideTurn={agent?:string;question:string;sentAt:string;answer?:string;answeredAt?:string};
 
 type Conversation={turns:SideTurn[];draft:string;error:string;request?:string};
 
@@ -52,7 +52,7 @@ function conversation(key:string){
 function restore(question:string,draft:string){return [question,draft].filter(Boolean).join('\n\n')}
 const chats=new Map<string,ReturnType<typeof conversation>>();
 
-export function useSideChat(api:WorkspaceApi,id:string,key:string){
+export function useSideChat(api:WorkspaceApi,id:string,key:string,agent:string){
   const chat=useMemo(()=>chats.get(key)??conversation(key),[key]);
   const {turns,draft,error,request}=useSyncExternalStore(chat.subscribe,chat.snapshot);
   function stop(message=''){
@@ -63,7 +63,7 @@ export function useSideChat(api:WorkspaceApi,id:string,key:string){
   async function ask(prompt:string,fromMain=false){
     if(!prompt.trim()||chat.snapshot().request)return;
     const request=newId(),params={id,request};
-    const question={question:prompt,sentAt:new Date().toISOString()};
+    const question={agent,question:prompt,sentAt:new Date().toISOString()};
     chat.update({request,turns:[...turns,question],error:'',draft:fromMain?draft:''});
     try{
       const history=turns.map(t=>[t.question,t.answer]);
@@ -114,9 +114,9 @@ export function SideChat({multiline,chat,agent,visible,inTool,...props}:Props){
     const node=scroll.current;
     if(node&&visible&&(pending||stick.current))node.scrollTop=node.scrollHeight;
   },[turns,visible]);
-  const entries:ChatEntry[]=turns.flatMap(({question,sentAt,answer,answeredAt},i)=>{
+  const entries:ChatEntry[]=turns.flatMap(({agent,question,sentAt,answer,answeredAt},i)=>{
     const row:ChatEntry={id:'q'+i,kind:'user',text:question,sentAt};
-    return answer?[row,{id:'a'+i,kind:'assistant',text:answer,sentAt:answeredAt}]:[row];
+    return answer?[row,{id:'a'+i,kind:'assistant',agent,text:answer,sentAt:answeredAt}]:[row];
   });
   function submit(){
     if(!pending){

@@ -16,6 +16,7 @@ export interface SessionTask {unread_event?:number;attention?:TaskAttention|null
 export interface SessionEvent {cacheDetail?:boolean;id:number;task_id:string;kind:string;payload:any;created_at?:string}
 export interface FilePatch {path:string;diff:string}
 export interface ChatEntry {
+  agent?:string;
   workingSince?:number;
   generated?:boolean;
   children?:string[];
@@ -180,6 +181,9 @@ export function transcript(events:SessionEvent[], task:SessionTask, hasEarlier=f
   const entries=new Map<string,ChatEntry>(),requests=new Map<string,any>();
   const blocking=(request:any)=>request.blocking!==0&&request.interaction?.blocking!==false;
   let source:SessionEvent;
+  // A page can start mid-turn, before the first visible handoff.
+  const firstSwitch=events.find(e=>e.task_id===task.id&&e.kind==='session.agent_switched');
+  let agent:string=firstSwitch?.payload.from??task.session.agent;
   let partialTurn=hasEarlier;
   let pendingPrompt:string|undefined;
   const steers:{id:string;turn:string;prompt:string}[]=[];
@@ -201,7 +205,10 @@ export function transcript(events:SessionEvent[], task:SessionTask, hasEarlier=f
           {id:entry.id,kind:'activity',title:completion.title,text:'',status:'completed'};
       }
     }
-    if(entry.kind==='assistant')entry.imageEvent=streaming?null:source.id;
+    if(entry.kind==='assistant'){
+      entry.agent=agent;
+      entry.imageEvent=streaming?null:source.id;
+    }
     if(entry.kind==='user'||entry.kind==='assistant')entry.sentAt=source.created_at;
     const row={...entries.get(entry.id),...entry,sourceEvent:source.id};
     entries.set(entry.id,row);
@@ -217,6 +224,8 @@ export function transcript(events:SessionEvent[], task:SessionTask, hasEarlier=f
     if(event.task_id!==task.id)continue;
     source=event;
     const p=event.payload||{},id=String(event.id);
+    if(event.kind==='session.agent_switched')agent=p.to;
+    if(event.kind==='session.ready')agent=p.configuration?.agent??p.agent??agent;
     if(event.kind==='started'||event.kind==='turn.started'||event.kind==='session.agent_switched'){
       // Core starts the clock before provider startup. Steering stays in the same turn.
       partialTurn=false;
@@ -240,7 +249,7 @@ export function transcript(events:SessionEvent[], task:SessionTask, hasEarlier=f
       // Resume finishes after Core has recorded the new prompt.
       const prompt=pendingPrompt&&entries.get(pendingPrompt);
       if(prompt)entries.delete(prompt.id);
-      entries.set(id,{id,kind:p.role,text:p.text,sourceEvent:event.id,
+      entries.set(id,{id,kind:p.role,text:p.text,agent:p.role==='assistant'?agent:undefined,sourceEvent:event.id,
         imageEvent:p.role==='assistant'?event.id:undefined,sentAt:p.at?new Date(p.at).toISOString():undefined});
       if(prompt)entries.set(prompt.id,prompt);
     }else if(event.kind==='session.child'){
@@ -373,13 +382,13 @@ export function transcript(events:SessionEvent[], task:SessionTask, hasEarlier=f
           else if(entries.has(retry))put({...entries.get(retry)!,status:'failed'});
         }else if(u.sessionUpdate==='agent_message_chunk'){
           if(pi?.notice==='auto_retry')continue;
-          if(!params.turnId&&task.session.agent==='pi'&&u.content?.text?.startsWith('**pi v'))continue;
+          if(!params.turnId&&agent==='pi'&&u.content?.text?.startsWith('**pi v'))continue;
           if(u.content?.text)append(stream,u.content.text);
           content([u.content].filter(Boolean),'acp-'+id);
         }
         else if(u.sessionUpdate==='plan')put({id:'plan-'+turn,kind:'plan',text:'',steps:(u.entries||[]).map((s:any)=>({step:s.content,status:s.status}))});
         else if(['tool_call','tool_call_update'].includes(u.sessionUpdate)){
-          if(u.sessionUpdate==='tool_call'&&task.session.agent==='pi')piTool=u.toolCallId;
+          if(u.sessionUpdate==='tool_call'&&agent==='pi')piTool=u.toolCallId;
           const old=entries.get(u.toolCallId);put({id:u.toolCallId,kind:'activity',title:u.title||old?.title,text:(u.content||[]).filter((b:any)=>b.type==='content'&&b.content?.text).map((b:any)=>b.content.text).join('\n')||old?.text||'',status:['pending','in_progress'].includes(u.status)?'running':u.status||old?.status||'running'});
           content((u.content||[]).filter((b:any)=>b.type==='content').map((b:any)=>b.content),u.toolCallId);
           const diffs=(u.content||[]).filter((b:any)=>b.type==='diff');

@@ -517,3 +517,19 @@ test('preview revisions survive turn folding and ignore command output and reads
  assert.deepEqual(workspaceRevision(transcript(frames,task)),{edit:4,command:3});
  assert.deepEqual(workspaceRevision(transcript([...frames,timed(8,'completed',{summary:'Done'})],task)),{edit:4,command:6});
 });
+
+test('history keeps each reply’s agent across switches, including a partial first turn',()=>{
+ const history=[
+   timed(1,'completed',{summary:'First'}),
+   timed(2,'session.agent_switched',{from:'pi',to:'claude',prompt:'Continue'}),
+   timed(3,'session.external',{role:'assistant',text:'Imported'}),
+   timed(4,'agent.frame',{method:'item/agentMessage/delta',params:{turnId:'b',itemId:'a',delta:'Second'}}),
+   timed(5,'completed',{summary:'Second'}),
+   timed(6,'session.agent_switched',{from:'claude',to:'codex'}),
+   timed(7,'completed',{summary:'Third'}),
+ ];
+ const authors=(page:SessionEvent[])=>transcript(page,task,true).filter(row=>row.kind==='assistant').map(row=>row.agent);
+ assert.deepEqual(authors(history),['pi','claude','claude','codex']);
+ assert.deepEqual(authors(history.slice(2)),['claude','claude','codex']);
+ assert.deepEqual(authors([timed(0,'session.ready',{configuration:{agent:'pi'}}),history[0]]),['pi']);
+});

@@ -320,7 +320,7 @@ export function useSession(
   const samePairing = () => deliveryKey === scopedKey(deliveryName);
   const [delivery, setDelivery] = useState(() => deliveries.get(deliveryKey));
   const cacheTask = hostId ? JSON.stringify([hostId, task.id]) : task.id;
-  const chat = useSideChat(api, task.id, scopedKey('cala.session.side.' + cacheTask));
+  const chat = useSideChat(api, task.id, scopedKey('cala.session.side.' + cacheTask), task.session.agent);
   const [sideRequest, requestSide] = useState(() => sideBySide && (chat.turns.length || chat.draft) ? 1 : 0);
   const attachmentKey = scopedKey('attachments.' + cacheTask);
   const [attachments, setAttachments] = useState<DraftAttachment[]>(
