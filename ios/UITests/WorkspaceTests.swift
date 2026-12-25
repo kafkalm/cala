@@ -96,6 +96,44 @@ final class WorkspaceTests: XCTestCase {
         XCTAssertTrue(field.waitForNonExistence(timeout: 8))
     }
 
+    // scripts/readme/capture.cjs creates a fresh simulator for each language.
+    func testReadmeBoard() async throws {
+        let simulator = ProcessInfo.processInfo.environment["SIMULATOR_DEVICE_NAME"] ?? ""
+        guard simulator.hasPrefix("Cala README ") else { throw XCTSkip("Requires the README simulator") }
+        let zh = simulator.hasSuffix("zh-CN")
+        let app = XCUIApplication()
+        app.launchArguments = ["-AppleLanguages", zh ? "(zh-Hans)" : "(en)", "-AppleLocale", zh ? "zh_CN" : "en_US"]
+        app.launchEnvironment["CALA_PAIR_URL"] = ""
+        app.launch()
+        func tap(_ label: String) throws {
+            let element = app.webViews.descendants(matching: .any)[label].firstMatch
+            guard element.waitForExistence(timeout: 10) else { return XCTFail(label) }
+            element.tap()
+        }
+        try tap(zh ? "连接电脑" : "Connect Computer")
+        let field = app.textFields.firstMatch
+        XCTAssertTrue(field.waitForExistence(timeout: 7))
+        let invite = try await fixture("/v1/pairing/invites", body: ["local_url": fixtureOrigin])
+        let code = try XCTUnwrap((invite["qr_payload"] as? [String: Any])?["code"] as? String)
+        try paste(fixtureOrigin + "/mobile#code=" + code, into: field, app: app)
+        XCTAssertTrue(field.waitForNonExistence(timeout: 10))
+        for theme in ["light", "dark"] {
+            if theme == "dark" {
+                try tap(zh ? "设置" : "Settings")
+                try tap(zh ? "深色模式" : "Dark Mode")
+                try tap(zh ? "返回" : "Back")
+            }
+            let merge = app.webViews.descendants(matching: .any)
+                .matching(NSPredicate(format: "label CONTAINS %@", zh ? "核对退款金额" : "Check cart totals")).firstMatch
+            XCTAssertTrue(merge.waitForExistence(timeout: 10))
+            try await Task.sleep(nanoseconds: 800_000_000)
+            let shot = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+            shot.name = "Board-" + theme
+            shot.lifetime = .keepAlways
+            add(shot)
+        }
+    }
+
     // Run in a second xcodebuild invocation after the long-list test populated the
     // previous signed build. The host is disconnected before the updated app launches.
     func testOfflineAfterUpgrade() async throws {

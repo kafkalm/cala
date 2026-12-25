@@ -234,6 +234,10 @@ for line in sys.stdin:
         turn = f'turn-{turn_counter}'
         respond(req, {'turn': {'id':turn, 'status':'inProgress', 'items':[]}})
         event('turn/started', {'threadId':thread, 'turn':{'id':turn,'status':'inProgress','items':[]}})
+        if os.getenv('CALA_TEST_README'):
+            from readme_board import board_turn
+            if board_turn(prompt, model, thread, turn, complete, event, send):
+                continue
         if prompt == 'fixture-long-handoff':
             event('item/completed', {'threadId':thread,'turnId':turn,'item':{
                 'id':'log','type':'commandExecution','aggregatedOutput':'日志'*60000}})

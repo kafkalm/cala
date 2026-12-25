@@ -19,9 +19,18 @@
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/readme/board-zh-CN-dark.png">
-    <img src="docs/readme/board-zh-CN.png" width="100%" alt="Cala 桌面看板和 iPhone 同时显示两个项目的待办和待合入改动">
+    <img src="docs/readme/board-zh-CN.png" width="100%" alt="桌面看板分为「需要你」「工作中」「已完成」三列。iPhone 同步显示两项待处理请求和两项待合入改动。">
   </picture>
 </p>
+
+<details>
+  <summary>对比浅色与深色外观</summary>
+
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/readme/board-zh-CN.png">
+    <img src="docs/readme/board-zh-CN-dark.png" width="100%" alt="另一种外观下的同一张桌面看板和 iPhone 动态页。">
+  </picture>
+</details>
 
 - **跨端协作** — 在飞书或 Slack 里发起任务，在电脑上细看方案和代码，出门后用手机查看进度、处理审批。
 - **以看板为核心** — Cala 以看板为核心信息载体，尽其所能减少用户的心智负担。
@@ -42,7 +51,7 @@ Cala 是一个开源工作台，支持 Codex、Claude Code、OpenCode、Antigrav
   <td width="50%" align="center" valign="middle">
     <picture>
       <source media="(prefers-color-scheme: dark)" srcset="docs/readme/team-zh-CN-dark.png">
-      <img src="docs/readme/team-zh-CN.png" width="310" alt="恢复工具标签页的三个子任务分别负责标签顺序、终端目录和跨项目切换测试">
+      <img src="docs/readme/team-zh-CN.png" width="310" alt="展开「恢复工具标签页」卡片，三个 Codex 子任务均已完成，改动等待合入 main。">
     </picture>
   </td>
 </tr>
@@ -79,7 +88,7 @@ Cala 是一个开源工作台，支持 Codex、Claude Code、OpenCode、Antigrav
   <td width="50%" align="center" valign="middle">
     <picture>
       <source media="(prefers-color-scheme: dark)" srcset="docs/readme/merge-zh-CN-dark.png">
-      <img src="docs/readme/merge-zh-CN.png" width="100%" alt="待合入列表按项目和设备标出两项改动">
+      <img src="docs/readme/merge-zh-CN.png" width="100%" alt="Cala 的改动等待合入 main，Checkout 的改动尚未提交。">
     </picture>
   </td>
 </tr>

@@ -19,9 +19,18 @@
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/readme/board-en-dark.png">
-    <img src="docs/readme/board-en.png" width="100%" alt="Cala on desktop and iPhone showing the same pending requests and changes across two projects">
+    <img src="docs/readme/board-en.png" width="100%" alt="The desktop board groups topics by Needs You, Working, and Done. The iPhone shows the same two requests and two pending changes.">
   </picture>
 </p>
+
+<details>
+  <summary>Compare light and dark modes</summary>
+
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/readme/board-en.png">
+    <img src="docs/readme/board-en-dark.png" width="100%" alt="The same desktop board and iPhone activity in the other theme.">
+  </picture>
+</details>
 
 - **Remote by default** — Start a task in Feishu or Slack, review plans and code on your desktop, and check progress or approve requests from your phone.
 - **Kanban-based** — Cala organizes your work around a board so you have less to keep in your head.
@@ -42,7 +51,7 @@ Cala is open source and works with Codex, Claude Code, OpenCode, Antigravity, Pi
   <td width="50%" align="center" valign="middle">
     <picture>
       <source media="(prefers-color-scheme: dark)" srcset="docs/readme/team-en-dark.png">
-      <img src="docs/readme/team-en.png" width="310" alt="A Commander tracks three tasks for restoring tool tabs, shell paths, and project switching">
+      <img src="docs/readme/team-en.png" width="310" alt="The expanded Restore tabs card shows all three Codex tasks complete and the changes ready to merge into main.">
     </picture>
   </td>
 </tr>
@@ -79,7 +88,7 @@ Cala is open source and works with Codex, Claude Code, OpenCode, Antigravity, Pi
   <td width="50%" align="center" valign="middle">
     <picture>
       <source media="(prefers-color-scheme: dark)" srcset="docs/readme/merge-en-dark.png">
-      <img src="docs/readme/merge-en.png" width="100%" alt="Pending changes with their projects, machines, and Git status">
+      <img src="docs/readme/merge-en.png" width="100%" alt="Cala has changes ready to merge into main. Checkout has uncommitted changes.">
     </picture>
   </td>
 </tr>
