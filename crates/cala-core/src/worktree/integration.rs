@@ -313,20 +313,32 @@ impl Db {
 
 // An untouched branch may already be an ancestor of main. Remember its actual
 // starting commit, including for older, subsequently retired worktrees.
-async fn base(db: &Db, repo: &Path, topic: &Topic, reference: &str) -> Result<String> {
+pub(crate) async fn branch_base(
+    db: &Db,
+    repo: &Path,
+    topic: &str,
+    reference: Option<&str>,
+) -> Result<String> {
     use rusqlite::OptionalExtension;
     let saved =
         db.0.lock()
             .unwrap()
             .query_row(
                 "SELECT oid FROM topic_git_base WHERE topic_id=?",
-                [&topic.id],
+                [topic],
                 |r| r.get(0),
             )
             .optional()?;
     if let Some(oid) = saved {
         return Ok(oid);
     }
+    let current;
+    let reference = if let Some(reference) = reference {
+        reference
+    } else {
+        current = git(repo, &["symbolic-ref", "HEAD"]).await?;
+        current.trim()
+    };
     let log = git(repo, &["reflog", "show", "--format=%H%x09%gs", reference]).await?;
     let (oid, action) = log
         .lines()
@@ -337,7 +349,7 @@ async fn base(db: &Db, repo: &Path, topic: &Topic, reference: &str) -> Result<St
         action.starts_with("branch: Created from "),
         "Unknown starting commit"
     );
-    db.save_git_base(&topic.id, oid)?;
+    db.save_git_base(topic, oid)?;
     Ok(oid.to_owned())
 }
 
@@ -471,7 +483,7 @@ async fn inspect(
             .context("Missing retained branch")?
             .to_owned()
     };
-    if head == base(db, repo, t, &reference).await? {
+    if head == branch_base(db, repo, &t.id, Some(&reference)).await? {
         return Ok(Value::Null);
     }
     Ok(json!({"state":"committed","oid":head}))
@@ -680,7 +692,10 @@ mod tests {
         // A pre-upgrade checkout has no persisted base. Its reflog supplies it once.
         assert!(scan(&db, &repo, &topics, &mut None).await[&id].is_null());
         git(&tree, &["reflog", "expire", "--expire=now", "--all"]).await?;
-        assert_eq!(base(&db, &repo, &topics[0], "").await?, initial.unwrap());
+        assert_eq!(
+            branch_base(&db, &repo, &topics[0].id, None).await?,
+            initial.unwrap()
+        );
         git(&tree, &["switch", "-c", "fix/issue"]).await?;
         fs::write(tree.join("new"), "test")?;
         assert_eq!(

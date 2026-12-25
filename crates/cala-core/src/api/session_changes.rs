@@ -31,22 +31,20 @@ pub(super) async fn changes(
     Query(input): Query<Input>,
 ) -> ApiResult {
     let checkout = app.task_directory(&task).await?;
-    use rusqlite::OptionalExtension;
-    let snapshot = app
+    let (topic, snapshot): (String, Option<String>) = app
         .db
         .0
         .lock()
         .unwrap()
         .query_row(
-            "SELECT base FROM session_forks WHERE task=?1 UNION ALL
+            "SELECT topic_id, (SELECT base FROM session_forks WHERE task=?1 UNION ALL
          SELECT r.base FROM races r JOIN race_tasks rt ON rt.race=r.id
-         WHERE rt.id=?1 AND r.decision IS NULL",
+         WHERE rt.id=?1 AND r.decision IS NULL) FROM tasks WHERE id=?1",
             [&task],
-            |row| row.get::<_, String>(0),
+            |row| Ok((row.get(0)?, row.get(1)?)),
         )
-        .optional()
         .map_err(anyhow::Error::from)?;
-    read(checkout, snapshot, input).await
+    read(&app.db, &topic, checkout, snapshot, input).await
 }
 
 pub(super) async fn topic_changes(
@@ -66,29 +64,31 @@ pub(super) async fn topic_changes(
             |r| r.get(0),
         )
         .map_err(anyhow::Error::from)?;
-    read(app.checkout_directory(project, tree).await?, None, input).await
+    let checkout = app.checkout_directory(project, tree).await?;
+    read(&app.db, &topic, checkout, None, input).await
 }
 
 async fn read(
+    db: &crate::sqlite::Db,
+    topic: &str,
     checkout: crate::preview::Checkout,
     snapshot: Option<String>,
     input: Input,
 ) -> ApiResult {
-    let (root, project, guard) = checkout;
+    let (root, _, guard) = checkout;
+    let base = if input.scope == Scope::Uncommitted || input.head == Some(true) {
+        "HEAD".into()
+    } else if let Some(base) = snapshot {
+        base
+    } else if guard.is_some() {
+        crate::worktree::branch_base(db, &root, topic, None).await?
+    } else {
+        "HEAD".into()
+    };
     let result = tokio::task::spawn_blocking(move || {
         if input.head == Some(true) {
             return head_text(&root, input.path.as_deref().context("Missing path")?);
         }
-        let base = if input.scope == Scope::Uncommitted {
-            "HEAD".into()
-        } else if let Some(base) = snapshot {
-            base
-        } else if guard.is_some() {
-            let project_head = git(&project, &["rev-parse", "HEAD"])?;
-            git(&root, &["merge-base", "HEAD", project_head.trim()])?
-        } else {
-            "HEAD".into()
-        };
         let value = review(&root, base.trim(), input.path.as_deref(), input.scope);
         drop(guard);
         value
@@ -398,7 +398,10 @@ mod tests {
         std::fs::write(root.join(".gitignore"), "ignored\n")?;
         git(root, &["add", "."])?;
         commit()?;
-        let base = git(root, &["rev-parse", "HEAD"])?;
+        let data = tempfile::tempdir()?;
+        let db = crate::sqlite::Db::open(&data.path().join("db"), data.path())?;
+        let topic = db.topics().topic("inspiration", "review")?;
+        db.save_git_base(&topic.id, git(root, &["rev-parse", "HEAD"])?.trim())?;
         for name in ["committed", "both"] {
             std::fs::write(root.join(name), "original\ncommitted\n")?;
         }
@@ -406,8 +409,19 @@ mod tests {
         commit()?;
         let read_scope = |scope, path: Option<&str>| {
             read(
-                (root.to_owned(), root.to_owned(), None),
-                Some(base.clone()),
+                &db,
+                &topic.id,
+                // The project has caught up with the branch. Its HEAD must not hide commits.
+                (
+                    root.to_owned(),
+                    root.to_owned(),
+                    Some(
+                        std::sync::Arc::new(tokio::sync::Mutex::new(0))
+                            .try_lock_owned()
+                            .unwrap(),
+                    ),
+                ),
+                None,
                 Input {
                     scope,
                     path: path.map(str::to_owned),

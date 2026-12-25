@@ -14,6 +14,7 @@ mod snapshot;
 mod usage;
 pub use cleanup::run_cleanup;
 pub(crate) use clone::clone_project;
+pub(crate) use integration::branch_base;
 pub(crate) use usage::usage;
 
 // Prepare, resident-session reuse and retirement all pass the same per-tree gate.
