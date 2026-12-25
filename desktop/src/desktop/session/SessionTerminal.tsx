@@ -96,7 +96,7 @@ export function SessionTerminal({number = 1, ...props}: Props & {number?: number
                 <TooltipButton className="tool-add" label={hint('zoomPane')} onClick={() => toggleZoom(id)}>
                   {zoom ? <Minimize2 size={14}/> : <Maximize2 size={14}/>}
                 </TooltipButton>
-                <TooltipButton className="tool-add" label={uiText('closePane')} onClick={() => close(id)}><X size={15}/></TooltipButton>
+                <TooltipButton className="tool-add" data-close-pane={props.active && current} label={uiText('closePane')} onClick={() => close(id)}><X size={15}/></TooltipButton>
               </>}
             </div>
           </TerminalPane>

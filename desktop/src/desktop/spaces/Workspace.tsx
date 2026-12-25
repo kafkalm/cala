@@ -143,8 +143,9 @@ function DesktopSpace(
     if (goTo) return setGoTo(false);
     if (tools.open || toolsTask) {
       const scope = tools.open ? '.global-tools' : '.session-tools';
-      const tab = document.querySelector<HTMLButtonElement>(scope + ' .tool-tab[data-active=true] .tool-tab-close');
-      if (tab) tab.click();
+      const target = document.querySelector<HTMLButtonElement>(scope + ' [data-close-pane=true]')
+        ?? document.querySelector<HTMLButtonElement>(scope + ' .tool-tab[data-active=true] .tool-tab-close');
+      if (target) target.click();
       else workspace.current?.querySelector<HTMLButtonElement>('.session-toolbar .session-tools-toggle[aria-pressed=true]')?.click();
       return;
     }
