@@ -565,6 +565,8 @@ button.session-context-meter:hover,button.session-context-meter[data-popup-open]
 
 /* Keep the conversation and inspector at their current width while viewing an image. */
 .workspace-app .image-backdrop {background:rgb(13 19 30 / 54%);backdrop-filter:blur(5px)}
+.workspace-app[data-theme=light] .image-backdrop:has(~ .session-picture .diagram-viewport) {background:rgb(255 255 255 / 72%)}
+.workspace-app[data-theme=dark] .image-backdrop:has(~ .session-picture .diagram-viewport) {background:rgb(0 0 0 / 60%)}
 .session-picture {
   --picture-top:max(14px,env(safe-area-inset-top));
   --picture-bottom:max(16px,env(safe-area-inset-bottom));
@@ -764,9 +766,13 @@ button.session-context-meter:hover,button.session-context-meter[data-popup-open]
 .diagram-trigger:is(:hover,:focus-visible) .diagram-expand {color:var(--text-main);background:var(--selected)}
 .diagram-trigger:focus-visible {outline:2px solid var(--action-focus);outline-offset:-2px}
 .diagram-viewport {
-  display:flex;overflow:auto;overscroll-behavior:contain;touch-action:none;cursor:grab;
-  width:calc(100vw - 32px);height:calc(100dvh - var(--picture-head) - var(--picture-bottom));
-  border-radius:12px;background:var(--card,Canvas);user-select:none;-webkit-user-select:none;
+  --available-width:calc(100vw - 32px);
+  --available-height:calc(100dvh - var(--picture-head) - var(--picture-bottom));
+  max-width:var(--available-width);max-height:var(--available-height);
+  overflow:auto;overscroll-behavior:contain;touch-action:none;cursor:grab;user-select:none;-webkit-user-select:none;
 }
 .diagram-viewport:active {cursor:grabbing}
-.diagram-viewport img {display:block;flex:none;max-width:none;height:auto;margin:auto;pointer-events:none}
+.diagram-viewport img {
+  display:block;max-width:none;height:auto;pointer-events:none;
+  width:calc(min(var(--picture-width),var(--available-width),var(--available-height)*var(--picture-ratio))*var(--diagram-scale,1));
+}

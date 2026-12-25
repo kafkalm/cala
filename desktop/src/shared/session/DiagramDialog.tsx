@@ -12,7 +12,7 @@ function diagramImage(trigger: HTMLButtonElement) {
   return { width, height, src: 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(xml) };
 }
 
-const initialZoom = 150;
+const initialZoom = 100;
 const maxZoom = 800;
 
 export function DiagramDialog({ trigger, closed }: { trigger: HTMLButtonElement; closed: () => void }) {
@@ -31,20 +31,19 @@ export function DiagramDialog({ trigger, closed }: { trigger: HTMLButtonElement;
     const left = (x + bounds.left - rect.left) / rect.width;
     const top = (y + bounds.top - rect.top) / rect.height;
     const value = Math.max(25, Math.min(maxZoom, next));
-    img.style.width = image.width * value / 100 + 'px';
-    el.scrollTo(left * img.offsetWidth - x, top * img.offsetHeight - y);
+    el.style.setProperty('--diagram-scale', String(value / 100));
+    const resized = el.getBoundingClientRect();
+    el.scrollTo(left * img.offsetWidth - x + resized.left - bounds.left,
+      top * img.offsetHeight - y + resized.top - bounds.top);
     setZoom(Math.round(value));
   }
 
   function reset() {
     scale(initialZoom);
-    const el = viewport.current!;
-    el.scrollTo(image.height > image.width ? (el.scrollWidth - el.clientWidth) / 2 : 0, 0);
   }
 
   const attach = useCallback((el: HTMLDivElement) => {
     viewport.current = el;
-    reset();
     const points = new Map<number, PointerEvent>();
     function gesture() {
       const [a, b = a] = points.values();
@@ -53,7 +52,7 @@ export function DiagramDialog({ trigger, closed }: { trigger: HTMLButtonElement;
         distance: Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY) };
     }
     function currentZoom() {
-      return el.querySelector('img')!.getBoundingClientRect().width * 100 / image.width;
+      return Number(el.style.getPropertyValue('--diagram-scale') || 1) * 100;
     }
     function wheel(e: WheelEvent) {
       if (!e.ctrlKey && !e.metaKey) return;
@@ -107,8 +106,11 @@ export function DiagramDialog({ trigger, closed }: { trigger: HTMLButtonElement;
 
   return <PictureDialog image={{ name: 'Mermaid', trigger }} closed={closed} ready
     zoom={zoom} max={maxZoom} scale={scale} reset={reset} onKeyDown={keyDown}>
-    <div ref={attach} className="diagram-viewport">
-      <img src={image.src} width={image.width} height={image.height} alt="Mermaid" draggable={false} />
+    <div ref={attach} className="diagram-viewport" style={{
+      '--picture-width': image.width + 'px',
+      '--picture-ratio': image.width / image.height,
+    } as React.CSSProperties}>
+      <img src={image.src} alt="Mermaid" draggable={false} />
     </div>
   </PictureDialog>;
 }

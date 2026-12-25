@@ -1172,6 +1172,18 @@ module.exports=async function journeys({win,phone,space,project,api,dir,electron
    execFileSync('sqlite3',['-cmd','.timeout 5000',db,"INSERT INTO events(task_id,kind,payload) VALUES ('"+taskId+"','message.steered','"+diagram+"')"]);
    await session.locator('.embedded-diagram svg .node').first().waitFor();
    assert.equal(await p.locator('#cala-mermaid').count(),0,'release the compressed diagram bundle after first use');
+   await session.locator('.diagram-trigger').first().click();
+   const diagramPreview=p.locator('.session-picture');
+   const canvas=diagramPreview.locator('.diagram-viewport');
+   await canvas.locator('img').evaluate(img=>img.decode());
+   assert.equal(await canvas.evaluate(el=>getComputedStyle(el).backgroundColor),'rgba(0, 0, 0, 0)');
+   await diagramPreview.getByText('100%',{exact:true}).waitFor();
+   await diagramPreview.getByRole('button',{name:labels.zoomIn}).click();
+   await diagramPreview.getByText('125%',{exact:true}).waitFor();
+   await diagramPreview.getByRole('button',{name:labels.resetZoom}).click();
+   await diagramPreview.getByText('100%',{exact:true}).waitFor();
+   await diagramPreview.getByRole('button',{name:labels.dismissProject}).click();
+   await diagramPreview.waitFor({state:'hidden'});
    seed(1,95);
    const scroll=session.locator('.session-scroll');
    await session.getByText('Reading marker 95',{exact:true}).waitFor();
