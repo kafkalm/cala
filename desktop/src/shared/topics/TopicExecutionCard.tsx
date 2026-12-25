@@ -139,7 +139,12 @@ export function TopicExecutionCard({title,projectHeading,topic,order=defaultExte
       onDragStart:(event:React.DragEvent)=>{
         event.dataTransfer.effectAllowed='move';
         event.dataTransfer.setData(sessionDrag(!!change.dismissed),task.id);
+        const card=event.currentTarget.closest('.execution-card')!;
+        const {left,top}=card.getBoundingClientRect();
+        event.currentTarget.setAttribute('data-dragging','');
+        event.dataTransfer.setDragImage(card,event.clientX-left,event.clientY-top);
       },
+      onDragEnd:(event:React.DragEvent)=>event.currentTarget.removeAttribute('data-dragging'),
     }:undefined;
     const link=<button {...drag} type="button" className="board-task-link execution-task-link" data-direct={sharedTitle||undefined} data-has-preview={!!preview||undefined} data-board-task={task.id} title={titleText} aria-label={entry!=null?titleText+' · '+label:undefined} aria-current={activeTask===task.id||undefined}
       onKeyDown={e=>{if(e.key==='ContextMenu'||(e.shiftKey&&e.key==='F10')){e.preventDefault();openGit(e.currentTarget)}}}

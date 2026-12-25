@@ -370,6 +370,10 @@
 .git-changes>p {padding:12px}
 
 .topic-group :is(.execution-task-link,.execution-attention)[draggable=true] {cursor:grab}
+.topic-group .execution-task :is(.execution-task-link,.execution-attention)[draggable][data-dragging] {
+  background:color-mix(in srgb,var(--action-focus) 15%,transparent);
+  box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--action-focus) 40%,transparent);
+}
 .stage-column[data-drop] {
   outline:2px solid var(--wordmark);
   outline-offset:-2px;
