@@ -4,6 +4,7 @@ import type {WorkspaceApi} from '../../api/workspace';
 import {GitActions,type GitSelection} from './GitActions';
 import {isUnread,boardTaskStatus,gitSessions,latestSession,type Snapshot} from '../spaces/boardModel';
 import type {DeviceInfo} from '../settings/DeviceIsland';
+import {AgentIcon} from './AgentPicker';
 import {raceAgentDescription,CardExtensions,TaskMetadata} from './CardExtensions';
 import {defaultExtensions} from './cardExtensionModel';
 import {duration} from '../../i18n/format';
@@ -146,6 +147,13 @@ export function TopicExecutionCard({title,projectHeading,topic,order=defaultExte
       },
       onDragEnd:(event:React.DragEvent)=>event.currentTarget.removeAttribute('data-dragging'),
     }:undefined;
+    const showAgent=entry==null?order.includes('agent'):adopted||task.fork_from;
+    const agentLabel=showAgent&&<span className="session-agent" title={agent.full}>
+      <AgentIcon agent={agent.agent} size={14}/>
+      {agent.model&&agent.model!=='default'
+        ?<><span className="sr-only">{agent.name} · </span><span>{agent.model}</span></>
+        :<span>{agent.name}</span>}
+    </span>;
     const link=<button {...drag} type="button" className="board-task-link execution-task-link" data-direct={sharedTitle||undefined} data-has-preview={!!preview||undefined} data-board-task={task.id} title={titleText} aria-label={entry!=null?titleText+' · '+label:undefined} aria-current={activeTask===task.id||undefined}
       onKeyDown={e=>{if(e.key==='ContextMenu'||(e.shiftKey&&e.key==='F10')){e.preventDefault();openGit(e.currentTarget)}}}
       onClick={e=>(needsAction?onAttention:onTask)(task,e.currentTarget,e)}>
@@ -155,12 +163,13 @@ export function TopicExecutionCard({title,projectHeading,topic,order=defaultExte
           <span className="sr-only">{title} · </span>
           <span className="execution-direct-status">{label}</span>
         </span>
+        {agentLabel}
         {!canMenu&&<ChevronRight size={14} aria-hidden="true"/>}
       </span>:<span className="execution-task-title">
         {entry!=null&&!adopted?<RaceBadge index={entry} status={status}/>:needsAction?<ActionIcon size={14} aria-label={label}/>:team?<UsersRound size={15} aria-label={uiText('collaborate')+' · '+label}/>:<StateIcon size={14} aria-label={label}/>}
         {visible.length>1&&isUnread(task)&&<span className="activity-dot" role="img" aria-label={uiText('unread')}/>}
         <span className="execution-task-name">{name}</span>
-        {(adopted||(entry!=null&&task.fork_from)||(!child&&entry==null&&order.includes('agent')))&&<span className="session-agent" title={agent.full}>{adopted?identity:agent.name}</span>}
+        {agentLabel}
         {!canMenu&&!team&&!action&&<ChevronRight className="session-open" size={14} aria-hidden="true"/>}
       </span>}
       {needsAction&&<span className="execution-request">

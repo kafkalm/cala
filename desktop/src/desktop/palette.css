@@ -82,6 +82,72 @@
   }
   .board-radar-count {background:var(--action-fill)}
   .speech-option[data-active=true] {background:var(--selected)}
+
+  .stage-column[data-stage=EXECUTING],
+  .execution-task[data-state=working] {
+    --status-cyan:#3264c5;
+  }
+  .stage-column[data-stage=EXECUTING] {
+    --stage-wash:color-mix(in srgb,var(--stage-color) 5%,transparent);
+    .stage-count {
+      background:color-mix(in srgb,var(--stage-color) 8.5%,transparent);
+      color:color-mix(in srgb,var(--stage-color) 50%,var(--text-main));
+    }
+  }
+  .execution-card:not([data-shared-title]) .execution-task[data-state=working],
+  .execution-card[data-shared-title] .execution-task[data-state=working] .execution-task-link[data-direct]:not([data-dragging]) {
+    background:color-mix(in srgb,var(--status-cyan) 5.5%,var(--card));
+    box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--status-cyan) 13%,transparent);
+  }
+  .execution-card:not([data-shared-title]) .execution-task[data-state=working]>.execution-task-head>.execution-task-link:not([data-dragging]) {
+    &:is(:hover,:focus-visible) {background:color-mix(in srgb,var(--status-cyan) 4.5%,transparent)}
+    &:active {background:color-mix(in srgb,var(--status-cyan) 7.5%,transparent)}
+    &[aria-current=true] {
+      background:color-mix(in srgb,var(--status-cyan) 7.5%,transparent);
+      box-shadow:inset 2px 0 var(--status-cyan);
+    }
+  }
+  .execution-card[data-shared-title] .execution-task[data-state=working] .execution-task-link[data-direct]:not([data-dragging]) {
+    &:is(:hover,:focus-visible) {
+      background:color-mix(in srgb,var(--status-cyan) 8.5%,var(--card));
+      box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--status-cyan) 20%,transparent);
+    }
+    &:active {background:color-mix(in srgb,var(--status-cyan) 10.5%,var(--card))}
+    &[aria-current=true] {
+      background:color-mix(in srgb,var(--status-cyan) 9%,var(--card));
+      box-shadow:inset 2px 0 var(--status-cyan),inset 0 0 0 1px color-mix(in srgb,var(--status-cyan) 20%,transparent);
+    }
+  }
+  .stage-column[data-stage=EXECUTING] .execution-card:not([data-shared-title]) .execution-task[data-state=done] {
+    background:color-mix(in srgb,var(--status-cyan) 2.8%,var(--card));
+    &.session-team:has(.execution-task[data-state=working]) {
+      background:color-mix(in srgb,var(--status-cyan) 4%,var(--card));
+      box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--status-cyan) 9%,transparent);
+    }
+    >.execution-task-head>.execution-task-link:not([data-dragging]) {
+      &:is(:hover,:focus-visible) {background:color-mix(in srgb,var(--status-cyan) 4%,transparent)}
+      &:active {background:color-mix(in srgb,var(--status-cyan) 6.5%,transparent)}
+      &[aria-current=true] {
+        background:color-mix(in srgb,var(--status-cyan) 6.5%,transparent);
+        box-shadow:inset 2px 0 var(--status-cyan);
+      }
+    }
+  }
+  :is(.stage-column[data-stage=EXECUTING],.execution-task[data-state=working]) .session-children>:is(.execution-task,.race-round) {
+    &::before,&:not(:last-child)::after {border-color:color-mix(in srgb,var(--status-cyan) 18%,transparent)}
+  }
+  .execution-card:not([data-shared-title]) .session-children .execution-task[data-child][data-state=working] {
+    background:color-mix(in srgb,var(--status-cyan) 1.5%,#ffffff);
+    box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--status-cyan) 20%,transparent),0 1px 2px color-mix(in srgb,var(--status-cyan) 7%,transparent);
+  }
+  .stage-column[data-stage=EXECUTING] .execution-card:not([data-shared-title]) .session-children .execution-task[data-child][data-state=done],
+  .execution-card:not([data-shared-title]) .execution-task[data-state=working] .session-children .execution-task[data-child][data-state=done] {
+    background:rgb(255 255 255 / 72%);
+    box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--status-cyan) 7%,transparent);
+  }
+  :is(.execution-task[data-state=working],.stage-column[data-stage=EXECUTING] .execution-task[data-state=done]) :is(.session-toggle:hover,.session-git-more:is(:hover,:focus-visible)) {
+    background:color-mix(in srgb,var(--status-cyan) 7.5%,transparent);
+  }
 }
 .space-workspace.desktop-app[data-theme=dark] {
   --button-fill:#252529;
@@ -110,15 +176,3 @@
   .workspace-layout {background:var(--canvas)}
 }
 @media(prefers-reduced-transparency:reduce){.workspace-layout::before{display:none}.workspace-layout::after{backdrop-filter:none;background:var(--canvas)}}
-
-[data-theme=light] .stage-column[data-stage=EXECUTING],
-[data-theme=light] .execution-task[data-state=working] {
-  --status-cyan:#2864c7;
-}
-[data-theme=light] .stage-column[data-stage=EXECUTING] {
-  --stage-wash:color-mix(in srgb,var(--stage-color) 8%,transparent);
-}
-[data-theme=light] .execution-card:not([data-shared-title]) .execution-task[data-state=working],
-[data-theme=light] .execution-card[data-shared-title]:has(.execution-task[data-state=working]) {
-  background:color-mix(in srgb,var(--status-cyan) 10%,transparent);
-}

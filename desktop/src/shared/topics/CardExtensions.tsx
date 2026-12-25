@@ -26,7 +26,7 @@ import { gitPresentation } from '../monitor/MergeQueue';
 import { SourceIcon } from '../projects/RadarSourceIcon';
 import type { Snapshot } from '../spaces/boardModel';
 import type { ExecutionTask } from './TopicExecutionCard';
-import { AgentIcon, agentNames, effortLabel} from './AgentPicker';
+import { agentNames, effortLabel} from './AgentPicker';
 import { SourcePanel } from './TopicSources';
 import {
   zones as cardZones,
@@ -155,42 +155,29 @@ const builtins: Record<string, Builtin> = {
 
 // Only multi-task cards need per-task totals in addition to the Topic totals.
 export function TaskMetadata({ task, order }: { task: ExecutionTask; order: string[] }) {
-  const { agent, name, model, effortName, title } = agentDescription(task);
+  const { effortName } = agentDescription(task);
   return (
-    <>
-      {order.includes('agent') && (
-        <span className="execution-agent" title={title}>
-          <AgentIcon agent={agent} size={14} />
-          <span>{name}</span>
-          {model && (
-            <span className="execution-model" title={model}>
-              {model}
+    <span className="execution-metrics">
+      {order.map((id) => {
+        if (id !== 'timing' && id !== 'usage') return null;
+        const { icon: Icon, read } = builtins[id],
+          item = read({ topic: task, tasks: [task] });
+        return (
+          item && (
+            <span key={id} title={item.detail}>
+              <Icon size={12} />
+              {item.text}
             </span>
-          )}
-          {effortName && (
-            <span className="execution-effort" title={t('reasoningEffort')}>
-              <Brain size={12} />
-              {effortName}
-            </span>
-          )}
+          )
+        );
+      })}
+      {order.includes('agent') && effortName && (
+        <span className="execution-effort" title={t('reasoningEffort')}>
+          <Brain size={12} />
+          {effortName}
         </span>
       )}
-      <span className="execution-metrics">
-        {order.map((id) => {
-          if (id !== 'timing' && id !== 'usage') return null;
-          const { icon: Icon, read } = builtins[id],
-            item = read({ topic: task, tasks: [task] });
-          return (
-            item && (
-              <span key={id} title={item.detail}>
-                <Icon size={12} />
-                {item.text}
-              </span>
-            )
-          );
-        })}
-      </span>
-    </>
+    </span>
   );
 }
 

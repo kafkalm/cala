@@ -29,10 +29,10 @@ struct Project {
     scanning: Option<Instant>,
     scanned: Option<Instant>,
     remote: Option<(Instant, bool)>,
-    results: HashMap<Topic, Value>,
+    results: HashMap<String, (Topic, Value)>,
 }
 
-#[derive(Clone, Hash, PartialEq, Eq)]
+#[derive(Clone, PartialEq, Eq)]
 struct Topic {
     id: String,
     tree: PathBuf,
@@ -41,6 +41,23 @@ struct Topic {
 }
 
 impl Project {
+    // Completion and review changes request a new scan without blanking
+    // the last result for the same checkout.
+    fn apply_cached(&self, topic: &Topic, row: &mut Value) -> bool {
+        let Some((previous, git)) = self
+            .results
+            .get(&topic.id)
+            .filter(|(t, _)| t.tree == topic.tree)
+        else {
+            row["git"] = json!({"state":"checking"});
+            return false;
+        };
+        if !git.is_null() {
+            row["git"] = git.clone();
+        }
+        previous == topic
+    }
+
     fn due(&self) -> bool {
         self.scanning.is_none() && self.scanned.is_none_or(|at| at.elapsed() >= SCAN_INTERVAL)
     }
@@ -72,7 +89,7 @@ impl Project {
                 .into_iter()
                 .map(|t| {
                     let value = results.remove(&t.id).unwrap_or(Value::Null);
-                    (t, value)
+                    (t.id.clone(), (t, value))
                 })
                 .collect();
             let mut state = app.worktrees.integration.0.lock().unwrap();
@@ -104,7 +121,11 @@ impl State {
         }
         for (id, project) in &mut self.projects {
             if (space.is_empty() || project.space == space) && project.due() {
-                project.start(app, id, project.results.keys().cloned().collect());
+                project.start(
+                    app,
+                    id,
+                    project.results.values().map(|(t, _)| t.clone()).collect(),
+                );
             }
         }
         true
@@ -256,14 +277,7 @@ impl App {
             }
             let mut changed = group.len() != entry.results.len();
             for (topic, row) in &mut group {
-                match entry.results.get(topic) {
-                    Some(value) if !value.is_null() => row["git"] = value.clone(),
-                    Some(_) => {}
-                    None => {
-                        changed = true;
-                        row["git"] = json!({"state":"checking"});
-                    }
-                }
+                changed |= !entry.apply_cached(topic, row);
             }
             if entry.scanning.is_none() && (changed || entry.due()) {
                 entry.start(
@@ -580,6 +594,36 @@ mod tests {
     use super::*;
     use crate::topic::NewTopic;
     use std::fs;
+
+    #[test]
+    fn finishing_a_turn_keeps_the_checkout_visible_during_rescan() {
+        let mut project = Project::default();
+        let mut topic = Topic {
+            id: "topic".into(),
+            tree: "checkout".into(),
+            finished: None,
+            reviews: vec![],
+        };
+        let dirty = json!({"state":"dirty"});
+        project
+            .results
+            .insert(topic.id.clone(), (topic.clone(), dirty.clone()));
+        let mut row = json!({});
+        assert!(project.apply_cached(&topic, &mut row));
+        topic.finished = Some(1);
+        let mut row = json!({});
+        assert!(!project.apply_cached(&topic, &mut row));
+        assert_eq!(row["git"], dirty);
+        project
+            .results
+            .insert(topic.id.clone(), (topic.clone(), Value::Null));
+        let mut row = json!({});
+        assert!(project.apply_cached(&topic, &mut row));
+        assert!(row.get("git").is_none());
+        topic.tree = "another".into();
+        assert!(!project.apply_cached(&topic, &mut row));
+        assert_eq!(row["git"]["state"], "checking");
+    }
 
     #[test]
     fn git_checks_are_scheduled_once_per_interval_and_scope_both_markers() {

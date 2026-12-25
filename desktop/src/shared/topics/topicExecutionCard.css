@@ -86,19 +86,25 @@
 .session-tree>*+*,.session-children>*+* {margin-top:6px}
 .session-branch {padding-top:6px}
 .session-agent {
-  margin-inline-start:auto;max-width:38%;font-size:var(--type-control);color:var(--text-secondary);
-  font-weight:400;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;
+  display:inline-flex;align-items:center;gap:4px;flex:none;margin-inline-start:auto;max-width:40%;
+  font-size:var(--type-meta);font-weight:400;color:var(--text-secondary);white-space:nowrap;
 }
+.session-agent>span:last-child {overflow:hidden;text-overflow:ellipsis}
 .session-toggle {
   display:flex;align-items:center;justify-content:center;gap:6px;border-radius:7px;
   min-width:32px;height:var(--row-height);padding-inline:6px;color:var(--text-secondary);
-  background:transparent;font-size:var(--type-control);font-variant-numeric:tabular-nums;
+  background:transparent;font-size:var(--type-control);line-height:var(--leading-body);font-variant-numeric:tabular-nums;
+}
+/* Center on the title above the preview while retaining the full touch target. */
+.execution-task-link:has(>.execution-task-preview,>.execution-request)~.session-toggle {
+  align-self:start;padding-bottom:calc(var(--row-height) - 16px - var(--leading-body));
 }
 .session-toggle:hover {background:var(--qt-glass-inset)}
 .session-toggle[aria-expanded=true] svg {rotate:90deg}
 .session-team[data-open]>.session-pending {display:none}
 .session-branch {overflow:clip}
-.session-children {padding-inline-start:20px}
+.session-children {padding:0 6px 6px 20px}
+.session-children>.execution-task,.session-children>.execution-task>.execution-task-head>.execution-task-link:not([data-direct]) {border-radius:7px}
 .session-children>:is(.execution-task,.race-round) {position:relative}
 .session-children>:is(.execution-task,.race-round)::before,
 .session-children>:is(.execution-task,.race-round):not(:last-child)::after {
@@ -259,23 +265,12 @@
   font-variant-numeric:tabular-nums;
 }
 .execution-task-meta {
-  display:grid;
-  align-items:center;
-  grid-template-columns:minmax(0,1fr);
-  gap:4px 12px;
-  margin:0 10px 0 calc(10px + var(--task-indent));padding-bottom:8px;
+  display:block;margin:0 10px 0 calc(10px + var(--task-indent));padding-bottom:8px;
 }
-.execution-task-meta:has(>.execution-metrics:only-child:empty),.execution-task-meta:empty,.execution-metrics:empty {display:none}
-.execution-agent {display:flex;align-items:center;gap:4px;min-width:0}
-.execution-agent>svg,.execution-agent>span:not(.execution-model) {flex:none}
-.execution-model {min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;border-left:1px solid var(--seam);padding-left:6px}
-.execution-effort,.execution-metrics>span {display:inline-flex;align-items:center;gap:4px;white-space:nowrap}
+.execution-task-meta:has(>.execution-metrics:empty) {display:none}
+.execution-metrics {display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.execution-metrics>span {display:inline-flex;align-items:center;gap:4px;white-space:nowrap}
 .execution-effort {margin-left:auto}
-.execution-metrics {display:flex;align-items:center;gap:10px}
-/* Use the lane width so a missing token count never moves just one timer. */
-@container (min-width:530px) {
-  .execution-task-meta:has(>.execution-agent + .execution-metrics:not(:empty)) {grid-template-columns:minmax(0,1fr) minmax(144px,max-content)}
-}
 .topic-group .board-task-link.execution-task-link[data-direct] {
   position:relative;
   display:flex;
@@ -348,7 +343,6 @@
 }
 .session-git-more:is(:hover,:focus-visible) {background:var(--selected);color:var(--text-main)}
 .execution-task-head:has(.session-git-more) .execution-direct-head {padding-inline-end:32px}
-.execution-task-head:has(.session-git-more) .session-agent {flex-shrink:0}
 .agent-picker-menu.git-actions {width:max-content;max-width:min(320px,calc(100vw - 24px))}
 .git-actions :is(.git-scope,p) {font-size:var(--type-meta);line-height:var(--leading-meta);padding:6px 8px;color:var(--text-secondary);overflow-wrap:anywhere}
 .git-actions .git-scope {display:flex;align-items:center;gap:6px;max-width:248px}
