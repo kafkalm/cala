@@ -580,6 +580,11 @@ with tempfile.TemporaryDirectory(prefix='cala-test-') as tmp:
             recovered=wait(approval)['session']
             assert recovered['id']==original['id'] and recovered['native_session_id']==original['native_session_id'] and recovered['agent']==provider
             print('PASS:',provider,'session continuity, approvals, cancellation, failures, questions/capabilities, restart')
+        # ACP completion must follow prior chunks and precede immediate EOF.
+        final=create('opencode','fixture-final-burst')
+        wait(final)
+        events=request('/v1/events?task_id='+final+'&tail=true')['events']
+        assert [e['payload']['summary'] for e in events if e['kind']=='completed']==['x'*128+'done']
         # Both CLI adapters consume the same executor-owned OpenRouter connection.
         connections = '/v1/providers'
         key = 'fixture-router-secret'

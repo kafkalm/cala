@@ -569,6 +569,13 @@ for line in sys.stdin:
             send({'id':req['id'],'error':{'code':-32602,'message':'Turn no longer accepts steering'}})
             continue
         assert params['threadId'] == thread
+        if params['input'][0]['text'] == 'fixture-burst':
+            for i in range(1536):
+                if i == 512:
+                    respond(req, {'turnId':turn})
+                event('item/agentMessage/delta', dict(threadId=thread, turnId=turn, itemId='msg', delta=str(i)))
+            complete(turn, text='Burst complete')
+            continue
         respond(req, {'turnId':turn})
         if '把 Tide 本周的改动整理成一页周报。' in prompt:
             assert '单独列出来' in params['input'][0]['text']

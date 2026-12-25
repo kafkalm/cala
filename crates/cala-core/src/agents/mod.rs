@@ -26,7 +26,6 @@ use self::stdio::{Protocol, Rpc, RpcRejected};
 use anyhow::{bail, Context, Result};
 use serde_json::{json, Value};
 use std::collections::VecDeque;
-use tokio::sync::oneshot;
 use uuid::Uuid;
 
 /// Paired counters for a single timing basis. Never add durations across bases.
@@ -157,7 +156,6 @@ pub struct Agent {
     instructions: Instructions,
     profile: Option<tempfile::TempDir>,
     api_model: Option<acp_api::ApiModel>,
-    prompt: Option<oneshot::Receiver<Value>>,
     queue: VecDeque<Value>,
     summary: String,
     interrupted: bool,
@@ -303,7 +301,6 @@ impl Agent {
             instructions,
             profile,
             api_model,
-            prompt: None,
             queue: VecDeque::new(),
             summary: String::new(),
             interrupted: false,
@@ -432,7 +429,7 @@ impl Agent {
                 if acp {
                     // ACP's prompt RPC ends at turn completion, not prompt acceptance. Keep reading
                     // events and permissions while its response is outstanding.
-                    self.prompt=Some(self.rpc.begin("session/prompt",json!({"sessionId":self.thread,"prompt":content})).await?);
+                    self.rpc.acp_prompt(json!({"sessionId":self.thread,"prompt":content})).await?;
                 } else {
                     self.rpc.send(json!({"type":"user","session_id":self.thread,"parent_tool_use_id":null,"message":{"role":"user","content":if content.len()==1 {json!(text)}else{json!(content)}}})).await?;
                 }
@@ -507,12 +504,7 @@ impl Agent {
             return Ok(event);
         }
         if self.kind.protocol() == Protocol::Codex {
-            let frame = self
-                .rpc
-                .events
-                .recv()
-                .await
-                .context("Agent disconnected")??;
+            let frame = self.rpc.next_event().await?;
             if frame["method"] == "model/rerouted" {
                 if let Some((Some(model), _)) = reported::update(
                     self.kind,
@@ -526,31 +518,29 @@ impl Agent {
             return Ok(frame);
         }
         loop {
-            let frame = if let Some(prompt) = self.prompt.as_mut() {
-                tokio::select! {
-                    // Drain already received updates before settling the prompt result.
-                    biased;
-                    frame=self.rpc.events.recv()=>frame.context("Agent disconnected")??,
-                    response=prompt=> {
-                        self.prompt=None;
-                        let response=response.context("ACP prompt connection lost")?;
-                        let result=Rpc::result(response);
-                        let (status,error)=match result {
-                            Ok(result)=>(if result["stopReason"]=="cancelled" {"interrupted"} else if result["stopReason"]=="end_turn" {"completed"} else {"failed"},result),
-                            Err(error)=>("failed",error.downcast_ref::<stdio::RpcRejected>().map(|e|e.0.clone()).unwrap_or_else(||json!({"message":error.to_string()}))),
-                        };
-                        return Ok(self.completed(status,error));
-                    }
-                }
-            } else {
-                self.rpc
-                    .events
-                    .recv()
-                    .await
-                    .context("Agent disconnected")??
-            };
+            let frame = self.rpc.next_event().await?;
             if self.kind.protocol() == Protocol::Claude {
                 return self.claude_event(frame);
+            }
+            if frame.get("method").is_none() && frame.get("id").is_some() {
+                let (status, error) = match Rpc::result(frame) {
+                    Ok(result) => {
+                        let status = match result["stopReason"].as_str() {
+                            Some("cancelled") => "interrupted",
+                            Some("end_turn") => "completed",
+                            _ => "failed",
+                        };
+                        (status, result)
+                    }
+                    Err(error) => (
+                        "failed",
+                        error
+                            .downcast_ref::<RpcRejected>()
+                            .map(|e| e.0.clone())
+                            .unwrap_or_else(|| json!({"message":error.to_string()})),
+                    ),
+                };
+                return Ok(self.completed(status, error));
             }
             if let Some(event) = self.acp_event(frame) {
                 return Ok(event);

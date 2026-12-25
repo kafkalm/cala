@@ -210,6 +210,22 @@ with tempfile.TemporaryDirectory(prefix='cala-test-') as tmp:
         cursor=all_events['next_cursor']
         assert request(f'/v1/events?after={cursor}')['events']==[]
 
+        # More than a full queue on both sides of the steering acknowledgement.
+        burst=start_task('hold')
+        request('/v1/tasks/'+burst+'/steer', {'prompt':'fixture-burst','expected_turn_id':active(burst)})
+        wait(burst)
+        after=0
+        deltas=[]
+        while True:
+            page=request(f'/v1/events?task_id={burst}&after={after}')
+            if not page['events']: break
+            after=page['next_cursor']
+            deltas.extend(e['payload']['params']['delta'] for e in page['events']
+                          if e['payload'].get('method')=='item/agentMessage/delta')
+        assert deltas==list(map(str,range(1536)))
+        request('/v1/tasks/'+burst+'/reply', {'prompt':'hello'})
+        wait(burst)
+
         approval=start_task('approve')
         wait(approval,'waiting_for_approval')
         req=pending(approval)[0]

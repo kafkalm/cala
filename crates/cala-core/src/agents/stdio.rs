@@ -1,8 +1,9 @@
-//! JSON-lines bidirectional app-server transport. Responses bypass the event queue.
-use anyhow::{anyhow, bail, Context, Result};
+//! Bidirectional JSON lines. Control replies bypass the ordered turn stream.
+use anyhow::{bail, Context, Result};
 use serde_json::{json, Value};
 use std::{
-    collections::HashMap,
+    collections::{HashMap, VecDeque},
+    future::Future,
     process::Stdio,
     sync::{Arc, Mutex},
     time::Duration,
@@ -27,10 +28,36 @@ pub(super) const SESSION_ENV: &[&str] = &[
     "CALA_FLOW_ID",
 ];
 
-type Waiters = Arc<Mutex<HashMap<u64, oneshot::Sender<Value>>>>;
+enum Reply {
+    Control(oneshot::Sender<Value>),
+    AcpPrompt,
+}
+type Waiters = Arc<Mutex<HashMap<u64, Reply>>>;
+
+struct Events {
+    incoming: mpsc::Receiver<Result<Value>>,
+    deferred: VecDeque<Result<Value>>,
+}
+
+impl Events {
+    // Normally the bounded channel backpressures stdout. While the session
+    // itself is writing stdin or awaiting a control reply it cannot call next().
+    // Keep draining then, or the agent can block on stdout before it replies.
+    async fn during<F: Future>(&mut self, io: F) -> F::Output {
+        tokio::pin!(io);
+        loop {
+            tokio::select! {
+                biased;
+                result = &mut io => return result,
+                Some(event) = self.incoming.recv() => self.deferred.push_back(event),
+            }
+        }
+    }
+}
+
 pub struct Rpc {
     child: Child,
-    pub events: mpsc::Receiver<Result<Value>>,
+    events: Events,
     waiters: Waiters,
     loading: Arc<Mutex<Option<(u64, String)>>>,
     next_id: u64,
@@ -91,7 +118,7 @@ impl Rpc {
         let pending = waiters.clone();
         let loading = Arc::new(Mutex::new(None::<(u64, String)>));
         let history = loading.clone();
-        let (tx, events) = mpsc::channel(256);
+        let (tx, incoming) = mpsc::channel(256);
         let reader = tokio::spawn(async move {
             let result: Result<()> = async {
                 let mut output = BufReader::new(output);
@@ -127,26 +154,38 @@ impl Rpc {
                         };
                     }
                     if value.get("method").is_none() && value.get("id").is_some() {
-                        if let Some(id) = value["id"].as_u64() {
-                            if let Some(reply) = pending.lock().unwrap().remove(&id) {
+                        let Some(id) = value["id"].as_u64() else {
+                            continue;
+                        };
+                        match pending.lock().unwrap().remove(&id) {
+                            Some(Reply::Control(reply)) => {
                                 let _ = reply.send(value);
+                                continue;
                             }
+                            // This reply ends the turn. Keep it between the last
+                            // chunk and any subsequent notifications or EOF.
+                            Some(Reply::AcpPrompt) => {}
+                            None => continue,
                         }
-                    } else {
-                        tx.try_send(Ok(value))
-                            .map_err(|_| anyhow!("Agent event consumer overflowed or closed"))?;
+                    }
+                    if tx.send(Ok(value)).await.is_err() {
+                        return Ok(());
                     }
                 }
             }
             .await;
-            pending.lock().unwrap().clear();
             if let Err(error) = result {
                 let _ = tx.send(Err(error)).await;
             }
+            drop(tx);
+            pending.lock().unwrap().clear();
         });
         Ok(Self {
             child,
-            events,
+            events: Events {
+                incoming,
+                deferred: VecDeque::new(),
+            },
             waiters,
             loading,
             next_id: 1,
@@ -160,7 +199,39 @@ impl Rpc {
     }
 
     pub(super) fn quiet(&self) -> bool {
-        self.events.is_empty() && self.waiters.lock().unwrap().is_empty()
+        self.events.deferred.is_empty()
+            && self.events.incoming.is_empty()
+            && self
+                .waiters
+                .lock()
+                .unwrap()
+                .values()
+                .all(|reply| matches!(reply, Reply::Control(tx) if tx.is_closed()))
+    }
+
+    pub(super) fn disconnected(&self) -> bool {
+        self.events.incoming.is_closed()
+    }
+
+    pub(super) fn discard_events(&mut self) -> Result<()> {
+        for event in self.events.deferred.drain(..) {
+            event?;
+        }
+        while let Ok(event) = self.events.incoming.try_recv() {
+            event?;
+        }
+        Ok(())
+    }
+
+    pub(super) async fn next_event(&mut self) -> Result<Value> {
+        if let Some(event) = self.events.deferred.pop_front() {
+            return event;
+        }
+        self.events
+            .incoming
+            .recv()
+            .await
+            .context("Agent disconnected")?
     }
 
     pub(super) async fn close_idle(&mut self) {
@@ -199,15 +270,27 @@ impl Rpc {
         let mut bytes = serde_json::to_vec(&value)?;
         bytes.push(b'\n');
         let input = self.child.stdin.as_mut().context("Missing stdin")?;
-        tokio::time::timeout(Duration::from_secs(10), async {
-            input.write_all(&bytes).await?;
-            input.flush().await
-        })
+        tokio::time::timeout(
+            Duration::from_secs(10),
+            self.events.during(async {
+                input.write_all(&bytes).await?;
+                input.flush().await
+            }),
+        )
         .await
         .context("Agent write timed out; delivery is uncertain")??;
         Ok(())
     }
     pub async fn begin(&mut self, method: &str, params: Value) -> Result<oneshot::Receiver<Value>> {
+        let (tx, rx) = oneshot::channel();
+        self.submit(method, params, Reply::Control(tx)).await?;
+        Ok(rx)
+    }
+    pub(super) async fn acp_prompt(&mut self, params: Value) -> Result<()> {
+        self.submit("session/prompt", params, Reply::AcpPrompt)
+            .await
+    }
+    async fn submit(&mut self, method: &str, params: Value, reply: Reply) -> Result<()> {
         let id = self.next_id;
         self.next_id += 1;
         let saved = match (self.protocol, method) {
@@ -219,8 +302,11 @@ impl Rpc {
             let session = params[key].as_str().context("Missing saved session ID")?;
             *self.loading.lock().unwrap() = Some((id, session.to_owned()));
         }
-        let (tx, rx) = oneshot::channel();
-        self.waiters.lock().unwrap().insert(id, tx);
+        {
+            let mut waiters = self.waiters.lock().unwrap();
+            anyhow::ensure!(!self.disconnected(), "Agent connection lost");
+            waiters.insert(id, reply);
+        }
         let frame = if self.protocol == Protocol::Claude {
             let mut request = params;
             request["subtype"] = json!(method);
@@ -232,11 +318,11 @@ impl Rpc {
             self.waiters.lock().unwrap().remove(&id);
             return Err(error);
         }
-        Ok(rx)
+        Ok(())
     }
     pub async fn request(&mut self, method: &str, params: Value) -> Result<Value> {
         let rx = self.begin(method, params).await?;
-        let response = tokio::time::timeout(Duration::from_secs(30), rx)
+        let response = tokio::time::timeout(Duration::from_secs(30), self.events.during(rx))
             .await
             .context("Agent RPC timed out; delivery is uncertain")?
             .context("Agent connection lost")?;

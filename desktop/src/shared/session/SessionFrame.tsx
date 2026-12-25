@@ -59,7 +59,7 @@ import {
   useAttachmentTray,
 } from '../../ui/AttachmentTray';
 import { sessionMotion } from '../../ui/sessionMotion';
-import { responseReceipt, transcript, workspaceRevision, type SessionTask, type SessionEvent, type ChatEntry } from './transcript';
+import { needsReplyStart, responseReceipt, transcript, workspaceRevision, type SessionTask, type SessionEvent, type ChatEntry } from './transcript';
 
 import { entryLabel, taskHeading, type Race } from '../topics/raceDraft';
 
@@ -479,6 +479,9 @@ export function useSession(
   const loadEarlier = useCallback(() => {
     void earlier.current().catch((e) => setError(workspaceError(e)));
   }, []);
+  useEffect(() => {
+    if (visible && !snapshotOnly && hasEarlier && !hasLater && needsReplyStart(events)) loadEarlier();
+  }, [visible, snapshotOnly, hasEarlier, hasLater, events, loadEarlier]);
   const positionKey = JSON.stringify([hostId, task.id]);
   const [position] = useState(() =>
     searchHit || attentionVisit || adoptionOrigin || task.unread_event ? undefined : interaction.initialPosition || readingPositions.get(positionKey),

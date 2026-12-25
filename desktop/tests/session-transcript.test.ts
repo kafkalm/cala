@@ -1,7 +1,7 @@
 import {test} from 'node:test';
 import {currentLocale,selectLocale} from '../src/i18n/catalog.cjs';
 import assert from 'node:assert/strict';
-import {workspaceRevision,activitySummary,conversationTurns,approvalActions,responseReceipt,transcript,type SessionEvent} from '../src/shared/session/transcript.ts';
+import {workspaceRevision,activitySummary,conversationTurns,approvalActions,responseReceipt,needsReplyStart,transcript,type SessionEvent} from '../src/shared/session/transcript.ts';
 const task={id:'task',topic_id:'topic',title:'Fix login',prompt:'Fix login',status:'running',session:{agent:'codex'}};
 const events=(frames:any[]):SessionEvent[]=>frames.map((payload,id)=>({id,task_id:'task',kind:'agent.frame',payload}));
 const timed=(seconds:number,kind:string,payload={}):SessionEvent=>({
@@ -262,6 +262,32 @@ test('a streamed image uses the same completed reply before and after history ba
    assert.equal(rows.length,1);
    assert.equal(rows[0].text,text);
    assert.equal(rows[0].imageEvent,done.id);
+ }
+});
+
+test('a steer that overtakes a final answer keeps the cut-off text before its echo, even after folding',()=>{
+ const frame=(at:number,method:string,params:object)=>timed(at,'agent.frame',{method,params:{turnId:'t',...params}});
+ const item={type:'agentMessage',id:'first',phase:'final_answer',text:''};
+ const echo={type:'userMessage',id:'follow',content:[{type:'text',text:'Why?'}]};
+ const chunks=Array.from({length:174},(_,i)=>frame(4+i,'item/agentMessage/delta',{itemId:'first',delta:String(i)}));
+ const history=[
+   timed(0,'started',{prompt:'When?'}),
+   timed(1,'message.steered',{turn_id:'t',prompt:'Why?'}),
+   frame(2,'item/started',{item}),...chunks,
+   frame(180,'item/started',{item:echo}),frame(181,'item/completed',{item:echo}),
+   frame(182,'item/completed',{item:{...item,id:'next',text:'Because…'}}),
+ ];
+ const text=chunks.map(row=>row.payload.params.delta).join('');
+ const tail=history.slice(-100);
+ assert.ok(needsReplyStart(tail));
+ assert.ok(!needsReplyStart(history.slice(2)));
+ assert.ok(!needsReplyStart([...chunks,frame(178,'item/completed',{item:{...item,text}}),...history.slice(-3)]));
+ for(const page of [history,[...history,timed(183,'completed',{summary:'Because…'})]]){
+   const rows=transcript(page,task,true);
+   assert.deepEqual(rows.map(row=>row.text),['When?',text,'Why?','Because…']);
+   assert.equal(rows[2].sourceEvent,1);
+   assert.deepEqual(conversationTurns(rows).map(t=>t.answer),[text,'Because…']);
+   assert.deepEqual(rows.at(-1)?.execution?.steps??[],[]);
  }
 });
 

@@ -200,6 +200,12 @@ for line in sys.stdin:
         active=str(uuid.uuid4()) if claude else req['id']
         if claude:assert req['session_id']==session
         else:assert req['params']['sessionId']==session
+        if not claude and prompt=='fixture-final-burst':
+            for _ in range(128):
+                send({'method':'session/update','params':{'sessionId':session,'update':{
+                    'sessionUpdate':'agent_message_chunk','content':{'type':'text','text':'x'}}}})
+            finish(text='done')
+            sys.exit(0)
         if claude and os.environ.get('CALA_TEST_ACCOUNT_ISOLATION'):
             assert not os.environ.get('ANTHROPIC_AUTH_TOKEN') and not os.environ.get('ANTHROPIC_BASE_URL')
             folder=Path(os.environ['CLAUDE_CONFIG_DIR'])

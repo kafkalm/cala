@@ -21,6 +21,7 @@ export interface ChatEntry {
   children?:string[];
   interruptedMs?:number;
   pendingReply?:boolean;
+  finalAnswer?:boolean;
   question?:{turn:string;interaction:Extract<Interaction,{kind:'question'}>};
   change?:{from:SessionChoice;to:SessionChoice};
   action?:string;
@@ -156,6 +157,23 @@ export function activitySummary(entries:ChatEntry[]){
   if(entries.every(e=>e.command&&(!e.action||e.action==='unknown')))return uiText('ranCommands',{count});
 }
 
+// A steer can cut off a Codex message without an item/completed snapshot.
+// If the page begins mid-message, fetch its opening before rendering Markdown.
+export function needsReplyStart(events:SessionEvent[]){
+  const first=events.find(({kind,payload:p})=>kind==='started'||kind==='turn.started'||
+    (kind==='agent.frame'&&(p.method==='item/agentMessage/delta'||p.params?.item?.type==='agentMessage')));
+  if(first?.payload?.method!=='item/agentMessage/delta')return false;
+  const {turnId,itemId}=first.payload.params;
+  for(const {kind,payload:p} of events){
+    if(kind==='message.steered'&&p.turn_id===turnId)return true;
+    if(kind!=='agent.frame'||p.params?.turnId!==turnId)continue;
+    const item=p.params.item;
+    if(item?.id===itemId&&p.method==='item/completed')return false;
+    if(item?.type==='userMessage')return true;
+  }
+  return false;
+}
+
 // Provider events update stable entries rather than appending every streaming chunk.
 export function transcript(events:SessionEvent[], task:SessionTask, hasEarlier=false):ChatEntry[]{
   // Updating an existing key preserves the row's position during streaming.
@@ -164,6 +182,7 @@ export function transcript(events:SessionEvent[], task:SessionTask, hasEarlier=f
   let source:SessionEvent;
   let partialTurn=hasEarlier;
   let pendingPrompt:string|undefined;
+  const steers:{id:string;turn:string;prompt:string}[]=[];
   let startedAt:string|undefined,waitingSince:number|undefined,waitedMs=0;
   const turnRows=new Map<string,ChatEntry>();
   let lastEdit:{id:string;path:string;oldText:string;newText:string}|undefined;
@@ -216,6 +235,7 @@ export function transcript(events:SessionEvent[], task:SessionTask, hasEarlier=f
       question=undefined;
       if(p.prompt)put(userMessage(id,p.prompt));
       if(event.kind==='started')pendingPrompt=id;
+      if(event.kind==='message.steered'&&p.turn_id&&p.prompt)steers.push({id,turn:p.turn_id,prompt:p.prompt});
     }else if(event.kind==='session.external'){
       // Resume finishes after Core has recorded the new prompt.
       const prompt=pendingPrompt&&entries.get(pendingPrompt);
@@ -273,7 +293,18 @@ export function transcript(events:SessionEvent[], task:SessionTask, hasEarlier=f
       }
       else if((method==='item/started'||method==='item/completed')&&item){
         const done=method==='item/completed';
-        if(item.type==='agentMessage'){
+        if(item.type==='userMessage'&&!done&&steers.length){
+          // The RPC acknowledgement can overtake queued output. Position the
+          // existing bubble at Codex's echo, retaining its send time and ID.
+          const index=steers.findIndex(s=>s.turn===turn&&s.prompt===item.content?.[0]?.text);
+          if(index>=0){
+            const [steer]=steers.splice(index,1);
+            const row=entries.get(steer.id)!;
+            entries.delete(row.id);
+            entries.set(row.id,row);
+          }
+        }
+        else if(item.type==='agentMessage'){
           // ACP ends with the whole message, even when only its last chunks
           // are in this page. Preserve its row and replace the fragment.
           const streamed=entries.get(stream);
@@ -285,7 +316,7 @@ export function transcript(events:SessionEvent[], task:SessionTask, hasEarlier=f
           }
           const messageId=streamed?stream:'message-'+key;
           browserDeltas.delete(messageId);
-          if(text||!piTool)put({id:messageId,kind:'assistant',text});
+          if(text||!piTool)put({id:messageId,kind:'assistant',text,...(item.phase==='final_answer'&&{finalAnswer:true})});
           // Codex sends non-blocking questions as messages, without a Core request ID.
           if(item.delivery==='async'&&params.turnId&&item.questions?.length){
             if(question)delete question.question;
@@ -395,7 +426,7 @@ export function transcript(events:SessionEvent[], task:SessionTask, hasEarlier=f
           if(lastReply.imageEvent===null&&lastReply.text===p.summary)lastReply.imageEvent=event.id;
           lastReply.completionEvent=event.id;
           // Completion is enough to fold a cross-page turn, even before its clock arrives.
-          const steps=[...turnRows.values()].filter(row=>row!==lastReply&&entries.has(row.id));
+          const steps=[...turnRows.values()].filter(row=>row!==lastReply&&!row.finalAnswer&&entries.has(row.id));
           if(startedAt&&event.created_at&&workedMs>=0){
             lastReply.execution={workedMs,startedAt,finishedAt:event.created_at,steps};
           }else if(partialTurn){
@@ -419,6 +450,7 @@ export function transcript(events:SessionEvent[], task:SessionTask, hasEarlier=f
       question=undefined;
       partialTurn=false;
       turnRows.clear();
+      steers.length=0;
       pendingPrompt=undefined;
       startedAt=undefined;
       waitingSince=undefined;

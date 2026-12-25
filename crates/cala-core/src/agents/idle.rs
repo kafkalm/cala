@@ -135,7 +135,7 @@ impl BotProcessPool {
         };
         if agent.launch.as_ref() != Some(key)
             || agent.api_model.as_ref() != api
-            || agent.rpc.events.is_closed()
+            || agent.rpc.disconnected()
         {
             if key.kind == AgentKind::Claude {
                 agent.rpc.finish().await?;
@@ -175,12 +175,10 @@ impl BotProcessPool {
         }
         // No new owner has issued a request yet. Discard notifications from
         // the retired session, including the unsubscribe acknowledgement.
-        while let Ok(frame) = agent.rpc.events.try_recv() {
-            if frame.is_err() {
-                return Ok(None);
-            }
+        if agent.rpc.discard_events().is_err() {
+            return Ok(None);
         }
-        Ok((!agent.rpc.events.is_closed()).then_some(agent))
+        Ok((!agent.rpc.disconnected()).then_some(agent))
     }
     pub(super) async fn put(&self, agent: Agent) -> Result<()> {
         let Some(agent) = Self::detach(agent).await? else {
