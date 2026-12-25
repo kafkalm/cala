@@ -24,7 +24,7 @@
 </p>
 
 <details>
-  <summary>对比浅色与深色外观</summary>
+  <summary>Light / Dark</summary>
 
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/readme/board-zh-CN.png">

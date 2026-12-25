@@ -24,7 +24,7 @@
 </p>
 
 <details>
-  <summary>Compare light and dark modes</summary>
+  <summary>Light / Dark</summary>
 
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/readme/board-en.png">
