@@ -1,5 +1,24 @@
 .desktop-app .stage-grid {grid-template-columns:repeat(3,minmax(0,1fr))}
 
+/* Model IDs sit lower than labels that include the agent name. */
+.session-agent>span:last-child,
+.session-model-control .combined-agent-trigger>span:has(>.agent-trigger-model) {translate:0 -1px}
+
+.combined-agent-trigger>span:has(>.agent-trigger-model),
+.bot-hello button>span,
+.entry-switch [role=tab]>:is(b,span),
+.race-preview .execution-task-name,
+.agent-model-option>span,
+.card-extension-item>span:not(.radar-source-icon),
+.extension-expand>.extension-count {translate:0 -.5px}
+
+/* Let the device name shorten first so the usage value keeps its unit. */
+.card-extension-row[data-zone=footer] {
+  >.card-extension-item {gap:6px;padding-inline:4px}
+  >.card-extension-item:first-child {margin-left:-4px}
+  >.card-extension-item[data-extension=usage] {flex-shrink:0;max-width:28%}
+}
+
 .desktop-app .board-viewport .board-context {container:board-heading / inline-size;min-height:46px;padding:0 6px 12px;gap:8px}
 .desktop-app .board-context button {min-height:32px;border-radius:8px}
 .desktop-app .board-context h1 {overflow:hidden;white-space:nowrap;text-overflow:ellipsis}

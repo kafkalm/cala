@@ -30,10 +30,10 @@
   position: relative;
   display: inline-flex;
   align-items: center;
-  gap: 8px;
+  gap: 4px;
   flex: none;
   height: 30px;
-  padding: 0 10px;
+  padding: 0 8px;
   border-radius: 7px;
   color: var(--wm-muted);
   transition: background-color 150ms var(--wm-ease), color 150ms var(--wm-ease);
@@ -87,6 +87,7 @@ button.wm-cell:hover {
 /* Micro-instrument glyph container */
 .wm-glyph {
   display: inline-flex;
+  margin-inline-end: 2px;
   align-items: center;
   justify-content: center;
   flex: none;

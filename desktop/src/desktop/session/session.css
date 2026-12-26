@@ -3,6 +3,8 @@
 .session-layer {position:absolute;inset:0;z-index:30;pointer-events:none}
 .session-layer>.session-page {pointer-events:auto}
 
+.session-context-meter>span {translate:0 -.5px}
+
 .desktop-app .session-page {
   inset:0 0 0 auto;
   width:min(100%,clamp(380px,round(nearest,32vw,1px),500px));

@@ -499,7 +499,7 @@
   gap:4px 6px;
   padding:6px 4px;
 }
-.quota-summary>span:first-child {grid-column:1/-1;display:flex;justify-content:space-between;color:var(--text-secondary);font-size:var(--type-meta);padding-bottom:4px}
+.quota-summary>span:first-child {grid-column:1/-1;display:flex;align-items:center;justify-content:space-between;color:var(--text-secondary);font-size:var(--type-meta);padding-bottom:4px}
 #project-nav:not(.project-rail) .quota-summary:has(.quota-period small) {
   grid-template-columns:15px minmax(49px,1.2fr) fit-content(66px) max-content minmax(20px,1fr) max-content;
 }
@@ -552,7 +552,7 @@
 .sidebar-accounts section {display:grid;grid-template-columns:subgrid;grid-column:1/-1;padding-block:16px;overflow-wrap:anywhere}
 .sidebar-accounts section+section {border-top:1px solid var(--seam)}
 .sidebar-accounts section>strong {grid-column:1/-1;color:var(--text-main);font-size:var(--type-body);line-height:20px;align-items:flex-start}
-.sidebar-accounts section>strong svg {flex:none;margin-top:2px}
+.sidebar-accounts section>strong>:is(svg,img) {flex:none;margin-top:2px}
 .sidebar-accounts .am-plan {flex:none;max-width:50%}
 .sidebar-accounts section>small {grid-column:1/-1;margin:4px 0 0 24px;font-size:var(--type-control);line-height:var(--leading-control)}
 .sidebar-accounts section :is(.am-quota,.am-quota-state) {
