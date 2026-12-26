@@ -22,7 +22,7 @@ exports.openIOS = async function openIOS(page, origin) {
           const reply = await fetch(invite ? '/v1/pairing/claim' : '/v1/pairing/code/claim', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ code: invite?.code || invitation, device_name: deviceName }),
+            body: JSON.stringify({ code: invite?.code || invitation, device_name: deviceName ?? 'iPhone' }),
           });
           const grant = await reply.json();
           if (!reply.ok) throw Error(grant.error);
