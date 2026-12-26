@@ -25,9 +25,11 @@ async function startCore() {
   const log = openSync(logPath, 'a');
   const debug = path.join(root, 'target/debug/cala-core');
   const binary = existsSync(debug) ? debug : path.join(root, 'target/release/cala-core');
+  const env = {...process.env, CALA_LISTEN:url.host, CALA_DATA_DIR:data};
+  if (process.platform === 'darwin') env.PATH = require('./dev-path.cjs').devPath(env.PATH);
   const child = spawn(binary, [], {
     cwd:root, detached:true, stdio:['ignore', log, log],
-    env:{...process.env, CALA_LISTEN:url.host, CALA_DATA_DIR:data}
+    env
   });
   closeSync(log);
   let failure;

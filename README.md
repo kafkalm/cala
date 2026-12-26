@@ -117,6 +117,8 @@ cargo build --locked -p cala-core
 npm --prefix desktop start
 ```
 
+On macOS, use [the development launcher](desktop/README.md#macos-开发启动) after installing dependencies. Run `./scripts/cala-dev start` to start Cala or `./scripts/cala-dev restart` to rebuild and restart both Electron and Core.
+
 On first launch, [set up an agent](docs/agents.md). Press <kbd>⌘ K</kbd> or <kbd>Ctrl K</kbd> and type what you want to do. If you don’t have a project yet, start in **Inspiration**.
 
 The desktop app connects to Cala Core or starts it automatically. Closing the window leaves tasks running as long as Core and the machines running the agents stay online.

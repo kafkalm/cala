@@ -27,6 +27,20 @@
 - `npm --prefix desktop start` 启动 Electron，通过 IPC 连接 Core。
 - 在浏览器打开 `http://127.0.0.1:4318/app`，用设备配对码连接 Core。
 
+### macOS 开发启动
+
+在要运行的工作区根目录执行。首次安装依赖用 `npm --prefix desktop ci`。日常更新在主工作区执行，可用 `git worktree list` 核对位置。
+
+| 命令 | 行为 |
+| --- | --- |
+| `./scripts/cala-dev start` | 构建并启动，已运行时复用实例 |
+| `./scripts/cala-dev restart` | 先构建桌面和 Core，成功后立即重启两者，Core 自动恢复运行中的会话 |
+| `./scripts/cala-dev status` | 只读查看当前工作区的 Electron 和 Core 进程号 |
+
+启动器保留终端的工具路径，补齐 Homebrew、用户工具和 Cargo 目录。从 Cala 会话里重启时，独立进程接手重启。恢复后查看 `status` 和数据目录的 `dev.log`、`core.log`。若出现 `Could not start Agent process`，核对 Agent 及其运行时的安装路径。
+
+其他工作树用独立目录和端口测试。运行 `python3 scripts/smoke_dev.py` 会自动创建临时实例，验证重复启动、运行中重启和会话延续，并清理测试进程。
+
 ## 共用实现
 
 - `workspace-routes.cjs`：两端唯一的业务 API 路由表。

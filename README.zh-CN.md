@@ -117,6 +117,8 @@ cargo build --locked -p cala-core
 npm --prefix desktop start
 ```
 
+macOS 日常开发安装依赖后，使用[开发启动命令](desktop/README.md#macos-开发启动)。用 `./scripts/cala-dev start` 启动，`./scripts/cala-dev restart` 重新构建并重启 Electron 和 Core。
+
 首次启动时，[配置一个 Agent](docs/agents.md)，然后按 <kbd>⌘ K</kbd> 或 <kbd>Ctrl K</kbd> 输入你想做的事。还没有项目也可以从「灵感」开始。
 
 桌面 App 会自动连接或启动 Cala Core。关掉窗口后，只要 Core 和执行机在线，任务就会继续运行。

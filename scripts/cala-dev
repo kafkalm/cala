@@ -1,0 +1,7 @@
+#!/bin/sh
+# macOS development entry point. Resolve Node even from a GUI terminal.
+set -eu
+PATH="${PATH}:/opt/homebrew/bin:/usr/local/bin"
+export PATH
+cd "$(dirname "$0")/../desktop"
+exec node dev.cjs "$@"
