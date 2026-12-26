@@ -161,6 +161,7 @@ with tempfile.TemporaryDirectory(prefix='cala-test-') as tmp:
         assert paired.pop('snapshot_at') <= local.pop('snapshot_at') and paired == local, (paired, local)
         assert request(config_path, token=device_token) == dict(endpoints, host_id=host_id)
         listed, = request('/v1/devices')['devices']
+        assert listed['online'] is True
         assert listed['id'] == device['device_id'] and listed['name'] == 'Phone'
         device_path = '/v1/devices/'+listed['id']
         for token, status in [(None, 401), ('wrong', 401), (device_token, 403)]:

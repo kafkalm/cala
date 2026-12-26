@@ -251,7 +251,7 @@ final class MobileHost {
         } catch {
             throw HostError.message("Cannot reach the computer. Check your network.")
         }
-        let (data, response) = try await send(url, path: "/v1/pairing/claim", method: "POST", body: ["code": code, "device_name": name ?? "Cala " + Self.deviceModel])
+        let (data, response) = try await send(url, path: "/v1/pairing/claim", method: "POST", body: ["code": code, "device_name": name ?? Self.deviceModel])
         if response.statusCode == 401 { throw HostError.message("Invalid or expired pairing invite") }
         guard response.statusCode == 200, let result = try JSONSerialization.jsonObject(with: data) as? [String: Any], let token = result["token"] as? String, let deviceID = result["device_id"] as? String else { throw HostError.message("Connection failed") }
         return (PairingRecord(hostID: id, localURL: local, remoteURL: remote, deviceID: deviceID,

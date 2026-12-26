@@ -510,7 +510,8 @@ final class MobileHostTests: XCTestCase {
             let after = try await fixture("/v1/devices")["devices"] as! [[String: Any]]
             XCTAssertEqual(after.count, before.count)
             let device = try XCTUnwrap(after.first { $0["id"] as? String == id })
-            XCTAssertEqual(device["name"] as? String, "Cala " + MobileHost.deviceModel)
+            XCTAssertEqual(device["name"] as? String, MobileHost.deviceModel)
+            XCTAssertEqual(device["online"] as? Bool, true)
             XCTAssertEqual(device["mobile_model"] as? String, MobileHost.deviceModel)
         }
         _ = try await fixture("/v1/devices/" + id, method: "DELETE")

@@ -16,7 +16,7 @@ import {KeyRound,Monitor,Plus,RefreshCw} from 'lucide-react';
 
 
 type Peer={host_id:string;name:string;state:string};
-type Device={mobile_model?:string|null;mesh?:boolean;id:string;name:string;host_id?:string|null};
+type Device={online?:boolean;mobile_model?:string|null;mesh?:boolean;id:string;name:string;host_id?:string|null};
 export function DevicesPage({api,openProject,spaceId,tools:Tools}:{tools:React.ComponentType<DeviceToolsProps>;api:WorkspaceApi;openProject:(host:string,project:RemoteProject)=>Promise<void>;spaceId:string}) {
 
   const hostControls=canManageDevices();
@@ -33,12 +33,13 @@ export function DevicesPage({api,openProject,spaceId,tools:Tools}:{tools:React.C
   const byHost=new Map<string,MapPeer>(peers.map(peer=>[peer.host_id,{...peer,outgoing:true,grants:[]}]));
   for(const device of devices){
     const key=device.host_id||('grant:'+device.id);
-    const relation=byHost.get(key)??{host_id:key,mobile_model:device.mobile_model,name:device.name,state:'unknown',outgoing:false,grants:[]};
+    const relation=byHost.get(key)??{host_id:key,mobile_model:device.mobile_model,name:device.name,state:device.online?'online':'unknown',outgoing:false,grants:[]};
     relation.grants.push(device.id);
     byHost.set(key,relation);
   }
   const relations=Array.from(byHost.values());
   const selected=relations.find(p=>p.host_id===hostId);
+  const remoteOnline=selected?.outgoing&&selected.state==='online';
   return <div className="settings-page-content device-settings">
     <header className="settings-page-heading device-page-heading">
       <h1>{uiText('devices')}</h1>
@@ -64,9 +65,9 @@ export function DevicesPage({api,openProject,spaceId,tools:Tools}:{tools:React.C
           setDevices(rows=>rows.map(d=>d.id===id?{...d,mesh}:d));
         }
       }).catch(e=>setError(String(e)))}><Switch.Thumb/></Switch.Root></div>}
-      {selected.outgoing&&selected.state==='online'&&<button className="settings-button" aria-haspopup="dialog" disabled={busy} onClick={()=>setInvite(selected)}>{uiText('inviteNewDevice')}</button>}
-      {selected.outgoing&&<ConfirmAction key={hostId+'-out'} name={selected.name} label={uiText('unpairFromDevice')} busy={busy} confirm={()=>perform(async()=>{await api('removePeer',{id:hostId,grantId:selected.device_id});setHostId('')})}/>}{selected.grants.length>0&&<ConfirmAction key={hostId+'-in'} name={selected.name} label={uiText('revokeAccess')} busy={busy} confirm={()=>perform(async()=>{for(const id of selected.grants){await api('revokeDevice',{id});setDevices(rows=>rows.filter(device=>device.id!==id))}setHostId('')})}/>}</div></header>{selected.state==='online'&&<DeviceProjects key={hostId} api={api} hostId={hostId} spaceId={spaceId} openProject={openProject}/>}</section>}
-    {(!hostId||selected?.state==='online')&&<>
+      {remoteOnline&&<button className="settings-button" aria-haspopup="dialog" disabled={busy} onClick={()=>setInvite(selected)}>{uiText('inviteNewDevice')}</button>}
+      {selected.outgoing&&<ConfirmAction key={hostId+'-out'} name={selected.name} label={uiText('unpairFromDevice')} busy={busy} confirm={()=>perform(async()=>{await api('removePeer',{id:hostId,grantId:selected.device_id});setHostId('')})}/>}{selected.grants.length>0&&<ConfirmAction key={hostId+'-in'} name={selected.name} label={uiText('revokeAccess')} busy={busy} confirm={()=>perform(async()=>{for(const id of selected.grants){await api('revokeDevice',{id});setDevices(rows=>rows.filter(device=>device.id!==id))}setHostId('')})}/>}</div></header>{remoteOnline&&<DeviceProjects key={hostId} api={api} hostId={hostId} spaceId={spaceId} openProject={openProject}/>}</section>}
+    {(!hostId||remoteOnline)&&<>
       <Tools key={'tools-'+hostId} api={api} hostId={hostId}/>
       <DeviceExecution key={hostId} api={api} hostId={hostId}/>
     </>}

@@ -106,37 +106,40 @@ pub(super) fn db_error(error: rusqlite::Error) -> ApiError {
 // Reuse the grant lookup. Old clients send no model, and reconnects normally
 // need only a read. Keep custom labels independent of the device illustration.
 pub(super) fn authorize_client(
-    db: &crate::Db,
+    app: &App,
     token: &str,
     headers: &axum::http::HeaderMap,
 ) -> Result<bool, ApiError> {
     use rusqlite::OptionalExtension;
-    let Some(model @ ("iPhone" | "iPhone Duo" | "iPad" | "Android")) = headers
-        .get("x-cala-device-model")
-        .and_then(|value| value.to_str().ok())
-    else {
-        return authorized_device(db, token);
-    };
     let owner = digest(token);
-    let conn = db.0.lock().unwrap();
-    let changed = conn
+    let conn = app.db.0.lock().unwrap();
+    let Some((id, current)) = conn
         .query_row(
-            "SELECT mobile_model IS NOT ?1 FROM paired_devices WHERE token_digest=?2",
-            params![model, owner],
-            |row| row.get::<_, bool>(0),
+            "SELECT id,mobile_model FROM paired_devices WHERE token_digest=?",
+            [owner],
+            |row| Ok((row.get::<_, String>(0)?, row.get::<_, Option<String>>(1)?)),
         )
         .optional()
-        .map_err(db_error)?;
-    if changed == Some(true) {
+        .map_err(db_error)?
+    else {
+        return Ok(false);
+    };
+    app.device_activity
+        .lock()
+        .unwrap()
+        .insert(id, std::time::Instant::now());
+    if let Some(model @ ("iPhone" | "iPhone Duo" | "iPad" | "Android")) = headers
+        .get("x-cala-device-model")
+        .and_then(|value| value.to_str().ok())
+        .filter(|model| Some(*model) != current.as_deref())
+    {
         conn.execute(
-            "UPDATE paired_devices SET mobile_model=?1,
-             name=CASE WHEN name IN ('Cala iPhone','Cala iPhone Duo','Cala iPad','Cala Android')
-                       THEN 'Cala ' || ?1 ELSE name END WHERE token_digest=?2",
+            "UPDATE paired_devices SET mobile_model=?1 WHERE token_digest=?2",
             params![model, owner],
         )
         .map_err(db_error)?;
     }
-    Ok(changed.is_some())
+    Ok(true)
 }
 
 pub(super) fn authorized_device(db: &crate::Db, token: &str) -> Result<bool, ApiError> {
@@ -462,17 +465,31 @@ fn consume(app: &App, code: &str, name: &str, host_id: Option<&str>) -> ApiResul
 
 async fn devices(State(app): State<Arc<App>>) -> ApiResult {
     let conn = app.db.0.lock().unwrap();
+    // Visible mobile workspaces poll every 1.2–3.5s. Allow several missed polls.
+    let mut activity = app.device_activity.lock().unwrap();
+    activity.retain(|_, seen| seen.elapsed().as_secs() < 20);
     let mut stmt = conn
         .prepare("SELECT d.id,d.name,d.paired_at,h.host_id,EXISTS(SELECT 1 FROM mesh_grants WHERE device=d.id),d.mobile_model FROM paired_devices d LEFT JOIN paired_device_hosts h ON h.device_id=d.id ORDER BY d.paired_at,d.id")
         .map_err(db_error)?;
     let devices = stmt
         .query_map([], |row| {
+            let id: String = row.get(0)?;
+            let name: String = row.get(1)?;
+            let model: Option<String> = row.get(5)?;
+            // Old clients prefixed their default labels. Preserve custom names.
+            let label = match name.strip_prefix("Cala ").unwrap_or(&name) {
+                default @ ("iPhone" | "iPhone Duo" | "iPad" | "Android") => {
+                    model.as_deref().unwrap_or(default)
+                }
+                _ => &name,
+            };
             Ok(json!({
-                "id": row.get::<_, String>(0)?,
-                "name": row.get::<_, String>(1)?,
+                "id": id,
+                "online": activity.contains_key(&id),
+                "name": label,
                 "paired_at": row.get::<_, i64>(2)?,
                 "host_id": row.get::<_, Option<String>>(3)?, "mesh":row.get::<_,bool>(4)?,
-                "mobile_model": row.get::<_, Option<String>>(5)?
+                "mobile_model": model
             }))
         })
         .map_err(db_error)?

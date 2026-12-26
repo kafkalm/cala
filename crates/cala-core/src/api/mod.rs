@@ -443,7 +443,7 @@ async fn auth(
         }
         req.extensions_mut().insert(identity);
     } else if token != app.token {
-        match pairing::authorize_client(&app.db, token, req.headers()) {
+        match pairing::authorize_client(&app, token, req.headers()) {
             Ok(true) => (),
             Ok(false) => return unauthorized(),
             Err(err) => return err.into_response(),

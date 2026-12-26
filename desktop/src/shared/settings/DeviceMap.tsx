@@ -6,6 +6,9 @@ import React,{useEffect,useRef,useState} from 'react';
 
 import {FiberDots,DeviceIllustration,deviceModel,type DeviceInfo} from './DeviceIsland';
 export type MapPeer={mobile_model?:string|null;host_id:string;device_id?:string;name:string;state:string;outgoing:boolean;grants:string[]};
+function mobileIcon(peer:MapPeer){
+ return peer.outgoing?undefined:mobileDevice(peer.mobile_model??peer.name);
+}
 function permissionLabel(peer:MapPeer){
  if(peer.outgoing && peer.grants.length)return uiText('mutualControl');
  if(peer.outgoing)return uiText('youCanControlThisDevice');
@@ -15,7 +18,7 @@ type Point={x:number;y:number};
 function DeviceRoute({origin,peer,compact}:{origin:Point;peer:Point&MapPeer;compact:boolean}){
  const side=peer.x<origin.x?-1:1;
  const start={x:origin.x+(compact?side:1)*36,y:origin.y};
- const end={x:peer.x-(compact?0:36),y:peer.y-(compact?34:0)};
+ const end={x:peer.x-(compact?0:mobileIcon(peer)==='duo'?43:36),y:peer.y-(compact?34:0)};
  const reach=(end.x-start.x)*.42;
  const lift=Math.max(0,12-Math.abs(end.y-start.y)*.4);
  const a=compact?{x:start.x+side*48,y:start.y+12}:{x:start.x+reach,y:start.y-lift};
@@ -45,7 +48,7 @@ export function DeviceMap({api,peers,selected,select,disabled}:{api:WorkspaceApi
  const container=useRef<HTMLDivElement>(null),[width,setWidth]=useState(640),[info,setInfo]=useState<Record<string,DeviceInfo|undefined>>({});
  const known=useRef(new Set<string>()),mounted=useRef(true);
  useEffect(()=>{mounted.current=true;return()=>{mounted.current=false}},[]);
- const online=peers.filter(p=>p.state==='online').map(p=>p.host_id).sort().join(',');
+ const online=peers.filter(p=>p.outgoing&&p.state==='online').map(p=>p.host_id).sort().join(',');
  useEffect(()=>{const node=container.current;if(!node)return;const observer=new ResizeObserver(([entry])=>setWidth(entry.contentRect.width));observer.observe(node);return()=>observer.disconnect()},[]);
  useEffect(()=>{for(const hostId of ['',...online.split(',').filter(Boolean)]){if(known.current.has(hostId))continue;known.current.add(hostId);void api<DeviceInfo>('deviceInfo',{hostId}).then(data=>{if(mounted.current)setInfo(rows=>({...rows,[hostId]:data}))}).catch(()=>{})}},[api,online]);
  const compact=width<480,columns=compact?Math.min(2,Math.max(1,peers.length)):width>620&&peers.length>2?2:1,rows=Math.ceil(peers.length/columns);
@@ -58,7 +61,7 @@ export function DeviceMap({api,peers,selected,select,disabled}:{api:WorkspaceApi
   <div className="ocean-scroll"><div className="ocean-scene" style={{height}}>
    <svg className="ocean-routes" width={width} height={height} aria-hidden="true">{destinations.map(peer=><DeviceRoute key={peer.host_id} origin={origin} peer={peer} compact={compact}/>)}</svg>
    <button type="button" className="device-node island-node" style={peers.length?{left:origin.x,top:origin.y-62}:{left:'50%',top:'50%',translate:'0 -50%'}} aria-pressed={!selected} disabled={disabled} onClick={()=>select('')}><DeviceIllustration info={info['']}/><strong>{uiText('thisDevice')}</strong><small>{deviceModel(info[''])||'Cala'}</small></button>
-   {destinations.map(peer=><div className="device-map-branch island-destination" data-state={peer.state} key={peer.host_id} style={{left:peer.x,top:peer.y-62}}><button type="button" className="device-node island-node" aria-description={permissionLabel(peer)} aria-pressed={selected===peer.host_id} disabled={disabled} onClick={()=>select(peer.host_id)}><DeviceIllustration info={info[peer.host_id]} fallback={peer.outgoing?undefined:mobileDevice(peer.mobile_model??peer.name)}/><strong>{peer.name}</strong>{peer.outgoing&&<small><i className="device-state-dot" aria-hidden="true"/>{state(peer.state)}{deviceModel(info[peer.host_id])&&<span> · {deviceModel(info[peer.host_id])}</span>}</small>}</button></div>)}
+   {destinations.map(peer=><div className="device-map-branch island-destination" data-state={peer.state} key={peer.host_id} style={{left:peer.x,top:peer.y-62}}><button type="button" className="device-node island-node" aria-description={permissionLabel(peer)} aria-pressed={selected===peer.host_id} disabled={disabled} onClick={()=>select(peer.host_id)}><DeviceIllustration info={info[peer.host_id]} fallback={mobileIcon(peer)}/><strong>{peer.name}</strong>{peer.outgoing&&<small><i className="device-state-dot" aria-hidden="true"/>{state(peer.state)}{deviceModel(info[peer.host_id])&&<span> · {deviceModel(info[peer.host_id])}</span>}</small>}</button></div>)}
   </div></div>
  </div>;
 }

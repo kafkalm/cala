@@ -44,6 +44,7 @@ pub struct App {
     peers: Arc<peers::Peers>,
     ports: api::ports::Previews,
     terminals: api::terminal::Terminals,
+    device_activity: std::sync::Mutex<std::collections::HashMap<String, std::time::Instant>>,
     devices_revoked: watch::Sender<()>,
     browsers: browser::Browsers,
     extensions: card_extensions::Extensions,
