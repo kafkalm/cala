@@ -23,18 +23,15 @@ pub(crate) struct Service {
     pub base: String,
     pub(crate) key: String,
 }
-pub(crate) fn default_choice(
-    c: &Connection,
-    topic: &str,
-    agent: &str,
-) -> Result<(String, Option<String>, Option<String>)> {
+pub(crate) type ResolvedChoice = (String, Option<String>, Option<String>, Option<String>);
+pub(crate) fn default_choice(c: &Connection, topic: &str, agent: &str) -> Result<ResolvedChoice> {
     // Single-profile terminal agents can also use local models without a login.
     let terminal = crate::subscriptions::SOURCES
         .iter()
         .any(|s| s.native.name() == agent && s.terminal());
     Ok(c.query_row("WITH choice AS (
         SELECT p.default_provider=?1 AND (p.default_connection_id IS NOT NULL OR p.default_model IS NOT NULL OR EXISTS(SELECT 1 FROM project_accounts a WHERE a.project_id=p.id AND a.account IS NOT NULL)) AS fixed,
-               p.default_model, v.provider_id AS project_connection,d.provider_id,d.model,d.reasoning_effort
+               p.default_model,p.default_reasoning_effort,p.default_service_tier, v.provider_id AS project_connection,d.provider_id,d.model,d.reasoning_effort,d.service_tier
         FROM topics t JOIN projects p ON p.id=t.project_id JOIN project_provider v ON v.id=p.id
         LEFT JOIN agent_defaults d ON d.agent=?1 WHERE t.id=?2)
         SELECT CASE WHEN fixed THEN project_connection ELSE COALESCE(
@@ -42,8 +39,9 @@ pub(crate) fn default_choice(
                   (SELECT pool FROM subscription_types st WHERE agent=?1 AND
                   (NOT ?3 OR EXISTS(SELECT 1 FROM subscription_accounts a WHERE a.source=st.source AND a.id!=st.default_account)) LIMIT 1),'native-'||?1) END,
                CASE WHEN fixed THEN default_model ELSE model END,
-               CASE WHEN fixed THEN NULL ELSE reasoning_effort END FROM choice",
-        rusqlite::params![agent,topic,terminal],|r|Ok((r.get(0)?,r.get(1)?,r.get(2)?)))?)
+               CASE WHEN fixed THEN default_reasoning_effort ELSE reasoning_effort END,
+               CASE WHEN fixed THEN default_service_tier ELSE service_tier END FROM choice",
+        rusqlite::params![agent,topic,terminal],|r|Ok((r.get(0)?,r.get(1)?,r.get(2)?,r.get(3)?)))?)
 }
 /// Keep a shared direct API connection or use the target Agent’s defaults.
 pub(crate) fn switch_choice(
@@ -53,13 +51,13 @@ pub(crate) fn switch_choice(
     to: &str,
     connection: Option<&str>,
     model: Option<&str>,
-) -> Result<(String, Option<String>, Option<String>)> {
+) -> Result<ResolvedChoice> {
     if let Some(id) = connection.filter(|id| **id != format!("native-{from}")) {
         if !connection_supports(c, id, to)? {
             return default_choice(c, topic, to);
         }
         let model = model.map(str::to_owned);
-        Ok((id.into(), model, None))
+        Ok((id.into(), model, None, None))
     } else {
         default_choice(c, topic, to)
     }

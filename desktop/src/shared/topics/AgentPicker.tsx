@@ -2,6 +2,8 @@ import type {WorkspaceApi} from '../../api/workspace';
 import {uiText} from '../../i18n';
 import {workspaceError} from '../../api/workspace';
 import {ChoicePicker} from '../../ui/ChoicePicker';
+import {ModelSpeed,SpeedMark} from './ModelSpeed';
+import {availableSpeeds,supportsTier,type ModelEntry} from '../settings/modelChoices';
 import {Menu} from '@base-ui/react/menu';
 import {Popover} from '@base-ui/react/popover';
 import React,{useEffect,useId,useLayoutEffect,useRef,useState} from 'react';
@@ -11,7 +13,7 @@ import ClaudeIcon from '@assets/shared/agents/claude.inline.svg';
 import OpenCodeIcon from '@assets/shared/agents/opencode.inline.svg';
 import antigravity from '@assets/shared/agents/antigravity.svg';
 
-export type AgentSelection={agent:string;provider_id?:string;model?:string;permission_mode?:string;reasoning_effort?:string};
+export type AgentSelection={agent:string;provider_id?:string;model?:string;permission_mode?:string;reasoning_effort?:string;service_tier?:string};
 export const permissionLabel=(mode:string)=>({
   ask_for_approval:uiText('askForApproval'),
   approve_for_me:uiText('approveForMe'),
@@ -62,8 +64,7 @@ export function AgentIcon({agent,size=20}:{agent:string;size?:number}){
   return <Icon {...props}/>;
 }
 export function PermissionIcon({mode}:{mode?:string}){return mode==='approve_for_me'?<ShieldCheck size={16}/>:mode==='full_access'?<ShieldOff size={16}/>:<Shield size={16}/>;}
-type PickerModel={
-  id:string;name:string;is_default?:boolean;reasoning_efforts?:string[];
+type PickerModel=ModelEntry & {
   aliases?:string[];detail?:string;effortDetails?:Record<string,string>;
 };
 type Catalog={status:string;models:PickerModel[];customProviders?:{id:string;name:string}[]};
@@ -109,9 +110,11 @@ export function AgentPicker({value,currentModel,onChange,api,options,permissionM
   const shown=currentModel??value;
 
   function chooseModel(model?:string,effort?:string,provider_id=value.provider_id){
-    onChange({...value,provider_id,model,reasoning_effort:effort});
+    const speeds=availableSpeeds(model?catalog?.models.find(m=>m.id===model):defaultModel,effort);
+    const service_tier=value.service_tier&&supportsTier(speeds,value.service_tier)?value.service_tier:undefined;
+    onChange({...value,provider_id,model,reasoning_effort:effort,service_tier});
     setCascade(undefined);
-    if(!showAccess)setOpen(false);
+    if(!showAccess&&!speeds.service_tiers?.length)setOpen(false);
   }
 
   const term=query.trim().toLowerCase();
@@ -128,17 +131,19 @@ export function AgentPicker({value,currentModel,onChange,api,options,permissionM
   }
   const defaultModel=catalog?.models.find(m=>m.is_default);
   const selectedModel=value.model||(unified?(currentModel?.agent===agent&&currentModel.model)||defaultModel?.id:'');
+  const selectedEntry=selectedModel?catalog?.models.find(m=>m.id===selectedModel||m.resolved_model===selectedModel):defaultModel;
+  const speeds=availableSpeeds(selectedEntry,value.reasoning_effort);
   const modelList=useRef<HTMLDivElement>(null);
   useLayoutEffect(()=>{
     const list=modelList.current;
     if(!list)return;
     const selected=!query&&list.querySelector<HTMLElement>('[aria-pressed=true]');
-    list.scrollTop=selected?selected.offsetTop-(list.clientHeight-selected.offsetHeight)/2:0;
+    list.scrollTop=selected?selected.offsetTop-Math.floor(list.clientHeight/selected.offsetHeight/2)*selected.offsetHeight:0;
   },[open,loading,agent,providerId,query]);
   return <div className="combined-agent"><span id={id+'-label'} className="combined-agent-label">{label}</span>
     <Popover.Root open={open} onOpenChange={value=>{if(value&&busy)return;setOpen(value);setCascade(undefined);if(value)setQuery('')}}><Popover.Trigger ref={trigger} className="combined-agent-trigger" disabled={disabled&&!busy} aria-disabled={disabled||undefined} aria-busy={busy} aria-labelledby={id+'-label '+id+'-value'}>
       {triggerContent?<span id={id+'-value'}>{triggerContent}</span>:missing?<span id={id+'-value'}>{agents.length?uiText('chooseAgent'):uiText('noInstalledAgentsDetected')}</span>:<>
-      {busy?<LoaderCircle className="spin" size={20}/>:<AgentIcon agent={shown.agent}/>}<span id={id+'-value'}><span className="agent-trigger-model"><span className={unified&&shown.model?'sr-only':'agent-trigger-name'}>{agentNames[shown.agent]||shown.agent}{(!unified||shown.model)&&<i> · </i>}</span>{shown.model||(!unified&&(!showAccess&&!chooseProvider?label:defaultLabel))}{shown.reasoning_effort&&<span className="agent-trigger-effort">{unified?' ':<i> · </i>}{effortLabel(shown.reasoning_effort)}</span>}</span>{showAccess&&!unified&&<span className="agent-trigger-access"><i> · </i><span data-permission={access}>{access ? permissionLabel(access) : defaultLabel}</span></span>}</span>{unified&&<span className="agent-permission-icon" data-permission={access} title={access?permissionLabel(access):undefined}><PermissionIcon mode={access}/></span>}</>}{!triggerContent&&<ChevronDown size={15}/>}
+      {busy?<LoaderCircle className="spin" size={20}/>:<AgentIcon agent={shown.agent}/>}<span id={id+'-value'}><span className="agent-trigger-model"><span className={unified&&shown.model?'sr-only':'agent-trigger-name'}>{agentNames[shown.agent]||shown.agent}{(!unified||shown.model)&&<i> · </i>}</span>{shown.model||(!unified&&(!showAccess&&!chooseProvider?label:defaultLabel))}{shown.reasoning_effort&&<span className="agent-trigger-effort">{unified?' ':<i> · </i>}{effortLabel(shown.reasoning_effort)}</span>}<SpeedMark tier={shown.service_tier}/></span>{showAccess&&!unified&&<span className="agent-trigger-access"><i> · </i><span data-permission={access}>{access ? permissionLabel(access) : defaultLabel}</span></span>}</span>{unified&&<span className="agent-permission-icon" data-permission={access} title={access?permissionLabel(access):undefined}><PermissionIcon mode={access}/></span>}</>}{!triggerContent&&<ChevronDown size={15}/>}
     </Popover.Trigger>
     <Popover.Portal container={document.querySelector('.workspace-app, .setup-page')}>
     <Popover.Positioner className="base-positioner" sticky={!openAbove} sideOffset={7} side={unified||openAbove?"top":"bottom"}
@@ -161,7 +166,7 @@ export function AgentPicker({value,currentModel,onChange,api,options,permissionM
         })}
       </div>}
       {available&&<>
-      {chooseProvider&&providers.length>0&&<div className="agent-provider-picker"><ChoicePicker label={uiText('modelAccount')} hideLabel value={providerId||'native-'+agent} onChange={id=>{setQuery('');setCascade(undefined);onChange({...value,provider_id:id,model:undefined,reasoning_effort:undefined})}} items={providers.map(p=>({value:p.id,label:`${p.builtin?(agentNames[p.id.slice(7)]||p.id.slice(7))+(unified?'':' · '+uiText('defaultLogin')):p.name} · ${p.kind==='api'?'API':uiText('subscription')}`}))}/></div>}
+      {chooseProvider&&providers.length>0&&<div className="agent-provider-picker"><ChoicePicker label={uiText('modelAccount')} hideLabel value={providerId||'native-'+agent} onChange={id=>{setQuery('');setCascade(undefined);onChange({...value,provider_id:id,model:undefined,reasoning_effort:undefined,service_tier:undefined})}} items={providers.map(p=>({value:p.id,label:`${p.builtin?(agentNames[p.id.slice(7)]||p.id.slice(7))+(unified?'':' · '+uiText('defaultLogin')):p.name} · ${p.kind==='api'?'API':uiText('subscription')}`}))}/></div>}
       {providerError&&<button type="button" onClick={()=>setRetry(n=>n+1)} title={providerError}>{uiText('reloadProviders')}</button>}
       <div className="agent-model-search"><Search size={17}/><input ref={search} aria-label={uiText('searchModels')} placeholder={uiText(manualSources.length?'customModelSearch':'searchModelsPlaceholder')} value={query} onChange={e=>{setQuery(e.target.value);setCascade(undefined)}} onKeyDown={e=>{
         if(e.nativeEvent.isComposing)return;
@@ -214,6 +219,9 @@ export function AgentPicker({value,currentModel,onChange,api,options,permissionM
         {error&&<div className="agent-catalog-error" role="alert"><span>{uiText('couldNotLoadModels')}</span><button type="button" onClick={()=>setRetry(x=>x+1)} aria-label={uiText('retry')} title={error}><RefreshCw size={15}/></button></div>}
       </div>
 
+      {!!speeds.service_tiers?.length&&<ModelSpeed tiers={speeds.service_tiers}
+        value={value.service_tier??speeds.default_service_tier??'default'} disabled={disabled}
+        onChange={service_tier=>onChange({...value,model:value.model||selectedEntry?.id,service_tier})}/>}
       {showAccess&&<div className="agent-access" aria-label={uiText('access')} aria-busy={!permissionModes&&!options?.agents&&!options?.error}>
         {unified&&<span className="agent-access-label">{uiText('permissions')}</span>}
         {options?.error?<button type="button" title={options.error} onClick={options.retry}>

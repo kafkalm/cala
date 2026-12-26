@@ -39,7 +39,7 @@ import {
 } from './boardModel';
 import { useWorkspaceSnapshot } from './useWorkspaceSnapshot';
 import type { Appearance } from '../../useAppearance';
-import type { NamedProject, NewProject } from '../projects/project';
+import { topicAgentChoice, type NamedProject, type NewProject } from '../projects/project';
 import { defaultSpaceIcon, workspaceApi as host, workspaceError } from '../../api/workspace';
 import { newId } from '../../ui/newId';
 import type { BotTarget } from '../bot/Surface';
@@ -284,9 +284,7 @@ export function useWorkspace(
       title: titleFromPrompt(prompt),
       auto_title: true,
       prompt,
-      agent: project.default_agent,
-      provider_id: project.default_provider_id ?? undefined,
-      model: project.default_model ?? undefined,
+      ...topicAgentChoice(project),
       idempotencyKey: quickSubmission.current.key,
     });
     quickSubmission.current = null;
@@ -311,6 +309,8 @@ export function useWorkspace(
       default_agent: p.default_agent,
       default_provider_id: p.default_provider_id,
       default_model: p.default_model || null,
+      default_reasoning_effort: p.default_reasoning_effort,
+      default_service_tier: p.default_service_tier,
     });
     setSnapshot((current) =>
       current && !current.projects.some((project) => project.id === saved.id)

@@ -14,7 +14,7 @@ import {AgentIcon,agentNames,type AgentSelection} from '../topics/AgentPicker';
 import {AccountQuota,NativeQuota,PlanBadge,useProviderUsage} from './ProviderUsage';
 import {ProviderDialog,ProvidersPage,type ModelProvider} from './ProvidersPage';
 
-type Selection={provider_id:string;model?:string;reasoning_effort?:string};
+type Selection={provider_id:string;model?:string;reasoning_effort?:string;service_tier?:string};
 const names:Record<string,string>={...agentNames,claude:'Claude Code',dsh:'DSH'};
 export function AgentModelsSettings({api,subscriptionsHost}:{api:WorkspaceApi;subscriptionsHost?:string}){
  const [hostId,setHostId]=useState(subscriptionsHost??''),[pending,setPending]=useState<string|null>(null);
@@ -187,7 +187,7 @@ function AgentRow({installation:a,components,revision,update,selection,api,hostI
          environment:Object.fromEntries(a.launch.environment.map(key=>[key,null]))});
        onSaved(selection??null,launch);
      }else{
-       const own=model.provider_id?.startsWith('native-')&&!model.model;
+       const own=model.provider_id?.startsWith('native-')&&!model.model&&!model.service_tier;
        const result=await api<{selection:Selection|null}>(own?'resetAgentDefault':'saveAgentDefault',{hostId,agent,...model});
        onSaved(result.selection);
      }

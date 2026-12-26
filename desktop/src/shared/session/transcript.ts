@@ -1,7 +1,7 @@
 import {createPatch} from 'diff';
 import {uiText,currentLocale} from '../../i18n/catalog.cjs';
 import type {Interaction} from './SessionRequest';
-export type SessionChoice={agent:string;model?:string|null;reasoning_effort?:string|null;permission_mode?:string;provider_id?:string|null};
+export type SessionChoice={agent:string;model?:string|null;reasoning_effort?:string|null;service_tier?:string|null;permission_mode?:string;provider_id?:string|null};
 export type TaskAttention = {
   kind?:string;
   title?:string;
@@ -243,7 +243,7 @@ export function transcript(events:SessionEvent[], task:SessionTask, hasEarlier=f
       applied=to;
       if(from&&(
         from.agent!==to.agent||from.model!==to.model||
-        from.reasoning_effort!==to.reasoning_effort||from.permission_mode!==to.permission_mode
+        from.reasoning_effort!==to.reasoning_effort||from.service_tier!==to.service_tier||from.permission_mode!==to.permission_mode
       ))entries.set(id,{id,kind:'change',change:{from,to},text:'',sourceEvent:event.id});
     }else if(event.kind==='started'||event.kind==='message.steered'||(event.kind==='session.agent_switched'&&p.prompt)){
       if(question)delete question.question;

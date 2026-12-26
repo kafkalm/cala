@@ -1,4 +1,6 @@
 {
+  "modelSpeed": "速度",
+  "standardSpeed": "標準",
   "selectBranch": "ブランチを選択",
   "useTopicTree": "Topic を引き継ぐ",
   "localBranches": "ローカル",

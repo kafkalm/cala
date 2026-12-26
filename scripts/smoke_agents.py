@@ -128,7 +128,7 @@ with tempfile.TemporaryDirectory(prefix='cala-test-') as tmp:
         git('add','src/seed')
         git('-c','user.name=Cala','-c','user.email=test@example.invalid','commit','-qm','seed')
         (sub/'seed').write_text('dirty')
-        project=request('/v1/projects',{'name':'Cala Test','workdir':str(sub),'default_model':'fixture-lead'})
+        project=request('/v1/projects',{'name':'Cala Test','workdir':str(sub),'default_model':'fixture-lead','default_reasoning_effort':'low'})
         codex_models=request('/v1/agents/codex/models')
         assert [item['id'] for item in codex_models['models']]==['fixture-lead','fixture-worker']
         assert request('/v1/agents/claude/models')['models'][0]['id']=='fixture-claude'
@@ -136,7 +136,13 @@ with tempfile.TemporaryDirectory(prefix='cala-test-') as tmp:
         defaults='/v1/projects/'+project['id']
         assert project['default_model']=='fixture-lead'
         assert request(defaults,{'default_agent':'codex','default_worktree':True},method='PATCH')['default_model']=='fixture-lead'
-        assert request(defaults,{'default_model':'fixture-worker'},method='PATCH')['default_model']=='fixture-worker'
+        assert project['default_reasoning_effort']=='low'
+        assert request(defaults,{'default_reasoning_effort':'high'},method='PATCH')['default_reasoning_effort']=='high'
+        request(defaults,{'default_reasoning_effort':'unsupported'},status=400,method='PATCH')
+        saved=next(p for p in request('/v1/snapshot?projects_only=true')['projects'] if p['id']==project['id'])
+        assert saved['default_reasoning_effort']=='high'
+        changed=request(defaults,{'default_model':'fixture-worker'},method='PATCH')
+        assert changed['default_model']=='fixture-worker' and changed['default_reasoning_effort'] is None
         direct=request('/v1/topics',{'project_id':project['id'],'title':'Test shared tree','prompt':'hello'})
         assert direct['worktree'] and direct['entry_task_id'] is None
         config_topic=request('/v1/topics',{'project_id':project['id'],'title':'Session config','worktree':False})
@@ -155,6 +161,10 @@ with tempfile.TemporaryDirectory(prefix='cala-test-') as tmp:
             return request('/v1/tasks',dict(topic_id=direct['id'],title='Model',prompt='hello',**choice))['session']
         assert new_task(model='fixture-lead')['model']=='fixture-lead'
         assert new_task(agent='claude')['model'] is None
+        request(defaults,{'default_model':'fixture-lead','default_reasoning_effort':'high'},method='PATCH')
+        assert new_task()['reasoning_effort']=='high'
+        assert new_task(model='fixture-lead',reasoning_effort='low')['reasoning_effort']=='low'
+        assert request(defaults,{'default_reasoning_effort':None},method='PATCH')['default_reasoning_effort'] is None
         assert request(defaults,{'default_agent':'claude'},method='PATCH')['default_model'] is None
         request(defaults,{'default_agent':'codex','default_model':'fixture-lead'},method='PATCH')
         assert request(defaults,{'default_model':None},method='PATCH')['default_model'] is None
@@ -192,12 +202,35 @@ with tempfile.TemporaryDirectory(prefix='cala-test-') as tmp:
                  if e['kind']=='session.ready' and 'previous_configuration' in e['payload']]
         assert [(c['previous_configuration']['reasoning_effort'],c['configuration']['reasoning_effort'])
                 for c in changes]==[('xhigh','medium'),('medium','high'),('high','xhigh')],changes
+        request(config,dict(original,service_tier='missing'),status=400,method='PUT')
+        for tier in ('priority','ultrafast','default',None):
+            request(config,dict(original,service_tier=tier),method='PUT')
+            request(path+'/reply',{'prompt':'fixture-speed'})
+            actual=wait(second['id'])['session']['effective_config']
+            assert actual.get('service_tier')==tier and actual['reasoning_effort']=='xhigh',actual
+            assert native_events(second['id'],'fixture/speed')[-1]==dict(pid=pid,tier=tier)
         selected=dict(agent='claude',model='fixture-claude',provider_id='native-claude',permission_mode='ask_for_approval')
         old=request(path)['session']
         effective=request(path+'/session/config',selected,method='PUT')['effective']
         assert effective['agent']=='codex' and effective['reasoning_effort']=='xhigh'
         assert request(path)['status']=='completed'
+        speed_route='/v1/agents/codex/defaults'
+        speed_choice=dict(provider_id='native-codex',model='fixture-worker',reasoning_effort='high',service_tier='ultrafast')
+        request(speed_route,speed_choice,method='PUT')
+        request(speed_route,dict(speed_choice,service_tier='missing'),method='PUT',status=400)
         stop(); start()
+        assert request(speed_route)['selection']==speed_choice
+        def project_snapshot():
+            return next(p for p in request('/v1/snapshot?projects_only=true')['projects'] if p['id']==project['id'])
+        assert project_snapshot()['agent_default']==speed_choice
+        assert new_task()['service_tier']=='ultrafast'
+        request(defaults,{'default_model':'fixture-worker','default_service_tier':'default'},method='PATCH')
+        assert 'agent_default' not in project_snapshot()
+        assert new_task()['service_tier']=='default'
+        request(defaults,{'default_model':None},method='PATCH')
+        assert project_snapshot()['agent_default']==speed_choice
+        request(speed_route,method='DELETE')
+        assert 'agent_default' not in project_snapshot()
         del env['CALA_TEST_CODEX_ROOT']
         request('/v1/tasks/'+first['id']+'/reply',{'prompt':'Back to Codex'})
         wait(first['id'])

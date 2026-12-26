@@ -34,6 +34,7 @@ impl Repository<'_> {
             agent: "codex",
             model: None,
             reasoning_effort: None,
+            service_tier: None,
             worktree: None,
         };
         self.create(&spec, None, None, None)
@@ -117,12 +118,12 @@ impl Repository<'_> {
             // Convert one row at a time so a large board never holds a
             // second complete collection of prompts and session metadata.
             let mut task = serde_json::to_value(Self::task_row(row)?)?;
-            if let Some(event) = row.get::<_, Option<i64>>(33)? {
+            if let Some(event) = row.get::<_, Option<i64>>("unread_event")? {
                 task["unread_event"] = json!(event);
             }
             project_prompt(&mut task);
             tasks.push(task);
-            checkpoints.push(row.get(32)?);
+            checkpoints.push(row.get("usage_state")?);
         }
         Ok((tasks, checkpoints))
     }
@@ -136,7 +137,7 @@ impl Repository<'_> {
           (SELECT json_object('kind','issue','id','issue:'||id) FROM events
            WHERE task_id=t.id AND kind=t.status ORDER BY id DESC LIMIT 1) END),
         (SELECT task_id FROM events WHERE kind='session.child' AND json_extract(payload,'$.task_id')=+t.id),f.parent,f.cutoff,
-        CASE WHEN t.status='completed' THEN (SELECT id FROM events WHERE task_id=t.id AND kind='completed' ORDER BY id DESC LIMIT 1) END";
+        CASE WHEN t.status='completed' THEN (SELECT id FROM events WHERE task_id=t.id AND kind='completed' ORDER BY id DESC LIMIT 1) END, e.service_tier,root.service_tier";
     const TASK_JOINS: &'static str = "FROM tasks t JOIN sessions s ON s.task_id=t.id
         JOIN task_accounts a ON a.task_id=t.id LEFT JOIN task_execution e ON e.task_id=t.id
         LEFT JOIN orchestration_roots root ON root.task_id=t.id LEFT JOIN session_forks f ON f.task=t.id";
@@ -167,6 +168,7 @@ impl Repository<'_> {
                     model: r.get(23)?,
                     permission_mode: r.get(24)?,
                     reasoning_effort: r.get(25)?,
+                    service_tier: r.get(33)?,
                 })
             } else {
                 None
@@ -186,6 +188,7 @@ impl Repository<'_> {
                 auto_switch: r.get(15)?,
                 model: r.get(10)?,
                 reasoning_effort: r.get(20)?,
+                service_tier: r.get(32)?,
                 id: r.get(6)?,
                 agent: r.get(9)?,
                 native_session_id: r.get(7)?,
@@ -452,6 +455,7 @@ pub(crate) struct NewTask<'a> {
     pub agent: &'a str,
     pub model: Option<&'a str>,
     pub reasoning_effort: Option<&'a str>,
+    pub service_tier: Option<&'a str>,
     pub worktree: Option<&'a std::path::Path>,
 }
 impl NewTask<'_> {
@@ -469,13 +473,15 @@ impl NewTask<'_> {
         } else {
             project = tx
                 .query_row(
-                    "SELECT o.provider,o.model FROM project_orchestrators o
+                    "SELECT o.provider,o.model,o.reasoning_effort,o.service_tier FROM project_orchestrators o
                  JOIN topics t ON t.project_id=o.project_id WHERE t.id=?",
                     [self.topic],
                     |r| {
                         Ok(super::agent_choice::AgentChoice {
                             agent: Some(r.get(0)?),
                             model: r.get::<_, Option<String>>(1)?.map(Some),
+                            reasoning_effort:r.get(2)?,
+                            service_tier:r.get(3)?,
                             permission_mode: choice.commander_permission_mode.clone(),
                             ..Default::default()
                         })
@@ -501,10 +507,10 @@ impl NewTask<'_> {
         worker: &NewTask<'_>,
     ) -> Result<String> {
         let task = self.insert(tx)?;
-        let (connection, model, effort) = worker.resolved(tx)?;
+        let (connection, model, effort, tier) = worker.resolved(tx)?;
         tx.execute(
-            "INSERT INTO orchestration_roots(task_id,provider,model,permission_mode,connection_id,reasoning_effort) VALUES(?,?,?,?,?,?)",
-            params![task, worker.agent, model, worker.permission_mode, connection, effort],
+            "INSERT INTO orchestration_roots(task_id,provider,model,permission_mode,connection_id,reasoning_effort,service_tier) VALUES(?,?,?,?,?,?,?)",
+            params![task, worker.agent, model, worker.permission_mode, connection, effort, tier],
         )?;
         Ok(task)
     }
@@ -512,8 +518,8 @@ impl NewTask<'_> {
     pub fn resolved(
         &self,
         tx: &rusqlite::Transaction<'_>,
-    ) -> Result<(String, Option<String>, Option<String>)> {
-        let (default_connection, default_model, default_effort) =
+    ) -> Result<crate::model_providers::ResolvedChoice> {
+        let (default_connection, default_model, default_effort, default_tier) =
             crate::model_providers::default_choice(tx, self.topic, self.agent)?;
         let connection = self.provider_id.unwrap_or(&default_connection);
         crate::model_providers::validate(tx, connection, self.agent)?;
@@ -522,16 +528,20 @@ impl NewTask<'_> {
         let effort = self.reasoning_effort.or(default_effort
             .as_deref()
             .filter(|_| inherit && model == default_model.as_deref()));
+        let tier = self.service_tier.or(default_tier
+            .as_deref()
+            .filter(|_| inherit && model == default_model.as_deref()));
 
         Ok((
             connection.to_owned(),
             model.map(str::to_owned),
             effort.map(str::to_owned),
+            tier.map(str::to_owned),
         ))
     }
     pub fn insert(&self, tx: &rusqlite::Transaction<'_>) -> Result<String> {
         let id = Uuid::new_v4().to_string();
-        let (connection, model, effort) = self.resolved(tx)?;
+        let (connection, model, effort, tier) = self.resolved(tx)?;
         tx.execute(
             "INSERT INTO tasks(id,topic_id,title,prompt,status,permission_mode) VALUES (?1,?2,?3,?4,'queued',?5)",
             params![
@@ -547,8 +557,8 @@ impl NewTask<'_> {
             params![Uuid::new_v4().to_string(), id, self.agent,crate::model_providers::stored_connection(&connection, self.agent)],
         )?;
         tx.execute(
-            "INSERT INTO task_execution(task_id,model,worktree,reasoning_effort) VALUES (?1,?2,?3,?4)",
-            params![id, model, self.worktree.map(|p| p.to_string_lossy()),effort],
+            "INSERT INTO task_execution(task_id,model,worktree,reasoning_effort,service_tier) VALUES (?1,?2,?3,?4,?5)",
+            params![id, model, self.worktree.map(|p| p.to_string_lossy()),effort,tier],
         )?;
         if let Some(account) = crate::model_providers::account(&connection) {
             if self.provider_id.is_some() {

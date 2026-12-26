@@ -14,6 +14,8 @@ pub(crate) struct Config {
     pub provider_id: Option<String>,
     pub model: Option<String>,
     pub reasoning_effort: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub service_tier: Option<String>,
     pub permission_mode: String,
 }
 impl Config {
@@ -24,6 +26,7 @@ impl Config {
             agent: s.agent.clone(),
             model: s.model.clone(),
             reasoning_effort: s.reasoning_effort.clone(),
+            service_tier: s.service_tier.clone(),
             permission_mode: t.permission_mode.clone(),
         }
     }
@@ -79,7 +82,7 @@ impl Repository<'_> {
                 if previous.agent == config.agent {
                     config.provider_id = previous.provider_id;
                 } else {
-                    let (connection, model, effort) = crate::model_providers::switch_choice(
+                    let (connection, model, effort, tier) = crate::model_providers::switch_choice(
                         &tx,
                         &task.topic_id,
                         &previous.agent,
@@ -92,6 +95,9 @@ impl Repository<'_> {
                         config.model = model;
                         if config.reasoning_effort.is_none() {
                             config.reasoning_effort = effort;
+                        }
+                        if config.service_tier.is_none() {
+                            config.service_tier = tier;
                         }
                     }
                 }
@@ -176,7 +182,7 @@ impl Repository<'_> {
             "UPDATE tasks SET permission_mode=? WHERE id=?",
             params![access, id],
         )?;
-        tx.execute("INSERT INTO task_execution(task_id,model,reasoning_effort) VALUES(?,?,?) ON CONFLICT(task_id) DO UPDATE SET model=excluded.model,reasoning_effort=excluded.reasoning_effort",params![id,selected.model,selected.reasoning_effort])?;
+        tx.execute("INSERT INTO task_execution(task_id,model,reasoning_effort,service_tier) VALUES(?,?,?,?) ON CONFLICT(task_id) DO UPDATE SET model=excluded.model,reasoning_effort=excluded.reasoning_effort,service_tier=excluded.service_tier",params![id,selected.model,selected.reasoning_effort,selected.service_tier])?;
         if let Some(account) = account {
             if current
                 .provider_id

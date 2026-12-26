@@ -100,8 +100,8 @@ impl Repository<'_> {
             [id],
         )?;
         ensure!(tx.execute("UPDATE session_switches SET state='prepared' WHERE task_id=? AND request_id=? AND state='pending'",params![id,change.request_id])?==1,"Switch is no longer pending");
-        let (mut id_for_turn, model, mut effort) = match &change.provider_id {
-            Some(id) => (id.clone(), change.model.clone(), None),
+        let (mut id_for_turn, model, mut effort, mut tier) = match &change.provider_id {
+            Some(id) => (id.clone(), change.model.clone(), None, None),
             None if change.agent == task.session.agent => (
                 task.session
                     .provider_id
@@ -109,9 +109,10 @@ impl Repository<'_> {
                     .unwrap_or_else(|| format!("native-{}", change.agent)),
                 change.model.clone(),
                 None,
+                None,
             ),
             None => {
-                let (id, m, e) = crate::model_providers::switch_choice(
+                let (id, m, e, speed) = crate::model_providers::switch_choice(
                     &tx,
                     &task.topic_id,
                     &task.session.agent,
@@ -120,9 +121,9 @@ impl Repository<'_> {
                     task.session.model.as_deref(),
                 )?;
                 if let Some(selected) = &change.model {
-                    (id, Some(selected.clone()), None)
+                    (id, Some(selected.clone()), None, None)
                 } else {
-                    (id, m, e)
+                    (id, m, e, speed)
                 }
             }
         };
@@ -131,6 +132,7 @@ impl Repository<'_> {
             || change.request_id.starts_with("quota-reset-")
         {
             effort = task.session.reasoning_effort.clone();
+            tier = task.session.service_tier.clone();
             if let Some(pool) =
                 task.session.provider_id.as_deref().filter(|id| {
                     account.is_some() && crate::model_providers::pool_source(id).is_some()
@@ -161,7 +163,7 @@ impl Repository<'_> {
         }
         crate::queries::cards::history::close(&tx, id)?;
         tx.execute("UPDATE sessions SET connection_id=?3, next_config=NULL,effective_config=NULL,provider_name=?1,provider_id=NULL WHERE task_id=?2",params![change.agent,id,crate::model_providers::stored_connection(&id_for_turn, &change.agent)])?;
-        tx.execute("INSERT INTO task_execution(task_id,model,reasoning_effort) VALUES(?,?,?) ON CONFLICT(task_id) DO UPDATE SET model=excluded.model,reasoning_effort=excluded.reasoning_effort",params![id,model,effort])?;
+        tx.execute("INSERT INTO task_execution(task_id,model,reasoning_effort,service_tier) VALUES(?,?,?,?) ON CONFLICT(task_id) DO UPDATE SET model=excluded.model,reasoning_effort=excluded.reasoning_effort,service_tier=excluded.service_tier",params![id,model,effort,tier])?;
         tx.execute(
             "UPDATE tasks SET permission_mode=?,status='running',reply_review=NULL,unread_event=NULL WHERE id=?",
             params![access, id],

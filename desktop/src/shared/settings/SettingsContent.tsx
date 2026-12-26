@@ -33,15 +33,7 @@ export type SettingsProps = {
   projects: { id: string; name: string; deviceName?: string; workdir?: string | null }[];
   openProject: (id: string) => void;
   openRemoteProject: (host: string, project: import('./RemoteConnect').RemoteProject) => Promise<void>;
-  project?: {
-    id: string;
-    name: string;
-    workdir?: string | null;
-    default_agent?: string;
-    default_provider_id?: string | null;
-    default_model?: string | null;
-    default_worktree?: boolean;
-  };
+  project?: import('../projects/project').ProjectSummary;
   hostId: string;
   refresh: () => Promise<void>;
   openTopic: OpenRadarTopic;

@@ -33,7 +33,7 @@ const views = [
 type View = (typeof views)[number];
 type Choice = string | boolean;
 type Effect =
-  | { action: 'bot_agent'; agent: string; provider_id?: string; model?: string; reasoning_effort?: string }
+  | { action: 'bot_agent'; agent: string; provider_id?: string; model?: string; reasoning_effort?: string; service_tier?: string }
   | { action: 'set'; key: string; value: Choice }
   | { action: 'navigate'; view: View; project?: string }
   | { action: 'reveal'; project: string; topic?: string; task?: string; request?: string }

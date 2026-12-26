@@ -1,9 +1,11 @@
-export type ModelEntry = {
+export type ServiceTier = {id:string;name:string;description?:string};
+export type SpeedOptions = {service_tiers?:ServiceTier[];default_service_tier?:string|null};
+export type ModelEntry = SpeedOptions & {
   id: string; name: string; match_id?: string; is_default?: boolean; resolved_model?: string;
-  reasoning_efforts?: string[]; accounts?: {id:string;reasoning_efforts:string[]}[];
+  reasoning_efforts?: string[]; accounts?: (SpeedOptions & {id:string;reasoning_efforts:string[]})[];
 };
 export type SourceCatalog = {id:string; name:string; api:boolean; models:ModelEntry[]};
-export type Offer = {provider:string; name:string; api:boolean; model:string; account?:string; levels:string[]};
+export type Offer = SpeedOptions & {provider:string; name:string; api:boolean; model:string; account?:string; levels:string[]};
 export type ModelChoice = {id:string; name:string; offers:Offer[]; levels:string[]; isDefault:boolean};
 
 export function modelChoices(catalogs:SourceCatalog[], accounts:Record<string,string>) {
@@ -17,14 +19,26 @@ export function modelChoices(catalogs:SourceCatalog[], accounts:Record<string,st
     }
     const levels=m.reasoning_efforts??[];
     for(const level of levels) if(!choice.levels.includes(level))choice.levels.push(level);
-    const offer={provider:source.id,api:source.api,model:m.id,name:source.name,levels};
+    const offer={provider:source.id,api:source.api,model:m.id,name:source.name,levels,service_tiers:m.service_tiers,default_service_tier:m.default_service_tier};
     if(m.accounts){
-      for(const a of m.accounts)choice.offers.push({...offer,account:a.id,name:accounts[a.id]||source.name,levels:a.reasoning_efforts});
+      for(const a of m.accounts)choice.offers.push({...offer,service_tiers:a.service_tiers,default_service_tier:a.default_service_tier,account:a.id,name:accounts[a.id]||source.name,levels:a.reasoning_efforts});
     }else choice.offers.push(offer);
   }
   return [...choices.values()];
 }
 
-export function matchingOffers(choice:ModelChoice|undefined, effort?:string){
-  return choice?.offers.filter(o=>!effort||o.levels.includes(effort))??[];
+export function matchingOffers(choice:ModelChoice|undefined, effort?:string, tier?:string){
+  return choice?.offers.filter(o=>(!effort||o.levels.includes(effort))&&(!tier||supportsTier(o,tier)))??[];
+}
+
+export function supportsTier(options:SpeedOptions,tier:string){
+  return options.service_tiers?.some(t=>tier==='default'||t.id===tier)??false;
+}
+
+export function availableSpeeds(model?:Pick<ModelEntry,'accounts'|'service_tiers'|'default_service_tier'>,effort?:string):SpeedOptions{
+  if(!model?.accounts)return model??{};
+  const accounts=model.accounts.filter(a=>!effort||a.reasoning_efforts.includes(effort));
+  const tiers=new Map<string,ServiceTier>();
+  for(const a of accounts)for(const t of a.service_tiers??[])if(!tiers.has(t.id))tiers.set(t.id,t);
+  return {service_tiers:[...tiers.values()],default_service_tier:accounts[0]?.default_service_tier};
 }

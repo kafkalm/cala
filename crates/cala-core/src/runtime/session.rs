@@ -254,6 +254,7 @@ async fn serve(
                 &task_data.session.account,
                 model,
                 task_data.session.reasoning_effort.as_deref(),
+                task_data.session.service_tier.as_deref(),
             )
             .await?;
             task_data.session.account.clone()
@@ -263,6 +264,7 @@ async fn serve(
                 source.id,
                 model,
                 task_data.session.reasoning_effort.as_deref(),
+                task_data.session.service_tier.as_deref(),
                 Some(&task_data.session.account),
             )
             .await?
@@ -327,6 +329,7 @@ async fn serve(
             saved: provider.as_deref(),
             model,
             reasoning_effort: task_data.session.reasoning_effort.as_deref(),
+            service_tier: task_data.session.service_tier.as_deref(),
             tools: Some(crate::agents::Tools::Mcp(
                 crate::agent_mcp::Bridge::preview(&app, task.clone()),
             )),
@@ -506,22 +509,32 @@ async fn serve(
                         // Codex accepts effort on turn/start without reopening the native thread.
                         if kind==AgentKind::Codex {
                             launch.reasoning_effort.clone_from(&next.reasoning_effort);
+                            launch.service_tier.clone_from(&next.service_tier);
                         }
                         let reopen=retired || launch!=next || current.session.native_session_id.as_deref()!=Some(&session.thread)
                             || current.session.provider_id.as_deref().filter(|id| !crate::model_providers::native(id)).map(|id|crate::model_providers::Service::load(&session.app,id,kind)).transpose()? != service;
                         let changed=next.reasoning_effort!=opened.reasoning_effort;
-                        let effort=if !reopen && changed {
+                        let speed_changed=next.service_tier!=opened.service_tier;
+                        if !reopen && (changed || speed_changed) {
                             if let Some(source)=subscription {
-                                crate::agents::accounts::catalog(&session.app,source,&native_account,model,next.reasoning_effort.as_deref()).await?;
+                                crate::agents::accounts::catalog(&session.app,source,&native_account,model,next.reasoning_effort.as_deref(),next.service_tier.as_deref()).await?;
                             }
+                        }
+                        let effort=if !reopen && changed {
                             session.rpc.codex_effort(model,next.reasoning_effort.clone()).await?
                         } else {None};
                         if reopen || (changed && effort.is_none()) {
                             session.close().await?;
                             return Ok(Some((project_dir.clone(),prompt,current.permission_mode,current.session.native_session_id)));
                         }
+                        session.rpc.service_tier.clone_from(&next.service_tier);
                         let result=session.start(prompt,effort.as_deref()).await;
-                        if changed && result.is_ok() {
+                        if (changed || speed_changed) && result.is_ok() {
+                            if let Some(tier)=&next.service_tier {
+                                session.thread_config["service_tier"]=json!(tier);
+                            } else if let Some(config)=session.thread_config.as_object_mut() {
+                                config.remove("service_tier");
+                            }
                             opened=next;
                             session.ready(&cwd,model)?;
                         }

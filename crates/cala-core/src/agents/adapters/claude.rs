@@ -99,6 +99,12 @@ pub(super) const ADAPTER: Adapter = Adapter {
         if let Some(project) = ctx.project.filter(|_| !resume) {
             args.push(format!("--name={} · {}", project.name, project.title));
         }
+        if let Some(tier) = ctx.service_tier {
+            args.extend([
+                "--settings".into(),
+                serde_json::json!({"fastMode":tier=="fast"}).to_string(),
+            ]);
+        }
         if let Some(effort) = reasoning_effort {
             args.extend(["--effort".into(), effort.into()]);
         }

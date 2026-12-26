@@ -2,17 +2,33 @@ use crate::{agents::AgentKind, App};
 use futures_util::{stream, StreamExt};
 use serde_json::{json, Value};
 
-fn offers(m: &Value, model: Option<&str>, effort: Option<&str>) -> bool {
-    model.is_none_or(|id| m["id"] == id || m["resolved_model"] == id)
-        && effort.is_none_or(|level| {
-            m["reasoning_efforts"]
-                .as_array()
-                .is_some_and(|levels| levels.iter().any(|v| v == level))
+pub(crate) fn supports_options(m: &Value, effort: Option<&str>, tier: Option<&str>) -> bool {
+    if let Some(accounts) = m["accounts"].as_array() {
+        return accounts.iter().any(|a| supports_options(a, effort, tier));
+    }
+    tier.is_none_or(|id| {
+        m["service_tiers"].as_array().is_some_and(|tiers| {
+            if id == "default" {
+                !tiers.is_empty()
+            } else {
+                tiers.iter().any(|t| t["id"] == id)
+            }
         })
+    }) && effort.is_none_or(|level| {
+        m["reasoning_efforts"]
+            .as_array()
+            .is_some_and(|levels| levels.iter().any(|v| v == level))
+    })
+}
+
+fn offers(m: &Value, model: Option<&str>, effort: Option<&str>, tier: Option<&str>) -> bool {
+    model.map_or(tier.is_none() || m["is_default"] == true, |id| {
+        m["id"] == id || m["resolved_model"] == id
+    }) && supports_options(m, effort, tier)
 }
 
 // Keep the first account's display order and default. The union is for display
-// only: each account has its own set of valid (model, effort) pairs.
+// only: keep effort and speed capabilities on each account for routing.
 fn merge(rows: Vec<(String, Value)>) -> anyhow::Result<Value> {
     let mut models = Vec::<Value>::new();
     let mut index = std::collections::HashMap::<String, usize>::new();
@@ -32,6 +48,7 @@ fn merge(rows: Vec<(String, Value)>) -> anyhow::Result<Value> {
                 }
                 item["accounts"] = json!([]);
                 item["reasoning_efforts"] = json!([]);
+                item["service_tiers"] = json!([]);
                 models.push(item);
                 models.len() - 1
             });
@@ -40,10 +57,21 @@ fn merge(rows: Vec<(String, Value)>) -> anyhow::Result<Value> {
                 .as_array()
                 .cloned()
                 .unwrap_or_default();
-            item["accounts"]
-                .as_array_mut()
-                .unwrap()
-                .push(json!({"id":account,"reasoning_efforts":levels}));
+            let mut offer = json!({"id":account,"reasoning_efforts":levels});
+            if let Some(tiers) = entry["service_tiers"].as_array() {
+                offer["service_tiers"] = json!(tiers);
+                offer["default_service_tier"] = entry["default_service_tier"].clone();
+                let all = item["service_tiers"].as_array_mut().unwrap();
+                for tier in tiers {
+                    if !all.iter().any(|t| t["id"] == tier["id"]) {
+                        all.push(tier.clone());
+                    }
+                }
+                if item["default_service_tier"] != entry["default_service_tier"] {
+                    item["default_service_tier"] = Value::Null;
+                }
+            }
+            item["accounts"].as_array_mut().unwrap().push(offer);
             let all = item["reasoning_efforts"].as_array_mut().unwrap();
             for level in levels {
                 if !all.contains(&level) {
@@ -62,7 +90,7 @@ pub(crate) async fn pool_catalog(
 ) -> anyhow::Result<Value> {
     let rows = stream::iter(ordered(app, source.id)?)
         .map(|id| async move {
-            let models = catalog(app, source, &id, None, None).await.ok()?;
+            let models = catalog(app, source, &id, None, None, None).await.ok()?;
             Some((id, models))
         })
         .buffered(4)
@@ -90,9 +118,12 @@ pub(crate) async fn fallback(
         return Ok(None);
     };
     let effort = task.session.reasoning_effort.as_deref();
+    let tier = task.session.service_tier.as_deref();
     for account in ordered(app, source.id)? {
         if exhausted.contains_key(&account)
-            || catalog(app, source, &account, model, effort).await.is_err()
+            || catalog(app, source, &account, model, effort, tier)
+                .await
+                .is_err()
         {
             continue;
         }
@@ -113,7 +144,7 @@ pub(crate) async fn fallback(
                 };
                 let Some(entry) = data["models"].as_array().into_iter().flatten().find(|m| {
                     m["match_id"].as_str().or(m["id"].as_str()) == Some(model)
-                        && offers(m, None, effort)
+                        && offers(m, None, effort, tier)
                 }) else {
                     continue;
                 };
@@ -208,6 +239,7 @@ pub(crate) async fn catalog(
     account: &str,
     model: Option<&str>,
     effort: Option<&str>,
+    tier: Option<&str>,
 ) -> anyhow::Result<serde_json::Value> {
     let env = (source.env)(app, account);
     // A single native CLI can also run with environment credentials or local models.
@@ -230,8 +262,8 @@ pub(crate) async fn catalog(
     anyhow::ensure!(
         value["models"]
             .as_array()
-            .is_some_and(|ms| ms.iter().any(|m| offers(m, model, effort))),
-        "Account does not offer the selected model and reasoning effort"
+            .is_some_and(|ms| ms.iter().any(|m| offers(m, model, effort, tier))),
+        "Account does not offer the selected model, reasoning effort and speed"
     );
     Ok(value)
 }
@@ -240,6 +272,7 @@ pub(crate) async fn first_available(
     source: &str,
     model: Option<&str>,
     effort: Option<&str>,
+    tier: Option<&str>,
     preferred: Option<&str>,
 ) -> anyhow::Result<String> {
     let spec = crate::subscriptions::source(source)
@@ -252,16 +285,50 @@ pub(crate) async fn first_available(
         }
     }
     for id in ids {
-        if catalog(app, spec, &id, model, effort).await.is_ok() {
+        if catalog(app, spec, &id, model, effort, tier).await.is_ok() {
             return Ok(id);
         }
     }
-    anyhow::bail!("No signed-in {source} account offers this model and reasoning effort.")
+    anyhow::bail!("No signed-in {source} account offers this model, reasoning effort and speed.")
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn effort_and_speed_require_one_matching_account() {
+        let model = json!({"accounts":[
+            {"reasoning_efforts":["high"],"service_tiers":[{"id":"priority"}]},
+            {"reasoning_efforts":["low"],"service_tiers":[{"id":"ultrafast"}]}
+        ]});
+        assert!(supports_options(&model, Some("high"), Some("priority")));
+        assert!(!supports_options(&model, Some("high"), Some("ultrafast")));
+        assert!(supports_options(&model, Some("low"), Some("ultrafast")));
+        assert!(supports_options(&model, Some("low"), Some("default")));
+        assert!(!supports_options(&json!({}), None, Some("ultrafast")));
+    }
+
+    #[test]
+    fn speed_tiers_are_scoped_to_the_offering_account() {
+        let a = json!({"models":[{"id":"same","service_tiers":[
+            {"id":"priority","name":"Fast","description":"1.5x"}
+        ]}]});
+        let b = json!({"models":[{"id":"same","default_service_tier":"priority","service_tiers":[
+            {"id":"priority","name":"Fast","description":"2x"},
+            {"id":"ultrafast","name":"Ultrafast"}
+        ]}]});
+        let merged = merge(vec![("a".into(), a.clone()), ("b".into(), b.clone())]).unwrap();
+        let model = &merged["models"][0];
+        assert_eq!(model["service_tiers"].as_array().unwrap().len(), 2);
+        assert_eq!(model["service_tiers"][1]["id"], "ultrafast");
+        assert!(model["default_service_tier"].is_null());
+        for (offer, catalog) in model["accounts"].as_array().unwrap().iter().zip([a, b]) {
+            for key in ["service_tiers", "default_service_tier"] {
+                assert_eq!(offer[key], catalog["models"][0][key]);
+            }
+        }
+    }
+
     #[test]
     fn merged_models_retain_per_account_efforts() {
         let a = json!({"models":[{"id":"normal","is_default":true,"reasoning_efforts":["low"]}]});
@@ -279,9 +346,9 @@ mod tests {
         );
         assert_eq!(models[1]["accounts"][0]["id"], "work");
         assert_eq!(models[1]["is_default"], false);
-        assert!(!offers(&a["models"][0], Some("normal"), Some("high")));
-        assert!(offers(&b["models"][0], Some("normal"), Some("high")));
-        assert!(!offers(&b["models"][1], Some("normal"), None));
+        assert!(!offers(&a["models"][0], Some("normal"), Some("high"), None));
+        assert!(offers(&b["models"][0], Some("normal"), Some("high"), None));
+        assert!(!offers(&b["models"][1], Some("normal"), None, None));
         assert!(merge(vec![]).is_err());
     }
 }

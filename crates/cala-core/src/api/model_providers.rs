@@ -421,7 +421,7 @@ async fn create_at(
             ));
         }
         tx.execute(
-            "UPDATE projects SET default_connection_id=?,default_model=NULL WHERE id=?",
+            "UPDATE projects SET default_connection_id=?,default_model=NULL,default_reasoning_effort=NULL,default_service_tier=NULL WHERE id=?",
             params![id, project],
         )
         .map_err(anyhow::Error::from)?;

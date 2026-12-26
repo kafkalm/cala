@@ -103,10 +103,10 @@ impl Db {
             root.status == "running",
             "Orchestrator must be running to delegate"
         );
-        let (provider, model, access,connection,effort): (String, Option<String>, String,String,Option<String>) = tx.query_row(
-            "SELECT provider,model,permission_mode,connection_id,reasoning_effort FROM orchestration_roots WHERE task_id=?",
+        let (provider, model, access,connection,effort,tier): (String, Option<String>, String,String,Option<String>,Option<String>) = tx.query_row(
+            "SELECT provider,model,permission_mode,connection_id,reasoning_effort,service_tier FROM orchestration_roots WHERE task_id=?",
             [commander_id],
-            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?,r.get(3)?,r.get(4)?)),
+            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?,r.get(3)?,r.get(4)?,r.get(5)?)),
         )?;
         let worker = if let Some(id) = task_id {
             let worker = Repository::task_on(&tx, id)?;
@@ -139,6 +139,7 @@ impl Db {
                 prompt: instructions,
                 model: model.as_deref(),
                 reasoning_effort: effort.as_deref(),
+                service_tier: tier.as_deref(),
                 agent: &provider,
                 permission_mode: &access,
                 worktree: root.worktree.as_deref(),
@@ -192,6 +193,7 @@ mod tests {
             agent: "codex",
             model: None,
             reasoning_effort: None,
+            service_tier: None,
             worktree: None,
         };
         let commander_id = db.create_root(spec(), spec()).unwrap()["id"]

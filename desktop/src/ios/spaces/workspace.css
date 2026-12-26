@@ -267,6 +267,8 @@ button.mobile-card:active {transform:scale(.988)}
 .ios-app .agent-effort-menu [role=menuitemradio] {min-height:44px;font-size:var(--type-control)}
 .ios-app .combined-agent-panel {
   --model-height:44px;
+  &[data-side=top] {max-height:min(580px,calc(var(--available-height) - env(safe-area-inset-top,0px)))}
+  &[data-side=bottom] {max-height:min(580px,calc(var(--available-height) - env(safe-area-inset-bottom,0px)))}
   padding:8px;gap:6px;background:var(--card);backdrop-filter:none;
   .agent-provider-tabs {height:45px}
   .agent-provider-tabs button span {display:none}
@@ -408,3 +410,9 @@ button.mobile-card:active {transform:scale(.988)}
 .topic-execution>.mobile-disclosure{flex:none}
 
 .mobile-project strong small {display:block;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;color:var(--text-secondary);font-size:var(--type-body);font-weight:400;margin-top:2px}
+
+.ios-app .model-speed {padding:6px 0 0 4px;gap:8px}
+.ios-app .speed-segments {padding-block:0}
+.ios-app .speed-option,.ios-app .model-speed .agent-picker-trigger {min-height:44px}
+.ios-app .speed-option {gap:2px}
+.ios-app .speed-selection {background:light-dark(#fff,#636366)}

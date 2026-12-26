@@ -202,6 +202,7 @@ pub(super) async fn inference(app: &App, settings: &Value) -> Result<Inference> 
             source,
             model.as_deref(),
             settings["reasoning_effort"].as_str(),
+            settings["service_tier"].as_str(),
             None,
         )
         .await?
@@ -279,6 +280,7 @@ async fn run(app: &Arc<App>, flow: &str) -> Result<String> {
             saved: turn.thread.as_deref(),
             model,
             reasoning_effort: settings["reasoning_effort"].as_str(),
+            service_tier: settings["service_tier"].as_str(),
             tools: if native && turn.thread.is_none() {
                 Some(Tools::Dynamic(frontend.dynamic_tools()))
             } else {

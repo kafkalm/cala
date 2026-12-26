@@ -1,7 +1,7 @@
 import type {WorkspaceApi} from './workspace';
 import {workspaceKey} from './workspaceSnapshot';
 
-export type Commander={agent:string;model?:string|null};
+export type Commander={agent:string;model?:string|null;reasoning_effort?:string;service_tier?:string};
 
 // A new task draft must wait for pending commander changes, including rapid toggles.
 const pending=new Map<string,Promise<void>>();

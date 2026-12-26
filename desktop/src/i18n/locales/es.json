@@ -1,4 +1,6 @@
 {
+  "modelSpeed": "Velocidad",
+  "standardSpeed": "Estándar",
   "selectBranch": "Seleccionar rama",
   "useTopicTree": "Usar espacio del Topic",
   "localBranches": "Locales",

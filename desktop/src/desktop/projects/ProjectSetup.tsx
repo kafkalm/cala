@@ -113,6 +113,8 @@ export function ProjectSetup({
               default_agent: selection.agent,
               default_provider_id: selection.provider_id,
               default_model: selection.model,
+              default_reasoning_effort: selection.reasoning_effort,
+              default_service_tier: selection.service_tier,
             });
             close();
           } catch (e) {

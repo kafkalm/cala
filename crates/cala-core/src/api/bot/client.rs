@@ -76,6 +76,8 @@ enum Effect {
         model: Option<String>,
         #[serde(skip_serializing_if = "Option::is_none")]
         reasoning_effort: Option<String>,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        service_tier: Option<String>,
     },
     Set {
         key: String,

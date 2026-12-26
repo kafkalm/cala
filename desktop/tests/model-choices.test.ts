@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
-import {modelChoices,matchingOffers,type SourceCatalog} from '../src/shared/settings/modelChoices.ts';
+import {projectAgentChoice,topicAgentChoice} from '../src/shared/projects/project.ts';
+import {availableSpeeds,modelChoices,matchingOffers,type SourceCatalog} from '../src/shared/settings/modelChoices.ts';
 
 const subscription:SourceCatalog={
   id:'pool',name:'ChatGPT',api:false,models:[
@@ -32,4 +33,29 @@ test('merge by model identity, keep actual provider IDs and each account’s lev
 test('one unavailable subscription does not hide API-only models',()=>{
   assert.equal(modelChoices([router],{}).length,2);
   assert.deepEqual(modelChoices([],{}),[]);
+});
+
+test('speed and effort come from a single account, never the merged model or an API alias',()=>{
+  const fast={id:'priority',name:'Fast'},ultra={id:'ultrafast',name:'Ultrafast'};
+  const model={...subscription.models[0],service_tiers:[fast,ultra],accounts:[
+    {id:'one',reasoning_efforts:['high'],service_tiers:[fast]},
+    {id:'two',reasoning_efforts:['low'],service_tiers:[fast,ultra],default_service_tier:'priority'},
+  ]};
+  const [choice]=modelChoices([{...subscription,models:[model]},router],{});
+  assert.deepEqual(availableSpeeds(model,'high').service_tiers,[fast]);
+  assert.deepEqual(availableSpeeds(model,'low'),{service_tiers:[fast,ultra],default_service_tier:'priority'});
+  assert.deepEqual(matchingOffers(choice,'high','ultrafast'),[]);
+  assert.deepEqual(matchingOffers(choice,'low','ultrafast').map(o=>o.account),['two']);
+  assert.deepEqual(matchingOffers(choice,'high','priority').map(o=>o.account),['one']);
+  assert.deepEqual(matchingOffers(choice,'xhigh','priority'),[]);
+});
+
+test('new topics use the complete Agent default without copying it into project settings',()=>{
+  const project={id:'p',name:'Project',default_agent:'codex',default_provider_id:'chatgpt-pool'};
+  const agent_default={provider_id:'native-codex',model:'codex-model',reasoning_effort:'high',service_tier:'ultrafast'};
+  const inherited={...project,agent_default};
+  assert.deepEqual(topicAgentChoice(inherited),{agent:'codex',...agent_default});
+  assert.deepEqual(projectAgentChoice(inherited),projectAgentChoice(project));
+  const pinned={...project,default_model:'codex-model',default_service_tier:'default'};
+  assert.deepEqual(topicAgentChoice(pinned),projectAgentChoice(pinned));
 });

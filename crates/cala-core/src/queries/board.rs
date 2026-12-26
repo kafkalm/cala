@@ -340,13 +340,18 @@ pub(crate) fn projects(c: &Connection, space: Option<&str>) -> Result<Vec<Value>
                 p.default_provider,p.default_worktree,p.default_model,
                 s.feishu_connections,s.slack_connections,v.provider_id,p.icon,
                 (SELECT count(*) FROM radar_findings f
-                 WHERE f.project=p.id AND f.topic_id IS NULL AND NOT f.archived)
+                 WHERE f.project=p.id AND f.topic_id IS NULL AND NOT f.archived),p.default_reasoning_effort,p.default_service_tier,
+                d.provider_id,d.model,d.reasoning_effort,d.service_tier
          FROM projects p JOIN project_provider v ON v.id=p.id
+         LEFT JOIN agent_defaults d ON d.agent=p.default_provider
+           AND p.default_connection_id IS NULL AND p.default_model IS NULL
+           AND NOT EXISTS(SELECT 1 FROM project_accounts a WHERE a.project_id=p.id AND a.account IS NOT NULL)
          JOIN space_projects sp ON sp.project_id=p.id JOIN spaces s ON s.id=sp.space_id
          WHERE (?1 IS NULL OR sp.space_id=?1) ORDER BY p.rowid",
     )?;
     let rows = stmt.query_map([space], |r| {
-        Ok(json!({
+        // Keep inherited settings separate so editing a project doesn't pin the Agent's defaults.
+        let mut project = json!({
             "id": r.get_ref(0)?.as_str()?,
             "name": r.get_ref(1)?.as_str()?,
             "workdir": r.get_ref(2)?.as_str()?,
@@ -361,7 +366,18 @@ pub(crate) fn projects(c: &Connection, space: Option<&str>) -> Result<Vec<Value>
             "default_provider_id": r.get_ref(11)?.as_str_or_null()?,
             "icon": r.get_ref(12)?.as_str_or_null()?,
             "radar_pending": r.get::<_,i64>(13)?,
-        }))
+            "default_reasoning_effort": r.get_ref(14)?.as_str_or_null()?,
+            "default_service_tier": r.get_ref(15)?.as_str_or_null()?,
+        });
+        if let Some(provider) = r.get_ref(16)?.as_str_or_null()? {
+            project["agent_default"] = json!({
+                "provider_id":provider,
+                "model":r.get_ref(17)?.as_str_or_null()?,
+                "reasoning_effort":r.get_ref(18)?.as_str_or_null()?,
+                "service_tier":r.get_ref(19)?.as_str_or_null()?,
+            });
+        }
+        Ok(project)
     })?;
     Ok(rows.collect::<rusqlite::Result<_>>()?)
 }

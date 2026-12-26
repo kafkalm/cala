@@ -1,4 +1,6 @@
 {
+  "modelSpeed": "速度",
+  "standardSpeed": "标准",
   "selectBranch": "选择分支",
   "useTopicTree": "沿用 Topic",
   "localBranches": "本地",

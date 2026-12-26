@@ -37,7 +37,7 @@ fn save_selection(db: &Connection, input: &Value) -> Result<Value> {
     fields.retain(|k, v| {
         matches!(
             k.as_str(),
-            "agent" | "provider_id" | "model" | "reasoning_effort"
+            "agent" | "provider_id" | "model" | "reasoning_effort" | "service_tier"
         ) && v.is_string()
     });
     let name = value["agent"].as_str().context("Missing Bot agent")?;
@@ -218,6 +218,7 @@ impl Review {
             SessionOptions {
                 model,
                 reasoning_effort: self.settings["reasoning_effort"].as_str(),
+                service_tier: self.settings["service_tier"].as_str(),
                 instructions: Instructions::new(GUIDE, Value::Null),
                 env,
                 service: service.as_ref().map(|service| (app, service)),

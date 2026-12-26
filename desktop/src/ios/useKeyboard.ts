@@ -38,6 +38,9 @@ export function useKeyboard(ref: React.RefObject<HTMLElement | null>) {
       });
     };
     root.addEventListener('pointerdown', start, true);
+    // WebKit can send the mouse sequence that blurs the field a frame after pointerup.
+    root.addEventListener('mousedown', start, true);
+    window.addEventListener('mouseup', finish, true);
     window.addEventListener('pointerup', finish, true);
     window.addEventListener('pointercancel', finish, true);
     window.addEventListener('resize', update);
@@ -48,6 +51,8 @@ export function useKeyboard(ref: React.RefObject<HTMLElement | null>) {
     return () => {
       cancelAnimationFrame(frame);
       root.removeEventListener('pointerdown', start, true);
+      root.removeEventListener('mousedown', start, true);
+      window.removeEventListener('mouseup', finish, true);
       window.removeEventListener('pointerup', finish, true);
       window.removeEventListener('pointercancel', finish, true);
       window.removeEventListener('resize', update);

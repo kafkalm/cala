@@ -31,7 +31,7 @@ pub(super) async fn list(
     }
     let db = app.db.0.lock().unwrap();
     let mut stmt = db
-        .prepare("SELECT agent,provider_id,model,reasoning_effort FROM agent_defaults")
+        .prepare("SELECT agent,provider_id,model,reasoning_effort,service_tier FROM agent_defaults")
         .map_err(anyhow::Error::from)?;
     let defaults = stmt
         .query_map([], |row| {
@@ -40,7 +40,8 @@ pub(super) async fn list(
                 json!({
                     "provider_id":row.get::<_,String>(1)?,
                     "model":row.get::<_,Option<String>>(2)?,
-                    "reasoning_effort":row.get::<_,Option<String>>(3)?
+                    "reasoning_effort":row.get::<_,Option<String>>(3)?,
+                    "service_tier":row.get::<_,Option<String>>(4)?
                 }),
             ))
         })

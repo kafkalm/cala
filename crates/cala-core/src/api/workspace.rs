@@ -166,6 +166,8 @@ pub(super) struct NewProject {
     clone_url: Option<String>,
     space_id: Option<String>,
     default_model: Option<String>,
+    default_reasoning_effort: Option<String>,
+    default_service_tier: Option<String>,
     default_provider_id: Option<String>,
     default_agent: Option<String>,
 }
@@ -179,6 +181,15 @@ pub(super) async fn project(
     }
     let provider = body.default_agent.as_deref().unwrap_or("codex");
     crate::agents::AgentKind::parse(provider)?;
+    tasks::validate_model_options(
+        &app,
+        provider,
+        body.default_provider_id.as_deref(),
+        body.default_model.as_deref(),
+        body.default_reasoning_effort.as_deref(),
+        body.default_service_tier.as_deref(),
+    )
+    .await?;
     let space = body.space_id.as_deref().unwrap_or("personal");
     if body.clone_url.is_some() {
         // Reject invalid creation options before downloading into a chosen folder.
@@ -228,6 +239,8 @@ pub(super) async fn project(
         &dir,
         provider,
         body.default_model.as_deref(),
+        body.default_reasoning_effort.as_deref(),
+        body.default_service_tier.as_deref(),
         body.default_provider_id.as_deref(),
         body.icon.as_deref()
     )?);
@@ -489,6 +502,15 @@ pub(super) async fn set_project_orchestrator(
         if let Some(model) = &config.model {
             required(model)?;
         }
+        tasks::validate_model_options(
+            &app,
+            &config.agent,
+            None,
+            config.model.as_deref(),
+            config.reasoning_effort.as_deref(),
+            config.service_tier.as_deref(),
+        )
+        .await?;
     }
     app.db
         .projects()
@@ -508,6 +530,16 @@ pub(super) struct ProjectSettings {
         default,
         deserialize_with = "crate::task::agent_choice::optional_selection"
     )]
+    default_reasoning_effort: Option<Option<String>>,
+    #[serde(
+        default,
+        deserialize_with = "crate::task::agent_choice::optional_selection"
+    )]
+    default_service_tier: Option<Option<String>>,
+    #[serde(
+        default,
+        deserialize_with = "crate::task::agent_choice::optional_selection"
+    )]
     default_provider_id: Option<Option<String>>,
     default_agent: Option<String>,
 }
@@ -522,6 +554,40 @@ pub(super) async fn settings(
     if let Some(provider) = &input.default_agent {
         crate::agents::AgentKind::parse(provider)?;
     }
+    if input
+        .default_reasoning_effort
+        .as_ref()
+        .is_some_and(Option::is_some)
+        || input
+            .default_service_tier
+            .as_ref()
+            .is_some_and(Option::is_some)
+    {
+        let (agent, connection, model): (String, Option<String>, Option<String>) =
+            app.db.0.lock().unwrap().query_row(
+                "SELECT default_provider,default_connection_id,default_model FROM projects WHERE id=?",
+                [&id], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+            ).map_err(anyhow::Error::from)?;
+        tasks::validate_model_options(
+            &app,
+            input.default_agent.as_deref().unwrap_or(&agent),
+            input
+                .default_provider_id
+                .as_ref()
+                .unwrap_or(&connection)
+                .as_deref(),
+            input.default_model.as_ref().unwrap_or(&model).as_deref(),
+            input
+                .default_reasoning_effort
+                .as_ref()
+                .and_then(Option::as_deref),
+            input
+                .default_service_tier
+                .as_ref()
+                .and_then(Option::as_deref),
+        )
+        .await?;
+    }
     let conn = app.db.0.lock().unwrap();
     if let Some(Some(connection)) = &input.default_provider_id {
         let provider: String = conn
@@ -533,11 +599,30 @@ pub(super) async fn settings(
             .map_err(anyhow::Error::from)?;
         crate::model_providers::validate(&conn, connection, &provider)?;
     }
-    let changed=conn.execute("UPDATE projects SET icon=COALESCE(?7,icon),default_connection_id=CASE WHEN ?5 THEN ?6 WHEN ?2 IS NOT NULL AND ?2 != default_provider THEN NULL ELSE default_connection_id END, default_provider=COALESCE(?2,default_provider),default_worktree=1, default_model=CASE WHEN ?3 THEN ?4 WHEN ?5 AND ?6 IS NOT default_connection_id THEN NULL WHEN ?2 IS NOT NULL AND ?2 != default_provider THEN NULL ELSE default_model END WHERE id=?1",rusqlite::params![id,input.default_agent,input.default_model.is_some(),input.default_model.flatten(),input.default_provider_id.is_some(),input.default_provider_id.flatten(),input.icon]).map_err(anyhow::Error::from)?;
+    let changed = conn.execute(
+        "UPDATE projects SET icon=COALESCE(?7,icon),
+         default_connection_id=CASE WHEN ?5 THEN ?6 WHEN ?2 IS NOT NULL AND ?2 != default_provider THEN NULL ELSE default_connection_id END,
+         default_provider=COALESCE(?2,default_provider),default_worktree=1,
+         default_model=CASE WHEN ?3 THEN ?4 WHEN ?5 AND ?6 IS NOT default_connection_id THEN NULL WHEN ?2 IS NOT NULL AND ?2 != default_provider THEN NULL ELSE default_model END,
+         default_reasoning_effort=CASE
+           WHEN ?8 THEN ?9
+           WHEN (?3 AND ?4 IS NOT default_model) OR (?5 AND ?6 IS NOT default_connection_id)
+             OR (?2 IS NOT NULL AND ?2 != default_provider) THEN NULL
+           ELSE default_reasoning_effort END,
+         default_service_tier=CASE
+           WHEN ?10 THEN ?11
+           WHEN (?3 AND ?4 IS NOT default_model) OR (?5 AND ?6 IS NOT default_connection_id)
+             OR (?2 IS NOT NULL AND ?2 != default_provider) THEN NULL
+           ELSE default_service_tier END WHERE id=?1",
+        rusqlite::params![id,input.default_agent,input.default_model.is_some(),input.default_model.flatten(),
+            input.default_provider_id.is_some(),input.default_provider_id.flatten(),input.icon,
+            input.default_reasoning_effort.is_some(),input.default_reasoning_effort.flatten(),
+            input.default_service_tier.is_some(),input.default_service_tier.flatten()],
+    ).map_err(anyhow::Error::from)?;
     if changed == 0 {
         return Err(ApiError(StatusCode::NOT_FOUND, "Unknown project".into()));
     }
-    let settings=conn.query_row("SELECT default_provider,default_worktree,default_model,v.provider_id,p.icon FROM projects p JOIN project_provider v ON p.id=v.id WHERE p.id=?",[&id],|r|Ok(json!({"id":id,"icon":r.get::<_,Option<String>>(4)?,"default_agent":r.get::<_,String>(0)?,"default_provider_id":r.get::<_,Option<String>>(3)?,"default_worktree":r.get::<_,bool>(1)?,"default_model":r.get::<_,Option<String>>(2)?}))).map_err(anyhow::Error::from)?;
+    let settings=conn.query_row("SELECT default_provider,default_worktree,default_model,v.provider_id,p.icon,p.default_reasoning_effort,p.default_service_tier FROM projects p JOIN project_provider v ON p.id=v.id WHERE p.id=?",[&id],|r|Ok(json!({"id":id,"icon":r.get::<_,Option<String>>(4)?,"default_agent":r.get::<_,String>(0)?,"default_provider_id":r.get::<_,Option<String>>(3)?,"default_worktree":r.get::<_,bool>(1)?,"default_model":r.get::<_,Option<String>>(2)?,"default_reasoning_effort":r.get::<_,Option<String>>(5)?,"default_service_tier":r.get::<_,Option<String>>(6)?}))).map_err(anyhow::Error::from)?;
     Ok(Json(settings))
 }
 

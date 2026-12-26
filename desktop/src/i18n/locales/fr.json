@@ -1,4 +1,6 @@
 {
+  "modelSpeed": "Vitesse",
+  "standardSpeed": "Standard",
   "selectBranch": "Choisir une branche",
   "useTopicTree": "Utiliser le dossier du Topic",
   "localBranches": "Locales",

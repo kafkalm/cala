@@ -19,8 +19,8 @@ Host-only management routes return 403 for a valid paired device and 401 for mis
 | GET | `/v1/agents` | Adapter IDs, default permission mode and capabilities; not installed/authenticated status |
 | GET | `/v1/snapshot` | All local projects, topics, tasks and open requests. The legacy CLI view includes archived topics. Use `?active=true` for an active board. |
 | GET | `/v1/spaces/{id}/archive` | Archived titles on this executor, 50 per page. Filter by `project_id` or `q` and continue with the last row’s `before_ms` and `before_id` when `more` is true. |
-| POST | `/v1/projects` | `{name, icon?, workdir?, clone_url?, space_id?, default_agent?, default_model?, default_provider_id?}`. With `clone_url`, Core runs Git clone before registering the project. HTTP(S), SSH and `git@host:path` addresses use the host’s Git credentials. Omit `workdir` for a managed checkout or supply an absolute, unused destination under an existing directory. Without `clone_url`, an explicit `workdir` selects an existing folder. |
-| PATCH | `/v1/projects/{id}` | Update `icon`, `default_agent`, `default_model`, `default_provider_id`. All appear in Project snapshots. |
+| POST | `/v1/projects` | `{name, icon?, workdir?, clone_url?, space_id?, default_agent?, default_model?, default_reasoning_effort?, default_service_tier?, default_provider_id?}`. With `clone_url`, Core runs Git clone before registering the project. HTTP(S), SSH and `git@host:path` addresses use the host’s Git credentials. Omit `workdir` for a managed checkout or supply an absolute, unused destination under an existing directory. Without `clone_url`, an explicit `workdir` selects an existing folder. |
+| PATCH | `/v1/projects/{id}` | Update `icon`, `default_agent`, `default_model`, `default_reasoning_effort`, `default_service_tier`, `default_provider_id`. All appear in Project snapshots. |
 | GET | `/v1/project-sessions` | Supply `project_id` or the exact original `workdir`. Returns an array of `{project_id, task_id, title, agent, native_session_id, cwd}` ordered by latest session open. Includes archived Tasks and prior Agents after handoff. |
 | POST | `/v1/topics` | `{project_id, title, prompt?, orchestrate?}`. Save a draft. |
 | POST / DELETE | `/v1/topics/{id}/archive` | Archive / restore. Returns `{id,status,archived_at}`. Repeating archive preserves its timestamp. |
@@ -72,7 +72,7 @@ Host-only management routes return 403 for a valid paired device and 401 for mis
 
 新 Task 在使用 创建表单通过执行机 `GET /v1/projects/{id}/branches` 读取 `{current,local,remote}`，加 `?refresh=true` 查询远端最新分支列表。名称示例为 `main`、`origin/feat/cart`。向 `POST /v1/topics/start` 或 `POST /v1/tasks` 传入 `base_branch`（完整的 `refs/heads/…` 或 `refs/remotes/…`）时，以选定提交为起点。远端分支先单独拉取，失败时中止创建。新会话显式选分支时独立使用工作区，后续默认会话仍沿用 Topic。竞赛使用 `race.base_branch`，所有参赛者从同一提交开始。Fork 与指挥官派发的竞赛沿用来源工作区。
 
-Project 默认 Agent 时继承 `default_model`，显式指定的模型优先。PATCH 传 `default_model: null` 可清空，切换默认 Agent 时省略模型也会清空。已有 Session 保留创建时的模型。
+Project 默认 Agent 时继承 `default_model`，显式指定的模型优先。PATCH 传 `default_model: null` 可清空，切换默认 Agent 时省略模型也会清空。项目的默认推理强度用 `default_reasoning_effort` 设置，传 `null` 可清空。更换 Agent、连接或模型时，未指定新强度则清空原值。已有 Session 保留创建时的模型和强度。
 
 Topic 的 `status` 由执行机 Core 计算。桌面、Web、CLI 和 Connector 读取同一字段。已归档为 `archived`，`archived_at` 为 Unix 毫秒。未归档时，任一 Task 等审批、等回复、失败或中断，对应 `needs_you`；至少有一个 Task 且全部完成，对应 `done`；其余为 `working`，包括草稿。恢复归档后立即按当前 Task 状态计算。归档时保留正在执行的任务和 worktree。
 
@@ -108,6 +108,10 @@ Project 默认 Agent 为 `codex`。新 Topic 默认请求 Worktree，无需开�
 创建 Project 时在 Git 可用的前提下自动准备 Git：普通目录执行 `git init`，无提交的仓库按现有 `.gitignore` 纳入文件并创建首次基线提交（空目录允许空提交，作者为 Cala）。不覆盖源文件，不自动推送；已有提交的仓库不自动暂存或提交任何修改。仓库子目录复用所属仓库，不嵌套初始化。运行时同样准备 Git，以覆盖旧项目和非界面创建入口；同一仓库的并发初始化串行执行。
 
 模型选择器请求目标执行机的模型接口。返回 `{"agent":"codex","status":"available","models":[{"id":"…","name":"…"}]}`。Codex 来自 app-server 的 model/list，Claude 来自 CLI initialize 的 models。OpenCode 从 `opencode models` 读取完整的 provider/model 标识。未返回目录的 Claude 版本返回 `status: "unsupported", models: []`。CLI 失败返回 503，超时返回 504。仅展示接口返回的选项，省略 model 即使用 CLI 默认值。
+
+模型目录的可选字段 `service_tiers` 按 Agent 顺序列出速度选项，例如 `[{"id":"priority","name":"Fast","description":"2x speed"},{"id":"ultrafast","name":"Ultrafast"}]`。名称用于展示，ID 保留协议原值。无额外档位时隐藏速度选择。`default_service_tier` 为 Agent 声明的默认档位，可为空。多账号的模型行只汇总能力，实际组合须同时检查同一条 `accounts[]` 的 `service_tiers` 和 `reasoning_efforts`。默认档位不一致时按具体账号判断。目录本身不会启用加速。
+
+Agent 选择中的 `service_tier` 保存档位 ID，适用于任务、会话配置、竞赛和 Bot。项目默认值使用 `default_service_tier`。未指定项目连接、账号或模型时，项目快照会在 `agent_default` 中返回已保存的 Agent 选择，新话题和新会话按这组值初始化。项目的显式设置优先。显式选择标准档发送 `"default"`，未指定档位时沿用 Agent 配置。Codex 通过每轮 `turn/start` 的 `serviceTierForTurn` 接收选择。Claude Code 在启动时通过 `--settings` 设置 `fastMode`。
 
 ## Topic 竞赛
 

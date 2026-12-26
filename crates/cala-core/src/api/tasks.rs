@@ -93,12 +93,13 @@ pub(super) async fn task(
         tree.as_deref(),
     )?;
     verify_account(&app, spec.provider_id, spec.agent)?;
-    validate_effort(
+    validate_model_options(
         &app,
         spec.agent,
         spec.provider_id,
         spec.model,
         spec.reasoning_effort,
+        spec.service_tier,
     )
     .await?;
     if let Some(commander) = &body.choice.commander {
@@ -196,12 +197,13 @@ pub(super) async fn set_config(
     Json(config): Json<crate::task::config::Config>,
 ) -> ApiResult {
     config.validate()?;
-    validate_effort(
+    validate_model_options(
         &app,
         &config.agent,
         config.provider_id.as_deref(),
         config.model.as_deref(),
         config.reasoning_effort.as_deref(),
+        config.service_tier.as_deref(),
     )
     .await?;
     verify_account(&app, config.provider_id.as_deref(), &config.agent)?;
@@ -607,14 +609,17 @@ pub(super) async fn models(
     app.model_catalogs.get(&app, provider, id).await
 }
 
-pub(super) async fn validate_effort(
+pub(super) async fn validate_model_options(
     app: &Arc<App>,
     agent: &str,
     provider_id: Option<&str>,
     model: Option<&str>,
     effort: Option<&str>,
+    tier: Option<&str>,
 ) -> Result<(), ApiError> {
-    let Some(effort) = effort else { return Ok(()) };
+    if effort.is_none() && tier.is_none() {
+        return Ok(());
+    }
     let Json(catalog) = models(
         State(app.clone()),
         Path(agent.to_owned()),
@@ -627,16 +632,21 @@ pub(super) async fn validate_effort(
         .as_array()
         .and_then(|models| {
             models.iter().find(|entry| {
-                entry["id"].as_str() == model
+                (model.is_none() && entry["is_default"] == true)
+                    || entry["id"].as_str() == model
                     || (model.is_some() && entry["resolved_model"].as_str() == model)
             })
         })
-        .and_then(|entry| entry["reasoning_efforts"].as_array())
-        .is_some_and(|levels| levels.iter().any(|level| level.as_str() == Some(effort)));
+        .is_some_and(|entry| crate::agents::accounts::supports_options(entry, effort, tier));
     if !supported {
         return Err(ApiError(
             StatusCode::BAD_REQUEST,
-            "This model does not support the selected reasoning effort".into(),
+            if tier.is_some() {
+                "No source supports this model, reasoning effort and speed"
+            } else {
+                "This model does not support the selected reasoning effort"
+            }
+            .into(),
         ));
     }
     Ok(())
@@ -652,12 +662,13 @@ pub(super) async fn validate_session(
     Ok(())
 }
 pub(super) async fn validate_choice(app: &Arc<App>, choice: &AgentChoice) -> Result<(), ApiError> {
-    validate_effort(
+    validate_model_options(
         app,
         choice.agent.as_deref().unwrap_or("codex"),
         choice.provider_id.as_deref(),
         choice.model.as_ref().and_then(|m| m.as_deref()),
         choice.reasoning_effort.as_deref(),
+        choice.service_tier.as_deref(),
     )
     .await
 }

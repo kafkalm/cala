@@ -1,3 +1,4 @@
+import {speedLabel} from '../topics/ModelSpeed';
 import {WorkingTime} from '../WorkingTime';
 import { clickMatches, shortcutLabel, useShortcuts } from '../shortcuts';
 import {flushSync} from 'react-dom';
@@ -306,6 +307,7 @@ function ConfigurationChange({change}:{change:NonNullable<ChatEntry['change']>})
     agentNames[value.agent]||value.agent,
     value.model&&value.model!=='default'?value.model:uiText('defaultModel'),
     value.reasoning_effort?effortLabel(value.reasoning_effort):uiText('automaticEffort'),
+    from.service_tier!==to.service_tier&&speedLabel(value.service_tier),
     permission&&(value.permission_mode?permissionLabel(value.permission_mode):uiText('default')),
   ].filter(Boolean).join(' · ');
   const before=label(from),after=label(to);

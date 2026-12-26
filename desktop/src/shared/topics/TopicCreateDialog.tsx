@@ -1,3 +1,4 @@
+import {topicAgentChoice,type ProjectSummary} from '../projects/project';
 import {BranchPicker} from './BranchPicker';
 import {chord,mac,primary} from '../shortcuts';
 import {titleFromPrompt} from './topicTitle';
@@ -23,7 +24,7 @@ import {ChoicePicker} from '../../ui/ChoicePicker';
 import type {Appearance} from '../../useAppearance';
 import {AgentPicker,AgentIcon,agentNames,useAgentAccess,type AgentSelection} from './AgentPicker';
 import type {SessionTask} from '../session/transcript';
-export type TopicProject={card_extensions?:string[];card_extension_zones?:import('./cardExtensionModel').ZoneMap;id:string;deviceName?:string;icon?:string|null;name:string;default_agent?:string;default_provider_id?:string|null;default_model?:string|null;default_worktree?:boolean};
+export type TopicProject=ProjectSummary & {card_extensions?:string[];card_extension_zones?:import('./cardExtensionModel').ZoneMap;deviceName?:string};
 export type CreatedTopic={race?:string;topic:{id:string;project_id:string;title:string};task:SessionTask};
 const createShortcut=primary+'+Enter';
 function restoreFiles(key:string):DraftAttachment[]{
@@ -98,7 +99,7 @@ export function TopicCreateDialog({branchSheet,foldExecution,multiline,appearanc
   const [branch,setBranch]=useState('');
   const canChooseBranch=!!selected&&!parent&&!source;
   useEffect(()=>setBranch(''),[hostId,project]);
-  const projectAgent={agent:selected?.default_agent||'codex',provider_id:selected?.default_provider_id||undefined,model:selected?.default_model||undefined};
+  const projectAgent=topicAgentChoice(selected);
   function switchHost(next:string){
     if(next===hostId)return;
     const first=projects.find(item=>workspaceRef(item.id).hostId===next);
@@ -115,7 +116,7 @@ export function TopicCreateDialog({branchSheet,foldExecution,multiline,appearanc
     if(!selected||paused||source?.lead)return;
     let current=true;
     readCommander(api,hostId,project)
-      .then(data=>{if(current)setCommander(data?{agent:data.agent,model:data.model??undefined}:projectAgent)})
+      .then(data=>{if(current)setCommander(data?{...data,model:data.model??undefined}:projectAgent)})
       .catch(e=>{if(current){setCommander(projectAgent);setError(workspaceError(e))}});
     return()=>{current=false};
   },[api,project,hostId,Boolean(selected),paused,source?.lead]);

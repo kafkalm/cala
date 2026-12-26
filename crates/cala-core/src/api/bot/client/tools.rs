@@ -47,7 +47,7 @@ impl Frontend {
                 schemas.push(schema("client_bot_agent",
                     "Select the Agent for future Cala Bot conversations on this device. This thread keeps its Agent.",
                     json!({"agent":{"type":"string","enum":crate::agents::AgentKind::ALL.map(|a|a.name())},
-                        "provider_id":{"type":"string"},"model":{"type":"string"},"reasoning_effort":{"type":"string"}}), &["agent"]));
+                        "provider_id":{"type":"string"},"model":{"type":"string"},"reasoning_effort":{"type":"string"},"service_tier":{"type":"string"}}), &["agent"]));
             }
         }
         Ok(Self {

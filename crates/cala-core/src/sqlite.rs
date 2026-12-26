@@ -239,6 +239,19 @@ impl Db {
         if version < 18 {
             tx.execute_batch(include_str!("api/bot/unread.sql"))?;
         }
+        for (table, column) in [
+            ("projects", "default_reasoning_effort"),
+            ("projects", "default_service_tier"),
+            ("project_orchestrators", "reasoning_effort"),
+            ("project_orchestrators", "service_tier"),
+            ("task_execution", "service_tier"),
+            ("orchestration_roots", "service_tier"),
+            ("agent_defaults", "service_tier"),
+        ] {
+            if !tx.column_exists(None, table, column)? {
+                tx.execute_batch(&format!("ALTER TABLE {table} ADD COLUMN {column} TEXT"))?;
+            }
+        }
         tx.commit()?;
         conn.execute_batch("PRAGMA journal_mode=WAL")?;
         Ok(Self(

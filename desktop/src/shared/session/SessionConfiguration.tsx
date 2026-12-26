@@ -6,7 +6,7 @@ import {Switch} from '@base-ui/react/switch';
 import {LoaderCircle} from 'lucide-react';
 import {AgentPicker,type AgentOptions} from '../topics/AgentPicker';
 
-export type Selection={agent:string;provider_id?:string|null;model:string|null;permission_mode:string;reasoning_effort?:string|null};
+export type Selection={agent:string;provider_id?:string|null;model:string|null;permission_mode:string;reasoning_effort?:string|null;service_tier?:string|null};
 export type Configuration={selected:Selection;effective:Selection|null;pending:boolean;can_update:boolean;account_fallback:boolean};
 export type ConfigChange='agent'|'account';
 
@@ -68,15 +68,15 @@ export function SessionConfiguration({id,api,options,autoSwitch,visible,sending,
   return <div className="session-configuration">
     <div className="session-model-control">
       <AgentPicker options={options} busy={saving==='agent'} footer={account} label={uiText('agentLabel')} unified
-        currentModel={current?{agent:current.agent,model:model||undefined,reasoning_effort:current.reasoning_effort||undefined}:undefined}
+        currentModel={current?{agent:current.agent,model:model||undefined,reasoning_effort:current.reasoning_effort||undefined,service_tier:current.service_tier||undefined}:undefined}
         value={{agent:value.agent,model:value.model==='default'?undefined:value.model||undefined,provider_id:value.provider_id||undefined,
-          permission_mode:value.permission_mode,reasoning_effort:value.reasoning_effort||undefined}}
+          permission_mode:value.permission_mode,reasoning_effort:value.reasoning_effort||undefined,service_tier:value.service_tier||undefined}}
         modelCatalog={agent?.capabilities.model_catalog}
         disabled={disabled} api={api} onChange={choice=>save('agent',async()=>{
           const next=agents.find(a=>a.id===choice.agent);
           const permission_mode=choice.agent===value.agent?choice.permission_mode||value.permission_mode:next!.defaults.permission_mode;
           const selected=await api<Configuration>('updateSessionConfig',{id,agent:choice.agent,provider_id:choice.provider_id,
-            model:choice.model||null,reasoning_effort:choice.reasoning_effort||null,permission_mode});
+            model:choice.model||null,reasoning_effort:choice.reasoning_effort||null,service_tier:choice.service_tier||null,permission_mode});
           setConfig(selected);
         })}/>
     </div>

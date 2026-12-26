@@ -1,3 +1,4 @@
+import {speedLabel} from '../topics/ModelSpeed';
 import type {WorkspaceApi} from '../../api/workspace';
 import React, { useEffect, useState } from 'react';
 import { Collapsible } from '@base-ui/react/collapsible';
@@ -56,9 +57,9 @@ type Output = Pick<ExtensionItem, 'text' | 'detail' | 'tone' | 'compact'>;
 type Builtin = { icon: typeof Clock3; read: (ctx: CardContext) => Output | undefined };
 
 export function agentDescription(task: ExecutionTask) {
-  const { agent, model, reasoning_effort } = task.session.effective_config || task.session;
+  const { agent, model, reasoning_effort, service_tier } = task.session.effective_config || task.session;
   const name = agentNames[agent] || agent;
-  const effortName = reasoning_effort && effortLabel(reasoning_effort);
+  const effortName = [reasoning_effort && effortLabel(reasoning_effort), service_tier && service_tier !== 'default' && speedLabel(service_tier)].filter(Boolean).join(' ');
   return { agent, name, model, effortName, title: [name, model, effortName].filter(Boolean).join(' · ') };
 }
 
@@ -66,7 +67,7 @@ export function raceAgentDescription(task: ExecutionTask) {
   const lead = agentDescription(task);
   const worker = task.worker_config;
   const second = worker && [agentNames[worker.agent] || worker.agent, worker.model,
-    worker.reasoning_effort && effortLabel(worker.reasoning_effort)].filter(Boolean).join(' · ');
+    worker.reasoning_effort && effortLabel(worker.reasoning_effort),worker.service_tier && worker.service_tier !== 'default' && speedLabel(worker.service_tier)].filter(Boolean).join(' · ');
   return { ...lead, second, full: [lead.title, second].filter(Boolean).join(' → ') };
 }
 

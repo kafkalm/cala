@@ -392,7 +392,7 @@ fn reasoning_selection_survives_restart_applies_next_turn_and_clears() {
     let path = temp.path().join("db");
     let db = Db::open(&path, temp.path()).unwrap();
     let id = task(&db, "inspiration");
-    let config = json!({"agent":"codex","model":"test-model","reasoning_effort":"high","permission_mode":"ask_for_approval"});
+    let config = json!({"agent":"codex","model":"test-model","reasoning_effort":"high","service_tier":"ultrafast","permission_mode":"ask_for_approval"});
     db.tasks()
         .configuration(&id, Some(serde_json::from_value(config).unwrap()))
         .unwrap();
@@ -420,9 +420,15 @@ fn reasoning_selection_survives_restart_applies_next_turn_and_clears() {
         Some("high")
     );
     let mut config = crate::task::config::Config::current(&db.tasks().get_task(&id).unwrap());
+    assert_eq!(config.service_tier.as_deref(), Some("ultrafast"));
+    config.service_tier = Some("default".into());
     config.reasoning_effort = None;
     db.tasks().configuration(&id, Some(config)).unwrap();
     assert!(db.tasks().configuration(&id, None).unwrap()["selected"]["reasoning_effort"].is_null());
+    assert_eq!(
+        db.tasks().configuration(&id, None).unwrap()["selected"]["service_tier"],
+        "default"
+    );
 }
 
 #[test]
@@ -549,7 +555,7 @@ fn changing_agent_uses_compatible_connection_or_target_defaults() -> anyhow::Res
     let topic = db.topics().topic("inspiration", "switch")?;
     let c = db.0.lock().unwrap();
     c.execute(
-        "INSERT INTO agent_defaults VALUES('pi','native-pi','target-model','high')",
+        "INSERT INTO agent_defaults VALUES('pi','native-pi','target-model','high',NULL)",
         [],
     )?;
     let switch = |provider| {
@@ -567,7 +573,8 @@ fn changing_agent_uses_compatible_connection_or_target_defaults() -> anyhow::Res
         (
             "native-pi".into(),
             Some("target-model".into()),
-            Some("high".into())
+            Some("high".into()),
+            None
         )
     );
     assert_eq!(switch("chatgpt-pool")?, switch("claude-pool")?);

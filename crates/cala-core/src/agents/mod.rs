@@ -133,6 +133,7 @@ pub(crate) struct SessionOptions<'a> {
     pub saved: Option<&'a str>,
     pub model: Option<&'a str>,
     pub reasoning_effort: Option<&'a str>,
+    pub service_tier: Option<&'a str>,
     pub tools: Option<Tools>,
     pub instructions: Instructions,
     pub env: Vec<(String, String)>,
@@ -156,6 +157,7 @@ pub struct Agent {
     rerouted_model: Option<String>,
     cwd: String,
     reasoning_effort: Option<String>,
+    pub(crate) service_tier: Option<String>,
     restore_method: Option<&'static str>,
     image_prompt: bool,
     manual_compact: bool,
@@ -180,6 +182,7 @@ impl Agent {
             saved,
             model,
             reasoning_effort,
+            service_tier,
             tools,
             mut instructions,
             mut env,
@@ -203,6 +206,7 @@ impl Agent {
             resume: saved.is_some(),
             model,
             effort: reasoning_effort,
+            service_tier,
             env: &mut env,
             bridge: bridge.as_ref(),
         })?;
@@ -275,6 +279,7 @@ impl Agent {
                 cached.thread = thread;
                 cached.cwd = cwd.into();
                 cached.reasoning_effort = reasoning_effort.map(str::to_owned);
+                cached.service_tier = service_tier.map(str::to_owned);
                 cached.shell_config = shell_config;
                 cached.dynamic_tools = dynamic_tools;
                 cached.queue.clear();
@@ -314,6 +319,7 @@ impl Agent {
             rerouted_model: None,
             cwd: cwd.into(),
             reasoning_effort: reasoning_effort.map(str::to_owned),
+            service_tier: service_tier.map(str::to_owned),
             restore_method: None,
             image_prompt: false,
             manual_compact: kind.protocol() == Protocol::Codex,
@@ -369,6 +375,9 @@ impl Agent {
                 }
             }
             if method == "turn/start" {
+                if let Some(tier) = &self.service_tier {
+                    params["serviceTierForTurn"] = json!(tier);
+                }
                 self.instructions.attach(&mut params);
                 let result = self.rpc.request(method, params).await?;
                 self.turn = result["turn"]["id"].as_str().map(str::to_owned);

@@ -60,7 +60,16 @@ pub(crate) async fn list_with_env(
                 let id = model["model"]
                     .as_str()
                     .context("Missing model identifier")?;
-                models.push(json!({"id":id,"name":model["displayName"].as_str().unwrap_or(id),"resolved_model":model["resolvedModel"],"reasoning_efforts":efforts(model),"default_reasoning_effort":model["defaultReasoningEffort"],"is_default":model["isDefault"]}));
+                models.push(json!({
+                    "id": id,
+                    "name": model["displayName"].as_str().unwrap_or(id),
+                    "resolved_model": model["resolvedModel"],
+                    "reasoning_efforts": efforts(model),
+                    "default_reasoning_effort": model["defaultReasoningEffort"],
+                    "is_default": model["isDefault"],
+                    "service_tiers": codex_service_tiers(model),
+                    "default_service_tier": model["defaultServiceTier"],
+                }));
             }
             let Some(next) = page["nextCursor"].as_str() else {
                 break;
@@ -103,10 +112,47 @@ pub(crate) async fn list_with_env(
             let id = model["value"]
                 .as_str()
                 .context("Missing model identifier")?;
-            models.push(json!({"id":id,"name":model["displayName"].as_str().unwrap_or(id),"resolved_model":model["resolvedModel"],"reasoning_efforts":efforts(model),"default_reasoning_effort":model["defaultReasoningEffort"],"is_default":id=="default"}));
+            models.push(json!({
+                "id": id,
+                "name": model["displayName"].as_str().unwrap_or(id),
+                "resolved_model": model["resolvedModel"],
+                "reasoning_efforts": efforts(model),
+                "default_reasoning_effort": model["defaultReasoningEffort"],
+                "is_default": id == "default",
+                "service_tiers": claude_service_tiers(model),
+            }));
         }
     }
     Ok(json!({"agent":provider.name(),"status":"available","models":models}))
+}
+
+fn codex_service_tiers(model: &Value) -> Vec<Value> {
+    if let Some(tiers) = model["serviceTiers"].as_array().filter(|v| !v.is_empty()) {
+        return tiers.clone();
+    }
+    // Older app-servers can publish bare speed IDs alongside an empty serviceTiers.
+    model["additionalSpeedTiers"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(Value::as_str)
+        .map(|id| {
+            let name = match id {
+                "fast" | "priority" => "Fast",
+                "ultrafast" => "Ultrafast",
+                _ => id,
+            };
+            json!({"id":id,"name":name})
+        })
+        .collect()
+}
+
+fn claude_service_tiers(model: &Value) -> Vec<Value> {
+    if model["supportsFastMode"] == true {
+        vec![json!({"id":"fast","name":"Fast"})]
+    } else {
+        vec![]
+    }
 }
 
 fn acp_model(entry: &Value, options: &Value, default: &Value) -> Value {
@@ -188,6 +234,39 @@ pub(crate) async fn acp_ready(
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn codex_tiers_preserve_native_order_labels_and_future_options() {
+        let model = json!({
+            "serviceTiers":[
+                {"id":"priority","name":"Fast","description":"2x speed"},
+                {"id":"ultrafast","name":"Ultrafast"},
+                {"id":"custom","name":"Other"}
+            ],
+            "additionalSpeedTiers":["fast"]
+        });
+        assert_eq!(json!(codex_service_tiers(&model)), model["serviceTiers"]);
+        assert_eq!(
+            codex_service_tiers(&json!({
+                "serviceTiers":[], "additionalSpeedTiers":["fast","ultrafast"]
+            })),
+            vec![
+                json!({"id":"fast","name":"Fast"}),
+                json!({"id":"ultrafast","name":"Ultrafast"})
+            ]
+        );
+        assert!(codex_service_tiers(&json!({"model":"gpt-6.2-sol"})).is_empty());
+    }
+
+    #[test]
+    fn claude_requires_explicit_model_support() {
+        assert!(claude_service_tiers(&json!({"value":"opus"})).is_empty());
+        assert!(claude_service_tiers(&json!({"supportsFastMode":false})).is_empty());
+        assert_eq!(
+            claude_service_tiers(&json!({"supportsFastMode":true})),
+            vec![json!({"id":"fast","name":"Fast"})]
+        );
+    }
+
     #[test]
     fn acp_levels_come_from_selected_model_configuration() {
         let model = json!({"value":"neon","name":"Neon"});

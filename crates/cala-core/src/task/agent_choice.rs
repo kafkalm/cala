@@ -9,6 +9,7 @@ pub(crate) struct AgentChoice {
     pub(crate) model: Option<Option<String>>,
     pub(crate) permission_mode: Option<String>,
     pub(crate) reasoning_effort: Option<String>,
+    pub(crate) service_tier: Option<String>,
 }
 pub(crate) fn optional_selection<'de, D: serde::Deserializer<'de>>(
     d: D,
@@ -86,6 +87,7 @@ impl AgentChoice {
                 }),
             permission_mode: access,
             reasoning_effort: self.reasoning_effort.as_deref(),
+            service_tier: self.service_tier.as_deref(),
         })
     }
 }

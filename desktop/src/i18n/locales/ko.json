@@ -1,4 +1,6 @@
 {
+  "modelSpeed": "속도",
+  "standardSpeed": "표준",
   "selectBranch": "브랜치 선택",
   "useTopicTree": "Topic 작업 공간 사용",
   "localBranches": "로컬",

@@ -101,6 +101,7 @@ for line in sys.stdin:
             item['supportedReasoningEfforts'] = [{'reasoningEffort':level} for level in ('low','medium','high','xhigh')]
         if not more and os.getenv('CALA_TEST_CODEX_ROOT'):
             item['defaultReasoningEffort']='xhigh'
+            item['serviceTiers']=[{'id':'priority','name':'Fast'},{'id':'ultrafast','name':'Ultrafast'}]
         if (Path(os.environ.get('CODEX_HOME','/nonexistent'))/'fixture-basic').exists():
             if more: item['supportedReasoningEfforts']=[{'reasoningEffort':'low'}]
             else: item={'model':'basic-only','displayName':'Basic only'}
@@ -242,6 +243,10 @@ for line in sys.stdin:
             event('item/completed', {'threadId':thread,'turnId':turn,'item':{
                 'id':'log','type':'commandExecution','aggregatedOutput':'日志'*60000}})
             complete(turn, text='Research complete')
+            continue
+        if prompt == 'fixture-speed':
+            event('fixture/speed', {'pid':os.getpid(), 'tier':params.get('serviceTierForTurn')})
+            complete(turn)
             continue
         if prompt == 'fixture-effort':
             event('fixture/effort', {'pid':os.getpid(), 'effort':params.get('effort')})

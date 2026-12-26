@@ -1,3 +1,4 @@
+import {projectAgentChoice,type ProjectSummary} from './project';
 import type {WorkspaceApi} from '../../api/workspace';
 import {useSettingSave} from './useSettingSave';
 import {ExtensionDefaults,ExtensionEditor,ExtensionMode,settingsEntries} from './ExtensionDefaults';
@@ -17,7 +18,7 @@ import {SubmitButton} from '../../ui/SubmitButton';
 import {ChoicePicker} from '../../ui/ChoicePicker';
 import {AgentPicker,useInstalledAgents,type AgentSelection} from '../topics/AgentPicker';
 
-export type SettingsProject={cardContext?:import('./ExtensionPreview').PreviewContext;id:string;name:string;icon?:string|null;workdir?:string|null;default_agent?:string;default_provider_id?:string|null;default_model?:string|null;default_worktree?:boolean};
+export type SettingsProject=ProjectSummary & {cardContext?:import('./ExtensionPreview').PreviewContext};
 type Platform='feishu'|'slack';
 type Binding={project_id:string;account:string;kind:string;target:string;platform?:Platform};
 type Destination={account:string;target:string};
@@ -58,7 +59,7 @@ export function ProjectSettings({back,project,inspirationId,api,appearance,hostI
   const installed=useInstalledAgents(api,hostId);
   const [tab,setTab]=useState(initialTab);
   useEffect(()=>setTab(initialTab),[initialTab]);
-  const [agent,setAgent]=useState(()=>choice(project.default_agent,project.default_model,project.default_provider_id));
+  const [agent,setAgent]=useState<AgentSelection>(()=>projectAgentChoice(project));
   const [accountError,setAccountError]=useState('');
   const [fallback,setFallback]=useState<{account:string|null;auto_switch:boolean}>();
   useEffect(()=>{let active=true;setFallback(undefined);api<{account:string|null;auto_switch:boolean}>('projectAccount',{hostId,id:project.id}).then(v=>{if(active)setFallback(v)}).catch(e=>{if(active)setAccountError(workspaceError(e))});return()=>{active=false}},[api,hostId,project.id]);
@@ -73,12 +74,12 @@ export function ProjectSettings({back,project,inspirationId,api,appearance,hostI
   const [saving,setSaving]=useState(false),[error,setError]=useState('');
 
   useEffect(()=>{
-    setAgent(choice(project.default_agent,project.default_model,project.default_provider_id));
+    setAgent(projectAgentChoice(project));
   },[project.id,hostId]);
   useEffect(()=>{
     let current=true;
     setCommander(undefined);setDestinations(undefined);setCommanderError('');setMessageError('');setError('');
-    readCommander(api,hostId,project.id).then(value=>{if(current){setCommander(value);setCommanderChoice(choice(value?.agent||'agy',value?.model))}}).catch(e=>{if(current)setCommanderError(workspaceError(e))});
+    readCommander(api,hostId,project.id).then(value=>{if(current){setCommander(value);setCommanderChoice(value?{...value,model:value.model??undefined}:choice('agy'))}}).catch(e=>{if(current)setCommanderError(workspaceError(e))});
     const catalog=hostId?Promise.all([accountApi<Account[]>('accounts'),accountApi<Account[]>('slackAccounts')]).then(([feishu,slack])=>({feishu,slack})):connections();
     const bindings=hostId?accountApi<Binding[]>('remoteChannels',{executor:hostId,project:project.id}):Promise.all([
       accountApi<{bindings:Binding[]}>('feishuBindings'),accountApi<{bindings:Binding[]}>('slackBindings'),accountApi<(Binding&{owner:string})[]>('externalChannels',{project:project.id})
@@ -96,11 +97,11 @@ export function ProjectSettings({back,project,inspirationId,api,appearance,hostI
   }
   function changeAgent(value:AgentSelection){
     setAgent(value);
-    worker.save(()=>execution('projectSettings',{default_agent:value.agent,default_provider_id:value.provider_id??null,default_model:value.model??null}));
+    worker.save(()=>execution('projectSettings',{default_agent:value.agent,default_provider_id:value.provider_id??null,default_model:value.model??null,default_reasoning_effort:value.reasoning_effort??null,default_service_tier:value.service_tier??null}));
   }
   function changeCommander(value:AgentSelection|null){
     if(value)setCommanderChoice(value);
-    const config=value?{agent:value.agent,model:value.model||null}:null;
+    const config=value?{agent:value.agent,model:value.model||null,reasoning_effort:value.reasoning_effort,service_tier:value.service_tier}:null;
     setCommander(config);
     void saveProjectExecution(hostId,project.id,()=>lead.save(()=>execution('setOrchestrator',{config})));
   }

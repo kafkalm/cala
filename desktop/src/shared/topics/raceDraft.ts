@@ -29,7 +29,7 @@ export function entriesFor(agent:AgentSelection,lead:AgentSelection|null,install
 export function selection(config?:SessionChoice):AgentSelection|undefined{
   if(!config)return;
   return {agent:config.agent,model:config.model??undefined,provider_id:config.provider_id??undefined,
-    permission_mode:config.permission_mode,reasoning_effort:config.reasoning_effort??undefined};
+    permission_mode:config.permission_mode,reasoning_effort:config.reasoning_effort??undefined,service_tier:config.service_tier??undefined};
 }
 
 export const hasOpenTopicRace=(races:Race[]=[])=>races.some(r=>!r.commander&&!r.decision);

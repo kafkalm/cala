@@ -202,17 +202,18 @@ async fn action(State(app): State<Arc<App>>, Json(body): Json<Value>) -> ApiResu
 
 fn agent_settings(tx: &Connection, b: &Value) -> Result<Value> {
     let agent = b["agent"].as_str().unwrap_or("codex");
-    let mut settings = json!({"agent":agent,"provider_id":b["provider_id"],"model":b["model"],"reasoning_effort":b["reasoning_effort"],"space":b["space"],"project":b["project"],"reference":b["reference"]});
+    let mut settings = json!({"agent":agent,"provider_id":b["provider_id"],"model":b["model"],"reasoning_effort":b["reasoning_effort"],"service_tier":b["service_tier"],"space":b["space"],"project":b["project"],"reference":b["reference"]});
     if b["provider_id"].is_null() {
-        if let Some((provider, model, effort)) = tx
+        if let Some((provider, model, effort, tier)) = tx
             .query_row(
-                "SELECT provider_id,model,reasoning_effort FROM agent_defaults WHERE agent=?",
+                "SELECT provider_id,model,reasoning_effort,service_tier FROM agent_defaults WHERE agent=?",
                 [agent],
                 |r| {
                     Ok((
                         r.get::<_, String>(0)?,
                         r.get::<_, Option<String>>(1)?,
                         r.get::<_, Option<String>>(2)?,
+                        r.get::<_, Option<String>>(3)?,
                     ))
                 },
             )
@@ -221,6 +222,9 @@ fn agent_settings(tx: &Connection, b: &Value) -> Result<Value> {
             settings["provider_id"] = provider.into();
             if settings["model"].is_null() {
                 settings["model"] = model.into();
+                if settings["service_tier"].is_null() {
+                    settings["service_tier"] = tier.into();
+                }
             }
             if settings["reasoning_effort"].is_null() {
                 settings["reasoning_effort"] = effort.into();

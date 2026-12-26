@@ -1,4 +1,6 @@
 {
+  "modelSpeed": "Speed",
+  "standardSpeed": "Standard",
   "selectBranch": "Select branch",
   "useTopicTree": "Use Topic workspace",
   "localBranches": "Local",

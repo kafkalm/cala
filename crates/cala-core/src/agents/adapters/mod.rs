@@ -38,6 +38,7 @@ pub(crate) struct Launch<'a> {
     pub resume: bool,
     pub model: Option<&'a str>,
     pub effort: Option<&'a str>,
+    pub service_tier: Option<&'a str>,
     pub env: &'a mut Vec<(String, String)>,
     pub bridge: Option<&'a crate::agent_mcp::Bridge>,
 }
