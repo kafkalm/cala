@@ -2,7 +2,7 @@
   max-height:min(320px,40dvh);
   mask-image:linear-gradient(to bottom,transparent,#000 var(--top,0px),#000 calc(100% - var(--bottom,0px)),transparent);
   overflow-y:auto;scrollbar-width:thin;scrollbar-color:var(--seam) transparent;
-  scroll-padding-block:4px;overscroll-behavior-y:auto;
+  overflow-anchor:none;scroll-padding-block:4px;overscroll-behavior-y:auto;
 }
 .session-tree[data-more-above] {--top:14px}
 .session-tree[data-more-below] {--bottom:12px}

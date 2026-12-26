@@ -118,8 +118,8 @@ test('a large card promotes delegated requests and live sessions without hiding 
   const tasks=[lead,task('running',null,'running'),task('a'),task('b'),task('c'),
     task('queued',null,'queued'),task('recent'),task('request','team','waiting_for_approval')];
   const {top,branches}=sessionTree(tasks,raceBoard(tasks,[main]).current);
-  assert.deepEqual(orderSessions(top,branches).map(nodeKey),['race',lead.id,tasks[1].id,tasks[5].id,tasks[6].id]);
-  assert.deepEqual(orderSessions(top.slice(0,4),branches),top.slice(0,4));
+  assert.deepEqual(orderSessions(top,branches,true).map(nodeKey),['race',lead.id,tasks[1].id,tasks[5].id,tasks[6].id]);
+  assert.deepEqual(orderSessions(top.slice(0,4),branches,false),top.slice(0,4));
 });
 
 test('global race decisions keep executor identity and wait for nested rounds only',()=>{
@@ -145,4 +145,23 @@ test('ordinary session children nest under their creator, independent sessions s
  const {top,branches}=sessionTree([parent,child,other],[]);
  assert.deepEqual(top.map(nodeKey),[parent.id,other.id]);
  assert.deepEqual(branches.get('p').map(nodeKey),[child.id]);
+});
+
+test('overflow prioritizes actionable sessions and unread results without reversing creation order',()=>{
+ const tasks=[task('old'),task('working',null,'running'),task('read'),{...task('unread'),unread_event:12},
+   {...task('later'),attention:{kind:'reply',manual:true}},task('approval',null,'waiting_for_approval'),
+   {...task('dismissed'),attention:{kind:'reply',dismissed:true}}, {...task('second'),unread_event:18}];
+ const {top,branches}=sessionTree(tasks,[]);
+ const order=overflow=>orderSessions(top,branches,overflow).map(n=>n.task.title);
+ assert.deepEqual(order(false),tasks.map(t=>t.title));
+ assert.deepEqual(order(true),['later','approval','unread','second','working','old','read','dismissed']);
+ tasks[3].unread_event=undefined;
+ assert.deepEqual(order(true),['later','approval','second','working','old','read','unread','dismissed']);
+});
+
+test('a collapsed parent inherits a nested request ahead of unread and running sessions',()=>{
+ const tasks=[{...task('news'),unread_event:12},task('work',null,'running'),task('parent'),
+   {...task('child',null,'needs_input'),parent_task_id:'parent'}];
+ const {top,branches}=sessionTree(tasks,[]);
+ assert.deepEqual(orderSessions(top,branches,true).map(n=>n.task.title),['parent','news','work']);
 });

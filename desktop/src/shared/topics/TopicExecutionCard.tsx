@@ -33,9 +33,9 @@ export type ExecutionDevice={name:string;state?:string;stale?:boolean;device_typ
 export type OpenTask = (task: ExecutionTask, trigger: HTMLElement, event?: React.MouseEvent) => void;
 export type ExecutionTask=SessionTask&ExecutionMetrics&{worktree?:string|null;raceChild?:boolean;preview?:TaskPreview|null};
 
-function SessionList({nodes,branches,render}:{nodes:SessionNode[];branches:Map<string,SessionNode[]>;render:(node:SessionNode)=>React.ReactNode}){
+function SessionList({nodes,branches,render,overflow,setOverflow}:{overflow:boolean;setOverflow:(value:boolean)=>void;nodes:SessionNode[];branches:Map<string,SessionNode[]>;render:(node:SessionNode)=>React.ReactNode}){
   const [held,hold]=useState<string[]>();
-  const sorted=orderSessions(nodes,branches);
+  const sorted=orderSessions(nodes,branches,overflow);
   // Keep rows under the pointer or keyboard stable while the snapshot updates.
   let rows=sorted;
   if(held){
@@ -54,9 +54,16 @@ function SessionList({nodes,branches,render}:{nodes:SessionNode[];branches:Map<s
   }
   const observe=React.useCallback((el:HTMLDivElement|null)=>{
     if(!el)return;
-    const observer=new ResizeObserver(()=>edges(el));
+    const measure=()=>{
+      if(!el.clientHeight)return;
+      edges(el);
+      setOverflow(el.scrollHeight>el.clientHeight+2);
+    }
+    const observer=new ResizeObserver(measure);
     observer.observe(el);
-    edges(el);
+    // A preview can grow while the container stays at its height limit.
+    for(const child of el.children)observer.observe(child);
+    measure();
     return ()=>observer.disconnect();
   },[nodes.length]);
   function pin(){if(!held)hold(rows.map(nodeKey))}
@@ -100,6 +107,7 @@ export function TopicExecutionCard({title,projectHeading,topic,order=defaultExte
   const single=visible.length===1?visible[0]:undefined;
   const sharedTitle=!rounds&&!single?.orchestrate&&single?.title===title;
   const races=rounds?[...rounds.current,...rounds.history]:[];
+  const [overflow,setOverflow]=useState(false);
   const {top,branches,large}=sessionTree(tasks,races);
   function renderNode(node:SessionNode,child=false,history=false):React.ReactNode{
     if('task' in node)return row(node.task,{history,child});
@@ -208,7 +216,7 @@ export function TopicExecutionCard({title,projectHeading,topic,order=defaultExte
       </button>}
       <Collapsible.Panel className="session-branch">
         {(entry==null||adopted)&&<span className="execution-task-meta"><TaskMetadata task={task} order={order}/></span>}
-        <div className="session-children">{orderSessions(team,branches).map(node=>renderNode(node,true,history))}</div>
+        <div className="session-children">{orderSessions(team,branches,large&&overflow).map(node=>renderNode(node,true,history))}</div>
       </Collapsible.Panel>
     </Collapsible.Root>;
   }
@@ -228,7 +236,7 @@ export function TopicExecutionCard({title,projectHeading,topic,order=defaultExte
         <span className="execution-title"><ChevronDown size={14}/>{visible.some(isUnread)&&<span className="activity-dot" role="img" aria-label={uiText('unread')}/>}<strong title={title}>{title}</strong></span>
       </summary>
       <CardExtensions onGit={onGit} topic={topic} tasks={visible} order={order} zones={zones} api={api} refresh={refresh}>
-        {large?<SessionList nodes={top} branches={branches} render={node=>renderNode(node)}/>:
+        {large?<SessionList nodes={top} {...{branches,overflow,setOverflow}} render={node=>renderNode(node)}/>:
           <div className="session-tree">{top.map(node=>renderNode(node))}</div>}
         {large&&<SessionDirectory {...{title,topic,tasks,races,onTask,onAttention}}/>}
       </CardExtensions>

@@ -1,4 +1,4 @@
-import {boardTaskStatus,type PendingTask,type indexBoard} from '../spaces/boardModel';
+import {boardTaskStatus,isUnread,type PendingTask,type indexBoard} from '../spaces/boardModel';
 import {workspaceRef} from '../../api/workspaceSnapshot';
 import {uiText} from '../../i18n/catalog.cjs';
 import {entryLabel,taskHeading,latestAdoption,type Race} from './raceDraft';
@@ -148,29 +148,31 @@ export function sessionState(task:ExecutionTask){
 export function sessionRank(task:ExecutionTask){
   const state=sessionState(task);
   if(state==='attention')return task.status==='waiting_for_approval'||boardTaskStatus(task)==='needs_input'?0:1;
-  return state==='working'?(task.status==='running'?2:3):4;
+  if(isUnread(task))return 2;
+  return state==='working'?(task.status==='running'?3:4):5;
 }
 
 export const nodeKey=(node:SessionNode)=>'task' in node?node.task.id:node.round.race.id;
 
 // A team inherits its most urgent child's position. Keep live race controls in view.
-export function orderSessions(nodes:SessionNode[],branches:Map<string,SessionNode[]>){
-  if(nodes.length<=4)return nodes;
+export function orderSessions(nodes:SessionNode[],branches:Map<string,SessionNode[]>,overflow:boolean){
+  if(!overflow)return nodes;
   function rank(node:SessionNode):number{
     if('round' in node){
       const {race,groups}=node.round;
-      if(!race.decision)return -1;
+      if(!race.decision){
+        if(race.needs_decision??(!node.round.pending&&!race.automatic))return -1;
+        return Math.min(3,...groups.flat().map(sessionRank));
+      }
       const winner=groups[race.roots.indexOf(race.decision)]?.[0];
-      return winner?rank({task:winner}):4;
+      return winner?rank({task:winner}):5;
     }
     const {task}=node;
     let value=sessionRank(task);
-    if(task.orchestrate){
-      for(const child of branches.get(workspaceRef(task.id).id)??[])value=Math.min(value,rank(child));
-    }
+    for(const child of branches.get(workspaceRef(task.id).id)??[])value=Math.min(value,rank(child));
     return value;
   }
-  const sorted=nodes.map((node,index)=>({node,index,rank:rank(node)}))
-    .sort((a,b)=>a.rank-b.rank||b.index-a.index);
+  const sorted=nodes.map(node=>({node,rank:rank(node)}))
+    .sort((a,b)=>a.rank-b.rank);
   return sorted.map(item=>item.node);
 }

@@ -42,15 +42,15 @@ function directoryRows(topic:Props['topic'],tasks:ExecutionTask[],races:BoardRac
       group.forEach((t,n)=>contestants.set(t.id,{path,index:n===0?i:undefined}));
     });
   }
-  return tasks.map((task,i)=>{
+  return tasks.map(task=>{
     const race=contestants.get(task.id);
     const parent=task.parent_task_id?parents.get(task.parent_task_id):!task.orchestrate&&task.orchestration_id?parents.get(task.orchestration_id):undefined;
     const context=[race?.path,parent||(!race&&task.orchestrate?uiText('collaborate'):''),task.session.model].filter(Boolean).join(' · ');
     const name=taskHeading(task,race?.index,topic);
     const agent=agentDescription(task);
     const text=[name,context,agent.title,task.title].join(' ').toLocaleLowerCase();
-    return {task,name,context,agent,text,i,state:sessionState(task),rank:sessionRank(task)};
-  }).sort((a,b)=>a.rank-b.rank||b.i-a.i);
+    return {task,name,context,agent,text,state:sessionState(task),rank:sessionRank(task)};
+  }).sort((a,b)=>a.rank-b.rank);
 }
 
 function SessionResults({title,topic,tasks,races,close,select}:Pick<Props,'title'|'topic'|'tasks'|'races'>&{close:()=>void;select:(task:ExecutionTask,event?:React.MouseEvent)=>void}){
