@@ -105,7 +105,7 @@ export function pastePairingLink() {
 
 export async function pairDevice(code: string, deviceName = uiText('toolsBrowser')) {
   if (nativeMobile) {
-    const result = await nativeMobile.call({ op: 'pair', invitation: code, deviceName: 'Cala iPhone' });
+    const result = await nativeMobile.call({ op: 'pair', invitation: code });
     nativeMobile.scope = result.scope || '';
     nativeMobile.paired = true;
     return;

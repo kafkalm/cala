@@ -127,6 +127,9 @@ impl Db {
             project TEXT PRIMARY KEY REFERENCES projects(id) ON DELETE CASCADE, entries TEXT NOT NULL)")?;
         tx.execute_batch("CREATE TABLE IF NOT EXISTS topic_git_base (topic_id TEXT PRIMARY KEY REFERENCES topics(id) ON DELETE CASCADE, oid TEXT NOT NULL)")?;
         tx.execute_batch("CREATE TABLE IF NOT EXISTS revoked_pairing_grants (id TEXT PRIMARY KEY NOT NULL, token_digest BLOB NOT NULL)")?;
+        if !tx.column_exists(None, "paired_devices", "mobile_model")? {
+            tx.execute_batch("ALTER TABLE paired_devices ADD COLUMN mobile_model TEXT")?;
+        }
         tx.execute_batch("CREATE TABLE IF NOT EXISTS paired_device_hosts (device_id TEXT PRIMARY KEY REFERENCES paired_devices(id) ON DELETE CASCADE, host_id TEXT NOT NULL)")?;
         tx.execute_batch("CREATE TABLE IF NOT EXISTS pairing_short_code (singleton INTEGER PRIMARY KEY CHECK(singleton=1), data TEXT NOT NULL, digest BLOB NOT NULL)")?;
         tx.execute_batch(

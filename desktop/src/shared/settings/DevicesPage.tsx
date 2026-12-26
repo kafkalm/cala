@@ -16,7 +16,7 @@ import {KeyRound,Monitor,Plus,RefreshCw} from 'lucide-react';
 
 
 type Peer={host_id:string;name:string;state:string};
-type Device={mesh?:boolean;id:string;name:string;host_id?:string|null};
+type Device={mobile_model?:string|null;mesh?:boolean;id:string;name:string;host_id?:string|null};
 export function DevicesPage({api,openProject,spaceId,tools:Tools}:{tools:React.ComponentType<DeviceToolsProps>;api:WorkspaceApi;openProject:(host:string,project:RemoteProject)=>Promise<void>;spaceId:string}) {
 
   const hostControls=canManageDevices();
@@ -33,7 +33,7 @@ export function DevicesPage({api,openProject,spaceId,tools:Tools}:{tools:React.C
   const byHost=new Map<string,MapPeer>(peers.map(peer=>[peer.host_id,{...peer,outgoing:true,grants:[]}]));
   for(const device of devices){
     const key=device.host_id||('grant:'+device.id);
-    const relation=byHost.get(key)??{host_id:key,name:device.name,state:'unknown',outgoing:false,grants:[]};
+    const relation=byHost.get(key)??{host_id:key,mobile_model:device.mobile_model,name:device.name,state:'unknown',outgoing:false,grants:[]};
     relation.grants.push(device.id);
     byHost.set(key,relation);
   }

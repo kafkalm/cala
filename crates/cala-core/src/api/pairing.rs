@@ -103,6 +103,42 @@ pub(super) fn db_error(error: rusqlite::Error) -> ApiError {
     )
 }
 
+// Reuse the grant lookup. Old clients send no model, and reconnects normally
+// need only a read. Keep custom labels independent of the device illustration.
+pub(super) fn authorize_client(
+    db: &crate::Db,
+    token: &str,
+    headers: &axum::http::HeaderMap,
+) -> Result<bool, ApiError> {
+    use rusqlite::OptionalExtension;
+    let Some(model @ ("iPhone" | "iPhone Duo" | "iPad" | "Android")) = headers
+        .get("x-cala-device-model")
+        .and_then(|value| value.to_str().ok())
+    else {
+        return authorized_device(db, token);
+    };
+    let owner = digest(token);
+    let conn = db.0.lock().unwrap();
+    let changed = conn
+        .query_row(
+            "SELECT mobile_model IS NOT ?1 FROM paired_devices WHERE token_digest=?2",
+            params![model, owner],
+            |row| row.get::<_, bool>(0),
+        )
+        .optional()
+        .map_err(db_error)?;
+    if changed == Some(true) {
+        conn.execute(
+            "UPDATE paired_devices SET mobile_model=?1,
+             name=CASE WHEN name IN ('Cala iPhone','Cala iPhone Duo','Cala iPad','Cala Android')
+                       THEN 'Cala ' || ?1 ELSE name END WHERE token_digest=?2",
+            params![model, owner],
+        )
+        .map_err(db_error)?;
+    }
+    Ok(changed.is_some())
+}
+
 pub(super) fn authorized_device(db: &crate::Db, token: &str) -> Result<bool, ApiError> {
     authorized_digest(db, digest(token))
 }
@@ -427,7 +463,7 @@ fn consume(app: &App, code: &str, name: &str, host_id: Option<&str>) -> ApiResul
 async fn devices(State(app): State<Arc<App>>) -> ApiResult {
     let conn = app.db.0.lock().unwrap();
     let mut stmt = conn
-        .prepare("SELECT d.id,d.name,d.paired_at,h.host_id,EXISTS(SELECT 1 FROM mesh_grants WHERE device=d.id) FROM paired_devices d LEFT JOIN paired_device_hosts h ON h.device_id=d.id ORDER BY d.paired_at,d.id")
+        .prepare("SELECT d.id,d.name,d.paired_at,h.host_id,EXISTS(SELECT 1 FROM mesh_grants WHERE device=d.id),d.mobile_model FROM paired_devices d LEFT JOIN paired_device_hosts h ON h.device_id=d.id ORDER BY d.paired_at,d.id")
         .map_err(db_error)?;
     let devices = stmt
         .query_map([], |row| {
@@ -435,7 +471,8 @@ async fn devices(State(app): State<Arc<App>>) -> ApiResult {
                 "id": row.get::<_, String>(0)?,
                 "name": row.get::<_, String>(1)?,
                 "paired_at": row.get::<_, i64>(2)?,
-                "host_id": row.get::<_, Option<String>>(3)?, "mesh":row.get::<_,bool>(4)?
+                "host_id": row.get::<_, Option<String>>(3)?, "mesh":row.get::<_,bool>(4)?,
+                "mobile_model": row.get::<_, Option<String>>(5)?
             }))
         })
         .map_err(db_error)?

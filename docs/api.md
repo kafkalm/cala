@@ -487,6 +487,8 @@ App 调用**浏览设备本机的 Core**，用本机管理凭据开关预览。�
 {"expires_at":1800000000,"qr_payload":{"version":1,"host_id":"…","local_url":"http://192.168.1.20:4318","remote_url":"https://mini.example.com","code":"…"}}
 ```
 
+**已配对设备重连** 时，iOS 在带配对凭据的请求中发送 `X-Cala-Device-Model`（`iPhone`、`iPhone Duo`、`iPad`）。Core 仅在型号变化时更新对应记录和默认名称，保留自定义名称及原授权。`GET /v1/devices` 返回可空的 `mobile_model`。旧客户端可省略此请求头。
+
 **手机首次扫码** 后向匹配的主机提交 `POST /v1/pairing/claim`，请求体为 `{"code":"…","device_name":"iPhone"}`。成功返回 `{"device_id":"…","token":"…"}`。邀请码有效五分钟，只能成功兑换一次。手机保存 host_id、两个入口、device_id，并把 token 放入系统安全存储。
 
 **Wi-Fi / 5G 切换约定（客户端负责）**

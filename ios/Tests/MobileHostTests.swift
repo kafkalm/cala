@@ -5,7 +5,14 @@ import WebKit
 // Integration fixture: scripts/run-ios-fixture.cjs. Never uses the user's Core.
 @MainActor
 final class MobileHostTests: XCTestCase {
-    private let base = URL(string: "http://127.0.0.1:5165")!
+    func testPairingName() {
+        XCTAssertEqual(MobileHost.deviceModel(machine: "iPhone19,4"), "iPhone Duo")
+        XCTAssertEqual(MobileHost.deviceModel(machine: "iPhone19,1"), "iPhone")
+        XCTAssertEqual(MobileHost.deviceModel(machine: "iPad16,3"), "iPad")
+    }
+
+    private let base = URL(string: ProcessInfo.processInfo.environment["CALA_UI_FIXTURE_ORIGIN"]
+        .flatMap { $0.isEmpty ? nil : $0 } ?? "http://127.0.0.1:5165")!
     private func fixture(_ path: String, method: String = "GET", body: [String: Any]? = nil) async throws -> [String: Any] {
         var request = URLRequest(url: URL(string: path, relativeTo: base)!)
         request.httpMethod = method
@@ -482,6 +489,31 @@ final class MobileHostTests: XCTestCase {
         try await wait("document.querySelector('.topic-attach-button:disabled') && !document.querySelector('\(topic) [role=alert]')")
         try await wait("document.querySelector('\(topic) button[type=submit]:enabled')")
         try await snapshot("Topic files restored")
+    }
+
+    func testLegacyDeviceRefreshOnReconnect() async throws {
+        do { _ = try await fixture("/health") } catch { throw XCTSkip("Run the isolated iOS fixture first") }
+        let invitation = try await fixture("/v1/pairing/invites", method: "POST", body: [:])
+        let data = try JSONSerialization.data(withJSONObject: invitation["qr_payload"]!)
+        let existing = try await fixture("/v1/devices")["devices"] as! [[String: Any]]
+        let ids = Set(existing.compactMap { $0["id"] as? String })
+        let original = MobileHost()
+        _ = try await original.handle(["op": "pair", "invitation": String(decoding: data, as: UTF8.self),
+                                       "deviceName": "Cala iPhone"])
+        let before = try await fixture("/v1/devices")["devices"] as! [[String: Any]]
+        let id = try XCTUnwrap(before.compactMap { $0["id"] as? String }.first { !ids.contains($0) })
+        let restored = MobileHost()
+        for _ in 0..<2 {
+            restored.reconnect()
+            let result = try await restored.handle(["op": "request", "path": "/v1/spaces"])
+            XCTAssertEqual(result["status"] as? Int, 200)
+            let after = try await fixture("/v1/devices")["devices"] as! [[String: Any]]
+            XCTAssertEqual(after.count, before.count)
+            let device = try XCTUnwrap(after.first { $0["id"] as? String == id })
+            XCTAssertEqual(device["name"] as? String, "Cala " + MobileHost.deviceModel)
+            XCTAssertEqual(device["mobile_model"] as? String, MobileHost.deviceModel)
+        }
+        _ = try await fixture("/v1/devices/" + id, method: "DELETE")
     }
 
     func testPairPersistReadAndRevoke() async throws {

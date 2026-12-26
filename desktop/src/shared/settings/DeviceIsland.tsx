@@ -1,3 +1,6 @@
+import ipad from '@assets/shared/devices/ipad.svg';
+import duo from '@assets/shared/devices/duo.svg';
+import android from '@assets/shared/devices/android.svg';
 import desktop from '@assets/shared/devices/desktop.svg';
 import generic from '@assets/shared/devices/generic.svg';
 import laptop from '@assets/shared/devices/laptop.svg';
@@ -20,11 +23,11 @@ export function FiberDots(){
  return <>{fiberDots.map(dot=><circle key={dot.x} cx={dot.x} r={dot.r} fill={dot.color} opacity={dot.opacity}/>)}</>;
 }
 
-const devices={desktop,generic,laptop,mini,phone,server,studio};
-export function DeviceGlyph({kind='generic',model}:{kind?:DeviceInfo['kind']|'phone';model?:string|null}){
+const devices={android,duo,ipad,desktop,generic,laptop,mini,phone,server,studio};
+export function DeviceGlyph({kind='generic',model}:{kind?:keyof typeof devices;model?:string|null}){
  const image=/mac\s?studio/i.test(model||'')?devices.studio:devices[kind];
  return <image href={image} width="160" height="126"/>;
 }
-export function DeviceIllustration({info}:{info?:DeviceInfo}){
- return <svg className="device-island-art" viewBox="0 0 160 126" aria-hidden="true"><DeviceGlyph kind={info?.kind} model={info?.model}/></svg>;
+export function DeviceIllustration({info,fallback}:{info?:DeviceInfo;fallback?:keyof typeof devices}){
+ return <svg className="device-island-art" viewBox="0 0 160 126" aria-hidden="true"><DeviceGlyph kind={info?.kind??fallback} model={info?.model}/></svg>;
 }

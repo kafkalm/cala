@@ -1,10 +1,11 @@
+import {mobileDevice} from './mobileDevice';
 import Waves from '@assets/shared/devices/waves.inline.svg';
 import type {WorkspaceApi} from '../../api/workspace';
 import {uiText} from '../../i18n';
 import React,{useEffect,useRef,useState} from 'react';
 
 import {FiberDots,DeviceIllustration,deviceModel,type DeviceInfo} from './DeviceIsland';
-export type MapPeer={host_id:string;device_id?:string;name:string;state:string;outgoing:boolean;grants:string[]};
+export type MapPeer={mobile_model?:string|null;host_id:string;device_id?:string;name:string;state:string;outgoing:boolean;grants:string[]};
 function permissionLabel(peer:MapPeer){
  if(peer.outgoing && peer.grants.length)return uiText('mutualControl');
  if(peer.outgoing)return uiText('youCanControlThisDevice');
@@ -57,7 +58,7 @@ export function DeviceMap({api,peers,selected,select,disabled}:{api:WorkspaceApi
   <div className="ocean-scroll"><div className="ocean-scene" style={{height}}>
    <svg className="ocean-routes" width={width} height={height} aria-hidden="true">{destinations.map(peer=><DeviceRoute key={peer.host_id} origin={origin} peer={peer} compact={compact}/>)}</svg>
    <button type="button" className="device-node island-node" style={peers.length?{left:origin.x,top:origin.y-62}:{left:'50%',top:'50%',translate:'0 -50%'}} aria-pressed={!selected} disabled={disabled} onClick={()=>select('')}><DeviceIllustration info={info['']}/><strong>{uiText('thisDevice')}</strong><small>{deviceModel(info[''])||'Cala'}</small></button>
-   {destinations.map(peer=><div className="device-map-branch island-destination" data-state={peer.state} key={peer.host_id} style={{left:peer.x,top:peer.y-62}}><button type="button" className="device-node island-node" aria-description={permissionLabel(peer)} aria-pressed={selected===peer.host_id} disabled={disabled} onClick={()=>select(peer.host_id)}><DeviceIllustration info={info[peer.host_id]}/><strong>{peer.name}</strong>{peer.outgoing&&<small><i className="device-state-dot" aria-hidden="true"/>{state(peer.state)}{deviceModel(info[peer.host_id])&&<span> · {deviceModel(info[peer.host_id])}</span>}</small>}</button></div>)}
+   {destinations.map(peer=><div className="device-map-branch island-destination" data-state={peer.state} key={peer.host_id} style={{left:peer.x,top:peer.y-62}}><button type="button" className="device-node island-node" aria-description={permissionLabel(peer)} aria-pressed={selected===peer.host_id} disabled={disabled} onClick={()=>select(peer.host_id)}><DeviceIllustration info={info[peer.host_id]} fallback={peer.outgoing?undefined:mobileDevice(peer.mobile_model??peer.name)}/><strong>{peer.name}</strong>{peer.outgoing&&<small><i className="device-state-dot" aria-hidden="true"/>{state(peer.state)}{deviceModel(info[peer.host_id])&&<span> · {deviceModel(info[peer.host_id])}</span>}</small>}</button></div>)}
   </div></div>
  </div>;
 }

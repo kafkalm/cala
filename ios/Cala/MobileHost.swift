@@ -1,6 +1,7 @@
 import Foundation
 import Security
 import Network
+import UIKit
 
 struct PairingRecord: Codable {
     let hostID: String
@@ -107,7 +108,10 @@ final class MobileHost {
         let lookup = route.hasSuffix("/providers/usage") || route.hasSuffix("/agents/codex/models")
         request.timeoutInterval = lookup ? 60 : timeout
         request.cachePolicy = .reloadIgnoringLocalCacheData
-        if let token { request.setValue("Bearer " + token, forHTTPHeaderField: "Authorization") }
+        if let token {
+            request.setValue("Bearer " + token, forHTTPHeaderField: "Authorization")
+            request.setValue(Self.deviceModel, forHTTPHeaderField: "X-Cala-Device-Model")
+        }
         if let key { request.setValue(key, forHTTPHeaderField: "Idempotency-Key") }
         if let body, !(body is NSNull) {
             request.httpBody = try JSONSerialization.data(withJSONObject: body)
@@ -213,7 +217,23 @@ final class MobileHost {
         throw HostError.message("Cala Pair is unavailable. Try again.")
     }
 
-    private func claim(_ text: String, name: String) async throws -> (PairingRecord, URL) {
+    static func deviceModel(machine: String) -> String {
+        if machine == "iPhone19,4" { return "iPhone Duo" }
+        return machine.hasPrefix("iPad") ? "iPad" : "iPhone"
+    }
+
+    static let deviceModel: String = {
+        #if targetEnvironment(simulator)
+        let machine = ProcessInfo.processInfo.environment["SIMULATOR_MODEL_IDENTIFIER"] ?? UIDevice.current.model
+        #else
+        var system = utsname()
+        uname(&system)
+        let machine = withUnsafeBytes(of: &system.machine) { String(decoding: $0.prefix { $0 != 0 }, as: UTF8.self) }
+        #endif
+        return deviceModel(machine: machine)
+    }()
+
+    private func claim(_ text: String, name: String? = nil) async throws -> (PairingRecord, URL) {
         let invitation = try await resolveInvitation(text)
         let (local, remote, expected, code) = try parseInvitation(invitation)
         var relay: RelayOffer?
@@ -231,7 +251,7 @@ final class MobileHost {
         } catch {
             throw HostError.message("Cannot reach the computer. Check your network.")
         }
-        let (data, response) = try await send(url, path: "/v1/pairing/claim", method: "POST", body: ["code": code, "device_name": name])
+        let (data, response) = try await send(url, path: "/v1/pairing/claim", method: "POST", body: ["code": code, "device_name": name ?? "Cala " + Self.deviceModel])
         if response.statusCode == 401 { throw HostError.message("Invalid or expired pairing invite") }
         guard response.statusCode == 200, let result = try JSONSerialization.jsonObject(with: data) as? [String: Any], let token = result["token"] as? String, let deviceID = result["device_id"] as? String else { throw HostError.message("Connection failed") }
         return (PairingRecord(hostID: id, localURL: local, remoteURL: remote, deviceID: deviceID,
@@ -273,7 +293,7 @@ final class MobileHost {
         guard response.statusCode == 200 else { return }
         let text = String(decoding: data, as: UTF8.self)
         guard try parseInvitation(text).2 == id else { return }
-        var (peer, endpoint) = try await claim(text, name: "Cala iPhone")
+        var (peer, endpoint) = try await claim(text)
         guard var root = savedPairing(), root.deviceID == primary.deviceID,
               let subject = peer.subject, subject == (root.subject ?? "\(root.hostID).\(root.deviceID)") else { return }
         peer.name = name
@@ -364,7 +384,7 @@ final class MobileHost {
 
     func handle(_ body: [String: Any]) async throws -> [String: Any] {
         if body["op"] as? String == "pair" {
-            let (value, url) = try await claim(body["invitation"] as? String ?? "", name: body["deviceName"] as? String ?? "Cala iPhone")
+            let (value, url) = try await claim(body["invitation"] as? String ?? "", name: body["deviceName"] as? String)
             try save(value)
             nextIntroduction.removeAll()
             reconnect()
