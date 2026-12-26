@@ -9,7 +9,7 @@ Host-only management routes return 403 for a valid paired device and 401 for mis
 | GET | `/health` | Host liveness |
 | GET | `/v1/git/worktrees` | Execution host settings `{root:string|null, default_root:string, fetch_before_create:boolean, cleanup_minutes:number}`. |
 | PATCH | `/v1/git/worktrees` | Send any subset of `root` (absolute path or empty string to reset), `fetch_before_create` (boolean), `cleanup_minutes` (30, 120, 1440, 10080 or 0 for archive only). Returns the saved settings. |
-| GET | `/v1/git/worktrees/usage` | On-demand `{count,bytes,topics:[{id,title,project,status,count,bytes}]}` for managed checkouts on the execution host. Topics are sorted by bytes descending and include previous roots and race checkouts. While scanning, returns `{scanning:true,count}` with completed checkouts. Continue with `?poll=true` until `bytes` is present. Unix counts allocated blocks once per hard-linked file. Does not follow symlinks or include the shared Git object database. |
+| GET | `/v1/git/worktrees/usage` | On-demand `{count,bytes,topics:[{id,title,project,status,count,bytes}],cleanup}` for managed checkouts on the execution host. Topics are sorted by bytes descending and include previous roots and race checkouts. While scanning, returns `{scanning:true,count}` with completed checkouts. Continue with `?poll=true` until `bytes` is present. Unix counts allocated blocks once per hard-linked file. Does not follow symlinks or include the shared Git object database. |
 | GET | `/v1/git/versions` | Check the execution host’s Git package manager. Returns `supported`, current and optional target version, command and operation. |
 | POST | `/v1/git/update` | Update Git through its detected package manager, then recheck the version. The host tracks the job across page changes. |
 | GET | `/v1/git` | Live execution-host probe: `{installed:boolean, version:string|null, platform:string}`. Also available through `/v1/hosts/{id}/git`. |
@@ -33,7 +33,8 @@ Host-only management routes return 403 for a valid paired device and 401 for mis
 | POST | `/v1/tasks` | `{topic_id, title, prompt, collaborate?, commander?, agent?, provider_id?, model?, permission_mode?}`. With `collaborate=true`, `commander` overrides the project default for this session only. The worker defaults to the project Agent. |
 | GET | `/v1/tasks/{id}` | Task and Session. `session.active_turn_id` is null when idle or starting. Use `?metrics=true` for just the current turn ID, context usage and output rate fields under `session`. |
 | POST | `/v1/tasks/{id}/run` | Start queued task; retry failed/interrupted task only if no native session ID exists |
-| POST | `/v1/tasks/{id}/reply` | `{prompt}`; start next turn when idle, steer current turn when active |
+| POST | `/v1/tasks/{id}/reply` | `{prompt,expected_idle?,attachments?}` starts the next turn when idle. An active turn can accept steering unless `expected_idle` is true. |
+| POST | `/v1/tasks/{id}/session/restore` | Compatibility endpoint. Returns false without starting an agent or touching the checkout. |
 | POST | `/v1/tasks/read` | Send a map of task IDs to the `unread_event` IDs from the board snapshot. Clears only matching completions on this executor. Paired clients share read state. |
 | POST | `/v1/tasks/{id}/reply-review` | Send `{completed_event}` to mark the latest completed turn as Needs You. Send `{review, dismissed}` with the current `attention.id` and a boolean to dismiss or restore a reminder. A stale ID fails. No message is sent. |
 | POST | `/v1/tasks/{id}/steer` | `{prompt, expected_turn_id}`; never silently starts a new turn |
@@ -105,6 +106,8 @@ Project 默认 Agent 为 `codex`。新 Topic 默认请求 Worktree，无需开�
 执行机缺少可用 Git 时，Project / Space / Inspiration 创建不受影响；尚未启动且没有现存 checkout 的 Task 直接在项目目录运行，并把 `task_execution.worktree` 持久化为 null。安装 Git 后，新任务自动初始化旧项目并使用 Worktree；原目录会话续聊、切换 Agent 或重启仍使用原目录，不迁移已有文件。已有 Worktree 会话缺少 Git 时提示安装，不自动切换目录。Git 检测不缓存；安装变更 PATH 后可能需要重启 Core。无 Git 时回收扫描跳过。
 
 执行机在启动、归档和修改清理时间后触发回收，平时每 5 分钟检查一次。归档后立即检查，`done` 的 Topic 默认保留 2 小时。显式保存的设置优先于旧环境变量 `CALA_WORKTREE_RETENTION_DAYS`。工作树所在磁盘可用空间低于 10 GiB 时，按最近活动时间从旧到新提前回收已闲置 15 分钟的目录。「仅归档时」不受低磁盘空间影响。排队、执行、待输入或审批、竞赛未决和终端占用均阻止回收。同一 Topic 只要还有未读的会话结果或 Cala Bot 关注通知，工作树及其缓存就会保留，即使已归档或磁盘空间不足。全部已读后，下一次检查按原策略判断。子会话、协作执行任务和未采用的竞赛结果不单独计为未读。
+
+执行机会按实际目录合并重复引用。已到期且仅被空闲 Agent 占用时，先请求进程提前检查，等进程退出再重查目录。终端、工作中的进程、挂起的切换或压缩、额度等待都会保留目录。主动文件访问、实时差异和终端退出会续期。归档后再次使用按普通保留期保护，仅归档模式下保护两小时。用量响应中的 `cleanup` 列出最近一轮检查的目录、Topic、原因与时间，不包含命令或聊天内容。
 
 回收保留本地分支。未提交的改动通过 `refs/cala/snapshots/cala/<name>` 保存文件和暂存区，恢复时校验原分支，成功后移除快照引用。继续执行或访问工作区文件会按原路径恢复，查看会话历史不触发恢复。切换分支、detached HEAD、Git 锁或未结束的合并等情况跳过。Git 忽略的 Cargo 缓存目录和带有包管理器标记的 node_modules 允许重建，其他忽略文件保留在原目录。
 
@@ -223,7 +226,13 @@ The [window adapter](../desktop/src/shared/bot/useBotClient.tsx) sends its UUID,
 
 ## Session and turn lifecycle
 
-A Task has exactly one logical Session and a current agent thread ID. Its CLI process remains alive between turns. The following wire method names describe Codex; see [agent protocols](agents.md) for other adapters. In-turn steering is Codex-only; active `/reply` and `/steer` return 409 on other agents, without queuing or restarting. `/reply` uses `turn/start` for an idle thread, `turn/steer` for an active one. For a queued next-turn message, `/reply` accepts `expected_idle: true`: an active Task returns 409 instead of steering. Clients retain that message for explicit retry. If a client needs a strict precondition, use `/steer` with `session.active_turn_id`. Until startup supplies that ID, steering can return 409. A stale/rejected steer stays rejected; Cala does not silently turn it into a new turn.
+A Task has exactly one logical Session and a current agent thread ID. The executor can release an idle CLI process and restore the original native thread on demand. The following wire method names describe Codex; see [agent protocols](agents.md) for other adapters. In-turn steering is Codex-only; active `/reply` and `/steer` return 409 on other agents, without queuing or restarting. `/reply` uses `turn/start` for an idle thread, `turn/steer` for an active one. For a queued next-turn message, `/reply` accepts `expected_idle: true`: an active Task returns 409 instead of steering. Clients retain that message for explicit retry. If a client needs a strict precondition, use `/steer` with `session.active_turn_id`. Until startup supplies that ID, steering can return 409. A stale/rejected steer stays rejected; Cala does not silently turn it into a new turn.
+
+Reading a conversation does not start a process. For eligible Codex, Claude and Pi replies the executor restores the checkout, checks the native thread and imports any intervening messages before accepting the turn. A different thread or a changed turn invalidates preparation. The new `started` event and the success receipt for a keyed continuation commit together. Reuse the same `Idempotency-Key` only for the same request. A 202 or a lost response requires checking `GET /v1/operations/{id}`. Keep the draft while the result is unknown.
+
+The full Task detail advertises `supports_passive_reads: true`. On those executors `GET /v1/tasks/{id}/file`, `/files` and `/changes` accept `existing_only=true` to skip checkout creation and activity updates. A missing checkout returns 404 with `checkout_absent`. Batch path discovery and skill suggestions return empty matches. An explicit file or change request without that flag can restore the checkout independently of the agent.
+
+The process response and each active agent's resource summary can include `retirement` with `reason`, `checked_at` and optional `next_check` in Unix milliseconds. See [session processes](session-processes.md).
 
 Task states:
 

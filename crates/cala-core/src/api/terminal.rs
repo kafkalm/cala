@@ -220,6 +220,7 @@ struct Shell {
     output: mpsc::Receiver<Bytes>,
     ready: Message,
     pin: Option<Arc<()>>,
+    owner: Option<(std::sync::Weak<App>, String)>,
     _startup: Option<tempfile::TempDir>,
 }
 impl Drop for Shell {
@@ -230,10 +231,16 @@ impl Drop for Shell {
         // portable-pty waits for a grace period after SIGHUP. Keep the checkout
         // pinned during that wait without blocking a Core worker.
         let pin = self.pin.take();
+        let owner = self.owner.take();
         tokio::task::spawn_blocking(move || {
             if !matches!(child.try_wait(), Ok(Some(_))) {
                 let _ = child.kill();
                 let _ = child.wait();
+            }
+            if let Some((app, task)) = owner {
+                if let Some(app) = app.upgrade() {
+                    let _ = app.touch_directory(&task);
+                }
             }
             drop(pin);
         });
@@ -315,6 +322,7 @@ fn spawn(cwd: PathBuf, size: PtySize, id: Uuid, pin: Option<Arc<()>>) -> Result<
         output,
         ready,
         pin,
+        owner: None,
         _startup: startup,
     })
 }
@@ -343,7 +351,12 @@ impl Drop for Registration<'_> {
     }
 }
 
-async fn attach(app: &App, task: Option<Uuid>, owner: Owner, mut socket: Socket) -> Result<()> {
+async fn attach(
+    app: &Arc<App>,
+    task: Option<Uuid>,
+    owner: Owner,
+    mut socket: Socket,
+) -> Result<()> {
     let Some(Ok(Message::Text(text))) =
         tokio::time::timeout(Duration::from_secs(15), socket.next()).await?
     else {
@@ -377,6 +390,7 @@ async fn attach(app: &App, task: Option<Uuid>, owner: Owner, mut socket: Socket)
             return Ok(());
         }
     };
+    shell.owner = task.map(|t| (Arc::downgrade(app), t.to_string()));
     let _process = shell
         .child
         .as_ref()

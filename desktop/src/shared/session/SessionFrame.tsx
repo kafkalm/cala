@@ -1,4 +1,5 @@
 import { missingFile, type FilePanel } from './filePanels';
+import { newId } from '../../ui/newId';
 import { sendTurn } from './sendTurn';
 import { Tooltip } from '@base-ui/react/tooltip';
 import { replyAction, replyChange } from './replyReview';
@@ -29,7 +30,7 @@ import { ComposerInput } from './ComposerInput';
 import { compactError, ContextWindow } from './ContextWindow';
 import { VoiceInput } from './VoiceInput';
 import type { SessionReply } from './transcript';
-import { useSendMode, useSessionQueue } from './SessionMessaging';
+import { deliveryStatus, useSendMode, useSessionQueue } from './SessionMessaging';
 import { addAttachments, needsFile, uploadAttachments, type DraftAttachment } from '../../api/attachments';
 import { useAgentAccess } from '../topics/AgentPicker';
 import { SessionConfiguration, type ConfigChange } from './SessionConfiguration';
@@ -190,22 +191,33 @@ export function useSessionFile(api: SessionProps['api'], id: string) {
   const apiRef = useRef(api);
   apiRef.current = api;
   const fileRoot = useRef<RootInfo | null>(null);
+  // Only probe a checkout if its executor understands non-creating reads.
+  const passive = useMemo(() => {
+    let capability: Promise<boolean> | undefined;
+    return () => capability ??= apiRef.current<{ supports_passive_reads?: boolean }>('getTask', { id })
+      .then(task => !!task.supports_passive_reads).catch(() => { capability = undefined; return false; });
+  }, [id]);
   const loadFile = useCallback(
-    async (path: string, event?: number) => {
-      // Inline images and clicked links resolve against the same executor checkout.
-      if (absolute(path) && !/[/\\]attachments[/\\][a-f0-9]{64}[/\\]/i.test(path)) {
-        fileRoot.current ??= (
-          await apiRef.current<{ root: RootInfo }>('sessionFiles', { id, path: '' })
-        ).root;
-        path = workspacePath(path, fileRoot.current);
+    async (path: string, event?: number, existingOnly = true) => {
+      const attachment = /[/\\]attachments[/\\][a-f0-9]{64}[/\\]/i.test(path);
+      if (existingOnly && !attachment && !(await passive())) throw Error('checkout_absent');
+      const probe = existingOnly && !attachment ? { existing_only: true } : {};
+      if (absolute(path) && !attachment) {
+        try {
+          fileRoot.current ??= (await apiRef.current<{ root: RootInfo }>('sessionFiles', { id, path: '', ...probe })).root;
+          path = workspacePath(path, fileRoot.current);
+        } catch (error) {
+          // A generated image can live outside the checkout.
+          if (!existingOnly || !event) throw error;
+        }
       }
-      const file = await apiRef.current<FileContent>('sessionFile', { id, path, event: absolute(path) ? event : undefined });
+      const file = await apiRef.current<FileContent>('sessionFile', { id, path, event: absolute(path) ? event : undefined, ...probe });
       return { ...file, path };
     },
-    [id],
+    [id, passive],
   );
-  const resolveFile = useCallback(async (value: SessionArtifact): Promise<SessionArtifact> => {
-    const file = await loadFile(value.path!, value.imageEvent);
+  const resolveFile = useCallback(async (value: SessionArtifact, existingOnly = false): Promise<SessionArtifact> => {
+    const file = await loadFile(value.path!, value.imageEvent, existingOnly);
     return {
       ...value,
       ...file,
@@ -218,7 +230,7 @@ export function useSessionFile(api: SessionProps['api'], id: string) {
             : 'file',
     };
   }, [loadFile]);
-  return { apiRef, fileRoot, loadFile, resolveFile };
+  return { apiRef, fileRoot, loadFile, resolveFile, passive };
 }
 
 export function useSession(
@@ -312,6 +324,7 @@ export function useSession(
   const context = entry == null && topic.title === taskName ? project : topic.title;
   const [expanded, setExpanded] = useState(!!raceView || !!adoptionOrigin || !!openLayout?.expanded);
   const [toolsOpen, setToolsOpen] = useState(false);
+  const [restoredPanel, setRestoredPanel] = useState(false);
   const [side, setSide] = useState<'closed' | 'main' | 'side'>('closed');
   const switches = side !== 'closed' && !toolsOpen;
   const showingSide = side === 'side' && !toolsOpen;
@@ -364,6 +377,7 @@ export function useSession(
     resizeSession(() => {
       setExpanded(true);
       setToolsOpen(true);
+      setRestoredPanel(false);
       if (action !== 'tools') setToolRequest({ action });
     });
   };
@@ -374,7 +388,7 @@ export function useSession(
   const [picture, setPicture] = useState<ChatImage>();
   const [artifact, setArtifact] = useState<SessionArtifact>();
   const [previewError, setPreviewError] = useState('');
-  const { apiRef, fileRoot, loadFile, resolveFile } = useSessionFile(api, task.id);
+  const { apiRef, fileRoot, loadFile, resolveFile, passive } = useSessionFile(api, task.id);
   const openRequest = useRef(0);
   useLayoutEffect(
     () => () => {
@@ -394,7 +408,7 @@ export function useSession(
     const current = () => request === openRequest.current && (!auto || auto.current());
     try {
       if (value.path && !value.src && value.text === undefined && value.kind !== 'diff') {
-        value = await resolveFile(value);
+        value = await resolveFile(value, !!auto);
       } else if (value.kind === 'file' && /\.md$/i.test(value.name)) value = { ...value, kind: 'markdown' };
       if (!current()) return;
       if (value.src?.startsWith('data:application/octet-stream;')) {
@@ -415,6 +429,7 @@ export function useSession(
       resizeSession(() => {
         if (!current()) return;
         auto?.opened();
+        setRestoredPanel(!!auto);
         setArtifact({ ...value });
         setExpanded(true);
         setToolsOpen(true);
@@ -422,6 +437,7 @@ export function useSession(
     } catch (e) {
       if (!current()) return;
       const message = workspaceError(e);
+      if (auto && message.includes('checkout_absent')) return;
       if (!value.path || !missingFile(message)) onError(message);
       auto?.skipped();
     }
@@ -430,9 +446,9 @@ export function useSession(
     (item: SessionArtifact, onError?: (message: string) => void) => openArtifact(item, onError, 'chat'),
     [openArtifact],
   );
-  const fileExists = useMemo(() => batchFileChecks(paths =>
-    apiRef.current<string[]>('existingFiles', {id:task.id, paths})
-  ), [apiRef, task.id]);
+  const fileExists = useMemo(() => batchFileChecks(async paths =>
+    await passive() ? apiRef.current<string[]>('existingFiles', {id:task.id, paths}) : []
+  ), [apiRef, task.id, passive]);
   const contentProps = {
     externalLinks: interaction.externalLinks,
     holdToCopy: interaction.holdToCopy,
@@ -463,9 +479,13 @@ export function useSession(
   }
   const draftKey = scopedKey('cala.session.draft.' + 'host.' + (hostId ? hostId + '.' : '') + task.id);
   const [unconfirmed, setUnconfirmed] = useState(() => Boolean(localStorage.getItem(deliveryKey)));
-  function recordDelivery(pending: boolean) {
+  // A late receipt can arrive after the user has moved on to a new draft.
+  function pendingDraft(id: string) {
+    return JSON.stringify({ id, draft, files: attachments.map(({ name, id }) => ({ name, id })) });
+  }
+  function recordDelivery(pending: boolean, id = 'pending') {
     if (!samePairing()) return;
-    if (pending) localStorage.setItem(deliveryKey, 'pending');
+    if (pending) localStorage.setItem(deliveryKey, pendingDraft(id));
     else localStorage.removeItem(deliveryKey);
     setUnconfirmed(pending);
   }
@@ -480,6 +500,23 @@ export function useSession(
       setError(uiText('draftSaveFailed'));
     }
   }
+  useEffect(() => {
+    if (!visible || snapshotOnly || delivery || !unconfirmed) return;
+    const saved = localStorage.getItem(deliveryKey);
+    if (!saved) return;
+    const id = saved.startsWith('{') ? JSON.parse(saved).id : saved;
+    let active = true;
+    void deliveryStatus(apiRef.current, id, hostId).then(status => {
+      if (!active || !samePairing() || localStorage.getItem(deliveryKey) !== saved || !status || status >= 500) return;
+      recordDelivery(false);
+      if (status < 300 && saved === pendingDraft(id) && (localStorage.getItem(draftKey) ?? '') === draft) {
+        setDraft('');
+        setAttachments(current => current === attachments ? [] : current);
+        setError('');
+      }
+    });
+    return () => { active = false; };
+  }, [visible, snapshotOnly, delivery, unconfirmed, deliveryKey, hostId]);
   const page = useRef<HTMLElement>(null),
     scroller = useRef<HTMLDivElement>(null),
     stick = useRef(true),
@@ -573,8 +610,6 @@ export function useSession(
   const inactive = task.race_state === 'inactive';
   const running = task && ['running', 'waiting_for_approval', 'needs_input'].includes(task.status);
   const activeAgent = task.session.agent;
-  const [restoring, setRestoring] = useState(false);
-  const [showRestore, setShowRestore] = useState(false);
   const [panelOperation, setPanelOperation] = useState<string>();
   const last = !hasLater && !running ? events.findLast(e =>
     e.kind === 'session.compact' || e.kind === 'session.compact.turn' || e.kind === 'turn.started') : undefined;
@@ -584,7 +619,7 @@ export function useSession(
   const compactId = !running && panelOperation && last?.payload.id !== panelOperation
     ? panelOperation : inHistory ? last.payload.id : undefined;
   const compacting = !!compactId;
-  const waiting = !running && (restoring || compacting || queued.some(m => m.state !== 'paused'));
+  const waiting = !running && (compacting || queued.some(m => m.state !== 'paused'));
   // Context commands run between turns. Keep subsequent prompts behind them.
   const commandPending = (!attachments.length && isContextCommand(draft)) ||
     queued.some(m => !m.attachments?.length && isContextCommand(m.prompt) && m.state !== 'paused');
@@ -624,31 +659,6 @@ export function useSession(
     setPanelOperation(operation);
     syncSession.current?.();
   }, []);
-  // Run once on entry, never on a status change or on a background comparison.
-  useEffect(() => {
-    if (!visible || snapshotOnly || compact || inactive || running || !task.session.native_session_id ||
-        !['codex', 'claude', 'pi'].includes(activeAgent)) return;
-    let cancelled = false;
-    setRestoring(true);
-    const timer = setTimeout(() => setShowRestore(true), 150);
-    queue.restore(hostId, task.id).then(restored => {
-      if (!cancelled && restored) syncSession.current?.();
-    }).catch(error => {
-      if (!cancelled) setError(workspaceError(error));
-    }).finally(() => {
-      clearTimeout(timer);
-      if (!cancelled) {
-        setRestoring(false);
-        setShowRestore(false);
-      }
-    });
-    return () => {
-      cancelled = true;
-      clearTimeout(timer);
-      setRestoring(false);
-      setShowRestore(false);
-    };
-  }, [task.id, hostId, visible, snapshotOnly, compact]);
   const [historyAnchor, setHistoryAnchor] = useState(searchHit?.event);
   useLayoutEffect(() => {
     if (!searchHit) return;
@@ -887,8 +897,7 @@ export function useSession(
       const uploaded = await uploadAttachments(api, hostId || '', attachments);
       if (!samePairing()) return;
       const message = { id: task.id, topic: topic.id, prompt, attachments: uploaded };
-      const enqueue = () => queue.add({ task: task.id, topic: topic.id, hostId, prompt, attachments: uploaded,
-        restoreFrom: restoring && !running && !queued.length ? task.status : undefined });
+      const enqueue = () => queue.add({ task: task.id, topic: topic.id, hostId, prompt, attachments: uploaded });
       if (action === 'queue') {
         enqueue();
       } else {
@@ -896,10 +905,16 @@ export function useSession(
           ? (await api<Pick<SessionTask, 'session'>>('getTask', { id: task.id, metrics: true })).session.active_turn_id
           : undefined;
         if (!samePairing()) return;
-        recordDelivery(true);
+        const idempotencyKey = newId();
+        recordDelivery(true, idempotencyKey);
         await sendTurn(turn, {
-          steer: expected_turn_id => api('steer', { ...message, expected_turn_id }),
-          reply: () => api('reply', { ...message, expected_idle: true }),
+          steer: expected_turn_id => api('steer', { ...message, expected_turn_id, idempotencyKey }),
+          reply: () => {
+            // A rejected steer and its idle fallback are distinct operations.
+            const key = turn ? newId() : idempotencyKey;
+            if (turn) recordDelivery(true, key);
+            return api('reply', { ...message, expected_idle: true, idempotencyKey: key });
+          },
           enqueue,
           samePairing,
           workspaceError,
@@ -1146,8 +1161,7 @@ export function useSession(
     return { receipts, messages };
   }, [requestRows, entries, asyncQuestion]);
   const displayStatus = boardTaskStatus(task);
-  const status = showRestore && !running ? uiText('restoringSession') :
-    displayStatus === 'completed'
+  const status = displayStatus === 'completed'
       ? uiText(task.status === 'failed' ? 'taskFailed' : task.status === 'interrupted' ? 'interrupted' : 'sessionCompleted')
       : review?.kind === 'unknown'
         ? t('pendingVerification')
@@ -1160,7 +1174,7 @@ export function useSession(
           );
   const sessionMeta = (
     <div className="session-meta">
-      <span className="session-status" data-status={displayStatus} data-working={working || showRestore || undefined} title={status}>
+      <span className="session-status" data-status={displayStatus} data-working={working || undefined} title={status}>
         <span>{status}</span>
       </span>
       {!task.race_state && <GitStatus git={topic.git} details />}
@@ -1565,6 +1579,7 @@ export function useSession(
   function tools(afterAnnotate: () => void) {
     return (
       <SessionTools
+        restoredPanel={restoredPanel}
         filePanel={interaction.filePanel}
         resolveFile={resolveFile}
         rootCache={fileRoot}

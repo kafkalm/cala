@@ -1,6 +1,6 @@
 use super::agent_choice::SessionChoice;
 use anyhow::{Context, Result};
-use rusqlite::{params, Connection};
+use rusqlite::{params, Connection, OptionalExtension};
 use serde_json::{json, Value};
 use uuid::Uuid;
 
@@ -10,6 +10,16 @@ pub(crate) struct Repository<'a>(
     pub(super) &'a tokio::sync::Notify,
     &'a crate::queries::board::Board,
 );
+// Captured before any asynchronous checkout or provider I/O.
+pub(crate) struct Continuation {
+    pub prompt: String,
+    pub operation: Option<String>,
+    pub start: i64,
+    pub thread: String,
+    pub config: super::config::Config,
+    pub account: String,
+}
+
 impl Db {
     pub(crate) fn tasks(&self) -> Repository<'_> {
         Repository(&self.0, &self.1, &self.2)
@@ -211,10 +221,47 @@ impl Repository<'_> {
         Ok(())
     }
     pub fn turn_start(&self, id: &str) -> Result<i64> {
-        Ok(self.0.lock().unwrap().query_row(
-            "SELECT id FROM metric_events WHERE task_id=? AND kind IN ('started','session.agent_switched') ORDER BY id DESC LIMIT 1",
-            [id], |r| r.get(0))?)
+        Self::turn_start_on(&self.0.lock().unwrap(), id)?.context("No session turn")
     }
+    fn turn_start_on(c: &Connection, id: &str) -> Result<Option<i64>> {
+        Ok(c.query_row(
+            "SELECT id FROM metric_events WHERE task_id=? AND kind IN ('started','session.agent_switched') ORDER BY id DESC LIMIT 1",
+            [id], |r| r.get(0)).optional()?)
+    }
+    pub(crate) fn reply_target(&self, id: &str) -> Result<(super::Task, Option<i64>)> {
+        let c = self.0.lock().unwrap();
+        Ok((Self::task_on(&c, id)?, Self::turn_start_on(&c, id)?))
+    }
+    pub(crate) fn accept_reply(&self, id: &str, request: &Continuation) -> Result<Value> {
+        let mut db = self.0.lock().unwrap();
+        let tx = db.transaction()?;
+        let current = Self::task_on(&tx, id)?;
+        anyhow::ensure!(
+            Self::turn_start_on(&tx, id)? == Some(request.start)
+                && current.session.native_session_id.as_ref() == Some(&request.thread)
+                && current.session.next_config.is_none()
+                && current.session.next_account.is_none()
+                && super::config::Config::current(&current) == request.config
+                && current.session.account == request.account,
+            "Session changed while preparing reply"
+        );
+        Self::claim_on(&tx, id, Some(&request.prompt), false)?;
+        let start = tx.last_insert_rowid();
+        let mut result = json!(Self::task_on(&tx, id)?);
+        result["start"] = start.into();
+        if let Some(key) = &request.operation {
+            anyhow::ensure!(
+                tx.execute(
+                    "UPDATE peer_operations SET status=200,result=? WHERE id=? AND status IS NULL",
+                    params![serde_json::to_vec(&result)?, key]
+                )? == 1,
+                "Reply already settled"
+            );
+        }
+        tx.commit()?;
+        Ok(result)
+    }
+
     pub fn claim(
         &self,
         id: &str,

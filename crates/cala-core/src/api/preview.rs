@@ -14,6 +14,8 @@ pub(super) async fn open_file(
 pub(super) struct PreviewQuery {
     path: String,
     event: Option<i64>,
+    #[serde(default)]
+    existing_only: bool,
 }
 
 pub(super) async fn file(
@@ -38,16 +40,21 @@ pub(super) async fn file(
             mime,
         )
     } else if !path.is_absolute() {
-        app.preview_file(&task, &input.path).await.map_err(|err| {
-            if err
-                .downcast_ref::<std::io::Error>()
-                .is_some_and(|e| e.kind() == std::io::ErrorKind::NotFound)
-            {
-                ApiError(StatusCode::NOT_FOUND, "File not found".into())
-            } else {
-                err.into()
-            }
-        })?
+        app.read_session_file(&task, &input.path, input.existing_only)
+            .await
+            .map_err(|err| {
+                if err.to_string() == "checkout_absent" {
+                    return ApiError(StatusCode::NOT_FOUND, "checkout_absent".into());
+                }
+                if err
+                    .downcast_ref::<std::io::Error>()
+                    .is_some_and(|e| e.kind() == std::io::ErrorKind::NotFound)
+                {
+                    ApiError(StatusCode::NOT_FOUND, "File not found".into())
+                } else {
+                    err.into()
+                }
+            })?
     } else if let Some(mime) = crate::attachments::mime(path) {
         let event = input
             .event

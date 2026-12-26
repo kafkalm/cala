@@ -38,7 +38,7 @@ class Core:
                          None if data is None else json.dumps(data), headers)
             response = conn.getresponse()
             body = response.read()
-            assert response.status == expected, (path, response.status, body)
+            assert response.status in (expected if isinstance(expected, tuple) else (expected,)), (path, response.status, body)
             return json.loads(body) if response.getheader("Content-Type","").startswith("application/json") else body
 
     def start(self, binary=ROOT/"target/debug/cala-core"):

@@ -97,7 +97,8 @@ pub(crate) fn sync(db: &Db, task: &str, thread: &str, path: &Path) -> Result<()>
     let Some(start) = offset else { return Ok(()) };
     let mut file = File::open(path)?;
     let end = file.metadata()?.len();
-    if end <= start {
+    anyhow::ensure!(end >= start, "Native conversation was truncated");
+    if end == start {
         return Ok(());
     }
     file.seek(SeekFrom::Start(start))?;

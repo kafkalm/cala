@@ -788,11 +788,11 @@ with tempfile.TemporaryDirectory(prefix='cala-test-') as tmp:
             return request('/v1/tasks/'+worker+'/session/restore',{})
         assert not restore(approval) and not restore(protected) and not restore(tid)
         assert pending(approval)[0]['id']==approval_id
-        assert restore(idle) and not restore(idle)
+        assert not restore(idle) and not processes(idle)
         assert wait(idle)['session']['active_turn_id'] is None
         with sqlite3.connect(data/'cala.sqlite') as c:
             assert c.execute("SELECT count(*) FROM events WHERE task_id=? AND kind='started'",(idle,)).fetchone()==(1,)
-            assert c.execute("SELECT count(*) FROM events WHERE task_id=? AND kind='session.external'",(idle,)).fetchone()==(4,)
+            assert c.execute("SELECT count(*) FROM events WHERE task_id=? AND kind='session.external'",(idle,)).fetchone()==(0,)
         answer(approval,approval_id,{'kind':'approval','action_id':'accept'})
         wait(approval)
         for worker in (tid,protected,idle):
@@ -805,6 +805,9 @@ with tempfile.TemporaryDirectory(prefix='cala-test-') as tmp:
             for worker in (tid,protected,approval,idle):
                 count,=c.execute("SELECT count(*) FROM events WHERE task_id=? AND kind='session.ready'", (worker,)).fetchone()
                 assert count==(2 if worker==idle else 1), (worker,count)
+        with sqlite3.connect(data/'cala.sqlite') as c:
+            order = c.execute("SELECT kind FROM events WHERE task_id=? AND kind IN ('started','session.external') ORDER BY id",(idle,)).fetchall()
+            assert order==[('started',)]+[('session.external',)]*4+[('started',)],order
         racing = create('codex','fixture-retire')
         native = wait(racing)['session']['native_session_id']
         for _ in range(250):

@@ -46,6 +46,7 @@ fn launch_claim(
     if *app.shutdown.borrow() {
         return Err(CommandError::Unavailable("Host is shutting down".into()));
     }
+    app.processes.check_closing(&id).map_err(conflict)?;
     if sessions.get(&id).is_some_and(|tx| tx.capacity() == 0) {
         return Err(conflict("Session command queue is full"));
     }
@@ -167,6 +168,24 @@ pub(crate) async fn command(app: &Arc<App>, id: &str, action: Action) -> Command
         if *app.shutdown.borrow() {
             return Err(CommandError::Unavailable("Host is shutting down".into()));
         }
+        if !matches!(action, Action::Interrupt | Action::Respond { .. }) {
+            app.processes.check_closing(id).map_err(conflict)?;
+        }
+        if let Action::Continue(request) = &action {
+            let c = app.db.0.lock().unwrap();
+            let task = crate::task::repository::Repository::task_on(&c, id)?;
+            if !matches!(task.status.as_str(), "completed" | "failed" | "interrupted")
+                || task.session.native_session_id.as_ref() != Some(&request.thread)
+            {
+                return Err(conflict("Task is still active"));
+            }
+            crate::task::compact::ensure_idle(&c, id).map_err(conflict)?;
+            if !sessions.contains_key(id) {
+                let work = crate::task::repository::Repository::resume_on(&c, id)?;
+                drop(c);
+                spawn_session(app, &mut sessions, id, work, Value::Null);
+            }
+        }
         let Some(sender) = sessions.get(id) else {
             return match action {
                 Action::Clear => app.db.tasks().clear_context(id).map_err(conflict),
@@ -271,6 +290,7 @@ fn switch_account_or_agent(
         return Err(CommandError::Unavailable("Host is shutting down".into()));
     }
     let mut sessions = app.sessions.lock().unwrap();
+    app.processes.check_closing(id).map_err(conflict)?;
     if let Some(time) = reset {
         let valid=app.db.0.lock().unwrap().query_row("SELECT EXISTS(SELECT 1 FROM quota_wait WHERE task_id=? AND resets_at=? AND resets_at<=unixepoch())",rusqlite::params![id,time],|r|r.get::<_,bool>(0)).map_err(anyhow::Error::from)?;
         if !valid {

@@ -23,6 +23,8 @@ pub(super) struct Input {
     scope: Scope,
     path: Option<String>,
     head: Option<bool>,
+    #[serde(default)]
+    existing_only: bool,
 }
 
 pub(super) async fn changes(
@@ -30,7 +32,10 @@ pub(super) async fn changes(
     TaskPath(task): TaskPath,
     Query(input): Query<Input>,
 ) -> ApiResult {
-    let checkout = app.task_directory(&task).await?;
+    let checkout = app
+        .session_directory(&task, input.existing_only)
+        .await?
+        .ok_or_else(|| ApiError(StatusCode::NOT_FOUND, "checkout_absent".into()))?;
     let (topic, snapshot): (String, Option<String>) = app
         .db
         .0
@@ -65,6 +70,11 @@ pub(super) async fn topic_changes(
         )
         .map_err(anyhow::Error::from)?;
     let checkout = app.checkout_directory(project, tree).await?;
+    if checkout.2.is_some() {
+        app.db.0.lock().unwrap().execute(
+            "UPDATE topics SET worktree_activity_at=max(coalesce(archived_at+1,0),CAST(round(unixepoch('subsec')*1000) AS INTEGER)) WHERE id=?",
+            [&topic]).map_err(anyhow::Error::from)?;
+    }
     read(&app.db, &topic, checkout, None, input).await
 }
 
@@ -423,6 +433,7 @@ mod tests {
                 ),
                 None,
                 Input {
+                    existing_only: false,
                     scope,
                     path: path.map(str::to_owned),
                     head: None,

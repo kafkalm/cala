@@ -66,6 +66,12 @@ def complete(turn_id, status='completed', text='Fixture completed'):
           'item': {'id': 'msg', 'type': 'agentMessage', 'text': text}})
     event('turn/completed', {'threadId': thread, 'turn': {'id':turn_id, 'status':status, 'items':[], 'error': None}})
     turn = None
+    if prompt == 'fixture-heartbeat':
+        def heartbeat():
+            for _ in range(120):
+                time.sleep(.05)
+                event('fixture/heartbeat', {'threadId':thread})
+        threading.Thread(target=heartbeat, daemon=True).start()
 
 def delayed(turn_id):
     time.sleep(.35)
@@ -640,7 +646,7 @@ for line in sys.stdin:
 if prompt == 'fixture-retire' and os.environ.get('CALA_TEST_RETIRE_MARKER'):
     marker = Path(os.environ['CALA_TEST_RETIRE_MARKER'])
     marker.touch()
-    for _ in range(200):
+    for _ in range(int(os.environ.get('CALA_TEST_RETIRE_TICKS', 200))):
         if not marker.exists():
             break
         time.sleep(.01)

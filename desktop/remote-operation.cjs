@@ -5,16 +5,16 @@ const randomUUID = () => globalThis.crypto.randomUUID();
 const pending = new Map();
 
 async function remoteOperation(api, {target, method, payload, key, hostId, file = false}) {
-  if (!hostId || method === 'GET') return api(target, method, payload, key, file);
+  if ((!hostId && !(key && /\/tasks\/[^/]+\/(reply|steer)$/.test(target))) || method === 'GET') return api(target, method, payload, key, file);
 
   // A pending operation may outlive the settings dialog. Keep credentials out of the retry map.
-  let fingerprint = JSON.stringify([target, method, payload]);
+  let fingerprint = key || JSON.stringify([target, method, payload]);
   if (method === 'PUT' && target.includes('/connectors/slack/setup')) {
     const hash = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(fingerprint));
     fingerprint = new Uint8Array(hash).join('.');
   }
   const id = key || pending.get(fingerprint) || randomUUID();
-  pending.set(fingerprint, id);
+  if (!key) pending.set(fingerprint, id);
   try {
     const result = await api(target, method, payload, id, file);
     if (result?.operation_id !== id || !['pending', 'delivery_unknown'].includes(result.state)) {
@@ -30,9 +30,9 @@ async function remoteOperation(api, {target, method, payload, key, hostId, file 
 
   let receipt;
   try {
-    receipt = await api((target.startsWith('/v1/workspace/v2/') ? '/v1/workspace/v2/hosts/' : '/v1/hosts/') + encodeURIComponent(hostId) + '/operations/' + id);
+    receipt = await api(!hostId ? '/v1/operations/' + id : (target.startsWith('/v1/workspace/v2/') ? '/v1/workspace/v2/hosts/' : '/v1/hosts/') + encodeURIComponent(hostId) + '/operations/' + id);
   } catch (error) {
-    if (error.status && error.status !== 404 && error.status < 500) throw error;
+    // Failure to read a receipt is not a rejection of the original POST.
   }
   if (receipt?.state === 'finished') {
     pending.delete(fingerprint);

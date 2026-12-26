@@ -680,6 +680,7 @@ pub(super) async fn prepare(
     let folder = crate::worktree::names::folder(std::path::Path::new(&project), &label);
     root.push(&folder);
     let mut source = None;
+    let mut source_guard = None;
     anyhow::ensure!(
         branch.is_none() || (fork.is_none() && commander.is_none()),
         "Cannot override a fork or commander workspace"
@@ -719,8 +720,8 @@ pub(super) async fn prepare(
                     |r| r.get(0),
                 )
                 .map_err(anyhow::Error::from)?;
-            if started && !tree.exists() {
-                app.worktrees.preview_dir(&project, &tree).await?;
+            if started || tree.exists() {
+                source_guard = Some(app.worktrees.preview_dir(&project, &tree).await?.1);
             }
             anyhow::ensure!(
                 fork.is_none() || tree.exists(),
@@ -744,6 +745,7 @@ pub(super) async fn prepare(
 
     let (dir, round) = (source.clone(), id.to_owned());
     let forks = tokio::task::spawn_blocking(move || {
+        let _guard = source_guard;
         git::Forks::prepare(project, dir.as_deref(), &base, &root, &round, count)
     })
     .await

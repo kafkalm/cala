@@ -22,3 +22,41 @@ test('accepted pending or unknown delivery retains the original operation key',a
   assert.deepEqual(await remoteOperation(api,input),{ok:true});assert.equal(keys[0],keys[1]);
  }
 });
+
+test('local session delivery confirms pending and lost replies without replay',async()=>{
+ for(const action of ['reply','steer']){
+  const calls=[];
+  const key=crypto.randomUUID();
+  const api=async(path,method,payload,id)=>{
+   calls.push(path);
+   if(method==='POST'){
+    assert.equal(id,key);
+    if(action==='steer')throw Error('lost');
+    return {operation_id:key,state:'pending'};
+   }
+   return {state:'finished',status:200,result:{start:42}};
+  };
+  const target='/v1/tasks/t/'+action;
+  assert.deepEqual(await remoteOperation(api,{target,method:'POST',payload:{prompt:'x'},key}),{start:42});
+  assert.deepEqual(calls,[target,'/v1/operations/'+key]);
+ }
+});
+test('ambiguous local delivery and unavailable receipts stay unconfirmed',async()=>{
+ const key=crypto.randomUUID();
+ for(const state of ['pending','delivery_unknown','unreachable']){
+  const api=async(path,method)=>{
+   if(method==='POST')return {operation_id:key,state:'pending'};
+   if(state==='unreachable')throw Object.assign(Error('HTTP 403'),{status:403});
+   return {state};
+  };
+  await assert.rejects(remoteOperation(api,{target:'/v1/tasks/t/reply',method:'POST',key}),/执行结果待确认/);
+ }
+});
+test('automatic file probes use existing_only while explicit reads can restore',()=>{
+ const {operations}=require('../workspace-routes.cjs');
+ for(const op of ['sessionFiles','sessionFile','sessionChanges']){
+  const input={id:'t',path:'a b'};
+  assert.doesNotMatch(operations[op](input)[0],/existing_only/);
+  assert.match(operations[op]({...input,existing_only:true})[0],/[?&]existing_only=true/);
+ }
+});

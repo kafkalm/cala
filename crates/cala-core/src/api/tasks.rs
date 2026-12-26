@@ -148,6 +148,11 @@ pub(super) async fn resources(
             .collect::<rusqlite::Result<_>>()
             .map_err(anyhow::Error::from)?;
     }
+    for (id, session) in &mut sessions {
+        if let Some(info) = app.processes.retirement(id) {
+            session["retirement"] = info;
+        }
+    }
     Ok(Json(json!({"processes":processes,"sessions":sessions})))
 }
 
@@ -171,7 +176,9 @@ pub(super) async fn stop_resource(
 
 pub(super) async fn processes(State(app): State<Arc<App>>, Path(id): Path<String>) -> ApiResult {
     app.db.tasks().get_task(&id).map_err(task_query_error)?;
-    Ok(Json(json!({"processes":app.processes.list(&id).await?})))
+    Ok(Json(
+        json!({"processes":app.processes.list(&id).await?,"retirement":app.processes.retirement(&id)}),
+    ))
 }
 
 pub(super) async fn stop_process(
@@ -269,10 +276,11 @@ pub(super) async fn get_task(
 ) -> ApiResult {
     report(app, move |db| {
         if query.metrics {
-            db.task_metrics(&id)
-        } else {
-            db.task_detail(&id)
+            return db.task_metrics(&id);
         }
+        let mut task = db.task_detail(&id)?;
+        task["supports_passive_reads"] = true.into();
+        Ok(task)
     })
     .await
     .map(Json)
@@ -301,35 +309,10 @@ fn compact_view(
     crate::task::compact::view(c, id, available).map_err(task_query_error)
 }
 
-// Opening a saved chat may warm its process, but must never claim a turn.
+// Compatibility for older clients. Reading history never starts an Agent.
 pub(super) async fn restore(State(app): State<Arc<App>>, TaskPath(id): TaskPath) -> ApiResult {
-    Ok(Json(json!(restore_idle(&app, &id).await?)))
-}
-
-async fn restore_idle(app: &Arc<App>, id: &str) -> Result<bool, ApiError> {
-    {
-        let mut sessions = app.sessions.lock().unwrap();
-        if *app.shutdown.borrow() || sessions.contains_key(id) || app.session_idle_secs == 0 {
-            return Ok(false);
-        }
-        let c = app.db.0.lock().unwrap();
-        let task = crate::task::repository::Repository::task_on(&c, id)?;
-        if !matches!(task.status.as_str(), "completed" | "failed" | "interrupted")
-            || !matches!(task.session.agent.as_str(), "codex" | "claude" | "pi")
-            || task.race_state.as_deref() == Some("inactive")
-            || task.session.next_config.is_some()
-            || task.session.next_account.is_some()
-            || task.worktree.as_ref().is_some_and(|path| !path.is_dir())
-            || !crate::task::compact::can_resume(&c, id, 0)?
-        {
-            return Ok(false);
-        }
-        let work = crate::task::repository::Repository::resume_on(&c, id)?;
-        drop(c);
-        crate::commands::spawn_session(app, &mut sessions, id, work, Value::Null);
-    }
-    command(app, id, Action::Restore).await?;
-    Ok(true)
+    app.db.tasks().get_task(&id)?;
+    Ok(Json(Value::Bool(false)))
 }
 
 pub(super) async fn compact_state(
@@ -357,6 +340,9 @@ fn begin_compact(app: Arc<App>, id: String, key: String) -> ApiResult {
         ));
     }
     let c = app.db.0.lock().unwrap();
+    app.processes
+        .check_closing(&id)
+        .map_err(|e| ApiError(StatusCode::SERVICE_UNAVAILABLE, e.to_string()))?;
     let sender = sessions.get(&id);
     let state = compact_view(&app, &c, &id, sender.is_some())?;
     if let Some(reason) = state["reason"].as_str() {
@@ -397,11 +383,13 @@ pub(super) struct Reply {
 pub(super) async fn reply(
     State(app): State<Arc<App>>,
     TaskPath(id): TaskPath,
+    operation: Option<axum::Extension<super::receipts::OperationId>>,
     Json(mut body): Json<Reply>,
 ) -> ApiResult {
     crate::attachments::attach(&app.data, &mut body.prompt, &body.attachments)?;
     required(&body.prompt)?;
-    let task = app.db.tasks().get_task(&id)?;
+    let (task, start) = app.db.tasks().reply_target(&id)?;
+    let start = || start.ok_or_else(|| ApiError(StatusCode::CONFLICT, "No session turn".into()));
     let prompt = body.prompt.trim();
     if matches!(
         task.status.as_str(),
@@ -413,7 +401,7 @@ pub(super) async fn reply(
                 "Task is still active".into(),
             ));
         }
-        let start = app.db.tasks().turn_start(&id)?;
+        let start = start()?;
         let mut receipt = command(
             &app,
             &id,
@@ -434,10 +422,25 @@ pub(super) async fn reply(
             json!({"id":id,"task_id":id,"status":"compacting","operation":op}),
         ))
     } else {
-        // The process can also retire while the user keeps the chat open.
-        // Complete history import before the new prompt receives an event ID.
-        if body.expected_idle && task.session.native_session_id.is_some() {
-            restore_idle(&app, &id).await?;
+        // Serialize import and claim with the same owner as the next turn.
+        // Explicit configuration changes retain the handoff path.
+        if let Some(thread) = task.session.native_session_id.as_ref().filter(|_| {
+            task.session.next_config.is_none()
+                && task.session.next_account.is_none()
+                && task.race_state.as_deref() != Some("inactive")
+                && matches!(task.session.agent.as_str(), "codex" | "claude" | "pi")
+        }) {
+            let request = crate::task::repository::Continuation {
+                prompt: body.prompt,
+                operation: operation.map(|axum::Extension(op)| op.0),
+                start: start()?,
+                thread: thread.clone(),
+                config: crate::task::config::Config::current(&task),
+                account: task.session.account.clone(),
+            };
+            return Ok(Json(
+                command(&app, &id, Action::Continue(Box::new(request))).await?,
+            ));
         }
         Ok(Json(launch(app, id, Some(body.prompt))?))
     }

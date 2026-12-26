@@ -6,43 +6,50 @@ use std::{
     path::{Path, PathBuf},
 };
 
-/// Includes older roots and all race checkouts. A Topic can share a checkout
+/// Includes older roots, race checkouts, forks and explicit base branches.
+/// A Topic can share a checkout
 /// across many sessions; a draft or a retired checkout consumes no directory.
 pub(super) struct Managed {
     pub id: String,
     pub path: PathBuf,
-    pub archived: bool,
+    pub archived_at: Option<i64>,
     pub activity: Option<i64>,
 }
 
 pub(super) fn managed(db: &Db, root: &Path) -> Result<Vec<Managed>> {
     let conn = db.0.lock().unwrap();
     let mut statement = conn.prepare(
-        "SELECT id, worktree_root, coalesce(worktree_path,id), archived_at IS NOT NULL, worktree_activity_at
+        "SELECT id, worktree_root, coalesce(worktree_path,id), archived_at, worktree_activity_at
          FROM topics WHERE worktree
          UNION ALL
-         SELECT o.id, NULL, x.tree, o.archived_at IS NOT NULL, o.worktree_activity_at
+         SELECT o.id, NULL, x.tree, o.archived_at, o.worktree_activity_at
          FROM racers x JOIN races r ON x.race=r.id JOIN topics o ON o.id=r.topic
-         UNION ALL
-         SELECT o.id,NULL,e.worktree,o.archived_at IS NOT NULL,o.worktree_activity_at
-         FROM session_forks f JOIN tasks t ON t.id=f.task JOIN topics o ON o.id=t.topic_id
-         JOIN task_execution e ON e.task_id=t.id WHERE NOT EXISTS(SELECT 1 FROM racers WHERE task=f.task)",
+         UNION
+         SELECT o.id,NULL,e.worktree,o.archived_at,o.worktree_activity_at
+         FROM task_execution e JOIN tasks t ON t.id=e.task_id JOIN topics o ON o.id=t.topic_id
+         WHERE o.worktree AND e.worktree IS NOT NULL",
     )?;
     let rows = statement.query_map([], |row| {
         let custom: Option<String> = row.get(1)?;
         Ok(Managed {
             id: row.get(0)?,
-            // Race paths are absolute.
+            // Race and Task paths are absolute.
             path: custom
                 .as_deref()
                 .map(Path::new)
                 .unwrap_or(root)
                 .join(row.get::<_, String>(2)?),
-            archived: row.get(3)?,
+            archived_at: row.get(3)?,
             activity: row.get(4)?,
         })
     })?;
-    Ok(rows.collect::<rusqlite::Result<_>>()?)
+    let mut trees = rows.collect::<rusqlite::Result<Vec<_>>>()?;
+    drop(statement);
+    drop(conn);
+    for tree in &mut trees {
+        tree.path = super::tree_key(&tree.path);
+    }
+    Ok(trees)
 }
 
 #[derive(Default)]

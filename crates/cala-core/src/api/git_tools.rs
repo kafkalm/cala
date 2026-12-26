@@ -218,6 +218,7 @@ pub(super) async fn usage(
                     return;
                 }
                 let root = host.data.join("worktrees");
+                let cleanup = host.worktrees.last_cleanup.lock().unwrap().clone();
                 let result = report(host, {
                     let writer = writer.clone();
                     move |db| {
@@ -227,7 +228,11 @@ pub(super) async fn usage(
                     }
                 })
                 .await
-                .map(|usage| Json(json!(usage)))
+                .map(|usage| {
+                    let mut value = json!(usage);
+                    value["cleanup"] = Value::Array(cleanup);
+                    Json(value)
+                })
                 .map_err(ApiError::from);
                 writer.send_replace((0, Some(result)));
             });

@@ -40,7 +40,7 @@ async function checkAlignment(button) {
 }
 
 async function run() {
-  const browser = await chromium.launch();
+  const browser = await chromium.launch({ executablePath: process.env.CALA_CHROMIUM_BIN || undefined });
   try {
     const page = await browser.newPage({
       viewport: { width: 1440, height: 900 }, locale: 'zh-CN', deviceScaleFactor: 2,
