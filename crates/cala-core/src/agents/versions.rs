@@ -41,6 +41,7 @@ pub(super) fn comparison(name: &str, current: &Version, latest: &Version) -> Val
 pub async fn check(kind: AgentKind, row: &Value) -> Result<Value> {
     let client = Client::builder().timeout(Duration::from_secs(5)).build()?;
     let (latest, deferred) = match kind.adapter().distribution {
+        Distribution::External => return Ok(json!({"components":[]})),
         Distribution::Cli(latest) => (latest, false),
         Distribution::Deferred(latest) => (latest, true),
         Distribution::Components { check, .. } => return check(&client, row).await,

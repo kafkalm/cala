@@ -9,13 +9,14 @@ import time
 from pathlib import Path
 
 sys.dont_write_bytecode = True
-from delegation import check_skill, cli, exercise, radar_decision
+from delegation import mcp, check_skill, cli, exercise, radar_decision
 guide = ''
 dsh_file = None
 server=None
 agent=os.path.basename(sys.argv[0])
 agy=agent=='agy'
-new_acp=agent in ('pi','dsh')
+from acp_clients import CLIENTS
+new_acp=agent in ('pi','dsh',*CLIENTS)
 args=sys.argv[1:]
 if args[:2]==['-p','/usage']:
     assert '--no-session-persistence' in args and '--verbose' in args and '--strict-mcp-config' in args
@@ -68,7 +69,8 @@ else:
         assert args[2] == '--patch'
         dsh_file = Path(args[3]).with_name('instructions.txt')
         args = args[:2]
-    if new_acp: assert args == ([] if agent=='pi' else ['--profile','acp'])
+    if agent in CLIENTS: assert args==CLIENTS[agent]
+    elif new_acp: assert args == ([] if agent=='pi' else ['--profile','acp'])
     elif agy and '--test-flag' in args:
         assert args==['acp','--test-flag','two words','$HOME'] and os.environ['TEST_LAUNCH_VALUE']=='test private value'
     elif agy: assert args in (['acp'],['acp','--dangerously-skip-permissions'])
@@ -93,7 +95,11 @@ def agy_config():
              'options':[{'value':name,'name':name} for name in ('default','auto')]}]
 
 def acp_config():
-    return [{'id':'model','category':'model','type':'select','currentValue':model or 'fixture-a','options':[{'group':'fixture','name':'Fixture','options':[{'value':'fixture-a','name':'A'},{'value':'fixture-b','name':'B'}]}]},{'id':'reasoning','category':'thought_level','type':'select','currentValue':'deep','options':[{'value':'deep','name':'Deep'}]}]
+    options = [{'id':'model','category':'model','type':'select','currentValue':model or 'fixture-a','options':[{'group':'fixture','name':'Fixture','options':[{'value':'fixture-a','name':'A'},{'value':'fixture-b','name':'B'}]}]},{'id':'reasoning','category':'thought_level','type':'select','currentValue':'deep','options':[{'value':'deep','name':'Deep'}]}]
+    if agent=='traecli':
+        options[1]['id']='reasoning_effort'
+        options[1].pop('category')
+    return options
 
 def reply(req,result):
     if claude:send({'type':'control_response','response':{'subtype':'success','request_id':req['request_id'],'response':result}})
@@ -151,6 +157,9 @@ for line in sys.stdin:
             else:
                 assert config['env']==[] and 'command' in config
         server=servers.get('cala')
+        if server and agent in CLIENTS:
+            with mcp(server) as rpc:
+                guide=rpc('initialize',dict(protocolVersion='2025-06-18'))['instructions']
         frontend=servers.get('cala_ui')
         if frontend:
             assert os.getenv('CALA_ROLE')=='bot' and set(servers)=={'cala_ui'}
@@ -160,6 +169,9 @@ for line in sys.stdin:
             for _ in range(300):
                 send({'method':'session/update','params':{'sessionId':session,'update':{'sessionUpdate':'agent_message_chunk','content':{'type':'text','text':'already in history'}}}})
         if agy and method=='session/resume':agy_mode='auto'
+        if agent=='qwen':
+            reply(req,{'sessionId':session,'models':{'currentModelId':'fixture-b','availableModels':[{'modelId':k,'name':k} for k in ('fixture-a','fixture-b')]}})
+            continue
         reply(req,{'sessionId':session,'configOptions':agy_config() if agy else acp_config() if new_acp else [{'category':'thought_level','type':'select','currentValue':'deep'}]})
         if agy:
             send({'method':'session/update','params':{'sessionId':session,'update':{'sessionUpdate':'available_commands_update','availableCommands':[{'name':'compact','description':'Compact context'}]}}})

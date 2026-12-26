@@ -100,10 +100,12 @@ with tempfile.TemporaryDirectory(prefix='cala-test-') as tmp:
     peer=str(ROOT/'scripts/fixtures/other_agent.py')
     agy = Path(tmp)/"agy"
     agy.symlink_to(peer)
-    for agent in ('pi','dsh'):
+    from fixtures.acp_clients import CLIENTS
+    for agent in ('pi','dsh',*CLIENTS):
         binary=Path(tmp)/agent
         binary.symlink_to(peer)
         env['CALA_'+agent.upper()+'_BIN']=str(binary)
+    env["ZCODE_CJS"]=peer
     env.update(CALA_AGY_BIN=str(agy),CALA_CLAUDE_BIN=peer,CALA_OPENCODE_BIN=peer)
     driver = Path(tmp) / 'cua-driver fixture'
     env['CALA_CUA_DRIVER_BIN'] = str(driver)
@@ -132,7 +134,7 @@ with tempfile.TemporaryDirectory(prefix='cala-test-') as tmp:
         codex_models=request('/v1/agents/codex/models')
         assert [item['id'] for item in codex_models['models']]==['fixture-lead','fixture-worker']
         assert request('/v1/agents/claude/models')['models'][0]['id']=='fixture-claude'
-        request('/v1/agents/gemini/models',status=400)
+        request('/v1/agents/unknown/models',status=400)
         defaults='/v1/projects/'+project['id']
         assert project['default_model']=='fixture-lead'
         assert request(defaults,{'default_agent':'codex','default_worktree':True},method='PATCH')['default_model']=='fixture-lead'
@@ -437,13 +439,61 @@ with tempfile.TemporaryDirectory(prefix='cala-test-') as tmp:
         assert request('/v1/projects/inspiration',{'default_worktree':False},method='PATCH')['default_worktree'] is True
         print('PASS: model selection, commander delegation and review, isolated Git worktrees, resume')
         caps=request('/v1/agents')['agents']
-        assert {p['id'] for p in caps}=={'codex','claude','opencode','agy','pi','dsh'}
+        assert {p['id'] for p in caps}=={'codex','claude','opencode','agy','pi','dsh',*CLIENTS}
         assert all(not p['capabilities']['steer'] for p in caps if p['id']!='codex')
-        for agent in ('pi','dsh'):
+        for agent in ('pi','dsh',*CLIENTS):
             catalog=request('/v1/agents/'+agent+'/models')
             assert [m['id'] for m in catalog['models']]==['fixture-a','fixture-b']
-            assert all(m['reasoning_efforts']==['deep'] for m in catalog['models'])
+            if agent=='qwen':
+                assert [m['is_default'] for m in catalog['models']]==[False,True]
+            else:
+                assert all(m['reasoning_efforts']==['deep'] for m in catalog['models'])
         topic_id=request('/v1/topics',{'project_id':'inspiration','title':'Adapters'})['id']
+        def acp_cli(*args):
+            result = subprocess.check_output(
+                [ROOT/'target/debug/cala', '--json', 'agent', *args],
+                env=dict(env,CALA_URL=base), text=True)
+            return json.loads(result)
+        registered = acp_cli('register','Custom Test',env['CALA_MIMO_BIN'],'acp')['id']
+        assert registered=='acp-local-custom-test'
+        adapters={a['id']:a for a in acp_cli('list')['agents']}
+        assert adapters[registered]['source']=='local'
+        assert adapters['hermes']['source']=='builtin'
+        assert adapters[registered]['transport']==adapters['hermes']['transport']=='acp'
+        assert adapters['codex']['transport']=='app-server'
+        assert adapters['claude']['transport']=='stream-json'
+        endpoint='/v1/agents/registrations'
+        request(endpoint,dict(source='local',name='Custom Test',command='/usr/bin/false'),status=400)
+        request(endpoint,dict(source='local',name='Not ACP',command='/usr/bin/false'),status=400)
+        def installed_names():
+            return {a['id']:a.get('name') for a in request('/v1/agents/installations?executables_only=true')['agents'] if a['installed']}
+        assert installed_names()[registered]=='Custom Test'
+        def launch_for(agent):
+            return next(row['launch'] for row in request('/v1/agents/installations')['agents'] if row['id']==agent)
+        assert launch_for(registered)['arguments']=='acp'
+        local=dict(source='local',name='With Environment',command=env['CALA_MIMO_BIN'],arguments='acp',environment={'NO_COLOR':'1'})
+        request(endpoint,dict(local,environment={'BAD KEY':'1'}),status=400)
+        custom=request(endpoint,local)['id']
+        launch=launch_for(custom)
+        assert launch['arguments']=='acp' and launch['environment']==['NO_COLOR']
+        request('/v1/agents/'+custom+'/launch',dict(arguments="'acp'",environment={'NO_COLOR':None},permission_mode=launch['permission_mode']),method='PUT')
+        saved=json.loads((data/'agents'/custom/'launch.json').read_text())
+        assert saved['environment']==local['environment'] and saved['arguments']=="'acp'"
+        assert len(request('/v1/agents/'+custom+'/models')['models'])==2
+        assert acp_cli('remove',custom)['removed']
+        assert not (data/'agents'/custom/'launch.json').exists()
+        assert len(request('/v1/agents/'+registered+'/models')['models'])==2
+        custom_task=create(registered,'hello')
+        wait(custom_task)
+        stop();start()
+        assert installed_names()[registered]=='Custom Test'
+        request('/v1/tasks/'+custom_task+'/reply',{'prompt':'after restart'})
+        wait(custom_task)
+        assert acp_cli('remove',registered)['removed']
+        assert registered not in installed_names()
+        assert request('/v1/tasks/'+custom_task)['session']['agent']==registered
+        assert Path(env['CALA_MIMO_BIN']).exists()
+        print('PASS: custom ACP registration, model discovery, task, restart and removal')
         # A single Cala server across all transports, with optional desktop tools.
         wait(create('codex', 'fixture-desktop-absent'))
         driver.write_text('#!/bin/sh\nexit 1\n')
@@ -526,6 +576,10 @@ with tempfile.TemporaryDirectory(prefix='cala-test-') as tmp:
                 task=request('/v1/tasks',payload)
                 request('/v1/tasks/'+task['id']+'/run',{})
                 assert wait(task['id'])['session']['effective_config']['permission_mode']==mode
+                if agent['id'] in CLIENTS:
+                    request('/v1/tasks/'+task['id']+'/reply',{'prompt':'continue'})
+                    wait(task['id'])
+        print('PASS: ACP client arguments, permission modes, MCP instructions and second turns')
         launch='/v1/agents/agy/launch'
         opts=dict(arguments="--test-flag 'two words' $HOME",environment={'TEST_LAUNCH_VALUE':'test private value'},permission_mode='approve_for_me')
         result=request(launch,opts,method='PUT')
@@ -642,7 +696,7 @@ with tempfile.TemporaryDirectory(prefix='cala-test-') as tmp:
         path = data/'model-keys'/rid
         assert path.read_text() == key and (os.name=='nt' or path.stat().st_mode & 0o077 == 0)
         def router_usage():
-            report=request(connections+'/usage')
+            report=request(connections+'/usage?source=api')
             assert key not in json.dumps(report)
             return next(row['usage'] for row in report['providers'] if row['id']==rid)
         assert router_usage()['total_tokens']==0 and router_usage()['cost_usd']==0

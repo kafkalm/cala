@@ -4,6 +4,7 @@ fn register(hub: &Arc<Hub>, name: &str) -> Bridge {
     Bridge::register(
         hub,
         Server {
+            instructions: Default::default(),
             app: Weak::new(),
             target: Target::Preview(name.into()),
             schemas: vec![json!({"name":name})],

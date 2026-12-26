@@ -7,15 +7,19 @@ pub(crate) fn label(v: &Value) -> Option<&str> {
     v.as_str().filter(|s| !s.trim().is_empty())
 }
 
+pub(super) fn acp_effort(option: &Value) -> bool {
+    option["category"] == "thought_level" || option["id"] == "reasoning_effort"
+}
+
 pub(super) fn acp(options: &Value) -> (Option<&str>, Option<&str>) {
-    let selected = |category| {
+    let selected = |matches: fn(&Value) -> bool| {
         options
             .as_array()?
             .iter()
-            .find(|o| o["category"] == category && o["type"] == "select")
+            .find(|o| matches(o) && o["type"] == "select")
             .and_then(|o| label(&o["currentValue"]))
     };
-    (selected("model"), selected("thought_level"))
+    (selected(|o| o["category"] == "model"), selected(acp_effort))
 }
 
 // A full configuration report can explicitly clear the previous effort.

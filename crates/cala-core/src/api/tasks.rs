@@ -241,9 +241,19 @@ fn verify_account(app: &App, provider: Option<&str>, agent: &str) -> Result<(), 
     Ok(())
 }
 pub(super) async fn agents() -> Json<Value> {
-    let agents = crate::agents::AgentKind::ALL.map(|agent| {
-        json!({"id":agent.name(), "defaults":{"permission_mode":agent.default_mode()}, "capabilities":agent.capabilities()})
-    });
+    use crate::agents::{registry, stdio::Protocol, AgentKind};
+    let agents:Vec<_> = AgentKind::all().into_iter().map(|agent| {
+        let transport = match agent.protocol() {
+            Protocol::Codex => "app-server",
+            Protocol::Claude => "stream-json",
+            Protocol::Acp => "acp",
+        };
+        json!({
+            "id":agent.name(), "name":registry::display(agent),
+            "source":registry::source(agent), "transport":transport,
+            "defaults":{"permission_mode":agent.default_mode()}, "capabilities":agent.capabilities()
+        })
+    }).collect();
     Json(json!({"agents":agents}))
 }
 

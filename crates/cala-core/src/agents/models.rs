@@ -29,11 +29,23 @@ pub(crate) async fn list_with_env(
     if subscription_only && protocol == Protocol::Codex {
         args.extend(["-c".into(), "model_provider=\"openai\"".into()]);
     }
+    let mut variables = env.to_vec();
+    if provider.uses_mcp_instructions() {
+        let settings = super::launch::Settings::read(provider)?;
+        args.extend(settings.args(provider)?);
+        variables.splice(
+            0..0,
+            settings
+                .environment
+                .into_iter()
+                .filter(|(key, _)| !super::stdio::SESSION_ENV.contains(&key.as_str())),
+        );
+    }
     let mut rpc = Rpc::spawn(
         &bin,
         dir.to_str().context("Invalid data path")?,
         &args,
-        env,
+        &variables,
         provider,
     )?;
     let mut models = Vec::new();
@@ -81,11 +93,19 @@ pub(crate) async fn list_with_env(
         let session = acp_session(&mut rpc, dir).await?;
         let options = session["configOptions"]
             .as_array()
-            .context("Missing ACP configuration")?;
-        let model_option = options
-            .iter()
-            .find(|o| o["category"] == "model")
-            .context("Missing ACP model option")?;
+            .map(Vec::as_slice)
+            .unwrap_or_default();
+        let Some(model_option) = options.iter().find(|o| o["category"] == "model") else {
+            let Some(entries) = session["models"]["availableModels"].as_array() else {
+                return Ok(unsupported());
+            };
+            for entry in entries {
+                let id = entry["modelId"].as_str().context("Missing ACP model ID")?;
+                models.push(json!({"id":id,"name":entry["name"].as_str().unwrap_or(id),
+                    "is_default":entry["modelId"] == session["models"]["currentModelId"],"reasoning_efforts":[]}));
+            }
+            return Ok(json!({"agent":provider.name(),"status":"available","models":models}));
+        };
         let entries = model_option["options"]
             .as_array()
             .context("Missing ACP models")?;
@@ -95,6 +115,16 @@ pub(crate) async fn list_with_env(
                 .map_or_else(|| vec![entry], |group| group.iter().collect())
         }) {
             let id = entry["value"].as_str().context("Missing ACP model ID")?;
+            // Some CLIs persist model changes globally. Do not cycle through
+            // their catalog if there are no per-model thinking levels.
+            if !options.iter().any(super::reported::acp_effort) {
+                models.push(acp_model(
+                    entry,
+                    &Value::Null,
+                    &model_option["currentValue"],
+                ));
+                continue;
+            }
             // Changing the model returns its own supported thinking levels.
             let configured = rpc.request("session/set_config_option", json!({"sessionId":session["sessionId"],"configId":model_option["id"],"value":id})).await?;
             models.push(acp_model(
@@ -158,7 +188,7 @@ fn claude_service_tiers(model: &Value) -> Vec<Value> {
 fn acp_model(entry: &Value, options: &Value, default: &Value) -> Value {
     let thinking = options
         .as_array()
-        .and_then(|items| items.iter().find(|o| o["category"] == "thought_level"));
+        .and_then(|items| items.iter().find(|o| super::reported::acp_effort(o)));
     let levels: Vec<&str> = thinking
         .and_then(|o| o["options"].as_array())
         .into_iter()

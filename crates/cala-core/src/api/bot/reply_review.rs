@@ -216,6 +216,7 @@ impl Review {
             kind.permission_modes()[0],
             dir.path().to_str().context("Invalid review directory")?,
             SessionOptions {
+                tools: kind.context_only(app),
                 model,
                 reasoning_effort: self.settings["reasoning_effort"].as_str(),
                 service_tier: self.settings["service_tier"].as_str(),

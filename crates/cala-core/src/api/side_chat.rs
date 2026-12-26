@@ -48,6 +48,7 @@ pub(super) async fn standalone(
         kind.permission_modes()[0],
         dir.path().to_str().context("Invalid temporary directory")?,
         crate::agents::SessionOptions {
+            tools: kind.context_only(app),
             model,
             instructions: crate::agents::Instructions::new(guide, data),
             env,

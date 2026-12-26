@@ -5,9 +5,10 @@ import React,{useEffect,useState} from 'react';
 import {Popover} from '@base-ui/react/popover';
 import {Check,ExternalLink,Info,LoaderCircle} from 'lucide-react';
 
-type AgentPlan = {id:string;version?:string;path?:string;install_command?:string};
+type AgentPlan = {id:string;requirement?:string;name?:string;custom?:boolean;version?:string;path?:string;install_command?:string};
 
 export function installDescription(agent:AgentPlan) {
+  if(agent.requirement)return uiText('requires')+agent.requirement;
   if (agent.id==='pi' && agent.version && !agent.path)
     return uiText('installPiAdapter');
   if (agent.id==='pi' && !agent.path)
@@ -31,7 +32,7 @@ export function InstallInfo({children,label=uiText('installationDetails')}:{labe
 type InstallProps={agent:AgentInstallation;className:string;install:()=>void;refresh:()=>void;checking?:boolean};
 export function AgentInstall({agent,className,install,refresh,checking}:InstallProps){
   if(agent.operation?.status==='running')return <InstallProgress stage={agent.operation.stage}/>;
-  if(agent.path&&agent.error)return <button type="button" className={className} disabled={checking} title={agent.error} onClick={refresh}>
+  if(agent.custom||agent.path&&agent.error)return <button type="button" className={className} disabled={checking} title={agent.error} onClick={refresh}>
     {uiText('retryCheck')}
   </button>;
   const retry=agent.operation?.status==='failed';

@@ -284,7 +284,7 @@ async fn run(app: &Arc<App>, flow: &str) -> Result<String> {
             tools: if native && turn.thread.is_none() {
                 Some(Tools::Dynamic(frontend.dynamic_tools()))
             } else {
-                bridge.map(Tools::Mcp)
+                bridge.map(Tools::Mcp).or_else(|| kind.context_only(app))
             },
             instructions,
             env,

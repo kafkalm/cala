@@ -252,18 +252,10 @@ impl Processes {
 }
 
 fn agent_binary(name: &str) -> bool {
-    matches!(
-        name,
-        "codex"
-            | "claude"
-            | "claude-code"
-            | "agy"
-            | "pi"
-            | "dsh"
-            | "gemini"
-            | "opencode"
-            | "claude-agent-acp"
-    )
+    crate::agents::AgentKind::ALL
+        .iter()
+        .any(|kind| kind.adapter().command == name)
+        || matches!(name, "claude-code" | "pi" | "gemini" | "claude-agent-acp")
 }
 
 struct Row {

@@ -37,7 +37,7 @@
 - **主动发现问题** — Cala 可以主动收集来自 GitHub、邮件等渠道的用户反馈，找出值得跟进的问题。
 - **内置智能助手** — Cala Bot 掌握 Cala 的一切功能，尽管问它，享受它的服务。
 
-Cala 是一个开源工作台，支持 Codex、Claude Code、OpenCode、Antigravity、Pi 和 DeepSeek Harness。
+Cala 是一个开源工作台，支持 Codex、Claude Code、OpenCode、Antigravity、GitHub Copilot、Grok Build、Kimi Code、Qwen Code、TRAE CLI、WorkBuddy Code、Hermes Agent 等 [21 个内置编程 Agent](docs/agents.md)。也可以从[注册表或本地命令添加 ACP Agent](docs/cli.md#注册-acp-agent)。
 
 ## 在 Cala 里工作
 

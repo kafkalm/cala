@@ -5,13 +5,16 @@ use anyhow::{Context, Result};
 use serde_json::{json, Value};
 use std::path::{Path, PathBuf};
 
-pub(super) fn directory(kind: AgentKind) -> PathBuf {
+pub(crate) fn directory(kind: AgentKind) -> PathBuf {
     cala_core::data_dir()
         .expect("Host data directory")
         .join("agents")
         .join(kind.name())
 }
 pub(super) fn binary(kind: AgentKind) -> String {
+    if let AgentKind::Custom(id) = kind {
+        return super::registry::command(id).unwrap_or_default();
+    }
     let fallback = kind.adapter().command;
     if let Ok(value) = std::env::var(format!("CALA_{}_BIN", kind.name().to_uppercase())) {
         return value;
@@ -25,10 +28,21 @@ pub(super) fn binary(kind: AgentKind) -> String {
     if let Some(path) = locate(fallback) {
         return path.to_string_lossy().into_owned();
     }
+    if kind == AgentKind::Mimo {
+        if let Some(home) = std::env::var_os("HOME") {
+            let mimo = PathBuf::from(home).join(".mimocode/bin/mimo");
+            if executable(&mimo) {
+                return mimo.to_string_lossy().into_owned();
+            }
+        }
+    }
     // Older Cala versions installed here. Keep those devices usable.
     let managed = dir
         .join(
-            if matches!(kind.adapter().distribution, Distribution::Deferred(_)) {
+            if matches!(
+                kind.adapter().distribution,
+                Distribution::Deferred(_) | Distribution::External
+            ) {
                 "bin"
             } else {
                 "node_modules/.bin"
@@ -156,8 +170,36 @@ fn update_command(kind: AgentKind, path: &Path) -> Option<&'static str> {
     (kind.adapter().update)(path)
 }
 
+pub(super) fn zcode_engine() -> bool {
+    std::env::var_os("ZCODE_CJS")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| {
+            PathBuf::from("/Applications/ZCode.app/Contents/Resources/glm/zcode.cjs")
+        })
+        .is_file()
+}
+
 pub async fn detect(app: &App, kind: AgentKind) -> Value {
+    if let AgentKind::Custom(id) = kind {
+        return super::registry::installation(id);
+    }
     let mut row = probe_installation(app, kind).await;
+    if kind == AgentKind::ZCode && !zcode_engine() {
+        row["installed"] = json!(false);
+        row["path"] = Value::Null;
+        row["installable"] = json!(false);
+        row["install_command"] = Value::Null;
+        row["guide_url"] = json!("https://zcode.z.ai/");
+        row["requirement"] = json!("ZCode Desktop");
+    }
+    if kind == AgentKind::ZCode && row["installable"] == true && locate("pipx").is_none() {
+        if locate("uv").is_some() {
+            row["install_command"] = json!("uv tool install zcode-acp");
+        } else {
+            row["installable"] = json!(false);
+            row["install_command"] = Value::Null;
+        }
+    }
     row["api_sources"] = json!(kind.adapter().api_sources);
     row["native_quota"] = json!(kind.adapter().native_quota.is_some());
     row
@@ -172,7 +214,10 @@ async fn probe_installation(app: &App, kind: AgentKind) -> Value {
     } else {
         let command = (path.is_none() && cfg!(unix)).then_some(kind.adapter().install);
         let update = path.as_deref().and_then(|p| update_command(kind, p));
-        let (version, error) = if matches!(kind.adapter().distribution, Distribution::Deferred(_)) {
+        let (version, error) = if matches!(
+            kind.adapter().distribution,
+            Distribution::Deferred(_) | Distribution::External
+        ) {
             (None, None)
         } else {
             probe_version(path.as_deref().and_then(Path::to_str)).await

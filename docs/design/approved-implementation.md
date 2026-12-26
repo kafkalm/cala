@@ -5,6 +5,7 @@
 | 页面／组件 | 定稿 | 实现 |
 | --- | --- | --- |
 | 模型速度 | [确认稿与两端实测](proposals/model-speed/README.md) | 模型列表下方按 Agent 能力显示速度分段。收起后单闪电表示 Fast，前后叠放的双闪电表示 Ultrafast。 |
+| 桌面 Agent 安装 | [可安装列表](proposals/agent-install/available.png) · [本地 Agent 实测](proposals/agent-install/local-agent.png) · [图标浅色](proposals/agent-install/icons-light.png) · [图标深色](proposals/agent-install/icons-dark.png) | 设置 → Agent。搜索和安装都在「可安装」列表内完成。添加本地 Agent 时填写名称和命令，启动参数和环境变量复用已安装 Agent 的「…」表单。 |
 | 桌面终端补全 | [局部设计](proposals/session-tools/terminal-completion.png) | zsh 历史预测用灰字，右方向键接受。候选随光标上下避让，最多显示六行，方向键选择，Tab 或点击补齐，Esc 关闭。 |
 | 桌面看板「新建话题」 | [浅色](proposals/new-topic-button/light.png) · [深色](proposals/new-topic-button/dark.png) | 浅色白底，深色石墨底。两种主题都用 1px 分隔线色描边，悬停时加深对比。加号和文字与「已完成」列标题同色。 |
 | 桌面左侧栏项目卡片 | [浅色与悬停预览](proposals/sidebar-project-cards/light.jpg) · [深色](proposals/sidebar-project-cards/dark.jpg) · [窄栏与边界](proposals/sidebar-project-cards/states.jpg) | 空闲单行，有「需要你 / 工作中 / 待合入 / 未读」时展开第二行语义胶囊；`⋯ / ＋` 仅替换首行总数；悬停活跃项目或窄栏图标弹出实时任务预览；折叠分组聚合状态，窄栏右上角按「需要你／待合入 → 工作中 → 未读」优先级展示单个状态点。「全部项目」保持单行。 |

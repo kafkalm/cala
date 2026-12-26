@@ -81,7 +81,7 @@ def check(root):
             ('daily',300,0,1796083200000),('weekly',10080,75,None)]
         assert calls.read_text().splitlines()==['query']
         sample.write_text('{}')
-        assert 'native-gemini' not in quota
+        assert 'native-gemini' not in quota and 'native-cursor' not in quota
         assert quota['native-opencode']['status']=='unsupported', quota['native-opencode']
         print('PASS: each Codex subscription reads its own independent quota; zero and missing remain distinct')
         providers=api('/v1/providers?agent=codex')['providers']
@@ -121,6 +121,7 @@ def check(root):
         assert [row['id'] for row in rows if row.get('preferred')]==['claude-default']
         api('/v1/subscriptions/claude/accounts/'+named,method='DELETE')
         unavailable=next(p['quota'] for p in api('/v1/providers/usage')['providers'] if p['id']=='native-agy')
+        assert unavailable.pop('failed_at_ms')>0
         assert unavailable=={'status':'unavailable','observed_at_ms':None,'windows':[]}
         assert calls.read_text().splitlines()==['query','query']
         print('PASS: Claude /usage is independent per profile before any session, and failed refresh clears the meter')

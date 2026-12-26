@@ -7,9 +7,9 @@ Choose an agent when creating a Task. The choice belongs to its Session and can 
 | `codex` | `codex app-server`, JSON-RPC | Yes | Yes | `thread/resume` |
 | `claude` | Claude Code stream-json + control protocol | Yes | Not exposed | `--resume` |
 | `opencode` | `opencode acp`, ACP v1 | Yes | Not exposed | Negotiated ACP restore |
+| `agy` | `agy acp`, ACP v1 | Yes | Not exposed | Negotiated ACP restore |
 | `pi` | `openma-pi-acp`, ACP v1 | Yes (native tools have no approval gate) | Not exposed | Negotiated ACP restore |
 | `dsh` | `dsh --profile acp`, ACP v1 | Yes | Not exposed | Negotiated ACP restore |
-| `agy` | `agy acp`, ACP v1 | Yes | Not exposed | Negotiated ACP restore |
 
 Install Antigravity CLI on the executor and sign in with `agy acp --login`. Use `native-agy` for the host login. Core prefers an advertised `session/resume` and otherwise uses an advertised `session/load`. [Antigravity ACP](https://antigravity.google/docs/ide/extensions/acp/)
 
@@ -20,6 +20,51 @@ Example task body:
 ```json
 {"topic_id":"<topic-id>","title":"Investigate feedback","prompt":"Find the cause and propose a fix","agent":"claude"}
 ```
+
+## Additional built-in ACP clients
+
+These use the CLI's own login on the executor (`native-<id>`). Install only the clients you use. The presets use the CLI commands below. Cala forwards ACP permission requests and cancellation. The CLI controls its default permission policy, model list and restore support. These clients have no Cala-managed account pool or quota. Cala supplies task instructions through MCP initialization, so clients that ignore server instructions may need `cala skill` for context.
+
+| ID | CLI | Transport |
+| --- | --- | --- |
+| `copilot` | [GitHub Copilot](https://www.npmjs.com/package/@github/copilot) | `copilot --acp` |
+| `kimi` | [Kimi Code](https://www.npmjs.com/package/@moonshot-ai/kimi-code) | `kimi acp` |
+| `qwen` | [Qwen Code](https://www.npmjs.com/package/@qwen-code/qwen-code) | `qwen --acp` |
+| `cline` | [Cline](https://www.npmjs.com/package/cline) | `cline --acp` |
+| `kilo` | [Kilo Code](https://www.npmjs.com/package/@kilocode/cli) | `kilo acp` |
+| `kiro` | [Kiro](https://kiro.dev/cli/) | `kiro-cli acp` |
+| `traecli` | [TRAE CLI](https://docs.trae.cn/cli_agent-client-protocol) | `traecli acp serve` |
+| `codebuddy` | [WorkBuddy Code](https://www.codebuddy.cn/docs/cli/overview) | `codebuddy --acp` |
+| `qoder` | [Qoder](https://www.npmjs.com/package/@qoder-ai/qodercli) | `qodercli --acp` |
+| `grok` | [Grok Build](https://www.npmjs.com/package/@xai-official/grok) | `grok agent stdio` |
+| `muse` | [Muse Code](https://dev.meta.ai/products/muse-code) | `muse acp` |
+| `mimo` | [MiMo Code](https://mimo.mi.com/docs/en-US/integration/mimo-code) | `mimo acp` |
+| `minimax` | [MiniMax Code](https://code.minimax.io) | `mcode acp` |
+| `zcode` | [ZCode community bridge](https://github.com/Liang-HZ/zcode-acp) | `zcode-acp` |
+| `hermes` | [Hermes Agent](https://hermes-agent.nousresearch.com/) | `hermes acp` |
+
+ZCode needs ZCode Desktop on the executor. Cala checks `/Applications/ZCode.app/Contents/Resources/glm/zcode.cjs` or `ZCODE_CJS` and offers to install the community bridge with pipx or uv. For Hermes, finish `hermes setup` on the executor. If you already installed Hermes, run `hermes acp --check` and follow the [ACP dependency instructions](https://github.com/NousResearch/hermes-agent/blob/main/apps/docs/content/en/user-guide/features/acp.md#installation) if needed.
+
+## Registering an ACP agent
+
+`cala agent list` shows two separate properties. Source describes how Cala got the launch command. Transport describes how a session communicates. Of the 21 built-in presets, 19 use ACP, Codex uses app-server and Claude Code uses stream-json. A registered ACP client uses the same session transport as a built-in ACP client.
+
+On desktop, go to **Settings → Agent**. Search available agents and install one, or choose **Add local agent**. Enter the executable separately from its launch arguments. The same launch fields under **…** let you change arguments and environment variables later. Saved variable values stay masked. The local command runs on the selected executor.
+
+Built-in logos ship with Cala. Agents installed from the ACP directory use its icons. Local commands and entries with unavailable icons use the terminal symbol.
+
+From a terminal on the host, choose either an entry from the [ACP Registry](https://agentclientprotocol.com/get-started/registry) or your own executable. Pass the version displayed by the registry. For local commands, the last argument is one quoted string of arguments, parsed without a shell.
+
+```sh
+cala agent registry
+cala agent install ID VERSION
+# Alternatively, for an executable that exposes an acp subcommand
+cala agent register "My Agent" /absolute/path/to/my-agent "acp"
+cala agent models acp-local-my-agent
+cala agent remove acp-local-my-agent
+```
+
+Registration runs the program to verify ACP v1 initialization. It does not sign the user in or send a prompt. Use the returned ID for tasks. Removing a registration keeps task history, deletes its Cala-managed package if present, and leaves local executables untouched. Register the same ID again to access its original CLI sessions if the client still supports restoring them.
 
 ## Adding an adapter
 

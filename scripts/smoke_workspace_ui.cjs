@@ -126,7 +126,12 @@ async function checkLongPrompt(page,win,project){
  await page.addInitScript(()=>{localStorage.setItem('cala.preview.workspace.v4',JSON.stringify({spaces:[{id:'fake',name:'SHOULD NOT APPEAR'}]}))});
  await page.goto(base+'/app');await page.getByRole('heading',{name:'配对设备'}).waitFor();assert.equal(await page.getByText('SHOULD NOT APPEAR').count(),0);
  await page.getByLabel('配对码',{exact:true}).fill(invitation.qr_payload.code);await page.getByRole('button',{name:'配对',exact:true}).click();
- await page.getByRole('tab',{name:'Agent',exact:true,selected:true}).waitFor();await page.waitForFunction(()=>document.querySelectorAll('.setup-agent').length===6);assert.equal(await page.locator('.setup-error').count(),0);
+ await page.getByRole('tab',{name:'Agent',exact:true,selected:true}).waitFor();await page.waitForFunction(()=>document.querySelectorAll('.setup-agent').length===21);assert.equal(await page.locator('.setup-error').count(),0);
+ await page.waitForFunction(()=>[...document.querySelectorAll('.setup-agent .setup-tool-icon img')].every(icon=>icon.complete));
+ assert.equal(await page.locator('.setup-agent .setup-tool-icon').evaluateAll(icons=>icons.filter(icon=>{
+   const img=icon.querySelector('img');
+   return img?img.src.startsWith('data:')&&img.naturalWidth>0:!!icon.querySelector('svg path')&&!icon.querySelector('svg text');
+ }).length),21);
  const language=page.locator('.language-map-trigger');
  await language.locator('svg:first-child').waitFor();
  const initialWidth=(await language.boundingBox()).width;
@@ -465,7 +470,8 @@ async function checkLongPrompt(page,win,project){
  const picker=page.locator('.combined-agent-panel');
  await picker.locator('.agent-provider-picker').waitFor();
  const installed=await api('/v1/agents/installations?executables_only=true');
- const agentTitles={codex:'Codex',claude:'Claude',opencode:'OpenCode',agy:'Antigravity',pi:'Pi',dsh:'DeepSeek Harness'};
+ const agentTitles={codex:'Codex',claude:'Claude',opencode:'OpenCode',agy:'Antigravity',pi:'Pi',dsh:'DeepSeek Harness',copilot:'GitHub Copilot',kimi:'Kimi Code',qwen:'Qwen Code',cline:'Cline',kilo:'Kilo Code',kiro:'Kiro',traecli:'TRAE CLI',codebuddy:'WorkBuddy Code',qoder:'Qoder',grok:'Grok Build',
+  muse:'Muse Code',mimo:'MiMo Code',minimax:'MiniMax Code',zcode:'ZCode',hermes:'Hermes Agent',};
  assert.deepEqual(await picker.locator('.agent-provider-tabs button').evaluateAll(rows=>rows.map(row=>row.title)),
    installed.agents.filter(row=>row.installed).map(row=>agentTitles[row.id]));
  for(const selector of ['.agent-provider-picker','.agent-model-search']){

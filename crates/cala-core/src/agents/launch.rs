@@ -116,16 +116,9 @@ impl Update {
         let mut old = Settings::read(kind)?.environment;
         let mut environment = BTreeMap::new();
         for (key, value) in self.environment {
-            ensure!(
-                !key.is_empty()
-                    && !key.starts_with(|c: char| c.is_ascii_digit())
-                    && key.bytes().all(|c| c.is_ascii_alphanumeric() || c == b'_'),
-                "Invalid environment variable name"
-            );
             let value = value
                 .or_else(|| old.remove(&key))
                 .context("Environment variable no longer exists")?;
-            ensure!(!value.contains('\0'), "Invalid environment variable value");
             environment.insert(key, value);
         }
         let settings = Settings {
@@ -134,12 +127,39 @@ impl Update {
             permission_mode: self.permission_mode,
         };
         settings.args(kind)?;
-        let directory = install::directory(kind);
-        fs::create_dir_all(&directory)?;
-        let file = tempfile::NamedTempFile::new_in(&directory)?;
-        serde_json::to_writer(file.as_file(), &settings)?;
-        file.persist(directory.join("launch.json"))?;
+        settings.validate_environment()?;
+        settings.persist(&install::directory(kind))?;
         Ok(settings.view(kind))
+    }
+}
+
+impl Settings {
+    pub(crate) fn local(arguments: String, environment: BTreeMap<String, String>) -> Self {
+        Self {
+            arguments,
+            environment,
+            permission_mode: "ask_for_approval".into(),
+        }
+    }
+
+    pub(crate) fn validate_environment(&self) -> Result<()> {
+        for (key, value) in &self.environment {
+            ensure!(
+                !key.is_empty()
+                    && !key.starts_with(|c: char| c.is_ascii_digit())
+                    && key.bytes().all(|c| c.is_ascii_alphanumeric() || c == b'_'),
+                "Invalid environment variable name"
+            );
+            ensure!(!value.contains('\0'), "Invalid environment variable value");
+        }
+        Ok(())
+    }
+    pub(crate) fn persist(&self, directory: &std::path::Path) -> Result<()> {
+        fs::create_dir_all(directory)?;
+        let file = tempfile::NamedTempFile::new_in(directory)?;
+        serde_json::to_writer(file.as_file(), self)?;
+        file.persist(directory.join("launch.json"))?;
+        Ok(())
     }
 }
 

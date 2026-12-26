@@ -270,8 +270,7 @@ fn add_metrics(
     agent: &str,
     session: &mut Value,
 ) -> Result<()> {
-    let (context, sample) = if let Some(thread) = thread {
-        let agent = AgentKind::parse(agent)?;
+    let (context, sample) = if let (Some(thread), Ok(agent)) = (thread, AgentKind::parse(agent)) {
         if let Some(state) = cache.get_mut(id).filter(|s| s.thread == thread) {
             state.advance(c, id, agent)?;
         } else {

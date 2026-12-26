@@ -15,7 +15,7 @@ use tokio::{
     task::JoinHandle,
 };
 
-pub(super) const SESSION_ENV: &[&str] = &[
+pub(crate) const SESSION_ENV: &[&str] = &[
     "CALA_TOKEN",
     "CALA_URL",
     "CALA_CLI_DIR",
@@ -82,8 +82,26 @@ impl Rpc {
         env: &[(String, String)],
         kind: super::AgentKind,
     ) -> Result<Self> {
-        let protocol = kind.protocol();
         let mut command = Command::new(binary);
+        if kind == super::AgentKind::Muse {
+            command
+                .env("MUSE_EXPERIMENTAL_ACP", "on")
+                .env("MUSE_DISABLE_APPROVAL_JUDGE", "1");
+        }
+        if let super::AgentKind::Custom(id) = kind {
+            super::registry::configure(id, &mut command)?;
+        }
+        kind.configure_pi(&mut command, binary.as_ref());
+        Self::start(command, workdir, args, env, kind.protocol())
+    }
+
+    pub(super) fn start(
+        mut command: Command,
+        workdir: &str,
+        args: &[String],
+        env: &[(String, String)],
+        protocol: Protocol,
+    ) -> Result<Self> {
         // Child agents must never inherit the Core administrator's token or
         // another session's scope. Attach only this launch's explicit context.
         for name in SESSION_ENV {
@@ -97,7 +115,6 @@ impl Rpc {
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())
             .kill_on_drop(true);
-        kind.configure_pi(&mut command, binary.as_ref());
         if let Some((_, dir)) = env.iter().find(|(key, _)| key == "CALA_CLI_DIR") {
             super::install::prepend_path(&mut command, dir.as_ref());
         }

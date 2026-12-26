@@ -57,6 +57,20 @@ JSON
 
 独立终端默认连 `http://127.0.0.1:4318`，从 `CALA_DATA_DIR` 或 `~/.cala` 读取本机凭据。可用 `CALA_URL` 和 `CALA_TOKEN` 选择其他 Core。独立终端需显式传 Task ID 或 `--commander ID`。终端使用 `--host ID` 访问已配对执行机时，命令不会沿用本地会话目标。凭据管理和跨主机代理仍由主机控制。
 
+## 注册 ACP Agent
+
+在终端运行 `cala agent list`。来源分为内置预设 `builtin`、注册表 `registry` 和本地命令 `local`。最后看会话协议，Hermes Agent 等 19 个预设使用 ACP，Codex 用 app-server，Claude Code 用 stream-json。
+
+| 操作 | 命令 |
+| --- | --- |
+| 浏览执行机可安装的条目 | `cala agent registry` |
+| 安装上一步列出的版本 | `cala agent install ID VERSION` |
+| 注册已有的可执行文件 | `cala agent register "My Agent" /path/to/my-agent "acp"` |
+| 检查模型 | `cala agent models acp-local-my-agent` |
+| 移除注册 | `cala agent remove acp-local-my-agent` |
+
+选注册表或本地命令其中一种即可。命令最后的参数串可省略，按引号拆分，不执行 Shell 展开。注册会启动程序并检查 ACP 握手，不发送任务。需要登录时在执行机上完成。注册成功后，用返回的 ID 创建任务，或在桌面和 iOS 新会话里直接选择。移除会保留任务历史和已有的本地程序。
+
 ## 会话协作
 
 普通会话里，`topic list` 默认查当前项目，`task list` 默认查当前 Topic。搜索会匹配标题、提问和最终答复，可用 `--project ID` 或 `--topic ID` 缩小范围。查看历史、取结果、追问时可以用 Task ID 或 Cala Session ID。原生客户端的会话 ID 另见 `project sessions`。

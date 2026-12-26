@@ -1,3 +1,4 @@
+mod acp_registry;
 mod agent_defaults;
 mod agent_install;
 mod application;
@@ -287,6 +288,9 @@ pub fn router(app: Arc<App>) -> Router {
             "/v1/providers/chatgpt/accounts/order",
             put(accounts::reorder),
         )
+        .route("/v1/agents/registry", get(acp_registry::catalog))
+        .route("/v1/agents/registrations", post(acp_registry::register))
+        .route("/v1/agents/registrations/{id}", axum::routing::delete(acp_registry::remove))
         .route("/v1/agents/installations", get(agent_install::list))
         .route("/v1/agents/{id}/install", post(agent_install::start))
         .route("/v1/agents/{id}/versions", get(agent_install::versions))

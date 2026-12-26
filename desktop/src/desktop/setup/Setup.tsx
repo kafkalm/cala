@@ -91,11 +91,11 @@ export function Setup({initial,complete}:{initial:SetupStatus;complete:()=>void}
      <div className="setup-agent-list">
      {agents.map(a=><div className="setup-agent" key={a.id}><div className="setup-row">
       <div className="setup-check-slot">{!a.installed&&a.installable&&<Checkbox.Root className="setup-checkbox" checked={selected.includes(a.id)} disabled={a.operation?.status==='running'} onCheckedChange={checked=>setSelected(ids=>checked?[...ids,a.id]:ids.filter(id=>id!==a.id))} aria-label={uiText('select')+(agentNames[a.id]||a.id)}><Checkbox.Indicator><Check size={12}/></Checkbox.Indicator></Checkbox.Root>}</div>
-      {hasComponentGroup(a)?<AgentComponentGroup api={api} revision={versionCheck} agent={a} agentName={agentName(a.id)} button="setup-button" onAction={(id,update)=>void install(a.id,update,id)}>
+      {hasComponentGroup(a)?<AgentComponentGroup api={api} revision={versionCheck} agent={a} agentName={a.name||agentName(a.id)} button="setup-button" onAction={(id,update)=>void install(a.id,update,id)}>
         <span className="setup-tool-icon"><AgentIcon agent={a.id}/></span>
-        <strong>{agentName(a.id)}</strong>
+        <strong>{a.name||agentName(a.id)}</strong>
       </AgentComponentGroup>:<>
-      <span className="setup-tool-icon"><AgentIcon agent={a.id}/></span><div className="setup-name"><strong>{agentName(a.id)}</strong><small>{installDescription(a)||link(a.guide_url,sources[a.id]||a.id)}</small></div>
+      <span className="setup-tool-icon"><AgentIcon agent={a.id}/></span><div className="setup-name"><strong>{a.name||agentName(a.id)}</strong><small>{a.custom?a.path:installDescription(a)||link(a.guide_url,sources[a.id]||a.id)}</small></div>
       {a.installed
         ? <AgentUpdate api={api} revision={versionCheck} agent={a} className="setup-button" onUpdate={()=>void install(a.id,true)}/>
         : <span className="install-actions"><AgentInstall agent={a} className="setup-button" checking={loading} refresh={()=>void inspect(true)} install={()=>void install(a.id)}/></span>}

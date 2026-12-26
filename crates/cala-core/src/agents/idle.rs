@@ -25,6 +25,11 @@ pub(super) struct Launch {
 impl Launch {
     // Keep only immutable process settings in the lookup key.
     pub fn split(&mut self, data: &Value) -> Result<Value> {
+        // MCP instructions are read once at initialization. Only reuse a
+        // standard ACP process when its contextual data is unchanged.
+        if self.kind.uses_mcp_instructions() {
+            self.data = data.clone();
+        }
         if self.kind == AgentKind::Claude {
             // One stream owns one transcript (matched separately in take).
             // Recent messages only bootstrap the first turn of a new flow.

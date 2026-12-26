@@ -52,7 +52,8 @@ pub(crate) fn can_resume(c: &Connection, id: &str, startup: i64) -> Result<bool>
 pub(crate) fn view(c: &Connection, id: &str, live: bool) -> Result<Value> {
     let task = Repository::task_on(c, id)?;
     let last = latest(c, id)?;
-    let supported = crate::agents::AgentKind::parse(&task.session.agent)?.native_compact() || c.query_row(
+    let kind = crate::agents::AgentKind::parse(&task.session.agent).ok();
+    let supported = kind.is_some() && (kind.is_some_and(|agent|agent.native_compact()) || c.query_row(
         "SELECT CASE WHEN kind='session.ready' THEN payload->>'$.capabilities.manual_compact'
          ELSE EXISTS(SELECT 1 FROM json_each(payload,'$.params.event.params.update.availableCommands') WHERE value->>'$.name'='compact') END
          FROM metric_events WHERE task_id=?1 AND (
@@ -60,7 +61,7 @@ pub(crate) fn view(c: &Connection, id: &str, live: bool) -> Result<Value> {
            (kind='agent.frame' AND payload->>'$.method'='acp/event' AND payload->>'$.params.threadId'=?2
              AND payload->>'$.params.event.method'='session/update' AND payload->>'$.params.event.params.update.sessionUpdate'='available_commands_update'))
          ORDER BY id DESC LIMIT 1", params![id,task.session.native_session_id,task.session.agent], |r|r.get::<_,Option<bool>>(0),
-    ).optional()?.flatten().unwrap_or(false);
+    ).optional()?.flatten().unwrap_or(false));
     let reason = if !supported {
         Some("unsupported")
     } else if last["status"] == "running" {

@@ -161,7 +161,7 @@ impl Surface<'_> {
                     self.db.prepare("SELECT p.id,p.name FROM projects p JOIN space_projects s ON s.project_id=p.id WHERE (?1 IS NULL OR s.space_id=?1) ORDER BY p.name COLLATE NOCASE")?
                     .query_map([self.space],|r|Ok(json!({"id":r.get::<_,String>(0)?,"label":r.get::<_,String>(1)?})))?.collect::<rusqlite::Result<Vec<_>>>()?
                 } else {
-                    AgentKind::ALL
+                    AgentKind::all()
                         .iter()
                         .filter(|a| a.executables_installed())
                         .map(|a| json!({"id":a.name(),"label":a.name()}))

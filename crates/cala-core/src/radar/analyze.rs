@@ -59,6 +59,7 @@ async fn decide(
         kind.permission_modes()[0],
         cwd,
         crate::agents::SessionOptions {
+            tools: kind.context_only(app),
             model: model.as_deref(),
             instructions: crate::agents::Instructions::new(system, data),
             env,

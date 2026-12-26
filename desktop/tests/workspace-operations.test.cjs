@@ -155,3 +155,18 @@ test('device project picker scopes the list to its space and executor', async ()
   await run('deviceProjects',{hostId:'mini',space:'personal'});
   assert.ok(calls[0].url.endsWith('/hosts/mini/spaces/personal/snapshot?projects_only=true'));
 });
+
+test('ACP installations and local commands use the selected executor and shared launch fields',async()=>{
+ const {run,calls}=bridge();
+ const hostId='mini',agent='acp-local-dev';
+ const local={source:'local',name:'Dev',command:'dev',arguments:'acp',environment:{NO_COLOR:'1'}};
+ await run('acpRegistry',{hostId});
+ await run('registerAcpAgent',{hostId,...local});
+ await run('removeAcpAgent',{hostId,agent});
+ assert.deepEqual(calls.map(c=>[c.method,new URL(c.url).pathname]),[
+   ['GET','/v1/hosts/mini/agents/registry'],
+   ['POST','/v1/hosts/mini/agents/registrations'],
+   ['DELETE','/v1/hosts/mini/agents/registrations/acp-local-dev']
+ ]);
+ assert.deepEqual(JSON.parse(calls[1].body),local);
+});

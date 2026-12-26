@@ -17,7 +17,7 @@ p=bindir/'opencode';p.write_text('#!/bin/sh\\necho fixture-1.0\\n');p.chmod(0o75
     token='isolated-settings-test-token-00000000';base=f'http://127.0.0.1:{port}'
     env={**os.environ,'CALA_DATA_DIR':str(data),'CALA_TOKEN':token,'CALA_LISTEN':f'127.0.0.1:{port}','PATH':str(bins)+':/usr/bin:/bin'}
     # No node or Pi in the host PATH. Only the npm shim in Pi's prefix may handle the update.
-    env.update(HOME=tmp, NVM_DIR=str(root/'nvm home'))
+    env.update(HOME=tmp, ZCODE_CJS=str(root/'missing.cjs'), NVM_DIR=str(root/'nvm home'))
     for key in ['PI_ACP_PI_PACKAGE_DIR','CALA_PI_BIN']:env.pop(key,None)
     prefix=Path(env['NVM_DIR'])/'versions/node/v24.2.0'
     sdk=prefix/'lib/node_modules/@earendil-works/pi-coding-agent'
@@ -50,10 +50,14 @@ echo "NVM prefix verified"
         for _ in range(100):
             try:req('/health');break
             except Exception:time.sleep(.1)
-        first=req('/v1/agents/installations')['agents'];assert len(first)==6
+        from fixtures.acp_clients import CLIENTS
+        first=req('/v1/agents/installations')['agents'];assert len(first)==6+len(CLIENTS)
         by_id={row['id']:row for row in first}
+        assert 'hermes acp --check' in by_id['hermes']['install_command']
+        assert '--no-gateway-service' in by_id['hermes']['install_command']
+        assert not by_id['zcode']['installable'] and by_id['zcode']['requirement']=='ZCode Desktop' and not by_id['zcode'].get('error')
         native={p['id'] for p in req('/v1/providers')['providers'] if p.get('builtin') and 'login' in p['actions']}
-        assert native=={'native-agy','native-pi','native-opencode','native-dsh'},native
+        assert native=={'native-agy','native-pi','native-opencode','native-dsh',*('native-'+id for id in CLIENTS)},native
         assert {id for id,row in by_id.items() if row['native_quota']}=={'agy','opencode'}
         for agent in ('pi','dsh'):
             assert set(by_id[agent]['api_sources'])=={'openai','anthropic','openrouter','deepseek'}

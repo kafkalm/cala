@@ -28,9 +28,9 @@ pub(super) struct Update {
 fn metadata(r: &rusqlite::Row<'_>) -> rusqlite::Result<Value> {
     let id: String = r.get(0)?;
     let adapter: String = r.get(2)?;
-    let agents = crate::agents::AgentKind::ALL
-        .map(|agent| agent.name())
+    let agents = crate::agents::AgentKind::all()
         .into_iter()
+        .map(|agent| agent.name())
         .filter(|a| crate::model_providers::compatible(&id, &adapter, a))
         .collect::<Vec<_>>();
     let mut item = json!({"id":id,"name":r.get::<_,String>(1)?,"agents":agents});

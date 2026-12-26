@@ -194,6 +194,9 @@ pre, code, kbd, samp, .font-mono, .session-patch {font-family:ui-monospace,"SF M
   background:var(--selected)
 }
 
+.agent-logo {flex:none;object-fit:contain;border-radius:20%}
+[data-theme=dark] .agent-logo[data-agent=grok] {filter:invert(1)}
+[data-theme=dark] .registry-logo {background:#fff;padding:2px;box-sizing:border-box}
 .agent-picker .agent-brand-icon {color:#202b30}
 .workspace-app[data-theme=dark] .agent-picker .agent-brand-icon {color:#edf4f4}
 
@@ -320,7 +323,9 @@ button.settings-primary.form-submit[aria-busy=true] {opacity:1;cursor:progress}
   display:flex;flex-direction:column;gap:8px;overscroll-behavior:contain;
 }
 .combined-agent-panel>* {flex:none}
+.agent-provider-scroll {overflow-x:auto;overscroll-behavior-x:contain;scrollbar-width:thin}
 .agent-provider-tabs {
+  min-width:calc(var(--agent-count) * 44px);
   display:grid;grid-template-columns:repeat(var(--agent-count),minmax(0,1fr));
   align-items:center;border-bottom:1px solid var(--seam);height:49px;position:relative;
 }
@@ -503,7 +508,7 @@ button.settings-primary.form-submit[aria-busy=true] {opacity:1;cursor:progress}
 
 /* One session popover owns agent, connection, model and permissions. */
 .unified-agent-panel.combined-agent-panel {width:min(480px,var(--anchor-width,480px));max-height:min(580px,var(--available-height,calc(100dvh - 24px)));border-radius:14px}
-.unified-agent-panel .agent-provider-tabs {height:62px;border:0;isolation:isolate}
+.unified-agent-panel .agent-provider-tabs {min-width:calc(var(--agent-count) * 76px);height:62px;border:0;isolation:isolate}
 .unified-agent-panel .agent-provider-tabs button {flex:1 1 auto;flex-direction:column;gap:6px;border-radius:8px;font-size:10px;min-width:32px}
 .unified-agent-panel .agent-provider-tabs button:hover {background:var(--selected)}
 .unified-agent-panel .agent-provider-tabs button span {display:block;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}

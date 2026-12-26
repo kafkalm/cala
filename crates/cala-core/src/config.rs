@@ -38,6 +38,7 @@ pub async fn load() -> Result<(Arc<App>, std::fs::File)> {
         "CALA_TOKEN must contain at least 32 characters"
     );
     let db = Db::open(&data.join("cala.sqlite"), &data.join("inspiration"))?;
+    crate::agents::registry::load(&db)?;
     let worktrees = worktree::Worktrees::default();
     let inspiration_dirs = {
         let conn = db.0.lock().unwrap();

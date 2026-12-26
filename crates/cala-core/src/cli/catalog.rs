@@ -82,6 +82,10 @@ pub const ROUTES: &[Route] = &[
     ("memory list", "GET", "/v1/bot/memory", "Search saved preferences, facts and decisions"),
     ("memory set", "PUT", "/v1/bot/memory", "Save a value or replace a known revision"),
     ("memory forget", "DELETE", "/v1/bot/memory/{revision}", "Forget only the specified revision"),
+    ("agent registry", "GET", "/v1/agents/registry", "List ACP packages for this executor"),
+    ("agent install", "POST", "/v1/agents/registrations", "Install an ACP registry package by ID and version"),
+    ("agent register", "POST", "/v1/agents/registrations", "Register a local ACP executable and its arguments"),
+    ("agent remove", "DELETE", "/v1/agents/registrations/{agent}", "Remove a custom ACP registration"),
     ("agent list", "GET", "/v1/agents", "List supported agents"),
     ("agent models", "GET", "/v1/agents/{agent}/models", "List models for an agent"),
     ("models", "GET", "/v1/agents/{agent}/models", "List models for an agent"),
@@ -335,6 +339,8 @@ fn options(c: Command, name: &str, method: &str) -> Command {
             .arg(arg!(<SOURCE> "openrouter, openai, anthropic, deepseek or JSON"))
             .arg(arg!([NAME]))
             .arg(project),
+        "agent install" => c.arg(arg!(<ID>)).arg(arg!(<VERSION>)),
+        "agent register" => c.arg(arg!(<NAME>)).arg(arg!(<COMMAND>)).arg(arg!([ARGUMENTS] "One quoted argument string").allow_hyphen_values(true)),
         "agent models" | "models" => c
             .hide(name == "models")
             .arg(arg!(--provider <ID> "Limit to one provider")),

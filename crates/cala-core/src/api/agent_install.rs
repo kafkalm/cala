@@ -12,18 +12,27 @@ pub(super) async fn list(
     Query(options): Query<ListOptions>,
 ) -> ApiResult {
     // Race defaults only need a second CLI. Avoid launching every CLI to read its version.
+    let kinds = AgentKind::all();
     if options.executables_only {
-        let agents = AgentKind::ALL
-            .map(|kind| json!({"id":kind.name(),"installed":kind.executables_installed()}));
+        let agents: Vec<_> = kinds
+            .iter()
+            .map(|kind| {
+                json!({
+                    "id":kind.name(), "name":crate::agents::registry::display(*kind),
+                    "installed":kind.executables_installed()
+                })
+            })
+            .collect();
         return Ok(Json(json!({"agents":agents})));
     }
     let mut rows = futures_util::future::try_join_all(
-        AgentKind::ALL
-            .into_iter()
+        kinds
+            .iter()
+            .copied()
             .map(|kind| installation(&app, kind, !options.refresh)),
     )
     .await?;
-    for (kind, row) in AgentKind::ALL.into_iter().zip(&mut rows) {
+    for (kind, row) in kinds.into_iter().zip(&mut rows) {
         if options.refresh {
             app.model_catalogs.invalidate_agent(kind);
         }
@@ -75,8 +84,15 @@ async fn installation(app: &App, kind: AgentKind, cached: bool) -> Result<Value>
         })
         .await
 }
-pub(super) async fn launch(Path(id): Path<String>, Json(body): Json<launch::Update>) -> ApiResult {
-    Ok(Json(body.save(AgentKind::parse(&id)?)?))
+pub(super) async fn launch(
+    State(app): State<Arc<App>>,
+    Path(id): Path<String>,
+    Json(body): Json<launch::Update>,
+) -> ApiResult {
+    let kind = AgentKind::parse(&id)?;
+    let view = body.save(kind)?;
+    app.model_catalogs.invalidate_agent(kind);
+    Ok(Json(view))
 }
 pub(super) async fn versions(
     State(app): State<Arc<App>>,
@@ -126,6 +142,9 @@ pub(super) async fn configure(
     Json(body): Json<Executable>,
 ) -> ApiResult {
     let kind = AgentKind::parse(&id)?;
+    if matches!(kind, AgentKind::Custom(_)) {
+        return Err(anyhow::anyhow!("Re-register the ACP command to change its executable").into());
+    }
     install::set_path(kind, &body.path).await?;
     app.agent_probes.invalidate(kind);
     app.model_catalogs.invalidate_agent(kind);

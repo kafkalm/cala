@@ -89,11 +89,13 @@ impl Drop for Hub {
 }
 
 enum Target {
+    Context,
     Preview(String),
     Frontend(Mutex<Weak<crate::api::bot::Frontend>>),
 }
 
 struct Server {
+    instructions: std::sync::OnceLock<String>,
     app: Weak<App>,
     target: Target,
     schemas: Vec<Value>,
@@ -111,10 +113,26 @@ impl Drop for Bridge {
     }
 }
 impl Bridge {
+    pub fn set_instructions(&self, guide: &str) {
+        self.server.instructions.get_or_init(|| guide.to_owned());
+    }
+    pub fn context(app: &Arc<App>) -> Self {
+        Self::register(
+            &app.mcp,
+            Server {
+                instructions: Default::default(),
+                app: Arc::downgrade(app),
+                target: Target::Context,
+                schemas: vec![],
+                desktop: None,
+            },
+        )
+    }
     pub fn preview(app: &Arc<App>, task: String) -> Self {
         Self::register(
             &app.mcp,
             Server {
+                instructions: Default::default(),
                 app: Arc::downgrade(app),
                 target: Target::Preview(task),
                 schemas: crate::preview::schemas(),
@@ -126,6 +144,7 @@ impl Bridge {
         Self::register(
             &app.mcp,
             Server {
+                instructions: Default::default(),
                 app: Arc::downgrade(app),
                 schemas: tools.schemas.clone(),
                 target: Target::Frontend(Mutex::new(Arc::downgrade(tools))),
@@ -148,7 +167,7 @@ impl Bridge {
     }
     pub fn name(&self) -> &'static str {
         match self.server.target {
-            Target::Preview(_) => "cala",
+            Target::Context | Target::Preview(_) => "cala",
             Target::Frontend(_) => "cala_ui",
         }
     }
@@ -250,8 +269,12 @@ async fn respond(server: &Server, id: Value, frame: &Value) -> Value {
                 .as_str()
                 .filter(|v| ["2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"].contains(v))
                 .unwrap_or("2025-06-18");
-            json!({"protocolVersion":version,"capabilities":{"tools":{}},
-                   "serverInfo":{"name":"cala","version":env!("CARGO_PKG_VERSION")}})
+            let mut init = json!({"protocolVersion":version,"capabilities":{"tools":{}},
+                   "serverInfo":{"name":"cala","version":env!("CARGO_PKG_VERSION")}});
+            if let Some(guide) = server.instructions.get() {
+                init["instructions"] = json!(guide);
+            }
+            init
         }
         Some("ping") => json!({}),
         Some("tools/list") => {
@@ -288,6 +311,7 @@ async fn respond(server: &Server, id: Value, frame: &Value) -> Value {
             let result = async {
                 let app = server.app.upgrade().context("Core stopped")?;
                 match &server.target {
+                    Target::Context => unreachable!("context-only servers expose no tools"),
                     Target::Preview(task) => app.preview_tool(task, name, args).await,
                     Target::Frontend(window) => {
                         let tools = window.lock().unwrap().upgrade().context("No active turn")?;

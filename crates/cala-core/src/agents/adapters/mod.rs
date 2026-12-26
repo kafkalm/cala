@@ -10,17 +10,45 @@ use std::path::Path;
 
 // Keep discovery, parsing and dispatch exhaustive with one entry per CLI.
 macro_rules! register_agents {
-    ($($kind:ident => $module:ident),+ $(,)?) => {
+    ($($kind:ident => $module:ident,)+ ; $($extra:ident => $id:ident($cmd:literal, $args:expr, $login:expr, $guide:literal, $dist:ident $pkg:literal),)+) => {
         $(mod $module;)+
+        $(mod $id {
+            use super::*;
+            const ARGS: &[&str] = $args;
+            pub(super) const ADAPTER: Adapter = Adapter {
+                id: stringify!($id), command: $cmd, guide: $guide,
+                account_setup: Some(AccountSetup { args: $login, component: None, interactive_command: None }),
+                protocol: Protocol::Acp, modes: &["ask_for_approval"], api_sources: &[],
+                compact: false, handoff_on_model_change: false, meter: None, native_quota: None,
+                catalog: Catalog::Rpc(ARGS),
+                launch: |_| Ok(ARGS.iter().map(|arg| arg.to_string()).collect()),
+                cask: |_| None,
+                install: register_agents!(@install $dist $pkg),
+                update: register_agents!(@update $dist $pkg),
+                distribution: register_agents!(@distribution $dist $pkg),
+            };
+        })+
         #[derive(Clone, Copy, PartialEq, Debug)]
-        pub enum AgentKind { $($kind),+ }
+        pub enum AgentKind { $($kind,)+ $($extra,)+ Custom(&'static str) }
         impl AgentKind {
-            pub const ALL: [Self; [$(stringify!($kind)),+].len()] = [$(Self::$kind),+];
+            pub const ALL: [Self; [$(stringify!($kind),)+ $(stringify!($extra),)+].len()] = [$(Self::$kind,)+ $(Self::$extra,)+];
+            pub(super) fn uses_mcp_instructions(self) -> bool {
+                matches!(self, Self::Custom(_) | $(Self::$extra)|+)
+            }
             pub(crate) fn adapter(self)->&'static Adapter {
-                match self { $(Self::$kind=>&$module::ADAPTER),+ }
+                match self { Self::Custom(_)=>&CUSTOM, $(Self::$kind=>&$module::ADAPTER,)+ $(Self::$extra=>&$id::ADAPTER,)+ }
             }
         }
     };
+    (@install command $cmd:literal) => { $cmd };
+    (@update command $cmd:literal) => { |_| None };
+    (@distribution command $cmd:literal) => { Distribution::External };
+    (@install npm $pkg:literal) => { concat!("npm install -g ", $pkg, "@latest") };
+    (@install script $url:literal) => { concat!("curl -fsSL ", $url, " | bash") };
+    (@update npm $pkg:literal) => { |path| install::npm_prefix(path, $pkg).map(|_| ADAPTER.install) };
+    (@update script $url:literal) => { |_| None };
+    (@distribution npm $pkg:literal) => { Distribution::Deferred(|client, _| Box::pin(versions::npm(client, $pkg))) };
+    (@distribution script $url:literal) => { Distribution::External };
 }
 register_agents! {
     Codex => codex,
@@ -29,7 +57,48 @@ register_agents! {
     Agy => agy,
     Pi => pi,
     Dsh => dsh,
+    ;
+    Copilot => copilot("copilot", &["--acp"], &[], "https://www.npmjs.com/package/@github/copilot", npm "@github/copilot"),
+    Kimi => kimi("kimi", &["acp"], &[], "https://www.npmjs.com/package/@moonshot-ai/kimi-code", npm "@moonshot-ai/kimi-code"),
+    Qwen => qwen("qwen", &["--acp"], &[], "https://www.npmjs.com/package/@qwen-code/qwen-code", npm "@qwen-code/qwen-code"),
+    Cline => cline("cline", &["--acp"], &[], "https://www.npmjs.com/package/cline", npm "cline"),
+    Kilo => kilo("kilo", &["acp"], &[], "https://www.npmjs.com/package/@kilocode/cli", npm "@kilocode/cli"),
+    Kiro => kiro("kiro-cli", &["acp"], &["login"], "https://kiro.dev/cli/", script "https://cli.kiro.dev/install"),
+    TraeCli => traecli("traecli", &["acp", "serve"], &["login"], "https://docs.trae.cn/cli_get-started-with-trae-cli", script "https://trae.cn/trae-cli/install.sh"),
+    WorkBuddy => codebuddy("codebuddy", &["--acp"], &[], "https://www.codebuddy.cn/docs/cli/overview", npm "@tencent-ai/codebuddy-code"),
+    Qoder => qoder("qodercli", &["--acp"], &[], "https://www.npmjs.com/package/@qoder-ai/qodercli", npm "@qoder-ai/qodercli"),
+    Grok => grok("grok", &["agent", "stdio"], &[], "https://www.npmjs.com/package/@xai-official/grok", npm "@xai-official/grok"),
+    Muse => muse("muse", &["acp"], &["login"], "https://dev.meta.ai/products/muse-code", script "https://dev.meta.ai/install.sh"),
+    Mimo => mimo("mimo", &["acp"], &[], "https://mimo.xiaomi.com/mimocode/cli-options", command "curl -fsSL https://mimo.xiaomi.com/install | bash -s -- --no-modify-path"),
+    MiniMax => minimax("mcode", &["acp"], &["login"], "https://code.minimax.io", npm "@minimax-ai/code"),
+    ZCode => zcode("zcode-acp", &[], &["--login"], "https://github.com/Liang-HZ/zcode-acp", command "pipx install zcode-acp"),
+    Hermes => hermes("hermes", &["acp"], &["setup"], "https://hermes-agent.nousresearch.com/", command r#"curl -fsSL https://hermes-agent.nousresearch.com/install.sh | bash -s -- --non-interactive --no-gateway-service --skip-browser --skip-computer-use && (set -e
+cd "${HERMES_INSTALL_DIR:-${HERMES_HOME:-$HOME/.hermes}/hermes-agent}"
+if ! .hermes/bin/hermes acp --check; then
+  python3 -c "import pm; pm.sync_venv(['acp'], explicit=True)"
+  .hermes/bin/hermes acp --check
+fi)"#),
 }
+
+const CUSTOM: Adapter = Adapter {
+    id: "acp",
+    command: "",
+    guide: "",
+    install: "",
+    account_setup: None,
+    protocol: Protocol::Acp,
+    modes: &["ask_for_approval"],
+    api_sources: &[],
+    compact: false,
+    handoff_on_model_change: false,
+    meter: None,
+    native_quota: None,
+    catalog: Catalog::Rpc(&[]),
+    launch: |_| Ok(vec![]),
+    cask: |_| None,
+    update: |_| None,
+    distribution: Distribution::External,
+};
 
 pub(crate) struct Launch<'a> {
     pub mode: &'a str,
@@ -56,6 +125,7 @@ pub(crate) enum Catalog {
     Command(CatalogCommand),
 }
 pub(crate) enum Distribution {
+    External,
     Cli(Latest),
     Deferred(Latest),
     Components {

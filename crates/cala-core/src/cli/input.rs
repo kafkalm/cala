@@ -182,6 +182,15 @@ pub fn prepare(name: &str, args: &ArgMatches, ctx: &Value) -> Result<Request> {
             }
         }
         "connector install" => body = get("EXTRA").map(data).transpose()?,
+        "agent install" => {
+            body =
+                Some(json!({"source":"registry","id":required("ID"),"version":required("VERSION")}))
+        }
+        "agent register" => {
+            body = Some(
+                json!({"source":"local","name":required("NAME"),"command":required("COMMAND"),"arguments":get("ARGUMENTS").unwrap_or_default()}),
+            )
+        }
         "provider list" => param("agent", get("agent")),
         "models" | "agent models" => param("provider_id", get("provider")),
         "provider add" => body = Some(provider(args)?),

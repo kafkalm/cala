@@ -6,6 +6,34 @@ pub fn show(command: &str, data: &Value, machine: bool, host: Option<&str>, path
         return;
     }
     match command {
+        "agent list" => {
+            for row in rows(data, "agents") {
+                println!(
+                    "{}  {}  {}  {}",
+                    text(row, "id"),
+                    text(row, "source"),
+                    text(row, "transport"),
+                    row["name"].as_str().unwrap_or("")
+                );
+            }
+        }
+        "agent registry" => {
+            for row in rows(data, "agents") {
+                println!(
+                    "{}  {}  {}  {}{}",
+                    text(row, "id"),
+                    text(row, "version"),
+                    text(row, "name"),
+                    text(row, "distribution"),
+                    if row["registered"] == true {
+                        "  ✓"
+                    } else {
+                        ""
+                    }
+                );
+            }
+        }
+        "agent register" | "agent install" => println!("{}", text(data, "id")),
         "cloud connect" | "cloud status" | "cloud disconnect" => {
             if data["enabled"] == true {
                 let state = if data["connected"] == true {

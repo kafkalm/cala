@@ -270,7 +270,8 @@ button.mobile-card:active {transform:scale(.988)}
   &[data-side=top] {max-height:min(580px,calc(var(--available-height) - env(safe-area-inset-top,0px)))}
   &[data-side=bottom] {max-height:min(580px,calc(var(--available-height) - env(safe-area-inset-bottom,0px)))}
   padding:8px;gap:6px;background:var(--card);backdrop-filter:none;
-  .agent-provider-tabs {height:45px}
+  .agent-provider-scroll {scrollbar-width:none}
+  .agent-provider-tabs,.unified-agent-panel .agent-provider-tabs {min-width:calc(var(--agent-count) * 44px);height:45px}
   .agent-provider-tabs button span {display:none}
   .agent-provider-picker .agent-picker-trigger,.agent-model-search {height:44px}
   .agent-model-search input {font-size:1rem}

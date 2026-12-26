@@ -12,6 +12,7 @@ pub(crate) mod install;
 pub(crate) mod launch;
 pub(crate) mod output_rate;
 pub(crate) mod probes;
+pub(crate) mod registry;
 mod session;
 pub(crate) mod versions;
 pub(crate) use claude::model_api_sample;
@@ -60,14 +61,23 @@ impl AgentKind {
         }
     }
 
+    pub fn all() -> Vec<Self> {
+        let mut kinds = Self::ALL.to_vec();
+        kinds.extend(registry::registered());
+        kinds
+    }
     pub fn parse(name: &str) -> Result<Self> {
         Self::ALL
             .into_iter()
             .find(|kind| kind.name() == name)
+            .or_else(|| registry::lookup(name))
             .with_context(|| format!("Unknown agent: {name}"))
     }
     pub fn name(self) -> &'static str {
-        self.adapter().id
+        match self {
+            Self::Custom(id) => id,
+            _ => self.adapter().id,
+        }
     }
     pub fn default_mode(self) -> &'static str {
         launch::Settings::read(self)
@@ -102,6 +112,10 @@ impl AgentKind {
         json!({"manual_compact":a.compact,"provider_kinds":if a.api_sources.is_empty(){json!(["subscription"])}else{json!(["subscription","api"])},
         "steer":a.protocol==Protocol::Codex,"interrupt":true,"approvals":a.modes.contains(&"ask_for_approval"),"user_questions":a.protocol!=Protocol::Acp,
         "resume":if a.protocol==Protocol::Acp{"negotiated"}else{"supported"},"os_sandbox":a.protocol==Protocol::Codex,"permission_modes":a.modes,"model_catalog":true})
+    }
+    pub(crate) fn context_only(self, app: &std::sync::Arc<crate::App>) -> Option<Tools> {
+        self.uses_mcp_instructions()
+            .then(|| Tools::Mcp(crate::agent_mcp::Bridge::context(app)))
     }
     pub(crate) fn protocol(self) -> Protocol {
         self.adapter().protocol
@@ -301,6 +315,11 @@ impl Agent {
             Some(config) => model_providers::codex::configure(&binary, &config, &mut args).await?,
             None => instructions.configure(kind, &mut args, &mut env, api_model.as_ref())?,
         };
+        if kind.uses_mcp_instructions() && !instructions.guide.is_empty() {
+            if let Some(server) = &bridge {
+                server.set_instructions(&instructions.guide);
+            }
+        }
         let workdir = launch.as_ref().map_or(cwd, |key| key.cwd.as_str());
         let rpc = Rpc::spawn(&binary, workdir, &args, &env, kind)?;
         Ok(Self {
@@ -421,16 +440,18 @@ impl Agent {
                         let mode=if params["approvalsReviewer"]=="auto_review" {"auto"} else {"default"};
                         self.set_agy_mode(&mut result, mode).await?;
                     }
+                    let mut legacy_model=result["models"]["currentModelId"].as_str().map(str::to_owned);
                     if let Some(model)=self.api_model.as_ref().map(|api|api.selector.as_str()).or_else(||params["model"].as_str()) {
                         let option=result["configOptions"].as_array().and_then(|options|options.iter().find(|o|o["category"]=="model")).and_then(|o|o["id"].as_str());
                         if let Some(key)=option {
                             result=self.rpc.request("session/set_config_option",json!({"sessionId":self.thread,"configId":key,"value":model})).await?;
                         }else{
-                            result=self.rpc.request("session/set_model",json!({"sessionId":self.thread,"modelId":model})).await?;
+                            self.rpc.request("session/set_model",json!({"sessionId":self.thread,"modelId":model})).await?;
+                            legacy_model=Some(model.to_owned());
                         }
                     }
                     if let Some(effort)=&self.reasoning_effort {
-                        let key=result["configOptions"].as_array().and_then(|options|options.iter().find(|o|o["category"]=="thought_level")).and_then(|o|o["id"].as_str()).context("Agent does not offer thinking levels")?;
+                        let key=result["configOptions"].as_array().and_then(|options|options.iter().find(|o|reported::acp_effort(o))).and_then(|o|o["id"].as_str()).context("Agent does not offer thinking levels")?;
                         result=self.rpc.request("session/set_config_option",json!({"sessionId":self.thread,"configId":key,"value":effort})).await?;
                     }
                     if let Some(api)=&self.api_model {
@@ -438,6 +459,7 @@ impl Agent {
                         api.normalize(&mut result["configOptions"]);
                     }
                     let (model,effort)=reported::acp(&result["configOptions"]);
+                    let model=model.or(legacy_model.as_deref());
                     return Ok(json!({"thread":{"id":self.thread},"model":model,"reasoningEffort":effort,"sessionFile":session_file}));
                 }
                 Ok(json!({"thread":{"id":self.thread}}))

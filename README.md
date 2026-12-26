@@ -37,7 +37,7 @@
 - **Proactivity** — Cala can monitor user feedback across GitHub, email, and other channels to spot issues worth investigating.
 - **Agentic** — Cala Bot knows Cala inside out. Ask away and let it take care of the details.
 
-Cala is open source and works with Codex, Claude Code, OpenCode, Antigravity, Pi, and DeepSeek Harness.
+Cala is open source and works with [21 built-in coding agents](docs/agents.md), including Codex, Claude Code, OpenCode, Antigravity, GitHub Copilot, Grok Build, Kimi Code, Qwen Code, TRAE CLI, WorkBuddy Code, and Hermes Agent. You can also [register ACP agents](docs/agents.md#registering-an-acp-agent) from the registry or a local command.
 
 ## Working in Cala
 

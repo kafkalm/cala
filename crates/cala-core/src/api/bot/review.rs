@@ -25,7 +25,8 @@ impl BotTurn {
         }
         let sensitive = match (method, parts.as_slice()) {
             ("PUT", ["agents", _, "launch" | "executable"])
-            | ("POST", ["agents", _, "install" | "update"])
+            | ("POST", ["agents", _, "install" | "update"] | ["agents", "registrations"])
+            | ("DELETE", ["agents", "registrations", _])
             | ("DELETE", ["providers", _] | ["subscriptions", _, "accounts", _]) => true,
             ("PUT", ["tasks", task, "session", "config"]) => {
                 let mode: String = db

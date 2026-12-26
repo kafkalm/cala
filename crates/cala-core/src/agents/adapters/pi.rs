@@ -76,7 +76,11 @@ impl AgentKind {
         let Some(path) = locate(&self.binary()) else {
             return false;
         };
-        self != Self::Pi || pi_executable(Some(&path)).is_some()
+        match self {
+            Self::Pi => pi_executable(Some(&path)).is_some(),
+            Self::ZCode => install::zcode_engine(),
+            _ => true,
+        }
     }
 
     pub(in crate::agents) fn configure_pi(

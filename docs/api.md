@@ -16,7 +16,10 @@ Host-only management routes return 403 for a valid paired device and 401 for mis
 | GET / POST | `/v1/providers` | List or create named model providers on this host. See [Model providers](#model-providers). |
 | GET | `/v1/providers/usage` | [Subscription quotas and locally recorded API usage](#provider-usage) on this execution host. |
 | PATCH / DELETE | `/v1/providers/{id}` | Rename, rotate the API key or remove a saved provider. |
-| GET | `/v1/agents` | Adapter IDs, default permission mode and capabilities; not installed/authenticated status |
+| GET | `/v1/agents` | Adapter IDs, custom display name, source (`builtin`, `registry`, `local`), transport (`app-server`, `stream-json`, `acp`), defaults and capabilities. Use installations for executable status. |
+| GET | `/v1/agents/registry` | Official ACP entries for this executor, excluding built-in presets. Returns `platform` and `agents` with ID, version, distribution, author, repository and registration status. |
+| POST | `/v1/agents/registrations` | Send `{"source":"registry","id":"…","version":"…"}` or `{"source":"local","name":"My Agent","command":"/path/to/executable","arguments":"acp","environment":{"NO_COLOR":"1"}}`. Arguments and environment are optional and use the same launch settings as subsequent edits. Installation responses expose variable names only. Returns `{id,installed:true}` only after ACP v1 initialization. |
+| DELETE | `/v1/agents/registrations/{id}` | Remove a registered agent and its managed package on this executor. Keeps historical sessions and local programs. |
 | GET | `/v1/snapshot` | All local projects, topics, tasks and open requests. The legacy CLI view includes archived topics. Use `?active=true` for an active board. |
 | GET | `/v1/spaces/{id}/archive` | Archived titles on this executor, 50 per page. Filter by `project_id` or `q` and continue with the last row’s `before_ms` and `before_id` when `more` is true. |
 | POST | `/v1/projects` | `{name, icon?, workdir?, clone_url?, space_id?, default_agent?, default_model?, default_reasoning_effort?, default_service_tier?, default_provider_id?}`. With `clone_url`, Core runs Git clone before registering the project. HTTP(S), SSH and `git@host:path` addresses use the host’s Git credentials. Omit `workdir` for a managed checkout or supply an absolute, unused destination under an existing directory. Without `clone_url`, an explicit `workdir` selects an existing folder. |
@@ -107,7 +110,7 @@ Project 默认 Agent 为 `codex`。新 Topic 默认请求 Worktree，无需开�
 
 创建 Project 时在 Git 可用的前提下自动准备 Git：普通目录执行 `git init`，无提交的仓库按现有 `.gitignore` 纳入文件并创建首次基线提交（空目录允许空提交，作者为 Cala）。不覆盖源文件，不自动推送；已有提交的仓库不自动暂存或提交任何修改。仓库子目录复用所属仓库，不嵌套初始化。运行时同样准备 Git，以覆盖旧项目和非界面创建入口；同一仓库的并发初始化串行执行。
 
-模型选择器请求目标执行机的模型接口。返回 `{"agent":"codex","status":"available","models":[{"id":"…","name":"…"}]}`。Codex 来自 app-server 的 model/list，Claude 来自 CLI initialize 的 models。OpenCode 从 `opencode models` 读取完整的 provider/model 标识。未返回目录的 Claude 版本返回 `status: "unsupported", models: []`。CLI 失败返回 503，超时返回 504。仅展示接口返回的选项，省略 model 即使用 CLI 默认值。
+模型选择器请求目标执行机的模型接口。返回 `{"agent":"codex","status":"available","models":[{"id":"…","name":"…"}]}`。Codex 来自 app-server 的 model/list，Claude 来自 CLI initialize 的 models。OpenCode 从 `opencode models` 读取完整的 provider/model 标识。通用 ACP 客户端优先读取 `configOptions` 的模型选项，旧版读取 `models.availableModels`。未返回目录的 ACP 或 Claude 客户端返回 `status: "unsupported", models: []`。CLI 失败返回 503，超时返回 504。仅展示接口返回的选项，省略 model 即使用 CLI 默认值。
 
 模型目录的可选字段 `service_tiers` 按 Agent 顺序列出速度选项，例如 `[{"id":"priority","name":"Fast","description":"2x speed"},{"id":"ultrafast","name":"Ultrafast"}]`。名称用于展示，ID 保留协议原值。无额外档位时隐藏速度选择。`default_service_tier` 为 Agent 声明的默认档位，可为空。多账号的模型行只汇总能力，实际组合须同时检查同一条 `accounts[]` 的 `service_tiers` 和 `reasoning_efforts`。默认档位不一致时按具体账号判断。目录本身不会启用加速。
 

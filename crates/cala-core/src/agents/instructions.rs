@@ -109,6 +109,7 @@ export function apply(ctx) {
                 return profile(kind, env, guide, api).map(Some);
             }
             AgentKind::Agy | AgentKind::Codex => {} // Native session-open fields.
+            _ => {} // Standard ACP clients receive MCP server instructions.
         }
         Ok(None)
     }

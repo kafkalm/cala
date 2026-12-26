@@ -3,7 +3,7 @@ const assert=require('node:assert/strict');
 const {buildSync}=require('esbuild');
 const code=buildSync({
   entryPoints:[require('node:path').join(__dirname,'../src/shared/settings/ProviderUsage.tsx')],
-  bundle:true,platform:'node',packages:'external',loader:{'.svg':'text'},write:false,
+  bundle:true,platform:'node',packages:'external',loader:require('../asset-build.cjs').loader,write:false,
 }).outputFiles[0].text;
 const loaded={exports:{}};
 const storage=new Map();
