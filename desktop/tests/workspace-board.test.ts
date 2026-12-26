@@ -105,6 +105,14 @@ test('review keeps the session idle and only actionable results enter notificati
   task.attention.dismissed = true;
   assert.equal(boardTaskStatus(task), 'completed');
   assert.deepEqual(pending().map((entry) => entry.id), ['ask']);
+  task.status = 'failed';
+  task.attention = { id: 'issue:8', kind: 'issue' };
+  assert.equal(pending()[0].kind, 'pendingIssue');
+  task.attention.dismissed = true;
+  assert.deepEqual(pending().map((entry) => entry.id), ['ask']);
+  assert.equal(boardTaskStatus(task), 'completed');
+  assert.equal(task.status, 'failed');
+  task.status = 'completed';
   task.attention = { id: 'later', kind: 'unknown' };
   assert.equal(pending()[0].kind, 'pendingVerification');
   task.race_state = 'inactive';

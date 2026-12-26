@@ -96,7 +96,7 @@ function ChatPage({ navigation, tabs, swipe, ...props }: Props & {
                   <Menu.Item nativeButton render={<button type="button" />} disabled={session.changingReview}
                     onClick={session.toggleReview}>
                     <Diamond size={16} />
-                    {uiText(session.needsReply ? 'noReplyNeeded' : 'addNeedsYou')}
+                    {session.reminderLabel}
                   </Menu.Item>
                 )}
                 {side === 'closed' && !inactive && task.status !== 'queued' && (

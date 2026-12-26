@@ -64,7 +64,7 @@ function ChatPage({ files, paired, onTools, closeBot, tabs, ...props }: Props & 
     scroller,
     composer,
   } = session;
-  const reminder = uiText(session.needsReply ? 'noReplyNeeded' : 'addNeedsYou');
+  const reminder = session.reminderLabel;
   useToolShortcuts(visible && !props.obscured, showTool);
   const { tools: toolsKey } = useShortcuts();
   const toolsLabel = uiText(toolsOpen ? 'hideTools' : 'showTools');

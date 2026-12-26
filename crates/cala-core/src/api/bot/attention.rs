@@ -110,7 +110,8 @@ fn project(board: &Value, filter: Option<&str>) -> Value {
         } else if matches!(
             t["status"].as_str(),
             Some("failed" | "interrupted" | "waiting_for_approval" | "needs_input")
-        ) {
+        ) && t["attention"]["dismissed"] != true
+        {
             let mut item = base;
             item["kind"] = t["status"].clone();
             item["action"] = match (local, t["status"].as_str()) {
@@ -149,7 +150,8 @@ fn attention_keeps_request_identity_and_omits_private_content() {
         "topics":[{"id":"a","project_id":"p"},{"id":"old","project_id":"p","status":"archived"},{"id":"b","project_id":"remote"}],
         "tasks":[{"id":"1","topic_id":"a","status":"needs_input"},{"id":"2","topic_id":"a","status":"interrupted"},
             {"id":"3","topic_id":"old","status":"failed"},{"id":"4","topic_id":"b","status":"interrupted"},
-            {"id":"5","topic_id":"a","status":"failed","race_state":"inactive"}],
+            {"id":"5","topic_id":"a","status":"failed","race_state":"inactive"},
+            {"id":"6","topic_id":"a","status":"failed","attention":{"kind":"issue","dismissed":true}}],
         "requests":[{"id":"old","task_id":"2","status":"answered"},{"id":"x","task_id":"1","status":"pending","interaction":{"kind":"question","questions":[{"secret":false}]}},
             {"id":"x","task_id":"1","status":"pending"},{"id":"y","task_id":"1","status":"pending","interaction":{"kind":"question","questions":[{"secret":false},{"secret":true,"text":"never expose"}]}}],
         "unavailable":["offline"]});

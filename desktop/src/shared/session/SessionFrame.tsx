@@ -1,7 +1,7 @@
 import { missingFile, type FilePanel } from './filePanels';
 import { sendTurn } from './sendTurn';
 import { Tooltip } from '@base-ui/react/tooltip';
-import { replyChange } from './replyReview';
+import { replyAction, replyChange } from './replyReview';
 import { flushSync } from 'react-dom';
 import { ChildSessions, SessionDelegations, type RelatedSessions } from './SessionDelegations';
 import { workspaceRef } from '../../api/workspaceSnapshot';
@@ -1138,7 +1138,7 @@ export function useSession(
   const displayStatus = boardTaskStatus(task);
   const status = showRestore && !running ? uiText('restoringSession') :
     displayStatus === 'completed'
-      ? uiText('sessionCompleted')
+      ? uiText(task.status === 'failed' ? 'taskFailed' : task.status === 'interrupted' ? 'interrupted' : 'sessionCompleted')
       : review?.kind === 'unknown'
         ? t('pendingVerification')
         : t(
@@ -1598,6 +1598,7 @@ export function useSession(
   );
   const image = visible && picture && <SessionImageDialog image={picture} closed={() => setPicture(undefined)} />;
   return {
+    reminderLabel: uiText(replyAction(task, !!change && !!change.dismissed)),
     needsReply: !!change && !!change.dismissed,
     toggleReview: change ? toggleReview : undefined,
     changingReview,

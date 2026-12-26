@@ -21,6 +21,8 @@ export type PendingTask = {
 
 // Only the presentation changes. A completed thread always accepts a regular reply.
 export function boardTaskStatus({ status, attention, race_state }: Pick<ExecutionTask, 'status' | 'attention' | 'race_state'>) {
+  if (attention?.kind === 'issue' && attention.dismissed && (status === 'failed' || status === 'interrupted'))
+    return 'completed';
   if (status !== 'completed' || !attention || attention.dismissed || race_state === 'inactive') return status;
   if (attention.kind === 'checking') return 'running';
   if (attention.kind === 'reply' || attention.kind === 'unknown') return 'needs_input';

@@ -1,4 +1,4 @@
-import {replyChange} from '../session/replyReview';
+import {replyAction,replyChange} from '../session/replyReview';
 import React, {useCallback, useState} from 'react';
 import {Menu} from '@base-ui/react/menu';
 import {Diamond, GitFork, ArrowRight, ArrowUpFromLine, FileDiff, GitCommitHorizontal, GitMerge, LoaderCircle, X} from 'lucide-react';
@@ -91,7 +91,7 @@ export function GitActions({onFork,session,selection, name, git, running, api, r
           {change && <Menu.Item nativeButton render={<button type="button"/>} closeOnClick={false}
             disabled={!!busy} onClick={() => void perform('reminder', () => api('replyReview', {...workspaceRef(session.id), ...change}))}>
             {busy === 'reminder' ? <LoaderCircle className="spin" size={15}/> : <Diamond size={15}/>}
-            {t(change.dismissed ? 'noReplyNeeded' : 'addNeedsYou')}
+            {t(replyAction(session,!!change.dismissed))}
           </Menu.Item>}
           {!whole&&<Menu.Item nativeButton render={<button type="button"/>} disabled={!!busy || !onFork} onClick={onFork}><GitFork size={15}/>Fork</Menu.Item>}
           {whole && running > 0 && <p role="status">{t('gitRunning',{count:running})}</p>}

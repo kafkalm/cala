@@ -86,6 +86,19 @@ fn mark_for_reply(db: &Connection, task: &str, event: i64) -> Result<()> {
 }
 
 fn set_dismissed(db: &Connection, task: &str, review: &str, dismissed: bool) -> Result<()> {
+    // Only the board reminder changes. A retry keeps the original outcome in
+    // history and gives the next failure a different event ID.
+    if review.starts_with("issue:") {
+        let updated = db.execute(
+            "UPDATE tasks SET reply_review=CASE WHEN ?3 THEN json_object('kind','issue','id',?2,'dismissed',json('true')) END
+             WHERE id=?1 AND status IN ('failed','interrupted')
+             AND ?2=(SELECT 'issue:'||id FROM events WHERE task_id=?1 AND kind=tasks.status ORDER BY id DESC LIMIT 1)
+             AND NOT EXISTS (SELECT 1 FROM inactive_racers WHERE id=?1)",
+            params![task, review, dismissed],
+        )?;
+        ensure!(updated == 1, "This session issue is no longer current");
+        return Ok(());
+    }
     let updated = db.execute("UPDATE tasks SET reply_review=json_set(reply_review,'$.dismissed',json(?))
         WHERE id=? AND status='completed' AND reply_review->>'$.id'=? AND reply_review->>'$.kind' IN ('unknown','reply')
         AND NOT EXISTS (SELECT 1 FROM inactive_racers WHERE id=tasks.id)",params![dismissed.to_string(),task,review])?;
@@ -392,6 +405,47 @@ mod tests {
         tasks.recover()?;
         assert!(!pending.finish(&db.0.lock().unwrap(), None)?);
         assert_eq!(tasks.get_task(&id)?.attention.unwrap()["kind"], "unknown");
+        assert_eq!(lane()?, "needs_you");
+        Ok(())
+    }
+
+    #[test]
+    fn dismissed_issues_only_clear_their_own_turn() -> Result<()> {
+        let dir = tempfile::tempdir()?;
+        let db = Db::open(&dir.path().join("core"), dir.path())?;
+        let topic = db.topics().topic("inspiration", "Check quota")?.id;
+        let tasks = db.tasks();
+        let a = tasks.task(&topic, "A", "a", "ask_for_approval")?.id;
+        let b = tasks.task(&topic, "B", "b", "ask_for_approval")?.id;
+        let lane = || -> Result<Value> { Ok(db.snapshot()?["topics"][0]["status"].clone()) };
+        let issue = |id: &str| -> Result<String> {
+            Ok(tasks.get_task(id)?.attention.unwrap()["id"]
+                .as_str()
+                .unwrap()
+                .to_owned())
+        };
+        let dismiss = |id, review, value| set_dismissed(&db.0.lock().unwrap(), id, review, value);
+        tasks.claim(&a, None, false)?;
+        tasks.claim(&b, None, false)?;
+        tasks.finish_with_frame(&a, "failed", json!({"error":"timeout"}), None)?;
+        let previous = issue(&a)?;
+        assert_eq!(lane()?, "needs_you");
+        dismiss(&a, &previous, true)?;
+        assert_eq!(lane()?, "working");
+        assert_eq!(tasks.get_task(&a)?.status, "failed");
+        tasks.finish_with_frame(&b, "interrupted", json!({}), None)?;
+        assert_eq!(lane()?, "needs_you");
+        let other = issue(&b)?;
+        dismiss(&b, &other, true)?;
+        assert_eq!(lane()?, "done");
+        dismiss(&a, &previous, false)?;
+        assert_eq!(lane()?, "needs_you");
+        dismiss(&a, &previous, true)?;
+        tasks.claim(&a, None, false)?;
+        assert!(dismiss(&a, &previous, true).is_err());
+        tasks.finish_with_frame(&a, "failed", json!({}), None)?;
+        assert_ne!(issue(&a)?, previous);
+        assert!(dismiss(&a, &previous, true).is_err());
         assert_eq!(lane()?, "needs_you");
         Ok(())
     }

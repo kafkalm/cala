@@ -131,7 +131,10 @@ impl Repository<'_> {
         a.account,a.auto_switch,a.next_account,s.next_config,s.effective_config,
         COALESCE(s.connection_id,CASE WHEN s.provider_name='codex' AND a.account!='default' THEN 'account-'||a.account ELSE 'native-'||s.provider_name END),
         e.reasoning_effort,root.provider,root.connection_id,root.model,root.permission_mode,root.reasoning_effort,
-        (SELECT state FROM race_checkouts WHERE tree=e.worktree),t.reply_review,
+        (SELECT state FROM race_checkouts WHERE tree=e.worktree),
+        COALESCE(t.reply_review, CASE WHEN t.status IN ('failed','interrupted') THEN
+          (SELECT json_object('kind','issue','id','issue:'||id) FROM events
+           WHERE task_id=t.id AND kind=t.status ORDER BY id DESC LIMIT 1) END),
         (SELECT task_id FROM events WHERE kind='session.child' AND json_extract(payload,'$.task_id')=+t.id),f.parent,f.cutoff,
         CASE WHEN t.status='completed' THEN (SELECT id FROM events WHERE task_id=t.id AND kind='completed' ORDER BY id DESC LIMIT 1) END";
     const TASK_JOINS: &'static str = "FROM tasks t JOIN sessions s ON s.task_id=t.id
