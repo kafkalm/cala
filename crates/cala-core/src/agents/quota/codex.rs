@@ -36,15 +36,11 @@ pub(crate) async fn codex_identity(app: &App, account: &str) -> Result<(Rpc, Val
 
 pub(crate) async fn codex_quota(app: &App, account: &str) -> Result<Value> {
     let (mut rpc, identity) = codex_identity(app, account).await?;
-    // A slow meter must not hide an already verified identity.
-    let limits = tokio::time::timeout(
-        Duration::from_secs(5),
-        rpc.request("account/rateLimits/read", Value::Null),
-    )
-    .await
-    .ok()
-    .and_then(Result::ok)
-    .unwrap_or_default();
+    // Identity and limits share the subscription lookup deadline.
+    let limits = rpc
+        .request("account/rateLimits/read", Value::Null)
+        .await
+        .unwrap_or_default();
     let windows = codex_windows(&limits);
     let mut quota = if windows.is_empty() {
         report("unavailable", None, vec![])

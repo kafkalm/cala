@@ -111,7 +111,7 @@ export function Usage({ container, popover, ...props }: Props & { container: Ref
   const [selected, select] = useState(workspaceRef(props.initialScope).hostId);
   const device = devices.find((d) => d.host_id === selected) ?? devices[0];
   const usage = useProviderUsage(props.api, device.host_id, '', device.available, true);
-  const current = device.available && usage.hostId === device.host_id;
+  const current = usage.hostId === device.host_id;
   const accounts = current ? quotaAccounts(usage.rows) : [];
   const low = accounts.some((a) => a.left != null && a.left <= 20);
   const [revision, refresh] = useState(0);
@@ -147,7 +147,7 @@ export function Usage({ container, popover, ...props }: Props & { container: Ref
         </label>
         <button
           type="button"
-          disabled={device.available && usage.loading}
+          disabled={!device.available || usage.loading}
           aria-label={t('refreshQuota')}
           onClick={() => {
             usage.reload();
@@ -163,7 +163,7 @@ export function Usage({ container, popover, ...props }: Props & { container: Ref
           {accounts.map((account) => (
             <QuotaRow key={account.id} account={account} />
           ))}
-          {!accounts.length && (
+          {(!device.available || !accounts.length) && (
             <p role="status">
               {t(
                 !device.available

@@ -217,7 +217,7 @@ async fn discover(app: &App, provider: AgentKind, id: &str) -> ApiResult {
         Vec::new()
     };
     let catalog = tokio::time::timeout(
-        std::time::Duration::from_secs(10),
+        provider.catalog_timeout(),
         crate::agents::models::list_with_env(provider, &app.data, &env, false),
     )
     .await;

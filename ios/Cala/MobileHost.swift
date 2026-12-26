@@ -102,7 +102,10 @@ final class MobileHost {
               url.scheme == base.scheme, url.host == base.host, url.port == base.port else { throw HostError.message("Invalid API path") }
         var request = URLRequest(url: url)
         request.httpMethod = method
-        request.timeoutInterval = timeout
+        // Allow Core to finish its 30-second subscription lookup, including relayed requests.
+        let route = path.prefix { $0 != "?" }
+        let lookup = route.hasSuffix("/providers/usage") || route.hasSuffix("/agents/codex/models")
+        request.timeoutInterval = lookup ? 60 : timeout
         request.cachePolicy = .reloadIgnoringLocalCacheData
         if let token { request.setValue("Bearer " + token, forHTTPHeaderField: "Authorization") }
         if let key { request.setValue(key, forHTTPHeaderField: "Idempotency-Key") }

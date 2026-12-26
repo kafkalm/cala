@@ -1,32 +1,85 @@
 import {agentNames} from '../topics/AgentPicker';
 import type {WorkspaceApi} from '../../api/workspace';
+import {scopedKey} from '../../api/offline';
 import {currentLocale,uiText} from '../../i18n';
 import React,{useEffect,useState} from 'react';
 
-type Row={id:string;name:string;agents:string[];builtin?:boolean;quota?:{status:string;email?:string|null;plan?:string|null;observed_at_ms?:number;windows:{window_minutes?:number|null;id:string;label:string;used_percent:number|null;remaining_percent:number|null;resets_at_ms:number|null;status?:string}[]};usage?:{total_tokens:number|null;cost_usd:number|null;cost_source:string|null}};
+type Row={id:string;name:string;agents:string[];builtin?:boolean;quota?:{status:string;email?:string|null;plan?:string|null;observed_at_ms?:number;failed_at_ms?:number;windows:{window_minutes?:number|null;id:string;label:string;used_percent:number|null;remaining_percent:number|null;resets_at_ms:number|null;status?:string}[]};usage?:{total_tokens:number|null;cost_usd:number|null;cost_source:string|null}};
 export type UsageReport=ReturnType<typeof useProviderUsage>;
 type Quota=NonNullable<Row['quota']>;
+
+type SavedQuota=Row & {failures?:number;lastFailure?:number};
+const failureLimit=3;
+
+export function quotaRoster(key:string){
+ let saved:SavedQuota[]=[];
+ try{saved=JSON.parse(localStorage.getItem(key)||'[]')}catch{}
+
+ // A failed request affects every known account. A successful catalog remains
+ // authoritative for removals, unsupported providers and account changes.
+ function update(providers?:Row[]){
+  const rows=(providers??saved).map((row):SavedQuota=>{
+   const failure=providers?row.quota:undefined;
+   if(providers&&failure?.status!=='unavailable')return row;
+   const prev=saved.find(item=>item.id===row.id);
+   if(!prev?.quota||failure?.email&&failure.email!==prev.quota.email)return row;
+   const at=failure?.failed_at_ms;
+   if(at!=null&&prev.lastFailure===at)return prev;
+   const failures=Math.min((prev.failures??0)+1,failureLimit);
+   const quota=failures<failureLimit?prev.quota:{...prev.quota,status:'unavailable',windows:[]};
+   return {...prev,quota,failures,lastFailure:at??prev.lastFailure};
+  });
+  // Keep only displayable subscriptions. The normalized name also keeps
+  // previously identified native accounts visible when the CLI loses identity.
+  saved=rows.filter(visibleQuota).map(({id,name,agents,builtin,quota,failures,lastFailure})=>({
+   id,name:builtin?agentNames[agents[0]]:name,agents,quota,failures,lastFailure,
+  }));
+  try{localStorage.setItem(key,JSON.stringify(saved))}catch{}
+  return rows;
+ }
+ return {current:()=>saved,update};
+}
+
 export function useProviderUsage(api:WorkspaceApi,hostId:string,source:string,enabled=true,includeNative=false){
  const [result,setResult]=useState<{hostId?:string;rows:Row[];error?:string;loading:boolean}>({rows:[],loading:true});
  const [revision,reload]=React.useReducer((v:number)=>v+1,0);
+ const key=includeNative?scopedKey('cala.quota.'+hostId):'';
+ const roster=React.useMemo(()=>key?quotaRoster(key):null,[key]);
  useEffect(()=>{
-  if(!enabled)return;
+  if(!enabled){
+   if(roster)setResult({hostId,rows:roster.current(),loading:false});
+   return;
+  }
   let active=true;
-  setResult(prev=>({rows:prev.hostId===hostId?prev.rows:[],hostId,loading:true}));
-  const read=(refresh:boolean)=>api<{providers:Row[]}>('providerUsage',{hostId,source,includeNative,refresh})
-   .then(r=>{if(active)setResult({hostId,rows:r.providers,loading:false})})
-   .catch(e=>{if(active)setResult({hostId,rows:[],loading:false,error:String(e)})});
+  setResult(prev=>({rows:prev.hostId===hostId?prev.rows:roster?.current()??[],hostId,loading:true}));
+  let timer:ReturnType<typeof setTimeout>;
+  const read=async(refresh:boolean)=>{
+   try{
+    const {providers}=await api<{providers:Row[]}>('providerUsage',{hostId,source,includeNative,refresh});
+    if(active)setResult({hostId,rows:roster?.update(providers)??providers,loading:false});
+   }catch(e){
+    if(active)setResult({hostId,rows:roster?.update()??[],loading:false,error:String(e)});
+   }
+   if(active&&roster)schedule();
+  };
+  const schedule=()=>{
+   const retry=roster?.current().some(row=>row.failures&&row.failures<failureLimit);
+   timer=setTimeout(()=>{if(document.hidden)schedule();else void read(false)},retry?30_000:180_000);
+  };
   void read(revision>0);
-  const timer=includeNative?setInterval(()=>{if(!document.hidden)void read(false)},3 * 60 * 1000):undefined;
-  return()=>{active=false;clearInterval(timer)};
- },[api,hostId,revision,enabled,source,includeNative]);
+  return()=>{active=false;clearTimeout(timer)};
+ },[api,hostId,revision,enabled,source,includeNative,roster]);
  return {...result,reload};
 }
 
+function visibleQuota(row:Row){
+  const q=row.quota;
+  return q&&q.status!=='unsupported'&&(!row.builtin||q.windows.length||q.email);
+}
+
 export function quotaAccounts(rows:Row[]){
-  return rows.flatMap(row=>{
-    const q=row.quota;
-    if(!q||q.status==='unsupported'||(row.builtin&&!q.windows.length&&!q.email))return [];
+  return rows.filter(visibleQuota).map(row=>{
+    const q=row.quota!;
     const agent=row.agents[0];
     const name=row.builtin?agentNames[agent]:row.name;
     const known=q.windows.filter(w=>w.remaining_percent!==null)
@@ -34,8 +87,8 @@ export function quotaAccounts(rows:Row[]){
     const fiveHour=known.find(w=>w.window_minutes===300);
     const weekly=known.find(w=>w.window_minutes===10080);
     const periods=fiveHour&&weekly?[fiveHour,weekly]:known.slice(0,1);
-    return [{id:row.id,agent,name,q,periods,left:known[0]?.remaining_percent}];
-  }).sort((a,b)=>(a.left??Infinity)-(b.left??Infinity));
+    return {id:row.id,agent,name,q,periods,left:known[0]?.remaining_percent};
+  });
 }
 
 function windowDuration(w:Quota['windows'][number]){

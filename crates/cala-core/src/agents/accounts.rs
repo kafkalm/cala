@@ -226,7 +226,7 @@ pub(crate) async fn catalog(
     }
     let kind = source.native;
     let query = super::models::list_with_env(kind, &app.data, &env, source.catalog_checks_login);
-    let value = tokio::time::timeout(std::time::Duration::from_secs(10), query).await??;
+    let value = tokio::time::timeout(kind.catalog_timeout(), query).await??;
     anyhow::ensure!(
         value["models"]
             .as_array()

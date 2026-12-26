@@ -51,7 +51,15 @@ pub(crate) fn history_item(frame: &Value) -> Option<(&'static str, String)> {
 }
 
 pub use adapters::AgentKind;
+pub(super) const CODEX_LOOKUP_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(30);
 impl AgentKind {
+    pub(crate) fn catalog_timeout(self) -> std::time::Duration {
+        match self {
+            Self::Codex => CODEX_LOOKUP_TIMEOUT,
+            _ => std::time::Duration::from_secs(10),
+        }
+    }
+
     pub fn parse(name: &str) -> Result<Self> {
         Self::ALL
             .into_iter()

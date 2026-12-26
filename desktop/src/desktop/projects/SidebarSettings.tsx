@@ -12,20 +12,21 @@ import {TooltipButton} from '../../ui/TooltipButton';
 function Quotas({hostId,manage}:{hostId:string;manage:()=>void}){
   const {rows,loading,error,reload}=useProviderUsage(workspaceApi,hostId,'',true,true);
   const accounts=quotaAccounts(rows);
-  const meters=accounts.filter(item=>item.periods.length);
-  const visible=meters.slice(0,3);
+  const visible=accounts.slice(0,3);
   const showPeriods=visible.some(item=>item.periods.length>1);
-  if(!accounts.length&&!error)return null;
+  const failed=!!error||rows.some(row=>row.quota?.status==='unavailable');
+  if(!accounts.length&&!failed&&!loading)return null;
   return <Popover.Root>
     <Popover.Trigger className="quota-summary" aria-label={uiText('accountQuota')}>
-      <span>{uiText(meters.length?'remainingQuota':'accountQuota')}
-        {meters.length>3?<span>+{meters.length-3}</span>:<ChevronRight size={13}/>}
+      <span>{uiText('remainingQuota')}
+        {accounts.length>3?<span>+{accounts.length-3}</span>:<ChevronRight size={13}/>}
       </span>
       {visible.map(({id,agent,name,q,periods})=>
         <span key={id} className="quota-meter" title={[[name,q.plan,q.email].filter(Boolean).join(' · '),
           ...periods.map(w=>windowLabel(w)+' · '+w.remaining_percent+'%')].join('\n')}>
           <AgentIcon agent={agent} size={15}/>
           <span className="quota-identity"><span>{name}</span><PlanBadge plan={q.plan}/></span>
+          {!periods.length&&<span className="quota-period"><span>—</span></span>}
           {periods.map(w=>{
             const left=w.remaining_percent!;
             return <span key={w.id} className="quota-period">
@@ -52,7 +53,7 @@ function Quotas({hostId,manage}:{hostId:string;manage:()=>void}){
                 {q.email&&<small>{q.email}</small>}
                 <AccountQuota quota={q} loading={loading} failed={q.status==='unavailable'}/>
               </section>)}
-            {!accounts.length&&<p role="status">{uiText(loading?'loadingQuota':error?'couldNotLoadQuota':'noQuotaData')}</p>}
+            {!accounts.length&&<p role="status">{uiText(loading?'loadingQuota':failed?'couldNotLoadQuota':'noQuotaData')}</p>}
           </div>
           <Popover.Close className="quota-manage" onClick={manage}>
             {uiText('manageSubscriptions')}<ChevronRight size={15}/>

@@ -515,6 +515,7 @@
 .quota-identity>span:only-child {grid-column:1/-1}
 .quota-identity .am-plan {padding:2px 4px;text-align:center}
 .quota-period {grid-column:4/-1;display:grid;grid-template-columns:subgrid;align-items:center;font-variant-numeric:tabular-nums;text-align:right}
+.quota-period>span:last-child {grid-column:-2/-1}
 .quota-period:has(small) {font-size:var(--type-meta);line-height:14px}
 .quota-period small {font-size:inherit;color:var(--text-secondary)}
 .quota-period:has(small) i {height:4px}

@@ -47,13 +47,16 @@ pub(crate) async fn subscription_quota(app: &App, provider_id: &str) -> Value {
     let Some((source, account)) = crate::subscriptions::pinned(provider_id) else {
         return report("unsupported", None, vec![]);
     };
-    let timeout_secs = source
-        .native
-        .adapter()
-        .native_quota
-        .map_or(8, |(timeout, _)| timeout);
+    let timeout = match source.native {
+        super::AgentKind::Codex => super::CODEX_LOOKUP_TIMEOUT,
+        kind => Duration::from_secs(
+            kind.adapter()
+                .native_quota
+                .map_or(8, |(timeout, _)| timeout),
+        ),
+    };
     let read = (source.quota)(app, source, account);
-    tokio::time::timeout(Duration::from_secs(timeout_secs), read)
+    tokio::time::timeout(timeout, read)
         .await
         .ok()
         .and_then(Result::ok)

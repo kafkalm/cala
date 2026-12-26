@@ -116,7 +116,12 @@ struct UsageSnapshot {
 
 impl UsageSnapshot {
     fn is_fresh(&self) -> bool {
-        self.refreshed.elapsed() < USAGE_TTL
+        let ttl = if self.report["quota"]["status"] == "unavailable" {
+            std::time::Duration::from_secs(30)
+        } else {
+            USAGE_TTL
+        };
+        self.refreshed.elapsed() < ttl
     }
 }
 
@@ -193,7 +198,12 @@ pub(super) async fn usage(
                 }
                 let id = provider["id"].as_str().unwrap();
                 if provider["kind"] == "subscription" {
-                    provider["quota"] = crate::agents::quota::subscription_quota(app, id).await;
+                    let mut quota = crate::agents::quota::subscription_quota(app, id).await;
+                    if quota["status"] == "unavailable" {
+                        // Clients must count a cached failure only once.
+                        quota["failed_at_ms"] = json!(chrono::Utc::now().timestamp_millis());
+                    }
+                    provider["quota"] = quota;
                 } else {
                     provider["usage"] = metering
                         .get_or_try_init(|| report(app.clone(), crate::sqlite::Db::provider_usage))
@@ -597,6 +607,18 @@ mod tests {
             report: Value::Null,
         };
         tokio::time::advance(std::time::Duration::from_secs(299)).await;
+        assert!(snapshot.is_fresh());
+        tokio::time::advance(std::time::Duration::from_secs(1)).await;
+        assert!(!snapshot.is_fresh());
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn unavailable_quota_expires_after_thirty_seconds() {
+        let snapshot = UsageSnapshot {
+            refreshed: tokio::time::Instant::now(),
+            report: json!({"quota":{"status":"unavailable"}}),
+        };
+        tokio::time::advance(std::time::Duration::from_secs(29)).await;
         assert!(snapshot.is_fresh());
         tokio::time::advance(std::time::Duration::from_secs(1)).await;
         assert!(!snapshot.is_fresh());
