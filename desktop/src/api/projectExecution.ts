@@ -3,8 +3,7 @@ import {workspaceKey} from './workspaceSnapshot';
 
 export type Commander={agent:string;model?:string|null};
 
-// A user can leave Settings before its first write finishes. The commander is
-// written after the defaults, so a returning draft must wait for both.
+// A new task draft must wait for pending commander changes, including rapid toggles.
 const pending=new Map<string,Promise<void>>();
 
 export async function saveProjectExecution(hostId:string,id:string,write:()=>Promise<void>){

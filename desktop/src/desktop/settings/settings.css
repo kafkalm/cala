@@ -4,12 +4,12 @@
 .settings-nav-group{font-size:10px;color:var(--text-secondary);padding:20px 12px 4px;letter-spacing:.06em}
 .worktree-settings .settings-row{justify-content:space-between;flex-wrap:nowrap;min-height:68px;gap:12px;font-size:var(--type-body)}
 .worktree-settings form.settings-row{display:grid;grid-template-columns:calc(38% - 12px) minmax(0,1fr) auto;row-gap:6px}
-.worktree-settings form:not(:has(button)) .settings-field{grid-column:2/-1}
+.worktree-settings form:not(:has(.form-submit)) .directory-row{grid-column:2/-1}
 .worktree-settings form .settings-error{grid-column:2/-1;margin:0;color:var(--status-amber)}
-.worktree-settings .settings-field{flex:1;min-width:0;margin:0}
-.worktree-settings input{width:100%;min-width:0;text-overflow:ellipsis}
-.worktree-settings input:focus{text-overflow:clip;outline:0;border-color:var(--action-focus);box-shadow:0 0 0 3px var(--qt-accent-soft)}
-.worktree-settings input[aria-invalid=true]{border-color:var(--status-amber);box-shadow:0 0 0 3px color-mix(in oklab,var(--status-amber) 13%,transparent)}
+.worktree-settings .directory-row{min-width:0;border-radius:12px;min-height:46px}
+.worktree-settings input{width:100%;min-width:0;text-overflow:ellipsis;background:transparent;color:inherit;border:0;outline:0;padding:0;font-size:14px}
+.worktree-settings input:focus{text-overflow:clip}
+.worktree-settings .directory-row:has(input[aria-invalid=true]){border-color:var(--status-amber);box-shadow:0 0 0 3px color-mix(in oklab,var(--status-amber) 13%,transparent)}
 .worktree-settings label.settings-row{cursor:pointer}
 .worktree-settings .settings-list{container-type:inline-size}
 .worktree-cleanup .settings-identity small{line-height:1.4}

@@ -35,3 +35,5 @@
 .project-settings-notice,.project-settings-error{padding:12px 16px;border-radius:12px;background:var(--selected);font-size:var(--type-body);line-height:1.6;margin-bottom:16px;overflow-wrap:anywhere}
 .project-settings-error{color:var(--status-amber)}
 .project-settings-footer{display:flex;align-items:center;justify-content:flex-end;gap:20px;padding-top:8px}
+.project-settings-section:has(>.setting-save-progress){position:relative}
+.project-settings-section>.setting-save-progress{position:absolute;inset-inline-end:0;bottom:-17px}

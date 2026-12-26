@@ -16,12 +16,12 @@ type Selection={feishu:string[]|null;slack:string[]|null};
 const inheritanceModes=['allFromUser','choose'] as const;
 export function SpaceSettings({space,appearance,api,applySpace,openConnections}:{space:Space;appearance:Appearance;api:WorkspaceApi;applySpace:(value:Space)=>void;openConnections:()=>void}){
 
-  const [name,setName]=useState(space.name),[icon,setIcon]=useState(space.icon||defaultSpaceIcon);
+  const [name,setName]=useState(space.name);
   const [rows,setRows]=useState<{feishu:Account[];slack:Account[]}>({feishu:[],slack:[]});
   const labelPrefix=React.useId();
   const selection:Selection={feishu:space.feishu_connections??null,slack:space.slack_connections??null};
   const [detailsError,setDetailsError]=useState('');
-  const [error,setError]=useState(''),[saved,setSaved]=useState(false),[saving,setSaving]=useState<string>(),[loading,setLoading]=useState(true);
+  const [error,setError]=useState(''),[saving,setSaving]=useState<string>(),[loading,setLoading]=useState(true);
   useEffect(()=>{let current=true;connections().then(({feishu,slack})=>{if(current)setRows({feishu,slack})}).catch(e=>{if(current)setError(workspaceError(e))}).finally(()=>{if(current)setLoading(false)});return()=>{current=false}},[space.id]);
   const busy=!!saving;
   async function saveConnections(next:Selection,control:string){
@@ -33,15 +33,14 @@ export function SpaceSettings({space,appearance,api,applySpace,openConnections}:
     }catch(e){setError(workspaceError(e))}
     finally{setSaving(undefined)}
   }
-  async function saveDetails(event:React.FormEvent){
-    event.preventDefault();
-    if(busy||!name.trim())return;
-    setSaving('details');setDetailsError('');setSaved(false);
-    const details={id:space.id,name:name.trim(),icon};
+  const renamed=name.trim()!==space.name;
+  async function saveDetails(change:{icon:string}|{name:string}){
+    if(busy)return;
+    setSaving('icon' in change?'icon':'details');setDetailsError('');
     try{
-      await api('updateSpace',details);
-      applySpace({...space,...details});
-      setSaved(true);
+      await api('updateSpace',{id:space.id,...change});
+      applySpace({...space,...change});
+      if('name' in change)setName(change.name);
     }catch(e){setDetailsError(workspaceError(e))}
     finally{setSaving(undefined)}
   }
@@ -49,12 +48,12 @@ export function SpaceSettings({space,appearance,api,applySpace,openConnections}:
   const current=all?'allFromUser':'choose';
   const modes=useSelectionMotion<HTMLDivElement>(current,'[aria-pressed=true]');
   return <><header className="settings-page-heading"><h1>{uiText('spaceSettings')}</h1></header>
-    <form className="settings-form space-details" onSubmit={saveDetails} aria-label={uiText('spaceDetails')}>
+    <form className="settings-form space-details" onSubmit={e=>{e.preventDefault();if(renamed&&name.trim())void saveDetails({name:name.trim()})}} aria-label={uiText('spaceDetails')}>
       <div className="settings-space-name">
-        <EmojiPicker value={icon} onChange={value=>{setIcon(value);setDetailsError('');setSaved(false)}} locale={appearance.locale} t={appearance.t} label={uiText('chooseIconLabel')}/>
-        <div className="settings-field"><input name="name" aria-label={uiText('spaceName')} placeholder={uiText('spaceName')} required value={name} onChange={e=>{setName(e.target.value);setDetailsError('');setSaved(false)}}/></div>
-        <SubmitButton busy={saving==='details'} disabled={busy||!name.trim()}
-          saved={saved&&name.trim()===space.name&&icon===(space.icon||defaultSpaceIcon)}>{uiText('save')}</SubmitButton>
+        <EmojiPicker disabled={busy} value={space.icon||defaultSpaceIcon} onChange={icon=>void saveDetails({icon})} locale={appearance.locale} t={appearance.t} label={uiText('chooseIconLabel')}/>
+        {saving==='icon'&&<LoaderCircle className="spin" size={15}/>}
+        <div className="settings-field"><input name="name" readOnly={saving==='details'} aria-label={uiText('spaceName')} placeholder={uiText('spaceName')} required value={name} onChange={e=>{setName(e.target.value);setDetailsError('')}}/></div>
+        {renamed&&<SubmitButton saved={false} busy={saving==='details'} disabled={busy||!name.trim()}>{uiText('save')}</SubmitButton>}
       </div>
       {detailsError&&<p className="settings-error" role="alert">{detailsError}</p>}
     </form>

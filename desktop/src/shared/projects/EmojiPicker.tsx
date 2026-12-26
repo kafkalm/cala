@@ -24,12 +24,14 @@ const pageSize = 96;
 
 export function EmojiPicker({
   value,
+  disabled,
   label,
   onChange,
   locale,
   t,
 }: {
   value: string;
+  disabled?: boolean;
   label: string;
   onChange: (icon: string) => void;
   locale: Appearance['locale'];
@@ -61,7 +63,7 @@ export function EmojiPicker({
   }
   return (
     <Popover.Root open={open} onOpenChange={setOpen}>
-      <Popover.Trigger ref={trigger} className="emoji-trigger" aria-label={label} title={label}>
+      <Popover.Trigger disabled={disabled} ref={trigger} className="emoji-trigger" aria-label={label} title={label}>
         {value}
       </Popover.Trigger>
       <Popover.Portal container={document.querySelector('.workspace-app')}>

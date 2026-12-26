@@ -3,7 +3,7 @@ import React, { useEffect, useState } from 'react';
 import { ArrowUpRight, ChevronRight, LoaderCircle } from 'lucide-react';
 import { workspaceError } from '../../api/workspace';
 import { uiText as t } from '../../i18n';
-import { SubmitButton } from '../../ui/SubmitButton';
+import { useSettingSave } from './useSettingSave';
 import { useSelectionMotion } from '../../ui/useSelectionMotion';
 
 import type { ExtensionSetting } from '../topics/cardExtensionModel';
@@ -108,8 +108,7 @@ export function ExtensionDefaults({
   const [rows, setRows] = useState<ExtensionSetting[]>();
   const [revision, retry] = useState(0);
   const [error, setError] = useState('');
-  const [saving, setSaving] = useState(false);
-  const [saved, setSaved] = useState(false);
+  const {save, busy: saving, feedback} = useSettingSave();
   useEffect(() => {
     let current = true;
     setError('');
@@ -127,24 +126,10 @@ export function ExtensionDefaults({
   }, [hostId, revision]);
   function change(next: ExtensionSetting[]) {
     setRows(next);
-    setSaved(false);
-    setError('');
-  }
-  async function save(event: React.FormEvent) {
-    event.preventDefault();
-    if (!rows || saving) return;
-    setSaving(true);
-    setError('');
-    setSaved(false);
-    try {
-      await api('saveCardExtensionDefaults', { hostId, entries: settingsEntries(rows) });
-      await onSaved(rows);
-      setSaved(true);
-    } catch (e) {
-      setError(workspaceError(e));
-    } finally {
-      setSaving(false);
-    }
+    save(async () => {
+      await api('saveCardExtensionDefaults', { hostId, entries: settingsEntries(next) });
+      await onSaved(next);
+    });
   }
   return (
     <>
@@ -153,13 +138,13 @@ export function ExtensionDefaults({
         <ChevronRight size={13} />
         <span>{t('cardExtensions')}</span>
       </button>
-      <form className="project-settings-page" onSubmit={save}>
+      <div className="project-settings-page">
         {rows ? (
           <ExtensionEditor
             global
             {...{ api, hostId, project, rows, saving, change }}
             installed={(entry) => {
-              change([...rows, entry]);
+              setRows([...rows, entry]);
               onInstalled?.(entry);
             }}
           />
@@ -176,14 +161,8 @@ export function ExtensionDefaults({
             )}
           </div>
         )}
-        {rows && (
-          <footer className="project-settings-footer">
-            <SubmitButton busy={saving} saved={saved}>
-              {t('save')}
-            </SubmitButton>
-          </footer>
-        )}
-      </form>
+        {feedback}
+      </div>
     </>
   );
 }

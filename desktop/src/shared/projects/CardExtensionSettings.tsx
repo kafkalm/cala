@@ -47,11 +47,12 @@ type Props = {
   disabled: boolean;
   change: (rows: ExtensionSetting[]) => void;
 };
-export function CardExtensionSettings({ project, rows, disabled, change }: Props) {
+export function CardExtensionSettings({ project, rows: savedRows, disabled, change }: Props) {
   const { Layout } = React.useContext(ExtensionViews);
   const [drag, setDrag] = useState<string>();
   const list = useRef<HTMLDivElement>(null);
-  const initial = useRef(rows);
+  const [previewRows, setPreviewRows] = useState<ExtensionSetting[]>();
+  const rows = previewRows ?? savedRows;
   const pointer = useRef(0);
   const groups = {
     below_title: rows.filter((r) => movable(r) && settingZone(r) === 'below_title'),
@@ -60,7 +61,10 @@ export function CardExtensionSettings({ project, rows, disabled, change }: Props
   function move(id: string, zone: Zone, index: number) {
     if (disabled) return;
     const next = moveSetting(rows, id, zone, index);
-    if (next !== rows) change(next);
+    if (next !== rows) {
+      if (drag) setPreviewRows(next);
+      else change(next);
+    }
   }
   function step(row: ExtensionSetting, index: number, direction: -1 | 1) {
     const zone = settingZone(row);
@@ -131,7 +135,6 @@ export function CardExtensionSettings({ project, rows, disabled, change }: Props
               }}
               onPointerDown={(e) => {
                 if (e.button !== 0) return;
-                initial.current = rows;
                 pointer.current = e.clientY;
                 setDrag(row.id);
                 list.current?.setPointerCapture(e.pointerId);
@@ -190,12 +193,15 @@ export function CardExtensionSettings({ project, rows, disabled, change }: Props
           pointer.current = e.clientY;
           dragTo(e.clientY);
         }}
-        onPointerCancel={() => {
-          if (drag) change(initial.current);
+        onLostPointerCapture={() => {
+          setPreviewRows(undefined);
           setDrag(undefined);
         }}
-        onLostPointerCapture={() => setDrag(undefined)}
-        onPointerUp={() => setDrag(undefined)}
+        onPointerUp={() => {
+          if (drag && previewRows) change(previewRows);
+          setPreviewRows(undefined);
+          setDrag(undefined);
+        }}
       >
         {reorder ? (
           <>

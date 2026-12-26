@@ -588,30 +588,17 @@ async function checkLongPrompt(page,win,project){
  await page.locator('.settings-navigation').getByRole('button',{name:'项目',exact:true}).click();
  await page.locator('.settings-project-list button').filter({hasText:project.name}).click();
  const projectTabs=page.locator('.project-settings-tabs');
- const save=page.locator('.project-settings-footer button');
- const projectPath='/v1/projects/'+project.id;
- let finishSave,saveCount=0;
- const gate=new Promise(resolve=>{finishSave=resolve});
- await page.route('**'+projectPath,async route=>{
-   if(route.request().method()==='PATCH'){saveCount++;await gate}
-   await route.continue();
- });
- const saving=page.waitForRequest(req=>req.url().endsWith(projectPath)&&req.method()==='PATCH');
- await save.focus();
- await save.scrollIntoViewIfNeeded();
- const saveBox=await save.boundingBox();
- await save.press('Enter');
- try{
-   await saving;
-   assert.equal(await save.getAttribute('aria-busy'),'true');
-   assert.deepEqual(await save.boundingBox(),saveBox);
-   await page.keyboard.press('Enter');
- }finally{finishSave()}
- await save.getByText('已保存',{exact:true}).waitFor();
- assert.equal(saveCount,1);
- assert.deepEqual(await save.boundingBox(),saveBox);
- assert.ok(await save.evaluate(button=>button===document.activeElement));
- await page.unroute('**'+projectPath);
+ await page.getByRole('tab',{name:'执行',exact:true}).click();
+ const commanderSwitch=page.locator('.project-commander-section .topic-switch');
+ await page.locator('.project-commander-section .topic-switch:not([data-disabled])').waitFor();
+ assert.equal(await page.locator('.project-settings-footer').count(),0);
+ const commanderPath='/v1/projects/'+project.id+'/orchestrator';
+ const originalCommander=await api(commanderPath);
+ for(const enabled of [!originalCommander,!!originalCommander]){
+   await commanderSwitch.click();
+   for(let i=0;i<50&&!!(await api(commanderPath))!==enabled;i++)await new Promise(resolve=>setTimeout(resolve,100));
+   assert.equal(!!(await api(commanderPath)),enabled);
+ }
  await projectTabs.evaluate(node=>node.closest('.settings-content').scrollTo({top:0,behavior:'instant'}));
  const tabBounds=await projectTabs.boundingBox();
  await page.getByRole('tab',{name:'雷达',exact:true}).click();

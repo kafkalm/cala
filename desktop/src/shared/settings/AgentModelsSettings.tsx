@@ -163,42 +163,48 @@ function AgentRow({installation:a,components,revision,update,selection,api,hostI
  const effective=selection?{...selection,provider_id:selection.provider_id==='native-'+a.id?native:selection.provider_id}:null;
  const saved:AgentSelection={agent:a.id,...(effective||{provider_id:native}),permission_mode:a.launch?.permission_mode};
  const [edited,setDraft]=useState<AgentSelection>(),[expanded,setExpanded]=useState(false),[busy,setBusy]=useState(false),[error,setError]=useState(''),[notice,setNotice]=useState('');
+ const [failed,setFailed]=useState<{value:AgentSelection;message:string}>();
  const draft=edited??saved;
  const [args,setArgs]=useState(a.launch?.arguments??''),[env,setEnv]=useState(()=>variables(a.launch));
  const nextId=useRef(env.length);
- const modelChanged=draft.provider_id!==saved.provider_id||draft.model!==saved.model||draft.reasoning_effort!==saved.reasoning_effort;
- const launchChanged=a.launch&&(args!==a.launch.arguments||draft.permission_mode!==saved.permission_mode||
+ const dirty=!!a.launch&&(args!==a.launch.arguments||
    env.length!==a.launch.environment.length||env.some(({key,value},i)=>value!==null||key!==a.launch!.environment[i]));
- const dirty=!!(modelChanged||launchChanged);
  function reset(){
-   setDraft(undefined);setArgs(a.launch?.arguments??'');setEnv(variables(a.launch));nextId.current=a.launch?.environment.length??0;setError('');
+   setArgs(a.launch?.arguments??'');setEnv(variables(a.launch));nextId.current=a.launch?.environment.length??0;setError('');
  }
  useEffect(()=>{markDirty(a.id,dirty);return()=>markDirty(a.id,false)},[dirty,a.id,markDirty]);
- useEffect(()=>{if(!dirty)reset()},[JSON.stringify(selection),JSON.stringify(a.launch),a.id,native]);
+ useEffect(()=>{if(!dirty&&!edited)reset()},[JSON.stringify(selection),JSON.stringify(a.launch),a.id,native]);
  function updateVariable(id:number,patch:Partial<Variable>){
    setEnv(list=>list.map(row=>row.id===id?{...row,...patch}:row));setNotice('');setError('');
  }
- function change(v:AgentSelection){setDraft(v);setNotice('');setError('')}
+ async function change(value:AgentSelection){
+   if(busy)return;
+   setDraft(value);setFailed(undefined);setNotice('');setBusy(true);
+   const {agent,permission_mode,...model}=value;
+   try{
+     if(a.launch&&permission_mode!==saved.permission_mode){
+       const launch=await api<AgentLaunch>('saveAgentLaunch',{hostId,agent,permission_mode,arguments:a.launch.arguments,
+         environment:Object.fromEntries(a.launch.environment.map(key=>[key,null]))});
+       onSaved(selection??null,launch);
+     }else{
+       const own=model.provider_id?.startsWith('native-')&&!model.model;
+       const result=await api<{selection:Selection|null}>(own?'resetAgentDefault':'saveAgentDefault',{hostId,agent,...model});
+       onSaved(result.selection);
+     }
+   }catch(e){setFailed({value,message:workspaceError(e)})}
+   finally{setDraft(undefined);setBusy(false)}
+ }
  async function save(e:React.FormEvent){
    e.preventDefault();
-   if(!dirty||busy)return;
-   const {agent,permission_mode,...s}=draft;
-   if(launchChanged&&env.some(({key},i)=>!/^[a-z_][a-z_0-9]*$/i.test(key)||env.findIndex(v=>v.key===key)!==i)){
+   if(!dirty||busy||!a.launch)return;
+   if(env.some(({key},i)=>!/^[a-z_][a-z_0-9]*$/i.test(key)||env.findIndex(v=>v.key===key)!==i)){
      setError(uiText('invalidEnvironment'));return;
    }
    setBusy(true);setError('');setNotice('');
    try{
-     let launch=a.launch;
-     if(launchChanged){
-       launch=await api<AgentLaunch>('saveAgentLaunch',{hostId,agent,arguments:args,permission_mode,environment:Object.fromEntries(env.map(v=>[v.key,v.value]))});
-       setEnv(variables(launch));nextId.current=launch.environment.length;
-       onSaved(selection??null,launch);
-     }
-     if(modelChanged){
-       const own=s.provider_id?.startsWith('native-')&&!s.model;
-       const r=await api<{selection:Selection|null}>(own?'resetAgentDefault':'saveAgentDefault',{hostId,agent,...s});
-       setDraft(undefined);onSaved(r.selection,launch);
-     }
+     const launch=await api<AgentLaunch>('saveAgentLaunch',{hostId,agent:a.id,arguments:args,permission_mode:a.launch.permission_mode,environment:Object.fromEntries(env.map(v=>[v.key,v.value]))});
+     setArgs(launch.arguments);setEnv(variables(launch));nextId.current=launch.environment.length;
+     onSaved(selection??null,launch);
      setNotice(uiText('saved'));setExpanded(false);
    }catch(e){
      const message=workspaceError(e);
@@ -210,8 +216,9 @@ function AgentRow({installation:a,components,revision,update,selection,api,hostI
  <div className="am-brand"><AgentIcon agent={a.id} size={26}/><div><strong>{names[a.id]}</strong>
  <div className="am-version">{components||<AgentUpdate api={api} hostId={hostId} revision={revision} agent={a} className="am-inline-update" onUpdate={update}/>}</div></div></div>
  <AgentModelControl {...{api,hostId,providers,native,accounts,revision}} permissionModes={a.launch?.permission_modes} value={draft} onChange={change} disabled={busy}/>
- <button type="button" className="am-icon am-more" aria-expanded={expanded} aria-label={names[a.id]+' · '+uiText('advanced')} onClick={()=>setExpanded(v=>!v)}><Ellipsis size={19}/></button>
+ <button type="button" className="am-icon am-more" aria-expanded={expanded} aria-label={names[a.id]+' · '+uiText('advanced')} onClick={()=>setExpanded(v=>!v)}>{busy&&edited?<LoaderCircle className="spin" size={16}/>:<Ellipsis size={19}/>}</button>
  </div>
+ {failed&&<p className="settings-error" role="alert">{failed.message} <button type="button" disabled={busy} onClick={()=>void change(failed.value)}>{uiText('retry')}</button></p>}
  {a.operation?.error&&<p className="settings-error" role="alert">{a.operation.error}</p>}
  {(expanded||dirty)&&<div className="am-agent-details">
    {expanded&&a.launch&&<>
@@ -244,10 +251,10 @@ function AgentRow({installation:a,components,revision,update,selection,api,hostI
        </div>
      </div>
    </>}
-   <footer>{notice&&<span role="status" className="am-state">{notice}</span>}
+   {dirty&&<footer>{notice&&<span role="status" className="am-state">{notice}</span>}
      <button type="button" className="settings-button settings-cancel" disabled={busy} onClick={()=>{reset();setNotice('');setExpanded(false)}}>{uiText('cancelEdit')}</button>
      <button type="submit" className="settings-button settings-primary" disabled={busy||!dirty}>{busy?<LoaderCircle className="spin" size={16}/>:uiText('save')}</button>
-   </footer>
+   </footer>}
  </div>}
  {notice&&!dirty&&!expanded&&<span className="sr-only" role="status">{notice}</span>}
  {error&&<p className="settings-error" role="alert">{error}</p>}

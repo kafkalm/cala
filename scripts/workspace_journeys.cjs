@@ -203,7 +203,7 @@ async function settingsJourney(p,mobile,project,api,electron,dir){
  await spaceIcon.click();
  const chosen=p.locator('.emoji-grid button').nth(4),symbol=await chosen.innerText();
  await chosen.click();
- await details.locator('button[type=submit]').click();
+ assert.equal(await details.locator('button[type=submit]').count(),0);
  await switcherIcon.filter({hasText:symbol}).waitFor();
  await details.locator('input').fill('Unsaved name');
  await button('选择继承').click();
@@ -313,13 +313,19 @@ async function settingsJourney(p,mobile,project,api,electron,dir){
    }
  });
  const codex=agentPanel.locator('.am-agent[aria-label=Codex]');
+ const priorDefault=(await api('/v1/agents/codex/defaults')).selection;
  await codex.locator('.combined-agent-trigger').click();
  const menu=p.locator('.combined-agent-panel');
  await menu.locator('.agent-model-search input').fill('fixture-lead');
  await menu.locator('.agent-model-option').filter({hasText:'fixture-lead'}).press('ArrowRight');
  await p.getByRole('menuitemradio',{name:'高',exact:true}).click();
  await p.keyboard.press('Escape');
- await codex.locator('.settings-cancel').click();
+ await codex.locator('.combined-agent-trigger:enabled').waitFor();
+ assert.equal(await codex.locator('button[type=submit]').count(),0);
+ const modelDefault=await api('/v1/agents/codex/defaults');
+ assert.equal(modelDefault.selection.model,'fixture-lead');
+ assert.equal(modelDefault.selection.reasoning_effort,'high');
+ await api('/v1/agents/codex/defaults',priorDefault??undefined,priorDefault?'PUT':'DELETE');
  const plan=p.locator('.am-subscription').filter({has:p.getByRole('button',{name:/ChatGPT|Codex|OpenAI/i})}).first();
 
  if(await plan.locator('.am-source-title').getAttribute('aria-expanded')==='false')await plan.locator('.am-source-title').click();
