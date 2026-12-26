@@ -139,7 +139,7 @@
   &:enabled:active {background:var(--nav-current)}
 }
 .desktop-app .settings-primary {border-radius:8px;box-shadow:none}
-.desktop-app[data-theme=dark] :is(form .settings-primary,.settings-primary[type=submit]) {
+.desktop-app :is(form .settings-primary,.settings-primary[type=submit]) {
   --button-fill:var(--action-fill);
   --button-ink:var(--action-ink);
 }
