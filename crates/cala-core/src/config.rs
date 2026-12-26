@@ -90,9 +90,6 @@ pub async fn load() -> Result<(Arc<App>, std::fs::File)> {
             .unwrap_or_else(|_| "600".into())
             .parse()
             .context("CALA_SESSION_IDLE_SECS must be a non-negative integer")?,
-        timeout: std::env::var("CALA_RUN_TIMEOUT_SECS")
-            .unwrap_or_else(|_| "1800".into())
-            .parse()?,
         shutdown,
         topic_start: Default::default(),
         processes: Default::default(),

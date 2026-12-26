@@ -9,7 +9,7 @@ use serde_json::{json, Value};
 use std::{
     collections::HashMap,
     sync::{Arc, Mutex},
-    time::{Duration, Instant},
+    time::Duration,
 };
 use tokio::sync::{mpsc, oneshot, watch};
 
@@ -20,6 +20,7 @@ pub enum Action {
     Predict(String),
     ContextUsage,
     Compact(String),
+    CancelCompact(String),
     Start(String),
     Switch(crate::task::handoff::Switch),
     Steer {
@@ -93,7 +94,6 @@ struct Session {
     thread: String,
     turn: Option<String>,
     pending: HashMap<String, Pending>,
-    started: Option<Instant>,
     summary: String,
     rate_meter: Option<crate::agents::output_rate::Meter>,
     output_watermark: Option<u64>,
@@ -277,7 +277,6 @@ async fn serve(
     } else {
         task_data.session.account.clone()
     };
-    let commander = task_data.orchestrate;
     let mut env = crate::subscriptions::session_env(
         &app,
         kind,
@@ -393,7 +392,6 @@ async fn serve(
         thread,
         turn: None,
         pending: HashMap::new(),
-        started: None,
         summary: String::new(),
         rate_meter: None,
         output_watermark: None,
@@ -420,7 +418,7 @@ async fn serve(
     };
     // Automatic retries keep track of exhausted accounts across launches.
     if let Some(action) = initial {
-        if let Err(error) = session.control(action).await {
+        if let Err(error) = session.control(action, rx).await {
             if service.is_some() || !quota_rejection(&error) {
                 return Err(error);
             }
@@ -432,8 +430,6 @@ async fn serve(
     let timeout = Duration::from_secs(session.app.session_idle_secs);
     let can_park = !timeout.is_zero() && session.rpc.can_park();
     let mut background = super::idle::Background::default();
-    let mut tick = tokio::time::interval(Duration::from_millis(200));
-    tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
     loop {
         tokio::select! {
             frame=session.rpc.next()=> {
@@ -540,7 +536,7 @@ async fn serve(
                         }
                         result
                     },
-                    action=>session.control(action).await,
+                    action=>session.control(action, rx).await,
                 };
                 if is_start && service.is_none() && result.as_ref().is_err_and(quota_rejection){
                     if let Some(reply)=control.reply{let _=reply.send(Ok(json!({"limited":true})));}
@@ -565,11 +561,6 @@ async fn serve(
                     session.rpc.retire().await;
                     return Ok(None);
                 }
-            }
-            _=tick.tick(), if session.started.is_some() && !session.pending.values().any(|p|p.params["isBlocking"]!=false)=> {
-                // Human review time is not execution time. Reset the budget after the last answer.
-                if commander && session.started.is_some() && session.app.db.awaiting_worker(&session.task)? {session.started=Some(Instant::now());}
-                if session.started.is_some_and(|at|at.elapsed().as_secs()>=session.app.timeout) { bail!("Execution timed out"); }
             }
         }
     }
@@ -615,31 +606,75 @@ impl Session {
         }
     }
 
-    async fn compact(&mut self) -> Result<()> {
+    async fn interrupt_turn(&mut self, id: &str) -> Result<Value> {
+        self.rpc
+            .request(
+                "turn/interrupt",
+                json!({"threadId":self.thread,"turnId":id}),
+            )
+            .await
+    }
+
+    async fn compact(
+        &mut self,
+        operation: &str,
+        rx: &mut mpsc::Receiver<Control>,
+    ) -> Result<&'static str> {
         anyhow::ensure!(
             self.turn.is_none() && self.pending.is_empty(),
             "Session is busy"
         );
-        // After idle resume ACP advertises slash commands asynchronously.
-        // Keep consuming events under the existing compaction timeout.
-        if self.rpc.kind.protocol() == crate::agents::stdio::Protocol::Acp
-            && self.rpc.capabilities()["manual_compact"] != true
-        {
-            loop {
-                let frame = self.rpc.next().await?;
+        // ACP advertises slash commands asynchronously after idle resume.
+        let mut waiting = self.rpc.kind.protocol() == crate::agents::stdio::Protocol::Acp
+            && self.rpc.capabilities()["manual_compact"] != true;
+        if !waiting {
+            self.rpc.begin_compact(&self.thread).await?;
+        }
+        let mut turn: Option<String> = None;
+        let mut cleared = false;
+        let mut stopping = false;
+        loop {
+            let frame = tokio::select! {
+                frame = self.rpc.next() => frame?,
+                control = rx.recv() => {
+                    let control = control.context("Session command channel closed")?;
+                    let cancel = match control.action {
+                        Action::Interrupt => true,
+                        Action::CancelCompact(id) => id == operation,
+                        _ => false,
+                    };
+                    let result = if !cancel {
+                        Err(client("Session compaction in progress"))
+                    } else {
+                        if !stopping {
+                            // A late interrupt can race successful completion. A rejected
+                            // interrupt does not settle the operation, the native turn does.
+                            if let Some(id) = &turn {
+                                if let Err(e) = self.interrupt_turn(id).await {
+                                    if !e.is::<RpcRejected>() { return Err(e); }
+                                    if let Some(reply) = control.reply { let _ = reply.send(Err(e)); }
+                                    continue;
+                                }
+                            }
+                            stopping = true;
+                        }
+                        Ok(json!({"id":operation,"status":"stopping"}))
+                    };
+                    if let Some(reply) = control.reply { let _ = reply.send(result); }
+                    if waiting && stopping { return Ok("cancelled"); }
+                    continue;
+                }
+            };
+            if waiting {
                 let commands = frame["params"]["event"]["params"]["update"]["sessionUpdate"]
                     == "available_commands_update";
                 self.frame(frame).await?;
                 if commands {
-                    break;
+                    self.rpc.begin_compact(&self.thread).await?;
+                    waiting = false;
                 }
+                continue;
             }
-        }
-        self.rpc.begin_compact(&self.thread).await?;
-        let mut turn = None;
-        let mut cleared = false;
-        loop {
-            let frame = self.rpc.next().await?;
             let p = &frame["params"];
             if p["threadId"] == self.thread {
                 match frame["method"].as_str() {
@@ -650,9 +685,17 @@ impl Session {
                         self.app.db.tasks().event(
                             &self.task,
                             "session.compact.turn",
-                            json!({"thread_id":self.thread,"turn_id":id}),
+                            json!({"thread_id":self.thread,"turn_id":id,"id":operation}),
                         )?;
                         turn = Some(id.to_owned());
+                        if stopping {
+                            if let Err(e) = self.interrupt_turn(id).await {
+                                if !e.is::<RpcRejected>() {
+                                    return Err(e);
+                                }
+                                stopping = false;
+                            }
+                        }
                     }
                     Some("item/completed" | "thread/compacted")
                         if turn.is_some() && p["turnId"].as_str() == turn.as_deref() =>
@@ -667,6 +710,9 @@ impl Session {
                         if turn.is_some() && p["turn"]["id"].as_str() == turn.as_deref() =>
                     {
                         self.frame(frame.clone()).await?;
+                        if p["turn"]["status"] == "interrupted" {
+                            return Ok("cancelled");
+                        }
                         if p["turn"]["status"] != "completed" {
                             return Err(client(
                                 p["turn"]["error"]["message"]
@@ -684,7 +730,7 @@ impl Session {
                                 json!({"thread_id":self.thread}),
                             )?;
                         }
-                        return Ok(());
+                        return Ok("succeeded");
                     }
                     _ => {}
                 }
@@ -727,7 +773,6 @@ impl Session {
             .pause_for_quota(&self.task, self.selected_model.as_deref(), retry)?;
         self.turn = None;
         self.pending.clear();
-        self.started = None;
         Ok(None)
     }
 
@@ -764,10 +809,9 @@ impl Session {
         self.prediction = None;
         self.turn = Some(turn);
         self.summary.clear();
-        self.started = Some(Instant::now());
         Ok(result)
     }
-    async fn control(&mut self, action: Action) -> Result<Value> {
+    async fn control(&mut self, action: Action, rx: &mut mpsc::Receiver<Control>) -> Result<Value> {
         match action {
             Action::Switch(_) | Action::ContextUsage | Action::Predict(_) | Action::Clear => {
                 unreachable!("Handled by runtime supervisor")
@@ -775,15 +819,12 @@ impl Session {
             // The command loop starts only after native resume and history import.
             Action::Restore => Ok(json!(true)),
             Action::Start(prompt) => self.start(prompt, None).await,
+            Action::CancelCompact(_) => Err(client("Compaction is no longer active")),
             Action::Compact(id) => {
                 self.prediction = None;
-                let timeout = Duration::from_secs(self.app.timeout);
-                let result = tokio::time::timeout(timeout, self.compact())
-                    .await
-                    .map_err(|_| anyhow!("Compaction timed out before completion was confirmed"))
-                    .and_then(|r| r);
+                let result = self.compact(&id, rx).await;
                 let op = match &result {
-                    Ok(()) => json!({"id":id,"status":"succeeded","error":null}),
+                    Ok(status) => json!({"id":id,"status":status,"error":null}),
                     Err(e) => json!({"id":id,"status":"failed","error":e.to_string()}),
                 };
                 self.app
@@ -816,13 +857,7 @@ impl Session {
                     .as_ref()
                     .ok_or_else(|| client("No active turn to interrupt"))?
                     .clone();
-                let result = self
-                    .rpc
-                    .request(
-                        "turn/interrupt",
-                        json!({"threadId":self.thread,"turnId":turn}),
-                    )
-                    .await?;
+                let result = self.interrupt_turn(&turn).await?;
                 self.app.db.tasks().event(
                     &self.task,
                     "turn.interrupt_requested",
@@ -866,9 +901,6 @@ impl Session {
                 self.pending.remove(&request);
                 if let Some(meter) = &mut self.rate_meter {
                     meter.blocking(format!("request:{request}"), false);
-                }
-                if self.pending.is_empty() {
-                    self.started = Some(Instant::now());
                 }
                 Ok(json!({"request_id":request,"status":"answered"}))
             }
@@ -1003,7 +1035,6 @@ impl Session {
             }
             self.turn = None;
             self.pending.clear();
-            self.started = None;
             return Ok(());
         }
         self.app
@@ -1021,9 +1052,6 @@ impl Session {
                 self.pending.remove(&request);
                 if let Some(meter) = &mut self.rate_meter {
                     meter.blocking(format!("request:{request}"), false);
-                }
-                if self.pending.is_empty() {
-                    self.started = Some(Instant::now());
                 }
             }
         }

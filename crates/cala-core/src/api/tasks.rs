@@ -478,8 +478,19 @@ pub(super) async fn steer(
 pub(super) async fn resume(State(app): State<Arc<App>>, TaskPath(id): TaskPath) -> ApiResult {
     Ok(Json(crate::commands::resume_interrupted(app, id)?))
 }
-pub(super) async fn interrupt(State(app): State<Arc<App>>, TaskPath(id): TaskPath) -> ApiResult {
-    Ok(Json(command(&app, &id, Action::Interrupt).await?))
+#[derive(Deserialize)]
+pub(super) struct InterruptQuery {
+    compact_id: Option<String>,
+}
+pub(super) async fn interrupt(
+    State(app): State<Arc<App>>,
+    TaskPath(id): TaskPath,
+    Query(query): Query<InterruptQuery>,
+) -> ApiResult {
+    let action = query
+        .compact_id
+        .map_or(Action::Interrupt, Action::CancelCompact);
+    Ok(Json(command(&app, &id, action).await?))
 }
 pub(super) async fn requests(State(app): State<Arc<App>>, TaskPath(id): TaskPath) -> ApiResult {
     Ok(Json(json!({"requests":app.db.tasks().requests(&id)?})))

@@ -575,16 +575,22 @@ export function useSession(
   const activeAgent = task.session.agent;
   const [restoring, setRestoring] = useState(false);
   const [showRestore, setShowRestore] = useState(false);
-  const last = events.at(-1);
-  const compacting = !hasLater && (last?.kind === 'session.compact.turn' ||
-    (last?.kind === 'session.compact' && last.payload.status === 'running'));
+  const [panelOperation, setPanelOperation] = useState<string>();
+  const last = !hasLater && !running ? events.findLast(e =>
+    e.kind === 'session.compact' || e.kind === 'session.compact.turn' || e.kind === 'turn.started') : undefined;
+  // The panel sees acceptance before the next transcript poll, especially on a quick retry.
+  const inHistory = last?.kind === 'session.compact.turn' ||
+    (last?.kind === 'session.compact' && last.payload.status === 'running');
+  const compactId = !running && panelOperation && last?.payload.id !== panelOperation
+    ? panelOperation : inHistory ? last.payload.id : undefined;
+  const compacting = !!compactId;
   const waiting = !running && (restoring || compacting || queued.some(m => m.state !== 'paused'));
   // Context commands run between turns. Keep subsequent prompts behind them.
   const commandPending = (!attachments.length && isContextCommand(draft)) ||
     queued.some(m => !m.attachments?.length && isContextCommand(m.prompt) && m.state !== 'paused');
   const action = waiting ? 'queue' : running ? (commandPending || sendMode === 'queue' || !canSteer ? 'queue' : 'steer') : 'reply';
   const hasMessage = !!draft.trim();
-  const showStop = pending === 'stop' || (running && !hasMessage && pending !== 'send');
+  const showStop = pending === 'stop' || ((running || compacting) && !hasMessage && pending !== 'send');
   const question = sideQuestion(draft);
   const actionLabel =
     question !== undefined
@@ -614,6 +620,10 @@ export function useSession(
     return () => animation.cancel();
   }, [adoptionOrigin]);
   const syncSession = useRef<() => void>(null);
+  const syncCompaction = useCallback((operation?: string) => {
+    setPanelOperation(operation);
+    syncSession.current?.();
+  }, []);
   // Run once on entry, never on a status change or on a background comparison.
   useEffect(() => {
     if (!visible || snapshotOnly || compact || inactive || running || !task.session.native_session_id ||
@@ -911,7 +921,7 @@ export function useSession(
     setPending(action);
     setError('');
     try {
-      await api(action, { id: task.id });
+      await api(action, { id: task.id, compactId });
       syncSession.current?.();
       await refresh();
     } catch (e) {
@@ -1507,6 +1517,7 @@ export function useSession(
                   id={task.id}
                   api={api}
                   onCompacted={contextCompacted}
+                  onOperation={syncCompaction}
                 />
               </>}
               <div className="session-send-actions">

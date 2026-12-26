@@ -40,6 +40,7 @@ with tempfile.TemporaryDirectory() as directory, ExitStack() as stack:
 
     trace = Path(directory)/'radar-calls.jsonl'
     env['CALA_TEST_RADAR_TRACE'] = str(trace)
+    env.pop('CALA_CLI_DIR',None)  # Keep CLI requests on the isolated test Core.
     env.pop('FEISHU_APP_ID',None)
     env.pop('FEISHU_APP_SECRET',None)
 
@@ -160,11 +161,18 @@ with tempfile.TemporaryDirectory() as directory, ExitStack() as stack:
     api(f'{p}/sources/{a}/messages', {'external_id':'1','text':'Login failed'}, expected=409)
     for _ in range(2):
         assert api(p+'/start', {}) == {'running':True}
+    feed(a, 'held', 'hold analysis')
+    wait_for(lambda: trace.exists() and 'hold analysis' in trace.read_text())
     feed(a, '1', 'Login failed')
     feed(a, '1', 'Login failed')
     feed(b, '1', 'Cannot sign in')
     feed(b, '2', 'Thanks!')
     f = wait_for(lambda: finding('Login fails', 2))
+    assert trace.read_text().count('hold analysis')==1
+    api(p+'/stop', {})
+    Path(str(trace)+'.release').touch()
+    api(p+'/start', {})
+    wait_for(lambda: trace.read_text().count('hold analysis')==2)
     path = p+'/findings/'+f['id']
     assert len(api(p)['findings']) == 1 and f['status']=='pending'
     assert len(api(path+'/evidence')['evidence']) == 2

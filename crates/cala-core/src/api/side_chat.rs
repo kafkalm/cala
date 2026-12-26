@@ -78,15 +78,9 @@ pub(super) async fn ask(
         let host = app.clone();
         let id = entry.key().clone();
         let handle = tokio::spawn(async move {
-            let result = tokio::time::timeout(
-                Duration::from_secs(host.timeout),
-                answer(&host, &id.0, input),
-            )
-            .await;
-            let result = match result {
-                Ok(Ok(text)) => json!({"text":text}),
-                Ok(Err(error)) => json!({"error":error.to_string()}),
-                Err(_) => json!({"error":"Side chat timed out"}),
+            let result = match answer(&host, &id.0, input).await {
+                Ok(text) => json!({"text":text}),
+                Err(error) => json!({"error":error.to_string()}),
             };
             if let Some(question) = host.side_chats.lock().unwrap().get_mut(&id) {
                 question.result = result;

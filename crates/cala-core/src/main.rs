@@ -59,7 +59,6 @@ pub struct App {
     subscription_drafts: std::sync::Mutex<std::collections::HashMap<String, &'static str>>,
     subscription_logins: std::sync::Mutex<std::collections::HashMap<String, tokio::process::Child>>,
     token: String,
-    timeout: u64,
     session_idle_secs: u64,
     startup_event_id: i64,
     shutdown: watch::Sender<bool>,

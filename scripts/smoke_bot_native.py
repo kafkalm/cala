@@ -158,7 +158,7 @@ def environment(agent, home, url):
     env[key] = str(Path(binary).absolute())
     (home / 'temp').mkdir()
     env.update(HOME=str(home), TMPDIR=str(home / 'temp'), CALA_LISTEN='127.0.0.1:0', CALA_DATA_DIR=str(home / 'data'),
-               CALA_TOKEN=str(uuid.uuid4()), CALA_RUN_TIMEOUT_SECS='40', NO_PROXY='localhost,127.0.0.1',
+               CALA_TOKEN=str(uuid.uuid4()), NO_PROXY='localhost,127.0.0.1',
                HTTPS_PROXY='http://127.0.0.1:1', HTTP_PROXY='http://127.0.0.1:1',
                XDG_CONFIG_HOME=str(home / '.config'), XDG_CACHE_HOME=str(home / '.cache'),
                XDG_DATA_HOME=str(home / '.local/share'))

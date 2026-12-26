@@ -336,6 +336,10 @@ with tempfile.TemporaryDirectory(prefix='cala-test-') as tmp:
         # the printed recovery command from a terminal without session context.
         check = ['task','result','approval','--commander',managed['id']]
         terminal = dict(env,CALA_URL=base)
+        # A parent Cala session's pipe takes precedence over the test Core URL.
+        for key in ('CALA_CLI_DIR','CALA_ROLE','CALA_SESSION_ID','CALA_TASK_ID',
+                    'CALA_TOPIC_ID','CALA_PROJECT_ID','CALA_SPACE_ID','CALA_FLOW_ID'):
+            terminal.pop(key,None)
         timed_out = subprocess.run([ROOT/'target/debug/cala','--json',*check,'--wait','--timeout','1'],
                                    env=terminal,capture_output=True,text=True,timeout=5)
         assert timed_out.returncode == 1 and not timed_out.stdout, timed_out
@@ -452,7 +456,7 @@ with tempfile.TemporaryDirectory(prefix='cala-test-') as tmp:
         def acp_cli(*args):
             result = subprocess.check_output(
                 [ROOT/'target/debug/cala', '--json', 'agent', *args],
-                env=dict(env,CALA_URL=base), text=True)
+                env=terminal, text=True)
             return json.loads(result)
         registered = acp_cli('register','Custom Test',env['CALA_MIMO_BIN'],'acp')['id']
         assert registered=='acp-local-custom-test'
@@ -651,10 +655,11 @@ with tempfile.TemporaryDirectory(prefix='cala-test-') as tmp:
             holding=create(provider,'hold')
             turn=active(holding)
             request('/v1/tasks/'+holding+'/steer',{'prompt':'new','expected_turn_id':turn},status=409)
+            time.sleep(2.4)  # Still interruptible past the legacy run limit.
             assert request('/v1/tasks/'+holding)['status']=='running'
             request('/v1/tasks/'+holding+'/interrupt',{})
             wait(holding,'interrupted')
-            for failure in ['failed','crash','slow']:
+            for failure in ['failed','crash']:
                 failing=create(provider,failure)
                 wait(failing,'failed')
             approval=create(provider,'approve')
@@ -888,6 +893,27 @@ with tempfile.TemporaryDirectory(prefix='cala-test-') as tmp:
         assert op['id']==key and op['status']=='succeeded'
         assert request(path,{},key=key)==accepted and request(path)['operation']==op
         assert wait(tid)['session']['context_usage'] is None
+        for agent in ('codex','claude','agy'):
+            held=create(agent,'hold compact')
+            original=wait(held)['session']['native_session_id']
+            op=submit(held)
+            cancel='/v1/tasks/'+held+'/interrupt?compact_id='
+            request(cancel+str(uuid.uuid4()),{},status=409)
+            assert request(compact_path(held))['operation']==op
+            assert request(cancel+op['id'],{})['status']=='stopping'
+            assert compact_done(held)==dict(op,status='cancelled')
+            assert wait(held)['session']['native_session_id']==original
+            request('/v1/tasks/'+held+'/reply',{'prompt':'hold'})
+            active(held)
+            request(cancel+op['id'],{},status=409)
+            assert request('/v1/tasks/'+held)['status']=='running'
+            request('/v1/tasks/'+held+'/interrupt',{})
+            wait(held,'interrupted')
+        late=create('codex','reject compact stop')
+        wait(late)
+        op=submit(late)
+        request('/v1/tasks/'+late+'/interrupt?compact_id='+op['id'],{},status=(200,409))
+        assert compact_done(late)==dict(op,status='succeeded')
         failed=create('codex','fail compact')
         wait(failed)
         submit(failed)

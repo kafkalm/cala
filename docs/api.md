@@ -853,7 +853,9 @@ Send `POST /v1/tasks/{id}/session/compact` with an empty body and a UUID in the 
 {"id":"be0c95ff-f094-4ac8-9774-b735a4548922","status":"running","error":null}
 ```
 
-Reuse the key on transport retries. The mutation receipt replays the accepted result. A simultaneous retry can receive HTTP 202 with the receipt still pending. Read the GET endpoint for the current result (`running`, `succeeded`, or `failed` with an error string). A distinct request while unavailable returns HTTP 409 with the reason; a full control queue returns `session_busy`. A client disconnect leaves compaction running. If Core restarts before native completion is confirmed, the operation becomes failed. After success, the old context sample is cleared until the Agent reports a fresh measurement.
+Reuse the key on transport retries. The mutation receipt replays the accepted result. A simultaneous retry can receive HTTP 202 with the receipt still pending. Read the GET endpoint for the current result (`running`, `succeeded`, `cancelled`, or `failed` with an error string). A distinct request while unavailable returns HTTP 409 with the reason; a full control queue returns `session_busy`. A client disconnect leaves compaction running. If Core restarts before native completion is confirmed, the operation becomes failed. After success, the old context sample is cleared until the Agent reports a fresh measurement.
+
+Use `POST /v1/tasks/{id}/interrupt?compact_id={operation_id}` to stop a specific manual compaction. A stale ID returns 409 and cannot interrupt a later turn. The `stopping` acknowledgement is provisional. Read the operation for its final result. An interrupted compaction leaves the task status unchanged.
 
 Paired devices use the same GET/POST under `/v1/hosts/{host_id}/tasks/{id}/session/compact`. CLI equivalents are `cala task compact <id>` and `cala task compact-status <id>`.
 

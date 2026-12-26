@@ -186,6 +186,12 @@ def radar_decision(text, context, model, provider):
     if trace := os.getenv('CALA_TEST_RADAR_TRACE'):
         with open(trace, 'a') as calls:
             print(json.dumps({'report':text,'count':len(context['existing'])}), file=calls)
+    if text == 'hold analysis':
+        from pathlib import Path
+        import time
+        while not Path(trace + '.release').exists():
+            time.sleep(.05)
+        return '{"action":"ignore"}'
     title = 'Export as PDF' if 'PDF' in text else 'Login fails'
     if '闪退' in text:
         title = '保存草稿后闪退'

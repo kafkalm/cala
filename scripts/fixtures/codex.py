@@ -214,6 +214,9 @@ for line in sys.stdin:
         compact_turn=str(uuid.uuid4())
         respond(req,{})
         event('turn/started',{'threadId':thread,'turn':{'id':compact_turn,'status':'inProgress'}})
+        if prompt in ('hold compact','reject compact stop'):
+            turn=compact_turn
+            continue
         time.sleep(.5)
         failed=prompt=='fail compact'
         if not failed:
@@ -580,7 +583,7 @@ for line in sys.stdin:
             event('turn/completed', {'threadId':'child-thread','turn':{'id':turn,'status':'completed','items':[]}})
         elif prompt == 'failed':
             complete(turn,'failed')
-        elif prompt not in ('hold','slow','reject-steer'):
+        elif prompt not in ('hold','reject-steer'):
             threading.Thread(target=delayed,args=(turn,),daemon=True).start()
     elif method == 'turn/steer':
         if not turn or params['expectedTurnId'] != turn or prompt == 'reject-steer':
@@ -604,6 +607,11 @@ for line in sys.stdin:
         complete(turn,text='Steered: '+params['input'][0]['text'])
     elif method == 'turn/interrupt':
         assert params['turnId'] == turn
+        if prompt == 'reject compact stop':
+            send({'id':req['id'],'error':{'code':-32000,'message':'already completed'}})
+            event('item/completed',{'threadId':thread,'turnId':turn,'item':{'id':'c','type':'contextCompaction'}})
+            complete(turn)
+            continue
         respond(req,{})
         waiting.clear()
         complete(turn,'interrupted')

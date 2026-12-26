@@ -235,7 +235,7 @@ export function transcript(events:SessionEvent[], task:SessionTask, hasEarlier=f
       entries.set(id,{id,kind:'context',text:uiText('contextCleared'),sourceEvent:event.id});
     }else if(event.kind==='session.compact'){
       const key='compact-'+p.id;
-      const text=p.status==='running'?uiText('compacting'):p.status==='succeeded'?uiText('compacted'):p.error||uiText('compactionFailed');
+      const text=p.status==='running'?uiText('compacting'):p.status==='succeeded'?uiText('compacted'):p.status==='cancelled'?uiText('cancelled'):p.error||uiText('compactionFailed');
       entries.set(key,{id:key,kind:'context',text,sourceEvent:event.id});
     }else if(event.kind==='session.ready'&&p.configuration){
       const from:SessionChoice|undefined=p.previous_configuration??applied;

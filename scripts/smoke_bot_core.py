@@ -31,6 +31,7 @@ with tempfile.TemporaryDirectory(prefix='cala-steward-') as tmp:
     base = f'http://127.0.0.1:{port}'
     env = dict(os.environ, CALA_DATA_DIR=tmp, CALA_TOKEN=str(uuid.uuid4()),
                CALA_LISTEN=f'127.0.0.1:{port}', CALA_CODEX_BIN=str(ROOT/'scripts/fixtures/codex.py'),
+               CALA_RUN_TIMEOUT_SECS='2',  # Legacy setting must not cut off Bot turns.
                CALA_TEST_BOT_THREAD=str(Path(tmp)/'thread'),
                CALA_TEST_BOT_PROCESSES=str(Path(tmp)/'processes'), PI_CODING_AGENT_DIR=str(Path(tmp)/'pi-home'))
 
@@ -253,6 +254,7 @@ with tempfile.TemporaryDirectory(prefix='cala-steward-') as tmp:
             return next(j for j in api('workspace/activity?tab=chat&flow='+flow)['jobs'] if j['id']==flow)
         a=send('fixture-hold')
         wait(lambda: job(a)['progress'])
+        time.sleep(2.4)
         finished(send('fixture-cli'), 'CLI verified')
         assert job(a)['state']=='running' and job(a)['progress']['completed']==6
         send('只列已合入的改动',flow=a)

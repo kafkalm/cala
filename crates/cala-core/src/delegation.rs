@@ -163,9 +163,6 @@ impl Db {
     pub fn assignment(&self, commander_id: &str, key: &str) -> Result<Value> {
         receipt(&self.0.lock().unwrap(), commander_id, key)
     }
-    pub fn awaiting_worker(&self, commander_id: &str) -> Result<bool> {
-        Ok(self.0.lock().unwrap().query_row("SELECT EXISTS(SELECT 1 FROM delegations WHERE commander_id=? AND state IN ('pending','running'))",[commander_id],|r|r.get(0))?)
-    }
 }
 fn receipt(c: &Connection, commander_id: &str, key: &str) -> Result<Value> {
     Ok(c.query_row("SELECT d.task_id,s.id,state,result FROM delegations d JOIN sessions s ON s.task_id=d.task_id WHERE commander_id=? AND request_id=?",params![commander_id,key],|r|{
@@ -311,7 +308,6 @@ mod tests {
             db.assignment(&commander_id, "new-account").unwrap()["status"],
             "interrupted"
         );
-        assert!(!db.awaiting_worker(&commander_id).unwrap());
         db.tasks().resume_interrupted(worker).unwrap();
     }
 }

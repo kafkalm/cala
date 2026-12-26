@@ -122,6 +122,8 @@ def finish(failed=False,cancel=False,text='Completed fixture',context=False):
         if failed:send({'id':turn,'error':{'code':-32000,'message':'Fixture model failure'}})
         else:send({'id':turn,'result':{'stopReason':'cancelled' if cancel else 'end_turn',**({'usage':{'outputTokens':21,'inputTokens':230}} if context else {})}})
 
+hold_compact=False
+
 def later(turn):
     time.sleep(.25)
     if active==turn:finish()
@@ -232,7 +234,12 @@ for line in sys.stdin:
                 assert data['recovery']['responses'][0]['answer']
                 finish()
                 continue
+        if prompt=='hold compact':
+            hold_compact=True
         if prompt=='/compact':
+            if hold_compact:
+                hold_compact=False
+                continue
             assert claude or agy
             if claude:
                 send({'type':'system','subtype':'compact_boundary','session_id':session,'compact_metadata':{'trigger':'manual'}})
@@ -329,7 +336,7 @@ for line in sys.stdin:
                 send({'type':'control_request','request_id':rid,'request':{'subtype':'can_use_tool','tool_name':tool,'input':inp,'tool_use_id':'call-1','permission_suggestions':[suggestion]}})
             else:
                 send({'id':rid,'method':'session/request_permission','params':{'sessionId':session,'toolCall':{'toolCallId':'call-1','title':'Run command','kind':'execute'},'options':[{'optionId':'allow','kind':'allow_once','name':'Allow once'},{'optionId':'deny','kind':'reject_once','name':'Deny'},{'optionId':'always','kind':'allow_always','name':'Always'}]}})
-        elif prompt not in ('hold','slow'):
+        elif prompt != 'hold':
             threading.Thread(target=later,args=(active,),daemon=True).start()
     elif method in ('interrupt','session/cancel'):
         if claude:reply(req,{})

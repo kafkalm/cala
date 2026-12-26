@@ -58,7 +58,7 @@ def exercise_model_routing(core,topic,base,accounts,profiles):
 
 with tempfile.TemporaryDirectory(prefix='cala-subscription-routing-') as tmp:
     root=Path(tmp); (root/'work').mkdir(); core=Core(root,'host')
-    core.env.update(CALA_TEST_ACCOUNT_ISOLATION='1',CALA_TEST_ACCOUNT_HANDOFF='1',CALA_CLAUDE_BIN=str(ROOT/'scripts/fixtures/other_agent.py'),CODEX_HOME=str(root/'default-codex'),CLAUDE_CONFIG_DIR=str(root/'default-claude'),CALA_RUN_TIMEOUT_SECS='10')
+    core.env.update(CALA_TEST_ACCOUNT_ISOLATION='1',CALA_TEST_ACCOUNT_HANDOFF='1',CALA_CLAUDE_BIN=str(ROOT/'scripts/fixtures/other_agent.py'),CODEX_HOME=str(root/'default-codex'),CLAUDE_CONFIG_DIR=str(root/'default-claude'))
     server=ThreadingHTTPServer(('127.0.0.1',0),Models)
     threading.Thread(target=server.serve_forever,daemon=True).start()
     core.env['CALA_TEST_API_BASE']=f'http://127.0.0.1:{server.server_port}/v1'

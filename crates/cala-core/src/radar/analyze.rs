@@ -1,6 +1,7 @@
 use super::{values, App};
 use crate::agents::{Agent, AgentKind};
 use anyhow::{ensure, Context, Result};
+use futures_util::stream::{FuturesUnordered, StreamExt};
 use rusqlite::params;
 use serde::Deserialize;
 use serde_json::{json, Value};
@@ -24,7 +25,7 @@ async fn decide(
     project_id: &str,
     project: &str,
     report: &str,
-    existing: Vec<Value>,
+    existing: &[Value],
 ) -> Result<Decision> {
     let (provider, model, account,connection):(String,Option<String>,String,Option<String>)=app.db.0.lock().unwrap().query_row(
         "SELECT p.default_provider,p.default_model,COALESCE(a.account,(SELECT id FROM subscription_accounts WHERE source='chatgpt' ORDER BY priority,id LIMIT 1)),p.default_connection_id FROM projects p LEFT JOIN project_accounts a ON a.project_id=p.id WHERE p.id=?",
@@ -68,13 +69,9 @@ async fn decide(
         },
     )
     .await?;
-    let result = tokio::time::timeout(
-        std::time::Duration::from_secs(app.timeout),
-        agent.ask(model.as_deref(), &prompt),
-    )
-    .await;
+    let result = agent.ask(model.as_deref(), &prompt).await;
     agent.terminate().await?;
-    let answer = result.context("Radar Agent timed out")??;
+    let answer = result?;
     agent.record_api_success(app, service.as_ref(), model.as_deref());
     let text = answer.trim();
     let json = text
@@ -145,11 +142,6 @@ fn candidates(conn: &rusqlite::Connection, project: &str, report: &str) -> Resul
     Ok(recent)
 }
 
-async fn classify(app: &Arc<App>, project: &str, name: &str, body: &str) -> Result<Decision> {
-    let existing = candidates(&app.db.0.lock().unwrap(), project, body)?;
-    decide(app, project, name, body, existing).await
-}
-
 fn apply(
     conn: &mut rusqlite::Connection,
     project: &str,
@@ -191,33 +183,76 @@ fn apply(
     Ok(())
 }
 
-pub(super) async fn tick(app: &Arc<App>) -> Result<()> {
-    // One consumer orders decisions across sources. Later reports see earlier matches.
-    let items=values(&app.db.0.lock().unwrap(),"SELECT json_object('source',e.source,'id',external_id,'project',p.id,'name',p.name,'body',body,'generation',COALESCE(r.generation,0)) FROM radar_evidence e JOIN radar_sources s ON s.id=e.source JOIN projects p ON p.id=s.project LEFT JOIN project_radars r ON r.project=p.id WHERE COALESCE(r.running,1) AND analyzed=0 AND retry_at<=unixepoch() ORDER BY e.rowid LIMIT 16",[])?;
-    for item in items {
-        let get = |k: &str| item[k].as_str().unwrap();
-        let project = get("project");
-        let generation = item["generation"].as_i64().unwrap();
-        let Some(result) = super::during_run(
-            app,
-            project,
-            generation,
-            classify(app, project, get("name"), get("body")),
-        )
-        .await?
-        else {
-            continue;
-        };
-        let mut conn = app.db.0.lock().unwrap();
-        if !super::current(&conn, project, generation)? {
-            continue;
+async fn analyze(app: &Arc<App>, item: &Value) -> Result<()> {
+    let get = |k: &str| item[k].as_str().unwrap();
+    let project = get("project");
+    let generation = item["generation"].as_i64().unwrap();
+    let body = get("body");
+    let classify = async {
+        let existing = candidates(&app.db.0.lock().unwrap(), project, body)?;
+        let result = decide(app, project, get("name"), body, &existing).await?;
+        // Give a new title one chance to match a concurrent finding. A busy
+        // project must not continually invalidate a slower report.
+        if let Decision::New { title, .. } = &result {
+            let latest = candidates(&app.db.0.lock().unwrap(), project, body)?;
+            if latest != existing && !latest.iter().any(|f| f["title"] == title.trim()) {
+                return decide(app, project, get("name"), body, &latest).await;
+            }
         }
-        let result = result.and_then(|d| apply(&mut conn, project, get("source"), get("id"), d));
-        if let Err(err) = result {
-            conn.execute("UPDATE radar_evidence SET retry_at=unixepoch()+120,error=? WHERE source=? AND external_id=?",params![err.to_string(),get("source"),get("id")])?;
-        }
+        Ok(result)
+    };
+    let Some(result) = super::during_run(app, project, generation, classify).await? else {
+        return Ok(());
+    };
+    let mut conn = app.db.0.lock().unwrap();
+    if !super::current(&conn, project, generation)? {
+        return Ok(());
+    }
+    let result = result.and_then(|d| apply(&mut conn, project, get("source"), get("id"), d));
+    if let Err(err) = result {
+        conn.execute("UPDATE radar_evidence SET retry_at=unixepoch()+120,error=? WHERE source=? AND external_id=?",params![err.to_string(),get("source"),get("id")])?;
     }
     Ok(())
+}
+
+pub(super) async fn run(app: &Arc<App>) {
+    const LIMIT: usize = 4;
+    let mut active = HashSet::new();
+    let mut jobs = FuturesUnordered::new();
+    loop {
+        if jobs.len() < LIMIT {
+            let items = values(&app.db.0.lock().unwrap(),
+                "SELECT json_object('row',e.rowid,'source',e.source,'id',external_id,
+                        'project',p.id,'name',p.name,'body',body,'generation',COALESCE(r.generation,0))
+                 FROM radar_evidence e JOIN radar_sources s ON s.id=e.source
+                 JOIN projects p ON p.id=s.project LEFT JOIN project_radars r ON r.project=p.id
+                 WHERE COALESCE(r.running,1) AND analyzed=0 AND retry_at<=unixepoch()
+                 ORDER BY e.rowid LIMIT ?",
+                [LIMIT],
+            );
+            match items {
+                Ok(items) => {
+                    for item in items {
+                        let row = item["row"].as_i64().unwrap();
+                        if active.insert(row) {
+                            jobs.push(async move { (row, analyze(app, &item).await) });
+                            if jobs.len() == LIMIT {
+                                break;
+                            }
+                        }
+                    }
+                }
+                Err(e) => eprintln!("Radar queue: {e}"),
+            }
+        }
+        tokio::select! {
+            Some((row,result)) = jobs.next(), if !jobs.is_empty() => {
+                active.remove(&row);
+                if let Err(e) = result { eprintln!("Radar analysis: {e}"); }
+            }
+            _ = tokio::time::sleep(std::time::Duration::from_secs(1)), if jobs.len() < LIMIT => {}
+        }
+    }
 }
 
 pub(super) fn dispatch(app: &Arc<App>) -> Result<()> {

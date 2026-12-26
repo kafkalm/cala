@@ -77,14 +77,7 @@ pub(crate) async fn run(app: Arc<App>) {
         return;
     };
     let collect = scanner::run(app.clone(), client);
-    let analyze = async {
-        loop {
-            if let Err(e) = analyze::tick(&app).await {
-                eprintln!("Radar analysis: {e}");
-            }
-            tokio::time::sleep(Duration::from_secs(1)).await;
-        }
-    };
+    let analyze = analyze::run(&app);
     let dispatch = async {
         loop {
             if let Err(e) = analyze::dispatch(&app) {

@@ -246,11 +246,7 @@ impl Review {
             let Some(input) = context else {
                 return Ok(None);
             };
-            tokio::time::timeout(
-                Duration::from_secs(app.timeout.min(45)),
-                self.classify(app, &input),
-            )
-            .await?
+            tokio::time::timeout(Duration::from_secs(45), self.classify(app, &input)).await?
         }
         .await
         .unwrap_or_else(|e: anyhow::Error| {

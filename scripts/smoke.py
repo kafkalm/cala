@@ -29,7 +29,7 @@ with tempfile.TemporaryDirectory(prefix='cala-test-') as tmp:
     base = f'http://127.0.0.1:{port}'
     env = dict(os.environ, CALA_DATA_DIR=str(data), CALA_TOKEN=TOKEN,
                CALA_LISTEN=f'127.0.0.1:{port}', CALA_CODEX_BIN=str(ROOT/'scripts/fixtures/codex.py'),
-               CALA_RUN_TIMEOUT_SECS='2')
+               CALA_RUN_TIMEOUT_SECS='2')  # Legacy settings must not kill live turns.
     process = None
     log = tempfile.TemporaryFile()
 
@@ -195,6 +195,8 @@ with tempfile.TemporaryDirectory(prefix='cala-test-') as tmp:
         assert ask_side('recall',[['explain','Side: explain']])=={'text':'Side: explain'}
         assert 'error' in ask_side('fail',[])
         request(side,{'prompt':'hold','history':[]})
+        time.sleep(2.4)
+        assert request(side)=={'running':True}
         request(side,method='DELETE')
         request(side,status=404)
         assert active(t)==turn_id
@@ -335,7 +337,7 @@ with tempfile.TemporaryDirectory(prefix='cala-test-') as tmp:
         assert request('/v1/tasks/'+child)['status']=='running'
         request('/v1/tasks/'+child+'/interrupt',{})
         wait(child,'interrupted')
-        for prompt in ['crash','malformed','slow','failed']:
+        for prompt in ['crash','malformed','failed']:
             failing=start_task(prompt)
             wait(failing,'failed')
         unknown=start_task('unsupported')
@@ -445,7 +447,7 @@ with tempfile.TemporaryDirectory(prefix='cala-test-') as tmp:
         assert all(k['id']!=created['id'] for k in request('/v1/spaces/personal/snapshot')['tasks'])
         assert request('/v1/tasks/'+t)['session']==identity
         print('PASS: named Spaces, scoped boards, account reuse, Space Base, Project chat, restart')
-        print('PASS: auth, hierarchy, resident session, steering, stale turn rejection, approvals accept/decline/cancel, multi-request routing, user questions, replay, per-task start exclusion, shared-workdir parallelism, interrupt, provider errors, timeout, restart, session continuity and pending request recovery')
+        print('PASS: auth, hierarchy, resident session, steering, stale turn rejection, approvals accept/decline/cancel, multi-request routing, user questions, replay, per-task start exclusion, shared-workdir parallelism, interrupt, provider errors, long silent turns, restart, session continuity and pending request recovery')
     finally:
         if process and process.poll() is None:
             process.terminate()

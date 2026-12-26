@@ -432,14 +432,14 @@ async fn run(app: &Arc<App>, flow: &str) -> Result<String> {
             }
         }
     };
-    let result = tokio::time::timeout(Duration::from_secs(app.timeout), execute).await;
-    if matches!(&result, Ok(Ok(_))) {
+    let result = execute.await;
+    if result.is_ok() {
         agent.record_api_success(app, service.as_ref(), model);
         agent.finish(pool).await?;
     } else {
         agent.terminate().await?;
     }
-    result.context("Bot turn timed out")?
+    result
 }
 
 fn save(db: &Connection, flow: &str, message: &str) -> Result<bool> {

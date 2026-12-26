@@ -534,6 +534,15 @@ test('history keeps each reply’s agent across switches, including a partial fi
  assert.deepEqual(authors([timed(0,'session.ready',{configuration:{agent:'pi'}}),history[0]]),['pi']);
 });
 
+test('cancelling manual compaction updates the same row without a task failure',()=>{
+  const rows=transcript([
+    timed(1,'session.compact',{id:'op',status:'running'}),
+    timed(2,'session.compact.turn',{id:'op',turn_id:'native'}),
+    timed(3,'session.compact',{id:'op',status:'cancelled'}),
+  ],task);
+  assert.deepEqual(rows.map(row=>[row.kind,row.text]),[['user',task.prompt],['context','Cancelled']]);
+});
+
 test('context commands keep history and update one row per operation',()=>{
   const rows=transcript([
     timed(1,'started',{prompt:'Old'}),timed(2,'completed',{summary:'Done'}),
