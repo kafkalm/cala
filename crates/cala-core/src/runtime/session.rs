@@ -15,7 +15,7 @@ use tokio::sync::{mpsc, oneshot, watch};
 
 pub type Sessions = Mutex<HashMap<String, mpsc::Sender<Control>>>;
 pub enum Action {
-    Restore,
+    Continue(Box<crate::task::repository::Continuation>),
     Clear,
     Predict(String),
     ContextUsage,
@@ -112,6 +112,7 @@ pub async fn run(
     mut recovery: Value,
 ) {
     let mut active = None;
+    let mut queued = None;
     let result: Result<()> = tokio::select! {
         result = async {
             let mut work = work;
@@ -119,7 +120,7 @@ pub async fn run(
             let mut exhausted=HashMap::new();
             loop {
                 let next = serve(app.clone(), task.clone(), work, &mut rx,
-                    (initial.take(), recovery.take()), &mut exhausted, &mut active).await?;
+                    (initial.take(), recovery.take(), &mut queued), &mut exhausted, &mut active).await?;
                 active = None;
                 match next {
                     Some(mut next) => {
@@ -128,15 +129,25 @@ pub async fn run(
                     }
                     None => {
                         exhausted.clear();
-                        let Some(action) = super::idle::retire(&app.sessions, &task, &mut rx) else {
-                            return Ok(());
+                        let control = loop {
+                            let Some(control) = super::idle::retire(&app.sessions, &task, &mut rx, ||app.db.tasks().clear_context(&task)) else {
+                                return Ok(());
+                            };
+                            if let Action::Continue(request) = &control.action {
+                                if control.reply.as_ref().is_none_or(|r|r.is_closed()) { continue }
+                                if app.db.tasks().get_task(&task)?.session.native_session_id.as_ref()!=Some(&request.thread){
+                                    if let Some(reply)=control.reply {let _=reply.send(Err(anyhow!("Session changed while preparing reply")));}
+                                    continue
+                                }
+                            }
+                            break control;
                         };
-                        if let Action::Switch(change) = action {
+                        if let Action::Switch(change) = control.action {
                             work = app.db.tasks().apply_switch(&task, &change)?;
                             initial = Some(Action::Start(std::mem::take(&mut work.1)));
                         } else {
                             work = crate::task::repository::Repository::resume_on(&app.db.0.lock().unwrap(), &task)?;
-                            initial = Some(action);
+                            queued = Some(control);
                         }
                     }
                 }
@@ -154,6 +165,14 @@ pub async fn run(
     // Match launch's lock order; no new claim can race this runtime's final state write.
     let mut sessions = app.sessions.lock().unwrap();
     sessions.remove(&task);
+    for control in queued
+        .into_iter()
+        .chain(std::iter::from_fn(|| rx.try_recv().ok()))
+    {
+        if let Some(reply) = control.reply {
+            let _ = reply.send(Err(anyhow!("{error:#}")));
+        }
+    }
     if let Err(e) = crate::task::compact::fail_pending(
         &app.db.0.lock().unwrap(),
         &task,
@@ -181,7 +200,7 @@ async fn serve(
     task: String,
     (cwd, _, sandbox, provider): (String, String, String, Option<String>),
     rx: &mut mpsc::Receiver<Control>,
-    (initial, mut data): (Option<Action>, Value),
+    (initial, mut data, queued): (Option<Action>, Value, &mut Option<Control>),
     exhausted: &mut HashMap<String, Option<i64>>,
     active: &mut Option<Session>,
 ) -> Result<Option<crate::task::handoff::Work>> {
@@ -190,17 +209,29 @@ async fn serve(
     if let Some(id) = task_data.session.provider_id.as_deref() {
         crate::model_providers::validate(&app.db.0.lock().unwrap(), id, kind.name())?;
     }
+    // A new Task can reuse a previously cleaned Topic tree, even after
+    // clearing its own native thread. Only first use may create a new branch.
+    let mut reuse = provider.is_some();
+    if let Some(tree) = task_data.worktree.as_ref().filter(|_| !reuse) {
+        let precreated = tree.file_name().is_some_and(|name| {
+            let name = name.to_string_lossy();
+            name.starts_with("race-") || name.starts_with("session-")
+        });
+        reuse = precreated
+            || app.db.0.lock().unwrap().query_row(
+                "SELECT EXISTS(SELECT 1 FROM task_execution x JOIN tasks t ON t.id=x.task_id
+             WHERE t.topic_id=? AND x.worktree=? AND EXISTS(SELECT 1 FROM events
+             WHERE task_id=t.id AND kind='session.ready'))",
+                rusqlite::params![task_data.topic_id, tree.to_str()],
+                |row| row.get(0),
+            )?;
+    }
     let project_dir = cwd.clone();
     let (cwd, checkout) = match &task_data.worktree {
         Some(tree) if !crate::worktree::git_available().await? => {
             // A resumed session must never silently switch away from its checkout.
             anyhow::ensure!(
-                provider.is_none()
-                    && !tree.try_exists()?
-                    && !tree.file_name().is_some_and(|name| {
-                        let name = name.to_string_lossy();
-                        name.starts_with("race-") || name.starts_with("session-")
-                    }),
+                !reuse && !tree.try_exists()?,
                 "Install Git to continue this existing worktree session"
             );
             app.db.0.lock().unwrap().execute(
@@ -217,7 +248,7 @@ async fn serve(
             )?;
             let (cwd, checkout) = app
                 .worktrees
-                .prepare(&cwd, tree, fetch, base.as_deref())
+                .prepare_agent(&cwd, tree, fetch, base.as_deref(), reuse)
                 .await?;
             if let Some(oid) = &checkout.initial_head {
                 app.db.save_git_base(&task_data.topic_id, oid)?;
@@ -341,7 +372,7 @@ async fn serve(
     )
     .await?;
     let pid = rpc.pid();
-    let _process = app
+    let process = app
         .processes
         .register(&task, crate::processes::Kind::Agent, pid);
     let mut opened = crate::task::config::Config::current(&task_data);
@@ -362,23 +393,11 @@ async fn serve(
     effective["reasoning_effort"] =
         json!(crate::agents::reported::label(&result["reasoningEffort"])
             .or(task_data.session.reasoning_effort.as_deref()));
+    if let Some(saved) = provider.as_deref() {
+        anyhow::ensure!(thread == saved, "Agent resumed a different conversation");
+    }
     app.db.tasks().bind_native_session(&task, &thread)?;
     let transcript = super::history::native::path(kind, claude_dir, &thread, &result);
-    if let Some(path) = transcript.clone().filter(|_| provider.is_some()) {
-        let (app, task, thread) = (app.clone(), task.clone(), thread.clone());
-        tokio::task::spawn_blocking(move || {
-            if let Err(error) = super::history::native::sync(&app.db, &task, &thread, &path) {
-                eprintln!("Could not sync local history for {task}: {error}");
-            }
-        })
-        .await?;
-    }
-    if provider.is_some() && kind == AgentKind::Codex {
-        // Older app-servers may support resume but not paginated history.
-        if let Err(error) = super::history::sync(&app.db, &task, &mut rpc).await {
-            eprintln!("Could not sync Codex history for {task}: {error}");
-        }
-    }
     if let Some(records) = history {
         if rpc.inject_history(&records).await? {
             app.db.tasks().history_injected(&task)?;
@@ -402,6 +421,9 @@ async fn serve(
         reset_at: None,
         quota_limited: false,
     });
+    if provider.is_some() {
+        session.sync_history().await?;
+    }
     session.ready(&cwd, model)?;
     let native_source = task_data
         .session
@@ -430,15 +452,58 @@ async fn serve(
         }
     }
     let timeout = Duration::from_secs(session.app.session_idle_secs);
-    let can_park = !timeout.is_zero() && session.rpc.can_park();
+    let can_park = !timeout.is_zero()
+        && session.rpc.can_park()
+        && crate::task::compact::can_resume(&session.app.db.0.lock().unwrap(), &session.task, 0)?;
+    let mut idle = super::idle::Deadline::default();
+    let mut used_repl = false;
+    let mut reported = None;
+    let host = session.app.clone();
+    let processes = &host.processes;
+    let mut checking: Option<BoxFuture<'_, _>> = None;
+    let mut fresh = provider.is_some() && session.turn.is_none();
     let mut background = super::idle::Background::default();
     let mut tick = tokio::time::interval(Duration::from_millis(200));
     tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
     loop {
+        let due = idle.update(
+            can_park
+                && session.turn.is_none()
+                && session.pending.is_empty()
+                && !session.quota_limited
+                && !background.active(),
+            timeout,
+        );
+        if due.is_none() {
+            checking = None;
+        }
+        let state = if !can_park {
+            "disabled_or_unsupported"
+        } else if due.is_none() {
+            "native_busy"
+        } else if idle.retrying() {
+            "child_or_rpc_busy"
+        } else {
+            "idle"
+        };
+        if reported != Some((state, due)) {
+            process.note(state, due);
+            reported = Some((state, due));
+        }
         tokio::select! {
             frame=session.rpc.next()=> {
                 let frame=frame?;
-                if can_park { background.observe(&session.thread,&frame); }
+                if can_park {
+                    background.observe(&session.thread,&frame);
+                    let item = &frame["params"]["item"];
+                    if kind == AgentKind::Codex && matches!(frame["method"].as_str(),Some("item/started"|"item/completed"))
+                        && matches!(item["type"].as_str(),Some("mcpToolCall"|"dynamicToolCall")) {
+                        // MCP server aliases are user configurable. Only our own stateless
+                        // relay can be excluded without guessing which tool a name denotes.
+                        used_repl |= item["type"] == "dynamicToolCall" || item["server"] != "cala_ui";
+                        checking=None;
+                    }
+                }
                 if let Some(source)=native_source {
                     let (limited,reset)=(source.quota_frame)(&frame);
                     session.quota_limited |= limited;
@@ -457,8 +522,37 @@ async fn serve(
                 }
                 session.frame(frame).await?;
             },
-            control=rx.recv()=> {
-                let control=control.context("Session command channel closed")?;
+            control=async {if queued.is_some() {queued.take()} else {rx.recv().await}}=> {
+                let mut control=control.context("Session command channel closed")?;
+                if matches!(control.action, Action::Predict(_) | Action::ContextUsage) {
+                    if idle.expired() || checking.is_some() {
+                        if let Some(reply) = control.reply { let _ = reply.send(Ok(Value::Null)); }
+                        continue
+                    }
+                } else {
+                    checking = None;
+                    idle.update(false,timeout);
+                }
+                if let Action::Continue(request)=control.action {
+                    let Some(reply)=control.reply.take() else {continue};
+                    if reply.is_closed() { continue; }
+                    if !fresh {
+                        if let Err(error) = session.sync_history().await {
+                            let _=reply.send(Err(error));
+                            continue
+                        }
+                    }
+                    let accepted = {
+                        let _lock = host.sessions.lock().unwrap();
+                        if reply.is_closed() || *host.shutdown.borrow() {continue}
+                        host.db.tasks().accept_reply(&session.task,&request)
+                    };
+                    let ok=accepted.is_ok();
+                    let _=reply.send(accepted);
+                    if !ok {continue}
+                    control.action=Action::Start(request.prompt);
+                }
+                fresh=false;
                 if matches!(control.action,Action::Start(_) | Action::Switch(_)){exhausted.clear();}
                 if let Action::Clear = control.action {
                     // Serialize with native restore and retire before accepting another turn.
@@ -555,16 +649,42 @@ async fn serve(
                 if let Some(reply)=control.reply { let _=reply.send(result); }
                 if let Some(error)=fatal { bail!(error); }
             },
-            // Silence must last a full interval. Any event or control above restarts it.
-            safe=async {
-                tokio::time::sleep(timeout).await;
-                session.app.processes.can_release(pid).await
-            }, if can_park && session.turn.is_none() &&
-                session.pending.is_empty() && !session.quota_limited && !background.active() => {
-                if safe && session.rpc.quiet() && rx.is_empty() {
-                    session.rpc.retire().await;
-                    return Ok(None);
+            _=async {checkout.as_ref().unwrap().retirement_requested().await}, if checkout.is_some() => {
+                idle.expedite();
+            }
+            _=async {tokio::time::sleep_until(due.unwrap()).await}, if due.is_some() && checking.is_none() => {
+                if session.rpc.quiet() {
+                    checking=Some(processes.release_check(pid, kind==AgentKind::Codex && !used_repl).boxed());
+                } else {
+                    idle.defer();
                 }
+            }
+            result=async {checking.as_mut().unwrap().await}, if checking.is_some() => {
+                checking=None;
+                let Some(children)=result else {idle.defer();continue};
+                let closing={
+                    let _lock=host.sessions.lock().unwrap();
+                    queued.is_none() && rx.is_empty() && session.rpc.quiet() && !*host.shutdown.borrow()
+                        && crate::task::compact::can_resume(&host.db.0.lock().unwrap(), &session.task, 0)?
+                };
+                if !closing {idle.defer();continue}
+                process.note("closing",None);
+                let exit=async {
+                    session.rpc.drain_exit().await?;
+                    processes.wait_children(children).await;
+                    Ok::<_,anyhow::Error>(())
+                };
+                tokio::pin!(exit);
+                match tokio::time::timeout(Duration::from_secs(3),&mut exit).await {
+                    Ok(status)=>status?,
+                    Err(_)=>{
+                        process.note("exit_timeout",None);
+                        eprintln!("Session {} still closing after 3s",session.task);
+                        let _waiting=processes.waiting(&session.task);
+                        exit.await?;
+                    }
+                }
+                return Ok(None)
             }
             _=tick.tick(), if session.started.is_some() && !session.pending.values().any(|p|p.params["isBlocking"]!=false)=> {
                 // Human review time is not execution time. Reset the budget after the last answer.
@@ -602,6 +722,20 @@ impl Session {
             .db
             .tasks()
             .event(&self.task, "session.ready", ready)
+    }
+
+    async fn sync_history(&mut self) -> Result<()> {
+        if let Some(path) = self.transcript.clone() {
+            let (app, task, thread) = (self.app.clone(), self.task.clone(), self.thread.clone());
+            tokio::task::spawn_blocking(move || {
+                super::history::native::sync(&app.db, &task, &thread, &path)
+            })
+            .await??;
+        }
+        if self.rpc.kind == AgentKind::Codex {
+            super::history::sync(&self.app.db, &self.task, &mut self.rpc).await?;
+        }
+        Ok(())
     }
 
     async fn close(&mut self) -> Result<()> {
@@ -772,8 +906,7 @@ impl Session {
             Action::Switch(_) | Action::ContextUsage | Action::Predict(_) | Action::Clear => {
                 unreachable!("Handled by runtime supervisor")
             }
-            // The command loop starts only after native resume and history import.
-            Action::Restore => Ok(json!(true)),
+            Action::Continue(_) => unreachable!("Handled before claim"),
             Action::Start(prompt) => self.start(prompt, None).await,
             Action::Compact(id) => {
                 self.prediction = None;

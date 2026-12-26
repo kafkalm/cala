@@ -50,12 +50,22 @@ def summary(samples):
     return dict(n=len(samples), p50=percentile(.5), p95=percentile(.95), max=percentile(1))
 
 
+def configure_helpers(home):
+    binary = Path('/Applications/ChatGPT.app/Contents/Resources/cua_node/bin/node_repl')
+    assert binary.is_file()
+    with (home/'codex/config.toml').open('a') as config:
+        config.write('\n[features]\ncode_mode=true\n')
+        for i in range(2):
+            config.write(f'\n[mcp_servers.test_repl_{i}]\ncommand="{binary}"\n')
+
+
 def run(core, model, args):
     request = core.request
     n = args.sessions
     topic = request('/v1/topics', dict(project_id='inspiration', title='Session benchmark'))
     times = {name: [] for name in ('cold', 'warm', 'resume', 'monitor_batch')}
     memory = []
+    children = set()
     retired = []
 
     def snapshot(route):
@@ -87,6 +97,9 @@ def run(core, model, args):
             trees = list(pool.map(snapshot, routes))
             times['monitor_batch'].append((time.monotonic() - begin) * 1000)
             pids = [tree[0]['pid'] for tree in trees]
+            children.update(p['name'] for tree in trees for p in tree[1:])
+            if args.helpers:
+                assert all(sum(p['name']=='node_repl' for p in tree)==2 for tree in trees), children
             all_pids = [p['pid'] for tree in trees for p in tree]
             assert len(set(pids)) == n and len(set(all_pids)) == len(all_pids)
             memory.append(sum(p['rss_kib'] for tree in trees for p in tree) / 1024)
@@ -118,7 +131,7 @@ def run(core, model, args):
             resumed, same_sessions = wave('resume')
             assert set(original).isdisjoint(resumed) and sessions == same_sessions
             park()
-    return dict(concurrency=n, groups=args.groups, warm_turns=args.turns,
+    return dict(concurrency=n, groups=args.groups, warm_turns=args.turns, children=sorted(children),
                 elapsed_ms={name: summary(samples) for name, samples in times.items()},
                 sampled_tree_rss_mib=summary(memory), idle_release_ms=summary(retired))
 
@@ -129,6 +142,7 @@ if __name__ == '__main__':
     parser.add_argument('--sessions', type=int, default=8)
     parser.add_argument('--groups', type=int, default=3)
     parser.add_argument('--turns', type=int, default=5)
+    parser.add_argument('--helpers', action='store_true', help='Start two idle ChatGPT Node REPL servers with each isolated Codex client on macOS')
     options = parser.parse_args()
     with tempfile.TemporaryDirectory(prefix='cala-bench-') as tmp, Endpoint(('127.0.0.1', 0), Probe) as server:
         home = Path(tmp).resolve()
@@ -138,6 +152,8 @@ if __name__ == '__main__':
         env = environment('codex', home, f'http://127.0.0.1:{server.server_port}')
         version = subprocess.check_output([env['CALA_CODEX_BIN'], '--version'], env=env, text=True).strip()
         env.update(CALA_TOKEN=core.token, CALA_LISTEN=core.env['CALA_LISTEN'], CALA_SESSION_IDLE_SECS='2')
+        if options.helpers:
+            configure_helpers(home)
         core.env = env
         try:
             core.start(options.binary)

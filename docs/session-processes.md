@@ -40,7 +40,11 @@
 
 普通会话默认静默 600 秒才尝试释放 Agent。执行中、待审批、待输入、额度受限或有已知后台工作的会话不进入回收。Core 跟踪 Claude 后台任务、ACP 工具状态以及 Codex 子线程。[后台事件判断](../crates/cala-core/src/runtime/idle.rs)与[会话循环](../crates/cala-core/src/runtime/session.rs)分别处理协议和计时。
 
-到期后检查 Agent 子树及其独立进程组。除直接挂载的 Cala MCP 中继外，仍有子进程就继续保留。独立终端有自己的生命周期。扫描失败、发现新的命令或事件、客户端不支持恢复时保留 Agent。通过检查后关闭输入流，等待客户端保存原生会话。退出期间收到的回复、切换或压缩命令仍按顺序执行。若队列为空，Core 在同一把注册表锁内移除入口并释放队列与后台任务。下一轮或手动压缩按原生会话 ID 恢复。仅查询建议不会重新启动进程。设 `CALA_SESSION_IDLE_SECS=0` 可关闭普通会话回收。`CALA_RUN_TIMEOUT_SECS` 单独控制执行超时，默认 1800 秒。
+[空闲期限](../crates/cala-core/src/runtime/idle.rs)以单调时钟计算。翻阅历史、监控、预测和心跳不会延长时间。设 `CALA_SESSION_IDLE_SECS=0` 时禁用自动退出和工作树触发的提前检查。执行中的轮次另受 `CALA_RUN_TIMEOUT_SECS` 限制，默认 1800 秒。
+
+到期时重新采样 Agent 子树及独立进程组，复查当前线程、原生恢复能力、队列与未完成 RPC。[进程身份检查](../crates/cala-core/src/processes/release.rs)允许直接挂载且可核验的 Cala MCP 中继。macOS 上对限定版本的 Codex 辅助进程还核实父子关系、二进制、工具调用和网络套接字。未知子进程或检查失败按 30、60、120、240、300 秒退避。独立终端只占用目录。
+
+确认可退出后关闭标准输入并等待实际退出。超过 3 秒显示 `exit_timeout`，保留进程登记及目录占用，拒绝新的执行请求。此前已入队的工作按序交接。队列空时释放会话入口。下次发送或原生压缩按原线程恢复，打开历史不预热。资源响应中的 `retirement` 可以区分空闲、工作中、等待重查和退出中。详见[双层回收与实测](design/proposals/session-reclamation/verification.md)。
 
 验收使用真实 Codex 客户端和本地脚本化的模型响应，由 Codex 启动本机 Node HTTP 服务。缩短空闲期至 2 秒后，经过多轮检查仍能请求同一 PID 的服务。Electron 与浏览器显示同一个服务 PID。停掉服务并关闭终端后，保持面板打开也能观察到 Agent 释放、列表清空。续聊时恢复原生会话。此检查覆盖空闲回收，主动结束、切换 Agent 和退出 Core 另有生命周期。
 

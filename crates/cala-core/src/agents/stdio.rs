@@ -251,6 +251,18 @@ impl Rpc {
             .context("Agent disconnected")?
     }
 
+    // Automatic retirement owns the child until wait actually reaps it.
+    // Dropping a timed-out Child would kill the whole dedicated group.
+    pub(super) async fn drain_exit(&mut self) -> Result<()> {
+        drop(self.child.stdin.take());
+        loop {
+            tokio::select! {
+                status = self.child.wait() => {status?;return Ok(())},
+                Some(_) = self.events.incoming.recv() => {}
+            }
+        }
+    }
+
     pub(super) async fn close_idle(&mut self) {
         // EOF lets the client flush its native history before a queued resume.
         let _ = tokio::time::timeout(Duration::from_secs(3), self.child.wait()).await;

@@ -61,7 +61,7 @@ function useChoices(api:WorkspaceApi,id:string,agent:string,token:ReturnType<typ
     }
     const q=lookup.slice(1).replace(/^"/,'');
     const filesOp=project?'projectFiles':'sessionFiles';
-    const target=project?{id,hostId:project.hostId}:{id};
+    const target=project?{id,hostId:project.hostId}:{id,existing_only:true};
     const timer=setTimeout(async()=>{
       let cursor:string|undefined;
       try{

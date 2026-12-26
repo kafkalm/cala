@@ -251,8 +251,8 @@ function FileTabLoader({artifact, active, resolveFile, loaded}: {
   </>;
 }
 
-export function SessionTools({filePanel,resolveFile,sideRequest,renderSide,rootCache,renderTerminal,toolRequest,onTerminalActive,appearance,artifact,contentProps,api,taskId,visible,onAnnotate,changeVersion,commandVersion,editVersion,onEmpty}:{
-  filePanel?:FilePanel;resolveFile:ResolveFile;
+export function SessionTools({restoredPanel,filePanel,resolveFile,sideRequest,renderSide,rootCache,renderTerminal,toolRequest,onTerminalActive,appearance,artifact,contentProps,api,taskId,visible,onAnnotate,changeVersion,commandVersion,editVersion,onEmpty}:{
+  restoredPanel?:boolean;filePanel?:FilePanel;resolveFile:ResolveFile;
   sideRequest:number;renderSide?:(active:boolean)=>React.ReactNode;
   rootCache:React.RefObject<RootInfo|null>;
   renderTerminal?:(active:boolean,number:number,open:ContentProps['open'])=>React.ReactNode;
@@ -413,7 +413,7 @@ export function SessionTools({filePanel,resolveFile,sideRequest,renderSide,rootC
         }}/>
 
       <div className="explorer-panes">
-        {filesVisited && <SessionFiles visible={visible&&filesOpen} changeVersion={changeVersion+':'+commandVersion} root={fileRoot} setRoot={info=>{rootCache.current=info;setFileRoot(info)}} api={api} taskId={taskId} selected={selected?.path} onRefresh={()=>setRefreshCount(n=>n+1)}
+        {filesVisited && <SessionFiles restoredPanel={restoredPanel} visible={visible&&filesOpen} changeVersion={changeVersion+':'+commandVersion} root={fileRoot} setRoot={info=>{rootCache.current=info;setFileRoot(info)}} api={api} taskId={taskId} selected={selected?.path} onRefresh={()=>setRefreshCount(n=>n+1)}
           collapse={()=>setFilesOpen(false)} open={(path,line)=>{setError('');contentProps.open({kind:'file',name:path.split('/').pop()||path,path,location:line?{line}:undefined},setError)}}/>}
         {filesVisited && <div className="changes-divider" role="separator" aria-orientation="horizontal"
           aria-label={uiText('changedFiles')} aria-valuemin={20} aria-valuemax={88} aria-valuenow={Math.round(filePercent)}
@@ -435,7 +435,7 @@ export function SessionTools({filePanel,resolveFile,sideRequest,renderSide,rootC
             e.preventDefault();
             resizeFiles(e.key==='Home'?20:e.key==='End'?88:filePercent+(e.key==='ArrowUp'?-5:5));
           }}/>}
-        {filesVisited && <SessionChanges api={api} taskId={taskId} visible={visible&&filesOpen}
+        {filesVisited && <SessionChanges restoredPanel={restoredPanel} api={api} taskId={taskId} visible={visible&&filesOpen}
           scope={scope} onScopeChange={setScope} revision={fileVersion} selected={selected?.kind==='diff'?selected.path:undefined}
           open={path=>{setError('');contentProps.open({kind:'diff',name:(path.split('/').pop()||path)+' · Diff',path},setError)}}/>}
       </div>

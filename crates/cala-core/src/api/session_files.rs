@@ -28,6 +28,8 @@ pub(super) struct Input {
     q: Option<String>,
     cursor: Option<String>,
     cancel: Option<bool>,
+    #[serde(default)]
+    existing_only: bool,
 }
 
 #[derive(Serialize)]
@@ -76,7 +78,9 @@ pub(super) async fn existing(
     TaskPath(task): TaskPath,
     Json(paths): Json<Vec<String>>,
 ) -> ApiResult {
-    let (root, project, guard) = app.task_directory(&task).await?;
+    let Some((root, project, guard)) = app.session_directory(&task, true).await? else {
+        return Ok(Json(json!([])));
+    };
     let files = tokio::task::spawn_blocking(move || {
         let _guard = guard;
         paths
@@ -117,7 +121,10 @@ async fn browse(app: &App, scope: Scope, input: Input) -> ApiResult {
     }
     let (root, project, guard) = match &scope {
         Scope::Task(task) => {
-            let (root, project, guard) = app.task_directory(task).await?;
+            let (root, project, guard) = app
+                .session_directory(task, input.existing_only)
+                .await?
+                .ok_or_else(|| ApiError(StatusCode::NOT_FOUND, "checkout_absent".into()))?;
             (root, Some((task, project)), guard)
         }
         Scope::Project(id) => (app.project_directory(id).await?, None, None),

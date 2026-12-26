@@ -3,6 +3,7 @@
 mod control;
 mod identity;
 mod ports;
+mod release;
 use crate::agent_mcp::RELAY_NAME;
 use anyhow::{ensure, Context, Result};
 pub use control::Stop;
@@ -28,16 +29,36 @@ type Roots = Arc<Mutex<BTreeMap<u32, (String, Kind, Instant, Option<u64>)>>>;
 #[derive(Default)]
 pub struct Processes {
     roots: Roots,
+    closing: Mutex<HashSet<String>>,
+    retirement: Notices,
     keys: std::collections::hash_map::RandomState,
     snapshot: tokio::sync::Mutex<Option<(Instant, Arc<Table>)>>,
 }
 
-pub struct Registration(Roots, u32, Instant);
+type Notices = Arc<Mutex<HashMap<u32, serde_json::Value>>>;
+pub struct Registration(Roots, u32, Instant, Notices);
+impl Registration {
+    pub fn note(&self, reason: &'static str, retry: Option<tokio::time::Instant>) {
+        let now = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap_or_default();
+        let next = retry.and_then(|when| {
+            now.checked_add(when.saturating_duration_since(tokio::time::Instant::now()))
+        });
+        self.3.lock().unwrap().insert(
+            self.1,
+            serde_json::json!({
+                "reason":reason,"checked_at":now.as_millis(),"next_check":next.map(|d|d.as_millis())
+            }),
+        );
+    }
+}
 impl Drop for Registration {
     fn drop(&mut self) {
         let mut roots = self.0.lock().unwrap();
         if roots.get(&self.1).is_some_and(|root| root.2 == self.2) {
             roots.remove(&self.1);
+            self.3.lock().unwrap().remove(&self.1);
         }
     }
 }
@@ -76,6 +97,15 @@ pub struct Resource {
 }
 
 impl Processes {
+    pub(crate) fn retirement(&self, task: &str) -> Option<serde_json::Value> {
+        let roots = self.roots.lock().unwrap();
+        let pid = roots
+            .iter()
+            .find(|(_, (owner, kind, ..))| owner == task && *kind == Kind::Agent)?
+            .0;
+        self.retirement.lock().unwrap().get(pid).cloned()
+    }
+
     pub async fn resources(&self, include_ports: bool) -> Result<Vec<Resource>> {
         let table = self.read(Instant::now(), false).await?;
         let mut rows = self.inventory(&table, std::process::id());
@@ -167,7 +197,7 @@ impl Processes {
             .lock()
             .unwrap()
             .insert(pid, (task.to_owned(), kind, started, born));
-        Registration(self.roots.clone(), pid, started)
+        Registration(self.roots.clone(), pid, started, self.retirement.clone())
     }
 
     // Coalesce concurrent readers. A retirement requires a scan *started*
@@ -241,13 +271,6 @@ impl Processes {
             }
         }
         Ok(rows)
-    }
-
-    pub async fn can_release(&self, pid: u32) -> bool {
-        let Ok(table) = self.read(Instant::now(), true).await else {
-            return false;
-        };
-        table.only_relay(pid)
     }
 }
 
@@ -355,13 +378,20 @@ impl Table {
         rows
     }
 
-    fn only_relay(&self, pid: u32) -> bool {
+    // Shape and names can rule a tree out cheaply. The release check
+    // still binds every candidate to its actual binary and process identity.
+    fn release_tree(&self, pid: u32, helpers: bool) -> Option<Vec<Process>> {
         let tree = self.tree(pid, Kind::Agent);
-        !tree.is_empty()
-            && tree
-                .iter()
-                .skip(1)
-                .all(|p| p.observed_parent == pid && p.name == RELAY_NAME)
+        tree.first()?;
+        tree.iter()
+            .skip(1)
+            .all(|p| {
+                p.observed_parent == pid
+                    && (p.name == RELAY_NAME
+                        || (helpers
+                            && matches!(p.name.as_str(), "node_repl" | "codex-code-mode-host")))
+            })
+            .then_some(tree)
     }
 }
 
@@ -430,14 +460,20 @@ mod tests {
         );
         assert_eq!(tree[1].name, "cala-mcp");
         assert_eq!(tree[3].cpu, 132.8);
-        assert!(!table.only_relay(10));
-        assert!(table.only_relay(20));
-        assert!(!table.only_relay(999));
+        assert!(table.release_tree(10, false).is_none());
+        assert!(table.release_tree(20, false).is_some());
+        assert!(table.release_tree(999, false).is_none());
         assert!(Table::parse("10 1 10 4 0.0 app\n11 10").is_err());
     }
 
     #[test]
-    fn any_process_other_than_a_direct_relay_keeps_the_agent_alive() {
+    fn only_direct_assistants_qualify_for_identity_checks() {
+        let idle = Table::parse(
+            "10 1 10 1 0.0 codex\n11 10 10 1 0.0 node_repl\n12 10 10 1 0.0 codex-code-mode-host",
+        )
+        .unwrap();
+        assert!(idle.release_tree(10, false).is_none());
+        assert!(idle.release_tree(10, true).is_some());
         for extra in [
             "12 11 12 1 0.0 node",
             "12 1 10 1 0.0 dev server",
@@ -447,7 +483,7 @@ mod tests {
                 "10 1 10 1 0.0 agent\n11 10 11 1 0.0 cala-mcp\n{extra}"
             ))
             .unwrap();
-            assert!(!table.only_relay(10));
+            assert!(table.release_tree(10, true).is_none());
         }
     }
 

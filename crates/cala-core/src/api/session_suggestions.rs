@@ -28,7 +28,9 @@ pub(super) async fn skills(State(app): State<Arc<App>>, Path(task): Path<String>
         session.provider_id.as_deref(),
         &session.account,
     );
-    let (root, _, guard) = app.task_directory(&task).await?;
+    let Some((root, _, guard)) = app.session_directory(&task, true).await? else {
+        return Ok(Json(json!({"headers":[]})));
+    };
     discover(root, guard, &session.agent, env).await
 }
 

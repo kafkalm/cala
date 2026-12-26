@@ -179,8 +179,8 @@ const operations={
     topic:body=>['/v1/topics','POST',body],
     task:body=>['/v1/tasks','POST',body],
     topicChanges:({id,path})=>['/v1/topics/'+segment(id)+'/changes'+(path?'?path='+encodeURIComponent(path):'')],
-    sessionChanges:({id,path,scope})=>{
-        const query=[path&&'path='+segment(path),scope&&'scope='+segment(scope)].filter(Boolean).join('&');
+    sessionChanges:({id,path,scope,existing_only})=>{
+        const query=[path&&'path='+segment(path),scope&&'scope='+segment(scope),existing_only&&'existing_only=true'].filter(Boolean).join('&');
         return ['/v1/tasks/'+segment(id)+'/changes'+(query?'?'+query:'')];
     },
     projectSkills:({id,...query})=>['/v1/projects/'+segment(id)+'/skills?'+new URLSearchParams(query)],
@@ -197,7 +197,7 @@ const operations={
     sessionFiles:({id,...query})=>['/v1/tasks/'+segment(id)+'/files?'+new URLSearchParams(query)],
     sessionHead:({id,path})=>['/v1/tasks/'+segment(id)+'/changes?head=true&path='+encodeURIComponent(path)],
     saveSessionFile:({id,path,text,expected})=>['/v1/tasks/'+segment(id)+'/file','PUT',{path,text,expected}],
-    sessionFile:({id,path,event})=>['/v1/tasks/'+segment(id)+'/file?path='+segment(path)+(event==null?'':'&event='+segment(event))],
+    sessionFile:({id,path,event,existing_only})=>['/v1/tasks/'+segment(id)+'/file?path='+segment(path)+(event==null?'':'&event='+segment(event))+(existing_only?'&existing_only=true':'')],
     findMessages:({id,q})=>['/v1/tasks/'+segment(id)+'/session/history?'+new URLSearchParams({q})],
     events:({after=0,task_id,before,tail,requests,resume,latest_prompt})=>{
       const query = new URLSearchParams({after:String(after)});

@@ -15,6 +15,10 @@ impl Agent {
         self.rpc.quiet()
     }
 
+    pub(crate) async fn drain_exit(&mut self) -> Result<()> {
+        self.rpc.drain_exit().await
+    }
+
     pub(crate) async fn retire(&mut self) {
         self.rpc.close_idle().await;
     }

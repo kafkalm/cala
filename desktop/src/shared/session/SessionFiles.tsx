@@ -12,7 +12,7 @@ type Hit = {line:number; before:string; matched:string; after:string};
 type Entry = {path:string; directory:boolean; hit?:Hit};
 type Page = {root?:RootInfo; entries:Entry[]; cursor?:string};
 type Row = {entry:Entry; depth:number};
-type Props = {visible:boolean;changeVersion:string;root?:RootInfo;setRoot:(root:RootInfo)=>void;api:WorkspaceApi; taskId:string;  selected?:string; collapse:()=>void; onRefresh:()=>void; open:(path:string,line?:number)=>void};
+type Props = {restoredPanel?:boolean;visible:boolean;changeVersion:string;root?:RootInfo;setRoot:(root:RootInfo)=>void;api:WorkspaceApi; taskId:string;  selected?:string; collapse:()=>void; onRefresh:()=>void; open:(path:string,line?:number)=>void};
 
 function name(path:string) { return path.split('/').pop() || path; }
 
@@ -42,7 +42,7 @@ function PathMenu({path,onError,children}:{path:string;onError:(error:string)=>v
   </ContextMenu.Root>;
 }
 
-export function SessionFiles({visible,changeVersion,root,setRoot,api,taskId,open,selected,collapse,onRefresh}:Props) {
+export function SessionFiles({restoredPanel,visible,changeVersion,root,setRoot,api,taskId,open,selected,collapse,onRefresh}:Props) {
   const call = useRef(api);
   call.current = api;
   const [folders,setFolders] = useState<Record<string,Entry[]>>({});
@@ -59,39 +59,47 @@ export function SessionFiles({visible,changeVersion,root,setRoot,api,taskId,open
   const searching = query.trim().length > 0;
   const paths = useRef(new Set<string>());
   const generation = useRef(0);
-  async function load(path:string) {
+  const lastRefresh=useRef(-1);
+  const lastSearch=useRef('');
+  async function load(path:string, passive=false) {
     if (paths.current.has(path)) return;
     paths.current.add(path);
     const version = generation.current;
     try {
-      const {entries,root} = await call.current<Page>('sessionFiles',{id:taskId,path});
+      const {entries,root} = await call.current<Page>('sessionFiles',{id:taskId,path,...(passive?{existing_only:true}:{})});
       if (version === generation.current) { if (root && !path) setRoot(root); setFolders(old=>({...old,[path]:entries})); }
     } catch (e) {
       if (version === generation.current) { paths.current.delete(path); setError(String(e)); }
     }
   }
   useEffect(()=>{
-    if(!visible||searching)return;
+    if(!visible){lastRefresh.current=-1; lastSearch.current=''; return}
+    if(searching)return;
     generation.current++;
     paths.current.clear();
     const timer=setTimeout(()=>{
       setError('');
-      for (const path of ['',...expanded]) void load(path);
+      const passive=(!!restoredPanel && revision===0) || (!!folders[''] && lastRefresh.current===revision);
+      lastRefresh.current=revision;
+      for (const path of ['',...expanded]) void load(path,passive);
     },folders['']?250:0);
     return ()=>{clearTimeout(timer);generation.current++};
-  },[taskId,revision,visible,searching,changeVersion]);
+  },[taskId,revision,visible,searching,changeVersion,restoredPanel]);
 
   useEffect(()=>{
     let stale = false;
     if(!visible)return;
     setResults([]); setError(''); setLimited(false); setBusy(searching);
-    if (!searching) return;
+    if (!searching) { lastSearch.current=''; return; }
     const timer = window.setTimeout(async ()=>{
+      const search=JSON.stringify([taskId,mode,query,revision]);
+      const passive=lastSearch.current===search;
+      lastSearch.current=search;
       let cursor:string|undefined;
       let total = 0;
       try {
         do {
-          const page:Page = await call.current<Page>('sessionFiles',cursor ? {id:taskId,cursor} : {id:taskId,mode,q:query.trim()});
+          const page:Page = await call.current<Page>('sessionFiles',cursor ? {id:taskId,cursor} : {id:taskId,mode,q:query.trim(),...(passive?{existing_only:true}:{})});
           cursor = page.cursor;
           if (stale) break;
           total += page.entries.length;
