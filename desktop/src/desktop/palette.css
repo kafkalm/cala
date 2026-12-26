@@ -158,7 +158,7 @@
   background:var(--pane);
   box-shadow:inset 0 1px var(--edge);
 }
-/* A single frosted sheet joins the sidebar and toolbar without a corner seam. */
+/* Static gradients join the sidebar and toolbar without a full-window blur. */
 .workspace-layout::before {
   content:"";position:absolute;inset:0;z-index:-2;pointer-events:none;
   background:radial-gradient(ellipse 250px 60% at -40px 48%,var(--frame-blue),transparent 90%),radial-gradient(ellipse 230px 240px at 90px 92%,var(--frame-rose),transparent),radial-gradient(ellipse 65% 115px at 60% -15px,var(--frame-lilac),transparent),radial-gradient(ellipse 280px 330px at 60px 60px,var(--frame-lilac),transparent),var(--canvas);
@@ -166,13 +166,10 @@
 .workspace-layout::after {
   content:"";position:absolute;inset:0;z-index:-1;pointer-events:none;
   background:linear-gradient(115deg in oklab,color-mix(in oklab,var(--edge) 38%,transparent),transparent 28%,var(--frame-film) 75%),var(--frame-film);
-  backdrop-filter:blur(16px) saturate(115%);
   box-shadow:inset 1px 1px 0 var(--edge),inset -1px 0 0 color-mix(in oklab,var(--edge) 40%,transparent);
 }
 @media (prefers-reduced-transparency:reduce) {
-  .workspace-layout {background:var(--canvas);backdrop-filter:none}
-}
-@supports not (backdrop-filter:blur(1px)) {
   .workspace-layout {background:var(--canvas)}
+  .workspace-layout::before {display:none}
+  .workspace-layout::after {background:var(--canvas)}
 }
-@media(prefers-reduced-transparency:reduce){.workspace-layout::before{display:none}.workspace-layout::after{backdrop-filter:none;background:var(--canvas)}}
