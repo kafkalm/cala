@@ -9,6 +9,7 @@ const operations={
     getBotAgent:()=>['/v1/bot/agent'],
     saveBotAgent:({selection,initialize})=>['/v1/bot/agent','PUT',{selection,initialize}],
     botSend:body=>['/v1/bot/send','POST',body],
+    botRead:({ids})=>['/v1/bot/read','POST',ids],
     botUpdates:filter=>['/v1/bot/updates?'+new URLSearchParams(filter)],
     botJobs:()=>['/v1/bot/jobs'],
     botStop:({id})=>['/v1/bot/jobs/'+segment(id)+'/stop','POST',{}],

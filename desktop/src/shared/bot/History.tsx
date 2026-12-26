@@ -77,8 +77,9 @@ export function ActivityEntry({ entry, query, controls: { nav, revision } }: { e
   const [watching, set] = useState(entry.watching);
   const [busy, wait] = useState(false);
   useEffect(() => {
-    if (entry.unread && entry.topic)
-      void api('botWatch', { topic: entry.topic, read: true }).then(nav.refresh, nav.error);
+    // The Topic may have transitioned again since this notice was opened.
+    if (entry.kind === 'notice' && document.hasFocus() && !document.hidden)
+      void api('botRead', { ids: [entry.id] }).then(nav.refresh, nav.error);
   }, [entry.id]);
   async function watch() {
     wait(true);

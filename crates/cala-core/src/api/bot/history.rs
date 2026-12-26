@@ -19,9 +19,13 @@ fn page(db: &Connection, f: Filter) -> Result<Value> {
     let limit = f.limit.unwrap_or(40).clamp(1, 100);
     let tab = match f.tab.as_deref() {
         Some("decisions") => "AND b.decision",
-        Some("following") => "AND w.topic IS NOT NULL AND b.seq=(SELECT max(seq) FROM bot_items WHERE topic=b.topic AND kind IN ('follow','notice'))",
+        Some("following") => {
+            "AND w.topic IS NOT NULL AND b.seq=(SELECT max(seq) FROM bot_items WHERE topic=b.topic AND kind IN ('follow','notice'))"
+        }
         Some("pending") => "AND b.pending",
-        Some("chat") => "AND ((b.flow IS NOT NULL AND b.kind NOT IN ('assignment','relay')) OR b.kind='notice')",
+        Some("chat") => {
+            "AND ((b.flow IS NOT NULL AND b.kind NOT IN ('assignment','relay')) OR b.kind='notice')"
+        }
         _ if f.flow.is_some() => "",
         _ => "AND b.kind NOT IN ('assignment','relay')",
     };
@@ -95,8 +99,55 @@ fn page(db: &Connection, f: Filter) -> Result<Value> {
 pub(super) async fn list(State(app): State<Arc<App>>, Query(filter): Query<Filter>) -> ApiResult {
     let version = *app.bot_revision.borrow();
     let db = app.db.0.lock().unwrap();
+    let inbox = filter.tab.as_deref() == Some("unread");
+    let tail = filter.tab.as_deref() == Some("chat")
+        && filter.before.is_none()
+        && filter.after.is_none()
+        && filter.anchor.is_none()
+        && filter.flow.is_none()
+        && filter.q.is_none();
     let changes = filter.changes;
-    Ok(Json(changes_page(&db, filter, changes, version)?))
+    let mut result = if inbox {
+        json!({"items":[],"version":version})
+    } else {
+        changes_page(&db, filter, changes, version)?
+    };
+    if inbox || tail {
+        result["unread"] = json!(unread(&db)?);
+    }
+    Ok(Json(result))
+}
+
+fn unread(db: &Connection) -> Result<Vec<String>> {
+    let mut stmt = db.prepare("SELECT item FROM bot_unread")?;
+    let ids = stmt.query_map([], |row| row.get(0))?;
+    Ok(ids.collect::<rusqlite::Result<_>>()?)
+}
+
+fn mark_read(db: &Connection, ids: &[String]) -> Result<usize> {
+    let tx = db.unchecked_transaction()?;
+    let ids = serde_json::to_string(ids)?;
+    // An older notice must never acknowledge a newer transition on that Topic.
+    tx.execute(
+        "UPDATE bot_watches SET unread=0 WHERE unread AND
+         (SELECT id FROM bot_items WHERE topic=bot_watches.topic AND kind IN ('follow','notice')
+          ORDER BY seq DESC LIMIT 1) IN (SELECT value FROM json_each(?))",
+        [&ids],
+    )?;
+    let count = tx.execute(
+        "DELETE FROM bot_unread WHERE item IN (SELECT value FROM json_each(?))",
+        [ids],
+    )?;
+    tx.commit()?;
+    Ok(count)
+}
+
+pub(super) async fn read(State(app): State<Arc<App>>, Json(ids): Json<Vec<String>>) -> ApiResult {
+    let count = mark_read(&app.db.0.lock().unwrap(), &ids)?;
+    if count > 0 {
+        jobs::changed(&app);
+    }
+    Ok(Json(json!({"read":count})))
 }
 fn changes_page(
     db: &Connection,
@@ -160,6 +211,7 @@ fn change(app: &App, b: &Value) -> Result<Value> {
     let tx = db.transaction()?;
     let topic = b["topic"].as_str().context("Missing topic")?;
     if b["read"]==true{
+        tx.execute("DELETE FROM bot_unread WHERE item=(SELECT id FROM bot_items WHERE topic=? AND kind IN ('follow','notice') ORDER BY seq DESC LIMIT 1)",[topic])?;
         tx.execute("UPDATE bot_watches SET unread=0 WHERE topic=?",[topic])?;
     }else if b["enabled"]==false{
         tx.execute("DELETE FROM bot_watches WHERE topic=?",[topic])?;
@@ -190,6 +242,56 @@ mod tests {
         db.execute_batch("INSERT INTO topics(id,project_id,title) VALUES('t','inspiration','Login');
           INSERT INTO tasks(id,topic_id,title,prompt,status,permission_mode) VALUES('a','t','Build','input','running','ask_for_approval');")?;
         Ok(db)
+    }
+
+    #[test]
+    fn only_deliveries_count_and_reads_can_skip_entries() -> Result<()> {
+        let db = sample()?;
+        db.execute_batch(
+            "INSERT INTO bot_flows(id,settings,state,parent) VALUES
+                ('home','{}','running',NULL),('child','{}','running','home');
+             INSERT INTO bot_items(id,flow,kind,text) VALUES
+                ('u','home','user','hello'),('child','child','assignment','work'),
+                ('c','home','client','receipt'),('f','child','file','attachment'),
+                ('r','child','relay','progress'),('a','home','show','reply');
+             UPDATE bot_flows SET progress='working' WHERE id='child';
+             UPDATE bot_items SET text='final reply' WHERE id='a';",
+        )?;
+        assert_eq!(unread(&db)?, ["a"]);
+        db.execute_batch(
+            "INSERT INTO bot_items(id,flow,kind,text) VALUES('b','child','show','done');
+             UPDATE bot_flows SET state='idle';
+             INSERT OR IGNORE INTO bot_items(id,flow,kind,text) VALUES('b','child','show','done');",
+        )?;
+        assert_eq!(unread(&db)?.len(), 2);
+        assert_eq!(mark_read(&db, &["b".into(), "b".into()])?, 1);
+        assert_eq!(unread(&db)?, ["a"]);
+        assert_eq!(mark_read(&db, &["b".into()])?, 0);
+        assert_eq!(mark_read(&db, &["a".into()])?, 1);
+        assert!(unread(&db)?.is_empty());
+        Ok(())
+    }
+
+    #[test]
+    fn upgrade_keeps_only_known_unread_notices() -> Result<()> {
+        let db = sample()?;
+        db.execute_batch(
+            "DROP TRIGGER bot_delivery;
+             DROP TABLE bot_unread;
+             INSERT INTO bot_flows(id,settings,state) VALUES('home','{}','idle');
+             INSERT INTO bot_items(flow,kind,text) VALUES('home','show','old reply');
+             INSERT INTO bot_watches(topic,status) VALUES('t','working');
+             UPDATE tasks SET status='completed';",
+        )?;
+        db.execute_batch(include_str!("unread.sql"))?;
+        let first = unread(&db)?;
+        assert_eq!(first.len(), 1);
+        db.execute_batch("UPDATE tasks SET status='running'; UPDATE tasks SET status='completed';")?;
+        assert_eq!(unread(&db)?.len(), 2);
+        mark_read(&db, &first)?;
+        assert_eq!(unread(&db)?.len(), 1);
+        assert_eq!(following(&db)?["watches"][0]["unread"], true);
+        Ok(())
     }
 
     #[test]
@@ -236,6 +338,7 @@ mod tests {
             UPDATE tasks SET status='needs_input';",
         )?;
         assert_eq!(following(&db)?["watches"][0]["unread"], true);
+        assert!(unread(&db)?.is_empty());
         let filter = |before| Filter {
             tab: None,
             after: None,
@@ -251,6 +354,13 @@ mod tests {
         let first = page(&db, filter(None))?;
         assert_eq!(first["items"][0]["kind"], "notice");
         db.execute("UPDATE tasks SET status='completed'", [])?;
+        let notices = unread(&db)?;
+        assert_eq!(notices.len(), 1);
+        mark_read(&db, &[first["items"][0]["id"].as_str().unwrap().into()])?;
+        assert_eq!(following(&db)?["watches"][0]["unread"], true);
+        mark_read(&db, &notices)?;
+        assert_eq!(following(&db)?["watches"][0]["unread"], false);
+        assert!(unread(&db)?.is_empty());
         let second = page(&db, filter(first["next"].as_i64()))?;
         assert_eq!(second["items"][0]["kind"], "topic");
         assert_eq!(following(&db)?["watches"][0]["status"], "done");

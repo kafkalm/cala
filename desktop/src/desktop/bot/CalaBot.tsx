@@ -6,7 +6,7 @@ import {
 } from 'lucide-react';
 import { uiText as t } from '../../i18n';
 import { TooltipButton } from '../../ui/TooltipButton';
-import { Puffin } from '../../shared/bot/Puffin';
+import { BotBadge, Puffin } from '../../shared/bot/Puffin';
 import { BotConversation, useBot, type Bot } from '../../shared/bot/BotSheet';
 import { AgentIcon, agentNames } from '../../shared/topics/AgentPicker';
 import type { BotProps, BotMode, Pane, Controls } from '../../shared/bot/model';
@@ -106,12 +106,12 @@ function BotIdentity({ controls: { agent, nav } }: { controls: Controls }) {
   );
 }
 type Display = { mode?: BotMode; change: (mode?: BotMode) => void };
-export function BotTrigger({ mode, change }: Display) {
+export function BotTrigger({ unread, mode, change }: Display & { unread: number }) {
   const { bot } = useShortcuts();
   return (
     <span className="bot-entrypoint">
       <TooltipButton
-        aria-label="Cala Bot"
+        aria-label={unread ? 'Cala Bot · ' + t('botUnread', { count: unread }) : 'Cala Bot'}
         className="bot-trigger"
         aria-expanded={!!mode}
         aria-keyshortcuts={bot || undefined}
@@ -119,6 +119,7 @@ export function BotTrigger({ mode, change }: Display) {
         onClick={() => change(mode === 'full' ? undefined : 'full')}
       >
         {mode ? <Puffin size={28} /> : <PuffinOutline width={19} height={19} aria-hidden="true" />}
+        <BotBadge count={unread} />
       </TooltipButton>
       <span className="bot-voice-slot" />
     </span>

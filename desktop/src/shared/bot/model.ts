@@ -8,6 +8,7 @@ import type { BotClient } from './useBotClient';
 
 export type BotMode = 'full' | 'side';
 export type BotProps = {
+  onUnread: (count: number) => void;
   chatFontSize: string;
   client: BotClient;
   space: string;
@@ -101,6 +102,7 @@ export type Navigation = {
 };
 export type Page<T> = { items: T[]; next?: number | string };
 export type ChatPage = Page<Entry> & {
+  unread?: string[];
   sources?:string[];
   versions?: Record<string, number>;
   watermarks?:Record<string,number>;

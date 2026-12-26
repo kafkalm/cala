@@ -80,6 +80,7 @@ function DesktopSpace(
     goToProps,
     quickCreate,
     botProps,
+    botUnread,
     body,
     board,
     settings,
@@ -317,7 +318,7 @@ function DesktopSpace(
               openPending={openPending}
               loading={!ready}
             />
-            <BotTrigger mode={botMode} change={changeBot} />
+            <BotTrigger unread={botUnread} mode={botMode} change={changeBot} />
             {tools.trigger(!inSession || obscured)}
           </Tooltip.Provider>
         </header>

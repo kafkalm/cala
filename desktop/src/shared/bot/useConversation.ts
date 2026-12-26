@@ -69,6 +69,7 @@ function liveReplies() {
 // The ordinary tail stays live during an excursion into older history.
 // Older pages can be read in both directions without scanning intervening years.
 export function useConversation(visible: boolean) {
+  const [unread, setUnread] = useState<string[]>([]);
   const [tail, setTail] = useState(empty);
   const [replies] = useState(liveReplies);
   const [past, setPast] = useState<Conversation & { after?: number | string; source?: string }>();
@@ -112,7 +113,6 @@ export function useConversation(visible: boolean) {
   const excursion = useRef(0);
   const pending = useRef(false);
   useEffect(() => {
-    if (!visible) return;
     let alive = true,
       fetching = false,
       dirty = false;
@@ -135,7 +135,9 @@ export function useConversation(visible: boolean) {
         while (alive && !document.hidden && source in versions) {
           const after = versions[source];
           const stream = cursors.get(source) ?? 0;
-          const signal = await api<Signal>('botUpdates', { ...(source ? { source } : {}), after, stream });
+          const signal = await api<Signal>('botUpdates', {
+            ...(source ? { source } : {}), after, ...(visible ? { stream } : {}),
+          });
           if (!alive || !(source in versions)) return;
           if (stream !== (cursors.get(source) ?? 0)) continue;
           if (signal.version !== versions[source]) {
@@ -158,11 +160,28 @@ export function useConversation(visible: boolean) {
         waiting.delete(source);
       }
     }
+    function subscribe(snapshot: ChatPage) {
+      setUnread(snapshot.unread ?? []);
+      versions = snapshot.versions ?? { '': snapshot.version };
+      for (const source of cursors.keys()) {
+        if (source in versions) continue;
+        cursors.delete(source);
+        replies.update(source, {});
+      }
+      for (const source of Object.keys(versions)) void watch(source);
+      if (!Object.keys(versions).length) timer = setTimeout(update, 2400);
+    }
     async function update() {
       if (!alive || document.hidden) return;
       fetching = true;
       dirty = false;
       try {
+        // The closed trigger only needs durable IDs. Don't fetch chat, jobs or drafts.
+        if (!visible) {
+          const inbox = await page({ tab: 'unread' });
+          if (alive) subscribe(inbox);
+          return;
+        }
         const old = current.current;
         const track = old.active
           .map((j) => j.id)
@@ -242,17 +261,10 @@ export function useConversation(visible: boolean) {
           (p) => p && { ...p, jobs: merge(p.jobs, jobs), entries: p.entries.filter(keep).map(reconcile) },
         );
         setError('');
-        versions = latest.versions ?? { '': latest.version };
-        for (const source of cursors.keys()) {
-          if (source in versions) continue;
-          cursors.delete(source);
-          replies.update(source, {});
-        }
-        for (const source of Object.keys(versions)) void watch(source);
-        if (!Object.keys(versions).length) timer = setTimeout(update, 2400);
+        subscribe(latest);
       } catch (e) {
         if (!alive) return;
-        setError(workspaceError(e));
+        if (visible) setError(workspaceError(e));
         timer = setTimeout(update, 2400);
       } finally {
         fetching = false;
@@ -340,6 +352,7 @@ export function useConversation(visible: boolean) {
     }
   }
   return {
+    unread,
     entries: (past ?? tail).entries,
     replies,
     jobs: (past ?? tail).jobs,

@@ -1,5 +1,5 @@
 .bot-entrypoint{position:relative;flex:none;display:flex;align-items:center}
-.bot-trigger{cursor:pointer;display:inline-flex;align-items:center;justify-content:center;flex:none;gap:6px;-webkit-app-region:no-drag}
+.bot-trigger{position:relative;cursor:pointer;display:inline-flex;align-items:center;justify-content:center;flex:none;gap:6px;-webkit-app-region:no-drag}
 .bot-mark{position:relative;display:block;flex:none;pointer-events:none}
 .bot-mark img{display:block;position:absolute;inset:0;width:100%;height:100%}
 .bot-mark img+img,[data-theme=dark] .bot-mark img:first-child{display:none}

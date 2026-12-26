@@ -45,6 +45,7 @@ pub(super) fn routes() -> Router<Arc<App>> {
         .route("/v1/tasks/{id}/reply-review", post(reply_review::dismiss))
         .route("/v1/bot/jobs", get(jobs::list))
         .route("/v1/bot/jobs/{id}/wait", get(wait::wait))
+        .route("/v1/bot/read", post(history::read))
         .route("/v1/bot/updates", get(stream::updates))
         .route("/v1/bot/jobs/{id}/stop", post(jobs::stop))
         .route("/v1/bot/jobs/{id}/forward", post(jobs::forward))

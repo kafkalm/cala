@@ -3,7 +3,7 @@ import { Drawer } from '@base-ui/react/drawer';
 import { ChevronLeft, Layers, Search, Settings, X } from 'lucide-react';
 import PuffinOutline from '@assets/shared/bot/puffin.inline.svg';
 import { uiText as t } from '../../i18n';
-import { Puffin } from '../../shared/bot/Puffin';
+import { BotBadge, Puffin } from '../../shared/bot/Puffin';
 import { BotConversation, useBot, type Bot } from '../../shared/bot/BotSheet';
 import { paneTitle } from '../../shared/bot/BotTools';
 import { NewSchedule } from '../../shared/bot/Schedules';
@@ -11,18 +11,19 @@ import type { BotProps } from '../../shared/bot/model';
 
 type Container = React.RefObject<HTMLDivElement | null>;
 type Display = { open: boolean; change: (open: boolean) => void };
-export function BotTrigger({ open, change }: Display) {
+export function BotTrigger({ unread, open, change }: Display & { unread: number }) {
   return (
     <span className="bot-entrypoint">
       <button
         type="button"
-        aria-label="Cala Bot"
+        aria-label={unread ? 'Cala Bot · ' + t('botUnread', { count: unread }) : 'Cala Bot'}
         title="Cala Bot"
         className="bot-trigger mobile-icon"
         aria-expanded={open}
         onClick={() => change(!open)}
       >
         <PuffinOutline width={22} height={22} aria-hidden="true" />
+        <BotBadge count={unread} />
       </button>
     </span>
   );

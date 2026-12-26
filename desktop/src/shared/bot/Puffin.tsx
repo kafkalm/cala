@@ -9,3 +9,11 @@ export function Puffin({ size = 32 }: { size?: number }) {
     </span>
   );
 }
+
+export function BotBadge({ count }: { count: number }) {
+  return count > 0 ? (
+    <strong className="bot-unread" key={count} aria-hidden="true">
+      {count > 99 ? '99+' : count}
+    </strong>
+  ) : null;
+}

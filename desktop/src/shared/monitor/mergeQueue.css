@@ -16,6 +16,27 @@
   --wm-switch-thumb: #fff;
 }
 
+.notification-trigger strong, .bot-unread {
+  position: absolute;
+  top: -3px;
+  left: calc(50% + 10px);
+  translate: -50% 0;
+  min-width: 16px;
+  padding-inline: 4px;
+  text-align: center;
+  line-height: 16px;
+  font-size: var(--type-meta);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  border-radius: 99px;
+  background: var(--accent);
+  color: var(--card);
+}
+.bot-unread {--accent:var(--unread-dot,#3988ff);pointer-events:none}
+@media (prefers-reduced-motion: no-preference) {
+  .notification-trigger strong, .bot-unread {animation: count-in 180ms var(--wm-ease)}
+}
+
 .wm-pop-head {
   display: flex;
   align-items: center;

@@ -228,6 +228,7 @@ button.mobile-card:active {transform:scale(.988)}
 }
 .mobile-tabs button>span:first-child {position:relative}
 .cala-mobile-dock .bot-trigger {width:54px;height:54px}
+.cala-mobile-dock .bot-unread {left:auto;right:0;translate:none}
 .mobile-nav-label {display:none}
 .mobile-tabs .mobile-count {
   position:absolute;top:-8px;right:-10px;min-width:17px;height:17px;min-height:0;

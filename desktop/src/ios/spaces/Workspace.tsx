@@ -58,6 +58,7 @@ function IOSSpace(props: WorkspaceProps) {
     setGoTo,
     goToProps,
     botProps,
+    botUnread,
     body,
     board,
     settings,
@@ -276,7 +277,7 @@ function IOSSpace(props: WorkspaceProps) {
                 </button>
               ))
             }
-            bot={<BotTrigger open={botOpen} change={setBotOpen} />}
+            bot={<BotTrigger unread={botUnread} open={botOpen} change={setBotOpen} />}
             tab={mobileTab}
             select={selectMobileTab}
             count={activity.count}

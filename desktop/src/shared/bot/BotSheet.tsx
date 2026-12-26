@@ -373,6 +373,7 @@ export function BotConversation({
         controls={controls}
         timeline={timeline}
         visible={chat}
+        covered={bot.single && !!bot.shown}
         destination={destination}
         latest={showLatest}
         edit={(text) => {

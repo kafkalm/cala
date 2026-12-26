@@ -137,6 +137,7 @@ async function bot(api: WorkspaceApi, d: Directory, op: string, args: Args) {
   }
   if (op === 'botAction' && input.action)
     input.action = { ...input.action, surfaceId: use(input.action.surfaceId) };
+  if (op === 'botRead') input.ids = input.ids.map(use);
   if (op === 'botWatch' && input.topic) {
     const ref = workspaceRef(input.topic);
     target = ref.hostId;
@@ -247,6 +248,7 @@ async function bot(api: WorkspaceApi, d: Directory, op: string, args: Args) {
     jobs: good.flatMap((p) => p.jobs ?? []),
     active: good.flatMap((p) => p.active ?? []),
     version: good.reduce((v, p) => v + (p.version || 0), 0),
+    unread: good.flatMap((p) => (p.unread ?? []).map((id: string) => p.owner + '~' + id)),
     versions: Object.fromEntries(good.map((p) => [p.owner, p.version])),
     watermarks: Object.fromEntries(good.map((p) => [p.owner, p.watermark])),
     changes: good.flatMap((p) => p.changes ?? []),

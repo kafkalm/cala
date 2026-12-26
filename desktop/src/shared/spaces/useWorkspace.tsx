@@ -941,7 +941,9 @@ export function useWorkspace(
       )}
     </>
   );
+  const [botUnread, setBotUnread] = useState(0);
   const botProps = {
+    onUnread: setBotUnread,
     space: space.id,
     pending,
     taskContext(task?: { id: string; name?: string }, projectId?: string) {
@@ -984,6 +986,7 @@ export function useWorkspace(
     goToProps,
     quickCreate,
     botProps,
+    botUnread,
     body,
     board,
     settings,

@@ -460,7 +460,7 @@ fn allowed(method: &Method, path: &str, bot: bool) -> bool {
         ),
         Method::POST => matches!(
             p.as_slice(),
-            ["bot", "send" | "actions" | "schedules" | "watches"]
+            ["bot", "send" | "actions" | "schedules" | "watches" | "read"]
                 | ["bot", "client-actions", _]
                 | ["bot", "jobs", _, "stop"]
                 | ["bot", "schedules", _, "run"]

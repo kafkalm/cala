@@ -24,6 +24,7 @@ import { BotConnection } from './BotConnection';
 import { Puffin } from './Puffin';
 import { Jobs, JobStep, StateIcon } from './Jobs';
 import { FileCard } from './Deliveries';
+import { useBotUnread } from './useBotUnread';
 import type { Timeline } from './useConversation';
 
 export type Destination = { id: string; expand?: string; query?: string };
@@ -32,6 +33,7 @@ type Props = {
   controls: Controls;
   timeline: Timeline;
   visible: boolean;
+  covered: boolean;
   destination?: Destination;
   latest: () => void;
   edit: (text: string) => void;
@@ -260,7 +262,7 @@ function LiveReplies({ timeline, controls }: Pick<Props, 'timeline' | 'controls'
 }
 
 type Position = { id: string; top: number };
-export function Conversation({ empty, timeline, controls, visible, destination, latest, edit, retry }: Props) {
+export function Conversation({ covered, empty, timeline, controls, visible, destination, latest, edit, retry }: Props) {
   const { nav, jobs, active } = controls;
   const { entries, reading } = timeline;
   const list = useRef<HTMLDivElement>(null);
@@ -508,6 +510,7 @@ export function Conversation({ empty, timeline, controls, visible, destination, 
     observer.observe(detail);
     return () => observer.disconnect();
   }, [expanded, visible]);
+  useBotUnread(list, visible && !covered, entries, timeline.unread, controls.workspace.onUnread);
   const summary =
     active.length > 0 && offscreen && (!nav.pane || (nav.pane !== 'pulse' && nav.pane !== 'jobs'));
   const unread =
