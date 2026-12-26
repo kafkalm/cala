@@ -1,6 +1,8 @@
-.goto-filters{display:flex;gap:16px;margin:0 20px;border-bottom:1px solid #9993}
-.goto-filters button{padding:8px 0;font-size:var(--type-control);border-bottom:2px solid transparent;opacity:.65}
-.goto-filters button[aria-pressed=true]{border-color:var(--wordmark);opacity:1}
+.goto-filters{display:flex;margin:0 20px;border-bottom:1px solid #9993}
+.goto-filters button{position:relative;padding:8px 8px 10px;font-size:var(--type-control);border-radius:6px;opacity:.65}
+.goto-filters button:first-child{margin-inline-start:-8px}
+.goto-filters button[aria-pressed=true]{opacity:1}
+.goto-filters button[aria-pressed=true]::after{content:"";position:absolute;inset:auto 8px 0;height:2px;background:var(--wordmark)}
 .goto-type,.goto-action-copy small{color:var(--text-secondary);font-size:var(--type-meta);font-weight:400}
 .goto-action-copy{min-width:0;flex:1;display:flex;align-items:baseline;gap:8px}
 .goto-action-copy strong{flex:0 0 auto}
@@ -29,12 +31,13 @@
 .goto-desktop-panel .goto-result .goto-copy{gap:2px}
 .goto-desktop-panel .goto-scope>span>svg{flex:none}
 .goto-desktop-panel .goto-scope i{font-style:normal;color:var(--text-secondary)}
-.goto-desktop-panel .goto-scope .agent-picker-trigger{min-height:32px;max-width:100%;padding:0 4px;border:0;background:transparent;box-shadow:none}
+.goto-desktop-panel .goto-scope .agent-picker-trigger{min-height:32px;max-width:100%;padding:0 8px;border:0;background:transparent;box-shadow:none}
 .goto-desktop-panel .goto-scope .agent-picker-trigger:hover{background:var(--selected)}
 .goto-desktop-panel .goto-footer{border-color:var(--seam);color:var(--text-secondary)}
 .goto-desktop-panel .goto-result+.goto-start{border-top:1px solid var(--seam);border-radius:0}
 .goto-desktop-panel .goto-result+.goto-start[aria-selected=true]{border-radius:10px}
 .goto-desktop-panel .goto-empty{padding:12px}
 .goto-desktop-panel .goto-footer{margin-inline:12px;padding:8px 0}
+.goto-desktop-panel .goto-footer button{padding-inline:8px}
 .goto-desktop-panel button:focus-visible{outline:2px solid var(--wordmark);outline-offset:-2px}
 @media(prefers-reduced-motion:no-preference){.goto-desktop-panel{animation:goto-in 220ms var(--qt-ease)}}

@@ -206,7 +206,7 @@
 .space-switcher .choice-picker {flex:1;min-width:0}
 .space-switcher .agent-picker-trigger {
   height:30px;
-  padding:0 6px;
+  padding:0 8px;
   gap:8px;
   border:0;
   border-radius:7px;
@@ -497,7 +497,7 @@
 #project-nav:not(.project-rail) .quota-summary {
   grid-template-columns:15px minmax(49px,.9fr) fit-content(70px) minmax(24px,1fr) max-content;
   gap:4px 6px;
-  padding:6px 4px;
+  padding-block:6px;
 }
 .quota-summary>span:first-child {grid-column:1/-1;display:flex;align-items:center;justify-content:space-between;color:var(--text-secondary);font-size:var(--type-meta);padding-bottom:4px}
 #project-nav:not(.project-rail) .quota-summary:has(.quota-period small) {

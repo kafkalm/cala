@@ -4,6 +4,14 @@
 .session-layer>.session-page {pointer-events:auto}
 
 .session-context-meter>span {translate:0 -.5px}
+.session-compose-actions button.session-context-meter,
+.session-model-control .combined-agent-trigger,
+.session-configuration :is(.combined-agent-trigger,.agent-picker-trigger) {padding-inline:8px}
+
+/* Keep the tab focus ring inside the label's hit area, separate from Close. */
+.tool-tab {padding-inline-start:0;gap:0}
+.tool-tab [role=tab] {padding-inline:10px 8px;border-radius:6px}
+.files-root {padding-inline:8px;margin-inline-start:-4px;border-radius:6px}
 
 .desktop-app .session-page {
   inset:0 0 0 auto;

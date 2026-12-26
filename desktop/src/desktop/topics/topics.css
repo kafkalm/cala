@@ -1,4 +1,9 @@
-.desktop-app .stage-grid {grid-template-columns:repeat(3,minmax(0,1fr))}
+/* Keep card controls usable when the Bot panel shares a narrow window. */
+.desktop-app .stage-grid {grid-template-columns:repeat(3,minmax(248px,1fr));overflow-x:auto;scrollbar-width:thin}
+.directory-tabs {gap:12px}
+.directory-tabs button,.topic-source-primary,.topic-source-more,.topic-sources-heading button {padding-inline:8px;border-radius:6px}
+.topic-source-primary {margin-inline-start:-8px}
+.card-extension-row[data-zone=below_title] button.extension-expand {padding-inline:8px}
 
 /* Model IDs sit lower than labels that include the agent name. */
 .session-agent>span:last-child,
@@ -12,11 +17,15 @@
 .card-extension-item>span:not(.radar-source-icon),
 .extension-expand>.extension-count {translate:0 -.5px}
 
-/* Let the device name shorten first so the usage value keeps its unit. */
+/* Shorten the device name before dropping the agent name or the usage unit. */
 .card-extension-row[data-zone=footer] {
-  >.card-extension-item {gap:6px;padding-inline:4px}
-  >.card-extension-item:first-child {margin-left:-4px}
+  >.card-extension-item {gap:6px;padding-inline:8px}
+  >.card-extension-item:first-child {margin-left:-8px}
   >.card-extension-item[data-extension=usage] {flex-shrink:0;max-width:28%}
+}
+@container (max-width:330px) {
+  .session-directory-trigger {gap:6px}
+  .card-extension-row[data-zone=footer]>[data-extension=device]+[data-extension=agent] {flex-shrink:0;max-width:44%}
 }
 
 .desktop-app .board-viewport .board-context {container:board-heading / inline-size;min-height:46px;padding:0 6px 12px;gap:8px}

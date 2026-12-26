@@ -304,6 +304,24 @@ async function checkLongPrompt(page,win,project){
  }
  await win.getByRole('button',{name:'进入工作区'}).click();await win.getByText('真实链路验收',{exact:true}).first().waitFor();
  const desktopSnapshot=await win.evaluate(id=>window.calaSpaces('snapshot',{id}),space.id);assert.ok(desktopSnapshot.topics.some(t=>t.id===topic.id));await win.screenshot({path:path.join(dir,'desktop.png')});
+ await win.locator('.resource-trigger').click();
+ const sortButtons=win.locator('.resource-columns button');
+ for(const button of [sortButtons.first(),sortButtons.last()]){
+   await button.click();
+   assert.equal(await button.getAttribute('aria-pressed'),'true');
+   const aligned=await win.locator('.resource-group').first().evaluate(row=>{
+     const headers=[...document.querySelectorAll('.resource-columns button')];
+     return headers.every((header,i)=>{
+       const range=document.createRange();
+       range.selectNodeContents(header);
+       const content=range.getBoundingClientRect(),box=header.getBoundingClientRect();
+       return content.left-box.left>=7.5&&box.right-content.right>=7.5&&
+         Math.abs(content.right-row.children[i+1].getBoundingClientRect().right)<1;
+     });
+   });
+   assert.ok(aligned,'Sort labels and arrows keep both insets and line up with their values');
+ }
+ await win.keyboard.press('Escape');
  const card=win.locator('[id="topic-'+topic.id+'"]');
  for(const surface of [page,win]){
   const boardCard=surface.locator('[id="topic-'+topic.id+'"]');

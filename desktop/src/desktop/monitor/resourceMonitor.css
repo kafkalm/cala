@@ -34,10 +34,12 @@
 .resource-panel i[data-group=agent] {background:#21b99d}
 .resource-panel i[data-group=terminal] {background:#a08aea}
 .resource-panel i[data-group=browser] {background:#e4a04d}
-.resource-line {display:grid;align-items:center;width:100%;grid-template-columns:minmax(0,1fr) 66px 84px;padding:0 16px;text-align:right;min-height:34px}
+.resource-line {display:grid;align-items:center;width:100%;grid-template-columns:minmax(0,1fr) 66px 88px;padding:0 16px;text-align:right;min-height:34px}
 .resource-line>span:first-child {display:flex;min-width:0;gap:8px;align-items:center;text-align:left}
-.resource-columns {border-block:1px solid var(--seam);font-size:var(--type-control);color:var(--text-secondary);min-height:30px}
-.resource-list {min-height:0;overflow:auto;overscroll-behavior:contain;padding:4px 0 14px;scrollbar-width:thin;mask-image:linear-gradient(#000 calc(100% - 14px),transparent)}
+/* Reserve the same space for classic scrollbars even before a group expands. */
+.resource-columns,.resource-list {scrollbar-gutter:stable;scrollbar-width:thin}
+.resource-columns {overflow:hidden;border-block:1px solid var(--seam);font-size:var(--type-control);color:var(--text-secondary)}
+.resource-list {min-height:0;overflow:auto;overscroll-behavior:contain;padding:4px 0 14px;mask-image:linear-gradient(#000 calc(100% - 14px),transparent)}
 .resource-group i {flex:none;height:8px;width:8px;border-radius:50%}
 .resource-group svg {color:var(--text-secondary)}
 .resource-expand[aria-expanded=true] svg {transform:rotate(90deg)}
@@ -50,15 +52,17 @@
 .resource-panel footer button:first-of-type {margin-left:auto}
 .resource-panel footer:not(.resource-summary) button:last-child {color:var(--text-danger);background:color-mix(in srgb,currentColor 9%,transparent)}
 .resource-panel i[data-group=other] {background:var(--text-secondary)}
-.resource-columns button {justify-self:end}
+.resource-columns button {
+  justify-self:end;gap:4px;padding-inline:8px;margin-inline-end:-8px;
+  white-space:nowrap;
+}
 .resource-columns button[aria-pressed=true] {color:var(--text-main)}
-.resource-group>span:first-child {margin-left:-6px;gap:6px}
-.resource-group .resource-expand {margin-right:-6px}
-.resource-group .resource-name {min-width:0;color:inherit;font-size:inherit}
+.resource-group>span:first-child {margin-left:-6px;gap:4px}
+.resource-group .resource-expand {margin-right:-4px}
+.resource-group .resource-name {min-width:0;padding-inline:8px;color:inherit;font-size:inherit}
 .resource-group .resource-name b {font-weight:500}
 .resource-group .resource-name:disabled {color:var(--text-secondary)}
 .resource-list section[data-session] .resource-name:hover {background:none;color:var(--accent-ink,var(--action-fill));text-decoration:underline}
 .resource-process:hover,.resource-process[data-popup-open] {background:var(--nav-hover)}
 .resource-ports {max-width:46%;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;color:var(--text-main)}
 .resource-summary {color:var(--text-secondary);font-size:var(--type-control)}
-.resource-panel .resource-summary button {padding-inline:6px}
