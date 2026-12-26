@@ -480,6 +480,7 @@
 .project-group-add {font-size:var(--type-control);white-space:nowrap;overflow:hidden}
 .project-section-heading {padding:0 4px 4px var(--row-inset);margin-top:16px;font-weight:500}
 .sidebar-controls {container-type:inline-size;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));justify-items:center;align-items:center;gap:4px;margin-top:8px;padding-top:8px;border-top:1px solid var(--qt-hairline)}
+.sidebar-controls:has(.resource-trigger) {grid-template-columns:repeat(3,minmax(0,1fr))}
 .sidebar-controls .project-row {flex:none;width:36px;justify-content:center;padding:0;color:var(--text-secondary)}
 .sidebar-controls .project-row:is([aria-expanded=true],[aria-current=page],[data-popup-open]) {background:var(--qt-accent-soft);color:var(--action-focus)}
 .sidebar-controls svg {stroke-width:1.75}

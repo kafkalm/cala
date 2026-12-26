@@ -22,6 +22,7 @@ import { SidebarSettings } from './SidebarSettings';
 import { useSelectionMotion } from '../../ui/useSelectionMotion';
 
 interface Props {
+  resources?: React.ReactNode;
   spaceId: string;
   createTopic: (id: string) => void;
   openProjectSettings: (id: string) => void;
@@ -46,6 +47,7 @@ interface Props {
 }
 
 export function ProjectNavigation({
+  resources,
   createTopic,
   openUserSettings,
   openProjectSettings,
@@ -374,6 +376,7 @@ export function ProjectNavigation({
       </Tooltip.Provider>
       {overlays}
       <SidebarSettings
+        resources={resources}
         space={spaceId}
         scope={activeScope === 'INSPIRATION' ? inspirationId : activeScope}
         view={activeView}

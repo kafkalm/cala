@@ -116,6 +116,58 @@ pub(super) async fn task(
     }
     Ok(Json(json!(task)))
 }
+#[derive(Deserialize)]
+pub(super) struct ResourceQuery {
+    #[serde(default)]
+    ports: bool,
+}
+
+pub(super) async fn resources(
+    State(app): State<Arc<App>>,
+    Query(query): Query<ResourceQuery>,
+) -> ApiResult {
+    let processes = app.processes.resources(query.ports).await?;
+    let owners: std::collections::HashSet<_> = processes
+        .iter()
+        .filter_map(|row| row.owner.as_deref().filter(|id| !id.is_empty()))
+        .collect();
+    let mut sessions = serde_json::Map::new();
+    if !owners.is_empty() {
+        let db = app.db.0.lock().unwrap();
+        let mut stmt = db.prepare_cached(
+            "SELECT t.id,t.title,p.space_id,o.title FROM tasks t JOIN topics o ON t.topic_id=o.id
+             JOIN space_projects p ON o.project_id=p.project_id WHERE t.id IN (SELECT value FROM json_each(?))"
+        ).map_err(anyhow::Error::from)?;
+        let rows = stmt.query_map([json!(owners).to_string()], |row| {
+            Ok((row.get::<_,String>(0)?, json!({
+                "title": row.get::<_,String>(1)?, "space": row.get::<_,String>(2)?, "topic": row.get::<_,String>(3)?
+            })))
+        }).map_err(anyhow::Error::from)?;
+        sessions = rows
+            .collect::<rusqlite::Result<_>>()
+            .map_err(anyhow::Error::from)?;
+    }
+    Ok(Json(json!({"processes":processes,"sessions":sessions})))
+}
+
+#[derive(Deserialize)]
+pub(super) struct ResourceStop {
+    owner: String,
+    request: crate::processes::Stop,
+}
+
+pub(super) async fn stop_resource(
+    State(app): State<Arc<App>>,
+    Json(body): Json<ResourceStop>,
+) -> ApiResult {
+    let force = app
+        .processes
+        .stop(&body.owner, body.request)
+        .await
+        .map_err(|err| ApiError(StatusCode::CONFLICT, err.to_string()))?;
+    Ok(Json(json!({"force":force})))
+}
+
 pub(super) async fn processes(State(app): State<Arc<App>>, Path(id): Path<String>) -> ApiResult {
     app.db.tasks().get_task(&id).map_err(task_query_error)?;
     Ok(Json(json!({"processes":app.processes.list(&id).await?})))

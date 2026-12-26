@@ -156,6 +156,14 @@ async function checkControls(client, prefix, item, session, shell, live, other) 
   await until(()=>/port [0-9]+/.test(session.text), session);
   const port=Number(session.text.match(/port ([0-9]+)/)[1]);
   const listener=await snapshot(rows=>rows.find(r=>r.parent===shell.pid&&r.ports.includes(port)));
+  if(prefix==='/v1'){
+    const {processes,sessions}=await client.api('/v1/device/processes?ports=true');
+    const server=processes.find(row=>row.pid===listener.pid);
+    assert.equal(server.owner,item.id);
+    assert.ok(server.ports.includes(port));
+    assert.equal(sessions[item.id].title,item.title);
+    assert.ok(sessions[item.id].space);
+  }
   assert.equal((await stop(listener)).force,null);
   const after=(await client.api(path(item.id))).processes;
   assert.ok([shell,agent].every(root=>after.some(r=>r.pid===root.pid)));
@@ -170,6 +178,24 @@ async function main() {
   assert.equal(home.cwd,os.homedir());
   home.ws.send(Buffer.from('export MARK=standalone; pwd\r'));
   await until(()=>home.text.includes(home.cwd),home);
+  home.ws.send(Buffer.from('sleep 30\r'));
+  const resources=async()=> (await a.api('/v1/device/processes')).processes;
+  let child;
+  for(let n=0;n<20&&!child;n++){
+    await delay(100);
+    const rows=await resources();
+    assert.equal(new Set(rows.map(row=>row.pid)).size,rows.length);
+    assert.ok(rows.some(row=>row.group==='cala'&&!row.stop));
+    assert.ok(rows.some(row=>row.group==='terminal'&&!row.stop));
+    child=rows.find(row=>row.group==='terminal'&&row.name==='sleep');
+  }
+  assert.ok(child?.stop);
+  const request={pid:child.pid,target:child.stop,tree:false};
+  const stop=owner=>a.api('/v1/device/processes/stop',{owner,request});
+  await assert.rejects(stop('different-owner'),/Process changed/);
+  assert.equal((await stop(child.owner)).force,null);
+  assert.ok(!(await resources()).some(row=>row.pid===child.pid));
+  console.log('PASS host-wide resources and standalone PTY child control');
   const disconnected=once(home.ws,'close',{signal:AbortSignal.timeout(5000)});
   home.ws.close();await disconnected;
   const resumed=await open(a,'/v1/terminal',home);

@@ -60,7 +60,106 @@ pub struct Process {
     identity: Option<identity::Identity>,
 }
 
+#[derive(Serialize)]
+pub struct Resource {
+    pid: u32,
+    name: String,
+    group: &'static str,
+    cpu: f32,
+    rss_kib: u64,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub owner: Option<String>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    ports: Vec<u16>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    stop: Option<String>,
+}
+
 impl Processes {
+    pub async fn resources(&self, include_ports: bool) -> Result<Vec<Resource>> {
+        let table = self.read(Instant::now(), false).await?;
+        let mut rows = self.inventory(&table, std::process::id());
+        if include_ports {
+            let mut ports = ports::collect(
+                rows.iter()
+                    .filter(|r| r.stop.is_some())
+                    .map(|r| r.pid)
+                    .collect(),
+            )
+            .await;
+            for row in &mut rows {
+                row.ports = ports.remove(&row.pid).unwrap_or_default();
+            }
+        }
+        Ok(rows)
+    }
+
+    fn inventory(&self, table: &Table, core: u32) -> Vec<Resource> {
+        let roots = self.roots.lock().unwrap().clone();
+        let mut rows = BTreeMap::new();
+        // Registered trees include reparented group members. Reuse their
+        // identity-bound controls without running a port scan per session.
+        for (pid, (owner, kind, started, born)) in roots {
+            let mut tree = table.tree(pid, kind);
+            self.controls(&owner, started, born, &mut tree);
+            for row in tree {
+                rows.insert(
+                    row.pid,
+                    Resource {
+                        pid: row.pid,
+                        name: row.name,
+                        group: if kind == Kind::Terminal {
+                            "terminal"
+                        } else {
+                            "agent"
+                        },
+                        cpu: row.cpu,
+                        rss_kib: row.rss_kib,
+                        owner: Some(owner.clone()),
+                        ports: vec![],
+                        stop: row.stop,
+                    },
+                );
+            }
+        }
+        // Include the Core and its unregistered helpers, never siblings from
+        // its launching shell. The sampler itself is not application load.
+        let mut pending = vec![(core, "cala")];
+        while let Some((pid, group)) = pending.pop() {
+            if rows.contains_key(&pid) {
+                continue;
+            }
+            let Some(row) = table.rows.get(&pid) else {
+                continue;
+            };
+            if row.parent == core && row.name == "ps" {
+                continue;
+            }
+            let group = if agent_binary(&row.name) {
+                "agent"
+            } else {
+                group
+            };
+            rows.insert(
+                pid,
+                Resource {
+                    pid,
+                    name: row.name.clone(),
+                    group,
+                    cpu: row.cpu,
+                    rss_kib: row.rss_kib,
+                    owner: None,
+                    ports: vec![],
+                    stop: None,
+                },
+            );
+            if let Some(children) = table.children.get(&pid) {
+                pending.extend(children.iter().map(|&child| (child, group)));
+            }
+        }
+        rows.into_values().collect()
+    }
+
     pub fn register(&self, task: &str, kind: Kind, pid: u32) -> Registration {
         let started = Instant::now();
         let born = identity::inspect(pid).map(|x| x.born);
@@ -150,6 +249,21 @@ impl Processes {
         };
         table.only_relay(pid)
     }
+}
+
+fn agent_binary(name: &str) -> bool {
+    matches!(
+        name,
+        "codex"
+            | "claude"
+            | "claude-code"
+            | "agy"
+            | "pi"
+            | "dsh"
+            | "gemini"
+            | "opencode"
+            | "claude-agent-acp"
+    )
 }
 
 struct Row {
@@ -262,6 +376,40 @@ impl Table {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn inventory_counts_each_owned_pid_once_and_excludes_siblings() {
+        let table = Table::parse(
+            "10 1 10 10 1.0 /cala-core
+            11 10 11 20 2.0 /agent-wrapper
+            12 11 11 30 3.0 /codex
+            13 10 13 40 0.0 /zsh
+            14 1 13 50 0.0 /detached
+            15 10 10 60 0.0 /ps
+            16 1 16 70 0.0 /codex
+            17 10 10 80 0.0 /claude",
+        )
+        .unwrap();
+        let registry = Processes::default();
+        let _agent = registry.register("task", Kind::Agent, 11);
+        let _pty = registry.register("", Kind::Terminal, 13);
+        let rows = registry.inventory(&table, 10);
+        assert_eq!(
+            rows.iter().map(|r| (r.pid, r.group)).collect::<Vec<_>>(),
+            [
+                (10, "cala"),
+                (11, "agent"),
+                (12, "agent"),
+                (13, "terminal"),
+                (14, "terminal"),
+                (17, "agent")
+            ]
+        );
+        assert_eq!(rows[1].owner.as_deref(), Some("task"));
+        assert_eq!(rows[2].owner, rows[1].owner);
+        assert_eq!(rows[3].owner.as_deref(), Some(""));
+        assert!(rows.iter().all(|r| r.stop.is_none()));
+    }
 
     #[test]
     fn groups_and_descendants_are_distinct_from_other_sessions() {

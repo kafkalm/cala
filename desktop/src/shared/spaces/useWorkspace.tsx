@@ -44,7 +44,7 @@ import { defaultSpaceIcon, workspaceApi as host, workspaceError } from '../../ap
 import { newId } from '../../ui/newId';
 import type { BotTarget } from '../bot/Surface';
 
-import type { WorkspaceProps } from './SpaceWorkspace';
+import type { WorkspaceProps, WorkspaceTarget } from './SpaceWorkspace';
 
 type Navigation = {
   fullscreenClick?: (event: React.MouseEvent) => boolean;
@@ -67,7 +67,7 @@ type Navigation = {
   clientSettings?: Record<string, Setting>;
 };
 export function useWorkspace(
-  { space, spaces, select, applySpace, refreshSpaces, botDestination }: WorkspaceProps,
+  { space, spaces, select, applySpace, refreshSpaces, pendingDestination }: WorkspaceProps,
   appearance: Appearance,
   nav: Navigation,
 ) {
@@ -479,13 +479,13 @@ export function useWorkspace(
       ),
     })),
   };
-  function revealBotTarget(target: BotTarget) {
+  function revealTarget(target: WorkspaceTarget) {
     archiveVisit.current = null;
-    botDestination.current = undefined;
+    pendingDestination.current = undefined;
     if (target.space && target.space !== space.id) {
       if (!spaces.some((s) => s.id === target.space)) return false;
-      botDestination.current = target;
-      alongside();
+      pendingDestination.current = target;
+      if (!target.standalone) alongside();
       select(target.space);
       return true;
     }
@@ -493,26 +493,26 @@ export function useWorkspace(
     const destination = boardDestination(index, space.name, target);
     if (!destination) {
       if (!nativeId) return false;
-      botDestination.current = target;
+      pendingDestination.current = target;
       void refresh().catch((err) => {
-        if (botDestination.current !== target) return;
-        botDestination.current = undefined;
+        if (pendingDestination.current !== target) return;
+        pendingDestination.current = undefined;
         setError(workspaceError(err));
       });
-      alongside();
+      if (!target.standalone) alongside();
       return true;
     }
-    alongside();
+    if (!target.standalone) alongside();
     visit(destination, target.requestId);
     return true;
   }
   useEffect(() => {
-    const target = botDestination.current;
+    const target = pendingDestination.current;
     if (!target || !snapshot || (target.space && target.space !== space.id)) return;
-    botDestination.current = undefined;
+    pendingDestination.current = undefined;
     const destination = boardDestination(index, space.name, target);
     if (destination) {
-      alongside();
+      if (!target.standalone) alongside();
       visit(destination, target.requestId);
     } else if (target.taskId || target.topicId) {
       const key = target.taskId || target.topicId!;
@@ -574,7 +574,7 @@ export function useWorkspace(
       task: selectedTask?.id,
       located,
       request: attentionRequest,
-      reveal: revealBotTarget,
+      reveal: revealTarget,
       hasProject: (id) => projectsById.has(id),
       switchSpace: (id) => {
         if (!spaces.some((s) => s.id === id)) return false;
@@ -963,7 +963,7 @@ export function useWorkspace(
     client,
     project: botProject ? workspaceRef(botProject).id : undefined,
     host: botProject ? workspaceRef(botProject).hostId : undefined,
-    reveal: revealBotTarget,
+    reveal: revealTarget,
     voiceSettings: () => setView('VOICE_SETTINGS'),
   };
   return {
@@ -1001,6 +1001,7 @@ export function useWorkspace(
     activity,
     openMerge,
     pending,
+    openResourceSession: (taskId: string, space: string) => revealTarget({ taskId, space, standalone: true }),
     openPending,
     openTask,
     filteredCards,

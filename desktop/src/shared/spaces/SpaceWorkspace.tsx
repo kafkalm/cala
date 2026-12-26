@@ -9,8 +9,9 @@ import type { BotTarget } from '../bot/Surface';
 import { SessionMessaging } from '../session/SessionMessaging';
 import { workspaceReader } from './workspacePolling';
 
+export type WorkspaceTarget = BotTarget & { standalone?: boolean };
 export type WorkspaceProps = {
-  botDestination: React.RefObject<BotTarget | undefined>;
+  pendingDestination: React.RefObject<WorkspaceTarget | undefined>;
   space: Space;
   spaces: Space[];
   refreshSpaces: ChoiceRefresh;
@@ -69,7 +70,7 @@ function WorkspaceConnection({
 }
 
 export function SpaceWorkspace({ className, brand, board: Board, spaceTrigger }: EntryProps) {
-  const botDestination = useRef<BotTarget | undefined>(undefined);
+  const pendingDestination = useRef<WorkspaceTarget | undefined>(undefined);
   const [spaces, setSpaces] = useState<Space[]>([]);
   const [active, setActive] = useState(() => localStorage.getItem(scopedKey('cala.activeSpace')) || 'personal');
   const [error, setError] = useState('');
@@ -126,7 +127,7 @@ export function SpaceWorkspace({ className, brand, board: Board, spaceTrigger }:
   const refreshSpaces = { onOpen: load, loading, error: error ? uiText('connectionFailed') : '' };
   return (
     <SessionMessaging api={host}>
-      <Board {...{ space, spaces, select, applySpace, refreshSpaces, botDestination }} />
+      <Board {...{ space, spaces, select, applySpace, refreshSpaces, pendingDestination }} />
     </SessionMessaging>
   );
 }

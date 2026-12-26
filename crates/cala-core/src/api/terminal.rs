@@ -381,10 +381,11 @@ async fn attach(app: &App, task: Option<Uuid>, owner: Owner, mut socket: Socket)
         .child
         .as_ref()
         .and_then(|child| child.process_id())
-        .zip(task)
-        .map(|(pid, task)| {
+        .map(|pid| {
+            // Global PTYs have no task. Only the host resource panel sees this owner.
+            let owner = task.map(|id| id.to_string()).unwrap_or_default();
             app.processes
-                .register(&task.to_string(), crate::processes::Kind::Terminal, pid)
+                .register(&owner, crate::processes::Kind::Terminal, pid)
         });
     let (sender, mut reconnect) = mpsc::channel(1);
     let _registered = Registration(&app.terminals, (owner, task, id));

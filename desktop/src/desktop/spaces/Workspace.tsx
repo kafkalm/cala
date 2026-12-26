@@ -8,6 +8,7 @@ import { useState, useLayoutEffect, useEffect, useEffectEvent } from 'react';
 import { Tooltip } from '@base-ui/react/tooltip';
 import { Settings2 } from 'lucide-react';
 import { useWorkspaceRoute } from '../../shared/spaces/useWorkspaceRoute';
+import { ResourceMonitor } from '../monitor/ResourceMonitor';
 import { ProjectNavigation } from '../projects/ProjectNavigation';
 import { WorkspaceNotifications } from '../monitor/WorkspaceNotifications';
 import { WorkspaceMonitor } from '../monitor/WorkspaceMonitor';
@@ -94,6 +95,7 @@ function DesktopSpace(
     addProject,
     activity,
     openMerge,
+    openResourceSession,
     openPending,
     filteredCards,
     projectSettings,
@@ -262,6 +264,7 @@ function DesktopSpace(
         <FeishuMenuDialog api={workspaceApi} account={menuAccount} close={() => setMenuAccount('')} />
       )}
       <ProjectNavigation
+        resources={'calaBrowser' in window && <ResourceMonitor openSession={openResourceSession} />}
         createTopic={(id) => goToProps.create('', id)}
         spaceNavigation={
           <div className="space-switcher">

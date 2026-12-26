@@ -369,6 +369,8 @@ pub fn router(app: Arc<App>) -> Router {
                     "/v1/device/codex-accounts/{id}/login",
                     post(accounts::login),
                 )
+                .route("/v1/device/processes", get(tasks::resources))
+                .route("/v1/device/processes/stop", post(tasks::stop_resource))
                 .route("/v1/card-extensions/inspect", post(card_extensions::inspect))
                 .route("/v1/card-extensions/install", post(card_extensions::install))
                 .route("/v1/connectors/slack/accounts", get(slack_accounts))

@@ -1,4 +1,4 @@
-//! Listening TCP sockets for this task only. Never infer ownership from a port.
+//! Listening TCP sockets for registered children only. Never infer ownership from a port.
 use super::Process;
 use std::collections::HashMap;
 
@@ -8,17 +8,22 @@ pub(super) async fn attach(rows: &mut [Process]) {
         .filter(|r| r.stop.is_some())
         .map(|r| r.pid)
         .collect();
+    let mut ports = collect(pids).await;
+    for row in rows {
+        row.ports = ports.remove(&row.pid).unwrap_or_default();
+    }
+}
+
+pub(super) async fn collect(pids: Vec<u32>) -> HashMap<u32, Vec<u16>> {
     if pids.is_empty() {
-        return;
+        return HashMap::new();
     }
     let mut ports = listeners(pids).await;
-    for row in rows {
-        if let Some(mut values) = ports.remove(&row.pid) {
-            values.sort_unstable();
-            values.dedup();
-            row.ports = values;
-        }
+    for values in ports.values_mut() {
+        values.sort_unstable();
+        values.dedup();
     }
+    ports
 }
 
 #[cfg(target_os = "macos")]

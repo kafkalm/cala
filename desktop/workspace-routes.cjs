@@ -1,6 +1,8 @@
 const segment=encodeURIComponent;
 const accountRoute='/v1/connectors/feishu/accounts';
 const operations={
+    resourceUsage:({ports}={})=>[ports?'/v1/device/processes?ports=true':'/v1/device/processes'],
+    stopResource:({owner,pid,target,force})=>['/v1/device/processes/stop','POST',{owner,request:{pid,target,tree:false,force}}],
     directSnapshot:({id})=>['/v1/mesh/spaces/'+segment(id)+'/snapshot'],
     mesh:()=>['/v1/workspace/v2'],
     meshGrant:({id,mesh})=>['/v1/devices/'+segment(id)+'/mesh','PUT',{mesh}],

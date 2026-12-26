@@ -65,6 +65,11 @@ function installFeishuMenu() {
     if(op==='sshAliases')return require('./ssh-aliases.cjs').aliases();
     if(op==='connectGmail')return require('./gmail-connect.cjs').connectGmail((route,method,payload)=>require('./remote-operation.cjs').remoteOperation(api,{target:hostId?'/v1/hosts/'+segment(hostId)+route.slice(3):route,method:method||'GET',payload,hostId}),url=>require('electron').shell.openExternal(url));
     const [route,method='GET',payload]=operations[op](body);
+    if(op==='resourceUsage') {
+      const {processes,sessions} = await api(route);
+      return {...require('./resource-usage.cjs').snapshot(processes),sessions};
+    }
+    if(op==='stopResource')return api(route,method,payload);
     if(op==='closePortPreview')return api(route,method,payload);
     const target=hostId?(meshRoute||op.startsWith('bot')?'/v1/workspace/v2/hosts/':'/v1/hosts/')+segment(hostId)+route.slice(3):route;
     if(op==='terminalTicket'){

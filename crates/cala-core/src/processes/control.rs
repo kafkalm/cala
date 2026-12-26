@@ -59,20 +59,7 @@ impl Processes {
             row.identity = Some(id);
             members[index] = key;
             // A launcher (e.g. node) can wrap the actual agent binary.
-            if row.parent.is_some()
-                && !matches!(
-                    row.name.as_str(),
-                    "codex"
-                        | "claude"
-                        | "claude-code"
-                        | "agy"
-                        | "pi"
-                        | "dsh"
-                        | "gemini"
-                        | "opencode"
-                        | "claude-agent-acp"
-                )
-            {
+            if row.parent.is_some() && !agent_binary(&row.name) {
                 row.stop = Some(format!("{key:016x}"));
             }
         }
