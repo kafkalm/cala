@@ -18,6 +18,7 @@ test('sessions combine agent and terminal, preserve identity across spaces and a
   const result=sectionsFor(data,'session',{metric:'cpu',descending:true});
   assert.deepEqual(result.map(s=>s.key),['a','b','other','cala']);
   assert.deepEqual(result[0].rows.map(r=>r.pid),[2,1]);
+  assert.deepEqual(result.map(s=>s.marker),['agent','agent','other','cala']);
   assert.equal(result[0].rss_kib,300);
   assert.equal(result[1].session.space,'B');
   assert.deepEqual(total(result),total(data.processes));
@@ -25,6 +26,7 @@ test('sessions combine agent and terminal, preserve identity across spaces and a
 test('switching to type and reversing memory sort includes empty types and preserves the snapshot',()=>{
   const result=sectionsFor(data,'type',{metric:'rss_kib',descending:false});
   assert.deepEqual(result.map(s=>s.key),['browser','terminal','cala','agent']);
+  assert.deepEqual(result.map(s=>s.marker),result.map(s=>s.key));
   assert.deepEqual(result[3].rows.map(r=>r.pid),[6,1,3]);
   assert.deepEqual(data.processes.map(r=>r.pid),[1,2,3,4,5,6]);
   assert.deepEqual(total(result),total(data.processes));
@@ -35,5 +37,12 @@ test('live updates keep the hovered order but refresh measurements',()=>{
   const result=sectionsFor(data,'session',{metric:'cpu',descending:true},pinned);
   assert.deepEqual(result.map(s=>s.key),['b','a','other','cala']);
   assert.deepEqual(result[1].rows.map(r=>r.pid),[1,2]);
+  assert.equal(result[1].marker,'agent');
   assert.equal(result[1].cpu,6);
+});
+
+test('a session with only terminal processes keeps the terminal marker',()=>{
+  const sample={...data,processes:data.processes.filter(row=>row.owner==='a'&&row.group==='terminal')};
+  const [section]=sectionsFor(sample,'session',{metric:'cpu',descending:true});
+  assert.equal(section.marker,'terminal');
 });

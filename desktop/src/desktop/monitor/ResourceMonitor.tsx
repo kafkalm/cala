@@ -36,7 +36,7 @@ function ProcessRow({row, beginStop}: {row: Row; beginStop: () => void}) {
   const ports = row.ports?.map(port => ':' + port).join(' ');
   const label = [row.name, ports, 'PID ' + row.pid].filter(Boolean).join(' · ');
   const line = <div className="resource-line resource-process" title={label}>
-    <span><i data-group={row.group}/><b>{row.name}</b>
+    <span><b>{row.name}</b>
       {ports && <span className="resource-ports">{ports}</span>}<small>{row.pid}</small>
     </span>
     <span>{percent(row.cpu)}</span><span>{memory(row.rss_kib)}</span>
@@ -160,7 +160,7 @@ export function ResourceMonitor({openSession}: {openSession: (id: string, space:
   }
   return <Popover.Root open={open} onOpenChange={changeOpen}>
     <Popover.Trigger className="project-row resource-trigger" data-hot={hot || undefined} title={title} aria-label={title}>
-      <Activity size={18}/>
+      <Activity size={17}/>
     </Popover.Trigger>
     <Popover.Portal container={document.querySelector('.workspace-app')}>
       <Popover.Positioner className="base-positioner" side="top" align="center" sideOffset={10} collisionPadding={12}>
@@ -196,7 +196,7 @@ export function ResourceMonitor({openSession}: {openSession: (id: string, space:
               {column('cpu',uiText('processCpu'))}{column('rss_kib',uiText('processMemory'))}
             </div>
             <div className="resource-list" key={mode} onMouseEnter={pin} onMouseLeave={() => setPinned(undefined)}>
-              {sections.map(({key, session, rows, cpu, rss_kib}) => {
+              {sections.map(({key, session, marker, rows, cpu, rss_kib}) => {
                 const name = session?.title || session?.topic || names[key];
                 const toggle = () => setExpanded(old => ({...old, [key]: !old[key]}));
                 const show = !!expanded[key] && !!rows.length;
@@ -206,7 +206,7 @@ export function ResourceMonitor({openSession}: {openSession: (id: string, space:
                       <button className="resource-expand" disabled={!rows.length} aria-expanded={show} aria-label={name} onClick={toggle}>
                         <ChevronRight size={14}/>
                       </button>
-                      {!session && <i data-group={key}/>}
+                      <i data-group={marker} aria-hidden="true"/>
                       <button className="resource-name" disabled={!rows.length} title={session ? session.topic+' / '+name : name}
                         onClick={session ? () => {changeOpen(false); openSession(key,session.space);} : toggle}>
                         <b>{name}</b>

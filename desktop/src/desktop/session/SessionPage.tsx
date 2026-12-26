@@ -135,7 +135,7 @@ function ChatPage({ files, paired, onTools, closeBot, tabs, ...props }: Props & 
           title={t('chatClose')}
           onClick={() => void leave()}
         >
-          <X size={16} />
+          <X size={21} strokeWidth={1.6} />
         </button>
         <span className="session-context" title={context}>
           {context}
@@ -178,7 +178,7 @@ function ChatPage({ files, paired, onTools, closeBot, tabs, ...props }: Props & 
               })
             }
           >
-            {expanded ? <Minimize2 size={16} /> : <Maximize2 size={16} />}
+            {expanded ? <Minimize2 size={15} /> : <Maximize2 size={15} />}
           </button>
         </div>
       </div>

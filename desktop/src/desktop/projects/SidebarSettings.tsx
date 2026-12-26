@@ -90,7 +90,7 @@ export function SidebarSettings({resources,manage,space,scope,name,openStatistic
     <Quotas key={hostId} hostId={hostId} manage={manage}/>
     <Tooltip.Root>
       <Tooltip.Trigger type="button" className="project-row statistics-nav" aria-current={view==='TOKEN_STATISTICS'?'page':undefined}
-        aria-label={uiText('tokenStatistics')} onClick={view==='TOKEN_STATISTICS'?closePage:openStatistics} delay={220}><ChartNoAxesColumn size={18}/></Tooltip.Trigger>
+        aria-label={uiText('tokenStatistics')} onClick={view==='TOKEN_STATISTICS'?closePage:openStatistics} delay={220}><ChartNoAxesColumn size={19}/></Tooltip.Trigger>
       <Tooltip.Portal container={container}>
         <Tooltip.Positioner className="base-positioner" side="top" sideOffset={8} collisionPadding={12}>
           <Tooltip.Popup className="base-popup sidebar-usage" role="tooltip">

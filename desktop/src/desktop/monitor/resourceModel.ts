@@ -30,6 +30,8 @@ export function sectionsFor({processes, sessions}: Snapshot, mode: Mode, sort: S
   const position = (id: string | number) => pinned?.get(id) ?? Number.MAX_SAFE_INTEGER;
   return Array.from(buckets, ([key, rows]) => ({
     key, session: sessions[key],
+    // A session can own both an agent and terminals. Sorting must not change its color.
+    marker: !sessions[key] ? key : rows.some(row => row.group === 'agent') ? 'agent' : 'terminal',
     rows: rows.sort((a,b) => position(a.pid) - position(b.pid) || compare(a,b)), ...total(rows),
   })).sort((a,b) => position(a.key) - position(b.key) || compare(a,b));
 }

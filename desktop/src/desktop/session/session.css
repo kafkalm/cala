@@ -51,6 +51,9 @@
 .desktop-app .session-page[data-expanded=true] .session-compose-wrap {padding:12px 16px 16px}
 
 .session-view-actions {display:flex;align-items:center;gap:4px;margin-left:auto;flex:none}
+/* Match the visible bounds without shifting the menu's text column. */
+.tool-add-menu .lucide-terminal {scale:1.125;stroke-width:1.8}
+.tool-add-menu .lucide-globe {scale:.9375}
 .session-view-actions .session-tools-toggle[aria-pressed=true] {background:var(--selected)}
 .session-view-actions .session-reminder[aria-pressed=true] {
   color:var(--status-amber);
