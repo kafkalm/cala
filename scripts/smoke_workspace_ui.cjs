@@ -729,6 +729,8 @@ async function checkLongPrompt(page,win,project){
    if(route.request().method()==='PATCH'&&++writes===1)return route.abort('failed');
    return route.continue();
  });
+ const controlTrigger=page.locator('.radar-control-trigger');
+ await controlTrigger.click();
  const autoStart=page.locator('.radar-policy [role=switch]');
  await page.locator('.radar-policy-help').hover();
  await page.locator('.radar-policy-hint').waitFor();
@@ -736,7 +738,9 @@ async function checkLongPrompt(page,win,project){
  await autoStart.click();
  await page.locator('.radar-error').getByRole('button',{name:'重试'}).click();
  await page.waitForFunction(()=>!document.querySelector('.radar-error'));
+ if(!(await autoStart.isVisible()))await controlTrigger.click();
  await page.waitForFunction(checked=>document.querySelector('.radar-policy [role=switch]')?.getAttribute('aria-checked')===String(checked),!before.auto_start);
+ await page.keyboard.press('Escape');
  assert.equal((await api(radarPath)).auto_start,!before.auto_start);
  assert.equal(writes,2);
  // Retrying source creation keeps the original target and commits a single row.

@@ -95,7 +95,7 @@ Radar 验收：Web 预览验证关键词检索、双列表跨页自动加载、�
 
 ### Radar 操作语义（2026-12-01）
 
-2026-12-27 更新了[桌面分析状态](proposals/settings-radar/09-analysis-desktop.png)和 [iOS 操作菜单](proposals/settings-radar/10-analysis-ios.png)。运行时长跟随当前批次，待分析数统计未归类的反馈。分析中或[等待重试](proposals/settings-radar/11-analysis-retry.png)时，桌面端在暂停按钮旁显示「重启分析」，iOS 沿用右上角「⋯」菜单。重启仅作用于当前项目的分析。
+2026-12-27 改版为两行布局与一体式主从分栏：[桌面浅色与控制浮层](proposals/settings-radar/12-radar-desktop-light.png) · [桌面深色与等待重试](proposals/settings-radar/13-radar-desktop-dark.png) · [来源页](proposals/settings-radar/14-radar-sources.png) · [iOS 端](proposals/settings-radar/15-radar-ios.png)。顶栏合并视图切换（反馈 / 来源）、实时分析胶囊与雷达总控按钮（`运行中` / `已暂停`，开启自动启动时附 `自动` 徽章）；总控浮层内仅保留「雷达运行」和「自动启动 Topic」两枚同色开关，「添加来源」归位至「来源」页工具栏。分析状态与雷达开关状态分离，分析中或等待重试时在胶囊内原地提供「重启 / 重试」，空闲隐藏且不引起页面跳动；反馈列表与详情合为一体式分栏并采用独立反馈卡片。iOS 顶栏保留雷达状态与「⋯」菜单，分析胶囊按需展示在筛选栏上方。
 
 [看板角标](proposals/settings-radar/08-radar-count.png)跟随项目快照显示 Radar 待处理问题数，与未搜索的「待处理」列表一致。零条隐藏，超过 99 条显示 99+，悬停或用读屏软件可获取完整数量。角标与图标共用入口，不改变标题和工具栏位置。
 

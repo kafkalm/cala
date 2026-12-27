@@ -3,14 +3,12 @@
 .project-rail .theme-switch .cove-moon {translate:-4px 0}
 .settings-nav-group{font-size:10px;color:var(--text-secondary);padding:20px 12px 4px;letter-spacing:.06em}
 .project-settings-tabs{gap:12px}
-.project-settings-tabs button,.radar-switch button,.radar-policy-help,.radar-source-identity{padding-inline:8px;border-radius:6px}
+.project-settings-tabs button{padding-inline:8px;border-radius:6px}
 /* Keep the whole tab clickable and leave space above the active underline. */
 .project-settings-tabs [role=tab]:focus-visible{outline:none}
 .project-settings-tabs [role=tab]:focus-visible::after{
   content:"";position:absolute;inset:6px 0;border:2px solid var(--wordmark);border-radius:inherit;pointer-events:none
 }
-.radar-switch{gap:12px}
-.project-settings-page .radar-navigation button:focus-visible{outline-offset:-2px}
 .am-version .agent-group-trigger,.am-version .install-actions button{padding-inline:8px;border-radius:6px}
 .am-version .agent-group-trigger{margin-inline-start:-8px}
 .am-version>.install-actions{flex-shrink:0}
