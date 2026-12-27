@@ -1,9 +1,10 @@
 # 已确认设计与当前实现
 
-更新于 2026-12-26。已有页面以当前运行界面为准，以下图片用于追溯具体组件的设计决策。Electron 和桌面 Web 共用本地构建产物 `desktop/dist/index.html`。移动端指 iOS App，独立构建 `ios/Resources/index.html`。
+更新于 2026-12-27。已有页面以当前运行界面为准，以下图片用于追溯具体组件的设计决策。Electron 和桌面 Web 共用本地构建产物 `desktop/dist/index.html`。移动端指 iOS App，独立构建 `ios/Resources/index.html`。
 
 | 页面／组件 | 定稿 | 实现 |
 | --- | --- | --- |
+| 会话回到最新消息 | [桌面端](proposals/session-latest/desktop.png) · [iPhone Duo 模拟器](proposals/session-latest/ios.png) | 向上翻阅超过 48px 时，在输入框上方显示向下箭头。生成时显示呼吸点，有新消息时显示数量。点击直达最新消息并恢复跟随。 |
 | 模型速度 | [确认稿与两端实测](proposals/model-speed/README.md) | 模型列表下方按 Agent 能力显示速度分段。收起后单闪电表示 Fast，前后叠放的双闪电表示 Ultrafast。 |
 | 桌面 Agent 安装 | [可安装列表](proposals/agent-install/available.png) · [本地 Agent 实测](proposals/agent-install/local-agent.png) · [图标浅色](proposals/agent-install/icons-light.png) · [图标深色](proposals/agent-install/icons-dark.png) | 设置 → Agent。搜索和安装都在「可安装」列表内完成。添加本地 Agent 时填写名称和命令，启动参数和环境变量复用已安装 Agent 的「…」表单。 |
 | 桌面终端补全 | [局部设计](proposals/session-tools/terminal-completion.png) | zsh 历史预测用灰字，右方向键接受。候选随光标上下避让，最多显示六行，方向键选择，Tab 或点击补齐，Esc 关闭。 |

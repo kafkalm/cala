@@ -669,6 +669,40 @@ final class WorkspaceTests: XCTestCase {
         print("CALA_SCROLL_RETURN label=\(label) before=\(y) after=\(after)")
     }
 
+    func testJumpToLatest() async throws {
+        continueAfterFailure = false
+        let title = "Cala Test Session " + UUID().uuidString.prefix(6)
+        let project = try await fixture("/v1/projects", body: ["name": title, "space_id": "personal"])
+        let started = try await fixture("/v1/topics/start", body: ["project_id": project["id"]!, "title": title, "prompt": "approve"])
+        let task = try XCTUnwrap((started["task"] as? [String: Any])?["id"] as? String)
+        let app = XCUIApplication()
+        try await openWorkspace(app)
+        let attention = app.buttons["需要你"].firstMatch
+        if attention.waitForExistence(timeout: 5) { attention.tap() }
+        let row = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", title)).firstMatch
+        XCTAssertTrue(row.waitForExistence(timeout: 10), app.debugDescription)
+        revealRow(row, in: app)
+        row.tap()
+        let allow = app.buttons["允许一次"].firstMatch
+        XCTAssertTrue(allow.waitForExistence(timeout: 10))
+        allow.tap()
+        XCTAssertTrue(app.staticTexts["Answered approve"].firstMatch.waitForExistence(timeout: 10))
+        for _ in 0..<5 {
+            _ = try await fixture("/v1/tasks/\(task)/reply", body: ["prompt": "设置页的模型连接怎么分组？先给我看设计稿。"])
+            try await Task.sleep(for: .seconds(1))
+        }
+        let web = app.webViews.firstMatch
+        web.swipeDown()
+        let latest = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "回到最新")).firstMatch
+        XCTAssertTrue(latest.waitForExistence(timeout: 6))
+        let shot = XCTAttachment(screenshot: app.screenshot())
+        shot.name = "Latest"
+        shot.lifetime = .keepAlways
+        add(shot)
+        latest.tap()
+        XCTAssertTrue(latest.waitForNonExistence(timeout: 4))
+    }
+
     func testInteractiveSessionReply() async throws {
         continueAfterFailure = false
         let title = "Cala Test Session " + UUID().uuidString.prefix(6)

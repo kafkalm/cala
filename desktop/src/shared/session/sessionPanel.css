@@ -312,3 +312,25 @@
   @keyframes side-enter {from {opacity:0;transform:translateX(8px)}}
   .side-switch [role=tab] {transition:color .16s,background-color .16s,box-shadow .16s}
 }
+
+.session-latest {
+  grid-area:1/1;place-self:end center;position:relative;z-index:2;margin-bottom:12px;
+  display:flex;align-items:center;justify-content:center;gap:5px;min-width:32px;height:32px;
+  padding:0 6px;border-radius:999px;border:1px solid var(--seam);
+  color:var(--text-main);background:color-mix(in srgb,var(--card) 96%,transparent);
+  box-shadow:0 2px 8px var(--inset-shadow);cursor:pointer;
+  font-size:var(--type-meta);font-weight:600;font-variant-numeric:tabular-nums;
+}
+.session-latest:has(span) {padding-inline:11px}
+.session-latest[data-shown=false] {opacity:0;pointer-events:none;translate:0 4px}
+.session-latest:focus-visible {outline:2px solid var(--action-focus);outline-offset:2px}
+.latest-pulse {width:6px;height:6px;border-radius:50%;background:currentColor}
+@media (hover:hover) {
+  .session-latest:hover {background:var(--card);scale:1.06}
+}
+.session-latest:active {scale:.96}
+@media (prefers-reduced-motion:no-preference) {
+  .session-latest {transition:opacity .15s,translate .15s ease-out,scale .15s ease-out}
+  .session-latest[data-shown=true] .latest-pulse {animation:latest-breathe 1.6s ease-in-out infinite alternate}
+}
+@keyframes latest-breathe {from {opacity:.35} to {opacity:1}}
