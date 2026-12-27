@@ -15,7 +15,7 @@
 - **前端改动**先读并遵循[前端设计与开发 SOP](docs/design/frontend-sop.md)。只维护 Electron 桌面端和 iOS，两端连接真实 Core。禁止添加辅助性文案。
 - **交互设计与验收**先用有差异的真实内容走一遍最小、常用和大规模场景。新页面、交互组件和视觉动线改版先确认设计，再做原型、逐项精修，达到 Apple 式的精致体验。提交前在两端实测主要操作。
 - **启动或重启 macOS 开发版**统一按[开发启动说明](desktop/README.md#macos-开发启动)执行。
-- **分支与提交**用小写英文 `type/short-description` 和 `type(scope): summary`，scope 必填。详见 [Git 规范与校验](docs/git-conventions.md)。
+- **分支与提交**用小写英文 `type/short-description` 和 `type(scope): summary`，scope 必填。直接 `git push`，由 pre-push hook 自动校验，禁止手动重复运行 `scripts/check_git.py`。`--ci` 仅供 GitHub Actions 使用。详见 [Git 规范与校验](docs/git-conventions.md)。
 
 ## 自测清理
 

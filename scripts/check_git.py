@@ -60,6 +60,8 @@ def main():
         return True
     if sys.argv[1:] == ['--ci']:
         return check(os.environ['BRANCH'], os.environ['BEFORE'], os.environ['AFTER'], 'origin')
+    if len(sys.argv) != 3:
+        sys.exit('Run git push to trigger the pre-push hook. Use --install for setup or --ci in GitHub Actions.')
     ok = True
     for line in sys.stdin:
         _, after, ref, before = line.split()

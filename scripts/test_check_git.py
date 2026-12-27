@@ -43,6 +43,15 @@ class GitChecks(unittest.TestCase):
         self.git('push', 'origin', 'main')
         self.install()
 
+    def test_no_arguments_exits_without_waiting_for_stdin(self):
+        with subprocess.Popen([sys.executable, SCRIPT], cwd=self.repo, stdin=subprocess.PIPE,
+                              stderr=subprocess.PIPE, text=True) as process:
+            try:
+                self.assertNotEqual(process.wait(timeout=5), 0)
+                self.assertIn('git push', process.stderr.read())
+            finally:
+                process.kill()
+
     def test_main_and_new_branches(self):
         self.install()
         self.commit('fix(editor): preserve selection')
