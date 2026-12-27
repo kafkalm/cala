@@ -287,6 +287,18 @@ with tempfile.TemporaryDirectory() as directory, ExitStack() as stack:
                 wait_for(lambda: all(row[1] for row in settled('damaged-')))
         assert [len(c['reports']) for c in calls()[start_call:]] == [4,1,2,2,1,1]
         print('PASS: malformed replies split 4 -> 2 -> 1 without blocking healthy reports')
+        # An Agent exit delays the project. Bring the retry forward for this test.
+        start_call = len(calls())
+        burst('exit-', ['disconnect', 'Add PDF export'])
+        wait_for(lambda: all(row[2] for row in settled('exit-')))
+        assert db.execute("SELECT analysis_retry_at>unixepoch() FROM project_radars WHERE project='inspiration'").fetchone() == (1,)
+        with db:
+            db.execute("UPDATE project_radars SET analysis_retry_at=unixepoch() WHERE project='inspiration'")
+            db.execute("UPDATE radar_evidence SET retry_at=unixepoch() WHERE external_id LIKE 'exit-%'")
+        wait_for(lambda: all(row[1] for row in settled('exit-')))
+        assert [c['reports'] for c in calls()[start_call:]] == [['disconnect', 'Add PDF export'], ['disconnect'], ['Add PDF export']]
+        assert [row[2:] for row in settled('exit-')] == [(None, 'Login fails'), (None, 'Export as PDF')]
+        print('PASS: Agent exit triggers backoff and automatic retries in smaller batches')
         # Use the selected native model's advertised window once discovery has run.
         connection = db.execute("SELECT provider_id FROM project_provider WHERE id='inspiration'").fetchone()[0]
         catalog = api('/v1/agents/codex/models?provider_id='+connection)

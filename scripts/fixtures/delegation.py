@@ -196,6 +196,8 @@ def radar_decision(prompt, context, model, provider):
             print(json.dumps({'reports':texts,'count':len(context['existing']),'pid':os.getpid()}), file=calls)
     if 'broken output' in texts and len(texts) > 1:
         return '[truncated'
+    if 'disconnect' in texts and len(texts) > 1:
+        raise SystemExit(1)
     if texts[0].startswith(('Distinct issue ', 'Freeze ', 'Unresponsive ')):
         time.sleep(1.8)  # Cross a queue tick.
     groups = {}

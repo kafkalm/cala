@@ -198,13 +198,13 @@ mod tests {
     }
 
     #[test]
-    fn silent_batch_shrinks_and_fresh_evidence_can_pass_it() -> Result<()> {
+    fn malformed_batch_shrinks_and_fresh_evidence_can_pass_it() -> Result<()> {
         let mut db = fixture();
         for i in 0..4 {
             add(&db, "a", i, "Bad");
         }
         let batch = next_batch(&db)?;
-        persist(&mut db, &batch, Ok(None))?;
+        save(&mut db, &batch, "[truncated")?;
         assert!(pending(&db, &HashSet::new())?.is_empty());
         add(&db, "a", 4, "Healthy");
         let healthy = next_batch(&db)?;
@@ -217,7 +217,7 @@ mod tests {
         let half = next_batch(&db)?;
         assert_eq!(half.reports.len(), 2);
         assert_eq!(half.backoff().as_secs(), 240);
-        persist(&mut db, &half, Ok(None))?;
+        save(&mut db, &half, "[truncated")?;
         let rest = next_batch(&db)?;
         assert_eq!(rest.reports.len(), 2);
         assert_ne!(half.reports[0].row, rest.reports[0].row);
@@ -404,7 +404,7 @@ mod tests {
     }
 
     fn save(db: &mut Connection, batch: &Batch, answer: &str) -> Result<()> {
-        persist(db, batch, Ok(Some(answer.to_owned())))
+        persist(db, batch, Ok(answer.to_owned()))
     }
 
     #[test]

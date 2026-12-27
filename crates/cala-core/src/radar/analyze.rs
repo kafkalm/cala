@@ -1,6 +1,5 @@
 mod batch;
 mod prompt;
-mod recovery;
 
 use super::{values, App};
 use crate::agents::{Agent, AgentKind};
@@ -26,7 +25,7 @@ struct Group<'a> {
     reports: Vec<&'a Report>,
 }
 
-async fn classify_batch(app: &Arc<App>, batch: &mut Batch) -> Result<Option<String>> {
+async fn classify_batch(app: &Arc<App>, batch: &mut Batch) -> Result<String> {
     let (provider, model, account, connection, catalog) = app.db.0.lock().unwrap().query_row(
         "SELECT p.default_provider,p.default_model,
                 COALESCE(a.account,(SELECT id FROM subscription_accounts WHERE source='chatgpt' ORDER BY priority,id LIMIT 1)),
@@ -81,17 +80,8 @@ async fn classify_batch(app: &Arc<App>, batch: &mut Batch) -> Result<Option<Stri
         },
     )
     .await?;
-    let mut progress = recovery::Progress::default();
-    let signal = progress.signal.clone();
-    let answer = recovery::monitor(
-        agent.ask_observed(model.as_deref(), &prompt, |frame| progress.observe(frame)),
-        &signal,
-        batch.backoff(),
-    )
-    .await?;
-    if answer.is_some() {
-        agent.record_api_success(app, service.as_ref(), model.as_deref());
-    }
+    let answer = agent.ask(model.as_deref(), &prompt).await?;
+    agent.record_api_success(app, service.as_ref(), model.as_deref());
     // A teardown error must not discard an already completed answer.
     if let Err(error) = agent.terminate().await {
         eprintln!("Radar classifier cleanup: {error}");
@@ -184,16 +174,9 @@ async fn analyze(app: &Arc<App>, batch: &mut Batch) -> Result<()> {
     persist(&mut conn, batch, result)
 }
 
-fn persist(
-    conn: &mut rusqlite::Connection,
-    batch: &Batch,
-    result: Result<Option<String>>,
-) -> Result<()> {
+fn persist(conn: &mut rusqlite::Connection, batch: &Batch, result: Result<String>) -> Result<()> {
     let service_failed = result.is_err();
-    let decisions = result.and_then(|answer| {
-        let answer = answer.context("Radar analysis stopped making progress")?;
-        parse_decisions(&answer, &batch.reports)
-    });
+    let decisions = result.and_then(|answer| parse_decisions(&answer, &batch.reports));
     let mut tx = conn.transaction()?;
     if !super::current(&tx, &batch.project, batch.generation)? {
         return Ok(());
