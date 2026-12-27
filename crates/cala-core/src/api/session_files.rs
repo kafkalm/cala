@@ -7,7 +7,9 @@ use grep_searcher::{sinks::UTF8, BinaryDetection, SearcherBuilder};
 use ignore::{WalkBuilder, WalkState};
 use serde::Serialize;
 use std::{
-    path::Path as FsPath,
+    collections::{HashMap, HashSet},
+    ffi::OsString,
+    path::{Component, Path as FsPath, PathBuf},
     sync::{LazyLock, Mutex},
     time::Duration,
 };
@@ -83,9 +85,10 @@ pub(super) async fn existing(
     };
     let files = tokio::task::spawn_blocking(move || {
         let _guard = guard;
+        let mut directories = DirectoryNames::new();
         paths
             .into_iter()
-            .filter(|path| workspace_file(&root, &project, FsPath::new(path)))
+            .filter(|path| workspace_file(&root, &project, FsPath::new(path), &mut directories))
             .collect::<Vec<_>>()
     })
     .await
@@ -251,12 +254,40 @@ fn list(root: &FsPath, path: &str) -> anyhow::Result<Vec<Entry>> {
     Ok(entries)
 }
 
-fn workspace_file(root: &FsPath, project: &FsPath, path: &FsPath) -> bool {
+type DirectoryNames = HashMap<PathBuf, HashSet<OsString>>;
+
+fn workspace_file(
+    root: &FsPath,
+    project: &FsPath,
+    path: &FsPath,
+    directories: &mut DirectoryNames,
+) -> bool {
     let relative = path
         .strip_prefix(root)
         .or_else(|_| path.strip_prefix(project))
         .unwrap_or(path);
-    relative.is_relative() && linked_file(root, &root.join(relative))
+    if !relative.is_relative() || !linked_file(root, &root.join(relative)) {
+        return false;
+    }
+    // Case-insensitive volumes accept misspellings. Check the actual entries
+    // once per directory per batch, preserving symlink names.
+    let mut dir = root.to_path_buf();
+    for part in relative.components() {
+        if let Component::Normal(name) = part {
+            let names = directories.entry(dir.clone()).or_insert_with(|| {
+                std::fs::read_dir(&dir)
+                    .into_iter()
+                    .flatten()
+                    .filter_map(|entry| entry.ok().map(|e| e.file_name()))
+                    .collect()
+            });
+            if !names.contains(name) {
+                return false;
+            }
+        }
+        dir.push(part);
+    }
+    true
 }
 
 fn linked_file(root: &FsPath, path: &FsPath) -> bool {
@@ -376,20 +407,27 @@ mod tests {
         std::fs::create_dir(&root).unwrap();
         std::fs::write(root.join("notes.md"), "").unwrap();
         std::fs::write(base.join("outside.md"), "").unwrap();
+        std::fs::create_dir(root.join("Docs")).unwrap();
+        std::fs::write(root.join("Docs/AGENTS.md"), "").unwrap();
+        let mut directories = DirectoryNames::new();
         for path in [
+            "Docs/AGENTS.md".into(),
             "notes.md".into(),
             root.join("notes.md"),
             project.join("notes.md"),
         ] {
-            assert!(workspace_file(&root, &project, &path));
+            assert!(workspace_file(&root, &project, &path, &mut directories));
         }
         for path in [
+            "Docs/agents.md".into(),
+            root.join("docs/AGENTS.md"),
+            project.join("Docs/Agents.md"),
             "missing.md".into(),
             root.clone(),
             base.join("outside.md"),
             "../outside.md".into(),
         ] {
-            assert!(!workspace_file(&root, &project, &path));
+            assert!(!workspace_file(&root, &project, &path, &mut directories));
         }
     }
 
